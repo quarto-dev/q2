@@ -1,0 +1,37 @@
+---
+title: float crossref test
+format: latex
+_quarto:
+  tests:
+    latex:
+      expect-fail: "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)"
+      ensureFileRegexMatches:
+        - 
+          - "\\\\ref\\{fig-foo\\}"
+          - "\\\\ref\\{tbl-foo\\}"
+          - "\\\\label\\{fig-foo\\}"
+          - "\\\\label\\{tbl-foo\\}"
+        - []
+---
+
+This tests:
+
+- div float with image element as payload.
+- div float with image element as payload for non-figure floats.
+
+
+::: {#fig-foo}
+![](img/surus.jpg)
+
+This is the figure
+:::
+See @fig-foo for more.
+
+
+::: {#tbl-foo}
+![](img/surus.jpg)
+
+This is the table
+:::
+See @tbl-foo for more.
+

@@ -25,7 +25,9 @@
 //! 12. Run hub MCP package tests (quarto-sync-client + quarto-hub-mcp,
 //!     including the q2-mcp bundle smoke test)
 //! 13. Build q2-preview-spa placeholder
-//! 14. q2-preview-spa Playwright E2E (only when --e2e is set)
+//! 14. q2-preview-spa Playwright E2E (only when --e2e is set; its preflight
+//!     fails without a TeX engine or `rsvg-convert`, since the TeX spec would
+//!     otherwise skip)
 //! 15. Build both editor profiles and run static local-editor E2E (only --e2e)
 
 use anyhow::{Context, Result, bail};
@@ -188,6 +190,16 @@ fn pandoc_preflight(found: Option<&str>) -> Result<()> {
     }
 }
 
+/// The nextest env a TeX preflight outcome adds. `Require` sets
+/// `QUARTO_REQUIRE_TEX=1`, as CI does, so a broken install fails instead of
+/// skipping; the other outcomes add nothing.
+fn tex_env(preflight: &crate::tex_tools::TexPreflight) -> Vec<(&'static str, &'static str)> {
+    match preflight {
+        crate::tex_tools::TexPreflight::Require => vec![("QUARTO_REQUIRE_TEX", "1")],
+        _ => Vec::new(),
+    }
+}
+
 /// Run the verify command.
 pub fn run(config: &VerifyConfig) -> Result<()> {
     let project_root = find_project_root()?;
@@ -230,6 +242,40 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
         println!("  pandoc — suitable version detected");
     } else {
         println!("  (skipped — Rust tests are disabled)");
+    }
+
+    // Preflight: TeX toolset (plan 6.1). Unlike pandoc this never fails: a
+    // contributor working elsewhere does not need TeX. With a complete toolset
+    // the nextest run below sets QUARTO_REQUIRE_TEX=1, as CI does; otherwise it
+    // warns and the TeX tests skip, so a green run here is looser than CI.
+    println!("\n━━━ Preflight: TeX toolset ━━━\n");
+    let tex_preflight = crate::tex_tools::classify(crate::tex_tools::detect());
+    match &tex_preflight {
+        crate::tex_tools::TexPreflight::Require => {
+            println!(
+                "  TeX engine, tectonic, rsvg-convert and context found — TeX tests are required"
+            );
+        }
+        crate::tex_tools::TexPreflight::Partial { missing } => println!(
+            "  Warning: {} not found. The TeX tests that need them skip, so a green run \
+             here is looser than CI (which requires them).",
+            missing.join(" and ")
+        ),
+        crate::tex_tools::TexPreflight::Absent => println!(
+            "  Warning: no TeX engine found (looked in {}). The TeX tests skip, so a green \
+             run here is looser than CI (which requires TeX).",
+            crate::tex_tools::searched_places()
+        ),
+    }
+
+    // Preflight: TeX for the e2e specs (plan 6.11). Stricter than the TeX
+    // preflight above: the CLI TeX render spec skips when TeX is missing, so
+    // only failing here makes a green `--e2e` mean it ran. CI's counterpart
+    // is the "Check TeX tooling" step of q2-preview-spa-e2e.yml.
+    if config.include_e2e {
+        println!("\n━━━ Preflight: TeX for the e2e specs ━━━\n");
+        crate::tex_tools::e2e_preflight(crate::tex_tools::detect())?;
+        println!("  TeX engine and rsvg-convert found");
     }
 
     // Step 1: Custom lint checks + hub-client css lint + clippy gate
@@ -461,11 +507,12 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
         );
         let nextest_args = test::nextest_base_args();
         let nextest_refs: Vec<&str> = nextest_args.iter().map(|s| s.as_str()).collect();
-        run_command(
+        run_command_with_env(
             "cargo",
             &nextest_refs,
             &project_root,
             rustflags,
+            &tex_env(&tex_preflight),
             "Rust tests failed",
         )?;
         println!("✓ Rust tests complete");
@@ -999,6 +1046,7 @@ fn run_command(
     run_command_with_env(program, args, dir, rustflags, &[], error_msg)
 }
 
+/// [`run_command`] with extra environment variables for the child.
 fn run_command_with_env(
     program: &str,
     args: &[&str],
@@ -1274,5 +1322,62 @@ mod tests {
             "`run` no longer calls `pandoc_preflight` — the preflight helper is untested \
              by any wiring-reachability check if this call is removed"
         );
+    }
+
+    /// The TeX preflight sets `QUARTO_REQUIRE_TEX=1` only for a complete
+    /// toolset, and is wired into `run` and the nextest call (the same
+    /// vacuity guard as `pandoc_preflight_is_wired_into_run`).
+    #[test]
+    fn tex_preflight_sets_require_only_for_a_complete_toolset() {
+        use crate::tex_tools::TexPreflight;
+        assert_eq!(
+            tex_env(&TexPreflight::Require),
+            vec![("QUARTO_REQUIRE_TEX", "1")]
+        );
+        assert!(tex_env(&TexPreflight::Absent).is_empty());
+        assert!(
+            tex_env(&TexPreflight::Partial {
+                missing: vec!["tectonic"]
+            })
+            .is_empty()
+        );
+        let source = include_str!("verify.rs");
+        assert!(source.contains("classify(crate::tex_tools::detect())"));
+        assert!(source.contains("&tex_env(&tex_preflight)"));
+    }
+
+    /// Plan 6.11: `--e2e` fails fast without TeX, and the preview e2e
+    /// workflow has the matching step (the repository rule: a gating CI step
+    /// needs its `verify` counterpart in the same commit). The helper alone
+    /// survives deleting its call, so assert the wiring too.
+    #[test]
+    fn e2e_tex_preflight_is_wired_into_run_and_ci() {
+        // Only the code above the test module counts: the needles below
+        // would otherwise match themselves.
+        let source = include_str!("verify.rs");
+        let source = &source[..source.find("#[cfg(test)]").unwrap()];
+        assert!(
+            source.contains("if config.include_e2e {")
+                && source.contains("crate::tex_tools::e2e_preflight(crate::tex_tools::detect())?"),
+            "`run` no longer calls the e2e TeX preflight when --e2e is set"
+        );
+        let workflow = include_str!("../../../.github/workflows/q2-preview-spa-e2e.yml");
+        assert!(
+            workflow.contains("uses: ./.github/actions/setup-tex"),
+            "q2-preview-spa-e2e.yml does not install TeX through the shared setup-tex action"
+        );
+        assert!(
+            workflow.contains("Check TeX tooling"),
+            "q2-preview-spa-e2e.yml has no step that fails the leg when TeX or rsvg-convert is missing"
+        );
+    }
+
+    /// CI's test step sets `QUARTO_REQUIRE_TEX`; `verify` sets it too when TeX
+    /// is complete (the repository rule: a CI gate needs its verify
+    /// counterpart in the same commit).
+    #[test]
+    fn ci_test_step_requires_tex() {
+        let workflow = include_str!("../../../.github/workflows/test-suite.yml");
+        assert!(workflow.contains("QUARTO_REQUIRE_TEX: \"1\""));
     }
 }

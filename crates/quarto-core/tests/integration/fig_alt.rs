@@ -428,7 +428,8 @@ fn preview_ast_carries_fig_alt_as_alt_inlines() {
         ..Default::default()
     };
     let doc = DocumentInfo::from_path("/project/test.qmd");
-    let format = Format::from_format_string("q2-preview").expect("pseudo-format");
+    let format = Format::resolve("q2-preview", &quarto_core::early::EarlySettings::default())
+        .expect("pseudo-format");
     let binaries = BinaryDependencies::new();
     let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
     let output = pollster::block_on(render_qmd_to_preview_ast(

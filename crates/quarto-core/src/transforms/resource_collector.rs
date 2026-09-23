@@ -85,8 +85,11 @@ impl AstTransform for ResourceCollectorTransform {
         // in place, with hrefs relative to that directory
         // (`source_mirroring_resolver`): there is no output-tree copy to
         // make, and the `input_dir.join(href)` model below would look for
-        // the source in the wrong place (spurious `Q-5-6`).
-        if ctx.format.identifier == crate::format::FormatIdentifier::Typst
+        // the source in the wrong place (spurious `Q-5-6`). The TeX family
+        // does the same when q2's own compile stage builds the PDF
+        // (route Ours, D43); route None (`format: latex`, the `.tex` is the
+        // deliverable) and route Pandoc keep the copy.
+        if ctx.format.compiles_beside_output()
             && !ctx
                 .project
                 .output_in_place(&ctx.document.input, &ctx.output_path())
@@ -1002,5 +1005,66 @@ mod tests {
     async fn test_transform_name() {
         let transform = ResourceCollectorTransform::new();
         assert_eq!(transform.name(), "resource-collector");
+    }
+
+    /// Plan 3.8 (D43): the output-tree copy is skipped when the format compiles beside its
+    /// output (typst, TeX route Ours) and the output is away from the source; route None
+    /// (`format: latex`, the `.tex` is the deliverable) and route Pandoc keep the copy.
+    #[tokio::test]
+    async fn output_tree_copy_follows_the_tex_route() {
+        use crate::tex_dispatch::TexRoute;
+        let project = make_test_project();
+        let doc = DocumentInfo::from_path("/project/doc.qmd");
+        let binaries = BinaryDependencies::new();
+        let copies_for = |format: Format, output: &'static str| {
+            let project = &project;
+            let doc = &doc;
+            let binaries = &binaries;
+            async move {
+                let mut ast = Pandoc {
+                    meta: quarto_pandoc_types::ConfigValue::default(),
+                    blocks: vec![para(vec![image("images/photo.png")])],
+                };
+                let mut ctx = RenderContext::new(project, doc, &format, binaries);
+                ctx.options.output_path = Some(PathBuf::from(output));
+                ctx.resource_resolver = Some(website_resolver_for_doc());
+                ResourceCollectorTransform::new()
+                    .transform(&mut ast, &mut ctx)
+                    .await
+                    .unwrap();
+                ctx.resource_copies.len()
+            }
+        };
+        let away = "/elsewhere/doc.tex";
+        assert_eq!(
+            copies_for(Format::latex_with_route(TexRoute::Ours), away).await,
+            0,
+            "route Ours: the engine finds files beside the .tex"
+        );
+        assert_eq!(
+            copies_for(Format::latex_with_route(TexRoute::None), away).await,
+            1,
+            "route None keeps the HTML-style copy"
+        );
+        assert_eq!(
+            copies_for(Format::latex_with_route(TexRoute::Pandoc), away).await,
+            1,
+            "route Pandoc keeps the copy"
+        );
+        assert_eq!(
+            copies_for(
+                Format::resolve("typst", &crate::early::EarlySettings::default()).unwrap(),
+                away
+            )
+            .await,
+            0,
+            "typst is unchanged"
+        );
+        // In place, route Ours takes the ordinary path (the walk runs).
+        assert_eq!(
+            copies_for(Format::latex_with_route(TexRoute::Ours), "/project/doc.tex").await,
+            1,
+            "in place: the output is the source directory, the walk runs"
+        );
     }
 }

@@ -1,0 +1,44 @@
+---
+format: latex
+_quarto:
+  tests:
+    latex:
+      expect-fail: "plan 4.2: the filename attribute of a listing is not written into the codelisting caption"
+      ensureFileRegexMatches:
+        - ["Shaded", "foo.py", "bar.py"]
+        - ["tcolorbox"]
+---
+
+::: {#lst-1 filename="foo.py"}
+
+```{.python}
+print("Hello, World!")
+```
+
+A caption.
+
+:::
+
+::: {#lst-2}
+
+```{.python filename="bar.py"}
+print("Hello, World!")
+```
+
+Another caption.
+
+:::
+
+
+::: {#lst-3}
+
+```{.python}
+print("Hello, World!")
+```
+
+A caption.
+
+:::
+
+
+See @lst-1, @lst-2, @lst-3.

@@ -1495,7 +1495,7 @@ impl<'a> ProjectPipeline<'a, RenderToFileRenderer<'a>> {
                 requested.as_deref(),
                 self.runtime.as_ref(),
             );
-            let format = Format::from_format_string(&resolution.key)
+            let format = Format::resolve(&resolution.key, &crate::early::EarlySettings::default())
                 .map_err(|e| QuartoError::other(format!("format `{}`: {e}", resolution.key)))?;
             entries.push(NamedFile {
                 path: path.clone(),

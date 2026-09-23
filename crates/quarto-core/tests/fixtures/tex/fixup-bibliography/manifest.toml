@@ -1,0 +1,42 @@
+# Fixtures of the `fixup-bibliography` topic (plan 4.3). Fields: `path` (relative to this directory)
+# and `gates` (subset of quarto_test::fixture_manifest::KNOWN_GATES).
+[[fixture]]
+path = "refs-natbib.qmd"
+gates = []
+plan = "4.3"
+[[fixture]]
+path = "refs-biblatex.qmd"
+gates = []
+plan = "4.3"
+[[fixture]]
+path = "plain-natbib.qmd"
+gates = []
+plan = "4.3"
+[[fixture]]
+path = "plain-biblatex.qmd"
+gates = []
+plan = "4.3"
+[[fixture]]
+path = "plain-citeproc.qmd"
+gates = []
+plan = "4.3"
+[[fixture]]
+path = "margin-natbib.qmd"
+gates = []
+plan = "4.3"
+[[fixture]]
+path = "margin-biblatex.qmd"
+gates = []
+plan = "4.3"
+[[fixture]]
+path = "margin-natbib-refs.qmd"
+gates = []
+plan = "4.3"
+[[fixture]]
+path = "margin-biblatex-refs.qmd"
+gates = []
+plan = "4.3"
+[[fixture]]
+path = "margin-citeproc.qmd"
+gates = []
+plan = "4.3"

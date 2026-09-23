@@ -26,7 +26,7 @@ use crate::engine_stage_driver::{AuxRecorder, run_engine_stage, run_engine_stage
 
 /// The shadow-equality test pins the fallback unit (stored markdown, which `place` splices); see
 /// `knitr_chunk_records::FALLBACK_FORMAT`.
-const FALLBACK_FORMAT: &str = "pdf";
+const FALLBACK_FORMAT: &str = "odt";
 
 fn skip(name: &str) -> bool {
     let ok = Command::new("Rscript")

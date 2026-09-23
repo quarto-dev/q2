@@ -1,0 +1,2713 @@
+[
+  {
+    "path": "crossrefs/float/latex/latex-float-1.qmd",
+    "new": false,
+    "feature": "floats-crossrefs",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 6
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (342ms) | 1s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/crossrefs/float/latex/latex-float-1.qmd"
+  },
+  {
+    "path": "crossrefs/float/latex/latex-float-2.qmd",
+    "new": false,
+    "feature": "floats-crossrefs",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 4
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (339ms) | 1s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/crossrefs/float/latex/latex-float-2.qmd"
+  },
+  {
+    "path": "crossrefs/float/latex/latex-float-3.qmd",
+    "new": false,
+    "feature": "floats-crossrefs",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 4
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (352ms) | 1s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/crossrefs/float/latex/latex-float-3.qmd"
+  },
+  {
+    "path": "crossrefs/float/latex/latex-float-4.qmd",
+    "new": false,
+    "feature": "floats-crossrefs",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 4
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (344ms) | 1s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/crossrefs/float/latex/latex-float-4.qmd"
+  },
+  {
+    "path": "crossrefs/float/latex/latex-float-5.qmd",
+    "new": false,
+    "feature": "floats-crossrefs",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 2
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (355ms) | 1s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/crossrefs/float/latex/latex-float-5.qmd"
+  },
+  {
+    "path": "crossrefs/float/latex/latex-fig-title.qmd",
+    "new": false,
+    "feature": "floats-crossrefs",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 1
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (374ms) | 1s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/crossrefs/float/latex/latex-fig-title.qmd"
+  },
+  {
+    "path": "crossrefs/float/latex/latex-raw-table-env-2.qmd",
+    "new": false,
+    "feature": "floats-crossrefs",
+    "test_keys": [
+      "pdf"
+    ],
+    "predicates": {
+      "pdf:ensureLatexFileRegexMatches": 3
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (3s) | 4s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/crossrefs/float/latex/latex-raw-table-env-2.qmd"
+  },
+  {
+    "path": "crossrefs/float/latex/latex-raw-table-env-no-tbl-label.qmd",
+    "new": false,
+    "feature": "floats-crossrefs",
+    "test_keys": [
+      "pdf"
+    ],
+    "predicates": {
+      "pdf:ensureLatexFileRegexMatches": 2,
+      "pdf:printsMessage": 1
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (3s) | 4s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/crossrefs/float/latex/latex-raw-table-env-no-tbl-label.qmd"
+  },
+  {
+    "path": "crossrefs/float/latex/latex-longtable-fixup-no-cap-no-crossref.qmd",
+    "new": false,
+    "feature": "floats-crossrefs",
+    "test_keys": [
+      "pdf"
+    ],
+    "predicates": {
+      "pdf:ensureLatexFileRegexMatches": 2
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+      "R/knitr"
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "FAILED | 0 passed | 1 failed (12s) | 14s",
+    "status": "RUN-FAIL",
+    "fail_reason": "env: R knitr/rmarkdown not installed (\"there is no package called rmarkdown\")",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/crossrefs/float/latex/latex-longtable-fixup-no-cap-no-crossref.qmd"
+  },
+  {
+    "path": "crossrefs/float/empty-figure-content.qmd",
+    "new": false,
+    "feature": "floats-crossrefs",
+    "test_keys": [
+      "pdf"
+    ],
+    "predicates": {
+      "pdf:noErrors": 1,
+      "pdf:ensureLatexFileRegexMatches": 1
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (3s) | 4s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/crossrefs/float/empty-figure-content.qmd"
+  },
+  {
+    "path": "crossrefs/equations/equations-alt.qmd",
+    "new": false,
+    "feature": "floats-crossrefs",
+    "test_keys": [
+      "html",
+      "pdf",
+      "typst"
+    ],
+    "predicates": {
+      "pdf:ensureLatexFileRegexMatches": 7
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 3 passed | 0 failed (5s) | 6s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/crossrefs/equations/equations-alt.qmd"
+  },
+  {
+    "path": "crossrefs/theorem/proof-rendering.qmd",
+    "new": false,
+    "feature": "floats-crossrefs",
+    "test_keys": [
+      "pdf"
+    ],
+    "predicates": {
+      "pdf:noErrors": 1,
+      "pdf:ensureLatexFileRegexMatches": 5
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (3s) | 4s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/crossrefs/theorem/proof-rendering.qmd"
+  },
+  {
+    "path": "2023/09/19/issue-2492-b.qmd",
+    "new": false,
+    "feature": "floats-crossrefs",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 4
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (337ms) | 1s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/2023/09/19/issue-2492-b.qmd"
+  },
+  {
+    "path": "2024/06/10/9243-b.qmd",
+    "new": false,
+    "feature": "floats-crossrefs",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 4
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (451ms) | 1s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/2024/06/10/9243-b.qmd"
+  },
+  {
+    "path": "2026/02/04/issue-13992-figure.qmd",
+    "new": false,
+    "feature": "floats-crossrefs",
+    "test_keys": [
+      "pdf",
+      "html",
+      "typst",
+      "native"
+    ],
+    "predicates": {
+      "pdf:ensureLatexFileRegexMatches": 4
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 4 passed | 0 failed (5s) | 6s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/2026/02/04/issue-13992-figure.qmd"
+  },
+  {
+    "path": "2023/03/07/callout-footnote.qmd",
+    "new": false,
+    "feature": "callouts",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 3
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (347ms) | 1s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/2023/03/07/callout-footnote.qmd"
+  },
+  {
+    "path": "2026/02/04/issue-13992-nested-callout.qmd",
+    "new": false,
+    "feature": "callouts",
+    "test_keys": [
+      "pdf",
+      "html",
+      "typst"
+    ],
+    "predicates": {
+      "pdf:ensureLatexFileRegexMatches": 3
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 3 passed | 0 failed (5s) | 6s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/2026/02/04/issue-13992-nested-callout.qmd"
+  },
+  {
+    "path": "2024/09/26/issue-10894-3.qmd",
+    "new": false,
+    "feature": "callouts",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 3
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (359ms) | 1s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/2024/09/26/issue-10894-3.qmd"
+  },
+  {
+    "path": "2026/02/04/issue-13992-table.qmd",
+    "new": false,
+    "feature": "tables",
+    "test_keys": [
+      "pdf",
+      "html",
+      "typst",
+      "native"
+    ],
+    "predicates": {
+      "pdf:ensureLatexFileRegexMatches": 5
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 4 passed | 0 failed (4s) | 5s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/2026/02/04/issue-13992-table.qmd"
+  },
+  {
+    "path": "latex/table-captions-bottom.qmd",
+    "new": false,
+    "feature": "tables",
+    "test_keys": [
+      "pdf"
+    ],
+    "predicates": {
+      "pdf:noErrors": 1,
+      "pdf:ensureLatexFileRegexMatches": 11
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+      "R/knitr"
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "FAILED | 0 passed | 1 failed (1s) | 3s",
+    "status": "RUN-FAIL",
+    "fail_reason": "env: R knitr/rmarkdown not installed",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/latex/table-captions-bottom.qmd"
+  },
+  {
+    "path": "2026/07/30/14741-raw-latex.qmd",
+    "new": false,
+    "feature": "tables",
+    "test_keys": [
+      "pdf"
+    ],
+    "predicates": {
+      "pdf:noErrors": 1,
+      "pdf:ensureLatexFileRegexMatches": 5
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (3s) | 4s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/2026/07/30/14741-raw-latex.qmd"
+  },
+  {
+    "path": "2026/07/30/14741.qmd",
+    "new": false,
+    "feature": "tables",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 6
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+      "R/knitr"
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (374ms) | 1s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/2026/07/30/14741.qmd"
+  },
+  {
+    "path": "article-layout/tables/compute-table-margin.qmd",
+    "new": false,
+    "feature": "tables",
+    "test_keys": [
+      "pdf"
+    ],
+    "predicates": {
+      "pdf:ensureLatexFileRegexMatches": 4
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+      "R/knitr"
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "FAILED | 0 passed | 1 failed (1s) | 2s",
+    "status": "RUN-FAIL",
+    "fail_reason": "env: R knitr/rmarkdown not installed",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/article-layout/tables/compute-table-margin.qmd"
+  },
+  {
+    "path": "citations/biblatex-refs-position.qmd",
+    "new": false,
+    "feature": "citations",
+    "test_keys": [
+      "latex",
+      "pdf"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 1
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+      "biber"
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "FAILED | 1 passed | 1 failed (20s) | 21s",
+    "status": "RUN-FAIL",
+    "fail_reason": "env: --to latex leg passes (1 passed); --to pdf leg fails: biber in TinyTeX cannot run (\"usage: lipo\", maximum number of runs (9) reached)",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/citations/biblatex-refs-position.qmd"
+  },
+  {
+    "path": "citations/natbib-refs-position.qmd",
+    "new": false,
+    "feature": "citations",
+    "test_keys": [
+      "latex",
+      "pdf"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 1
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 2 passed | 0 failed (5s) | 6s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/citations/natbib-refs-position.qmd"
+  },
+  {
+    "path": "citations/citeproc-refs-position.qmd",
+    "new": false,
+    "feature": "citations",
+    "test_keys": [
+      "html",
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 1
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 2 passed | 0 failed (1s) | 2s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/citations/citeproc-refs-position.qmd"
+  },
+  {
+    "path": "article-layout/margin-citations/citation-margin-biblatex.qmd",
+    "new": false,
+    "feature": "margin-sidenotes",
+    "test_keys": [
+      "pdf"
+    ],
+    "predicates": {
+      "pdf:ensureLatexFileRegexMatches": 3,
+      "pdf:ensurePdfRegexMatches": 6,
+      "pdf:noErrors": 1
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+      "biber"
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "FAILED | 0 passed | 1 failed (20s) | 21s",
+    "status": "RUN-FAIL",
+    "fail_reason": "env: biber in TinyTeX cannot run, bibliography missing from PDF (\"Required match /Borges/ is missing\")",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/article-layout/margin-citations/citation-margin-biblatex.qmd"
+  },
+  {
+    "path": "article-layout/margin-citations/citation-margin-citeproc.qmd",
+    "new": false,
+    "feature": "margin-sidenotes",
+    "test_keys": [
+      "pdf"
+    ],
+    "predicates": {
+      "pdf:ensureLatexFileRegexMatches": 1,
+      "pdf:ensurePdfRegexMatches": 6,
+      "pdf:noErrors": 1
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (3s) | 4s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/article-layout/margin-citations/citation-margin-citeproc.qmd"
+  },
+  {
+    "path": "article-layout/margin-citations/citation-margin-natbib.qmd",
+    "new": false,
+    "feature": "margin-sidenotes",
+    "test_keys": [
+      "pdf"
+    ],
+    "predicates": {
+      "pdf:ensureLatexFileRegexMatches": 3,
+      "pdf:ensurePdfRegexMatches": 6,
+      "pdf:noErrors": 1
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (4s) | 6s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/article-layout/margin-citations/citation-margin-natbib.qmd"
+  },
+  {
+    "path": "crossrefs/float/latex/latex-margin-figure.qmd",
+    "new": false,
+    "feature": "margin-sidenotes",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 1
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+      "Jupyter/python"
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "FAILED | 0 passed | 1 failed (2s) | 3s",
+    "status": "RUN-FAIL",
+    "fail_reason": "env: python module matplotlib missing for the jupyter engine",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/crossrefs/float/latex/latex-margin-figure.qmd"
+  },
+  {
+    "path": "2023/09/27/7041-e.qmd",
+    "new": false,
+    "feature": "margin-sidenotes",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 4
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (334ms) | 1s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/2023/09/27/7041-e.qmd"
+  },
+  {
+    "path": "2024/05/06/9593.qmd",
+    "new": false,
+    "feature": "margin-sidenotes",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 1
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (382ms) | 1s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/2024/05/06/9593.qmd"
+  },
+  {
+    "path": "2023/01/03/code-annote-latex.qmd",
+    "new": false,
+    "feature": "code-annotations",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 4
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+      "Julia"
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "FAILED | 0 passed | 1 failed (4s) | 5s",
+    "status": "RUN-FAIL",
+    "fail_reason": "env: Julia QuartoNotebookRunner@0.18.6 conflicts with project compat 0.18.2",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/2023/01/03/code-annote-latex.qmd"
+  },
+  {
+    "path": "2026/02/03/syntax-highlighting-none-code-annotations.qmd",
+    "new": false,
+    "feature": "code-annotations",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 5
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (386ms) | 2s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/2026/02/03/syntax-highlighting-none-code-annotations.qmd"
+  },
+  {
+    "path": "2023/11/14/7568.qmd",
+    "new": false,
+    "feature": "code-annotations",
+    "test_keys": [
+      "pdf",
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 7
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 2 passed | 0 failed (3s) | 4s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/2023/11/14/7568.qmd"
+  },
+  {
+    "path": "2024/01/10/8206.qmd",
+    "new": false,
+    "feature": "code-annotations",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 4
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (316ms) | 1s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/2024/01/10/8206.qmd"
+  },
+  {
+    "path": "latex/syntax-highlighting/idiomatic.qmd",
+    "new": false,
+    "feature": "listings-highlighting",
+    "test_keys": [
+      "pdf"
+    ],
+    "predicates": {
+      "pdf:ensureLatexFileRegexMatches": 4
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (3s) | 4s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/latex/syntax-highlighting/idiomatic.qmd"
+  },
+  {
+    "path": "2026/02/11/issue-14017.qmd",
+    "new": false,
+    "feature": "listings-highlighting",
+    "test_keys": [
+      "pdf"
+    ],
+    "predicates": {
+      "pdf:noErrors": 1,
+      "pdf:ensureLatexFileRegexMatches": 1
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (3s) | 5s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/2026/02/11/issue-14017.qmd"
+  },
+  {
+    "path": "crossrefs/float/latex/latex-listings-1.qmd",
+    "new": false,
+    "feature": "listings-highlighting",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 1
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (341ms) | 1s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/crossrefs/float/latex/latex-listings-1.qmd"
+  },
+  {
+    "path": "2026/02/04/issue-13992-listing.qmd",
+    "new": false,
+    "feature": "listings-highlighting",
+    "test_keys": [
+      "pdf",
+      "html",
+      "typst",
+      "native"
+    ],
+    "predicates": {
+      "pdf:ensureLatexFileRegexMatches": 4
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 4 passed | 0 failed (4s) | 5s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/2026/02/04/issue-13992-listing.qmd"
+  },
+  {
+    "path": "landscape/landscape.qmd",
+    "new": false,
+    "feature": "landscape",
+    "test_keys": [
+      "docx",
+      "latex",
+      "typst"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 3
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 3 passed | 0 failed (1s) | 2s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/landscape/landscape.qmd"
+  },
+  {
+    "path": "pdf-standard/latex-pdfa1b.qmd",
+    "new": false,
+    "feature": "pdf-standard",
+    "test_keys": [
+      "pdf",
+      "typst"
+    ],
+    "predicates": {
+      "pdf:noErrors": 1,
+      "pdf:ensureLatexFileRegexMatches": 3
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+      "verapdf"
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+      "pdf-standard needs PDF standard support in TeX (\\DocumentMetadata, TL2025)"
+    ],
+    "q1_result": "ok | 2 passed | 0 failed (6s) | 7s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/pdf-standard/latex-pdfa1b.qmd"
+  },
+  {
+    "path": "pdf-standard/latex-pdfversion.qmd",
+    "new": false,
+    "feature": "pdf-standard",
+    "test_keys": [
+      "pdf"
+    ],
+    "predicates": {
+      "pdf:noErrors": 1,
+      "pdf:ensureLatexFileRegexMatches": 3
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+      "verapdf"
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+      "pdf-standard needs PDF standard support in TeX (\\DocumentMetadata, TL2025)"
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (4s) | 5s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/pdf-standard/latex-pdfversion.qmd"
+  },
+  {
+    "path": "pdf-standard/latex-multi-standard.qmd",
+    "new": false,
+    "feature": "pdf-standard",
+    "test_keys": [
+      "pdf"
+    ],
+    "predicates": {
+      "pdf:noErrors": 1,
+      "pdf:ensureLatexFileRegexMatches": 3
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+      "verapdf"
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+      "pdf-standard needs PDF standard support in TeX (\\DocumentMetadata, TL2025)"
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (6s) | 7s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/pdf-standard/latex-multi-standard.qmd"
+  },
+  {
+    "path": "pdf-standard/latex-combined.qmd",
+    "new": false,
+    "feature": "pdf-standard",
+    "test_keys": [
+      "pdf"
+    ],
+    "predicates": {
+      "pdf:noErrors": 1,
+      "pdf:ensureLatexFileRegexMatches": 3
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+      "verapdf"
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+      "pdf-standard needs PDF standard support in TeX (\\DocumentMetadata, TL2025)"
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (5s) | 6s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/pdf-standard/latex-combined.qmd"
+  },
+  {
+    "path": "pdf-standard/ua-compliant.qmd",
+    "new": false,
+    "feature": "pdf-standard",
+    "test_keys": [
+      "pdf",
+      "typst"
+    ],
+    "predicates": {
+      "pdf:noErrors": 1,
+      "pdf:ensureLatexFileRegexMatches": 3,
+      "pdf:printsMessage": 1
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+      "verapdf"
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+      "pdf-standard needs PDF standard support in TeX (\\DocumentMetadata, TL2025)"
+    ],
+    "q1_result": "ok | 2 passed | 0 failed (6s) | 8s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/pdf-standard/ua-compliant.qmd"
+  },
+  {
+    "path": "pdf-standard/ua-missing-title.qmd",
+    "new": false,
+    "feature": "pdf-standard",
+    "test_keys": [
+      "pdf",
+      "typst"
+    ],
+    "predicates": {
+      "pdf:noErrors": 1,
+      "pdf:ensureLatexFileRegexMatches": 3,
+      "pdf:printsMessage": 1
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+      "verapdf"
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+      "pdf-standard needs PDF standard support in TeX (\\DocumentMetadata, TL2025)"
+    ],
+    "q1_result": "ok | 2 passed | 0 failed (6s) | 7s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/pdf-standard/ua-missing-title.qmd"
+  },
+  {
+    "path": "pdf-standard/pdfa-2b.qmd",
+    "new": false,
+    "feature": "pdf-standard",
+    "test_keys": [
+      "pdf",
+      "typst"
+    ],
+    "predicates": {
+      "pdf:noErrors": 1,
+      "pdf:ensureLatexFileRegexMatches": 4
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+      "verapdf"
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+      "pdf-standard needs PDF standard support in TeX (\\DocumentMetadata, TL2025)"
+    ],
+    "q1_result": "ok | 2 passed | 0 failed (6s) | 7s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/pdf-standard/pdfa-2b.qmd"
+  },
+  {
+    "path": "pdf-standard/caption-not-alt-ua.qmd",
+    "new": false,
+    "feature": "pdf-standard",
+    "test_keys": [
+      "pdf",
+      "typst"
+    ],
+    "predicates": {
+      "pdf:noErrors": 1,
+      "pdf:ensureLatexFileRegexMatches": 4,
+      "pdf:printsMessage": 1
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+      "rsvg-convert",
+      "verapdf"
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+      "pdf-standard needs PDF standard support in TeX (\\DocumentMetadata, TL2025)"
+    ],
+    "q1_result": "ok | 2 passed | 0 failed (6s) | 7s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/pdf-standard/caption-not-alt-ua.qmd"
+  },
+  {
+    "path": "2026/06/01/14553.qmd",
+    "new": false,
+    "feature": "fonts",
+    "test_keys": [
+      "pdf"
+    ],
+    "predicates": {
+      "pdf:ensureLatexFileRegexMatches": 6
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+      "pdf-engine:lualatex",
+      "mainfont/monofont/etc"
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (3s) | 4s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/2026/06/01/14553.qmd"
+  },
+  {
+    "path": "2026/02/12/mermaid-multi-diagram.qmd",
+    "new": false,
+    "feature": "svg",
+    "test_keys": [
+      "pdf"
+    ],
+    "predicates": {
+      "pdf:noErrors": 1,
+      "pdf:ensureLatexFileRegexMatches": 3
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+      "mermaid(chromium)"
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "RUN-FAIL hang: headless chrome started for mermaid, render did not finish in 356s, killed | 356s",
+    "status": "RUN-FAIL",
+    "fail_reason": "env: mermaid via headless chrome hung >350s, killed",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/2026/02/12/mermaid-multi-diagram.qmd"
+  },
+  {
+    "path": "2025/11/10/13661.qmd",
+    "new": false,
+    "feature": "svg",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:printsMessage": 1,
+      "latex:ensureFileRegexMatches": 3
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+      "mermaid(chromium)"
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (715ms) | 2s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/2025/11/10/13661.qmd"
+  },
+  {
+    "path": "2023/09/22/beamer-numsec.qmd",
+    "new": false,
+    "feature": "beamer",
+    "test_keys": [
+      "beamer"
+    ],
+    "predicates": {
+      "beamer:ensureLatexFileRegexMatches": 2
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (2s) | 3s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/2023/09/22/beamer-numsec.qmd"
+  },
+  {
+    "path": "2025/12/09/13775-beamer-variants.qmd",
+    "new": false,
+    "feature": "beamer",
+    "test_keys": [
+      "beamer",
+      "beamer-smart",
+      "beamer+without"
+    ],
+    "predicates": {
+      "beamer:ensureFileRegexMatches": 3,
+      "beamer:printsMessage": 1,
+      "beamer-smart:ensureFileRegexMatches": 3,
+      "beamer-smart:printsMessage": 1,
+      "beamer+without:ensureFileRegexMatches": 3,
+      "beamer+without:printsMessage": 1
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 3 passed | 0 failed (810ms) | 1s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/2025/12/09/13775-beamer-variants.qmd"
+  },
+  {
+    "path": "2026/07/22/beamer-logooptions.qmd",
+    "new": false,
+    "feature": "beamer",
+    "test_keys": [
+      "beamer"
+    ],
+    "predicates": {
+      "beamer:ensureFileRegexMatches": 2
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (312ms) | 1s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/2026/07/22/beamer-logooptions.qmd"
+  },
+  {
+    "path": "2025/12/09/13775-latex-variants.qmd",
+    "new": false,
+    "feature": "metadata-keys",
+    "test_keys": [
+      "latex",
+      "latex-smart",
+      "latex+without"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 3,
+      "latex:printsMessage": 1,
+      "latex-smart:ensureFileRegexMatches": 3,
+      "latex-smart:printsMessage": 1,
+      "latex+without:ensureFileRegexMatches": 3,
+      "latex+without:printsMessage": 1
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 3 passed | 0 failed (799ms) | 2s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/2025/12/09/13775-latex-variants.qmd"
+  },
+  {
+    "path": "conditional-content/when-format.qmd",
+    "new": false,
+    "feature": "metadata-keys",
+    "test_keys": [
+      "latex",
+      "pdf",
+      "html",
+      "revealjs",
+      "typst",
+      "docx",
+      "pptx",
+      "docusaurus-md",
+      "hugo-md",
+      "gfm",
+      "commonmark",
+      "markdown",
+      "confluence-publish",
+      "asciidoc",
+      "dashboard",
+      "email",
+      "ipynb",
+      "beamer"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 2,
+      "pdf:ensureLatexFileRegexMatches": 3,
+      "beamer:ensureLatexFileRegexMatches": 4
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 18 passed | 0 failed (10s) | 11s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/conditional-content/when-format.qmd"
+  },
+  {
+    "path": "2025/11/12/issue-13667.qmd",
+    "new": false,
+    "feature": "metadata-keys",
+    "test_keys": [
+      "pdf"
+    ],
+    "predicates": {
+      "pdf:ensureLatexFileRegexMatches": 2
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (3s) | 4s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/2025/11/12/issue-13667.qmd"
+  },
+  {
+    "path": "2026/10/05/issue-14982.qmd",
+    "new": false,
+    "feature": "metadata-keys",
+    "test_keys": [
+      "pdf",
+      "typst"
+    ],
+    "predicates": {
+      "pdf:ensureLatexFileRegexMatches": 3
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 2 passed | 0 failed (3s) | 5s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/2026/10/05/issue-14982.qmd"
+  },
+  {
+    "path": "2024/02/08/latex-escape.qmd",
+    "new": false,
+    "feature": "metadata-keys",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 1
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (323ms) | 1s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/2024/02/08/latex-escape.qmd"
+  },
+  {
+    "path": "latex/empty-latex-div.qmd",
+    "new": false,
+    "feature": "other",
+    "test_keys": [
+      "pdf"
+    ],
+    "predicates": {
+      "pdf:noErrors": 1,
+      "pdf:ensureLatexFileRegexMatches": 4
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (3s) | 3s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/latex/empty-latex-div.qmd"
+  },
+  {
+    "path": "2023/11/02/7262.qmd",
+    "new": false,
+    "feature": "other",
+    "test_keys": [
+      "pdf"
+    ],
+    "predicates": {
+      "pdf:ensureLatexFileRegexMatches": 9
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+      "R/knitr"
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "FAILED | 0 passed | 1 failed (1s) | 2s",
+    "status": "RUN-FAIL",
+    "fail_reason": "env: R knitr/rmarkdown not installed",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/2023/11/02/7262.qmd"
+  },
+  {
+    "path": "q2-latex/beamer-frames-latex.qmd",
+    "new": true,
+    "feature": "beamer",
+    "test_keys": [
+      "beamer"
+    ],
+    "predicates": {
+      "beamer:noErrors": 1,
+      "beamer:ensureLatexFileRegexMatches": 12,
+      "beamer:ensurePdfRegexMatches": 6
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (2s) | 4s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/q2-latex/beamer-frames-latex.qmd"
+  },
+  {
+    "path": "q2-latex/callouts-latex.qmd",
+    "new": true,
+    "feature": "callouts",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 10
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (397ms) | 1s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/q2-latex/callouts-latex.qmd"
+  },
+  {
+    "path": "q2-latex/class-geometry-latex.qmd",
+    "new": true,
+    "feature": "document-class-geometry",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 8
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (359ms) | 1s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/q2-latex/class-geometry-latex.qmd"
+  },
+  {
+    "path": "q2-latex/code-blocks-latex.qmd",
+    "new": true,
+    "feature": "listings-highlighting",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 7
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (362ms) | 1s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/q2-latex/code-blocks-latex.qmd"
+  },
+  {
+    "path": "q2-latex/code-listings-package-latex.qmd",
+    "new": true,
+    "feature": "listings-highlighting",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 7
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (360ms) | 1s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/q2-latex/code-listings-package-latex.qmd"
+  },
+  {
+    "path": "q2-latex/footnotes-latex.qmd",
+    "new": true,
+    "feature": "footnotes",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 6
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (359ms) | 1s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/q2-latex/footnotes-latex.qmd"
+  },
+  {
+    "path": "q2-latex/headings-latex.qmd",
+    "new": true,
+    "feature": "headings-raw-content-visibility",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 11
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (353ms) | 1s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/q2-latex/headings-latex.qmd"
+  },
+  {
+    "path": "q2-latex/hyperlinks-latex.qmd",
+    "new": true,
+    "feature": "links",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 10
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (338ms) | 2s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/q2-latex/hyperlinks-latex.qmd"
+  },
+  {
+    "path": "q2-latex/images-latex.qmd",
+    "new": true,
+    "feature": "images",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 7
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (343ms) | 2s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/q2-latex/images-latex.qmd"
+  },
+  {
+    "path": "q2-latex/includes-latex.qmd",
+    "new": true,
+    "feature": "metadata-keys",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 2
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (343ms) | 2s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/q2-latex/includes-latex.qmd"
+  },
+  {
+    "path": "q2-latex/lang-babel-latex.qmd",
+    "new": true,
+    "feature": "language",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 7
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (362ms) | 1s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/q2-latex/lang-babel-latex.qmd"
+  },
+  {
+    "path": "q2-latex/lists-quotes-latex.qmd",
+    "new": true,
+    "feature": "lists-quotes",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 8
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (395ms) | 1s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/q2-latex/lists-quotes-latex.qmd"
+  },
+  {
+    "path": "q2-latex/margin-latex.qmd",
+    "new": true,
+    "feature": "margin-sidenotes",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 9
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (358ms) | 1s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/q2-latex/margin-latex.qmd"
+  },
+  {
+    "path": "q2-latex/math-latex.qmd",
+    "new": true,
+    "feature": "math",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 6
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (333ms) | 1s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/q2-latex/math-latex.qmd"
+  },
+  {
+    "path": "q2-latex/pdf-callouts-latex.qmd",
+    "new": true,
+    "feature": "callouts",
+    "test_keys": [
+      "pdf"
+    ],
+    "predicates": {
+      "pdf:noErrors": 1,
+      "pdf:ensureLatexFileRegexMatches": 3,
+      "pdf:ensurePdfRegexMatches": 2
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (3s) | 4s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/q2-latex/pdf-callouts-latex.qmd"
+  },
+  {
+    "path": "q2-latex/pdf-citations-latex.qmd",
+    "new": true,
+    "feature": "citations",
+    "test_keys": [
+      "pdf"
+    ],
+    "predicates": {
+      "pdf:noErrors": 1,
+      "pdf:ensureLatexFileRegexMatches": 2,
+      "pdf:ensurePdfRegexMatches": 4
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (3s) | 4s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/q2-latex/pdf-citations-latex.qmd"
+  },
+  {
+    "path": "q2-latex/pdf-engines-fonts-latex.qmd",
+    "new": true,
+    "feature": "fonts",
+    "test_keys": [
+      "pdf"
+    ],
+    "predicates": {
+      "pdf:noErrors": 1,
+      "pdf:ensureLatexFileRegexMatches": 6,
+      "pdf:ensurePdfRegexMatches": 2
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+      "pdf-engine:lualatex",
+      "mainfont/monofont/etc"
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (3s) | 4s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/q2-latex/pdf-engines-fonts-latex.qmd"
+  },
+  {
+    "path": "q2-latex/pdf-index-latex.qmd",
+    "new": true,
+    "feature": "index",
+    "test_keys": [
+      "pdf"
+    ],
+    "predicates": {
+      "pdf:noErrors": 1,
+      "pdf:ensureLatexFileRegexMatches": 3,
+      "pdf:ensurePdfRegexMatches": 3
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+      "makeindex"
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (4s) | 5s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/q2-latex/pdf-index-latex.qmd"
+  },
+  {
+    "path": "q2-latex/pdf-landscape-latex.qmd",
+    "new": true,
+    "feature": "landscape",
+    "test_keys": [
+      "pdf"
+    ],
+    "predicates": {
+      "pdf:noErrors": 1,
+      "pdf:ensureLatexFileRegexMatches": 3,
+      "pdf:ensurePdfRegexMatches": 3
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (3s) | 4s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/q2-latex/pdf-landscape-latex.qmd"
+  },
+  {
+    "path": "q2-latex/pdf-metadata-latex.qmd",
+    "new": true,
+    "feature": "pdf-metadata",
+    "test_keys": [
+      "pdf"
+    ],
+    "predicates": {
+      "pdf:noErrors": 1,
+      "pdf:ensurePdfMetadata": 1,
+      "pdf:ensureLatexFileRegexMatches": 4
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (3s) | 4s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/q2-latex/pdf-metadata-latex.qmd"
+  },
+  {
+    "path": "q2-latex/pdf-positions-latex.qmd",
+    "new": true,
+    "feature": "pdf-text-position",
+    "test_keys": [
+      "pdf"
+    ],
+    "predicates": {
+      "pdf:noErrors": 1,
+      "pdf:ensurePdfTextPositions": 3
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (3s) | 4s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/q2-latex/pdf-positions-latex.qmd"
+  },
+  {
+    "path": "q2-latex/pdf-tagged-positions-latex.qmd",
+    "new": true,
+    "feature": "pdf-text-position",
+    "test_keys": [
+      "pdf"
+    ],
+    "predicates": {
+      "pdf:noErrors": 1,
+      "pdf:ensureLatexFileRegexMatches": 2,
+      "pdf:ensurePdfTextPositions": 1
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (5s) | 7s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/q2-latex/pdf-tagged-positions-latex.qmd"
+  },
+  {
+    "path": "q2-latex/pdf-text-latex.qmd",
+    "new": true,
+    "feature": "pdf-text",
+    "test_keys": [
+      "pdf"
+    ],
+    "predicates": {
+      "pdf:noErrors": 1,
+      "pdf:ensureLatexFileRegexMatches": 2,
+      "pdf:ensurePdfRegexMatches": 12
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (5s) | 6s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/q2-latex/pdf-text-latex.qmd"
+  },
+  {
+    "path": "q2-latex/ported/captionless-margin-image.qmd",
+    "new": true,
+    "feature": "ported-from-smoke-render",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 1
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (325ms) | 1s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/q2-latex/ported/captionless-margin-image.qmd"
+  },
+  {
+    "path": "q2-latex/ported/figure-div.qmd",
+    "new": true,
+    "feature": "ported-from-smoke-render",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 3
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (314ms) | 1s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/q2-latex/ported/figure-div.qmd"
+  },
+  {
+    "path": "q2-latex/ported/highlight-github-pdf.qmd",
+    "new": true,
+    "feature": "ported-from-smoke-render",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 4
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (312ms) | 1s (rerun after predicate fix)",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/q2-latex/ported/highlight-github-pdf.qmd"
+  },
+  {
+    "path": "q2-latex/ported/highlight-vimdark-pdf.qmd",
+    "new": true,
+    "feature": "ported-from-smoke-render",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 1
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (347ms) | 1s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/q2-latex/ported/highlight-vimdark-pdf.qmd"
+  },
+  {
+    "path": "q2-latex/ported/svg-with-rsvg-with-pdf/index.qmd",
+    "new": true,
+    "feature": "ported-from-smoke-render",
+    "test_keys": [
+      "pdf"
+    ],
+    "predicates": {
+      "pdf:noErrors": 1,
+      "pdf:ensureLatexFileRegexMatches": 2,
+      "pdf:printsMessage": 1
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+      "rsvg-convert"
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (3s) | 4s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/q2-latex/ported/svg-with-rsvg-with-pdf/index.qmd"
+  },
+  {
+    "path": "q2-latex/ported/svg-with-rsvg/index.qmd",
+    "new": true,
+    "feature": "ported-from-smoke-render",
+    "test_keys": [
+      "pdf"
+    ],
+    "predicates": {
+      "pdf:noErrors": 1,
+      "pdf:ensureLatexFileRegexMatches": 2
+    },
+    "needs_tex_engine": true,
+    "needs_tools": [
+      "rsvg-convert"
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+      "tlmgr-auto-install-possible"
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (3s) | 5s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/q2-latex/ported/svg-with-rsvg/index.qmd"
+  },
+  {
+    "path": "q2-latex/ported/svg-without-rsvg-no-pdf/index.qmd",
+    "new": true,
+    "feature": "ported-from-smoke-render",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:printsMessage": 1,
+      "latex:ensureFileRegexMatches": 2
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (335ms) | 1s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/q2-latex/ported/svg-without-rsvg-no-pdf/index.qmd"
+  },
+  {
+    "path": "q2-latex/subfigures-latex.qmd",
+    "new": true,
+    "feature": "floats-crossrefs",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 6
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (377ms) | 1s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/q2-latex/subfigures-latex.qmd"
+  },
+  {
+    "path": "q2-latex/tables-latex.qmd",
+    "new": true,
+    "feature": "tables",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 9
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (396ms) | 1s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/q2-latex/tables-latex.qmd"
+  },
+  {
+    "path": "q2-latex/title-block-latex.qmd",
+    "new": true,
+    "feature": "title-block",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 8
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (343ms) | 1s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/q2-latex/title-block-latex.qmd"
+  },
+  {
+    "path": "q2-latex/toc-lists-latex.qmd",
+    "new": true,
+    "feature": "toc-and-lists-of-floats",
+    "test_keys": [
+      "latex"
+    ],
+    "predicates": {
+      "latex:ensureFileRegexMatches": 11
+    },
+    "needs_tex_engine": false,
+    "needs_tools": [
+
+    ],
+    "fonts": [
+
+    ],
+    "network": [
+
+    ],
+    "notes": [
+
+    ],
+    "q1_result": "ok | 1 passed | 0 failed (353ms) | 2s",
+    "status": "RUN-PASS",
+    "q1_command": "cd tests && QUARTO_TESTS_NO_CONFIG=1 PATH=$TINYTEX:$PATH ./run-tests.sh docs/smoke-all/q2-latex/toc-lists-latex.qmd"
+  }
+]

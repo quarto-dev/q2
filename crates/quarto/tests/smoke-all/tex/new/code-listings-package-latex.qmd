@@ -1,0 +1,33 @@
+---
+title: Listings package
+format:
+  latex:
+    syntax-highlighting: idiomatic
+_quarto:
+  tests:
+    latex:
+      expect-fail: "plan 4.2: codelisting float, Listing~\\ref and the listings package"
+      ensureFileRegexMatches:
+        -
+          - '\\usepackage\{listings\}'
+          - '\\begin\{lstlisting\}\[language=Python\]'
+          - '\\begin\{codelisting\}\s+\\caption\{\\label\{lst-example\}Example listing\}'
+          - '\\newfloat\{codelisting\}'
+          - 'Listing~\\ref\{lst-example\}'
+        -
+          - '\\begin\{Shaded\}'
+          - 'fancyvrb'
+---
+
+```python
+def f(x):
+    return x + 1
+```
+
+::: {#lst-example lst-cap="Example listing"}
+```python
+x = 1
+```
+:::
+
+See @lst-example.

@@ -1,0 +1,10 @@
+# Fixtures of the `index` topic (plan 6.3b). Fields: `path` (relative to this directory)
+# and `gates` (subset of quarto_test::fixture_manifest::KNOWN_GATES).
+[[fixture]]
+path = "make-index.qmd"
+gates = ["compile"]
+plan = "6.3b"
+[[fixture]]
+path = "make-index-custom.qmd"
+gates = ["compile"]
+plan = "6.3b"

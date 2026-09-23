@@ -1,0 +1,11 @@
+---
+title: Margin content
+---
+
+Some body text.
+
+::: {.column-margin}
+Margin note text.
+:::
+
+![A margin figure](fig.png){#fig-margin .column-margin}

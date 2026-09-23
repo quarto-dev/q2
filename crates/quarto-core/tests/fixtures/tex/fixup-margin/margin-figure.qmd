@@ -1,0 +1,8 @@
+---
+title: Margin figure
+reference-location: margin
+---
+
+Body text.
+
+![Margin figure caption](fig.png){#fig-mar .column-margin}

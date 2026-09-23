@@ -83,19 +83,46 @@ pub fn reject_render_flags_with_editor(
     if ui != quarto_preview::PreviewUi::Editor {
         return Ok(());
     }
-    let flag = if to.is_some() {
-        "--to"
-    } else if !metadata.is_empty() {
-        "-M/--metadata"
-    } else if !profile.is_empty() {
-        "--profile"
-    } else {
-        return Ok(());
-    };
+    if to.is_some() {
+        refuse("--to")?;
+    }
+    if !metadata.is_empty() {
+        // The server applies the host-policy TeX keys itself, so the editor accepts those and
+        // only those (plan 8.4); any other key needs an editor-side overlay (bd-y9t3phy4).
+        let overlay = quarto_core::metadata_flag::parse_metadata_flags(metadata)
+            .map_err(|e| anyhow::anyhow!(e))?;
+        if !only_host_policy_keys(overlay.as_ref()) {
+            refuse("-M/--metadata")?;
+        }
+    }
+    if !profile.is_empty() {
+        refuse("--profile")?;
+    }
+    Ok(())
+}
+
+fn refuse(flag: &str) -> Result<()> {
+    let accepted = quarto_preview::host_tex::HOST_KEYS.join(", ");
     anyhow::bail!(
-        "{flag} does not combine with --ui editor: the editor has its own settings UI \
-         (use it with the default --ui viewer)"
+        "{flag} does not combine with --ui editor: the editor has its own settings UI. The only \
+         -M keys the editor accepts are the TeX host-policy keys ({accepted}); use the default \
+         --ui viewer for anything else"
     )
+}
+
+/// Every key of the `-M` overlay is a host-policy TeX key, at the top level or under
+/// `format.<name>.`.
+fn only_host_policy_keys(overlay: Option<&serde_json::Value>) -> bool {
+    use quarto_preview::host_tex::is_host_key;
+    let Some(serde_json::Value::Object(map)) = overlay else {
+        return true;
+    };
+    map.iter().all(|(k, v)| match (k.as_str(), v) {
+        ("format", serde_json::Value::Object(formats)) => formats
+            .values()
+            .all(|f| matches!(f, serde_json::Value::Object(m) if m.keys().all(|k| is_host_key(k)))),
+        (k, _) => is_host_key(k),
+    })
 }
 
 /// Parse and vet the render flags of a viewer session (F8-D1, D3, D4, D6).
@@ -177,6 +204,34 @@ fn resolve_record_sources(
     Ok(resolved.sources)
 }
 
+/// The whole-compile TeX budget of a preview, from `QUARTO_PREVIEW_TEX_TIMEOUT` (D33): whole
+/// seconds, `0` for no deadline, 600 seconds when unset. Anything else stops the server from
+/// starting, with a message that names the accepted form.
+fn parse_tex_timeout(raw: Option<&str>) -> Result<Option<std::time::Duration>> {
+    let Some(raw) = raw else {
+        return Ok(Some(quarto_preview::DEFAULT_TEX_DEADLINE));
+    };
+    match raw.parse::<u64>() {
+        Ok(0) => Ok(None),
+        Ok(secs) => Ok(Some(std::time::Duration::from_secs(secs))),
+        Err(_) => anyhow::bail!(
+            "QUARTO_PREVIEW_TEX_TIMEOUT must be whole seconds (for example 1200), or 0 for no \
+             deadline; got `{raw}`"
+        ),
+    }
+}
+
+/// [`parse_tex_timeout`] on the process environment.
+fn tex_timeout_from_env() -> Result<Option<std::time::Duration>> {
+    match std::env::var("QUARTO_PREVIEW_TEX_TIMEOUT") {
+        Ok(raw) => parse_tex_timeout(Some(&raw)),
+        Err(std::env::VarError::NotPresent) => parse_tex_timeout(None),
+        Err(std::env::VarError::NotUnicode(_)) => {
+            anyhow::bail!("QUARTO_PREVIEW_TEX_TIMEOUT must be whole seconds, not non-Unicode text")
+        }
+    }
+}
+
 /// Warn when `engine` is listed under `preview.engine: off`: the engine will not run (the
 /// guard itself lives in the preview crate).
 /// `preview.engine: auto` runs a document's code on every save. Under `--share` a guest with
@@ -189,6 +244,32 @@ fn warn_auto_under_share(share: bool, policy: EnginePolicy) {
              to a document will run its code on this machine"
         );
     }
+}
+
+/// Startup messages for a shared preview that can compile TeX (plan 8.4, D34): live share is a
+/// full-trust mode, and the host's `-M latex-auto-install:true` opens package installation to
+/// guests' documents.
+fn tex_share_notices(share: bool, tex_found: bool, auto_install: Option<bool>) -> Vec<String> {
+    let mut out = Vec::new();
+    if !share {
+        return out;
+    }
+    if tex_found {
+        out.push(
+            "note: this preview is shared and TeX is installed: guests' documents are compiled \
+             with TeX on this machine, which can read any file TeX can read. Share only with \
+             people you trust"
+                .to_string(),
+        );
+    }
+    if auto_install == Some(true) {
+        out.push(
+            "warning: `-M latex-auto-install:true` and this preview is shared: a guest's \
+             document can make this machine install TeX packages"
+                .to_string(),
+        );
+    }
+    out
 }
 
 fn warn_engine_under_off(list: &quarto_core::record::RecordSources, policy: EnginePolicy) {
@@ -317,6 +398,8 @@ async fn run(args: PreviewArgs) -> Result<()> {
         project_root.as_deref(),
         &render_flags.profile,
     )?;
+    // Read once, before anything is bound, so a bad value fails at the start.
+    let tex_deadline = tex_timeout_from_env()?;
 
     // Each invocation gets a fresh `TempDir` by default — when this
     // `_temp` binding drops at function end (or after Ctrl-C), the
@@ -426,6 +509,18 @@ async fn run(args: PreviewArgs) -> Result<()> {
     let engine_policy = engine_policy_with_overlay(project_policy, render_flags.metadata.as_ref())
         .map_err(|e| anyhow::anyhow!(e))?;
     warn_auto_under_share(args.share, engine_policy);
+    for line in tex_share_notices(
+        args.share,
+        args.share && quarto_core::stage::stages::tex_engine_available(),
+        quarto_preview::host_tex::HostTexPolicy::from_overlay(
+            render_flags.metadata.as_ref(),
+            args.share,
+        )
+        .settings
+        .latex_auto_install,
+    ) {
+        eprintln!("{line}");
+    }
     info!(?engine_policy, "resolved preview engine policy");
     warn_engine_under_off(&record_sources, engine_policy);
 
@@ -456,6 +551,7 @@ async fn run(args: PreviewArgs) -> Result<()> {
         engine_registry: None,
         engine_policy,
         record_sources,
+        tex_deadline,
         resource_html_files,
         // Phase C.7: derive the capture cache dir from `data_dir`
         // (per-session; tracked as a follow-up for per-project reuse).
@@ -1307,7 +1403,47 @@ pub(crate) fn pick_editor_file(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn shared_tex_previews_print_a_note_and_an_auto_install_warning() {
+        use super::tex_share_notices as n;
+        assert!(n(false, true, Some(true)).is_empty(), "not shared: silent");
+        assert!(n(true, false, None).is_empty(), "no TeX: no note");
+        let note = n(true, true, None);
+        assert_eq!(note.len(), 1);
+        assert!(
+            note[0].starts_with("note:") && note[0].contains("compiled"),
+            "{note:?}"
+        );
+        let both = n(true, true, Some(true));
+        assert!(both[1].starts_with("warning:") && both[1].contains("latex-auto-install"));
+        assert_eq!(n(true, true, Some(false)).len(), 1);
+    }
+
     use super::*;
+
+    /// Plan 8.1: `QUARTO_PREVIEW_TEX_TIMEOUT` is whole seconds; unset is 600 s, `0` is none.
+    #[test]
+    fn tex_timeout_parses_whole_seconds() {
+        use std::time::Duration;
+        assert_eq!(
+            parse_tex_timeout(None).unwrap(),
+            Some(Duration::from_secs(600))
+        );
+        assert_eq!(parse_tex_timeout(Some("0")).unwrap(), None);
+        assert_eq!(
+            parse_tex_timeout(Some("1200")).unwrap(),
+            Some(Duration::from_secs(1200))
+        );
+    }
+
+    #[test]
+    fn a_malformed_tex_timeout_names_the_accepted_form() {
+        for bad in ["abc", "-5", "10m", "", "1.5"] {
+            let err = parse_tex_timeout(Some(bad)).unwrap_err().to_string();
+            assert!(err.contains("QUARTO_PREVIEW_TEX_TIMEOUT"), "{bad}: {err}");
+            assert!(err.contains("whole seconds"), "{bad}: {err}");
+        }
+    }
 
     /// bd-yq3awhmw: `--project` takes a bare id, an `automerge:` URL, or a
     /// hub share URL, and always yields the bare id.

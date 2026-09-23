@@ -1,0 +1,138 @@
+name: Set up TeX
+description: >-
+  Installs rsvg-convert, tectonic and the pinned TinyTeX (with the package
+  list in .github/tinytex-packages.txt), restores and saves the TinyTeX cache,
+  and smoke-checks every tool the TeX tests use. Shared by test-suite.yml and
+  q2-preview-spa-e2e.yml (plans 6.1 and 6.11). The pins are inputs; each
+  calling workflow passes its own env values, and `cargo xtask lint`
+  (tinytex-pin-agreement) requires both workflows to agree.
+
+inputs:
+  tinytex-version:
+    description: TinyTeX release tag, for example v2026.11.
+    required: true
+  tinytex-repository:
+    description: The TeX Live package repository tlmgr uses.
+    required: true
+  tectonic-version:
+    description: Tectonic release version.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # rsvg-convert: the vendored quarto-post/pdf-images.lua calls it by bare
+    # name and fails the render without it (plan 6.1).
+    - name: Set up rsvg-convert (Linux)
+      if: runner.os == 'Linux'
+      run: sudo apt-get install -y librsvg2-bin
+      shell: bash
+
+    - name: Set up rsvg-convert (macOS)
+      if: runner.os == 'macOS'
+      run: brew install librsvg
+      shell: bash
+
+    # tectonic (plan 6.10): the release archive on both platforms, so
+    # TECTONIC_VERSION is exact. It downloads its support bundle on first
+    # use, so that cache is keyed on the version.
+    - name: Set up tectonic
+      shell: bash
+      env:
+        TINYTEX_VERSION: ${{ inputs.tinytex-version }}
+        TINYTEX_REPOSITORY: ${{ inputs.tinytex-repository }}
+        TECTONIC_VERSION: ${{ inputs.tectonic-version }}
+      run: |
+        if [ "$RUNNER_OS" = "Linux" ]; then target=x86_64-unknown-linux-musl; else target=aarch64-apple-darwin; fi
+        curl -fsSLO "https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%40${TECTONIC_VERSION}/tectonic-${TECTONIC_VERSION}-${target}.tar.gz"
+        mkdir -p "$HOME/.local/bin"
+        tar -xzf "tectonic-${TECTONIC_VERSION}-${target}.tar.gz" -C "$HOME/.local/bin" tectonic
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        "$HOME/.local/bin/tectonic" --version
+
+    - name: Cache the tectonic support bundle
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cache/Tectonic
+          ~/Library/Caches/Tectonic
+        key: tectonic-bundle-${{ runner.os }}-${{ inputs.tectonic-version }}
+
+    # Pinned TinyTeX (plan 6.1). The cache is restored on every run and
+    # saved ONLY by the step right after a fresh install, before any test:
+    # tests remove and install packages, and must never mutate what the cache
+    # stores. The key covers the pinned version, the repository and the
+    # package list, so editing any of them rebuilds the tree.
+    - name: Restore TinyTeX cache
+      id: tinytex-cache
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          ~/.TinyTeX
+          ~/Library/TinyTeX
+        key: tinytex-${{ runner.os }}-${{ runner.arch }}-${{ inputs.tinytex-version }}-${{ hashFiles('.github/tinytex-packages.txt') }}-${{ inputs.tinytex-repository }}
+
+    - name: Install TinyTeX
+      if: steps.tinytex-cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        TINYTEX_VERSION: ${{ inputs.tinytex-version }}
+        TINYTEX_REPOSITORY: ${{ inputs.tinytex-repository }}
+        TECTONIC_VERSION: ${{ inputs.tectonic-version }}
+      run: |
+        set -euo pipefail
+        if [ "$RUNNER_OS" = "Linux" ]; then
+          asset=linux-x86_64; root="$HOME/.TinyTeX"
+          curl -fsSLO "https://github.com/rstudio/tinytex-releases/releases/download/${TINYTEX_VERSION}/TinyTeX-0-${asset}-${TINYTEX_VERSION}.tar.xz"
+          tar -xf "TinyTeX-0-${asset}-${TINYTEX_VERSION}.tar.xz" -C "$HOME"
+        else
+          asset=darwin; root="$HOME/Library/TinyTeX"
+          curl -fsSLO "https://github.com/rstudio/tinytex-releases/releases/download/${TINYTEX_VERSION}/TinyTeX-0-${asset}-${TINYTEX_VERSION}.tar.xz"
+          mkdir -p "$HOME/Library"
+          tar -xf "TinyTeX-0-${asset}-${TINYTEX_VERSION}.tar.xz" -C "$HOME/Library"
+        fi
+        bindir=$(ls -d "$root"/bin/*/ | head -1)
+        export PATH="$bindir:$PATH"
+        tlmgr option repository "$TINYTEX_REPOSITORY"
+        grep -v '^[[:space:]]*#' .github/tinytex-packages.txt | grep -v '^[[:space:]]*$' | xargs tlmgr install
+        tlmgr path add || true
+        du -sh "$root"
+
+    - name: Put TinyTeX on PATH and smoke-check it
+      shell: bash
+      env:
+        TINYTEX_VERSION: ${{ inputs.tinytex-version }}
+        TINYTEX_REPOSITORY: ${{ inputs.tinytex-repository }}
+        TECTONIC_VERSION: ${{ inputs.tectonic-version }}
+      run: |
+        set -euo pipefail
+        if [ "$RUNNER_OS" = "Linux" ]; then root="$HOME/.TinyTeX"; else root="$HOME/Library/TinyTeX"; fi
+        bindir=$(ls -d "$root"/bin/*/ | head -1)
+        echo "$bindir" >> "$GITHUB_PATH"
+        export PATH="$bindir:$PATH"
+        # Every tool the TeX tests use must run, so a tree that looks complete
+        # but is broken (a biber that prints `usage: lipo`) fails here and not
+        # in a biblatex fixture. makeindex rejects --version, so it is checked
+        # by presence.
+        for tool in pdflatex xelatex lualatex bibtex latexmk biber; do
+          "$tool" --version >/dev/null || { echo "::error::$tool --version failed"; exit 1; }
+        done
+        command -v makeindex >/dev/null || { echo "::error::makeindex missing"; exit 1; }
+        # ConTeXt (plan 6.2): the launcher must run, and a minimal document
+        # must compile (this builds the format cache the first time).
+        context --version >/dev/null || { echo "::error::context --version failed"; exit 1; }
+        probe=$(mktemp -d)
+        printf '\\starttext\nok\n\\stoptext\n' > "$probe/probe.tex"
+        (cd "$probe" && context probe.tex --purgeall --batchmode >/dev/null) \
+          && test -f "$probe/probe.pdf" \
+          || { echo "::error::context failed to compile a minimal document"; exit 1; }
+
+    - name: Save TinyTeX cache (fresh install only)
+      if: steps.tinytex-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: |
+          ~/.TinyTeX
+          ~/Library/TinyTeX
+        key: ${{ steps.tinytex-cache.outputs.cache-primary-key }}
+

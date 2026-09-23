@@ -389,22 +389,9 @@ fn interleaved_cell(text: &str) -> Result<(String, usize), String> {
     Ok((out, fires))
 }
 
-/// Reduce raw rendered text to what is compared: image payloads and absolute paths are noise.
-pub fn normalize_text(text: &str, dirs: &[&Path]) -> String {
-    let payload = Regex::new(r"data:image/([A-Za-z0-9.+-]+);base64,[A-Za-z0-9+/=\s]*").unwrap();
-    let mut out = payload
-        .replace_all(text, "data:image/$1;base64,<DATA>")
-        .into_owned();
-    // Generated ids that differ on every render: flextable's `cl-<8 hex>` classes and gt's
-    // ten-letter table id (a `div id` followed by the table's inline style, then used in the CSS).
-    let flextable = Regex::new(r"cl-[0-9a-f]{8}").unwrap();
-    out = flextable.replace_all(&out, "cl-<ID>").into_owned();
-    let gt = Regex::new(r#"<div id="([a-z]{10})" style="padding-left:0px"#).unwrap();
-    let gt_ids: Vec<String> = gt.captures_iter(&out).map(|c| c[1].to_string()).collect();
-    for id in gt_ids {
-        out = out.replace(&id, "<GTID>");
-    }
-    // The same directory has several spellings (`/var` and `/private/var` on macOS).
+/// Every spelling of the scratch directories a text may contain, longest first (the same
+/// directory is `/var` and `/private/var` on macOS).
+fn dir_spellings(dirs: &[&Path]) -> Vec<String> {
     let mut spellings: Vec<String> = Vec::new();
     for d in dirs {
         let mut paths = vec![d.to_path_buf()];
@@ -422,10 +409,50 @@ pub fn normalize_text(text: &str, dirs: &[&Path]) -> String {
     // Longest first, so `/private/var/x` is not left as `/private<DIR>`.
     spellings.sort_by_key(|s| std::cmp::Reverse(s.len()));
     spellings.dedup();
-    for s in spellings {
-        if !s.is_empty() {
-            out = out.replace(&s, "<DIR>");
-        }
+    spellings.retain(|s| !s.is_empty());
+    spellings
+}
+
+/// How the LaTeX writer spells a path: `_` and `-` are escaped (`\_`, `{-}`), so a scratch
+/// directory inside an error trace never matches its plain spelling.
+fn tex_escaped(path: &str) -> String {
+    path.replace('_', "\\_").replace('-', "{-}")
+}
+
+/// Reduce TeX source to what is compared: generated comment lines (a `%` line the writer or a
+/// fixup emits) and the `\\label` / `\\hypertarget` ids derived from a random or per-render
+/// source. Deterministic ids (plan 4.1's GUIDs) are left alone, so a real difference still shows.
+pub fn normalize_tex(text: &str, dirs: &[&Path]) -> String {
+    let mut out = text
+        .lines()
+        .filter(|l| !l.trim_start().starts_with('%'))
+        .collect::<Vec<_>>()
+        .join("\n");
+    // A scratch directory in an error trace is escaped by the writer; map it before the plain
+    // spellings (which `normalize_text` handles) so both forms reach `<DIR>`.
+    for s in dir_spellings(dirs) {
+        out = out.replace(&tex_escaped(&s), "<DIR>");
+    }
+    out
+}
+
+/// Reduce raw rendered text to what is compared: image payloads and absolute paths are noise.
+pub fn normalize_text(text: &str, dirs: &[&Path]) -> String {
+    let payload = Regex::new(r"data:image/([A-Za-z0-9.+-]+);base64,[A-Za-z0-9+/=\s]*").unwrap();
+    let mut out = payload
+        .replace_all(text, "data:image/$1;base64,<DATA>")
+        .into_owned();
+    // Generated ids that differ on every render: flextable's `cl-<8 hex>` classes and gt's
+    // ten-letter table id (a `div id` followed by the table's inline style, then used in the CSS).
+    let flextable = Regex::new(r"cl-[0-9a-f]{8}").unwrap();
+    out = flextable.replace_all(&out, "cl-<ID>").into_owned();
+    let gt = Regex::new(r#"<div id="([a-z]{10})" style="padding-left:0px"#).unwrap();
+    let gt_ids: Vec<String> = gt.captures_iter(&out).map(|c| c[1].to_string()).collect();
+    for id in gt_ids {
+        out = out.replace(&id, "<GTID>");
+    }
+    for s in dir_spellings(dirs) {
+        out = out.replace(&s, "<DIR>");
     }
     out
 }
@@ -634,6 +661,17 @@ pub fn copy_tree(src: &Path, dst: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// The format option that makes `format` leave its source text beside (or instead of) the
+/// compiled output, so the harness has text to compare. `None` for formats that write text.
+fn text_keep_option(format: &str) -> Option<(&'static str, serde_yaml::Value)> {
+    match format {
+        "typst" => Some(("keep-typ", true.into())),
+        "latex" => Some(("keep-tex", true.into())),
+        "pdf" | "beamer" | "context" => Some(("output-ext", "tex".into())),
+        _ => None,
+    }
+}
+
 /// Write the scratch copy's `_quarto.yml`: the document's own (or a default project that renders
 /// exactly `file`), plus `execute: {record: true}` on the recorded side. Project metadata is how
 /// the key reaches every document kind (a `.ipynb` has no front matter to edit).
@@ -654,21 +692,24 @@ fn write_project_config(
     let map = config
         .as_mapping_mut()
         .ok_or("_quarto.yml is not a mapping")?;
-    if format == "typst" {
-        // Typst compiles to a PDF; keep the `.typ` so there is text to compare.
-        let key = serde_yaml::Value::from("format");
-        let mut formats = match map.remove(&key) {
+    if let Some((key, value)) = text_keep_option(format) {
+        // The compiled formats are compared through their source: `typst` keeps the `.typ`;
+        // `pdf`, `beamer` and `context` stop at the `.tex` (`output-ext: tex`, epic D14), so no
+        // TeX engine is needed; `latex` writes the source itself and asks for `keep-tex` only so
+        // a compiling route would keep it too.
+        let fkey = serde_yaml::Value::from("format");
+        let mut formats = match map.remove(&fkey) {
             Some(serde_yaml::Value::Mapping(m)) => m,
             _ => serde_yaml::Mapping::new(),
         };
-        let tkey = serde_yaml::Value::from("typst");
-        let mut typst = match formats.remove(&tkey) {
+        let tkey = serde_yaml::Value::from(format);
+        let mut table = match formats.remove(&tkey) {
             Some(serde_yaml::Value::Mapping(m)) => m,
             _ => serde_yaml::Mapping::new(),
         };
-        typst.insert("keep-typ".into(), true.into());
-        formats.insert(tkey, serde_yaml::Value::Mapping(typst));
-        map.insert(key, serde_yaml::Value::Mapping(formats));
+        table.insert(key.into(), value);
+        formats.insert(tkey, serde_yaml::Value::Mapping(table));
+        map.insert(fkey, serde_yaml::Value::Mapping(formats));
     }
     if recorded {
         let key = serde_yaml::Value::from("execute");
@@ -764,7 +805,7 @@ pub fn render_prepared(dir: &Path, file: &str, format: &str) -> Result<Side, Str
     // typst compiles to a PDF; the `.typ` beside it (`keep-typ: true`) is what is compared.
     let mut text_path = result.output_path.clone();
     if text_path.extension().is_some_and(|e| e == "pdf") {
-        text_path.set_extension("typ");
+        text_path.set_extension(if format == "typst" { "typ" } else { "tex" });
     }
     let out_dir = result
         .output_path
@@ -802,13 +843,16 @@ pub fn side_from_output(output: &Path, dirs: &[&Path]) -> Result<Side, String> {
             output.display()
         ));
     }
-    let raw = std::fs::read_to_string(output)
+    let mut raw = std::fs::read_to_string(output)
         .map_err(|e| format!("reading {}: {e}", output.display()))?;
     let out_dir = output.parent().unwrap_or_else(|| Path::new("."));
     let mut figures = BTreeSet::new();
     collect_figures(out_dir, out_dir, &mut figures);
     let mut all_dirs: Vec<&Path> = dirs.to_vec();
     all_dirs.push(out_dir);
+    if ext == "tex" {
+        raw = normalize_tex(&raw, &all_dirs);
+    }
     Ok(Side {
         text: normalize_text(&raw, &all_dirs),
         figures,
@@ -851,6 +895,43 @@ reason = "the engine route keeps a blank first line the presenter trims"
         let bad =
             "[[entry]]\nname='x'\nrule='no-such-rule'\nscope='j'\nstatus='proposed'\nreason='r'\n";
         assert!(Allowlist::parse(bad).is_err());
+    }
+
+    #[test]
+    fn normalize_tex_drops_generated_comment_lines_only() {
+        let raw = "% generated by q2\n\\section{A}\n  % indented comment\n50\\% of \\emph{x}\n";
+        assert_eq!(normalize_tex(raw, &[]), "\\section{A}\n50\\% of \\emph{x}");
+    }
+
+    #[test]
+    fn normalize_tex_maps_a_writer_escaped_scratch_directory() {
+        let dir = Path::new("/var/folders/_5/l_f9/T/.tmpAB/plain-3");
+        let raw = "\\NormalTok{ @ /var/folders/\\_5/l\\_f9/T/.tmpAB/plain{-}3/doc.qmd:13}";
+        assert_eq!(
+            normalize_tex(raw, &[dir]),
+            "\\NormalTok{ @ <DIR>/doc.qmd:13}"
+        );
+    }
+
+    #[test]
+    fn tex_targets_ask_for_their_source_and_pdf_stops_at_the_tex() {
+        assert_eq!(text_keep_option("latex").unwrap().0, "keep-tex");
+        for f in ["pdf", "beamer", "context"] {
+            let (k, v) = text_keep_option(f).unwrap();
+            assert_eq!((k, v.as_str()), ("output-ext", Some("tex")), "{f}");
+        }
+        assert_eq!(text_keep_option("typst").unwrap().0, "keep-typ");
+        assert!(text_keep_option("html").is_none());
+    }
+
+    #[test]
+    fn a_tex_output_is_read_and_normalized_by_the_extractor() {
+        assert!(has_extractor("tex"));
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("a.tex");
+        std::fs::write(&f, "% c\n\\emph{x}\n").unwrap();
+        let side = side_from_output(&f, &[dir.path()]).unwrap();
+        assert_eq!(side.text, "\\emph{x}");
     }
 
     #[test]

@@ -1,0 +1,39 @@
+---
+title: "Margin Citations Not Supported With Citeproc"
+description: "`citation-location: margin` cannot be combined with citeproc for LaTeX output, so the citations are written in the text."
+code: Q-28-9
+subsystem: tex
+status: complete
+since: "99.9.9"
+categories:
+  - tex
+---
+
+# `Q-28-9` — Margin Citations Not Supported With Citeproc
+
+> `citation-location: margin` cannot be combined with citeproc for LaTeX output, so the citations are written in the text.
+
+## What this means
+
+Quarto's citeproc resolves each citation into formatted text before the document reaches the LaTeX writer. A margin citation needs the original citation, so Quarto cannot move a citeproc citation into the margin. Quarto keeps the ordinary in-text citation and reports this warning. The render continues.
+
+## Why this happens
+
+The document sets `citation-location: margin` and uses citeproc, either by default or with `cite-method: citeproc`, for a LaTeX format such as `latex`.
+
+## How to fix
+
+Choose a LaTeX bibliography engine, which can place citations in the margin:
+
+```yaml
+format:
+  latex:
+    cite-method: natbib
+    citation-location: margin
+```
+
+Alternatively, remove `citation-location: margin` to keep the in-text citations and silence the warning.
+
+## Related errors
+
+- [`Q-28-1`](Q-28-1.qmd): the `pdf-engine` value is not a supported engine.

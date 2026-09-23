@@ -310,7 +310,7 @@ fn native_typ(root: &Path) -> String {
     let runtime: Arc<dyn SystemRuntime> = Arc::new(NativeRuntime::new());
     let mut project = ProjectContext::discover(root, runtime.as_ref()).unwrap();
     let project_type = project_type_for(&project);
-    let format = Format::from_format_string("typst").unwrap();
+    let format = Format::resolve("typst", &quarto_core::early::EarlySettings::default()).unwrap();
     let options = RenderToFileOptions {
         execution_policy: ExecutionPolicy::None,
         ..Default::default()
@@ -454,7 +454,7 @@ fn whole_book_typst_request_equals_native() {
 fn native_chapter_typ(root: &Path, chapter: &Path) -> String {
     let runtime: Arc<dyn SystemRuntime> = Arc::new(NativeRuntime::new());
     let project = ProjectContext::discover(root, runtime.as_ref()).unwrap();
-    let format = Format::from_format_string("typst").unwrap();
+    let format = Format::resolve("typst", &quarto_core::early::EarlySettings::default()).unwrap();
     let options = RenderToFileOptions {
         execution_policy: ExecutionPolicy::None,
         ..Default::default()
@@ -553,7 +553,7 @@ fn whole_book_epub_request_equals_native() {
     let mut pipeline = ProjectPipeline::new(
         &mut project,
         project_type,
-        Format::from_format_string("epub").unwrap(),
+        Format::resolve("epub", &quarto_core::early::EarlySettings::default()).unwrap(),
         "epub",
         &options,
         runtime,
@@ -625,7 +625,7 @@ fn chapter_alone_epub_request_equals_native() {
     let result = pollster::block_on(quarto_core::render_chapter_alone(
         &project,
         &path,
-        &Format::from_format_string("epub").unwrap(),
+        &Format::resolve("epub", &quarto_core::early::EarlySettings::default()).unwrap(),
         &options,
         runtime,
     ))

@@ -1,0 +1,24 @@
+---
+title: Includes
+format:
+  latex:
+    include-in-header:
+      - text: |
+          \usepackage{INHEADER_PKG}
+    include-before-body:
+      - text: |
+          \INBEFORE_MARK
+    include-after-body:
+      - text: |
+          \INAFTER_MARK
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\usepackage\{INHEADER_PKG\}'
+          - '\\begin\{document\}\s+\\maketitle\s+\\INBEFORE_MARK\s+Body\.\s+\\INAFTER_MARK\s+\\end\{document\}'
+        - []
+---
+
+Body.

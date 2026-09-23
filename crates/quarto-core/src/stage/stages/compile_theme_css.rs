@@ -1576,7 +1576,7 @@ mod tests {
             ..Default::default()
         };
         let doc = DocumentInfo::from_path("/project/test.qmd");
-        let format = Format::from_format_string("q2-slides").unwrap();
+        let format = Format::resolve("q2-slides", &crate::early::EarlySettings::default()).unwrap();
         StageContext::new(runtime, format, project, doc).unwrap()
     }
 

@@ -171,6 +171,12 @@ impl AstTransform for AppendixStructureTransform {
     }
 
     async fn transform(&self, ast: &mut Pandoc, ctx: &mut RenderContext) -> Result<()> {
+        // The appendix container is an HTML feature (Quarto 1 builds it in the
+        // HTML postprocessor only). In the TeX family the bibliography stays at
+        // its `{#refs}` div, where the natbib and biblatex fixups place it.
+        if crate::tex_dispatch::is_tex_family(ctx.format.identifier) {
+            return Ok(());
+        }
         let meta = &ast.meta;
         let appendix_style = Self::get_appendix_style(meta);
         let reference_location = Self::get_reference_location(meta);
@@ -871,6 +877,41 @@ mod tests {
     async fn test_transform_name() {
         let transform = AppendixStructureTransform::new();
         assert_eq!(transform.name(), "appendix-structure");
+    }
+
+    /// Quarto 1 builds an appendix container for HTML only. For the TeX family a
+    /// `{#refs}` div (the natbib/biblatex/citeproc anchor of the bibliography)
+    /// keeps its place in the document (plan 4.6, `citations/*-refs-position`).
+    #[tokio::test]
+    async fn test_tex_family_keeps_bibliography_in_place() {
+        let mut ast = Pandoc {
+            meta: quarto_pandoc_types::ConfigValue::default(),
+            blocks: vec![
+                make_bibliography(),
+                Block::Paragraph(Paragraph {
+                    content: vec![make_str("After the references")],
+                    source_info: dummy_source_info(),
+                }),
+            ],
+        };
+
+        let project = make_test_project();
+        let doc = DocumentInfo::from_path("/project/doc.qmd");
+        let format = Format::pdf();
+        let binaries = BinaryDependencies::new();
+        let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
+
+        AppendixStructureTransform::new()
+            .transform(&mut ast, &mut ctx)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            ast.blocks.len(),
+            2,
+            "no appendix container for a TeX format"
+        );
+        assert!(matches!(&ast.blocks[0], Block::Div(d) if d.attr.0 == "refs"));
     }
 
     #[tokio::test]

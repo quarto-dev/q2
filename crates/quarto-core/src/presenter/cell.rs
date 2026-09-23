@@ -148,7 +148,10 @@ fn render_cell_whole(
     fig: &mut dyn FigureSink,
     visibility: CellVisibility,
 ) -> String {
-    let options = &options.clone().with_plot_count(count_plots(result));
+    let options = &options
+        .clone()
+        .with_plot_count(count_plots(result))
+        .with_default_fig_pos(visibility.echo && !code.trim().is_empty());
     let source = if visibility.echo && !code.trim().is_empty() {
         echoed_source_fence_with(language, code, options, starts)
     } else {
@@ -208,7 +211,10 @@ pub fn render_cell_interleaved(
         }
         None => (result, anchors, options),
     };
-    let counted = options.clone().with_plot_count(count_plots(result));
+    let counted = options
+        .clone()
+        .with_plot_count(count_plots(result))
+        .with_default_fig_pos(visibility.echo && !code.trim().is_empty());
     let options = &counted;
     let total = code.lines().count();
     let usable = anchors.filter(|a| {
@@ -772,9 +778,13 @@ fn markdown_output(data: &crate::presenter::output::MimeBundle) -> Option<String
         return Some(extract_text_content(markdown));
     }
     let latex = extract_text_content(data.get("text/latex")?);
-    let is_math = (latex.starts_with('$') && latex.ends_with('$'))
-        || (latex.starts_with("\\begin{") && latex.contains("\\end{"));
-    is_math.then_some(latex)
+    is_math_latex(&latex).then_some(latex)
+}
+
+/// Q1 `displayDataLatexIsMath`: text that starts and ends with `$`, or a `\begin{` environment.
+fn is_math_latex(latex: &str) -> bool {
+    (latex.starts_with('$') && latex.ends_with('$'))
+        || (latex.starts_with("\\begin{") && latex.contains("\\end{"))
 }
 
 fn fenced_output_div(
@@ -851,6 +861,7 @@ fn format_outputs_with(
     const IMAGE_MIMES: [&str; 3] = ["image/svg+xml", "image/png", "image/jpeg"];
 
     let mut output = String::new();
+    let tex_target = options.target().is_tex();
 
     for (n, cell_output) in result.outputs.iter().enumerate() {
         // `warning: false` drops stderr streams — where Python's
@@ -933,10 +944,33 @@ fn format_outputs_with(
             }
             CellOutput::ExecuteResult { data, .. } | CellOutput::DisplayData { data, .. } => {
                 // Rich output — pick the best format (Q1 priority).
-                let image_entry = IMAGE_MIMES
-                    .iter()
-                    .find_map(|m| data.get(*m).map(|v| (*m, v)));
-                if let Some(asis) = knit_asis_text(data, cell_output) {
+                // For a TeX target the ranking puts `text/latex` and `application/pdf` first
+                // (plan 9.2, Q1 `displayDataMimeType`); the cases below follow it.
+                let tex_mime = if tex_target {
+                    super::inline::display_data_mime_type(data, options.target())
+                } else {
+                    None
+                };
+                let pdf_first = tex_mime == Some("application/pdf");
+                let image_entry = if pdf_first {
+                    data.get("application/pdf").map(|v| ("application/pdf", v))
+                } else {
+                    // A PDF that is the only image is still the figure (plan 9.4): knitr's
+                    // `dev = "pdf"` under a non-TeX target links it.
+                    IMAGE_MIMES
+                        .iter()
+                        .chain(std::iter::once(&"application/pdf"))
+                        .find_map(|m| data.get(*m).map(|v| (*m, v)))
+                };
+                if let Some(asis) = knit_asis_text(data, cell_output).map(|text| {
+                    if tex_target && super::raw_tex::is_raw_tex(&text) {
+                        // The whole text is raw TeX: qmd has no `raw_tex`, so fence it (D54).
+                        let ticks = ticks_for_code(&text);
+                        format!("{ticks}{{=tex}}\n{}\n{ticks}", text.trim_matches('\n'))
+                    } else {
+                        text
+                    }
+                }) {
                     // Opt-in (epic decision 22): the text is written as is, in a display
                     // div (bare under `results = "asis"`, like Q1\'s `wrap_asis_output`).
                     let s = asis.trim_matches('\n');
@@ -977,7 +1011,21 @@ fn format_outputs_with(
                         options,
                         cell_output,
                     ));
-                } else if let Some(markdown) = markdown_output(data) {
+                } else if let Some(latex) = data.get("text/latex").filter(|v| {
+                    tex_mime == Some("text/latex") && !is_math_latex(&extract_text_content(v))
+                }) {
+                    // A TeX target writes non-math `text/latex` as a raw block (Q1
+                    // `mdLatexOutput`). The format is `tex`, not `latex`: the ConTeXt writer
+                    // accepts `tex` and `context`, the LaTeX writer `tex` and `latex`.
+                    let s = extract_text_content(latex);
+                    let ticks = ticks_for_code(&s);
+                    output.push_str(&output_div(
+                        ".cell-output .cell-output-display",
+                        &format!("{ticks}{{=tex}}\n{s}\n{ticks}"),
+                        options,
+                        cell_output,
+                    ));
+                } else if let Some(markdown) = markdown_output(data).filter(|_| !pdf_first) {
                     // Written as markdown itself (Q1's `mdMarkdownOutput`), with the
                     // extra class `isMarkdown` adds.
                     output.push_str(&output_div(
@@ -1819,6 +1867,7 @@ mod tests {
                 to_html: flag("toHtml"),
                 to_latex: flag("toLatex"),
                 to_markdown: flag("toMarkdown"),
+                ..crate::presenter::inline::InlineTarget::default()
             };
             let mut data = std::collections::HashMap::new();
             for (k, v) in case["data"].as_object().unwrap() {
@@ -4259,5 +4308,365 @@ mod ansi_tests {
         assert!(written.contains("\\u001b[31mred"), "{written}");
         let reread = crate::record::read_record(&written).unwrap();
         assert_eq!(reread.cells[0].outputs, record.cells[0].outputs);
+    }
+}
+
+/// Plan 9.2: what the presenter does for the TeX targets (`pdf`, `latex`, `beamer`, `context`).
+#[cfg(test)]
+mod tex_target_tests {
+    use super::*;
+    use crate::cell_options::options_to_config;
+    use crate::presenter::figures::FsFigureSink;
+    use crate::presenter::inline::InlineTarget;
+    use crate::presenter::output::MimeBundle;
+
+    const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+    /// `%PDF-1.4` in base64.
+    const PDF: &str = "JVBERi0xLjQ=";
+
+    fn bundle(pairs: &[(&str, serde_json::Value)]) -> MimeBundle {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.clone()))
+            .collect()
+    }
+
+    fn display(pairs: &[(&str, serde_json::Value)], metadata: serde_json::Value) -> CellOutput {
+        CellOutput::DisplayData {
+            data: bundle(pairs),
+            metadata,
+        }
+    }
+
+    fn plot() -> CellOutput {
+        display(
+            &[("image/png", serde_json::json!(PNG))],
+            serde_json::json!({}),
+        )
+    }
+
+    fn knitr(format: &str, json: serde_json::Value) -> CellOptions {
+        CellOptions::from_knitr(&json).with_target(InlineTarget::from_format(format))
+    }
+
+    fn jupyter(format: &str, yaml: &str) -> CellOptions {
+        let parsed = quarto_yaml::parse(yaml).expect("test YAML parses");
+        CellOptions::from_config(Some(&options_to_config(parsed).0))
+            .with_target(InlineTarget::from_format(format))
+    }
+
+    /// Render one cell with figures written under a temp dir.
+    fn render(
+        code: &str,
+        options: &CellOptions,
+        visibility: CellVisibility,
+        outputs: Vec<CellOutput>,
+    ) -> String {
+        let dir = tempfile::tempdir().unwrap();
+        let mut fig = FsFigureSink::new(&dir.path().join("doc.qmd"));
+        fig.begin_cell();
+        let result = CellResult {
+            status: ExecuteStatus::Ok,
+            outputs,
+            execution_count: Some(1),
+        };
+        render_cell_with("r", code, &result, options, &mut fig, visibility)
+    }
+
+    fn rendered_plot(options: &CellOptions) -> String {
+        render("x\n", options, CellVisibility::VISIBLE, vec![plot()])
+    }
+
+    // === Phase A: the fig-pos default ===
+
+    #[test]
+    fn fig_pos_defaults_to_h_for_the_latex_class_when_code_is_included() {
+        for format in ["pdf", "latex", "beamer"] {
+            let md = rendered_plot(&knitr(format, serde_json::json!({})));
+            assert!(md.contains("{fig-pos='H'}"), "knitr {format}:\n{md}");
+            // Jupyter and Julia cells take the same path.
+            let md = rendered_plot(&jupyter(format, "echo: true\n"));
+            assert!(md.contains("{fig-pos='H'}"), "jupyter {format}:\n{md}");
+        }
+    }
+
+    #[test]
+    fn fig_pos_has_no_default_for_context_or_a_non_tex_target() {
+        for format in ["context", "html", "docx", "typst"] {
+            let md = rendered_plot(&knitr(format, serde_json::json!({})));
+            assert!(!md.contains("fig-pos"), "{format}:\n{md}");
+        }
+    }
+
+    #[test]
+    fn fig_pos_has_no_default_when_a_layout_option_is_set() {
+        let md = rendered_plot(&knitr("pdf", serde_json::json!({"layout-ncol": 2})));
+        assert!(!md.contains("fig-pos"), "knitr:\n{md}");
+        let md = rendered_plot(&jupyter("pdf", "layout-nrow: 1\n"));
+        assert!(!md.contains("fig-pos"), "jupyter:\n{md}");
+        // `fig-align` also aligns the cell, but it is not a layout option.
+        let md = rendered_plot(&knitr("pdf", serde_json::json!({"fig-align": "center"})));
+        assert!(md.contains("fig-pos='H'"), "{md}");
+    }
+
+    #[test]
+    fn fig_pos_set_by_the_cell_wins_over_the_default() {
+        let md = rendered_plot(&knitr("pdf", serde_json::json!({"fig.pos": "htbp"})));
+        assert!(md.contains("fig-pos='htbp'") && !md.contains("'H'"), "{md}");
+        let md = rendered_plot(&jupyter("pdf", "fig-pos: h\n"));
+        assert!(md.contains("fig-pos='h'") && !md.contains("'H'"), "{md}");
+    }
+
+    /// An empty `fig-pos` counts as set: the default does not apply and no attribute is written.
+    #[test]
+    fn an_empty_fig_pos_counts_as_set() {
+        let md = rendered_plot(&jupyter("pdf", "fig-pos: ''\n"));
+        assert!(!md.contains("fig-pos"), "{md}");
+    }
+
+    #[test]
+    fn fig_pos_has_no_default_without_included_code() {
+        let options = knitr("pdf", serde_json::json!({}));
+        for (name, code, visibility) in [
+            (
+                "echo false",
+                "x\n",
+                CellVisibility {
+                    echo: false,
+                    ..CellVisibility::VISIBLE
+                },
+            ),
+            ("empty code", "  \n", CellVisibility::VISIBLE),
+        ] {
+            let md = render(code, &options, visibility, vec![plot()]);
+            assert!(!md.contains("fig-pos"), "{name}:\n{md}");
+        }
+    }
+
+    /// `CellOptions` has no document-level input of its own; the caller says whether the
+    /// document or the format set `fig-pos`, and that suppresses the default.
+    #[test]
+    fn a_document_level_fig_pos_suppresses_the_default() {
+        let options = knitr("pdf", serde_json::json!({})).with_document_fig_pos(true);
+        let md = rendered_plot(&options);
+        assert!(!md.contains("fig-pos"), "{md}");
+        let options = knitr("pdf", serde_json::json!({})).with_document_fig_pos(false);
+        assert!(rendered_plot(&options).contains("fig-pos='H'"));
+    }
+
+    // === Phase A: sizes ===
+
+    #[test]
+    fn latex_sizes_become_percentages() {
+        for (json, want) in [
+            (
+                serde_json::json!({"out.width": "0.5\\linewidth"}),
+                "width=50%",
+            ),
+            (
+                serde_json::json!({"out-width": "0.7\\linewidth"}),
+                "width=70%",
+            ),
+            (
+                serde_json::json!({"out.height": "0.25\\textheight"}),
+                "height=25%",
+            ),
+            (
+                serde_json::json!({"out.width": "1\\linewidth"}),
+                "width=100%",
+            ),
+        ] {
+            let md = rendered_plot(&knitr("html", json.clone()));
+            assert!(md.contains(want), "{json}:\n{md}");
+        }
+    }
+
+    #[test]
+    fn sizes_without_a_latex_unit_pass_through() {
+        for (json, want) in [
+            (serde_json::json!({"out.width": "50%"}), "width=50%"),
+            (serde_json::json!({"out.width": "5cm"}), "width=5cm"),
+            (
+                serde_json::json!({"out.width": "0.5\\textwidth"}),
+                "width=0.5\\textwidth",
+            ),
+            (
+                serde_json::json!({"out.width": "0.5\\textheight"}),
+                "width=0.5\\textheight",
+            ),
+            (
+                serde_json::json!({"out.height": "0.5\\linewidth"}),
+                "height=0.5\\linewidth",
+            ),
+            (serde_json::json!({"out.width": 0.5}), "width=0.5"),
+        ] {
+            let md = rendered_plot(&knitr("pdf", json.clone()));
+            assert!(md.contains(want), "{json}:\n{md}");
+        }
+    }
+
+    // === Phase B: display data ===
+
+    fn present(format: &str, outputs: Vec<CellOutput>) -> String {
+        let options = CellOptions::default().with_target(InlineTarget::from_format(format));
+        render("x\n", &options, CellVisibility::VISIBLE, outputs)
+    }
+
+    #[test]
+    fn non_math_latex_is_a_tex_fenced_raw_block_for_both_tex_classes() {
+        let out = || {
+            vec![display(
+                &[
+                    ("text/latex", serde_json::json!(["\\textbf{x}"])),
+                    ("text/plain", serde_json::json!("x")),
+                ],
+                serde_json::json!({}),
+            )]
+        };
+        for format in ["pdf", "latex", "beamer", "context"] {
+            let md = present(format, out());
+            assert!(
+                md.contains("```{=tex}\n\\textbf{x}\n```"),
+                "{format}:\n{md}"
+            );
+            assert!(!md.contains("{=latex}"), "{format}:\n{md}");
+        }
+        // Not a candidate for a non-TeX target (characterization).
+        let md = present("html", out());
+        assert!(!md.contains("{=tex}"), "{md}");
+    }
+
+    #[test]
+    fn non_math_latex_beats_markdown_for_a_tex_target() {
+        let out = vec![display(
+            &[
+                ("text/latex", serde_json::json!(["\\textbf{x}"])),
+                ("text/markdown", serde_json::json!(["**x**"])),
+            ],
+            serde_json::json!({}),
+        )];
+        let md = present("pdf", out);
+        assert!(md.contains("{=tex}") && !md.contains("**x**"), "{md}");
+    }
+
+    #[test]
+    fn math_latex_stays_markdown_math_for_every_target() {
+        for format in ["pdf", "context", "html"] {
+            let md = present(
+                format,
+                vec![display(
+                    &[
+                        ("text/latex", serde_json::json!(["$x^2$"])),
+                        ("text/plain", serde_json::json!("x")),
+                    ],
+                    serde_json::json!({}),
+                )],
+            );
+            assert!(
+                md.contains("\n\n$x^2$\n\n") && !md.contains("{=tex}"),
+                "{format}:\n{md}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_pdf_output_is_an_image_for_a_tex_target() {
+        let out = || {
+            vec![display(
+                &[
+                    ("application/pdf", serde_json::json!(PDF)),
+                    ("image/png", serde_json::json!(PNG)),
+                    ("text/plain", serde_json::json!("<Figure>")),
+                ],
+                serde_json::json!({}),
+            )]
+        };
+        for format in ["pdf", "context"] {
+            let md = present(format, out());
+            let image = md.lines().find(|l| l.starts_with("![")).unwrap_or("");
+            assert!(image.contains(".pdf)"), "{format}:\n{md}");
+        }
+        // A non-TeX target never chooses it (characterization).
+        let md = present("html", out());
+        assert!(!md.contains(".pdf") && md.contains(".png"), "{md}");
+    }
+
+    /// Plan 9.4: a PDF that is the only image (knitr `dev = "pdf"` under an html target) is
+    /// still the figure, as knitr's own markdown links it; it is not dropped.
+    #[test]
+    fn a_lone_pdf_output_is_still_an_image_for_a_non_tex_target() {
+        let md = present(
+            "html",
+            vec![display(
+                &[("application/pdf", serde_json::json!(PDF))],
+                serde_json::json!({}),
+            )],
+        );
+        assert!(md.contains(".pdf)"), "{md}");
+    }
+
+    #[test]
+    fn a_pdf_output_beats_markdown_for_a_tex_target() {
+        let md = present(
+            "pdf",
+            vec![display(
+                &[
+                    ("application/pdf", serde_json::json!(PDF)),
+                    ("text/markdown", serde_json::json!(["m"])),
+                ],
+                serde_json::json!({}),
+            )],
+        );
+        assert!(md.contains(".pdf)") && !md.contains("\n\nm\n\n"), "{md}");
+    }
+
+    // === Phase B: raw TeX in passthrough markdown ===
+
+    fn passthrough(text: &str) -> Vec<CellOutput> {
+        vec![display(
+            &[("text/markdown", serde_json::json!([text]))],
+            serde_json::json!({"quarto_markdown_passthrough": true}),
+        )]
+    }
+
+    #[test]
+    fn passthrough_raw_tex_is_fenced_for_the_tex_classes() {
+        for format in ["pdf", "latex", "beamer", "context"] {
+            for tex in ["\\newpage", "\\begin{tabular}{ll}\na & b\n\\end{tabular}"] {
+                let md = present(format, passthrough(tex));
+                assert!(
+                    md.contains(&format!("```{{=tex}}\n{tex}\n```")),
+                    "{format}:\n{md}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn passthrough_text_the_scanner_rejects_is_written_unchanged() {
+        for format in ["pdf", "context"] {
+            for text in [
+                "\\textbf{x} and more",
+                "| a | b |\n|---|---|\n| 1 | 2 |",
+                "plain",
+            ] {
+                let md = present(format, passthrough(text));
+                assert!(
+                    md.contains(text) && !md.contains("{=tex}"),
+                    "{format}:\n{md}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn passthrough_raw_tex_is_untouched_for_other_targets() {
+        for format in ["html", "docx", "typst", "gfm"] {
+            let md = present(format, passthrough("\\newpage"));
+            assert!(
+                md.contains("\\newpage") && !md.contains("{=tex}"),
+                "{format}:\n{md}"
+            );
+        }
     }
 }

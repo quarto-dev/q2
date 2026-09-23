@@ -1,0 +1,50 @@
+---
+title: "LaTeX Package Installation Failed"
+description: "A LaTeX package the document needs is missing and could not be installed."
+code: Q-28-7
+subsystem: tex
+status: complete
+since: "99.9.9"
+categories:
+  - tex
+---
+
+# `Q-28-7` — LaTeX Package Installation Failed
+
+> A LaTeX package the document needs is missing and could not be installed.
+
+## What this means
+
+The document needs a LaTeX package that your TeX installation does not have. Quarto either could not install it or was not allowed to. The message names the reason.
+
+## Why this happens
+
+- **Automatic installation disabled.** The build needs packages and `latex-auto-install` is off. This is the default for a system TeX Live, which Quarto cannot modify. The message lists the missing packages.
+- **No package manager found.** Quarto builds with the TeX engines it finds on your `PATH` and found no `tlmgr` for them. This is engine-only mode, for distributions that don't ship `tlmgr`. Quarto can't install packages, whatever `latex-auto-install` says. The message lists the missing packages.
+- **Package installation error.** `tlmgr` failed to install a package, for example because the network is unavailable.
+- **No matching packages.** `tlmgr` found no package that provides the missing file.
+- **TeX Live too old.** The local TeX Live is older than the remote repository, so `tlmgr` cannot download packages.
+
+## How to fix
+
+Fix the reason the message names:
+
+- Disabled: allow installation, or install the listed packages yourself with `tlmgr install`.
+
+  ```yaml
+  format:
+    pdf:
+      latex-auto-install: true
+  ```
+
+- No package manager found: install the listed packages with your distribution's own tools, or switch to TinyTeX.
+- Installation error: check your network connection and the `tlmgr` output in the message, then render again.
+- No matching packages: check the spelling of the package or file name in your document.
+- TeX Live too old: update your TeX Live or TinyTeX installation.
+
+The [TeX installation guide](../../guides/formats/pdf/installing-tex.qmd) explains when Quarto can install packages and what it needs.
+
+## Related errors
+
+- [`Q-28-6`](Q-28-6.qmd): the engine reported another error.
+- [`Q-28-5`](Q-28-5.qmd): no TeX installation was found.

@@ -50,7 +50,8 @@ fn prepare_format_at(
         output_dir: project_dir.to_path_buf(),
         ..Default::default()
     };
-    let format = Format::from_format_string(format_key).unwrap();
+    let format =
+        Format::resolve(format_key, &quarto_core::early::EarlySettings::default()).unwrap();
     let doc = DocumentInfo::from_path(&input)
         .with_output(project_dir.join(format!("doc.{}", format.output_extension)));
     let binaries = BinaryDependencies::new();
@@ -345,14 +346,23 @@ fn to_recording_roots(s: &str, req: &PandocRequest) -> String {
         .replace(&req.doc_dir, "/__q2_doc__")
 }
 
-/// Machine-specific values inside the params blob: the CLI path and the
-/// Typst path are process state, not document state, and the recorded run's
+/// Machine-specific values inside the params blob: the CLI path, the Typst
+/// path and the TinyTeX bin directory (filled from the machine's TinyTeX
+/// install, plan 6.4; the recorded run had none) are process state, not
+/// document state, and the recorded run's
 /// font list came from `typst fonts`, which the browser request does not run
 /// (the host supplies it).
 fn scrub_params(v: &mut Value) {
     if let Some(obj) = v.as_object_mut() {
         for key in ["quarto-cli-path", "typst-path", "typst-available-fonts"] {
             obj.remove(key);
+        }
+        if let Some(paths) = obj
+            .get_mut("quarto-environment")
+            .and_then(|e| e.get_mut("paths"))
+            .and_then(Value::as_object_mut)
+        {
+            paths.remove("TinyTexBinDir");
         }
     }
 }
@@ -477,7 +487,7 @@ fn docx_request_matches_the_recorded_native_run() {
 #[test]
 fn pptx_request_matches_the_recorded_native_run() {
     check_against_recordings(
-        &Format::from_format_string("pptx").unwrap(),
+        &Format::resolve("pptx", &quarto_core::early::EarlySettings::default()).unwrap(),
         "pptx",
         || {
             let mut stages = build_pandoc_pipeline_stages(FormatIdentifier::Pptx);
@@ -499,7 +509,7 @@ fn pptx_request_matches_the_recorded_native_run() {
 #[test]
 fn epub_request_matches_the_recorded_native_run() {
     check_against_recordings(
-        &Format::from_format_string("epub").unwrap(),
+        &Format::resolve("epub", &quarto_core::early::EarlySettings::default()).unwrap(),
         "epub",
         || {
             let mut stages = build_pandoc_pipeline_stages(FormatIdentifier::Epub);
@@ -636,7 +646,7 @@ fn pptx_forwards_reference_doc_and_slide_level() {
 #[test]
 fn typst_request_matches_the_recorded_native_run() {
     check_against_recordings(
-        &Format::from_format_string("typst").unwrap(),
+        &Format::resolve("typst", &quarto_core::early::EarlySettings::default()).unwrap(),
         "typst",
         || build_pandoc_request_stages(Vec::new().into()),
         |name, req, rec| {

@@ -571,6 +571,7 @@ pub(crate) async fn render_book_core<S, T>(
     ctx.prepare_options = prepare_options;
     ctx.cancellation = options.cancellation.clone();
     ctx.child_deadline = options.child_deadline;
+    ctx.tex_deadline = options.tex_deadline;
 
     let merged_doc = crate::stage::DocumentAst {
         path: synthetic_input,
@@ -798,6 +799,7 @@ pub(crate) async fn render_book_single_file_with(
         execution_policy: render_options.execution_policy.clone(),
         cancellation: render_options.cancellation.clone(),
         child_deadline: render_options.child_deadline,
+        tex_deadline: render_options.tex_deadline,
     };
     let project_type = crate::project::orchestrator::project_type_for(project);
     let runtime_for_tail = runtime.clone();
@@ -959,7 +961,7 @@ Some chapter text.\n";
     fn citeproc_is_deferred_past_the_per_chapter_pause() {
         let project = make_test_project();
         let document = DocumentInfo::from_path("/project/chapter.qmd");
-        let format = Format::from_format_string("typst").unwrap();
+        let format = Format::resolve("typst", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let runtime = make_test_runtime();
         let pipeline_profile = crate::format::PipelineProfile::from_format(&format.target_format);
@@ -995,7 +997,7 @@ Some chapter text.\n";
     fn naive_one_shot_pause_runs_citeproc_and_fails_on_missing_bibliography() {
         let project = make_test_project();
         let document = DocumentInfo::from_path("/project/chapter.qmd");
-        let format = Format::from_format_string("typst").unwrap();
+        let format = Format::resolve("typst", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let runtime = make_test_runtime();
         let mut ctx = RenderContext::new(&project, &document, &format, &binaries);
@@ -1077,7 +1079,7 @@ Some chapter text.\n";
         assert!(items.iter().any(|i| i.file.is_none()), "a part divider");
         std::fs::remove_file(root.join("ch2.qmd")).unwrap();
 
-        let format = Format::from_format_string("typst").unwrap();
+        let format = Format::resolve("typst", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let options = BookRenderOptions::default();
         let hooks = RecordingHooks {
@@ -1230,7 +1232,7 @@ Some chapter text.\n";
         let items =
             crate::project::book::book_render_items(root, &book, "Appendices", runtime.as_ref())
                 .unwrap();
-        let format = Format::from_format_string(format_key).unwrap();
+        let format = Format::resolve(format_key, &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let options = BookRenderOptions {
             engine_registry_override: None,

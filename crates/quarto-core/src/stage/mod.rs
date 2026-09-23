@@ -98,7 +98,7 @@ pub use context::StageContext;
 pub use data::{
     ConversionProvenance, ConversionStash, DocumentAst, DocumentAtProfile, DocumentSource,
     ExecutedDocument, FinalOutput, LoadedSource, PandocIncludes, PipelineData, PipelineDataKind,
-    RenderedOutput, SourceType,
+    RenderedOutput, SourceType, TexJob,
 };
 pub use error::{PipelineError, PipelineValidationError};
 pub use observer::{EventLevel, NoopObserver, PipelineObserver, TracingObserver};

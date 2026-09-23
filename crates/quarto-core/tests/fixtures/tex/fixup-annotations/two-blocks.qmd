@@ -1,0 +1,13 @@
+---
+title: Annotation numbers restart in each block
+---
+
+```python
+a = 1 # <1>
+```
+1. First block.
+
+```python
+b = 2 # <1>
+```
+1. Second block.

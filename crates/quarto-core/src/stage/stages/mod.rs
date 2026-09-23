@@ -115,6 +115,11 @@ mod tabsets_js;
 // WASM equivalent.
 #[cfg(not(target_arch = "wasm32"))]
 mod typst_compile;
+// Plan 4.1: the `.tex` fixup pass over Pandoc's LaTeX output; reads and rewrites the file.
+#[cfg(not(target_arch = "wasm32"))]
+mod tex_compile;
+#[cfg(not(target_arch = "wasm32"))]
+mod tex_fixup;
 mod unwrap_profile;
 mod user_filters;
 
@@ -163,6 +168,10 @@ pub use math_js::{DEFAULT_KATEX_URL_BASE, DEFAULT_MATHJAX_URL, MathEngine, MathJ
 pub use math_ml::MathMlStage;
 pub use metadata_merge::MetadataMergeStage;
 pub use pandoc_prepare::PandocPrepareStage;
+pub(crate) use pandoc_write::{
+    epub_extra_args, has_level_one_heading, insert_typst_section_numbering, meta_path_files,
+    request_path, shift_heading_level_by_for, typst_bibliography_files, typst_template_files,
+};
 #[cfg(not(target_arch = "wasm32"))]
 pub use pandoc_write::{
     PANDOC_INVOCATION_KIND, pandoc_invocation_payload, resolve_and_gate_pandoc, retain_failed_json,
@@ -187,6 +196,13 @@ pub use search_capture::SearchCaptureStage;
 pub use source_conversion::SourceConversionStage;
 #[cfg(not(target_arch = "wasm32"))]
 pub use tabsets_js::TabsetsJsStage;
+#[cfg(not(target_arch = "wasm32"))]
+pub use tex_compile::{
+    AUX_EXTENSIONS, CompileLock, HostTexSettings, QuartoExec, StopReason, TexCompileStage,
+    TexEvent, TexPolicy, TexProgress, TexProgressSink, begin_compile, tex_engine_available,
+};
+#[cfg(not(target_arch = "wasm32"))]
+pub use tex_fixup::TexFixupStage;
 #[cfg(not(target_arch = "wasm32"))]
 pub use typst_compile::TypstCompileStage;
 pub use unwrap_profile::UnwrapProfileStage;

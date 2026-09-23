@@ -1,0 +1,18 @@
+---
+title: ConTeXt source
+format: context
+---
+
+# Introduction
+
+A paragraph with *emphasis*, **strong text** and `code`.
+
+::: {.callout-note}
+## A note
+
+The callout body.
+:::
+
+| Left | Right |
+|------|-------|
+| a    | b     |

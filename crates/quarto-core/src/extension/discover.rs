@@ -262,6 +262,11 @@ pub struct FormatDescriptor {
 const KNOWN_BASE_FORMATS: &[&str] = &[
     "html",
     "pdf",
+    // TeX output epic plan 2.2: the TeX identifiers spell like the other bases, so
+    // `acm-latex` reads as extension `acm` of `latex`.
+    "latex",
+    "beamer",
+    "context",
     "docx",
     "pptx",
     "epub",

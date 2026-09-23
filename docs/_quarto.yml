@@ -87,7 +87,9 @@ website:
             - guides/formats/html/external-links.qmd
             - guides/formats/html/lightbox.qmd
             - guides/formats/epub/index.qmd
+            - guides/formats/pdf/installing-tex.qmd
             - guides/formats/typst/index.qmd
+            - guides/formats/pdf/differences-from-quarto-1.qmd
             - guides/formats/pandoc/index.qmd
     - id: Authoring
       collapse-level: 1
@@ -571,6 +573,18 @@ website:
             - errors/dashboard/Q-27-1.qmd
             - errors/dashboard/Q-27-2.qmd
             - errors/dashboard/Q-27-3.qmd
+        - section: "tex"
+          contents:
+            - errors/tex/Q-28-1.qmd
+            - errors/tex/Q-28-2.qmd
+            - errors/tex/Q-28-3.qmd
+            - errors/tex/Q-28-4.qmd
+            - errors/tex/Q-28-5.qmd
+            - errors/tex/Q-28-6.qmd
+            - errors/tex/Q-28-7.qmd
+            - errors/tex/Q-28-8.qmd
+            - errors/tex/Q-28-9.qmd
+            - errors/tex/Q-28-10.qmd
 
 format:
   html:

@@ -16,6 +16,12 @@ project:
     - "!plans/reference-links-migration-investigation/q1probe*.md"
     - "!research/2026-10-02-document-import-spike/losses.md"
     - "!research/2026-10-02-document-import-spike/track-changes-source.md"
+    # Quarto 1 LaTeX smoke-test corpus (plans 6.12, 4.6, 7.5): the per-feature
+    # MANIFEST.md files, the raw survey report and the manifest are data, not notes
+    - "!research/2026-11-22-q1-latex-smoke-corpus/corpus/**"
+    - "!research/2026-11-22-q1-latex-smoke-corpus/new/**"
+    - "!research/2026-11-22-q1-latex-smoke-corpus/manifest.md"
+    - "!research/2026-11-22-q1-latex-smoke-corpus/survey-report.md"
     # nested repro projects (their own _quarto.yml); q2 skips them anyway, with Q-5-31
     - "!plans/2026-08-11-lua-filter-returned-table-form-investigation/repro/**"
     - "!issue-reports/1079/repro/**"

@@ -12,6 +12,7 @@ mod error_docs_sidebar;
 mod external_sources;
 mod metadata_as_str;
 mod pandoc_pin;
+mod tex_pin;
 mod vendored_pandoc_filters;
 pub(crate) mod vendored_registry;
 
@@ -120,6 +121,11 @@ pub fn run_check(config: &LintConfig) -> Result<()> {
         eprintln!("Checking pandoc version pin agreement across CI/dev-setup/README");
     }
     all_violations.extend(pandoc_pin::check(&workspace_root)?);
+
+    if config.verbose {
+        eprintln!("Checking TinyTeX version pin agreement across CI/dev-setup/dev-docs");
+    }
+    all_violations.extend(tex_pin::check(&workspace_root)?);
 
     if config.verbose {
         eprintln!("Checking resources/vendored.toml against the tree");

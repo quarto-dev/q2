@@ -137,10 +137,12 @@ pub async fn render_pandoc_request(
         ));
     }
     let compile_typst = format_key == TYPST_PDF_KEY;
-    let format = match Format::from_format_string(if compile_typst { "typst" } else { format_key })
-    {
+    let format = match Format::resolve(
+        if compile_typst { "typst" } else { format_key },
+        &crate::early::EarlySettings::default(),
+    ) {
         Ok(f) => f,
-        Err(e) => return PandocRequestOutcome::failed(e),
+        Err(e) => return PandocRequestOutcome::failed(e.to_string()),
     };
 
     let prepare_options = PrepareOptions {

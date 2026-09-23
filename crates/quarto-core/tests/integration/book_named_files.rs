@@ -70,7 +70,7 @@ fn render(named: &[&str], fail_fast: bool, tweak: impl FnOnce(&Path)) -> Run {
     let mut pipeline = ProjectPipeline::new(
         &mut project,
         project_type,
-        Format::from_format_string("typst").unwrap(),
+        Format::resolve("typst", &quarto_core::early::EarlySettings::default()).unwrap(),
         "typst",
         &options,
         runtime,

@@ -1,0 +1,163 @@
+---
+title: Differences from Quarto 1
+description: Every deliberate difference between Quarto 2's TeX output (latex, pdf, beamer, context) and Quarto 1, and what Quarto 2 does not support yet.
+---
+
+## Overview
+
+This page lists every deliberate difference between Quarto 2 and Quarto 1 (version 1.12.3) for the TeX family of formats: `latex`, `pdf`, `beamer` and `context`. Each entry gives its reason. A behavior that Quarto 1 version 1.12.3 changed to match Quarto 2 is not listed.
+
+The page has four lists:
+
+- [Differences in behavior](#differences-in-behavior)
+- [Differences in the build and its cleanup](#differences-in-the-build-and-its-cleanup)
+- [What is not supported](#what-is-not-supported)
+- [Behavior that matches Quarto 1 and can surprise you](#behavior-that-matches-quarto-1-and-can-surprise-you)
+
+For differences in the Markdown dialect, see [Migrating from Pandoc Markdown](../../authoring/migrating-markdown.qmd).
+
+## Differences in behavior
+
+### Engine names {#engine-names}
+
+Quarto 2 accepts only the engine names `pdflatex`, `xelatex`, `lualatex`, `latexmk`, `tectonic` and `context`. The aliases `pdftex`, `xetex` and `luatex` are not accepted. A path as the value of `pdf-engine`, or an engine name that ends in `-dev`, is an error. Quarto 1 passes such a value to Pandoc, which builds the PDF with its own recipe.
+
+The reason: a fixed list lets Quarto 2 pick the right template, fixups and build steps for the engine. An unknown engine would silently lose all of them.
+
+### `pdf-engine: typst` with `format: pdf` {#typst-engine}
+
+`pdf-engine: typst` combined with `format: pdf` is an error. Quarto 1's schema allows it, and Pandoc then builds the PDF. Use `format: typst` to build a PDF with Typst.
+
+### Automatic package installation {#auto-install}
+
+`latex-auto-install` defaults to on only when the TeX distribution is writable. It is off in a shared preview. Quarto 1 defaults it to on whenever TeX Live is present.
+
+The reason: a build must not try to modify a system installation that the user cannot write to, and a guest of a shared preview must not install packages on the host. When installation is off, the error names the missing package. An explicit `latex-auto-install: true` still tries to install.
+
+### `latex-auto-mk: false` {#auto-mk-false}
+
+With `latex-auto-mk: false`, Pandoc runs the engine and builds the PDF. Quarto 2 then applies no fixups to the `.tex` file, because Pandoc compiles it directly, and runs no bibliography or index passes. The keys that the Pandoc route ignores (`latex-min-runs`, `latex-max-runs`, `latex-clean`, `latex-makeindex`, `latex-makeindex-opts`, `latex-input-paths` and `keep-tex`) give an informational notice, not an error.
+
+`latex-auto-mk: false` does not run the real `latexmk` program. Use `pdf-engine: latexmk` for that.
+
+### Tectonic {#tectonic}
+
+`pdf-engine: tectonic` uses Quarto's templates and fixups through Quarto 2's own build driver, and the driver runs `tectonic` once. Quarto 1 gives Tectonic none of them.
+
+### `format: context` {#context-format}
+
+`format: context` no longer inherits the LaTeX extras or the `pdf-engine` default. `pdf-engine: context` and `format: context` both run `context` once, with no template tree and no fixups.
+
+### KOMA defaults for `scrbook` {#scrbook-koma}
+
+Documents with `documentclass: scrbook` now get the KOMA-Script defaults. Quarto 1 withholds them because its list of exceptions contains a typo (`srcbook`).
+
+### Package installation with `tlmgr` {#tlmgr-install}
+
+Quarto 2 installs all packages that a run is missing in one `tlmgr` call. If the installation fails, it runs `tlmgr update --self` once and tries again. It runs that update at most once per process, and only after a failure. Both Quarto 2 and Quarto 1 accept exit status 255 from `tlmgr` as success.
+
+Quarto 1 installs one package per call. It gives up unless the status is 0 or 255, and for every package that is already installed it repeats `update --self`, `update --all` and `fmtutil`.
+
+### Error messages {#error-blocks}
+
+Quarto 2 extracts one block of the log for each line that starts with `!`, with hints. Quarto 1 takes a single span of the log. A failed build shows the stage that failed, each error block, a bounded excerpt of the log, and the path of the log.
+
+### Warnings after a successful build {#success-warnings}
+
+A successful build prints LaTeX warnings. The set is the union of the warnings that the R package `tinytex` reports and the kinds that Quarto 1 reports (hyphenation, accessibility and the maximum number of runs). A success with warnings also prints a hint to set `latex-clean: false` so that the log stays available. As in Quarto 1, a successful build removes the log.
+
+### Book projects {#book-projects}
+
+A book project with a TeX-family format is rejected for the whole-book scope with error [`Q-5-33`](../../../errors/project/Q-5-33.qmd), as for `docx`. A single chapter renders on its own. Quarto 1 supports PDF books.
+
+### One TeX build at a time {#one-build-at-a-time}
+
+Within one Quarto process, TeX builds run one at a time, including the renders of a project that otherwise run in parallel. Parallel builds would race when they install packages into one distribution and write files into one directory.
+
+### Preview {#preview-deadline}
+
+A preview build has a deadline. Quarto 1 has none. The host sets the deadline with the environment variable `QUARTO_PREVIEW_TEX_TIMEOUT`. A preview ignores `latex-output-dir` and `keep-tex`. `q2 render` has no deadline, and Ctrl-C is the only way to cancel it. See [Previewing](../../projects/preview.qmd).
+
+### `--debug` {#debug-flag}
+
+`--debug` affects TeX output only, where it implies `latex-clean: false` and `keep-tex: true`.
+
+## Differences in the build and its cleanup
+
+### Run counts {#run-counts}
+
+`latex-min-runs` and `latex-max-runs` count every engine run, including the runs for index preparation, hyphenation and extra modules. Quarto 1 keeps those runs outside its counter.
+
+The "maximum number of runs" warning prints the number you configured. Quarto 1 prints one less, so `latex-max-runs: 10` prints 9 there.
+
+### Hyphenation files and extra modules {#hyphenation-and-extra-modules}
+
+When hyphenation files are reported again after an installation, Quarto 2 stops repeating the first run. Quarto 1 repeats it without that guard. After a successful run, Quarto 2 also installs the packages named by the warnings for `babel`, `glossaries`, `datetime2` and `polyglossia`, as the R package `tinytex` does.
+
+### Bibliography tool failures {#bibliography-failure}
+
+When a bibliography tool fails for any reason except a missing `.bst` file, Quarto 2 prints a warning and still builds the PDF. Quarto 1 continues silently.
+
+Quarto 2 also spells the message for disabled installation as "missing packages (automatic installation disabled)". Quarto 1 prints "installed" in that message.
+
+### `latex-input-paths` {#input-paths}
+
+`latex-input-paths` resolves relative to the file that declares it, and a leading `/` means the project root. Quarto 1 appends the strings as written to `TEXINPUTS`. A relative entry in a project's `_quarto.yml` is therefore relative to the build directory in Quarto 1 and to the project in Quarto 2.
+
+### Resources for `format: latex` {#latex-resources}
+
+`format: latex` copies other relative resources (such as images) as an HTML render does, because its `.tex` file is the deliverable.
+
+### Output path and `latex-output-dir` {#output-path}
+
+A requested output path (`--output`, or a project's `output-dir`) takes precedence over `latex-output-dir`. `latex-output-dir` only names the engine's `-output-directory` and the default location of the PDF. Quarto 2 resolves it relative to the file that declares it, and Quarto 1 resolves it relative to the input directory.
+
+### Cleanup {#cleanup-start-cold}
+
+Cleanup follows Quarto 1: after a success, the auxiliary files and the log are removed, and after a failure they stay with the `.tex` file. One difference remains. Quarto 2 never deletes a file that existed before the build. Quarto 1 first removes the leftover auxiliary files of the document and so always starts from a clean state.
+
+### Writing to a directory outside the document {#openout-any}
+
+With `latex-output-dir` outside the document directory, `bibtex` and `makeindex` can refuse to write there under the default TeX Live setting `openout_any = p`. This was checked on TinyTeX. `biber` and the other engines were not checked.
+
+### A kill on Windows {#windows-deadline-kill}
+
+On Windows, a deadline kill (the preview deadline) stops the child process only, not the processes that it started. Quarto 2 starts `tlmgr.bat` through `cmd.exe`, so a kill during a package installation can leave the Perl `tlmgr` running after the build has ended. Quarto 1 has no deadline.
+
+## What is not supported {#not-supported}
+
+The following are not supported:
+
+- Margin citations with citeproc in LaTeX output. They render as ordinary citations and print a diagnostic. `citation-location: margin` works with `cite-method: natbib` and `cite-method: biblatex`.
+- Format extensions, such as journal templates.
+- Validation of PDF standards with `verapdf`. Requesting a standard with `pdf-standard` is supported.
+- TeX PDF preview in the `--hub-url` mirror and in the browser-only host.
+- An extension that sets `pdf-engine`, `output-ext` or `latex-auto-mk`. Quarto 2 resolves these keys before extensions apply and reports a diagnostic.
+- External PDF engines (`wkhtmltopdf`, `weasyprint`, `prince`, `pagedjs-cli` and `pdfroff`).
+- MiKTeX beyond engine-only mode, where Quarto 2 runs the engines that it finds and does not install packages.
+- Writing the PDF to standard output (`--output -`).
+- The `--natbib`, `--biblatex`, `--latex-makeindex-opt` and `--latex-tlmgr-opt` flags. Set the keys with `-M` instead.
+- Rendering several formats of one document in one invocation, for example `format: [latex, pdf]`.
+- Some behaviors of the R package `tinytex`: retrying a failed build after `delete_texmf_user()`, the Ghostscript and Homebrew `epstopdf` installation step, DVI output, and delegating the whole build to the real `latexmk`.
+
+## Behavior that matches Quarto 1 and can surprise you {#build-directory-hazard}
+
+The build runs in the document's directory, as in Quarto 1. A hand-written `<stem>.tex` beside `<stem>.qmd` is overwritten and, without `keep-tex`, removed. `format: [latex, pdf]` on one document collides the same way.
+
+### Repeating `-M` {#m-key-last-wins}
+
+If you repeat one key with `-M`, only the last value is kept. Pass several options as one array instead:
+
+``` bash
+q2 render doc.qmd --to pdf -M 'pdf-engine-opts:[-shell-escape,-synctex=1]'
+```
+
+## Differences found by running Quarto 1's tests {#smoke-differences}
+
+Quarto 2 runs ports of Quarto 1's own LaTeX test documents. Their assertions differ in these user-visible ways:
+
+- A missing image in `latex` output gives a warning ([`Q-5-6`](../../../errors/project/Q-5-6.qmd)). Quarto 1 does not warn.
+- A raw table that the writer cannot represent is reported at the warning level. Quarto 1 reports it at the information level.
+- Quarto 2 prints LaTeX warnings after a successful `pdf` build. Quarto 1 prints none.
+- `include-in-header` with `text:` needs the `!str` tag, because a TeX string is not Markdown.
+- `{mermaid}` cells do not run in Quarto 2 yet.

@@ -100,7 +100,7 @@ fn render_epub(extra_book_keys: &str, with_cover: bool) -> (TempDir, Vec<u8>) {
     let mut project = ProjectContext::discover(&project_dir, runtime.as_ref()).unwrap();
 
     let project_type = project_type_for(&project);
-    let format = Format::from_format_string("epub").unwrap();
+    let format = Format::resolve("epub", &quarto_core::early::EarlySettings::default()).unwrap();
     let options = RenderToFileOptions::default();
     let mut pipeline = ProjectPipeline::new(
         &mut project,
@@ -262,7 +262,7 @@ book:
     let runtime: Arc<dyn SystemRuntime> = Arc::new(NativeRuntime::new());
     let mut project = ProjectContext::discover(&project_dir, runtime.as_ref()).unwrap();
     let project_type = project_type_for(&project);
-    let format = Format::from_format_string("epub").unwrap();
+    let format = Format::resolve("epub", &quarto_core::early::EarlySettings::default()).unwrap();
     let options = RenderToFileOptions::default();
     let mut pipeline = ProjectPipeline::new(
         &mut project,

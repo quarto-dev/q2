@@ -101,6 +101,11 @@ lsp-types = "0.97"
 # claude-notes/plans/2026-09-18-pandoc-hybrid-typst.md.
 typst-gather = { git = "https://github.com/quarto-dev/typst-gather", tag = "v0.2.3" }
 
+# The TeX compile driver (plans 5.1 to 5.5 of the TeX output epic; plan 6.5a pins it).
+# Public, pinned to a tag (plan 5.5's gate: q2 builds with `--locked` and outside contributors
+# have no credentials). Bump the tag in the plan that needs a crate fix.
+tinytex = { git = "https://github.com/posit-dev/tinytex-rs", tag = "v0.1.0" }
+
 [workspace.dependencies.proc-macro-error2]
 version = "2.0.1"
 default-features = false

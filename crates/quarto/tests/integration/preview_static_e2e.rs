@@ -18,6 +18,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use quarto_test::{TexGate, Tool, tex_gate};
 use tempfile::TempDir;
 
 const Q2_BIN: &str = env!("CARGO_BIN_EXE_q2");
@@ -59,6 +60,12 @@ struct Server {
 
 impl Server {
     fn spawn(cwd: &Path, args: &[&str]) -> Server {
+        Server::spawn_with_path(cwd, args, None)
+    }
+
+    /// [`Self::spawn`] with `engine_dir` (a TeX `bin` directory the tex gate
+    /// found off `PATH`) in front of the child's `PATH`.
+    fn spawn_with_path(cwd: &Path, args: &[&str], engine_dir: Option<&Path>) -> Server {
         // `-v` so the driver's own log lines (which render ran, why)
         // land in the captured stderr for a failure's diagnosis. The
         // driver itself logs at debug, so a dropped watcher event
@@ -78,6 +85,13 @@ impl Server {
             .current_dir(cwd)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        if let Some(dir) = engine_dir {
+            let mut paths = vec![dir.to_path_buf()];
+            paths.extend(std::env::split_paths(
+                &std::env::var_os("PATH").unwrap_or_default(),
+            ));
+            command.env("PATH", std::env::join_paths(paths).unwrap());
+        }
         // Own process group, so `send_interrupt` can target this child
         // alone with a console Ctrl-Break.
         #[cfg(windows)]
@@ -282,6 +296,12 @@ impl SseReader {
     /// Read events until one named `name` arrives; returns its `data`
     /// line. Panics after [`EVENT_DEADLINE`].
     fn wait_for(&mut self, name: &str) -> String {
+        // `is_quiet_for` and `events_within` leave a short read timeout on
+        // the socket; a slow render (a TeX build) needs the full deadline.
+        self.reader
+            .get_ref()
+            .set_read_timeout(Some(EVENT_DEADLINE))
+            .unwrap();
         let deadline = Instant::now() + EVENT_DEADLINE;
         let mut current_event = String::new();
         let mut line = String::new();
@@ -615,6 +635,50 @@ fn single_file_outside_a_project_redirects_root_to_the_document() {
     let reload = sse.wait_for("reload");
     assert_eq!(reload, r#"{"type":"reload","target":"/doc.html"}"#);
     assert!(server.get("/doc.html").text().contains("SINGLE-MARKER"));
+}
+
+/// Plan 8.2: an in-place TeX build writes `.aux`, `.log` and friends beside the
+/// source. The static preview must not treat them as source edits: it renders
+/// once, waits, and re-renders exactly once per real edit. Needs a TeX engine
+/// (skips with a visible reason, or fails under `QUARTO_REQUIRE_TEX=1`).
+#[test]
+fn a_tex_pdf_document_renders_once_and_does_not_loop_on_its_build_files() {
+    let TexGate::Run { engine_dir, .. } = tex_gate(&[Tool::TexEngine]) else {
+        return;
+    };
+    let temp = TempDir::new().unwrap();
+    let dir = temp.path().canonicalize().unwrap();
+    // A project, not a lone file: a single-file preview watches that one file
+    // and never sees the build files at all.
+    write(&dir.join("_quarto.yml"), "project:\n  type: default\n");
+    let doc = dir.join("doc.qmd");
+    write(
+        &doc,
+        "---\ntitle: Tex Watch\nformat: pdf\n---\n\nTexWatchOne.\n",
+    );
+    let server = Server::spawn_with_path(&dir, &[dir.to_str().unwrap()], engine_dir.as_deref());
+    assert!(
+        dir.join("doc.pdf").exists(),
+        "boot render built the PDF; stderr:\n{}",
+        server.stderr()
+    );
+    let mut sse = server.sse();
+    // The boot render's own files (and any later stray `.aux`) cause no render.
+    assert!(
+        sse.is_quiet_for(Duration::from_secs(4)),
+        "a TeX build file re-triggered the preview; stderr:\n{}",
+        server.stderr()
+    );
+    // A real edit renders once, and its build files do not start another.
+    append(&doc, "\nTexWatchTwo.\n");
+    sse.wait_for("render-start");
+    sse.wait_for("render-stop");
+    let later = sse.events_within(Duration::from_secs(5));
+    assert!(
+        !later.iter().any(|e| e == "render-start"),
+        "the edit's build files started another render: {later:?}; stderr:\n{}",
+        server.stderr()
+    );
 }
 
 /// Interrupts the child the way a terminal user would: SIGINT on unix.
