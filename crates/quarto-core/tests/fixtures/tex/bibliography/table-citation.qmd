@@ -1,0 +1,11 @@
+---
+title: A table that contains a citation
+bibliography: refs.bib
+cite-method: natbib
+---
+
+| Book | Source |
+|------|--------|
+| The TeXbook | [@knuth84] |
+
+: A table with a citation {#tbl-cite}

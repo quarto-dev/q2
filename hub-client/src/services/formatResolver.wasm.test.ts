@@ -41,7 +41,7 @@ interface WasmModule {
   vfs_remove_file: (path: string) => string;
   vfs_clear: () => string;
   vfs_set_runtime_metadata: (yaml: string) => string;
-  resolve_pandoc_formats: (path: string, options?: { contentOverride?: string }) => string;
+  resolve_pandoc_formats: (path: string, options?: { contentOverride?: string; nativeRender?: boolean }) => string;
   project_cache_stats: () => string;
   render_qmd: (path: string) => Promise<string>;
   render_printable: (path: string) => Promise<string>;
@@ -76,6 +76,31 @@ function project(yml: string, files: Record<string, string> = {}, root = '/proje
 }
 const book = (format: string) =>
   `project:\n  type: book\nbook:\n  title: T\n  chapters:\n    - index.qmd\n    - ch1.qmd\nformat: ${format}\n`;
+
+describe('resolve_pandoc_formats host capability (plan 8.5a)', () => {
+  const ask = (nativeRender?: boolean): Resolved =>
+    JSON.parse(wasm.resolve_pandoc_formats('/project/a.qmd', nativeRender === undefined ? undefined : { nativeRender }));
+
+  it('resolves a `format: pdf` document to latex-pdf: `neither` without the capability, `download` with it', () => {
+    project('project:\n  type: default\n', { 'a.qmd': '---\nformat: pdf\n---\n\n# A\n' });
+    expect(ask()).toMatchObject({ key: 'latex-pdf', class: 'neither' });
+    expect(ask(false)).toMatchObject({ key: 'latex-pdf', class: 'neither' });
+    expect(ask(true)).toMatchObject({ key: 'latex-pdf', class: 'download', pseudoFormat: null });
+  });
+
+  it('leaves every other format as it was', () => {
+    project('project:\n  type: default\n', { 'a.qmd': '---\nformat: typst\n---\n\n# A\n' });
+    expect(ask(true)).toMatchObject({ key: 'typst-pdf', class: 'download' });
+    project('project:\n  type: default\n', { 'a.qmd': '---\nformat: latex\n---\n\n# A\n' });
+    expect(ask(true)).toMatchObject({ key: 'latex', class: 'neither' });
+  });
+
+  it('rejects a non-boolean capability', () => {
+    project('project:\n  type: default\n', { 'a.qmd': '# A\n' });
+    const r = JSON.parse(wasm.resolve_pandoc_formats('/project/a.qmd', { nativeRender: 'yes' } as never));
+    expect(r.success).toBe(false);
+  });
+});
 
 describe('resolve_pandoc_formats resolves through the project', () => {
   it('a front-matter-less chapter of a `format: typst` project resolves to typst', () => {

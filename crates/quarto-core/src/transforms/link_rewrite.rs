@@ -166,16 +166,17 @@ struct LinkRewriter<'a> {
     /// then).
     llms_active: bool,
     diagnostics: &'a mut Vec<quarto_error_reporting::DiagnosticMessage>,
-    /// typst only: the output directory. A relative image whose file
+    /// typst and TeX route Ours: the output directory. A relative image whose file
     /// already exists there (a materialized capture plot) is not a
     /// source-relative path and is left alone (epic P2-D1, E10).
     keep_existing_in: Option<PathBuf>,
 }
 
 /// The directory whose already-present relative images the rewrite must
-/// leave alone: the typst output (request) directory, `None` otherwise.
+/// leave alone: the directory the typst source, or the TeX source of route
+/// Ours (D43), is written to; `None` otherwise.
 fn keep_existing_image_dir(ctx: &RenderContext) -> Option<PathBuf> {
-    if ctx.format.identifier != crate::format::FormatIdentifier::Typst {
+    if !ctx.format.compiles_beside_output() {
         return None;
     }
     ctx.output_path().parent().map(PathBuf::from)
@@ -1099,7 +1100,7 @@ mod tests {
     async fn figure_caption_images_are_rebased_for_a_pandoc_profile_too() {
         let project = make_project();
         let doc = DocumentInfo::from_path("/project/deep/deeper/index.qmd");
-        let format = Format::from_format_string("typst").unwrap();
+        let format = Format::resolve("typst", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
         ctx.resource_resolver = Some(ResourceResolverContext::website(
@@ -1737,5 +1738,84 @@ mod tests {
         assert_eq!(image_urls(&out), vec!["../../images/x.svg"]);
         assert_eq!(first_link_url(&out), "about.qmd");
         assert!(diags.is_empty());
+    }
+
+    /// Plan 3.8 (D43): an image already present beside the written output (a materialized
+    /// capture plot) is kept for typst and for TeX route Ours; route None and route Pandoc
+    /// rewrite as before.
+    #[test]
+    fn keep_existing_image_dir_follows_the_tex_route() {
+        use crate::tex_dispatch::TexRoute;
+        let project = make_project();
+        let doc = DocumentInfo::from_path("/project/index.qmd");
+        let binaries = BinaryDependencies::new();
+        let dir_for = |format: &Format| {
+            let mut ctx = RenderContext::new(&project, &doc, format, &binaries);
+            ctx.options.output_path = Some(PathBuf::from("/out/index.tex"));
+            keep_existing_image_dir(&ctx)
+        };
+        assert_eq!(
+            dir_for(&Format::latex_with_route(TexRoute::Ours)),
+            Some(PathBuf::from("/out")),
+            "route Ours: the directory the .tex is written to"
+        );
+        assert_eq!(
+            dir_for(&Format::resolve("typst", &crate::early::EarlySettings::default()).unwrap()),
+            Some(PathBuf::from("/out")),
+            "typst unchanged"
+        );
+        for route in [TexRoute::None, TexRoute::Pandoc] {
+            assert_eq!(dir_for(&Format::latex_with_route(route)), None, "{route:?}");
+        }
+        assert_eq!(dir_for(&Format::html()), None);
+    }
+
+    /// The same, through the transform: a plot that exists beside the `.tex` keeps its
+    /// reference under route Ours and is rewritten under route None.
+    #[tokio::test]
+    async fn materialized_plot_is_kept_for_route_ours_only() {
+        use crate::tex_dispatch::TexRoute;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let out_dir = tmp.path().join("out");
+        std::fs::create_dir_all(out_dir.join("figs")).unwrap();
+        std::fs::write(out_dir.join("figs/plot.png"), b"png").unwrap();
+        let project = make_project();
+        let doc = DocumentInfo::from_path("/project/deep/index.qmd");
+        let binaries = BinaryDependencies::new();
+        let rewritten = |route: TexRoute| {
+            let project = &project;
+            let doc = &doc;
+            let binaries = &binaries;
+            let out_dir = &out_dir;
+            async move {
+                let format = Format::latex_with_route(route);
+                let mut ctx = RenderContext::new(project, doc, &format, binaries);
+                ctx.options.output_path = Some(out_dir.join("index.tex"));
+                ctx.resource_resolver = Some(ResourceResolverContext::website(
+                    "/project",
+                    "/project/_site/other/index.html",
+                    "site_libs",
+                    "index",
+                ));
+                let mut ast = Pandoc {
+                    meta: empty_meta(),
+                    blocks: vec![para(vec![image_inline("figs/plot.png", "p")])],
+                };
+                LinkRewriteTransform::new()
+                    .transform(&mut ast, &mut ctx)
+                    .await
+                    .unwrap();
+                match &ast.blocks[0] {
+                    Block::Paragraph(p) => match &p.content[0] {
+                        Inline::Image(i) => i.target.0.clone(),
+                        _ => unreachable!(),
+                    },
+                    _ => unreachable!(),
+                }
+            }
+        };
+        assert_eq!(rewritten(TexRoute::Ours).await, "figs/plot.png");
+        // Route None resolves through the resolver, which rewrites against the page directory.
+        assert_ne!(rewritten(TexRoute::None).await, "figs/plot.png");
     }
 }

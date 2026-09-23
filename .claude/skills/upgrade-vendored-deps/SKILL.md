@@ -146,8 +146,11 @@ particular:
   code changes. Say so in the strand.
 - **Coupled assets move together** (Bootstrap SCSS + JS; reveal.js dist + its
   npm pins + SCSS template; the pandoc-filters' `@preview` imports +
-  `typst-packages`; the pandoc pin everywhere `pandoc-pin` checks). Name the
-  coupling in the strand.
+  `typst-packages`; the pandoc pin everywhere `pandoc-pin` checks; the seven
+  Pandoc-division `.latex` partials in `pandoc-filters/latex-template/` (and the
+  six in `pandoc-filters/beamer-template/`), which
+  follow Pandoc's own template and so move with the pandoc pin, not only with
+  quarto-cli). Name the coupling in the strand.
 - **Quarto 1 parity**: assets copied from quarto-cli generally should not
   move *ahead* of what Quarto 1 ships (e.g. Bootstrap). The npm/CDN latest is
   informational for those.

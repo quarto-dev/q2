@@ -44,7 +44,7 @@ export const MENU_FORMATS: readonly string[] = ['docx', 'odt', 'pptx', 'epub', '
  * not hidden (docx, odt, pptx, epub, typst, typst-pdf; `render_download.rs`). The rule is the route's own, so the
  * menu follows the table and nothing is repeated here (E7).
  */
-const nativeSupported = (f: PandocFormatInfo): boolean => f.available && !f.hidden;
+const nativeSupported = (f: PandocFormatInfo): boolean => (f.available || f.native_only) && !f.hidden;
 
 /** "Download as" is offered at all: pandoc.wasm is shipped, or the embed has the native route. */
 export function downloadAvailable(): boolean {
@@ -55,11 +55,12 @@ const toFormat = (f: PandocFormatInfo): DownloadFormat => ({ key: f.key, label: 
 
 /**
  * The menu entries from the Rust table's rows, in its order: available, not hidden, in
- * `allowed`; and in the embed only what the native route accepts.
+ * `allowed`; and in the embed only what the native route accepts. A native-only row (`latex-pdf`)
+ * counts as available in the embed and nowhere else.
  */
 export function selectMenuFormats(rows: PandocFormatInfo[], embed: boolean, allowed: readonly string[] = MENU_FORMATS): DownloadFormat[] {
   return rows
-    .filter((f) => f.available && !f.hidden && allowed.includes(f.key) && (!embed || nativeSupported(f)))
+    .filter((f) => (f.available || (embed && f.native_only)) && !f.hidden && allowed.includes(f.key) && (!embed || nativeSupported(f)))
     .map(toFormat);
 }
 
@@ -69,9 +70,13 @@ export function menuFormats(): DownloadFormat[] {
   return selectMenuFormats(getPandocFormats(), isPreviewEmbed());
 }
 
-/** The row for one format key (a document's own format), or undefined. */
+/**
+ * The row for one format key (a document's own format), or undefined. A native-only row is found in
+ * the embed only: the browser-only host cannot produce it.
+ */
 export function formatByKey(key: string): DownloadFormat | undefined {
-  const row = getPandocFormats().find((f) => f.key === key && f.available);
+  const embed = isPreviewEmbed();
+  const row = getPandocFormats().find((f) => f.key === key && (f.available || (embed && f.native_only)));
   return row ? toFormat(row) : undefined;
 }
 

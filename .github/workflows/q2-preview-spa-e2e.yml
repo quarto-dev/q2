@@ -6,7 +6,8 @@ name: q2-preview-spa E2E (browser trial)
 # Triggers on manual dispatch and on pull requests that touch this file, the
 # SPA and its Playwright config, or the crates and packages the preview binary
 # embeds (the paths below). Installs native pandoc and typst for the typst-pdf
-# preview spec.
+# preview spec, and TeX plus rsvg-convert (the shared setup-tex action) for the
+# CLI TeX render spec.
 
 on:
   workflow_dispatch:
@@ -28,6 +29,8 @@ on:
       - 'crates/quarto-hub/**'
       - 'crates/spa-manifest/**'
       - 'scripts/fetch-pandoc-wasm.mjs'
+      - '.github/actions/setup-tex/**'
+      - '.github/tinytex-packages.txt'
       - 'resources/pdfjs-viewer.json'
       - 'ts-packages/pdf-viewer/**'
       - 'ts-packages/preview-runtime/**'
@@ -40,6 +43,11 @@ on:
 env:
   PANDOC_VERSION: "3.13"
   TYPST_VERSION: "0.15.1"
+  # TeX pins, copied from test-suite.yml; `cargo xtask lint`
+  # (tinytex-pin-agreement) fails when they drift.
+  TINYTEX_VERSION: "v2026.11"
+  TINYTEX_REPOSITORY: "https://mirror.ctan.org/systems/texlive/tlnet"
+  TECTONIC_VERSION: "0.17.0"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -172,6 +180,25 @@ jobs:
           curl -fsSL -o typst.zip "https://github.com/typst/typst/releases/download/v${TYPST_VERSION}/typst-x86_64-pc-windows-msvc.zip"
           7z x typst.zip -o"$RUNNER_TEMP/typst" -y
           echo "$RUNNER_TEMP/typst/typst-x86_64-pc-windows-msvc" >> "$GITHUB_PATH"
+      # TeX and rsvg-convert for the CLI TeX render spec (latex-render-cli.spec.ts), through the same
+      # action and TinyTeX cache as test-suite.yml.
+      - name: Set up TeX
+        uses: ./.github/actions/setup-tex
+        with:
+          tinytex-version: ${{ env.TINYTEX_VERSION }}
+          tinytex-repository: ${{ env.TINYTEX_REPOSITORY }}
+          tectonic-version: ${{ env.TECTONIC_VERSION }}
+
+      # The TeX spec skips when TeX is absent, like the typst specs, so a broken install would pass
+      # silently: fail the leg instead. `cargo xtask verify --e2e` has the same preflight.
+      - name: Check TeX tooling
+        shell: bash
+        run: |
+          for tool in pdflatex rsvg-convert; do
+            command -v "$tool" >/dev/null || { echo "::error::$tool is not on PATH after the TeX setup"; exit 1; }
+          done
+          pdflatex --version | head -1
+          rsvg-convert --version
 
       - name: Install Playwright
         run: npx playwright install --with-deps ${{ matrix.project == 'firefox' && 'firefox' || 'chromium' }}

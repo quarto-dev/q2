@@ -1450,6 +1450,22 @@ fn format_execute_defaults(
             ("echo", yaml_rust2::Yaml::Boolean(false)),
             ("warning", yaml_rust2::Yaml::Boolean(false)),
         ]),
+        // TeX family (Q1 `format-pdf.ts`): fig 5.5 x 3.5 inches, PDF figures at 300 dpi. These
+        // belong here, not in a write-stage hook, because the engines read them before the write
+        // stage runs. `context` has none.
+        FormatIdentifier::Latex | FormatIdentifier::Pdf => Some(vec![
+            ("fig-width", yaml_rust2::Yaml::Real("5.5".to_string())),
+            ("fig-height", yaml_rust2::Yaml::Real("3.5".to_string())),
+            ("fig-format", yaml_rust2::Yaml::String("pdf".to_string())),
+            ("fig-dpi", yaml_rust2::Yaml::Integer(300)),
+        ]),
+        // `beamerFormat()` (plan 7.2): slide-sized figures, no echo, no warnings.
+        FormatIdentifier::Beamer => Some(vec![
+            ("fig-width", yaml_rust2::Yaml::Integer(10)),
+            ("fig-height", yaml_rust2::Yaml::Integer(7)),
+            ("echo", yaml_rust2::Yaml::Boolean(false)),
+            ("warning", yaml_rust2::Yaml::Boolean(false)),
+        ]),
         _ => None,
     }
 }
@@ -3220,6 +3236,65 @@ mod tests {
         assert_eq!(ctx.includes.header_includes, vec!["<A/>", "<B/>"]);
     }
 
+    /// An engine that, like knitr under a LaTeX target, reports the `animate` package through
+    /// the includes channel (R moves it from `knit_meta` to `in_header`, `execute.R`).
+    struct MockLatexIncludeEngine;
+
+    impl crate::engine::ExecutionEngine for MockLatexIncludeEngine {
+        fn name(&self) -> &str {
+            "mock-latex-include"
+        }
+
+        fn claims_language(
+            &self,
+            lang: &str,
+            _first_class: Option<&str>,
+        ) -> crate::engine::LanguageClaim {
+            if lang == "mock-latex-include" {
+                crate::engine::LanguageClaim::Primary(1)
+            } else {
+                crate::engine::LanguageClaim::None
+            }
+        }
+
+        fn execute(
+            &self,
+            input: &str,
+            _ctx: &crate::engine::ExecutionContext,
+        ) -> std::result::Result<crate::engine::ExecuteResult, crate::engine::ExecutionError>
+        {
+            Ok(crate::engine::ExecuteResult {
+                markdown: input.to_string(),
+                includes: crate::stage::PandocIncludes {
+                    header_includes: vec!["\\usepackage{animate}".to_string()],
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+        }
+
+        fn is_available(&self) -> bool {
+            true
+        }
+    }
+
+    #[tokio::test]
+    async fn a_latex_package_from_the_engine_lands_in_the_header_includes() {
+        let mut registry = EngineRegistry::new();
+        registry.register(Arc::new(MockLatexIncludeEngine));
+        let mut ctx = make_test_context();
+        ctx.registry = Arc::new(registry);
+        let content = b"---\nengine: mock-latex-include\n---\n\n```{mock-latex-include}\nx\n```\n";
+        EngineExecutionStage::new()
+            .run(
+                PipelineData::DocumentAst(parse_qmd_to_ast(content, "/project/test.qmd")),
+                &mut ctx,
+            )
+            .await
+            .unwrap();
+        assert_eq!(ctx.includes.header_includes, vec!["\\usepackage{animate}"]);
+    }
+
     #[test]
     fn derived_page_dependencies_stay_out_of_the_trace_capture() {
         let result = crate::engine::ExecuteResult {
@@ -4890,6 +4965,52 @@ mod tests {
         let map = ts_document_metadata(&meta, FormatIdentifier::Html);
         assert!(!map.contains_key("execute"), "{map:?}");
         assert_eq!(map, crate::project::document_metadata_to_ts_map(&meta));
+    }
+
+    /// Plan 3.3: the TeX family's execute defaults (Quarto 1's `format-pdf.ts`): `fig-width: 5.5`,
+    /// `fig-height: 3.5`, `fig-format: pdf`, `fig-dpi: 300`, for `latex` and `pdf`. `beamer` has
+    /// its own (plan 7.2) and `context` none.
+    #[test]
+    fn test_tex_identifiers_execute_defaults() {
+        let expect = |id| -> Vec<(String, String)> {
+            format_execute_defaults(id)
+                .unwrap_or_else(|| panic!("{id} must have execute defaults"))
+                .into_iter()
+                .map(|(k, v)| {
+                    let v = match v {
+                        yaml_rust2::Yaml::Real(r) => r,
+                        yaml_rust2::Yaml::Integer(i) => i.to_string(),
+                        yaml_rust2::Yaml::String(s) => s,
+                        yaml_rust2::Yaml::Boolean(b) => b.to_string(),
+                        other => panic!("unexpected {other:?}"),
+                    };
+                    (k.to_string(), v)
+                })
+                .collect()
+        };
+        for id in [FormatIdentifier::Latex, FormatIdentifier::Pdf] {
+            assert_eq!(
+                expect(id),
+                [
+                    ("fig-width".to_string(), "5.5".to_string()),
+                    ("fig-height".to_string(), "3.5".to_string()),
+                    ("fig-format".to_string(), "pdf".to_string()),
+                    ("fig-dpi".to_string(), "300".to_string()),
+                ],
+                "{id}"
+            );
+        }
+        // Plan 7.2: beamer's own defaults (`beamerFormat()`): a slide-sized figure, no echo.
+        assert_eq!(
+            expect(FormatIdentifier::Beamer),
+            [
+                ("fig-width".to_string(), "10".to_string()),
+                ("fig-height".to_string(), "7".to_string()),
+                ("echo".to_string(), "false".to_string()),
+                ("warning".to_string(), "false".to_string()),
+            ]
+        );
+        assert_eq!(format_execute_defaults(FormatIdentifier::Context), None);
     }
 
     /// Long-tail Phase 2: the Tier A family matrix. The wordprocessor trio

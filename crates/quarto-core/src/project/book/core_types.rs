@@ -23,6 +23,8 @@ pub struct BookRenderOptions {
     /// same two fields). `None` means unbounded, as `q2 render`.
     pub cancellation: Option<crate::stage::Cancellation>,
     pub child_deadline: Option<std::time::Duration>,
+    /// Budget for one whole TeX compile (engines and tools together); `None` is unbounded.
+    pub tex_deadline: Option<std::time::Duration>,
 }
 
 /// One chapter's diagnostics with the `SourceContext` they were located

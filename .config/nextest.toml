@@ -52,6 +52,16 @@ quarto-preview-fs-watcher = { max-threads = 1 }
 # running Julia tests concurrently legitimately change it.
 julia-shared-transport = { max-threads = 1 }
 
+# Tests that remove or install TeX Live packages in the shared TinyTeX tree
+# (the auto-install fixtures, plan 6.3a/6.8a; names `tex_mutates_tree::`).
+# A group with max-threads = 1 only serializes its OWN members: every other
+# test that reads the same tree (any PDF compile) would still run beside them
+# while they remove `makeindex`, `fontawesome5` or `sansmath`. The override
+# therefore also sets `threads-required = "num-cpus"`, which keeps every other
+# test from running while one of these runs. The crate's own CI (plan 5.4b)
+# needs the same isolation.
+tex-package-mutation = { max-threads = 1 }
+
 [[profile.default.overrides]]
 filter = "package(quarto-preview) & binary(integration) & test(/^(staleness|eager_capture|boot|live_reexecute)::/)"
 test-group = "quarto-preview-fs-watcher"
@@ -80,3 +90,11 @@ test-group = "julia-shared-transport"
 [[profile.default.overrides]]
 filter = "(package(quarto-core) | package(quarto)) & (test(/jupyter/) | test(smoke_all::smoke_all))"
 retries = 2
+
+# Package-mutating TeX tests: serialized, and exclusive of every other test
+# (see the `tex-package-mutation` group above). Tests opt in by living in a
+# module named `tex_mutates_tree` in any crate's integration binary.
+[[profile.default.overrides]]
+filter = "binary(integration) & test(/(^|::)tex_mutates_tree::/)"
+test-group = "tex-package-mutation"
+threads-required = "num-cpus"

@@ -544,6 +544,24 @@ fn a_whole_book_render_in_an_unsupported_format_is_refused_and_a_chapter_is_not(
     }
 }
 
+/// Plan 3.2: `latex` is admitted, so a book declaring it is judged like docx (decision D3,
+/// corrected): the whole-book scope fails with `Q-5-33`, and a chapter renders on its own.
+#[test]
+fn a_whole_book_render_in_latex_is_refused_and_a_chapter_is_not() {
+    let f = book("format: latex\n", PLAIN);
+    let out = q2(&f.dir, &[]);
+    assert!(!out.status.success(), "{}", text(&out));
+    assert!(text(&out).contains("Q-5-33"), "{}", text(&out));
+    assert!(text(&out).contains("project's `format:`"), "{}", text(&out));
+    assert!(outputs(&f.dir).is_empty());
+
+    if pandoc_available() {
+        let out = q2(&f.dir, &["one.qmd"]);
+        assert!(out.status.success(), "{}", text(&out));
+        assert_eq!(outputs(&f.dir), ["one.tex"], "{}", text(&out));
+    }
+}
+
 #[test]
 fn to_pptx_on_a_whole_book_names_to_and_on_a_chapter_renders_the_chapter() {
     let f = book("format:\n  typst:\n    output-ext: typ\n", PLAIN);

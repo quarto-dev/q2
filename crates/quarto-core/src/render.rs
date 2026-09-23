@@ -455,6 +455,20 @@ pub struct RenderContext<'a> {
 
     /// Wall-clock limit for each native child process. `None` is unbounded.
     pub child_deadline: Option<std::time::Duration>,
+    /// Budget for one whole TeX compile (engines and tools together); `None` is unbounded.
+    pub tex_deadline: Option<std::time::Duration>,
+    /// A preview render: the TeX compile ignores `keep-tex` and `latex-output-dir`, because the
+    /// server owns where a preview writes (D33). `latex-clean` is still honored.
+    pub tex_preview: bool,
+    /// Receives the TeX compile's progress reports (the preview's progress endpoint, plan 8.3);
+    /// `None` keeps the logging sink of `q2 render`. Native only: the crate's `Event` is not
+    /// compiled for wasm.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub tex_progress: Option<crate::stage::stages::TexProgressSink>,
+    /// Which TeX settings a document may choose (plan 8.4, D34): permissive for `q2 render`,
+    /// shared for a `--share` preview. Native only, as `tex_progress` is.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub tex_policy: crate::stage::stages::TexPolicy,
 
     /// Extra directory pandoc searches for images (`--resource-path`),
     /// where capture plots are materialized. Threaded from
@@ -648,6 +662,12 @@ impl<'a> RenderContext<'a> {
             execution_policy: crate::engine::ExecutionPolicy::default(),
             cancellation: None,
             child_deadline: None,
+            tex_deadline: None,
+            tex_preview: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            tex_progress: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            tex_policy: crate::stage::stages::TexPolicy::default(),
             capture_materialize_dir: None,
             execution_skipped: false,
             document_profile: None,

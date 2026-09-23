@@ -84,6 +84,7 @@ fn smoke_all() {
     let mut project_cache = ProjectRenderCache::default();
     let mut passed = 0;
     let mut skipped = 0;
+    let mut expected_failures = 0;
     let mut failures: Vec<(String, String)> = Vec::new();
 
     for path in &test_files {
@@ -108,6 +109,34 @@ fn smoke_all() {
                 eprintln!("  ✓ {}", rel_path);
                 passed += 1;
             }
+            Ok(TestResult::PassSkippingFormats(skipped_formats)) => {
+                eprintln!("  ✓ {}", rel_path);
+                for skipped_format in &skipped_formats {
+                    eprintln!(
+                        "      ⊘ {} (skipped: {})",
+                        skipped_format.format, skipped_format.reason
+                    );
+                }
+                passed += 1;
+            }
+            Ok(TestResult::ExpectedFailure {
+                expected,
+                skipped: skipped_formats,
+            }) => {
+                for detail in &expected {
+                    eprintln!(
+                        "  ~ {} [{}] expected failure: {}",
+                        rel_path, detail.format, detail.reason
+                    );
+                }
+                for skipped_format in &skipped_formats {
+                    eprintln!(
+                        "      ⊘ {} (skipped: {})",
+                        skipped_format.format, skipped_format.reason
+                    );
+                }
+                expected_failures += 1;
+            }
             Ok(TestResult::Skipped(reason)) => {
                 eprintln!("  ⊘ {} (skipped: {})", rel_path, reason);
                 skipped += 1;
@@ -131,9 +160,10 @@ fn smoke_all() {
 
     eprintln!();
     eprintln!(
-        "Results: {} passed, {} skipped, {} failed",
+        "Results: {} passed, {} skipped, {} expected failures, {} failed",
         passed,
         skipped,
+        expected_failures,
         failures.len()
     );
 

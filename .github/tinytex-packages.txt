@@ -1,0 +1,51 @@
+# TeX Live packages installed into the pinned TinyTeX tree by
+# .github/workflows/test-suite.yml (one name per line; `#` starts a comment).
+# The file is hashed into the TinyTeX cache key, so editing it rebuilds the
+# tree. Plan: claude-notes/plans/2026-11-18-tex-output-epic/06.1-tex-in-ci-and-dev-tooling.md
+#
+# The install starts from TinyTeX-0 (infrastructure only), so every engine and
+# tool the TeX tests use is named here.
+#
+# Packages the auto-install fixtures REMOVE first and expect q2 to recover
+# (Quarto 1's all.Rmd does the same): fontawesome5, sansmath, xindy, and
+# makeindex. The first three are deliberately absent from this list, so the
+# tree starts without them; makeindex is listed because the install step's
+# smoke check runs `makeindex --version`, and its fixture removes it itself.
+#
+# Engines and drivers
+latex-bin
+xetex
+luatex
+latexmk
+bibtex
+biber
+biblatex
+makeindex
+# ConTeXt (plan 6.2). The `context` package pulls its ARCH binaries, dejavu, lm
+# and lm-math (about 230 MB of TeX Live data), so the one TinyTeX tree carries
+# the `context` launcher and `tlmgr path add` links it beside pdflatex. Plan
+# 7.3's tests run `context doc.tex --purgeall --batchmode` against it.
+context
+# Classes and layout
+koma-script
+beamer
+geometry
+fancyhdr
+booktabs
+caption
+float
+# Fonts and text
+fontspec
+unicode-math
+microtype
+lm
+lm-math
+xcolor
+# Graphics and links
+pgf
+graphics
+hyperref
+bookmark
+# Math
+amsmath
+amsfonts

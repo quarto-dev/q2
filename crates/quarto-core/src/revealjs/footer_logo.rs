@@ -416,7 +416,11 @@ mod tests {
                 ..Default::default()
             },
             document: crate::project::DocumentInfo::from_path("/project/talks/deck.qmd"),
-            format: crate::format::Format::from_format_string("revealjs").unwrap(),
+            format: crate::format::Format::resolve(
+                "revealjs",
+                &crate::early::EarlySettings::default(),
+            )
+            .unwrap(),
             binaries: crate::render::BinaryDependencies::new(),
         }
     }

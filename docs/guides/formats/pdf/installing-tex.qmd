@@ -1,0 +1,97 @@
+---
+title: Installing TeX
+---
+
+## Overview
+
+Rendering to `pdf` (and to `beamer`) needs a TeX installation. Quarto 2 does not install one for you, because `q2 install tinytex` is not available yet. This page lists the setups Quarto 2 supports, the extra tools some documents need, and what happens when a LaTeX package is missing.
+
+To check what Quarto finds, run `q2 render` on any `pdf` document. If no TeX installation is found, the render stops with error [`Q-28-5`](../../../errors/tex/Q-28-5.qmd).
+
+## Supported setups
+
+Quarto looks for a TeX installation in this order:
+
+1. The `bin` directory of a TinyTeX installation, unless you set `latex-tinytex: false`.
+2. The `PATH`.
+
+### TinyTeX
+
+[TinyTeX](https://yihui.org/tinytex/) is the setup that works best, because Quarto can install missing packages into it. Quarto finds a TinyTeX that you installed by other means in its platform-standard directory:
+
+| Platform | Directory |
+|---|---|
+| macOS | `~/Library/TinyTeX` |
+| Linux | `~/.TinyTeX` |
+| Windows | `%APPDATA%/TinyTeX` |
+
+To use a TinyTeX in another location, set `TINYTEX_DIR` (the variable R's tinytex package uses) to its directory:
+
+``` bash
+export TINYTEX_DIR="$HOME/tools/TinyTeX"
+```
+
+### An existing TeX Live on the `PATH`
+
+If a TeX Live installation is on your `PATH`, Quarto uses its engines. To prefer it over a TinyTeX that Quarto would otherwise find first, set `latex-tinytex` to `false`. Like the Quarto 1 option, it is a boolean:
+
+``` {.yaml filename="document.qmd"}
+format:
+  pdf:
+    latex-tinytex: false
+```
+
+A system TeX Live that is owned by root is not writable, so Quarto cannot install packages into it. See [Missing packages](#missing-packages).
+
+### MiKTeX and other distributions
+
+Quarto also works with MiKTeX and other distributions in _engine-only_ mode. Quarto uses the engines it finds on the `PATH` and never installs anything automatically, as R's tinytex package does. Install the packages your document needs with the distribution's own tools. When a package is missing, error [`Q-28-7`](../../../errors/tex/Q-28-7.qmd) names it.
+
+## Extra tools
+
+Some documents need tools that are not part of a TeX installation.
+
+- `rsvg-convert`: Needed for SVG images in the LaTeX family of formats. The image filter calls `rsvg-convert` by name and fails the render without it. Install it with your system's package manager (for example, `brew install librsvg`). To turn the conversion off, set `use-rsvg-convert: false`.
+
+- `tectonic`: A self-contained engine that fetches its own packages. It is installed separately from [tectonic-typesetting.github.io](https://tectonic-typesetting.github.io) and is not part of TinyTeX. Select it with `pdf-engine: tectonic`.
+
+- `context`: Needed for `pdf-engine: context` and `format: context`. Check that it works with `context --version`. TinyTeX does not include ConTeXt; with TinyTeX, install it with `tlmgr install context` (about 230 MB). Other distributions ship their own ConTeXt.
+
+- `biber`: Needed for `biblatex` bibliographies. If `biber` is on your `PATH` but cannot run, the PDF builds with unresolved citations and Quarto prints a bibliography warning. Check it with `biber --version`.
+
+## Missing packages {#missing-packages}
+
+Quarto can install a missing LaTeX package automatically when all of these hold:
+
+- The distribution has `tlmgr`, and is writable. A system TeX Live owned by root is not writable. There, installation is off and the error names the missing packages.
+- The network is available.
+- `latex-auto-install` is not `false`. Its default is on for a writable TinyTeX and off otherwise. A shared preview turns it off, and a document cannot turn it back on there.
+
+When the engine reports a missing package, Quarto:
+
+1. Updates `tlmgr` and the installed packages, once, and only when a package is first found missing.
+2. Installs all the missing packages in one `tlmgr` call.
+3. Runs the engine again.
+
+If `fmtutil` fails after the update, Quarto prints a warning and continues. Use `latex-tlmgr-opts` to pass extra options to `tlmgr`:
+
+``` {.yaml filename="document.qmd"}
+format:
+  pdf:
+    latex-tlmgr-opts: ["--verify-repo=none"]
+```
+
+Quarto never edits your `PATH` or the system directories while it installs packages. It does not run `tlmgr path add`.
+
+The first run of LuaLaTeX builds its font database. On a fresh machine this takes several minutes.
+
+### Reasons error `Q-28-7` gives
+
+| Reason | Meaning and fix |
+|---|---|
+| `disabled` | Automatic installation is off. Set `latex-auto-install: true`, or install the listed packages with `tlmgr install`. |
+| `failed` | `tlmgr` could not install a package, for example because the network is unavailable. |
+| `no-match` | `tlmgr` found no package that provides the missing file. Check the file name in your document. |
+| `too-old` | Your TeX Live is older than the remote repository, so `tlmgr` cannot download packages. Update your TeX Live by hand. |
+
+In engine-only mode there is no `tlmgr` at all, and the error says so instead.

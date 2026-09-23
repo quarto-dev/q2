@@ -1,0 +1,414 @@
+# The 51 LaTeX-source smoke documents of Quarto 1 (plan 4.6), landed as they are
+# (a `pdf:` key stays a `pdf:` key). Paths are the Quarto 1 `tests/docs/smoke-all/`
+# paths. The corpus copies are in claude-notes/research/2026-11-22-q1-latex-smoke-corpus/corpus/;
+# `tex_q1_ported` checks that a document equals its corpus copy except for the
+# lines this plan allows editing. `expect-fail` and `requires` must equal the
+# document's own `_quarto.tests` (checked by `tex_smoke_layout`). `difference`
+# is one sentence per deliberate departure from Quarto 1 (listed on plan 10.3's page).
+# Owners are provisional where a spec is tagged: the tag names the plan.
+[[fixture]]
+path = "2023/01/03/code-annote-latex.qmd"
+feature = "code-annotations"
+requires = ["julia"]
+expect-fail = { "latex" = "plan 9.8: the Julia engine run fails here (QuartoNotebookRunner: startpath must be non-empty)" }
+plan = "9.8"
+
+[[fixture]]
+path = "2023/03/07/callout-footnote.qmd"
+feature = "callouts"
+plan = "4.2"
+difference = "the indented footnote continuation is removed (qmd has no indented code blocks, Q-2-59) and the two footnote regexes escape a bare brace"
+
+[[fixture]]
+path = "2023/09/19/issue-2492-b.qmd"
+feature = "floats-crossrefs"
+plan = "4.2"
+difference = "support file added: `elephant.jpg` (Quarto 1 does not warn about a missing image in `latex` output; q2 does, Q-5-6)"
+
+[[fixture]]
+path = "2023/09/22/beamer-numsec.qmd"
+feature = "beamer"
+gates = ["compile"]
+
+[[fixture]]
+path = "2023/09/27/7041-e.qmd"
+feature = "margin-sidenotes"
+plan = "4.4"
+difference = "support file added: `elephant.jpg` (see issue-2492-b.qmd)"
+
+[[fixture]]
+path = "2023/11/02/7262.qmd"
+feature = "other"
+gates = ["compile", "r-knitr"]
+requires = ["knitr"]
+expect-fail = { "pdf" = "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)" }
+plan = "4.2"
+
+[[fixture]]
+path = "2023/11/14/7568.qmd"
+feature = "code-annotations"
+plan = "4.5"
+difference = "q2 prints LaTeX warnings on success (D29, plan 6.8b; Quarto 1 prints none), so `noErrors` replaces the default `noErrorsOrWarnings` of the pdf run"
+
+[[fixture]]
+path = "2024/01/10/8206.qmd"
+feature = "code-annotations"
+plan = "4.5"
+
+[[fixture]]
+path = "2024/02/08/latex-escape.qmd"
+feature = "metadata-keys"
+plan = "3.3"
+difference = "support file added: `surus.png` (see issue-2492-b.qmd)"
+
+[[fixture]]
+path = "2024/05/06/9593.qmd"
+feature = "margin-sidenotes"
+plan = "4.4"
+difference = "a bare brace in a regex is escaped (the Rust regex crate rejects it)"
+
+[[fixture]]
+path = "2024/06/10/9243-b.qmd"
+feature = "floats-crossrefs"
+expect-fail = { "latex" = "plan 4.2: the filename attribute of a listing is not written into the codelisting caption" }
+plan = "4.2"
+
+[[fixture]]
+path = "2024/09/26/issue-10894-3.qmd"
+feature = "callouts"
+expect-fail = { "latex" = "plan 4.2: a custom crossref-tip-prefix and the language callout title are not applied, and the reference is hyperref (bd-7sv0izmz)" }
+plan = "4.2"
+
+[[fixture]]
+path = "2025/11/10/13661.qmd"
+feature = "svg"
+plan = "3.8"
+difference = "`run: skip`: q2 does not run `{mermaid}` cells (Q-2-58), so the document cannot produce the `includesvg` the spec asserts"
+
+[[fixture]]
+path = "2025/11/12/issue-13667.qmd"
+feature = "metadata-keys"
+gates = ["compile", "jupyter"]
+requires = ["jupyter"]
+expect-fail = { "pdf" = "plan 9.6: ANSI escape sequences in a Jupyter error output reach the TeX source" }
+plan = "9.6"
+
+[[fixture]]
+path = "2025/12/09/13775-beamer-variants.qmd"
+feature = "beamer"
+gates = ["compile"]
+expect-fail = { "beamer" = "plan 2.2: variant: -smart in the format map is not applied", "beamer-smart" = "plan 2.2: a format string with an extension modifier is an unknown format", "beamer+without" = "plan 2.2: a format string with an extension modifier is an unknown format" }
+plan = "2.2"
+
+[[fixture]]
+path = "2025/12/09/13775-latex-variants.qmd"
+feature = "metadata-keys"
+expect-fail = { "latex" = "plan 2.2: variant: -smart in the format map is not applied", "latex-smart" = "plan 2.2: a format string with an extension modifier is an unknown format", "latex+without" = "plan 2.2: a format string with an extension modifier is an unknown format" }
+plan = "2.2"
+
+[[fixture]]
+path = "2026/02/03/syntax-highlighting-none-code-annotations.qmd"
+feature = "code-annotations"
+expect-fail = { "latex" = "plan 4.5: with syntax-highlighting: none a code annotation is still written as a highlighted Shaded block with no (1) marker" }
+plan = "4.5"
+
+[[fixture]]
+path = "2026/02/04/issue-13992-figure.qmd"
+feature = "floats-crossrefs"
+gates = ["compile"]
+expect-fail = { "pdf" = "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)" }
+plan = "4.2"
+difference = "the html, typst and native specs are cut (q2 warns about the unresolved `@fig-cond` there; see the strand named in plan 4.6) and a bare brace is escaped"
+
+[[fixture]]
+path = "2026/02/04/issue-13992-listing.qmd"
+feature = "listings-highlighting"
+gates = ["compile"]
+expect-fail = { "pdf" = "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)" }
+plan = "4.2"
+difference = "the html, typst and native specs are cut (q2 warns about the unresolved `@lst-cond` there) and a bare brace is escaped"
+
+[[fixture]]
+path = "2026/02/04/issue-13992-nested-callout.qmd"
+feature = "callouts"
+gates = ["compile"]
+plan = "4.2"
+difference = "q2 prints LaTeX warnings on success (D29, plan 6.8b; Quarto 1 prints none), so `noErrors` replaces the default `noErrorsOrWarnings` of the pdf run"
+
+[[fixture]]
+path = "2026/02/04/issue-13992-table.qmd"
+feature = "tables"
+gates = ["compile"]
+plan = "4.4"
+difference = "the html, typst and native specs are cut (q2 warns about the unresolved `@tbl-mytypes` there); also: q2 prints LaTeX warnings on success (D29, plan 6.8b), so `noErrors` replaces the default `noErrorsOrWarnings` of the pdf run"
+
+[[fixture]]
+path = "2026/02/11/issue-14017.qmd"
+feature = "listings-highlighting"
+gates = ["compile"]
+plan = "3.3"
+
+[[fixture]]
+path = "2026/02/12/mermaid-multi-diagram.qmd"
+feature = "svg"
+gates = ["compile"]
+plan = "3.8"
+difference = "`run: skip`: Mermaid needs headless Chrome, which hung Quarto 1 for minutes on this document, and q2 does not run `{mermaid}` cells (Q-2-58)"
+
+[[fixture]]
+path = "2026/06/01/14553.qmd"
+feature = "fonts"
+gates = ["compile"]
+plan = "3.3"
+difference = "q2 prints LaTeX warnings on success (D29, plan 6.8b; Quarto 1 prints none), so `noErrors` replaces the default `noErrorsOrWarnings` of the pdf run"
+
+[[fixture]]
+path = "2026/07/22/beamer-logooptions.qmd"
+feature = "beamer"
+gates = ["compile"]
+
+[[fixture]]
+path = "2026/07/30/14741-raw-latex.qmd"
+feature = "tables"
+gates = ["compile"]
+plan = "4.4"
+
+[[fixture]]
+path = "2026/07/30/14741.qmd"
+feature = "tables"
+gates = ["r-knitr"]
+requires = ["knitr"]
+plan = "4.4"
+difference = "`include-in-header: text:` carries `!str` (a TeX string is not markdown, Q-1-20)"
+
+[[fixture]]
+path = "2026/10/05/issue-14982.qmd"
+feature = "metadata-keys"
+gates = ["compile"]
+plan = "3.3"
+difference = "q2 prints LaTeX warnings on success (D29, plan 6.8b; Quarto 1 prints none), so `noErrors` replaces the default `noErrorsOrWarnings` of the pdf run"
+
+[[fixture]]
+path = "article-layout/tables/compute-table-margin.qmd"
+feature = "tables"
+gates = ["compile", "r-knitr"]
+requires = ["knitr"]
+expect-fail = { "pdf" = "plan 4.4: a table in the margin is not wrapped in margintable, and the cross reference is hyperref (bd-7sv0izmz)" }
+plan = "4.4"
+
+[[fixture]]
+path = "citations/biblatex-refs-position.qmd"
+feature = "citations"
+gates = ["compile"]
+plan = "4.3"
+difference = "q2 prints LaTeX warnings on success (D29, plan 6.8b; Quarto 1 prints none), so `noErrors` replaces the default `noErrorsOrWarnings` of the pdf run"
+
+[[fixture]]
+path = "citations/citeproc-refs-position.qmd"
+feature = "citations"
+plan = "4.3"
+
+[[fixture]]
+path = "citations/natbib-refs-position.qmd"
+feature = "citations"
+gates = ["compile"]
+plan = "4.3"
+difference = "q2 prints LaTeX warnings on success (D29, plan 6.8b; Quarto 1 prints none), so `noErrors` replaces the default `noErrorsOrWarnings` of the pdf run"
+
+[[fixture]]
+path = "conditional-content/when-format.qmd"
+feature = "metadata-keys"
+gates = ["compile"]
+difference = "cut to the latex, pdf and beamer specs; each lookahead `(?!A|B)` is replaced by a list of the other formats' `Only visible in X$` patterns in the must-not-match list (the Rust regex crate has no lookaround); the other 15 formats belong to the plans that own them; also: q2 prints LaTeX warnings on success (D29, plan 6.8b), so `noErrors` replaces the default `noErrorsOrWarnings` of the pdf run"
+
+[[fixture]]
+path = "crossrefs/equations/equations-alt.qmd"
+feature = "floats-crossrefs"
+gates = ["compile"]
+plan = "4.2"
+difference = "the typst spec is cut (q2 writes the equation alt text differently; Typst output belongs to the typst epic); also: q2 prints LaTeX warnings on success (D29, plan 6.8b), so `noErrors` replaces the default `noErrorsOrWarnings` of the pdf run"
+
+[[fixture]]
+path = "crossrefs/float/empty-figure-content.qmd"
+feature = "floats-crossrefs"
+gates = ["compile"]
+plan = "4.2"
+
+[[fixture]]
+path = "crossrefs/float/latex/latex-fig-title.qmd"
+feature = "floats-crossrefs"
+plan = "4.2"
+difference = "support file added: `img/surus.jpg` (see issue-2492-b.qmd)"
+
+[[fixture]]
+path = "crossrefs/float/latex/latex-float-1.qmd"
+feature = "floats-crossrefs"
+expect-fail = { "latex" = "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)" }
+plan = "4.2"
+
+[[fixture]]
+path = "crossrefs/float/latex/latex-float-2.qmd"
+feature = "floats-crossrefs"
+expect-fail = { "latex" = "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)" }
+plan = "4.2"
+difference = "support file added: `img/surus.jpg` (see issue-2492-b.qmd)"
+
+[[fixture]]
+path = "crossrefs/float/latex/latex-float-3.qmd"
+feature = "floats-crossrefs"
+expect-fail = { "latex" = "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)" }
+plan = "4.2"
+difference = "support file added: `img/surus.jpg` (see issue-2492-b.qmd)"
+
+[[fixture]]
+path = "crossrefs/float/latex/latex-float-4.qmd"
+feature = "floats-crossrefs"
+expect-fail = { "latex" = "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)" }
+plan = "4.2"
+difference = "support file added: `img/surus.jpg` (see issue-2492-b.qmd)"
+
+[[fixture]]
+path = "crossrefs/float/latex/latex-float-5.qmd"
+feature = "floats-crossrefs"
+expect-fail = { "latex" = "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)" }
+plan = "4.2"
+difference = "support file added: `img/thinker.jpg` (see issue-2492-b.qmd)"
+
+[[fixture]]
+path = "crossrefs/float/latex/latex-listings-1.qmd"
+feature = "listings-highlighting"
+plan = "3.3"
+
+[[fixture]]
+path = "crossrefs/float/latex/latex-longtable-fixup-no-cap-no-crossref.qmd"
+feature = "floats-crossrefs"
+gates = ["compile", "r-knitr"]
+requires = ["knitr"]
+plan = "4.2"
+difference = "q2 prints LaTeX warnings on success (D29, plan 6.8b; Quarto 1 prints none), so `noErrors` replaces the default `noErrorsOrWarnings` of the pdf run"
+
+[[fixture]]
+path = "crossrefs/float/latex/latex-margin-figure.qmd"
+feature = "margin-sidenotes"
+gates = ["jupyter"]
+requires = ["jupyter"]
+expect-fail = { "latex" = "plan 9.6: a Jupyter figure is not written inside marginnote (needs the Jupyter engine)" }
+plan = "9.6"
+difference = "the regex is rewritten without the JavaScript-only escape `\\m` (Rust regex rejects it) and escapes its braces"
+
+[[fixture]]
+path = "crossrefs/float/latex/latex-raw-table-env-2.qmd"
+feature = "floats-crossrefs"
+gates = ["compile"]
+expect-fail = { "pdf" = "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)" }
+plan = "4.2"
+
+[[fixture]]
+path = "crossrefs/float/latex/latex-raw-table-env-no-tbl-label.qmd"
+feature = "floats-crossrefs"
+gates = ["compile"]
+plan = "4.2"
+difference = "q2 reports the raw-table warning at level WARN (Quarto 1: INFO), so the printsMessage level is WARN and `noErrors` replaces the default `noErrorsOrWarnings`"
+
+[[fixture]]
+path = "crossrefs/theorem/proof-rendering.qmd"
+feature = "floats-crossrefs"
+gates = ["compile"]
+plan = "4.2"
+
+[[fixture]]
+path = "landscape/landscape.qmd"
+feature = "landscape"
+plan = "3.3"
+difference = "the docx and typst specs are cut (the harness has no docx assertion; other formats belong to their own plans) and bare braces in the regexes are escaped"
+
+[[fixture]]
+path = "latex/empty-latex-div.qmd"
+feature = "other"
+gates = ["compile"]
+plan = "3.2"
+
+[[fixture]]
+path = "latex/syntax-highlighting/idiomatic.qmd"
+feature = "listings-highlighting"
+gates = ["compile"]
+expect-fail = { "pdf" = "plan 3.3: syntax-highlighting: idiomatic does not select the listings package" }
+plan = "3.3"
+
+[[fixture]]
+path = "latex/table-captions-bottom.qmd"
+feature = "tables"
+gates = ["compile", "r-knitr"]
+requires = ["knitr"]
+expect-fail = { "pdf" = "plan 4.2: with tbl-cap-location: bottom the longtable caption is not placed as Quarto 1 places it" }
+plan = "4.2"
+
+# Plan 7.5: the PDF-text tier (3 margin-citation and 8 pdf-standard documents), landed as they are.
+
+[[fixture]]
+path = "article-layout/margin-citations/citation-margin-biblatex.qmd"
+feature = "margin-sidenotes"
+gates = ["compile"]
+plan = "4.4"
+
+[[fixture]]
+path = "article-layout/margin-citations/citation-margin-citeproc.qmd"
+feature = "margin-sidenotes"
+gates = ["compile"]
+plan = "4.4"
+
+[[fixture]]
+path = "article-layout/margin-citations/citation-margin-natbib.qmd"
+feature = "margin-sidenotes"
+gates = ["compile"]
+plan = "4.4"
+
+[[fixture]]
+path = "pdf-standard/caption-not-alt-ua.qmd"
+feature = "pdf-standard"
+gates = ["compile", "rsvg-convert"]
+expect-fail = { "pdf" = "plan 3.6: bd-k78yb2wa: a figure caption is written as alt= on includegraphics (Quarto 1 suppresses caption-as-alt for LaTeX floats), so tagpdf never warns about missing alt text" }
+plan = "3.6"
+
+[[fixture]]
+path = "pdf-standard/latex-combined.qmd"
+feature = "pdf-standard"
+gates = ["compile"]
+plan = "3.6"
+
+[[fixture]]
+path = "pdf-standard/latex-multi-standard.qmd"
+feature = "pdf-standard"
+gates = ["compile"]
+plan = "3.6"
+
+[[fixture]]
+path = "pdf-standard/latex-pdfa1b.qmd"
+feature = "pdf-standard"
+gates = ["compile"]
+plan = "3.6"
+
+[[fixture]]
+path = "pdf-standard/latex-pdfversion.qmd"
+feature = "pdf-standard"
+gates = ["compile"]
+plan = "3.6"
+
+[[fixture]]
+path = "pdf-standard/pdfa-2b.qmd"
+feature = "pdf-standard"
+gates = ["compile"]
+plan = "3.6"
+
+[[fixture]]
+path = "pdf-standard/ua-compliant.qmd"
+feature = "pdf-standard"
+gates = ["compile"]
+plan = "3.6"
+
+[[fixture]]
+path = "pdf-standard/ua-missing-title.qmd"
+feature = "pdf-standard"
+gates = ["compile"]
+expect-fail = { "pdf" = "D2: verapdf validation is deferred (Quarto 1 prints the validation warning only with verapdf installed)" }
+plan = "3.6"

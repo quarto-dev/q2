@@ -1,0 +1,19 @@
+---
+title: Crossref Test
+format: latex
+_quarto:
+  tests:
+    latex:
+      expect-fail: "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)"
+      ensureFileRegexMatches:
+        - []
+        - 
+          - "\\\\ref\\{fig-elephant1\\}"
+          - "\\\\label\\{tbl-elephant1\\}"
+---
+
+## Unresolved Crossref Figure
+
+![Elephant](img/thinker.jpg){#fig-elephant}
+
+See @fig-elephant1 for examples. 

@@ -26,6 +26,9 @@
  */
 
 /** Shared vocabulary — actions and states used across components. */
+/** The format key as the author wrote it: the TeX PDF artifact key `latex-pdf` stands for `format: pdf`. */
+const declaredFormat = (key: string): string => (key === 'latex-pdf' ? 'pdf' : key);
+
 export const common = {
   cancel: 'Cancel',
   create: 'Create',
@@ -129,16 +132,20 @@ export const download = {
   noPreviewTitle: (label: string) => `No live preview for ${label} documents`,
   noPreviewBody: 'Download the rendered file to see it. It is rendered when you click, not while you edit.',
   downloadOwn: (label: string) => `Download ${label}`,
-  /** Class "neither": the control is disabled and says why. */
-  neitherTitle: (format: string) => `No preview or download for ${format} documents`,
+  /**
+   * Class "neither": the control is disabled and says why. A declared `format: pdf` now resolves
+   * to the artifact key `latex-pdf` (TeX output epic plan 2.2); the texts still say `pdf`, the
+   * name the author wrote. Plan 8.5b rewrites them for the native route.
+   */
+  neitherTitle: (format: string) => `No preview or download for ${declaredFormat(format)} documents`,
   neitherBody: (format: string) =>
-    format === 'pdf'
+    declaredFormat(format) === 'pdf'
       ? `format: pdf means LaTeX, which the browser can't run. To make a PDF here, use format: typst.`
-      : `The browser can preview HTML and slides, and download Word, PowerPoint and EPUB. A document whose format is ${format} can't be shown or downloaded here.`,
+      : `The browser can preview HTML and slides, and download Word, PowerPoint and EPUB. A document whose format is ${declaredFormat(format)} can't be shown or downloaded here.`,
   neitherDescription: (format: string) =>
-    format === 'pdf'
+    declaredFormat(format) === 'pdf'
       ? `Download is unavailable: format: pdf means LaTeX. Use format: typst to make a PDF in the browser.`
-      : `Download is unavailable: documents with format ${format} can't be converted in the browser.`,
+      : `Download is unavailable: documents with format ${declaredFormat(format)} can't be converted in the browser.`,
 } as const;
 
 /** SyncStatusBadge (FILES section + document bottom bar). */

@@ -1,0 +1,209 @@
+//! The TeX-family [`FilterParamsContributor`] (plan 3.3): the keys Lua reads through `param()`
+//! that `FilterParamsBuilder::build` does not copy from document metadata.
+
+use quarto_pandoc_types::ConfigValue;
+use serde_json::{Map, Value};
+
+use super::params::FilterParamsContributor;
+
+/// Carries the TeX-specific values to insert into the filter-params blob.
+#[derive(Debug, Default, PartialEq)]
+pub struct TexFilterParamsContributor {
+    /// The engine name: `quarto.doc.pdf_engine()` reads it through `param()`
+    /// (`init.lua`), and `font.lua` compares it with `lualatex`.
+    pub pdf_engine: Option<String>,
+    /// Only `margin` (Quarto 1's `extractColumnParams`, `filters.ts:414-440`): the other values
+    /// are Pandoc's own.
+    pub reference_location: Option<String>,
+    pub citation_location: Option<String>,
+    /// `text-highlighting`: true unless `highlight-style` is `none` (`layout.ts:37-38`); Lua
+    /// reads it with `param('text-highlighting', false)`.
+    pub text_highlighting: bool,
+    /// `code-annotations` as written: a string (`none`, `hover`, ...) or `false`
+    /// (`filters.ts:679`; `quarto-pre/code-annotation.lua` compares with `'none'` and `false`).
+    pub code_annotations: Option<Value>,
+    /// `cite-method` as written: `quarto.doc.cite_method()` reads it through `param()`
+    /// (`init.lua`) and defaults to `citeproc` when unset.
+    pub cite_method: Option<String>,
+    /// `number-sections` and `number-depth`, carried for `beamer` only (plan 7.2): Quarto 1's
+    /// `sections.lua` prepends the section number to a beamer frame or block title when
+    /// `param("number-sections")` is true (`numberSections()` is true for beamer and false for
+    /// other LaTeX output, where Pandoc's `--number-sections` numbers the headings). The base
+    /// blob pins both to inert defaults for the external-crossref profiles.
+    pub section_numbering: Option<(bool, i64)>,
+}
+
+impl TexFilterParamsContributor {
+    /// Read the contributor's inputs from the document's merged metadata.
+    pub fn from_meta(meta: &ConfigValue) -> Self {
+        let text = |key: &str| meta.get(key).and_then(|v| v.as_plain_text());
+        Self {
+            pdf_engine: text("pdf-engine"),
+            reference_location: text("reference-location").filter(|v| v == "margin"),
+            citation_location: text("citation-location"),
+            text_highlighting: text("highlight-style").as_deref() != Some("none"),
+            cite_method: text("cite-method"),
+            section_numbering: None,
+            code_annotations: meta.get("code-annotations").and_then(|v| {
+                v.as_bool()
+                    .map(Value::Bool)
+                    .or_else(|| v.as_plain_text().map(Value::String))
+            }),
+        }
+    }
+}
+
+impl TexFilterParamsContributor {
+    /// Also carry `number-sections` and `number-depth` (default 6) from `meta`: the `beamer`
+    /// writer's section numbering is Lua's (see [`Self::section_numbering`]).
+    pub fn with_section_numbering(mut self, meta: &ConfigValue) -> Self {
+        let on = meta.get("number-sections").and_then(|v| v.as_bool()) == Some(true);
+        let depth = meta
+            .get("number-depth")
+            .and_then(|v| v.as_int_lenient())
+            .unwrap_or(6);
+        self.section_numbering = Some((on, depth));
+        self
+    }
+}
+
+impl FilterParamsContributor for TexFilterParamsContributor {
+    fn contribute(&self, blob: &mut Map<String, Value>) {
+        if let Some(engine) = &self.pdf_engine {
+            blob.insert("pdf-engine".to_string(), Value::String(engine.clone()));
+        }
+        if let Some(location) = &self.reference_location {
+            blob.insert(
+                "reference-location".to_string(),
+                Value::String(location.clone()),
+            );
+        }
+        if let Some(location) = &self.citation_location {
+            blob.insert(
+                "citation-location".to_string(),
+                Value::String(location.clone()),
+            );
+        }
+        blob.insert(
+            "text-highlighting".to_string(),
+            Value::Bool(self.text_highlighting),
+        );
+        if let Some((on, depth)) = self.section_numbering {
+            blob.insert("number-sections".to_string(), Value::Bool(on));
+            blob.insert("number-depth".to_string(), Value::from(depth));
+        }
+        if let Some(method) = &self.cite_method {
+            blob.insert("cite-method".to_string(), Value::String(method.clone()));
+        }
+        if let Some(annotations) = &self.code_annotations {
+            blob.insert("code-annotations".to_string(), annotations.clone());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn blob_for(yaml: &str) -> Map<String, Value> {
+        let parsed = quarto_yaml::parse(yaml).unwrap();
+        let mut diagnostics = pampa::utils::diagnostic_collector::DiagnosticCollector::new();
+        let meta = pampa::pandoc::yaml_to_config_value(
+            parsed,
+            quarto_config::InterpretationContext::DocumentMetadata,
+            &mut diagnostics,
+        );
+        let mut blob = Map::new();
+        TexFilterParamsContributor::from_meta(&meta).contribute(&mut blob);
+        blob
+    }
+
+    /// Plan 7.2: only the beamer contributor carries the section numbering.
+    #[test]
+    fn section_numbering_reaches_the_blob_only_when_asked() {
+        let meta = |yaml: &str| {
+            let parsed = quarto_yaml::parse(yaml).unwrap();
+            let mut d = pampa::utils::diagnostic_collector::DiagnosticCollector::new();
+            pampa::pandoc::yaml_to_config_value(
+                parsed,
+                quarto_config::InterpretationContext::DocumentMetadata,
+                &mut d,
+            )
+        };
+        let m = meta("number-sections: true\nnumber-depth: 2\n");
+        let mut blob = Map::new();
+        TexFilterParamsContributor::from_meta(&m).contribute(&mut blob);
+        assert!(!blob.contains_key("number-sections"));
+        TexFilterParamsContributor::from_meta(&m)
+            .with_section_numbering(&m)
+            .contribute(&mut blob);
+        assert_eq!(blob["number-sections"], Value::Bool(true));
+        assert_eq!(blob["number-depth"], Value::from(2));
+        let m = meta("title: T\n");
+        let mut blob = Map::new();
+        TexFilterParamsContributor::from_meta(&m)
+            .with_section_numbering(&m)
+            .contribute(&mut blob);
+        assert_eq!(blob["number-sections"], Value::Bool(false));
+        assert_eq!(blob["number-depth"], Value::from(6));
+    }
+
+    #[test]
+    fn pdf_engine_reaches_the_blob() {
+        let blob = blob_for("pdf-engine: xelatex\n");
+        assert_eq!(blob["pdf-engine"], Value::String("xelatex".into()));
+        assert!(!blob_for("title: T\n").contains_key("pdf-engine"));
+    }
+
+    #[test]
+    fn cite_method_reaches_the_blob() {
+        for method in ["citeproc", "natbib", "biblatex"] {
+            let blob = blob_for(&format!("cite-method: {method}\n"));
+            assert_eq!(blob["cite-method"], Value::String(method.into()));
+        }
+        assert!(!blob_for("title: T\n").contains_key("cite-method"));
+    }
+
+    #[test]
+    fn reference_location_is_carried_only_for_margin() {
+        assert_eq!(
+            blob_for("reference-location: margin\n")["reference-location"],
+            Value::String("margin".into())
+        );
+        for value in ["block", "section", "document"] {
+            assert!(
+                !blob_for(&format!("reference-location: {value}\n"))
+                    .contains_key("reference-location"),
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn citation_location_and_code_annotations_reach_the_blob() {
+        let blob = blob_for("citation-location: margin\ncode-annotations: none\n");
+        assert_eq!(blob["citation-location"], Value::String("margin".into()));
+        assert_eq!(blob["code-annotations"], Value::String("none".into()));
+        let blob = blob_for("code-annotations: false\n");
+        assert_eq!(blob["code-annotations"], Value::Bool(false));
+        let blob = blob_for("title: T\n");
+        assert!(!blob.contains_key("citation-location"));
+        assert!(!blob.contains_key("code-annotations"));
+    }
+
+    #[test]
+    fn text_highlighting_is_true_unless_the_style_is_none() {
+        assert_eq!(
+            blob_for("title: T\n")["text-highlighting"],
+            Value::Bool(true)
+        );
+        assert_eq!(
+            blob_for("highlight-style: github\n")["text-highlighting"],
+            Value::Bool(true)
+        );
+        assert_eq!(
+            blob_for("highlight-style: none\n")["text-highlighting"],
+            Value::Bool(false)
+        );
+    }
+}

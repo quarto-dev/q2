@@ -1,0 +1,22 @@
+---
+title: TAG_TITLE_UNIQUE
+format:
+  pdf:
+    keep-tex: true
+    pdf-standard: ua-2
+_quarto:
+  tests:
+    pdf:
+      noErrors: default
+      ensureLatexFileRegexMatches:
+        - ['\\DocumentMetadata\{', 'tagging=on']
+        - []
+      ensurePdfTextPositions:
+        - - subject: TAG_HEADING_UNIQUE
+            relation: above
+            object: TAG_BODY_UNIQUE
+---
+
+# TAG_HEADING_UNIQUE
+
+TAG_BODY_UNIQUE paragraph.

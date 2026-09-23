@@ -4,26 +4,20 @@
 //! engine); a `Fallback` route tells R to skip structured capture for the whole document, and
 //! the chunk hook then writes finished-markdown fallback units (KNR-3's chunk-kinds table,
 //! epic decision 13). The structured set is what the KNR-1 corpus covers: HTML (and its
-//! revealjs and epub variants), Typst, docx, pptx and gfm. Adding a target is one entry in [`STRUCTURED_TARGETS`], plus corpus cases.
+//! revealjs and epub variants), Typst, docx, pptx, gfm and the LaTeX family (`latex`, `beamer`,
+//! `pdf`, `context`; plan 9.4). Adding a target is one entry in [`STRUCTURED_TARGETS`], plus corpus cases.
 
 use quarto_error_reporting::{DiagnosticMessage, DiagnosticMessageBuilder};
 
 /// Format identifiers (extensions such as `+smart` ignored) presented from structured units.
 const STRUCTURED_TARGETS: &[&str] = &[
-    "html", "html4", "html5", "revealjs", "epub", "typst", "docx", "gfm", "pptx",
+    "html", "html4", "html5", "revealjs", "epub", "typst", "docx", "gfm", "pptx", "latex",
+    "beamer", "pdf", "context",
 ];
-
-/// The LaTeX family, routed to fallback because kable and `df_print` choose LaTeX output by
-/// format and the LaTeX epic owns that presentation. `context` is in it because knitr treats
-/// it as a TeX target: `pandoc_to` in knitr's `pandoc.R` maps `latex`, `beamer`, `context` and
-/// `texinfo` alike to the `pdf` figure device.
-const LATEX_TARGETS: &[&str] = &["latex", "beamer", "pdf", "context"];
 
 /// Why a document's chunks are captured as finished markdown instead of structured units.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FallbackReason {
-    /// `latex`, `beamer`, `pdf` or `context`.
-    Latex,
     /// A target the corpus does not cover yet (odt, rtf, ...).
     UncoveredTarget,
 }
@@ -40,8 +34,6 @@ pub fn route_for_target(format: &str) -> TargetRoute {
     let base = format.split('+').next().unwrap_or(format);
     if STRUCTURED_TARGETS.contains(&base) {
         TargetRoute::Structured
-    } else if LATEX_TARGETS.contains(&base) {
-        TargetRoute::Fallback(FallbackReason::Latex)
     } else {
         TargetRoute::Fallback(FallbackReason::UncoveredTarget)
     }
@@ -50,13 +42,9 @@ pub fn route_for_target(format: &str) -> TargetRoute {
 /// The one-per-document diagnostic for a fallback route.
 pub fn fallback_diagnostic(reason: FallbackReason, format: &str) -> DiagnosticMessage {
     let (title, detail) = match reason {
-        FallbackReason::Latex => (
-            "knitr output for LaTeX and ConTeXt is not presented from the execution record",
-            "LaTeX and ConTeXt targets keep knitr's finished markdown for every chunk.",
-        ),
         FallbackReason::UncoveredTarget => (
             "knitr output for this target is not presented from the execution record",
-            "Targets outside HTML, revealjs, epub, Typst, docx, pptx and gfm keep knitr's finished markdown for every chunk.",
+            "Targets outside HTML, revealjs, epub, Typst, docx, pptx, gfm, LaTeX, beamer, PDF and ConTeXt keep knitr's finished markdown for every chunk.",
         ),
     };
     DiagnosticMessageBuilder::info(title)
@@ -119,19 +107,13 @@ mod tests {
             "revealjs",
             "epub",
             "html+smart",
+            "latex",
+            "beamer",
+            "pdf",
+            "pdf+smart",
+            "context",
         ] {
             assert_eq!(route_for_target(f), TargetRoute::Structured, "{f}");
-        }
-    }
-
-    #[test]
-    fn the_latex_family_falls_back() {
-        for f in ["latex", "beamer", "pdf", "pdf+smart", "context"] {
-            assert_eq!(
-                route_for_target(f),
-                TargetRoute::Fallback(FallbackReason::Latex),
-                "{f}"
-            );
         }
     }
 
@@ -148,6 +130,7 @@ mod tests {
 
     #[test]
     fn capture_needs_a_record_units_and_a_structured_target() {
+        // `odt` is uncovered, so it stands in for the fallback in the checks below.
         let plan = plan_capture(true, false, true, "html");
         assert!(plan.capture && plan.diagnostic.is_none());
         let plan = plan_capture(false, true, true, "html");
@@ -158,37 +141,30 @@ mod tests {
             (false, true, false),
             (false, false, false),
         ] {
-            let plan = plan_capture(want, present, units, "pdf");
+            let plan = plan_capture(want, present, units, "odt");
             assert!(
                 !plan.capture && plan.diagnostic.is_none(),
                 "{want} {present} {units}"
             );
         }
-        let plan = plan_capture(true, false, true, "pdf");
+        let plan = plan_capture(true, false, true, "odt");
         assert!(!plan.capture && plan.diagnostic.is_some());
     }
 
     #[test]
     fn a_fallback_caused_only_by_present_from_record_is_quiet() {
-        for f in ["pdf", "context", "odt"] {
+        for f in ["odt", "rtf"] {
             let plan = plan_capture(false, true, true, f);
             assert!(!plan.capture && plan.diagnostic.is_none(), "{f}");
         }
         // An explicit request still gets the diagnostic, with or without the flag.
-        let plan = plan_capture(true, true, true, "pdf");
+        let plan = plan_capture(true, true, true, "odt");
         assert!(plan.diagnostic.is_some());
     }
 
     #[test]
     fn the_diagnostic_names_the_target_and_the_reason() {
-        let text = fallback_diagnostic(FallbackReason::Latex, "pdf").to_text(None);
-        assert!(text.contains("pdf") && text.contains("LaTeX"), "{text}");
-        let text = fallback_diagnostic(FallbackReason::Latex, "context").to_text(None);
-        assert!(
-            text.contains("context") && text.contains("ConTeXt"),
-            "{text}"
-        );
         let text = fallback_diagnostic(FallbackReason::UncoveredTarget, "epub").to_text(None);
-        assert!(text.contains("epub") && !text.contains("LaTeX"), "{text}");
+        assert!(text.contains("epub"), "{text}");
     }
 }

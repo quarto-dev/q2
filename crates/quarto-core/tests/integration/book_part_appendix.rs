@@ -99,7 +99,7 @@ fn part_divider_and_appendix_compile_through_unpatched_orange_book() {
     let mut project = ProjectContext::discover(&project_dir, runtime.as_ref()).unwrap();
 
     let project_type = project_type_for(&project);
-    let format = Format::from_format_string("typst").unwrap();
+    let format = Format::resolve("typst", &quarto_core::early::EarlySettings::default()).unwrap();
     let options = RenderToFileOptions::default();
     let mut pipeline = ProjectPipeline::new(
         &mut project,

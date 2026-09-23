@@ -1,0 +1,22 @@
+---
+title: Engine and fonts
+format:
+  pdf:
+    keep-tex: true
+    pdf-engine: lualatex
+mainfont: Latin Modern Roman
+sansfont: Latin Modern Sans
+monofont: Latin Modern Mono
+_quarto:
+  tests:
+    pdf:
+      noErrors: default
+      ensureLatexFileRegexMatches:
+        - ['\\usepackage\{unicode-math\}', '\\setmainfont\[\]\{Latin Modern Roman\}', '\\setsansfont\[\]\{Latin Modern Sans\}', '\\setmonofont\[\]\{Latin Modern Mono\}']
+        - ['\\usepackage\{xeCJK\}', 'pdftex']
+      ensurePdfRegexMatches:
+        - ['FONT_BODY_TEXT', 'mono_code_text']
+        - []
+---
+
+FONT_BODY_TEXT with `mono_code_text`.

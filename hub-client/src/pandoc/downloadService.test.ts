@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PandocFormatInfo } from '@quarto/preview-runtime';
-import { MENU_FORMATS, createPdfPreviewController, selectMenuFormats, withOutputExt } from './downloadService';
+import { MENU_FORMATS, createPdfPreviewController, formatByKey, selectMenuFormats, withOutputExt } from './downloadService';
+import { isPdfArtifactKey } from './formatKeys';
+import { isPreviewEmbed } from './featureFlag';
+import { getPandocFormats } from '@quarto/preview-runtime';
 import { getPreviewPandocRunner } from './pandocService';
+
+vi.mock('./featureFlag', async (importOriginal) => ({ ...(await importOriginal<typeof import('./featureFlag')>()), isPreviewEmbed: vi.fn(() => false) }));
+vi.mock('@quarto/preview-runtime', async (importOriginal) => ({ ...(await importOriginal<typeof import('@quarto/preview-runtime')>()), getPandocFormats: vi.fn(() => []) }));
 
 const row = (key: string, extra: Partial<PandocFormatInfo> = {}): PandocFormatInfo => ({
   key,
@@ -10,6 +16,7 @@ const row = (key: string, extra: Partial<PandocFormatInfo> = {}): PandocFormatIn
   mime: 'x/y',
   available: true,
   hidden: false,
+  native_only: false,
   ...extra,
 });
 const TABLE = [row('docx'), row('odt'), row('pptx'), row('epub'), row('typst'), row('typst-pdf')];
@@ -33,6 +40,43 @@ describe('selectMenuFormats', () => {
 
   it('carries the extension and mime the download uses', () => {
     expect(selectMenuFormats([row('typst')], false, ['typst'])[0]).toEqual({ key: 'typst', label: 'TYPST', extension: 'typ', mime: 'x/y' });
+  });
+});
+
+describe('native-only rows (plan 8.5a)', () => {
+  const LATEX = row('latex-pdf', { available: false, native_only: true, extension: 'pdf' });
+  const ALL = [...MENU_FORMATS, 'latex-pdf'];
+
+  it('are left out of the menu outside the embed, even when allowed', () => {
+    expect(selectMenuFormats([...TABLE, LATEX], false, ALL).map((f) => f.key)).not.toContain('latex-pdf');
+  });
+
+  it('join the embed menu when allowed, and stay out when not', () => {
+    expect(selectMenuFormats([...TABLE, LATEX], true, ALL).map((f) => f.key)).toEqual([...MENU_FORMATS, 'latex-pdf']);
+    expect(selectMenuFormats([...TABLE, LATEX], true).map((f) => f.key)).toEqual([...MENU_FORMATS]);
+  });
+
+  it('are not offered in the embed when hidden', () => {
+    expect(selectMenuFormats([{ ...LATEX, hidden: true }], true, ALL)).toEqual([]);
+  });
+
+  describe('formatByKey', () => {
+    it('finds a native-only row in the embed and not in the browser-only host', () => {
+      vi.mocked(getPandocFormats).mockReturnValue([...TABLE, LATEX]);
+      vi.mocked(isPreviewEmbed).mockReturnValue(true);
+      expect(formatByKey('latex-pdf')?.key).toBe('latex-pdf');
+      vi.mocked(isPreviewEmbed).mockReturnValue(false);
+      expect(formatByKey('latex-pdf')).toBeUndefined();
+      expect(formatByKey('typst-pdf')?.key).toBe('typst-pdf');
+    });
+  });
+});
+
+describe('isPdfArtifactKey', () => {
+  it('recognizes typst-pdf and latex-pdf and nothing else', () => {
+    expect(isPdfArtifactKey('typst-pdf')).toBe(true);
+    expect(isPdfArtifactKey('latex-pdf')).toBe(true);
+    for (const key of ['pdf', 'typst', 'latex', 'docx', 'beamer', '']) expect(isPdfArtifactKey(key)).toBe(false);
   });
 });
 

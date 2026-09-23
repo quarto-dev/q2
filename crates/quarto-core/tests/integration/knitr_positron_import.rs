@@ -158,7 +158,7 @@ fn knitr_available() -> bool {
 }
 
 /// The record the engine stage writes for `source`, for the structured target (`html`) or the
-/// fallback one (`pdf`).
+/// fallback one (`odt`).
 fn knitr_record(tmp: &TempDir, source: &str, format: &str) -> Record {
     let input = tmp.path().join("doc.qmd");
     std::fs::write(&input, source).unwrap();
@@ -232,7 +232,7 @@ fn a_fallback_knitr_record_is_valid_to_present_in_positron() {
         return;
     }
     let tmp = TempDir::new().unwrap();
-    let record = knitr_record(&tmp, KNITR_DOC, "pdf");
+    let record = knitr_record(&tmp, KNITR_DOC, "odt");
     assert_positron_shape(&record);
     assert!(
         record.cells[0].outputs[0]["data"]

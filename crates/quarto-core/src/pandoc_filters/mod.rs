@@ -21,6 +21,7 @@ pub mod image_alt_encode;
 pub mod meta_coerce;
 pub mod params;
 pub mod params_codec;
+pub mod tex_params;
 pub mod typst_brand;
 pub mod typst_highlight;
 pub mod typst_params;
@@ -48,6 +49,26 @@ pub static FORMATS_DOCX_DIR: &include_dir::Dir = &quarto_resources::FORMATS_DOCX
 /// side of typst support; this is the template-text side.
 pub static TYPST_TEMPLATE_DIR: &include_dir::Dir =
     &quarto_resources::PANDOC_FILTERS_TYPST_TEMPLATE_DIR;
+
+/// The 23 vendored Quarto 1 latex template files (`template.tex`, 15
+/// Quarto-division `.tex` partials, 7 Pandoc-division `.latex` partials),
+/// flat, from `src/resources/formats/pdf/pandoc/` at [`QUARTO_CLI_PIN`]. They
+/// override Pandoc's built-in partials by name; Pandoc resolves
+/// `$partial()$` relative to the template's own directory, so they stay
+/// siblings. Checked against `resources/pandoc-filters/latex-template.sha256`
+/// by the `latex_template_manifest` test. Not yet wired into a render
+/// (plan 3.4 stages them).
+pub static LATEX_TEMPLATE_DIR: include_dir::Dir =
+    include_dir!("$CARGO_MANIFEST_DIR/../../resources/pandoc-filters/latex-template");
+
+/// The 22 vendored Quarto 1 beamer template files (`template.tex` plus the
+/// same partials as the pdf tree, minus `document-metadata`), flat, from
+/// `src/resources/formats/beamer/pandoc/` at [`QUARTO_CLI_PIN`]. Same
+/// mechanism as [`LATEX_TEMPLATE_DIR`]. Checked against
+/// `resources/pandoc-filters/beamer-template.sha256` by the
+/// `beamer_template_manifest` test. Not yet wired into a render (plan 7.2).
+pub static BEAMER_TEMPLATE_DIR: include_dir::Dir =
+    include_dir!("$CARGO_MANIFEST_DIR/../../resources/pandoc-filters/beamer-template");
 
 /// The vendored typst packages (fontawesome/marginalia/octique/orange-book/
 /// showybox/theorion) + embedded Font Awesome fonts (pandoc-hybrid-typst

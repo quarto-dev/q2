@@ -149,25 +149,25 @@ fn e2e_multi_format_warns() {
     );
 }
 
-/// T3.5: `--to pdf` (a non-pandoc-hybrid format) must still refuse.
-/// Gfm/CommonMark — the other previously-refused formats — have their own
-/// success tests below since Phase 1 admits them through the gate.
+/// T3.5, then plan 7.3: `--to context` was the load-bearing refused format until plan 7.3
+/// admitted it (`pdf` went in plan 6.5a and `beamer` in plan 7.2). It writes ConTeXt source (the
+/// deliverable, no compile) beside the input.
 #[test]
-fn e2e_pdf_still_refused() {
+fn e2e_render_context() {
     let temp = TempDir::new().unwrap();
     let dir = canonical(temp.path());
     write_file(&dir.join("f.qmd"), "---\ntitle: F\n---\n\nBody.\n");
 
-    let output = run_q2(&dir, &["f.qmd", "--to", "pdf"]);
-    assert!(
-        !output.status.success(),
-        "q2 render --to pdf must still fail"
-    );
+    let output = run_q2(&dir, &["f.qmd", "--to", "context"]);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains("is not yet supported"),
-        "unexpected refusal message: {stderr}"
+        output.status.success(),
+        "q2 render --to context must succeed: {stderr}"
     );
+    let tex = std::fs::read_to_string(dir.join("f.tex")).expect("f.tex is written");
+    assert!(tex.contains("\\starttext"), "not ConTeXt:\n{tex}");
+    assert!(tex.contains("Body."), "{tex}");
+    assert!(!tex.contains("\\documentclass"), "{tex}");
 }
 
 /// T3.9: with no `pandoc` reachable (`PATH` stripped, `QUARTO_PANDOC`
@@ -757,23 +757,33 @@ fn e2e_missing_reference_doc_diagnosed() {
     );
 }
 
-/// T4.9: `--to latex` still refuses cleanly — the latex stub
-/// (`pandoc_formats::latex`) adds no `FormatIdentifier::Latex` variant.
+/// T4.9 (plan 3.2): `--to latex` writes a `.tex` through Pandoc's `latex` writer. Plan 6.5a
+/// pins that it stops there: no engine ran, so no `.pdf` appears (`--to pdf` has its own tests
+/// in `tex_pdf_render.rs`). Before plan 2.2 `latex` was an "Unknown format" error, and between
+/// plans 2.2 and 3.2 the CLI gate refused it.
 #[test]
-fn e2e_latex_still_unknown_format() {
+fn e2e_latex_renders_a_tex_and_runs_no_compile() {
     let temp = TempDir::new().unwrap();
     let dir = canonical(temp.path());
-    write_file(&dir.join("f.qmd"), "---\ntitle: F\n---\n\nBody.\n");
+    write_file(
+        &dir.join("f.qmd"),
+        "---\ntitle: F\n---\n\n## Heading\n\nBody text.\n",
+    );
 
     let output = run_q2(&dir, &["f.qmd", "--to", "latex"]);
     assert!(
-        !output.status.success(),
-        "q2 render --to latex must still fail"
+        output.status.success(),
+        "q2 render --to latex failed: {}",
+        String::from_utf8_lossy(&output.stderr)
     );
-    let stderr = String::from_utf8_lossy(&output.stderr);
+    let tex = std::fs::read_to_string(dir.join("f.tex")).expect("f.tex written");
+    assert!(tex.contains("\\documentclass"), "{tex}");
+    assert!(tex.contains("\\begin{document}"), "{tex}");
+    assert!(tex.contains("Body text."), "{tex}");
+
     assert!(
-        stderr.contains("Unknown format: latex"),
-        "unexpected refusal message: {stderr}"
+        !dir.join("f.pdf").exists(),
+        "--to latex must not compile a PDF"
     );
 }
 

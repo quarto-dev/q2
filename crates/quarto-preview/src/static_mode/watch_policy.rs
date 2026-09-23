@@ -12,6 +12,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use quarto_core::pandoc_target::tex::tex_safe_filename;
+use quarto_core::stage::stages::AUX_EXTENSIONS;
 use sha2::{Digest, Sha256};
 
 /// A snapshot of the last render, as far as classification needs it.
@@ -29,6 +31,10 @@ pub struct WatchContext {
     /// Output files the last render wrote (`RenderReport::outputs`),
     /// so a render beside the sources never re-triggers itself.
     pub outputs: BTreeSet<PathBuf>,
+    /// The inputs whose last render was a PDF. A TeX build writes its
+    /// auxiliary files beside such an input (plan 8.2); [`classify`]
+    /// ignores them by name.
+    pub tex_pdf_inputs: BTreeSet<PathBuf>,
 }
 
 /// What to do about a changed path.
@@ -115,6 +121,9 @@ pub fn classify(path: &Path, ctx: &WatchContext) -> Action {
             return Action::Ignore;
         }
     }
+    if is_tex_build_file(path, ctx) {
+        return Action::Ignore;
+    }
     if ctx.inputs.contains(path) {
         return if path.exists() {
             Action::Subset(BTreeSet::from([path.to_path_buf()]))
@@ -123,6 +132,88 @@ pub fn classify(path: &Path, ctx: &WatchContext) -> Action {
         };
     }
     Action::Full
+}
+
+/// Extensions of a TeX build's files that the `tinytex` crate's
+/// `AUX_EXTENSIONS` does not list (its cleanup removes only the files
+/// the engines always write): latexmk and XeTeX products, the
+/// intermediate `.tex` and the engine's own `.pdf` (which exists before
+/// the rename to the requested path), and what `listings`, `lol` and
+/// `import`-style packages leave. Plan 8.2's own constant.
+const EXTRA_BUILD_EXTENSIONS: &[&str] = &[
+    "tex",
+    "pdf",
+    "fdb_latexmk",
+    "synctex.gz",
+    "xdv",
+    "lol",
+    "listing",
+    "pdf_tex",
+];
+
+/// Whether `path` is a file or directory a TeX build writes beside a
+/// TeX PDF input (plan 8.2). A name rule keyed on the input's directory
+/// and stem, not a blanket `.tex` ignore: an `\input` partial, a
+/// `.bib`, `.sty` or `.cls` the user edits is not matched and still
+/// re-renders. Matching is case-insensitive (Windows filesystems are).
+///
+/// The rule cannot use the outputs of the last render: the build
+/// creates and removes these files while the render still runs.
+fn is_tex_build_file(path: &Path, ctx: &WatchContext) -> bool {
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) else {
+        return false;
+    };
+    let lower = name.to_ascii_lowercase();
+    for input in &ctx.tex_pdf_inputs {
+        let Some(input_dir) = input.parent() else {
+            continue;
+        };
+        if !path.starts_with(input_dir) {
+            continue;
+        }
+        let Some(stem) = input.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        let stem = tex_safe_filename(stem).to_ascii_lowercase();
+        // The `_minted-<stem>/` directory and everything in it.
+        if let Ok(rel) = path.strip_prefix(input_dir)
+            && rel
+                .components()
+                .next()
+                .and_then(|c| c.as_os_str().to_str())
+                .is_some_and(|first| first.eq_ignore_ascii_case(&format!("_minted-{stem}")))
+        {
+            return true;
+        }
+        if dir != input_dir {
+            continue;
+        }
+        // Whole-name files with no stem (`texput.log`, `missfont.log`, ...)
+        // and any `*.aux` (an `\include`d chapter writes `<chapter>.aux`).
+        if lower == "texput.log" || lower == "missfont.log" || lower.ends_with(".aux") {
+            return true;
+        }
+        if lower == format!("{stem}-blx.bib") || lower.ends_with("-eps-converted-to.pdf") {
+            return true;
+        }
+        let Some(rest) = lower.strip_prefix(&stem) else {
+            continue;
+        };
+        // The intermediate stem carries the format's variants (`paper+foo`,
+        // D44), so skip them before the extension.
+        let rest = if rest.starts_with(['+', '-']) {
+            rest.find('.').map_or("", |i| &rest[i..])
+        } else {
+            rest
+        };
+        let Some(ext) = rest.strip_prefix('.') else {
+            continue;
+        };
+        if AUX_EXTENSIONS.contains(&ext) || EXTRA_BUILD_EXTENSIONS.contains(&ext) {
+            return true;
+        }
+    }
+    false
 }
 
 /// Files editors leave beside what they save: Emacs/vim backups and
@@ -241,7 +332,19 @@ mod tests {
             output_dir,
             inputs,
             outputs,
+            tex_pdf_inputs: BTreeSet::new(),
         }
+    }
+
+    /// A context whose input `sub/paper.qmd` renders as a TeX PDF.
+    fn tex_ctx(temp: &tempfile::TempDir) -> WatchContext {
+        let mut c = ctx(temp, false);
+        let paper = c.project_dir.join("sub/paper.qmd");
+        std::fs::create_dir_all(paper.parent().unwrap()).unwrap();
+        std::fs::write(&paper, "x").unwrap();
+        c.inputs.insert(paper.clone());
+        c.tex_pdf_inputs.insert(paper);
+        c
     }
 
     fn subset(paths: &[&Path]) -> Action {
@@ -428,6 +531,140 @@ mod tests {
         assert!(!t.changed(&b));
         assert!(!t.changed(&dir), "a directory event carries no content");
         assert!(!t.changed(&dir.join("never-existed.qmd")));
+    }
+
+    #[test]
+    fn tex_build_files_beside_a_pdf_input_are_ignored() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let c = tex_ctx(&temp);
+        let mut names: Vec<String> = Vec::new();
+        for ext in [
+            "aux",
+            "log",
+            "toc",
+            "out",
+            "bbl",
+            "blg",
+            "idx",
+            "ind",
+            "ilg",
+            "lof",
+            "lot",
+            "fls",
+            "fdb_latexmk",
+            "synctex.gz",
+            "nav",
+            "snm",
+            "vrb",
+            "xdv",
+            "bcf",
+            "run.xml",
+            "tex",
+            "pdf",
+            "lol",
+            "listing",
+            "pdf_tex",
+        ] {
+            names.push(format!("sub/paper.{ext}"));
+        }
+        for rel in &names {
+            let p = c.project_dir.join(rel);
+            assert_eq!(classify(&p, &c), Action::Ignore, "{rel}");
+        }
+    }
+
+    #[test]
+    fn tex_fixed_names_and_package_files_are_ignored() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let c = tex_ctx(&temp);
+        for rel in [
+            "sub/texput.log",
+            "sub/missfont.log",
+            "sub/_minted-paper",
+            "sub/_minted-paper/default.pygstyle",
+            "sub/_minted-paper/deep/x.pygtex",
+            "sub/paper-blx.bib",
+            "sub/figure-eps-converted-to.pdf",
+            "sub/chapter1.aux",
+            "sub/paper.AUX",
+            "sub/paper+foo.log",
+            "sub/paper+foo.tex",
+            "sub/Paper.Log",
+        ] {
+            let p = c.project_dir.join(rel);
+            assert_eq!(classify(&p, &c), Action::Ignore, "{rel}");
+        }
+    }
+
+    #[test]
+    fn tex_sources_users_edit_still_rerender() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let c = tex_ctx(&temp);
+        for rel in [
+            "sub/sections.tex",
+            "sub/refs.bib",
+            "sub/mystyle.sty",
+            "sub/myclass.cls",
+            "sub/other.bib",
+        ] {
+            let p = c.project_dir.join(rel);
+            assert_eq!(classify(&p, &c), Action::Full, "{rel}");
+        }
+    }
+
+    #[test]
+    fn tex_rule_is_keyed_on_the_inputs_directory_and_stem() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let c = tex_ctx(&temp);
+        // Another directory: not this input's build file.
+        for rel in ["paper.aux", "paper.log", "paper.tex", "other/texput.log"] {
+            let p = c.project_dir.join(rel);
+            assert_eq!(classify(&p, &c), Action::Full, "{rel}");
+        }
+        // Another stem in the input's directory: only `*.aux` (an
+        // \include'd chapter) is covered.
+        let p = c.project_dir.join("sub/other.log");
+        assert_eq!(classify(&p, &c), Action::Full);
+        let p = c.project_dir.join("sub/_minted-other/x.pygtex");
+        assert_eq!(classify(&p, &c), Action::Full);
+    }
+
+    #[test]
+    fn tex_rule_applies_only_to_pdf_inputs() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let mut c = tex_ctx(&temp);
+        c.tex_pdf_inputs.clear();
+        for rel in [
+            "sub/paper.aux",
+            "sub/paper.log",
+            "sub/paper.tex",
+            "sub/texput.log",
+        ] {
+            let p = c.project_dir.join(rel);
+            assert_eq!(classify(&p, &c), Action::Full, "{rel}");
+        }
+    }
+
+    #[test]
+    fn tex_stem_is_made_tex_safe() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let mut c = ctx(&temp, false);
+        let input = c.project_dir.join("my paper.qmd");
+        std::fs::write(&input, "x").unwrap();
+        c.inputs.insert(input.clone());
+        c.tex_pdf_inputs.insert(input);
+        let p = c.project_dir.join("my-paper.aux");
+        assert_eq!(classify(&p, &c), Action::Ignore);
+        let p = c.project_dir.join("my-paper.tex");
+        assert_eq!(classify(&p, &c), Action::Ignore);
+    }
+
+    #[test]
+    fn tex_mediabag_sidecar_stays_ignored() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let c = tex_ctx(&temp);
+        let p = c.project_dir.join("sub/paper_files/mediabag/x.png");
+        assert_eq!(classify(&p, &c), Action::Ignore);
     }
 
     #[test]

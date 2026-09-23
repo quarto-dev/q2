@@ -245,6 +245,17 @@ fn the_table_agrees_with_what_render_pandoc_request_accepts() {
     for info in PANDOC_FORMATS {
         let out = render(&doc, info.key, None);
         assert_eq!(out.request.is_some(), info.available, "{}", info.key);
+        // A native-only row is refused with the browser's "not available" message.
+        if info.native_only {
+            assert!(
+                out.error
+                    .as_deref()
+                    .is_some_and(|e| e.contains("not available in the browser")),
+                "{}: {:?}",
+                info.key,
+                out.error
+            );
+        }
     }
 }
 

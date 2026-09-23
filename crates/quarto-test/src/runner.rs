@@ -10,13 +10,14 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use anyhow::{Context, Result};
 use serde_yaml::Value;
 
 use crate::assertions::{Assertion, LogLevel, LogMessage, NoErrorsOrWarnings, VerifyContext};
 use crate::spec::{TestSpec, parse_test_specs};
+use crate::tex_gate::{TexGate, Tool};
 
 /// Result of running tests on a single file.
 #[derive(Debug)]
@@ -27,6 +28,35 @@ pub enum TestResult {
     Fail(Vec<FailureDetail>),
     /// Tests were skipped (with reason).
     Skipped(String),
+    /// Every format that ran passed, and some formats were skipped (a
+    /// missing TeX engine or tool). The document counts as passed.
+    PassSkippingFormats(Vec<SkippedFormat>),
+    /// No format failed, but at least one carried `expect-fail` and failed as
+    /// expected (plan 6.12). Not counted as a failure.
+    ExpectedFailure {
+        /// The specs that failed as tagged, with the tag's reason.
+        expected: Vec<ExpectedFailureDetail>,
+        /// Formats skipped by a gate, if any.
+        skipped: Vec<SkippedFormat>,
+    },
+}
+
+/// A format of a document that did not run, and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkippedFormat {
+    /// The test key.
+    pub format: String,
+    /// Why it was skipped.
+    pub reason: String,
+}
+
+/// A spec that failed while tagged `expect-fail`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExpectedFailureDetail {
+    /// The test key.
+    pub format: String,
+    /// The tag's reason (`plan <id>: ...`).
+    pub reason: String,
 }
 
 /// Details about a test failure.
@@ -49,6 +79,8 @@ pub struct TestSummary {
     pub failed: usize,
     /// Number of files that were skipped.
     pub skipped: usize,
+    /// Number of files whose only failures were tagged `expect-fail`.
+    pub expected_failures: usize,
     /// Details of all failures.
     pub failures: Vec<(PathBuf, Vec<FailureDetail>)>,
 }
@@ -119,7 +151,11 @@ impl ProjectRenderCache {
         format: &str,
     ) -> Option<&RenderOutput> {
         let project = self.projects.get(project_root)?.as_ref().ok()?;
-        let requested_format = quarto_core::format::Format::from_format_string(format).ok()?;
+        let requested_format = quarto_core::format::Format::resolve(
+            format,
+            &quarto_core::early::EarlySettings::default(),
+        )
+        .ok()?;
         if project.format != requested_format.identifier {
             return None;
         }
@@ -251,9 +287,29 @@ fn run_test_file_inner(
     }
 
     // Run tests for each format
-    let mut failures: Vec<FailureDetail> = Vec::new();
+    let tex = process_tex_gate();
+    let require = crate::tex_gate::require_tex_from_env();
+    let mut outcomes: Vec<(String, SpecOutcome)> = Vec::new();
 
     for spec in specs {
+        match gate_spec(&spec, tex, require) {
+            SpecGate::Skip(reason) => {
+                outcomes.push((spec.format.clone(), SpecOutcome::Skipped(reason)));
+                continue;
+            }
+            SpecGate::Fail(message) => {
+                outcomes.push((
+                    spec.format.clone(),
+                    SpecOutcome::Failed(vec![FailureDetail {
+                        format: spec.format.clone(),
+                        assertion: "tex-gate".to_string(),
+                        message,
+                    }]),
+                ));
+                continue;
+            }
+            SpecGate::Run => {}
+        }
         let mut project_output = project_cache
             .as_deref()
             .and_then(|cache| {
@@ -275,13 +331,100 @@ fn run_test_file_inner(
             output.error = Some(project_error.to_string());
         }
         let format_failures = run_format_tests(&path, &spec, project_output.as_ref())?;
-        failures.extend(format_failures);
+        outcomes.push((spec.format.clone(), judge_spec(&spec, format_failures)));
     }
 
-    if failures.is_empty() {
-        Ok(TestResult::Pass)
+    Ok(combine_outcomes(outcomes))
+}
+
+/// What the TeX gate says about one spec.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum SpecGate {
+    /// Render and check it.
+    Run,
+    /// No TeX engine, and `QUARTO_REQUIRE_TEX` is not set.
+    Skip(String),
+    /// No TeX engine, and `QUARTO_REQUIRE_TEX=1`: a failure.
+    Fail(String),
+}
+
+/// Apply the TeX gate to one spec. Only a spec whose base format is `pdf` or
+/// `beamer` needs TeX; a `latex` spec runs everywhere.
+pub(crate) fn gate_spec(spec: &TestSpec, tex: &TexGate, require: bool) -> SpecGate {
+    if !spec.needs_tex() {
+        return SpecGate::Run;
+    }
+    match tex {
+        TexGate::Run { .. } => SpecGate::Run,
+        TexGate::Skip { reason } if require => {
+            SpecGate::Fail(format!("QUARTO_REQUIRE_TEX=1 but {reason}"))
+        }
+        TexGate::Skip { reason } => SpecGate::Skip(reason.clone()),
+    }
+}
+
+/// The TeX gate for this process, evaluated once (a probe walks `PATH` and
+/// the TinyTeX locations).
+fn process_tex_gate() -> &'static TexGate {
+    static GATE: OnceLock<TexGate> = OnceLock::new();
+    GATE.get_or_init(|| crate::tex_gate::tex_gate_status(&[Tool::TexEngine]))
+}
+
+/// The outcome of one spec of a document.
+#[derive(Debug)]
+pub(crate) enum SpecOutcome {
+    Passed,
+    Failed(Vec<FailureDetail>),
+    Skipped(String),
+    ExpectedFailure(String),
+}
+
+/// Judge a spec that ran: apply the `expect-fail` inversion. A tagged spec
+/// that fails is an expected failure; one that passes fails the run.
+pub(crate) fn judge_spec(spec: &TestSpec, failures: Vec<FailureDetail>) -> SpecOutcome {
+    match (&spec.expect_fail, failures.is_empty()) {
+        (None, true) => SpecOutcome::Passed,
+        (None, false) => SpecOutcome::Failed(failures),
+        (Some(reason), false) => SpecOutcome::ExpectedFailure(reason.clone()),
+        (Some(reason), true) => SpecOutcome::Failed(vec![FailureDetail {
+            format: spec.format.clone(),
+            assertion: "expect-fail".to_string(),
+            message: format!("unexpectedly passed: remove expect-fail ({reason})"),
+        }]),
+    }
+}
+
+/// Fold the per-spec outcomes of a document into one [`TestResult`].
+pub(crate) fn combine_outcomes(outcomes: Vec<(String, SpecOutcome)>) -> TestResult {
+    let mut failures = Vec::new();
+    let mut expected = Vec::new();
+    let mut skipped = Vec::new();
+    let mut ran = 0usize;
+    for (format, outcome) in outcomes {
+        match outcome {
+            SpecOutcome::Passed => ran += 1,
+            SpecOutcome::Failed(f) => failures.extend(f),
+            SpecOutcome::Skipped(reason) => skipped.push(SkippedFormat { format, reason }),
+            SpecOutcome::ExpectedFailure(reason) => {
+                expected.push(ExpectedFailureDetail { format, reason })
+            }
+        }
+    }
+    if !failures.is_empty() {
+        TestResult::Fail(failures)
+    } else if !expected.is_empty() {
+        TestResult::ExpectedFailure { expected, skipped }
+    } else if ran == 0 && !skipped.is_empty() {
+        let reason = skipped
+            .iter()
+            .map(|s| format!("{}: {}", s.format, s.reason))
+            .collect::<Vec<_>>()
+            .join("; ");
+        TestResult::Skipped(reason)
+    } else if !skipped.is_empty() {
+        TestResult::PassSkippingFormats(skipped)
     } else {
-        Ok(TestResult::Fail(failures))
+        TestResult::Pass
     }
 }
 
@@ -302,6 +445,15 @@ fn required_engine_unavailable(requires: &[String]) -> Option<String> {
 
     let registry = quarto_core::engine::EngineRegistry::new();
     for name in requires {
+        // A tool name (plan 6.12): looked up on `PATH` like the engines'
+        // runtimes are, through the TeX gate's probe.
+        if name == "rsvg-convert" {
+            if let TexGate::Skip { reason } = crate::tex_gate::tex_gate_status(&[Tool::RsvgConvert])
+            {
+                return Some(format!("tests.run.requires: '{name}': {reason}"));
+            }
+            continue;
+        }
         let available = registry.get(name).is_some_and(|e| e.is_available());
         if !available {
             return Some(format!(
@@ -318,8 +470,11 @@ pub fn run_test_files(paths: &[PathBuf]) -> Result<TestSummary> {
 
     for path in paths {
         match run_test_file(path) {
-            Ok(TestResult::Pass) => {
+            Ok(TestResult::Pass | TestResult::PassSkippingFormats(_)) => {
                 summary.passed += 1;
+            }
+            Ok(TestResult::ExpectedFailure { .. }) => {
+                summary.expected_failures += 1;
             }
             Ok(TestResult::Fail(failures)) => {
                 summary.failed += 1;
@@ -366,7 +521,40 @@ fn remove_render_output(output: &RenderOutput) {
         .to_string()
         + "_files";
     let _ = fs::remove_dir_all(support_dir);
+    // A compiled render leaves the kept `.tex` and TeX's auxiliary files
+    // beside the output (D44); remove them with it so a gated run does not
+    // litter the source tree. The assertions delete nothing.
+    for ext in TEX_LEFTOVER_EXTENSIONS {
+        let _ = fs::remove_file(output.output_path.with_extension(ext));
+    }
 }
+
+/// Extensions of the files a compiled render leaves next to its output: the
+/// kept source and the usual LaTeX, BibTeX/biber, makeindex and beamer
+/// auxiliaries.
+const TEX_LEFTOVER_EXTENSIONS: &[&str] = &[
+    "tex",
+    "aux",
+    "log",
+    "toc",
+    "out",
+    "lof",
+    "lot",
+    "bbl",
+    "blg",
+    "bcf",
+    "run.xml",
+    "idx",
+    "ind",
+    "ilg",
+    "fls",
+    "fdb_latexmk",
+    "nav",
+    "snm",
+    "vrb",
+    "xdv",
+    "synctex.gz",
+];
 
 /// Run tests for a single format specification.
 fn run_format_tests(
@@ -460,7 +648,7 @@ fn render_project_document(
     // the project's own `format:`, then `html`.
     let request = resolve_render_scope(&project, &RenderMode::Full, runtime.as_ref());
     let format = resolve_project_format(&project, &request, requested_format, runtime.as_ref()).key;
-    let parsed_format = Format::from_format_string(&format)
+    let parsed_format = Format::resolve(&format, &quarto_core::early::EarlySettings::default())
         .map_err(anyhow::Error::msg)
         .with_context(|| format!("failed to resolve project format '{format}'"))?;
     let format_identifier = parsed_format.identifier;
@@ -588,6 +776,41 @@ fn diagnostic_to_message(diag: &quarto_error_reporting::DiagnosticMessage) -> Lo
     }
 }
 
+/// The extension of the fallback output path (used when a render fails
+/// early and reports no path of its own): the format's own, except a typst
+/// document's `output-ext` is honored so the failure names the right file.
+fn fallback_extension(input_path: &Path, format: &str) -> String {
+    quarto_core::format::Format::resolve(format, &quarto_core::early::EarlySettings::default())
+        .map_or_else(
+            |_| "html".to_string(),
+            |parsed| {
+                let ext = (parsed.identifier == quarto_core::format::FormatIdentifier::Typst)
+                    .then(|| std::fs::read_to_string(input_path).ok())
+                    .flatten()
+                    .and_then(|content| {
+                        let runtime = quarto_system_runtime::NativeRuntime::new();
+                        let project =
+                            quarto_core::project::ProjectContext::discover(input_path, &runtime)
+                                .ok();
+                        quarto_core::early::resolve(
+                            project
+                                .as_ref()
+                                .map(|project| quarto_core::early::DocumentLocation {
+                                    project,
+                                    runtime: &runtime,
+                                    path: input_path,
+                                }),
+                            &content,
+                            Some(&parsed.target_format),
+                            None,
+                        )
+                        .output_ext
+                    });
+                ext.unwrap_or(parsed.output_extension)
+            },
+        )
+}
+
 /// Render a document to the specified format.
 ///
 /// Uses `quarto_core::render_to_file` which runs the full staged pipeline:
@@ -617,33 +840,7 @@ fn render_document(input_path: &Path, format: &str) -> RenderOutput {
 
     // Fallback path only (a successful render reports its own path); honor a
     // typst document's `output-ext` so an early failure names the right file.
-    let extension = quarto_core::format::Format::from_format_string(format).map_or_else(
-        |_| "html".to_string(),
-        |parsed| {
-            let ext = (parsed.identifier == quarto_core::format::FormatIdentifier::Typst)
-                .then(|| std::fs::read_to_string(input_path).ok())
-                .flatten()
-                .and_then(|content| {
-                    let runtime = quarto_system_runtime::NativeRuntime::new();
-                    match quarto_core::project::ProjectContext::discover(input_path, &runtime) {
-                        Ok(project) => quarto_core::output_ext::resolve_output_ext(
-                            quarto_core::output_ext::DocumentLocation {
-                                project: &project,
-                                runtime: &runtime,
-                                path: input_path,
-                            },
-                            &content,
-                            &parsed.target_format,
-                        ),
-                        Err(_) => quarto_core::output_ext::resolve_document_output_ext(
-                            &content,
-                            &parsed.target_format,
-                        ),
-                    }
-                });
-            ext.unwrap_or(parsed.output_extension)
-        },
-    );
+    let extension = fallback_extension(input_path, format);
 
     let fallback_output_path = output_dir.join(format!("{}.{}", stem, extension));
 
@@ -706,6 +903,25 @@ fn extract_yaml_metadata(content: &str) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fallback_extension_characterization() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let dir = tmp.path().canonicalize().unwrap();
+        let doc = dir.join("doc.qmd");
+        std::fs::write(&doc, "---\nformat: typst\noutput-ext: typ\n---\n").unwrap();
+        assert_eq!(fallback_extension(&doc, "typst"), "typ");
+        assert_eq!(fallback_extension(&doc, "html"), "html");
+        std::fs::write(&doc, "---\nformat: typst\n---\n").unwrap();
+        assert_eq!(fallback_extension(&doc, "typst"), "pdf");
+        std::fs::write(
+            dir.join("_quarto.yml"),
+            "project:\n  type: default\noutput-ext: proj\n",
+        )
+        .unwrap();
+        assert_eq!(fallback_extension(&doc, "typst"), "proj");
+        assert_eq!(fallback_extension(&doc, "no-such-format-xyz"), "html");
+    }
 
     #[test]
     fn test_extract_yaml_metadata() {
@@ -1014,5 +1230,165 @@ Content here.
 
         // With shouldError, we expect the test to pass even if render has issues
         assert!(matches!(result, TestResult::Pass | TestResult::Skipped(_)));
+    }
+
+    fn spec(format: &str, expect_fail: Option<&str>) -> TestSpec {
+        TestSpec {
+            format: format.to_string(),
+            assertions: vec![],
+            check_warnings: false,
+            expects_error: false,
+            dom_parity: false,
+            expect_fail: expect_fail.map(str::to_string),
+        }
+    }
+
+    fn no_tex() -> TexGate {
+        TexGate::Skip {
+            reason: "TeX tooling missing: pdflatex (looked in PATH)".to_string(),
+        }
+    }
+
+    fn tex() -> TexGate {
+        TexGate::Run {
+            engine_dir: None,
+            warnings: vec![],
+        }
+    }
+
+    fn failure(format: &str) -> Vec<FailureDetail> {
+        vec![FailureDetail {
+            format: format.to_string(),
+            assertion: "x".to_string(),
+            message: "m".to_string(),
+        }]
+    }
+
+    #[test]
+    fn gate_skips_pdf_and_beamer_without_tex_but_not_latex() {
+        for key in ["pdf", "beamer", "pdf+without", "beamer-smart"] {
+            let SpecGate::Skip(reason) = gate_spec(&spec(key, None), &no_tex(), false) else {
+                panic!("{key} must skip without TeX");
+            };
+            assert!(reason.contains("pdflatex"), "{reason}");
+        }
+        for key in ["latex", "latex-smart", "latex+without", "typst", "html"] {
+            assert_eq!(gate_spec(&spec(key, None), &no_tex(), false), SpecGate::Run);
+            assert_eq!(gate_spec(&spec(key, None), &no_tex(), true), SpecGate::Run);
+        }
+        assert_eq!(gate_spec(&spec("pdf", None), &tex(), true), SpecGate::Run);
+    }
+
+    #[test]
+    fn gate_fails_naming_the_variable_when_tex_is_required() {
+        let SpecGate::Fail(message) = gate_spec(&spec("pdf", None), &no_tex(), true) else {
+            panic!("must fail under QUARTO_REQUIRE_TEX=1");
+        };
+        assert!(message.contains("QUARTO_REQUIRE_TEX"), "{message}");
+    }
+
+    #[test]
+    fn mixed_document_runs_ungated_specs_and_skips_gated_ones() {
+        let result = combine_outcomes(vec![
+            ("latex".to_string(), SpecOutcome::Passed),
+            (
+                "pdf".to_string(),
+                SpecOutcome::Skipped("no tex".to_string()),
+            ),
+        ]);
+        match result {
+            TestResult::PassSkippingFormats(skipped) => {
+                assert_eq!(skipped.len(), 1);
+                assert_eq!(skipped[0].format, "pdf");
+            }
+            other => panic!("expected PassSkippingFormats, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn document_whose_specs_are_all_skipped_is_skipped() {
+        let result = combine_outcomes(vec![
+            ("pdf".to_string(), SpecOutcome::Skipped("a".to_string())),
+            ("beamer".to_string(), SpecOutcome::Skipped("b".to_string())),
+        ]);
+        assert!(
+            matches!(result, TestResult::Skipped(r) if r.contains("pdf") && r.contains("beamer"))
+        );
+    }
+
+    #[test]
+    fn a_gate_failure_fails_the_document_with_the_others_collected() {
+        let result = combine_outcomes(vec![
+            ("latex".to_string(), SpecOutcome::Failed(failure("latex"))),
+            ("pdf".to_string(), SpecOutcome::Failed(failure("pdf"))),
+        ]);
+        assert!(matches!(result, TestResult::Fail(f) if f.len() == 2));
+    }
+
+    #[test]
+    fn expect_fail_inverts_the_result() {
+        let tagged = spec("latex", Some("plan 4.2: float hold"));
+        assert!(matches!(
+            judge_spec(&tagged, failure("latex")),
+            SpecOutcome::ExpectedFailure(r) if r == "plan 4.2: float hold"
+        ));
+        match judge_spec(&tagged, vec![]) {
+            SpecOutcome::Failed(f) => {
+                assert!(
+                    f[0].message
+                        .contains("unexpectedly passed: remove expect-fail")
+                );
+            }
+            other => panic!("a passing tagged spec must fail, got {other:?}"),
+        }
+        // Untagged siblings are judged normally.
+        let plain = spec("typst", None);
+        assert!(matches!(judge_spec(&plain, vec![]), SpecOutcome::Passed));
+        assert!(matches!(
+            judge_spec(&plain, failure("typst")),
+            SpecOutcome::Failed(_)
+        ));
+    }
+
+    #[test]
+    fn expected_failures_do_not_fail_the_document() {
+        let result = combine_outcomes(vec![
+            ("typst".to_string(), SpecOutcome::Passed),
+            (
+                "pdf".to_string(),
+                SpecOutcome::ExpectedFailure("plan 6.5a: compile".to_string()),
+            ),
+        ]);
+        assert!(
+            matches!(result, TestResult::ExpectedFailure { expected, .. } if expected.len() == 1)
+        );
+    }
+
+    #[test]
+    fn a_gated_out_spec_is_never_judged_by_its_tag() {
+        // The runner skips before judging: a tagged `pdf` spec on a machine
+        // without TeX is `Skipped`, not "unexpectedly passed".
+        let tagged = spec("pdf", Some("plan 6.5a: compile"));
+        assert!(matches!(
+            gate_spec(&tagged, &no_tex(), false),
+            SpecGate::Skip(_)
+        ));
+    }
+
+    #[test]
+    fn cleanup_removes_the_kept_tex_and_auxiliaries() {
+        let dir = tempfile::TempDir::new().unwrap();
+        for name in ["d.pdf", "d.tex", "d.aux", "d.log", "d.run.xml", "d.qmd"] {
+            fs::write(dir.path().join(name), "x").unwrap();
+        }
+        remove_render_output(&RenderOutput {
+            output_path: dir.path().join("d.pdf"),
+            error: None,
+            messages: vec![],
+        });
+        for gone in ["d.pdf", "d.tex", "d.aux", "d.log", "d.run.xml"] {
+            assert!(!dir.path().join(gone).exists(), "{gone} must be removed");
+        }
+        assert!(dir.path().join("d.qmd").exists(), "the source must stay");
     }
 }

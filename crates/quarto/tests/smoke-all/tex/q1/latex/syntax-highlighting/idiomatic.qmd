@@ -1,0 +1,22 @@
+---
+title: LaTeX Idiomatic Highlighting
+format: pdf
+keep-tex: true
+syntax-highlighting: idiomatic
+_quarto:
+  tests:
+    pdf:
+      expect-fail: "plan 3.3: syntax-highlighting: idiomatic does not select the listings package"
+      ensureLatexFileRegexMatches:
+        # idiomatic = LaTeX listings package
+        - ["\\\\begin\\{lstlisting\\}", "\\\\usepackage\\{listings\\}"]
+        # Should NOT have fancyvrb/Shaded (skylighting output)
+        - ["fancyvrb", "Shaded"]
+---
+
+Test that `syntax-highlighting: idiomatic` produces LaTeX listings highlighting.
+
+```python
+def hello():
+    print("world")
+```
