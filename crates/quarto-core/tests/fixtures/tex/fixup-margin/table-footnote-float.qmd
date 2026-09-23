@@ -1,0 +1,10 @@
+---
+title: Footnote in a float table
+reference-location: margin
+---
+
+| Column |
+|--------|
+| cell with note.^[TABLE_FLOAT_NOTE] |
+
+: Table with a note.^[TABLE_CAPTION_NOTE] {#tbl-note}

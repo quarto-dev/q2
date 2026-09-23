@@ -239,6 +239,7 @@ async fn boot(
         engine_registry: Some(registry),
         engine_policy: EnginePolicy::Manual,
         record_sources: RecordSources::new(sources),
+        tex_deadline: Some(quarto_preview::DEFAULT_TEX_DEADLINE),
         resource_html_files: Vec::new(),
         cache_dir: None,
         allow_edit: false,

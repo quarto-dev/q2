@@ -1,0 +1,40 @@
+---
+title: Callouts in LaTeX
+format: latex
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\begin\{tcolorbox\}\[enhanced jigsaw'
+          - 'title=\\textcolor\{quarto-callout-note-color\}\{\\faInfo\}\\hspace\{0.5em\}\{Note\}'
+          - 'title=\\textcolor\{quarto-callout-warning-color\}\{\\faExclamationTriangle\}\\hspace\{0.5em\}\{Custom warning title\}'
+          - 'title=\\textcolor\{quarto-callout-tip-color\}\{\\faLightbulb\}\\hspace\{0.5em\}\{Collapsed tip\}'
+          - 'title=\\textcolor\{quarto-callout-caution-color\}\{\\faFire\}\\hspace\{0.5em\}\{Caution\}'
+          - 'colframe=quarto-callout-important-color-frame'
+          - 'NOTE\\_BODY callout\.'
+          - '\\end\{tcolorbox\}'
+        -
+          - '<div'
+          - 'class="callout'
+---
+
+::: {.callout-note}
+This is a NOTE_BODY callout.
+:::
+
+::: {.callout-warning title="Custom warning title"}
+WARNING_BODY text.
+:::
+
+::: {.callout-tip collapse="true" title="Collapsed tip"}
+TIP_BODY text.
+:::
+
+::: {.callout-important appearance="simple" icon=false}
+IMPORTANT_BODY text.
+:::
+
+::: {.callout-caution #cal-one}
+CAUTION_BODY text.
+:::

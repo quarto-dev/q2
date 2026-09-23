@@ -47,6 +47,41 @@ This directory contains Lua filters from Quarto 1 that are used with Pandoc to p
   lives here (the editorial-mark functions, GH #1102); see its "Ours vs.
   pinned" entries below.
 
+- `latex-template/` - the 23-file latex template tree, vendored
+  **unmodified** from `src/resources/formats/pdf/pandoc/` at the same pin:
+  `template.tex`, 15 Quarto-division `.tex` partials (`babel-lang`,
+  `before-bib`, `biblio`, `biblio-config`, `citations`, `doc-class`,
+  `graphics`, `after-body`, `before-body`, `pandoc`, `tables`, `tightlist`,
+  `before-title`, `title`, `toc`) and 7 Pandoc-division `.latex` partials
+  (`after-header-includes`, `common`, `document-metadata`, `font-settings`,
+  `fonts`, `hypersetup`, `passoptions`) that override Pandoc's built-in
+  partials by name. Upstream's reference copies `latex.template` and
+  `latex.common` are skipped (not used at render time). Flat siblings, for
+  the same `$partial()$` reason as `typst-template/`. Embedded as
+  `crate::pandoc_filters::LATEX_TEMPLATE_DIR` and extracted by
+  `bundle::extract_latex_template`; nothing renders with it yet (plan 3.4
+  stages it). The sibling `latex-template.sha256` (one `<sha256>  <name>`
+  line per file, kept outside the embedded directory) is checked by the
+  `latex_template_manifest` test. The seven `.latex` partials also track
+  Pandoc's own template at `PANDOC_PIN`, so refresh them on a pandoc bump
+  (`dev-docs/pandoc-wasm-bump.md`), then rewrite the manifest. No q2-only
+  changes yet.
+
+- `beamer-template/` - the 22-file beamer template tree, vendored
+  **unmodified** from `src/resources/formats/beamer/pandoc/` at the same pin:
+  `template.tex` plus the same partials as `latex-template/` minus
+  `document-metadata` (15 Quarto-division `.tex` partials and 6 `.latex`
+  partials: `after-header-includes`, `common`, `font-settings`, `fonts`,
+  `hypersetup`, `passoptions`). Upstream's reference copies `beamer.template`
+  and `latex.common` are skipped. Flat siblings, as for `latex-template/`.
+  Embedded as `crate::pandoc_filters::BEAMER_TEMPLATE_DIR` and extracted by
+  `bundle::extract_beamer_template`; nothing renders with it yet (plan 7.2).
+  The sibling `beamer-template.sha256` is checked by the
+  `beamer_template_manifest` test. The six `.latex` partials also track
+  Pandoc's own template at `PANDOC_PIN`, so refresh them on a pandoc bump
+  (`dev-docs/pandoc-wasm-bump.md`), then rewrite the manifest. No q2-only
+  changes yet.
+
 ### Required runtime layout
 
 At runtime these two subtrees must be materialized on disk as **siblings

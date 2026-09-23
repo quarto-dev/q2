@@ -1,0 +1,28 @@
+---
+title: widelink
+# Ported from tests/smoke/render/render-text-highlighting.ts (target: latex).
+toc: true
+html-math-method: mathjax
+date-format: 'YYYY-MM-DDTHH:mm:ssZ'
+format:
+  latex: default
+syntax-highlighting: vim-dark
+_quarto:
+  tests:
+    latex:
+      expect-fail: "plan 3.3: shadecolor definition for the vimdark style"
+      ensureFileRegexMatches:
+        - ['\\definecolor\{shadecolor\}\{RGB\}\{0,0,0\}']
+        - []
+---
+
+## Some Math
+
+$$ e = MC^2 $$
+
+```javascript
+const foo = "bar";
+for (var i = 0; i < 20; i++) {
+  console.log("HELLO!");
+}
+```

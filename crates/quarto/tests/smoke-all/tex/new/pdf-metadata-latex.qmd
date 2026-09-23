@@ -1,0 +1,25 @@
+---
+title: Metadata title
+author:
+  - Ada Lovelace
+  - Charles Babbage
+subject: Metadata subject
+keywords: [alpha, beta]
+format:
+  pdf:
+    keep-tex: true
+_quarto:
+  tests:
+    pdf:
+      expect-fail: "plan 3.3: bd-xq04dzru: the .tex has pdfauthor={Ada LovelaceCharles Babbage} (no separator) and an empty \\author{}; Quarto 1 writes 'Ada Lovelace; Charles Babbage'"
+      noErrors: default
+      ensurePdfMetadata:
+        title: Metadata title
+        author: Ada Lovelace
+        keywords: [alpha, beta]
+      ensureLatexFileRegexMatches:
+        - ['pdftitle=\{Metadata title\}', 'pdfauthor=\{Ada Lovelace; Charles Babbage\}', 'pdfsubject=\{Metadata subject\}', 'pdfkeywords=\{\\xmpquote\{alpha\}, \\xmpquote\{beta\}\}']
+        - []
+---
+
+Body.

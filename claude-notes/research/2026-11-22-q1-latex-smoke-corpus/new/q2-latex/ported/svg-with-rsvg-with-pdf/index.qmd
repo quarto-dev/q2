@@ -1,0 +1,18 @@
+---
+title: "SVG to PDF, pre-converted PDF exists"
+# Ported from tests/smoke/render/render-pdf-svg-conversion.test.ts (test 2)
+format: pdf
+keep-tex: true
+_quarto:
+  tests:
+    pdf:
+      noErrors: default
+      ensureLatexFileRegexMatches:
+        - ['\\includegraphics(\[.*?\])?\{[^}]*simple-svg\.pdf[^}]*\}']
+        - ['\\includesvg']
+      printsMessage:
+        level: INFO
+        regex: 'Skipping SVG conversion .* because output file already exists'
+---
+
+![Test SVG image with pre-converted PDF](simple-svg.svg)

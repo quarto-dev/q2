@@ -1,0 +1,34 @@
+---
+title: Code blocks
+format: latex
+highlight-style: github
+_quarto:
+  tests:
+    latex:
+      expect-fail: "plan 4.5: highlight-style github is not resolved for pandoc (syntax-highlighting works) and the codelisting caption float is missing"
+      ensureFileRegexMatches:
+        -
+          - 'Inline \\texttt\{code\\_span\} here'
+          - '\\begin\{Shaded\}\s+\\begin\{Highlighting\}\[\]'
+          - '\\KeywordTok\{def\}'
+          - '\\begin\{codelisting\}\s+\\caption\{\\texttt\{script\.py\}\}'
+          - '\\begin\{verbatim\}\s+plain verbatim\s+\\end\{verbatim\}'
+          - '\\DefineVerbatimEnvironment\{Highlighting\}'
+        -
+          - 'lstlisting'
+---
+
+Inline `code_span` here.
+
+```python
+def f(x):
+    return x + 1
+```
+
+```{.python filename="script.py"}
+print("hello")
+```
+
+```
+plain verbatim
+```

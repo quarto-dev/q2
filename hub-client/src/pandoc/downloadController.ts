@@ -22,7 +22,7 @@ import { download } from '../strings';
 import type { FontListOutcome, TypstJob, TypstRunFailure, TypstRunOptions, TypstRunOutcome, TypstUiState } from '../typst/typstRunner';
 import { typstUiStateFor } from '../typst/typstRunner';
 import type { TypstFile } from '@quarto/typst-host';
-import { TYPST_PDF_KEY } from './formatKeys';
+import { TYPST_PDF_KEY, isPdfArtifactKey } from './formatKeys';
 import { requestedBookScope, type RenderMetadata } from './bookScope';
 
 /** One channel for both stages of a chain: pandoc's diagnostics (Rust or host) and typst's. */
@@ -367,7 +367,7 @@ export class DownloadController {
     const fileName = outcome.fileName || sanitizeDownloadName(path, format.extension);
     const unexecutedCells = outcome.unexecutedCells;
     const done: DownloadStatus = { phase: 'done', clickId: id, format, fileName, warnings, notices: [], unexecutedCells, book: outcome.book };
-    if (format.key === TYPST_PDF_KEY && this.deps.onPdf) {
+    if (isPdfArtifactKey(format.key) && this.deps.onPdf) {
       const pdf = new Uint8Array(await outcome.blob.arrayBuffer());
       if (!current()) return;
       if (this.deps.overlap === true) {
@@ -404,6 +404,7 @@ export class DownloadController {
     const nowMs = this.deps.nowMs ?? (() => performance.now());
 
     const sourceDateEpoch = nowSeconds();
+    // The browser chain compiles typst only: a native-only PDF (`latex-pdf`) never reaches it.
     const pdf = format.key === TYPST_PDF_KEY;
     let fontNotices: string[] = [];
     let families: string[] | undefined;

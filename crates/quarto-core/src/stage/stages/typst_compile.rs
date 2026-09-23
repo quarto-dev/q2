@@ -293,6 +293,7 @@ impl PipelineStage for TypstCompileStage {
             format: rendered.format,
             content: String::new(),
             is_intermediate: false,
+            tex_job: None,
             supporting_files: rendered.supporting_files,
             metadata: rendered.metadata,
             source_context: rendered.source_context,

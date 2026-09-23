@@ -175,6 +175,34 @@ mod tests {
         );
     }
 
+    // Plan 2.1 of the TeX output epic: the `tex` subsystem (Q-28). Plan 3.7 added code 9
+    // and plan 6.8a added codes 4-8 and 10 with their docs pages.
+    #[test]
+    fn error_catalog_has_q_28_tex_codes() {
+        for (code, title) in [
+            ("Q-28-1", "Unsupported PDF Engine"),
+            ("Q-28-2", "Invalid Format and Engine Combination"),
+            ("Q-28-3", "Engine Settings Disagree"),
+            ("Q-28-4", "TeX Engine Not Found"),
+            ("Q-28-5", "No TeX Installation Found"),
+            ("Q-28-6", "LaTeX Compilation Failed"),
+            ("Q-28-7", "LaTeX Package Installation Failed"),
+            ("Q-28-8", "Bibliography or Index Failed"),
+            ("Q-28-9", "Margin Citations Not Supported With Citeproc"),
+            ("Q-28-10", "TeX Compile Stopped"),
+        ] {
+            let info = ERROR_CATALOG
+                .get(code)
+                .unwrap_or_else(|| panic!("{code} must be in the catalog"));
+            assert_eq!(info.subsystem, "tex");
+            assert_eq!(info.title, title);
+            assert_eq!(
+                info.docs_url.as_deref(),
+                Some(format!("https://quarto.org/docs/errors/tex/{code}").as_str())
+            );
+        }
+    }
+
     // L8 / bd-rqgx: Q-12-14 catalog presence.
     #[test]
     fn error_catalog_has_q_12_14() {

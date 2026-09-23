@@ -136,8 +136,8 @@ fn render_active_page_preview(active: &Path) -> WasmPassTwoOutput {
     let vfs_root = project.dir.join(".quarto/project-artifacts");
     let renderer = RenderToPreviewAstRenderer::new(&vfs_root);
 
-    let format =
-        Format::from_format_string("q2-preview").expect("q2-preview is a recognized pseudo-format");
+    let format = Format::resolve("q2-preview", &quarto_core::early::EarlySettings::default())
+        .expect("q2-preview is a recognized pseudo-format");
 
     let mut pipeline = ProjectPipeline::with_renderer(
         &mut project,

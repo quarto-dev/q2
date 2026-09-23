@@ -27,7 +27,8 @@
 use std::path::Path;
 
 use super::{
-    DATADIR_DIR, FILTERS_DIR, FORMATS_DIR, FORMATS_DOCX_DIR, TYPST_PACKAGES_DIR, TYPST_TEMPLATE_DIR,
+    BEAMER_TEMPLATE_DIR, DATADIR_DIR, FILTERS_DIR, FORMATS_DIR, FORMATS_DOCX_DIR,
+    LATEX_TEMPLATE_DIR, TYPST_PACKAGES_DIR, TYPST_TEMPLATE_DIR,
 };
 use crate::resources::ResourceError;
 
@@ -88,6 +89,23 @@ pub fn extract_formats_tree(dest: &Path) -> Result<(), ResourceError> {
 /// `dest` must already exist.
 pub fn extract_typst_template(dest: &Path) -> Result<(), ResourceError> {
     TYPST_TEMPLATE_DIR
+        .extract(dest)
+        .map_err(|e| ResourceError::Extract(e.to_string()))
+}
+
+/// Extracts the 23 vendored latex template files into `dest`, flat, for the
+/// same reason as [`extract_typst_template`]: `$partial()$` resolves
+/// relative to the main template's own directory. `dest` must already exist.
+pub fn extract_latex_template(dest: &Path) -> Result<(), ResourceError> {
+    LATEX_TEMPLATE_DIR
+        .extract(dest)
+        .map_err(|e| ResourceError::Extract(e.to_string()))
+}
+
+/// Extracts the 22 vendored beamer template files into `dest`, flat, for the
+/// same reason as [`extract_latex_template`]. `dest` must already exist.
+pub fn extract_beamer_template(dest: &Path) -> Result<(), ResourceError> {
+    BEAMER_TEMPLATE_DIR
         .extract(dest)
         .map_err(|e| ResourceError::Extract(e.to_string()))
 }

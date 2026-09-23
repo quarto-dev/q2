@@ -61,7 +61,7 @@ pub struct RenderRequest {
 
 /// The table row for a downloadable key.
 fn download_format(key: &str) -> Option<&'static PandocFormatInfo> {
-    pandoc_format(key).filter(|f| f.available && !f.hidden)
+    pandoc_format(key).filter(|f| (f.available || f.native_only) && !f.hidden)
 }
 
 /// Axum handler for `POST /api/preview/render`.
@@ -104,6 +104,7 @@ pub async fn render_handler(
         all_captures,
         hub_root,
         cancellation: cancel,
+        slot_key: None,
     };
     match tokio::task::spawn_blocking(move || render_blocking(job)).await {
         Ok(outcome) => outcome_response(outcome, info.mime, true),
@@ -118,6 +119,25 @@ pub async fn render_handler(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Plan 8.5a: the route accepts the rows the table marks available or native-only.
+    #[test]
+    fn the_route_accepts_available_and_native_only_rows() {
+        for key in [
+            "docx",
+            "odt",
+            "pptx",
+            "epub",
+            "typst",
+            "typst-pdf",
+            "latex-pdf",
+        ] {
+            assert!(download_format(key).is_some(), "{key}");
+        }
+        for key in ["pdf", "latex", "html", "no-such"] {
+            assert!(download_format(key).is_none(), "{key}");
+        }
+    }
     use crate::render_helper::content_disposition;
     use axum::http::header;
     use quarto_hub::HubContext;

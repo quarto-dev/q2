@@ -252,7 +252,7 @@ async fn splice_report(dir: &Path, source: &str, record: &Record) -> serde_json:
     let observer = Arc::new(StalenessObserver::default());
     let mut ctx = StageContext::new(
         runtime,
-        Format::from_format_string("q2-preview").unwrap(),
+        Format::resolve("q2-preview", &quarto_core::early::EarlySettings::default()).unwrap(),
         project,
         DocumentInfo::from_path(&path),
     )

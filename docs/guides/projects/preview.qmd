@@ -227,7 +227,7 @@ browser instead of an empty page.
 |---|---|
 | `--no-watch` | Render once and serve; never re-render |
 | `--no-navigate` | After a re-render, reload the current page instead of opening the page that changed |
-| `--to FORMAT` | The output format, as `q2 render --to`. Only `html`, `revealjs` and `typst` can be served |
+| `--to FORMAT` | The output format, as `q2 render --to`. Only `html`, `revealjs`, `typst`, `pdf` and `beamer` can be served (`pdf` and `beamer` need `output-ext` unset or `pdf`) |
 | `-M KEY:VALUE` | Metadata for the whole session, as `q2 render -M` |
 | `--profile NAME` | The active profile(s), as `q2 render --profile` |
 | `--port N`, `--host H` | Where to listen. Default: a free port on `127.0.0.1` |

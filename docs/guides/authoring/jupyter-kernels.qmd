@@ -193,6 +193,19 @@ Quarto 2 accepted a few short fence names, `py`, `jl`, `rs`, `rb`, `ts` and
 `js`. They are deprecated, and a warning says so; they will be removed. Write
 `python`, `julia`, `rust`, `ruby`, `typescript` and `javascript`.
 
+## Output for LaTeX and PDF {#latex-output}
+
+When you render to `pdf`, `latex`, or `beamer`, Quarto configures a Python kernel for TeX before the first cell runs:
+
+- Matplotlib figures use the format that `fig-format` sets. For `pdf`, `latex`, and `beamer` the default is `pdf`, so figures are PDF files that LaTeX includes without conversion.
+- When the figure format is `pdf`, a pandas DataFrame prints as a LaTeX table.
+
+For `format: context`, figures follow `fig-format`, and a DataFrame prints as plain text, because ConTeXt can't typeset a LaTeX table.
+
+If you render `pdf` with `pdf-engine: context`, Quarto can't detect the engine when it sets up the kernel. A DataFrame is then a LaTeX table that ConTeXt can't typeset, and the compile can fail. Use `format: context` for ConTeXt output.
+
+Other formats are unchanged. R and Julia kernels are unchanged.
+
 ## When no kernel is installed
 
 If Jupyter owns a language but no installed kernel declares it,

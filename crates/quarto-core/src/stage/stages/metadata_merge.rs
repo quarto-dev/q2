@@ -193,11 +193,10 @@ impl PipelineStage for MetadataMergeStage {
         // format-specific YAML is flattened the same way `q2 render` does it.
         // (`q2 render` already flattens `revealjs` because its identifier is
         // `Revealjs`; this only changes the `q2-slides` preview path.)
-        let base_format = if crate::format::is_revealjs_target(&ctx.format.target_format) {
-            crate::format::FormatIdentifier::Revealjs.as_str()
-        } else {
-            ctx.format.identifier.as_str()
-        };
+        let base_format = crate::format::flatten_base_format(
+            &ctx.format.target_format,
+            ctx.format.identifier.as_str(),
+        );
         // target_format is the full format string (e.g., "acm-html") used
         // to look up extension metadata. Cloned so `ctx` stays mutably
         // borrowable for the css-marking diagnostics below.
@@ -1560,7 +1559,7 @@ mod tests {
             ..Default::default()
         };
         let doc = DocumentInfo::from_path("/project/test.qmd");
-        let format = Format::from_format_string("typst").unwrap();
+        let format = Format::resolve("typst", &crate::early::EarlySettings::default()).unwrap();
 
         let mut ctx = StageContext::new(runtime, format, project, doc).unwrap();
         let stage = MetadataMergeStage::new();
@@ -1627,7 +1626,7 @@ mod tests {
             ..Default::default()
         };
         let doc = DocumentInfo::from_path("/project/test.qmd");
-        let format = Format::from_format_string("q2-slides").unwrap();
+        let format = Format::resolve("q2-slides", &crate::early::EarlySettings::default()).unwrap();
 
         let mut ctx = StageContext::new(runtime, format, project, doc).unwrap();
         let stage = MetadataMergeStage::new();
@@ -1778,7 +1777,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_format_name_preserved_extension_format() {
-        // format: acm-html with Format::from_format_string("acm-html")
+        // format: acm-html with Format::resolve("acm-html", &crate::early::EarlySettings::default())
         let runtime = Arc::new(MockRuntime);
 
         let project = ProjectContext {
@@ -1791,7 +1790,7 @@ mod tests {
             ..Default::default()
         };
         let doc = DocumentInfo::from_path("/project/test.qmd");
-        let format = Format::from_format_string("acm-html").unwrap();
+        let format = Format::resolve("acm-html", &crate::early::EarlySettings::default()).unwrap();
 
         let mut ctx = StageContext::new(runtime, format, project, doc).unwrap();
         let stage = MetadataMergeStage::new();
@@ -2077,7 +2076,8 @@ mod tests {
         };
         let doc = DocumentInfo::from_path("/project/test.qmd");
         // Use from_format_string so target_format is "test-ext-html"
-        let format = Format::from_format_string("test-ext-html").unwrap();
+        let format =
+            Format::resolve("test-ext-html", &crate::early::EarlySettings::default()).unwrap();
 
         let mut ctx = StageContext::new(runtime, format, project, doc).unwrap();
 
@@ -2189,7 +2189,7 @@ mod tests {
             ..Default::default()
         };
         let doc = DocumentInfo::from_path("/project/test.qmd");
-        let format = Format::from_format_string(format_str).unwrap();
+        let format = Format::resolve(format_str, &crate::early::EarlySettings::default()).unwrap();
         let mut ctx = StageContext::new(runtime, format, project, doc).unwrap();
         ctx.extensions = extensions;
         ctx

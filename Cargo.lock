@@ -6999,6 +6999,7 @@ dependencies = [
  "open",
  "openssl-sys",
  "pampa",
+ "pdf-extract",
  "pollster",
  "quarto-brand",
  "quarto-build-support",
@@ -7179,6 +7180,7 @@ dependencies = [
  "quarto-sass",
  "quarto-source-map",
  "quarto-system-runtime",
+ "quarto-test",
  "quarto-trace",
  "quarto-transpile",
  "quarto-util",
@@ -7199,6 +7201,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "time",
+ "tinytex",
  "tokio",
  "tokio-util",
  "toml 0.9.12+spec-1.1.0",
@@ -7649,6 +7652,7 @@ dependencies = [
  "quarto-pandoc-types",
  "quarto-source-map",
  "quarto-system-runtime",
+ "quarto-test",
  "quarto-trace",
  "quarto-util",
  "quarto-wasm-embed",
@@ -7803,6 +7807,8 @@ dependencies = [
  "serde_yaml 0.9.34+deprecated",
  "tempfile",
  "thiserror 2.0.21",
+ "tinytex",
+ "toml 0.9.12+spec-1.1.0",
  "tracing",
 ]
 
@@ -9938,6 +9944,16 @@ dependencies = [
  "displaydoc",
  "serde_core",
  "zerovec 0.11.8",
+]
+
+[[package]]
+name = "tinytex"
+version = "0.0.0"
+source = "git+https://github.com/posit-dev/tinytex-rs?tag=v0.1.0#bd1332bb25ef01af68f69df2db42e044a3b3f094"
+dependencies = [
+ "regex",
+ "serde",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

@@ -92,6 +92,9 @@ fn decode_image_checked(
         "image/png" => "png",
         "image/jpeg" => "jpeg",
         "image/svg+xml" => "svg",
+        // A TeX target presents `application/pdf` as an image (plan 9.2, Q1
+        // `displayDataIsImage`).
+        "application/pdf" => "pdf",
         _ => return Err(format!("`{mime}` is not an image type Quarto writes")),
     };
     let content = extract_text_content(value);

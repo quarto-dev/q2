@@ -33,6 +33,19 @@ env:
   # rig proj is experimental, so keep the CLI at the version that generated
   # rproj.lock. Release assets and the Chocolatey package use this same pin.
   RIG_VERSION: "0.11.1"
+  # TeX for the PDF tests (plan 6.1). TINYTEX_VERSION is the authority for the
+  # pin: `cargo xtask lint` (tinytex-pin-agreement) requires it to equal the
+  # constant in crates/xtask/src/dev_setup.rs and the setup section of
+  # dev-docs/tex.md. Bump procedure: dev-docs/tex.md.
+  TINYTEX_VERSION: "v2026.11"
+  # The TeX Live package repository tlmgr uses. TeX Live freezes yearly: a
+  # 2026 TinyTeX installs from the default mirror until the 2027 release, after
+  # which switch to the frozen archive,
+  # https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2026/tlnet-final
+  # (confirm the URL when switching; the archive exists only after the next
+  # release).
+  TINYTEX_REPOSITORY: "https://mirror.ctan.org/systems/texlive/tlnet"
+  TECTONIC_VERSION: "0.17.0"
   CARGO_INCREMENTAL: "0"
   CARGO_TERM_COLOR: always
 
@@ -153,6 +166,16 @@ jobs:
           7z x typst.zip -o"$RUNNER_TEMP/typst" -y
           echo "$RUNNER_TEMP/typst/typst-x86_64-pc-windows-msvc" >> "$GITHUB_PATH"
         shell: bash
+      # TeX tooling (plans 6.1, 6.2, 6.10): rsvg-convert, tectonic and the
+      # pinned TinyTeX with its cache. The steps live in a composite action
+      # that q2-preview-spa-e2e.yml shares (plan 6.11); the pins stay in this
+      # file's env.
+      - name: Set up TeX
+        uses: ./.github/actions/setup-tex
+        with:
+          tinytex-version: ${{ env.TINYTEX_VERSION }}
+          tinytex-repository: ${{ env.TINYTEX_REPOSITORY }}
+          tectonic-version: ${{ env.TECTONIC_VERSION }}
 
       # tree-sitter setup
       - name: Set up tree-sitter CLI (Linux)
@@ -404,6 +427,9 @@ jobs:
           # node_available_for_tests() gates) into a hard failure if the
           # "Set up Node" step above regresses.
           QUARTO_CI: "1"
+          # A broken TinyTeX install (or a lost rsvg-convert/tectonic) turns
+          # the TeX tests red instead of skipping them (plan 6.1).
+          QUARTO_REQUIRE_TEX: "1"
 
       # The engine test gates return normally when a runtime is missing, so
       # their pass/skip totals cannot prove provisioning. Exercise both engines

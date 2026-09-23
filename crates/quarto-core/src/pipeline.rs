@@ -65,12 +65,12 @@ use crate::stage::stages::ClipboardJsStage;
 use crate::stage::stages::PandocWriteStage;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::stage::stages::ResourceCopyFlushStage;
-#[cfg(not(target_arch = "wasm32"))]
-use crate::stage::stages::TypstCompileStage;
 use crate::stage::stages::{
     InlineTableCssStage, PandocPrepareStage, PrefetchRemoteImagesStage, RasterizeSvgImagesStage,
     UnexecutedCellCountStage,
 };
+#[cfg(not(target_arch = "wasm32"))]
+use crate::stage::stages::{TexCompileStage, TexFixupStage, TypstCompileStage};
 use crate::stage::{
     AppendixBibliographyStage, ApplyTemplateStage, AstTransformsStage, AttributionGenerateStage,
     AuthoredMetadataStage, CompileThemeCssStage, DocumentProfileStage, EngineExecutionStage,
@@ -904,6 +904,23 @@ pub fn build_pandoc_pipeline_stages_with_captures(
         stages.insert(engine_idx, Box::new(UnexecutedCellCountStage::new()));
     }
     stages.push(Box::new(PandocWriteStage::new()));
+    if format_identifier == crate::format::FormatIdentifier::Latex {
+        // Plan 4.1: Quarto 1's `.tex` postprocessor (`pdf` and `beamer` add it below); the stage
+        // skips itself on the Pandoc route.
+        stages.push(Box::new(TexFixupStage::new()));
+    }
+    if matches!(
+        format_identifier,
+        crate::format::FormatIdentifier::Pdf | crate::format::FormatIdentifier::Beamer
+    ) {
+        // Plan 6.5a (and 7.2 for `beamer`, whose output extension is also `pdf`): `pdf` writes `<stem>.tex` beside the source (route Ours), flushes the
+        // resource copies it needs to the output directory, applies the `.tex` fixups, and
+        // compiles in place. The gate is the identifier alone (finding B1); the compile stage
+        // passes through when the route is not Ours.
+        stages.push(Box::new(ResourceCopyFlushStage::new()));
+        stages.push(Box::new(TexFixupStage::new()));
+        stages.push(Box::new(TexCompileStage::new()));
+    }
     if format_identifier == crate::format::FormatIdentifier::Typst {
         // book-projects P2c: flush `ctx.resource_copies` (images, etc.)
         // to the output directory *before* `TypstCompileStage` shells out
@@ -1434,6 +1451,13 @@ fn stage_context_from_render_context(
         stage_ctx.cancellation = cancellation.clone();
     }
     stage_ctx.child_deadline = ctx.child_deadline;
+    stage_ctx.tex_deadline = ctx.tex_deadline;
+    stage_ctx.tex_preview = ctx.tex_preview;
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        stage_ctx.tex_progress = ctx.tex_progress.clone();
+        stage_ctx.tex_policy = ctx.tex_policy.clone();
+    }
     stage_ctx.capture_materialize_dir = ctx.capture_materialize_dir.clone();
     // book-projects P2/P5: a *finishing* pipeline (driven by
     // `run_pipeline_from_ast`) never re-runs `PreEngineSugaringStage`, so
@@ -4870,7 +4894,8 @@ mod tests {
 
         let project = make_test_project();
         let doc = DocumentInfo::from_path("/project/test.qmd");
-        let format = Format::from_format_string("q2-preview").unwrap();
+        let format =
+            Format::resolve("q2-preview", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
         let runtime = make_test_runtime();
@@ -4950,7 +4975,8 @@ mod tests {
 
         let project = make_test_project();
         let doc = DocumentInfo::from_path("/project/test.qmd");
-        let format = Format::from_format_string("q2-preview").unwrap();
+        let format =
+            Format::resolve("q2-preview", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
         let runtime = make_test_runtime();
@@ -5034,7 +5060,8 @@ mod tests {
 
         let project = make_test_project();
         let doc = DocumentInfo::from_path("/project/test.qmd");
-        let format = Format::from_format_string("q2-preview").unwrap();
+        let format =
+            Format::resolve("q2-preview", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
 
@@ -5094,7 +5121,8 @@ mod tests {
 
         let project = make_test_project();
         let doc = DocumentInfo::from_path("/project/test.qmd");
-        let format = Format::from_format_string("q2-preview").unwrap();
+        let format =
+            Format::resolve("q2-preview", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
 
@@ -5159,7 +5187,8 @@ mod tests {
 
         let project = make_test_project();
         let doc = DocumentInfo::from_path("/project/test.qmd");
-        let format = Format::from_format_string("q2-preview").unwrap();
+        let format =
+            Format::resolve("q2-preview", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
 
@@ -5215,7 +5244,7 @@ mod tests {
 
         let project = make_test_project();
         let doc = DocumentInfo::from_path("/project/test.qmd");
-        let format = Format::from_format_string("q2-slides").unwrap();
+        let format = Format::resolve("q2-slides", &crate::early::EarlySettings::default()).unwrap();
         assert_eq!(format.pipeline_kind, Some("preview"));
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
@@ -5261,7 +5290,7 @@ mod tests {
 
         let project = make_test_project();
         let doc = DocumentInfo::from_path("/project/test.qmd");
-        let format = Format::from_format_string("q2-slides").unwrap();
+        let format = Format::resolve("q2-slides", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
 
@@ -5317,7 +5346,7 @@ mod tests {
 
         let project = make_test_project();
         let doc = DocumentInfo::from_path("/project/test.qmd");
-        let format = Format::from_format_string("q2-slides").unwrap();
+        let format = Format::resolve("q2-slides", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
 
@@ -5379,7 +5408,7 @@ mod tests {
             ..Default::default()
         };
         let doc = DocumentInfo::from_path(root.join("deck.qmd"));
-        let format = Format::from_format_string("q2-slides").unwrap();
+        let format = Format::resolve("q2-slides", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
 
@@ -5415,7 +5444,8 @@ mod tests {
 
         let project = make_test_project();
         let doc = DocumentInfo::from_path("/project/test.qmd");
-        let format = Format::from_format_string("q2-preview").unwrap();
+        let format =
+            Format::resolve("q2-preview", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
 
@@ -5473,7 +5503,8 @@ mod tests {
     fn render_qmd_to_preview_ast_capture_gate_preserves_transformed_ast() {
         let content = b"---\nformat: q2-preview\n---\n\nHello world.\n";
         let project = make_test_project();
-        let format = Format::from_format_string("q2-preview").unwrap();
+        let format =
+            Format::resolve("q2-preview", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let render = |capture_untransformed_ast| {
             let doc = DocumentInfo::from_path("/project/test.qmd");
@@ -5521,7 +5552,8 @@ mod tests {
 
         let project = make_test_project();
         let doc = DocumentInfo::from_path("/project/test.qmd");
-        let format = Format::from_format_string("q2-preview").unwrap();
+        let format =
+            Format::resolve("q2-preview", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
 
@@ -5672,7 +5704,8 @@ mod tests {
 
         let project = make_test_project();
         let doc = DocumentInfo::from_path("/project/test.qmd");
-        let format = Format::from_format_string("q2-preview").unwrap();
+        let format =
+            Format::resolve("q2-preview", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
 
@@ -5783,7 +5816,8 @@ mod tests {
 
         let project = make_test_project();
         let doc = DocumentInfo::from_path("/project/test.qmd");
-        let format = Format::from_format_string("q2-preview").unwrap();
+        let format =
+            Format::resolve("q2-preview", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
 
@@ -6523,7 +6557,7 @@ mod tests {
 
         let project = make_test_project();
         let doc = DocumentInfo::from_path("/project/test.qmd");
-        let format = Format::from_format_string("typst").unwrap();
+        let format = Format::resolve("typst", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
         let observer = Arc::new(RecordingObserver::default());
@@ -8205,7 +8239,8 @@ mod tests {
         let doc = DocumentInfo::from_path("/project/test.qmd");
         let binaries = BinaryDependencies::new();
         for format_key in ["typst", "epub"] {
-            let format = Format::from_format_string(format_key).unwrap();
+            let format =
+                Format::resolve(format_key, &crate::early::EarlySettings::default()).unwrap();
             let ctx = RenderContext::new(&project, &doc, &format, &binaries);
             let got = stage_names(partial_stage_list(
                 &ctx,
@@ -8222,7 +8257,7 @@ mod tests {
             assert!(got.iter().any(|n| n == "unexecuted-cell-count"));
         }
         // An HTML-profile format keeps the HTML pause list.
-        let html = Format::from_format_string("html").unwrap();
+        let html = Format::resolve("html", &crate::early::EarlySettings::default()).unwrap();
         let ctx = RenderContext::new(&project, &doc, &html, &binaries);
         let got = stage_names(partial_stage_list(
             &ctx,
@@ -8247,7 +8282,7 @@ mod tests {
         let qmd = "---\ntitle: T\n---\n\n# One\n\n```{r}\nSRC_R\n```\n";
         let project = make_test_project();
         let doc = DocumentInfo::from_path("/project/test.qmd");
-        let format = Format::from_format_string("typst").unwrap();
+        let format = Format::resolve("typst", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
         ctx.execution_policy = crate::engine::ExecutionPolicy::None;
@@ -8371,7 +8406,8 @@ mod tests {
         let baseline = {
             let project = make_test_project();
             let doc = DocumentInfo::from_path("/project/test.qmd");
-            let format = Format::from_format_string("q2-preview").unwrap();
+            let format =
+                Format::resolve("q2-preview", &crate::early::EarlySettings::default()).unwrap();
             let binaries = BinaryDependencies::new();
             let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
 
@@ -8411,7 +8447,8 @@ mod tests {
 
         let project = make_test_project();
         let doc = DocumentInfo::from_path("/project/test.qmd");
-        let format = Format::from_format_string("q2-preview").unwrap();
+        let format =
+            Format::resolve("q2-preview", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
         ctx.attribution_provider = Some(Arc::new(
@@ -8537,7 +8574,8 @@ mod tests {
 
         let project = make_test_project();
         let doc = DocumentInfo::from_path("/project/test.qmd");
-        let format = Format::from_format_string("q2-preview").unwrap();
+        let format =
+            Format::resolve("q2-preview", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
         let runtime = make_test_runtime();
@@ -8648,5 +8686,29 @@ mod record_carrier_tests {
         assert!(with_both_orders[0].record().is_some());
         assert_eq!(with_both_orders[1].captures.len(), 1);
         assert!(with_both_orders[1].record().is_none());
+    }
+
+    /// Plan 3.8 (D43): the remote-image stage exists only in the browser pandoc-request list.
+    /// The native TeX-family stage lists carry no `prefetch-remote-images`: Quarto 1's vendored
+    /// Lua filter (`pdf-images.lua`) fetches remote images for LaTeX output, and a TeX document
+    /// cannot reach the request list (the browser host reports TeX unavailable, D32).
+    #[test]
+    fn remote_image_prefetch_is_not_in_any_native_stage_list() {
+        use crate::format::FormatIdentifier as F;
+        let has_prefetch = |stages: Vec<Box<dyn PipelineStage>>| {
+            stages.iter().any(|s| s.name() == "prefetch-remote-images")
+        };
+        for id in [F::Latex, F::Typst, F::Docx] {
+            assert!(!has_prefetch(build_pandoc_pipeline_stages(id)), "{id:?}");
+        }
+        assert!(!has_prefetch(build_pandoc_prefix_stages(
+            CapturePayload::Empty
+        )));
+        assert!(!has_prefetch(build_pandoc_request_stages(
+            CapturePayload::Empty
+        )));
+        assert!(has_prefetch(build_pandoc_request_stages_fetching(
+            CapturePayload::Empty
+        )));
     }
 }

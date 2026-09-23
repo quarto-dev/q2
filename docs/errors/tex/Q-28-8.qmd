@@ -1,0 +1,32 @@
+---
+title: "Bibliography or Index Failed"
+description: "The bibliography or index tool failed while building the PDF."
+code: Q-28-8
+subsystem: tex
+status: complete
+since: "99.9.9"
+categories:
+  - tex
+---
+
+# `Q-28-8` — Bibliography or Index Failed
+
+> The bibliography or index tool failed while building the PDF.
+
+## What this means
+
+The build runs a bibliography tool (`bibtex` or `biber`) or an index tool (`makeindex`) between engine runs, and that tool failed in a way that stops the build. The message shows an excerpt of the tool's log and names it.
+
+## Why this happens
+
+- A bibliography style (`.bst` file) is missing and could not be installed.
+- The index tool could not process the index file.
+
+## How to fix
+
+Open the log file the message names. For a missing style, install it or allow automatic installation with `latex-auto-install: true`. A bibliography tool that fails for another reason produces a warning, not this error.
+
+## Related errors
+
+- [`Q-28-6`](Q-28-6.qmd): the engine reported an error.
+- [`Q-28-7`](Q-28-7.qmd): a package could not be installed.

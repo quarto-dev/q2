@@ -307,7 +307,7 @@ mod tests {
             ..Default::default()
         };
         let doc = DocumentInfo::from_path("/project/ch1.qmd");
-        let format = Format::from_format_string("html").unwrap();
+        let format = Format::resolve("html", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
         ctx.resource_resolver = Some(ResourceResolverContext::website(

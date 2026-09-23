@@ -111,7 +111,8 @@ fn ref_paths(request: &PandocRequest) -> Vec<String> {
 fn native_request(doc_path: &Path, format_key: &str) -> PandocRequest {
     let runtime = Arc::new(NativeRuntime::new());
     let project = ProjectContext::discover(doc_path, runtime.as_ref()).unwrap();
-    let format = Format::from_format_string(format_key).unwrap();
+    let format =
+        Format::resolve(format_key, &quarto_core::early::EarlySettings::default()).unwrap();
     let rel = doc_path.strip_prefix(&project.dir).unwrap();
     let output_path = project
         .output_dir

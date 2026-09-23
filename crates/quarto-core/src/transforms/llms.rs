@@ -1581,7 +1581,7 @@ mod tests {
         let doc = DocumentInfo::from_path("/project/test.qmd");
         let binaries = BinaryDependencies::new();
 
-        let docx_format = Format::from_format_string("docx").unwrap();
+        let docx_format = Format::resolve("docx", &crate::early::EarlySettings::default()).unwrap();
         let docx_ctx = RenderContext::new(&project, &doc, &docx_format, &binaries);
         assert!(
             !llms_view_active(&meta, &docx_ctx),

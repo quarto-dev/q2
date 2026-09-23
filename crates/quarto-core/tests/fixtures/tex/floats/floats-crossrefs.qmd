@@ -1,0 +1,17 @@
+---
+title: Floats with crossrefs
+---
+
+![A figure caption](fig.png){#fig-one}
+
+| a | b |
+|---|---|
+| 1 | 2 |
+
+: A table caption {#tbl-one}
+
+```python
+print("a listing")
+```
+
+See @fig-one and @tbl-one.

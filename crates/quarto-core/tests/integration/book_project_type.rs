@@ -140,6 +140,39 @@ fn book_output_dir_is_book_not_site() {
     assert!(project_dir.join("_book").is_dir());
 }
 
+/// Plan 2.2: `latex` now parses as a format, so a whole-book render in it takes the same
+/// `Q-5-33` path as docx (decision D3, corrected); before, an unknown identifier passed the
+/// gate. (A chapter or a named file renders on its own: `unsupported_book_format` only judges
+/// the whole-book scope.)
+#[test]
+fn latex_whole_book_errors_q_5_33_like_docx() {
+    let temp = TempDir::new().unwrap();
+    let project_dir = canonical(temp.path());
+    write_book_fixture(&project_dir);
+
+    let runtime = runtime_arc();
+    let mut project = ProjectContext::discover(&project_dir, runtime.as_ref()).unwrap();
+    let options = RenderToFileOptions::default();
+    let project_type = project_type_for(&project);
+    let format = Format::resolve("latex", &quarto_core::early::EarlySettings::default()).unwrap();
+    let mut pipeline = ProjectPipeline::new(
+        &mut project,
+        project_type,
+        format,
+        "latex",
+        &options,
+        runtime,
+    );
+    match pollster::block_on(pipeline.run_with_book_support()) {
+        Ok(_) => panic!("book to latex must be rejected"),
+        Err(e) => {
+            let msg = format!("{e}");
+            assert!(msg.contains("Q-5-33"), "got: {msg}");
+            assert!(msg.contains("latex"), "got: {msg}");
+        }
+    }
+}
+
 /// Book to an unsupported format (docx) errors with Q-5-33 via the
 /// general `is_supported_format` mechanism — P3's docx/pptx
 /// diagnostic is one instance of this rule, not a special case.
@@ -157,7 +190,7 @@ fn unsupported_format_errors_q_5_33_and_still_shuts_down_once() {
 
     let options = RenderToFileOptions::default();
     let project_type = project_type_for(&project);
-    let format = Format::from_format_string("docx").unwrap();
+    let format = Format::resolve("docx", &quarto_core::early::EarlySettings::default()).unwrap();
     let mut pipeline = ProjectPipeline::new(
         &mut project,
         project_type,

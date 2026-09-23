@@ -28,6 +28,7 @@ pub mod share;
 pub mod smoke;
 pub mod staleness;
 pub mod static_mode;
+pub mod tex_pdf;
 pub mod typst_pdf;
 
 fn main() {}

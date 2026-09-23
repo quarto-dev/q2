@@ -83,12 +83,16 @@ struct Job {
 
 /// The formats whose output is text the harness can compare. `docx` and `epub` are zip files;
 /// `typst` is compared through the `.typ` the harness asks `keep-typ` for.
-const COMPARABLE: &[&str] = &["html", "gfm", "revealjs", "typst"];
+const COMPARABLE: &[&str] = &[
+    "html", "gfm", "revealjs", "typst", "latex", "pdf", "beamer", "context",
+];
 
 /// The formats the plan's own manifest may list: the text formats above plus the zip formats the
 /// harness opens (`opr_parity_zip`). A format outside this list is reported as not compared, never
 /// rendered and then misreported as "both routes failed".
-const EXTRACTABLE: &[&str] = &["html", "gfm", "revealjs", "typst", "docx", "pptx", "epub"];
+const EXTRACTABLE: &[&str] = &[
+    "html", "gfm", "revealjs", "typst", "latex", "pdf", "beamer", "context", "docx", "pptx", "epub",
+];
 
 fn plan_jobs() -> (Vec<Job>, Vec<String>) {
     let only = std::env::var("OPR_PARITY_ONLY").ok();

@@ -431,7 +431,7 @@ describe('classify_pandoc_completion', () => {
 
 describe('format table and resolver', () => {
   const formats = () =>
-    JSON.parse(wasm.get_pandoc_formats()).formats as { key: string; available: boolean; hidden: boolean }[];
+    JSON.parse(wasm.get_pandoc_formats()).formats as { key: string; available: boolean; hidden: boolean; native_only: boolean }[];
   const resolve = (path: string) =>
     JSON.parse(wasm.resolve_pandoc_formats(path)) as {
       success: boolean;
@@ -441,8 +441,10 @@ describe('format table and resolver', () => {
     };
 
   it('lists the downloadable formats in menu order', () => {
-    expect(formats().map((f) => f.key)).toEqual(['docx', 'odt', 'pptx', 'epub', 'typst', 'typst-pdf']);
-    expect(formats().every((f) => f.available)).toBe(true);
+    expect(formats().map((f) => f.key)).toEqual(['docx', 'odt', 'pptx', 'epub', 'typst', 'typst-pdf', 'latex-pdf']);
+    // Every row pandoc.wasm builds is available; `latex-pdf` is the native route's alone (plan 8.5a).
+    expect(formats().filter((f) => !f.available).map((f) => [f.key, f.native_only])).toEqual([['latex-pdf', true]]);
+    expect(formats().filter((f) => f.native_only).map((f) => f.key)).toEqual(['latex-pdf']);
     // `pdf` was hidden until host H8 wired the chain; nothing is hidden now.
     expect(formats().filter((f) => f.hidden)).toEqual([]);
   });
@@ -494,7 +496,7 @@ describe('format table and resolver', () => {
 
   it("a document's own format: pdf is neither (LaTeX; use format: typst)", () => {
     wasm.vfs_add_file('/d/pdf.qmd', '---\nformat: pdf\n---\n');
-    expect(resolve('/d/pdf.qmd').formats).toEqual([{ key: 'pdf', class: 'neither' }]);
+    expect(resolve('/d/pdf.qmd').formats).toEqual([{ key: 'latex-pdf', class: 'neither' }]);
   });
 
   it('a document cannot name the internal typst-pdf artifact key', () => {

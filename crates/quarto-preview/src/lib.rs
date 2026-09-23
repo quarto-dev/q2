@@ -30,6 +30,7 @@ pub mod capture_driver;
 pub mod config;
 pub mod deps;
 pub mod diagnostics;
+pub mod host_tex;
 pub mod import_route;
 pub mod join_frontend;
 pub mod pdf_preview;
@@ -42,6 +43,7 @@ pub mod share;
 pub mod static_mode;
 
 pub use render_flags::RenderFlags;
+pub use render_helper::DEFAULT_TEX_DEADLINE;
 
 #[cfg(test)]
 mod route_tests;
@@ -271,6 +273,10 @@ pub struct PreviewConfig {
     /// wins. `-M 'execute: {record-sources: ...}'` sets it; the default is
     /// [`RecordSources::preview_default`](quarto_core::record::RecordSources::preview_default).
     pub record_sources: quarto_core::record::RecordSources,
+    /// Budget for one whole TeX compile of a preview render (`QUARTO_PREVIEW_TEX_TIMEOUT`,
+    /// D33); `None` is no deadline. Stored with [`render_helper::set_tex_deadline`] before the
+    /// server binds.
+    pub tex_deadline: Option<std::time::Duration>,
     /// Resources-scoped `.html` files (project-root-relative) to carry
     /// into the VFS as text, so the preview iframe post-processor can
     /// inline embedded example decks via `srcdoc` (bd-kjrpya2d). The CLI
@@ -351,6 +357,12 @@ where
     // OPR-6: under `--share` the host's record source list is the ceiling for what a guest's
     // render request may read (`execute: record-sources` in the document or the request).
     render_helper::set_record_sources_ceiling(config.share.then(|| config.record_sources.clone()));
+    render_helper::set_tex_deadline(config.tex_deadline);
+    // Plan 8.4 (D34): the host's `-M` keys that choose executables, honored only from here.
+    host_tex::set_host_tex_policy(host_tex::HostTexPolicy::from_overlay(
+        config.render.metadata.as_ref(),
+        config.share,
+    ));
 
     // bd-kjrpya2d: resolve the project's `resources:` set to (output-relative
     // → disk path) so the artifact route can SERVE embedded-example decks +
@@ -820,6 +832,8 @@ pub fn extend_with_preview(
                 render_helper::BODY_LIMIT,
             )),
         )
+        // Plan 8.3: the progress snapshot of the TeX build for a path (polling, D35).
+        .route("/api/preview/status", get(pdf_preview::status_handler))
         // Plan 7 (P7-D1): document import for the embed; native pandoc runs the
         // reader. The body limit rises to the source cap on this route only.
         .route(
@@ -1488,6 +1502,7 @@ mod tests {
             engine_registry: None,
             engine_policy: EnginePolicy::Manual,
             record_sources: quarto_core::record::RecordSources::preview_default(),
+            tex_deadline: Some(crate::DEFAULT_TEX_DEADLINE),
             resource_html_files: Vec::new(),
             cache_dir: None,
             allow_edit,

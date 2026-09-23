@@ -564,3 +564,112 @@ fn capture_include_false_and_cache_hit_shapes() {
     assert_eq!(cached.options["cache"], serde_json::json!(3));
     assert!(!cached.pieces.is_empty());
 }
+
+// === Plan 9.4: the two copies of the `fig-pos` rule ===
+
+/// A one-chunk fixture, `pdf` target, for the `fig-pos` drift test.
+fn fig_pos_fixture(header_options: &str) -> Fixture {
+    Fixture {
+        name: "drift/fig_pos".into(),
+        group: "drift".into(),
+        ext: "qmd",
+        text: format!("---\nfig-format: pdf\n---\n\n```{{r}}\n{header_options}\nplot(1:3)\n```\n"),
+        formats: vec!["pdf".into()],
+        sibling_dir: None,
+        expect_abort: false,
+    }
+}
+
+/// Every `fig-pos='..'` attribute in `md`, in order.
+fn fig_pos_attrs(md: &str) -> Vec<String> {
+    md.split("fig-pos='")
+        .skip(1)
+        .filter_map(|rest| rest.split('\'').next())
+        .map(|v| format!("fig-pos='{v}'"))
+        .collect()
+}
+
+/// The `fig-pos` rule lives in the presenter (structured chunks) and in `hooks.R`
+/// (`knitr_plot_hook`, for chunks left on the finished-markdown path). The same chunk options
+/// must give the same `fig-pos` through both; the failure names the option that disagrees.
+#[test]
+fn fig_pos_agrees_between_the_structured_and_the_finished_markdown_routes() {
+    if !r_available() {
+        eprintln!("SKIP: R with knitr not available");
+        return;
+    }
+    for options in [
+        "",
+        "#| echo: false",
+        "#| fig.pos: htbp",
+        "#| fig-pos: h",
+        "#| layout-ncol: 1",
+        "#| fig-align: center",
+    ] {
+        let f = fig_pos_fixture(options);
+        // Structured: the engine's record, presented the way the product presents it.
+        let run = run_through_record(&f, "pdf").expect("run");
+        let Baseline::Candidate(structured) = run.candidate else {
+            panic!("`{options}`: no record for `pdf` ({:?})", run.candidate);
+        };
+        // Finished markdown: the same chunk kept off the structured route by `cache: 2`,
+        // whose live markdown is what `hooks.R` writes.
+        let cached = fig_pos_fixture(&format!("{options}\n#| cache: 2"));
+        let live = run_through_record(&cached, "pdf").expect("run");
+        assert_eq!(
+            fig_pos_attrs(&structured),
+            fig_pos_attrs(&live.markdown),
+            "fig-pos differs between the routes for chunk options `{options}`\n\
+             structured:\n{structured}\nfinished markdown:\n{}",
+            live.markdown
+        );
+    }
+}
+
+// === Plan 9.4: cache levels under a LaTeX target ===
+
+/// The same cached document rendered under `html`, then `pdf`, then each again: knitr keeps one
+/// cache directory per output format (OPR-7e), so each format runs the chunk once and then
+/// hits its own cache, and every run still yields an ordinary record cell. The chunk appends a
+/// line to `ran.log` each time it really runs, which counts the cache misses.
+#[test]
+fn a_cached_document_hits_one_cache_per_output_format() {
+    use quarto_core::engine::units::scan_units;
+    use quarto_core::engine::{ExecutionContext, ExecutionEngine, KnitrEngine};
+    use quarto_core::record::{AuthorTexts, fill_ids};
+
+    if !r_available() {
+        eprintln!("SKIP: R with knitr not available");
+        return;
+    }
+    let text = "```{r c1}\n#| cache: true\ncat(\"x\\n\", file = \"ran.log\", append = TRUE)\nplot(1:3)\n```\n";
+    let dir = tempfile::tempdir().unwrap();
+    let doc = dir.path().join("doc.qmd");
+    std::fs::write(&doc, text).unwrap();
+    let runs = |format: &str| -> usize {
+        let mut units = scan_units(text);
+        let texts = AuthorTexts::from_scanned(&units);
+        fill_ids(&mut units, &texts).unwrap();
+        let ctx = ExecutionContext::new(
+            dir.path().to_path_buf(),
+            dir.path().to_path_buf(),
+            doc.clone(),
+            format,
+        )
+        .with_owned_languages(vec!["r".to_string()])
+        .with_units(units)
+        .with_author_texts(texts)
+        .with_want_record(true)
+        .with_quiet(true);
+        let result = KnitrEngine::new().execute(text, &ctx).expect("execute");
+        assert!(
+            result.record.is_some(),
+            "{format}: a cached chunk still gives a record"
+        );
+        std::fs::read_to_string(dir.path().join("ran.log")).map_or(0, |s| s.lines().count())
+    };
+    assert_eq!(runs("html"), 1, "html: the first run is a miss");
+    assert_eq!(runs("pdf"), 2, "pdf: its own cache, so a miss");
+    assert_eq!(runs("html"), 2, "html again: a hit");
+    assert_eq!(runs("pdf"), 2, "pdf again: a hit");
+}

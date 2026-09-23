@@ -1,0 +1,12 @@
+---
+title: Margin footnote
+reference-location: margin
+---
+
+Text with a note.[^1]
+
+[^1]: MARGIN_NOTE_TEXT
+
+::: {.column-margin}
+MARGIN_DIV_TEXT
+:::

@@ -1,0 +1,25 @@
+---
+title: Image attributes
+format: latex
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\includegraphics\[width=0\.5\\linewidth,height=\\textheight,keepaspectratio,alt=\{Alt text\}\]\{img/elephant\.jpg\}'
+          - '\\caption\{\\label\{fig-sized\}Sized figure\}'
+          - '\\includegraphics\[width=3in,height=2in\]\{img/elephant\.jpg\}'
+          - '\\includegraphics\[width=0\.4\\linewidth,height=\\textheight,keepaspectratio\]'
+          - '\\includegraphics\[width=1cm,height=\\textheight,keepaspectratio\]\{img/elephant\.jpg\}'
+          - '\\begin\{figure\}\[H\]'
+        -
+          - '\\pandocbounded\{\\includegraphics\[width'
+---
+
+![Sized figure](img/elephant.jpg){#fig-sized width=50% fig-alt="Alt text"}
+
+![Fixed width](img/elephant.jpg){width=3in height=2in}
+
+![Left aligned](img/elephant.jpg){fig-align=left width=40%}
+
+Inline image ![](img/elephant.jpg){width=1cm} in text.

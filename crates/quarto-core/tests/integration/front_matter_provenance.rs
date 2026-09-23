@@ -42,7 +42,8 @@ fn merged_front_matter_root_file_ids_identify_the_documents_own_keys() {
 
     let runtime: Arc<dyn SystemRuntime> = Arc::new(NativeRuntime::new());
     let project = ProjectContext::discover(&root, runtime.as_ref()).unwrap();
-    let format = Format::from_format_string("acme-html").unwrap();
+    let format =
+        Format::resolve("acme-html", &quarto_core::early::EarlySettings::default()).unwrap();
     let source = std::fs::read(&doc).unwrap();
     let (meta, ctx) = pollster::block_on(merge_document_metadata(
         runtime.clone(),

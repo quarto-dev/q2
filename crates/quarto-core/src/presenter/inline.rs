@@ -39,6 +39,10 @@ pub struct InlineTarget {
     pub to_html: bool,
     pub to_latex: bool,
     pub to_markdown: bool,
+    /// The target is ConTeXt (plan 9.2): not one of Q1's three flags. It takes the TeX
+    /// display-data ranking, and the TeX writers of the cell path, but none of the LaTeX-only
+    /// rules (`fig-pos`).
+    pub to_context: bool,
 }
 
 impl InlineTarget {
@@ -61,7 +65,6 @@ impl InlineTarget {
             "epub3",
             "dashboard",
         ];
-        const LATEX: &[&str] = &["pdf", "latex", "beamer"];
         const MARKDOWN: &[&str] = &[
             "markdown",
             "gfm",
@@ -74,9 +77,16 @@ impl InlineTarget {
         ];
         Self {
             to_html: HTML.contains(&base),
-            to_latex: LATEX.contains(&base),
+            to_latex: crate::tex_output_class::is_latex_class(format),
             to_markdown: MARKDOWN.contains(&base),
+            to_context: crate::tex_output_class::classify(format)
+                == Some(crate::tex_output_class::TexOutputClass::Context),
         }
+    }
+
+    /// A TeX target of either class (`pdf`, `latex`, `beamer`, `context`).
+    pub fn is_tex(&self) -> bool {
+        self.to_latex || self.to_context
     }
 }
 
@@ -108,8 +118,11 @@ pub fn display_data_mime_type(bundle: &MimeBundle, target: InlineTarget) -> Opti
             0..0,
             [WIDGET_STATE, WIDGET_VIEW, APPLICATION_JAVASCRIPT, TEXT_HTML],
         );
-    } else if target.to_latex {
-        priority.extend([TEXT_LATEX, APPLICATION_PDF]);
+    } else if target.is_tex() {
+        // Quarto 1: `displayPriority.unshift(kTextLatex, kApplicationPdf)`, so both lead.
+        // ConTeXt takes the same order (plan 9.2): its writer reads `tex` raw blocks and PDF
+        // images.
+        priority.splice(0..0, [TEXT_LATEX, APPLICATION_PDF]);
     } else if target.to_markdown {
         priority.push(TEXT_HTML);
     }
@@ -294,16 +307,19 @@ mod tests {
         to_html: true,
         to_latex: false,
         to_markdown: false,
+        to_context: false,
     };
     const LATEX: InlineTarget = InlineTarget {
         to_html: false,
         to_latex: true,
         to_markdown: false,
+        to_context: false,
     };
     const OTHER: InlineTarget = InlineTarget {
         to_html: false,
         to_latex: false,
         to_markdown: false,
+        to_context: false,
     };
 
     fn bundle(pairs: &[(&str, Value)]) -> MimeBundle {
@@ -331,6 +347,7 @@ mod tests {
                 to_html: flag("toHtml"),
                 to_latex: flag("toLatex"),
                 to_markdown: flag("toMarkdown"),
+                ..InlineTarget::default()
             };
             let data: MimeBundle = case["data"]
                 .as_object()
@@ -358,6 +375,59 @@ mod tests {
                 "input: {input}"
             );
         }
+    }
+
+    /// Plan 9.2: Quarto 1 does `displayPriority.unshift(kTextLatex, kApplicationPdf)`, so for a
+    /// LaTeX target both lead the list. The whole order is pinned, not only the first two.
+    #[test]
+    fn latex_target_ranks_latex_then_pdf_then_the_usual_order() {
+        let mut data = bundle(&[
+            ("text/latex", json!("l")),
+            ("application/pdf", json!("p")),
+            ("text/markdown", json!("m")),
+            ("image/svg+xml", json!("s")),
+            ("image/png", json!("n")),
+            ("image/jpeg", json!("j")),
+            ("text/plain", json!("x")),
+        ]);
+        let mut order = Vec::new();
+        while let Some(mime) = display_data_mime_type(&data, LATEX) {
+            order.push(mime);
+            data.remove(mime);
+        }
+        assert_eq!(
+            order,
+            [
+                "text/latex",
+                "application/pdf",
+                "text/markdown",
+                "image/svg+xml",
+                "image/png",
+                "image/jpeg",
+                "text/plain"
+            ]
+        );
+    }
+
+    /// ConTeXt takes the same TeX ranking (its writer reads `tex` and PDF images), though it is
+    /// not one of Quarto 1's three flags.
+    #[test]
+    fn context_target_ranks_like_latex() {
+        let context = InlineTarget::from_format("context");
+        assert!(context.to_context && !context.to_latex);
+        let data = bundle(&[
+            ("text/latex", json!("l")),
+            ("text/markdown", json!("m")),
+            ("image/png", json!("n")),
+        ]);
+        assert_eq!(display_data_mime_type(&data, context), Some("text/latex"));
+        let pdf = bundle(&[("application/pdf", json!("p")), ("image/png", json!("n"))]);
+        assert_eq!(
+            display_data_mime_type(&pdf, context),
+            Some("application/pdf")
+        );
+        assert!(!InlineTarget::from_format("pdf").to_context);
+        assert!(!InlineTarget::from_format("html").is_tex());
     }
 
     #[test]

@@ -57,7 +57,11 @@ fn render_preview(content: &[u8]) -> serde_json::Value {
         ..Default::default()
     };
     let doc = DocumentInfo::from_path("/project/test.qmd");
-    let format = Format::from_format_string("q2-dashboard").expect("pseudo-format");
+    let format = Format::resolve(
+        "q2-dashboard",
+        &quarto_core::early::EarlySettings::default(),
+    )
+    .expect("pseudo-format");
     let binaries = BinaryDependencies::new();
     let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
     let temp = TempDir::new().unwrap();

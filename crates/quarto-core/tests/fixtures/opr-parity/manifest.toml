@@ -18,7 +18,7 @@ name = "julia/fig-subcap"
 dir = "julia/fig-subcap"
 file = "doc.qmd"
 requires = ["julia", "plots"]
-formats = ["html", "typst", "revealjs"]
+formats = ["html", "typst", "revealjs", "latex", "pdf", "beamer", "context"]
 note = "a fig-subcap group with layout-ncol 2 plus references to the group and each member (OPR-7j: the presenter writes the group caption and panel ids; only interleaving differs)"
 
 [[document]]
@@ -66,7 +66,7 @@ name = "julia/records-error"
 dir = "julia/records-error"
 file = "doc.qmd"
 requires = ["julia"]
-formats = ["html"]
+formats = ["html", "latex", "pdf", "beamer", "context"]
 note = "from records-export/julia-error.qmd, with record: true removed; error: true"
 
 [[document]]
@@ -350,3 +350,35 @@ file = "doc.qmd"
 requires = ["julia"]
 formats = ["epub"]
 note = "OPR-9e: the hand-run document (println, labeled figure, labeled table, bare expression, fig-subcap group) to epub with the group cell echoed: the interleaving case (a pinned entry, since epub has no div.cell); the other classes set echo false on that cell"
+
+[[document]]
+name = "julia/targets-latex"
+dir = "julia/targets"
+file = "doc.qmd"
+requires = ["julia"]
+formats = ["latex"]
+note = "plan 9.8: the hand-run document (println, labeled figure, labeled table, bare expression, fig-subcap group) to latex; needs no Plots (text, compared through the .tex)"
+
+[[document]]
+name = "julia/targets-pdf"
+dir = "julia/targets"
+file = "doc.qmd"
+requires = ["julia"]
+formats = ["pdf"]
+note = "plan 9.8: the hand-run document (println, labeled figure, labeled table, bare expression, fig-subcap group) to pdf (output-ext: tex, so the build stops at the .tex and needs no TeX engine); needs no Plots (text, compared through the .tex)"
+
+[[document]]
+name = "julia/targets-beamer"
+dir = "julia/targets"
+file = "doc.qmd"
+requires = ["julia"]
+formats = ["beamer"]
+note = "plan 9.8: the hand-run document (println, labeled figure, labeled table, bare expression, fig-subcap group) to beamer; needs no Plots (text, compared through the .tex)"
+
+[[document]]
+name = "julia/targets-context"
+dir = "julia/targets"
+file = "doc.qmd"
+requires = ["julia"]
+formats = ["context"]
+note = "plan 9.8: the hand-run document (println, labeled figure, labeled table, bare expression, fig-subcap group) to context; needs no Plots (text, compared through the .tex)"

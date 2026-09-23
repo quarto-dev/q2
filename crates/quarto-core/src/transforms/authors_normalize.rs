@@ -1118,7 +1118,7 @@ mod tests {
         fn run(meta: ConfigValue, format: &str) -> ConfigValue {
             let project = project();
             let doc = DocumentInfo::from_path("/project/doc.qmd");
-            let format = Format::from_format_string(format).unwrap();
+            let format = Format::resolve(format, &crate::early::EarlySettings::default()).unwrap();
             let binaries = BinaryDependencies::new();
             let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
             let mut ast = Pandoc {
@@ -1148,6 +1148,26 @@ mod tests {
                 meta.get("author").and_then(|v| v.as_plain_text()),
                 Some("Norah Jones".to_string())
             );
+        }
+
+        /// Plan 3.2: `latex` is pandoc-hybrid, so `authors.lua` backfills the raw-shadowing keys
+        /// and the transform must not pre-write them, as for typst.
+        #[test]
+        fn latex_target_leaves_raw_authors_key_untouched() {
+            let meta = run(map(vec![("author", s("Norah Jones"))]), "latex");
+            assert!(meta.get("authors").is_none());
+            assert!(meta.get("affiliations").is_none());
+            assert!(meta.get("by-author").is_some());
+        }
+
+        /// Plan 6.5a: admitting `pdf` flips this reader for it. `pdf` runs the same vendored
+        /// `authors.lua` as `latex`, so the transform leaves the raw-shadowing keys to it.
+        #[test]
+        fn pdf_target_leaves_raw_authors_key_untouched() {
+            let meta = run(map(vec![("author", s("Norah Jones"))]), "pdf");
+            assert!(meta.get("authors").is_none());
+            assert!(meta.get("affiliations").is_none());
+            assert!(meta.get("by-author").is_some());
         }
 
         #[test]

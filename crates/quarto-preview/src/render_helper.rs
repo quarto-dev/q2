@@ -3,10 +3,12 @@
 //! ([`crate::render_download`]) (epic E1, Plan 9).
 //!
 //! One blocking function, [`render_blocking`], does what both routes need:
-//! a request directory under the discovered project (Plan 6), the editor's
+//! a request directory under the discovered project (Plan 6; none for the
+//! TeX family, which renders in place, plan 8.1), the editor's
 //! text as the source, server-resolved captures spliced in place of running
-//! kernels, the client's attribution payload, the typst target, child
-//! cancellation and a deadline (Plan 1), scope resolution (Plan 3), and
+//! kernels, the client's attribution payload, the typst or TeX PDF target, child
+//! cancellation and a deadline (Plan 1; the whole-compile TeX budget,
+//! [`set_tex_deadline`]), scope resolution (Plan 3), and
 //! structured diagnostics and stats. The routes only decode requests and
 //! encode [`RenderOutcome`]s.
 //!
@@ -37,7 +39,9 @@ use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use quarto_core::book_download::{BookDownloadFailure, BookDownloadParams, render_book_download};
 use quarto_core::engine::ExecutionPolicy;
 use quarto_core::format::Format;
-use quarto_core::format_resolution::{book_scope_in_json, resolve_render_scope};
+use quarto_core::format_resolution::{
+    ScopeRequest, book_scope_in_json, resolve_document_format, resolve_render_scope,
+};
 use quarto_core::overlay_runtime::RenderOverlay;
 use quarto_core::pandoc_request::captures::CapturePayload;
 use quarto_core::pandoc_request::formats::TYPST_PDF_KEY;
@@ -46,9 +50,10 @@ use quarto_core::project::ProjectContext;
 use quarto_core::project::book::{ResolvedBookScope, format_consolidates_book, resolve_book_scope};
 use quarto_core::project::orchestrator::RenderMode;
 use quarto_core::render_to_file::{
-    RenderToFileOptions, RenderToFileResult, TypstTarget, render_document_to_file,
+    RenderToFileOptions, RenderToFileResult, RequestedArtifact, render_document_to_file,
 };
 use quarto_core::stage::Cancellation;
+use quarto_core::tex_dispatch::{LATEX_PDF_KEY, is_tex_family};
 use quarto_core::{BookScope, QuartoError};
 use quarto_error_reporting::{
     DiagnosticKind, DiagnosticMessage, JsonDiagnostic, diagnostic_to_json,
@@ -162,7 +167,7 @@ pub enum RenderOutcome {
 pub struct RenderJob {
     /// Absolute path of the document (hub root joined with the index path).
     pub abs_path: PathBuf,
-    /// The format key: a `PANDOC_FORMATS` key (`docx`, `typst`, `typst-pdf`, ...).
+    /// The format key: a `PANDOC_FORMATS` key (`docx`, `typst`, `typst-pdf`, ...) or `latex-pdf`.
     pub format_key: String,
     /// The editor's text; the disk copy is rendered when `None`.
     pub content: Option<String>,
@@ -178,6 +183,9 @@ pub struct RenderJob {
     /// The canonical hub root the sidecar keys are relative to.
     pub hub_root: PathBuf,
     pub cancellation: Cancellation,
+    /// The per-path slot key (`body.path`, the key `pdf_preview::acquire` uses); `None` for a
+    /// route that has no slot. Plan 8.3's progress observer reads it.
+    pub slot_key: Option<String>,
 }
 
 /// The render entry points of `quarto-core`, behind a seam.
@@ -262,6 +270,22 @@ fn record_sources_ceiling() -> Option<quarto_core::record::RecordSources> {
         .clone()
 }
 
+/// Default budget for one whole TeX compile in a preview (`QUARTO_PREVIEW_TEX_TIMEOUT`, D33).
+pub const DEFAULT_TEX_DEADLINE: Duration = Duration::from_secs(600);
+
+/// The whole-compile TeX budget of the session; `None` is no deadline. Session state like
+/// [`RECORD_SOURCES_CEILING`]: [`crate::run`] sets it once, before the server binds.
+static TEX_DEADLINE: RwLock<Option<Duration>> = RwLock::new(Some(DEFAULT_TEX_DEADLINE));
+
+/// Set the whole-compile TeX budget (`None` for no deadline).
+pub fn set_tex_deadline(deadline: Option<Duration>) {
+    *TEX_DEADLINE.write().unwrap_or_else(|e| e.into_inner()) = deadline;
+}
+
+fn tex_deadline() -> Option<Duration> {
+    *TEX_DEADLINE.read().unwrap_or_else(|e| e.into_inner())
+}
+
 static RENDER_SEAM: RwLock<Option<Arc<dyn RenderSeam>>> = RwLock::new(None);
 
 fn render_seam() -> Arc<dyn RenderSeam> {
@@ -283,7 +307,7 @@ pub struct BookDownloadRequest {
     pub path: PathBuf,
     pub content: Option<String>,
     pub format: String,
-    pub typst_target: Option<TypstTarget>,
+    pub requested_artifact: Option<RequestedArtifact>,
     pub request_dir: PathBuf,
     pub hub_root: PathBuf,
     /// Every sidecar entry of the hub, keyed by hub-root-relative path.
@@ -322,18 +346,22 @@ struct NativeBookDownload;
 
 impl BookDownload for NativeBookDownload {
     fn render(&self, req: BookDownloadRequest) -> Result<BookDownloadOutput, BookDownloadError> {
-        let format = Format::from_format_string(render_format_and_target(&req.format).0)
-            .map_err(|e| BookDownloadError::Failed(RenderFailed::message(e)))?;
+        let format = Format::resolve(
+            render_format_and_target(&req.format).0,
+            &quarto_core::early::EarlySettings::default(),
+        )
+        .map_err(|e| BookDownloadError::Failed(RenderFailed::message(e.to_string())))?;
         let result = render_book_download(BookDownloadParams {
             path: &req.path,
             content: req.content,
             format: &format,
-            typst_target: req.typst_target,
+            requested_artifact: req.requested_artifact,
             request_dir: &req.request_dir,
             hub_root: &req.hub_root,
             captures: &req.captures,
             cancellation: req.cancellation,
             child_deadline: Some(CHILD_DEADLINE),
+            tex_deadline: None,
             metadata: req.metadata,
             // The server's runtime, so a whole-book download resolves the
             // session's `--profile` like the single-page routes (F8-D6).
@@ -422,21 +450,25 @@ pub async fn resolve_all_captures(ctx: &SharedContext) -> HashMap<String, Captur
 /// request. The same value (through `book_scope_in_json`) drives the resolver.
 pub fn may_render_book(format_key: &str, metadata: Option<&serde_json::Value>) -> bool {
     let (base_key, _) = render_format_and_target(format_key);
-    let consolidates =
-        Format::from_format_string(base_key).is_ok_and(|f| format_consolidates_book(&f));
+    let consolidates = Format::resolve(base_key, &quarto_core::early::EarlySettings::default())
+        .is_ok_and(|f| format_consolidates_book(&f));
     let explicit_chapter = metadata
         .and_then(|m| book_scope_in_json(m).ok().flatten())
         .is_some_and(|scope| scope == BookScope::Chapter);
     consolidates && !explicit_chapter
 }
 
-/// Split a table key into the render format and the typst target (E8): the
-/// `typst-pdf` key is `typst` compiled to a PDF, the `typst` key is the source.
-pub fn render_format_and_target(format_key: &str) -> (&str, Option<TypstTarget>) {
-    if format_key == TYPST_PDF_KEY {
-        ("typst", Some(TypstTarget::Pdf))
+/// Split a table key into the render format and the requested artifact (E8): the
+/// `typst-pdf` key is `typst` compiled to a PDF, the `typst` key is the source. The
+/// `latex-pdf` key is the TeX family's PDF; its format here is the default `pdf` one, and
+/// [`render_blocking`] swaps in the document's own TeX format (`beamer`) from its selection.
+pub fn render_format_and_target(format_key: &str) -> (&str, Option<RequestedArtifact>) {
+    if format_key == LATEX_PDF_KEY {
+        ("pdf", Some(RequestedArtifact::Pdf))
+    } else if format_key == TYPST_PDF_KEY {
+        ("typst", Some(RequestedArtifact::Pdf))
     } else if format_key == "typst" {
-        ("typst", Some(TypstTarget::Source))
+        ("typst", Some(RequestedArtifact::Source))
     } else {
         (format_key, None)
     }
@@ -461,6 +493,88 @@ fn failure_from(error: QuartoError) -> RenderFailed {
     }
 }
 
+/// The runtime a render of `abs_path` runs under: the native runtime wrapped in the request's
+/// overlay (the editor's text stands in for the file, keyed by its canonical path, and the
+/// request's `metadata` is the runtime layer, F4-D1, D4), with the canonical path.
+fn overlay_runtime(
+    abs_path: &Path,
+    content: Option<&str>,
+    metadata: Option<&serde_json::Value>,
+) -> (Arc<dyn SystemRuntime>, PathBuf) {
+    let native: Arc<dyn SystemRuntime> = Arc::new(crate::render_flags::native_runtime());
+    let active = native
+        .canonicalize(abs_path)
+        .unwrap_or_else(|_| abs_path.to_path_buf());
+    let overlay = Arc::new(RenderOverlay {
+        files: content
+            .iter()
+            .map(|text| (active.clone(), text.as_bytes().to_vec()))
+            .collect(),
+        metadata: metadata.cloned(),
+    });
+    (overlay.apply(native), active)
+}
+
+/// The TeX-family format the document's own selection names, as the format to render for the
+/// `latex-pdf` key: `pdf`, `beamer` or `context`; `latex` builds no PDF, so it renders as `pdf`.
+/// `None` when the selection is not a TeX-family format.
+fn tex_render_format(
+    project: &ProjectContext,
+    active: &Path,
+    content: Option<&str>,
+    runtime: &dyn SystemRuntime,
+) -> Option<&'static str> {
+    use quarto_core::format::FormatIdentifier as Id;
+    let selection = resolve_document_format(
+        project,
+        active,
+        content,
+        &ScopeRequest::chapter(),
+        None,
+        runtime,
+    );
+    let format = Format::resolve(
+        &selection.key,
+        &quarto_core::early::EarlySettings::default(),
+    )
+    .ok()?;
+    match format.identifier {
+        Id::Pdf | Id::Latex => Some("pdf"),
+        Id::Beamer => Some("beamer"),
+        Id::Context => Some("context"),
+        _ => None,
+    }
+}
+
+/// The artifact key `/api/preview/pdf` renders for a document, from its resolved selection
+/// (D32): the TeX family gives `latex-pdf`, anything else the typst PDF (what the route has
+/// always rendered). Reads the front matter only.
+pub fn pdf_route_key(
+    abs_path: &Path,
+    content: Option<&str>,
+    metadata: Option<&serde_json::Value>,
+) -> &'static str {
+    let (runtime, active) = overlay_runtime(abs_path, content, metadata);
+    let Ok(project) = ProjectContext::discover(abs_path, runtime.as_ref()) else {
+        return TYPST_PDF_KEY;
+    };
+    let selection = resolve_document_format(
+        &project,
+        &active,
+        content,
+        &ScopeRequest::chapter(),
+        None,
+        runtime.as_ref(),
+    );
+    match Format::resolve(
+        &selection.key,
+        &quarto_core::early::EarlySettings::default(),
+    ) {
+        Ok(f) if is_tex_family(f.identifier) => LATEX_PDF_KEY,
+        _ => TYPST_PDF_KEY,
+    }
+}
+
 /// The blocking half of both routes. Everything that touches the project
 /// directory happens here, and the request directory is removed (its guard
 /// drops) only after the output bytes are read.
@@ -473,29 +587,46 @@ pub fn render_blocking(job: RenderJob) -> RenderOutcome {
     // The request's `metadata` is the overlay's runtime metadata and the
     // editor's text stands in for the file, keyed by its canonical path, so
     // the resolver reads the same front matter the render does (F4-D4).
-    let native: Arc<dyn SystemRuntime> = Arc::new(crate::render_flags::native_runtime());
-    let active = native
-        .canonicalize(&job.abs_path)
-        .unwrap_or_else(|_| job.abs_path.clone());
-    let overlay = Arc::new(RenderOverlay {
-        files: job
-            .content
-            .iter()
-            .map(|text| (active.clone(), text.clone().into_bytes()))
-            .collect(),
-        metadata: job.metadata.clone(),
-    });
-    let runtime: Arc<dyn SystemRuntime> = overlay.apply(native);
-    let (base_key, typst_target) = render_format_and_target(&job.format_key);
-    let format = match Format::from_format_string(base_key) {
-        Ok(f) => f,
-        Err(e) => return RenderOutcome::Failed(RenderFailed::message(e)),
+    // Plan 8.4 (D34): the keys that choose executables come from the host's `-M` only. A guest
+    // can forge the request's metadata, so those keys are stripped from it and the server's own
+    // capture is set on top.
+    let host_tex = crate::host_tex::host_tex_policy();
+    let job_metadata = host_tex.apply(job.metadata.clone());
+    let (runtime, active) =
+        overlay_runtime(&job.abs_path, job.content.as_deref(), job_metadata.as_ref());
+    let is_tex = job.format_key == LATEX_PDF_KEY;
+    // A TeX preview renders in place, as `q2 render` does (D33, D44): no request directory.
+    let guard = if is_tex {
+        None
+    } else {
+        match PreviewOutDir::create(&job.abs_path, runtime.as_ref()) {
+            Ok(g) => Some(g),
+            Err(e) => return RenderOutcome::Failed(RenderFailed::message(e.to_string())),
+        }
     };
-    let guard = match PreviewOutDir::create(&job.abs_path, runtime.as_ref()) {
-        Ok(g) => g,
+    let discovered;
+    let project: &ProjectContext = match &guard {
+        Some(g) => g.project(),
+        None => {
+            discovered = match ProjectContext::discover(&job.abs_path, runtime.as_ref()) {
+                Ok(p) => p,
+                Err(e) => return RenderOutcome::Failed(failure_from(e)),
+            };
+            &discovered
+        }
+    };
+    let (default_key, requested_artifact) = render_format_and_target(&job.format_key);
+    let base_key: &str = if is_tex {
+        tex_render_format(project, &active, job.content.as_deref(), runtime.as_ref())
+            .unwrap_or(default_key)
+    } else {
+        default_key
+    };
+    let format = match Format::resolve(base_key, &quarto_core::early::EarlySettings::default()) {
+        Ok(f) => f,
         Err(e) => return RenderOutcome::Failed(RenderFailed::message(e.to_string())),
     };
-    let project = guard.project();
+    let out_dir = guard.as_ref().map(|g| g.path().to_path_buf());
 
     let request = resolve_render_scope(
         project,
@@ -509,14 +640,23 @@ pub fn render_blocking(job: RenderJob) -> RenderOutcome {
     };
 
     let options = RenderToFileOptions {
-        output_dir: Some(guard.path().to_path_buf()),
+        output_dir: out_dir.clone(),
         quiet: true,
         execution_policy: ExecutionPolicy::None,
         source_override: job.content.clone().map(String::into_bytes),
         cancellation: Some(job.cancellation.clone()),
         child_deadline: Some(CHILD_DEADLINE),
-        capture_materialize_dir: Some(guard.path().to_path_buf()),
-        typst_target,
+        tex_deadline: tex_deadline(),
+        tex_preview: is_tex,
+        tex_policy: host_tex.tex_policy(),
+        // Plan 8.3: the compile reports into this path's slot, for the status endpoint.
+        tex_progress: job.slot_key.clone().filter(|_| is_tex).map(|key| {
+            quarto_core::stage::stages::TexProgressSink::new(move |p| {
+                crate::pdf_preview::report_progress(&key, p)
+            })
+        }),
+        capture_materialize_dir: out_dir.clone(),
+        requested_artifact,
         captures: job.captures.clone(),
         record_sources: quarto_core::record::RenderRecordSources {
             command: quarto_core::record::CommandSources::RENDER,
@@ -531,19 +671,33 @@ pub fn render_blocking(job: RenderJob) -> RenderOutcome {
 
     let seam = render_seam();
     let mut notices = json_all(&resolution.diagnostics, &SourceContext::new());
+    if is_tex && host_tex.shared {
+        let ignored = crate::host_tex::ignored_value_notices(
+            project,
+            &active,
+            job.content.as_deref(),
+            runtime.as_ref(),
+        );
+        notices.extend(json_all(&ignored, &SourceContext::new()));
+    }
     let mut book_chapters = resolution.membership.map(|m| m.chapters);
     let (file, unexecuted_cells, mut diagnostics) = match resolution.scope {
         ResolvedBookScope::Book => {
+            let Some(request_dir) = out_dir.clone() else {
+                return RenderOutcome::Failed(RenderFailed::message(
+                    "a TeX document is never rendered as a whole book",
+                ));
+            };
             let request = BookDownloadRequest {
                 path: active.clone(),
                 content: job.content,
                 format: job.format_key.clone(),
-                typst_target,
-                request_dir: guard.path().to_path_buf(),
+                requested_artifact,
+                request_dir,
                 hub_root: job.hub_root.clone(),
                 captures: job.all_captures,
                 cancellation: job.cancellation.clone(),
-                metadata: job.metadata.clone(),
+                metadata: job_metadata.clone(),
             };
             match book_download().render(request) {
                 Ok(out) => {

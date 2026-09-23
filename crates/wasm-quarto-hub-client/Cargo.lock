@@ -4418,6 +4418,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "time",
+ "tinytex",
  "tokio",
  "tokio-util",
  "tracing",
@@ -6244,6 +6245,16 @@ dependencies = [
  "displaydoc",
  "serde_core",
  "zerovec 0.11.8",
+]
+
+[[package]]
+name = "tinytex"
+version = "0.0.0"
+source = "git+https://github.com/posit-dev/tinytex-rs?tag=v0.1.0#bd1332bb25ef01af68f69df2db42e044a3b3f094"
+dependencies = [
+ "regex",
+ "serde",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

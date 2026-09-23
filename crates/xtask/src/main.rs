@@ -57,6 +57,7 @@ mod render_corpus_diff;
 mod stage_doc_examples;
 mod switch_task;
 mod test;
+mod tex_tools;
 mod tree_sitter;
 mod treesitter_crlf;
 mod ts_packages;

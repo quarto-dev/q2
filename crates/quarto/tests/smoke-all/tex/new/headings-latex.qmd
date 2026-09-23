@@ -1,0 +1,48 @@
+---
+title: Headings and breaks
+format: latex
+number-sections: false
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\section\{Level one\}\\label\{sec-one\}'
+          - '\\subsection\{Level two\}'
+          - '\\subsubsection\{Level three\}'
+          - '\\paragraph\{Level four\}'
+          - '\\section\*\{Unnumbered\}\\label\{unnumbered\}\s+\\addcontentsline\{toc\}\{section\}\{Unnumbered\}'
+          - '\\newpage\{\}'
+          - 'Raw: \\textbf\{RAW_INLINE\}'
+          - '^\\RAWBLOCK_MARK'
+          - 'LATEX\\_ONLY\\_TEXT'
+        -
+          - 'LATEX\\_HIDDEN\\_TEXT'
+          - '\{\{<'
+---
+
+# Level one {#sec-one}
+
+## Level two
+
+### Level three
+
+#### Level four
+
+# Unnumbered {.unnumbered}
+
+{{< pagebreak >}}
+
+Raw: `\textbf{RAW_INLINE}`{=latex}
+
+```{=latex}
+\RAWBLOCK_MARK
+```
+
+::: {.content-visible when-format="latex"}
+LATEX_ONLY_TEXT
+:::
+
+::: {.content-hidden when-format="latex"}
+LATEX_HIDDEN_TEXT
+:::
