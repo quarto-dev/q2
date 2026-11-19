@@ -23,6 +23,7 @@
 //! 11. Run shared workspace-package tests (@quarto/preview-renderer +
 //!     @quarto/preview-runtime, both unit and integration)
 //! 12. Run hub MCP package tests (quarto-automerge-schema, quarto-git-epochs,
+//!     quarto-share-url, the quarto-hub-vscode extension (typecheck, build, tests),
 //!     quarto-sync-client + quarto-hub-mcp, including the q2-mcp bundle smoke test)
 //! 13. Build q2-preview-spa placeholder
 //! 14. q2-preview-spa Playwright E2E (only when --e2e is set)
@@ -808,10 +809,12 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
     let sync_client_dir = project_root.join("ts-packages/quarto-sync-client");
     let hub_mcp_dir = project_root.join("ts-packages/quarto-hub-mcp");
     let git_epochs_dir = project_root.join("ts-packages/quarto-git-epochs");
+    let share_url_dir = project_root.join("ts-packages/quarto-share-url");
     let have_hub_mcp = schema_dir.join("package.json").is_file()
         && sync_client_dir.join("package.json").is_file()
         && hub_mcp_dir.join("package.json").is_file()
-        && git_epochs_dir.join("package.json").is_file();
+        && git_epochs_dir.join("package.json").is_file()
+        && share_url_dir.join("package.json").is_file();
     if !config.skip_hub_mcp_tests && have_hub_mcp {
         println!(
             "\n━━━ Step 12/{}: Running hub MCP package tests ━━━\n",
@@ -820,6 +823,7 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
         for (dir, what) in [
             (&schema_dir, "quarto-automerge-schema build"),
             (&git_epochs_dir, "quarto-git-epochs build"),
+            (&share_url_dir, "quarto-share-url build"),
             (&sync_client_dir, "quarto-sync-client build"),
             (&hub_mcp_dir, "quarto-hub-mcp build"),
         ] {
@@ -850,6 +854,13 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
         run_command(
             "npm",
             &["test"],
+            &share_url_dir,
+            None,
+            "quarto-share-url tests failed",
+        )?;
+        run_command(
+            "npm",
+            &["test"],
             &sync_client_dir,
             None,
             "quarto-sync-client tests failed",
@@ -861,6 +872,29 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
             None,
             "quarto-hub-mcp tests failed",
         )?;
+        // The VS Code extension (git-epochs GE-8) is not under ts-packages/*,
+        // so step 6 does not build it; mirror its ts-test-suite.yml step here.
+        if project_root
+            .join("vscode-sync-experiment/package.json")
+            .is_file()
+        {
+            for (args, what) in [
+                (
+                    ["run", "typecheck", "-w", "quarto-hub-vscode"],
+                    "quarto-hub-vscode typecheck failed",
+                ),
+                (
+                    ["run", "build", "-w", "quarto-hub-vscode"],
+                    "quarto-hub-vscode build failed",
+                ),
+                (
+                    ["run", "test", "-w", "quarto-hub-vscode"],
+                    "quarto-hub-vscode tests failed",
+                ),
+            ] {
+                run_command("npm", &args, &project_root, None, what)?;
+            }
+        }
         println!("✓ hub MCP package tests complete");
     } else if !have_hub_mcp {
         println!(
