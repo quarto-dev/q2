@@ -35,4 +35,13 @@ describe('build hygiene (HY-3)', () => {
       /^node -e "import\('node:fs'\)\.then\(fs => fs\.rmSync\('dist', \{ recursive: true, force: true \}\)\)" && /,
     );
   });
+
+  it('no script calls the shell `rm`, which cmd.exe does not have (GE-16a B5)', () => {
+    const pkg = JSON.parse(readFileSync(join(pkgRoot, 'package.json'), 'utf8')) as {
+      scripts: Record<string, string>;
+    };
+    for (const [name, cmd] of Object.entries(pkg.scripts)) {
+      expect(cmd, `script ${name}`).not.toMatch(/(^|&&|\|\||;)\s*rm\s/);
+    }
+  });
 });

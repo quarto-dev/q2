@@ -1,8 +1,9 @@
+import { realpathSync } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { UnsafePathError, safeJoin } from './safe-path';
+import { UnsafePathError, isReservedShortAlias, safeJoin } from './safe-path';
 
 let root: string;
 let outside: string;
@@ -79,5 +80,45 @@ describe('safeJoin rejects (G36)', () => {
       ctx.skip();
     }
     expect(await safeJoin(root, 'alias/x.qmd')).toBe(path.join(root, 'alias', 'x.qmd'));
+  });
+
+  it('a path over 260 characters is accepted and can be written (long paths)', async () => {
+    // Over MAX_PATH on Windows. Node uses the extended-length form itself, so
+    // this works without core.longpaths; the test pins that safeJoin and a
+    // write through its result keep working for deep keys.
+    const rel = `${'d'.repeat(60)}/${'e'.repeat(60)}/${'f'.repeat(60)}/${'g'.repeat(60)}/${'h'.repeat(60)}/x.qmd`;
+    expect(rel.length).toBeGreaterThan(260);
+    const target = await safeJoin(root, rel);
+    expect(target).toBe(path.join(root, ...rel.split('/')));
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    await fs.writeFile(target, 'x');
+    expect(await fs.readFile(target, 'utf8')).toBe('x');
+  });
+
+  it('an 8.3 short name of .git is rejected where the volume has short names (windows only)', async (ctx) => {
+    if (process.platform !== 'win32') ctx.skip();
+    await fs.mkdir(path.join(root, '.git'));
+    let resolved = '';
+    try {
+      resolved = realpathSync.native(path.join(root, 'GIT~1'));
+    } catch {
+      ctx.skip(); // the volume has no 8.3 names
+    }
+    if (path.basename(resolved) !== '.git') ctx.skip();
+    await expect(safeJoin(root, 'GIT~1/hooks/pre-commit')).rejects.toBeInstanceOf(UnsafePathError);
+  });
+});
+
+describe('isReservedShortAlias (B1: NTFS 8.3 aliases of never-synced names)', () => {
+  it.each(['GIT~1', 'git~2', 'Git~10', 'GIT~1.bak', 'QUARTO~1', 'quarto~3', 'QUARTO~1.x'])('flags %s', (seg) => {
+    expect(isReservedShortAlias(seg)).toBe(true);
+  });
+
+  it.each(['git', '.git', 'gitx~1', 'notes~1.qmd', 'a~b', 'GITHUB~1', 'ab~1', '~1', 'quarto', 'x.git'])('leaves %s alone', (seg) => {
+    expect(isReservedShortAlias(seg)).toBe(false);
+  });
+
+  it.each(['GIT~1/hooks/pre-commit', 'sub/git~2/config', 'QUARTO~1/project.json'])('safeJoin rejects %s on every platform', async (rel) => {
+    await expect(safeJoin(root, rel)).rejects.toBeInstanceOf(UnsafePathError);
   });
 });
