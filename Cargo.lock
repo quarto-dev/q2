@@ -7286,7 +7286,7 @@ dependencies = [
 
 [[package]]
 name = "quarto-git-epochs"
-version = "0.47.0"
+version = "2.0.49"
 dependencies = [
  "automerge",
  "quarto-util",
@@ -7368,6 +7368,7 @@ dependencies = [
  "notify",
  "notify-debouncer-mini",
  "parking_lot",
+ "quarto-git-epochs",
  "quarto-project-files",
  "quarto-system-runtime",
  "quarto-util",
@@ -7377,6 +7378,7 @@ dependencies = [
  "samod",
  "serde",
  "serde_json",
+ "sha1 0.11.0",
  "sha2 0.11.0",
  "tempfile",
  "thiserror 2.0.21",

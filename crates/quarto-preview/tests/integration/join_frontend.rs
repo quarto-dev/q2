@@ -257,6 +257,7 @@ async fn boot_rig_with(
     let data = tempfile::TempDir::with_prefix("q2-join-frontend-data-").unwrap();
 
     let config = PreviewConfig {
+        git: Default::default(),
         render,
         upstream: None,
         host: "127.0.0.1".to_string(),

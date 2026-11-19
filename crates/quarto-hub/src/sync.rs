@@ -51,6 +51,44 @@ pub enum DiskWritePolicy {
     ReadOnly,
 }
 
+/// Hooks the git gate (GE-3, G5) and the tests thread through a sync pass.
+///
+/// A sync reads the file, then asks [`SyncGate::closed_after_read`] before it
+/// merges anything or writes the disk, so a git marker that appears between the
+/// read and the write wins. The reads sit behind this seam so a test can inject
+/// the sharing violation Windows reports for a file git holds open.
+pub trait SyncGate: Sync {
+    /// Whether the gate is closed right now (markers set or a decision pending).
+    fn closed(&self) -> bool {
+        false
+    }
+
+    /// Called after `path` was read and before anything merges or is written.
+    /// Returning `true` skips the file with no change to the doc or the disk.
+    fn closed_after_read(&self, _path: &Path) -> bool {
+        false
+    }
+
+    /// Whether the periodic pass leaves `path` for the next tick (recently
+    /// modified right after a git operation, G1).
+    fn skip_file(&self, _path: &Path) -> bool {
+        false
+    }
+
+    fn read_text(&self, path: &Path) -> std::io::Result<String> {
+        std::fs::read_to_string(path)
+    }
+
+    fn read_bytes(&self, path: &Path) -> std::io::Result<Vec<u8>> {
+        std::fs::read(path)
+    }
+}
+
+/// The gate for a hub that does not track git: always open, plain reads.
+pub struct NoGate;
+
+impl SyncGate for NoGate {}
+
 /// Synchronize a single document with its corresponding filesystem file.
 ///
 /// This implements the unified sync algorithm:
@@ -83,16 +121,30 @@ pub fn sync_document(
     sync_state: &mut SyncState,
     policy: DiskWritePolicy,
 ) -> Result<SyncResult> {
+    sync_document_gated(doc_handle, file_path, sync_state, policy, &NoGate)
+}
+
+/// [`sync_document`] behind a [`SyncGate`].
+pub fn sync_document_gated(
+    doc_handle: &DocHandle,
+    file_path: &Path,
+    sync_state: &mut SyncState,
+    policy: DiskWritePolicy,
+    gate: &dyn SyncGate,
+) -> Result<SyncResult> {
     let doc_id = doc_handle.document_id().to_string();
 
     // Read filesystem content first (outside of with_document to avoid holding lock while doing IO)
-    let fs_content = std::fs::read_to_string(file_path).map_err(|e| {
+    let fs_content = gate.read_text(file_path).map_err(|e| {
         Error::Sync(format!(
             "failed to read file {}: {}",
             file_path.display(),
             e
         ))
     })?;
+    if gate.closed_after_read(file_path) {
+        return Ok(SyncResult::Skipped);
+    }
 
     let result = doc_handle.with_document(|doc| {
         // 1. Get sync checkpoint (use current heads if none exists or invalid)
@@ -242,6 +294,7 @@ pub fn sync_document(
     });
 
     match &result {
+        Ok(SyncResult::Skipped) => {}
         Ok(SyncResult::NoChanges) => {
             debug!(doc_id = %doc_id, path = %file_path.display(), "Sync complete: no changes");
         }
@@ -303,16 +356,30 @@ pub fn sync_binary_document(
     sync_state: &mut SyncState,
     policy: DiskWritePolicy,
 ) -> Result<SyncResult> {
+    sync_binary_document_gated(doc_handle, file_path, sync_state, policy, &NoGate)
+}
+
+/// [`sync_binary_document`] behind a [`SyncGate`].
+pub fn sync_binary_document_gated(
+    doc_handle: &DocHandle,
+    file_path: &Path,
+    sync_state: &mut SyncState,
+    policy: DiskWritePolicy,
+    gate: &dyn SyncGate,
+) -> Result<SyncResult> {
     let doc_id = doc_handle.document_id().to_string();
 
     // Read filesystem content
-    let fs_content = std::fs::read(file_path).map_err(|e| {
+    let fs_content = gate.read_bytes(file_path).map_err(|e| {
         Error::Sync(format!(
             "failed to read binary file {}: {}",
             file_path.display(),
             e
         ))
     })?;
+    if gate.closed_after_read(file_path) {
+        return Ok(SyncResult::Skipped);
+    }
     let fs_hash = compute_hash(&fs_content);
 
     let result = doc_handle.with_document(|doc| {
@@ -411,6 +478,7 @@ pub fn sync_binary_document(
     });
 
     match &result {
+        Ok(SyncResult::Skipped) => {}
         Ok(SyncResult::NoChanges) => {
             debug!(doc_id = %doc_id, path = %file_path.display(), "Binary sync: no changes");
         }
@@ -460,24 +528,32 @@ pub fn sync_document_auto(
     sync_state: &mut SyncState,
     policy: DiskWritePolicy,
 ) -> Result<SyncResult> {
+    sync_document_auto_gated(doc_handle, file_path, sync_state, policy, &NoGate)
+}
+
+/// [`sync_document_auto`] behind a [`SyncGate`].
+pub fn sync_document_auto_gated(
+    doc_handle: &DocHandle,
+    file_path: &Path,
+    sync_state: &mut SyncState,
+    policy: DiskWritePolicy,
+    gate: &dyn SyncGate,
+) -> Result<SyncResult> {
     let doc_type = doc_handle.with_document(|doc| detect_document_type(doc));
 
-    match doc_type {
-        DocumentType::Text => sync_document(doc_handle, file_path, sync_state, policy),
-        DocumentType::Binary => sync_binary_document(doc_handle, file_path, sync_state, policy),
-        DocumentType::Invalid => {
-            // Try to infer from file extension
-            let is_binary = file_path
-                .extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(resource::is_binary_extension);
-
-            if is_binary {
-                sync_binary_document(doc_handle, file_path, sync_state, policy)
-            } else {
-                sync_document(doc_handle, file_path, sync_state, policy)
-            }
-        }
+    let binary = match doc_type {
+        DocumentType::Text => false,
+        DocumentType::Binary => true,
+        // Try to infer from file extension
+        DocumentType::Invalid => file_path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(resource::is_binary_extension),
+    };
+    if binary {
+        sync_binary_document_gated(doc_handle, file_path, sync_state, policy, gate)
+    } else {
+        sync_document_gated(doc_handle, file_path, sync_state, policy, gate)
     }
 }
 
@@ -505,6 +581,31 @@ pub async fn sync_file_by_path(
     sync_state: &mut SyncState,
     policy: DiskWritePolicy,
 ) -> Result<Option<SyncResult>> {
+    sync_file_by_path_gated(
+        repo,
+        index,
+        file_path,
+        project_root,
+        sync_state,
+        policy,
+        &NoGate,
+    )
+    .await
+}
+
+/// [`sync_file_by_path`] behind a [`SyncGate`].
+pub async fn sync_file_by_path_gated(
+    repo: &Repo,
+    index: &IndexDocument,
+    file_path: &Path,
+    project_root: &Path,
+    sync_state: &mut SyncState,
+    policy: DiskWritePolicy,
+    gate: &dyn SyncGate,
+) -> Result<Option<SyncResult>> {
+    if gate.closed() {
+        return Ok(Some(SyncResult::Skipped));
+    }
     // Convert absolute path to relative path for index lookup
     let relative_path = match file_path.strip_prefix(project_root) {
         // Index keys are `/`-separated on every platform (GH #1349); a native key never matches.
@@ -554,7 +655,7 @@ pub async fn sync_file_by_path(
     };
 
     // Sync the document (auto-detects text vs binary)
-    let result = sync_document_auto(&doc_handle, file_path, sync_state, policy)?;
+    let result = sync_document_auto_gated(&doc_handle, file_path, sync_state, policy, gate)?;
 
     // Save sync state
     sync_state.save()?;
@@ -570,6 +671,12 @@ pub async fn sync_file_by_path(
 /// any `..` that pops above the root. Allows ordinary nested paths and `.`.
 /// Pure lexical check — no filesystem access.
 fn contained_join(project_root: &Path, rel: &str) -> Option<PathBuf> {
+    // Every backslash is rejected up front: on POSIX it is an ordinary
+    // character, so the component walk below would see `a\..\..\x` as one
+    // harmless segment, but a Windows peer reads it as a traversal (G36).
+    if rel.contains('\\') {
+        return None;
+    }
     let mut folded = Vec::new();
     for component in Path::new(rel).components() {
         match component {
@@ -580,7 +687,12 @@ fn contained_join(project_root: &Path, rel: &str) -> Option<PathBuf> {
                 folded.pop()?;
             }
             Component::CurDir => {}
-            Component::Normal(seg) => folded.push(seg),
+            Component::Normal(seg) => {
+                if !is_safe_segment(seg) {
+                    return None;
+                }
+                folded.push(seg)
+            }
         }
     }
     // Empty fold resolves to project_root itself (a directory); we only ever
@@ -596,6 +708,46 @@ fn contained_join(project_root: &Path, rel: &str) -> Option<PathBuf> {
                 p
             }),
     )
+}
+
+/// Segment names the hub never reads or writes through an index key (G36):
+/// git's metadata, the hub's own state, and the editor settings directory
+/// (a write there is a code-execution vector). Compared case-insensitively.
+const RESERVED_SEGMENTS: [&str; 3] = [".git", ".quarto-hub", ".vscode"];
+
+/// Whether one normal path segment is acceptable: not reserved, no `:`
+/// (drive letters and NTFS alternate data streams), and no trailing dot or
+/// space (Windows strips them, so `.git.` names `.git`).
+fn is_safe_segment(seg: &std::ffi::OsStr) -> bool {
+    let Some(seg) = seg.to_str() else {
+        return false;
+    };
+    if seg.contains(':') || seg.ends_with('.') || seg.ends_with(' ') {
+        return false;
+    }
+    !RESERVED_SEGMENTS
+        .iter()
+        .any(|reserved| seg.eq_ignore_ascii_case(reserved))
+}
+
+/// [`contained_join`] plus a filesystem walk: rejects the key when an
+/// existing ancestor below the root is a symlink or junction. Ancestors that
+/// do not exist yet are fine, since there is nothing to follow.
+fn contained_join_checked(project_root: &Path, rel: &str) -> Option<PathBuf> {
+    let joined = contained_join(project_root, rel)?;
+    let below_root = joined.strip_prefix(project_root).ok()?;
+    let mut cur = project_root.to_path_buf();
+    let mut comps: Vec<_> = below_root.components().collect();
+    comps.pop(); // the file itself is checked by the canonicalize guard
+    for comp in comps {
+        cur.push(comp);
+        match std::fs::symlink_metadata(&cur) {
+            Ok(meta) if meta.file_type().is_symlink() => return None,
+            Ok(_) => {}
+            Err(_) => break, // missing from here down
+        }
+    }
+    Some(joined)
 }
 
 /// Synchronize all documents in the index with their corresponding filesystem files.
@@ -619,7 +771,24 @@ pub async fn sync_all_documents(
     sync_state: &mut SyncState,
     policy: DiskWritePolicy,
 ) -> SyncAllResult {
+    sync_all_documents_gated(repo, index, project_root, sync_state, policy, &NoGate).await
+}
+
+/// [`sync_all_documents`] behind a [`SyncGate`]: nothing is read or written
+/// while the gate is closed, and the gate is asked again before each file.
+pub async fn sync_all_documents_gated(
+    repo: &Repo,
+    index: &IndexDocument,
+    project_root: &Path,
+    sync_state: &mut SyncState,
+    policy: DiskWritePolicy,
+    gate: &dyn SyncGate,
+) -> SyncAllResult {
     let mut result = SyncAllResult::default();
+    if gate.closed() {
+        result.skipped += index.get_all_files().len();
+        return result;
+    }
 
     // Get all file mappings from the index
     let files = index.get_all_files();
@@ -640,11 +809,15 @@ pub async fn sync_all_documents(
 
     for (file_path_str, doc_id_str) in &files {
         // Reject index keys that escape the root (traversal / absolute / rooted).
-        let Some(file_path) = contained_join(project_root, file_path_str) else {
+        let Some(file_path) = contained_join_checked(project_root, file_path_str) else {
             warn!(path = %file_path_str, "Index path escapes project root, rejecting");
             result.rejected += 1;
             continue;
         };
+        if gate.closed() || gate.skip_file(&file_path) {
+            result.skipped += 1;
+            continue;
+        }
 
         // Check if file exists. A missing disk file under an index entry is
         // one of two things, distinguished by the sync checkpoint:
@@ -824,8 +997,9 @@ pub async fn sync_all_documents(
         }
 
         // Sync the document (auto-detects text vs binary)
-        match sync_document_auto(&doc_handle, &file_path, sync_state, policy) {
+        match sync_document_auto_gated(&doc_handle, &file_path, sync_state, policy, gate) {
             Ok(sync_result) => match sync_result {
+                SyncResult::Skipped => result.skipped += 1,
                 SyncResult::NoChanges => result.no_changes += 1,
                 SyncResult::AutomergeChanged { .. } => result.automerge_changed += 1,
                 SyncResult::FilesystemChanged { .. } => result.filesystem_changed += 1,
@@ -1044,6 +1218,10 @@ pub struct SyncError {
 /// Result of a sync operation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SyncResult {
+    /// The git gate was closed (or closed after the read): nothing merged,
+    /// nothing written.
+    Skipped,
+
     /// No changes detected - both automerge and filesystem unchanged since last sync.
     NoChanges,
 
@@ -1171,6 +1349,66 @@ mod tests {
         assert_eq!(contained_join(root, "."), None);
         assert_eq!(contained_join(root, "a/.."), None);
         assert_eq!(contained_join(root, "a/b/../.."), None);
+    }
+
+    // ===== G36: reserved segments, backslashes, odd segment shapes =====
+
+    #[test]
+    fn contained_join_rejects_reserved_segments_case_insensitively() {
+        let root = Path::new("/project");
+        for rel in [
+            ".git/hooks/h",
+            ".GIT/config",
+            "a/.git/x",
+            ".quarto-hub/x",
+            ".Quarto-Hub/x",
+            ".vscode/tasks.json",
+            "sub/.VSCode/tasks.json",
+        ] {
+            assert_eq!(contained_join(root, rel), None, "{rel}");
+        }
+        // Names that merely contain a reserved name stay legal.
+        assert!(contained_join(root, "git/x.qmd").is_some());
+        assert!(contained_join(root, ".gitignore").is_some());
+        assert!(contained_join(root, "a.vscode/x.qmd").is_some());
+    }
+
+    #[test]
+    fn contained_join_rejects_every_backslash() {
+        // On POSIX a backslash is an ordinary character, so a lexical
+        // component walk sees one segment; the product check must reject it.
+        let root = Path::new("/project");
+        for rel in [r"a\b", r"C:\x", r"a\..\..\x", r"\x", r"x\"] {
+            assert_eq!(contained_join(root, rel), None, "{rel}");
+        }
+    }
+
+    #[test]
+    fn contained_join_rejects_colon_and_trailing_dot_or_space_segments() {
+        let root = Path::new("/project");
+        for rel in [
+            "a:b.qmd", "dir/C:", "a./x.qmd", "x/b.", "x/b ", ".git.", ".git ",
+        ] {
+            assert_eq!(contained_join(root, rel), None, "{rel}");
+        }
+        assert!(contained_join(root, "a.b/c d.qmd").is_some());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn existing_symlinked_parent_is_rejected() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("root");
+        let outside = tmp.path().join("outside");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("link")).unwrap();
+        std::fs::create_dir_all(root.join("real")).unwrap();
+
+        assert_eq!(contained_join_checked(&root, "link/x.qmd"), None);
+        assert!(contained_join_checked(&root, "real/x.qmd").is_some());
+        // A parent that does not exist yet is fine: nothing to follow.
+        assert!(contained_join_checked(&root, "new/dir/x.qmd").is_some());
     }
 
     /// Helper to create a test repo

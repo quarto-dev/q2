@@ -229,6 +229,20 @@ pub enum PreviewUi {
     Editor,
 }
 
+/// Whether the preview follows git (`--git`, GE-4, G33). Experimental.
+///
+/// `Track` means this preview owns the project's pointer: the hub keeps
+/// documents in step with git checkouts. `Ignore` is the behavior from
+/// before git epochs existed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PreviewGit {
+    /// Do not follow git (the default).
+    #[default]
+    Ignore,
+    /// Follow git: the hub owns the project's pointer.
+    Track,
+}
+
 /// Runtime configuration for the preview server.
 #[derive(Clone)]
 pub struct PreviewConfig {
@@ -310,6 +324,8 @@ pub struct PreviewConfig {
     /// editor. Orthogonal to `allow_edit` — the UI choice never changes
     /// the disk write policy.
     pub ui: PreviewUi,
+    /// `--git` (GE-4, G33): whether the hub tracks git checkouts.
+    pub git: PreviewGit,
     /// `--to`, `-M` and `--profile` (F8). Default: none of them.
     pub render: RenderFlags,
     /// Mirror a project from an existing sync server instead of serving a
@@ -761,6 +777,10 @@ fn build_hub_config(config: &PreviewConfig) -> HubConfig {
         socket_group: None,
         socket_allow_uid: Vec::new(),
         upstream: config.upstream.clone(),
+        git_tracking: match config.git {
+            PreviewGit::Ignore => quarto_hub::git_epochs::GitTracking::Ignore,
+            PreviewGit::Track => quarto_hub::git_epochs::GitTracking::Track,
+        },
     }
 }
 
@@ -840,10 +860,24 @@ pub fn extend_with_preview(
         // once at boot — currently just `allowEdit`, which gates the
         // inline block-editing surface.
         .route("/api/preview/config", get(preview_config_handler))
+        // GE-4 (G33): the "paused for git" indicator polls this.
+        .route("/api/preview/git-status", get(git_status_handler))
         .fallback(spa_handler)
 }
 
 // ─── Handlers ────────────────────────────────────────────────────────────────
+
+/// `GET /api/preview/git-status` (GE-4, G33): whether the hub follows
+/// git, whether the gate is closed (`paused`), whether a decision is
+/// waiting for the quiet window (`pending`), the names of the markers
+/// holding the gate, and the last 20 decisions. Exactly the shape
+/// `HubContext::git_status` returns (GE-1 fixes it); web clients show an
+/// indicator only.
+async fn git_status_handler(
+    axum::extract::State(ctx): axum::extract::State<quarto_hub::context::SharedContext>,
+) -> Response {
+    axum::Json(ctx.git_status()).into_response()
+}
 
 /// `GET /api/preview/config` — session-level preview settings the SPA
 /// reads once at boot (bd-ov4gqk3m). `allowEdit` mirrors the
@@ -1493,7 +1527,23 @@ mod tests {
             allow_edit,
             share: false,
             ui,
+            git: PreviewGit::default(),
         }
+    }
+
+    #[test]
+    fn preview_git_defaults_to_ignore() {
+        assert_eq!(PreviewGit::default(), PreviewGit::Ignore);
+    }
+
+    #[test]
+    fn hub_config_git_track_sets_the_hub_option_and_ignore_leaves_it_off() {
+        use quarto_hub::git_epochs::GitTracking;
+        let plain = build_hub_config(&test_config(PreviewUi::Viewer, false));
+        assert_eq!(plain.git_tracking, GitTracking::Ignore);
+        let mut tracking = test_config(PreviewUi::Viewer, false);
+        tracking.git = PreviewGit::Track;
+        assert_eq!(build_hub_config(&tracking).git_tracking, GitTracking::Track);
     }
 
     #[test]

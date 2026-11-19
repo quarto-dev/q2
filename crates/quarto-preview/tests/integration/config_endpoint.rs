@@ -38,6 +38,7 @@ async fn boot_server_for_test(
     let data = tempfile::TempDir::with_prefix("q2-preview-config-endpoint-data-").unwrap();
 
     let config = PreviewConfig {
+        git: Default::default(),
         render: Default::default(),
         upstream: None,
         host: "127.0.0.1".to_string(),
@@ -183,6 +184,7 @@ async fn config_reports_editor_boot_when_stashed() {
     let data = tempfile::TempDir::with_prefix("q2-preview-config-editor-boot-data-").unwrap();
 
     let config = PreviewConfig {
+        git: Default::default(),
         render: Default::default(),
         upstream: None,
         host: "127.0.0.1".to_string(),
@@ -368,6 +370,7 @@ async fn config_omits_assets_under_spa_dir_override() {
     .unwrap();
 
     let config = PreviewConfig {
+        git: Default::default(),
         render: Default::default(),
         upstream: None,
         host: "127.0.0.1".to_string(),

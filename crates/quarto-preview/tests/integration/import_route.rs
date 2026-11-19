@@ -31,6 +31,7 @@ async fn boot() -> Server {
     .unwrap();
     let data = tempfile::TempDir::with_prefix("q2-preview-import-route-data-").unwrap();
     let config = PreviewConfig {
+        git: Default::default(),
         render: Default::default(),
         upstream: None,
         host: "127.0.0.1".to_string(),

@@ -224,6 +224,7 @@ async fn boot(
 ) -> Booted {
     let data = tempfile::TempDir::with_prefix("q2-live-data-").unwrap();
     let config = PreviewConfig {
+        git: Default::default(),
         upstream: None,
         render: RenderFlags {
             to: None,

@@ -69,6 +69,7 @@ pub async fn boot(files: &[(&str, &[u8])]) -> Server {
     }
     let data = tempfile::TempDir::with_prefix("q2-preview-routes-data-").unwrap();
     let config = PreviewConfig {
+        git: Default::default(),
         render: Default::default(),
         upstream: None,
         host: "127.0.0.1".to_string(),

@@ -39,6 +39,7 @@ async fn boots_serves_spa_plus_hub_health() {
     let data = tempfile::TempDir::with_prefix("q2-preview-test-data-").unwrap();
 
     let config = PreviewConfig {
+        git: Default::default(),
         render: Default::default(),
         upstream: None,
         host: "127.0.0.1".to_string(),

@@ -82,6 +82,7 @@ async fn pre_render_scripts_run_once_at_boot() {
     let data = tempfile::TempDir::with_prefix("q2-preview-scripts-data-").unwrap();
 
     let config = PreviewConfig {
+        git: Default::default(),
         render: Default::default(),
         upstream: None,
         host: "127.0.0.1".to_string(),

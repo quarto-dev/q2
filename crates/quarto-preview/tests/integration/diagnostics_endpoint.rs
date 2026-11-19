@@ -41,6 +41,7 @@ async fn boot_server_for_test() -> (
     let data = tempfile::TempDir::with_prefix("q2-preview-diag-endpoint-data-").unwrap();
 
     let config = PreviewConfig {
+        git: Default::default(),
         render: Default::default(),
         upstream: None,
         host: "127.0.0.1".to_string(),

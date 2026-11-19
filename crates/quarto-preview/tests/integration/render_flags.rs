@@ -20,6 +20,7 @@ async fn config_body(render: RenderFlags) -> serde_json::Value {
     std::fs::write(project.path().join("index.qmd"), "# Hi\n").unwrap();
     let data = tempfile::TempDir::with_prefix("q2-preview-render-flags-data-").unwrap();
     let config = PreviewConfig {
+        git: Default::default(),
         render,
         upstream: None,
         host: "127.0.0.1".to_string(),
