@@ -3,12 +3,13 @@ title: 'GE-18: Docs and closeout'
 date: 2026-11-18
 description: Writes the user docs for git-aware live share and the VS Code extension, reconciles every plan checklist with what landed, runs the final verification and composition review, and prepares the pull request for Gordon without pushing.
 status: approved
-depends-on: [ge-17]
+depends-on: [ge-17, ge-19]
 lane: A
 epic: ../2026-11-18-git-epochs-epic.md
 ---
 
-**Epic:** [git epochs](../2026-11-18-git-epochs-epic.md) · **Waits for:** [GE-17](ge-17-windows-run-c.md) ·
+**Epic:** [git epochs](../2026-11-18-git-epochs-epic.md) · **Waits for:** [GE-17](ge-17-windows-run-c.md),
+[GE-19](ge-19-demo.md) ·
 **Unblocks:** the pull request for the whole epic ·
 **Branch:** `ge/18-docs-and-closeout` off `feature/git-epochs`, merged by rebase and fast-forward. Nothing is pushed in
 this plan; the pull request waits for Gordon.
@@ -70,6 +71,9 @@ and the review. Each states what it proves:
 ## Checklist
 
 - [ ] Confirm GE-17 is complete, including its final statement and any fix plans it inserted (each must be complete).
+- [ ] Confirm GE-19 is complete. After the rebuild below, run its rot check (`npm run test:demo -w quarto-hub-vscode`;
+  it needs R, rv, uv, and VS Code, and opens real windows) and record the result; a failure is a defect, handled like
+  any other.
 - [ ] **Docs, usage.** In `docs/guides/projects/preview.qmd`, add a section after `### Sharing`, "Git and live share":
   what `--git track` does (a checkout, pull, rebase, or reset in the shared directory is handled as a switch of
   versions, not as edits; commits disturb nobody), what collaborators see (the notice that the project owner\'s
@@ -77,6 +81,24 @@ and the review. Each states what it proves:
   "paused for git" indicator, colocated jj support and non-colocated jj off, and that `--git` conflicts with `--join`,
   `--static`, and `--hub-url`. Add `--git` to the `### Flags` text. Mark the feature experimental.
 - [ ] **Docs, gaps.** In the same section, list the accepted gaps from G35 in plain language.
+- [ ] **Docs, how it works.** In the same section, add a short "How it works" subsection in terms of ideas, not
+  internals (no blob ids, sidecar, or generations; those stay in the design contract): each version of a file is its
+  own live document, so people on the same version edit together and people on different versions never merge; a
+  commit disturbs nobody, while a checkout, pull, rebase, or reset starts a new version; and switching back returns
+  you to that version\'s live document, including edits that were never committed. If the section makes
+  `preview.qmd` unwieldy, put it and the next three items on a sibling page under `docs/guides/projects/`, linked
+  from `preview.qmd` and listed in the `docs/_quarto.yml` sidebar (detail chosen by the plan author; confirm).
+- [ ] **Docs, who sees what.** In the same section, add a table of the three kinds of peer: owner (the `--git track`
+  hub, or the folder that shared the project; has its own checkout and writes the pointer), follower (browsers, mirror
+  and editor-only folders; no checkout of its own, shows the owner\'s version), and clone peer (the extension attached
+  to the user\'s own clone; its own checkout, its own version, never writes the pointer). State the consequence plainly:
+  a browser guest cannot browse a different branch; only a clone peer can.
+- [ ] **Docs, terms.** Carry the user-facing subset of the epic\'s Vocabulary table (owner, follower, clone peer,
+  version) into the docs section and the extension README, and say once that "host" and "guest" are not used (the
+  only place they survive is the `--git track` help text).
+- [ ] **Docs, worked example.** In the same section, add a short walkthrough built from the GE-19 demo and the GE-14
+  transcripts, not new material: the owner runs `git switch`; followers see the notice and swap; a clone peer on the
+  other branch stays put; the owner switches back and everyone returns to the earlier documents.
 - [ ] **Docs, extension.** In the same page, add "The VS Code extension (experimental)": the three modes (mirror,
   editor only, clone) in a sentence each, the Join session and Share this folder flows, and a link to the README for
   detail.
@@ -98,14 +120,21 @@ and the review. Each states what it proves:
   page, not the allowlist.
 - [ ] Verify the hub-client changelog entry from GE-7 exists with real commit hashes; if hub-client changed, run
   `cd hub-client && npm run test:wasm` (the changelog render test). Do not add a new entry unless it is missing.
-- [ ] **Reconcile the plans.** Re-read the epic and each of GE-1 to GE-17. For every `- [ ]` and `- [x]`, check the
-  box against the code, the tests, and the notes; correct wrong marks; fix stale status lines; commit the updated
+- [ ] **Reconcile the plans.** Re-read the epic and each of GE-1 to GE-17 and GE-19. For every `- [ ]` and `- [x]`,
+  check the box against the code, the tests, and the notes; correct wrong marks; fix stale status lines; commit the updated
   plan files. Set the epic\'s `status:` to `done` with a one-line comment, and confirm the table "What became of D1 to
   D36" still matches what landed.
 - [ ] Confirm the old plan `2026-11-17-git-aware-live-share-epochs.md` is marked superseded with the pointer to the epic.
+- [ ] **Design overview.** Write `claude-notes/designs/git-epochs-overview.md` (front matter and a description), under
+  100 lines, for contributors: the mental model (the blob id is a lookup key, not the document\'s identity, and a
+  commit moves a document forward to the new blob, so one document can live under several blobs); the pipeline
+  (detect, gate, classify, arrival, flip); the owner, follower, and clone peer split; links into the contract\'s
+  decision tables. Link it from the epic, the contract, and the pull request summary.
+- [ ] **Terminology check.** Grep the new docs and the extension README for "host" and "guest"; the only allowed hit is
+  the `--git track` help text. Fix the rest.
 - [ ] **Lint and render.** `cargo xtask lint`. Then `q2 render --strict` on the claude-notes files this epic touched
-  (the epic, the changed plans, the design doc from GE-1, the pull request summary), not the whole directory unless
-  Gordon asks. A single-file render prints about 56 lines of Q-12-13 listing noise about other plans; ignore those and
+  (the epic, the changed plans, the design doc from GE-1, the design overview, the pull request summary), not the
+  whole directory unless Gordon asks. A single-file render prints about 56 lines of Q-12-13 listing noise about other plans; ignore those and
   fix anything that names your file.
 - [ ] **Full verification, with Gordon\'s agreement first.** `cargo xtask verify` includes the workspace nextest run, which
   Gordon\'s rule says to recommend, not run unprompted. Ask. If he agrees, run `cargo xtask verify` (not
@@ -114,7 +143,8 @@ and the review. Each states what it proves:
 - [ ] **Composition review.** Launch two independent review agents (model `sonnet`, no sub-agents of their own, read-only,
   nothing edited or committed), one on correctness and mechanics (git operations, the registry, arrival, the gate,
   the extension modes) and one on clients, UX, plan quality, and conventions, as the review that started this epic
-  did. Ask each for severity (blocking, important, minor), evidence (file and line, or the exact command and output),
+  did. Also have the second reader check the "How it works" and "Who sees what" text and the design overview against
+  the finished behavior, and report any claim the code does not support. Ask each for severity (blocking, important, minor), evidence (file and line, or the exact command and output),
   a suggested change, and under 900 words. Verify every blocking or important claim yourself; drop or correct what
   you cannot confirm and say which. Fix confirmed defects with new tasks or plans; record the rest in the notes.
 - [ ] **Held items.** Present the epic\'s held items 1 to 12 to Gordon with what the epic learned about each. Create no
@@ -129,7 +159,7 @@ and the review. Each states what it proves:
   `claude-notes/plans/git-epochs/pr-summary.md`, with front matter and a description): what changed per plan; every
   snapshot file added, modified, or removed, with counts and what changed, calling out anything surprising; the e2e
   transcripts from GE-4, GE-13, and GE-14; the Windows results and final statement; the known gaps; the demos and how to
-  run them. List the affected snapshot files so Gordon can review the diffs.
+  run them, including the GE-19 demo and playground. List the affected snapshot files so Gordon can review the diffs.
 - [ ] **Pre-push recommendation.** In the summary, recommend (do not run unprompted) `cargo nextest run --workspace` and,
   more cheaply, `cargo nextest run -p <crate>` for the direct dependents of each crate touched (`cargo tree -i
   quarto-hub`, `cargo tree -i quarto-preview`, `cargo tree -i quarto`, and the new `quarto-git-epochs` crate).
@@ -154,7 +184,8 @@ request summary and does not redo them. The embedded-docs check is run through t
 
 ## Exit criteria
 
-- The docs and the extension README are written, render, and are embedded.
+- The docs (including "How it works", "Who sees what", and the worked example), the extension README, and the design
+  overview are written, render, and (for the docs) are embedded.
 - Every plan file\'s checklist matches what landed, and the epic is `done`.
 - Lint, render, and (with Gordon\'s agreement) the full verification are green, or each failure is explained.
 - The composition review ran and every confirmed blocking or important defect is fixed or recorded.
