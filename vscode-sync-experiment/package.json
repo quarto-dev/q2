@@ -54,7 +54,8 @@
     "clean": "rm -rf dist *.vsix",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "node e2e/run.mjs"
+    "test:e2e": "node e2e/run.mjs",
+    "test:e2e:timing": "node e2e/run.mjs --timing"
   },
   "dependencies": {
     "@automerge/automerge": "^3.5.0",
@@ -62,6 +63,7 @@
     "@automerge/automerge-repo-network-websocket": "2.6.0-alpha.5",
     "@automerge/automerge-repo-storage-nodefs": "2.6.0-alpha.5",
     "@quarto/quarto-automerge-schema": "*",
+    "@quarto/quarto-git-epochs": "*",
     "@quarto/share-url": "*"
   },
   "devDependencies": {

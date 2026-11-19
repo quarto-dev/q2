@@ -10,7 +10,7 @@ import { Repo, type DocHandle } from '@automerge/automerge-repo/slim';
 import { BrowserWebSocketClientAdapter } from '@automerge/automerge-repo-network-websocket';
 import { createIndexDocumentContent, type IndexDocument } from '@quarto/quarto-automerge-schema';
 import { startTestHub, type TestHub } from '@quarto/quarto-sync-client/testing';
-import type { BufferBinding, BufferHost, FileWatcher, Logger, Notifier, SyncHost } from './host';
+import type { BindHooks, BufferBinding, BufferHost, FileWatcher, Logger, Notifier, SyncHost } from './host';
 import type { Identity } from './presence';
 import { MemoryLog, RecordingNotifier } from './recording';
 
@@ -42,10 +42,17 @@ export class FakeWatcher implements FileWatcher {
 export class FakeBufferHost implements BufferHost {
   readonly texts = new Map<string, string>();
   readonly bindings = new Map<string, TextBindingCore>();
+  /** Buffers with unsaved changes: `type` marks one, `save` clears it. */
+  readonly dirty = new Set<string>();
+  /** What bindings were told, in order: `moved:<path>` and `dispose:<path>`. */
+  readonly bindingEvents: string[] = [];
   private readonly opens: ((p: string) => void)[] = [];
   private readonly closes: ((p: string) => void)[] = [];
   getText(absPath: string): string | null {
     return this.texts.get(absPath) ?? null;
+  }
+  isDirty(absPath: string): boolean {
+    return this.dirty.has(absPath);
   }
   openPaths(): string[] {
     return [...this.texts.keys()];
@@ -56,7 +63,7 @@ export class FakeBufferHost implements BufferHost {
   onClose(cb: (p: string) => void): void {
     this.closes.push(cb);
   }
-  bind(absPath: string, handle: DocHandle<TextDoc>): BufferBinding {
+  bind(absPath: string, handle: DocHandle<TextDoc>, _identity?: unknown, hooks?: BindHooks): BufferBinding {
     const buffer = {
       getText: () => this.texts.get(absPath) ?? '',
       applyReplace: async (start: number, end: number, text: string) => {
@@ -65,13 +72,18 @@ export class FakeBufferHost implements BufferHost {
       },
     };
     const core = new TextBindingCore(handle, buffer);
+    core.onLocalEditBatch = () => hooks?.onLocalEdit?.();
+    core.suspended = hooks?.suspended ?? null;
     this.bindings.set(absPath, core);
     core.start();
     return {
       dispose: () => {
+        this.bindingEvents.push(`dispose:${absPath}`);
         core.dispose();
         this.bindings.delete(absPath);
       },
+      sendMoved: () => void this.bindingEvents.push(`moved:${absPath}`),
+      reconcile: () => void core.applyRemote(),
     };
   }
   dispose(): void {}
@@ -80,8 +92,12 @@ export class FakeBufferHost implements BufferHost {
     this.texts.set(absPath, text);
     for (const cb of this.opens) cb(absPath);
   }
+  save(absPath: string): void {
+    this.dirty.delete(absPath);
+  }
   close(absPath: string): void {
     this.texts.delete(absPath);
+    this.dirty.delete(absPath);
     for (const cb of this.closes) cb(absPath);
   }
   /** The user types: replaces the whole buffer text, reported as one splice. */
@@ -89,6 +105,7 @@ export class FakeBufferHost implements BufferHost {
     const cur = this.texts.get(absPath) ?? '';
     const r = computeReplace(cur, newText);
     this.texts.set(absPath, newText);
+    this.dirty.add(absPath);
     if (r) this.bindings.get(absPath)?.onLocalEdit([{ rangeOffset: r.start, rangeLength: r.end - r.start, text: r.text }]);
   }
 }
@@ -173,4 +190,67 @@ export class Seeder {
 
 export async function startHub(): Promise<TestHub> {
   return startTestHub();
+}
+
+/** A clock tests advance by hand; `advance` runs due timers in order and lets async work settle. */
+export class ManualClock {
+  t = 1_000_000;
+  private next = 1;
+  private readonly timers = new Map<number, { at: number; fn: () => void }>();
+  now(): number {
+    return this.t;
+  }
+  readonly setTimeout = ((fn: () => void, ms = 0) => {
+    const id = this.next++;
+    this.timers.set(id, { at: this.t + ms, fn });
+    return id as unknown as ReturnType<typeof setTimeout>;
+  }) as unknown as typeof setTimeout;
+  readonly clearTimeout = ((id: unknown) => void this.timers.delete(id as number)) as unknown as typeof clearTimeout;
+  private async settle(): Promise<void> {
+    for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r));
+  }
+  async advance(ms: number): Promise<void> {
+    const target = this.t + ms;
+    for (;;) {
+      let due: [number, { at: number; fn: () => void }] | undefined;
+      for (const e of this.timers) if (e[1].at <= target && (!due || e[1].at < due[1].at)) due = e;
+      if (!due) break;
+      this.timers.delete(due[0]);
+      this.t = Math.max(this.t, due[1].at);
+      due[1].fn();
+      await this.settle();
+    }
+    this.t = target;
+    await this.settle();
+  }
+}
+
+/** A git probe with state the test sets: HEAD, gate markers, and the reflog. */
+export class FakeGitProbe {
+  head: string | null = 'h1';
+  markers: { name: string; kind: 'lock' | 'state'; mtimeMs: number }[] = [];
+  reflog: { size: number; mtimeMs: number } | null = { size: 100, mtimeMs: 1 };
+  subjects: string[] = [];
+  constructor(private readonly clock: { now(): number }) {}
+  async headSha(): Promise<string | null> {
+    return this.head;
+  }
+  cheapState() {
+    return { markers: [...this.markers], reflog: this.reflog };
+  }
+  async reflogSince() {
+    if (!this.reflog) return null;
+    return { subjects: [...this.subjects], tail: { sha: String(this.head), lines: 1 }, markFound: true };
+  }
+  /** git takes `index.lock`. */
+  lock(): void {
+    this.markers = [{ name: 'index.lock', kind: 'lock', mtimeMs: this.clock.now() }];
+  }
+  /** git releases the lock after writing a reflog entry. */
+  unlock(subject = 'checkout: moving from main to side', head = 'h2'): void {
+    this.markers = [];
+    this.head = head;
+    this.subjects.push(subject);
+    this.reflog = { size: (this.reflog?.size ?? 0) + 80, mtimeMs: (this.reflog?.mtimeMs ?? 0) + 1 };
+  }
 }
