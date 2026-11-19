@@ -30,6 +30,7 @@ import type * as Monaco from 'monaco-editor';
 import type { FileEntry } from '@quarto/preview-renderer/types/project';
 import {
   getFileContent,
+  getFileHandle,
   isWasmReady,
   setImmediateFileChangeCallback,
   vfsAddFile,
@@ -313,7 +314,11 @@ export function useAutomergeSync({
       const edits = diffToMonacoEdits(monacoContent, automergeContent);
       if (edits.length > 0 && editorRef.current) {
         applyingRemoteRef.current = true;
-        editorRef.current.executeEdits('remote-sync', edits);
+        // executeEdits returns false on a read-only editor. The editor is frozen while the project owner replaces its
+        // file (GE-7), and the new doc's text arrives before it is writable again, so fall back to the model.
+        if (editorRef.current.executeEdits('remote-sync', edits) === false) {
+          editorRef.current.getModel()?.applyEdits(edits);
+        }
         applyingRemoteRef.current = false;
       }
     }
@@ -342,7 +347,8 @@ export function useAutomergeSync({
         // Write the VFS too — the preview's WASM render reads the file from
         // the VFS (the content prop is only its trigger); on main the sync
         // client does this in onFileChanged.
-        applyBranchEdits(currentFileRef.current.path, branchId, event.changes);
+        // Bound to the doc the editor shows (GE-7), so a swap cannot redirect the edit to another doc's branch.
+        applyBranchEdits(currentFileRef.current.path, branchId, event.changes, getFileHandle(currentFileRef.current.path)?.documentId);
         vfsAddFile(currentFileRef.current.path, value);
       } else if (sourceRef.current !== undefined) {
         sourceRef.current.applyChanges(event.changes);
