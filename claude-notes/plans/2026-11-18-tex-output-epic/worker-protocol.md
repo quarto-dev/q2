@@ -1,8 +1,7 @@
 ---
 title: 'TeX output epic: worker protocol'
-date: 2026-11-22
+date: 2026-11-18
 description: 'How three lane agents run the 73 plans of the TeX output epic unattended, with no orchestrator: claiming, working, landing on the integration branch, and the console handoff.'
-status: approved  # decided with Gordon, 2026-11-22
 ---
 
 Part of the [TeX output epic](../2026-09-23-pandoc-hybrid-latex.md). All plans: [index](index.md). This page is the **only** instruction an agent needs beyond its plan: it says how to pick a plan, branch, work, land and hand off. Read it once at the start of a session. The helper `scripts/tex-epic.py` performs the mechanical steps (its tests are `scripts/tex-epic-test.py`).
@@ -36,7 +35,7 @@ python3 -I $TEX check     # validates the dependency index, lanes and hot-file c
 1. **Orient.** `pwd` (you should be in your lane worktree), `git status` (no uncommitted changes to tracked files; untracked files are ignored), then `next`.
    - `RESUME <id>`: you are on an unfinished plan branch, or an orphaned one exists. `claim <id> --resume` for an orphan; continue where its commits and checklist stop. Read `git log --oneline feature/tex-output..plan/tex-<id>` first.
    - `CLAIM <id>`: the next ready plan of your lane. `STEAL <id>`: your lane has none, so take the lowest-level ready plan of another lane.
-   - `NONE`: print the handoff (the "waiting on" line is its content) and stop.
+   - `NONE`: print the handoff as `IDLE` (the `NEXT` line's "waiting" list is its content) and stop.
 2. **Claim.** `claim <id>`. Exit code 3 means someone claimed it first: run `next` again (at most three times).
 3. **Read.** The plan file, its "Block context", the decisions it cites in the epic, and the "Done when" of each plan it depends on (`git log --oneline -30 feature/tex-output` shows what has landed). Do not re-read the whole epic.
 4. **Do the plan** (rules below).
@@ -76,20 +75,29 @@ Landing is optimistic, like `git push`: you gate first, then `land` checks in on
 
 ## The handoff
 
-When the session ends, **print** this to the console, at most 25 lines, in this shape. Do not write it to disk.
+When the session ends, **print** this to the console, at most 30 lines, in this shape. Do not write it to disk. The first three lines are the lede: they say what happened, what Gordon must do, and what comes next, so a reader can stop after them. Everything below the rule is evidence. Leave a blank line between the groups, as shown.
+
+Status is one of `LANDED` (the plan is on the integration branch), `PARTIAL` (stopped early, still on the plan branch), `BLOCKED` (an implementation blocker or a step that needs Gordon) or `IDLE` (`next` returned `NONE`, so nothing was claimed; the `NEXT` line says what is waiting on what). `IDLE` is not a blocker: `ASK` is `nothing`.
 
 ```text
-HANDOFF  lane B  workspace-4  plan 3.2  LANDED | PARTIAL | BLOCKED
-Branch:    plan/tex-3.2 landed on feature/tex-output at <sha> (N commits) | still on plan/tex-3.2 at <sha>
+HANDOFF  lane B · workspace-4 · plan 3.2 · LANDED | PARTIAL | BLOCKED | IDLE
+
+ASK:   nothing | <the blocker, decision or Gordon-only step (push, tag, access), and what unblocks it>
+NEXT:  this lane: <next plan> ; ready elsewhere: <ids> ; waiting: <ids>
+
+---
+
+Branch:    plan/tex-3.2 landed on feature/tex-output at <sha> (N commits) | still on plan/tex-3.2 at <sha> | none claimed
 Gates:     clippy ok, nextest ok (<crates>); windows cross-check ok | n.a.; lint ok; block verify ok | n.a.
 E2E:       <invocation> -> <what was inspected>
 Snapshots: none | <n> added, <n> modified (<summary>)
+
 Decided:   <choices you made that the plan left open, one line each>
-Deferred:  <items for Gordon (push, tag, access) | none>
-Next:      this lane: <next output> ; ready elsewhere: <ids> ; waiting: <ids>
+Deferred:  see ASK | none
 Watch:     <surprises, hot files, anything the next agent must know>
-Needs Gordon: <blocker or design question in one paragraph> | nothing
 ```
+
+Anything in `## Deferred to Gordon` in the plan file goes in `ASK` too, since those steps are Gordon's actions. Put a `Watch` item in `ASK` as well when it is a warning Gordon must see, such as a hot-file or ordering problem for the next agent.
 
 ## Running unattended
 

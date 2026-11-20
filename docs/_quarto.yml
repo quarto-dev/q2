@@ -87,9 +87,13 @@ website:
             - guides/formats/html/external-links.qmd
             - guides/formats/html/lightbox.qmd
             - guides/formats/epub/index.qmd
-            - guides/formats/pdf/installing-tex.qmd
             - guides/formats/typst/index.qmd
+            - guides/formats/pdf/index.qmd
+            - guides/formats/pdf/installing-tex.qmd
             - guides/formats/pdf/differences-from-quarto-1.qmd
+            - guides/formats/latex/index.qmd
+            - guides/formats/beamer/index.qmd
+            - guides/formats/context/index.qmd
             - guides/formats/pandoc/index.qmd
     - id: Authoring
       collapse-level: 1

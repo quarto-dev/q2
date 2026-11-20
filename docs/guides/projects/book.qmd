@@ -156,12 +156,12 @@ Which format you render to changes how chapters combine:
   to update fields), and `toc: false` leaves it out. Chapters follow
   one another without page breaks unless your reference document's
   heading styles add them.
-- **PPTX and LaTeX** are not supported book targets. PPTX fails with a
-  clear [`Q-5-33`](../../errors/project/Q-5-33.qmd)
-  diagnostic naming the problem rather than silently rendering
-  chapters as unrelated documents. LaTeX/PDF book output isn't
-  implemented at all yet — Quarto 2 has no LaTeX output for any
-  project type, not just books.
+- **PPTX and the TeX family** (`pdf`, `latex`, `beamer`, `context`)
+  are not supported book targets. Each fails for the whole book with a clear
+  [`Q-5-33`](../../errors/project/Q-5-33.qmd) diagnostic naming the problem
+  rather than silently rendering chapters as unrelated documents. A chapter
+  or a named file still renders as a standalone document. Book PDF output
+  through LaTeX isn't implemented yet; use `format: typst` for a book PDF.
 
 ## Rendering one chapter
 

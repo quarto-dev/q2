@@ -119,6 +119,9 @@ const NEVER_HYBRID: &[&str] = &[
     "quarto/src/commands/get_config.rs",
     "quarto/src/commands/publish.rs",
     "quarto-lsp-core/src/analysis.rs",
+    // Hands the format to `analyze_in_project`, which runs the analysis
+    // pipeline (ingest and profile), never a pandoc-hybrid stage.
+    "quarto-lsp-project/src/session.rs",
     "perf-harness/src/bin/parse_corpus.rs",
     "perf-harness/src/bin/parse_qmd_to_ast.rs",
     "perf-harness/src/bin/vfs_flush.rs",

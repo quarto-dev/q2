@@ -1,0 +1,40 @@
+---
+title: Beamer
+description: Render slides to a PDF with LaTeX Beamer, or to Beamer source.
+---
+
+## Overview
+
+`format: beamer` writes a Beamer slide deck and compiles it to a PDF. It follows the same build as [`format: pdf`](../pdf/index.qmd): the engines, the `latex-*` keys, the routes, and the files a build leaves are the same. It needs a TeX installation: see [Installing TeX](../pdf/installing-tex.qmd).
+
+``` {.yaml filename="slides.qmd"}
+---
+title: A short deck
+format:
+  beamer:
+    theme: Madrid
+    keep-tex: true
+---
+
+## First slide
+
+- A point
+- Another point
+```
+
+``` bash
+q2 render slides.qmd
+```
+
+## Differences from `pdf`
+
+Beamer reverses a few defaults of `pdf`:
+
+- Quarto does not set `colorlinks: true` and `linkcolor: blue`.
+- The document class is Beamer, not a KOMA-Script class.
+
+Compiling needs `output-ext: pdf`. Any other value stops at the `.tex` file, as for `pdf`.
+
+A document that runs R code through knitr presents from the execution record, as for the other formats. See [LaTeX, Beamer, PDF and ConTeXt output](../../authoring/knitr.qmd#latex-output).
+
+In `q2 preview`, a Beamer document shows its PDF like a `pdf` document does. See [Previewing TeX output](../../projects/preview.qmd#tex-previews).

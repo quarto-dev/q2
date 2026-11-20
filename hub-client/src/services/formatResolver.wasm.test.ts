@@ -91,8 +91,11 @@ describe('resolve_pandoc_formats host capability (plan 8.5a)', () => {
   it('leaves every other format as it was', () => {
     project('project:\n  type: default\n', { 'a.qmd': '---\nformat: typst\n---\n\n# A\n' });
     expect(ask(true)).toMatchObject({ key: 'typst-pdf', class: 'download' });
+    // The TeX source key is a native-only row too (plan 8.9): a download with the capability, `neither` without.
     project('project:\n  type: default\n', { 'a.qmd': '---\nformat: latex\n---\n\n# A\n' });
-    expect(ask(true)).toMatchObject({ key: 'latex', class: 'neither' });
+    expect(ask(true)).toMatchObject({ key: 'latex', class: 'download' });
+    expect(ask(false)).toMatchObject({ key: 'latex', class: 'neither' });
+    expect(ask()).toMatchObject({ key: 'latex', class: 'neither' });
   });
 
   it('rejects a non-boolean capability', () => {

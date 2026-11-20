@@ -100,10 +100,13 @@ export async function fetchPreviewConfig(
   throw new PreviewConfigError(`Could not read the preview settings from the server (${reason}).`);
 }
 
-/** The wasm render options for a session's render block, or `undefined` when it has none. */
-export function wasmRenderOptions(render: RenderBlock | undefined): RenderBlock | undefined {
-  if (!render) return undefined;
-  const options: RenderBlock = {};
+/**
+ * The wasm render options for a session: its render block plus the host capability. The viewer is always
+ * served by a native `q2 preview`, so `nativeRender` is always set (`latex-pdf` resolves as `download`).
+ */
+export function wasmRenderOptions(render: RenderBlock | undefined): RenderBlock & { nativeRender: true } {
+  const options: RenderBlock & { nativeRender: true } = { nativeRender: true };
+  if (!render) return options;
   if (render.to !== undefined) options.to = render.to;
   if (render.metadata !== undefined) options.metadata = render.metadata;
   return options;

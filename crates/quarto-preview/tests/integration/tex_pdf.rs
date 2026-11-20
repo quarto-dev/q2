@@ -100,3 +100,30 @@ async fn output_ext_tex_still_returns_a_pdf() {
     assert_eq!(reply.status, 200, "{}", reply.text());
     assert_eq!(&reply.body[..4], b"%PDF");
 }
+
+/// Plan 8.9 (D48): the download route's `latex-pdf` key returns a PDF for a document of any own
+/// format (the caller's key beats the document's), built in place like the preview does.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_download_route_builds_a_pdf_for_latex_pdf_whatever_the_own_format() {
+    if !gated() {
+        return;
+    }
+    let html_doc = "---\ntitle: T\n---\n\nHello TeX.\n";
+    let server = server_with(&[("sub/doc.qmd", html_doc)]).await;
+    let reply = post(
+        &server,
+        "/api/preview/render",
+        json!({ "path": "sub/doc.qmd", "format": "latex-pdf", "content": html_doc }),
+    )
+    .await;
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    assert_eq!(&reply.body[..4], b"%PDF");
+    assert_eq!(reply.headers["content-type"], "application/pdf");
+    assert!(
+        reply.disposition().contains("filename=\"doc.pdf\""),
+        "{}",
+        reply.disposition()
+    );
+    assert!(preview_out_is_clean(&server.root), "no request directory");
+    assert!(server.root.join("sub/doc.pdf").exists());
+}
