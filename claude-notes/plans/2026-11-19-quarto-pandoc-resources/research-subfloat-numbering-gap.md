@@ -112,20 +112,29 @@ Inferred from the reader list. The per-filter decision stays open and is the use
    `parent = nil` (`quarto2-shim.lua:560`), and handle subfloat refs (`:465`). Its `assign_order`
    calls (`:264`, `:318`, `:415`) would also set `parent_id`. No Lua reader needs re-vendoring.
 
+## How the profile design accommodates it
+
+The host profile (plan 03) has room for the future Rust parent model without re-vendoring, and it
+does **not** need a mode for it (verified): no shared reader reads a `subfloat_parents` value; readers
+read `float.parent_id` unconditionally, and `crossref-preprocess-floats` is its only writer and sits in
+the crossref group, which does not run for external-numbering formats. So where `parent_id` comes from
+is an assembly and shim question. For those formats the profile\'s "filters" choice means including
+that one entry outside the group; a future Rust parent model supplies `parent_id` from the shim
+instead. Nothing in the profile, modes or bundle design removes a reader of `parent_id`,
+`has_subfloats` or `ref-parent`.
+
 ## Risks the registry, assembly and pruning design adds
 
 - **Plan 06 (pruning) can wrongly rank `crossref-preprocess-floats` as a no-op.** Plan 06 defaults
   to keep, but its corpus is the weak point. Neither plan 06 nor the epic mentions subfloats in a
   corpus, and the crossref design\'s Phase 1 fixtures explicitly exclude subfloat inputs. For
   external-numbering formats the group does not run at all, so a leave-one-out run would show the
-  filter as inert for q2. Add a subfloat fixture to the plan 04 corpus, and pin the entry in the
-  ledger as "keep, needed by `bd-plcqhfcn`".
-- **Plan 05 (bundle splitting):** it names `forward_cell_subcaps` among the re-parse-risk
-  candidates for keep or drop. It is subfloat-adjacent. Dropping the pre bundles\' members without
-  that name could remove it.
-- **Plan 03 (ordering invariants):** it lists the crossref group as "stays conditional on
-  `assign_crossref_numbers`" without stating the link between `crossref-preprocess-floats` and its
-  later readers. The ordering-invariants item should name that provides-and-needs pair.
+  filter as inert for q2. Plan 04\'s fixture list now includes a subfloat figure and table, captured at
+  the baseline, and plan 06 pins the entry in its ledger as "keep, needed by `bd-plcqhfcn`".
+- **Plan 05 (bundle splitting):** `forward_cell_subcaps` is a named member of `normalize-combined-1`
+  and subfloat-adjacent. Naming every member keeps it visible to the ledger.
+- **Plan 03 (ordering invariants):** the shared ordering tests name the pair between
+  `crossref-preprocess-floats` and its later readers (explicit tests, not `provides` and `needs`).
 
 ## Oracle sharing
 
@@ -134,17 +143,18 @@ comparison rules:
 
 | | Parity stub | Draft plan, Phase 0 |
 |---|---|---|
-| Method | Overlay the vendored filters into a scratch Q1 worktree (v1.11.3 at the 2026-10-05 run; q2 pins v1.11.6), run Q1\'s own smoke tests | Render each case with Q1 and q2, compare structure and numbers |
+| Method | Run Q1\'s own tests and a differential render against the shared tree (plan 07a; the recipe is in plan 08, "Evidence") | Render each case with Q1 and q2, compare structure and numbers |
 | Direction | Same Lua, same output (Q1 is unchanged) | Q1 is ground truth for q2 |
 | Skips | Not surveyed | Skips cleanly without R, Python or Julia |
 
-Recommendation (inferred): share the `.qmd` fixtures and the scratch-checkout recipe, keep the
+Recommendation (inferred): share the `.qmd` fixtures and the Q1 differential recipe, keep the
 comparison rules separate, give the harness a fixtures directory and a comparison mode, and tag each
 fixture with its engine requirement. The draft plan\'s first item, finding how existing tests run Q1
-as an oracle, is answered by the parity stub\'s recipe.
+as an oracle, is answered by the recipe in plan 08, "Evidence".
 
 ## Open questions
 
 - Is there a q2 test for subfloats in an externally numbered format? (Not searched.)
-- Does the epic want a subfloat fixture in the plan 04 corpus now, or only a ledger pin?
 - Which of the draft plan\'s fixtures can the parity oracle reuse unchanged?
+
+(Settled: plan 04 carries a subfloat fixture now, not only a ledger pin.)

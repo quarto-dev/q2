@@ -1,163 +1,191 @@
 ---
 title: '01 - Bootstrap the quarto-pandoc-resources repo'
 date: 2026-11-19
-description: 'Seeds the empty public repo from Quarto 1 v1.11.6 with preserved history, adds q2''s patches as separate commits, and sets up the license, README, and layout.'
-status: draft  # Decisions made; mechanics and CI scope still to review.
+date-modified: 2026-11-20
+description: 'Seeds the empty public repo from Quarto 1''s head with preserved history and Quarto 1''s own resource trees at Quarto 1''s paths, adds the license, notices, README, CI, split-branch publishing and the import script, and leaves q2-specific behavior to plans 03 and 08.'
+status: draft  # Rewritten 2026-11-20 with the settled design: base is Q1's head (plan 00), six mirrored paths, CI publishes per-tree splits for Q1's subtrees.
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
 **Repo changed:** `quarto-dev/quarto-pandoc-resources` (and nothing in q2)
+**Runs:** after plan 00, before plan 02
 
 ## Overview
 
 The repo exists, is public, and is empty. This plan fills it so that q2 (plan 02) can consume it
-and so that Q1 (plan 07) can later adopt it. The base of the repo is Quarto 1's own files at the
-tag q2 is pinned to; q2's modifications go on top as separate, reviewable commits so each can be
-judged for upstreaming (see
-[research-q2-patch-inventory.md](research-q2-patch-inventory.md)).
+as one subtree and Quarto 1 (plan 07) can consume it as per-tree subtrees. The base is Quarto 1\'s
+own bytes at the commit that plan 00 recorded, in Q1\'s own paths, with Q1\'s history. q2\'s patches do
+not land as patches on top: each becomes a change that is safe for Q1 as written, or an allow-listed
+Q1 change, and lands in plan 08 as its own commit (see [plan 08](08-patches-to-extension-points.md)).
 
 ## Decisions already made
 
-- Scope: filters, pandoc data directory, and the Typst template partials, at Q1's `src/resources/`
-  relative paths (`filters/`, `pandoc/datadir/`, `formats/typst/pandoc/quarto/`).
-- License: MIT, copyright Posit Software, PBC, matching Quarto 1's `COPYING.md`.
-- History: preserve Q1's blame with `git filter-repo`. The repo is public, so this must be right
-  before the first push.
-- Compatibility: no renames of `main.lua`, `quarto-init.lua`, `crossref.lua`, `qmd-reader.lua`.
+- **Layout: six paths mirroring Q1\'s layout exactly:** `filters/`, `pandoc/datadir/`,
+  `formats/typst/pandoc/quarto/`, `formats/pdf/pandoc/`, `formats/beamer/pandoc/` (each a whole
+  directory in Q1, verified at v1.12.3: 221, 27, 8, 25 and 24 files) and `tests/unit-lua/`. The repo
+  root also holds repo-level files: `README.md`, `LICENSE`, `NOTICE`, `CONTRACT.md`, `PINS.toml`,
+  `scripts/`, `.github/` and its own `.gitattributes`. Mirroring is what lets Q1 take each tree as a
+  subtree at its existing prefix (plan 07).
+- **History for all six paths** is kept (filter-repo on Q1\'s paths), including the Typst, LaTeX and
+  Beamer partials.
+- **Reference copies stay.** `formats/pdf/pandoc/` holds 25 files and `formats/beamer/pandoc/` 24,
+  including `latex.template`, `latex.common` and `beamer.template`. Q1 uses them as the pristine
+  baseline for a manual diff at each pandoc bump (`dev-docs/update-pandoc-checklist.md`, "Pandoc\'s"
+  against "Ours"). The cost lands on q2 (plan 02), which skips them at stage time.
+- **No q2-only files, with one exception.** The shim, probe, profile and services live in q2
+  (`crates/quarto-core/filter-host/`, plan 02). The manifests (`latex-template.sha256`,
+  `beamer-template.sha256`) are q2 test artifacts and stay in q2. The exception is
+  `formats/typst/pandoc/quarto/editorial-marks.typ`, a shared partial that q2 uses and Q1 ships
+  unused (plan 08, row 14). It is the only repo-only file inside a mirrored tree, so the import script
+  (below) applies patches and never mirrors.
+- **`crossref_numbering.lua` stays in the repo** (plan 03); it is not a q2-only file.
+- **License MIT**, copyright Posit Software, PBC, matching Quarto 1\'s `COPYING.md`, plus a notices
+  file (below).
+- **History:** preserve Q1\'s blame with `git filter-repo` on a fresh, full clone of quarto-cli. The
+  repo is public, so this must be right before the first push.
+- **Compatibility:** no renames of `main.lua`, `quarto-init.lua`, `crossref.lua`, `qmd-reader.lua`.
+  The tree is the one Q1 packages and the editor and RStudio read by path.
+- **The base is Q1\'s head**, the commit recorded by plan 00 (`origin/main` was `cda410214`,
+  2026-11-17, whose five trees equal v1.12.3\'s; pandoc 3.13). Q1\'s pin is frozen from plan 00 until
+  the first push.
+
+## The carry branch (a working branch, never pushed)
+
+Plan 02 switches q2 to the subtree before plans 05, 03 and 08 refactor the filters, and that switch
+has to be byte-identical to q2\'s vendored tree after plan 00, which includes q2\'s patches. So the
+repo keeps an unpushed working branch, `q2-carry`, that adds q2\'s patches on top of the pure Q1 base
+**as a stack, one commit per patch row** (rows 1 to 12 and 14; row 13 is gone at Q1\'s head). The stack
+matters because the carry mixes q2-only parts (shim, probe, flag patches) with Q1-safe fixes (rows 1 to
+4, 8, 10 and 14\'s partial) that must land in the repo, so "the carry disappears" cannot mean "drop it".
+The Q1-safe rows move to `main` (cherry-picked or reordered; `git revise` folds fixups into the right
+row), and the q2-only rows are dropped as their seams land. Plan 02 pulls the subtree from the tip of
+the stack, from a local path. Plans 05, 03 and 08 replace the carried patches step by step, with the
+oracle of plan 04 proving identical output. The first push to `main` happens only after the carry is
+gone and plan 07a is green: `main` holds the pure Q1 base plus the final commits. The public history
+therefore has no Q1-unsafe intermediate states.
+
+## Publishing the per-tree splits (for Quarto 1\'s subtrees)
+
+Quarto 1 takes each tree as a subtree at its existing prefix (plan 07), and `git subtree` needs a
+branch whose root is the tree. The repo\'s CI publishes, on every push to `main` and on every release
+tag, one split branch per tree, `split/<tree>`, made with `git subtree split --prefix=<tree>`, and a
+split tag per release, `<release>/<tree>`, so Q1 can pull all trees from one release. Verified in a
+scratch repo: the split is deterministic (re-splitting gave the same commit id), a tree a commit did
+not touch gets no new split commit (so Q1\'s tool skips that row), and `git subtree add` and `pull` at
+nested prefixes leave sibling files untouched. Release naming and cadence are decided at
+implementation. The mapping from a release to its split commits is published with the tag so a Q1 CI
+check can verify that every prefix came from one release.
+
+## Tracking Quarto 1 until it adopts the repo
+
+Until Q1 takes the repo, Q1 keeps changing the six paths and the repo is downstream. A documented
+script, `scripts/import-from-q1 <q1-commit>`, takes `git format-patch` of the six paths between the
+recorded Q1 pin and the new one, renames the paths to the repo\'s root-relative layout, applies them
+with `git am`, and updates the pin in `PINS.toml`. It applies patches and never mirrors, so repo-only
+files survive. It is run by whoever advances the base; there is no schedule, and it is frozen from
+plan 00 until the first push. Re-running `filter-repo` after the first push is not an option, because
+the history is public.
 
 ## Test specification (first)
 
-These are checks the finished repo must pass; write them as scripts or CI steps before the final
-history is pushed.
+Checks the finished repo must pass; write them as scripts or CI steps before the final history is
+pushed.
 
-- [ ] The tree at the base commit is byte-identical to `git archive v1.11.6` of the three Q1 paths
-  (a script that diffs the two and fails on any difference).
-- [ ] After the q2 patch commits, the tree is byte-identical to q2's current
-  `resources/pandoc-filters/` (mapped through the layout, including the `typst-template/`
-  rename decision).
+- [ ] The tree at the base commit is byte-identical to `git archive <commit>` of the six Q1 paths
+  (a script diffs the two and fails on any difference).
 - [ ] `git log --follow` on a sample of files (for example `filters/crossref/crossref.lua`) reaches
-  Q1's original history.
-- [ ] A license check: `LICENSE` is MIT text, and no file under the repo carries a conflicting
-  header (grep for GPL and for per-file notices).
-- [ ] The README states the pin (Q1 tag, pandoc version) and the update procedure.
+  Q1\'s original history.
+- [ ] A license check: `LICENSE` is MIT, `NOTICE` names every third-party header found by grep
+  (list in the [license note](research-license-and-notices.md)), and no file carries a header that
+  contradicts the notices.
+- [ ] The README states the pins (the Q1 commit, the pandoc versions each consumer targets) and the
+  update procedure, and links `CONTRACT.md`.
+- [ ] **Pandoc-pin check.** The target set is the `pandoc-targets` list in `PINS.toml` (below).
+  For each listed pandoc version, CI runs over an explicit partial list (including
+  `document-metadata.latex`) and the reference copies: each partial that Q1 copies unchanged from
+  pandoc must equal `pandoc --print-default-data-file templates/<name>.latex`, `latex.template`
+  must equal `pandoc -D latex`, and the beamer set likewise. The check names the consumer whose
+  version drifts. A partial that is legitimately version-specific needs an explicit `skew` entry.
+  Verified 2026-11-20 with pandoc 3.13 at both Q1 v1.11.6 and v1.12.3: `after-header-includes`,
+  `fonts`, `hypersetup`, `font-settings`, `passoptions` and `document-metadata` are identical (beamer
+  likewise, minus `document-metadata`), only the tweaked `common.latex` differs, `latex.template`
+  equals `pandoc -D latex` and `beamer.template` equals `pandoc -D beamer`. Q1 pins 3.10 through
+  v1.12.1 and 3.13 from v1.12.2 (verified, `configuration`, line 16), so at Q1\'s head the targets
+  agree and `pandoc-targets` has one entry for now; keep the list so the check survives the next skew.
+- [ ] **`PINS.toml`** at the repo root records the facts the repo owns: the Q1 commit and
+  `pandoc-targets`. q2 and Q1 read it; neither owns it (see plan 02, "Where the pins live").
+- [ ] **`CONTRACT.md`, `filters/modules/profile_contract.lua` and a lock file** (plan 03): the host
+  contract in prose and as a machine-readable schema; CI fails when one changes without the other.
+  The direction-2 guards (plan 03) also run here.
+- [ ] **Q1 default-list identity.** The resolved list with no profile equals a recorded list of
+  Q1\'s (a fixture). The output side of this claim needs a Q1 binary, which this CI does not have; plan
+  07a proves it. The fixture needs a `QUARTO_FILTER_PARAMS` blob captured from a real Q1 render at the
+  absorbed head: the spike died at `main.lua:832` on sparse hand-made params, and q2\'s recordings carry
+  q2\'s params, not Q1\'s. Regenerate it whenever the base advances.
+- [ ] luaunit: Q1\'s `tests/unit-lua` has **four** test files (`path`, `mediabag`, `typst-css`,
+  `quarto-version-repr`). Three run with plain `pandoc lua` 3.13 and
+  `LUA_PATH = tests/unit-lua/?.lua;filters/modules/?.lua;filters/?.lua;;` (verified: 2, 3 and 54
+  tests, all passing, 0.3 s). The fourth needs `--data-dir` and a `QUARTO_FILTER_PARAMS` blob
+  (without them `param` is nil under plain `pandoc lua`; verified); CI supplies both.
+- [ ] **Split publishing.** A test re-splits each tree and checks that the split is deterministic, that
+  its content equals the path\'s, and that an untouched tree gets no new split commit.
+- [ ] **Line endings.** The repo carries its own `.gitattributes` (Q1\'s `src/** text eol=lf`
+  rewritten to the repo paths, since `git filter-repo` drops Q1\'s file). The mirrored trees hold no
+  binaries (verified; two empty files only: `formats/pdf/pandoc/before-bib.tex` and
+  `filters/layout/epub.lua`). A CI step fails on any CR in the trees.
 
 ## Checklist
 
-- [ ] Choose the Q1 base: tag `v1.11.6` (what q2 pins). Confirm q2's pin from
-  `resources/vendored.toml` (`pandoc-filters`) at the time of execution.
-- [ ] Run `git filter-repo` on a fresh clone of quarto-cli with `--path src/resources/filters`,
-  `--path src/resources/pandoc/datadir`, and `--path src/resources/formats/typst/pandoc/quarto`,
-  rewriting paths to drop the `src/resources/` prefix. Record the exact command in the repo's
-  README. Do this in a scratch clone, never in `external-sources/quarto-cli`.
-- [ ] Inspect the result before any push: commit count, authors, size, that no unrelated paths
-  leaked, that the base commit matches the tag.
-- [ ] Add `LICENSE` (MIT) and a short `README.md` (what the repo is, how q1 and q2 consume it, the
-  pin, how to update from Q1).
-- [ ] Add q2's changes as separate commits, one per logical patch, each message naming the q2
-  commit or issue it came from. The inventory note lists the 15 modified and 3 added files.
-- [ ] Decide and apply the `typst-template/` path question (see below).
-- [ ] Add CI (scope per the open question below).
-- [ ] Ask the user before the first push; push `main` and verify with `git ls-remote`.
-- [ ] Link the clone in `external-sources/` (already done) and note the commit in the epic.
+- [ ] Record the Q1 head commit (plan 00 does this) and freeze it.
+- [ ] Prerequisites (verified 2026-11-20): `git filter-repo` is **not installed** on this machine, and
+  the local `external-sources/quarto-cli` is a shallow clone (only 63 commits reach `v1.11.6`), so
+  neither it nor `git log --follow` there can show real history. Install the tool and make a fresh,
+  full clone of quarto-cli.
+- [ ] Run `git filter-repo` on that fresh clone (never in `external-sources/quarto-cli`) with `--path`
+  for the six paths and `--path-rename src/resources/:` for the five resource trees, so the repo is
+  root-relative (`tests/unit-lua` keeps its path). Record the exact command in the README.
+- [ ] Inspect the result before any push: commit count, authors, size, no unrelated paths, the base
+  commit matches the recorded Q1 commit.
+- [ ] Add `LICENSE`, `NOTICE`, `README.md` (what the repo is, how q1 and q2 consume it, the pins, how to
+  import from Q1, how to regenerate the pandoc-derived files at a bump), `PINS.toml` and `.gitattributes`.
+- [ ] Build `q2-carry` as the per-row stack (above) from q2\'s tree after plan 00.
+- [ ] Add `scripts/import-from-q1` (above).
+- [ ] Add `scripts/regenerate-templates <pandoc-version>`, owned by this repo. Scope (verified
+  against Q1\'s `update-pandoc.ts`): only the `formats/pdf/pandoc` and `formats/beamer/pandoc`
+  blocks, including `document-metadata.latex`. That file is **not** written by `update-pandoc.ts`
+  (it lists `default.latex`, `common.latex` and four partials around lines 222-235), so it is
+  hand-maintained in Q1 today, and a script that copied Q1\'s list would miss it. The function in
+  `update-pandoc.ts` also writes html, revealjs, jats, asciidoc and the typst top-level files
+  (`typst.template`, `template.typst`), which are outside the mirrored trees and stay with Q1, so Q1
+  would have to split that function (a note for the user\'s conversation, plan 07b). The script
+  downloads pandoc\'s source archive (`github.com/jgm/pandoc/archive/refs/tags/<version>.zip`,
+  `data/templates`), as Q1 does. Plan 02 holds the merged bump procedure.
+- [ ] Add CI: luaunit (four files, 0.3 s, verified); `luac -p` over every `.lua` file (0.25 s,
+  verified); the bundle-chunk check over the three inlined chunks, `main`, `crossref` and
+  `quarto-init`, replicating `buildFilter` and calling `load()` (0.3 s for `main`, verified); the
+  classification, identity, contract and direction-2 tests; the pandoc-pin check (one pandoc install
+  per target, about 10-20 s, inferred); a grep that Q1\'s default list never names a q2-only entry; the
+  notices and line-ending checks; and the split publishing job. Q1 smoke tests are not run here; plan
+  07a does that locally. The proof that a repo change is safe for q2 is the q2 pull itself (plan 02); a
+  repo-side cross-repo trigger is not used.
+- [ ] Ask the user before the first push (after the gates in the epic); push `main` and the split
+  branches and verify with `git ls-remote`.
+- [ ] Note the commit in the epic.
 
 ## Open design questions
 
-- **Where do q2's patches live relative to Q1's history?** Options: on top of the Q1 base as
-  ordinary commits on `main` (recommended direction, simplest to consume), or on a long-lived
-  `q2` branch that `main` merges from. Affects how q1 adopts later.
-- **Resolved 2026-11-20: the shim, probe, `crossref_numbering.lua` and q2\'s assembly stay in q2 (plan 03, "Decided design"). Does the repo carry q2-only files at all?** `quarto2-shim.lua`, `quarto2-shim-probe.lua`, and
-  `modules/crossref_numbering.lua` exist only in q2, and `typst-template/editorial-marks.typ` too.
-  The shim is the q2 entry into the filter chain; if it lives in the shared repo, Q1's tree gains
-  dead files, and if it lives in q2, the assembly in the shared repo must refer to a file that is
-  not there. Needs a decision, probably with plan 03.
-- **The `typst-template/` path.** Mirroring Q1's `formats/typst/pandoc/quarto/` is the decided
-  direction, but q2 embeds `.../typst-template/`. Either q2's embedding path changes (and the share
-  tree hash with it, see plan 02) or the repo keeps a different name for that directory.
-- **CI scope** (review question 6, not yet agreed). Recommendation: luaunit tests (Q1's
-  `tests/unit-lua`, which `require` the filters) plus the registry-classification lint from plan 03,
-  and no Q1 smoke tests in this repo because they need a quarto-cli checkout and its build. The
-  cost: a break against Q1 only shows at adoption time.
-- **Should `filter-repo` also keep the Typst partials' history, or only the two Lua trees?** The
-  partials come from a different Q1 path with its own history; including it is consistent with
-  "mirror Q1" but grows the repo.
-- **Branch protection, ownership, and review rules** for the repo (who can merge; whether q1
-  maintainers review changes made for q2). Not discussed.
+- **Release tag naming and cadence** for the split tags (decided at implementation; q2 and Q1 both
+  pull from tags).
+- **Who runs `scripts/import-from-q1`** and when to advance the base before adoption (no schedule
+  until the first push; after it, the user decides).
 
-## Review findings (2026-11-20)
+## Notices (from the 2026-11-20 license review)
 
-Evidence is marked: verified means a reviewer read or ran it; inferred means deduced.
-
-- **Scope is five trees, not three** (verified from `feature/tex-output`). The TeX epic adds
-  `latex-template/` (23 files, from Q1 `src/resources/formats/pdf/pandoc/`) and `beamer-template/`
-  (22 files, from `src/resources/formats/beamer/pandoc/`), unmodified, with sibling `.sha256`
-  manifests. Add both Q1 paths to the `git filter-repo` command, and decide whether the manifests
-  travel (they are q2-only test artifacts, so probably they stay in q2). Upstream\'s reference copies
-  `latex.template`, `latex.common` and `beamer.template` are skipped by q2; the repo should decide
-  whether to carry them.
-- **Template directory names (decided 2026-11-20):** the three template directories take Q1\'s paths
-  in the repo. This resolves the `typst-template/` open question above. The share-tree hash does not
-  cover these directories (plan 02), so the rename has no golden cost.
-- **Pandoc-division partials track Pandoc\'s own template** at `PANDOC_PIN` (seven `.latex` files in
-  the pdf tree, six in beamer). The README\'s update procedure must say that a pandoc bump, not
-  only a quarto-cli bump, can require a refresh.
-- **`tests/unit-lua/` is outside the three filter-repo paths** (verified). Q1\'s luaunit tests
-  (`tests/unit-lua/`, bundled BSD `luaunit.lua`) and their runner `tests/smoke/lua-unit/` are not
-  in the repo scope, so the CI recommendation (luaunit in the new repo) needs a scope change: add
-  `tests/unit-lua/` to the filter-repo paths or copy it. The tests run with plain `pandoc lua`
-  3.13 and `LUA_PATH` set (verified: 2, 3 and 54 tests, all passing).
-- **Q1\'s runner lists tests explicitly.** `LUA_TESTS` in `lua-unit.test.ts` names three files, and a
-  fourth runs from its own `.test.ts`. If the filters move, that file\'s `LUA_PATH` must follow
-  (plan 07).
-- **Third-party notices** (verified by header grep): the repo needs notices for Apache-2.0 (Google
-  `prettify.js` and `lang-lua.js` under `pandoc/datadir/luacov/reporter/html/`), the ISC-style
-  `pagebreak.lua` header, `rxi`\'s MIT in `_json.lua`, and others; see
-  [research-license-and-notices.md](research-license-and-notices.md). A bare MIT `LICENSE` is not
-  enough, and no `LICENSE` file exists in the vendored tree that the per-file headers can refer to.
-- **Upstream drift** (verified by file list, hunks not diffed): from v1.11.6 to v1.11.9, 12 filter
-  files changed upstream and four overlap q2\'s patched set (`main.lua`, `import_all.lua`,
-  `astpipeline.lua`, `docx.lua`); to v1.12.3, 19 changed, five overlapping (those four plus
-  `floatreftarget.lua`). Choosing the base tag is therefore not free: v1.11.6 keeps q2 byte-stable,
-  a newer tag starts a three-way merge. The local `external-sources/quarto-cli` checkout is at
-  `v1.11.5-1` (ahead 34, behind 264 of its origin) and is not at v1.11.6, so run `filter-repo` from
-  a scratch clone at the tag.
-- **The shim cannot live in Q1\'s import list** (plan 03): `quarto2-shim.lua` pushes the main chunk
-  past 200 locals. That bears on the "does the repo carry q2-only files" question above: it can
-  live in the repo only if it loads by `require` from `modules/`, not by `import`.
-
-### TeX pass (2026-11-20, against the rebased branch)
-
-- **Reference copies.** Q1\'s `formats/pdf/pandoc/` has 25 files including `latex.template` and
-  `latex.common`, and `formats/beamer/pandoc/` 24 including `beamer.template` and `latex.common`.
-  q2\'s `latex_template_manifest` and `beamer_template_manifest` tests assert those are absent and
-  assert exactly 23 and 22 flat files. If the repo mirrors Q1\'s directories unfiltered,
-  `include_dir!` would embed all of them and the tests fail. Options: the repo omits the reference
-  copies (a deliberate difference from Q1), or the tests drop the absence assertion and q2 filters
-  at stage time. This resolves the earlier "do the reference copies travel" question to a choice.
-- **Manifests are q2-only test artifacts.** `resources/pandoc-filters/{latex,beamer}-template.sha256`
-  are `include_str!`ed by path from the two tests, and sit inside what would be the subtree prefix.
-  They cannot live in a pure subtree; move them to a q2-owned directory and update the two
-  `include_str!` paths.
-- **`.gitattributes:17`** (`resources/pandoc-filters/** text eol=lf`) pins LF on the template bytes
-  and manifests; template trees moved outside that glob lose the pin (inferred; matters for
-  checksum equality on Windows autocrlf, which CI does not cover).
-- **Stale text not to copy.** The TeX branch\'s comments in `mod.rs:64-65,74` and the README\'s
-  "nothing renders with it yet" are out of date (`pandoc_target/tex.rs` wires both trees), and
-  `params.rs` comments cite `main.lua:718` and `main.lua:737-752` where the guard is at
-  `main.lua:749-765`. Rewrite them in plan 02 instead of carrying them into the repo.
-
-### Decided 2026-11-20: reference copies stay
-
-The reference-copy question above is resolved. The repo mirrors Q1\'s `formats/pdf/pandoc/` and
-`formats/beamer/pandoc/` unfiltered, including `latex.template`, `latex.common` and
-`beamer.template`. Q1 uses them as the pristine baseline for a manual diff at each pandoc bump
-(`dev-docs/update-pandoc-checklist.md`, "Pandoc\'s" against "Ours"), and `update-pandoc.ts`
-(lines 222-235) writes them. Omitting them would break that process and make the repo differ from
-Q1\'s tree. The cost lands on q2 (plan 02), not on the repo.
-
-**CI candidate (from the same finding).** A pandoc-pin check: for each consumer\'s pandoc version
-(Q1 pins 3.10, q2 pins 3.13), the partials that Q1 copies unchanged from pandoc must equal
-`pandoc --print-default-data-file templates/<name>.latex`. Verified once on 2026-11-20 against
-pandoc 3.13: `after-header-includes`, `fonts`, `hypersetup`, `font-settings`, `passoptions` and
-`document-metadata` are byte-identical, `latex.template` equals `pandoc -D latex`, and only the
-tweaked `common.latex` differs. So the two pins show no skew today (the local Q1 checkout is near
-v1.11.6, not the tag). The check keeps it that way and names whichever consumer drifts first.
+Third-party headers that a bare MIT `LICENSE` does not cover (verified by grep; table in the
+[license note](research-license-and-notices.md)): Apache-2.0 (Google `prettify.js` and
+`lang-lua.js` under `pandoc/datadir/luacov/reporter/html/`), the ISC-style `pagebreak.lua` header,
+rxi\'s MIT in `_json.lua`, the public-domain `base64.lua` and `latexdiv.lua`, MIT headers in
+`jog.lua`, `logging.lua` and `listtable.lua` that refer to a `LICENSE` file that does not exist, and
+Typst and TeX partials derived from pandoc\'s dual-licensed (GPL-2.0-or-later or BSD-3-Clause)
+templates. The TeX trees\' `.latex` partials were not checked for pandoc derivation; do so before
+the repo ships them under MIT.

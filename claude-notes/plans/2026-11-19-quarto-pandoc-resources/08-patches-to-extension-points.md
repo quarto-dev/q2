@@ -1,229 +1,253 @@
 ---
 title: '08 - Turn q2''s patches into extension points'
 date: 2026-11-20
-description: 'Catalogs every q2 change to the Quarto 1 Lua filters, sorts them by the kind of seam each needs, and proposes a small set of extension points that the shared repo leaves open and q2 fills in.'
-status: draft  # Catalog verified 2026-11-20; the mechanism choices are open for the user.
+date-modified: 2026-11-20
+description: 'Catalogs every q2 change to the Quarto 1 Lua filters and template partials, checks each against Quarto 1, and assigns the seam it needs: plain commits, the host profile''s assembly, a mode, a service, a declared Q1 change, or a revert. The shared repo leaves the points open and q2 fills them in.'
+status: draft  # Rewritten 2026-11-20 with the settled dispositions: row 11 unguarded, row 12 reverts with a Rust stopgap, row 13 gone at Q1's head, row 14 a shared partial with a conditional include.
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
-**Repos changed:** `quarto-pandoc-resources` (the seams), q2 (the implementations), possibly
-`quarto-dev/quarto-cli` (upstreamable pieces)
+**Repos changed:** `quarto-pandoc-resources` (the seams and the safe fixes), q2 (the profile and `filter-host`)
+**Runs:** after plan 03, which defines the profile, modes and services this plan uses
 
 ## Overview
 
 The user\'s direction (2026-11-20): every q2 patch should become something that works unchanged in
-Quarto 1 and Quarto 2. The shared repo defines the open points; q2 supplies the implementation. The
-design vocabulary is standard: this is dependency inversion (the shared code depends on an
-interface it owns, and each host supplies the implementation), expressed as seams in Michael
-Feathers\'s sense, plus feature toggles and adapters. The question this plan answers is which of the
-patches needs which kind of seam, so that the repo grows as few extension points as possible.
+Quarto 1 and Quarto 2. The seams land in the shared repo and Q1 takes them (epic decision 11), so a
+patch can land there only if it is safe for Q1 as written, or it is a declared, allow-listed Q1 change
+(plan 07). The shared repo defines open points; q2 fills them in through its profile. This is dependency
+inversion: the shared code depends on an interface it owns, and each host supplies the implementation.
 
-Evidence is marked: verified means a reviewer read the diff against Q1 v1.11.6 (`git archive`) and
-the cited code; inferred means deduced.
+Evidence is marked: verified means a reviewer read the diff against Q1 (`git archive` or a real Q1
+dev build) and the cited code; inferred means deduced. The catalog is against v1.11.6; plan 00 refreshes
+the tree to Q1\'s head and re-checks it.
 
 ## Correction: PR 14913 is closed, not merged
 
-The patch inventory called several patches "upstream backports". **PR
+The old patch inventory called several patches "upstream backports". **PR
 [quarto-dev/quarto-cli#14913](https://github.com/quarto-dev/quarto-cli/pull/14913)
-(`crossref.numbering: external`) is closed, not merged** (verified with `gh pr view`: closed
-2026-10-07, merge commit null). Its author closed it with the comment that "this is going to need a
-more comprehensive approach, since q2 needs a few things to work differently, and it only needs to
-run part of the Lua filter pipeline". That is this epic. So the eight patches labeled
-`QUARTO-PATCH(upstream PR ...#14913)` are q2-carried, not upstream, and they are the first design
-target here.
+(`crossref.numbering: external`) is closed, not merged** (`gh pr view`: closed 2026-10-07, no merge
+commit). Its author closed it with the comment that "this is going to need a more comprehensive
+approach, since q2 needs a few things to work differently, and it only needs to run part of the Lua
+filter pipeline". That is this epic. So the eight patches labeled
+`QUARTO-PATCH(upstream PR ...#14913)` are q2-carried, and they are the first design target.
 
 **PR [#15077](https://github.com/quarto-dev/quarto-cli/pull/15077) (docx `fig-alt`) is merged**
-(commit `c1800b927`, 2026-10-19) and is in the tags v1.11.7 and later (verified with
-`git tag --contains`). That patch disappears when the base moves to any such tag.
+(commit `c1800b927`, 2026-10-19) and is in the tags v1.11.7 and later (`git tag --contains`). That
+patch disappears at Q1\'s head (plan 00).
 
 ## The catalog
 
-Line counts are changed lines against v1.11.6 (verified). Files are under
-`resources/pandoc-filters/filters/`.
+Changed lines against v1.11.6 (verified). Files are under `resources/pandoc-filters/filters/` unless
+noted. The last column is the settled disposition.
 
-| # | Patch | Lines | What it does | Kind |
-|---|---|---|---|---|
-| 1 | `modules/crossref_numbering.lua` (new), `modules/import_all.lua` | 32, 3 | Two predicates: `crossref_present()` (decorate captions with numbers, possibly supplied externally) and `assign_crossref_numbers()` (should Quarto number). | Capability predicate |
-| 2 | `customnodes/floatreftarget.lua` (4 sites), `modules/callouts.lua`, `layout/ipynb.lua` (comment only) | 16, 10, 5 | Call `crossref_present()` in place of `param("enable-crossref", true)`. | Capability predicate |
-| 3 | `main.lua`: crossref group gate and fail-fast | part of 56 | Gate the group on `assign_crossref_numbers()`; fail fast when external numbering meets a LaTeX or Typst target. | Composition |
-| 4 | `crossref/format.lua`, `modules/callouts.lua` (nil guard) | 4, part of 10 | Guard `crossref.startAppendix == nil` and a missing `callout.order`. | Robustness fix |
-| 5 | `main.lua` and `crossref/crossref.lua`: shortcode gate | part of 56, 4 | `flags = { "has_shortcodes" }` becomes `{ "q2_lua_shortcodes_disabled" }`, a flag nothing sets; `shortcodes_filter()` still must be called. | Composition plus a hidden side effect |
-| 6 | `main.lua`: shim import and splice; `quarto2-shim.lua`, `quarto2-shim-probe.lua` | part of 56; 755, 23 | Imports the wire-format shim and splices `quarto_pandoc_shim_filters` between init and normalize. | Composition |
-| 7 | `normalize/astpipeline.lua` | 58 | Replaces Q1\'s `juice` call (`quarto run juice.ts`) with `quarto.config.cli_path()` and `call inline-css`. | Host service |
-| 8 | `modules/mediabag.lua`, `quarto-finalize/mediabag.lua`, `quarto-post/typst-brand-yaml.lua` (one hunk) | 21, 2, part of 8 | `typst_root_relative()`: rebase mediabag paths against param `typst-root-dir`; no-op when the param is absent. | Param-gated behavior |
-| 9 | `quarto-init/resourcerefs.lua` | 6 | Skip image re-anchoring when param `single-file-book` is set. **`single-file-book` is a parameter Q1 already sets** (read by `quarto-post/book.lua:27`, `quarto-finalize/book-cleanup.lua:6`, `quarto-pre/book-links.lua:5,25`), so this is not neutral for Q1. | Param-gated, but on a Q1 param: Q1-unsafe |
-| 10 | `quarto-post/typst-brand-yaml.lua` (other hunk) | part of 8 | Accept a `brand` metadata value that is a plain string as well as Inlines (Q2 serializes it as MetaString). | Robustness fix |
-| 11 | `quarto-post/typst.lua` | 47 | Per-occurrence citeproc replacements, so a `Cite` keeps its locator, prefix and suffix. | Behavior change (see below) |
-| 12 | `quarto-pre/book-numbering.lua` | 109 | Reads the `quarto-book-item-*` Pandoc attributes instead of `currentFileMetadataState().file`. About 100 of the 109 lines are re-indentation. | Input adapter |
-| 13 | `main.lua`, `quarto-post/docx.lua`: `post-render-docx-fixups` | 23, part of 56 | Backport of PR 15077. | Carried backport |
+| # | Patch | Lines | What it does | Q1-safe as written? | Disposition |
+|---|---|---|---|---|---|
+| 1 | `modules/crossref_numbering.lua` (new), `modules/import_all.lua` | 32, 3 | Two predicates: `crossref_present()` and `assign_crossref_numbers()`. | Yes: equal to Q1\'s check while `crossref-numbering` is unset | Stays in the shared repo; recast as the `crossref_numbering` mode |
+| 2 | `customnodes/floatreftarget.lua` (4 sites), `modules/callouts.lua`, `layout/ipynb.lua` (comment only) | 16, 10, 5 | Call `crossref_present()` in place of `param("enable-crossref", true)`. | Yes | Read the mode through the one accessor |
+| 3 | `main.lua`: crossref group gate and fail-fast | part of 56 | Gate the group on `assign_crossref_numbers()`; fail fast when `external` meets LaTeX or Typst. | Yes (`enable-crossref` equals the old gate; the fail-fast needs `external`) | Gate moves to q2\'s assembly; guard becomes an assertion in the profile |
+| 4 | `crossref/format.lua`, `modules/callouts.lua` (nil guard) | 4, part of 10 | Guard `crossref.startAppendix == nil` and a missing `callout.order`. | Yes: only changes values that crashed before | Plain upstream fix |
+| 5 | `main.lua`, `crossref/crossref.lua`: shortcode flag | part of 56, 4 | `flags = { "has_shortcodes" }` becomes `{ "q2_lua_shortcodes_disabled" }`, a flag nothing sets; `shortcodes_filter()` still called. | **No:** Q1\'s shortcode filter would never run | Make `process_shortcodes` lazy; the profile omits `pre-shortcodes-filter`; revert both patches |
+| 6 | `main.lua`: shim import and splice; `quarto2-shim.lua`, `quarto2-shim-probe.lua` | part of 56; 755, 23 | Imports the shim and splices `quarto_pandoc_shim_filters` between init and normalize. | **No:** imports a file not in the repo | `filter-host`; the profile registers the shim and places it |
+| 7 | `normalize/astpipeline.lua` | 58 | Replaces Q1\'s `juice` call (`quarto run juice.ts`) with `quarto.config.cli_path()` and `call inline-css`. | **No:** `quarto call inline-css` does not exist in Q1; the `pcall` logs an error and returns the HTML unprocessed, so Q1 typst loses its `juice` step | `inline_css` service with `juice` as the default |
+| 8 | `modules/mediabag.lua`, `quarto-finalize/mediabag.lua`, `quarto-post/typst-brand-yaml.lua` (one hunk) | 21, 2, part of 8 | `typst_root_relative()`: rebase mediabag paths against param `typst-root-dir`; no-op when absent. | Yes | Plain upstream, with a luaunit test; stays an ordinary parameter |
+| 9 | `quarto-init/resourcerefs.lua` | 6 | Skip image re-anchoring when param `single-file-book` is set. | **No:** `single-file-book` is a Q1 parameter (`quarto-post/book.lua:27`, `quarto-finalize/book-cleanup.lua:6`, `quarto-pre/book-links.lua:5,25`) | The profile omits the `resource_refs` member of `init-metadata-resource-refs` (plan 05); revert the patch |
+| 10 | `quarto-post/typst-brand-yaml.lua` (other hunk) | part of 8 | Accept a `brand` metadata value that is a plain string as well as Inlines (q2 serializes MetaString). | Yes: adds a case | Plain upstream fix in the shared filter (see the open question) |
+| 11 | `quarto-post/typst.lua` | 47 | Per-occurrence citeproc replacements, so a `Cite` keeps its locator, prefix and suffix. | **No, at the byte level** (verified by experiment, see "Evidence"): 4 of 20 Q1 Typst documents differ, only in `\(` versus `(`; the PDF text is identical | **Lands unguarded.** The `.typ` text difference goes on plan 07\'s allow-list; no mode |
+| 12 | `quarto-pre/book-numbering.lua` | 109 | Reads the `quarto-book-item-*` Pandoc attributes instead of `currentFileMetadataState().file`; about 100 of the 109 lines are re-indentation. | **No** as written: Q1 never stamps those attributes | **Revert**, with a Rust epub appendix stamp as a stopgap (design 5); no seam |
+| 13 | `main.lua`, `quarto-post/docx.lua`: `post-render-docx-fixups` | 23, part of 56 | Backport of PR 15077. | Yes: upstream code. Verified: v1.11.7\'s `render_docx_fixups()` is byte-identical to the backport (only the `QUARTO-PATCH` comment lines differ) | **Gone at Q1\'s head** (plan 00 drops it) |
+| 14 | `formats/typst/pandoc/quarto/editorial-marks.typ` (new, 71 lines), `definitions.typ` (3 lines, `QUARTO2-PATCH (GH #1102)`) | new file, 3 | Appends a `$editorial-marks.typ()$` partial call to `definitions.typ`. Found 2026-11-20; the earlier catalog counted only `filters/`. | **No:** Q1 has neither the partial nor the call, and a missing partial is a hard pandoc error (exit code 97, verified) | **Shared partial plus a conditional include** (design 7) |
 
-Verified details worth keeping:
+**Result:** six rows are plain commits (1, 2, 3, 4, 8, 10); four need a seam (5, 6, 7, 9); row 11
+lands unguarded as a declared change; row 12 reverts; row 13 is gone at Q1\'s head; row 14 is a shared
+partial. The patch in `crossref/crossref.lua` (row 5) is likely dead for q2: q2\'s Rust never references
+`crossref.lua`, `quarto-init.lua` or `qmd-reader.lua` (grep of `quarto-core` and `pampa` source, no
+hits), so it can revert to Q1\'s original; nothing else was found to depend on it.
 
-- Row 1 and the predicates in row 2 answer one question that Q1 conflated under `enable-crossref`:
-  should captions still show numbers, versus should Quarto compute them. The first `QUARTO-PATCH`
-  comment in each file says the same.
+Row details worth keeping:
+
+- Rows 1 and 2 answer a question Q1 conflated under `enable-crossref`: should captions still show
+  numbers, versus should Quarto compute them.
 - Row 5\'s comment says `shortcodes_filter()` must still be called "because it assigns
-  `_shortcodes_filter`, which `process_shortcodes()` walks with"
-  (`quarto-post/foldcode.lua`). A constructor with a hidden global side effect is why the entry
-  cannot simply be left out of a list.
-- Row 8\'s helper returns the path unchanged when `typst-root-dir` is absent, so Q1 behavior is
-  unchanged by construction.
+  `_shortcodes_filter`, which `process_shortcodes()` walks with" (`quarto-post/foldcode.lua:27`). A
+  constructor with a hidden global side effect (`customnodes/shortcodes.lua:204,380`) is why the entry
+  cannot simply be left out.
 - Row 11 populates `citeprocInstances` from Pass 0\'s citeproc-processed copy and uses it when
-  `use_citeproc` is true. Whether that changes Q1\'s output is not established: Q1 runs citeproc on
-  the main document, so the replacements may be identical there, but nobody has shown it.
-- Row 12: the comment says q2 still emits the comment markers Q1\'s own channel reads (the
-  unpatched `orange-book` Typst extension reads them through `quarto.doc.file_metadata()`), and
-  that Q1\'s `file.appendix` field was never set, so Q1\'s appendix branch was dead too. The patch
-  does not say why `currentFileMetadataState()` cannot be populated in q2.
+  `use_citeproc` is true.
+- Row 12\'s comment says q2 still emits the comment markers that Q1\'s channel reads (the unpatched
+  `orange-book` extension reads them through `quarto.doc.file_metadata()`) and that Q1\'s
+  `file.appendix` was never set, so Q1\'s appendix branch was dead too. The patch does not say why
+  `currentFileMetadataState()` cannot be populated in q2; it can (design 5).
 
-## Mechanisms: what each kind needs
+## The designs
 
-1. **Robustness fixes (rows 4, 10).** No mechanism. Upstream them as ordinary fixes; they do not
-   change Q1 behavior on valid input. The brand-string case (row 10) has an alternative: normalize
-   `brand` to Inlines in the q2 shim, which moves it out of the shared file entirely.
-2. **Param-gated additive behavior (row 8; row 9 only with a new parameter).** The pattern is right
-   when the parameter is one Q1 never sets, so Q1 is unchanged. Row 8 qualifies. Row 9 does not as
-   written: it reuses `single-file-book`, which Q1 sets, so it needs its own q2-only parameter (for
-   example one saying that images are already anchored). Upstream with a luaunit test for each
-   parameter. These are the cheapest rows. The cost is a growing list of q2-only parameters in the
-   shared filters, so the repo README should list every parameter that exists for external hosts
-   (a documented contract, see question 3).
-3. **Capability predicate (rows 1, 2).** One accessor module, `crossref_numbering`, with Q1\'s
-   default meaning. This is the feature-toggle pattern with a single semantic name instead of raw
-   parameter reads scattered over the renderers. It already exists and is behavior-neutral for Q1.
-   Open: whether the accessor stays a parameter read (`crossref-numbering: external`) or becomes a
-   service the host profile registers (below). The PR 14913 text in Q1 is the closest thing to a
-   reviewed spec, and the user closed it for being too narrow.
-4. **Composition (rows 3, 5, 6).** Which filters run, and where. This is the seam from plan 03:
-   the assembly module, selected by `quarto-assembly`. With it, the crossref group gate, the
-   fail-fast for TeX, the shortcode exclusion and the shim splice all become lines in q2\'s
-   assembly and leave `main.lua`. Two prerequisites in the shared repo: remove the construction
-   side effect behind row 5 (make `process_shortcodes()` initialize its walker lazily, so that an
-   entry can be absent from the list without breaking `foldcode.lua`), and let the seam reach
-   `crossref/crossref.lua`, which builds its own filter list and has its own copy of the row 5
-   patch (question 4 of the earlier review).
-5. **Host service (row 7).** The shared filter calls an operation the host implements: inline CSS
-   into HTML. Q1 implements it by running `juice.ts` through the Quarto CLI; q2 pipes through
-   `call inline-css`. The standard form is a small service registry, `_quarto.host`, with a default
-   implementation for each service shipped in the shared repo and an override hook for the host.
-   The `quarto.config.cli_path()` call in q2\'s version shows the host-specific part is only the
-   command line. Open: is one service enough to justify a registry, or does this stay a parameter
-   naming the command? The mediabag typst-root rebase (row 8) is also host knowledge, but a
-   parameter already carries it.
-6. **Input adapter (row 12).** The filter wants "book item type, depth, number, appendix" and
-   Q1 supplies it through file metadata. Make the filter read it through one accessor,
-   `book_item_info(header)`, whose Q1 implementation is today\'s code and whose q2 implementation
-   reads the attributes. That is the adapter pattern; the accessor is the seam. Cheaper
-   alternative: have the q2 shim translate the attributes into the file-metadata state the filter
-   already reads, which would remove the 109-line patch from the shared file if the state can be
-   populated at that point.
-7. **Carried backport (row 13).** No design work: it disappears with the base bump.
-8. **Behavior change (row 11).** Needs Q1 evidence before it can be upstreamed. If the replacement
-   is identical to Q1\'s output on the Q1 typst smoke tests, upstream it. If not, it needs a
-   parameter or it belongs in the q2 assembly as an alternative entry.
+Seven kinds of patch, five mechanisms. The profile and its fields are in
+[plan 03](03-registry-and-assembly.md).
 
-## The open points the shared repo would expose
+1. **Plain commits (rows 4, 8, 10).** No mechanism. Upstream as ordinary fixes with a luaunit
+   test for each parameter: row 8 is behind a parameter Q1 never sets (`typst-root-dir`) and returns
+   the path unchanged when it is absent. Row 10 could instead normalize `brand` to Inlines in the q2
+   shim, moving it out of the shared file; the default is the shared fix, which only adds a case.
+2. **The `crossref_numbering` mode (rows 1, 2, 3).** One tri-state, `internal` (Q1\'s default,
+   derived from `enable-crossref`), `external`, `off`. The predicates are derived views:
+   `assign_crossref_numbers()` is `internal`, `crossref_present()` is anything but `off`. The shared
+   renderers (`floatreftarget.lua`, `callouts.lua`) read one accessor instead of a parameter. q2\'s
+   profile derives the mode from the q2-private `crossref-numbering` parameter that Rust already
+   emits and includes or excludes the crossref group in its assembly. The fail-fast guard leaves
+   `main.lua`; Q1 users never see `crossref-numbering: external`, so the closed PR\'s schema entry
+   and its eight "sanctioned" globals (`subrefNumber`, `refPrefix`, `refDelim`, `refHyperlink`,
+   `refNumberOption`, `crossrefOption`, `renderEquation`, `nbspString`) become q2-private profile
+   details, listed in the contract (plan 03). Only seven of the eight have guarded arities
+   (`pandoc_shim.rs:2348-2356`); `renderEquation` (arity 4, `quarto2-shim.lua:613`) is unguarded, a gap
+   the contract work closes. A mode is data, not a function: the shared code owns the meaning, the loader
+   validates it, and it can be recorded in the trace. If mixed numbering per kind is ever needed
+   (subfloats), the mode can hold a table keyed by kind without becoming a service (inferred).
+3. **Composition through the assembly (rows 5, 6, 9).** Whole-step skips are the profile\'s
+   assembly: omit `pre-shortcodes-filter`, register and place the shim, omit the `resource_refs`
+   member. Row 5 first needs a Q1-neutral refactor: `process_shortcodes` builds the filter lazily
+   (`_shortcodes_filter = _shortcodes_filter or shortcodes_filter()`), so an entry can be absent
+   without breaking `foldcode.lua` (inferred neutral; spike item). Row 9 needs plan 05\'s declarative
+   bundles.
+4. **A service (row 7).** `inline_css`: the shared filter calls an operation the host implements.
+   The shared repo ships `juice` as the default; q2\'s profile supplies the `call inline-css`
+   implementation. The host-specific part is only the command line. Once it is a service, the
+   `quarto-cli-path` parameter has no other filter consumer (verified: only `astpipeline.lua:53-58`),
+   so q2 stops emitting it.
+5. **Row 12: revert, no seam.** The options were an accessor `book_item_info(header)`, a member
+   replacement, or shim translation. The deciding fact: q2 **can** populate
+   `currentFileMetadataState()` (verified). `crates/quarto-core/src/project/book/merge.rs:115`
+   (`marker_blocks`, called from about lines 105-110) already emits Q1\'s exact comment markers;
+   `file_metadata()` is member 1 of the same `pre-combined-figures-theorems-etc` bundle as
+   `book_numbering` (`main.lua:406,408`); and q2 already relies on it (`resolve_book_file_targets` runs
+   with `single-file-book`, and `links.rs` tracks the file positionally from the markers). The attribute
+   route was chosen to avoid "scanning backward through preceding markers" (`merge.rs:138-141`) and
+   because the Lua tests used no markers. The only real difference is the epub appendix mark: q2 types
+   appendix chapters "chapter" and the divider "appendix" (`merge.rs:32-37`), and Q1\'s epub rule never
+   fires. **That is a wrong-table bug in Q1** (verified 2026-11-20 with a real Q1 build): Q1 keeps a
+   positional flag, `fileMetadataState.appendix`, which `common/filemetadata.lua` sets when it parses the
+   item typed `"appendix"`, but the rule reads `file.appendix` (the per-item JSON) instead of
+   `currentFileMetadataState().appendix`. A one-line Lua change fixes it with no TypeScript change: 0
+   `epub:type="appendix"` marks before, exactly one after, on a minimal book. It is filed as
+   [quarto-cli#15408](https://github.com/quarto-dev/quarto-cli/issues/15408); see the epic\'s Q1 bug
+   ledger. **Two stages:** (1) now, revert the patch and have the Rust merge stamp
+   `epub:type="appendix"` on appendix-chapter H1s for epub targets, so q2\'s epub output is unchanged;
+   (2) when the one-line fix lands in the repo (a fix-class commit after the identity gate, on plan 07\'s
+   allow-list), q2 gets the mark from the shared Lua, because q2\'s merge already emits the divider typed
+   `"appendix"` and the positional flag flips on it (inferred; needs the book fixture), and the Rust stamp
+   is dropped. Stage 1 needs a q2 book fixture (typst and epub) with the Lua reverted; expect Typst
+   and epub unchanged (not run).
+6. **Row 11: unguarded.** The difference is cosmetic: Typst renders `\(` as a plain `(`, and the
+   `pdftotext` output of the four differing documents is identical (reported by the experiment\'s agent,
+   not re-checked). So the patch lands in the shared file as it is, with no mode, as a fix-class commit
+   with a test that pins the new `.typ` text, and Q1\'s Typst `.typ` text changes for documents that use
+   `citeproc: true`. Plan 07\'s allow-list carries it ("citeproc Typst: `\(` becomes `(` in `.typ` text;
+   PDF unchanged"). The candidate mode `citation_rendering` is dropped.
+7. **Row 14 (the Typst editorial marks): a shared partial with a conditional include.** Facts
+   (verified 2026-11-20): `editorial-marks.typ` defines eight Typst functions (`quarto-insert`,
+   `-delete`, `-highlight`, `-edit-comment` and their `-block` variants). Only q2\'s Rust
+   `EditorialMarksTypstTransform` calls them, for q2-only `[++ ]`, `[-- ]`, `[!! ]` and `[>> ]` syntax
+   (GH #1102, commit `bab2b1bc1`, by Carlos Scheidegger), so nothing in Q1 emits a call. An
+   unconditional include is behavior-inert for Q1 but **not byte-neutral**: pandoc inlines the partial
+   into every Typst document, so every Q1 `.typ` output would gain 71 lines. Verified with pandoc 3.13: a
+   partial named in a false `$if(var)$` branch is still resolved at template-compile time (a missing file
+   is an error even when the branch is not taken), but with the file present and the variable unset the
+   output contains no trace of it. So the repo ships the partial and `definitions.typ` carries
+   `$if(editorial-marks)$$editorial-marks.typ()$$endif$`. q2 sets the variable on every Typst render
+   through a metadata hook (the mechanism `pandoc_target/tex.rs` already uses for `pdfstandard`, and
+   `hooks.rs` for `css`; verified present, not yet written). The name is `editorial-marks`, not
+   `quarto-editorial-marks`: templates here do not prefix variables, and the name is unlikely to
+   collide. Always-on keeps q2\'s output unchanged; setting it only when the transform emitted a mark
+   would shrink most Typst outputs by 71 lines but change the Typst snapshots that embed the template
+   (for example `book_refactor_guard`), so that is separate work. Q1 never sets the variable, so its
+   output is unchanged and the partial ships in Q1\'s tree unused. Two checks remain: the guard line must
+   emit zero bytes when the variable is unset (blank-line handling at the end of `definitions.typ`;
+   inferred, tested by a byte diff of Q1 Typst output before and after), and Q1\'s `typst-gather.toml`
+   discovery and `tools/copy-typst-partials.ts` must tolerate the extra partial (plan 07a, step 7). This
+   makes `editorial-marks.typ` the one repo-only file inside a mirrored tree (epic decision 2).
 
-Reduced to the minimum, three kinds:
-
-- **Composition:** the assembly module (plan 03, decided design).
-- **Services:** an optional `_quarto.host.<name>` registry for operations a host implements, with
-  Q1 defaults. Possibly just one service today.
-- **Configuration:** documented parameters that default to Q1 behavior.
-
-One further simplification worth considering: let one **host profile** module carry the first two.
-`param("quarto-profile")` names a module that returns `{assembly = ..., services = {...}}`; the
-loader requires it once, before building the list. That gives the shared repo a single named
-extension point for hosts, which is easier to document, version and test than three. This is a
-proposal for the user; it extends the "Decided design" in plan 03, which names only the assembly
-module.
+Image anchoring is not a mode: with declarative bundles the profile omits the member, and q2\'s
+profile may read Q1\'s `single-file-book` freely because Q1 never runs q2\'s profile.
 
 ## Test specification (first)
 
-- [ ] **Neutral for Q1.** For each patch moved into a seam, Q1\'s default assembly and its luaunit
-  tests give identical results before and after, and the list resolved from the default assembly
-  equals Q1\'s (plan 03 identity test).
-- [ ] **Parity for q2.** q2\'s rendered output for the docx, typst, pptx and TeX corpora, and every
-  golden and recording, is unchanged by moving a patch into q2\'s overlay (plans 02 and 04 gates).
-- [ ] **Each gated parameter has a luaunit test** in the shared repo showing it is a no-op when
-  unset (rows 8 and 9).
-- [ ] **Each service has a default and a test** that the default runs without a host profile.
+- [ ] **Neutral for Q1.** For each patch moved into a seam, Q1\'s default list and its luaunit tests
+  give identical results before and after, and the list resolved without a profile equals Q1\'s
+  (plan 03 identity test); the output side is proved in plan 07a.
+- [ ] **Parity for q2.** q2\'s output for the docx, pptx, epub, typst, gfm, odt and TeX corpora is
+  unchanged by each move, by the replay oracle in identity mode (plan 04), and every golden and the four
+  recorded-request tests still pass.
+- [ ] **Each parameter and mode has a luaunit test** showing it is a no-op or Q1\'s behavior when
+  unset (rows 8, 1 to 3).
+- [ ] **Each service has a default and a test** that the default runs without a profile (row 7).
+- [ ] **A repo CI test that Q1\'s default list never references a q2-only name** (the grep from the
+  Q1-safe check, made permanent).
+- [ ] **Fix-class commits** (row 11, and the epub fix once it lands) each carry a test that flips when
+  they land, and an expected-diff entry for the oracle.
 
 ## Checklist
 
-- [ ] Verify the catalog still matches the tree after the rebase onto `feature/tex-output` and any
-  base-tag decision (the base tag decides whether row 13 exists).
-- [ ] For rows 4 and 10 write the upstream fix and a luaunit test; for rows 8 and 9 write the
-  parameter tests.
-- [ ] Settle questions 1 through 5 below with the user.
-- [ ] Implement the seams in the shared repo behind the plan 03 spike; move rows 3, 5 and 6 into
-  q2\'s assembly and overlay.
-- [ ] Decide rows 7, 11 and 12 once their questions are answered.
-- [ ] Reconcile the PR 14913 text: either reopen a replacement upstream PR from the finished design
-  or record that Q1 adopts the seams through plan 07.
+- [ ] Re-verify the catalog against the tree after plan 00 (row 13 gone; check the other rows against
+  Q1\'s head).
+- [ ] Rows 4 and 10: write the upstream fix and a luaunit test. Row 8: the parameter test.
+- [ ] Row 5: write the lazy `process_shortcodes` refactor with a Q1 test, then revert both patches.
+- [ ] Rows 1 to 3: write the mode and its accessor; move the group gate into q2\'s assembly.
+- [ ] Rows 6 and 9: after plans 05 and 03, move the shim and the `resource_refs` omission into q2\'s
+  profile (in `filter-host`).
+- [ ] Row 7: write the service with the `juice` default, then q2\'s implementation; stop emitting
+  `quarto-cli-path`.
+- [ ] Row 12: revert the patch and add the epub appendix stamp in the Rust merge; verify with a q2 book
+  fixture (typst and epub). Drop the stamp when the fix for quarto-cli#15408 reaches the repo.
+- [ ] Row 11: land the patch unguarded as a fix-class commit with a test that pins the new `.typ`
+  text, and add the allow-list entry to plan 07.
+- [ ] Row 14: add the shared partial and the conditional include, the q2 metadata hook, and the byte-diff
+  check of Q1 Typst output.
+- [ ] Reconcile PR 14913: record that Q1 gets the seams through plan 07; any upstream PR is the user\'s
+  to open from the finished design.
+
+## Evidence that each Q1-neutral refactor is neutral
+
+- **Luaunit gives almost no evidence** (verified): `tests/unit-lua` has four files (`path`,
+  `mediabag`, `quarto-version-repr`, `typst-css`); none touches `main.lua`, shortcodes, book
+  numbering or crossref. Run each as `LUA_PATH="tests/unit-lua/?.lua;src/resources/filters/modules/?.lua;;"
+  quarto run tests/unit-lua/<f>.test.lua`.
+- **Smoke documents** (heuristic count, not run through Deno): about 1126 of 1487 `smoke-all` documents
+  carry no engine marker (`{r}`, `{python}`, `{julia}`, `engine:`). By declared format: typst 304,
+  docx 22, pptx 6, epub 2, latex 64, pdf 87, beamer 6, gfm 13, revealjs 110. Many need extensions or
+  brand files.
+- **Environment recipe that works** (verified): Deno 2.9, typst 0.14.2 and a built Q1 in dev mode.
+  `QUARTO_SHARE_PATH` works only when it points at `<root>/src/resources` (the dev configuration
+  derives `<root>/src`; a first try failed reading `.../src/import_map.json`). Build fake roots
+  `root-base/src` and `root-patched/src` of symlinks to every `src/*` except a copied `resources`.
+  The dev build used here was a worktree at v1.11.6 minus 36 commits plus two Typst commits; its
+  `src/resources/filters` differs from v1.11.6 in two files only (`leveloneanalysis.lua` and
+  `dashboard.lua`). Plan 07a reuses this recipe.
+- **Method for every seam:** a before/after differential render in Q1 (`SOURCE_DATE_EPOCH` for docx
+  and pptx; byte-compare `.typ`, `.tex` and zips; normalize epub). Lazy shortcode filter: shortcode
+  documents in every format including a `foldcode` document. Accessor and service seams: Typst documents
+  with raw HTML tables (the `juice` path), book documents and crossref documents. Mode derivation:
+  `enable-crossref` set and unset, asserting `assign_crossref_numbers()` equals the old gate.
+- **Row 11 experiment (run, 2026-11-20).** Base was a copy of the dev build\'s `src/resources`;
+  patched was the same plus q2\'s `quarto-post/typst.lua`. Inputs: 20 flat `.qmd` files from
+  `tests/docs/smoke-all/typst/` (`margin-layout/citation-*.qmd`, `typst-citeproc.qmd`,
+  `typst-no-citeproc.qmd`, `suppress-bibliography.qmd`, `typst-bibliography-leading-dot.qmd`) with
+  their `.bib` files. Command per document and variant: `QUARTO_SHARE_PATH=<root-v>/src/resources
+  quarto render <f>.qmd --to typst -M keep-typ:true --no-clean` (about 45 seconds per variant, all
+  exit code 0). The base is deterministic on rerun (`cmp` equal), and the diffs appear only in the
+  patched run, so the override took effect. **Result: 16 identical, 4 different**
+  (`citation-margin-citeproc`, `-elaborate-citeproc`, `-locator-citeproc`, `-prefix-suffix-citeproc`),
+  and the only difference is `native system \(Borges 1941)#note(...` in the base against
+  `native system (Borges 1941)#note(...` in the patched output. I re-ran the comparison of the saved
+  outputs (4 differ, 16 same, and the first diff shows exactly that). The agent reports that `pdftotext`
+  of both PDFs is identical for all four (not re-checked) and that the smoke regexes still match. Cause
+  (inferred): Q1 runs citeproc on the main document after the filters, so the base keeps a `Cite`
+  node whose parenthesis pandoc escapes, while the patch inserts already-rendered inlines.
+  **Verdict: not byte-neutral in Q1, PDF-text neutral on this corpus.**
+- **Row 12 and the epub repro (run, 2026-11-20).** A minimal book (`index.qmd`, `intro.qmd`,
+  `appendix-a.qmd`) rendered to epub with the same recipe: 0 `epub:type="appendix"` marks as shipped;
+  with line 111 of `quarto-pre/book-numbering.lua` changed to read
+  `currentFileMetadataState().appendix`, exactly one, on `<section id="extra-material" ...>`.
 
 ## Open design questions
 
-1. **Resolved 2026-11-20: one host profile.** A single `quarto-profile` module carries the assembly
-   and the services.
-2. **Does the `crossref_numbering` accessor stay a parameter read or become a service?** It is the
-   one predicate read from many renderers; a service call would make the host the owner of the
-   "numbers come from outside" decision.
-3. **A documented contract for external hosts.** The list of parameters, services and the assembly
-   API version, with a test in q2 that no filter reads an undocumented key. PR 14913 sanctioned
-   eight Lua functions (`subrefNumber`, `refPrefix`, `refDelim`, `refHyperlink`,
-   `refNumberOption`, `crossrefOption`, `renderEquation`, `nbspString`) that the shim calls as
-   globals; they belong in that contract, since q2 depends on them and Q1 may rename them.
-4. **Does the seam reach `crossref/crossref.lua`?** It builds a separate chunk and has its own list
-   and a copy of the shortcode patch. Standalone consumers (the editor and RStudio) call it with no
-   assembly parameter, which must keep working.
-5. **Why can the q2 front end not populate the file-metadata state for row 12?** If it can, the
-   patch collapses into the shim. If it cannot, record why, because the answer decides adapter
-   versus shim.
-6. **Row 11 evidence.** Does the per-occurrence citeproc replacement change Q1 typst output?
-7. **TeX needs the crossref group, so a per-format assembly may be needed.** The TeX family never
-   gets `crossref-numbering: external`, so the whole crossref group runs for latex, pdf and beamer,
-   while docx, pptx, odt and gfm skip it (`params.rs:339-353`, `main.lua:749-765`). A single union
-   list would not do unless the assembly function itself branches on format, as the crossref gate
-   does today. This revisits the earlier "one union list" note.
-8. **Resolved 2026-11-20: land the seams in the shared repo and let Q1 adopt them** (plan 07). So
-   every patch that lands there must be Q1-safe, which is what the check below enforces.
-
-## Q1-safe check (2026-11-20)
-
-The repo\'s own CI must run Q1\'s default assembly and pass, because the repo is the source for
-both hosts (decided: land here, Q1 adopts). That makes "is this patch safe for Q1 as written" the
-admission test for every row. Evidence: verified by reading the diffs and grepping the tree for
-every reference from shared files to q2-only files, names and parameters. Q1 was not run.
-
-**The answer to the CI question.** The repo\'s CI can run Q1\'s default assembly without any q2
-module, with two exceptions. `modules/crossref_numbering.lua` is **not** q2-only: its predicates
-equal Q1\'s old `enable-crossref` check when `crossref-numbering` is unset, which Q1 never sets, so
-it ships in the repo as a shared module. The only references from shared files to q2-only files are
-the shim import (`main.lua:211`) and the shim splice (`main.lua:743`), both replaced by the seam,
-and the flag `q2_lua_shortcodes_disabled` (`main.lua:327`, `crossref/crossref.lua:173`).
-
-| Row | Q1-safe as written? | Why |
-|---|---|---|
-| 1, 2 crossref predicates and call sites | Yes | Equal to Q1\'s check while `crossref-numbering` is unset |
-| 3 crossref gate and fail-fast | Yes | `assign_crossref_numbers()` equals `enable-crossref` for Q1; the fail-fast needs `external` |
-| 4 nil guards | Yes | Only change behavior when the value was nil, which crashed before |
-| 5 shortcode flag | **No** | Renames `has_shortcodes` to a flag nothing sets, so Q1\'s shortcode filter never runs |
-| 6 shim import and splice | **No** | `main.lua:211` imports a file that is not in the repo |
-| 7 `inline-css` | **No** | `quarto call inline-css` does not exist in Q1; the `pcall` logs an error and returns the HTML unprocessed, so Q1 typst loses its `juice` step |
-| 8 mediabag typst root | Yes | Returns the path unchanged when `typst-root-dir` is absent |
-| 9 `resourcerefs` | **No** | Keys on `single-file-book`, which Q1 sets |
-| 10 brand string | Yes | Adds a case; the Inlines case is unchanged |
-| 11 per-occurrence citeproc | Unknown | Needs Q1 typst evidence |
-| 12 `book-numbering` | **No** | Replaces the file-metadata read with `quarto-book-item-*` attributes that Q1 never stamps, so part, appendix and unnumbered-chapter handling stop working in Q1 |
-| 13 docx fixups | Yes | Upstream code (PR 15077, in v1.11.7 and later) |
-
-**Consequence for the design.** Five rows need a seam (rows 5, 6, 7, 9 and 12) and one (row 11)
-needs evidence first. The seams differ: the shim (row 6) and the shortcode exclusion (row 5) need
-the assembly; `inline-css` (row 7) needs
-a host service with the `juice` default kept; `resourcerefs` (row 9) needs a new q2-only parameter;
-`book-numbering` (row 12) needs the accessor, with Q1\'s file-metadata read as the default and a
-q2 implementation of the attributes; row 11 needs evidence. Seven rows need no mechanism and go in
-as plain commits. That is the full list of extension points the repo must define: the profile
-module (assembly plus services), one service (`inline-css`), one accessor (`book_item_info`), and
-one parameter.
+1. **Row 10:** the default is the shared fix (it only adds a case, so it is Q1-safe); normalizing
+   `brand` to Inlines in the shim is the alternative if that is simpler. Settle at implementation.

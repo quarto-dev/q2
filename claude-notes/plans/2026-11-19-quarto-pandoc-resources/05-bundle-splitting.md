@@ -1,85 +1,157 @@
 ---
-title: '05 - Split bundled filters into named members (stub)'
+title: '05 - Declarative bundles: members as registry entries'
 date: 2026-11-19
-description: 'Stub: exposes the members of Q1''s combineFilters bundles as individually named registry entries so an assembly can drop one member without dropping its siblings.'
-status: draft  # Stub. Worth a research session before a real plan.
+date-modified: 2026-11-20
+description: 'Turns the combineFilters bundles in Quarto 1''s filter list into declarative lists of named members, so a host profile can drop one member without losing its siblings. A prerequisite of the profile seam in plan 03.'
+status: draft  # Granularity, re-bundling and row 12 settled 2026-11-20; needs the spike results.
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
 **Repo changed:** `quarto-pandoc-resources` (and q2 through the subtree)
-**Depends on:** [03 registry and assembly](03-registry-and-assembly.md)
+**Runs:** after plan 04 (it needs the identity proof), before plan 03
+**Depends on:** [04 replay oracle](04-replay-oracle.md)
 
-## Why this needs its own plan
+## Why this is now a prerequisite
 
-A registry is only as fine as its entries. Several entries in Q1's list are bundles built with
-`combineFilters`: for example `normalize-combined-1` and `normalize-combined-2`, the
-`pre-combined-*` entries, `post-figureCleanupCombined`, and `finalize-combined*`. The survey
-(unverified) found that the 20 members of the two pre bundles range from "obviously excludable"
-to "format-specific back-end work that must stay", so an assembly cannot express a useful pruned
-list until the members are individually nameable. Example: dropping `parse_floatreftargets` and
-`parse_blockreftargets` while keeping `forward_cell_subcaps` and `code_filename` (the survey's
-re-parse-risk candidates) requires naming them.
+The profile (plan 03) composes the filter list. A list is only as fine as its entries, and several
+entries in Q1\'s list are bundles built with `combineFilters`: `normalize-combined-1` and
+`normalize-combine-2` (its real name), the `pre-combined-*` entries, `post-figureCleanupCombined`, the
+`finalize-combined*` entries, and `init-metadata-resource-refs`. A bundle is one traversal, so a
+member cannot be dropped by dropping an entry. Two q2 patches depend on exactly that:
 
-Separately, some entries mix concerns inside one filter (the survey's `SPLIT` rows:
-`normalize`, `astpipeline-process-tables`, table-captions, code-annotations, fig-alt,
-`line_numbers`). Those cannot be separated by naming; they need a patch to the filter or a
-keep-with-reason decision. That is a per-filter question and is left to the review sessions.
+- **Image anchoring (patch row 9).** `init-metadata-resource-refs` is `combineFilters({
+  file_metadata(), resourceRefs() })` (`main.lua:248-251`). q2 needs `file_metadata()` and not
+  `resourceRefs()`. The two must share a traversal because `resourceRefs` reads
+  `currentFileMetadataState()`, which `file_metadata()` maintains while it walks (verified
+  2026-11-20: `file_metadata()` is the single writer of `fileMetadataState`, in
+  `common/filemetadata.lua`, and its position is positional). With declarative members the q2
+  profile omits `resource_refs`, and no parameter, mode or patch is needed.
+- **Book numbering (patch row 12) does not need this plan.** q2 *can* populate
+  `currentFileMetadataState()` (plan 08, row 12), so the patch reverts and `book_numbering` stays as
+  Q1 wrote it. It is still one of 18 members of `pre-combined-figures-theorems-etc`, which matters for
+  naming and for plan 06.
+
+The survey (unverified) found that the 20 members of the two pre bundles range from "obviously
+excludable" to "format-specific back-end work that must stay"; plan 06 needs them nameable too.
+
+Separately, some entries mix concerns inside one filter (the survey\'s `SPLIT` rows: `normalize`,
+`astpipeline-process-tables`, table-captions, code-annotations, fig-alt, `line_numbers`). Naming
+cannot separate those; they need a patch or a keep-with-reason decision, which is a per-filter
+question left to the review sessions.
+
+## Inventory (verified 2026-11-20, `main.lua` and `normalize/astpipeline.lua` in the carried tree)
+
+| Bundle (line) | Members, in order |
+|---|---|
+| `init-metadata-resource-refs` (`main.lua:248`) | `file_metadata`, `resourceRefs` |
+| `normalize-combined-1` (`astpipeline.lua:309`) | `extract_latex_quartomarkdown_commands`, `forward_cell_subcaps`, `parse_extended_nodes`, `code_filename`, `normalize_fixup_data_uri_image_extension`, and an **anonymous** `Str` table (the `":::"` warning), which needs a name |
+| `normalize-combine-2` (`astpipeline.lua:331`; the real name, not `-combined-2`; no `traverser`) | `parse_md_in_html_rawblocks`, `parse_floatreftargets`, `parse_blockreftargets` |
+| `pre-combined-hidden` (353) | `hidden`, `content_hidden` |
+| `pre-combined-figures-theorems-etc` (405-425), 18 members | `file_metadata`, `index_book_file_targets`, `book_numbering`, `include_paths`, `resource_files`, `quarto_pre_figures`, `quarto_pre_theorems`, `docx_callout_and_table_fixup`, `engine_escape`, `line_numbers`, `bootstrap_panel_input`, `bootstrap_panel_layout`, `bootstrap_panel_sidebar`, `table_respecify_gt_css`, `table_classes`, `input_traits`, `resolve_book_file_targets`, `project_paths` |
+| `post-combined-cites-bibliography` (451) | `indexCites`, `bibliography` |
+| `post-figureCleanupCombined` (471) | `latexDiv`, `responsive`, `quartoBook`, `reveal`, `tikz`, `pdfImages`, `delink`, `figCleanup`, `responsive_table` (`reveal()` is itself a nested `combineFilters`, `quarto-post/reveal.lua:8`) |
+| `finalize-combined` (608) | `file_metadata`, `mediabag_filter`, `inject_vault_content_into_rawlatex` |
+| `crossref-combineFilters` (704) | `file_metadata`, `qmd`, `sections`, `crossref_figures`, `equations`, `crossref_theorems`, `crossref_callouts` |
+
+Two more bundles live outside `main.lua` and are **not** in this plan: `crossref/crossref.lua:185` and
+`quarto-init/quarto-init.lua:27`. They serve the standalone consumers, so the loader leaves them
+alone. Plural `filters=` entries (`post-ipynb`, `post-render-typst`, `layout-lightbox`, `flags`) are
+sequential sub-passes addressable only as `name-j`; decide whether they count as members (open
+question below).
+
+**Semantics (verified):** `combineFilters` is keyed by node type; per key it threads `current`
+through the member functions in member order; key order across keys is `pairs` order, so unordered.
+
+**Shared state and traps (verified):**
+
+- `file_metadata()` is the single writer of `fileMetadataState` (`common/filemetadata.lua`) and the
+  state is **reset after every entry, including skipped ones** (`runemulation.lua:114-116`;
+  `main.lua:793`; the earlier text omitted this). Readers: `resourceRefs`, `include_paths`,
+  `book_numbering`, `index_book_file_targets`, `resolve_book_file_targets`,
+  `crossref/sections.lua:37,43,54`, `crossref/format.lua:268` and `common/error.lua:31`. A
+  `file_metadata` member must therefore share a traversal with each consumer.
+- `index_book_file_targets` and `resolve_book_file_targets` share
+  `quarto_global_state.fileSectionIds`: in one walk, a link before its target heading does not
+  resolve, and separate passes would change that. **Splitting is not neutral;** re-bundle
+  consecutive members.
+- **Metadata on a member\'s handler table is not Q1-safe:** `combineFilters` iterates every key with
+  `pairs` and treats each value as a function (`common/pandoc.lua:25-35`). Member metadata lives in
+  the registry, never on the handler.
+- Construction effects: a `_G.__newindex` logger installed after the imports (a scratch copy, a replay
+  of callouts-typst) saw only three global writes (`annotate_span`, `body_background_color`,
+  `jsonDecodeArray`), none from the shortcode factory. Shortcode state is a file-local upvalue
+  (`customnodes/shortcodes.lua:204,380`) that this method cannot see; a static scan or the lazy
+  factory experiment settles the rest.
 
 ## What is known
 
-- `combineFilters` is a single-traversal optimization: members that handle the same node type are
-  interleaved in one walk. Splitting a bundle into separate passes changes how handlers on the
-  same node type interleave, so the proposal from the 2026-10-05 session was: register members by
-  name, keep the bundle definition in the registry, let the assembly name members, and re-bundle
-  consecutive members of one original bundle into one traversal. This preserves semantics and
-  performance. Not tested.
-- The change touches `main.lua` and `normalize/astpipeline.lua`; q2 already modifies
-  `astpipeline.lua` (58 changed lines against Q1 v1.11.6), so the patch must coexist with q2's
-  existing one. See the [patch inventory](research-q2-patch-inventory.md).
-- The `-- [import]` inlining and the 200-local limit (epic, "Constraints discovered") apply to any
-  new code added to these files.
+- **`combineFilters` is a single-traversal optimization:** members that handle the same node type
+  are interleaved in one walk. Splitting a bundle into separate passes changes how handlers on the
+  same node type interleave. The design: register members by name, keep the bundle definition as
+  data (an ordered list of member names, in the registry), let the profile name members, and have
+  the loader rebuild the bundle with `combineFilters` from the chosen members, preserving member
+  order and the single traversal. This preserves semantics and performance when no member is
+  dropped. Not tested.
+- **Entry shapes vary.** `filter=` versus `filters=` (plural: `flags`, `post-ipynb`), a `traverser`
+  field, `print_ast`, and `flags`. A loader must keep all of them.
+- **Construction-time effects.** Every `filter = x()` in a group table runs when `main.lua` loads,
+  whether or not the entry is later assembled (for example `manuscript()` at `main.lua:643-646`,
+  `combineFilters{...}` at 347 and 399). Pruning the list prunes execution only, not construction.
+  Members must therefore be registered as constructors that run on demand, or the loader accepts
+  that every factory still runs. `shortcodes_filter()` is the worked example: its constructor
+  assigns a module-level `_shortcodes_filter` that `process_shortcodes()` reads
+  (`customnodes/shortcodes.lua:204,380`, used by `quarto-post/foldcode.lua:27`), so it cannot be
+  skipped until `process_shortcodes` builds the filter lazily (plan 08).
+- **Shared state.** Members such as `file_metadata()` produce state that siblings (`include_paths`,
+  `project_paths`) read within one traversal. Dropping one member can change another\'s behavior.
+- **The `-- [import]` inlining and the 200-local limit** apply to any code added to `main.lua`
+  (margin is 25 of 200 at v1.11.6, v1.11.7 and v1.12.3, verified with a replica of `buildFilter`;
+  q2\'s patched tree already overflows by one). The registry code goes in a `do` block or a module
+  under `modules/`.
+- The change touches `main.lua` and `normalize/astpipeline.lua`. q2 already modifies
+  `astpipeline.lua` (58 changed lines, the `inline-css` patch, which plan 08 turns into a service).
+  Checked 2026-11-20: the hunks do not overlap (q2 edits at about `@@ -44,42`, `-107` and `-214`; this
+  plan edits the return list near lines 298-345), so the order 05, 03, 08 is textually safe; the
+  services seam from plan 03 must precede row 7 anyway.
 
-## Questions for the research session
+## Test specification (first)
 
-- Exactly which entries are bundles, which members each has, and which have order-sensitive
-  interleaving (a list, derived from `main.lua` and `normalize/astpipeline.lua`).
-- How `combineFilters` handles traversal order and filter flags, so re-bundling is provably
-  equivalent when no member is dropped (this becomes the identity test of the plan).
-- Whether re-bundling can be done in the assembly loader without patching the bundle definitions
-  at all.
-- Interaction with the Q1 dist inliner: does anything about bundle definitions matter to
-  `buildFilter`?
-- Test design: a differential test that the re-bundled full list produces the same AST as Q1's
-  bundles on the corpus (plan 04).
+- [ ] **Identity.** With no member dropped, the rebuilt bundles produce the same output as Q1\'s
+  current bundles on the plan 04 corpus (the identity mode of the replay oracle) and the same list
+  element for element. This is the plan\'s central test.
+- [ ] **Member order and traversal.** A test with two members that handle the same node type shows
+  the same interleaving before and after.
+- [ ] **Dropping a member.** Omitting `resource_refs` from `init-metadata-resource-refs` leaves
+  `file_metadata()` running and changes only the image targets; `file_metadata` state is still
+  available to later entries.
+- [ ] **Unknown, duplicate and empty members fail** with `assert(false, ...)`, never `error`.
+- [ ] **Locals.** The registry code adds no more than a recorded number of main-chunk locals; the
+  `luac -p` bundle check passes.
 
-## Review findings (2026-11-20)
+## Checklist
 
-Evidence is marked: verified means a reviewer read the code; inferred means deduced.
+- [x] (Done 2026-11-20; see the table above.) Derive the inventory from `main.lua` and `normalize/astpipeline.lua`: which entries are
+  bundles, the members of each in order, and which pairs share state.
+- [ ] Write down `combineFilters` semantics (interleaving per node type, traverser, flags).
+- [ ] Implement declarative bundles behind the registry, with the identity test first.
+- [ ] Verify the shim and `file_metadata()` interactions still hold with the spike\'s measurements.
+- [ ] Record the member names that plans 06 and 08 depend on.
 
-Item-level splitting is feasible only as a Lua refactor of the bundle definitions, not as naming.
-What the stub is missing before it can become a real plan:
+## Decisions
 
-- **A derived inventory** of which entries are `combineFilters` bundles and their members in order.
-  Example: `pre-combined-figures-theorems-etc` has 18 members (`file_metadata`,
-  `index_book_file_targets`, `book_numbering`, `include_paths`, `resource_files`, and others), and
-  `pre-combined-hidden` has 2 (verified in the spike\'s `main.lua`).
-- **A written statement of `combineFilters` semantics:** interleaving per node type, and `filter`
-  versus `filters` (plural) entries (`flags`, `post-ipynb`).
-- **A decision on shared state inside a bundle.** Members such as `file_metadata()` produce state
-  that siblings (`include_paths`, `project_paths`) read within one traversal. Dropping one member
-  can change another\'s behavior.
-- **Names for the halves of SPLIT rows.** Splitting needs a patch, not a name, and q2 already
-  carries a 58-line change to `astpipeline.lua` that a splitting patch must coexist with.
-- **An identity test:** the re-bundled full list must equal Q1\'s bundle output on a corpus, which
-  needs plan 04\'s corpus and comparison rules.
-- **Packaging impact.** The 200-local budget (main 175 at Q1 v1.11.6, and q2\'s patched tree
-  already over by one), the `dofile` constraint, and the fact that `buildFilter` concatenates
-  without scoping (plan 03 findings). A re-bundler in Lua must not add main-chunk locals.
-- **Entry shape:** `filter=` versus `filters=`, `traverser`, `print_ast`.
-- **Construction-time effects:** each `filter = x()` runs at load, so splitting a bundle also needs
-  its members\' factory calls kept or guarded.
-- **Re-parse candidates and subfloats:** `forward_cell_subcaps` is subfloat-adjacent (it forwards
-  `fig-subcap` and `tbl-subcap`); the stub names it among the keep-or-drop examples. See the
-  [subfloat note](research-subfloat-numbering-gap.md).
-- **Verified wrong in the survey:** `code_filename` showed no double-wrap in typst or native
-  output, so it is not a confirmed re-parse risk (see the audit).
+- Name **every** member (uniform, and plan 06 needs them); store each bundle as an ordered name list in
+  the registry; the loader rebuilds the bundle with `combineFilters` over the chosen members **in
+  original order, re-bundling consecutive members of one original bundle into one traversal** (a profile
+  may drop members but not restructure bundles); give the anonymous `Str` member a name; leave the two
+  standalone bundles alone. The order against plan 08 is textually safe (above).
+- The bundle definitions live in a module under `modules/`, loaded by the loader\'s explicit-path helper
+  (plan 03), not in `main.lua`; the `do ... end` seam costs no locals either way.
+- A profile may drop a member but not register a replacement for one: row 12 reverts, so no patch needs
+  member replacement. Revisit only if one does.
+
+## Open design questions
+
+- **Plural `filters=` entries:** do `post-ipynb`, `post-render-typst`, `layout-lightbox` and `flags`
+  count as members (`name-j`)? `coalesce_filters` drops `traverser` and metadata for them
+  (`runemulation.lua:168-173`), which a rebuilding loader must reproduce.
+- **The SPLIT rows** need per-filter decisions that the user owns (the Tier 2 sessions).
