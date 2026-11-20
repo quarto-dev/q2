@@ -1,0 +1,141 @@
+# Survey B: quarto_pre_filters (list entries 18-36), expanded
+
+Worktree: `/Users/gordon/src/q2/.worktrees/spike-filter-registry`. Paths below are relative to
+`resources/pandoc-filters/filters/` (call it `F/`) unless they start with `crates/`.
+Group table: `F/main.lua:293-425`. Positions (from `scratchpad/q1-list.txt`): `quarto2-wire-shim` = #6,
+`pre-quarto` = #16, `flags` = #17, `post-quarto` = #43. **Every entry in this slice (#18-#36) sits after the
+shim and before `post-quarto`**, i.e. in the "first half". `flags` (#17, not in my slice) computes the
+`flags.*` gates (`F/normalize/flags.lua:10`) that most entries here are filtered by.
+
+## Params Rust sets vs. never sets (read from `crates/quarto-core/src/pandoc_filters/params.rs`)
+
+Rust sets: `format-identifier`, `enable-crossref`(true), `output-divs` (false only for pptx and the
+markdown family incl. gfm/commonmark/markdown_strict, `format_defaults.rs`), `page-width`, `active-filters`,
+`quarto-filters`, `crossref-index-file`, `language`, `crossref-*-title/prefix`, `number-sections/offset/depth`,
+`crossref-numbering` (docx/pptx/odt/gfm/s5/dzslides/slidy/slideous only), `results-file`, `execution-engine`
+("markdown"), `quarto-cli-path`, `quarto-environment`, `mediabag-dir`, `icon-*` (docx), `single-file-book` (book
+merge only), and for typst `typst_params.rs` (`code-line-numbers`, `cite-method`, `brand`, ...).
+
+Rust **never** sets: `keep-hidden`, `remove-hidden`, `clear-hidden-classes`, `is-shiny-python`, `llms-txt`,
+`code-annotations`, `code-line-numbers` (non-typst), `fig-pos`, `fig-env`, `tbl-colwidths`, `has-bootstrap`,
+`quarto_profile`, `shiny-python-exec`. (Greps of `crates/` for these keys found no setter outside tests/other uses.)
+
+## Row table
+
+Verdict legend per rubric. "Rust" column = `q2_rust`. All rows `group = quarto_pre_filters`.
+
+| name | does | layer | q2_rust | gate | interference | provides / needs | verdict | confidence / evidence |
+|---|---|---|---|---|---|---|---|---|
+| `pre-server-shiny` | Runs `python -m shiny` to extract shiny server code, only when `is-shiny-python` | B (shiny/HTML runtime) | n/a | `param("is-shiny-python", false)` else `{}` (`F/quarto-pre/shiny.lua:5`). Rust never sets it -> inert for all formats | no | provides: none. needs: none | EXCL-1 | high. shiny.lua:5-7 |
+| `pre-read-options-again` | Re-reads `meta` into the `allOptions` table behind `option()`, `var()`, `cap_location_from_option()` | I | n/a | always runs, no gate | no (idempotent re-read) | provides: `allOptions` for every later `option()` call (figures/theorems/crossref/tables). needs: user filters' meta mutations (not relevant in Q2) | KEEP-I | high. `F/quarto-pre/options.lua:8-35`, main.lua:309 |
+| `pre-bibliography-formats` | (a) for bibliography output formats (bibtex/csljson...) put resolved references in meta; (b) for Typst + non-citeproc, wrap `bibliography` paths as raw typst to dodge pandoc's leading-dot escaping | B | n/a | format predicates (`isBibliographyOutput`, `isTypstOutput`); inert for docx/pptx/latex/html | no | provides: meta shape the Typst writer/template needs. needs: nothing | KEEP-B | high. `F/quarto-pre/bibliography-formats.lua:5-26` |
+| `pre-shortcodes-filter` | Expands `{{< >}}` shortcodes (handlers `meta`,`var`,`env`,`pagebreak`,`brand`,`contents`, plus extension handlers) | F | Rust `shortcode-resolve` (B1) in `crates/quarto-core/src/transforms/shortcode_resolve.rs:493` (builtins meta/env/var + Lua shortcode scripts; bundled `resources/extensions/quarto/{pagebreak,kbd,video,...}`). Rust has **no `brand` and no `contents` handler** (shortcode_resolve.rs:667 turns unknown names into Q-16-3 warning + error). | flag `has_shortcodes` (set by `flags.lua`); after Rust, `{{<` text survives only for `shortcode-passthrough:` names (shortcode_resolve.rs:633-641) and escaped forms | **low risk, nonzero**: Q1 would re-try only Rust-preserved passthrough shortcodes; unknown to Q1 handlers -> left alone (shortcodes.lua:208ff; `handler == nil` leaves text). Would break only if a passthrough name collides with a Q1 handler name (`brand`/`contents`) | provides: shortcode-free AST; `process_shortcodes()` used by `pre-llms-conditional-content`. needs: `flags.has_shortcodes` | EXCL-1 | high on Rust coverage of meta/var/env/pagebreak; medium that no passthrough-name collision exists |
+| `pre-contents-shortcode-filter` | Implements `{{< contents id >}}`: moves the referenced cell Div/Span to the shortcode site | F | **none** | flag `has_contents_shortcode`, set only when a `quarto-internal` RawInline from `handle_contents` (`shortcodes-handlers.lua:95-102`) exists. Since Rust consumes the shortcode first (Q-16-3 error, no RawInline), the Lua filter never fires | no | provides: n/a. needs: the `contents` shortcode handler having run | EXCL-1 (inert today) **but note feature gap**: `contents` shortcode is unimplemented end-to-end in Q2 (Rust drops it before Lua can see it). If Q2 wants it, either implement in Rust or let the Lua `shortcodes` handler see it | high. contentsshortcode.lua:4-40, shortcode_resolve.rs:667 |
+| `strip-notes-from-hidden` | Removes `Note` inlines from `.hidden` Div/Span (avoid duplicate footnotes in markdown pipeline) | F | none found (Rust `footnotes` B1 makes `Inline::Note`, grep shows no `.hidden` special-casing) | flag `has_notes` + needs a `.hidden` Div/Span | no | provides: none. needs: none | EXCL-2 (low impact): only matters for footnotes inside `.hidden` containers | low. `F/quarto-pre/hidden.lua:84-111` |
+| `pre-llms-conditional-content` | Turns `ConditionalBlock` nodes keyed on `llms-txt` into marker Divs for llms.md | F-ish (llms-only) | Rust `conditional-content` (B1) + `llms-capture` (B3) | `filterIf(param("llms-txt"))`; Rust never sets `llms-txt` -> inert all formats | no | provides: n/a | EXCL-1 | high. main.lua:337-344, llms-conditional-content.lua:9 |
+| `pre-combined-hidden` / `hidden` | `keep-hidden` / `remove-hidden` / `clear-hidden-classes` handling: strip `.hidden` Divs/CodeBlocks for non-HTML when `keep-hidden` | B (format-conditioned: `not isHtmlOutput`) | n/a (Rust's `render.keep-hidden` is only in the engine config JSON, `engine/knitr/format.rs`, not a filter param) | `param(kKeepHidden)`, `param(kRemoveHidden)`, `param(kClearHiddenClasses)`; none set by Rust -> returns `{}` for every format | no | provides: n/a. needs: none | EXCL-1 (inert-by-params) | high. `F/quarto-pre/hidden.lua:13-82` |
+| `pre-combined-hidden` / `content_hidden` | Handles `.content-visible/.content-hidden` on CodeBlock and Span (the Div case is commented out, handled via `ConditionalBlock` custom node) | F | Rust `conditional-content` (B1), `transforms/conditional_content.rs` handles Div, Span, CodeBlock and strips marker classes + condition attrs | flag `has_conditional_content` | no: Rust already removed/cleaned all markers so Lua finds none. (Also the `ConditionalBlock` custom-node parser in `customnodes/content-hidden.lua:22` registers at load; harmless when no marker Divs remain) | provides: `_content_hidden_meta` capture used by `propertiesMatch` (only relevant if any marker remains). needs: nothing | EXCL-1 | high. `F/customnodes/content-hidden.lua:133-160`, conditional_content.rs header |
+| `pre-table-captions` | For `.cell` Divs with `tbl-cap`/`tbl-subcap`/`tbl-` label: attach captions + labels to the generated tables (`countTables`, `applyTableCaptions`); latex-only fragment: wrap bare `tabular` (knitr kable) in `table` env | M: caption/label attach = F; kable tabular wrapper = B (latex) | **partial**: Rust `crossref/codeblock_shorthand.rs` desugars `#| tbl-cap:` on *source code blocks* into a table float (tests at :1530-1562). Nothing handles `tbl-cap` attributes on *engine-output* `.cell` Divs. | flag `has_table_captions` (set when a `.cell` Div has `tbl-cap` attr or a `tbl-` ref, `flags.lua`); active for every format | **possible**: if Rust already folded `tbl-cap` into a FloatRefTarget, the attr is consumed and Lua sees nothing (safe). If both exist, Lua would add a second caption. UNSURE: needs a render of a knitr/jupyter cell with `tbl-cap` through the hybrid path | provides: captions/labels that crossref expects to find. needs: `flags.has_table_captions` | SPLIT: F part EXCL-2 (Rust has no engine-output equivalent, Q2 would lose `tbl-cap` for executed cells); latex `tabular` wrapper KEEP-B | medium. `F/quarto-pre/table-captions.lua:4-67`; prior audit item |
+| `pre-llms-save-code-annotations` | Saves original CodeBlock text with `<N>` markers into an attribute for llms | F-ish (llms-only) | n/a | `filterIf(param("llms-txt"))`, never set by Rust -> inert | no | provides: attr read by llms; needs: none | EXCL-1 | high. `F/quarto-pre/llms-code-annotations.lua:7-16` |
+| `pre-code-annotations` | Finds `# <1>` markers in code, strips them, converts the following ordered list into a line-anchored definition list (`code-annotation-container`), and per-format variants (latex `\circled`, HTML select/hover, reveal non-incremental) | M: marker strip + OL->DL conversion = F; latex/HTML/reveal rendering branches = B (`code-annotation.lua:357,483,502`) | **none** | flag `has_code_annotations` (code text matches `<N>`); param `code-annotations` never set by Rust -> `nil ~= false` so it **runs** with default style handling | unknown: no Rust transform produces annotation Divs; `code-block-generate` is B1 but doesn't touch `<N>` (grep for `code-annotations`/`kCellAnnotation` in `crates/` empty). Wire-format code blocks reach Lua intact -> no double processing | provides: `hasAnnotations` local (consumed by `pre-code-annotations-meta`), `code-annotation-code` class (consumed by `engine_escape` #17 member and later HTML). needs: `flags.has_code_annotations` | SPLIT: strip-markers + DL = EXCL-2 (F, Rust missing; excluding it leaves literal `<1>` comments in docx/typst/gfm code and an unmatched OL); format branches KEEP-B | medium-high. `F/quarto-pre/code-annotation.lua:260-300, 286-` ; main.lua:370 |
+| `pre-code-annotations-meta` | Injects `tikz` + `\circled` macro into LaTeX header when annotations present | B (latex) | n/a | `isLatexOutput() and hasAnnotations`; inert for non-latex; no flag gate (always runs) | no | provides: LaTeX preamble. needs: `hasAnnotations` from `pre-code-annotations` (module-local in `code-annotation.lua:5`) | KEEP-B (goes inert if `pre-code-annotations` is removed, silently breaking LaTeX annotations) | high. code-annotation.lua:268-283 |
+| `pre-unroll-cell-outputs` | Unrolls `.cell` Div children for formats without output-div support | B | n/a | flag `needs_output_unrolling` (set only when `param("output-divs", true)` is false and cell is not pptx-with-layout; `flags.lua`). Rust sets `output-divs=false` for **pptx, gfm, commonmark, markdown_strict/phpextra/github/mmd, markua, commonmark_x** (`format_defaults.rs`), absent otherwise -> active for exactly those; inert for docx/typst/latex/odt/epub/jats/ipynb | no | provides: flat blocks for non-div writers. needs: `flags.needs_output_unrolling` | KEEP-B | high. `F/quarto-pre/outputs.lua:3-45` |
+| `pre-output-location` | Reveal `output-location: fragment/column/slide` Div restructuring | B (revealjs) | n/a (reveal runs in Rust, not as a Pandoc(_) profile) | `isRevealJsOutput()` else `{}` | no | provides: n/a | EXCL-1 (HTML-family only) | high. `F/quarto-pre/output-location.lua:70-109` |
+| `pre-scope-resolution` | Applies `tbl-colwidths` (scoped from cell/figure to its `Table`s) to `colspecs`: `auto`, bool, explicit widths | F | **none** | flag `has_tables`; `param("tbl-colwidths")` never set by Rust (default true -> nil), so only per-table `tbl-colwidths` attributes matter | no | provides: concrete `colspecs` widths used by docx/typst/latex writers. needs: `tbl-colwidths` attrs on tables (from `astpipeline-process-tables`, entry #12) | EXCL-2 (F, no Rust; Q2 loses `tbl-colwidths` per-table widths for non-HTML) | medium-high. `F/quarto-pre/resolvescopedelements.lua:4-18`, `F/modules/tablecolwidths.lua:1-60`, prior audit |
+| `pre-combined-figures-theorems-etc` | Bundle of 18 member filters (rows below). Single `combineFilters` pass, one traversal; members share `fileMetadataState` | M | see members | flags: none (always runs) | see members | see members | SPLIT (see members) | high. main.lua:398-422 |
+| &nbsp;&nbsp;`.../file_metadata` | Decodes `<!-- quarto-file-metadata: -->` raw comments into `fileMetadataState` (current book file, appendix, include dir) | I | partial: Rust single-file book merge emits both comment markers and `quarto-book-item-*` attrs (`book_numbering.lua` QUARTO2-PATCH comment, plan `2026-09-21-book-projects-P2`) | always | no | provides: `currentFileMetadataState()` for `include_paths`, `resolve_book_file_targets`, `index_book_file_targets`, `book_numbering` (Q1 path), typst extension `quarto.doc.file_metadata()`. needs: markers in RawBlock/RawInline | KEEP-I (book/include paths; no-op without markers) | high. `F/common/filemetadata.lua:12-35` |
+| &nbsp;&nbsp;`.../index_book_file_targets` | Records first level-1 header id per book file for cross-file links | F (book) | partial: Rust `project/book/links.rs` + `single-file-book` rewrites cross-chapter links to `#id` | gated `param("single-file-book")` (only book merge) else `{}` | no (Rust links already `#id`, per params.rs doc) | provides: `quarto_global_state.fileSectionIds`. needs: `file_metadata` state | EXCL-1 (Rust did it; inert outside books) | medium. `F/quarto-pre/book-links.lua:4-22`, params.rs:80-90 |
+| &nbsp;&nbsp;`.../book_numbering` | Meta: Typst per-chapter counter reset show-rule; Header: book part/appendix/chapter handling (latex `\part`, `\appendix`, bookmark reset; epub appendix type; `unnumbered`) | B (latex/typst/epub) | n/a (Q2 patch reads Rust-stamped `quarto-book-item-*` attrs) | Typst branch gated on `single-file-book`; Header branch gated on `quarto-book-item-type` attr; inert for plain documents | no | provides: `quarto_global_state.usingBookmark` (read by `pre-quarto-pre-meta-inject`); Typst include-before rule. needs: Rust-stamped attrs | KEEP-B | high. `F/quarto-pre/book-numbering.lua:57-142` |
+| &nbsp;&nbsp;`.../include_paths` | Fixes relative Link/Image/RawHtml paths coming from `include` directives | F | partial: Rust `IncludeExpansionStage` expands includes (see shortcode_resolve.rs:671 comment) | needs `file.include_directory` from markers; inert without | unknown: depends on whether Rust emits `include_directory` markers; if not, inert | provides: rewritten paths. needs: `file_metadata` | UNSURE: does Rust's include expansion rebase relative image/link paths itself, or rely on these markers? Resolve by grepping `IncludeExpansionStage` for path rebasing | low |
+| &nbsp;&nbsp;`.../resource_files` | Records every non-URL `Image.src` in `results.resourceFiles` | I | partial: Rust `resource-collector` (B3) | always runs | no | provides: results JSON only. **Nothing reads the results file** (see `pre-write-results`) | EXCL-1 (no consumer in Q2) | high. `F/quarto-pre/resourcefiles.lua:5-32` |
+| &nbsp;&nbsp;`.../quarto_pre_figures` | `fig-alt` -> alt on Images (non-HTML), forward `fig-pos`/`fig-env` (latex) | M: fig-alt propagation F; pos/env = B (latex) | **none** for fig-alt; Rust `float_ref_target.rs` makes the FloatRefTarget but I found no `fig-alt` copy-to-Image | FloatRefTarget kind `fig`; `fig-pos`/`fig-env` params never set by Rust (only `fig-pos` attr on element works) | no | provides: alt text on Images for docx/typst/latex writers. needs: FloatRefTarget nodes from shim | SPLIT: fig-alt = EXCL-2 (a11y loss in docx/typst/latex if dropped); pos/env = KEEP-B (latex) | medium-high. `F/quarto-pre/figures.lua:5-67`, prior audit |
+| &nbsp;&nbsp;`.../quarto_pre_theorems` | Adds `unnumbered unlisted` to the leading Header inside theorem Divs | F | Rust `theorem.rs`/`theorem-sugar` produce Theorem nodes; theorem Divs mostly gone by this point | `has_theorem_ref(el)` on plain Divs (id `thm-`,...) | possible but benign: only touches Divs whose id is a theorem ref | provides: n/a. needs: n/a | EXCL-1 (Rust converts theorem Divs to custom nodes before the cut) | medium. `F/quarto-pre/theorems.lua:5-18` |
+| &nbsp;&nbsp;`.../docx_callout_and_table_fixup` | Inserts empty Para between consecutive callouts/tables/figures for docx | B (docx) | n/a | `isDocxOutput()` else `{}` | no | provides: docx spacing. needs: callouts as Div (after shim) | KEEP-B | high. `F/customnodes/callout.lua:375-` |
+| &nbsp;&nbsp;`.../engine_escape` | Un-escapes `{{python}}`-style engine code in code blocks / inline code | F | none | CodeBlock w/ escaped engine pattern; no gate | no | provides: unescaped code. needs: none | EXCL-2 (F; Rust has no engine-escape; only affects docs documenting engine syntax) | medium. `F/quarto-pre/engine-escape.lua:5-225` |
+| &nbsp;&nbsp;`.../line_numbers` | `code-line-numbers` -> `number-lines` class; keeps string value for reveal/docusaurus | M: `number-lines` class = F; reveal/docusaurus = B(HTML) | none (Rust only reads `code-line-numbers` for typst highlight, `pandoc_write.rs:635`, `typst_params.rs:114`) | param `code-line-numbers` set by Rust only for typst; attr `code-line-numbers` on blocks otherwise | no | provides: `number-lines` class for writers. needs: none | EXCL-2 (F, Rust missing; Q2 would lose line numbers in docx/gfm/latex) | medium. `F/quarto-pre/line-numbers.lua:4-35`, prior audit |
+| &nbsp;&nbsp;`.../bootstrap_panel_input` | Adds bootstrap card classes to `.panel-input` | B (HTML) | n/a | `hasBootstrap()` = `param("has-bootstrap")` never set by Rust -> inert | no | n/a | EXCL-1 | high. `F/quarto-pre/panel-input.lua` |
+| &nbsp;&nbsp;`.../bootstrap_panel_layout` | Wraps `.panel-fill/.panel-center` in grid Divs | B (HTML) | n/a | `hasBootstrap()` -> inert | no | n/a | EXCL-1 | high. `F/quarto-pre/panel-layout.lua` |
+| &nbsp;&nbsp;`.../bootstrap_panel_sidebar` | Sidebar/grid layout for `.panel-sidebar` | B (HTML/reveal) | n/a | `hasBootstrap() or isRevealJsOutput()` -> inert for Pandoc profiles | no | n/a | EXCL-1 | high. `F/quarto-pre/panel-sidebar.lua:4-` |
+| &nbsp;&nbsp;`.../table_respecify_gt_css` | Lowers specificity of GT html table CSS inside RawBlocks | B (HTML) | n/a | RawBlock with gt table HTML; operates on html raw only; effectively HTML-only | no | n/a | EXCL-1 | medium. `F/quarto-pre/table-rawhtml.lua:55-64` |
+| &nbsp;&nbsp;`.../table_classes` | Forwards `{.striped ...}` caption classes to Table/`tbl-` float, normalising bootstrap names (`table-*`, `small`) | M: caption-attr parsing + class forwarding = F; the classes are only consumed by HTML writer | none (Rust `table-bootstrap-class` is B4, HTML) | always runs on Table and `tbl` FloatRefTarget | **yes, low**: `parseTableCaption`/`createTableCaption` re-parse and rewrite the caption inlines of every table; harmless if no `{.class}` caption attr, but rewrites caption `Plain` for all tables | provides: classes on Table. needs: none | EXCL-2 (classes useless for docx/typst; but caption `{#tbl-...}`-attr stripping might matter) UNSURE: does anything non-HTML consume table classes (docx `custom-style`)? Resolve by grepping later filters / templates for `table-` classes | low-medium. `F/quarto-pre/table-classes.lua:1-101` |
+| &nbsp;&nbsp;`.../input_traits` | Records `inputTraits.positioned-refs` if a `#refs` Div exists | I | n/a | always | no | provides: results JSON only; **unread** by Q2 | EXCL-1 (no consumer) | high. `F/quarto-pre/input-traits.lua:6-16` |
+| &nbsp;&nbsp;`.../resolve_book_file_targets` | Rewrites relative file links (`other.qmd`) to `#section-id` | F (book) | partial: Rust `project/book/links.rs` | gated `single-file-book` | no, Rust already emits `#id` per params.rs comment | needs: `fileSectionIds` from `index_book_file_targets` | EXCL-1 | medium. `F/quarto-pre/book-links.lua:24-81` |
+| &nbsp;&nbsp;`.../project_paths` | Resolves `/abs` project-root paths on Image/Link for non-HTML (`_quarto.projectOffset()`) | F | partial: Rust `link-rewrite` (B3) and project root resolution; I did not find a Rust equivalent for image src `/foo.png` for the Pandoc leg | no gate except `_quarto.projectOffset()` non-nil; honours `kProjectResolverIgnore` attr | possible: `link-rewrite` may already rebase `/` links; UNSURE | provides: relative image/link paths. needs: project offset (derived from quarto-environment / `projectOffset`) | UNSURE: does Rust `link-rewrite` or `resource-collector` resolve leading-`/` image sources against the project root for Pandoc profiles? Resolve by a docx render of `![](/img.png)` in a subdir page | low. `F/quarto-pre/project-paths.lua:1-69` |
+| `pre-font-fallback` | Appends `:` to `mainfontfallback`/`sansfontfallback`/`monofontfallback` names (luaotfload) | B (latex + lualatex) | n/a | flag `has_font_fallback` (`flags.lua` Meta); `isLatexOutput() and pdf_engine()=="lualatex"` | no | provides: normalised meta. needs: `flags.has_font_fallback` | KEEP-B (inert today since LaTeX isn't a hybrid target yet) | high. `F/quarto-pre/font.lua:15-59` |
+| `pre-quarto-pre-meta-inject` | LaTeX header injection (tcolorbox + awesomebox colour defs when callouts present; tikz; bookmark) | B (latex) | n/a | reads `quarto_global_state.hasCallouts` (set in `customnodes/callout.lua:47,80` by Callout parse **and constructor**, so the shim's `quarto.Callout{}` sets it), `usingTikz` (`common/figures.lua:112`), `usingBookmark` (`book_numbering`) ; effect only on latex via `metaInjectLatex` | no | provides: LaTeX preamble. needs: the three `quarto_global_state` flags | KEEP-B | high. `F/quarto-pre/meta.lua:5-49`, mainstateinit.lua:8-9 |
+| `pre-write-results` | Writes `quarto_global_state.results` JSON to `param("results-file")` | I | n/a | always; **requires** `results-file` param (Rust sets it, params.rs:`insert_top_level_literals`) | no | provides: file `pandoc-results.json`. **Rust only creates the path (`pandoc_write.rs:490,617`) and never reads it** (grep of `crates/` for `pandoc-results`/`results_file` shows no reader). Producers: `resource_files`, `input_traits`, others later | EXCL-1 (no consumer today). Keep only if Q2 later wants resourceFiles/inputTraits back from Lua | high. `F/quarto-pre/results.lua:10-23` |
+
+## Clean Cut evidence
+
+### 1. Positions and inversions
+
+Everything in this slice is positioned between `quarto2-wire-shim` (#6) and `post-quarto` (#43), i.e. all of
+it is "first half". Entries by layer:
+
+- **F or EXCL-2 entries (Q2 must implement or keep), all first half, i.e. consistent with the hypothesis
+  positionally**: `strip-notes-from-hidden` (#23), `pre-table-captions` (F half, #26), `pre-code-annotations`
+  (F half, #28), `pre-scope-resolution` (#32), and in the bundle (#33): `quarto_pre_figures` fig-alt,
+  `engine_escape`, `line_numbers`, `table_classes`, and UNSURE `include_paths`, `project_paths`.
+  There is **no F entry in the second half within this slice** (the second half of the full list is out of my
+  slice).
+- **B entries in the first half (INVERSIONS of the hypothesis, all within this slice)**: `pre-bibliography-formats`
+  (#20), `pre-code-annotations-meta` (#29), `pre-unroll-cell-outputs` (#30), `pre-font-fallback` (#34),
+  `pre-quarto-pre-meta-inject` (#35), and bundle members `book_numbering`, `docx_callout_and_table_fixup`, plus
+  the B-halves of `pre-table-captions` (latex tabular wrapper), `pre-code-annotations` (latex/HTML/reveal branches),
+  `quarto_pre_figures` (fig-pos/fig-env), `line_numbers` (reveal strings). Inert-by-params B entries
+  (shiny, output-location, bootstrap panel filters, gt css, `hidden()`) also sit here.
+- So the "first half = format-agnostic, second half = format-specific" statement is **false for the
+  `quarto_pre_filters` group**: roughly a third of its executing entries are B, and the group also carries
+  most of the identified F-gaps.
+
+### 2. Ordering and state dependencies across the cut (kept B reading state an excluded F filter writes)
+
+- `pre-code-annotations-meta` (B, KEEP) reads module-local `hasAnnotations`, written by `pre-code-annotations`
+  (`code-annotation.lua:5`, `:268`). If Q2 excludes the F half of `pre-code-annotations`, the LaTeX `\circled`
+  macro is silently never injected. The two cannot be split by name; they need a shared contract.
+- `pre-quarto-pre-meta-inject` (B, KEEP) reads `quarto_global_state.hasCallouts`, `usingTikz`, `usingBookmark`
+  written by Callout construction (shim-created callouts also set it, `callout.lua:47,80`), `common/figures.lua:112`
+  (post-render tikz path) and `book_numbering` (B, KEEP). No dependency on an F filter excluded here.
+- `pre-unroll-cell-outputs` (B, KEEP) depends on `flags.needs_output_unrolling` which `flags.lua` (#17) computes
+  from `param("output-divs")` (Rust sets) and `.cell` Divs.
+- `pre-read-options-again` (I, KEEP) writes `allOptions`, read by `option()`/`var()` in every crossref, figure,
+  theorem, table caption filter (second half of the "first half" and the crossref group). Any kept filter that
+  calls `option(...)` needs it.
+- `file_metadata` (I) must precede `include_paths`, `resolve_book_file_targets`, `index_book_file_targets`
+  (same combined pass; ordering inside `combineFilters` matters because one traverser walks all members).
+- `pre-table-captions` (F) must precede crossref float handling (`crossref-*`) and `table_classes`
+  (`pre-combined-figures...` is *after* it, main.lua:355 vs 398): the caption/label attach happens before
+  caption class parsing.
+- `pre-write-results` / `resource_files` / `input_traits`: a pure producer/consumer pair whose consumer
+  (TS `render.ts`) does not exist in Q2; removing all three together is safe, removing only the consumer
+  `pre-write-results` leaves unreachable work.
+- `flags` (#17) gates `pre-shortcodes-filter`, `strip-notes-from-hidden`, `pre-combined-hidden`,
+  `pre-table-captions`, `pre-code-annotations`, `pre-unroll-cell-outputs`, `pre-scope-resolution`,
+  `pre-font-fallback`. Any kept entry here needs `flags` kept (`flags` itself is out of my slice).
+
+### 3. Per-entry vs per-position
+
+The cut is much better described **per entry (and often per member within a bundle)** than per position:
+
+- The group interleaves F, B and I entries and several entries are internally mixed (`pre-table-captions`,
+  `pre-code-annotations`, `quarto_pre_figures`, `line_numbers`, `table_classes`), so they must be SPLIT, not
+  placed on one side of a boundary.
+- Bundles (`pre-combined-hidden`, `pre-combined-figures-theorems-etc`) hide 20 members with very different
+  verdicts (EXCL-1 x9, KEEP-B x3, KEEP-I x1, EXCL-2 x4, SPLIT x1, UNSURE x2). A per-name exclusion list
+  in `q2-assembly.lua` cannot express this today because the bundle is a single registry entry; either the
+  registry must expose members (split the `combineFilters` calls) or the bundle must be kept whole.
+- Most of the EXCL-1 verdicts come from "inert because Rust never sets the gate param" (shiny, llms x2,
+  `hidden()`, bootstrap panels, output-location, contents shortcode), which is a property of params, not of
+  position. Those entries can be dropped without losing behavior, but dropping them is a cleanup, not a cut.
+
+## Summary counts (members expanded, 36 rows incl. 2 bundle headers)
+
+- EXCL-1: server-shiny, shortcodes, contents-shortcode, llms-conditional, llms-save-annotations, hidden(),
+  content_hidden, output-location, index_book_file_targets, resolve_book_file_targets, resource_files,
+  quarto_pre_theorems, 3 bootstrap panel filters, gt-css, input_traits, write-results.
+- KEEP-B: bibliography-formats, code-annotations-meta, unroll-cell-outputs, book_numbering, docx fixup,
+  font-fallback, meta-inject (+ B halves of the SPLIT rows).
+- KEEP-I: read-options-again, file_metadata.
+- EXCL-2 (F gaps, no Rust): strip-notes-from-hidden, scope-resolution (`tbl-colwidths`), engine_escape,
+  line_numbers, table_classes (low-medium); plus F halves of table-captions, code-annotations, fig-alt.
+- UNSURE: include_paths, project_paths, table_classes consumers, table-captions double-caption risk.

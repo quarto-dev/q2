@@ -1,0 +1,134 @@
+# Survey D: entries 60-92 (post-postMetaInject .. post-finalize)
+
+Worktree: /Users/gordon/src/q2/.worktrees/spike-filter-registry. All Lua paths below are relative to
+`resources/pandoc-filters/filters/` (abbrev `F/`). Group tables: `F/main.lua:438-591` (post),
+`593-639` (finalize); assembly `F/main.lua:760-771`. Entries 60-92 all sit AFTER `post-quarto`
+(main.lua:760) and after the shim (`quarto2-wire-shim`, entry in quarto_pandoc_shim_filters), so
+"second half" = this whole slice.
+
+## Headline observation: gating is internal, not by list membership
+
+Of the 33 entries, **none is format-specific purely by being in the list**. Every format-specific
+entry is a builder function that checks the format at *construction time* and returns `{}` when it
+does not apply (e.g. `if not _quarto.format.isLatexOutput() then return {} end`). The registry
+entry is always present in the list; the filter body is empty for other formats. A flat list that
+keeps these entries is therefore automatically format-correct (inert entries are no-ops); a list
+that is assembled per format must re-implement those predicates in Rust (or just keep them in Lua).
+Where the gate lives:
+
+- **Construction-time `FORMAT`/`_quarto.format.isX()` check** (`F/../pandoc/datadir/_format.lua`):
+  jats, jats-subarticle (also `active_filters.jats_subarticle`), asciidoc, latex, typst,
+  dashboard, latex-fixups, html-fixups, ipynb-fixups, typst-fixups, typst-css-to-props,
+  typst-brand-yaml, hugo-fixups, email, pptx-fixups, revealjs-fixups, ojs (param), code-options (param).
+- **`param("format-identifier")` rather than FORMAT** (Rust feeds it, params.rs `insert_format_identifier`):
+  gfm-fixups (`base-format == "gfm"`, _format.lua:230-232), hugo-fixups (`target-format == "hugo-md"`, _format.lua:237-239).
+  Hugo can never match: Q2 has no hugo-md FormatIdentifier.
+- **Runtime inside handlers** (dispatch, not membership): `post-render_extended_nodes` renders every
+  `Custom` node via `handler.renderers`, each registered with a format predicate
+  (`_quarto.ast.add_renderer`: layout/{latex,typst,docx,html,asciidoc,jats,hugo,ipynb,confluence}.lua,
+  customnodes/floatreftarget.lua:183,312,663,670,882,953,970, customnodes/callout.lua, ...). The
+  *entry* is unconditional and needed for ALL formats; the format split is inside.
+- **Flag gate** (`flags=` field, ast/runemulation.lua:54-62, set by normalize/flags.lua):
+  `post-render-pandoc3-figure` (`has_pandoc3_figure`, flags.lua:185). Then *internally* branches html /
+  latex / typst, else `return {}` (layout/pandoc3_figure.lua:8,10,35,119,~205).
+- **Always-on, internally gated sub-parts**: finalize-combined-1 (`quarto.doc.isFormat("latex")` only for
+  the Div-unwrap clause), finalize-bookCleanup (`param("single-file-book")` + latex/typst/other branch
+  on `quarto-book-part`), finalize-mediabag (not docx/odt/pptx), finalize-metaCleanup (isAstOutput).
+
+Q2-supported targets (crates/quarto-core/src/format.rs `FormatIdentifier`): html, revealjs (native Rust,
+no Lua tail), pdf (latex), docx, pptx, epub, typst, gfm, commonmark, odt, opendocument, rtf, fb2,
+plaintext/markup families, json/native, chunkedhtml, s5/dzslides/slidy/slideous, markdown flavors.
+**No** jats, asciidoc, ipynb, dashboard, email, hugo-md identifiers exist. So for those, the Lua entry
+can never fire in Q2 (verdict EXCL-1 "inert for every format Q2 supports").
+
+Params Rust never sets (so param-gated entries are inert): `ojs`, `clear-cell-options`,
+`custom-writer`, `cites-index-file` (params.rs:600 test asserts absent), `adaptive-text-highlighting`,
+`cite-method` (non-typst), `citation-location`/`reference-location` (non-typst; typst_params.rs:96,102 sets them
+for typst only), `single-file-book` (only via `BookSingleFileContributor`, params.rs, single-file book merge).
+`active-filters.jats_subarticle` is hard-coded `false` (params.rs:254).
+`brand`, `brand-mode`, `css-property-processing`, `typst-root-dir`, `code-line-numbers`, `cite-method`
+ARE fed for typst by `TypstFilterParamsContributor` (pandoc_filters/typst_params.rs:73-123). `mediabag-dir`
+always (params.rs `insert_mediabag_dir`). `QUARTO_FILTER_DEPENDENCY_FILE` env always (harness.rs:107).
+
+## Rows
+
+Columns condensed: layer / q2_rust / gate (+inert-or-active per Q2 format) / interference / provides / needs / verdict / confidence+evidence.
+
+| # | name | group | does | layer | q2_rust | gate | interference | provides | needs | verdict | conf / evidence |
+|---|------|-------|------|-------|---------|------|--------------|----------|-------|---------|-----------------|
+| 60 | post-postMetaInject | post | `Meta`: if latex & `usingTikz` inject tikz pkg; **unconditionally** `meta["quarto-filters"]=nil` | I (+tiny B) | n/a | latex part via `metaInjectLatex` (common/meta.lua:51 isLatexOutput); the nil-ing is all-format. Active for all; latex part active only pdf | no; removing `quarto-filters` is wanted (Rust passes it as a *param*, params.rs `insert_quarto_filters`, distinct from meta key) | clean meta (no `quarto-filters` leaking into template) | `quarto_global_state.usingTikz` set by `tikz()` in post-figureCleanupCombined (entry 59, outside slice) | KEEP-I | high; quarto-post/meta.lua:5-19 |
+| 61 | post-render-jats | post | JATS: unroll Divs, table divs, callouts to `<boxed-text>`, `jatsMeta` author-note/permissions flags | B | n/a | `if isJatsOutput()` at construction (jats.lua:72); also main.lua:483-488 filterIf(not jats_subarticle). Inert for all Q2 formats (no jats id) | no | none for others | `normalizeAuthors`/license meta from normalize | EXCL-1 | high; quarto-post/jats.lua:72-99 |
+| 62 | post-render-jats-subarticle | post | JATS subarticle cell wrapper (`<sec>`) | B | n/a | `isJatsOutput()` AND `active_filters.jats_subarticle` (hard-coded false, params.rs:254). Inert always | no | - | - | EXCL-1 | high; jats.lua:101-,main.lua:492-499 |
+| 63 | post-code-options | post | strips `#|` style option comment lines from CodeBlocks | F (post-position inversion) | none | `param("clear-cell-options")`, never set by Rust => inert for ALL formats (main.lua:502-508) | no (inert) | - | `kLangCommentChars` constants | EXCL-1 | high; quarto-post/code.lua:8-; main.lua:503. Note: if Q2 later wants this feature it is F and needs Rust |
+| 64 | post-render-asciidoc | post | asciidoc Meta/math/cite/title-id handling | B | n/a | `quarto.doc.isFormat("asciidoc")` construction (render-asciidoc.lua:10); no Q2 asciidoc id => inert | no | - | - | EXCL-1 | high |
+| 65 | post-render-latex | post | latex rendering of tables-in-margin, column classes, PanelLayout, FloatRefTarget/Figure/Image/Callout/Note/CodeBlock/RawBlock, Meta | B | n/a (Rust pdf is pure Pandoc leg) | `isLatexOutput()` construction (latex.lua:182). Active: pdf. Inert: all else | no; consumes the shim-decoded Custom nodes (FloatRefTarget, PanelLayout, Callout) Rust emitted | LaTeX raw for floats/callouts that `render_extended_nodes` would otherwise render | layout state (layoutState), crossref categories (`crossref.categories`), `quarto_global_state` | KEEP-B | high; quarto-post/latex.lua:181-486 (handlers at 272,297-300,312,341,377,399,408,574,589,629) |
+| 66 | post-render-typst | post | typst rendering: citeproc Pass0 (margin cites), Meta, Div/Span/Cite/Header handlers | B | n/a | `isTypstOutput()` construction (typst.lua:25); params from TypstFilterParamsContributor (cite-method, citation/reference-location). Active: typst only | no | - | typst citation/bibliography handling | `marginCitations()` etc. (layout/meta.lua:~) read params | KEEP-B | high; quarto-post/typst.lua:25-250 |
+| 67 | post-render-dashboard | post | dashboard cards/valueboxes/layout (HTML output) | B | n/a | `isDashboardOutput()` (dashboard.lua:67-72). No Q2 dashboard id => inert | no | - | - | EXCL-1 | high |
+| 68 | post-ojs | post | OJS inline `${..}` interpolation -> spans + base64 script block (raw html) | F-ish/HTML-only | none (no OJS engine in Q2 Rust path) | `param("ojs", false)` (ojs.lua:34-...), never set by Rust => inert for all | no (inert) | - | - | EXCL-1 | high; quarto-post/ojs.lua:182,221 |
+| 69 | post-render-pandoc3-figure | post | native Pandoc `Figure` (not FloatRefTarget) rendered per format (html linked-image / latex / typst) | B | n/a | flag `has_pandoc3_figure` + internal `isHtmlOutput / isLatexOutput / isTypstOutput`, else `{}` (pandoc3_figure.lua:10,35,119). Active: pdf, typst, epub, html slide family, only when flag set | no (non-FloatRefTarget Figures only; doc says never crossref-able) | - | `has_pandoc3_figure` computed by earlier `flags` entry (normalize/flags.lua:185) | KEEP-B | high |
+| 70 | post-render_extended_nodes | post | renders every remaining `Custom` node to final AST via per-format `renderers` (callout, theorem, FloatRefTarget, PanelLayout, tabset, content-hidden...) | B (dispatcher) | n/a | **unconditional entry**; format split is internal (renderers w/ predicates: layout/*.lua add_renderer; customnodes/floatreftarget.lua:183..970). Active for every Pandoc-leg format | no; it is the *consumer* of the wire nodes the shim rebuilds | all Custom nodes erased -> plain Pandoc AST for the writer | `extended_ast_handlers` (ast/customnodes.lua), shim-decoded Custom nodes, crossref/layout state | KEEP-B | high; ast/render.lua:6-62, ast/customnodes.lua:465-483. Critical: this is where B1-sugar nodes become format output |
+| 71 | layout-meta-inject-latex-packages | post | Meta: latex caption/subcaption/tikz/tcolorbox/sidenotes/biblatex packages, KOMA geometry; **typst**: margin-geometry, suppress-bibliography, sidenote show-rule | B (mixed latex+typst) | n/a | not entry-gated: latex parts via `metaInjectLatex`/`isLatexOutput`, typst part via `isTypstOutput` (layout/meta.lua:~171,...); `adaptive-text-highlighting` param never set (=> code-block border/bg tcolorbox inert unless meta code-block-border-left/bg set) | no | geometry/package header-includes | `layoutState.usingTikz/hasColumns` from layout-columns etc.; `marginReferences/Citations()` params | KEEP-B | high; layout/meta.lua:5-150. Misfiled under "layout-" prefix but sits in post group |
+| 72 | post-render-latex-fixups | post | latex: ANSI->color, xcolor/include injection, etc (multi-pass `filters`) | B | n/a | `isLatexOutput()` (latex.lua:488-490). Active: pdf | no | - | - | KEEP-B | high; quarto-post/latex.lua:488- |
+| 73 | post-render-html-fixups | post | odd/even table row classes, figure align forwarding | B | n/a | `isHtmlOutput()` (html.lua:5). Active: **epub and s5/dzslides/slidy/slideous** in Q2 Pandoc leg (isHtmlOutput = html*, epub*, html-slides, _format.lua:150-160); html/revealjs go native Rust (no Lua) | no | classes for HTML css | - | KEEP-B (for epub/slides). EXCL-1 if Q2 never ships those Lua-tail formats | medium; html.lua:4-6, _format.lua:150 |
+| 74 | post-render-ipynb-fixups | post | ipynb cell conversion | B | n/a | `isIpynbOutput()` (ipynb.lua:8). No Q2 ipynb id => inert | no | - | - | EXCL-1 | high |
+| 75 | post-render-typst-fixups | post | typst: image dims/alt/mediabag workarounds, Div/Table/Para fixes | B | n/a | `isTypstOutput()` (typst.lua:252). Active: typst | no; uses `mediabag.resolve_image_from_url` | - | mediabag module, `PANDOC_WRITER_OPTIONS.dpi` | KEEP-B | high |
+| 76 | post-render-typst-css-to-props | post | translates CSS style/attrs on Table/Div/Span to typst props | B | n/a | `isTypstOutput()` AND `param("css-property-processing")=='translate'` (default translate). Rust contributes mode when set (typst_params.rs:84). Active: typst | no | - | - | KEEP-B | high; typst-css-property-processing.lua:7-10 |
+| 77 | post-render-typst-brand-yaml | post | emits `#let brand-color/...`, fonts, logo include-text from `brand` param | B | partial: Rust *feeds* the `brand` param (pandoc_filters/typst_brand.rs, typst_params.rs:75-81); no Rust emitter of the typst text | `isTypstOutput()`. Active: typst; inert if `brand` absent but still emits empty `brand-color` dict (typst-brand-yaml.lua:66) | no | `#let brand-color` decls templates assume | `param('brand')`,`brand-mode` from Rust | KEEP-B | high |
+| 78 | post-render-gfm-fixups | post | gfm: linked-image Figure -> link | B | n/a | `isGithubMarkdownOutput()` = `param(format-identifier).base-format=="gfm"` (_format.lua:230). Active: gfm | no | - | `format-identifier` param (Rust-fed) | KEEP-B | high; quarto-post/gfm.lua:4-6 |
+| 79 | post-render-hugo-fixups | post | hugo-md cell/ojs div wrapping | B | n/a | `isHugoMarkdownOutput()` = `target-format=="hugo-md"` (_format.lua:237). No Q2 hugo id => inert | no | - | - | EXCL-1 | high; layout/hugo.lua:128-130 |
+| 80 | post-render-email | post | email Div capture/Meta/doc assembly (`filters`, 3 passes) | B | n/a | `isEmailOutput()` (email.lua:661). No Q2 email id => inert | no | - | - | EXCL-1 | high |
+| 81 | post-render-pptx-fixups | post | drops non-openxml RawBlocks (pandoc pptx writer bug) | B | n/a | `isPowerPointOutput()` (pptx.lua:2). Active: pptx | no | - | - | KEEP-B | high |
+| 82 | post-render-revealjs-fixups | post | revealjs Meta/`absolute` position attr -> style | B | n/a | `isRevealJsOutput()` = FORMAT=="revealjs" (_format.lua:72). Q2 revealjs is native Rust (no Pandoc tail) => inert | no | - | - | EXCL-1 | high; reveal.lua:56-58 |
+| 83 | post-render | post (marker) | user-filter entry point (empty filter) | I | n/a (user filters: params.rs `QuartoFilterEntryPointsContributor`) | none | no | injection point for Position::Post `at: post-render` filters | - | KEEP-I | high; main.lua:764, inject_user_filters_at_entry_points main.lua:832 |
+| 84 | pre-finalize | marker | user-filter entry point | I | n/a | none | no | injection point | - | KEEP-I | high; main.lua:765 |
+| 85 | finalize-combined | finalize | bundle: [file_metadata, mediabag_filter, inject_vault_content_into_rawlatex] | M (bundle) | partial | see members | see members | see members | see members | SPLIT | see 85a-c |
+| 85a | finalize-combined/file_metadata | finalize | parses `<!-- quarto-file-metadata: b64 -->` RawInline/RawBlock into `fileMetadataState` (book item type, appendix, include_directory) | I | Rust *writes* these comments (project/book/merge.rs:107); no Rust reader in Lua tail | all formats; only fires if comment present (books). Same state needed by sections/appendix | no | `fileMetadataState`, reset by `afterFilterPass` (main.lua:~838) | merged-book raw comments | KEEP-I (book merge) / EXCL-1 for non-book | medium; common/filemetadata.lua:12-48 |
+| 85b | finalize-combined/mediabag_filter | finalize | `Image`: non-office formats: write pandoc mediabag entries to `mediabag-dir`, rebase src (typst root-relative) | B (format-split: skip docx/odt/pptx) | none (Rust B3 handles file resources but not pandoc mediabag from writer-side fetch) | `not isWordProcessorOutput and not isPowerPointOutput` internal (mediabag.lua:8-10). Active: pdf, typst, epub, gfm, html-slides, others; inert docx/odt/pptx. Needs `mediabag-dir` (Rust sets) and `typst-root-dir` (typst) | no | filesystem copies of fetched remote images | mediabag filled by `resolve_image_from_url` earlier (e.g. typst-fixups; image fetch) | KEEP-B | medium; quarto-finalize/mediabag.lua:4-18, modules/mediabag.lua:81-113 |
+| 85c | finalize-combined/inject_vault_content_into_rawlatex | finalize | `RawBlock`: replaces vault placeholder UUID in raw latex with latex rendering of vaulted Divs | B (latex) | n/a | `_quarto.format.isRawLatex(el)` per node + early-exit on UUID pattern; inert w/o latex raw. Active: pdf | no | latex with inlined vault content | `_quarto.ast.vault` populated during latex rendering | KEEP-B | high; normalize/extractquartodom.lua:100-140 |
+| 86 | finalize-bookCleanup | finalize | removes file-metadata comments, empty Paras; `quarto-book-part` Div handled per format (keep latex, unwrap typst, drop others) | M | partial (Rust book merge produces parts) | always-on for comments + empty Paras; `Div` part only if `param("single-file-book")` (Rust: only single-file book merge). Format branch inside (latex/typst/other) | **yes, mild**: `Para = cleanupEmptyParas` is unconditional and strips empty Paras everywhere (could drop Rust-emitted empty Para) | - | file_metadata seen earlier | SPLIT: comment-strip=I (keep with 85a), part-handling=B(latex/typst) keep for book PDF/typst; empty-Para stripping = UNSURE whether Q2 depends on Paras being kept | medium; quarto-finalize/book-cleanup.lua:5-49 |
+| 87 | finalize-cites | finalize | `Pandoc`: writes discovered cite ids to `cites-index-file` (book cite index) | F (book feature) in 2nd half = INVERSION | none | `param("cites-index-file")` and `quarto.project.directory`; Rust never sets (params.rs test:600) => inert for ALL formats | no (inert) | cites index JSON for book bibliography | `discoveredCites` from `post-combined-cites-bibliography` (entry 56, outside slice) | EXCL-1 (inert); if Q2 books need a cites index it is Rust work | high; quarto-post/cites.lua:22-48 |
+| 88 | finalize-metaCleanup | finalize | for AST outputs (native/json): remove empty include metas | B (debug formats) | n/a | `isAstOutput()` (native/json) only. Active: json, native (Q2 debug formats) | no | clean meta in dumps | - | KEEP-B (cheap; or EXCL-1 if native/json dumps tolerate empties) | medium; quarto-finalize/meta-cleanup.lua:4-12, _format.lua:202 |
+| 89 | finalize-dependencies | finalize | `Meta`: `_quarto.processDependencies(meta)` reads `QUARTO_FILTER_DEPENDENCY_FILE`, injects text/file/usepackage deps into header-includes etc. | I | n/a (Rust sets env, harness.rs:107, and reads side-effects) | all formats; no-op if dependency file empty. **errors** if env var missing (init.lua:349) | no | header-includes/include-in-header/usepackage injected into meta consumed by pandoc template | `_quarto.dependency(...)` writes from earlier filters (e.g. latex usePackage, typst include text) | KEEP-I | high; quarto-finalize/dependencies.lua:6-14, pandoc/datadir/init.lua:347-354,441-470 |
+| 90 | finalize-combined-1 | finalize | bundle: [coalesce_raw (merge adjacent same-format Raw, `*-merge` suffix), descaffold (drop `quarto-scaffold` Div/Span, empty Plain)] + latex-only unwrap of attr-less Divs | B (raw coalesce, latex) + I (descaffold) | none | `Div` clause: `isFormat("latex")` for plain-Div unwrap; descaffold and Raw-coalesce all-format. Active everywhere | **yes if Rust emitted `quarto-scaffold` or empty Plains it expects to keep (none known)**; coalescing only touches `-merge` raws and adjacent same-format RawInlines (all formats - could merge Rust-emitted adjacent RawInlines: UNSURE harmless) | scaffold-free AST; merged latex minipages | `scaffold_element` (ast/render.lua) used by extended_nodes | KEEP-I (descaffold, because render_extended_nodes uses scaffolds) + KEEP-B (latex raw merge) | high; finalize-combined-1.lua:20-70, ast/render.lua |
+| 91 | finalize-wrapped-writer | finalize | applies a custom Lua writer wrapper | B | n/a | `param("custom-writer")` never set by Rust => inert for all | no | - | - | EXCL-1 | high; ast/wrappedwriter.lua:6-9 |
+| 92 | post-finalize | marker | user-filter entry point | I | n/a | none | no | injection point | - | KEEP-I | high; main.lua:767 |
+
+## Verdict tally (entries 60-92, with 85 expanded to 3 members = 35 rows)
+
+- KEEP-B (active for >=1 supported format, truly format-rendering): post-render-latex (65), post-render-typst (66), pandoc3-figure (69),
+  extended_nodes (70), layout-meta-inject-latex-packages (71), latex-fixups (72), typst-fixups (75), typst-css-to-props (76),
+  typst-brand-yaml (77), gfm-fixups (78), pptx-fixups (81), mediabag (85b), vault-into-rawlatex (85c),
+  [html-fixups (73) for epub/slide-family], [metaCleanup (88) trivial].
+- KEEP-I: postMetaInject (60), post-render (83), pre-finalize (84), file_metadata (85a), dependencies (89), descaffold half of combined-1 (90), post-finalize (92).
+- EXCL-1 (inert for every Q2-supported format): jats (61), jats-subarticle (62), code-options (63), asciidoc (64), dashboard (67), ojs (68), ipynb-fixups (74), hugo-fixups (79), email (80), revealjs-fixups (82, native Rust), finalize-cites (87, param never set), wrapped-writer (91, param never set).
+- SPLIT: finalize-bookCleanup (86), finalize-combined-1 (90).
+- EXCL-2 (F with no Rust equivalent): none live in this slice. Dormant F-features: code-options (63), ojs (68), finalize-cites (87) are F/book-ish and have no Rust equivalent, but are gated by params Rust never sets, so they lose nothing today.
+- UNSURE: empty-`Para` stripping in bookCleanup (86) and RawInline coalescing in combined-1 (90): do they change any Rust-emitted AST? Resolve by diffing the wire AST vs post-finalize AST on a representative docx/typst corpus.
+
+## Clean Cut evidence
+
+### 1. Inversions relative to `post-quarto` and the shim
+The cut is not even in this slice: every entry here is after both `quarto2-wire-shim` and `post-quarto`.
+- **F entries in second half (inversions): 3, all inert in Q2**: `post-code-options` (63, F, param clear-cell-options), `post-ojs` (68, OJS feature, param ojs), `finalize-cites` (87, book cites index, param cites-index-file). Plus `finalize-bookCleanup` (86) is M (book-structure F + format-dependent B). None fires today because Rust never sets their gate params; none is an `EXCL-2` that loses output.
+- **B entries in first half**: none in this slice (see other slices; `layout-meta-inject-latex-packages` (71) is the only B-ish entry named like a layout filter but it sits in post).
+- Notable mislabel: `layout-meta-inject-latex-packages` (71) is B (and also typst), lives in the post group, name reads as layout (F). `layout/hugo.lua`, `layout/pandoc3_figure.lua` are also B but live in `layout/` dir while registered in post.
+- Practical statement: *this slice is B/I-only for everything that is live*. The "second half is format-specific" half of the hypothesis holds for 60-92. The only F residue is inert.
+
+### 2. Ordering/state dependencies crossing the cut (a kept B filter reading state an excluded F filter writes)
+Within this slice, kept filters read state from filters in *earlier* groups (outside this slice, so the F-vs-B assignment of those writers is for the other surveyors; flagging the contracts Q2 must preserve):
+- `finalize-cites` (87) <- `post-combined-cites-bibliography`'s `indexCites` (`discoveredCites`, cites.lua:5-20). Both inert/excludable together (no `cites-index-file`).
+- `layout-meta-inject-latex-packages` (71) <- `layoutState.usingTikz/hasColumns` (written by layout-columns/panels/cites filters, layout group) and `quarto_global_state.usingTikz` (written by `tikz()` in figureCleanupCombined). If layout-columns is excluded (F, Rust does columns), the KEEP-B filter 71 loses `hasColumns` and stops injecting sidenotes/marginnote/geometry for latex and typst margin layout. **Contract for Q2: either keep layout-columns/layout-cites state-writers in Lua, or have Rust supply `hasColumns`/`marginReferences`/`marginCitations`.** For typst Rust already supplies `citation-location`/`reference-location` (typst_params.rs:96-108) but `layoutState.hasColumns` is Lua-internal.
+- `post-render-latex` (65) / `post-render-typst` (66) / `render_extended_nodes` (70) <- shim-decoded Custom nodes + `crossref.categories` (crossref state initialized in init group `init_crossref_options` + `crossref-*` params from Rust, crossref_params.rs) + `extended_ast_handlers`. If any of the crossref group is excluded, `crossref.categories.by_ref_type[...]` used in `pandoc3_figure.lua` and `latex.lua` must still be initialized (init group, `crossrefOption()`, main.lua:725-732 comment).
+- `post-render-pandoc3-figure` (69) <- flag `has_pandoc3_figure` computed by the `flags` entry (pre group). Drop `flags` => 69 never runs.
+- `finalize-dependencies` (89) <- `_quarto.dependency`/`usePackage` writes by latex (65,71,72), typst (66,77 via `quarto.doc.include_text`) and pre-group filters. Must keep as a pair with every kept writer. It *errors* if `QUARTO_FILTER_DEPENDENCY_FILE` is missing, so it is not safely droppable without also stopping all writers.
+- `finalize-combined-1` descaffold (90) <- `scaffold_element` output of `render_extended_nodes` (70). They must be kept together (scaffold Divs/Spans leak into writer otherwise).
+- `finalize-mediabag` (85b) <- mediabag contents loaded by image fetch (`resolve_image_from_url`, mediabag.lua:65) called from typst-fixups and pre-group image filters.
+- `post-render-typst-brand-yaml` (77) / `-css-to-props` (76) <- Rust-supplied params only. Q2's Rust already owns the *inputs*; the emitters stay Lua.
+- State resets: `afterFilterPass` resets `fileMetadataState` (main.lua:838-841); a flat list with a different pass structure would change when `resetFileMetadata()` fires.
+- Cross-cut flow direction: nothing in this slice writes state read by an *earlier* (excluded F) filter; flow is strictly front->back as the hypothesis wants.
+
+### 3. Per-entry or per-position?
+**Per-entry, with the entry carrying its own per-format gate.** Position partitions the *kinds* (the whole slice is B/I), but position gives no format information: 14 of the 20 format-specific entries here are inert for every format Q2 supports because no Q2 FormatIdentifier maps to them (jats, asciidoc, dashboard, ipynb, hugo, email, revealjs-in-Lua), and the live ones are each gated inside their builder by `_quarto.format.isX()` or `param("format-identifier")`. Two consequences for the design:
+1. A flat "post list" does not need per-format *lists* to be correct, because inert entries are no-ops, but cost-wise it still constructs every builder (cheap) and still needs the F-from-B split done at the group boundary above (i.e. the registry's job is excluding F entries, not choosing B entries by format).
+2. The B entries are **not** independent: `render_extended_nodes` + `scaffold` + `finalize-combined-1` + `finalize-dependencies` + `pandoc3-figure`-flag + `layout-meta-inject` form a state-coupled core (items in section 2) that should be kept as a unit; the per-format fixups (73-82) are truly independent leaf filters and can be selected per format by membership if desired.
+Hypothesis check for 60-92: confirmed (no live F), with the caveat that 3-4 F-flavored entries sit here only because they are gated off by params; if Rust ever sets `ojs`/`clear-cell-options`/`cites-index-file`/`custom-writer` they would silently activate.

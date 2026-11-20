@@ -133,7 +133,7 @@ guards = [
   "quarto-core pandoc_transport / pandoc_typst_writer integration tests",
 ]
 procedure = "resources/pandoc-filters/README.md#updating"
-license = "GPL-2.0"
+license = "MIT"
 last_reviewed = "2026-10-21"
 notes = '''
 The README's "Ours vs. pinned" section lists q2-only files and patches
@@ -234,7 +234,7 @@ version_sources = [{ kind = "file-contains", file = "resources/language/README.m
 upstream = { kind = "git", repo = "https://github.com/quarto-dev/quarto-cli", track = "tags", tag_prefix = "v", paths = ["src/resources/language"] }
 guards = ["quarto-core test(language_catalog)"]
 procedure = "resources/language/README.md"
-license = "GPL-2.0"
+license = "MIT"
 last_reviewed = "2026-10-21"
 notes = '''
 Carries q2-only keys in _language.yml (listed in the README's "Quarto 2
@@ -270,7 +270,7 @@ upstream = { kind = "git", repo = "https://github.com/quarto-dev/quarto-cli", tr
   "src/resources/formats/docx",
 ] }
 procedure = "resources/formats/README.md"
-license = "GPL-2.0"
+license = "MIT"
 last_reviewed = "2026-10-21"
 notes = '''
 `epub/styles.html` is adapted from quarto-cli's
@@ -521,7 +521,7 @@ version = "v1.11.6"
 group = "quarto-cli"
 upstream = { kind = "git", repo = "https://github.com/quarto-dev/quarto-cli", track = "tags", tag_prefix = "v", paths = ["src/resources/rmd"] }
 guards = ["quarto-core engine::knitr"]
-license = "GPL-2.0"
+license = "MIT"
 last_reviewed = "2026-10-21"
 notes = '''
 All six scripts are byte-identical to quarto-cli v1.11.6 (2026-10-21
@@ -920,7 +920,7 @@ version_sources = [
 upstream = { kind = "git", repo = "https://github.com/jgm/pandoc", track = "tags" }
 guards = ["quarto-core pandoc_wasm_constants", "xtask lint::pandoc_pin"]
 procedure = "dev-docs/pandoc-wasm-bump.md"
-license = "GPL-2.0"
+license = "GPL-2.0-or-later"
 last_reviewed = "2026-11-09"
 notes = '''
 Pandoc releases publish the wasm zip as a release asset. A bump moves the
@@ -937,7 +937,7 @@ group = "pandoc"
 version = "3.8"
 upstream = { kind = "git", repo = "https://github.com/jgm/pandoc", track = "tags", paths = ["data/templates/default.html5", "data/templates/styles.html"] }
 guards = ["pampa template snapshot tests"]
-license = "GPL-2.0 (template), MIT (Quarto partials)"
+license = "GPL-2.0-or-later OR BSD-3-Clause (pandoc template, dual-licensed, John MacFarlane); MIT (Quarto partials)"
 last_reviewed = "2026-10-21"
 notes = '''
 Adapted from pandoc 3.8's data/templates/default.html5 and styles.html

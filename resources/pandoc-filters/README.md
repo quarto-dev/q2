@@ -310,4 +310,4 @@ vendored verbatim, as is `typst-template.typ`'s `title: title` outline fix
 
 ## License
 
-These filters are part of Quarto, licensed under the GPL v2 License (with Quarto-specific exceptions). See the original quarto-cli repository for full licensing information.
+These filters are part of Quarto and are licensed under the MIT License (Copyright Posit Software, PBC). See `COPYING.md` and `COPYRIGHT` in the quarto-cli repository at the pinned tag. Quarto-cli relicensed from GPL v2 to MIT in November 2023 (commit `28cdb28f9`), before the first tag this tree was copied from.
