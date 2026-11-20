@@ -36,7 +36,7 @@ The reason: a build must not try to modify a system installation that the user c
 
 ### `latex-auto-mk: false` {#auto-mk-false}
 
-With `latex-auto-mk: false`, Pandoc runs the engine and builds the PDF. Quarto 2 then applies no fixups to the `.tex` file, because Pandoc compiles it directly, and runs no bibliography or index passes. The keys that the Pandoc route ignores (`latex-min-runs`, `latex-max-runs`, `latex-clean`, `latex-makeindex`, `latex-makeindex-opts`, `latex-input-paths` and `keep-tex`) give an informational notice, not an error.
+With `latex-auto-mk: false`, Pandoc runs the engine and builds the PDF. Quarto 2 then applies no fixups to the `.tex` file, because Pandoc compiles it directly, and runs no bibliography or index passes. The keys that the Pandoc route ignores (`latex-min-runs`, `latex-max-runs`, `latex-clean`, `latex-makeindex`, `latex-makeindex-opts`, `latex-input-paths`, `latex-output-dir`, `keep-tex`, `latex-auto-install`, `latex-tlmgr-opts` and `latex-tinytex`) give an informational notice, not an error.
 
 `latex-auto-mk: false` does not run the real `latexmk` program. Use `pdf-engine: latexmk` for that.
 

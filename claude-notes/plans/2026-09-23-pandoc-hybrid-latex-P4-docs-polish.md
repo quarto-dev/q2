@@ -1,5 +1,7 @@
 # P4 — Docs & polish
 
+> **Superseded (2026-11-20, plan 10.4).** The [TeX output epic](2026-09-23-pandoc-hybrid-latex.md) and its [73 plans](2026-11-18-tex-output-epic/index.md) replace this plan, and all of them have landed. The epic's "Accounting of the earlier plans" maps every item below to the plan that carried it. This file is kept so that existing links stay valid; do not work from it.
+
 **Date:** 2026-09-23 (split out from the single-doc plan, 2026-09-24; reworked 2026-09-30)
 **Epic:** [`2026-09-23-pandoc-hybrid-latex.md`](2026-09-23-pandoc-hybrid-latex.md)
 **Depends on:** [P1](2026-09-23-pandoc-hybrid-latex-P1-latex-writer.md),

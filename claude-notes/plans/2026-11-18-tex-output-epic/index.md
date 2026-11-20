@@ -2,7 +2,7 @@
 title: 'TeX output epic: plans'
 date: 2026-11-18
 description: 'The individual plans of the TeX output epic, by block, with their dependencies.'
-status: draft  # index of 73 plans, none started
+status: done  # index of 73 plans, all landed on feature/tex-output (plan 10.4 closeout, 2026-11-20)
 ---
 
 The plans of the [TeX output epic](../2026-09-23-pandoc-hybrid-latex.md). The epic holds the decisions, the architecture, the dependency index and the notes for plan authors; each plan below holds its own checklist (tests first), scope, details and acceptance. The plans are run by three lane agents with no orchestrator, as the [worker protocol](worker-protocol.md) describes. Every dependency is a whole completed plan. Plans 1.6, 1.7 and 2.2 share hot files: run them in that order. So do plans 8.5b, 8.6, 8.7 and 8.9, which edit the same panes.

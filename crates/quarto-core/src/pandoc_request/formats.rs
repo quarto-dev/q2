@@ -15,6 +15,9 @@ use crate::format::{Format, FormatIdentifier};
 use crate::project::ProjectContext;
 pub use crate::tex_dispatch::LATEX_PDF_KEY;
 
+/// The key of the TeX source artifact: a `format: latex` document, and the "LaTeX source" menu row.
+pub const LATEX_SOURCE_KEY: &str = "latex";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FormatClass {
@@ -106,6 +109,18 @@ pub const PANDOC_FORMATS: &[PandocFormatInfo] = &[
         available: true,
         hidden: false,
         native_only: false,
+    },
+    // The TeX source (`format: latex`, or a TeX format's source artifact). Only the native route
+    // renders it, in place beside the source as `q2 render --to latex` does (D33, D44); the
+    // browser path refuses it (`available: false`) and the embed shows it in a read-only view (D48).
+    PandocFormatInfo {
+        key: LATEX_SOURCE_KEY,
+        label: "LaTeX source (.tex)",
+        extension: "tex",
+        mime: "text/plain",
+        available: false,
+        hidden: false,
+        native_only: true,
     },
     // The TeX family's PDF artifact (`TexDispatch`'s `latex-pdf`). Only the native route builds
     // it: pandoc.wasm has no TeX, so the browser path refuses it (`available: false`).
@@ -460,6 +475,7 @@ mod tests {
                 "epub",
                 "typst",
                 "typst-pdf",
+                "latex",
                 "latex-pdf"
             ]
         );
@@ -482,7 +498,10 @@ mod tests {
         );
         assert!(row.native_only && !row.available && !row.hidden);
         // The existing rows are unchanged: available, and none native-only.
-        for f in PANDOC_FORMATS.iter().filter(|f| f.key != "latex-pdf") {
+        for f in PANDOC_FORMATS
+            .iter()
+            .filter(|f| f.key != "latex-pdf" && f.key != "latex")
+        {
             assert!(f.available && !f.native_only, "{}", f.key);
         }
         let typst_pdf = pandoc_format("typst-pdf").unwrap();
@@ -501,9 +520,20 @@ mod tests {
         for key in ["html", "revealjs"] {
             assert_eq!(format_class_for(key, true), FormatClass::Preview, "{key}");
         }
-        for key in ["latex", "context", "no-such-format"] {
+        for key in ["context", "no-such-format"] {
             assert_eq!(format_class_for(key, true), FormatClass::Neither, "{key}");
         }
+    }
+
+    /// Plan 8.9 (D48): the `latex` source row is native-only like `latex-pdf`.
+    #[test]
+    fn the_latex_source_row_is_native_only() {
+        let row = pandoc_format("latex").expect("a latex row");
+        assert!(row.native_only && !row.available && !row.hidden);
+        assert_eq!((row.extension, row.label), ("tex", "LaTeX source (.tex)"));
+        assert_eq!(format_class("latex"), FormatClass::Neither);
+        assert_eq!(format_class_for("latex", false), FormatClass::Neither);
+        assert_eq!(format_class_for("latex", true), FormatClass::Download);
     }
 
     #[test]
@@ -519,8 +549,13 @@ mod tests {
             (on.formats[0].key.as_str(), on.formats[0].class),
             ("latex-pdf", FormatClass::Download)
         );
-        // A TeX source key stays `neither` with the capability: the route builds PDFs only.
+        // A TeX source key is a download with the capability (plan 8.9) and `neither` without.
         let src = resolve_formats_with("---\nformat: latex\n---\n", None, None, true);
+        assert_eq!(
+            (src.formats[0].key.as_str(), src.formats[0].class),
+            ("latex", FormatClass::Download)
+        );
+        let src = resolve_formats("---\nformat: latex\n---\n", None, None);
         assert_eq!(
             (src.formats[0].key.as_str(), src.formats[0].class),
             ("latex", FormatClass::Neither)
@@ -550,6 +585,7 @@ mod tests {
             assert_eq!(format_class(key), FormatClass::Preview, "{key}");
         }
         for key in ["latex", "opendocument", "no-such-format", "my-docx"] {
+            // `latex` is a native-only row: `neither` without the host capability (plan 8.9).
             assert_eq!(format_class(key), FormatClass::Neither, "{key}");
         }
     }

@@ -48,11 +48,15 @@ WASM rebuild is needed for a changelog-only edit.
 
 ### 2026-11-20
 
-- [`11a91c183`](https://github.com/quarto-dev/q2/commits/11a91c183): Add a host capability (`nativeRender`) so a native host can offer the PDF (`latex-pdf`) download; the browser still refuses it
+- [`9dbfda80a`](https://github.com/quarto-dev/q2/commits/9dbfda80a): In `q2 preview`, "Download as" offers LaTeX source (`.tex`) and a TeX PDF, and a `format: latex` document shows its LaTeX source read-only; the browser-only editor offers neither
+- [`d4d77ef28`](https://github.com/quarto-dev/q2/commits/d4d77ef28): While a TeX PDF builds in `q2 preview`, the PDF pane shows the stage, the package being installed, or that it is waiting for another build
+- [`d4d77ef28`](https://github.com/quarto-dev/q2/commits/d4d77ef28): The PDF pane shows a failed TeX build's hints, details and every diagnostic, and a successful build's warnings in a dismissible strip
+- [`d4d77ef28`](https://github.com/quarto-dev/q2/commits/d4d77ef28): In `q2 preview`, a `format: pdf` document shows as a live PDF; the browser-only editor still says LaTeX cannot run there
+- [`c5e44b910`](https://github.com/quarto-dev/q2/commits/c5e44b910): Add a host capability (`nativeRender`) so a native host can offer the PDF (`latex-pdf`) download; the browser still refuses it
 
 ### 2026-11-19
 
-- [`a1deeab16`](https://github.com/quarto-dev/q2/commits/a1deeab16): Documents with `format: pdf` keep the same "means LaTeX, which the browser can't run" message now that the format resolver reports them under a new internal key
+- [`26e062895`](https://github.com/quarto-dev/q2/commits/26e062895): Documents with `format: pdf` keep the same "means LaTeX, which the browser can't run" message now that the format resolver reports them under a new internal key
 
 ### 2026-11-17
 
