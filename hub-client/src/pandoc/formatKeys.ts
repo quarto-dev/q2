@@ -10,6 +10,12 @@ export const TYPST_PDF_KEY = 'typst-pdf' as const;
  */
 export const LATEX_PDF_KEY = 'latex-pdf' as const;
 
+/**
+ * The key for "the TeX source" (a `format: latex` document, and the "LaTeX source (.tex)" menu row). Only the native
+ * render route produces it; the browser-only host reports it unavailable (D48).
+ */
+export const LATEX_SOURCE_KEY = 'latex' as const;
+
 /** The keys of the PDF artifacts, whichever compiler builds them. */
 export const PDF_ARTIFACT_KEYS: readonly string[] = [TYPST_PDF_KEY, LATEX_PDF_KEY];
 

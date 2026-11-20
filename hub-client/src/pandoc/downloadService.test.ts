@@ -23,7 +23,7 @@ const TABLE = [row('docx'), row('odt'), row('pptx'), row('epub'), row('typst'), 
 
 describe('selectMenuFormats', () => {
   it('offers every format the Rust table has, in its order', () => {
-    expect(MENU_FORMATS).toEqual(['docx', 'odt', 'pptx', 'epub', 'typst', 'typst-pdf']);
+    expect(MENU_FORMATS).toEqual(['docx', 'odt', 'pptx', 'epub', 'typst', 'typst-pdf', 'latex', 'latex-pdf']);
     expect(selectMenuFormats(TABLE, false).map((f) => f.key)).toEqual(['docx', 'odt', 'pptx', 'epub', 'typst', 'typst-pdf']);
   });
 
@@ -45,15 +45,32 @@ describe('selectMenuFormats', () => {
 
 describe('native-only rows (plan 8.5a)', () => {
   const LATEX = row('latex-pdf', { available: false, native_only: true, extension: 'pdf' });
-  const ALL = [...MENU_FORMATS, 'latex-pdf'];
+  const ALL = [...MENU_FORMATS];
+  const LATEX_SRC = row('latex', { available: false, native_only: true, extension: 'tex', label: 'LaTeX source (.tex)' });
 
   it('are left out of the menu outside the embed, even when allowed', () => {
     expect(selectMenuFormats([...TABLE, LATEX], false, ALL).map((f) => f.key)).not.toContain('latex-pdf');
   });
 
   it('join the embed menu when allowed, and stay out when not', () => {
-    expect(selectMenuFormats([...TABLE, LATEX], true, ALL).map((f) => f.key)).toEqual([...MENU_FORMATS, 'latex-pdf']);
-    expect(selectMenuFormats([...TABLE, LATEX], true).map((f) => f.key)).toEqual([...MENU_FORMATS]);
+    expect(selectMenuFormats([...TABLE, LATEX], true, ALL).map((f) => f.key)).toEqual([...TABLE.map((r) => r.key), 'latex-pdf']);
+    expect(selectMenuFormats([...TABLE, LATEX], true, MENU_FORMATS.filter((k) => k !== 'latex-pdf')).map((f) => f.key)).toEqual(TABLE.map((r) => r.key));
+  });
+
+  // Plan 8.9 (D48): the Download-as menu offers `latex` and `latex-pdf` in the embed only, in the table's order.
+  it('offers latex and latex-pdf in the embed by default, in the table order, and never in the browser-only host', () => {
+    const table = [...TABLE, LATEX_SRC, LATEX];
+    expect(selectMenuFormats(table, true).map((f) => f.key)).toEqual([...TABLE.map((r) => r.key), 'latex', 'latex-pdf']);
+    expect(selectMenuFormats(table, false).map((f) => f.key)).toEqual(TABLE.map((r) => r.key));
+    expect(selectMenuFormats(table, true).find((f) => f.key === 'latex')).toMatchObject({ extension: 'tex', label: 'LaTeX source (.tex)' });
+  });
+
+  it('finds the latex row in the embed and not in the browser-only host', () => {
+    vi.mocked(getPandocFormats).mockReturnValue([...TABLE, LATEX_SRC, LATEX]);
+    vi.mocked(isPreviewEmbed).mockReturnValue(true);
+    expect(formatByKey('latex')?.key).toBe('latex');
+    vi.mocked(isPreviewEmbed).mockReturnValue(false);
+    expect(formatByKey('latex')).toBeUndefined();
   });
 
   it('are not offered in the embed when hidden', () => {

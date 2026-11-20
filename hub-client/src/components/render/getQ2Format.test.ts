@@ -50,6 +50,36 @@ describe('classifyPreviewMode', () => {
     expect(classifyPreviewMode('a.qmd', { ...deps(resolved('docx', 'download')), canPreviewPdf: () => true })).toEqual({ mode: 'download', formatKey: 'docx' });
   });
 
+  // Plan 8.9 (D48): a `format: latex` document gets the read-only source view where the host can show it.
+  it('a latex download is the source mode where the host can view source, else the download mode (or dom when not downloadable)', () => {
+    const r = deps(resolved('latex', 'download'), false);
+    expect(classifyPreviewMode('a.qmd', { ...r, canViewSource: () => true })).toEqual({ mode: 'source', formatKey: 'latex' });
+    expect(classifyPreviewMode('a.qmd', { ...r, canViewSource: () => false })).toEqual({ mode: 'dom' });
+    expect(classifyPreviewMode('a.qmd', r)).toEqual({ mode: 'dom' });
+    const downloadable = deps(resolved('latex', 'download'), true);
+    expect(classifyPreviewMode('a.qmd', { ...downloadable, canViewSource: () => false })).toEqual({ mode: 'download', formatKey: 'latex' });
+  });
+
+  it('a latex document is neither where the resolver says neither (the browser-only host), whatever the view capability', () => {
+    expect(classifyPreviewMode('a.qmd', { ...deps(resolved('latex', 'neither')), canViewSource: () => true })).toEqual({ mode: 'neither', formatKey: 'latex' });
+  });
+
+  it('only latex gets the source view', () => {
+    expect(classifyPreviewMode('a.qmd', { ...deps(resolved('docx', 'download')), canViewSource: () => true })).toEqual({ mode: 'download', formatKey: 'docx' });
+  });
+
+  it('a latex-pdf download is the pdf mode wherever the build can preview PDF: the resolver is the authority, not the menu allow-list', () => {
+    const r = deps(resolved('latex-pdf', 'download'), false);
+    expect(classifyPreviewMode('a.qmd', { ...r, canPreviewPdf: () => true })).toEqual({ mode: 'pdf', formatKey: 'latex-pdf' });
+    // Without the native PDF preview it is not a viewer page, and (not downloadable here) keeps the full-DOM renderer.
+    expect(classifyPreviewMode('a.qmd', { ...r, canPreviewPdf: () => false })).toEqual({ mode: 'dom' });
+    expect(classifyPreviewMode('a.qmd', r)).toEqual({ mode: 'dom' });
+  });
+
+  it('a latex-pdf document the host cannot produce (class neither) stays neither', () => {
+    expect(classifyPreviewMode('a.qmd', { ...deps(resolved('latex-pdf', 'neither')), canPreviewPdf: () => true })).toEqual({ mode: 'neither', formatKey: 'latex-pdf' });
+  });
+
   it('reads the resolved key, never formats[0]', () => {
     const r = () => ({ ...resolved('typst-pdf', 'download')(), formats: [{ key: 'html', class: 'preview' as const }, { key: 'typst-pdf', class: 'download' as const }] });
     expect(classifyPreviewMode('a.qmd', { resolve: r, canDownload: () => true, canPreviewPdf: () => true })).toEqual({ mode: 'pdf', formatKey: 'typst-pdf' });

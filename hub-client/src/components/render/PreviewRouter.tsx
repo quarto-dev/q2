@@ -11,7 +11,9 @@ import { FallbackView, NonQmdPlaceholderView } from '@quarto/preview-renderer/ov
 import { classifyPreviewMode, type PreviewMode } from './getQ2Format';
 import { DownloadOnlyView, NeitherView } from './DownloadOnlyViews';
 import PdfPreviewPane from './PdfPreviewPane';
-import { formatByKey, menuFormats, pdfPreviewAvailable, withOutputExt } from '../../pandoc/downloadService';
+import TexSourcePane from './TexSourcePane';
+import { formatByKey, menuFormats, pdfPreviewAvailable, texSourceViewAvailable, withOutputExt } from '../../pandoc/downloadService';
+import { isPreviewEmbed } from '../../pandoc/featureFlag';
 import { useDownloadAs } from '../../pandoc/useDownloadAs';
 import { perfNow, perfSegment } from '../../utils/perfCounters';
 
@@ -38,7 +40,7 @@ interface PreviewRouterProps {
   currentSlideIndex?: number;
   onSlideChange?: (slideIndex: number) => void;
   onFormatChange?: (format: string | null) => void;
-  /** The router's mode (react / dom / download / neither); drives the "Download as" control. */
+  /** The router's mode (react / dom / download / pdf / source / neither); drives the "Download as" control. */
   onPreviewModeChange?: (mode: PreviewMode) => void;
   onContentRewrite: (content: string) => void;
   /**
@@ -150,9 +152,11 @@ export default function PreviewRouter(props: PreviewRouterProps) {
 
       const deps = {
         // The editor buffer, not the VFS copy: it can lag a keystroke behind.
-        resolve: (path: string) => resolvePandocFormats(path, { contentOverride: props.content }),
+        // The embed has the native render route: say so, so `latex-pdf` resolves as `download` (plan 8.5a).
+        resolve: (path: string) => resolvePandocFormats(path, { contentOverride: props.content, ...(isPreviewEmbed() ? { nativeRender: true } : {}) }),
         canDownload: (key: string) => menuFormats().some((f) => f.key === key),
         canPreviewPdf: pdfPreviewAvailable,
+        canViewSource: texSourceViewAvailable,
       };
       const classifyT0 = perfNow();
       const mode = classifyPreviewMode(props.currentFile?.path, deps);
@@ -204,7 +208,9 @@ export default function PreviewRouter(props: PreviewRouterProps) {
         {previewMode.mode === 'download' ? (
           <DownloadModePane formatKey={previewMode.formatKey} path={props.currentFile?.path ?? null} content={props.content} wasmReady={wasmStatus === 'ready'} />
         ) : previewMode.mode === 'pdf' ? (
-          <PdfPreviewPane path={props.currentFile?.path ?? null} content={props.content} projectKey={props.projectKey} captureDocId={captures?.[props.currentFile?.path ?? '']?.captureDocId} />
+          <PdfPreviewPane formatKey={previewMode.formatKey} path={props.currentFile?.path ?? null} content={props.content} projectKey={props.projectKey} captureDocId={captures?.[props.currentFile?.path ?? '']?.captureDocId} />
+        ) : previewMode.mode === 'source' ? (
+          <TexSourcePane path={props.currentFile?.path ?? null} content={props.content} projectKey={props.projectKey} />
         ) : previewMode.mode === 'neither' ? (
           <NeitherView formatKey={previewMode.formatKey} />
         ) : reactFormat ? (

@@ -44,7 +44,7 @@ use quarto_core::format_resolution::{
 };
 use quarto_core::overlay_runtime::RenderOverlay;
 use quarto_core::pandoc_request::captures::CapturePayload;
-use quarto_core::pandoc_request::formats::TYPST_PDF_KEY;
+use quarto_core::pandoc_request::formats::{LATEX_SOURCE_KEY, TYPST_PDF_KEY};
 use quarto_core::preview_out::PreviewOutDir;
 use quarto_core::project::ProjectContext;
 use quarto_core::project::book::{ResolvedBookScope, format_consolidates_book, resolve_book_scope};
@@ -462,6 +462,8 @@ pub fn may_render_book(format_key: &str, metadata: Option<&serde_json::Value>) -
 /// `typst-pdf` key is `typst` compiled to a PDF, the `typst` key is the source. The
 /// `latex-pdf` key is the TeX family's PDF; its format here is the default `pdf` one, and
 /// [`render_blocking`] swaps in the document's own TeX format (`beamer`) from its selection.
+///
+/// The `latex` key is the TeX source: the `latex` format, no requested artifact (plan 8.9).
 pub fn render_format_and_target(format_key: &str) -> (&str, Option<RequestedArtifact>) {
     if format_key == LATEX_PDF_KEY {
         ("pdf", Some(RequestedArtifact::Pdf))
@@ -595,8 +597,11 @@ pub fn render_blocking(job: RenderJob) -> RenderOutcome {
     let (runtime, active) =
         overlay_runtime(&job.abs_path, job.content.as_deref(), job_metadata.as_ref());
     let is_tex = job.format_key == LATEX_PDF_KEY;
-    // A TeX preview renders in place, as `q2 render` does (D33, D44): no request directory.
-    let guard = if is_tex {
+    // A TeX download or preview renders in place, as `q2 render` does (D33, D44): no request
+    // directory. The `latex` source key (plan 8.9) is in place too but builds no PDF, so none of
+    // the PDF build's policy, progress or deadline applies to it.
+    let in_place = is_tex || job.format_key == LATEX_SOURCE_KEY;
+    let guard = if in_place {
         None
     } else {
         match PreviewOutDir::create(&job.abs_path, runtime.as_ref()) {

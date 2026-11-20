@@ -1,0 +1,50 @@
+/* The read-only .tex source view (plan 8.9). Solid colors only (hub-client-theme rule). */
+.tex-source-pane {
+  position: relative;
+  height: 100%;
+  background: var(--editor-bg);
+}
+
+.tex-source-text {
+  height: 100%;
+  margin: 0;
+  padding: 12px 16px;
+  overflow: auto;
+  box-sizing: border-box;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: pre;
+  tab-size: 2;
+  user-select: text;
+}
+
+.tex-source-copy {
+  position: absolute;
+  top: 8px;
+  inset-inline-end: 16px;
+}
+
+.tex-source-status {
+  position: absolute;
+  top: 8px;
+  inset-inline-end: 48px;
+  padding: 4px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--context-menu-border);
+  background: var(--context-menu-bg);
+  font-size: 12px;
+}
+
+.tex-source-error {
+  position: absolute;
+  inset-inline: 12px;
+  bottom: 8px;
+  max-height: 40%;
+  overflow: auto;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--context-menu-border);
+  background: var(--context-menu-bg);
+  font-size: 13px;
+}

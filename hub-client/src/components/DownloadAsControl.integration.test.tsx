@@ -268,4 +268,42 @@ describe('DownloadAsControl', () => {
     });
     expect(screen.getByText(/did not finish within 120 s/)).toBeTruthy();
   });
+
+  it('characterization (plan 8.6): host and typst diagnostics, which carry no hints or details, render as one plain line', () => {
+    setup({
+      status: {
+        phase: 'failed',
+        clickId: 1,
+        format: DOCX,
+        state: 'timeout',
+        notices: [],
+        diagnostics: [
+          { origin: 'host', kind: 'error', code: 'pandoc-timeout', message: 'pandoc did not finish within 120 s' },
+          { origin: 'typst', kind: 'error', message: 'unknown variable: x', path: '/doc/doc.typ', range: '3:1-3:2', stage: 'typst' },
+        ],
+      },
+    });
+    const items = [...document.querySelectorAll('ul.download-diagnostics > li')];
+    expect(items.map((li) => li.textContent)).toEqual([
+      '[pandoc-timeout] pandoc did not finish within 120 s',
+      'unknown variable: x: /doc/doc.typ 3:1-3:2',
+    ]);
+    expect(document.querySelector('.download-diagnostics pre, .download-diagnostic-hint')).toBeNull();
+  });
+
+  it('characterization (plan 8.6): a one-line Rust diagnostic with no hints or details keeps its single-line form', () => {
+    setup({
+      status: {
+        phase: 'failed',
+        clickId: 1,
+        format: DOCX,
+        state: 'pandoc-error',
+        notices: [],
+        diagnostics: [{ origin: 'rust', kind: 'error', code: 'Q-20-3', title: 'pandoc failed', problem: 'exit status: 83' }],
+      },
+    });
+    const items = [...document.querySelectorAll('ul.download-diagnostics > li')];
+    expect(items.map((li) => li.textContent)).toEqual(['[Q-20-3] pandoc failed: exit status: 83']);
+    expect(document.querySelector('.download-diagnostics pre')).toBeNull();
+  });
 });

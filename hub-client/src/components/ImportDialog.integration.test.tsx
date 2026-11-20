@@ -321,6 +321,29 @@ describe('ImportDialog: the run', () => {
     expect(within(report).getByText(/fetch failed/)).toBeTruthy();
   });
 
+  it('characterization (plan 8.6): host and one-line Rust diagnostics render as one plain line each', async () => {
+    const base = createStubImportService();
+    const service: ImportService = {
+      ...base,
+      importDocument: async () => ({
+        ok: false,
+        diagnostics: [
+          { origin: 'host', kind: 'error', code: 'offline', message: 'fetch failed' },
+          { origin: 'rust', kind: 'error', code: 'Q-20-1', title: 'Pandoc Not Found', problem: 'The pandoc binary could not be found on PATH.' },
+        ],
+      }),
+    };
+    setup({ service });
+    await start();
+    const report = await screen.findByTestId('import-report');
+    const items = [...report.querySelectorAll('ul.download-diagnostics > li')];
+    expect(items.map((li) => li.textContent)).toEqual([
+      '[offline] fetch failed',
+      '[Q-20-1] Pandoc Not Found: The pandoc binary could not be found on PATH.',
+    ]);
+    expect(report.querySelector('.download-diagnostics pre, .download-diagnostic-hint')).toBeNull();
+  });
+
   it('shows the native route\'s own refusal (Q-20-1) on its own: no "download failed" headline', async () => {
     const base = createStubImportService();
     const service: ImportService = {

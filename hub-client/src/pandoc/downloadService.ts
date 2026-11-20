@@ -18,6 +18,7 @@ import {
   type ResolvePandocFormatsResponse,
 } from '@quarto/preview-runtime';
 import type { ShareTree } from '@quarto/pandoc-host';
+import { startTexStatusPoll } from '@quarto/preview-runtime/texProgress';
 import { DownloadController, type DownloadDeps, type DownloadFormat, type PdfInfo, type TraceEvent } from './downloadController';
 import { pandocWasmEnabled, isPreviewEmbed } from './featureFlag';
 import { renderNatively, renderPdfNatively, type NativeRenderRequest, type NativeRenderOutcome } from './nativeRender';
@@ -30,14 +31,14 @@ import { splitTypstAssets } from '../typst/typstAssetSplit';
 import { TYPST_FONTS_SHA256 } from '../typst/typstAssets';
 import { createFontMemo } from '../typst/fontMemo';
 import type { FontListOutcome, TypstJob, TypstRunFailure, TypstRunOptions, TypstRunOutcome } from '../typst/typstRunner';
-import { TYPST_PDF_KEY } from './formatKeys';
+import { LATEX_PDF_KEY, LATEX_SOURCE_KEY, TYPST_PDF_KEY } from './formatKeys';
 import { bookScopeMetadata, type RenderMetadata } from './bookScope';
 
 /**
  * Formats the menu offers. The table in Rust says what *can* be produced; this list says
  * what the UI has been reviewed for. Every row the table has is wired (H5 plan, Close-out).
  */
-export const MENU_FORMATS: readonly string[] = ['docx', 'odt', 'pptx', 'epub', 'typst', TYPST_PDF_KEY];
+export const MENU_FORMATS: readonly string[] = ['docx', 'odt', 'pptx', 'epub', 'typst', TYPST_PDF_KEY, LATEX_SOURCE_KEY, LATEX_PDF_KEY];
 
 /**
  * What the preview server's `POST /api/preview/render` accepts: the rows of the Rust table that are available and
@@ -171,6 +172,11 @@ function wasmDeps(defaults: RenderMetadata | undefined, runners: ChainRunners = 
   };
 }
 
+/** A `format: latex` document gets the read-only source view only where the native render route exists (the embed). */
+export function texSourceViewAvailable(): boolean {
+  return isPreviewEmbed();
+}
+
 /** A `pdf` document gets the viewer when the browser chain is shipped, or in the embed through the native PDF route. */
 export function pdfPreviewAvailable(): boolean {
   return pandocWasmEnabled() || isPreviewEmbed();
@@ -214,6 +220,7 @@ const nativeWithAttribution =
 export function createNativePdfPreviewController(onPdf: (pdf: Uint8Array, info: PdfInfo) => void): DownloadController {
   return new DownloadController({
     native: nativeWithAttribution(renderPdfNatively),
+    pollStatus: startTexStatusPoll,
     save: () => {},
     onPdf,
     overlap: true,
@@ -228,6 +235,7 @@ export function getDownloadController(): DownloadController {
     controller = isPreviewEmbed()
       ? new DownloadController({
           native: nativeWithAttribution(renderNatively),
+          pollStatus: startTexStatusPoll,
           save: saveBlob,
           onPdf: (pdf, info) => pdfListeners.forEach((l) => l(pdf, info)),
         })

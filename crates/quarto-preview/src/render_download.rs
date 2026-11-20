@@ -6,11 +6,13 @@
 //! Body: `{ "path": "rel/doc.qmd", "format": "docx", "content": "<editor
 //! text>", "metadata"?: { ... }, "attributionJson"?: "<json>" }`.
 //! `format` is a key of `PANDOC_FORMATS` (docx, odt, pptx, epub, typst,
-//! typst-pdf), looked up in that table so the client's menu and this route
+//! typst-pdf, and the native-only latex and latex-pdf), looked up in that table so the client's menu and this route
 //! cannot drift; the caller's key beats the document's own `format:`. `typst`
 //! is the typst source (no compile; a bare `.typ`: images are not bundled, so
 //! one taken out of the request directory has broken image paths) and
-//! `typst-pdf` the compiled PDF. `content` is the editor's current text (the
+//! `typst-pdf` the compiled PDF. `latex` is the TeX source (`.tex`) and `latex-pdf` the TeX
+//! family's PDF; both build in place beside the source, as `q2 render` does, so a download
+//! leaves `<stem>.tex` (or `<stem>.pdf`) there. `content` is the editor's current text (the
 //! disk copy can be stale when edits are disabled); the path anchors project
 //! discovery and relative resources. Code cells are never executed: recorded
 //! captures of the path are spliced in, others compile unexecuted and are
@@ -131,10 +133,11 @@ mod tests {
             "typst",
             "typst-pdf",
             "latex-pdf",
+            "latex",
         ] {
             assert!(download_format(key).is_some(), "{key}");
         }
-        for key in ["pdf", "latex", "html", "no-such"] {
+        for key in ["pdf", "beamer", "html", "no-such"] {
             assert!(download_format(key).is_none(), "{key}");
         }
     }

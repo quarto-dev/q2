@@ -155,13 +155,19 @@ function parseFormatSpec(format: string, value: Record<string, unknown>, options
           // Parse but don't check — filesystem assertions are no-ops in WASM
           break;
         case 'ensureTypstFileRegexMatches':
+        case 'ensureLatexFileRegexMatches':
         case 'ensurePdfRegexMatches':
         case 'ensurePdfTextPositions':
         case 'ensurePdfMetadata':
-          // Parse but don't check — Typst/PDF-only assertions. WASM only
+          // Parse but don't check — Typst/LaTeX/PDF-only assertions. WASM only
           // renders HTML (see the `spec.format !== 'html'` skip below), so
           // these never actually run; they just need to be recognized here
           // so a `typst:` tests block doesn't throw before that skip fires.
+          break;
+        case 'expect-fail':
+          // Rust-runner tag (plan 6.12): this format's spec is known not to
+          // pass yet. The WASM runner only checks HTML, so there is nothing
+          // to invert here; recognize the key so the spec parses.
           break;
         case 'dom-parity':
           // Opt-in flag for the preview <-> render DOM parity runner

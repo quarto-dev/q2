@@ -111,6 +111,19 @@
   font-weight: 600;
 }
 
+/* A hint is one line under its diagnostic; a block (a TeX `!` message, a detail) keeps its line breaks. */
+.download-diagnostic-hint {
+  color: var(--text-secondary);
+}
+
+.download-diagnostic-block {
+  margin: 4px 0;
+  font-family: var(--font-mono, ui-monospace, Menlo, Consolas, monospace);
+  font-size: 11px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* The "no preview" pane (class "download") and the "neither" pane. */
 .download-only-pane {
   height: 100%;
