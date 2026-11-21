@@ -80,7 +80,7 @@ A preview build has a deadline. Quarto 1 has none. The host sets the deadline wi
 
 ### `--debug` {#debug-flag}
 
-`--debug` affects TeX output only, where it implies `latex-clean: false` and `keep-tex: true`.
+`--debug` implies `keep-md: true` for every format, and for TeX output it implies `latex-clean: false` and `keep-tex: true`. See [Keeping the Markdown](../../authoring/keep-md.qmd).
 
 ## Differences in the build and its cleanup
 

@@ -134,6 +134,57 @@ fn knitr_pdf() {
     );
 }
 
+/// The post-engine markdown of `knitr-pdf.qmd`, as `keep-md: true` captured it from a real knitr
+/// run (2026-11-30; `q2 render knitr-pdf.qmd --to pdf` with `keep-md: true`, in a disposable
+/// TinyTeX copy). The fixture keeps the body of `knitr-pdf.pdf.md` verbatim and replaces the
+/// merged front matter (a dump of `quarto.language`, `rendered` and `listing-item`) with the
+/// title alone, so that the `latex` target below is the only format in play. The kept file is QMD text from the AST, so blank lines reflect the QMD
+/// writer, not knitr; the structure is what knitr made.
+///
+/// Feeding it back through the Pandoc-hybrid LaTeX leg (the PDF pipeline without the TeX compile)
+/// must give the shape the real run gives: it needs only `pandoc`, so no gate applies.
+#[test]
+fn captured_post_engine_markdown_renders_to_the_same_tex_shape() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let input = root.join("knitr-pdf.post-engine.md");
+    std::fs::copy(
+        fixtures_dir().join(TOPIC).join("knitr-pdf.post-engine.md"),
+        &input,
+    )
+    .unwrap();
+    let result = render_document_to_file(
+        &input,
+        "latex",
+        &RenderToFileOptions::default(),
+        None,
+        Arc::new(NativeRuntime::new()),
+        None,
+        None,
+        None,
+    )
+    .unwrap_or_else(|e| panic!("render the captured markdown: {e}"));
+    let tex = std::fs::read_to_string(&result.output_path).unwrap();
+    // The same facts `knitr_pdf` asserts on the real run's `.tex`.
+    for needle in [
+        "\\includegraphics",
+        ".pdf}",
+        "\\label{fig-line}",
+        "\\label{tbl-x}",
+        "ZZFIGCAP",
+        "ZZTBLCAP",
+        "ZZCELLA",
+        "ZZRAWLATEX",
+        "\\animategraphics",
+    ] {
+        assert!(tex.contains(needle), "`{needle}` missing from:\n{tex}");
+    }
+    assert!(
+        tex.contains("\\begin{longtable}") || tex.contains("\\begin{tabular}"),
+        "no table environment:\n{tex}"
+    );
+}
+
 #[test]
 fn jupyter_pdf() {
     let Some(r) = render("jupyter-pdf") else {

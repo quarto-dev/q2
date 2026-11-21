@@ -173,7 +173,7 @@ expression: normalize_paths(text)
 
 
 \title{Pandoc Latex}
-\author{}
+\author{Charles Teague}
 \date{2021-01-21}
 \begin{document}
 \maketitle

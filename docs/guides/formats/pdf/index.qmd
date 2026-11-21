@@ -97,7 +97,7 @@ These keys and flags change the outcome:
 | `keep-tex: true` | Keeps `<stem>.tex` beside the source. |
 | `latex-clean: false` | Keeps the auxiliary files and the log after a success. |
 | `latex-output-dir: build` | Names the engine's output directory and the default location of the PDF. A requested output path (`--output`, or a project's `output-dir`) takes precedence. The path resolves relative to the file that declares it. |
-| `--debug` | Affects TeX output only. It implies `latex-clean: false` and `keep-tex: true`. |
+| `--debug` | Implies `latex-clean: false` and `keep-tex: true` for TeX output, and `keep-md: true` for every format. |
 
 A success with LaTeX warnings prints them and suggests `latex-clean: false` so that the log stays available.
 
