@@ -125,6 +125,7 @@ website:
             - guides/authoring/jupyter-kernels.qmd
             - guides/authoring/knitr.qmd
             - guides/authoring/execution-records.qmd
+            - guides/authoring/keep-md.qmd
             - guides/authoring/convert.qmd
             - guides/authoring/navigation.qmd
             - guides/authoring/extensions.qmd

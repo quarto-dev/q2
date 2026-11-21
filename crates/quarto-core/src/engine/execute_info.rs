@@ -1027,7 +1027,10 @@ mod tests {
 
     #[test]
     fn unknown_kernel_languages_get_no_setup_code() {
-        assert_eq!(jupyter_setup_code("bash", &vars(), Some(&fig()), None), None);
+        assert_eq!(
+            jupyter_setup_code("bash", &vars(), Some(&fig()), None),
+            None
+        );
     }
 
     // ── plan 9.7: Python setup for the TeX classes ──────────────────────

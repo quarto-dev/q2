@@ -160,8 +160,8 @@ enum Commands {
         #[arg(long)]
         clean_cache: bool,
 
-        /// Leave intermediate files in place after render (TeX output only: keeps the
-        /// `.tex` and the auxiliary files)
+        /// Leave intermediate files in place after render (keeps the `.md` file the engines
+        /// leave, and for TeX output the `.tex` and the auxiliary files)
         #[arg(long)]
         debug: bool,
 
