@@ -1357,7 +1357,7 @@ fn resolve_execute_timeout(meta: &quarto_pandoc_types::ConfigValue) -> Option<Du
 
 /// Plan 7c Phase 3: `.ipynb` input (case-insensitive) — the stored-replay
 /// candidate.
-fn is_notebook_input(path: &std::path::Path) -> bool {
+pub(crate) fn is_notebook_input(path: &std::path::Path) -> bool {
     path.extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("ipynb"))
 }

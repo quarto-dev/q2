@@ -119,10 +119,10 @@ pub use stages::{
     AppendixBibliographyStage, ApplyTemplateStage, AstTransformsStage, AttributionGenerateStage,
     AuthoredMetadataStage, CaptureSpliceStage, CompileThemeCssStage, DocumentProfileStage,
     EngineExecutionStage, EquationNumberStage, IncludeExpansionStage, IncludeInlineFoldStage,
-    IncludeResolveStage, LanguageResolveStage, LinkResolutionStage, ListingItemInfoStage,
-    MathJsStage, MathMlStage, MetadataMergeStage, ParseDocumentStage, PreEngineSugaringStage,
-    RenderHtmlBodyStage, ResourceReportStage, SourceConversionStage, UnwrapProfileStage,
-    UserFiltersStage, expand_document_includes,
+    IncludeResolveStage, KeepMdStage, LanguageResolveStage, LinkResolutionStage,
+    ListingItemInfoStage, MathJsStage, MathMlStage, MetadataMergeStage, ParseDocumentStage,
+    PreEngineSugaringStage, RenderHtmlBodyStage, ResourceReportStage, SourceConversionStage,
+    UnwrapProfileStage, UserFiltersStage, expand_document_includes,
 };
 
 // Re-export the trace_event macro

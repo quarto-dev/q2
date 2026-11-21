@@ -74,8 +74,8 @@ pub struct RenderArgs {
     /// `EngineCapture` is plumbed through `RenderToFileOptions`.
     /// Falls through to the `QUARTO_REPLAY` env var if `None`.
     pub replay: Option<String>,
-    /// Leave intermediate files in place. Affects TeX output only (`keep-tex: true` and
-    /// `latex-clean: false`, see [`debug_overlay_args`]).
+    /// Leave intermediate files in place (`keep-md: true` for every format, and for TeX output
+    /// `keep-tex: true` and `latex-clean: false`; see [`debug_overlay_args`]).
     pub debug: bool,
     /// Resolved attribution mode from the `--attribution=<value>`
     /// flag. `None` means "absent — defer to YAML." Phase 3c.
@@ -2023,17 +2023,18 @@ pub(crate) fn strip_ansi_escapes(s: &str) -> String {
     out
 }
 
-/// The `-M` arguments of a render: the user's, then (for `--debug`) the two keys it implies for
-/// TeX output. Quarto 1 forces `keep-tex` into the merged format metadata in debug mode
-/// (`config/metadata.ts:129-134`); q2 states both keys in the runtime overlay, last so that an
-/// explicit `-M latex-clean:true` does not undo the flag. Both keys are read only by the TeX
-/// compile (plan 6.5b), so other formats are unaffected. Quarto 1 also forces `keep-md` and
-/// `keep-typ`; those stay with `bd-pyxh7mit`.
+/// The `-M` arguments of a render: the user's, then (for `--debug`) the keys it implies. Quarto 1
+/// forces `keep-md`, `keep-tex` and `keep-typ` into the merged format metadata in debug mode
+/// (`config/metadata.ts:129-134`); q2 states them in the runtime overlay, last so that an
+/// explicit `-M latex-clean:true` does not undo the flag. `keep-md` applies to every format;
+/// `keep-tex` and `latex-clean` are read only by the TeX compile (plan 6.5b), so other formats
+/// are unaffected by them. `keep-typ` stays with `bd-pyxh7mit`.
 fn debug_overlay_args(metadata: &[String], debug: bool) -> Vec<String> {
     let mut all = metadata.to_vec();
     if debug {
         all.push("keep-tex:true".to_string());
         all.push("latex-clean:false".to_string());
+        all.push("keep-md:true".to_string());
     }
     all
 }
@@ -2550,12 +2551,17 @@ fn emit_json_line<T: serde::Serialize>(value: &T) {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn debug_appends_keep_tex_and_latex_clean_false_after_the_users_flags() {
+    fn debug_appends_the_keep_keys_and_latex_clean_false_after_the_users_flags() {
         let user = vec!["latex-clean:true".to_string()];
         assert_eq!(debug_overlay_args(&user, false), user);
         assert_eq!(
             debug_overlay_args(&user, true),
-            ["latex-clean:true", "keep-tex:true", "latex-clean:false"]
+            [
+                "latex-clean:true",
+                "keep-tex:true",
+                "latex-clean:false",
+                "keep-md:true"
+            ]
         );
     }
 

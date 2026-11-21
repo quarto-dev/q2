@@ -748,6 +748,8 @@ mod tests {
             assert!(changes(yaml), "knitr should read `{yaml}`");
         }
 
+        // Knitr's R code does not read these. `keep-md` is still honored: `KeepMdStage` reads it
+        // from the merged metadata, outside the knitr engine, and writes the kept file.
         let not_read = [
             "execute-dir: project",
             "params: {a: 1}",
