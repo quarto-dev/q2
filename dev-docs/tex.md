@@ -70,8 +70,59 @@ A test that removes or installs TeX Live packages (the auto-install fixtures)
 lives in a module named `tex_mutates_tree` in its crate's integration binary.
 `.config/nextest.toml` routes those tests to the `tex-package-mutation` group
 and gives them `threads-required = "num-cpus"`, so no other test reads the tree
-while one runs. CI saves the TinyTeX cache only right after a fresh install,
-before any test, so these tests never change what the cache stores.
+while one runs.
+
+These tests never run against your own TinyTeX. Each one starts with
+`quarto_test::tex_sandbox::gate`, which runs the test only inside a disposable
+copy of a TeX tree and otherwise skips it with the reason. Run them like this:
+
+```bash
+cargo xtask tex-sandbox -- -E 'test(/tex_mutates_tree::/)'
+```
+
+The command copies your TinyTeX (`TINYTEX_DIR`, else `~/.TinyTeX` or
+`~/Library/TinyTeX`) into a directory under the temporary directory, runs
+`cargo nextest run` with the arguments after `--` against the copy, and deletes
+the copy. A TinyTeX tree is about 600 MB and the copy cannot reflink, so
+creating it takes a few seconds. Flags:
+
+- `--keep` leaves the copy after a failing run, so you can look at it.
+- `--clean` deletes copies that a crash, or a run without `--`, left behind.
+- With nothing after `--`, the command creates a copy and prints two lines to
+  export (`TINYTEX_DIR=...` and `TINYTEX_SANDBOX_NONCE=...`). Delete it later
+  with `--clean`.
+
+The gate refuses unless every check holds: `TINYTEX_DIR` names a complete copy
+(a `DISPOSABLE_TINYTEX` file with the copy's canonical path and this run's
+nonce, written first, and a `COMPLETE` marker, written last); the copy lies
+inside the temporary directory or `$RUNNER_TEMP` and is not, or inside, a
+default install directory; `tlmgr`, the engine directory, and `kpsewhich`
+resolve inside the copy; and `kpsewhich -var-value=TEXMFROOT` reports the copy.
+The tests then run `q2` in a cleared environment (`PATH` with the copy's `bin`
+first, a fresh `HOME`, `TMPDIR`, `LANG`, and `TINYTEX_DIR`), so no lookup can
+fall through to your own tree. A system directory that holds a `tlmgr`,
+`kpsewhich`, or `pdflatex` makes the gate refuse.
+
+`QUARTO_REQUIRE_TEX`, `CI`, and `QUARTO_TEX_ALLOW_MUTATION` are not permission
+to mutate a tree. `cargo xtask verify` sets `QUARTO_REQUIRE_TEX` on every
+machine with a complete toolset, so a gate keyed on it would break `verify` for
+everyone with a real TinyTeX. The gate fails instead of skipping only when
+`QUARTO_REQUIRE_SANDBOX=1`, which `cargo xtask tex-sandbox -- ...` and CI set.
+
+### `TINYTEX_DIR` means two things
+
+The TinyTeX installer script (`install-bin-unix.sh`) reads `TINYTEX_DIR` as the
+parent of `.TinyTeX`. The `tinytex` crate, and so `q2`, reads it as the
+installation root itself. Never export it for an install step. CI exports it
+only after the install steps, for the copy.
+
+### In CI
+
+`test-suite.yml` runs `cargo xtask tex-sandbox` after `setup-tex` has restored
+or installed the tree and saved the cache, and appends its output to
+`$GITHUB_ENV`. The cache stays pristine because it was saved before the copy.
+The same helper exists in the `tinytex-rs` crate as `scripts/tex-sandbox.sh`,
+with the same sentinel and nonce, for that crate's own tests.
 
 ## Package repository pin
 

@@ -411,6 +411,18 @@ jobs:
           cd "$RUNNER_TEMP"
           Rscript -e 'lib <- normalizePath(file.path(Sys.getenv("GITHUB_WORKSPACE"), ".rvenv", "lib"), winslash = "/"); for (p in c("knitr", "rmarkdown", "jsonlite")) { d <- normalizePath(dirname(find.package(p)), winslash = "/"); if (d != lib) stop(p, " found in ", d, ", expected ", lib) }; cat("R project library OK:", lib, "\n")'
 
+      # The tests in `tex_mutates_tree` modules install and remove TeX packages,
+      # so they run only inside a disposable copy of the tree (dev-docs/tex.md,
+      # "Package-mutating tests"). The `setup-tex` action's cache was saved
+      # before this step, so the copy never reaches it. The step is here and not
+      # in the shared action because only this workflow runs those tests. It
+      # prints TINYTEX_DIR and the nonce, which `$GITHUB_ENV` carries to the test
+      # step only; the install steps above must not see TINYTEX_DIR (the TinyTeX
+      # installer reads it as the parent of `.TinyTeX`, the crate as the root).
+      - name: Copy TinyTeX for the package-mutating tests
+        shell: bash
+        run: cargo xtask tex-sandbox >> "$GITHUB_ENV"
+
       # `ci` profile + `--tests` makes a separate `cargo build` redundant.
       # `--tests` (not `--all-targets`) excludes benches — `quarto-yaml` declares
       # `harness = false` benches that nextest can't enumerate as tests.
@@ -430,6 +442,9 @@ jobs:
           # A broken TinyTeX install (or a lost rsvg-convert/tectonic) turns
           # the TeX tests red instead of skipping them (plan 6.1).
           QUARTO_REQUIRE_TEX: "1"
+          # A gate refusal fails the package-mutating tests instead of skipping
+          # them: the copy step above must have produced a tree the gate accepts.
+          QUARTO_REQUIRE_SANDBOX: "1"
 
       # The engine test gates return normally when a runtime is missing, so
       # their pass/skip totals cannot prove provisioning. Exercise both engines
