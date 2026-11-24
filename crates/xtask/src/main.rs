@@ -57,6 +57,7 @@ mod render_corpus_diff;
 mod stage_doc_examples;
 mod switch_task;
 mod test;
+mod tex_sandbox;
 mod tex_tools;
 mod tree_sitter;
 mod treesitter_crlf;
@@ -432,6 +433,27 @@ enum Command {
         release: bool,
     },
 
+    /// Build a disposable copy of the TeX tree for the tests that install or
+    /// remove packages, and optionally run them against it.
+    ///
+    /// With no arguments after `--`: create a copy and print `TINYTEX_DIR=` and
+    /// `TINYTEX_SANDBOX_NONCE=` lines to export. With arguments: create a copy,
+    /// run `cargo nextest run <args>` against it with `QUARTO_REQUIRE_SANDBOX=1`,
+    /// and delete it. See `dev-docs/tex.md`.
+    TexSandbox {
+        /// Leave the copy after a failing run (a passing run always deletes it).
+        #[arg(long)]
+        keep: bool,
+
+        /// Delete stale copies (a crash, or a copy that was never deleted).
+        #[arg(long)]
+        clean: bool,
+
+        /// Arguments for `cargo nextest run`.
+        #[arg(last = true)]
+        nextest_args: Vec<String>,
+    },
+
     /// Fail if a second `cargo build --bin q2` recompiles anything.
     ///
     /// Guards against build scripts that are always stale (for example,
@@ -721,6 +743,15 @@ fn main() -> Result<()> {
             tests,
             rustflags,
         } => check_noop_rebuild::run(profile.as_deref(), tests, rustflags.as_deref()),
+        Command::TexSandbox {
+            keep,
+            clean,
+            nextest_args,
+        } => tex_sandbox::run(tex_sandbox::Args {
+            keep,
+            clean,
+            nextest_args,
+        }),
         Command::BuildTraceViewer {} => build_trace_viewer::run(),
         Command::PullExtensionSubtree { name, table } => {
             pull_extension_subtree::run(pull_extension_subtree::Args { name, table })

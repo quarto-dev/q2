@@ -60,6 +60,7 @@ pub mod fixture_manifest;
 mod runner;
 mod spec;
 pub mod tex_gate;
+pub mod tex_sandbox;
 
 pub use assertions::{Assertion, VerifyContext};
 pub use runner::{
