@@ -1,7 +1,7 @@
 ---
 title: 'Research: license labels and notices for vendored resources'
 date: 2026-11-19
-date-modified: 2026-11-20
+date-modified: 2026-11-24
 description: 'Records why q2 labeled Quarto-derived assets GPL-2.0, what the correct licenses are, the label fix, and the third-party headers and pandoc-derived files that the new repo''s notices file must cover.'
 status: in-progress  # The label fix is committed; the notices file and the pandoc-derived TeX and pampa template questions are open.
 ---
@@ -62,7 +62,7 @@ file exists anywhere under the vendored tree (only `modules/license.lua`).
 | `filters/modules/listtable.lua:2-5` | Copyright 2021 Martin Fischer, MIT, with Posit changes 2025 |
 | `filters/quarto-post/latexdiv.lua:2-6` | "License: Public domain", ported from rstudio/rmarkdown |
 | `filters/common/lunacolors.lua:3-4` | Copyright 2021 Hilbis; no license named in the header, upstream license not checked |
-| `pandoc/datadir/luacov/**` (luacov proper) | No header; upstream is MIT (inferred, not verified) |
+| `pandoc/datadir/luacov/**` (luacov proper) | No header; upstream is MIT (verified 2026-11-24: `lunarmodules/luacov` `LICENSE`, Copyright (c) 2007-2018 Hisham Muhammad; the vendored copy is 0.15.0) |
 | `tests/unit-lua/luaunit.lua` (not in the vendored tree, but in plan 01\'s filter-repo paths) | BSD, "see LICENSE.txt" |
 
 No GPL file header exists in the vendored tree.
@@ -80,7 +80,8 @@ No GPL file header exists in the vendored tree.
 - **The TeX trees.** `latex-template/` and `beamer-template/` carry seven and six `.latex` partials
   copied unchanged from pandoc (verified byte-identical to pandoc 3.13\'s own for the six that
   exist both places) plus the tweaked `common.latex`, so they are pandoc-derived and under the same
-  dual license. Whether the Quarto-division `.tex` partials contain pandoc text was not checked.
+  dual license. The Quarto-division `.tex` partials were checked on 2026-11-24: they are mostly pandoc
+text (table and numbers in plan 01, "Notices"), so they carry the same notice.
 - Q1\'s `formats/typst/pandoc/` also holds `definitions.typst`, `template.typst` and
   `typst.template` (full pandoc copies), outside the `quarto/` path the repo takes.
 
@@ -96,5 +97,5 @@ No GPL file header exists in the vendored tree.
 - **Does q2 distribute pandoc?** `pandoc-wasm` is fetched, and the release may bundle pandoc
   binaries; GPL compliance for distribution (source offer and so on) is a question beyond
   relabeling. Not investigated.
-- Whether the `lunacolors` and `luacov` upstream licenses are as assumed (not checked).
+- Whether the `lunacolors` upstream license is as assumed (not checked); luacov is MIT (verified).
 - Whether other `resources/vendored.toml` entries have stale labels; only the GPL ones were checked.

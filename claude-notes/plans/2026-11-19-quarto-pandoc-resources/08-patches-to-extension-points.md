@@ -1,7 +1,7 @@
 ---
 title: '08 - Turn q2''s patches into extension points'
 date: 2026-11-20
-date-modified: 2026-11-20
+date-modified: 2026-11-24
 description: 'Catalogs every q2 change to the Quarto 1 Lua filters and template partials, checks each against Quarto 1, and assigns the seam it needs: plain commits, the host profile''s assembly, a mode, a service, a declared Q1 change, or a revert. The shared repo leaves the points open and q2 fills them in.'
 status: draft  # Rewritten 2026-11-20 with the settled dispositions: row 11 unguarded, row 12 reverts with a Rust stopgap, row 13 gone at Q1's head, row 14 a shared partial with a conditional include.
 ---
@@ -51,8 +51,8 @@ noted. The last column is the settled disposition.
 | 6 | `main.lua`: shim import and splice; `quarto2-shim.lua`, `quarto2-shim-probe.lua` | part of 56; 755, 23 | Imports the shim and splices `quarto_pandoc_shim_filters` between init and normalize. | **No:** imports a file not in the repo | `filter-host`; the profile registers the shim and places it |
 | 7 | `normalize/astpipeline.lua` | 58 | Replaces Q1\'s `juice` call (`quarto run juice.ts`) with `quarto.config.cli_path()` and `call inline-css`. | **No:** `quarto call inline-css` does not exist in Q1; the `pcall` logs an error and returns the HTML unprocessed, so Q1 typst loses its `juice` step | `inline_css` service with `juice` as the default |
 | 8 | `modules/mediabag.lua`, `quarto-finalize/mediabag.lua`, `quarto-post/typst-brand-yaml.lua` (one hunk) | 21, 2, part of 8 | `typst_root_relative()`: rebase mediabag paths against param `typst-root-dir`; no-op when absent. | Yes | Plain upstream, with a luaunit test; stays an ordinary parameter |
-| 9 | `quarto-init/resourcerefs.lua` | 6 | Skip image re-anchoring when param `single-file-book` is set. | **No:** `single-file-book` is a Q1 parameter (`quarto-post/book.lua:27`, `quarto-finalize/book-cleanup.lua:6`, `quarto-pre/book-links.lua:5,25`) | The profile omits the `resource_refs` member of `init-metadata-resource-refs` (plan 05); revert the patch |
-| 10 | `quarto-post/typst-brand-yaml.lua` (other hunk) | part of 8 | Accept a `brand` metadata value that is a plain string as well as Inlines (q2 serializes MetaString). | Yes: adds a case | Plain upstream fix in the shared filter (see the open question) |
+| 9 | `quarto-init/resourcerefs.lua` | 6 | Skip image re-anchoring when param `single-file-book` is set. | **No:** `single-file-book` is a Q1 parameter (`quarto-post/book.lua:27`, `quarto-finalize/book-cleanup.lua:6`, `quarto-pre/book-links.lua:5,25`) | `resourceRefs()` is split into `resource_refs_image` and `resource_refs_raw` (plan 05, decision 37); the profile omits `resource_refs_image` and lists `resource_refs_raw`; revert the patch |
+| 10 | `quarto-post/typst-brand-yaml.lua` (other hunk) | part of 8 | Accept a `brand` metadata value that is a plain string as well as Inlines (q2 serializes MetaString). | Yes: adds a case | Plain upstream fix in the shared filter (settled below) |
 | 11 | `quarto-post/typst.lua` | 47 | Per-occurrence citeproc replacements, so a `Cite` keeps its locator, prefix and suffix. | **No, at the byte level** (verified by experiment, see "Evidence"): 4 of 20 Q1 Typst documents differ, only in `\(` versus `(`; the PDF text is identical | **Lands unguarded.** The `.typ` text difference goes on plan 07\'s allow-list; no mode |
 | 12 | `quarto-pre/book-numbering.lua` | 109 | Reads the `quarto-book-item-*` Pandoc attributes instead of `currentFileMetadataState().file`; about 100 of the 109 lines are re-indentation. | **No** as written: Q1 never stamps those attributes | **Revert**, with a Rust epub appendix stamp as a stopgap (design 5); no seam |
 | 13 | `main.lua`, `quarto-post/docx.lua`: `post-render-docx-fixups` | 23, part of 56 | Backport of PR 15077. | Yes: upstream code. Verified: v1.11.7\'s `render_docx_fixups()` is byte-identical to the backport (only the `QUARTO-PATCH` comment lines differ) | **Gone at Q1\'s head** (plan 00 drops it) |
@@ -86,8 +86,17 @@ Seven kinds of patch, five mechanisms. The profile and its fields are in
 
 1. **Plain commits (rows 4, 8, 10).** No mechanism. Upstream as ordinary fixes with a luaunit
    test for each parameter: row 8 is behind a parameter Q1 never sets (`typst-root-dir`) and returns
-   the path unchanged when it is absent. Row 10 could instead normalize `brand` to Inlines in the q2
-   shim, moving it out of the shared file; the default is the shared fix, which only adds a case.
+   the path unchanged when it is absent. Row 10 is the shared fix, which only adds a case Q1\'s reader
+   never produces (inferred) and so is Q1-safe. Keep the carried guard, `pandoc.utils.type(meta.brand) == 'string'`,
+   with a luaunit case. The earlier idea of writing "not a table" is wrong: `pandoc.utils.type(meta.brand)` is
+   `Inlines`, `string`, `table` (a Map), `List`, `Blocks` or `boolean` (for `brand: true`), verified 2026-11-30,
+   and "not a table" would also accept `brand: true`, which Q1 rejects today. The root cause is
+   general: q2\'s JSON writer emits a YAML string scalar as `MetaString` (`pampa/src/writers/json.rs:1682`)
+   where Q1\'s pandoc YAML reader yields `MetaInlines`, and 29 sites in the filters test `== 'Inlines'`;
+   only `brand` has been seen to bite. Record that difference in `CONTRACT.md` under "what the host
+   supplies", so the next key that bites has a documented home (a shim `Meta` handler for that key; the
+   shim has no `Meta` handler today). A global Rust-side normalization is rejected: it changes the
+   recorded request JSON and the four recorded-request goldens.
 2. **The `crossref_numbering` mode (rows 1, 2, 3).** One tri-state, `internal` (Q1\'s default,
    derived from `enable-crossref`), `external`, `off`. The predicates are derived views:
    `assign_crossref_numbers()` is `internal`, `crossref_present()` is anything but `off`. The shared
@@ -103,11 +112,12 @@ Seven kinds of patch, five mechanisms. The profile and its fields are in
    validates it, and it can be recorded in the trace. If mixed numbering per kind is ever needed
    (subfloats), the mode can hold a table keyed by kind without becoming a service (inferred).
 3. **Composition through the assembly (rows 5, 6, 9).** Whole-step skips are the profile\'s
-   assembly: omit `pre-shortcodes-filter`, register and place the shim, omit the `resource_refs`
-   member. Row 5 first needs a Q1-neutral refactor: `process_shortcodes` builds the filter lazily
+   assembly: omit `pre-shortcodes-filter`, register and place the shim, omit the `resource_refs_image`
+   member (not the whole `resource_refs` member: that would also drop raw-HTML re-anchoring, decision 37). Row 5 first needs a Q1-neutral refactor: `process_shortcodes` builds the filter lazily
    (`_shortcodes_filter = _shortcodes_filter or shortcodes_filter()`), so an entry can be absent
-   without breaking `foldcode.lua` (inferred neutral; spike item). Row 9 needs plan 05\'s declarative
-   bundles.
+   without breaking `foldcode.lua` (inferred neutral; spike item). At the carried baseline the entry can
+   never run, because its flag is never set, so plan 04 records `reach: none` for it and checks it with a
+   luaunit test; after this row the profile simply omits it. Row 9 needs plan 05\'s declarative bundles.
 4. **A service (row 7).** `inline_css`: the shared filter calls an operation the host implements.
    The shared repo ships `juice` as the default; q2\'s profile supplies the `call inline-css`
    implementation. The host-specific part is only the command line. Once it is a service, the
@@ -139,9 +149,12 @@ Seven kinds of patch, five mechanisms. The profile and its fields are in
 6. **Row 11: unguarded.** The difference is cosmetic: Typst renders `\(` as a plain `(`, and the
    `pdftotext` output of the four differing documents is identical (reported by the experiment\'s agent,
    not re-checked). So the patch lands in the shared file as it is, with no mode, as a fix-class commit
-   with a test that pins the new `.typ` text, and Q1\'s Typst `.typ` text changes for documents that use
-   `citeproc: true`. Plan 07\'s allow-list carries it ("citeproc Typst: `\(` becomes `(` in `.typ` text;
-   PDF unchanged"). The candidate mode `citation_rendering` is dropped.
+   with a test that pins the new `.typ` text, and Q1\'s Typst `.typ` text changes only for documents with
+   margin citations under citeproc: the patched code runs only when `marginCitations()` and
+   `cite_method() == 'citeproc'` (`typst.lua:47`); a `citeproc: true` document without
+   `citation-location: margin` rendered identically, and with margin citations only `\(` became `(`
+   (verified 2026-11-30). Plan 07\'s allow-list carries it ("margin citations with citeproc, Typst: `\(` becomes
+   `(` in `.typ` text; PDF unchanged"). The candidate mode `citation_rendering` is dropped.
 7. **Row 14 (the Typst editorial marks): a shared partial with a conditional include.** Facts
    (verified 2026-11-20): `editorial-marks.typ` defines eight Typst functions (`quarto-insert`,
    `-delete`, `-highlight`, `-edit-comment` and their `-block` variants). Only q2\'s Rust
@@ -152,18 +165,31 @@ Seven kinds of patch, five mechanisms. The profile and its fields are in
    partial named in a false `$if(var)$` branch is still resolved at template-compile time (a missing file
    is an error even when the branch is not taken), but with the file present and the variable unset the
    output contains no trace of it. So the repo ships the partial and `definitions.typ` carries
-   `$if(editorial-marks)$$editorial-marks.typ()$$endif$`. q2 sets the variable on every Typst render
+   `$if(editorial-marks)$$editorial-marks.typ()$$endif$`, **glued to the last directive of the file**
+   (`...$endif$$if(editorial-marks)$$editorial-marks.typ()$$endif$` and then the final newline). On its own lines
+   the guard adds a blank line at the end of `definitions.typ` and another further down in every Q1 `.typ` output
+   (verified in round 4: all 10 Typst renders of the differential changed); glued, Q1\'s Typst output is
+   byte-identical (verified, 10 of 10). q2 sets the variable on every Typst render
    through a metadata hook (the mechanism `pandoc_target/tex.rs` already uses for `pdfstandard`, and
    `hooks.rs` for `css`; verified present, not yet written). The name is `editorial-marks`, not
    `quarto-editorial-marks`: templates here do not prefix variables, and the name is unlikely to
    collide. Always-on keeps q2\'s output unchanged; setting it only when the transform emitted a mark
    would shrink most Typst outputs by 71 lines but change the Typst snapshots that embed the template
    (for example `book_refactor_guard`), so that is separate work. Q1 never sets the variable, so its
-   output is unchanged and the partial ships in Q1\'s tree unused. Two checks remain: the guard line must
-   emit zero bytes when the variable is unset (blank-line handling at the end of `definitions.typ`;
-   inferred, tested by a byte diff of Q1 Typst output before and after), and Q1\'s `typst-gather.toml`
-   discovery and `tools/copy-typst-partials.ts` must tolerate the extra partial (plan 07a, step 7). This
-   makes `editorial-marks.typ` the one repo-only file inside a mirrored tree (epic decision 2).
+   output is unchanged given the Q1 change below. The partial does not ship "unused" in an unpatched Q1: Q1 stages
+   only the seven partials in `format-typst.ts:134-142`, and the `definitions.typ` reference makes pandoc look for
+   an eighth at parse time (verified 2026-11-30 with pandoc 3.13: exit 97, "Could not find data file
+   'templates/editorial-marks.typ'", with the variable unset). **Ruled 2026-11-30 (option B):** the Q1 adoption
+   change (07b) adds `"editorial-marks.typ"` to that list. The alternative, inlining the 71-line body into
+   `definitions.typ` behind `$if(editorial-marks)$` (verified byte-identical for Q1 and q2 when the closing
+   `$endif$` follows the last `}` on the same line), was declined, to keep the partial separate. Round 4 answered
+   the two checks this row carried: the glued guard emits zero bytes for Q1, and `typst-gather.toml` discovery and
+   `tools/copy-typst-partials.ts` tolerate the extra partial, so the `format-typst.ts` list is the only Q1 change
+   (plan 07a, step 7). One check remains: q2\'s Typst output with `editorial-marks` set must equal today\'s carried
+   form, which puts `$editorial-marks.typ()$` on its own line (`definitions.typ:259-260`); compare q2\'s Typst
+   recordings and snapshots after the change (not run). This
+   makes `editorial-marks.typ` one of the repo-only files inside a mirrored tree (epic decision 2, amended
+   2026-11-24 to a list).
 
 Image anchoring is not a mode: with declarative bundles the profile omits the member, and q2\'s
 profile may read Q1\'s `single-file-book` freely because Q1 never runs q2\'s profile.
@@ -174,8 +200,15 @@ profile may read Q1\'s `single-file-book` freely because Q1 never runs q2\'s pro
   give identical results before and after, and the list resolved without a profile equals Q1\'s
   (plan 03 identity test); the output side is proved in plan 07a.
 - [ ] **Parity for q2.** q2\'s output for the docx, pptx, epub, typst, gfm, odt and TeX corpora is
-  unchanged by each move, by the replay oracle in identity mode (plan 04), and every golden and the four
-  recorded-request tests still pass.
+  unchanged by each move, by the replay oracle in identity mode (plan 04), and every golden passes. The
+  recorded-request tests need care (round-2 review, verified by reading; the test names and lines are to be
+  re-checked): row 14 rewrites a line of `definitions.typ`, and the typst recorded-request test
+  (`typst_request_matches_the_recorded_native_run`, `pandoc_request_prepare.rs`) compares the live staged
+  template bytes with the recording\'s `pandoc-typst-template/`, so it would fail. At that step the test
+  swaps the compared template directory, the way plan 04\'s replay swaps the share tree with `--share-dir`;
+  recapturing the recording would break the baseline freeze (decision 16). Separately,
+  `pandoc-request.golden.json` regenerates in plans 05, 03 and 08, because every filter byte change moves
+  `share_tree_version`; only plan 00 lists that, so each of these steps regenerates it in its own commit.
 - [ ] **Each parameter and mode has a luaunit test** showing it is a no-op or Q1\'s behavior when
   unset (rows 8, 1 to 3).
 - [ ] **Each service has a default and a test** that the default runs without a profile (row 7).
@@ -191,7 +224,7 @@ profile may read Q1\'s `single-file-book` freely because Q1 never runs q2\'s pro
 - [ ] Rows 4 and 10: write the upstream fix and a luaunit test. Row 8: the parameter test.
 - [ ] Row 5: write the lazy `process_shortcodes` refactor with a Q1 test, then revert both patches.
 - [ ] Rows 1 to 3: write the mode and its accessor; move the group gate into q2\'s assembly.
-- [ ] Rows 6 and 9: after plans 05 and 03, move the shim and the `resource_refs` omission into q2\'s
+- [ ] Rows 6 and 9: after plans 05 and 03, move the shim and the `resource_refs_image` omission into q2\'s
   profile (in `filter-host`).
 - [ ] Row 7: write the service with the `juice` default, then q2\'s implementation; stop emitting
   `quarto-cli-path`.
@@ -200,7 +233,13 @@ profile may read Q1\'s `single-file-book` freely because Q1 never runs q2\'s pro
 - [ ] Row 11: land the patch unguarded as a fix-class commit with a test that pins the new `.typ`
   text, and add the allow-list entry to plan 07.
 - [ ] Row 14: add the shared partial and the conditional include, the q2 metadata hook, and the byte-diff
-  check of Q1 Typst output.
+  check of Q1 Typst output with the one-line `format-typst.ts` partial-list addition applied (plus a negative
+  control: without it the Q1 Typst render must fail, so the check cannot pass vacuously).
+- [ ] **Q1 differential (ruled 2026-11-30, decision 40).** When this plan is done, re-run the 07a-0 differential
+  (`scripts/q1-differential`: a real Q1 dev tree, before and after, typst, docx, latex, html, epub, pptx and gfm
+  plus a book), widened to revealjs, JATS and one extension, and record the result in this plan; every
+  difference is on the allow-list. About a minute per tree. It is the only check that can see construction-order
+  and key-order dependence, which the replay corpus cannot.
 - [ ] Reconcile PR 14913: record that Q1 gets the seams through plan 07; any upstream PR is the user\'s
   to open from the finished design.
 
@@ -210,19 +249,27 @@ profile may read Q1\'s `single-file-book` freely because Q1 never runs q2\'s pro
   `mediabag`, `quarto-version-repr`, `typst-css`); none touches `main.lua`, shortcodes, book
   numbering or crossref. Run each as `LUA_PATH="tests/unit-lua/?.lua;src/resources/filters/modules/?.lua;;"
   quarto run tests/unit-lua/<f>.test.lua`.
-- **Smoke documents** (heuristic count, not run through Deno): about 1126 of 1487 `smoke-all` documents
+- **Smoke documents** (heuristic count, not run through Deno; at v1.11.6; at Q1\'s head round 4 counted 1,614
+  `.qmd` files, 1,266 without an engine marker, by a different heuristic): about 1126 of 1487 `smoke-all` documents
   carry no engine marker (`{r}`, `{python}`, `{julia}`, `engine:`). By declared format: typst 304,
   docx 22, pptx 6, epub 2, latex 64, pdf 87, beamer 6, gfm 13, revealjs 110. Many need extensions or
   brand files.
-- **Environment recipe that works** (verified): Deno 2.9, typst 0.14.2 and a built Q1 in dev mode.
+- **Environment recipe that works** (verified; two variants, see plan 07\'s notes on the cache): Deno 2.9, typst 0.14.2 and a built Q1 in dev mode.
   `QUARTO_SHARE_PATH` works only when it points at `<root>/src/resources` (the dev configuration
   derives `<root>/src`; a first try failed reading `.../src/import_map.json`). Build fake roots
   `root-base/src` and `root-patched/src` of symlinks to every `src/*` except a copied `resources`.
   The dev build used here was a worktree at v1.11.6 minus 36 commits plus two Typst commits; its
   `src/resources/filters` differs from v1.11.6 in two files only (`leveloneanalysis.lua` and
-  `dashboard.lua`). Plan 07a reuses this recipe.
+  `dashboard.lua`). Plan 07a reuses this recipe. **Head variant** (verified 2026-11-24; the dev tree
+  above cannot test head\'s code by overlaying only `resources`): archive `src configuration
+  version.txt` of the Q1 head commit into a fake root and wire the dev tree\'s wrapper, `deno_cache` and
+  `tools` into it; the steps and environment variables are in plan 07, "What the 2026-11-24 review
+  verified".
 - **Method for every seam:** a before/after differential render in Q1 (`SOURCE_DATE_EPOCH` for docx
-  and pptx; byte-compare `.typ`, `.tex` and zips; normalize epub). Lazy shortcode filter: shortcode
+  and pptx; byte-compare `.typ`, `.tex` and zips; normalize epub). Docx and pptx also leak the absolute share
+  root: callout icons put `<root>/src/resources/formats/docx/note.png` into `pic:cNvPr descr` (verified in real Q1
+  renders and in q2 recordings), so give both roots the same path (swap directories in place) or normalize the
+  root path before comparing; a replay under a different recording name differs for the same reason. Lazy shortcode filter: shortcode
   documents in every format including a `foldcode` document. Accessor and service seams: Typst documents
   with raw HTML tables (the `juice` path), book documents and crossref documents. Mode derivation:
   `enable-crossref` set and unset, asserting `assign_crossref_numbers()` equals the old gate.
@@ -249,5 +296,4 @@ profile may read Q1\'s `single-file-book` freely because Q1 never runs q2\'s pro
 
 ## Open design questions
 
-1. **Row 10:** the default is the shared fix (it only adds a case, so it is Q1-safe); normalizing
-   `brand` to Inlines in the shim is the alternative if that is simpler. Settle at implementation.
+None. Row 10 is settled above (the shared fix).

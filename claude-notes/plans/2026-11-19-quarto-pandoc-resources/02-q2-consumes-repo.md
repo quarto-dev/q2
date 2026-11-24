@@ -1,7 +1,7 @@
 ---
 title: '02 - q2 consumes the shared repo'
 date: 2026-11-19
-date-modified: 2026-11-20
+date-modified: 2026-11-24
 description: 'Replaces q2''s vendored resources/pandoc-filters tree with a subtree of quarto-pandoc-resources, adds q2''s filter-host directory, keeps rendered output byte-identical to the plan 00 baseline, and updates the registry, lints, README, pins, the TeX template handling and the sync xtask.'
 status: draft  # Rewritten 2026-11-20 with the settled design: one subtree at resources/pandoc-resources/, filter-host, split pins, never edit the subtree, strip-and-re-add landing.
 ---
@@ -77,7 +77,13 @@ oracle (plan 04) as the identity proof.
   and the other repo-level files are not embedded, and `vendored.toml` claims them so the coverage lint
   stays quiet.
 - **q2 skips the reference copies** (`latex.template`, `latex.common`, `beamer.template`) at stage
-  time through one named constant, tested. The manifest tests change from "reference copies absent,
+  time through one named constant of file names, tested. They are four files, not three: Q1\'s
+  `formats/beamer/pandoc/` also holds a `latex.common` (verified, `git ls-tree` of the rewritten history).
+  The skip belongs where templates are staged, the `vendored.files()` loop at
+  `pandoc_target/tex_template.rs:71-76`: without it the reference copies are staged into the request
+  files silently and `latex.common` shadows pandoc\'s partial, and no test catches it (verified in a
+  scratch move, round 4). `bundle.rs::extract_latex_template` and `extract_beamer_template` extract them
+  too; they have no production caller. The manifest tests change from "reference copies absent,
   exactly 23 and 22 flat files" to "the authored and pandoc-derived files match the manifest, and
   the named reference copies are present and ignored".
 - **The manifests move to a q2-owned directory outside the subtree**, and the two `include_str!`
@@ -113,7 +119,10 @@ oracle (plan 04) as the identity proof.
   `formats/docx`, the host directory) produce the same logical path. `share_tree_entries()` sorts and then
   `dedup_by` rel_path, keeping the first collected (`share.rs:36-47`), so fix the collection order
   (repo, docx, host) and compare **case-insensitively** (`extract_share_tree` writes to a
-  case-insensitive filesystem on Windows).
+  case-insensitive filesystem on Windows). `extract_share_tree` (`bundle.rs:38-63`) uses `Dir::extract`,
+  which overwrites in call order, so its order is the reverse rule of the dedup; have it consume
+  `share_tree_entries()` instead of extracting the directories itself, so the two cannot disagree. The
+  lowercase-compare test over the four sources works as written and is empty today (verified, round 4).
 - [ ] **Subtree integrity.** A q2-owned manifest outside the subtree records the repo commit and a
   SHA-256 over the sorted (path, bytes) of the whole subtree (the same construction as
   `share_tree_version`); a hand edit fails offline, with no git needed. The sync xtask writes it.
@@ -129,8 +138,11 @@ oracle (plan 04) as the identity proof.
 
 ## The sync xtask
 
-One command, `cargo xtask pull-pandoc-resources` (extend `pull-extension-subtree` or add a sibling),
-with these modes:
+One command, `cargo xtask pull-pandoc-resources`, **a sibling of `pull-extension-subtree`, not a row in
+its `subtrees()` table**: a row would make `pull-extension-subtree` pull the repo from its remote during
+development, against the local-path workflow, and the registry lint would then demand a
+`GitTrack::Branch` upstream (`vendored_registry.rs:268-294`; read 2026-11-24). It takes `--ref` as an
+unqualified tag or `refs/tags/...` (both fetch correctly). Its modes:
 
 - **add** (`--from <path-or-url> --ref <branch-or-tag>`): `git rm` the vendored tree in one commit and
   `git subtree add --squash` in the next (verified: `git subtree add` refuses an existing prefix);
@@ -138,8 +150,12 @@ with these modes:
 - **pull**: `git subtree pull --squash` with a marker message such as `SUBTREE-DEV pull`, then rewrites the
   manifest and prints the rebuild chain to run afterward (the preview SPA, hub-mcp bundle and WASM
   embeds go stale after a pull; see AGENTS.md).
-- **re-add at the tip**: drop the tip subtree merge and re-add the subtree at the current tip, for the end
-  of development and after each rebase (see "Landing").
+- **re-add at the tip**: one mode for both the end of development and each rebase. It strips every subtree
+  commit since the merge-base (the squash commits carry `git-subtree-dir`, the merges are dropped), rebases
+  or replays the rest, and re-adds the subtree at the recorded split. Dropping only the tip merge is
+  enough when it is the sole subtree merge in the range, but any later pull (the pull-check PRs) adds
+  merges mid-branch, and a plain `git rebase` then replays the squash commit at the root and conflicts
+  on `README.md` (verified 2026-11-30). See "Landing".
 - **pull-check**: pull the repo into a throwaway branch and run the narrow tests below; it never pushes.
 
 ## Landing: how the subtree behaves during development and at the end
@@ -166,10 +182,18 @@ The strategy (epic, "Landing"):
 2. At the end, `/git-revise squash` drops the subtree commits and squashes the rest; then the xtask
    re-adds the subtree at the tip from the repo\'s public commit, and the result is checked against the
    development branch\'s last subtree tree. The squashed q2 commits need not build individually.
-3. After any later rebase onto `main`, drop the tip subtree merge, rebase, and re-add with the xtask.
+3. After any later rebase onto `main`, run the xtask\'s re-add mode: strip every subtree commit in the range,
+   rebase, and re-add at the recorded split (verified: the result equals the pre-rebase tree plus the
+   advanced files only). This is
+   the one accepted exception to the user\'s linear-history preference (ruled 2026-11-24, as in the
+   julia-engine precedent, whose subtree merge commits are reachable from `main`): `git subtree add` and
+   `pull` make a merge commit by design, and the subtree is dropped and re-added around each rebase.
 4. The q2 PR lands as a merge commit, not a squash, so the subtree trailers survive.
 
-## Scheduled pull check (after the repo is public)
+## Scheduled pull check (the staleness alarm lands before the first public push)
+
+The alarm part of this workflow (the staleness warning described after step 3; it compares q2\'s pinned Q1 commit with Q1\'s `main`, so it needs no public repo) is a gate before the first public push
+(decision 39); the pull-and-test part follows once the repo is public.
 
 A scheduled q2 workflow (alongside the release nightly at 03:00 ET and the hub-client e2e nightly at 07:00
 UTC) that watches the repo\'s `main`:
@@ -181,32 +205,65 @@ UTC) that watches the repo\'s `main`:
 3. A failure fails the workflow run; nothing is pushed or merged.
 
 It uses `rust-cache` like the existing workflows. A cold narrow build is probably 10 to 25 minutes
-(inferred); the full test-suite workflow took 32 to 49 minutes of wall time across its matrix on its last
-six runs (verified). The repo does not trigger q2 CI (no cross-repo token). Real pulls follow release tags,
-as Q1\'s do; the nightly checks `main` so a breaking change is seen before the next release.
+(inferred); the earlier figure of 32 to 49 minutes for the full test-suite workflow does not match recent
+runs (`gh run list` on 2026-11-24 shows 66 to 75 minutes between creation and last update, which includes
+queueing and re-runs, so it is not a clean wall time); re-measure from job durations before citing one.
+The workflow installs pandoc, and `pandoc_pin.rs:28-31` hard-lists two workflow files (`WORKFLOW_RELS`), so
+add the new workflow (or a shared source) there, and `tex_pin.rs:23-26` likewise if it runs the TeX goldens.
+Its test filters use the single `integration` binary (`binary(integration) & test(<module>::)`). It is
+non-gating, so it sits outside the "keep `verify` and CI in sync" rule like the release pipeline; say so in
+AGENTS.md. The wasm probe does not run in this workflow unless it is added (`build:wasm`, minutes); the
+first signal for a wasm break would then be the pull PR. The repo does not trigger q2 CI (no cross-repo token). Real pulls follow release tags,
+as Q1\'s do, from release tags `vMAJOR.MINOR.PATCH` (the per-tree `split/<release>/<tree>` tags of plan 01 are for Q1);
+the nightly checks `main` so a breaking change is seen before the next release. The nightly also warns when
+q2\'s recorded Q1 commit (`PINS.toml`) is more than a set number of Q1 commits or weeks behind Q1\'s `main`;
+that staleness alarm also covers the repo\'s own scheduled import workflow being disabled after 60 days
+without activity (plan 01). The nightly runs the classification and replay tests, because the repo\'s CI cannot
+run q2\'s profile test, so an import PR can be green in the repo and red in q2. A pull-day runbook with the
+recapture command goes into `dev-docs/`.
 
 ## Checklist
 
-- [ ] Confirm plan 01 produced the `q2-carry` stack whose tip tree matches q2\'s tree after plan 00.
+- [ ] Confirm plan 01 produced the `q2-carry` stack whose tip tree matches q2\'s tree after plan 00. The
+  seeded history alone cannot stand in: its tip is Q1 without q2\'s patches (32 filter files and 2 Typst
+  files differ, and `editorial-marks.typ` is missing; verified against round 3\'s rewritten history).
 - [ ] Add the xtask and its tests (above); use `add` to switch q2 over from the local carry.
+- [ ] Make `pandoc_pin.rs` report a missing README or inventory file as a `Violation` instead of returning
+  `Err` (`pandoc_pin.rs:27, 126-127`). Verified 2026-11-30: with the subtree added and the old directory
+  removed, `cargo xtask lint` exits 1 with the single line `reading .../resources/pandoc-filters/README.md`
+  and no violation list, masking every other lint; with a stub README the run shows 20
+  `vendored-pandoc-filters` violations (one per "Ours vs. pinned" path) and 29 `vendored-registry` ones.
+  Do the same for `vendored_pandoc_filters.rs:37-40`, which passes silently on a missing README.
 - [ ] Update the `include_dir!` paths and doc comments in `mod.rs` (lines 58-76 carry stale
   "not yet wired into a render" text; rewrite, do not copy), and `bundle.rs` where it names paths; add the
-  embed list.
+  embed list. Five of the seven `include_dir!` sites in `mod.rs` change (filters, datadir and the three
+  template trees; `FORMATS_DIR` and `FORMATS_DOCX_DIR` stay), and the filter-host directory adds an eighth.
+  In a scratch move (round 4) the failures came in this order: these paths (compile), the two manifest
+  `include_str!` paths (compile), the manifest tests once the reference copies exist (test), the silent
+  reference-copy staging above, the shim readers once the shim moves to the host directory (test), the
+  README readers, then the two lint constants and their unit tests (lint).
 - [ ] Add `crates/quarto-core/filter-host/filters/...` holding q2\'s current shim and probe, and the
   collision test.
 - [ ] Rewrite the registry entry starting from the TeX branch\'s version (five upstream paths, four
   guards, the Pandoc-pin coupling note for the 7 pdf and 6 beamer `.latex` partials), keeping the
   `tex-fixup-source` asset. The upstream becomes `quarto-dev/quarto-pandoc-resources`; the version
-  is a release tag of it; keep the Q1 commit as recorded provenance. Add entries (policy `native` or a
-  claim) for the repo-level files under the prefix that are not embedded.
+  is a release tag of it; keep the Q1 commit as recorded provenance. One asset with
+  `paths = ["resources/pandoc-resources"]` claims every repo-level file under the prefix: the registry
+  lint is directory-granular, and the one asset silenced all 29 uncovered-directory violations
+  (verified 2026-11-30), so no per-file entries are needed. The `procedure` file must exist. The
+  `subtree-split` version source is checked by `outdated` only, never by the offline lint, so the lint
+  no longer verifies the version, and the dropped `upstream.paths` list means the staleness alarm must
+  read `PINS.toml`.
 - [ ] **Where the pins live (split by fact).**
   1. The repo release q2 is at: the `git-subtree-split` trailer plus the registry version
      (`subtree-split` kind).
   2. The hash of the subtree bytes: the q2-owned manifest above, for example
      `dev-docs/pandoc-resources-pins.toml`, written by the sync xtask.
-  3. The facts the repo owns (the Q1 commit and `pandoc-targets`): `PINS.toml` in the repo (plan 01).
-     New q2 tests: `QUARTO_CLI_PIN` equals `PINS.quarto_cli_commit`, and `PANDOC_PIN` is in
-     `PINS.pandoc_targets`.
+  3. The facts the repo owns (the Q1 commit and the pandoc targets): `PINS.toml` in the repo (plan 01;
+     keys `[quarto-cli].commit` and `[pandoc].targets`). New q2 tests: `QUARTO_CLI_PIN` equals
+     `quarto-cli.commit`, and `PANDOC_PIN` is in `pandoc.targets`. The registry\'s `subtree-split` version
+     is the release tag, because a recorded split sha can match several releases when a tree did not
+     change between them.
   4. The three README readers (`pandoc_pin.rs:27`, `vendored_pandoc_filters.rs:21`,
      `pandoc_filters.rs:89-122`) and the `pandoc_shim.rs:410-415` content check move to the q2-owned
      file. The q2-only "Ours vs. pinned" list becomes the **filter-host inventory**: each file in the
@@ -217,18 +274,41 @@ as Q1\'s do; the nightly checks `main` so a breaking change is seen before the n
 - [ ] Update `.gitattributes`. Line 17 (`resources/pandoc-filters/** text eol=lf`) already covers the
   templates and manifests where they sit today (verified with `git check-attr`); the gap is the new
   paths. Add `text eol=lf` for the subtree prefix, the filter-host directory and the manifest directory,
-  and keep the old line until the directory is empty. Windows autocrlf is not covered by CI, and
-  `sha256` equality on CRLF would fail there.
+  and keep the old line until the directory is empty. These lines are required, not hygiene: in a
+  `git -c core.autocrlf=true clone` a tracked file without the attribute checks out with CRLF, and with
+  the lines `template.tex` checks out LF and its sha256 equals the manifest (verified, round 4). Test it
+  that way: clone with autocrlf on and run the integrity-manifest check.
 - [ ] Replace steps 10 and 11 of `dev-docs/pandoc-wasm-bump.md:56-65` with a pointer to the merged
   bump procedure (below).
-- [ ] Add the scheduled pull-check workflow (above) once the repo is public.
-- [ ] Update the other path references: `pandoc_filters_patch.rs:25`, `pandoc_filters.rs:96`,
-  `pandoc_shim.rs:410-415`, `typst_generic_font_families.rs:17`, `format_defaults.rs:301`,
+- [ ] Add the staleness alarm of the scheduled pull check before the first public push (Gates item 6), and the
+  rest of the workflow (above) once the repo is public.
+- [ ] Update AGENTS.md: the lint bullet naming `vendored-pandoc-filters` and `pandoc-pin-agreement`
+  (about line 661), a "never edit the subtree" rule, and the stale-embed trap (a pull changes the
+  embedded filters, so rebuild the WASM and SPA chain). A note that `vendored_pandoc_filters.rs:37-40`
+  passes silently when its README is missing, which makes it vacuous after the move (mutation-check it),
+  and that `subtree-split` version sources return `None` on shallow CI clones (`vendored_registry.rs:17,363`),
+  so the release-tag check is skipped there.
+- [ ] Every new q2 test is a module of the `integration` binary (`tests/integration/main.rs`, alphabetical;
+  `.claude/rules/integration-tests.md`); lowercase-compare the collision test, and set `.gitattributes`
+  `eol=lf` before the subtree hash test lands.
+- [ ] Update the other path references (found by `grep -rl pandoc-filters`, verified 2026-11-30, and by a
+  scratch move, round 4): `pandoc_filters_patch.rs:25`, `pandoc_filters.rs:27, 81, 96, 230` (27 resolves
+  `import("./quarto2-shim.lua")` through `FILTERS_DIR`, and 230 reads the shim source, so both must look in
+  the host directory once the shim moves), `pandoc_shim.rs:401` (the probe) and `410-415`,
+  `typst_compile.rs:967` (scans only `FILTERS_DIR` for `@preview` imports; scan the host directory too),
+  the unit tests of the two lints (`vendored_pandoc_filters.rs:96, 108, 128` and `pandoc_pin.rs:246`
+  hard-code the README path), `vendored.toml:135, 141, 199, 221` (procedure and prose),
+  `typst_generic_font_families.rs:17`, `format_defaults.rs:14, 315, 329`,
+  `crates/quarto-core/tests/integration/pandoc_transport.rs:613`, `book_numbering_pipeline.rs:183`,
+  `crates/quarto-core/src/crossref/section_number.rs:9`, `pandoc_filters/params.rs:40`,
+  `latex_template_manifest.rs:10` and `beamer_template_manifest.rs:10` (`include_str!` of the two
+  `.sha256` files), `resources/typst-packages/README.md:68`, `resources/tex-fixup-source/README.md:8`,
   `dev-docs/pandoc-wasm-bump.md:56-65`, `.claude/skills/upgrade-vendored-deps/SKILL.md:148-152`,
   and the stale comments in `params.rs` that cite `main.lua:718` and `main.lua:737-752` where the
   guard is at `main.lua:749-765` (re-check after plan 00).
-- [ ] Make `xtask vendored outdated` check the new repo\'s tags, and report when Q1 has moved past the
-  repo\'s recorded commit.
+- [ ] Make `xtask vendored outdated` check the new repo\'s `vMAJOR.MINOR.PATCH` release tags (the per-tree
+  `split/...` tags do not start with `v` and are ignored), and report when Q1 has moved past the repo\'s
+  recorded commit by more than the staleness threshold.
 - [ ] Re-verify the `@preview` Typst package agreement (`typst-packages` asset) and the pandoc pin
   across CI, dev-setup and README.
 - [ ] Gates: clippy and nextest for `quarto-core` and `xtask`; recommend the workspace run and
@@ -253,7 +333,7 @@ against both; `update-pandoc.ts` downloads pandoc\'s source archive, q2\'s steps
 
 1. Bump `PANDOC_PIN` (q2) or the `configuration` file (Q1).
 2. Run the repo\'s `scripts/regenerate-templates <version>` (plan 01).
-3. Add the version to `PINS.toml` `pandoc-targets` if it is new; run the pin check, which names the
+3. Add the version to `PINS.toml` `pandoc.targets` if it is new; run the pin check, which names the
    consumer that drifts.
 4. Commit in the repo and release; pull into q2 (the xtask rewrites the manifests) and, for Q1, pull
    the split tags.

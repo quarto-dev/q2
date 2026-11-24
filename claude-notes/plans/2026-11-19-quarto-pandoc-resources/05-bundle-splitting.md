@@ -1,7 +1,7 @@
 ---
 title: '05 - Declarative bundles: members as registry entries'
 date: 2026-11-19
-date-modified: 2026-11-20
+date-modified: 2026-11-24
 description: 'Turns the combineFilters bundles in Quarto 1''s filter list into declarative lists of named members, so a host profile can drop one member without losing its siblings. A prerequisite of the profile seam in plan 03.'
 status: draft  # Granularity, re-bundling and row 12 settled 2026-11-20; needs the spike results.
 ---
@@ -25,7 +25,16 @@ member cannot be dropped by dropping an entry. Two q2 patches depend on exactly 
   `currentFileMetadataState()`, which `file_metadata()` maintains while it walks (verified
   2026-11-20: `file_metadata()` is the single writer of `fileMetadataState`, in
   `common/filemetadata.lua`, and its position is positional). With declarative members the q2
-  profile omits `resource_refs`, and no parameter, mode or patch is needed.
+  profile omits the image member, and no parameter, mode or patch is needed. **Ruled 2026-11-30 (decision 37):
+  `resourceRefs()` is split into `resource_refs_image` and `resource_refs_raw`.** The q2 profile lists
+  `file_metadata` and `resource_refs_raw` and omits `resource_refs_image`. Dropping a single `resource_refs`
+  member, or the whole entry, was tested and is not equivalent to q2\'s patch: the same table also carries the
+  `RawInline` and `RawBlock` handlers that re-anchor raw `src` and `href` with `file.resourceDir`, which q2\'s
+  book markers supply. On a synthetic single-file-book fixture (epub) the member drop and the whole-entry drop
+  both changed that raw HTML, the split with the image member dropped matched the baseline (26 of 26, and 80 of
+  80 on the corpus), and a control with both members reproduced the double anchoring, so the fixture
+  discriminates. Nothing else needs `file_metadata()` here: the state it writes is reset after every entry
+  (`runemulation.lua:114-116`), and only `resourceRefs` reads it (verified).
 - **Book numbering (patch row 12) does not need this plan.** q2 *can* populate
   `currentFileMetadataState()` (plan 08, row 12), so the patch reverts and `book_numbering` stays as
   Q1 wrote it. It is still one of 18 members of `pre-combined-figures-theorems-etc`, which matters for
@@ -43,7 +52,7 @@ question left to the review sessions.
 
 | Bundle (line) | Members, in order |
 |---|---|
-| `init-metadata-resource-refs` (`main.lua:248`) | `file_metadata`, `resourceRefs` |
+| `init-metadata-resource-refs` (`main.lua:248`) | `file_metadata`, `resource_refs_image`, `resource_refs_raw` (the split of `resourceRefs`, decision 37) |
 | `normalize-combined-1` (`astpipeline.lua:309`) | `extract_latex_quartomarkdown_commands`, `forward_cell_subcaps`, `parse_extended_nodes`, `code_filename`, `normalize_fixup_data_uri_image_extension`, and an **anonymous** `Str` table (the `":::"` warning), which needs a name |
 | `normalize-combine-2` (`astpipeline.lua:331`; the real name, not `-combined-2`; no `traverser`) | `parse_md_in_html_rawblocks`, `parse_floatreftargets`, `parse_blockreftargets` |
 | `pre-combined-hidden` (353) | `hidden`, `content_hidden` |
@@ -55,9 +64,14 @@ question left to the review sessions.
 
 Two more bundles live outside `main.lua` and are **not** in this plan: `crossref/crossref.lua:185` and
 `quarto-init/quarto-init.lua:27`. They serve the standalone consumers, so the loader leaves them
-alone. Plural `filters=` entries (`post-ipynb`, `post-render-typst`, `layout-lightbox`, `flags`) are
-sequential sub-passes addressable only as `name-j`; decide whether they count as members (open
-question below).
+alone. There are **seven** plural `filters=` entries (verified 2026-11-24, `main.lua:296,467,523,526,554,592,663`):
+`flags`, `post-ipynb`, `post-render-typst`, `post-render-dashboard`, `post-render-latex-fixups`,
+`post-render-email` and `layout-lightbox` (this plan and plan 03 listed four). They are sequential
+sub-passes addressable only as `name-j`, and the sub-pass count is per format, because each constructor
+returns `{}` on a format mismatch (for typst `flags` has two sub-passes and `post-render-typst` three;
+for docx `flags` has two and the rest none). `post-render-latex-fixups` matters most: plan 03 depends on
+it for the `\footnote` and `\sidenote` conversion. They are atomic registry entries, not members
+(ruled 2026-11-24, below).
 
 **Semantics (verified):** `combineFilters` is keyed by node type; per key it threads `current`
 through the member functions in member order; key order across keys is `pairs` order, so unordered.
@@ -118,13 +132,18 @@ through the member functions in member order; key order across keys is `pairs` o
 
 - [ ] **Identity.** With no member dropped, the rebuilt bundles produce the same output as Q1\'s
   current bundles on the plan 04 corpus (the identity mode of the replay oracle) and the same list
-  element for element. This is the plan\'s central test.
+  element for element (name, order, `traverser`, `flags`, plural-versus-single shape, against Q1\'s default
+  list generated from Q1\'s own `main.lua` at the pin, decision 46; table identity is not assertable, see Decisions made 2026-11-30). This is the plan\'s central test.
 - [ ] **Member order and traversal.** A test with two members that handle the same node type shows
   the same interleaving before and after.
-- [ ] **Dropping a member.** Omitting `resource_refs` from `init-metadata-resource-refs` leaves
-  `file_metadata()` running and changes only the image targets; `file_metadata` state is still
-  available to later entries.
-- [ ] **Unknown, duplicate and empty members fail** with `assert(false, ...)`, never `error`.
+- [ ] **Dropping a member.** Omitting `resource_refs_image` from `init-metadata-resource-refs` leaves
+  `file_metadata()` and `resource_refs_raw` running: on a single-file-book fixture the image targets stay as
+  they are and raw HTML is still re-anchored; a control that keeps both members shows the double anchoring,
+  so the test can fail. The Q1 side: a real Q1 book with a raw `<img>` renders identically with the split in
+  place.
+- [ ] **Unknown, duplicate and empty members fail** with `assert(false, ...)`, never `error`. "Empty" means an
+  empty member list, not an empty filter table: several constructors legitimately return `{}` on a format
+  mismatch (`reveal()` outside revealjs).
 - [ ] **Locals.** The registry code adds no more than a recorded number of main-chunk locals; the
   `luac -p` bundle check passes.
 
@@ -136,22 +155,88 @@ through the member functions in member order; key order across keys is `pairs` o
 - [ ] Implement declarative bundles behind the registry, with the identity test first.
 - [ ] Verify the shim and `file_metadata()` interactions still hold with the spike\'s measurements.
 - [ ] Record the member names that plans 06 and 08 depend on.
+- [ ] Split `normalize` into named steps (ruling above), identity test first.
+- [ ] **Q1 differential (ruled 2026-11-30, decision 40).** When this plan is done, re-run the 07a-0 differential
+  (`scripts/q1-differential`: a real Q1 dev tree, before and after, typst, docx, latex, html, epub, pptx and gfm
+  plus a book), widened to revealjs, JATS and one extension, and record the result in this plan; every
+  difference is on the allow-list. About a minute per tree. It is the only check that can see construction-order
+  and key-order dependence, which the replay corpus cannot.
 
 ## Decisions
 
-- Name **every** member (uniform, and plan 06 needs them); store each bundle as an ordered name list in
+- Name **every** member (uniform, and plan 06 needs them). A bare member name is not unique:
+  `file_metadata` is a member of four bundles (`init-metadata-resource-refs`,
+  `pre-combined-figures-theorems-etc`, `finalize-combined` and `crossref-combineFilters`), so members are
+  named **`<bundle>/<member>`** in the registry, the assembly and plan 06\'s ledger (verified by reading in
+  round 2). Store each bundle as an ordered name list in
   the registry; the loader rebuilds the bundle with `combineFilters` over the chosen members **in
   original order, re-bundling consecutive members of one original bundle into one traversal** (a profile
   may drop members but not restructure bundles); give the anonymous `Str` member a name; leave the two
   standalone bundles alone. The order against plan 08 is textually safe (above).
 - The bundle definitions live in a module under `modules/`, loaded by the loader\'s explicit-path helper
   (plan 03), not in `main.lua`; the `do ... end` seam costs no locals either way.
+- **The no-profile path runs through the registry too.** With no profile, `main.lua` builds Q1\'s default
+  list from the registry and the declarative bundles, not from Q1\'s literal tables. Otherwise the identity
+  tests of plans 03 and 01 (resolved list equals Q1\'s list) compare Q1\'s tables with
+  themselves and cannot fail, and with it no literal Q1 table exists to compare table identities against, so the
+  test is against a checked-in fixture of names, order and shape, and the seam would first run in Q1 only at plan 07a. The output side stays
+  plan 07a\'s.
 - A profile may drop a member but not register a replacement for one: row 12 reverts, so no patch needs
   member replacement. Revisit only if one does.
 
+## Decisions made 2026-11-24
+
+- **Plural `filters=` entries are atomic registry entries named by the parent** (the seven above). The
+  loader hands the original entry tables to `run_as_extended_ast`, so `coalesce_filters` applies its quirk
+  by itself and the loader must not re-expand them; metadata is keyed by parent name in the registry,
+  because coalesce drops it. Plan 06\'s pruning granularity for these entries is the parent; the trace
+  still shows `name-j`. The fixture comparison of the resolved list (plan 03) covers it.
+- **`normalize` is split into ordered, named steps**, so that q2\'s profile can drop the citation and
+  license steps (the Tier 2 ruling on citation and license metadata). The single `Meta` handler
+  (`normalize/normalize.lua:30-58`) becomes an ordered list of named steps in the registry style, run with
+  the same data flow, with each step taking `(normalized, meta)` because the JATS step also reads the handler\'s
+  original `meta` (the `meta.categories` read; verified 2026-11-30). Citation and license are separate modules
+  (`common/citations.lua`, `license.lua`), so dropping them needs only the split of the `Meta` handler into
+  steps (verified in round 2: a scratch refactor into six named steps replayed byte-identical on 101
+  recordings, and dropping just the citation and license steps changed one output, the docx `custom.xml`
+  `license` property). An internal split of the author step (skip check, normalization, `labels`,
+  `biblio-config`) is needed only if the author-normalization sub-step is dropped while `labels` and
+  `biblio-config` stay, which is the undecided authors-twice question (ruling 30), so it is built with that
+  ruling, not now. Each sub-step must repeat the markdown-output skip check (`authors.lua:1037-1050`). The
+  split is Q1-safe if the default step order and data flow are kept; the proof is luaunit plus the
+  identity replay. Whether authors are normalized twice stays undecided (plan 06 ledger).
+- The other `SPLIT` rows (`astpipeline-process-tables`, `pre-table-captions`, `pre-code-annotations`,
+  `quarto_pre_figures`, `line_numbers`) are not split for now: the review found no q2 reason, and each
+  follows the user\'s Tier 2 ruling.
+
+## Decisions made 2026-11-30 (implementation details from the round-3 build)
+
+A scratch build of the whole plan on the carried tree (declarative bundles, registry, the loader of plan 03,
+six named `normalize` steps) replayed 80 of 80 recordings byte-identical natively and under pandoc.wasm, and 47
+of 47 real Quarto 1 outputs identical; the choices it had to make, each inside this plan:
+
+- **A profile names members, not parents.** Naming a bundle by its parent (`pre-combined-hidden`) is a hard error
+  ("name its members"). Parents are not registry names, so classification and the ledger count members only; a
+  parent shorthand would make that name set ambiguous.
+- **A nested bundle is one member.** `reveal()` is a nested `combineFilters` and becomes the member `reveal`.
+- **The rebuilt entry keeps the bundle\'s name** (for the trace and `_filter_name`). Chosen members must be
+  contiguous and in original order, and the loader asserts both; non-contiguous members would need two entries
+  and a naming scheme this plan does not provide.
+- **Construction order.** Q1 constructs every `filter = x()` at table-construction time in group order (init,
+  normalize, pre, post, finalize, layout, crossref), not list order; the default path constructs everything in
+  that order, including a crossref group that is gated out, and a profile constructs only the chosen entries.
+  Constructing in list order gave identical output on 80 recordings, so the corpus cannot see the difference
+  (inferred: only Q1 smoke would).
+- **Key order across `combineFilters` keys** is `pairs` order; nothing depended on it in 80 recordings and 52
+  Q1 outputs, and repeat runs were byte-identical (inferred beyond that).
+- **`quarto_ast_pipeline()` keeps its original shape**, built from the same specs
+  (`quarto_ast_pipeline_specs()` plus a materializer), because it also runs at run time
+  (`common/pandoc.lua:218`) and in the standalone `crossref/crossref.lua:162`; it ignores any profile.
+- **A duplicate name is kept through a display name.** The second "manuscript filtering" entry gets a unique
+  registry key and a `display_name`, so the emitted list keeps Q1\'s duplicate name.
+- **Shared locals.** Only `_shortcodes_filter` mattered (plan 08, row 5).
+
 ## Open design questions
 
-- **Plural `filters=` entries:** do `post-ipynb`, `post-render-typst`, `layout-lightbox` and `flags`
-  count as members (`name-j`)? `coalesce_filters` drops `traverser` and metadata for them
-  (`runemulation.lua:168-173`), which a rebuilding loader must reproduce.
-- **The SPLIT rows** need per-filter decisions that the user owns (the Tier 2 sessions).
+None. The row 9 mechanism was ruled on 2026-11-30 (decision 37): split `resourceRefs()` into an image member and a
+raw member.

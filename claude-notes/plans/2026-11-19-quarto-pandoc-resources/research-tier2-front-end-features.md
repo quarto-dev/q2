@@ -1,8 +1,8 @@
 ---
 title: 'Research: Tier-2 front-end features and where they could live'
 date: 2026-11-19
-date-modified: 2026-11-20
-description: 'Explains what "Tier 2" means in the filter-pruning work, lists the candidate features with who does each today and what happens if the filter is dropped, and records the options and questions without choosing a destination for any filter.'
+date-modified: 2026-11-24
+description: 'Explains what "Tier 2" means in the filter-pruning work, lists the candidate features with who does each today and what happens if the filter is dropped, and records the options and questions, and the rulings made so far (2026-11-24).'
 status: draft  # Candidate table checked 2026-11-20 by a reviewer; no per-filter decisions are made here.
 ---
 
@@ -52,24 +52,26 @@ wrong or doubled result), dropping the filter fixes a bug and there is no regres
 ## The candidates, checked
 
 A read-only reviewer checked each feature against the Lua source and the Rust crates and ran q2 on
-small fixtures on 2026-11-20. Evidence is marked: verified means read or run; inferred means deduced
+small fixtures on 2026-11-20; a second review corrected the `tbl-cap`, `fig-alt`, citation and license,
+`forward_cell_subcaps` and `layout-panels` rows on 2026-11-24 (run against the carried tree, v1.11.6 plus
+q2\'s patches, and a v1.11.5 Q1 dev build, not Q1\'s head). Evidence is marked: verified means read or run; inferred means deduced
 from the shape Rust hands to Lua. No keep or drop decision is made here.
 
 | Feature | Who does it today | What Q1 needs | If dropped from q2\'s list |
 |---|---|---|---|
 | Code annotations and OL to DL (`pre-code-annotations`, `-meta`) | Lua only (verified: the fixture yields `x = 1`, `y = 2` and a "Line 1/Line 2" `DefinitionList`; the Rust reader output keeps `# <1>` and the `OrderedList`) | `flags.has_code_annotations` (`main.lua:372,378`); the `-meta` pass depends on the first pass | Literal `# <1>` comments stay and the list stays a list |
-| `tbl-cap` on engine cells (`pre-table-captions`) | Lua. Rust has `crossref/codeblock_shorthand.rs` for source blocks only; the presenter passes `tbl-cap` as a cell attribute | `flags.has_table_captions` (`main.lua:363`) | Captions and labels on executed-cell tables are not attached (inferred) |
+| `tbl-cap` on engine cells (`pre-table-captions`) | Lua. Rust has `crossref/codeblock_shorthand.rs` for source blocks only; the presenter passes `tbl-cap` as a cell attribute | `flags.has_table_captions` (`main.lua:363`) | **No change on the labeled shape, which q2 already loses** (verified 2026-11-24: for `::: {#tbl-gen .cell tbl-cap='Generated table'}` around a table, Q1 typst prints the caption, while q2 typst prints none and q2 HTML renders `quarto-uncaptioned`, because Rust\'s `float-ref-target-sugar` turns the Div into a float that keeps `tbl-cap` only as an unused attribute, so the Lua gate never fires; dropping the entry changes no byte on 10 fixtures). The Lua acts only on an unlabeled cell with `tbl-cap` (docx, epub, pptx change) |
 | `tbl-colwidths` | Lua (`quarto-pre/resolvescopedelements.lua:5-9` calls `modules/tablecolwidths.lua`; the standalone filter is commented out at `main.lua:420`) | `flags.has_tables` | Column widths ignored (inferred) |
-| `fig-alt` | **Rust now** (`image-alt-normalize`, `pipeline.rs:2617`, respells alt as `fig-alt`). Late Lua consumers still read it (`quarto-post/typst.lua`, `docx.lua`, `html.lua`) | none | The survey\'s "none" is stale. Dropping a late consumer loses alt text in typst, docx and epub (inferred) |
+| `fig-alt` | **Rust now** (`image-alt-normalize`, `pipeline.rs:2617`, respells alt as `fig-alt`). Late Lua consumers still read it (`quarto-post/typst.lua`, `docx.lua`, `html.lua`) | none | The survey\'s "none" is stale. Verified 2026-11-24: dropping the late consumers loses alt text (`post-render-typst-fixups` removes `alt:` from `image(...)`; `post-render-docx-fixups` empties `docPr descr`), while dropping the `quarto_pre_figures` member changes nothing on typst or docx |
 | Line numbers | Lua (`quarto-pre/line-numbers.lua`, inside `pre-combined-figures-theorems-etc`); Rust feeds `code-line-numbers` for typst only (`typst_params.rs:65-69,113-115`) | The bundle; a param for typst | The `number-lines` class is never added (inferred) |
 | `engine_escape` | Neither in intent. **Lua is active and undoes pampa\'s decision** (below) | none (inside the pre bundle) | Doubled-brace text stays literal, matching Q-2-50 |
 | `strip-notes-from-hidden` | Lua only (Rust side inferred, no `.hidden` footnote handling found) | `flags.has_notes` | A `Note` stays inside `.hidden` Divs (inferred) |
 | list-tables | **Rust** (below) | none | No change for qmd input (verified) |
 | Raw HTML table to `Table` | Lua only (verified by fixture) | none; the entry is not flag-gated and sets `flags.has_tables` (`astpipeline.lua:165`) | Engine-produced raw HTML tables stay `RawBlock` |
-| Citation and license metadata | Lua (`normalize/normalize.lua:38-42`); Rust has no normalization (`transforms/appendix.rs:161` builds an HTML license section only) | `quarto_global_state.active_filters.normalization` (Rust sets true, `params.rs:252`) | Typst and JATS templates lose the normalized keys (inferred) |
-| `forward_cell_subcaps` | Lua; the presenter\'s status is open | none | Unknown; needs a `fig-subcap` cell through the Pandoc leg |
+| Citation and license metadata | Lua (`normalize/normalize.lua:38-42`); Rust has no normalization (`transforms/appendix.rs:161` builds an HTML license section only) | `quarto_global_state.active_filters.normalization` (Rust sets true, `params.rs:252`) | Verified 2026-11-24: typst output is byte-identical with `normalize` dropped (no consumer in `typst-template`, `latex-template` or `beamer-template`; the consumers are `quarto-post/jats.lua` and `quarto-post/book.lua`), and docx differs only in the `docProps/custom.xml` metadata dump. `normalize` is one `Meta` handler that also builds `labels`, `related_formats` and `biblio-config` (`authors.lua:207,225,1204`), so it cannot be dropped in part without a split |
+| `forward_cell_subcaps` | Lua; dead on labeled cells for the same reason as `tbl-cap` (the Div is a float before the Lua runs); figure subcaptions are Rust in the presenter (`presenter/cell.rs:2723`), table subcaptions are not | none | Verified 2026-11-24: no output change on 22 recordings, and q2 reports `@tbl-two-1` unresolved where Q1 resolves it |
 | `code_filename` | Lua; Rust `code_block_generate.rs` also reads `filename` | none | The `DecoratedCodeBlock` wrapper goes away; only latex, html and markdown renderers use the filename (`customnodes/decoratedcodeblock.lua:59-170`) |
-| `layout-panels`, `columns-preprocess` | Lua (inferred); Rust has `html-columns`, excluded from Pandoc (`pipeline.rs:3176`) | none | Not tested |
+| `layout-panels`, `columns-preprocess` | Lua; Rust has `html-columns`, excluded from Pandoc (`pipeline.rs:3176`). Verified 2026-11-24: `layout-ncol=2` and `.column-margin` documents change in typst and docx when `layout-panels` is dropped, and Q1 and q2 typst agree; q2 HTML emits `data-layout-ncol` only, with no panel grid | none | The panel grid is lost in typst, docx and epub |
 
 Entries the survey called inert in Tier 1 (about 18 in the pre group, plus tail entries) mostly
 depend on gate parameters q2 never sets. Four tail entries would switch on silently if Rust ever set
@@ -105,12 +107,27 @@ alone, because Rust adds the `code-with-copy` class and the Lua class test requi
    two-host contract and a split assembly.
 4. Drop it deliberately (feature not supported in q2).
 
+**A caveat found 2026-11-24.** Option 1 carries a feature only if the Lua is reachable. For `tbl-cap` and `forward_cell_subcaps` on labeled cells it is not, so the regression (in HTML as well) exists today and only a Rust change fixes it. The survey\'s `q2_rust` column is unreliable for `F` rows (5 of 28 decision rows wrong or stale, 26 percent of the settled ones), because it never looked in `crates/pampa` or the presenter; it is usable as an inventory.
+
 **The principle (confirmed 2026-11-20).** The format-agnostic candidates (code annotations, `tbl-cap`,
 `tbl-colwidths`, line numbers, `forward_cell_subcaps`, `strip-notes-from-hidden`, citation and license
 metadata) are missing q2 features; option 1 carries them until option 2 or 4. The writer-side ones
 (raw HTML table conversion, `code_filename`, the late `fig-alt` consumers, the non-HTML layout panels)
 stay in pandoc until a writer replaces them. Which individual filters go where is for the user\'s
 separate sessions.
+
+## Rulings so far (2026-11-24)
+
+Made by the user after the 2026-11-24 review; every other candidate is still open.
+
+- `engine_escape`: side `rust`; q2\'s profile drops the member (Q-2-50 is the contract and q2\'s HTML already
+  follows it). Cost: documents that rely on Q1\'s doubled-brace escape show doubled braces in typst and docx,
+  with a warning.
+- Citation and license metadata: dropped on the pandoc leg once `normalize` is split into named steps
+  (plan 05). Authors normalized twice stays undecided.
+- Para image handler: kept (side `lua`), with the `image_alt_encode.rs` workaround.
+- `finalize-bookCleanup`: kept (side `rust-relies-on-lua`); Rust emits an empty `Para` that it strips.
+- The `.hidden` footnote: parked with the `strip-notes-from-hidden` ruling.
 
 ## Questions for the review session
 
