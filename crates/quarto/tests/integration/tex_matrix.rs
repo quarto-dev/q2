@@ -12,8 +12,11 @@
 //! Every test that needs a tool passes through a gate: it skips with a visible reason when the
 //! tool is missing, and fails when `QUARTO_REQUIRE_TEX=1` (plan 6.1's rule). The tests that
 //! change the TeX tree (they remove or install packages) live in the `tex_mutates_tree` module
-//! so nextest runs them alone (`.config/nextest.toml`); they run only in CI or when
-//! `QUARTO_TEX_ALLOW_MUTATION=1`, because the protocol forbids changing a developer's TinyTeX.
+//! so nextest runs them alone (`.config/nextest.toml`). They run only inside a disposable copy
+//! of a TeX tree that passes the fail-closed gate of `quarto_test::tex_sandbox`
+//! (`cargo xtask tex-sandbox -- -E 'test(/tex_mutates_tree::/)'`, or CI's copy step), because
+//! the protocol forbids changing a developer's TinyTeX. `QUARTO_REQUIRE_TEX`, `CI` and
+//! `QUARTO_TEX_ALLOW_MUTATION` are not permission to mutate a tree.
 //!
 //! Rows of the matrix that earlier plans already test are named in the table in
 //! `claude-notes/plans/2026-11-18-tex-output-epic/07.4-end-to-end-fixture-matrix.md`.
@@ -699,34 +702,39 @@ fn rows_owned_by_earlier_plans_still_have_their_tests() {
 }
 
 /// Tests that change the TeX tree: they remove or install packages, so nextest runs each one
-/// alone (module name `tex_mutates_tree`, `.config/nextest.toml`). They run in CI, whose tree
-/// is a fresh install that the cache never stores back, and when `QUARTO_TEX_ALLOW_MUTATION=1`;
-/// the protocol forbids changing a developer's TinyTeX, so otherwise they skip.
+/// alone (module name `tex_mutates_tree`, `.config/nextest.toml`). Each runs only inside a
+/// disposable copy that passes the gate of `quarto_test::tex_sandbox`, and spawns `q2` through
+/// the sandbox's cleared environment, so neither the install nor any `PATH` lookup can reach a
+/// developer's own TinyTeX. Without a sandbox they skip, or fail under
+/// `QUARTO_REQUIRE_SANDBOX=1`.
 mod tex_mutates_tree {
     use super::*;
+    use quarto_test::tex_sandbox::{self, Sandbox};
 
-    fn allowed() -> bool {
-        let ok = std::env::var("QUARTO_TEX_ALLOW_MUTATION").is_ok_and(|v| v == "1")
-            || std::env::var("CI").is_ok_and(|v| !v.is_empty());
-        if !ok {
-            eprintln!("skipped: set QUARTO_TEX_ALLOW_MUTATION=1 to let a test change the TeX tree");
-        }
-        ok
+    /// Render `doc` of fixture `topic` to PDF through `q2` in the sandbox's environment; assert
+    /// it succeeds and return the directory and the PDF text.
+    fn build_in_sandbox(sb: &Sandbox, topic: &str, doc: &str) -> (TempDir, PathBuf, String) {
+        let (tmp, dir) = fixture(topic);
+        let out = sb
+            .command(Q2_BIN)
+            .current_dir(&dir)
+            .args(["render", doc, "--to", "pdf"])
+            .output()
+            .expect("spawn q2");
+        assert!(out.status.success(), "{topic}/{doc}: {}", text(&out));
+        let t = pdf_text(&dir.join(Path::new(doc).with_extension("pdf")));
+        (tmp, dir, t)
     }
 
     /// A missing LaTeX package (`fontawesome`) is installed on demand and the build succeeds.
     #[test]
     fn a_missing_font_package_is_installed_and_the_document_builds() {
-        let Some(engine_dir) = engine() else { return };
-        if !allowed()
-            || !tool_available(
-                tool_runs(engine_dir.as_deref(), "tlmgr", &["--version"]),
-                "`tlmgr`",
-            )
-        {
+        let Some(sb) =
+            tex_sandbox::gate("a_missing_font_package_is_installed_and_the_document_builds")
+        else {
             return;
-        }
-        let (_tmp, dir, _t) = build_fixture("fonts", "missing-font.qmd", engine_dir.as_deref());
+        };
+        let (_tmp, dir, _t) = build_in_sandbox(&sb, "fonts", "missing-font.qmd");
         assert!(has(&dir, "missing-font.pdf"));
     }
 
@@ -734,12 +742,12 @@ mod tex_mutates_tree {
     /// and the document builds with an index and a bibliography.
     #[test]
     fn the_auto_install_recovery_fixture_builds_after_packages_are_removed() {
-        let Some(engine_dir) = engine() else { return };
-        let have = |b: &str, a: &[&str]| tool_runs(engine_dir.as_deref(), b, a);
-        if !allowed() || !tool_available(have("tlmgr", &["--version"]), "`tlmgr`") {
+        let Some(sb) = tex_sandbox::gate(
+            "the_auto_install_recovery_fixture_builds_after_packages_are_removed",
+        ) else {
             return;
-        }
-        let (_tmp, dir, t) = build_fixture("auto-install", "all.qmd", engine_dir.as_deref());
+        };
+        let (_tmp, dir, t) = build_in_sandbox(&sb, "auto-install", "all.qmd");
         assert!(has(&dir, "all.pdf"));
         assert_contains_all(&t, &["Bibliography Testing"], "all");
     }
@@ -748,25 +756,21 @@ mod tex_mutates_tree {
     /// is installed on demand (`texindy` is in the `xindy` package, which the CI tree lacks).
     #[test]
     fn a_custom_index_command_is_installed_and_builds() {
-        let Some(engine_dir) = engine() else { return };
-        let have = |b: &str, a: &[&str]| tool_runs(engine_dir.as_deref(), b, a);
-        if !allowed() || !tool_available(have("tlmgr", &["--version"]), "`tlmgr`") {
+        let Some(sb) = tex_sandbox::gate("a_custom_index_command_is_installed_and_builds") else {
             return;
-        }
-        let (_tmp, _dir, t) =
-            build_fixture("index", "make-index-custom.qmd", engine_dir.as_deref());
+        };
+        let (_tmp, _dir, t) = build_in_sandbox(&sb, "index", "make-index-custom.qmd");
         assert_contains_all(&t, &["Bibliography", "Latin"], "make-index-custom");
     }
 
     /// The babel fixture: the `french` language and its hyphenation file come on demand.
     #[test]
     fn the_babel_fixture_installs_its_language_and_builds() {
-        let Some(engine_dir) = engine() else { return };
-        let have = |b: &str, a: &[&str]| tool_runs(engine_dir.as_deref(), b, a);
-        if !allowed() || !tool_available(have("tlmgr", &["--version"]), "`tlmgr`") {
+        let Some(sb) = tex_sandbox::gate("the_babel_fixture_installs_its_language_and_builds")
+        else {
             return;
-        }
-        let (_tmp, dir, _t) = build_fixture("babel", "babel.qmd", engine_dir.as_deref());
+        };
+        let (_tmp, dir, _t) = build_in_sandbox(&sb, "babel", "babel.qmd");
         assert!(has(&dir, "babel.pdf"));
     }
 }
