@@ -10,6 +10,7 @@ to this epic\'s decisions [below](#what-became-of-d1-to-d36); that file stays as
 **Branch:** the integration line is `feature/git-epochs` (worktree `workspace-6`). Every plan lands there by rebase and
 fast-forward. Nothing is pushed until the whole epic is done and Gordon says so, except the temporary Windows tooling
 branch (see [Windows runs](#windows-runs)).
+**Overview:** [git epochs overview for contributors](../designs/git-epochs-overview.md) is the short orientation.
 **Plans:** the directory [git-epochs/](git-epochs/) holds one file per plan, GE-1 to GE-19 and GE-16a, listed
 [below](#plans-and-dependencies).
 **Origin:** a review of the 2026-11-17 plan with two independent review agents, then a long design conversation with

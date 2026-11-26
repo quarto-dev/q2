@@ -1,7 +1,45 @@
-# Quarto Hub for VS Code (prototype)
+# Quarto Hub for VS Code (experimental)
 
 Opens a Quarto Hub file as a live-synced VS Code buffer and shows the cursors
-of people editing it in the web app.
+of people editing it in the web app. The extension can also join a shared
+project, follow git branch switches, and publish a folder as a new project.
+It is experimental: commands and behavior can change between releases.
+
+## Requirements
+
+- `git` on your `PATH`, for clone mode and for sharing a git clone.
+- `q2` on your `PATH` (or the `quartoHub.q2Path` setting), to join with a share
+  ticket. Other joins do not need it.
+
+## Terms
+
+- **Owner**: the peer that decides which version of each file the project
+  shows: a `q2 preview --git track` hub, or the folder that shared the project.
+- **Follower**: a peer with no checkout of its own that shows the owner's
+  version: browsers, mirror folders, and editor-only folders.
+- **Clone peer**: this extension attached to your own git clone. It keeps its
+  own checkout and version and never decides the owner's version.
+- **Version**: the content of a file at a given git state. People on the same
+  version edit one live document; people on different versions never merge.
+
+These terms replace older names for the same roles.
+
+## Modes
+
+A folder has one mode, written to `.quarto-hub/project.json` when you join or
+attach. Folders created before modes existed are mirrors. To change a folder's
+mode, join again.
+
+| Mode | Where | Follows | Who writes the files |
+|---|---|---|---|
+| **Mirror** | A new folder the extension creates from a project | The owner's version | The extension |
+| **Editor only** | The directory a preview is already serving | The owner's version | The preview |
+| **Clone** | Your own git clone, attached to the project | Your own checkout | The extension |
+
+Git-aware behavior is described in
+[Sharing a git project](https://github.com/quarto-dev/q2/blob/main/docs/guides/projects/sharing-git-projects.qmd).
+
+## Commands
 
 - **Quarto Hub: Connect to Document** — paste the file's Automerge document
   id (with or without the `automerge:` prefix). A `quartohub://` buffer opens;
@@ -16,6 +54,16 @@ of people editing it in the web app.
   deletes, including ones made while VS Code was closed, are pushed back on
   the next start as proper merges, using the Automerge history kept in the
   folder's `.quarto-hub/` directory (never synced; add it to your own gitignore).
+- **Quarto Hub: Attach Folder to Project** — bind the open folder, which must be
+  a git clone of the shared repository, as a clone peer. The extension checks the
+  repository's identity first and offers a mirror if the check fails.
+- **Quarto Hub: Rebind Folder to Project** — point an already bound folder at a
+  new session or project. Every `q2 preview` run is a new project, so a folder
+  bound to an earlier run needs this. A confirm comes first, because it resets
+  the folder's `.quarto-hub/` directory.
+- **Quarto Hub: Detached Files** — in clone mode, list the files whose checked-out
+  version differs from the shared one, so their edits no longer reach the project.
+  The status bar item opens the same list.
 - **Quarto Hub: Share this folder** — publish the open folder as a new project
   that browsers, mirrors, and other clones can join. You choose the sync server
   (default `wss://sync.automerge.org`; any `ws://` or `wss://` URL works, and the
@@ -62,6 +110,22 @@ of people editing it in the web app.
   `settings.json` cannot set it. On Windows use `q2.exe`; a `q2.cmd` also works.
 - Setting `quartoHub.userName` — the label shown next to your cursor.
 
+## Known gaps
+
+- Extension builds older than this feature can overwrite your working tree when
+  the project owner switches versions, and older web clients ignore a switch.
+  Update every client before you rely on git-aware sharing.
+- Editor-only mode pauses while git works, and edits typed during that pause can
+  be set aside (the extension says so once per git operation).
+- Files rewritten without a new commit (`git stash pop`, `git restore`) still
+  look like edits.
+- Under a colocated jj repository, the extension pauses for jj but does not
+  re-attach files after a switch; non-colocated jj is not followed.
+- Nested repositories and submodules are not followed.
+- Running a preview and the extension in a mode other than editor-only on the
+  same directory syncs the files twice. The preview warns at startup.
+- Ownership cannot be transferred, and the public server's retention is unknown.
+
 Create Folder from Project and Attach Folder use `wss://sync.automerge.org` unless a share
 link names another server; Share this folder accepts any `ws://` or `wss://` server; Join
 Session uses the server of what you paste. There is no authentication.
@@ -69,11 +133,11 @@ Session uses the server of what you paste. There is no authentication.
 ### Tickets
 
 A ticket makes the extension start `q2 preview --join <ticket> --host 127.0.0.1 --port N
---no-browser --exit-on-stdin-close` as a local proxy to the host's session (the extension has
+--no-browser --exit-on-stdin-close` as a local proxy to the owner's session (the extension has
 no iroh of its own), and sync through `ws://127.0.0.1:N/ws`. The ticket is held in memory
 only: it is never written to `project.json` or to the Quarto Hub output channel. It is
 visible, though, in the process argument list to other users of the same machine; treat a
-ticket as a credential for that session. The proxy exits when the extension host does. The
+ticket as a credential for that session. The proxy exits when VS Code does. The
 proxy's port changes every run, so a folder bound through a ticket is stale after a restart:
 the next open reports the project as unavailable and offers to rebind.
 The buffer's dirty indicator is cosmetic — saving is a no-op because edits

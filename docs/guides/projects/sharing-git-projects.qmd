@@ -1,0 +1,176 @@
+---
+title: "Sharing a git project"
+description: "Keep a shared preview or VS Code session correct when someone switches branches, pulls, rebases, or resets. Experimental."
+---
+
+::: {.callout-warning}
+## Experimental
+
+Git-aware sharing is experimental. The flag, the notices, and the VS Code
+extension can change between releases.
+:::
+
+When several people edit a project that lives in a git repository, a branch
+switch in the shared directory is the hard case. Git rewrites files under the
+editors' hands, and a naive sync layer treats that rewrite as an edit, or merges
+collaborators' typing into text that git just replaced. With git-aware sharing,
+Quarto handles each rewrite as a switch of versions instead. People on the same
+version edit together, and people on different versions never merge.
+
+This page covers the owner's `--git track` flag, what collaborators see, how the
+pieces work together, and the gaps you should know about. For general sharing,
+see [Sharing](preview.qmd#sharing) in the preview guide.
+
+## Turn it on
+
+Start the preview with `--git track` in the project's git repository:
+
+```bash
+q2 preview --share --git track --ui editor --allow-edit
+```
+
+`--git` takes `track` or `ignore`, and a value is required. The default is
+`ignore`, which behaves as before this feature existed. With `track`, this
+preview owns the project's version pointer (see
+[Who sees what](#who-sees-what)).
+
+`--git` conflicts with `--join`, `--static`, and `--hub-url`, because a preview
+that follows someone else's session, serves static output, or mirrors a server
+has no checkout of its own to track.
+
+Without a project directory, `--git track` has no effect, and the preview says so
+and runs as if you had passed `ignore`.
+
+## What changes for you and your collaborators
+
+With `--git track` on, git operations in the shared directory behave like this:
+
+- **A commit disturbs nobody.** Git does not rewrite the files, so everyone
+  keeps editing the same live documents.
+- **A checkout, pull, rebase, or reset starts a new version.** Quarto handles the
+  rewritten files as a switch of versions, not as edits. Collaborators see the
+  notice that the file was replaced because the project owner's checked-out
+  version changed, and the editor shows the owner's new version.
+- **Edits typed during the switch stay with the previous version.** The editor
+  reports how many of your recent edits stayed with the previous version, and
+  the previous version still holds them.
+- **Sync pauses while git is working.** An editor shows "Paused for git: edits to
+  files the project owner rewrites may be set aside" until the operation ends.
+  Git's own lock files and state markers tell Quarto when that is.
+- **Switching back returns everyone to the earlier version.** Each version's
+  live document is kept, including edits nobody committed.
+
+Colocated jj repositories (a `.jj` directory next to `.git`) get the pause but not
+arrival: after a switch, files take the fallback path described under
+[Known gaps](#known-gaps).
+
+A non-colocated jj repository has no `.git` directory, so git reports that the
+directory is not a repository. Quarto then turns git-aware sharing off, logs one
+line, and syncs as if you had passed `--git ignore`. Your edits still sync, but
+a version switch looks like edits. To get the pause, colocate the repository
+(`jj git colocation enable`).
+
+## How it works
+
+Each version of a file is its own live document. Two people on the same version
+of `index.qmd` edit one document together. Two people on different branches edit
+different documents, so their work never merges.
+
+A commit moves a document forward: the document stays, and Quarto records that it
+now stands for the committed version. Nobody has to re-attach, which is why a
+commit disturbs nobody.
+
+A checkout, pull, rebase, or reset changes what a file contains without a commit
+that Quarto saw. Quarto starts a new version, finds or creates the document for
+it, and points the people following the owner at it. When you switch back,
+Quarto finds the earlier document and everyone returns to it, with any edits that
+were never committed.
+
+## Who sees what
+
+Three kinds of peer take part:
+
+| Peer | Where it runs | Has its own checkout? | What it shows |
+|---|---|---|---|
+| **Owner** | The `--git track` preview, or the folder that shared the project | Yes, and it writes the pointer | Its own checked-out version |
+| **Follower** | Browsers, mirror folders, and editor-only folders | No | The owner's version |
+| **Clone peer** | The VS Code extension attached to your own clone | Yes, and it never writes the pointer | The version it has checked out |
+
+The owner decides which version followers see. A browser collaborator therefore
+cannot browse a different branch; only a clone peer can. Other pages and
+help text may still call the owner the "host".
+
+## A worked example
+
+The owner runs the preview on `main`. Two browsers follow it, and a clone peer in
+VS Code sits on `main` too.
+
+1. The owner runs `git switch feature` in the project directory.
+2. Both browsers show the notice that the owner's version changed, then show the
+   `feature` text. An edit one collaborator typed a moment before the switch stays with
+   the `main` version, and the editor shows a count of it.
+3. A clone peer that has `feature` checked out joins the owner's new document.
+   A clone peer still on `main` keeps its own document, and its disk does not
+   change.
+4. The owner runs `git switch main`. Everyone who followed returns to the earlier
+   documents, including edits that were never committed.
+
+The VS Code extension's demo (`npm run demo -w quarto-hub-vscode`) plays this
+story with a real hub, two browsers, and an extension window.
+
+## The VS Code extension (experimental)
+
+The extension in `vscode-sync-experiment/` puts a folder in one of three modes:
+
+- **Mirror**: a new folder the extension creates from a project. It follows the
+  owner's version and writes the files itself.
+- **Editor only**: the directory a preview is already serving. It follows the
+  owner's version, writes nothing (the hub does), and pauses while git works.
+- **Clone**: your own git clone, attached to the project. It follows its own
+  checkout and never writes the pointer.
+
+**Join Session** works out which of these apply to what you paste (a share
+ticket, a hub URL, or a share link) and offers them. **Share this folder**
+publishes the open folder as a new project that browsers and other folders can
+join. The extension's
+[README](https://github.com/quarto-dev/q2/blob/main/vscode-sync-experiment/README.md)
+describes every command and setting.
+
+::: {.callout-important}
+## The public sync server cannot unpublish
+
+Anyone with the link can read and edit the project, and nothing deletes it
+afterward. Use a server you control for anything private.
+:::
+
+Extension builds older than this feature can overwrite a working tree when the
+owner switches versions, and older web clients ignore a switch. Update both
+before you rely on `--git track`.
+
+## Known gaps {#known-gaps}
+
+These gaps are accepted for this release:
+
+- **A hub restart forgets what it had in memory.** The registry of earlier
+  versions survives in the project, but the hub decides again from the files on
+  disk, so anything still pending at the restart is lost.
+- **A stale version while the owner is offline.** Followers keep showing the
+  owner's last version until the owner returns.
+- **Two versions after `git add -p`.** Staging part of a file can leave two
+  versions of it.
+- **Some operations still look like edits.** `git stash pop` and `git restore`
+  rewrite files without moving HEAD, so Quarto treats them as edits.
+- **`jj edit` onto another commit under colocated jj** changes the working tree
+  with no trigger, and Quarto does not notice.
+- **Arrival is not supported under colocated jj.** Files take the fallback path.
+- **Non-colocated jj repositories are not followed.** Git-aware sharing is off
+  for them.
+- **Nested repositories and submodules** are not followed.
+- **Two sync agents on one directory** (for example, a preview and an extension
+  that both write the files) sync the same files twice. Use editor-only mode for
+  VS Code on a preview's directory.
+- **Peers stay split after a reset.** After one peer runs `git reset --hard` or
+  `git stash`, other peers on that version stay in documents that no longer
+  match.
+- **Mirror folders of older builds** can leave deleted files on disk.
+- **Retention on the public server is unknown.** Treat it as short-lived.

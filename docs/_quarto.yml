@@ -58,6 +58,7 @@ website:
             - guides/projects/quarto-version.qmd
             - guides/projects/book.qmd
             - guides/projects/preview.qmd
+            - guides/projects/sharing-git-projects.qmd
             - guides/projects/render-options.qmd
             - guides/projects/dry-run.qmd
             - guides/projects/paths.qmd

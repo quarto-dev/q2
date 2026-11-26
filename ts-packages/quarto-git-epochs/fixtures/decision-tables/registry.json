@@ -258,6 +258,35 @@
     }
   },
   {
+    "id": "move-forward-onto-the-same-blob-keeps-the-entry",
+    "op": "moveForward",
+    "entries": [
+      {
+        "path": "a.qmd",
+        "blob": "b1",
+        "doc": "docA",
+        "gen": 2
+      }
+    ],
+    "retired": [],
+    "args": {
+      "path": "a.qmd",
+      "oldBlob": "b1",
+      "newBlob": "b1",
+      "doc": "docA"
+    },
+    "expected": {
+      "entries": [
+        {
+          "path": "a.qmd",
+          "blob": "b1",
+          "doc": "docA",
+          "gen": 2
+        }
+      ]
+    }
+  },
+  {
     "id": "move-forward-absent-old-entry-gets-max-plus-one",
     "op": "moveForward",
     "entries": [

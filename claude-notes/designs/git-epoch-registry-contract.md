@@ -4,6 +4,7 @@ date: 2026-11-18
 description: 'Normative contract for the git-epochs sidecar registry, the version 4 index keys, the arrival and startup decision tables, the status route, the event vocabulary, the swap events, and the module map that the Rust crate and the TypeScript package both build.'
 ---
 
+**Orientation:** read the [overview](git-epochs-overview.md) first.
 **Status:** normative. The Rust crate `quarto-git-epochs` (GE-2), the TypeScript package
 `@quarto/quarto-git-epochs` (GE-5), the hub (GE-3, GE-4), the swap module (GE-6), and the extension (GE-8 to GE-12)
 all follow this file. The epic is [git epochs](../plans/2026-11-18-git-epochs-epic.md); decision ids (G6, G7, ...)

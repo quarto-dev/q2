@@ -244,6 +244,23 @@ fn move_forward_is_a_single_automerge_change() {
     );
 }
 
+/// GE-18 review finding 1: a "move forward" from a blob onto itself (a file git did not change, swept into a
+/// commit batch because its disk differed from the synced text) must keep its entry. Put(newKey) then
+/// Delete(oldKey) is Put(k) then Delete(k) when the keys are equal, and the entry vanishes.
+#[test]
+fn move_forward_onto_the_same_blob_keeps_the_entry() {
+    let mut d = build(&[entry("a", "b1", "d", 2)], &[]);
+    doc::move_forward(&mut d, "a", "b1", "b1", "d");
+    assert_eq!(doc::view_of(&d).entries, vec![entry("a", "b1", "d", 2)]);
+
+    let view = doc::view_of(&build(&[entry("a", "b1", "d", 2)], &[]));
+    let ops = plan_move_forward(&view, "a", "b1", "b1", "d");
+    assert!(
+        !ops.iter().any(|o| matches!(o, RegistryOp::Delete { .. })),
+        "a same-blob move must not delete: {ops:?}"
+    );
+}
+
 #[test]
 fn retire_never_removes_and_canonical_then_skips() {
     let mut d = build(&[entry("a", "b", "d", 0)], &[]);

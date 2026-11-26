@@ -1097,6 +1097,34 @@ async fn the_status_accessor_reports_gate_state_and_keeps_twenty_decisions() {
     assert!(st.decisions.iter().all(|d| d.kind == "moved-forward"));
 }
 
+/// GE-18 review finding 1: committing `b.qmd` while `a.qmd` carries an unsynced disk edit makes `a.qmd` a
+/// candidate in a commit-verdict batch. Its blob did not change, so the registry must keep its entry.
+#[tokio::test]
+async fn committing_one_file_keeps_the_registry_entry_of_an_unsynced_dirty_file() {
+    let rig = two_files(DiskWritePolicy::WriteBack).await;
+    let a_blob = rig.blob_of("HEAD", "a.qmd");
+    assert_eq!(rig.entry_for("a.qmd", &a_blob).len(), 1);
+
+    rig.write("b.qmd", "# B\n\nedited b\n");
+    rig.ctx.sync_all().await;
+    rig.write("a.qmd", "# A\n\nunsynced edit\n");
+    rig.git(&["add", "b.qmd"]);
+    rig.git(&["commit", "-qm", "edit b"]);
+    rig.settle().await;
+
+    let st = rig.ctx.git_status();
+    assert!(
+        st.decisions.iter().any(|d| d.kind == "moved-forward"),
+        "expected a commit decision: {:?}",
+        st.decisions
+    );
+    assert_eq!(
+        rig.entry_for("a.qmd", &a_blob).len(),
+        1,
+        "a.qmd did not move, so its registry entry must survive"
+    );
+}
+
 #[tokio::test]
 async fn a_held_decision_stays_pending_for_tests_to_inspect() {
     let rig = two_files(DiskWritePolicy::WriteBack).await;

@@ -88,6 +88,8 @@ export function moveForward(
   d: A.Doc<Sidecar>,
   a: { path: string; oldBlob: string; newBlob: string; doc: string },
 ): A.Doc<Sidecar> {
+  // Nothing moves when the blob did not change; put then delete of one key would remove the entry.
+  if (a.oldBlob === a.newBlob) return d;
   const oldKey = registryKey(a.path, a.oldBlob, a.doc);
   const newKey = registryKey(a.path, a.newBlob, a.doc);
   const has = Object.prototype.hasOwnProperty.call(d.entries, oldKey);

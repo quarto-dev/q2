@@ -130,7 +130,7 @@ pub fn plan_register(v: &RegistryView, e: &Entry) -> Vec<RegistryOp> {
 }
 
 /// One change: add `(path, newBlob, doc)` with the doc's generation and remove the old key (G8). When the doc
-/// has no entry under the old blob (a step 5 fallback doc), the new entry gets `max + 1`.
+/// has no entry under the old blob (a step 5 fallback doc), the new entry gets `max + 1`. Equal blobs plan nothing.
 pub fn plan_move_forward(
     v: &RegistryView,
     path: &str,
@@ -138,6 +138,11 @@ pub fn plan_move_forward(
     new_blob: &str,
     doc: &str,
 ) -> Vec<RegistryOp> {
+    // Nothing moves when the blob did not change (a file swept into a commit batch only because its disk differed
+    // from the synced text). Without this, Put(k) then Delete(k) would remove the entry.
+    if old_blob == new_blob {
+        return vec![];
+    }
     let old_key = format!("{path}{NUL}{old_blob}{NUL}{doc}");
     let new_key = format!("{path}{NUL}{new_blob}{NUL}{doc}");
     match has_entry(v, &old_key) {
