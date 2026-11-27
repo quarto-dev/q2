@@ -72,9 +72,8 @@ Verified 2026-11-27 on Windows: `Rscript`, `jupyter`, `julia`, `node` and
   reuse it and never spawn. Concurrent first calls (project renders run
   documents on a rayon pool) may each probe before the first verdict is
   stored; that is accepted because the probe is idempotent. No per-key
-  initialization lock. A success always wins: it replaces a timeout an older
-  in-flight probe stored, and a timeout cannot overwrite a stored success. A
-  fast failure is not cached (see the follow-up below).
+  initialization lock. The first verdict stored wins. A fast failure is not
+  cached (see the follow-up below).
 - `JupyterEngine::is_available` switches to the helper; its private
   `probe_jupyter`, `probe_jupyter_cached` and `JUPYTER_PROBE_CACHE` are
   removed. The verdict is unchanged (exit 0 means available, spawn failure
@@ -503,6 +502,8 @@ the probe, knitr only checked the path, so execution picked up the repair.
 - [x] Tests: `binary_runs_reprobes_after_a_failure` (a failing stub
   rewritten to exit 0 is reported available on the next call),
   `binary_runs_caches_a_timeout` (after a timeout the hung stub is replaced
-  by a working one, and the next check still returns the cached timeout),
-  `store_lets_a_success_replace_a_timeout` (probes finishing out of order
-  during a repair: a late success replaces a cached timeout).
+  by a working one, and the next check still returns the cached timeout).
+- [x] Concurrent probes of one key keep the first verdict stored. A rule
+  letting a late success replace a cached timeout was dropped: it only
+  helped when a hung shim was repaired while its own probe was still
+  running, and a repaired hung runtime needs a restart regardless.
