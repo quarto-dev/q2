@@ -496,9 +496,8 @@ export const DOM_ASSERTIONS_PENDING_PARITY: ReadonlyMap<string, string> = new Ma
   // Layout panels are not built in q2-preview: `layout-panel` is in
   // `Q2_PREVIEW_TRANSFORM_EXCLUDED` because it needs the Div shapes
   // `crossref-render` leaves, and that transform does not run here. The
-  // preview shows a panel's cells stacked. Owned by the DOM parity epic
-  // until the gap has a strand of its own.
-  ['layout/panels.qmd', 'bd-j3764r9a'],
+  // preview shows a panel's cells stacked.
+  ['layout/panels.qmd', 'bd-vu6g0qb7'],
 ]);
 
 export function discoverSmokeAllTests(): DiscoveredTest[] {
