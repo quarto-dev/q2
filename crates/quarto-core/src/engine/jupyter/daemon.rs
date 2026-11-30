@@ -68,6 +68,35 @@ use super::session::{KernelSession, SessionKey};
 /// a port it was handed (see [`JupyterDaemon::start_kernel`]).
 const KERNEL_START_ATTEMPTS: usize = 3;
 
+/// How long a kernel that is still running may take to accept the shell
+/// connection. zeromq gives up on a connect after its fixed 30s
+/// (`zeromq::DEFAULT_CONNECT_TIMEOUT`, which runtimelib doesn't let us
+/// set), but a running kernel that hasn't bound its ports yet is just
+/// slow, not broken: a loaded CI runner or a cold environment can take
+/// longer than that to import ipykernel (bd-v0ddo4o4). So the connect is
+/// tried again while the kernel lives, up to this long in all. A kernel
+/// that exits is still reported at once.
+const KERNEL_CONNECT_BUDGET: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// Whether a failed shell connect should be tried again: only zeromq's
+/// connect timeout, and only while the budget lasts. Any other error is
+/// final.
+fn retry_shell_connect(
+    error: &runtimelib::RuntimeError,
+    elapsed: std::time::Duration,
+    budget: std::time::Duration,
+) -> bool {
+    is_connect_timeout(error) && elapsed < budget
+}
+
+/// Whether `error` is zeromq giving up on a connect that never completed.
+fn is_connect_timeout(error: &runtimelib::RuntimeError) -> bool {
+    matches!(
+        error,
+        runtimelib::RuntimeError::ZmqError(zeromq::ZmqError::ConnectTimeout(_))
+    )
+}
+
 /// One session's slot: `None` until its kernel has started, and again once a
 /// releasing [`JupyterDaemon::finish`] has shut it down.
 type Slot = AsyncMutex<Option<KernelSession>>;
@@ -398,22 +427,52 @@ impl JupyterDaemon {
                 message: e.to_string(),
             }
         })?;
-        // The connect retries until the kernel binds its shell port, for up
-        // to 30s. A kernel that dies first (a port taken, a failed import)
-        // would only surface as that timeout, so race the connect against
-        // the process exiting and report what the kernel said.
-        let shell_socket = tokio::select! {
-            connected = runtimelib::create_client_shell_connection_with_identity(
-                &connection_info,
-                &session_id,
-                peer_identity,
-            ) => connected.map_err(|e| JupyterError::SocketError {
-                socket_type: "shell".to_string(),
-                message: e.to_string(),
-            })?,
-            status = process.wait() => {
-                let _ = std::fs::remove_file(&connection_file);
-                return Err(exited_during_startup(&key.kernel_name, status, &mut process).await);
+        // Each connect retries until the kernel binds its shell port, for up
+        // to zeromq's 30s; a kernel still running after that gets another
+        // try, up to KERNEL_CONNECT_BUDGET. A kernel that dies first (a port
+        // taken, a failed import) would only surface as a timeout, so race
+        // the connect against the process exiting and report what the
+        // kernel said. (`Child::wait` is cancel-safe, so re-arming it on
+        // each attempt loses nothing.)
+        let connect_started = std::time::Instant::now();
+        let shell_socket = loop {
+            tokio::select! {
+                connected = runtimelib::create_client_shell_connection_with_identity(
+                    &connection_info,
+                    &session_id,
+                    peer_identity.clone(),
+                ) => match connected {
+                    Ok(socket) => break socket,
+                    Err(e) if retry_shell_connect(
+                        &e,
+                        connect_started.elapsed(),
+                        KERNEL_CONNECT_BUDGET,
+                    ) => {
+                        tracing::warn!(kernel = %key.kernel_name,
+                            elapsed_s = connect_started.elapsed().as_secs(),
+                            "kernel is running but has not accepted the shell connection yet; still waiting");
+                    }
+                    Err(e) => {
+                        let _ = std::fs::remove_file(&connection_file);
+                        let message = if is_connect_timeout(&e) {
+                            format!(
+                                "{e}; the kernel was still running after {}s but had \
+                                 not opened its shell port",
+                                connect_started.elapsed().as_secs()
+                            )
+                        } else {
+                            e.to_string()
+                        };
+                        return Err(JupyterError::SocketError {
+                            socket_type: "shell".to_string(),
+                            message,
+                        });
+                    }
+                },
+                status = process.wait() => {
+                    let _ = std::fs::remove_file(&connection_file);
+                    return Err(exited_during_startup(&key.kernel_name, status, &mut process).await);
+                }
             }
         };
 
@@ -683,6 +742,50 @@ fn expand_resource_dir(spec: &mut runtimelib::KernelspecDir) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A running kernel that misses zeromq's 30s connect window gets
+    /// another try while the budget lasts (bd-v0ddo4o4).
+    #[test]
+    fn a_connect_timeout_is_retried_within_the_budget() {
+        use std::time::Duration;
+        let timeout = runtimelib::RuntimeError::ZmqError(zeromq::ZmqError::ConnectTimeout(
+            Duration::from_secs(30),
+        ));
+        let budget = Duration::from_secs(120);
+        assert!(retry_shell_connect(
+            &timeout,
+            Duration::from_secs(30),
+            budget
+        ));
+        assert!(retry_shell_connect(
+            &timeout,
+            Duration::from_secs(119),
+            budget
+        ));
+        assert!(!retry_shell_connect(
+            &timeout,
+            Duration::from_secs(120),
+            budget
+        ));
+    }
+
+    /// Errors other than the connect timeout are final at once.
+    #[test]
+    fn other_connect_errors_are_not_retried() {
+        use std::time::Duration;
+        let other = runtimelib::RuntimeError::ZmqError(zeromq::ZmqError::NoMessage);
+        assert!(!retry_shell_connect(
+            &other,
+            Duration::ZERO,
+            Duration::from_secs(120)
+        ));
+        let io = runtimelib::RuntimeError::IoError(std::io::Error::other("refused"));
+        assert!(!retry_shell_connect(
+            &io,
+            Duration::ZERO,
+            Duration::from_secs(120)
+        ));
+    }
 
     fn spec_with_argv(argv: &[&str]) -> runtimelib::KernelspecDir {
         runtimelib::KernelspecDir {
