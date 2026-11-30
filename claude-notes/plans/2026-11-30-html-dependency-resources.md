@@ -37,8 +37,8 @@ No HTML postprocessing: every file is found by reading a file q2 was explicitly 
 
 ### Phase 3 — stylesheet reference scan (Part B)
 
-- [ ] New catalog code `Q-11-8` (lua subsystem) "HTML dependency stylesheet reference not copied", with `docs/errors/lua/Q-11-8.qmd` and its sidebar entry, in the same commit (D3).
-- [ ] Tests first (unit, in `dependency.rs`, each on a temp directory):
+- [x] New catalog code `Q-11-8` (lua subsystem) "HTML dependency stylesheet reference not copied", with `docs/errors/lua/Q-11-8.qmd` and its sidebar entry, in the same commit (D3).
+- [x] Tests first (unit, in `dependency.rs`, each on a temp directory):
   - an existing sibling `url(Mono.woff2)` is stored next to the stylesheet;
   - a nested `url(fonts/x.woff2)` is stored at `fonts/x.woff2` beside the stylesheet; `url(../fonts/x.woff2)` from `css/player.css`, with `base_dir` the extension root, resolves according to decision D5;
   - quoted, unquoted, and `?#iefix`/`#frag`-suffixed targets resolve;
@@ -48,8 +48,8 @@ No HTML postprocessing: every file is found by reading a file q2 was explicitly 
   - an `@font-face` `src:` list where at least one target exists warns about none (D2 option b); one where none exists warns;
   - a local `@import "other.css"` is copied and scanned; an import cycle terminates;
   - the stylesheet bytes are stored unchanged.
-- [ ] Implement the scanner (a small module, so `bd-dxp854dw` can reuse it later).
-- [ ] Referenced files participate in the collision guard (byte comparison) like resources.
+- [x] Implement the scanner (a small module, so `bd-dxp854dw` can reuse it later).
+- [x] Referenced files participate in the collision guard (byte comparison) like resources.
 
 ### Phase 4 — `add_resource` path resolution (bd-2ly17i0d)
 

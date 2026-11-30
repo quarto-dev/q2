@@ -1101,7 +1101,10 @@ mod tests {
             .load(r#"quarto.doc.add_html_dependency({name = "d", resources = "notes.txt"})"#)
             .exec()
             .expect_err("a string 'resources' must be rejected");
-        assert!(err.to_string().contains("'resources' must be an array"), "{err}");
+        assert!(
+            err.to_string().contains("'resources' must be an array"),
+            "{err}"
+        );
     }
 
     /// The field loop does double duty: it warns on unsupported fields *and*

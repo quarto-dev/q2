@@ -937,6 +937,13 @@
     "docs_url": "https://quarto.org/docs/errors/lua/Q-11-7",
     "since_version": "99.9.9"
   },
+  "Q-11-8": {
+    "subsystem": "lua",
+    "title": "HTML Dependency Stylesheet Reference Not Copied",
+    "message_template": "A stylesheet of an HTML dependency refers to a local file that Quarto could not copy next to it, because the file does not exist or lies outside the dependency's folder. The browser will not find it.",
+    "docs_url": "https://quarto.org/docs/errors/lua/Q-11-8",
+    "since_version": "99.9.9"
+  },
   "Q-12-1": {
     "subsystem": "listing",
     "title": "Custom Listing Template Not Yet Supported",

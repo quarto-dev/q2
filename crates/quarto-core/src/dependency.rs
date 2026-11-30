@@ -18,10 +18,10 @@ use std::path::{Component, Path, PathBuf};
 use pampa::lua::{
     DependencyFile, HtmlDependency, IncludeLocation, TextInclude, is_valid_dependency_file_name,
 };
+use quarto_error_reporting::{DiagnosticMessage, DiagnosticMessageBuilder};
+use quarto_system_runtime::SystemRuntime;
 use quarto_util::path::normalize_lexically;
 use quarto_util::to_forward_slashes;
-use quarto_error_reporting::DiagnosticMessage;
-use quarto_system_runtime::SystemRuntime;
 
 use crate::artifact::{Artifact, ArtifactScope, ArtifactStore};
 use crate::stage::PandocIncludes;
@@ -117,7 +117,12 @@ pub fn store_html_dependencies(
             .as_deref()
             .map_or_else(String::new, |v| format!("/{v}"));
 
-        let plan = plan_dependency_files(&dep, &key_qualifier, &path_qualifier);
+        let mut plan = plan_dependency_files(&dep, &key_qualifier, &path_qualifier);
+        // Issue #1412, Part B: the local files the stylesheets refer to.
+        // Their warnings are only reported for a first registration, like
+        // every other diagnostic about the dependency's files.
+        let reference_warnings =
+            plan_stylesheet_references(&dep, &key_qualifier, &path_qualifier, &mut plan, runtime);
 
         // Layer 2 — name-collision first-wins guard.
         //
@@ -134,7 +139,12 @@ pub fn store_html_dependencies(
         // version to survive), so they must not read as a name collision.
         let is_first_registration = FileKind::ALL.iter().all(|kind| {
             artifacts
-                .get_by_prefix(&format!("{}:{}{}:", kind.key_prefix(), dep.name, key_qualifier))
+                .get_by_prefix(&format!(
+                    "{}:{}{}:",
+                    kind.key_prefix(),
+                    dep.name,
+                    key_qualifier
+                ))
                 .is_empty()
         });
 
@@ -163,6 +173,7 @@ pub fn store_html_dependencies(
         }
 
         // First registration: store all files.
+        diagnostics.extend(reference_warnings);
         for file in &plan {
             match runtime.file_read(&file.source) {
                 Ok(content) => {
@@ -314,6 +325,164 @@ fn output_path(file: &DependencyFile, base_dir: Option<&Path>, kind: FileKind) -
     )
 }
 
+/// Add the local files `dep`'s stylesheets refer to, with `url()` or
+/// `@import`, to `plan` as resources at the same relative position from
+/// the stored stylesheet (issue #1412, Part B), and return the warnings
+/// for references that cannot be honored.
+///
+/// The stylesheet bytes are never rewritten. A reference works unchanged
+/// exactly when its target, resolved from the stylesheet's *output*
+/// location, stays inside the dependency directory; one that would climb
+/// out of it is reported (Q-11-8) and not copied. Imported local
+/// stylesheets are planned and scanned in turn; a visited set stops
+/// cycles. Missing targets are reported (Q-11-8), except that the targets
+/// of one `@font-face` rule's `src` are a fallback list and are reported
+/// only when none of them is usable (decision D2).
+fn plan_stylesheet_references(
+    dep: &HtmlDependency,
+    key_qualifier: &str,
+    path_qualifier: &str,
+    plan: &mut Vec<PlannedFile>,
+    runtime: &dyn SystemRuntime,
+) -> Vec<DiagnosticMessage> {
+    let mut warnings = Vec::new();
+    // Lookup only, never iterated: order cannot leak into output.
+    let mut visited: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
+    let mut queue: std::collections::VecDeque<(PathBuf, PathBuf)> = dep
+        .stylesheets
+        .iter()
+        .map(|file| {
+            (
+                file.path.clone(),
+                PathBuf::from(output_path(
+                    file,
+                    dep.base_dir.as_deref(),
+                    FileKind::Stylesheet,
+                )),
+            )
+        })
+        .collect();
+
+    while let Some((source, output)) = queue.pop_front() {
+        if !visited.insert(normalize_lexically(&source)) {
+            continue;
+        }
+        // An unreadable stylesheet is reported when it is stored.
+        let Ok(css) = runtime.file_read_string(&source) else {
+            continue;
+        };
+        let source_dir = source.parent().unwrap_or(Path::new(""));
+        let output_dir = output.parent().unwrap_or(Path::new(""));
+
+        // Font-face rule index → (any usable target?, unusable targets).
+        let mut font_faces: Vec<(usize, bool, Vec<String>)> = Vec::new();
+        for reference in crate::css_refs::local_references(&css) {
+            let target_source = normalize_lexically(&source_dir.join(&reference.target));
+            let target_output = normalize_lexically(&output_dir.join(&reference.target));
+            let exists = runtime
+                .path_exists(&target_source, Some(quarto_system_runtime::PathKind::File))
+                .unwrap_or(false);
+            let escapes = !target_output
+                .components()
+                .all(|c| matches!(c, Component::Normal(_)));
+            let usable = exists && !escapes;
+
+            if let Some(rule) = reference.font_face {
+                let entry = match font_faces.iter().position(|(r, _, _)| *r == rule) {
+                    Some(i) => &mut font_faces[i],
+                    None => {
+                        font_faces.push((rule, false, Vec::new()));
+                        font_faces.last_mut().expect("just pushed")
+                    }
+                };
+                if usable {
+                    entry.1 = true;
+                } else {
+                    entry.2.push(reference.target.clone());
+                }
+            } else if !exists {
+                warnings.push(reference_warning(
+                    dep,
+                    &source,
+                    &format!("refers to `{}`, which does not exist", reference.target),
+                ));
+            } else if escapes {
+                warnings.push(reference_warning(
+                    dep,
+                    &source,
+                    &format!(
+                        "refers to `{}`, which lies outside the dependency's folder",
+                        reference.target
+                    ),
+                ));
+            }
+
+            if !usable {
+                continue;
+            }
+            let output_rel = to_forward_slashes(&target_output);
+            let rel_path = format!("libs/{}{}/{}", dep.name, path_qualifier, output_rel);
+            if !plan.iter().any(|planned| planned.rel_path == rel_path) {
+                plan.push(PlannedFile {
+                    kind: FileKind::Resource,
+                    source: target_source.clone(),
+                    key: format!(
+                        "{}:{}{}:{}",
+                        FileKind::Resource.key_prefix(),
+                        dep.name,
+                        key_qualifier,
+                        output_rel
+                    ),
+                    rel_path,
+                });
+            }
+            if reference.is_import {
+                queue.push_back((target_source, target_output));
+            }
+        }
+
+        for (_, any_usable, unusable) in font_faces {
+            if any_usable {
+                continue;
+            }
+            let listed = unusable
+                .iter()
+                .map(|t| format!("`{t}`"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            warnings.push(reference_warning(
+                dep,
+                &source,
+                &format!(
+                    "declares an `@font-face` rule none of whose files can be copied \
+                     ({listed}): each one is missing or lies outside the dependency's folder"
+                ),
+            ));
+        }
+    }
+    warnings
+}
+
+fn reference_warning(dep: &HtmlDependency, stylesheet: &Path, what: &str) -> DiagnosticMessage {
+    let stylesheet_name = stylesheet.file_name().map_or_else(
+        || stylesheet.display().to_string(),
+        |f| f.to_string_lossy().to_string(),
+    );
+    DiagnosticMessageBuilder::warning("HTML dependency stylesheet reference not copied")
+        .with_code("Q-11-8")
+        .problem(format!(
+            "The stylesheet `{stylesheet_name}` of HTML dependency `{}` {what}, so the browser \
+             will not find it. (Stylesheet: `{}`.)",
+            dep.name,
+            stylesheet.display()
+        ))
+        .add_hint(
+            "Ship the file inside the folder of the filter that registers the dependency, \
+             at the path the stylesheet uses, or fix the reference.",
+        )
+        .build()
+}
+
 /// Push text includes onto PandocIncludes.
 pub fn push_text_includes(includes: Vec<TextInclude>, pandoc_includes: &mut PandocIncludes) {
     for include in includes {
@@ -332,8 +501,8 @@ pub fn push_text_includes(includes: Vec<TextInclude>, pandoc_includes: &mut Pand
 #[cfg(test)]
 mod tests {
     use super::*;
-    use quarto_system_runtime::NativeRuntime;
     use pampa::lua::DependencyFile;
+    use quarto_system_runtime::NativeRuntime;
     use std::path::{Path, PathBuf};
 
     // -----------------------------------------------------------------------
@@ -792,6 +961,216 @@ mod tests {
 
         assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
         assert!(format!("{:?}", diagnostics[0]).contains("'data'"));
-        assert_eq!(artifacts.get("res:data:data.json").unwrap().content, b"FIRST");
+        assert_eq!(
+            artifacts.get("res:data:data.json").unwrap().content,
+            b"FIRST"
+        );
+    }
+
+    // ---------------------------------------------------------------------
+    // Stylesheet reference scan (issue #1412, Part B)
+    // ---------------------------------------------------------------------
+
+    /// One dependency with `player.css` as its stylesheet, registered from
+    /// `base`.
+    fn styled(base: &Path, css: &str) -> HtmlDependency {
+        HtmlDependency {
+            name: "player".to_string(),
+            stylesheets: vec![base.join(css).into()],
+            base_dir: Some(base.to_path_buf()),
+            ..Default::default()
+        }
+    }
+
+    fn codes(diagnostics: &[DiagnosticMessage]) -> Vec<Option<String>> {
+        diagnostics.iter().map(|d| d.code.clone()).collect()
+    }
+
+    #[test]
+    fn scan_copies_a_sibling_url_target_and_keeps_the_stylesheet_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let css = "@font-face { font-family: M; src: url(Mono.woff2) format('woff2'); }";
+        write(dir.path(), "player.css", css);
+        write(dir.path(), "Mono.woff2", "font");
+        let (artifacts, diagnostics) = store(vec![styled(dir.path(), "player.css")]);
+
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        assert_eq!(
+            path_of(&artifacts, "res:player:Mono.woff2"),
+            "libs/player/Mono.woff2"
+        );
+        assert_eq!(
+            artifacts.get("res:player:Mono.woff2").unwrap().content,
+            b"font"
+        );
+        assert_eq!(
+            artifacts.get("css:player:player.css").unwrap().content,
+            css.as_bytes()
+        );
+    }
+
+    #[test]
+    fn scan_copies_nested_and_parent_relative_targets() {
+        let dir = tempfile::tempdir().unwrap();
+        write(
+            dir.path(),
+            "css/player.css",
+            "a { background: url(img/bg.png); } b { background: url('../fonts/x.woff2'); }",
+        );
+        write(dir.path(), "css/img/bg.png", "png");
+        write(dir.path(), "fonts/x.woff2", "woff2");
+        let (artifacts, diagnostics) = store(vec![styled(dir.path(), "css/player.css")]);
+
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        assert_eq!(
+            path_of(&artifacts, "res:player:css/img/bg.png"),
+            "libs/player/css/img/bg.png"
+        );
+        assert_eq!(
+            path_of(&artifacts, "res:player:fonts/x.woff2"),
+            "libs/player/fonts/x.woff2"
+        );
+    }
+
+    #[test]
+    fn scan_warns_about_a_missing_target() {
+        let dir = tempfile::tempdir().unwrap();
+        write(
+            dir.path(),
+            "player.css",
+            "a { background: url(missing.png); }",
+        );
+        let (artifacts, diagnostics) = store(vec![styled(dir.path(), "player.css")]);
+
+        assert_eq!(codes(&diagnostics), vec![Some("Q-11-8".to_string())]);
+        let text = format!("{:?}", diagnostics[0]);
+        assert!(text.contains("missing.png"), "{text}");
+        assert!(text.contains("player.css"), "{text}");
+        assert!(artifacts.get_by_prefix("res:").is_empty());
+    }
+
+    #[test]
+    fn scan_warns_and_skips_a_target_outside_the_dependency_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let ext = dir.path().join("ext");
+        write(&ext, "player.css", "a { background: url(../outside.png); }");
+        write(dir.path(), "outside.png", "png");
+        let (artifacts, diagnostics) = store(vec![styled(&ext, "player.css")]);
+
+        assert_eq!(codes(&diagnostics), vec![Some("Q-11-8".to_string())]);
+        let text = format!("{:?}", diagnostics[0]);
+        assert!(text.contains("../outside.png"), "{text}");
+        assert!(artifacts.get_by_prefix("res:").is_empty());
+    }
+
+    /// Decision D2: the targets of one `@font-face` `src` are a fallback
+    /// list. A rule with at least one existing target is fine; a rule with
+    /// none gets one warning naming all of them.
+    #[test]
+    fn font_face_fallbacks_warn_only_when_none_exists() {
+        let dir = tempfile::tempdir().unwrap();
+        write(
+            dir.path(),
+            "player.css",
+            r#"
+            @font-face { font-family: A; src: url(a.eot); src: url(a.eot?#iefix), url(a.woff2); }
+            @font-face { font-family: B; src: url(b.woff2), url(b.woff); }
+            "#,
+        );
+        write(dir.path(), "a.woff2", "a");
+        let (artifacts, diagnostics) = store(vec![styled(dir.path(), "player.css")]);
+
+        assert_eq!(codes(&diagnostics), vec![Some("Q-11-8".to_string())]);
+        let text = format!("{:?}", diagnostics[0]);
+        assert!(
+            text.contains("b.woff2") && text.contains("b.woff"),
+            "{text}"
+        );
+        assert!(!text.contains("a.eot"), "{text}");
+        assert_eq!(artifacts.get("res:player:a.woff2").unwrap().content, b"a");
+    }
+
+    #[test]
+    fn scan_follows_imports_and_stops_on_cycles() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "player.css", "@import 'parts/base.css';");
+        write(
+            dir.path(),
+            "parts/base.css",
+            "@import '../player.css'; a { background: url(bg.png); }",
+        );
+        write(dir.path(), "parts/bg.png", "png");
+        let (artifacts, diagnostics) = store(vec![styled(dir.path(), "player.css")]);
+
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        assert_eq!(
+            path_of(&artifacts, "res:player:parts/base.css"),
+            "libs/player/parts/base.css"
+        );
+        assert_eq!(
+            path_of(&artifacts, "res:player:parts/bg.png"),
+            "libs/player/parts/bg.png"
+        );
+        // The cycle back to player.css does not store it a second time.
+        assert_eq!(
+            artifacts.len(),
+            3,
+            "{:?}",
+            artifacts.keys().collect::<Vec<_>>()
+        );
+    }
+
+    /// A file listed in `resources` and referenced by the stylesheet is
+    /// stored once, without a warning.
+    #[test]
+    fn a_referenced_resource_is_stored_once() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "player.css", "a { background: url(bg.png); }");
+        let png = write(dir.path(), "bg.png", "png");
+        let mut dep = styled(dir.path(), "player.css");
+        dep.resources = vec![png.into()];
+        let (artifacts, diagnostics) = store(vec![dep]);
+
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        assert_eq!(artifacts.len(), 2);
+    }
+
+    /// Referenced files take part in the collision guard: the same
+    /// stylesheet with a different font is a collision.
+    #[test]
+    fn referenced_files_take_part_in_the_collision_guard() {
+        let first = tempfile::tempdir().unwrap();
+        let second = tempfile::tempdir().unwrap();
+        for (dir, font) in [(&first, "FIRST"), (&second, "SECOND")] {
+            write(dir.path(), "player.css", "a { src: url(f.woff2); }");
+            write(dir.path(), "f.woff2", font);
+        }
+        let (artifacts, diagnostics) = store(vec![
+            styled(first.path(), "player.css"),
+            styled(second.path(), "player.css"),
+        ]);
+
+        assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+        assert_eq!(
+            artifacts.get("res:player:f.woff2").unwrap().content,
+            b"FIRST"
+        );
+    }
+
+    /// A benign re-registration reports a missing target only once.
+    #[test]
+    fn a_missing_target_is_reported_once_per_registration() {
+        let dir = tempfile::tempdir().unwrap();
+        write(
+            dir.path(),
+            "player.css",
+            "a { background: url(missing.png); }",
+        );
+        let (_, diagnostics) = store(vec![
+            styled(dir.path(), "player.css"),
+            styled(dir.path(), "player.css"),
+        ]);
+
+        assert_eq!(codes(&diagnostics), vec![Some("Q-11-8".to_string())]);
     }
 }

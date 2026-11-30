@@ -457,6 +457,20 @@ URL, for example with
 `new URL('data/tracks.json', document.currentScript.src)`. A relative
 `fetch('data/tracks.json')` would resolve against the page instead.
 
+### Files a stylesheet refers to
+
+You do not need to list the fonts and images your stylesheets use. Quarto
+reads each stylesheet of a dependency, and the stylesheets it imports with
+`@import`, and copies every local file they refer to with `url(...)` next
+to the copied stylesheet, at the same relative path. The stylesheet itself
+is copied unchanged.
+
+A reference to a file that does not exist, or that lies outside the folder
+of the filter registering the dependency, cannot work after copying, so
+Quarto warns about it with [`Q-11-8`](../../errors/lua/Q-11-8.qmd). The
+files listed in one `@font-face` rule's `src` are alternatives, and only
+produce a warning when none of them can be copied.
+
 ### Fields not yet supported
 
 Quarto 1 accepts several other fields on a dependency: `meta`, `links`,
