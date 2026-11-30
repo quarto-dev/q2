@@ -1,0 +1,15 @@
+---
+format: html
+bibliography: [refs.bib, refs-csl.yaml]
+nocite: |
+  @*
+_quarto:
+  tests:
+    html:
+      noErrorsOrWarnings: true
+      ensureHtmlElements:
+        - ["#refs #ref-doe2020.csl-entry", "#refs #ref-lamport94.csl-entry"]
+        - []
+---
+
+bd-ae2i9ei1: `nocite: '@*'` (Pandoc's wildcard) lists every reference without citing any.
