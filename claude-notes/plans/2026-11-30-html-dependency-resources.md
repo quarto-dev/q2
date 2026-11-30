@@ -30,10 +30,10 @@ No HTML postprocessing: every file is found by reading a file q2 was explicitly 
 
 ### Phase 2 — `resources` field (Part A)
 
-- [ ] Tests first: `resources` no longer warns; a non-array value errors; resources are stored as `res:{name}[:{version}]:{file}` at `libs/{name}[/{version}]/{file}`, scope `Project`; they are not linked or scripted; a resources-only dependency is recognized as already registered on the second call (collision guard), and differing resource bytes count as a collision.
-- [ ] Move `resources` to `SUPPORTED_FIELDS`; add `resources: Vec<DependencyFile>` (`#[serde(default)]`).
-- [ ] Store resource artifacts; extend the collision guard to the `res:` prefix.
-- [ ] Confirm no consumer of `css:`/`js:` prefixes picks up `res:`.
+- [x] Tests first: `resources` no longer warns; a non-array value errors; resources are stored as `res:{name}[:{version}]:{file}` at `libs/{name}[/{version}]/{file}`, scope `Project`; they are not linked or scripted; a resources-only dependency is recognized as already registered on the second call (collision guard), and differing resource bytes count as a collision.
+- [x] Move `resources` to `SUPPORTED_FIELDS`; add `resources: Vec<DependencyFile>` (`#[serde(default)]`).
+- [x] Store resource artifacts; extend the collision guard to the `res:` prefix.
+- [x] Confirm no consumer of `css:`/`js:` prefixes picks up `res:`.
 
 ### Phase 3 — stylesheet reference scan (Part B)
 

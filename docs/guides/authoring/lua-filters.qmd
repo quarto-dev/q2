@@ -436,10 +436,31 @@ expect to update. Within a single document the first registration still
 wins, so registering one name at two different versions reports a warning —
 a page cannot sensibly load two copies of the same library.
 
+### Resources
+
+`resources` lists files to copy into the dependency's folder without
+loading them, such as a font or a data file that a script fetches. Entries
+take the same forms as `scripts` and `stylesheets`, and follow the same
+layout rules:
+
+``` lua
+quarto.doc.add_html_dependency({
+  name = 'player',
+  version = '1.0.0',
+  scripts = { 'player.js' },
+  resources = { 'data/tracks.json' },
+})
+```
+
+The file lands next to `player.js`, so the script can find it from its own
+URL, for example with
+`new URL('data/tracks.json', document.currentScript.src)`. A relative
+`fetch('data/tracks.json')` would resolve against the page instead.
+
 ### Fields not yet supported
 
 Quarto 1 accepts several other fields on a dependency: `meta`, `links`,
-`resources`, `serviceworkers`, and `head`. Quarto 2 does not implement them
+`serviceworkers`, and `head`. Quarto 2 does not implement them
 yet, and warns once per dependency that names one, so a filter carried over
 from Quarto 1 tells you what was dropped rather than failing. Any other
 field is a typo and raises an error.

@@ -28,10 +28,13 @@ use crate::stage::PandocIncludes;
 
 /// Store HTML dependencies as artifacts.
 ///
-/// For each dependency, reads stylesheet and script files via the runtime
-/// and stores them as `css:{name}[:{version}]:{filename}` and
-/// `js:{name}[:{version}]:{filename}` artifacts, at
-/// `libs/{name}[/{version}]/{filename}` relative to the scope root.
+/// For each dependency, reads its stylesheet, script and resource files via
+/// the runtime and stores them as `css:{name}[:{version}]:{file}`,
+/// `js:{name}[:{version}]:{file}` and `res:{name}[:{version}]:{file}`
+/// artifacts, at `libs/{name}[/{version}]/{file}` relative to the scope
+/// root. `{file}` is the output path chosen by [`output_path`]: the
+/// file's layout relative to the registering filter, unless an explicit
+/// `name` or a missing `base_dir` says otherwise (issue #1412).
 ///
 /// # Versioning (bd-add-html-dependency-version-5tnub5ds)
 ///
@@ -75,8 +78,8 @@ use crate::stage::PandocIncludes;
 /// content under the same dependency `name` — which would silently
 /// overwrite the earlier registration in `libs/{name}/`. Detection
 /// uses the artifact store as the "seen" record: if any
-/// `css:{name}:*` or `js:{name}:*` artifacts are already present,
-/// this is not the first registration.
+/// `css:{name}:*`, `js:{name}:*` or `res:{name}:*` artifacts are already
+/// present, this is not the first registration.
 ///
 /// - **Not present** (first registration): store all files normally.
 /// - **Present with identical content for all files** (benign
@@ -186,20 +189,23 @@ pub fn store_html_dependencies(
 /// The kinds of file a dependency carries. The key prefix decides how a
 /// file is used downstream: `css:` artifacts become `<link>` tags and `js:`
 /// artifacts `<script>` tags (`collect_artifact_urls` in
-/// `stage/stages/apply_template.rs`).
+/// `stage/stages/apply_template.rs`); `res:` artifacts are only copied.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FileKind {
     Stylesheet,
     Script,
+    /// A `resources` entry (issue #1412): copied, never linked or loaded.
+    Resource,
 }
 
 impl FileKind {
-    const ALL: [FileKind; 2] = [FileKind::Stylesheet, FileKind::Script];
+    const ALL: [FileKind; 3] = [FileKind::Stylesheet, FileKind::Script, FileKind::Resource];
 
     fn key_prefix(self) -> &'static str {
         match self {
             FileKind::Stylesheet => "css",
             FileKind::Script => "js",
+            FileKind::Resource => "res",
         }
     }
 
@@ -207,6 +213,8 @@ impl FileKind {
         match self {
             FileKind::Stylesheet => "text/css",
             FileKind::Script => "text/javascript",
+            // Nothing downstream dispatches on a resource's content type.
+            FileKind::Resource => "application/octet-stream",
         }
     }
 
@@ -215,6 +223,7 @@ impl FileKind {
         match self {
             FileKind::Stylesheet => "stylesheet",
             FileKind::Script => "script",
+            FileKind::Resource => "resource",
         }
     }
 
@@ -223,6 +232,7 @@ impl FileKind {
         match self {
             FileKind::Stylesheet => "style.css",
             FileKind::Script => "script.js",
+            FileKind::Resource => "resource",
         }
     }
 }
@@ -246,6 +256,7 @@ fn plan_dependency_files(
     let groups = [
         (FileKind::Stylesheet, &dep.stylesheets),
         (FileKind::Script, &dep.scripts),
+        (FileKind::Resource, &dep.resources),
     ];
     groups
         .into_iter()
@@ -700,5 +711,87 @@ mod tests {
         }]);
 
         assert_eq!(path_of(&artifacts, "js:zoom:zoom.js"), "libs/zoom/zoom.js");
+    }
+
+    // ---------------------------------------------------------------------
+    // `resources` (issue #1412, Part A)
+    // ---------------------------------------------------------------------
+
+    /// Resources are copied into the dependency directory with the same
+    /// layout rules as stylesheets, but under a `res:` key: they are not
+    /// linked or loaded.
+    #[test]
+    fn resources_are_copied_but_not_linked() {
+        let dir = tempfile::tempdir().unwrap();
+        let css = write(dir.path(), "player.css", "body{}");
+        let notes = write(dir.path(), "notes.txt", "notes");
+        let font = write(dir.path(), "fonts/Mono.woff2", "font");
+        let (artifacts, diagnostics) = store(vec![HtmlDependency {
+            name: "player".to_string(),
+            version: Some("1.0.0".to_string()),
+            stylesheets: vec![css.into()],
+            resources: vec![notes.into(), font.into()],
+            base_dir: Some(dir.path().to_path_buf()),
+            ..Default::default()
+        }]);
+
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        assert_eq!(
+            path_of(&artifacts, "res:player:1.0.0:notes.txt"),
+            "libs/player/1.0.0/notes.txt"
+        );
+        assert_eq!(
+            path_of(&artifacts, "res:player:1.0.0:fonts/Mono.woff2"),
+            "libs/player/1.0.0/fonts/Mono.woff2"
+        );
+        let notes_artifact = artifacts.get("res:player:1.0.0:notes.txt").unwrap();
+        assert_eq!(notes_artifact.content, b"notes");
+        assert_eq!(notes_artifact.scope, ArtifactScope::Project);
+        // Only the stylesheet is linked.
+        let linked: Vec<_> = artifacts
+            .get_by_prefix("css:")
+            .into_iter()
+            .chain(artifacts.get_by_prefix("js:"))
+            .map(|(k, _)| k.to_string())
+            .collect();
+        assert_eq!(linked, vec!["css:player:1.0.0:player.css".to_string()]);
+    }
+
+    fn resources_only(name: &str, path: PathBuf) -> HtmlDependency {
+        HtmlDependency {
+            name: name.to_string(),
+            resources: vec![path.into()],
+            ..Default::default()
+        }
+    }
+
+    /// A dependency with only resources (legal in Quarto 1) is seen by the
+    /// collision guard: re-registering it with the same bytes is silent.
+    #[test]
+    fn resources_only_dependency_reregistration_is_silent() {
+        let (_dir, paths) = fixture(&[("data.json", "{}")]);
+        let (artifacts, diagnostics) = store(vec![
+            resources_only("data", paths[0].clone()),
+            resources_only("data", paths[0].clone()),
+        ]);
+
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        assert_eq!(artifacts.len(), 1);
+    }
+
+    /// ... and re-registering it with different bytes is a collision: one
+    /// warning, first wins.
+    #[test]
+    fn resources_only_dependency_collision_warns_and_keeps_first() {
+        let (_dir, first) = fixture(&[("data.json", "FIRST")]);
+        let (_dir2, second) = fixture(&[("data.json", "SECOND")]);
+        let (artifacts, diagnostics) = store(vec![
+            resources_only("data", first[0].clone()),
+            resources_only("data", second[0].clone()),
+        ]);
+
+        assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+        assert!(format!("{:?}", diagnostics[0]).contains("'data'"));
+        assert_eq!(artifacts.get("res:data:data.json").unwrap().content, b"FIRST");
     }
 }

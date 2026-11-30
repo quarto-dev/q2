@@ -147,10 +147,10 @@ pub enum IncludeLocation {
 // =========================================================================
 
 /// Fields we support.
-const SUPPORTED_FIELDS: &[&str] = &["name", "version", "scripts", "stylesheets"];
+const SUPPORTED_FIELDS: &[&str] = &["name", "version", "scripts", "stylesheets", "resources"];
 
 /// Fields that TS Quarto supports but we don't yet.
-const UNSUPPORTED_FIELDS: &[&str] = &["meta", "links", "resources", "serviceworkers", "head"];
+const UNSUPPORTED_FIELDS: &[&str] = &["meta", "links", "serviceworkers", "head"];
 
 // =========================================================================
 // Format alias matching (matching TS Quarto's _format.lua)
@@ -444,6 +444,7 @@ pub fn register_quarto_doc(lua: &Lua) -> Result<()> {
             // Read and resolve file paths
             let stylesheets = read_dep_files(lua, &dep, "stylesheets")?;
             let scripts = read_dep_files(lua, &dep, "scripts")?;
+            let resources = read_dep_files(lua, &dep, "resources")?;
             let script_dir = current_script_dir(lua)?;
 
             // Store as a Lua table
@@ -452,6 +453,7 @@ pub fn register_quarto_doc(lua: &Lua) -> Result<()> {
             entry.set("version", version)?;
             entry.set("stylesheets", dep_files_to_lua(lua, &stylesheets)?)?;
             entry.set("scripts", dep_files_to_lua(lua, &scripts)?)?;
+            entry.set("resources", dep_files_to_lua(lua, &resources)?)?;
             if !script_dir.is_empty() {
                 entry.set("base_dir", script_dir)?;
             }
@@ -1060,6 +1062,46 @@ mod tests {
         );
         assert!(warnings[0].contains("'meta'"), "was: {}", warnings[0]);
         assert_eq!(extract_html_dependencies(&lua).unwrap().len(), 1);
+    }
+
+    // Issue #1412: `resources` is supported. Files are resolved like
+    // stylesheets and scripts, and no "not yet supported" warning fires.
+    #[test]
+    fn test_add_html_dependency_resources_are_extracted_without_warning() {
+        let lua = create_test_lua_with_format("html");
+        push_script_dir(&lua, "/ext").unwrap();
+        lua.load(
+            r#"
+            quarto.doc.add_html_dependency({
+                name = "player",
+                stylesheets = {"player.css"},
+                resources = {"notes.txt", {path = "fonts/Mono.woff2", name = "Mono.woff2"}},
+            })
+            "#,
+        )
+        .exec()
+        .unwrap();
+
+        assert_eq!(diagnostic_messages(&lua), Vec::<String>::new());
+        let deps = extract_html_dependencies(&lua).unwrap();
+        let ext = PathBuf::from("/ext");
+        assert_eq!(
+            deps[0].resources,
+            vec![
+                DependencyFile::new(ext.join("notes.txt")),
+                DependencyFile::new(ext.join("fonts/Mono.woff2")).with_name("Mono.woff2"),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_add_html_dependency_resources_must_be_an_array() {
+        let lua = create_test_lua_with_format("html");
+        let err = lua
+            .load(r#"quarto.doc.add_html_dependency({name = "d", resources = "notes.txt"})"#)
+            .exec()
+            .expect_err("a string 'resources' must be rejected");
+        assert!(err.to_string().contains("'resources' must be an array"), "{err}");
     }
 
     /// The field loop does double duty: it warns on unsupported fields *and*
