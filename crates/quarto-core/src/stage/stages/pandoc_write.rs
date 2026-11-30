@@ -1062,7 +1062,7 @@ impl PandocWriteStage {
                 Ok(path)
             }
         };
-        let entry_points: Vec<EntryPointFilter> = resolved_filters
+        let mut entry_points: Vec<EntryPointFilter> = resolved_filters
             .post
             .into_iter()
             .zip(resolved_filters.post_entry_points)
@@ -1089,6 +1089,21 @@ impl PandocWriteStage {
             .into_iter()
             .flatten()
             .collect();
+        // bd-3ln6nhld: Typst's unknown-key rewrite, deferred by
+        // `UserFiltersStage::post` so the forwarded user filters see every
+        // `Cite` first, runs last in `main.lua`.
+        let deferred_key_check = match &ctx.deferred_citation_keys {
+            Some(known) if !entry_points.is_empty() => {
+                let path = temp_root.join("q2-citation-key-check.lua");
+                entry_points.push(EntryPointFilter {
+                    at: "post-finalize",
+                    path: entry_path(path.clone())?,
+                    filter_type: "lua",
+                });
+                Some((path, crate::typst_citations::deferred_key_check_filter(known)))
+            }
+            _ => None,
+        };
         if !entry_points.is_empty() {
             builder = builder.with_contributor(Box::new(QuartoFilterEntryPointsContributor {
                 entry_points,
@@ -1140,6 +1155,12 @@ impl PandocWriteStage {
             path: rp(&json_path)?,
             bytes: json_buf,
         }];
+        if let Some((path, lua)) = deferred_key_check {
+            files.push(RequestFile {
+                path: rp(&path)?,
+                bytes: lua.into_bytes(),
+            });
+        }
 
         // pandoc-hybrid-typst Phase 2: for typst, `ctx.output_path()` is
         // the *final* PDF path (`output_extension` is `"pdf"`) — but this
