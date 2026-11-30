@@ -24,7 +24,7 @@ window.document.addEventListener("DOMContentLoaded", function (event) {
 const anchorJS = new window.AnchorJS();
 anchorJS.options = {
 placement: 'right',
-icon: ''
+icon: '\ue9cb'
 };
 anchorJS.add('.anchored');
 });
