@@ -493,6 +493,11 @@ export const DOM_ASSERTIONS_PENDING_PARITY: ReadonlyMap<string, string> = new Ma
   // Tabsets are not rendered as a component in q2-preview.
   ['callouts/callout-tabset-footnote.qmd', 'bd-47afd5ro'],
   ['toc-containers/tabset-pane-heading-not-in-toc.qmd', 'bd-47afd5ro'],
+  // Layout panels are not built in q2-preview: `layout-panel` is in
+  // `Q2_PREVIEW_TRANSFORM_EXCLUDED` because it needs the Div shapes
+  // `crossref-render` leaves, and that transform does not run here. The
+  // preview shows a panel's cells stacked.
+  ['layout/panels.qmd', 'bd-vu6g0qb7'],
 ]);
 
 export function discoverSmokeAllTests(): DiscoveredTest[] {
