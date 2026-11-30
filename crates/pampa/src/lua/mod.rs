@@ -33,6 +33,7 @@ mod process_view;
 mod quarto_api;
 pub mod quarto_doc;
 pub(crate) mod readwrite;
+mod references;
 pub mod runtime;
 pub mod shortcode;
 mod show;

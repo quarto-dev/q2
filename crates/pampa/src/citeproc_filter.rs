@@ -240,6 +240,40 @@ pub fn apply_citeproc_filter(
     Ok((pandoc, context, diagnostics, citation_manifest))
 }
 
+/// The references a document defines and uses, as Pandoc's
+/// `pandoc.utils.references` returns them (bd-5k0yprom, issue #1407):
+/// those cited anywhere in the document or named in `nocite` (`@*` admits
+/// all, the same [`BibliographyScope`] citeproc uses), from the
+/// `bibliography` files in order and then from inline `references:`.
+///
+/// `bibliography` paths resolve against `base_dir` and are read through
+/// `runtime`. A file that cannot be read or parsed is an error, as in
+/// Pandoc.
+pub fn document_references(
+    pandoc: &Pandoc,
+    base_dir: &Path,
+    runtime: &dyn SystemRuntime,
+) -> Result<Vec<Reference>, CiteprocFilterError> {
+    let config = extract_config(pandoc);
+    if config.bibliography.is_empty() && config.references.is_empty() {
+        return Ok(Vec::new());
+    }
+    let citations = collect_citations(pandoc);
+    let scope = BibliographyScope::of(pandoc, &citations, &config);
+    let mut references = Vec::new();
+    for bib_path in &config.bibliography {
+        let loaded = load_bibliography(bib_path, base_dir, runtime, config.lang.as_deref())?;
+        references.extend(loaded.into_iter().filter(|r| scope.includes(&r.id)));
+    }
+    references.extend(
+        config
+            .references
+            .into_iter()
+            .filter(|r| scope.includes(&r.id)),
+    );
+    Ok(references)
+}
+
 /// The warning for a citation key no reference defines (`Q-23-2`, issue
 /// #1111), at the key's span in the source when there is one.
 ///
