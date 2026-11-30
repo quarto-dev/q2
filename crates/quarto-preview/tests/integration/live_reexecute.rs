@@ -722,3 +722,63 @@ async fn auto_runs_a_revert_saved_during_a_run() {
     })
     .await;
 }
+
+/// Dropping the runtime while a re-execute is still inside the engine must not wait on the
+/// run's samod write. The worker's `Repo::create` awaits a reply from samod's io loop, a
+/// task the runtime drops on shutdown; if the write ran on the blocking pool the reply could
+/// never arrive, and the runtime's drop would wait for that thread forever (GH #1341).
+///
+/// The runtime is built and dropped on a helper thread so a regression fails after a timeout
+/// instead of hanging the test process.
+#[test]
+fn dropping_the_runtime_during_a_run_does_not_wait_on_the_capture_write() {
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let gate = rt.block_on(async {
+            let dir = tempfile::TempDir::with_prefix("q2-live-shutdown-").unwrap();
+            let root = dir.path().canonicalize().unwrap();
+            let doc = root.join("doc.qmd");
+            std::fs::write(&doc, recording_doc("ok1")).unwrap();
+            let probe = Probe::default();
+            let reg = registry(&probe);
+            let c = cfg(
+                EnginePolicy::Auto,
+                &root.join("cache"),
+                vec![RecordSource::Engine],
+            );
+            let (ctx, _data) = hub_ctx(&root).await;
+            capture_driver::record_eager_captures(
+                ctx.clone(),
+                plain_runtime(),
+                Some(reg.clone()),
+                &c,
+            )
+            .await
+            .unwrap();
+            std::fs::write(&doc, recording_doc("BLOCK")).unwrap();
+            capture_driver::recompute_staleness(ctx, plain_runtime(), "doc.qmd", Some(reg), &c)
+                .await
+                .unwrap();
+            wait_for("the blocked run to start", 30, || runs(&probe) == 2).await;
+            // Keep the directory for the helper thread's lifetime: the run is still using it.
+            std::mem::forget(dir);
+            probe.gate.clone()
+        });
+        // The block_on above returns with the worker held in the engine. Let it go while the
+        // runtime is dropping, so the run reaches its samod write during teardown.
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(500));
+            gate.release();
+        });
+        drop(rt);
+        let _ = done_tx.send(());
+    });
+    done_rx
+        .recv_timeout(Duration::from_secs(30))
+        .expect("the runtime did not shut down: its drop is waiting on the re-execute worker");
+}
