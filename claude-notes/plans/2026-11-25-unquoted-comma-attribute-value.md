@@ -1,5 +1,5 @@
 ---
-title: "Q-2-61: unquoted attribute value containing a comma"
+title: "Q-2-62: unquoted attribute value containing a comma"
 date: 2026-11-25
 description: "Give `widths=1,3` a coded diagnostic and stop the follow-on errors at later fences (GH 1339)."
 ---
@@ -19,8 +19,8 @@ attribute lexer rejects in a value (`;`, `(`, `<`, ...) fails in the
 same state.
 
 New behaviour: a new error-corpus entry,
-`crates/pampa/resources/error-corpus/Q-2-61.json`, codes the error as
-Q-2-61 with the message "Attribute values containing `,` must be quoted".
+`crates/pampa/resources/error-corpus/Q-2-62.json`, codes the error as
+Q-2-62 with the message "Attribute values containing `,` must be quoted".
 It is marked `desynchronizes`, so the follow-on fence errors are
 dropped. Its cases are guarded on a comma in the value (`^[^\s}]*,`),
 so the other rejected characters keep the generic error and don't get a
@@ -28,7 +28,7 @@ message about commas.
 
 ## Work items
 
-- [x] `Q-2-61.json` with div, span and heading cases (guarded, desynchronizes)
+- [x] `Q-2-62.json` with div, span and heading cases (guarded, desynchronizes)
 - [x] Regenerate `_autogen-table.json` and case files with `build_error_table.ts`
-- [x] Register Q-2-61 in `error_catalog.json`, add `docs/errors/markdown/Q-2-61.qmd` and the sidebar entry
+- [x] Register Q-2-62 in `error_catalog.json`, add `docs/errors/markdown/Q-2-62.qmd` and the sidebar entry
 - [x] Integration test `tests/integration/test_attr_unquoted_comma_value.rs`

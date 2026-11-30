@@ -1,6 +1,6 @@
 ---
-title: "Unquoted attribute value containing a comma"
-description: "An attribute value containing a comma was written without quotes."
+title: "List-table cell span is not empty"
+description: "A list-table cell starts with a span that has content and a `colspan` or `rowspan` attribute, so the cell is not merged."
 code: Q-2-61
 subsystem: markdown
 status: stub
@@ -9,49 +9,39 @@ categories:
   - markdown
 ---
 
-# `Q-2-61` — Unquoted attribute value containing a comma
+# `Q-2-61` — List-table cell span is not empty
 
-> Attribute values containing `,` must be quoted. Write `widths="1,3"`
-> rather than `widths=1,3`.
+> A list-table cell starts with a span that has content and a
+> `colspan` or `rowspan` attribute. Only an empty span at the start of
+> a cell sets the cell's span.
 
 ## What this means
 
-In an attribute block such as `{.class key=value}`, an unquoted value
-may only contain characters that cannot be confused with the rest of
-the attribute syntax. A comma is not one of them, so a value that
-contains one has to be wrapped in quotes.
-
-## Why this happens
-
-Comma-separated settings copied from an extension's documentation, for
-example a list table's column widths or alignments:
+A list-table cell reads its `colspan`, `rowspan`, and `align`
+attributes from an *empty* span at the very start of the cell. The
+cell's text follows the span:
 
 ```markdown
-::: {.list-table widths=1,3 aligns=l,c}
-- - A
-  - B
+::: {.list-table}
+- - []{colspan=2} Merged
+- - a
+  - b
 :::
 ```
 
-The same applies to attribute blocks on spans, images, inline code and
-headings.
-
-Because the parser cannot tell where the attribute block ends, it
-cannot reliably read the rest of the file either, so Quarto reports
-only this error and none that come after it.
+When the span has content, as in `[Merged]{colspan=2}`, it is an
+ordinary span inside an ordinary cell. The attribute stays on the span
+(HTML output gets `<span colspan="2">`), and the cell does not span two
+columns.
 
 ## How to fix
 
-Quote the value:
+Empty the span and put the text after it:
 
 ```markdown
-::: {.list-table widths="1,3" aligns="l,c"}
-- - A
-  - B
-:::
+- - []{colspan=2} Merged
 ```
 
 ## Related errors
 
-- [`Q-2-3`](Q-2-3.qmd) — a key-value pair before a class in an
-  attribute block.
+- [`Q-2-35`](Q-2-35.qmd) — a list-table div with an invalid structure.
