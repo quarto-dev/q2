@@ -23,7 +23,7 @@ use super::quarto_api::current_script_dir;
 // =========================================================================
 
 /// An HTML dependency registered by an extension via `quarto.doc.add_html_dependency`.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct HtmlDependency {
     pub name: String,
     /// Optional version, as declared by `quarto.doc.add_html_dependency`.
@@ -33,8 +33,98 @@ pub struct HtmlDependency {
     /// asset — the requirement `freeze` will depend on. See
     /// `claude-notes/plans/2026-08-14-add-html-dependency-version.md`.
     pub version: Option<String>,
-    pub stylesheets: Vec<PathBuf>,
-    pub scripts: Vec<PathBuf>,
+    pub stylesheets: Vec<DependencyFile>,
+    pub scripts: Vec<DependencyFile>,
+    /// Files copied into the dependency directory without being linked or
+    /// loaded, such as fonts or data a script fetches (issue #1412).
+    /// `#[serde(default)]` keeps stored engine captures that pre-date the
+    /// field deserializing.
+    #[serde(default)]
+    pub resources: Vec<DependencyFile>,
+    /// Directory of the filter that registered the dependency. Dependency
+    /// files inside it keep their layout relative to it in the output, so
+    /// a stylesheet's relative `url()` references keep working (issue
+    /// #1412, decision D5 in
+    /// `claude-notes/plans/2026-11-30-html-dependency-resources.md`).
+    /// `None` for dependencies registered without a known script
+    /// directory, and for engine dependencies: their files are copied flat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_dir: Option<PathBuf>,
+}
+
+/// One file of an [`HtmlDependency`].
+///
+/// Serialized as a plain path string when `name` is `None`, which is the
+/// form stored engine captures already use, and as `{path, name}`
+/// otherwise.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DependencyFile {
+    /// Absolute (or runtime-resolvable) path of the source file.
+    pub path: PathBuf,
+    /// Output path relative to the dependency directory, from the `name`
+    /// sub-field of a `{name, path}` entry (bd-mcy2316m). A relative path
+    /// with no `..` component; validated at registration.
+    pub name: Option<String>,
+}
+
+impl DependencyFile {
+    pub fn new(path: PathBuf) -> Self {
+        Self { path, name: None }
+    }
+
+    pub fn with_name(mut self, name: impl Into<String>) -> Self {
+        self.name = Some(name.into());
+        self
+    }
+}
+
+impl From<PathBuf> for DependencyFile {
+    fn from(path: PathBuf) -> Self {
+        Self::new(path)
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+enum DependencyFileRepr {
+    Path(PathBuf),
+    Named { path: PathBuf, name: String },
+}
+
+impl serde::Serialize for DependencyFile {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        match &self.name {
+            None => DependencyFileRepr::Path(self.path.clone()),
+            Some(name) => DependencyFileRepr::Named {
+                path: self.path.clone(),
+                name: name.clone(),
+            },
+        }
+        .serialize(s)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for DependencyFile {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        Ok(match DependencyFileRepr::deserialize(d)? {
+            DependencyFileRepr::Path(path) => Self::new(path),
+            DependencyFileRepr::Named { path, name } => Self::new(path).with_name(name),
+        })
+    }
+}
+
+/// Whether `name` is usable as an output path inside a dependency
+/// directory: non-empty, relative, and never climbing out with `..`.
+pub fn is_valid_dependency_file_name(name: &str) -> bool {
+    use std::path::Component;
+    // `/abs` is not `is_absolute()` on Windows (no drive), so check the
+    // leading separator explicitly as well.
+    !name.is_empty()
+        && !name.starts_with('/')
+        && !name.starts_with('\\')
+        && std::path::Path::new(name)
+            .components()
+            .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
 }
 
 /// A text include registered by an extension via `quarto.doc.include_text`.
@@ -154,13 +244,21 @@ fn resolve_dep_path(lua: &Lua, path: &str) -> Result<PathBuf> {
 }
 
 /// Normalize a dependency file entry: either a bare string or a {name, path} table.
-/// Returns the resolved absolute path.
-fn normalize_dep_file(lua: &Lua, value: &Value) -> Result<PathBuf> {
+/// The path is resolved against the registering script's directory.
+fn normalize_dep_file(lua: &Lua, value: &Value) -> Result<DependencyFile> {
     match value {
-        Value::String(s) => resolve_dep_path(lua, &s.to_str()?),
+        Value::String(s) => Ok(DependencyFile::new(resolve_dep_path(lua, &s.to_str()?)?)),
         Value::Table(t) => {
             let path: String = t.get("path")?;
-            resolve_dep_path(lua, &path)
+            let file = DependencyFile::new(resolve_dep_path(lua, &path)?);
+            match t.get::<Option<String>>("name")? {
+                None => Ok(file),
+                Some(name) if is_valid_dependency_file_name(&name) => Ok(file.with_name(name)),
+                Some(name) => Err(mlua::Error::runtime(format!(
+                    "add_html_dependency: 'name' of the entry for '{path}' must be a relative \
+                     path inside the dependency directory, got '{name}'"
+                ))),
+            }
         }
         _ => Err(mlua::Error::runtime(
             "dependency file entry must be a string or table with 'path' field",
@@ -168,8 +266,42 @@ fn normalize_dep_file(lua: &Lua, value: &Value) -> Result<PathBuf> {
     }
 }
 
+/// Store a dependency file as a Lua table `{path = ..., name = ...}`.
+fn dep_file_to_lua(lua: &Lua, file: &DependencyFile) -> Result<Table> {
+    let t = lua.create_table()?;
+    t.set("path", file.path.to_string_lossy().to_string())?;
+    t.set("name", file.name.clone())?;
+    Ok(t)
+}
+
+fn dep_file_from_lua(t: &Table) -> Result<DependencyFile> {
+    let path: String = t.get("path")?;
+    let file = DependencyFile::new(PathBuf::from(path));
+    Ok(match t.get::<Option<String>>("name")? {
+        Some(name) => file.with_name(name),
+        None => file,
+    })
+}
+
+fn dep_files_to_lua(lua: &Lua, files: &[DependencyFile]) -> Result<Table> {
+    let t = lua.create_table()?;
+    for (i, file) in files.iter().enumerate() {
+        t.set(i + 1, dep_file_to_lua(lua, file)?)?;
+    }
+    Ok(t)
+}
+
+fn dep_files_from_lua(entry: &Table, field: &str) -> Result<Vec<DependencyFile>> {
+    let Some(t) = entry.get::<Option<Table>>(field)? else {
+        return Ok(Vec::new());
+    };
+    (1..=t.raw_len())
+        .map(|i| dep_file_from_lua(&t.get::<Table>(i)?))
+        .collect()
+}
+
 /// Read an optional array of dependency files from a table field.
-fn read_dep_files(lua: &Lua, dep: &Table, field: &str) -> Result<Vec<PathBuf>> {
+fn read_dep_files(lua: &Lua, dep: &Table, field: &str) -> Result<Vec<DependencyFile>> {
     let value: Value = dep.get(field)?;
     match value {
         Value::Nil => Ok(Vec::new()),
@@ -312,23 +444,17 @@ pub fn register_quarto_doc(lua: &Lua) -> Result<()> {
             // Read and resolve file paths
             let stylesheets = read_dep_files(lua, &dep, "stylesheets")?;
             let scripts = read_dep_files(lua, &dep, "scripts")?;
+            let script_dir = current_script_dir(lua)?;
 
             // Store as a Lua table
             let entry = lua.create_table()?;
             entry.set("name", name)?;
             entry.set("version", version)?;
-
-            let ss_table = lua.create_table()?;
-            for (i, path) in stylesheets.iter().enumerate() {
-                ss_table.set(i + 1, path.to_string_lossy().to_string())?;
+            entry.set("stylesheets", dep_files_to_lua(lua, &stylesheets)?)?;
+            entry.set("scripts", dep_files_to_lua(lua, &scripts)?)?;
+            if !script_dir.is_empty() {
+                entry.set("base_dir", script_dir)?;
             }
-            entry.set("stylesheets", ss_table)?;
-
-            let sc_table = lua.create_table()?;
-            for (i, path) in scripts.iter().enumerate() {
-                sc_table.set(i + 1, path.to_string_lossy().to_string())?;
-            }
-            entry.set("scripts", sc_table)?;
 
             let len = deps.raw_len();
             deps.set(len + 1, entry)?;
@@ -421,25 +547,15 @@ pub fn extract_html_dependencies(lua: &Lua) -> Result<Vec<HtmlDependency>> {
         let name: String = entry.get("name")?;
         let version: Option<String> = entry.get("version")?;
 
-        let ss_table: Table = entry.get("stylesheets")?;
-        let mut stylesheets = Vec::new();
-        for j in 1..=ss_table.raw_len() {
-            let path: String = ss_table.get(j)?;
-            stylesheets.push(PathBuf::from(path));
-        }
-
-        let sc_table: Table = entry.get("scripts")?;
-        let mut scripts = Vec::new();
-        for j in 1..=sc_table.raw_len() {
-            let path: String = sc_table.get(j)?;
-            scripts.push(PathBuf::from(path));
-        }
+        let base_dir: Option<String> = entry.get("base_dir")?;
 
         result.push(HtmlDependency {
             name,
             version,
-            stylesheets,
-            scripts,
+            stylesheets: dep_files_from_lua(&entry, "stylesheets")?,
+            scripts: dep_files_from_lua(&entry, "scripts")?,
+            resources: dep_files_from_lua(&entry, "resources")?,
+            base_dir: base_dir.map(PathBuf::from),
         });
     }
 
@@ -738,8 +854,112 @@ mod tests {
         let deps = extract_html_dependencies(&lua).unwrap();
         assert_eq!(deps.len(), 1);
         assert_eq!(deps[0].stylesheets.len(), 2);
-        assert_eq!(deps[0].stylesheets[0], PathBuf::from("/ext/style.css"));
-        assert_eq!(deps[0].stylesheets[1], PathBuf::from("/ext/other.css"));
+        assert_eq!(
+            deps[0].stylesheets[0],
+            DependencyFile::new(PathBuf::from("/ext").join("style.css"))
+        );
+        assert_eq!(
+            deps[0].stylesheets[1],
+            DependencyFile::new(PathBuf::from("/ext").join("other.css")).with_name("other.css")
+        );
+    }
+
+    // bd-mcy2316m: the `name` sub-field of a table entry is the output path
+    // of the copied file, relative to the dependency directory (Q1 parity).
+    #[test]
+    fn test_add_html_dependency_table_entry_name_is_kept() {
+        let lua = create_test_lua_with_format("html");
+        push_script_dir(&lua, "/ext").unwrap();
+        lua.load(
+            r#"
+            quarto.doc.add_html_dependency({
+                name = "zoom",
+                scripts = {{name = "zoom.min.js", path = "src/zoom.js"}},
+            })
+            "#,
+        )
+        .exec()
+        .unwrap();
+
+        let deps = extract_html_dependencies(&lua).unwrap();
+        assert_eq!(
+            deps[0].scripts,
+            vec![
+                DependencyFile::new(PathBuf::from("/ext").join("src/zoom.js"))
+                    .with_name("zoom.min.js")
+            ]
+        );
+    }
+
+    #[test]
+    fn test_add_html_dependency_name_must_stay_inside_dependency_dir() {
+        for bad in ["../escape.js", "/abs/escape.js", "a/../../escape.js", ""] {
+            let lua = create_test_lua_with_format("html");
+            let err = lua
+                .load(format!(
+                    r#"quarto.doc.add_html_dependency({{
+                        name = "zoom",
+                        scripts = {{{{name = "{bad}", path = "zoom.js"}}}},
+                    }})"#
+                ))
+                .exec()
+                .expect_err(&format!("name {bad:?} must be rejected"));
+            assert!(
+                err.to_string().contains("'name'"),
+                "error for {bad:?} should mention 'name': {err}"
+            );
+        }
+    }
+
+    // D5: the registering filter's directory is recorded, so the output
+    // layout can mirror the extension's own layout.
+    #[test]
+    fn test_add_html_dependency_records_script_dir_as_base_dir() {
+        let lua = create_test_lua_with_format("html");
+        push_script_dir(&lua, "/my/extension").unwrap();
+        lua.load(r#"quarto.doc.add_html_dependency({name = "dep", stylesheets = {"css/a.css"}})"#)
+            .exec()
+            .unwrap();
+
+        let deps = extract_html_dependencies(&lua).unwrap();
+        assert_eq!(deps[0].base_dir, Some(PathBuf::from("/my/extension")));
+    }
+
+    #[test]
+    fn test_add_html_dependency_without_script_dir_has_no_base_dir() {
+        let lua = create_test_lua_with_format("html");
+        lua.load(r#"quarto.doc.add_html_dependency({name = "dep", stylesheets = {"a.css"}})"#)
+            .exec()
+            .unwrap();
+
+        let deps = extract_html_dependencies(&lua).unwrap();
+        assert_eq!(deps[0].base_dir, None);
+    }
+
+    // Stored engine captures carry dependency files as plain strings; they
+    // must keep deserializing, and a file without an explicit name must keep
+    // serializing in that form.
+    #[test]
+    fn test_dependency_file_serde_accepts_and_emits_plain_strings() {
+        let plain: DependencyFile = serde_json::from_str(r#""libs/a.js""#).unwrap();
+        assert_eq!(plain, DependencyFile::new(PathBuf::from("libs/a.js")));
+        assert_eq!(serde_json::to_string(&plain).unwrap(), r#""libs/a.js""#);
+
+        let named = DependencyFile::new(PathBuf::from("src/a.js")).with_name("a.min.js");
+        let json = serde_json::to_string(&named).unwrap();
+        assert_eq!(json, r#"{"path":"src/a.js","name":"a.min.js"}"#);
+        assert_eq!(
+            serde_json::from_str::<DependencyFile>(&json).unwrap(),
+            named
+        );
+
+        // A dependency serialized before `resources` / `base_dir` existed.
+        let old: HtmlDependency = serde_json::from_str(
+            r#"{"name":"d","version":null,"stylesheets":["a.css"],"scripts":[]}"#,
+        )
+        .unwrap();
+        assert_eq!(old.resources, vec![]);
+        assert_eq!(old.base_dir, None);
     }
 
     #[test]
@@ -759,11 +979,9 @@ mod tests {
         .unwrap();
 
         let deps = extract_html_dependencies(&lua).unwrap();
-        assert_eq!(
-            deps[0].stylesheets[0],
-            PathBuf::from("/my/extension/style.css")
-        );
-        assert_eq!(deps[0].scripts[0], PathBuf::from("/my/extension/script.js"));
+        let ext = PathBuf::from("/my/extension");
+        assert_eq!(deps[0].stylesheets[0].path, ext.join("style.css"));
+        assert_eq!(deps[0].scripts[0].path, ext.join("script.js"));
     }
 
     #[test]

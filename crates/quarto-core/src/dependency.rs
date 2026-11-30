@@ -13,7 +13,13 @@
 //! `HtmlDependency` and `TextInclude` values into pipeline artifacts
 //! and `PandocIncludes` entries.
 
-use pampa::lua::{HtmlDependency, IncludeLocation, TextInclude};
+use std::path::{Component, Path, PathBuf};
+
+use pampa::lua::{
+    DependencyFile, HtmlDependency, IncludeLocation, TextInclude, is_valid_dependency_file_name,
+};
+use quarto_util::path::normalize_lexically;
+use quarto_util::to_forward_slashes;
 use quarto_error_reporting::DiagnosticMessage;
 use quarto_system_runtime::SystemRuntime;
 
@@ -108,11 +114,13 @@ pub fn store_html_dependencies(
             .as_deref()
             .map_or_else(String::new, |v| format!("/{v}"));
 
+        let plan = plan_dependency_files(&dep, &key_qualifier, &path_qualifier);
+
         // Layer 2 — name-collision first-wins guard.
         //
         // Check whether this dep name was already registered by looking for
-        // any `css:{name}[:{version}]:*` or `js:{name}[:{version}]:*` keys in
-        // the store.  We use `get_by_prefix` rather than a separate "seen" set
+        // any of its artifact kinds under `{kind}:{name}[:{version}]:` in the
+        // store. We use `get_by_prefix` rather than a separate "seen" set
         // so the store itself is the single source of truth, and the guard
         // works across multiple `store_html_dependencies` calls (i.e. across
         // the multi-engine loop in `EngineExecutionStage`).
@@ -121,140 +129,178 @@ pub fn store_html_dependencies(
         // dependency are distinct artifacts by design (that is the whole point
         // of bd-add-html-dependency-version-5tnub5ds — `freeze` needs the old
         // version to survive), so they must not read as a name collision.
-        let css_prefix = format!("css:{}{}:", dep.name, key_qualifier);
-        let js_prefix = format!("js:{}{}:", dep.name, key_qualifier);
-        let already_stored_css = artifacts.get_by_prefix(&css_prefix);
-        let already_stored_js = artifacts.get_by_prefix(&js_prefix);
-
-        let is_first_registration = already_stored_css.is_empty() && already_stored_js.is_empty();
+        let is_first_registration = FileKind::ALL.iter().all(|kind| {
+            artifacts
+                .get_by_prefix(&format!("{}:{}{}:", kind.key_prefix(), dep.name, key_qualifier))
+                .is_empty()
+        });
 
         if !is_first_registration {
-            // This dep name is already in the store.  Check whether the
-            // incoming files are byte-for-byte identical (benign cross-page
-            // re-registration) or different (name collision).
-            //
-            // Strategy: read each incoming file and compare against the
-            // already-stored artifact at the same key.  If any file is
-            // missing from the store or has different bytes -> collision.
-            let mut is_identical = true;
-            'check: for stylesheet_path in &dep.stylesheets {
-                let filename = stylesheet_path.file_name().map_or_else(
-                    || "style.css".to_string(),
-                    |f| f.to_string_lossy().to_string(),
-                );
-                let key = format!("css:{}{}:{}", dep.name, key_qualifier, filename);
-                match (artifacts.get(&key), runtime.file_read(stylesheet_path)) {
-                    (Some(stored), Ok(incoming)) => {
-                        if stored.content != incoming {
-                            is_identical = false;
-                            break 'check;
-                        }
-                    }
-                    _ => {
-                        // Key absent or read error -> treat as mismatch.
-                        is_identical = false;
-                        break 'check;
-                    }
+            // This dep name is already in the store. The incoming files are
+            // either byte-for-byte identical (benign cross-page
+            // re-registration: skip silently; Layer 1 handles dedup at merge
+            // time) or not (name collision: drop the later registration
+            // entirely, first-wins, and emit one warning). A file missing
+            // from the store, or unreadable, counts as different.
+            let is_identical = plan.iter().all(|file| {
+                match (artifacts.get(&file.key), runtime.file_read(&file.source)) {
+                    (Some(stored), Ok(incoming)) => stored.content == incoming,
+                    _ => false,
                 }
-            }
-            if is_identical {
-                'check_js: for script_path in &dep.scripts {
-                    let filename = script_path.file_name().map_or_else(
-                        || "script.js".to_string(),
-                        |f| f.to_string_lossy().to_string(),
-                    );
-                    let key = format!("js:{}{}:{}", dep.name, key_qualifier, filename);
-                    match (artifacts.get(&key), runtime.file_read(script_path)) {
-                        (Some(stored), Ok(incoming)) => {
-                            if stored.content != incoming {
-                                is_identical = false;
-                                break 'check_js;
-                            }
-                        }
-                        _ => {
-                            is_identical = false;
-                            break 'check_js;
-                        }
-                    }
-                }
-            }
-
-            if is_identical {
-                // Benign cross-page re-registration: same name, same bytes.
-                // Skip silently — no warning (Layer 1 handles dedup at
-                // merge time; this is the normal website multi-page case).
-                continue;
-            } else {
-                // Name collision: different content registered under the
-                // same dependency name.  Drop the later registration
-                // entirely (first-wins) and emit one warning.
+            });
+            if !is_identical {
                 diagnostics.push(DiagnosticMessage::warning(format!(
                     "HTML dependency '{}' was registered with different content by a later \
                      engine or extension; the first registration wins and the later one is \
                      dropped. Check that only one extension uses the dependency name '{}'.",
                     dep.name, dep.name
                 )));
-                continue;
             }
+            continue;
         }
 
         // First registration: store all files.
-        for stylesheet_path in &dep.stylesheets {
-            let filename = stylesheet_path.file_name().map_or_else(
-                || "style.css".to_string(),
-                |f| f.to_string_lossy().to_string(),
-            );
-
-            let artifact_key = format!("css:{}{}:{}", dep.name, key_qualifier, filename);
-            let relative_path = format!("libs/{}{}/{}", dep.name, path_qualifier, filename);
-
-            match runtime.file_read(stylesheet_path) {
+        for file in &plan {
+            match runtime.file_read(&file.source) {
                 Ok(content) => {
                     artifacts.store(
-                        &artifact_key,
-                        Artifact::from_bytes(content, "text/css")
-                            .with_path(&relative_path)
+                        &file.key,
+                        Artifact::from_bytes(content, file.kind.content_type())
+                            .with_path(&file.rel_path)
                             .with_scope(ArtifactScope::Project),
                     );
                 }
                 Err(e) => {
                     diagnostics.push(DiagnosticMessage::warning(format!(
-                        "Failed to read stylesheet '{}': {}",
-                        stylesheet_path.display(),
-                        e
-                    )));
-                }
-            }
-        }
-
-        for script_path in &dep.scripts {
-            let filename = script_path.file_name().map_or_else(
-                || "script.js".to_string(),
-                |f| f.to_string_lossy().to_string(),
-            );
-
-            let artifact_key = format!("js:{}{}:{}", dep.name, key_qualifier, filename);
-            let relative_path = format!("libs/{}{}/{}", dep.name, path_qualifier, filename);
-
-            match runtime.file_read(script_path) {
-                Ok(content) => {
-                    artifacts.store(
-                        &artifact_key,
-                        Artifact::from_bytes(content, "text/javascript")
-                            .with_path(&relative_path)
-                            .with_scope(ArtifactScope::Project),
-                    );
-                }
-                Err(e) => {
-                    diagnostics.push(DiagnosticMessage::warning(format!(
-                        "Failed to read script '{}': {}",
-                        script_path.display(),
+                        "Failed to read {} '{}': {}",
+                        file.kind.noun(),
+                        file.source.display(),
                         e
                     )));
                 }
             }
         }
     }
+}
+
+/// The kinds of file a dependency carries. The key prefix decides how a
+/// file is used downstream: `css:` artifacts become `<link>` tags and `js:`
+/// artifacts `<script>` tags (`collect_artifact_urls` in
+/// `stage/stages/apply_template.rs`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FileKind {
+    Stylesheet,
+    Script,
+}
+
+impl FileKind {
+    const ALL: [FileKind; 2] = [FileKind::Stylesheet, FileKind::Script];
+
+    fn key_prefix(self) -> &'static str {
+        match self {
+            FileKind::Stylesheet => "css",
+            FileKind::Script => "js",
+        }
+    }
+
+    fn content_type(self) -> &'static str {
+        match self {
+            FileKind::Stylesheet => "text/css",
+            FileKind::Script => "text/javascript",
+        }
+    }
+
+    /// For diagnostics.
+    fn noun(self) -> &'static str {
+        match self {
+            FileKind::Stylesheet => "stylesheet",
+            FileKind::Script => "script",
+        }
+    }
+
+    /// Output name used when a source path has no file name at all.
+    fn fallback_name(self) -> &'static str {
+        match self {
+            FileKind::Stylesheet => "style.css",
+            FileKind::Script => "script.js",
+        }
+    }
+}
+
+/// One dependency file, with where it is read from and where it goes.
+#[derive(Debug)]
+struct PlannedFile {
+    kind: FileKind,
+    source: PathBuf,
+    /// `{kind}:{name}[:{version}]:{output path}`.
+    key: String,
+    /// `libs/{name}[/{version}]/{output path}`, forward slashes.
+    rel_path: String,
+}
+
+fn plan_dependency_files(
+    dep: &HtmlDependency,
+    key_qualifier: &str,
+    path_qualifier: &str,
+) -> Vec<PlannedFile> {
+    let groups = [
+        (FileKind::Stylesheet, &dep.stylesheets),
+        (FileKind::Script, &dep.scripts),
+    ];
+    groups
+        .into_iter()
+        .flat_map(|(kind, files)| files.iter().map(move |file| (kind, file)))
+        .map(|(kind, file)| {
+            let output = output_path(file, dep.base_dir.as_deref(), kind);
+            PlannedFile {
+                kind,
+                source: file.path.clone(),
+                key: format!(
+                    "{}:{}{}:{}",
+                    kind.key_prefix(),
+                    dep.name,
+                    key_qualifier,
+                    output
+                ),
+                rel_path: format!("libs/{}{}/{}", dep.name, path_qualifier, output),
+            }
+        })
+        .collect()
+}
+
+/// A dependency file's output path relative to the dependency directory
+/// (issue #1412, decision D5), forward slashes, in order of preference:
+///
+/// 1. the explicit `name` sub-field of a `{name, path}` entry
+///    (bd-mcy2316m), when it is a valid in-directory relative path;
+/// 2. the file's path relative to `base_dir` (the registering filter's
+///    directory), after lexical normalization, when it lies inside it —
+///    so `css/player.css` and `fonts/x.woff2` keep their relative
+///    positions and the stylesheet's `url(../fonts/x.woff2)` still
+///    resolves;
+/// 3. the file's base name (the original flat layout; always the case for
+///    engine dependencies, which carry no `base_dir`).
+fn output_path(file: &DependencyFile, base_dir: Option<&Path>, kind: FileKind) -> String {
+    if let Some(name) = file
+        .name
+        .as_deref()
+        .filter(|n| is_valid_dependency_file_name(n))
+    {
+        return to_forward_slashes(&normalize_lexically(Path::new(name)));
+    }
+    if let Some(base) = base_dir {
+        let source = normalize_lexically(&file.path);
+        if let Ok(rel) = source.strip_prefix(normalize_lexically(base))
+            && !rel.as_os_str().is_empty()
+            && rel.components().all(|c| matches!(c, Component::Normal(_)))
+        {
+            return to_forward_slashes(rel);
+        }
+    }
+    file.path.file_name().map_or_else(
+        || kind.fallback_name().to_string(),
+        |f| f.to_string_lossy().to_string(),
+    )
 }
 
 /// Push text includes onto PandocIncludes.
@@ -276,7 +322,8 @@ pub fn push_text_includes(includes: Vec<TextInclude>, pandoc_includes: &mut Pand
 mod tests {
     use super::*;
     use quarto_system_runtime::NativeRuntime;
-    use std::path::PathBuf;
+    use pampa::lua::DependencyFile;
+    use std::path::{Path, PathBuf};
 
     // -----------------------------------------------------------------------
     // Row 13 — name-collision guard: first-wins, one warning, content check.
@@ -311,14 +358,16 @@ mod tests {
         let dep_first = HtmlDependency {
             name: "jquery".to_string(),
             version: None,
-            stylesheets: vec![css_v1.clone()],
+            stylesheets: vec![(css_v1.clone()).into()],
             scripts: vec![],
+            ..Default::default()
         };
         let dep_second = HtmlDependency {
             name: "jquery".to_string(),
             version: None,
-            stylesheets: vec![css_v2.clone()],
+            stylesheets: vec![(css_v2.clone()).into()],
             scripts: vec![],
+            ..Default::default()
         };
 
         let mut store = ArtifactStore::new();
@@ -378,14 +427,16 @@ mod tests {
         let dep1 = HtmlDependency {
             name: "jquery".to_string(),
             version: None,
-            stylesheets: vec![css_path.clone()],
+            stylesheets: vec![(css_path.clone()).into()],
             scripts: vec![],
+            ..Default::default()
         };
         let dep2 = HtmlDependency {
             name: "jquery".to_string(),
             version: None,
-            stylesheets: vec![css_path.clone()],
+            stylesheets: vec![(css_path.clone()).into()],
             scripts: vec![],
+            ..Default::default()
         };
 
         let mut store = ArtifactStore::new();
@@ -455,7 +506,8 @@ mod tests {
             name: "plain".to_string(),
             version: None,
             stylesheets: vec![],
-            scripts: paths,
+            scripts: paths.into_iter().map(Into::into).collect(),
+            ..Default::default()
         }]);
 
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
@@ -470,7 +522,8 @@ mod tests {
             name: "versioned".to_string(),
             version: Some("1.0.0".to_string()),
             stylesheets: vec![],
-            scripts: paths,
+            scripts: paths.into_iter().map(Into::into).collect(),
+            ..Default::default()
         }]);
 
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
@@ -493,13 +546,15 @@ mod tests {
                 name: "lib".to_string(),
                 version: Some("1.0.0".to_string()),
                 stylesheets: vec![],
-                scripts: old,
+                scripts: old.into_iter().map(Into::into).collect(),
+                ..Default::default()
             },
             HtmlDependency {
                 name: "lib".to_string(),
                 version: Some("2.0.0".to_string()),
                 stylesheets: vec![],
-                scripts: new,
+                scripts: new.into_iter().map(Into::into).collect(),
+                ..Default::default()
             },
         ]);
 
@@ -529,13 +584,121 @@ mod tests {
         let (artifacts, _) = store(vec![HtmlDependency {
             name: "styled".to_string(),
             version: Some("0.3.1".to_string()),
-            stylesheets: paths,
+            stylesheets: paths.into_iter().map(Into::into).collect(),
             scripts: vec![],
+            ..Default::default()
         }]);
 
         assert_eq!(
             path_of(&artifacts, "css:styled:0.3.1:dep.css"),
             "libs/styled/0.3.1/dep.css"
         );
+    }
+
+    // ---------------------------------------------------------------------
+    // Output layout (issue #1412, decision D5) and the `name` sub-field
+    // (bd-mcy2316m).
+    // ---------------------------------------------------------------------
+
+    /// Write `contents` at `rel` under `root`, creating parent directories,
+    /// and return the absolute path.
+    fn write(root: &Path, rel: &str, contents: &str) -> PathBuf {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, contents).unwrap();
+        path
+    }
+
+    /// A file inside the registering filter's directory keeps its layout
+    /// relative to it, so the stylesheet's relative references still work.
+    #[test]
+    fn file_under_base_dir_keeps_its_relative_layout() {
+        let dir = tempfile::tempdir().unwrap();
+        let css = write(dir.path(), "css/player.css", "body{}");
+        let (artifacts, diagnostics) = store(vec![HtmlDependency {
+            name: "player".to_string(),
+            version: Some("1.0.0".to_string()),
+            stylesheets: vec![css.into()],
+            base_dir: Some(dir.path().to_path_buf()),
+            ..Default::default()
+        }]);
+
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        assert_eq!(
+            path_of(&artifacts, "css:player:1.0.0:css/player.css"),
+            "libs/player/1.0.0/css/player.css"
+        );
+    }
+
+    /// `.`/`..` in the source spelling do not leak into the output path.
+    #[test]
+    fn file_under_base_dir_is_normalized_lexically() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "css/a.css", "a{}");
+        let spelled = dir.path().join("js/../css/./a.css");
+        std::fs::create_dir_all(dir.path().join("js")).unwrap();
+        let (artifacts, _) = store(vec![HtmlDependency {
+            name: "d".to_string(),
+            stylesheets: vec![spelled.into()],
+            base_dir: Some(dir.path().to_path_buf()),
+            ..Default::default()
+        }]);
+
+        assert_eq!(path_of(&artifacts, "css:d:css/a.css"), "libs/d/css/a.css");
+    }
+
+    /// A file outside the registering filter's directory has no layout to
+    /// keep, and is stored by base name as before.
+    #[test]
+    fn file_outside_base_dir_is_stored_flat() {
+        let dir = tempfile::tempdir().unwrap();
+        let shared = write(dir.path(), "shared/x.css", "x{}");
+        let (artifacts, _) = store(vec![HtmlDependency {
+            name: "d".to_string(),
+            stylesheets: vec![shared.into()],
+            base_dir: Some(dir.path().join("ext")),
+            ..Default::default()
+        }]);
+
+        assert_eq!(path_of(&artifacts, "css:d:x.css"), "libs/d/x.css");
+    }
+
+    /// An explicit `name` is the output path, overriding the layout.
+    #[test]
+    fn explicit_name_is_the_output_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = write(dir.path(), "src/zoom.js", "zoom()");
+        let (artifacts, diagnostics) = store(vec![HtmlDependency {
+            name: "zoom".to_string(),
+            scripts: vec![DependencyFile::new(src).with_name("dist/zoom.min.js")],
+            base_dir: Some(dir.path().to_path_buf()),
+            ..Default::default()
+        }]);
+
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        assert_eq!(
+            path_of(&artifacts, "js:zoom:dist/zoom.min.js"),
+            "libs/zoom/dist/zoom.min.js"
+        );
+        assert_eq!(
+            artifacts.get("js:zoom:dist/zoom.min.js").unwrap().content,
+            b"zoom()"
+        );
+    }
+
+    /// An invalid `name` (only reachable through a hand-written engine
+    /// capture; Lua rejects it at registration) never escapes the
+    /// dependency directory: it is ignored.
+    #[test]
+    fn invalid_explicit_name_is_ignored() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = write(dir.path(), "zoom.js", "zoom()");
+        let (artifacts, _) = store(vec![HtmlDependency {
+            name: "zoom".to_string(),
+            scripts: vec![DependencyFile::new(src).with_name("../escape.js")],
+            ..Default::default()
+        }]);
+
+        assert_eq!(path_of(&artifacts, "js:zoom:zoom.js"), "libs/zoom/zoom.js");
     }
 }

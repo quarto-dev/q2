@@ -396,9 +396,16 @@ end
 
 Paths are resolved relative to the filter's own directory, so an extension
 can ship its assets alongside its `.lua` file and reference them by bare
-name. An entry may also be written as a table with a `path` field —
-`{ path = 'src/zoom.js' }` — which is equivalent to the bare string. The
-copied file always keeps the base name of its path.
+name. Files keep their layout relative to that directory when they are
+copied: `css/zoom.css` is copied to `css/zoom.css` inside the dependency's
+folder. A stylesheet's relative references, such as
+`url(../fonts/zoom.woff2)`, therefore keep pointing at the right place.
+
+An entry may also be written as a table with a `path` field —
+`{ path = 'src/zoom.js' }` — which is equivalent to the bare string. Add
+a `name` to choose where the file is copied, relative to the dependency's
+folder: `{ path = 'src/zoom.js', name = 'zoom.min.js' }`. The `name` must
+stay inside that folder, so it cannot be absolute or contain `..`.
 
 Dependencies are **deduplicated by name**, so it is safe — and intended — to
 call `add_html_dependency` unconditionally from a handler that runs many

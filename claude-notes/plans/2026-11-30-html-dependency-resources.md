@@ -13,19 +13,20 @@ This plan lands one PR (decision D4) as a sequence of commits:
 1. `name` sub-field on dependency file entries (bd-mcy2316m) — introduces the file-entry type the next phases reuse.
 2. The `resources` field (Part A).
 3. Copy-time scan of dependency stylesheets (Part B), with a new warning code.
-4. `quarto.doc.add_resource` path resolution (bd-2ly17i0d) — **blocked on a user decision**, see Phase 4.
+4. `quarto.doc.add_resource` path resolution (bd-2ly17i0d), script-relative as in Quarto 1.
 5. Docs and end-to-end verification.
 
 No HTML postprocessing: every file is found by reading a file q2 was explicitly asked to copy.
 
 ## Checklist
 
-### Phase 1 — `name` sub-field (bd-mcy2316m)
+### Phase 1 — file entries: `name` sub-field (bd-mcy2316m) and source layout (D5)
 
-- [ ] Tests first: Lua `{ name = "zoom.min.js", path = "src/zoom.js" }` is extracted with that name; a bare string and `{ path = ... }` default the name to the path's base name; `store_html_dependencies` stores at `libs/{name}[/{version}]/zoom.min.js`; the `ExecuteResult` serde round-trip still accepts the old plain-string form.
-- [ ] Introduce `DependencyFile { path, name }` in `crates/pampa/src/lua/quarto_doc.rs`. Serialize a file whose name equals its path's base name as a plain string, so stored engine captures stay byte-compatible; deserialize either form.
-- [ ] Thread it through `extract_html_dependencies`, `store_html_dependencies`, `ts_engine::translate_html_dep`.
-- [ ] Update docs sentence "The copied file always keeps the base name of its path."
+- [x] Tests first: Lua `{ name = "zoom.min.js", path = "src/zoom.js" }` is extracted with that name; a bare string and `{ path = ... }` default the name to the path's base name; `store_html_dependencies` stores at `libs/{name}[/{version}]/zoom.min.js`; the `ExecuteResult` serde round-trip still accepts the old plain-string form.
+- [x] Introduce `DependencyFile { path, name }` in `crates/pampa/src/lua/quarto_doc.rs`. Serialize a file whose name equals its path's base name as a plain string, so stored engine captures stay byte-compatible; deserialize either form.
+- [x] Record the registering filter's directory as `base_dir` (moved here from Phase 3; D5 needs it for every file kind).
+- [x] Thread it through `extract_html_dependencies`, `store_html_dependencies`, `ts_engine::translate_html_dep`; compute output paths per D5.
+- [x] Update docs sentence "The copied file always keeps the base name of its path."
 
 ### Phase 2 — `resources` field (Part A)
 
@@ -36,7 +37,6 @@ No HTML postprocessing: every file is found by reading a file q2 was explicitly 
 
 ### Phase 3 — stylesheet reference scan (Part B)
 
-- [ ] Record the registering filter's directory on the dependency (`base_dir: Option<PathBuf>`, `#[serde(default)]`), D1.
 - [ ] New catalog code `Q-11-8` (lua subsystem) "HTML dependency stylesheet reference not copied", with `docs/errors/lua/Q-11-8.qmd` and its sidebar entry, in the same commit (D3).
 - [ ] Tests first (unit, in `dependency.rs`, each on a temp directory):
   - an existing sibling `url(Mono.woff2)` is stored next to the stylesheet;
@@ -53,7 +53,7 @@ No HTML postprocessing: every file is found by reading a file q2 was explicitly 
 
 ### Phase 4 — `add_resource` path resolution (bd-2ly17i0d)
 
-- [ ] **Decision needed.** q2 documents `quarto.doc.add_resource` as document-relative (`docs/guides/authoring/lua-filters.qmd`, written with bd-o8pr). Quarto 1 resolves it against the calling script. Switching changes documented q2 behaviour.
+- [x] **Decided 2026-11-30: script-relative (Quarto 1 parity).** q2 documented `quarto.doc.add_resource` as document-relative (`docs/guides/authoring/lua-filters.qmd`, written with bd-o8pr); the user chose Quarto 1's rule, accepting the change to documented behaviour.
 - [ ] Then: tests first, implement, update docs.
 
 ### Phase 5 — docs and end-to-end
@@ -76,7 +76,7 @@ No HTML postprocessing: every file is found by reading a file q2 was explicitly 
 
 Scan `url(...)` and `@import "..."` / `@import url(...)` in each stylesheet, and recursively in each local stylesheet it imports. Strip `?query` and `#fragment` before resolving. Ignore targets with a scheme (`data:`, `http:`, …), protocol-relative `//`, fragment-only `#`, and root-absolute `/`. Resolve the rest against the source stylesheet's directory.
 
-### D5 — output layout (found while planning; needs a decision)
+### D5 — output layout (decided 2026-11-30: option A)
 
 Today every dependency file is stored **flat**, by base name: `css/player.css` becomes `libs/player/1.0.0/player.css` (Quarto 1 does the same). That defeats D1. A reference `url(../fonts/x.woff2)` in `css/player.css` points, from the flat copy, at `libs/player/fonts/x.woff2`, outside the dependency directory, so without rewriting the CSS it cannot work. Quarto 1 makes it work by copying such files into a hash-named folder and rewriting the reference; the triage rejected rewriting.
 
@@ -86,7 +86,13 @@ Options:
 - **(B) Keep the flat layout and rewrite** escaping references, as Quarto 1 does.
 - **(C) Keep the flat layout and warn** on any reference that would leave the dependency directory. Simplest, but the common `css/` + `fonts/` layout then never works.
 
-Recommendation: (A).
+**Decided: (A).** The user chose to preserve the source layout. Existing tests that register a dependency file from a subdirectory of its filter's directory will see their expected paths move; each such test change is reported.
+
+Output relative path of a dependency file, in order:
+
+1. the explicit `name` sub-field, which must be a relative path with no `..` (else a Lua error);
+2. the file's path relative to `base_dir`, after lexical normalization, when it stays inside `base_dir`;
+3. the file's base name (today's behaviour; also every engine dependency, which has no `base_dir`).
 
 ### D2 — missing-target noise
 
