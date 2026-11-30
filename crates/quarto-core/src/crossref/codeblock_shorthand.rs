@@ -57,7 +57,7 @@
 //!   block body. Only keys q2 can actually route are consumed: `label`
 //!   and `<reftype>-cap` (the `<reftype>` set comes from the
 //!   [`RefTypeRegistry`], so user-declared categories work out of the
-//!   box), plus `fig-scap` on the unlabelled figure path and `fig-alt`
+//!   box), plus `fig-scap` on the unlabelled diagram figure path and `fig-alt`
 //!   and `fig-align` on a diagram cell.
 //! - **Passed to the engine** — left in the body. This is everything
 //!   else (`echo`, `eval`, engine-specific options), *and* any
@@ -197,7 +197,15 @@ fn try_desugar_code_block(
             None => Wrapper::None,
         },
         // No label: a caption still deserves a figure, just an
-        // unnumbered one (decision 1).
+        // unnumbered one (decision 1). Only a diagram cell gets the
+        // `Block::Figure` here. An executable cell goes back through the
+        // qmd writer before the engine runs, and a figure that doesn't
+        // hold a lone image can't be read back (bd-emr4), so the caption
+        // would land as a stray paragraph after the cell (GH #1409).
+        // Its `fig-cap` stays in the body instead: the presenter writes
+        // it as the plot's alt text (`figure_cap`), and the reader turns
+        // that lone captioned image into an implicit figure.
+        None if !is_diagram_language(&language) => Wrapper::None,
         None => match consume("fig-cap".to_string()) {
             Some(caption) => {
                 let short = consume("fig-scap".to_string());
@@ -1383,6 +1391,26 @@ mod tests {
         };
         assert_eq!(plain_text(&p.content), "Caption without a label.");
         assert!(fig.caption.short.is_none());
+    }
+
+    /// GH #1409: an executable cell with a `fig-cap` but no `label` is
+    /// left alone. Wrapping it in a `Block::Figure` pre-engine doesn't
+    /// survive the qmd round trip (bd-emr4); the caption reached the
+    /// page as a stray paragraph. With `fig-cap` left in the body, the
+    /// presenter writes it as the plot's alt text and the reader makes
+    /// the implicit figure.
+    #[test]
+    fn unlabelled_fig_cap_on_an_executable_cell_stays_in_the_body() {
+        let reg = RefTypeRegistry::builtin();
+        let text =
+            "#| echo: false\n#| fig-cap: A simple chart\n#| fig-scap: Short\nplt.plot([1, 2, 3])\n";
+        let mut blocks = vec![code(text)];
+        desugar(&mut blocks, &reg);
+
+        let Block::CodeBlock(cb) = &blocks[0] else {
+            panic!("expected the cell untouched, got {:?}", blocks[0]);
+        };
+        assert_eq!(cb.text, text, "fig-cap must stay for the engine");
     }
 
     /// `fig-scap` is the short caption, which `Caption::short` models
