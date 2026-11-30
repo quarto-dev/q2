@@ -365,8 +365,8 @@
   },
   "Q-2-29": {
     "subsystem": "markdown",
-    "title": "Indented Footnote Content Not Supported",
-    "message_template": "Quarto markdown does not support indented footnote content. Use the div syntax instead: `::: ^ref ... :::`",
+    "title": "Footnote Definition Has No Content On Its Line",
+    "message_template": "A footnote definition's text must start on the same line as its label, as in `[^ref]: Text.`. For multi-paragraph footnotes, use the div syntax instead: `::: ^ref ... :::`",
     "docs_url": "https://quarto.org/docs/errors/markdown/Q-2-29",
     "since_version": "99.9.9"
   },
@@ -1691,6 +1691,13 @@
     "title": "List-table cell span is not empty",
     "message_template": "A list-table cell starts with a span that has content and a `colspan` or `rowspan` attribute. Only an empty span at the start of a cell, like `[]{colspan=2} text`, sets the cell's span.",
     "docs_url": "https://quarto.org/docs/errors/markdown/Q-2-61",
+    "since_version": "99.9.9"
+  },
+  "Q-2-62": {
+    "subsystem": "markdown",
+    "title": "Unquoted attribute value containing a comma",
+    "message_template": "Attribute values containing `,` must be quoted. Write `widths=\"1,3\"` rather than `widths=1,3`.",
+    "docs_url": "https://quarto.org/docs/errors/markdown/Q-2-62",
     "since_version": "99.9.9"
   },
   "Q-5-27": {
