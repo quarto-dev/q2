@@ -322,9 +322,16 @@ pub fn check_citation_keys(
     }
     let mut known: HashSet<String> = config.references.iter().map(|r| r.id.clone()).collect();
     for bib_path in &config.bibliography {
-        match load_bibliography(bib_path, base_dir, runtime, config.lang.as_deref()) {
-            Ok(references) => known.extend(references.into_iter().map(|r| r.id)),
-            Err(_) => return (pandoc, vec![]),
+        let ids = if has_yaml_extension(Path::new(bib_path)) {
+            hayagriva_keys(bib_path, base_dir, runtime)
+        } else {
+            load_bibliography(bib_path, base_dir, runtime, config.lang.as_deref())
+                .ok()
+                .map(|references| references.into_iter().map(|r| r.id).collect())
+        };
+        match ids {
+            Some(ids) => known.extend(ids),
+            None => return (pandoc, vec![]),
         }
     }
 
@@ -471,12 +478,115 @@ fn load_bibliography(
             .map(|entry| biblatex_entry_to_reference(entry, document_lang))
             .collect::<Result<_, _>>()
             .map_err(|error| CiteprocFilterError::BibliographyParseError(path, error))
+    } else if has_yaml_extension(&path) {
+        parse_csl_yaml(&content)
+            .map_err(|error| CiteprocFilterError::BibliographyParseError(path, error))
     } else {
         // Parse as a CSL-JSON array of references.
         let references: Vec<Reference> = serde_json::from_str(&content)
             .map_err(|e| CiteprocFilterError::BibliographyParseError(path, e.to_string()))?;
 
         Ok(references)
+    }
+}
+
+fn has_yaml_extension(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| matches!(extension.to_ascii_lowercase().as_str(), "yaml" | "yml"))
+}
+
+/// The entry keys of a Hayagriva bibliography, the YAML format Typst's
+/// `#bibliography` reads (a mapping keyed by entry id). `None` when the
+/// file cannot be read, is not such a mapping, or is CSL YAML (a
+/// `references:` list), which Typst cannot read and reports itself.
+fn hayagriva_keys(path: &str, base_dir: &Path, runtime: &dyn SystemRuntime) -> Option<Vec<String>> {
+    use yaml_rust2::{Yaml, YamlLoader};
+
+    let content = runtime
+        .file_read_string(&resolve_against_base(base_dir, path))
+        .ok()?;
+    let document = YamlLoader::load_from_str(&content)
+        .ok()?
+        .into_iter()
+        .next()?;
+    let Yaml::Hash(hash) = document else {
+        return None;
+    };
+    if matches!(
+        hash.get(&Yaml::String("references".to_string())),
+        Some(Yaml::Array(_))
+    ) {
+        return None;
+    }
+    hash.keys()
+        .map(|key| match key {
+            Yaml::String(s) => Some(s.clone()),
+            Yaml::Integer(i) => Some(i.to_string()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Parse a CSL YAML bibliography (bd-lr7ehdp9), the format Pandoc reads
+/// from `.yaml`/`.yml` files: a `references:` list, optionally between
+/// `---` / `...` markers, or a bare top-level list. A mapping without
+/// `references` holds no references, as in Pandoc.
+///
+/// The YAML goes through the same serde path as CSL-JSON, so every field
+/// survives (unknown ones land in `Reference::other`). Pandoc reads string
+/// values as Markdown; here they are CSL text as written, the same as
+/// q2's inline `references:` front matter, which flattens Markdown.
+fn parse_csl_yaml(content: &str) -> Result<Vec<Reference>, String> {
+    use yaml_rust2::{Yaml, YamlLoader};
+
+    let documents = YamlLoader::load_from_str(content).map_err(|e| e.to_string())?;
+    let Some(document) = documents.into_iter().next() else {
+        return Ok(Vec::new());
+    };
+    let entries = match document {
+        Yaml::Array(_) => document,
+        Yaml::Hash(mut hash) => match hash.remove(&Yaml::String("references".to_string())) {
+            Some(references @ Yaml::Array(_)) => references,
+            Some(_) => return Err("`references` must be a list".to_string()),
+            None => return Ok(Vec::new()),
+        },
+        Yaml::Null => return Ok(Vec::new()),
+        _ => return Err("expected a `references:` list".to_string()),
+    };
+    serde_json::from_value(yaml_to_json(entries)).map_err(|e| e.to_string())
+}
+
+/// Convert parsed YAML to JSON for serde.
+fn yaml_to_json(yaml: yaml_rust2::Yaml) -> serde_json::Value {
+    use serde_json::Value;
+    use yaml_rust2::Yaml;
+
+    match yaml {
+        Yaml::String(s) => Value::String(s),
+        Yaml::Integer(i) => Value::from(i),
+        Yaml::Real(r) => r
+            .parse::<f64>()
+            .ok()
+            .and_then(serde_json::Number::from_f64)
+            .map_or(Value::String(r), Value::Number),
+        Yaml::Boolean(b) => Value::Bool(b),
+        Yaml::Array(items) => Value::Array(items.into_iter().map(yaml_to_json).collect()),
+        Yaml::Hash(hash) => Value::Object(
+            hash.into_iter()
+                .filter_map(|(key, value)| {
+                    let key = match key {
+                        Yaml::String(s) => s,
+                        Yaml::Integer(i) => i.to_string(),
+                        Yaml::Real(r) => r,
+                        Yaml::Boolean(b) => b.to_string(),
+                        _ => return None,
+                    };
+                    Some((key, yaml_to_json(value)))
+                })
+                .collect(),
+        ),
+        Yaml::Null | Yaml::Alias(_) | Yaml::BadValue => Value::Null,
     }
 }
 
@@ -4716,6 +4826,88 @@ mod tests {
         }
     }
 
+    // ---- CSL YAML bibliography files (bd-lr7ehdp9, issue #1407) ----
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn load_yaml_bibliography(
+        name: &str,
+        content: &str,
+    ) -> Result<Vec<Reference>, CiteprocFilterError> {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(name), content).unwrap();
+        load_bibliography(name, dir.path(), &NativeRuntime::new(), None)
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn test_load_csl_yaml_references_key() {
+        // Pandoc's CSL YAML: a `references:` list, optionally inside
+        // `---` / `...` document markers. Numbers, date-parts, and
+        // fields Reference has no slot for all survive.
+        let references = load_yaml_bibliography(
+            "refs.yaml",
+            "---\nreferences:\n- id: lamport94\n  type: book\n  title: A Document Preparation System\n  volume: 3\n  author:\n  - family: Lamport\n    given: Leslie\n  issued:\n    date-parts: [[1994, 2]]\n  custom-thing: kept\n...\n",
+        )
+        .unwrap();
+        assert_eq!(references.len(), 1);
+        let reference = &references[0];
+        assert_eq!(reference.id, "lamport94");
+        assert_eq!(reference.ref_type, "book");
+        assert_eq!(
+            reference.title.as_deref(),
+            Some("A Document Preparation System")
+        );
+        assert_eq!(
+            reference.volume.as_ref().map(|value| value.as_str()),
+            Some("3".to_string())
+        );
+        assert_eq!(
+            reference.author.as_ref().unwrap()[0].family.as_deref(),
+            Some("Lamport")
+        );
+        assert_eq!(
+            reference.issued.as_ref().unwrap().date_parts,
+            Some(vec![vec![1994, 2]])
+        );
+        assert!(reference.other.contains_key("custom-thing"));
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn test_load_csl_yaml_bare_list_and_yml_extension() {
+        // Pandoc also accepts a bare top-level list.
+        let references =
+            load_yaml_bibliography("refs.yml", "- id: a\n  type: book\n- id: b\n  type: book\n")
+                .unwrap();
+        let ids: Vec<_> = references.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(ids, ["a", "b"]);
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn test_load_csl_yaml_without_references_is_empty() {
+        // Pandoc reads a YAML file with no `references:` as no references.
+        assert!(
+            load_yaml_bibliography("refs.yaml", "title: nothing here\n")
+                .unwrap()
+                .is_empty()
+        );
+        assert!(load_yaml_bibliography("refs.yaml", "").unwrap().is_empty());
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn test_load_csl_yaml_malformed_returns_parse_error() {
+        assert!(matches!(
+            load_yaml_bibliography("refs.yaml", "references: [unclosed\n"),
+            Err(CiteprocFilterError::BibliographyParseError(_, _))
+        ));
+        assert!(matches!(
+            load_yaml_bibliography("refs.yaml", "references: not-a-list\n"),
+            Err(CiteprocFilterError::BibliographyParseError(_, _))
+        ));
+    }
+
     #[test]
     #[cfg(not(target_arch = "wasm32"))]
     fn test_load_bibtex_malformed_file_returns_parse_error() {
@@ -5549,6 +5741,64 @@ mod tests {
         let (out, diagnostics) = check_paragraph(
             vec![cite_items(&[("missing2020", "", "", Some(key_span(5)))])],
             &[],
+        );
+        assert_eq!(
+            cite_ids(first_paragraph(&out)),
+            vec![vec!["missing2020".to_string()]]
+        );
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    }
+
+    // Typst reads a `.yml`/`.yaml` bibliography as Hayagriva (entries keyed
+    // by id), not CSL YAML, so the check reads it that way too
+    // (bd-lr7ehdp9: CSL YAML support must not turn Hayagriva keys into
+    // unknown-key markers).
+    const HAYAGRIVA_YML: &str = "harry:\n  type: Book\n  title: Harry Potter\n";
+
+    fn check_with_bibliography(
+        bibliography: &str,
+        content: Vec<Inline>,
+        files: &[(&str, &str)],
+    ) -> (Pandoc, Vec<DiagnosticMessage>) {
+        let rt = MemRuntime::new(files);
+        let pandoc = Pandoc {
+            meta: meta_map(vec![("bibliography", meta_string(bibliography))]),
+            blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
+                content,
+                source_info: si(),
+            })],
+        };
+        check_citation_keys(pandoc, Path::new("/mem"), &rt)
+    }
+
+    #[test]
+    fn key_check_reads_hayagriva_yaml_keys() {
+        let (out, diagnostics) = check_with_bibliography(
+            "refs.yml",
+            vec![cite_items(&[("harry", "", "", None)])],
+            &[("/mem/refs.yml", HAYAGRIVA_YML)],
+        );
+        assert_eq!(
+            cite_ids(first_paragraph(&out)),
+            vec![vec!["harry".to_string()]]
+        );
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+
+        let (_, diagnostics) = check_with_bibliography(
+            "refs.yml",
+            vec![cite_items(&[("missing2020", "", "", None)])],
+            &[("/mem/refs.yml", HAYAGRIVA_YML)],
+        );
+        assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    }
+
+    #[test]
+    fn key_check_leaves_csl_yaml_to_typst() {
+        // Typst cannot read CSL YAML and reports that itself.
+        let (out, diagnostics) = check_with_bibliography(
+            "refs.yaml",
+            vec![cite_items(&[("missing2020", "", "", None)])],
+            &[("/mem/refs.yaml", "references:\n- id: a\n  type: book\n")],
         );
         assert_eq!(
             cite_ids(first_paragraph(&out)),
