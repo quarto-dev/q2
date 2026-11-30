@@ -232,9 +232,7 @@ fn shadowed(key: &str, file: &str, location: Option<SourceInfo>) -> DiagnosticMe
 /// `q2-citation-key-check:` prefix, which
 /// `pandoc_filters::diagnostics` maps back to `Q-23-2` (without the source
 /// location the in-process check gives: the AST has left Q2 by then).
-pub fn deferred_key_check_filter<S: std::hash::BuildHasher>(
-    known: &HashSet<String, S>,
-) -> String {
+pub fn deferred_key_check_filter<S: std::hash::BuildHasher>(known: &HashSet<String, S>) -> String {
     let mut ids: Vec<&String> = known.iter().collect();
     ids.sort();
     let known_table = ids
@@ -527,6 +525,9 @@ mod tests {
             lua.contains("local known = { [\"alpha\"] = true, [\"zeta\"] = true }"),
             "{lua}"
         );
-        assert!(lua.contains("WARNING (q2) q2-citation-key-check: "), "{lua}");
+        assert!(
+            lua.contains("WARNING (q2) q2-citation-key-check: "),
+            "{lua}"
+        );
     }
 }

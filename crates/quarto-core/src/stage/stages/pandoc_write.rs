@@ -1100,7 +1100,10 @@ impl PandocWriteStage {
                     path: entry_path(path.clone())?,
                     filter_type: "lua",
                 });
-                Some((path, crate::typst_citations::deferred_key_check_filter(known)))
+                Some((
+                    path,
+                    crate::typst_citations::deferred_key_check_filter(known),
+                ))
             }
             _ => None,
         };
