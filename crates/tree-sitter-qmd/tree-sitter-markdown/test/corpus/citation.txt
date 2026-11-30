@@ -44,4 +44,37 @@ basic suppress author with brackets
             (citation_delimiter)
             (citation_id_suppress_author)
             (citation_delimiter)))))
-            
+
+================================================================================
+wildcard author in text (bd-ae2i9ei1)
+================================================================================
+@*
+--------------------------------------------------------------------------------
+    (document
+      (section
+        (pandoc_paragraph
+          (citation
+            (citation_delimiter)
+            (citation_id_author_in_text)))))
+================================================================================
+wildcard suppress author (bd-ae2i9ei1)
+================================================================================
+-@*
+--------------------------------------------------------------------------------
+    (document
+      (section
+        (pandoc_paragraph
+          (citation
+            (citation_delimiter)
+            (citation_id_suppress_author)))))
+================================================================================
+leading star key (bd-ae2i9ei1)
+================================================================================
+@*foo
+--------------------------------------------------------------------------------
+    (document
+      (section
+        (pandoc_paragraph
+          (citation
+            (citation_delimiter)
+            (citation_id_author_in_text)))))

@@ -802,6 +802,10 @@ module.exports = grammar({
             alphanumerics and single internal punctuation characters (:.#$%&-+?<>~/), 
             it must be surrounded by curly braces, which are not considered part of the key.
 
+            Pandoc also lets a key start with `*` (its simpleCiteIdentifier:
+            "@* for wildcard in nocite"), so `@*` is the cite-everything key
+            and `@*foo` is the key `*foo` (bd-ae2i9ei1).
+
             citations are impossible to parse in a context-free manner, so we parse
             them as terminal nodes and then use a post-processing step taking advantage
             of the inline_link syntax
@@ -817,10 +821,10 @@ module.exports = grammar({
                 alias("}", $.citation_delimiter),
             ),
             seq(alias($._cite_author_in_text, $.citation_delimiter),
-                alias(new RegExp('[0-9A-Za-z_]+([:.#$%&+?<>~/-][0-9A-Za-z_]+)*'), $.citation_id_author_in_text)
+                alias(new RegExp('(\\*[0-9A-Za-z_]*|[0-9A-Za-z_]+)([:.#$%&+?<>~/-][0-9A-Za-z_]+)*'), $.citation_id_author_in_text)
             ),
             seq(alias($._cite_suppress_author, $.citation_delimiter),
-                alias(new RegExp('[0-9A-Za-z_]+([:.#$%&+?<>~/-][0-9A-Za-z_]+)*'), $.citation_id_suppress_author)
+                alias(new RegExp('(\\*[0-9A-Za-z_]*|[0-9A-Za-z_]+)([:.#$%&+?<>~/-][0-9A-Za-z_]+)*'), $.citation_id_suppress_author)
             ),
         ),
 
