@@ -297,6 +297,7 @@ fn claim_and_spawn(
                 .remove(&rel_path_for_task)
         };
 
+        let succeeded = result.is_ok();
         if let Err(e) = result {
             let msg = e.clone();
             if let Some(existing) = ctx_for_task.index().get_capture(&rel_path_for_task) {
@@ -329,11 +330,18 @@ fn claim_and_spawn(
             }
         }
 
-        // A save arrived during the run, which read the file before it: check the document
-        // once more. Under `auto` this re-runs it when it is stale (after a failed run too,
-        // since the failed run's input was the older text); a request that was not made, no
-        // re-check, so a failing document does not retry itself.
-        if rerun {
+        // The run read the file before it ran, so a save that arrived meanwhile is not in the
+        // capture it just wrote. Check the document once more when:
+        //   - a request was queued during the run (`rerun`): under `auto` this re-runs it when
+        //     it is stale, after a failed run too, since the failed run's input was the older
+        //     text; or
+        //   - the run succeeded: a save that undid the text being run compares equal to the
+        //     capture still in the sidecar, so it reads fresh and queues nothing (GH #1340).
+        //     The run then marked the document fresh over text it never saw. Comparing the
+        //     file to the capture just written catches it.
+        // A failed run with nothing queued is not re-checked, so a failing document does not
+        // retry itself.
+        if rerun || succeeded {
             let runtime: Arc<dyn SystemRuntime> = Arc::new(crate::render_flags::native_runtime());
             if let Err(e) = pollster::block_on(crate::capture_driver::recompute_staleness(
                 ctx_for_task,

@@ -675,3 +675,50 @@ async fn auto_re_runs_after_a_stale_copy_was_served_at_startup() {
     })
     .await;
 }
+
+/// A save that undoes the text being re-executed (edit to B, then undo back to A while B
+/// runs) is compared against the capture still in the sidecar, which is A's: it reads fresh,
+/// so nothing is queued for the run's end. B's run then marks the document fresh over a file
+/// that holds A. The worker must re-check the file after a successful run (GH #1340).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn auto_runs_a_revert_saved_during_a_run() {
+    let dir = tempfile::TempDir::with_prefix("q2-live-revert-").unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let doc = root.join("doc.qmd");
+    std::fs::write(&doc, recording_doc("ok1")).unwrap();
+    let probe = Probe::default();
+    let reg = registry(&probe);
+    let c = cfg(
+        EnginePolicy::Auto,
+        &root.join("cache"),
+        vec![RecordSource::Engine],
+    );
+    let (ctx, _data) = hub_ctx(&root).await;
+    capture_driver::record_eager_captures(ctx.clone(), plain_runtime(), Some(reg.clone()), &c)
+        .await
+        .unwrap();
+
+    std::fs::write(&doc, recording_doc("BLOCK")).unwrap();
+    capture_driver::recompute_staleness(
+        ctx.clone(),
+        plain_runtime(),
+        "doc.qmd",
+        Some(reg.clone()),
+        &c,
+    )
+    .await
+    .unwrap();
+    wait_for("the blocked run to start", 30, || runs(&probe) == 2).await;
+
+    // The revert arrives while the run is inside the engine.
+    std::fs::write(&doc, recording_doc("ok1")).unwrap();
+    capture_driver::recompute_staleness(ctx.clone(), plain_runtime(), "doc.qmd", Some(reg), &c)
+        .await
+        .unwrap();
+    probe.gate.release();
+
+    wait_for("the reverted text to run after the first run", 20, || {
+        runs(&probe) == 3 && copy_text(&root, "doc").contains("ok1")
+    })
+    .await;
+}
