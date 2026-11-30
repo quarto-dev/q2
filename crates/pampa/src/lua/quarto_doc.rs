@@ -500,10 +500,13 @@ pub fn register_quarto_doc(lua: &Lua) -> Result<()> {
 
     // quarto.doc.add_resource(path) — bd-o8pr Phase 3.
     //
-    // Append `path` to the per-document resource report. The path is
-    // interpreted relative to the document being processed (Q1
-    // parity). The orchestrator drains the report after the filter
-    // pass and copies the file into the output dir.
+    // Append `path` to the per-document resource report. A relative path
+    // is resolved against the calling script's directory, as Quarto 1
+    // does (`resolvePathExt` in init.lua; bd-2ly17i0d). Without a known
+    // script directory it is left as is, and resolved against the
+    // document downstream. The orchestrator drains the report after the
+    // filter pass and copies the file into the output dir, at its
+    // project-relative path.
     //
     // Calls are append-only by design: there is no remove_resource.
     // A filter that mutates `meta.resources` to remove an entry is
@@ -521,8 +524,17 @@ pub fn register_quarto_doc(lua: &Lua) -> Result<()> {
             let quarto: Table = lua.globals().get("quarto")?;
             let doc_table: Table = quarto.get("doc")?;
             let resources: Table = doc_table.get("_resources")?;
+            let script_dir = current_script_dir(lua)?;
+            let resolved = if script_dir.is_empty() || std::path::Path::new(&path).is_absolute() {
+                path
+            } else {
+                PathBuf::from(&script_dir)
+                    .join(&path)
+                    .to_string_lossy()
+                    .to_string()
+            };
             let len = resources.raw_len();
-            resources.set(len + 1, path)?;
+            resources.set(len + 1, resolved)?;
             Ok(())
         })?,
     )?;
@@ -567,9 +579,9 @@ pub fn extract_html_dependencies(lua: &Lua) -> Result<Vec<HtmlDependency>> {
 /// Extract resource paths collected during Lua execution
 /// (`bd-o8pr` Phase 3).
 ///
-/// Returns the raw path strings the filter passed to
-/// `quarto.doc.add_resource(...)`. Resolution against the project
-/// root happens upstream in
+/// Returns the paths the filter passed to `quarto.doc.add_resource(...)`,
+/// already joined to the calling script's directory when one was known.
+/// Resolution against the project root happens upstream in
 /// `quarto_core::project_resources::resolve_reported_resources`.
 pub fn extract_resources(lua: &Lua) -> Result<Vec<PathBuf>> {
     let quarto: Table = lua.globals().get("quarto")?;
@@ -1104,6 +1116,38 @@ mod tests {
         assert!(
             err.to_string().contains("'resources' must be an array"),
             "{err}"
+        );
+    }
+
+    // bd-2ly17i0d: `add_resource` paths are relative to the calling
+    // script, as in Quarto 1 (`resolvePathExt` in init.lua).
+    #[test]
+    fn test_add_resource_resolves_against_the_script_directory() {
+        let lua = create_test_lua_with_format("html");
+        push_script_dir(&lua, "/ext").unwrap();
+        lua.load(r#"quarto.doc.add_resource("data/x.csv")"#)
+            .exec()
+            .unwrap();
+
+        assert_eq!(
+            extract_resources(&lua).unwrap(),
+            vec![PathBuf::from("/ext").join("data/x.csv")]
+        );
+    }
+
+    /// Without a known script directory there is nothing to resolve
+    /// against; the path is left for the document-relative resolution
+    /// downstream.
+    #[test]
+    fn test_add_resource_without_script_dir_keeps_the_raw_path() {
+        let lua = create_test_lua_with_format("html");
+        lua.load(r#"quarto.doc.add_resource("data/x.csv")"#)
+            .exec()
+            .unwrap();
+
+        assert_eq!(
+            extract_resources(&lua).unwrap(),
+            vec![PathBuf::from("data/x.csv")]
         );
     }
 

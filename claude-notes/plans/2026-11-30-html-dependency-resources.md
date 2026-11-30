@@ -54,7 +54,7 @@ No HTML postprocessing: every file is found by reading a file q2 was explicitly 
 ### Phase 4 — `add_resource` path resolution (bd-2ly17i0d)
 
 - [x] **Decided 2026-11-30: script-relative (Quarto 1 parity).** q2 documented `quarto.doc.add_resource` as document-relative (`docs/guides/authoring/lua-filters.qmd`, written with bd-o8pr); the user chose Quarto 1's rule, accepting the change to documented behaviour.
-- [ ] Then: tests first, implement, update docs.
+- [x] Then: tests first, implement, update docs.
 
 ### Phase 5 — docs and end-to-end
 

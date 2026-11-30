@@ -202,14 +202,21 @@ both publish the file:
 
 ``` lua
 function Meta(meta)
-  quarto.doc.add_resource("data/extra.csv")  -- relative to the document
+  quarto.doc.add_resource("data/extra.csv")  -- relative to this filter
 
   local r = meta.resources or pandoc.List()  -- or edit the list itself
-  r:insert("data/more.csv")
+  r:insert("data/more.csv")                  -- relative to the document
   meta.resources = r
   return meta
 end
 ```
+
+The two differ in what a relative path is relative to.
+`quarto.doc.add_resource` resolves it against the filter's own directory,
+as Quarto 1 does, so an extension can publish a file it ships. Entries of
+`meta.resources` are relative to the document, like the `resources:` key
+in YAML. Either way, the file is copied to the same path in the output
+directory that it has in the project.
 
 Removing an entry works only for entries Quarto added itself. Quarto
 puts every local file that a markdown link points at into
