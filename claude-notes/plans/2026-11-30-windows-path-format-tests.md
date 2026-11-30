@@ -2,17 +2,16 @@
 title: 'Windows: path-format test failures (bd-pbkgxxqo)'
 date: 2026-11-30
 description: 'Triage of the 45 Windows path-format test failures from the first Windows baseline run, sorted into three mechanisms with a test-side or product-side fix each.'
-status: draft  # Investigation — pending design alignment with user; do not implement before the go-ahead
+status: active  # Epic: work split into child strands, see Work split
 braid:
   strand: bd-pbkgxxqo
 ---
 
 **Worktree:** `.worktrees/bd-pbkgxxqo-windows-path-format-test` (branch `braid/bd-pbkgxxqo-windows-path-format-test`, based on `main` @ `b538d9f61`)
-**Do not start implementation until the user gives the go-ahead.**
 
 ## Triage verdict
 
-**Ready to design.** Every failure the strand lists is in the CI log, plus 14 it did not name; they reduce to three mechanisms, two of them mechanical. The design questions are about where to fix (test or product) for the third mechanism and a handful of in-memory fixtures.
+**Designed and split.** Every failure the strand lists is in the CI log, plus 14 it did not name; they reduce to three mechanisms. The fix side for each was decided on 2026-11-30 (see Decisions), and the work is split into six child strands of this epic, one PR each (see Work split).
 
 ## Issue context
 
@@ -59,28 +58,33 @@ The runner's `TEMP` is `C:\Users\RUNNER~1\…` while canonical paths say `runner
 - `quarto-preview import_route::every_fixture_reads_to_the_recorded_json_and_status`: the qmd from a docx import differs from `expected.qmd`, not a path comparison.
 - `engine_error_policy::knitr_document_execute_error_true_allows_plain_cell_error`: "Missing package: rmarkdown", the R provisioning group of bd-23owal55.
 
-## Proposed phases (draft)
+## Decisions (2026-11-30)
 
-- Phase 0 — RED baseline: record the 45 failing names locally (A and B) and with an 8.3 `TEMP` (C).
-- Phase 1 — Mechanism A: route test canonicalization through `quarto_system_runtime::canonical::canonicalize`; optionally a guard against new direct `std::fs::canonicalize` calls.
-- Phase 2 — Mechanism B: per test, as classified above, with the sandbox matcher decision first.
-- Phase 3 — Mechanism C: make request virtualization compare canonical forms (or the harness's alternative, per question 3).
-- Phase 4 — Dispatch `test-suite.yml` with `runners=["windows-latest"]` and diff the failure list against the baseline.
+- One PR per unit of work, each tracked by a child strand of this epic; no single PR for the 45 failures.
+- Mechanism A is test-side: the tests switch to `quarto_system_runtime::canonical::canonicalize`.
+- A clippy `disallowed-methods` guard against `std::fs::canonicalize` / `Path::canonicalize` is wanted, but as separate work after A: the workspace has about 380 direct calls in about 187 files (257 under `tests/`, 117 in `src/`, 5 in xtask; `rg "fs::canonicalize\(|\.canonicalize\(\)"` at `b538d9f61`), and product sites may be real bugs.
+- Sandbox matching is fixed in the product (component-wise comparison).
+- `VirtualFileSystem` treats a rooted, drive-less path as absolute on every target.
+- 8.3 `TEMP`: a product fix is preferred over pinning `TEMP` in CI, once the mechanism is confirmed. Whether the `pandoc_request_execute` argv quotes belong here or with bd-3t30x2qc is settled in that strand.
 
-## Open design questions for the user
+## Work split
 
-1. **Guard for mechanism A.** After fixing the call sites, add a `disallowed-methods` clippy entry for `std::fs::canonicalize` / `Path::canonicalize` (allowed only in `canonical.rs`), or rely on the Windows CI leg once it exists? The guard catches regressions on Mac/Linux, where nobody sees them today.
-2. **Sandbox matching.** Fix `PathPattern::matches` to compare normalized paths (component-wise `starts_with`), a product change in a security check, or only spell the test fixture natively? I lean to the product fix, since a Lua-supplied forward-slash path against a native allow-list hits the same mismatch.
-3. **8.3 TEMP.** Fix the product (canonicalize both sides before virtualizing) or pin `TEMP` to a long path in CI? The product fix covers real users with long user names; the CI pin hides it.
-4. **VFS on native Windows.** Its only production use is wasm32, where `/…` is absolute. Fix the test (gate nothing, but build paths the VFS accepts on every host), or make `VirtualFileSystem` treat a rooted `/…` path as absolute on every target so native tests exercise wasm semantics? I lean to the latter, since the type's contract is the wasm path model.
-5. **`pandoc_request_execute` argv quotes.** Keep it here with mechanism C, or move the quoting half to bd-3t30x2qc (argv quoting)?
-6. **PR split.** One PR per mechanism (A mechanical and large, B and C product changes needing review), or one PR?
+| Strand | Work | Fix side |
+|---|---|---|
+| bd-1d09k1lf | Mechanism A: about 27 tests switch to the canonical helper | Test |
+| bd-jhz2pw4k | Route the remaining direct canonicalize calls, then the clippy guard (blocked by bd-1d09k1lf) | Product and test |
+| bd-y9d8wss3 | Sandbox `PathPattern` component-wise matching | Product |
+| bd-ilue4z3m | VFS rooted paths absolute on every target | Product |
+| bd-53wp33wh | glob mock, params, format_defaults fixtures | Test (format_defaults to classify) |
+| bd-7lh9rj6h | 8.3 short-name `TEMP` in request virtualization: confirm, then fix | Product, after investigation |
 
-## Risks / tradeoffs (draft)
+Each strand carries its failing tests and repro command. After the last one, dispatch `test-suite.yml` with `runners=["windows-latest"]` and diff the failure list against the baseline before closing this epic.
+
+## Risks / tradeoffs
 
 - Mechanism C cannot be verified on this machine without an 8.3 alias; the CI dispatch is the backstop.
 - The sandbox change touches a security policy; it needs tests for both spellings and the existing `..` escape cases.
-- The counts are from a run 43 commits behind the base; Phase 0 re-derives them.
+- The counts are from a run 43 commits behind the base; each child strand re-runs its failing tests before fixing.
 
 ## Local run log
 
