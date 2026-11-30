@@ -353,6 +353,8 @@ describe('the moved message and the event log (specs 14, events)', () => {
     await e.settle(() => docIdOf(e, 'a.qmd') !== doc);
     await waitFor(async () => (await events(e)).some((x) => x.event === 'reset'), 'the reset event');
     expect((await events(e)).map((x) => x.event)).toEqual(expect.arrayContaining(['held', 'retired', 'reset']));
+    // The reset's git work (slower on Windows) can still hold the gate shut; a disk edit made then is dropped.
+    await e.settle(() => e.sync.cloneState()!.gateClosed === false);
     await editDisk(e, 'a.qmd', 'A committed\n');
     await waitFor(() => e.sync.docText('a.qmd') === 'A committed\n', 'edit reaching the doc');
     commitAll(e.clone, 'c');

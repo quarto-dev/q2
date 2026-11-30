@@ -56,9 +56,10 @@ describe('terminal server (DM2)', () => {
   it('spawns the shell in the given directory with the demo environment', async () => {
     const { s, cwd } = await start();
     const c = await connect(s.url);
-    c.ws.send(JSON.stringify({ type: 'input', data: 'pwd; echo mark=$DEMO_MARK\r' }));
+    c.ws.send(JSON.stringify({ type: 'input', data: '(pwd -W 2>/dev/null || pwd); echo mark=$DEMO_MARK\r' }));
     await until(() => c.out().includes(`mark=yes`));
-    expect(c.out()).toContain(cwd);
+    // Git bash on Windows prints `C:/…` (pwd -W); normalize separators before comparing.
+    expect(c.out().replace(/\\/g, '/')).toContain(cwd.replace(/\\/g, '/'));
     c.ws.close();
   });
 

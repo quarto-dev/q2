@@ -65,13 +65,28 @@ export interface TerminalServer {
   close(): Promise<void>;
 }
 
+/**
+ * The shell to spawn when the caller names none. POSIX: `$SHELL`, else zsh. Windows has no `$SHELL` and no
+ * `/bin/zsh`, so (the demo types POSIX commands) prefer Git for Windows' bash, falling back to `%COMSPEC%`.
+ */
+function defaultShell(): string {
+  if (process.platform !== 'win32') return process.env.SHELL ?? '/bin/zsh';
+  const roots = [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs')];
+  for (const r of roots) {
+    if (!r) continue;
+    const bash = path.join(r, 'Git', 'bin', 'bash.exe');
+    if (existsSync(bash)) return bash;
+  }
+  return process.env.COMSPEC ?? 'powershell.exe';
+}
+
 export async function startTerminalServer(o: TerminalServerOptions): Promise<TerminalServer> {
   ensureSpawnHelperExecutable();
   const token = randomBytes(18).toString('hex');
   const commands: ((l: string) => void)[] = [];
   const clients = new Set<WebSocket>();
 
-  const shell = o.shell ?? process.env.SHELL ?? '/bin/zsh';
+  const shell = o.shell ?? defaultShell();
   // No startup files: the prompt is `$ ` and nothing in the user's setup disturbs the demo.
   const shellArgs = shell.endsWith('zsh') ? ['-f', '-i'] : shell.endsWith('bash') ? ['--norc', '--noprofile', '-i'] : ['-i'];
   let scrollback = '';

@@ -2,11 +2,16 @@
  * GE-7 test specification 4 (the SPA's notice component): one aggregate notice per batch, in a `role="status"` region
  * with `aria-live`, with a dismiss action. The wording itself is tested in the git-epochs package.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { createSwapStatusStore } from '@quarto/preview-runtime';
 
 import { SwapNotice } from './SwapNotice';
+
+// The runtime barrel re-exports wasmRenderer, which imports the built WASM package, and CI's SPA test step has no WASM
+// build. Vite's import analysis fails on that import before any module mock applies, so serve the barrel from the one
+// module this test needs.
+vi.mock('@quarto/preview-runtime', () => import('../../../ts-packages/preview-runtime/src/swapStatus'));
 
 afterEach(cleanup);
 

@@ -94,6 +94,11 @@ describe('HeadlessPeer', () => {
     const onRejection = (e: unknown) => rejections.push(e);
     process.on('unhandledRejection', onRejection);
     try {
+      // Close b's folder watcher first. On Linux Node implements recursive `fs.watch` in JS, and when the watched root
+      // becomes a symlink loop it throws ELOOP from `lstatSync` inside its own event handler, which no `error`
+      // listener can catch: Vitest reports an unhandled error and fails the run. The failed sync under test comes
+      // from the index change below, not from the watcher.
+      b.host.watcher.dispose();
       await fs.rename(dirB, `${dirB}-moved`);
       dirs.push(`${dirB}-moved`);
       await fs.symlink(path.basename(dirB), dirB); // dirB -> dirB: ELOOP

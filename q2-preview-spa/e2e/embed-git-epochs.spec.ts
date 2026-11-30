@@ -84,6 +84,8 @@ test.describe('git epochs, hub with editor guests', () => {
   });
 
   test('S3: an edit stranded by the switch is named in the notice; the file matches feature', async ({ browser }) => {
+    // The waits below add up to 60 s; the 30 s default test timeout cut them off on slow (Windows) runners.
+    test.setTimeout(120_000);
     const h = await start();
     const [a, b] = await guestsOnA(browser, h.url);
     await a.context.setOffline(true);
