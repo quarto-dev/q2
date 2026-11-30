@@ -1,0 +1,14 @@
+---
+title: "Issue 1407 repro"
+bibliography:
+  - refs.bib
+  - refs.json
+references:
+  - id: inline1
+    type: webpage
+    title: An inline reference
+filters:
+  - list-refs.lua
+---
+
+Cites @knuth84 and @lamport94; mentions @cscheid (not a reference).
