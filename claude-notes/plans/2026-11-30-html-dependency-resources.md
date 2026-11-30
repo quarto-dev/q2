@@ -1,0 +1,93 @@
+# HTML dependency resources and stylesheet references (issue #1412)
+
+- **Strands**: bd-hpi6v7zt (main), bd-mcy2316m (`name` sub-field), bd-2ly17i0d (`add_resource` path)
+- **Branch**: `issue-1412`
+- **Triage**: `claude-notes/issue-reports/1412/triage.md` (design, decisions D1–D4, Q1 references)
+
+## Overview
+
+`quarto.doc.add_html_dependency` copies only a dependency's `stylesheets` and `scripts`. Quarto 1 also copies the dependency's `resources`, and every local file the dependency's stylesheets refer to with `url()` or `@import`, into the dependency's directory. Without either, an extension that ships a font with its stylesheet gets a 404 for the font.
+
+This plan lands one PR (decision D4) as a sequence of commits:
+
+1. `name` sub-field on dependency file entries (bd-mcy2316m) — introduces the file-entry type the next phases reuse.
+2. The `resources` field (Part A).
+3. Copy-time scan of dependency stylesheets (Part B), with a new warning code.
+4. `quarto.doc.add_resource` path resolution (bd-2ly17i0d) — **blocked on a user decision**, see Phase 4.
+5. Docs and end-to-end verification.
+
+No HTML postprocessing: every file is found by reading a file q2 was explicitly asked to copy.
+
+## Checklist
+
+### Phase 1 — `name` sub-field (bd-mcy2316m)
+
+- [ ] Tests first: Lua `{ name = "zoom.min.js", path = "src/zoom.js" }` is extracted with that name; a bare string and `{ path = ... }` default the name to the path's base name; `store_html_dependencies` stores at `libs/{name}[/{version}]/zoom.min.js`; the `ExecuteResult` serde round-trip still accepts the old plain-string form.
+- [ ] Introduce `DependencyFile { path, name }` in `crates/pampa/src/lua/quarto_doc.rs`. Serialize a file whose name equals its path's base name as a plain string, so stored engine captures stay byte-compatible; deserialize either form.
+- [ ] Thread it through `extract_html_dependencies`, `store_html_dependencies`, `ts_engine::translate_html_dep`.
+- [ ] Update docs sentence "The copied file always keeps the base name of its path."
+
+### Phase 2 — `resources` field (Part A)
+
+- [ ] Tests first: `resources` no longer warns; a non-array value errors; resources are stored as `res:{name}[:{version}]:{file}` at `libs/{name}[/{version}]/{file}`, scope `Project`; they are not linked or scripted; a resources-only dependency is recognized as already registered on the second call (collision guard), and differing resource bytes count as a collision.
+- [ ] Move `resources` to `SUPPORTED_FIELDS`; add `resources: Vec<DependencyFile>` (`#[serde(default)]`).
+- [ ] Store resource artifacts; extend the collision guard to the `res:` prefix.
+- [ ] Confirm no consumer of `css:`/`js:` prefixes picks up `res:`.
+
+### Phase 3 — stylesheet reference scan (Part B)
+
+- [ ] Record the registering filter's directory on the dependency (`base_dir: Option<PathBuf>`, `#[serde(default)]`), D1.
+- [ ] New catalog code `Q-11-8` (lua subsystem) "HTML dependency stylesheet reference not copied", with `docs/errors/lua/Q-11-8.qmd` and its sidebar entry, in the same commit (D3).
+- [ ] Tests first (unit, in `dependency.rs`, each on a temp directory):
+  - an existing sibling `url(Mono.woff2)` is stored next to the stylesheet;
+  - a nested `url(fonts/x.woff2)` is stored at `fonts/x.woff2` beside the stylesheet; `url(../fonts/x.woff2)` from `css/player.css`, with `base_dir` the extension root, resolves according to decision D5;
+  - quoted, unquoted, and `?#iefix`/`#frag`-suffixed targets resolve;
+  - `data:`, `http(s):`, `//host`, `#id`, and `/abs` targets are ignored without a warning;
+  - a missing plain `url()` target warns once with Q-11-8;
+  - a target escaping `base_dir` warns with Q-11-8 and is not copied;
+  - an `@font-face` `src:` list where at least one target exists warns about none (D2 option b); one where none exists warns;
+  - a local `@import "other.css"` is copied and scanned; an import cycle terminates;
+  - the stylesheet bytes are stored unchanged.
+- [ ] Implement the scanner (a small module, so `bd-dxp854dw` can reuse it later).
+- [ ] Referenced files participate in the collision guard (byte comparison) like resources.
+
+### Phase 4 — `add_resource` path resolution (bd-2ly17i0d)
+
+- [ ] **Decision needed.** q2 documents `quarto.doc.add_resource` as document-relative (`docs/guides/authoring/lua-filters.qmd`, written with bd-o8pr). Quarto 1 resolves it against the calling script. Switching changes documented q2 behaviour.
+- [ ] Then: tests first, implement, update docs.
+
+### Phase 5 — docs and end-to-end
+
+- [ ] `docs/guides/authoring/lua-filters.qmd`: describe `resources` and the automatic stylesheet-reference copying; remove `resources` from "Fields not yet supported".
+- [ ] End-to-end through `q2 render` on `claude-notes/issue-reports/1412/repro/` (single file and website), output inspected and recorded below.
+- [ ] `cargo xtask verify` (full, since `quarto-core` and `pampa` feed the WASM build); Windows clippy cross-check for touched crates.
+
+## Details
+
+### Artifact keys
+
+| Kind | Key | Path |
+|---|---|---|
+| stylesheet | `css:{name}[:{version}]:{file}` | `libs/{name}[/{version}]/{file}` |
+| script | `js:{name}[:{version}]:{file}` | same |
+| resource, or a file a stylesheet refers to | `res:{name}[:{version}]:{relpath}` | `libs/{name}[/{version}]/{relpath}` |
+
+### Reference scan rules
+
+Scan `url(...)` and `@import "..."` / `@import url(...)` in each stylesheet, and recursively in each local stylesheet it imports. Strip `?query` and `#fragment` before resolving. Ignore targets with a scheme (`data:`, `http:`, …), protocol-relative `//`, fragment-only `#`, and root-absolute `/`. Resolve the rest against the source stylesheet's directory.
+
+### D5 — output layout (found while planning; needs a decision)
+
+Today every dependency file is stored **flat**, by base name: `css/player.css` becomes `libs/player/1.0.0/player.css` (Quarto 1 does the same). That defeats D1. A reference `url(../fonts/x.woff2)` in `css/player.css` points, from the flat copy, at `libs/player/fonts/x.woff2`, outside the dependency directory, so without rewriting the CSS it cannot work. Quarto 1 makes it work by copying such files into a hash-named folder and rewriting the reference; the triage rejected rewriting.
+
+Options:
+
+- **(A) Preserve the source layout.** Store every dependency file at its path relative to the registering filter's directory (`base_dir`): `libs/player/1.0.0/css/player.css`, `libs/player/1.0.0/fonts/x.woff2`. References keep working unchanged, no CSS is rewritten, and the `<link>`/`<script>` href follows the stored path. A file outside `base_dir`, or a dependency without one (engine dependencies), is stored by base name as today. An explicit `name` sub-field is the output path relative to the dependency directory, as in Quarto 1. Changes the output path of any dependency file that lives in a subdirectory of its extension; `dependency.rs` already states q2 makes no promise about this layout.
+- **(B) Keep the flat layout and rewrite** escaping references, as Quarto 1 does.
+- **(C) Keep the flat layout and warn** on any reference that would leave the dependency directory. Simplest, but the common `css/` + `fonts/` layout then never works.
+
+Recommendation: (A).
+
+### D2 — missing-target noise
+
+Inside one `@font-face` block, the `src:` declaration's `url()` targets are a fallback list: warn only when none of them exists. Every other missing target warns individually.
