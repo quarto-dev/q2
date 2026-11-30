@@ -125,16 +125,19 @@ The same scanner should later serve `bd-dxp854dw` (stylesheets copied by the `fo
 - End-to-end through the binary: the `repro/` fixture produces `page_files/libs/player/1.0.0/{player.css,Mono.woff2,notes.txt}`, plus the website variant under `_site/site_libs/libs/player/1.0.0/`.
 - Docs: replace `resources` in the "Fields not yet supported" section of `docs/guides/authoring/lua-filters.qmd` with a short description of `resources` and of the automatic `url()` copying.
 
-## Decisions needed before implementation
+## Decisions
 
-- **D1. What counts as the dependency's directory for the escape rule?** Options: the stylesheet's own directory (strictest: `css/player.css` could not reach `fonts/x.woff2`, a very common layout) or the directory of the filter that registered the dependency (usually the extension root). Recommendation: the registering filter's directory, with a fallback to the stylesheet's directory when the script directory is unknown.
-- **D2. Warning noise for missing targets.** Vendored CSS often names several font formats in one `src:` list (`woff2`, `woff`, `ttf`, `eot`) while the extension ships only one. With a warning per missing target, such an extension warns on every render with no way to silence it. Options: (a) warn per missing target; (b) inside one `@font-face` `src:` list, warn only if *no* listed target exists; (c) one aggregated warning per dependency. Recommendation: (b) combined with (c).
-- **D3. Diagnostic codes.** The new warnings come from q2, not from the filter, so they should not reuse Q-11-1 (the catch-all for filter-emitted diagnostics). Recommendation: one new catalog code for "dependency stylesheet reference not copied" (missing or escaping), with its docs page and sidebar entry in the same commit, per the `error-docs-*` lint rules. Moving the remaining unsupported-field warning (`meta`, `links`, `serviceworkers`, `head`) off Q-11-1 is optional and can be left out.
-- **D4. Scope of the fix PR.** Recommendation: Parts A and B together, since the issue is not fixed for typical extensions without Part B; the `add_resource` path bug (Q2) and `bd-mcy2316m` (`name` sub-field) as separate PRs.
+- **D1. What counts as the dependency's directory for the escape rule?** *Decided (2026-11-30):* the directory of the filter that registered the dependency (usually the extension root), falling back to the stylesheet's own directory when the script directory is unknown. The stylesheet's own directory was rejected because it would forbid the common `css/player.css` → `../fonts/x.woff2` layout.
+- **D2. Warning noise for missing targets.** *Open.* Vendored CSS often names several font formats in one `src:` list (`woff2`, `woff`, `ttf`, `eot`) while the extension ships only one. Options: (a) warn per missing target; (b) inside one `@font-face` `src:` list, warn only if *no* listed target exists; (c) one aggregated warning per dependency. The user leaned to (a), on the reasoning that a warning with a code can be turned off with `diagnostics:` metadata, and that turning it off for one extension would leave other extensions' warnings alone. Checked against the suppression mechanism (`crates/quarto-core/src/diagnostic_policy.rs`):
+  - The first half holds: a coded warning can be silenced with `diagnostics: {Q-x-y: off}` in `_quarto.yml`, `_metadata.yml`, or front matter.
+  - The second half does not. A policy is keyed **only by code**, and is resolved from the document's *merged* metadata. Nothing records which extension a diagnostic came from. A `diagnostics:` entry written in an extension's `contributes.metadata` becomes an ordinary low-precedence layer of that merge (`extension_contribution_layers` in `crates/quarto-core/src/metadata_layers.rs`, which takes every extension in the document's discovered set, not only the ones it uses). So it silences the code for every extension in every document it reaches. A filter-only extension such as the one in this issue has no `contributes.metadata` at all unless its author adds one.
+  - Volume: a dependency is stored per document, and cross-document dedup of identical warnings is not implemented (`bd-k2ox4tqq`). With (a), one vendored stylesheet missing three font formats prints three warnings on every page of a website that uses the extension.
+- **D3. Diagnostic codes.** *Decided:* one new catalog code for "dependency stylesheet reference not copied" (missing or escaping), with its docs page and sidebar entry in the same commit, per the `error-docs-*` lint rules. Moving the remaining unsupported-field warning off Q-11-1 is left out.
+- **D4. Scope of the fix PR.** *Decided:* a single PR covering Parts A and B, the `add_resource` path bug (`bd-2ly17i0d`), and the ignored `name` sub-field (`bd-mcy2316m`), organized as separate commits.
 
 ## Outcome / recommended next step
 
-Real bug, fix designed above; filed strands:
+Real bug, fix designed above, to land as one PR (D4); filed strands:
 
 1. bd-hpi6v7zt — Parts A and B (#1412).
 2. `bd-dxp854dw` annotated: the scanner built here should be reused for `format.html.css` stylesheets.
