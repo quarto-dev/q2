@@ -4,14 +4,14 @@
 - **Reporter**: \@rich-iannone, 2026-11-26 (written by Claude while adding q2 support to Great Docs)
 - **Triage date**: 2026-11-30
 - **Branch**: topic branch `issue-1412` in the main checkout (no worktree, at the user's request), based on `main` at `e7ffaccad`
-- **Braid strand**: none yet; see Outcome
+- **Braid strand**: bd-hpi6v7zt (fix); bd-2ly17i0d (`add_resource` path resolution)
 - **Scope**: both requests in the issue — (1) the `resources` field of `quarto.doc.add_html_dependency`, and (2) copying files that a dependency stylesheet refers to with `url()`/`@import`. The question the user asked to settle is what the Q-11-1 warning means and how the fix should relate to the `resources:` metadata key that q2 already supports.
 
 ## Summary
 
 Reproduced on `main`. q2 copies a dependency's `stylesheets` and `scripts` only; `resources` is accepted but ignored with a Q-11-1 warning, and nothing scans the stylesheet for `url()` targets. The font therefore 404s.
 
-The central finding is that **the dependency field `resources` and the metadata key `resources:` are two different features that share a name.** Metadata `resources:` (and `quarto.doc.add_resource`) copies a file to the *same project-relative path* in the output. The dependency field copies a file *into the dependency's own lib directory*, next to its stylesheets and scripts, which is what makes a relative `url(Mono.woff2)` in the stylesheet resolve. Routing the dependency field through the metadata channel would copy the font to the wrong place, as experiment 2 below shows. So the fix is to make dependency `resources` a third kind of dependency file in `store_html_dependencies`, alongside `css:` and `js:`, not to forward it to the project-resources machinery.
+The central finding is that **the dependency field `resources` and the metadata key `resources:` are two different features that share a name.** Metadata `resources:` (and `quarto.doc.add_resource`) copies a file to the *same project-relative path* in the output. The dependency field copies a file *into the dependency's own lib directory*, next to its stylesheets and scripts, which is what makes a relative `url(Mono.woff2)` in the stylesheet resolve. Routing the dependency field through the metadata channel would copy the font to the wrong place, as the experiment under Q1 below shows. So the fix is to make dependency `resources` a third kind of dependency file in `store_html_dependencies`, alongside `css:` and `js:`, not to forward it to the project-resources machinery.
 
 ## Reproduction
 
@@ -84,16 +84,62 @@ The comment above `add_resource` in `crates/pampa/src/lua/quarto_doc.rs` (around
 Q-11-1 is the catch-all for diagnostics *a Lua filter emits* (`docs/errors/lua/Q-11-1.qmd`: "the underlying filter is the source of the message"). The unsupported-field warning is emitted by q2 itself, but it goes out through `quarto.warn` from inside the `add_html_dependency` Rust closure, so it inherits the filter code. The text is accurate (the field really is dropped, which was a deliberate choice in `claude-notes/plans/2026-08-14-add-html-dependency-version.md`, decision 5), but the code misattributes the message to the extension author. Once `resources` is implemented the warning stops firing for it; `meta`, `links`, `serviceworkers` and `head` remain. Giving those a q2-owned code is optional polish.
 
 **Q4. Is CSS `url()` chasing needed in addition to `resources`?**
-Yes, for parity: Quarto 1 copies `Mono.woff2` even without the `resources` line, and that is how most extensions ship fonts. This overlaps `bd-dxp854dw`, which was deferred "until a project actually hits it"; this issue is that hit, though for dependency stylesheets rather than `format.html.css`. One scanner (find `url()`/`@import` targets, copy existing local files, relocate `..` paths) should serve both.
+Yes, for parity: Quarto 1 copies `Mono.woff2` even without the `resources` line, and that is how most extensions ship fonts. This overlaps `bd-dxp854dw`, which was deferred "until a project actually hits it"; this issue is that hit, though for dependency stylesheets rather than `format.html.css`.
+
+**Q5. Does Quarto 1 find these references by post-processing the rendered HTML?**
+No. q2 deliberately has no HTML/DOM postprocessing stage (`AGENTS.md`, "No DOM postprocessor"), so this mattered. Quarto 1 scans the *stylesheet file* at the moment it copies it, never the HTML:
+
+- dependency stylesheets: `copyDependencyFile` calls `processCssFile` (`pandoc-dependencies-html.ts:372-386`), only for external (Lua-registered) dependencies;
+- user stylesheets copied as project resources: `copyResourceFile` calls `handleCssReferences` (`src/project/project-resources.ts:66-82`).
+
+The only other callers of the CSS scanners (`cssFileResourceReferences`) are `quarto inspect` and the preview file watcher. Quarto 1 does scan rendered HTML for `src`/`href` targets to discover *document* resources, but that is a separate mechanism and CSS chasing does not go through it. So q2 can match Quarto 1 by scanning at copy time, in `store_html_dependencies`, which already reads each stylesheet's bytes.
+
+## Fix design
+
+Agreed with the user on 2026-11-30. Two parts, both inside `store_html_dependencies` (`crates/quarto-core/src/dependency.rs`) plus the Lua parsing in `crates/pampa/src/lua/quarto_doc.rs`.
+
+### Part A — the `resources` field
+
+- Add `resources: Vec<PathBuf>` to `HtmlDependency`; parse with the existing `read_dep_files`; move `resources` from `UNSUPPORTED_FIELDS` to `SUPPORTED_FIELDS`; carry it through `extract_html_dependencies`.
+- Store each file as a third artifact kind (for example `res:{name}[:{version}]:{file}`) at `libs/{name}[/{version}]/{file}`, scope `Project`. It is copied but never injected as a `<link>` or `<script>` tag (Quarto 1 does the same).
+- The name-collision guard must consider the new prefix, or a dependency that declares only `resources` (legal in Quarto 1) is never seen as registered, and its byte comparison must include resource files.
+- `resources` is the explicit escape hatch for files the stylesheet scan cannot see, mainly files a script loads at runtime.
+
+### Part B — copy-time scan of dependency stylesheets
+
+For each stylesheet being stored, scan its bytes for `url(...)` and `@import` targets. Skip targets that are not local relative paths (`data:`, `http:`/`https:`, protocol-relative `//`, fragment-only `#...`, and root-absolute `/...`). Resolve each remaining target against the *source* stylesheet's directory (strip any `?query` or `#fragment` first; Quarto 1 does not, and silently misses such references):
+
+- **Exists, inside the dependency's source directory** (the directory of the registering filter, or the stylesheet's own directory; see decision D1): store it under the same relative path below `libs/{name}[/{version}]/`, as a `res:` artifact. The reference keeps working unchanged, so **the CSS is never rewritten**.
+- **Does not exist:** warn, naming the stylesheet and the reference. Quarto 1 leaves these silently.
+- **Escapes the dependency directory** (`../fonts/x.woff2`): warn and do not copy. Quarto 1 instead copies into a hash-named folder and rewrites the CSS. Not rewriting keeps the author's bytes intact and keeps the collision guard's byte-for-byte comparison meaningful (a rewritten stylesheet would compare unequal to its own source on the next registration). The warning tells the author to move the file under the extension directory.
+- **`@import` of a local stylesheet:** copy it and scan it too, recursively, with a visited set to stop cycles. Quarto 1 stops after one level; there is no reason to repeat that.
+
+This reads only files q2 was explicitly told to copy. It adds no HTML postprocessing, and every reference it cannot honor produces a warning. The one gap it cannot warn about (files loaded by JavaScript) is covered by `resources`.
+
+The same scanner should later serve `bd-dxp854dw` (stylesheets copied by the `format.html.css` fix), with "escapes" measured against the project root instead of the dependency directory. That reuse is a follow-up, not part of this fix.
+
+### Tests (write first)
+
+- Unit tests in `dependency.rs`: the `resources` field stores `res:` artifacts at the right path; a resources-only dependency participates in the collision guard; scan copies an existing `url()` target and a nested `fonts/x.woff2` target; ignores `data:`/`http:`/`/abs` targets; warns on a missing target; warns and skips on a `..` target; follows a local `@import` and terminates on an import cycle; strips `?#iefix`-style suffixes.
+- Lua unit test in `quarto_doc.rs`: `resources` no longer warns, and still rejects a non-array value.
+- End-to-end through the binary: the `repro/` fixture produces `page_files/libs/player/1.0.0/{player.css,Mono.woff2,notes.txt}`, plus the website variant under `_site/site_libs/libs/player/1.0.0/`.
+- Docs: replace `resources` in the "Fields not yet supported" section of `docs/guides/authoring/lua-filters.qmd` with a short description of `resources` and of the automatic `url()` copying.
+
+## Decisions needed before implementation
+
+- **D1. What counts as the dependency's directory for the escape rule?** Options: the stylesheet's own directory (strictest: `css/player.css` could not reach `fonts/x.woff2`, a very common layout) or the directory of the filter that registered the dependency (usually the extension root). Recommendation: the registering filter's directory, with a fallback to the stylesheet's directory when the script directory is unknown.
+- **D2. Warning noise for missing targets.** Vendored CSS often names several font formats in one `src:` list (`woff2`, `woff`, `ttf`, `eot`) while the extension ships only one. With a warning per missing target, such an extension warns on every render with no way to silence it. Options: (a) warn per missing target; (b) inside one `@font-face` `src:` list, warn only if *no* listed target exists; (c) one aggregated warning per dependency. Recommendation: (b) combined with (c).
+- **D3. Diagnostic codes.** The new warnings come from q2, not from the filter, so they should not reuse Q-11-1 (the catch-all for filter-emitted diagnostics). Recommendation: one new catalog code for "dependency stylesheet reference not copied" (missing or escaping), with its docs page and sidebar entry in the same commit, per the `error-docs-*` lint rules. Moving the remaining unsupported-field warning (`meta`, `links`, `serviceworkers`, `head`) off Q-11-1 is optional and can be left out.
+- **D4. Scope of the fix PR.** Recommendation: Parts A and B together, since the issue is not fixed for typical extensions without Part B; the `add_resource` path bug (Q2) and `bd-mcy2316m` (`name` sub-field) as separate PRs.
 
 ## Outcome / recommended next step
 
-Pending the user's agreement with this assessment. Proposed work:
+Real bug, fix designed above; filed strands:
 
-1. **New strand: implement the `resources` field of `add_html_dependency`.** Add `resources: Vec<PathBuf>` to `HtmlDependency`, parse it with the existing `read_dep_files`, move `resources` from `UNSUPPORTED_FIELDS` to `SUPPORTED_FIELDS`, and in `store_html_dependencies` store each file as a third artifact kind (for example `res:{name}[:{version}]:{file}`) at `libs/{name}[/{version}]/{file}`, scope `Project`, never injected as a tag. The collision guard must consider the new prefix, or a resources-only dependency (legal in Q1) is never seen as registered. Update the "Fields not yet supported" section of `docs/guides/authoring/lua-filters.qmd`. Small, single-area change.
-2. **Use `bd-dxp854dw` for the `url()` chasing**, widened to cover dependency stylesheets, and link it to the new strand and to #1412. Medium-sized: needs a CSS reference scanner and the `..` relocation rule.
-3. **New strand: `quarto.doc.add_resource` resolves relative to the document instead of the Lua script** (Q2 above), `discovered-from` the first.
-4. Optional: `bd-mcy2316m` (the `name` sub-field on dependency files is ignored) applies to `resources` entries too; whoever does item 1 may want to do it in the same change, since both touch the file-entry type.
+1. bd-hpi6v7zt — Parts A and B (#1412).
+2. `bd-dxp854dw` annotated: the scanner built here should be reused for `format.html.css` stylesheets.
+3. bd-2ly17i0d — `quarto.doc.add_resource` resolving relative to the document instead of the Lua script (Q2), `discovered-from` the main strand.
+4. `bd-mcy2316m` (the `name` sub-field on dependency files is ignored) applies to `resources` entries too; linked as related.
 
 ## Verification commands used
 
