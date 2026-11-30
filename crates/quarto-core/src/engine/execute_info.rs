@@ -565,7 +565,14 @@ pub fn path_env(
 /// silent request before the document's first cell, the way Quarto 1's setup
 /// cell sets `QUARTO_FIG_*` inside the kernel. It changes only the kernel's
 /// environment, never q2's.
-pub fn jupyter_setup_code(language: &str, vars: &[(String, String)]) -> Option<String> {
+///
+/// With `fig`, a Python kernel also gets Quarto 1's matplotlib setup (GH
+/// #1411, [`python_matplotlib_setup`]).
+pub fn jupyter_setup_code(
+    language: &str,
+    vars: &[(String, String)],
+    fig: Option<&FigOptions>,
+) -> Option<String> {
     let language = language.to_ascii_lowercase();
     match language.as_str() {
         "python" => {
@@ -573,10 +580,14 @@ pub fn jupyter_setup_code(language: &str, vars: &[(String, String)]) -> Option<S
                 .iter()
                 .map(|(k, v)| format!("{}: {}", json_string(k), json_string(v)))
                 .collect();
-            Some(format!(
+            let mut code = format!(
                 "import os as __quarto_os\n__quarto_os.environ.update({{{}}})\ndel __quarto_os\n",
                 entries.join(", ")
-            ))
+            );
+            if let Some(fig) = fig {
+                code.push_str(&python_matplotlib_setup(fig));
+            }
+            Some(code)
         }
         "r" => {
             let entries: Vec<String> = vars
@@ -594,6 +605,40 @@ pub fn jupyter_setup_code(language: &str, vars: &[(String, String)]) -> Option<S
         }
         _ => None,
     }
+}
+
+/// Quarto 1's matplotlib setup (`share/jupyter/lang/python/setup.py`): the
+/// default figure size and dpi, `savefig.dpi = "figure"`, and the inline
+/// backend's output format.
+///
+/// It takes the raw options, not [`FigOptions::env`]: `retina` is a format
+/// `set_matplotlib_formats` understands (a png at twice the dpi, displayed at
+/// the figure's size), and `figure.dpi` stays the document's dpi. A kernel
+/// without matplotlib, or one where any step fails, is left as it was. The
+/// helper is a function so nothing but its own name, deleted after the call,
+/// touches the user's namespace.
+fn python_matplotlib_setup(fig: &FigOptions) -> String {
+    format!(
+        "def __quarto_setup_matplotlib():\n\
+         \x20   try:\n\
+         \x20       import matplotlib.pyplot as plt\n\
+         \x20       plt.rcParams[\"figure.figsize\"] = ({width}, {height})\n\
+         \x20       plt.rcParams[\"figure.dpi\"] = {dpi}\n\
+         \x20       plt.rcParams[\"savefig.dpi\"] = \"figure\"\n\
+         \x20       try:\n\
+         \x20           from matplotlib_inline.backend_inline import set_matplotlib_formats\n\
+         \x20       except ImportError:\n\
+         \x20           from IPython.display import set_matplotlib_formats\n\
+         \x20       set_matplotlib_formats({format})\n\
+         \x20   except Exception:\n\
+         \x20       pass\n\
+         __quarto_setup_matplotlib()\n\
+         del __quarto_setup_matplotlib\n",
+        width = number_text(fig.width),
+        height = number_text(fig.height),
+        dpi = fig.dpi,
+        format = json_string(&fig.format),
+    )
 }
 
 /// A JSON string literal, which is also a valid Python and R string literal
@@ -865,7 +910,7 @@ mod tests {
 
     #[test]
     fn python_setup_updates_os_environ_with_escaped_literals() {
-        let code = jupyter_setup_code("Python", &vars()).unwrap();
+        let code = jupyter_setup_code("Python", &vars(), None).unwrap();
         assert_eq!(
             code,
             "import os as __quarto_os\n__quarto_os.environ.update({\"A\": \"x \\\"q\\\" \\\\ $y\", \"B\": \"é\\n\"})\ndel __quarto_os\n"
@@ -874,7 +919,7 @@ mod tests {
 
     #[test]
     fn r_setup_calls_sys_setenv_invisibly() {
-        let code = jupyter_setup_code("R", &vars()).unwrap();
+        let code = jupyter_setup_code("R", &vars(), Some(&fig())).unwrap();
         assert_eq!(
             code,
             "invisible(Sys.setenv(\"A\" = \"x \\\"q\\\" \\\\ $y\", \"B\" = \"é\\n\"))\n"
@@ -883,15 +928,62 @@ mod tests {
 
     #[test]
     fn julia_setup_escapes_interpolation() {
-        let code = jupyter_setup_code("julia", &vars()).unwrap();
+        let code = jupyter_setup_code("julia", &vars(), Some(&fig())).unwrap();
         assert_eq!(
             code,
             "ENV[\"A\"] = \"x \\\"q\\\" \\\\ \\$y\"\nENV[\"B\"] = \"é\\n\"\nnothing\n"
         );
     }
 
+    fn fig() -> FigOptions {
+        FigOptions {
+            width: 4.0,
+            height: 3.5,
+            dpi: 96,
+            format: "retina".to_string(),
+        }
+    }
+
+    #[test]
+    fn python_setup_configures_matplotlib_with_the_raw_figure_options() {
+        // GH #1411: Quarto 1's setup.py block, with `retina` and the
+        // document's dpi as written (not `QUARTO_FIG_*`'s png at 2x dpi).
+        let code = jupyter_setup_code("python", &[], Some(&fig())).unwrap();
+        assert_eq!(
+            code,
+            "import os as __quarto_os\n__quarto_os.environ.update({})\ndel __quarto_os\n\
+             def __quarto_setup_matplotlib():\n\
+             \x20   try:\n\
+             \x20       import matplotlib.pyplot as plt\n\
+             \x20       plt.rcParams[\"figure.figsize\"] = (4, 3.5)\n\
+             \x20       plt.rcParams[\"figure.dpi\"] = 96\n\
+             \x20       plt.rcParams[\"savefig.dpi\"] = \"figure\"\n\
+             \x20       try:\n\
+             \x20           from matplotlib_inline.backend_inline import set_matplotlib_formats\n\
+             \x20       except ImportError:\n\
+             \x20           from IPython.display import set_matplotlib_formats\n\
+             \x20       set_matplotlib_formats(\"retina\")\n\
+             \x20   except Exception:\n\
+             \x20       pass\n\
+             __quarto_setup_matplotlib()\n\
+             del __quarto_setup_matplotlib\n"
+        );
+    }
+
+    #[test]
+    fn non_python_setup_ignores_the_figure_options() {
+        assert_eq!(
+            jupyter_setup_code("R", &vars(), Some(&fig())),
+            jupyter_setup_code("R", &vars(), None)
+        );
+        assert_eq!(
+            jupyter_setup_code("julia", &vars(), Some(&fig())),
+            jupyter_setup_code("julia", &vars(), None)
+        );
+    }
+
     #[test]
     fn unknown_kernel_languages_get_no_setup_code() {
-        assert_eq!(jupyter_setup_code("bash", &vars()), None);
+        assert_eq!(jupyter_setup_code("bash", &vars(), Some(&fig())), None);
     }
 }
