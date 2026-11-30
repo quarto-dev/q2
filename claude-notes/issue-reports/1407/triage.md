@@ -99,3 +99,24 @@ quarto pandoc scope-probe.md --lua-filter dump-ref.lua -t html -o /dev/null
 - bd-s1kn2w1r / issue #1111: unknown-key check, the source of the Typst ordering problem
 - Discussion #1112: editor-side bibliography queries (a different consumer of the same loaders)
 - `.claude/rules/wasm.md` (WASM Lua test rule)
+
+## Follow-up: mini-epic bd-5uyzvec5 (2026-11-30)
+
+The maintainer widened scope to a mini-epic on the integration branch
+`feature/issue-1407-references`, one `--no-ff` merge per sub-task:
+
+| Strand | Change |
+|---|---|
+| bd-lr7ehdp9 | CSL YAML bibliographies load (bare list or `references:` key). The Typst key check now reads `.yml` as Hayagriva, which Typst itself does. |
+| bd-ae2i9ei1 | The grammar accepts a leading `*` in citation keys, as Pandoc does, so `nocite: '@*'` works and `@*` in body text is no longer a parse error. |
+| bd-5k0yprom | `pandoc.utils.references(doc)` with the Pandoc 3.13 semantics recorded above. |
+| bd-3ln6nhld | On Typst with forwarded user post filters, the unknown-key rewrite runs last in `main.lua`, so post-quarto filters see every `Cite`. |
+| bd-9alqexgi | `pandoc.read` stops forwarding `Q-1-20` for front-matter strings that are not valid markdown. |
+
+After these changes, quarto-gitlink's `test/citation-site/check.sh`, run with `q2` standing in for `quarto`, passes every HTML mention check and every Typst check. 12 checks still fail:
+
+- 8 LaTeX: q2 does not support `format: pdf` yet.
+- 3 HTML suffix checks: pre-existing citation-suffix parse divergences. bd-ugih96gk covers the locator non-breaking space. The `@key [*see also*]` suffix is lost by the same mechanism as bd-bare-locator-citation-nx3gzh07, noted there.
+- 1 cross-repository issue link: q2 reads `[^/]` in gitlink's Lua pattern as an unresolved note reference, so the pattern comes back as `(+/+)#(%d+)`. Noted on bd-jttkymsw.
+
+`repro/gitlink-site` no longer needs `GITLINK_POLYFILL=1`.
