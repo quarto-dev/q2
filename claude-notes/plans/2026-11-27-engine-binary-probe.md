@@ -50,10 +50,10 @@ Verified 2026-11-27 on Windows: `Rscript`, `jupyter`, `julia`, `node` and
 
 - New module `crates/quarto-core/src/engine/binary_probe.rs`, native-only
   (`#[cfg(not(target_arch = "wasm32"))]`, like `knitr` and `jupyter`).
-- One function that runs a resolved path with caller-given arguments and
-  returns whether it exited 0. A spawn failure or a timeout counts as not
-  runnable. Arguments come from the caller, so a future runtime that needs
-  another flag passes its own.
+- One function that runs a resolved path with `--version` and returns
+  whether it exited 0. A spawn failure or a timeout counts as not runnable.
+  Every probed runtime accepts `--version`, so the flag is fixed; a future
+  runtime that needs another flag adds the parameter then.
 - **Status only, bounded.** stdin, stdout and stderr all go to null, and the
   deadline applies to the version process alone, so a launcher that exits 0
   reports available even if a background child it started is still running.
@@ -64,7 +64,7 @@ Verified 2026-11-27 on Windows: `Rscript`, `jupyter`, `julia`, `node` and
   timeout. Instead, add a status-only sibling in `child_runner` that reuses its
   deadline (`PROBE_DEADLINE`, 30 s) and kill behaviour, without changing
   `run_child`/`run_probe` for their current callers.
-- Memoized process-wide, keyed by **(path, arguments)**: the registry is rebuilt
+- Memoized process-wide, keyed by **(path, cwd, env)**: the registry is rebuilt
   per document (`claude-notes/plans/2026-05-22-engine-discovery-cache.md`), so
   an uncached probe would spawn per render. The lock is not held while the
   binary runs (same rule as the current Jupyter probe).
@@ -507,3 +507,7 @@ the probe, knitr only checked the path, so execution picked up the repair.
   letting a late success replace a cached timeout was dropped: it only
   helped when a hung shim was repaired while its own probe was still
   running, and a repaired hung runtime needs a restart regardless.
+- [x] The probe arguments are fixed to `--version`: `binary_runs` lost its
+  `args` parameter, the cache key its argument list, and
+  `binary_runs_caches_per_argument_list` was removed. Every caller passed
+  `--version`.

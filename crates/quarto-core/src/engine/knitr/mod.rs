@@ -502,7 +502,7 @@ impl ExecutionEngine for KnitrEngine {
         // A path that exists but does not run is unavailable (bd-s8xe0lac).
         self.rscript_path
             .as_deref()
-            .is_some_and(|p| crate::engine::binary_probe::binary_runs(p, &["--version"], None, &[]))
+            .is_some_and(|p| crate::engine::binary_probe::binary_runs(p, None, &[]))
     }
 
     fn is_available_for(
@@ -520,12 +520,7 @@ impl ExecutionEngine for KnitrEngine {
                 .filter(|d| !d.as_os_str().is_empty())
                 .unwrap_or(Path::new("."));
             let working_dir = determine_working_dir(document_dir, project_dir);
-            crate::engine::binary_probe::binary_runs(
-                p,
-                &["--version"],
-                Some(&working_dir),
-                project_env,
-            )
+            crate::engine::binary_probe::binary_runs(p, Some(&working_dir), project_env)
         })
     }
 

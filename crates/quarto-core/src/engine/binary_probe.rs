@@ -1,7 +1,7 @@
 //! Process-wide cached availability probe for engine binaries.
 //!
-//! A binary is available when it is found and, run with the probe arguments,
-//! exits 0 within the probe deadline. Only the exit status is read; the
+//! A binary is available when it is found and, run with `--version`, exits 0
+//! within the probe deadline. Only the exit status is read; the
 //! output is never inspected. A path that exists but does not run (a stale
 //! shim, a broken install) is therefore reported unavailable.
 //!
@@ -11,7 +11,7 @@
 //! engine will run it.
 //!
 //! Engines are rebuilt per render, so a success or a timeout is cached per
-//! `(path, arguments, cwd, env)` for the life of the process. A fast failure
+//! `(path, cwd, env)` for the life of the process. A fast failure
 //! (non-zero exit, spawn error) is not: the next check probes again, so a
 //! runtime repaired during a long-lived process (`q2 preview`) is picked up
 //! on the next render. A timeout stays cached so a hung shim is not run on
@@ -28,44 +28,33 @@ use std::time::Duration;
 
 use crate::child_runner::{ChildError, ChildLimits, PROBE_DEADLINE, run_status};
 
-type ProbeKey = (PathBuf, Vec<String>, Option<PathBuf>, Vec<(String, String)>);
+type ProbeKey = (PathBuf, Option<PathBuf>, Vec<(String, String)>);
 
 static PROBE_CACHE: LazyLock<Mutex<HashMap<ProbeKey, bool>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-/// True iff `path`, run with `args` (in `cwd` when given, else in this
+/// True iff `path`, run with `--version` (in `cwd` when given, else in this
 /// process's working directory, and with `env` added to the inherited
 /// environment), exits 0 within the probe deadline.
-pub(crate) fn binary_runs(
-    path: &Path,
-    args: &[&str],
-    cwd: Option<&Path>,
-    env: &[(String, String)],
-) -> bool {
-    binary_runs_within(path, args, cwd, env, PROBE_DEADLINE)
+pub(crate) fn binary_runs(path: &Path, cwd: Option<&Path>, env: &[(String, String)]) -> bool {
+    binary_runs_within(path, cwd, env, PROBE_DEADLINE)
 }
 
 /// [`binary_runs`] with an explicit deadline.
 fn binary_runs_within(
     path: &Path,
-    args: &[&str],
     cwd: Option<&Path>,
     env: &[(String, String)],
     deadline: Duration,
 ) -> bool {
-    let key = (
-        path.to_path_buf(),
-        args.iter().map(|a| a.to_string()).collect::<Vec<_>>(),
-        cwd.map(Path::to_path_buf),
-        env.to_vec(),
-    );
+    let key = (path.to_path_buf(), cwd.map(Path::to_path_buf), env.to_vec());
     if let Some(&cached) = PROBE_CACHE.lock().unwrap().get(&key) {
         return cached;
     }
     // The probe runs without the lock held so a slow binary does not block
     // probes of other paths.
     let mut cmd = Command::new(path);
-    cmd.args(args);
+    cmd.arg("--version");
     if let Some(dir) = cwd {
         cmd.current_dir(dir);
     }
@@ -162,7 +151,7 @@ mod tests {
         let stub = write_stub(tmp.path(), "probe", "exit /b 1");
         #[cfg(not(windows))]
         let stub = write_stub(tmp.path(), "probe", "exit 1");
-        assert!(!binary_runs(&stub, &["--version"], None, &[]));
+        assert!(!binary_runs(&stub, None, &[]));
     }
 
     #[test]
@@ -172,18 +161,13 @@ mod tests {
         let stub = write_stub(tmp.path(), "probe", "echo 1.0\r\nexit /b 0");
         #[cfg(not(windows))]
         let stub = write_stub(tmp.path(), "probe", "echo 1.0\nexit 0");
-        assert!(binary_runs(&stub, &["--version"], None, &[]));
+        assert!(binary_runs(&stub, None, &[]));
     }
 
     #[test]
     fn binary_runs_false_for_missing_path() {
         let tmp = tempfile::tempdir().unwrap();
-        assert!(!binary_runs(
-            &tmp.path().join("no-such-binary"),
-            &["--version"],
-            None,
-            &[]
-        ));
+        assert!(!binary_runs(&tmp.path().join("no-such-binary"), None, &[]));
     }
 
     /// A shim that only works in a directory holding `marker` runs in the
@@ -198,9 +182,9 @@ mod tests {
         std::fs::create_dir_all(&elsewhere).unwrap();
         std::fs::write(project.join("marker.txt"), "").unwrap();
 
-        assert!(!binary_runs(&stub, &["--version"], Some(&elsewhere), &[]));
-        assert!(binary_runs(&stub, &["--version"], Some(&project), &[]));
-        assert!(!binary_runs(&stub, &["--version"], Some(&elsewhere), &[]));
+        assert!(!binary_runs(&stub, Some(&elsewhere), &[]));
+        assert!(binary_runs(&stub, Some(&project), &[]));
+        assert!(!binary_runs(&stub, Some(&elsewhere), &[]));
     }
 
     /// The extra `env` pairs reach the probe, and each set keeps its own
@@ -212,18 +196,18 @@ mod tests {
         let stub = write_env_sensitive_stub(tmp.path(), "probe", var);
         let pinned = [(var.to_string(), "1".to_string())];
 
-        assert!(!binary_runs(&stub, &["--version"], None, &[]));
-        assert!(binary_runs(&stub, &["--version"], None, &pinned));
-        assert!(!binary_runs(&stub, &["--version"], None, &[]));
+        assert!(!binary_runs(&stub, None, &[]));
+        assert!(binary_runs(&stub, None, &pinned));
+        assert!(!binary_runs(&stub, None, &[]));
     }
 
     #[test]
     fn binary_runs_reuses_cached_result() {
         let tmp = tempfile::tempdir().unwrap();
         let (stub, counter) = counting_stub(tmp.path());
-        assert!(binary_runs(&stub, &["--version"], None, &[]));
-        assert!(binary_runs(&stub, &["--version"], None, &[]));
-        assert!(binary_runs(&stub, &["--version"], None, &[]));
+        assert!(binary_runs(&stub, None, &[]));
+        assert!(binary_runs(&stub, None, &[]));
+        assert!(binary_runs(&stub, None, &[]));
         assert_eq!(invocations(&counter), 1);
     }
 
@@ -236,13 +220,13 @@ mod tests {
         let stub = write_stub(tmp.path(), "probe", "exit /b 1");
         #[cfg(not(windows))]
         let stub = write_stub(tmp.path(), "probe", "exit 1");
-        assert!(!binary_runs(&stub, &["--version"], None, &[]));
+        assert!(!binary_runs(&stub, None, &[]));
 
         #[cfg(windows)]
         write_stub(tmp.path(), "probe", "exit /b 0");
         #[cfg(not(windows))]
         write_stub(tmp.path(), "probe", "exit 0");
-        assert!(binary_runs(&stub, &["--version"], None, &[]));
+        assert!(binary_runs(&stub, None, &[]));
     }
 
     /// A probe that times out is cached: a hung shim is not run again on
@@ -259,7 +243,6 @@ mod tests {
         let stub = write_stub(tmp.path(), "probe", "sleep 5");
         assert!(!binary_runs_within(
             &stub,
-            &["--version"],
             None,
             &[],
             std::time::Duration::from_millis(300)
@@ -271,20 +254,9 @@ mod tests {
         write_stub(tmp.path(), "probe", "exit 0");
         assert!(!binary_runs_within(
             &stub,
-            &["--version"],
             None,
             &[],
             std::time::Duration::from_secs(10)
         ));
-    }
-
-    #[test]
-    fn binary_runs_caches_per_argument_list() {
-        let tmp = tempfile::tempdir().unwrap();
-        let (stub, counter) = counting_stub(tmp.path());
-        assert!(binary_runs(&stub, &["--version"], None, &[]));
-        assert!(binary_runs(&stub, &["--version"], None, &[]));
-        assert!(binary_runs(&stub, &["-V"], None, &[]));
-        assert_eq!(invocations(&counter), 2);
     }
 }
