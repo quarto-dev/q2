@@ -229,7 +229,9 @@ pub struct ExecutionContext {
     /// `fig-dpi`, `fig-format`), set alongside [`Self::execute_env`]. A
     /// Jupyter Python kernel configures matplotlib with them (GH #1411); they
     /// are kept raw because `QUARTO_FIG_*` reports `retina` as `png` at twice
-    /// the dpi. `None` when no stage ran or no code runs.
+    /// the dpi. `None` when no stage ran or no code runs. Native-only, like
+    /// `engine::execute_info` (only the Jupyter engine reads it).
+    #[cfg(not(target_arch = "wasm32"))]
     pub fig_options: Option<crate::engine::execute_info::FigOptions>,
 
     /// The document's execution units from the one shared scan
@@ -302,6 +304,7 @@ impl ExecutionContext {
             metadata: HashMap::new(),
             project_env: Vec::new(),
             execute_env: Vec::new(),
+            #[cfg(not(target_arch = "wasm32"))]
             fig_options: None,
             units: Vec::new(),
             author_texts: crate::record::AuthorTexts::default(),
@@ -367,6 +370,7 @@ impl ExecutionContext {
 
     /// Set the document's raw figure options (see
     /// [`ExecutionContext::fig_options`]).
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn with_fig_options(
         mut self,
         fig_options: Option<crate::engine::execute_info::FigOptions>,

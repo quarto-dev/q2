@@ -552,10 +552,7 @@ impl PipelineStage for EngineExecutionStage {
             )?
         };
         #[cfg(target_arch = "wasm32")]
-        let (execute_env, fig_options): (
-            Vec<(String, String)>,
-            Option<crate::engine::execute_info::FigOptions>,
-        ) = (Vec::new(), None);
+        let execute_env: Vec<(String, String)> = Vec::new();
 
         // Thread the AST, the merged (multi-slot) ASTContext, and warnings
         // through the sequence. Slot 0 is the original `.qmd`; each engine
@@ -726,8 +723,11 @@ impl PipelineStage for EngineExecutionStage {
             .with_present_from_record(self.present_from_record)
             .with_metadata(document_metadata.clone())
             .with_execute_env(execute_env.clone())
-            .with_fig_options(fig_options.clone())
             .with_project_env(project_env.clone());
+            // Native-only, like `engine::execute_info`: only the Jupyter
+            // engine reads it (GH #1411).
+            #[cfg(not(target_arch = "wasm32"))]
+            let exec_context = exec_context.with_fig_options(fig_options.clone());
 
             trace_event!(ctx, EventLevel::Info, "executing engine: {}", engine.name());
             // Engine failures go through the engine-diagnostics seam
