@@ -1,0 +1,11 @@
+---
+title: "filter order vs citeproc"
+bibliography: refs.bib
+filters:
+  - path: cite-order.lua
+    at: pre-quarto
+  - path: cite-order.lua
+    at: post-quarto
+---
+
+Cites @knuth84; mentions @cscheid.
