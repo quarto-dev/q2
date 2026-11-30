@@ -97,3 +97,25 @@ Output relative path of a dependency file, in order:
 ### D2 — missing-target noise
 
 Inside one `@font-face` block, the `src:` declaration's `url()` targets are a fallback list: warn only when none of them exists. Every other missing target warns individually.
+
+## End-to-end verification (2026-11-30)
+
+`cargo build --bin q2`, then `target/debug/q2 render` on scratch copies; output inspected.
+
+1. The issue's repro (`claude-notes/issue-reports/1412/repro/`), single file: no warning;
+   `page_files/libs/player/1.0.0/{Mono.woff2,notes.txt,player.css}`, and `page.html` links
+   `page_files/libs/player/1.0.0/player.css`. Same file set as Quarto 1 (under q2's `libs/` layout).
+2. The same as a website: `_site/site_libs/libs/player/1.0.0/{Mono.woff2,notes.txt,player.css}`.
+3. Extension with `css/player.css` (`url(../fonts/Mono.woff2)`, a missing `Mono.woff` fallback in
+   the same `src`, a font with no file, and a missing `url(../img/logo.svg#mark)`) plus
+   `quarto.doc.add_resource("fonts/LICENSE.txt")`, as a website:
+
+   ```text
+   _site/_extensions/player/fonts/LICENSE.txt
+   _site/site_libs/libs/player/1.0.0/css/player.css
+   _site/site_libs/libs/player/1.0.0/fonts/Mono.woff2
+   <link rel="stylesheet" href="site_libs/libs/player/1.0.0/css/player.css">
+   ```
+
+   Two Q-11-8 warnings, for `../img/logo.svg` and for the `Gone` font; none for the missing
+   `Mono.woff` fallback. With `diagnostics: {Q-11-8: off}` in `_quarto.yml`, no warning.

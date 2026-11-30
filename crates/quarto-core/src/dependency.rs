@@ -404,14 +404,18 @@ fn plan_stylesheet_references(
                 warnings.push(reference_warning(
                     dep,
                     &source,
-                    &format!("refers to `{}`, which does not exist", reference.target),
+                    &format!(
+                        "refers to `{}`, which does not exist, so the browser will not find it",
+                        reference.target
+                    ),
                 ));
             } else if escapes {
                 warnings.push(reference_warning(
                     dep,
                     &source,
                     &format!(
-                        "refers to `{}`, which lies outside the dependency's folder",
+                        "refers to `{}`, which lies outside the dependency's folder, so it \
+                         is not copied and the browser will not find it",
                         reference.target
                     ),
                 ));
@@ -455,7 +459,8 @@ fn plan_stylesheet_references(
                 &source,
                 &format!(
                     "declares an `@font-face` rule none of whose files can be copied \
-                     ({listed}): each one is missing or lies outside the dependency's folder"
+                     ({listed}): each one is missing or lies outside the dependency's \
+                     folder, so the browser cannot load the font"
                 ),
             ));
         }
@@ -471,8 +476,8 @@ fn reference_warning(dep: &HtmlDependency, stylesheet: &Path, what: &str) -> Dia
     DiagnosticMessageBuilder::warning("HTML dependency stylesheet reference not copied")
         .with_code("Q-11-8")
         .problem(format!(
-            "The stylesheet `{stylesheet_name}` of HTML dependency `{}` {what}, so the browser \
-             will not find it. (Stylesheet: `{}`.)",
+            "The stylesheet `{stylesheet_name}` of HTML dependency `{}` {what}. \
+             (Stylesheet: `{}`.)",
             dep.name,
             stylesheet.display()
         ))

@@ -145,6 +145,10 @@ Real bug, fix designed above, to land as one PR (D4); filed strands:
 3. bd-2ly17i0d — `quarto.doc.add_resource` resolving relative to the document instead of the Lua script (Q2), `discovered-from` the main strand.
 4. `bd-mcy2316m` (the `name` sub-field on dependency files is ignored) applies to `resources` entries too; linked as related.
 
+## Implementation
+
+Planned and implemented on branch `issue-1412`: `claude-notes/plans/2026-11-30-html-dependency-resources.md`. Two further decisions were taken while planning: D5 (dependency files keep their layout relative to the registering filter, so no CSS is ever rewritten) and script-relative `quarto.doc.add_resource` (Quarto 1 parity, replacing q2's documented document-relative rule). The plan records the end-to-end verification.
+
 ## Verification commands used
 
 ```sh
