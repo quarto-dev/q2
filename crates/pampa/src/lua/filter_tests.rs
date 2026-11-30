@@ -8497,3 +8497,166 @@ end
         other => panic!("Expected Paragraph block, got {other:?}"),
     }
 }
+
+// ── pandoc.utils.references (bd-5k0yprom, issue #1407) ────────────────────
+//
+// Pandoc's contract, measured against Pandoc 3.13 (see
+// claude-notes/issue-reports/1407/triage.md): the references the document
+// cites or names in `nocite` (`@*` admits all), bibliography files in
+// order and then inline `references:`, each a CSL table. `id`, `type`,
+// `DOI`, `ISBN`, `ISSN`, `PMCID`, `PMID`, `URL` and `note` are strings;
+// numbers stay numbers; names are a List of string tables; dates are
+// tables with a `date-parts` List; every other variable is Inlines.
+
+const REFS_BIB: &str = "@article{knuth84,\n  author = {Knuth, Donald E.},\n  title = {Literate Programming},\n  journal = {The Computer Journal},\n  year = {1984}\n}\n";
+const REFS_JSON: &str = r#"[
+  {"id": "lamport94", "type": "book", "title": "A <i>rich</i> title",
+   "author": [{"family": "Lamport", "given": "Leslie"}],
+   "issued": {"date-parts": [[1994, 2]]}, "volume": 27, "DOI": "10.1/x",
+   "note": "plain note", "custom-x": "kept"},
+  {"id": "uncited", "type": "book", "title": "Never cited"}
+]"#;
+
+/// Render `qmd` with `filter` in a temporary project holding the test
+/// bibliographies (not the process CWD), and return the first `Str`.
+async fn references_probe(qmd: &str, filter: &str) -> FilterResult<String> {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("refs.bib"), REFS_BIB).unwrap();
+    fs::write(dir.path().join("refs.json"), REFS_JSON).unwrap();
+    let filter_path = dir.path().join("filter.lua");
+    fs::write(&filter_path, filter).unwrap();
+    let (doc, context, _) = crate::readers::qmd::read(
+        qmd.as_bytes(),
+        false,
+        "<input>",
+        &mut std::io::sink(),
+        true,
+        None,
+    )
+    .unwrap();
+    let options = crate::lua_options::LuaOptions {
+        host: crate::lua_options::HostContext {
+            project: Some(crate::lua_options::HostProject {
+                directory: dir.path().to_path_buf(),
+                output_directory: dir.path().to_path_buf(),
+                offset: ".".to_string(),
+            }),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    apply_lua_filter_with(
+        &doc,
+        &context,
+        &filter_path,
+        "html",
+        native_runtime(),
+        None,
+        &options,
+    )
+    .await
+    .map(|output| first_str(&output.pandoc))
+}
+
+/// A filter that replaces the document with one `Str` describing what
+/// `pandoc.utils.references` returned for it.
+const LIST_IDS_FILTER: &str = r#"
+function Pandoc(doc)
+  local refs = pandoc.utils.references(doc)
+  local ids = {}
+  for _, ref in ipairs(refs) do ids[#ids + 1] = ref.id end
+  local out = pandoc.utils.type(refs) .. ":" .. table.concat(ids, ",")
+  return pandoc.Pandoc({ pandoc.Para({ pandoc.Str(out) }) })
+end
+"#;
+
+const CITING_DOC: &str = "---\nbibliography: [refs.bib, refs.json]\nreferences:\n  - id: inline1\n    type: webpage\n    title: Inline one\n  - id: inline2\n    type: webpage\n    title: Inline two\n---\n\nSee @inline1, @lamport94 and @knuth84; ping @someone.\n";
+
+#[tokio::test]
+async fn test_references_returns_cited_files_then_inline() {
+    assert_eq!(
+        references_probe(CITING_DOC, LIST_IDS_FILTER).await.unwrap(),
+        "List:knuth84,lamport94,inline1"
+    );
+}
+
+#[tokio::test]
+async fn test_references_nocite_wildcard_returns_all() {
+    let doc = "---\nbibliography: [refs.bib, refs.json]\nnocite: |\n  @*\nreferences:\n  - id: inline1\n    type: webpage\n---\n\nNo citations.\n";
+    assert_eq!(
+        references_probe(doc, LIST_IDS_FILTER).await.unwrap(),
+        "List:knuth84,lamport94,uncited,inline1"
+    );
+}
+
+#[tokio::test]
+async fn test_references_without_bibliography_is_empty_list() {
+    assert_eq!(
+        references_probe("Just @text.\n", LIST_IDS_FILTER)
+            .await
+            .unwrap(),
+        "List:"
+    );
+}
+
+#[tokio::test]
+async fn test_references_accepts_a_rebuilt_document() {
+    // quarto-gitlink rebuilds the document with a new meta before asking.
+    let filter = r#"
+function Pandoc(doc)
+  local meta = {}
+  for k, v in pairs(doc.meta) do meta[k] = v end
+  meta.bibliography = "refs.bib"
+  local ids = {}
+  for _, ref in ipairs(pandoc.utils.references(pandoc.Pandoc(doc.blocks, meta))) do
+    ids[#ids + 1] = ref.id
+  end
+  return pandoc.Pandoc({ pandoc.Para({ pandoc.Str(table.concat(ids, ",")) }) })
+end
+"#;
+    assert_eq!(
+        references_probe(CITING_DOC, filter).await.unwrap(),
+        "knuth84,inline1"
+    );
+}
+
+#[tokio::test]
+async fn test_references_value_shapes_follow_pandoc() {
+    let filter = r#"
+function Pandoc(doc)
+  local r
+  for _, ref in ipairs(pandoc.utils.references(doc)) do
+    if ref.id == "lamport94" then r = ref end
+  end
+  local t = pandoc.utils.type
+  local parts = {
+    t(r.id), t(r.type), t(r.DOI), t(r.note),
+    t(r.title), pandoc.utils.stringify(r.title), r.title[3].t,
+    t(r.volume), tostring(r.volume),
+    t(r.author), t(r.author[1]), t(r.author[1].family), r.author[1].family,
+    t(r.issued), t(r.issued["date-parts"]), t(r.issued["date-parts"][1][2]),
+    tostring(r.issued["date-parts"][1][2]),
+    t(r["custom-x"]),
+  }
+  return pandoc.Pandoc({ pandoc.Para({ pandoc.Str(table.concat(parts, "|")) }) })
+end
+"#;
+    assert_eq!(
+        references_probe(CITING_DOC, filter).await.unwrap(),
+        "string|string|string|string|Inlines|A rich title|Emph|number|27|List|table|string|Lamport|table|List|number|2|Inlines"
+    );
+}
+
+#[tokio::test]
+async fn test_references_missing_bibliography_raises() {
+    let doc = "---\nbibliography: nowhere.bib\n---\n\n@x\n";
+    let filter = r#"
+function Pandoc(doc)
+  local ok, err = pcall(pandoc.utils.references, doc)
+  local msg = ok and "no error" or tostring(err)
+  return pandoc.Pandoc({ pandoc.Para({ pandoc.Str(msg) }) })
+end
+"#;
+    let out = references_probe(doc, filter).await.unwrap();
+    assert!(out.contains("nowhere.bib"), "{out}");
+}

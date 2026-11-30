@@ -90,6 +90,7 @@ fn register_quarto_project(lua: &Lua, host: &HostContext) -> Result<()> {
     let project = lua.create_table()?;
     if let Some(p) = &host.project {
         project.set("directory", p.directory.to_string_lossy().to_string())?;
+        lua.set_app_data(super::references::ReferencesBaseDir(p.directory.clone()));
         project.set("offset", p.offset.as_str())?;
         project.set(
             "output_directory",
