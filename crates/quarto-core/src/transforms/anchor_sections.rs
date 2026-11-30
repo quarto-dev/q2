@@ -115,15 +115,26 @@ const ANCHOR_ID_ATTR: &str = "data-anchor-id";
 /// Sentinel making a re-run append the init only once.
 const INIT_SENTINEL: &str = "<!-- quarto-anchor-sections -->";
 
-/// Q1's init (`quarto-html-after-body.ejs:73-82`) with `icon` empty, which
-/// is what Q1 renders for `anchors === true`.
+/// Q1's init (`quarto-html-after-body.ejs:73-82`), as Q1 renders it for
+/// `anchors === true`.
+///
+/// The `icon` line looks empty in Q1's template but is not: its quotes hold
+/// U+E9CB, an invisible private-use character (bytes `EE A7 8B`). It was
+/// lost when this init was first ported, leaving `icon: ''`, and AnchorJS
+/// then drew nothing (GH #1419). U+E9CB is the link glyph in AnchorJS's
+/// own `anchorjs-icons` font; when `icon` is exactly that character,
+/// AnchorJS also sets `font: 1em/1 anchorjs-icons` on the link, so the
+/// glyph renders. We write it as the JS escape `\ue9cb` (`\\ue9cb` in this
+/// Rust string) rather than the raw character, so the value stays visible
+/// in source and cannot silently vanish again. The browser sees the same
+/// one-character string Q1 emits.
 const INIT_SCRIPT: &str = "<!-- quarto-anchor-sections -->\n\
 <script>\n\
 window.document.addEventListener(\"DOMContentLoaded\", function (event) {\n\
   const anchorJS = new window.AnchorJS();\n\
   anchorJS.options = {\n\
     placement: 'right',\n\
-    icon: ''\n\
+    icon: '\\ue9cb'\n\
   };\n\
   anchorJS.add('.anchored');\n\
 });\n\
@@ -443,6 +454,13 @@ mod tests {
         assert_eq!(init.len(), 1, "init appended once: {init:?}");
         assert!(init[0].contains("anchorJS.add('.anchored')"));
         assert!(init[0].contains("placement: 'right'"));
+    }
+
+    /// GH #1419: Q1 passes U+E9CB (AnchorJS's own link glyph); an empty
+    /// `icon` makes AnchorJS draw nothing.
+    #[test]
+    fn init_uses_anchorjs_link_glyph() {
+        assert!(INIT_SCRIPT.contains(r"icon: '\ue9cb'"), "{INIT_SCRIPT}");
     }
 
     #[tokio::test]

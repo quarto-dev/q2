@@ -542,10 +542,14 @@
 # blocks); and the four `#title-block-header .quarto-title-block > div` rules
 # that lay the code-tools button out beside the title. The fixture has no
 # folded, numbered, annotated or overflow-classed block and no `code-tools`.
-doc.html 7dac003e14b3363ead191dcf0fd224e3070a94c884147c9ec69725a6c93eea04
 # Re-captured 2026-11-25 (bd-twokvvk4, GH #1376): doc_files/styles.css gained
 # Q1's `#quarto-content > *` padding-top block from `quarto-nav.scss` (14px,
 # reset to 0 below lg, with the subtitle and first-h2 adjustments). Verified
 # the only delta: removing those two rules from the new styles.css
 # reproduces the previous hash. doc.html unchanged.
 doc_files/styles.css 5564fc461aaf32f4e808f5955be7125a364d266242d2ff8045118c229a90fe7c
+# Re-captured 2026-11-30 (bd-l1bar4ad, GH #1419): doc.html changed because
+# the AnchorJS init now passes `icon: '\ue9cb'` (Q1's link glyph) instead of
+# `icon: ''`. Verified the only delta: putting `icon: ''` back in the new
+# doc.html reproduces the previous hash. doc_files/styles.css unchanged.
+doc.html 2adeff4cf24c4a3d79ee13d19211acd3e2eb6159c21b6a40128d3cbfb08e1bbd
