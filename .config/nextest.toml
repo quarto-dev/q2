@@ -68,3 +68,15 @@ test-group = "quarto-preview-fs-watcher"
 [[profile.default.overrides]]
 filter = "package(quarto-core) & binary(integration) & (test(/^julia_engine_e2e::/) | test(engine_output_parity::parity_julia_cell_and_inline_span))"
 test-group = "julia-shared-transport"
+
+# Tests that start a real Jupyter kernel (bd-v0ddo4o4). On a loaded CI
+# runner a kernel can take longer than zeromq's 30s connect window to
+# bind its ports; the daemon now keeps waiting for a kernel that is
+# still running (KERNEL_CONNECT_BUDGET in `engine/jupyter/daemon.rs`),
+# and these retries are the backstop. nextest reports a test that only
+# passes on a retry as FLAKY, so the flake stays visible. Kernel tests
+# have no common marker; the name match covers most of them, and
+# `smoke_all` starts kernels for its Jupyter examples.
+[[profile.default.overrides]]
+filter = "(package(quarto-core) | package(quarto)) & (test(/jupyter/) | test(smoke_all::smoke_all))"
+retries = 2

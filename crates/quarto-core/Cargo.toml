@@ -195,6 +195,10 @@ ego-tree = "0.11"
 
 # Jupyter engine dependencies (native only)
 runtimelib = { version = "2.0", features = ["tokio-runtime"] }
+# Already in the tree through runtimelib (which doesn't re-export it);
+# named directly only to match `ZmqError::ConnectTimeout` when a slow
+# kernel misses zeromq's 30s connect window (bd-v0ddo4o4).
+zeromq = { version = "0.6", default-features = false }
 jupyter-protocol = "2.0"
 tokio = { version = "1", features = ["sync", "time", "rt-multi-thread", "process", "fs", "net", "io-util"] }
 uuid.workspace = true

@@ -7214,6 +7214,7 @@ dependencies = [
  "wasm-c-shim",
  "which",
  "yaml-rust2",
+ "zeromq",
  "zip",
 ]
 
