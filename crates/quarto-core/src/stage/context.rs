@@ -424,6 +424,14 @@ pub struct StageContext {
     /// one-way to [`crate::render::RenderContext::citeproc_filter_in_post`]
     /// by [`crate::pipeline::restore_render_context`].
     pub citeproc_filter_in_post: bool,
+
+    /// bd-3ln6nhld: the keys Typst's native bibliography resolves, set by
+    /// [`crate::stage::stages::UserFiltersStage::post`] on a Typst render
+    /// whose user post filters are forwarded to `main.lua`. The
+    /// unknown-key rewrite then runs in `main.lua` after those filters
+    /// ([`crate::typst_citations::deferred_key_check_filter`]), added by
+    /// `PandocWriteStage`, instead of before them. `None` otherwise.
+    pub deferred_citation_keys: Option<std::collections::HashSet<String>>,
 }
 
 impl StageContext {
@@ -536,6 +544,7 @@ impl StageContext {
             citation_manifest: None,
             suppress_book_bibliography: false,
             citeproc_filter_in_post: false,
+            deferred_citation_keys: None,
         })
     }
 

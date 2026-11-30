@@ -316,13 +316,33 @@ impl PipelineStage for UserFiltersStage {
                 .chain(resolved.post.iter())
                 .any(|f| *f == pampa::unified_filter::FilterSpec::Citeproc)
         {
-            let (ast, warnings) = pampa::citeproc_filter::check_citation_keys(
-                doc.ast,
-                &ctx.project.dir,
-                ctx.runtime.as_ref(),
-            );
-            doc.ast = ast;
-            ctx.diagnostics.extend(warnings);
+            // User post filters forwarded to `main.lua` run after this
+            // stage. Rewriting here would turn a `Cite` such a filter means
+            // to handle (quarto-gitlink's `@user` mentions) into `**user?**`
+            // first; Quarto 1 hands the filter the `Cite`. So the rewrite
+            // moves into `main.lua`, after every user filter (bd-3ln6nhld).
+            let forwards_user_filters = resolved.post.iter().any(|f| {
+                matches!(
+                    f,
+                    pampa::unified_filter::FilterSpec::Lua(_)
+                        | pampa::unified_filter::FilterSpec::Json(_)
+                )
+            });
+            if forwards_user_filters {
+                ctx.deferred_citation_keys = pampa::citeproc_filter::known_citation_keys(
+                    &doc.ast,
+                    &ctx.project.dir,
+                    ctx.runtime.as_ref(),
+                );
+            } else {
+                let (ast, warnings) = pampa::citeproc_filter::check_citation_keys(
+                    doc.ast,
+                    &ctx.project.dir,
+                    ctx.runtime.as_ref(),
+                );
+                doc.ast = ast;
+                ctx.diagnostics.extend(warnings);
+            }
         }
 
         if filters.is_empty() {

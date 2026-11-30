@@ -350,24 +350,9 @@ pub fn check_citation_keys(
     base_dir: &Path,
     runtime: &dyn SystemRuntime,
 ) -> (Pandoc, Vec<DiagnosticMessage>) {
-    let config = extract_config(&pandoc);
-    if config.bibliography.is_empty() && config.references.is_empty() {
+    let Some(known) = known_citation_keys(&pandoc, base_dir, runtime) else {
         return (pandoc, vec![]);
-    }
-    let mut known: HashSet<String> = config.references.iter().map(|r| r.id.clone()).collect();
-    for bib_path in &config.bibliography {
-        let ids = if has_yaml_extension(Path::new(bib_path)) {
-            hayagriva_keys(bib_path, base_dir, runtime)
-        } else {
-            load_bibliography(bib_path, base_dir, runtime, config.lang.as_deref())
-                .ok()
-                .map(|references| references.into_iter().map(|r| r.id).collect())
-        };
-        match ids {
-            Some(ids) => known.extend(ids),
-            None => return (pandoc, vec![]),
-        }
-    }
+    };
 
     let mut seen: HashSet<String> = HashSet::new();
     let mut warnings = Vec::new();
@@ -419,6 +404,37 @@ pub fn check_citation_keys(
     };
     drop(filter);
     (pandoc, warnings)
+}
+
+/// Every key Typst's native bibliography will resolve: the inline
+/// `references:` ids and the entries of every `bibliography:` file, read
+/// the way Typst reads them (`.yml`/`.yaml` as Hayagriva). `None` when the
+/// document declares no references, or when some file cannot be read, in
+/// which case a missing key may still be in it and nothing should be
+/// reported (see [`check_citation_keys`]).
+pub fn known_citation_keys(
+    pandoc: &Pandoc,
+    base_dir: &Path,
+    runtime: &dyn SystemRuntime,
+) -> Option<HashSet<String>> {
+    let config = extract_config(pandoc);
+    if config.bibliography.is_empty() && config.references.is_empty() {
+        return None;
+    }
+    let mut known: HashSet<String> = config.references.iter().map(|r| r.id.clone()).collect();
+    for bib_path in &config.bibliography {
+        let ids: Vec<String> = if has_yaml_extension(Path::new(bib_path)) {
+            hayagriva_keys(bib_path, base_dir, runtime)?
+        } else {
+            load_bibliography(bib_path, base_dir, runtime, config.lang.as_deref())
+                .ok()?
+                .into_iter()
+                .map(|r| r.id)
+                .collect()
+        };
+        known.extend(ids);
+    }
+    Some(known)
 }
 
 /// `**key?**`, the inline an unknown citation key renders as.
