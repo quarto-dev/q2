@@ -446,6 +446,7 @@ website:
             - errors/lua/Q-11-5.qmd
             - errors/lua/Q-11-6.qmd
             - errors/lua/Q-11-7.qmd
+            - errors/lua/Q-11-8.qmd
         - section: "crossref"
           contents:
             - errors/crossref/Q-15-1.qmd

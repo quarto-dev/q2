@@ -602,8 +602,20 @@ impl TsEngine {
             // behavior (bd-add-html-dependency-version-5tnub5ds). Adding a
             // wire field would be a protocol change, out of scope here.
             version: None,
-            stylesheets: dep.stylesheets.into_iter().map(PathBuf::from).collect(),
-            scripts: dep.scripts.into_iter().map(PathBuf::from).collect(),
+            stylesheets: dep
+                .stylesheets
+                .into_iter()
+                .map(|p| PathBuf::from(p).into())
+                .collect(),
+            scripts: dep
+                .scripts
+                .into_iter()
+                .map(|p| PathBuf::from(p).into())
+                .collect(),
+            // Neither carried by the wire type: engine dependency files are
+            // copied flat, by base name.
+            resources: Vec::new(),
+            base_dir: None,
         }
     }
 

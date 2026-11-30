@@ -202,14 +202,21 @@ both publish the file:
 
 ``` lua
 function Meta(meta)
-  quarto.doc.add_resource("data/extra.csv")  -- relative to the document
+  quarto.doc.add_resource("data/extra.csv")  -- relative to this filter
 
   local r = meta.resources or pandoc.List()  -- or edit the list itself
-  r:insert("data/more.csv")
+  r:insert("data/more.csv")                  -- relative to the document
   meta.resources = r
   return meta
 end
 ```
+
+The two differ in what a relative path is relative to.
+`quarto.doc.add_resource` resolves it against the filter's own directory,
+as Quarto 1 does, so an extension can publish a file it ships. Entries of
+`meta.resources` are relative to the document, like the `resources:` key
+in YAML. Either way, the file is copied to the same path in the output
+directory that it has in the project.
 
 Removing an entry works only for entries Quarto added itself. Quarto
 puts every local file that a markdown link points at into
@@ -396,9 +403,16 @@ end
 
 Paths are resolved relative to the filter's own directory, so an extension
 can ship its assets alongside its `.lua` file and reference them by bare
-name. An entry may also be written as a table with a `path` field —
-`{ path = 'src/zoom.js' }` — which is equivalent to the bare string. The
-copied file always keeps the base name of its path.
+name. Files keep their layout relative to that directory when they are
+copied: `css/zoom.css` is copied to `css/zoom.css` inside the dependency's
+folder. A stylesheet's relative references, such as
+`url(../fonts/zoom.woff2)`, therefore keep pointing at the right place.
+
+An entry may also be written as a table with a `path` field —
+`{ path = 'src/zoom.js' }` — which is equivalent to the bare string. Add
+a `name` to choose where the file is copied, relative to the dependency's
+folder: `{ path = 'src/zoom.js', name = 'zoom.min.js' }`. The `name` must
+stay inside that folder, so it cannot be absolute or contain `..`.
 
 Dependencies are **deduplicated by name**, so it is safe — and intended — to
 call `add_html_dependency` unconditionally from a handler that runs many
@@ -429,10 +443,45 @@ expect to update. Within a single document the first registration still
 wins, so registering one name at two different versions reports a warning —
 a page cannot sensibly load two copies of the same library.
 
+### Resources
+
+`resources` lists files to copy into the dependency's folder without
+loading them, such as a font or a data file that a script fetches. Entries
+take the same forms as `scripts` and `stylesheets`, and follow the same
+layout rules:
+
+``` lua
+quarto.doc.add_html_dependency({
+  name = 'player',
+  version = '1.0.0',
+  scripts = { 'player.js' },
+  resources = { 'data/tracks.json' },
+})
+```
+
+The file lands next to `player.js`, so the script can find it from its own
+URL, for example with
+`new URL('data/tracks.json', document.currentScript.src)`. A relative
+`fetch('data/tracks.json')` would resolve against the page instead.
+
+### Files a stylesheet refers to
+
+You do not need to list the fonts and images your stylesheets use. Quarto
+reads each stylesheet of a dependency, and the stylesheets it imports with
+`@import`, and copies every local file they refer to with `url(...)` next
+to the copied stylesheet, at the same relative path. The stylesheet itself
+is copied unchanged.
+
+A reference to a file that does not exist, or that lies outside the folder
+of the filter registering the dependency, cannot work after copying, so
+Quarto warns about it with [`Q-11-8`](../../errors/lua/Q-11-8.qmd). The
+files listed in one `@font-face` rule's `src` are alternatives, and only
+produce a warning when none of them can be copied.
+
 ### Fields not yet supported
 
 Quarto 1 accepts several other fields on a dependency: `meta`, `links`,
-`resources`, `serviceworkers`, and `head`. Quarto 2 does not implement them
+`serviceworkers`, and `head`. Quarto 2 does not implement them
 yet, and warns once per dependency that names one, so a filter carried over
 from Quarto 1 tells you what was dropped rather than failing. Any other
 field is a typo and raises an error.

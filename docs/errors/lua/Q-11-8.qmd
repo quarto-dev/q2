@@ -1,0 +1,75 @@
+---
+title: "HTML Dependency Stylesheet Reference Not Copied"
+description: "A stylesheet of an HTML dependency refers to a local file that Quarto could not copy next to it."
+code: Q-11-8
+subsystem: lua
+status: complete
+since: "99.9.9"
+categories:
+  - lua
+---
+
+# `Q-11-8` — HTML Dependency Stylesheet Reference Not Copied
+
+> A stylesheet of an HTML dependency refers to a local file that Quarto
+> could not copy next to it.
+
+## What this means
+
+When a filter registers an HTML dependency with
+`quarto.doc.add_html_dependency`, Quarto copies the dependency's
+stylesheets into the output. It also reads each stylesheet and copies the
+local files it refers to with `url(...)` or `@import`, such as fonts and
+images, so that the references keep working in the rendered page.
+
+This warning means one of those references could not be honored. The page
+still renders, but the browser will request a file that is not there: a
+font falls back to another font, an image does not appear.
+
+```
+Warning [Q-11-8]: HTML dependency stylesheet reference not copied
+The stylesheet `player.css` of HTML dependency `player` refers to
+`Mono.woff2`, which does not exist, so the browser will not find it.
+```
+
+## Why this happens
+
+- **The file is missing.** The stylesheet names a file that the extension
+  does not ship, often because the path is misspelled or the file was left
+  out of the extension.
+- **The file lies outside the dependency's folder.** Quarto copies a
+  dependency's files keeping their layout relative to the filter that
+  registered it. A reference that climbs out of that folder, such as
+  `url(../../shared/font.woff2)` from a stylesheet at the top of the
+  extension, would point outside the copied dependency, so it is not
+  copied.
+- **No font in an `@font-face` rule can be copied.** The files listed in
+  one rule's `src` are alternatives: the browser uses the first one it can
+  load. Quarto only warns when *none* of them can be copied, so a rule that
+  lists `woff2`, `woff` and `ttf` versions while the extension ships only
+  the `woff2` one does not warn.
+
+## How to fix
+
+If you maintain the extension, ship the file inside the extension's folder
+at the path the stylesheet uses, or correct the reference. A layout like
+this works, because the copy keeps the `css/` and `fonts/` folders side by
+side:
+
+```
+_extensions/player/
+├── player.lua          -- registers the dependency
+├── css/player.css      -- src: url(../fonts/Mono.woff2)
+└── fonts/Mono.woff2
+```
+
+A file that a script loads, rather than the stylesheet, is not found this
+way; list it in the dependency's `resources` instead.
+
+If you only use the extension, report the warning to its author. You can
+silence it in the meantime with
+[`diagnostics:`](../../guides/publishing/index.qmd#suppressing-diagnostics) metadata.
+
+## Related errors
+
+- [`Q-11-1`](Q-11-1.qmd) — a diagnostic emitted by a Lua filter itself.
