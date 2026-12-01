@@ -23,13 +23,20 @@ The CI logs came from `gh api repos/quarto-dev/q2/actions/jobs/<job>/logs`:
 - [x] Flake 2: `jupyter_kernel_cleanup_e2e::render_leaves_no_kernel_behind`
 - [x] Flake 3: `jupyter_markdown_goldens::legacy_capture_payload_is_byte_identical_after_flip`
 - [x] Flake 4: `book_downloads::the_active_chapters_editor_text_is_what_is_rendered`
+- [x] Convert the 13 other quarto-preview `pick_free_port` helpers (bd-2i4en5kh)
 - [x] Braid: comment on the existing strands, open strands for flakes 1 and 4
+- [x] Braid: name each strand's commit in a comment
 - [x] `q2 render --strict` on this plan
 
+Commits, in order: `7f13f2e7d` (flake 1), `3d4b73a84` (flake 2), `ba08b8eba`
+(flake 3), `2d0b47559` (flake 4), `036482394` (port pickers), `300892d99`
+(flake 4 evidence tests).
+
 Strands: bd-kl34kq0e (flake 1, new), bd-wgk39nz9 (flake 2), bd-yojz4ao9
-(flake 3), bd-1r28ia4e (flake 4, new), and bd-2i4en5kh (follow-up: the 13
-other quarto-preview `pick_free_port` helpers). Comments also went on
-bd-2tlkw26c and bd-fbewkklf.
+(flake 3), bd-1r28ia4e (flake 4, new), and bd-2i4en5kh (the 13 other
+quarto-preview `pick_free_port` helpers, converted on this branch). Comments
+also went on bd-2tlkw26c and bd-fbewkklf. The strands stay open until the PR
+merges.
 
 ## Flake 1: the cache does not answer a re-execute under engine-only sources
 
@@ -45,6 +52,7 @@ Work items:
 - [x] Add an atomic `update_capture` to the hub index
 - [x] Make the staleness write a compare-and-set
 - [x] Gates: clippy and nextest for `quarto-hub` and `quarto-preview`
+- [x] One bounded stress run of the unfixed write under CPU load
 
 ### Main cause: the lost revert, already fixed
 
@@ -109,11 +117,16 @@ lands first, the check declines to write. Either way, the re-check sees
   before (a `Running` entry went back to `Idle`), GREEN after.
 - `index::tests::test_update_capture_sees_the_current_entry_and_may_decline`
   covers the new index primitive.
-- Repro attempt: 150 stress iterations of the CI test against the unfixed
-  write all passed locally. The window, from the worker's `set_capture` to its
-  re-check's `get_capture`, is too short to hit without CPU contention, so
-  the unit test is the evidence. After the fix: 30 of 30 stress iterations
-  passed.
+- Repro attempts against the unfixed write (`capture_driver.rs` from
+  `7f13f2e7d~1`, restored afterward): 150 stress iterations of the CI test
+  passed on an idle machine. A second, bounded run used
+  `cargo nextest run --stress-count 300` with twelve `yes` processes loading
+  all twelve cores, and all 300 iterations passed in 65 s. After the fix: 30
+  of 30 stress iterations passed.
+- Evidence level: the main cause (#1340) explains both CI failures and has
+  its own stress evidence. The residual is a code-reading finding. The unit
+  tests force it, but it never reproduced through the CI test, and nothing
+  ties it to either CI run.
 - Gates: clippy `-D warnings` on both crates; `quarto-hub` 501 passed;
   `quarto-preview` 389 passed, 1 skipped.
 
@@ -244,6 +257,7 @@ Work items:
 - [x] Fire `on_ready` after the bind; report the bound address
 - [x] Bind port 0 in the route-test boot helper
 - [x] Gates: clippy and nextest for `quarto-hub` and `quarto-preview`
+- [x] Deterministic tests for each half of the diagnosis
 
 ### Root cause
 
@@ -279,11 +293,10 @@ This is deterministic because the test only learns the port once its own
 server holds it. No other process can bind that port in between, and the
 listener exists before the first request.
 
-The other 13 integration-test files in quarto-preview carry their own
-`pick_free_port`. With the product change, a collision there makes the boot
-fail loudly (the bind fails before `on_ready`) instead of talking to another
-server, but the TOCTOU remains. Converting them is outside these four flakes
-and is filed as a strand.
+The other 13 integration-test files in quarto-preview carried their own
+`pick_free_port`. With the product change alone, a collision there makes the
+boot fail loudly (the bind fails before `on_ready`) instead of talking to
+another server, but the TOCTOU remained. They are converted below.
 
 ### Tests
 
@@ -291,10 +304,54 @@ and is filed as a strand.
   the hub on port 0 and, from inside `on_ready`, reads `local_addr` and
   connects to it. RED before the move (no bound address when `on_ready`
   fired), GREEN after.
-- Repro attempt: none locally. The failure needs another process to take
-  the peeked port in a microsecond window, so the hub test is the evidence.
-  After the fix: 20 of 20 stress iterations of the CI test passed.
+- `server::tests::on_ready_does_not_fire_when_the_port_is_taken`
+  (quarto-hub) holds a port with another socket and boots the hub on it. The
+  boot must fail without firing `on_ready`. RED against the old ordering
+  (the boot failed, but `on_ready` had already fired), GREEN after.
+- `book_downloads::another_projects_server_answers_the_chapter_render_with_the_ci_400`
+  (quarto-preview) boots a preview server for a project without `ch1.qmd`
+  and sends it the flaky test's exact request. The reply is the CI's exact
+  status and body: 400, `Path 'ch1.qmd' is not in the project index`.
+- Evidence level: each half of the diagnosis has a deterministic test. The
+  old hub reported ready on a port another socket held, and another
+  project's server answers this request with exactly the CI 400. That another
+  test process held the port in run 45842993557 is inferred: no log line
+  records it, and no local run reproduced the collision. After the fix: 20 of
+  20 stress iterations of the CI test passed.
 - Gates: clippy `-D warnings` on `quarto-hub`, `quarto-preview` and `quarto`;
   `quarto-hub` 502 passed; `quarto-preview` 389 passed, 1 skipped (pandoc and
   typst installed, so `book_downloads` ran); `quarto` preview tests 129
-  passed.
+  passed. With the evidence tests: `quarto-hub` 503 passed; `quarto-preview`
+  390 passed, 1 skipped.
+
+## Port pickers: the other 13 quarto-preview test files (bd-2i4en5kh)
+
+Thirteen integration-test files in `crates/quarto-preview/tests/integration/`
+each picked a port with their own `pick_free_port` and released it before
+the server bound it. Each is now booted on port 0, and the test reads the
+bound port from `HubContext::local_addr()` once `on_ready` fires.
+
+Work items:
+
+- [x] Read each helper and decide how its port reaches the test
+- [x] In-process `run_with_on_ready` helpers: `diagnostics_capture_failure`,
+  `diagnostics_endpoint`, `eager_capture`, `import_route`, `config_endpoint`,
+  `live_reexecute`, `render_flags`, `staleness`
+- [x] `quarto_preview::run` plus a `/health` poll: `boot`,
+  `render_scripts_boot`, `editor_ui`, `join_tunnel`, `join_frontend`, through
+  a new shared `boot_support::boot_preview`
+- [x] Remove every `pick_free_port`, `wait_for_health`, and unused import
+- [x] Gates: clippy `-D warnings` and nextest for `quarto-preview`
+- [x] Commit (`036482394`) and comment on the strand
+
+All 13 boot the server in process. None runs the `q2` CLI as a subprocess,
+and no port belongs to anything other than a preview server: the join
+frontend, the tunnel, and the test shims already bound port 0. So no product
+change was needed. Four files never used the port after boot and now just
+pass `port: 0`. `config_endpoint::config_omits_assets_under_spa_dir_override`
+polled the picked port until it answered; it now waits for `on_ready`
+instead.
+
+Gates: clippy `-D warnings` clean; `quarto-preview` 389 passed, 1 skipped,
+the same counts as before the conversion. No `pick_free_port` remains in the
+crate.
