@@ -1,9 +1,9 @@
 ---
 title: 'Epic: Shared pandoc resources repo for Quarto 1 and Quarto 2'
 date: 2026-11-19
-date-modified: 2026-11-24
+date-modified: 2026-12-01
 description: 'Moves the Quarto 1 Lua filters, the pandoc data directory, and the Typst, LaTeX and Beamer template partials into quarto-dev/quarto-pandoc-resources, consumed by q2 as one subtree and by Quarto 1 as per-tree subtrees (proved locally), through a host profile that q2 owns.'
-status: draft  # Structural design questions settled 2026-11-20; the push-related and assembly questions settled 2026-11-24 (decisions 31-36). Open: the per-filter (Tier 2) and interference rulings and the items listed under "Decisions deliberately not made".
+status: draft  # Structural design questions settled 2026-11-20; the push-related and assembly questions settled 2026-11-24 (decisions 31-36), later rulings through 2026-12-01 (decisions 37 and up). Open: the per-filter (Tier 2) and interference rulings and the items listed under "Decisions deliberately not made".
 ---
 
 **Date:** 2026-11-19, revised 2026-11-20
@@ -91,7 +91,7 @@ pre and init groups mix front-end and back-end entries.
 
 | Thing | Where |
 |---|---|
-| Integration branch for this epic | `feature/quarto-pandoc-resources`, worktree `.worktrees/workspace-1`, rebased onto `feature/tex-output`; it is the **development branch** and is never rebased after plan 02 |
+| Integration branch for this epic | `feature/quarto-pandoc-resources`, worktree `.worktrees/workspace-1`, rebased onto `feature/tex-output`; it is the **development branch**; it is rebased onto `main` once before plan 00 (which brings in #1271) and never after plan 02 adds the subtree; the assembled final branch is the one that follows `main` (Landing 3) |
 | Trace PR branch | merged (#1271) |
 | Spike branch | `spike/filter-registry`, worktree `.worktrees/spike-filter-registry`, never pushed |
 | New repo clone | `~/src/quarto-pandoc-resources` (empty) |
@@ -151,8 +151,8 @@ not re-litigate them.
    directory can shadow and which leaks `package.path` on failure (both verified, native and
    pandoc.wasm). No new parameter, so `QUARTO_FILTER_PARAMS` and the four recorded-request tests are
    untouched. The profile returns `assembly` (ordered segments; the loader owns the user-filter
-   entry-point markers), `modes` (validated enums), `services` (functions), `api_version` and an
-   optional `register`. Q1 has no profile and runs its default list unchanged. The name differs from
+   entry-point markers), `modes` (validated enums), `services` (functions), `api_version`, an
+    optional `register` and the generated `excluded` table (decision 29; six keys, plan 03). Q1 has no profile and runs its default list unchanged. The name differs from
    Q1\'s existing `param("quarto_profile")` on purpose.
 10. **q2 owns its host side in `crates/quarto-core/filter-host/filters/...`:** the profile, the shim,
     its probe and the services. It is a fourth `include_dir!` under logical `filters/` paths in
@@ -189,9 +189,10 @@ not re-litigate them.
     2026-11-24). 07b (real adoption) is outside the epic. Plan 02 switches q2 to the subtree while it still
     holds q2\'s current patches, through an unpushed `q2-carry` working branch (a per-row commit stack)
     in the new repo (plan 01); the carry disappears before the first push.
-16. **Baseline freeze rule:** every reference artifact (recordings, the new gfm and odt fixtures, TeX
-    baselines, the Q1 params blob) is captured at the absorbed baseline, before any refactor; fixtures
-    added later in plan 04 are captured against the carry-identical tree.
+16. **Baseline freeze rule:** every reference artifact (recordings and TeX baselines) is captured at the absorbed baseline, before any refactor (the Q1 params blobs are captured in 07a-0 at the frozen pin, decision 67); the new gfm and odt fixtures and the other fixtures plan 04 adds are
+    captured against the tree whose share-tree id equals the baseline\'s (the carry-identical tree), and each such
+    capture changes no baseline file (reworded 2026-12-01, third review: plan 04 captures them after plan 02, so
+    "at the absorbed baseline" was literally false).
 17. **Landing** (see below): development uses the subtree as scaffolding; the final history is a
     squash with the subtree commits dropped and the subtree re-added at the tip.
 18. **Trace additions are separate commits**, cherry-pickable. The request manifest of plan 04 also
@@ -211,7 +212,7 @@ not re-litigate them.
     tests, the pin check, direction-2 guards and the notices and line-ending checks (plan 01). q2 adds a
     scheduled pull check after the repo is public (plan 02); the pull PR itself is the proof for q2.
 22. **WASM is in scope:** the explicit-path loader is gated by a small probe test under pandoc.wasm
-    next to the existing `pandocHost.wasm.test.ts` (plan 03).
+    next to the existing `pandocHost.wasm.test.ts` (plan 03; implemented as an extension of an existing wasm test, not a new probe).
 23. **Pampa-hosted Lua is out of scope.** Format-agnostic filters that q2 lacks are missing q2
     features, to be carried by option 1 (keep the Lua in pandoc) until they are ported (option 2) or
     dropped (option 4); writer-side filters stay in pandoc.
@@ -257,7 +258,8 @@ Rulings of 2026-11-24, round 2 (after the implementability and risk review; the 
     GitHub account (Gate 2; plan 01). The public push repeats the same filter-repo command.
 33. **Refs, cadence, import and sunset.** Split tags are `split/<release>/<tree>`; releases are
     `vMAJOR.MINOR.PATCH`, cut when content changes; the import is a hybrid (weekly dry-run with one rolling
-    issue, a PR monthly or on demand); the review date for "Q1-safe" is 2027-06-30 (decision 11; plans 01, 02, 07).
+    issue, a PR monthly or on demand); the review date for "Q1-safe" is 2027-06-30, or six months after the first public
+    push if that is later (decision 11; plans 01, 02, 07).
 34. **A null-seam rehearsal of 07a runs right after plan 01** (plan 07, "07a-0"), and 07a\'s smoke subset adds
     html, revealjs, dashboard, JATS and asciidoc.
 35. **The assembly schema is named segments mirroring Q1\'s group tables** (`init`, `shim`, `normalize`,
@@ -271,7 +273,8 @@ Rulings of 2026-11-30 (round 3; the user ruled on each; row 14 is in decision 20
 37. **Row 9 mechanism: split `resourceRefs()` into two members** of `init-metadata-resource-refs`,
     `resource_refs_image` (the `Image` handler) and `resource_refs_raw` (`RawInline` and `RawBlock`);
     `resourceRefs()` stays as `combineFilters{image, raw}`. q2\'s profile lists `file_metadata` and
-    `resource_refs_raw` and omits `resource_refs_image`. Dropping the whole member or entry also drops the raw-HTML
+    `resource_refs_raw` and omits `resource_refs_image` when `single-file-book` is set (the patch skips image
+    re-anchoring only then; an ordinary document runs both members). Dropping the whole member or entry also drops the raw-HTML
     re-anchoring that q2\'s patch keeps (verified on a single-file-book fixture; nothing else needs
     `file_metadata()` there). The split is Q1-neutral (the two members handle disjoint node types; 51 of 52 real Q1
     renders identical, the one difference being row 11). Plans 05, 06, 08.
@@ -284,14 +287,15 @@ Rulings of 2026-11-30 (round 3; the user ruled on each; row 14 is in decision 20
 39. **q2\'s staleness alarm is a gate before the first public push** (round-3 pre-mortem: the tracking machinery
     goes quiet, and the first real pull lands as one large hand-resolved batch). The alarm part of plan 02\'s
     scheduled pull check lands before the push, not after the repo is public; the rest of that workflow stays
-    after. Plans 02, 01; Gates item 6.
+    after. Amends decision 21. Plans 02, 01; Gates item 6.
 40. **The Q1 differential runs at the end of each of plans 05, 03 and 08**, not only at 07a, widened to revealjs,
     JATS and one extension; the harness is the one 07a-0 builds. Plans 05, 03, 08, 07.
 41. **The rule 4 (`@handle`) rewrite stays as applied** (backslash added to the lookbehind; the `@reactive.Calc` and
     `@exm-boids` over-matches accepted). Plan 01.
 42. **The ledger bootstrap is written in plan 03** (ruled 2026-11-30, option A): one `kept` row per registry name,
     and the ledger schema gains `gate`, `owner`, `revisit` and `formats`, so the `excluded` generator and its drift
-    test exist before the first push. q2\'s profile runs all 93 default entries today, so the generated table starts
+    test exist before the first push. q2\'s profile runs every default entry today (93 at v1.11.6, 94 at Q1\'s
+    head), so the generated table starts
     empty; plan 06 only appends rows as rulings land and stays non-gating. The generator is an xtask in q2 beside
     `gen_math_spec.rs`. Plans 03, 06.
 43. **The census and signal 4 move from plan 04 to plan 06** (ruled 2026-11-30, option B): the census needs plan 03\'s
@@ -358,7 +362,94 @@ Rulings of 2026-12-01 (round 4; the user ruled on each):
     defeats the laziness that pruning relies on. With the rejection the loader aborts, the identity dump comes out
     empty, and the identity check that already runs on every `import/*` PR and in the weekly dry run fails. Rejected:
     a static lint over the spec files (pattern matching over Lua source; it misfires on a `local filter` variable)
-    and accepting the gap. Plans 03, 01.
+    and accepting the gap. Plans 05 (where it lands, decision 55), 03, 01. Decision 56 says how the loader tells default specs from profile entries.
+55. **Plan 05 lands the registry skeleton; plan 03 adds the profile** (ruled 2026-12-01, implementability review).
+    Plan 05 runs first but its bundles live "behind the registry", which plan 03 used to deliver. Plan 05 now lands
+    the registry module, the default groups, `materialize`, the no-profile loader with its explicit-path helper and
+    the `QUARTO_HOST_DUMP` hook, identity test first; plan 03 adds profile discovery, `register`, `assembly`, modes,
+    services, the `required` set and the contract. Plan 05\'s drop-member test runs through the replay tool\'s `--share-dir` with a throwaway profile, since the repo
+    has none (amended by decision 63: that test moves to plan 03). Rejected: running plan 03 first. Plans 05, 03.
+56. **A profile registers through a facade, into the shim or new segments only** (ruled 2026-12-01; makes decision 54 implementable; decision 64 narrows it
+    to the shim). The loader adds the default groups through an internal call that validates every spec and
+    member (no `filter` or `filters`). `register` receives a facade exposing only `add_entry` and `add_segment`; it
+    marks its entries as profile-made, accepts only the `shim` segment and segment names the repo does not define,
+    and rejects a `members` bundle (a profile may drop members, never define bundles). The registry is sealed after
+    `register`, and the standalone pipeline materializer (`quarto_ast_pipeline()`) uses the same validation.
+    `materialize()` keeps the `filter` fallback only for profile-made entries. Why: in the prototype, `add_entry`
+    sees only a segment name and `register` gets the live registry, so a profile could append to `pre` or edit
+    `registry.specs`. Rejected: letting profiles add entries to default segments. Plans 03, 05.
+57. **A release publishes its split tags only from a green commit on `main`** (ruled 2026-12-01). On a tag event the
+    publish job first checks `git merge-base --is-ancestor $GITHUB_SHA origin/main`, and it `needs` the CI workflow
+    (called through `workflow_call`) to pass on that commit, because the tags it pushes never move. Each release is recorded as a GitHub Release whose notes are its
+    manifest (the release commit, and per tree the split commit id and tree id; plan 01). Bumping the
+    `git-filter-repo` pin is a deliberate MAJOR event under a written rule in `RELEASING.md`, since it can change the
+    ids the re-split guard compares (decision 38). Rejected: the ancestry check alone. Plan 01.
+58. **The user opens each import PR locally** (ruled 2026-12-01). A PR created with `GITHUB_TOKEN` triggers no
+    `pull_request` workflows, so the identity check and check-history\'s import mode would never run on it, and a
+    conflict needs a person anyway. The weekly workflow only dry-runs; the user runs `import-from-q1` and pushes
+    `import/<sha>` with their own credentials, and a new import PR closes any older open one. Rejected: a workflow
+    with an app token. Plan 01.
+59. **The repo ships a Q1-side subtree check** (ruled 2026-12-01). `scripts/verify-q1-subtrees` reads a release\'s
+    manifest (decision 57\'s GitHub Release) and, in a Q1 checkout, checks that each prefix\'s tree id
+    (`git rev-parse HEAD:<prefix>`) equals the manifest\'s tree id, that all six rows come from one release, and that
+    each recorded split descends from the previous one (refusing a rollback the pull tool would skip silently).
+    `CONTRACT.md` gets a short Q1 pull runbook: merge commits only, never rebase, all six rows from one tag, a
+    rollback by hand. Why: every trap in plan 07 was prose, and 07b is outside the epic. Rejected: leaving it to 07b.
+    Plans 01, 07.
+60. **q2\'s staleness alarm lands early on q2\'s `main`** (ruled 2026-12-01; amends Gate 6). It is its own small PR,
+    reading `QUARTO_CLI_PIN` (`crates/quarto-core/src/pandoc_filters/mod.rs:31`; superseded by decision 62 until the subtree lands) until the subtree lands and then
+    `PINS.toml`, because a scheduled workflow runs only from the default branch and `PINS.toml` reaches q2\'s `main` only with the first push. Gate 6\'s evidence is one successful run in `gh run list
+    --workflow=<name> --branch main`. Rejected: relaxing Gate 6 to "wired". Plan 02. Decision 62 changes what it
+    compares before the subtree lands.
+
+Rulings of 2026-12-01 (second implementability review; the user ruled on each):
+
+61. **Gate evidence is bound to commits.** Gates 2 and 4 record the repo SHA they ran on, and every q2 gate records
+    the q2 commit. The repo tip pushed publicly must equal the SHA of Gates 2 and 4, or both re-run at the new tip.
+    After the final squash, the re-add and the last rebase, `git diff --name-only <dev-tip> <assembled-tip> -- . ':!resources/pandoc-resources'` lists only files that `main` changed between the two bases (`git diff --name-only <old-base> <new-base>`; OLD-BASE is recorded in plan 00, and the check is a subset test, so a file that both `main` and the branch touched passes) plus the two files the xtask writes outside the prefix (`dev-docs/pandoc-resources-pins.toml` and the `vendored.toml` version), and the replay oracle and `cargo xtask
+    verify` (with the WASM leg) re-run on the assembled branch before the q2 PR. Why: 07a and Gate 5 can still add
+    repo commits after Gate 2, and Landing step 2 re-checked only the subtree tree. Rejected: a single re-run at the
+    end without SHAs, and leaving it as it was. Plans 01, 02, 07.
+62. **Before the subtree lands, q2\'s staleness alarm compares Q1\'s `main` with the frozen base commit** (amends
+    decision 60). On q2\'s `main`, `QUARTO_CLI_PIN` is still `v1.11.6`, because plan 00\'s refresh stays on the
+    unpushed branch, so comparing it would fire on the first night and every night after. The workflow records the
+    frozen base (`cda410214`, plan 00\'s commit) and measures the lag the first real import must absorb; after the
+    subtree lands it reads `PINS.toml`. The `import-dry-run` check is skipped until the repo is public. Gate 6\'s
+    evidence is unchanged. Rejected: keeping `QUARTO_CLI_PIN` with a rolling issue open from day one, and a
+    wiring-only gate. Plan 02.
+63. **Plan 05 proves member dropping without a profile; the replay-based drop-member test moves to plan 03**
+    (amends decision 55). Plan 05\'s loader has no profile discovery, so nothing could load the throwaway profile
+    decision 55 named. Plan 05 tests the bundle builder with luaunit (a member list minus one; the remaining
+    consecutive members re-bundle into one traversal); plan 03 runs the single-file-book drop-member test through
+    `--share-dir` with a throwaway profile. Rejected: a test-only profile hook in plan 05, and moving all of it to
+    plan 03. Plans 05, 03.
+64. **`register` accepts only the `shim` segment** (amends decision 56). Decision 35\'s loader concatenates segments
+    in Q1\'s fixed order with markers at fixed boundaries, so a segment the repo does not define has no position.
+    q2\'s profile needs only `shim`; any other segment name fails. A new placement, should one be needed, is a
+    contract change in the repo. Rejected: `add_segment(name, {after = <segment>})`. Plan 03.
+65. **A conditional omission is classified through an optional `when` on `excluded`** (additive to decision 29\'s
+    schema, so `api_version` does not bump). q2\'s profile omits `resource_refs_image` only when `single-file-book`
+    is set (plan 08, row 9), and a static, per-format `excluded` table cannot say that. An entry such as
+    `when = { param = "single-file-book" }` applies only when that parameter is truthy; the ledger gains the same
+    column, and the classification test resolves the list once per declared condition as well as with none, and requires every omitted name to match an entry for that condition. `when` differs from `gate`, which records the parameter an entry self-gates on. Decision 48 still holds: a `required` name never appears, with or without `when`. Rejected: enumerating every parameter combination with no record of the omission, and classifying only the default context. Plans 03, 06, 08.
+
+Rulings of 2026-12-01 (third implementability review, the Lua author\'s and the day-one executor\'s views; the user ruled on each):
+
+66. **The pin is recorded as a 40-character commit sha** in the README line, `resources/vendored.toml`,
+    `QUARTO_CLI_PIN` and `ROUTE_N_ARITY_RECORDED_AGAINST_PIN` (amends plan 00\'s "commit and nearest tag"). Q1\'s head
+    has no tag, and plan 02 compares the constant with `PINS.toml`\'s commit, so a sha in plan 00 means plan 02
+    changes no format. Rejected: a tag now and a sha in plan 02 (two edits to the same tests). Plans 00, 02.
+67. **The Q1 params blobs are captured in 07a-0, not in plan 00** (amends decision 16 and plan 01). Plan 00 is q2 only
+    and has no Q1 dev tree, Deno 2.9.8 or dumper to check a blob with; 07a-0 has all three. One blob per format
+    (typst, html, docx, latex), path-valued keys scrubbed because the files land in a public repo, checked in as
+    `scripts/ci/q1-params-<format>.b64`. Plan 01\'s identity job is written in plan 01 and runs once 07a-0 supplies the
+    blobs, before Gate 2. Rejected: keeping it in plan 00 with the recipe spelled out. Plans 00, 01, 07.
+68. **Windows and second-machine checks** (amends "Not verified"). Windows is now in CI on `main` as a manual
+    `workflow_dispatch` of `test-suite.yml` with `runners` set to `["windows-latest"]`, so the subtree-checkout check
+    runs on the q2 PR: after it opens, dispatch it on the assembled branch and record the result (Landing step 4; it
+    follows the first push, so it cannot gate that push). The recordings recapture is repeated on a Linux runner after
+    plan 00 through the new `--out-dir` option, and it requires zero diff for the 18 strict files plus normalized
+    epub (plan 04). Rejected: accepting either as a residual risk. Plans 02, 04.
 
 ## Decisions deliberately not made
 
@@ -387,15 +478,20 @@ The user takes these in separate sessions. The plans record facts and questions,
    `git subtree pull --squash` from the local path, committed with a marker message, and never edits
    the prefix (a hash manifest and a lint guard it). Each step runs the gates and the identity
    oracle, and the results go in the plan notes.
-2. **Final assembly.** Snapshot the development branch (`/git-revise` does this to `history/...`).
-   Run `/git-revise squash` with the subtree commits dropped, then re-add the subtree at the tip with
-   the xtask, as the user usually does. The squashed q2 commits need not build individually.
-3. **Rebases.** `main` keeps moving. A rebase breaks a subtree (verified: files move to the repo root),
+2. **Final assembly.** Snapshot the development branch (`/git-revise` does this to `history/...`). Every gate
+   has recorded the commit it ran on (decision 61).
+   Run `/git-revise squash` with the subtree commits dropped, then re-add the subtree at the tip with the xtask, as the user usually does, from the local clone at the Gate SHA (`cargo xtask pull-pandoc-resources re-add --from ~/src/quarto-pandoc-resources --ref <gate-sha>`; `v0.1.0` does not exist until step 4). The squashed q2 commits need not build individually. Then check, with `DEV=<the history/... snapshot name>`, `OLD=<OLD-BASE from plan 00>` and `NEW=$(git merge-base <assembled> origin/main)`, that `comm -13 <(git diff --name-only $OLD $NEW | sort) <(git diff --name-only $DEV <assembled> -- . ':!resources/pandoc-resources' | sort)` prints only the two allow-listed files of decision 61, and re-run the replay oracle and `cargo
+   xtask verify` (with the WASM leg) on the assembled branch; the repo tip being pushed must equal the SHA of Gates
+   2 and 4, or they re-run (decision 61).
+3. **Rebases of the assembled branch.** The development branch is not rebased after plan 02; the assembled
+   branch follows `main` until the PR merges. A rebase breaks a subtree (verified: files move to the repo root),
    so before each rebase drop the tip subtree merge, rebase, then re-add it; the xtask has a mode that
    re-adds the subtree at the current tip. The subtree merge commit is the one accepted exception to the
    user\'s linear-history preference (ruled 2026-11-24; the julia-engine subtrees are the precedent).
-4. **Order of pushes.** The repo first (the user\'s permission, then verify with `git ls-remote`), then
-   the final subtree re-add from the repo\'s public commit, then the q2 PR as a merge. Nothing goes to
+4. **Order of pushes.** The repo first (the user\'s permission, then verify with `git ls-remote`), once the
+   public CI is green on `main`, tag `v0.1.0`, wait for the publish job, and check that `git ls-remote origin
+   'refs/tags/split/v0.1.0/*'` lists six tags and that the six split ids equal the ones 07a pulled locally (the same
+   commits split by the same pinned `git-filter-repo`). Then the final subtree re-add from `v0.1.0`, then check that `git rev-parse HEAD:resources/pandoc-resources` equals the step 2 value and `git -C <repo> rev-parse 'v0.1.0^{tree}'`, then the q2 PR as a merge. Once the PR is open, dispatch the Windows suite on it (`gh workflow run test-suite.yml --ref <branch> -f runners='["windows-latest"]'`) and record the result (decision 68). Nothing goes to
    quarto-cli. Between the epic\'s close and the q2 PR, the reachability-gap fixes continue on the same branch
    (decision 49), each with its declared output diff; where they sit relative to the final squash is settled when
    the epic closes.
@@ -556,8 +652,9 @@ All of these hold, and the user gives permission:
    the development branch.
 6. q2\'s staleness alarm exists and has run once (ruled 2026-11-30, decision 39): the scheduled pull check of
    plan 02 warns when q2\'s pinned Q1 commit is too far behind, so the repo\'s own weekly import workflow going
-   quiet after 60 days without activity is caught. A quarterly manual `import-from-q1 --dry-run` is on the user\'s
-   calendar, independent of repository activity.
+   quiet after 60 days without activity is caught. It lands early on q2\'s `main`, comparing against the frozen base commit until the subtree lands (decisions 60
+   and 62); the evidence is one successful run in `gh run list --workflow=<name> --branch main`.
+   A quarterly manual `import-from-q1 --dry-run` is on the user\'s calendar, independent of repository activity.
 
 ## Spike before the first commit
 
@@ -569,8 +666,8 @@ prototypes only; nothing landed):
    natively and under pandoc.wasm 3.13. Open: the shim\'s Rust tests (`pandoc_shim.rs`) against the loaded
    shim.
 2. **Seam main-chunk locals:** a replica of `buildFilter` gives Q1 v1.12.3\'s main chunk 175 locals (25
-   spare) and q2\'s patched `main.lua` 201 names (over the limit). Open: the seam\'s own cost, measured
-   with Q1\'s real `buildFilter`.
+   spare) and q2\'s patched `main.lua` 201 names (over the limit). The seam\'s own cost, measured with Q1\'s
+   real `buildFilter` in a real `prepare-dist` chunk, leaves 33 spare in `main` (verified in round 4, 2026-11-30).
 3. Lazy shortcode-filter refactor neutral for Q1: not run.
 4. **Profile loads early enough for mode readers: done** (the first `assign_crossref_numbers()` call comes
    after "profile loaded"; no import-time reader exists). A guard that asserts when a mode is read before
@@ -698,7 +795,5 @@ silent mis-merge. Agent claims I did not re-run: the render and differential cou
 split-id differences, the twin results and the build timings.
 
 **Not verified:** the remaining survey rows (the review spot-checked all 28 decision rows and 14 sampled
-rows: 5 of 28 wrong or stale); the shim\'s Rust tests against a loaded shim; the seam\'s locals with Q1\'s
-real `buildFilter`; the lazy shortcode filter; that the Julia-engine tests fail on the reference machine;
-the Windows checkouts of subtree content (round 4 simulated autocrlf on macOS only); the wasm gate of plan 03;
-and a recapture on a second machine (the one machine tried reproduced the other\'s outputs).
+rows: 5 of 28 wrong or stale); the shim\'s Rust tests against a loaded shim; the lazy shortcode filter; that the Julia-engine tests fail on the reference machine;
+the Windows checkouts of subtree content (round 4 simulated autocrlf on macOS only; decision 68 runs the Windows suite on the q2 PR); the wasm gate of plan 03 (plan 03\'s gates item runs it); and a recapture on a second machine (decision 68: a Linux recapture in plan 04).

@@ -186,7 +186,10 @@ recorded, on a branch that is never pushed:
    order across `combineFilters` keys can change in a rebuild; Q1 uses HTML most; take them from Q1\'s
    engine-free smoke documents, rendered by the harness\'s sampler, not `tests/run-tests.sh`), byte-compared with `SOURCE_DATE_EPOCH` (epub normalized; docx and pptx need
    the share root at the same absolute path or normalized, because callout icons put it into `descr`), every
-   difference on the allow-list.
+   difference on the allow-list. `scripts/q1-differential` names its normalizers (random temporary-directory names
+   and the mermaid timestamp, the 4 of 103 rehearsal outputs that differed for those reasons alone) and its sample
+   rule (a fixed list of fixture paths checked into the harness, not a random draw), so the gate is a command with
+   a pass or fail, not a judgment.
 7. **Extra Typst partial.** `editorial-marks.typ` (plan 08, row 14) is picked up by `typst-gather.toml`\'s
    discovery and `tools/copy-typst-partials.ts` without breaking either. In the scratch Q1, add
    `"editorial-marks.typ"` to the partial list at `format-typst.ts:134-142` (the 07b change, ruled 2026-11-30) and
@@ -212,8 +215,29 @@ recorded, on a branch that is never pushed:
   reproduces the editor\'s invocation (pandoc with a defaults file loading them).
 - [ ] **Subtree byte identity** at the base commit and **seams-only diff** at the final commit (07a, 2
   and 3).
-- [ ] **Release consistency.** Every prefix\'s last `git-subtree-split` belongs to the same release tag.
-- [ ] The Q1 `test-bundle` CI job passes.
+- [ ] **Release consistency.** Every prefix\'s last `git-subtree-split` belongs to the same release tag; the
+  repo\'s `scripts/verify-q1-subtrees` (decision 59) is the check, run in the 07a branch after each pull.
+- [ ] `prepare-dist`, `quarto check` (after `mv src/quarto.ts src/quarto1.ts`, as `test-bundle.yml` does) and `validate-bundle` pass locally (the branch is never pushed, so no Actions job runs), and `main.lua` holds exactly one `-- [import]` / `-- [/import]` pair (`buildFilter` strips from the first marker to the last, so a second marker in a comment would swallow code).
+
+## Checklist
+
+- [ ] 07a-0, right after plan 01: steps 1, 2, 6 and 8 with no seam, a real `prepare-dist` and `validate-bundle`, and the
+  200-local measurement; record the result in this plan.
+- [ ] **Capture the Q1 params blobs** (decision 67, moved from plan 00): from the Q1 dev tree 07a-0 prepares
+  (a fake root built from `git archive cda410214`, a full archive, with the wrapper copied, `deno-version` and `dev-config` written, `QUARTO_NO_TYPECHECK=1` and `QUARTO_PANDOC` set to `scripts/pandoc-capture.sh` with `PANDOC_CAPTURE_REAL` naming pandoc 3.13, as the traps above describe; never the checkout\'s own `package/dist`, whose working tree is an older commit with Deno v2.7.14; a wrong version downloads 393 MB and a missing dev config runs `configure.sh`, which repoints `~/bin/quarto`, so follow the traps
+  above), render a one-line document per format (typst, html, docx, latex) with `QUARTO_PANDOC` pointed at q2\'s
+  `scripts/pandoc-capture.sh`, read `QUARTO_FILTER_PARAMS` from the captured `env.txt`, scrub the path-valued keys
+  (`quarto-cli-path`, `quarto-environment.paths.TinyTexBinDir` and any other absolute path) because the file lands in
+  a public repo, and hand the four base64 files to plan 01 as `scripts/ci/q1-params-<format>.b64`. Done when, for each format, (a) the identity dump of Q1\'s own `main.lua` with the blob lists the same 94 entries as the head list, (b) `grep -F` for `$HOME`, `/Users/`, `/private/` and `/tmp/` finds nothing in the decoded JSON, and (c) the scrubbed blob produces the same dump as the unscrubbed one. A decoded, non-empty dump is not enough: it is satisfied by a blob that lacks the conditional keys. Name the document that produces each format\'s keys (the typst and latex keys need a document that sets them).
+- [ ] The files-added variant (a dummy module and a dummy Typst partial) and its result.
+- [ ] Build the differential harness and hand it to plan 01 to commit as `scripts/q1-differential`; plans 05, 03 and
+  08 each re-run it at their end (decision 40) and record the result in their own notes.
+- [ ] 07a step 3 also writes `Q1-DIFF.md` (a `git diff --stat` per tree against `cda410214` plus one line per hunk class) and attaches it to the 07b PR, so a Q1 reviewer has one consumable list of what changed.
+- [ ] 07a, after plan 08: steps 1 to 8 above, including the `format-typst.ts` line and its negative control (exit
+  97 without it), the smoke subset with html, revealjs, dashboard, JATS and asciidoc, and every difference on the
+  allow-list.
+- [ ] Run `scripts/verify-q1-subtrees` on the 07a branch and record the repo SHA 07a ran on and the six split ids
+  that the first release must reproduce (decision 61; epic, "Landing" step 4).
 
 ## What the 2026-11-24 review verified about Q1\'s tool and the local proof
 
@@ -242,7 +266,11 @@ gave six trees byte-identical to `git archive cda410214`, and `diff -r` was empt
   pair; the beamer row, whose 2.45.0 tree lacks 20 files, deleted them with no conflict and exit 0 (spike item 7,
   verified 2026-12-01). Plan 01\'s tree assertion at publish and its re-split guard prevent this. The
   release-consistency check above flags the mixed state only because the re-split carried another tag name; a wrong
-  tree published under the release\'s own name would pass it.
+  tree published under the release\'s own name would pass it. On the Q1 side, the repo\'s
+  `scripts/verify-q1-subtrees` (decision 59) covers these traps after a pull: it compares each prefix\'s tree id with
+  the release manifest (a wrong tree, a partial pull), requires all six rows from one release, and refuses a
+  rollback that the pull tool skips silently. `CONTRACT.md`\'s Q1 pull runbook carries the written rules (merge
+  commits only: never squash-merge or rebase the pull\'s PR; the tool\'s own `--squash` pull is expected).
 - `findLastSplit` reads trailers from the commit bodies, so a PR **squash-merge** that drops them makes
   the tool try `subtree add` again. Q1\'s history uses merge commits for subtree updates today, so it
   works, but it is a standing constraint for 07b (alongside "do not rebase").
@@ -263,8 +291,7 @@ gave six trees byte-identical to `git archive cda410214`, and `diff -r` was empt
   `QUARTO_PANDOC=<pandoc 3.13>` and `SOURCE_DATE_EPOCH`. The recipe depends on the dev tree\'s older `deno_cache`
   and Deno 2.7.14 with `deno-version` holding the text `v2.9.8`; with a partial archive (`src` only) and a
   `deno_cache` that Q1\'s own `configure` created under 2.9.8 it fails (`npm package not found in cache: "acorn",
-  --cached-only`, verified 2026-11-30). With a full-repo archive and a fresh `configure` it works. Say which
-  of the two the harness uses. `quarto render --to typst` and `--to docx`
+  --cached-only`, verified 2026-11-30). With a full-repo archive and a fresh `configure` it works. The harness uses the second (full archive, fresh `configure`), because only it works on another machine. 07a-0 therefore needs: Deno at the version Q1\'s `configuration` names (v2.9.8), network for the Deno, npm and tool downloads, pandoc 3.13 on `PATH`, `git-filter-repo` 2.47.0 (`pipx install git-filter-repo==2.47.0`; the repo\'s split asserts that build), about 1 GB of disk, and a full clone of Q1 (the `external-sources/` checkout is shallow). `scripts/q1-differential` takes `--q1-root` and prints the Deno, pandoc and Q1 commit ids as the first lines of its report, so a gate run is attributable. `quarto render --to typst` and `--to docx`
   succeeded at head\'s TypeScript and filters (Deno 2.7.14 rather than the pinned 2.9.8; head\'s remote
   imports were all in the dev tree\'s `deno_cache`). A second fake root whose `src/resources/filters`
   came from the subtree-built scratch repo rendered the same `.typ` (identical md5), so a before/after

@@ -53,7 +53,8 @@ file exists anywhere under the vendored tree (only `modules/license.lua`).
 
 | File | Header |
 |---|---|
-| `pandoc/datadir/luacov/reporter/html/prettify.js` (lines 3-15) and `lang-lua.js` | Copyright Google Inc., Apache License 2.0 |
+| `pandoc/datadir/luacov/reporter/html/prettify.js` (lines 3-15, Copyright 2006) and `lang-lua.js` (Copyright 2008) | Copyright Google Inc., Apache License 2.0 |
+| `pandoc/datadir/_base64.lua` | the same public-domain Lua base64 header as `filters/common/base64.lua`, not byte-identical (`cmp` differs at line 54); list it separately |
 | `filters/rmarkdown/pagebreak.lua:4-8` | Copyright 2017-2019 Benct Philip Jonsson and Albert Krewinkel, ISC-style permission notice (must stay in all copies) |
 | `filters/common/base64.lua:4,160-190` | Public domain Lua base64, offered as MIT (Copyright 2018 Ilya Kolbin) or Unlicense |
 | `pandoc/datadir/_json.lua:1-22` | Copyright 2020 rxi, full MIT text; notes it includes unreleased upstream changes |

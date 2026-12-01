@@ -3,7 +3,7 @@ title: 'Research: running Quarto 1 tests against the shared filters'
 date: 2026-11-19
 date-modified: 2026-11-20
 description: 'Records the recipe, found working once on 2026-10-05, for running Quarto 1 smoke tests against q2''s filters in a scratch quarto-cli checkout, the cheaper checks found since, and the oracles that already exist in q2 and on the TeX branch.'
-status: draft  # The Q1 recipe ran once against v1.11.3 and has not been rerun for this epic.
+status: draft  # Superseded by plan 07 (the fake-root recipe and its traps) for the Q1 recipe: this note symlinks `package/dist` and runs `tests/run-tests.sh`, both of which plan 07 shows do not work. Do not follow the recipe here.
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)

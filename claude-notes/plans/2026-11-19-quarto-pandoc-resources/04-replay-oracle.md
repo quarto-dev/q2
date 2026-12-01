@@ -44,7 +44,8 @@ would record the refactored behavior and prove nothing.
 writer dedups `ast` through a `$ref` against the identical AST of the last traced stage, so a replayer
 must resolve the reference. A trace is written only for renders with `trace: true`. This branch has
 neither it nor its ancestor (verified: no `PandocInvocation` or `wants_pandoc_invocation` under
-`crates`), and gets it with the rebase onto `main`.
+`crates`), and gets it with the one rebase onto `main` before plan 00 (epic, "Branch and worktree state"); the
+checklist confirms the ancestry before the request-manifest commit.
 
 **The recordings (a ready-made corpus).** `crates/quarto-core/tests/fixtures/pandoc-recordings/`
 holds frozen records of real native pandoc runs: for each fixture and format, `argv.json`,
@@ -72,7 +73,7 @@ the live filters at that baseline (`diff -rq` of the stored share tree against
 `xtask verify`). The replay tests use the recorded share tree, so the current filters do not affect
 them.
 
-**The harness.** `crates/quarto-core/src/pandoc_filters/harness.rs` (lines 73-110) already encodes
+**The harness.** `crates/quarto-core/src/pandoc_filters/harness.rs` (`run_main_lua` at line 39, `run_probe_filter` at 137) already encodes
 the environment contract and invocation shape with `run_main_lua` and `run_probe_filter`; it builds
 its own argv rather than consuming a recorded one.
 
@@ -140,9 +141,9 @@ a content mutation to calibrate).
 **A recorded parameter carries a developer\'s absolute path** (verified): `quarto-cli-path` is
 `/Users/cscheid/rooms/room-1/q2/.worktrees/issue-1102/target/debug/q2`. Plan 08 row 7
 (`pandoc.pipe(cli_path, {'call','inline-css'})`, `astpipeline.lua:53-58`) therefore cannot be
-reproduced from a recording: the `pcall` fails and the HTML table passes through unprocessed. The
-replay overrides `quarto-cli-path` (to a live q2 or a stub) for any fixture that exercises raw HTML
-tables. Plan 00\'s recapture scrubs this and five other machine-specific values from the committed
+reproduced from a recording: the `pcall` fails and the HTML table passes through unprocessed. The replay overrides `quarto-cli-path` (to a live q2 or a stub) for any fixture that exercises raw HTML
+tables, through a new `--param NAME=VALUE` replay option that decodes the recorded `QUARTO_FILTER_PARAMS` in
+`env.json`, sets the key and re-encodes it (`Overrides` today carries only `env` and `args`, `replay.rs:15-20`). Plan 00\'s recapture scrubs this and five other machine-specific values from the committed
 fixtures (`TinyTexBinDir`, `typst-available-fonts`, the ambient `QUARTO_PYTHON` in `env.json`, the
 staged fixture\'s mtime in `meta.listing-item.date-modified`, and the extensions-cache path in
 `lua_path`), and a test asserts that no committed recording holds an absolute path outside the
@@ -159,7 +160,7 @@ placeholders (verified source of drift: a recapture in a scratch copy changed 85
 - **Environment is partly recorded.** The request env has at most four keys; the trace keeps decoded
   params and argv only, and `compute_job_id` excludes `SOURCE_DATE_EPOCH`. No `env_clear` appears on
   this path, so LANG, TZ and HOME reach pandoc and the filters. Writer requests set no working
-  directory (`cwd` is `None`); `pandoc_write.rs:1454` calls `cmd.current_dir` only on the host-input
+  directory (`cwd` is `None`); `pandoc_write.rs:1455` calls `cmd.current_dir` only on the host-input
   execute path. `QUARTO_PROJECT_DIR`, which `pandoc/datadir/init.lua:608` reads (`projectDirectory()`,
   consumed by `layout/manuscript.lua:80`, `quarto-post/cites.lua:27,37` and `quarto-post/email.lua`),
   is set by q2 only for render scripts (`project/render_scripts.rs:308`), never for pandoc (verified
@@ -200,8 +201,8 @@ seam; a replay costs 0.2 to 0.4 s.)
 (`scripts/pandoc-capture.sh` and `capture-pandoc-recordings` already capture argv, env, input JSON, the
 share tree and every staged file for any fixture, Unix only, not in CI). One foundational trace commit
 adds a **request manifest** to the payload: the path and SHA-256 of every `request.files` entry, the env
-map, `share_tree_version`, `doc_dir`, `project_root`, the pandoc version, and the identity of the host
-side (the repo commit, the profile\'s `api_version` and its modes, plan 03); bytes are optional.
+map, `share_tree_version`, `doc_dir`, `project_root`, the pandoc version, and the identity of the host side (the repo commit, the profile\'s `api_version` and its modes; optional fields that
+plan 03 fills, since no profile exists before it); bytes are optional.
 Concretely, as a separate `request_manifest` sub-object so the existing payload keys do not move:
 `files` and `resource_refs` as `{path, sha256, size}` (the request holds only `{path, bytes}`, and
 `compute_job_id` already hashes the same bytes), `env` (at most four keys), `share_tree_version`,
@@ -264,13 +265,16 @@ per flagged entry**, in the separate sessions; the screen only produces the list
 ## Test specification (first)
 
 - [ ] **Identity mode works.** Replaying each recording against the unchanged live share tree and staged
-  templates (the `q2-carry` tree after plan 02) reproduces the baseline `reference/` bytes for docx,
-  pptx, typst, gfm and odt and the normalized epub. This is the harness\'s own correctness test.
+  templates (the `q2-carry` tree after plan 02) reproduces the baseline `reference/` bytes for docx, pptx, typst, gfm and odt and the normalized epub, and the
+  normalized `stderr.txt`. This is the harness\'s own correctness test. Once plan 08 row 14 guards the
+  `editorial-marks.typ` include, the recorded inputs lack the variable q2 now sets, so the driver passes
+  `--metadata editorial-marks=true` for Typst recordings through `Overrides.args`.
 - [ ] **Corpus determinism.** Rendering each corpus document twice yields identical Lua-stage output
   under the same list.
 - [ ] **Oracle calibration (mutation check).** For each filter known to matter (`tbl-cap`, `fig-alt`,
-  the docx callout and table spacing fixup, code annotations, `post-render-docx-fixups`), removing it
-  makes the oracle fail. Where it does not, the corpus is blind there and needs a fixture before any
+  the docx callout and table spacing fixup, code annotations, `post-render-docx-fixups`), removing it makes the oracle fail. Plan 04 runs before the registry exists, so "removing" means a scratch
+  `--share-dir` copy with the entry deleted from `main.lua`\'s list, or, for a member, a content mutation inside
+  the filter (deleting `docx.lua` is too blunt to calibrate anything); record the edit per filter in a table here. Where it does not, the corpus is blind there and needs a fixture before any
   pruning or identity claim is trusted. Fixture shapes that work (verified 2026-11-24): `tbl-cap` on an
   **unlabeled** `::: {.cell tbl-cap="..."}` wrapping a table (docx, epub and pptx change on removal;
   the labeled shape `#tbl-x .cell tbl-cap=` never reaches the Lua, because Rust turns the Div into a
@@ -284,11 +288,29 @@ per flagged entry**, in the separate sessions; the screen only produces the list
 ## Checklist
 
 - [x] PR #1271 merged (CI green, including the WASM leg). Merged as `0ac753bd8` on 2026-11-19.
-- [ ] Add the share-tree and template-directory swap options to the recording replay, with the path
-  rewriting the recordings already use.
-- [ ] Add `gfm` and `odt` to `FORMATS` (the external-numbering branch beyond docx and pptx; no HTML slide
-  format, and TeX stays covered by its goldens).
-- [ ] Add the **fixtures** the oracle needs, captured against the carry-identical tree: a docx table
+- [ ] Confirm that PR #1271 (`0ac753bd8`) is an ancestor of the branch (`git merge-base --is-ancestor`); it arrives
+  with the rebase before plan 00.
+- [ ] Add the share-tree and template-directory swap options, `--param` and `--stderr-out` to the recording
+  replay, with the path rewriting the recordings already use.
+- [ ] Build the identity driver: a `quarto-core` integration-test module, `pandoc_replay_identity`, Unix-only and
+  skipped without pandoc at `PANDOC_PIN` on `PATH`, gated like `recordings.rs`. It stages the live share tree with
+  `extract_share_tree` and the live templates through the same stagers a request uses (the Typst template,
+  `pandoc_target/tex.rs:340-345` for TeX and Beamer, and epub\'s `pandoc-formats/`), calls `replay_with` per
+  recording and compares per format (below), stderr included.
+- [ ] Add `gfm` and `odt` through the per-fixture `formats` field and the `--only <fixture>` option plan 00 adds to
+  the capture xtask (`FORMATS` at `capture_pandoc_recordings.rs:28` stays the default; adding gfm and odt to the
+  global list would give 36 recordings and re-capture the baseline; the external-numbering branch beyond docx and
+  pptx; no HTML slide format, and TeX stays covered by its goldens), and update the hard-coded 6-by-4 count in
+  `crates/quarto-pandoc-recording/tests/integration/recordings.rs:24`. Write the fixture-by-format table in this plan
+  before capturing (which fixtures run in which of docx, pptx, epub, typst, gfm and odt; about 40 recordings in all).
+  Done-condition for every capture in this plan: `git status --porcelain
+  crates/quarto-core/tests/fixtures/pandoc-recordings/recordings` shows only added directories, and each new
+  recording\'s `meta.json` carries the share-tree id of plan 00\'s baseline.
+- [ ] **Linux recapture (decision 68).** After plan 00, run `cargo xtask capture-pandoc-recordings --out-dir <dir>` on a
+  Linux runner (a `workflow_dispatch` job or a Linux machine, with pandoc 3.13) and require zero diff against the
+  committed recordings for the 18 strict docx, pptx and typst files and `quarto-output-extract compare` equality for
+  the six epubs. Record the result in this plan, before Gate 2.
+- [ ] Add the **fixtures** the oracle needs, captured against the tree whose share-tree id equals the baseline\'s (the carry-identical tree): a docx table
   plus callout and an image with `fig-alt`; a subfloat figure and table; a single-file book with a part
   and an appendix (typst and epub); a typst margin citation with `citeproc: true`; a typst raw-HTML-table
   cell (override `quarto-cli-path`); a doubled-brace document; an epub `draft: true` document; code
@@ -309,7 +331,8 @@ per flagged entry**, in the separate sessions; the screen only produces the list
   engine. Add the TeX oracle (below).
 - [ ] Define the comparison per format: docx, pptx, typst, gfm and odt byte-equal under
   `SOURCE_DATE_EPOCH`; epub by `quarto-output-extract compare`; TeX by the `tex_goldens` snapshots and
-  the Q1 smoke tier; and the normalization for any remaining nondeterminism.
+  the Q1 smoke tier; the normalized `stderr.txt` for every format (replay directory and ANSI codes stripped); and the normalization
+  for any remaining nondeterminism.
 - [ ] The foundational trace commit with the request manifest (above), separate from everything else.
 - [ ] **Reachability twins (decision 45).** For every cell-attribute fixture add a **labeled twin** (the same
   content with an id such as `#tbl-x`, which makes Rust build a float before the Lua runs), and for every
@@ -332,10 +355,8 @@ per flagged entry**, in the separate sessions; the screen only produces the list
   `single-file-book: true`) for the row 9 split (decision 37): it must show the double anchoring when both
   members run, so it can fail. Docx is not possible: q2 rejects a docx book with Q-5-33 ("Book projects render
   only to html, typst, and epub"; verified on `main`). Round 4 captured an epub book recording with
-  `QUARTO_PANDOC=scripts/pandoc-capture.sh` and `pandoc-recording rewrite`; its share tree id equals the committed
-  baseline\'s (`3d7e7579d6444f8b`), and with the `single-file-book` guard in `quarto-init/resourcerefs.lua`
-  removed the markdown image became `../sub/sub/a.png`, the chapter directory prepended twice. Build synthetic
-  fixtures (a recording with a hand-edited `pandoc-input.json`, captured at the baseline) for
+  `QUARTO_PANDOC=scripts/pandoc-capture.sh` and `pandoc-recording rewrite`; its share tree id equaled the baseline\'s at v1.11.6 (`3d7e7579d6444f8b`; plan 00\'s refresh gives a new id, which every capture here must match), and with the `single-file-book` guard in `quarto-init/resourcerefs.lua`
+  removed the markdown image became `../sub/sub/a.png`, the chapter directory prepended twice. Build synthetic fixtures (a recording with a hand-edited `pandoc-input.json`, captured at the baseline; write the roughly ten-line script as an item of this plan, because no tool does it today) for
   `pre-contents-shortcode-filter` (a `quarto-internal` `contents-shortcode` raw inline plus a target span)
   and `pre-combined-hidden` (a `content-hidden` span with `when-format`), which the round-2 build showed
   satisfy their checks. Record `reach: none` for `pre-shortcodes-filter` (its check is a luaunit test that
@@ -349,6 +370,8 @@ per flagged entry**, in the separate sessions; the screen only produces the list
   does, which is why `strip-notes-from-hidden` matters, so assert only the first two classes); no `Div`
   whose id prefix is in the theorem table survives; no `Span.quarto-shortcode__` and no `{{<` text outside
   code reaches pandoc. They close the risk the 2026-11-24 ruling accepted.
+- [ ] Emit a recording-set manifest and its hash, the `corpus_id` that plan 06\'s ledger rows carry, and tag each
+  fixture with its class and `reach` (`q2`, `synthetic`, `none`), which plan 06 reads.
 - [ ] Record the corpus, comparison rules and mutation-check results here.
 
 ## The corpus: known gaps and the TeX oracle

@@ -46,7 +46,7 @@ benefits: the shared repo is not edited for q2\'s sake, and Q1 is untouched by c
 4. Oracle calibration by mutation check (plan 04).
 5. Leave-one-out with a ledger, starting with census no-ops, then the audit\'s inert list, then the
    rest. Ledger fields: `entry`, `tier`, `reason`, `evidence`, `needs_rust`, `run_id`, `verdict`,
-   plus `formats` (a removal is "keep for typst, epub and tex", valid per format only if the trace
+   plus `when` (decision 65: an omission under a truthy parameter, such as row 9\'s `single-file-book`), `formats` (a removal is "keep for typst, epub and tex", valid per format only if the trace
    shows the entry self-gated, since about 16 `post-render-*` constructors return `{}` on a mismatch)
    and `side` (`rust`, `lua`, `undecided`, plus `rust-relies-on-lua` for the reverse direction:
    `finalize-bookCleanup` strips an empty `Para` that Rust emits, and dropping it changes
@@ -165,12 +165,10 @@ state and stay in q2\'s list until a human rules on them
   2. Rust tests against a **recorded baseline failure set**. Run once on the unpruned tree
      `cargo nextest run -p quarto-core --no-fail-fast -E 'binary(integration) & !(test(/^julia_engine_e2e::/) | test(engine_output_parity::parity_julia_cell_and_inline_span))'`
      (the exclusion is what `.config/nextest.toml:79` already isolates), plus
-     `-p quarto -E 'binary(integration) & test(tex_)'`; save the failing test names; the gate is "no
-     failure outside the baseline set". The claim that the Julia tests fail on the reference machine is
+     `-p quarto -E 'binary(integration) & test(tex_)'`; save the failing test names to `target/pruning/<run_id>/baseline-failures.txt` (that command creates it; the loop reads it); the gate is "no failure outside the baseline set". The claim that the Julia tests fail on the reference machine is
      not verified.
-  3. `cargo clippy -p quarto-core --all-targets -- -D warnings`.
-  4. Recommended, not gating: the hub-client `pandocHost.wasm.test.ts` (59 tests, about 12 s) and
-     `cargo xtask verify` with the WASM leg, because the profile changes what pandoc.wasm loads.
+  3. `cargo clippy -p quarto-core -p xtask --all-targets -- -D warnings`, `cargo nextest run -p xtask` for `gen-excluded`, and the Windows cross-check `cargo clippy -p quarto-core -p xtask --all-targets --target x86_64-pc-windows-msvc -- -D warnings` (the drift test compares generated Lua text, so build paths with `Path::join` and normalize line endings in `--check`; `.claude/rules/cross-platform.md`). New Rust tests go in `crates/quarto-core/tests/integration/<name>.rs`, registered alphabetized in `main.rs`, and run as `-E 'binary(integration) & test(<name>::)'`.
+  4. The hub-client WASM gate, as in plan 03 (`cd hub-client && npm run build:wasm && npm run test:wasm`, the `pandocHost.wasm.test.ts` 59 tests, about 12 s; `filter-host` is embedded in the WASM leg, so any profile edit needs it), and `cargo xtask verify` with the WASM leg recommended. If any hub-client TypeScript changes, run `npm run build:all` and add the two-commit changelog entry. Render every edited note with `q2 render --strict` (one call); the `06-pruning/review/<entry>.diff` files are not qmd and live under `target/` or as copied resources.
   5. The workspace `nextest --workspace` stays a recommendation in the pre-push summary; the loop does
      not run it unprompted.
 - **Where things live.** The ledger is `crates/quarto-core/filter-host/ledger.jsonl` (decision 53), next to the profile whose `excluded`
@@ -199,9 +197,8 @@ after plans 05 and 03 and before the leave-one-out loop. Neither gates the push.
   optionally on top of `QUARTO_TRACE_FILTERS`; record entries that never change it, with "ran", "changed AST"
   and "changed output" as separate columns. State-only entries (the init group) are not no-ops by this measure;
   leave-one-out catches them. Test: a synthetic entry that provably changes nothing is flagged a no-op; one that
-  changes a node is not. The trace names are runtime display names, not registry names, so the wrapper maps them
-  (plural `name-j` entries, the duplicate "manuscript filtering"); `pre-ast` (the vault artifact) and
-  `quarto2-wire-shim` appear in the trace but are not registry names. A thin `QUARTO_TRACE_FILTERS` census over the
+  changes a node is not. The trace names are runtime display names, not registry names, so the wrapper maps them with three rules: match `display_name` exactly first, and only then `display_name .. "-" .. j` for entries with `plural = true` (a suffix-strip regexp mis-attributes the real names `normalize-combine-2`, `normalize-combined-1` and `finalize-combined-1`; test: `normalize-combine-2` maps to itself); the duplicate "manuscript filtering" (`main.lua:654` and `658`) shares one display name, so key on list position (the nth occurrence is the nth list element); and a bundle is one traced element, so its members get no "ran" or "changed" value (only leave-one-out evidences them). The census needs plan 04\'s trace commit (the Rust payload of PR 1271 is not in this branch\'s tree), so this census depends on that commit; `pre-ast` (the vault artifact) and
+  `quarto2-wire-shim` appear in the trace but are not ledger names (the shim entries are registry names with `origin = "profile"` in the dump, plan 05 "Schemas", and classification skips them). A thin `QUARTO_TRACE_FILTERS` census over the
   24 recordings reproduced plan 04\'s counts in round 4: 75 names ran and 18 changed the AST (18 s for 24 traced
   replays).
 - [ ] **Interference screen**, four signals; signal 4 (member-level leave-one-out output diff) needs plan 05\'s

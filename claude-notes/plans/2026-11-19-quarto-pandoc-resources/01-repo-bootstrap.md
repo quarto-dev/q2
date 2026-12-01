@@ -63,8 +63,10 @@ repo keeps an unpushed working branch, `q2-carry`, that adds q2\'s patches on to
 matters because the carry mixes q2-only parts (shim, probe, flag patches) with Q1-safe fixes (rows 1 to
 4, 8, 10 and 14\'s partial) that must land in the repo, so "the carry disappears" cannot mean "drop it".
 The Q1-safe rows move to `main` (cherry-picked or reordered; `git revise` folds fixups into the right
-row), and the q2-only rows are dropped as their seams land. Plan 02 pulls the subtree from the tip of
-the stack, from a local path. Plans 05, 03 and 08 replace the carried patches step by step, with the
+row), and the q2-only rows are dropped as their seams land. The seam commits of plans 05, 03 and 08 are made on `main`;
+after each step `q2-carry` is rebased onto `main` with the rows that step replaced dropped, and the replay oracle
+(plan 04) runs again on its tip. Plan 02 pulls the subtree from the tip of the stack, from a local path, until the
+stack is empty. Plans 05, 03 and 08 replace the carried patches step by step, with the
 oracle of plan 04 proving identical output. The first push to `main` happens only after the carry is
 gone and plan 07a is green: `main` holds the pure Q1 base plus the final commits. The public history
 therefore has no Q1-unsafe intermediate states.
@@ -94,21 +96,33 @@ empty-tree commit in the split, and 2.45.0 prunes the merge that restores the tr
 output), so the Pandoc 3.13 commit lands on an empty tree; the pdf tree came out equal. Pulled into a Q1 root, that
 split deletes 20 files with no conflict (plan 07). So CI pins it (`git-filter-repo==2.47.0`, on PyPI, verified) and
 checks the pin by comparing the build id that `git filter-repo --version` prints (`a40bce548d2c` for the PyPI 2.47.0;
-2.45.0 prints `eb5179299436`; the Homebrew build prints another id and gives equal output). Before it pushes, the
-publish job asserts that each split tip\'s tree equals `<commit>:<tree>`, one `rev-parse` per tree; this catches a
-wrong tree on a release\'s first publication, which no re-split comparison can. Each release also re-splits the
-previous release in a fresh clone and fails if any published `split/<release>/<tree>` tag differs; published tags
-never move. The publish job splits from the
-commit that triggered it (`$GITHUB_SHA`, as a branch in the fresh clone), not from `--refs main`: on a tag event
+2.45.0 prints `eb5179299436`; the Homebrew build prints another id and gives equal output). Each release also
+re-splits the previous release in a fresh clone and fails if any published `split/<release>/<tree>` tag differs, or
+if a published release lacks any of its six split tags (the round-4 prototype `resplit-guard.sh` skips a missing tag,
+so a half-published release never tripped it); published tags never move. The publish job splits from the commit
+that triggered it (`$GITHUB_SHA`, as a branch in the fresh clone), not from `--refs main`: on a tag event
 `actions/checkout` leaves a detached HEAD with no local `main`, and `filter-repo --refs main` then fails (verified by
-simulating that checkout), and a tag event must not rewind `split/<tree>`. Release naming and cadence are decided at
-implementation. The mapping from a release to its split commits is published with the tag so a Q1 CI
-check can verify that every prefix came from one release.
+simulating that checkout), and a tag event must not rewind `split/<tree>`.
+
+On a tag event the publish job first checks `git merge-base --is-ancestor $GITHUB_SHA origin/main` and `needs` the
+CI workflow (called through `workflow_call`) to pass on that commit, because the tags it pushes never move
+(decision 57). The publish job runs in two phases. Phase 1 splits all six trees into one local bare repository and asserts, per
+tree, that the tip\'s tree equals `<commit>:<tree>` (this catches a wrong tree on a release\'s first publication,
+which no re-split comparison can), that the history has one root, and that the tip has a parent (plan 07\'s
+`FETCH_HEAD^` trap). Phase 2 pushes all six refs with one `git push --atomic`, so a failure publishes none of them.
+It pushes to an explicit URL, `https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git`: inside
+the fresh bare clone `origin` is the runner\'s workspace, so the round-4 prototype\'s `push origin` never reached
+GitHub (verified by reading `split.sh`; it was only exercised against a local bare remote). After pushing, the job
+runs `git ls-remote` on that URL and fails unless every pushed ref equals its local tip. Its concurrency group is
+`publish-splits-${{ github.ref }}`: a single group keeps only one pending run, so a branch push queued behind a tag
+push could cancel the tag\'s publication (inferred from GitHub\'s documented concurrency behavior). A re-run of a
+failed job is safe, because an existing tag with the same id is accepted. A release is recorded as a GitHub Release
+whose notes are a manifest: the release commit, and per tree the split commit id and the tree id, so a consumer can
+check that every prefix came from one release without fetching the splits (plan 07).
 
 **Releases** are `vMAJOR.MINOR.PATCH`, immutable, starting at `v0.1.0`, and never mirror Q1\'s version
 numbers. A release is cut when content changes, not per Q1 release (four of Q1\'s last ten releases touched
-none of the six paths): PATCH for an import-only change, MINOR for a seam or a base advance, MAJOR for a
-contract break. The Q1 commit and its `describe` are recorded in `PINS.toml`, not in the tag name.
+none of the six paths): PATCH for an import-only change, MINOR for a seam or a base advance, MAJOR for a contract break or a `git-filter-repo` pin bump (decision 57). The Q1 commit and its `describe` are recorded in `PINS.toml`, not in the tag name.
 
 ## Tracking Quarto 1 until it adopts the repo
 
@@ -126,7 +140,9 @@ never mirrors, so repo-only files survive. It is frozen from plan 00 until the f
 `import-from-q1 --dry-run` weekly against Q1\'s `main`; on a conflict it updates one rolling issue (never
 one issue per week) naming the failing patch. A real import PR (`import/<sha>`, against the latest Q1
 release tag reachable from `main`) is opened monthly or on demand, so the review load is about one PR a
-month, not up to 38 a year. Two facts shape this: a public repo\'s scheduled workflows are disabled after 60
+month, not up to 38 a year. The user opens it locally, running `import-from-q1` and pushing the branch with their
+own credentials (decision 58): a PR created with `GITHUB_TOKEN` would trigger no CI, and a conflict needs a person.
+A new import PR closes any older open `import/*` PR. Two facts shape this: a public repo\'s scheduled workflows are disabled after 60
 days without repository activity (inferred from GitHub\'s documentation), so q2\'s nightly check also warns
 when its pinned Q1 commit is more than a set number of Q1 commits or weeks behind (plan 02); and when Q1
 never adopts the repo, the person paged on a conflict is the user, not Q1 (about one hand-resolved batch every
@@ -148,9 +164,18 @@ tests, news: 19 percent of six-path commits touched Q1 TypeScript outside `resou
 needs a host-side change fails loudly instead of landing silently. `--dry-run` must run the pandoc-pin warning
 and the `param()`/`import()` key diff before it returns: the round-3 prototype returns at "dry run: applies
 cleanly" first, so the weekly job printed neither, while a real import over the same range printed the pin warning
-for the `configuration` bump `84c49163f` (verified in round 4). The rolling issue is created, not only commented
-on: create the label if missing, open the issue when none is open, comment only when the report changes, and
-close it when a dry run is clean again (a stub-`gh` run of that sequence passed; the real API calls are untested).
+for the `configuration` bump `84c49163f` (verified in round 4). `--dry-run --keep-worktree <dir>` leaves the patched
+tree in place, so the weekly job runs the identity check on it against the import\'s `--to` commit (the pin has not
+advanced in a dry run). The script\'s exit codes separate the outcomes: 0 clean, 1 a patch does not apply, 2 a
+refusal (dirty tree, wrong branch, evil merge), 3 an infrastructure failure (clone, fetch). The workflow files or
+updates the rolling issue for 1 and 2 only; 3 fails the run without touching the issue. The report\'s first line is
+stable, `FAILING: <q1 sha> <subject>` from `git am`\'s "Patch failed at" line, and the issue is commented on only
+when that line changes (the round-4 prototype compared the first three lines, which carry commit counts that change
+every week). The rolling issue is created, not only commented on: create the label if missing, open the issue when
+none is open, and close it when a dry run is clean again (a stub-`gh` run of that sequence passed; the real API
+calls are untested). Every job that commits (`git am`, the `PINS.toml` advance) first sets the committer to
+`github-actions[bot]` (`41898282+github-actions[bot]@users.noreply.github.com`): a fresh runner has no identity, so
+`git am` would fail and the dry run would report a false conflict every week.
 
 Interface (prototyped in a scratch repo on 2026-11-24; the prototype applied the 16 Q1 commits between
 v1.11.6 and `cda410214` cleanly and the six trees came out byte-identical to `git archive cda410214`):
@@ -231,7 +256,8 @@ trailer is the durable record.
 
 **Tags.** Clone with `--no-tags`, or rename every kept tag with `--tag-rename ':q1/'`. Q1\'s 1,874 tags would
 otherwise collide with the repo\'s `vMAJOR.MINOR.PATCH` namespace and with any "latest tag" tool. Only the
-base release tag is worth keeping, as `q1/v1.12.3`. Public tags are hard to retract once consumers fetch them.
+base commit gets a tag, `q1/base`, which `check-history` scopes to; the Q1 version it corresponds to is in its
+trailer and in `PINS.toml`\'s `describe`. Public tags are hard to retract once consumers fetch them.
 
 **Irreversible before the first push:** the reference form (ruled), the tag namespace, the exact
 `filter-repo` command (every commit hash derives from it, and q2\'s `git-subtree-split` trailers and Q1\'s rows
@@ -278,22 +304,36 @@ pushed.
   the six trees, and one trailer id is missing (spike item 7: the real import of v1.11.6 to the base over the rewritten
   v1.11.6 commit, with the base read from the tag\'s trailer, verified 2026-12-01). `scripts/import-from-q1` applies the
   message rules to import commits (all 16 raw Q1 messages in that range would fail them; none fails after the
-  rewrite), and a second mode of `scripts/check-history` checks the commits after `q1/base` in CI. Each non-merge commit
-  is an import patch with exactly one `Quarto-CLI-Commit:` trailer, a `PINS.toml` advance with
-  `Quarto-CLI-Import-To:`, or a repo-native commit. The message rules hold on import patches. Between consecutive
-  pins, the trailer ids equal Q1\'s default-simplified `git rev-list --reverse --topo-order --no-merges <old>..<new> --
-  <paths>` in order, which is the script\'s own selection. They do not equal the `--full-history` set that the seeded
-  rule uses: that set adds the julia-engine squash commit `8e79b8072`, whose diff deletes all six trees. The email
-  snapshot stays a seeded-history rule, because an import brings new Q1 authors and its committer is whoever runs it.
+  rewrite), and a second mode of `scripts/check-history` checks the commits after `q1/base` in CI. It walks
+  `git rev-list --reverse --topo-order --no-merges q1/base..HEAD` and classifies each commit by its trailers: an
+  **import patch** has exactly one `Quarto-CLI-Commit:` trailer and touches only the six trees; a **pin advance** has
+  one `Quarto-CLI-Import-To:` trailer, touches only `PINS.toml`, sets `[quarto-cli].commit` to its own trailer id, and
+  its previous value equals the previous pin; a **repo-native** commit has neither trailer and may touch anything
+  (conflict fixes between import patches are repo-native). The pin sequence is the `q1/base` trailer id followed by
+  the `Import-To` ids in order, and each pin descends from the one before in the Q1 clone. For each pair of
+  consecutive pins, the import patches between their advances, taken in order, carry exactly the ids of Q1\'s
+  default-simplified `git rev-list --reverse --topo-order --no-merges <old>..<new> -- <paths>`, which is the
+  script\'s own selection; an advance with no patches is allowed. The runner\'s git version is pinned, because
+  `--topo-order` breaks ties differently across versions. The ids do not equal the `--full-history` set the seeded
+  rule uses: that set adds the julia-engine squash commit `8e79b8072`, whose diff deletes all six trees. The message
+  rules hold on import patches; on repo-native commits only the `@handle` and secret rules apply (they may cite this
+  repo\'s own issues). Squash merging is disabled in the repository\'s settings, because a squash of an `import/*` PR
+  joins many trailers into one commit; import PRs merge by rebase. The email snapshot stays a seeded-history rule,
+  because an import brings new Q1 authors and its committer is whoever runs it. Mutation tests for this mode: two
+  trailers on one patch, two patches swapped, a trailer id outside the Q1 range, an `Import-To` that differs from
+  `PINS.toml`, a pin advance that also edits `README.md`, a bare `#N` in an import message, a squash-shaped commit,
+  and a forged trailer on a repo-native commit.
 - [ ] The tree at the base commit is byte-identical to `git archive <commit>` of the six Q1 paths
   (a script diffs the two and fails on any difference).
 - [ ] `git log --follow` on a sample of files (for example `filters/crossref/crossref.lua`) reaches
   Q1\'s original history.
-- [ ] A license check: `LICENSE` is MIT, `NOTICE` names every third-party header found by grep
-  (list in the [license note](research-license-and-notices.md)), and no file carries a header that
+- [ ] A license check: `LICENSE` is MIT, `NOTICE` names every third-party header found by grep (list in the [license note](research-license-and-notices.md); the pattern is `Copyright|\(c\)|©|License:|released under|see LICENSE|public domain|Permission is hereby|Licensed under`, minus lines naming Posit Software or RStudio, and each flagged file must appear in `NOTICE` by exact path, with globs only for `luacov` and the pandoc-derived directories; a mutation test adds a header-bearing file and expects red), and no file carries a header that
   contradicts the notices. `NOTICE` lists the covered files explicitly: a generic header grep flags 23 files, of
   which 16 carry Q1\'s own "Copyright by RStudio, PBC" and are excluded by a separate rule; the rest are the nine
   third-party files plus `lunacolors.lua` and `tests/unit-lua/luaunit.lua` (verified in round 4).
+- [ ] `scripts/split-trees --out <dir>`: phase 1 of the publish job, shared by CI and by 07a-0 step 1 (which needs split refs before any release exists). It asserts the pinned `git-filter-repo` by build id and names the branches it creates; landing step 4\'s "the six split ids equal the ones 07a pulled" holds only if both sides split with the same build.
+- [ ] Sunset reminder: a calendar entry for the review date in decision 11 (computed from the actual first-push date) and a pre-written, disabled `q1-differential-scheduled.yml` that the user enables at the review; the quarterly `import-from-q1 --dry-run` opens the q2 issue that prompts it, and the user decides.
+- [ ] One `windows-latest` job in the repo\'s CI runs the no-profile loader luaunit test and `luac -p` on the trees (the loader builds a path from `PANDOC_SCRIPT_FILE`; Q1\'s own `import()` handles `[/\\]`), plus a test that the loader is silent on stderr when no profile is present.
 - [ ] The README states the pins (the Q1 commit, the pandoc versions each consumer targets) and the
   update procedure, and links `CONTRACT.md`.
 - [ ] **Pandoc-pin check.** The target set is the `pandoc.targets` list in `PINS.toml` (below).
@@ -316,7 +356,7 @@ pushed.
   schema = 1
   [quarto-cli]
   commit   = "cda41021442b20964e10e265b9dcdf81f490c18e"   # all Q1 changes up to here are imported
-  describe = "v1.12.3"                                    # informational
+  describe = "v1.12.3-1-gcda410214"                       # informational, read by no check; `git describe --tags <commit>` output
   [pandoc]
   targets = ["3.13"]
   ```
@@ -328,16 +368,20 @@ pushed.
   The direction-2 guards (plan 03) also run here.
 - [ ] **Q1 default-list identity (decision 46).** The resolved list with no profile equals the list Q1\'s own
   `main.lua` builds at the commit `PINS.toml` pins, generated on each run, never hand-recorded: the job checks out Q1
-  at the pin (a blobless clone is 26 MB, 3 s), runs its `main.lua` with a dumper inserted before
-  `inject_user_filters_at_entry_points`, runs the seamed loader with no profile, and compares name, order,
-  `traverser`, `flags` and plural shape. Both runs need a `QUARTO_FILTER_PARAMS` blob captured from a real Q1 render
-  (checked in; the spike died at `main.lua:832` on sparse hand-made params, and q2\'s recordings carry q2\'s params,
-  not Q1\'s). It runs on every PR, on every `import/*` PR and in the weekly dry run, where the patches are applied in
-  a scratch worktree first. Round 4 built it (`identity.sh`): 94 entries identical at head for typst, html, docx and
-  latex, and it failed with the diff when `pre-citation-title` was removed and when the pin lagged the content. It
-  compares the list, not how an entry is built: an entry merged in Q1\'s `filter = <call>` shape dumps the same as
-  Q1\'s, so the check catches that only through decision 54\'s registry rejection, which makes the dump empty (an
-  empty dump already fails the job). The output side of the claim still needs a Q1 binary; plan 07a proves it.
+  at a given ref (a blobless clone is 26 MB, 3 s), runs its `main.lua` with a dumper inserted before the call `inject_user_filters_at_entry_points(` (anchored on that call, not on a comment; it emits the `list` array of plan 05\'s dump schema), runs the seamed loader with no
+  profile, and compares name, order, `traverser`, `flags` and plural shape for typst, html, docx and latex. The Q1 ref
+  is an argument, `--q1-ref`: the pin from `PINS.toml` on a PR, and the import\'s `--to` commit in the weekly dry run,
+  where the patches are applied in a worktree kept with `--keep-worktree`. Both runs need a `QUARTO_FILTER_PARAMS`
+  blob captured from a real Q1 render (checked in as `scripts/ci/q1-params-<format>.b64`, one per format, captured in 07a-0 at the frozen pin, decision 67; this job is written here and runs once 07a-0 supplies the blobs, before Gate 2; the spike died
+  at `main.lua:832` on sparse hand-made params, and q2\'s recordings carry q2\'s params, not Q1\'s). Whoever imports a
+  Q1 commit that adds a `param()` read recaptures the blob, which the import report\'s `param()` key diff flags. It
+  runs on every PR, on every `import/*` PR and in the weekly dry run. Round 4 built a prototype (`identity.sh`, typst
+  only; its sibling dumped four formats): 94 entries identical at head, and it failed with the diff when
+  `pre-citation-title` was removed and when the pin lagged the content. It compares the list, not how an entry is
+  built: an entry merged in Q1\'s `filter = <call>` shape dumps the same as Q1\'s, so the check catches that only
+  through decision 54\'s registry rejection, which makes the dump empty. The job captures each run\'s stderr and
+  prints it when a dump is empty, so the failure names the entry (the prototype discarded stderr). The output side
+  of the claim still needs a Q1 binary; plan 07a proves it.
 - [ ] luaunit: Q1\'s `tests/unit-lua` has **four** test files (`path`, `mediabag`, `typst-css`,
   `quarto-version-repr`). Three run with plain `pandoc lua` 3.13 and
   `LUA_PATH = tests/unit-lua/?.lua;filters/modules/?.lua;filters/?.lua;;` (verified: 2, 3 and 54
@@ -352,7 +396,7 @@ pushed.
 - [ ] **Line endings.** The repo carries its own `.gitattributes` (Q1\'s `src/** text eol=lf`
   rewritten to the repo paths, since `git filter-repo` drops Q1\'s file). The mirrored trees hold no
   binaries (verified; two empty files only: `formats/pdf/pandoc/before-bib.tex` and
-  `filters/layout/epub.lua`). A CI step fails on any CR in the trees. The file also covers the repo\'s scripts
+  `filters/layout/epub.lua`). A CI step fails on any CR in the tree blobs (`git grep -I -l -P \'\\r$\' HEAD -- .`, which reads blob content; a working-tree grep on a Linux runner passes vacuously). The `scripts/ci/q1-params-<format>.b64` files and `emails.txt` need `eol=lf` too (`base64 -d` fails or yields a trailing CR on a CRLF checkout). The file also covers the repo\'s scripts
   (`*.sh text eol=lf`, or `* text=auto eol=lf`): in a `git -c core.autocrlf=true clone` without a `.gitattributes`,
   308 of 316 files check out CRLF and every pandoc-pin comparison fails, and with only the tree rules the CI shell
   scripts check out CRLF and `bash` dies on `set -o pipefail` (verified in round 4 on macOS; only Windows shows the
@@ -392,12 +436,26 @@ pushed.
   ```
 
   The callback order holds: the trailer survives the message rules intact (all 2,778 ids are real Q1 shas).
+  The message rules live in the repo as `scripts/replace-message.txt`; `import-from-q1` parses the same file instead
+  of carrying its own copy (the round-3 prototype hard-codes rule 4 without the backslash in its lookbehind, so it
+  would rewrite `\@ifundefined` differently from the seeded history; verified by reading). An import cannot rewrite
+  abbreviated hashes the way `filter-repo` does, so the two paths share the message rules, not the whole rewrite.
+- [ ] Tag the base commit `q1/base` right after the run (the clone is `--no-tags`, so no Q1 tag survives; this is the
+  only `q1/*` tag), and copy `.git/filter-repo/commit-map` out of `work.git` before deleting it; it is attached to
+  the `v0.1.0` GitHub Release.
+- [ ] Write `scripts/check-history` with both modes and its mutation suite under `scripts/tests/` (round 4\'s 31
+  mutations exist only in scratch), plus its inputs: the email snapshot `scripts/ci/emails.txt` (generated from the
+  run and reviewed) and the `@handle` allow-list `scripts/ci/allow-at.txt`. It needs a Q1 clone at the base.
 - [ ] Inspect the result before any push: commit count, authors, size, no unrelated paths, the base
   commit matches the recorded Q1 commit, and `scripts/check-history` passes.
 - [ ] Add `LICENSE`, `NOTICE`, `README.md` (what the repo is, how q1 and q2 consume it, the pins, how to
   import from Q1, how to regenerate the pandoc-derived files at a bump), `PINS.toml` and `.gitattributes`.
 - [ ] Build `q2-carry` as the per-row stack (above) from q2\'s tree after plan 00.
-- [ ] Add `scripts/import-from-q1` (above).
+- [ ] Add `scripts/import-from-q1` (above), tests first, on a toy Q1 repository fixture with one case per behavior:
+  refusal of a dirty tree, of a branch not named `main` or `import/*` and of an evil merge; a stop at the first
+  conflict, then `--continue` and `--abort`; `--dry-run` printing the pandoc-pin warning and the `param()` diff
+  before it returns (the round-3 prototype returns first, a ready failing case); `--keep-worktree`; the exit codes;
+  and the committer identity. The rolling-issue script gets the same treatment against a stub `gh`.
 - [ ] Add `scripts/regenerate-templates <pandoc-version>`, owned by this repo. Scope (verified
   against Q1\'s `update-pandoc.ts`): only the `formats/pdf/pandoc` and `formats/beamer/pandoc`
   blocks, including `document-metadata.latex`. That file is **not** written by `update-pandoc.ts`
@@ -407,7 +465,8 @@ pushed.
   (`typst.template`, `template.typst`), which are outside the mirrored trees and stay with Q1, so Q1
   would have to split that function (a note for the user\'s conversation, plan 07b). The script
   downloads pandoc\'s source archive (`github.com/jgm/pandoc/archive/refs/tags/<version>.zip`,
-  `data/templates`), as Q1 does. Plan 02 holds the merged bump procedure.
+  `data/templates`), as Q1 does. Plan 02 holds the merged bump procedure. Done when running it at 3.13 on the base
+  tree leaves `git diff --exit-code` clean.
 - [ ] Add CI: luaunit (four files, 0.3 s, verified); `luac -p` over every `.lua` file (0.25 s,
   verified); the bundle-chunk check over the eight filters `prepare-dist` inlines (`prepare-dist.ts:280-289`:
   `main`, `pagebreak`, `quarto-init`, `crossref`, `customwriter`, `qmd-reader`, `llms`, `leveloneanalysis`),
@@ -422,15 +481,55 @@ pushed.
   split publishing job with its tree assertion; and the weekly
   `import-from-q1 --dry-run` workflow with its rolling issue. Q1 smoke tests are not run here; plan
   07a does that locally. The proof that a repo change is safe for q2 is the q2 pull itself (plan 02); a
-  repo-side cross-repo trigger is not used.
+  repo-side cross-repo trigger is not used. Jobs whose input comes from a later plan are wired now and expected red
+  or skipped, each with its expected message as this item\'s done-condition: the identity job until plans 05 and 03
+  land the loader, the contract and direction-2 jobs until plan 03, and the Typst-partial check (vacuous until plan
+  08). The workflow inventory:
+  - Permissions: CI `contents: read`; the publish job `contents: write`; the weekly dry run `contents: read` and
+    `issues: write`. No secrets.
+  - Tools: `fetch-depth: 0` with tags for history, publishing and the dry run; pandoc at each `pandoc.targets`
+    version (the `.deb` from pandoc\'s releases); Lua 5.4 with `luac`; Python 3.11 or newer (`tomllib`);
+    `git-filter-repo==2.47.0` through `pipx` or `setup-python` (a bare `pip install` may hit PEP 668 on
+    ubuntu-24.04, inferred); a pinned git version; a blobless Q1 clone for history, identity and the dry run.
+    Gitleaks runs in the staging rehearsal only (decision 51).
+  - Repository settings: Issues on; squash merging off; a tag ruleset that forbids updating or deleting `v*`, `split/**` and `q1/**` tags (`check-history` scopes to
+    `q1/base`, so a moved base would silently change what it checks) (the enforcement of "published tags never move"); required checks under stable names through one
+    aggregate job, because the pandoc-pin matrix legs rename when `pandoc.targets` changes.
+- [ ] Write `RELEASING.md`: tag `vX.Y.Z` on `main`, watch the publish job, then `git ls-remote origin
+  'refs/tags/split/vX.Y.Z/*'` lists six tags; a failed publish is re-run (idempotent); a release with a wrong tree
+  is never deleted or moved, a new PATCH release replaces it. Bumping the `git-filter-repo` pin is a MAJOR release
+  (decision 57): before it, re-split every published release with the new build in a scratch clone; if any id
+  differs, the bump needs the user\'s ruling, because the re-split guard would then fail on every later publish.
+- [ ] Add `scripts/verify-q1-subtrees` (decision 59), tests first against a scratch Q1 root with the six subtrees
+  (the spike item 7 harness builds one): given a release, it reads the release manifest and, in a Q1 checkout,
+  checks that each prefix\'s `git rev-parse HEAD:<prefix>` equals the manifest\'s tree id, that all six rows record
+  splits of that one release, and that each recorded split descends from the previous one. Failing cases: spike
+  item 7\'s 2.45.0 beamer pull, a rollback to an older tag, and a pull of one row only. Add the Q1 pull runbook to
+  `CONTRACT.md`: merge commits only, never rebase, all six rows from one tag, a rollback by hand, then run the
+  script.
 - [ ] Create the private staging repo (same name, personal account) and push the real history and every
   workflow there, with the user\'s permission; run the workflows once and record the result in this plan. Run
   gitleaks over the full staged history, the exact history to be pushed (decision 51); a finding in our commits is
-  fixed before the public push, and one in the seeded Q1 history goes to the user.
+  fixed before the public push, and one in the seeded Q1 history goes to the user. Check that `git ls-remote` on the
+  staging repo lists the six `split/*` branches after the publish job runs.
+- [ ] At Gate 2 (plans 01 to 05 and 08 done), push the developed history to the staging repo again and record the green CI run in this plan, with the repo SHA
+  it ran on (decision 61: the public push must be that SHA, or Gates 2 and 4 re-run); the first staging push happens at plan 01 time, when later jobs are still red.
 - [ ] Put a quarterly manual `import-from-q1 --dry-run` on the user\'s calendar, independent of repository activity
   (decision 39; the weekly workflow is disabled after 60 days without activity, inferred from GitHub\'s documentation).
+- [ ] Commit `scripts/q1-differential` (the harness 07a-0 builds) to the repo, so decision 40\'s re-runs and decision
+  11\'s scheduled job after the review date have a script to run.
+- [ ] **Pre-push irreversibles check**, run just before the public push, each item a named command whose output is
+  recorded in this plan: the default branch is `main` (after creating the public repo, `gh api
+  repos/quarto-dev/quarto-pandoc-resources --jq .default_branch`); the only tag before the first release is `q1/base`
+  (`git for-each-ref refs/tags`), and it points at the seeded tip recorded above (`git rev-parse q1/base` equals
+  `30bcb2c5...` or the tip of the final run); the filter-repo command in the README equals the one run, and
+  `git filter-repo --version` prints the pinned build id; and `scripts/check-history` passes.
+- [ ] Apply the repository settings on the public repo before the first tag (Issues on, squash merging off, the tag
+  ruleset, the aggregate required check) and check them with `gh api`; the private staging repo\'s settings do not
+  carry over.
 - [ ] Ask the user before the first public push (after the gates in the epic); push `main` and the split
-  branches and verify with `git ls-remote`. Delete the staging repo afterward.
+  branches and verify with `git ls-remote`. Once public CI is green, tag `v0.1.0` and follow `RELEASING.md`; check
+  that the six split ids equal the ones 07a pulled (epic, "Landing" step 4). Delete the staging repo afterward.
 - [ ] Note the commit in the epic.
 
 ## Open design questions
