@@ -22,7 +22,7 @@ use quarto_core::format::Format;
 use quarto_core::project::ProjectContext;
 use quarto_core::project::orchestrator::{ProjectPipeline, ProjectRenderSummary, project_type_for};
 use quarto_core::render_to_file::{RenderToFileOptions, RenderToFileResult};
-use quarto_system_runtime::{NativeRuntime, SystemRuntime};
+use quarto_system_runtime::{NativeRuntime, SystemRuntime, canonicalize};
 
 fn write(path: &Path, contents: &str) {
     if let Some(parent) = path.parent() {
@@ -49,10 +49,7 @@ fn write_png(path: &Path, width: u32, height: u32) {
 
 fn render_project(fixture: impl FnOnce(&Path)) -> (PathBuf, ProjectRenderSummary) {
     let temp = TempDir::new().unwrap();
-    let project_dir = temp
-        .path()
-        .canonicalize()
-        .unwrap_or_else(|_| temp.path().to_path_buf());
+    let project_dir = canonicalize(temp.path()).unwrap_or_else(|_| temp.path().to_path_buf());
     fixture(&project_dir);
 
     let runtime: Arc<dyn SystemRuntime> = Arc::new(NativeRuntime::new());
