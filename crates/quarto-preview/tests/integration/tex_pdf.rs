@@ -2,7 +2,7 @@
 //! pandoc and a real TeX engine (plan 8.1). Skips with a reason when either is absent
 //! (`QUARTO_REQUIRE_TEX=1` makes the TeX gate panic instead).
 
-use quarto_test::{TexGate, Tool, tex_gate};
+use quarto_test::Tool;
 use serde_json::json;
 
 use super::render_routes_support::{Server, boot, have, post, preview_out_is_clean};
@@ -13,23 +13,21 @@ const DOC: &str = "---\ntitle: T\nformat: pdf\n---\n\nHello TeX.\n";
 /// own process), or `None` when the test must skip.
 fn gated() -> bool {
     if !have("pandoc") {
-        eprintln!("SKIP: `pandoc` is not on PATH");
+        quarto_test::skip_tex("pandoc", "`pandoc` is not on PATH");
         return false;
     }
-    match tex_gate(&[Tool::TexEngine]) {
-        TexGate::Run { engine_dir, .. } => {
-            if let Some(dir) = engine_dir {
-                let mut paths = vec![dir];
-                paths.extend(std::env::split_paths(
-                    &std::env::var_os("PATH").unwrap_or_default(),
-                ));
-                // SAFETY: the test process is single-purpose and no other thread reads PATH yet.
-                unsafe { std::env::set_var("PATH", std::env::join_paths(paths).unwrap()) };
-            }
-            true
-        }
-        TexGate::Skip { .. } => false,
+    let Some(engine_dir) = quarto_test::tex_gate_or_skip(&[Tool::TexEngine]) else {
+        return false;
+    };
+    if let Some(dir) = engine_dir {
+        let mut paths = vec![dir];
+        paths.extend(std::env::split_paths(
+            &std::env::var_os("PATH").unwrap_or_default(),
+        ));
+        // SAFETY: the test process is single-purpose and no other thread reads PATH yet.
+        unsafe { std::env::set_var("PATH", std::env::join_paths(paths).unwrap()) };
     }
+    true
 }
 
 async fn server_with(files: &[(&str, &str)]) -> Server {

@@ -11,14 +11,14 @@
 //! ConTeXt into the pinned TinyTeX tree, and by `cargo xtask verify` when it
 //! finds the full toolset).
 
-use quarto_test::{TexGate, Tool, tex_gate};
+use quarto_test::Tool;
 
 const DOC: &str = "\\starttext\nHello ConTeXt recipe\n\\stoptext\n";
 
 #[test]
 fn context_recipe_produces_pdf_and_purges_auxiliary_files() {
-    let TexGate::Run { engine_dir, .. } = tex_gate(&[Tool::Context]) else {
-        return; // skipped; the gate printed why
+    let Some(engine_dir) = quarto_test::tex_gate_or_skip(&[Tool::Context]) else {
+        return; // skipped; the ledger has the reason
     };
     let tmp = tempfile::tempdir().unwrap();
     let pdf = quarto_test::tex_gate::compile_context(tmp.path(), DOC, engine_dir.as_deref())

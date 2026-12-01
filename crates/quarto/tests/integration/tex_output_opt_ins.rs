@@ -14,7 +14,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use quarto_test::{TexGate, Tool, tex_gate};
+use quarto_test::Tool;
 use tempfile::TempDir;
 
 const Q2_BIN: &str = env!("CARGO_BIN_EXE_q2");
@@ -84,10 +84,7 @@ fn pdf_text(path: &Path) -> String {
 }
 
 fn engine() -> Option<Option<PathBuf>> {
-    match tex_gate(&[Tool::TexEngine]) {
-        TexGate::Run { engine_dir, .. } => Some(engine_dir),
-        TexGate::Skip { .. } => None,
-    }
+    quarto_test::tex_gate_or_skip(&[Tool::TexEngine])
 }
 
 /// A one-page document whose front matter carries `extra` (lines under `format: pdf:`).

@@ -24,7 +24,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use quarto_test::{TexGate, Tool, tex_gate};
+use quarto_test::Tool;
 use tempfile::TempDir;
 
 const Q2_BIN: &str = env!("CARGO_BIN_EXE_q2");
@@ -81,10 +81,7 @@ fn pdf_text(path: &Path) -> String {
 /// The gate for a test that needs a TeX engine: `None` (skip) when TeX is missing, else the
 /// engine directory (itself `None` when the engines are on `PATH`).
 fn engine() -> Option<Option<PathBuf>> {
-    match tex_gate(&[Tool::TexEngine]) {
-        TexGate::Run { engine_dir, .. } => Some(engine_dir),
-        TexGate::Skip { .. } => None,
-    }
+    quarto_test::tex_gate_or_skip(&[Tool::TexEngine])
 }
 
 /// `PATH` with the engine directory in front.
@@ -129,14 +126,12 @@ fn tool_runs(engine_dir: Option<&Path>, bin: &str, args: &[&str]) -> bool {
 
 /// The shared rule for an extra tool a test needs beyond the engine: absent means skip, and
 /// `QUARTO_REQUIRE_TEX=1` makes it a failure, so a CI leg that lost the tool goes red.
-fn tool_available(present: bool, what: &str) -> bool {
+fn tool_available(gate: &str, present: bool, what: &str) -> bool {
     if present {
         return true;
     }
-    if std::env::var("QUARTO_REQUIRE_TEX").is_ok_and(|v| v == "1") {
-        panic!("QUARTO_REQUIRE_TEX=1 but {what} is missing");
-    }
-    eprintln!("skipped: {what} is missing");
+    // Fails under `QUARTO_REQUIRE_TEX=1`; otherwise ledgers `gate=<gate>`.
+    quarto_test::skip_tex(gate, &format!("{what} is missing"));
     false
 }
 
@@ -213,6 +208,7 @@ fn biblatex_bibliography_prints_the_references() {
     let Some(engine_dir) = engine() else { return };
     // `biber` in the TinyTeX 2025 of the development machine prints `usage: lipo` and cannot run.
     if !tool_available(
+        "biber",
         tool_runs(engine_dir.as_deref(), "biber", &["--version"]),
         "a working `biber`",
     ) {
@@ -231,7 +227,7 @@ fn margin_citations_build_under_each_cite_method() {
         ("margin-citeproc.qmd", false),
         ("margin-biblatex.qmd", true),
     ] {
-        if needs_biber && !tool_available(biber, "a working `biber`") {
+        if needs_biber && !tool_available("biber", biber, "a working `biber`") {
             continue;
         }
         let (_tmp, _dir, t) = build_fixture("fixup-bibliography", doc, engine_dir.as_deref());
@@ -252,6 +248,7 @@ fn index_builds_with_makeindex() {
 fn eps_image_converts_to_pdf() {
     let Some(engine_dir) = engine() else { return };
     if !tool_available(
+        "ghostscript",
         tool_runs(engine_dir.as_deref(), "gs", &["-v"]),
         "ghostscript",
     ) {
@@ -303,6 +300,7 @@ fn code_annotations_build() {
 fn svg_converts_with_rsvg_and_leaves_no_file_beside_the_source() {
     let Some(engine_dir) = engine() else { return };
     if !tool_available(
+        "rsvg-convert",
         tool_runs(engine_dir.as_deref(), "rsvg-convert", &["--version"]),
         "`rsvg-convert`",
     ) {
@@ -404,7 +402,10 @@ fn latex_auto_mk_false_builds_without_latexmk() {
     // A `PATH` with no `latexmk`: the engine directory holds it, so run with the engines
     // reached through a directory of symlinks that omits it.
     let Some(engine_only) = engines_without_latexmk(engine_dir.as_deref(), tmp.path()) else {
-        eprintln!("skipped: the engine directory cannot be found to hide latexmk");
+        quarto_test::skip_tex(
+            "engine-dir",
+            "the engine directory cannot be found to hide latexmk",
+        );
         return;
     };
     let out = Command::new(Q2_BIN)
@@ -503,7 +504,7 @@ fn network_open() -> bool {
     use std::net::{TcpStream, ToSocketAddrs};
     use std::time::Duration;
     if std::env::var("QUARTO_NO_NETWORK").is_ok_and(|v| v == "1") {
-        eprintln!("skipped: QUARTO_NO_NETWORK=1");
+        quarto_test::skip_tex("network", "QUARTO_NO_NETWORK=1");
         return false;
     }
     let reachable = "raw.githubusercontent.com:443"
@@ -511,7 +512,11 @@ fn network_open() -> bool {
         .ok()
         .and_then(|mut a| a.next())
         .is_some_and(|addr| TcpStream::connect_timeout(&addr, Duration::from_secs(3)).is_ok());
-    tool_available(reachable, "network access to raw.githubusercontent.com")
+    tool_available(
+        "network",
+        reachable,
+        "network access to raw.githubusercontent.com",
+    )
 }
 
 #[test]
@@ -535,9 +540,8 @@ fn a_beamer_document_compiles_to_a_pdf() {
 
 #[test]
 fn a_context_document_compiles_to_a_pdf() {
-    let ctx = match tex_gate(&[Tool::TexEngine, Tool::Context]) {
-        TexGate::Run { engine_dir, .. } => engine_dir,
-        TexGate::Skip { .. } => return,
+    let Some(ctx) = quarto_test::tex_gate_or_skip(&[Tool::TexEngine, Tool::Context]) else {
+        return;
     };
     let (_tmp, dir) = fixture("context");
     let out = render(&dir, ctx.as_deref(), &["context-pdf.qmd"]);

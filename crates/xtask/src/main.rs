@@ -45,6 +45,7 @@ mod capture_pandoc_goldens;
 mod capture_pandoc_recordings;
 mod check_feature_sets;
 mod check_noop_rebuild;
+mod check_skip_ledger;
 mod create_worktree;
 mod dev_setup;
 mod docs_offline_check;
@@ -54,6 +55,7 @@ mod node_version;
 mod pandoc_check;
 mod pull_extension_subtree;
 mod render_corpus_diff;
+mod setup_tex_verify;
 mod stage_doc_examples;
 mod switch_task;
 mod test;
@@ -433,6 +435,20 @@ enum Command {
         release: bool,
     },
 
+    /// Fail if a test skipped itself for a reason the allowlist does not permit.
+    ///
+    /// Reads the skip ledger that tests append to (`QUARTO_SKIP_LEDGER`) and
+    /// fails on any `gate=<id>` line whose id is not in the allowlist. CI runs
+    /// it after nextest.
+    CheckSkipLedger {
+        /// The ledger file (`QUARTO_SKIP_LEDGER`); a missing file is an empty ledger.
+        ledger: std::path::PathBuf,
+
+        /// The allowlist of gates whose skips are permitted.
+        #[arg(long, default_value = check_skip_ledger::DEFAULT_ALLOWLIST)]
+        allowlist: std::path::PathBuf,
+    },
+
     /// Build a disposable copy of the TeX tree for the tests that install or
     /// remove packages, and optionally run them against it.
     ///
@@ -743,6 +759,9 @@ fn main() -> Result<()> {
             tests,
             rustflags,
         } => check_noop_rebuild::run(profile.as_deref(), tests, rustflags.as_deref()),
+        Command::CheckSkipLedger { ledger, allowlist } => {
+            check_skip_ledger::run(&ledger, &allowlist)
+        }
         Command::TexSandbox {
             keep,
             clean,

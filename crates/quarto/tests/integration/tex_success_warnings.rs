@@ -13,7 +13,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use quarto_test::{TexGate, Tool, tex_gate};
+use quarto_test::Tool;
 use tempfile::TempDir;
 
 const Q2_BIN: &str = env!("CARGO_BIN_EXE_q2");
@@ -22,9 +22,7 @@ const Q2_BIN: &str = env!("CARGO_BIN_EXE_q2");
 const DOC: &str = "---\ntitle: Warn\nformat:\n  pdf:\nEXTRA---\n\nBody.\n\n```{=latex}\n\\PackageWarningNoLine{q2probe}{WarnMarker}\n```\n";
 
 fn render(extra: &str) -> Option<(TempDir, PathBuf, String)> {
-    let TexGate::Run { engine_dir, .. } = tex_gate(&[Tool::TexEngine]) else {
-        return None;
-    };
+    let engine_dir = quarto_test::tex_gate_or_skip(&[Tool::TexEngine])?;
     let tmp = TempDir::new().unwrap();
     let dir = tmp.path().canonicalize().unwrap();
     std::fs::write(dir.join("doc.qmd"), DOC.replace("EXTRA", extra)).unwrap();

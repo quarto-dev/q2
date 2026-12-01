@@ -247,12 +247,16 @@ const RENDER_GATES: &[&str] = &["network", "rsvg-convert"];
 
 /// Why the `.tex` render of a document with these manifest `gates` is skipped here.
 fn render_skip_reason(gates: &[String]) -> Option<String> {
-    let render: Vec<&str> = gates
+    skip_reason(&render_gates(gates))
+}
+
+/// The manifest `gates` that decide the `.tex` render.
+fn render_gates(gates: &[String]) -> Vec<&str> {
+    gates
         .iter()
         .map(String::as_str)
         .filter(|g| RENDER_GATES.contains(g))
-        .collect();
-    skip_reason(&render)
+        .collect()
 }
 
 fn manifest_gates(doc: &Doc) -> Vec<String> {
@@ -266,8 +270,8 @@ fn manifest_gates(doc: &Doc) -> Vec<String> {
 
 /// Render `doc` from a temporary copy of its directory; `None` when a gate is closed.
 fn render(doc: &Doc) -> Option<String> {
-    if let Some(why) = render_skip_reason(&manifest_gates(doc)) {
-        eprintln!("skipping {}/{}: {why}", doc.topic, doc.path);
+    let gates = manifest_gates(doc);
+    if skip_for(&render_gates(&gates)) {
         return None;
     }
     let temp = tempfile::TempDir::new().unwrap();
