@@ -14,8 +14,11 @@
 //!
 //! The project fixture has TWO python documents in the same directory
 //! on purpose: each document runs on its own kernel (bd-i7yz08uh — before
-//! that fix they shared one), so exactly two kernels are observed, and
-//! both must be shut down by the time the render exits.
+//! that fix they shared one). Each document prints its kernel's PID, and
+//! the two must differ. The watcher can see more than two connection files:
+//! a kernel start that loses a port is retried on fresh ports (bd-e87d5tmn),
+//! and its file is recorded too (bd-wgk39nz9). Every observed kernel must be
+//! shut down by the time the render exits.
 //!
 //! Skips when the jupyter engine isn't installed — same gating as the
 //! quarto-core engine tests — or when no `python3` kernelspec is
@@ -144,16 +147,21 @@ fn remaining_connection_files(dir: &Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
-#[test]
-fn render_leaves_no_kernel_behind() {
-    if !jupyter_available() {
-        eprintln!("Skipping test: jupyter not available");
-        return;
-    }
-    if !python3_kernel_available() {
-        return;
-    }
+/// What one `q2 render` of the two-document fixture left behind.
+struct Rendered {
+    _dir: tempfile::TempDir,
+    project_dir: PathBuf,
+    runtime_dir: PathBuf,
+    output: std::process::Output,
+    observed: Vec<ObservedKernel>,
+}
 
+/// Render a project with two python documents under a private
+/// `JUPYTER_RUNTIME_DIR`, recording every kernel connection file that
+/// appears while the render runs. `jupyter_path`, when given, is put on
+/// `JUPYTER_PATH` for the render, so a kernelspec there shadows the
+/// installed `python3`.
+fn render_two_python_documents(jupyter_path: Option<&Path>) -> Rendered {
     let dir = tempfile::tempdir().unwrap();
     let project_dir = dir.path().join("proj");
     std::fs::create_dir_all(&project_dir).unwrap();
@@ -164,12 +172,12 @@ fn render_leaves_no_kernel_behind() {
     .unwrap();
     std::fs::write(
         project_dir.join("a.qmd"),
-        "---\ntitle: a\nengine: jupyter\n---\n\n```{python}\nprint(\"doc-a\")\n```\n",
+        "---\ntitle: a\nengine: jupyter\n---\n\n```{python}\nimport os\nprint(\"doc-a \" + \"pid=\" + str(os.getpid()))\n```\n",
     )
     .unwrap();
     std::fs::write(
         project_dir.join("b.qmd"),
-        "---\ntitle: b\nengine: jupyter\n---\n\n```{python}\nprint(\"doc-b\")\n```\n",
+        "---\ntitle: b\nengine: jupyter\n---\n\n```{python}\nimport os\nprint(\"doc-b \" + \"pid=\" + str(os.getpid()))\n```\n",
     )
     .unwrap();
 
@@ -179,40 +187,75 @@ fn render_leaves_no_kernel_behind() {
     let stop = Arc::new(AtomicBool::new(false));
     let watcher = watch_connection_files(runtime_dir.clone(), stop.clone());
 
-    let output = std::process::Command::new(env!("CARGO_BIN_EXE_q2"))
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_q2"));
+    command
         .arg("render")
         .arg(&project_dir)
-        .env("JUPYTER_RUNTIME_DIR", &runtime_dir)
-        .output()
-        .expect("q2 render runs");
+        .env("JUPYTER_RUNTIME_DIR", &runtime_dir);
+    if let Some(jupyter_path) = jupyter_path {
+        command.env("JUPYTER_PATH", jupyter_path);
+    }
+    let output = command.output().expect("q2 render runs");
 
     stop.store(true, Ordering::Relaxed);
     let observed = watcher.join().unwrap();
 
-    assert!(
-        output.status.success(),
-        "q2 render failed.\nstdout:\n{}\nstderr:\n{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr),
-    );
-    // Both documents actually executed their cells.
-    for (doc, needle) in [("a.html", "doc-a"), ("b.html", "doc-b")] {
-        let html =
-            std::fs::read_to_string(project_dir.join("_site").join(doc)).expect("rendered output");
-        assert!(html.contains(needle), "{doc} contains executed output");
+    Rendered {
+        _dir: dir,
+        project_dir,
+        runtime_dir,
+        output,
+        observed,
     }
+}
 
-    // bd-i7yz08uh: one kernel per document, never one shared by the
-    // two documents (which let their cells and globals mix).
-    assert_eq!(
-        observed.len(),
-        2,
-        "expected one kernel per python document, observed: {observed:?}"
+/// The render succeeded, each document ran on its own kernel, and every
+/// kernel it started is gone.
+fn assert_no_kernel_left_behind(r: &Rendered) {
+    assert!(
+        r.output.status.success(),
+        "q2 render failed.\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&r.output.stdout),
+        String::from_utf8_lossy(&r.output.stderr),
+    );
+    // Both documents actually executed their cells; each printed the PID
+    // of the kernel that ran it. The cell builds its marker by
+    // concatenation, so the echoed source never matches it.
+    let pid = |doc: &str, needle: &str| -> u32 {
+        let html = std::fs::read_to_string(r.project_dir.join("_site").join(doc))
+            .expect("rendered output");
+        let at = html
+            .find(needle)
+            .unwrap_or_else(|| panic!("{doc} contains executed output"));
+        html[at + needle.len()..]
+            .split(|c: char| !c.is_ascii_digit())
+            .next()
+            .and_then(|digits| digits.parse().ok())
+            .unwrap_or_else(|| panic!("{doc} prints its kernel's PID after {needle:?}"))
+    };
+    let (pid_a, pid_b) = (pid("a.html", "doc-a pid="), pid("b.html", "doc-b pid="));
+
+    // bd-i7yz08uh: one kernel per document, never one shared by the two
+    // documents (which let their cells and globals mix). Ask the kernels
+    // themselves rather than counting connection files: a start retried
+    // after a port conflict (bd-e87d5tmn) writes a file for a kernel that
+    // never served a document (bd-wgk39nz9).
+    assert_ne!(
+        pid_a, pid_b,
+        "both documents ran on one kernel; connection files observed: {:?}",
+        r.observed
+    );
+    // The watcher saw at least the two kernels that served, so the
+    // teardown checks below cover them.
+    assert!(
+        r.observed.len() >= 2,
+        "the watcher missed a kernel; observed: {:?}",
+        r.observed
     );
 
     // bd-hxhnnlzs: after the q2 process exits, every kernel must be dead
     // and its connection file removed.
-    for kernel in &observed {
+    for kernel in &r.observed {
         for (label, port) in [
             ("shell", kernel.shell_port),
             ("control", kernel.control_port),
@@ -229,9 +272,88 @@ fn render_leaves_no_kernel_behind() {
     }
     assert!(
         eventually(Duration::from_secs(5), || {
-            remaining_connection_files(&runtime_dir).is_empty()
+            remaining_connection_files(&r.runtime_dir).is_empty()
         }),
         "stale connection files left after q2 render exited: {:?} (bd-hxhnnlzs)",
-        remaining_connection_files(&runtime_dir),
+        remaining_connection_files(&r.runtime_dir),
     );
+}
+
+#[test]
+fn render_leaves_no_kernel_behind() {
+    if !jupyter_available() {
+        eprintln!("Skipping test: jupyter not available");
+        return;
+    }
+    if !python3_kernel_available() {
+        return;
+    }
+    assert_no_kernel_left_behind(&render_two_python_documents(None));
+}
+
+/// Wraps the installed python3 kernel: the first launch prints what
+/// ipykernel prints when a port it was handed is taken and exits, as a
+/// kernel does when another socket wins the port between the daemon's
+/// `peek_ports` and the kernel's bind (bd-e87d5tmn). Every later launch
+/// runs the real kernel. Each launch appends a line to the counter file.
+const PORT_CONFLICT_ONCE_PY: &str = r#"import os, subprocess, sys
+counter, connection_file = sys.argv[1], sys.argv[2]
+with open(counter, "a") as f:
+    f.write("launch\n")
+with open(counter) as f:
+    launches = len(f.readlines())
+if launches == 1:
+    sys.stderr.write("zmq.error.ZMQError: Address already in use (addr='tcp://127.0.0.1:1')\n")
+    sys.exit(1)
+argv = [sys.executable, "-m", "ipykernel_launcher", "-f", connection_file]
+if os.name == "posix":
+    os.execv(sys.executable, argv)
+sys.exit(subprocess.call(argv))
+"#;
+
+/// A start that loses a port and is retried on fresh ports (the daemon's
+/// bounded retry, bd-e87d5tmn) writes a connection file for a kernel that
+/// never served. That is a legitimate run, not a leaked or shared kernel:
+/// the render must still succeed with one kernel per document and nothing
+/// left behind (bd-wgk39nz9).
+#[test]
+fn a_kernel_start_retried_after_a_port_conflict_leaves_no_kernel_behind() {
+    if !jupyter_available() {
+        eprintln!("Skipping test: jupyter not available");
+        return;
+    }
+    if !python3_kernel_available() {
+        return;
+    }
+    let real = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("tokio runtime for kernelspec probe")
+        .block_on(quarto_core::engine::jupyter::find_kernelspec("python3"))
+        .expect("python3 kernelspec");
+    let python = real.spec.kernelspec.argv[0].clone();
+
+    let shadow = tempfile::tempdir().unwrap();
+    let spec_dir = shadow.path().join("kernels").join("python3");
+    std::fs::create_dir_all(&spec_dir).unwrap();
+    let wrapper = shadow.path().join("port_conflict_once.py");
+    std::fs::write(&wrapper, PORT_CONFLICT_ONCE_PY).unwrap();
+    let counter = shadow.path().join("launches.txt");
+    let spec = serde_json::json!({
+        "argv": [python, wrapper, counter, "{connection_file}"],
+        "display_name": "Python 3 (port conflict once)",
+        "language": "python",
+    });
+    std::fs::write(spec_dir.join("kernel.json"), spec.to_string()).unwrap();
+
+    let rendered = render_two_python_documents(Some(shadow.path()));
+
+    let launches = std::fs::read_to_string(&counter).unwrap_or_default();
+    assert_eq!(
+        launches.lines().count(),
+        3,
+        "one failed start and one kernel per document; stderr:\n{}",
+        String::from_utf8_lossy(&rendered.output.stderr)
+    );
+    assert_no_kernel_left_behind(&rendered);
 }
