@@ -371,8 +371,9 @@ async fn run(args: PreviewArgs) -> Result<()> {
     // here. The editor boot URL is the hub-client share route, which
     // needs the index document id — that only exists once the hub is
     // up, so editor mode defers the print + browser-open into the
-    // server's `on_ready` callback below (which fires before the
-    // listener binds, the same print-before-accept contract as here).
+    // server's `on_ready` callback below (which fires after the bind but
+    // before the listener serves, the same print-before-accept contract as
+    // here).
     match args.ui {
         quarto_preview::PreviewUi::Viewer => {
             let url = build_boot_url(&host, port, initial_page.as_deref());

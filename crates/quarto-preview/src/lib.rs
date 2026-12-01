@@ -197,7 +197,7 @@ pub struct EditorBootInfo {
 }
 
 /// The session's editor boot params. Set once by the editor-mode
-/// caller's `on_ready` (which fires before the listener binds, so no
+/// caller's `on_ready` (which fires before the listener serves, so no
 /// client can fetch config ahead of it) and read by
 /// `preview_config_handler`. Same first-writer-wins OnceLock pattern
 /// as the other handler state above.

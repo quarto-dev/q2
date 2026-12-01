@@ -3,7 +3,6 @@
 //! it need native `typst` and/or `pandoc` and skip with a clear reason when absent.
 
 use std::io::Read;
-use std::net::TcpListener as StdTcpListener;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -59,13 +58,6 @@ impl Drop for Server {
     }
 }
 
-fn pick_free_port() -> u16 {
-    let listener = StdTcpListener::bind("127.0.0.1:0").expect("probe bind");
-    let port = listener.local_addr().expect("local_addr").port();
-    drop(listener);
-    port
-}
-
 /// Boot a preview server over a project holding `files` (relative path, bytes).
 pub async fn boot(files: &[(&str, &[u8])]) -> Server {
     let project = tempfile::TempDir::with_prefix("q2-preview-routes-").unwrap();
@@ -76,12 +68,15 @@ pub async fn boot(files: &[(&str, &[u8])]) -> Server {
         std::fs::write(path, bytes).unwrap();
     }
     let data = tempfile::TempDir::with_prefix("q2-preview-routes-data-").unwrap();
-    let port = pick_free_port();
     let config = PreviewConfig {
         render: Default::default(),
         upstream: None,
         host: "127.0.0.1".to_string(),
-        port,
+        // The server binds port 0 and reports the port it got. A port picked
+        // here and released before the server bound it could be taken by
+        // another test process first, and the requests below would reach
+        // that process's server instead.
+        port: 0,
         project_root: Some(root.clone()),
         single_file: None,
         data_dir: data.path().to_path_buf(),
@@ -109,6 +104,8 @@ pub async fn boot(files: &[(&str, &[u8])]) -> Server {
         .await
         .expect("server reached on_ready within 10s")
         .expect("on_ready callback fired");
+    // `on_ready` fires with the listener bound.
+    let port = ctx.local_addr().expect("the server is bound").port();
     Server {
         port,
         ctx,
