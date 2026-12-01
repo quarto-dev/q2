@@ -61,7 +61,22 @@ pub struct SourcePlan {
     pub quarto_version: String,
     pub engines: Vec<String>,
     pub requires: String,
+    /// Set when the content uses the `jupyter` engine.
+    pub python: Option<SourcePython>,
 }
+
+/// What the manifest's `python` and `environment.python` say.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SourcePython {
+    pub version: String,
+    pub pip_version: Option<String>,
+    /// The dependency file in the bundle (`requirements.txt`).
+    pub package_file: String,
+    pub requires: Option<String>,
+}
+
+/// The dependency file Connect installs from for Jupyter content.
+pub const REQUIREMENTS_FILE: &str = "requirements.txt";
 
 /// Check that `inv` can be published as q2 source and work out the
 /// bundle contents. Errors are user-facing.
@@ -137,12 +152,12 @@ pub fn plan_source_bundle(inv: &SourceInventory) -> Result<SourcePlan, String> {
     let unsupported: Vec<&str> = engines
         .iter()
         .map(String::as_str)
-        .filter(|e| *e != "markdown")
+        .filter(|e| !matches!(*e, "markdown" | "jupyter"))
         .collect();
     if !unsupported.is_empty() {
         return Err(format!(
-            "--mode source does not support the {} engine(s) yet (only documents without \
-             executable code); publish with --mode rendered",
+            "--mode source does not support the {} engine(s) yet (markdown and jupyter only); \
+             publish with --mode rendered",
             unsupported.join(", ")
         ));
     }
@@ -154,6 +169,11 @@ pub fn plan_source_bundle(inv: &SourceInventory) -> Result<SourcePlan, String> {
         .unwrap_or_else(|| inv.inputs[0].path.clone());
 
     let (files, bytes) = collect_source_files(&inv.project_dir, inv.output_dir.as_deref())?;
+    let python = if engines.iter().any(|e| e == "jupyter") {
+        Some(plan_python(inv, &files)?)
+    } else {
+        None
+    };
 
     Ok(SourcePlan {
         files,
@@ -164,6 +184,51 @@ pub fn plan_source_bundle(inv: &SourceInventory) -> Result<SourcePlan, String> {
         quarto_version: inv.quarto_version.clone(),
         engines,
         requires,
+        python,
+    })
+}
+
+/// Jupyter content: Connect builds a virtualenv from `requirements.txt`
+/// (adding `jupyter` itself) and registers its kernel, for Python only.
+/// The local render's Python decides which version Connect provisions.
+/// (Working assumption, plan §2b.4: q2 on Connect finds that venv's
+/// `jupyter` on the PATH.)
+fn plan_python(inv: &SourceInventory, files: &[String]) -> Result<SourcePython, String> {
+    let mut other_languages: Vec<String> = inv
+        .inputs
+        .iter()
+        .flat_map(|i| &i.languages)
+        .filter(|(lang, engine)| engine == "jupyter" && lang != "python")
+        .map(|(lang, _)| lang.clone())
+        .collect();
+    other_languages.sort();
+    other_languages.dedup();
+    if !other_languages.is_empty() {
+        return Err(format!(
+            "--mode source supports Jupyter content in Python only (Connect provisions Python \
+             environments); this project runs {} through Jupyter. Publish with --mode rendered",
+            other_languages.join(", ")
+        ));
+    }
+    if !files.iter().any(|f| f == REQUIREMENTS_FILE) {
+        return Err(format!(
+            "this project uses Jupyter, so Connect needs a {REQUIREMENTS_FILE} at the project \
+             root listing the Python packages it imports (for example, run \
+             `pip freeze > {REQUIREMENTS_FILE}` in the environment you render with). q2 does not \
+             snapshot your environment for you"
+        ));
+    }
+    let local = inv.python.as_ref().ok_or_else(|| {
+        "this project uses Jupyter, but no local Python Jupyter kernel was found, so the Python \
+         version for Connect is unknown. Install one (`python3 -m pip install jupyter`), or \
+         activate the environment you render with"
+            .to_string()
+    })?;
+    Ok(SourcePython {
+        version: local.version.clone(),
+        pip_version: local.pip_version.clone(),
+        package_file: REQUIREMENTS_FILE.to_string(),
+        requires: super::python::detect_python_requires(&inv.project_dir),
     })
 }
 
@@ -275,15 +340,18 @@ mod tests {
             output_dir: Some("_site".into()),
             quarto_required: Some("^2".into()),
             quarto_version: "2.0.49".into(),
+            python: None,
             inputs: vec![
                 SourceInput {
                     path: "about.qmd".into(),
                     engines: Some(vec![]),
+                    languages: vec![],
                     failed: false,
                 },
                 SourceInput {
                     path: "index.qmd".into(),
                     engines: Some(vec![]),
+                    languages: vec![],
                     failed: false,
                 },
             ],
@@ -363,6 +431,7 @@ mod tests {
         inv.inputs = vec![SourceInput {
             path: "report.qmd".into(),
             engines: Some(vec![]),
+            languages: vec![],
             failed: false,
         }];
         let plan = plan_source_bundle(&inv).unwrap();
@@ -408,10 +477,75 @@ mod tests {
         assert!(plan_source_bundle(&inv).unwrap_err().contains("index.qmd"));
 
         let mut inv = base.clone();
-        inv.inputs[0].engines = Some(vec!["jupyter".into()]);
+        inv.inputs[0].engines = Some(vec!["knitr".into()]);
         let err = plan_source_bundle(&inv).unwrap_err();
         assert!(
-            err.contains("jupyter") && err.contains("--mode rendered"),
+            err.contains("knitr") && err.contains("--mode rendered"),
+            "{err}"
+        );
+    }
+
+    fn jupyter_inventory(dir: &Path) -> SourceInventory {
+        let mut inv = inventory(dir);
+        inv.inputs[1].engines = Some(vec!["jupyter".into()]);
+        inv.inputs[1].languages = vec![("python".into(), "jupyter".into())];
+        inv.python = Some(crate::renderer::PythonEnvironment {
+            version: "3.12.4".into(),
+            pip_version: Some("24.0".into()),
+        });
+        inv
+    }
+
+    #[test]
+    fn jupyter_plan_records_python_and_requirements() {
+        let t = tempfile::TempDir::new().unwrap();
+        for f in ["_quarto.yml", "index.qmd", "about.qmd", "requirements.txt"] {
+            touch(t.path(), f);
+        }
+        fs::write(t.path().join(".python-version"), "3.12\n").unwrap();
+        let plan = plan_source_bundle(&jupyter_inventory(t.path())).unwrap();
+        assert_eq!(plan.engines, vec!["jupyter"]);
+        assert_eq!(
+            plan.python,
+            Some(SourcePython {
+                version: "3.12.4".into(),
+                pip_version: Some("24.0".into()),
+                package_file: "requirements.txt".into(),
+                requires: Some("~=3.12.0".into()),
+            })
+        );
+        assert!(plan.files.contains(&"requirements.txt".to_string()));
+        assert!(plan.files.contains(&".python-version".to_string()));
+    }
+
+    #[test]
+    fn jupyter_guards() {
+        let t = tempfile::TempDir::new().unwrap();
+        for f in ["_quarto.yml", "index.qmd", "about.qmd"] {
+            touch(t.path(), f);
+        }
+        let err = plan_source_bundle(&jupyter_inventory(t.path())).unwrap_err();
+        assert!(
+            err.contains("requirements.txt") && err.contains("pip freeze"),
+            "{err}"
+        );
+
+        touch(t.path(), "requirements.txt");
+        let mut inv = jupyter_inventory(t.path());
+        inv.python = None;
+        assert!(
+            plan_source_bundle(&inv)
+                .unwrap_err()
+                .contains("no local Python Jupyter kernel")
+        );
+
+        let mut inv = jupyter_inventory(t.path());
+        inv.inputs[1]
+            .languages
+            .push(("julia".into(), "jupyter".into()));
+        let err = plan_source_bundle(&inv).unwrap_err();
+        assert!(
+            err.contains("Python only") && err.contains("julia"),
             "{err}"
         );
     }

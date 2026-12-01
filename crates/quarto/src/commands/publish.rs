@@ -823,9 +823,18 @@ impl PublishRenderer for ProjectPublishRenderer {
                         .to_string_lossy()
                         .replace('\\', "/"),
                     engines: f.engines,
+                    languages: f.engine_languages,
                     failed: f.failed,
                 })
-                .collect();
+                .collect::<Vec<_>>();
+            let uses_jupyter = inputs
+                .iter()
+                .any(|i| i.engines.iter().flatten().any(|e| e == "jupyter"));
+            let python = if uses_jupyter {
+                local_jupyter_python()
+            } else {
+                None
+            };
             Ok(SourceInventory {
                 project_dir: dir,
                 has_config,
@@ -834,9 +843,60 @@ impl PublishRenderer for ProjectPublishRenderer {
                 quarto_required,
                 quarto_version: quarto_util::version::cli_version().to_string(),
                 inputs,
+                python,
             })
         })
     }
+}
+
+/// The Python behind the Jupyter kernel a local render would use for
+/// Python code: the same pick as the Jupyter engine's
+/// `kernel_for_language` (a Python kernelspec inside `$VIRTUAL_ENV` when
+/// there is one, else the first Python kernelspec found). `None` when
+/// there is no Python kernel or its interpreter cannot be run.
+///
+/// Kernelspec discovery runs `jupyter --paths` through tokio's process
+/// API, so it gets its own small runtime: the publish command is
+/// driven by `pollster`, which has no reactor.
+fn local_jupyter_python() -> Option<quarto_publish::renderer::PythonEnvironment> {
+    let specs = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .ok()?
+        .block_on(quarto_core::engine::jupyter::list_kernelspecs());
+    let python_specs: Vec<_> = specs
+        .iter()
+        .filter(|k| k.language.eq_ignore_ascii_case("python"))
+        .collect();
+    let venv = std::env::var("VIRTUAL_ENV").ok().filter(|v| !v.is_empty());
+    let kernel = venv
+        .as_deref()
+        .and_then(|v| {
+            python_specs
+                .iter()
+                .find(|k| k.path.to_string_lossy().contains(v))
+        })
+        .or_else(|| python_specs.first())?;
+    let interpreter = kernel.spec.kernelspec.argv.first()?;
+    let run = |args: &[&str]| -> Option<String> {
+        let out = std::process::Command::new(interpreter)
+            .args(args)
+            .output()
+            .ok()?;
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    };
+    let version = quarto_publish::posit_connect::python::parse_python_version(&run(&[
+        "-c",
+        "import platform; print(platform.python_version())",
+    ])?)?;
+    let pip_version = run(&["-m", "pip", "--version"])
+        .and_then(|o| quarto_publish::posit_connect::python::parse_pip_version(&o));
+    Some(quarto_publish::renderer::PythonEnvironment {
+        version,
+        pip_version,
+    })
 }
 
 /// The "front page" of a publish: `index.html` when present (a site,

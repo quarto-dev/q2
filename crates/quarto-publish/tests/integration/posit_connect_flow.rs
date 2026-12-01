@@ -212,8 +212,10 @@ impl PublishRenderer for FakeRenderer {
             inputs: vec![SourceInput {
                 path: "index.qmd".into(),
                 engines: Some(vec![]),
+                languages: vec![],
                 failed: false,
             }],
+            python: None,
         })
     }
 }
