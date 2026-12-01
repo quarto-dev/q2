@@ -630,3 +630,49 @@ calls apart from the read-only `whoami`/`get_content`.
   *Recommendation:* yes. It's mechanical, nothing in the crate spawns, and
   P0 is already changing these traits.
 - **Q6 — A Connect instance for end-to-end verification.** Is one available?
+
+---
+
+## Progress log
+
+### 2026-12-01 — P0 (bd-08e80qm1) done
+
+Branch `braid/bd-08e80qm1-posit-connect-p0-publish`, merged `--no-ff` into
+the local integration branch `feature/q2-publish-connect`.
+
+- **CLI.** `q2 publish <provider> [path] [flags]`. `gh-pages` is a clap
+  subcommand with `CommonPublishArgs` flattened in. Unknown names fall
+  through to the registry through `external_subcommand`, and take the
+  common flags plus `-P key=value` (values are YAML scalars). Provider
+  flags become `PublishInput.provider_options`, merged over
+  `publish.<provider>` in `_quarto.yml` (`config::merge_provider_options`).
+  P1 adds `PositConnect(PositConnectArgs)` next to `GhPages`.
+- **`PublishInput`** gained `source` (the `_publish.yml` key path) and
+  `provider_options` (plus `provider_options_as::<T>()`).
+- **Site vs. document.** A directory with `_quarto.yml` is a site.
+  Otherwise the given file, or the only document in a directory, is a
+  document; several documents with no `_quarto.yml` is an error.
+  Documents get `root_file` = their HTML output, and the dir-walk covers
+  only their `<stem>_files/`. gh-pages rejects documents explicitly.
+  - *Found and fixed:* a bare directory used to be published as a site
+    whose output dir was the working tree. It swept up `.git/` and
+    failed in 0.48.0.
+- **`_publish.yml`** now has a writer. *Found and fixed:* the reader keyed
+  projects by the directory name, but Q1 uses `source: project`, so q2
+  never found Q1's project records.
+- **`PublishHost::http`** (method, headers, JSON/bytes/file body, a size
+  cap, credential headers redacted in `Debug`). The default
+  implementation refuses.
+  - *Found and fixed:* ureq 3 reported every 4xx/5xx as `Err`, so the
+    gh-pages probe treated a 5xx as transient. The host now uses
+    `http_status_as_error(false)`.
+- **Registry** `aliases()` / `record_key()`.
+- **Tests.** `tests/gh_pages_e2e.rs` moved into `tests/integration/`.
+- **Verification:**
+  - `cargo nextest run -p quarto -p quarto-publish`: 1095 passed, 2 skipped.
+  - Host clippy `-D warnings`: clean.
+  - The Windows cross-clippy can't run from macOS because `ring`,
+    `aws-lc-sys` and `wasmtime` compile C. The new code uses no
+    platform-specific API.
+- **Not done (still open, Q5):** moving the publish traits to
+  `#[async_trait(?Send)]`.
