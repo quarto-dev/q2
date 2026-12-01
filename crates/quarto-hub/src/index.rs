@@ -269,34 +269,36 @@ impl IndexDocument {
     pub fn set_capture(&self, path: &str, capture: &CaptureRef) -> Result<()> {
         self.handle.with_document(|doc| {
             doc.transact::<_, _, automerge::AutomergeError>(|tx| {
-                let captures_obj = match tx.get(ROOT, CAPTURES_KEY)? {
-                    Some((_, obj)) => obj,
-                    None => tx.put_object(ROOT, CAPTURES_KEY, ObjType::Map)?,
-                };
-                // Overwrite the entry: delete-then-create to avoid leaving
-                // stale optional fields from a previous entry.
-                if tx.get(&captures_obj, path)?.is_some() {
-                    tx.delete(&captures_obj, path)?;
-                }
-                let entry_obj = tx.put_object(&captures_obj, path, ObjType::Map)?;
-                tx.put(
-                    &entry_obj,
-                    capture_field::CAPTURE_DOC_ID,
-                    capture.capture_doc_id.as_str(),
-                )?;
-                if let Some(stale) = capture.staleness {
-                    tx.put(&entry_obj, capture_field::STALENESS, stale)?;
-                }
-                if let Some(state) = capture.state {
-                    tx.put(&entry_obj, capture_field::STATE, state.as_str())?;
-                }
-                if let Some(err) = &capture.last_error {
-                    tx.put(&entry_obj, capture_field::LAST_ERROR, err.as_str())?;
-                }
-                Ok(())
+                put_capture_entry(tx, path, capture)
             })
             .map(|_| ())
             .map_err(|e| Error::IndexDocument(format!("failed to set capture: {:?}", e)))
+        })
+    }
+
+    /// Read-modify-write one capture sidecar entry atomically: `f` sees the entry as it is
+    /// now (`None` when absent) and returns the entry to store, or `None` to leave it as it
+    /// is. Nothing else can write the index between the read and the write, so a caller that
+    /// decided what to write from an older read can check that the entry is still the one it
+    /// read. Returns whether it wrote.
+    pub fn update_capture(
+        &self,
+        path: &str,
+        f: impl FnOnce(Option<CaptureRef>) -> Option<CaptureRef>,
+    ) -> Result<bool> {
+        self.handle.with_document(|doc| {
+            let current = doc
+                .get(ROOT, CAPTURES_KEY)
+                .ok()
+                .flatten()
+                .and_then(|(_, captures_obj)| doc.get(&captures_obj, path).ok().flatten())
+                .and_then(|(_, entry_obj)| read_capture_entry(doc, &entry_obj));
+            let Some(next) = f(current) else {
+                return Ok(false);
+            };
+            doc.transact::<_, _, automerge::AutomergeError>(|tx| put_capture_entry(tx, path, &next))
+                .map(|_| true)
+                .map_err(|e| Error::IndexDocument(format!("failed to update capture: {:?}", e)))
         })
     }
 
@@ -342,6 +344,38 @@ fn read_str_or_text<D: ReadDoc>(doc: &D, obj: &automerge::ObjId, key: &str) -> O
 /// Read a single CaptureRef out of an automerge entry map.
 /// Returns None when the required `captureDocId` field is absent
 /// (treated as a corrupt entry — caller may ignore or log).
+/// Overwrite one capture entry inside a transaction: delete-then-create, so no optional
+/// field of the previous entry survives. Creates the `captures` map on first use.
+fn put_capture_entry(
+    tx: &mut impl Transactable,
+    path: &str,
+    capture: &CaptureRef,
+) -> std::result::Result<(), automerge::AutomergeError> {
+    let captures_obj = match tx.get(ROOT, CAPTURES_KEY)? {
+        Some((_, obj)) => obj,
+        None => tx.put_object(ROOT, CAPTURES_KEY, ObjType::Map)?,
+    };
+    if tx.get(&captures_obj, path)?.is_some() {
+        tx.delete(&captures_obj, path)?;
+    }
+    let entry_obj = tx.put_object(&captures_obj, path, ObjType::Map)?;
+    tx.put(
+        &entry_obj,
+        capture_field::CAPTURE_DOC_ID,
+        capture.capture_doc_id.as_str(),
+    )?;
+    if let Some(stale) = capture.staleness {
+        tx.put(&entry_obj, capture_field::STALENESS, stale)?;
+    }
+    if let Some(state) = capture.state {
+        tx.put(&entry_obj, capture_field::STATE, state.as_str())?;
+    }
+    if let Some(err) = &capture.last_error {
+        tx.put(&entry_obj, capture_field::LAST_ERROR, err.as_str())?;
+    }
+    Ok(())
+}
+
 fn read_capture_entry<D: ReadDoc>(doc: &D, entry_obj: &automerge::ObjId) -> Option<CaptureRef> {
     let (capture_doc_id_val, _) = doc
         .get(entry_obj, capture_field::CAPTURE_DOC_ID)
@@ -559,6 +593,51 @@ mod tests {
         assert_eq!(got.capture_doc_id, "cap-doc-1");
         assert_eq!(got.state, Some(CaptureState::Idle));
         assert_eq!(got.staleness, None);
+        assert_eq!(got.last_error, None);
+    }
+
+    #[tokio::test]
+    async fn test_update_capture_sees_the_current_entry_and_may_decline() {
+        let repo = create_test_repo().await;
+        let (index, _) = IndexDocument::create(&repo).await.unwrap();
+
+        // Absent: the closure sees None and may create the entry.
+        let created = index
+            .update_capture("index.qmd", |current| {
+                assert_eq!(current, None);
+                Some(CaptureRef {
+                    capture_doc_id: "cap-1".to_string(),
+                    staleness: Some(true),
+                    state: Some(CaptureState::Running),
+                    last_error: Some("old".to_string()),
+                })
+            })
+            .unwrap();
+        assert!(created);
+
+        // Declining leaves the entry untouched.
+        assert!(!index.update_capture("index.qmd", |_| None).unwrap());
+        assert_eq!(
+            index.get_capture("index.qmd").unwrap().capture_doc_id,
+            "cap-1"
+        );
+
+        // A write replaces the whole entry, so a dropped optional field is gone.
+        let wrote = index
+            .update_capture("index.qmd", |current| {
+                let current = current.unwrap();
+                assert_eq!(current.capture_doc_id, "cap-1");
+                Some(CaptureRef {
+                    staleness: Some(false),
+                    last_error: None,
+                    ..current
+                })
+            })
+            .unwrap();
+        assert!(wrote);
+        let got = index.get_capture("index.qmd").unwrap();
+        assert_eq!(got.staleness, Some(false));
+        assert_eq!(got.state, Some(CaptureState::Running));
         assert_eq!(got.last_error, None);
     }
 
