@@ -86,6 +86,8 @@ const ENTRY_TEST: &str = "engine::jupyter::fake_kernel::tests::fake_kernel_proce
 pub(crate) enum FakeOutput {
     /// A `stream` message on stdout.
     Stdout(String),
+    /// A `stream` message on stderr.
+    Stderr(String),
     /// An `execute_result` whose mime bundle is the given `{mime: value}` object.
     Result(serde_json::Value),
     /// A `display_data` with the given mime bundle.
@@ -120,6 +122,7 @@ impl FakeOutput {
     fn into_message(self) -> JupyterMessageContent {
         match self {
             Self::Stdout(text) => StreamContent::stdout(&text).into(),
+            Self::Stderr(text) => StreamContent::stderr(&text).into(),
             Self::KernelPid => StreamContent::stdout(&format!("{}\n", std::process::id())).into(),
             Self::Result(bundle) => ExecuteResult {
                 execution_count: ExecutionCount::new(1),
@@ -402,6 +405,55 @@ mod tests {
             [CellOutput::Stream { text, .. }] if text == "anything else"
         ));
 
+        daemon.shutdown_lease(lease).await.unwrap();
+    }
+
+    /// bd-yojz4ao9: a kernel decides where a stream splits into messages by when it
+    /// flushes (ipykernel flushes on a timer), so one `print` can arrive as two
+    /// messages. Consecutive messages on the same stream are one output, as Jupyter's
+    /// own clients show them; a change of stream still starts a new output.
+    #[tokio::test]
+    async fn test_split_stream_messages_are_one_output() {
+        let home = FakeKernelHome::new();
+        let script = Script::from([(
+            "split".to_string(),
+            vec![
+                FakeOutput::Stdout("cell 19".to_string()),
+                FakeOutput::Stdout("\n".to_string()),
+                FakeOutput::Stderr("careful\n".to_string()),
+                FakeOutput::Stdout("after\n".to_string()),
+                FakeOutput::plain_result("1"),
+                FakeOutput::Stdout("late\n".to_string()),
+            ],
+        )]);
+        let kernel = home.install("fake-split", "python", &script);
+        let cwd = std::env::current_dir().unwrap();
+        let daemon = JupyterDaemon::new();
+        let mut lease = daemon
+            .acquire(&kernel.name, &cwd, &cwd.join("doc.qmd"), &kernel.env)
+            .await
+            .expect("fake kernel starts");
+
+        let r = lease.execute("split").await.unwrap();
+        let streams: Vec<(&str, &str)> = r
+            .outputs
+            .iter()
+            .map(|o| match o {
+                CellOutput::Stream { name, text } => (name.as_str(), text.as_str()),
+                CellOutput::ExecuteResult { .. } => ("result", ""),
+                other => panic!("unexpected output {other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            streams,
+            [
+                ("stdout", "cell 19\n"),
+                ("stderr", "careful\n"),
+                ("stdout", "after\n"),
+                ("result", ""),
+                ("stdout", "late\n"),
+            ]
+        );
         daemon.shutdown_lease(lease).await.unwrap();
     }
 

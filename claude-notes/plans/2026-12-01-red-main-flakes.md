@@ -179,3 +179,110 @@ test no longer misreads it.
   fail inside the local `QuartoNotebookRunner`
   (`` `startpath` must be non-empty ``). The change is confined to this one
   test file.
+
+## Flake 3: the legacy capture payload is byte-identical after the flip
+
+Failure: run 45656090719 (macOS, Nov 25), plus six earlier failures between
+Oct 24 and Nov 23. The golden `twenty-cells.preview.md` mismatched. Diffing
+the expected and actual text from the log shows one difference: cell 19's
+stdout came back as two `.cell-output-stdout` outputs, `cell 19` and then an
+empty one, instead of one. Carlos recorded the same shape on Linux in
+bd-yojz4ao9 (run 45691440365).
+
+Work items:
+
+- [x] Diff the golden against the CI output
+- [x] Failing fake-kernel test that sends one stdout as two messages
+- [x] Coalesce consecutive stream messages of the same name
+- [x] Gates: clippy and nextest for `quarto-core` (8898 passed, 36 skipped)
+
+### Root cause
+
+ipykernel flushes a stream on a timer, so one `print("cell 19")` can reach
+iopub as two `stream` messages, `"cell 19"` and `"\n"`, depending on when the
+flush fires. `JupyterSession::collect_outputs` (`engine/jupyter/execute.rs`)
+pushed every stream message as its own `CellOutput::Stream`. The split
+therefore reached the page as two output divs. Jupyter's own clients append
+a stream message to the previous output when the stream name matches, so in
+Jupyter the chunking never shows.
+
+This is a product bug, not only a test one. Any Jupyter render could show a
+stray empty output block on a busy machine.
+
+### Fix
+
+`collect_outputs` appends a stream message to the previous output when that
+output is the same stream (`stdout` after `stdout`). A change of stream,
+or any other output in between, still starts a new output, so the
+interleaving of stdout, stderr, and results is kept. This is deterministic
+because the result no longer depends on where the kernel split the stream.
+
+### Tests
+
+- `fake_kernel::tests::test_split_stream_messages_are_one_output` scripts
+  the fake kernel to send `"cell 19"`, `"\n"`, stderr, stdout, a result, then
+  stdout. RED before the fix with exactly the CI split
+  (`("stdout", "cell 19"), ("stdout", "\n")`), GREEN after: one `cell 19\n`
+  output, with the stderr, result, and later stdout outputs kept separate.
+  It needed a `FakeOutput::Stderr` variant.
+
+## Flake 4: the active chapter's editor text is what is rendered
+
+Failure: run 45842993557 (Ubuntu, Nov 26), after 0.064 s:
+`assertion left == right failed: Path 'ch1.qmd' is not in the project index`
+(400, expected 200).
+
+Work items:
+
+- [x] Rule out the network (bd-qr8ryv79 was a typst CDN DNS error)
+- [x] Failing test: `on_ready` fires before the listener is bound
+- [x] Fire `on_ready` after the bind; report the bound address
+- [x] Bind port 0 in the route-test boot helper
+- [ ] Gates: clippy and nextest for `quarto-hub` and `quarto-preview`
+
+### Root cause
+
+The test uses no network: format `typst` with no PDF compile, and a 400 that
+came back in 64 ms. Two races in the test's setup combine:
+
+1. `render_routes_support::boot` picks a port with `pick_free_port`, which
+   binds port 0, reads the port, and releases it. Another nextest process can
+   be handed the same port and bind it first.
+2. `boot` returns when `on_ready` fires, and the hub fired `on_ready` before
+   `TcpListener::bind` (`run_server_with`). So the test's first request can
+   go out before its own server holds the port.
+
+Our own server can't answer "not in the project index" for `ch1.qmd`. Its
+`on_ready` fires only after the initial sync has indexed every file. A 400
+with that message therefore came from another test process's preview server,
+which had bound the port first and whose project has no `ch1.qmd`. Our server
+would then fail to bind, unnoticed, because the reply had already arrived.
+
+### Fix
+
+- Product (quarto-hub): `run_server_with` fires `on_ready` after the
+  listener is bound and before it serves. A connection made from `on_ready`
+  waits in the listen backlog until `axum::serve` starts. So the editor-boot
+  guarantee in quarto-preview (no client fetches config before `on_ready`
+  ran) still holds. `HubContext::local_addr` reports the bound TCP address,
+  which is how a caller that asked for port 0 learns the port.
+- Test helper (quarto-preview): `render_routes_support::boot` asks for port 0
+  and reads the port from `ctx.local_addr()`. No port is ever picked and then
+  released, so no other process can take it.
+
+This is deterministic because the test only learns the port once its own
+server holds it. No other process can bind that port in between, and the
+listener exists before the first request.
+
+The other 13 integration-test files in quarto-preview carry their own
+`pick_free_port`. With the product change, a collision there makes the boot
+fail loudly (the bind fails before `on_ready`) instead of talking to another
+server, but the TOCTOU remains. Converting them is outside these four flakes
+and is filed as a strand.
+
+### Tests
+
+- `server::tests::on_ready_fires_with_the_listener_bound` (quarto-hub) boots
+  the hub on port 0 and, from inside `on_ready`, reads `local_addr` and
+  connects to it. RED before the move (no bound address when `on_ready`
+  fired), GREEN after.

@@ -156,10 +156,20 @@ impl KernelSession {
                         Stdio::Stdout => "stdout",
                         Stdio::Stderr => "stderr",
                     };
-                    outputs.push(CellOutput::Stream {
-                        name: name.to_string(),
-                        text: stream.text,
-                    });
+                    // Where a stream splits into messages depends on when the kernel
+                    // flushes (ipykernel flushes on a timer), so one `print` can arrive
+                    // in two. Append to the previous output when it is the same stream,
+                    // as Jupyter's own clients do; otherwise the page shows a split that
+                    // depends on scheduling (bd-yojz4ao9).
+                    match outputs.last_mut() {
+                        Some(CellOutput::Stream { name: last, text }) if last == name => {
+                            text.push_str(&stream.text);
+                        }
+                        _ => outputs.push(CellOutput::Stream {
+                            name: name.to_string(),
+                            text: stream.text,
+                        }),
+                    }
                 }
                 JupyterMessageContent::DisplayData(data) => {
                     outputs.push(CellOutput::DisplayData {
