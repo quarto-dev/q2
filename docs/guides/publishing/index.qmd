@@ -51,12 +51,25 @@ file decide whether the suppression still applies. A bare code list
 records *that* you dissented; a reason records *why*.
 
 `diagnostics:` works in `_quarto.yml` for a whole project, in a
-directory's `_metadata.yml`, or in a single document's front matter,
-following the same precedence as any other Quarto setting — a document
-overrides its directory, which overrides the project. It applies to
-`quarto render` and `quarto preview` alike, so a construct you have
-declared legitimate does not reappear as a warning while you are
-editing.
+directory's `_metadata.yml`, or in a single document's front matter. A
+warning is turned off when any of these places applies to it and turns
+its code off:
+
+- `_quarto.yml` applies to every warning in the project.
+- A document's front matter, and the `_metadata.yml` files of the
+  directories above it, apply to every warning raised while that
+  document renders, including warnings about files it includes.
+- The same files also apply to a warning that points into them or into
+  a file beside them. A `_metadata.yml` therefore covers warnings about
+  the files in its directory, whichever document they were raised for.
+
+A warning about the project as a whole, such as a missing
+`quarto-required`, belongs to no document, so only `_quarto.yml` can
+turn it off.
+
+`diagnostics:` applies to `quarto render` and `quarto preview` alike,
+so a construct you have declared legitimate does not reappear as a
+warning while you are editing.
 
 Two things `diagnostics:` deliberately cannot do:
 

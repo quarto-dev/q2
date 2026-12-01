@@ -838,6 +838,20 @@ pub trait OutputDiagnostics {
     /// Mutable access to the same diagnostics, so severity-promotion
     /// policies (`--strict`, bd-yjs54ptg) can rewrite `kind` in place.
     fn diagnostics_mut(&mut self) -> &mut [DiagnosticMessage];
+
+    /// What the `diagnostics:` policy needs to scope this output's
+    /// diagnostics (bd-i72u0l3v): the document that was rendered, the
+    /// diagnostics as a `Vec` (suppression removes entries), and the
+    /// context their locations resolve in. `None` when the output
+    /// carries no diagnostics at all.
+    fn diagnostic_scope(&mut self) -> Option<OutputDiagnosticScope<'_>>;
+}
+
+/// See [`OutputDiagnostics::diagnostic_scope`].
+pub struct OutputDiagnosticScope<'a> {
+    pub input: &'a std::path::Path,
+    pub diagnostics: &'a mut Vec<DiagnosticMessage>,
+    pub source_context: &'a quarto_source_map::SourceContext,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -848,6 +862,14 @@ impl OutputDiagnostics for RenderToFileResult {
 
     fn diagnostics_mut(&mut self) -> &mut [DiagnosticMessage] {
         &mut self.render_output.diagnostics
+    }
+
+    fn diagnostic_scope(&mut self) -> Option<OutputDiagnosticScope<'_>> {
+        Some(OutputDiagnosticScope {
+            input: &self.input_path,
+            diagnostics: &mut self.render_output.diagnostics,
+            source_context: &self.render_output.source_context,
+        })
     }
 }
 
@@ -861,6 +883,46 @@ impl OutputDiagnostics for RenderToFileResult {
 
     fn diagnostics_mut(&mut self) -> &mut [DiagnosticMessage] {
         &mut []
+    }
+
+    fn diagnostic_scope(&mut self) -> Option<OutputDiagnosticScope<'_>> {
+        None
+    }
+}
+
+impl OutputDiagnostics for super::pass2_renderer::WasmPassTwoOutput {
+    fn diagnostics(&self) -> &[DiagnosticMessage] {
+        &self.diagnostics
+    }
+
+    fn diagnostics_mut(&mut self) -> &mut [DiagnosticMessage] {
+        &mut self.diagnostics
+    }
+
+    fn diagnostic_scope(&mut self) -> Option<OutputDiagnosticScope<'_>> {
+        Some(OutputDiagnosticScope {
+            input: &self.source_path,
+            diagnostics: &mut self.diagnostics,
+            source_context: &self.source_context,
+        })
+    }
+}
+
+impl OutputDiagnostics for super::pass2_renderer::PandocRequestPassTwoOutput {
+    fn diagnostics(&self) -> &[DiagnosticMessage] {
+        &self.outcome.diagnostics
+    }
+
+    fn diagnostics_mut(&mut self) -> &mut [DiagnosticMessage] {
+        &mut self.outcome.diagnostics
+    }
+
+    fn diagnostic_scope(&mut self) -> Option<OutputDiagnosticScope<'_>> {
+        Some(OutputDiagnosticScope {
+            input: &self.source_path,
+            diagnostics: &mut self.outcome.diagnostics,
+            source_context: &self.outcome.source_context,
+        })
     }
 }
 
@@ -1014,24 +1076,61 @@ struct NamedFile {
 ///    bd-gw8fmaz3) — a property of the project's `_quarto.yml`, so it is
 ///    reported once per render rather than once per document, and on every
 ///    host (CLI render, dry run, hub, `q2 preview`);
-/// 2. apply the project's `diagnostics:` policy to the project-scoped
-///    diagnostics. Per-document diagnostics get their policy in
-///    `run_pipeline`; project-scoped ones never pass through it, so without
-///    this step a project could not silence them. The policy is read from
-///    the merged project config (profiles and `_quarto.yml.local`
-///    included); a document's front matter cannot silence a project-scoped
-///    warning. Malformed policy entries are not reported here — every
-///    document's metadata merge already reports them (Q-5-27).
+/// 2. apply the `diagnostics:` policy to **every** diagnostic of the
+///    render, by scope ([`ScopedPolicies`], bd-i72u0l3v / GH #1436): a
+///    warning is silenced when the project, the document being rendered,
+///    or the file its location points into turns its code off. Each
+///    document's pipeline already applied the document's own policy to
+///    what the pipeline collected; this pass is what reaches the rest —
+///    warnings appended to a page's diagnostics after its pipeline
+///    returned (Q-5-6), and project-scoped ones, which have no rendering
+///    document and so answer to the project config only. It walks the
+///    same five sources as
+///    [`ProjectRenderSummary::promote_warnings_to_errors`]. Malformed
+///    policy entries are not reported here — every document's metadata
+///    merge already reports them (Q-5-27).
 ///
 /// Runs before the CLI's `--strict` promotion, so a silenced warning stays
-/// silent under `--strict`, as per-document suppression does.
-fn finish_project_diagnostics<O>(project: &ProjectContext, summary: &mut ProjectRenderSummary<O>) {
+/// silent under `--strict`.
+///
+/// [`ScopedPolicies`]: crate::diagnostic_policy::ScopedPolicies
+fn finish_project_diagnostics<O: OutputDiagnostics>(
+    project: &ProjectContext,
+    runtime: &dyn SystemRuntime,
+    summary: &mut ProjectRenderSummary<O>,
+) {
     let marker = super::version_marker::version_marker_diagnostics(&project.config);
     summary.project_diagnostics.splice(0..0, marker);
-    if let Some(metadata) = &project.config.metadata {
-        let (policy, _) = crate::diagnostic_policy::DiagnosticPolicy::from_metadata(metadata);
-        policy.apply(&mut summary.project_diagnostics);
+
+    let mut policies = crate::diagnostic_policy::ScopedPolicies::new(project, runtime);
+    for output in &mut summary.outputs {
+        if let Some(scope) = output.diagnostic_scope() {
+            policies.apply(
+                scope.diagnostics,
+                Some(scope.input),
+                Some(scope.source_context),
+            );
+        }
     }
+    for failure in summary
+        .pass1_failures
+        .iter_mut()
+        .chain(&mut summary.pass2_failures)
+    {
+        policies.apply(
+            &mut failure.diagnostics,
+            Some(&failure.input),
+            failure.source_context.as_ref(),
+        );
+    }
+    for file in &mut summary.pass1_diagnostics {
+        policies.apply(
+            &mut file.diagnostics,
+            Some(&file.input),
+            Some(&file.source_context),
+        );
+    }
+    policies.apply(&mut summary.project_diagnostics, None, None);
 }
 
 /// What [`ProjectPipeline::run_head`] hands on to Pass 2 and the tail.
@@ -1295,7 +1394,7 @@ impl<'a> ProjectPipeline<'a, RenderToFileRenderer<'a>> {
         }
         if let Ok(summary) = &mut result {
             summary.project_diagnostics.extend(scope_diagnostics);
-            finish_project_diagnostics(self.project, summary);
+            finish_project_diagnostics(self.project, self.runtime.as_ref(), summary);
         }
         if let Err(e) = self.project.registry.shutdown_all() {
             tracing::warn!("engine registry shutdown_all failed at end of project render: {e}");
@@ -2130,7 +2229,7 @@ impl<'a, R: Pass2Renderer> ProjectPipeline<'a, R> {
             self.run_inner().await
         };
         if let Ok(summary) = &mut result {
-            finish_project_diagnostics(self.project, summary);
+            finish_project_diagnostics(self.project, self.runtime.as_ref(), summary);
         }
         if let Err(e) = self.project.registry.shutdown_all() {
             tracing::warn!("engine registry shutdown_all failed at end of project render: {e}");
@@ -4158,6 +4257,10 @@ mod tests {
 
         fn diagnostics_mut(&mut self) -> &mut [DiagnosticMessage] {
             &mut self.diagnostics
+        }
+
+        fn diagnostic_scope(&mut self) -> Option<OutputDiagnosticScope<'_>> {
+            None
         }
     }
 
