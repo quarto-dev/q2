@@ -267,6 +267,28 @@ async fn the_active_chapters_editor_text_is_what_is_rendered() {
     );
 }
 
+/// The CI failure of the test above (run 45842993557: a 400 with
+/// `Path 'ch1.qmd' is not in the project index`, after 64 ms) is exactly
+/// what another project's preview server answers to its request. The book
+/// server indexes `ch1.qmd` before `on_ready`, so it cannot send this 400. A
+/// request that reached another test process's server on a re-used port
+/// can (bd-1r28ia4e).
+#[tokio::test]
+async fn another_projects_server_answers_the_chapter_render_with_the_ci_400() {
+    let other = boot(&[("index.qmd", INDEX.as_bytes())]).await;
+    let reply = post(
+        &other,
+        RENDER,
+        json!({
+            "path": "ch1.qmd", "format": "typst", "metadata": { "book-scope": "book" },
+            "content": "# One\n\nEDITED unsaved sentence.\n"
+        }),
+    )
+    .await;
+    assert_eq!(reply.status, 400);
+    assert_eq!(reply.text(), "Path 'ch1.qmd' is not in the project index");
+}
+
 #[tokio::test]
 async fn a_second_book_download_is_busy_and_the_guard_is_released() {
     if !require(&["pandoc", "typst"]) {
