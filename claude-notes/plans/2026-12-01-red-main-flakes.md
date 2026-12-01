@@ -114,3 +114,68 @@ lands first, the check declines to write. Either way, the re-check sees
 
 Direct dependents of `quarto-hub` (see the summary): a wider run is
 recommended, not required.
+
+## Flake 2: render leaves no kernel behind
+
+Failures, both Ubuntu, in two different modes:
+
+- Run 45686183867 (Nov 25, at `ef5cf25b5`): `q2 render` failed with
+  `failed to create shell socket: Connect timed out after 30s`.
+- Run 46428406501 (Nov 30, at `39a7aecec`): the render succeeded, but the
+  test observed three `kernel-*.json` files for two documents (line 207).
+  bd-wgk39nz9 records a third occurrence on PR #1390.
+
+Work items:
+
+- [x] Attribute the 30 s connect timeout (already handled by #1426)
+- [x] Failing test that forces a port-conflict retry through the real binary
+- [x] Check what the count was standing in for (no shared kernel) directly
+- [x] Gates: clippy and nextest for `quarto`
+
+### Mode 1: a kernel slower than zeromq's connect window
+
+zeromq gives up on a connect after a fixed 30 s. A kernel that is alive but
+hasn't bound its shell port by then failed the render. `cff771e8b`
+(bd-v0ddo4o4, PR #1426, Nov 30) keeps waiting while the kernel process is
+alive, up to 120 s, and adds a nextest retry for real-kernel tests. That is
+a longer wait plus a retry, not a removed race, but it is merged and owned by
+bd-v0ddo4o4. It is not redone here.
+
+### Mode 2: the test counts a retried start as a kernel
+
+The daemon peeks five ports (bind port 0, then release) and the kernel binds
+them later. Another socket can take one in between: bd-e87d5tmn, the
+peek_ports TOCTOU. The kernel then exits with `Address already in use`, and
+since PR #1190 the daemon retries on fresh ports. The failed attempt has
+already written its connection file, so the watcher records three files for
+two documents. The product behaved correctly: the render succeeded, each
+document ran on its own kernel, and every kernel was shut down.
+
+The count of connection files stood in for "the two documents don't share a
+kernel" (bd-i7yz08uh). The fix checks that directly. Each document prints its
+kernel's PID, and the two PIDs must differ. Every observed kernel, including
+a failed attempt, must still be dead with its file removed. The watcher must
+have seen at least two files.
+
+This is deterministic because the PID check doesn't depend on how many
+starts the daemon needed. The TOCTOU itself remains. The kernel must bind its
+own ports, so the daemon can't hold them across the spawn, as the comment on
+`start_kernel` says. The retry is the product's answer to that race, and the
+test no longer misreads it.
+
+### Tests
+
+- `a_kernel_start_retried_after_a_port_conflict_leaves_no_kernel_behind`
+  shadows the `python3` kernelspec through `JUPYTER_PATH` with a wrapper. Its
+  first launch prints ipykernel's `Address already in use` error and exits;
+  later launches run the real ipykernel. That forces exactly one retry. With
+  the old count assertion it failed on every try with the CI message
+  (`left: 3, right: 2`); with the PID check it passes.
+- `render_leaves_no_kernel_behind` uses the same shared driver and passes.
+- Gates, run with a scratch venv (jupyter and ipykernel) first on `PATH` so
+  the Jupyter tests run: clippy `-D warnings` clean; `quarto` 957 of 960
+  passed. The three failures are local environment: five `smoke_all`
+  documents need `great_tables`, which the venv lacks, and two Julia tests
+  fail inside the local `QuartoNotebookRunner`
+  (`` `startpath` must be non-empty ``). The change is confined to this one
+  test file.
