@@ -541,8 +541,8 @@ impl PipelineStage for EngineExecutionStage {
         // markdown fast path above returned already). Stored replay runs no
         // code, so it gets none.
         #[cfg(not(target_arch = "wasm32"))]
-        let execute_env = if notebook_replay {
-            Vec::new()
+        let (execute_env, fig_options) = if notebook_replay {
+            (Vec::new(), None)
         } else {
             prepare_execute_env(
                 ctx,
@@ -724,6 +724,10 @@ impl PipelineStage for EngineExecutionStage {
             .with_metadata(document_metadata.clone())
             .with_execute_env(execute_env.clone())
             .with_project_env(project_env.clone());
+            // Native-only, like `engine::execute_info`: only the Jupyter
+            // engine reads it (GH #1411).
+            #[cfg(not(target_arch = "wasm32"))]
+            let exec_context = exec_context.with_fig_options(fig_options.clone());
 
             trace_event!(ctx, EventLevel::Info, "executing engine: {}", engine.name());
             // Engine failures go through the engine-diagnostics seam
@@ -1480,8 +1484,9 @@ fn engine_project_env(ctx: &StageContext) -> Vec<(String, String)> {
 /// Build the per-document execute environment (GH #1131, bd-8fmuyh4d) and
 /// write the `QUARTO_EXECUTE_INFO` file into the document's temp dir.
 ///
-/// Returns the variables every engine delivers to the code it runs; see
-/// [`crate::engine::execute_info`]. Nothing here touches q2's own process
+/// Returns the variables every engine delivers to the code it runs (see
+/// [`crate::engine::execute_info`]), and the figure options they report,
+/// raw, for engines that configure a plotting library with them. Nothing here touches q2's own process
 /// environment. A brand that fails to resolve is left out of the file
 /// rather than failing the render: the theme and Typst stages own brand
 /// diagnostics, and reporting it here too would duplicate them.
@@ -1494,7 +1499,13 @@ fn prepare_execute_env(
         String,
         crate::engine::ts_protocol::TsMetadataValue,
     >,
-) -> Result<Vec<(String, String)>, PipelineError> {
+) -> Result<
+    (
+        Vec<(String, String)>,
+        Option<crate::engine::execute_info::FigOptions>,
+    ),
+    PipelineError,
+> {
     use crate::engine::execute_info::{
         BrandModesJson, EXECUTE_INFO_FILE_NAME, ExecuteInfoInput, FigOptions, FormatIdentity,
         build_execute_info, path_env,
@@ -1579,8 +1590,9 @@ fn prepare_execute_env(
     }
 
     let mut env = path_env(&ctx.project.dir, &document_path, &info_path);
-    env.extend(FigOptions::from_execute(&execute).env());
-    Ok(env)
+    let fig = FigOptions::from_execute(&execute);
+    env.extend(fig.env());
+    Ok((env, Some(fig)))
 }
 
 /// One brand mode in Quarto 1's JSON shape: Q1 serializes its `Brand` class,

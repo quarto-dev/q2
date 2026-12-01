@@ -225,6 +225,15 @@ pub struct ExecutionContext {
     /// stage ran.
     pub execute_env: Vec<(String, String)>,
 
+    /// The document's figure options as written (`fig-width`, `fig-height`,
+    /// `fig-dpi`, `fig-format`), set alongside [`Self::execute_env`]. A
+    /// Jupyter Python kernel configures matplotlib with them (GH #1411); they
+    /// are kept raw because `QUARTO_FIG_*` reports `retina` as `png` at twice
+    /// the dpi. `None` when no stage ran or no code runs. Native-only, like
+    /// `engine::execute_info` (only the Jupyter engine reads it).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fig_options: Option<crate::engine::execute_info::FigOptions>,
+
     /// The document's execution units from the one shared scan
     /// (`engine::units::scan_units`), run by `EngineExecutionStage` before any
     /// engine. The list is shared: every engine receives the same one and
@@ -295,6 +304,8 @@ impl ExecutionContext {
             metadata: HashMap::new(),
             project_env: Vec::new(),
             execute_env: Vec::new(),
+            #[cfg(not(target_arch = "wasm32"))]
+            fig_options: None,
             units: Vec::new(),
             author_texts: crate::record::AuthorTexts::default(),
             want_record: false,
@@ -354,6 +365,17 @@ impl ExecutionContext {
     /// [`ExecutionContext::execute_env`]).
     pub fn with_execute_env(mut self, execute_env: Vec<(String, String)>) -> Self {
         self.execute_env = execute_env;
+        self
+    }
+
+    /// Set the document's raw figure options (see
+    /// [`ExecutionContext::fig_options`]).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn with_fig_options(
+        mut self,
+        fig_options: Option<crate::engine::execute_info::FigOptions>,
+    ) -> Self {
+        self.fig_options = fig_options;
         self
     }
 

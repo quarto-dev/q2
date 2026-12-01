@@ -608,13 +608,16 @@ async fn execute_blocks_inner(
     // outlives the render that started it, so these values cannot be given only
     // when the kernel starts; a silent request sets them inside the kernel before
     // the document's first cell, on every run (Quarto 1 sets `QUARTO_FIG_*` the
-    // same way). It changes only the kernel's environment, never q2's.
-    if !ctx.execute_env.is_empty() {
+    // same way). It changes only the kernel's environment, never q2's. A
+    // Python kernel also gets Quarto 1's matplotlib setup (GH #1411).
+    if !ctx.execute_env.is_empty() || ctx.fig_options.is_some() {
         for (kernel, lease) in leases.iter_mut() {
             let language = &languages[kernel];
-            let Some(code) =
-                crate::engine::execute_info::jupyter_setup_code(language, &ctx.execute_env)
-            else {
+            let Some(code) = crate::engine::execute_info::jupyter_setup_code(
+                language,
+                &ctx.execute_env,
+                ctx.fig_options.as_ref(),
+            ) else {
                 tracing::debug!(
                     kernel = %kernel.as_str(),
                     language = %language,
