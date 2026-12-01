@@ -95,7 +95,7 @@ This comprehensive test verifies cross-reference numbering across figures, table
 ### Figure in Margin
 
 ::: {.column-margin}
-![FIG-MARGIN-ALPHA](https://placehold.co/150x100/blue/white?text=Fig1){#fig-margin-alpha}
+![FIG-MARGIN-ALPHA](neon-spade.svg){#fig-margin-alpha}
 :::
 
 Reference to @fig-margin-alpha (Figure 1, caption FIG-MARGIN-ALPHA).
@@ -140,7 +140,7 @@ Reference to @eq-margin-alpha (Equation 1).
 
 ### Figure in Main
 
-![FIG-MAIN-BETA](https://placehold.co/400x200/green/white?text=Fig2){#fig-main-beta}
+![FIG-MAIN-BETA](test-plot.svg){#fig-main-beta}
 
 Reference to @fig-main-beta (Figure 2, caption FIG-MAIN-BETA).
 
@@ -175,7 +175,7 @@ Reference to @eq-main-beta (Equation 2).
 
 ### Figure with Margin Caption
 
-![FIG-MARGINCAP-GAMMA](https://placehold.co/400x200/red/white?text=Fig3){#fig-margincap-gamma .margin-caption}
+![FIG-MARGINCAP-GAMMA](test-plot.svg){#fig-margincap-gamma .margin-caption}
 
 Reference to @fig-margincap-gamma (Figure 3, caption FIG-MARGINCAP-GAMMA in margin).
 
@@ -210,7 +210,7 @@ Reference to @eq-main-gamma (Equation 3).
 ### Figure in Margin
 
 ::: {.column-margin}
-![FIG-MARGIN-DELTA](https://placehold.co/150x100/purple/white?text=Fig4){#fig-margin-delta}
+![FIG-MARGIN-DELTA](neon-spade.svg){#fig-margin-delta}
 :::
 
 Reference to @fig-margin-delta (Figure 4, caption FIG-MARGIN-DELTA).
@@ -255,7 +255,7 @@ Reference to @eq-margin-delta (Equation 4).
 
 ### Figure in Main
 
-![FIG-MAIN-EPSILON](https://placehold.co/400x200/orange/white?text=Fig5){#fig-main-epsilon}
+![FIG-MAIN-EPSILON](test-plot.svg){#fig-main-epsilon}
 
 Reference to @fig-main-epsilon (Figure 5, caption FIG-MAIN-EPSILON).
 
@@ -289,7 +289,7 @@ Reference to @eq-main-epsilon (Equation 5).
 
 ### Figure with Margin Caption
 
-![FIG-MARGINCAP-ZETA](https://placehold.co/400x200/teal/white?text=Fig6){#fig-margincap-zeta .margin-caption}
+![FIG-MARGINCAP-ZETA](test-plot.svg){#fig-margincap-zeta .margin-caption}
 
 Reference to @fig-margincap-zeta (Figure 6, caption FIG-MARGINCAP-ZETA in margin).
 

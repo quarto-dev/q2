@@ -984,6 +984,12 @@ pub fn register_pandoc_namespace(
 
     // Utils namespace
     super::utils::register_pandoc_utils(lua, &pandoc)?;
+    // pandoc.utils.references needs the runtime to read bibliographies.
+    let utils: LuaTable = pandoc.get("utils")?;
+    utils.set(
+        "references",
+        super::references::create_references(lua, runtime.clone())?,
+    )?;
 
     // Text namespace (UTF-8 aware string functions)
     super::text::register_pandoc_text(lua, &pandoc)?;

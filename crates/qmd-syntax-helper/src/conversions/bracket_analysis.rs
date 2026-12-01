@@ -204,7 +204,9 @@ fn collect_parts(doc: pampa::pandoc::Pandoc, source: &str) -> Vec<Part> {
     let mut filter = Filter::new()
         .with_span(move |span, _ctx| {
             if is_empty_attr(&span.attr)
+                && !is_commented_range(&span)
                 && let Some((start, end)) = byte_range(&span.source_info)
+                && !has_attribute_block(source, start, end)
                 && let Some(inner) = inner_text(source, start, end, PartKind::Span)
             {
                 spans.borrow_mut().push(Part {
@@ -251,6 +253,30 @@ fn collect_parts(doc: pampa::pandoc::Pandoc, source: &str) -> Vec<Part> {
         outermost.push(part);
     }
     outermost
+}
+
+/// Class of an editorial-marks comment span (`[>> note]`). Mirrors
+/// `quarto_core::editorial_marks::QUARTO_EDIT_COMMENT`; this crate does not
+/// depend on quarto-core.
+const QUARTO_EDIT_COMMENT: &str = "quarto-edit-comment";
+
+/// Whether `span` is an editorial-marks commented range,
+/// `[range [>> note]]`: an attribute-less span whose content ends in a
+/// comment span. The marks transforms consume it, so its brackets are not
+/// eaten and the renderer does not raise Q-2-49 for it. Mirrors the
+/// recognition in `quarto_core::editorial_marks::commented_range`, which
+/// requires the last inline to be a comment span.
+fn is_commented_range(span: &pampa::pandoc::Span) -> bool {
+    matches!(span.content.last(), Some(pampa::pandoc::Inline::Span(last))
+        if last.attr.1.first().map(String::as_str) == Some(QUARTO_EDIT_COMMENT))
+}
+
+/// Whether the span's source text ends in `}`, i.e. it was written as
+/// `[text]{}`. The empty block parses to an empty attribute, the same as a
+/// bare `[text]`, but the author asked for a span (GH #1188), so the
+/// renderer does not raise Q-2-49 and escaping would change the output.
+fn has_attribute_block(source: &str, start: usize, end: usize) -> bool {
+    source.get(start..end).is_some_and(|t| t.ends_with('}'))
 }
 
 /// Resolve a `SourceInfo` to a byte range in the original file.

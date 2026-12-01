@@ -773,8 +773,9 @@ mod tests {
         let dep = HtmlDependency {
             name: "jquery".to_string(),
             version: None,
-            stylesheets: vec![PathBuf::from("libs/jquery/jquery.css")],
-            scripts: vec![PathBuf::from("libs/jquery/jquery.js")],
+            stylesheets: vec![PathBuf::from("libs/jquery/jquery.css").into()],
+            scripts: vec![PathBuf::from("libs/jquery/jquery.js").into()],
+            ..Default::default()
         };
 
         let original = ExecuteResult {

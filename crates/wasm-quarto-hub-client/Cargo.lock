@@ -711,7 +711,7 @@ dependencies = [
 
 [[package]]
 name = "comrak-to-pandoc"
-version = "0.47.0"
+version = "0.48.0"
 dependencies = [
  "comrak",
  "hashlink",
@@ -4282,7 +4282,7 @@ checksum = "edecfcd5d755a5e5d98e24cf43113e7cdaec5a070edd0f6b250c03a573da30fa"
 
 [[package]]
 name = "quarto-analysis"
-version = "0.47.0"
+version = "0.48.0"
 dependencies = [
  "quarto-error-reporting",
  "quarto-pandoc-types",
@@ -4304,7 +4304,7 @@ dependencies = [
 
 [[package]]
 name = "quarto-brand"
-version = "0.47.0"
+version = "0.48.0"
 dependencies = [
  "hashlink",
  "pathdiff",
@@ -4316,14 +4316,16 @@ dependencies = [
 
 [[package]]
 name = "quarto-build-support"
-version = "0.47.0"
+version = "0.48.0"
 dependencies = [
  "filetime",
+ "serde_json",
+ "sha2 0.11.0",
 ]
 
 [[package]]
 name = "quarto-citeproc"
-version = "0.47.0"
+version = "0.48.0"
 dependencies = [
  "glob",
  "hashlink",
@@ -4354,7 +4356,7 @@ dependencies = [
 
 [[package]]
 name = "quarto-core"
-version = "0.47.0"
+version = "0.48.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4427,11 +4429,12 @@ dependencies = [
  "walkdir",
  "which",
  "yaml-rust2",
+ "zeromq",
 ]
 
 [[package]]
 name = "quarto-csl"
-version = "0.47.0"
+version = "0.48.0"
 dependencies = [
  "quarto-error-reporting",
  "quarto-source-map",
@@ -4482,7 +4485,7 @@ dependencies = [
 
 [[package]]
 name = "quarto-highlight"
-version = "0.47.0"
+version = "0.48.0"
 dependencies = [
  "once_cell",
  "quarto-highlight-encoding",
@@ -4516,7 +4519,7 @@ dependencies = [
 
 [[package]]
 name = "quarto-highlight-encoding"
-version = "0.47.0"
+version = "0.48.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -4524,7 +4527,7 @@ dependencies = [
 
 [[package]]
 name = "quarto-lsp-core"
-version = "0.47.0"
+version = "0.48.0"
 dependencies = [
  "pampa",
  "pollster",
@@ -4545,7 +4548,7 @@ dependencies = [
 
 [[package]]
 name = "quarto-math"
-version = "0.47.0"
+version = "0.48.0"
 dependencies = [
  "mitex-lexer",
  "mitex-parser",
@@ -4561,7 +4564,7 @@ dependencies = [
 
 [[package]]
 name = "quarto-navigation"
-version = "0.47.0"
+version = "0.48.0"
 dependencies = [
  "quarto-config",
  "quarto-pandoc-types",
@@ -4573,7 +4576,7 @@ dependencies = [
 
 [[package]]
 name = "quarto-node-discovery"
-version = "0.47.0"
+version = "0.48.0"
 dependencies = [
  "dirs",
  "thiserror 2.0.21",
@@ -4607,7 +4610,7 @@ dependencies = [
 
 [[package]]
 name = "quarto-project-create"
-version = "0.47.0"
+version = "0.48.0"
 dependencies = [
  "quarto-doctemplate",
  "serde",
@@ -4617,7 +4620,7 @@ dependencies = [
 
 [[package]]
 name = "quarto-project-files"
-version = "0.47.0"
+version = "0.48.0"
 dependencies = [
  "tracing",
  "walkdir",
@@ -4625,7 +4628,7 @@ dependencies = [
 
 [[package]]
 name = "quarto-sass"
-version = "0.47.0"
+version = "0.48.0"
 dependencies = [
  "include_dir",
  "once_cell",
@@ -4658,7 +4661,7 @@ dependencies = [
 
 [[package]]
 name = "quarto-system-runtime"
-version = "0.47.0"
+version = "0.48.0"
 dependencies = [
  "async-lock",
  "async-trait",
@@ -4679,7 +4682,7 @@ dependencies = [
 
 [[package]]
 name = "quarto-trace"
-version = "0.47.0"
+version = "0.48.0"
 dependencies = [
  "flate2",
  "quarto-build-support",
@@ -4691,7 +4694,7 @@ dependencies = [
 
 [[package]]
 name = "quarto-transpile"
-version = "0.47.0"
+version = "0.48.0"
 dependencies = [
  "oxc_allocator",
  "oxc_codegen",
@@ -4712,7 +4715,7 @@ dependencies = [
 
 [[package]]
 name = "quarto-util"
-version = "0.47.0"
+version = "0.48.0"
 dependencies = [
  "anstyle-query",
  "dirs",
@@ -4724,7 +4727,7 @@ dependencies = [
 
 [[package]]
 name = "quarto-xml"
-version = "0.47.0"
+version = "0.48.0"
 dependencies = [
  "quarto-error-reporting",
  "quarto-source-map",
@@ -7319,7 +7322,7 @@ dependencies = [
 
 [[package]]
 name = "wasm-printf-fmt"
-version = "0.47.0"
+version = "0.48.0"
 
 [[package]]
 name = "wasm-quarto-hub-client"
@@ -8285,9 +8288,9 @@ checksum = "b97154e67e32c85465826e8bcc1c59429aaaf107c1e4a9e53c8d8ccd5eff88d0"
 
 [[package]]
 name = "zeromq"
-version = "0.6.0-pre.2"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d92d9897a1fefd826fbbfc98b11ef50aba2e37a425142163f1792744c701b6d2"
+checksum = "efb2c254fd8f366755335c9e43b865f8484fe3bd717d65ffe7c3f28852863030"
 dependencies = [
  "async-trait",
  "asynchronous-codec",

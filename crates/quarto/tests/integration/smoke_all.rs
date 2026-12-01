@@ -30,6 +30,10 @@ fn smoke_all() {
         panic!("smoke-all directory not found: {}", smoke_all_dir.display());
     }
 
+    // Serve `http://*.quarto-test.invalid/` fixture URLs from disk so no
+    // fixture depends on the real network.
+    crate::smoke_all_remote::install(Path::new(manifest_dir).join("tests/smoke-all-remote"));
+
     // Discover all .qmd files
     let mut test_files: Vec<_> = WalkDir::new(&smoke_all_dir)
         .into_iter()

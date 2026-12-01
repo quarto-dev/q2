@@ -1,0 +1,18 @@
+project:
+  type: default
+  # Transient copy of quarto-gitlink; see prepare.sh.
+  pre-render:
+    - sh prepare.sh
+  post-render:
+    - rm -rf _extensions
+quarto-required: ">=1.9"
+
+bibliography: refs.bib
+
+filters:
+  - gitlink
+
+extensions:
+  gitlink:
+    platform: github
+    repository-name: mcanouil/quarto-gitlink

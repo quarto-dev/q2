@@ -27,7 +27,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use quarto_core::engine::EngineRegistry;
-use quarto_core::engine::preview_record::{compute_source_inputs, record_capture_run};
+use quarto_core::engine::preview_record::{CaptureRun, compute_source_inputs, record_capture_run};
 use quarto_core::project::ProjectContext;
 use quarto_core::record::RecordSource;
 use quarto_error_reporting::DiagnosticMessageBuilder;
@@ -279,13 +279,14 @@ fn claim_and_spawn(
     let in_flight_for_task = in_flight_set.clone();
     let registry_for_recheck = registry.clone();
     let cfg_for_recheck = cfg.clone();
-    tokio::task::spawn_blocking(move || {
-        let result = pollster::block_on(perform_re_execute(
-            ctx_for_task.clone(),
-            &rel_path_for_task,
-            registry,
-            &cfg,
-        ));
+    // The worker is a runtime task, with only the engine stage on the blocking pool. The
+    // capture is written to samod (the `Repo::create` reply comes from samod's io loop, itself a
+    // runtime task), so a worker that blocked a pool thread on that write could never finish
+    // once the runtime began shutting down, and the runtime's drop would wait on it forever
+    // (GH #1341). As a task, a shutdown drops it instead.
+    tokio::spawn(async move {
+        let result =
+            perform_re_execute(ctx_for_task.clone(), &rel_path_for_task, registry, &cfg).await;
         // End of the run: release the slot and take any request that lost to it, under one
         // guard (see [`PENDING`]).
         let rerun = {
@@ -297,6 +298,7 @@ fn claim_and_spawn(
                 .remove(&rel_path_for_task)
         };
 
+        let succeeded = result.is_ok();
         if let Err(e) = result {
             let msg = e.clone();
             if let Some(existing) = ctx_for_task.index().get_capture(&rel_path_for_task) {
@@ -329,21 +331,34 @@ fn claim_and_spawn(
             }
         }
 
-        // A save arrived during the run, which read the file before it: check the document
-        // once more. Under `auto` this re-runs it when it is stale (after a failed run too,
-        // since the failed run's input was the older text); a request that was not made, no
-        // re-check, so a failing document does not retry itself.
-        if rerun {
-            let runtime: Arc<dyn SystemRuntime> = Arc::new(crate::render_flags::native_runtime());
-            if let Err(e) = pollster::block_on(crate::capture_driver::recompute_staleness(
-                ctx_for_task,
-                runtime,
-                &rel_path_for_task,
-                registry_for_recheck,
-                &cfg_for_recheck,
-            )) {
-                tracing::warn!(rel_path = %rel_path_for_task, error = %e, "staleness re-check after re-execute failed");
-            }
+        // The run read the file before it ran, so a save that arrived meanwhile is not in the
+        // capture it just wrote. Check the document once more when:
+        //   - a request was queued during the run (`rerun`): under `auto` this re-runs it when
+        //     it is stale, after a failed run too, since the failed run's input was the older
+        //     text; or
+        //   - the run succeeded: a save that undid the text being run compares equal to the
+        //     capture still in the sidecar, so it reads fresh and queues nothing (GH #1340).
+        //     The run then marked the document fresh over text it never saw. Comparing the
+        //     file to the capture just written catches it.
+        // A failed run with nothing queued is not re-checked, so a failing document does not
+        // retry itself.
+        if rerun || succeeded {
+            // Staleness drives the render pipeline, whose futures are not `Send`, so it runs on
+            // the blocking pool, as the whole worker used to. Detached: this task need not
+            // wait for it.
+            tokio::task::spawn_blocking(move || {
+                let runtime: Arc<dyn SystemRuntime> =
+                    Arc::new(crate::render_flags::native_runtime());
+                if let Err(e) = pollster::block_on(crate::capture_driver::recompute_staleness(
+                    ctx_for_task,
+                    runtime,
+                    &rel_path_for_task,
+                    registry_for_recheck,
+                    &cfg_for_recheck,
+                )) {
+                    tracing::warn!(rel_path = %rel_path_for_task, error = %e, "staleness re-check after re-execute failed");
+                }
+            });
         }
     });
 
@@ -352,6 +367,10 @@ fn claim_and_spawn(
 
 /// Drive the actual engine run, write the new binary doc, and
 /// update the sidecar with the new captureDocId + state: idle.
+///
+/// The engine stage is blocking work and runs on the blocking pool; the samod write and the
+/// sidecar update run here, on the runtime, so a shutdown drops them instead of waiting on
+/// them (GH #1341).
 async fn perform_re_execute(
     ctx: SharedContext,
     rel_path: &str,
@@ -365,6 +384,39 @@ async fn perform_re_execute(
         .ok_or_else(|| "no project root (standalone mode?)".to_string())?;
     let abs_path = project_root.join(rel_path);
 
+    // The blocking closure holds no `ctx`: nothing on the pool keeps the repo alive.
+    let cfg_for_engine = cfg.clone();
+    let run = tokio::task::spawn_blocking(move || {
+        pollster::block_on(run_engine_stage(abs_path, registry, &cfg_for_engine))
+    })
+    .await
+    .map_err(|e| format!("re-execute worker failed: {e}"))??;
+
+    let new_doc_id =
+        crate::capture_driver::write_capture_doc_gated(&ctx, rel_path, &run, cfg.record_gate)
+            .await
+            .map_err(|e| format!("failed to store capture binary doc: {e}"))?;
+
+    let updated = CaptureRef {
+        capture_doc_id: new_doc_id,
+        staleness: Some(false),
+        state: Some(CaptureState::Idle),
+        last_error: None,
+    };
+    ctx.index()
+        .set_capture(rel_path, &updated)
+        .map_err(|e| format!("failed to update sidecar: {e}"))?;
+
+    Ok(())
+}
+
+/// The blocking half of a re-execute: compute the source inputs, run the engine (or take the
+/// cached run), and store the run in the cache. Touches no hub state.
+async fn run_engine_stage(
+    abs_path: std::path::PathBuf,
+    registry: Option<Arc<EngineRegistry>>,
+    cfg: &ReExecuteConfig,
+) -> Result<CaptureRun, String> {
     // The source side (project, inputs, cache key) is overlay-free, like staleness; the engine
     // runs under the session's `-M` overlay, and the run is made to describe the source again.
     let runtime: Arc<dyn SystemRuntime> = Arc::new(crate::render_flags::native_runtime());
@@ -401,23 +453,7 @@ async fn perform_re_execute(
     if !run.has_content() {
         return Err("engine produced no capture (no code cells?)".to_string());
     }
-
-    let new_doc_id =
-        crate::capture_driver::write_capture_doc_gated(&ctx, rel_path, &run, cfg.record_gate)
-            .await
-            .map_err(|e| format!("failed to store capture binary doc: {e}"))?;
-
-    let updated = CaptureRef {
-        capture_doc_id: new_doc_id,
-        staleness: Some(false),
-        state: Some(CaptureState::Idle),
-        last_error: None,
-    };
-    ctx.index()
-        .set_capture(rel_path, &updated)
-        .map_err(|e| format!("failed to update sidecar: {e}"))?;
-
-    Ok(())
+    Ok(run)
 }
 
 #[cfg(test)]

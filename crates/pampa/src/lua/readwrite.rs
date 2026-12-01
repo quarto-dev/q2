@@ -378,9 +378,18 @@ fn pandoc_read(lua: &Lua, args: mlua::MultiValue) -> Result<Value> {
                 &mut trace,
                 true, // prune_errors
             ) {
-                Ok((pandoc, _context, warnings)) => {
+                Ok((pandoc, _context, mut warnings)) => {
                     // The reader's warnings are located in this call's text,
                     // so the host can show them there (bd-fwswbxnl).
+                    //
+                    // Except Q-1-20: a front-matter string that is not valid
+                    // markdown. Extensions read YAML data through
+                    // `pandoc.read` (quarto-gitlink's Lua patterns such as
+                    // `^(%x+)$`); Pandoc reads such strings silently, Q2
+                    // already falls back to their literal text, and the
+                    // person rendering cannot fix an extension's internals
+                    // (bd-9alqexgi).
+                    warnings.retain(|d| d.code.as_deref() != Some("Q-1-20"));
                     super::diagnostics::push_diagnostics(lua, warnings);
                     rust_pandoc_to_lua_table(lua, &pandoc)
                 }
@@ -1481,6 +1490,30 @@ print(1)
             .expect("located");
         assert_eq!(sources.len(), 1);
         assert_eq!(file, sources[0].file_id.0);
+    }
+
+    /// bd-9alqexgi: front matter read as data (quarto-gitlink loads its
+    /// platforms.yml this way) does not warn Q-1-20 for strings that are not
+    /// valid markdown. Pandoc reads them silently, and Q2 already falls back
+    /// to the literal text, which is what the caller gets.
+    #[test]
+    fn pandoc_read_front_matter_strings_do_not_warn_q_1_20() {
+        let lua = filter_lua();
+        let text: String = lua
+            .load(
+                r#"
+                local meta = pandoc.read('---\npatterns:\n  - "^(%x+)$"\n  - "@(%w[%w%-]*)"\n---\n', "markdown").meta
+                return pandoc.utils.stringify(meta.patterns[1]) .. " " .. pandoc.utils.stringify(meta.patterns[2])
+                "#,
+            )
+            .eval()
+            .unwrap();
+        assert_eq!(text, "^(%x+)$ @(%w[%w%-]*)");
+        let diags = super::super::diagnostics::extract_lua_diagnostics(&lua).unwrap();
+        assert!(
+            diags.iter().all(|d| d.code.as_deref() != Some("Q-1-20")),
+            "{diags:#?}"
+        );
     }
 
     /// bd-fwswbxnl: the json arm's desugaring diagnostics (here Q-2-35, a

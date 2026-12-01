@@ -781,6 +781,41 @@ fn lua_filter_add_resource_lands_in_output_dir() {
     );
 }
 
+/// bd-2ly17i0d: `quarto.doc.add_resource` resolves its path against the
+/// filter's directory (Quarto 1 parity), and the file lands at its
+/// project-relative path in the output, as Quarto 1 places it.
+#[test]
+fn lua_filter_add_resource_is_relative_to_the_filter() {
+    let temp = TempDir::new().unwrap();
+    let project_dir = canonical(temp.path());
+
+    write(
+        &project_dir.join("_quarto.yml"),
+        "project:\n  type: website\n",
+    );
+    write(
+        &project_dir.join("filters/addres.lua"),
+        "local registered = false\nfunction Para(p)\n  if not registered then\n    quarto.doc.add_resource('data.txt')\n    registered = true\n  end\n  return p\nend\n",
+    );
+    write(
+        &project_dir.join("doc.qmd"),
+        "---\ntitle: Doc\nfilters:\n  - filters/addres.lua\n---\n\nBody.\n",
+    );
+    // Only the filter-relative file exists; the document-relative reading
+    // (`data.txt` at the project root) would fail the render.
+    write(
+        &project_dir.join("filters/data.txt"),
+        "next to the filter\n",
+    );
+
+    let output_dir = render_project(&project_dir);
+
+    assert_eq!(
+        std::fs::read_to_string(output_dir.join("filters/data.txt")).unwrap(),
+        "next to the filter\n"
+    );
+}
+
 /// A filter that *removes* an entry from `meta.resources` must NOT
 /// suppress the author's declaration. The static-channel collector
 /// reads `profile.resources` (the snapshot taken at frontmatter
