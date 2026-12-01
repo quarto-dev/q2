@@ -22,40 +22,11 @@
 //!     `crates/quarto/tests/preview_cli.rs` pin the args; the
 //!     manual smoke (A.5.5) covers the binary boot.
 
-use std::net::TcpListener as StdTcpListener;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use quarto_preview::PreviewConfig;
 
-/// Bind `127.0.0.1:0`, capture the assigned port, release the
-/// listener. Small race window before run() rebinds, but acceptable
-/// for a foreground test.
-fn pick_free_port() -> u16 {
-    let listener = StdTcpListener::bind("127.0.0.1:0").expect("probe bind");
-    let port = listener.local_addr().expect("local_addr").port();
-    drop(listener);
-    port
-}
-
-/// Poll `GET /health` until it returns 200 or we hit `deadline`.
-/// HubContext::new can take a beat (samod init, initial fs sync) so
-/// we don't want a brittle fixed sleep.
-async fn wait_for_health(port: u16) {
-    let url = format!("http://127.0.0.1:{port}/health");
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let client = reqwest::Client::new();
-    loop {
-        if let Ok(resp) = client.get(&url).send().await
-            && resp.status().is_success()
-        {
-            return;
-        }
-        if Instant::now() >= deadline {
-            panic!("server didn't come up on port {port} within 10s");
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-}
+use crate::boot_support::boot_preview;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn boots_serves_spa_plus_hub_health() {
@@ -67,16 +38,18 @@ async fn boots_serves_spa_plus_hub_health() {
     .unwrap();
     let data = tempfile::TempDir::with_prefix("q2-preview-test-data-").unwrap();
 
-    let port = pick_free_port();
     let config = PreviewConfig {
+        render: Default::default(),
+        upstream: None,
         host: "127.0.0.1".to_string(),
-        port,
+        port: 0,
         project_root: Some(project.path().to_path_buf()),
         single_file: None,
         data_dir: data.path().to_path_buf(),
         spa_dir_override: None,
         engine_registry: None,
         engine_policy: Default::default(),
+        record_sources: quarto_core::record::RecordSources::preview_default(),
         resource_html_files: Vec::new(),
         cache_dir: None,
         allow_edit: false,
@@ -84,13 +57,10 @@ async fn boots_serves_spa_plus_hub_health() {
         ui: Default::default(),
     };
 
-    // Spawn the server. `run()` blocks until shutdown; we abort the
-    // handle at the end of the test (the TempDirs clean up via Drop).
-    let server = tokio::spawn(async move {
-        let _ = quarto_preview::run(config).await;
-    });
-
-    wait_for_health(port).await;
+    // Boot the server. It runs until shutdown; we abort the handle at
+    // the end of the test (the TempDirs clean up via Drop).
+    let booted = boot_preview(config, Duration::from_secs(10)).await;
+    let (port, server) = (booted.port, booted.handle);
 
     // 1. GET / serves the SPA's index.html.
     let body = reqwest::get(format!("http://127.0.0.1:{port}/"))

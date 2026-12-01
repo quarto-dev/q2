@@ -9,6 +9,7 @@ import { useScrollSync } from '../../hooks/useScrollSync';
 import { useSelectionSync } from '../../hooks/useSelectionSync';
 import { PreviewErrorOverlay } from '@quarto/preview-renderer/overlays/PreviewErrorOverlay';
 import { usePreference } from '../../hooks/usePreference';
+import { perfNow, perfSegment } from '../../utils/perfCounters';
 import MorphIframe, { type MorphIframeHandle } from '@quarto/preview-renderer/iframe/MorphIframe';
 import { ErrorView } from '@quarto/preview-renderer/overlays/PreviewStaticInfoViews';
 
@@ -153,6 +154,15 @@ async function doRender(
       };
     }
   } catch (err) {
+    // bd-r8iqmg2f: a render a newer edit superseded while it was still
+    // queued never runs; it settles with a RenderSupersededError
+    // rejection. Rethrow so the caller can drop it silently — folding it
+    // into an error result here would flash the error overlay on every
+    // superseded keystroke. Name-matched (not instanceof) so partial
+    // vi.mock('@quarto/preview-runtime') doubles cannot break the check.
+    if (err instanceof Error && err.name === 'RenderSupersededError') {
+      throw err;
+    }
     const errorMsg =
       err instanceof Error ? err.message : JSON.stringify(err, null, 2);
 
@@ -299,7 +309,18 @@ export default function Preview({
     // any user-defined tree-sitter grammars under `_quarto/grammars/*`.
     // The discovery step is pure + cache-backed so this is ~free when
     // grammars haven't changed since the last render.
-    const result = await doRender(documentPath, projectFilePaths, captureBytes);
+    let result: RenderResult;
+    try {
+      result = await doRender(documentPath, projectFilePaths, captureBytes);
+    } catch (err) {
+      // A render superseded while queued (bd-r8iqmg2f) reports via a
+      // tagged rejection; the superseding render owns the state machine,
+      // so drop silently.
+      if (err instanceof Error && err.name === 'RenderSupersededError') {
+        return;
+      }
+      throw err;
+    }
     if (qmdContent !== lastContentRef.current) return;
 
     // Update diagnostics
@@ -365,6 +386,7 @@ export default function Preview({
   // effect without us doing any change detection ourselves. The
   // 20ms debounce inside `updatePreview` absorbs burst edits.
   useEffect(() => {
+    const fxT0 = perfNow();
     const filePath = currentFile?.path;
 
     // PreviewRouter filters non-QMD files, so filePath should always be valid here
@@ -375,6 +397,7 @@ export default function Preview({
     // Pass document path as-is from Automerge (e.g., "index.qmd" or "docs/index.qmd").
     // The WASM layer will use VFS path normalization to resolve relative paths correctly.
     updatePreview(content, filePath);
+    perfSegment('effect.preview-rerender', fxT0);
   }, [content, fileContents, updatePreview, currentFile?.path]);
 
   // Reset preview state when file changes

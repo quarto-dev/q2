@@ -1,7 +1,8 @@
 {
-  "asset_name": "pandoc-3.11.wasm.zip",
-  "upstream_zip_sha256": "bd856c19094f5333ee92f239dd93d288a05429f1d957efef1c37e7bb97ac14bd",
-  "wasm_sha256": "44829227ac8f74fb57387d12ac7e347e89fa851510e089263d27f5af2e266332",
+  "version": "3.13",
+  "asset_name": "pandoc-3.13-wasm.zip",
+  "upstream_zip_sha256": "234d2020a7f3a9aab387bd35df3c17ca2ba0078a82490e2b3ede890d648d64fe",
+  "wasm_sha256": "6f4d43505a545fbfbe3ace4cd1204a7a5d5aea4a7a93c22f09056c0a9381bb4a",
   "share_root": "/__q2_share__",
   "limits": {
     "image_bytes": 26214400,

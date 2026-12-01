@@ -23,6 +23,121 @@ WASM rebuild is needed for a changelog-only edit.
 
 -->
 
+### 2026-11-24
+
+- [`d1ef77b2e`](https://github.com/quarto-dev/q2/commits/d1ef77b2e): The preview now renders code folding (`code-fold`, `code-summary`), line numbers (`code-line-numbers`, `.number-lines`) and code annotations; clicking an annotation number highlights its lines
+
+### 2026-11-17
+
+- [`e3a801cac`](https://github.com/quarto-dev/q2/commits/e3a801cac): Projects whose `_quarto.yml` does not declare `quarto-required: "^2"` now show a warning (Q-5-53), since such projects are presumed to be Quarto 1 projects; new projects declare it
+- [`74930907d`](https://github.com/quarto-dev/q2/commits/74930907d): Comments in user-supplied tree-sitter grammars whose query also tags them for spell checking (`@spell`) are now colored as comments in the preview
+- [`0093f3443`](https://github.com/quarto-dev/q2/commits/0093f3443): PowerShell code blocks (`powershell`, `ps1`) are now syntax-highlighted
+- [`2773a34b3`](https://github.com/quarto-dev/q2/commits/2773a34b3): INI, TOML (also `conf`), XML and Dockerfile code blocks are now syntax-highlighted
+
+### 2026-11-16
+
+- [`17792be75`](https://github.com/quarto-dev/q2/commits/17792be75): In preview comments, Shift+Enter now starts a new line in a comment (Enter still adds it), and pasting text with blank lines into a comment no longer breaks the document
+- [`087d309a6`](https://github.com/quarto-dev/q2/commits/087d309a6): Math in the sandboxed preview now renders with KaTeX 0.19.1, matching the version used by `q2 render`
+
+### 2026-11-13
+
+- [`05b9c3bd1`](https://github.com/quarto-dev/q2/commits/05b9c3bd1): Typing with the authors overlay on no longer slows down as the document grows
+- [`5a8f1d60d`](https://github.com/quarto-dev/q2/commits/5a8f1d60d): Authors overlay now follows every edit immediately, so it no longer shows the wrong author while people are typing, and on a local branch it shows the branch's own authorship
+- [`d7aaeb3d3`](https://github.com/quarto-dev/q2/commits/d7aaeb3d3): Authors overlay in replay now shows who wrote each word at that point in history, instead of the final document's authorship laid over earlier text
+
+### 2026-11-12
+
+- [`2ec078671`](https://github.com/quarto-dev/q2/commits/2ec078671): Task-list items in the preview now show their checkbox in place of the bullet (also in lists that mix tasks and plain items), and an empty `- [ ] ` item shows its checkbox as soon as you type it.
+
+### 2026-11-10
+
+- [`f2b971353`](https://github.com/quarto-dev/q2/commits/f2b971353): Collaborator display names now accept full Connect first/last-name combinations (up to 513 Unicode code points) and remain readable in presence, version history, tooltips, and attribution on narrow screens.
+- [`525fbe559`](https://github.com/quarto-dev/q2/commits/525fbe559): The Authors overlay and Word/PowerPoint downloads now load authorship for a typed document history several times faster (about 9.4 s to 1.6 s for 2,000 keystrokes in a 20,000-character document) and no longer freeze the editor while doing so, without changing attribution output.
+- [`6386eb73a`](https://github.com/quarto-dev/q2/commits/6386eb73a): The Authors overlay and Word/PowerPoint downloads now avoid redundant document-history traversal and decoding, reducing measured attribution work by 3–10% for cold builds and 14–45% for incremental updates without changing attribution output.
+- [`abdedc336`](https://github.com/quarto-dev/q2/commits/abdedc336): The Authors overlay and Word/PowerPoint downloads now retain the correct authorship when you type while a long document history is still loading, instead of pairing the new text with stale attribution.
+- [`11af5236b`](https://github.com/quarto-dev/q2/commits/11af5236b): Semantic syntax highlighting now waits for a 300 ms pause while typing and reuses identical results, reducing measured tokenization work during edit bursts by 47–65% without delaying immediate base highlighting.
+- [`c7bc73610`](https://github.com/quarto-dev/q2/commits/c7bc73610): Previews with editing off and comments hidden now skip an unused source-AST parse and serialization, cutting render time and response size by about half in the measurement fixture; enabling editing or showing comments still captures the baseline needed for edits, and comments are read-only until that baseline arrives.
+
+### 2026-11-09
+
+- [`01b51b131`](https://github.com/quarto-dev/q2/commits/01b51b131): Upgrade pandoc to 3.13 for "Download as" and document import; imported Word tables keep each column's alignment again, imported RTF no longer drops the letter after a non-ASCII character, and in Word output a list item with several paragraphs stays a single list.
+- [`3010beb04`](https://github.com/quarto-dev/q2/commits/3010beb04): Multi-file project previews are about 20% faster in the measurement fixture because rendering no longer parses and serializes a source AST that it immediately discarded; preview output and editing/comment data are unchanged.
+- [`641acc274`](https://github.com/quarto-dev/q2/commits/641acc274): Typing in the editor no longer pays a full document parse just to decide which preview to show — the format check is now a sub-millisecond resolver call, cutting the per-keystroke cost of a live editing session by about a fifth. While a `q2-*` format name is being typed (say `q2-slides`), the pane now says immediately that the partial name can't be shown instead of holding the previous preview, matching what typing `docx` or `revealjs` already did.
+
+### 2026-11-03
+
+- [`9e9f81418`](https://github.com/quarto-dev/q2/commits/9e9f81418): The PDF preview no longer shows a spurious "The PDF viewer drew nothing within 30 s" error over a correctly updated PDF after a quick edit during a slow compile: a compiled PDF that a newer one replaced before it reached the screen is now dropped quietly instead of timing out later.
+
+### 2026-11-02
+
+- [`58f7f99f8`](https://github.com/quarto-dev/q2/commits/58f7f99f8): The preview can now show code output from a Jupyter run recorded by q2 (including Jupyter inline expressions such as `{python} 1+1`), alongside the previous capture format
+
+### 2026-10-30
+
+- [`8acbc6d63`](https://github.com/quarto-dev/q2/commits/8acbc6d63): Comments can now be added and resolved with the Edit toggle off. Pressing Enter used to discard the comment silently.
+- [`56494f69c`](https://github.com/quarto-dev/q2/commits/56494f69c): The "Copy share link" command in the Files tab's context menu now copies a link other people can open, pointing at the clicked file, instead of a URL that only works in your own browser.
+
+### 2026-10-29
+
+- [`f4768a2a9`](https://github.com/quarto-dev/q2/commits/f4768a2a9): Typing bursts no longer run one full preview render per keystroke — queued renders now coalesce latest-wins, so a fast typing burst renders at most twice (the in-flight render plus the latest), cutting burst render work about 80% in measurements.
+- [`d3b294042`](https://github.com/quarto-dev/q2/commits/d3b294042): Added opt-in performance gauges to the preview render path (renders, envelope parsing, VFS writes, semantic tokens), enabled with QUARTO_PERF_STATS=1, localStorage quartoPerfStats=1, or a perf=1 URL parameter and dumped with window.quartoPerfDump() — the measurement baseline for upcoming typing-latency work.
+
+### 2026-10-27
+
+- [`6a4a0d214`](https://github.com/quarto-dev/q2/commits/6a4a0d214): Fixed the "Connection lost - working offline" banner never clearing after the connection is restored, and the share dialog once again selects the link text shortly after it opens (the select-all had silently stopped firing).
+- [`f25064aa0`](https://github.com/quarto-dev/q2/commits/f25064aa0): The version history drawer labels steps with no recorded author "anonymous" and steps with no recorded timestamp "unknown", instead of rendering a bare `0`.
+
+### 2026-10-26
+
+- [`be6300e0f`](https://github.com/quarto-dev/q2/commits/be6300e0f): The `q2-sandboxed-preview` iframe now loads from `https://quarto-dev.github.io/q2-sandbox/` instead of `https://quarto-dev.github.io/q2/`, which will host the Quarto 2 documentation.
+
+### 2026-10-23
+
+- [`ed9fbe476`](https://github.com/quarto-dev/q2/commits/ed9fbe476): The replay drawer is redesigned: it's now called "Version history", the history waveform follows the theme with the unreplayed portion faded and a clear playhead, transport buttons are proper icons with keyboard shortcuts in their tooltips, and restoring an older state is a prominent "Restore this version" button.
+
+### 2026-10-22
+
+- [`10c2aaf81`](https://github.com/quarto-dev/q2/commits/10c2aaf81): A navbar logo, favicon or logo link bundled with an extension's custom project type now loads on every page, including pages in subdirectories, and navbar links set by the extension point at the project's pages instead of into the extension's folder.
+- [`2270d690e`](https://github.com/quarto-dev/q2/commits/2270d690e): The preview now shows the same "Skip to main content" link as rendered pages, and following it (or any in-page link to a focusable target) moves keyboard focus there.
+- [`0dd67e3e0`](https://github.com/quarto-dev/q2/commits/0dd67e3e0): Websites can list draft pages by path or glob pattern with `drafts` (or `website: drafts`), as an alternative to `draft: true` in each page.
+- [`c1c7b49b2`](https://github.com/quarto-dev/q2/commits/c1c7b49b2): Rendered websites no longer link to draft pages: drafts are dropped from the navbar, sidebar, page footer, listings, feeds and the sitemap, and links to them in page text keep their words but lose the link. Set `draft-mode: visible` to keep them linked; previews still show everything.
+- [`79f9ef3af`](https://github.com/quarto-dev/q2/commits/79f9ef3af): Rendered websites now publish draft pages as blank, unindexed pages by default, matching Quarto 1's `draft-mode: gone`; use `draft-mode: unlinked` to render them with the "Draft" banner instead. `draft-mode` can be set per directory or per page, and previews always show drafts in full.
+
+### 2026-10-21
+
+- [`a43fb04b1`](https://github.com/quarto-dev/q2/commits/a43fb04b1): The placeholder shortcode no longer calls the retired svg2png.deno.dev service. It uses SVG for HTML and Typst, and a PNG drawn locally with typst for LaTeX and Word output; where typst is unavailable, as in the browser, a PNG placeholder now reports a clear error instead of failing obscurely.
+- [`f4c4ec189`](https://github.com/quarto-dev/q2/commits/f4c4ec189): A figure whose caption is also its image's alt text is announced once by screen readers: the caption is hidden from assistive technology and the image keeps its alt text.
+- [`9a141cf61`](https://github.com/quarto-dev/q2/commits/9a141cf61): Rendered HTML pages start with a "Skip to main content" link, hidden until a keyboard user tabs to it, that jumps past the navbar and sidebar to the page content; the link text follows the document language.
+- [`08a1d37da`](https://github.com/quarto-dev/q2/commits/08a1d37da): An image's `fig-alt` now becomes its alt text in the preview and in every rendered format (HTML, slides, Word, Typst), instead of being dropped.
+- [`b7126df57`](https://github.com/quarto-dev/q2/commits/b7126df57): Sync the Quarto 1 filters, Typst templates, translations and knitr scripts with Quarto 1.11.6: Typst documents can show lists of figures and tables, inline images with alt text keep their pixel sizes, Azerbaijani is available, and keyboard focus rings return on toolbar buttons.
+- [`57087e9bd`](https://github.com/quarto-dev/q2/commits/57087e9bd): Upgrade pandoc to 3.12.1 for "Download as" and document import; Word output now styles the paragraph after a figure, table or callout as "First Paragraph", and importing Word documents with nested comments pairs each comment with its own text again.
+- [`f89adae50`](https://github.com/quarto-dev/q2/commits/f89adae50): Upgrade mermaid to 12.2.0; diagrams without an explicit layout now use the ELK layout and mermaid's new default look.
+- [`8e2bc84aa`](https://github.com/quarto-dev/q2/commits/8e2bc84aa): Upgrade KaTeX to 0.19.0 in the preview and in rendered pages.
+- [`b0bd4e353`](https://github.com/quarto-dev/q2/commits/b0bd4e353): Upgrade the PDF preview viewer to pdf.js 6.4.299.
+- [`a3b6b4f79`](https://github.com/quarto-dev/q2/commits/a3b6b4f79): Upgrade reveal.js to 6.0.2 for presentation preview and rendering.
+- [`6e3157e01`](https://github.com/quarto-dev/q2/commits/6e3157e01): Widen the WebKit timeout for the PDF preview status indicator in the pandoc-pdf-viewer harness spec, fixing a CI flake (bd-ynqwyyi7).
+
+### 2026-10-20
+
+- [`2b566a68e`](https://github.com/quarto-dev/q2/commits/2b566a68e): Screen readers now see a single PDF preview frame while a typst document recompiles, instead of the visible one plus the one still loading underneath.
+- [`4540c20c2`](https://github.com/quarto-dev/q2/commits/4540c20c2): Upgrade KaTeX to 0.18.9, which keeps trailing rows in `align` environments.
+
+### 2026-10-15
+
+- [`9ee269ea0`](https://github.com/quarto-dev/q2/commits/9ee269ea0): The "Link another browser" dialog now says what it actually shares — its warning reads "access and edit every project in your project list" instead of the single-project wording, since the link carries the whole project list.
+- [`fb4daf6b7`](https://github.com/quarto-dev/q2/commits/fb4daf6b7): Remove the stale "collections UI exploration" label shown next to the build hash in the projects home footer.
+
+### 2026-10-16
+
+- [`c25ecaf92`](https://github.com/quarto-dev/q2/commits/c25ecaf92): Preview no longer freezes in Firefox after you leave old editor tabs open; stale tabs used to block the live-update connection of the tab you were using.
+- [`e0de5295b`](https://github.com/quarto-dev/q2/commits/e0de5295b): A document now renders to the same format in the live preview, the static preview and `q2 render`, following your project's `_quarto.yml` and any `--to`, `-M` or `--profile` you pass.
+- [`f03100fa1`](https://github.com/quarto-dev/q2/commits/f03100fa1): `q2 preview --ui editor` shows a `format: typst` document as a PDF in the preview pane and re-renders it as you edit.
+- [`286bb6a8c`](https://github.com/quarto-dev/q2/commits/286bb6a8c): In `q2 preview --ui editor`, Download as offers odt, Typst source and PDF alongside docx, pptx and EPUB. Pages in a book can download the whole book or just that chapter, with a notice (`Q-5-48`) if the page isn't part of the book. The Import button now works too, reading docx, odt, rtf, epub and pptx files with your installed pandoc.
+
+### 2026-10-07
+
+- [`75eb053bc`](https://github.com/quarto-dev/q2/commits/75eb053bc): Share links produced by the Quarto Hub MCP server (for example by create_project) now always carry the sync server, file, and project name the app requires, so opening one shows the invite page instead of the "This share link is incomplete" error.
+
 ### 2026-10-06
 
 - [`b151baf25`](https://github.com/quarto-dev/q2/commits/b151baf25): In the rich-text editor, the highlight, delete and insert buttons are disabled until text is selected; selecting exactly a marked stretch enables only its own button, and pressing it removes the mark.

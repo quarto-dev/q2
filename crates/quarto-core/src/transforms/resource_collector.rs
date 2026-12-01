@@ -80,6 +80,19 @@ impl AstTransform for ResourceCollectorTransform {
     }
 
     async fn transform(&self, ast: &mut Pandoc, ctx: &mut RenderContext) -> Result<()> {
+        // typst rendered somewhere other than its in-place location
+        // compiles the `.typ` where it is written and resolves its images
+        // in place, with hrefs relative to that directory
+        // (`source_mirroring_resolver`): there is no output-tree copy to
+        // make, and the `input_dir.join(href)` model below would look for
+        // the source in the wrong place (spurious `Q-5-6`).
+        if ctx.format.identifier == crate::format::FormatIdentifier::Typst
+            && !ctx
+                .project
+                .output_in_place(&ctx.document.input, &ctx.output_path())
+        {
+            return Ok(());
+        }
         let input_dir = ctx.document.input.parent().unwrap_or(Path::new("."));
 
         // Without a resolver, we have no destination to compute.
@@ -113,6 +126,20 @@ impl AstTransform for ResourceCollectorTransform {
         );
         for block in &ast.blocks {
             collector.visit_block(block);
+        }
+        // GH #1011: `typst compile` reads the `bibliography`/`csl` files
+        // itself, relative to the `.typ` in the output directory. Beside
+        // the source they are already there.
+        if ctx.format.identifier == crate::format::FormatIdentifier::Typst
+            && quarto_util::normalize_lexically(&page_dir)
+                != quarto_util::normalize_lexically(input_dir)
+        {
+            let path_ctx = crate::config_paths::PathCtx::for_document(
+                ctx.source_context,
+                &ctx.project.dir,
+                &ctx.document.input,
+            );
+            collector.collect_typst_compile_files(&ast.meta, &path_ctx);
         }
 
         let count = collector.copies.len();
@@ -214,6 +241,9 @@ impl<'a> ResourceVisitor<'a> {
                 }
             }
             Block::Div(d) => {
+                if d.attr.1.iter().any(|c| c == "section") {
+                    self.collect_section_backgrounds(&d.attr.2, &d.source_info);
+                }
                 for block in &d.content {
                     self.visit_block(block);
                 }
@@ -425,6 +455,81 @@ impl<'a> ResourceVisitor<'a> {
         }
     }
 
+    /// Collect a `<section>`'s background media: reveal.js slide
+    /// backgrounds (`{background-image=...}` on a slide heading lands on
+    /// its section Div and is written as `data-background-image`).
+    /// Quarto 1 treats the same two section attributes as file resources
+    /// (`kHtmlResourceTags` in `core/html.ts`). A background video may
+    /// list several comma-separated sources (reveal.js splits on `,`).
+    fn collect_section_backgrounds(
+        &mut self,
+        attrs: &hashlink::LinkedHashMap<String, String>,
+        origin: &quarto_source_map::SourceInfo,
+    ) {
+        for (key, value) in attrs {
+            match key.strip_prefix("data-").unwrap_or(key) {
+                "background-image" => self.collect_resource(value.trim(), origin.clone()),
+                "background-video" => {
+                    for source in value.split(',') {
+                        let source = source.trim();
+                        if !source.is_empty() {
+                            self.collect_resource(source, origin.clone());
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Queue copies of the metadata files `typst compile` reads
+    /// (`biblio.typ`'s `#bibliography(...)` and `style:`), so each
+    /// relative path, as the `.typ` spells it, resolves in the output
+    /// tree. A leading `/` is project-root-relative for typst (`--root`
+    /// is the project directory), so those and absolute paths already
+    /// resolve; a destination outside the output root is skipped rather
+    /// than written into the source tree.
+    fn collect_typst_compile_files(
+        &mut self,
+        meta: &quarto_pandoc_types::ConfigValue,
+        path_ctx: &crate::config_paths::PathCtx<'_>,
+    ) {
+        for key in ["bibliography", "csl"] {
+            let Some(value) = meta.get(key) else {
+                continue;
+            };
+            let entries: Vec<_> = match value.as_array() {
+                Some(items) => items.iter().collect(),
+                None => vec![value],
+            };
+            for entry in entries {
+                let Some(written) = entry.as_plain_text() else {
+                    continue;
+                };
+                // lint:allow(config-path-base) — the source side is resolved below; here the string is classified as the `.typ` spells it
+                let rooted = quarto_util::is_rooted(Path::new(&written));
+                if written.is_empty() || quarto_util::is_external_url(&written) || rooted {
+                    continue;
+                }
+                let Some(src) = crate::config_paths::resolve_config_path(entry, path_ctx)
+                    .and_then(|r| r.file())
+                else {
+                    continue;
+                };
+                // lint:allow(config-path-base) — destination side: typst resolves the string as written against the `.typ`'s directory, the output page dir
+                let dest = quarto_util::normalize_lexically(&self.output_dir.join(&written));
+                if !dest.starts_with(self.root_output_dir) || !self.seen_urls.insert(written) {
+                    continue;
+                }
+                self.copies.push(crate::render::ResourceCopyIntent {
+                    src,
+                    dest,
+                    origin: entry.source_info.clone(),
+                });
+            }
+        }
+    }
+
     fn collect_resource(&mut self, url: &str, origin: quarto_source_map::SourceInfo) {
         // Skip external URLs and inlined data URIs — nothing on
         // disk to copy.
@@ -450,6 +555,13 @@ impl<'a> ResourceVisitor<'a> {
         // this arm keeps the collector correct on its own, and gives
         // `collect_referenced_asset_urls` — whose anchors are empty —
         // the doc-dir-relative form the preview asset sync needs.)
+        //
+        // The URL is percent-decoded first: `![](<my file.png>)` reaches the
+        // AST as `my%20file.png` (Pandoc's escapeURI, bd-angle-link-dest-
+        // qkqkegqo), as does a hand-written `my%20file.png`, but the file on
+        // disk is `my file.png`. Same decoding as `link_resource_discovery`.
+        let decoded = percent_encoding::percent_decode_str(url).decode_utf8_lossy();
+        let url: &str = &decoded;
         let (src, dest) = if let Some(stripped) = url.strip_prefix('/') {
             if stripped.is_empty() {
                 return;
@@ -558,14 +670,14 @@ mod tests {
 
     /// Build an `Image` inline with the given target URL.
     fn image(url: &str) -> Inline {
-        Inline::Image(Image {
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+        Inline::Image(Box::new(Image {
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             content: vec![],
             target: (url.to_string(), String::new()),
             source_info: dummy_source_info(),
             attr_source: AttrSourceInfo::empty(),
             target_source: TargetSourceInfo::empty(),
-        })
+        }))
     }
 
     fn para(inlines: Vec<Inline>) -> Block {
@@ -617,6 +729,76 @@ mod tests {
         );
     }
 
+    fn div(classes: &[&str], attrs: &[(&str, &str)]) -> Block {
+        let mut kv = hashlink::LinkedHashMap::new();
+        for (k, v) in attrs {
+            kv.insert((*k).to_string(), (*v).to_string());
+        }
+        Block::Div(Box::new(quarto_pandoc_types::block::Div {
+            attr: (
+                String::new(),
+                classes.iter().map(|c| (*c).to_string()).collect(),
+                kv,
+            )
+                .into(),
+            content: vec![],
+            source_info: dummy_source_info(),
+            attr_source: AttrSourceInfo::empty(),
+        }))
+    }
+
+    /// reveal.js slide backgrounds live on the slide's section Div; both
+    /// spellings (`background-image` as authored, `data-background-image`
+    /// written out) are resources, and a video lists `,`-separated sources.
+    #[test]
+    fn section_background_media_are_collected() {
+        let blocks = vec![
+            div(
+                &["section"],
+                &[
+                    ("background-image", "img/bg.png"),
+                    ("background-color", "red"),
+                ],
+            ),
+            div(
+                &["section"],
+                &[("data-background-video", "media/a.mp4, media/a.webm")],
+            ),
+            div(
+                &["section"],
+                &[("background-image", "https://example.com/remote.png")],
+            ),
+            // Not a section: a plain Div attribute is not a resource.
+            div(&["note"], &[("background-image", "img/other.png")]),
+        ];
+        assert_eq!(
+            collect_referenced_asset_urls(&blocks),
+            vec![
+                "img/bg.png".to_string(),
+                "media/a.mp4".to_string(),
+                "media/a.webm".to_string(),
+            ]
+        );
+    }
+
+    /// Image URLs are percent-encoded in the AST (`![](<my file.png>)`
+    /// becomes `my%20file.png`, matching Pandoc), but the copy source must
+    /// be the on-disk name (bd-angle-link-dest-qkqkegqo).
+    #[test]
+    fn percent_encoded_image_urls_resolve_to_decoded_paths() {
+        let blocks = vec![para(vec![
+            image("figs/sales%20chart.png"),
+            image("/root%20dir/a%2Bb.png"),
+        ])];
+        assert_eq!(
+            collect_referenced_asset_urls(&blocks),
+            vec![
+                "figs/sales chart.png".to_string(),
+                "root dir/a+b.png".to_string(),
+            ]
+        );
+    }
+
     /// R5 (bd-cfl67): the collector pushes a `(src, dest)` pair
     /// into `ctx.resource_copies`, where `src` is the source-tree
     /// path the qmd points at and `dest` is the matching position
@@ -628,8 +810,8 @@ mod tests {
         let mut ast = Pandoc {
             meta: quarto_pandoc_types::ConfigValue::default(),
             blocks: vec![Block::Paragraph(Paragraph {
-                content: vec![Inline::Image(Image {
-                    attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+                content: vec![Inline::Image(Box::new(Image {
+                    attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                     content: vec![Inline::Str(Str {
                         text: "alt text".to_string(),
                         source_info: dummy_source_info(),
@@ -638,7 +820,7 @@ mod tests {
                     source_info: dummy_source_info(),
                     attr_source: AttrSourceInfo::empty(),
                     target_source: TargetSourceInfo::empty(),
-                })],
+                }))],
                 source_info: dummy_source_info(),
             })],
         };
@@ -675,14 +857,14 @@ mod tests {
     #[tokio::test]
     async fn test_dedupes_repeated_urls() {
         let image = |url: &str| {
-            Inline::Image(Image {
-                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+            Inline::Image(Box::new(Image {
+                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                 content: vec![],
                 target: (url.to_string(), String::new()),
                 source_info: dummy_source_info(),
                 attr_source: AttrSourceInfo::empty(),
                 target_source: TargetSourceInfo::empty(),
-            })
+            }))
         };
 
         let mut ast = Pandoc {
@@ -759,14 +941,14 @@ mod tests {
         let mut ast = Pandoc {
             meta: quarto_pandoc_types::ConfigValue::default(),
             blocks: vec![Block::Paragraph(Paragraph {
-                content: vec![Inline::Image(Image {
-                    attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+                content: vec![Inline::Image(Box::new(Image {
+                    attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                     content: vec![],
                     target: ("https://example.com/image.png".to_string(), String::new()),
                     source_info: dummy_source_info(),
                     attr_source: AttrSourceInfo::empty(),
                     target_source: TargetSourceInfo::empty(),
-                })],
+                }))],
                 source_info: dummy_source_info(),
             })],
         };
@@ -790,14 +972,14 @@ mod tests {
         let mut ast = Pandoc {
             meta: quarto_pandoc_types::ConfigValue::default(),
             blocks: vec![Block::Paragraph(Paragraph {
-                content: vec![Inline::Image(Image {
-                    attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+                content: vec![Inline::Image(Box::new(Image {
+                    attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                     content: vec![],
                     target: ("data:image/png;base64,abc123".to_string(), String::new()),
                     source_info: dummy_source_info(),
                     attr_source: AttrSourceInfo::empty(),
                     target_source: TargetSourceInfo::empty(),
-                })],
+                }))],
                 source_info: dummy_source_info(),
             })],
         };

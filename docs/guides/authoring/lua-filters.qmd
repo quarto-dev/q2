@@ -167,13 +167,97 @@ Quarto deliberately diverges from Pandoc in a few places, in favor of
 its richer configuration model:
 
 - **Numbers stay numbers.** `count: 3` reads as the Lua number `3`
-  (Pandoc renders it as the string `'3'`).
+  (Pandoc renders it as the string `'3'`). In return, a number or boolean
+  is accepted wherever an Inline is expected and reads as `tostring`
+  would print it: `pandoc.Strong(meta.count)` works, where Pandoc would
+  reject `pandoc.Strong(3)`. Block positions stay strict.
 - **Null reads as `nil`.** A key with an explicit YAML `~` looks absent
   from Lua; deleting a metadata key is `meta.key = nil`, and writing an
   explicit null is `quarto.config.null()`.
 - Values Quarto tracks specially — `!path`, `!glob`, `!expr` tagged
   strings — appear as small typed values with a `.value` string
   property, and survive a filter round-trip losslessly.
+- **Path-shaped keys are project-root-relative.** Keys Quarto knows hold
+  file paths (`css`, `theme`, `include-in-header` and the other include
+  slots, `bibliography`, `csl`, `reference-doc`, `template`, the `epub-*`
+  files, a component's `src`) reach filters as `!path` values whose
+  `.value` is the path relative to the project root (or absolute, for a
+  file outside the project), whatever file declared it and whatever
+  directory the current document is in. Quarto 1 handed filters the
+  path relative to the input document instead, so a filter ported from
+  Quarto 1 that opens such a file should build the absolute path with
+  `quarto.project.directory` (see [Where the filter is running](#where-the-filter-is-running))
+  rather than the document's directory.
+
+Besides the `meta` argument of a `Meta` or `Pandoc` handler, every filter
+can read the document metadata directly through `quarto.metadata.get("a.b")`
+and the `meta` global, in the same shapes. The [lmd page](lmd.qmd#reaching-for-metadata)
+describes both.
+
+## Publishing extra files: `meta.resources` {#publishing-extra-files}
+
+A document's `resources` list names files to copy into the output
+directory with it. A filter can add to that list in two ways, and
+both publish the file:
+
+``` lua
+function Meta(meta)
+  quarto.doc.add_resource("data/extra.csv")  -- relative to this filter
+
+  local r = meta.resources or pandoc.List()  -- or edit the list itself
+  r:insert("data/more.csv")                  -- relative to the document
+  meta.resources = r
+  return meta
+end
+```
+
+The two differ in what a relative path is relative to.
+`quarto.doc.add_resource` resolves it against the filter's own directory,
+as Quarto 1 does, so an extension can publish a file it ships. Entries of
+`meta.resources` are relative to the document, like the `resources:` key
+in YAML. Either way, the file is copied to the same path in the output
+directory that it has in the project.
+
+Removing an entry works only for entries Quarto added itself. Quarto
+puts every local file that a markdown link points at into
+`meta.resources`
+([Linked files are copied](../projects/paths.qmd#linked-files-are-copied)),
+and a filter can drop any of those. Entries the author declared under
+`resources:` in YAML are always published, even if a filter removes
+them, so a filter that rebuilds `meta` carelessly cannot unpublish
+them.
+
+Quarto adds the linked files *after* pre filters run, so only a
+**post** filter (`at: post-quarto` or later) sees them and can remove
+them:
+
+``` {.yaml filename="page.qmd"}
+filters:
+  - at: post-quarto
+    path: keep-big-files-out.lua
+```
+
+``` {.lua filename="keep-big-files-out.lua"}
+function Meta(meta)
+  local kept = pandoc.List()
+  for _, r in ipairs(meta.resources or {}) do
+    -- YAML entries arrive as Inlines, Quarto's as strings
+    if not pandoc.utils.stringify(r):match("%.zip$") then
+      kept:insert(r)
+    end
+  end
+  meta.resources = kept
+  return meta
+end
+```
+
+A pre filter can instead turn link discovery off for the whole
+document with `meta["resource-discovery"] = false`.
+
+For Word, PowerPoint and Typst output, post filters run inside Pandoc,
+after Quarto has already collected the document's resources, so they
+cannot remove entries. Use `resource-discovery: false` (in YAML, or
+from a pre filter) for those formats.
 
 ## Constructing configuration values: `quarto.config`
 
@@ -223,6 +307,82 @@ an equation unnumbered. The attribute exists only once cross-references
 have been resolved, so list the filter *after* the `quarto` entry in
 `filters:`; a filter listed before it runs too early to see the number.
 
+## Image sizes in HTML output
+
+The HTML `width` and `height` attributes accept only a whole number of
+pixels. For HTML formats (`html`, `revealjs` and `dashboard`), Quarto
+therefore rewrites an image's sizes before your post filters run:
+
+- A plain number or a `px` value stays an attribute, rounded down to
+  a whole number: `{width=750px}` becomes `width="750"`.
+- Any other value moves into the image's `style` attribute exactly as
+  written, after any `style` you gave the image: `{width=60%}` becomes
+  `style="width:60%"`, and `{height=3in}` becomes `style="height:3in"`.
+
+A filter listed *before* the `quarto` entry in `filters:` sees the sizes
+as the author wrote them. A filter listed *after* it sees the rewritten
+form, so `el.attributes.width` is `nil` for a percentage and `"750"` for
+`750px`. In that position, read and change the size through
+`el.attributes.style` instead. A post filter that sets `width` itself
+gets exactly the value it sets.
+
+This differs from Quarto 1. There, Pandoc did the same rewriting when it
+wrote the HTML, after every filter had run, so post filters still saw
+`width="60%"`. Other formats are unaffected.
+
+## Parsing strings: `pandoc.read`
+
+`pandoc.read(text, format)` parses a string into a document, so a filter or
+an `{lmd}` cell can turn text into nodes. Three formats are available, and
+`pandoc.readers` lists them:
+
+- `"markdown"` (the default, also spelled `"qmd"`) reads Quarto Markdown,
+  exactly as a document body is read.
+- `"commonmark"` reads plain CommonMark.
+- `"json"` reads a document in Pandoc's JSON format.
+
+Quarto Markdown is strict on purpose: braces are reserved for attributes,
+`$` starts math, a bare `[...]` is a span, and quotes must balance. That
+suits text written as a document, and it is wrong for text that never was:
+descriptions from a JSON schema, a database or a CMS. Such prose may contain
+`{env:VAR}`, `$HOME` or `["a", "b"]`, which the `"markdown"` reader rejects
+or rewrites. Read that kind of text with `"commonmark"`:
+
+``` lua
+local blocks = pandoc.read(entry.description, "commonmark").blocks
+```
+
+CommonMark has emphasis, links, code and lists, but no attributes, divs,
+math or tables. Raw HTML in the text becomes raw `html` nodes, as in pandoc.
+
+Format extensions (`"commonmark+smart"`) are accepted and ignored, for
+every format.
+
+Warnings about the text point into the string itself, labelled with the
+line of the call, for example `doc.qmd[pandoc.read, line 14]`. This covers
+the reader's own warnings and warnings a later step raises about the nodes
+you returned.
+
+## Tables, definition lists and figures built from Lua
+
+Quarto's markdown has shorthand for three structures: a `::: {.list-table}`
+div becomes a table, a `::: {.definition-list}` div becomes a definition list,
+and a paragraph holding nothing but an image with alt text becomes a figure.
+The reader rewrites those shapes as it parses, so by the time a filter runs,
+the document holds `Table`, `DefinitionList` and `Figure` nodes, never the
+shorthand.
+
+The same rewrite is applied to markdown and JSON that `pandoc.read` returns,
+and to what an `{lmd}` cell returns, so a cell that builds
+`pandoc.Div({ rows }, pandoc.Attr("", {"list-table"}))` from nodes gets the
+same `Table` the markdown would have. A list-table div with the wrong shape is
+reported as `Q-2-35`, pointing at the cell that built it.
+
+It is **not** applied to what a filter function returns. A filter that wants a
+table returns a `pandoc.Table` (or the result of `pandoc.read`); a
+`.list-table` div returned from a `Div` handler stays a div, as it does in
+pandoc and in Quarto 1.
+
 ## Attaching scripts and stylesheets: `quarto.doc.add_html_dependency`
 
 A filter that needs JavaScript or CSS in the rendered page registers an
@@ -243,9 +403,16 @@ end
 
 Paths are resolved relative to the filter's own directory, so an extension
 can ship its assets alongside its `.lua` file and reference them by bare
-name. An entry may also be written as a table with a `path` field —
-`{ path = 'src/zoom.js' }` — which is equivalent to the bare string. The
-copied file always keeps the base name of its path.
+name. Files keep their layout relative to that directory when they are
+copied: `css/zoom.css` is copied to `css/zoom.css` inside the dependency's
+folder. A stylesheet's relative references, such as
+`url(../fonts/zoom.woff2)`, therefore keep pointing at the right place.
+
+An entry may also be written as a table with a `path` field —
+`{ path = 'src/zoom.js' }` — which is equivalent to the bare string. Add
+a `name` to choose where the file is copied, relative to the dependency's
+folder: `{ path = 'src/zoom.js', name = 'zoom.min.js' }`. The `name` must
+stay inside that folder, so it cannot be absolute or contain `..`.
 
 Dependencies are **deduplicated by name**, so it is safe — and intended — to
 call `add_html_dependency` unconditionally from a handler that runs many
@@ -276,10 +443,174 @@ expect to update. Within a single document the first registration still
 wins, so registering one name at two different versions reports a warning —
 a page cannot sensibly load two copies of the same library.
 
+### Resources
+
+`resources` lists files to copy into the dependency's folder without
+loading them, such as a font or a data file that a script fetches. Entries
+take the same forms as `scripts` and `stylesheets`, and follow the same
+layout rules:
+
+``` lua
+quarto.doc.add_html_dependency({
+  name = 'player',
+  version = '1.0.0',
+  scripts = { 'player.js' },
+  resources = { 'data/tracks.json' },
+})
+```
+
+The file lands next to `player.js`, so the script can find it from its own
+URL, for example with
+`new URL('data/tracks.json', document.currentScript.src)`. A relative
+`fetch('data/tracks.json')` would resolve against the page instead.
+
+### Files a stylesheet refers to
+
+You do not need to list the fonts and images your stylesheets use. Quarto
+reads each stylesheet of a dependency, and the stylesheets it imports with
+`@import`, and copies every local file they refer to with `url(...)` next
+to the copied stylesheet, at the same relative path. The stylesheet itself
+is copied unchanged.
+
+A reference to a file that does not exist, or that lies outside the folder
+of the filter registering the dependency, cannot work after copying, so
+Quarto warns about it with [`Q-11-8`](../../errors/lua/Q-11-8.qmd). The
+files listed in one `@font-face` rule's `src` are alternatives, and only
+produce a warning when none of them can be copied.
+
 ### Fields not yet supported
 
 Quarto 1 accepts several other fields on a dependency: `meta`, `links`,
-`resources`, `serviceworkers`, and `head`. Quarto 2 does not implement them
+`serviceworkers`, and `head`. Quarto 2 does not implement them
 yet, and warns once per dependency that names one, so a filter carried over
 from Quarto 1 tells you what was dropped rather than failing. Any other
 field is a typo and raises an error.
+
+## Where the filter is running
+
+A filter often needs to know which file it is processing and where the
+project is, for example to build a link from the current page to a file at
+the project root. Quarto 2 provides the same values Quarto 1 did:
+
+``` lua
+quarto.doc.input_file        -- absolute path of the file being rendered
+quarto.doc.output_file       -- absolute path its output will be written to
+quarto.project.directory     -- project root (nil outside a project)
+quarto.project.output_directory  -- resolved output directory (nil outside a project)
+quarto.project.offset        -- relative path from this file's directory back
+                             -- to the project root: "." or "../..", forward
+                             -- slashes (nil outside a project)
+quarto.project.profile       -- pandoc.List of active profile names, possibly empty
+```
+
+So a page at `guides/intro.qmd` links to `appendix.qmd` at the root with:
+
+``` lua
+local href = quarto.project.offset .. "/appendix.html"
+```
+
+`PANDOC_STATE.input_files` (a one-element list holding `input_file`) and
+`PANDOC_STATE.output_file` are set too, for filters written against pandoc's
+API. The other `PANDOC_STATE` fields have no equivalent here and are `nil`.
+
+### Environment variables and profiles
+
+`os.getenv` sees the environment the render started with, plus the variables
+your project's `_environment` files define (a real environment variable
+always wins over a file). `QUARTO_PROFILE` is the active profile list, so a
+filter sees `--profile drafts` the same way it sees
+`QUARTO_PROFILE=drafts`:
+
+``` lua
+if os.getenv("QUARTO_PROFILE") == "drafts" then ... end
+-- or, without string handling:
+if quarto.project.profile:includes("drafts") then ... end
+```
+
+The environment is read once, before any filter runs, and every filter and
+shortcode in the render sees the same values. The `{{< env NAME >}}`
+shortcode reads the same snapshot, so it and a filter's `os.getenv` can
+never disagree.
+
+`pandoc.system.environment()` returns the same snapshot.
+
+`pandoc.system.with_environment(env, callback)` replaces that environment for
+the callback, as in Pandoc, but only for this filter. Documents can render in
+parallel, so the real process environment never changes. Inside the callback:
+
+- `os.getenv` and `pandoc.system.environment` see only the table you passed.
+- Programs started with `pandoc.pipe` and `pandoc.system.command` get exactly
+  that table as their environment, so include `PATH` if you need it.
+- `io.popen` and `os.execute` raise an error, because their programs would get
+  the real environment. This differs from Pandoc. Use `pandoc.pipe` or
+  `pandoc.system.command` instead.
+- `pandoc.system.xdg` still reads the real `XDG_*` variables.
+
+### Working directory
+
+`pandoc.system.with_working_directory(dir, callback)` changes the working
+directory for the callback, but only for this filter. Documents can render in
+parallel, so the real process directory never changes. Inside the callback:
+
+- Relative paths passed to `pandoc.system`, `pandoc.path.exists`,
+  `pandoc.mediabag`, `io.open`, `io.lines`, `io.input`, `io.output`, `os.remove`,
+  `os.rename`, `loadfile` and `dofile` resolve against `dir`.
+- `quarto.*` functions that resolve paths beside your filter, such as
+  `quarto.doc.add_html_dependency`, keep doing so.
+- Programs started with `pandoc.pipe` and `pandoc.system.command` start in `dir`.
+- `io.popen` and `os.execute` raise an error, because their programs would start
+  in the real directory. This differs from Pandoc. Use `pandoc.pipe` or
+  `pandoc.system.command` instead.
+- A relative entry in `package.path` still resolves against the real directory
+  when `require` searches it. Modules beside your filter are not affected.
+
+### Locale
+
+Filters always run in the `C` locale, so numbers always format with a decimal
+point. `os.setlocale` returns `"C"` when you query it or ask for `"C"` or
+`"POSIX"`, and `nil` for any other locale, including the `""` that means "the
+locale of the environment". This differs from Pandoc: documents can render in
+parallel, and the C library's locale is shared by all of them. Lua's `nil`
+means the request could not be honoured, so a filter that tries a locale and
+falls back keeps working.
+
+## Checking versions
+
+`quarto.version` is the version of Quarto you are running, as a pandoc
+`Version` object. It compares with strings and with other versions, prints
+with `tostring`, and still works with `table.concat`:
+
+``` lua
+if quarto.version < "0.36" then
+  quarto.log.warning("this filter needs Quarto 0.36 or newer")
+end
+print(tostring(quarto.version))           -- "0.36.0"
+print(table.concat(quarto.version, "."))  -- "0.36.0"
+quarto.version:must_be_at_least("0.36")   -- raises if older
+```
+
+`pandoc.types.Version` builds one from a string, a number or a list of
+integers, and `PANDOC_VERSION` / `PANDOC_API_VERSION` are `Version` objects
+as well. Quarto 2 releases are numbered `0.x` for now, so a filter that must
+tell the two apart can test `quarto.version < "1"`: true here, false on
+Quarto 1.
+
+## Failing a render
+
+Three ways to stop, from gentlest to bluntest:
+
+- `quarto.error(message, element)` reports an error diagnostic pointing at
+  the source location of `element`. The document fails; the rest of the
+  project still renders.
+- `error(message)` fails the document with a plain Lua error. The rest of
+  the project still renders and the summary lists the failure.
+- `os.exit(code)` also fails the document. Quarto 1 filters use it because
+  there pandoc was a separate process; in Quarto 2 the filter runs inside
+  the renderer, so `os.exit` is intercepted rather than ending the process.
+  The failure message names the filter and the code; the remaining
+  documents render, errors on them are still reported, and the render as a
+  whole exits non-zero. `os.exit(0)` counts as a failure too, since no
+  output was produced.
+
+Prefer `quarto.error` in new code: it is the only one that points the author
+at a location in their document.

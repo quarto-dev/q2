@@ -19,7 +19,7 @@ import type { FormatRegistry, NoteInline, PandocAST } from '../framework';
 import type { BlockNode } from '../framework/types';
 import type { PreviewNodeEditPayload } from '../types/diagnostic';
 import { previewRegistry, PreviewContext } from '.';
-import type { CommentsMode } from './PreviewContext';
+import type { CommentsMode, SubtreeEditOptions } from './PreviewContext';
 import { buildSourceIndex, serializeSourceEntry } from './sourceIndex';
 import { stripSourceInfoFields } from './stripSourceInfoFields';
 import type { ResolvedSource } from './sourceIndex';
@@ -29,8 +29,10 @@ import { normalizeLineEndings } from '../utils/normalizeLineEndings';
 import { AssetManifestContext } from './AssetManifestContext';
 import { NoteNumberingContext } from './NoteNumberingContext';
 import { RevealDeck } from './RevealDeck';
+import { DashboardDocument } from './custom/dashboard/DashboardDocument';
 import { installLinkHandlers } from '../utils/iframeLinkHandlers';
 import { installCodeCopy } from '../utils/codeCopy';
+import { installCodeAnnotations } from '../utils/codeAnnotations';
 import { buildNestingCommitDestination, buildNestingSurfaces, parentSurface, childSurfaceToward, childSurfaceTowardLine, topBlockR0, depthOfSurface, relocateSurface, surfaceAtLine } from './nestingNav';
 import type { NestingSurface } from './nestingNav';
 import type { CaretHint } from './caretGeometry';
@@ -158,6 +160,8 @@ export interface PreviewRootProps {
     untransformedAstJson?: string | null;
     /** Globally disable the edit surface (bd-ov4gqk3m). */
     editingDisabled?: boolean;
+    /** Comments are read-only: displayed, but not addable or resolvable (GH #973). */
+    commentingDisabled?: boolean;
     /** Comment-bubble display mode ('expand' | 'show' | 'hide'). */
     commentsMode?: CommentsMode;
     /**
@@ -1400,6 +1404,14 @@ export function PreviewRoot(props: PreviewRootProps) {
         return installCodeCopy(host);
     }, []);
 
+    // Code annotations: one delegated listener for the numbers in the list
+    // and the markers in the code (see utils/codeAnnotations.ts).
+    useEffect(() => {
+        const host = previewHostRef.current;
+        if (!host) return;
+        return installCodeAnnotations(host);
+    }, []);
+
     // Phase F.1 (bd-kw93.14): scroll to the cross-page anchor after React commits the new AST.
     const lastScrolledEpochRef = useRef<number>(0);
     useEffect(() => {
@@ -1493,6 +1505,13 @@ export function PreviewRoot(props: PreviewRootProps) {
     // `format: revealjs` previews as the `q2-slides` pseudo-format.
     const previewFormat = parsed ? extractMetaString(parsed.meta?.format) : undefined;
     const isSlides = previewFormat === 'q2-slides' || previewFormat === 'revealjs';
+    // `format: dashboard` previews as `q2-dashboard`: the dashboard shell
+    // replaces the document wrapper (the registry's `Ast` entry); the body
+    // renders through the same dispatchers.
+    const isDashboard = previewFormat === 'q2-dashboard' || previewFormat === 'dashboard';
+    const shellRegistry: FormatRegistry = isDashboard
+        ? ({ ...mergedPreviewRegistry, Ast: DashboardDocument } as FormatRegistry)
+        : mergedPreviewRegistry;
 
     // Build SourceInfo-value index from the untransformed AST (Plan 2a).
     const sourceIndex = useMemo(
@@ -1539,7 +1558,11 @@ export function PreviewRoot(props: PreviewRootProps) {
     // stripSourceInfoFields removes every pool-index-carrying sidecar key
     // (`s`, `a`, `targetS`, …) — a surviving index caused
     // InvalidSourceInfoRef on any subtree containing a link.
-    const commitSubtreeEdit = (destinationSourceInfoJson: string, modifiedBlock: BlockNode) => {
+    const commitSubtreeEdit = (
+        destinationSourceInfoJson: string,
+        modifiedBlock: BlockNode,
+        options?: SubtreeEditOptions,
+    ) => {
         const stripped = stripSourceInfoFields(modifiedBlock);
         const wrappedDoc = {
             'pandoc-api-version': [1, 23, 0],
@@ -1552,6 +1575,7 @@ export function PreviewRoot(props: PreviewRootProps) {
             channel: 'subtree',
             destinationSourceInfoJson,
             modifiedSubtreeJson,
+            ...(options?.scope ? { scope: options.scope } : {}),
         };
         props.setAst(payload as unknown as PandocAST);
     };
@@ -1574,6 +1598,7 @@ export function PreviewRoot(props: PreviewRootProps) {
                 sourceIndex,
                 resolveSource,
                 editingDisabled: props.editingDisabled,
+                commentingDisabled: props.commentingDisabled,
                 commentsMode: props.commentsMode,
                 unlockNestingCursor: props.unlockNestingCursor,
                 unlockNestingCursorRef,
@@ -1617,7 +1642,7 @@ export function PreviewRoot(props: PreviewRootProps) {
                                     currentFilePath={props.currentFilePath}
                                     onNavigateToDocument={props.onNavigateToDocument}
                                     setAst={props.setAst}
-                                    registry={mergedPreviewRegistry}
+                                    registry={shellRegistry}
                                 />
                             )}
                         </NoteNumberingContext.Provider>

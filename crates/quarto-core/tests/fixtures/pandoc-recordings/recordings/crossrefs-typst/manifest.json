@@ -6,13 +6,13 @@
   },
   {
     "path": "capture/all-docx.typ",
-    "size": 13961,
-    "sha256": "4fe4af8336532ce23f7deac2ddc11964f2f2ed54130caf859d03fb2d5c7c54ff"
+    "size": 16451,
+    "sha256": "f600c4a4e9ed484ef63ea1045931d1624848a1e30dd287a4a9cf1da1d51904b5"
   },
   {
     "path": "env.json",
-    "size": 17572,
-    "sha256": "5b1223d0adea7598c35c68f567382dede9ceae6f4e9dfaa8cd1a7fc54f590d6c"
+    "size": 18072,
+    "sha256": "41a0e521a4820140cae445b74f784cb82a19d7cc19afc6b4f3b26ac98946a40e"
   },
   {
     "path": "fs/__q2_doc__/all-docx.qmd",
@@ -31,8 +31,8 @@
   },
   {
     "path": "fs/__q2_tmp__/pandoc-input.json",
-    "size": 32278,
-    "sha256": "fa42e5fefca4baabd75cbff72ad2a4f6e2104148e2a62f7c2f5799f939c0e217"
+    "size": 33349,
+    "sha256": "dbcc365d1bdb3923be6ef1d046112eadba874d8e445733f2f6ddf2a198ababd0"
   },
   {
     "path": "fs/__q2_tmp__/pandoc-typst-template/biblio.typ",
@@ -41,8 +41,13 @@
   },
   {
     "path": "fs/__q2_tmp__/pandoc-typst-template/definitions.typ",
-    "size": 7955,
-    "sha256": "f40242011aa8c0822c7a8b94f6c133441100cb139a6cd0efb0029c8994021936"
+    "size": 8135,
+    "sha256": "a02be9f80ea852746bea37a1ace9376441832321c033c34f321d91639488f9f0"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-typst-template/editorial-marks.typ",
+    "size": 2082,
+    "sha256": "f398f8b04b266caca8a60ce10a73b2af95cd1b82ed1513b461e7899b0b940239"
   },
   {
     "path": "fs/__q2_tmp__/pandoc-typst-template/notes.typ",
@@ -66,22 +71,22 @@
   },
   {
     "path": "fs/__q2_tmp__/pandoc-typst-template/typst-show.typ",
-    "size": 2211,
-    "sha256": "a57cd3c066ecdecae5f568719a9f727949a201d1ad132cba6a3116c62853a142"
+    "size": 2493,
+    "sha256": "2f804e5e65aae0b8d761d0d1fcdb38dbfcbad5d387085c61e7b7d36fdfc0f13d"
   },
   {
     "path": "fs/__q2_tmp__/pandoc-typst-template/typst-template.typ",
-    "size": 3578,
-    "sha256": "1b1de16b5b676e2a8d15169cb3bf365d8e9ae16d5d2fd93034b5cc62e21c8f81"
+    "size": 3918,
+    "sha256": "6aaab91e15a7c9d47ce8f3dfb5ffe564dfd2f9e40a9abd23369c5cde214e214f"
   },
   {
     "path": "meta.json",
     "size": 179,
-    "sha256": "95bc283e754249bb5a217f2b3a53852f694c51821d4cb84724f15fb91bb86fbd"
+    "sha256": "68d125d6b4bb087545d71a5fc19691e4b11c4173f999d9526cf828c5264ad621"
   },
   {
     "path": "reference/all-docx.typ",
-    "size": 13961,
-    "sha256": "4fe4af8336532ce23f7deac2ddc11964f2f2ed54130caf859d03fb2d5c7c54ff"
+    "size": 16451,
+    "sha256": "f600c4a4e9ed484ef63ea1045931d1624848a1e30dd287a4a9cf1da1d51904b5"
   }
 ]

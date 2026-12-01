@@ -24,8 +24,8 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use crate::traits::{
-    CommandOutput, FetchPolicy, PathKind, PathMetadata, RuntimeError, RuntimeResult, SassOutput,
-    SystemRuntime, TempDir, XdgDirKind, validate_fetch_url,
+    CommandOptions, CommandOutput, FetchPolicy, PathKind, PathMetadata, RuntimeError,
+    RuntimeResult, SassOutput, SystemRuntime, TempDir, XdgDirKind, validate_fetch_url,
 };
 
 /// How long [`SystemRuntime::fetch_url`] waits for a whole request, headers
@@ -69,7 +69,16 @@ fn fetch_blocking(url: &str, timeout: Duration) -> RuntimeResult<(Vec<u8>, Strin
         .get(url)
         .timeout(timeout)
         .send()
-        .map_err(|e| RuntimeError::Network(format!("HTTP request failed for {url}: {e}")))?;
+        .map_err(|e| {
+            if e.is_timeout() {
+                // Name the timeout: reqwest's Display ("error sending
+                // request") never says the request timed out, and a caller
+                // debugging a stalled fetch needs that word.
+                RuntimeError::Network(format!("HTTP request to {url} timed out after {timeout:?}"))
+            } else {
+                RuntimeError::Network(format!("HTTP request failed for {url}: {e}"))
+            }
+        })?;
     let status = response.status();
     if !status.is_success() {
         return Err(RuntimeError::Network(format!("HTTP {status} for {url}")));
@@ -96,6 +105,11 @@ pub struct NativeRuntime {
     /// Optional cache directory for persistent caching.
     /// When `None`, all cache operations are silent no-ops.
     cache_dir: Option<PathBuf>,
+    /// Environment reads answered from this instance before the process
+    /// environment (`env_get`, `env_all`). Instance-scoped: nothing is
+    /// set process-wide, so two runtimes with different overrides in one
+    /// process do not see each other's.
+    env_overrides: Vec<(String, String)>,
 }
 
 impl NativeRuntime {
@@ -110,13 +124,57 @@ impl NativeRuntime {
     pub fn with_cache_dir(cache_dir: PathBuf) -> Self {
         Self {
             cache_dir: Some(cache_dir),
+            ..Self::default()
         }
+    }
+
+    /// Answer `env_get(name)` (and `env_all`) with `value` on this runtime
+    /// instead of the process environment. A later override of the same
+    /// name replaces an earlier one.
+    ///
+    /// The live preview server uses it to carry `--profile` as
+    /// `QUARTO_PROFILE` to project discovery without touching the process
+    /// environment.
+    #[must_use]
+    pub fn with_env_override(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
+        let name = name.into();
+        self.env_overrides.retain(|(n, _)| *n != name);
+        self.env_overrides.push((name, value.into()));
+        self
     }
 
     /// Returns the configured cache directory, if any.
     pub fn cache_dir(&self) -> Option<&Path> {
         self.cache_dir.as_deref()
     }
+}
+
+/// Run `command` to completion with stdout and stderr captured.
+fn run_captured(command: &mut Command, stdin: Option<&[u8]>) -> RuntimeResult<CommandOutput> {
+    let mut child = command
+        .stdin(if stdin.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+
+    // Write stdin if provided
+    if let Some(input) = stdin
+        && let Some(mut stdin_pipe) = child.stdin.take()
+    {
+        stdin_pipe.write_all(input)?;
+    }
+
+    let output = child.wait_with_output()?;
+
+    Ok(CommandOutput {
+        code: output.status.code().unwrap_or(-1),
+        stdout: output.stdout,
+        stderr: output.stderr,
+    })
 }
 
 #[async_trait]
@@ -280,31 +338,25 @@ impl SystemRuntime for NativeRuntime {
         args: &[&str],
         stdin: Option<&[u8]>,
     ) -> RuntimeResult<CommandOutput> {
-        let mut child = Command::new(command)
-            .args(args)
-            .stdin(if stdin.is_some() {
-                Stdio::piped()
-            } else {
-                Stdio::null()
-            })
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()?;
+        run_captured(Command::new(command).args(args), stdin)
+    }
 
-        // Write stdin if provided
-        if let Some(input) = stdin
-            && let Some(mut stdin_pipe) = child.stdin.take()
-        {
-            stdin_pipe.write_all(input)?;
+    fn exec_command_with_options(
+        &self,
+        command: &str,
+        args: &[&str],
+        stdin: Option<&[u8]>,
+        options: &CommandOptions<'_>,
+    ) -> RuntimeResult<CommandOutput> {
+        let mut child = Command::new(command);
+        child.args(args);
+        if let Some(env) = options.env {
+            child.env_clear().envs(env);
         }
-
-        let output = child.wait_with_output()?;
-
-        Ok(CommandOutput {
-            code: output.status.code().unwrap_or(-1),
-            stdout: output.stdout,
-            stderr: output.stderr,
-        })
+        if let Some(cwd) = options.cwd {
+            child.current_dir(cwd);
+        }
+        run_captured(&mut child, stdin)
     }
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -312,11 +364,20 @@ impl SystemRuntime for NativeRuntime {
     // ═══════════════════════════════════════════════════════════════════════
 
     fn env_get(&self, name: &str) -> RuntimeResult<Option<String>> {
+        if let Some((_, value)) = self.env_overrides.iter().find(|(n, _)| n == name) {
+            return Ok(Some(value.clone()));
+        }
         Ok(std::env::var(name).ok())
     }
 
     fn env_all(&self) -> RuntimeResult<HashMap<String, String>> {
-        Ok(std::env::vars().collect())
+        // `vars_os`, not `vars`: the latter panics on a non-UTF-8 entry,
+        // and this now runs for every rendered document (GH #939).
+        let mut vars: HashMap<String, String> = std::env::vars_os()
+            .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
+            .collect();
+        vars.extend(self.env_overrides.iter().cloned());
+        Ok(vars)
     }
 
     fn is_interactive(&self) -> bool {
@@ -359,7 +420,7 @@ impl SystemRuntime for NativeRuntime {
     // ═══════════════════════════════════════════════════════════════════════
 
     fn os_name(&self) -> &'static str {
-        std::env::consts::OS
+        pandoc_os_name(std::env::consts::OS)
     }
 
     fn arch(&self) -> &'static str {
@@ -625,6 +686,18 @@ mod dirs {
     }
 }
 
+/// Map a Rust OS name (`std::env::consts::OS`) to the name Pandoc reports
+/// for `pandoc.system.os`, which comes from Haskell's `System.Info.os`.
+/// The two agree except for macOS, Windows and Android.
+fn pandoc_os_name(rust_os: &'static str) -> &'static str {
+    match rust_os {
+        "macos" => "darwin",
+        "windows" => "mingw32",
+        "android" => "linux-android",
+        other => other,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -879,6 +952,61 @@ mod tests {
     }
 
     #[test]
+    fn test_exec_command_with_options_replaces_the_environment() {
+        let rt = runtime();
+        #[cfg(not(windows))]
+        let (cmd, args): (&str, &[&str]) = ("sh", &["-c", "printf %s \"$Q2_A:$HOME\""]);
+        #[cfg(windows)]
+        let (cmd, args): (&str, &[&str]) = ("cmd", &["/C", "echo", "%Q2_A%:%USERPROFILE%"]);
+
+        let mut env: HashMap<String, String> = HashMap::new();
+        env.insert("Q2_A".to_string(), "set".to_string());
+        // The child still has to be found.
+        env.insert("PATH".to_string(), std::env::var("PATH").unwrap());
+
+        let options = CommandOptions {
+            env: Some(&env),
+            cwd: None,
+        };
+        let output = rt
+            .exec_command_with_options(cmd, args, None, &options)
+            .unwrap();
+
+        assert!(output.success());
+        let out = output.stdout_string();
+        assert!(out.starts_with("set:"), "{out}");
+        #[cfg(not(windows))]
+        assert_eq!(out, "set:", "the inherited HOME should be gone");
+    }
+
+    #[test]
+    fn test_exec_command_with_options_sets_the_working_directory() {
+        let rt = runtime();
+        let dir = tempfile::tempdir().unwrap();
+        let expected = dir
+            .path()
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .to_string();
+        #[cfg(not(windows))]
+        let (cmd, args): (&str, &[&str]) = ("pwd", &[]);
+        #[cfg(windows)]
+        let (cmd, args): (&str, &[&str]) = ("cmd", &["/C", "cd"]);
+
+        let options = CommandOptions {
+            env: None,
+            cwd: Some(dir.path()),
+        };
+        let output = rt
+            .exec_command_with_options(cmd, args, None, &options)
+            .unwrap();
+
+        let out = output.stdout_string();
+        assert!(out.contains(&expected), "{out}");
+    }
+
+    #[test]
     fn test_exec_command_failure() {
         let rt = runtime();
 
@@ -946,26 +1074,27 @@ mod tests {
     }
 
     #[test]
+    fn test_pandoc_os_name_maps_rust_names() {
+        // Rust's names that differ from Haskell's System.Info.os.
+        assert_eq!(pandoc_os_name("macos"), "darwin");
+        assert_eq!(pandoc_os_name("windows"), "mingw32");
+        assert_eq!(pandoc_os_name("android"), "linux-android");
+        // Names the two agree on pass through.
+        for os in ["linux", "freebsd", "netbsd", "openbsd"] {
+            assert_eq!(pandoc_os_name(os), os);
+        }
+    }
+
+    #[test]
     fn test_os_name() {
         let rt = runtime();
-        let os = rt.os_name();
-
-        // Should be a known OS
-        assert!(
-            [
-                "linux",
-                "macos",
-                "windows",
-                "freebsd",
-                "openbsd",
-                "netbsd",
-                "dragonfly",
-                "ios",
-                "android"
-            ]
-            .contains(&os)
-                || os == "darwin" // macOS reports as "darwin"
-        );
+        assert_eq!(rt.os_name(), pandoc_os_name(std::env::consts::OS));
+        #[cfg(target_os = "macos")]
+        assert_eq!(rt.os_name(), "darwin");
+        #[cfg(target_os = "windows")]
+        assert_eq!(rt.os_name(), "mingw32");
+        #[cfg(target_os = "linux")]
+        assert_eq!(rt.os_name(), "linux");
     }
 
     #[test]
@@ -1125,6 +1254,47 @@ mod tests {
         let css = result.unwrap().css;
         // Minified output should not have newlines between selectors and braces
         assert!(css.contains(".container{") || css.contains(".container {"));
+    }
+
+    // ── Environment override ─────────────────────────────────────────────
+
+    /// The override answers on its own instance only: a plain runtime
+    /// (and the process environment) never sees it, and two overridden
+    /// runtimes stay independent.
+    #[test]
+    fn test_env_override_is_instance_scoped() {
+        use crate::traits::SystemRuntime;
+        const NAME: &str = "Q2_TEST_ENV_OVERRIDE_INSTANCE_SCOPED";
+        let a = NativeRuntime::new().with_env_override(NAME, "a");
+        let b = NativeRuntime::new().with_env_override(NAME, "b");
+        let plain = NativeRuntime::new();
+        assert_eq!(a.env_get(NAME).unwrap().as_deref(), Some("a"));
+        assert_eq!(b.env_get(NAME).unwrap().as_deref(), Some("b"));
+        assert_eq!(plain.env_get(NAME).unwrap(), None);
+        assert!(std::env::var(NAME).is_err(), "nothing set process-wide");
+        assert_eq!(
+            a.env_all().unwrap().get(NAME).map(String::as_str),
+            Some("a")
+        );
+        assert!(!plain.env_all().unwrap().contains_key(NAME));
+    }
+
+    /// An unrelated name still reads the process environment, and a
+    /// second override of the same name replaces the first.
+    #[test]
+    fn test_env_override_falls_through_and_replaces() {
+        use crate::traits::SystemRuntime;
+        let rt = NativeRuntime::new()
+            .with_env_override("Q2_TEST_ENV_OVERRIDE_X", "1")
+            .with_env_override("Q2_TEST_ENV_OVERRIDE_X", "2");
+        assert_eq!(
+            rt.env_get("Q2_TEST_ENV_OVERRIDE_X").unwrap().as_deref(),
+            Some("2")
+        );
+        assert_eq!(
+            rt.env_get("PATH").unwrap(),
+            NativeRuntime::new().env_get("PATH").unwrap()
+        );
     }
 
     // ── Cache: NativeRuntime construction ────────────────────────────────
@@ -1460,13 +1630,20 @@ mod tests {
         // the thread finish.
         let (base, server) = serve_once(|_| std::thread::sleep(Duration::from_millis(1500)));
         let url = format!("{base}/slow");
-        let started = std::time::Instant::now();
         let err = fetch_blocking(&url, Duration::from_millis(200)).unwrap_err();
-        let elapsed = started.elapsed();
-        assert!(matches!(err, RuntimeError::Network(_)), "{err:?}");
+        // What proves the client gave up on its own is *which* error ends the
+        // request: its own 200 ms timeout, not the connection reset from the
+        // server dropping the stream when its silence ends. Assert on that
+        // identity rather than wall-clock time — under full-suite load this
+        // process can be descheduled for seconds at a time, and a hard
+        // `elapsed < 1200 ms` bound flaked even though the timeout fired
+        // correctly every time (bd-u6pt7ubh).
+        let RuntimeError::Network(msg) = &err else {
+            panic!("expected RuntimeError::Network, got {err:?}")
+        };
         assert!(
-            elapsed < Duration::from_millis(1200),
-            "expected the 200 ms timeout to fire, took {elapsed:?}"
+            msg.contains("timed out after 200ms"),
+            "expected the request's own 200 ms timeout to fire, got: {msg}"
         );
         server.join().unwrap();
     }

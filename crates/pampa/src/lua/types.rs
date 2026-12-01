@@ -2054,12 +2054,49 @@ pub(crate) fn unknown_field_error(field: &str, on: &str) -> Error {
     ))
 }
 
+/// Whether `val` is a Lua number or boolean: the scalars that read as
+/// text in inline positions (divergence D-numtext).
+pub(crate) fn is_text_scalar(val: &Value) -> bool {
+    matches!(
+        val,
+        Value::Integer(_) | Value::Number(_) | Value::Boolean(_)
+    )
+}
+
+/// Format a number or boolean the way Lua's `tostring` does: integers
+/// print plainly, floats through Lua's own `%.14g`-style conversion
+/// (`12.1`, `1e+15`, `3.0` for an integral float), booleans as `true` /
+/// `false`. This is what an author gets from writing `tostring(expr)` by
+/// hand, so the two spellings cannot drift.
+///
+/// Divergence D-numtext (`tests/lua-conformance/divergences.md`): pandoc
+/// rejects `pandoc.Strong(3)`, since its metadata never hands a filter a
+/// number. q2 metadata does (D-num), so every inline sink reads a number
+/// or boolean as its text. Block positions stay strict.
+pub(crate) fn text_scalar_to_string(lua: &Lua, val: &Value) -> Result<mlua::String> {
+    match val {
+        Value::Boolean(b) => lua.create_string(if *b { "true" } else { "false" }),
+        // `coerce_string` is `lua_tolstring`: Lua's number formatting.
+        _ => lua
+            .coerce_string(val.clone())?
+            .ok_or_else(|| Error::runtime("expected a number or boolean")),
+    }
+}
+
 /// 4. Otherwise → error
 pub fn peek_inline_fuzzy(lua: &Lua, val: Value) -> Result<Inline> {
     use crate::pandoc::Str;
     match val {
         Value::String(s) => {
             let text = s.to_str()?.to_string();
+            Ok(Inline::Str(Str {
+                text,
+                source_info: filter_source_info(lua),
+            }))
+        }
+        // D-numtext: a number or boolean is its `tostring`, as one `Str`.
+        Value::Integer(_) | Value::Number(_) | Value::Boolean(_) => {
+            let text = text_scalar_to_string(lua, &val)?.to_str()?.to_string();
             Ok(Inline::Str(Str {
                 text,
                 source_info: filter_source_info(lua),
@@ -2125,11 +2162,18 @@ pub(crate) fn is_tagged_list(
 /// 3. UserData → singleton via `peek_inline_fuzzy()` (which consults
 ///    the metamethod for foreign userdata)
 /// 4. Otherwise → error
+///
+/// q2 adds a step 0 (divergence D-numtext): a number or boolean reads
+/// as the string `tostring` would give, then follows step 1.
 pub fn peek_inlines_fuzzy(lua: &Lua, val: Value) -> Result<Vec<Inline>> {
     match val {
         Value::String(s) => {
             let text = s.to_str()?;
             Ok(split_string_to_inlines(&text))
+        }
+        Value::Integer(_) | Value::Number(_) | Value::Boolean(_) => {
+            let text = text_scalar_to_string(lua, &val)?;
+            Ok(split_string_to_inlines(&text.to_str()?))
         }
         Value::Table(ref table) => {
             if let Some(inline) = peek_inline_via_metamethod(lua, &val) {
@@ -2221,6 +2265,15 @@ pub fn peek_block_fuzzy(lua: &Lua, val: Value) -> Result<Block> {
             if let Some(block) = peek_block_via_metamethod(lua, &val) {
                 return Ok(block);
             }
+            // A number or boolean reads as text in inline positions
+            // (D-numtext) but not here: nothing sensible to wrap `3` in
+            // at block position, so it stays the error pandoc gives.
+            if is_text_scalar(&val) {
+                return Err(type_mismatch_error(
+                    "Block, list of Inlines, or string",
+                    &val,
+                ));
+            }
             // Try inlines coercion for strings, tables of inlines, etc.
             match peek_inlines_fuzzy(lua, val.clone()) {
                 Ok(inlines) => Ok(Block::Plain(Plain {
@@ -2293,6 +2346,14 @@ pub fn peek_blocks_fuzzy(lua: &Lua, val: Value) -> Result<Vec<Block>> {
             })])
         }
         _ => {
+            // Block positions stay strict for numbers and booleans; see
+            // `peek_block_fuzzy`.
+            if is_text_scalar(&val) {
+                return Err(type_mismatch_error(
+                    "Block, list of Blocks, or compatible element",
+                    &val,
+                ));
+            }
             // Try inlines coercion for strings
             match peek_inlines_fuzzy(lua, val.clone()) {
                 Ok(inlines) => Ok(vec![Block::Plain(Plain {
@@ -3415,11 +3476,11 @@ impl LuaCitation {
     /// the comparison).
     fn structurally_eq(&self, other: &LuaCitation) -> bool {
         let wrap = |c: &LuaCitation| {
-            Inline::Cite(crate::pandoc::Cite {
+            Inline::Cite(Box::new(crate::pandoc::Cite {
                 citations: vec![c.cell.borrow().clone()],
                 content: vec![],
                 source_info: SourceInfo::generated(By::unknown()),
-            })
+            }))
         };
         inline_structurally_eq(&wrap(self), &wrap(other))
     }
@@ -3632,7 +3693,7 @@ mod tests {
     // Helper to create empty TableHead
     fn empty_table_head() -> TableHead {
         TableHead {
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             attr_source: attr_si(),
             rows: vec![],
             source_info: si(),
@@ -3642,7 +3703,7 @@ mod tests {
     // Helper to create empty TableFoot
     fn empty_table_foot() -> TableFoot {
         TableFoot {
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             attr_source: attr_si(),
             rows: vec![],
             source_info: si(),
@@ -3725,32 +3786,32 @@ mod tests {
 
     #[test]
     fn test_lua_inline_tag_name_quoted() {
-        let inline = Inline::Quoted(Quoted {
+        let inline = Inline::Quoted(Box::new(Quoted {
             quote_type: QuoteType::SingleQuote,
             content: vec![],
             source_info: si(),
-        });
+        }));
         assert_eq!(LuaInline::new(inline).tag_name(), "Quoted");
     }
 
     #[test]
     fn test_lua_inline_tag_name_cite() {
-        let inline = Inline::Cite(Cite {
+        let inline = Inline::Cite(Box::new(Cite {
             citations: vec![],
             content: vec![],
             source_info: si(),
-        });
+        }));
         assert_eq!(LuaInline::new(inline).tag_name(), "Cite");
     }
 
     #[test]
     fn test_lua_inline_tag_name_code() {
-        let inline = Inline::Code(Code {
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+        let inline = Inline::Code(Box::new(Code {
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             attr_source: attr_si(),
             text: "code".into(),
             source_info: si(),
-        });
+        }));
         assert_eq!(LuaInline::new(inline).tag_name(), "Code");
     }
 
@@ -3774,48 +3835,48 @@ mod tests {
 
     #[test]
     fn test_lua_inline_tag_name_math() {
-        let inline = Inline::Math(Math {
+        let inline = Inline::Math(Box::new(Math {
             math_type: MathType::InlineMath,
             text: "x^2".into(),
             source_info: si(),
             text_source: None,
-        });
+        }));
         assert_eq!(LuaInline::new(inline).tag_name(), "Math");
     }
 
     #[test]
     fn test_lua_inline_tag_name_raw_inline() {
-        let inline = Inline::RawInline(RawInline {
+        let inline = Inline::RawInline(Box::new(RawInline {
             format: "html".into(),
             text: "<b>".into(),
             source_info: si(),
-        });
+        }));
         assert_eq!(LuaInline::new(inline).tag_name(), "RawInline");
     }
 
     #[test]
     fn test_lua_inline_tag_name_link() {
-        let inline = Inline::Link(Link {
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+        let inline = Inline::Link(Box::new(Link {
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             attr_source: attr_si(),
             content: vec![],
             target: ("url".into(), "title".into()),
             target_source: target_si(),
             source_info: si(),
-        });
+        }));
         assert_eq!(LuaInline::new(inline).tag_name(), "Link");
     }
 
     #[test]
     fn test_lua_inline_tag_name_image() {
-        let inline = Inline::Image(Image {
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+        let inline = Inline::Image(Box::new(Image {
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             attr_source: attr_si(),
             content: vec![],
             target: ("src".into(), "alt".into()),
             target_source: target_si(),
             source_info: si(),
-        });
+        }));
         assert_eq!(LuaInline::new(inline).tag_name(), "Image");
     }
 
@@ -3830,24 +3891,24 @@ mod tests {
 
     #[test]
     fn test_lua_inline_tag_name_span() {
-        let inline = Inline::Span(Span {
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+        let inline = Inline::Span(Box::new(Span {
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             attr_source: attr_si(),
             content: vec![],
             source_info: si(),
-        });
+        }));
         assert_eq!(LuaInline::new(inline).tag_name(), "Span");
     }
 
     #[test]
     fn test_lua_inline_tag_name_shortcode() {
-        let inline = Inline::Shortcode(Shortcode {
+        let inline = Inline::Shortcode(Box::new(Shortcode {
             is_escaped: false,
             name: "test".into(),
             positional_args: vec![],
             keyword_args: hashlink::LinkedHashMap::new(),
             source_info: si(),
-        });
+        }));
         assert_eq!(LuaInline::new(inline).tag_name(), "Shortcode");
     }
 
@@ -3862,65 +3923,65 @@ mod tests {
 
     #[test]
     fn test_lua_inline_tag_name_attr() {
-        let inline = Inline::Attr(crate::pandoc::inline::InlineAttr::new(
-            (String::new(), vec![], hashlink::LinkedHashMap::new()),
+        let inline = Inline::Attr(Box::new(crate::pandoc::inline::InlineAttr::new(
+            (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             attr_si(),
             quarto_source_map::SourceInfo::for_test(),
-        ));
+        )));
         assert_eq!(LuaInline::new(inline).tag_name(), "Attr");
     }
 
     #[test]
     fn test_lua_inline_tag_name_insert() {
-        let inline = Inline::Insert(Insert {
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+        let inline = Inline::Insert(Box::new(Insert {
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             attr_source: attr_si(),
             content: vec![],
             source_info: si(),
-        });
+        }));
         assert_eq!(LuaInline::new(inline).tag_name(), "Insert");
     }
 
     #[test]
     fn test_lua_inline_tag_name_delete() {
-        let inline = Inline::Delete(Delete {
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+        let inline = Inline::Delete(Box::new(Delete {
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             attr_source: attr_si(),
             content: vec![],
             source_info: si(),
-        });
+        }));
         assert_eq!(LuaInline::new(inline).tag_name(), "Delete");
     }
 
     #[test]
     fn test_lua_inline_tag_name_highlight() {
-        let inline = Inline::Highlight(Highlight {
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+        let inline = Inline::Highlight(Box::new(Highlight {
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             attr_source: attr_si(),
             content: vec![],
             source_info: si(),
-        });
+        }));
         assert_eq!(LuaInline::new(inline).tag_name(), "Highlight");
     }
 
     #[test]
     fn test_lua_inline_tag_name_edit_comment() {
-        let inline = Inline::EditComment(EditComment {
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+        let inline = Inline::EditComment(Box::new(EditComment {
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             attr_source: attr_si(),
             content: vec![],
             source_info: si(),
-        });
+        }));
         assert_eq!(LuaInline::new(inline).tag_name(), "EditComment");
     }
 
     #[test]
     fn test_lua_inline_tag_name_custom() {
-        let inline = Inline::Custom(crate::pandoc::custom::CustomNode::new(
+        let inline = Inline::Custom(Box::new(crate::pandoc::custom::CustomNode::new(
             "test-type",
-            (String::new(), vec![], hashlink::LinkedHashMap::new()),
+            (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             si(),
-        ));
+        )));
         assert_eq!(LuaInline::new(inline).tag_name(), "Custom");
     }
 
@@ -3952,11 +4013,11 @@ mod tests {
 
     #[test]
     fn test_lua_inline_field_names_quoted() {
-        let inline = Inline::Quoted(Quoted {
+        let inline = Inline::Quoted(Box::new(Quoted {
             quote_type: QuoteType::DoubleQuote,
             content: vec![],
             source_info: si(),
-        });
+        }));
         assert_eq!(
             LuaInline::new(inline).field_names(),
             &["tag", "quotetype", "content", "clone", "walk"]
@@ -3965,11 +4026,11 @@ mod tests {
 
     #[test]
     fn test_lua_inline_field_names_cite() {
-        let inline = Inline::Cite(Cite {
+        let inline = Inline::Cite(Box::new(Cite {
             citations: vec![],
             content: vec![],
             source_info: si(),
-        });
+        }));
         assert_eq!(
             LuaInline::new(inline).field_names(),
             &["tag", "content", "citations", "clone", "walk"]
@@ -3978,12 +4039,12 @@ mod tests {
 
     #[test]
     fn test_lua_inline_field_names_code() {
-        let inline = Inline::Code(Code {
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+        let inline = Inline::Code(Box::new(Code {
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             attr_source: attr_si(),
             text: "code".into(),
             source_info: si(),
-        });
+        }));
         assert_eq!(
             LuaInline::new(inline).field_names(),
             &[
@@ -4010,12 +4071,12 @@ mod tests {
 
     #[test]
     fn test_lua_inline_field_names_math() {
-        let inline = Inline::Math(Math {
+        let inline = Inline::Math(Box::new(Math {
             math_type: MathType::DisplayMath,
             text: "E=mc^2".into(),
             source_info: si(),
             text_source: None,
-        });
+        }));
         assert_eq!(
             LuaInline::new(inline).field_names(),
             &["tag", "mathtype", "text", "clone", "walk"]
@@ -4024,11 +4085,11 @@ mod tests {
 
     #[test]
     fn test_lua_inline_field_names_raw_inline() {
-        let inline = Inline::RawInline(RawInline {
+        let inline = Inline::RawInline(Box::new(RawInline {
             format: "latex".into(),
             text: "\\alpha".into(),
             source_info: si(),
-        });
+        }));
         assert_eq!(
             LuaInline::new(inline).field_names(),
             &["tag", "format", "text", "clone", "walk"]
@@ -4037,14 +4098,14 @@ mod tests {
 
     #[test]
     fn test_lua_inline_field_names_link() {
-        let inline = Inline::Link(Link {
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+        let inline = Inline::Link(Box::new(Link {
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             attr_source: attr_si(),
             content: vec![],
             target: ("url".into(), "title".into()),
             target_source: target_si(),
             source_info: si(),
-        });
+        }));
         assert_eq!(
             LuaInline::new(inline).field_names(),
             &[
@@ -4064,14 +4125,14 @@ mod tests {
 
     #[test]
     fn test_lua_inline_field_names_image() {
-        let inline = Inline::Image(Image {
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+        let inline = Inline::Image(Box::new(Image {
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             attr_source: attr_si(),
             content: vec![],
             target: ("src".into(), "alt".into()),
             target_source: target_si(),
             source_info: si(),
-        });
+        }));
         assert_eq!(
             LuaInline::new(inline).field_names(),
             &[
@@ -4104,12 +4165,12 @@ mod tests {
 
     #[test]
     fn test_lua_inline_field_names_span() {
-        let inline = Inline::Span(Span {
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+        let inline = Inline::Span(Box::new(Span {
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             attr_source: attr_si(),
             content: vec![],
             source_info: si(),
-        });
+        }));
         assert_eq!(
             LuaInline::new(inline).field_names(),
             &[
@@ -4139,12 +4200,12 @@ mod tests {
 
     #[test]
     fn test_lua_inline_field_names_insert() {
-        let inline = Inline::Insert(Insert {
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+        let inline = Inline::Insert(Box::new(Insert {
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             attr_source: attr_si(),
             content: vec![],
             source_info: si(),
-        });
+        }));
         assert_eq!(
             LuaInline::new(inline).field_names(),
             &[
@@ -4162,11 +4223,11 @@ mod tests {
 
     #[test]
     fn test_lua_inline_field_names_custom() {
-        let inline = Inline::Custom(crate::pandoc::custom::CustomNode::new(
+        let inline = Inline::Custom(Box::new(crate::pandoc::custom::CustomNode::new(
             "test-type",
-            (String::new(), vec![], hashlink::LinkedHashMap::new()),
+            (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             si(),
-        ));
+        )));
         assert_eq!(LuaInline::new(inline).field_names(), &["tag", "clone"]);
     }
 
@@ -4201,22 +4262,22 @@ mod tests {
 
     #[test]
     fn test_lua_block_tag_name_code_block() {
-        let block = Block::CodeBlock(CodeBlock {
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+        let block = Block::CodeBlock(Box::new(CodeBlock {
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             attr_source: attr_si(),
             text: "code".into(),
             source_info: si(),
-        });
+        }));
         assert_eq!(LuaBlock::new(block).tag_name(), "CodeBlock");
     }
 
     #[test]
     fn test_lua_block_tag_name_raw_block() {
-        let block = Block::RawBlock(RawBlock {
+        let block = Block::RawBlock(Box::new(RawBlock {
             format: "html".into(),
             text: "<div>".into(),
             source_info: si(),
-        });
+        }));
         assert_eq!(LuaBlock::new(block).tag_name(), "RawBlock");
     }
 
@@ -4231,11 +4292,11 @@ mod tests {
 
     #[test]
     fn test_lua_block_tag_name_ordered_list() {
-        let block = Block::OrderedList(OrderedList {
+        let block = Block::OrderedList(Box::new(OrderedList {
             attr: (1, ListNumberStyle::Decimal, ListNumberDelim::Period),
             content: vec![],
             source_info: si(),
-        });
+        }));
         assert_eq!(LuaBlock::new(block).tag_name(), "OrderedList");
     }
 
@@ -4259,13 +4320,13 @@ mod tests {
 
     #[test]
     fn test_lua_block_tag_name_header() {
-        let block = Block::Header(Header {
+        let block = Block::Header(Box::new(Header {
             level: 1,
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             attr_source: attr_si(),
             content: vec![],
             source_info: si(),
-        });
+        }));
         assert_eq!(LuaBlock::new(block).tag_name(), "Header");
     }
 
@@ -4277,8 +4338,8 @@ mod tests {
 
     #[test]
     fn test_lua_block_tag_name_table() {
-        let block = Block::Table(PandocTable {
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+        let block = Block::Table(Box::new(PandocTable {
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             attr_source: attr_si(),
             caption: empty_caption(),
             colspec: vec![],
@@ -4286,59 +4347,59 @@ mod tests {
             bodies: vec![],
             foot: empty_table_foot(),
             source_info: si(),
-        });
+        }));
         assert_eq!(LuaBlock::new(block).tag_name(), "Table");
     }
 
     #[test]
     fn test_lua_block_tag_name_figure() {
-        let block = Block::Figure(Figure {
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+        let block = Block::Figure(Box::new(Figure {
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             attr_source: attr_si(),
             caption: empty_caption(),
             content: vec![],
             source_info: si(),
-        });
+        }));
         assert_eq!(LuaBlock::new(block).tag_name(), "Figure");
     }
 
     #[test]
     fn test_lua_block_tag_name_div() {
-        let block = Block::Div(Div {
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+        let block = Block::Div(Box::new(Div {
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             attr_source: attr_si(),
             content: vec![],
             source_info: si(),
-        });
+        }));
         assert_eq!(LuaBlock::new(block).tag_name(), "Div");
     }
 
     #[test]
     fn test_lua_block_tag_name_block_metadata() {
-        let block = Block::BlockMetadata(MetaBlock {
+        let block = Block::BlockMetadata(Box::new(MetaBlock {
             meta: quarto_pandoc_types::ConfigValue::default(),
             source_info: si(),
-        });
+        }));
         assert_eq!(LuaBlock::new(block).tag_name(), "BlockMetadata");
     }
 
     #[test]
     fn test_lua_block_tag_name_note_definition_para() {
-        let block = Block::NoteDefinitionPara(NoteDefinitionPara {
+        let block = Block::NoteDefinitionPara(Box::new(NoteDefinitionPara {
             id: "1".into(),
             content: vec![],
             source_info: si(),
-        });
+        }));
         assert_eq!(LuaBlock::new(block).tag_name(), "NoteDefinitionPara");
     }
 
     #[test]
     fn test_lua_block_tag_name_note_definition_fenced_block() {
-        let block = Block::NoteDefinitionFencedBlock(NoteDefinitionFencedBlock {
+        let block = Block::NoteDefinitionFencedBlock(Box::new(NoteDefinitionFencedBlock {
             id: "1".into(),
             content: vec![],
             source_info: si(),
-        });
+        }));
         assert_eq!(LuaBlock::new(block).tag_name(), "NoteDefinitionFencedBlock");
     }
 
@@ -4353,11 +4414,11 @@ mod tests {
 
     #[test]
     fn test_lua_block_tag_name_custom() {
-        let block = Block::Custom(crate::pandoc::custom::CustomNode::new(
+        let block = Block::Custom(Box::new(crate::pandoc::custom::CustomNode::new(
             "test-type",
-            (String::new(), vec![], hashlink::LinkedHashMap::new()),
+            (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             si(),
-        ));
+        )));
         assert_eq!(LuaBlock::new(block).tag_name(), "Custom");
     }
 
@@ -4389,12 +4450,12 @@ mod tests {
 
     #[test]
     fn test_lua_block_field_names_code_block() {
-        let block = Block::CodeBlock(CodeBlock {
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+        let block = Block::CodeBlock(Box::new(CodeBlock {
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             attr_source: attr_si(),
             text: "code".into(),
             source_info: si(),
-        });
+        }));
         assert_eq!(
             LuaBlock::new(block).field_names(),
             &[
@@ -4412,11 +4473,11 @@ mod tests {
 
     #[test]
     fn test_lua_block_field_names_raw_block() {
-        let block = Block::RawBlock(RawBlock {
+        let block = Block::RawBlock(Box::new(RawBlock {
             format: "html".into(),
             text: "<div>".into(),
             source_info: si(),
-        });
+        }));
         assert_eq!(
             LuaBlock::new(block).field_names(),
             &["tag", "format", "text", "clone", "walk"]
@@ -4425,13 +4486,13 @@ mod tests {
 
     #[test]
     fn test_lua_block_field_names_header() {
-        let block = Block::Header(Header {
+        let block = Block::Header(Box::new(Header {
             level: 1,
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             attr_source: attr_si(),
             content: vec![],
             source_info: si(),
-        });
+        }));
         assert_eq!(
             LuaBlock::new(block).field_names(),
             &[
@@ -4450,11 +4511,11 @@ mod tests {
 
     #[test]
     fn test_lua_block_field_names_ordered_list() {
-        let block = Block::OrderedList(OrderedList {
+        let block = Block::OrderedList(Box::new(OrderedList {
             attr: (1, ListNumberStyle::Decimal, ListNumberDelim::Period),
             content: vec![],
             source_info: si(),
-        });
+        }));
         assert_eq!(
             LuaBlock::new(block).field_names(),
             &[
@@ -4484,8 +4545,8 @@ mod tests {
 
     #[test]
     fn test_lua_block_field_names_table() {
-        let block = Block::Table(PandocTable {
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+        let block = Block::Table(Box::new(PandocTable {
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             attr_source: attr_si(),
             caption: empty_caption(),
             colspec: vec![],
@@ -4493,7 +4554,7 @@ mod tests {
             bodies: vec![],
             foot: empty_table_foot(),
             source_info: si(),
-        });
+        }));
         assert_eq!(
             LuaBlock::new(block).field_names(),
             &[
@@ -4515,13 +4576,13 @@ mod tests {
 
     #[test]
     fn test_lua_block_field_names_figure() {
-        let block = Block::Figure(Figure {
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+        let block = Block::Figure(Box::new(Figure {
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             attr_source: attr_si(),
             caption: empty_caption(),
             content: vec![],
             source_info: si(),
-        });
+        }));
         assert_eq!(
             LuaBlock::new(block).field_names(),
             &[
@@ -4540,12 +4601,12 @@ mod tests {
 
     #[test]
     fn test_lua_block_field_names_div() {
-        let block = Block::Div(Div {
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+        let block = Block::Div(Box::new(Div {
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             attr_source: attr_si(),
             content: vec![],
             source_info: si(),
-        });
+        }));
         assert_eq!(
             LuaBlock::new(block).field_names(),
             &[
@@ -4572,11 +4633,11 @@ mod tests {
 
     #[test]
     fn test_lua_block_field_names_custom() {
-        let block = Block::Custom(crate::pandoc::custom::CustomNode::new(
+        let block = Block::Custom(Box::new(crate::pandoc::custom::CustomNode::new(
             "test-type",
-            (String::new(), vec![], hashlink::LinkedHashMap::new()),
+            (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             si(),
-        ));
+        )));
         assert_eq!(LuaBlock::new(block).field_names(), &["tag", "clone"]);
     }
 
@@ -4589,7 +4650,7 @@ mod tests {
             vec!["class1".into()],
             hashlink::LinkedHashMap::new(),
         );
-        let lua_attr = LuaAttr::new(attr);
+        let lua_attr = LuaAttr::new(attr.into());
         assert_eq!(lua_attr.identifier(), "id");
         assert_eq!(lua_attr.classes(), &["class1".to_string()]);
         assert!(lua_attr.attributes().is_empty());
@@ -4598,7 +4659,7 @@ mod tests {
     #[test]
     fn test_lua_attr_identifier() {
         let attr = ("my-id".into(), vec![], hashlink::LinkedHashMap::new());
-        let lua_attr = LuaAttr::new(attr);
+        let lua_attr = LuaAttr::new(attr.into());
         assert_eq!(lua_attr.identifier(), "my-id");
     }
 
@@ -4609,7 +4670,7 @@ mod tests {
             vec!["a".into(), "b".into()],
             hashlink::LinkedHashMap::new(),
         );
-        let lua_attr = LuaAttr::new(attr);
+        let lua_attr = LuaAttr::new(attr.into());
         assert_eq!(lua_attr.classes(), &["a".to_string(), "b".to_string()]);
     }
 
@@ -4618,7 +4679,7 @@ mod tests {
         let mut attrs = hashlink::LinkedHashMap::new();
         attrs.insert("key".into(), "value".into());
         let attr = (String::new(), vec![], attrs);
-        let lua_attr = LuaAttr::new(attr);
+        let lua_attr = LuaAttr::new(attr.into());
         assert_eq!(lua_attr.attributes().get("key"), Some(&"value".to_string()));
     }
 
@@ -4795,11 +4856,35 @@ mod tests {
         assert_eq!(inlines_to_tags(&result), vec!["Str(solo)"]);
     }
 
+    /// D-numtext (bd-q4gnd5os): numbers and booleans read as the text
+    /// `tostring` gives them, alone and as list elements, in both inline
+    /// peekers.
     #[test]
-    fn test_peek_inlines_fuzzy_error_on_number() {
+    fn test_peek_inlines_fuzzy_numbers_and_booleans_read_as_text() {
         let lua = Lua::new();
-        let result = peek_inlines_fuzzy(&lua, Value::Integer(42));
-        assert!(result.is_err());
+        let result = peek_inlines_fuzzy(&lua, Value::Integer(42)).unwrap();
+        assert_eq!(inlines_to_tags(&result), vec!["Str(42)"]);
+        let result = peek_inlines_fuzzy(&lua, Value::Number(12.1)).unwrap();
+        assert_eq!(inlines_to_tags(&result), vec!["Str(12.1)"]);
+        let result = peek_inlines_fuzzy(&lua, Value::Number(1e15)).unwrap();
+        assert_eq!(inlines_to_tags(&result), vec!["Str(1e+15)"]);
+        let result = peek_inlines_fuzzy(&lua, Value::Boolean(true)).unwrap();
+        assert_eq!(inlines_to_tags(&result), vec!["Str(true)"]);
+
+        let table = lua.create_table().unwrap();
+        table.push("a").unwrap();
+        table.push(3).unwrap();
+        table.push(false).unwrap();
+        let result = peek_inlines_fuzzy(&lua, Value::Table(table)).unwrap();
+        assert_eq!(
+            inlines_to_tags(&result),
+            vec!["Str(a)", "Str(3)", "Str(false)"]
+        );
+
+        match peek_inline_fuzzy(&lua, Value::Number(3.0)).unwrap() {
+            Inline::Str(s) => assert_eq!(s.text, "3.0"),
+            other => panic!("expected Str, got {other:?}"),
+        }
     }
 
     #[test]
@@ -4896,11 +4981,18 @@ mod tests {
         }
     }
 
+    /// Block positions do not take part in D-numtext: a bare number or
+    /// boolean, or one as a list element, is still an error.
     #[test]
     fn test_peek_blocks_fuzzy_error_on_number() {
         let lua = Lua::new();
-        let result = peek_blocks_fuzzy(&lua, Value::Integer(42));
-        assert!(result.is_err());
+        assert!(peek_blocks_fuzzy(&lua, Value::Integer(42)).is_err());
+        assert!(peek_blocks_fuzzy(&lua, Value::Boolean(true)).is_err());
+        assert!(peek_block_fuzzy(&lua, Value::Number(1.5)).is_err());
+        let table = lua.create_table().unwrap();
+        table.push(42).unwrap();
+        let err = peek_blocks_fuzzy(&lua, Value::Table(table)).unwrap_err();
+        assert!(err.to_string().contains("got number"), "{err}");
     }
 
     #[test]

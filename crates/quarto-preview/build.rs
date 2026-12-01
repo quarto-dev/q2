@@ -53,14 +53,10 @@ fn main() {
         make_placeholder_dist()
     };
 
-    // Re-run if the real dist/ tree changes. Directory-mtime watches
-    // miss in-place file rewrites (vite emits hashed filenames so this
-    // matters); emit per-file rerun-if-changed entries to catch
-    // content edits, plus the directory entry for additions.
-    println!("cargo:rerun-if-changed={}", real_dist.display());
-    if real_dist.is_dir() {
-        watch_recursive(&real_dist);
-    }
+    // Re-run if the real dist/ tree changes, appears, or vanishes.
+    // `watch_dir` never watches a missing path: cargo would treat it as
+    // always stale and rebuild this crate on every build (bd-7xlph6ki).
+    quarto_build_support::watch_dir(&real_dist);
 
     // Editor embed (Phase 4). The viewer dist is only a dedupe target
     // when it is what the viewer embed actually serves — stripping
@@ -74,10 +70,9 @@ fn main() {
     } else {
         make_editor_placeholder()
     };
-    println!("cargo:rerun-if-changed={}", editor_dist.display());
-    if editor_dist.is_dir() {
-        watch_recursive(&editor_dist);
-    }
+    // Usually missing: only `cargo xtask build-hub-client-embed` builds it.
+    quarto_build_support::watch_dir(&editor_dist);
+    emit_editor_embed_status(&workspace_root, &editor_dist);
 
     // WASM dedupe (plan 2026-10-13): strip the Vite-hashed render WASM
     // from the viewer archive — quarto-wasm-embed carries it instead,
@@ -147,7 +142,9 @@ fn archive_embed_dir(dir: &Path, archive_name: &str, exclude: Option<&str>) -> P
     }
     let tar_bytes = builder.into_inner().expect("finish tar");
 
-    let mut encoder = zstd::stream::Encoder::new(Vec::new(), 19).expect("zstd encoder");
+    let mut encoder =
+        zstd::stream::Encoder::new(Vec::new(), quarto_build_support::embed_zstd_level())
+            .expect("zstd encoder");
     if let Ok(n) = std::thread::available_parallelism() {
         let _ = encoder.multithread(n.get() as u32);
     }
@@ -156,7 +153,9 @@ fn archive_embed_dir(dir: &Path, archive_name: &str, exclude: Option<&str>) -> P
 
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     let archive = out_dir.join(archive_name);
-    std::fs::write(&archive, zst).expect("write embed archive");
+    // Unchanged bytes keep the archive's mtime, so `include_bytes!` of it
+    // does not recompile this crate.
+    quarto_build_support::write_if_changed(&archive, &zst).expect("write embed archive");
     archive
 }
 
@@ -200,21 +199,6 @@ fn find_hashed_wasm(dist: &Path) -> Option<String> {
         .collect();
     matches.sort();
     (matches.len() == 1).then(|| format!("assets/{}", matches[0]))
-}
-
-fn watch_recursive(root: &Path) {
-    let entries = match std::fs::read_dir(root) {
-        Ok(it) => it,
-        Err(_) => return,
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        println!("cargo:rerun-if-changed={}", path.display());
-        let is_dir = entry.file_type().is_ok_and(|t| t.is_dir());
-        if is_dir {
-            watch_recursive(&path);
-        }
-    }
 }
 
 /// Produce the editor embed directory in `OUT_DIR`: a copy of
@@ -394,4 +378,47 @@ fn write_if_changed(path: &Path, contents: &str) {
 
 fn emit_warning(msg: &str) {
     println!("cargo:warning={}", msg);
+}
+
+/// Compare the editor bundle's build stamp with its sources as they are
+/// now, and publish the verdict as `QUARTO_EDITOR_EMBED_STATUS` for
+/// `quarto_preview::editor_embed_status`. The sources are watched so a
+/// source edit reruns this script (and the verdict updates) on the next
+/// `cargo build` instead of the bundle silently going stale.
+fn emit_editor_embed_status(workspace_root: &Path, editor_dist: &Path) {
+    use quarto_build_support::embed_stamp::{
+        Freshness, STAMP_FILENAME, check, editor_bundle_inputs, fingerprint,
+    };
+
+    // Watch the tracked source trees (not `ts-packages/` wholesale: its
+    // per-package `dist/` and `node_modules/` churn would rerun this
+    // script, and recompress the editor archive, for no reason).
+    quarto_build_support::watch_dir(&workspace_root.join("hub-client").join("src"));
+    quarto_build_support::watch_file(&workspace_root.join("package-lock.json"));
+    if let Ok(entries) = std::fs::read_dir(workspace_root.join("ts-packages")) {
+        for entry in entries.flatten() {
+            let src = entry.path().join("src");
+            if src.is_dir() {
+                quarto_build_support::watch_dir(&src);
+            }
+        }
+    }
+
+    let status = if !editor_dist.join("index.html").is_file() {
+        "placeholder"
+    } else {
+        let stamp = std::fs::read_to_string(editor_dist.join(STAMP_FILENAME)).ok();
+        match fingerprint(workspace_root, &editor_bundle_inputs(workspace_root)) {
+            Ok(now) => match check(stamp.as_deref(), &now) {
+                Freshness::Fresh => "fresh",
+                Freshness::Stale => "stale",
+                Freshness::NoStamp => "unstamped",
+                Freshness::Unreadable => "unreadable",
+            },
+            // Cannot fingerprint (e.g. a crate built outside the
+            // workspace): say nothing rather than guess.
+            Err(_) => "placeholder",
+        }
+    };
+    println!("cargo:rustc-env=QUARTO_EDITOR_EMBED_STATUS={status}");
 }

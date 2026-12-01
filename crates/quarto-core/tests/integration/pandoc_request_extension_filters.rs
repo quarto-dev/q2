@@ -26,7 +26,7 @@ fn scratch() -> (tempfile::TempDir, PathBuf) {
         .prefix("q2-r9-extfilter-")
         .tempdir_in(env!("CARGO_TARGET_TMPDIR"))
         .unwrap();
-    let root = std::fs::canonicalize(dir.path()).unwrap();
+    let root = quarto_system_runtime::canonicalize(dir.path()).unwrap();
     (dir, root)
 }
 
@@ -52,11 +52,15 @@ fn copy_tree(src: &Path, dst: &Path) {
 /// under the scratch root. Each nextest test is its own process, so setting
 /// the environment is safe.
 fn relocate_subtrees() -> (tempfile::TempDir, PathBuf) {
+    // Outside the project root, as the extracted subtrees are.
+    let (guard, root) = scratch();
+    // Extract into a private cache too, so the copy never reads the shared
+    // per-user cache while another test process might be writing it.
+    // SAFETY: one test per process under nextest.
+    unsafe { std::env::set_var("QUARTO_RESOURCE_CACHE_DIR", root.join("resource-cache")) };
     let runtime = NativeRuntime::new();
     let extracted = builtin_extension_subtree_roots(&runtime);
     let src = extracted.first().expect("an extracted subtree root");
-    // Outside the project root, as the extracted subtrees are.
-    let (guard, root) = scratch();
     let dst = root.join("subtrees");
     copy_tree(src, &dst);
     unsafe { std::env::set_var("QUARTO_EXTENSION_SUBTREES_DIR", &dst) };
@@ -70,7 +74,6 @@ fn render(path: &Path, format: &str) -> PandocRequestOutcome {
     pollster::block_on(render_pandoc_request(
         PandocRequestInput {
             attribution: None,
-            scope: quarto_core::pandoc_request::render::BookScope::Auto,
             captures_by_path: Default::default(),
             capture_error: None,
             hooks: None,
@@ -79,7 +82,7 @@ fn render(path: &Path, format: &str) -> PandocRequestOutcome {
             format,
             project: &project,
             source_date_epoch: Some(1_700_000_000),
-            captures: Vec::new(),
+            captures: Vec::new().into(),
             typst_available_fonts: None,
             resolver: Some(ResourceResolverContext::vfs_root(
                 "/.quarto/project-artifacts",

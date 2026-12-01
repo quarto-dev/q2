@@ -253,7 +253,7 @@ mod tests {
             Ok(PathBuf::from("/"))
         }
         fn temp_dir(&self, _template: &str) -> quarto_system_runtime::RuntimeResult<TempDir> {
-            Ok(TempDir::new(PathBuf::from("/tmp/test")))
+            Ok(TempDir::new(PathBuf::from("/nonexistent/q2-mock-temp-dir")))
         }
         fn exec_pipe(
             &self,
@@ -343,6 +343,7 @@ mod tests {
             warnings: vec![],
             recorded_includes: Vec::new(),
             derived_listing: Default::default(),
+            authored_meta: None,
         };
 
         let input = PipelineData::DocumentAst(doc_ast);

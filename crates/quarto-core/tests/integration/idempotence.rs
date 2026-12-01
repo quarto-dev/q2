@@ -202,7 +202,7 @@ fn run_single_file(
         }
 
         let content = std::fs::read(active).unwrap();
-        let stages = build_q2_preview_pipeline_stages(Vec::new());
+        let stages = build_q2_preview_pipeline_stages(Vec::new().into());
         let (output, _diagnostics) = run_pipeline(
             &content,
             &active.to_string_lossy(),
@@ -311,6 +311,7 @@ fn pandoc_to_document_ast(pandoc: Pandoc, ast_context: ASTContext, path: PathBuf
         warnings: Vec::new(),
         recorded_includes: Vec::new(),
         derived_listing: Default::default(),
+        authored_meta: None,
     }
 }
 

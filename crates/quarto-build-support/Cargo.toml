@@ -1,0 +1,18 @@
+[package]
+name = "quarto-build-support"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Helpers shared by the workspace's build scripts (rerun-if-changed watches that never go permanently stale, write-if-changed outputs, embed compression level)."
+
+[dependencies]
+filetime = "0.2"
+serde_json.workspace = true
+sha2 = "0.11"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

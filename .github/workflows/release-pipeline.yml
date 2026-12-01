@@ -49,9 +49,10 @@
 #
 # q2 deltas from braid:
 #
-# - A functional q2 binary embeds THREE payloads via include_dir!:
-#   the hub MCP bundle (quarto-mcp-launcher), the preview SPA
-#   (quarto-preview), and the trace viewer (quarto-trace-server). A
+# - A functional q2 binary embeds FOUR payloads via include_dir!:
+#   the hub MCP bundle (quarto-mcp-launcher), the preview SPA and the
+#   `--ui editor` hub-client bundle (both quarto-preview), and the
+#   trace viewer (quarto-trace-server). A
 #   build without them succeeds but ships placeholders (the 2026-05-20
 #   stale-embed incident class) — the per-target "verify binary" step
 #   fails the release if any placeholder is detected. The musl legs get
@@ -74,6 +75,12 @@
 #   distribution is `npx @quarto/hub-mcp` (bd-3tak0lyy); this tarball
 #   exists only until the npm channel lands (bd-sca6g1tu; plan
 #   claude-notes/plans/2026-06-19-release-standalone-hub-mcp-bundle.md).
+# - A `quarto-hub-client-wasm-<version>.tar.gz` asset (bd-m7oy2asc): the
+#   compiled crates/wasm-quarto-hub-client/pkg tree, packaged once in
+#   web-payloads with repo-relative paths, so Connect satellite editor
+#   builds (build-editor.sh in connect-satellites) can download the
+#   wasm-bindgen package for a pinned release instead of rebuilding it
+#   with a nightly Rust toolchain.
 # - The bundled quarto-hub.com OAuth defaults (QUARTO_HUB_BUNDLED_*)
 #   are injected from repo secrets/vars into the cargo build env —
 #   release builds only; see crates/quarto-mcp-launcher/src/defaults.rs
@@ -90,9 +97,10 @@
 #   can use `install.sh --from-source`.
 # - The linux legs still build with `--features vendored-openssl` so
 #   the binary has no runtime libssl dependency. openssl reaches q2
-#   only through our samod fork's tungstenite/native-tls wiring;
-#   bd-r7s13dfb tracks moving that to rustls, which would let this
-#   feature (and the openssl build entirely) go away.
+#   only through samod's tungstenite/native-tls wiring (the upstream
+#   crate's `tungstenite` feature); bd-r7s13dfb tracks moving that to
+#   rustls, which would let this feature (and the openssl build
+#   entirely) go away.
 #
 # Signing key: MINISIGN_SECRET_KEY repo secret; the public half is pinned
 # in install.sh (MINISIGN_PUBKEY) and README. The sign step verifies its
@@ -181,7 +189,8 @@ jobs:
 
   # Target-independent embedded payloads, built once: the WASM module
   # (wasm32, same bytes for every release target), the preview SPA that
-  # consumes it, the trace viewer, and the `q2 docs llms` docs embed.
+  # consumes it, the hub-client editor embed (`q2 preview --ui editor`),
+  # the trace viewer, and the `q2 docs llms` docs embed.
   # Toolchain steps mirror hub-client-e2e.yml (the canonical WASM CI
   # setup).
   #
@@ -242,6 +251,40 @@ jobs:
         run: npm run build:wasm
         working-directory: hub-client
 
+      # Release asset for Connect satellite editor builds (bd-m7oy2asc):
+      # the same wasm-bindgen pkg the build legs embed, tarred with
+      # repo-relative paths so `tar -xzf ... -C <q2 checkout>` drops it
+      # exactly where the committed hub-client/wasm-quarto-hub-client
+      # symlink points. Packaged once here because the wasm is
+      # target-independent; signed and published by the release job like
+      # every other asset. Tar the real directory, never the symlink
+      # (same rule as the web-payloads artifact staging below).
+      - name: Package hub-client WASM pkg (satellite editor builds)
+        shell: bash
+        run: |
+          PKG=crates/wasm-quarto-hub-client/pkg
+          for f in wasm_quarto_hub_client.js wasm_quarto_hub_client_bg.wasm \
+                   wasm_quarto_hub_client.d.ts wasm_quarto_hub_client_bg.wasm.d.ts; do
+            test -s "$PKG/$f" || { echo "::error::$PKG/$f missing or empty"; exit 1; }
+          done
+          # Cheap syntax gate on the glue: a truncated .js fails here
+          # rather than in a satellite's vite build.
+          node --check --input-type=module < "$PKG/wasm_quarto_hub_client.js"
+          ASSET="quarto-hub-client-wasm-${{ inputs.version }}.tar.gz"
+          tar -czf "$ASSET" "$PKG"
+          sha256sum "$ASSET" > "$ASSET.sha256"
+          sha256sum -c "$ASSET.sha256"
+          tar -tzf "$ASSET"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: hub-client-wasm-pkg
+          path: |
+            quarto-hub-client-wasm-${{ inputs.version }}.tar.gz
+            quarto-hub-client-wasm-${{ inputs.version }}.tar.gz.sha256
+          retention-days: 7
+          if-no-files-found: error
+
       # Same npm invocations as `cargo xtask build-trace-viewer` /
       # `build-q2-preview-spa`, without compiling xtask on this runner.
       - name: Build trace-viewer
@@ -252,12 +295,33 @@ jobs:
         run: npm run build
         working-directory: q2-preview-spa
 
+      # The `q2 preview --ui editor` embed (live-share Phase 4,
+      # bd-jt1etjbn; GH #869 / bd-yx63o8wo): target-independent like the
+      # other SPA dists. Same npm invocation `cargo xtask
+      # build-hub-client-embed` wraps, without compiling xtask on this
+      # runner. The script re-runs `build:wasm`, which is a cargo no-op
+      # on the warm target dir from the WASM step above (plus a
+      # bindgen/wasm-opt re-pass), so this stays cheap.
+      - name: Build hub-client preview embed (--ui editor)
+        run: npm run build:preview-embed
+        working-directory: hub-client
+
+      # The MCP bundle's qmd parser (CAP-11): a wasm32 artifact like the
+      # others above — target-independent, so build it once here and let
+      # every bundle-building leg reuse it (their freshness stamps match
+      # the shared checkout, so `npm run bundle` skips rebuilding).
+      - name: Install wasm-pack
+        uses: taiki-e/install-action@wasm-pack
+
+      - name: Build wasm-qmd-parser (nodejs target)
+        run: node ts-packages/quarto-hub-mcp/scripts/build-qmd-parser.mjs
+
       # Docs embed for `q2 docs llms` (bd-hwop1zii). Target-independent
       # like the SPA dists, so it is staged once here rather than on
       # every build leg — where cross-compiled targets could not run the
       # `q2` that renders the docs anyway. `build-agents-docs` builds a
-      # host `q2` itself (via `cargo run --bin q2`); a debug binary is
-      # fine, it only has to render.
+      # host `q2` itself (once, dev profile, then runs it per render); a
+      # debug binary is fine, it only has to render.
       # The xtask also stages `docs/examples/` (a gitignored resource the
       # docs declare) first — on this fresh checkout nothing else does,
       # and `q2 render docs` fails hard without it (v0.27.0 attempt 1).
@@ -283,15 +347,39 @@ jobs:
           path: |
             trace-viewer/dist
             q2-preview-spa/dist
+            # `q2 preview --ui editor` embed. Quarto-preview's build.rs
+            # silently embeds a placeholder when this is missing
+            # (GH #869) — `if-no-files-found: error` below is the guard.
+            hub-client/dist-preview-embed
             agents-docs-dist
             # The wasm-pack artifacts (glue JS + .wasm) themselves: the
             # per-target build legs and the hub-mcp-bundle job run
             # `npm run bundle`, whose buildWasmHost refuses to bundle
             # without them — and rebuilding them here would mean the
             # whole wasm32/wasm-bindgen/binaryen toolchain on every leg.
-            hub-client/wasm-quarto-hub-client
+            #
+            # Stage the real output directory, never the committed
+            # hub-client/wasm-quarto-hub-client symlink that points at
+            # it: on a checkout that has not built WASM the symlink
+            # dangles (Linux/macOS) or is a plain text file (Windows,
+            # no core.symlinks), and download-artifact cannot create a
+            # directory under either — every downstream job then fails
+            # with "Artifact download failed after 5 retries" (nightly
+            # 2026-10-14). Glob-ing the symlink here uploads the files
+            # under the symlink path, which is exactly what breaks.
+            crates/wasm-quarto-hub-client/pkg
+            # The qmd parser wasm (CAP-11), built once here — the
+            # hub-mcp-bundle job stages it without rebuilding.
+            crates/wasm-qmd-parser/pkg-nodejs
           retention-days: 7
           if-no-files-found: error
+          # pkg-nodejs/.build-stamp is a dotfile, and upload-artifact
+          # drops hidden files by default. Without the stamp, every
+          # downstream `npm run bundle` sees the pkg as stale and tries
+          # to rebuild it with wasm-pack, which only this job installs
+          # (dry-run nightly 38625518489). None of the other staged
+          # dirs contain hidden files.
+          include-hidden-files: true
 
   # Standalone hub MCP server bundle (bd-sca6g1tu): the same
   # ts-packages/quarto-hub-mcp dist-bundle that gets embedded into q2,
@@ -315,7 +403,8 @@ jobs:
   hub-mcp-bundle:
     name: Build standalone hub MCP bundle
     # web-payloads: the bundle build needs the wasm-pack artifacts
-    # (hub-client/wasm-quarto-hub-client/) for the WASM render host.
+    # (crates/wasm-quarto-hub-client/pkg/) for the WASM render host, and
+    # the qmd parser pkg (crates/wasm-qmd-parser/pkg-nodejs, CAP-11).
     needs: [check-inputs, web-payloads]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -340,8 +429,11 @@ jobs:
 
       # Target-independent payloads from the web-payloads job, placed
       # where the bundle build looks for them — the wasm-pack artifacts
-      # (hub-client/wasm-quarto-hub-client/) are required: buildWasmHost
-      # refuses to ship a stub host.
+      # (crates/wasm-quarto-hub-client/pkg/) are required: buildWasmHost
+      # refuses to ship a stub host. The qmd parser wasm (CAP-11) also
+      # comes from web-payloads — this job has no Rust toolchain, and
+      # with the pkg present and fresh (same checkout) `npm run bundle`
+      # stages it without rebuilding.
       - uses: actions/download-artifact@v8
         with:
           name: web-payloads
@@ -354,8 +446,9 @@ jobs:
         run: npm run bundle -w ts-packages/quarto-hub-mcp
 
       # Fail closed: a real bundle (not the empty/placeholder case), every
-      # requested keyring addon staged, and the module graph actually
-      # loads under node (the linux-x64 addon resolves on this runner).
+      # requested keyring addon staged, the qmd parser staged AND loading,
+      # and the module graph actually loads under node (the linux-x64
+      # addon resolves on this runner).
       - name: Verify bundle
         shell: bash
         run: |
@@ -370,6 +463,14 @@ jobs:
             test -d "$DIR/node_modules/@napi-rs/keyring-$P" \
               || { echo "::error::keyring addon for $P not staged"; exit 1; }
           done
+          for f in package.json wasm_qmd_parser.js wasm_qmd_parser_bg.wasm; do
+            test -f "$DIR/node_modules/wasm-qmd-parser/$f" \
+              || { echo "::error::qmd parser $f not staged"; exit 1; }
+          done
+          node --input-type=module -e \
+            "const m = await import('./$DIR/node_modules/wasm-qmd-parser/wasm_qmd_parser.js'); \
+             const r = JSON.parse(m.parse_qmd('# ok\n', 'true')); \
+             if (r.success !== true) { console.error('qmd parser smoke failed'); process.exit(1); }"
           node "$DIR/index.mjs" --help >/dev/null
 
       # Build a copy named for the version so the tarball extracts into a
@@ -600,6 +701,14 @@ jobs:
           QUARTO_HUB_BUNDLED_CLIENT_SECRET: ${{ secrets.QUARTO_HUB_MCP_CLIENT_SECRET }}
           QUARTO_HUB_BUNDLED_SERVER: ${{ vars.QUARTO_HUB_SERVER }}
           NIGHTLY_VERSION: ${{ inputs.channel == 'nightly' && inputs.version || '' }}
+          # aarch64 only: Ubuntu's gcc defaults to -moutline-atomics,
+          # whose __aarch64_* helpers musl-gcc does not link, so every
+          # atomics probe in jemalloc's configure fails to link and the
+          # build dies with "Don't have atomics implemented on this
+          # platform". jemalloc comes in via pagefind, which pulls in
+          # tikv-jemallocator on every 64-bit musl target (dry-run
+          # nightly 38634938445). Inline atomics are fine on armv8.0.
+          CFLAGS_aarch64_unknown_linux_musl: ${{ matrix.target == 'aarch64-unknown-linux-musl' && '-mno-outline-atomics' || '' }}
         run: |
           for VAR in QUARTO_HUB_BUNDLED_CLIENT_ID QUARTO_HUB_BUNDLED_CLIENT_SECRET QUARTO_HUB_BUNDLED_SERVER; do
             if [ -z "${!VAR}" ]; then
@@ -682,6 +791,40 @@ jobs:
           case "$DOCS_COMMIT_LINE" in
             *"(dirty)") echo "::warning::embedded docs were staged from a dirty tree at $EXPECTED_SHA" ;;
           esac
+
+          # `q2 docs serve` (bd-x248xpyh) reads the same embed; prove the
+          # binary can decode it and serve the site's home page. Skipped
+          # on Windows, where backgrounding and killing a native process
+          # from Git Bash is unreliable; the embed-info gate above still
+          # covers the Windows embed.
+          if [ "$RUNNER_OS" != "Windows" ]; then
+            "$BIN" docs serve --no-browser --port 0 > docs-serve.out 2>&1 &
+            SERVE_PID=$!
+            DOCS_URL=""
+            for _ in $(seq 1 50); do
+              DOCS_URL=$(grep -o 'http://127\.0\.0\.1:[0-9]*/' docs-serve.out | head -n 1 || true)
+              [ -n "$DOCS_URL" ] && break
+              sleep 0.2
+            done
+            if [ -z "$DOCS_URL" ] || ! curl -fsS "$DOCS_URL" | grep -q 'Quarto 2'; then
+              echo "::error::\`q2 docs serve\` did not serve the embedded docs home page"
+              cat docs-serve.out
+              FAIL=1
+            fi
+            kill "$SERVE_PID" 2>/dev/null || true
+          fi
+
+          # Embedded bundler: build a tiny extension with the release binary.
+          # It runs the embedded rollup driver under the runner's Node 24 (the
+          # same Node TS engine extensions need), so this is where the musl and
+          # Windows binaries' build path is exercised.
+          mkdir -p verify-ext/src
+          printf 'title: T\nversion: 1.0.0\ncontributes:\n  engines:\n    - path: dist/e.js\n' > verify-ext/_extension.yml
+          echo 'export default { name: "verify-ext" };' > verify-ext/src/e.ts
+          if ! "$BIN" call build-ts-extension verify-ext || ! grep -q 'verify-ext' verify-ext/dist/e.js; then
+            echo "::error::release binary cannot build a TS extension (embedded rollup driver or Node failed)"
+            FAIL=1
+          fi
           exit $FAIL
 
       # Live-share local asset serving (plan Phase 2, bd-ee2fqm95): a
@@ -691,7 +834,8 @@ jobs:
       # artifact makes that true by construction, and this step is the
       # tripwire: record each platform's embedded hashes so the
       # asset-manifest-check job can fail the release on drift. A missing
-      # viewer hash means the placeholder SPA snuck in, so fail here.
+      # viewer hash means the placeholder SPA snuck in; a missing editor
+      # hash means the `--ui editor` embed did (GH #869). Fail on either.
       - name: Record embedded asset manifest hashes
         shell: bash
         run: |
@@ -701,6 +845,10 @@ jobs:
           "$BIN" preview --print-asset-manifest-hashes | tee "$OUT"
           if ! grep -Eq '^viewer: [0-9a-f]{64}$' "$OUT"; then
             echo "::error::release binary embeds no viewer asset manifest (placeholder SPA?)"
+            exit 1
+          fi
+          if ! grep -Eq '^editor: [0-9a-f]{64}$' "$OUT"; then
+            echo "::error::release binary embeds no editor asset manifest (placeholder --ui editor?)"
             exit 1
           fi
 
@@ -891,6 +1039,14 @@ jobs:
           name: hub-mcp-bundle
           path: artifacts
 
+      # The hub-client WASM package for Connect satellite editor builds
+      # (bd-m7oy2asc), packaged in web-payloads — also its own artifact
+      # name, for the same reason.
+      - uses: actions/download-artifact@v8
+        with:
+          name: hub-client-wasm-pkg
+          path: artifacts
+
       - name: Validate all platforms present, combine and verify checksums
         run: |
           cd artifacts
@@ -914,6 +1070,28 @@ jobs:
           sha256sum -c checksums.sha256
           cat checksums.sha256
 
+      # The verified checksums, for the homebrew-* jobs below: they render
+      # the formula from these rather than from the published release.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-checksums
+          path: artifacts/checksums.sha256
+          retention-days: 7
+          if-no-files-found: error
+
+      # Fail closed on a truncated or mispackaged satellite WASM asset:
+      # the four pkg files must sit at their repo-relative paths (the
+      # extraction contract documented in the notes below).
+      - name: Verify hub-client WASM package contents
+        run: |
+          ASSET=$(ls artifacts/quarto-hub-client-wasm-*.tar.gz)
+          tar -tzf "$ASSET"
+          for f in wasm_quarto_hub_client.js wasm_quarto_hub_client_bg.wasm \
+                   wasm_quarto_hub_client.d.ts wasm_quarto_hub_client_bg.wasm.d.ts; do
+            tar -tzf "$ASSET" | grep -qx "crates/wasm-quarto-hub-client/pkg/$f" \
+              || { echo "::error::$ASSET is missing crates/wasm-quarto-hub-client/pkg/$f"; exit 1; }
+          done
+
       # Trusted comment = archive filename: it is part of the signed
       # payload, and install.sh compares it against the file they asked
       # for, so a signature cannot be replayed from another artifact.
@@ -936,9 +1114,12 @@ jobs:
           # here instead of shipping artifacts no installer can verify.
           PUBKEY="$(sed -n 's/^MINISIGN_PUBKEY="\(.*\)"$/\1/p' install.sh)"
           test -n "$PUBKEY"
-          # The q2 platform archives plus the standalone MCP bundle. Each
-          # gets a signature whose trusted comment is its own filename.
-          for ARCHIVE in artifacts/q2-*.tar.gz artifacts/quarto-hub-mcp-*.tar.gz; do
+          # The q2 platform archives, the standalone MCP bundle, and the
+          # hub-client WASM package. Each gets a signature whose trusted
+          # comment is its own filename. (An unmatched glob stays literal
+          # and fails minisign, so a missing asset fails closed here.)
+          for ARCHIVE in artifacts/q2-*.tar.gz artifacts/quarto-hub-mcp-*.tar.gz \
+                         artifacts/quarto-hub-client-wasm-*.tar.gz; do
             NAME="$(basename "$ARCHIVE")"
             minisign -Sm "$ARCHIVE" -s "$key" -t "$NAME"
             minisign -Vm "$ARCHIVE" -P "$PUBKEY"
@@ -1032,6 +1213,16 @@ jobs:
             echo "the bundled \`README.md\` for the OAuth env vars to set."
             echo "_(Experimental, temporary channel — \`npx\` distribution is planned.)_"
             echo
+            echo "## Hub client WASM package (Connect satellite builds)"
+            echo
+            echo "\`quarto-hub-client-wasm-${VERSION}.tar.gz\` carries the compiled"
+            echo "\`crates/wasm-quarto-hub-client/pkg/\` tree (wasm-bindgen web target,"
+            echo "\`wasm-opt -Oz\`) — the render engine the Quarto Hub editor loads."
+            echo "Extract it at the root of a q2 checkout of this tag"
+            echo "(\`tar -xzf quarto-hub-client-wasm-${VERSION}.tar.gz -C /path/to/q2\`);"
+            echo "Connect satellite builds (\`build-editor.sh\`) consume it that way."
+            echo "Most users do not need this asset."
+            echo
             if [ -n "$RANGE" ]; then
               echo "## Changes (${RANGE%%..*} → ${SHA:0:12})"
               echo
@@ -1083,6 +1274,8 @@ jobs:
             artifacts/q2-*.zip artifacts/q2-*.zip.sha256 \
             artifacts/quarto-hub-mcp-*.tar.gz artifacts/quarto-hub-mcp-*.tar.gz.sha256 \
             artifacts/quarto-hub-mcp-*.tar.gz.minisig \
+            artifacts/quarto-hub-client-wasm-*.tar.gz artifacts/quarto-hub-client-wasm-*.tar.gz.sha256 \
+            artifacts/quarto-hub-client-wasm-*.tar.gz.minisig \
             artifacts/checksums.sha256
 
       # Dry run: everything above ran (build, verify gates, signing), and
@@ -1097,3 +1290,120 @@ jobs:
             notes.md
           retention-days: 7
           if-no-files-found: error
+
+  # Homebrew (stable releases only). Renders Formula/q2.rb for the
+  # quarto-dev/homebrew-tap tap (`brew install quarto-dev/tap/q2`), checks
+  # it with brew on Linux and macOS, then pushes it to the tap.
+  #
+  # The checksums come from the release job's `release-checksums`
+  # artifact (the set it verified with `sha256sum -c` and then signed),
+  # not from the published release. So `brew install` in homebrew-test,
+  # which downloads the published archives and checks them against the
+  # formula, also checks that the release assets are the bytes this run
+  # built.
+  #
+  # All three jobs run after `release`, so a failure here cannot block or
+  # undo a release.
+  homebrew-formula:
+    name: Render Homebrew formula
+    needs: [release]
+    if: inputs.publish && inputs.channel == 'release' && !contains(inputs.version, '-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-checksums
+          path: ${{ runner.temp }}/checksums
+
+      - name: Render formula
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/formula"
+          scripts/homebrew-formula.sh "$VERSION" "$RUNNER_TEMP/checksums/checksums.sha256" \
+            > "$RUNNER_TEMP/formula/q2.rb"
+          cat "$RUNNER_TEMP/formula/q2.rb"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: homebrew-formula
+          path: ${{ runner.temp }}/formula/q2.rb
+          retention-days: 7
+          if-no-files-found: error
+
+  # Linux tests the linux_amd64 archive and macOS the darwin_arm64 one.
+  homebrew-test:
+    name: Test Homebrew formula (${{ matrix.os }})
+    needs: [homebrew-formula]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+      HOMEBREW_NO_ENV_HINTS: 1
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: homebrew-formula
+          path: ${{ runner.temp }}/formula
+
+      - name: brew style, audit, install and test
+        run: |
+          # The ubuntu runners ship Homebrew but leave it off PATH.
+          if ! command -v brew >/dev/null; then
+            eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          fi
+          brew tap-new --no-git local/q2-ci
+          # Homebrew 7 refuses to load formulae from untrusted taps, and a
+          # tap-new tap is never trusted. (`brew install quarto-dev/tap/q2`
+          # trusts the tap itself, so users don't need this step.)
+          brew trust --tap local/q2-ci
+          cp "$RUNNER_TEMP/formula/q2.rb" "$(brew --repository local/q2-ci)/Formula/q2.rb"
+          brew style local/q2-ci/q2
+          brew audit --strict --online local/q2-ci/q2
+          brew install local/q2-ci/q2
+          brew test --verbose local/q2-ci/q2
+
+  # HOMEBREW_TAP_TOKEN is a fine-grained token with contents:write on the
+  # tap only. Until it is set, this job skips itself (the two jobs above
+  # still run, so the formula is checked either way).
+  homebrew-tap:
+    name: Push formula to Homebrew tap
+    needs: [homebrew-test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: homebrew-formula
+          path: ${{ runner.temp }}/formula
+
+      - name: Push formula to the tap
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [ -z "$TAP_TOKEN" ]; then
+            echo "::notice::HOMEBREW_TAP_TOKEN is not set; skipping the Homebrew tap."
+            exit 0
+          fi
+          git clone "https://x-access-token:${TAP_TOKEN}@github.com/quarto-dev/homebrew-tap.git" "$RUNNER_TEMP/tap"
+          cd "$RUNNER_TEMP/tap"
+          mkdir -p Formula
+          cp "$RUNNER_TEMP/formula/q2.rb" Formula/q2.rb
+          git add Formula/q2.rb
+          git diff --cached --quiet && exit 0
+          git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "q2 $VERSION"
+          git push

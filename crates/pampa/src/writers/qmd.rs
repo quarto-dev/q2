@@ -9,6 +9,7 @@ use crate::pandoc::inline::Inline;
 use crate::pandoc::list::{ListNumberDelim, ListNumberStyle};
 use crate::pandoc::table::{Alignment, Cell, ColWidth, Row, Table};
 use crate::pandoc::treesitter_utils::html_block::{starts_block_html, starts_raw_text_element};
+use crate::pandoc::treesitter_utils::span_link_helpers::escape_uri;
 use crate::pandoc::{
     Block, BlockQuote, BulletList, CodeBlock, DefinitionList, Figure, Header, HorizontalRule,
     LineBlock, OrderedList, Pandoc, Paragraph, Plain, RawBlock, Str,
@@ -245,7 +246,10 @@ impl<'a, W: Write + ?Sized> Write for BulletListContext<'a, W> {
                 if self.is_first_line {
                     self.inner.write_all(&[self.marker, b' '])?;
                     self.is_first_line = false;
-                } else {
+                } else if byte != b'\n' {
+                    // A blank line stays empty: the qmd reader takes an
+                    // indentation-only line as making the list tight
+                    // (bd-25ezfgs8), and CommonMark does not need it indented.
                     self.inner.write_all(b"  ")?;
                 }
                 self.at_line_start = false;
@@ -322,7 +326,8 @@ impl<'a, W: Write + ?Sized> Write for OrderedListContext<'a, W> {
                         }
                     }
                     self.is_first_line = false;
-                } else {
+                } else if byte != b'\n' {
+                    // A blank line stays empty (see `BulletListContext`).
                     self.inner.write_all(self.indent.as_bytes())?;
                 }
                 self.at_line_start = false;
@@ -494,7 +499,7 @@ fn id_expressible_as_shorthand(id: &str) -> bool {
 }
 
 fn write_attr<W: std::io::Write + ?Sized>(
-    attr: &crate::pandoc::Attr,
+    attr: &quarto_pandoc_types::AttrTuple,
     writer: &mut W,
     _ctx: &mut QmdWriterContext,
 ) -> std::io::Result<()> {
@@ -536,7 +541,7 @@ fn write_attr<W: std::io::Write + ?Sized>(
 /// code spans) where the parser encodes a space-separated `{lang .cls}`
 /// language token as a literal bracket-wrapped class string
 /// (`"{python}"` — see `test_code_block_attributes.rs` and
-/// `engine_cell_lang` in `quarto-core::engine::capture_splice`, the
+/// `engine_cell_lang` in `quarto-core::engine::cell_lang`, the
 /// reader-side unwrap this mirrors). Such a class is written back as a
 /// bare, unprefixed token instead of being dot-prefixed like a normal
 /// class, so `{python .marimo}` round-trips instead of becoming
@@ -549,7 +554,7 @@ fn write_code_attr<W: std::io::Write + ?Sized>(
     writer: &mut W,
     _ctx: &mut QmdWriterContext,
 ) -> std::io::Result<()> {
-    let (id, classes, keyvals) = attr;
+    let (id, classes, keyvals) = &**attr;
     let mut wrote_something = false;
     write!(writer, "{{")?;
     if id_expressible_as_shorthand(id) {
@@ -714,7 +719,7 @@ fn write_div(
     // A div whose first class is an editorial mark's is written with the
     // block marker (`::: --`), the rest of its attributes following it.
     // The reader puts the mark's class first, so this round-trips.
-    let (id, classes, keyvals) = &div.attr;
+    let (id, classes, keyvals) = &*div.attr;
     match classes.first().and_then(|c| editorial_marker_for_class(c)) {
         Some(marker) => {
             write!(writer, "::: {marker}")?;
@@ -742,8 +747,9 @@ fn write_div(
 }
 
 /// Pandoc's `taskListItemToAscii`: when a list item's first block is a
-/// `Plain`/`Paragraph` starting with `Str "☐"`/`Str "☒"` + `Space` (the
-/// task-list convention the reader produces), rewrite the ballot-box `Str`
+/// `Plain`/`Paragraph` starting with `Str "☐"`/`Str "☒"` + `Space`, or
+/// holding that `Str` alone (the task-list convention the reader produces),
+/// rewrite the ballot-box `Str`
 /// into `RawInline("markdown", "[ ]"/"[x]")` so the qmd writer round-trips
 /// the source syntax instead of emitting the Unicode character. The raw
 /// inline inherits the marker's source-info (the original bracket bytes).
@@ -761,14 +767,19 @@ fn task_item_to_ascii(item: &[Block]) -> Option<Vec<Block>> {
         "☒" => "[x]",
         _ => return None,
     };
-    if !matches!(content.get(1), Some(crate::pandoc::Inline::Space(_))) {
-        return None;
-    }
-    let marker = crate::pandoc::Inline::RawInline(crate::pandoc::RawInline {
+    // An empty item is the lone marker `Str` (bd-2ydvebkc). The grammar's
+    // marker token requires the whitespace after `]`, so write it here —
+    // without it `- [ ]` reads back as an empty span, not a task item.
+    let text = match content.get(1) {
+        Some(crate::pandoc::Inline::Space(_)) => ascii.to_string(),
+        None => format!("{ascii} "),
+        Some(_) => return None,
+    };
+    let marker = crate::pandoc::Inline::RawInline(Box::new(crate::pandoc::RawInline {
         format: "markdown".to_string(),
-        text: ascii.to_string(),
+        text,
         source_info: s.source_info.clone(),
-    });
+    }));
     let mut rewritten: Vec<Block> = item.to_vec();
     match &mut rewritten[0] {
         Block::Plain(p) => p.content[0] = marker,
@@ -778,19 +789,70 @@ fn task_item_to_ascii(item: &[Block]) -> Option<Vec<Block>> {
     Some(rewritten)
 }
 
+/// Spell the list tight (no blank lines between items or between an item's
+/// blocks) unless some item directly contains a `Paragraph`.
+///
+/// The reader (CommonMark, bd-az53ojvo) turns every direct `Paragraph` of a
+/// tight list's items into `Plain`, so a `Paragraph` anywhere means loose.
+/// Items with no paragraph at all (a code block, a sublist, an empty item)
+/// carry no spacing information either way, so they must not force the
+/// loose spelling: `[[BulletList ..], [Plain]]` written with a blank line
+/// between the items would read back as `[[BulletList ..], [Para]]`.
+/// (pandoc's markdown writer looks only at each item's first block and does
+/// lose that shape; the qmd writer round-trips it.)
+fn list_is_tight<'a>(mut items: impl Iterator<Item = &'a [Block]>) -> bool {
+    !items.any(|item| {
+        item.iter()
+            .any(|block| matches!(block, Block::Paragraph(_)))
+    })
+}
+
+/// In a tight item two blocks are written back to back, except where the
+/// reader would then merge them: a block quote directly followed by another
+/// block quote continues it, and a paragraph directly below a block quote or
+/// a sublist is a lazy continuation line of it. Those pairs get a blank line
+/// even in a tight list. (A tight item holding such a pair *and* a `Plain`
+/// has no CommonMark spelling at all; the reader never produces one, and
+/// the blank line is the conservative choice for an AST built by hand.)
+fn tight_blocks_need_separator(prev: &Block, next: &Block) -> bool {
+    let prev_can_continue = matches!(
+        prev,
+        Block::BlockQuote(_) | Block::BulletList(_) | Block::OrderedList(_)
+    );
+    let next_is_text = matches!(next, Block::Plain(_) | Block::Paragraph(_));
+    let both_quotes = matches!(prev, Block::BlockQuote(_)) && matches!(next, Block::BlockQuote(_));
+    (prev_can_continue && next_is_text) || both_quotes
+}
+
+/// In a tight item, the raw HTML block written directly after a list, if it
+/// must be fenced rather than written bare.
+///
+/// The reader's HTML-block extent is the paragraph, so a bare `<!-- -->`
+/// line written tight after a list is read back as a lazy continuation of
+/// the list's last line (a `RawInline`), and an empty item after it can't
+/// interrupt it. Two lists separated that way merge on the next read. A
+/// blank line around the bare block would avoid this, but it makes the item
+/// loose. A fence closes explicitly and stays tight. This is the list
+/// separator the pre-pass inserts between same-delimiter ordered lists, or
+/// one the author wrote (bd-2bcre8cr). At top level and in loose items the
+/// block is still written bare, between blank lines, as pandoc does.
+fn fenced_after_list_in_tight_item<'a>(prev: &Block, block: &'a Block) -> Option<&'a RawBlock> {
+    match (prev, block) {
+        (Block::BulletList(_) | Block::OrderedList(_), Block::RawBlock(raw))
+            if raw.format == "html" && html_writes_bare(&raw.text) =>
+        {
+            Some(raw)
+        }
+        _ => None,
+    }
+}
+
 fn write_bulletlist(
     bulletlist: &BulletList,
     buf: &mut dyn std::io::Write,
     ctx: &mut QmdWriterContext,
 ) -> std::io::Result<()> {
-    // A list is tight if every non-empty item starts with Plain (not Para).
-    // Length-0 items (Vec<Block> = []) carry no spacing information and
-    // are skipped here, so a list with a trailing empty item stays tight
-    // when its other items are tight.
-    let is_tight = bulletlist
-        .content
-        .iter()
-        .all(|item| item.is_empty() || matches!(item[0], Block::Plain(_)));
+    let is_tight = list_is_tight(bulletlist.content.iter().map(Vec::as_slice));
 
     // Read before the items are written: nested lists reset the context field.
     let marker = ctx.bullet_marker;
@@ -828,11 +890,18 @@ fn write_bulletlist(
             let mut item_writer = BulletListContext::new(buf, marker);
             ctx.begin_block_sequence();
             for (j, block) in item.iter().enumerate() {
-                if j > 0 && !is_tight {
-                    // Add a blank line between blocks within a list item in loose lists
+                if j > 0 && (!is_tight || tight_blocks_need_separator(&item[j - 1], block)) {
+                    // Blank line between blocks within a list item: always in
+                    // loose lists, and where the pair would otherwise merge.
                     writeln!(&mut item_writer)?;
                 }
-                write_block(block, &mut item_writer, ctx)?;
+                match (j > 0 && is_tight)
+                    .then(|| fenced_after_list_in_tight_item(&item[j - 1], block))
+                    .flatten()
+                {
+                    Some(raw) => write_rawblock_fenced(raw, &mut item_writer)?,
+                    None => write_block(block, &mut item_writer, ctx)?,
+                }
             }
         }
     }
@@ -846,11 +915,7 @@ fn write_orderedlist(
 ) -> std::io::Result<()> {
     let (start_num, number_style, delimiter) = &orderedlist.attr;
 
-    // See write_bulletlist: empty items don't carry spacing info.
-    let is_tight = orderedlist
-        .content
-        .iter()
-        .all(|item| item.is_empty() || matches!(item[0], Block::Plain(_)));
+    let is_tight = list_is_tight(orderedlist.content.iter().map(Vec::as_slice));
 
     for (i, item) in orderedlist.content.iter().enumerate() {
         if i > 0 && !is_tight {
@@ -883,11 +948,17 @@ fn write_orderedlist(
             OrderedListContext::new(buf, current_num, number_style.clone(), delimiter.clone());
         ctx.begin_block_sequence();
         for (j, block) in item.iter().enumerate() {
-            if j > 0 && !is_tight {
-                // Add a blank line between blocks within a list item in loose lists
+            if j > 0 && (!is_tight || tight_blocks_need_separator(&item[j - 1], block)) {
+                // See write_bulletlist.
                 writeln!(&mut item_writer)?;
             }
-            write_block(block, &mut item_writer, ctx)?;
+            match (j > 0 && is_tight)
+                .then(|| fenced_after_list_in_tight_item(&item[j - 1], block))
+                .flatten()
+            {
+                Some(raw) => write_rawblock_fenced(raw, &mut item_writer)?,
+                None => write_block(block, &mut item_writer, ctx)?,
+            }
         }
     }
     Ok(())
@@ -915,7 +986,7 @@ fn write_header(
         && header.attr_source.id.is_none()
         && header.attr.0 == crate::utils::autoid::auto_generated_id(&header.content)
     {
-        (String::new(), header.attr.1.clone(), header.attr.2.clone())
+        (String::new(), header.attr.1.clone(), header.attr.2.clone()).into()
     } else {
         header.attr.clone()
     };
@@ -970,7 +1041,7 @@ fn write_codeblock(
     }
 
     // Write language/attributes if they exist
-    let (id, classes, keyvals) = &codeblock.attr;
+    let (id, classes, keyvals) = &*codeblock.attr;
 
     // Only write language as bare word if it's a single class with no other attributes
     if classes.len() == 1 && id.is_empty() && keyvals.is_empty() {
@@ -1052,48 +1123,73 @@ fn write_rawblock(rawblock: &RawBlock, buf: &mut dyn std::io::Write) -> std::io:
         writeln!(buf, "{}", rawblock.text.trim_end())?;
     } else {
         // For other formats, use fenced raw block notation with `=` prefix
-        writeln!(buf, "```{{={}}}", rawblock.format)?;
-        write!(buf, "{}", rawblock.text)?;
-        if !rawblock.text.ends_with('\n') {
-            writeln!(buf)?;
-        }
-        writeln!(buf, "```")?;
+        write_rawblock_fenced(rawblock, buf)?;
     }
     Ok(())
 }
 
-// INCREMENTAL WRITER COUPLING: This is the sugar transform for definition lists. The
-// incremental writer always fully rewrites DefinitionList blocks. See: postprocess.rs
-// transform registry.
+/// Write `rawblock` as a ```` ```{=format} ```` fence.
+fn write_rawblock_fenced(rawblock: &RawBlock, buf: &mut dyn std::io::Write) -> std::io::Result<()> {
+    writeln!(buf, "```{{={}}}", rawblock.format)?;
+    write!(buf, "{}", rawblock.text)?;
+    if !rawblock.text.ends_with('\n') {
+        writeln!(buf)?;
+    }
+    writeln!(buf, "```")
+}
+
+/// Write a definition list as the `.definition-list` div the qmd reader
+/// desugars (`transform_definition_list_div`): one `*` item per term, holding
+/// the term and a `-` bullet list of its definitions. Pandoc's
+/// `Term` / `:   Def.` syntax is not qmd.
+///
+/// Two shapes have no div spelling. An empty term is written as the `* []`
+/// placeholder, which the reader maps back to an empty term. A term with no
+/// definitions leaves its item without the nested list, so the div re-reads
+/// as a plain `.definition-list` div: its content survives, its shape does
+/// not (pandoc's markdown cannot express it either).
+///
+/// INCREMENTAL WRITER COUPLING: the sugared form uses BulletList (an
+/// indentation boundary), so the incremental writer always fully rewrites
+/// definition lists. See: postprocess.rs transform registry.
 fn write_definitionlist(
     deflist: &DefinitionList,
     buf: &mut dyn std::io::Write,
     ctx: &mut QmdWriterContext,
 ) -> std::io::Result<()> {
-    for (i, (term, definitions)) in deflist.content.iter().enumerate() {
-        if i > 0 {
-            writeln!(buf)?;
+    writeln!(buf, "::: {{.definition-list}}")?;
+    writeln!(buf)?;
+    for (term, definitions) in &deflist.content {
+        let mut item_writer = BulletListContext::new(buf, '*');
+        ctx.begin_block_sequence();
+        if term.is_empty() {
+            writeln!(item_writer, "[]")?;
+        } else {
+            write_plain(
+                &Plain {
+                    content: term.clone(),
+                    source_info: deflist.source_info.clone(),
+                },
+                &mut item_writer,
+                ctx,
+            )?;
         }
-
-        // Write the term
-        for inline in term {
-            write_inline(inline, buf, ctx)?;
-        }
-        writeln!(buf)?;
-
-        // Write the definitions
-        for definition in definitions {
-            write!(buf, ":   ")?;
-            ctx.begin_block_sequence();
-            for (j, block) in definition.iter().enumerate() {
-                if j > 0 {
-                    writeln!(buf)?;
-                    write!(buf, "    ")?; // Indent subsequent blocks in definition
-                }
-                write_block(block, buf, ctx)?;
-            }
+        if !definitions.is_empty() {
+            // Called directly rather than through `write_block`, whose
+            // sibling alternation would pick `*`; `-` is the documented
+            // spelling for definitions.
+            ctx.bullet_marker = '-';
+            write_bulletlist(
+                &BulletList {
+                    content: definitions.clone(),
+                    source_info: deflist.source_info.clone(),
+                },
+                &mut item_writer,
+                ctx,
+            )?;
         }
     }
+    writeln!(buf, "\n:::")?;
     Ok(())
 }
 
@@ -1106,13 +1202,17 @@ fn write_horizontalrule(
 }
 
 /// Detect the "implicit figure" shape produced by the qmd reader's
-/// single-image-paragraph desugaring (postprocess.rs:884). Such a Figure
-/// has caption == image alt text, a single `Plain[Image]` content block,
-/// and an attr-split where the figure carries only an id and the image
-/// carries only classes/kvs. When this exact shape holds we can round-
-/// trip by emitting just the bare image syntax with the figure's id
-/// merged into the image's attr.
-fn match_implicit_figure_shape(figure: &Figure) -> Option<&crate::pandoc::Image> {
+/// single-image-paragraph desugaring (postprocess.rs:884): a single
+/// `Plain[Image]` content block, a single-`Plain` long caption, and an
+/// attr-split where the figure carries only an id and the image carries
+/// only classes/kvs. When this shape holds we can round-trip by emitting
+/// just the bare image syntax — with the figure's id merged into the
+/// image's attr, the caption as the bracket text, and, when the image's
+/// alt text is not the caption, that alt text as `fig-alt` (see
+/// [`respell_alt_as_fig_alt`]).
+fn match_implicit_figure_shape(
+    figure: &Figure,
+) -> Option<(&crate::pandoc::Image, &crate::pandoc::Inlines)> {
     let [Block::Plain(plain)] = figure.content.as_slice() else {
         return None;
     };
@@ -1126,18 +1226,47 @@ fn match_implicit_figure_shape(figure: &Figure) -> Option<&crate::pandoc::Image>
     let [Block::Plain(caption_plain)] = long.as_slice() else {
         return None;
     };
-    if caption_plain.content != image.content {
+    // An empty caption reads back as a paragraph, not a figure.
+    if caption_plain.content.is_empty() && !image.content.is_empty() {
         return None;
     }
-    let (_fig_id, fig_classes, fig_kvs) = &figure.attr;
+    let (_fig_id, fig_classes, fig_kvs) = &*figure.attr;
     if !fig_classes.is_empty() || !fig_kvs.is_empty() {
         return None;
     }
-    let (img_id, _, _) = &image.attr;
+    let (img_id, _, _) = &*image.attr;
     if !img_id.is_empty() {
         return None;
     }
-    Some(image)
+    Some((image, &caption_plain.content))
+}
+
+/// `image` with `bracket` as its bracket text and its own alt text kept as
+/// `fig-alt` — the spelling the qmd reader turns back into the authored
+/// form, which quarto-core's `image-alt-normalize` folds into the same
+/// alt inlines (bd-ykjwiqcc). Used where the bracket text cannot carry the
+/// alt text: a lone image in a paragraph (the reader would make the alt a
+/// figure caption) and a figure whose alt text is not its caption. An
+/// existing `fig-alt`/`alt` key already beats the alt inlines, so it is
+/// kept as is; the alt text is plain text in every writer, so markup in
+/// the alt inlines is not preserved.
+fn respell_alt_as_fig_alt(
+    image: &crate::pandoc::Image,
+    bracket: &crate::pandoc::Inlines,
+) -> crate::pandoc::Image {
+    let mut out = image.clone();
+    let alt = quarto_pandoc_types::config_value::inlines_to_plain_text(&image.content);
+    let keyed = out.attr.2.contains_key("fig-alt") || out.attr.2.contains_key("alt");
+    let shown = quarto_pandoc_types::config_value::inlines_to_plain_text(bracket);
+    if !keyed && alt != shown {
+        let tracked = out.attr_source.attributes.len() == out.attr.2.len();
+        out.attr.2.insert("fig-alt".to_string(), alt);
+        if tracked {
+            out.attr_source.attributes.push((None, None));
+        }
+    }
+    out.content = bracket.clone();
+    out
 }
 
 fn write_figure(
@@ -1145,8 +1274,12 @@ fn write_figure(
     buf: &mut dyn std::io::Write,
     ctx: &mut QmdWriterContext,
 ) -> std::io::Result<()> {
-    if let Some(image) = match_implicit_figure_shape(figure) {
-        let mut merged = image.clone();
+    if let Some((image, caption)) = match_implicit_figure_shape(figure) {
+        let mut merged = if *caption == image.content {
+            image.clone()
+        } else {
+            respell_alt_as_fig_alt(image, caption)
+        };
         merged.attr.0 = figure.attr.0.clone();
         write_image(&merged, buf, ctx)?;
         // Block-writer contract: every block ends with a trailing newline so
@@ -1260,6 +1393,23 @@ fn cell_has_simple_content(content: &[Block]) -> bool {
 /// - No cells have row_span > 1 or col_span > 1
 /// - All cells contain only "simple" content (single Para/Plain without breaks)
 fn table_can_use_pipe_format(table: &Table) -> bool {
+    // GH #1335: pipe tables have no row-head columns; only a list-table's
+    // `header-cols` can express them.
+    if table_rowhead_columns(table) > 0 {
+        return false;
+    }
+
+    // Pipe tables have no syntax for row attributes (GH #1336)
+    let mut all_rows = table
+        .head
+        .rows
+        .iter()
+        .chain(table.bodies.iter().flat_map(|b| b.body.iter()))
+        .chain(table.foot.rows.iter());
+    if all_rows.any(|row| !is_empty_attr(&row.attr)) {
+        return false;
+    }
+
     // Check header rows
     for row in &table.head.rows {
         for cell in &row.cells {
@@ -1299,6 +1449,18 @@ fn table_can_use_pipe_format(table: &Table) -> bool {
     }
 
     true
+}
+
+/// The number of row-head columns to write as a list-table's
+/// `header-cols`. A list-table has one body; for a table with several,
+/// the largest count wins.
+fn table_rowhead_columns(table: &Table) -> usize {
+    table
+        .bodies
+        .iter()
+        .map(|b| b.rowhead_columns)
+        .max()
+        .unwrap_or(0)
 }
 
 /// Convert Alignment to character code for list-table
@@ -1390,6 +1552,13 @@ fn write_list_table(
         attrs.push(format!("header-rows=\"{}\"", header_row_count));
     }
 
+    // GH #1335: the reader stores `header-cols` (default 0) as the
+    // body's `rowhead_columns`.
+    let header_cols = table_rowhead_columns(table);
+    if header_cols > 0 {
+        attrs.push(format!("header-cols=\"{}\"", header_cols));
+    }
+
     // Add alignments if there are non-default alignments
     let has_non_default_aligns = table.colspec.iter().any(|(a, _)| *a != Alignment::Default);
     if has_non_default_aligns {
@@ -1474,10 +1643,25 @@ fn write_list_table(
     // Write each row as a bullet list item containing a nested bullet list of cells
     for row in all_rows {
         // Each row is "* - cell1\n  - cell2\n..."
+        // A row's cells are one inner list, so its looseness decides whether
+        // a cell's text reads as Para or Plain. A loose row gets a blank line
+        // between its cells, as in write_bulletlist (GH #1158).
+        let row_is_tight = list_is_tight(row.cells.iter().map(|c| c.content.as_slice()));
+        // Row attributes go in an empty span before the cell list, which
+        // the reader moves back onto the row (GH #1336).
+        let row_has_attr = !is_empty_attr(&row.attr) && !row.cells.is_empty();
+        if row_has_attr {
+            write!(buf, "* []")?;
+            write_attr(&row.attr, buf, ctx)?;
+            writeln!(buf)?;
+        }
         for (cell_idx, cell) in row.cells.iter().enumerate() {
-            if cell_idx == 0 {
+            if cell_idx == 0 && !row_has_attr {
                 write!(buf, "* ")?;
             } else {
+                if !row_is_tight {
+                    writeln!(buf)?;
+                }
                 write!(buf, "  ")?;
             }
             write!(buf, "- ")?;
@@ -2188,7 +2372,7 @@ fn write_linebreak(
 /// Returns the anchor id if it matches, None otherwise.
 fn anchor_shorthand_id(link: &crate::pandoc::Link) -> Option<&str> {
     // Must have exactly one class "anchor", no id, no key-value pairs
-    let (ref id, ref classes, ref kvs) = link.attr;
+    let (ref id, ref classes, ref kvs) = *link.attr;
     if !id.is_empty() || classes.len() != 1 || classes[0] != "anchor" || !kvs.is_empty() {
         return None;
     }
@@ -2224,7 +2408,7 @@ fn write_link(
     write!(buf, "[")?;
     write_inline_run(&link.content, buf, ctx, false)?;
     write!(buf, "](")?;
-    write!(buf, "{}", link.target.0)?;
+    write!(buf, "{}", escape_uri(&link.target.0))?;
     if !link.target.1.is_empty() {
         write!(buf, " \"{}\"", escape_quotes(&link.target.1))?;
     }
@@ -2243,7 +2427,7 @@ fn write_image(
     write!(buf, "![")?;
     write_inline_run(&image.content, buf, ctx, false)?;
     write!(buf, "](")?;
-    write!(buf, "{}", image.target.0)?;
+    write!(buf, "{}", escape_uri(&image.target.0))?;
     if !image.target.1.is_empty() {
         write!(buf, " \"{}\"", escape_quotes(&image.target.1))?;
     }
@@ -2340,7 +2524,7 @@ fn write_span(
     buf: &mut dyn std::io::Write,
     ctx: &mut QmdWriterContext,
 ) -> std::io::Result<()> {
-    let (id, classes, keyvals) = &span.attr;
+    let (id, classes, keyvals) = &*span.attr;
 
     // A span whose first class is an editorial mark's is written with the
     // decorated syntax (`[++ …]`), the rest of its attributes following in
@@ -3245,6 +3429,17 @@ pub fn write_paragraph(
 ) -> std::io::Result<()> {
     // A paragraph's first line begins a line, in a list item or block quote too.
     ctx.at_line_start = true;
+    // A lone image with alt text is not a figure (the reader would already
+    // have made it one), but written as `![alt](src)` it would re-read as
+    // one, captioned by its alt text: spell the alt as `fig-alt` instead.
+    if let [Inline::Image(image)] = para.content.as_slice()
+        && !image.content.is_empty()
+    {
+        let respelled = Inline::Image(Box::new(respell_alt_as_fig_alt(image, &Vec::new())));
+        write_prose_inlines(std::slice::from_ref(&respelled), buf, ctx)?;
+        writeln!(buf)?;
+        return Ok(());
+    }
     write_prose_inlines(&para.content, buf, ctx)?;
     writeln!(buf)?;
     Ok(())
@@ -3301,7 +3496,24 @@ pub fn write_single_inline<T: std::io::Write>(
     inline: &crate::pandoc::Inline,
     buf: &mut T,
 ) -> Result<(), Vec<quarto_error_reporting::DiagnosticMessage>> {
+    write_single_inline_in_emphasis(inline, &[], buf)
+}
+
+/// Like [`write_single_inline`], for an inline that will be placed inside
+/// emphasis containers the writer does not emit itself.
+///
+/// `enclosing` lists those containers' delimiters, outermost first. The
+/// incremental writer uses this when it splices a new inline between
+/// delimiters copied from the original source: without them, a new `Emph`
+/// directly inside a kept `**…**` picks `*` and the result reads `***x***`
+/// (GH #1268).
+pub fn write_single_inline_in_emphasis<T: std::io::Write>(
+    inline: &crate::pandoc::Inline,
+    enclosing: &[EmphasisStackFrame],
+    buf: &mut T,
+) -> Result<(), Vec<quarto_error_reporting::DiagnosticMessage>> {
     let mut ctx = QmdWriterContext::new();
+    ctx.emphasis_stack = enclosing.to_vec();
     if let Err(e) = write_inline(inline, buf, &mut ctx) {
         return Err(vec![
             quarto_error_reporting::DiagnosticMessageBuilder::error("IO error during write")

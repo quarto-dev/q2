@@ -145,14 +145,18 @@ pub fn companion_href(output_href: &str) -> Option<String> {
         .map(|stem| format!("{stem}.md"))
 }
 
-/// Does this profile get a companion? Non-draft, non-404, `.html`
+/// Does this profile get a companion? Linkable (not a draft hidden by
+/// its `draft-mode`, see [`crate::project::drafts`]), non-404, `.html`
 /// output, **plain html format** (a revealjs deck renders to `.html`
 /// but capture never runs for it — see [`llms_view_active`] — so it
 /// has no companion). The single answer shared by capture (link
 /// retargeting), `link-format` resolution, and post-render (index
 /// assembly) so they can't drift.
-pub fn profile_has_companion(profile: &crate::document_profile::DocumentProfile) -> bool {
-    !profile.draft
+pub fn profile_has_companion(
+    index: &ProjectIndex,
+    profile: &crate::document_profile::DocumentProfile,
+) -> bool {
+    index.is_linkable(profile)
         && profile.output_href != HREF_404
         && profile.output_href.ends_with(".html")
         && crate::format::lua_format_for(&profile.format_id) == "html"
@@ -289,7 +293,7 @@ fn capture_target(index: Option<&ProjectIndex>, ctx: &RenderContext) -> Option<(
     let index = index?;
     let source = page_relative_source(ctx);
     let profile = index.lookup_by_source(Path::new(&source))?;
-    if !profile_has_companion(profile) {
+    if !profile_has_companion(index, profile) {
         return None;
     }
     let md_href = companion_href(&profile.output_href)?;
@@ -416,16 +420,16 @@ fn clean_block_into(mut block: Block, cx: &ViewContext, out: &mut Vec<Block>) {
                     .iter()
                     .find(|l| l.listing.container_id() == div.attr.0)
             {
-                out.push(Block::Div(quarto_pandoc_types::block::Div {
-                    attr: (div.attr.0.clone(), vec![], hashlink::LinkedHashMap::new()),
+                out.push(Block::Div(Box::new(quarto_pandoc_types::block::Div {
+                    attr: (div.attr.0.clone(), vec![], hashlink::LinkedHashMap::new()).into(),
                     content: vec![synthesize_listing_list(listing, cx)],
                     source_info: div.source_info,
                     attr_source: AttrSourceInfo::empty(),
-                }));
+                })));
                 return;
             }
             if has_class(&div.attr, "callout") {
-                out.extend(rebuild_callout(div, cx));
+                out.extend(rebuild_callout(*div, cx));
                 return;
             }
             if is_float_div(&div.attr) {
@@ -438,12 +442,12 @@ fn clean_block_into(mut block: Block, cx: &ViewContext, out: &mut Vec<Block>) {
                 if id.is_empty() {
                     out.extend(children);
                 } else {
-                    out.push(Block::Div(quarto_pandoc_types::block::Div {
-                        attr: (id, vec![], hashlink::LinkedHashMap::new()),
+                    out.push(Block::Div(Box::new(quarto_pandoc_types::block::Div {
+                        attr: (id, vec![], hashlink::LinkedHashMap::new()).into(),
                         content: children,
                         source_info: div.source_info,
                         attr_source: AttrSourceInfo::empty(),
-                    }));
+                    })));
                 }
                 return;
             }
@@ -547,26 +551,26 @@ fn synthesize_listing_list(
                 ItemTarget::None => title,
                 ItemTarget::Href(raw_href) => {
                     let href = retarget_href(raw_href, cx);
-                    vec![Inline::Link(quarto_pandoc_types::inline::Link {
-                        attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+                    vec![Inline::Link(Box::new(quarto_pandoc_types::inline::Link {
+                        attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                         content: title,
                         target: (href, String::new()),
                         source_info: gen_si(),
                         attr_source: AttrSourceInfo::empty(),
                         target_source: quarto_pandoc_types::TargetSourceInfo::empty(),
-                    })]
+                    }))]
                 }
                 ItemTarget::Document { output_href, .. } => {
                     let based = relativize(&cx.cur_dir, output_href);
                     let href = retarget_href(&based, cx);
-                    vec![Inline::Link(quarto_pandoc_types::inline::Link {
-                        attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+                    vec![Inline::Link(Box::new(quarto_pandoc_types::inline::Link {
+                        attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                         content: title,
                         target: (href, String::new()),
                         source_info: gen_si(),
                         attr_source: AttrSourceInfo::empty(),
                         target_source: quarto_pandoc_types::TargetSourceInfo::empty(),
-                    })]
+                    }))]
                 }
             };
             let meta_bits: Vec<&str> = [item.date.as_deref(), item.author.as_deref()]
@@ -679,12 +683,12 @@ fn rebuild_callout(div: quarto_pandoc_types::block::Div, cx: &ViewContext) -> Ve
     content.extend(build_llms_view(body, cx));
 
     let class = callout_type.map_or_else(|| "callout".to_string(), |t| format!("callout-{t}"));
-    vec![Block::Div(quarto_pandoc_types::block::Div {
-        attr: (String::new(), vec![class], hashlink::LinkedHashMap::new()),
+    vec![Block::Div(Box::new(quarto_pandoc_types::block::Div {
+        attr: (String::new(), vec![class], hashlink::LinkedHashMap::new()).into(),
         content,
         source_info: div.source_info,
         attr_source: AttrSourceInfo::empty(),
-    })]
+    }))]
 }
 
 /// Flatten the plain text of a block list (for callout titles).
@@ -928,7 +932,7 @@ fn retarget_href(href: &str, cx: &ViewContext) -> String {
     };
     let eligible = index
         .lookup_by_href(&resolved)
-        .is_some_and(profile_has_companion);
+        .is_some_and(|p| profile_has_companion(index, p));
     if !eligible {
         return href.to_string();
     }
@@ -1374,10 +1378,31 @@ mod tests {
 
     #[test]
     fn profile_has_companion_excludes_drafts_and_404() {
-        assert!(profile_has_companion(&profile("about.html", false)));
-        assert!(!profile_has_companion(&profile("about.html", true)));
-        assert!(!profile_has_companion(&profile("404.html", false)));
-        assert!(!profile_has_companion(&profile("feed.xml", false)));
+        let idx = ProjectIndex::default();
+        assert!(profile_has_companion(&idx, &profile("about.html", false)));
+        assert!(!profile_has_companion(&idx, &profile("about.html", true)));
+        assert!(!profile_has_companion(&idx, &profile("404.html", false)));
+        assert!(!profile_has_companion(&idx, &profile("feed.xml", false)));
+    }
+
+    /// A draft under `draft-mode: visible` is linkable, so it gets a
+    /// companion like any other page; under an authoring view every
+    /// draft does.
+    #[test]
+    fn profile_has_companion_follows_draft_mode() {
+        use crate::project::drafts::{DraftMode, DraftView, RenderAudience};
+        let idx = ProjectIndex::default();
+        let visible = DocumentProfile {
+            draft_mode: DraftMode::Visible,
+            ..profile("about.html", true)
+        };
+        assert!(profile_has_companion(&idx, &visible));
+        let authoring = ProjectIndex::default()
+            .with_draft_view(DraftView::new(RenderAudience::Authoring, true));
+        assert!(profile_has_companion(
+            &authoring,
+            &profile("about.html", true)
+        ));
     }
 
     /// A revealjs page renders to `.html` but capture never runs for
@@ -1386,13 +1411,14 @@ mod tests {
     /// would carry dead `.md` links to slide decks.
     #[test]
     fn profile_has_companion_excludes_non_html_formats() {
-        assert!(!profile_has_companion(&slides_profile("slides.html")));
+        let idx = ProjectIndex::default();
+        assert!(!profile_has_companion(&idx, &slides_profile("slides.html")));
         // The preview pseudo-format maps to html and does get one.
         let preview = DocumentProfile {
             format_id: "q2-preview".to_string(),
             ..profile("about.html", false)
         };
-        assert!(profile_has_companion(&preview));
+        assert!(profile_has_companion(&idx, &preview));
     }
 
     /// Links to a revealjs page keep their `.html` target in the
@@ -1424,8 +1450,8 @@ mod tests {
         for (k, v) in kv {
             map.insert(k.to_string(), v.to_string());
         }
-        Inline::Link(Link {
-            attr: (String::new(), vec![], map),
+        Inline::Link(Box::new(Link {
+            attr: (String::new(), vec![], map).into(),
             content: vec![Inline::Str(Str {
                 text: "x".to_string(),
                 source_info: SourceInfo::for_test(),
@@ -1434,7 +1460,7 @@ mod tests {
             source_info: SourceInfo::for_test(),
             attr_source: AttrSourceInfo::empty(),
             target_source: TargetSourceInfo::empty(),
-        })
+        }))
     }
 
     fn para(content: Vec<Inline>) -> Block {
@@ -1455,7 +1481,7 @@ mod tests {
             if let Some(content) = content {
                 for i in content {
                     if let Inline::Link(l) = i {
-                        links.push(l);
+                        links.push(&**l);
                     }
                 }
             }

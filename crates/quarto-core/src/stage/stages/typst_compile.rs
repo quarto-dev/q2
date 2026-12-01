@@ -143,7 +143,7 @@ impl PipelineStage for TypstCompileStage {
         let package_cache_dir = packages_dir.join("packages");
 
         // typst-gather integration (pandoc-hybrid-typst Phase 2): stage any
-        // `@preview` package the document references beyond the 5 vendored
+        // `@preview` package the document references beyond the 6 vendored
         // above. `gather_packages` skips a package already present at
         // `package_cache_dir` without touching the network
         // (`cache_preview_with_deps`'s `cached_path.exists()` check), so a
@@ -206,18 +206,28 @@ impl PipelineStage for TypstCompileStage {
             ]);
         }
 
-        let input_dir = rendered
-            .input_path
-            .parent()
-            .map_or_else(|| ctx.project.dir.clone(), std::path::Path::to_path_buf);
-        // Best-effort: an invalid brand is reported by `PandocWriteStage`
-        // (which resolves it with full diagnostics) before this stage runs.
-        let (light, dark) = quarto_sass::resolve_brand_variants(
-            &rendered.metadata,
-            ctx.runtime.as_ref(),
-            &ctx.project.dir,
-        )
-        .unwrap_or((None, None));
+        // The path context and the brand resolver borrow `ctx` and
+        // `rendered`; scoped so both stay usable below.
+        let (light, dark, declared_font_paths) = {
+            let path_ctx = crate::config_paths::PathCtx::for_document(
+                Some(&rendered.source_context),
+                &ctx.project.dir,
+                &rendered.input_path,
+            );
+            // Best-effort: an invalid brand is reported by `PandocWriteStage`
+            // (which resolves it with full diagnostics) before this stage runs.
+            let resolve_brand_path =
+                crate::config_paths::brand_path_resolver(&rendered.metadata, path_ctx);
+            let (light, dark) = quarto_sass::resolve_brand_variants(
+                &rendered.metadata,
+                ctx.runtime.as_ref(),
+                &resolve_brand_path,
+            )
+            .unwrap_or((None, None));
+            let declared_font_paths =
+                resolve_font_paths(rendered.metadata.get("font-paths"), &path_ctx);
+            (light, dark, declared_font_paths)
+        };
         let brand = brand_for_mode(
             light.as_ref(),
             dark.as_ref(),
@@ -228,15 +238,7 @@ impl PipelineStage for TypstCompileStage {
                 .as_deref(),
         );
         let extra_font_paths = with_google_font_cache(
-            with_brand_file_fonts(
-                resolve_font_paths(
-                    &string_array(rendered.metadata.get("font-paths")),
-                    &ctx.project.dir,
-                    &input_dir,
-                ),
-                brand,
-                &ctx.project.dir,
-            ),
+            with_brand_file_fonts(declared_font_paths, brand, &ctx.project.dir),
             &ctx.project.dir,
         );
 
@@ -252,9 +254,8 @@ impl PipelineStage for TypstCompileStage {
         }
         cmd.arg(&typ_input).arg(&pdf_output);
 
-        let output = cmd.output().map_err(|e| {
-            PipelineError::stage_error(self.name(), format!("failed to execute typst: {e}"))
-        })?;
+        let output = crate::child_runner::run_child(cmd, ctx.child_limits())
+            .map_err(|e| crate::child_runner::stage_error(self.name(), "typst", e))?;
 
         let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
         if !output.status.success() {
@@ -324,7 +325,11 @@ fn resolve_and_gate_typst(
         ));
     };
 
-    let version_output = Command::new(&path).arg("--version").output().ok();
+    let version_output = {
+        let mut cmd = Command::new(&path);
+        cmd.arg("--version");
+        crate::child_runner::run_probe(cmd)
+    };
     let version_str = version_output
         .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
         .unwrap_or_default();
@@ -399,24 +404,26 @@ pub(crate) fn font_path_args(
 /// project-relative rewrite from the final absolute-path resolution the
 /// way Q1 does across two files). A path beginning with `/` is
 /// project-root-relative — a Quarto-wide convention, unrelated to
-/// filesystem-absolute paths — and resolves against `project_dir`;
-/// anything else resolves against `input_dir` (the document's own
-/// directory), matching Q1's `resolve(inputDir, p)` fallback. This is
-/// checked as a string prefix *before* falling through to `PathBuf::join`,
-/// because on Unix `input_dir.join("/foo")` would otherwise discard
-/// `input_dir` entirely (Rust's `Path::join` replaces the base when the
-/// joined component is itself absolute) — exactly the filesystem-absolute
-/// reading this convention exists to avoid.
+/// filesystem-absolute paths — and resolves against the project root;
+/// anything else resolves against the file that declared it, with the
+/// document's own directory as the fallback for span-less values
+/// (`crate::config_paths`, bd-lwvumpfk; Q1 resolved every relative
+/// entry against the input dir).
 pub(crate) fn resolve_font_paths(
-    raw: &[String],
-    project_dir: &Path,
-    input_dir: &Path,
+    value: Option<&ConfigValue>,
+    path_ctx: &crate::config_paths::PathCtx<'_>,
 ) -> Vec<std::path::PathBuf> {
-    raw.iter()
-        .map(|p| match p.strip_prefix('/') {
-            Some(rest) => project_dir.join(rest),
-            None => input_dir.join(p),
-        })
+    let Some(value) = value else {
+        return Vec::new();
+    };
+    let entries: Vec<&ConfigValue> = match &value.value {
+        quarto_pandoc_types::config_value::ConfigValueKind::Array(items) => items.iter().collect(),
+        _ => vec![value],
+    };
+    entries
+        .into_iter()
+        .filter_map(|e| crate::config_paths::resolve_config_path(e, path_ctx))
+        .filter_map(|r| r.file())
         .collect()
 }
 
@@ -502,7 +509,7 @@ pub(crate) fn discover_available_typst_fonts(
     let mut cmd = Command::new(typst_path);
     cmd.arg("fonts");
     cmd.args(font_path_args);
-    let output = cmd.output().ok()?;
+    let output = crate::child_runner::run_probe(cmd)?;
     if !output.status.success() {
         return None;
     }
@@ -683,6 +690,16 @@ mod tests {
         assert_eq!(string_array(None), Vec::<String>::new());
     }
 
+    fn font_paths_value(entries: &[&str]) -> ConfigValue {
+        ConfigValue::new_array(
+            entries
+                .iter()
+                .map(|e| ConfigValue::new_string(*e, quarto_source_map::SourceInfo::for_test()))
+                .collect(),
+            quarto_source_map::SourceInfo::for_test(),
+        )
+    }
+
     /// bd-3ij4nokp: a leading `/` is project-root-relative (Quarto's
     /// resource-path convention), not filesystem-absolute — verified
     /// against Q1's own `relative-font-path` smoke-all fixture, where
@@ -691,12 +708,14 @@ mod tests {
     /// regardless of which document (possibly nested) is rendering.
     #[test]
     fn test_resolve_font_paths_leading_slash_is_project_relative() {
-        let project_dir = Path::new("/project");
-        let input_dir = Path::new("/project/report1");
-        let resolved =
-            resolve_font_paths(&["/artifacts/fonts".to_string()], project_dir, input_dir);
+        let ctx = crate::config_paths::PathCtx {
+            source_context: None,
+            project_dir: Path::new("/project"),
+            document_dir: Path::new("/project/report1"),
+        };
+        let value = font_paths_value(&["/artifacts/fonts"]);
         assert_eq!(
-            resolved,
+            resolve_font_paths(Some(&value), &ctx),
             vec![std::path::PathBuf::from("/project/artifacts/fonts")]
         );
     }
@@ -708,12 +727,15 @@ mod tests {
     /// `<project-dir>/fonts` (one level up from `subdir/`).
     #[test]
     fn test_resolve_font_paths_relative_resolves_against_input_dir() {
-        let project_dir = Path::new("/project");
-        let input_dir = Path::new("/project/subdir");
-        let resolved = resolve_font_paths(&["../fonts".to_string()], project_dir, input_dir);
+        let ctx = crate::config_paths::PathCtx {
+            source_context: None,
+            project_dir: Path::new("/project"),
+            document_dir: Path::new("/project/subdir"),
+        };
+        let value = font_paths_value(&["../fonts"]);
         assert_eq!(
-            resolved,
-            vec![std::path::PathBuf::from("/project/subdir/../fonts")]
+            resolve_font_paths(Some(&value), &ctx),
+            vec![std::path::PathBuf::from("/project/fonts")]
         );
     }
 
@@ -819,6 +841,181 @@ mod tests {
         assert!(
             fonts.iter().any(|f| f.contains("font awesome")),
             "expected a Font Awesome family in {fonts:?}"
+        );
+    }
+
+    /// Hermeticity regression test (bd-qr8ryv79): the orange-book book
+    /// template's complete `@preview` import set (see `typst-show.typ` in
+    /// the vendored extension subtree: `@preview/orange-book:0.7.1` plus
+    /// `@preview/marginalia:0.3.1`) must be covered by the vendored package
+    /// set, so `gather_packages` stages nothing from the network. Before
+    /// orange-book was vendored, `gather_packages` downloaded it from
+    /// packages.typst.org on every render, and the render failed whenever
+    /// DNS did (the package cache is a fresh temp dir per render, so no
+    /// warm user cache can hide a regression here).
+    #[test]
+    fn test_vendored_packages_cover_orange_book_template_imports() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let packages_dir = temp.path().join("typst-packages");
+        std::fs::create_dir_all(&packages_dir).unwrap();
+        crate::pandoc_filters::bundle::extract_typst_packages(&packages_dir).unwrap();
+        let package_cache_dir = packages_dir.join("packages");
+
+        let typ_input = temp.path().join("chapter.typ");
+        std::fs::write(
+            &typ_input,
+            "#import \"@preview/orange-book:0.7.1\": *\n\
+             #import \"@preview/marginalia:0.3.1\" as marginalia\n",
+        )
+        .unwrap();
+
+        let configured_local: HashSet<String> = HashSet::new();
+        let result = typst_gather::gather_packages(
+            &package_cache_dir,
+            Vec::new(),
+            std::slice::from_ref(&typ_input),
+            &configured_local,
+        )
+        .expect("gather_packages should succeed offline");
+        assert!(
+            result.unconfigured_local.is_empty(),
+            "unexpected @local imports: {:?}",
+            result.unconfigured_local
+        );
+        assert_eq!(
+            result.stats.failed, 0,
+            "gather_packages failed to stage a package the orange-book template needs"
+        );
+        assert_eq!(
+            result.stats.downloaded, 0,
+            "orange-book template imports must be covered by the vendored set; \
+             gather_packages downloaded {} package(s) from packages.typst.org",
+            result.stats.downloaded
+        );
+        assert_eq!(
+            result.stats.skipped, 2,
+            "expected both template imports to resolve from the vendored cache, \
+             got {} cache hits",
+            result.stats.skipped
+        );
+    }
+
+    /// Collect every `@preview/<name>:<version>` reference in the text files
+    /// of an embedded `include_dir` tree.
+    fn collect_preview_imports_from_dir(
+        dir: &include_dir::Dir<'_>,
+        re: &regex::Regex,
+        out: &mut std::collections::BTreeMap<String, String>,
+    ) {
+        for entry in dir.entries() {
+            match entry {
+                include_dir::DirEntry::Dir(d) => collect_preview_imports_from_dir(d, re, out),
+                include_dir::DirEntry::File(f) => {
+                    if let Some(text) = f.contents_utf8() {
+                        for c in re.captures_iter(text) {
+                            out.insert(c[0].to_string(), f.path().display().to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Same, for an extracted on-disk tree. Skips Typst package payloads
+    /// (`…/typst/packages/…`) that extensions ship: their READMEs and
+    /// `template/` dirs show example imports nothing renders, and the
+    /// packages' own imports are resolved transitively by `gather_packages`.
+    fn collect_preview_imports_from_path(
+        root: &Path,
+        re: &regex::Regex,
+        out: &mut std::collections::BTreeMap<String, String>,
+    ) {
+        for entry in walkdir::WalkDir::new(root)
+            .into_iter()
+            .filter_map(Result::ok)
+        {
+            let path = entry.path();
+            let unix = path.to_string_lossy().replace('\\', "/");
+            if !entry.file_type().is_file() || unix.contains("/typst/packages/") {
+                continue;
+            }
+            if let Ok(text) = std::fs::read_to_string(path) {
+                for c in re.captures_iter(&text) {
+                    out.insert(c[0].to_string(), unix.clone());
+                }
+            }
+        }
+    }
+
+    /// Hermeticity invariant, generalizing the orange-book test above
+    /// (bd-xm7l): every `@preview/<name>:<version>` import that any embedded
+    /// source can emit — the vendored Quarto 1 Lua filters (callout.lua and
+    /// theorem.lua write `#import` lines into generated Typst), the Typst
+    /// template partials, the built-in extensions and every extension
+    /// subtree payload — must be covered by `resources/typst-packages/`, so
+    /// `gather_packages` stages nothing from packages.typst.org. A refresh
+    /// that bumps any of those imports fails here until the package is
+    /// re-vendored (see `resources/vendored.toml`).
+    #[test]
+    fn test_vendored_packages_cover_every_embedded_preview_import() {
+        use quarto_system_runtime::NativeRuntime;
+
+        let re = regex::Regex::new(r"@preview/[a-z0-9-]+:[0-9]+\.[0-9]+\.[0-9]+").unwrap();
+        // import -> one place it was found, for the failure message.
+        let mut imports = std::collections::BTreeMap::new();
+        collect_preview_imports_from_dir(&crate::pandoc_filters::FILTERS_DIR, &re, &mut imports);
+        collect_preview_imports_from_dir(
+            &crate::pandoc_filters::TYPST_TEMPLATE_DIR,
+            &re,
+            &mut imports,
+        );
+        let runtime = NativeRuntime::new();
+        let builtin = crate::extension::builtin_extensions_path(&runtime)
+            .expect("built-in extensions should extract");
+        collect_preview_imports_from_path(&builtin, &re, &mut imports);
+        for root in crate::extension::builtin_extension_subtree_roots(&runtime) {
+            collect_preview_imports_from_path(&root, &re, &mut imports);
+        }
+        // Guard against the scan silently finding nothing.
+        for expected in [
+            "@preview/marginalia:0.3.1",
+            "@preview/orange-book:0.7.1",
+            "@preview/theorion:0.4.1",
+        ] {
+            assert!(
+                imports.contains_key(expected),
+                "scan did not find {expected}; found {:?}",
+                imports.keys().collect::<Vec<_>>()
+            );
+        }
+
+        let temp = tempfile::TempDir::new().unwrap();
+        let packages_dir = temp.path().join("typst-packages");
+        std::fs::create_dir_all(&packages_dir).unwrap();
+        crate::pandoc_filters::bundle::extract_typst_packages(&packages_dir).unwrap();
+        let package_cache_dir = packages_dir.join("packages");
+
+        let typ_input = temp.path().join("all-imports.typ");
+        let source: String = imports
+            .keys()
+            .map(|spec| format!("#import \"{spec}\"\n"))
+            .collect();
+        std::fs::write(&typ_input, source).unwrap();
+
+        let result = typst_gather::gather_packages(
+            &package_cache_dir,
+            Vec::new(),
+            std::slice::from_ref(&typ_input),
+            &HashSet::new(),
+        )
+        .expect("gather_packages should succeed offline");
+        assert!(
+            result.stats.downloaded == 0 && result.stats.failed == 0,
+            "embedded sources import @preview packages that resources/typst-packages/ \
+             does not vendor ({} downloaded, {} failed). Imports and where they occur:\n{:#?}",
+            result.stats.downloaded,
+            result.stats.failed,
+            imports
         );
     }
 }

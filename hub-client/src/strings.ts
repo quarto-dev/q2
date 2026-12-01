@@ -18,8 +18,8 @@
  *   isn't deleted for others); "Delete" destroys a file.
  *
  * Scope: the app chrome (header, sidebar, outline, dialogs,
- * notifications, tabs) is migrated. ProjectsHome, the classic
- * ProjectSelector, and ProjectSetError keep local strings for now —
+ * notifications, tabs) is migrated. ProjectsHome and the classic
+ * ProjectSelector keep local strings for now —
  * they share the common vocabulary below where trivially substitutable.
  *
  * Phase 2 deliverable of the UI/UX modernization plan.
@@ -96,6 +96,7 @@ export const download = {
     n === 1
       ? 'The executed output of 1 chapter could not be fetched, so that chapter has its code cells as source.'
       : `The executed output of ${n} chapters could not be fetched, so those chapters have their code cells as source.`,
+  serverBusy: 'The preview server is busy with another render. Try again in a moment.',
   cancelled: 'Download cancelled.',
   done: (fileName: string) => `Downloaded ${fileName}.`,
   warnings: (n: number) => (n === 1 ? '1 warning' : `${n} warnings`),
@@ -144,8 +145,10 @@ export const download = {
 export const syncStatus = {
   /** Prefix when disconnected (browser offline / socket down / no peer). */
   savingLocally: 'Offline',
+  /** Reason shown beside "Offline" when the user is signed out. */
+  notSignedIn: 'not signed in',
   syncedAgo: (ago: string) => `synced ${ago}`,
-  neverSynced: 'not synced yet',
+  neverSynced: 'not synced',
   synced: 'Synced',
   justNow: 'just now',
   underMinuteAgo: '<1 minute ago',
@@ -183,6 +186,7 @@ export const fileSidebar = {
   deleteFolderNotEmpty: 'Only empty folders can be deleted',
   folderEmpty: 'Empty',
   folderActionsFor: (name: string) => `Actions for folder ${name}`,
+  rootActions: 'Actions for the project root',
   confirmDeleteFolder: (path: string) => `Delete folder ${path}?`,
 } as const;
 
@@ -248,6 +252,13 @@ export const landing = {
     'Share a link and your team can collaborate on the same project in real time.',
   inviteOnly: 'quarto-hub.com is experimental and currently available by invite only.',
   learnMore: 'Learn more about Quarto Hub',
+  /**
+   * The way past the sign-in button: "or, <continue offline…>." Only the
+   * middle part is the control (and is set in italics); the lead and the
+   * period are plain text around it.
+   */
+  continueOfflineLead: 'or,',
+  continueOffline: 'continue offline, without collaboration, without signing in',
 } as const;
 
 /**
@@ -348,12 +359,10 @@ export const dialogs = {
     folderLabel: 'Folder:',
     typeLabel: 'File type:',
     typeOther: 'Other',
-    extensionLabel: 'Extension:',
-    extensionPlaceholder: 'e.g., css',
     filenameLabel: 'Filename:',
     filenamePlaceholder: 'e.g., chapter1',
+    filenamePlaceholderOther: 'e.g., styles.css',
     errorRequired: 'Filename is required',
-    errorExtensionRequired: 'Enter a file extension',
     errorInvalidChars: 'Filename contains invalid characters',
     errorExists: 'A file with this name already exists',
   },
@@ -383,6 +392,7 @@ export const dialogs = {
   },
   connectionStatus: {
     title: 'Connection status',
+    account: 'Account',
     browserNetwork: 'Browser network',
     browserOnline: 'Online',
     browserOffline: 'Offline',
@@ -407,6 +417,14 @@ export const dialogs = {
     linkLabel: 'Shareable link:',
     copyLink: 'Copy link',
     copied: 'Copied!',
+  },
+  // Text overrides for the project-set variant of the share dialog (the
+  // "link another browser" flow): the link carries the project set document,
+  // which holds every project's document ID, so the warning is broader.
+  linkBrowser: {
+    title: 'Link another browser',
+    warning: 'Anyone with this link can access and edit every project in your project list permanently.',
+    warningDetail: 'Meant for linking your own browsers and devices — only share it with people you trust. The link cannot be revoked.',
   },
   newAsset: {
     title: 'Add asset to project',
@@ -493,17 +511,44 @@ export const viewToggle = {
 
 /** ReplayDrawer transport and overlays. */
 export const replay = {
-  title: 'Replay',
+  title: 'Version history',
   collapse: 'Collapse replay',
   close: 'Close replay',
+  closeTooltip: 'Close replay (Esc)',
   skipToStart: 'Skip to start',
+  skipToStartTooltip: 'Skip to start (Home)',
   stepBackward: 'Step backward',
+  stepBackwardTooltip: 'Step backward (←)',
   pause: 'Pause',
+  pauseTooltip: 'Pause (Space)',
   play: 'Play',
+  playTooltip: 'Play (Space)',
   stepForward: 'Step forward',
+  stepForwardTooltip: 'Step forward (→)',
   skipToEnd: 'Skip to end',
+  skipToEndTooltip: 'Skip to end (End)',
   playbackSpeed: 'Playback speed',
+  playbackSpeedTooltip: 'Playback speed — cycles 1×, 2×, 4×',
   position: 'Replay position',
-  restore: 'Restore',
+  restore: 'Restore this version',
+  restoreTooltip: 'Replace the document with this version (history is preserved)',
   changeTooltip: (n: number) => `Change ${n}`,
+  /** Header label for a step with no recorded timestamp. */
+  unknown: 'unknown',
+  /**
+   * Header label for a step with no attribution key — the norm on
+   * auth-less deployments (`--allow-insecure-auth` / local-prod) for
+   * authorless changes (imports, CLI/MCP edits, pre-author history).
+   * Matches the anonymous-name vocabulary (`generateAnonymousName`).
+   */
+  anonymous: 'anonymous',
 } as const;
+
+// Sign-in status line + button (projects-home top bar, connection status dialog).
+export const signInStatus = {
+  signedOut: 'Not signed in',
+  localOnly: 'changes stay on this device',
+  signedInAs: (email: string) => `Signed in as ${email}`,
+  signOut: 'Sign out',
+  sessionExpired: 'Your session expired — sign in again to resume syncing.',
+};

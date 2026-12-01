@@ -29,7 +29,10 @@
   outline-offset: calc(-1 * var(--focus-ring-offset));
 }
 
-/* Toggle button — matches .section-header style from SidebarTabs */
+/* Title toggle — sentence-case label with history icon + chevron.
+   line-height: 1 matches the timestamp beside it, so both texts share
+   a baseline regardless of which line-height an environment inherits
+   (buttons get "normal" from the UA sheet; divs inherit the app's). */
 .replay-drawer__toggle {
   display: flex;
   align-items: center;
@@ -38,14 +41,15 @@
   background: none;
   border: none;
   color: var(--editor-text-dim);
-  font-size: 11px;
+  font-size: 12px;
+  line-height: 1;
   font-weight: 600;
-  letter-spacing: 0.5px;
-  text-transform: uppercase;
+  letter-spacing: 0.01em;
   cursor: pointer;
   text-align: left;
   transition: color 0.15s;
   user-select: none;
+  white-space: nowrap;
 }
 
 .replay-drawer__toggle:hover:not(:disabled) {
@@ -58,8 +62,8 @@
 }
 
 /* Collapsed: toggle grows to fill the bar so most of it is still
-   clickable to enter replay, while leaving room for the Attribution
-   pill on the right. */
+   clickable to enter replay, while leaving room for the pills on the
+   right. */
 .replay-drawer--collapsed .replay-drawer__toggle {
   flex: 1;
   height: 100%;
@@ -67,58 +71,45 @@
   justify-content: flex-start;
 }
 
+.replay-drawer--expanded .replay-drawer__toggle {
+  height: 100%;
+  padding: 0 4px 0 10px;
+}
+
 .replay-drawer__chevron {
-  font-size: 8px;
+  display: inline-flex;
   color: var(--editor-text-muted);
-  width: 12px;
   flex-shrink: 0;
 }
 
-/* Header row (expanded): clickable full-width to collapse */
+/* Header row (expanded): title + info left, pills + close right. */
 .replay-drawer__header {
   display: flex;
   align-items: center;
   height: 28px;
-  padding: 0 0 0 8px;
+  padding: 0 4px 0 0;
   flex-shrink: 0;
+  border-bottom: 1px solid var(--editor-header-border);
 }
 
-/* Centered handle — clickable to close */
-.replay-drawer__handle {
+/* Flexible spacer pushing the right-hand cluster (status, pills, close)
+   to the far end of the header. */
+.replay-drawer__spacer {
   flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: none;
-  border: none;
-  padding: 0;
-  margin: 0 8px 0;
-  align-self: stretch;
-  cursor: pointer;
-  min-width: 0;
+  min-width: 8px;
 }
 
-.replay-drawer__handle-bar {
-  display: block;
-  width: 160px;
-  height: 3px;
-  border-radius: var(--radius-xs);
-  background: var(--replay-handle);
-  transition: background 0.15s;
-}
-
-.replay-drawer__handle:hover .replay-drawer__handle-bar {
-  background: var(--replay-handle-hover);
-}
-
+/* Info cluster: same centering model as the title toggle (full-height,
+   optically centered) so "Version history" and the timestamp share a
+   baseline; baseline alignment is kept *inside* the timestamp, where
+   the relative/absolute sizes meet. */
 .replay-drawer__info {
   display: flex;
-  align-items: baseline;
+  align-items: center;
+  align-self: stretch;
   gap: 8px;
-  margin-left: auto;
-  margin-inline-end: 8px;
+  margin-inline-start: 8px;
   text-overflow: ellipsis;
-  height: 20px;
   overflow: hidden;
 }
 
@@ -126,12 +117,21 @@
   font-size: 11px;
   color: var(--editor-text-muted);
   font-family: var(--font-mono);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.replay-drawer__position b {
+  color: var(--editor-text);
+  font-weight: 600;
 }
 
 .replay-drawer__actor {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  min-width: 0;
+  max-width: 200px;
   font-size: 11px;
   color: var(--editor-text-dim);
   font-family: var(--font-mono);
@@ -155,8 +155,15 @@
   background: var(--replay-actor-me-bg);
 }
 
+/* "(you)" suffix on the current user's actor chip. */
+.replay-drawer__actor-you {
+  color: var(--editor-text-muted);
+  margin-inline-start: 2px;
+}
+
 .replay-drawer__timestamp {
   font-size: 12px;
+  line-height: 1;
   color: var(--editor-text-dim);
   display: flex;
   align-items: baseline;
@@ -168,23 +175,61 @@
   color: var(--editor-text-muted);
 }
 
-/* Controls row: transport + scrubber */
+/* Placeholders for a step with no recorded timestamp / attribution. */
+.replay-drawer__timestamp--unknown,
+.replay-drawer__actor--anonymous {
+  color: var(--editor-text-muted);
+  font-style: italic;
+}
+
+/* Close (✕) — the single explicit exit affordance, rightmost in the
+   header. The title toggle also collapses; Esc works from anywhere in
+   the focused drawer. */
+.replay-drawer__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin: 0 6px;
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--editor-text-muted);
+  cursor: pointer;
+  transition: all 0.15s;
+  flex-shrink: 0;
+}
+
+.replay-drawer__close:hover {
+  color: var(--editor-text);
+  background: var(--editor-accent-bg);
+}
+
+/* Controls row: transport + scrubber + position + restore */
+/* No bottom padding: with the original 6px the scrubber sat visibly
+   below center (more whitespace under the bar than over it); the
+   centered flex row now gets even clearance on both sides. */
 .replay-drawer__controls {
   display: flex;
   align-items: center;
   gap: 10px;
   flex: 1;
   min-height: 0;
-  padding: 0 10px 6px;
+  padding: 0 10px;
 }
 
 .replay-drawer__transport {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
   flex-shrink: 0;
 }
 
+/* Ghost icon buttons, all equal: the scrubber is the drawer's primary
+   affordance and Restore its only accent, so the transport (play/pause
+   included) stays small and unobtrusive. */
 .replay-drawer__btn {
   display: flex;
   align-items: center;
@@ -192,50 +237,35 @@
   width: 24px;
   height: 24px;
   padding: 0;
-  background: var(--editor-accent-bg);
-  border: 1px solid var(--editor-accent-border);
-  border-radius: var(--radius-xs);
+  background: none;
+  border: none;
+  border-radius: var(--radius-sm);
   color: var(--editor-text-dim);
-  font-size: 11px;
   cursor: pointer;
-  transition: all 0.15s;
+  transition: all 0.12s;
 }
 
 .replay-drawer__btn:hover {
-  background: var(--editor-accent-border);
+  background: var(--editor-accent-bg);
   color: var(--editor-text);
 }
 
-.replay-drawer__btn--play {
-  width: 28px;
-  height: 28px;
-  font-size: 13px;
+.replay-drawer__btn:focus-visible,
+.replay-drawer__close:focus-visible,
+.replay-drawer__restore:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
 }
 
 .replay-drawer__btn--speed {
   width: auto;
-  padding: 0 6px;
-  font-size: 10px;
-  font-family: var(--font-mono);
-  margin-left: 3px;
-}
-
-.replay-drawer__btn--apply {
-  width: auto;
-  height: 24px;
-  padding: 0 10px;
-  background: var(--editor-success-bg);
-  border-color: var(--editor-success);
-  color: var(--editor-success-text);
+  height: 20px;
+  padding: 0 7px;
+  margin-inline-start: 6px;
   font-size: 11px;
-  font-weight: 600;
+  font-family: var(--font-mono);
+  border: 1px solid var(--editor-accent-border);
   border-radius: var(--radius-xs);
-  flex-shrink: 0;
-}
-
-.replay-drawer__btn--apply:hover {
-  background: var(--editor-success);
-  color: var(--editor-bg);
 }
 
 /* Waveform scrubber container */
@@ -246,11 +276,60 @@
   height: 24px;
 }
 
+/* Clipped wrapper: owns the rounded corners (contents clip to the
+   curve) and keeps playhead + caret inside the track, so the end
+   position — the default on entering replay — stays clean. */
+.replay-waveform__clip {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-xs);
+  overflow: hidden;
+}
+
 .replay-waveform {
   display: block;
   width: 100%;
   height: 100%;
-  border-radius: var(--radius-xs);
+}
+
+/* Track + past/future colors come from tokens; actor colors stay inline
+   (they're data from palette.ts, not theme values). */
+.replay-waveform__track {
+  fill: var(--replay-track);
+}
+
+/* The not-yet-replayed portion stays legible at reduced opacity. */
+.replay-waveform__future {
+  opacity: 0.3;
+}
+
+/* Playhead: 2px line flush with the track edges, with a caret inside
+   the top edge marking the exact scrub position. */
+.replay-waveform__playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-inline-start: -1px;
+  background: var(--editor-text);
+  border-radius: 1px;
+  box-shadow: 0 0 0 0.5px var(--alpha-black-20);
+  pointer-events: none;
+}
+
+/* Caret: small downward triangle just inside the track's top edge —
+   the grab handle. Inside the clipped wrapper it never hangs past the
+   bar, even at the start/end positions. */
+.replay-waveform__playhead-caret {
+  position: absolute;
+  top: 0;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-inline-start: 4.5px solid transparent;
+  border-inline-end: 4.5px solid transparent;
+  border-top: 5px solid var(--editor-text);
 }
 
 /* Transparent range input overlaid on waveform for interaction */
@@ -299,19 +378,62 @@
   border: none;
 }
 
+/* Scrubber hover tooltip: inverted chip (dark on light theme, light on
+   dark) with a caret pointing at the cursor position. */
 .replay-drawer__tooltip {
   position: absolute;
   bottom: 100%;
   transform: translateX(-50%);
-  margin-bottom: 6px;
-  padding: 3px 8px;
+  margin-bottom: 9px;
+  padding: 4px 9px;
   background: var(--replay-tooltip-bg);
-  border: 1px solid var(--editor-header-border);
-  border-radius: var(--radius-xs);
-  color: var(--editor-text-dim);
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--replay-tooltip-text);
   font-size: 11px;
   white-space: nowrap;
   pointer-events: none;
+  box-shadow: var(--shadow-2);
+}
+
+.replay-drawer__tooltip::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  border-inline-start: 5px solid transparent;
+  border-inline-end: 5px solid transparent;
+  border-top: 5px solid var(--replay-tooltip-bg);
+}
+
+/* Restore: the drawer's one consequential action gets the app's filled
+   accent-action style (same family as .qh-btn.primary). */
+.replay-drawer__restore {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 12px;
+  flex-shrink: 0;
+  background: var(--accent-action-bg);
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--text-on-accent);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  transition: background 0.12s;
+  white-space: nowrap;
+}
+
+.replay-drawer__restore:hover {
+  background: var(--btn-accent-hover-bg);
+}
+
+.replay-drawer__restore:active {
+  background: var(--btn-accent-active-bg);
 }
 
 /* Mode pills — the Authors and Edit toggles in the bar's right-hand
@@ -462,18 +584,6 @@
   align-items: center;
 }
 
-/* Expanded drawer: bottom border on the header's status / authors /
-   comments containers, separating them from the controls row below. */
-.replay-drawer--expanded .sync-status-badge,
-.replay-drawer--expanded .replay-drawer__pill-cell,
-.replay-drawer--expanded .comments-mode-box {
-  border-bottom: 1px solid var(--editor-header-border);
-}
-
-.replay-drawer--expanded .sync-status-badge {
-  border-end-start-radius: var(--radius-sm);
-}
-
 /* Document sync-status badge (statusSlot): full-height dividers on
    both sides, dot on the right so it stays put as the text changes. */
 .replay-drawer .sync-status-badge {
@@ -524,4 +634,29 @@
   line-height: 1;
   background: var(--view-toggle-active-bg);
   color: var(--view-toggle-active-text);
+}
+
+/* Forced colors: alpha fills and decorative shadows are stripped —
+   give the meaningful indicators system-color outlines instead. */
+@media (forced-colors: active) {
+  .replay-waveform__playhead {
+    background: CanvasText;
+    box-shadow: none;
+  }
+
+  .replay-waveform__playhead-caret {
+    border-top-color: CanvasText;
+  }
+
+  .replay-drawer__tooltip {
+    border: 1px solid CanvasText;
+  }
+
+  .replay-drawer__tooltip::after {
+    content: none;
+  }
+
+  .replay-drawer__restore {
+    border: 1px solid ButtonText;
+  }
 }

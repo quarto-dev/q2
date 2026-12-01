@@ -48,6 +48,25 @@ interface SlotProps {
 const TRANSPARENT: CSSProperties = { display: 'contents' };
 
 /**
+ * Skip-to-content link (bd-21n09dwj), mirroring template.rs
+ * `SKIP_LINK_PARTIAL`: the first element of the page, ahead of the draft
+ * banner and site header, targeting `<main id="quarto-document-content"
+ * tabindex="-1">`. It sits inside React's `#root`, not as `body`'s first
+ * child as in render; that is the one DOM difference, and the smoke-all
+ * selectors are written so they hold in both. Activating it focuses
+ * `<main>` via `jumpToAnchor` (the preview intercepts `#frag` clicks).
+ * `.visually-hidden-focusable` and the `#quarto-skip-link:focus` rule
+ * come from the preview's compiled theme. React-owned markup, so the
+ * label is escaped by React (render escapes it in Rust).
+ */
+export const SkipLinkSlot = memo(({ text }: { text: string }) => (
+    <a id="quarto-skip-link" className="visually-hidden-focusable" href="#quarto-document-content">
+        {text}
+    </a>
+));
+SkipLinkSlot.displayName = 'SkipLinkSlot';
+
+/**
  * Draft alert banner — Quarto 1's `#quarto-draft-alert` strip for
  * `draft: true` pages (bd-3cpv7dah). `DraftAlertTransform` decides
  * whether a page is a draft and publishes the *localized* label at
@@ -84,6 +103,24 @@ export const NavbarSlot = memo(({ html }: SlotProps) => (
     <div style={TRANSPARENT} dangerouslySetInnerHTML={{ __html: html }} />
 ));
 NavbarSlot.displayName = 'NavbarSlot';
+
+/**
+ * Announcement banner HTML — emitted by `AnnouncementRenderTransform`
+ * into `meta.rendered.navigation.announcement-above` or
+ * `…announcement-below` (bd-website-announcement-w1gtpzki). Renders
+ * INSIDE the `<header id="quarto-header">` wrapper, before the navbar or
+ * after the secondary nav (per template.rs QUARTO_HEADER_PARTIAL).
+ *
+ * The banner arrives with class `hidden`; quarto-nav.js (injected by
+ * entry.tsx) reveals it, keyed off the `#quarto-announcement` element in
+ * its body MutationObserver — so when this slot's HTML changes and React
+ * replaces the element, the new one is revealed again. A dismissal
+ * removes the element; the memo keeps it removed until the HTML changes.
+ */
+export const AnnouncementSlot = memo(({ html }: SlotProps) => (
+    <div style={TRANSPARENT} dangerouslySetInnerHTML={{ __html: html }} />
+));
+AnnouncementSlot.displayName = 'AnnouncementSlot';
 
 /**
  * Narrow-viewport secondary-nav HTML — emitted by
@@ -145,14 +182,34 @@ FooterSlot.displayName = 'FooterSlot';
  * `q2 render`'s template read that one value
  * (bd-toc-smart-quotes-6nro57ed). It is writer output, escaped at the
  * source, which is the same trust boundary as `html` above.
+ *
+ * `componentName` is `meta.rendered.navigation.toc-component`, set by
+ * `TocJsTransform` for `toc-component:` (bd-toc-scrollspy-js-41e624d8):
+ * the nav then carries `data-quarto-component`, exactly as the template's
+ * `TOC_BLOCK_PARTIAL` emits it, so the default scroll-tracking script
+ * (`quarto-toc.js`, injected by entry.tsx) leaves it alone and the
+ * bound-components dispatch (bd-s73m7at2) can mount the author's
+ * component over it.
  */
 export const TocSlot = memo(
-    ({ html, titleHtml }: SlotProps & { titleHtml: string }) => (
+    ({
+        html,
+        titleHtml,
+        componentName,
+    }: SlotProps & { titleHtml: string; componentName?: string }) => (
         <div
             id="quarto-margin-sidebar"
             className="sidebar margin-sidebar"
         >
-            <nav id="TOC" role="doc-toc" className="toc-active">
+            <nav
+                id="TOC"
+                role="doc-toc"
+                className="toc-active"
+                data-quarto-component={componentName || undefined}
+                // Named by its heading when there is one, like q2
+                // render's toc-block partial (GH #1297).
+                aria-labelledby={titleHtml ? 'toc-title' : undefined}
+            >
                 {titleHtml && (
                     <h2
                         id="toc-title"

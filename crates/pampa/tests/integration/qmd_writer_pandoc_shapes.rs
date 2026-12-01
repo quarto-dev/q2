@@ -7,7 +7,7 @@
 //! equal the input after the reader's normal desugaring, compared without
 //! source info.
 
-use pampa::pandoc::{ASTContext, Pandoc};
+use pampa::pandoc::{ASTContext, Block, Inline, Pandoc};
 use pampa::{readers, writers};
 use serde_json::{Value, json};
 
@@ -456,6 +456,92 @@ fn editorial_mark_without_attributes_is_unchanged() {
 }
 
 // ---------------------------------------------------------------------------
+// Line breaks inside a comment (bd-ov4jydyf)
+//
+// The q2-preview comment input stores Shift+Enter as a `LineBreak` inside
+// the `[>> …]` span (plan: 2026-11-16-comment-shift-enter-linebreak.md).
+// These lock in the writer behavior that feature depends on, in every
+// place a comment can be added. The client never puts a `LineBreak` at
+// the end of a comment or inside a heading; the writer emits qmd it can't
+// read back for those (bd-ajeb4y6f).
+// ---------------------------------------------------------------------------
+
+fn comment(text: &str) -> Value {
+    span(attr("", &["quarto-edit-comment"], &[]), inl(text))
+}
+
+#[test]
+fn line_break_inside_editorial_comment() {
+    let with = |c: Value| vec![str_("Text."), c];
+    let cases: Vec<(&str, Value, &str)> = vec![
+        (
+            "paragraph",
+            doc(vec![para(with(comment("one\\\ntwo")))]),
+            "Text.[>> one\\\ntwo]\n",
+        ),
+        (
+            "two line breaks (an empty line in the comment)",
+            doc(vec![para(with(comment("one\\\n\\\ntwo")))]),
+            "Text.[>> one\\\n\\\ntwo]\n",
+        ),
+        (
+            "tight list item",
+            doc(vec![bullet_list(vec![vec![plain(with(comment(
+                "one\\\ntwo",
+            )))]])]),
+            "* Text.[>> one\\\n  two]\n",
+        ),
+        (
+            "block quote",
+            doc(vec![block_quote(vec![para(with(comment("one\\\ntwo")))])]),
+            "> Text.[>> one\\\n> two]\n",
+        ),
+        (
+            "block quote inside a list item",
+            doc(vec![bullet_list(vec![vec![block_quote(vec![para(
+                with(comment("one\\\ntwo")),
+            )])]])]),
+            "* > Text.[>> one\\\n  > two]\n",
+        ),
+    ];
+    for (what, input, expected) in cases {
+        let qmd = assert_roundtrip(input);
+        assert_eq!(qmd, expected, "{what}");
+    }
+}
+
+#[test]
+fn line_break_in_a_comment_on_a_span() {
+    // `[range[>> one\ two]]`: a comment attached to a span.
+    let mut content = inl("range");
+    content.push(comment("one\\\ntwo"));
+    let qmd = assert_roundtrip(doc(vec![para(vec![span(attr("", &[], &[]), content)])]));
+    assert_eq!(qmd, "[range[>> one\\\ntwo]]\n");
+}
+
+#[test]
+fn line_break_in_a_comment_container() {
+    // A comment on a code block lives in a comment-container div.
+    let container = json!({"t": "Div", "c": [
+        attr("", &["quarto-edit-comment-container"], &[]),
+        [code_block("x = 1"), para(vec![comment("one\\\ntwo")])],
+    ]});
+    let qmd = assert_roundtrip(doc(vec![container]));
+    assert!(qmd.contains("\n[>> one\\\ntwo]\n"), "{qmd:?}");
+}
+
+#[test]
+fn after_line_break_in_editorial_comment() {
+    check_all("after line break in a comment", LINE_START_TEXTS, |t| {
+        doc(vec![para(vec![
+            str_("x"),
+            space(),
+            comment(&format!("a\\\n{t}")),
+        ])])
+    });
+}
+
+// ---------------------------------------------------------------------------
 // T3: adjacent lists
 // ---------------------------------------------------------------------------
 
@@ -575,26 +661,13 @@ fn adjacent_ordered_lists_in_nested_containers() {
     assert_roundtrip_with(doc(vec![ordered_list(1, vec![item])]), with_list_separators);
 }
 
-/// Every `Plain` as a `Para`, for comparisons that don't care which one a
-/// list item's first block is.
-fn plains_as_paras(value: &mut Value) {
-    match value {
-        Value::Array(items) => items.iter_mut().for_each(plains_as_paras),
-        Value::Object(map) => {
-            if map.get("t") == Some(&json!("Plain")) {
-                map.insert("t".to_string(), json!("Para"));
-            }
-            map.values_mut().for_each(plains_as_paras);
-        }
-        _ => {}
-    }
-}
-
 #[test]
 fn adjacent_ordered_lists_in_a_tight_item_are_not_swallowed() {
-    // A tight item has no blank line between its blocks, so the separator would
-    // read back as text on the preceding list line. The writer loosens the item
-    // instead (its first `Plain` becomes a `Para`), so only Plain/Para may differ.
+    // A tight item has no blank line between its blocks, so a bare separator
+    // would read back as text on the preceding list line, and a blank line
+    // around it would make the item loose. The writer fences the separator
+    // instead (bd-2bcre8cr), so the item stays tight: the round trip is exact
+    // up to the separator itself.
     let mut item = vec![plain(inl("item"))];
     item.extend([numbered(1, &["x"]), numbered(1, &["y"])]);
     for outer in [
@@ -603,11 +676,14 @@ fn adjacent_ordered_lists_in_a_tight_item_are_not_swallowed() {
     ] {
         let mut t = trip(&doc(vec![outer]));
         with_list_separators(&mut t.before);
-        plains_as_paras(&mut t.before);
-        plains_as_paras(&mut t.after);
         assert_eq!(
             t.before["blocks"], t.after["blocks"],
             "--- qmd ---\n{}",
+            t.qmd
+        );
+        assert!(
+            t.qmd.contains("```{=html}"),
+            "the separator inside the item is fenced: {:?}",
             t.qmd
         );
     }
@@ -679,4 +755,352 @@ fn the_bullet_marker_does_not_alternate_across_list_items() {
     let numbered_rows = ordered_list(1, vec![vec![bullets(&["a"])], vec![bullets(&["b"])]]);
     let qmd = assert_roundtrip(doc(vec![numbered_rows]));
     assert!(!qmd.contains("- "), "{qmd}");
+}
+
+// ---------------------------------------------------------------------------
+// Alt text that is not the caption (bd-ykjwiqcc, GH #877)
+// ---------------------------------------------------------------------------
+//
+// quarto-core's `image-alt-normalize` folds `fig-alt` into an image's alt
+// inlines, so post-transform ASTs (e.g. the llms mirror) hold shapes the
+// qmd reader never produces: a lone image *with* alt inlines that is not a
+// figure, and a figure whose image alt differs from its caption. The
+// writer spells both with `fig-alt`; the reader then yields the authored
+// form, which `image-alt-normalize` folds back into the same AST.
+
+pub fn image(a: Value, alt: Vec<Value>, src: &str) -> Value {
+    json!({"t": "Image", "c": [a, alt, [src, ""]]})
+}
+
+pub fn figure(caption: Vec<Value>, content: Vec<Value>) -> Value {
+    json!({"t": "Figure", "c": [attr("", &[], &[]), [null, [plain(caption)]], content]})
+}
+
+/// `Para [Image "Alt A"]` is a plain image; written as `![Alt A](a.png)`
+/// it would re-read as a figure captioned "Alt A".
+#[test]
+fn lone_image_with_alt_is_written_with_fig_alt() {
+    let input = doc(vec![para(vec![image(
+        attr("", &["wide"], &[("width", "50%")]),
+        inl("Alt A"),
+        "a.png",
+    )])]);
+    let qmd = assert_roundtrip_with(input, |expected| {
+        expected["blocks"][0]["c"][0] = image(
+            attr("", &["wide"], &[("width", "50%"), ("fig-alt", "Alt A")]),
+            vec![],
+            "a.png",
+        );
+    });
+    assert_eq!(qmd, "![](a.png){.wide width=\"50%\" fig-alt=\"Alt A\"}\n");
+}
+
+#[test]
+fn lone_image_alt_with_quotes_is_escaped() {
+    let qmd = write_qmd(&doc(vec![para(vec![image(
+        attr("", &[], &[]),
+        vec![str_("say"), space(), str_("\"hi\"")],
+        "a.png",
+    )])]));
+    assert_eq!(qmd, "![](a.png){fig-alt=\"say \\\"hi\\\"\"}\n");
+}
+
+/// An `alt`/`fig-alt` key-value already beats the inlines, so the writer
+/// keeps the keys and drops the inlines rather than adding a second key.
+#[test]
+fn lone_image_with_an_alt_key_keeps_it() {
+    let qmd = write_qmd(&doc(vec![para(vec![image(
+        attr("", &[], &[("fig-alt", "Key")]),
+        inl("inlines"),
+        "a.png",
+    )])]));
+    assert_eq!(qmd, "![](a.png){fig-alt=\"Key\"}\n");
+}
+
+/// Not a lone image: the inlines stay, as today.
+#[test]
+fn inline_image_keeps_its_alt_inlines() {
+    let qmd = assert_roundtrip(doc(vec![para(vec![
+        str_("Text"),
+        space(),
+        image(attr("", &[], &[]), inl("Alt D"), "d.png"),
+    ])]));
+    assert_eq!(qmd, "Text ![Alt D](d.png)\n");
+}
+
+/// A figure whose alt is not its caption keeps the image form, with the
+/// alt as `fig-alt`, instead of falling back to the fenced-div form.
+#[test]
+fn figure_with_distinct_alt_is_written_with_fig_alt() {
+    let input = doc(vec![figure(
+        inl("Caption B"),
+        vec![plain(vec![image(
+            attr("", &[], &[]),
+            inl("Alt B"),
+            "b.png",
+        )])],
+    )]);
+    let qmd = assert_roundtrip_with(input, |expected| {
+        expected["blocks"][0]["c"][2][0]["c"][0] = image(
+            attr("", &[], &[("fig-alt", "Alt B")]),
+            inl("Caption B"),
+            "b.png",
+        );
+    });
+    assert_eq!(qmd, "![Caption B](b.png){fig-alt=\"Alt B\"}\n");
+}
+
+/// An empty alt (`fig-alt=""`, a decorative image) survives too.
+#[test]
+fn figure_with_empty_alt_is_written_with_empty_fig_alt() {
+    let qmd = write_qmd(&doc(vec![figure(
+        inl("Cap I"),
+        vec![plain(vec![image(attr("", &[], &[]), vec![], "i.png")])],
+    )]));
+    assert_eq!(qmd, "![Cap I](i.png){fig-alt=\"\"}\n");
+}
+
+// ---------------------------------------------------------------------------
+// Blank lines inside list items (bd-byr1oonq)
+// ---------------------------------------------------------------------------
+
+/// A blank line inside a list item is written empty, not as
+/// indentation-only whitespace, which the qmd reader would take as making
+/// the list tight (bd-25ezfgs8).
+#[test]
+fn loose_bullet_item_with_a_non_paragraph_block_round_trips() {
+    let item = || vec![para(inl("Text.")), code_block("1 + 1")];
+    for list in [bullet_list(vec![item()]), ordered_list(1, vec![item()])] {
+        let qmd = assert_roundtrip(doc(vec![list]));
+        assert!(
+            !qmd.lines().any(|l| !l.is_empty() && l.trim().is_empty()),
+            "whitespace-only line in {qmd:?}"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Definition lists (bd-byr1oonq): written as the `.definition-list` div the
+// qmd reader desugars, never pandoc's `Term` / `:   Def.` syntax (which the
+// qmd reader does not parse).
+// ---------------------------------------------------------------------------
+
+pub fn definition_list(entries: Vec<(Vec<Value>, Vec<Vec<Value>>)>) -> Value {
+    let entries: Vec<Value> = entries
+        .into_iter()
+        .map(|(term, definitions)| json!([term, definitions]))
+        .collect();
+    json!({"t": "DefinitionList", "c": entries})
+}
+
+#[test]
+fn definition_list_is_written_as_a_definition_list_div() {
+    let qmd = assert_roundtrip(doc(vec![definition_list(vec![
+        (inl("Term one"), vec![vec![plain(inl("Def one."))]]),
+        (inl("Term two"), vec![vec![plain(inl("Def two."))]]),
+    ])]));
+    assert_eq!(
+        qmd,
+        "::: {.definition-list}\n\n* Term one\n  - Def one.\n* Term two\n  - Def two.\n\n:::\n"
+    );
+}
+
+#[test]
+fn definition_list_shapes_round_trip() {
+    let cases: Vec<(&str, Value)> = vec![
+        (
+            "several definitions",
+            definition_list(vec![(
+                inl("T"),
+                vec![vec![plain(inl("a"))], vec![plain(inl("b"))]],
+            )]),
+        ),
+        (
+            "multi-block definition",
+            definition_list(vec![(
+                inl("T"),
+                vec![vec![para(inl("One.")), para(inl("Two."))]],
+            )]),
+        ),
+        (
+            "formatted term",
+            definition_list(vec![(
+                vec![strong(inl("Bold")), space(), emph(inl("term"))],
+                vec![vec![plain(inl("d"))]],
+            )]),
+        ),
+        (
+            "code block definition",
+            definition_list(vec![(inl("T"), vec![vec![code_block("1 + 1")]])]),
+        ),
+        (
+            "paragraph then code block",
+            definition_list(vec![(
+                inl("T"),
+                vec![vec![para(inl("Text.")), code_block("1 + 1")]],
+            )]),
+        ),
+        (
+            "paragraph then bullet list",
+            definition_list(vec![(
+                inl("T"),
+                vec![vec![
+                    para(inl("Intro.")),
+                    bullet_list(vec![vec![plain(inl("a"))], vec![plain(inl("b"))]]),
+                ]],
+            )]),
+        ),
+        (
+            "nested definition list",
+            definition_list(vec![(
+                inl("Outer"),
+                vec![vec![definition_list(vec![(
+                    inl("Inner"),
+                    vec![vec![plain(inl("Inner def."))]],
+                )])]],
+            )]),
+        ),
+        (
+            "empty definition",
+            definition_list(vec![(inl("T"), vec![vec![]])]),
+        ),
+        (
+            "inside a block quote",
+            block_quote(vec![definition_list(vec![(
+                inl("T"),
+                vec![vec![plain(inl("d"))]],
+            )])]),
+        ),
+        (
+            "inside a bullet item after a paragraph",
+            bullet_list(vec![vec![
+                para(inl("item")),
+                definition_list(vec![(inl("T"), vec![vec![plain(inl("d"))]])]),
+            ]]),
+        ),
+    ];
+    let failures: Vec<String> = cases
+        .into_iter()
+        .filter_map(|(what, block)| {
+            let t = trip(&doc(vec![block]));
+            (blocks_of(&t.before) != blocks_of(&t.after)).then(|| {
+                format!(
+                    "{what}\n--- qmd ---\n{}--- before ---\n{}\n--- after ---\n{}",
+                    t.qmd,
+                    blocks_of(&t.before),
+                    blocks_of(&t.after)
+                )
+            })
+        })
+        .collect();
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
+
+/// Single-paragraph definitions round-trip with their loose/tight verdict:
+/// the writer puts a blank line between `Para` definitions and none between
+/// `Plain` ones, and the reader applies the CommonMark rule to the bullet
+/// list the `.definition-list` div wraps (bd-az53ojvo), so each spelling
+/// reads back as itself. (pandoc's own definition-list reader would settle
+/// the loose spelling into the tight one; the qmd sugar is a bullet list
+/// and follows CommonMark.)
+#[test]
+fn loose_and_tight_single_paragraph_definitions_round_trip() {
+    let definitions = |b: fn(Vec<Value>) -> Value| {
+        doc(vec![definition_list(vec![(
+            inl("T"),
+            vec![vec![b(inl("a"))], vec![b(inl("b"))]],
+        )])])
+    };
+    let loose = assert_roundtrip(definitions(para));
+    let tight = assert_roundtrip(definitions(plain));
+    assert_ne!(loose, tight, "the two verdicts have distinct spellings");
+}
+
+/// An empty term is written as the `* []` placeholder, which the reader
+/// maps back to an empty term.
+#[test]
+fn definition_list_with_an_empty_term_round_trips() {
+    let qmd = assert_roundtrip(doc(vec![definition_list(vec![(
+        vec![],
+        vec![vec![plain(inl("d"))]],
+    )])]));
+    assert!(qmd.contains("* []\n"), "{qmd}");
+}
+
+/// A term with no definitions has no definition-list spelling: it falls
+/// back to the plain `.definition-list` div, which keeps its content.
+#[test]
+fn definition_list_term_without_definitions_falls_back_to_the_div() {
+    assert_roundtrip_with(
+        doc(vec![definition_list(vec![(inl("T"), vec![])])]),
+        |expected| {
+            expected["blocks"][0] = json!({
+                "t": "Div",
+                "c": [
+                    attr("", &["definition-list"], &[]),
+                    [bullet_list(vec![vec![plain(inl("T"))]])],
+                ],
+            });
+        },
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Percent-encoded link and image targets
+// ---------------------------------------------------------------------------
+
+/// Targets with characters a target can't contain, and how they're written.
+/// A `%` is left alone, as the reader leaves it.
+const TARGETS: &[(&str, &str)] = &[
+    ("x y", "x%20y"),
+    ("https://example.com/a b c", "https://example.com/a%20b%20c"),
+    ("a\tb", "a%09b"),
+    ("a<b>|\"{}[]^`", "a%3Cb%3E%7C%22%7B%7D%5B%5D%5E%60"),
+    ("x%20y z", "x%20y%20z"),
+];
+
+fn link_to(target: &str) -> Value {
+    json!({"t": "Link", "c": [attr("", &[], &[]), [str_("a")], [target, ""]]})
+}
+
+#[test]
+fn link_target_is_percent_encoded() {
+    for (target, encoded) in TARGETS {
+        let qmd = write_qmd(&doc(vec![json!({"t": "Para", "c": [link_to(target)]})]));
+        assert_eq!(qmd.trim_end(), format!("[a]({encoded})"));
+    }
+}
+
+#[test]
+fn image_target_is_percent_encoded() {
+    for (target, encoded) in TARGETS {
+        let qmd = write_qmd(&doc(vec![
+            json!({"t": "Para", "c": [str_("x"), space(), image(attr("", &[], &[]), inl("a"), target)]}),
+        ]));
+        assert_eq!(qmd.trim_end(), format!("x ![a]({encoded})"));
+    }
+}
+
+/// The encoded target reads back as the reader would have encoded it.
+#[test]
+fn encoded_target_reads_back_encoded() {
+    for (target, encoded) in TARGETS {
+        let qmd = write_qmd(&doc(vec![json!({"t": "Para", "c": [link_to(target)]})]));
+        let (reread, _, _) = readers::qmd::read(
+            qmd.as_bytes(),
+            false,
+            "<generated>",
+            &mut std::io::sink(),
+            true,
+            None,
+        )
+        .unwrap_or_else(|e| panic!("{qmd:?} doesn't parse: {e:?}"));
+        let [Block::Paragraph(para)] = reread.blocks.as_slice() else {
+            panic!("{qmd:?} isn't one paragraph");
+        };
+        let [Inline::Link(link)] = para.content.as_slice() else {
+            panic!("{qmd:?} isn't one link");
+        };
+        assert_eq!(link.target.0, *encoded);
+    }
 }

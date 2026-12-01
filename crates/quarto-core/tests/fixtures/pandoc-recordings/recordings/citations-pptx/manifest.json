@@ -6,13 +6,13 @@
   },
   {
     "path": "capture/citations.pptx",
-    "size": 29551,
-    "sha256": "a19f81798f182bb67b43ba77bc77ec2bcfce065d19569aeca2ad7507aeed7002"
+    "size": 29743,
+    "sha256": "40009bed339157f65b5ed273a82348b333e3e63006d5ac5e0efdae45f67b30ad"
   },
   {
     "path": "env.json",
-    "size": 8612,
-    "sha256": "4df2b969ce498810e44edb26ba9ff885acf266b1e0f773272ad8a25de27f96c0"
+    "size": 9096,
+    "sha256": "f6577742e7a4117f1d8f0e222f10e8ea9f7a4345a1cdfbe4f2fb3efa9c65eeb4"
   },
   {
     "path": "fs/__q2_doc__/citations.qmd",
@@ -31,17 +31,17 @@
   },
   {
     "path": "fs/__q2_tmp__/pandoc-input.json",
-    "size": 22857,
-    "sha256": "50bf7f4c58eff46e7d4b62e693c50e718987442074e2b3e5b5bdde28173ae72d"
+    "size": 26668,
+    "sha256": "85d0f8c97d096f3e74c18bd1d4eafed793521c2aa8bc74368ec4d7ba17bda08e"
   },
   {
     "path": "meta.json",
     "size": 185,
-    "sha256": "96a752dfe47c5895ae6c6c381e847f0665cf61b88acaaf38ac3c2d639773d77e"
+    "sha256": "6503682215e9dcc7d1e7c061e2bfae162159e23874ee8ea7d32a4ccbce080307"
   },
   {
     "path": "reference/citations.pptx",
-    "size": 29551,
-    "sha256": "a19f81798f182bb67b43ba77bc77ec2bcfce065d19569aeca2ad7507aeed7002"
+    "size": 29743,
+    "sha256": "40009bed339157f65b5ed273a82348b333e3e63006d5ac5e0efdae45f67b30ad"
   }
 ]

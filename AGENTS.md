@@ -28,11 +28,13 @@ Always follow TDD workflow: write/update tests BEFORE implementing features. Whe
 
 **NEVER push to the remote repository without explicit user permission.** Always:
 1. Stage and commit changes as needed
-2. **Verify the full workspace compiles cleanly** (`cargo build --workspace`)
-3. **Verify the full workspace tests pass** (`cargo nextest run --workspace`)
-4. **Run `cargo xtask verify`** — at minimum `cargo xtask verify --skip-hub-build` for Rust-only changes; full `cargo xtask verify` when the WASM leg could be affected (any change under `quarto-core`, `quarto-pandoc-types`, or anything else hub-client depends on). This is the step that matches CI's `-D warnings` strictness; plain `cargo build` / `cargo nextest` from steps 2 and 3 do not.
-5. Ask the user for permission before pushing
-6. Only push after receiving explicit approval
+2. **Run the tests for what you changed** — the specific tests covering the feature or fix (`cargo nextest run -p <crate> [filter]`), plus `cargo clippy -p <crate> --all-targets -- -D warnings`
+3. Ask the user for permission before pushing
+4. Only push after receiving explicit approval
+
+**Recommended before pushing** (not required; CI runs them regardless and is the backstop):
+- `cargo build --workspace` and `cargo nextest run --workspace` — worth doing when you touched a crate with downstream dependents (e.g. `pampa`, `quarto-core`, `quarto-pandoc-types`), since a scoped test run won't catch a break in a dependent crate.
+- `cargo xtask verify` — at minimum `--skip-hub-build` for Rust-only changes; the full command when the WASM leg could be affected (any change under `quarto-core`, `quarto-pandoc-types`, or anything else hub-client depends on). This is the only local step that matches CI's `-D warnings` strictness; plain `cargo build` / `cargo nextest` do not.
 
 This applies even at the end of sessions. Prepare the commit but wait for approval to push.
 
@@ -69,8 +71,8 @@ We use plans for additional context and bookkeeping. Write plans to
 in the strands.
 
 `claude-notes/` renders as a Quarto 2 website, so every note is a qmd
-document. Write qmd, not GitHub Markdown: no indented code blocks, escape an
-apostrophe after a code span (`` `a.rs`\'s ``), and so on. The list is in
+document. Write qmd, not GitHub Markdown: no indented code blocks, escape a `$`
+that is not math (`\$5`), and so on. The list is in
 `claude-notes/instructions/writing-notes.md`; the user-facing page it points
 at is `q2 agents-info guides/authoring/migrating-markdown.md`. Check a note
 with `q2 render --strict <file>`; CI runs `q2 render --strict claude-notes`
@@ -248,9 +250,9 @@ When fixing ANY bug:
 2. **SECOND**: Run the test and verify it fails as expected
 3. **THIRD**: Implement the fix
 4. **FOURTH**: Run the test and verify it passes
-5. **FIFTH**: Run the full workspace test suite (`cargo nextest run --workspace`) to verify no regressions in other crates
+5. **FIFTH** (recommended): Run the full workspace test suite (`cargo nextest run --workspace`) to catch regressions in other crates
 
-**Step 5 is critical because this is a monorepo — changes in one crate (e.g. `pampa`) can break downstream crates (e.g. `qmd-syntax-helper`) that depend on it. Running only the modified crate's tests is NOT sufficient.**
+Step 5 is a recommendation, not a gate. This is a monorepo, so changes in one crate (e.g. `pampa`) can break downstream crates (e.g. `qmd-syntax-helper`) that depend on it. When you change a widely-used crate, run the workspace suite or at least the dependents' tests. At minimum, run the tests for the code you changed.
 
 **This is non-negotiable. Never implement a fix before verifying the test fails. Stop and ask the user if you cannot think of a way to mechanically test the bad behavior. Only deviate if writing new features.**
 
@@ -420,7 +422,7 @@ The changelog is rendered in the About section of the hub-client UI.
 - **CRITICAL**: If you'll be writing tests, read the special instructions on file claude-notes/instructions/testing.md
 - **CRITICAL**: For hub-client changes, passing tests alone is NOT sufficient. You must also verify that `npm run build:all` (from `hub-client/`) succeeds before claiming work is done. The production build (`tsc -b && vite build`) is stricter than `tsc --noEmit` and `vitest` — it uses project references mode and catches errors the other tools miss.
 - **CRITICAL**: For any CLI- or user-visible feature, passing tests alone is NOT sufficient. See **End-to-end verification before declaring success** below.
-- **Windows**: Some crates must be manually excluded from tests. See claude-notes/instructions/windows-dev.md for details.
+- **Windows**: Windows is not in CI. When your change uses platform-specific APIs (`std::os::unix`/`std::os::windows`), adds `#[cfg(...)]` gates, touches test helpers, or asserts on file paths or line endings in test output, cross-check before landing: `cargo clippy -p <crate> --all-targets --target x86_64-pc-windows-msvc -- -D warnings` (works from any OS; no linking). See `.claude/rules/cross-platform.md` and claude-notes/instructions/windows-dev.md.
 
 ## End-to-end verification before declaring success
 
@@ -471,6 +473,29 @@ For the deeper context (which crate produces which artifact, why the
 chain doesn't auto-fire, how to diagnose stale-WASM symptoms) see
 `claude-notes/instructions/preview-spa-rebuild.md`.
 
+## Verifying hub-client changes in `q2 preview --ui editor`
+
+Same trap, third artifact: `--ui editor` serves the bundle at
+`hub-client/dist-preview-embed/` (not the viewer SPA in
+`q2-preview-spa/dist/`), embedded by `quarto-preview`'s build.rs. A plain
+`cargo build --bin q2` embeds whatever was built last, so the editor
+silently runs old hub-client code (a stale bundle once showed a
+`format: pdf` project as HTML). After changing `hub-client/src` or the
+`ts-packages` it bundles, run:
+
+```bash
+cargo xtask build-hub-client-embed    # rebuild dist-preview-embed/ and stamp it
+cargo build --bin q2                  # re-embed via include_dir!
+```
+
+The xtask writes `dist-preview-embed/build-info.json`, a fingerprint of
+the bundle's sources (`quarto_build_support::embed_stamp`). The build
+script compares it with the sources and `q2 preview --ui editor` prints a
+warning at startup when the bundle is stale or unstamped. The render WASM
+is not covered: it is shared with the viewer SPA (see the previous
+section). Restart any running preview after rebuilding, since it serves
+the bundle embedded in the old binary.
+
 ## Verifying TypeScript changes in `q2 mcp`
 
 Same trap, different artifact: `q2 mcp` embeds the esbuild bundle at
@@ -503,33 +528,41 @@ with a cargo warning); `q2 mcp` then fails at runtime pointing at the
 xtask. Design: `claude-notes/plans/2026-06-11-q2-mcp-hub-auth.md`
 (bd-81cfshmw).
 
-## Refreshing the embedded docs for `q2 docs llms`
+## Refreshing the embedded docs for `q2 docs llms` / `q2 docs serve`
 
 The same trap once more, with one twist. `q2 docs llms` (aliased as `q2
 agents-info`) serves the docs site's llms.txt mirror — the index, the
-per-page `.md` companions, and `llms-full.txt` — embedded from
-`agents-docs-dist/` via `include_dir!`. After changing anything under
-`docs/`, the embed is stale until you run:
+per-page `.md` companions, and `llms-full.txt` — and `q2 docs serve`
+(aliased as `q2 docs open`) serves the whole rendered HTML site offline.
+Both read one embed: `agents-docs-dist/` (the rendered site plus the llms
+ledger), archived as a tar.zst by `crates/quarto/build.rs` and stored
+llms-first so `docs llms` decodes only its prefix. After changing
+anything under `docs/`, the embed is stale until you run:
 
 ```bash
 cargo xtask build-agents-docs        # render docs/, stage agents-docs-dist/
-cargo build --bin q2                 # re-embed via include_dir!
+cargo build --bin q2                 # re-embed (build.rs re-archives)
 ```
 
 The twist: staging *renders the docs with `q2` itself*, so unlike every
 other embed artifact this step runs **after** a Rust build, not before.
 `cargo xtask build-all` reflects that — its docs step comes last and
 ends with its own `cargo build --bin q2` (skip it with
-`--skip-agents-docs`).
+`--skip-agents-docs`). Staging also fails if the site loads a remote
+subresource (a CDN script, stylesheet, iframe, …): the embedded docs
+must work offline. The allowlist lives in
+`crates/xtask/src/docs_offline_check.rs`.
 
 Diagnose staleness with `q2 docs llms --embed-info`, which prints the
 source commit, a `(dirty)` marker, and the page count. Fresh clones
 build fine without the staged tree (a placeholder is embedded, with a
-cargo warning); `q2 docs llms` then fails at runtime pointing at the
-xtask. `agents-docs-dist/` is generated and gitignored — never commit
-it. The release workflow stages it once in `web-payloads` and fails any
-leg whose binary reports a placeholder or a foreign commit. Design:
-`claude-notes/plans/2026-08-24-agents-info-command.md` (bd-hwop1zii).
+cargo warning); `q2 docs llms` and `q2 docs serve` then fail at runtime
+pointing at the xtask. `agents-docs-dist/` is generated and gitignored —
+never commit it. The release workflow stages it once in `web-payloads`
+and fails any leg whose binary reports a placeholder or a foreign
+commit. Design: `claude-notes/plans/2026-08-24-agents-info-command.md`
+(bd-hwop1zii), `claude-notes/plans/2026-10-26-q2-docs-serve.md`
+(bd-x248xpyh).
 
 ## Build Commands
 
@@ -548,7 +581,7 @@ the preflight job and `--locked` builds are unforgiving.
 
 ## Full Project Verification
 
-**IMPORTANT**: Before committing changes that affect `quarto-core`, `quarto-pandoc-types`, or other crates used by `wasm-quarto-hub-client`, run full verification:
+**Recommended**: Before pushing changes that affect `quarto-core`, `quarto-pandoc-types`, or other crates used by `wasm-quarto-hub-client`, run full verification (CI will run it regardless):
 
 ```bash
 cargo xtask verify           # Full verification (Rust + hub-client builds + tests)
@@ -558,12 +591,20 @@ This runs:
 0. `cargo xtask lint`, `npm run lint:css -w hub-client`, and clippy - the
    fail-fast lints (step 1 in the xtask's numbering). The CSS lint enforces
    `hub-client/design-system.md` and runs even under `--skip-hub-build`;
-   disable it with `--skip-css-lint`.
+   disable it with `--skip-css-lint`. Step 1 also runs the quarto2 PyPI
+   packaging tests (`python3 -I -m unittest discover -s packaging/pypi/tests`;
+   `--skip-pypi-tests`).
 1. `cargo build --workspace` - Build all Rust crates, then
    `cargo run --bin q2 -- render --strict claude-notes` - render the notes
    website the way CI does, so a note that fails to parse or warns fails
    here too (seconds; skipped by `--skip-rust-build`, or alone with
-   `--skip-claude-notes-render`)
+   `--skip-claude-notes-render`), then `cargo xtask check-noop-rebuild` -
+   a second `cargo build --bin q2` must compile nothing (CI runs it too).
+   It fails when a build script is always stale, typically one emitting
+   `cargo:rerun-if-changed` for a path that doesn't exist, or for a broad
+   directory (cargo scans it recursively, `target/` included); build scripts
+   watch inputs through `quarto_build_support::watch_dir`/`watch_file` to
+   avoid that (bd-7xlph6ki)
 2. `cargo nextest run --workspace` - Run all Rust tests
 3. `npm run build --if-present -w ts-packages/...` - Build the ts-packages
    workspaces, then smoke-check the quarto-hub-mcp server (`node
@@ -579,6 +620,7 @@ cargo xtask verify --skip-rust-tests    # Skip Rust tests
 cargo xtask verify --skip-hub-tests     # Skip hub-client tests
 cargo xtask verify --skip-hub-build     # Skip hub-client build entirely
 cargo xtask verify --skip-css-lint      # Skip the hub-client CSS lint
+cargo xtask verify --skip-pypi-tests    # Skip the quarto2 PyPI packaging tests
 cargo xtask verify --skip-claude-notes-render  # Skip the strict claude-notes render
 cargo xtask verify --e2e                # Include slower e2e browser tests
 ```
@@ -626,6 +668,14 @@ do when authoring code:
   `as_str()` — a bare YAML string is `PandocInlines`, for which `as_str()`
   returns `None`. Suppress deliberate scalar-only reads with
   `// lint:allow(metadata-as-str)`.
+- **config-path-base**: never pick a base directory for a path string read
+  from metadata (`doc_dir.join(raw)`, `Path::new(&raw)`, a runtime probe of
+  the bare string) in `quarto-core/src/{stage,transforms}/`; resolve the
+  `ConfigValue` with `crate::config_paths::resolve_config_path`, which reads
+  the value's own provenance (relative to the declaring file; leading `/` =
+  project root). A string that is not a YAML path (an artifact name, a
+  markdown-space include target, an import specifier) gets
+  `// lint:allow(config-path-base)` + reason.
 - **ci-test-suite-unwired**: when you add a `test` script to a workspace
   package, wire it into `.github/workflows/ts-test-suite.yml` or
   `hub-client-e2e.yml` — or add it to `EXCUSED` in
@@ -634,6 +684,11 @@ do when authoring code:
 - **vendored-pandoc-filters / pandoc-pin-agreement**: keep the vendored
   filters' "Ours vs. pinned" section and the pandoc version pin in sync
   across CI / dev-setup / README.
+- **committed-render-output**: never commit rendered HTML (q2's
+  generator stamp, or `X.html` beside a tracked `X.qmd`/`X.md`). Output
+  that should stay current is generated and gitignored (`cargo xtask
+  stage-doc-examples`); a deliberately frozen repro lives under
+  `claude-notes/plans/<name>-investigation/`, the only allowed place.
 
 ### Adding New Lint Rules
 
@@ -700,17 +755,19 @@ However, any resources that are needed at compile time or runtime **must be copi
 2. **Version control**: Changes to resources are tracked in the repository
 3. **CI/CD compatibility**: CI builds don't need to check out quarto-cli
 
-### Current Local Resource Directories
+### The vendored registry
 
-- `resources/scss/` - SCSS resources (Bootstrap, themes, templates) - see `resources/scss/README.md`
-- `resources/` (future) - Other resources as needed
+Every vendored third-party asset — whether copied from `external-sources/quarto-cli` or from anywhere else (npm, Typst Universe, git subtrees, fetched WASM manifests, CDN URLs) — is registered in **`resources/vendored.toml`**, with its paths, pinned version, what decides that version, its upstream, guards, and the README holding its refresh procedure. The `vendored-registry` rule in `cargo xtask lint` fails on any file under `resources/`, `hub-client/public/` or `crates/*/vendor/` that no registry entry claims, and on any registry version that disagrees with the tree.
+
+- **Adding a vendored asset**: add an `[[asset]]` to `resources/vendored.toml` (its header documents the fields) and a README with provenance next to the bytes.
+- **Checking for upstream updates**: `cargo xtask vendored outdated`, or the `/upgrade-vendored-deps` skill for a full survey that files strands.
 
 ### Updating Local Resources
 
 When TypeScript Quarto updates resources (e.g., Bootstrap version bump):
 1. Copy updated files from `external-sources/` to the appropriate local directory
-2. Update any related documentation (README.md files)
-3. Run relevant tests to verify compatibility
+2. Update any related documentation (README.md files) and the asset's `version` in `resources/vendored.toml`
+3. Run relevant tests to verify compatibility (the registry entry's `guards`), plus `cargo xtask lint`
 4. Commit the updated resources
 
 ### Acceptable Uses of external-sources/

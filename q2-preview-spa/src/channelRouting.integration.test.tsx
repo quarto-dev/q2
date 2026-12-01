@@ -45,6 +45,7 @@ const SENTINEL_CHANGES = [{ rangeOffset: 0, rangeLength: 5, text: 'updated' }];
 vi.mock('@quarto/preview-runtime', () => ({
   initWasm: vi.fn().mockResolvedValue(undefined),
   isWasmReady: vi.fn(() => true),
+  resolvePandocFormats: vi.fn(() => ({ success: true, source: 'default', formats: [{ key: 'html', class: 'preview' }] })),
   connect: vi.fn(async (..._args: unknown[]) => {
     if (mockState.connectError) throw new Error(mockState.connectError);
     return mockState.files;
@@ -267,5 +268,32 @@ describe('PreviewApp edit write-back (bd-ov4gqk3m)', () => {
     await mountAndGetSetAst();
     const props = capturedIframeProps[capturedIframeProps.length - 1];
     expect(props.editingDisabled).toBe(true);
+    // GH #973: comments can't be saved either, so bubbles are display-only.
+    expect(props.commentingDisabled).toBe(true);
+  });
+});
+
+describe('PreviewApp untransformed-AST capture gating (Phase 3B1)', () => {
+  it('allowEdit arms capture on the first render', async () => {
+    const runtime = await import('@quarto/preview-runtime');
+    await mountAndGetSetAst();
+
+    expect((runtime.renderPageForPreview as ReturnType<typeof vi.fn>).mock.calls[0]?.[3]).toEqual({
+      captureUntransformedAst: true,
+    });
+  });
+
+  it('read-only mode leaves capture, editing, commenting, and nested regeneration off', async () => {
+    mockState.allowEdit = false;
+    const runtime = await import('@quarto/preview-runtime');
+    await mountAndGetSetAst();
+    const props = capturedIframeProps[capturedIframeProps.length - 1];
+
+    expect((runtime.renderPageForPreview as ReturnType<typeof vi.fn>).mock.calls[0]?.[3]).toEqual({
+      captureUntransformedAst: false,
+    });
+    expect(props.editingDisabled).toBe(true);
+    expect(props.commentingDisabled).toBe(true);
+    expect(runtime.regenerateNestedBuffers).not.toHaveBeenCalled();
   });
 });

@@ -10,10 +10,9 @@ use crate::pandoc::ast_context::ASTContext;
 use crate::pandoc::location::node_source_info_with_context;
 use crate::pandoc::{Inline, Shortcode, ShortcodeArg, Space};
 use hashlink::LinkedHashMap;
-use quarto_source_map::SourceInfo;
 
 use super::pandocnativeintermediate::PandocNativeIntermediate;
-use super::text_helpers::extract_quoted_text;
+use super::text_helpers::extract_quoted_text_with_context;
 
 // Helper function to process shortcode_naked_string and shortcode_name nodes
 pub fn process_shortcode_string_arg(
@@ -36,7 +35,7 @@ pub fn process_shortcode_string_arg(
 /// the token was widened to a blocklist — `\>` is the only way to write a
 /// literal `>`, which would otherwise close the shortcode.
 ///
-/// Delegates to [`extract_quoted_text`], which already implements exactly this
+/// Delegates to [`extract_quoted_text_with_context`], which already implements exactly this
 /// rule and is the same decoder `key_value_value` uses, so a naked value and a
 /// `key=value` value decode identically. Its quote-stripping cannot misfire
 /// here: the grammar forbids a naked token from *starting* with a quote, and
@@ -52,7 +51,7 @@ pub fn process_shortcode_naked_string(
 ) -> PandocNativeIntermediate {
     let raw = node.utf8_text(input_bytes).unwrap();
     let (decoded, _content_source) =
-        extract_quoted_text(raw, context.current_file_id(), node.start_byte());
+        extract_quoted_text_with_context(raw, context, node.start_byte());
     let source_info = node_source_info_with_context(node, context);
     let range =
         crate::pandoc::location::source_info_to_qsm_range_or_fallback(&source_info, context);
@@ -108,7 +107,12 @@ pub fn process_shortcode(
                 column: node.end_position().column,
             },
         };
-        SourceInfo::from_range(context.current_file_id(), shortcode_range)
+        // Through the context, so that under a re-parse of an embedded
+        // string (an lmd fragment, `!md` metadata) the span reroots into
+        // the parent span like every other node's does. `from_range`
+        // against the file id put a fragment's shortcode in the front
+        // matter of the document (bd-onsqz7sv).
+        crate::pandoc::location::range_to_source_info_with_context(&shortcode_range, context)
     } else {
         node_source_info_with_context(node, context)
     };
@@ -129,7 +133,7 @@ pub fn process_shortcode(
                 }
             }
             ("shortcode", PandocNativeIntermediate::IntermediateInline(Inline::Shortcode(arg))) => {
-                positional_args.push(ShortcodeArg::Shortcode(arg));
+                positional_args.push(ShortcodeArg::Shortcode(*arg));
             }
             ("shortcode_number", PandocNativeIntermediate::IntermediateShortcodeArg(arg, _)) => {
                 positional_args.push(arg);
@@ -149,13 +153,13 @@ pub fn process_shortcode(
         }
     }
 
-    let shortcode = Inline::Shortcode(Shortcode {
+    let shortcode = Inline::Shortcode(Box::new(Shortcode {
         is_escaped,
         name,
         positional_args,
         keyword_args,
         source_info,
-    });
+    }));
 
     // Return with leading Space if the scanner included whitespace in the node
     if has_leading_space {
@@ -173,7 +177,10 @@ pub fn process_shortcode(
         };
         PandocNativeIntermediate::IntermediateInlines(vec![
             Inline::Space(Space {
-                source_info: SourceInfo::from_range(context.current_file_id(), space_range),
+                source_info: crate::pandoc::location::range_to_source_info_with_context(
+                    &space_range,
+                    context,
+                ),
             }),
             shortcode,
         ])

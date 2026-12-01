@@ -230,6 +230,31 @@ pub trait PipelineObserver: Send + Sync {
     fn wants_engine_capture_files(&self) -> bool {
         false
     }
+
+    /// Whether this observer wants the exact pandoc invocation recorded as
+    /// a [`PANDOC_INVOCATION_KIND`](super::stages::PANDOC_INVOCATION_KIND)
+    /// aux payload (the AST pandoc reads, the decoded filter params, the
+    /// argv), so the vendored Lua filter stage can be replayed in isolation.
+    ///
+    /// Building the payload re-parses the serialized AST, so
+    /// `PandocWriteStage` does it only when the observer opts in. The JSON
+    /// trace observer does; everything else keeps the default `false`.
+    fn wants_pandoc_invocation(&self) -> bool {
+        false
+    }
+
+    /// Whether this observer wants the engines to build execution records
+    /// (EXR-5).
+    ///
+    /// Building a record holds every cell's raw outputs (base64 figures
+    /// included) a second time, so `EngineExecutionStage` asks the engines
+    /// for one only when the observer opts in: the preview capture recorder
+    /// and the JSON trace observer do. A plain `q2 render` keeps the default
+    /// `false` and pays nothing, unless the document itself asks with
+    /// `execute: {record: true}`.
+    fn wants_execution_record(&self) -> bool {
+        false
+    }
 }
 
 /// No-op observer implementation.
@@ -337,6 +362,14 @@ macro_rules! trace_event {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The pandoc-invocation payload re-parses the whole AST, so it is
+    /// opt-in: observers other than the JSON trace keep the default.
+    #[test]
+    fn test_observers_do_not_want_pandoc_invocation_by_default() {
+        assert!(!NoopObserver::new().wants_pandoc_invocation());
+        assert!(!CountingObserver::new().wants_pandoc_invocation());
+    }
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 

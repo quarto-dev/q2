@@ -9,7 +9,6 @@
  */
 
 import React, { useEffect, useMemo, useState } from 'react';
-import ProjectSetError from './ProjectSetError';
 import ProjectsHome from './ProjectsHome';
 import NewFileDialog from './NewFileDialog';
 import ShareDialog from './ShareDialog';
@@ -50,6 +49,7 @@ import type { Symbol } from '@quarto/preview-renderer/types/intelligence';
 import type { ProjectSetEntry } from '@quarto/quarto-automerge-schema';
 import type { CollectionSnapshot } from '../services/projectSetService';
 import type { PwaPromptStore } from '../pwaPrompt';
+import { requestedBookScope } from '../pandoc/bookScope';
 import type { ReplayState, ReplayControls } from '../hooks/useReplayMode';
 
 const noop = async () => {};
@@ -507,6 +507,7 @@ function ReplayHarness() {
     isPlaying: false,
     playbackSpeed: 1,
     currentContent: '',
+    currentHeads: null,
     // Seconds, not ms — ReplayDrawer formats with `new Date(ts * 1000)`.
     // Module-level so render stays pure (react-hooks/purity); visual
     // specs pin the clock (FIXED_NOW) before page load, so the module
@@ -553,14 +554,15 @@ function ReplayHarness() {
                 className="replay-drawer__actor-dot"
                 style={{ backgroundColor: '#447099' }}
               />
-              Ada Lovelace
+              <span className="replay-drawer__actor-name qh-truncate">Ada Lovelace</span>
+              <span className="replay-drawer__actor-you">(you)</span>
             </span>
             <span className="replay-drawer__actor">
               <span
                 className="replay-drawer__actor-dot"
                 style={{ backgroundColor: '#E91E63' }}
               />
-              Grace Hopper
+              <span className="replay-drawer__actor-name qh-truncate">Grace Hopper</span>
             </span>
           </div>
           <ReplayDrawer
@@ -603,12 +605,16 @@ function NewFileDialogStatefulHarness() {
           ))}
         </ul>
       </div>
-      <NewFileDialog
-        isOpen={isOpen}
-        existingPaths={FAKE_FILES.map((f) => f.path)}
-        onClose={() => setIsOpen(false)}
-        onCreateTextFile={(path) => setCreated((prev) => [...prev, path])}
-      />
+      {/* Mounted only while open: the dialog's fresh-form-per-open contract
+          (bd-cp9wzu6o) is exactly what this harness demos. */}
+      {isOpen && (
+        <NewFileDialog
+          isOpen
+          existingPaths={FAKE_FILES.map((f) => f.path)}
+          onClose={() => setIsOpen(false)}
+          onCreateTextFile={(path) => setCreated((prev) => [...prev, path])}
+        />
+      )}
     </EditorChrome>
   );
 }
@@ -840,7 +846,7 @@ function DownloadAsPage({
             status,
             disabledReason,
             book,
-            start: (format, scope) =>
+            start: (format, metadata) =>
               setLive({
                 phase: 'done',
                 clickId: 1,
@@ -849,7 +855,7 @@ function DownloadAsPage({
                 warnings: [],
                 notices: [],
                 unexecutedCells: 0,
-                book: scope === 'auto' ? { chapters: 3 } : undefined,
+                book: requestedBookScope(metadata) === 'book' ? { chapters: 3 } : undefined,
               }),
             cancel: () => setLive({ phase: 'cancelled', clickId: 1, format: HARNESS_DOCX }),
             dismiss: () => setLive({ phase: 'idle' }),
@@ -973,12 +979,6 @@ const DEV_PAGES: Record<string, () => React.ReactNode> = {
       <LoginScreen errorReason="denied" />
     </AuthProviderRoot>
   ),
-  'project-set-error': () => (
-    <ProjectSetError
-      error="Connection failed: could not reach sync server"
-      onRetry={noop}
-    />
-  ),
 
   /* ---- Phase 0 baseline routes (characterization testing) ---- */
 
@@ -1032,6 +1032,16 @@ const DEV_PAGES: Record<string, () => React.ReactNode> = {
         isOpen={true}
         shareableUrl="https://hub.example.com/#/share/abc123/index.qmd?name=Research%20Paper"
         onClose={() => {}}
+      />
+    </EditorChrome>
+  ),
+  'dialog-share-project-set': () => (
+    <EditorChrome>
+      <ShareDialog
+        isOpen={true}
+        shareableUrl="https://hub.example.com/#/link-project-set/abc123?server=wss%3A%2F%2Fsync.example.com"
+        onClose={() => {}}
+        variant="projectSet"
       />
     </EditorChrome>
   ),

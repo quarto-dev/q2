@@ -11,7 +11,9 @@ import {
 import type { BlockNode, PandocAST } from '../framework';
 import * as Custom from './custom';
 import {
+    SkipLinkSlot,
     DraftAlertSlot,
+    AnnouncementSlot,
     NavbarSlot,
     SecondaryNavSlot,
     SidebarSlot,
@@ -38,7 +40,7 @@ import { suggestMainColumn } from './mainColumn';
  * decides which class to emit. The Rust helper has the same shape and
  * the same TODO.
  */
-function appendColorModeClass(structural: string): string {
+export function appendColorModeClass(structural: string): string {
     const LIGHT = 'quarto-light';
     const already = structural
         .split(/\s+/)
@@ -46,6 +48,26 @@ function appendColorModeClass(structural: string): string {
     if (already) return structural;
     if (structural === '') return LIGHT;
     return `${structural} ${LIGHT}`;
+}
+
+/**
+ * Join body-class sources in order, dropping empty sources and
+ * emitting each class once at its first position. Mirrors the
+ * dedupe in `crates/quarto-core/src/template.rs`'s body-class compose
+ * (GH #1218: a user `body-classes` adds to the computed classes).
+ */
+export function composeBodyClasses(sources: (string | undefined)[]): string {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const src of sources) {
+        for (const tok of (src ?? '').split(/\s+/)) {
+            if (tok !== '' && !seen.has(tok)) {
+                seen.add(tok);
+                out.push(tok);
+            }
+        }
+    }
+    return out.join(' ');
 }
 
 /**
@@ -93,43 +115,52 @@ export const PreviewDocument = ({
     const secondaryNavHtml = extractMetaString(
         getMetaPath(meta, ['rendered', 'navigation', 'secondary-nav']),
     );
+    // Announcement banner (bd-website-announcement-w1gtpzki): at most one
+    // of the two position keys is set. Either opens the header, like the
+    // template gate and `transforms::HEADER_CONTENT_KEYS`.
+    const announcementAboveHtml = extractMetaString(
+        getMetaPath(meta, ['rendered', 'navigation', 'announcement-above']),
+    );
+    const announcementBelowHtml = extractMetaString(
+        getMetaPath(meta, ['rendered', 'navigation', 'announcement-below']),
+    );
     // `draft: true` pages: the localized banner label from
     // `DraftAlertTransform` (bd-3cpv7dah). Absent on non-draft pages.
     const draftAlertText = extractMetaString(
         getMetaPath(meta, ['rendered', 'draft-alert-text']),
     );
+    // Skip-link label: the `skip-to-content` term from the language table
+    // `LanguageResolveStage` resolves into `meta.quarto.language` (render
+    // reads the same table in template.rs, with the same English fallback).
+    const skipToContentText =
+        extractMetaString(getMetaPath(meta, ['quarto', 'language', 'skip-to-content'])) ??
+        'Skip to main content';
 
     // Mirror Rust `render_with_compiled_template`'s body-class
-    // compose (the accumulating list, bd-ersobfbt). Precedence for the
-    // structural base:
-    //   1. User-set top-level `body-classes` (wins WHOLESALE — the
-    //      compose below, including the nav-fixed append, is skipped,
-    //      matching the Rust `ctx.get("body-classes").is_none()` guard).
-    //   2. `rendered.navigation.body-classes` populated by
+    // compose (the accumulating list, bd-ersobfbt), in order:
+    //   1. `rendered.navigation.body-classes` populated by
     //      `SidebarRenderTransform` (e.g. `nav-sidebar floating`,
     //      `nav-sidebar docked`) — required for Bootstrap's
-    //      sidebar-aware grid layout to take effect.
-    //   3. no sidebar → empty base. Falls through to the default
-    //      (no-class) wide grid, whose right margin column is
-    //      `minmax(0.3*mw, 0.58*mw)` and has room for a TOC.
-    // Onto the structural base: `fullcontent` when nothing occupies
-    // the right margin — the TOC, listing categories in the margin, or
-    // the `page-layout: full` main-column remedy below
-    // (bd-no-toc-reserves-margin-column-s8nonx0w). It is orthogonal to
-    // the structural base, so it appends rather than replaces: a page
-    // in a sidebar gets `nav-sidebar docked … fullcontent`. The
-    // `fullcontent` mixin shrinks the right margin to ~70px without a
-    // sidebar (`0.14*mw` per segment) and to zero in the docked/floating
-    // variants; either would squash a TOC.
-    // Then: `nav-fixed` when a navbar is rendered
-    // (bd-ersobfbt — the `#quarto-header` is `fixed-top`, and
-    // `body.nav-fixed { padding-top }` is its pre-JS compensation;
-    // same condition as Q1's postprocessor and the Rust compose in
-    // template.rs — keep the three in sync). A secondary-nav-only
-    // page (sidebar site, no navbar) gets NO nav-fixed, matching Q1.
-    // Empty string for the *structural* class is the user's opt-out;
-    // only `undefined` triggers the fallback chain. The color-mode
-    // class (`quarto-light`) is then appended in all cases (bd-tkamn).
+    //      sidebar-aware grid layout to take effect. No sidebar →
+    //      nothing; the body falls through to the default (no-class)
+    //      wide grid, whose right margin column has room for a TOC.
+    //   2. User-set top-level `body-classes`, added to the computed
+    //      classes rather than replacing them, as in Q1 (GH #1218).
+    //   3. `fullcontent` when nothing occupies the right margin — the
+    //      TOC, listing categories in the margin, or the
+    //      `page-layout: full` main-column remedy below
+    //      (bd-no-toc-reserves-margin-column-s8nonx0w). The
+    //      `fullcontent` mixin shrinks the right margin to ~70px without
+    //      a sidebar (`0.14*mw` per segment) and to zero in the
+    //      docked/floating variants; either would squash a TOC.
+    //   4. `nav-fixed` when a navbar is rendered (bd-ersobfbt — the
+    //      `#quarto-header` is `fixed-top`, and `body.nav-fixed
+    //      { padding-top }` is its pre-JS compensation; same condition
+    //      as Q1's postprocessor and the Rust compose in template.rs —
+    //      keep the three in sync). A secondary-nav-only page (sidebar
+    //      site, no navbar) gets NO nav-fixed, matching Q1.
+    // Repeated classes are emitted once. The color-mode class
+    // (`quarto-light`) is then appended in all cases (bd-tkamn).
     const userBodyClasses = extractMetaString(meta['body-classes']);
     const renderedBodyClasses = extractMetaString(
         getMetaPath(meta, ['rendered', 'navigation', 'body-classes']),
@@ -144,22 +175,14 @@ export const PreviewDocument = ({
     const hasMarginCategories =
         marginCategoriesHtml !== undefined && marginCategoriesHtml !== '';
     const pageLayoutFull = pageLayout === 'full';
-    const structuralBodyClasses =
-        userBodyClasses ??
-        [
-            renderedBodyClasses,
-            !hasToc && !hasMarginCategories && !pageLayoutFull
-                ? 'fullcontent'
-                : undefined,
-        ]
-            .filter((c): c is string => c !== undefined && c !== '')
-            .join(' ');
-    const composedBodyClasses =
-        userBodyClasses === undefined && navbarHtml
-            ? [structuralBodyClasses, 'nav-fixed']
-                  .filter((c) => c !== '')
-                  .join(' ')
-            : structuralBodyClasses;
+    const composedBodyClasses = composeBodyClasses([
+        renderedBodyClasses,
+        userBodyClasses,
+        !hasToc && !hasMarginCategories && !pageLayoutFull
+            ? 'fullcontent'
+            : undefined,
+        navbarHtml ? 'nav-fixed' : undefined,
+    ]);
     // bd-tkamn (D6 react): mirror Rust `template.rs::append_color_mode_class`
     // so the preview's `<body>` carries `quarto-light` regardless of
     // how the structural class was computed (including the TOC-
@@ -246,6 +269,12 @@ export const PreviewDocument = ({
         extractMetaString(
             getMetaPath(meta, ['rendered', 'navigation', 'toc-title']),
         ) ?? '';
+    // `toc-component:` (bd-toc-scrollspy-js-41e624d8): `TocJsTransform`
+    // names the component the nav is bound to; `TocSlot` puts it on the
+    // nav as `data-quarto-component`, as the template does.
+    const tocComponentName = extractMetaString(
+        getMetaPath(meta, ['rendered', 'navigation', 'toc-component']),
+    );
     // `meta.rendered.includes.header` collects favicon / RSS links /
     // any user includes-in-header (already a list; q2 render's
     // template wires `$header-includes$` into `<head>`). The banner
@@ -318,6 +347,10 @@ export const PreviewDocument = ({
 
     return (
         <>
+            {/* Skip-to-content link: the first element of the page,
+                as in FULL_HTML_TEMPLATE (bd-21n09dwj). */}
+            <SkipLinkSlot text={skipToContentText} />
+
             {/* Attribution stylesheet — inert (renders nothing) when
                 attribution context is empty. Lives next to header-
                 includes since both are document-head-adjacent. */}
@@ -335,8 +368,9 @@ export const PreviewDocument = ({
             {draftAlertText ? <DraftAlertSlot text={draftAlertText} /> : null}
 
             {/* The site header lives BEFORE quarto-content, wrapping
-                the navbar and the narrow-viewport secondary nav
-                (template.rs QUARTO_HEADER_PARTIAL + its call-site gate).
+                the announcement banner, the navbar and the narrow-viewport
+                secondary nav (template.rs QUARTO_HEADER_PARTIAL + its
+                call-site gate).
                 The <header> element is React-owned — NOT part of the
                 dangerouslySetInnerHTML chrome — so a live Headroom
                 instance (entry.tsx injects headroom.min.js +
@@ -345,7 +379,10 @@ export const PreviewDocument = ({
                 Classes mirror the template: `headroom fixed-top`
                 unconditionally (Q1 parity — also under pinned:), plus
                 `quarto-banner` in banner mode. */}
-            {navbarHtml || secondaryNavHtml ? (
+            {navbarHtml ||
+            secondaryNavHtml ||
+            announcementAboveHtml ||
+            announcementBelowHtml ? (
                 <header
                     id="quarto-header"
                     className={`headroom fixed-top${bannerTitleBlock ? ' quarto-banner' : ''}`}
@@ -364,9 +401,15 @@ export const PreviewDocument = ({
                         ? { 'data-headroom-pinned': 'true' }
                         : {})}
                 >
+                    {announcementAboveHtml ? (
+                        <AnnouncementSlot html={announcementAboveHtml} />
+                    ) : null}
                     {navbarHtml ? <NavbarSlot html={navbarHtml} /> : null}
                     {secondaryNavHtml ? (
                         <SecondaryNavSlot html={secondaryNavHtml} />
+                    ) : null}
+                    {announcementBelowHtml ? (
+                        <AnnouncementSlot html={announcementBelowHtml} />
                     ) : null}
                 </header>
             ) : null}
@@ -394,11 +437,21 @@ export const PreviewDocument = ({
 
                 {/* TOC — INSIDE quarto-content, before main
                     (template.rs:189-200). */}
-                {tocHtml ? <TocSlot html={tocHtml} titleHtml={tocTitleHtml} /> : null}
+                {tocHtml ? (
+                    <TocSlot
+                        html={tocHtml}
+                        titleHtml={tocTitleHtml}
+                        componentName={tocComponentName}
+                    />
+                ) : null}
 
                 <main
                     className={`content${mainColumn ? ` ${mainColumn}` : ''}${bannerTitleBlock ? ' quarto-banner-title-block' : ''}`}
                     id="quarto-document-content"
+                    // The skip link's target (`SkipLinkSlot`, template.rs
+                    // `SKIP_LINK_PARTIAL`): focusable so activating the
+                    // link moves focus here.
+                    tabIndex={-1}
                 >
                     {!bannerTitleBlock ? (
                         <TitleBlock

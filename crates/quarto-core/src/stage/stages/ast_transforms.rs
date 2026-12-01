@@ -162,18 +162,19 @@ impl PipelineStage for AstTransformsStage {
             p
         } else {
             // Build pipeline JIT using StageContext data needed by shortcode transform
-            let document_dir = ctx
-                .document
-                .input
-                .parent()
-                .unwrap_or(std::path::Path::new("."));
+            let path_ctx = crate::config_paths::PathCtx::for_document(
+                Some(&doc.source_context),
+                &ctx.project.dir,
+                &ctx.document.input,
+            );
             let shortcode_paths =
-                crate::transforms::extract_shortcode_paths(&doc.ast.meta, document_dir);
+                crate::transforms::extract_shortcode_paths(&doc.ast.meta, &path_ctx);
             let pipeline_profile =
                 crate::format::PipelineProfile::from_format(&ctx.format.target_format);
             jit_pipeline = match &pipeline_profile {
                 crate::format::PipelineProfile::HtmlPreview
-                | crate::format::PipelineProfile::RevealjsPreview => {
+                | crate::format::PipelineProfile::RevealjsPreview
+                | crate::format::PipelineProfile::DashboardPreview => {
                     build_q2_preview_transform_pipeline(
                         shortcode_paths,
                         ctx.extensions.clone(),
@@ -181,10 +182,7 @@ impl PipelineStage for AstTransformsStage {
                         ctx.format.target_format.clone(),
                         pipeline_profile,
                         ctx.variables.clone(),
-                        ctx.project_env.clone(),
-                        crate::project::project_profile::quarto_profile_env_value(
-                            &ctx.project.config.active_config_profiles,
-                        ),
+                        Some(ctx.env_snapshot.clone()),
                     )
                 }
                 _ => build_transform_pipeline(
@@ -194,10 +192,7 @@ impl PipelineStage for AstTransformsStage {
                     ctx.format.target_format.clone(),
                     pipeline_profile,
                     ctx.variables.clone(),
-                    ctx.project_env.clone(),
-                    crate::project::project_profile::quarto_profile_env_value(
-                        &ctx.project.config.active_config_profiles,
-                    ),
+                    Some(ctx.env_snapshot.clone()),
                 ),
             };
             &jit_pipeline
@@ -266,6 +261,10 @@ impl PipelineStage for AstTransformsStage {
         // the outer renderer for the final sink flush. Move ownership
         // across the bridge in both directions, same as `artifacts`.
         render_ctx.resource_copies = std::mem::take(&mut ctx.resource_copies);
+        // bd-twfep08m: what link discovery added to `meta.resources`
+        // rides out to `ResourceReportStage`, both ways like
+        // `resource_copies` (a phase-bounded split moves it across).
+        render_ctx.discovered_resources = std::mem::take(&mut ctx.discovered_resources);
         // book-projects P5: the code-block decoration sideband moves
         // both ways, like `artifacts` — a book chapter's pause/resume
         // split puts `code-block-generate` (writer) and
@@ -273,6 +272,13 @@ impl PipelineStage for AstTransformsStage {
         // so the map must survive on the stage context between them.
         // Single-shot renders move it straight through, unchanged.
         render_ctx.code_block_decorations = std::mem::take(&mut ctx.code_block_decorations);
+        // bd-2oqen84t (M2): the listings `listing-resolve` resolved
+        // upstream (so `lmd-execute` and `user-filters-pre` saw
+        // `meta.listings.<id>`) become the render transform's input;
+        // the flag keeps `ListingGenerateTransform` from resolving
+        // again. Moved both ways, like `code_block_decorations`.
+        render_ctx.resolved_listings = std::mem::take(&mut ctx.resolved_listings);
+        render_ctx.listings_resolved = ctx.listings_resolved;
         // Move the stage context's writer-side options INTO the inner
         // context before the pipeline runs, so the out-move below hands
         // back the same struct transforms mutate rather than a fresh
@@ -291,10 +297,13 @@ impl PipelineStage for AstTransformsStage {
         // Transfer mutable state back to StageContext
         ctx.artifacts = render_ctx.artifacts;
         ctx.resource_copies = render_ctx.resource_copies;
+        ctx.discovered_resources = render_ctx.discovered_resources;
         ctx.includes = render_ctx.includes;
         ctx.ref_type_registry = render_ctx.ref_type_registry;
         ctx.crossref_index = render_ctx.crossref_index;
         ctx.code_block_decorations = render_ctx.code_block_decorations;
+        ctx.resolved_listings = render_ctx.resolved_listings;
+        ctx.listings_resolved = render_ctx.listings_resolved;
         // Bridge `format_options` back so downstream stages
         // (`RenderHtmlBodyStage`, future JSON writer entry) see the
         // attribution lookup + identities populated by
@@ -305,8 +314,22 @@ impl PipelineStage for AstTransformsStage {
         // Transfer any diagnostics collected during transforms
         ctx.diagnostics.extend(render_ctx.diagnostics);
 
-        // Handle result
-        result.map_err(|e| PipelineError::stage_error(self.name(), e.to_string()))?;
+        // `render_ctx` borrowed `doc.ast_context.source_context`; with it
+        // gone, register the text `pandoc.read` parsed in shortcode handlers
+        // (GH #884) in both contexts, in the same order.
+        let read_sources = render_ctx.read_sources;
+        for source_context in [&mut doc.ast_context.source_context, &mut doc.source_context] {
+            pampa::lua::register_read_sources(source_context, &read_sources);
+        }
+
+        // Handle result. A transform that failed with a structured
+        // diagnostic (e.g. `Q-5-52` from link-resource-discovery) keeps
+        // it, and its SourceContext, so the span can point into
+        // `_quarto.yml` or a `_metadata.yml` as well as the document.
+        result.map_err(|e| match e {
+            crate::error::QuartoError::Parse(pe) => PipelineError::Structured(pe),
+            e => PipelineError::stage_error(self.name(), e.to_string()),
+        })?;
 
         trace_event!(ctx, EventLevel::Debug, "AST transforms complete");
 
@@ -404,7 +427,7 @@ mod tests {
             Ok(PathBuf::from("/"))
         }
         fn temp_dir(&self, _template: &str) -> quarto_system_runtime::RuntimeResult<TempDir> {
-            Ok(TempDir::new(PathBuf::from("/tmp/test")))
+            Ok(TempDir::new(PathBuf::from("/nonexistent/q2-mock-temp-dir")))
         }
         fn exec_pipe(
             &self,
@@ -495,6 +518,7 @@ mod tests {
             warnings: vec![],
             recorded_includes: Vec::new(),
             derived_listing: Default::default(),
+            authored_meta: None,
         };
 
         let input = PipelineData::DocumentAst(doc_ast);

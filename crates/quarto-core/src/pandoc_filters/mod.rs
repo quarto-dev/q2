@@ -9,6 +9,7 @@ use include_dir::include_dir;
 // Neither has a legitimate WASM use case — this is test/dev-harness
 // infrastructure only. Mirrors the `embedded` module gate in
 // `crate::resources`.
+pub mod author_names;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod bundle;
 mod crossref_params;
@@ -18,6 +19,7 @@ pub mod diagnostics;
 pub mod format_defaults;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod harness;
+pub mod image_alt_encode;
 pub mod meta_coerce;
 pub mod params;
 pub mod params_codec;
@@ -26,8 +28,8 @@ pub mod typst_highlight;
 pub mod typst_params;
 pub mod version;
 
-pub const QUARTO_CLI_PIN: &str = "v1.11.3";
-pub const PANDOC_PIN: &str = "3.11";
+pub const QUARTO_CLI_PIN: &str = "v1.11.6";
+pub const PANDOC_PIN: &str = "3.13";
 
 pub static FILTERS_DIR: include_dir::Dir =
     include_dir!("$CARGO_MANIFEST_DIR/../../resources/pandoc-filters/filters");
@@ -40,7 +42,7 @@ pub static DATADIR_DIR: include_dir::Dir =
 pub static FORMATS_DIR: include_dir::Dir =
     include_dir!("$CARGO_MANIFEST_DIR/../../resources/formats");
 /// The 5 docx callout-icon PNGs (P7 Task 4), vendored from
-/// `v1.11.3:src/resources/formats/docx/` — outside P4's traced
+/// `src/resources/formats/docx/` (v1.11.3; unchanged through v1.11.6) — outside P4's traced
 /// `src/resources/filters/` vendoring closure, so extracted into the share
 /// tree separately by [`bundle::extract_share_tree`].
 pub static FORMATS_DOCX_DIR: include_dir::Dir =
@@ -53,9 +55,10 @@ pub static FORMATS_DOCX_DIR: include_dir::Dir =
 pub static TYPST_TEMPLATE_DIR: include_dir::Dir =
     include_dir!("$CARGO_MANIFEST_DIR/../../resources/pandoc-filters/typst-template");
 
-/// The vendored typst packages (fontawesome/marginalia/octique/showybox/
-/// theorion) + embedded Font Awesome fonts (pandoc-hybrid-typst Phase 1
-/// package/font vendoring), staged unconditionally by Phase 2's
+/// The vendored typst packages (fontawesome/marginalia/octique/orange-book/
+/// showybox/theorion) + embedded Font Awesome fonts (pandoc-hybrid-typst
+/// Phase 1 package/font vendoring, plus orange-book for hermetic book
+/// renders — bd-qr8ryv79), staged unconditionally by Phase 2's
 /// `TypstCompileStage` — `resources/typst-packages/packages/preview/<name>/
 /// <version>/` and `resources/typst-packages/fonts/`. See
 /// `resources/typst-packages/README.md`.

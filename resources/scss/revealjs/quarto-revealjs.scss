@@ -142,6 +142,9 @@ $link-weight: $font-weight-base !default;
 $link-color-bg: transparent !default;
 $link-decoration: inherit !default;
 
+// --- tabsets ----------------------------------------------------------------
+$tabset-border-color: $code-block-border-color !default;
+
 // --- tables / callouts -------------------------------------------------------
 $table-border-color: $code-block-border-color !default;
 $callout-border-width: 0.3rem !default;
@@ -203,6 +206,11 @@ $heading3-size: $revealjs-h3-font-size !default;
 $heading4-size: $revealjs-h4-font-size !default;
 $code-font: $font-family-monospace !default;
 $selection-background-color: $selection-bg !default;
+
+// --- task lists ---------------------------------------------------------------
+// Shared with the HTML theme (see bootstrap/_bootstrap-variables.scss): set
+// `false` to hide ordered task-item numbers as well as bullets.
+$task-list-ordered-markers: true !default;
 
 /*-- scss:functions --*/
 
@@ -570,12 +578,218 @@ section.has-dark-background {
 }
 
 // --- figure captions ---------------------------------------------------------
-.reveal .slide {
+// Quarto 1 selects `.reveal .slide`. A q2 slide is a `<section class="section">`
+// with no `slide` class, so that selector matched nothing and captions kept
+// the body font size.
+.reveal .slides section {
   figure > figcaption,
   img.stretch + p.caption,
   img.r-stretch + p.caption {
     font-size: #{$presentation-font-smaller}em;
   }
+}
+
+// --- figure alignment --------------------------------------------------------
+// Quarto 1 aligns a figure's content with
+// `.quarto-figure-<align> > figure > p, ... > figure > div { text-align }`.
+// The `> div` half is ported as is: a crossref float keeps its content in
+// that `<div>`. The `> p` half has nothing to match in q2, which writes a
+// captioned image as `figure > img` with no paragraph (bd-9fz5fweg), so the
+// image sat at the left. Setting `text-align` on the figure would also move
+// the caption, which Quarto 1 leaves alone. Lay such a figure out as a
+// column and align the image box itself; a flex item keeps its own margins,
+// where `display: block` on the image would collapse them into the figure.
+.reveal .quarto-figure-left > figure > div {
+  text-align: left;
+}
+.reveal .quarto-figure-center > figure > div {
+  text-align: center;
+}
+.reveal .quarto-figure-right > figure > div {
+  text-align: right;
+}
+
+.reveal .quarto-figure-center > figure:has(> img),
+.reveal .quarto-figure-right > figure:has(> img) {
+  display: flex;
+  flex-direction: column;
+}
+.reveal .quarto-figure-center > figure > img {
+  align-self: center;
+}
+.reveal .quarto-figure-right > figure > img {
+  align-self: flex-end;
+}
+
+// --- layout panels ----------------------------------------------------------
+// Rows and cells for `layout-ncol` / `layout-nrow` / `layout` Divs, as
+// `LayoutPanelTransform` writes them (`quarto-layout-panel` >
+// `quarto-layout-row` > `quarto-layout-cell`). Each cell's width is an inline
+// `flex-basis`. Ported from Quarto 1 `formats/html/_quarto-rules.scss`
+// (lines 38-103), part of bd-9fz5fweg.
+// Quarto 1 compiles the same rules into the reveal theme.
+.quarto-layout-panel {
+  margin-bottom: 1em;
+}
+
+.quarto-layout-panel > figure {
+  width: 100%;
+}
+
+.quarto-layout-panel > figure > figcaption,
+.quarto-layout-panel > .panel-caption {
+  margin-top: 10pt;
+}
+
+.quarto-layout-panel > .table-caption {
+  margin-top: 0px;
+}
+
+.quarto-layout-row {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+}
+
+.quarto-layout-valign-top {
+  align-items: flex-start;
+}
+
+.quarto-layout-valign-bottom {
+  align-items: flex-end;
+}
+
+.quarto-layout-valign-center {
+  align-items: center;
+}
+
+.quarto-layout-cell {
+  position: relative;
+  margin-right: 20px;
+}
+
+.quarto-layout-cell:last-child {
+  margin-right: 0;
+}
+
+.quarto-layout-cell figure,
+.quarto-layout-cell > p {
+  margin: 0.2em;
+}
+
+.quarto-layout-cell img {
+  max-width: 100%;
+}
+
+.quarto-layout-cell .html-widget {
+  width: 100% !important;
+}
+
+.quarto-layout-cell div figure p {
+  margin: 0;
+}
+
+.quarto-layout-cell figure {
+  display: block;
+  margin-inline-start: 0;
+  margin-inline-end: 0;
+}
+
+.quarto-layout-cell table {
+  display: inline-table;
+}
+
+.quarto-layout-cell-subref figcaption,
+figure .quarto-layout-row figure figcaption {
+  text-align: center;
+  font-style: italic;
+}
+
+// --- diagram alignment ------------------------------------------------------
+// Diagram alignment (bd-2pmjmjmj). mermaid.js swaps a `pre.mermaid`'s
+// text for an inline <svg>; align that box with margins, as Q1's
+// `fixupAlignment` (core/svg.ts) does in revealjs. The class sits on the
+// figure wrapper (`.quarto-figure-<align>`) or, for a bare diagram, on the
+// <pre> itself. The Graphviz init script does the same swap in a
+// `pre.graphviz` (bd-ijlapt70), so both share these rules. Kept in step with the Bootstrap copy in
+// `resources/scss/bootstrap/_bootstrap-rules.scss`.
+.quarto-figure-left pre.mermaid > svg,
+pre.mermaid.quarto-figure-left > svg,
+.quarto-figure-left pre.graphviz > svg,
+pre.graphviz.quarto-figure-left > svg {
+  display: block;
+  margin-left: 0;
+  margin-right: auto;
+}
+.quarto-figure-center pre.mermaid > svg,
+pre.mermaid.quarto-figure-center > svg,
+.quarto-figure-center pre.graphviz > svg,
+pre.graphviz.quarto-figure-center > svg {
+  display: block;
+  margin-left: auto;
+  margin-right: auto;
+}
+.quarto-figure-right pre.mermaid > svg,
+pre.mermaid.quarto-figure-right > svg,
+.quarto-figure-right pre.graphviz > svg,
+pre.graphviz.quarto-figure-right > svg {
+  display: block;
+  margin-left: auto;
+  margin-right: 0;
+}
+
+// Mermaid theming (bd-sehm2rha, GH #1296). Ported from Quarto 1's
+// `_quarto-rules.scss` "Mermaid Theming" block. Kept in step with the
+// Bootstrap copy in `resources/scss/bootstrap/_bootstrap-rules.scss`.
+//
+// The `$mermaid-*` variables (documented in quarto-web
+// `docs/authoring/_mermaid-theming.qmd`) are published as `--mermaid-*`
+// custom properties. The `themeCSS` that `transforms/mermaid.rs` passes to
+// `mermaid.initialize` reads them through `var()`, so the light and dark
+// stylesheets each carry their own diagram colors and toggling the color
+// scheme re-themes rendered diagrams without re-running mermaid.
+//
+// Two deliberate differences from Quarto 1:
+// - Q1 declares `$mermaid-node-fg-color` twice (`$body-color`, then
+//   `$primary`); with `!default` the first one wins, so it is declared once,
+//   as `$body-color`, to keep Q1's rendered colors.
+// - Q1's themeCSS reads `var(--mermaid-font-weight)` but never defines it;
+//   it is defined here.
+// - The block is `:where(:root)` (zero specificity), not `:root`. q2 emits
+//   these rules after a theme's own rules, so with `:root` a theme that sets a
+//   property by hand (posit-docs sets `--mermaid-font-weight` because Q1 never
+//   did) would be silently overridden.
+$body-color: #222 !default;
+$body-bg: #fff !default;
+$primary: #468 !default;
+$secondary: #999 !default;
+$font-family-sans-serif: sans-serif !default;
+$font-weight-base: 400 !default;
+
+$mermaid-bg-color: $body-bg !default;
+$mermaid-edge-color: $secondary !default;
+$mermaid-node-fg-color: $body-color !default;
+$mermaid-fg-color: $body-color !default;
+$mermaid-fg-color--lighter: lighten($body-color, 10%) !default;
+$mermaid-fg-color--lightest: lighten($body-color, 20%) !default;
+$mermaid-font-family: $font-family-sans-serif !default;
+$mermaid-font-weight: $font-weight-base !default;
+$mermaid-label-bg-color: $body-bg !default;
+$mermaid-label-fg-color: $primary !default;
+$mermaid-node-bg-color: rgba($primary, 0.1) !default;
+
+:where(:root) {
+  --mermaid-bg-color: #{$mermaid-bg-color};
+  --mermaid-edge-color: #{$mermaid-edge-color};
+  --mermaid-node-fg-color: #{$mermaid-node-fg-color};
+  --mermaid-fg-color: #{$mermaid-fg-color};
+  --mermaid-fg-color--lighter: #{$mermaid-fg-color--lighter};
+  --mermaid-fg-color--lightest: #{$mermaid-fg-color--lightest};
+  --mermaid-font-family: #{inspect($mermaid-font-family)};
+  --mermaid-font-weight: #{$mermaid-font-weight};
+  --mermaid-label-bg-color: #{$mermaid-label-bg-color};
+  --mermaid-label-fg-color: #{$mermaid-label-fg-color};
+  --mermaid-node-bg-color: #{$mermaid-node-bg-color};
 }
 
 // --- edge navigation-control spacing (we default controlsLayout: edges) ------
@@ -618,14 +832,26 @@ section.has-dark-background {
   list-style-type: decimal;
 }
 
-.reveal ul.task-list {
-  list-style: none;
+// Task lists (GH #892, bd-2ydvebkc): the marker is hidden per task item
+// (`li.task-list-item`, emitted by the HTML writer), so a task item in a mixed
+// list loses its bullet too; ordered task items keep their number unless
+// `$task-list-ordered-markers: false`. Checkbox geometry from Quarto 1's
+// quarto.scss (quarto-cli#2834).
+$_task-hidden-marker-lists: ul;
+@if not $task-list-ordered-markers {
+  $_task-hidden-marker-lists: ul, ol;
 }
-.reveal ul.task-list li input[type="checkbox"] {
-  width: 2em;
-  height: 2em;
-  margin: 0 1em 0.5em -1.6em;
-  vertical-align: middle;
+@each $list in $_task-hidden-marker-lists {
+  .reveal #{$list} > li.task-list-item {
+    list-style-type: none;
+  }
+  .reveal #{$list} > li.task-list-item > label > input[type="checkbox"],
+  .reveal #{$list} > li.task-list-item > p:first-child > label > input[type="checkbox"] {
+    width: 2em;
+    height: 2em;
+    margin: 0 1em 0.5em -1.6em;
+    vertical-align: middle;
+  }
 }
 
 // --- kbd ---------------------------------------------------------------------
@@ -646,6 +872,91 @@ kbd {
   --r-block-code-font: #{$font-family-monospace-block};
   --r-inline-code-font-size: #{$revealjs-code-inline-font-size};
   --r-block-code-font-size: #{$revealjs-code-block-font-size};
+}
+
+// --- tabsets ----------------------------------------------------------------
+// Tabs for `.panel-tabset` (bd-y5j0m776). A deck has no Bootstrap, so its
+// tabsets are Tabby markup (`PanelTabsetResolveTransform`), and tabby.js adds
+// the `role` and `aria-selected` attributes these rules select on. Ported
+// from Quarto 1 `formats/html/_quarto-rules-tabby.scss`, which the reveal
+// format compiles into its theme, plus the tab padding of its
+// `formats/revealjs/quarto.scss`.
+.panel-tabset [role="tablist"] {
+  border-bottom: 1px solid $tabset-border-color;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+}
+
+.panel-tabset [role="tablist"] * {
+  -webkit-box-sizing: border-box;
+  box-sizing: border-box;
+}
+
+@media (min-width: 30em) {
+  .panel-tabset [role="tablist"] li {
+    display: inline-block;
+  }
+}
+
+.panel-tabset [role="tab"] {
+  border: 1px solid transparent;
+  border-top-color: $tabset-border-color;
+  display: block;
+  padding: 0.5em 1em;
+  text-decoration: none;
+}
+
+@media (min-width: 30em) {
+  .panel-tabset [role="tab"] {
+    border-top-color: transparent;
+    display: inline-block;
+    margin-bottom: -1px;
+  }
+}
+
+.panel-tabset [role="tab"][aria-selected="true"] {
+  background-color: $tabset-border-color;
+}
+
+@media (min-width: 30em) {
+  .panel-tabset [role="tab"][aria-selected="true"] {
+    background-color: transparent;
+    border: 1px solid $tabset-border-color;
+    border-bottom-color: $body-bg;
+  }
+}
+
+@media (min-width: 30em) {
+  .panel-tabset [role="tab"]:hover:not([aria-selected="true"]) {
+    border: 1px solid $tabset-border-color;
+  }
+}
+
+.reveal .panel-tabset [role="tab"] {
+  padding: 0.25em 0.7em;
+}
+
+// Quarto 1's slide list spacing (`formats/revealjs/styles.html`:
+// `.reveal .slide ul { margin-bottom: 0.5em }`, `li { margin-top: 0.4em }`
+// and the `ul[role="tablist"] li { margin-bottom: 0 }` exception) as it lands
+// on a tab list. Those list rules are not ported for slides in general, so
+// only their effect on the tab bar is written here. It puts the tabs and the
+// pane below them where Quarto 1 does.
+.reveal .slides section ul[role="tablist"] {
+  margin-bottom: 0.5em;
+}
+
+.reveal .slides section ul[role="tablist"] li {
+  margin-top: 0.4em;
+  margin-bottom: 0;
+}
+
+// `.reveal .slide ul li > *:last-child { margin-block-end: 0 }` in the same
+// file cancels the tab's `margin-bottom: -1px`.
+.reveal .slides section ul[role="tablist"] li > [role="tab"] {
+  margin-bottom: 0;
 }
 
 // --- link styling (cross-format / brand vocabulary) -------------------------

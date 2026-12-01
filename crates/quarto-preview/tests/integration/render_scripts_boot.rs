@@ -11,36 +11,13 @@
 //! the test can assert both "ran at boot" and "did not run again
 //! after a file change".
 
-use std::net::TcpListener as StdTcpListener;
 use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
 use quarto_preview::PreviewConfig;
 
-fn pick_free_port() -> u16 {
-    let listener = StdTcpListener::bind("127.0.0.1:0").expect("probe bind");
-    let port = listener.local_addr().expect("local_addr").port();
-    drop(listener);
-    port
-}
-
-async fn wait_for_health(port: u16) {
-    let url = format!("http://127.0.0.1:{port}/health");
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let client = reqwest::Client::new();
-    loop {
-        if let Ok(resp) = client.get(&url).send().await
-            && resp.status().is_success()
-        {
-            return;
-        }
-        if Instant::now() >= deadline {
-            panic!("server didn't come up on port {port} within 10s");
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-}
+use crate::boot_support::boot_preview;
 
 /// Find a Python interpreter for the fixture script; `None` ⇒ skip.
 fn find_python() -> Option<&'static str> {
@@ -104,16 +81,18 @@ async fn pre_render_scripts_run_once_at_boot() {
     .unwrap();
     let data = tempfile::TempDir::with_prefix("q2-preview-scripts-data-").unwrap();
 
-    let port = pick_free_port();
     let config = PreviewConfig {
+        render: Default::default(),
+        upstream: None,
         host: "127.0.0.1".to_string(),
-        port,
+        port: 0,
         project_root: Some(project_dir.clone()),
         single_file: None,
         data_dir: data.path().to_path_buf(),
         spa_dir_override: None,
         engine_registry: None,
         engine_policy: Default::default(),
+        record_sources: quarto_core::record::RecordSources::preview_default(),
         resource_html_files: Vec::new(),
         cache_dir: None,
         allow_edit: false,
@@ -121,11 +100,8 @@ async fn pre_render_scripts_run_once_at_boot() {
         ui: Default::default(),
     };
 
-    let server = tokio::spawn(async move {
-        let _ = quarto_preview::run(config).await;
-    });
-
-    wait_for_health(port).await;
+    let booted = boot_preview(config, Duration::from_secs(10)).await;
+    let server = booted.handle;
 
     // 1. The pre-render script ran at boot, with the full-render env.
     let log_path = project_dir.join("boot.log");

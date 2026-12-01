@@ -28,6 +28,7 @@ pub mod book;
 pub mod cache_key;
 pub mod dependency_graph;
 pub mod discovery;
+pub mod drafts;
 pub mod environment;
 pub mod format_paths;
 pub mod index;
@@ -37,7 +38,9 @@ pub mod pass2_renderer;
 pub mod profile_cache;
 pub mod project_profile;
 pub mod render_scripts;
+pub mod search;
 pub mod sidebar_membership;
+pub mod version_marker;
 pub mod website_config;
 // Every hook in this module is native-only (`#[cfg(not(wasm32))]`
 // per function) — each writes into the on-disk output dir. The one
@@ -101,10 +104,11 @@ fn default_output_dir(dir: &Path, config: Option<&ProjectConfig>) -> PathBuf {
 ///
 /// # Behavior
 ///
-/// - Walks directories between project root and document's parent directory
-/// - Does NOT include the project root directory itself (matches TS Quarto behavior)
-/// - Returns empty vec for single-file projects (no project config)
-/// - Returns empty vec if document is directly in project root
+/// - Walks directories from the project root to the document's parent directory
+/// - Includes the project root itself, for documents anywhere in the project
+///   (Quarto 1 includes it only for documents directly in the root)
+/// - For a single-file project (no `_quarto.yml`), which is rooted at the
+///   document's directory, that is the document's own directory only
 ///
 /// # Errors
 ///
@@ -118,15 +122,15 @@ fn default_output_dir(dir: &Path, config: Option<&ProjectConfig>) -> PathBuf {
 /// ```text
 /// project/
 ///   _quarto.yml
-///   _metadata.yml          # NOT included (project root)
+///   _metadata.yml          # Layer 0: { theme: cosmo }
 ///   chapters/
-///     _metadata.yml        # Layer 0: { toc: true }
+///     _metadata.yml        # Layer 1: { toc: true }
 ///     intro/
-///       _metadata.yml      # Layer 1: { toc-depth: 2 }
+///       _metadata.yml      # Layer 2: { toc-depth: 2 }
 ///       chapter1.qmd       # Document being rendered
 /// ```
 ///
-/// Returns: [layer0, layer1] - deeper directories later in vec.
+/// Returns: [layer0, layer1, layer2] - deeper directories later in vec.
 /// Each layer carries the path of the `_metadata.yml` it was parsed
 /// from — the exact `PathBuf` whose string form was hashed into the
 /// layer's `FileId`s by `quarto_yaml::parse_file`, so callers
@@ -141,17 +145,9 @@ pub fn directory_metadata_for_document(
     use pampa::utils::diagnostic_collector::DiagnosticCollector;
     use quarto_config::InterpretationContext;
 
-    // Single-file projects don't have directory metadata
-    if project.is_single_file {
-        return Ok(Vec::new());
-    }
-
     let document_path = runtime
         .canonicalize(document_path)
         .unwrap_or_else(|_| document_path.to_path_buf());
-    let document_dir = document_path
-        .parent()
-        .ok_or_else(|| QuartoError::Other("Document has no parent directory".into()))?;
 
     let mut layers = Vec::new();
     for path in directory_metadata_paths_for_document(project, &document_path, runtime) {
@@ -169,9 +165,9 @@ pub fn directory_metadata_for_document(
         let mut metadata =
             yaml_to_config_value(yaml, InterpretationContext::ProjectConfig, &mut diagnostics);
 
-        // Adjust !path values to be relative to document directory
+        // Rewrite !path values into pivot (project-root-relative) form
         let layer_dir = path.parent().expect("metadata file has a directory");
-        adjust_paths_to_document_dir(&mut metadata, layer_dir, document_dir, &project.dir);
+        adjust_paths_to_project_root(&mut metadata, layer_dir, &project.dir);
 
         layers.push((path, metadata));
     }
@@ -185,8 +181,8 @@ pub fn directory_metadata_for_document(
 /// [`directory_metadata_for_document`] (the spelling is what
 /// `quarto_yaml::parse_file` hashed into each layer's FileId, so
 /// diagnostic assembly re-derives layer ids from these exact paths;
-/// bd-x113wg9v). Returns an empty list for single-file projects and
-/// for documents outside the project directory.
+/// bd-x113wg9v). Returns an empty list for documents outside the
+/// project directory.
 ///
 /// Callers that already canonicalized `document_path` (as
 /// [`directory_metadata_for_document`] does) pass it through; the
@@ -196,9 +192,10 @@ pub fn directory_metadata_paths_for_document(
     document_path: &Path,
     runtime: &dyn SystemRuntime,
 ) -> Vec<PathBuf> {
-    if project.is_single_file {
-        return Vec::new();
-    }
+    // A single-file project is rooted at the document's own directory, so
+    // a lone document gets the `_metadata.yml` beside it and no other (as
+    // in Quarto 1).
+    //
     // Canonicalize so strip_prefix works reliably. project.dir is always
     // canonical (from ProjectContext::discover), but callers may pass
     // relative paths (e.g., WASM render_qmd with VFS paths).
@@ -214,10 +211,14 @@ pub fn directory_metadata_paths_for_document(
         return Vec::new();
     };
 
-    let mut paths = Vec::new();
+    // The project root's own `_metadata.yml` comes first. Quarto 1 reads it
+    // only for documents directly in the root (an accident of splitting ""
+    // into [""]); q2 applies it to the whole project, like any directory's.
+    let mut paths: Vec<PathBuf> = find_metadata_file(project_dir, runtime)
+        .into_iter()
+        .collect();
     let mut current_dir = project_dir.clone();
-    // Walk through each directory from project root toward document
-    // (but not including project root itself - we start from first subdir)
+    // Walk through each directory below the project root toward the document
     for component in relative_path.components() {
         current_dir = current_dir.join(component);
         if let Some(path) = find_metadata_file(&current_dir, runtime) {
@@ -244,87 +245,59 @@ fn find_metadata_file(dir: &Path, runtime: &dyn SystemRuntime) -> Option<PathBuf
     None
 }
 
-/// Adjust `!path` values in metadata to be relative to document directory.
+/// Rewrite `!path` values (and every other `ConfigValueKind::Path`
+/// value) declared against `metadata_dir` into the **pivot form**
+/// (`crate::config_paths::pivot_form`): relative to `project_root`
+/// with forward slashes, or absolute for a file outside the project
+/// (a built-in extension extracted to a temp dir, or a declaration
+/// escaping the project with `..`; bd-9z2258af). A leading `/` on the
+/// authored value means the project root (contract rule 2).
 ///
-/// Walks the ConfigValue tree and for each `ConfigValueKind::Path`:
-/// - Computes absolute path relative to metadata_dir
-/// - Recomputes relative path from document_dir
-///
-/// Leaves other values (strings, globs, etc.) unchanged.
-///
-/// When a value resolves **outside** the project tree (a built-in
-/// extension extracted to a temp dir, or a declaration escaping the
-/// project with `..`), it keeps the **absolute** resolved path instead of
-/// a doc-relative `..` chain. `project_root` is the tree boundary the
-/// rebase is allowed to climb within — pass the consuming project's dir.
-///
-/// The stored value is a filesystem path for every key, `css` and `theme`
-/// included: consumers resolve it before use, and the css `<link href>`
-/// is derived from the resolved source by
-/// [`crate::transforms::FormatCssTransform`], never copied from this
-/// string. See `claude-notes/research/2026-09-30-extension-path-rebase-windows-max-path.md`.
-pub(crate) fn adjust_paths_to_document_dir(
+/// Leaves other values (strings, globs, URLs) unchanged. Consumers
+/// turn the stored form into a filesystem path with
+/// `crate::config_paths::resolve_config_path`; the form itself does not
+/// vary with the consuming document (bd-okqrjh8v; before Phase 1b this
+/// rebased to a document-relative form, hence the old name).
+pub(crate) fn adjust_paths_to_project_root(
     metadata: &mut ConfigValue,
     metadata_dir: &Path,
-    document_dir: &Path,
     project_root: &Path,
 ) {
-    let project_root = quarto_util::normalize_lexically(project_root);
-    adjust_paths_recursive(metadata, metadata_dir, document_dir, &project_root);
+    adjust_paths_recursive(metadata, metadata_dir, project_root);
 }
 
 /// Recursively walk ConfigValue, adjusting Path variants.
-fn adjust_paths_recursive(
-    value: &mut ConfigValue,
-    metadata_dir: &Path,
-    document_dir: &Path,
-    project_root: &Path,
-) {
+fn adjust_paths_recursive(value: &mut ConfigValue, metadata_dir: &Path, project_root: &Path) {
     match &mut value.value {
         ConfigValueKind::Path(path_str) => {
-            let path = PathBuf::from(&*path_str);
-            // Only adjust relative paths (not absolute, not URLs). Use
-            // `is_rooted` (has_root), not `Path::is_relative`: on Windows a
-            // POSIX-absolute path like `/usr/share/base.css` is not
-            // `is_absolute` (no drive prefix) and would be wrongly rebased.
-            if !quarto_util::is_rooted(&path)
-                && !path_str.starts_with("http://")
-                && !path_str.starts_with("https://")
-            {
-                let joined = metadata_dir.join(&path);
-                // Normalized so a `..` escaping the project is seen as
-                // outside it by the lexical `starts_with` below.
-                let abs_path = quarto_util::normalize_lexically(&joined);
-                // Off Windows the stored value keeps `..` for the OS to
-                // resolve (it may follow a symlink). Windows resolves `..`
-                // lexically, so the shorter normalized form names the same
-                // file and keeps consumer paths further from MAX_PATH.
-                let rebase_from = if cfg!(windows) { &abs_path } else { &joined };
-                // A value resolving outside the project tree (a temp-extracted
-                // built-in extension) must not be rebased to a `..` chain:
-                // consumers join it onto the document dir without normalizing
-                // (Rust `Path::join` keeps `..`), and on Windows the long chain
-                // exceeds MAX_PATH and fails Lua `io.open`. Keep the absolute
-                // resolved path instead — same refusal as `rebase_candidate`
-                // (bd-9z2258af).
-                if !abs_path.starts_with(project_root) {
-                    *path_str = quarto_util::to_forward_slashes(rebase_from);
-                } else if let Some(adjusted) = pathdiff::diff_paths(rebase_from, document_dir) {
-                    // The adjusted value is used verbatim in HTML hrefs (e.g. a
-                    // `css: !path` <link>), so it must use forward slashes on
-                    // every platform; pathdiff yields native separators.
-                    *path_str = quarto_util::to_forward_slashes(&adjusted);
-                }
+            if quarto_util::is_external_url(path_str) {
+                return;
             }
+            let joined = match path_str.strip_prefix('/') {
+                // Rule 2: a leading `/` is the project root, never the
+                // filesystem root.
+                Some(rest) => project_root.join(rest),
+                None => {
+                    let path = Path::new(path_str.as_str());
+                    if path.is_absolute() || quarto_util::is_rooted(path) {
+                        // OS-absolute (a Windows drive or UNC path, or a
+                        // value already in absolute pivot form).
+                        path.to_path_buf()
+                    } else {
+                        metadata_dir.join(path)
+                    }
+                }
+            };
+            *path_str = crate::config_paths::pivot_form(&joined, project_root);
         }
         ConfigValueKind::Array(items) => {
             for item in items {
-                adjust_paths_recursive(item, metadata_dir, document_dir, project_root);
+                adjust_paths_recursive(item, metadata_dir, project_root);
             }
         }
         ConfigValueKind::Map(entries) => {
             for entry in entries {
-                adjust_paths_recursive(&mut entry.value, metadata_dir, document_dir, project_root);
+                adjust_paths_recursive(&mut entry.value, metadata_dir, project_root);
             }
         }
         // All other kinds (Scalar, PandocInlines, Glob, Expr, etc.) - no adjustment
@@ -799,21 +772,52 @@ const FRAGMENT_PATH_PATTERNS: &[&[&str]] = &[
     &["format", "*", "format-resources"],
     &["format", "*", "template"],
     &["format", "*", "template-partials"],
-    &["website", "favicon"],
-    &["website", "navbar", "logo"],
-    &["website", "sidebar", "logo"],
     &["project", "pre-render"],
     &["project", "post-render"],
     &["project", "resources"],
     &["brand"],
 ];
 
-/// Rebase extension-bundled file references in a `contributes.project`
-/// fragment from extension-dir-relative to project-root-relative.
+/// File name of an extension manifest (`_extensions/<ext>/_extension.yml`).
+pub const EXTENSION_MANIFEST: &str = "_extension.yml";
+
+/// Site-level counterparts of [`FRAGMENT_PATH_PATTERNS`]: `website.*`
+/// keys that live in URL space — their consumers read the value as
+/// site-root-relative and relativize it per page themselves.
 ///
-/// Rebased values become [`ConfigValueKind::Path`] so the per-document
-/// metadata merge keeps adjusting them (project root → document dir)
-/// for documents in subdirectories.
+/// Rebased leaves stay plain strings, exactly as if written in
+/// `_quarto.yml`, spelled with a leading `/`
+/// (`/_extensions/x/assets/logo.svg`): in URL space a leading `/`
+/// means the site root (decision 4 of
+/// bd-root-relative-paths-design-fc5pvkcv), so the string says what
+/// it is relative to and no consumer needs the value's provenance to
+/// read it (bd-0x1znhgb, plan §4.4 option a). A file outside the
+/// project (a built-in extension extracted to a temp dir) keeps its
+/// OS-absolute form.
+const FRAGMENT_SITE_PATH_PATTERNS: &[&[&str]] = &[
+    &["website", "favicon"],
+    &["website", "navbar", "logo"],
+    &["website", "navbar", "logo-href"],
+    &["website", "sidebar", "logo"],
+];
+
+/// Rebase extension-bundled file references in a `contributes.project`
+/// fragment from extension-dir-relative to project-root-relative, and
+/// record the project root as the fragment's resolution base.
+///
+/// Rebased [`FRAGMENT_PATH_PATTERNS`] values become
+/// [`ConfigValueKind::Path`] in pivot form (project-root-relative,
+/// `crate::config_paths`); rebased [`FRAGMENT_SITE_PATH_PATTERNS`]
+/// values stay strings in the site-rooted `/…` spelling.
+///
+/// Everything else in the fragment keeps its manifest span, re-keyed
+/// to the fragment's own virtual-file id
+/// ([`crate::config_paths::rekey_project_fragment`]): the fragment is
+/// `_quarto.yml` content, so an `href: index.qmd` in it names the
+/// project page, not `_extensions/<ext>/index.qmd`, and the consumers
+/// (`resolve_metadata_path`, `config_paths::declaring_dir`, the glob
+/// provenance) resolve it against the project root while diagnostics
+/// still render into `_extension.yml` (bd-0x1znhgb).
 ///
 /// The pattern walk and the bundled-file existence check are shared
 /// with the `contributes.formats` marking (bd-of20unsb) via
@@ -837,6 +841,33 @@ fn rebase_fragment_paths(
             leaf.value = ConfigValueKind::Path(rebased);
         }
     });
+    crate::extension::paths::walk_pattern_leaves(
+        fragment,
+        FRAGMENT_SITE_PATH_PATTERNS,
+        &mut |leaf| {
+            if let ConfigValueKind::Scalar {
+                yaml: yaml_rust2::Yaml::String(s),
+                ..
+            } = &mut leaf.value
+                && let Some(rebased) = rebase_candidate(s, ext_dir, project_dir, runtime)
+            {
+                *s = site_rooted_spelling(rebased);
+            }
+        },
+    );
+    crate::config_paths::rekey_project_fragment(fragment, &ext_dir.join(EXTENSION_MANIFEST));
+}
+
+/// The URL-space spelling of a rebased project-relative path: a
+/// leading `/` for the site root. An OS-absolute path (a file outside
+/// the project) is left alone.
+fn site_rooted_spelling(rebased: String) -> String {
+    let path = Path::new(&rebased);
+    if quarto_util::is_rooted(path) || path.is_absolute() {
+        rebased
+    } else {
+        format!("/{rebased}")
+    }
 }
 
 /// Decide whether `s` names a file bundled with the extension, and if
@@ -1223,6 +1254,17 @@ pub struct ProjectConfig {
     /// merged values keep the filename-hash FileId of the overlay
     /// they were written in. Also a cache-key input (Phase 2).
     pub profile_config_paths: Vec<PathBuf>,
+
+    /// The `quarto-required` value written in the project's own
+    /// `_quarto.yml` / `_quarto.yaml` (bd-gw8fmaz3), captured **before**
+    /// profile overlays, `_quarto.yml.local` and extension contributions
+    /// merge into [`metadata`](Self::metadata).
+    ///
+    /// Only the base file counts: whether a project targets Quarto 2 is
+    /// a property of that one file, not of whichever profile is active.
+    /// `None` when the key is absent, and for default-constructed
+    /// configs. Read by [`version_marker::version_marker_diagnostics`].
+    pub declared_quarto_required: Option<ConfigValue>,
 }
 
 impl ProjectConfig {
@@ -1397,7 +1439,7 @@ pub(crate) fn document_metadata_to_ts_map(
 ///
 /// # Wire shape note (top-level `output-dir`, not nested under `project`)
 ///
-/// The engine-host-deno harness's `reconstructRichProject` reads a
+/// The engine-host-node harness's `reconstructRichProject` reads a
 /// **top-level** `config["output-dir"]` (or `config["outputDir"]`) and *bridges*
 /// it into the rich Q1 `EngineProjectContext.config.project.outputDir` the
 /// engine actually sees. So the wire carries `output-dir` flat; the host
@@ -1616,6 +1658,7 @@ fn build_engine_registry(
                         claims,
                         file_extensions,
                         claims_files,
+                        kernel_equivalence,
                     } => {
                         // Step 4a: Bundle-exists check
                         if !path.exists() {
@@ -1666,6 +1709,8 @@ fn build_engine_registry(
                         // `_extension.yml` path for the fall-through warning
                         // and the Pass-1 cache key.
                         engine.set_extension_yml_path(extension_yml_path.clone());
+                        // RFU-2: the manifest's `kernel-equivalence:` declaration.
+                        engine.set_kernel_equivalence(kernel_equivalence.clone());
                         registry.register(Arc::new(engine));
                         key_to_contributor.insert(key.clone(), ext_label.clone());
 
@@ -1928,6 +1973,15 @@ struct ProfileApplyOutcome {
     paths: Vec<PathBuf>,
 }
 
+/// The `_extension.yml` of each discovered extension (see
+/// [`ProjectConfig::extension_manifest_paths`]).
+fn extension_manifest_paths(extensions: &[Extension]) -> Vec<PathBuf> {
+    extensions
+        .iter()
+        .map(|ext| ext.path.join("_extension.yml"))
+        .collect()
+}
+
 /// The file name of a config path, for diagnostics (`_quarto.yml`,
 /// `_quarto-prod.yml`, …). Falls back to the full display string for
 /// pathological paths.
@@ -1965,6 +2019,24 @@ fn read_config_layer(path: &Path, runtime: &dyn SystemRuntime) -> Result<ConfigV
 }
 
 impl ProjectContext {
+    /// Whether `output_path` sits where a project render puts it: the
+    /// source's directory mirrored under the project output directory
+    /// (`_site/sub/` for `sub/a.qmd`; the source directory itself in a
+    /// default project). Only a render *elsewhere* (a temp dir,
+    /// `.quarto/preview-out/x`, `--output-dir`) needs the source-mirroring
+    /// resolver; in-place renders keep the stock copy-into-the-output-tree
+    /// model.
+    ///
+    /// Pure path logic, so it is available on wasm32 too (the transforms
+    /// that call it are not native-only, unlike `render_to_file`).
+    pub fn output_in_place(&self, input_path: &Path, output_path: &Path) -> bool {
+        let source_dir = input_path.parent().unwrap_or(Path::new(""));
+        let Ok(rel) = source_dir.strip_prefix(&self.dir) else {
+            return false;
+        };
+        output_path.parent() == Some(self.output_dir.join(rel).as_path())
+    }
+
     /// Discover project context from a path.
     ///
     /// If the path is a file, looks for `_quarto.yml` in parent directories.
@@ -1991,6 +2063,27 @@ impl ProjectContext {
         path: impl AsRef<Path>,
         runtime: &dyn SystemRuntime,
         cli_selection: Option<&[String]>,
+    ) -> Result<Self> {
+        Self::discover_with_output_dir(path, runtime, cli_selection, None)
+    }
+
+    /// [`Self::discover_with_profile`] with an explicit output directory
+    /// (`q2 render --output-dir`) that **replaces** the project's
+    /// `project.output-dir` (or the single-file default) for everything
+    /// discovery builds — the input walk's exclusion root, the engine
+    /// context, and [`Self::output_dir`] itself. Quarto 1 does the same,
+    /// writing the flag into `project.output-dir` when it loads the
+    /// project context.
+    ///
+    /// Resolving the flag here, once, is what keeps it from becoming a
+    /// second output root: every consumer reads `output_dir` and agrees
+    /// (GH #1133, GH #1438). `output_dir_override` should be absolute;
+    /// it is normalized lexically (it need not exist yet).
+    pub fn discover_with_output_dir(
+        path: impl AsRef<Path>,
+        runtime: &dyn SystemRuntime,
+        cli_selection: Option<&[String]>,
+        output_dir_override: Option<&Path>,
     ) -> Result<Self> {
         let path = path.as_ref();
 
@@ -2024,7 +2117,8 @@ impl ProjectContext {
         };
 
         // Search for _quarto.yml
-        let (project_dir, config) = Self::find_project_config(&search_dir, runtime, cli_selection)?;
+        let (project_dir, mut config) =
+            Self::find_project_config(&search_dir, runtime, cli_selection)?;
 
         // Determine if this is a single-file project
         let is_single_file = config.is_none() && input_file.is_some();
@@ -2032,14 +2126,25 @@ impl ProjectContext {
         // Use project dir if found, otherwise use search dir
         let dir = project_dir.unwrap_or(search_dir);
 
-        // Determine output directory
-        let output_dir = config
-            .as_ref()
-            .and_then(|c| c.output_dir.as_ref())
-            .map_or_else(
-                || default_output_dir(&dir, config.as_ref()),
-                |o| dir.join(o),
-            );
+        // Determine output directory. An explicit override (`--output-dir`)
+        // wins over the config and the default.
+        let output_dir = match output_dir_override {
+            Some(o) => quarto_util::normalize_lexically(&dir.join(o)),
+            None => config
+                .as_ref()
+                .and_then(|c| c.output_dir.as_ref())
+                .map_or_else(
+                    || default_output_dir(&dir, config.as_ref()),
+                    |o| dir.join(o),
+                ),
+        };
+        // Keep the config's view in step (Q1 writes the flag into
+        // `project.output-dir`): it reaches engines as `output-dir`.
+        if output_dir_override.is_some()
+            && let Some(c) = config.as_mut()
+        {
+            c.output_dir = Some(output_dir.clone());
+        }
 
         // Capture single-file input path for extension discovery before it's consumed below.
         let single_file_input = input_file.clone();
@@ -2140,6 +2245,10 @@ impl ProjectContext {
                 ProjectConfig {
                     active_config_profiles: active,
                     config_diagnostics: diagnostics,
+                    // Registered by the metadata merge so a value from an
+                    // extension format resolves against its manifest
+                    // (GH #1010), as it does under a `_quarto.yml`.
+                    extension_manifest_paths: extension_manifest_paths(&extensions),
                     ..Default::default()
                 }
             }
@@ -2242,36 +2351,14 @@ impl ProjectContext {
         runtime: &dyn SystemRuntime,
         cli_selection: Option<&[String]>,
     ) -> Result<(Option<PathBuf>, Option<ProjectConfig>)> {
-        let mut current = start_dir.to_path_buf();
-
-        loop {
-            let config_path = current.join("_quarto.yml");
-            let exists = runtime
-                .path_exists(&config_path, None)
-                .map_err(|e| QuartoError::Other(format!("Failed to check config path: {}", e)))?;
-            if exists {
-                // Found config file - parse it
+        match discovery::find_project_root(start_dir, runtime)
+            .map_err(|e| QuartoError::Other(format!("Failed to check config path: {}", e)))?
+        {
+            Some((dir, config_path)) => {
                 let config = Self::parse_config(&config_path, runtime, cli_selection)?;
-                return Ok((Some(current), Some(config)));
+                Ok((Some(dir), Some(config)))
             }
-
-            // Also check for _quarto.yaml (alternate extension)
-            let config_path_yaml = current.join("_quarto.yaml");
-            let exists_yaml = runtime
-                .path_exists(&config_path_yaml, None)
-                .map_err(|e| QuartoError::Other(format!("Failed to check config path: {}", e)))?;
-            if exists_yaml {
-                let config = Self::parse_config(&config_path_yaml, runtime, cli_selection)?;
-                return Ok((Some(current), Some(config)));
-            }
-
-            // Move to parent directory
-            if let Some(parent) = current.parent() {
-                current = parent.to_path_buf();
-            } else {
-                // Reached root, no config found
-                return Ok((None, None));
-            }
+            None => Ok((None, None)),
         }
     }
 
@@ -2300,6 +2387,10 @@ impl ProjectContext {
         let mut diagnostics = DiagnosticCollector::new();
         let mut metadata =
             yaml_to_config_value(yaml, InterpretationContext::ProjectConfig, &mut diagnostics);
+
+        // The base file's `quarto-required`, before any overlay can
+        // supply or override it (bd-gw8fmaz3; see the field docs).
+        let declared_quarto_required = metadata.get("quarto-required").cloned();
 
         // ── Project profiles (bd-fu16z22k) ──────────────────────────
         // Resolve the activation set and merge `_quarto-<name>.yml`
@@ -2386,16 +2477,17 @@ impl ProjectContext {
         // docs on `ProjectConfig`. `CompileThemeCssStage` re-resolves
         // from merged metadata and owns the user-facing diagnostic.
         let project_dir = path.parent().unwrap_or(Path::new("."));
-        let brand = quarto_sass::resolve_brand(&metadata, runtime, project_dir)
-            .ok()
-            .flatten();
+        let brand = quarto_sass::resolve_brand(
+            &metadata,
+            runtime,
+            &quarto_sass::brand_base_dir(project_dir),
+        )
+        .ok()
+        .flatten();
 
         // See the field docs: candidate source files for
         // config-anchored diagnostics (bd-m6wmztln).
-        let extension_manifest_paths = extensions
-            .iter()
-            .map(|ext| ext.path.join("_extension.yml"))
-            .collect();
+        let extension_manifest_paths = extension_manifest_paths(&extensions);
 
         // Profile warnings first (they arose first), then
         // type-resolution warnings.
@@ -2419,6 +2511,7 @@ impl ProjectContext {
             brand,
             active_config_profiles,
             profile_config_paths,
+            declared_quarto_required,
         })
     }
 
@@ -2679,7 +2772,7 @@ impl ProjectContext {
 mod tests {
     use super::*;
 
-    // === adjust_paths_to_document_dir tests (bd-s0jupmmv) ===
+    // === adjust_paths_to_project_root tests (bd-s0jupmmv) ===
 
     /// Rebase a `Path` value whose declaring dir lives *outside* the
     /// document dir's tree (e.g. a built-in extension extracted to a temp
@@ -2699,13 +2792,12 @@ mod tests {
 
         // declaring dir outside document_dir's tree: /tmp/ext vs /project/docs
         let metadata_dir = PathBuf::from("/tmp/ext");
-        let document_dir = PathBuf::from("/project/docs");
         let project_root = PathBuf::from("/project");
 
         let mut metadata =
             ConfigValue::new_path("orange-book.lua".to_string(), SourceInfo::for_test());
 
-        adjust_paths_to_document_dir(&mut metadata, &metadata_dir, &document_dir, &project_root);
+        adjust_paths_to_project_root(&mut metadata, &metadata_dir, &project_root);
 
         let ConfigValueKind::Path(rebased) = &metadata.value else {
             panic!("expected a Path value");
@@ -2731,50 +2823,36 @@ mod tests {
         use quarto_source_map::SourceInfo;
 
         let metadata_dir = PathBuf::from("/project/_extensions/acm");
-        let document_dir = PathBuf::from("/project/docs");
         let project_root = PathBuf::from("/project");
 
         let mut metadata = ConfigValue::new_path("filter.lua".to_string(), SourceInfo::for_test());
 
-        adjust_paths_to_document_dir(&mut metadata, &metadata_dir, &document_dir, &project_root);
+        adjust_paths_to_project_root(&mut metadata, &metadata_dir, &project_root);
 
         let ConfigValueKind::Path(rebased) = &metadata.value else {
             panic!("expected a Path value");
         };
         assert_eq!(
-            rebased, "../_extensions/acm/filter.lua",
-            "in-tree rebase should be doc-relative"
+            rebased, "_extensions/acm/filter.lua",
+            "in-tree rebase is project-root-relative (pivot form)"
         );
     }
 
-    /// Off Windows an in-project value keeps its `..` components: when the
-    /// component before a `..` is a symlink, only the OS resolves
-    /// `link/..` to the file the author named. Windows resolves `..`
-    /// lexically, so there the collapsed form names the same file and
-    /// keeps the consumer path short of MAX_PATH.
+    /// `..` is collapsed lexically on every platform: the pivot form is one
+    /// spelling everywhere (the resolver normalizes again at use).
     #[test]
-    fn adjust_paths_inside_project_keeps_dotdot_where_the_os_resolves_it() {
+    fn adjust_paths_inside_project_collapses_dotdot_lexically() {
         use quarto_pandoc_types::ConfigValue;
         use quarto_source_map::SourceInfo;
 
         let mut metadata =
             ConfigValue::new_path("link/../header.html".to_string(), SourceInfo::for_test());
-        adjust_paths_to_document_dir(
-            &mut metadata,
-            Path::new("/project"),
-            Path::new("/project/docs"),
-            Path::new("/project"),
-        );
+        adjust_paths_to_project_root(&mut metadata, Path::new("/project"), Path::new("/project"));
 
         let ConfigValueKind::Path(rebased) = &metadata.value else {
             panic!("expected a Path value");
         };
-        let expected = if cfg!(windows) {
-            "../header.html"
-        } else {
-            "../link/../header.html"
-        };
-        assert_eq!(rebased, expected);
+        assert_eq!(rebased, "header.html");
     }
 
     /// The outside-project absolute form follows the same rule: off
@@ -2782,28 +2860,22 @@ mod tests {
     /// collapsing it lexically names a different file when `link` is a
     /// symlink.
     #[test]
-    fn adjust_paths_outside_project_keeps_dotdot_where_the_os_resolves_it() {
+    fn adjust_paths_outside_project_collapses_dotdot_lexically() {
         use quarto_pandoc_types::ConfigValue;
         use quarto_source_map::SourceInfo;
 
         let mut metadata =
             ConfigValue::new_path("link/../../header.html".to_string(), SourceInfo::for_test());
-        adjust_paths_to_document_dir(
+        adjust_paths_to_project_root(
             &mut metadata,
             Path::new("/work/project"),
-            Path::new("/work/project/docs"),
             Path::new("/work/project"),
         );
 
         let ConfigValueKind::Path(rebased) = &metadata.value else {
             panic!("expected a Path value");
         };
-        let expected = if cfg!(windows) {
-            "/work/header.html"
-        } else {
-            "/work/project/link/../../header.html"
-        };
-        assert_eq!(rebased, expected);
+        assert_eq!(rebased, "/work/header.html");
     }
 
     /// Every `Path` leaf from a declaring dir outside the project keeps
@@ -2818,7 +2890,6 @@ mod tests {
         use quarto_source_map::SourceInfo;
 
         let metadata_dir = PathBuf::from("/tmp/ext");
-        let document_dir = PathBuf::from("/project/docs");
         let project_root = PathBuf::from("/project");
 
         let si = SourceInfo::for_test;
@@ -2854,12 +2925,7 @@ mod tests {
 
         for (key, value) in cases {
             let mut metadata = map(vec![(key, value)]);
-            adjust_paths_to_document_dir(
-                &mut metadata,
-                &metadata_dir,
-                &document_dir,
-                &project_root,
-            );
+            adjust_paths_to_project_root(&mut metadata, &metadata_dir, &project_root);
 
             let mut leaves = Vec::new();
             collect_path_leaves(metadata.get(key).unwrap(), &mut leaves);
@@ -2899,22 +2965,16 @@ mod tests {
 
         let mut metadata =
             ConfigValue::new_path("../../tmp/x.lua".to_string(), SourceInfo::for_test());
-        adjust_paths_to_document_dir(
+        adjust_paths_to_project_root(
             &mut metadata,
             Path::new("/project/sub"),
-            Path::new("/project/docs"),
             Path::new("/project"),
         );
 
         let ConfigValueKind::Path(rebased) = &metadata.value else {
             panic!("expected a Path value");
         };
-        let expected = if cfg!(windows) {
-            "/tmp/x.lua"
-        } else {
-            "/project/sub/../../tmp/x.lua"
-        };
-        assert_eq!(rebased, expected);
+        assert_eq!(rebased, "/tmp/x.lua");
     }
 
     /// A theme file in a real temp dir, consumed from a deep document
@@ -2965,8 +3025,8 @@ mod tests {
             )],
             si(),
         );
-        adjust_paths_to_document_dir(&mut top, &ext_dir, &document_dir, &project_root);
-        adjust_paths_to_document_dir(&mut nested, &ext_dir, &document_dir, &project_root);
+        adjust_paths_to_project_root(&mut top, &ext_dir, &project_root);
+        adjust_paths_to_project_root(&mut nested, &ext_dir, &project_root);
 
         let ConfigValueKind::Path(top_value) = &top.get("theme").unwrap().value else {
             panic!("expected a Path value");
@@ -3171,6 +3231,30 @@ mod tests {
     // === ProjectContext tests (unit tests for methods that don't need runtime) ===
 
     #[test]
+    fn test_output_in_place() {
+        let context = ProjectContext {
+            dir: PathBuf::from("/project"),
+            output_dir: PathBuf::from("/project/_site"),
+            ..Default::default()
+        };
+        let in_place = |input: &str, output: &str| {
+            context.output_in_place(Path::new(input), Path::new(output))
+        };
+        // source directory mirrored under the output directory
+        assert!(in_place("/project/sub/a.qmd", "/project/_site/sub/a.pdf"));
+        assert!(in_place("/project/a.qmd", "/project/_site/a.pdf"));
+        // elsewhere: preview-out request dir, OS temp dir, wrong subdirectory
+        assert!(!in_place(
+            "/project/a.qmd",
+            "/project/.quarto/preview-out/x/a.pdf"
+        ));
+        assert!(!in_place("/project/a.qmd", "/tmp/a.pdf"));
+        assert!(!in_place("/project/sub/a.qmd", "/project/_site/a.pdf"));
+        // input outside the project dir
+        assert!(!in_place("/elsewhere/a.qmd", "/project/_site/a.pdf"));
+    }
+
+    #[test]
     fn test_project_context_project_kind_with_config() {
         let context = ProjectContext {
             dir: PathBuf::from("/project"),
@@ -3369,6 +3453,7 @@ mod tests {
                 claims: Some(HashMap::new()),
                 file_extensions: Some(vec![]),
                 claims_files: Some(vec![]),
+                kernel_equivalence: None,
             }]);
             assert!(any_external_engine(&[ext]));
         }
@@ -3387,6 +3472,7 @@ mod tests {
                     claims: None,
                     file_extensions: None,
                     claims_files: None,
+                    kernel_equivalence: None,
                 },
             ]);
             assert!(any_external_engine(&[ext]));
@@ -3417,6 +3503,42 @@ mod tests {
             assert!(ctx.config.metadata.is_none());
         }
 
+        /// GH #1010: a single-file render records its extensions'
+        /// manifests too, so the metadata merge registers them and an
+        /// extension format's `reference-doc` resolves against the
+        /// manifest's directory.
+        #[test]
+        fn test_discover_without_quarto_yml_records_extension_manifests() {
+            let temp = TempDir::new().unwrap();
+            let ext_dir = temp.path().join("_extensions").join("demo");
+            fs::create_dir_all(&ext_dir).unwrap();
+            fs::write(
+                ext_dir.join("_extension.yml"),
+                "title: Demo\ncontributes:\n  formats:\n    docx:\n      reference-doc: ref.docx\n",
+            )
+            .unwrap();
+            let qmd_path = temp.path().join("doc.qmd");
+            fs::write(&qmd_path, "# Hello\n").unwrap();
+
+            let runtime = NativeRuntime::new();
+            let ctx = ProjectContext::discover(&qmd_path, &runtime).unwrap();
+
+            assert!(ctx.is_single_file);
+            let manifests: Vec<_> = ctx
+                .config
+                .extension_manifest_paths
+                .iter()
+                .map(|p| runtime.canonicalize(p).unwrap())
+                .collect();
+            let expected = runtime
+                .canonicalize(&ext_dir.join("_extension.yml"))
+                .unwrap();
+            assert!(
+                manifests.contains(&expected),
+                "{manifests:?} must contain {expected:?}"
+            );
+        }
+
         #[test]
         fn test_single_file_has_default_config() {
             let temp = TempDir::new().unwrap();
@@ -3430,6 +3552,74 @@ mod tests {
             // Config should be default with no metadata
             assert_eq!(ctx.config.project_kind, ProjectKind::Default);
             assert!(ctx.config.metadata.is_none());
+        }
+    }
+
+    // === `--output-dir` override at discovery (GH #1438) ===
+
+    mod output_dir_override_tests {
+        use super::*;
+        use quarto_system_runtime::NativeRuntime;
+        use std::fs;
+        use tempfile::TempDir;
+
+        fn project_with_stale_output() -> (TempDir, PathBuf) {
+            let temp = TempDir::new().unwrap();
+            let root = NativeRuntime::new().canonicalize(temp.path()).unwrap();
+            fs::write(root.join("_quarto.yml"), "project:\n  output-dir: _site\n").unwrap();
+            fs::write(root.join("index.qmd"), "---\ntitle: x\n---\n\nhi\n").unwrap();
+            // A `.qmd` left in the override directory must not become an input.
+            fs::create_dir_all(root.join("out")).unwrap();
+            fs::write(root.join("out/stale.qmd"), "stale\n").unwrap();
+            (temp, root)
+        }
+
+        #[test]
+        fn override_replaces_project_output_dir_everywhere() {
+            let (_temp, root) = project_with_stale_output();
+            let runtime = NativeRuntime::new();
+            let ctx = ProjectContext::discover_with_output_dir(
+                &root,
+                &runtime,
+                None,
+                Some(&root.join("out/./")),
+            )
+            .unwrap();
+
+            assert_eq!(ctx.output_dir, root.join("out"));
+            assert_eq!(ctx.config.output_dir, Some(root.join("out")));
+            let inputs: Vec<_> = ctx.files.iter().map(|f| f.input.clone()).collect();
+            assert_eq!(inputs, vec![root.join("index.qmd")]);
+        }
+
+        #[test]
+        fn no_override_keeps_configured_output_dir() {
+            let (_temp, root) = project_with_stale_output();
+            let ctx = ProjectContext::discover(&root, &NativeRuntime::new()).unwrap();
+
+            assert_eq!(ctx.output_dir, root.join("_site"));
+            assert!(
+                ctx.files
+                    .iter()
+                    .any(|f| f.input == root.join("out/stale.qmd"))
+            );
+        }
+
+        #[test]
+        fn override_applies_to_a_single_file_outside_any_project() {
+            let temp = TempDir::new().unwrap();
+            let root = NativeRuntime::new().canonicalize(temp.path()).unwrap();
+            fs::write(root.join("doc.qmd"), "---\ntitle: x\n---\n\nhi\n").unwrap();
+            let ctx = ProjectContext::discover_with_output_dir(
+                root.join("doc.qmd"),
+                &NativeRuntime::new(),
+                None,
+                Some(&root.join("out")),
+            )
+            .unwrap();
+
+            assert!(ctx.is_single_file);
+            assert_eq!(ctx.output_dir, root.join("out"));
         }
     }
 
@@ -3629,8 +3819,6 @@ mod tests {
             // Returns: [{ theme }, { toc }, { toc-depth }] in order
             let temp = TempDir::new().unwrap();
 
-            // Root _metadata.yml - NOTE: TS Quarto walks from first subdir, not root
-            // But we should include root if document is in subdir
             fs::write(temp.path().join("_metadata.yml"), "theme: cosmo\n").unwrap();
 
             // chapters/_metadata.yml
@@ -3650,35 +3838,28 @@ mod tests {
             let result =
                 directory_metadata_for_document(&project, &doc_path, &native_runtime()).unwrap();
 
-            // Should have 3 layers (root is NOT included based on TS behavior)
-            // Actually, re-reading TS code: it walks from projectDir to inputDir
-            // using relativePath.split(SEP_PATTERN), so if doc is in chapters/intro,
-            // relativePath is "chapters/intro", split gives ["chapters", "intro"]
-            // and it joins from projectDir: project/chapters, project/chapters/intro
-            // So root is NOT included. Let me verify this...
-            //
-            // Wait, the TS code starts with currentDir = projectDir, then does:
-            //   currentDir = join(currentDir, dir) for each dir in dirs
-            // So if dirs = ["chapters", "intro"], it processes:
-            //   project/chapters, project/chapters/intro
-            // Root (project/) is NOT processed.
-            //
-            // So our test should expect 2 layers, not 3.
-            assert_eq!(result.len(), 2);
-            assert_eq!(result[0].1.get("toc").unwrap().as_bool(), Some(true));
-            assert_eq!(result[1].1.get("toc-depth").unwrap().as_int(), Some(2));
+            // The root `_metadata.yml` is a layer like any other directory's.
+            // Quarto 1 skips it for documents below the root (an accident of
+            // its path split); q2 deliberately does not.
+            assert_eq!(result.len(), 3);
+            assert_eq!(
+                result[0].1.get("theme").unwrap().as_plain_text().as_deref(),
+                Some("cosmo")
+            );
+            assert_eq!(result[1].1.get("toc").unwrap().as_bool(), Some(true));
+            assert_eq!(result[2].1.get("toc-depth").unwrap().as_int(), Some(2));
         }
 
         #[test]
         fn test_directory_metadata_skips_missing() {
             // project/
-            //   _metadata.yml     { theme: "cosmo" } -- not included (root)
+            //   _metadata.yml     { theme: "cosmo" }
             //   chapters/
             //     intro/          # No _metadata.yml here
             //       deep/
             //         _metadata.yml { toc: true }
             //         doc.qmd
-            // Returns: [{ toc }] - skips chapters/ and intro/
+            // Returns: [{ theme }, { toc }] - skips chapters/ and intro/
             let temp = TempDir::new().unwrap();
 
             fs::write(temp.path().join("_metadata.yml"), "theme: cosmo\n").unwrap();
@@ -3702,9 +3883,13 @@ mod tests {
             let result =
                 directory_metadata_for_document(&project, &doc_path, &native_runtime()).unwrap();
 
-            // Only the deep/_metadata.yml should be found
-            assert_eq!(result.len(), 1);
-            assert_eq!(result[0].1.get("toc").unwrap().as_bool(), Some(true));
+            // The root and deep/ files are found; chapters/ and intro/ have none
+            assert_eq!(result.len(), 2);
+            assert_eq!(
+                result[0].1.get("theme").unwrap().as_plain_text().as_deref(),
+                Some("cosmo")
+            );
+            assert_eq!(result[1].1.get("toc").unwrap().as_bool(), Some(true));
         }
 
         #[test]
@@ -3752,8 +3937,8 @@ mod tests {
 
         #[test]
         fn test_directory_metadata_document_at_root() {
-            // Document directly in project root should return empty vec
-            // (no directories to walk)
+            // A document directly in the project root gets the root
+            // `_metadata.yml` (Quarto 1 does the same for root documents)
             let temp = TempDir::new().unwrap();
             fs::write(temp.path().join("_metadata.yml"), "toc: true\n").unwrap();
             fs::write(temp.path().join("doc.qmd"), "# Test\n").unwrap();
@@ -3764,36 +3949,78 @@ mod tests {
             let result =
                 directory_metadata_for_document(&project, &doc_path, &native_runtime()).unwrap();
 
-            // Document at root means relativePath is "", dirs is empty or [""]
-            // TS behavior: no directories to process, returns empty config
-            assert!(result.is_empty());
+            assert_eq!(result.len(), 1);
+            assert_eq!(result[0].0, project.dir.join("_metadata.yml"));
+            assert_eq!(result[0].1.get("toc").unwrap().as_bool(), Some(true));
         }
 
         #[test]
-        fn test_directory_metadata_single_file_project() {
-            // Single-file project (default config) should return empty vec
+        fn test_directory_metadata_document_at_root_yaml_extension() {
             let temp = TempDir::new().unwrap();
-            let chapters = temp.path().join("chapters");
-            fs::create_dir(&chapters).unwrap();
-            fs::write(chapters.join("_metadata.yml"), "toc: true\n").unwrap();
-            fs::write(chapters.join("doc.qmd"), "# Test\n").unwrap();
+            fs::write(temp.path().join("_metadata.yaml"), "toc: true\n").unwrap();
+            fs::write(temp.path().join("doc.qmd"), "# Test\n").unwrap();
 
-            // Single-file project has default config
-            let project = ProjectContext {
-                dir: temp.path().to_path_buf(),
-                config: ProjectConfig::default(),
-                is_single_file: true,
-                files: vec![],
-                output_dir: temp.path().to_path_buf(),
-
-                ..Default::default()
-            };
-            let doc_path = chapters.join("doc.qmd");
+            let project = test_project_context(temp.path());
+            let doc_path = temp.path().join("doc.qmd");
 
             let result =
                 directory_metadata_for_document(&project, &doc_path, &native_runtime()).unwrap();
 
-            // Per TS behavior: directory metadata requires project context
+            assert_eq!(result.len(), 1);
+            assert_eq!(result[0].1.get("toc").unwrap().as_bool(), Some(true));
+        }
+
+        #[test]
+        fn test_directory_metadata_document_at_root_without_file() {
+            let temp = TempDir::new().unwrap();
+            fs::write(temp.path().join("doc.qmd"), "# Test\n").unwrap();
+
+            let project = test_project_context(temp.path());
+            let doc_path = temp.path().join("doc.qmd");
+
+            let result =
+                directory_metadata_for_document(&project, &doc_path, &native_runtime()).unwrap();
+
+            assert!(result.is_empty());
+        }
+
+        #[test]
+        fn test_directory_metadata_single_file_reads_its_own_directory() {
+            // A lone document (no `_quarto.yml` anywhere above it) gets the
+            // `_metadata.yml` in its own directory, as in Quarto 1: its
+            // stand-in project is rooted at that directory.
+            let temp = TempDir::new().unwrap();
+            fs::write(temp.path().join("_metadata.yml"), "toc: true\n").unwrap();
+            fs::write(temp.path().join("doc.qmd"), "# Test\n").unwrap();
+            let doc_path = temp.path().join("doc.qmd");
+
+            let project = ProjectContext::discover(&doc_path, &native_runtime()).unwrap();
+            assert!(project.is_single_file);
+
+            let result =
+                directory_metadata_for_document(&project, &doc_path, &native_runtime()).unwrap();
+
+            assert_eq!(result.len(), 1);
+            assert_eq!(result[0].1.get("toc").unwrap().as_bool(), Some(true));
+        }
+
+        #[test]
+        fn test_directory_metadata_single_file_ignores_parent_directories() {
+            // Only the lone document's own directory counts; a
+            // `_metadata.yml` further up is outside its stand-in project.
+            let temp = TempDir::new().unwrap();
+            fs::write(temp.path().join("_metadata.yml"), "toc: true\n").unwrap();
+            let chapters = temp.path().join("chapters");
+            fs::create_dir(&chapters).unwrap();
+            fs::write(chapters.join("doc.qmd"), "# Test\n").unwrap();
+            let doc_path = chapters.join("doc.qmd");
+
+            let project = ProjectContext::discover(&doc_path, &native_runtime()).unwrap();
+            assert!(project.is_single_file);
+
+            let result =
+                directory_metadata_for_document(&project, &doc_path, &native_runtime()).unwrap();
+
             assert!(result.is_empty());
         }
 
@@ -3846,8 +4073,8 @@ mod tests {
             // because we went one directory deeper (chapters/intro instead of chapters/)
             assert_eq!(
                 css_value.as_str(),
-                Some("../../shared/styles.css"),
-                "Path should be adjusted relative to document directory"
+                Some("shared/styles.css"),
+                "Path is stored in pivot (normalized, project-root-relative) form"
             );
         }
 
@@ -3876,11 +4103,10 @@ mod tests {
             let css_value = result[0].1.get("css").expect("should have css key");
 
             // Path should remain equivalent (pathdiff may normalize ./local.css to local.css)
-            let path_str = css_value.as_str().expect("should be a string path");
-            assert!(
-                path_str == "./local.css" || path_str == "local.css",
-                "Path should stay relative to same directory: got '{}'",
-                path_str
+            assert_eq!(
+                css_value.as_str(),
+                Some("chapters/local.css"),
+                "Path is stored in pivot (project-root-relative) form"
             );
         }
 
@@ -3921,7 +4147,7 @@ mod tests {
         }
 
         #[test]
-        fn test_absolute_path_unchanged() {
+        fn test_rooted_path_anchors_at_project_root() {
             // css: !path /usr/share/styles/base.css
             // Should pass through unchanged
             let temp = TempDir::new().unwrap();
@@ -3950,7 +4176,7 @@ mod tests {
             // Absolute path should be unchanged
             assert_eq!(
                 css_value.as_str(),
-                Some("/usr/share/styles/base.css"),
+                Some("usr/share/styles/base.css"),
                 "Absolute paths should not be adjusted"
             );
         }
@@ -3992,12 +4218,12 @@ mod tests {
             assert_eq!(css_array.len(), 2);
             assert_eq!(
                 css_array[0].as_str(),
-                Some("../../shared/a.css"),
+                Some("shared/a.css"),
                 "First path should be adjusted"
             );
             assert_eq!(
                 css_array[1].as_str(),
-                Some("../../shared/b.css"),
+                Some("shared/b.css"),
                 "Second path should be adjusted"
             );
         }
@@ -4076,7 +4302,7 @@ mod tests {
 
             assert_eq!(
                 css_value.as_str(),
-                Some("../../shared/styles.css"),
+                Some("shared/styles.css"),
                 "Nested path should be adjusted"
             );
         }

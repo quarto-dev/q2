@@ -42,6 +42,7 @@
 
 pub mod anchor;
 mod desugar;
+pub mod dialect;
 mod emit;
 
 pub use anchor::Anchor;
@@ -49,6 +50,7 @@ pub use desugar::{
     DesugarOptions, EmitMode, FragmentKind, LmdError, desugar_lua, desugar_lua_expr,
     desugar_lua_expr_with, desugar_lua_with,
 };
+pub use dialect::{LmdDialect, dialects, lua_options, lua_options_for_document};
 pub(crate) use emit::inline_lmd_source;
 
 /// The language tag an lmd cell carries: `` ```{lmd} `` parses to a

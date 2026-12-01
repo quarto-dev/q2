@@ -44,6 +44,14 @@ export interface RunConfig {
    * here; we parse the field for consistency with the Rust side.
    */
   requires_js?: boolean;
+  /**
+   * Execution engines whose runtime the fixture needs (e.g. `jupyter`), a
+   * string or a list, as in the Rust runner (`RunConfig::requires`), which
+   * skips the fixture when that runtime is not installed. The hub renders in
+   * WASM, which has no engine runtimes, so any entry skips it here. Keep in
+   * step with `shouldSkip` in `src/test-utils/smokeAllFixtures.ts`.
+   */
+  requires?: string | string[];
 }
 
 export interface FormatTestSpec {
@@ -99,6 +107,14 @@ export interface DiscoveredTest {
    * its front matter says `format: q2-html-render`.
    */
   documentFormat: string | null;
+  /**
+   * `_quarto: render-project: true` — the fixture asserts on a native
+   * whole-project render (`q2 render` of the project, a reading view).
+   * Hub-client renders one page at a time as an authoring view, where
+   * e.g. a `gone` draft is deliberately shown in full (bd-2hy80x1j), so
+   * the runner skips these. Same rule as `smokeAll.wasm.test.ts`.
+   */
+  renderProject: boolean;
 }
 
 /**
@@ -308,6 +324,11 @@ export function shouldSkip(
     return 'tests.run.ci is false';
   }
 
+  const requires = runConfig.requires === undefined ? [] : [runConfig.requires].flat();
+  if (requires.length > 0) {
+    return `tests.run.requires ${requires.join(', ')} (no engine runtime in WASM)`;
+  }
+
   const currentOs =
     process.platform === 'darwin'
       ? 'darwin'
@@ -450,14 +471,33 @@ function readAllFiles(dir: string): {
 export const DOM_ASSERTIONS_PENDING_PARITY: ReadonlyMap<string, string> = new Map([
   // Mermaid blocks: no `pre.mermaid` component in q2-preview yet.
   ['mermaid/basic.qmd', 'bd-c3dtpe36'],
+  // Same gap, plus no crossref_render wrapper: the preview carries
+  // `fig-align` on the CodeBlock and MermaidCodeBlock.tsx applies it.
+  ['mermaid/fig-align.qmd', 'bd-c3dtpe36'],
+  // Graphviz blocks: `pre.graphviz` is emitted only by the `q2 render`
+  // HTML writer. In q2-preview GraphvizCodeBlock.tsx draws the diagram
+  // into `div[data-graphviz-diagram]`.
+  ['graphviz/basic.qmd', 'bd-ijlapt70'],
+  // Same gap, plus no crossref_render wrapper class: the preview carries
+  // `fig-align` on the CodeBlock and GraphvizCodeBlock.tsx applies it.
+  ['graphviz/cell-options.qmd', 'bd-ijlapt70'],
   // User-declared `css:` links are not emitted in VFS/preview mode.
   ['metadata/dir-metadata-paths/chapters/intro/doc.qmd', 'bd-b3oq2fsy'],
   // TOC copy of repo actions dropped at the default toc-location.
   ['repo-actions/actions.qmd', 'bd-fandfn60'],
   // Callout body heading not sectionized in preview.
   ['toc-containers/callout-body-heading-not-in-toc.qmd', 'bd-bg0jze2i'],
+  // Code-block decorations (filename header, copy scaffold) are not
+  // rendered by q2-preview's CodeBlock.
+  ['callouts/callout-code-filename.qmd', 'bd-3zc4sye5'],
   // Tabsets are not rendered as a component in q2-preview.
+  ['callouts/callout-tabset-footnote.qmd', 'bd-47afd5ro'],
   ['toc-containers/tabset-pane-heading-not-in-toc.qmd', 'bd-47afd5ro'],
+  // Layout panels are not built in q2-preview: `layout-panel` is in
+  // `Q2_PREVIEW_TRANSFORM_EXCLUDED` because it needs the Div shapes
+  // `crossref-render` leaves, and that transform does not run here. The
+  // preview shows a panel's cells stacked.
+  ['layout/panels.qmd', 'bd-vu6g0qb7'],
 ]);
 
 export function discoverSmokeAllTests(): DiscoveredTest[] {
@@ -486,6 +526,8 @@ export function discoverSmokeAllTests(): DiscoveredTest[] {
     );
     if (supportedSpecs.length === 0) continue;
     const documentFormat = documentFormatFromFrontmatter(metadata);
+    const quartoBlock = metadata['_quarto'] as Record<string, unknown> | undefined;
+    const renderProject = quartoBlock?.['render-project'] === true;
 
     const qmdDir = dirname(qmdPath);
     const projectRoot = findProjectRoot(qmdDir);
@@ -506,6 +548,7 @@ export function discoverSmokeAllTests(): DiscoveredTest[] {
       runConfig,
       formatSpecs: supportedSpecs,
       documentFormat,
+      renderProject,
     });
   }
 

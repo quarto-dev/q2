@@ -6,13 +6,13 @@
   },
   {
     "path": "capture/tables.typ",
-    "size": 13042,
-    "sha256": "c926636650004da8c4e7032fce73cf4e09cf25e3a58ced5d2225fb1e686fb99d"
+    "size": 15529,
+    "sha256": "716d4531b275ea5aa4ee5fe8660ee25bf2731f591e26ab3e4503d340a61c77e9"
   },
   {
     "path": "env.json",
-    "size": 17568,
-    "sha256": "cfff9e1e40534dff80af8b44655c9a346b60ae80553d82da35c0a96ee8dbc4a6"
+    "size": 18072,
+    "sha256": "57a2c8926fac0349a073ac78b1be5776dc5b4777e2795d21f5dbfb419dc7a01b"
   },
   {
     "path": "fs/__q2_doc__/tables.qmd",
@@ -26,8 +26,8 @@
   },
   {
     "path": "fs/__q2_tmp__/pandoc-input.json",
-    "size": 27195,
-    "sha256": "7ac8f10768604774f8f195ffa59d970207b844270087b0ce9b043e092665a943"
+    "size": 28406,
+    "sha256": "dc6e61dff0a8136b222f0f5d71db2bdbab123e0d55289080e3fbf8ff1bcc02e3"
   },
   {
     "path": "fs/__q2_tmp__/pandoc-typst-template/biblio.typ",
@@ -36,8 +36,13 @@
   },
   {
     "path": "fs/__q2_tmp__/pandoc-typst-template/definitions.typ",
-    "size": 7955,
-    "sha256": "f40242011aa8c0822c7a8b94f6c133441100cb139a6cd0efb0029c8994021936"
+    "size": 8135,
+    "sha256": "a02be9f80ea852746bea37a1ace9376441832321c033c34f321d91639488f9f0"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-typst-template/editorial-marks.typ",
+    "size": 2082,
+    "sha256": "f398f8b04b266caca8a60ce10a73b2af95cd1b82ed1513b461e7899b0b940239"
   },
   {
     "path": "fs/__q2_tmp__/pandoc-typst-template/notes.typ",
@@ -61,22 +66,22 @@
   },
   {
     "path": "fs/__q2_tmp__/pandoc-typst-template/typst-show.typ",
-    "size": 2211,
-    "sha256": "a57cd3c066ecdecae5f568719a9f727949a201d1ad132cba6a3116c62853a142"
+    "size": 2493,
+    "sha256": "2f804e5e65aae0b8d761d0d1fcdb38dbfcbad5d387085c61e7b7d36fdfc0f13d"
   },
   {
     "path": "fs/__q2_tmp__/pandoc-typst-template/typst-template.typ",
-    "size": 3578,
-    "sha256": "1b1de16b5b676e2a8d15169cb3bf365d8e9ae16d5d2fd93034b5cc62e21c8f81"
+    "size": 3918,
+    "sha256": "6aaab91e15a7c9d47ce8f3dfb5ffe564dfd2f9e40a9abd23369c5cde214e214f"
   },
   {
     "path": "meta.json",
     "size": 173,
-    "sha256": "6d3f37b20b8ea283ce8f78477d416ce929fc450f64eab058934fd96d8cd8b906"
+    "sha256": "f92ed6153a5c9f76dfcddc5177111e79abb4a71b1c45f916e8599c5f462a6eba"
   },
   {
     "path": "reference/tables.typ",
-    "size": 13042,
-    "sha256": "c926636650004da8c4e7032fce73cf4e09cf25e3a58ced5d2225fb1e686fb99d"
+    "size": 15529,
+    "sha256": "716d4531b275ea5aa4ee5fe8660ee25bf2731f591e26ab3e4503d340a61c77e9"
   }
 ]

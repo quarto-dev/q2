@@ -1,0 +1,7 @@
+project:
+  type: website
+  output-dir: _site
+
+website:
+  title: "Components and listings"
+quarto-required: "^2"

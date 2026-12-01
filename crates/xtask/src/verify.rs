@@ -4,14 +4,18 @@
 //! matching the CI environment as closely as possible:
 //! 0. Preflight: the `node` on PATH satisfies `engines.node` (see
 //!    `node_version.rs`; skipped only when every npm-driven step is off)
-//! 1. Run custom lint checks, hub-client `lint:css`, and clippy
+//! 1. Run custom lint checks, hub-client `lint:css`, the quarto2 PyPI
+//!    packaging tests (`packaging/pypi/tests`), and clippy
 //! 2. Check Rust formatting (cargo fmt --check)
-//! 3. Build all Rust crates (with -D warnings, matching CI), then render
-//!    claude-notes with `q2 render --strict` (matching CI's test-suite step)
+//! 3. Build all Rust crates (with -D warnings, matching CI), then check pampa
+//!    under its consumers' no-default feature sets (`check_feature_sets.rs`)
+//!    and render claude-notes with `q2 render --strict` (both matching CI's
+//!    test-suite steps)
 //! 4. Test tree-sitter grammars
 //! 5. Run all Rust tests (with -D warnings, matching CI)
 //! 6. Build ts-packages workspaces + quarto-hub-mcp smoke check
-//!    (bd-6rczoll3 — see `ts_packages.rs`)
+//!    (bd-6rczoll3 — see `ts_packages.rs`), and typecheck / test / build
+//!    the VS Code extension (`editors/vscode`)
 //! 7. Build hub-client (including WASM)
 //! 8. Run hub-client tests
 //! 9. Build trace-viewer SPA
@@ -33,7 +37,25 @@ const TOTAL_STEPS: u32 = 14;
 /// The hub-client CSS lint, exactly as CI's `Lint hub-client CSS` step in
 /// `.github/workflows/ts-test-suite.yml` runs it (from the repo root, via the
 /// npm workspace). Kept as a constant so a test can hold the two in sync.
-const CSS_LINT_ARGS: [&str; 4] = ["run", "lint:css", "-w", "hub-client"];
+/// `--if-present` matters: `-w hub-client` also matches the nested
+/// `hub-client/vscode-sync-experiment` workspace, which has no `lint:css`
+/// script; without the flag npm 11 errors after the clean hub-client run.
+const CSS_LINT_ARGS: [&str; 5] = ["run", "lint:css", "-w", "hub-client", "--if-present"];
+
+/// The interpreter args of CI's quarto2 PyPI packaging test step in
+/// `.github/workflows/pypi-package.yml` (bd-2p7dwmqe). Stdlib only, offline,
+/// a couple of seconds. Kept as a constant so a test can hold the two in sync.
+const PYPI_TEST_ARGS: [&str; 6] = [
+    "-I",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "packaging/pypi/tests",
+];
+
+/// `python3` on Unix; Windows installs from python.org provide only `python`.
+const PYTHON: &str = if cfg!(windows) { "python" } else { "python3" };
 
 /// The q2 args of CI's `Render claude-notes (warnings are errors)` step in
 /// `.github/workflows/test-suite.yml`. Kept as a constant so a test can hold
@@ -69,8 +91,12 @@ pub struct VerifyConfig {
     pub skip_hub_mcp_tests: bool,
     /// Skip the hub-client CSS lint (`npm run lint:css`).
     pub skip_css_lint: bool,
+    /// Skip the quarto2 PyPI packaging tests.
+    pub skip_pypi_tests: bool,
     /// Skip the strict claude-notes render (`q2 render --strict claude-notes`).
     pub skip_claude_notes_render: bool,
+    /// Skip the pampa consumer feature-set check (`check-feature-sets`).
+    pub skip_feature_sets: bool,
     /// Run hub-client e2e tests (slower, requires browser).
     pub include_e2e: bool,
     /// Do not set RUSTFLAGS="-D warnings" (allows warnings during iteration).
@@ -90,6 +116,13 @@ fn runs_css_lint(config: &VerifyConfig) -> bool {
 /// the caller asked not to build.
 fn runs_claude_notes_render(config: &VerifyConfig) -> bool {
     !config.skip_claude_notes_render && !config.skip_rust_build
+}
+
+/// Whether step 3 checks pampa's consumer feature sets. Off under
+/// `--skip-rust-build` too, like the claude-notes render: a caller skipping
+/// the Rust build has opted out of compiling Rust.
+fn runs_feature_set_check(config: &VerifyConfig) -> bool {
+    !config.skip_feature_sets && !config.skip_rust_build
 }
 
 /// Whether any npm-driven step is enabled, so the Node preflight has
@@ -222,6 +255,22 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
             println!("  ↳ Skipping hub-client lint:css");
         }
 
+        // quarto2 PyPI packaging tests (bd-2p7dwmqe): pure-Python, stdlib
+        // only, no network, so they belong with the fail-fast checks.
+        if !config.skip_pypi_tests {
+            println!("  ↳ PyPI packaging tests...");
+            run_command(
+                PYTHON,
+                &PYPI_TEST_ARGS,
+                &project_root,
+                None,
+                "PyPI packaging tests failed (packaging/pypi/tests)",
+            )?;
+            println!("  ✓ PyPI packaging tests pass");
+        } else {
+            println!("  ↳ Skipping PyPI packaging tests");
+        }
+
         // Clippy gate (matches the CI step in test-suite.yml). The workspace
         // policy lives in the root Cargo.toml `[workspace.lints.clippy]` table;
         // `-D warnings` (unless --no-deny-warnings) makes any lint a failure.
@@ -304,6 +353,22 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
         println!("\n━━━ Step 3/{}: Skipping Rust build ━━━\n", TOTAL_STEPS);
     }
 
+    // The wasm crates build pampa with `default-features = false` outside
+    // the workspace, so the build above never compiles their feature sets; a
+    // gating mistake there first failed the v0.34.0 release (bd-yt3x1gwk).
+    // Same `rustflags` as the build, so the checks reuse its cache settings.
+    if runs_feature_set_check(config) {
+        println!("  ↳ pampa consumer feature sets (check-feature-sets)...");
+        crate::check_feature_sets::check(&project_root, None, rustflags)?;
+    } else {
+        let reason = if config.skip_rust_build {
+            "--skip-rust-build"
+        } else {
+            "--skip-feature-sets"
+        };
+        println!("  ↳ Skipping pampa feature-set check ({})", reason);
+    }
+
     // claude-notes is a q2 website, and CI renders it with `--strict`
     // (test-suite.yml, bd-7v3trpxn), so a note that fails to parse or warns
     // fails the PR. Nearly every branch adds a plan note, so run it here,
@@ -330,6 +395,15 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
             "--skip-claude-notes-render"
         };
         println!("  ↳ Skipping claude-notes render ({})", reason);
+    }
+
+    // A second `cargo build --bin q2` must be a no-op: an always-stale
+    // build script turns every `cargo run --bin q2` into a rebuild
+    // (bd-7xlph6ki). CI runs the same check in test-suite.yml. Same
+    // `rustflags` as the build, or cargo rebuilds the whole tree.
+    if !config.skip_rust_build {
+        println!("  ↳ no-op rebuild check (cargo xtask check-noop-rebuild)...");
+        crate::check_noop_rebuild::run(None, false, rustflags)?;
     }
 
     // Step 4: Tree-sitter grammar tests
@@ -443,6 +517,27 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
             println!("  ✓ quarto-hub-mcp module graph loads");
         }
         println!("✓ ts-packages build complete");
+
+        // The VS Code extension (editors/vscode, bd-xnpyb2vv) rides along:
+        // typecheck, unit tests and bundle are a few seconds, and CI's
+        // vscode-extension.yml runs the same three.
+        if project_root.join("editors/vscode/package.json").is_file() {
+            println!("\n  ↳ VS Code extension (quarto2-vscode): typecheck, test, build...");
+            for (script, what) in [
+                ("typecheck", "typecheck"),
+                ("test", "unit tests"),
+                ("build", "build"),
+            ] {
+                run_command(
+                    "npm",
+                    &["run", script, "-w", "quarto2-vscode"],
+                    &project_root,
+                    None,
+                    &format!("quarto2-vscode {what} failed"),
+                )?;
+            }
+            println!("  ✓ quarto2-vscode typecheck, tests and build pass");
+        }
     } else if ts_workspaces.is_empty() {
         println!(
             "\n━━━ Step 6/{}: ts-packages/ not present, skipping ━━━\n",
@@ -630,6 +725,18 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
             None,
             "preview-runtime tests failed",
         )?;
+        // @quarto/engine-host-node: typecheck the sources and the `__type-tests__/` files
+        // (bd-x3h4zjhl). CI runs the same `npm run typecheck`; nothing else compiles them.
+        let engine_host_dir = project_root.join("ts-packages/quarto-engine-host-node");
+        if engine_host_dir.join("package.json").is_file() {
+            run_command(
+                "npm",
+                &["run", "typecheck"],
+                &engine_host_dir,
+                None,
+                "engine-host-node typecheck failed",
+            )?;
+        }
         // @quarto/pandoc-host (host core; its real-wasm tests run in hub-client, step 8).
         let pandoc_host_dir = project_root.join("ts-packages/pandoc-host");
         if pandoc_host_dir.join("package.json").is_file() {
@@ -935,19 +1042,29 @@ mod tests {
         );
     }
 
-    /// Same guard for the strict claude-notes render (bd-zn87vwi8: CI got
-    /// the step via bd-7v3trpxn, verify did not). Matches only the q2 args,
-    /// not the cargo line, since CI builds under `--profile ci`.
+    /// Same guard for the PyPI packaging tests (bd-2p7dwmqe).
     #[test]
-    fn claude_notes_render_command_matches_ci_workflow() {
-        let workflow = include_str!("../../../.github/workflows/test-suite.yml");
-        let local = format!("--bin q2 -- {}", CLAUDE_NOTES_RENDER_ARGS.join(" "));
+    fn pypi_test_command_matches_ci_workflow() {
+        let workflow = include_str!("../../../.github/workflows/pypi-package.yml");
+        let local = format!("run: python {}", PYPI_TEST_ARGS.join(" "));
         assert!(
             workflow
                 .lines()
-                .any(|line| line.trim_start().starts_with("run: cargo run")
-                    && line.trim_end().ends_with(&local)),
-            "test-suite.yml has no `run: cargo run … {local}` step; keep CI and verify in sync"
+                .any(|line| line.trim().trim_start_matches("- ") == local),
+            "pypi-package.yml has no `{local}` step; keep CI and verify in sync"
+        );
+    }
+
+    /// Same guard for the strict claude-notes render (bd-zn87vwi8: CI got
+    /// the step via bd-7v3trpxn, verify did not). Matches only the q2 args,
+    /// since CI runs the binary its nextest step built.
+    #[test]
+    fn claude_notes_render_command_matches_ci_workflow() {
+        let workflow = include_str!("../../../.github/workflows/test-suite.yml");
+        let local = format!("run: ./target/ci/q2 {}", CLAUDE_NOTES_RENDER_ARGS.join(" "));
+        assert!(
+            workflow.lines().any(|line| line.trim() == local),
+            "test-suite.yml has no `{local}` step; keep CI and verify in sync"
         );
     }
 
@@ -984,12 +1101,52 @@ mod tests {
         );
     }
 
+    #[test]
+    fn feature_set_check_runs_by_default_and_honours_skip_flags() {
+        assert!(runs_feature_set_check(&VerifyConfig::default()));
+        assert!(!runs_feature_set_check(&VerifyConfig {
+            skip_feature_sets: true,
+            ..VerifyConfig::default()
+        }));
+        assert!(!runs_feature_set_check(&VerifyConfig {
+            skip_rust_build: true,
+            ..VerifyConfig::default()
+        }));
+        assert!(runs_feature_set_check(&VerifyConfig {
+            skip_rust_tests: true,
+            ..VerifyConfig::default()
+        }));
+    }
+
+    /// CI and verify must both run the feature-set check (bd-yt3x1gwk: a
+    /// gap there let a feature-gating break through to the release).
+    #[test]
+    fn feature_set_check_is_wired_into_run_and_ci() {
+        let source = include_str!("verify.rs");
+        assert!(
+            source.contains("crate::check_feature_sets::check(&project_root, None, rustflags)?;"),
+            "`run` no longer calls the feature-set check"
+        );
+        let workflow = include_str!("../../../.github/workflows/test-suite.yml");
+        assert!(
+            workflow.contains("run: cargo xtask check-feature-sets"),
+            "test-suite.yml has no `run: cargo xtask check-feature-sets` step; \
+             keep CI and verify in sync"
+        );
+    }
+
     /// T7.5: the pandoc preflight helper, injected version strings.
     #[test]
     fn test_verify_pandoc_preflight() {
+        // Derived from the floor so a pandoc bump doesn't need this edited.
+        let (major, minor) = crate::dev_setup::PANDOC_HYBRID_MIN_VERSION;
+        let at_floor = format!("pandoc {major}.{minor}\n...");
+        let at_floor_patch = format!("pandoc {major}.{minor}.1\n...");
+        let below_floor = format!("pandoc {major}.{}\n...", minor - 1);
         assert!(pandoc_preflight(Some("pandoc 3.6.0\n...")).is_err());
-        assert!(pandoc_preflight(Some("pandoc 3.10\n...")).is_err());
-        assert!(pandoc_preflight(Some("pandoc 3.11\n...")).is_ok());
+        assert!(pandoc_preflight(Some(&below_floor)).is_err());
+        assert!(pandoc_preflight(Some(&at_floor)).is_ok());
+        assert!(pandoc_preflight(Some(&at_floor_patch)).is_ok());
         assert!(pandoc_preflight(None).is_err());
     }
 

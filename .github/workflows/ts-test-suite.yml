@@ -1,6 +1,12 @@
 name: TS Test Suite
 on:
   workflow_dispatch:
+    inputs:
+      runners:
+        description: 'JSON array of runner labels. Add "windows-latest" to run on Windows; push, PR and scheduled runs use the default.'
+        required: false
+        type: string
+        default: '["ubuntu-latest", "macos-latest"]'
   push:
     branches:
       - main
@@ -15,9 +21,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  PANDOC_VERSION: "3.11"
-  # Deno version for engine-host-deno vitest + deno-test + bundle freshness gate.
-  DENO_VERSION: "2.9.0"
+  PANDOC_VERSION: "3.13"
   # Typst — the Pandoc-hybrid typst leg's `L`-tier tests (typst_compile.rs)
   # require a real `typst` binary on PATH (TYPST_VERSION_FLOOR is 0.8+).
   TYPST_VERSION: "0.15.1"
@@ -27,8 +31,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ fromJSON(inputs.runners || '["ubuntu-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
+    # Windows runs bash too, so the run: blocks below stay POSIX. Other runners
+    # keep GitHub's default shell (`bash -e {0}`) unchanged.
+    defaults:
+      run:
+        shell: ${{ contains(matrix.os, 'windows') && 'bash' || 'bash -e {0}' }}
     
     name: Run test suite
     if: github.repository == 'quarto-dev/q2'
@@ -81,13 +90,21 @@ jobs:
         with:
           tool: cargo-insta
 
-      # Pandoc setup (pinned to match Quarto 1.9)
+      # Pandoc setup: PANDOC_VERSION must equal PANDOC_PIN (crates/quarto-core/src/pandoc_filters/mod.rs;
+      # enforced by `cargo xtask lint` pandoc-pin). Bump procedure: dev-docs/pandoc-wasm-bump.md.
       - name: Set up Pandoc (Linux)
         if: runner.os == 'Linux'
         run: |
           curl -LO "https://github.com/jgm/pandoc/releases/download/${PANDOC_VERSION}/pandoc-${PANDOC_VERSION}-1-amd64.deb"
           sudo dpkg -i "pandoc-${PANDOC_VERSION}-1-amd64.deb"
         shell: bash
+
+      - name: Set up Pandoc (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          curl -fsSL -o pandoc.zip "https://github.com/jgm/pandoc/releases/download/${PANDOC_VERSION}/pandoc-${PANDOC_VERSION}-windows-x86_64.zip"
+          7z x pandoc.zip -o"$RUNNER_TEMP/pandoc" -y
+          echo "$RUNNER_TEMP/pandoc/pandoc-${PANDOC_VERSION}" >> "$GITHUB_PATH"
 
       - name: Set up Pandoc (macOS)
         if: runner.os == 'macOS'
@@ -111,6 +128,13 @@ jobs:
         run: brew install typst
         shell: bash
 
+      - name: Set up Typst (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          curl -fsSL -o typst.zip "https://github.com/typst/typst/releases/download/v${TYPST_VERSION}/typst-x86_64-pc-windows-msvc.zip"
+          7z x typst.zip -o"$RUNNER_TEMP/typst" -y
+          echo "$RUNNER_TEMP/typst/typst-x86_64-pc-windows-msvc" >> "$GITHUB_PATH"
+
       # tree-sitter setup
       - name: Set up tree-sitter CLI (Linux)
         if: runner.os == 'Linux'
@@ -125,6 +149,14 @@ jobs:
       - name: Set up tree-sitter CLI (macOS)
         if: runner.os == 'macOS'
         run: brew install tree-sitter-cli
+
+      - name: Set up tree-sitter CLI (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          curl -fsSL -o ts.gz https://github.com/tree-sitter/tree-sitter/releases/download/v0.25.8/tree-sitter-windows-x64.gz
+          mkdir -p "$RUNNER_TEMP/tree-sitter"
+          gunzip -c ts.gz > "$RUNNER_TEMP/tree-sitter/tree-sitter.exe"
+          echo "$RUNNER_TEMP/tree-sitter" >> "$GITHUB_PATH"
 
       # TypeScript workspace build
       - name: Set up Node.js
@@ -146,17 +178,9 @@ jobs:
         shell: bash
         run: npm run lint:css -w hub-client --if-present
 
-      # Deno — needed for engine-host-deno deno-test and the freshness gate.
-      # denoland/setup-deno is safe here: this workflow has no "Free disk space"
-      # step (and no remove_tool_cache invariant to preserve).
-      - name: Set up Deno
-        uses: denoland/setup-deno@v2
-        with:
-          deno-version: ${{ env.DENO_VERSION }}
-
       # WASM build for hub-client (must happen before TypeScript build)
-      - name: Set up Clang (Linux)
-        if: runner.os == 'Linux'
+      - name: Set up Clang (Linux, Windows)
+        if: runner.os != 'macOS'
         uses: egor-tensin/setup-clang@v2
         with:
           version: latest
@@ -209,47 +233,39 @@ jobs:
           cd hub-client
           npm run test:ci
 
-      # engine-host-deno: vitest suite (105+ Node-side harness tests)
-      - name: Run engine-host-deno tests (vitest)
+      # engine-host-node: vitest suite (harness tests + the TS<->Rust wire-parity gate)
+      - name: Run engine-host-node tests (vitest)
         shell: bash
-        run: npm run test -w @quarto/engine-host-deno
+        run: npm run test -w @quarto/engine-host-node
 
-      # engine-host-deno: deno-native test (the one leg that requires Deno)
-      - name: Run engine-host-deno deno test
+      # engine-host-node: typecheck the sources and the `__type-tests__/` files
+      # (vitest only transforms; nothing else compiles the type tests).
+      - name: Typecheck engine-host-node
         shell: bash
-        run: deno test --allow-all ts-packages/quarto-engine-host-deno/src/deno-host.deno-test.ts
+        run: npm run typecheck -w @quarto/engine-host-node
 
-      # plan1a.6 Phase 2 (Deno dial-back) — seam #8: connectControl round-trip
-      # over a REAL loopback socket (Deno.listen({ port: 0 }) in-test); no mock
-      # Deno.Conn. CI-only tier (cannot be a vitest test — the module references
-      # Deno.*). `--sloppy-imports` lets deno's type-checker resolve
-      # @quarto/types' `.js` internal specifiers pulled in transitively via
-      # ./types.ts (same reason the wire-parity step below needs it).
-      - name: Run engine-host-deno control-transport deno test
-        shell: bash
-        run: deno test --allow-all --sloppy-imports ts-packages/quarto-engine-host-deno/src/control-transport.deno-test.ts
-
-      # T-Gate-parity: TS↔Rust wire-dual parity (Plan 2 Phase B gate). Reads the
-      # Rust-serialized fixture (crates/quarto-core/tests/fixtures/ts_wire_parity.json,
-      # produced by the regen-gated #[test] in ts_protocol.rs) and set-equates each
-      # instance's keys against a KEYS list pinned to the TS wire type via
-      # `satisfies`/`_Exhaustive`. `--sloppy-imports` lets deno's type-checker
-      # resolve @quarto/types' `.js` internal specifiers (so the compile guards
-      # are checked here, not just the runtime set-equality). @quarto/types is
-      # mapped in the repo-root deno.jsonc.
-      - name: Run engine-host-deno wire-parity deno test
-        shell: bash
-        run: deno test --allow-all --sloppy-imports ts-packages/quarto-engine-host-deno/src/wire-parity.deno-test.ts
-
-      # Bundle freshness gate: rebuild engine-host-deno.js from source and assert
+      # Bundle freshness gate: rebuild engine-host-node.mjs from source and assert
       # the committed bytes are unchanged.  Fails if someone edited TS but forgot
       # to run `npm run bundle`.  build-info.json is gitignored (volatile builtAt);
       # the diff targets only the bundle itself.
-      - name: Check engine-host-deno bundle freshness
+      - name: Check engine-host-node bundle freshness
         shell: bash
         run: |
-          npm run bundle -w @quarto/engine-host-deno
-          git diff --exit-code -- ts-packages/quarto-engine-host-deno/dist/engine-host-deno.js
+          npm run bundle -w @quarto/engine-host-node
+          git diff --exit-code -- ts-packages/quarto-engine-host-node/dist/engine-host-node.mjs
+
+      # ts-bundle: vitest suite (the rollup driver behind `q2 call build-ts-extension`)
+      - name: Run ts-bundle tests (vitest)
+        shell: bash
+        run: npm run test -w @quarto/ts-bundle
+
+      # Same freshness gate for the embedded ts-bundle driver: rollup and its
+      # plugins are pinned exactly, so the bytes depend only on the sources.
+      - name: Check ts-bundle driver freshness
+        shell: bash
+        run: |
+          npm run bundle -w @quarto/ts-bundle
+          git diff --exit-code -- ts-packages/quarto-ts-bundle/dist/ts-bundle.mjs
 
       # preview-renderer's integration tier imports wasm-quarto-hub-client
       # (aliased in vitest.integration.config.ts:53-55 to the committed
@@ -261,11 +277,40 @@ jobs:
         shell: bash
         run: npm run test:integration -w ts-packages/preview-renderer
 
+      # quarto-hub-mcp's parser tier (CAP-11): the qmd-structure tool tests
+      # need the wasm-qmd-parser nodejs pkg, which only a wasm32 toolchain
+      # can build. workspace-ts-suites is deliberately toolchain-free (the
+      # suite's global setup writes a marker and the tier skips there), so
+      # the tier runs here alongside the other WASM-needing suites. Beyond
+      # the qmd-* files, the tier includes: conformance.test.ts, whose
+      # parser-gated golden cases (e.g. get_outline) skip there but must
+      # execute somewhere; bundle.test.ts, which stages the pkg into
+      # dist-bundle at build time and so cannot run toolchain-free at all;
+      # and npm-pack.test.ts / mcpb-pack.test.ts (CAP-15), whose pack
+      # scripts rebuild that bundle.
+      #
+      # QUARTO_QMD_PARSER_REQUIRED=1: this step has the toolchain, so a
+      # parser build failure here means the parser does not compile. Without
+      # it the global setup writes its skip marker and the step goes green on
+      # skipped tests, which is how a pampa feature-gating break reached the
+      # v0.34.0 release (bd-yt3x1gwk).
+      - name: Install wasm-pack
+        uses: taiki-e/install-action@wasm-pack
+
+      - name: Run quarto-hub-mcp parser-tier tests
+        shell: bash
+        env:
+          QUARTO_QMD_PARSER_REQUIRED: "1"
+        run: |
+          npm run build --if-present -w ts-packages/quarto-sync-client -w ts-packages/quarto-automerge-schema
+          cd ts-packages/quarto-hub-mcp
+          npx vitest run src/qmd-ast.test.ts src/qmd-outline.test.ts src/qmd-sections.test.ts src/conformance.test.ts src/bundle.test.ts src/npm-pack.test.ts src/mcpb-pack.test.ts
+
   # ── Workspace TS suites (GH #250) ────────────────────────────────────────
   #
   # A separate job on purpose. These suites need only Node + npm ci + the
-  # ts-packages dists — no Rust, no WASM, no pandoc/tree-sitter/deno. Keeping
-  # them out of `test-suite` means a red hub-client test, a deno step or the
+  # ts-packages dists — no Rust, no WASM, no pandoc/tree-sitter. Keeping
+  # them out of `test-suite` means a red hub-client test or the
   # bundle-freshness gate cannot mask them, and they are not serialised behind
   # an uncached WASM build on both matrix legs. The one suite that does need
   # the WASM (preview-renderer's integration tier) lives in `test-suite`.
@@ -273,8 +318,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ fromJSON(inputs.runners || '["ubuntu-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
+    # Windows runs bash too, so the run: blocks below stay POSIX. Other runners
+    # keep GitHub's default shell (`bash -e {0}`) unchanged.
+    defaults:
+      run:
+        shell: ${{ contains(matrix.os, 'windows') && 'bash' || 'bash -e {0}' }}
 
     name: Workspace TS suites
     if: github.repository == 'quarto-dev/q2'
@@ -327,6 +377,10 @@ jobs:
         shell: bash
         run: npm test -w ts-packages/preview-runtime
 
+      - name: Run pdf-viewer unit tests
+        shell: bash
+        run: npm test -w ts-packages/pdf-viewer
+
       - name: Run pandoc-host unit tests
         shell: bash
         run: |
@@ -348,10 +402,19 @@ jobs:
         shell: bash
         run: |
           TYPST_PARITY_VERSION=$(node -p "require('./resources/typst-wasm.json').typst_version")
-          if [ "$RUNNER_OS" = "Linux" ]; then TRIPLE=x86_64-unknown-linux-musl; else TRIPLE=aarch64-apple-darwin; fi
-          curl -fsSL -o typst-parity.tar.xz "https://github.com/typst/typst/releases/download/v${TYPST_PARITY_VERSION}/typst-${TRIPLE}.tar.xz"
-          mkdir typst-parity && tar -xf typst-parity.tar.xz -C typst-parity --strip-components=1
-          echo "TYPST_PARITY_BIN=$PWD/typst-parity/typst" >> "$GITHUB_ENV"
+          mkdir typst-parity
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            curl -fsSL -o typst-parity.zip "https://github.com/typst/typst/releases/download/v${TYPST_PARITY_VERSION}/typst-x86_64-pc-windows-msvc.zip"
+            7z x typst-parity.zip -otypst-parity -y
+            # The zip nests the binary in a folder; flatten it.
+            mv typst-parity/typst-x86_64-pc-windows-msvc/typst.exe typst-parity/typst.exe
+            echo "TYPST_PARITY_BIN=$(cygpath -m "$PWD")/typst-parity/typst.exe" >> "$GITHUB_ENV"
+          else
+            if [ "$RUNNER_OS" = "Linux" ]; then TRIPLE=x86_64-unknown-linux-musl; else TRIPLE=aarch64-apple-darwin; fi
+            curl -fsSL -o typst-parity.tar.xz "https://github.com/typst/typst/releases/download/v${TYPST_PARITY_VERSION}/typst-${TRIPLE}.tar.xz"
+            tar -xf typst-parity.tar.xz -C typst-parity --strip-components=1
+            echo "TYPST_PARITY_BIN=$PWD/typst-parity/typst" >> "$GITHUB_ENV"
+          fi
           echo "TYPST_PARITY_REQUIRED=1" >> "$GITHUB_ENV"
 
       - name: Run typst-host unit tests (includes browser/native parity)
@@ -367,6 +430,10 @@ jobs:
       - name: Run quarto-automerge-schema tests
         shell: bash
         run: npm test -w ts-packages/quarto-automerge-schema
+
+      - name: Run annotated-qmd tests
+        shell: bash
+        run: npm test -w ts-packages/annotated-qmd
 
       - name: Run wasm-js-bridge tests
         shell: bash
@@ -389,8 +456,10 @@ jobs:
         run: npm test -w trace-viewer
 
       # These two resolve workspace siblings through dist/, so they need the
-      # "Build ts-packages workspaces" step above. hub-mcp is the heaviest
-      # suite in this job (~32s: bundle.test.ts runs esbuild in beforeAll).
+      # "Build ts-packages workspaces" step above. hub-mcp's parser tier
+      # (qmd-*, conformance's parser-gated cases, bundle.test.ts,
+      # npm-pack.test.ts, mcpb-pack.test.ts) skips on this toolchain-free
+      # leg and runs in the test-suite job instead.
       #
       # --retry=2: `src/doc-inventory.test.ts > getDocInventory > reports
       # index, text, and binary docs with states and heads` fails

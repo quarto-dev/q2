@@ -96,6 +96,17 @@ pub struct ThemeConfig {
     /// is dropped.
     pub title_block_layer: bool,
 
+    /// Include the dashboard Sass layer and bslib's component SCSS
+    /// (dashboard plan D4). `false` by default; set by the render
+    /// pipeline for `format: dashboard`, never from document metadata.
+    pub dashboard_layer: bool,
+
+    /// Include the listing Sass layer (`quarto-listing.scss`). `true` by
+    /// default; the render pipeline clears it for a dashboard outside a
+    /// website, as Q1 compiles the listing bundle only into website pages
+    /// (its `$card-cap-bg` default would otherwise darken every card).
+    pub listing_layer: bool,
+
     /// Unresolved reference to a `_brand.yml` (path or inline block),
     /// or `None` if no brand was configured.
     ///
@@ -238,6 +249,8 @@ impl ThemeConfig {
             minified,
             suppress_bootstrap: false,
             title_block_layer: true,
+            dashboard_layer: false,
+            listing_layer: true,
             brand_ref: None,
             dark: None,
             highlight_style: None,
@@ -256,6 +269,8 @@ impl ThemeConfig {
             minified: true,
             suppress_bootstrap: false,
             title_block_layer: true,
+            dashboard_layer: false,
+            listing_layer: true,
             brand_ref: None,
             dark: None,
             highlight_style: None,
@@ -452,6 +467,8 @@ impl ThemeConfig {
                 minified: true,
                 suppress_bootstrap: true,
                 title_block_layer: true,
+                dashboard_layer: false,
+                listing_layer: true,
                 brand_ref: None,
                 dark: None,
                 highlight_style: None,
@@ -469,6 +486,8 @@ impl ThemeConfig {
             minified: true,
             suppress_bootstrap: false,
             title_block_layer: true,
+            dashboard_layer: false,
+            listing_layer: true,
             brand_ref: None,
             dark: None,
             highlight_style: None,
@@ -491,18 +510,19 @@ impl ThemeConfig {
     /// link emission, and the toggle exactly like a `theme:`-declared
     /// pair (bd-unified-brand-split-ep49amad, GH #580).
     ///
-    /// `base_dir` is the directory relative paths in [`BrandRef::Path`]
+    /// `resolve_path` turns a [`BrandRef::Path`] into the file to read
+    /// ([`BrandPathResolver`]); historically a base directory relative paths in [`BrandRef::Path`]
     /// are resolved against (typically the project root). The
     /// `runtime` provides cross-platform file access — native
     /// `std::fs` on the CLI, the VFS on WASM.
     pub fn resolve_variants(
         mut self,
         runtime: &dyn SystemRuntime,
-        base_dir: &Path,
+        resolve_path: &BrandPathResolver<'_>,
     ) -> Result<ResolvedVariants, SassError> {
         let light_split = match &self.brand_ref {
             None => None,
-            Some(brand_ref) => Some(load_split_brand(brand_ref, runtime, base_dir)?),
+            Some(brand_ref) => Some(load_split_brand(brand_ref, runtime, resolve_path)?),
         };
 
         // Content-driven dark-mode enablement: synthesize the dark
@@ -547,7 +567,7 @@ impl ThemeConfig {
                 // Two-file form: the dark variant's own file
                 // contributes its dark half (for a plain single-mode
                 // file the halves are identical).
-                let (split, file) = load_split_brand(dark_ref, runtime, base_dir)?;
+                let (split, file) = load_split_brand(dark_ref, runtime, resolve_path)?;
                 Some(resolved_brand(split.dark, file))
             }
         };
@@ -575,6 +595,8 @@ impl ThemeConfig {
             minified: self.minified,
             suppress_bootstrap: d.suppress_bootstrap,
             title_block_layer: self.title_block_layer,
+            dashboard_layer: self.dashboard_layer,
+            listing_layer: self.listing_layer,
             brand_ref: d.brand_ref.clone(),
             dark: None,
             highlight_style: d.highlight_style.clone(),
@@ -612,7 +634,7 @@ impl ThemeConfig {
 /// rules (path form, inline block, light/dark pair) are stated once.
 /// Returns `Ok(None)` when no brand is configured.
 ///
-/// `base_dir` resolves a relative `brand:` path — typically the project
+/// `resolve_path` resolves a relative `brand:` path ([`BrandPathResolver`]) — historically the project
 /// root.
 ///
 /// Consumers differ in *which* config they ask about, and the difference
@@ -622,7 +644,7 @@ impl ThemeConfig {
 pub fn resolve_brand(
     config: &ConfigValue,
     runtime: &dyn SystemRuntime,
-    base_dir: &Path,
+    resolve_path: &BrandPathResolver<'_>,
 ) -> Result<Option<ResolvedBrand>, SassError> {
     // Single-variant consumers (reveal, favicon fallback) use the
     // LIGHT half; per-variant selection is the HTML dual-compile
@@ -631,7 +653,7 @@ pub fn resolve_brand(
     let Some(brand_ref) = extract_brand_refs(config.get("brand"))?.light else {
         return Ok(None);
     };
-    let (split, file) = load_split_brand(&brand_ref, runtime, base_dir)?;
+    let (split, file) = load_split_brand(&brand_ref, runtime, resolve_path)?;
     Ok(Some(resolved_brand(split.light, file)))
 }
 
@@ -653,31 +675,92 @@ pub fn resolve_brand(
 /// (an all-plain brand's halves are simply equal), so the dark half is
 /// returned whenever the light half is.
 ///
-/// `base_dir` resolves a relative `brand:` path, as in [`resolve_brand`].
+/// `resolve_path` resolves a relative `brand:` path, as in [`resolve_brand`].
 pub fn resolve_brand_variants(
     config: &ConfigValue,
     runtime: &dyn SystemRuntime,
-    base_dir: &Path,
+    resolve_path: &BrandPathResolver<'_>,
 ) -> Result<(Option<ResolvedBrand>, Option<ResolvedBrand>), SassError> {
+    Ok(match resolve_both_halves(config, runtime, resolve_path)? {
+        Some(halves) => (Some(halves.light), Some(halves.dark)),
+        None => (None, None),
+    })
+}
+
+/// A brand resolved for consumers that report *which modes the brand
+/// defines* — code cells reading `format.render.brand` through
+/// `QUARTO_EXECUTE_INFO` (bd-8fmuyh4d).
+#[derive(Debug, Clone)]
+pub struct BrandModes {
+    /// The light half.
+    pub light: ResolvedBrand,
+    /// The dark half, present only when the brand defines dark values:
+    /// a `{light:, dark:}` pair with a `dark:` side, or the two-file
+    /// `brand: {light:, dark:}` form.
+    pub dark: Option<ResolvedBrand>,
+}
+
+/// Resolve the `brand:` key into the modes the brand defines.
+///
+/// Like [`resolve_brand_variants`], but the dark half is returned only when
+/// the brand defines dark values. This differs from Quarto 1 in one way:
+/// Quarto 1 also reports a dark half when the document's own metadata turns
+/// dark mode on for a brand with no dark values. That half equals the light
+/// half, so leaving it out loses no information.
+///
+/// `resolve_path` resolves a relative `brand:` path, as in [`resolve_brand`].
+pub fn resolve_brand_modes(
+    config: &ConfigValue,
+    runtime: &dyn SystemRuntime,
+    resolve_path: &BrandPathResolver<'_>,
+) -> Result<Option<BrandModes>, SassError> {
+    Ok(
+        resolve_both_halves(config, runtime, resolve_path)?.map(|halves| BrandModes {
+            light: halves.light,
+            dark: halves.defines_dark.then_some(halves.dark),
+        }),
+    )
+}
+
+/// Both halves of a configured brand, and whether the brand defines dark
+/// values (shared by [`resolve_brand_variants`] and [`resolve_brand_modes`]).
+struct BrandHalves {
+    light: ResolvedBrand,
+    dark: ResolvedBrand,
+    defines_dark: bool,
+}
+
+fn resolve_both_halves(
+    config: &ConfigValue,
+    runtime: &dyn SystemRuntime,
+    resolve_path: &BrandPathResolver<'_>,
+) -> Result<Option<BrandHalves>, SassError> {
     let brand_refs = extract_brand_refs(config.get("brand"))?;
     let Some(light_ref) = brand_refs.light else {
-        return Ok((None, None));
+        return Ok(None);
     };
-    let (light_split, light_file) = load_split_brand(&light_ref, runtime, base_dir)?;
+    let (light_split, light_file) = load_split_brand(&light_ref, runtime, resolve_path)?;
     let light = resolved_brand(light_split.light.clone(), light_file.clone());
 
     // Two-file form (`brand: {light:, dark:}`) names its own dark
     // file; the single-file form (or a `dark:`-less two-file form)
     // falls back to the light file's own dark half.
     let dark_ref = brand_refs.dark.unwrap_or_else(|| light_ref.clone());
-    let dark = if dark_ref == light_ref {
-        resolved_brand(light_split.dark, light_file)
+    let (dark, defines_dark) = if dark_ref == light_ref {
+        (
+            resolved_brand(light_split.dark, light_file),
+            light_split.enables_dark_mode,
+        )
     } else {
-        let (dark_split, dark_file) = load_split_brand(&dark_ref, runtime, base_dir)?;
-        resolved_brand(dark_split.dark, dark_file)
+        let (dark_split, dark_file) = load_split_brand(&dark_ref, runtime, resolve_path)?;
+        (resolved_brand(dark_split.dark, dark_file), true)
     };
 
-    Ok((Some(light), Some(dark)))
+    Ok(Some(BrandHalves {
+        light,
+        dark,
+        defines_dark,
+    }))
 }
 
 /// A [`ResolvedBrand`] for a half of a split brand: anchored at its
@@ -696,18 +779,36 @@ fn resolved_brand(brand: quarto_brand::Brand, file: Option<PathBuf>) -> Resolved
 /// be plain strings or `{light:, dark:}` pairs — which is immediately
 /// split into single-mode halves. This is the only place a brand is
 /// deserialized; every consumer works with a half of the split.
+/// How a `brand:` path string becomes the file to read.
+///
+/// `quarto-sass` sees the `brand:` value after the metadata merge and
+/// does not know which file declared it, so the caller supplies the
+/// resolution: `quarto-core` resolves against the declaring file through
+/// its config-path resolver (`quarto_core::config_paths`), and
+/// [`brand_base_dir`] is the plain "join onto one directory" form for
+/// callers that have no provenance (tests, project-level reads).
+pub type BrandPathResolver<'a> = dyn Fn(&Path) -> PathBuf + 'a;
+
+/// A [`BrandPathResolver`] that joins relative paths onto `dir` and keeps
+/// absolute paths as written.
+pub fn brand_base_dir(dir: &Path) -> impl Fn(&Path) -> PathBuf + '_ {
+    move |path: &Path| {
+        if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            dir.join(path)
+        }
+    }
+}
+
 fn load_split_brand(
     brand_ref: &BrandRef,
     runtime: &dyn SystemRuntime,
-    base_dir: &Path,
+    resolve_path: &BrandPathResolver<'_>,
 ) -> Result<(quarto_brand::SplitBrand, Option<PathBuf>), SassError> {
     match brand_ref {
         BrandRef::Path(rel_path) => {
-            let full_path = if rel_path.is_absolute() {
-                rel_path.clone()
-            } else {
-                base_dir.join(rel_path)
-            };
+            let full_path = resolve_path(rel_path);
             let bytes = runtime.file_read(&full_path).map_err(|e| {
                 SassError::Io(std::io::Error::other(format!(
                     "reading brand file {}: {e}",
@@ -1075,9 +1176,11 @@ fn builtin_darkness(themes: &[ThemeSpec], fallback: bool) -> bool {
     if saw_builtin { any_dark } else { fallback }
 }
 
-/// Parse the `highlight-style:` key (scalar or `{light:, dark:}` map)
-/// into per-variant [`HighlightStyle`] entries on `result`
-/// (bd-0pic6 phase B).
+/// Parse the `syntax-highlighting:` key — or its deprecated alias
+/// `highlight-style:`, consulted only when the former is absent, as in
+/// the Typst filter's `declared_style` (GH #1035) — (scalar or
+/// `{light:, dark:}` map) into per-variant [`HighlightStyle`] entries
+/// on `result` (bd-0pic6 phase B).
 ///
 /// Adaptive-name resolution: with a theme pair, each half's ROLE
 /// decides (the quarto-web shape darkens a cosmo base via custom
@@ -1085,7 +1188,10 @@ fn builtin_darkness(themes: &[ThemeSpec], fallback: bool) -> bool {
 /// config the built-in themes decide (`theme: darkly` + `a11y` →
 /// `a11y-dark`).
 fn parse_highlight_style(config: &ConfigValue, result: &mut ThemeConfig) -> Result<(), SassError> {
-    let Some(value) = config.get("highlight-style") else {
+    let Some((key, value)) = ["syntax-highlighting", "highlight-style"]
+        .into_iter()
+        .find_map(|key| config.get(key).map(|value| (key, value)))
+    else {
         return Ok(());
     };
     if value.is_null() {
@@ -1103,7 +1209,7 @@ fn parse_highlight_style(config: &ConfigValue, result: &mut ThemeConfig) -> Resu
         if let Some(light_value) = pair.light {
             let Some(name) = config_value_as_text(light_value) else {
                 return Err(SassError::InvalidThemeConfig {
-                    message: "`highlight-style:` entries must be strings".to_string(),
+                    message: format!("`{key}:` entries must be strings"),
                     location: Some(light_value.source_info.clone()),
                 });
             };
@@ -1115,7 +1221,7 @@ fn parse_highlight_style(config: &ConfigValue, result: &mut ThemeConfig) -> Resu
         if let Some((dark_value, _key_source)) = pair.dark {
             let Some(name) = config_value_as_text(dark_value) else {
                 return Err(SassError::InvalidThemeConfig {
-                    message: "`highlight-style:` entries must be strings".to_string(),
+                    message: format!("`{key}:` entries must be strings"),
                     location: Some(dark_value.source_info.clone()),
                 });
             };
@@ -1139,9 +1245,10 @@ fn parse_highlight_style(config: &ConfigValue, result: &mut ThemeConfig) -> Resu
 
     let Some(name) = config_value_as_text(value) else {
         return Err(SassError::InvalidThemeConfig {
-            message: "`highlight-style:` must be a string or a map with only \
-                      `light:`/`dark:` keys"
-                .to_string(),
+            message: format!(
+                "`{key}:` must be a string or a map with only \
+                 `light:`/`dark:` keys"
+            ),
             location: Some(value.source_info.clone()),
         });
     };
@@ -1199,6 +1306,63 @@ fn light_dark_pair(value: &ConfigValue) -> Option<LightDarkPair<'_>> {
     })
 }
 
+/// Quarto 1 theme names that contribute no Bootswatch layer and are
+/// skipped by [`extract_theme_specs`] (GH #1036):
+///
+/// - `default` — plain Bootstrap, exactly what an absent `theme:`
+///   compiles.
+/// - `pandoc` — in Quarto 1, a Pandoc-style page without Bootstrap.
+///   Quarto 2 does not implement that page yet (it needs a different
+///   HTML pipeline), so the entry is ignored and the page gets plain
+///   Bootstrap; [`ignored_pandoc_themes`] reports the entries so
+///   quarto-core can warn (Q-14-12).
+fn is_layerless_theme_name(s: &str) -> bool {
+    s.eq_ignore_ascii_case("default") || is_pandoc_theme_name(s)
+}
+
+fn is_pandoc_theme_name(s: &str) -> bool {
+    s.eq_ignore_ascii_case("pandoc")
+}
+
+/// Locations of every `pandoc` entry in the format-flattened `theme:`
+/// value: the scalar, array items, and either half of a
+/// `light:`/`dark:` pair. Those entries are ignored when the theme is
+/// compiled (see [`is_layerless_theme_name`]); quarto-sass only
+/// reports them, and `CompileThemeCssStage` turns each one into a
+/// Q-14-12 warning (the same split as Q-14-5).
+pub fn ignored_pandoc_themes(config: &ConfigValue) -> Vec<SourceInfo> {
+    fn collect(value: &ConfigValue, out: &mut Vec<SourceInfo>) {
+        if let Some(s) = config_value_as_text(value) {
+            if is_pandoc_theme_name(&s) {
+                out.push(value.source_info.clone());
+            }
+        } else if let Some(items) = value.as_array() {
+            for item in items {
+                if config_value_as_text(item).is_some_and(|s| is_pandoc_theme_name(&s)) {
+                    out.push(item.source_info.clone());
+                }
+            }
+        }
+    }
+
+    let mut out = Vec::new();
+    let Some(value) = config.get("theme") else {
+        return out;
+    };
+    match light_dark_pair(value) {
+        Some(pair) => {
+            if let Some(light) = pair.light {
+                collect(light, &mut out);
+            }
+            if let Some((dark, _)) = pair.dark {
+                collect(dark, &mut out);
+            }
+        }
+        None => collect(value, &mut out),
+    }
+    out
+}
+
 /// Extract theme specifications from a ConfigValue.
 ///
 /// Handles both string and array formats. Theme values from document
@@ -1208,6 +1372,9 @@ fn light_dark_pair(value: &ConfigValue) -> Option<LightDarkPair<'_>> {
 fn extract_theme_specs(value: &ConfigValue) -> Result<Vec<(ThemeSpec, SourceInfo)>, SassError> {
     // Handle string value (single theme) — covers both Scalar and PandocInlines
     if let Some(s) = config_value_as_text(value) {
+        if is_layerless_theme_name(&s) {
+            return Ok(Vec::new());
+        }
         let spec = ThemeSpec::parse(&s).map_err(|e| e.with_location(value.source_info.clone()))?;
         return Ok(vec![(spec, value.source_info.clone())]);
     }
@@ -1217,6 +1384,9 @@ fn extract_theme_specs(value: &ConfigValue) -> Result<Vec<(ThemeSpec, SourceInfo
         let mut specs = Vec::with_capacity(items.len());
         for item in items {
             if let Some(s) = config_value_as_text(item) {
+                if is_layerless_theme_name(&s) {
+                    continue;
+                }
                 specs.push((
                     ThemeSpec::parse(&s).map_err(|e| e.with_location(item.source_info.clone()))?,
                     item.source_info.clone(),
@@ -1809,7 +1979,7 @@ mod tests {
         let theme_source = SourceInfo::original(quarto_source_map::FileId(7), 500, 510);
 
         let theme_value = ConfigValue {
-            value: ConfigValueKind::scalar(Yaml::String("default".to_string())),
+            value: ConfigValueKind::scalar(Yaml::String("nosuchtheme".to_string())),
             source_info: theme_source.clone(),
             merge_op: quarto_pandoc_types::MergeOp::Concat,
         };
@@ -1826,7 +1996,7 @@ mod tests {
 
         match ThemeConfig::from_config_value(&config) {
             Err(SassError::UnknownTheme { name, location }) => {
-                assert_eq!(name, "default");
+                assert_eq!(name, "nosuchtheme");
                 assert_eq!(
                     location.as_ref(),
                     Some(&theme_source),
@@ -1880,6 +2050,84 @@ mod tests {
             }
             other => panic!("expected UnknownTheme error, got: {:?}", other),
         }
+    }
+
+    // === Quarto 1's `default` / `pandoc` theme names (GH #1036) ===
+
+    #[test]
+    fn test_default_and_pandoc_themes_contribute_no_layer() {
+        // `default` is plain Bootstrap; `pandoc` is ignored (with a
+        // Q-14-12 warning from quarto-core). Either way the compile
+        // sees no theme layer and Bootstrap stays on.
+        for name in ["default", "Default", "pandoc", "PANDOC"] {
+            let config = ThemeConfig::from_config_value(&flattened_config_with_theme_string(name))
+                .unwrap_or_else(|e| panic!("theme: {name} should parse, got {e:?}"));
+            assert!(config.themes.is_empty(), "theme: {name}");
+            assert!(config.theme_locations.is_empty(), "theme: {name}");
+            assert!(!config.suppress_bootstrap, "theme: {name}");
+        }
+    }
+
+    #[test]
+    fn test_default_and_pandoc_skipped_in_arrays_and_pairs() {
+        let config = ThemeConfig::from_config_value(&config_with_theme_value(array_value(&[
+            "default",
+            "custom.scss",
+            "pandoc",
+        ])))
+        .unwrap();
+        assert_eq!(
+            config.themes,
+            vec![ThemeSpec::Custom(PathBuf::from("custom.scss"))]
+        );
+        assert_eq!(config.theme_locations.len(), 1);
+
+        let config = ThemeConfig::from_config_value(&config_with_theme_value(map_value(vec![
+            map_entry("light", scalar_value("default")),
+            map_entry("dark", scalar_value("darkly")),
+        ])))
+        .unwrap();
+        assert!(config.themes.is_empty());
+        let dark = config.dark.expect("dark variant");
+        assert_eq!(
+            dark.themes,
+            vec![ThemeSpec::BuiltIn(crate::themes::BuiltInTheme::Darkly)]
+        );
+    }
+
+    #[test]
+    fn test_ignored_pandoc_themes_reports_each_entry() {
+        let loc = |n| SourceInfo::original(quarto_source_map::FileId(3), n, n + 6);
+        let at = |s: &str, n| ConfigValue {
+            source_info: loc(n),
+            ..scalar_value(s)
+        };
+
+        assert_eq!(
+            ignored_pandoc_themes(&config_with_theme_value(at("pandoc", 10))),
+            vec![loc(10)]
+        );
+        let array = ConfigValue {
+            value: ConfigValueKind::Array(vec![at("cosmo", 20), at("pandoc", 30)]),
+            ..scalar_value("")
+        };
+        assert_eq!(
+            ignored_pandoc_themes(&config_with_theme_value(array)),
+            vec![loc(30)]
+        );
+        let pair = map_value(vec![
+            map_entry("light", at("pandoc", 40)),
+            map_entry("dark", at("Pandoc", 50)),
+        ]);
+        assert_eq!(
+            ignored_pandoc_themes(&config_with_theme_value(pair)),
+            vec![loc(40), loc(50)]
+        );
+
+        assert!(
+            ignored_pandoc_themes(&config_with_theme_value(scalar_value("default"))).is_empty()
+        );
+        assert!(ignored_pandoc_themes(&empty_config()).is_empty());
     }
 
     // === Light/dark theme map tests (bd-0pic6 epic, phase A1) ===
@@ -2358,6 +2606,82 @@ mod tests {
     }
 
     #[test]
+    fn test_syntax_highlighting_key_is_read() {
+        // GH #1035: `syntax-highlighting:` is Quarto 1's current name
+        // (`highlight-style:` is the deprecated alias); both the scalar
+        // and the map form must reach the palette.
+        let cfg = ThemeConfig::from_config_value(&map_value(vec![
+            map_entry("theme", scalar_value("cosmo")),
+            map_entry("syntax-highlighting", scalar_value("github")),
+        ]))
+        .unwrap();
+        assert_eq!(
+            cfg.highlight_style.as_ref().map(|h| h.name.as_str()),
+            Some("github-light")
+        );
+
+        let cfg = ThemeConfig::from_config_value(&map_value(vec![
+            map_entry(
+                "theme",
+                map_value(vec![
+                    map_entry("light", scalar_value("cosmo")),
+                    map_entry("dark", scalar_value("darkly")),
+                ]),
+            ),
+            map_entry(
+                "syntax-highlighting",
+                map_value(vec![
+                    map_entry("light", scalar_value("github")),
+                    map_entry("dark", scalar_value("arrow")),
+                ]),
+            ),
+        ]))
+        .unwrap();
+        assert_eq!(
+            cfg.highlight_style.as_ref().map(|h| h.name.as_str()),
+            Some("github-light")
+        );
+        assert_eq!(
+            cfg.dark
+                .as_ref()
+                .and_then(|d| d.highlight_style.as_ref())
+                .map(|h| h.name.as_str()),
+            Some("arrow-dark")
+        );
+    }
+
+    #[test]
+    fn test_syntax_highlighting_wins_over_highlight_style() {
+        // Same precedence as the Typst filter (`declared_style`).
+        let cfg = ThemeConfig::from_config_value(&map_value(vec![
+            map_entry("theme", scalar_value("cosmo")),
+            map_entry("highlight-style", scalar_value("tango")),
+            map_entry("syntax-highlighting", scalar_value("github")),
+        ]))
+        .unwrap();
+        assert_eq!(
+            cfg.highlight_style.as_ref().map(|h| h.name.as_str()),
+            Some("github-light")
+        );
+    }
+
+    #[test]
+    fn test_syntax_highlighting_invalid_value_names_its_key() {
+        let err = ThemeConfig::from_config_value(&map_value(vec![
+            map_entry("theme", scalar_value("cosmo")),
+            map_entry(
+                "syntax-highlighting",
+                map_value(vec![map_entry("other", scalar_value("x"))]),
+            ),
+        ]))
+        .unwrap_err();
+        let SassError::InvalidThemeConfig { message, .. } = err else {
+            panic!("expected InvalidThemeConfig, got {err:?}");
+        };
+        assert!(message.contains("`syntax-highlighting:`"), "{message}");
+    }
+
+    #[test]
     fn test_highlight_style_single_dark_builtin_resolves_dark() {
         // No theme pair: the adaptive palette follows the built-in
         // theme's darkness (theme: darkly → a11y-dark), Q1's
@@ -2597,7 +2921,7 @@ mod tests {
             ThemeConfig::from_config_value(&config_with_theme_value(theme_value)).unwrap();
         let runtime = quarto_system_runtime::NativeRuntime::new();
         let resolved = theme_config
-            .resolve_variants(&runtime, Path::new("."))
+            .resolve_variants(&runtime, &brand_base_dir(Path::new(".")))
             .expect("resolve without brand does no I/O");
         let dark = resolved
             .config

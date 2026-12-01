@@ -365,8 +365,8 @@
   },
   "Q-2-29": {
     "subsystem": "markdown",
-    "title": "Indented Footnote Content Not Supported",
-    "message_template": "Quarto markdown does not support indented footnote content. Use the div syntax instead: `::: ^ref ... :::`",
+    "title": "Footnote Definition Has No Content On Its Line",
+    "message_template": "A footnote definition's text must start on the same line as its label, as in `[^ref]: Text.`. For multi-paragraph footnotes, use the div syntax instead: `::: ^ref ... :::`",
     "docs_url": "https://quarto.org/docs/errors/markdown/Q-2-29",
     "since_version": "99.9.9"
   },
@@ -394,7 +394,7 @@
   "Q-2-33": {
     "subsystem": "markdown",
     "title": "Spaces in Link Targets",
-    "message_template": "Link targets cannot contain spaces. Replace spaces with %20.",
+    "message_template": "Link targets cannot contain spaces. Replace spaces with %20, or wrap the target in angle brackets: [text](<my file.png>).",
     "docs_url": "https://quarto.org/docs/errors/markdown/Q-2-33",
     "since_version": "99.9.9"
   },
@@ -937,6 +937,13 @@
     "docs_url": "https://quarto.org/docs/errors/lua/Q-11-7",
     "since_version": "99.9.9"
   },
+  "Q-11-8": {
+    "subsystem": "lua",
+    "title": "HTML Dependency Stylesheet Reference Not Copied",
+    "message_template": "A stylesheet of an HTML dependency refers to a local file that Quarto could not copy next to it, because the file does not exist or lies outside the dependency's folder. The browser will not find it.",
+    "docs_url": "https://quarto.org/docs/errors/lua/Q-11-8",
+    "since_version": "99.9.9"
+  },
   "Q-12-1": {
     "subsystem": "listing",
     "title": "Custom Listing Template Not Yet Supported",
@@ -1224,6 +1231,13 @@
     "docs_url": "https://quarto.org/docs/errors/theme/Q-14-11",
     "since_version": "99.9.9"
   },
+  "Q-14-12": {
+    "subsystem": "theme",
+    "title": "`theme: pandoc` is not supported",
+    "message_template": "Quarto 1's `pandoc` theme renders a Pandoc-style page without Bootstrap. Quarto 2 does not implement it yet: the entry is ignored and the page uses the default Bootstrap theme. Use `theme: none` to drop Bootstrap entirely, or `theme: default` for plain Bootstrap.",
+    "docs_url": "https://quarto.org/docs/errors/theme/Q-14-12",
+    "since_version": "99.9.9"
+  },
   "Q-15-1": {
     "subsystem": "crossref",
     "title": "Duplicate Crossref Identifier",
@@ -1371,6 +1385,13 @@
     "docs_url": "https://quarto.org/docs/errors/extension/Q-16-12",
     "since_version": "99.9.9"
   },
+  "Q-16-13": {
+    "subsystem": "extension",
+    "title": "Extension Is Now Built In",
+    "message_template": "A `filters` entry names an extension whose feature is now part of Quarto (for example `quarto-ext/lightbox`). The entry is ignored so the extension does not run on top of the built-in feature; remove it and the installed extension.",
+    "docs_url": "https://quarto.org/docs/errors/extension/Q-16-13",
+    "since_version": "99.9.9"
+  },
   "Q-16-2": {
     "subsystem": "extension",
     "title": "Shortcode Script Load Failure",
@@ -1506,8 +1527,8 @@
   },
   "Q-20-8": {
     "subsystem": "pandoc",
-    "title": "Multiple Formats Declared, Only One Rendered",
-    "message_template": "The document's `format:` declares more than one output format, but Quarto renders only one format per invocation. This message names which format was rendered and which were skipped; the skipped formats were not produced.",
+    "title": "Multiple Formats in One Render Not Yet Supported",
+    "message_template": "A `format:` declares more than one output format, and rendering several formats in one invocation is not yet supported. This message names which format was rendered and which were skipped; the skipped formats were not produced. Render each format on its own with `--to <format>` or `-M format:<format>`.",
     "docs_url": "https://quarto.org/docs/errors/pandoc/Q-20-8",
     "since_version": "99.9.9"
   },
@@ -1549,7 +1570,7 @@
   "Q-2-47": {
     "subsystem": "markdown",
     "title": "Cell option ignored on a diagram cell",
-    "message_template": "A diagram cell has no execution engine to pass unrecognized options to, so this option has no effect. Diagram cells accept `label`, `fig-cap`, `fig-scap`, and `fig-alt`.",
+    "message_template": "A diagram cell has no execution engine to pass unrecognized options to, so this option has no effect. Diagram cells accept `label`, `fig-cap`, `fig-scap`, `fig-alt`, and `fig-align`; Graphviz cells also accept `graph-layout`.",
     "docs_url": "https://quarto.org/docs/errors/markdown/Q-2-47",
     "since_version": "99.9.9"
   },
@@ -1577,7 +1598,7 @@
   "Q-5-25": {
     "subsystem": "project",
     "title": "Alias Paths Differ Only by Case",
-    "message_template": "Two paths differ only in capitalization, which macOS and Windows treat as the same file. Checked on every platform so a Linux build cannot ship a site that breaks when served elsewhere.",
+    "message_template": "Two paths differ only in capitalization, which macOS and Windows treat as the same file. Checked on every platform so a Linux build cannot ship a site that breaks when served elsewhere, unless `website.case-sensitive-paths: true` declares the host keeps them apart.",
     "docs_url": "https://quarto.org/docs/errors/project/Q-5-25",
     "since_version": "99.9.9"
   },
@@ -1642,6 +1663,48 @@
     "title": "Key-value Pair Before Identifier in Attribute",
     "message_template": "This identifier appears after a key-value pair.",
     "docs_url": "https://quarto.org/docs/errors/markdown/Q-2-56",
+    "since_version": "99.9.9"
+  },
+  "Q-2-57": {
+    "subsystem": "markdown",
+    "title": "Invalid `fig-align` value on a diagram cell",
+    "message_template": "A diagram cell's `fig-align` must be `left`, `center`, `right`, or `default`; any other value is ignored.",
+    "docs_url": "https://quarto.org/docs/errors/markdown/Q-2-57",
+    "since_version": "99.9.9"
+  },
+  "Q-2-58": {
+    "subsystem": "markdown",
+    "title": "Quarto 1 diagram cell is not run",
+    "message_template": "Quarto 2 does not run `{mermaid}` or `{dot}` cells, so the block renders as a code block, not a diagram. Drop the braces and write a plain `mermaid` or `dot` fence.",
+    "docs_url": "https://quarto.org/docs/errors/markdown/Q-2-58",
+    "since_version": "99.9.9"
+  },
+  "Q-2-59": {
+    "subsystem": "markdown",
+    "title": "Indented code blocks are not supported",
+    "message_template": "Quarto Markdown does not support 4-space indented code blocks. Use a fenced code block (```) instead, or remove the leading indentation.",
+    "docs_url": "https://quarto.org/docs/errors/markdown/Q-2-59",
+    "since_version": "99.9.9"
+  },
+  "Q-2-60": {
+    "subsystem": "markdown",
+    "title": "Text after angle-bracket link destination",
+    "message_template": "An angle-bracket link destination `<...>` must be followed by `)` or a quoted title.",
+    "docs_url": "https://quarto.org/docs/errors/markdown/Q-2-60",
+    "since_version": "99.9.9"
+  },
+  "Q-2-61": {
+    "subsystem": "markdown",
+    "title": "List-table cell span is not empty",
+    "message_template": "A list-table cell starts with a span that has content and a `colspan` or `rowspan` attribute. Only an empty span at the start of a cell, like `[]{colspan=2} text`, sets the cell's span.",
+    "docs_url": "https://quarto.org/docs/errors/markdown/Q-2-61",
+    "since_version": "99.9.9"
+  },
+  "Q-2-62": {
+    "subsystem": "markdown",
+    "title": "Unquoted attribute value containing a comma",
+    "message_template": "Attribute values containing `,` must be quoted. Write `widths=\"1,3\"` rather than `widths=1,3`.",
+    "docs_url": "https://quarto.org/docs/errors/markdown/Q-2-62",
     "since_version": "99.9.9"
   },
   "Q-5-27": {
@@ -1721,6 +1784,181 @@
     "docs_url": "https://quarto.org/docs/errors/project/Q-5-37",
     "since_version": "99.9.9"
   },
+  "Q-5-38": {
+    "subsystem": "project",
+    "title": "Unknown website.search Option",
+    "message_template": "`website.search` has an option Quarto does not recognize. The option is ignored.",
+    "docs_url": "https://quarto.org/docs/errors/project/Q-5-38",
+    "since_version": "99.9.9"
+  },
+  "Q-5-39": {
+    "subsystem": "project",
+    "title": "Invalid website.search Value",
+    "message_template": "A `website.search` option has a value of the wrong type or outside its allowed values. The default is used instead.",
+    "docs_url": "https://quarto.org/docs/errors/project/Q-5-39",
+    "since_version": "99.9.9"
+  },
+  "Q-5-40": {
+    "subsystem": "project",
+    "title": "Algolia Search Is Misconfigured",
+    "message_template": "`website.search.algolia` needs `application-id`, `search-only-api-key`, and `index-name`. The Algolia settings are ignored and the built-in search index is used instead.",
+    "docs_url": "https://quarto.org/docs/errors/project/Q-5-40",
+    "since_version": "99.9.9"
+  },
+  "Q-5-41": {
+    "subsystem": "project",
+    "title": "Page Is Not a Chapter of the Book",
+    "message_template": "A page in a book project that is not in the book's chapter list was rendered on its own: it has its own numbering, and it cannot link to the book's chapters. Add the file to `book.chapters` to include it in the book.",
+    "docs_url": "https://quarto.org/docs/errors/project/Q-5-41",
+    "since_version": "99.9.9"
+  },
+  "Q-5-42": {
+    "subsystem": "project",
+    "title": "Book Scope Does Not Apply to This Format",
+    "message_template": "`book-scope: book` was requested for this render, but the format has no whole-book output (`html`, `docx`, `pptx`), so each page is rendered on its own. A whole-book output exists for `typst`, `pdf` and `epub`.",
+    "docs_url": "https://quarto.org/docs/errors/project/Q-5-42",
+    "since_version": "99.9.9"
+  },
+  "Q-5-43": {
+    "subsystem": "project",
+    "title": "Invalid book-scope Value",
+    "message_template": "`book-scope` takes `book` or `chapter`. Any other value, including `none` (which only describes the output of a render that is not in book mode) and a non-string value, was ignored and the next lower layer applies.",
+    "docs_url": "https://quarto.org/docs/errors/project/Q-5-43",
+    "since_version": "99.9.9"
+  },
+  "Q-5-44": {
+    "subsystem": "project",
+    "title": "book-scope Is Not a Format Option",
+    "message_template": "`book-scope` under `format.<name>:` was ignored. Set it at the top level: which format a render uses depends on the scope, so the scope cannot depend on the format.",
+    "docs_url": "https://quarto.org/docs/errors/project/Q-5-44",
+    "since_version": "99.9.9"
+  },
+  "Q-5-45": {
+    "subsystem": "project",
+    "title": "book-scope chapter Ignored for a Whole-Book Render",
+    "message_template": "`book-scope: chapter` in the project, a `_metadata.yml` or a document describes how to render one chapter, so it was ignored in a render of the whole book.",
+    "docs_url": "https://quarto.org/docs/errors/project/Q-5-45",
+    "since_version": "99.9.9"
+  },
+  "Q-5-46": {
+    "subsystem": "project",
+    "title": "book-scope Only Applies to Books",
+    "message_template": "`book-scope` has no effect in a project that is not a book.",
+    "docs_url": "https://quarto.org/docs/errors/project/Q-5-46",
+    "since_version": "99.9.9"
+  },
+  "Q-5-47": {
+    "subsystem": "project",
+    "title": "book-scope chapter Needs a File",
+    "message_template": "`book-scope: chapter` needs a file to render: name the chapter(s).",
+    "docs_url": "https://quarto.org/docs/errors/project/Q-5-47",
+    "since_version": "99.9.9"
+  },
+  "Q-5-48": {
+    "subsystem": "project",
+    "title": "Book Requested for a Page Outside the Book",
+    "message_template": "`book-scope: book` was requested for this render, but the named page is not in the book's chapter list, so it was rendered on its own. Add the file to `book.chapters` to include it in the book.",
+    "docs_url": "https://quarto.org/docs/errors/project/Q-5-48",
+    "since_version": "99.9.9"
+  },
+  "Q-5-49": {
+    "subsystem": "project",
+    "title": "Invalid draft-mode Value",
+    "message_template": "`draft-mode` must be `gone`, `unlinked`, or `visible`. Draft pages are treated as `gone` instead.",
+    "docs_url": "https://quarto.org/docs/errors/project/Q-5-49",
+    "since_version": "99.9.9"
+  },
+  "Q-5-50": {
+    "subsystem": "project",
+    "title": "Invalid drafts Pattern",
+    "message_template": "A `drafts` entry is not a path, points outside the project, or is not a valid glob. It marks nothing as a draft.",
+    "docs_url": "https://quarto.org/docs/errors/project/Q-5-50",
+    "since_version": "99.9.9"
+  },
+  "Q-5-51": {
+    "subsystem": "project",
+    "title": "Alias Redirect Skipped on a Case-Insensitive Output Directory",
+    "message_template": "`website.case-sensitive-paths: true` allowed an alias that differs from an existing file only by case, but the directory being rendered into treats the two as one file. The redirect was not written so the existing file survives; render on a case-sensitive filesystem to produce it.",
+    "docs_url": "https://quarto.org/docs/errors/project/Q-5-51",
+    "since_version": "99.9.9"
+  },
+  "Q-5-52": {
+    "subsystem": "project",
+    "title": "Invalid `resource-discovery` Value",
+    "message_template": "`resource-discovery` must be `true` or `false`. Any other value stops the document from rendering, so that a typo cannot publish linked files the author meant to keep out.",
+    "docs_url": "https://quarto.org/docs/errors/project/Q-5-52",
+    "since_version": "99.9.9"
+  },
+  "Q-5-53": {
+    "subsystem": "project",
+    "title": "Project Does Not Declare a Quarto Version",
+    "message_template": "`_quarto.yml` has no `quarto-required` key, so the project is presumed to be a Quarto 1 project. A Quarto 2 project declares `quarto-required: \"^2\"`, which Quarto 1 (1.4 and later) refuses to render.",
+    "docs_url": "https://quarto.org/docs/errors/project/Q-5-53",
+    "since_version": "99.9.9"
+  },
+  "Q-5-54": {
+    "subsystem": "project",
+    "title": "`quarto-required` Admits Both Quarto 1 and Quarto 2",
+    "message_template": "The `quarto-required` range in `_quarto.yml` admits versions of both Quarto 1 and Quarto 2, so it does not say which one the project is written for.",
+    "docs_url": "https://quarto.org/docs/errors/project/Q-5-54",
+    "since_version": "99.9.9"
+  },
+  "Q-5-55": {
+    "subsystem": "project",
+    "title": "`quarto-required` Does Not Admit Quarto 2",
+    "message_template": "The `quarto-required` range in `_quarto.yml` admits no Quarto 2 version: it declares a Quarto 1 project, or a version that does not exist.",
+    "docs_url": "https://quarto.org/docs/errors/project/Q-5-55",
+    "since_version": "99.9.9"
+  },
+  "Q-5-56": {
+    "subsystem": "project",
+    "title": "Invalid `quarto-required` Value",
+    "message_template": "`quarto-required` in `_quarto.yml` must be a version range string, such as `\"^2\"`.",
+    "docs_url": "https://quarto.org/docs/errors/project/Q-5-56",
+    "since_version": "99.9.9"
+  },
+  "Q-5-57": {
+    "subsystem": "project",
+    "title": "About Pages Not Yet Supported",
+    "message_template": "A website or book page sets `about:`. Quarto 2 does not implement about page templates yet; the page renders as a plain document.",
+    "docs_url": "https://quarto.org/docs/errors/project/Q-5-57",
+    "since_version": "99.9.9"
+  },
+  "Q-5-58": {
+    "subsystem": "project",
+    "title": "Social Image Needs site-url",
+    "message_template": "A page's Open Graph or Twitter Card preview image was left out because `website.site-url` is not set, and social media sites need an absolute image URL.",
+    "docs_url": "https://quarto.org/docs/errors/project/Q-5-58",
+    "since_version": "99.9.9"
+  },
+  "Q-5-59": {
+    "subsystem": "project",
+    "title": "Invalid Social Metadata Option",
+    "message_template": "An `open-graph` or `twitter-card` setting, or one of their options, has the wrong type and is ignored.",
+    "docs_url": "https://quarto.org/docs/errors/project/Q-5-59",
+    "since_version": "99.9.9"
+  },
+  "Q-5-60": {
+    "subsystem": "project",
+    "title": "Data URI Social Image Ignored",
+    "message_template": "A social media preview image is a data URI, which social media sites can't fetch; it is ignored.",
+    "docs_url": "https://quarto.org/docs/errors/project/Q-5-60",
+    "since_version": "99.9.9"
+  },
+  "Q-5-61": {
+    "subsystem": "project",
+    "title": "Twitter Card Image Size Ignored",
+    "message_template": "`twitter-card` sets `image-width` or `image-height`, which have no effect because Twitter Cards have no image size tags.",
+    "docs_url": "https://quarto.org/docs/errors/project/Q-5-61",
+    "since_version": "99.9.9"
+  },
+  "Q-5-62": {
+    "subsystem": "project",
+    "title": "Book Download Not Rendered",
+    "message_template": "`book.downloads` lists a format, so the book's sidebar links to its file, but that file is not in the output directory. An HTML render writes only the HTML pages.",
+    "docs_url": "https://quarto.org/docs/errors/project/Q-5-62",
+    "since_version": "99.9.9"
+  },
   "Q-13-8": {
     "subsystem": "navigation",
     "title": "Unsupported toc-location value",
@@ -1763,6 +2001,48 @@
     "docs_url": "https://quarto.org/docs/errors/navigation/Q-13-13",
     "since_version": "99.9.9"
   },
+  "Q-13-14": {
+    "subsystem": "navigation",
+    "title": "Invalid link-external-filter",
+    "message_template": "`link-external-filter` is not a valid regular expression. The filter is ignored; links are classified using the `website.site-url` default, if any.",
+    "docs_url": "https://quarto.org/docs/errors/navigation/Q-13-14",
+    "since_version": "99.9.9"
+  },
+  "Q-13-15": {
+    "subsystem": "navigation",
+    "title": "Announcement references missing document",
+    "message_template": "A link in the `website.announcement` content references a path that is not in the project index. The referenced path is reported as a missing document. Check the spelling, or confirm the target file is included in the render set.",
+    "docs_url": "https://quarto.org/docs/errors/navigation/Q-13-15",
+    "since_version": "99.9.9"
+  },
+  "Q-13-16": {
+    "subsystem": "navigation",
+    "title": "Announcement has no content",
+    "message_template": "`website.announcement` is set to `true`, or to a value with no `content`, so there is nothing to show and no banner is rendered. Give the announcement text, or set it to `false` to turn the banner off.",
+    "docs_url": "https://quarto.org/docs/errors/navigation/Q-13-16",
+    "since_version": "99.9.9"
+  },
+  "Q-13-17": {
+    "subsystem": "navigation",
+    "title": "Invalid announcement option",
+    "message_template": "A `website.announcement` option (`type` or `position`) has a value Quarto does not recognize. The default is used instead and the banner still renders.",
+    "docs_url": "https://quarto.org/docs/errors/navigation/Q-13-17",
+    "since_version": "99.9.9"
+  },
+  "Q-13-18": {
+    "subsystem": "navigation",
+    "title": "Unknown breakpoint in navbar item text",
+    "message_template": "A navbar item's breakpoint-keyed `text:` map has a key that is not a Bootstrap breakpoint name (`xs`, `sm`, `md`, `lg`, `xl`, `xxl`), or has no breakpoint keys at all. Text under an unknown key is never shown.",
+    "docs_url": "https://quarto.org/docs/errors/navigation/Q-13-18",
+    "since_version": "99.9.9"
+  },
+  "Q-13-19": {
+    "subsystem": "navigation",
+    "title": "Invalid toc-expand value",
+    "message_template": "The `toc-expand` option takes `true`, `false`, or a depth of 1 or more. Any other value is ignored and the table of contents opens to the default depth of 1.",
+    "docs_url": "https://quarto.org/docs/errors/navigation/Q-13-19",
+    "since_version": "99.9.9"
+  },
   "Q-14-6": {
     "subsystem": "theme",
     "title": "Theme SCSS compilation failed",
@@ -1787,7 +2067,7 @@
   "Q-18-2": {
     "subsystem": "engine",
     "title": "Engine Include File Could Not Be Read",
-    "message_template": "An execution engine asked Quarto to include the contents of a file in the output (header, before body, or after body), but the file could not be read. The render continues without it, so content the engine expected on the page — typically an HTML dependency's scripts and stylesheets — is missing.",
+    "message_template": "An execution engine asked Quarto to include the contents of a file in the output (header, before body, or after body), but the file could not be read. The render continues without it, so content the engine expected on the page \u2014 typically an HTML dependency's scripts and stylesheets \u2014 is missing.",
     "docs_url": "https://quarto.org/docs/errors/engine/Q-18-2",
     "since_version": "99.9.9"
   },
@@ -1796,6 +2076,76 @@
     "title": "Engine Runtime Not Found",
     "message_template": "An execution engine needs an external runtime (e.g. Julia, R, or Jupyter) that could not be found on this machine, so the render could not continue. This is a missing local dependency, not a problem in the document.",
     "docs_url": "https://quarto.org/docs/errors/engine/Q-18-3",
+    "since_version": "99.9.9"
+  },
+  "Q-18-4": {
+    "subsystem": "engine",
+    "title": "Jupyter Kernel Not Named",
+    "message_template": "The document's `jupyter:` key is a map that names no kernel (it has no `kernel` key) or uses the `kernelspec:` object form, which Quarto does not read. Quarto ignores the key and chooses the kernel from the first language in the document that has an installed kernel instead.",
+    "docs_url": "https://quarto.org/docs/errors/engine/Q-18-4",
+    "since_version": "99.9.9"
+  },
+  "Q-18-5": {
+    "subsystem": "engine",
+    "title": "Owned Language Has No Runnable Kernel",
+    "message_template": "The Jupyter engine runs this document's cells in a language, but no installed Jupyter kernel declares that language. In a document with an `engine:` list this stops the render; otherwise the cells are left as written and are not run. Install a kernel for the language, name one for the whole document with `jupyter: <kernel>`, or give a display-only cell `eval: false`.",
+    "docs_url": "https://quarto.org/docs/errors/engine/Q-18-5",
+    "since_version": "99.9.9"
+  },
+  "Q-18-10": {
+    "subsystem": "engine",
+    "title": "Inline Expression Failed",
+    "message_template": "An inline expression (a brace-spelling span such as `{python} 1+1` in prose) could not be evaluated. The kernel raised an error, or the expression produced no value because it is a statement. Either stops the render; `error: true` does not apply to inline expressions. When the kernel returns output with no text representation, this is a warning and the span stays in the document as written.",
+    "docs_url": "https://quarto.org/docs/errors/engine/Q-18-10",
+    "since_version": "99.9.9"
+  },
+  "Q-18-11": {
+    "subsystem": "engine",
+    "title": "Image Output Could Not Be Used",
+    "message_template": "A code cell's image output (a PNG, JPEG or SVG a Jupyter kernel returned) could not be used: its data was not valid base64, or the figure file could not be written. The figure is missing from the page, which shows the output's text representation, or a placeholder when it has none. The render continues.",
+    "docs_url": "https://quarto.org/docs/errors/engine/Q-18-11",
+    "since_version": "99.9.9"
+  },
+  "Q-18-12": {
+    "subsystem": "engine",
+    "title": "knitr Cache Is Off While Recording",
+    "message_template": "No longer emitted (OPR-7b): a chunk that asks for knitr's cache keeps it and is not recorded. Formerly: a knitr chunk asked for knitr's cache (`cache: true`), and Quarto turned the cache off for the run that records the document, because a cache hit skips the run and leaves nothing to record. The chunks run every time the document is executed, so a document that relies on the cache is slower. The output is the same.",
+    "docs_url": "https://quarto.org/docs/errors/engine/Q-18-12",
+    "since_version": "99.9.9"
+  },
+  "Q-18-13": {
+    "subsystem": "engine",
+    "title": "knitr Hook Replaced By The Document",
+    "message_template": "A knitr chunk replaced one of knitr's output hooks (`knitr::knit_hooks$set(source = ...)`, `output`, `message`, `warning`, `error` or `plot`). Quarto cannot reproduce what a replaced hook does from the recorded pieces, so that chunk and every chunk after it keep knitr's finished markdown. The output is the same as knitr's.",
+    "docs_url": "https://quarto.org/docs/errors/engine/Q-18-13",
+    "since_version": "99.9.9"
+  },
+  "Q-18-14": {
+    "subsystem": "engine",
+    "title": "knitr Child Document Kept As knitr Wrote It",
+    "message_template": "A knitr chunk includes another document with `child=`. knitr runs the child document and returns its finished markdown as one block, so Quarto keeps that markdown as knitr wrote it instead of presenting the child's chunks from recorded pieces. The output is the same as knitr's.",
+    "docs_url": "https://quarto.org/docs/errors/engine/Q-18-14",
+    "since_version": "99.9.9"
+  },
+  "Q-18-15": {
+    "subsystem": "engine",
+    "title": "Execution Record Skipped",
+    "message_template": "The document uses an engine that builds no execution record, so it is stored in the older capture format. Every cell still ran and every output is shown, but features that read execution records, like reusing saved results or sharing them with other editors, may not work with it.",
+    "docs_url": "https://quarto.org/docs/errors/engine/Q-18-15",
+    "since_version": "99.9.9"
+  },
+  "Q-18-16": {
+    "subsystem": "engine",
+    "title": "Interactive Widget Not Supported",
+    "message_template": "A code cell shows an interactive widget (an ipywidgets view, the `application/vnd.jupyter.widget-view+json` output type). Quarto does not capture a widget's state yet, so it cannot draw the widget, and the page shows the widget's text representation instead. Other output in the document is unaffected. The render continues.",
+    "docs_url": "https://quarto.org/docs/errors/engine/Q-18-16",
+    "since_version": "99.9.9"
+  },
+  "Q-18-17": {
+    "subsystem": "engine",
+    "title": "Reserved Chunk Option",
+    "message_template": "A chunk sets an option that Quarto reserves for its own use (`quarto-unit-id`). Quarto adds this option to every chunk it records, so a second one makes the engine fail. Remove the option line from the chunk.",
+    "docs_url": "https://quarto.org/docs/errors/engine/Q-18-17",
     "since_version": "99.9.9"
   },
   "Q-19-1": {
@@ -1826,6 +2176,13 @@
     "docs_url": "https://quarto.org/docs/errors/image/Q-19-4",
     "since_version": "99.9.9"
   },
+  "Q-19-5": {
+    "subsystem": "image",
+    "title": "Invalid Lightbox Option",
+    "message_template": "A `lightbox` option (in the document metadata or a code cell's `lightbox` option) has a value Quarto does not recognize. It is ignored and the default is used; the rest of the lightbox configuration still applies.",
+    "docs_url": "https://quarto.org/docs/errors/image/Q-19-5",
+    "since_version": "99.9.9"
+  },
   "Q-21-1": {
     "subsystem": "typst",
     "title": "Typst Not Found",
@@ -1854,6 +2211,20 @@
     "docs_url": "https://quarto.org/docs/errors/typst/Q-21-4",
     "since_version": "99.9.9"
   },
+  "Q-21-5": {
+    "subsystem": "typst",
+    "title": "Inline Reference Not Available To Typst",
+    "message_template": "A citation refers to an entry defined only in the front-matter `references:` list. Typst formats citations with its own bibliography by default, and that bibliography reads only the files listed in `bibliography:`, so Typst cannot resolve the citation. Set `citeproc: true` to format citations with citeproc instead, or move the entry into a `bibliography:` file (BibLaTeX `.bib` or Hayagriva `.yml`).",
+    "docs_url": "https://quarto.org/docs/errors/typst/Q-21-5",
+    "since_version": "99.9.9"
+  },
+  "Q-21-6": {
+    "subsystem": "typst",
+    "title": "Inline Reference Ignored By Typst",
+    "message_template": "A citation's key is defined both in the front-matter `references:` list and in a `bibliography:` file. Typst's own bibliography reads only the `bibliography:` files, so it uses that file's entry and ignores the inline one. Remove one of the two entries, or set `citeproc: true` to format citations with citeproc.",
+    "docs_url": "https://quarto.org/docs/errors/typst/Q-21-6",
+    "since_version": "99.9.9"
+  },
   "Q-22-1": {
     "subsystem": "math",
     "title": "Unknown Math Command",
@@ -1871,7 +2242,7 @@
   "Q-22-3": {
     "subsystem": "math",
     "title": "Mismatched Math Environment",
-    "message_template": "A math environment is closed by the wrong `\\end{…}`, is never closed, or an `\\end{…}` appears without its `\\begin{…}`.",
+    "message_template": "A math environment is closed by the wrong `\\end{\u2026}`, is never closed, or an `\\end{\u2026}` appears without its `\\begin{\u2026}`.",
     "docs_url": "https://quarto.org/docs/errors/math/Q-22-3",
     "since_version": "99.9.9"
   },
@@ -1920,7 +2291,7 @@
   "Q-22-10": {
     "subsystem": "math",
     "title": "Ragged Rows In Math Environment",
-    "message_template": "The rows of a math environment (`pmatrix`, `aligned`, `cases`, …) do not all have the same number of `&`-separated cells.",
+    "message_template": "The rows of a math environment (`pmatrix`, `aligned`, `cases`, \u2026) do not all have the same number of `&`-separated cells.",
     "docs_url": "https://quarto.org/docs/errors/math/Q-22-10",
     "since_version": "99.9.9"
   },
@@ -1950,6 +2321,27 @@
     "title": "Citeproc Resolves After Book Merge Point",
     "message_template": "A book chapter orders the built-in citeproc filter into `.post` (after the `quarto` sentinel in `filters:`), so its citations resolve after this chapter pauses for project-wide crossref/bibliography aggregation. Its references will not appear in the book's merged bibliography.",
     "docs_url": "https://quarto.org/docs/errors/citeproc/Q-23-1",
+    "since_version": "99.9.9"
+  },
+  "Q-23-2": {
+    "subsystem": "citeproc",
+    "title": "Citation Key Not Found",
+    "message_template": "No reference has this citation key, so the citation renders as the key followed by `?`, in bold.",
+    "docs_url": "https://quarto.org/docs/errors/citeproc/Q-23-2",
+    "since_version": "99.9.9"
+  },
+  "Q-23-3": {
+    "subsystem": "citeproc",
+    "title": "Book Has No References Chapter",
+    "message_template": "A book's chapters cite references, but no chapter can hold the bibliography, so the book has no reference list and its citations are not linked.",
+    "docs_url": "https://quarto.org/docs/errors/citeproc/Q-23-3",
+    "since_version": "99.9.9"
+  },
+  "Q-23-4": {
+    "subsystem": "citeproc",
+    "title": "References Div Outside The References Chapter",
+    "message_template": "A book chapter has a `#refs` div, but the book's bibliography goes into another chapter. This div stays empty.",
+    "docs_url": "https://quarto.org/docs/errors/citeproc/Q-23-4",
     "since_version": "99.9.9"
   },
   "Q-24-1": {
@@ -2048,6 +2440,153 @@
     "title": "Unmatched Comment Markers",
     "message_template": "Some Word comment markers had no matching start or end. A start without an end became a point comment; an end without a start was removed.",
     "docs_url": "https://quarto.org/docs/errors/import/Q-24-14",
+    "since_version": "99.9.9"
+  },
+  "Q-25-1": {
+    "subsystem": "components",
+    "title": "Invalid components Entry",
+    "message_template": "A `components` entry is malformed (not a map, no `name`, no `src`, a duplicate name, or a `src` that is not a project file). The entry is skipped.",
+    "docs_url": "https://quarto.org/docs/errors/components/Q-25-1",
+    "since_version": "99.9.9"
+  },
+  "Q-25-2": {
+    "subsystem": "components",
+    "title": "Component Module Outside the Project",
+    "message_template": "A component's `src` resolves outside the project, so it cannot be copied into the output. The element keeps its static content.",
+    "docs_url": "https://quarto.org/docs/errors/components/Q-25-2",
+    "since_version": "99.9.9"
+  },
+  "Q-25-3": {
+    "subsystem": "components",
+    "title": "npm Component Sources Not Supported Yet",
+    "message_template": "A component's `src` is an `npm:` package specifier. Only project files are supported for now; the entry is skipped.",
+    "docs_url": "https://quarto.org/docs/errors/components/Q-25-3",
+    "since_version": "99.9.9"
+  },
+  "Q-25-4": {
+    "subsystem": "components",
+    "title": "Component Binds to No Element",
+    "message_template": "A component's `bind` selector (`#id` or `.class`) matches no Div or Span on the page, so the component was not shipped with it.",
+    "docs_url": "https://quarto.org/docs/errors/components/Q-25-4",
+    "since_version": "99.9.9"
+  },
+  "Q-25-5": {
+    "subsystem": "components",
+    "title": "Element Bound by Two Components",
+    "message_template": "Two `components` entries select the same element. The first declaration keeps it; the second is ignored for that element.",
+    "docs_url": "https://quarto.org/docs/errors/components/Q-25-5",
+    "since_version": "99.9.9"
+  },
+  "Q-25-6": {
+    "subsystem": "components",
+    "title": "Invalid Component Option Value",
+    "message_template": "A component's `bind` is not `#id` or `.class`, or its `content` is not `dom`, `ast` or `none`. The entry is skipped.",
+    "docs_url": "https://quarto.org/docs/errors/components/Q-25-6",
+    "since_version": "99.9.9"
+  },
+  "Q-25-7": {
+    "subsystem": "components",
+    "title": "Unknown Component Name on Element",
+    "message_template": "An element asks for a component (`component=<name>`, or `quarto.component` in Lua) that `components:` does not declare. The element keeps its static content.",
+    "docs_url": "https://quarto.org/docs/errors/components/Q-25-7",
+    "since_version": "99.9.9"
+  },
+  "Q-25-8": {
+    "subsystem": "components",
+    "title": "component-props Is Not a JSON Object",
+    "message_template": "An element's `component-props` attribute is not a JSON object literal. The value is dropped; the component gets only the props declared in metadata.",
+    "docs_url": "https://quarto.org/docs/errors/components/Q-25-8",
+    "since_version": "99.9.9"
+  },
+  "Q-25-9": {
+    "subsystem": "components",
+    "title": "Component Module Could Not Be Prepared",
+    "message_template": "A component's TypeScript or JSX module (or one it imports) failed to transpile, could not be read, or has an import that names no file. The component was not shipped; its element keeps the static content.",
+    "docs_url": "https://quarto.org/docs/errors/components/Q-25-9",
+    "since_version": "99.9.9"
+  },
+  "Q-26-1": {
+    "subsystem": "lmd",
+    "title": "Lua syntax error in an lmd cell",
+    "message_template": "The Lua in an lmd cell does not parse, so the cell cannot be desugared. The cell is left as written and does not run.",
+    "docs_url": "https://quarto.org/docs/errors/lmd/Q-26-1",
+    "since_version": "99.9.9"
+  },
+  "Q-26-2": {
+    "subsystem": "lmd",
+    "title": "Unsupported markdown inside an lmd fragment",
+    "message_template": "A markdown fragment in an lmd cell contains a node the fragment emitter has no constructor for (a shortcode, CriticMarkup, or a custom node). The cell is left as written and does not run. A footnote defined in the fragment is not one: it is paired with the fragment's references.",
+    "docs_url": "https://quarto.org/docs/errors/lmd/Q-26-2",
+    "since_version": "99.9.9"
+  },
+  "Q-26-3": {
+    "subsystem": "lmd",
+    "title": "Inline fragment holds more than one block",
+    "message_template": "An inline markdown fragment, `{=[ … ]=}`, parsed to more than one block. An inline fragment must be a single paragraph or empty. The cell is left as written and does not run.",
+    "docs_url": "https://quarto.org/docs/errors/lmd/Q-26-3",
+    "since_version": "99.9.9"
+  },
+  "Q-26-4": {
+    "subsystem": "lmd",
+    "title": "lmd cell failed",
+    "message_template": "The Lua in an lmd cell raised an error while compiling or running. The cell is left displayed in the document and produces no output.",
+    "docs_url": "https://quarto.org/docs/errors/lmd/Q-26-4",
+    "since_version": "99.9.9"
+  },
+  "Q-26-5": {
+    "subsystem": "lmd",
+    "title": "lmd cell did not return blocks",
+    "message_template": "An lmd cell returned a value that is not a Block, a list of Blocks, or nil. The cell is left displayed in the document and produces no output.",
+    "docs_url": "https://quarto.org/docs/errors/lmd/Q-26-5",
+    "since_version": "99.9.9"
+  },
+  "Q-26-6": {
+    "subsystem": "lmd",
+    "title": "Inline lmd cell did not produce inlines",
+    "message_template": "An inline lmd cell evaluated to a value that is not an Inline, a list of Inlines, a string, a number, a boolean, or nil. The code span is left displayed and produces no output.",
+    "docs_url": "https://quarto.org/docs/errors/lmd/Q-26-6",
+    "since_version": "99.9.9"
+  },
+  "Q-26-7": {
+    "subsystem": "lmd",
+    "title": "Invalid lmd cell options",
+    "message_template": "The `--|` option lines at the top of an lmd cell are not valid YAML, or name an option with the wrong type. The cell runs as if it had no options.",
+    "docs_url": "https://quarto.org/docs/errors/lmd/Q-26-7",
+    "since_version": "99.9.9"
+  },
+  "Q-26-8": {
+    "subsystem": "lmd",
+    "title": "lmd module did not compile",
+    "message_template": "An `.lmd` module that a cell, filter or shortcode handler required has a Lua syntax error or a markdown fragment that does not parse, so `require` failed. The requiring cell is left as written.",
+    "docs_url": "https://quarto.org/docs/errors/lmd/Q-26-8",
+    "since_version": "99.9.9"
+  },
+  "Q-26-9": {
+    "subsystem": "lmd",
+    "title": "lmd autoload failed",
+    "message_template": "A module listed under `lmd: modules:` (in `_quarto.yml` or the front matter) could not be loaded before the document's first cell, or the entry is not a module name or a one-key `global: module` map. The document's lmd cells are left as written.",
+    "docs_url": "https://quarto.org/docs/errors/lmd/Q-26-9",
+    "since_version": "99.9.9"
+  },
+  "Q-27-1": {
+    "subsystem": "dashboard",
+    "title": "Value Box Output Could Not Be Read",
+    "message_template": "A `content: valuebox` cell printed something that looks like a Python dict or an R list, but it does not have the expected shape. The printed text is shown as the value.",
+    "docs_url": "https://quarto.org/docs/errors/dashboard/Q-27-1",
+    "since_version": "99.9.9"
+  },
+  "Q-27-2": {
+    "subsystem": "dashboard",
+    "title": "Card Toolbar or Sidebar Could Not Be Placed",
+    "message_template": "A card toolbar or card sidebar has no card to attach to, so it was left out of the dashboard.",
+    "docs_url": "https://quarto.org/docs/errors/dashboard/Q-27-2",
+    "since_version": "99.9.9"
+  },
+  "Q-27-3": {
+    "subsystem": "dashboard",
+    "title": "Unknown Nav-Button",
+    "message_template": "An entry in `nav-buttons` is not a known alias, so it was left out of the navbar.",
+    "docs_url": "https://quarto.org/docs/errors/dashboard/Q-27-3",
     "since_version": "99.9.9"
   }
 }

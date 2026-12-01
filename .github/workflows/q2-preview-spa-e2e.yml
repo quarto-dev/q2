@@ -3,15 +3,43 @@ name: q2-preview-spa E2E (browser trial)
 # Trial workflow: runs the q2 preview Playwright suite on Chromium and
 # Firefox to find out whether Firefox is viable. These specs are not run
 # by any other workflow (locally they go through `cargo xtask verify --e2e`).
-# Triggers only on changes to this file or the SPA's Playwright config, and
-# on manual dispatch.
+# Triggers on manual dispatch and on pull requests that touch this file, the
+# SPA and its Playwright config, or the crates and packages the preview binary
+# embeds (the paths below). Installs native pandoc and typst for the typst-pdf
+# preview spec.
 
 on:
   workflow_dispatch:
+    inputs:
+      runners:
+        description: 'JSON array of runner labels. Add "windows-latest" to run on Windows; push, PR and scheduled runs use the default.'
+        required: false
+        type: string
+        default: '["ubuntu-latest"]'
   pull_request:
     paths:
       - '.github/workflows/q2-preview-spa-e2e.yml'
       - 'q2-preview-spa/playwright.config.ts'
+      - 'q2-preview-spa/src/**'
+      - 'q2-preview-spa/e2e/**'
+      - 'crates/quarto/**'
+      - 'crates/quarto-preview/**'
+      - 'crates/quarto-core/**'
+      - 'crates/quarto-hub/**'
+      - 'crates/spa-manifest/**'
+      - 'scripts/fetch-pandoc-wasm.mjs'
+      - 'resources/pdfjs-viewer.json'
+      - 'ts-packages/pdf-viewer/**'
+      - 'ts-packages/preview-runtime/**'
+      - 'ts-packages/preview-renderer/**'
+      - 'Cargo.lock'
+      - 'hub-client/src/pandoc/**'
+      - 'hub-client/src/components/render/**'
+
+# Pins copied from test-suite.yml (keep in step with it).
+env:
+  PANDOC_VERSION: "3.13"
+  TYPST_VERSION: "0.15.1"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -19,14 +47,23 @@ concurrency:
 
 jobs:
   e2e:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    # Windows runs bash too, so the run: blocks below stay POSIX. Other runners
+    # keep GitHub's default shell (`bash -e {0}`) unchanged.
+    defaults:
+      run:
+        shell: ${{ contains(matrix.os, 'windows') && 'bash' || 'bash -e {0}' }}
     name: q2-preview-spa E2E
     if: github.repository == 'quarto-dev/q2'
     timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
-        browser: [chromium, firefox]
+        os: ${{ fromJSON(inputs.runners || '["ubuntu-latest"]') }}
+        # `project` is the Playwright project; `embed` is Chromium driving
+        # `q2 preview --ui editor`. The browser to install is derived from it
+        # (not an `include` list, which would clash with the `os` axis).
+        project: [chromium, firefox, embed]
     continue-on-error: true
 
     steps:
@@ -48,19 +85,28 @@ jobs:
           cache-on-failure: true
 
       - name: Install wasm-pack
-        run: cargo install wasm-pack
+        uses: taiki-e/install-action@wasm-pack
 
       - name: Install wasm-bindgen-cli
         run: |
           VERSION=$(awk '/^name = "wasm-bindgen"$/{getline; gsub(/version = |"/, ""); print; exit}' Cargo.lock)
           cargo install -f wasm-bindgen-cli --version "$VERSION"
 
-      - name: Set up tree-sitter CLI
+      - name: Set up tree-sitter CLI (Linux)
+        if: runner.os == 'Linux'
         run: |
           curl -LO https://github.com/tree-sitter/tree-sitter/releases/download/v0.25.8/tree-sitter-linux-x86.gz
           gunzip tree-sitter-linux-x86.gz
           chmod +x tree-sitter-linux-x86
           sudo mv tree-sitter-linux-x86 /usr/local/bin/tree-sitter
+
+      - name: Set up tree-sitter CLI (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          curl -fsSL -o ts.gz https://github.com/tree-sitter/tree-sitter/releases/download/v0.25.8/tree-sitter-windows-x64.gz
+          mkdir -p "$RUNNER_TEMP/tree-sitter"
+          gunzip -c ts.gz > "$RUNNER_TEMP/tree-sitter/tree-sitter.exe"
+          echo "$RUNNER_TEMP/tree-sitter" >> "$GITHUB_PATH"
 
       - name: Set up Node.js
         uses: actions/setup-node@v6
@@ -88,23 +134,58 @@ jobs:
         run: npm run build
         working-directory: q2-preview-spa
 
+      # The `embed` project needs the hub-client editor embedded in the binary: build it after the SPA
+      # (the embed build dedupes its files against the viewer dist) and before `cargo build`, or build.rs
+      # embeds a placeholder and the embed specs skip. About 4 GB of heap; it re-runs `build:wasm`.
+      - name: Build the hub-client preview embed
+        if: matrix.project == 'embed'
+        run: cargo xtask build-hub-client-embed
+
       # globalSetup requires the debug binary at target/debug/q2.
       - name: Build q2
         run: cargo build --bin q2
 
+      # The typst-pdf preview spec compiles with native typst and renders through native pandoc.
+      - name: Set up Pandoc (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          curl -LO "https://github.com/jgm/pandoc/releases/download/${PANDOC_VERSION}/pandoc-${PANDOC_VERSION}-1-amd64.deb"
+          sudo dpkg -i "pandoc-${PANDOC_VERSION}-1-amd64.deb"
+
+      - name: Set up Pandoc (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          curl -fsSL -o pandoc.zip "https://github.com/jgm/pandoc/releases/download/${PANDOC_VERSION}/pandoc-${PANDOC_VERSION}-windows-x86_64.zip"
+          7z x pandoc.zip -o"$RUNNER_TEMP/pandoc" -y
+          echo "$RUNNER_TEMP/pandoc/pandoc-${PANDOC_VERSION}" >> "$GITHUB_PATH"
+
+      - name: Set up Typst (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          curl -LO "https://github.com/typst/typst/releases/download/v${TYPST_VERSION}/typst-x86_64-unknown-linux-musl.tar.xz"
+          tar -xf "typst-x86_64-unknown-linux-musl.tar.xz"
+          sudo mv "typst-x86_64-unknown-linux-musl/typst" /usr/local/bin/typst
+
+      - name: Set up Typst (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          curl -fsSL -o typst.zip "https://github.com/typst/typst/releases/download/v${TYPST_VERSION}/typst-x86_64-pc-windows-msvc.zip"
+          7z x typst.zip -o"$RUNNER_TEMP/typst" -y
+          echo "$RUNNER_TEMP/typst/typst-x86_64-pc-windows-msvc" >> "$GITHUB_PATH"
+
       - name: Install Playwright
-        run: npx playwright install --with-deps ${{ matrix.browser }}
+        run: npx playwright install --with-deps ${{ matrix.project == 'firefox' && 'firefox' || 'chromium' }}
         working-directory: q2-preview-spa
 
       - name: Run E2E tests
-        run: npx playwright test --project=${{ matrix.browser }}
+        run: npx playwright test --project=${{ matrix.project }}
         working-directory: q2-preview-spa
 
       - name: Upload Playwright report
         uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: q2-preview-spa-results-${{ matrix.browser }}
+          name: q2-preview-spa-results-${{ matrix.project }}-${{ matrix.os }}
           path: |
             q2-preview-spa/test-results/
             q2-preview-spa/playwright-report/

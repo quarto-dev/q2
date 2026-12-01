@@ -16,13 +16,24 @@
 //!   canonicalization: symlinks inside the output tree are followed
 //!   like any static server would, and the server is loopback-bound.
 //! - Every response is `Cache-Control: no-store, max-age=0`.
+//! - Files under `site_libs/quarto-search/` (the website search bundle)
+//!   also carry `Access-Control-Allow-Origin: *`, so a federated parent
+//!   site previewed on another port can merge this site's index.
 //! - Content types come from the extension (`mime_guess`).
 //! - `text/html` bodies get the client before the last `</body>`
 //!   (appended if there is none) — unless the request is a `fetch()`
 //!   (`sec-fetch-mode: cors`), whose caller wants the raw bytes.
 //! - HEAD gets the GET headers, including the injected length, and no
 //!   body. Other methods are 405.
-//! - Every HTML page actually *viewed* (a 200 GET that is not a CORS
+//! - A browser navigation to a `.pdf` is redirected to the bundled
+//!   pdf.js viewer under [`PDFJS_PREFIX`] (when the server has a
+//!   pdf.js tree); the PDF's bytes stay at their own path, which is
+//!   what the viewer fetches.
+//! - Every URL the server emits (redirects, listing links, the client's
+//!   `data-q2-root`) is relative to the request URL, so the preview
+//!   works behind a proxy that serves it under a stripped path prefix
+//!   (`/p/<token>/`, `/user/<name>/proxy/<port>/`).
+//! - Every HTML or PDF page actually *viewed* (a 200 GET that is not a CORS
 //!   fetch) is reported on `StaticServerConfig::page_requests`, which
 //!   is how lazy code execution learns what the user is looking at
 //!   (plan Phase 3b).
@@ -43,18 +54,34 @@ use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
 use tokio_stream::wrappers::{BroadcastStream, WatchStream};
 
 use super::reload::ReloadHub;
+use crate::PdfjsTree;
 
 /// Path of the server-sent-events endpoint. The `/__q2-preview/`
 /// prefix is reserved: a file at that path in the output directory is
 /// shadowed.
 pub const EVENTS_PATH: &str = "/__q2-preview/events";
 
+/// Where the bundled pdf.js tree is served (`/__q2-preview/pdfjs/web/viewer.html`, ...). Under
+/// the reserved prefix so it cannot collide with user output.
+pub const PDFJS_PREFIX: &str = "/__q2-preview/pdfjs/";
+
+/// The viewer page, as a URL path.
+pub const VIEWER_PATH: &str = "/__q2-preview/pdfjs/web/viewer.html";
+
+/// The reload client as an external script: the viewer page's CSP (`script-src 'self'`) blocks
+/// the inline copy every other page gets.
+pub const CLIENT_PATH: &str = "/__q2-preview/client.js";
+
 /// The injected browser script. Embedded inline in a `<script>` tag,
 /// so it must never contain the closing tag (pinned by a test).
 const CLIENT_JS: &str = include_str!("client.js");
 
-const NO_STORE: HeaderValue = HeaderValue::from_static("no-store, max-age=0");
+/// The pdf.js tree only changes with the binary, so it may be cached (unlike the output files).
+const PDFJS_CACHE: HeaderValue = HeaderValue::from_static("public, max-age=3600");
+
+pub(super) const NO_STORE: HeaderValue = HeaderValue::from_static("no-store, max-age=0");
 const HTML_UTF8: HeaderValue = HeaderValue::from_static("text/html; charset=utf-8");
+const CORS_ANY: HeaderValue = HeaderValue::from_static("*");
 
 /// Characters to percent-encode when a filename becomes a URL path
 /// segment: controls, space, and the delimiters that would change the
@@ -73,8 +100,22 @@ const PATH_SEGMENT: &AsciiSet = &CONTROLS
     .add(b'{')
     .add(b'}');
 
+/// Characters to percent-encode in a query-string value (a whole path, so `/` stays).
+const QUERY_VALUE: &AsciiSet = &CONTROLS
+    .add(b' ')
+    .add(b'"')
+    .add(b'#')
+    .add(b'&')
+    .add(b'+')
+    .add(b'<')
+    .add(b'>')
+    .add(b'?')
+    .add(b'`')
+    .add(b'{')
+    .add(b'}');
+
 /// What to serve.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct StaticServerConfig {
     /// The rendered output directory (`RenderReport::output_dir`).
     pub root: PathBuf,
@@ -86,6 +127,8 @@ pub struct StaticServerConfig {
     /// view. `None` when nobody needs to know. Sends never block: a
     /// full channel drops the report (the next view sends again).
     pub page_requests: Option<tokio::sync::mpsc::Sender<PathBuf>>,
+    /// The pdf.js tree to serve under [`PDFJS_PREFIX`]; `None` serves raw PDFs as before.
+    pub pdfjs: Option<PdfjsTree>,
 }
 
 #[derive(Clone)]
@@ -94,6 +137,7 @@ struct StaticState {
     default_file: Option<Arc<str>>,
     hub: ReloadHub,
     page_requests: Option<tokio::sync::mpsc::Sender<PathBuf>>,
+    pdfjs: Option<PdfjsTree>,
 }
 
 impl StaticState {
@@ -103,7 +147,7 @@ impl StaticState {
         if is_head || is_cors_fetch {
             return;
         }
-        if !path.extension().is_some_and(|e| e == "html") {
+        if !is_page_extension(path) {
             return;
         }
         if let Some(tx) = &self.page_requests {
@@ -112,17 +156,30 @@ impl StaticState {
     }
 }
 
-/// Build the router: the SSE endpoint plus a fallback that serves
-/// `config.root`.
+/// Extensions whose views count as page views: HTML, and PDF (shown through the viewer).
+fn is_page_extension(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("pdf"))
+}
+
+fn is_pdf(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
+}
+
+/// Build the router: the SSE endpoint, the client script, and a fallback that serves
+/// `config.root` (and the pdf.js tree under [`PDFJS_PREFIX`]).
 pub fn build_router(config: StaticServerConfig, hub: ReloadHub) -> Router {
     let state = StaticState {
         root: Arc::from(config.root),
         default_file: config.default_file.map(Into::into),
         hub,
         page_requests: config.page_requests,
+        pdfjs: config.pdfjs,
     };
     Router::new()
         .route(EVENTS_PATH, get(events))
+        .route(CLIENT_PATH, get(client_script))
         .fallback(serve_path)
         .with_state(state)
 }
@@ -152,6 +209,17 @@ async fn events(State(state): State<StaticState>) -> impl IntoResponse {
     Sse::new(stream).keep_alive(KeepAlive::default())
 }
 
+/// `GET /__q2-preview/client.js`: the reload client as a file, for pages whose CSP forbids the
+/// inline copy (the pdf.js viewer).
+async fn client_script() -> Response {
+    bytes_response(
+        CLIENT_JS.as_bytes().to_vec(),
+        StatusCode::OK,
+        HeaderValue::from_static("application/javascript"),
+        false,
+    )
+}
+
 /// Serve `router` on `listener` until `shutdown` resolves, then finish
 /// gracefully. Callers must also call [`ReloadHub::shutdown`] so the
 /// open SSE streams end; otherwise the graceful drain waits on them.
@@ -178,11 +246,17 @@ async fn serve_path(State(state): State<StaticState>, req: Request) -> Response 
         .is_some_and(|v| v.as_bytes() == b"cors");
 
     let Some(segments) = decode_segments(&raw_path) else {
-        return not_found(&state, is_head).await;
+        return not_found(&state, &raw_path, is_head).await;
     };
-    if segments.is_empty() {
-        return serve_root(&state, is_head).await;
+    if raw_path.starts_with(PDFJS_PREFIX)
+        && let Some(tree) = &state.pdfjs
+    {
+        return serve_pdfjs(tree, &segments, is_head);
     }
+    if segments.is_empty() {
+        return serve_root(&state, &raw_path, is_head).await;
+    }
+    let is_navigation = is_document_navigation(req.headers());
     let full = segments
         .iter()
         .fold(state.root.to_path_buf(), |p, s| p.join(s));
@@ -190,33 +264,108 @@ async fn serve_path(State(state): State<StaticState>, req: Request) -> Response 
     match tokio::fs::metadata(&full).await {
         Ok(meta) if meta.is_dir() => {
             if !raw_path.ends_with('/') {
-                return redirect(StatusCode::MOVED_PERMANENTLY, &format!("{raw_path}/"));
+                return redirect(
+                    StatusCode::MOVED_PERMANENTLY,
+                    &relative_url(&raw_path, &format!("{raw_path}/")),
+                );
             }
             let index = full.join("index.html");
             match tokio::fs::read(&index).await {
                 Ok(bytes) => {
                     state.note_page_view(&index, is_head, is_cors_fetch);
-                    file_response(&index, bytes, StatusCode::OK, is_cors_fetch, is_head)
+                    file_response(
+                        &index,
+                        bytes,
+                        StatusCode::OK,
+                        is_cors_fetch,
+                        is_head,
+                        &raw_path,
+                    )
                 }
-                Err(_) => not_found(&state, is_head).await,
+                Err(_) => not_found(&state, &raw_path, is_head).await,
             }
         }
         Ok(meta) if meta.is_file() => match tokio::fs::read(&full).await {
             Ok(bytes) => {
                 state.note_page_view(&full, is_head, is_cors_fetch);
-                file_response(&full, bytes, StatusCode::OK, is_cors_fetch, is_head)
+                if is_navigation && is_pdf(&full) && state.pdfjs.is_some() {
+                    return redirect(StatusCode::FOUND, &viewer_url(&raw_path, &raw_path));
+                }
+                file_response(
+                    &full,
+                    bytes,
+                    StatusCode::OK,
+                    is_cors_fetch,
+                    is_head,
+                    &raw_path,
+                )
             }
-            Err(_) => not_found(&state, is_head).await,
+            Err(_) => not_found(&state, &raw_path, is_head).await,
         },
-        _ => not_found(&state, is_head).await,
+        _ => not_found(&state, &raw_path, is_head).await,
     }
+}
+
+/// A browser navigating to the URL (address bar, link, redirect), not the viewer's own `fetch()`
+/// of the PDF (`mode=cors`) or an `<iframe>`.
+fn is_document_navigation(headers: &axum::http::HeaderMap) -> bool {
+    let is = |name: &str, want: &[u8]| headers.get(name).is_some_and(|v| v.as_bytes() == want);
+    is("sec-fetch-mode", b"navigate") && is("sec-fetch-dest", b"document")
+}
+
+/// The viewer URL for a PDF at the percent-encoded root-relative path `pdf_path`, relative to
+/// the request path `from`. `file` is relative to the viewer page, which is what pdf.js resolves
+/// it against. No hash parameter: any `#view=`/`#pagemode=` makes pdf.js forget the page and
+/// zoom on reload.
+fn viewer_url(from: &str, pdf_path: &str) -> String {
+    let file = utf8_percent_encode(&relative_url(VIEWER_PATH, pdf_path), QUERY_VALUE).to_string();
+    format!("{}?file={file}", relative_url(from, VIEWER_PATH))
+}
+
+/// The way back to the site root from the page at request path `from`: `./` at the top level,
+/// else one `../` per directory. Counts the raw path's slashes, as the browser does when it
+/// resolves a relative URL against it.
+fn root_prefix(from: &str) -> String {
+    match from.matches('/').count().saturating_sub(1) {
+        0 => "./".to_string(),
+        depth => "../".repeat(depth),
+    }
+}
+
+/// The root-relative URL `to` (`/a/b.html`), relative to the request path `from`. The server
+/// never sees a path-stripping proxy's prefix, so every URL it emits must be relative for the
+/// browser to keep it under that prefix.
+fn relative_url(from: &str, to: &str) -> String {
+    format!("{}{}", root_prefix(from), to.trim_start_matches('/'))
+}
+
+/// `/__q2-preview/pdfjs/...`: a file of the bundled pdf.js tree, with the reload client added
+/// to the viewer page. Misses are 404 (or the en-US locale alias), never the site's 404 page.
+fn serve_pdfjs(tree: &PdfjsTree, segments: &[String], is_head: bool) -> Response {
+    // `segments` begins with `__q2-preview`, `pdfjs`.
+    let rel = segments[1..].join("/");
+    let Some(served) = crate::resolve_pdfjs_rel(&rel, |r| tree(r).is_some()) else {
+        return plain_not_found(is_head);
+    };
+    let Some(mut bytes) = tree(&served) else {
+        return plain_not_found(is_head);
+    };
+    let content_type = HeaderValue::from_static(spa_manifest::content_type_for(&served));
+    if served == "pdfjs/web/viewer.html" {
+        bytes = inject_client_script_tag(bytes);
+    }
+    let mut response = bytes_response(bytes, StatusCode::OK, content_type, is_head);
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, PDFJS_CACHE);
+    response
 }
 
 /// Percent-decode a request path into its non-empty segments, or
 /// `None` when it must be refused: undecodable, a `..` segment (any
 /// spelling, since decoding happened first), a backslash (a separator
 /// on Windows), or a NUL.
-fn decode_segments(raw_path: &str) -> Option<Vec<String>> {
+pub(super) fn decode_segments(raw_path: &str) -> Option<Vec<String>> {
     let decoded = percent_decode_str(raw_path).decode_utf8().ok()?;
     let mut segments = Vec::new();
     for segment in decoded.split('/') {
@@ -233,11 +382,11 @@ fn decode_segments(raw_path: &str) -> Option<Vec<String>> {
 
 /// `/`: `index.html`, else a redirect to the default file, else a
 /// listing of the rendered pages.
-async fn serve_root(state: &StaticState, is_head: bool) -> Response {
+async fn serve_root(state: &StaticState, raw_path: &str, is_head: bool) -> Response {
     let index = state.root.join("index.html");
     if let Ok(bytes) = tokio::fs::read(&index).await {
         state.note_page_view(&index, is_head, false);
-        return file_response(&index, bytes, StatusCode::OK, false, is_head);
+        return file_response(&index, bytes, StatusCode::OK, false, is_head, raw_path);
     }
     if let Some(default_file) = &state.default_file
         && tokio::fs::metadata(state.root.join(default_file.as_ref()))
@@ -245,11 +394,28 @@ async fn serve_root(state: &StaticState, is_head: bool) -> Response {
             .is_ok_and(|m| m.is_file())
     {
         let location = format!("/{}", encode_path(default_file));
-        return redirect(StatusCode::FOUND, &location);
+        if state.pdfjs.is_some() && is_pdf(Path::new(default_file.as_ref())) {
+            // A PDF-only output: straight to the viewer, counting the view (lazy execution).
+            state.note_page_view(&state.root.join(default_file.as_ref()), is_head, false);
+            return redirect(StatusCode::FOUND, &viewer_url(raw_path, &location));
+        }
+        return redirect(StatusCode::FOUND, &relative_url(raw_path, &location));
+    }
+    if let Some(text) = state.hub.failure() {
+        let html = render_failure(&text);
+        return html_response(
+            inject_client(html.into_bytes(), raw_path),
+            StatusCode::OK,
+            is_head,
+        );
     }
     let pages = list_html_pages(&state.root);
-    let html = render_listing(&pages);
-    html_response(inject_client(html.into_bytes()), StatusCode::OK, is_head)
+    let html = render_listing(&pages, raw_path);
+    html_response(
+        inject_client(html.into_bytes(), raw_path),
+        StatusCode::OK,
+        is_head,
+    )
 }
 
 /// Every `.html` under `root` except `404.html`, as `/`-separated
@@ -293,7 +459,21 @@ fn list_html_pages(root: &Path) -> Vec<String> {
     pages
 }
 
-fn render_listing(pages: &[String]) -> String {
+/// The page shown at `/` when the last render wrote nothing: its
+/// diagnostics, as plain text. The client script is injected, so the page
+/// reloads itself once a render succeeds.
+fn render_failure(text: &str) -> String {
+    format!(
+        "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\">\
+         <title>q2 preview: render failed</title></head>\n<body>\n\
+         <h1>The render failed</h1>\n<p>Nothing was rendered. Fix the \
+         errors below; this page reloads when a render succeeds.</p>\n\
+         <pre>{}</pre>\n</body>\n</html>\n",
+        escape_html(text)
+    )
+}
+
+fn render_listing(pages: &[String], raw_path: &str) -> String {
     let mut html = String::from(
         "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\">\
          <title>q2 preview</title></head>\n<body>\n\
@@ -301,7 +481,7 @@ fn render_listing(pages: &[String]) -> String {
          pick a page.</p>\n<ul>\n",
     );
     for page in pages {
-        let href = format!("/{}", encode_path(page));
+        let href = relative_url(raw_path, &encode_path(page));
         html.push_str(&format!(
             "<li><a href=\"{}\">{}</a></li>\n",
             escape_html(&href),
@@ -313,7 +493,7 @@ fn render_listing(pages: &[String]) -> String {
 }
 
 /// Percent-encode a `/`-separated relative path segment by segment.
-fn encode_path(rel: &str) -> String {
+pub fn encode_path(rel: &str) -> String {
     rel.split('/')
         .map(|s| utf8_percent_encode(s, PATH_SEGMENT).to_string())
         .collect::<Vec<_>>()
@@ -336,11 +516,22 @@ fn escape_html(s: &str) -> String {
 
 /// The site's `404.html` with the client injected (so a page opened
 /// before it rendered goes live once it exists), else a plain 404.
-async fn not_found(state: &StaticState, is_head: bool) -> Response {
+async fn not_found(state: &StaticState, raw_path: &str, is_head: bool) -> Response {
     let page = state.root.join("404.html");
     if let Ok(bytes) = tokio::fs::read(&page).await {
-        return file_response(&page, bytes, StatusCode::NOT_FOUND, false, is_head);
+        return file_response(
+            &page,
+            bytes,
+            StatusCode::NOT_FOUND,
+            false,
+            is_head,
+            raw_path,
+        );
     }
+    plain_not_found(is_head)
+}
+
+pub(super) fn plain_not_found(is_head: bool) -> Response {
     let body = b"Not Found".to_vec();
     let mut response = Response::builder()
         .status(StatusCode::NOT_FOUND)
@@ -355,7 +546,7 @@ async fn not_found(state: &StaticState, is_head: bool) -> Response {
     response
 }
 
-fn redirect(status: StatusCode, location: &str) -> Response {
+pub(super) fn redirect(status: StatusCode, location: &str) -> Response {
     Response::builder()
         .status(status)
         .header(header::LOCATION, location)
@@ -364,27 +555,48 @@ fn redirect(status: StatusCode, location: &str) -> Response {
         .unwrap_or_else(|_| StatusCode::NOT_FOUND.into_response())
 }
 
-/// A file from disk with its content type. HTML gets the client
-/// unless the request was a CORS fetch.
+/// A file from disk with its content type, served for the request path
+/// `raw_path`. HTML gets the client unless the request was a CORS fetch.
 fn file_response(
     path: &Path,
     bytes: Vec<u8>,
     status: StatusCode,
     is_cors_fetch: bool,
     is_head: bool,
+    raw_path: &str,
 ) -> Response {
     let mime = mime_guess::from_path(path).first_or_octet_stream();
     if mime.type_() == mime_guess::mime::TEXT && mime.subtype() == mime_guess::mime::HTML {
         let body = if is_cors_fetch {
             bytes
         } else {
-            inject_client(bytes)
+            inject_client(bytes, raw_path)
         };
         return html_response(body, status, is_head);
     }
     let content_type = HeaderValue::from_str(mime.as_ref())
         .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream"));
-    bytes_response(bytes, status, content_type, is_head)
+    let mut response = bytes_response(bytes, status, content_type, is_head);
+    if is_search_asset(path) {
+        response
+            .headers_mut()
+            .insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, CORS_ANY);
+    }
+    response
+}
+
+/// Is this file part of the website search bundle
+/// (`<lib_dir>/quarto-search/…`)? Those are served with
+/// `Access-Control-Allow-Origin: *` so a *federated* parent site being
+/// previewed on another port can merge this site's index — the one
+/// cross-origin read a rendered site is designed to allow (plan:
+/// "Federated search across sites", constraint 2). Nothing else gets
+/// the header.
+fn is_search_asset(path: &Path) -> bool {
+    let components: Vec<&std::ffi::OsStr> = path.components().map(|c| c.as_os_str()).collect();
+    components
+        .windows(2)
+        .any(|pair| pair[0] == "site_libs" && pair[1] == "quarto-search")
 }
 
 fn html_response(body: Vec<u8>, status: StatusCode, is_head: bool) -> Response {
@@ -410,10 +622,30 @@ fn bytes_response(
     response
 }
 
+/// Splice a `<script src>` for the external client in before the last `</body>` of the viewer
+/// page, with the same `data-q2-root` the inline copy gets.
+fn inject_client_script_tag(html: Vec<u8>) -> Vec<u8> {
+    let src = relative_url(VIEWER_PATH, CLIENT_PATH);
+    let root = root_prefix(VIEWER_PATH);
+    splice_before_body_end(
+        html,
+        &format!("<script src=\"{src}\" data-q2-root=\"{root}\"></script>\n"),
+    )
+}
+
 /// Splice the client script in before the last `</body>` (any case),
-/// or append it when the page has none.
-fn inject_client(mut html: Vec<u8>) -> Vec<u8> {
-    let tag = format!("<script>\n{CLIENT_JS}</script>\n");
+/// or append it when the page has none. `data-q2-root` tells the client
+/// how to get from the page at request path `raw_path` back to the site
+/// root, so its own requests survive a path-prefix proxy.
+fn inject_client(html: Vec<u8>, raw_path: &str) -> Vec<u8> {
+    let root = root_prefix(raw_path);
+    splice_before_body_end(
+        html,
+        &format!("<script data-q2-root=\"{root}\">\n{CLIENT_JS}</script>\n"),
+    )
+}
+
+fn splice_before_body_end(mut html: Vec<u8>, tag: &str) -> Vec<u8> {
     let lower = html.to_ascii_lowercase();
     let needle = b"</body>";
     match lower
@@ -421,7 +653,7 @@ fn inject_client(mut html: Vec<u8>) -> Vec<u8> {
         .rposition(|window| window == needle)
     {
         Some(at) => {
-            html.splice(at..at, tag.into_bytes());
+            html.splice(at..at, tag.bytes());
         }
         None => html.extend_from_slice(tag.as_bytes()),
     }
@@ -438,16 +670,33 @@ mod tests {
     fn client_script_never_closes_its_own_tag() {
         assert!(!CLIENT_JS.to_ascii_lowercase().contains("</script"));
         assert!(
-            CLIENT_JS.contains(&format!("\"{EVENTS_PATH}\"")),
+            CLIENT_JS.contains(&format!("\"{}\"", EVENTS_PATH.trim_start_matches('/'))),
             "client must subscribe to EVENTS_PATH exactly"
+        );
+        assert!(
+            CLIENT_JS.contains(&format!("\"{}\"", VIEWER_PATH.trim_start_matches('/'))),
+            "client must recognize VIEWER_PATH exactly"
+        );
+    }
+
+    #[test]
+    fn relative_urls_climb_one_level_per_directory() {
+        assert_eq!(root_prefix("/"), "./");
+        assert_eq!(root_prefix("/a.html"), "./");
+        assert_eq!(root_prefix("/a/"), "../");
+        assert_eq!(root_prefix("/a/b/c.html"), "../../");
+        assert_eq!(relative_url("/sub", "/sub/"), "./sub/");
+        assert_eq!(
+            relative_url("/a/b.pdf", VIEWER_PATH),
+            "../__q2-preview/pdfjs/web/viewer.html"
         );
     }
 
     #[test]
     fn inject_goes_before_the_last_body_tag_of_any_case() {
-        let out = inject_client(b"<html><BODY><p>x</p></BODY></html>".to_vec());
+        let out = inject_client(b"<html><BODY><p>x</p></BODY></html>".to_vec(), "/");
         let s = String::from_utf8(out).unwrap();
-        let script = s.find("<script>").unwrap();
+        let script = s.find("<script").unwrap();
         let body_end = s.find("</BODY>").unwrap();
         assert!(script < body_end);
         assert!(s.ends_with("</BODY></html>"));
@@ -455,9 +704,9 @@ mod tests {
 
     #[test]
     fn inject_appends_when_there_is_no_body_tag() {
-        let out = inject_client(b"<p>fragment</p>".to_vec());
+        let out = inject_client(b"<p>fragment</p>".to_vec(), "/");
         let s = String::from_utf8(out).unwrap();
-        assert!(s.starts_with("<p>fragment</p><script>"));
+        assert!(s.starts_with("<p>fragment</p><script data-q2-root=\"./\">"));
     }
 
     #[test]

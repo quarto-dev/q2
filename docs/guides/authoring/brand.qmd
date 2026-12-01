@@ -1037,9 +1037,9 @@ q2 use brand myorg/monorepo/brands/dark
 q2 use brand https://example.com/brand.tar.gz
 ```
 
-A GitHub source may name a tag or branch with `@<ref>`, and a subdirectory
-within the repository. With no `@<ref>`, Quarto looks for a `main` branch and
-then a `master` branch.
+A GitHub source may name a tag, branch, or commit SHA with `@<ref>`, and a subdirectory
+within the repository. With no `@<ref>`, Quarto uses the repository's default
+branch, whatever it is called.
 
 #### Where the brand lands
 
@@ -1095,6 +1095,14 @@ In a script, on CI, or with `--json` there is nobody to ask, and Quarto
 q2 use brand myorg/shared-brand --trust
 ```
 
+A dry run of a remote source still downloads it to build the plan, so it needs
+the same trust. In a terminal, `q2 use brand <source> --dry-run` asks before it
+downloads. In a script, pass `--trust` with `--dry-run`:
+
+``` {.bash filename="Terminal"}
+q2 use brand myorg/shared-brand --dry-run --trust --no-prompt
+```
+
 ::: callout-note
 ## `--force` and `--trust` are different permissions
 
@@ -1106,6 +1114,9 @@ an existing `brand:` declaration.
 Neither implies the other, deliberately. A script that needs to replace a
 local brand should not thereby gain permission to execute whatever a URL
 serves.
+
+The two flags also differ under `--dry-run`. A dry run downloads but never
+overwrites, so `--trust` combines with `--dry-run` and `--force` does not.
 :::
 
 #### Non-interactive usage

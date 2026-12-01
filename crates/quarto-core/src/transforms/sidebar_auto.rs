@@ -95,6 +95,7 @@ fn expand_entries(
                 id,
                 contents,
                 expanded,
+                active,
             } => {
                 // Recurse into nested sections so `auto:` nested under a
                 // hand-written section also expands.
@@ -106,6 +107,7 @@ fn expand_entries(
                     id,
                     contents: new_contents,
                     expanded,
+                    active,
                 });
             }
             other => out.push(other),
@@ -131,6 +133,7 @@ fn strip_entries(
                 id,
                 contents,
                 expanded,
+                active,
             } => {
                 let new_contents = strip_entries(contents, diagnostics);
                 out.push(SidebarEntry::Section {
@@ -140,6 +143,7 @@ fn strip_entries(
                     id,
                     contents: new_contents,
                     expanded,
+                    active,
                 });
             }
             other => out.push(other),
@@ -216,7 +220,7 @@ fn collect_candidates<'a>(
         AutoSpec::All => {
             let candidates: Vec<&DocumentProfile> = profiles
                 .iter()
-                .filter(|p| !p.draft)
+                .filter(|p| index.is_linkable(p))
                 .filter(|p| !is_top_level_index(p))
                 .collect();
             (candidates, Scope::Grouped)
@@ -225,7 +229,7 @@ fn collect_candidates<'a>(
             let matcher = auto_matcher(std::slice::from_ref(pat));
             let candidates: Vec<&DocumentProfile> = profiles
                 .iter()
-                .filter(|p| !p.draft)
+                .filter(|p| index.is_linkable(p))
                 .filter(|p| matches_spec(p, matcher.as_ref()))
                 .collect();
             // D1 — a bare directory is Q1's "auto-dir": the directory
@@ -243,7 +247,7 @@ fn collect_candidates<'a>(
             let matcher = auto_matcher(pats);
             let candidates: Vec<&DocumentProfile> = profiles
                 .iter()
-                .filter(|p| !p.draft)
+                .filter(|p| index.is_linkable(p))
                 .filter(|p| matches_spec(p, matcher.as_ref()))
                 .collect();
             // A Paths spec is always flat — grouping semantics are
@@ -420,6 +424,7 @@ fn section_for_dir(dir: &str, members: &[&DocumentProfile]) -> SidebarEntry {
         id: None,
         contents,
         expanded: false,
+        active: false,
     }
 }
 
@@ -1090,6 +1095,26 @@ mod tests {
         }
     }
 
+    /// Test 24b — a draft whose `draft-mode` is `visible` is linkable,
+    /// so the auto sidebar lists it; so does an authoring view
+    /// (hub-client, `q2 preview --static`) for any draft.
+    #[test]
+    fn auto_keeps_linkable_drafts() {
+        use crate::project::drafts::{DraftMode, DraftView, RenderAudience};
+        let mut visible = make_profile_draft("b.qmd", "B");
+        visible.draft_mode = DraftMode::Visible;
+        let index = ProjectIndex::new(vec![make_profile("a.qmd", "A"), visible]);
+        let mut diags = Vec::new();
+        assert_eq!(expand_spec(&AutoSpec::All, &index, &mut diags).len(), 2);
+
+        let index = ProjectIndex::new(vec![
+            make_profile("a.qmd", "A"),
+            make_profile_draft("b.qmd", "B"),
+        ])
+        .with_draft_view(DraftView::new(RenderAudience::Authoring, true));
+        assert_eq!(expand_spec(&AutoSpec::All, &index, &mut diags).len(), 2);
+    }
+
     /// Test 25 — when no index is available, `strip_auto` drops the
     /// Auto entry and emits a structured Q-13-5 warning.
     #[test]
@@ -1192,6 +1217,7 @@ mod tests {
                 id: None,
                 contents: vec![inner_auto],
                 expanded: false,
+                active: false,
             }],
             ..Sidebar::with_defaults()
         };

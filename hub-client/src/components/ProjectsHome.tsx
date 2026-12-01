@@ -1,9 +1,9 @@
 /**
- * ProjectsHome — full-page projects view (explore/projects-collections-ui).
+ * ProjectsHome — full-page projects view.
  *
  * Implements the "Short term" design from QH-ProjectManagement-July26.fig:
  * collections + streamlined entry, buildable on today's metadata. Replaces the
- * ProjectSelector modal on this exploration branch:
+ * ProjectSelector modal:
  *   - header bar: logo, search (⌘K), Connect/Import ▾, ＋ New ▾, avatar menu
  *   - personal collections with project cards (paged at 6+)
  *   - "Everything else" list with per-project ⋯ menu, Rename and Peek for
@@ -78,6 +78,7 @@ function renderChoiceTree(
 import Tooltip from './Tooltip';
 import ModalDialog from './ModalDialog';
 import { common } from '../strings';
+import SignInStatus from './auth/SignInStatus';
 import { sortProjectItems, sortOrderLabel, type SortOrder } from '../utils/projectSort';
 import { buildProjectListExport, parseProjectListImport } from '../services/projectListExport';
 import type { Face } from '../utils/facepile';
@@ -694,9 +695,13 @@ export default function ProjectsHome({
   // Success unmounts this view; failure surfaces connectionError, which
   // clears the marker below.
   const [openingId, setOpeningId] = useState<string | null>(null);
-  useEffect(() => {
+  // Clear the marker when a connection error surfaces — adjusted during
+  // render so a stale marker never commits (bd-cp9wzu6o).
+  const [prevConnectionError, setPrevConnectionError] = useState(connectionError);
+  if (connectionError !== prevConnectionError) {
+    setPrevConnectionError(connectionError);
     if (connectionError) setOpeningId(null);
-  }, [connectionError]);
+  }
 
   const handleOpen = useCallback(async (item: ProjectItem) => {
     setOpeningId(item.indexDocId);
@@ -1093,9 +1098,14 @@ export default function ProjectsHome({
   const sortLabel = sortOrderLabel(sortOrder);
 
   // The current user, as a face (real identity from user settings).
-  const selfUser: Face | undefined = userSettings
-    ? { name: `${userSettings.userName} (you)`, initials: initialsFor(userSettings.userName), color: userSettings.userColor }
-    : undefined;
+  // Memoized so contributorsFor can depend on it without being recreated
+  // every render (userSettings state identity is stable between changes).
+  const selfUser: Face | undefined = useMemo(
+    () => userSettings
+      ? { name: `${userSettings.userName} (you)`, initials: initialsFor(userSettings.userName), color: userSettings.userColor }
+      : undefined,
+    [userSettings],
+  );
 
   // Real contributors for a project: the identities cached on its summary
   // (populated from the index doc when anyone opens it). A project nobody
@@ -1110,8 +1120,7 @@ export default function ProjectsHome({
       if (real.length > 0) return real;
       return selfUser ? [{ ...selfUser, name: selfUser.name.replace(/ \(you\)$/, '') }] : [];
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [userSettings?.userName, userSettings?.userColor],
+    [selfUser],
   );
 
   const renderFacepile = (users: Face[], size: 'sm' | 'md' | 'lg', max = 3) => {
@@ -1773,6 +1782,9 @@ export default function ProjectsHome({
               </Menu>
             )}
           </div>
+          {/* Optional auth (prototype): sign-in status + button. Renders
+              nothing when auth is off. */}
+          <SignInStatus className="qh-auth" />
           <div className="qh-menu-anchor qh-avatar-anchor">
             <button
               className="qh-avatar"
@@ -2382,11 +2394,15 @@ export default function ProjectsHome({
         </ModalDialog>
       )}
 
-      <ShareDialog
-        isOpen={showLinkDialog}
-        shareableUrl={projectSetLinkUrl}
-        onClose={() => setShowLinkDialog(false)}
-      />
+      {/* Mounted only while open, so every open is a fresh dialog (bd-cp9wzu6o) */}
+      {showLinkDialog && (
+        <ShareDialog
+          isOpen
+          shareableUrl={projectSetLinkUrl}
+          onClose={() => setShowLinkDialog(false)}
+          variant="projectSet"
+        />
+      )}
 
       <footer className="qh-footer">
         <Tooltip content={`Built: ${__BUILD_TIME__} · Commit date: ${__GIT_COMMIT_DATE__}`}>
@@ -2394,7 +2410,6 @@ export default function ProjectsHome({
             {__GIT_COMMIT_HASH__}
           </span>
         </Tooltip>
-        <span className="qh-footer-note">collections UI exploration</span>
       </footer>
     </div>
   );

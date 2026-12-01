@@ -31,7 +31,7 @@ use crate::project::{DocumentInfo, ProjectContext};
 use crate::render::{BinaryDependencies, RenderContext};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::render_to_file::{
-    RenderToFileResult, apply_project_output_dir_to_options, determine_output_paths,
+    RenderToFileResult, apply_project_output_dir_to_options, determine_output_paths_with_ext,
     finalize_rendered_output,
 };
 use crate::resource_resolver::ResourceResolverContext;
@@ -134,7 +134,8 @@ async fn render_chapter_paused(
     ctx.engine_registry_override = render_options.engine_registry_override.clone();
     ctx.execution_policy = render_options.execution_policy.clone();
 
-    let (paused, diagnostics) = render_qmd_to_ast_partial(
+    let record_sources_notice = record_sources_not_honored(project, document, content, &runtime);
+    let (paused, mut diagnostics) = render_qmd_to_ast_partial(
         content,
         source_name,
         &mut ctx,
@@ -145,7 +146,45 @@ async fn render_chapter_paused(
     .await?;
 
     state = ChapterPauseState::extract_from(&mut ctx);
+    diagnostics.extend(record_sources_notice);
     Ok((paused.ast, state, diagnostics, paused.source_context))
+}
+
+/// OPR-6: the merged single-file book builds its own per-chapter pipeline, which has no seam for a
+/// stored execution record, so a chapter that sets `execute: record-sources` (anything but the
+/// default `engine`) is told so rather than silently executing. Carrying a record through this
+/// path is a follow-up.
+fn record_sources_not_honored(
+    project: &ProjectContext,
+    document: &DocumentInfo,
+    content: &[u8],
+    runtime: &Arc<dyn SystemRuntime>,
+) -> Option<DiagnosticMessage> {
+    use crate::record::{CommandSources, RecordSource, Trust, resolve_record_sources};
+    let text = String::from_utf8_lossy(content);
+    let resolved = resolve_record_sources(
+        project,
+        &document.input,
+        Some(&text),
+        runtime.as_ref(),
+        &CommandSources::RENDER,
+        Trust::Override,
+    )
+    .ok()?;
+    (resolved.origin.is_some() && resolved.sources.as_slice() != [RecordSource::Engine]).then(
+        || {
+            quarto_error_reporting::DiagnosticMessageBuilder::warning(
+                "`execute: record-sources` is not honored in a single-file book",
+            )
+            .problem(
+                "A book rendered to one file runs each chapter through its own pipeline, which \
+                 does not read stored execution records, so this chapter's code runs with the \
+                 engine as usual. Render the book as separate files, or render the chapter \
+                 alone, to use a record.",
+            )
+            .build()
+        },
+    )
 }
 
 /// Book-level fields carried forward from the first rendered chapter
@@ -298,7 +337,6 @@ pub(crate) async fn render_book_core<S, T>(
 
     let mut chapters: Vec<(BookRenderItem, Pandoc)> = Vec::with_capacity(book_items.len());
     let mut book_level: Option<BookLevelState> = None;
-    let mut first_chapter_dir: Option<std::path::PathBuf> = None;
     let mut artifacts = ArtifactStore::default();
     // The book-level diagnostics; each chapter's go in `chapter_diagnostics`
     // with their own `SourceContext`.
@@ -402,16 +440,6 @@ pub(crate) async fn render_book_core<S, T>(
                 &mut state,
                 chapter_pandoc.meta.clone(),
             ));
-            // The merged document's meta is seeded from this chapter's
-            // meta, so its marked `Path` values (`bibliography`, `csl`, …)
-            // are rebased to *this* chapter's directory — that's the base
-            // the deferred citeproc must resolve them against
-            // (bd-oqoozmtr).
-            first_chapter_dir = Some(
-                input_path
-                    .parent()
-                    .map_or_else(|| std::path::PathBuf::from("."), |p| p.to_path_buf()),
-            );
         }
 
         chapters.push((item.clone(), chapter_pandoc));
@@ -474,7 +502,9 @@ pub(crate) async fn render_book_core<S, T>(
     // the directory the merged meta's marked `Path` values were rebased
     // to; `book_level` is seeded from the same chapter, so the Option
     // always has a value) for use down there.
-    let citeproc_base_dir = first_chapter_dir.unwrap_or_else(|| project.dir.clone());
+    // bd-okqrjh8v: marked `bibliography`/`csl` values are in pivot
+    // (project-root-relative) form, so the base is the project root.
+    let citeproc_base_dir = project.dir.clone();
 
     // Derive Q2's `epub-cover-image` key from `book.cover-image` (EPUB
     // output only, and only when the author set no explicit
@@ -529,6 +559,8 @@ pub(crate) async fn render_book_core<S, T>(
     ctx.user_grammar_provider = book_level.user_grammar_provider;
     ctx.resource_report = book_level.resource_report;
     ctx.prepare_options = prepare_options;
+    ctx.cancellation = options.cancellation.clone();
+    ctx.child_deadline = options.child_deadline;
 
     let merged_doc = crate::stage::DocumentAst {
         path: synthetic_input,
@@ -547,6 +579,7 @@ pub(crate) async fn render_book_core<S, T>(
         warnings: Vec::new(),
         recorded_includes: Vec::new(),
         derived_listing: Default::default(),
+        authored_meta: None,
     };
 
     // Run the merged document's Crossref phase (`crossref-index` +
@@ -648,6 +681,7 @@ pub(crate) async fn render_book_core<S, T>(
             warnings: crossref_doc.warnings,
             recorded_includes: crossref_doc.recorded_includes,
             derived_listing: crossref_doc.derived_listing,
+            authored_meta: crossref_doc.authored_meta,
         }
     };
 
@@ -688,10 +722,72 @@ pub(crate) async fn render_book_single_file(
     project_artifacts: Option<&mut ArtifactStore>,
     render_options: &crate::render_to_file::RenderToFileOptions,
 ) -> Result<RenderToFileResult> {
+    match render_book_single_file_with(
+        project,
+        book_items,
+        format,
+        runtime,
+        project_artifacts,
+        render_options,
+        BookFileExtras::default(),
+    )
+    .await?
+    {
+        BookFileOutcome::Done(result) => Ok(result),
+        BookFileOutcome::Cancelled => Err(QuartoError::other("book render cancelled".to_string())),
+    }
+}
+
+/// What the book download adds to [`render_book_single_file`] (epic E10,
+/// P10-D4): the per-chapter [`PartialKind`] (default: native) and the cancel
+/// hooks. The output extension is `format.output_extension`, so the caller
+/// that wants typst source sets it on the `Format` it passes (P10-D2).
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Default)]
+pub(crate) struct BookFileExtras<'a> {
+    pub chapter_kind:
+        Option<&'a mut dyn FnMut(&BookRenderItem) -> (PartialKind, Vec<DiagnosticMessage>)>,
+    pub hooks: Option<&'a dyn crate::project::book::BookRenderHooks>,
+}
+
+/// [`render_book_single_file_with`]'s result: a [`BookRenderHooks`] call
+/// that cancelled is not a failure, so the route can tell the two apart.
+///
+/// [`BookRenderHooks`]: crate::project::book::BookRenderHooks
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) enum BookFileOutcome {
+    Done(RenderToFileResult),
+    Cancelled,
+}
+
+/// [`render_book_single_file`] with the book download's extras. The
+/// returned result's `unexecuted_cells` is the sum over every chapter.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) async fn render_book_single_file_with(
+    project: &ProjectContext,
+    book_items: &[BookRenderItem],
+    format: &Format,
+    runtime: Arc<dyn SystemRuntime>,
+    project_artifacts: Option<&mut ArtifactStore>,
+    render_options: &crate::render_to_file::RenderToFileOptions,
+    extras: BookFileExtras<'_>,
+) -> Result<BookFileOutcome> {
+    let BookFileExtras {
+        chapter_kind,
+        hooks,
+    } = extras;
+    let mut native_kind = |_: &BookRenderItem| (PartialKind::Native, Vec::new());
+    let chapter_kind: &mut dyn FnMut(&BookRenderItem) -> (PartialKind, Vec<DiagnosticMessage>) =
+        match chapter_kind {
+            Some(f) => f,
+            None => &mut native_kind,
+        };
     let binaries = BinaryDependencies::discover(runtime.as_ref());
     let options = BookRenderOptions {
         engine_registry_override: render_options.engine_registry_override.clone(),
         execution_policy: render_options.execution_policy.clone(),
+        cancellation: render_options.cancellation.clone(),
+        child_deadline: render_options.child_deadline,
     };
     let project_type = crate::project::orchestrator::project_type_for(project);
     let runtime_for_tail = runtime.clone();
@@ -708,22 +804,24 @@ pub(crate) async fn render_book_single_file(
                 format.identifier,
             ),
             prepare_options: None,
-            hooks: None,
+            hooks,
         },
-        &mut |_| (PartialKind::Native, Vec::new()),
+        chapter_kind,
         |stem| {
             // `book_output_stem` + the same output-dir-resolution policy
             // every document uses, fed a synthetic input path so
             // `determine_output_paths` derives the same stem back out
             // without duplicating its fallback logic. Native ignores the
-            // caller's options here (`default()`), exactly as before.
+            // caller's options here (`default()`), exactly as before; the
+            // extension is the format's (P10-D2: the book download sets it).
             let synthetic_input = project.dir.join(format!("{stem}.qmd"));
             let options = crate::render_to_file::RenderToFileOptions::default();
             let effective_options =
                 apply_project_output_dir_to_options(&options, project, &synthetic_input);
-            let (output_path, output_dir, output_stem) = determine_output_paths(
+            let (output_path, output_dir, output_stem) = determine_output_paths_with_ext(
                 &synthetic_input,
                 &format.target_format,
+                Some(&format.output_extension),
                 &effective_options,
                 runtime.as_ref(),
             )?;
@@ -764,7 +862,7 @@ pub(crate) async fn render_book_single_file(
                 // `ExecutionPolicy`.
                 execution_skipped: tail.execution_skipped,
             };
-            finalize_rendered_output(
+            let mut result = finalize_rendered_output(
                 &setup.synthetic_input,
                 setup.output_path.clone(),
                 resource_dir,
@@ -775,14 +873,16 @@ pub(crate) async fn render_book_single_file(
                 project_artifacts,
                 &runtime_for_tail,
                 false, // is_native: Pandoc-hybrid leg wrote output_path directly
-            )
+            )?;
+            result.unexecuted_cells = tail.unexecuted_cells;
+            Ok(result)
         },
     )
     .await?;
     match outcome {
-        BookCoreOutcome::Done { value, .. } => Ok(value),
+        BookCoreOutcome::Done { value, .. } => Ok(BookFileOutcome::Done(value)),
         BookCoreOutcome::ChapterFailed { error, .. } => Err(error),
-        BookCoreOutcome::Cancelled => Err(QuartoError::other("book render cancelled".to_string())),
+        BookCoreOutcome::Cancelled => Ok(BookFileOutcome::Cancelled),
     }
 }
 
@@ -822,6 +922,29 @@ Some chapter text.\n";
     /// declared bibliography file does not exist — because
     /// `UserFiltersStage::pre()` strips `"citeproc"` from the chapter's
     /// resolved filters, so `load_bibliography` is never called at all.
+    #[test]
+    fn a_chapter_key_other_than_engine_is_flagged_as_not_honored() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().canonicalize().unwrap();
+        let doc = dir.join("ch.qmd");
+        let runtime = make_test_runtime();
+        let flagged = |front: &str| {
+            let text = format!("---\n{front}---\n\nbody\n");
+            std::fs::write(&doc, &text).unwrap();
+            let project = ProjectContext::discover(&doc, runtime.as_ref()).unwrap();
+            record_sources_not_honored(
+                &project,
+                &DocumentInfo::from_path(&doc),
+                text.as_bytes(),
+                &runtime,
+            )
+            .is_some()
+        };
+        assert!(flagged("execute:\n  record-sources: q2\n"));
+        assert!(!flagged("execute:\n  record-sources: engine\n"));
+        assert!(!flagged("title: T\n"));
+    }
+
     #[test]
     fn citeproc_is_deferred_past_the_per_chapter_pause() {
         let project = make_test_project();
@@ -1102,6 +1225,7 @@ Some chapter text.\n";
         let options = BookRenderOptions {
             engine_registry_override: None,
             execution_policy: crate::engine::ExecutionPolicy::None,
+            ..Default::default()
         };
         let prepare = crate::pandoc_request::PrepareOptions {
             temp_root: std::path::PathBuf::from(&crate::pandoc_request::constants().share_root),
@@ -1127,7 +1251,7 @@ Some chapter text.\n";
             &mut |_| {
                 (
                     PartialKind::Request {
-                        captures: Vec::new(),
+                        captures: Default::default(),
                     },
                     Vec::new(),
                 )

@@ -129,6 +129,7 @@ async fn fetch_and_mount(
     runtime
         .dir_create(remote_dir, true)
         .map_err(|e| format!("could not create {}: {e}", remote_dir.display()))?;
+    // lint:allow(config-path-base) — `url` is a remote image URL; the joined name is generated from it, not a YAML path
     let path = remote_dir.join(mounted_name(url, ext));
     runtime
         .file_write(&path, &bytes)
@@ -236,12 +237,12 @@ impl PipelineStage for PrefetchRemoteImagesStage {
                 }
                 Err(_) if typst => {
                     // typst.lua would fetch the URL again and exit 83 on failure.
-                    *inline = Inline::Span(Span {
+                    *inline = Inline::Span(Box::new(Span {
                         attr: Default::default(),
                         content: std::mem::take(&mut img.content),
                         source_info: img.source_info.clone(),
                         attr_source: AttrSourceInfo::empty(),
-                    });
+                    }));
                 }
                 Err(_) => {}
             }

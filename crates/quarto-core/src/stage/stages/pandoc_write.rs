@@ -47,7 +47,7 @@ use crate::pandoc_filters::params::{
     BookSingleFileContributor, DocxCalloutIconsContributor, EntryPointFilter, FilterParamsBuilder,
     QuartoFilterEntryPointsContributor,
 };
-use crate::pandoc_filters::params_codec::encode_params_blob;
+use crate::pandoc_filters::params_codec::{decode_params_blob, encode_params_blob};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::pandoc_filters::version;
 use crate::pandoc_request::args::is_absolute_request_path;
@@ -63,9 +63,54 @@ use crate::stage::{
     DocumentAst, PipelineData, PipelineDataKind, PipelineError, PipelineStage, StageContext,
 };
 
+/// Stable [`PipelineObserver::on_auxiliary_data`](super::super::observer::PipelineObserver::on_auxiliary_data)
+/// kind tag for the exact pandoc invocation recorded by [`PandocWriteStage`]
+/// when the observer opts in via `wants_pandoc_invocation`.
+pub const PANDOC_INVOCATION_KIND: &str = "PandocInvocation";
+
+/// The aux payload for [`PANDOC_INVOCATION_KIND`]: what a replay of the
+/// vendored Lua filter stage needs from one pandoc run.
+///
+/// - `ast`: the Pandoc JSON pandoc reads, i.e. the request file at
+///   `json_path`, parsed. The trace writer dedups it against the identical
+///   AST of the last traced stage. `null` if the file is missing or is not
+///   JSON.
+/// - `params`: the decoded `QUARTO_FILTER_PARAMS` (the gating params the Lua
+///   chain reads). `null` if absent; the raw string if it does not decode,
+///   so nothing is lost silently.
+/// - `to_format`, `argv`, `job_id`: the writer, the whole argv and the
+///   request's job id.
+///
+/// Built before pandoc runs, so a run that fails still leaves its input.
+pub fn pandoc_invocation_payload(request: &PandocRequest) -> serde_json::Value {
+    use serde_json::Value;
+
+    let ast = request
+        .files
+        .iter()
+        .find(|f| f.path == request.json_path)
+        .and_then(|f| serde_json::from_slice::<Value>(&f.bytes).ok())
+        .unwrap_or(Value::Null);
+    let params = match request.env.get("QUARTO_FILTER_PARAMS") {
+        None => Value::Null,
+        Some(blob) => decode_params_blob(blob)
+            .ok()
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+            .unwrap_or_else(|| Value::String(blob.clone())),
+    };
+    serde_json::json!({
+        "ast": ast,
+        "params": params,
+        "to_format": request.writer,
+        "argv": request.argv,
+        "job_id": request.job_id,
+    })
+}
+
 /// Removes the temp JSON input on a successful render; leaves it on disk
-/// on failure, where a future debugging session may want to inspect the
-/// exact input pandoc choked on.
+/// on failure. The failure copy that outlives the render is made by
+/// [`retain_failed_json`], because the pipeline temp dir holding
+/// `json_path` is removed when the `StageContext` drops.
 ///
 /// A missing/already-removed file on the success path is not an error —
 /// `remove_file`'s result is deliberately discarded.
@@ -74,6 +119,24 @@ pub fn retain_temp_json_unless_success(success: bool, json_path: &Path) {
     if success {
         let _ = std::fs::remove_file(json_path);
     }
+}
+
+/// Copies the input JSON of a failed pandoc run out of the pipeline temp
+/// dir (removed when the render ends) to a stable file in the OS temp dir,
+/// so the `Q-20-3` "input JSON retained at <path>" message stays true and
+/// a developer can replay the failing pandoc input. One small file per
+/// failed render; `None` when the copy fails (the message then does not
+/// claim retention).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn retain_failed_json(json_path: &Path) -> Option<PathBuf> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static SEQ: AtomicUsize = AtomicUsize::new(0);
+    let dest = std::env::temp_dir().join(format!(
+        "quarto-pandoc-failure-{}-{}.json",
+        std::process::id(),
+        SEQ.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::copy(json_path, &dest).ok().map(|_| dest)
 }
 
 /// Resolves the `pandoc` binary via `runtime.find_binary` (honouring
@@ -86,21 +149,34 @@ pub fn retain_temp_json_unless_success(success: bool, json_path: &Path) {
 /// so this fallback value is never actually reached in a caller that
 /// propagates the `?`).
 #[cfg(not(target_arch = "wasm32"))]
-fn resolve_and_gate_pandoc(
+pub fn resolve_and_gate_pandoc(
     stage_name: &str,
     runtime: &dyn quarto_system_runtime::SystemRuntime,
 ) -> Result<std::path::PathBuf, PipelineError> {
     let pandoc_path = runtime.find_binary("pandoc", "QUARTO_PANDOC");
 
-    let version_output = pandoc_path
-        .as_ref()
-        .and_then(|p| Command::new(p).arg("--version").output().ok());
+    let version_output = pandoc_path.as_ref().and_then(|p| {
+        let mut cmd = Command::new(p);
+        cmd.arg("--version");
+        crate::child_runner::run_probe(cmd)
+    });
     let version_str = version_output.map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
 
     version::gate(version_str.as_deref())
         .map_err(|diag| PipelineError::stage_error_with_diagnostics(stage_name, vec![diag]))?;
 
     Ok(pandoc_path.unwrap_or_else(|| std::path::PathBuf::from("pandoc")))
+}
+
+/// The string-bearing leaves of a scalar-or-array metadata value, as
+/// values (so each keeps its provenance for `resolve_config_path`).
+fn entry_values(
+    value: &quarto_pandoc_types::ConfigValue,
+) -> Vec<&quarto_pandoc_types::ConfigValue> {
+    match value.as_array() {
+        Some(items) => items.iter().collect(),
+        None => vec![value],
+    }
 }
 
 /// Format-specific extra pandoc CLI args, appended before `-o <output>`.
@@ -118,27 +194,9 @@ fn resolve_and_gate_pandoc(
 /// one file (Q1's `merge-includes: false`) — passing two separate
 /// `--include-in-header` flags already keeps them from colliding, with no
 /// merge step to disable.
-/// Collects the string-bearing leaves of a scalar-or-array metadata value
-/// (mirrors `project::format_paths::for_each_entry`, which is private to
-/// that module).
-fn entry_strings(value: &quarto_pandoc_types::ConfigValue) -> Vec<String> {
-    match value.as_array() {
-        Some(items) => items.iter().filter_map(|v| v.as_plain_text()).collect(),
-        None => value.as_plain_text().into_iter().collect(),
-    }
-}
-
-/// Resolves a `mark_format_path_values`-normalized path value (already
-/// document-relative — see `project::format_paths`) against the
-/// document's own directory, producing an absolute path pandoc's
-/// subprocess can open regardless of its own cwd.
-fn resolve_doc_relative(doc_dir: &Path, declared: &str) -> PathBuf {
-    doc_dir.join(declared)
-}
-
 fn epub_extra_args(
     temp_root: &Path,
-    doc_dir: &Path,
+    path_ctx: &crate::config_paths::PathCtx<'_>,
     meta: &quarto_pandoc_types::ConfigValue,
     request_path: impl Fn(&Path) -> Result<String, PipelineError>,
 ) -> Result<(Vec<PandocArg>, Vec<RequestFile>), PipelineError> {
@@ -179,18 +237,23 @@ fn epub_extra_args(
         args.push(PandocArg::text(format!("--split-level={level}")));
     }
 
-    // Single-valued path keys: mark_format_path_values normalized these
+    // Single-valued path keys: `mark_format_path_values` normalized these
     // to a document-relative `Path` value at merge time (see
-    // `project::format_paths::FORMAT_PATH_KEYS`); resolve against the
-    // document's own directory to hand pandoc an absolute path.
+    // `project::format_paths::FORMAT_PATH_KEYS`); `resolve_config_path`
+    // turns that into the absolute path pandoc's subprocess can open
+    // regardless of its own cwd.
     for (key, flag) in [
         ("epub-cover-image", "--epub-cover-image="),
         ("epub-metadata", "--epub-metadata="),
     ] {
-        if let Some(declared) = meta.get(key).and_then(|v| v.as_plain_text()) {
+        if let Some(path) = meta
+            .get(key)
+            .and_then(|v| crate::config_paths::resolve_config_path(v, path_ctx))
+            .and_then(|r| r.file())
+        {
             args.push(PandocArg::FlagPath {
                 flag: flag.to_string(),
-                path: resolve_doc_relative(doc_dir, &declared),
+                path,
             });
         }
     }
@@ -199,11 +262,15 @@ fn epub_extra_args(
     // --css flags, one per file.
     for (key, flag) in [("epub-embed-font", "--epub-embed-font="), ("css", "--css=")] {
         if let Some(value) = meta.get(key) {
-            for declared in entry_strings(value) {
-                args.push(PandocArg::FlagPath {
-                    flag: flag.to_string(),
-                    path: resolve_doc_relative(doc_dir, &declared),
-                });
+            for entry in entry_values(value) {
+                if let Some(path) =
+                    crate::config_paths::resolve_config_path(entry, path_ctx).and_then(|r| r.file())
+                {
+                    args.push(PandocArg::FlagPath {
+                        flag: flag.to_string(),
+                        path,
+                    });
+                }
             }
         }
     }
@@ -250,6 +317,7 @@ fn epub_extra_args(
 #[allow(clippy::type_complexity)]
 fn resolve_typst_brand(
     meta: &quarto_pandoc_types::ConfigValue,
+    source_context: &quarto_source_map::SourceContext,
     ctx: &StageContext,
 ) -> Result<
     (
@@ -258,20 +326,28 @@ fn resolve_typst_brand(
     ),
     PipelineError,
 > {
-    quarto_sass::resolve_brand_variants(meta, ctx.runtime.as_ref(), &ctx.project.dir).map_err(|e| {
-        let mut candidates: Vec<(quarto_source_map::FileId, std::path::PathBuf)> = Vec::new();
-        if let Some(p) = ctx.project.config.config_path.as_deref() {
-            candidates.push((
-                quarto_yaml::file_id_for_filename(&p.to_string_lossy()),
-                p.to_path_buf(),
-            ));
-        }
-        candidates.push((quarto_source_map::FileId(0), ctx.document.input.clone()));
-        PipelineError::Structured(crate::theme_diagnostic::sass_error_to_parse_error(
-            &e,
-            &candidates,
-        ))
-    })
+    let path_ctx = crate::config_paths::PathCtx::for_document(
+        Some(source_context),
+        &ctx.project.dir,
+        &ctx.document.input,
+    );
+    let resolve_brand_path = crate::config_paths::brand_path_resolver(meta, path_ctx);
+    quarto_sass::resolve_brand_variants(meta, ctx.runtime.as_ref(), &resolve_brand_path).map_err(
+        |e| {
+            let mut candidates: Vec<(quarto_source_map::FileId, std::path::PathBuf)> = Vec::new();
+            if let Some(p) = ctx.project.config.config_path.as_deref() {
+                candidates.push((
+                    quarto_yaml::file_id_for_filename(&p.to_string_lossy()),
+                    p.to_path_buf(),
+                ));
+            }
+            candidates.push((quarto_source_map::FileId(0), ctx.document.input.clone()));
+            PipelineError::Structured(crate::theme_diagnostic::sass_error_to_parse_error(
+                &e,
+                &candidates,
+            ))
+        },
+    )
 }
 
 /// Builds the `brand`, `logo` and `brand-mode` filter params from
@@ -372,6 +448,7 @@ fn stage_typst_brand_fonts(brand: Option<&quarto_brand::ResolvedBrand>, ctx: &mu
 fn resolve_typst_available_fonts(
     stage_name: &str,
     meta: &quarto_pandoc_types::ConfigValue,
+    source_context: &quarto_source_map::SourceContext,
     brand: Option<&quarto_brand::ResolvedBrand>,
     input_path: &Path,
     ctx: &mut StageContext,
@@ -391,16 +468,14 @@ fn resolve_typst_available_fonts(
         )
     })?;
     let typst_path = ctx.runtime.find_binary("typst", "QUARTO_TYPST");
-    let input_dir = input_path
-        .parent()
-        .map_or_else(|| ctx.project.dir.clone(), std::path::Path::to_path_buf);
+    let path_ctx = crate::config_paths::PathCtx::for_document(
+        Some(source_context),
+        &ctx.project.dir,
+        input_path,
+    );
     let extra_font_paths = super::typst_compile::with_google_font_cache(
         super::typst_compile::with_brand_file_fonts(
-            super::typst_compile::resolve_font_paths(
-                &super::typst_compile::string_array(meta.get("font-paths")),
-                &ctx.project.dir,
-                &input_dir,
-            ),
+            super::typst_compile::resolve_font_paths(meta.get("font-paths"), &path_ctx),
             brand,
             &ctx.project.dir,
         ),
@@ -450,19 +525,52 @@ pub struct PreparedPandoc {
 
 /// The local file names a metadata key holds, scalar or array (URLs are not
 /// files; non-string entries are skipped).
-fn meta_path_values(meta: &quarto_pandoc_types::ConfigValue, key: &str) -> Vec<String> {
+fn meta_path_files(
+    meta: &quarto_pandoc_types::ConfigValue,
+    key: &str,
+    path_ctx: &crate::config_paths::PathCtx<'_>,
+) -> Vec<PathBuf> {
     let Some(value) = meta.get(key) else {
         return Vec::new();
     };
-    let mut entries: Vec<&quarto_pandoc_types::ConfigValue> = Vec::new();
-    match value.as_array() {
-        Some(items) => entries.extend(items.iter()),
-        None => entries.push(value),
-    }
-    entries
+    entry_values(value)
         .into_iter()
-        .filter_map(|e| e.as_plain_text())
-        .filter(|t| !t.is_empty() && !quarto_util::is_external_url(t))
+        .filter(|e| e.as_plain_text().is_some_and(|t| !t.is_empty()))
+        .filter_map(|e| crate::config_paths::resolve_config_path(e, path_ctx))
+        .filter_map(|r| r.file())
+        .collect()
+}
+
+/// The document's `bibliography:` files with the entry keys Typst will
+/// find in them (bd-yjf99rzx). Paths resolve as for the PDF request's
+/// copies of these files; a file that cannot be read or parsed gets no
+/// keys, which keeps [`crate::typst_citations::check`] from reporting
+/// keys it might define.
+fn typst_bibliography_files(
+    meta: &quarto_pandoc_types::ConfigValue,
+    path_ctx: &crate::config_paths::PathCtx<'_>,
+    project_dir: &Path,
+    runtime: &dyn quarto_system_runtime::SystemRuntime,
+) -> Vec<crate::typst_citations::BibliographyFile> {
+    meta_path_files(meta, "bibliography", path_ctx)
+        .into_iter()
+        .map(|path| {
+            let absolute = if path.has_root() || path.is_absolute() {
+                path.clone()
+            } else {
+                project_dir.join(&path)
+            };
+            let keys = runtime
+                .file_read_string(&absolute)
+                .ok()
+                .and_then(|content| crate::typst_citations::bibliography_keys(&absolute, &content));
+            let display = absolute
+                .strip_prefix(project_dir)
+                .unwrap_or(&absolute)
+                .display()
+                .to_string();
+            crate::typst_citations::BibliographyFile { display, keys }
+        })
         .collect()
 }
 
@@ -499,7 +607,7 @@ fn request_path(stage: &str, project_dir: &Path, path: &Path) -> Result<String, 
 fn typst_template_files(
     name: &str,
     temp_root: &Path,
-    doc_dir: &Path,
+    path_ctx: &crate::config_paths::PathCtx<'_>,
     meta: &quarto_pandoc_types::ConfigValue,
     runtime: &dyn quarto_system_runtime::SystemRuntime,
 ) -> Result<(PathBuf, Vec<(PathBuf, Vec<u8>)>), PipelineError> {
@@ -531,7 +639,7 @@ fn typst_template_files(
     // (`command/render/pandoc.ts:784-810`). The vendored partials
     // stay staged alongside it unchanged, so a custom template can
     // still reference them (`$numbering.typ()$` etc).
-    if let Some(user_template) = resolve_user_template_path(meta, doc_dir) {
+    if let Some(user_template) = resolve_user_template_path(meta, path_ctx) {
         let bytes = runtime.file_read(&user_template).map_err(|e| {
             PipelineError::stage_error(
                 name,
@@ -552,21 +660,20 @@ fn typst_template_files(
     // fail with `unknown variable: part`; book-projects P2 item 79).
     // Entries arrive as `ConfigValueKind::Path` (extension contributions,
     // rebased document-relative at metadata-merge time) or as plain
-    // scalars/inlines (front matter); both resolve against `doc_dir`.
-    // Shadowing is by file name, matching pandoc's partial resolution and Q1.
+    // scalars/inlines (`_quarto.yml`, `_metadata.yml`, front matter);
+    // each resolves against the file that declared it
+    // (`crate::config_paths`, bd-lwvumpfk). Shadowing is by file name,
+    // matching pandoc's partial resolution and Q1.
     if let Some(partials) = meta.get("template-partials").and_then(|v| v.as_array()) {
         for partial in partials {
-            let rel = match &partial.value {
-                quarto_pandoc_types::config_value::ConfigValueKind::Path(s) => s.clone(),
-                _ => match partial.as_plain_text() {
-                    Some(s) => s,
-                    None => continue,
-                },
-            };
-            let Some(file_name) = Path::new(&rel).file_name() else {
+            let Some(src) =
+                crate::config_paths::resolve_config_path(partial, path_ctx).and_then(|r| r.file())
+            else {
                 continue;
             };
-            let src = doc_dir.join(&rel);
+            let Some(file_name) = src.file_name().map(|f| f.to_os_string()) else {
+                continue;
+            };
             let bytes = runtime.file_read(&src).map_err(|e| {
                 PipelineError::stage_error(
                     name,
@@ -609,7 +716,7 @@ impl PandocWriteStage {
         if ctx.format.identifier != FormatIdentifier::Typst {
             return Ok(TypstPrepInputs::default());
         }
-        let (light, dark) = resolve_typst_brand(&doc.ast.meta, ctx)?;
+        let (light, dark) = resolve_typst_brand(&doc.ast.meta, &doc.source_context, ctx)?;
         let brand_mode_text = doc
             .ast
             .meta
@@ -701,7 +808,14 @@ impl PandocWriteStage {
         // the fonts we are about to make available.
         stage_typst_brand_fonts(light, ctx);
         stage_typst_brand_fonts(dark, ctx);
-        resolve_typst_available_fonts(self.name(), &doc.ast.meta, active_brand, &doc.path, ctx)
+        resolve_typst_available_fonts(
+            self.name(),
+            &doc.ast.meta,
+            &doc.source_context,
+            active_brand,
+            &doc.path,
+            ctx,
+        )
     }
 
     /// The wasm build stages no fonts and runs no `typst fonts`: Google
@@ -746,6 +860,14 @@ impl PandocWriteStage {
         // `MetaBlocks` is not what the docx/pptx writers read for
         // `title` — coerce to `MetaInlines` before serialization.
         crate::pandoc_filters::meta_coerce::coerce_meta_blocks_to_inlines(&mut doc.ast.meta);
+        // GH #1316: pandoc's writers drop object-form `author` entries
+        // (`- name: …`); rewrite them to plain names, as Q1 does.
+        crate::pandoc_filters::author_names::author_names_for_pandoc(&mut doc.ast.meta);
+
+        // bd-ykjwiqcc: respell standalone images' alt text as `fig-alt`,
+        // so the vendored Q1 filters don't read it as an implicit-figure
+        // caption (see the module docs).
+        crate::pandoc_filters::image_alt_encode::encode_standalone_image_alt(&mut doc.ast.blocks);
 
         // pandoc-hybrid-typst Phase 1: `section-numbering`/
         // `shift-heading-level-by` (`format-typst.ts:82-100`) are
@@ -900,9 +1022,14 @@ impl PandocWriteStage {
             .input
             .parent()
             .unwrap_or(std::path::Path::new("."));
+        let path_ctx = crate::config_paths::PathCtx {
+            source_context: Some(&doc.source_context),
+            project_dir: &ctx.project.dir,
+            document_dir,
+        };
         let resolved_filters = crate::filter_resolve::resolve_filters(
             &doc.ast.meta,
-            document_dir,
+            &path_ctx,
             &ctx.extensions,
             ctx.runtime.as_ref(),
         );
@@ -935,7 +1062,7 @@ impl PandocWriteStage {
                 Ok(path)
             }
         };
-        let entry_points: Vec<EntryPointFilter> = resolved_filters
+        let mut entry_points: Vec<EntryPointFilter> = resolved_filters
             .post
             .into_iter()
             .zip(resolved_filters.post_entry_points)
@@ -962,6 +1089,24 @@ impl PandocWriteStage {
             .into_iter()
             .flatten()
             .collect();
+        // bd-3ln6nhld: Typst's unknown-key rewrite, deferred by
+        // `UserFiltersStage::post` so the forwarded user filters see every
+        // `Cite` first, runs last in `main.lua`.
+        let deferred_key_check = match &ctx.deferred_citation_keys {
+            Some(known) if !entry_points.is_empty() => {
+                let path = temp_root.join("q2-citation-key-check.lua");
+                entry_points.push(EntryPointFilter {
+                    at: "post-finalize",
+                    path: entry_path(path.clone())?,
+                    filter_type: "lua",
+                });
+                Some((
+                    path,
+                    crate::typst_citations::deferred_key_check_filter(known),
+                ))
+            }
+            _ => None,
+        };
         if !entry_points.is_empty() {
             builder = builder.with_contributor(Box::new(QuartoFilterEntryPointsContributor {
                 entry_points,
@@ -1013,6 +1158,12 @@ impl PandocWriteStage {
             path: rp(&json_path)?,
             bytes: json_buf,
         }];
+        if let Some((path, lua)) = deferred_key_check {
+            files.push(RequestFile {
+                path: rp(&path)?,
+                bytes: lua.into_bytes(),
+            });
+        }
 
         // pandoc-hybrid-typst Phase 2: for typst, `ctx.output_path()` is
         // the *final* PDF path (`output_extension` is `"pdf"`) — but this
@@ -1084,9 +1235,51 @@ impl PandocWriteStage {
                 project_dir.join(dir)
             }
         };
+        // Config-authored paths resolve against the file that declared
+        // them (`crate::config_paths`); `doc_dir_abs` is the base for
+        // marked values and the fallback for span-less ones.
+        let path_ctx = crate::config_paths::PathCtx {
+            source_context: Some(&doc.source_context),
+            project_dir: &project_dir,
+            document_dir: &doc_dir_abs,
+        };
+
+        // bd-yjf99rzx: a citation that reaches Typst as `@key` with a key
+        // defined only in front-matter `references:` fails `typst compile`
+        // with a bare label error. Stop here with Q-21-5 instead, and warn
+        // (Q-21-6) about inline entries a `bibliography:` file shadows.
+        let citation_warnings = if is_typst {
+            let files = typst_bibliography_files(
+                &doc.ast.meta,
+                &path_ctx,
+                &project_dir,
+                ctx.runtime.as_ref(),
+            );
+            // With a non-`pdf` `output-ext` the `.typ` is the output and Typst
+            // never runs, so Q-21-5 is a warning there.
+            let typst_compiles =
+                crate::output_ext::is_typst_compile_ext(Some(&ctx.format.output_extension));
+            let check = crate::typst_citations::check(
+                &mut doc.ast.blocks,
+                &doc.ast.meta,
+                &files,
+                typst_compiles,
+            );
+            if !check.errors.is_empty() {
+                let mut diagnostics = check.errors;
+                diagnostics.extend(check.warnings);
+                return Err(PipelineError::stage_error_with_diagnostics(
+                    name,
+                    diagnostics,
+                ));
+            }
+            check.warnings
+        } else {
+            Vec::new()
+        };
 
         let (format_extra_args, extra_files) = if ctx.format.identifier == FormatIdentifier::Epub {
-            epub_extra_args(&temp_root, &doc_dir_abs, &doc.ast.meta, |p| rp(p))?
+            epub_extra_args(&temp_root, &path_ctx, &doc.ast.meta, |p| rp(p))?
         } else {
             (Vec::new(), Vec::new())
         };
@@ -1101,7 +1294,7 @@ impl PandocWriteStage {
             let (template, template_files) = typst_template_files(
                 name,
                 &temp_root,
-                &doc_dir_abs,
+                &path_ctx,
                 &doc.ast.meta,
                 ctx.runtime.as_ref(),
             )?;
@@ -1123,12 +1316,17 @@ impl PandocWriteStage {
         // The document's own directory is the base a
         // `reference-doc`/`template` entry's `FORMAT_PATH_KEYS`-resolved,
         // document-relative `Path` value is rebased against.
-        let mut forwarded_args =
-            build_forwarded_args(name, &doc_dir_abs, &doc.ast.meta, ctx.format.identifier)?;
+        let mut forwarded_args = build_forwarded_args(
+            name,
+            &path_ctx,
+            &|p: &std::path::Path| ctx.runtime.is_file(p).unwrap_or(false),
+            &doc.ast.meta,
+            ctx.format.identifier,
+        )?;
 
         if is_typst {
             let args = crate::pandoc_filters::typst_highlight::typst_highlight_args(
-                &doc_dir_abs,
+                &path_ctx,
                 &doc.ast.meta,
                 typst_brand_mode.as_deref(),
                 typst.code_block_bg.as_deref(),
@@ -1236,11 +1434,7 @@ impl PandocWriteStage {
                 // leading `/` is project-root-relative for typst, as for
                 // the other config paths.
                 for key in ["bibliography", "csl"] {
-                    for declared in meta_path_values(&doc.ast.meta, key) {
-                        let path = match declared.strip_prefix('/') {
-                            Some(rooted) => project_dir.join(rooted),
-                            None => doc_dir_abs.join(&declared),
-                        };
+                    for path in meta_path_files(&doc.ast.meta, key, &path_ctx) {
                         collector.add_file(&path, crate::pandoc_request::ResourceKind::Other);
                     }
                 }
@@ -1289,6 +1483,11 @@ impl PandocWriteStage {
         );
         args.push(PandocArg::text("--resource-path"));
         args.push(PandocArg::Path(doc_dir_abs.clone()));
+        // Repeat the flag rather than joining with `:` (breaks on Windows).
+        if let Some(dir) = &ctx.capture_materialize_dir {
+            args.push(PandocArg::text("--resource-path"));
+            args.push(PandocArg::Path(dir.clone()));
+        }
         if let Some(n) = shift_heading_level_by {
             args.push(PandocArg::text("--shift-heading-level-by"));
             args.push(PandocArg::text(n.to_string()));
@@ -1357,6 +1556,8 @@ impl PandocWriteStage {
             .map_err(|msg| PipelineError::stage_error(name, msg))?;
         request.job_id = request.compute_job_id();
 
+        diagnostics.extend(citation_warnings);
+
         // T9.2: no binary bytes travel through `PipelineData` — pandoc
         // writes `output_path` directly. For typst, `output_path` is the
         // intermediate `.typ` file `TypstCompileStage` compiles next.
@@ -1378,6 +1579,22 @@ impl PandocWriteStage {
         &self,
         request: &PandocRequest,
         pandoc_bin: &Path,
+    ) -> Result<Vec<DiagnosticMessage>, PipelineError> {
+        self.execute_with(
+            request,
+            pandoc_bin,
+            crate::child_runner::ChildLimits::default(),
+        )
+    }
+
+    /// [`execute`](Self::execute) with a deadline and cancellation for the
+    /// pandoc child. A timeout or cancel is a distinct stage error.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn execute_with(
+        &self,
+        request: &PandocRequest,
+        pandoc_bin: &Path,
+        limits: crate::child_runner::ChildLimits,
     ) -> Result<Vec<DiagnosticMessage>, PipelineError> {
         let name = self.name();
         for dir in &request.dirs {
@@ -1434,27 +1651,43 @@ impl PandocWriteStage {
             };
             (k.clone(), v)
         });
-        let output = Command::new(pandoc_bin)
-            .args(request.argv.iter().skip(1).map(|a| native(a)))
-            .envs(env)
-            .output()
-            .map_err(|e| {
-                PipelineError::stage_error(name, format!("failed to execute pandoc: {e}"))
-            })?;
+        let mut cmd = Command::new(pandoc_bin);
+        cmd.args(request.argv.iter().skip(1).map(|a| native(a)))
+            .envs(env);
+        let output = crate::child_runner::run_child(cmd, limits)
+            .map_err(|e| crate::child_runner::stage_error(name, "pandoc", e))?;
 
         // T10.1/T10.5: stderr is classified unconditionally, regardless of
         // exit status — not only on failure. T10.3: the temp JSON is
-        // retained on failure (for debugging) and removed on success.
+        // retained on failure (for debugging; copied out of the pipeline
+        // temp dir, which is removed with the context) and removed on
+        // success.
         let stderr = String::from_utf8_lossy(&output.stderr);
         let status_desc = output.status.to_string();
         let json_path = Path::new(&request.json_path);
-        let warnings = classify_pandoc_completion(
-            &request.stage_name,
-            output.status.success(),
-            &status_desc,
-            &stderr,
-            json_path,
-        )?;
+        let success = output.status.success();
+        let retained = if success {
+            None
+        } else {
+            retain_failed_json(json_path)
+        };
+        let warnings = match &retained {
+            Some(kept) => classify_pandoc_completion(
+                &request.stage_name,
+                success,
+                &status_desc,
+                &stderr,
+                kept,
+            )?,
+            None => crate::pandoc_filters::diagnostics::classify_pandoc_completion_with(
+                &request.stage_name,
+                success,
+                &status_desc,
+                &stderr,
+                json_path,
+                false,
+            )?,
+        };
         retain_temp_json_unless_success(output.status.success(), json_path);
         Ok(warnings)
     }
@@ -1507,7 +1740,18 @@ impl PipelineStage for PandocWriteStage {
         let prepared = self.prepare(&mut doc, ctx, &opts, &typst)?;
         ctx.add_diagnostics(prepared.diagnostics);
 
-        let warnings = self.execute(&prepared.request, &pandoc_bin)?;
+        // Record the exact invocation (opt-in: the payload re-parses the
+        // AST) before pandoc runs, so a failing run still leaves its input.
+        if ctx.observer.wants_pandoc_invocation() {
+            ctx.observer.on_auxiliary_data(
+                self.name(),
+                0,
+                PANDOC_INVOCATION_KIND,
+                &pandoc_invocation_payload(&prepared.request),
+            );
+        }
+
+        let warnings = self.execute_with(&prepared.request, &pandoc_bin, ctx.child_limits())?;
         ctx.add_diagnostics(warnings);
 
         // Q1's shortcode-unescape postprocessor (`format-markdown.ts:21`,
@@ -1627,22 +1871,18 @@ fn shift_heading_level_by_for(
 /// pandoc-hybrid-typst Phase 1's "Pandoc-defaults forwarding allow-list"
 /// bullet, `template` entry: resolves a user-configured `template:` value
 /// (already flattened from `format: typst: template: ...` into a plain
-/// top-level `template` key by `resolve_format_config`, and marked
-/// `ConfigValueKind::Path` — document-relative — by `FORMAT_PATH_KEYS` at
-/// merge time) into an absolute filesystem path, joined against the
-/// document's own directory. Mirrors Q1's `userTemplate`
-/// (`command/render/pandoc.ts:784-810`). Only the `Path` variant is
-/// handled: `MarkPolicy::Always` guarantees any string entry is marked, so
-/// an unmarked value here means no `template:` key was set at all.
+/// top-level `template` key by `resolve_format_config`) into an absolute
+/// filesystem path against the file that declared it
+/// (`crate::config_paths`). Mirrors Q1's `userTemplate`
+/// (`command/render/pandoc.ts:784-810`). A value `FORMAT_PATH_KEYS` left
+/// unmarked (the file did not exist at merge time) still resolves here, so
+/// the staging read reports the declaration-resolved path instead of
+/// silently using the vendored template.
 fn resolve_user_template_path(
     meta: &quarto_pandoc_types::ConfigValue,
-    doc_dir: &Path,
+    path_ctx: &crate::config_paths::PathCtx<'_>,
 ) -> Option<PathBuf> {
-    let value = meta.get("template")?;
-    match &value.value {
-        quarto_pandoc_types::config_value::ConfigValueKind::Path(s) => Some(doc_dir.join(s)),
-        _ => None,
-    }
+    crate::config_paths::resolve_config_path(meta.get("template")?, path_ctx)?.file()
 }
 
 /// `format-typst.ts:82-90`'s `section-numbering: "1.1.a"`, inserted into
@@ -1701,22 +1941,112 @@ mod tests {
     use yaml_rust2::Yaml;
 
     fn header(level: usize) -> Block {
-        Block::Header(Header {
+        Block::Header(Box::new(Header {
             level,
             attr: quarto_pandoc_types::empty_attr(),
             content: vec![],
             source_info: SourceInfo::for_test(),
             attr_source: quarto_pandoc_types::AttrSourceInfo::empty(),
-        })
+        }))
     }
 
     fn div(content: Vec<Block>) -> Block {
-        Block::Div(Div {
+        Block::Div(Box::new(Div {
             attr: quarto_pandoc_types::empty_attr(),
             content,
             source_info: SourceInfo::for_test(),
             attr_source: quarto_pandoc_types::AttrSourceInfo::empty(),
-        })
+        }))
+    }
+
+    /// A request shaped like a real docx one, with the input JSON mounted
+    /// at `/tmp/pw/input.json`, for the invocation-payload tests.
+    fn sample_request(ast_json: &str, params_env: Option<&str>) -> PandocRequest {
+        let mut env = std::collections::BTreeMap::new();
+        env.insert("QUARTO_SHARE_PATH".to_string(), "/tmp/pw/share".to_string());
+        if let Some(blob) = params_env {
+            env.insert("QUARTO_FILTER_PARAMS".to_string(), blob.to_string());
+        }
+        PandocRequest {
+            schema_version: crate::pandoc_request::REQUEST_SCHEMA_VERSION,
+            kind: Default::default(),
+            job_id: "0123456789abcdef".to_string(),
+            writer: "docx".to_string(),
+            argv: ["pandoc", "-f", "json", "-t", "docx", "/tmp/pw/input.json"]
+                .map(String::from)
+                .to_vec(),
+            env,
+            files: vec![
+                crate::pandoc_request::RequestFile {
+                    path: "/tmp/pw/deps.txt".to_string(),
+                    bytes: Vec::new(),
+                },
+                crate::pandoc_request::RequestFile {
+                    path: "/tmp/pw/input.json".to_string(),
+                    bytes: ast_json.as_bytes().to_vec(),
+                },
+            ],
+            dirs: Vec::new(),
+            resource_refs: Vec::new(),
+            share_root: "/tmp/pw".to_string(),
+            share_tree_path: "/tmp/pw/share".to_string(),
+            doc_dir: "/tmp/pw/doc".to_string(),
+            project_root: "/tmp/pw/doc".to_string(),
+            output_path: "/tmp/pw/out.docx".to_string(),
+            stage_name: "pandoc-write".to_string(),
+            json_path: "/tmp/pw/input.json".to_string(),
+            post: Default::default(),
+            expected_pandoc_wasm_sha256: String::new(),
+            share_tree_version: String::new(),
+            typst_available_fonts: None,
+            host_inputs: Vec::new(),
+            collect_dirs: Vec::new(),
+        }
+    }
+
+    /// The payload carries what a Lua-stage replay needs: the AST pandoc
+    /// reads (the file at `json_path`, parsed), the decoded filter params,
+    /// the writer and the argv.
+    #[test]
+    fn test_invocation_payload_carries_ast_params_writer_argv() {
+        let params = r#"{"active-filters":{"normalization":true},"crossref-numbering":"external"}"#;
+        let request = sample_request(
+            r#"{"pandoc-api-version":[1,23,1],"meta":{},"blocks":[]}"#,
+            Some(&encode_params_blob(params)),
+        );
+
+        let payload = pandoc_invocation_payload(&request);
+
+        assert_eq!(
+            payload["ast"]["pandoc-api-version"],
+            serde_json::json!([1, 23, 1])
+        );
+        assert_eq!(payload["params"]["active-filters"]["normalization"], true);
+        assert_eq!(payload["params"]["crossref-numbering"], "external");
+        assert_eq!(payload["to_format"], "docx");
+        assert_eq!(payload["job_id"], "0123456789abcdef");
+        assert_eq!(payload["argv"][0], "pandoc");
+        assert_eq!(payload["argv"][5], "/tmp/pw/input.json");
+    }
+
+    /// Nothing is lost silently when the pieces are not the expected
+    /// shape: a missing input file gives a null AST, an undecodable blob is
+    /// kept as the raw string, and an absent blob gives null params.
+    #[test]
+    fn test_invocation_payload_degrades_without_panicking() {
+        let mut request = sample_request("not json", Some("not base64!!"));
+        let payload = pandoc_invocation_payload(&request);
+        assert!(
+            payload["ast"].is_null(),
+            "unparsable AST -> null: {payload}"
+        );
+        assert_eq!(payload["params"], "not base64!!");
+
+        request.files.retain(|f| f.path != request.json_path);
+        request.env.remove("QUARTO_FILTER_PARAMS");
+        let payload = pandoc_invocation_payload(&request);
+        assert!(payload["ast"].is_null(), "missing AST file -> null");
+        assert!(payload["params"].is_null(), "absent blob -> null");
     }
 
     /// pandoc-hybrid-typst Phase 1: a top-level level-1 heading means no

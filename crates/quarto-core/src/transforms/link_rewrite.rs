@@ -31,6 +31,10 @@
 //!   normalization, a deliberate side effect).
 //! - Query strings and fragment anchors are preserved across both
 //!   rewrites (`other.qmd?x=1#sec` → `other.html?x=1#sec`).
+//! - A link to a draft that the draft policy says may not be linked
+//!   ([`crate::project::drafts`]: `draft-mode` `gone` / `unlinked` in a
+//!   reading view) is replaced by its content — the text stays, the
+//!   link goes (Q1's `resolveProjectInputLinks`; bd-2hy80x1j).
 //!
 //! ## What it leaves alone
 //!
@@ -55,6 +59,8 @@
 //! nodes. The walk recurses through `Inline::Custom` slots
 //! defensively, in case any custom nodes remain.
 
+use std::path::PathBuf;
+
 use quarto_error_reporting::{DiagnosticMessage, DiagnosticMessageBuilder};
 use quarto_pandoc_types::Slot;
 use quarto_pandoc_types::block::Block;
@@ -70,7 +76,8 @@ use crate::transform::{AstTransform, TransformPhase};
 use crate::transforms::llms::{companion_href, profile_has_companion, strip_kv};
 use crate::transforms::navigation_active::page_relative_source;
 use crate::transforms::navigation_href::{
-    resolve_doc_relative_href, resolve_doc_relative_target, resolve_static_resource_href,
+    is_external, resolve_doc_relative_href, resolve_doc_relative_target,
+    resolve_static_resource_href,
 };
 
 /// Attribute selecting which *output* of the target page a body link
@@ -131,6 +138,7 @@ impl AstTransform for LinkRewriteTransform {
             llms_enabled,
             llms_active,
             diagnostics: &mut local_diags,
+            keep_existing_in: keep_existing_image_dir(ctx),
         };
         for block in &mut ast.blocks {
             rewriter.visit_block(block);
@@ -158,9 +166,33 @@ struct LinkRewriter<'a> {
     /// then).
     llms_active: bool,
     diagnostics: &'a mut Vec<quarto_error_reporting::DiagnosticMessage>,
+    /// typst only: the output directory. A relative image whose file
+    /// already exists there (a materialized capture plot) is not a
+    /// source-relative path and is left alone (epic P2-D1, E10).
+    keep_existing_in: Option<PathBuf>,
+}
+
+/// The directory whose already-present relative images the rewrite must
+/// leave alone: the typst output (request) directory, `None` otherwise.
+fn keep_existing_image_dir(ctx: &RenderContext) -> Option<PathBuf> {
+    if ctx.format.identifier != crate::format::FormatIdentifier::Typst {
+        return None;
+    }
+    ctx.output_path().parent().map(PathBuf::from)
 }
 
 impl<'a> LinkRewriter<'a> {
+    fn exists_in_output_dir(&self, raw: &str) -> bool {
+        let Some(dir) = &self.keep_existing_in else {
+            return false;
+        };
+        if raw.starts_with('/') || is_external(raw) {
+            return false;
+        }
+        let path_part = raw.split(['#', '?']).next().unwrap_or(raw);
+        !path_part.is_empty() && dir.join(path_part).is_file()
+    }
+
     fn visit_block(&mut self, block: &mut Block) {
         match block {
             Block::Plain(p) => self.visit_inlines(&mut p.content),
@@ -264,9 +296,37 @@ impl<'a> LinkRewriter<'a> {
     }
 
     fn visit_inlines(&mut self, inlines: &mut Inlines) {
-        for inline in inlines.iter_mut() {
-            self.visit_inline(inline);
+        let mut i = 0;
+        while i < inlines.len() {
+            if self.links_to_unlinkable(&inlines[i]) {
+                // Q1's `resolveProjectInputLinks`: a link to a draft
+                // that may not be linked is replaced by its content
+                // (bd-2hy80x1j, bd-p4sc). The content is walked like
+                // any other inlines, then spliced in place.
+                let Inline::Link(link) = inlines.remove(i) else {
+                    unreachable!("links_to_unlinkable only matches links");
+                };
+                let mut content = link.content;
+                self.visit_inlines(&mut content);
+                let n = content.len();
+                inlines.splice(i..i, content);
+                i += n;
+                continue;
+            }
+            self.visit_inline(&mut inlines[i]);
+            i += 1;
         }
+    }
+
+    /// Is `inline` a link to a project page the draft policy says may
+    /// not be linked (see [`crate::project::drafts`])?
+    fn links_to_unlinkable(&self, inline: &Inline) -> bool {
+        let (Inline::Link(link), Some(index)) = (inline, self.index) else {
+            return false;
+        };
+        resolve_doc_relative_target(&link.target.0, self.source)
+            .and_then(|path| index.lookup_by_source(&path))
+            .is_some_and(|profile| !index.is_linkable(profile))
     }
 
     fn visit_inline(&mut self, inline: &mut Inline) {
@@ -300,7 +360,9 @@ impl<'a> LinkRewriter<'a> {
                 // so a rewrite here would orphan every preview image.
                 // Same mode-gate as `ResourceCollectorTransform`.
                 self.visit_inlines(&mut img.content);
-                if !self.resolver.is_some_and(|r| r.is_vfs_root_mode()) {
+                if !self.resolver.is_some_and(|r| r.is_vfs_root_mode())
+                    && !self.exists_in_output_dir(&img.target.0)
+                {
                     img.target.0 =
                         resolve_static_resource_href(&img.target.0, self.source, self.resolver);
                 }
@@ -410,10 +472,16 @@ impl<'a> LinkRewriter<'a> {
                     "`{raw}` is not a project source path in the render set, \
                      so it has no markdown companion to target."
                 )),
-                Some(profile) if !profile_has_companion(profile) => Some(format!(
-                    "`{raw}` resolves to a page with no markdown companion \
+                Some(profile)
+                    if self
+                        .index
+                        .is_some_and(|idx| !profile_has_companion(idx, profile)) =>
+                {
+                    Some(format!(
+                        "`{raw}` resolves to a page with no markdown companion \
                      (drafts and the 404 page are excluded)."
-                )),
+                    ))
+                }
                 Some(profile) => {
                     // Satisfied: point the link at the companion,
                     // page-relative, keeping any ?query/#fragment
@@ -520,7 +588,7 @@ mod tests {
     }
 
     fn link_inline(url: &str, text: &str) -> Inline {
-        Inline::Link(Link {
+        Inline::Link(Box::new(Link {
             attr: Attr::default(),
             content: vec![Inline::Str(Str {
                 text: text.to_string(),
@@ -530,14 +598,14 @@ mod tests {
             source_info: SourceInfo::for_test(),
             attr_source: AttrSourceInfo::empty(),
             target_source: TargetSourceInfo::empty(),
-        })
+        }))
     }
 
     /// Like `link_inline`, but stamps `target_source.url` with a real
     /// `SourceInfo` so tests can assert that diagnostics receive the
     /// link URL's source location.
     fn link_inline_with_url_source(url: &str, text: &str, url_source: SourceInfo) -> Inline {
-        Inline::Link(Link {
+        Inline::Link(Box::new(Link {
             attr: Attr::default(),
             content: vec![Inline::Str(Str {
                 text: text.to_string(),
@@ -550,11 +618,11 @@ mod tests {
                 url: Some(url_source),
                 title: None,
             },
-        })
+        }))
     }
 
     fn image_inline(url: &str, alt: &str) -> Inline {
-        Inline::Image(Image {
+        Inline::Image(Box::new(Image {
             attr: Attr::default(),
             content: vec![Inline::Str(Str {
                 text: alt.to_string(),
@@ -564,7 +632,7 @@ mod tests {
             source_info: SourceInfo::for_test(),
             attr_source: AttrSourceInfo::empty(),
             target_source: TargetSourceInfo::empty(),
-        })
+        }))
     }
 
     fn para(content: Vec<Inline>) -> Block {
@@ -715,12 +783,12 @@ mod tests {
     /// Plan test 32: link inside a `Div`.
     #[tokio::test]
     async fn link_rewrite_walks_div_blocks() {
-        let div = Block::Div(Div {
+        let div = Block::Div(Box::new(Div {
             attr: Attr::default(),
             content: vec![para(vec![link_inline("about.qmd", "About")])],
             source_info: SourceInfo::for_test(),
             attr_source: AttrSourceInfo::empty(),
-        });
+        }));
         let (out, _) = run(
             vec![div],
             "index.qmd",
@@ -769,7 +837,7 @@ mod tests {
         custom
             .slots
             .insert("content".to_string(), Slot::Inlines(vec![link]));
-        let blocks = vec![Block::Custom(custom)];
+        let blocks = vec![Block::Custom(Box::new(custom))];
         let (out, _) = run(
             blocks,
             "index.qmd",
@@ -979,7 +1047,7 @@ mod tests {
     }
 
     fn figure_with_caption_image() -> Block {
-        Block::Figure(quarto_pandoc_types::Figure {
+        Block::Figure(Box::new(quarto_pandoc_types::Figure {
             attr: Attr::default(),
             caption: quarto_pandoc_types::Caption {
                 short: None,
@@ -989,7 +1057,7 @@ mod tests {
             content: vec![para(vec![image_inline("/images/main.svg", "main")])],
             source_info: SourceInfo::for_test(),
             attr_source: AttrSourceInfo::empty(),
-        })
+        }))
     }
 
     /// R9 task 5, intended behaviour change: an image inside a figure
@@ -1186,8 +1254,8 @@ mod tests {
         for (k, v) in kv {
             map.insert(k.to_string(), v.to_string());
         }
-        Inline::Link(Link {
-            attr: (String::new(), vec![], map),
+        Inline::Link(Box::new(Link {
+            attr: (String::new(), vec![], map).into(),
             content: vec![Inline::Str(Str {
                 text: text.to_string(),
                 source_info: SourceInfo::for_test(),
@@ -1196,7 +1264,7 @@ mod tests {
             source_info: SourceInfo::for_test(),
             attr_source: AttrSourceInfo::empty(),
             target_source: TargetSourceInfo::empty(),
-        })
+        }))
     }
 
     /// Like [`run`], but with control over the llms view: when
@@ -1354,10 +1422,12 @@ mod tests {
         assert_q13_9(&diags, "llms pin with llms-txt disabled");
     }
 
-    /// `link-format="llms"` targeting a draft (no companion): Q-13-9
-    /// warning, fallback to the `.html` output.
+    /// `link-format="llms"` targeting a hidden draft (bd-2hy80x1j): the
+    /// link to the draft is removed before any `link-format` handling,
+    /// keeping its text — there is no page to point at in either
+    /// format, so no Q-13-9 either.
     #[tokio::test]
-    async fn link_format_llms_draft_target_warns() {
+    async fn link_format_llms_hidden_draft_target_is_unwrapped() {
         let draft = DocumentProfile {
             draft: true,
             ..make_profile("about.qmd", "about.html")
@@ -1369,10 +1439,69 @@ mod tests {
         )])];
         let (out, diags) =
             run_cfg(blocks, "index.qmd", "index.html", vec![draft], true, true).await;
-        let link = first_link(&out);
-        assert_eq!(link.target.0, "about.html", "falls back to html output");
-        assert!(!link.attr.2.contains_key("link-format"));
-        assert_q13_9(&diags, "llms pin on a draft target");
+        let Block::Paragraph(p) = &out[0] else {
+            panic!("expected a paragraph");
+        };
+        assert!(
+            !p.content.iter().any(|i| matches!(i, Inline::Link(_))),
+            "link removed: {:?}",
+            p.content
+        );
+        assert!(
+            p.content
+                .iter()
+                .any(|i| matches!(i, Inline::Str(s) if s.text == "About")),
+            "link text kept: {:?}",
+            p.content
+        );
+        assert!(diags.is_empty(), "{diags:?}");
+    }
+
+    /// A body link to a hidden draft is replaced by its content, in
+    /// place, with surrounding inlines untouched; a link to a visible
+    /// draft is rewritten normally (bd-2hy80x1j, bd-p4sc).
+    #[tokio::test]
+    async fn links_to_hidden_drafts_are_unwrapped() {
+        use crate::project::drafts::DraftMode;
+        let hidden = DocumentProfile {
+            draft: true,
+            ..make_profile("hidden.qmd", "hidden.html")
+        };
+        let visible = DocumentProfile {
+            draft: true,
+            draft_mode: DraftMode::Visible,
+            ..make_profile("shown.qmd", "shown.html")
+        };
+        let blocks = vec![para(vec![
+            Inline::Str(Str {
+                text: "before".to_string(),
+                source_info: SourceInfo::for_test(),
+            }),
+            link_with_kv("hidden.qmd", "Hidden", &[]),
+            link_with_kv("shown.qmd", "Shown", &[]),
+        ])];
+        let (out, _) = run_cfg(
+            blocks,
+            "index.qmd",
+            "index.html",
+            vec![hidden, visible],
+            true,
+            false,
+        )
+        .await;
+        let Block::Paragraph(p) = &out[0] else {
+            panic!("expected a paragraph");
+        };
+        let shape: Vec<String> = p
+            .content
+            .iter()
+            .map(|i| match i {
+                Inline::Str(s) => format!("str:{}", s.text),
+                Inline::Link(l) => format!("link:{}", l.target.0),
+                other => format!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(shape, vec!["str:before", "str:Hidden", "link:shown.html"]);
     }
 
     /// An unknown `link-format` value warns and is stripped; the link

@@ -116,12 +116,13 @@ pub use stages::PandocWriteStage;
 #[cfg(not(target_arch = "wasm32"))]
 pub use stages::TabsetsJsStage;
 pub use stages::{
-    ApplyTemplateStage, AstTransformsStage, AttributionGenerateStage, CaptureSpliceStage,
-    CompileThemeCssStage, DocumentProfileStage, EngineExecutionStage, EquationNumberStage,
-    IncludeExpansionStage, IncludeResolveStage, LanguageResolveStage, LinkResolutionStage,
-    ListingItemInfoStage, MathJsStage, MathMlStage, MetadataMergeStage, ParseDocumentStage,
-    PreEngineSugaringStage, RenderHtmlBodyStage, ResourceReportStage, SourceConversionStage,
-    UnwrapProfileStage, UserFiltersStage, expand_document_includes,
+    AppendixBibliographyStage, ApplyTemplateStage, AstTransformsStage, AttributionGenerateStage,
+    AuthoredMetadataStage, CaptureSpliceStage, CompileThemeCssStage, DocumentProfileStage,
+    EngineExecutionStage, EquationNumberStage, IncludeExpansionStage, IncludeInlineFoldStage,
+    IncludeResolveStage, LanguageResolveStage, LinkResolutionStage, ListingItemInfoStage,
+    MathJsStage, MathMlStage, MetadataMergeStage, ParseDocumentStage, PreEngineSugaringStage,
+    RenderHtmlBodyStage, ResourceReportStage, SourceConversionStage, UnwrapProfileStage,
+    UserFiltersStage, expand_document_includes,
 };
 
 // Re-export the trace_event macro
@@ -229,7 +230,7 @@ mod tests {
             _template: &str,
         ) -> quarto_system_runtime::RuntimeResult<quarto_system_runtime::TempDir> {
             Ok(quarto_system_runtime::TempDir::new(PathBuf::from(
-                "/tmp/test",
+                "/nonexistent/q2-mock-temp-dir",
             )))
         }
 

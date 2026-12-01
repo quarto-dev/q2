@@ -5,12 +5,15 @@
 
 mod add_file_with_id;
 mod ci_test_wiring;
+mod committed_render_output;
+mod config_path_base;
 mod error_docs;
 mod error_docs_sidebar;
 mod external_sources;
 mod metadata_as_str;
 mod pandoc_pin;
 mod vendored_pandoc_filters;
+pub(crate) mod vendored_registry;
 
 use std::path::{Path, PathBuf};
 
@@ -118,6 +121,16 @@ pub fn run_check(config: &LintConfig) -> Result<()> {
     }
     all_violations.extend(pandoc_pin::check(&workspace_root)?);
 
+    if config.verbose {
+        eprintln!("Checking resources/vendored.toml against the tree");
+    }
+    all_violations.extend(vendored_registry::check(&workspace_root)?);
+
+    if config.verbose {
+        eprintln!("Checking tracked files for committed render output");
+    }
+    all_violations.extend(committed_render_output::check(&workspace_root)?);
+
     // Report results
     if all_violations.is_empty() {
         if !config.quiet {
@@ -167,7 +180,7 @@ pub fn run(config: &LintConfig) -> Result<()> {
 }
 
 /// Find the workspace root directory by looking for the root Cargo.toml.
-fn find_workspace_root() -> Result<PathBuf> {
+pub(crate) fn find_workspace_root() -> Result<PathBuf> {
     // Start from the current directory and walk up
     let current_dir = std::env::current_dir().context("Failed to get current working directory")?;
 
@@ -234,6 +247,7 @@ fn check_file(path: &Path) -> Result<Vec<Violation>> {
 
     // Run each lint rule
     violations.extend(add_file_with_id::check(path, &content)?);
+    violations.extend(config_path_base::check(path, &content)?);
     violations.extend(external_sources::check(path, &content)?);
     violations.extend(metadata_as_str::check(path, &content)?);
 

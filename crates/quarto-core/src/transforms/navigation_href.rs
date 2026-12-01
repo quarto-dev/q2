@@ -37,6 +37,7 @@ use crate::resource_resolver::ResourceResolverContext;
 /// | [`NavSurface::PageFooter`] | `Q-13-3` |
 /// | [`NavSurface::BodyLink`] | `Q-13-4` |
 /// | [`NavSurface::PageNav`] | `Q-13-7` |
+/// | [`NavSurface::Announcement`] | `Q-13-15` |
 ///
 /// `Sidebar` carries an optional `id` so the diagnostic can point at
 /// the specific sidebar that introduced the bad reference (`Sidebar
@@ -61,6 +62,9 @@ pub enum NavSurface<'a> {
     /// `prev:` / `next:` page-navigation buttons rendered at the
     /// bottom of website pages.
     PageNav,
+    /// Links inside `website.announcement` content
+    /// (bd-website-announcement-w1gtpzki).
+    Announcement,
 }
 
 impl<'a> NavSurface<'a> {
@@ -72,6 +76,7 @@ impl<'a> NavSurface<'a> {
             NavSurface::PageFooter => "Q-13-3",
             NavSurface::BodyLink => "Q-13-4",
             NavSurface::PageNav => "Q-13-7",
+            NavSurface::Announcement => "Q-13-15",
         }
     }
 
@@ -83,12 +88,13 @@ impl<'a> NavSurface<'a> {
             NavSurface::PageFooter => "Page footer",
             NavSurface::BodyLink => "Body link",
             NavSurface::PageNav => "Page navigation",
+            NavSurface::Announcement => "Announcement",
         }
     }
 }
 
 /// Build the structured "missing document" diagnostic for a navigation
-/// surface (Q-13-1 through Q-13-4, Q-13-7).
+/// surface (Q-13-1 through Q-13-4, Q-13-7, Q-13-15).
 ///
 /// `location` carries the `SourceInfo` of the offending href when
 /// available: bd-qor9a plumbed it through for nav-surface callsites
@@ -666,6 +672,17 @@ pub fn rewrite_item_text(
     surface: &NavSurface<'_>,
     diagnostics: &mut Vec<DiagnosticMessage>,
 ) {
+    // Breakpoint variants (bd-navbar-responsive-text-am98rw95) are what
+    // the navbar displays, and `text` is a copy of one of them. Rewrite
+    // the variants, then re-derive `text`, so each target is resolved
+    // (and any Q-13-2 reported) once.
+    if !item.text_variants.is_empty() {
+        for (_, cv) in item.text_variants.iter_mut() {
+            rewrite_config_text(cv, resolver, index, surface, diagnostics);
+        }
+        item.refresh_canonical_text();
+        return;
+    }
     if let Some(cv) = item.text.as_mut() {
         rewrite_config_text(cv, resolver, index, surface, diagnostics);
     }
@@ -766,6 +783,14 @@ pub fn rewrite_config_inlines(
 ///   so the degrade-to-raw path produces the right answer for them.
 /// - The source file's path can't be expressed relative to `project_root`
 ///   (file lives outside the project).
+///
+/// The base is the span's file's directory as
+/// [`crate::config_paths::file_base_dir`] defines it: for an
+/// extension's project fragment (registered under
+/// [`crate::config_paths::project_fragment_file_id`]) that is the
+/// project root, so fragment values resolve as if written in
+/// `_quarto.yml` (bd-74ktvzv7 → bd-0x1znhgb; the manifest's file name
+/// is no longer consulted).
 pub fn resolve_metadata_path(
     raw: &str,
     source: &SourceInfo,
@@ -791,7 +816,8 @@ pub fn resolve_metadata_path(
         // Concat / FilterProvenance — no single contiguous range.
         return raw.to_string();
     };
-    let Some(source_file) = source_context.get_file(FileId(file_id_val)) else {
+    let file_id = FileId(file_id_val);
+    let Some(source_file) = source_context.get_file(file_id) else {
         // Source file not registered in this document's SourceContext.
         // Most commonly: a `_quarto.yml` value whose hash-based FileId
         // isn't in the per-doc context. Such paths are already
@@ -799,9 +825,15 @@ pub fn resolve_metadata_path(
         // correct.
         return raw.to_string();
     };
-    let source_path = Path::new(&source_file.path);
-    // Express the source file's directory relative to project_root.
-    let source_dir = source_path.parent().unwrap_or_else(|| Path::new(""));
+    // The file's directory, or the project root for an extension's
+    // project fragment. An unrooted registered path (an in-memory
+    // document) has no usable base: keep the raw href.
+    let Some(source_dir) =
+        crate::config_paths::file_base_dir(file_id, &source_file.path, project_root)
+    else {
+        return raw.to_string();
+    };
+    // Express the base directory relative to project_root.
     let rel_dir = match source_dir.strip_prefix(project_root) {
         Ok(rel) => rel,
         Err(_) => {
@@ -923,27 +955,27 @@ mod tests {
     fn test_image(url: &str) -> quarto_pandoc_types::inline::Inline {
         use quarto_pandoc_types::attr::{AttrSourceInfo, TargetSourceInfo};
         use quarto_pandoc_types::inline::{Image, Inline};
-        Inline::Image(Image {
+        Inline::Image(Box::new(Image {
             attr: Default::default(),
             content: vec![],
             target: (url.to_string(), String::new()),
             source_info: SourceInfo::for_test(),
             attr_source: AttrSourceInfo::empty(),
             target_source: TargetSourceInfo::empty(),
-        })
+        }))
     }
 
     fn test_link(url: &str) -> quarto_pandoc_types::inline::Inline {
         use quarto_pandoc_types::attr::{AttrSourceInfo, TargetSourceInfo};
         use quarto_pandoc_types::inline::{Inline, Link};
-        Inline::Link(Link {
+        Inline::Link(Box::new(Link {
             attr: Default::default(),
             content: vec![],
             target: (url.to_string(), String::new()),
             source_info: SourceInfo::for_test(),
             attr_source: AttrSourceInfo::empty(),
             target_source: TargetSourceInfo::empty(),
-        })
+        }))
     }
 
     fn plain(
@@ -967,7 +999,7 @@ mod tests {
         use quarto_pandoc_types::block::{Block, Figure, Paragraph};
 
         let mut blocks = vec![
-            Block::Figure(Figure {
+            Block::Figure(Box::new(Figure {
                 attr: Default::default(),
                 caption: Caption {
                     short: None,
@@ -977,7 +1009,7 @@ mod tests {
                 content: vec![plain(vec![test_image("/images/x.svg")])],
                 source_info: SourceInfo::for_test(),
                 attr_source: quarto_pandoc_types::AttrSourceInfo::empty(),
-            }),
+            })),
             Block::Paragraph(Paragraph {
                 content: vec![test_image("images/y.svg")],
                 source_info: SourceInfo::for_test(),
@@ -1143,6 +1175,48 @@ mod tests {
         );
     }
 
+    /// bd-74ktvzv7 / bd-0x1znhgb — values from an extension's project
+    /// fragment (registered as a virtual file under
+    /// `project_fragment_file_id`) resolve as if written in
+    /// `_quarto.yml`: bundled files were already rebased to
+    /// `_extensions/<ext>/…` at config time, and other hrefs mean
+    /// project pages (Q1 parity).
+    #[test]
+    fn metadata_path_project_fragment_is_project_root_relative() {
+        let root = PathBuf::from("/project");
+        let manifest = root.join("_extensions/acme/x/_extension.yml");
+        let mut ctx = SourceContext::new();
+        let fragment = crate::config_paths::project_fragment_file_id(&manifest);
+        ctx.add_file_with_id(fragment, manifest.to_string_lossy().into_owned(), None);
+        let src = SourceInfo::original(fragment, 0, 0);
+        assert_eq!(
+            resolve_metadata_path("_extensions/acme/x/assets/logo.svg", &src, &ctx, &root),
+            "_extensions/acme/x/assets/logo.svg"
+        );
+        assert_eq!(
+            resolve_metadata_path("index.qmd", &src, &ctx, &root),
+            "index.qmd"
+        );
+        assert_eq!(
+            resolve_metadata_path("/docs/../about.qmd", &src, &ctx, &root),
+            "about.qmd"
+        );
+    }
+
+    /// The manifest's own id buys nothing: a value written in a file
+    /// named `_extension.yml` resolves against that file's directory
+    /// like any other (the file-name rule of bd-74ktvzv7 is gone; the
+    /// manifest's `contributes.metadata` values do name bundled files).
+    #[test]
+    fn metadata_path_manifest_itself_resolves_against_its_dir() {
+        let root = PathBuf::from("/project");
+        let (ctx, src) = source_for("_extensions/acme/x/_extension.yml", &root);
+        assert_eq!(
+            resolve_metadata_path("assets/logo.svg", &src, &ctx, &root),
+            "_extensions/acme/x/assets/logo.svg"
+        );
+    }
+
     /// Leading `/` in the href is treated as project-root-relative
     /// (Q1 parity), regardless of where the source lives.
     #[test]
@@ -1224,6 +1298,7 @@ mod tests {
             (NavSurface::Navbar, "Q-13-2", "Navbar"),
             (NavSurface::PageFooter, "Q-13-3", "Page footer"),
             (NavSurface::PageNav, "Q-13-7", "Page navigation"),
+            (NavSurface::Announcement, "Q-13-15", "Announcement"),
         ];
         for (surface, expected_code, title_prefix) in cases {
             let mut diags = Vec::new();

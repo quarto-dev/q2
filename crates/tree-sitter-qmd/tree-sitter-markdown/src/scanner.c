@@ -161,7 +161,7 @@ typedef enum {
 
     // KNOWN LIMITATION: QMD does not support 4-space indented code blocks.
     // Emitted when leftover line-leading indentation is >= 4 at a block-start
-    // position so the parser raises Q-2-35, suggesting fenced code blocks.
+    // position so the parser raises Q-2-59, suggesting fenced code blocks.
     // See grammar.js (`_indented_code_block_error`) and CONTRIBUTING.md.
     INDENTED_CODE_BLOCK_DISALLOWED,
 
@@ -171,6 +171,19 @@ typedef enum {
     // `:::` (fenced div open/close) after a pipe table row. Emission site:
     // parse_fenced_div_marker (`level == 1` branch).
     CAPTION_START,
+
+    // GH #943: zero-width "this block is a paragraph". Emitted at a block
+    // start only when the first word of the line ends in an apostrophe and
+    // the line is not a pipe-table header, so that the next scan call can
+    // emit the word as LITERAL_STR without PIPE_TABLE_START still being an
+    // option. See grammar.js (`pandoc_paragraph`) and
+    // parse_pipe_table_or_word_apostrophe below.
+    PARAGRAPH_START,
+    // bd-apostrophe-after-span-6l9c8c26: a `'` directly after the end of an
+    // inline construct (`_book_'s`, `[book](url)'s`), read as an apostrophe.
+    // The grammar makes it valid only in that position; see
+    // `_inline_element` in grammar.js and parse_single_quote below.
+    SPAN_APOSTROPHE,
 } TokenType;
 
 #ifdef SCAN_DEBUG
@@ -289,6 +302,8 @@ static char* token_names[] = {
 
     "INDENTED_CODE_BLOCK_DISALLOWED", // simply for good error reporting
     "CAPTION_START",
+    "PARAGRAPH_START",
+    "SPAN_APOSTROPHE",
 };
 
 #endif
@@ -438,6 +453,17 @@ typedef struct {
     // token this call emits (0 if none). Copied into line_content_column
     // by tree_sitter_markdown_external_scanner_scan on success.
     uint8_t pending_line_content_column;
+    // GH #943: how many `pandoc_single_quote` spans are open at this point
+    // of the paragraph: +1 on SINGLE_QUOTE_OPEN, -1 on SINGLE_QUOTE_CLOSE,
+    // back to 0 at every token that ends inline content (LINE_ENDING,
+    // PIPE_TABLE_LINE_ENDING, BLOCK_CLOSE, TOKEN_EOF), all maintained in
+    // tree_sitter_markdown_external_scanner_scan. Read by
+    // word_apostrophe_candidate: a `'` after a word is an apostrophe only
+    // when no span is open, since inside one it is the span's closer. The
+    // parse state cannot answer this on its own: right after whitespace,
+    // SINGLE_QUOTE_CLOSE is not a valid symbol even inside a span, because
+    // the span's content cannot end in a space. Serialized.
+    uint8_t single_quote_depth;
 
     bool simulate;
 } Scanner;
@@ -486,6 +512,7 @@ static unsigned serialize(Scanner *s, char *buffer) {
     buffer[size++] = (char)s->code_span_delimiter_length;
     buffer[size++] = (char)s->latex_span_delimiter_length;
     buffer[size++] = (char)s->line_content_column;
+    buffer[size++] = (char)s->single_quote_depth;
     size_t blocks_count = s->open_blocks.size;
     if (blocks_count > 0) {
         memcpy(&buffer[size], s->open_blocks.items,
@@ -510,6 +537,7 @@ static void deserialize(Scanner *s, const char *buffer, unsigned length) {
     s->code_span_delimiter_length = 0;
     s->latex_span_delimiter_length = 0;
     s->line_content_column = 0;
+    s->single_quote_depth = 0;
     if (length > 0) {
         size_t size = 0;
         s->own_size = length;
@@ -522,6 +550,7 @@ static void deserialize(Scanner *s, const char *buffer, unsigned length) {
         s->code_span_delimiter_length = (uint8_t)buffer[size++];
         s->latex_span_delimiter_length = (uint8_t)buffer[size++];
         s->line_content_column = (uint8_t)buffer[size++];
+        s->single_quote_depth = (uint8_t)buffer[size++];
         size_t blocks_size = length - size;
         if (blocks_size > 0) {
             size_t blocks_count = blocks_size / sizeof(Block);
@@ -626,10 +655,16 @@ static int match(Scanner *s, TSLexer *lexer, Block block) {
                 s->indentation -= list_item_indentation(block);
                 return 1;
             }
+            // A blank line: return 2 so match_line() moves on to the next
+            // line. The lexer has already advanced past the line ending, so
+            // the BLOCK_CONTINUATION token emitted afterwards *contains* the
+            // blank line(s). pampa's code_fence_content.rs relies on this
+            // and copies those line endings back into fenced code bodies
+            // (bd-fenced-code-list-indent-wsirymk4).
             if (lexer->lookahead == '\n' || lexer->lookahead == '\r') {
                 s->indentation = 0;
                 return 2;
-            }            
+            }
             /* PREVIOUS BROKEN CODE:
                 if (lexer->lookahead == '\n' || lexer->lookahead == '\r') {
                     s->indentation = 0;
@@ -1965,25 +2000,19 @@ static bool parse_minus(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
     return false;
 }
 
-static bool parse_pipe_table(Scanner *s, TSLexer *lexer,
-                             const bool *valid_symbols) {
-
-    // unused
-    (void)(valid_symbols);
-
-    // PIPE_TABLE_START is zero width
-    mark_end(s, lexer);
+// Decide whether the current line is a pipe-table header: a row with at
+// least one cell, followed by a delimiter row with the same number of
+// cells. The lexer may already be somewhere inside the first line's leading
+// content (parse_pipe_table_or_word_apostrophe enters here after reading
+// the first word); `starting_pipe` says whether the line began with `|`.
+// Pure look-ahead: never calls mark_end, so the caller's token end stands.
+static bool pipe_table_header_ahead(Scanner *s, TSLexer *lexer, bool starting_pipe) {
     // count number of cells
     size_t cell_count = 0;
     // also remember if we see starting and ending pipes, as empty headers have
     // to have both
-    bool starting_pipe = false;
     bool ending_pipe = false;
     bool empty = true;
-    if (lexer->lookahead == '|') {
-        starting_pipe = true;
-        advance(s, lexer);
-    }
     while (lexer->lookahead != '\r' && lexer->lookahead != '\n' &&
            !lexer->eof(lexer)) {
         if (lexer->lookahead == '|') {
@@ -2093,11 +2122,151 @@ static bool parse_pipe_table(Scanner *s, TSLexer *lexer,
         }
     }
     // if the cell counts are not equal then this is not a table
-    if (cell_count != delimiter_cell_count) {
+    return cell_count == delimiter_cell_count;
+}
+
+static bool parse_pipe_table(Scanner *s, TSLexer *lexer,
+                             const bool *valid_symbols) {
+
+    // unused
+    (void)(valid_symbols);
+
+    // PIPE_TABLE_START is zero width
+    mark_end(s, lexer);
+    bool starting_pipe = false;
+    if (lexer->lookahead == '|') {
+        starting_pipe = true;
+        advance(s, lexer);
+    }
+    if (pipe_table_header_ahead(s, lexer, starting_pipe)) {
+        EMIT_TOKEN(PIPE_TABLE_START);
+    }
+    return false;
+}
+
+// GH #943: an apostrophe directly after a word is an apostrophe, not a
+// quote opener. Pandoc never opens a single quote right after a string
+// (`notAfterString` in Text.Pandoc.Parsing), and it closes one only inside
+// an open single-quoted span. So outside such a span, `Dogs' toys`,
+// `the cats'.`, `d'`Arrow`` and `Cats'` at end of block are each a Str that
+// ends in `'` (smart typography later makes it U+2019), not the Q-2-7 /
+// Q-2-10 errors they used to be.
+//
+// The scanner cannot look behind, so the decision is made from the START of
+// the word: the scanner is consulted at every token boundary, and at a word
+// it reads ahead to see whether the word is immediately followed by a `'`
+// that is not itself followed by a letter or digit (that form, `it's`, is
+// already one pandoc_str: see PANDOC_REGEX_STR). When it is, the whole
+// `word'` is emitted as one LITERAL_STR; otherwise the scanner returns
+// false and the internal lexer lexes the word as it always did.
+//
+// "Outside a single-quoted span" comes from the scanner's own count of
+// open spans (Scanner.single_quote_depth), so `'Dogs' toys'` still closes
+// at the first `'`. The parse state alone is not enough: SINGLE_QUOTE_CLOSE
+// is valid only where the span's content may end, and that excludes the
+// position right after a space, where `'Hello world'` would otherwise lose
+// its closer to this rule. No grammar ambiguity is involved: the choice is
+// made here, deterministically, and the grammar keeps its no-`conflicts`
+// invariant.
+//
+// The word recognised below is an ASCII subset of what PANDOC_REGEX_STR
+// lexes as one pandoc_str: letters and digits, `-`, `.`, and `_` or `'`
+// when followed by a letter or digit. It must never extend FURTHER than the
+// regex would (that would move a token boundary); when it stops earlier
+// (`foo@bar'`, `café'`, `foo_'`) it simply does not match, and the `'`
+// keeps today's behaviour. A `'` followed by a non-ASCII code point is
+// treated as possibly word-internal (`l'été`) and also does not match.
+static bool is_ascii_alnum(int32_t chr) {
+    return is_ascii_alpha(chr) || (chr >= '0' && chr <= '9');
+}
+
+// Reads a word that starts at the lexer (first character must be an ASCII
+// letter; the caller checks). Returns true when the word is immediately
+// followed by a `'` that is not followed by a letter or digit; the lexer is
+// then just past that `'`, and nothing has been mark_end'ed. Returns false
+// otherwise, with the lexer inside or just past the word.
+static bool scan_word_then_apostrophe(TSLexer *lexer) {
+    for (;;) {
+        int32_t chr = lexer->lookahead;
+        if (is_ascii_alnum(chr) || chr == '-' || chr == '.') {
+            lexer->advance(lexer, false);
+            continue;
+        }
+        if (chr == '_' || chr == '\'') {
+            lexer->advance(lexer, false);
+            int32_t next = lexer->lookahead;
+            if (is_ascii_alnum(next) || next >= 0x80) {
+                // Word-internal (`foo_bar`, `it's`); for a non-ASCII code
+                // point the loop stops on it next and reports no match.
+                continue;
+            }
+            return chr == '\'';
+        }
         return false;
     }
+}
 
-    EMIT_TOKEN(PIPE_TABLE_START);
+static bool word_apostrophe_candidate(Scanner *s, TSLexer *lexer,
+                                      const bool *valid_symbols) {
+    return valid_symbols[LITERAL_STR] &&
+           s->single_quote_depth == 0 &&
+           !valid_symbols[LANGUAGE_SPECIFIER] &&
+           !valid_symbols[KEY_SPECIFIER] &&
+           !valid_symbols[NAKED_VALUE_SPECIFIER] &&
+           is_ascii_alpha(lexer->lookahead);
+}
+
+// Inline position (PIPE_TABLE_START not valid): emit `word'` as one
+// LITERAL_STR, or let the internal lexer have the word.
+static bool parse_word_apostrophe(TSLexer *lexer, const bool *valid_symbols) {
+    (void)(valid_symbols);
+    if (!scan_word_then_apostrophe(lexer)) {
+        return false;
+    }
+    lexer->mark_end(lexer);
+    EMIT_TOKEN(LITERAL_STR);
+}
+
+// Block start (PIPE_TABLE_START valid), lookahead is a letter. Two tokens
+// compete here and need different ends: a zero-width PIPE_TABLE_START at
+// the first character if the line is a table header, or LITERAL_STR
+// covering `word'` if the first word ends in an apostrophe. Telling a
+// header apart needs the whole line and the next one, and a token's end
+// cannot be moved back once the scanner has read past it, so the two
+// cannot be decided in one scan call. Instead: read the word, run the
+// header check from there, and
+//   - if it is a table, emit PIPE_TABLE_START as before (the next scan
+//     call, inside the first cell, handles the word);
+//   - if it is not and the word ends in an apostrophe, emit the zero-width
+//     PARAGRAPH_START so the next scan call is inside `pandoc_paragraph`,
+//     where PIPE_TABLE_START is no longer valid and parse_word_apostrophe
+//     emits the word;
+//   - otherwise return false, exactly as parse_pipe_table did.
+// A table header line parses as before: the header check sees the same
+// line, entered after its first word instead of at its start.
+static bool parse_pipe_table_or_word_apostrophe(Scanner *s, TSLexer *lexer,
+                                                const bool *valid_symbols) {
+    // Both tokens end here. Remember the mid-line position state too: the
+    // header check crosses into the next line and resets it, and a
+    // PARAGRAPH_START must carry the state of the position it ends at.
+    mark_end(s, lexer);
+    uint8_t indentation = s->indentation;
+    uint8_t column = s->column;
+
+    bool apostrophe = scan_word_then_apostrophe(lexer);
+    // The line began with a letter, so there is no starting pipe, and the
+    // word read so far is content of the first cell.
+    if (pipe_table_header_ahead(s, lexer, false)) {
+        EMIT_TOKEN(PIPE_TABLE_START);
+    }
+    if (apostrophe && valid_symbols[PARAGRAPH_START]) {
+        s->indentation = indentation;
+        s->column = column;
+        // No note_line_content_start: the token after this one is always
+        // the word itself, never a construct that consults the anchor.
+        EMIT_TOKEN(PARAGRAPH_START);
+    }
+    return false;
 }
 
 // parse_open_square_brace has already advanced the '['
@@ -2494,6 +2663,9 @@ static bool parse_language_specifier(TSLexer *lexer, const bool *valid_symbols) 
     // - '}', EOF: that was a language specifier
     // - '=': that was a key-value key
     // - ' ', '\t': look ahead of whitespace to peek for an '=' to make the call
+    //
+    // ':' is a word character, as in pandoc's attribute keys
+    // (`html:style="..."`, GH #1027).
 
     do {
         if (
@@ -2503,6 +2675,7 @@ static bool parse_language_specifier(TSLexer *lexer, const bool *valid_symbols) 
             (lexer->lookahead == '_') ||
             (lexer->lookahead == '%') ||
             (lexer->lookahead == '.') ||
+            (lexer->lookahead == ':') ||
             (lexer->lookahead == '-')
         ) {
             lexer->advance(lexer, false);
@@ -2607,14 +2780,41 @@ static bool parse_open_square_brace(Scanner *s, TSLexer *lexer, const bool *vali
     return false;   
 }
 
+// A `'` is one of three things.
+//
+// bd-apostrophe-after-span-6l9c8c26: directly after the end of an inline
+// construct it is an apostrophe (`_book_'s`, `[book](url)'s`, `` `a.rs`'s ``,
+// `_books_' premises`), as in Pandoc. "Directly after an inline construct"
+// is not something the scanner can see: it cannot look behind, and closers
+// such as the `)` of a link or the `}` of an attribute are lexed by the
+// internal lexer. The grammar supplies it instead: SPAN_APOSTROPHE is a
+// valid symbol only in the parse states that follow a `_closable_inline`
+// (grammar.js, `_inline_element`). Three more conditions apply:
+//   - no single-quoted span is open (Scanner.single_quote_depth, the same
+//     count GH #943 uses): inside one, `'_book_'`, the mark is the closer;
+//   - no whitespace was skipped on the way here. scan() consumes leading
+//     whitespace before dispatching, so without this `_a_ 'quoted'` would
+//     reach this branch in the state right after the emphasis closer;
+//   - not error recovery, where every symbol is valid and the parse state
+//     says nothing. TRIGGER_ERROR is used by no grammar rule, so it is
+//     valid only then.
+// The token is the `'` alone. What follows is lexed as usual and pampa
+// merges the adjacent Strs (`'s` becomes one Str). In particular a word
+// that follows and itself ends in `'` is picked up by the GH #943 rule, so
+// `_a_'b'` reads as Pandoc reads it, `’b’`, not as a stray opener.
+//
+// Otherwise it is a quote mark: a closer if the grammar allows one here,
+// else an opener.
 static bool parse_single_quote(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
-    // unused
-    (void)(s);
-
     if (lexer->lookahead != '\'') {
         return false;
     }
     lexer->advance(lexer, false);
+    if (valid_symbols[SPAN_APOSTROPHE] && !valid_symbols[TRIGGER_ERROR] &&
+        s->single_quote_depth == 0 && s->ws_before_token == 0) {
+        lexer->mark_end(lexer);
+        EMIT_TOKEN(SPAN_APOSTROPHE);
+    }
     // prioritize close over open so 'word' works as expected.
     if (valid_symbols[SINGLE_QUOTE_CLOSE]) {
         lexer->mark_end(lexer);
@@ -3075,12 +3275,12 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
         }
     }
 
-    // Q-2-35: QMD does not support 4-space indented code blocks. If we are at
+    // Q-2-59: QMD does not support 4-space indented code blocks. If we are at
     // a true block-start position (signalled by ATX_H1_MARKER or
     // BLANK_LINE_START being valid — both indicate the parser is willing to
     // begin a fresh block here) and the leftover indentation after container
     // matchers (block-quote, list-item) is >= 4, emit a token no rule
-    // consumes so the parser raises Q-2-35. Skip blank lines (lookahead is
+    // consumes so the parser raises Q-2-59. Skip blank lines (lookahead is
     // the line terminator) — those are handled by the BLANK_LINE_START case
     // in the switch below.
     //
@@ -3097,11 +3297,11 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
     // indent, not extra indent layered on top of it.
     //
     // The reliable discriminator from a trace of the misfire vs. the
-    // intended Q-2-35 cases is `valid_symbols[BLOCK_CONTINUATION] &&
+    // intended Q-2-59 cases is `valid_symbols[BLOCK_CONTINUATION] &&
     // s->open_blocks.size > 0`. With at least one open container *and*
     // BLOCK_CONTINUATION valid, the parser still owes the line a
     // continuation absorption — the indent has not yet been confirmed as
-    // "extra". Q-2-35 should defer in that case. When open_blocks is empty
+    // "extra". Q-2-59 should defer in that case. When open_blocks is empty
     // (genuine top-level indented block) or BLOCK_CONTINUATION is invalid
     // (in-list indent has already been absorbed and the leftover is true
     // extra indent), the gate still fires as intended.
@@ -3262,6 +3462,9 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
     }
     if (lexer->lookahead != '\r' && lexer->lookahead != '\n' &&
         valid_symbols[PIPE_TABLE_START]) {
+        if (word_apostrophe_candidate(s, lexer, valid_symbols)) {
+            return parse_pipe_table_or_word_apostrophe(s, lexer, valid_symbols);
+        }
         return parse_pipe_table(s, lexer, valid_symbols);
     }
     if ((valid_symbols[LANGUAGE_SPECIFIER] || 
@@ -3276,6 +3479,10 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
     if (valid_symbols[NAKED_VALUE_SPECIFIER] && (lexer->lookahead >= '0' && lexer->lookahead <= '9')) {
         DEBUG_HERE;
         return parse_language_specifier(lexer, valid_symbols);
+    }
+    // GH #943: a word followed by an apostrophe, in inline content.
+    if (word_apostrophe_candidate(s, lexer, valid_symbols)) {
+        return parse_word_apostrophe(lexer, valid_symbols);
     }
 
     // The parser just encountered a line break. Setup the state correspondingly
@@ -3375,6 +3582,27 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
             if (((lexer->lookahead == '\n' || lexer->lookahead == '\r') ||
                  next_line_is_fenced_div_marker) &&
                 valid_symbols[PIPE_TABLE_LINE_ENDING]) {
+                if (next_line_is_fenced_div_marker &&
+                    s->open_blocks.size > 0 &&
+                    s->open_blocks.items[s->open_blocks.size - 1] !=
+                        FENCED_DIV) {
+                    // GH #1333: this is an early exit from the LINE_ENDING
+                    // path at the bottom of this function, which skips that
+                    // path's switch to matching mode. When the table sits
+                    // directly in a div (#206), the div is the innermost open
+                    // block and the parser takes FENCED_DIV_END straight
+                    // away, so nothing needs re-matching. When another block
+                    // (e.g. a list item) sits between the table and the div,
+                    // it has to be re-matched against the `:::` line, or it
+                    // stays open and swallows the `:::` as its own content.
+                    // So do the bottom path's bookkeeping in that case.
+                    s->indentation = 0;
+                    s->column = 0;
+                    s->matched = 0;
+                    s->state |= STATE_MATCHING;
+                    s->state &= (~STATE_WAS_SOFT_LINE_BREAK);
+                    s->state &= (~STATE_INSIDE_ATX);
+                }
                 EMIT_TOKEN(LINE_ENDING);
             }
 
@@ -3850,6 +4078,27 @@ bool tree_sitter_markdown_external_scanner_scan(void *payload, TSLexer *lexer,
         // Every emitted token replaces the anchor, so it only ever
         // describes the position right after the token that set it.
         scanner->line_content_column = scanner->pending_line_content_column;
+        // GH #943: keep the open single-quote count (see the field).
+        switch (lexer->result_symbol) {
+            case SINGLE_QUOTE_OPEN:
+                if (scanner->single_quote_depth < UINT8_MAX) {
+                    scanner->single_quote_depth++;
+                }
+                break;
+            case SINGLE_QUOTE_CLOSE:
+                if (scanner->single_quote_depth > 0) {
+                    scanner->single_quote_depth--;
+                }
+                break;
+            case LINE_ENDING:
+            case PIPE_TABLE_LINE_ENDING:
+            case BLOCK_CLOSE:
+            case TOKEN_EOF:
+                scanner->single_quote_depth = 0;
+                break;
+            default:
+                break;
+        }
     }
     return found;
 }

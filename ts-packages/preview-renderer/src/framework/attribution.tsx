@@ -33,6 +33,50 @@ export function formatRelativeTime(timestamp: number): string {
 }
 
 /** Floating tooltip rendered on hover, coloured to match the author. */
+/**
+ * Initials to show beside an author's color: first and last initials of a
+ * multi-word name, first two letters of a single word.
+ *
+ * Returns `null` when the name doesn't identify a person: it is empty, or
+ * it is the first 8 characters of the actor key, the fallback hub-client's
+ * `buildIdentityMap` uses for an actor with no profile.
+ */
+export function authorInitials(name: string, actor: string): string | null {
+    const parts = name.trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0 || name === actor.slice(0, 8)) return null;
+    const chars = parts.map((part) => Array.from(part));
+    const letters =
+        chars.length === 1
+            ? chars[0].slice(0, 2)
+            : [chars[0][0], chars[chars.length - 1][0]];
+    return letters.join('').toUpperCase();
+}
+
+/**
+ * Keep the badge inside the viewport: start at the leaf's left edge, or
+ * end at its right edge when right-side space is tight. Keep in sync with
+ * `resources/attribution/viewer.js`.
+ */
+export function attributionBadgePlacement(
+    rectLeft: number,
+    rectRight: number,
+    viewportWidth: number,
+): { left: number; maxWidth: number } | { right: number; maxWidth: number } {
+    const margin = 8;
+    const maxWidth = 320;
+    const room = viewportWidth - 2 * margin;
+    const preferredMinWidth = Math.min(160, Math.max(0, room));
+    const left = Math.max(margin, rectLeft);
+    const right = Math.max(margin, viewportWidth - rectRight);
+    if (viewportWidth - margin - left >= preferredMinWidth) {
+        return { left, maxWidth: Math.min(maxWidth, viewportWidth - margin - left) };
+    }
+    if (viewportWidth - margin - right >= preferredMinWidth) {
+        return { right, maxWidth: Math.min(maxWidth, viewportWidth - margin - right) };
+    }
+    return { left: margin, maxWidth: Math.max(0, Math.min(maxWidth, room)) };
+}
+
 export function AttributionBadge({
     record,
     style,
@@ -202,6 +246,7 @@ export function useAttributionHover(): {
     const [hovered, setHovered] = useState<{
         record: NodeAttributionIdentity;
         rect: DOMRect;
+        viewportWidth: number;
     } | null>(null);
 
     const handleMouseOver = useCallback((e: React.MouseEvent) => {
@@ -217,7 +262,11 @@ export function useAttributionHover(): {
         if (Number.isNaN(sid)) return;
         const record = ctx.get(sid);
         if (record) {
-            setHovered({ record, rect: wrap.getBoundingClientRect() });
+            setHovered({
+                record,
+                rect: wrap.getBoundingClientRect(),
+                viewportWidth: document.documentElement.clientWidth || window.innerWidth,
+            });
         }
     }, []);
 
@@ -247,7 +296,11 @@ export function useAttributionHover(): {
             style={{
                 position: 'fixed',
                 top: hovered.rect.bottom + 2,
-                left: hovered.rect.left,
+                ...attributionBadgePlacement(
+                    hovered.rect.left,
+                    hovered.rect.right,
+                    hovered.viewportWidth,
+                ),
             }}
         />
     ) : null;

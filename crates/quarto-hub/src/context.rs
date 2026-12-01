@@ -2,19 +2,17 @@
 //!
 //! Contains the automerge repo and storage manager.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex as StdMutex, OnceLock};
+use std::sync::{Arc, OnceLock};
 
 use automerge::{Automerge, ObjType, ROOT, transaction::Transactable};
 use axum::http::StatusCode;
 use axum_jwt_auth::JwtDecoder;
 use samod::storage::TokioFilesystemStorage;
-use samod::{AcceptorHandle, NeverAnnounce, PeerId, Repo};
+use samod::{AcceptorHandle, Repo, ShareConfig};
 use tokio::sync::Mutex;
 use tracing::{debug, info, warn};
 
-use crate::access_policy::AuditAccessPolicy;
 use crate::auth::{self, AuthConfig, AuthState, OidcClaims};
 use crate::discovery::ProjectFiles;
 use crate::error::Result;
@@ -28,6 +26,7 @@ use crate::sync::{
     DiskWritePolicy, SyncAllResult, SyncResult, sync_all_documents, sync_file_by_path,
 };
 use crate::sync_state::SyncState;
+use crate::upstream::{HubSharePolicy, UpstreamConfig};
 use crate::watch::WatchFilter;
 
 /// Configuration for the hub.
@@ -170,6 +169,15 @@ pub struct HubConfig {
     /// check beyond the hub's own uid (the proxy's uid). Requires
     /// `socket_path`.
     pub socket_allow_uid: Vec<u32>,
+
+    /// Mirror an existing project from another sync server
+    /// (bd-yq3awhmw). Requires standalone mode. The hub dials the
+    /// upstream before loading the index, loads the upstream project's
+    /// index instead of creating one, and requests missing documents
+    /// from the upstream. See [`crate::upstream`].
+    ///
+    /// Default: `None`.
+    pub upstream: Option<UpstreamConfig>,
 }
 
 impl Default for HubConfig {
@@ -194,8 +202,19 @@ impl Default for HubConfig {
             socket_path: None,
             socket_group: None,
             socket_allow_uid: Vec::new(),
+            upstream: None,
         }
     }
+}
+
+/// The hub's samod share policy (bd-jvag5d4w): read-write, but **never
+/// announce**. samod's default (`ShareConfig::read_write()`) announces every
+/// loaded document ID to every connected peer; the hub instead serves only
+/// the documents an authenticated peer actively requests. A named seam so
+/// the announce-off guard in the unit tests pins the security-critical
+/// value by its fields.
+pub(crate) fn hub_share_policy() -> ShareConfig {
+    ShareConfig::read_write().with_announce(false)
 }
 
 /// Shared context for the hub server.
@@ -261,14 +280,10 @@ pub struct HubContext {
     /// sync this context performs (initial, periodic, watcher-triggered).
     disk_write_policy: DiskWritePolicy,
 
-    /// Maps peer IDs to authenticated user emails.
-    /// Populated by handle_websocket when auth is enabled; read by the
-    /// AuditAccessPolicy for audit logging.
-    peer_emails: Arc<StdMutex<HashMap<PeerId, String>>>,
-
-    /// The access policy installed on the repo. Held so the WebSocket handler
-    /// can prune a peer's audit-dedup entries on disconnect via `forget_peer`.
-    audit_policy: AuditAccessPolicy,
+    /// The address the TCP listener bound, set once right after the bind.
+    /// With `HubConfig::port` 0 this is how a caller learns the port the
+    /// system picked. Unset in unix-socket mode and before the bind.
+    local_addr: OnceLock<std::net::SocketAddr>,
 }
 
 impl HubContext {
@@ -336,13 +351,27 @@ impl HubContext {
         info!(automerge_dir = %automerge_dir.display(), "Initializing samod repo");
 
         let samod_storage = TokioFilesystemStorage::new(&automerge_dir);
-        let peer_emails = Arc::new(StdMutex::new(HashMap::new()));
-        let audit_policy = AuditAccessPolicy::new(peer_emails.clone());
 
+        if config.upstream.is_some() && project_root.is_some() {
+            return Err(crate::error::Error::Server(
+                "an upstream hub requires standalone mode (no local project)".to_string(),
+            ));
+        }
+
+        // bd-yq3awhmw: `hub_share_policy()` for every peer, except peers
+        // recorded as the upstream (none unless `config.upstream` is set).
+        // A mirror has no disk to protect, so `DiskWritePolicy::ReadOnly`
+        // (no --allow-edit) instead makes its browser clients read-only:
+        // their edits never reach the upstream project.
+        let share_policy =
+            if config.upstream.is_some() && config.disk_write_policy == DiskWritePolicy::ReadOnly {
+                HubSharePolicy::read_only_clients()
+            } else {
+                HubSharePolicy::default()
+            };
         let builder = Repo::build_tokio()
             .with_storage(samod_storage)
-            .with_announce_policy(NeverAnnounce)
-            .with_access_policy(audit_policy.clone());
+            .with_share_policy(share_policy.clone());
 
         let repo = builder.load().await;
 
@@ -356,15 +385,28 @@ impl HubContext {
 
         info!("samod repo initialized");
 
-        // Load or create the index document
-        let existing_index_id = storage.index_document_id();
-        let (index, new_index_id) = load_or_create_index(&repo, existing_index_id).await?;
+        let index = if let Some(upstream) = &config.upstream {
+            // bd-yq3awhmw: dial the upstream and record its peer id before
+            // the lookup (samod does not revive a completed `find()`), then
+            // load its index. Never create one: a missing upstream index is
+            // an error, not an empty project.
+            crate::upstream::connect_upstream(&repo, upstream, &share_policy).await?;
+            let index = crate::upstream::load_upstream_index(&repo, &upstream.index_doc_id).await?;
+            info!(index_doc_id = %index.document_id(), "Loaded upstream project index");
+            crate::upstream::prefetch_files(&repo, &index);
+            index
+        } else {
+            // Load or create the index document
+            let existing_index_id = storage.index_document_id();
+            let (index, new_index_id) = load_or_create_index(&repo, existing_index_id).await?;
 
-        // If we created a new index, persist the ID
-        if let Some(new_id) = new_index_id {
-            storage.set_index_document_id(&new_id)?;
-            info!(index_doc_id = %new_id, "Created and persisted new index document");
-        }
+            // If we created a new index, persist the ID
+            if let Some(new_id) = new_index_id {
+                storage.set_index_document_id(&new_id)?;
+                info!(index_doc_id = %new_id, "Created and persisted new index document");
+            }
+            index
+        };
 
         // Reconcile discovered files with the index and perform initial sync
         // (only in project mode)
@@ -448,9 +490,17 @@ impl HubContext {
             revocations,
             register_root_ws,
             disk_write_policy,
-            peer_emails,
-            audit_policy,
+            local_addr: OnceLock::new(),
         })
+    }
+
+    /// Stop the samod repo, waiting for every pending storage write to finish.
+    ///
+    /// samod persists document changes on background tasks; dropping the
+    /// context abandons them. Call this before dropping (or reopening the
+    /// same data dir) when a just-made change must be on disk.
+    pub async fn shutdown(&self) {
+        self.repo.stop().await;
     }
 
     /// Returns whether this hub is running in project mode (has a local project).
@@ -568,20 +618,20 @@ impl HubContext {
         self.allow_insecure_auth
     }
 
+    /// The address the TCP listener is bound to, once it is bound. A
+    /// server that fires `on_ready` has bound it (see `run_server_with`).
+    pub fn local_addr(&self) -> Option<std::net::SocketAddr> {
+        self.local_addr.get().copied()
+    }
+
+    /// Record the bound TCP address. Called once by the server after the bind.
+    pub(crate) fn set_local_addr(&self, addr: std::net::SocketAddr) {
+        let _ = self.local_addr.set(addr);
+    }
+
     /// See [`HubConfig::register_root_ws`].
     pub fn register_root_ws(&self) -> bool {
         self.register_root_ws
-    }
-
-    /// Peer→email map for document access audit logging.
-    pub fn peer_emails(&self) -> &Arc<StdMutex<HashMap<PeerId, String>>> {
-        &self.peer_emails
-    }
-
-    /// Audit access policy, exposed so the WebSocket handler can prune a peer's
-    /// audit-dedup entries when it disconnects.
-    pub fn audit_policy(&self) -> &AuditAccessPolicy {
-        &self.audit_policy
     }
 
     /// Validate a **Google ID token** against JWKS and return its
@@ -997,7 +1047,8 @@ async fn reconcile_files_with_index(
 
     // Reconcile text files (config + qmd)
     for file_path in project_files.text_files() {
-        let path_str = file_path.to_string_lossy();
+        // Index keys are `/`-separated on every platform (GH #1349).
+        let path_str = quarto_util::to_forward_slashes(file_path);
 
         // Skip if already in index
         if index.has_file(&path_str) {
@@ -1044,7 +1095,8 @@ async fn reconcile_files_with_index(
 
     // Reconcile binary files
     for file_path in &project_files.binary_files {
-        let path_str = file_path.to_string_lossy();
+        // Index keys are `/`-separated on every platform (GH #1349).
+        let path_str = quarto_util::to_forward_slashes(file_path);
 
         // Skip if already in index
         if index.has_file(&path_str) {
@@ -1102,6 +1154,29 @@ mod tests {
     use super::*;
     use tempfile::TempDir;
 
+    /// bd-jvag5d4w: the hub's samod share policy is security-critical. samod
+    /// 0.16's default (`ShareConfig::read_write()`) announces every document
+    /// ID to every connected peer; the hub must serve only what peers
+    /// actively request. Pin the value by its **fields**, not by equality
+    /// with the upstream constructor expression — comparing against
+    /// `ShareConfig::read_write().with_announce(false)` would track an
+    /// upstream semantic change instead of catching it.
+    #[test]
+    fn hub_share_policy_is_read_write_without_announce() {
+        use samod::ShareAccess;
+
+        let policy = hub_share_policy();
+        assert!(
+            matches!(policy.access, ShareAccess::ReadWrite),
+            "hub share policy must allow read-write access; got {:?}",
+            policy.access
+        );
+        assert!(
+            !policy.announce,
+            "hub share policy must not announce document IDs to peers"
+        );
+    }
+
     #[tokio::test]
     async fn test_hub_context_standalone_mode() {
         let temp = TempDir::new().unwrap();
@@ -1123,6 +1198,43 @@ mod tests {
         // sync_all should be a no-op
         let result = ctx.sync_all().await;
         assert_eq!(result.total_synced(), 0);
+    }
+
+    /// GH #1349: discovery keyed nested files with the native path, so on Windows the index held
+    /// `posts\\_metadata.yml` and a lookup by `posts/_metadata.yml` missed. Keys must be
+    /// `/`-separated on every platform. On a POSIX host a backslash in a file name stands in for
+    /// the Windows separator: it is the same string `to_string_lossy` gives there.
+    #[tokio::test]
+    async fn discovery_indexes_nested_files_with_forward_slash_keys() {
+        let temp = TempDir::new().unwrap();
+        let project_root = temp.path().join("project");
+        std::fs::create_dir(&project_root).unwrap();
+        std::fs::write(project_root.join("index.qmd"), "# Hello").unwrap();
+        // The `\` is a file-name character on Unix (a stand-in for the Windows
+        // separator) and a real separator on Windows, where `d00` must exist.
+        for name in ["d00\\f0000.qmd", "d00\\img.png"] {
+            std::fs::create_dir_all(project_root.join(name).parent().unwrap()).unwrap();
+        }
+        std::fs::write(project_root.join("d00\\f0000.qmd"), "# Nested").unwrap();
+        std::fs::write(
+            project_root.join("d00\\img.png"),
+            [0x89, b'P', b'N', b'G', 0, 1, 2],
+        )
+        .unwrap();
+
+        let storage = StorageManager::new(&project_root).unwrap();
+        let ctx = HubContext::new(storage, HubConfig::default())
+            .await
+            .unwrap();
+
+        let mut keys: Vec<String> = ctx.index().get_all_files().into_keys().collect();
+        keys.sort();
+        assert!(
+            keys.iter().all(|k| !k.contains('\\')),
+            "index keys must use `/`, saw {keys:?}"
+        );
+        assert!(keys.contains(&"d00/f0000.qmd".to_string()), "{keys:?}");
+        assert!(keys.contains(&"d00/img.png".to_string()), "{keys:?}");
     }
 
     #[tokio::test]
@@ -1147,6 +1259,30 @@ mod tests {
         // File should be in the index
         let files = ctx.index().get_all_files();
         assert_eq!(files.len(), 1);
+    }
+
+    /// A capture ref written just before the context is dropped must survive
+    /// a restart on the same data dir. samod persists on background tasks that
+    /// `drop` abandons, so `shutdown()` has to wait for them. Without it this
+    /// failed intermittently under load (the flaky preview restart test).
+    #[tokio::test]
+    async fn capture_ref_survives_restart_after_shutdown() {
+        let project = TempDir::new().unwrap();
+        let data = TempDir::new().unwrap();
+        std::fs::write(project.path().join("index.qmd"), "# Hello").unwrap();
+        let open = || StorageManager::new_with_data_dir(project.path(), data.path()).unwrap();
+        let ctx = HubContext::new(open(), HubConfig::default()).await.unwrap();
+        let cap = crate::index::CaptureRef {
+            capture_doc_id: "cap-doc".to_string(),
+            staleness: Some(false),
+            state: None,
+            last_error: None,
+        };
+        ctx.index().set_capture("index.qmd", &cap).unwrap();
+        ctx.shutdown().await;
+        drop(ctx);
+        let ctx = HubContext::new(open(), HubConfig::default()).await.unwrap();
+        assert!(ctx.index().has_capture("index.qmd"));
     }
 
     /// bd-9cyza5vy: in single-file mode, included `.qmd` injected via

@@ -24,15 +24,19 @@ use quarto_pandoc_types::inline::{
 use quarto_pandoc_types::inlines_to_plain_text;
 use quarto_source_map::{By, SourceInfo};
 
-use super::config::{ColumnType, Listing};
+use super::config::{ColumnType, Listing, ListingType};
 use super::item::ListingItem;
 use super::placeholders;
 use crate::dates::parse_date;
 
 /// Build the `<img>` HTML string for a listing item, or an empty
-/// string when no image was discovered. Intentionally minimal in
-/// v1: no `srcset`, no responsive sizing — Q1 produces the same
-/// shape for static `image:` values.
+/// string when no image was discovered. No `srcset`, no responsive
+/// sizing — Q1 produces the same shape for static `image:` values.
+///
+/// Mirrors Q1's `utilities.img` (`website-listing-template.ts`): the
+/// listing's `image-height` becomes an inline `style="height: …;"`,
+/// and grid items add `card-img` (`item-grid.ejs.md`). Without the
+/// height a large image renders at full size (GH #1155).
 ///
 /// The template emits this verbatim (e.g. inside a `<a>` thumbnail
 /// wrapper) so the markup must already be self-contained HTML.
@@ -54,31 +58,62 @@ pub fn image_html(item: &ListingItem, listing: &Listing, host_dir: &str) -> Stri
         .image_lazy_loading
         .unwrap_or_else(|| listing.image_lazy_loading.unwrap_or(true));
     let lazy_attr = if lazy { r#" loading="lazy""# } else { "" };
+    let class = if listing.kind == ListingType::Grid {
+        "thumbnail-image card-img"
+    } else {
+        "thumbnail-image"
+    };
     format!(
-        r#"<img src="{}" class="thumbnail-image" alt="{}"{}>"#,
+        r#"<img src="{}" class="{}"{} alt="{}"{}>"#,
         escape_attr(src),
+        class,
+        image_height_style(listing.image_height.as_deref()),
         alt,
         lazy_attr
+    )
+}
+
+/// The inline ` style="height: …;"` attribute (leading space
+/// included) for a listing's `image-height`, or an empty string when
+/// unset. Shared by the item `<img>`, the empty placeholder div, and
+/// the L7-substituted `<img>` so all three size alike, as in Q1.
+pub(crate) fn image_height_style(height: Option<&str>) -> String {
+    match height.map(str::trim).filter(|h| !h.is_empty()) {
+        Some(h) => format!(r#" style="height: {};""#, escape_attr(h)),
+        None => String::new(),
+    }
+}
+
+/// The empty-thumbnail placeholder div for an item with no image —
+/// Q1's `emptyDiv(height)` (`website-listing-read.ts`).
+pub fn image_placeholder_html(listing: &Listing) -> String {
+    format!(
+        r#"<div class="listing-item-img-placeholder card-img-top"{}>&nbsp;</div>"#,
+        image_height_style(listing.image_height.as_deref())
     )
 }
 
 /// Convert a project-relative URL to a host-page-relative one.
 /// `host_dir` is the host page's project-relative directory
 /// (empty at the project root). Walks up out of the host dir with
-/// `..` segments when the target is not beneath it. Remote URLs,
-/// `data:` URIs, and root-absolute paths pass through unchanged.
+/// `..` segments when the target is not beneath it. Remote URLs and
+/// `data:` URIs pass through unchanged. A leading `/` is
+/// site-root-relative — the same project-relative path (decision 4
+/// of bd-root-relative-paths-design-fc5pvkcv; bd-epk8cmdl) — so it
+/// relativizes like the bare form.
 pub(crate) fn host_relative_url(project_relative: &str, host_dir: &str) -> String {
-    if is_external_src(project_relative) {
+    if quarto_util::is_external_url(project_relative) {
         return project_relative.to_string();
     }
-    if host_dir.is_empty() {
-        return project_relative.to_string();
-    }
-    let host_segs: Vec<&str> = host_dir.split('/').filter(|s| !s.is_empty()).collect();
+    // Dropping empty segments also strips the site-root `/`.
     let target_segs: Vec<&str> = project_relative
         .split('/')
         .filter(|s| !s.is_empty())
         .collect();
+    if host_dir.is_empty() {
+        return target_segs.join("/");
+    }
+    let host_segs: Vec<&str> = host_dir.split('/').filter(|s| !s.is_empty()).collect();
     let common = host_segs
         .iter()
         .zip(target_segs.iter())
@@ -89,31 +124,19 @@ pub(crate) fn host_relative_url(project_relative: &str, host_dir: &str) -> Strin
     out.join("/")
 }
 
-/// True for src values that name no file in the project tree:
-/// remote URLs, `data:` URIs, and root-absolute paths. Shared by
-/// the hydration rebase, host-relativization, and the copy-intent
-/// registration so they agree on what "local" means (bd-qv2lsab0).
-pub(crate) fn is_external_src(src: &str) -> bool {
-    let lower = src.to_ascii_lowercase();
-    lower.starts_with("http://")
-        || lower.starts_with("https://")
-        || lower.starts_with("data:")
-        || src.starts_with('/')
-}
-
-/// True for src values that name somewhere outside this machine:
-/// remote URLs, protocol-relative URLs, and `data:` URIs.
+/// True for src values that name somewhere outside the project tree:
+/// remote URLs, protocol-relative URLs, and `data:` URIs — the
+/// workspace's one classifier, [`quarto_util::is_external_url`].
 ///
-/// Narrower than [`is_external_src`] on purpose: a leading `/` is
-/// *external* for an image `src` but *project-root-relative* for a
-/// config-authored path like a listing record's `path:`
-/// (`claude-notes/designs/path-resolution-model.md`).
+/// A leading `/` is **not** external: in URL space it means the site
+/// root, i.e. the same project-relative path as the bare form, for an
+/// image `src` exactly as for a record's `path:` (decision 4 of
+/// bd-root-relative-paths-design-fc5pvkcv; bd-epk8cmdl). The hydration
+/// rebase, host-relativization, and the copy-intent registration all
+/// share this predicate so they agree on what "local" means
+/// (bd-qv2lsab0).
 pub(crate) fn is_remote_src(src: &str) -> bool {
-    let lower = src.to_ascii_lowercase();
-    lower.starts_with("http://")
-        || lower.starts_with("https://")
-        || lower.starts_with("data:")
-        || src.starts_with("//")
+    quarto_util::is_external_url(src)
 }
 
 /// Build the per-item `data-*` attributes the client-side list reads
@@ -220,14 +243,23 @@ pub fn description_placeholder_end() -> String {
 /// to find listing config at substitution time — see plan
 /// §"Architecture: image-placeholder cascade in detail".
 ///
-/// `attrs` is fixed at `progressive=false, height=, lazy=true` in
-/// v1 (matching Q1's emission shape). Wiring `listing.image_height`
-/// / `listing.image_lazy_loading` into the substituted `<img>` is a
-/// follow-up; v1 emits the static defaults verbatim.
+/// `attrs` follows Q1's emission shape
+/// `progressive=false, height=<image-height>, lazy=true`. The height
+/// reaches the substituted `<img>` (GH #1155); wiring
+/// `listing.image_lazy_loading` through is a follow-up. `]` and `,`
+/// would break the marker's attrs grammar, so they are dropped from
+/// the height (no CSS length needs them).
 pub fn image_placeholder_begin(item: &ListingItem, listing: &Listing, idx: usize) -> String {
     use base64::Engine;
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-    let attrs = "progressive=false, height=, lazy=true";
+    let height: String = listing
+        .image_height
+        .as_deref()
+        .unwrap_or("")
+        .chars()
+        .filter(|c| !matches!(c, ']' | ','))
+        .collect();
+    let attrs = format!("progressive=false, height={}, lazy=true", height.trim());
     let b64_default = listing
         .image_placeholder
         .as_deref()
@@ -237,7 +269,7 @@ pub fn image_placeholder_begin(item: &ListingItem, listing: &Listing, idx: usize
         &listing.id,
         idx,
         item.target.output_href().unwrap_or(""),
-        attrs,
+        &attrs,
         &b64_default,
     )
 }
@@ -336,7 +368,10 @@ fn html_escape_text(s: &str) -> String {
 /// Semantics, all Q1-observable and kept exactly:
 /// - A string of *fewer* than `max` chars is returned unchanged. A
 ///   string of exactly `max` chars IS truncated (Q1's `trimLength`
-///   compares with strict `<`).
+///   compares with strict `<`). That holds for explicit
+///   descriptions; the first-paragraph readers (preview and feed)
+///   keep exactly-`max` text whole before calling here, matching
+///   Q1's `truncateNode` (GH #1068).
 /// - Truncation takes the first `max` chars, drops one more (Q1's
 ///   `trimAtSpace` shortens before searching), cuts at the last
 ///   `' '` when its index is > 0 (a space at index 0 is not a
@@ -433,10 +468,13 @@ fn take_plain_prefix(inlines: &[Inline], budget: &mut usize) -> Inlines {
     }
     macro_rules! container {
         ($out:ident, $variant:ident, $node:ident, $budget:ident) => {
-            $out.push(Inline::$variant($variant {
-                content: take_plain_prefix(&$node.content, $budget),
-                ..$node.clone()
-            }))
+            $out.push(Inline::$variant(
+                $variant {
+                    content: take_plain_prefix(&$node.content, $budget),
+                    ..$variant::clone($node)
+                }
+                .into(),
+            ))
         };
     }
     let mut out = Inlines::new();
@@ -449,10 +487,10 @@ fn take_plain_prefix(inlines: &[Inline], budget: &mut usize) -> Inlines {
                 text: cut(&s.text, budget),
                 ..s.clone()
             })),
-            Inline::Code(c) => out.push(Inline::Code(Code {
+            Inline::Code(c) => out.push(Inline::Code(Box::new(Code {
                 text: cut(&c.text, budget),
-                ..c.clone()
-            })),
+                ..Code::clone(c)
+            }))),
             Inline::Space(_) | Inline::SoftBreak(_) | Inline::LineBreak(_) => {
                 whole(inline, 1, budget, &mut out)
             }
@@ -605,6 +643,60 @@ mod tests {
     }
 
     #[test]
+    fn image_html_grid_carries_height_style_and_card_img() {
+        // Q1's grid `<img>`: `class="thumbnail-image card-img"` plus an
+        // inline `style="height: <image-height>;"` (GH #1155).
+        let item = make_item_with_image(Some("img.png"));
+        let mut listing = make_listing();
+        listing.kind = ListingType::Grid;
+        listing.image_height = Some("150px".to_string());
+        let html = image_html(&item, &listing, "");
+        assert!(
+            html.contains(r#"class="thumbnail-image card-img""#),
+            "got: {html}"
+        );
+        assert!(html.contains(r#"style="height: 150px;""#), "got: {html}");
+    }
+
+    #[test]
+    fn image_html_default_type_has_no_card_img_and_style_only_when_set() {
+        let item = make_item_with_image(Some("img.png"));
+        let mut listing = make_listing();
+        let html = image_html(&item, &listing, "");
+        assert!(!html.contains("card-img"), "got: {html}");
+        assert!(!html.contains("style="), "got: {html}");
+        listing.image_height = Some("80px".to_string());
+        let html = image_html(&item, &listing, "");
+        assert!(html.contains(r#"style="height: 80px;""#), "got: {html}");
+    }
+
+    #[test]
+    fn image_placeholder_html_carries_height_style() {
+        let mut listing = make_listing();
+        assert_eq!(
+            image_placeholder_html(&listing),
+            r#"<div class="listing-item-img-placeholder card-img-top">&nbsp;</div>"#
+        );
+        listing.image_height = Some("150px".to_string());
+        assert_eq!(
+            image_placeholder_html(&listing),
+            r#"<div class="listing-item-img-placeholder card-img-top" style="height: 150px;">&nbsp;</div>"#
+        );
+    }
+
+    #[test]
+    fn image_placeholder_begin_carries_image_height() {
+        let item = make_item_with_image(None);
+        let mut listing = make_listing();
+        listing.image_height = Some("150px".to_string());
+        let comment = image_placeholder_begin(&item, &listing, 4);
+        assert!(
+            comment.contains("[progressive=false, height=150px, lazy=true]"),
+            "got: {comment}"
+        );
+    }
+
+    #[test]
     fn image_html_empty_when_no_image() {
         let item = make_item_with_image(None);
         assert_eq!(image_html(&item, &make_listing(), ""), "");
@@ -641,7 +733,13 @@ mod tests {
             host_relative_url("https://example.com/x.png", "posts"),
             "https://example.com/x.png"
         );
-        assert_eq!(host_relative_url("/abs.png", "posts"), "/abs.png");
+        // A leading `/` is the site root: relativized like the bare form.
+        assert_eq!(host_relative_url("/abs.png", "posts"), "../abs.png");
+        assert_eq!(host_relative_url("/abs.png", ""), "abs.png");
+        assert_eq!(
+            host_relative_url("data:image/png;base64,AAAA", "posts"),
+            "data:image/png;base64,AAAA"
+        );
     }
 
     /// A listing with the type defaults applied — the field types

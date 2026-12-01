@@ -192,6 +192,12 @@ pub enum SidebarEntry {
         contents: Vec<SidebarEntry>,
         /// Whether the section is expanded in the rendered output.
         expanded: bool,
+        /// Whether the section's own header `href` is the current page.
+        /// Set by [`resolve_active_state`]; read by the renderer to emit
+        /// `active` on the header anchor (Q1 parity, bd-gtpwby98). A
+        /// section that merely *contains* the current page is expanded,
+        /// not active.
+        active: bool,
     },
 
     /// A visual divider rendered as `<hr>`.
@@ -258,6 +264,9 @@ impl SidebarEntry {
                 .get("expanded")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false);
+            // `active` roundtrips through the Generate → Render handoff
+            // the same way `NavigationItem::active` does.
+            let active = cv.get("active").and_then(|v| v.as_bool()).unwrap_or(false);
             return Some(SidebarEntry::Section {
                 text,
                 href,
@@ -265,6 +274,7 @@ impl SidebarEntry {
                 id,
                 contents,
                 expanded,
+                active,
             });
         }
 
@@ -317,6 +327,7 @@ impl SidebarEntry {
                 id,
                 contents,
                 expanded,
+                active,
             } => {
                 let mut entries: Vec<ConfigMapEntry> = Vec::new();
                 if let Some(text) = text {
@@ -359,6 +370,13 @@ impl SidebarEntry {
                         value: ConfigValue::new_bool(true, info.clone()),
                     });
                 }
+                if *active {
+                    entries.push(ConfigMapEntry {
+                        key: "active".to_string(),
+                        key_source: info.clone(),
+                        value: ConfigValue::new_bool(true, info.clone()),
+                    });
+                }
                 ConfigValue::new_map(entries, info)
             }
             SidebarEntry::Separator => ConfigValue::new_string("---", info),
@@ -390,6 +408,76 @@ impl SidebarEntry {
 /// `!navbar && sidebar.title` title block) into one only because there
 /// is no `logo`. See the FORWARD NOTE at that gate
 /// (bd-sidebar-title-with-navbar-82wxow6m).
+/// One entry of a sidebar's `tools:` list: an icon link beside the
+/// sidebar title, or (with `menu`) an icon that opens a dropdown of
+/// links. Q1's `navtools.ejs`.
+///
+/// A book fills this list from `book.repo-url`, `book.downloads` and
+/// `book.sharing`; a website author can write it by hand.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SidebarTool {
+    /// Bootstrap Icons name without the `bi-` prefix (`github`).
+    pub icon: Option<String>,
+    /// Tooltip and accessible name of an icon link; the visible label of
+    /// a menu item.
+    pub text: String,
+    /// Link target. A share link keeps Q1's `|url|` placeholder, which
+    /// `quarto-nav.js` replaces with the page's address.
+    pub href: Option<String>,
+    pub target: Option<String>,
+    pub rel: Option<String>,
+    /// Dropdown items. Empty for a plain icon link.
+    pub menu: Vec<SidebarTool>,
+}
+
+impl SidebarTool {
+    /// Parse one `tools:` entry. Q1 writes the link of a share item under
+    /// `url` and of every other item under `href`; both are accepted.
+    pub fn from_config_value(cv: &ConfigValue) -> Option<Self> {
+        cv.as_map_entries()?;
+        let text = |key: &str| cv.get(key).and_then(|v| v.as_plain_text());
+        Some(Self {
+            icon: text("icon"),
+            text: text("text").unwrap_or_default(),
+            href: text("href").or_else(|| text("url")),
+            target: text("target"),
+            rel: text("rel"),
+            menu: cv
+                .get("menu")
+                .and_then(|m| m.as_array())
+                .map(|items| items.iter().filter_map(Self::from_config_value).collect())
+                .unwrap_or_default(),
+        })
+    }
+
+    pub fn to_config_value(&self) -> ConfigValue {
+        let info = SourceInfo::generated(By::programmatic_config());
+        let mut entries: Vec<ConfigMapEntry> = Vec::new();
+        if let Some(ref icon) = self.icon {
+            entries.push(string_entry("icon", icon, &info));
+        }
+        entries.push(string_entry("text", &self.text, &info));
+        if let Some(ref href) = self.href {
+            entries.push(string_entry("href", href, &info));
+        }
+        if let Some(ref target) = self.target {
+            entries.push(string_entry("target", target, &info));
+        }
+        if let Some(ref rel) = self.rel {
+            entries.push(string_entry("rel", rel, &info));
+        }
+        if !self.menu.is_empty() {
+            let items = self.menu.iter().map(Self::to_config_value).collect();
+            entries.push(cv_entry(
+                "menu",
+                ConfigValue::new_array(items, info.clone()),
+                &info,
+            ));
+        }
+        ConfigValue::new_map(entries, info)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sidebar {
     pub id: Option<String>,
@@ -409,6 +497,15 @@ pub struct Sidebar {
     pub border: Option<bool>,
     pub contents: Vec<SidebarEntry>,
     pub pinned: bool,
+    /// `sidebar.search:` as authored (`None` when unset). The render
+    /// transform combines it with `website.search` to decide whether
+    /// and how the box renders (bd-6cme): explicit `false` suppresses
+    /// it, explicit `true` forces a textbox, unset follows search's
+    /// `location`.
+    pub search: Option<bool>,
+    /// `sidebar.tools:` icon links and dropdown menus, shown beside the
+    /// sidebar title (bd-fod3).
+    pub tools: Vec<SidebarTool>,
 }
 
 impl Default for Sidebar {
@@ -429,6 +526,8 @@ impl Sidebar {
             border: None,
             contents: Vec::new(),
             pinned: false,
+            search: None,
+            tools: Vec::new(),
         }
     }
 
@@ -451,6 +550,7 @@ impl Sidebar {
         sb.background = cv.get("background").and_then(|v| v.as_plain_text());
         sb.border = cv.get("border").and_then(|v| v.as_bool());
         sb.pinned = cv.get("pinned").and_then(|v| v.as_bool()).unwrap_or(false);
+        sb.search = cv.get("search").and_then(|v| v.as_bool());
         if let Some(style) = cv
             .get("style")
             .and_then(|v| v.as_plain_text())
@@ -464,6 +564,16 @@ impl Sidebar {
             sb.collapse_level = u;
         }
         sb.contents = parse_contents(cv.get("contents"));
+        sb.tools = cv
+            .get("tools")
+            .and_then(|t| t.as_array())
+            .map(|tools| {
+                tools
+                    .iter()
+                    .filter_map(SidebarTool::from_config_value)
+                    .collect()
+            })
+            .unwrap_or_default();
         sb
     }
 
@@ -521,6 +631,21 @@ impl Sidebar {
         }
         if self.pinned {
             entries.push(bool_entry("pinned", true, &info));
+        }
+        if let Some(search) = self.search {
+            entries.push(bool_entry("search", search, &info));
+        }
+        if !self.tools.is_empty() {
+            let values = self
+                .tools
+                .iter()
+                .map(SidebarTool::to_config_value)
+                .collect();
+            entries.push(cv_entry(
+                "tools",
+                ConfigValue::new_array(values, info.clone()),
+                &info,
+            ));
         }
         if !self.contents.is_empty() {
             let values: Vec<ConfigValue> = self
@@ -629,9 +754,9 @@ fn cv_entry(key: &str, value: ConfigValue, info: &SourceInfo) -> ConfigMapEntry 
 /// Rules, in order (matches Q1 `sidebarForHref` with source-path
 /// comparisons instead of output-href comparisons):
 ///
-/// 1. If `meta` sets `site-sidebar: <id>` (Q1-compat, canonical) or
-///    `website.sidebar-id: <id>` (namespaced alternative), prefer the
-///    sidebar with that `id`.
+/// 1. If `meta` sets `sidebar: <id>` (Quarto 1's page-level form, GH
+///    #1217), `site-sidebar: <id>`, or `website.sidebar-id: <id>`
+///    (namespaced alternative), prefer the sidebar with that `id`.
 /// 2. Otherwise, if exactly one sidebar is configured *and* it has
 ///    no `id`, that sidebar applies regardless of containment (Q1
 ///    wildcard).
@@ -648,9 +773,12 @@ pub fn sidebar_for_page<'a>(
     }
 
     // Rule 1 — explicit override.
+    // A top-level `sidebar` map or array is a sidebar definition, not
+    // an id; `as_plain_text` yields `None` for those (and for `false`).
     let explicit_id = meta
-        .get("site-sidebar")
+        .get("sidebar")
         .and_then(|v| v.as_plain_text())
+        .or_else(|| meta.get("site-sidebar").and_then(|v| v.as_plain_text()))
         .or_else(|| {
             meta.get_path(&["website", "sidebar-id"])
                 .and_then(|v| v.as_plain_text())
@@ -728,10 +856,17 @@ fn mark_active_in(entries: &mut [SidebarEntry], self_source: &str) -> bool {
                 href,
                 contents,
                 expanded,
+                active,
                 ..
             } => {
-                // Check header href first.
+                // Check header href first. A header match makes the
+                // section itself the current page (its anchor gets
+                // `active`, Q1 parity — bd-gtpwby98); a child match only
+                // expands it.
                 let header_matches = href.as_deref() == Some(self_source);
+                if header_matches {
+                    *active = true;
+                }
                 let child_matched = mark_active_in(contents, self_source);
                 if header_matches || child_matched {
                     *expanded = true;
@@ -1048,6 +1183,47 @@ mod tests {
         ConfigValue::new_array(items, SourceInfo::for_test())
     }
 
+    /// `tools:` parses icon links and menus, takes a share item's link
+    /// from `url` as well as `href` (Q1 writes both), and survives the
+    /// generate-to-render round trip through config.
+    #[test]
+    fn tools_parse_and_round_trip() {
+        let cv = map(vec![(
+            "tools",
+            arr(vec![
+                map(vec![
+                    ("icon", s("github")),
+                    ("text", s("Source Code")),
+                    ("href", s("https://github.com/example/book")),
+                ]),
+                map(vec![
+                    ("icon", s("share")),
+                    ("text", s("Share")),
+                    (
+                        "menu",
+                        arr(vec![map(vec![
+                            ("icon", s("twitter")),
+                            ("text", s("Twitter")),
+                            ("url", s("https://twitter.com/intent/tweet?url=|url|")),
+                        ])]),
+                    ),
+                ]),
+            ]),
+        )]);
+        let sidebar = Sidebar::from_config_value(&cv);
+        assert_eq!(sidebar.tools.len(), 2);
+        assert_eq!(sidebar.tools[0].icon.as_deref(), Some("github"));
+        assert_eq!(sidebar.tools[0].text, "Source Code");
+        assert!(sidebar.tools[0].menu.is_empty());
+        assert_eq!(
+            sidebar.tools[1].menu[0].href.as_deref(),
+            Some("https://twitter.com/intent/tweet?url=|url|")
+        );
+
+        let again = Sidebar::from_config_value(&sidebar.to_config_value());
+        assert_eq!(again.tools, sidebar.tools);
+    }
+
     /// Test 1 — single object form with leaf links.
     #[test]
     fn parse_sidebar_single_object() {
@@ -1184,6 +1360,8 @@ mod tests {
             title: SidebarTitle::Text(s("Docs")),
             style: SidebarStyle::Docked,
             collapse_level: 3,
+            search: Some(true),
+            tools: Vec::new(),
             background: Some("light".to_string()),
             border: Some(true),
             pinned: true,
@@ -1203,6 +1381,7 @@ mod tests {
                     href_source: SourceInfo::for_test(),
                     id: Some("adv".to_string()),
                     expanded: true,
+                    active: false,
                     contents: vec![SidebarEntry::Link {
                         item: NavigationItem {
                             href: Some("deep.qmd".to_string()),
@@ -1225,6 +1404,7 @@ mod tests {
         assert_eq!(reparsed.collapse_level, original.collapse_level);
         assert_eq!(reparsed.background, original.background);
         assert_eq!(reparsed.pinned, original.pinned);
+        assert_eq!(reparsed.search, original.search);
 
         // Contents — check shape preservation rather than full PartialEq
         // because inline markup may serialize differently.
@@ -1784,6 +1964,24 @@ mod tests {
         assert_eq!(picked.id.as_deref(), Some("reference"));
     }
 
+    /// GH #1217 — Quarto 1's page-level `sidebar: <id>` selects the
+    /// sidebar with that id.
+    #[test]
+    fn resolve_page_level_sidebar_id_selects() {
+        let main = sidebar_from_yaml(map(vec![
+            ("id", s("main")),
+            ("contents", arr(vec![s("a.qmd")])),
+        ]));
+        let reference = sidebar_from_yaml(map(vec![
+            ("id", s("reference")),
+            ("contents", arr(vec![s("r.qmd")])),
+        ]));
+        let sidebars = vec![main, reference];
+        let meta = map(vec![("sidebar", s("reference"))]);
+        let picked = sidebar_for_page(&sidebars, "a.qmd", &meta).unwrap();
+        assert_eq!(picked.id.as_deref(), Some("reference"));
+    }
+
     /// Test 15 variant — `website.sidebar-id: <id>` is also accepted.
     #[test]
     fn resolve_explicit_website_sidebar_id_also_accepted() {
@@ -1966,6 +2164,98 @@ mod tests {
         assert!(matched);
         match &sb.contents[0] {
             SidebarEntry::Section { expanded, .. } => assert!(*expanded),
+            _ => unreachable!(),
+        }
+    }
+
+    /// bd-gtpwby98 — a header-href match marks the section itself
+    /// `active` (Q1 parity), not just expanded. Its outer ancestor is
+    /// expanded but not active, and sibling leaves stay inactive.
+    #[test]
+    fn active_state_marks_section_header_active() {
+        let inner = map(vec![
+            ("section", s("Groups")),
+            ("href", s("guide/groups/index.qmd")),
+            ("contents", arr(vec![s("guide/groups/a.qmd")])),
+        ]);
+        let outer = map(vec![
+            ("section", s("Guide")),
+            ("contents", arr(vec![s("guide/intro.qmd"), inner])),
+        ]);
+        let mut sb = sidebar_from_yaml(map(vec![("contents", arr(vec![outer]))]));
+        assert!(resolve_active_state(&mut sb, "guide/groups/index.qmd"));
+        let SidebarEntry::Section {
+            expanded: outer_expanded,
+            active: outer_active,
+            contents: outer_contents,
+            ..
+        } = &sb.contents[0]
+        else {
+            unreachable!()
+        };
+        assert!(*outer_expanded);
+        assert!(!*outer_active, "an ancestor section is not itself active");
+        match &outer_contents[0] {
+            SidebarEntry::Link { item } => assert!(!item.active),
+            _ => unreachable!(),
+        }
+        let SidebarEntry::Section {
+            expanded,
+            active,
+            contents,
+            ..
+        } = &outer_contents[1]
+        else {
+            unreachable!()
+        };
+        assert!(*expanded);
+        assert!(
+            *active,
+            "the section whose href is the current page is active"
+        );
+        match &contents[0] {
+            SidebarEntry::Link { item } => assert!(!item.active),
+            _ => unreachable!(),
+        }
+    }
+
+    /// bd-gtpwby98 — the `file:` + `contents:` spelling of a section
+    /// header is marked active the same way.
+    #[test]
+    fn active_state_marks_file_contents_header_active() {
+        let section = map(vec![
+            ("file", s("docs/index.qmd")),
+            ("contents", arr(vec![s("docs/a.qmd")])),
+        ]);
+        let mut sb = sidebar_from_yaml(map(vec![("contents", arr(vec![section]))]));
+        assert!(resolve_active_state(&mut sb, "docs/index.qmd"));
+        match &sb.contents[0] {
+            SidebarEntry::Section { active, .. } => assert!(*active),
+            _ => unreachable!(),
+        }
+    }
+
+    /// bd-gtpwby98 — a section's `active` survives the
+    /// `to_config_value` → `from_config_value` Generate → Render handoff,
+    /// and an inactive section serializes without an `active` key.
+    #[test]
+    fn section_active_roundtrips_through_config_value() {
+        let section = map(vec![
+            ("section", s("Docs")),
+            ("href", s("docs/index.qmd")),
+            ("contents", arr(vec![s("docs/a.qmd")])),
+        ]);
+        let mut sb = sidebar_from_yaml(map(vec![("contents", arr(vec![section]))]));
+        let inactive_cv = sb.contents[0].to_config_value();
+        assert!(inactive_cv.get("active").is_none());
+
+        resolve_active_state(&mut sb, "docs/index.qmd");
+        let cv = sb.contents[0].to_config_value();
+        assert_eq!(cv.get("active").and_then(|v| v.as_bool()), Some(true));
+        let reparsed = SidebarEntry::from_config_value(&cv).expect("reparse");
+        assert_eq!(reparsed, sb.contents[0]);
+        match reparsed {
+            SidebarEntry::Section { active, .. } => assert!(active),
             _ => unreachable!(),
         }
     }
@@ -2230,6 +2520,7 @@ mod tests {
             id: None,
             contents,
             expanded: false,
+            active: false,
         }
     }
 

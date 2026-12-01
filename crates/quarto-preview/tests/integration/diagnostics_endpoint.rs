@@ -17,7 +17,6 @@
 //! Unaffected by Phase 3 callsite migrations — exercises the
 //! transport layer directly.
 
-use std::net::TcpListener as StdTcpListener;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -25,13 +24,6 @@ use quarto_error_reporting::DiagnosticMessage;
 use quarto_hub::HubContext;
 use quarto_preview::{PreviewConfig, diagnostics, run_with_on_ready};
 use tokio::sync::oneshot;
-
-fn pick_free_port() -> u16 {
-    let listener = StdTcpListener::bind("127.0.0.1:0").expect("probe bind");
-    let port = listener.local_addr().expect("local_addr").port();
-    drop(listener);
-    port
-}
 
 async fn boot_server_for_test() -> (
     u16,
@@ -48,16 +40,18 @@ async fn boot_server_for_test() -> (
     .unwrap();
     let data = tempfile::TempDir::with_prefix("q2-preview-diag-endpoint-data-").unwrap();
 
-    let port = pick_free_port();
     let config = PreviewConfig {
+        render: Default::default(),
+        upstream: None,
         host: "127.0.0.1".to_string(),
-        port,
+        port: 0,
         project_root: Some(project.path().to_path_buf()),
         single_file: None,
         data_dir: data.path().to_path_buf(),
         spa_dir_override: None,
         engine_registry: None,
         engine_policy: Default::default(),
+        record_sources: quarto_core::record::RecordSources::preview_default(),
         resource_html_files: Vec::new(),
         cache_dir: None,
         allow_edit: false,
@@ -80,6 +74,8 @@ async fn boot_server_for_test() -> (
         .await
         .expect("server reached on_ready within 10s")
         .expect("on_ready callback fired");
+    // `on_ready` fires with the listener bound.
+    let port = ctx.local_addr().expect("the server is bound").port();
     (port, ctx, handle, project, data)
 }
 

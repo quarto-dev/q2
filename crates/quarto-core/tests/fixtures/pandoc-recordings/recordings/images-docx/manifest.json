@@ -6,13 +6,13 @@
   },
   {
     "path": "capture/images.docx",
-    "size": 11530,
-    "sha256": "4a3c46ee139a7f6e1a5ff7e4a65952072ad0e32d6bd124564696ebe93144203d"
+    "size": 11564,
+    "sha256": "825108f32e702a3233ec92c7995e913e977e8d448d20a3d798ab28cb1e1d69d1"
   },
   {
     "path": "env.json",
-    "size": 8992,
-    "sha256": "3dec35fcc3d3aefbefeeccebb5f4d8fbc3a6d87024f961382ed157e94aea5823"
+    "size": 9444,
+    "sha256": "ad048140af97da69bbaf6bd96eeecec8904277a6a5da0364964c719c59296c7b"
   },
   {
     "path": "fs/__q2_doc__/images.qmd",
@@ -31,17 +31,17 @@
   },
   {
     "path": "fs/__q2_tmp__/pandoc-input.json",
-    "size": 23227,
-    "sha256": "7b76b9d9a2882b4f44d996b90a1159d6909df1ca3447e2c352de53390cc7fc54"
+    "size": 24286,
+    "sha256": "5ecb5959e34e21e80abe63b5414ca31e93389e235e13f536b88f818d73644d93"
   },
   {
     "path": "meta.json",
     "size": 176,
-    "sha256": "e75cbf558f0e3f9ec6688972d2cbea531eb0f9cd613d133c753075fe36d957b0"
+    "sha256": "010d8ba2e2e2e8a75dad627847b9eb9f6d8235828ee0e496a8c4f4b1c9de0e17"
   },
   {
     "path": "reference/images.docx",
-    "size": 11530,
-    "sha256": "4a3c46ee139a7f6e1a5ff7e4a65952072ad0e32d6bd124564696ebe93144203d"
+    "size": 11564,
+    "sha256": "825108f32e702a3233ec92c7995e913e977e8d448d20a3d798ab28cb1e1d69d1"
   }
 ]

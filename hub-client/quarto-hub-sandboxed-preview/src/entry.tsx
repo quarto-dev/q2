@@ -9,11 +9,10 @@
  * differences from the q2-preview entry, all consequences of running
  * cross-origin (GitHub Pages) instead of same-origin:
  *
- *  1. `UPDATE_THEME` carries the compiled CSS **text**, not a
- *     parent-minted blob URL — blob URLs are origin-scoped and
- *     unreachable from this frame. The entry mints its own blob URL
- *     (same-origin to itself) and swaps it into the
- *     `<link data-q2-theme>` element.
+ *  1. `UPDATE_THEME` carries the compiled CSS **text** (as in the
+ *     q2-preview entry), but before minting its own blob URL for the
+ *     `<link data-q2-theme>` element, this entry rewrites relative
+ *     `url()` refs to page URLs the service worker (2.) can proxy.
  *
  *  2. A service worker proxies document asset fetches (images, fonts
  *     referenced by theme CSS) back to the parent over postMessage —
@@ -29,14 +28,17 @@ import { createRoot } from 'react-dom/client';
 import React from 'react';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
-// Bootstrap 5 bundled JS, headroom, and quarto-nav, vendored at the
+// Bootstrap 5 bundled JS, headroom, quarto-nav, and quarto-toc, vendored at the
 // repo's `resources/js/`. Embedded as raw text and injected as inline
 // `<script>` at module top so Bootstrap's data-API click delegates are
 // attached before any chrome HTML arrives — same injection (and
-// ordering: bootstrap, headroom, quarto-nav) as the q2-preview entry.
+// ordering: bootstrap, headroom, quarto-nav, quarto-toc) as the q2-preview
+// entry. quarto-toc.js is the TOC scroll tracking the native render ships
+// as the `js:quarto-toc` artifact (transforms/toc_js.rs).
 import bootstrapJsSrc from '../../../resources/js/bootstrap/bootstrap.bundle.min.js?raw';
 import headroomJsSrc from '../../../resources/js/headroom/headroom.min.js?raw';
 import quartoNavJsSrc from '../../../resources/js/quarto-nav/quarto-nav.js?raw';
+import quartoTocJsSrc from '../../../resources/js/quarto-toc/quarto-toc.js?raw';
 
 (() => {
     const inject = (marker: string, src: string) => {
@@ -49,6 +51,7 @@ import quartoNavJsSrc from '../../../resources/js/quarto-nav/quarto-nav.js?raw';
     inject('data-q2-bootstrap', bootstrapJsSrc);
     inject('data-q2-headroom', headroomJsSrc);
     inject('data-q2-quarto-nav', quartoNavJsSrc);
+    inject('data-q2-quarto-toc', quartoTocJsSrc);
 })();
 
 import {

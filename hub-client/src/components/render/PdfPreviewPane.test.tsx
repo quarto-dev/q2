@@ -2,12 +2,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 
-const starts: { path: string; projectKey?: string }[] = [];
+const starts: { path: string; projectKey?: string; content?: string; metadata?: Record<string, unknown> }[] = [];
 let onPdf: (pdf: Uint8Array, info: { path: string; fileName: string; seq: number }) => void = () => {};
 const shown: { key: string }[] = [];
 /** When set, the viewer rejects the next show with this message (it keeps the previous document). */
 let showError: string | null = null;
+/** What the viewer's show resolves with: `superseded` means a newer PDF replaced it before it was on screen. */
+let showResult: 'shown' | 'superseded' = 'shown';
 let warmFlag = true;
+let embedFlag = false;
+let nativeCreated = 0;
 const controllerOptions: { warm?: boolean }[] = [];
 const lifecycle = { cancel: vi.fn(), acquire: vi.fn(), release: vi.fn() };
 let snapshot: unknown = { phase: 'idle' };
@@ -16,25 +20,36 @@ const FORMAT = { key: 'typst-pdf', label: 'PDF', extension: 'pdf', mime: 'applic
 
 vi.mock('../../pandoc/downloadService', () => ({
   formatByKey: () => FORMAT,
+  createNativePdfPreviewController: (cb: typeof onPdf) => {
+    nativeCreated++;
+    return fakeController(cb);
+  },
   createPdfPreviewController: (cb: typeof onPdf, options: { warm?: boolean } = {}) => {
-    onPdf = cb;
     controllerOptions.push(options);
+    return fakeController(cb);
+  },
+}));
+function fakeController(cb: typeof onPdf) {
+  onPdf = cb;
+  {
     return {
-      start: async (o: { path: string; projectKey?: string }) => void starts.push({ path: o.path, projectKey: o.projectKey }),
+      start: async (o: { path: string; projectKey?: string; content?: string; metadata?: Record<string, unknown> }) =>
+        void starts.push({ path: o.path, projectKey: o.projectKey, content: o.content, metadata: o.metadata }),
       cancel: lifecycle.cancel,
       acquire: lifecycle.acquire,
       release: lifecycle.release,
       getSnapshot: () => snapshot,
       subscribe: (l: () => void) => (listeners.add(l), () => listeners.delete(l)),
     };
-  },
-}));
-vi.mock('../../pandoc/featureFlag', () => ({ pandocWarmEnabled: () => warmFlag }));
+  }
+}
+vi.mock('../../pandoc/featureFlag', () => ({ pandocWarmEnabled: () => warmFlag, isPreviewEmbed: () => embedFlag }));
 vi.mock('../../pandoc/pdfViewer', () => ({
   mountPdfViewer: () => ({
     show: async (_b: Uint8Array, o: { key: string }) => {
       if (showError) throw new Error(showError);
       shown.push(o);
+      return showResult;
     },
     dispose: vi.fn(),
   }),
@@ -51,7 +66,10 @@ beforeEach(() => {
   starts.length = 0;
   shown.length = 0;
   showError = null;
+  showResult = 'shown';
   warmFlag = true;
+  embedFlag = false;
+  nativeCreated = 0;
   controllerOptions.length = 0;
   lifecycle.cancel.mockClear();
   lifecycle.acquire.mockClear();
@@ -62,6 +80,19 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+});
+
+describe('PdfPreviewPane in the preview embed', () => {
+  it('uses the native controller and passes the editor text and the chapter book-scope metadata', async () => {
+    embedFlag = true;
+    render(<PdfPreviewPane path="/p/doc.qmd" content="# typed" />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(nativeCreated).toBe(1);
+    expect(controllerOptions).toEqual([]);
+    expect(starts).toEqual([{ path: '/p/doc.qmd', projectKey: undefined, content: '# typed', metadata: { 'book-scope': 'chapter' } }]);
+  });
 });
 
 describe('PdfPreviewPane', () => {
@@ -125,6 +156,24 @@ describe('PdfPreviewPane', () => {
     setStatus({ phase: 'working', clickId: 3, format: FORMAT, stage: 'preparing' });
     expect(screen.queryByTestId('pdf-preview-error')).toBeNull();
     expect(screen.getByTestId('pdf-preview-status')).toBeTruthy();
+  });
+
+  it('a superseded show is neither a PDF on screen nor an error; the newer PDF reports for the pane', async () => {
+    render(<PdfPreviewPane path="/p/doc.qmd" content="a" />);
+    await act(async () => void vi.advanceTimersByTime(0));
+    // The first PDF's load is replaced by the second before it painted (a fast edit during a slow first compile).
+    showResult = 'superseded';
+    await act(async () => onPdf(new Uint8Array([1]), { path: '/p/doc.qmd', fileName: 'doc.pdf', seq: 1 }));
+    expect(screen.queryByTestId('pdf-preview-error')).toBeNull();
+    setStatus({ phase: 'working', clickId: 2, format: FORMAT, stage: 'preparing' });
+    // Still no PDF on screen: the pane shows the loading state, not the "Updating" status.
+    expect(screen.getByTestId('pdf-preview-loading')).toBeTruthy();
+    expect(screen.queryByTestId('pdf-preview-status')).toBeNull();
+    showResult = 'shown';
+    await act(async () => onPdf(new Uint8Array([2]), { path: '/p/doc.qmd', fileName: 'doc.pdf', seq: 2 }));
+    expect(screen.queryByTestId('pdf-preview-loading')).toBeNull();
+    expect(screen.getByTestId('pdf-preview-status')).toBeTruthy();
+    expect(screen.queryByTestId('pdf-preview-error')).toBeNull();
   });
 
   it('passes the project key to start, and a project change with the same path starts at once with the new key', async () => {

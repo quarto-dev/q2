@@ -158,7 +158,15 @@ pub struct Navbar {
     pub logo_href_source: SourceInfo,
     pub background: Option<String>,
     pub foreground: Option<String>,
-    pub search: bool,
+    /// `navbar.search:` as authored: `Some(true)` / `Some(false)` when
+    /// the user set it, `None` when unset. `NavbarGenerateTransform`
+    /// resolves `None` from `website.search` (a navbar gets the box
+    /// when search's `location` is the navbar — Quarto 1's
+    /// `navbarEjsData` rule), so by render time this is always `Some`.
+    pub search: Option<bool>,
+    /// Localized `search-label` term, the box's `title`. Set by the
+    /// generate transform; defaults to `Search`.
+    pub search_label: Option<String>,
     pub pinned: bool,
     /// Defaults to `true` per Quarto 1 semantics.
     pub collapse: bool,
@@ -173,6 +181,16 @@ pub struct Navbar {
     /// variant (bd-0pic6 A4; folds into general `tools:` support when
     /// bd-fod3 lands — bd-ld-toggle-into-tools-hpae7m9r).
     pub dark_mode_toggle: bool,
+    /// Localized `toggle-dark-mode` term: the toggle switch's `title`
+    /// and `aria-label` (bd-kwgtllvn). Set by the generate transform
+    /// alongside `dark_mode_toggle`; the renderer falls back to English.
+    pub dark_toggle_label: Option<String>,
+    /// Localized `navigation-site-label`: the navbar landmark's
+    /// `aria-label` (bd-erecx4j8, GH #1297). Set by quarto-core's
+    /// `NavbarRenderTransform` just before rendering, so it is not
+    /// part of the metadata round-trip; the renderer falls back to
+    /// English.
+    pub landmark_label: Option<String>,
 }
 
 impl Navbar {
@@ -185,7 +203,8 @@ impl Navbar {
             logo_href_source: SourceInfo::generated(By::programmatic_config()),
             background: None,
             foreground: None,
-            search: false,
+            search: None,
+            search_label: None,
             pinned: false,
             collapse: true,
             collapse_below: CollapseBelow::Lg,
@@ -194,6 +213,8 @@ impl Navbar {
             left: Vec::new(),
             right: Vec::new(),
             dark_mode_toggle: false,
+            dark_toggle_label: None,
+            landmark_label: None,
         }
     }
 
@@ -230,9 +251,8 @@ impl Navbar {
         nav.background = cv.get("background").and_then(|v| v.as_plain_text());
         nav.foreground = cv.get("foreground").and_then(|v| v.as_plain_text());
 
-        if let Some(v) = cv.get("search").and_then(|v| v.as_bool()) {
-            nav.search = v;
-        }
+        nav.search = cv.get("search").and_then(|v| v.as_bool());
+        nav.search_label = cv.get("search-label").and_then(|v| v.as_plain_text());
         if let Some(v) = cv.get("pinned").and_then(|v| v.as_bool()) {
             nav.pinned = v;
         }
@@ -267,6 +287,7 @@ impl Navbar {
         if let Some(v) = cv.get("dark-mode-toggle").and_then(|v| v.as_bool()) {
             nav.dark_mode_toggle = v;
         }
+        nav.dark_toggle_label = cv.get("dark-toggle-label").and_then(|v| v.as_plain_text());
 
         nav
     }
@@ -334,9 +355,10 @@ impl Navbar {
         push_optional_string(&mut entries, "foreground", &self.foreground, &info);
 
         // Booleans: emit only when non-default, to keep stored metadata tidy.
-        if self.search {
-            entries.push(bool_entry("search", true, &info));
+        if let Some(search) = self.search {
+            entries.push(bool_entry("search", search, &info));
         }
+        push_optional_string(&mut entries, "search-label", &self.search_label, &info);
         if self.pinned {
             entries.push(bool_entry("pinned", true, &info));
         }
@@ -371,6 +393,12 @@ impl Navbar {
         if self.dark_mode_toggle {
             entries.push(bool_entry("dark-mode-toggle", true, &info));
         }
+        push_optional_string(
+            &mut entries,
+            "dark-toggle-label",
+            &self.dark_toggle_label,
+            &info,
+        );
 
         ConfigValue::new_map(entries, info)
     }
@@ -426,7 +454,7 @@ fn parse_item_list(cv: Option<&ConfigValue>) -> Vec<NavigationItem> {
 /// halves are each a string or `{path, alt}`. A missing half falls
 /// back to the other; `logo_alt` (the sibling `logo-alt:` key) fills
 /// any variant that lacks its own `alt`.
-fn parse_logo(cv: &ConfigValue, logo_alt: Option<&str>) -> Option<NavbarLogo> {
+pub fn parse_logo(cv: &ConfigValue, logo_alt: Option<&str>) -> Option<NavbarLogo> {
     if cv.as_bool().is_some() {
         // `logo: false` disables; `logo: true` is meaningless — no path.
         return None;
@@ -627,7 +655,7 @@ mod tests {
             other => panic!("expected Text title, got {:?}", other),
         }
         assert_eq!(nav.background.as_deref(), Some("primary"));
-        assert!(nav.search);
+        assert_eq!(nav.search, Some(true));
         assert!(nav.pinned);
         assert_eq!(nav.collapse_below, CollapseBelow::Xl);
         assert_eq!(nav.toggle_position, TogglePosition::Right);
@@ -660,7 +688,10 @@ mod tests {
         assert!(nav.collapse);
         assert_eq!(nav.collapse_below, CollapseBelow::Lg);
         assert_eq!(nav.toggle_position, TogglePosition::Left);
-        assert!(!nav.search);
+        assert_eq!(
+            nav.search, None,
+            "unset until the generate transform resolves it"
+        );
         assert!(!nav.pinned);
     }
 
@@ -775,7 +806,7 @@ mod tests {
         let original = Navbar {
             title: NavbarTitle::Text(s("Home")),
             background: Some("primary".to_string()),
-            search: true,
+            search: Some(true),
             collapse_below: CollapseBelow::Xl,
             left: vec![NavigationItem {
                 href: Some("index.qmd".to_string()),
@@ -797,6 +828,21 @@ mod tests {
             }
             _ => panic!("title did not round-trip"),
         }
+    }
+
+    /// bd-kwgtllvn: the localized dark-toggle label rides the
+    /// generate-transform → metadata → render-transform trip, like
+    /// `search-label`.
+    #[test]
+    fn roundtrip_preserves_dark_toggle_label() {
+        let original = Navbar {
+            dark_mode_toggle: true,
+            dark_toggle_label: Some("Dunkelmodus umschalten".to_string()),
+            ..Navbar::with_defaults()
+        };
+        let reparsed = Navbar::from_config_value(&original.to_config_value());
+        assert!(reparsed.dark_mode_toggle);
+        assert_eq!(reparsed.dark_toggle_label, original.dark_toggle_label);
     }
 
     #[test]

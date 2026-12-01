@@ -62,9 +62,9 @@ resolved path has a different terminal form in each:
   deploy subpath.
 
 The stable pivot between declaration and either exit is the
-**project-root-relative canonical form with forward slashes** (or,
-equivalently under mechanism 2 below, the doc-relative form produced by a
-provenance-aware rebase). Resolution to a native absolute path or a final
+**project-root-relative canonical form with forward slashes**; since
+bd-okqrjh8v that is also the stored form of every marked
+(`ConfigValueKind::Path`) value. Resolution to a native absolute path or a final
 href is always a lazy, terminal operation — never stored state, because
 these values round-trip through serialization, hashing, and the qmd writer.
 
@@ -96,16 +96,35 @@ Three provenance-correct mechanisms coexist today. New code should prefer
 (3)\'s shape; the convergence work will fold them together.
 
 1. **`resolve_metadata_path`**
-   (`crates/quarto-core/src/transforms/navigation_href.rs:583`) —
+   (`crates/quarto-core/src/transforms/navigation_href.rs:779`) —
    `SourceInfo` → declaring file's dir → project-root-relative string, at
    Generate time. Used by navigation surfaces (sidebar/navbar/footer
-   generate transforms). Caveat: `_quarto.yml`\'s FileId is usually not in
-   the per-document `SourceContext`, so the helper degrades to the raw
-   string — correct only for callers that treat input as
-   project-root-relative.
-2. **`ConfigValueKind::Path` + `adjust_paths_to_document_dir`**
-   (`crates/quarto-core/src/project/mod.rs:253-296`) — merge-time rebase of
-   `Path`-kind values from declaring dir to consuming-doc dir. Fed by
+   generate transforms). The former caveat that `_quarto.yml`\'s FileId is
+   not in the per-document `SourceContext` is **stale** since
+   bd-x113wg9v / bd-fu16z22k / bd-r64mj1aa: `MetadataMergeStage`
+   registers `_quarto.yml`, the profile overlays, every `_metadata.yml`
+   and every `_extension.yml` (`metadata_merge.rs:214-266`). The former
+   caveat that a value rebased by `rebase_fragment_paths` kept its
+   manifest span while its string was already project-root-relative is
+   **resolved** (bd-0x1znhgb, 2026-10-28): rebased `website.*` strings
+   carry the site-rooted `/…` spelling (self-describing in URL space),
+   and an extension's project fragment (`contributes.project`,
+   `contributes.metadata.project`) is a *virtual file* registered under
+   `config_paths::project_fragment_file_id` with the manifest's path and
+   bytes, so `config_paths::file_base_dir` — shared by
+   `resolve_metadata_path`, `declaring_dir` and the glob provenance —
+   resolves its values against the project root from the id alone,
+   while the manifest's other fragments keep the extension dir and
+   diagnostics still render into `_extension.yml`. (A provenance
+   wrapper on the value — `Generated` + invocation anchor — was tried
+   first and rejected: the published error-reporting crate reads
+   `start_offset()`, which is 0 for `Generated`, so every such
+   diagnostic lost its snippet.)
+2. **`ConfigValueKind::Path` + `adjust_paths_to_project_root`**
+   (`crates/quarto-core/src/project/mod.rs`; `adjust_paths_to_document_dir`
+   until bd-okqrjh8v) — merge-time rewrite of `Path`-kind values from the
+   declaring dir into the project-root pivot (absolute outside the
+   project; a leading `/` anchors at the project root). Fed by
    explicit `!path` tags and by the extension marking tables
    (`FRAGMENT_PATH_PATTERNS`, `FORMAT_ASSET_PATTERNS`, `PATH_VALUED_KEYS`).
    Blind spot: user-authored plain strings are never marked.
@@ -127,6 +146,37 @@ Three provenance-correct mechanisms coexist today. New code should prefer
    front-matter `resources:`). Globs stay on this machinery; they are
    pattern sets, not single paths.
 
+5. **`resolve_config_path`** (`crates/quarto-core/src/config_paths.rs`,
+   bd-nqq41zgx / GH #945, 2026-10-28) — **the convergence target below,
+   in tree.** Takes the `ConfigValue` (not the extracted string) plus a
+   `PathCtx { source_context, project_dir, document_dir }` and binds the
+   base late: a `Path`-kind value is already in **pivot form** —
+   project-root-relative, or OS-absolute for a file outside the project
+   (mechanisms 2/3 output, `config_paths::pivot_form`, bd-okqrjh8v;
+   before Phase 1b it was document-relative); a URL is classified by
+   `is_external_url`; a leading
+   `/` anchors at the project root; an OS-absolute path (Windows
+   drive/UNC) is used as written; otherwise the base is the declaring
+   file's directory from the value's `SourceInfo`, with the document
+   directory as the fallback when there is no usable span (runtime `-M`,
+   Lua, programmatic values — plan decision 2). No key registry is
+   consulted: the consumer knows it is reading a path. The companion
+   `resolve_config_file` adds the existence policy for keys whose strings
+   are only sometimes paths (`filters`, `theme`): the rule-2 candidate
+   when it exists, else the legacy OS-absolute reading of an authored
+   leading `/` when *that* exists (Quarto 1's escape hatch for a filter
+   outside the project; the same effective behaviour mechanism 3 has for
+   its existence-driven keys), else the rule-2 candidate for the
+   diagnostic. First consumer: `filter_resolve.rs` (bd-nqq41zgx); the
+   filesystem-space violators migrated in bd-lwvumpfk (Phase 1), which
+   also routed the mechanism-3 consumers inside quarto-core through it.
+   Parsed types carry a `ConfigPath` (unresolved string + span, or the
+   marked form) and resolve where a `PathCtx` is known. Since Phase 1b
+   (bd-okqrjh8v) mechanisms 2 and 3 store the project-root pivot, so a
+   value's spelling no longer varies with the consuming document;
+   `quarto-sass`\'s `ThemeContext` and pampa's citeproc base are built on
+   the project root by quarto-core.
+
 **Convergence target** (assessment §6.2, tracked under bd-oejuizi9 +
 bd-hjv5o): generalize mechanism 3 into a single path-shaped-key registry
 unifying the four scattered tables plus the annotation table
@@ -134,7 +184,17 @@ unifying the four scattered tables plus the annotation table
 is currently unused), so values arrive at consumers already marked and
 declaration-dir-resolved, and consumers\' existing `doc_dir.join` reads
 become correct as written. Enforcement: the `config-path-base` xtask lint
-(see strand reference in the inventory's gap list).
+(`crates/xtask/src/lint/config_path_base.rs`, bd-40luf359, 2026-10-28):
+in `quarto-core/src/{stage,transforms}/` a string that flows from a
+metadata read, a string parameter beside a directory parameter, or a
+closure over either may not reach `.join(..)`, `Path::new` /
+`PathBuf::from`, or a filesystem probe; a `let` through a `resolve*`
+function (or `pivot_form`, `declaring_dir`, `page_url_for`,
+`base_dir_for`, `file_base_dir`) clears it. Intra-procedural and
+name-based by design; the module doc lists the limits. Four sites carry
+`lint:allow(config-path-base)` with reasons (include targets — markdown
+space; a remote image's generated file name; an ES-module import
+specifier).
 
 ## Inventory of consumption sites (living — keep current)
 
@@ -154,21 +214,40 @@ Update this table when adding keys or migrating sites.
 | `quarto-core/src/brand_fonts.rs` (`resolve_source`) | `_brand.yml` `typography.fonts[].files[].path` (`source: file`) | brand-file dir base; leading `/` = project root; **emitted URL is artifact-relative** (`fonts/<basename>` beside the theme CSS), never a rebased source path (bd-ve916wr8) |
 | URL-space emitters (`link_rewrite`, `navbar/footer_render`, `website_favicon`, `transforms/format_css`, `example_embed`, listing `item.rs`) | emitted hrefs/srcs | `page_url_for` family (rule-2 exit) |
 | `transforms/repo_actions_render.rs` + `quarto-navigation::repo_actions` | `repo-url`, `repo-branch`, `repo-subdir`, `issue-url` | absolute external URLs built from the pivot form (`page_relative_source`); **neither rule-2 exit** — no `page_url_for`, no filesystem read. `repo-subdir` is a *repository*-namespace path, outside this contract entirely. |
-| `include_expansion.rs:689` (`resolve_include_target`) | `{{< include >}}` (markdown space) | project-root leading-`/` + includer-dir |
+| `include_expansion.rs:772` (`resolve_include_target`) | `{{< include >}}` (markdown space) | project-root leading-`/` + includer-dir |
+| `filter_resolve.rs` (`resolve_filters`, both call sites `user_filters.rs`, `pandoc_write.rs`) | `filters` (string and `{path:}` forms) | (5) `resolve_config_path`; existence probe at the declaration-resolved path, then extension-name lookup (fixed 2026-10-28, bd-nqq41zgx / GH #945; tests `tests/integration/filter_paths.rs`) |
+| `record/source_key.rs` (`resolve_directory`) | `execute: record-sources` directory entries | the early reader has no `SourceContext`, so it resolves against the declaring layer\'s `base_dir` (`MetadataLayer`); leading `/` = project root; result normalized lexically and required to stay **inside the project** (no `~`, no absolute paths); a missing directory is an error (OPR-5) |
+| `stage/stages/apply_template.rs` | `template` (missing-file case), `template-partials` (HTML) | (5), via `PathCtx::for_document` (bd-lwvumpfk, 2026-10-28; tests `tests/integration/config_path_consumers.rs`) |
+| `stage/stages/pandoc_write.rs` (`typst_template_files`, `resolve_user_template_path`, `epub_extra_args`, `meta_path_files`, forwarded args) | Typst `template` / `template-partials`, `epub-*`, Typst `bibliography` / `csl`, `reference-doc`, `highlight-style` | (5), one `PathCtx` per `PandocWriteStage` run (bd-lwvumpfk) |
+| `pandoc_filters/format_defaults.rs`, `pandoc_filters/typst_highlight.rs` | `reference-doc`, `template`, `highlight-style` / `syntax-highlighting` theme files | (5) (bd-lwvumpfk) |
+| `transforms/shortcode_resolve.rs` (`extract_shortcode_paths`) | `shortcodes` | (5) (bd-lwvumpfk) |
+| `stage/stages/language_resolve.rs` (`load_language_file`) | `language: <file>.yml` | (5): one candidate at the declaring file, no doc-then-project guess (bd-lwvumpfk) |
+| `stage/stages/typst_compile.rs` (`resolve_font_paths`), `pandoc_write.rs` (`resolve_typst_available_fonts`) | `font-paths` | (5) (bd-lwvumpfk); the per-site leading-`/` rule is gone |
+| `transforms/title_banner.rs` (`classify_banner`) | `title-block-banner` image probe + copy source | (5) with the existence policy (`resolve_config_file_with`) (bd-lwvumpfk) |
+| `transforms/listing_render.rs` (`load_custom_template`) + `project/listing/config.rs` (`Listing.template: ConfigPath`) | `listing.template` | (5) with the existence policy; leading `/` = project root (bd-o1meelim, bd-lwvumpfk). Still reads via `std::fs` (transforms carry no runtime handle) |
+| `quarto-sass` `resolve_brand` / `resolve_brand_variants` / `ThemeConfig::resolve_variants` + `config_paths::brand_path_resolver` at every quarto-core call site | `brand:` (path form) from merged metadata | (5): quarto-core hands quarto-sass a `BrandPathResolver` closure built on the `brand:` value's span; `brand_base_dir` is the no-provenance form (project-level read in `project/mod.rs`) (bd-lwvumpfk) |
+| `project/book/render_item.rs` (`find_inputs`) | `book.chapters` / `appendices` / `references` | (5) with `project_dir` as both bases (`_quarto.yml`-only keys); leading `/` = project root; stored project-relative (bd-lwvumpfk) |
+| `stage/stages/include_resolve.rs` (`read_include_file`) | `include-*` | (3) marking + (5) at the read (bd-lwvumpfk; was a bare `doc_dir.join` on the marked value) |
+| `transforms/format_css.rs`, `transforms/components_resolve.rs` + `components/config.rs` (`ComponentSource::File(ConfigPath)`) | `css`, `components[].src` | (3) marking + (5) at the consumer (bd-lwvumpfk) |
+| `revealjs/footer_logo.rs` (`resolve_logo`) | revealjs `logo` | (5) for the file, then the URL-space exit: `page_url_for` for the `src`, `ResourceCopyIntent` for the copy (bd-7328beha; tests `tests/integration/config_path_consumers.rs`) |
 
 ### VIOLATIONS (each tracked by a strand — do not fix one without checking its siblings)
 
 | Site | Keys | Defect | Strand |
 |---|---|---|---|
-| `stage/stages/apply_template.rs:199,415` | `template`, `template-partials` | consuming-doc-dir join; leading `/` OS-absolute | bd-rdcvjy2s (base-dir fix: file under bd-hjv5o) |
-| `filter_resolve.rs:255-273` | `filters` | same | bd-rdcvjy2s (base-dir fix: file under bd-hjv5o) |
-| `transforms/title_banner.rs:200` | `title-block-banner` image probe | doc-dir probe, raw string emitted | bd-hjv5o scope |
-| `project_resources.rs:721,835` | engine/filter-declared resources | doc-dir join | bd-hjv5o scope |
+| ~~`filter_resolve.rs:255-273`~~ | `filters` | ~~same~~ **FIXED 2026-10-28** (bd-nqq41zgx): mechanism 5 | ~~bd-rdcvjy2s~~ (filters half) |
+| `project_resources.rs:705-722,827-836` | engine/filter-declared resources | doc-dir join — runtime output, not YAML; out of this class unless a key is added | bd-hjv5o scope |
+| ~~`revealjs/footer_logo.rs`~~ | revealjs `logo` | ~~raw string emitted, no `page_url_for`, no copy (URL space)~~ **FIXED 2026-10-28**: `resolve_logo` = (5) for the file, then `page_url_for` + a `ResourceCopyIntent` (skipped in VFS-root mode) | ~~bd-7328beha~~ |
+| ~~`project/listing/item.rs`, `project/listing/helpers.rs`, `transforms/listing_generate.rs`, `listing/post_render_upgrade/substitute.rs`~~ | front-matter `image`, `listing-item.image`, sibling preview `src` | ~~hand-written external-prefix list; `/` treated as external (URL space)~~ **FIXED 2026-10-28**: one classifier (`is_remote_src` = `quarto_util::is_external_url`); a leading `/` rebases to the bare project-relative path at hydration, so relativization, the copy intent and the feed all see one spelling; `resolve_preview_url` anchors `/x` at the output root | ~~bd-epk8cmdl~~ |
 | ~~`pampa/src/citeproc_filter.rs:133,151`~~ | `csl`, `bibliography` | ~~**process-CWD** read (no base at all)~~ **FIXED 2026-09-24** (book-projects P2): declaration-site base dir threaded into `apply_citeproc_filter` from both call paths (`UserFiltersStage` = document dir; book single-file merge = first file-chapter's dir); both keys added to `FORMAT_PATH_KEYS` (`ExistenceSilent` — URLs stay scalar) | ~~bd-oqoozmtr~~ (closed) |
 
-Related open strands: bd-hjv5o (the generalization audit this table
-operationalizes), bd-r1y48cx0 (`css:` copy — possibly resolved by
-`37758160`; verify end-to-end before closing).
+Related open strands: bd-nqq41zgx (the convergence plan,
+`claude-notes/plans/2026-10-28-config-path-late-binding.md`; full
+2026-10-28 sweep in `claude-notes/issue-reports/945/consumer-sweep-2026-10-28.md`,
+which also lists the "unclear" sites — feed images, Typst `logo.path`,
+`project.output-dir`, `format-resources`), bd-hjv5o (the generalization
+audit this table operationalizes), bd-r1y48cx0 (`css:` copy — possibly
+resolved by `37758160`; verify end-to-end before closing).
 
 ## How to audit (the sweep that works)
 

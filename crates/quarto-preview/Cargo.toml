@@ -16,16 +16,18 @@ pollster.workspace = true
 pampa.workspace = true
 serde = { version = "1.0", features = ["derive"] }
 serde_json.workspace = true
+async-trait.workspace = true
 sha2 = "0.11"
 thiserror.workspace = true
 # Match quarto-hub's versions so `capture_driver::read_capture_from_doc`
 # can talk to samod directly (it reads back the binary doc Phase C.1
 # writes; Phase C.4 reuses the same wire format in the WASM/SPA layer).
 automerge = { version = "0.12.0", features = ["utf16-indexing"] }
-samod = { version = "0.14.0", git = "https://github.com/quarto-dev/samod.git", branch = "access-policy", features = ["tokio"] }
+samod = { version = "0.16.0", features = ["tokio"] }
 
 quarto-core.workspace = true
 quarto-error-reporting = { workspace = true, features = ["json"] }
+quarto-util.workspace = true
 quarto-hub.workspace = true
 # Live-share tunnel host (`--share`, plan Phase 2). Native-only; keeps
 # all iroh usage behind quarto-p2p's API.
@@ -52,6 +54,8 @@ percent-encoding = "2"
 tempfile = "3"
 
 [build-dependencies]
+# rerun-if-changed watches that never go permanently stale (bd-7xlph6ki).
+quarto-build-support.workspace = true
 # Writes the editor embed's spa-manifest.json over the post-dedupe,
 # post-resolution file view (live-share plan Phase 2, design decision
 # 4 — only this script knows that file set).
@@ -61,6 +65,8 @@ tar.workspace = true
 zstd.workspace = true
 
 [dev-dependencies]
+# Plan 9 route tests build a capture with a plot file.
+base64.workspace = true
 # Reads the docx back in the `render_download` tests.
 zip.workspace = true
 tower = "0.5"

@@ -81,17 +81,19 @@
     "@tiptap/pm": "^3.27.1",
     "@tiptap/react": "^3.27.1",
     "@tiptap/starter-kit": "^3.27.1",
+    "@viz-js/viz": "3.31.0",
     "hephaestus-svg-wasm": "0.4.1",
     "morphdom": "^2.7.8",
     "prosemirror-markdown": "^1.13.1",
     "prosemirror-model": "^1.24.1",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "reveal.js": "6.0.0"
+    "reveal.js": "6.0.2"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.1.0",
+    "@types/jsdom": "^21.1.7",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "jsdom": "^26.0.0",

@@ -1,11 +1,14 @@
 /**
  * Share Dialog Component
  *
- * Modal dialog for sharing a project with a shareable URL.
+ * Modal dialog for sharing with a shareable URL. Two text variants:
+ * 'project' (default) shares a single project; 'projectSet' is the
+ * link-another-browser flow, whose link grants access to the whole
+ * project list — the warning wording broadens accordingly.
  * Displays a warning about permanent access and allows copying the link.
  */
 
-import { useState, useCallback, useRef, useEffect } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import ModalDialog from './ModalDialog';
 import { common, dialogs } from '../strings';
 import './ShareDialog.css';
@@ -15,6 +18,8 @@ export interface ShareDialogProps {
   shareableUrl: string | undefined;
   onClose: () => void;
   onCopied?: () => void;
+  /** Which text to show; see the component comment. Default 'project'. */
+  variant?: 'project' | 'projectSet';
 }
 
 export default function ShareDialog({
@@ -22,25 +27,25 @@ export default function ShareDialog({
   shareableUrl,
   onClose,
   onCopied,
+  variant = 'project',
 }: ShareDialogProps) {
+  // Parents mount this dialog only while it is open, so every open is a
+  // fresh mount and `copied` starts false — no reset effect (bd-cp9wzu6o).
   const [copied, setCopied] = useState(false);
-  const urlInputRef = useRef<HTMLInputElement>(null);
+  // The input is tracked as state (not a ref) because it mounts a commit
+  // after the dialog does — ModalDialog resolves its portal target from a
+  // hidden marker first — so an effect keyed only on `isOpen` would run
+  // before the input exists and never select (bd-lsf2v5n0).
+  const [urlInput, setUrlInput] = useState<HTMLInputElement | null>(null);
 
-  // Reset copied state when dialog opens
+  // Select all text shortly after the dialog opens; the timeout is
+  // cleared on close/unmount so it can't fire twice across a rapid
+  // close/reopen or land on a detached input.
   useEffect(() => {
-    if (isOpen) {
-      setCopied(false);
-    }
-  }, [isOpen]);
-
-  // Select all text when dialog opens
-  useEffect(() => {
-    if (isOpen && urlInputRef.current) {
-      setTimeout(() => {
-        urlInputRef.current?.select();
-      }, 100);
-    }
-  }, [isOpen]);
+    if (!isOpen || !urlInput) return;
+    const timer = setTimeout(() => urlInput.select(), 100);
+    return () => clearTimeout(timer);
+  }, [isOpen, urlInput]);
 
   const handleCopyLink = useCallback(async () => {
     if (!shareableUrl) return;
@@ -91,9 +96,14 @@ export default function ShareDialog({
 
   if (!isOpen || !shareableUrl) return null;
 
+  const text =
+    variant === 'projectSet'
+      ? { ...dialogs.share, ...dialogs.linkBrowser }
+      : dialogs.share;
+
   return (
     <ModalDialog
-      title={dialogs.share.title}
+      title={text.title}
       className="share-dialog"
       onClose={onClose}
       onKeyDown={handleKeyDown}
@@ -102,17 +112,17 @@ export default function ShareDialog({
           <div className="warning-box">
             <span className="warning-icon">&#9888;</span>
             <p>
-              <strong>{dialogs.share.warning}</strong>
+              <strong>{text.warning}</strong>
             </p>
             <p className="warning-detail">
-              {dialogs.share.warningDetail}
+              {text.warningDetail}
             </p>
           </div>
 
           <div className="url-field">
-            <label htmlFor="shareable-url">{dialogs.share.linkLabel}</label>
+            <label htmlFor="shareable-url">{text.linkLabel}</label>
             <input
-              ref={urlInputRef}
+              ref={setUrlInput}
               id="shareable-url"
               type="text"
               className="qh-input focus-accent"
@@ -131,7 +141,7 @@ export default function ShareDialog({
             className={`qh-btn primary copy-btn ${copied ? 'copied' : ''}`}
             onClick={handleCopyLink}
           >
-            {copied ? dialogs.share.copied : dialogs.share.copyLink}
+            {copied ? text.copied : text.copyLink}
           </button>
         </div>
     </ModalDialog>

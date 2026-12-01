@@ -180,6 +180,15 @@ pub struct PathMetadata {
     pub readonly: bool,
 }
 
+/// What [`SystemRuntime::exec_command_with_options`] sets on the child.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct CommandOptions<'a> {
+    /// The child's whole environment. `None` inherits the process environment.
+    pub env: Option<&'a HashMap<String, String>>,
+    /// The child's working directory. `None` inherits the process directory.
+    pub cwd: Option<&'a Path>,
+}
+
 /// Output from a command execution
 #[derive(Debug, Clone)]
 pub struct CommandOutput {
@@ -438,6 +447,24 @@ pub trait SystemRuntime: Send + Sync {
         stdin: Option<&[u8]>,
     ) -> RuntimeResult<CommandOutput>;
 
+    /// [`Self::exec_command`] with the child's environment or working directory
+    /// set explicitly, instead of inherited.
+    ///
+    /// Default: `NotSupported`, not `exec_command`, because silently dropping
+    /// the options would run the child in the wrong context. A runtime that
+    /// forwards `exec_command` to an inner runtime must forward this too.
+    fn exec_command_with_options(
+        &self,
+        _command: &str,
+        _args: &[&str],
+        _stdin: Option<&[u8]>,
+        _options: &CommandOptions<'_>,
+    ) -> RuntimeResult<CommandOutput> {
+        Err(RuntimeError::NotSupported(
+            "running a command with an explicit environment or working directory".to_string(),
+        ))
+    }
+
     // ═══════════════════════════════════════════════════════════════════════
     // ENVIRONMENT
     // ═══════════════════════════════════════════════════════════════════════
@@ -556,7 +583,8 @@ pub trait SystemRuntime: Send + Sync {
 
     /// Operating system identifier.
     ///
-    /// Returns: "darwin", "linux", "windows", "wasm", etc.
+    /// Returns Pandoc's names (Haskell's `System.Info.os`): "darwin", "linux",
+    /// "mingw32", ... — or "wasm" in the browser.
     ///
     /// Corresponds to: `pandoc.system.os`
     fn os_name(&self) -> &'static str;
@@ -584,6 +612,28 @@ pub trait SystemRuntime: Send + Sync {
             .map_err(|e| RuntimeError::Io(io::Error::other(e.to_string())))?
             .as_secs();
         Ok(secs)
+    }
+
+    /// The machine's offset from UTC, in seconds, at the given Unix timestamp.
+    ///
+    /// Used to resolve the `today` / `now` / `last-modified` date keywords.
+    /// Native uses the system timezone (on Unix, `TZ` wins over
+    /// `/etc/localtime`). WASM has no build machine to ask, so it reports UTC
+    /// rather than each viewer's browser timezone.
+    fn local_utc_offset_seconds(&self, unix_timestamp: i64) -> i32 {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            use chrono::{Local, Offset, TimeZone};
+            Local
+                .timestamp_opt(unix_timestamp, 0)
+                .single()
+                .map_or(0, |dt| dt.offset().fix().local_minus_utc())
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = unix_timestamp;
+            0
+        }
     }
 
     /// Monotonic clock reading in nanoseconds from an arbitrary, runtime-chosen

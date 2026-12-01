@@ -47,6 +47,10 @@ pub struct FilterOutput {
     /// (`bd-o8pr` Phase 3). Only populated by Lua filters.
     #[cfg(feature = "lua-filter")]
     pub resources: Vec<PathBuf>,
+    /// Virtual files `pandoc.read` minted during Lua filters (GH #884), already
+    /// registered in `context.source_context`. Only populated by Lua filters.
+    #[cfg(feature = "lua-filter")]
+    pub read_sources: Vec<crate::lua::ReadSource>,
     /// Book-projects P6: this chapter's harvested citation manifest,
     /// populated only by the built-in `Citeproc` filter (`None` for Lua/JSON
     /// filters and for a `Citeproc` pass that resolved no citations).
@@ -230,10 +234,10 @@ impl std::error::Error for CiteprocFilterError {}
 /// filters (Citeproc, JSON) ignore the handle.
 ///
 /// `base_dir` is the directory the citeproc filter resolves relative
-/// `bibliography`/`csl` paths against (bd-oqoozmtr) — the caller must
-/// pass the declaration site's directory (the document's directory for a
-/// single-file render, the merged document's anchor directory for a
-/// book). Filters that never touch the filesystem ignore it.
+/// `bibliography`/`csl` paths against (bd-oqoozmtr). Quarto's metadata
+/// merge stores those values project-root-relative (bd-okqrjh8v), so
+/// quarto-core passes the project root; the pampa CLI passes the input
+/// file's directory. Filters that never touch the filesystem ignore it.
 pub async fn apply_filter(
     pandoc: Pandoc,
     context: ASTContext,
@@ -243,6 +247,34 @@ pub async fn apply_filter(
     attribution: Option<Arc<dyn AttributionLookup>>,
     base_dir: &Path,
 ) -> Result<FilterOutput, FilterError> {
+    apply_filter_with(
+        pandoc,
+        context,
+        filter,
+        target_format,
+        runtime,
+        attribution,
+        base_dir,
+        &crate::lua_options::LuaOptions::default(),
+    )
+    .await
+}
+
+/// [`apply_filter`] with source dialects a Lua filter's `require` may load
+/// (bd-76ogq4ew). Non-Lua filters ignore them.
+#[allow(clippy::too_many_arguments)]
+pub async fn apply_filter_with(
+    pandoc: Pandoc,
+    context: ASTContext,
+    filter: &FilterSpec,
+    target_format: &str,
+    runtime: Arc<dyn SystemRuntime>,
+    attribution: Option<Arc<dyn AttributionLookup>>,
+    base_dir: &Path,
+    options: &crate::lua_options::LuaOptions,
+) -> Result<FilterOutput, FilterError> {
+    #[cfg(not(feature = "lua-filter"))]
+    let _ = options;
     match filter {
         FilterSpec::Citeproc => {
             let (new_pandoc, new_context, diagnostics, citation_manifest) =
@@ -263,19 +295,22 @@ pub async fn apply_filter(
                 text_includes: Vec::new(),
                 #[cfg(feature = "lua-filter")]
                 resources: Vec::new(),
+                #[cfg(feature = "lua-filter")]
+                read_sources: Vec::new(),
                 citation_manifest,
             })
         }
 
         #[cfg(feature = "lua-filter")]
         FilterSpec::Lua(path) => {
-            let lua_output = crate::lua::apply_lua_filters(
+            let lua_output = crate::lua::apply_lua_filters_with(
                 pandoc,
                 context,
                 &[path.clone()],
                 target_format,
                 runtime,
                 attribution,
+                options,
             )
             .await?;
             Ok(FilterOutput {
@@ -285,6 +320,7 @@ pub async fn apply_filter(
                 html_dependencies: lua_output.html_dependencies,
                 text_includes: lua_output.text_includes,
                 resources: lua_output.resources,
+                read_sources: lua_output.read_sources,
                 citation_manifest: None,
             })
         }
@@ -309,6 +345,8 @@ pub async fn apply_filter(
                 text_includes: Vec::new(),
                 #[cfg(feature = "lua-filter")]
                 resources: Vec::new(),
+                #[cfg(feature = "lua-filter")]
+                read_sources: Vec::new(),
                 citation_manifest: None,
             })
         }
@@ -340,6 +378,32 @@ pub async fn apply_filters(
     attribution: Option<Arc<dyn AttributionLookup>>,
     base_dir: &Path,
 ) -> Result<FilterOutput, FilterError> {
+    apply_filters_with(
+        pandoc,
+        context,
+        filters,
+        target_format,
+        runtime,
+        attribution,
+        base_dir,
+        &crate::lua_options::LuaOptions::default(),
+    )
+    .await
+}
+
+/// [`apply_filters`] with source dialects available to every Lua filter's
+/// `require` (bd-76ogq4ew).
+#[allow(clippy::too_many_arguments)]
+pub async fn apply_filters_with(
+    pandoc: Pandoc,
+    context: ASTContext,
+    filters: &[FilterSpec],
+    target_format: &str,
+    runtime: Arc<dyn SystemRuntime>,
+    attribution: Option<Arc<dyn AttributionLookup>>,
+    base_dir: &Path,
+    options: &crate::lua_options::LuaOptions,
+) -> Result<FilterOutput, FilterError> {
     let mut current_pandoc = pandoc;
     let mut current_context = context;
     let mut all_diagnostics = Vec::new();
@@ -349,10 +413,12 @@ pub async fn apply_filters(
     let mut all_text_includes = Vec::new();
     #[cfg(feature = "lua-filter")]
     let mut all_resources = Vec::new();
+    #[cfg(feature = "lua-filter")]
+    let mut all_read_sources = Vec::new();
     let mut citation_manifest = None;
 
     for filter in filters {
-        let output = apply_filter(
+        let output = apply_filter_with(
             current_pandoc,
             current_context,
             filter,
@@ -360,6 +426,7 @@ pub async fn apply_filters(
             runtime.clone(),
             attribution.clone(),
             base_dir,
+            options,
         )
         .await?;
         current_pandoc = output.pandoc;
@@ -371,6 +438,8 @@ pub async fn apply_filters(
         all_text_includes.extend(output.text_includes);
         #[cfg(feature = "lua-filter")]
         all_resources.extend(output.resources);
+        #[cfg(feature = "lua-filter")]
+        all_read_sources.extend(output.read_sources);
         if output.citation_manifest.is_some() {
             citation_manifest = output.citation_manifest;
         }
@@ -386,6 +455,8 @@ pub async fn apply_filters(
         text_includes: all_text_includes,
         #[cfg(feature = "lua-filter")]
         resources: all_resources,
+        #[cfg(feature = "lua-filter")]
+        read_sources: all_read_sources,
         citation_manifest,
     })
 }

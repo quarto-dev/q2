@@ -6,13 +6,13 @@
   },
   {
     "path": "capture/callouts.typ",
-    "size": 15899,
-    "sha256": "b58103af1e99f509664b11ad2ac0ad0e8feb44d1ec8a29f427c3e722961bef81"
+    "size": 18388,
+    "sha256": "5d94b8008550418efabc09b0dc6e47f06a99a03df31a12528fdd9ac81bf54f7b"
   },
   {
     "path": "env.json",
-    "size": 17572,
-    "sha256": "7effdc8f787b0d78fc069ad9e8f11661cf52910d908225990fb5d9b272298810"
+    "size": 18072,
+    "sha256": "e785803eed93aad0c9b9777d4d4b1b64821e843325f8fa4cd8a2f0509ffb4206"
   },
   {
     "path": "fs/__q2_doc__/callouts.qmd",
@@ -26,8 +26,8 @@
   },
   {
     "path": "fs/__q2_tmp__/pandoc-input.json",
-    "size": 46542,
-    "sha256": "9d7f38683cafd720f73e00a389eba1f4d9989f1a33418e826badeade9a223091"
+    "size": 47875,
+    "sha256": "cd2ac5f6b74e085851bbd2f02d42c1167db4c72b18266c81c32944ac92519dfe"
   },
   {
     "path": "fs/__q2_tmp__/pandoc-typst-template/biblio.typ",
@@ -36,8 +36,13 @@
   },
   {
     "path": "fs/__q2_tmp__/pandoc-typst-template/definitions.typ",
-    "size": 7955,
-    "sha256": "f40242011aa8c0822c7a8b94f6c133441100cb139a6cd0efb0029c8994021936"
+    "size": 8135,
+    "sha256": "a02be9f80ea852746bea37a1ace9376441832321c033c34f321d91639488f9f0"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-typst-template/editorial-marks.typ",
+    "size": 2082,
+    "sha256": "f398f8b04b266caca8a60ce10a73b2af95cd1b82ed1513b461e7899b0b940239"
   },
   {
     "path": "fs/__q2_tmp__/pandoc-typst-template/notes.typ",
@@ -61,22 +66,22 @@
   },
   {
     "path": "fs/__q2_tmp__/pandoc-typst-template/typst-show.typ",
-    "size": 2211,
-    "sha256": "a57cd3c066ecdecae5f568719a9f727949a201d1ad132cba6a3116c62853a142"
+    "size": 2493,
+    "sha256": "2f804e5e65aae0b8d761d0d1fcdb38dbfcbad5d387085c61e7b7d36fdfc0f13d"
   },
   {
     "path": "fs/__q2_tmp__/pandoc-typst-template/typst-template.typ",
-    "size": 3578,
-    "sha256": "1b1de16b5b676e2a8d15169cb3bf365d8e9ae16d5d2fd93034b5cc62e21c8f81"
+    "size": 3918,
+    "sha256": "6aaab91e15a7c9d47ce8f3dfb5ffe564dfd2f9e40a9abd23369c5cde214e214f"
   },
   {
     "path": "meta.json",
     "size": 179,
-    "sha256": "b50a197d2a90ace0e2a89f1162c38d61db5ad996e2adb8a910d8e1327a852477"
+    "sha256": "edf9fadc13963b7c954fc6bcb2de3c742efedf04ac59bac76ee5756c804b1d3d"
   },
   {
     "path": "reference/callouts.typ",
-    "size": 15899,
-    "sha256": "b58103af1e99f509664b11ad2ac0ad0e8feb44d1ec8a29f427c3e722961bef81"
+    "size": 18388,
+    "sha256": "5d94b8008550418efabc09b0dc6e47f06a99a03df31a12528fdd9ac81bf54f7b"
   }
 ]

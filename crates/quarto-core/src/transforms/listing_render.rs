@@ -117,10 +117,14 @@ impl AstTransform for ListingRenderTransform {
             })
             .unwrap_or_default();
 
-        // Absolute host-page path. Used by `load_custom_template`
-        // to resolve `template:` paths relative to the host page's
-        // directory (Q1-parity).
+        // `load_custom_template` resolves `template:` against the file
+        // that declared it (`crate::config_paths`).
         let host_input: PathBuf = ctx.document.input.clone();
+        let path_ctx = crate::config_paths::PathCtx::for_document(
+            ctx.source_context,
+            &ctx.project.dir,
+            &host_input,
+        );
 
         // The List.js bootstrap is for rendered HTML pages (`q2 render`,
         // `q2 preview --static`). The hub-client preview renders the AST
@@ -131,20 +135,33 @@ impl AstTransform for ListingRenderTransform {
             PipelineProfile::HtmlRender | PipelineProfile::RevealjsRender
         );
 
+        let mut rendered_any = false;
         for r in &resolved {
-            render_one(ast, r, &host_dir, &host_input, emit_listjs, &mut diags);
+            // A `metadata` listing is consumed by Lua code reading
+            // `meta.listings.<id>` (bd-2oqen84t, M3); it has no markup
+            // of its own: no template, no container, no "No matching
+            // items" div, no List.js bootstrap.
+            if r.listing.kind == ListingType::Metadata {
+                continue;
+            }
+            render_one(ast, r, &host_dir, &path_ctx, emit_listjs, &mut diags);
+            rendered_any = true;
         }
 
         // Register the vendored client-side JS artifacts that the
         // List.js bootstrap (see `listjs`) drives. Like Q1, every
-        // listing page links them, whatever its listings' types.
+        // page with a rendered listing links them, whatever the
+        // listings' types; a page whose listings are all `metadata`
+        // has nothing for them to drive.
         // The `js:` key prefix is the convention `ApplyTemplateStage`
         // recognizes for auto-emitting `<script>` tags into the
         // rendered HTML; the resolver maps the relative path to
         // `_site/site_libs/listing/<file>.js` (or the WASM VFS
         // equivalent). `ArtifactStore::store` overwrites by key, so
         // re-running across files is fine.
-        register_listing_js_artifacts(&mut ctx.artifacts);
+        if rendered_any {
+            register_listing_js_artifacts(&mut ctx.artifacts);
+        }
 
         // Restore; downstream stages can still read resolved
         // listings if they want (e.g. L5 categories sidebar).
@@ -186,7 +203,7 @@ fn render_one(
     ast: &mut Pandoc,
     r: &ResolvedListing,
     host_dir: &str,
-    host_input: &Path,
+    path_ctx: &crate::config_paths::PathCtx<'_>,
     emit_listjs: bool,
     diags: &mut Vec<DiagnosticMessage>,
 ) {
@@ -203,7 +220,7 @@ fn render_one(
     // resolver — no filesystem lookup is attempted, so partial-name
     // collisions with files in the user's CWD are impossible.
     let markdown = match r.listing.kind {
-        ListingType::Custom => match load_custom_template(r, host_input, diags) {
+        ListingType::Custom => match load_custom_template(r, path_ctx, diags) {
             Some(custom) => compile_template(
                 &r.listing.id,
                 &custom.source,
@@ -300,11 +317,11 @@ fn render_one(
     if emit_listjs && listjs::supports_listjs(r.listing.kind) {
         let fields = effective_fields(&r.listing, &r.items);
         let raw_html = |text: String| {
-            Block::RawBlock(RawBlock {
+            Block::RawBlock(Box::new(RawBlock {
                 format: "html".to_string(),
                 text,
                 source_info: SourceInfo::generated(By::programmatic_config()),
-            })
+            }))
         };
         if let Some(nav) = listjs::pagination_nav(&r.listing, r.items.len()) {
             parsed_blocks.push(raw_html(nav));
@@ -325,13 +342,13 @@ fn render_one(
     // reported that, is no longer emitted — bd-nbv80e33.)
     if try_replace_explicit_slot(ast, &r.listing, &parsed_blocks) == SlotOutcome::NotFound {
         let mut div = Div {
-            attr: (String::new(), vec![], LinkedHashMap::new()),
+            attr: (String::new(), vec![], LinkedHashMap::new()).into(),
             content: parsed_blocks,
             source_info: SourceInfo::generated(By::programmatic_config()),
             attr_source: AttrSourceInfo::empty(),
         };
         mark_as_container(&mut div, &r.listing);
-        ast.blocks.push(Block::Div(div));
+        ast.blocks.push(Block::Div(Box::new(div)));
     }
 }
 
@@ -490,16 +507,15 @@ struct LoadedCustomTemplate {
 ///   failure modes share one diagnostic; users see "missing or
 ///   unreadable" framing in the rendered output.
 ///
-/// Path resolution (Q1-parity): `template:` is resolved relative to
-/// the host page's directory. Absolute paths are accepted as-is.
-/// Project-root and `_extensions/` lookups are not in v1; see the L8
-/// sub-plan for the deferred-followup linkage.
+/// Path resolution: `template:` resolves against the file that declared
+/// it, and a leading `/` means the project root
+/// (`crate::config_paths`; bd-o1meelim, bd-lwvumpfk).
 fn load_custom_template(
     r: &ResolvedListing,
-    host_input: &Path,
+    path_ctx: &crate::config_paths::PathCtx<'_>,
     diags: &mut Vec<DiagnosticMessage>,
 ) -> Option<LoadedCustomTemplate> {
-    let Some(template_rel) = r.listing.template.as_deref() else {
+    let Some(template) = r.listing.template.as_ref() else {
         push_diag(
             diags,
             "Q-12-14",
@@ -512,12 +528,23 @@ fn load_custom_template(
         return None;
     };
 
-    let template_abs = if template_rel.is_absolute() {
-        template_rel.to_path_buf()
-    } else {
-        host_input
-            .parent()
-            .map_or_else(|| template_rel.to_path_buf(), |p| p.join(template_rel))
+    // `std::fs` because transforms have no runtime handle; the probe
+    // only decides between the rule-2 and the legacy OS-absolute reading.
+    let Some(template_abs) = template
+        .resolve_file_with(path_ctx, |p| p.is_file())
+        .map(|c| c.path)
+    else {
+        push_diag(
+            diags,
+            "Q-12-8",
+            format!(
+                "Listing `{}`: `template: {}` is a URL, not a file. \
+                 Falling back to the `default` built-in.",
+                r.listing.id,
+                template.as_written()
+            ),
+        );
+        return None;
     };
 
     match std::fs::read_to_string(&template_abs) {
@@ -748,10 +775,31 @@ mod tests {
         }
     }
 
+    /// A `template:` value as the author wrote it, with no provenance.
+    fn template_path(raw: &str) -> crate::config_paths::ConfigPath {
+        crate::config_paths::ConfigPath::Raw {
+            raw: raw.to_string(),
+            source: SourceInfo::for_test(),
+        }
+    }
+
     fn make_listing(kind: ListingType) -> Listing {
         let mut l = Listing {
             id: "main-listing".to_string(),
             kind,
+            ..Listing::default()
+        };
+        apply_type_defaults(&mut l);
+        l
+    }
+
+    /// A listing that sets `categories: true`, which (as in Q1) adds
+    /// `categories` to the defaulted default/grid field set.
+    fn make_listing_with_categories(kind: ListingType) -> Listing {
+        let mut l = Listing {
+            id: "main-listing".to_string(),
+            kind,
+            categories: crate::project::listing::config::ListingCategoriesMode::Default,
             ..Listing::default()
         };
         apply_type_defaults(&mut l);
@@ -821,12 +869,12 @@ mod tests {
     fn pandoc_with_slot(id: &str) -> Pandoc {
         Pandoc {
             meta: ConfigValue::default(),
-            blocks: vec![Block::Div(Div {
-                attr: (id.to_string(), vec![], LinkedHashMap::new()),
+            blocks: vec![Block::Div(Box::new(Div {
+                attr: (id.to_string(), vec![], LinkedHashMap::new()).into(),
                 content: vec![],
                 source_info: SourceInfo::for_test(),
                 attr_source: AttrSourceInfo::empty(),
-            })],
+            }))],
         }
     }
 
@@ -946,6 +994,78 @@ mod tests {
         assert!(div.attr.1.iter().any(|c| c == "quarto-listing"));
     }
 
+    // bd-2oqen84t (M3): a `metadata` listing renders nothing — no
+    // container appended, an author's slot left alone, no List.js
+    // artifacts registered — while its resolved set stays on the
+    // context for the categories sidebar, the feed and `llms.txt`.
+    #[tokio::test]
+    async fn metadata_listing_renders_nothing_and_registers_no_js() {
+        let listing = make_listing(ListingType::Metadata);
+        let items = vec![make_item("a", Some("2026-01-01"))];
+        let resolved = vec![ResolvedListing { listing, items }];
+        let mut ast = pandoc_with_slot("main-listing");
+        let project = make_project();
+        let doc = DocumentInfo::from_path("/project/posts/index.qmd");
+        let format = Format::html();
+        let binaries = BinaryDependencies::new();
+        let index = Arc::new(ProjectIndex::new(Vec::<DocumentProfile>::new()));
+        let mut ctx =
+            RenderContext::new(&project, &doc, &format, &binaries).with_project_index(index);
+        ctx.resolved_listings = resolved;
+        ListingRenderTransform::new()
+            .transform(&mut ast, &mut ctx)
+            .await
+            .unwrap();
+        assert_eq!(ast.blocks.len(), 1, "nothing appended");
+        let Block::Div(div) = &ast.blocks[0] else {
+            panic!()
+        };
+        assert_eq!(div.attr.0, "main-listing", "the slot is left as written");
+        assert!(div.content.is_empty());
+        assert!(div.attr.1.is_empty(), "no container classes");
+        assert!(ctx.artifacts.is_empty(), "no List.js artifacts");
+        assert_eq!(ctx.resolved_listings.len(), 1, "still on the context");
+        assert!(ctx.diagnostics.is_empty(), "{:?}", ctx.diagnostics);
+    }
+
+    // A page mixing a `metadata` listing with a rendered one still
+    // gets the List.js artifacts, for the rendered one.
+    #[tokio::test]
+    async fn mixed_page_registers_js_for_the_rendered_listing() {
+        let mut data = make_listing(ListingType::Metadata);
+        data.id = "data".to_string();
+        let shown = make_listing(ListingType::Default);
+        let resolved = vec![
+            ResolvedListing {
+                listing: data,
+                items: vec![make_item("a", Some("2026-01-01"))],
+            },
+            ResolvedListing {
+                listing: shown,
+                items: vec![make_item("b", Some("2026-01-02"))],
+            },
+        ];
+        let mut ast = empty_pandoc();
+        let project = make_project();
+        let doc = DocumentInfo::from_path("/project/posts/index.qmd");
+        let format = Format::html();
+        let binaries = BinaryDependencies::new();
+        let index = Arc::new(ProjectIndex::new(Vec::<DocumentProfile>::new()));
+        let mut ctx =
+            RenderContext::new(&project, &doc, &format, &binaries).with_project_index(index);
+        ctx.resolved_listings = resolved;
+        ListingRenderTransform::new()
+            .transform(&mut ast, &mut ctx)
+            .await
+            .unwrap();
+        assert_eq!(
+            ast.blocks.len(),
+            1,
+            "one container, for the default listing"
+        );
+        assert!(ctx.artifacts.contains("js:listing:list.min.js"));
+    }
+
     // 35. render_idempotent_on_repeat
     #[tokio::test]
     async fn render_is_idempotent_on_repeat() {
@@ -1030,7 +1150,7 @@ mod tests {
     #[tokio::test]
     async fn custom_listing_with_missing_template_file_emits_q_12_8_and_falls_back() {
         let mut listing = make_listing(ListingType::Custom);
-        listing.template = Some(PathBuf::from("nonexistent-listing-template.template"));
+        listing.template = Some(template_path("nonexistent-listing-template.template"));
         let items = vec![make_item("a", Some("2026-01-01"))];
         let resolved = vec![ResolvedListing { listing, items }];
         let (ast, diags) = run_transform(empty_pandoc(), resolved).await;
@@ -1080,7 +1200,7 @@ mod tests {
         let mut l = Listing {
             id: "main-listing".to_string(),
             kind: ListingType::Custom,
-            template: Some(PathBuf::from(template_name)),
+            template: Some(template_path(template_name)),
             ..Listing::default()
         };
         apply_type_defaults(&mut l);
@@ -1359,7 +1479,7 @@ mod tests {
         let host_input = posts_dir.join("index.qmd");
         std::fs::write(&host_input, "").expect("touch host");
         let mut listing = make_custom_listing("absolute-layout.template");
-        listing.template = Some(abs_template.clone());
+        listing.template = Some(template_path(&abs_template.to_string_lossy()));
         let items = vec![make_item("a", Some("2026-01-01"))];
         let resolved = vec![ResolvedListing { listing, items }];
         let (ast, diags) =
@@ -1659,7 +1779,7 @@ mod tests {
         );
         // Case B: type:custom with a (missing) template file.
         let mut listing = make_listing(ListingType::Custom);
-        listing.template = Some(PathBuf::from("nonexistent.template"));
+        listing.template = Some(template_path("nonexistent.template"));
         let items = vec![make_item("a", Some("2026-01-01"))];
         let resolved = vec![ResolvedListing { listing, items }];
         let (_ast, diags_b) = run_transform(empty_pandoc(), resolved).await;
@@ -1940,10 +2060,12 @@ mod tests {
     }
 
     /// bd-p80b9jy9: without `fields:`, the defaulted field set keeps
-    /// every block, including the image and the placeholder for an
-    /// image-less item (Q1 parity).
+    /// every block it names, including the image and the placeholder
+    /// for an image-less item (Q1 parity). GH #1031: that set is Q1's,
+    /// so categories and reading time stay out, and so does the grid
+    /// subtitle (`kDefaultGridFields` has none).
     #[tokio::test]
-    async fn grid_and_default_render_every_field_by_default() {
+    async fn grid_and_default_render_q1_default_fields() {
         for kind in [ListingType::Grid, ListingType::Default] {
             let listing = make_listing(kind);
             let items = vec![
@@ -1957,10 +2079,7 @@ mod tests {
             for present in [
                 "IMG-a",
                 "listing-item-img-placeholder",
-                "SUB-a",
                 "AUTH-a",
-                "CAT-a",
-                "listing-reading-time",
                 "listing-title",
                 "listing-date",
                 "listing-description",
@@ -1970,6 +2089,19 @@ mod tests {
                     "{kind:?}: `{present}` missing:\n{rendered}"
                 );
             }
+            // Quoted: the metadata attrs still carry
+            // `data-listing-reading-time-sort`.
+            for absent in ["CAT-a", "\"listing-reading-time\""] {
+                assert!(
+                    !rendered.contains(absent),
+                    "{kind:?}: `{absent}` rendered by default:\n{rendered}"
+                );
+            }
+            assert_eq!(
+                rendered.contains("SUB-a"),
+                kind == ListingType::Default,
+                "{kind:?}: subtitle\n{rendered}"
+            );
         }
     }
 
@@ -1982,9 +2114,9 @@ mod tests {
     // L5 plan §"Tests" #26
     #[tokio::test]
     async fn item_default_renders_category_chips_when_categories_field_enabled() {
-        let listing = make_listing(ListingType::Default);
-        // `categories` is in the default `Default`-type fields list,
-        // so `show.categories` is truthy by default.
+        // `categories: true` adds `categories` to the defaulted
+        // fields, so `show.categories` is truthy.
+        let listing = make_listing_with_categories(ListingType::Default);
         assert!(listing.fields.iter().any(|f| f == "categories"));
         let items = vec![item_with_categories("a", &["rust", "design"])];
         let resolved = vec![ResolvedListing { listing, items }];
@@ -2003,7 +2135,7 @@ mod tests {
     // L5 plan §"Tests" #27
     #[tokio::test]
     async fn item_default_omits_category_chips_when_field_disabled() {
-        let mut listing = make_listing(ListingType::Default);
+        let mut listing = make_listing_with_categories(ListingType::Default);
         listing.fields.retain(|f| f != "categories");
         assert!(!listing.fields.iter().any(|f| f == "categories"));
         let items = vec![item_with_categories("a", &["rust", "design"])];
@@ -2020,7 +2152,7 @@ mod tests {
     // L5 plan §"Tests" #28
     #[tokio::test]
     async fn item_grid_renders_category_chips() {
-        let listing = make_listing(ListingType::Grid);
+        let listing = make_listing_with_categories(ListingType::Grid);
         assert!(listing.fields.iter().any(|f| f == "categories"));
         let items = vec![item_with_categories("a", &["rust", "design"])];
         let resolved = vec![ResolvedListing { listing, items }];
@@ -2101,9 +2233,9 @@ mod tests {
     // produces ahead of us.
 
     fn header(level: usize, text: &str) -> Block {
-        Block::Header(quarto_pandoc_types::block::Header {
+        Block::Header(Box::new(quarto_pandoc_types::block::Header {
             level,
-            attr: (slug(text), vec![], LinkedHashMap::new()),
+            attr: (slug(text), vec![], LinkedHashMap::new()).into(),
             content: vec![quarto_pandoc_types::inline::Inline::Str(
                 quarto_pandoc_types::inline::Str {
                     text: text.to_string(),
@@ -2112,7 +2244,7 @@ mod tests {
             )],
             source_info: SourceInfo::for_test(),
             attr_source: AttrSourceInfo::empty(),
-        })
+        }))
     }
 
     fn slug(text: &str) -> String {
@@ -2132,12 +2264,12 @@ mod tests {
     }
 
     fn slot(id: &str) -> Block {
-        Block::Div(Div {
-            attr: (id.to_string(), vec![], LinkedHashMap::new()),
+        Block::Div(Box::new(Div {
+            attr: (id.to_string(), vec![], LinkedHashMap::new()).into(),
             content: vec![],
             source_info: SourceInfo::for_test(),
             attr_source: AttrSourceInfo::empty(),
-        })
+        }))
     }
 
     fn sectionized(blocks: Vec<Block>) -> Pandoc {
@@ -2404,7 +2536,7 @@ mod tests {
                 .content
                 .iter()
                 .filter_map(|b| match b {
-                    Block::Div(d) => Some(d),
+                    Block::Div(d) => Some(&**d),
                     _ => None,
                 })
                 .collect();

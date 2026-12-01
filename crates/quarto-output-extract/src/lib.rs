@@ -24,6 +24,8 @@ use quick_xml::events::{BytesText, Event};
 use quick_xml::name::QName;
 use zip::ZipArchive;
 
+pub mod dashboard;
+pub mod dashboard_corpus;
 pub mod epub;
 mod golden_fixtures;
 pub use golden_fixtures::{FIXTURES, FixtureEntry, fixtures_json, golden_snapshot_name};
@@ -204,7 +206,7 @@ pub fn extract_pptx(bytes: &[u8]) -> Result<Extraction> {
 
     let mut slide_entries: Vec<(u32, String)> = Vec::new();
     for i in 0..archive.len() {
-        let Some(name) = archive.name_for_index(i) else {
+        let Some(Ok(name)) = archive.name_for_index(i) else {
             continue;
         };
         if let Some(rest) = name.strip_prefix("ppt/slides/slide")
@@ -238,7 +240,7 @@ pub fn extract_pptx(bytes: &[u8]) -> Result<Extraction> {
 
     let mut rels_names = Vec::new();
     for i in 0..archive.len() {
-        if let Some(name) = archive.name_for_index(i)
+        if let Some(Ok(name)) = archive.name_for_index(i)
             && name.starts_with("ppt/")
             && name.ends_with(".rels")
         {
@@ -301,7 +303,7 @@ fn read_entry_string(
 fn media_file_names(archive: &ZipArchive<Cursor<&[u8]>>, prefix: &str) -> Vec<String> {
     let mut set = BTreeSet::new();
     for i in 0..archive.len() {
-        if let Some(name) = archive.name_for_index(i)
+        if let Some(Ok(name)) = archive.name_for_index(i)
             && let Some(rest) = name.strip_prefix(prefix)
             && !rest.is_empty()
             && !rest.ends_with('/')

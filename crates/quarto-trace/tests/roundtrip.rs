@@ -352,6 +352,7 @@ fn test_engine_capture_roundtrip_through_disk() {
         engine_name: "jupyter".into(),
         input_qmd: "---\nengine: jupyter\n---\n\n# Hello\n".into(),
         result: result_json.clone(),
+        record: None,
         files: Vec::new(),
     }];
 
@@ -810,6 +811,7 @@ fn test_engine_capture_empty_files_serializes_without_key() {
         engine_name: "knitr".into(),
         input_qmd: "```{r}\n1\n```\n".into(),
         result: serde_json::json!({"markdown": "output"}),
+        record: None,
         files: Vec::new(),
     };
     let value = serde_json::to_value(&capture).unwrap();
@@ -828,6 +830,7 @@ fn test_engine_capture_files_roundtrip() {
         engine_name: "knitr".into(),
         input_qmd: "```{r}\nplot(1)\n```\n".into(),
         result: serde_json::json!({"markdown": "![](doc_files/figure-html/f.png)"}),
+        record: None,
         files: vec![CaptureFile {
             path: "doc_files/figure-html/f.png".into(),
             contents_base64: "iVBORw0KGgo=".into(),
@@ -838,4 +841,116 @@ fn test_engine_capture_files_roundtrip() {
     assert_eq!(back.files.len(), 1);
     assert_eq!(back.files[0].path, "doc_files/figure-html/f.png");
     assert_eq!(back.files[0].contents_base64, "iVBORw0KGgo=");
+}
+
+/// EXR-5: `EngineCapture.record` is trace-only and optional. A capture that predates
+/// the field (every preview and hub capture, and every old trace) still parses.
+#[test]
+fn trace_without_record_field_still_parses() {
+    let capture: EngineCapture = serde_json::from_value(json!({
+        "engine_name": "jupyter",
+        "input_qmd": "---\nengine: jupyter\n---\n",
+        "result": { "markdown": "out\n" },
+    }))
+    .expect("a pre-field capture parses");
+    assert_eq!(capture.record, None);
+    assert!(capture.files.is_empty());
+}
+
+/// EXR-5: the preview and hub recorders never set `record`, so their captures
+/// serialize without the key, byte-identical to the pre-field wire format; only a
+/// trace that stores a record carries the key.
+#[test]
+fn preview_and_hub_capture_bytes_unchanged_when_trace_field_exists() {
+    let mut capture = EngineCapture {
+        engine_name: "jupyter".into(),
+        input_qmd: "in".into(),
+        result: json!({ "markdown": "out\n" }),
+        files: Vec::new(),
+        record: None,
+    };
+    let bytes = serde_json::to_string(&capture).unwrap();
+    assert_eq!(
+        bytes,
+        r#"{"engine_name":"jupyter","input_qmd":"in","result":{"markdown":"out\n"}}"#
+    );
+
+    capture.record = Some(json!({ "cells": [] }));
+    let with_record: serde_json::Value = serde_json::to_value(&capture).unwrap();
+    assert_eq!(with_record["record"], json!({ "cells": [] }));
+}
+
+/// A `PandocInvocation` entry (the exact pandoc input AST, decoded filter
+/// params and argv) dedups its `ast` into the top-level `asts` map like
+/// every other AST-carrying kind, so it shares storage with the final
+/// traced stage's identical AST instead of doubling the trace size.
+#[test]
+fn test_v2_writer_dedups_pandoc_invocation_ast() {
+    let tmp = std::env::temp_dir().join(format!(
+        "quarto-trace-pandoc-invocation-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).unwrap();
+    let path = tmp.join("latest.json");
+
+    let fat_ast = json!({
+        "pandoc-api-version": [1, 23, 0],
+        "meta": {},
+        "blocks": (0..20).map(|i| json!({
+            "t": "Para",
+            "c": [{"t": "Str", "c": format!("block-{}", i)}],
+        })).collect::<Vec<_>>(),
+    });
+    let mut doc = TraceDocument::new(RenderInfo::default());
+    doc.pipeline.push(TraceEntry {
+        stage: "unwrap-profile".into(),
+        index: 0,
+        data_kind: Some("DocumentAst".into()),
+        data: Some(json!({"path": "doc.qmd", "ast": fat_ast.clone(), "warnings_count": 0})),
+        duration_ms: None,
+        status: StageStatus::Ok,
+        error: None,
+    });
+    let invocation = json!({
+        "ast": fat_ast.clone(),
+        "params": {"active-filters": {"normalization": true}},
+        "to_format": "docx",
+        "argv": ["pandoc", "-f", "json"],
+    });
+    doc.pipeline.push(TraceEntry {
+        stage: "pandoc-write".into(),
+        index: 0,
+        data_kind: Some("PandocInvocation".into()),
+        data: Some(invocation.clone()),
+        duration_ms: None,
+        status: StageStatus::Ok,
+        error: None,
+    });
+
+    write_trace(&doc, &path).unwrap();
+
+    let raw: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let asts = raw["asts"].as_object().expect("asts map");
+    assert_eq!(
+        asts.len(),
+        1,
+        "the invocation's AST must dedup against the identical DocumentAst: {:?}",
+        asts.keys().collect::<Vec<_>>()
+    );
+    let entry = &raw["pipeline"][1]["data"];
+    assert!(
+        entry["ast"].get("$ref").is_some(),
+        "PandocInvocation data.ast must be a $ref: {entry}"
+    );
+    assert_eq!(entry["params"], invocation["params"]);
+    assert_eq!(entry["argv"], invocation["argv"]);
+
+    let read_back = read_trace(&path).unwrap();
+    assert_eq!(read_back.pipeline[1].data.as_ref(), Some(&invocation));
+
+    let _ = std::fs::remove_dir_all(&tmp);
 }

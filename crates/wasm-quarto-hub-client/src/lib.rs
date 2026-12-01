@@ -19,11 +19,13 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 
+use quarto_core::overlay_runtime::RenderOverlay;
+use quarto_core::pipeline::render_qmd_to_preview_ast_with_capture;
+use quarto_core::project::drafts::RenderAudience;
 use quarto_core::project::render_scripts::RenderHost;
 use quarto_core::{
     BinaryDependencies, DocumentInfo, Format, HtmlRenderConfig, ProjectConfig, ProjectContext,
     QuartoError, RenderContext, RenderOptions, ResourceResolverContext, render_qmd_to_html,
-    render_qmd_to_preview_ast,
 };
 use quarto_error_reporting::{
     DiagnosticMessage, JsonDiagnostic, JsonPass1Failure, diagnostic_to_json, with_source_file,
@@ -55,6 +57,19 @@ fn get_runtime_arc() -> &'static Arc<WasmRuntime> {
         populate_vfs_with_embedded_resources(&runtime);
         Arc::new(runtime)
     })
+}
+
+/// The runtime for one render: the global VFS runtime wrapped in `overlay`
+/// when there is one (format-resolution epic FR12). Every wasm render entry
+/// that creates a render's runtime calls this once, before its first
+/// `ProjectContext::discover`, and hands the result down; nothing below an
+/// entry wraps again. `None` is the global runtime itself.
+fn render_runtime(overlay: Option<&Arc<RenderOverlay>>) -> Arc<dyn SystemRuntime> {
+    let base = Arc::clone(get_runtime_arc()) as Arc<dyn SystemRuntime>;
+    match overlay {
+        Some(overlay) => overlay.apply(base),
+        None => base,
+    }
 }
 
 /// Populate the VFS with embedded resources.
@@ -657,8 +672,8 @@ struct RenderResponse {
     is_slides: bool,
     /// Untransformed Pandoc AST JSON — the `qmd_to_pandoc` output
     /// captured immediately after `ParseDocumentStage`, before any
-    /// `AstTransformsStage`.  Populated alongside `ast_json` for
-    /// q2-preview renders; `None` for HTML / error responses.
+    /// `AstTransformsStage`. Populated alongside `ast_json` for capture-armed
+    /// q2-preview renders; `None` for capture-off, HTML, and error responses.
     /// Round-tripped to the frontend as the baseline for
     /// `apply_node_edit` (target-incremental-writes Phase 1).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -746,6 +761,9 @@ fn map_format_for_preview(format_str: &str) -> &str {
         // pipeline_kind (so the response carries `ast_json`), but the reveal
         // slide tree is built and the SPA renders it with a reveal shell.
         "revealjs" => "q2-slides",
+        // `format: dashboard` previews as `q2-dashboard`: the dashboard
+        // lowering in its preview mode, rendered by the React preview.
+        "dashboard" => "q2-dashboard",
         other => other,
     }
 }
@@ -765,44 +783,47 @@ fn coerce_format_for_print(format_str: &str) -> &str {
     match format_str {
         "q2-preview" | "q2-debug" | "q2-sandboxed-preview" | "q2-html-render" => "html",
         "q2-slides" => "revealjs",
+        "q2-dashboard" => "dashboard",
         other => other,
     }
 }
 
-/// Detect the format string from QMD content's YAML frontmatter.
-/// Returns the format name (e.g., "q2-slides", "q2-debug", "html", "acm-html")
-/// or "html" as default when no format key is present.
-fn detect_format_from_content(content: &str) -> String {
-    let trimmed = content.trim_start();
-    if !trimmed.starts_with("---") {
-        return "html".to_string();
-    }
-    let after_first = &trimmed[3..];
-    let end = after_first.find("\n---");
-    let yaml_str = match end {
-        Some(pos) => &after_first[..pos],
-        None => return "html".to_string(),
-    };
-    let docs = match yaml_rust2::YamlLoader::load_from_str(yaml_str) {
-        Ok(docs) => docs,
-        Err(_) => return "html".to_string(),
-    };
-    let doc = match docs.first() {
-        Some(doc) => doc,
-        None => return "html".to_string(),
-    };
-    match doc["format"] {
-        yaml_rust2::Yaml::String(ref s) => s.clone(),
-        yaml_rust2::Yaml::Hash(ref map) => {
-            // yaml-rust2 preserves insertion order (uses LinkedHashMap)
-            map.keys()
-                .next()
-                .and_then(|k| k.as_str())
-                .unwrap_or("html")
-                .to_string()
-        }
-        _ => "html".to_string(),
-    }
+/// The format a document names in its **own** front matter: the first `format:`
+/// key, else `html`. Only for entries that have no path (so no project to
+/// resolve against): `parse_qmd_to_ast*` and the path-less `render_qmd_content`'s
+/// synthetic project. Every path-bearing entry calls [`resolve_entry_format`].
+fn front_matter_format(content: &str) -> String {
+    use quarto_core::format_resolution::format_keys_of;
+    quarto_core::metadata_layers::document_layer_from_content(content)
+        .get("format")
+        .map(format_keys_of)
+        .and_then(|keys| keys.into_iter().next())
+        .unwrap_or_else(|| "html".to_string())
+}
+
+/// The format of the document at `path` for a render entry: the one resolver
+/// (`quarto_core::format_resolution`) over the document text, the
+/// `_metadata.yml` chain, the project and the runtime layer. The request is
+/// for a chapter, the browser preview's scope, so a chapter's own `format:`
+/// wins over the project's even in a book. `requested` is the call's `to` (the
+/// live viewer's `--to`), which wins over both (FR2); every entry but the
+/// viewer's passes `None`.
+fn resolve_entry_format(
+    project: &ProjectContext,
+    path: &Path,
+    content: &str,
+    requested: Option<&str>,
+    runtime: &dyn SystemRuntime,
+) -> String {
+    quarto_core::format_resolution::resolve_document_format(
+        project,
+        path,
+        Some(content),
+        &quarto_core::format_resolution::ScopeRequest::chapter(),
+        requested,
+        runtime,
+    )
+    .key
 }
 
 /// Parse QMD content to Pandoc AST JSON using the unified pipeline.
@@ -817,9 +838,9 @@ fn detect_format_from_content(content: &str) -> String {
 /// * `content` - QMD source text
 ///
 /// # Returns
-/// JSON string containing:
+/// A JS object (not a JSON string; see [`ast_response_to_js`]) with:
 /// - `success`: true/false
-/// - `ast`: Serialized Pandoc AST (on success)
+/// - `ast`: the Pandoc AST as a JSON string (on success)
 /// - `error`: Error message (on failure)
 /// - `diagnostics`: Structured error diagnostics with line/column info
 /// - `warnings`: Structured warning diagnostics with line/column info
@@ -829,7 +850,7 @@ fn detect_format_from_content(content: &str) -> String {
 /// Kept as a separate entry point for callers that have no attribution
 /// to ship and want the simpler signature.
 #[wasm_bindgen]
-pub async fn parse_qmd_to_ast(content: &str) -> String {
+pub async fn parse_qmd_to_ast(content: &str) -> JsValue {
     parse_qmd_to_ast_with_attribution(content, None).await
 }
 
@@ -858,7 +879,7 @@ pub async fn parse_qmd_to_ast(content: &str) -> String {
 pub async fn parse_qmd_to_ast_with_attribution(
     content: &str,
     attribution_json: Option<String>,
-) -> String {
+) -> JsValue {
     // Create a virtual path for this content
     let path = Path::new("/input.qmd");
 
@@ -867,19 +888,18 @@ pub async fn parse_qmd_to_ast_with_attribution(
     let doc = DocumentInfo::from_path(path);
     let binaries = BinaryDependencies::new();
 
-    let format_str = detect_format_from_content(content);
+    let format_str = front_matter_format(content);
     let format = match Format::from_format_string(&format_str) {
         Ok(f) => f,
         Err(e) => {
-            return serde_json::to_string(&AstResponse {
+            return ast_response_to_js(AstResponse {
                 success: false,
                 ast: None,
                 qmd: None,
                 error: Some(e),
                 diagnostics: None,
                 warnings: None,
-            })
-            .unwrap_or_default();
+            });
         }
     };
 
@@ -927,15 +947,14 @@ pub async fn parse_qmd_to_ast_with_attribution(
                 _ => (e.to_string(), None),
             };
 
-            return serde_json::to_string(&AstResponse {
+            return ast_response_to_js(AstResponse {
                 success: false,
                 error: Some(error_msg),
                 ast: None,
                 qmd: None,
                 diagnostics,
                 warnings: None,
-            })
-            .unwrap();
+            });
         }
     };
 
@@ -951,29 +970,27 @@ pub async fn parse_qmd_to_ast_with_attribution(
             .transform(&mut output.ast, &mut ctx)
             .await
         {
-            return serde_json::to_string(&AstResponse {
+            return ast_response_to_js(AstResponse {
                 success: false,
                 error: Some(format!("attribution generate failed: {e}")),
                 ast: None,
                 qmd: None,
                 diagnostics: None,
                 warnings: None,
-            })
-            .unwrap();
+            });
         }
         if let Err(e) = AttributionRenderTransform::new()
             .transform(&mut output.ast, &mut ctx)
             .await
         {
-            return serde_json::to_string(&AstResponse {
+            return ast_response_to_js(AstResponse {
                 success: false,
                 error: Some(format!("attribution render failed: {e}")),
                 ast: None,
                 qmd: None,
                 diagnostics: None,
                 warnings: None,
-            })
-            .unwrap();
+            });
         }
     }
 
@@ -983,6 +1000,7 @@ pub async fn parse_qmd_to_ast_with_attribution(
         example_list_counter: std::cell::Cell::new(1),
         source_context: output.source_context.clone(),
         parent_source_info: None,
+        file_id: quarto_source_map::FileId(0),
     };
 
     // Serialize the AST to JSON using pampa's writer. When attribution
@@ -993,7 +1011,6 @@ pub async fn parse_qmd_to_ast_with_attribution(
     // unflagged path (Phase 0 test #10).
     let (attribution_by_node, attribution_actors) =
         quarto_core::attribution::json_attribution_fields(&ctx.format_options.json);
-    let mut buf = Vec::new();
     let json_config = pampa::writers::json::JsonConfig {
         include_inline_locations: true,
         attribution_by_node,
@@ -1001,38 +1018,21 @@ pub async fn parse_qmd_to_ast_with_attribution(
         ..Default::default()
     };
 
-    let ast_json = match pampa::writers::json::write_with_config(
-        &output.ast,
-        &ast_context,
-        &mut buf,
-        &json_config,
-    ) {
-        Ok(_) => match String::from_utf8(buf) {
-            Ok(json) => json,
-            Err(e) => {
-                return serde_json::to_string(&AstResponse {
-                    success: false,
-                    error: Some(format!("Failed to convert AST JSON to string: {}", e)),
-                    ast: None,
-                    qmd: None,
-                    diagnostics: None,
-                    warnings: None,
-                })
-                .unwrap();
-            }
-        },
-        Err(e) => {
-            return serde_json::to_string(&AstResponse {
-                success: false,
-                error: Some(format!("Failed to serialize AST: {:?}", e)),
-                ast: None,
-                qmd: None,
-                diagnostics: None,
-                warnings: None,
-            })
-            .unwrap();
-        }
-    };
+    // Stream the AST JSON straight to a JS string (see `JsStringSink`).
+    let mut sink = JsStringSink::new();
+    if let Err(e) =
+        pampa::writers::json::write_with_config(&output.ast, &ast_context, &mut sink, &json_config)
+    {
+        return ast_response_to_js(AstResponse {
+            success: false,
+            error: Some(format!("Failed to serialize AST: {:?}", e)),
+            ast: None,
+            qmd: None,
+            diagnostics: None,
+            warnings: None,
+        });
+    }
+    let ast_json = sink.finish();
 
     // Convert warnings to structured JSON with line/column info.
     // Attribution diagnostics collected on `ctx.diagnostics` are
@@ -1044,19 +1044,21 @@ pub async fn parse_qmd_to_ast_with_attribution(
             &output.source_context,
         ));
     }
-    serde_json::to_string(&AstResponse {
-        success: true,
-        error: None,
-        ast: Some(ast_json),
-        qmd: None,
-        diagnostics: None,
-        warnings: if warnings.is_empty() {
-            None
-        } else {
-            Some(warnings)
+    ast_response_with_ast_to_js(
+        AstResponse {
+            success: true,
+            error: None,
+            ast: None,
+            qmd: None,
+            diagnostics: None,
+            warnings: if warnings.is_empty() {
+                None
+            } else {
+                Some(warnings)
+            },
         },
-    })
-    .unwrap()
+        Some(ast_json),
+    )
 }
 
 /// Render a QMD file from the virtual filesystem.
@@ -1074,7 +1076,18 @@ pub async fn parse_qmd_to_ast_with_attribution(
 /// JSON: `{ "success": true, "html": "..." }` or `{ "success": false, "error": "...", "diagnostics": [...] }`
 #[wasm_bindgen]
 pub async fn render_qmd(path: &str, user_grammars: Option<JsUserGrammars>) -> String {
-    let runtime = get_runtime();
+    render_qmd_with_overlay(path, user_grammars, None).await
+}
+
+/// [`render_qmd`] with a per-render overlay (FR12); the exported entry passes
+/// `None`.
+async fn render_qmd_with_overlay(
+    path: &str,
+    user_grammars: Option<JsUserGrammars>,
+    overlay: Option<Arc<RenderOverlay>>,
+) -> String {
+    let runtime_arc = render_runtime(overlay.as_ref());
+    let runtime = runtime_arc.as_ref();
     let path = Path::new(path);
 
     // Read the file from VFS
@@ -1095,9 +1108,12 @@ pub async fn render_qmd(path: &str, user_grammars: Option<JsUserGrammars>) -> St
         &project,
         user_grammars,
         false,
-        Vec::new(),
+        Default::default(),
         None,
         None,
+        None,
+        true,
+        runtime_arc.clone(),
     )
     .await
 }
@@ -1125,7 +1141,17 @@ pub async fn render_qmd(path: &str, user_grammars: Option<JsUserGrammars>) -> St
 /// or `{ "success": false, "error": "...", "diagnostics": [...] }`.
 #[wasm_bindgen]
 pub async fn render_printable(path: &str, user_grammars: Option<JsUserGrammars>) -> String {
-    let runtime = get_runtime();
+    render_printable_with_overlay(path, user_grammars, None).await
+}
+
+/// [`render_printable`] with a per-render overlay (FR12).
+async fn render_printable_with_overlay(
+    path: &str,
+    user_grammars: Option<JsUserGrammars>,
+    overlay: Option<Arc<RenderOverlay>>,
+) -> String {
+    let runtime_arc = render_runtime(overlay.as_ref());
+    let runtime = runtime_arc.as_ref();
     let path = Path::new(path);
 
     let content = match runtime.file_read(path) {
@@ -1138,7 +1164,13 @@ pub async fn render_printable(path: &str, user_grammars: Option<JsUserGrammars>)
         Err(e) => return error_response(format!("Failed to discover project context: {}", e)),
     };
 
-    let detected = detect_format_from_content(std::str::from_utf8(&content).unwrap_or(""));
+    let detected = resolve_entry_format(
+        &project,
+        path,
+        std::str::from_utf8(&content).unwrap_or(""),
+        None,
+        runtime,
+    );
     let printable_format = coerce_format_for_print(&detected).to_string();
 
     render_single_doc_to_response(
@@ -1147,9 +1179,12 @@ pub async fn render_printable(path: &str, user_grammars: Option<JsUserGrammars>)
         &project,
         user_grammars,
         false,
-        Vec::new(),
+        Default::default(),
         None,
         Some(&printable_format),
+        None,
+        true,
+        runtime_arc.clone(),
     )
     .await
 }
@@ -1180,9 +1215,13 @@ pub async fn render_qmd_content(
         &project,
         user_grammars,
         false,
-        Vec::new(),
+        Default::default(),
         None,
         None,
+        None,
+        true,
+        // No overlay on the path-less render: it has no project to resolve.
+        render_runtime(None),
     )
     .await
 }
@@ -1191,12 +1230,12 @@ pub async fn render_qmd_content(
 ///
 /// Phase 9 entry point used by the hub-client live preview.
 /// Equivalent to
-/// [`render_page_in_project_with_attribution(path, user_grammars, None, None, None)`](render_page_in_project_with_attribution).
+/// [`render_page_in_project_with_attribution(path, user_grammars, None, None, None, None)`](render_page_in_project_with_attribution).
 /// Kept as a separate entry point for callers that have no
 /// attribution payload or capture to ship and want the simpler signature.
 #[wasm_bindgen]
 pub async fn render_page_in_project(path: &str, user_grammars: Option<JsUserGrammars>) -> String {
-    render_page_in_project_with_attribution(path, user_grammars, None, None, None).await
+    render_page_in_project_with_attribution(path, user_grammars, None, None, None, None).await
 }
 
 /// Render a single page **in the context of its surrounding project**,
@@ -1283,9 +1322,40 @@ pub async fn render_page_in_project_with_attribution(
     // omits the argument (`undefined`) is explicitly `None` → `false`,
     // instead of relying on the ToInt32 coercion of `undefined`.
     prefer_preview_format: Option<bool>,
+    // Phase 3B1: `{ captureUntransformedAst?: boolean }`. Omitted options or
+    // flag preserve the capture-on raw-WASM contract.
+    options: Option<JsValue>,
+) -> String {
+    let capture_untransformed_ast = match parse_capture_untransformed_ast(options) {
+        Ok(capture) => capture,
+        Err(e) => return error_response(e),
+    };
+    render_page_in_project_with_overlay(
+        path,
+        user_grammars,
+        attribution_json,
+        capture_gz_json,
+        prefer_preview_format,
+        capture_untransformed_ast,
+        None,
+    )
+    .await
+}
+
+/// [`render_page_in_project_with_attribution`] with a per-render overlay
+/// (FR12).
+async fn render_page_in_project_with_overlay(
+    path: &str,
+    user_grammars: Option<JsUserGrammars>,
+    attribution_json: Option<String>,
+    capture_gz_json: Option<Vec<u8>>,
+    prefer_preview_format: Option<bool>,
+    capture_untransformed_ast: bool,
+    overlay: Option<Arc<RenderOverlay>>,
 ) -> String {
     let prefer_preview_format = prefer_preview_format.unwrap_or(false);
-    let runtime = get_runtime();
+    let runtime_arc = render_runtime(overlay.as_ref());
+    let runtime = runtime_arc.as_ref();
     let path_buf = std::path::PathBuf::from(path);
     let path = path_buf.as_path();
 
@@ -1301,7 +1371,7 @@ pub async fn render_page_in_project_with_attribution(
     // Both render branches thread it into the q2-preview pipeline's
     // `CaptureSpliceStage` alongside attribution; the non-preview branch
     // ignores it. Same parsing as `render_page_for_preview`.
-    let captures = match parse_capture_from(capture_gz_json) {
+    let captures = match parse_capture_from(capture_gz_json, &path.to_string_lossy()) {
         Ok(caps) => caps,
         Err(e) => {
             return error_response(format!("Failed to parse capture: {}", e));
@@ -1331,6 +1401,9 @@ pub async fn render_page_in_project_with_attribution(
             captures,
             attribution_json,
             None,
+            None,
+            capture_untransformed_ast,
+            runtime_arc.clone(),
         )
         .await;
     }
@@ -1356,13 +1429,16 @@ pub async fn render_page_in_project_with_attribution(
         RenderHost::HubClient,
         captures,
         attribution_json,
+        None,
+        capture_untransformed_ast,
+        runtime_arc.clone(),
     )
     .await
 }
 
 /// Like [`render_page_in_project`], but applies the `q2 preview`
 /// format-default substitution: a document with no explicit
-/// `format:` key (which `detect_format_from_content` reports as
+/// `format:` key (which the format resolver reports as
 /// `html`) renders through the q2-preview pipeline and returns
 /// `ast_json`. Explicit non-html formats are honoured as-is.
 ///
@@ -1381,13 +1457,51 @@ pub async fn render_page_in_project_with_attribution(
 /// stays on the default registry. The SPA reads the capture binary
 /// doc out of the IndexDocument's capture sidecar (V2 schema, C.3)
 /// and threads it through this argument.
+///
+/// `options` (optional, trailing) is `{ to?: string, metadata?: Record<string,
+/// unknown>, captureUntransformedAst?: boolean }`: the live viewer's `--to`
+/// (the requested format, which wins over the document's and the project's),
+/// `-M` (the render's runtime metadata layer), and the per-render baseline
+/// capture gate. Absent options or capture flag preserve capture-on behavior.
 #[wasm_bindgen]
 pub async fn render_page_for_preview(
     path: &str,
     user_grammars: Option<JsUserGrammars>,
     capture_gz_json: Option<Vec<u8>>,
+    options: Option<JsValue>,
 ) -> String {
-    let runtime = get_runtime();
+    // The viewer's `to` / `metadata` (F8-D2): `metadata` is this call's
+    // runtime layer, like every other overlay (FR12); `to` is the requested
+    // format. Both are per call, so two renders cannot see each other's.
+    let options = match parse_preview_options(options) {
+        Ok(o) => o,
+        Err(e) => return error_response(e),
+    };
+    let capture_untransformed_ast = options.capture_untransformed_ast.unwrap_or(true);
+    let overlay = overlay_with_metadata(None, options.metadata);
+    render_page_for_preview_with_overlay(
+        path,
+        user_grammars,
+        capture_gz_json,
+        overlay,
+        options.to.as_deref(),
+        capture_untransformed_ast,
+    )
+    .await
+}
+
+/// [`render_page_for_preview`] with a per-render overlay (FR12) and the
+/// requested format.
+async fn render_page_for_preview_with_overlay(
+    path: &str,
+    user_grammars: Option<JsUserGrammars>,
+    capture_gz_json: Option<Vec<u8>>,
+    overlay: Option<Arc<RenderOverlay>>,
+    requested_format: Option<&str>,
+    capture_untransformed_ast: bool,
+) -> String {
+    let runtime_arc = render_runtime(overlay.as_ref());
+    let runtime = runtime_arc.as_ref();
     let path_buf = std::path::PathBuf::from(path);
     let path = path_buf.as_path();
 
@@ -1404,7 +1518,7 @@ pub async fn render_page_for_preview(
     // `CaptureSpliceStage` rather than constructing a
     // `ReplayEngine`-bearing registry; `ReplayEngine` remains the
     // bd-45yw regression-testing tool and is not on this path.
-    let captures = match parse_capture_from(capture_gz_json) {
+    let captures = match parse_capture_from(capture_gz_json, &path.to_string_lossy()) {
         Ok(caps) => caps,
         Err(e) => {
             return error_response(format!("Failed to parse capture: {}", e));
@@ -1428,6 +1542,9 @@ pub async fn render_page_for_preview(
             captures,
             None,
             None,
+            requested_format,
+            capture_untransformed_ast,
+            runtime_arc.clone(),
         )
         .await;
     }
@@ -1447,27 +1564,32 @@ pub async fn render_page_for_preview(
         RenderHost::NativePreview,
         captures,
         None,
+        requested_format,
+        capture_untransformed_ast,
+        runtime_arc.clone(),
     )
     .await
 }
 
-/// Ungzip + JSON-deserialize a capture payload into the ordered
-/// sequence of [`EngineCapture`](quarto_trace::EngineCapture)s (one per
-/// engine that ran server-side; bd-5yff4). `None`/empty input → empty
+/// Ungzip + parse a capture payload into the ordered sequence of
+/// [`EngineCapture`](quarto_trace::EngineCapture)s the preview can present
+/// (one per engine that ran server-side; bd-5yff4). `None`/empty input → empty
 /// vec, for symmetry with WASM/JS callers that may pass an empty
 /// `Uint8Array` to mean "no capture."
 ///
-/// The payload is a gzipped JSON **array** of captures. For robustness
-/// against a stale pre-bd-5yff4 doc (a single capture object), a failed
-/// array parse falls back to a single-object parse wrapped in a vec.
+/// The payload is dispatched on its shape by
+/// [`parse_capture_payload`](quarto_core::pandoc_request::captures::parse_capture_payload)
+/// (EXR-13): a legacy capture, or an engine execution record (EXR-14 presents it by
+/// unit hash). `path` names the document in notices.
 ///
 /// bd-lucp: the preview path consumes these via `CaptureSpliceStage`,
 /// not `ReplayEngine` — see
 /// `claude-notes/plans/2026-05-18-q2-preview-project-replay-engine.md`.
 fn parse_capture_from(
     capture_gz_json: Option<Vec<u8>>,
-) -> Result<Vec<quarto_trace::EngineCapture>, String> {
-    quarto_core::pandoc_request::captures::parse_capture_gz(capture_gz_json.as_deref())
+    path: &str,
+) -> Result<quarto_core::pandoc_request::captures::CapturePayload, String> {
+    quarto_core::pandoc_request::captures::parse_capture_payload(capture_gz_json.as_deref(), path)
 }
 
 // ============================================================================
@@ -1561,6 +1683,7 @@ fn pandoc_request_envelope(
                 scope: match b.scope {
                     quarto_core::pandoc_request::render::ResolvedBookScope::Book => "book",
                     quarto_core::pandoc_request::render::ResolvedBookScope::Chapter => "chapter",
+                    quarto_core::pandoc_request::render::ResolvedBookScope::NoBook => "none",
                 },
                 chapters: b.chapters,
             }),
@@ -1597,12 +1720,15 @@ fn pandoc_request_envelope(
 /// `request`. A document inside a `_quarto.yml` project renders as the
 /// project's active page (R7): the request carries that page alone, with the
 /// project's metadata and `format:` layers applied. For a book chapter
-/// requested as typst, pdf or epub with `options.scope` `'auto'` (the
-/// default) the request is the whole book (R9); docx and pptx, a page that is
-/// not a chapter and `scope: 'chapter'` stay chapter-alone. `stats.book` is
-/// `{ scope: 'book' | 'chapter', chapters }` in a book project, else `null`.
+/// requested as typst, pdf or epub with `options.metadata` `{ 'book-scope': 'book' }` the request
+/// is the whole book (R9); with `'chapter'` or no `book-scope` (the active page
+/// is the target, so it defaults to the chapter) it is the chapter alone, as
+/// docx and pptx always are. A page that is not a chapter is delivered alone
+/// with the `Q-5-41` notice (`stats.book.scope` `'none'`), or, for `'book'`,
+/// the `Q-5-48` warning. `stats.book` is `{ scope: 'book' | 'chapter' | 'none', chapters }`
+/// in a book project, else `null`.
 ///
-/// `options` (optional, trailing) is `{ scope?: 'auto' | 'chapter',
+/// `options` (optional, trailing) is `{ metadata?: Record<string, unknown>,
 /// attributionJson?: string (the active file's authorship, stamped onto docx
 /// comments and tracked changes; ignored by a whole-book request),
 /// capturesByPath?: Record<string, Uint8Array>, onProgress?: (index, total,
@@ -1629,6 +1755,43 @@ pub async fn render_pandoc_request(
     abort_signal: Option<JsValue>,
     options: Option<JsValue>,
 ) -> JsValue {
+    render_pandoc_request_with_overlay(
+        path,
+        format,
+        source_date_epoch,
+        capture_gz_json,
+        typst_available_fonts,
+        abort_signal,
+        options,
+        None,
+    )
+    .await
+}
+
+/// [`render_pandoc_request`] with a per-render overlay (FR12); the request's
+/// `metadata` is merged into it.
+#[allow(clippy::too_many_arguments)]
+async fn render_pandoc_request_with_overlay(
+    path: &str,
+    format: &str,
+    source_date_epoch: Option<f64>,
+    capture_gz_json: Option<Vec<u8>>,
+    typst_available_fonts: Option<Vec<String>>,
+    abort_signal: Option<JsValue>,
+    options: Option<JsValue>,
+    overlay: Option<Arc<RenderOverlay>>,
+) -> JsValue {
+    let fail =
+        |message: String| pandoc_request_envelope(false, Some(message), Vec::new(), None, 0, None);
+    let mut options = match parse_request_options(options) {
+        Ok(o) => o,
+        Err(e) => return fail(e),
+    };
+    // The request's `metadata` is this call's runtime layer (F4-D1). It rides
+    // in the overlay, never in process state, so two overlapping renders with
+    // different `metadata` cannot see each other's (F4-D5: the process-wide
+    // `vfs_set_runtime_metadata` stays underneath it).
+    let overlay = overlay_with_metadata(overlay, options.metadata.take());
     // Click-time snapshot: every read in this request, including the ones
     // after the first remote-image `await`, goes through this copy, so the
     // Automerge sync mutating the live VFS cannot change what the request
@@ -1640,20 +1803,20 @@ pub async fn render_pandoc_request(
             .snapshot()
             .with_abort_signal(abort_signal.clone().unwrap_or(JsValue::UNDEFINED)),
     );
-    let runtime = &*snapshot;
-    let path_buf = std::path::PathBuf::from(path);
-    let fail =
-        |message: String| pandoc_request_envelope(false, Some(message), Vec::new(), None, 0, None);
-    let options = match parse_request_options(options) {
-        Ok(o) => o,
-        Err(e) => return fail(e),
+    // The snapshot is this request's runtime; the overlay wraps it here, once,
+    // before the project is discovered.
+    let runtime_arc: Arc<dyn SystemRuntime> = match &overlay {
+        Some(overlay) => overlay.apply(Arc::clone(&snapshot) as Arc<dyn SystemRuntime>),
+        None => Arc::clone(&snapshot) as Arc<dyn SystemRuntime>,
     };
+    let runtime = runtime_arc.as_ref();
+    let path_buf = std::path::PathBuf::from(path);
 
     let content = match runtime.file_read(&path_buf) {
         Ok(bytes) => bytes,
         Err(e) => return fail(format!("Failed to read file: {}", e)),
     };
-    let captures = match parse_capture_from(capture_gz_json) {
+    let captures = match parse_capture_from(capture_gz_json, &path) {
         Ok(caps) => caps,
         Err(e) => return fail(format!("Failed to parse capture: {}", e)),
     };
@@ -1678,7 +1841,6 @@ pub async fn render_pandoc_request(
                 .map(|s| s as i64),
             captures,
             typst_available_fonts,
-            scope: options.scope,
             captures_by_path: options.captures_by_path,
             capture_error: None,
             hooks: Some(&hooks),
@@ -1692,7 +1854,7 @@ pub async fn render_pandoc_request(
                 )) as Arc<dyn quarto_core::attribution::AttributionSourceProvider>
             }),
         },
-        Arc::clone(&snapshot) as Arc<dyn SystemRuntime>,
+        runtime_arc.clone(),
     )
     .await;
 
@@ -1737,9 +1899,33 @@ pub async fn render_pandoc_request(
     )
 }
 
+/// `overlay` with the request's `metadata` merged on top of its own (objects
+/// recursively, the request wins).
+fn overlay_with_metadata(
+    overlay: Option<Arc<RenderOverlay>>,
+    metadata: Option<serde_json::Value>,
+) -> Option<Arc<RenderOverlay>> {
+    let Some(metadata) = metadata else {
+        return overlay;
+    };
+    let mut merged = overlay.as_deref().cloned().unwrap_or_default();
+    merged.metadata = quarto_core::overlay_runtime::merge_runtime_metadata(
+        merged.metadata.take(),
+        Some(&metadata),
+    );
+    Some(Arc::new(merged))
+}
+
 /// The unpacked `options` object of [`render_pandoc_request`].
 struct RequestOptions {
-    scope: quarto_core::pandoc_request::render::BookScope,
+    /// The call's runtime-layer metadata (a JSON object), e.g.
+    /// `{"book-scope": "chapter"}`.
+    metadata: Option<serde_json::Value>,
+    /// The viewer's requested format (`--to`), accepted beside `metadata`
+    /// so one options shape serves every entry. A pandoc request already
+    /// names its output format positionally, so nothing reads it here.
+    #[allow(dead_code)]
+    to: Option<String>,
     captures_by_path: std::collections::BTreeMap<String, Vec<u8>>,
     on_progress: Option<js_sys::Function>,
     /// The transport JSON of `parse_qmd_to_ast_with_attribution`, for the
@@ -1747,13 +1933,92 @@ struct RequestOptions {
     attribution_json: Option<String>,
 }
 
+/// A JS value as the JSON object it must be (`options.metadata`). It crosses
+/// through `JSON.stringify` (no `serde-wasm-bindgen` here), so only
+/// JSON-representable values survive, as on the native routes.
+fn metadata_object(value: &JsValue) -> Result<serde_json::Value, String> {
+    const MESSAGE: &str = "options.metadata must be a JSON object";
+    if !value.is_object() || js_sys::Array::is_array(value) {
+        return Err(MESSAGE.to_string());
+    }
+    let json = js_sys::JSON::stringify(value)
+        .ok()
+        .and_then(|s| s.as_string())
+        .ok_or_else(|| "options.metadata is not JSON-serialisable".to_string())?;
+    match serde_json::from_str::<serde_json::Value>(&json) {
+        Ok(object @ serde_json::Value::Object(_)) => Ok(object),
+        _ => Err(MESSAGE.to_string()),
+    }
+}
+
+/// `options.to`: the requested format, a non-empty string when present.
+fn get_to(options: &JsValue) -> Result<Option<String>, String> {
+    let to = js_sys::Reflect::get(options, &"to".into()).unwrap_or(JsValue::UNDEFINED);
+    if to.is_undefined() || to.is_null() {
+        return Ok(None);
+    }
+    match to.as_string() {
+        Some(s) if !s.is_empty() => Ok(Some(s)),
+        _ => Err("options.to must be a non-empty string".to_string()),
+    }
+}
+
+fn get_capture_untransformed_ast(options: &JsValue) -> Result<Option<bool>, String> {
+    let capture = js_sys::Reflect::get(options, &"captureUntransformedAst".into())
+        .unwrap_or(JsValue::UNDEFINED);
+    if capture.is_undefined() || capture.is_null() {
+        return Ok(None);
+    }
+    capture
+        .as_bool()
+        .map(Some)
+        .ok_or_else(|| "options.captureUntransformedAst must be a boolean".to_string())
+}
+
+fn parse_capture_untransformed_ast(options: Option<JsValue>) -> Result<bool, String> {
+    let Some(options) = options.filter(|o| !o.is_undefined() && !o.is_null()) else {
+        return Ok(true);
+    };
+    if !options.is_object() {
+        return Err("options must be an object".to_string());
+    }
+    Ok(get_capture_untransformed_ast(&options)?.unwrap_or(true))
+}
+
+/// The `{ to?, metadata?, captureUntransformedAst? }` options of
+/// [`render_page_for_preview`] and the metadata and format of
+/// [`resolve_pandoc_formats`].
+#[derive(Default)]
+struct PreviewOptions {
+    to: Option<String>,
+    metadata: Option<serde_json::Value>,
+    capture_untransformed_ast: Option<bool>,
+}
+
+fn parse_preview_options(options: Option<JsValue>) -> Result<PreviewOptions, String> {
+    let mut out = PreviewOptions::default();
+    let Some(options) = options.filter(|o| !o.is_undefined() && !o.is_null()) else {
+        return Ok(out);
+    };
+    if !options.is_object() {
+        return Err("options must be an object".to_string());
+    }
+    out.to = get_to(&options)?;
+    let metadata = js_sys::Reflect::get(&options, &"metadata".into()).unwrap_or(JsValue::UNDEFINED);
+    if !metadata.is_undefined() && !metadata.is_null() {
+        out.metadata = Some(metadata_object(&metadata)?);
+    }
+    out.capture_untransformed_ast = get_capture_untransformed_ast(&options)?;
+    Ok(out)
+}
+
 /// Unpack by hand: `serde-wasm-bindgen` is not a dependency, and a
 /// `Uint8Array` is read with `Uint8Array::new` (an `instanceof` check can
 /// fail across realms).
 fn parse_request_options(options: Option<JsValue>) -> Result<RequestOptions, String> {
-    use quarto_core::pandoc_request::render::BookScope;
     let mut out = RequestOptions {
-        scope: BookScope::Auto,
+        metadata: None,
+        to: None,
         captures_by_path: Default::default(),
         on_progress: None,
         attribution_json: None,
@@ -1765,14 +2030,11 @@ fn parse_request_options(options: Option<JsValue>) -> Result<RequestOptions, Str
         return Err("options must be an object".to_string());
     }
     let get = |key: &str| js_sys::Reflect::get(&options, &key.into()).unwrap_or(JsValue::UNDEFINED);
-    let scope = get("scope");
-    if !scope.is_undefined() && !scope.is_null() {
-        out.scope = match scope.as_string().as_deref() {
-            Some("auto") => BookScope::Auto,
-            Some("chapter") => BookScope::Chapter,
-            _ => return Err("options.scope must be 'auto' or 'chapter'".to_string()),
-        };
+    let metadata = get("metadata");
+    if !metadata.is_undefined() && !metadata.is_null() {
+        out.metadata = Some(metadata_object(&metadata)?);
     }
+    out.to = get_to(&options)?;
     let captures = get("capturesByPath");
     if !captures.is_undefined() && !captures.is_null() {
         if !captures.is_object() {
@@ -2108,24 +2370,148 @@ pub fn classify_import_failure(kind: &str, status: Option<i32>, stderr: &str) ->
     serde_json::json!({ "diagnostics": import_diagnostics_json(&diagnostics) }).to_string()
 }
 
-/// The project-aware format resolver (D8.7): the document's own `format:`
-/// keys (the first is its format), else the surrounding `_quarto.yml`'s, else
-/// `html`. JSON `{ success, error?, source, formats: [{ key, class }] }` with
-/// `source` one of `document | project | default` and `class` one of
-/// `preview | download | neither`.
-#[wasm_bindgen]
-pub fn resolve_pandoc_formats(path: &str) -> String {
-    match quarto_core::pandoc_request::formats::resolve_document_formats(
-        Path::new(path),
-        get_runtime(),
-    ) {
-        Ok(resolved) => {
-            let mut value = serde_json::to_value(&resolved).unwrap();
-            value["success"] = serde_json::Value::Bool(true);
-            value.to_string()
-        }
-        Err(error) => serde_json::json!({ "success": false, "error": error }).to_string(),
+thread_local! {
+    /// Discovered projects, keyed by the directory the lookup started from and
+    /// valid for one VFS generation (`VirtualFileSystem::generation`). A
+    /// document's editor buffer is resolved on every keystroke; discovery
+    /// (reading and parsing `_quarto.yml`, listing the project) must not be.
+    static PROJECT_CACHE: RefCell<std::collections::HashMap<std::path::PathBuf, (u64, Rc<ProjectContext>)>> =
+        RefCell::new(std::collections::HashMap::new());
+    /// (hits, misses) of [`PROJECT_CACHE`], for the wasm tests.
+    static PROJECT_CACHE_STATS: std::cell::Cell<(u32, u32)> = const { std::cell::Cell::new((0, 0)) };
+}
+
+/// The project around `path`, discovered once per VFS generation.
+fn cached_project(path: &Path) -> Result<Rc<ProjectContext>, String> {
+    let runtime = get_runtime();
+    let generation = runtime.vfs_generation();
+    let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
+    if let Some(project) = PROJECT_CACHE.with(|c| {
+        c.borrow()
+            .get(&dir)
+            .filter(|(g, _)| *g == generation)
+            .map(|(_, p)| Rc::clone(p))
+    }) {
+        PROJECT_CACHE_STATS.with(|s| s.set((s.get().0 + 1, s.get().1)));
+        return Ok(project);
     }
+    // A buffer whose file is not in the VFS yet (a just-created document) is discovered from its
+    // directory: discovery from a file needs the file to exist.
+    let start = if runtime.is_file(path).unwrap_or(false) {
+        path
+    } else {
+        dir.as_path()
+    };
+    let project = Rc::new(
+        ProjectContext::discover(start, runtime)
+            .map_err(|e| format!("Failed to discover project context: {e}"))?,
+    );
+    PROJECT_CACHE_STATS.with(|s| s.set((s.get().0, s.get().1 + 1)));
+    PROJECT_CACHE.with(|c| {
+        let mut c = c.borrow_mut();
+        // Entries of an older generation can never be used again.
+        c.retain(|_, (g, _)| *g == generation);
+        c.insert(dir, (generation, Rc::clone(&project)));
+    });
+    Ok(project)
+}
+
+/// `{ hits, misses }` of the resolver's project cache. Test support.
+#[wasm_bindgen]
+pub fn project_cache_stats() -> String {
+    let (hits, misses) = PROJECT_CACHE_STATS.with(|s| s.get());
+    serde_json::json!({ "hits": hits, "misses": misses }).to_string()
+}
+
+/// Options of [`resolve_pandoc_formats`]: the editor buffer, the requested
+/// format (`to`) and the call's runtime metadata (F8-D2).
+#[derive(Default)]
+struct ResolveFormatsOptions {
+    content_override: Option<String>,
+    to: Option<String>,
+    metadata: Option<serde_json::Value>,
+}
+
+fn parse_resolve_formats_options(
+    options: Option<JsValue>,
+) -> Result<ResolveFormatsOptions, String> {
+    let mut out = ResolveFormatsOptions::default();
+    let Some(options) = options.filter(|o| !o.is_undefined() && !o.is_null()) else {
+        return Ok(out);
+    };
+    if !options.is_object() {
+        return Err("options must be an object".to_string());
+    }
+    let content =
+        js_sys::Reflect::get(&options, &"contentOverride".into()).unwrap_or(JsValue::UNDEFINED);
+    if !content.is_undefined() && !content.is_null() {
+        out.content_override = Some(
+            content
+                .as_string()
+                .ok_or_else(|| "options.contentOverride must be a string".to_string())?,
+        );
+    }
+    let PreviewOptions { to, metadata, .. } = parse_preview_options(Some(options))?;
+    out.to = to;
+    out.metadata = metadata;
+    Ok(out)
+}
+
+/// The project-aware format resolver (D8.7), the same resolver the render
+/// entries use: the document's own `format:` keys (the first is its format),
+/// else the `_metadata.yml` chain's, else the surrounding `_quarto.yml`'s, else
+/// `html`. The request is for a chapter (the preview's scope).
+///
+/// `options.contentOverride` is the editor buffer: when present its front
+/// matter is read instead of the VFS copy of `path`.
+///
+/// JSON `{ success, error?, source, key, class, pseudoFormat, scope, formats:
+/// [{ key, class }], book }` with `source` one of `document | project |
+/// default`, `class` one of `preview | download | neither`, and `key`/`class`
+/// the document's own resolved format (`formats[0]`; a `typst` document
+/// resolves to `typst-pdf`). `pseudoFormat` is the format the live preview
+/// renders `key` with, or `null`. `formats` keeps every declared key.
+#[wasm_bindgen]
+pub fn resolve_pandoc_formats(path: &str, options: Option<JsValue>) -> String {
+    let error = |error: String| serde_json::json!({ "success": false, "error": error }).to_string();
+    let options = match parse_resolve_formats_options(options) {
+        Ok(o) => o,
+        Err(e) => return error(e),
+    };
+    let path = Path::new(path);
+    // `metadata` is this call's runtime layer, in an overlay as everywhere
+    // (FR12), so it is never process state.
+    let overlay = overlay_with_metadata(None, options.metadata);
+    let runtime_arc = render_runtime(overlay.as_ref());
+    let runtime = runtime_arc.as_ref();
+    let content = match options.content_override {
+        Some(c) => c,
+        None => match runtime.file_read_string(path) {
+            Ok(c) => c,
+            Err(e) => return error(format!("Failed to read file: {e}")),
+        },
+    };
+    let project = match cached_project(path) {
+        Ok(p) => p,
+        Err(e) => return error(e),
+    };
+    let resolved = quarto_core::pandoc_request::formats::resolve_document_formats_in(
+        &project,
+        path,
+        &content,
+        runtime,
+        options.to.as_deref(),
+    );
+    let mut value = serde_json::to_value(&resolved).unwrap();
+    value["success"] = serde_json::Value::Bool(true);
+    if let Some(first) = resolved.formats.first() {
+        value["key"] = first.key.clone().into();
+        value["class"] = serde_json::to_value(first.class).unwrap();
+        value["pseudoFormat"] =
+            quarto_core::pandoc_request::formats::preview_pseudo_format(&first.key).into();
+    }
+    value["scope"] = "chapter".into();
+    value.to_string()
 }
 
 /// Single-doc render path — used by `render_qmd` directly and by
@@ -2156,7 +2542,7 @@ async fn render_single_doc_to_response(
     // `CaptureSpliceStage`) on the preview branch. The HTML branch
     // ignores it (HTML renders don't consume captures in the WASM today —
     // `q2 render` natively runs engines instead).
-    captures: Vec<quarto_trace::EngineCapture>,
+    captures: quarto_core::pandoc_request::captures::CapturePayload,
     attribution_json: Option<String>,
     // When `Some`, use this format string verbatim instead of detecting
     // it from the content (and instead of `prefer_preview_format`
@@ -2164,6 +2550,14 @@ async fn render_single_doc_to_response(
     // pseudo-format to its HTML-output equivalent so the HTML branch
     // runs. `None` preserves the detect-and-maybe-map behavior.
     format_override: Option<&str>,
+    // The requested format (`to`; the live viewer's `--to`), which wins over
+    // the document's and the project's (FR2). `None` for every other entry.
+    requested_format: Option<&str>,
+    // Whether to run the separate parent-less parse and return its JSON.
+    capture_untransformed_ast: bool,
+    // The render's runtime, already wrapped in the request's overlay by the
+    // entry that created it (FR12); this function never wraps.
+    runtime_arc: Arc<dyn SystemRuntime>,
 ) -> String {
     let doc = DocumentInfo::from_path(path);
     let binaries = BinaryDependencies::new();
@@ -2172,7 +2566,13 @@ async fn render_single_doc_to_response(
     let format_str = if let Some(ov) = format_override {
         ov.to_string()
     } else {
-        let detected = detect_format_from_content(content_str);
+        let detected = resolve_entry_format(
+            project,
+            path,
+            content_str,
+            requested_format,
+            runtime_arc.as_ref(),
+        );
         if prefer_preview_format {
             map_format_for_preview(&detected).to_string()
         } else {
@@ -2208,9 +2608,6 @@ async fn render_single_doc_to_response(
     ctx.resource_resolver = Some(resolver.clone());
     let source_name = path.to_string_lossy();
 
-    let runtime_arc: Arc<dyn SystemRuntime> =
-        Arc::clone(get_runtime_arc()) as Arc<dyn SystemRuntime>;
-
     // Dispatch on `format.pipeline_kind`: q2-preview runs the
     // q2-preview entry point and returns AST JSON; everything else
     // runs the HTML pipeline. Both branches share the same prelude
@@ -2221,13 +2618,14 @@ async fn render_single_doc_to_response(
         .pipeline_kind
     {
         Some("preview") => {
-            match render_qmd_to_preview_ast(
+            match render_qmd_to_preview_ast_with_capture(
                 content,
                 &source_name,
                 &mut ctx,
                 runtime_arc,
                 None,
                 captures,
+                capture_untransformed_ast,
             )
             .await
             {
@@ -2245,7 +2643,7 @@ async fn render_single_doc_to_response(
             // bd-uy4uygha: splice server-recorded captures into the HTML render
             // (hub-client's default `format: html` preview), the same way the
             // `preview` branch above does for the AST path.
-            let config = HtmlRenderConfig::with_resolver(resolver.clone()).with_captures(captures);
+            let config = HtmlRenderConfig::with_resolver(resolver.clone()).with_payload(captures);
             match render_qmd_to_html(content, &source_name, &mut ctx, &config, runtime_arc).await {
                 Ok(out) => (
                     Some(out.html),
@@ -2347,8 +2745,16 @@ async fn render_project_active_page_to_response(
     // per-doc `render_qmd_to_preview_ast` call; [`CaptureSpliceStage`]
     // inside the q2-preview pipeline folds the splices. The non-preview
     // branch ignores it.
-    captures: Vec<quarto_trace::EngineCapture>,
+    captures: quarto_core::pandoc_request::captures::CapturePayload,
     attribution_json: Option<String>,
+    // The requested format (`to`), as for `render_single_doc_to_response`.
+    requested_format: Option<&str>,
+    // Whether this response owns an untransformed-AST capture. Project pass 2
+    // remains capture-off regardless of this response-level flag.
+    capture_untransformed_ast: bool,
+    // The render's runtime, already wrapped in the request's overlay by the
+    // entry that created it (FR12); this function never wraps.
+    runtime_arc: Arc<dyn SystemRuntime>,
 ) -> String {
     use quarto_core::project::orchestrator::{ProjectPipeline, RenderMode, project_type_for};
     use quarto_core::project::pass2_renderer::{
@@ -2358,12 +2764,18 @@ async fn render_project_active_page_to_response(
     // Detect format from the *active* file's content. (Pass 1 in
     // the orchestrator re-reads each file's bytes — for the active
     // file, those bytes are the freshly-edited buffer in VFS.)
-    let active_bytes = match get_runtime().file_read(active_path) {
+    let active_bytes = match runtime_arc.file_read(active_path) {
         Ok(b) => b,
         Err(e) => return error_response(format!("Failed to read active file: {}", e)),
     };
     let content_str = std::str::from_utf8(&active_bytes).unwrap_or("");
-    let detected = detect_format_from_content(content_str);
+    let detected = resolve_entry_format(
+        &project,
+        active_path,
+        content_str,
+        requested_format,
+        runtime_arc.as_ref(),
+    );
     let format_str = if prefer_preview_format {
         map_format_for_preview(&detected).to_string()
     } else {
@@ -2387,12 +2799,9 @@ async fn render_project_active_page_to_response(
     // Canonicalize the active path so it matches the form
     // `project.files` was filled with (Pass-2's `RenderMode::ActivePage`
     // filter compares absolute-path equality against `DocumentInfo.input`).
-    let active_canonical = get_runtime()
+    let active_canonical = runtime_arc
         .canonicalize(active_path)
         .unwrap_or_else(|_| active_path.to_path_buf());
-
-    let runtime_arc: Arc<dyn SystemRuntime> =
-        Arc::clone(get_runtime_arc()) as Arc<dyn SystemRuntime>;
 
     // Dispatch on `format.pipeline_kind`. `pipeline_kind` is
     // `Option<&'static str>` (Copy), so reading it doesn't move
@@ -2429,7 +2838,10 @@ async fn render_project_active_page_to_response(
                 runtime_arc,
                 renderer,
             )
-            .with_mode(RenderMode::ActivePage(active_canonical.clone()));
+            .with_mode(RenderMode::ActivePage(active_canonical.clone()))
+            // Every hub-client render is an authoring view: drafts are
+            // always visible (bd-2hy80x1j, `project::drafts`).
+            .with_audience(RenderAudience::Authoring);
             match pipeline.run().await {
                 Ok(s) => s,
                 Err(e) => return render_error_response(e),
@@ -2451,7 +2863,10 @@ async fn render_project_active_page_to_response(
                 runtime_arc,
                 renderer,
             )
-            .with_mode(RenderMode::ActivePage(active_canonical.clone()));
+            .with_mode(RenderMode::ActivePage(active_canonical.clone()))
+            // Every hub-client render is an authoring view: drafts are
+            // always visible (bd-2hy80x1j, `project::drafts`).
+            .with_audience(RenderAudience::Authoring);
             match pipeline.run().await {
                 Ok(s) => s,
                 Err(e) => return render_error_response(e),
@@ -2556,28 +2971,33 @@ async fn render_project_active_page_to_response(
         Pass2Payload::AstJson(s) => (None, Some(s)),
     };
 
-    // Capture the untransformed AST for the active page when this is a
-    // q2-preview render (ast_json is populated). Same logic as
+    // Capture the untransformed AST for the active page when this is an armed
+    // q2-preview render (ast_json is populated). The filter keeps the false
+    // path from parsing or serializing at all. Same capture logic as
     // quarto_core::pipeline::capture_untransformed_ast_json.
     let source_name = active_path.to_string_lossy();
-    let untransformed_ast_json = ast_json.as_ref().and_then(|_| {
-        use pampa::wasm_entry_points::qmd_to_pandoc;
-        use pampa::writers::json::{JsonConfig, write_with_config};
-        let (ast, context) = qmd_to_pandoc(content).ok()?;
-        let ast_ctx = pampa::pandoc::ASTContext {
-            filenames: vec![source_name.to_string()],
-            example_list_counter: std::cell::Cell::new(1),
-            source_context: context.source_context.clone(),
-            parent_source_info: None,
-        };
-        let json_config = JsonConfig {
-            include_inline_locations: true,
-            ..Default::default()
-        };
-        let mut buf = Vec::new();
-        write_with_config(&ast, &ast_ctx, &mut buf, &json_config).ok()?;
-        String::from_utf8(buf).ok()
-    });
+    let untransformed_ast_json = ast_json
+        .as_ref()
+        .filter(|_| capture_untransformed_ast)
+        .and_then(|_| {
+            use pampa::wasm_entry_points::qmd_to_pandoc;
+            use pampa::writers::json::{JsonConfig, write_with_config};
+            let (ast, context) = qmd_to_pandoc(content).ok()?;
+            let ast_ctx = pampa::pandoc::ASTContext {
+                filenames: vec![source_name.to_string()],
+                example_list_counter: std::cell::Cell::new(1),
+                source_context: context.source_context.clone(),
+                parent_source_info: None,
+                file_id: quarto_source_map::FileId(0),
+            };
+            let json_config = JsonConfig {
+                include_inline_locations: true,
+                ..Default::default()
+            };
+            let mut buf = Vec::new();
+            write_with_config(&ast, &ast_ctx, &mut buf, &json_config).ok()?;
+            String::from_utf8(buf).ok()
+        });
 
     serde_json::to_string(&RenderResponse {
         success: true,
@@ -3565,6 +3985,103 @@ struct AstResponse {
     warnings: Option<Vec<JsonDiagnostic>>,
 }
 
+/// Turn an [`AstResponse`] into the JS object the parse entry points return.
+///
+/// The parse entry points used to return the response as one JSON string,
+/// with the AST JSON as a string field inside it. That escaped the whole
+/// AST JSON into a second, larger copy inside WASM memory (9.1 MiB on top
+/// of 7.3 MiB for a 188 KiB document, and 37% of the call's peak memory),
+/// and made the client parse the outer document just to get the inner
+/// string back. Here the small fields still travel as JSON, but `ast` is
+/// handed to JS as a string directly, so it is never escaped or copied
+/// within WASM. The object has the same fields, with the same types, that
+/// parsing the old string gave. See bd-fz5ls4vq and
+/// `claude-notes/plans/2026-11-12-ast-string-storage-study.md`.
+fn ast_response_to_js(response: AstResponse) -> JsValue {
+    ast_response_with_ast_to_js(response, None)
+}
+
+/// [`ast_response_to_js`], with the `ast` field supplied as a JS string
+/// (from a [`JsStringSink`]) instead of through `response.ast`.
+fn ast_response_with_ast_to_js(
+    mut response: AstResponse,
+    ast: Option<js_sys::JsString>,
+) -> JsValue {
+    let rust_ast = response.ast.take();
+    let envelope = serde_json::to_string(&response).unwrap_or_default();
+    let object = js_sys::JSON::parse(&envelope).unwrap_or_else(|_| js_sys::Object::new().into());
+    let ast: Option<JsValue> = ast
+        .map(JsValue::from)
+        .or_else(|| rust_ast.map(|s| JsValue::from_str(&s)));
+    if let Some(ast) = ast {
+        // Cannot fail: `object` is a plain object created just above.
+        let _ = js_sys::Reflect::set(&object, &JsValue::from_str("ast"), &ast);
+    }
+    object
+}
+
+/// An `io::Write` that hands its output to JavaScript in pieces and joins
+/// them there, so a large document never sits in WASM memory.
+///
+/// Writing the AST JSON into a `Vec<u8>` needs one contiguous buffer of the
+/// whole size, grown by doubling. WASM memory never shrinks and its
+/// allocator cannot move blocks, so those multi-megabyte buffers set the
+/// module's memory high-water mark and fragment it across re-parses (an
+/// editing session re-parses on every keystroke). This sink keeps one
+/// small buffer, flushes it to a JS string whenever it fills, and
+/// concatenates the pieces on the JS side. See bd-fz5ls4vq.
+struct JsStringSink {
+    buf: Vec<u8>,
+    parts: js_sys::Array,
+}
+
+impl JsStringSink {
+    const CHUNK: usize = 64 * 1024;
+
+    fn new() -> Self {
+        JsStringSink {
+            buf: Vec::with_capacity(Self::CHUNK + 4096),
+            parts: js_sys::Array::new(),
+        }
+    }
+
+    /// Move the longest valid UTF-8 prefix of the buffer to JS, keeping any
+    /// trailing partial character for the next flush.
+    fn flush_chunk(&mut self) {
+        let valid = match std::str::from_utf8(&self.buf) {
+            Ok(text) => text.len(),
+            Err(e) => e.valid_up_to(),
+        };
+        if valid == 0 {
+            return;
+        }
+        // The prefix was just validated.
+        let text = unsafe { std::str::from_utf8_unchecked(&self.buf[..valid]) };
+        self.parts.push(&JsValue::from_str(text));
+        self.buf.drain(..valid);
+    }
+
+    /// The whole output as one JS string.
+    fn finish(mut self) -> js_sys::JsString {
+        self.flush_chunk();
+        self.parts.join("")
+    }
+}
+
+impl std::io::Write for JsStringSink {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        self.buf.extend_from_slice(data);
+        if self.buf.len() >= Self::CHUNK {
+            self.flush_chunk();
+        }
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 /// Parse QMD content and return the Pandoc JSON AST.
 ///
 /// This is the WASM equivalent of `pampa -f qmd -t json`.
@@ -3573,39 +4090,39 @@ struct AstResponse {
 /// * `content` - QMD source text
 ///
 /// # Returns
-/// JSON: `{ "success": true, "ast": "<json-ast-string>" }`
-/// or `{ "success": false, "error": "...", "diagnostics": [...] }`
+/// A JS object (not a JSON string; see [`ast_response_to_js`]):
+/// `{ success: true, ast: "<json-ast-string>" }`
+/// or `{ success: false, error: "...", diagnostics: [...] }`
 ///
 /// The `ast` field contains the JSON-serialized Pandoc AST with source info,
 /// matching the `RustQmdJson` TypeScript type from `@quarto/annotated-qmd`.
 #[wasm_bindgen]
-pub fn parse_qmd_content(content: &str) -> String {
+pub fn parse_qmd_content(content: &str) -> JsValue {
     use pampa::wasm_entry_points::qmd_to_pandoc;
     use pampa::writers::json::{JsonConfig, write_with_config};
 
     match qmd_to_pandoc(content.as_bytes()) {
         Ok((pandoc, context)) => {
-            let mut buf = Vec::new();
+            let mut sink = JsStringSink::new();
             let config = JsonConfig {
                 include_inline_locations: false,
                 ..JsonConfig::default()
             };
-            match write_with_config(&pandoc, &context, &mut buf, &config) {
-                Ok(_) => {
-                    let ast_json = String::from_utf8(buf).unwrap_or_default();
-                    serde_json::to_string(&AstResponse {
+            match write_with_config(&pandoc, &context, &mut sink, &config) {
+                Ok(_) => ast_response_with_ast_to_js(
+                    AstResponse {
                         success: true,
-                        ast: Some(ast_json),
+                        ast: None,
                         qmd: None,
                         error: None,
                         diagnostics: None,
                         warnings: None,
-                    })
-                    .unwrap()
-                }
+                    },
+                    Some(sink.finish()),
+                ),
                 Err(diags) => {
                     let diagnostics = diagnostics_to_json(&diags, &context.source_context);
-                    serde_json::to_string(&AstResponse {
+                    ast_response_to_js(AstResponse {
                         success: false,
                         ast: None,
                         qmd: None,
@@ -3613,14 +4130,13 @@ pub fn parse_qmd_content(content: &str) -> String {
                         diagnostics: Some(diagnostics),
                         warnings: None,
                     })
-                    .unwrap()
                 }
             }
         }
         Err(error_strings) => {
             // qmd_to_pandoc returns Vec<String> for backward compat
             let error_msg = error_strings.join("\n");
-            serde_json::to_string(&AstResponse {
+            ast_response_to_js(AstResponse {
                 success: false,
                 ast: None,
                 qmd: None,
@@ -3628,7 +4144,6 @@ pub fn parse_qmd_content(content: &str) -> String {
                 diagnostics: None,
                 warnings: None,
             })
-            .unwrap()
         }
     }
 }
@@ -3668,7 +4183,12 @@ pub fn ast_to_qmd(ast_json: &str) -> String {
                 Err(diags) => {
                     let error_msg = diags
                         .iter()
-                        .map(|d| d.to_text(None))
+                        .map(|d| {
+                            d.to_text_with_options(
+                                None,
+                                &quarto_error_reporting::TextRenderOptions::plain(),
+                            )
+                        })
                         .collect::<Vec<_>>()
                         .join("\n");
                     serde_json::to_string(&AstResponse {
@@ -3778,7 +4298,12 @@ pub fn incremental_write_qmd(original_qmd: &str, new_ast_json: &str) -> String {
         Err(diags) => {
             let error_msg = diags
                 .iter()
-                .map(|d| d.to_text(None))
+                .map(|d| {
+                    d.to_text_with_options(
+                        None,
+                        &quarto_error_reporting::TextRenderOptions::plain(),
+                    )
+                })
                 .collect::<Vec<_>>()
                 .join("\n");
             serde_json::to_string(&AstResponse {
@@ -3956,7 +4481,12 @@ pub fn prepare_template(content: &str) -> String {
         Err(diags) => {
             let error_msg = diags
                 .iter()
-                .map(|d| d.to_text(None))
+                .map(|d| {
+                    d.to_text_with_options(
+                        None,
+                        &quarto_error_reporting::TextRenderOptions::plain(),
+                    )
+                })
                 .collect::<Vec<_>>()
                 .join("\n");
             return PrepareTemplateResponse::error(&format!(

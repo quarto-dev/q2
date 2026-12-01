@@ -18,6 +18,8 @@ import type {
   PandocFormatInfo,
   PandocRequestFile,
   PrepareImportResponse,
+  RenderPageForPreviewOptions,
+  RenderPageInProjectOptions,
   RenderPandocRequestOptions,
   RenderPandocRequestResponse,
   ResolvePandocFormatsResponse,
@@ -25,6 +27,7 @@ import type {
 import { discoverUserGrammars } from './userGrammar/Discovery';
 import { UserGrammarCache } from './userGrammar/Cache';
 import { loadUserGrammar } from './userGrammar/Highlight';
+import { perfEnabled, perfNow, perfSegment, perfMark, perfExtra } from './perfCounters';
 
 // Response types from WASM module
 interface VfsResponse {
@@ -84,6 +87,7 @@ interface WasmModuleExtended {
     path: string,
     user_grammars?: unknown,
     capture_gz_json?: Uint8Array,
+    options?: RenderPageForPreviewOptions,
   ) => Promise<string>;
   // Attribution-aware sibling. When `attribution_json` is `undefined`,
   // behaviour is byte-identical to `render_page_in_project` (the
@@ -106,6 +110,7 @@ interface WasmModuleExtended {
     // the hub-client `RenderHost`. Omitted / `false` is byte-identical to
     // the pre-knob behaviour.
     prefer_preview_format?: boolean,
+    options?: RenderPageInProjectOptions,
   ) => Promise<string>;
   // pandoc-wasm epic (R2): build the request pandoc.wasm runs. See
   // wasm-quarto-hub-client.d.ts for the shapes. `render_pandoc_request`
@@ -138,7 +143,7 @@ interface WasmModuleExtended {
     json_path: string,
   ) => string;
   get_pandoc_formats: () => string;
-  resolve_pandoc_formats: (path: string) => string;
+  resolve_pandoc_formats: (path: string, options?: ResolvePandocFormatsOptions) => string;
   // Document import (epic 2026-10-03-document-import-epic.md, interface 2)
   get_import_formats: () => string;
   prepare_import: (file_name: string, size: number, sha256_hex: string) => string;
@@ -153,14 +158,17 @@ interface WasmModuleExtended {
   get_builtin_template: (name: string) => string;
   get_project_choices: () => string;
   create_project: (choiceId: string, title: string) => Promise<string>;
-  parse_qmd_to_ast: (content: string) => Promise<string>;
+  // The three parse entry points return the response object itself, not a
+  // JSON string: the AST JSON inside it is large, and wrapping it in a
+  // second JSON document doubled its footprint in WASM memory (bd-fz5ls4vq).
+  parse_qmd_to_ast: (content: string) => Promise<ParseResult>;
   parse_qmd_to_ast_with_attribution: (
     content: string,
     attribution_json: string | undefined,
-  ) => Promise<string>;
+  ) => Promise<ParseResult>;
   write_qmd: (astJson: string) => Promise<string>;
   incremental_write_qmd(original_qmd: string, new_ast_json: string): string;
-  parse_qmd_content(content: string): string;
+  parse_qmd_content(content: string): AstResponse;
   apply_node_edit(
     content: string,
     untransformed_ast_json: string,
@@ -310,6 +318,18 @@ export function isWasmReady(): boolean {
 }
 
 /**
+ * Test-only: install a WASM module stub directly, bypassing
+ * `initWasm()`'s dynamic `import('wasm-quarto-hub-client')`. Unit tests
+ * use this so they never resolve the wasm-pack glue, which does not
+ * exist in CI jobs that skip the WASM build (bd-k8ptcrd9; the
+ * vi.mock approach resolves the aliased real file and fails there).
+ * Pass `null` to reset.
+ */
+export function _setWasmModuleForTest(module: unknown): void {
+  wasmModule = module as WasmModuleExtended | null;
+}
+
+/**
  * Get the WASM module, throwing if not initialized
  */
 function getWasm() {
@@ -317,6 +337,30 @@ function getWasm() {
     throw new Error('WASM module not initialized. Call initWasm() first.');
   }
   return wasmModule;
+}
+
+/**
+ * Parse a WASM JSON-string response envelope, recording parse time and
+ * payload size under the `wasm-envelope.parse` gauge (finding 4 of the
+ * 2026-10-24 main-thread render-path plan: every WASM call pays a
+ * JSON-envelope tax). Sizes are `String.length` (UTF-16 code units) —
+ * exact for ASCII payloads, proportionate otherwise.
+ *
+ * The disabled path is an early return with the exact pre-instrumentation
+ * shape — one flag read, no try/finally — so the gauges are free when
+ * off (see the plan's disabled-overhead verification).
+ */
+function parseEnvelope<T>(json: string): T {
+  if (!perfEnabled()) {
+    return JSON.parse(json) as T;
+  }
+  const t0 = performance.now();
+  try {
+    return JSON.parse(json) as T;
+  } finally {
+    perfSegment('wasm-envelope.parse', t0);
+    perfExtra('wasm-envelope.parse', 'bytes', json.length);
+  }
 }
 
 // ============================================================================
@@ -328,7 +372,19 @@ function getWasm() {
  */
 export function vfsAddFile(path: string, content: string): VfsResponse {
   const wasm = getWasm();
-  return JSON.parse(wasm.vfs_add_file(path, content));
+  // Full document text crosses the JS→WASM boundary here on every
+  // keystroke (the render-path plan's "amplifier"); count, time and size
+  // it. `bytes` is String.length (UTF-16 code units).
+  if (!perfEnabled()) {
+    return JSON.parse(wasm.vfs_add_file(path, content));
+  }
+  const t0 = performance.now();
+  try {
+    return parseEnvelope(wasm.vfs_add_file(path, content));
+  } finally {
+    perfSegment('vfs.write', t0);
+    perfExtra('vfs.write', 'bytes', content.length);
+  }
 }
 
 /**
@@ -336,7 +392,16 @@ export function vfsAddFile(path: string, content: string): VfsResponse {
  */
 export function vfsAddBinaryFile(path: string, content: Uint8Array): VfsResponse {
   const wasm = getWasm();
-  return JSON.parse(wasm.vfs_add_binary_file(path, content));
+  if (!perfEnabled()) {
+    return JSON.parse(wasm.vfs_add_binary_file(path, content));
+  }
+  const t0 = performance.now();
+  try {
+    return parseEnvelope(wasm.vfs_add_binary_file(path, content));
+  } finally {
+    perfSegment('vfs.write', t0);
+    perfExtra('vfs.write', 'bytes', content.byteLength);
+  }
 }
 
 /**
@@ -344,7 +409,7 @@ export function vfsAddBinaryFile(path: string, content: Uint8Array): VfsResponse
  */
 export function vfsRemoveFile(path: string): VfsResponse {
   const wasm = getWasm();
-  return JSON.parse(wasm.vfs_remove_file(path));
+  return parseEnvelope(wasm.vfs_remove_file(path));
 }
 
 /**
@@ -352,7 +417,7 @@ export function vfsRemoveFile(path: string): VfsResponse {
  */
 export function vfsListFiles(): VfsResponse {
   const wasm = getWasm();
-  return JSON.parse(wasm.vfs_list_files());
+  return parseEnvelope(wasm.vfs_list_files());
 }
 
 /**
@@ -360,7 +425,7 @@ export function vfsListFiles(): VfsResponse {
  */
 export function vfsClear(): VfsResponse {
   const wasm = getWasm();
-  return JSON.parse(wasm.vfs_clear());
+  return parseEnvelope(wasm.vfs_clear());
 }
 
 /**
@@ -368,7 +433,7 @@ export function vfsClear(): VfsResponse {
  */
 export function vfsReadFile(path: string): VfsResponse {
   const wasm = getWasm();
-  return JSON.parse(wasm.vfs_read_file(path));
+  return parseEnvelope(wasm.vfs_read_file(path));
 }
 
 /**
@@ -377,7 +442,7 @@ export function vfsReadFile(path: string): VfsResponse {
  */
 export function vfsReadBinaryFile(path: string): VfsResponse {
   const wasm = getWasm();
-  return JSON.parse(wasm.vfs_read_binary_file(path));
+  return parseEnvelope(wasm.vfs_read_binary_file(path));
 }
 
 // ============================================================================
@@ -394,7 +459,7 @@ export function vfsReadBinaryFile(path: string): VfsResponse {
  */
 export function setRuntimeMetadata(yaml: string): VfsResponse {
   const wasm = getWasm();
-  return JSON.parse(wasm.vfs_set_runtime_metadata(yaml));
+  return parseEnvelope(wasm.vfs_set_runtime_metadata(yaml));
 }
 
 /**
@@ -402,7 +467,7 @@ export function setRuntimeMetadata(yaml: string): VfsResponse {
  */
 export function getRuntimeMetadata(): VfsResponse {
   const wasm = getWasm();
-  return JSON.parse(wasm.vfs_get_runtime_metadata());
+  return parseEnvelope(wasm.vfs_get_runtime_metadata());
 }
 
 /**
@@ -478,21 +543,128 @@ export function setRenderListener(listener: RenderListener | null): void {
   renderListener = listener;
 }
 
-// Serial queue — ensures renders and VFS clears are never concurrent.
-// The WASM render pipeline is non-reentrant w.r.t. VFS state: it reads
-// project files and writes artifact files (styles.css, etc.) during a
-// single async call. Because render_page_in_project_with_attribution is
-// a Rust `async fn`, it yields the JS event loop at internal await points,
-// so two overlapping render calls share VFS state in undefined ways.
-// Serialising here is the minimal correct fix: each call waits for the
-// previous one to finish before it starts. The tail swallows errors so a
-// failed render does not permanently jam the queue.
-let _renderSerial: Promise<void> = Promise.resolve();
+// Serial queue with latest-wins coalescing — ensures renders are never
+// concurrent, and that a queued render a newer request has superseded
+// never executes (bd-r8iqmg2f; finding 2 of the 2026-10-24 main-thread
+// render-path plan). The WASM render pipeline is non-reentrant w.r.t.
+// VFS state: it reads project files and writes artifact files
+// (styles.css, etc.) during a single async call. Because
+// render_page_in_project_with_attribution is a Rust `async fn`, it
+// yields the JS event loop at internal await points, so two overlapping
+// render calls share VFS state in undefined ways. Serialising here
+// keeps that impossible; coalescing keeps the serialisation from
+// wasting whole pipelines on results that are already stale:
+//
+// - Every render entry point renders "the current state of the active
+//   document", so of two not-yet-started renders from the same entry
+//   point only the newest can produce a useful result. A new enqueue
+//   whose coalesce key matches a WAITING slot replaces that slot's
+//   render (latest wins); the superseded caller settles by rejecting
+//   with `RenderSupersededError`, which preview callers swallow — it
+//   must never surface as a user-facing error. An entry whose every
+//   call must run (`renderPrintable`: each print is an explicit user
+//   action) enqueues under a fresh key per call instead, so it
+//   serializes but is never superseded.
+// - The render IN FLIGHT is never interrupted, and the first render
+//   after the queue drains starts immediately: typing feel depends on
+//   both (the debounce-free design is deliberate).
+// - Slots keep their FIFO position across supersession, so a burst on
+//   one entry point cannot starve another.
+//
+// Rejections settle only the failing slot's caller; the queue itself
+// always drains.
 
-function enqueueRender<T>(fn: () => Promise<T>): Promise<T> {
-  const next = _renderSerial.then(fn);
-  _renderSerial = next.then(() => {}, () => {});
-  return next;
+/**
+ * Rejection used to settle a render that a newer same-entry render
+ * superseded before it started. Preview callers match on `name` (not
+ * `instanceof`) and return silently — partial
+ * `vi.mock('@quarto/preview-runtime')` test doubles omit this class,
+ * and the check must survive them.
+ */
+export class RenderSupersededError extends Error {
+  constructor() {
+    super('render superseded by a newer request before it started');
+    this.name = 'RenderSupersededError';
+  }
+}
+
+// Coalesce keys for `enqueueRender`. Renders from the same entry point
+// render the same thing ("the current state of the active document"),
+// so a waiting one is always safe to replace with a newer one.
+// Different entry points serialize but never supersede each other.
+const RENDER_TO_HTML_KEY = 'renderToHtml';
+const RENDER_PAGE_RENDER_KEY = 'renderPageInProject';
+// `renderPrintable` serializes but never supersedes (see the header
+// comment): each call enqueues under a fresh key no waiting slot can
+// match.
+let _renderPrintableCounter = 0;
+
+interface QueuedRenderSlot {
+  /** The render to run; replaced when a newer render supersedes. */
+  run: () => Promise<unknown>;
+  /** Settles the caller's promise (the newest caller after a supersede). */
+  settle: {
+    resolve: (value: unknown) => void;
+    reject: (reason: unknown) => void;
+  };
+}
+
+// Waiting (not yet started) render slots, keyed by coalesce key — the
+// Map makes "at most one waiting slot per key" structural: a same-key
+// enqueue merges into the existing slot instead of adding a new one.
+// Insertion-ordered iteration is the FIFO the pump drains in, and
+// supersede mutates the slot in place, so it keeps its FIFO position
+// and a burst on one entry point cannot starve another.
+const _renderQueue = new Map<string, QueuedRenderSlot>();
+let _renderPumping = false;
+
+function enqueueRender<T>(fn: () => Promise<T>, coalesceKey: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const existing = _renderQueue.get(coalesceKey);
+    if (existing) {
+      // Latest-wins: the waiting render never starts, and its caller
+      // settles with RenderSupersededError.
+      existing.settle.reject(new RenderSupersededError());
+      existing.run = fn as () => Promise<unknown>;
+      existing.settle = {
+        resolve: resolve as (value: unknown) => void,
+        reject,
+      };
+      perfMark('render.superseded');
+      return;
+    }
+    _renderQueue.set(coalesceKey, {
+      run: fn as () => Promise<unknown>,
+      settle: { resolve: resolve as (value: unknown) => void, reject },
+    });
+    void pumpRenderQueue();
+  });
+}
+
+async function pumpRenderQueue(): Promise<void> {
+  // A pump is already draining; its loop picks up slots pushed behind it.
+  if (_renderPumping) return;
+  _renderPumping = true;
+  try {
+    for (;;) {
+      // The first entry is the oldest waiting slot (insertion order).
+      // Delete it BEFORE starting its render so a same-key enqueue
+      // landing while it runs queues a fresh slot rather than
+      // "superseding" the render already in flight.
+      const oldest = _renderQueue.entries().next();
+      if (oldest.done) break;
+      const [key, slot] = oldest.value;
+      _renderQueue.delete(key);
+      try {
+        slot.settle.resolve(await slot.run());
+      } catch (err) {
+        // A failed render rejects its own caller but never jams the queue.
+        slot.settle.reject(err);
+      }
+    }
+  } finally {
+    _renderPumping = false;
+  }
 }
 
 /**
@@ -510,7 +682,17 @@ export async function renderQmd(
   userGrammars?: unknown,
 ): Promise<RenderResponse> {
   const wasm = getWasm();
-  return JSON.parse(await wasm.render_qmd(path, userGrammars));
+  if (!perfEnabled()) {
+    return JSON.parse(await wasm.render_qmd(path, userGrammars));
+  }
+  perfMark('render.started');
+  const t0 = performance.now();
+  try {
+    return parseEnvelope(await wasm.render_qmd(path, userGrammars));
+  } finally {
+    perfSegment('render.wasm-call', t0);
+    perfMark('render.completed');
+  }
 }
 
 /**
@@ -528,8 +710,25 @@ export async function renderPrintable(
   path: string,
   userGrammars?: unknown,
 ): Promise<RenderResponse> {
-  const wasm = getWasm();
-  return JSON.parse(await wasm.render_printable(path, userGrammars));
+  // Serialized with every other render through the queue
+  // (bd-gj6fk5hc): the WASM render pipeline is non-reentrant w.r.t.
+  // VFS state, so a print overlapping a preview render could corrupt
+  // either side. Never COALESCED — each print is an explicit user
+  // action that must run — hence the fresh key per call.
+  return enqueueRender(async () => {
+    const wasm = getWasm();
+    if (!perfEnabled()) {
+      return JSON.parse(await wasm.render_printable(path, userGrammars));
+    }
+    perfMark('render.started');
+    const t0 = performance.now();
+    try {
+      return parseEnvelope(await wasm.render_printable(path, userGrammars));
+    } finally {
+      perfSegment('render.wasm-call', t0);
+      perfMark('render.completed');
+    }
+  }, `renderPrintable:${_renderPrintableCounter++}`);
 }
 
 /**
@@ -544,6 +743,9 @@ export async function renderPrintable(
  *
  * Returns the same `RenderResponse` shape as `renderQmd`; the
  * project flavor is opaque to callers.
+ *
+ * Serialised and latest-wins coalesced with the other page renders
+ * (bd-r8iqmg2f): see {@link renderPageInProjectWithAttribution}.
  */
 export async function renderPageInProject(
   path: string,
@@ -603,17 +805,70 @@ export async function renderPageInProjectWithAttribution(
   // `undefined`) to render code cells as source.
   captureGzJson?: Uint8Array,
   preferPreviewFormat?: boolean,
+  options?: RenderPageInProjectOptions,
+): Promise<RenderResponse> {
+  // Serialised and latest-wins coalesced against other page renders
+  // (bd-r8iqmg2f): a render a newer request supersedes while still
+  // queued never runs and rejects with `RenderSupersededError` — callers
+  // rendering live previews (ReactPreview) swallow it; one-shot callers
+  // awaiting each render sequentially are unaffected.
+  return enqueueRender(
+    () =>
+      renderPageInProjectWithAttributionRaw(
+        path,
+        userGrammars,
+        attributionJson,
+        captureGzJson,
+        preferPreviewFormat,
+        options,
+      ),
+    RENDER_PAGE_RENDER_KEY,
+  );
+}
+
+/**
+ * The unqueued body of {@link renderPageInProjectWithAttribution}. Only
+ * `renderToHtmlInner` calls this — it already holds a queue slot, so
+ * routing through the queued entry would deadlock.
+ */
+async function renderPageInProjectWithAttributionRaw(
+  path: string,
+  userGrammars: unknown,
+  attributionJson: string | null,
+  captureGzJson?: Uint8Array,
+  preferPreviewFormat?: boolean,
+  options?: RenderPageInProjectOptions,
 ): Promise<RenderResponse> {
   const wasm = getWasm();
-  return JSON.parse(
-    await wasm.render_page_in_project_with_attribution(
-      path,
-      userGrammars,
-      attributionJson ?? undefined,
-      captureGzJson,
-      preferPreviewFormat,
-    ),
-  );
+  if (!perfEnabled()) {
+    return JSON.parse(
+      await wasm.render_page_in_project_with_attribution(
+        path,
+        userGrammars,
+        attributionJson ?? undefined,
+        captureGzJson,
+        preferPreviewFormat,
+        options,
+      ),
+    );
+  }
+  perfMark('render.started');
+  const t0 = performance.now();
+  try {
+    return parseEnvelope(
+      await wasm.render_page_in_project_with_attribution(
+        path,
+        userGrammars,
+        attributionJson ?? undefined,
+        captureGzJson,
+        preferPreviewFormat,
+        options,
+      ),
+    );
+  } finally {
+    perfSegment('render.wasm-call', t0);
+    perfMark('render.completed');
+  }
 }
 
 /**
@@ -642,16 +897,31 @@ export async function renderPageForPreview(
   path: string,
   userGrammars?: unknown,
   captureGzJson?: Uint8Array,
+  options?: RenderPageForPreviewOptions,
 ): Promise<RenderResponse> {
   const wasm = getWasm();
-  return JSON.parse(
-    await wasm.render_page_for_preview(path, userGrammars, captureGzJson),
-  );
+  if (!perfEnabled()) {
+    return JSON.parse(
+      await wasm.render_page_for_preview(path, userGrammars, captureGzJson, options),
+    );
+  }
+  perfMark('render.started');
+  const t0 = performance.now();
+  try {
+    return parseEnvelope(
+      await wasm.render_page_for_preview(path, userGrammars, captureGzJson, options),
+    );
+  } finally {
+    perfSegment('render.wasm-call', t0);
+    perfMark('render.completed');
+  }
 }
 
 // ---- pandoc-wasm epic (R2): the request exports --------------------------
 
 export type {
+  RenderPageForPreviewOptions,
+  RenderPageInProjectOptions,
   PandocFormatClass,
   PandocFormatInfo,
   PandocRequestFile,
@@ -666,7 +936,8 @@ export type {
  * (a `key` of {@link getPandocFormats}). `sourceDateEpoch` is seconds (the
  * click time in production). A document with errors comes back with no
  * `request`; the `diagnostics` say why. A book chapter requested as typst,
- * pdf or epub is the whole book unless `scope` is `'chapter'`. The request's
+ * pdf or epub is the chapter alone unless `metadata['book-scope']` is `'book'`; a
+ * page that is not a chapter comes back alone with the `Q-5-41` notice. The request's
  * bytes are copies the caller owns.
  */
 export async function renderPandocRequest(
@@ -678,14 +949,21 @@ export async function renderPandocRequest(
     typstAvailableFonts?: string[];
     /** Cancels the downloads of remote images (the click's signal). */
     signal?: AbortSignal;
-    /** `'auto'` (the default) renders a book chapter's whole book for typst, pdf and epub. */
-    scope?: 'auto' | 'chapter';
+    /**
+     * This call's runtime-layer metadata (a JSON object), overlaid on the
+     * process-wide runtime metadata. `{ 'book-scope': 'book' }` renders a book
+     * chapter's whole book for typst, pdf and epub; `'chapter'` or no
+     * `book-scope` the page alone.
+     */
+    metadata?: Record<string, unknown>;
     /** Capture blobs by chapter path (see `RenderPandocRequestOptions`). */
     capturesByPath?: Record<string, Uint8Array>;
     /** Called before each chapter of a book render, with a 1-based index. */
     onProgress?: (index: number, total: number, file: string) => void | Promise<void>;
     /** The active file's authorship, for comment and change authors (see `RenderPandocRequestOptions`). */
     attributionJson?: string;
+    /** The viewer's requested format; accepted for symmetry, the request names its own `format`. */
+    to?: string;
   } = {},
 ): Promise<RenderPandocRequestResponse> {
   const wasm = getWasm();
@@ -697,7 +975,8 @@ export async function renderPandocRequest(
     options.typstAvailableFonts,
     options.signal,
     {
-      scope: options.scope,
+      metadata: options.metadata,
+      to: options.to,
       capturesByPath: options.capturesByPath,
       onProgress: options.onProgress,
       attributionJson: options.attributionJson,
@@ -748,14 +1027,14 @@ export function classifyPandocCompletion(
   stderr: string,
   jsonPath: string,
 ): { success: boolean; diagnostics: AstDiagnostic[] } {
-  return JSON.parse(
+  return parseEnvelope(
     getWasm().classify_pandoc_completion(stageName, success, status, stderr, jsonPath),
   );
 }
 
 /** The formats pandoc.wasm can produce, in menu order. */
 export function getPandocFormats(): PandocFormatInfo[] {
-  return JSON.parse(getWasm().get_pandoc_formats()).formats;
+  return parseEnvelope<{ formats: PandocFormatInfo[] }>(getWasm().get_pandoc_formats()).formats;
 }
 
 // ============================================================================
@@ -768,7 +1047,7 @@ export function getPandocFormats(): PandocFormatInfo[] {
 
 /** The importable formats (the picker's `accept` list, drop interception) and the source size cap. */
 export function getImportFormatTable(): ImportFormatTable {
-  return JSON.parse(getWasm().get_import_formats());
+  return parseEnvelope(getWasm().get_import_formats());
 }
 
 /**
@@ -777,7 +1056,7 @@ export function getImportFormatTable(): ImportFormatTable {
  * only: no `request`. `size` is the length of the bytes actually read.
  */
 export function prepareImport(fileName: string, size: number, sha256Hex: string): PrepareImportResponse {
-  return JSON.parse(getWasm().prepare_import(fileName, size, sha256Hex));
+  return parseEnvelope(getWasm().prepare_import(fileName, size, sha256Hex));
 }
 
 /**
@@ -792,7 +1071,7 @@ export function finishImport(
   mediaManifestJson: string,
   format?: string,
 ): FinishImportResponse {
-  return JSON.parse(getWasm().finish_import(jsonText, stderr, targetQmdPath, mediaManifestJson, format));
+  return parseEnvelope(getWasm().finish_import(jsonText, stderr, targetQmdPath, mediaManifestJson, format));
 }
 
 /** Turn a failed import run (`kind`: the host's failure kind) into Q-24 diagnostics. */
@@ -801,12 +1080,29 @@ export function classifyImportFailure(
   status: number | null,
   stderr: string,
 ): ClassifyImportFailureResponse {
-  return JSON.parse(getWasm().classify_import_failure(kind, status, stderr));
+  return parseEnvelope(getWasm().classify_import_failure(kind, status, stderr));
 }
 
-/** The document's own format(s): `format:` of the document, else `_quarto.yml`, else `html`. */
-export function resolvePandocFormats(path: string): ResolvePandocFormatsResponse {
-  return JSON.parse(getWasm().resolve_pandoc_formats(path));
+/** Options of {@link resolvePandocFormats}. */
+export interface ResolvePandocFormatsOptions {
+  /** The editor buffer: its front matter is read instead of the VFS copy of `path`. */
+  contentOverride?: string;
+  /**
+   * The requested format (`q2 preview --to`): wins over the document's own and the project's,
+   * for every page (FR2).
+   */
+  to?: string;
+  /** This call's runtime metadata layer (`-M`); a scalar `format` in it selects, a map never does. */
+  metadata?: Record<string, unknown>;
+}
+
+/**
+ * The document's own format(s), resolved in Rust for a chapter: `format:` of the document, else
+ * the `_metadata.yml` chain, else `_quarto.yml`, else `html`. The result's `key`/`class` are the
+ * document's own format; `formats` lists every declared key.
+ */
+export function resolvePandocFormats(path: string, options?: ResolvePandocFormatsOptions): ResolvePandocFormatsResponse {
+  return parseEnvelope(getWasm().resolve_pandoc_formats(path, options));
 }
 
 /**
@@ -819,9 +1115,21 @@ export async function renderQmdContent(
   userGrammars?: unknown,
 ): Promise<RenderResponse> {
   const wasm = getWasm();
-  return JSON.parse(
-    await wasm.render_qmd_content(content, templateBundle, userGrammars),
-  );
+  if (!perfEnabled()) {
+    return JSON.parse(
+      await wasm.render_qmd_content(content, templateBundle, userGrammars),
+    );
+  }
+  perfMark('render.started');
+  const t0 = performance.now();
+  try {
+    return parseEnvelope(
+      await wasm.render_qmd_content(content, templateBundle, userGrammars),
+    );
+  } finally {
+    perfSegment('render.wasm-call', t0);
+    perfMark('render.completed');
+  }
 }
 
 
@@ -865,7 +1173,7 @@ export interface ConvertResult {
 }
 
 /**
- * Parse QMD content to Pandoc AST JSON, handling errors gracefully.
+ * Parse QMD content to Pandoc AST JSON, optionally with attribution.
  *
  * This function parses QMD markdown into a Pandoc AST representation,
  * which can be used for programmatic manipulation, analysis, or rendering
@@ -892,31 +1200,21 @@ export interface ConvertResult {
  * }
  * ```
  *
- * @param qmdContent - QMD source text to parse
- * @returns Parse result with AST JSON string or error information
- */
-export async function parseQmdToAst(
-  qmdContent: string
-): Promise<ParseResult> {
-  return parseQmdToAstWithAttribution(qmdContent, null);
-}
-
-/**
- * Parse QMD content to Pandoc AST JSON, optionally with attribution.
- *
  * When `attributionJson` is non-null, the JSON string is shipped to the
  * Rust `PreBuiltAttributionProvider`, which decodes runs + identities
  * and drives `AttributionGenerateTransform` + `AttributionRenderTransform`.
  * The resulting AST carries `astContext.attribution` (sparse `{s, actor,
  * time}` records) and `astContext.attributionActors` (actor →
- * `{name, color}` table). When `null`, the call is byte-identical to
- * `parseQmdToAst(content)` — same code path, no provider installed,
- * no transforms fire (Phase 0 test #10 contract).
+ * `{name, color}` table). When `null`, no provider is installed and no
+ * attribution transforms fire (the Phase 0 test #10 contract).
  *
  * The producer of `attributionJson` is responsible for satisfying the
  * Phase 6 invariant: every actor referenced in `runs` must have an
  * entry in `identities`. See `useAttribution` for the hub-client
  * producer that builds this payload from Automerge history.
+ *
+ * @param qmdContent - QMD source text to parse
+ * @returns Parse result with AST JSON string or error information
  */
 export async function parseQmdToAstWithAttribution(
   qmdContent: string,
@@ -925,12 +1223,12 @@ export async function parseQmdToAstWithAttribution(
   try {
     await initWasm();
     const wasm = getWasm();
-    const responseJson = await wasm.parse_qmd_to_ast_with_attribution(
+    const pT0 = perfNow();
+    const response: ParseResult = await wasm.parse_qmd_to_ast_with_attribution(
       qmdContent,
       attributionJson ?? undefined,
     );
-
-    const response: ParseResult = JSON.parse(responseJson);
+    if (pT0) perfSegment('parse.qmd-to-ast', pT0);
 
     if (response.success) {
       return {
@@ -984,7 +1282,7 @@ export async function writeQmd(astJson: string): Promise<WriteQmdResult> {
     const responseJson = await wasm.write_qmd(astJson);
 
     // The response reuses AstResponse structure, but with "qmd" in the "ast" field
-    const response: { success: boolean; ast?: string; error?: string } = JSON.parse(responseJson);
+    const response: { success: boolean; ast?: string; error?: string } = parseEnvelope(responseJson);
 
     if (response.success) {
       return {
@@ -1015,7 +1313,7 @@ export function incrementalWriteQmd(originalQmd: string, newAst: RustQmdJson): s
 
   const newAstJson = JSON.stringify(newAst)
   const responseJson = wasmModule.incremental_write_qmd(originalQmd, newAstJson)
-  const response: AstResponse = JSON.parse(responseJson)
+  const response: AstResponse = parseEnvelope(responseJson)
 
   if (!response.success || !response.qmd) {
     throw new Error(`Incremental write failed: ${response.error}`)
@@ -1047,7 +1345,7 @@ export function parseQmdContentSync(qmdText: string): AstResponse {
   if (!wasmModule) {
     throw new Error('WASM not initialized. Call initWasm() first.')
   }
-  return JSON.parse(wasmModule.parse_qmd_content(qmdText)) as AstResponse
+  return wasmModule.parse_qmd_content(qmdText)
 }
 
 export function applyNodeEdit(
@@ -1066,7 +1364,7 @@ export function applyNodeEdit(
     destinationSourceInfoJson,
     modifiedSubtreeJson,
   )
-  const response: AstResponse = JSON.parse(responseJson)
+  const response: AstResponse = parseEnvelope(responseJson)
 
   if (!response.success || !response.qmd) {
     throw new Error(`apply_node_edit failed: ${response.error}`)
@@ -1093,7 +1391,7 @@ export function regenerateNestedBuffers(
     throw new Error('WASM not initialized. Call initWasm() first.')
   }
   try {
-    return JSON.parse(
+    return parseEnvelope(
       wasmModule.regenerate_nested_buffers(content, untransformedAstJson),
     ) as Record<string, string>
   } catch {
@@ -1138,7 +1436,7 @@ export async function convert(
     const responseJson = await wasm.convert(document, inputFormat, outputFormat);
 
     // The response reuses AstResponse structure, but with output in the "ast" field
-    const response: { success: boolean; ast?: string; error?: string } = JSON.parse(responseJson);
+    const response: { success: boolean; ast?: string; error?: string } = parseEnvelope(responseJson);
 
     if (response.success) {
       return {
@@ -1345,7 +1643,7 @@ export interface CreateProjectResponse {
 export async function getProjectChoices(): Promise<ProjectChoice[]> {
   await initWasm();
   const wasm = getWasm();
-  const response: ProjectChoicesResponse = JSON.parse(wasm.get_project_choices());
+  const response: ProjectChoicesResponse = parseEnvelope(wasm.get_project_choices());
   return response.choices;
 }
 
@@ -1356,7 +1654,7 @@ export async function getProjectChoices(): Promise<ProjectChoice[]> {
 export async function getProjectChoiceGroups(): Promise<ProjectChoiceGroup[]> {
   await initWasm();
   const wasm = getWasm();
-  const response: ProjectChoicesResponse = JSON.parse(wasm.get_project_choices());
+  const response: ProjectChoicesResponse = parseEnvelope(wasm.get_project_choices());
   return response.groups ?? [];
 }
 
@@ -1370,7 +1668,7 @@ export async function getProjectChoiceGroups(): Promise<ProjectChoiceGroup[]> {
 export async function createProject(choiceId: string, title: string): Promise<CreateProjectResponse> {
   await initWasm();
   const wasm = getWasm();
-  return JSON.parse(await wasm.create_project(choiceId, title));
+  return parseEnvelope(await wasm.create_project(choiceId, title));
 }
 
 /**
@@ -1476,7 +1774,7 @@ export function renderToHtml(
       }
     }
     return result;
-  });
+  }, RENDER_TO_HTML_KEY);
 }
 
 async function renderToHtmlInner(
@@ -1499,10 +1797,13 @@ async function renderToHtmlInner(
     // Phase 9: render with full project context. The WASM side
     // handles project discovery itself — single-file projects fall
     // through to the same path `renderQmd` used to take, so this
-    // switch is unconditional.
-    const result: RenderResponse = await renderPageInProject(
+    // switch is unconditional. Calls the RAW (unqueued) entry: this
+    // function already runs inside a queue slot, and the queued entry
+    // would deadlock waiting for it.
+    const result: RenderResponse = await renderPageInProjectWithAttributionRaw(
       documentPath,
       grammarsHandle,
+      null,
       captureGzJson,
     );
 

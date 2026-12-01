@@ -44,6 +44,7 @@ use quarto_error_reporting::{DiagnosticKind, DiagnosticMessage, DiagnosticMessag
 
 use crate::Result;
 
+use super::drafts::{DraftView, RenderAudience};
 use super::index::ProjectIndex;
 use super::{ProjectContext, ProjectKind};
 
@@ -441,6 +442,24 @@ pub trait ProjectType {
                 .build(),
             );
         }
+        // And for `website.case-sensitive-paths` (GH #944): it only
+        // changes how alias stubs are planned, which only website
+        // projects do.
+        if let Some(meta) = project.config.metadata.as_ref()
+            && super::website_config::website_case_sensitive_paths(meta)
+        {
+            diagnostics.push(
+                quarto_error_reporting::DiagnosticMessageBuilder::warning(
+                    "`website.case-sensitive-paths: true` has no effect in this project type",
+                )
+                .problem(
+                    "The option only governs `aliases:` redirect stubs, which are written only \
+                     for `website` projects.",
+                )
+                .add_hint("Set `project: type: website` in `_quarto.yml`?")
+                .build(),
+            );
+        }
         Ok(())
     }
 
@@ -557,7 +576,7 @@ impl ProjectType for WebsiteProjectType {
             // collision is an error, not a warning, because the
             // alternative is a redirect silently pointing at the
             // wrong page. See the `Q-5-23`..`Q-5-26` docs pages.
-            write_alias_redirects(project, index, runtime)?;
+            write_alias_redirects(project, index, runtime, diagnostics)?;
             // L7 (`bd-qf7r`): replace listing description / image
             // placeholder envelopes with engine-rendered preview
             // content read from sibling outputs. Bracketed feature
@@ -613,6 +632,19 @@ impl ProjectType for WebsiteProjectType {
                 project,
                 index,
                 project_artifacts,
+                runtime,
+                diagnostics,
+            )?;
+            // Website search (bd-eip0naf4): Pagefind bundle under
+            // `<lib_dir>/quarto-search/`, its manifest, and (when
+            // wanted) the Quarto 1-shaped `search.json`, from the captures
+            // `SearchCaptureStage` deposited. Same late slot as llms:
+            // every page has rendered and every resource has landed.
+            super::search::writer::write_search_index(
+                project,
+                index,
+                project_artifacts,
+                &self.lib_dir(),
                 runtime,
                 diagnostics,
             )?;
@@ -680,6 +712,46 @@ pub(crate) fn file_failure_from_error(input: std::path::PathBuf, e: QuartoError)
     }
 }
 
+/// Non-fatal diagnostics Pass 1 produced for a file that profiled
+/// successfully (`--dry-run`, bd-render-dry-run-dyiq7d08).
+///
+/// A full render does not collect these: Pass 2 re-runs the same head
+/// stages and reports them on the page's output, so keeping them here
+/// too would print every warning twice. A dry run has no Pass 2, so
+/// this is the only place they surface.
+#[derive(Debug)]
+pub struct FileDiagnostics {
+    pub input: std::path::PathBuf,
+    pub diagnostics: Vec<DiagnosticMessage>,
+    pub source_context: quarto_source_map::SourceContext,
+}
+
+/// One file a dry run would have rendered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DryRunFile {
+    pub input: std::path::PathBuf,
+    /// The format key the file resolves to (`html`, `revealjs`, …).
+    pub format: String,
+    /// `true` when the file failed Pass 1 (it is listed, but a real
+    /// render would skip it).
+    pub failed: bool,
+}
+
+/// What a dry run (`--dry-run`) checked, for the summary line and the
+/// machine-readable report. Present on [`ProjectRenderSummary::dry_run`]
+/// only when the pipeline ran in dry-run mode.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DryRunReport {
+    /// Files Pass 1 profiled (successfully or not). Under `--fail-fast`
+    /// this can be fewer than the project's files.
+    pub files_checked: usize,
+    /// Files Pass 1 failed on.
+    pub files_failed: usize,
+    /// The files a real render would render, in `project.files` order,
+    /// each with its resolved format.
+    pub would_render: Vec<DryRunFile>,
+}
+
 /// Result of a full project render, generic over the per-page
 /// output type produced by the configured
 /// [`Pass2Renderer`](super::pass2_renderer::Pass2Renderer).
@@ -708,6 +780,12 @@ pub struct ProjectRenderSummary<O = RenderToFileResult> {
     /// failures are then **not** exhaustive — remaining files were not
     /// checked. Always `false` without `--fail-fast`.
     pub stopped_early: bool,
+    /// Pass-1 warnings on files that profiled successfully. Populated
+    /// only by a dry run; see [`FileDiagnostics`].
+    pub pass1_diagnostics: Vec<FileDiagnostics>,
+    /// `Some` exactly when the pipeline ran in dry-run mode
+    /// ([`ProjectPipeline::with_dry_run`]).
+    pub dry_run: Option<DryRunReport>,
 }
 
 impl<O> ProjectRenderSummary<O> {
@@ -760,6 +838,20 @@ pub trait OutputDiagnostics {
     /// Mutable access to the same diagnostics, so severity-promotion
     /// policies (`--strict`, bd-yjs54ptg) can rewrite `kind` in place.
     fn diagnostics_mut(&mut self) -> &mut [DiagnosticMessage];
+
+    /// What the `diagnostics:` policy needs to scope this output's
+    /// diagnostics (bd-i72u0l3v): the document that was rendered, the
+    /// diagnostics as a `Vec` (suppression removes entries), and the
+    /// context their locations resolve in. `None` when the output
+    /// carries no diagnostics at all.
+    fn diagnostic_scope(&mut self) -> Option<OutputDiagnosticScope<'_>>;
+}
+
+/// See [`OutputDiagnostics::diagnostic_scope`].
+pub struct OutputDiagnosticScope<'a> {
+    pub input: &'a std::path::Path,
+    pub diagnostics: &'a mut Vec<DiagnosticMessage>,
+    pub source_context: &'a quarto_source_map::SourceContext,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -770,6 +862,14 @@ impl OutputDiagnostics for RenderToFileResult {
 
     fn diagnostics_mut(&mut self) -> &mut [DiagnosticMessage] {
         &mut self.render_output.diagnostics
+    }
+
+    fn diagnostic_scope(&mut self) -> Option<OutputDiagnosticScope<'_>> {
+        Some(OutputDiagnosticScope {
+            input: &self.input_path,
+            diagnostics: &mut self.render_output.diagnostics,
+            source_context: &self.render_output.source_context,
+        })
     }
 }
 
@@ -784,10 +884,50 @@ impl OutputDiagnostics for RenderToFileResult {
     fn diagnostics_mut(&mut self) -> &mut [DiagnosticMessage] {
         &mut []
     }
+
+    fn diagnostic_scope(&mut self) -> Option<OutputDiagnosticScope<'_>> {
+        None
+    }
+}
+
+impl OutputDiagnostics for super::pass2_renderer::WasmPassTwoOutput {
+    fn diagnostics(&self) -> &[DiagnosticMessage] {
+        &self.diagnostics
+    }
+
+    fn diagnostics_mut(&mut self) -> &mut [DiagnosticMessage] {
+        &mut self.diagnostics
+    }
+
+    fn diagnostic_scope(&mut self) -> Option<OutputDiagnosticScope<'_>> {
+        Some(OutputDiagnosticScope {
+            input: &self.source_path,
+            diagnostics: &mut self.diagnostics,
+            source_context: &self.source_context,
+        })
+    }
+}
+
+impl OutputDiagnostics for super::pass2_renderer::PandocRequestPassTwoOutput {
+    fn diagnostics(&self) -> &[DiagnosticMessage] {
+        &self.outcome.diagnostics
+    }
+
+    fn diagnostics_mut(&mut self) -> &mut [DiagnosticMessage] {
+        &mut self.outcome.diagnostics
+    }
+
+    fn diagnostic_scope(&mut self) -> Option<OutputDiagnosticScope<'_>> {
+        Some(OutputDiagnosticScope {
+            input: &self.source_path,
+            diagnostics: &mut self.outcome.diagnostics,
+            source_context: &self.outcome.source_context,
+        })
+    }
 }
 
 impl<O: OutputDiagnostics> ProjectRenderSummary<O> {
-    /// Aggregate every reported error / warning across all four
+    /// Aggregate every reported error / warning across all five
     /// diagnostic sources into a single [`DiagnosticCounts`].
     ///
     /// Counting rules (bd-ooleh):
@@ -799,7 +939,8 @@ impl<O: OutputDiagnostics> ProjectRenderSummary<O> {
     ///   non-zero exit code.)
     /// - A failure **with** structured diagnostics contributes those
     ///   diagnostics counted by [`DiagnosticKind`].
-    /// - [`Self::project_diagnostics`] and the per-page diagnostics of
+    /// - [`Self::project_diagnostics`], the dry-run
+    ///   [`Self::pass1_diagnostics`] and the per-page diagnostics of
     ///   every successful render in [`Self::outputs`] are counted by
     ///   kind.
     /// - `Info` / `Note` severities are ignored.
@@ -816,6 +957,10 @@ impl<O: OutputDiagnostics> ProjectRenderSummary<O> {
 
         counts.add_diagnostics(&self.project_diagnostics);
 
+        for file in &self.pass1_diagnostics {
+            counts.add_diagnostics(&file.diagnostics);
+        }
+
         for output in &self.outputs {
             counts.add_diagnostics(output.diagnostics());
         }
@@ -823,7 +968,7 @@ impl<O: OutputDiagnostics> ProjectRenderSummary<O> {
         counts
     }
 
-    /// Promote every `Warning` diagnostic to `Error`, across all four
+    /// Promote every `Warning` diagnostic to `Error`, across all five
     /// diagnostic sources (strict mode, bd-yjs54ptg / GH #220).
     ///
     /// This is the single seam through which every structured
@@ -853,6 +998,9 @@ impl<O: OutputDiagnostics> ProjectRenderSummary<O> {
             promote(&mut failure.diagnostics);
         }
         promote(&mut self.project_diagnostics);
+        for file in &mut self.pass1_diagnostics {
+            promote(&mut file.diagnostics);
+        }
         for output in &mut self.outputs {
             promote(output.diagnostics_mut());
         }
@@ -909,6 +1057,95 @@ pub enum RenderMode {
     ActivePage(std::path::PathBuf),
 }
 
+/// A file named on the command line of a book render, with the format it
+/// resolved to and whether the book lists it as a chapter.
+#[cfg(not(target_arch = "wasm32"))]
+struct NamedFile {
+    path: std::path::PathBuf,
+    canonical: std::path::PathBuf,
+    key: String,
+    format: Format,
+    membership: crate::project::book::BookMembership,
+}
+
+/// The last step of every project render, whichever dispatch it took
+/// ([`ProjectPipeline::run`] and [`ProjectPipeline::run_with_book_support`]
+/// both end here, exactly once per render):
+///
+/// 1. prepend the Quarto-version declaration warnings (Q-5-53..56,
+///    bd-gw8fmaz3) — a property of the project's `_quarto.yml`, so it is
+///    reported once per render rather than once per document, and on every
+///    host (CLI render, dry run, hub, `q2 preview`);
+/// 2. apply the `diagnostics:` policy to **every** diagnostic of the
+///    render, by scope ([`ScopedPolicies`], bd-i72u0l3v / GH #1436): a
+///    warning is silenced when the project, the document being rendered,
+///    or the file its location points into turns its code off. Each
+///    document's pipeline already applied the document's own policy to
+///    what the pipeline collected; this pass is what reaches the rest —
+///    warnings appended to a page's diagnostics after its pipeline
+///    returned (Q-5-6), and project-scoped ones, which have no rendering
+///    document and so answer to the project config only. It walks the
+///    same five sources as
+///    [`ProjectRenderSummary::promote_warnings_to_errors`]. Malformed
+///    policy entries are not reported here — every document's metadata
+///    merge already reports them (Q-5-27).
+///
+/// Runs before the CLI's `--strict` promotion, so a silenced warning stays
+/// silent under `--strict`.
+///
+/// [`ScopedPolicies`]: crate::diagnostic_policy::ScopedPolicies
+fn finish_project_diagnostics<O: OutputDiagnostics>(
+    project: &ProjectContext,
+    runtime: &dyn SystemRuntime,
+    summary: &mut ProjectRenderSummary<O>,
+) {
+    let marker = super::version_marker::version_marker_diagnostics(&project.config);
+    summary.project_diagnostics.splice(0..0, marker);
+
+    let mut policies = crate::diagnostic_policy::ScopedPolicies::new(project, runtime);
+    for output in &mut summary.outputs {
+        if let Some(scope) = output.diagnostic_scope() {
+            policies.apply(
+                scope.diagnostics,
+                Some(scope.input),
+                Some(scope.source_context),
+            );
+        }
+    }
+    for failure in summary
+        .pass1_failures
+        .iter_mut()
+        .chain(&mut summary.pass2_failures)
+    {
+        policies.apply(
+            &mut failure.diagnostics,
+            Some(&failure.input),
+            failure.source_context.as_ref(),
+        );
+    }
+    for file in &mut summary.pass1_diagnostics {
+        policies.apply(
+            &mut file.diagnostics,
+            Some(&file.input),
+            Some(&file.source_context),
+        );
+    }
+    policies.apply(&mut summary.project_diagnostics, None, None);
+}
+
+/// What [`ProjectPipeline::run_head`] hands on to Pass 2 and the tail.
+struct RunHeadState {
+    initial_diagnostics: Vec<DiagnosticMessage>,
+    index: Arc<ProjectIndex>,
+    pass1_failures: Vec<FileFailure>,
+}
+
+/// The head either ran to `pre_render` or stopped the render early.
+enum RunHead<O> {
+    Stopped(ProjectRenderSummary<O>),
+    Continue(RunHeadState),
+}
+
 /// What the whole-book pandoc request needs beyond the pipeline's own state.
 pub(crate) struct BookRequestParams<'a> {
     pub prepare_options: crate::pandoc_request::PrepareOptions,
@@ -931,6 +1168,11 @@ pub struct ProjectPipeline<'a, R: Pass2Renderer> {
     project_type: Box<dyn ProjectType>,
     format: Format,
     format_str: String,
+    /// The project's own format (FR11, F5a-D2), when it differs from the
+    /// dispatch format in `format`: Pass 1, its cache key and the book-wide
+    /// index always use it, because a book-wide index is a property of the
+    /// book, not of the chapter being rendered. `None` means `format`.
+    project_format: Option<Format>,
     runtime: Arc<dyn SystemRuntime>,
     /// Render mode. Default `Full`; CLI subset args (Mode B) set
     /// this via [`with_mode`](Self::with_mode) before `run()`.
@@ -964,6 +1206,14 @@ pub struct ProjectPipeline<'a, R: Pass2Renderer> {
     /// Explicit Pass-2 worker-count override (`with_jobs`). `None`
     /// ⇒ use the `QUARTO_JOBS`/auto default via [`worker_count`].
     jobs: Option<usize>,
+    /// Who this render is for (`project::drafts`). Default `Reading`;
+    /// authoring views (hub-client, `q2 preview --static`) set
+    /// `Authoring` via [`with_audience`](Self::with_audience), which
+    /// makes every draft `visible`.
+    audience: RenderAudience,
+    /// Stop after Pass 1 and `pre_render`, report every diagnostic, and
+    /// write nothing (`q2 render --dry-run`). See [`Self::with_dry_run`].
+    dry_run: bool,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -991,6 +1241,7 @@ impl<'a> ProjectPipeline<'a, RenderToFileRenderer<'a>> {
             runtime,
             RenderToFileRenderer::new(options),
         )
+        .with_audience(options.audience)
     }
 
     /// Set the CLI `--to` override (bd-l6itt34u minimal slice). When `Some`,
@@ -1012,7 +1263,7 @@ impl<'a> ProjectPipeline<'a, RenderToFileRenderer<'a>> {
     /// The native CLI entry points call this instead of [`Self::run`].
     /// For non-book projects it is exactly `run()`: the same
     /// [`run_inner`](Self::run_inner) body and the same unconditional
-    /// `shutdown_all()` teardown (TS-engine Deno subprocess reaping)
+    /// `shutdown_all()` teardown (TS-engine Node subprocess reaping)
     /// afterward. For books it adds the format-support gate (Q-5-33,
     /// Q1's `projectFormatsOnly` + `isSupportedFormat`) before
     /// rendering; P2/P4/P5's book orchestration (single-file merge,
@@ -1020,41 +1271,104 @@ impl<'a> ProjectPipeline<'a, RenderToFileRenderer<'a>> {
     pub async fn run_with_book_support(
         &mut self,
     ) -> Result<ProjectRenderSummary<RenderToFileResult>> {
-        let result = if self.project_type.kind() == ProjectKind::Book {
+        // The requested scope comes from the target and the `book-scope`
+        // layers (FR3, FR5); nothing else carries it.
+        let request = crate::format_resolution::resolve_render_scope(
+            self.project,
+            &self.mode,
+            self.runtime.as_ref(),
+        );
+        // `book-scope: chapter` with a whole book to render and no file named
+        // (FR6): there is no chapter to choose.
+        if let Some(error) = request.error() {
+            return Err(QuartoError::Parse(crate::error::ParseError::new(
+                vec![error.clone()],
+                quarto_source_map::SourceContext::new(),
+            )));
+        }
+        // What the user asked for (`--to`), before the book decision below
+        // installs the project's format as the override.
+        let requested_format = self.renderer.format_override.clone();
+        let mut scope_diagnostics = self.decide_member_format(&request);
+        // Whether the scope notices were already decided (by
+        // `resolve_book_scope`, or by the several-files branch below).
+        let mut notices_emitted = false;
+        let is_book = self.project_type.kind() == ProjectKind::Book;
+
+        // A Book project's named files, requested as chapters (F5a-D3b,
+        // D3c): each file is resolved in its own format; named pages that are
+        // not chapters join the render list as extras; several files either
+        // collapse into the whole-book render (every chapter named, all in the
+        // project's non-consolidating format) or each render on their own.
+        let mut separate: Option<Vec<NamedFile>> = None;
+        if is_book && request.value == crate::BookScope::Chapter {
+            let named: Vec<std::path::PathBuf> = match &self.mode {
+                RenderMode::Subset(set) => {
+                    let mut files: Vec<_> = set.iter().cloned().collect();
+                    files.sort();
+                    files
+                }
+                RenderMode::ActivePage(page) => vec![page.clone()],
+                RenderMode::Full => Vec::new(),
+            };
+            if !named.is_empty() {
+                let entries = self.resolve_named_files(&request, &named)?;
+                for entry in entries.iter().filter(|e| !e.membership.active_is_chapter) {
+                    if let Ok(rel) = entry.path.strip_prefix(&self.project.dir)
+                        && !self.project.extra_render_files.iter().any(|f| f == rel)
+                    {
+                        self.project.extra_render_files.push(rel.to_path_buf());
+                    }
+                }
+                if named.len() > 1 {
+                    notices_emitted = true;
+                    scope_diagnostics.extend(self.named_files_notices(&request, &entries));
+                    if self.named_files_collapse(&request, &entries, requested_format.as_deref())? {
+                        self.mode = RenderMode::Full;
+                        let project_format = crate::format_resolution::resolve_project_format(
+                            self.project,
+                            &request,
+                            requested_format.as_deref(),
+                            self.runtime.as_ref(),
+                        );
+                        self.renderer.format_override =
+                            Some(project_format.key_or(&self.format_str).to_string());
+                    } else {
+                        separate = Some(entries);
+                    }
+                }
+            }
+        }
+        let result = if self.dry_run {
+            // The one whole-render check the dispatch below makes before
+            // any Pass 1: a book's own format must have book support.
+            match self.unsupported_book_format(&request, requested_format.as_deref()) {
+                Some(error) if separate.is_none() && is_book => Err(error),
+                _ => self.run_dry().await,
+            }
+        } else if let Some(entries) = separate {
+            self.run_book_named_separately(entries).await
+        } else if is_book {
             // Books render only to formats with book support. Unknown
             // (extension) format identifiers fall through — they may
             // be html-based; gating known identifiers is the general
-            // rule P3's docx/pptx diagnostic is one instance of.
-            let unsupported = FormatIdentifier::try_from(self.format_str.as_str())
-                .is_ok_and(|id| !crate::project::book::is_supported_format(&id));
-            // A Subset render (`q2 render ch1.qmd`) stays on the ordinary
-            // per-document path: the P5 book orchestration below always
-            // renders the whole book, while the CLI contract for a
-            // named-file render is exactly that file (pinned by
-            // book_project_type::
+            // rule P3's docx/pptx diagnostic is one instance of. The gate
+            // judges the whole-book format, so it applies only when the
+            // requested scope is the book (a chapter may render to any
+            // format: FR11).
+            // Scope is explicit (P3-D1): the whole book, or the page named on
+            // the command line as a standalone document. Only formats that
+            // consolidate a book into one file (typst, epub) have a
+            // whole-book output; `None` behaves as `Book` there. An html
+            // Subset render (`q2 render ch1.qmd`) stays on the ordinary
+            // per-document path (pinned by book_project_type::
             // single_chapter_subset_render_keeps_one_file_render_set).
-            // Typst/Epub keep P2's committed dispatch (merge always); the
-            // per-document typst path has never carried the book
-            // orchestration and its template invocation is unverified.
             let full_render = matches!(self.mode, RenderMode::Full);
-            if unsupported {
-                Err(crate::project::book::render_item::book_diagnostic(
-                    "Q-5-33",
-                    format!("Book projects cannot render to `{}`", self.format_str),
-                    format!(
-                        "This book project targets the `{}` format, which has no book \
-                         support. Book projects render only to `html`, `typst`, and `epub`.",
-                        self.format_str
-                    ),
-                    "Render to a supported format (`q2 render --to html`), or change the \
-                     project's `format:` key.",
-                ))
-            } else if matches!(
-                self.format.identifier,
-                FormatIdentifier::Typst | FormatIdentifier::Epub
-            ) {
-                // book-projects P2: single-file merge.
-                self.run_book_single_file_merge().await
+            if let Some(error) = self.unsupported_book_format(&request, requested_format.as_deref())
+            {
+                Err(error)
+            } else if crate::project::book::format_consolidates_book(&self.format) {
+                self.run_book_scoped(&request, &mut notices_emitted).await
             } else if full_render && self.format.identifier == FormatIdentifier::Html {
                 // book-projects P5: multi-file pass 3 (pause at Navigation
                 // / aggregate the crossref registry / resume from
@@ -1067,10 +1381,420 @@ impl<'a> ProjectPipeline<'a, RenderToFileRenderer<'a>> {
         } else {
             self.run_inner().await
         };
+        let mut result = result;
+        // The scope notices for a dispatch that did not go through
+        // `resolve_book_scope` (a format with no whole-book output, html
+        // included): `scope_notices` is the one place that builds them.
+        if !notices_emitted
+            && !crate::project::book::format_consolidates_book(&self.format)
+            && let Ok(summary) = &mut result
+        {
+            let notices = self.tail_scope_notices(&request);
+            summary.project_diagnostics.extend(notices);
+        }
+        if let Ok(summary) = &mut result {
+            summary.project_diagnostics.extend(scope_diagnostics);
+            finish_project_diagnostics(self.project, self.runtime.as_ref(), summary);
+        }
         if let Err(e) = self.project.registry.shutdown_all() {
             tracing::warn!("engine registry shutdown_all failed at end of project render: {e}");
         }
         result
+    }
+
+    /// The `Q-5-33` error when the requested scope is the whole book and the
+    /// book's own format has no book support, else `None`. Only meaningful
+    /// for a Book project. Unknown (extension) format identifiers pass —
+    /// they may be html-based.
+    fn unsupported_book_format(
+        &self,
+        request: &crate::format_resolution::ScopeRequest,
+        requested_format: Option<&str>,
+    ) -> Option<QuartoError> {
+        let unsupported = request.value == crate::BookScope::Book
+            && FormatIdentifier::try_from(self.format_str.as_str())
+                .is_ok_and(|id| !crate::project::book::is_supported_format(&id));
+        if !unsupported {
+            return None;
+        }
+        let from_request = crate::format_resolution::resolve_project_format(
+            self.project,
+            request,
+            requested_format,
+            self.runtime.as_ref(),
+        )
+        .requested;
+        Some(self.unsupported_book_format_error(from_request))
+    }
+
+    /// `Q-5-33`: the book's own format has no book support. Names where the
+    /// format came from.
+    fn unsupported_book_format_error(&self, from_request: bool) -> QuartoError {
+        let format = &self.format_str;
+        let (problem, hint): (String, &str) = if from_request {
+            (
+                format!(
+                    "The requested `{format}` format has no book support. Book projects \
+                     render only to `html`, `typst`, and `epub`."
+                ),
+                "Render to a supported format (`q2 render --to html`), or name a chapter \
+                 to render it on its own.",
+            )
+        } else {
+            (
+                format!(
+                    "This book project's `format:` is `{format}`, which has no book \
+                     support. Book projects render only to `html`, `typst`, and `epub`."
+                ),
+                "Change the project's `format:` key, render to a supported format \
+                 (`q2 render --to html`), or name a chapter to render it on its own.",
+            )
+        };
+        crate::project::book::render_item::book_diagnostic(
+            "Q-5-33",
+            format!("Book projects cannot render to `{format}`"),
+            problem,
+            hint,
+        )
+    }
+
+    /// Resolve each named file's own format and book membership (F5a-D3b).
+    fn resolve_named_files(
+        &self,
+        request: &crate::format_resolution::ScopeRequest,
+        named: &[std::path::PathBuf],
+    ) -> Result<Vec<NamedFile>> {
+        let requested = self.requested_format_for_documents();
+        let mut entries = Vec::with_capacity(named.len());
+        for path in named {
+            let canonical = self
+                .runtime
+                .canonicalize(path)
+                .unwrap_or_else(|_| path.clone());
+            let membership = crate::project::book::book_membership(
+                self.project,
+                &canonical,
+                self.runtime.as_ref(),
+            )?;
+            let resolution = crate::format_resolution::resolve_document_format(
+                self.project,
+                path,
+                None,
+                request,
+                requested.as_deref(),
+                self.runtime.as_ref(),
+            );
+            let format = Format::from_format_string(&resolution.key)
+                .map_err(|e| QuartoError::other(format!("format `{}`: {e}", resolution.key)))?;
+            entries.push(NamedFile {
+                path: path.clone(),
+                canonical,
+                key: resolution.key,
+                format,
+                membership,
+            });
+        }
+        Ok(entries)
+    }
+
+    /// The `--to` the user gave (the renderer's override before the book
+    /// decision rewrote it), for the per-document resolver.
+    fn requested_format_for_documents(&self) -> Option<String> {
+        self.renderer.format_override.clone()
+    }
+
+    /// `scope_notices` for each named file, once each, for the dispatches the
+    /// several-files branch handles itself.
+    fn named_files_notices(
+        &self,
+        request: &crate::format_resolution::ScopeRequest,
+        entries: &[NamedFile],
+    ) -> Vec<DiagnosticMessage> {
+        entries
+            .iter()
+            .flat_map(|e| {
+                crate::project::book::scope_notices(
+                    request,
+                    Some(&e.membership),
+                    &e.format,
+                    Some(&e.canonical),
+                    &self.project.dir,
+                )
+            })
+            .collect()
+    }
+
+    /// Whether naming these files is the whole-book render (F5a-D3b step 2):
+    /// every chapter named, every named file in the project's format, and that
+    /// format html (the one book format with a whole-book pass that does not
+    /// consolidate). Anything else renders each file on its own.
+    fn named_files_collapse(
+        &self,
+        request: &crate::format_resolution::ScopeRequest,
+        entries: &[NamedFile],
+        requested_format: Option<&str>,
+    ) -> Result<bool> {
+        let project_format = crate::format_resolution::resolve_project_format(
+            self.project,
+            request,
+            requested_format,
+            self.runtime.as_ref(),
+        );
+        if project_format.key != "html" {
+            return Ok(false);
+        }
+        if entries.iter().any(|e| e.key != project_format.key) {
+            return Ok(false);
+        }
+        let paths: Vec<std::path::PathBuf> = entries.iter().map(|e| e.canonical.clone()).collect();
+        crate::project::book::names_every_chapter(self.project, &paths, self.runtime.as_ref())
+    }
+
+    /// Several named files, each rendered on its own (F5a-D3b, D3d): the head
+    /// (Pass 1, `pre_render`) and the tail (resources, manifest,
+    /// `post_resources`) run once; Pass 2 runs once per partition, the files
+    /// whose format consolidates a book (each alone, in its own format) and
+    /// then all the others together, each in its own format.
+    async fn run_book_named_separately(
+        &mut self,
+        entries: Vec<NamedFile>,
+    ) -> Result<ProjectRenderSummary<RenderToFileResult>> {
+        let head = match self.run_head().await? {
+            RunHead::Stopped(summary) => return Ok(summary),
+            RunHead::Continue(head) => head,
+        };
+        let skip: std::collections::HashSet<std::path::PathBuf> = head
+            .pass1_failures
+            .iter()
+            .map(|f| f.input.clone())
+            .collect();
+        let (consolidating, rest): (Vec<&NamedFile>, Vec<&NamedFile>) = entries
+            .iter()
+            .partition(|e| crate::project::book::format_consolidates_book(&e.format));
+
+        let saved_format = self.format.clone();
+        let saved_format_str = self.format_str.clone();
+        let saved_override = self.renderer.format_override.clone();
+        let saved_metadata = self.project.config.metadata.clone();
+        let mut outputs: Vec<RenderToFileResult> = Vec::new();
+        let mut failures: Vec<FileFailure> = Vec::new();
+
+        for entry in &consolidating {
+            if self.fail_fast && !failures.is_empty() {
+                break;
+            }
+            // The page skips the book merge: typst gets the book's title
+            // for this page only.
+            if entry.format.identifier == FormatIdentifier::Typst {
+                crate::project::book::chapter::seed_book_title_metadata(self.project);
+            }
+            self.format = entry.format.clone();
+            self.format_str = entry.format.identifier.to_string();
+            self.renderer.format_override = Some(entry.format.target_format.clone());
+            let set = std::collections::HashSet::from([entry.path.clone()]);
+            let (o, f) = self.pass_two(head.index.clone(), &skip, Some(&set)).await;
+            outputs.extend(o);
+            failures.extend(f);
+            self.project.config.metadata = saved_metadata.clone();
+        }
+        self.format = saved_format;
+        self.format_str = saved_format_str;
+        self.renderer.format_override = saved_override;
+
+        if !rest.is_empty() && !(self.fail_fast && !failures.is_empty()) {
+            let set: std::collections::HashSet<std::path::PathBuf> =
+                rest.iter().map(|e| e.path.clone()).collect();
+            let saved_mode = std::mem::replace(&mut self.mode, RenderMode::Subset(set));
+            let augmented = self.compute_augmented_render_set(&head.index);
+            self.mode = saved_mode;
+            let (o, f) = self
+                .pass_two(head.index.clone(), &skip, augmented.as_ref())
+                .await;
+            outputs.extend(o);
+            failures.extend(f);
+        }
+
+        // `ProjectRenderSummary` lists outputs in `project.files` order; Pass 2
+        // keeps that order only within one partition.
+        let position = |p: &std::path::Path| {
+            self.project
+                .files
+                .iter()
+                .position(|d| d.input == p)
+                .unwrap_or(usize::MAX)
+        };
+        outputs.sort_by_key(|o| position(&o.input_path));
+        let run_post_render = rest.iter().any(|e| e.format.identifier.is_html_based());
+        self.run_tail(head, outputs, failures, run_post_render)
+            .await
+    }
+
+    /// Decide once, for the whole render, the format every member of a book
+    /// renders in (epic FR4, F3a-D2), and return the scope request's notices.
+    ///
+    /// The requested scope comes from the render's target and the
+    /// `book-scope` layers ([`crate::format_resolution::resolve_render_scope`]).
+    /// For a **Book** project whose requested scope is `Book`, only the
+    /// project's formats select, so the project format (the project's keys
+    /// plus a `--to` or runtime scalar `format`) is installed as the
+    /// renderer's `format_override`: every per-document render, Pass 3
+    /// included, then uses it, even when a chapter's front matter says
+    /// otherwise. For any other project, and for a chapter render, nothing is
+    /// forced: each document resolves its own format, so a website's
+    /// `format: revealjs` page stays a deck and a named chapter renders in
+    /// its own format. `render_document_to_file` never learns the target.
+    ///
+    /// The FR6 error (`book-scope: chapter` with nothing to render) is not
+    /// raised here; the CLI's interim check owns it until the dispatch moves
+    /// onto the request (F3b), so only the non-error notices are returned.
+    fn decide_member_format(
+        &mut self,
+        request: &crate::format_resolution::ScopeRequest,
+    ) -> Vec<DiagnosticMessage> {
+        if self.project_type.kind() == ProjectKind::Book && request.value == crate::BookScope::Book
+        {
+            let project_format = crate::format_resolution::resolve_project_format(
+                self.project,
+                request,
+                self.renderer.format_override.as_deref(),
+                self.runtime.as_ref(),
+            );
+            let key = project_format.key_or(&self.format_str).to_string();
+            self.renderer.format_override = Some(key);
+        }
+        request
+            .diagnostics
+            .iter()
+            .filter(|d| d.kind != quarto_error_reporting::DiagnosticKind::Error)
+            .cloned()
+            .collect()
+    }
+
+    /// [`crate::project::book::scope_notices`] for each file this render
+    /// names (one notice at most per file), or once with no file for a
+    /// whole-project render. Empty for a project that is not a book.
+    fn tail_scope_notices(
+        &self,
+        request: &crate::format_resolution::ScopeRequest,
+    ) -> Vec<DiagnosticMessage> {
+        if self.project_type.kind() != ProjectKind::Book {
+            return Vec::new();
+        }
+        let named: Vec<Option<std::path::PathBuf>> = match &self.mode {
+            RenderMode::Full => vec![None],
+            RenderMode::ActivePage(page) => vec![Some(page.clone())],
+            RenderMode::Subset(set) => {
+                let mut files: Vec<std::path::PathBuf> = set.iter().cloned().collect();
+                files.sort();
+                files.into_iter().map(Some).collect()
+            }
+        };
+        let mut notices = Vec::new();
+        for file in named {
+            // A whole-project render has no file: membership only has to
+            // exist, and no file is tested against it.
+            let probe = file.clone().unwrap_or_else(|| self.project.dir.clone());
+            let Ok(membership) =
+                crate::project::book::book_membership(self.project, &probe, self.runtime.as_ref())
+            else {
+                // The pipeline reports a broken chapter list itself.
+                continue;
+            };
+            notices.extend(crate::project::book::scope_notices(
+                request,
+                Some(&membership),
+                &self.format,
+                file.as_deref(),
+                &self.project.dir,
+            ));
+        }
+        notices
+    }
+
+    /// A book rendered to a format that consolidates it (typst, epub):
+    /// resolve the explicit scope against the one page named, if any, then
+    /// either merge the whole book or render that page alone through
+    /// [`crate::project::book::render_chapter_alone`]'s mechanism. A render
+    /// naming no page, or several, covers the whole book.
+    async fn run_book_scoped(
+        &mut self,
+        request: &crate::format_resolution::ScopeRequest,
+        notices_emitted: &mut bool,
+    ) -> Result<ProjectRenderSummary<RenderToFileResult>> {
+        let active = match &self.mode {
+            RenderMode::Subset(set) if set.len() == 1 => set.iter().next().cloned(),
+            RenderMode::ActivePage(page) => Some(page.clone()),
+            _ => None,
+        };
+        let Some(active) = active else {
+            return self.run_book_single_file_merge().await;
+        };
+        let active = self
+            .runtime
+            .canonicalize(&active)
+            .unwrap_or_else(|_| active.clone());
+        let resolution = crate::project::book::resolve_book_scope(
+            self.project,
+            &active,
+            request,
+            &self.format,
+            self.runtime.as_ref(),
+        )?;
+        *notices_emitted = true;
+        if resolution.scope == crate::project::book::ResolvedBookScope::Book {
+            return self.run_book_single_file_merge().await;
+        }
+        let mut summary = crate::project::book::chapter::render_chapter_alone_summary(
+            self.project,
+            &active,
+            &self.format,
+            self.pass1_format(),
+            self.renderer.options,
+            self.runtime.clone(),
+        )
+        .await?;
+        summary
+            .project_diagnostics
+            .splice(0..0, resolution.diagnostics);
+        Ok(summary)
+    }
+
+    /// The preview server's whole-book download (epic E3, P10-D4): Pass 1,
+    /// `pre_render` and the single-file merge, as
+    /// [`Self::run_book_single_file_merge`] runs them, but with no tail. The
+    /// caller hands in a `ProjectContext` whose `output_dir` is the request
+    /// directory (so the resolver, the resource flush and the output all land
+    /// there) and gets the one output file back. No resource copy, no render
+    /// manifest, no `post_resources`: the user's `_book/`,
+    /// `render-manifest.json` and `llms-manifest.json` are never touched.
+    /// (`.quarto/` is not untouched: Pass 1 writes `cache/profiles/*` and the
+    /// crossref filter writes `crossref-index.json`.) Pre- and post-render
+    /// scripts are CLI-only and do not run. `pass1_failures` are ignored, as
+    /// native does without `--fail-fast`.
+    pub(crate) async fn run_book_download(
+        &mut self,
+        extras: crate::project::book::single_file_render::BookFileExtras<'_>,
+    ) -> Result<crate::project::book::single_file_render::BookFileOutcome> {
+        let (profiles, _pass1_failures) = self.pass_one().await;
+        let index = Arc::new(self.build_index(profiles));
+        self.project_type
+            .pre_render(self.project, &index, self.runtime.as_ref())
+            .await
+            .map_err(|e| match e {
+                QuartoError::Parse(_) => e,
+                other => QuartoError::other(format!("pre_render failed: {other}")),
+            })?;
+        let book_items = self.project.book_render_items.clone().unwrap_or_default();
+        crate::project::book::single_file_render::render_book_single_file_with(
+            self.project,
+            &book_items,
+            &self.format,
+            self.runtime.clone(),
+            None,
+            self.renderer.options,
+            extras,
+        )
+        .await
     }
 
     /// book-projects P2: the single-file-merge dispatch
@@ -1103,9 +1827,11 @@ impl<'a> ProjectPipeline<'a, RenderToFileRenderer<'a>> {
                 pass2_failures: Vec::new(),
                 project_diagnostics: Vec::new(),
                 stopped_early: true,
+                pass1_diagnostics: Vec::new(),
+                dry_run: None,
             });
         }
-        let index = Arc::new(ProjectIndex::new(profiles));
+        let index = Arc::new(self.build_index(profiles));
         self.project_type
             .pre_render(self.project, &index, self.runtime.as_ref())
             .await
@@ -1205,6 +1931,8 @@ impl<'a> ProjectPipeline<'a, RenderToFileRenderer<'a>> {
             pass2_failures,
             project_diagnostics,
             stopped_early: false,
+            pass1_diagnostics: Vec::new(),
+            dry_run: None,
         })
     }
 
@@ -1233,9 +1961,11 @@ impl<'a> ProjectPipeline<'a, RenderToFileRenderer<'a>> {
                 pass2_failures: Vec::new(),
                 project_diagnostics,
                 stopped_early: true,
+                pass1_diagnostics: Vec::new(),
+                dry_run: None,
             });
         }
-        let index = Arc::new(ProjectIndex::new(profiles));
+        let index = Arc::new(self.build_index(profiles));
         self.project_type
             .pre_render(self.project, &index, self.runtime.as_ref())
             .await
@@ -1366,6 +2096,8 @@ impl<'a> ProjectPipeline<'a, RenderToFileRenderer<'a>> {
             pass2_failures,
             project_diagnostics,
             stopped_early,
+            pass1_diagnostics: Vec::new(),
+            dry_run: None,
         })
     }
 }
@@ -1389,13 +2121,29 @@ impl<'a, R: Pass2Renderer> ProjectPipeline<'a, R> {
             project_type,
             format,
             format_str: format_str.into(),
+            project_format: None,
             runtime,
             mode: RenderMode::Full,
             project_artifacts: crate::artifact::ArtifactStore::new(),
             renderer,
             fail_fast: false,
+            dry_run: false,
             jobs: None,
+            audience: RenderAudience::default(),
         }
+    }
+
+    /// Name the project's own format when it differs from the dispatch format
+    /// passed to the constructor (a chapter rendered in its own format): Pass 1
+    /// and its cache key use it (FR11).
+    pub fn with_project_format(mut self, project_format: Format) -> Self {
+        self.project_format = Some(project_format);
+        self
+    }
+
+    /// The format Pass 1 runs under: the project's.
+    fn pass1_format(&self) -> &Format {
+        self.project_format.as_ref().unwrap_or(&self.format)
     }
 
     /// Set the render mode. Default is [`RenderMode::Full`]; CLI
@@ -1413,6 +2161,22 @@ impl<'a, R: Pass2Renderer> ProjectPipeline<'a, R> {
         self
     }
 
+    /// Dry run (`q2 render --dry-run`, bd-render-dry-run-dyiq7d08): run
+    /// the render only through Pass 1 and the project type's
+    /// `pre_render` hook, then return a summary carrying every diagnostic
+    /// found so far and a [`DryRunReport`].
+    ///
+    /// Nothing executes and nothing is written: no engine runs (Pass 1
+    /// only *converts* non-`.qmd` sources), no Pass 2, no resource copy or
+    /// manifest, and the Pass-1 profile cache is neither read nor saved —
+    /// every file is parsed live, so its warnings are reported even when
+    /// a cached profile exists. Problems only Pass 2 finds (engine,
+    /// filter, template and cross-reference errors) are not reported.
+    pub fn with_dry_run(mut self, dry_run: bool) -> Self {
+        self.dry_run = dry_run;
+        self
+    }
+
     /// Pin the Pass-2 worker count, overriding the `QUARTO_JOBS`/auto
     /// default. `1` forces serial. Primarily for tests that need
     /// deterministic parallelism without mutating process-global env
@@ -1420,6 +2184,20 @@ impl<'a, R: Pass2Renderer> ProjectPipeline<'a, R> {
     pub fn with_jobs(mut self, jobs: usize) -> Self {
         self.jobs = Some(jobs);
         self
+    }
+
+    /// Set who this render is for. See [`RenderAudience`].
+    pub fn with_audience(mut self, audience: RenderAudience) -> Self {
+        self.audience = audience;
+        self
+    }
+
+    /// Build the Pass-2 [`ProjectIndex`] with this render's draft view.
+    fn build_index(&self, profiles: Vec<crate::document_profile::DocumentProfile>) -> ProjectIndex {
+        ProjectIndex::new(profiles).with_draft_view(DraftView::new(
+            self.audience,
+            self.project.project_kind() == ProjectKind::Website,
+        ))
     }
 
     /// Read-only view of the project-wide artifact accumulator
@@ -1442,10 +2220,17 @@ impl<'a, R: Pass2Renderer> ProjectPipeline<'a, R> {
         // on *every* exit path — success, the fail-fast early return, or a
         // `?`-propagated hook/resource error — before `ProjectContext` (and its
         // `registry`) drops. This is the caller Plan 1a-host deferred to: q2 uses
-        // explicit `registry.shutdown_all()` (not Drop) to reap TS-engine Deno
+        // explicit `registry.shutdown_all()` (not Drop) to reap TS-engine Node
         // subprocesses at end-of-render. Best-effort: log at WARN and continue;
         // the host's own Drop is the backstop if this errs.
-        let result = self.run_inner().await;
+        let mut result = if self.dry_run {
+            self.run_dry().await
+        } else {
+            self.run_inner().await
+        };
+        if let Ok(summary) = &mut result {
+            finish_project_diagnostics(self.project, self.runtime.as_ref(), summary);
+        }
         if let Err(e) = self.project.registry.shutdown_all() {
             tracing::warn!("engine registry shutdown_all failed at end of project render: {e}");
         }
@@ -1475,7 +2260,45 @@ impl<'a, R: Pass2Renderer> ProjectPipeline<'a, R> {
             .collect()
     }
 
+    /// [`Self::run`] without the engine shutdown, for a caller that shuts the
+    /// registry down once itself (the orchestrator's chapter-alone render).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) async fn run_without_shutdown(&mut self) -> Result<ProjectRenderSummary<R::Output>> {
+        self.run_inner().await
+    }
+
     async fn run_inner(&mut self) -> Result<ProjectRenderSummary<R::Output>> {
+        let head = match self.run_head().await? {
+            RunHead::Stopped(summary) => return Ok(summary),
+            RunHead::Continue(head) => head,
+        };
+        // Phase 8.2: in Mode B, build the dependency graph from
+        // the freshly-loaded profiles, augment the user-named
+        // targets with always-render dependents, and tell pass_two
+        // to render only that set. Mode A renders every page; the
+        // augmented set is `None`.
+        let augmented_render_set = self.compute_augmented_render_set(&head.index);
+
+        // Skip Pass-2 on files that failed Pass 1 — Pass 2 does
+        // strictly more work, so it can only produce duplicate errors.
+        let skip: std::collections::HashSet<std::path::PathBuf> = head
+            .pass1_failures
+            .iter()
+            .map(|f| f.input.clone())
+            .collect();
+        let (outputs, pass2_failures) = self
+            .pass_two(head.index.clone(), &skip, augmented_render_set.as_ref())
+            .await;
+        let run_post_render = self.format.identifier.is_html_based();
+        self.run_tail(head, outputs, pass2_failures, run_post_render)
+            .await
+    }
+
+    /// The project-level diagnostics a render reports once, before Pass 1:
+    /// an empty render set, unmatched `project.render` patterns, nested
+    /// projects and missing project `css:` files. Shared by
+    /// [`Self::run_head`] and the dry run.
+    fn initial_diagnostics(&self) -> Vec<DiagnosticMessage> {
         let mut initial_diagnostics = self.empty_render_set_diagnostic();
         // `project.render` patterns that contributed nothing
         // (bd-mt7a6uc4 D7). Computed here rather than inside
@@ -1511,8 +2334,16 @@ impl<'a, R: Pass2Renderer> ProjectPipeline<'a, R> {
             ),
         );
 
-        let (profiles, pass1_failures) = self.pass_one().await;
+        initial_diagnostics
+    }
 
+    /// Tally lifted vs. fell-through engine resolution over the profiles
+    /// Pass 1 just returned, and build the decision-5 warning when it is
+    /// due. Shared by [`Self::run_head`] and the dry run.
+    fn engine_resolution_diagnostic(
+        &self,
+        profiles: &[crate::document_profile::DocumentProfile],
+    ) -> Option<DiagnosticMessage> {
         // Plan 6 Phase 5: tally lifted vs. fell-through ONCE here, from the
         // profiles pass_one just returned — regardless of cache hit/miss (a
         // cached profile carries `engine_resolution` too). The SAME tally
@@ -1542,14 +2373,126 @@ impl<'a, R: Pass2Renderer> ProjectPipeline<'a, R> {
             .registry
             .engines_needing_load(&self.project.tabled_engines);
         if pass1_engine_resolution_should_warn(fell_through, &engines_needing_load) {
-            initial_diagnostics.push(pass1_engine_resolution_warning(
+            return Some(pass1_engine_resolution_warning(
                 &engines_needing_load,
                 fell_through,
                 profiles.len(),
             ));
         }
+        None
+    }
 
-        let index = Arc::new(ProjectIndex::new(profiles));
+    /// The dry run ([`Self::with_dry_run`]): the head of a render —
+    /// initial diagnostics, a live Pass 1 that keeps every file's
+    /// diagnostics, the engine warning and `pre_render` — then a summary
+    /// with a [`DryRunReport`] instead of Pass 2.
+    ///
+    /// Unlike [`Self::run_head`], a `pre_render` failure (a book's broken
+    /// chapter list: Q-5-34/35/36) does not abort: it is reported as a
+    /// project diagnostic next to the per-file results, so one run shows
+    /// every problem it found.
+    async fn run_dry(&mut self) -> Result<ProjectRenderSummary<R::Output>> {
+        let mut project_diagnostics = self.initial_diagnostics();
+
+        let pass1 = self
+            .pass_one_with(Pass1Options {
+                fail_fast: self.fail_fast,
+                dry_run: true,
+            })
+            .await;
+        project_diagnostics.extend(self.engine_resolution_diagnostic(&pass1.profiles));
+        let files_checked = pass1.profiles.len() + pass1.failures.len();
+        let index = Arc::new(self.build_index(pass1.profiles));
+        let stopped_early = self.fail_fast && !pass1.failures.is_empty();
+
+        if !stopped_early
+            && let Err(e) = self
+                .project_type
+                .pre_render(self.project, &index, self.runtime.as_ref())
+                .await
+        {
+            match e {
+                QuartoError::Parse(pe) => project_diagnostics.extend(pe.diagnostics),
+                other => project_diagnostics.push(
+                    DiagnosticMessageBuilder::error("Project pre-render failed")
+                        .problem(format!("pre_render failed: {other}"))
+                        .build(),
+                ),
+            }
+        }
+
+        let would_render = if stopped_early {
+            Vec::new()
+        } else {
+            self.dry_run_would_render(&index, &pass1.failures)
+        };
+        project_diagnostics.extend(self.drain_registry_diagnostics());
+
+        Ok(ProjectRenderSummary {
+            outputs: Vec::new(),
+            pass2_failures: Vec::new(),
+            project_diagnostics,
+            stopped_early,
+            pass1_diagnostics: pass1.diagnostics,
+            dry_run: Some(DryRunReport {
+                files_checked,
+                files_failed: pass1.failures.len(),
+                would_render,
+            }),
+            pass1_failures: pass1.failures,
+        })
+    }
+
+    /// The files a real render would render after this Pass 1 and
+    /// `pre_render` (which may restrict `project.files`, as a book does),
+    /// each with the format it resolves to. Files that failed Pass 1 are
+    /// listed with `failed: true`.
+    fn dry_run_would_render(
+        &self,
+        index: &Arc<ProjectIndex>,
+        failures: &[FileFailure],
+    ) -> Vec<DryRunFile> {
+        let render_set = self.compute_augmented_render_set(index);
+        let failed: std::collections::HashSet<&std::path::Path> =
+            failures.iter().map(|f| f.input.as_path()).collect();
+        let request = crate::format_resolution::resolve_render_scope(
+            self.project,
+            &self.mode,
+            self.runtime.as_ref(),
+        );
+        let format_override = self.renderer.format_override();
+        self.project
+            .files
+            .iter()
+            .filter(|d| render_set.as_ref().is_none_or(|set| set.contains(&d.input)))
+            .map(|d| {
+                let resolution = crate::format_resolution::resolve_document_format(
+                    self.project,
+                    &d.input,
+                    None,
+                    &request,
+                    format_override,
+                    self.runtime.as_ref(),
+                );
+                DryRunFile {
+                    input: d.input.clone(),
+                    format: resolution.key_or(&self.format_str).to_string(),
+                    failed: failed.contains(d.input.as_path()),
+                }
+            })
+            .collect()
+    }
+
+    /// The part of a project render that happens once, before any Pass 2:
+    /// the initial diagnostics, Pass 1, the engine warning, the fail-fast
+    /// barrier, `pre_render` and the book's chapter seeds.
+    async fn run_head(&mut self) -> Result<RunHead<R::Output>> {
+        let mut initial_diagnostics = self.initial_diagnostics();
+
+        let (profiles, pass1_failures) = self.pass_one().await;
+        initial_diagnostics.extend(self.engine_resolution_diagnostic(&profiles));
+
+        let index = Arc::new(self.build_index(profiles));
 
         // Fail-fast barrier: if Pass-1 surfaced any error, stop before
         // running the `pre_render` hook, Pass-2, `post_render`, resource
@@ -1561,13 +2504,15 @@ impl<'a, R: Pass2Renderer> ProjectPipeline<'a, R> {
             // diagnostic the render had already produced (bd-exhbc6h8).
             let mut project_diagnostics = initial_diagnostics;
             project_diagnostics.extend(self.drain_registry_diagnostics());
-            return Ok(ProjectRenderSummary {
+            return Ok(RunHead::Stopped(ProjectRenderSummary {
                 outputs: Vec::new(),
                 pass1_failures,
                 pass2_failures: Vec::new(),
                 project_diagnostics,
                 stopped_early: true,
-            });
+                pass1_diagnostics: Vec::new(),
+                dry_run: None,
+            }));
         }
 
         // Map hook errors through so the caller sees exactly which
@@ -1591,20 +2536,28 @@ impl<'a, R: Pass2Renderer> ProjectPipeline<'a, R> {
             self.renderer.install_book_chapter_seeds(seeds);
         }
 
-        // Phase 8.2: in Mode B, build the dependency graph from
-        // the freshly-loaded profiles, augment the user-named
-        // targets with always-render dependents, and tell pass_two
-        // to render only that set. Mode A renders every page; the
-        // augmented set is `None`.
-        let augmented_render_set = self.compute_augmented_render_set(&index);
+        Ok(RunHead::Continue(RunHeadState {
+            initial_diagnostics,
+            index,
+            pass1_failures,
+        }))
+    }
 
-        // Skip Pass-2 on files that failed Pass 1 — Pass 2 does
-        // strictly more work, so it can only produce duplicate errors.
-        let skip: std::collections::HashSet<std::path::PathBuf> =
-            pass1_failures.iter().map(|f| f.input.clone()).collect();
-        let (outputs, pass2_failures) = self
-            .pass_two(index.clone(), &skip, augmented_render_set.as_ref())
-            .await;
+    /// The part that happens once, after every Pass 2: `post_render` (when
+    /// `run_post_render`), the resource copy, the render manifest,
+    /// `post_resources`, the registry drain and the summary.
+    async fn run_tail(
+        &mut self,
+        head: RunHeadState,
+        outputs: Vec<R::Output>,
+        pass2_failures: Vec<FileFailure>,
+        run_post_render: bool,
+    ) -> Result<ProjectRenderSummary<R::Output>> {
+        let RunHeadState {
+            initial_diagnostics,
+            index,
+            pass1_failures,
+        } = head;
 
         // Phase 9 sub-phase 9.2: extract on-disk paths from the
         // per-doc outputs (`None` for in-memory WASM renders) and
@@ -1628,7 +2581,7 @@ impl<'a, R: Pass2Renderer> ProjectPipeline<'a, R> {
         // diagnostic. Matches Q1's own `websiteProjectType.postRender`,
         // which filters `outputFiles` to HTML-only before running this
         // logic.
-        if self.format.identifier.is_html_based() {
+        if run_post_render {
             self.project_type
                 .post_render(
                     self.project,
@@ -1755,6 +2708,8 @@ impl<'a, R: Pass2Renderer> ProjectPipeline<'a, R> {
             pass2_failures,
             project_diagnostics,
             stopped_early,
+            pass1_diagnostics: Vec::new(),
+            dry_run: None,
         })
     }
 
@@ -1878,7 +2833,7 @@ impl<'a, R: Pass2Renderer> ProjectPipeline<'a, R> {
     ) -> crate::pandoc_request::render::PandocRequestOutcome {
         use crate::pandoc_request::render::PandocRequestOutcome;
         let (profiles, _pass1_failures) = self.pass_one().await;
-        let index = Arc::new(ProjectIndex::new(profiles));
+        let index = Arc::new(self.build_index(profiles));
         if let Err(e) = self
             .project_type
             .pre_render(self.project, &index, self.runtime.as_ref())
@@ -1913,6 +2868,16 @@ impl<'a, R: Pass2Renderer> ProjectPipeline<'a, R> {
         Vec<crate::document_profile::DocumentProfile>,
         Vec<FileFailure>,
     ) {
+        let outcome = self
+            .pass_one_with(Pass1Options {
+                fail_fast: self.fail_fast,
+                dry_run: false,
+            })
+            .await;
+        (outcome.profiles, outcome.failures)
+    }
+
+    async fn pass_one_with(&self, opts: Pass1Options) -> Pass1Outcome {
         // bd-3y7ul: route the monotonic clock through SystemRuntime so the
         // WASM build doesn't hit `std::time::Instant::now()` (which panics
         // with "time not implemented on this platform" on
@@ -1924,12 +2889,10 @@ impl<'a, R: Pass2Renderer> ProjectPipeline<'a, R> {
         // per-doc future. Native keeps the sync `pass_one_dispatch` for
         // rayon compatibility.
         #[cfg(not(target_arch = "wasm32"))]
-        let (profiles, failures) =
-            pass_one_dispatch(&self.runtime, self.project, &self.format, self.fail_fast);
+        let outcome = pass_one_dispatch(&self.runtime, self.project, self.pass1_format(), opts);
         #[cfg(target_arch = "wasm32")]
-        let (profiles, failures) =
-            pass_one_dispatch_async(&self.runtime, self.project, &self.format, self.fail_fast)
-                .await;
+        let outcome =
+            pass_one_dispatch_async(&self.runtime, self.project, self.pass1_format(), opts).await;
         // bd-m7x9s Phase 0: feed the `perf.pass1` gauge with cumulative
         // doc count and wall time. `pass1_profile_with_cache`
         // increments the thread-set; here we add the per-`pass_one`
@@ -1937,7 +2900,7 @@ impl<'a, R: Pass2Renderer> ProjectPipeline<'a, R> {
         // intentional — under rayon the dispatch's wall time is what
         // we want, not the sum of per-doc CPU.
         PASS1_DOCS.fetch_add(
-            profiles.len() + failures.len(),
+            outcome.profiles.len() + outcome.failures.len(),
             std::sync::atomic::Ordering::Relaxed,
         );
         PASS1_WALL_NANOS.fetch_add(
@@ -1946,7 +2909,7 @@ impl<'a, R: Pass2Renderer> ProjectPipeline<'a, R> {
                 .saturating_sub(start_nanos),
             std::sync::atomic::Ordering::Relaxed,
         );
-        (profiles, failures)
+        outcome
     }
 
     /// Helper: project-relative source path for cache-key
@@ -2110,6 +3073,37 @@ impl<'a, R: Pass2Renderer> ProjectPipeline<'a, R> {
 // with `self.runtime`/`self.project`/`self.format` substituted for
 // the explicit parameters; behavior is unchanged in Phase 1.
 
+/// How Pass 1 runs: the fail-fast barrier, and whether this is a dry
+/// run (live parse, no profile cache, diagnostics kept).
+#[derive(Debug, Clone, Copy, Default)]
+struct Pass1Options {
+    fail_fast: bool,
+    dry_run: bool,
+}
+
+/// One file's Pass-1 result: its profile, plus (dry run only) the
+/// non-fatal diagnostics the head stages produced for it.
+struct Pass1Doc {
+    profile: crate::document_profile::DocumentProfile,
+    diagnostics: Option<FileDiagnostics>,
+}
+
+/// Everything Pass 1 produced, in `project.files` order.
+#[derive(Default)]
+struct Pass1Outcome {
+    profiles: Vec<crate::document_profile::DocumentProfile>,
+    /// Dry run only; always empty for a full render.
+    diagnostics: Vec<FileDiagnostics>,
+    failures: Vec<FileFailure>,
+}
+
+impl Pass1Outcome {
+    fn push(&mut self, doc: Pass1Doc) {
+        self.profiles.push(doc.profile);
+        self.diagnostics.extend(doc.diagnostics);
+    }
+}
+
 /// Resolve the worker-count knob shared by Pass-1
 /// ([`pass_one_dispatch_parallel`]) and Pass-2
 /// ([`RenderToFileRenderer::render_batch`]).
@@ -2156,16 +3150,13 @@ fn pass_one_dispatch(
     runtime: &Arc<dyn SystemRuntime>,
     project: &ProjectContext,
     format: &Format,
-    fail_fast: bool,
-) -> (
-    Vec<crate::document_profile::DocumentProfile>,
-    Vec<FileFailure>,
-) {
+    opts: Pass1Options,
+) -> Pass1Outcome {
     let workers = worker_count();
     if workers == 1 || project.files.len() <= 1 {
-        return pass_one_dispatch_sequential(runtime, project, format, fail_fast);
+        return pass_one_dispatch_sequential(runtime, project, format, opts);
     }
-    pass_one_dispatch_parallel(runtime, project, format, workers, fail_fast)
+    pass_one_dispatch_parallel(runtime, project, format, workers, opts)
 }
 
 /// Sequential fan-out — the pre-Phase-2 behavior. Used:
@@ -2177,27 +3168,31 @@ fn pass_one_dispatch_sequential(
     runtime: &Arc<dyn SystemRuntime>,
     project: &ProjectContext,
     format: &Format,
-    fail_fast: bool,
-) -> (
-    Vec<crate::document_profile::DocumentProfile>,
-    Vec<FileFailure>,
-) {
-    let mut profiles = Vec::with_capacity(project.files.len());
-    let mut failures = Vec::new();
+    opts: Pass1Options,
+) -> Pass1Outcome {
+    let mut outcome = Pass1Outcome::default();
     for doc_info in &project.files {
-        match pollster::block_on(pass1_profile_with_cache(runtime, project, format, doc_info)) {
-            Ok(profile) => profiles.push(profile),
+        match pollster::block_on(pass1_profile_with_cache(
+            runtime,
+            project,
+            format,
+            doc_info,
+            opts.dry_run,
+        )) {
+            Ok(doc) => outcome.push(doc),
             Err(e) => {
-                failures.push(file_failure_from_error(doc_info.input.clone(), e));
+                outcome
+                    .failures
+                    .push(file_failure_from_error(doc_info.input.clone(), e));
                 // Fail-fast: stop at the first error in document order.
                 // This path is deterministic (single-threaded).
-                if fail_fast {
+                if opts.fail_fast {
                     break;
                 }
             }
         }
     }
-    (profiles, failures)
+    outcome
 }
 
 /// WASM dispatch — async sequential fan-out, driven by `.await`.
@@ -2213,25 +3208,23 @@ async fn pass_one_dispatch_async(
     runtime: &Arc<dyn SystemRuntime>,
     project: &ProjectContext,
     format: &Format,
-    fail_fast: bool,
-) -> (
-    Vec<crate::document_profile::DocumentProfile>,
-    Vec<FileFailure>,
-) {
-    let mut profiles = Vec::with_capacity(project.files.len());
-    let mut failures = Vec::new();
+    opts: Pass1Options,
+) -> Pass1Outcome {
+    let mut outcome = Pass1Outcome::default();
     for doc_info in &project.files {
-        match pass1_profile_with_cache(runtime, project, format, doc_info).await {
-            Ok(profile) => profiles.push(profile),
+        match pass1_profile_with_cache(runtime, project, format, doc_info, opts.dry_run).await {
+            Ok(doc) => outcome.push(doc),
             Err(e) => {
-                failures.push(file_failure_from_error(doc_info.input.clone(), e));
-                if fail_fast {
+                outcome
+                    .failures
+                    .push(file_failure_from_error(doc_info.input.clone(), e));
+                if opts.fail_fast {
                     break;
                 }
             }
         }
     }
-    (profiles, failures)
+    outcome
 }
 
 /// Native parallel fan-out via rayon.
@@ -2258,15 +3251,12 @@ fn pass_one_dispatch_parallel(
     project: &ProjectContext,
     format: &Format,
     workers: usize,
-    fail_fast: bool,
-) -> (
-    Vec<crate::document_profile::DocumentProfile>,
-    Vec<FileFailure>,
-) {
+    opts: Pass1Options,
+) -> Pass1Outcome {
     use rayon::iter::{IndexedParallelIterator, IntoParallelRefIterator, ParallelIterator};
 
     enum DocOutcome {
-        Profile(crate::document_profile::DocumentProfile),
+        Profile(Pass1Doc),
         Failure(FileFailure),
         /// Fail-fast short-circuit: another worker already errored, so
         /// this document was never parsed. Folded away (no profile, no
@@ -2292,7 +3282,7 @@ fn pass_one_dispatch_parallel(
         // Pool construction failed (extremely rare — typically an
         // OOM or thread-limit signal from the OS). Degrade to the
         // sequential path rather than aborting the render.
-        Err(_) => return pass_one_dispatch_sequential(runtime, project, format, fail_fast),
+        Err(_) => return pass_one_dispatch_sequential(runtime, project, format, opts),
     };
 
     // Fail-fast abort flag. A plain local `AtomicBool` is `Sync`, so
@@ -2316,7 +3306,7 @@ fn pass_one_dispatch_parallel(
             .map(|doc_info| {
                 // Fail-fast: if another worker has already errored,
                 // skip parsing this document entirely.
-                if fail_fast && aborted.load(std::sync::atomic::Ordering::Relaxed) {
+                if opts.fail_fast && aborted.load(std::sync::atomic::Ordering::Relaxed) {
                     return DocOutcome::Skipped;
                 }
                 let input = doc_info.input.clone();
@@ -2329,18 +3319,24 @@ fn pass_one_dispatch_parallel(
                 // requirements; `AssertUnwindSafe` papers over the
                 // strict checker.
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    pollster::block_on(pass1_profile_with_cache(runtime, project, format, doc_info))
+                    pollster::block_on(pass1_profile_with_cache(
+                        runtime,
+                        project,
+                        format,
+                        doc_info,
+                        opts.dry_run,
+                    ))
                 }));
                 match result {
                     Ok(Ok(profile)) => DocOutcome::Profile(profile),
                     Ok(Err(e)) => {
-                        if fail_fast {
+                        if opts.fail_fast {
                             aborted.store(true, std::sync::atomic::Ordering::Relaxed);
                         }
                         DocOutcome::Failure(file_failure_from_error(input, e))
                     }
                     Err(panic_payload) => {
-                        if fail_fast {
+                        if opts.fail_fast {
                             aborted.store(true, std::sync::atomic::Ordering::Relaxed);
                         }
                         let msg = panic_message(&panic_payload);
@@ -2356,18 +3352,17 @@ fn pass_one_dispatch_parallel(
             .collect_into_vec(&mut outcomes);
     });
 
-    let mut profiles = Vec::with_capacity(project.files.len());
-    let mut failures = Vec::new();
+    let mut result = Pass1Outcome::default();
     for outcome in outcomes {
         match outcome {
-            DocOutcome::Profile(p) => profiles.push(p),
-            DocOutcome::Failure(f) => failures.push(f),
+            DocOutcome::Profile(doc) => result.push(doc),
+            DocOutcome::Failure(f) => result.failures.push(f),
             // Fail-fast skip: contributed neither a profile nor a
             // failure. Dropped here.
             DocOutcome::Skipped => {}
         }
     }
-    (profiles, failures)
+    result
 }
 
 /// Extract a printable message from a `catch_unwind` payload —
@@ -2497,7 +3492,8 @@ async fn pass1_profile_with_cache(
     project: &ProjectContext,
     format: &Format,
     doc_info: &DocumentInfo,
-) -> Result<crate::document_profile::DocumentProfile> {
+    dry_run: bool,
+) -> Result<Pass1Doc> {
     pass1_threads_record();
 
     // Read source bytes — used for both the cache key
@@ -2509,6 +3505,35 @@ async fn pass1_profile_with_cache(
             e
         ))
     })?;
+
+    // Dry run (bd-render-dry-run-dyiq7d08): always parse live and never
+    // touch the profile cache. A cached profile carries no diagnostics, so
+    // a cache hit would hide the file's warnings; and a dry run writes
+    // nothing, so the cache is not saved either.
+    if dry_run {
+        let crate::pass1::Pass1Document {
+            profile,
+            diagnostics,
+            source_context,
+            ..
+        } = crate::pass1::profile_document(
+            runtime.clone(),
+            project,
+            format,
+            doc_info,
+            &source_bytes,
+        )
+        .await?;
+        let diagnostics = (!diagnostics.is_empty()).then(|| FileDiagnostics {
+            input: doc_info.input.clone(),
+            diagnostics,
+            source_context,
+        });
+        return Ok(Pass1Doc {
+            profile,
+            diagnostics,
+        });
+    }
 
     // Compute the project-relative source path the same way
     // DocumentProfileStage does (canonicalize when possible, else
@@ -2567,6 +3592,8 @@ async fn pass1_profile_with_cache(
         })
         .collect();
 
+    let runtime_metadata =
+        crate::project::cache_key::canonical_runtime_metadata(runtime.runtime_metadata().as_ref());
     let key_inputs = crate::project::cache_key::Pass1KeyInputs {
         format_id: &format_id,
         source_path: &source_path,
@@ -2577,6 +3604,7 @@ async fn pass1_profile_with_cache(
         extension_contributions: &extension_contributions,
         active_config_profiles: &active_profile_names,
         profile_config_files: &profile_config_files,
+        runtime_metadata: &runtime_metadata,
     };
     let key_bytes = crate::project::cache_key::pass1_key(&key_inputs);
     let key_hex = crate::project::cache_key::hex_encode(&key_bytes);
@@ -2598,55 +3626,28 @@ async fn pass1_profile_with_cache(
     if let Ok(Some(profile)) =
         crate::project::profile_cache::load(runtime.as_ref(), &key_hex, include_resolver).await
     {
-        return Ok(profile);
+        return Ok(Pass1Doc {
+            profile,
+            diagnostics: None,
+        });
     }
 
+    // The non-fatal diagnostics are dropped: Pass 2 reruns these stages and
+    // reports them (a dry run, above, keeps them).
     let profile =
-        pass1_profile_single_file_live(runtime.clone(), project, format, doc_info, &source_bytes)
-            .await?;
+        crate::pass1::profile_document(runtime.clone(), project, format, doc_info, &source_bytes)
+            .await?
+            .profile;
 
     // Best-effort save. A save failure is also non-fatal — the
     // profile is already computed and downstream code can use it for
     // this run; the next run will just retry the cache write.
     let _ = crate::project::profile_cache::save(runtime.as_ref(), &key_hex, &profile).await;
 
-    Ok(profile)
-}
-
-/// Run the head pipeline live (no cache lookup). Used by
-/// [`pass1_profile_with_cache`] when the cache misses.
-async fn pass1_profile_single_file_live(
-    runtime: Arc<dyn SystemRuntime>,
-    project: &ProjectContext,
-    format: &Format,
-    doc_info: &DocumentInfo,
-    source_bytes: &[u8],
-) -> Result<crate::document_profile::DocumentProfile> {
-    use crate::pipeline::{build_head_stages, run_pipeline};
-    use crate::render::{BinaryDependencies, RenderContext};
-
-    let source_name = doc_info.input.to_string_lossy().to_string();
-    let binaries = BinaryDependencies::new();
-    let mut ctx = RenderContext::new(project, doc_info, format, &binaries);
-
-    // Exactly the full pipeline's head, so the Pass-1 profile equals
-    // the one the full render computes (see `build_head_stages`).
-    // Source conversion runs first: a non-QMD input without it would
-    // yield a garbage DocumentProfile / ProjectIndex entry
-    // (plan1c §1067-1086); include expansion precedes the checkpoint so
-    // transitive `{{< include … >}}` content and body links are visible
-    // (bd-xfwx, Phase 8.0d).
-    let stages = build_head_stages();
-
-    let (output, _diagnostics) =
-        run_pipeline(source_bytes, &source_name, &mut ctx, runtime, stages).await?;
-
-    let profile = output.into_at_profile().ok_or_else(|| {
-        QuartoError::other(
-            "Pass 1 did not produce an AtProfile variant — pipeline shape unexpected",
-        )
-    })?;
-    Ok(profile.profile)
+    Ok(Pass1Doc {
+        profile,
+        diagnostics: None,
+    })
 }
 
 #[cfg(test)]
@@ -2659,7 +3660,7 @@ mod tests {
 
     /// Build a non-spawned `TsEngine` with the given `_extension.yml` path
     /// set. `TsEngineHost::new` does not spawn a subprocess, so this is
-    /// safe outside a `deno`-gated test.
+    /// safe outside a `node`-gated test.
     fn make_ts_engine_with_extension_yml(
         name: &str,
         extension_yml_path: PathBuf,
@@ -2807,7 +3808,7 @@ mod tests {
             .expect("a.qmd must be discovered as a project file");
 
         // Run 1: whatever key the CURRENT _extension.yml bytes produce.
-        pass1_profile_with_cache(&runtime, &project, &format, &doc_info)
+        pass1_profile_with_cache(&runtime, &project, &format, &doc_info, false)
             .await
             .expect("pass1 run 1");
 
@@ -2833,7 +3834,7 @@ mod tests {
 
         // Run 2: same project (same registry, same doc) — only the
         // extension's on-disk bytes changed.
-        pass1_profile_with_cache(&runtime, &project, &format, &doc_info)
+        pass1_profile_with_cache(&runtime, &project, &format, &doc_info, false)
             .await
             .expect("pass1 run 2");
 
@@ -3257,6 +4258,10 @@ mod tests {
         fn diagnostics_mut(&mut self) -> &mut [DiagnosticMessage] {
             &mut self.diagnostics
         }
+
+        fn diagnostic_scope(&mut self) -> Option<OutputDiagnosticScope<'_>> {
+            None
+        }
     }
 
     fn failure(diagnostics: Vec<DiagnosticMessage>) -> FileFailure {
@@ -3378,6 +4383,8 @@ mod tests {
             // 1 warning from a successful render
             outputs: vec![output_with(vec![DiagnosticMessage::warning("ow")])],
             stopped_early: false,
+            pass1_diagnostics: Vec::new(),
+            dry_run: None,
         };
         let counts = summary.diagnostic_counts();
         assert_eq!(counts.errors, 3);
@@ -3398,6 +4405,8 @@ mod tests {
             project_diagnostics: vec![DiagnosticMessage::warning("pw")],
             outputs: vec![output_with(vec![DiagnosticMessage::warning("ow")])],
             stopped_early: false,
+            pass1_diagnostics: Vec::new(),
+            dry_run: None,
         };
         summary.promote_warnings_to_errors();
 
@@ -3416,6 +4425,67 @@ mod tests {
                 .chain(&summary.project_diagnostics)
                 .chain(summary.outputs.iter().flat_map(|o| o.diagnostics()))
                 .all(|d| d.kind == DiagnosticKind::Error)
+        );
+    }
+
+    fn file_diagnostics(diagnostics: Vec<DiagnosticMessage>) -> FileDiagnostics {
+        FileDiagnostics {
+            input: PathBuf::from("doc.qmd"),
+            diagnostics,
+            source_context: quarto_source_map::SourceContext::new(),
+        }
+    }
+
+    /// Dry-run Pass-1 warnings (bd-render-dry-run-dyiq7d08) are a fifth
+    /// diagnostic source: counted by kind, Info / Note ignored.
+    #[test]
+    fn diagnostic_counts_include_dry_run_pass1_diagnostics() {
+        let summary: ProjectRenderSummary<StubOutput> = ProjectRenderSummary {
+            pass1_diagnostics: vec![
+                file_diagnostics(vec![
+                    DiagnosticMessage::warning("w1"),
+                    DiagnosticMessage::info("i"),
+                ]),
+                file_diagnostics(vec![
+                    DiagnosticMessage::warning("w2"),
+                    DiagnosticMessage::error("e"),
+                ]),
+            ],
+            ..Default::default()
+        };
+        assert_eq!(
+            summary.diagnostic_counts(),
+            DiagnosticCounts {
+                errors: 1,
+                warnings: 2
+            }
+        );
+    }
+
+    /// `--strict` reaches the dry-run Pass-1 warnings through the same
+    /// single promotion seam as every other source.
+    #[test]
+    fn promote_warnings_covers_dry_run_pass1_diagnostics() {
+        let mut summary: ProjectRenderSummary<StubOutput> = ProjectRenderSummary {
+            pass1_diagnostics: vec![file_diagnostics(vec![
+                DiagnosticMessage::warning("w"),
+                DiagnosticMessage::info("i"),
+            ])],
+            ..Default::default()
+        };
+        summary.promote_warnings_to_errors();
+        let kinds: Vec<DiagnosticKind> = summary.pass1_diagnostics[0]
+            .diagnostics
+            .iter()
+            .map(|d| d.kind)
+            .collect();
+        assert_eq!(kinds, vec![DiagnosticKind::Error, DiagnosticKind::Info]);
+        assert_eq!(
+            summary.diagnostic_counts(),
+            DiagnosticCounts {
+                errors: 1,
+                warnings: 0
+            }
         );
     }
 

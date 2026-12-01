@@ -78,6 +78,12 @@ pub struct StageContext {
     /// preserves `StageContext: Send + Sync` (`PathBuf` is both).
     temp_dir: std::sync::OnceLock<PathBuf>,
 
+    /// Owns the directory the lazy path of [`temp_dir`](Self::temp_dir)
+    /// created, so it is removed when this context drops (after the last
+    /// stage ran). Empty for a caller-owned path seeded by
+    /// [`with_temp_dir`](Self::with_temp_dir), which the caller cleans up.
+    owned_temp_dir: std::sync::OnceLock<quarto_system_runtime::TempDir>,
+
     /// Extensions discovered for this document
     pub extensions: Vec<Extension>,
 
@@ -95,6 +101,13 @@ pub struct StageContext {
     /// [`crate::project::environment`]). Empty for single-file renders
     /// (Q1 parity: env files are project-scoped).
     pub project_env: hashlink::LinkedHashMap<String, String>,
+
+    /// The environment Lua filters and shortcodes see through
+    /// `os.getenv`, taken once here — on the thread that builds the
+    /// context, before any script runs — by
+    /// [`crate::project::environment::snapshot_environment`] (GH #939).
+    /// Shared with the per-document `LuaOptions` by `Arc`.
+    pub env_snapshot: Arc<crate::project::environment::EnvSnapshot>,
 
     // === Mutable state ===
     /// Artifact store for dependencies and intermediates
@@ -171,12 +184,23 @@ pub struct StageContext {
     /// rather than inside it.
     pub resource_copies: Vec<crate::render::ResourceCopyIntent>,
 
+    /// Entries `LinkResourceDiscoveryTransform` appended to
+    /// `meta.resources` (bd-twfep08m). Bridged out of the inner
+    /// `RenderContext` by `AstTransformsStage`; read by
+    /// `ResourceReportStage` to attribute the post-filter survivors.
+    pub discovered_resources: Vec<String>,
+
     // === Observation & Control ===
     /// Observer for tracing, progress reporting, and WASM callbacks
     pub observer: Arc<dyn PipelineObserver>,
 
     /// Cancellation token for graceful shutdown (Ctrl+C)
     pub cancellation: Cancellation,
+
+    /// Wall-clock limit for each native child process a stage starts
+    /// (typst, pandoc). `None` is unbounded. Copied from
+    /// `RenderContext::child_deadline` by `run_pipeline`.
+    pub child_deadline: Option<std::time::Duration>,
 
     /// Project-wide index of Pass-1 [`DocumentProfile`]s.
     ///
@@ -234,6 +258,10 @@ pub struct StageContext {
     /// `EngineExecutionStage` after engine resolution.
     pub execution_policy: crate::engine::ExecutionPolicy,
 
+    /// Extra pandoc `--resource-path` entry for materialized capture
+    /// plots; threaded from `RenderContext::capture_materialize_dir`.
+    pub capture_materialize_dir: Option<PathBuf>,
+
     /// Set by `EngineExecutionStage` when the policy excluded this
     /// document although it resolved to a code-executing engine.
     pub execution_skipped: bool,
@@ -287,6 +315,19 @@ pub struct StageContext {
     /// provider was installed.
     pub attribution_data: Option<Arc<crate::attribution::AttributionData>>,
 
+    /// Resolved listings for this page, produced by the
+    /// `listing-resolve` stage before `lmd-execute` and bridged into
+    /// `RenderContext::resolved_listings` by `AstTransformsStage`, so
+    /// the listing render / categories / feed transforms consume the
+    /// same set the metadata bridge published at `meta.listings.<id>`
+    /// (bd-2oqen84t, M2). Empty when the page declares no listing.
+    pub resolved_listings: Vec<crate::project::listing::ResolvedListing>,
+
+    /// Whether `listing-resolve` ran for this page. Bridged to
+    /// `RenderContext::listings_resolved`; see its docs for why the
+    /// `Vec` alone is not enough.
+    pub listings_resolved: bool,
+
     /// Code-block decoration sideband (book-projects P5 bridge):
     /// `CodeBlockGenerateTransform` (Normalization) writes it and
     /// `CodeBlockRenderTransform` (Finalization) reads it — both inside
@@ -330,6 +371,10 @@ pub struct StageContext {
     /// `meta["filters"]`).
     pub defer_citeproc: bool,
 
+    /// Bridged one-way from [`crate::render::RenderContext::suppress_trace_output`]:
+    /// `trace: true` installs no JSON trace writer. `false` by default.
+    pub suppress_trace_output: bool,
+
     /// Input-only host options for [`crate::stage::stages::PandocPrepareStage`],
     /// bridged one way from [`crate::render::RenderContext::prepare_options`].
     /// When set, `run_pipeline` also pre-seeds this context's temp dir with
@@ -344,6 +389,19 @@ pub struct StageContext {
     /// [`crate::stage::stages::UnexecutedCellCountStage`] and restored into
     /// [`crate::render::RenderContext::unexecuted_cells`] by `run_pipeline`.
     pub unexecuted_cells: usize,
+
+    /// One entry per braced executable block, in document order, as
+    /// `PreEngineSugaringStage` saw it before rewriting anything: the author's
+    /// text and the text the engine sees (EXR-5; epic decision 36). The engine
+    /// stage aligns it with its unit scan to recover the author text crossref
+    /// sugaring strips (label and caption lines). Empty when the sugaring stage
+    /// did not run, in which case the scanned text stands in.
+    pub sugared_blocks: Vec<crate::record::SugaredBlock>,
+
+    /// What the record splice decided per unit (EXR-14): staleness for every document unit and
+    /// the record cells nothing matched. `None` until a record has been spliced. EXR-15 reads
+    /// it for the hub status surface.
+    pub record_splice_report: Option<crate::stage::stages::SpliceReport>,
 
     /// This chapter's harvested citation manifest (book-projects P6),
     /// set by [`crate::stage::stages::UserFiltersStage`] from the
@@ -366,6 +424,14 @@ pub struct StageContext {
     /// one-way to [`crate::render::RenderContext::citeproc_filter_in_post`]
     /// by [`crate::pipeline::restore_render_context`].
     pub citeproc_filter_in_post: bool,
+
+    /// bd-3ln6nhld: the keys Typst's native bibliography resolves, set by
+    /// [`crate::stage::stages::UserFiltersStage::post`] on a Typst render
+    /// whose user post filters are forwarded to `main.lua`. The
+    /// unknown-key rewrite then runs in `main.lua` after those filters
+    /// ([`crate::typst_citations::deferred_key_check_filter`]), added by
+    /// `PandocWriteStage`, instead of before them. `None` otherwise.
+    pub deferred_citation_keys: Option<std::collections::HashSet<String>>,
 }
 
 impl StageContext {
@@ -417,6 +483,14 @@ impl StageContext {
             &active_profile_names,
             &mut startup_diagnostics,
         );
+        let env_snapshot = Arc::new(crate::project::environment::snapshot_environment(
+            runtime.env_all().unwrap_or_default(),
+            &project_env,
+            crate::project::project_profile::quarto_profile_env_value(
+                &project.config.active_config_profiles,
+            )
+            .as_deref(),
+        ));
 
         Ok(Self {
             runtime,
@@ -424,9 +498,11 @@ impl StageContext {
             project,
             document,
             temp_dir: std::sync::OnceLock::new(),
+            owned_temp_dir: std::sync::OnceLock::new(),
             extensions,
             variables,
             project_env,
+            env_snapshot,
             artifacts: ArtifactStore::new(),
             includes: PandocIncludes::default(),
             diagnostics: startup_diagnostics,
@@ -435,31 +511,40 @@ impl StageContext {
             crossref_index: None,
             resource_report: crate::project_resources::DocumentResourceReport::new(),
             resource_copies: Vec::new(),
+            discovered_resources: Vec::new(),
             project_index: None,
             engine_resolution: None,
             document_profile: None,
             registry,
             execution_policy: crate::engine::ExecutionPolicy::default(),
+            capture_materialize_dir: None,
             execution_skipped: false,
             claimed_engine_name: None,
             conversion_stash: None,
             resource_resolver: None,
             observer: Arc::new(NoopObserver),
             cancellation: Cancellation::new(),
+            child_deadline: None,
             attribution_provider: None,
             attribution_data: None,
+            resolved_listings: Vec::new(),
+            listings_resolved: false,
             code_block_decorations: std::collections::HashMap::new(),
             format_options: crate::render::FormatOptions::default(),
             user_grammar_provider: None,
             defer_citeproc: false,
+            suppress_trace_output: false,
             prepare_options: None,
             pandoc_request: None,
             unexecuted_cells: 0,
+            sugared_blocks: Vec::new(),
+            record_splice_report: None,
             chapter_seed: None,
             cross_chapter_crossref_registry: None,
             citation_manifest: None,
             suppress_book_bibliography: false,
             citeproc_filter_in_post: false,
+            deferred_citation_keys: None,
         })
     }
 
@@ -489,16 +574,18 @@ impl StageContext {
         if let Some(path) = self.temp_dir.get() {
             return Ok(path.as_path());
         }
-        let path = self
+        let owned = self
             .runtime
             .temp_dir("quarto-pipeline")
-            .map_err(|e| PipelineError::other(format!("Failed to create temp directory: {}", e)))?
-            .into_path();
+            .map_err(|e| PipelineError::other(format!("Failed to create temp directory: {}", e)))?;
+        let path = owned.path().to_path_buf();
         // Each `StageContext` is single-threaded, so the only way the
-        // cell is already set here is a benign race we don't expect;
-        // `set` returning `Err` just means someone else won — use
-        // whatever value ended up stored.
-        let _ = self.temp_dir.set(path);
+        // cells are already set here is a benign race we don't expect.
+        // If we lose it, `owned` drops here and removes its own
+        // (unused) directory; the winner's path is what we return.
+        if self.temp_dir.set(path).is_ok() {
+            let _ = self.owned_temp_dir.set(owned);
+        }
         Ok(self
             .temp_dir
             .get()
@@ -522,6 +609,15 @@ impl StageContext {
     /// operations to enable graceful cancellation.
     pub fn is_cancelled(&self) -> bool {
         self.cancellation.is_cancelled()
+    }
+
+    /// Limits for a native child process started by a stage.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn child_limits(&self) -> crate::child_runner::ChildLimits {
+        crate::child_runner::ChildLimits {
+            deadline: self.child_deadline,
+            cancellation: Some(self.cancellation.clone()),
+        }
     }
 
     /// Add a diagnostic to the context.
@@ -598,7 +694,7 @@ mod tests {
     impl MockRuntime {
         fn new() -> Self {
             Self {
-                temp_path: PathBuf::from("/tmp/mock"),
+                temp_path: PathBuf::from("/nonexistent/q2-mock-temp-dir"),
                 temp_dir_calls: std::sync::atomic::AtomicUsize::new(0),
             }
         }

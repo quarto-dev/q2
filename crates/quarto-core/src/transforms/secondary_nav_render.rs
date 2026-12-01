@@ -115,8 +115,15 @@ impl AstTransform for SecondaryNavRenderTransform {
         let toggle_label = LanguageTerms::from_meta(&ast.meta)
             .and_then(|terms| terms.get("toggle-sidebar").map(str::to_string))
             .unwrap_or_else(|| DEFAULT_TOGGLE_LABEL.to_string());
+        let landmarks = crate::language::landmark_labels(&ast.meta);
 
         let show_breadcrumbs = resolve_website_bool(&ast.meta, "bread-crumbs", true);
+
+        // Search button when the sidebar carries the search box
+        // (bd-6cme); `quarto-search.js` defines `window.quartoOpenSearch`.
+        let search_label =
+            crate::project::search::ui::sidebar_search_kind(&ast.meta, sidebar.search)
+                .map(|_| crate::project::search::ui::search_label(&ast.meta));
 
         let html = if show_breadcrumbs {
             let page_source = page_relative_source(ctx);
@@ -142,10 +149,12 @@ impl AstTransform for SecondaryNavRenderTransform {
             }
             // No extra classes, and no trail-length gate — see the
             // comparison table in the module docs.
-            let breadcrumbs = breadcrumbs_to_html(&crumbs, &[]);
+            let breadcrumbs = breadcrumbs_to_html(&crumbs, &[], &landmarks.breadcrumbs);
             secondary_nav_to_html(
                 SecondaryNavContent::Breadcrumbs(&breadcrumbs),
                 &toggle_label,
+                search_label.as_deref(),
+                &landmarks.toolbar,
             )
         } else {
             // Q1 collapses the page title into the bar instead, and
@@ -154,8 +163,12 @@ impl AstTransform for SecondaryNavRenderTransform {
             let Some(title) = ast.meta.get("title") else {
                 return Ok(());
             };
-            let html =
-                secondary_nav_to_html(SecondaryNavContent::CollapsedTitle(title), &toggle_label);
+            let html = secondary_nav_to_html(
+                SecondaryNavContent::CollapsedTitle(title),
+                &toggle_label,
+                search_label.as_deref(),
+                &landmarks.toolbar,
+            );
             ast.meta.insert_path(
                 &["rendered", "navigation", "secondary-nav-collapsed-title"],
                 ConfigValue::new_bool(true, SourceInfo::generated(By::programmatic_config())),

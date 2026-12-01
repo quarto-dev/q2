@@ -13,7 +13,6 @@
 //!    exercises the `build_hub_config` → `HubConfig::disk_write_policy`
 //!    plumbing for real, not just the JSON.
 
-use std::net::TcpListener as StdTcpListener;
 use std::str::FromStr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -24,13 +23,6 @@ use quarto_preview::{PreviewConfig, run_with_on_ready};
 use tokio::sync::oneshot;
 
 const INITIAL_QMD: &str = "---\ntitle: Config endpoint test\n---\n\nHello.\n";
-
-fn pick_free_port() -> u16 {
-    let listener = StdTcpListener::bind("127.0.0.1:0").expect("probe bind");
-    let port = listener.local_addr().expect("local_addr").port();
-    drop(listener);
-    port
-}
 
 async fn boot_server_for_test(
     allow_edit: bool,
@@ -45,16 +37,18 @@ async fn boot_server_for_test(
     std::fs::write(project.path().join("index.qmd"), INITIAL_QMD).unwrap();
     let data = tempfile::TempDir::with_prefix("q2-preview-config-endpoint-data-").unwrap();
 
-    let port = pick_free_port();
     let config = PreviewConfig {
+        render: Default::default(),
+        upstream: None,
         host: "127.0.0.1".to_string(),
-        port,
+        port: 0,
         project_root: Some(project.path().to_path_buf()),
         single_file: None,
         data_dir: data.path().to_path_buf(),
         spa_dir_override: None,
         engine_registry: None,
         engine_policy: Default::default(),
+        record_sources: quarto_core::record::RecordSources::preview_default(),
         resource_html_files: Vec::new(),
         cache_dir: None,
         allow_edit,
@@ -77,6 +71,8 @@ async fn boot_server_for_test(
         .await
         .expect("server reached on_ready within 10s")
         .expect("on_ready callback fired");
+    // `on_ready` fires with the listener bound.
+    let port = ctx.local_addr().expect("the server is bound").port();
     (port, ctx, handle, project, data)
 }
 
@@ -186,16 +182,18 @@ async fn config_reports_editor_boot_when_stashed() {
     std::fs::write(project.path().join("index.qmd"), INITIAL_QMD).unwrap();
     let data = tempfile::TempDir::with_prefix("q2-preview-config-editor-boot-data-").unwrap();
 
-    let port = pick_free_port();
     let config = PreviewConfig {
+        render: Default::default(),
+        upstream: None,
         host: "127.0.0.1".to_string(),
-        port,
+        port: 0,
         project_root: Some(project.path().to_path_buf()),
         single_file: None,
         data_dir: data.path().to_path_buf(),
         spa_dir_override: None,
         engine_registry: None,
         engine_policy: Default::default(),
+        record_sources: quarto_core::record::RecordSources::preview_default(),
         resource_html_files: Vec::new(),
         cache_dir: None,
         allow_edit: false,
@@ -203,7 +201,7 @@ async fn config_reports_editor_boot_when_stashed() {
         ui: quarto_preview::PreviewUi::Editor,
     };
 
-    let (ready_tx, ready_rx) = oneshot::channel::<String>();
+    let (ready_tx, ready_rx) = oneshot::channel::<(String, u16)>();
     let mut ready_tx = Some(ready_tx);
     let handle = tokio::spawn(async move {
         run_with_on_ready(config, move |ctx| {
@@ -216,13 +214,15 @@ async fn config_reports_editor_boot_when_stashed() {
                 name: "fixture-project".to_string(),
             });
             if let Some(tx) = ready_tx.take() {
-                let _ = tx.send(doc_id);
+                // `on_ready` fires with the listener bound.
+                let port = ctx.local_addr().expect("the server is bound").port();
+                let _ = tx.send((doc_id, port));
             }
         })
         .await
     });
 
-    let doc_id = tokio::time::timeout(Duration::from_secs(10), ready_rx)
+    let (doc_id, port) = tokio::time::timeout(Duration::from_secs(10), ready_rx)
         .await
         .expect("server reached on_ready within 10s")
         .expect("on_ready callback fired");
@@ -367,38 +367,41 @@ async fn config_omits_assets_under_spa_dir_override() {
     )
     .unwrap();
 
-    let port = pick_free_port();
     let config = PreviewConfig {
+        render: Default::default(),
+        upstream: None,
         host: "127.0.0.1".to_string(),
-        port,
+        port: 0,
         project_root: Some(project.path().to_path_buf()),
         single_file: None,
         data_dir: data.path().to_path_buf(),
         spa_dir_override: Some(spa.path().to_path_buf()),
         engine_registry: None,
         engine_policy: Default::default(),
+        record_sources: quarto_core::record::RecordSources::preview_default(),
         resource_html_files: Vec::new(),
         cache_dir: None,
         allow_edit: false,
         share: false,
         ui: Default::default(),
     };
+    let (ready_tx, ready_rx) = oneshot::channel::<u16>();
+    let mut ready_tx = Some(ready_tx);
     let handle = tokio::spawn(async move {
-        let _ = quarto_preview::run(config).await;
+        run_with_on_ready(config, move |ctx| {
+            if let Some(tx) = ready_tx.take() {
+                // `on_ready` fires with the listener bound.
+                let _ = tx.send(ctx.local_addr().expect("the server is bound").port());
+            }
+        })
+        .await
     });
+    let port = tokio::time::timeout(Duration::from_secs(10), ready_rx)
+        .await
+        .expect("server reached on_ready within 10s")
+        .expect("on_ready callback fired");
 
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
-    let body = loop {
-        match reqwest::get(format!("http://127.0.0.1:{port}/api/preview/config")).await {
-            Ok(resp) if resp.status().is_success() => {
-                break resp.json::<serde_json::Value>().await.expect("config json");
-            }
-            _ if std::time::Instant::now() < deadline => {
-                tokio::time::sleep(Duration::from_millis(50)).await;
-            }
-            other => panic!("server didn't come up on port {port}: {other:?}"),
-        }
-    };
+    let body = fetch_config(port).await;
 
     assert!(
         body.get("assets").is_none(),

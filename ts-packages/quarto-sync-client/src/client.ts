@@ -9,15 +9,14 @@
 import { Repo, DocHandle, updateText, splice, generateAutomergeUrl, parseAutomergeUrl } from '@automerge/automerge-repo';
 import type {
   DocumentId,
-  Patch,
   StorageId,
   DocHandleChangePayload,
 } from '@automerge/automerge-repo';
 import {
   from as automergeFrom,
   save as automergeSerialize,
-  getChanges as automergeGetChanges,
-  decodeChange as automergeDecodeChange,
+  getChangesMetaSince as automergeGetChangesMetaSince,
+  getHeads as automergeGetHeads,
   getActorId as automergeGetActorId,
   getBackend as automergeGetBackend,
 } from '@automerge/automerge';
@@ -34,6 +33,7 @@ import type {
   FileEntry,
   ActorIdentity,
   CaptureRef,
+  ProjectSetDocument,
 } from '@quarto/quarto-automerge-schema';
 import {
   CURRENT_SCHEMA_VERSION,
@@ -59,6 +59,7 @@ import type {
   DisconnectOptions,
   DisconnectReport,
   FindDocRetryOptions,
+  RecoveryBackoffOptions,
   SyncClientAuthOptions,
 } from './types.js';
 import { computeSHA256 } from './hash.js';
@@ -70,7 +71,7 @@ import {
   recordLocalChange,
   recordLocalDelivery,
   recordConnectionEvent,
-  getDocSyncActivity,
+  getDocSyncActivityWithPersisted,
 } from './sync-activity.js';
 
 /**
@@ -90,6 +91,12 @@ export class PeerUnavailableError extends Error {
 }
 
 /**
+ * Peer-wait budget used when a caller sets `requireOnline` without a
+ * `peerTimeoutMs` of its own.
+ */
+const DEFAULT_REQUIRE_ONLINE_TIMEOUT_MS = 15_000;
+
+/**
  * Normalize a document id from the index into the `automerge:<id>`
  * URL form that `repo.find()` requires (bd-4uvv). `String(...)`
  * coerces first because automerge's read proxy can return
@@ -99,6 +106,20 @@ export class PeerUnavailableError extends Error {
 function normalizeDocId(docId: string): string {
   const docIdStr = String(docId);
   return docIdStr.startsWith('automerge:') ? docIdStr : `automerge:${docIdStr}`;
+}
+
+/**
+ * Copy a binary document into the primitive-string shape exposed by this
+ * client. Rust-authored Automerge scalar strings surface as ImmutableString
+ * objects, while TypeScript-authored values are already primitive strings.
+ * String(...) accepts both without changing their contents.
+ */
+function normalizeBinaryDocument(doc: BinaryDocumentContent): BinaryDocumentContent {
+  return {
+    content: doc.content,
+    mimeType: String(doc.mimeType),
+    hash: String(doc.hash),
+  };
 }
 
 /**
@@ -205,6 +226,25 @@ function wrapAdapter(adapter: NetworkAdapter): NetworkAdapter {
 type FileDocument = TextDocumentContent | BinaryDocumentContent;
 
 /**
+ * The identities map of an index document snapshot ({} when absent —
+ * V1 documents predate it). Returns a shallow copy so callers can't
+ * mutate the live doc. Module-level and exported (quarto-hub-mcp
+ * CAP-2): the MCP server reads these out of `getIndexHandle().doc()`.
+ */
+export function getIdentitiesFromIndex(doc: IndexDocument): Record<string, ActorIdentity> {
+  return doc.identities ? { ...doc.identities } : {};
+}
+
+/**
+ * The engine-capture sidecar of an index document snapshot ({} when
+ * absent — V1 documents predate it). Shallow copy, same rationale as
+ * {@link getIdentitiesFromIndex}.
+ */
+export function getCapturesFromIndex(doc: IndexDocument): Record<string, CaptureRef> {
+  return doc.captures ? { ...doc.captures } : {};
+}
+
+/**
  * Order-insensitive equality of two automerge head sets (URL-encoded
  * change hashes). Equality with a peer's last-confirmed heads is the
  * sync protocol's convergence steady state — the delivery signal the
@@ -238,6 +278,14 @@ interface SyncClientState {
   rawWsAdapter: NetworkAdapter | null;
   indexHandle: DocHandle<IndexDocument> | null;
   fileHandles: Map<string, DocHandle<FileDocument>>;
+  /**
+   * Registers a handle with the sync-activity bookkeeping installed by
+   * `trackPeers` (change classification + delivery stamping). Every
+   * handle this client obtains goes through `createDoc` / `findDoc`,
+   * which call it at creation, so listeners are in place before the
+   * first sync exchange. Null while no repo is connected.
+   */
+  watchHandle: ((handle: DocHandle<unknown>) => void) | null;
   /**
    * Dangling index entries (path → doc id as stored in the index):
    * files the index references but whose documents the sync server
@@ -288,6 +336,36 @@ interface SyncClientState {
    * for a file that never recovered. Reset on disconnect.
    */
   unavailableRetryTicks: number;
+  /**
+   * Live 'change' subscription per tracked file document, keyed by
+   * document id (not path, so renameFile needs no re-key and recovery
+   * looks the handler up directly from the colliding message's
+   * documentId). Tracked so a duplicate-seq recovery can detach the old
+   * handle's subscription without waiting for disconnect() — the
+   * unsubscribe closures in state.cleanupFns are unreachable for a
+   * targeted swap. Entries are added by subscribeToFile /
+   * subscribeToFileInternal and removed wherever fileHandles entries are
+   * dropped (the removed-files branch of syncWithFiles, deleteFile,
+   * disconnect()).
+   */
+  fileChangeHandlers: Map<
+    DocumentId,
+    { handle: DocHandle<FileDocument>; handler: (payload: DocHandleChangePayload<FileDocument>) => void }
+  >;
+  /**
+   * Per-document duplicate-seq recovery bookkeeping (bd-0h8crv6u):
+   * attempts so far within the current quiet window and when the last
+   * recovery started. Reset lazily inside the recovery path once a
+   * collision-free gap exceeds the quiet window — deliberately NOT
+   * reset on clean inbound sync messages, which would put a branch on
+   * the every-message hot path and couple the generic wrapper to
+   * recovery bookkeeping for no real gain.
+   */
+  fileRecoveryAttempts: Map<DocumentId, { attempts: number; lastAt: number }>;
+  /** Documents with a recovery currently running (per-document guard). */
+  fileRecoveryInFlight: Set<DocumentId>;
+  /** Resolved recovery backoff policy for the current connection. */
+  recoveryBackoff: Required<RecoveryBackoffOptions>;
 }
 
 /**
@@ -345,6 +423,39 @@ const DEFAULT_FIND_DOC_RETRY: Required<FindDocRetryOptions> = {
 };
 
 /**
+ * Default backoff for the file-document duplicate-seq self-heal
+ * (bd-0h8crv6u): at most 3 recoveries per document, each at least 30 s
+ * after the previous, with the count resetting after a 5-minute
+ * collision-free gap. A legacy client *actively editing* under a shared
+ * stable actor re-wedges the document after every recovery, so without
+ * the cap each colliding message would trigger a full discard + refetch
+ * — and with binary contents stored inline and no automerge compaction
+ * anywhere in the system, refetch cost only grows over a project's
+ * lifetime. Past the cap the circuit breaker routes the file into the
+ * bounded unavailable-files retry poll instead.
+ */
+const DEFAULT_RECOVERY_COOLDOWN_MS = 30_000;
+const DEFAULT_RECOVERY_BACKOFF: Required<RecoveryBackoffOptions> = {
+  maxAttempts: 3,
+  cooldownMs: DEFAULT_RECOVERY_COOLDOWN_MS,
+  quietWindowMs: 10 * DEFAULT_RECOVERY_COOLDOWN_MS,
+};
+
+/** Resolve a partial recovery-backoff config against the defaults. */
+function resolveRecoveryBackoff(
+  options?: RecoveryBackoffOptions,
+): Required<RecoveryBackoffOptions> {
+  const cooldownMs = options?.cooldownMs ?? DEFAULT_RECOVERY_BACKOFF.cooldownMs;
+  return {
+    maxAttempts: options?.maxAttempts ?? DEFAULT_RECOVERY_BACKOFF.maxAttempts,
+    cooldownMs,
+    // The default quiet window is relative to the configured cooldown,
+    // not to the default cooldown.
+    quietWindowMs: options?.quietWindowMs ?? 10 * cooldownMs,
+  };
+}
+
+/**
  * Per-attempt deadline for `repo.find()` inside {@link findDoc}.
  *
  * Without it, `repo.find()` waits out automerge-repo's *own* unavailable-doc
@@ -398,6 +509,7 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
     rawWsAdapter: null,
     indexHandle: null,
     fileHandles: new Map(),
+    watchHandle: null,
     unavailableFiles: new Map(),
     binaryFiles: new Set(),
     cleanupFns: [],
@@ -408,6 +520,10 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
     initialLoadComplete: false,
     unavailableRetryTimer: null,
     unavailableRetryTicks: 0,
+    fileChangeHandlers: new Map(),
+    fileRecoveryAttempts: new Map(),
+    fileRecoveryInFlight: new Set(),
+    recoveryBackoff: DEFAULT_RECOVERY_BACKOFF,
   };
 
   // AST cache: last successful parse per file (for round-tripping)
@@ -475,15 +591,8 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
     }));
   }
 
-  // Helper: get identities from index document
-  function getIdentitiesFromIndex(doc: IndexDocument): Record<string, ActorIdentity> {
-    return doc.identities ? { ...doc.identities } : {};
-  }
-
-  // Helper: get captures sidecar from index document (V2+; absent on V1)
-  function getCapturesFromIndex(doc: IndexDocument): Record<string, CaptureRef> {
-    return doc.captures ? { ...doc.captures } : {};
-  }
+  // Identity/capture getters are the module-level exports above
+  // (quarto-hub-mcp CAP-2 shares them); the closures only diff + fire.
 
   // Track last-seen identities for diffing
   let lastIdentities: Record<string, ActorIdentity> = {};
@@ -533,12 +642,18 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
     }
   }
 
-  // Helper: wait for peer connection. `Infinity` means wait for the
-  // peer event with no deadline at all — no timer is scheduled
-  // (setTimeout would coerce a non-finite delay to 0 and fire
-  // immediately, the exact opposite of the intent).
-  function waitForPeer(repo: Repo, timeoutMs: number = 30000): Promise<void> {
+  // Helper: wait for a peer connection. Resolves at once when a peer is
+  // already connected (a caller-supplied repo may be). `Infinity` means
+  // wait with no deadline at all — no timer is scheduled (setTimeout
+  // would coerce a non-finite delay to 0 and fire immediately, the exact
+  // opposite of the intent).
+  function waitForPeer(repo: Repo, timeoutMs: number): Promise<void> {
     return new Promise((resolve, reject) => {
+      // (`peers` is absent on the repo doubles some tests install.)
+      if (state.connectedPeers.size > 0 || (repo.peers?.length ?? 0) > 0) {
+        resolve();
+        return;
+      }
       let timeoutId: ReturnType<typeof setTimeout> | undefined;
       if (Number.isFinite(timeoutMs)) {
         timeoutId = setTimeout(() => {
@@ -561,8 +676,38 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
     });
   }
 
+  // Helper: the opt-in peer wait. By default nothing waits for a peer
+  // (the hub-client app never asks to). A caller that passes
+  // `peerTimeoutMs` and/or `requireOnline` gets a wait: on timeout,
+  // `requireOnline` tears the connection down and rejects with
+  // PeerUnavailableError; without it the caller carries on, exactly as
+  // if it had not waited. Must run after trackPeers so the first peer
+  // event is counted.
+  async function awaitPeerIfRequested(
+    repo: Repo,
+    serverUrl: string,
+    peerTimeoutMs: number | undefined,
+    requireOnline: boolean | undefined,
+  ): Promise<void> {
+    if (peerTimeoutMs === undefined && requireOnline !== true) return;
+    const timeoutMs = peerTimeoutMs ?? DEFAULT_REQUIRE_ONLINE_TIMEOUT_MS;
+    try {
+      syncLog('Waiting for peer connection...');
+      await waitForPeer(repo, timeoutMs);
+      syncLog('Peer connected');
+    } catch (peerError) {
+      if (requireOnline === true) {
+        // Tear down the adapter's reconnect loop before failing — the
+        // caller asked for online-or-error, not a background retry it
+        // can't observe.
+        await disconnect();
+        throw new PeerUnavailableError(serverUrl, timeoutMs, peerError);
+      }
+      syncLog('No peer within the wait budget; continuing without one');
+    }
+  }
+
   // Helper: start tracking connected peers on a freshly-created repo.
-  // Must run before waitForPeer so the first peer event is counted.
   // Returns a cleanup registered into state.cleanupFns by the caller.
   function trackPeers(repo: Repo): void {
     const onPeer = ({
@@ -610,10 +755,11 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
     //
     // The installed automerge-repo neither emits Repo `document` events
     // nor reports patchInfo.source (hardcoded 'change' — upstream TODO),
-    // so instead: periodically sweep the repo's handle cache to attach
-    // change listeners, and classify a change as remote when any of its
-    // applied automerge changes carries an actor other than the doc's
-    // own local actor. Handle-level listeners die with the repo.
+    // so instead: every handle is registered by `createDoc` / `findDoc`
+    // the moment it is obtained (state.watchHandle), and a change is
+    // classified as remote when any of its applied automerge changes
+    // carries an actor other than the doc's own local actor.
+    // Handle-level listeners die with the repo.
     const onHandleChange = ({
       handle,
       doc,
@@ -630,8 +776,14 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
       if (doc === undefined) return;
       try {
         const localActor = automergeGetActorId(doc);
-        const changes = automergeGetChanges(patchInfo.before, patchInfo.after);
-        if (changes.some(c => automergeDecodeChange(c).actor !== localActor)) {
+        // Metadata only: decoding the full changes (getChanges + decodeChange)
+        // re-encodes and re-parses every op, which for a freshly created or
+        // uploaded multi-MB document doubled tool latency in hub-mcp.
+        const changes = automergeGetChangesMetaSince(
+          patchInfo.after,
+          automergeGetHeads(patchInfo.before),
+        );
+        if (changes.some(c => c.actor !== localActor)) {
           // Text docs (schema TextDocumentContent) carry a `text` field;
           // capture before/after so the UI can render a real diff view.
           const textOf = (d: unknown): string | undefined => {
@@ -650,39 +802,50 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
         // Classification is best-effort display info; never break sync.
       }
     };
-    const watchedHandles = new WeakSet<DocHandle<unknown>>();
-    const watchHandles = () => {
-      for (const handle of Object.values(repo.handles)) {
-        if (!watchedHandles.has(handle)) {
-          watchedHandles.add(handle);
-          handle.on('change', onHandleChange);
-          // Stamp "your change got synced": when a storage-backed peer's
-          // confirmed heads catch up to a doc that has an unacknowledged
-          // local change from this session, record the delivery time.
-          // Same signal the exit drain uses (isDelivered, bd-10deu8h4).
-          handle.on('remote-heads', () => {
-            try {
-              if (!handle.isReady()) return;
-              const docId = String(handle.documentId);
-              const a = getDocSyncActivity(docId);
-              if (!a.lastLocalChangeAt) return;
-              if ((a.lastLocalDeliveredAt ?? 0) >= a.lastLocalChangeAt) return;
-              if (isDelivered(handle)) recordLocalDelivery(docId);
-            } catch {
-              // Display-only bookkeeping; never break sync.
-            }
-          });
-        }
+    // Stamp "your change got synced": when a storage-backed peer's
+    // confirmed heads catch up to a doc that has an unacknowledged local
+    // change, record the delivery time. The local-change timestamp is
+    // read with its persisted value so an edit made offline in a previous
+    // page session (then reloaded, e.g. by the sign-in redirect) is still
+    // seen as pending and its first acknowledgement counts. Same signal
+    // the exit drain uses (isDelivered, bd-10deu8h4).
+    const checkDelivery = (handle: DocHandle<unknown>) => {
+      try {
+        if (!handle.isReady()) return;
+        const docId = String(handle.documentId);
+        const a = getDocSyncActivityWithPersisted(docId);
+        if (!a.lastLocalChangeAt) return;
+        if ((a.lastLocalDeliveredAt ?? 0) >= a.lastLocalChangeAt) return;
+        if (isDelivered(handle)) recordLocalDelivery(docId);
+      } catch {
+        // Display-only bookkeeping; never break sync.
       }
     };
-    watchHandles();
-    const watchTimer = setInterval(watchHandles, 2000);
-    repo.networkSubsystem.on('peer', onPeer);
+    const watchedHandles = new Set<DocHandle<unknown>>();
+    const watchHandle = (handle: DocHandle<unknown>) => {
+      if (watchedHandles.has(handle)) return;
+      watchedHandles.add(handle);
+      handle.on('change', onHandleChange);
+      handle.on('remote-heads', () => checkDelivery(handle));
+      // A handle obtained from the repo's cache may already have been
+      // acknowledged by the hub; evaluate once so that is not missed.
+      checkDelivery(handle);
+    };
+    state.watchHandle = watchHandle;
+    const onPeerWithDeliveryCheck = (ev: Parameters<typeof onPeer>[0]) => {
+      onPeer(ev);
+      // A peer's storageId is only known from here on; re-check every
+      // watched doc so a delivery acknowledged before the listener could
+      // compare against the storage peer gets stamped.
+      for (const handle of watchedHandles) checkDelivery(handle);
+    };
+    repo.networkSubsystem.on('peer', onPeerWithDeliveryCheck);
     repo.networkSubsystem.on('peer-disconnected', onPeerGone);
     repo.networkSubsystem.on('message', onMessage);
     state.cleanupFns.push(() => {
-      clearInterval(watchTimer);
-      repo.networkSubsystem.off('peer', onPeer);
+      state.watchHandle = null;
+      watchedHandles.clear();
+      repo.networkSubsystem.off('peer', onPeerWithDeliveryCheck);
       repo.networkSubsystem.off('peer-disconnected', onPeerGone);
       repo.networkSubsystem.off('message', onMessage);
     });
@@ -718,11 +881,13 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
       const doc = automergeFrom(initialValue ?? {}, { author: state.authorId });
       const handle = state.repo!.import<T>(automergeSerialize(doc), docId ? { docId } : undefined);
       applyAuthorId(handle, state.authorId);
+      state.watchHandle?.(handle as unknown as DocHandle<unknown>);
       return handle;
     }
-    // No author ID (offline mode) - use import without author to respect the provided docId
+    // No author ID - use import without author to respect the provided docId
     const doc = automergeFrom(initialValue ?? {});
     const handle = state.repo!.import<T>(automergeSerialize(doc), docId ? { docId } : undefined);
+    state.watchHandle?.(handle as unknown as DocHandle<unknown>);
     return handle;
   }
 
@@ -731,7 +896,9 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
   // a doc can resolve unavailable when `handle.request()` fires before
   // the peer has finished syncing it. Retry only while a peer is
   // connected — with zero peers, unavailable is the truth (offline)
-  // and hub-client's fast-fail path must be preserved.
+  // and the fast-fail path must be preserved: opening a project whose
+  // index isn't in local storage fails at once rather than after the
+  // whole retry budget.
   async function findDoc<T>(docId: DocumentId): Promise<DocHandle<T>> {
     const { attempts, baseDelayMs } = state.findDocRetry;
     const repo = state.repo!;
@@ -745,6 +912,10 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
         const handle = await repo.find<T>(docId, {
           signal: AbortSignal.timeout(FIND_DOC_ATTEMPT_TIMEOUT_MS),
         });
+        // Watch before waiting on readiness so the change and
+        // remote-heads listeners are in place for the first sync
+        // exchange (the change handler itself skips the not-ready load).
+        state.watchHandle?.(handle as unknown as DocHandle<unknown>);
         await handle.whenReady();
         applyAuthorId(handle, state.authorId);
         return handle;
@@ -805,8 +976,8 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
   // can't affect any other Repo instance.
   // ---------------------------------------------------------------------
 
-  type IndexSynchronizer = Repo['synchronizer'];
-  type IndexReceivedMessage = Parameters<IndexSynchronizer['receiveMessage']>[0];
+  type RepoSynchronizer = Repo['synchronizer'];
+  type ReceivedSyncMessage = Parameters<RepoSynchronizer['receiveMessage']>[0];
 
   // Helper: reconcile file/identity/capture state against the index
   // document's current content. Shared by the live 'change' subscription
@@ -834,13 +1005,18 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
   }
 
   /**
-   * Detect the swallowed duplicate-seq collision (H4) for
-   * `targetDocumentId` and trigger recovery. Returns an uninstall
-   * function; callers push it onto state.cleanupFns so disconnect()
-   * restores the original method.
+   * Detect the swallowed duplicate-seq collision (H4) and trigger
+   * recovery, routing by the colliding message's documentId: this
+   * connection's index document (`targetDocumentId`) goes to
+   * recoverIndexDocument; a tracked file document goes to
+   * recoverFileDocument (bd-0h8crv6u); anything else (e.g. a capture
+   * binary doc, or a file already circuit-broken into the unavailable
+   * set) is left alone, as before. Returns an uninstall function;
+   * callers push it onto state.cleanupFns so disconnect() restores the
+   * original method.
    */
   function installDuplicateSeqRecovery(repo: Repo, targetDocumentId: DocumentId): () => void {
-    const synchronizer = repo.synchronizer as IndexSynchronizer | undefined;
+    const synchronizer = repo.synchronizer as RepoSynchronizer | undefined;
     // Defensive: some test doubles (and conceivably a future
     // automerge-repo version) don't expose a real .synchronizer. This is
     // a best-effort enhancement, not a required invariant for connect()
@@ -849,13 +1025,29 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
       return () => {};
     }
     const original = synchronizer.receiveMessage.bind(synchronizer);
-    const handleCollision = (message: IndexReceivedMessage, err: unknown): void => {
+    const handleCollision = (message: ReceivedSyncMessage, err: unknown): void => {
       if (
-        message.documentId === targetDocumentId &&
-        err instanceof RangeError &&
-        /duplicate seq \d+ found for actor/.test(err.message)
+        !(err instanceof RangeError) ||
+        !/duplicate seq \d+ found for actor/.test(err.message)
       ) {
+        return;
+      }
+      if (message.documentId === targetDocumentId) {
         void recoverIndexDocument(message.documentId);
+        return;
+      }
+      // Resolve the document id to a tracked file by scanning
+      // state.fileHandles — the same comparison recoverIndexDocument
+      // relies on. The scan runs only on this error path and needs no
+      // maintained reverse map (which would have to be kept in sync
+      // across subscribeToFile / subscribeToFileInternal, the
+      // removed-files branch of syncWithFiles, renameFile, deleteFile,
+      // and disconnect()).
+      for (const handle of state.fileHandles.values()) {
+        if (handle.documentId === message.documentId) {
+          void recoverFileDocument(message.documentId);
+          return;
+        }
       }
     };
     // Handle both shapes receiveMessage has had across automerge-repo
@@ -865,7 +1057,7 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
     // directly and re-thrown so the repo's own handling still runs
     // unchanged; a rejecting promise (v2.5.6) is tapped with an
     // additional `.catch` without altering what's returned to the caller.
-    const wrapped = (message: IndexReceivedMessage) => {
+    const wrapped = (message: ReceivedSyncMessage) => {
       try {
         const result: unknown = original(message);
         if (result instanceof Promise) {
@@ -938,6 +1130,144 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
     }
   }
 
+  /**
+   * Recover a permanently-wedged file document (bd-0h8crv6u): the file
+   * counterpart of {@link recoverIndexDocument}. Discards the local
+   * copy (dropping its DocSynchronizer's poisoned per-peer sync state)
+   * and re-fetches from the hub, then resubscribes — which re-fires
+   * `onFileAdded` with the fresh content. Consumers fully replace state
+   * on `onFileAdded` (e.g. `vfsAddFile(path, text)` in preview-runtime),
+   * so this rebuilds the VFS, preview, and editor model from the
+   * recovered document; the Monaco cursor/undo-history disruption on
+   * recovering the open file is accepted UX (the alternative is a
+   * permanently stale file).
+   *
+   * Two safety additions the index-only version did not need:
+   *
+   *  - Per-document backoff. A legacy client *actively editing* under a
+   *    shared stable actor re-wedges the document after every recovery,
+   *    so recoveries are spaced by `cooldownMs` and capped at
+   *    `maxAttempts` per quiet window (`quietWindowMs`). The count
+   *    resets lazily here once a collision-free gap exceeds the window
+   *    (deliberately not on clean inbound messages — that would put a
+   *    branch on the every-message hot path).
+   *  - A circuit breaker. At the cap the local copy is deleted FIRST —
+   *    load-bearing, not hygiene: the retry poll's plain findDoc would
+   *    otherwise return the same wedged handle (the poison lives in the
+   *    local DocSynchronizer's per-peer sync state), so without the
+   *    delete the poll could never heal a circuit-broken file — then
+   *    the file is marked unavailable and routed into the bounded
+   *    unavailable-files retry poll, and no further recoveries are
+   *    scheduled while it is marked.
+   */
+  async function recoverFileDocument(collidedDocumentId: DocumentId): Promise<void> {
+    const repo = state.repo;
+    if (!repo) return;
+
+    // Resolve the document id to its current path (scan on the error
+    // path only; see the routing comment in installDuplicateSeqRecovery).
+    let path: string | null = null;
+    for (const [p, handle] of state.fileHandles) {
+      if (handle.documentId === collidedDocumentId) {
+        path = p;
+        break;
+      }
+    }
+    if (!path) return;
+
+    // A circuit-broken file stays with the retry poll — no further
+    // recoveries while it is marked unavailable.
+    if (state.unavailableFiles.has(path)) return;
+
+    if (state.fileRecoveryInFlight.has(collidedDocumentId)) return;
+
+    const backoff = state.recoveryBackoff;
+    const now = Date.now();
+    const entry = state.fileRecoveryAttempts.get(collidedDocumentId) ?? {
+      attempts: 0,
+      lastAt: 0,
+    };
+    // Quiet-window reset, evaluated lazily on the recovery path only.
+    if (now - entry.lastAt > backoff.quietWindowMs) entry.attempts = 0;
+
+    if (entry.attempts >= backoff.maxAttempts) {
+      // Circuit breaker: delete FIRST (see the doc comment), then mark
+      // and poll. repo.delete() is a no-op for a document the repo no
+      // longer holds, so repeat collisions while marked are safe.
+      console.warn(
+        `[quarto-sync-client] file document ${collidedDocumentId} (${path}) hit the ` +
+          `duplicate-seq recovery cap (${backoff.maxAttempts} attempts); deleting the local ` +
+          `copy and marking the file unavailable for the bounded retry poll`,
+      );
+      state.fileRecoveryAttempts.delete(collidedDocumentId);
+      detachFileChangeHandler(collidedDocumentId);
+      repo.delete(collidedDocumentId);
+      state.fileHandles.delete(path);
+      markFileUnavailable(path, String(collidedDocumentId));
+      startUnavailableRetry();
+      return;
+    }
+
+    // Inside the cooldown after a previous recovery: stay wedged until
+    // the next collision once the cooldown has elapsed.
+    if (entry.attempts > 0 && now - entry.lastAt < backoff.cooldownMs) return;
+
+    entry.attempts += 1;
+    entry.lastAt = now;
+    state.fileRecoveryAttempts.set(collidedDocumentId, entry);
+
+    state.fileRecoveryInFlight.add(collidedDocumentId);
+    try {
+      console.warn(
+        `[quarto-sync-client] file document ${collidedDocumentId} (${path}) hit a duplicate-seq ` +
+          `actor collision (bd-0h8crv6u); discarding the local copy and re-fetching from the hub`,
+      );
+      detachFileChangeHandler(collidedDocumentId);
+      repo.delete(collidedDocumentId);
+
+      let freshHandle: DocHandle<FileDocument>;
+      try {
+        freshHandle = await findDoc<FileDocument>(collidedDocumentId);
+      } catch (err) {
+        console.warn(
+          `[quarto-sync-client] re-fetch of file document ${collidedDocumentId} (${path}) after a ` +
+            `duplicate-seq collision failed; will retry on the next collision`,
+          err,
+        );
+        return;
+      }
+
+      // The connection may have been torn down (or replaced by a new
+      // connect()) while we were awaiting the re-fetch above — same race
+      // findDoc's own retry loop guards against. Applying a stale
+      // recovery's result to unrelated new state would be worse than the
+      // original collision.
+      if (state.repo !== repo) return;
+
+      await subscribeToFile(path, freshHandle);
+
+      console.warn(
+        `[quarto-sync-client] recovered file document ${collidedDocumentId} (${path})`,
+      );
+    } finally {
+      state.fileRecoveryInFlight.delete(collidedDocumentId);
+    }
+  }
+
+  // Helper: detach a file document's tracked 'change' handler from its
+  // handle, if one is registered (bd-0h8crv6u). Used by the recovery
+  // path (the old handle is about to be repo.delete'd), by the removal
+  // paths that drop fileHandles entries, and defensively by the
+  // subscribe helpers so a re-subscribe of the same document id never
+  // leaves two live handlers.
+  function detachFileChangeHandler(documentId: DocumentId): void {
+    const entry = state.fileChangeHandlers.get(documentId);
+    if (entry) {
+      entry.handle.off('change', entry.handler);
+      state.fileChangeHandlers.delete(documentId);
+    }
+  }
+
   // Helper: subscribe to a file document (assumes handle is already ready).
   async function subscribeToFile(path: string, handle: DocHandle<FileDocument>): Promise<void> {
     state.fileHandles.set(path, handle);
@@ -948,10 +1278,11 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
 
       if (docType === 'binary' && isBinaryDocument(doc)) {
         state.binaryFiles.add(path);
+        const normalized = normalizeBinaryDocument(doc);
         callbacks.onFileAdded(path, {
           type: 'binary',
-          data: doc.content,
-          mimeType: doc.mimeType,
+          data: normalized.content,
+          mimeType: normalized.mimeType,
         });
       } else if (docType === 'text' && isTextDocument(doc)) {
         const text = doc.text || '';
@@ -972,7 +1303,7 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
     }
 
     // Subscribe to changes
-    const changeHandler = ({ patches }: { patches: Patch[] }) => {
+    const changeHandler = ({ patches }: DocHandleChangePayload<FileDocument>) => {
       const changedDoc = handle.doc();
       if (!changedDoc) return;
 
@@ -980,7 +1311,8 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
 
       if (docType === 'binary' && isBinaryDocument(changedDoc)) {
         state.binaryFiles.add(path);
-        callbacks.onBinaryChanged(path, changedDoc.content, changedDoc.mimeType);
+        const normalized = normalizeBinaryDocument(changedDoc);
+        callbacks.onBinaryChanged(path, normalized.content, normalized.mimeType);
       } else if (docType === 'text' && isTextDocument(changedDoc)) {
         state.binaryFiles.delete(path);
         const text = changedDoc.text || '';
@@ -989,7 +1321,9 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
       }
     };
 
+    detachFileChangeHandler(handle.documentId);
     handle.on('change', changeHandler);
+    state.fileChangeHandlers.set(handle.documentId, { handle, handler: changeHandler });
     state.cleanupFns.push(() => handle.off('change', changeHandler));
   }
 
@@ -997,7 +1331,7 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
   async function subscribeToFileInternal(path: string, handle: DocHandle<FileDocument>): Promise<void> {
     state.fileHandles.set(path, handle);
 
-    const changeHandler = ({ patches }: { patches: Patch[] }) => {
+    const changeHandler = ({ patches }: DocHandleChangePayload<FileDocument>) => {
       const changedDoc = handle.doc();
       if (!changedDoc) return;
 
@@ -1005,7 +1339,8 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
 
       if (docType === 'binary' && isBinaryDocument(changedDoc)) {
         state.binaryFiles.add(path);
-        callbacks.onBinaryChanged(path, changedDoc.content, changedDoc.mimeType);
+        const normalized = normalizeBinaryDocument(changedDoc);
+        callbacks.onBinaryChanged(path, normalized.content, normalized.mimeType);
       } else if (docType === 'text' && isTextDocument(changedDoc)) {
         state.binaryFiles.delete(path);
         const text = changedDoc.text || '';
@@ -1014,7 +1349,9 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
       }
     };
 
+    detachFileChangeHandler(handle.documentId);
     handle.on('change', changeHandler);
+    state.fileChangeHandlers.set(handle.documentId, { handle, handler: changeHandler });
     state.cleanupFns.push(() => handle.off('change', changeHandler));
   }
 
@@ -1068,9 +1405,8 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
 
   // Bounded "retry unavailable files while a peer is connected" loop. This
   // closes the gap that made the smoke-all preview tests flaky in CI: the app
-  // opens each project offline-first (its per-project connect uses the 1 ms
-  // default peer wait), the websocket connects in the background, most docs
-  // sync — but a doc still in flight when loadFileDocuments' 5 s findDoc cap
+  // opens each project without waiting for a peer (connect never does), the
+  // websocket connects in the background, most docs sync — but a doc still in flight when loadFileDocuments' 5 s findDoc cap
   // fires is marked `unavailable`, and was then NEVER retried, so the render
   // failed permanently with "Path not found". The key insight from the CI
   // diagnostics: the peer is *connected* by then (vfs shows ~all files) — the
@@ -1156,6 +1492,8 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
     // Find removed files
     for (const path of currentPaths) {
       if (!newPaths.has(path)) {
+        const handle = state.fileHandles.get(path);
+        if (handle) detachFileChangeHandler(handle.documentId);
         state.fileHandles.delete(path);
         state.binaryFiles.delete(path);
         astCache.delete(path);
@@ -1181,75 +1519,71 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
   /**
    * Connect to a sync server and load a project.
    *
-   * Supports offline mode: if the peer connection fails or times out,
-   * the function will continue and load documents from local IndexedDB.
+   * By default there is no peer wait and no separate online/offline
+   * mode (the hub-client app relies on this and must never wait): the
+   * repo is built (or supplied) and documents are found through it —
+   * from local storage (IndexedDB by default), or from a peer once one
+   * is connected. An index that stays unavailable is fatal and throws;
+   * a file that stays unavailable is marked as such and retried while
+   * a peer is connected. Whether a peer is currently connected is
+   * reported separately, through `onConnectionChange`.
    *
-   * The sixth parameter accepts either the legacy numeric
-   * `peerTimeoutMs` or a {@link ConnectOptions} bag (bd-jit6pdwq).
-   * Defaults preserve hub-client's behavior exactly: a 1 ms peer
-   * probe, then offline-from-IndexedDB. Callers without an IndexedDB
-   * cache (the q2-preview SPA, which runs against ephemeral hubs)
-   * should pass `{ peerTimeoutMs: Infinity, storage: 'memory' }`:
-   * an indefinite wait never enters offline mode (the SPA arbitrates
-   * server liveness over HTTP `/health` instead — a finite WS budget
-   * can't be made correct under Firefox's per-IP handshake
-   * serialization), and memory storage keeps the IndexedDB open off
-   * the critical path of the WebSocket `join`.
+   * Server-backed callers and tests can opt in to a wait with
+   * `peerTimeoutMs` and/or `requireOnline` (see {@link ConnectOptions}):
+   * `requireOnline` rejects with `PeerUnavailableError` when no peer
+   * arrives in time.
+   *
+   * The sixth parameter is a {@link ConnectOptions} bag. Callers
+   * without an IndexedDB cache (the q2-preview SPA, which runs against
+   * ephemeral hubs) should pass `{ storage: 'memory' }`, which keeps
+   * the IndexedDB open off the critical path of the WebSocket `join`.
    */
-  async function connect(syncServerUrl: string, indexDocId: string, authorId?: string, screenName?: string, color?: string, peerTimeoutMsOrOptions: number | ConnectOptions = 1, auth?: SyncClientAuthOptions): Promise<AnnotatedFileEntry[]> {
-    const options: ConnectOptions =
-      typeof peerTimeoutMsOrOptions === 'number'
-        ? { peerTimeoutMs: peerTimeoutMsOrOptions }
-        : peerTimeoutMsOrOptions;
+  async function connect(syncServerUrl: string, indexDocId: string, authorId?: string, screenName?: string, color?: string, options: ConnectOptions = {}, auth?: SyncClientAuthOptions): Promise<AnnotatedFileEntry[]> {
     if (options.auth && auth) {
       throw new TypeError(
         'connect(): pass auth either positionally or in the options bag, not both',
       );
     }
     const effectiveAuth = options.auth ?? auth;
-    const peerTimeoutMs = options.peerTimeoutMs ?? 1;
 
     // Disconnect from any existing connection
     await disconnect();
 
     recordConnectionEvent('connect', syncServerUrl);
     try {
-      const rawAdapter = await buildWsAdapter(
-        syncServerUrl,
-        effectiveAuth,
-        options.retryIntervalMs,
-      );
-      state.rawWsAdapter = rawAdapter;
-      state.wsAdapter = wrapAdapter(rawAdapter);
-      state.repo = new Repo({
-        network: [state.wsAdapter],
-        storage: buildStorageAdapter(options.storage),
-      });
+      // The repo: the caller's, or one built here from storage and network
+      // adapters. Nothing waits for a peer — the repo syncs whenever its
+      // network is up, and documents are found through it (from storage,
+      // or from a peer once one is there), as automerge-repo works.
+      if (options.repo) {
+        state.repo = options.repo;
+      } else {
+        if (options.network !== 'none') {
+          const rawAdapter =
+            options.networkAdapter ??
+            (await buildWsAdapter(syncServerUrl, effectiveAuth, options.retryIntervalMs));
+          state.rawWsAdapter = rawAdapter;
+          state.wsAdapter = wrapAdapter(rawAdapter);
+        }
+        state.repo = new Repo({
+          network: state.wsAdapter ? [state.wsAdapter] : [],
+          storage: options.storageAdapter ?? buildStorageAdapter(options.storage),
+        });
+      }
       state.authorId = authorId ?? null;
       state.findDocRetry = { ...DEFAULT_FIND_DOC_RETRY, ...options.findDocRetry };
+      state.recoveryBackoff = resolveRecoveryBackoff(options.recoveryBackoff);
       trackPeers(state.repo);
       state.cleanupFns.push(
         installDuplicateSeqRecovery(state.repo, indexDocId as DocumentId),
       );
 
-      // Try to connect to peer, but continue in offline mode if it fails
-      let isOnline = false;
-      try {
-        syncLog('Waiting for peer connection...');
-        await waitForPeer(state.repo, peerTimeoutMs);
-        syncLog('Peer connected - online mode');
-        isOnline = true;
-      } catch (peerError) {
-        if (options.requireOnline) {
-          // Tear down the adapter's reconnect loop before failing —
-          // the caller asked for online-or-error, not a background
-          // retry it can't observe.
-          await disconnect();
-          throw new PeerUnavailableError(syncServerUrl, peerTimeoutMs, peerError);
-        }
-        console.warn('Peer connection failed, continuing in offline mode:', peerError);
-        isOnline = false;
-      }
+      await awaitPeerIfRequested(
+        state.repo,
+        syncServerUrl,
+        options.peerTimeoutMs,
+        options.requireOnline,
+      );
 
       // The index staying unavailable IS fatal — nothing sensible can
       // be done without it — but say so precisely: "index" vs "file"
@@ -1268,11 +1602,7 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
 
       const doc = indexHandle.doc();
       if (!doc) {
-        throw new Error(
-          isOnline
-            ? 'Failed to load index document'
-            : 'Document not found in local storage. Connect online first to sync this project.'
-        );
+        throw new Error('Failed to load index document');
       }
 
       // Migrate schema and sync identity.
@@ -1303,16 +1633,17 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
       attachIndexSubscription(indexHandle, true);
 
       // Subscribe to network events for ongoing connection status.
-      // Initialize from the live peer set, not the waitForPeer outcome:
-      // a peer whose handshake completed after waitForPeer's timeout but
-      // before this subscription would otherwise be missed, leaving the
-      // flag stuck at "offline" while a peer is connected (trackPeers is
-      // subscribed before waitForPeer, so its set has no such gap).
+      // Initialize from the live peer set: connect() doesn't wait for a
+      // peer, so one may or may not have completed its handshake by now.
+      // A peer that connected before this subscription would otherwise be
+      // missed, leaving the flag stuck at "disconnected" while a peer is
+      // connected (trackPeers is subscribed at repo setup, so its set has
+      // no such gap).
       let currentlyOnline = state.connectedPeers.size > 0;
       const onPeerConnect = () => {
         if (!currentlyOnline) {
           currentlyOnline = true;
-          syncLog('Peer connected - switching to online mode');
+          syncLog('Peer connected');
           callbacks.onConnectionChange?.(true);
           // A peer just (re)connected; (re)start the bounded retry of any
           // stranded files. Guarded to after the initial load so it can't
@@ -1325,7 +1656,7 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
       const onPeerDisconnect = () => {
         if (currentlyOnline) {
           currentlyOnline = false;
-          syncLog('Peer disconnected - switching to offline mode');
+          syncLog('Peer disconnected');
           callbacks.onConnectionChange?.(false);
         }
       };
@@ -1441,6 +1772,53 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
   }
 
   /**
+   * Bounded per-write delivery confirmation (ERG-2 — quarto-hub-mcp's
+   * write tools): wait until the named file documents AND the index
+   * document have been delivered to a storage-backed peer (the hub),
+   * returning early on confirmation. Resolves `true` when everything
+   * outstanding is delivered, `false` when the budget expires — the
+   * write is never rolled back either way, so `false` means "not yet
+   * confirmed", not "lost".
+   *
+   * The index handle always participates: delete/rename touch only the
+   * index, and create touches both. Event-driven on `remote-heads` /
+   * `peer`, sharing the exit drain's delivery signal (bd-10deu8h4).
+   */
+  async function awaitDelivery(paths: string[], timeoutMs: number): Promise<boolean> {
+    const handles: Array<DocHandle<unknown>> = [];
+    if (state.indexHandle) {
+      handles.push(state.indexHandle as unknown as DocHandle<unknown>);
+    }
+    for (const path of paths) {
+      const handle = state.fileHandles.get(path);
+      if (!handle) return false; // unknown document — nothing to wait on
+      handles.push(handle as unknown as DocHandle<unknown>);
+    }
+    if (handles.length === 0) return false;
+    if (handles.every(isDelivered)) return true;
+    return await new Promise<boolean>((resolve) => {
+      let done = false;
+      const cleanup = () => {
+        clearTimeout(timer);
+        for (const handle of handles) handle.off('remote-heads', recheck);
+        state.repo?.networkSubsystem.off('peer', recheck);
+      };
+      const finish = (ok: boolean) => {
+        if (done) return;
+        done = true;
+        cleanup();
+        resolve(ok);
+      };
+      const timer = setTimeout(() => finish(false), timeoutMs);
+      const recheck = () => {
+        if (handles.every(isDelivered)) finish(true);
+      };
+      for (const handle of handles) handle.on('remote-heads', recheck);
+      state.repo?.networkSubsystem.on('peer', recheck);
+    });
+  }
+
+  /**
    * Disconnect from the sync server.
    *
    * With `drainMs > 0`, first gives outbound document sync a bounded
@@ -1474,6 +1852,9 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
     state.fileHandles.clear();
     state.unavailableFiles.clear();
     state.binaryFiles.clear();
+    state.fileChangeHandlers.clear();
+    state.fileRecoveryAttempts.clear();
+    state.fileRecoveryInFlight.clear();
     astCache.clear();
 
     if (state.wsAdapter) {
@@ -1489,6 +1870,7 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
     state.connectedPeers = new Set();
     state.peerStorageIds = new Map();
     state.findDocRetry = DEFAULT_FIND_DOC_RETRY;
+    state.recoveryBackoff = DEFAULT_RECOVERY_BACKOFF;
     state.unavailableRetryTicks = 0;
     lastIdentities = {};
     lastCaptures = {};
@@ -1527,7 +1909,8 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
 
     const doc = handle.doc();
     if (!doc || !isBinaryDocument(doc)) return null;
-    return { content: doc.content, mimeType: doc.mimeType };
+    const { content, mimeType } = normalizeBinaryDocument(doc);
+    return { content, mimeType };
   }
 
   /**
@@ -1553,7 +1936,8 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
       const handle = await findDoc<BinaryDocumentContent>(normalized as DocumentId);
       const doc = handle.doc();
       if (!doc || !isBinaryDocument(doc)) return null;
-      return { content: doc.content, mimeType: doc.mimeType };
+      const { content, mimeType } = normalizeBinaryDocument(doc);
+      return { content, mimeType };
     } catch {
       return null;
     }
@@ -1694,7 +2078,11 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
       const existingHandle = state.fileHandles.get(path);
       if (existingHandle) {
         const existingDoc = existingHandle.doc();
-        if (existingDoc && isBinaryDocument(existingDoc) && existingDoc.hash === hash) {
+        if (
+          existingDoc &&
+          isBinaryDocument(existingDoc) &&
+          normalizeBinaryDocument(existingDoc).hash === hash
+        ) {
           return { docId: existingDocId, path, deduplicated: true };
         }
       }
@@ -1732,6 +2120,39 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
   }
 
   /**
+   * Replace a binary file's bytes in place (quarto-hub-mcp CAP-5:
+   * `write_file` with `encoding: "base64"` on an existing binary).
+   * Mirrors {@link updateFileContent} for text: the path keeps its
+   * document, so index entries and collaborators' handles are
+   * untouched, and the BinaryDocumentContent invariant (`hash` tracks
+   * `content`) is maintained here rather than by callers reaching into
+   * the doc. Throws when the path is unknown or names a text file —
+   * replacing across the text/binary boundary is a delete+create, which
+   * is the caller's explicit choice to make.
+   */
+  async function updateBinaryFileContent(
+    rawPath: string,
+    content: Uint8Array,
+    mimeType: string,
+  ): Promise<void> {
+    const path = normalizeProjectPath(rawPath);
+    const handle = state.fileHandles.get(path);
+    if (!handle) {
+      throw new Error(`No handle found for file: ${path}`);
+    }
+    if (!state.binaryFiles.has(path)) {
+      throw new Error(`File is not binary: ${path}`);
+    }
+    const hash = await computeSHA256(content);
+    handle.change((doc) => {
+      if (!isBinaryDocument(doc)) return;
+      doc.content = content;
+      doc.mimeType = mimeType;
+      doc.hash = hash;
+    });
+  }
+
+  /**
    * Delete a file.
    */
   function deleteFile(rawPath: string): void {
@@ -1745,6 +2166,8 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
       delete doc.files[path];
     });
 
+    const handle = state.fileHandles.get(path);
+    if (handle) detachFileChangeHandler(handle.documentId);
     state.fileHandles.delete(path);
     // Deleting a dangling entry is the self-service repair for
     // bd-vm5e5u10 — only the index is edited, no document fetch needed.
@@ -2095,39 +2518,30 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
     await disconnect();
 
     try {
-      const rawAdapter = await buildWsAdapter(
-        options.syncServer,
-        options.auth,
-        options.retryIntervalMs,
-      );
-      state.rawWsAdapter = rawAdapter;
-      state.wsAdapter = wrapAdapter(rawAdapter);
+      const localOnly = options.network === 'none';
+      if (!localOnly) {
+        const rawAdapter = await buildWsAdapter(
+          options.syncServer,
+          options.auth,
+          options.retryIntervalMs,
+        );
+        state.rawWsAdapter = rawAdapter;
+        state.wsAdapter = wrapAdapter(rawAdapter);
+      }
       state.repo = new Repo({
-        network: [state.wsAdapter],
+        network: state.wsAdapter ? [state.wsAdapter] : [],
         storage: buildStorageAdapter(options.storage),
       });
       state.findDocRetry = { ...DEFAULT_FIND_DOC_RETRY, ...options.findDocRetry };
+      state.recoveryBackoff = resolveRecoveryBackoff(options.recoveryBackoff);
       trackPeers(state.repo);
 
-      // Try to connect to peer, but continue in offline mode if it fails.
-      // The timeout defaults to 1 ms so the browser falls back to IDB
-      // quickly; callers that need guaranteed online creation (e.g. test
-      // helpers) should pass options.peerTimeoutMs to wait for the peer.
-      try {
-        syncLog('Waiting for peer connection...');
-        await waitForPeer(state.repo, options.peerTimeoutMs ?? 1);
-        syncLog('Peer connected - online mode');
-      } catch (peerError) {
-        if (options.requireOnline) {
-          await disconnect();
-          throw new PeerUnavailableError(
-            options.syncServer,
-            options.peerTimeoutMs ?? 1,
-            peerError,
-          );
-        }
-        console.warn('Peer connection failed, creating project in offline mode:', peerError);
-      }
+      await awaitPeerIfRequested(
+        state.repo,
+        options.syncServer,
+        options.peerTimeoutMs,
+        options.requireOnline,
+      );
 
       // Phase 1: Generate a document ID and resolve the author ID before
       // creating any documents. This avoids the chicken-and-egg problem
@@ -2223,14 +2637,14 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
       const onPeerConnect = () => {
         if (!currentlyOnline) {
           currentlyOnline = true;
-          syncLog('Peer connected - switching to online mode');
+          syncLog('Peer connected');
           callbacks.onConnectionChange?.(true);
         }
       };
       const onPeerDisconnect = () => {
         if (currentlyOnline) {
           currentlyOnline = false;
-          syncLog('Peer disconnected - switching to offline mode');
+          syncLog('Peer disconnected');
           callbacks.onConnectionChange?.(false);
         }
       };
@@ -2300,6 +2714,7 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
   return {
     connect,
     disconnect,
+    awaitDelivery,
     isFileBinary,
     getFileContent,
     getBinaryFileContent,
@@ -2311,6 +2726,7 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
     createFile,
     createFileIfAbsent,
     createBinaryFile,
+    updateBinaryFileContent,
     deleteFile,
     renameFile,
     createFolder,
@@ -2335,3 +2751,56 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
  * Type for the sync client instance.
  */
 export type SyncClient = ReturnType<typeof createSyncClient>;
+
+// ---------------------------------------------------------------------------
+// Project-set reads (quarto-hub-mcp CAP-3)
+// ---------------------------------------------------------------------------
+
+export interface ReadProjectSetOptions {
+  /** WebSocket URL of the sync server hosting the project-set document. */
+  serverUrl: string;
+  /** The project-set document id (bare or `automerge:`-prefixed). */
+  docId: string;
+  /** Bearer plumbing for hubs that require auth; omitted for open hubs. */
+  auth?: SyncClientAuthOptions;
+  /** Budget in ms for the document to arrive (default 15000). */
+  timeoutMs?: number;
+}
+
+/**
+ * One-shot read of a ProjectSetDocument by doc id. A project-set
+ * document is not a project index, so a full SyncClient cannot open it —
+ * this stands up a temporary repo + adapter, fetches the document, and
+ * tears down. Throws when the document does not arrive within the budget,
+ * is unavailable, or is not a project set (the id usually
+ * names a project index instead — pass project ids to `connect`).
+ */
+export async function readProjectSetDoc(
+  options: ReadProjectSetOptions,
+): Promise<ProjectSetDocument> {
+  const adapter = wrapAdapter(await buildWsAdapter(options.serverUrl, options.auth, undefined));
+  const repo = new Repo({ network: [adapter] });
+  try {
+    // No peer wait: the find itself waits for the network, within the budget.
+    const handle = await repo.find<ProjectSetDocument>(
+      normalizeDocId(options.docId) as DocumentId,
+      { signal: AbortSignal.timeout(options.timeoutMs ?? 15000) },
+    );
+    await handle.whenReady();
+    const doc = handle.doc();
+    if (
+      !doc ||
+      typeof doc !== 'object' ||
+      typeof (doc as { version?: unknown }).version !== 'number' ||
+      typeof (doc as { projects?: unknown }).projects !== 'object' ||
+      (doc as { projects?: unknown }).projects === null
+    ) {
+      throw new Error(
+        `document ${options.docId} is not a project-set document (no version/projects map)`,
+      );
+    }
+    return doc;
+  } finally {
+    (adapter as unknown as { disconnect?: () => void }).disconnect?.();
+  }
+}

@@ -9,17 +9,20 @@
  * appending a bibliography section.
  */
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use biblatex::{Bibliography, ChunksExt, DateValue, EntryType, PermissiveType};
+use quarto_citeproc::output::{Output, QuoteConfig, Tag};
 use quarto_citeproc::{Citation, CitationItem, Processor, Reference};
+use quarto_csl::StyleClass;
 use quarto_csl::parse_csl;
-use quarto_error_reporting::DiagnosticMessage;
+use quarto_error_reporting::{DiagnosticMessage, DiagnosticMessageBuilder};
 use quarto_system_runtime::SystemRuntime;
 use serde::{Deserialize, Serialize};
 
 use crate::pandoc::ast_context::ASTContext;
-use crate::pandoc::{Block, Div, Inline, Pandoc};
+use crate::pandoc::{Block, Div, Inline, Inlines, Pandoc};
 use crate::unified_filter::CiteprocFilterError;
 use quarto_pandoc_types::custom::Slot;
 use quarto_pandoc_types::{ConfigMapEntry, ConfigValue, ConfigValueKind};
@@ -108,7 +111,7 @@ pub struct ChapterCitationManifest {
 pub fn apply_citeproc_filter(
     pandoc: Pandoc,
     context: ASTContext,
-    _target_format: &str,
+    target_format: &str,
     base_dir: &Path,
     runtime: &dyn SystemRuntime,
 ) -> Result<
@@ -131,22 +134,30 @@ pub fn apply_citeproc_filter(
     // Load CSL style
     let style = load_csl_style(&config, base_dir, runtime)?;
 
-    // Create processor
-    let mut processor = Processor::new(style);
-
-    // Add inline references from metadata
-    if !config.references.is_empty() {
-        processor.add_references(config.references.clone());
-    }
-
-    // Load bibliography references from files
-    for bib_path in &config.bibliography {
-        let references = load_bibliography(bib_path, base_dir, runtime)?;
-        processor.add_references(references);
-    }
+    // Create processor. The document `lang` overrides the style's
+    // `default-locale`, as in Pandoc and Quarto 1 (issue #1110).
+    let mut processor = Processor::with_lang(style, config.lang.as_deref());
 
     // Collect all citations from the document
     let citations = collect_citations(&pandoc);
+
+    // Only references the document cites or names in `nocite` reach the
+    // processor, and so the bibliography (issue #1109).
+    let scope = BibliographyScope::of(&pandoc, &citations, &config);
+
+    // Inline references from metadata first, then the bibliography files.
+    let mut loaded: Vec<Reference> = config
+        .references
+        .iter()
+        .filter(|r| scope.includes(&r.id))
+        .cloned()
+        .collect();
+    for bib_path in &config.bibliography {
+        let references = load_bibliography(bib_path, base_dir, runtime, config.lang.as_deref())?;
+        loaded.extend(references.into_iter().filter(|r| scope.includes(&r.id)));
+    }
+    let loaded_ids: Vec<String> = loaded.iter().map(|r| r.id.clone()).collect();
+    processor.add_references(loaded);
 
     // book-projects P6: harvest the cited ids (deduplicated, first-cited
     // order) and their full References before disambiguation mutates the
@@ -172,23 +183,51 @@ pub fn apply_citeproc_filter(
         })
     };
 
-    // Process citations with disambiguation
-    let rendered_citations = processor
-        .process_citations_with_disambiguation(&citations)
+    // A cited key no reference defines renders as `**key?**` (see
+    // `quarto_citeproc`'s `unknown_item_output`) and warns once, at its
+    // first citation, as in Pandoc (issue #1111).
+    let unknown: HashSet<String> = citations
+        .iter()
+        .flat_map(|c| c.items.iter())
+        .filter(|item| processor.get_reference(&item.id).is_none())
+        .map(|item| item.id.clone())
+        .collect();
+    let diagnostics = if unknown.is_empty() {
+        vec![]
+    } else {
+        unknown_key_warnings(&pandoc.blocks, &unknown)
+    };
+
+    // Process citations with disambiguation, keeping the Output AST so
+    // the rendered text keeps its formatting and its per-item structure.
+    let outputs = processor
+        .process_citations_with_disambiguation_to_outputs(&citations)
         .map_err(|e| CiteprocFilterError::ProcessingError(e.to_string()))?;
+    // `link-citations` applies to in-text (author-date, numeric) styles
+    // only, as in Pandoc.
+    let link_citations = config.link_citations && processor.style.class != StyleClass::Note;
+    let quotes = processor.get_quote_config();
+    let rendered = RenderedCitations {
+        content: outputs
+            .into_iter()
+            .map(|output| render_citation(output, link_citations, &quotes))
+            .collect(),
+        keep_cite_nodes: keeps_resolved_cite_nodes(target_format),
+    };
 
-    // Build a map from citation index to rendered output
-    let citation_outputs: Vec<_> = citations.iter().zip(rendered_citations.iter()).collect();
+    // Number the uncited (`nocite`) references after the cited ones, in
+    // load order, as Pandoc's citeproc does; numeric styles would otherwise
+    // print them without a number.
+    // `get_initial_citation_number` is a no-op for an already-numbered
+    // (cited) id.
+    for id in &loaded_ids {
+        processor.get_initial_citation_number(id);
+    }
 
-    // Transform the document, replacing Cite inlines with rendered content
+    // Transform the document, filling each Cite with its rendered content
     let mut pandoc = pandoc;
     let mut citation_index = 0;
-    transform_blocks(
-        &mut pandoc.blocks,
-        &citation_outputs,
-        &mut citation_index,
-        &processor,
-    );
+    transform_blocks(&mut pandoc.blocks, &rendered, &mut citation_index);
 
     // Generate bibliography if not suppressed
     if !config.suppress_bibliography {
@@ -198,13 +237,225 @@ pub fn apply_citeproc_filter(
         }
     }
 
-    Ok((pandoc, context, vec![], citation_manifest))
+    Ok((pandoc, context, diagnostics, citation_manifest))
+}
+
+/// The references a document defines and uses, as Pandoc's
+/// `pandoc.utils.references` returns them (bd-5k0yprom, issue #1407):
+/// those cited anywhere in the document or named in `nocite` (`@*` admits
+/// all, the same [`BibliographyScope`] citeproc uses), from the
+/// `bibliography` files in order and then from inline `references:`.
+///
+/// `bibliography` paths resolve against `base_dir` and are read through
+/// `runtime`. A file that cannot be read or parsed is an error, as in
+/// Pandoc.
+pub fn document_references(
+    pandoc: &Pandoc,
+    base_dir: &Path,
+    runtime: &dyn SystemRuntime,
+) -> Result<Vec<Reference>, CiteprocFilterError> {
+    let config = extract_config(pandoc);
+    if config.bibliography.is_empty() && config.references.is_empty() {
+        return Ok(Vec::new());
+    }
+    let citations = collect_citations(pandoc);
+    let scope = BibliographyScope::of(pandoc, &citations, &config);
+    let mut references = Vec::new();
+    for bib_path in &config.bibliography {
+        let loaded = load_bibliography(bib_path, base_dir, runtime, config.lang.as_deref())?;
+        references.extend(loaded.into_iter().filter(|r| scope.includes(&r.id)));
+    }
+    references.extend(
+        config
+            .references
+            .into_iter()
+            .filter(|r| scope.includes(&r.id)),
+    );
+    Ok(references)
+}
+
+/// The warning for a citation key no reference defines (`Q-23-2`, issue
+/// #1111), at the key's span in the source when there is one.
+///
+/// Pandoc's citeproc warns (`citation X not found`) rather than failing
+/// the render, and so does Q2. The citation renders as `**X?**`.
+pub fn unknown_citation_key_warning(
+    id: &str,
+    location: Option<&quarto_source_map::SourceInfo>,
+) -> DiagnosticMessage {
+    let mut builder = DiagnosticMessageBuilder::warning("Citation Key Not Found")
+        .with_code("Q-23-2")
+        .problem(format!(
+            "No reference has the citation key `{id}`, so the citation renders as `{id}?`."
+        ))
+        .add_hint(
+            "Check the key for a typo, or add the reference to a file listed in \
+             `bibliography` (or to `references`).",
+        );
+    if let Some(location) = location {
+        builder = builder.with_location(location.clone());
+    }
+    builder.build()
+}
+
+/// The span to report a citation item at: the key itself, else the whole
+/// citation (a `Cite` a filter built may have no key span).
+fn citation_key_location<'a>(
+    citation: &'a crate::pandoc::Citation,
+    cite: &'a crate::pandoc::Cite,
+) -> &'a quarto_source_map::SourceInfo {
+    citation.id_source.as_ref().unwrap_or(&cite.source_info)
+}
+
+/// One [`unknown_citation_key_warning`] per id in `unknown`, at its first
+/// citation in `blocks`, in document order.
+///
+/// Walks a copy of `blocks`, so callers only reach for it once they know
+/// some key is unknown; a document whose keys all resolve pays nothing.
+fn unknown_key_warnings(blocks: &[Block], unknown: &HashSet<String>) -> Vec<DiagnosticMessage> {
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut warnings = Vec::new();
+    let mut filter = crate::filters::Filter::new().with_cite(|cite, _ctx| {
+        for citation in &cite.citations {
+            if unknown.contains(&citation.id) && seen.insert(citation.id.clone()) {
+                warnings.push(unknown_citation_key_warning(
+                    &citation.id,
+                    Some(citation_key_location(citation, &cite)),
+                ));
+            }
+        }
+        crate::filters::FilterReturn::Unchanged(cite)
+    });
+    let mut ctx = crate::filter_context::FilterContext::new();
+    crate::filters::topdown_traverse_blocks(blocks.to_vec(), &mut filter, &mut ctx);
+    drop(filter);
+    warnings
+}
+
+/// Check every citation key against the document's references when Q2's
+/// citeproc does not run because the output format resolves citations
+/// itself (Typst's `#bibliography`, the default for `typst`).
+///
+/// Typst fails the whole compile on an unknown key and points at the
+/// generated `.typ` (issue #1111). Here each unknown key instead gets a
+/// [`unknown_citation_key_warning`] at its source span and is replaced by
+/// `**key?**`, as Q2's own citeproc renders it; the known items of the
+/// same citation stay a `Cite` for Typst to resolve.
+///
+/// The check only acts when it can read every bibliography: Typst reads
+/// formats Q2 does not (Hayagriva YAML) and reports its own read errors,
+/// so an unreadable file leaves the document untouched.
+pub fn check_citation_keys(
+    pandoc: Pandoc,
+    base_dir: &Path,
+    runtime: &dyn SystemRuntime,
+) -> (Pandoc, Vec<DiagnosticMessage>) {
+    let Some(known) = known_citation_keys(&pandoc, base_dir, runtime) else {
+        return (pandoc, vec![]);
+    };
+
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut warnings = Vec::new();
+    let mut filter = crate::filters::Filter::new().with_cite(|cite, _ctx| {
+        if cite.citations.iter().all(|c| known.contains(&c.id)) {
+            return crate::filters::FilterReturn::Unchanged(cite);
+        }
+        let mut markers: Vec<Inline> = Vec::new();
+        for citation in cite.citations.iter().filter(|c| !known.contains(&c.id)) {
+            if seen.insert(citation.id.clone()) {
+                warnings.push(unknown_citation_key_warning(
+                    &citation.id,
+                    Some(citation_key_location(citation, &cite)),
+                ));
+            }
+            markers.push(unknown_key_marker(&citation.id));
+        }
+        // The known items stay one `Cite`, followed by the markers:
+        // `@a **b?**; **c?**`.
+        let source_info = cite.source_info.clone();
+        let mut cite = cite;
+        cite.citations.retain(|c| known.contains(&c.id));
+        let mut out: Inlines = Vec::new();
+        if !cite.citations.is_empty() {
+            out.push(Inline::Cite(Box::new(cite)));
+        }
+        for marker in markers {
+            match out.last() {
+                None => {}
+                Some(Inline::Cite(_)) => {}
+                Some(_) => out.push(Inline::Str(crate::pandoc::Str {
+                    text: ";".to_string(),
+                    source_info: source_info.clone(),
+                })),
+            }
+            if !out.is_empty() {
+                out.push(Inline::Space(crate::pandoc::Space {
+                    source_info: source_info.clone(),
+                }));
+            }
+            out.push(marker);
+        }
+        crate::filters::FilterReturn::FilterResult(out, false)
+    });
+    let mut ctx = crate::filter_context::FilterContext::new();
+    let pandoc = Pandoc {
+        meta: pandoc.meta,
+        blocks: crate::filters::topdown_traverse_blocks(pandoc.blocks, &mut filter, &mut ctx),
+    };
+    drop(filter);
+    (pandoc, warnings)
+}
+
+/// Every key Typst's native bibliography will resolve: the inline
+/// `references:` ids and the entries of every `bibliography:` file, read
+/// the way Typst reads them (`.yml`/`.yaml` as Hayagriva). `None` when the
+/// document declares no references, or when some file cannot be read, in
+/// which case a missing key may still be in it and nothing should be
+/// reported (see [`check_citation_keys`]).
+pub fn known_citation_keys(
+    pandoc: &Pandoc,
+    base_dir: &Path,
+    runtime: &dyn SystemRuntime,
+) -> Option<HashSet<String>> {
+    let config = extract_config(pandoc);
+    if config.bibliography.is_empty() && config.references.is_empty() {
+        return None;
+    }
+    let mut known: HashSet<String> = config.references.iter().map(|r| r.id.clone()).collect();
+    for bib_path in &config.bibliography {
+        let ids: Vec<String> = if has_yaml_extension(Path::new(bib_path)) {
+            hayagriva_keys(bib_path, base_dir, runtime)?
+        } else {
+            load_bibliography(bib_path, base_dir, runtime, config.lang.as_deref())
+                .ok()?
+                .into_iter()
+                .map(|r| r.id)
+                .collect()
+        };
+        known.extend(ids);
+    }
+    Some(known)
+}
+
+/// `**key?**`, the inline an unknown citation key renders as.
+fn unknown_key_marker(id: &str) -> Inline {
+    let source_info = quarto_source_map::SourceInfo::generated(quarto_source_map::By::citeproc());
+    Inline::Strong(crate::pandoc::Strong {
+        content: vec![Inline::Str(crate::pandoc::Str {
+            text: format!("{id}?"),
+            source_info: source_info.clone(),
+        })],
+        source_info,
+    })
 }
 
 /// Resolve a declared `bibliography`/`csl` path against `base_dir`
-/// (bd-oqoozmtr). `quarto_util::is_rooted`, not `is_absolute`: a leading `/`
-/// means the *project root* on native and the VFS root on wasm32, so rooted
-/// paths are left untouched; only genuinely relative paths are anchored.
+/// (bd-oqoozmtr). A value Quarto's metadata merge marked is already
+/// project-root-relative (or absolute for a file outside the project), and
+/// quarto-core passes the project root as `base_dir` (bd-okqrjh8v).
+/// `quarto_util::is_rooted`, not `is_absolute`: a rooted path is used as
+/// written on native and names the VFS root on wasm32; only genuinely
+/// relative paths are anchored.
 fn resolve_against_base(base_dir: &Path, declared: &str) -> PathBuf {
     let path = Path::new(declared);
     if quarto_util::is_rooted(path) {
@@ -243,10 +494,15 @@ pub fn load_csl_style(
 }
 
 /// Load bibliography references from a CSL-JSON or BibTeX file.
+///
+/// `document_lang` is the document's `lang`. A BibTeX entry without its own
+/// language falls back to it when deciding whether its titles are English
+/// (see [`is_english_language`]).
 fn load_bibliography(
     path: &str,
     base_dir: &Path,
     runtime: &dyn SystemRuntime,
+    document_lang: Option<&str>,
 ) -> Result<Vec<Reference>, CiteprocFilterError> {
     let path = resolve_against_base(base_dir, path);
     let content = runtime
@@ -269,8 +525,11 @@ fn load_bibliography(
         })?;
         bibliography
             .iter()
-            .map(biblatex_entry_to_reference)
+            .map(|entry| biblatex_entry_to_reference(entry, document_lang))
             .collect::<Result<_, _>>()
+            .map_err(|error| CiteprocFilterError::BibliographyParseError(path, error))
+    } else if has_yaml_extension(&path) {
+        parse_csl_yaml(&content)
             .map_err(|error| CiteprocFilterError::BibliographyParseError(path, error))
     } else {
         // Parse as a CSL-JSON array of references.
@@ -281,7 +540,110 @@ fn load_bibliography(
     }
 }
 
-fn biblatex_entry_to_reference(entry: &biblatex::Entry) -> Result<Reference, String> {
+fn has_yaml_extension(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| matches!(extension.to_ascii_lowercase().as_str(), "yaml" | "yml"))
+}
+
+/// The entry keys of a Hayagriva bibliography, the YAML format Typst's
+/// `#bibliography` reads (a mapping keyed by entry id). `None` when the
+/// file cannot be read, is not such a mapping, or is CSL YAML (a
+/// `references:` list), which Typst cannot read and reports itself.
+fn hayagriva_keys(path: &str, base_dir: &Path, runtime: &dyn SystemRuntime) -> Option<Vec<String>> {
+    use yaml_rust2::{Yaml, YamlLoader};
+
+    let content = runtime
+        .file_read_string(&resolve_against_base(base_dir, path))
+        .ok()?;
+    let document = YamlLoader::load_from_str(&content)
+        .ok()?
+        .into_iter()
+        .next()?;
+    let Yaml::Hash(hash) = document else {
+        return None;
+    };
+    if matches!(
+        hash.get(&Yaml::String("references".to_string())),
+        Some(Yaml::Array(_))
+    ) {
+        return None;
+    }
+    hash.keys()
+        .map(|key| match key {
+            Yaml::String(s) => Some(s.clone()),
+            Yaml::Integer(i) => Some(i.to_string()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Parse a CSL YAML bibliography (bd-lr7ehdp9), the format Pandoc reads
+/// from `.yaml`/`.yml` files: a `references:` list, optionally between
+/// `---` / `...` markers, or a bare top-level list. A mapping without
+/// `references` holds no references, as in Pandoc.
+///
+/// The YAML goes through the same serde path as CSL-JSON, so every field
+/// survives (unknown ones land in `Reference::other`). Pandoc reads string
+/// values as Markdown; here they are CSL text as written, the same as
+/// q2's inline `references:` front matter, which flattens Markdown.
+fn parse_csl_yaml(content: &str) -> Result<Vec<Reference>, String> {
+    use yaml_rust2::{Yaml, YamlLoader};
+
+    let documents = YamlLoader::load_from_str(content).map_err(|e| e.to_string())?;
+    let Some(document) = documents.into_iter().next() else {
+        return Ok(Vec::new());
+    };
+    let entries = match document {
+        Yaml::Array(_) => document,
+        Yaml::Hash(mut hash) => match hash.remove(&Yaml::String("references".to_string())) {
+            Some(references @ Yaml::Array(_)) => references,
+            Some(_) => return Err("`references` must be a list".to_string()),
+            None => return Ok(Vec::new()),
+        },
+        Yaml::Null => return Ok(Vec::new()),
+        _ => return Err("expected a `references:` list".to_string()),
+    };
+    serde_json::from_value(yaml_to_json(entries)).map_err(|e| e.to_string())
+}
+
+/// Convert parsed YAML to JSON for serde.
+fn yaml_to_json(yaml: yaml_rust2::Yaml) -> serde_json::Value {
+    use serde_json::Value;
+    use yaml_rust2::Yaml;
+
+    match yaml {
+        Yaml::String(s) => Value::String(s),
+        Yaml::Integer(i) => Value::from(i),
+        Yaml::Real(r) => r
+            .parse::<f64>()
+            .ok()
+            .and_then(serde_json::Number::from_f64)
+            .map_or(Value::String(r), Value::Number),
+        Yaml::Boolean(b) => Value::Bool(b),
+        Yaml::Array(items) => Value::Array(items.into_iter().map(yaml_to_json).collect()),
+        Yaml::Hash(hash) => Value::Object(
+            hash.into_iter()
+                .filter_map(|(key, value)| {
+                    let key = match key {
+                        Yaml::String(s) => s,
+                        Yaml::Integer(i) => i.to_string(),
+                        Yaml::Real(r) => r,
+                        Yaml::Boolean(b) => b.to_string(),
+                        _ => return None,
+                    };
+                    Some((key, yaml_to_json(value)))
+                })
+                .collect(),
+        ),
+        Yaml::Null | Yaml::Alias(_) | Yaml::BadValue => Value::Null,
+    }
+}
+
+fn biblatex_entry_to_reference(
+    entry: &biblatex::Entry,
+    document_lang: Option<&str>,
+) -> Result<Reference, String> {
     use quarto_citeproc::reference::{DateVariable, Name, StringOrNumber};
 
     let get_text = |keys: &[&str]| {
@@ -300,14 +662,28 @@ fn biblatex_entry_to_reference(entry: &biblatex::Entry) -> Result<Reference, Str
                 .filter(|value| !value.is_empty())
         })
     };
+    // As in Pandoc's BibTeX reader, only English titles are converted to
+    // sentence case: the entry's own language decides, then the document
+    // `lang`, then English (issue #1306).
+    let english = get_verbatim(&["langid", "hyphenation", "language"])
+        .as_deref()
+        .or(document_lang)
+        .is_none_or(is_english_language);
     let get_title_text = |keys: &[&str]| {
         keys.iter().find_map(|key| {
             entry
                 .get(key)
-                .map(format_bibtex_title_case)
+                .map(|chunks| format_bibtex_title_case(chunks, english))
                 .filter(|value| !value.is_empty())
         })
     };
+    // biblatex's default (useprefix=false) treats the von-part as a
+    // dropping particle; the entry's `options` field can opt into keeping
+    // it with the family name, as pandoc does.
+    let useprefix = entry
+        .get("options")
+        .map(ChunksExt::format_verbatim)
+        .is_some_and(|options| bibtex_option_enabled(&options, "useprefix"));
     let parse_people = |key: &str| -> Result<Option<Vec<Name>>, String> {
         entry
             .get(key)
@@ -328,8 +704,9 @@ fn biblatex_entry_to_reference(entry: &biblatex::Entry) -> Result<Reference, Str
                         Name {
                             family: (!literal).then_some(person.name.clone()),
                             given: (!person.given_name.is_empty()).then_some(person.given_name),
-                            dropping_particle: None,
-                            non_dropping_particle: (!person.prefix.is_empty())
+                            dropping_particle: (!useprefix && !person.prefix.is_empty())
+                                .then(|| person.prefix.clone()),
+                            non_dropping_particle: (useprefix && !person.prefix.is_empty())
                                 .then_some(person.prefix),
                             suffix: (!person.suffix.is_empty()).then_some(person.suffix),
                             comma_suffix: None,
@@ -413,7 +790,10 @@ fn biblatex_entry_to_reference(entry: &biblatex::Entry) -> Result<Reference, Str
         EntryType::Software => "software",
         EntryType::Dataset => "dataset",
         EntryType::SuppPeriodical => "article-journal",
-        EntryType::Misc | EntryType::Set | EntryType::XData | EntryType::Unknown(_) => "article",
+        // Pandoc gives these no CSL type (`-t csljson` writes `"type": ""`),
+        // so styles render them as generic documents rather than as an
+        // `article` ("Preprint", quoted title; issue #1311).
+        EntryType::Misc | EntryType::Set | EntryType::XData | EntryType::Unknown(_) => "",
     };
 
     let mut reference = Reference {
@@ -424,7 +804,9 @@ fn biblatex_entry_to_reference(entry: &biblatex::Entry) -> Result<Reference, Str
         container_title: get_title_text(&["journaltitle", "journal", "booktitle"]),
         container_title_short: get_title_text(&["shortjournal"]),
         collection_title: get_title_text(&["series"]),
-        publisher: get_verbatim(&["publisher"]),
+        // Reports name their publisher in `institution` and theses in
+        // `school`; pandoc's citeproc maps both to the CSL publisher.
+        publisher: get_verbatim(&["publisher", "institution", "school"]),
         publisher_place: get_verbatim(&["location", "address"]),
         edition: get_verbatim(&["edition"]).map(StringOrNumber::String),
         volume: get_verbatim(&["volume"]).map(StringOrNumber::String),
@@ -476,7 +858,45 @@ fn biblatex_entry_to_reference(entry: &biblatex::Entry) -> Result<Reference, Str
     Ok(reference)
 }
 
-fn format_bibtex_title_case(chunks: &[biblatex::Spanned<biblatex::Chunk>]) -> String {
+/// Whether a biblatex `options` field (e.g. `maxnames=3, useprefix`) turns
+/// on the boolean option `key`. Like pandoc, a bare key or `key=true`
+/// (case-insensitive, whitespace around `=` ignored) enables it.
+fn bibtex_option_enabled(options: &str, key: &str) -> bool {
+    options.split(',').any(|option| {
+        let (name, value) = option.split_once('=').unwrap_or((option, ""));
+        let value = value.trim();
+        name.trim().eq_ignore_ascii_case(key)
+            && (value.is_empty() || value.eq_ignore_ascii_case("true"))
+    })
+}
+
+/// Whether a BibTeX language (a BCP 47 tag such as `en-US`, or a babel
+/// name such as `english` or `british`) is English.
+fn is_english_language(lang: &str) -> bool {
+    let lang = lang.trim().to_ascii_lowercase();
+    lang == "en"
+        || lang.starts_with("en-")
+        || lang.starts_with("en_")
+        || matches!(
+            lang.as_str(),
+            "english"
+                | "american"
+                | "british"
+                | "usenglish"
+                | "ukenglish"
+                | "canadian"
+                | "australian"
+                | "newzealand"
+        )
+}
+
+/// Format a BibTeX title. Braced text becomes a `nocase` span. For English
+/// titles, the other words are converted to sentence case; for any other
+/// language they keep their case, as in Pandoc.
+fn format_bibtex_title_case(
+    chunks: &[biblatex::Spanned<biblatex::Chunk>],
+    english: bool,
+) -> String {
     use std::fmt::Write as _;
 
     let mut result = String::new();
@@ -514,7 +934,11 @@ fn format_bibtex_title_case(chunks: &[biblatex::Spanned<biblatex::Chunk>]) -> St
             if word.is_empty() {
                 return;
             }
-            output.push_str(&format_bibtex_word(word, *first, *capitalize_next));
+            if english {
+                output.push_str(&format_bibtex_word(word, *first, *capitalize_next));
+            } else {
+                output.push_str(word);
+            }
             *first = false;
             *capitalize_next = false;
             word.clear();
@@ -614,6 +1038,102 @@ fn datetime_to_csl_date_parts(datetime: biblatex::Datetime) -> Vec<i32> {
         }
     }
     parts
+}
+
+/// Which loaded references may reach the bibliography, following Pandoc's
+/// `getReferences` (Text/Pandoc/Citeproc.hs): those cited anywhere in the
+/// document, metadata included (which covers `nocite: "@a, @b"` parsed
+/// as citations), plus ids in a plain-string `nocite` (e.g.
+/// `nocite: !str "@a"`). A `*` id in `nocite` admits every reference.
+enum BibliographyScope {
+    All,
+    Ids(HashSet<String>),
+}
+
+impl BibliographyScope {
+    fn of(pandoc: &Pandoc, body_citations: &[Citation], config: &CiteprocConfig) -> Self {
+        let mut ids: HashSet<String> = body_citations
+            .iter()
+            .flat_map(|c| c.items.iter().map(|item| item.id.clone()))
+            .collect();
+
+        // `nocite` alone decides the wildcard, so collect it separately.
+        let mut nocite_ids: Vec<String> = Vec::new();
+        if let Some(nocite) = meta_entry(&pandoc.meta, "nocite") {
+            nocite_ids.extend(citation_ids_in_config_value(nocite));
+        }
+        // A plain-string value has no `Cite` nodes; read its `@key` tokens.
+        // (A parsed value flattens to text without its `Cite`s, so this
+        // adds nothing for it.)
+        for text in &config.nocite {
+            nocite_ids.extend(
+                text.split(|c: char| c == ',' || c == ';' || c.is_whitespace())
+                    .filter_map(|token| token.strip_prefix('@'))
+                    .filter(|id| !id.is_empty())
+                    .map(str::to_string),
+            );
+        }
+        if nocite_ids.iter().any(|id| id == "*") {
+            return BibliographyScope::All;
+        }
+        ids.extend(nocite_ids);
+
+        // Citations elsewhere in the metadata count as cited.
+        if let ConfigValueKind::Map(entries) = &pandoc.meta.value {
+            for entry in entries.iter().filter(|e| e.key != "nocite") {
+                ids.extend(citation_ids_in_config_value(&entry.value));
+            }
+        }
+        BibliographyScope::Ids(ids)
+    }
+
+    fn includes(&self, id: &str) -> bool {
+        match self {
+            BibliographyScope::All => true,
+            BibliographyScope::Ids(ids) => ids.contains(id),
+        }
+    }
+}
+
+fn meta_entry<'a>(meta: &'a ConfigValue, key: &str) -> Option<&'a ConfigValue> {
+    match &meta.value {
+        ConfigValueKind::Map(entries) => entries.iter().find(|e| e.key == key).map(|e| &e.value),
+        _ => None,
+    }
+}
+
+/// Ids of every `Cite` inside a metadata value, at any depth.
+fn citation_ids_in_config_value(value: &ConfigValue) -> Vec<String> {
+    let mut citations = Vec::new();
+    let mut note_number = 1;
+    fn walk(value: &ConfigValue, citations: &mut Vec<Citation>, note_number: &mut i32) {
+        match &value.value {
+            ConfigValueKind::PandocInlines(inlines) => {
+                collect_citations_from_inlines(inlines, citations, note_number)
+            }
+            ConfigValueKind::PandocBlocks(blocks) => {
+                for b in blocks {
+                    collect_citations_from_block(b, citations, note_number);
+                }
+            }
+            ConfigValueKind::Array(items) => {
+                for item in items {
+                    walk(item, citations, note_number);
+                }
+            }
+            ConfigValueKind::Map(entries) => {
+                for entry in entries {
+                    walk(&entry.value, citations, note_number);
+                }
+            }
+            _ => {}
+        }
+    }
+    walk(value, &mut citations, &mut note_number);
+    citations
+        .into_iter()
+        .flat_map(|c| c.items.into_iter().map(|item| item.id))
+        .collect()
 }
 
 /// Collect all citations from the document.
@@ -729,6 +1249,17 @@ fn collect_citations_from_block(
         Block::LineBlock(lb) => {
             for line in &lb.content {
                 collect_citations_from_inlines(line, citations, note_number);
+            }
+        }
+        // `[^id]: ...` footnotes stay note-definition blocks until the
+        // footnotes transform; citeproc in the `.pre` bucket (e.g.
+        // `filters: [citeproc]`) runs before it (issue #1225).
+        Block::NoteDefinitionPara(def) => {
+            collect_citations_from_inlines(&def.content, citations, note_number);
+        }
+        Block::NoteDefinitionFencedBlock(def) => {
+            for b in &def.content {
+                collect_citations_from_block(b, citations, note_number);
             }
         }
         // Callouts, custom crossref floats (e.g. the "Dinosaur" ref-type),
@@ -857,112 +1388,310 @@ fn collect_citations_from_inlines(
     }
 }
 
+/// Each citation's rendered content, in document order, and how the
+/// `transform_*` walkers install it.
+struct RenderedCitations {
+    content: Vec<Inlines>,
+    /// Keep each `Cite` node, with the rendered text as its content, as
+    /// Pandoc's citeproc does; otherwise splice the rendered text in
+    /// place of the node. See [`keeps_resolved_cite_nodes`].
+    keep_cite_nodes: bool,
+}
+
+/// Whether a resolved `Cite` node survives for `target_format`.
+///
+/// Q2's own HTML writers render a `Cite` as its content inside
+/// `<span class="citation" data-cites="...">`, as Pandoc does. A Pandoc
+/// writer with the `citations` extension (markdown, org, typst) would
+/// instead re-emit native `@key` syntax and drop the rendered text, so
+/// every other target gets the rendered text in place of the `Cite` node,
+/// the shape Q2 has always handed Pandoc writers.
+fn keeps_resolved_cite_nodes(target_format: &str) -> bool {
+    matches!(target_format, "html" | "revealjs")
+}
+
+/// Render one citation's Output AST to inlines. With `link_citations`,
+/// each cited item links to its bibliography entry (`#ref-<id>`, the id
+/// [`generate_bibliography`] gives the entry's div).
+fn render_citation(output: Output, link_citations: bool, quotes: &QuoteConfig) -> Inlines {
+    let mut inlines = if link_citations {
+        let mut inlines = link_cited_items(output).to_inlines();
+        mark_bibliography_links(&mut inlines);
+        inlines
+    } else {
+        output.to_inlines()
+    };
+    localize_quotes(&mut inlines, quotes, 0);
+    merge_adjacent_strs(&mut inlines);
+    inlines
+}
+
+/// Replace each `Quoted` node in citeproc output with a `Span` holding the
+/// locale's quote marks as text, as Pandoc's citeproc does (issue #1110):
+/// `‘A page’` in Dutch, `„A page“` in German, `“A Page”` in English. A
+/// `Quoted` node would let the writer pick its own (English) marks.
+/// Nested quotes alternate outer and inner marks.
+fn localize_quotes(inlines: &mut Inlines, quotes: &QuoteConfig, depth: usize) {
+    for inline in inlines.iter_mut() {
+        match inline {
+            Inline::Emph(x) => localize_quotes(&mut x.content, quotes, depth),
+            Inline::Strong(x) => localize_quotes(&mut x.content, quotes, depth),
+            Inline::Underline(x) => localize_quotes(&mut x.content, quotes, depth),
+            Inline::Strikeout(x) => localize_quotes(&mut x.content, quotes, depth),
+            Inline::Superscript(x) => localize_quotes(&mut x.content, quotes, depth),
+            Inline::Subscript(x) => localize_quotes(&mut x.content, quotes, depth),
+            Inline::SmallCaps(x) => localize_quotes(&mut x.content, quotes, depth),
+            Inline::Span(x) => localize_quotes(&mut x.content, quotes, depth),
+            Inline::Link(x) => localize_quotes(&mut x.content, quotes, depth),
+            Inline::Quoted(q) => {
+                let (open, close) = if depth.is_multiple_of(2) {
+                    (&quotes.outer_open, &quotes.outer_close)
+                } else {
+                    (&quotes.inner_open, &quotes.inner_close)
+                };
+                let mut content = std::mem::take(&mut q.content);
+                localize_quotes(&mut content, quotes, depth + 1);
+                let mut wrapped = Vec::with_capacity(content.len() + 2);
+                wrapped.push(quote_str(open));
+                wrapped.extend(content);
+                wrapped.push(quote_str(close));
+                *inline = Inline::Span(Box::new(crate::pandoc::Span {
+                    attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
+                    content: wrapped,
+                    source_info: q.source_info.clone(),
+                    attr_source: crate::pandoc::AttrSourceInfo::empty(),
+                }));
+            }
+            _ => {}
+        }
+    }
+}
+
+fn quote_str(text: &str) -> Inline {
+    Inline::Str(crate::pandoc::Str {
+        text: text.to_string(),
+        source_info: quarto_source_map::SourceInfo::generated(quarto_source_map::By::citeproc()),
+    })
+}
+
+/// [`localize_quotes`] over a bibliography entry's blocks. Unlike citations,
+/// bibliography entries keep their `Str` chunks unmerged, as before.
+fn localize_quotes_in_blocks(blocks: &mut [Block], quotes: &QuoteConfig) {
+    for block in blocks {
+        match block {
+            Block::Plain(x) => localize_quotes(&mut x.content, quotes, 0),
+            Block::Paragraph(x) => localize_quotes(&mut x.content, quotes, 0),
+            Block::Div(x) => localize_quotes_in_blocks(&mut x.content, quotes),
+            _ => {}
+        }
+    }
+}
+
+/// Merge each run of adjacent `Str` inlines into one, at every level, as
+/// Pandoc's builder does for its citeproc output. `to_inlines` emits a
+/// `Str` per output fragment, and writers treat each `Str` as a separate
+/// chunk: Typst, for one, escapes a `;` delimiter that starts a chunk.
+fn merge_adjacent_strs(inlines: &mut Inlines) {
+    let mut merged: Inlines = Vec::with_capacity(inlines.len());
+    for mut inline in inlines.drain(..) {
+        match &mut inline {
+            Inline::Emph(x) => merge_adjacent_strs(&mut x.content),
+            Inline::Strong(x) => merge_adjacent_strs(&mut x.content),
+            Inline::Underline(x) => merge_adjacent_strs(&mut x.content),
+            Inline::Strikeout(x) => merge_adjacent_strs(&mut x.content),
+            Inline::Superscript(x) => merge_adjacent_strs(&mut x.content),
+            Inline::Subscript(x) => merge_adjacent_strs(&mut x.content),
+            Inline::SmallCaps(x) => merge_adjacent_strs(&mut x.content),
+            Inline::Quoted(x) => merge_adjacent_strs(&mut x.content),
+            Inline::Span(x) => merge_adjacent_strs(&mut x.content),
+            Inline::Link(x) => merge_adjacent_strs(&mut x.content),
+            _ => {}
+        }
+        match (merged.last_mut(), inline) {
+            (Some(Inline::Str(prev)), Inline::Str(next)) => prev.text.push_str(&next.text),
+            (_, inline) => merged.push(inline),
+        }
+    }
+    *inlines = merged;
+}
+
+/// Wrap each cited item (`Tag::Item`) in a link to its bibliography entry,
+/// unless the item already holds a link (a link inside a link is invalid
+/// HTML). Prefixes, suffixes and the citation's own delimiters sit outside
+/// the items, so they stay unlinked, as in Pandoc.
+fn link_cited_items(output: Output) -> Output {
+    match output {
+        Output::Tagged {
+            tag: tag @ Tag::Item { .. },
+            child,
+        } => {
+            let Tag::Item { item_id, .. } = &tag else {
+                unreachable!()
+            };
+            let child = if contains_link(&child) {
+                *child
+            } else {
+                Output::Linked {
+                    url: bibliography_anchor(item_id),
+                    children: vec![*child],
+                }
+            };
+            Output::Tagged {
+                tag,
+                child: Box::new(child),
+            }
+        }
+        Output::Tagged { tag, child } => Output::Tagged {
+            tag,
+            child: Box::new(link_cited_items(*child)),
+        },
+        Output::Formatted {
+            formatting,
+            children,
+        } => Output::Formatted {
+            formatting,
+            children: children.into_iter().map(link_cited_items).collect(),
+        },
+        Output::InNote(child) => Output::InNote(Box::new(link_cited_items(*child))),
+        other => other,
+    }
+}
+
+fn contains_link(output: &Output) -> bool {
+    match output {
+        Output::Linked { .. } => true,
+        Output::Tagged { child, .. } | Output::InNote(child) => contains_link(child),
+        Output::Formatted { children, .. } => children.iter().any(contains_link),
+        Output::Literal(_) | Output::Null => false,
+    }
+}
+
+/// The in-document anchor of a reference's bibliography entry.
+fn bibliography_anchor(item_id: &str) -> String {
+    format!("#ref-{item_id}")
+}
+
+/// Give the links [`link_cited_items`] made `role="doc-biblioref"`, the
+/// DPUB-ARIA role Pandoc puts on citation links. CSL-generated links
+/// (URLs, DOIs) never target a `#ref-` anchor, so the target identifies
+/// ours.
+fn mark_bibliography_links(inlines: &mut [Inline]) {
+    for inline in inlines.iter_mut() {
+        match inline {
+            Inline::Link(link) => {
+                if link.target.0.starts_with("#ref-") && link.attr.2.get("role").is_none() {
+                    link.attr
+                        .2
+                        .insert("role".to_string(), "doc-biblioref".to_string());
+                }
+                mark_bibliography_links(&mut link.content);
+            }
+            Inline::Emph(x) => mark_bibliography_links(&mut x.content),
+            Inline::Strong(x) => mark_bibliography_links(&mut x.content),
+            Inline::Underline(x) => mark_bibliography_links(&mut x.content),
+            Inline::Strikeout(x) => mark_bibliography_links(&mut x.content),
+            Inline::Superscript(x) => mark_bibliography_links(&mut x.content),
+            Inline::Subscript(x) => mark_bibliography_links(&mut x.content),
+            Inline::SmallCaps(x) => mark_bibliography_links(&mut x.content),
+            Inline::Quoted(x) => mark_bibliography_links(&mut x.content),
+            Inline::Span(x) => mark_bibliography_links(&mut x.content),
+            _ => {}
+        }
+    }
+}
+
 /// Transform blocks, replacing Cite inlines with rendered content.
 fn transform_blocks(
     blocks: &mut Vec<Block>,
-    citation_outputs: &[(&Citation, &String)],
+    rendered: &RenderedCitations,
     citation_index: &mut usize,
-    processor: &Processor,
 ) {
     for block in blocks.iter_mut() {
-        transform_block(block, citation_outputs, citation_index, processor);
+        transform_block(block, rendered, citation_index);
     }
 }
 
 /// Transform a single block.
-fn transform_block(
-    block: &mut Block,
-    citation_outputs: &[(&Citation, &String)],
-    citation_index: &mut usize,
-    processor: &Processor,
-) {
+fn transform_block(block: &mut Block, rendered: &RenderedCitations, citation_index: &mut usize) {
     match block {
         Block::Paragraph(p) => {
-            transform_inlines(&mut p.content, citation_outputs, citation_index, processor);
+            transform_inlines(&mut p.content, rendered, citation_index);
         }
         Block::Plain(p) => {
-            transform_inlines(&mut p.content, citation_outputs, citation_index, processor);
+            transform_inlines(&mut p.content, rendered, citation_index);
         }
         Block::Header(h) => {
-            transform_inlines(&mut h.content, citation_outputs, citation_index, processor);
+            transform_inlines(&mut h.content, rendered, citation_index);
         }
         Block::BlockQuote(bq) => {
-            transform_blocks(&mut bq.content, citation_outputs, citation_index, processor);
+            transform_blocks(&mut bq.content, rendered, citation_index);
         }
         Block::OrderedList(ol) => {
             for item in &mut ol.content {
-                transform_blocks(item, citation_outputs, citation_index, processor);
+                transform_blocks(item, rendered, citation_index);
             }
         }
         Block::BulletList(bl) => {
             for item in &mut bl.content {
-                transform_blocks(item, citation_outputs, citation_index, processor);
+                transform_blocks(item, rendered, citation_index);
             }
         }
         Block::DefinitionList(dl) => {
             for (term, defs) in &mut dl.content {
-                transform_inlines(term, citation_outputs, citation_index, processor);
+                transform_inlines(term, rendered, citation_index);
                 for def in defs {
-                    transform_blocks(def, citation_outputs, citation_index, processor);
+                    transform_blocks(def, rendered, citation_index);
                 }
             }
         }
         Block::Div(d) => {
-            transform_blocks(&mut d.content, citation_outputs, citation_index, processor);
+            transform_blocks(&mut d.content, rendered, citation_index);
         }
         Block::Figure(f) => {
             if let Some(ref mut short) = f.caption.short {
-                transform_inlines(short, citation_outputs, citation_index, processor);
+                transform_inlines(short, rendered, citation_index);
             }
             if let Some(ref mut long) = f.caption.long {
-                transform_blocks(long, citation_outputs, citation_index, processor);
+                transform_blocks(long, rendered, citation_index);
             }
-            transform_blocks(&mut f.content, citation_outputs, citation_index, processor);
+            transform_blocks(&mut f.content, rendered, citation_index);
         }
         Block::Table(t) => {
             if let Some(ref mut short) = t.caption.short {
-                transform_inlines(short, citation_outputs, citation_index, processor);
+                transform_inlines(short, rendered, citation_index);
             }
             if let Some(ref mut long) = t.caption.long {
-                transform_blocks(long, citation_outputs, citation_index, processor);
+                transform_blocks(long, rendered, citation_index);
             }
             for row in &mut t.head.rows {
                 for cell in &mut row.cells {
-                    transform_blocks(
-                        &mut cell.content,
-                        citation_outputs,
-                        citation_index,
-                        processor,
-                    );
+                    transform_blocks(&mut cell.content, rendered, citation_index);
                 }
             }
             for body in &mut t.bodies {
                 for row in &mut body.body {
                     for cell in &mut row.cells {
-                        transform_blocks(
-                            &mut cell.content,
-                            citation_outputs,
-                            citation_index,
-                            processor,
-                        );
+                        transform_blocks(&mut cell.content, rendered, citation_index);
                     }
                 }
             }
             for row in &mut t.foot.rows {
                 for cell in &mut row.cells {
-                    transform_blocks(
-                        &mut cell.content,
-                        citation_outputs,
-                        citation_index,
-                        processor,
-                    );
+                    transform_blocks(&mut cell.content, rendered, citation_index);
                 }
             }
         }
         Block::LineBlock(lb) => {
             for line in &mut lb.content {
-                transform_inlines(line, citation_outputs, citation_index, processor);
+                transform_inlines(line, rendered, citation_index);
             }
+        }
+        // See the matching arms in `collect_citations_from_block`.
+        Block::NoteDefinitionPara(def) => {
+            transform_inlines(&mut def.content, rendered, citation_index);
+        }
+        Block::NoteDefinitionFencedBlock(def) => {
+            transform_blocks(&mut def.content, rendered, citation_index);
         }
         // See the matching arm in `collect_citations_from_block` for why
         // this is needed: a Callout/FloatRefTarget/etc. must be descended
@@ -970,21 +1699,10 @@ fn transform_block(
         Block::Custom(node) => {
             for slot in node.slots.values_mut() {
                 match slot {
-                    Slot::Block(b) => {
-                        transform_block(b, citation_outputs, citation_index, processor)
-                    }
-                    Slot::Blocks(bs) => {
-                        transform_blocks(bs, citation_outputs, citation_index, processor)
-                    }
-                    Slot::Inline(i) => transform_inlines(
-                        std::slice::from_mut(i),
-                        citation_outputs,
-                        citation_index,
-                        processor,
-                    ),
-                    Slot::Inlines(is) => {
-                        transform_inlines(is, citation_outputs, citation_index, processor)
-                    }
+                    Slot::Block(b) => transform_block(b, rendered, citation_index),
+                    Slot::Blocks(bs) => transform_blocks(bs, rendered, citation_index),
+                    Slot::Inline(i) => transform_inline_slot(i, rendered, citation_index),
+                    Slot::Inlines(is) => transform_inlines(is, rendered, citation_index),
                 }
             }
         }
@@ -992,99 +1710,104 @@ fn transform_block(
     }
 }
 
+/// Transform a custom node's single-inline slot. A resolved `Cite` that
+/// does not keep its node may expand to several inlines, which a single
+/// slot can hold only inside an attribute-less `Span`.
+fn transform_inline_slot(
+    inline: &mut Inline,
+    rendered: &RenderedCitations,
+    citation_index: &mut usize,
+) {
+    let mut one = vec![inline.clone()];
+    transform_inlines(&mut one, rendered, citation_index);
+    *inline = if one.len() == 1 {
+        one.pop().unwrap()
+    } else {
+        Inline::Span(Box::new(crate::pandoc::Span {
+            attr: quarto_pandoc_types::empty_attr(),
+            content: one,
+            source_info: quarto_source_map::SourceInfo::generated(quarto_source_map::By::citeproc()),
+            attr_source: crate::pandoc::AttrSourceInfo::empty(),
+        }))
+    };
+}
+
 /// Transform inlines, replacing Cite with rendered content.
 fn transform_inlines(
-    inlines: &mut [Inline],
-    citation_outputs: &[(&Citation, &String)],
+    inlines: &mut Vec<Inline>,
+    rendered: &RenderedCitations,
     citation_index: &mut usize,
-    processor: &Processor,
 ) {
     let mut i = 0;
     while i < inlines.len() {
         match &mut inlines[i] {
-            Inline::Cite(_) => {
-                if *citation_index < citation_outputs.len() {
-                    let (citation, rendered) = citation_outputs[*citation_index];
-                    *citation_index += 1;
-
-                    // Get the Output AST for this citation to convert to Inlines
-                    // For now, we use the rendered string and create a simple Str inline
-                    // TODO: Use processor.process_citation_to_output() for proper Inline conversion
-                    let _ = citation; // silence unused warning
-                    let _ = processor; // silence unused warning
-
-                    let replacement = Inline::Str(crate::pandoc::Str {
-                        text: rendered.clone(),
-                        source_info: quarto_source_map::SourceInfo::generated(
-                            quarto_source_map::By::citeproc(),
-                        ),
-                    });
-                    inlines[i] = replacement;
+            Inline::Cite(cite) => {
+                let Some(content) = rendered.content.get(*citation_index) else {
+                    i += 1;
+                    continue;
+                };
+                *citation_index += 1;
+                if rendered.keep_cite_nodes {
+                    cite.content = content.clone();
+                    i += 1;
+                } else {
+                    inlines.splice(i..=i, content.iter().cloned());
+                    i += content.len();
                 }
-                i += 1;
             }
             Inline::Emph(e) => {
-                transform_inlines(&mut e.content, citation_outputs, citation_index, processor);
+                transform_inlines(&mut e.content, rendered, citation_index);
                 i += 1;
             }
             Inline::Strong(s) => {
-                transform_inlines(&mut s.content, citation_outputs, citation_index, processor);
+                transform_inlines(&mut s.content, rendered, citation_index);
                 i += 1;
             }
             Inline::Underline(u) => {
-                transform_inlines(&mut u.content, citation_outputs, citation_index, processor);
+                transform_inlines(&mut u.content, rendered, citation_index);
                 i += 1;
             }
             Inline::Strikeout(s) => {
-                transform_inlines(&mut s.content, citation_outputs, citation_index, processor);
+                transform_inlines(&mut s.content, rendered, citation_index);
                 i += 1;
             }
             Inline::Superscript(s) => {
-                transform_inlines(&mut s.content, citation_outputs, citation_index, processor);
+                transform_inlines(&mut s.content, rendered, citation_index);
                 i += 1;
             }
             Inline::Subscript(s) => {
-                transform_inlines(&mut s.content, citation_outputs, citation_index, processor);
+                transform_inlines(&mut s.content, rendered, citation_index);
                 i += 1;
             }
             Inline::SmallCaps(s) => {
-                transform_inlines(&mut s.content, citation_outputs, citation_index, processor);
+                transform_inlines(&mut s.content, rendered, citation_index);
                 i += 1;
             }
             Inline::Quoted(q) => {
-                transform_inlines(&mut q.content, citation_outputs, citation_index, processor);
+                transform_inlines(&mut q.content, rendered, citation_index);
                 i += 1;
             }
             Inline::Link(l) => {
-                transform_inlines(&mut l.content, citation_outputs, citation_index, processor);
+                transform_inlines(&mut l.content, rendered, citation_index);
                 i += 1;
             }
             Inline::Span(s) => {
-                transform_inlines(&mut s.content, citation_outputs, citation_index, processor);
+                transform_inlines(&mut s.content, rendered, citation_index);
                 i += 1;
             }
             Inline::Note(n) => {
-                transform_blocks(&mut n.content, citation_outputs, citation_index, processor);
+                transform_blocks(&mut n.content, rendered, citation_index);
                 i += 1;
             }
             Inline::Custom(node) => {
                 for slot in node.slots.values_mut() {
                     match slot {
-                        Slot::Block(b) => {
-                            transform_block(b, citation_outputs, citation_index, processor)
+                        Slot::Block(b) => transform_block(b, rendered, citation_index),
+                        Slot::Blocks(bs) => transform_blocks(bs, rendered, citation_index),
+                        Slot::Inline(inner) => {
+                            transform_inline_slot(inner, rendered, citation_index)
                         }
-                        Slot::Blocks(bs) => {
-                            transform_blocks(bs, citation_outputs, citation_index, processor)
-                        }
-                        Slot::Inline(inner) => transform_inlines(
-                            std::slice::from_mut(inner),
-                            citation_outputs,
-                            citation_index,
-                            processor,
-                        ),
-                        Slot::Inlines(is) => {
-                            transform_inlines(is, citation_outputs, citation_index, processor)
-                        }
+                        Slot::Inlines(is) => transform_inlines(is, rendered, citation_index),
                     }
                 }
                 i += 1;
@@ -1111,24 +1834,27 @@ pub fn generate_bibliography(processor: &mut Processor) -> Result<Vec<Block>, Ci
     }
 
     // Convert each entry to blocks
+    let quotes = processor.get_quote_config();
     let mut bib_blocks = Vec::new();
     for (id, output) in entries {
-        let blocks = output.to_blocks();
+        let mut blocks = output.to_blocks();
+        localize_quotes_in_blocks(&mut blocks, &quotes);
         if !blocks.is_empty() {
             // Wrap each entry in a Div with the reference ID
             // Attr is a tuple: (id, classes, attributes)
-            let entry_div = Block::Div(Div {
+            let entry_div = Block::Div(Box::new(Div {
                 attr: (
                     format!("ref-{}", id),
                     vec!["csl-entry".to_string()],
                     hashlink::LinkedHashMap::new(),
-                ),
+                )
+                    .into(),
                 content: blocks,
                 source_info: quarto_source_map::SourceInfo::generated(
                     quarto_source_map::By::citeproc(),
                 ),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
-            });
+            }));
             bib_blocks.push(entry_div);
         }
     }
@@ -1149,6 +1875,18 @@ fn find_refs_div(blocks: &mut [Block]) -> Option<&mut Div> {
         }
     }
     None
+}
+
+/// Whether `blocks` hold a Div with id="refs", at any depth of nested Divs.
+///
+/// A book's references chapter is, as in Quarto 1, a chapter that carries
+/// this div; the book orchestrator uses this to find it when
+/// `book.references` does not name one.
+pub fn contains_refs_div(blocks: &[Block]) -> bool {
+    blocks.iter().any(|block| match block {
+        Block::Div(d) => d.attr.0 == "refs" || contains_refs_div(&d.content),
+        _ => false,
+    })
 }
 
 /// Insert bibliography into the document.
@@ -1180,16 +1918,17 @@ pub fn insert_bibliography(blocks: &mut Vec<Block>, bib_blocks: Vec<Block>) {
     }
 
     // No #refs div found, create one at the end
-    let refs_div = Block::Div(Div {
+    let refs_div = Block::Div(Box::new(Div {
         attr: (
             "refs".to_string(),
             vec!["references".to_string(), "csl-bib-body".to_string()],
             hashlink::LinkedHashMap::new(),
-        ),
+        )
+            .into(),
         content: bib_blocks,
         source_info: quarto_source_map::SourceInfo::generated(quarto_source_map::By::citeproc()),
         attr_source: crate::pandoc::AttrSourceInfo::empty(),
-    });
+    }));
     blocks.push(refs_div);
 }
 
@@ -1687,67 +2426,67 @@ mod tests {
 
     #[test]
     fn test_inlines_to_text_quoted() {
-        let inlines = vec![Inline::Quoted(Quoted {
+        let inlines = vec![Inline::Quoted(Box::new(Quoted {
             quote_type: QuoteType::DoubleQuote,
             content: vec![str_inline("quoted")],
             source_info: si(),
-        })];
+        }))];
         assert_eq!(inlines_to_text(&inlines), "quoted");
     }
 
     #[test]
     fn test_inlines_to_text_code() {
-        let inlines = vec![Inline::Code(Code {
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+        let inlines = vec![Inline::Code(Box::new(Code {
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             text: "println!".to_string(),
             source_info: si(),
             attr_source: crate::pandoc::AttrSourceInfo::empty(),
-        })];
+        }))];
         assert_eq!(inlines_to_text(&inlines), "println!");
     }
 
     #[test]
     fn test_inlines_to_text_math() {
-        let inlines = vec![Inline::Math(Math {
+        let inlines = vec![Inline::Math(Box::new(Math {
             math_type: MathType::InlineMath,
             text: "x^2".to_string(),
             source_info: si(),
             text_source: None,
-        })];
+        }))];
         assert_eq!(inlines_to_text(&inlines), "x^2");
     }
 
     #[test]
     fn test_inlines_to_text_raw_inline() {
-        let inlines = vec![Inline::RawInline(RawInline {
+        let inlines = vec![Inline::RawInline(Box::new(RawInline {
             format: "html".to_string(),
             text: "<b>raw</b>".to_string(),
             source_info: si(),
-        })];
+        }))];
         assert_eq!(inlines_to_text(&inlines), "<b>raw</b>");
     }
 
     #[test]
     fn test_inlines_to_text_link() {
-        let inlines = vec![Inline::Link(crate::pandoc::Link {
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+        let inlines = vec![Inline::Link(Box::new(crate::pandoc::Link {
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             content: vec![str_inline("link text")],
             target: ("https://example.com".to_string(), String::new()),
             source_info: si(),
             attr_source: crate::pandoc::AttrSourceInfo::empty(),
             target_source: crate::pandoc::TargetSourceInfo::empty(),
-        })];
+        }))];
         assert_eq!(inlines_to_text(&inlines), "link text");
     }
 
     #[test]
     fn test_inlines_to_text_span() {
-        let inlines = vec![Inline::Span(crate::pandoc::Span {
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+        let inlines = vec![Inline::Span(Box::new(crate::pandoc::Span {
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             content: vec![str_inline("span content")],
             source_info: si(),
             attr_source: crate::pandoc::AttrSourceInfo::empty(),
-        })];
+        }))];
         assert_eq!(inlines_to_text(&inlines), "span content");
     }
 
@@ -1779,12 +2518,12 @@ mod tests {
             }),
             str_inline("!"),
             Inline::Space(Space { source_info: si() }),
-            Inline::Code(Code {
-                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+            Inline::Code(Box::new(Code {
+                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                 text: "code".to_string(),
                 source_info: si(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
-            }),
+            })),
         ];
         assert_eq!(inlines_to_text(&inlines), "Hello world! code");
     }
@@ -2257,7 +2996,7 @@ mod tests {
 
     #[test]
     fn test_collect_citations_single_citation() {
-        let cite = Inline::Cite(crate::pandoc::Cite {
+        let cite = Inline::Cite(Box::new(crate::pandoc::Cite {
             citations: vec![crate::pandoc::Citation {
                 id: "smith2020".to_string(),
                 prefix: vec![],
@@ -2269,7 +3008,7 @@ mod tests {
             }],
             content: vec![],
             source_info: si(),
-        });
+        }));
         let pandoc = Pandoc {
             meta: meta_map(vec![]),
             blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
@@ -2285,7 +3024,7 @@ mod tests {
 
     #[test]
     fn test_collect_citations_in_emphasis() {
-        let cite = Inline::Cite(crate::pandoc::Cite {
+        let cite = Inline::Cite(Box::new(crate::pandoc::Cite {
             citations: vec![crate::pandoc::Citation {
                 id: "jones2021".to_string(),
                 prefix: vec![],
@@ -2297,7 +3036,7 @@ mod tests {
             }],
             content: vec![],
             source_info: si(),
-        });
+        }));
         let emph = Inline::Emph(Emph {
             content: vec![cite],
             source_info: si(),
@@ -2316,7 +3055,7 @@ mod tests {
 
     #[test]
     fn test_collect_citations_in_block_quote() {
-        let cite = Inline::Cite(crate::pandoc::Cite {
+        let cite = Inline::Cite(Box::new(crate::pandoc::Cite {
             citations: vec![crate::pandoc::Citation {
                 id: "quoted2020".to_string(),
                 prefix: vec![],
@@ -2328,7 +3067,7 @@ mod tests {
             }],
             content: vec![],
             source_info: si(),
-        });
+        }));
         let pandoc = Pandoc {
             meta: meta_map(vec![]),
             blocks: vec![Block::BlockQuote(crate::pandoc::BlockQuote {
@@ -2346,7 +3085,7 @@ mod tests {
 
     #[test]
     fn test_collect_citations_in_div() {
-        let cite = Inline::Cite(crate::pandoc::Cite {
+        let cite = Inline::Cite(Box::new(crate::pandoc::Cite {
             citations: vec![crate::pandoc::Citation {
                 id: "div2020".to_string(),
                 prefix: vec![],
@@ -2358,18 +3097,18 @@ mod tests {
             }],
             content: vec![],
             source_info: si(),
-        });
+        }));
         let pandoc = Pandoc {
             meta: meta_map(vec![]),
-            blocks: vec![Block::Div(crate::pandoc::Div {
-                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+            blocks: vec![Block::Div(Box::new(crate::pandoc::Div {
+                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                 content: vec![Block::Paragraph(crate::pandoc::Paragraph {
                     content: vec![cite],
                     source_info: si(),
                 })],
                 source_info: si(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
-            })],
+            }))],
         };
         let citations = collect_citations(&pandoc);
         assert_eq!(citations.len(), 1);
@@ -2388,7 +3127,7 @@ mod tests {
     fn test_collect_citations_in_custom_node() {
         let mut node = CustomNode::new(
             "Callout",
-            (String::new(), Vec::new(), hashlink::LinkedHashMap::new()),
+            (String::new(), Vec::new(), hashlink::LinkedHashMap::new()).into(),
             si(),
         );
         node.set_slot(
@@ -2400,7 +3139,7 @@ mod tests {
         );
         let pandoc = Pandoc {
             meta: meta_map(vec![]),
-            blocks: vec![Block::Custom(node)],
+            blocks: vec![Block::Custom(Box::new(node))],
         };
         let citations = collect_citations(&pandoc);
         assert_eq!(citations.len(), 1);
@@ -2411,7 +3150,7 @@ mod tests {
     fn test_transform_block_in_custom_node() {
         let mut node = CustomNode::new(
             "Callout",
-            (String::new(), Vec::new(), hashlink::LinkedHashMap::new()),
+            (String::new(), Vec::new(), hashlink::LinkedHashMap::new()).into(),
             si(),
         );
         node.set_slot(
@@ -2421,32 +3160,10 @@ mod tests {
                 source_info: si(),
             })]),
         );
-        let mut block = Block::Custom(node);
-        let citation = Citation {
-            id: None,
-            note_number: Some(1),
-            items: vec![CitationItem {
-                id: "callout2020".to_string(),
-                locator: None,
-                label: None,
-                prefix: None,
-                suffix: None,
-                suppress_author: Some(false),
-                author_only: Some(false),
-                position: None,
-            }],
-        };
-        let rendered = "(Callout, 2020)".to_string();
-        let citation_outputs: Vec<(&Citation, &String)> = vec![(&citation, &rendered)];
-        let style = quarto_csl::parse_csl(DEFAULT_CSL_STYLE).unwrap();
-        let processor = Processor::new(style);
+        let mut block = Block::Custom(Box::new(node));
+        let rendered = str_renders(&["(Callout, 2020)"]);
         let mut citation_index = 0;
-        transform_block(
-            &mut block,
-            &citation_outputs,
-            &mut citation_index,
-            &processor,
-        );
+        transform_block(&mut block, &rendered, &mut citation_index);
 
         let Block::Custom(node) = &block else {
             panic!("expected Block::Custom");
@@ -2458,7 +3175,7 @@ mod tests {
             panic!("expected a Paragraph");
         };
         assert!(
-            matches!(&p.content[0], Inline::Str(s) if s.text == "(Callout, 2020)"),
+            resolved_str(&p.content[0]).is_some_and(|s| s.text == "(Callout, 2020)"),
             "citation inside the custom node was not replaced: {:?}",
             p.content
         );
@@ -2486,12 +3203,12 @@ mod tests {
 
     #[test]
     fn test_insert_bibliography_replaces_existing_refs_div() {
-        let mut blocks = vec![Block::Div(crate::pandoc::Div {
-            attr: ("refs".to_string(), vec![], hashlink::LinkedHashMap::new()),
+        let mut blocks = vec![Block::Div(Box::new(crate::pandoc::Div {
+            attr: ("refs".to_string(), vec![], hashlink::LinkedHashMap::new()).into(),
             content: vec![], // Empty initially
             source_info: si(),
             attr_source: crate::pandoc::AttrSourceInfo::empty(),
-        })];
+        }))];
         let bib_blocks = vec![Block::Paragraph(crate::pandoc::Paragraph {
             content: vec![str_inline("New bibliography")],
             source_info: si(),
@@ -2510,7 +3227,7 @@ mod tests {
 
     // Helper to create a citation inline
     fn make_cite(id: &str) -> Inline {
-        Inline::Cite(crate::pandoc::Cite {
+        Inline::Cite(Box::new(crate::pandoc::Cite {
             citations: vec![crate::pandoc::Citation {
                 id: id.to_string(),
                 prefix: vec![],
@@ -2522,7 +3239,7 @@ mod tests {
             }],
             content: vec![],
             source_info: si(),
-        })
+        }))
     }
 
     // Tests for collect_citations in various block types
@@ -2544,13 +3261,13 @@ mod tests {
     fn test_collect_citations_in_header_block() {
         let pandoc = Pandoc {
             meta: meta_map(vec![]),
-            blocks: vec![Block::Header(crate::pandoc::Header {
+            blocks: vec![Block::Header(Box::new(crate::pandoc::Header {
                 level: 1,
-                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                 content: vec![str_inline("Title "), make_cite("header2020")],
                 source_info: si(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
-            })],
+            }))],
         };
         let citations = collect_citations(&pandoc);
         assert_eq!(citations.len(), 1);
@@ -2561,7 +3278,7 @@ mod tests {
     fn test_collect_citations_in_ordered_list() {
         let pandoc = Pandoc {
             meta: meta_map(vec![]),
-            blocks: vec![Block::OrderedList(crate::pandoc::OrderedList {
+            blocks: vec![Block::OrderedList(Box::new(crate::pandoc::OrderedList {
                 attr: (
                     1,
                     crate::pandoc::ListNumberStyle::Decimal,
@@ -2572,7 +3289,7 @@ mod tests {
                     source_info: si(),
                 })]],
                 source_info: si(),
-            })],
+            }))],
         };
         let citations = collect_citations(&pandoc);
         assert_eq!(citations.len(), 1);
@@ -2621,8 +3338,8 @@ mod tests {
     fn test_collect_citations_in_figure() {
         let pandoc = Pandoc {
             meta: meta_map(vec![]),
-            blocks: vec![Block::Figure(crate::pandoc::Figure {
-                attr: ("fig1".to_string(), vec![], hashlink::LinkedHashMap::new()),
+            blocks: vec![Block::Figure(Box::new(crate::pandoc::Figure {
+                attr: ("fig1".to_string(), vec![], hashlink::LinkedHashMap::new()).into(),
                 caption: crate::pandoc::Caption {
                     short: Some(vec![make_cite("figshort2020")]),
                     long: Some(vec![Block::Paragraph(crate::pandoc::Paragraph {
@@ -2637,7 +3354,7 @@ mod tests {
                 })],
                 source_info: si(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
-            })],
+            }))],
         };
         let citations = collect_citations(&pandoc);
         assert_eq!(citations.len(), 3);
@@ -2655,8 +3372,8 @@ mod tests {
         // Create a table with citations in caption and cells
         let pandoc = Pandoc {
             meta: meta_map(vec![]),
-            blocks: vec![Block::Table(Table {
-                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+            blocks: vec![Block::Table(Box::new(Table {
+                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                 caption: Caption {
                     short: Some(vec![make_cite("tableshort2020")]),
                     long: Some(vec![Block::Paragraph(crate::pandoc::Paragraph {
@@ -2667,11 +3384,11 @@ mod tests {
                 },
                 colspec: vec![(Alignment::Default, crate::pandoc::ColWidth::Default)],
                 head: TableHead {
-                    attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+                    attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                     rows: vec![Row {
-                        attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+                        attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                         cells: vec![Cell {
-                            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+                            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                             alignment: Alignment::Default,
                             row_span: 1,
                             col_span: 1,
@@ -2689,13 +3406,13 @@ mod tests {
                     attr_source: crate::pandoc::AttrSourceInfo::empty(),
                 },
                 bodies: vec![TableBody {
-                    attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+                    attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                     rowhead_columns: 0,
                     head: vec![],
                     body: vec![Row {
-                        attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+                        attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                         cells: vec![Cell {
-                            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+                            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                             alignment: Alignment::Default,
                             row_span: 1,
                             col_span: 1,
@@ -2713,11 +3430,11 @@ mod tests {
                     attr_source: crate::pandoc::AttrSourceInfo::empty(),
                 }],
                 foot: TableFoot {
-                    attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+                    attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                     rows: vec![Row {
-                        attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+                        attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                         cells: vec![Cell {
-                            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+                            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                             alignment: Alignment::Default,
                             row_span: 1,
                             col_span: 1,
@@ -2736,7 +3453,7 @@ mod tests {
                 },
                 source_info: si(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
-            })],
+            }))],
         };
         let citations = collect_citations(&pandoc);
         assert_eq!(citations.len(), 5);
@@ -2879,11 +3596,11 @@ mod tests {
     #[test]
     fn test_collect_citations_in_quoted() {
         let cite = make_cite("quoted2020");
-        let quoted = Inline::Quoted(Quoted {
+        let quoted = Inline::Quoted(Box::new(Quoted {
             quote_type: QuoteType::DoubleQuote,
             content: vec![cite],
             source_info: si(),
-        });
+        }));
         let pandoc = Pandoc {
             meta: meta_map(vec![]),
             blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
@@ -2899,14 +3616,14 @@ mod tests {
     #[test]
     fn test_collect_citations_in_link() {
         let cite = make_cite("link2020");
-        let link = Inline::Link(crate::pandoc::Link {
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+        let link = Inline::Link(Box::new(crate::pandoc::Link {
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             content: vec![cite],
             target: ("https://example.com".to_string(), String::new()),
             source_info: si(),
             attr_source: crate::pandoc::AttrSourceInfo::empty(),
             target_source: crate::pandoc::TargetSourceInfo::empty(),
-        });
+        }));
         let pandoc = Pandoc {
             meta: meta_map(vec![]),
             blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
@@ -2922,12 +3639,12 @@ mod tests {
     #[test]
     fn test_collect_citations_in_span() {
         let cite = make_cite("span2020");
-        let span = Inline::Span(crate::pandoc::Span {
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+        let span = Inline::Span(Box::new(crate::pandoc::Span {
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             content: vec![cite],
             source_info: si(),
             attr_source: crate::pandoc::AttrSourceInfo::empty(),
-        });
+        }));
         let pandoc = Pandoc {
             meta: meta_map(vec![]),
             blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
@@ -2965,7 +3682,7 @@ mod tests {
     // Test citation with prefix and suffix
     #[test]
     fn test_collect_citations_with_prefix_suffix() {
-        let cite = Inline::Cite(crate::pandoc::Cite {
+        let cite = Inline::Cite(Box::new(crate::pandoc::Cite {
             citations: vec![crate::pandoc::Citation {
                 id: "prefixsuffix2020".to_string(),
                 prefix: vec![str_inline("see ")],
@@ -2977,7 +3694,7 @@ mod tests {
             }],
             content: vec![],
             source_info: si(),
-        });
+        }));
         let pandoc = Pandoc {
             meta: meta_map(vec![]),
             blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
@@ -2994,7 +3711,7 @@ mod tests {
     // Test citation modes
     #[test]
     fn test_collect_citations_suppress_author_mode() {
-        let cite = Inline::Cite(crate::pandoc::Cite {
+        let cite = Inline::Cite(Box::new(crate::pandoc::Cite {
             citations: vec![crate::pandoc::Citation {
                 id: "suppress2020".to_string(),
                 prefix: vec![],
@@ -3006,7 +3723,7 @@ mod tests {
             }],
             content: vec![],
             source_info: si(),
-        });
+        }));
         let pandoc = Pandoc {
             meta: meta_map(vec![]),
             blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
@@ -3022,7 +3739,7 @@ mod tests {
 
     #[test]
     fn test_collect_citations_author_in_text_mode() {
-        let cite = Inline::Cite(crate::pandoc::Cite {
+        let cite = Inline::Cite(Box::new(crate::pandoc::Cite {
             citations: vec![crate::pandoc::Citation {
                 id: "authoronly2020".to_string(),
                 prefix: vec![],
@@ -3034,7 +3751,7 @@ mod tests {
             }],
             content: vec![],
             source_info: si(),
-        });
+        }));
         let pandoc = Pandoc {
             meta: meta_map(vec![]),
             blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
@@ -3051,8 +3768,6 @@ mod tests {
     // Tests for transform functions
     #[test]
     fn test_transform_blocks_basic() {
-        use quarto_citeproc::Citation as CpCitation;
-
         let cite = make_cite("smith2020");
         let mut blocks = vec![Block::Paragraph(crate::pandoc::Paragraph {
             content: vec![cite],
@@ -3060,40 +3775,16 @@ mod tests {
         })];
 
         // Create a mock citation output
-        let citations = [CpCitation {
-            id: None,
-            note_number: Some(1),
-            items: vec![quarto_citeproc::CitationItem {
-                id: "smith2020".to_string(),
-                locator: None,
-                label: None,
-                prefix: None,
-                suffix: None,
-                suppress_author: Some(false),
-                author_only: Some(false),
-                position: None,
-            }],
-        }];
-        let rendered = ["(Smith 2020)".to_string()];
-        let citation_outputs: Vec<_> = citations.iter().zip(rendered.iter()).collect();
-
-        // Create a minimal processor
-        let style = quarto_csl::parse_csl(DEFAULT_CSL_STYLE).unwrap();
-        let processor = quarto_citeproc::Processor::new(style);
+        let rendered = str_renders(&["(Smith 2020)"]);
 
         let mut citation_index = 0;
-        transform_blocks(
-            &mut blocks,
-            &citation_outputs,
-            &mut citation_index,
-            &processor,
-        );
+        transform_blocks(&mut blocks, &rendered, &mut citation_index);
 
         // After transformation, the cite should be replaced with a Str
         assert_eq!(blocks.len(), 1);
         if let Block::Paragraph(p) = &blocks[0] {
             assert_eq!(p.content.len(), 1);
-            if let Inline::Str(s) = &p.content[0] {
+            if let Some(s) = resolved_str(&p.content[0]) {
                 assert_eq!(s.text, "(Smith 2020)");
             } else {
                 panic!("Expected Str inline");
@@ -3105,45 +3796,20 @@ mod tests {
 
     #[test]
     fn test_transform_inlines_with_nested_cite() {
-        use quarto_citeproc::Citation as CpCitation;
-
         let cite = make_cite("nested2020");
         let mut inlines = vec![Inline::Emph(Emph {
             content: vec![cite],
             source_info: si(),
         })];
 
-        let citations = [CpCitation {
-            id: None,
-            note_number: Some(1),
-            items: vec![quarto_citeproc::CitationItem {
-                id: "nested2020".to_string(),
-                locator: None,
-                label: None,
-                prefix: None,
-                suffix: None,
-                suppress_author: Some(false),
-                author_only: Some(false),
-                position: None,
-            }],
-        }];
-        let rendered = ["(Nested 2020)".to_string()];
-        let citation_outputs: Vec<_> = citations.iter().zip(rendered.iter()).collect();
-
-        let style = quarto_csl::parse_csl(DEFAULT_CSL_STYLE).unwrap();
-        let processor = quarto_citeproc::Processor::new(style);
+        let rendered = str_renders(&["(Nested 2020)"]);
 
         let mut citation_index = 0;
-        transform_inlines(
-            &mut inlines,
-            &citation_outputs,
-            &mut citation_index,
-            &processor,
-        );
+        transform_inlines(&mut inlines, &rendered, &mut citation_index);
 
         // The Emph should now contain a Str instead of Cite
         if let Inline::Emph(e) = &inlines[0] {
-            if let Inline::Str(s) = &e.content[0] {
+            if let Some(s) = resolved_str(&e.content[0]) {
                 assert_eq!(s.text, "(Nested 2020)");
             } else {
                 panic!("Expected Str inside Emph");
@@ -3155,8 +3821,6 @@ mod tests {
 
     #[test]
     fn test_transform_blocks_in_various_containers() {
-        use quarto_citeproc::Citation as CpCitation;
-
         let cite = make_cite("container2020");
         let mut blocks = vec![
             // Test in BlockQuote
@@ -3168,65 +3832,26 @@ mod tests {
                 source_info: si(),
             }),
             // Test in Div
-            Block::Div(crate::pandoc::Div {
-                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+            Block::Div(Box::new(crate::pandoc::Div {
+                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                 content: vec![Block::Paragraph(crate::pandoc::Paragraph {
                     content: vec![make_cite("div2020")],
                     source_info: si(),
                 })],
                 source_info: si(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
-            }),
+            })),
         ];
 
-        let citations = [
-            CpCitation {
-                id: None,
-                note_number: Some(1),
-                items: vec![quarto_citeproc::CitationItem {
-                    id: "container2020".to_string(),
-                    locator: None,
-                    label: None,
-                    prefix: None,
-                    suffix: None,
-                    suppress_author: Some(false),
-                    author_only: Some(false),
-                    position: None,
-                }],
-            },
-            CpCitation {
-                id: None,
-                note_number: Some(2),
-                items: vec![quarto_citeproc::CitationItem {
-                    id: "div2020".to_string(),
-                    locator: None,
-                    label: None,
-                    prefix: None,
-                    suffix: None,
-                    suppress_author: Some(false),
-                    author_only: Some(false),
-                    position: None,
-                }],
-            },
-        ];
-        let rendered = ["(Container 2020)".to_string(), "(Div 2020)".to_string()];
-        let citation_outputs: Vec<_> = citations.iter().zip(rendered.iter()).collect();
-
-        let style = quarto_csl::parse_csl(DEFAULT_CSL_STYLE).unwrap();
-        let processor = quarto_citeproc::Processor::new(style);
+        let rendered = str_renders(&["(Container 2020)", "(Div 2020)"]);
 
         let mut citation_index = 0;
-        transform_blocks(
-            &mut blocks,
-            &citation_outputs,
-            &mut citation_index,
-            &processor,
-        );
+        transform_blocks(&mut blocks, &rendered, &mut citation_index);
 
         // Check BlockQuote
         if let Block::BlockQuote(bq) = &blocks[0]
             && let Block::Paragraph(p) = &bq.content[0]
-            && let Inline::Str(s) = &p.content[0]
+            && let Some(s) = resolved_str(&p.content[0])
         {
             assert_eq!(s.text, "(Container 2020)");
         }
@@ -3234,7 +3859,7 @@ mod tests {
         // Check Div
         if let Block::Div(d) = &blocks[1]
             && let Block::Paragraph(p) = &d.content[0]
-            && let Inline::Str(s) = &p.content[0]
+            && let Some(s) = resolved_str(&p.content[0])
         {
             assert_eq!(s.text, "(Div 2020)");
         }
@@ -3242,11 +3867,9 @@ mod tests {
 
     #[test]
     fn test_transform_blocks_in_lists() {
-        use quarto_citeproc::Citation as CpCitation;
-
         let mut blocks = vec![
             // Test in OrderedList
-            Block::OrderedList(crate::pandoc::OrderedList {
+            Block::OrderedList(Box::new(crate::pandoc::OrderedList {
                 attr: (
                     1,
                     crate::pandoc::ListNumberStyle::Decimal,
@@ -3257,7 +3880,7 @@ mod tests {
                     source_info: si(),
                 })]],
                 source_info: si(),
-            }),
+            })),
             // Test in BulletList
             Block::BulletList(crate::pandoc::BulletList {
                 content: vec![vec![Block::Paragraph(crate::pandoc::Paragraph {
@@ -3268,54 +3891,15 @@ mod tests {
             }),
         ];
 
-        let citations = [
-            CpCitation {
-                id: None,
-                note_number: Some(1),
-                items: vec![quarto_citeproc::CitationItem {
-                    id: "ordered2020".to_string(),
-                    locator: None,
-                    label: None,
-                    prefix: None,
-                    suffix: None,
-                    suppress_author: Some(false),
-                    author_only: Some(false),
-                    position: None,
-                }],
-            },
-            CpCitation {
-                id: None,
-                note_number: Some(2),
-                items: vec![quarto_citeproc::CitationItem {
-                    id: "bullet2020".to_string(),
-                    locator: None,
-                    label: None,
-                    prefix: None,
-                    suffix: None,
-                    suppress_author: Some(false),
-                    author_only: Some(false),
-                    position: None,
-                }],
-            },
-        ];
-        let rendered = ["(Ordered 2020)".to_string(), "(Bullet 2020)".to_string()];
-        let citation_outputs: Vec<_> = citations.iter().zip(rendered.iter()).collect();
-
-        let style = quarto_csl::parse_csl(DEFAULT_CSL_STYLE).unwrap();
-        let processor = quarto_citeproc::Processor::new(style);
+        let rendered = str_renders(&["(Ordered 2020)", "(Bullet 2020)"]);
 
         let mut citation_index = 0;
-        transform_blocks(
-            &mut blocks,
-            &citation_outputs,
-            &mut citation_index,
-            &processor,
-        );
+        transform_blocks(&mut blocks, &rendered, &mut citation_index);
 
         // Check OrderedList
         if let Block::OrderedList(ol) = &blocks[0]
             && let Block::Paragraph(p) = &ol.content[0][0]
-            && let Inline::Str(s) = &p.content[0]
+            && let Some(s) = resolved_str(&p.content[0])
         {
             assert_eq!(s.text, "(Ordered 2020)");
         }
@@ -3323,7 +3907,7 @@ mod tests {
         // Check BulletList
         if let Block::BulletList(bl) = &blocks[1]
             && let Block::Paragraph(p) = &bl.content[0][0]
-            && let Inline::Str(s) = &p.content[0]
+            && let Some(s) = resolved_str(&p.content[0])
         {
             assert_eq!(s.text, "(Bullet 2020)");
         }
@@ -3331,8 +3915,6 @@ mod tests {
 
     #[test]
     fn test_transform_inlines_various_types() {
-        use quarto_citeproc::Citation as CpCitation;
-
         let mut inlines = vec![
             // Strong
             Inline::Strong(Strong {
@@ -3365,27 +3947,27 @@ mod tests {
                 source_info: si(),
             }),
             // Quoted
-            Inline::Quoted(Quoted {
+            Inline::Quoted(Box::new(Quoted {
                 quote_type: QuoteType::DoubleQuote,
                 content: vec![make_cite("quoted2020")],
                 source_info: si(),
-            }),
+            })),
             // Link
-            Inline::Link(crate::pandoc::Link {
-                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+            Inline::Link(Box::new(crate::pandoc::Link {
+                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                 content: vec![make_cite("link2020")],
                 target: ("https://example.com".to_string(), String::new()),
                 source_info: si(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
                 target_source: crate::pandoc::TargetSourceInfo::empty(),
-            }),
+            })),
             // Span
-            Inline::Span(crate::pandoc::Span {
-                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+            Inline::Span(Box::new(crate::pandoc::Span {
+                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                 content: vec![make_cite("span2020")],
                 source_info: si(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
-            }),
+            })),
         ];
 
         let ids = [
@@ -3399,44 +3981,18 @@ mod tests {
             "link2020",
             "span2020",
         ];
-        let citations: Vec<_> = ids
-            .iter()
-            .enumerate()
-            .map(|(i, id)| CpCitation {
-                id: None,
-                note_number: Some(i as i32 + 1),
-                items: vec![quarto_citeproc::CitationItem {
-                    id: id.to_string(),
-                    locator: None,
-                    label: None,
-                    prefix: None,
-                    suffix: None,
-                    suppress_author: Some(false),
-                    author_only: Some(false),
-                    position: None,
-                }],
-            })
-            .collect();
-        let rendered: Vec<_> = ids.iter().map(|id| format!("({})", id)).collect();
-        let citation_outputs: Vec<_> = citations.iter().zip(rendered.iter()).collect();
-
-        let style = quarto_csl::parse_csl(DEFAULT_CSL_STYLE).unwrap();
-        let processor = quarto_citeproc::Processor::new(style);
+        let rendered: Vec<String> = ids.iter().map(|id| format!("({})", id)).collect();
+        let rendered = str_renders(&rendered);
 
         let mut citation_index = 0;
-        transform_inlines(
-            &mut inlines,
-            &citation_outputs,
-            &mut citation_index,
-            &processor,
-        );
+        transform_inlines(&mut inlines, &rendered, &mut citation_index);
 
         // Check that all citations were transformed
         assert_eq!(citation_index, 9);
 
         // Verify Strong transformation
         if let Inline::Strong(s) = &inlines[0]
-            && let Inline::Str(str) = &s.content[0]
+            && let Some(str) = resolved_str(&s.content[0])
         {
             assert_eq!(str.text, "(strong2020)");
         }
@@ -3444,8 +4000,6 @@ mod tests {
 
     #[test]
     fn test_transform_blocks_in_note() {
-        use quarto_citeproc::Citation as CpCitation;
-
         let mut inlines = vec![Inline::Note(crate::pandoc::Note {
             content: vec![Block::Paragraph(crate::pandoc::Paragraph {
                 content: vec![make_cite("note2020")],
@@ -3454,115 +4008,112 @@ mod tests {
             source_info: si(),
         })];
 
-        let citations = [CpCitation {
-            id: None,
-            note_number: Some(1),
-            items: vec![quarto_citeproc::CitationItem {
-                id: "note2020".to_string(),
-                locator: None,
-                label: None,
-                prefix: None,
-                suffix: None,
-                suppress_author: Some(false),
-                author_only: Some(false),
-                position: None,
-            }],
-        }];
-        let rendered = ["(Note 2020)".to_string()];
-        let citation_outputs: Vec<_> = citations.iter().zip(rendered.iter()).collect();
-
-        let style = quarto_csl::parse_csl(DEFAULT_CSL_STYLE).unwrap();
-        let processor = quarto_citeproc::Processor::new(style);
+        let rendered = str_renders(&["(Note 2020)"]);
 
         let mut citation_index = 0;
-        transform_inlines(
-            &mut inlines,
-            &citation_outputs,
-            &mut citation_index,
-            &processor,
-        );
+        transform_inlines(&mut inlines, &rendered, &mut citation_index);
 
         // Check Note transformation
         if let Inline::Note(n) = &inlines[0]
             && let Block::Paragraph(p) = &n.content[0]
-            && let Inline::Str(s) = &p.content[0]
+            && let Some(s) = resolved_str(&p.content[0])
         {
             assert_eq!(s.text, "(Note 2020)");
         }
     }
 
+    /// A `[^id]: ...` footnote stays a `NoteDefinitionPara` /
+    /// `NoteDefinitionFencedBlock` until the footnotes transform. Citeproc
+    /// running before it (`filters: [citeproc]` puts it in `.pre`) must still
+    /// resolve the citations inside, as it does for body text (issue #1225).
+    fn note_definition_blocks() -> Vec<Block> {
+        vec![
+            Block::Paragraph(crate::pandoc::Paragraph {
+                content: vec![make_cite("body2020")],
+                source_info: si(),
+            }),
+            Block::NoteDefinitionPara(Box::new(crate::pandoc::NoteDefinitionPara {
+                id: "1".to_string(),
+                content: vec![make_cite("para2020")],
+                source_info: si(),
+            })),
+            Block::NoteDefinitionFencedBlock(Box::new(crate::pandoc::NoteDefinitionFencedBlock {
+                id: "2".to_string(),
+                content: vec![Block::Paragraph(crate::pandoc::Paragraph {
+                    content: vec![make_cite("fenced2020")],
+                    source_info: si(),
+                })],
+                source_info: si(),
+            })),
+        ]
+    }
+
+    #[test]
+    fn test_collect_citations_in_note_definitions() {
+        let pandoc = Pandoc {
+            meta: meta_map(vec![]),
+            blocks: note_definition_blocks(),
+        };
+        let ids: Vec<String> = collect_citations(&pandoc)
+            .into_iter()
+            .map(|c| c.items[0].id.clone())
+            .collect();
+        assert_eq!(ids, ["body2020", "para2020", "fenced2020"]);
+    }
+
+    #[test]
+    fn test_transform_note_definitions() {
+        let mut blocks = note_definition_blocks();
+        let rendered = str_renders(&["(Body 2020)", "(Para 2020)", "(Fenced 2020)"]);
+
+        let mut citation_index = 0;
+        transform_blocks(&mut blocks, &rendered, &mut citation_index);
+        assert_eq!(citation_index, 3);
+
+        let Block::NoteDefinitionPara(def) = &blocks[1] else {
+            panic!("expected NoteDefinitionPara");
+        };
+        assert_eq!(resolved_str(&def.content[0]).unwrap().text, "(Para 2020)");
+        let Block::NoteDefinitionFencedBlock(def) = &blocks[2] else {
+            panic!("expected NoteDefinitionFencedBlock");
+        };
+        let Block::Paragraph(p) = &def.content[0] else {
+            panic!("expected Paragraph");
+        };
+        assert_eq!(resolved_str(&p.content[0]).unwrap().text, "(Fenced 2020)");
+    }
+
     #[test]
     fn test_transform_blocks_plain_and_header() {
-        use quarto_citeproc::Citation as CpCitation;
-
         let mut blocks = vec![
             Block::Plain(crate::pandoc::Plain {
                 content: vec![make_cite("plain2020")],
                 source_info: si(),
             }),
-            Block::Header(crate::pandoc::Header {
+            Block::Header(Box::new(crate::pandoc::Header {
                 level: 1,
-                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                 content: vec![make_cite("header2020")],
                 source_info: si(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
-            }),
+            })),
         ];
 
-        let citations = [
-            CpCitation {
-                id: None,
-                note_number: Some(1),
-                items: vec![quarto_citeproc::CitationItem {
-                    id: "plain2020".to_string(),
-                    locator: None,
-                    label: None,
-                    prefix: None,
-                    suffix: None,
-                    suppress_author: Some(false),
-                    author_only: Some(false),
-                    position: None,
-                }],
-            },
-            CpCitation {
-                id: None,
-                note_number: Some(2),
-                items: vec![quarto_citeproc::CitationItem {
-                    id: "header2020".to_string(),
-                    locator: None,
-                    label: None,
-                    prefix: None,
-                    suffix: None,
-                    suppress_author: Some(false),
-                    author_only: Some(false),
-                    position: None,
-                }],
-            },
-        ];
-        let rendered = ["(Plain 2020)".to_string(), "(Header 2020)".to_string()];
-        let citation_outputs: Vec<_> = citations.iter().zip(rendered.iter()).collect();
-
-        let style = quarto_csl::parse_csl(DEFAULT_CSL_STYLE).unwrap();
-        let processor = quarto_citeproc::Processor::new(style);
+        let rendered = str_renders(&["(Plain 2020)", "(Header 2020)"]);
 
         let mut citation_index = 0;
-        transform_blocks(
-            &mut blocks,
-            &citation_outputs,
-            &mut citation_index,
-            &processor,
-        );
+        transform_blocks(&mut blocks, &rendered, &mut citation_index);
 
         // Check Plain
         if let Block::Plain(p) = &blocks[0]
-            && let Inline::Str(s) = &p.content[0]
+            && let Some(s) = resolved_str(&p.content[0])
         {
             assert_eq!(s.text, "(Plain 2020)");
         }
 
         // Check Header
         if let Block::Header(h) = &blocks[1]
-            && let Inline::Str(s) = &h.content[0]
+            && let Some(s) = resolved_str(&h.content[0])
         {
             assert_eq!(s.text, "(Header 2020)");
         }
@@ -3570,8 +4121,6 @@ mod tests {
 
     #[test]
     fn test_transform_blocks_definition_list() {
-        use quarto_citeproc::Citation as CpCitation;
-
         let mut blocks = vec![Block::DefinitionList(crate::pandoc::DefinitionList {
             content: vec![(
                 vec![make_cite("term2020")],
@@ -3583,58 +4132,19 @@ mod tests {
             source_info: si(),
         })];
 
-        let citations = [
-            CpCitation {
-                id: None,
-                note_number: Some(1),
-                items: vec![quarto_citeproc::CitationItem {
-                    id: "term2020".to_string(),
-                    locator: None,
-                    label: None,
-                    prefix: None,
-                    suffix: None,
-                    suppress_author: Some(false),
-                    author_only: Some(false),
-                    position: None,
-                }],
-            },
-            CpCitation {
-                id: None,
-                note_number: Some(2),
-                items: vec![quarto_citeproc::CitationItem {
-                    id: "def2020".to_string(),
-                    locator: None,
-                    label: None,
-                    prefix: None,
-                    suffix: None,
-                    suppress_author: Some(false),
-                    author_only: Some(false),
-                    position: None,
-                }],
-            },
-        ];
-        let rendered = ["(Term 2020)".to_string(), "(Def 2020)".to_string()];
-        let citation_outputs: Vec<_> = citations.iter().zip(rendered.iter()).collect();
-
-        let style = quarto_csl::parse_csl(DEFAULT_CSL_STYLE).unwrap();
-        let processor = quarto_citeproc::Processor::new(style);
+        let rendered = str_renders(&["(Term 2020)", "(Def 2020)"]);
 
         let mut citation_index = 0;
-        transform_blocks(
-            &mut blocks,
-            &citation_outputs,
-            &mut citation_index,
-            &processor,
-        );
+        transform_blocks(&mut blocks, &rendered, &mut citation_index);
 
         // Check DefinitionList
         if let Block::DefinitionList(dl) = &blocks[0] {
             let (term, defs) = &dl.content[0];
-            if let Inline::Str(s) = &term[0] {
+            if let Some(s) = resolved_str(&term[0]) {
                 assert_eq!(s.text, "(Term 2020)");
             }
             if let Block::Paragraph(p) = &defs[0][0]
-                && let Inline::Str(s) = &p.content[0]
+                && let Some(s) = resolved_str(&p.content[0])
             {
                 assert_eq!(s.text, "(Def 2020)");
             }
@@ -3643,44 +4153,19 @@ mod tests {
 
     #[test]
     fn test_transform_blocks_line_block() {
-        use quarto_citeproc::Citation as CpCitation;
-
         let mut blocks = vec![Block::LineBlock(crate::pandoc::LineBlock {
             content: vec![vec![make_cite("line2020")]],
             source_info: si(),
         })];
 
-        let citations = [CpCitation {
-            id: None,
-            note_number: Some(1),
-            items: vec![quarto_citeproc::CitationItem {
-                id: "line2020".to_string(),
-                locator: None,
-                label: None,
-                prefix: None,
-                suffix: None,
-                suppress_author: Some(false),
-                author_only: Some(false),
-                position: None,
-            }],
-        }];
-        let rendered = ["(Line 2020)".to_string()];
-        let citation_outputs: Vec<_> = citations.iter().zip(rendered.iter()).collect();
-
-        let style = quarto_csl::parse_csl(DEFAULT_CSL_STYLE).unwrap();
-        let processor = quarto_citeproc::Processor::new(style);
+        let rendered = str_renders(&["(Line 2020)"]);
 
         let mut citation_index = 0;
-        transform_blocks(
-            &mut blocks,
-            &citation_outputs,
-            &mut citation_index,
-            &processor,
-        );
+        transform_blocks(&mut blocks, &rendered, &mut citation_index);
 
         // Check LineBlock
         if let Block::LineBlock(lb) = &blocks[0]
-            && let Inline::Str(s) = &lb.content[0][0]
+            && let Some(s) = resolved_str(&lb.content[0][0])
         {
             assert_eq!(s.text, "(Line 2020)");
         }
@@ -3744,7 +4229,7 @@ mod tests {
         ]);
 
         // Create a citation
-        let cite = Inline::Cite(crate::pandoc::Cite {
+        let cite = Inline::Cite(Box::new(crate::pandoc::Cite {
             citations: vec![crate::pandoc::Citation {
                 id: "test2020".to_string(),
                 prefix: vec![],
@@ -3756,7 +4241,7 @@ mod tests {
             }],
             content: vec![],
             source_info: si(),
-        });
+        }));
 
         let pandoc = Pandoc {
             meta: meta_map(vec![("references", meta_array(vec![full_ref]))]),
@@ -3786,6 +4271,241 @@ mod tests {
         }
     }
 
+    /// Pre-rendered citation content, one plain `Str` per citation, for
+    /// driving the `transform_*` walkers directly.
+    fn str_renders<S: AsRef<str>>(texts: &[S]) -> RenderedCitations {
+        RenderedCitations {
+            content: texts.iter().map(|t| vec![str_inline(t.as_ref())]).collect(),
+            keep_cite_nodes: true,
+        }
+    }
+
+    /// The rendered `Str` a resolved `Cite` holds as its content.
+    fn resolved_str(inline: &Inline) -> Option<&crate::pandoc::Str> {
+        match inline {
+            Inline::Cite(cite) => match cite.content.as_slice() {
+                [Inline::Str(s)] => Some(s),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// An inline CSL reference `{id, author: Family, issued: year}`.
+    fn inline_reference(id: &str, family: &str, year: i64) -> ConfigValue {
+        meta_map(vec![
+            ("id", meta_string(id)),
+            ("type", meta_string("book")),
+            ("title", meta_string("A Title")),
+            (
+                "author",
+                meta_array(vec![meta_map(vec![
+                    ("family", meta_string(family)),
+                    ("given", meta_string("Jane")),
+                ])]),
+            ),
+            (
+                "issued",
+                meta_map(vec![(
+                    "date-parts",
+                    meta_array(vec![meta_array(vec![meta_int(year)])]),
+                )]),
+            ),
+        ])
+    }
+
+    fn cite_of(ids: &[&str]) -> Inline {
+        Inline::Cite(Box::new(crate::pandoc::Cite {
+            citations: ids
+                .iter()
+                .map(|id| crate::pandoc::Citation {
+                    id: id.to_string(),
+                    prefix: vec![],
+                    suffix: vec![],
+                    mode: crate::pandoc::CitationMode::NormalCitation,
+                    note_num: 0,
+                    hash: 0,
+                    id_source: None,
+                })
+                .collect(),
+            content: vec![],
+            source_info: si(),
+        }))
+    }
+
+    /// Run the filter over one paragraph holding `cite`, with the two
+    /// inline references `doe2020` and `roe2021`, and return the
+    /// paragraph's inlines.
+    fn run_on_cite(cite: Inline, link_citations: Option<bool>) -> Vec<Inline> {
+        run_on_cite_for("html", cite, link_citations)
+    }
+
+    /// [`run_on_cite`] for the given target format.
+    fn run_on_cite_for(target: &str, cite: Inline, link_citations: Option<bool>) -> Vec<Inline> {
+        use crate::pandoc::ast_context::ASTContext;
+
+        let mut meta = vec![(
+            "references",
+            meta_array(vec![
+                inline_reference("doe2020", "Doe", 2020),
+                inline_reference("roe2021", "Roe", 2021),
+            ]),
+        )];
+        if let Some(link) = link_citations {
+            meta.push(("link-citations", meta_bool(link)));
+        }
+        let pandoc = Pandoc {
+            meta: meta_map(meta),
+            blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
+                content: vec![cite],
+                source_info: si(),
+            })],
+        };
+        let (out, _, _, _) = apply_citeproc_filter(
+            pandoc,
+            ASTContext::new(),
+            target,
+            Path::new("."),
+            &NativeRuntime::new(),
+        )
+        .expect("citeproc filter");
+        match &out.blocks[0] {
+            Block::Paragraph(p) => p.content.clone(),
+            other => panic!("expected the paragraph first, got {other:?}"),
+        }
+    }
+
+    /// The text of `inlines`, looking through every container.
+    fn plain(inlines: &[Inline]) -> String {
+        inlines
+            .iter()
+            .map(|i| match i {
+                Inline::Str(s) => s.text.clone(),
+                Inline::Space(_) => " ".to_string(),
+                Inline::Cite(c) => plain(&c.content),
+                Inline::Link(l) => plain(&l.content),
+                Inline::Span(s) => plain(&s.content),
+                Inline::Emph(e) => plain(&e.content),
+                _ => String::new(),
+            })
+            .collect()
+    }
+
+    /// Every link under `inlines`, as (target, attributes, text).
+    fn links(inlines: &[Inline]) -> Vec<(String, Vec<(String, String)>, String)> {
+        let mut found = Vec::new();
+        for i in inlines {
+            match i {
+                Inline::Link(l) => found.push((
+                    l.target.0.clone(),
+                    l.attr
+                        .2
+                        .iter()
+                        .map(|(k, v)| (k.clone(), v.clone()))
+                        .collect(),
+                    plain(&l.content),
+                )),
+                Inline::Cite(c) => found.extend(links(&c.content)),
+                Inline::Span(s) => found.extend(links(&s.content)),
+                _ => {}
+            }
+        }
+        found
+    }
+
+    /// A resolved citation stays a `Cite` node whose content is the
+    /// rendered text, as Pandoc's citeproc leaves it, so writers keep the
+    /// `<span class="citation" data-cites="...">` wrapper (GH #1026).
+    #[test]
+    fn resolved_citation_keeps_its_cite_node() {
+        let inlines = run_on_cite(cite_of(&["doe2020"]), None);
+        assert_eq!(inlines.len(), 1, "{inlines:?}");
+        let Inline::Cite(cite) = &inlines[0] else {
+            panic!("expected the Cite node to survive, got {inlines:?}")
+        };
+        assert_eq!(cite.citations[0].id, "doe2020");
+        assert_eq!(plain(&cite.content), "(Doe 2020)");
+    }
+
+    /// `link-citations: true` links each cited item to its bibliography
+    /// entry (`#ref-<id>`, `role="doc-biblioref"`), leaving the citation's
+    /// own delimiters outside the links, as Pandoc does.
+    #[test]
+    fn link_citations_links_each_item_to_its_entry() {
+        let inlines = run_on_cite(cite_of(&["doe2020", "roe2021"]), Some(true));
+        assert_eq!(plain(&inlines), "(Doe 2020; Roe 2021)");
+        let role = vec![("role".to_string(), "doc-biblioref".to_string())];
+        assert_eq!(
+            links(&inlines),
+            vec![
+                (
+                    "#ref-doe2020".to_string(),
+                    role.clone(),
+                    "Doe 2020".to_string()
+                ),
+                ("#ref-roe2021".to_string(), role, "Roe 2021".to_string()),
+            ]
+        );
+    }
+
+    /// A Pandoc writer would re-emit a surviving `Cite` as native `@key`
+    /// syntax (the `citations` extension), so Pandoc-writer targets get
+    /// the rendered inlines spliced in place of the `Cite` node, with no
+    /// wrapper (an empty `Span` would print as `<span>` in EPUB).
+    #[test]
+    fn pandoc_writer_targets_get_the_text_in_place_of_the_cite_node() {
+        for target in ["gfm", "typst", "epub"] {
+            let inlines = run_on_cite_for(target, cite_of(&["doe2020"]), Some(true));
+            assert!(
+                !inlines
+                    .iter()
+                    .any(|i| matches!(i, Inline::Cite(_) | Inline::Span(_))),
+                "{target}: {inlines:?}"
+            );
+            assert_eq!(plain(&inlines), "(Doe 2020)", "{target}");
+            assert_eq!(links(&inlines).len(), 1, "{target}: link kept");
+        }
+    }
+
+    /// Rendered citation text arrives as merged `Str` runs, as Pandoc's
+    /// builder produces them. Split runs make writers escape the start of
+    /// each chunk: Typst wrote `2020\;` for the `;` delimiter.
+    #[test]
+    fn rendered_citation_merges_adjacent_strs() {
+        fn assert_no_adjacent_strs(inlines: &[Inline]) {
+            for pair in inlines.windows(2) {
+                assert!(
+                    !matches!(pair, [Inline::Str(_), Inline::Str(_)]),
+                    "adjacent Strs in {inlines:?}"
+                );
+            }
+            for i in inlines {
+                match i {
+                    Inline::Cite(c) => assert_no_adjacent_strs(&c.content),
+                    Inline::Link(l) => assert_no_adjacent_strs(&l.content),
+                    _ => {}
+                }
+            }
+        }
+        for target in ["html", "typst"] {
+            for link in [None, Some(true)] {
+                let inlines = run_on_cite_for(target, cite_of(&["doe2020", "roe2021"]), link);
+                assert_no_adjacent_strs(&inlines);
+                assert_eq!(plain(&inlines), "(Doe 2020; Roe 2021)");
+            }
+        }
+    }
+
+    /// Without `link-citations` (or with it false) nothing is linked.
+    #[test]
+    fn citations_are_not_linked_by_default() {
+        for setting in [None, Some(false)] {
+            let inlines = run_on_cite(cite_of(&["doe2020"]), setting);
+            assert!(links(&inlines).is_empty(), "{setting:?}: {inlines:?}");
+            assert_eq!(plain(&inlines), "(Doe 2020)");
+        }
+    }
+
     #[test]
     #[cfg(not(target_arch = "wasm32"))]
     fn test_load_bibtex_bibliography() {
@@ -3806,7 +4526,7 @@ mod tests {
         .unwrap();
 
         let references =
-            load_bibliography("references.bib", dir.path(), &NativeRuntime::new()).unwrap();
+            load_bibliography("references.bib", dir.path(), &NativeRuntime::new(), None).unwrap();
         assert_eq!(references.len(), 1);
 
         let reference = &references[0];
@@ -3841,6 +4561,77 @@ mod tests {
         assert_eq!(
             reference.issued.as_ref().unwrap().date_parts,
             Some(vec![vec![1984]])
+        );
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn test_load_bibtex_von_part_particle_follows_useprefix() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("references.bib"),
+            r#"@article{default,
+  author = {de Vries, Anna and van der Berg, Klaas},
+  title = {Default},
+  year = {2019}
+}
+@article{useprefix,
+  author = {de Vries, Anna},
+  title = {Useprefix},
+  year = {2019},
+  options = {useprefix}
+}
+@article{useprefixtrue,
+  author = {de Vries, Anna},
+  title = {Useprefix true},
+  year = {2019},
+  options = {maxnames=3, useprefix = true}
+}
+@article{useprefixfalse,
+  author = {de Vries, Anna},
+  title = {Useprefix false},
+  year = {2019},
+  options = {useprefix=false}
+}"#,
+        )
+        .unwrap();
+
+        let references =
+            load_bibliography("references.bib", dir.path(), &NativeRuntime::new(), None).unwrap();
+        let particles = |id: &str| -> Vec<(Option<String>, Option<String>, Option<String>)> {
+            references
+                .iter()
+                .find(|reference| reference.id == id)
+                .unwrap()
+                .author
+                .as_ref()
+                .unwrap()
+                .iter()
+                .map(|name| {
+                    (
+                        name.family.clone(),
+                        name.dropping_particle.clone(),
+                        name.non_dropping_particle.clone(),
+                    )
+                })
+                .collect()
+        };
+        let s = |value: &str| Some(value.to_string());
+
+        // biblatex's default (useprefix=false): the von-part drops.
+        assert_eq!(
+            particles("default"),
+            vec![(s("Vries"), s("de"), None), (s("Berg"), s("van der"), None),]
+        );
+        assert_eq!(
+            particles("useprefixfalse"),
+            vec![(s("Vries"), s("de"), None)]
+        );
+        // useprefix: the von-part is kept with the family name.
+        assert_eq!(particles("useprefix"), vec![(s("Vries"), None, s("de"))]);
+        assert_eq!(
+            particles("useprefixtrue"),
+            vec![(s("Vries"), None, s("de"))]
         );
     }
 
@@ -3907,7 +4698,7 @@ mod tests {
         .unwrap();
 
         let references =
-            load_bibliography("references.bib", dir.path(), &NativeRuntime::new()).unwrap();
+            load_bibliography("references.bib", dir.path(), &NativeRuntime::new(), None).unwrap();
         let by_id = |id: &str| {
             references
                 .iter()
@@ -3951,14 +4742,28 @@ mod tests {
             Some("Master’s thesis")
         );
         assert_eq!(by_id("report2023").ref_type, "report");
-        assert_eq!(by_id("misc2025").ref_type, "article");
+        // BibTeX `institution` and `school` become the CSL publisher,
+        // as in pandoc's citeproc (GH #1305).
+        assert_eq!(
+            by_id("report2023").publisher.as_deref(),
+            Some("Example Institute")
+        );
+        assert_eq!(
+            by_id("phd2020").publisher.as_deref(),
+            Some("Example University")
+        );
+        assert_eq!(
+            by_id("masters2021").publisher.as_deref(),
+            Some("Example College")
+        );
+        assert_eq!(by_id("misc2025").ref_type, "");
         assert_eq!(
             by_id("misc2025").author.as_ref().unwrap()[0]
                 .literal
                 .as_deref(),
             Some("World Health Organization")
         );
-        assert_eq!(by_id("unknown2026").ref_type, "article");
+        assert_eq!(by_id("unknown2026").ref_type, "");
         assert_eq!(
             by_id("macro2025").container_title.as_deref(),
             Some("Journal of testing")
@@ -3982,7 +4787,7 @@ mod tests {
         .unwrap();
 
         let references =
-            load_bibliography("references.bib", dir.path(), &NativeRuntime::new()).unwrap();
+            load_bibliography("references.bib", dir.path(), &NativeRuntime::new(), None).unwrap();
         assert_eq!(
             references[0].title.as_deref(),
             Some(
@@ -4002,6 +4807,159 @@ mod tests {
 
     #[test]
     #[cfg(not(target_arch = "wasm32"))]
+    fn test_load_bibtex_non_english_keeps_title_case() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("references.bib"),
+            r#"@article{nl,
+  title = {Onderweg in Nederland {CBS} 2025},
+  journal = {Tijdschrift voor Vervoerswetenschap}
+}
+@article{langid,
+  title = {Onderweg in Nederland},
+  langid = {dutch}
+}
+@article{english,
+  title = {Travel in The Netherlands},
+  langid = {british}
+}"#,
+        )
+        .unwrap();
+        let by_id = |references: &[Reference], id: &str| {
+            references.iter().find(|r| r.id == id).cloned().unwrap()
+        };
+
+        // The document `lang` applies to entries without their own language.
+        let references = load_bibliography(
+            "references.bib",
+            dir.path(),
+            &NativeRuntime::new(),
+            Some("nl"),
+        )
+        .unwrap();
+        let nl = by_id(&references, "nl");
+        assert_eq!(
+            nl.title.as_deref(),
+            Some("Onderweg in Nederland <span class=\"nocase\">CBS</span> 2025")
+        );
+        assert_eq!(
+            nl.container_title.as_deref(),
+            Some("Tijdschrift voor Vervoerswetenschap")
+        );
+        // An entry's own `langid` wins over the document `lang`.
+        assert_eq!(
+            by_id(&references, "english").title.as_deref(),
+            Some("Travel in the netherlands")
+        );
+
+        // Without a document `lang`, English is assumed unless `langid` says
+        // otherwise.
+        let references =
+            load_bibliography("references.bib", dir.path(), &NativeRuntime::new(), None).unwrap();
+        assert_eq!(
+            by_id(&references, "nl").title.as_deref(),
+            Some("Onderweg in nederland <span class=\"nocase\">CBS</span> 2025")
+        );
+        assert_eq!(
+            by_id(&references, "langid").title.as_deref(),
+            Some("Onderweg in Nederland")
+        );
+    }
+
+    #[test]
+    fn test_is_english_language() {
+        for lang in ["en", "en-US", "EN-gb", "english", "British", "american"] {
+            assert!(is_english_language(lang), "{lang}");
+        }
+        for lang in ["nl", "nl-NL", "dutch", "de", "german", "fr-CA"] {
+            assert!(!is_english_language(lang), "{lang}");
+        }
+    }
+
+    // ---- CSL YAML bibliography files (bd-lr7ehdp9, issue #1407) ----
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn load_yaml_bibliography(
+        name: &str,
+        content: &str,
+    ) -> Result<Vec<Reference>, CiteprocFilterError> {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(name), content).unwrap();
+        load_bibliography(name, dir.path(), &NativeRuntime::new(), None)
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn test_load_csl_yaml_references_key() {
+        // Pandoc's CSL YAML: a `references:` list, optionally inside
+        // `---` / `...` document markers. Numbers, date-parts, and
+        // fields Reference has no slot for all survive.
+        let references = load_yaml_bibliography(
+            "refs.yaml",
+            "---\nreferences:\n- id: lamport94\n  type: book\n  title: A Document Preparation System\n  volume: 3\n  author:\n  - family: Lamport\n    given: Leslie\n  issued:\n    date-parts: [[1994, 2]]\n  custom-thing: kept\n...\n",
+        )
+        .unwrap();
+        assert_eq!(references.len(), 1);
+        let reference = &references[0];
+        assert_eq!(reference.id, "lamport94");
+        assert_eq!(reference.ref_type, "book");
+        assert_eq!(
+            reference.title.as_deref(),
+            Some("A Document Preparation System")
+        );
+        assert_eq!(
+            reference.volume.as_ref().map(|value| value.as_str()),
+            Some("3".to_string())
+        );
+        assert_eq!(
+            reference.author.as_ref().unwrap()[0].family.as_deref(),
+            Some("Lamport")
+        );
+        assert_eq!(
+            reference.issued.as_ref().unwrap().date_parts,
+            Some(vec![vec![1994, 2]])
+        );
+        assert!(reference.other.contains_key("custom-thing"));
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn test_load_csl_yaml_bare_list_and_yml_extension() {
+        // Pandoc also accepts a bare top-level list.
+        let references =
+            load_yaml_bibliography("refs.yml", "- id: a\n  type: book\n- id: b\n  type: book\n")
+                .unwrap();
+        let ids: Vec<_> = references.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(ids, ["a", "b"]);
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn test_load_csl_yaml_without_references_is_empty() {
+        // Pandoc reads a YAML file with no `references:` as no references.
+        assert!(
+            load_yaml_bibliography("refs.yaml", "title: nothing here\n")
+                .unwrap()
+                .is_empty()
+        );
+        assert!(load_yaml_bibliography("refs.yaml", "").unwrap().is_empty());
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn test_load_csl_yaml_malformed_returns_parse_error() {
+        assert!(matches!(
+            load_yaml_bibliography("refs.yaml", "references: [unclosed\n"),
+            Err(CiteprocFilterError::BibliographyParseError(_, _))
+        ));
+        assert!(matches!(
+            load_yaml_bibliography("refs.yaml", "references: not-a-list\n"),
+            Err(CiteprocFilterError::BibliographyParseError(_, _))
+        ));
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
     fn test_load_bibtex_malformed_file_returns_parse_error() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
@@ -4011,7 +4969,7 @@ mod tests {
         .unwrap();
 
         assert!(matches!(
-            load_bibliography("malformed.bib", dir.path(), &NativeRuntime::new()),
+            load_bibliography("malformed.bib", dir.path(), &NativeRuntime::new(), None),
             Err(CiteprocFilterError::BibliographyParseError(_, _))
         ));
     }
@@ -4058,16 +5016,17 @@ mod tests {
 
     #[test]
     fn test_insert_bibliography_adds_classes_to_existing_refs_div() {
-        let mut blocks = vec![Block::Div(crate::pandoc::Div {
+        let mut blocks = vec![Block::Div(Box::new(crate::pandoc::Div {
             attr: (
                 "refs".to_string(),
                 vec![], // No classes initially
                 hashlink::LinkedHashMap::new(),
-            ),
+            )
+                .into(),
             content: vec![],
             source_info: si(),
             attr_source: crate::pandoc::AttrSourceInfo::empty(),
-        })];
+        }))];
         let bib_blocks = vec![Block::Paragraph(crate::pandoc::Paragraph {
             content: vec![str_inline("Ref 1")],
             source_info: si(),
@@ -4239,9 +5198,36 @@ mod tests {
     }
 
     #[test]
+    fn localize_quotes_uses_locale_marks_and_alternates_when_nested() {
+        // Issue #1110: Pandoc's citeproc writes the locale's quote marks as
+        // text in a Span; nested quotes take the inner marks.
+        let quotes = QuoteConfig {
+            outer_open: "„".to_string(),
+            outer_close: "“".to_string(),
+            inner_open: "‚".to_string(),
+            inner_close: "‘".to_string(),
+        };
+        let quoted = |content: Inlines| {
+            Inline::Quoted(Box::new(Quoted {
+                quote_type: QuoteType::DoubleQuote,
+                content,
+                source_info: si(),
+            }))
+        };
+        let mut inlines = vec![quoted(vec![
+            str_inline("a "),
+            quoted(vec![str_inline("b")]),
+        ])];
+        localize_quotes(&mut inlines, &quotes, 0);
+        merge_adjacent_strs(&mut inlines);
+        assert_eq!(inlines_to_text(&inlines), "„a ‚b‘“");
+        assert!(matches!(&inlines[0], Inline::Span(_)));
+    }
+
+    #[test]
     fn bibliography_is_read_through_the_runtime() {
         let rt = MemRuntime::new(&[("/mem/refs.bib", MEM_BIB)]);
-        let refs = load_bibliography("refs.bib", Path::new("/mem"), &rt).unwrap();
+        let refs = load_bibliography("refs.bib", Path::new("/mem"), &rt, None).unwrap();
         assert_eq!(refs.len(), 1);
         assert_eq!(refs[0].id, "knuth1984");
     }
@@ -4290,7 +5276,8 @@ mod tests {
         let err = apply_citeproc_filter(pandoc, ASTContext::new(), "typst", Path::new("/mem"), &rt)
             .expect_err("a missing bibliography must fail");
         let msg = err.to_string();
-        assert!(msg.contains("/mem/refs.bib"), "{msg}");
+        let expected = Path::new("/mem").join("refs.bib");
+        assert!(msg.contains(&expected.display().to_string()), "{msg}");
         assert!(!msg.contains("not supported on this platform"), "{msg}");
     }
 
@@ -4304,6 +5291,569 @@ mod tests {
         let err = apply_citeproc_filter(pandoc, ASTContext::new(), "typst", Path::new("/mem"), &rt)
             .expect_err("a missing CSL must fail");
         let msg = err.to_string();
-        assert!(msg.contains("/mem/absent.csl"), "{msg}");
+        let expected = Path::new("/mem").join("absent.csl");
+        assert!(msg.contains(&expected.display().to_string()), "{msg}");
+    }
+
+    // ---- Bibliography scope: cited + nocite only (issue #1109, bd-o5zfde39) ----
+    //
+    // Pandoc / Quarto 1 list only references the document cites (anywhere,
+    // metadata included) plus those named in `nocite`; `nocite: "@*"` lists
+    // all of them. See Pandoc's `getReferences` in Text/Pandoc/Citeproc.hs.
+
+    const SCOPE_BIB: &str = "@book{uncited,\n  author = {Doe, John},\n  title = {Uncited Work},\n  year = {2021}\n}\n\n\
+@book{cited,\n  author = {Smith, Jane},\n  title = {Cited Work},\n  year = {2020}\n}\n\n\
+@book{extra,\n  author = {Brown, Bob},\n  title = {Nocite Work},\n  year = {2018}\n}\n";
+
+    /// A numeric style whose bibliography has no `<sort>`: entries print
+    /// `[n]` then the title, in citation-number order of registration.
+    const NUMERIC_CSL: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<style xmlns="http://purl.org/net/xbiblio/csl" version="1.0" class="in-text" default-locale="en-US">
+  <info><title>Numeric</title><id>numeric</id><updated>2026-01-01T00:00:00+00:00</updated></info>
+  <citation><layout><text variable="citation-number" prefix="[" suffix="]"/></layout></citation>
+  <bibliography><layout><text variable="citation-number" prefix="[" suffix="] "/><text variable="title"/></layout></bibliography>
+</style>
+"#;
+
+    fn meta_inlines(inlines: Vec<Inline>) -> ConfigValue {
+        ConfigValue {
+            value: ConfigValueKind::PandocInlines(inlines),
+            source_info: quarto_source_map::SourceInfo::for_test(),
+            merge_op: quarto_pandoc_types::config_value::MergeOp::default(),
+        }
+    }
+
+    /// Run the filter on a document citing `cited` against `SCOPE_BIB`, with
+    /// `extra_meta` added to the metadata.
+    fn render_scoped(extra_meta: Vec<(&str, ConfigValue)>, files: &[(&str, &str)]) -> Pandoc {
+        render_citing(&["cited"], extra_meta, files)
+    }
+
+    /// Like [`render_scoped`], but the body cites `cited_ids`, one
+    /// citation each, in order.
+    fn render_citing(
+        cited_ids: &[&str],
+        extra_meta: Vec<(&str, ConfigValue)>,
+        files: &[(&str, &str)],
+    ) -> Pandoc {
+        let mut all_files = vec![("/mem/refs.bib", SCOPE_BIB)];
+        all_files.extend_from_slice(files);
+        let rt = MemRuntime::new(&all_files);
+        let mut meta = vec![("bibliography", meta_string("refs.bib"))];
+        meta.extend(extra_meta);
+        let pandoc = Pandoc {
+            meta: meta_map(meta),
+            blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
+                content: cited_ids.iter().map(|id| make_cite(id)).collect(),
+                source_info: si(),
+            })],
+        };
+        let (out, _, _, _) =
+            apply_citeproc_filter(pandoc, ASTContext::new(), "html", Path::new("/mem"), &rt)
+                .unwrap();
+        out
+    }
+
+    /// The bibliography entries (`ref-<id>` Divs) in output order, with
+    /// each entry's plain text.
+    fn bibliography_entries(pandoc: &Pandoc) -> Vec<(String, String)> {
+        fn walk(blocks: &[Block], out: &mut Vec<(String, String)>) {
+            for block in blocks {
+                if let Block::Div(d) = block {
+                    if let Some(id) = d.attr.0.strip_prefix("ref-") {
+                        let mut text = String::new();
+                        for b in &d.content {
+                            match b {
+                                Block::Paragraph(p) => text.push_str(&inlines_to_text(&p.content)),
+                                Block::Plain(p) => text.push_str(&inlines_to_text(&p.content)),
+                                _ => {}
+                            }
+                        }
+                        out.push((id.to_string(), text));
+                    } else {
+                        walk(&d.content, out);
+                    }
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(&pandoc.blocks, &mut out);
+        out
+    }
+
+    /// A BibTeX `@misc` entry has no CSL type, as in Pandoc, so the
+    /// default style renders it as a generic document: no quoted title,
+    /// no "Preprint" (issue #1311).
+    #[test]
+    fn bibtex_misc_renders_as_generic_document() {
+        let bib = "@misc{m, author={Doe, Jane}, title={A web page}, year={2023}, \
+                   url={https://example.org}}";
+        let rt = MemRuntime::new(&[("/mem/misc.bib", bib)]);
+        let pandoc = Pandoc {
+            meta: meta_map(vec![
+                ("bibliography", meta_string("misc.bib")),
+                ("nocite", meta_string("@m")),
+            ]),
+            blocks: vec![],
+        };
+        let (out, _, _, _) =
+            apply_citeproc_filter(pandoc, ASTContext::new(), "html", Path::new("/mem"), &rt)
+                .unwrap();
+        let entries = bibliography_entries(&out);
+        assert_eq!(entries.len(), 1, "{entries:?}");
+        let text = &entries[0].1;
+        assert!(!text.contains("Preprint"), "{text}");
+        assert!(!text.contains('\u{201C}'), "{text}");
+        assert!(text.contains("A Web Page"), "{text}");
+    }
+
+    fn entry_ids(pandoc: &Pandoc) -> Vec<String> {
+        let mut ids: Vec<String> = bibliography_entries(pandoc)
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+        ids.sort();
+        ids
+    }
+
+    #[test]
+    fn bibliography_lists_only_cited_references() {
+        let out = render_scoped(vec![], &[]);
+        assert_eq!(entry_ids(&out), vec!["cited"]);
+    }
+
+    #[test]
+    fn nocite_citation_adds_its_reference() {
+        let out = render_scoped(
+            vec![("nocite", meta_inlines(vec![make_cite("extra")]))],
+            &[],
+        );
+        assert_eq!(entry_ids(&out), vec!["cited", "extra"]);
+    }
+
+    #[test]
+    fn nocite_wildcard_citation_lists_every_reference() {
+        let out = render_scoped(vec![("nocite", meta_inlines(vec![make_cite("*")]))], &[]);
+        assert_eq!(entry_ids(&out), vec!["cited", "extra", "uncited"]);
+    }
+
+    #[test]
+    fn nocite_plain_string_ids_add_their_references() {
+        // `nocite: !str "@extra, @uncited"` stays a plain string.
+        let out = render_scoped(vec![("nocite", meta_string("@extra, @uncited"))], &[]);
+        assert_eq!(entry_ids(&out), vec!["cited", "extra", "uncited"]);
+    }
+
+    #[test]
+    fn nocite_plain_string_wildcard_lists_every_reference() {
+        // `nocite: !str "@*"`, the workaround until `@*` parses (bd-ae2i9ei1).
+        let out = render_scoped(vec![("nocite", meta_string("@*"))], &[]);
+        assert_eq!(entry_ids(&out), vec!["cited", "extra", "uncited"]);
+    }
+
+    #[test]
+    fn citation_in_other_metadata_counts_as_cited() {
+        // Pandoc collects citation ids from the whole document, metadata
+        // included.
+        let out = render_scoped(
+            vec![("abstract", meta_inlines(vec![make_cite("extra")]))],
+            &[],
+        );
+        assert_eq!(entry_ids(&out), vec!["cited", "extra"]);
+    }
+
+    #[test]
+    fn inline_references_are_scoped_too() {
+        let reference = |id: &str| {
+            meta_map(vec![
+                ("id", meta_string(id)),
+                ("type", meta_string("book")),
+                ("title", meta_string(id)),
+            ])
+        };
+        let out = render_scoped(
+            vec![
+                (
+                    "references",
+                    meta_array(vec![reference("inline-uncited"), reference("inline-extra")]),
+                ),
+                ("nocite", meta_inlines(vec![make_cite("inline-extra")])),
+            ],
+            &[],
+        );
+        assert_eq!(entry_ids(&out), vec!["cited", "inline-extra"]);
+    }
+
+    #[test]
+    fn nocite_entries_are_numbered_after_cited_ones() {
+        let out = render_scoped(
+            vec![
+                ("csl", meta_string("numeric.csl")),
+                ("nocite", meta_inlines(vec![make_cite("extra")])),
+            ],
+            &[("/mem/numeric.csl", NUMERIC_CSL)],
+        );
+        let entries = bibliography_entries(&out);
+        assert_eq!(
+            entries,
+            vec![
+                ("cited".to_string(), "[1] Cited work".to_string()),
+                ("extra".to_string(), "[2] Nocite work".to_string()),
+            ]
+        );
+    }
+
+    // ---- Unsorted styles list by citation number (bd-mumobar8) ----
+    //
+    // `NUMERIC_CSL` has no bibliography `<sort>`. Pandoc lists cited entries
+    // by citation number, then uncited (`nocite`) entries in load order,
+    // whatever order `nocite` names them in. `SCOPE_BIB` load order is
+    // `uncited`, `cited`, `extra`.
+
+    #[test]
+    fn unsorted_style_lists_cited_entries_in_citation_order() {
+        let out = render_citing(
+            &["extra", "cited"],
+            vec![("csl", meta_string("numeric.csl"))],
+            &[("/mem/numeric.csl", NUMERIC_CSL)],
+        );
+        assert_eq!(
+            bibliography_entries(&out),
+            vec![
+                ("extra".to_string(), "[1] Nocite work".to_string()),
+                ("cited".to_string(), "[2] Cited work".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn unsorted_style_lists_nocite_entries_in_load_order() {
+        let out = render_scoped(
+            vec![
+                ("csl", meta_string("numeric.csl")),
+                (
+                    "nocite",
+                    meta_inlines(vec![make_cite("extra"), make_cite("uncited")]),
+                ),
+            ],
+            &[("/mem/numeric.csl", NUMERIC_CSL)],
+        );
+        assert_eq!(
+            bibliography_entries(&out),
+            vec![
+                ("cited".to_string(), "[1] Cited work".to_string()),
+                ("uncited".to_string(), "[2] Uncited work".to_string()),
+                ("extra".to_string(), "[3] Nocite work".to_string()),
+            ]
+        );
+    }
+
+    // ---- Unknown citation keys (issue #1111, bd-s1kn2w1r) ----
+    //
+    // Pandoc's citeproc warns `citation X not found` and renders the item
+    // as bold `X?`, keeping the citation's own affixes and delimiters,
+    // the item's prefix, and dropping its suffix. The item gets no
+    // citation number. Q2 matches that, and the warning carries code
+    // Q-23-2 and the key's span in the source.
+
+    /// A span in a made-up source file, distinct from `si()`, so a test
+    /// can tell the key's location apart from every other node's.
+    fn key_span(start: usize) -> quarto_source_map::SourceInfo {
+        quarto_source_map::SourceInfo::original(quarto_source_map::FileId(7), start, start + 12)
+    }
+
+    /// One `Cite` holding `items` (id, prefix, suffix, id_source).
+    fn cite_items(items: &[(&str, &str, &str, Option<quarto_source_map::SourceInfo>)]) -> Inline {
+        let words = |text: &str| -> Vec<Inline> {
+            if text.is_empty() {
+                vec![]
+            } else {
+                vec![str_inline(text)]
+            }
+        };
+        Inline::Cite(Box::new(crate::pandoc::Cite {
+            citations: items
+                .iter()
+                .map(|(id, prefix, suffix, id_source)| crate::pandoc::Citation {
+                    id: id.to_string(),
+                    prefix: words(prefix),
+                    suffix: words(suffix),
+                    mode: crate::pandoc::CitationMode::NormalCitation,
+                    note_num: 0,
+                    hash: 0,
+                    id_source: id_source.clone(),
+                })
+                .collect(),
+            content: vec![],
+            source_info: si(),
+        }))
+    }
+
+    /// Run the filter on one paragraph of `content` against `SCOPE_BIB`.
+    fn render_paragraph(
+        content: Vec<Inline>,
+        extra_meta: Vec<(&str, ConfigValue)>,
+        files: &[(&str, &str)],
+    ) -> (Pandoc, Vec<DiagnosticMessage>) {
+        let mut all_files = vec![("/mem/refs.bib", SCOPE_BIB)];
+        all_files.extend_from_slice(files);
+        let rt = MemRuntime::new(&all_files);
+        let mut meta = vec![("bibliography", meta_string("refs.bib"))];
+        meta.extend(extra_meta);
+        let pandoc = Pandoc {
+            meta: meta_map(meta),
+            blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
+                content,
+                source_info: si(),
+            })],
+        };
+        let (out, _, diagnostics, _) =
+            apply_citeproc_filter(pandoc, ASTContext::new(), "typst", Path::new("/mem"), &rt)
+                .expect("an unknown citation key must not fail the render");
+        (out, diagnostics)
+    }
+
+    fn first_paragraph(pandoc: &Pandoc) -> &[Inline] {
+        match &pandoc.blocks[0] {
+            Block::Paragraph(p) => &p.content,
+            other => panic!("expected a paragraph first, got {other:?}"),
+        }
+    }
+
+    fn has_strong(inlines: &[Inline], text: &str) -> bool {
+        inlines.iter().any(|i| match i {
+            Inline::Strong(s) => inlines_to_text(&s.content) == text,
+            Inline::Cite(c) => has_strong(&c.content, text),
+            Inline::Span(s) => has_strong(&s.content, text),
+            _ => false,
+        })
+    }
+
+    fn assert_missing_key_warning(
+        d: &DiagnosticMessage,
+        key: &str,
+        location: &quarto_source_map::SourceInfo,
+    ) {
+        assert_eq!(d.code.as_deref(), Some("Q-23-2"), "{d:?}");
+        assert_eq!(
+            d.kind,
+            quarto_error_reporting::DiagnosticKind::Warning,
+            "{d:?}"
+        );
+        assert_eq!(d.location.as_ref(), Some(location), "{d:?}");
+        let text = d.to_text(None);
+        assert!(text.contains(key), "the message must name the key: {text}");
+    }
+
+    #[test]
+    fn unknown_key_renders_as_bold_marker_and_warns_at_its_source() {
+        let (out, diagnostics) = render_paragraph(
+            vec![cite_items(&[
+                ("cited", "", "", None),
+                ("missing2020", "", "", Some(key_span(40))),
+            ])],
+            vec![],
+            &[],
+        );
+        let para = first_paragraph(&out);
+        assert_eq!(inlines_to_text(para), "(Smith 2020; missing2020?)");
+        assert!(has_strong(para, "missing2020?"), "{para:?}");
+        assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+        assert_missing_key_warning(&diagnostics[0], "missing2020", &key_span(40));
+    }
+
+    #[test]
+    fn unknown_key_keeps_its_prefix_and_drops_its_suffix() {
+        let (out, _) = render_paragraph(
+            vec![cite_items(&[("missing2020", "see", ", p. 3", None)])],
+            vec![],
+            &[],
+        );
+        assert_eq!(inlines_to_text(first_paragraph(&out)), "(see missing2020?)");
+    }
+
+    #[test]
+    fn each_unknown_key_warns_once_at_its_first_citation() {
+        let (_, diagnostics) = render_paragraph(
+            vec![
+                cite_items(&[("missing2020", "", "", Some(key_span(10)))]),
+                cite_items(&[("alsomissing", "", "", Some(key_span(30)))]),
+                cite_items(&[("missing2020", "", "", Some(key_span(50)))]),
+            ],
+            vec![],
+            &[],
+        );
+        assert_eq!(diagnostics.len(), 2, "{diagnostics:?}");
+        assert_missing_key_warning(&diagnostics[0], "missing2020", &key_span(10));
+        assert_missing_key_warning(&diagnostics[1], "alsomissing", &key_span(30));
+    }
+
+    #[test]
+    fn unknown_key_takes_no_citation_number() {
+        let (out, _) = render_paragraph(
+            vec![
+                cite_items(&[("missing2020", "", "", None)]),
+                Inline::Space(Space { source_info: si() }),
+                cite_items(&[("cited", "", "", None)]),
+            ],
+            vec![("csl", meta_string("numeric.csl"))],
+            &[("/mem/numeric.csl", NUMERIC_CSL)],
+        );
+        assert_eq!(inlines_to_text(first_paragraph(&out)), "missing2020? [1]");
+        assert_eq!(
+            bibliography_entries(&out),
+            vec![("cited".to_string(), "[1] Cited work".to_string())]
+        );
+    }
+
+    // ---- The same check where Typst resolves citations itself ----
+    //
+    // With `citeproc: false` (Typst's default) the `Cite` nodes reach
+    // Typst, which fails the whole compile on an unknown key and points
+    // at the generated `.typ`. `check_citation_keys` runs the same lookup
+    // first: it warns at the key's source and replaces just that item
+    // with the bold marker, leaving known items as `Cite`s for Typst.
+
+    fn check_paragraph(
+        content: Vec<Inline>,
+        files: &[(&str, &str)],
+    ) -> (Pandoc, Vec<DiagnosticMessage>) {
+        let rt = MemRuntime::new(files);
+        let pandoc = Pandoc {
+            meta: meta_map(vec![("bibliography", meta_string("refs.bib"))]),
+            blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
+                content,
+                source_info: si(),
+            })],
+        };
+        check_citation_keys(pandoc, Path::new("/mem"), &rt)
+    }
+
+    fn cite_ids(inlines: &[Inline]) -> Vec<Vec<String>> {
+        inlines
+            .iter()
+            .filter_map(|i| match i {
+                Inline::Cite(c) => Some(c.citations.iter().map(|c| c.id.clone()).collect()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn key_check_replaces_only_unknown_items_and_warns() {
+        let (out, diagnostics) = check_paragraph(
+            vec![cite_items(&[
+                ("cited", "", "", None),
+                ("missing2020", "", "", Some(key_span(20))),
+            ])],
+            &[("/mem/refs.bib", SCOPE_BIB)],
+        );
+        let para = first_paragraph(&out);
+        assert_eq!(cite_ids(para), vec![vec!["cited".to_string()]], "{para:?}");
+        assert!(has_strong(para, "missing2020?"), "{para:?}");
+        assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+        assert_missing_key_warning(&diagnostics[0], "missing2020", &key_span(20));
+    }
+
+    #[test]
+    fn key_check_replaces_a_wholly_unknown_cite() {
+        let (out, diagnostics) = check_paragraph(
+            vec![cite_items(&[("missing2020", "", "", Some(key_span(5)))])],
+            &[("/mem/refs.bib", SCOPE_BIB)],
+        );
+        let para = first_paragraph(&out);
+        assert!(cite_ids(para).is_empty(), "{para:?}");
+        assert!(has_strong(para, "missing2020?"), "{para:?}");
+        assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    }
+
+    #[test]
+    fn key_check_separates_markers_like_citation_items() {
+        let (out, diagnostics) = check_paragraph(
+            vec![cite_items(&[
+                ("cited", "", "", None),
+                ("missing2020", "", "", None),
+                ("alsomissing", "", "", None),
+            ])],
+            &[("/mem/refs.bib", SCOPE_BIB)],
+        );
+        let para = first_paragraph(&out);
+        assert_eq!(cite_ids(para), vec![vec!["cited".to_string()]], "{para:?}");
+        // The `Cite` keeps no text of its own; Typst renders it.
+        assert_eq!(inlines_to_text(para), " missing2020?; alsomissing?");
+        assert_eq!(diagnostics.len(), 2, "{diagnostics:?}");
+    }
+
+    #[test]
+    fn key_check_leaves_the_document_alone_when_a_bibliography_cannot_be_read() {
+        // Typst reads formats Q2 doesn't (Hayagriva YAML), and reports its
+        // own read errors; the check must not guess.
+        let (out, diagnostics) = check_paragraph(
+            vec![cite_items(&[("missing2020", "", "", Some(key_span(5)))])],
+            &[],
+        );
+        assert_eq!(
+            cite_ids(first_paragraph(&out)),
+            vec![vec!["missing2020".to_string()]]
+        );
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    }
+
+    // Typst reads a `.yml`/`.yaml` bibliography as Hayagriva (entries keyed
+    // by id), not CSL YAML, so the check reads it that way too
+    // (bd-lr7ehdp9: CSL YAML support must not turn Hayagriva keys into
+    // unknown-key markers).
+    const HAYAGRIVA_YML: &str = "harry:\n  type: Book\n  title: Harry Potter\n";
+
+    fn check_with_bibliography(
+        bibliography: &str,
+        content: Vec<Inline>,
+        files: &[(&str, &str)],
+    ) -> (Pandoc, Vec<DiagnosticMessage>) {
+        let rt = MemRuntime::new(files);
+        let pandoc = Pandoc {
+            meta: meta_map(vec![("bibliography", meta_string(bibliography))]),
+            blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
+                content,
+                source_info: si(),
+            })],
+        };
+        check_citation_keys(pandoc, Path::new("/mem"), &rt)
+    }
+
+    #[test]
+    fn key_check_reads_hayagriva_yaml_keys() {
+        let (out, diagnostics) = check_with_bibliography(
+            "refs.yml",
+            vec![cite_items(&[("harry", "", "", None)])],
+            &[("/mem/refs.yml", HAYAGRIVA_YML)],
+        );
+        assert_eq!(
+            cite_ids(first_paragraph(&out)),
+            vec![vec!["harry".to_string()]]
+        );
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+
+        let (_, diagnostics) = check_with_bibliography(
+            "refs.yml",
+            vec![cite_items(&[("missing2020", "", "", None)])],
+            &[("/mem/refs.yml", HAYAGRIVA_YML)],
+        );
+        assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    }
+
+    #[test]
+    fn key_check_leaves_csl_yaml_to_typst() {
+        // Typst cannot read CSL YAML and reports that itself.
+        let (out, diagnostics) = check_with_bibliography(
+            "refs.yaml",
+            vec![cite_items(&[("missing2020", "", "", None)])],
+            &[("/mem/refs.yaml", "references:\n- id: a\n  type: book\n")],
+        );
+        assert_eq!(
+            cite_ids(first_paragraph(&out)),
+            vec![vec!["missing2020".to_string()]]
+        );
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
     }
 }

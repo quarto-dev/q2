@@ -4,9 +4,10 @@
 //! defects fixed rather than carried over. See
 //! `claude-notes/plans/2026-07-28-q2-use-brand-command.md` §"Quarto 1
 //! defects we are deliberately not porting" for the full analysis; the
-//! short version is that Q1 hardcodes `main` as the default branch, and
-//! *predicts* the name of the directory inside a GitHub archive from
-//! the ref string — a prediction that is wrong for refs containing `/`
+//! short version is that Q1 hardcodes `main` as the default branch
+//! (we fetch `archive/HEAD`, which is the default branch whatever its
+//! name), and *predicts* the name of the directory inside a GitHub
+//! archive from the ref string — a prediction that is wrong for refs containing `/`
 //! and for tags beginning with `v`.
 //!
 //! This module does not predict anything. It produces candidate URLs;
@@ -17,7 +18,7 @@ use std::path::{Path, PathBuf};
 
 use crate::error::FetchError;
 
-/// Where a brand source is coming from.
+/// Where a source (a brand, or an extension for `q2 add`) is coming from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
     /// A path on disk: either a directory, or an archive file.
@@ -37,6 +38,13 @@ pub struct RemoteTarget {
     pub description: String,
     /// A page the user can read before trusting it, when we know one.
     pub learn_more: Option<String>,
+    /// The GitHub organization the source belongs to, when known.
+    ///
+    /// `q2 add` installs into `_extensions/<owner>/<name>/`, matching
+    /// Quarto 1's `ExtensionSource.owner` (`extension-host.ts`): set
+    /// for `org/repo` shorthand and for a GitHub archive URL, absent
+    /// for any other URL.
+    pub owner: Option<String>,
 }
 
 /// GitHub serves `.tar.gz` for every ref on every platform.
@@ -48,14 +56,17 @@ pub struct RemoteTarget {
 /// user-supplied URLs and local files.
 const GITHUB_ARCHIVE_EXT: &str = ".tar.gz";
 
-/// Branches probed, in order, when the user gives no `@ref`.
+/// The archive path for a repository's default branch, used when the
+/// user gives no `@ref`.
 ///
 /// Quarto 1 hardcodes `main` and reports "not found" for a repository
 /// whose default branch is `master` — a message that points at the
-/// wrong problem. Probing both costs one extra request in the rare
-/// case and, more importantly, lets the failure message name the real
-/// problem when neither exists.
-const DEFAULT_BRANCHES: [&str; 2] = ["main", "master"];
+/// wrong problem. Guessing a list of branch names is no better: a
+/// repository whose default is `develop` but which keeps an old `main`
+/// installs the stale `main` (#1179). GitHub resolves `HEAD` to the
+/// default branch, whatever it is called, in one request with no API
+/// call or token, and redirects to an archive of that exact commit.
+const DEFAULT_BRANCH_ARCHIVE: &str = "HEAD";
 
 /// Resolve user input into a fetchable target.
 ///
@@ -89,6 +100,7 @@ pub fn resolve_target(input: &str) -> Result<Target, FetchError> {
             subdir: None,
             description: trimmed.to_string(),
             learn_more: None,
+            owner: github_archive_url_owner(trimmed),
         }));
     }
 
@@ -154,14 +166,17 @@ fn parse_github(input: &str) -> Result<RemoteTarget, FetchError> {
         // A ref could be either a tag or a branch, and GitHub serves
         // them from different paths. Try tag first: `@v1.2.0` is
         // overwhelmingly a tag, and a branch of the same name is rare.
+        // A commit SHA (full or short) is neither, and GitHub serves it
+        // only at the plain `archive/<sha>` path, so that comes last:
+        // a tag or branch with the same name still wins (#1005).
         Some(r) => vec![
             github_archive_url(org, repo, "tags", r),
             github_archive_url(org, repo, "heads", r),
+            format!("https://github.com/{org}/{repo}/archive/{r}{GITHUB_ARCHIVE_EXT}"),
         ],
-        None => DEFAULT_BRANCHES
-            .iter()
-            .map(|branch| github_archive_url(org, repo, "heads", branch))
-            .collect(),
+        None => vec![format!(
+            "https://github.com/{org}/{repo}/archive/{DEFAULT_BRANCH_ARCHIVE}{GITHUB_ARCHIVE_EXT}"
+        )],
     };
 
     let description = match git_ref {
@@ -174,7 +189,25 @@ fn parse_github(input: &str) -> Result<RemoteTarget, FetchError> {
         subdir,
         description,
         learn_more: Some(format!("https://github.com/{org}/{repo}")),
+        owner: Some(org.to_string()),
     })
+}
+
+/// The organization in a `https://github.com/<org>/<repo>/archive/...`
+/// URL, mirroring Quarto 1's `kGithubArchiveUrlSource`. Any other URL
+/// has no owner. The organization is validated with the same character
+/// rule as shorthand, since it becomes a directory name.
+fn github_archive_url_owner(url: &str) -> Option<String> {
+    let rest = url
+        .strip_prefix("https://github.com/")
+        .or_else(|| url.strip_prefix("https://www.github.com/"))?;
+    let mut segments = rest.split('/');
+    let org = segments.next()?;
+    let repo = segments.next()?;
+    let archive = segments.next()?;
+    let valid =
+        |s: &str| !s.is_empty() && s.chars().all(is_github_name_char) && s != "." && s != "..";
+    (archive == "archive" && valid(org) && valid(repo)).then(|| org.to_string())
 }
 
 fn is_github_name_char(c: char) -> bool {
@@ -223,19 +256,51 @@ mod tests {
         let r = remote("https://example.com/brand.zip");
         assert_eq!(r.candidates, ["https://example.com/brand.zip"]);
         assert!(r.subdir.is_none());
+        assert!(r.owner.is_none(), "a non-GitHub URL has no owner");
     }
 
     #[test]
-    fn bare_org_repo_probes_main_then_master() {
+    fn shorthand_records_the_organization_as_owner() {
+        assert_eq!(
+            remote("posit-dev/brand").owner.as_deref(),
+            Some("posit-dev")
+        );
+        assert_eq!(
+            remote("org/repo/sub@v1").owner.as_deref(),
+            Some("org"),
+            "subdir and ref do not change the owner"
+        );
+    }
+
+    #[test]
+    fn a_github_archive_url_records_its_organization() {
+        let r = remote("https://github.com/quarto-ext/fontawesome/archive/refs/tags/v1.0.0.zip");
+        assert_eq!(r.owner.as_deref(), Some("quarto-ext"));
+        // Not an archive URL: a repository page is not something we
+        // can tell the owner of an installed archive from.
+        assert!(
+            remote("https://github.com/quarto-ext/fontawesome")
+                .owner
+                .is_none()
+        );
+        assert!(
+            remote("https://github.com/../x/archive/a.zip")
+                .owner
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn bare_org_repo_fetches_the_default_branch_through_archive_head() {
         // Quarto 1 probes only `main`, so a master-default repository
-        // reports "not found" (extension-host.ts:114).
+        // reports "not found" (extension-host.ts:114). Guessing branch
+        // names also installs a stale `main` from a repository whose
+        // default is something else (#1179); `archive/HEAD` is whatever
+        // the default branch is.
         let r = remote("posit-dev/brand");
         assert_eq!(
             r.candidates,
-            [
-                "https://github.com/posit-dev/brand/archive/refs/heads/main.tar.gz",
-                "https://github.com/posit-dev/brand/archive/refs/heads/master.tar.gz",
-            ]
+            ["https://github.com/posit-dev/brand/archive/HEAD.tar.gz"]
         );
         assert_eq!(
             r.learn_more.as_deref(),
@@ -244,15 +309,32 @@ mod tests {
     }
 
     #[test]
-    fn a_ref_probes_tag_then_branch() {
+    fn a_ref_probes_tag_then_branch_then_commit() {
         let r = remote("org/repo@v1.2.0");
         assert_eq!(
             r.candidates,
             [
                 "https://github.com/org/repo/archive/refs/tags/v1.2.0.tar.gz",
                 "https://github.com/org/repo/archive/refs/heads/v1.2.0.tar.gz",
+                "https://github.com/org/repo/archive/v1.2.0.tar.gz",
             ]
         );
+    }
+
+    #[test]
+    fn a_commit_sha_is_reachable_through_the_plain_archive_path() {
+        // GitHub serves a commit (full or short SHA) only at
+        // `archive/<sha>.tar.gz`; both `refs/` paths 404 for it (#1005).
+        for sha in ["6b520912a7b26a72e1b0826f6b201c2e69b2b3c7", "6b52091"] {
+            let r = remote(&format!("quarto-ext/fontawesome@{sha}"));
+            assert_eq!(
+                r.candidates.last().map(String::as_str),
+                Some(
+                    format!("https://github.com/quarto-ext/fontawesome/archive/{sha}.tar.gz")
+                        .as_str()
+                )
+            );
+        }
     }
 
     #[test]

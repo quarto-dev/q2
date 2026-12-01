@@ -7,7 +7,7 @@
  * Binary asset uploads go through `NewAssetDialog` (a sibling component).
  */
 
-import { useState, useCallback, useRef, useEffect } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { normalizeProjectPath } from '@quarto/preview-renderer/types/project';
 import { discoverTemplates, type ProjectTemplate } from '../services/templateService';
 import ModalDialog from './ModalDialog';
@@ -60,10 +60,18 @@ export default function NewFileDialog({
   onCreateTextFile,
   initialFilename,
 }: NewFileDialogProps) {
-  const [filename, setFilename] = useState('');
-  const [folder, setFolder] = useState('');
-  const [fileType, setFileType] = useState<FileTypeChoice>('qmd');
-  const [customExtension, setCustomExtension] = useState('');
+  // Parents mount this dialog only while it is open, so every open is a
+  // fresh mount: the form seeds once from initialFilename here, and no
+  // reset-on-close effect is needed (bd-cp9wzu6o).
+  const [seed] = useState(() =>
+    initialFilename ? splitInitial(initialFilename) : { folder: '', name: '', ext: '' }
+  );
+  const seedChoice: FileTypeChoice = seed.ext ? choiceForExtension(seed.ext) : 'qmd';
+  const [filename, setFilename] = useState(
+    seedChoice === 'other' ? `${seed.name}.${seed.ext}` : seed.name
+  );
+  const [folder, setFolder] = useState(seed.folder);
+  const [fileType, setFileType] = useState<FileTypeChoice>(seedChoice);
   const [error, setError] = useState<string | null>(null);
 
   // Template state
@@ -71,23 +79,8 @@ export default function NewFileDialog({
   const [selectedTemplate, setSelectedTemplate] = useState<ProjectTemplate | null>(null);
   const [loadingTemplates, setLoadingTemplates] = useState(false);
 
-  const filenameInputRef = useRef<HTMLInputElement>(null);
 
-  // Seed the folder picker and filename input on open.
-  useEffect(() => {
-    if (isOpen && initialFilename) {
-      const { folder: f, name, ext } = splitInitial(initialFilename);
-      setFolder(f);
-      setFilename(name);
-      if (ext) {
-        const choice = choiceForExtension(ext);
-        setFileType(choice);
-        setCustomExtension(choice === 'other' ? ext : '');
-      }
-    }
-  }, [isOpen, initialFilename]);
-
-  // Load templates when the dialog opens.
+  // Load templates when the dialog opens (once per mount).
   useEffect(() => {
     if (isOpen) {
       setLoadingTemplates(true);
@@ -102,27 +95,6 @@ export default function NewFileDialog({
         .finally(() => {
           setLoadingTemplates(false);
         });
-    }
-  }, [isOpen]);
-
-  // Focus the filename input when the dialog opens.
-  useEffect(() => {
-    if (isOpen) {
-      setTimeout(() => filenameInputRef.current?.focus(), 100);
-    }
-  }, [isOpen]);
-
-  // Reset state when the dialog closes.
-  useEffect(() => {
-    if (!isOpen) {
-      setFilename('');
-      setFolder('');
-      setFileType('qmd');
-      setCustomExtension('');
-      setError(null);
-      setTemplates([]);
-      setSelectedTemplate(null);
-      setLoadingTemplates(false);
     }
   }, [isOpen]);
 
@@ -142,22 +114,18 @@ export default function NewFileDialog({
     [existingPaths]
   );
 
-  // Extension from the type picker; empty means "other" with nothing typed.
-  const extension =
-    fileType === 'other' ? customExtension.trim().replace(/^\.+/, '').toLowerCase() : fileType;
-
   const handleCreateTextFile = useCallback(() => {
-    if (!extension) {
-      setError(dialogs.newFile.errorExtensionRequired);
-      return;
-    }
     const base = filename.trim();
     if (!base) {
       setError(dialogs.newFile.errorRequired);
       return;
     }
-    // Don't double the extension if the user typed it into the name too.
-    const withExt = base.toLowerCase().endsWith(`.${extension}`) ? base : `${base}.${extension}`;
+    // "other" takes the name as typed. A specific type appends its
+    // extension unless the user typed it into the name too.
+    const withExt =
+      fileType === 'other' || base.toLowerCase().endsWith(`.${fileType}`)
+        ? base
+        : `${base}.${fileType}`;
     const path = normalizeProjectPath(folder ? `${folder}/${withExt}` : withExt);
     const validationError = validateFilename(path);
     if (validationError) {
@@ -167,7 +135,7 @@ export default function NewFileDialog({
     const content = selectedTemplate?.strippedContent ?? '';
     onCreateTextFile(path, content);
     onClose();
-  }, [folder, filename, extension, selectedTemplate, validateFilename, onCreateTextFile, onClose]);
+  }, [folder, filename, fileType, selectedTemplate, validateFilename, onCreateTextFile, onClose]);
 
   // Enter submits; Escape and Tab containment are owned by ModalDialog.
   const handleKeyDown = useCallback(
@@ -240,17 +208,17 @@ export default function NewFileDialog({
                   setFileType(t);
                   setError(null);
                 }}
-                customExtension={customExtension}
-                onCustomExtensionChange={(e) => {
-                  setCustomExtension(e);
-                  setError(null);
-                }}
               />
             </div>
             <div className="filename-input">
               <label htmlFor="filename">{dialogs.newFile.filenameLabel}</label>
               <input
-                ref={filenameInputRef}
+                // autoFocus, not a deferred focus(): a timer fires after the
+                // user may already have moved focus (e.g. to Cancel) and
+                // yanks it back, so Enter submits instead of cancelling.
+                // ModalDialog captures its restore target during render,
+                // before autoFocus runs.
+                autoFocus
                 id="filename"
                 type="text"
                 className="qh-input focus-accent"
@@ -259,7 +227,11 @@ export default function NewFileDialog({
                   setFilename(e.target.value);
                   setError(null);
                 }}
-                placeholder={dialogs.newFile.filenamePlaceholder}
+                placeholder={
+                  fileType === 'other'
+                    ? dialogs.newFile.filenamePlaceholderOther
+                    : dialogs.newFile.filenamePlaceholder
+                }
               />
             </div>
             {error && <div className="qh-error inline">{error}</div>}

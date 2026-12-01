@@ -20,6 +20,9 @@ mod brand;
 mod config;
 mod source;
 
+/// Shared with `q2 add`, which installs into the same project root.
+pub(crate) use config::find_project_config;
+
 use anyhow::{Context, Result};
 use quarto_error_reporting::{DiagnosticMessage, diagnostic_to_json};
 use quarto_source_map::SourceContext;
@@ -42,22 +45,21 @@ pub struct BrandArgs {
 pub fn execute_brand(args: BrandArgs) -> Result<()> {
     let cwd = std::env::current_dir().context("determine current directory")?;
 
-    // `--dry-run` reports what *would* happen. Combining it with a flag
-    // whose only effect is to authorize something is a contradiction
-    // worth rejecting rather than silently resolving: the user has
-    // asked both "don't do it" and "do it even though".
-    for (flag, set) in [("--force", args.force), ("--trust", args.trust)] {
-        if args.dry_run && set {
-            let failure = CommandFailure::new(
-                format!("{flag} cannot be combined with --dry-run"),
-                format!(
-                    "--dry-run writes nothing, so there is nothing for {flag} to \
-                     authorize. Run with --dry-run alone to preview, then re-run \
-                     with {flag} to proceed."
-                ),
-            );
-            fail(&failure.0, args.json);
-        }
+    // `--dry-run` reports what *would* happen. Combining it with
+    // `--force`, whose only effect is to authorize overwriting local
+    // state, is a contradiction worth rejecting rather than silently
+    // resolving: the user has asked both "don't do it" and "do it even
+    // though". `--trust` is different: a dry run of a remote source
+    // still downloads it to build the plan, and `--trust` authorizes
+    // that fetch, so it combines with `--dry-run`.
+    if args.dry_run && args.force {
+        let failure = CommandFailure::new(
+            "--force cannot be combined with --dry-run",
+            "--dry-run writes nothing, so there is nothing for --force to \
+             authorize. Run with --dry-run alone to preview, then re-run \
+             with --force to proceed.",
+        );
+        fail(&failure.0, args.json);
     }
 
     let request = brand::BrandRequest {
@@ -129,7 +131,13 @@ fn fail(diag: &DiagnosticMessage, json: bool) -> ! {
     if json {
         emit_json_line(&diagnostic_to_json(diag, &SourceContext::new()));
     } else {
-        eprintln!("{}", diag.to_text(None));
+        eprintln!(
+            "{}",
+            diag.to_text_with_options(
+                None,
+                &crate::commands::terminal_style::stderr_text_options()
+            )
+        );
     }
     std::process::exit(1);
 }
@@ -138,7 +146,13 @@ fn emit_warning(diag: &DiagnosticMessage, json: bool) {
     if json {
         emit_json_line(&diagnostic_to_json(diag, &SourceContext::new()));
     } else {
-        eprintln!("{}", diag.to_text(None));
+        eprintln!(
+            "{}",
+            diag.to_text_with_options(
+                None,
+                &crate::commands::terminal_style::stderr_text_options()
+            )
+        );
     }
 }
 

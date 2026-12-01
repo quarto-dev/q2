@@ -134,8 +134,15 @@ fn escape_html_attr(value: &str) -> String {
         .replace('<', "&lt;")
 }
 
+/// Escape a string for HTML *text* context (not attributes).
+pub(crate) fn escape_html_text(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
 const MINIMAL_HTML_TEMPLATE: &str = r#"<!DOCTYPE html>
-<html$if(lang)$ lang="$lang$"$endif$>
+<html$if(lang)$ lang="$lang$"$endif$$if(dir)$ dir="$dir$"$endif$>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -191,13 +198,14 @@ $endfor$
 ///   exists (same transform); gates the `<header>` emission
 /// - `$date$` - publication date
 /// - `$abstract$` - document abstract (rendered as HTML blocks)
-/// - `$body-classes$` - CSS classes for body element. A top-level
-///   `body-classes` supplied by the author or a filter is kept
-///   wholesale and suppresses the compose below. Otherwise
+/// - `$body-classes$` - CSS classes for body element.
 ///   `render_with_compiled_template` accumulates: the structural base
 ///   from `rendered.navigation.body-classes` (written by
-///   `SidebarRenderTransform`, e.g. `nav-sidebar docked`), then
-///   `fullcontent` when nothing occupies the right margin, then
+///   `SidebarRenderTransform`, e.g. `nav-sidebar docked`), then a
+///   top-level `body-classes` supplied by the author or a filter
+///   (added to the computed classes, not replacing them, as in Q1 —
+///   GH #1218), then `fullcontent` when nothing occupies the right
+///   margin, then
 ///   `nav-fixed` when a navbar is rendered, then the color-mode class.
 ///   `fullcontent` shrinks the right margin to near-nothing (to
 ///   `0.14*margin-width` per segment without a sidebar; to zero in the
@@ -242,8 +250,14 @@ $endfor$
 ///   for the page-footer slot, written by `RepoActionsRenderTransform`.
 /// - `$rendered.navigation.page_navigation$` - Rendered prev/next page-nav strip
 /// - `$rendered.navigation.footer$` - Rendered page-footer HTML (if page-footer: set)
-const FULL_HTML_TEMPLATE: &str = r#"<!DOCTYPE html>
-<html$if(lang)$ lang="$lang$"$endif$>
+/// The `<head>` shared by [`FULL_HTML_TEMPLATE`] and
+/// [`DASHBOARD_HTML_TEMPLATE`] (meta tags, title, linked CSS and scripts,
+/// math, header includes). A macro so both templates are built with
+/// `concat!` from one literal.
+macro_rules! html_head {
+    () => {
+        r#"<!DOCTYPE html>
+<html$if(lang)$ lang="$lang$"$endif$$if(dir)$ dir="$dir$"$endif$>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -275,6 +289,9 @@ $endfor$
 $if(math)$
 $math$
 $endif$
+$if(rendered.search.head)$
+$rendered.search.head$
+$endif$
 $for(scripts)$
 $if(scripts.src)$<script src="$scripts.src$"$scripts.attribs$></script>$else$<script src="$scripts$"></script>$endif$
 $endfor$
@@ -282,16 +299,30 @@ $for(header-includes)$
 $header-includes$
 $endfor$
 </head>
-<body class="$body-classes$">
+"#
+    };
+}
+
+const FULL_HTML_TEMPLATE: &str = concat!(
+    html_head!(),
+    r#"<body class="$body-classes$">
+$skip-link()$
 $if(color-mode-script)$
 $color-mode-script$
 $endif$
 $if(rendered.draft-alert-text)$
 <div id="quarto-draft-alert" class="alert alert-warning"><i class="bi bi-pencil-square"></i>$rendered.draft-alert-text$</div>
 $endif$
+$if(rendered.search.head)$
+<div id="quarto-search-results"></div>
+$endif$
 $if(rendered.navigation.navbar)$
 $quarto-header()$
 $elseif(rendered.navigation.secondary-nav)$
+$quarto-header()$
+$elseif(rendered.navigation.announcement-above)$
+$quarto-header()$
+$elseif(rendered.navigation.announcement-below)$
 $quarto-header()$
 $endif$
 $for(include-before)$
@@ -333,7 +364,7 @@ $endif$
 $endif$
 $endif$
 
-<main class="content$if(main-column)$ $main-column$$endif$$if(rendered.title-block-banner)$ quarto-banner-title-block$endif$" id="quarto-document-content">
+<main class="content$if(main-column)$ $main-column$$endif$$if(rendered.title-block-banner)$ quarto-banner-title-block$endif$" id="quarto-document-content" tabindex="-1">
 
 $if(rendered.title-block-banner)$
 $else$
@@ -358,7 +389,166 @@ $rendered.navigation.footer$
 $endif$
 </body>
 </html>
-"#;
+"#
+);
+
+/// The dashboard page (`format: dashboard`): Q1's
+/// `formats/dashboard/template.html` on Q2's shared head, plus the
+/// container classes Q1's DOM postprocessor adds (`format-dashboard.ts:322-341`).
+///
+/// - `<body>` gets `quarto-dashboard`, and `dashboard-fill` unless
+///   `scrolling: true`, ahead of the computed `$body-classes$`.
+/// - The header is the `title-block` partial, which for dashboards is
+///   [`DASHBOARD_TITLE_BLOCK_PARTIAL`] (overridable through
+///   `template-partials`, as in Q1).
+/// - The body sits in Q1's `div.page-layout-custom`, which also carries
+///   the skip link's `#quarto-document-content` target with
+///   `tabindex="-1"` and `role="main"` (Q1's `injectSkipLink` and
+///   `format-dashboard.ts:337`).
+/// - The closing script initializes bslib cards, as Q1's template does.
+/// - In a website with a navbar, as in Q1: the site header wraps the
+///   dashboard header (`dashboard-site-header`), the content area is the
+///   site\'s `div#quarto-content.quarto-container.page-navbar` (which the
+///   dashboard CSS styles) and the skip link targets it, and the site
+///   footer follows.
+///
+/// Plan: `claude-notes/plans/2026-11-03-dashboard-format-port.md`, Phase 2.
+pub const DASHBOARD_HTML_TEMPLATE: &str = concat!(
+    html_head!(),
+    r##"<body class="$if(scrolling)$quarto-dashboard$else$quarto-dashboard dashboard-fill$endif$ $body-classes$$if(rendered.dashboard.body-classes)$ $rendered.dashboard.body-classes$$endif$">
+$if(rendered.navigation.navbar)$
+<a id="quarto-skip-link" class="visually-hidden-focusable" href="#quarto-content">$skip-to-content-text$</a>
+$else$
+$skip-link()$
+$endif$
+$if(color-mode-script)$
+$color-mode-script$
+$endif$
+$if(rendered.navigation.navbar)$
+${dashboard-site-header()}
+$elseif(rendered.navigation.announcement-above)$
+${dashboard-site-header()}
+$elseif(rendered.navigation.announcement-below)$
+${dashboard-site-header()}
+$else$
+$title-block()$
+$endif$
+$for(include-before)$
+$include-before$
+$endfor$
+<div class="$if(rendered.navigation.navbar)$quarto-container page-navbar $endif$page-layout-custom quarto-dashboard-content bslib-gap-spacing html-fill-container $if(scrolling)$dashboard-scrolling$else$bslib-page-fill$endif$ $if(rendered.dashboard.pages)$quarto-dashboard-pages$endif$$if(rendered.dashboard.content-classes)$ $rendered.dashboard.content-classes$$endif$" id="$if(rendered.navigation.navbar)$quarto-content$else$quarto-document-content$endif$" tabindex="-1" role="main">
+$body$
+</div>
+$for(include-after)$
+$include-after$
+$endfor$
+$if(rendered.navigation.footer)$
+$rendered.navigation.footer$
+$endif$
+<script type="application/javascript">
+window.document.addEventListener("DOMContentLoaded", function (_event) {
+  if (window.bslib && window.bslib.Card) {
+    window.bslib.Card.initializeAllCards();
+  }
+});
+</script>
+</body>
+</html>
+"##
+);
+
+/// A dashboard page in a website: the site\'s `#quarto-header` (its
+/// announcement banner and navbar, as [`QUARTO_HEADER_PARTIAL`] writes
+/// them) with the dashboard\'s own header inside it, after the site\'s
+/// navbar (Q1 `processNavigation`, `format-dashboard-website.ts`, which
+/// moves `#quarto-dashboard-header` into `#quarto-header`). A dashboard
+/// page has no site sidebar or secondary nav (its layout is custom).
+pub const DASHBOARD_SITE_HEADER_PARTIAL: &str = r#"<header id="quarto-header" class="headroom fixed-top">
+$if(rendered.navigation.announcement-above)$
+$rendered.navigation.announcement-above$
+$endif$
+$if(rendered.navigation.navbar)$
+$rendered.navigation.navbar$
+$endif$
+$title-block()$
+$if(rendered.navigation.announcement-below)$
+$rendered.navigation.announcement-below$
+$endif$
+</header>"#;
+
+/// A dashboard's header and navbar: Q1's `formats/dashboard/title-block.html`.
+/// Registered as `title-block` in [`dashboard_html_partials`]. Unlike Q1,
+/// the `navbar-container` closes here rather than inside `_nav-container`,
+/// so the markup stays balanced when there is no title, subtitle or
+/// author. With pages (`rendered.dashboard.pages`, written by
+/// `DashboardTransform`) the toggler is shown and the page tabs follow the
+/// brand block (Q1 `processPages`).
+pub const DASHBOARD_TITLE_BLOCK_PARTIAL: &str = r##"<header id="quarto-dashboard-header">
+<nav class="navbar navbar-expand-md slim" data-bs-theme="dark">
+<div class="navbar-container container-fluid">
+$if(rendered.dashboard.pages)$
+<button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#dashboard-collapse" aria-controls="dashboard-collapse" aria-expanded="false" aria-label="Toggle navigation">
+<span class="navbar-toggler-icon"></span>
+</button>
+$else$
+<button class="navbar-toggler hidden" type="button" data-bs-toggle="collapse" data-bs-target="#dashboard-collapse" aria-controls="dashboard-collapse" aria-expanded="false" aria-label="Toggle navigation">
+<span class="navbar-toggler-icon"></span>
+</button>
+$endif$
+$if(title)$
+${_nav-container()}
+$elseif(rendered.dashboard.logo)$
+${_nav-container()}
+$elseif(subtitle)$
+${_nav-container()}
+$elseif(by-author)$
+${_nav-container()}
+$endif$
+$if(color-mode-script)$
+<button class="quarto-color-scheme-toggle" type="button" role="switch" aria-checked="false" aria-label="$if(quarto.language.toggle-dark-mode)$$quarto.language.toggle-dark-mode$$else$Toggle dark mode$endif$" onclick="window.quartoToggleColorScheme(); return false;"><i class="bi"></i></button>
+$endif$
+$if(rendered.dashboard.pages)$
+<div id="dashboard-collapse" class="navbar-collapse collapse"><ul class="navbar-nav navbar-nav-scroll me-auto" role="tablist">
+$for(rendered.dashboard.pages)$
+<li class="nav-item" role="presentation"><a id="tab-$it.id$" class="nav-link$if(it.active)$ active$endif$" data-bs-toggle="tab" role="tab" data-bs-target="#$it.id$" data-scrolling="$it.scrolling$" href="#$it.id$" aria-controls="$it.id$" aria-selected="$if(it.active)$true$else$false$endif$"><span class="nav-link-text">$it.text$</span></a></li>
+$endfor$
+</ul>
+${_nav-buttons()}
+</div>
+$else$
+${_nav-buttons()}
+$endif$
+</div>
+</nav>
+</header>
+"##;
+
+/// The navbar's brand block: Q1's `formats/dashboard/_nav-container.html`
+/// (title, subtitle, authors). Authors come from the normalized
+/// `by-author` list, comma-separated (Q1 #10334). The logo arrives with
+/// Phase 7.
+/// The dashboard\'s `nav-buttons` links (Q1 `processNavButtons`), from
+/// `rendered.dashboard.nav-buttons`: inside the page collapse when there are
+/// pages, else at the end of the navbar container.
+pub const DASHBOARD_NAV_BUTTONS_PARTIAL: &str = r##"$if(rendered.dashboard.nav-buttons)$<div class="quarto-dashboard-links">
+$for(rendered.dashboard.nav-buttons)$
+<a class="quarto-dashboard-link" href="$it.href$"$if(it.rel)$ rel="$it.rel$"$endif$$if(it.title)$ title="$it.title$"$endif$$if(it.target)$ target="$it.target$"$endif$$if(it.aria-label)$ aria-label="$it.aria-label$"$endif$>$if(it.icon)$<i class="bi bi-$it.icon$"></i>$endif$$if(it.text)$<span class="quarto-dashboard-link-text">$it.text$</span>$endif$</a>
+$endfor$
+</div>$endif$
+"##;
+
+pub const DASHBOARD_NAV_CONTAINER_PARTIAL: &str = r##"<div class="navbar-brand-container">
+$if(rendered.dashboard.logo)$
+<a href="#"><img src="$rendered.dashboard.logo.light.path$" alt="$rendered.dashboard.logo.light.alt$" class="navbar-logo light-content d-inline-block"></a>
+<a href="#"><img src="$rendered.dashboard.logo.dark.path$" alt="$rendered.dashboard.logo.dark.alt$" class="navbar-logo dark-content d-inline-block"></a>
+$endif$
+<div class="navbar-title">
+$if(title)$<div class="navbar-title-text"><a href="#">$title$</a></div>$endif$
+$if(subtitle)$<div class="navbar-subtitle">$subtitle$</div>$endif$
+$if(by-author)$<div class="navbar-author">$for(by-author)$$it.name.literal$$sep$, $endfor$</div>$endif$
+</div>
+</div>
+"##;
 
 // =============================================================================
 // Built-in template partials (title block)
@@ -413,12 +603,17 @@ $endif$
 /// variable (same "Abstract" default, and the `abstract-title`
 /// override keeps working — deviation documented here).
 ///
+/// With `code-tools`, the title is wrapped in
+/// `div.quarto-title-block > div` together with the button and menu from
+/// `rendered.code-tools` (written by `transforms/code_tools.rs`), the
+/// structure Q1's `codetools.ts` builds in its DOM pass.
+///
 /// A document can replace this partial by listing a file named
 /// `title-block.html` under `template-partials` (Q1 compatibility).
 pub const TITLE_BLOCK_PARTIAL: &str = r#"$if(rendered.has-title-block)$
 $if(rendered.title-block-none)$
 <header id="title-block-header">
-$if(title)$<h1 class="title$if(rendered.navigation.secondary-nav-collapsed-title)$ d-none d-lg-block$endif$">$title$</h1>
+$if(title)$$if(rendered.code-tools)$<div class="quarto-title-block"><div><h1 class="title$if(rendered.navigation.secondary-nav-collapsed-title)$ d-none d-lg-block$endif$">$title$</h1>$rendered.code-tools$</div></div>$else$<h1 class="title$if(rendered.navigation.secondary-nav-collapsed-title)$ d-none d-lg-block$endif$">$title$</h1>$endif$
 $endif$
 $if(subtitle)$
 <p class="subtitle">$subtitle$</p>
@@ -444,7 +639,7 @@ $if(rendered.navigation.breadcrumbs)$
 $rendered.navigation.breadcrumbs$
 $endif$
 $if(title)$
-<h1 class="title$if(rendered.navigation.secondary-nav-collapsed-title)$ d-none d-lg-block$endif$">$title$</h1>
+$if(rendered.code-tools)$<div class="quarto-title-block"><div><h1 class="title$if(rendered.navigation.secondary-nav-collapsed-title)$ d-none d-lg-block$endif$">$title$</h1>$rendered.code-tools$</div></div>$else$<h1 class="title$if(rendered.navigation.secondary-nav-collapsed-title)$ d-none d-lg-block$endif$">$title$</h1>$endif$
 $endif$
 $if(subtitle)$
 <p class="subtitle lead">$subtitle$</p>
@@ -476,7 +671,7 @@ $rendered.navigation.breadcrumbs$
 $endif$
 <div class="quarto-title">
 $if(title)$
-<h1 class="title$if(rendered.navigation.secondary-nav-collapsed-title)$ d-none d-lg-block$endif$">$title$</h1>
+$if(rendered.code-tools)$<div class="quarto-title-block"><div><h1 class="title$if(rendered.navigation.secondary-nav-collapsed-title)$ d-none d-lg-block$endif$">$title$</h1>$rendered.code-tools$</div></div>$else$<h1 class="title$if(rendered.navigation.secondary-nav-collapsed-title)$ d-none d-lg-block$endif$">$title$</h1>$endif$
 $endif$
 $if(subtitle)$
 <p class="subtitle lead">$subtitle$</p>
@@ -629,7 +824,17 @@ pub const TITLE_META_AUTHOR_PARTIAL: &str = r##"$if(it.url)$<a href="$it.url$">$
 /// `RepoActionsRenderTransform` and appears inside the nav, after the
 /// TOC entries. It must be kept in sync with the Rust twin
 /// (`toc_block_html`).
-pub const TOC_BLOCK_PARTIAL: &str = r#"<nav id="TOC" role="doc-toc" class="toc-active">
+///
+/// `$rendered.navigation.toc-component$` (written by `TocJsTransform` for
+/// `toc-component:`, bd-toc-scrollspy-js-41e624d8) puts
+/// `data-quarto-component` on the nav, so the bound-components runtime
+/// mounts the author's TOC component over it; the preview's `TocSlot`
+/// emits the same attribute.
+///
+/// When the title heading is emitted, the nav is named by it
+/// (`aria-labelledby="toc-title"`, as in Q1's `toc.html`; GH #1297), so
+/// screen readers announce the TOC landmark as e.g. "On this page".
+pub const TOC_BLOCK_PARTIAL: &str = r#"<nav id="TOC" role="doc-toc" class="toc-active"$if(rendered.navigation.toc-component)$ data-quarto-component="$rendered.navigation.toc-component$"$endif$$if(rendered.navigation.toc-title)$ aria-labelledby="toc-title"$endif$>
 $if(rendered.navigation.toc-title)$
 <h2 id="toc-title">$rendered.navigation.toc-title$</h2>
 $endif$
@@ -641,18 +846,23 @@ $endif$
 "#;
 
 /// The site header: `<header id="quarto-header" class="headroom
-/// fixed-top">` wrapping the navbar and the narrow-viewport secondary
-/// nav (bd-26bf3j1y; fixed + scroll-away since bd-ersobfbt).
+/// fixed-top">` wrapping the navbar, the narrow-viewport secondary nav
+/// (bd-26bf3j1y; fixed + scroll-away since bd-ersobfbt), and the
+/// announcement banner, which sits before the navbar or after the
+/// secondary nav depending on its `position` (Q1 order;
+/// bd-website-announcement-w1gtpzki).
 ///
 /// Q1's equivalent (`nav-before-body.ejs:13-15`) gates on
 /// `nav.navbar || nav.sidebar || nav.announcement`. One deliberate
 /// difference:
 ///
 /// - **Gated on content, not on config.** q2 emits the wrapper when
-///   there is a navbar or a secondary nav to put in it. Q1's extra
-///   `nav.sidebar` term covers the case of a sidebar whose secondary
-///   nav is suppressed, which for q2 would produce an empty header with
-///   no styling consumer.
+///   there is a navbar, a secondary nav, or an announcement to put in
+///   it (`transforms::HEADER_CONTENT_KEYS`; keep the call-site gate, that
+///   list, and the preview's gate in sync). Q1's extra `nav.sidebar`
+///   term covers the case of a sidebar whose secondary nav is
+///   suppressed, which for q2 would produce an empty header with no
+///   styling consumer.
 ///
 /// The `headroom fixed-top` classes are unconditional, matching Q1
 /// (even under `pinned: true`, which only omits headroom.min.js —
@@ -675,19 +885,40 @@ $endif$
 /// The partial holds only the markup; the "is there a header at all?"
 /// gate lives at the **call site** in [`FULL_HTML_TEMPLATE`]. That split
 /// is deliberate: the template language has no boolean `or`, so the
-/// two-way gate has to be an `$if$`/`$elseif$` pair somewhere, and
+/// gate has to be an `$if$`/`$elseif$` chain somewhere, and
 /// putting it around the call keeps the `<header>` markup
 /// single-sourced. It also keeps the no-header case emitting *nothing* —
 /// a bare `$quarto-header()$` line would leave a stray blank line in
 /// every document that has no navbar.
 pub const QUARTO_HEADER_PARTIAL: &str = r#"<header id="quarto-header" class="headroom fixed-top$if(rendered.title-block-banner)$ quarto-banner$endif$">
+$if(rendered.navigation.announcement-above)$
+$rendered.navigation.announcement-above$
+$endif$
 $if(rendered.navigation.navbar)$
 $rendered.navigation.navbar$
 $endif$
 $if(rendered.navigation.secondary-nav)$
 $rendered.navigation.secondary-nav$
 $endif$
+$if(rendered.navigation.announcement-below)$
+$rendered.navigation.announcement-below$
+$endif$
 </header>"#;
+
+/// The skip-to-content link (bd-rbd3jq4n; Quarto 1 #14685, WCAG 2.4.1
+/// Bypass Blocks): the first element of `<body>`, visually hidden by
+/// Bootstrap's `.visually-hidden-focusable` until a keyboard user tabs
+/// to it, so they can jump past the navbar and sidebar.
+///
+/// It targets `#quarto-document-content`, the full template's `<main>`,
+/// which carries `tabindex="-1"` so activating the link moves keyboard
+/// focus, not just the scroll position. `$skip-to-content-text$` is the
+/// localized `skip-to-content` term, computed and HTML-escaped by
+/// [`render_with_compiled_template`]. Q1 injects the link in a DOM
+/// postprocessor; q2 has no such stage, so the built-in template calls
+/// this partial and a custom template opts in with `$skip-link()$`
+/// (it then needs its own `id="quarto-document-content"` target).
+pub const SKIP_LINK_PARTIAL: &str = r##"<a id="quarto-skip-link" class="visually-hidden-focusable" href="#quarto-document-content">$skip-to-content-text$</a>"##;
 
 /// Resolver holding the built-in HTML template partials.
 ///
@@ -703,6 +934,25 @@ pub fn builtin_html_partials() -> MemoryResolver {
         ("_title-meta-author", TITLE_META_AUTHOR_PARTIAL),
         ("toc-block", TOC_BLOCK_PARTIAL),
         ("quarto-header", QUARTO_HEADER_PARTIAL),
+        ("skip-link", SKIP_LINK_PARTIAL),
+    ] {
+        resolver.add(name, content);
+        resolver.add(format!("{name}.html"), content);
+    }
+    resolver
+}
+
+/// The dashboard's own partials, which shadow the built-in ones of the same
+/// name (`title-block`) and add `_nav-container`; chained ahead of
+/// [`builtin_html_partials`] for a dashboard. Registered bare and with the
+/// `.html` suffix, like the built-ins.
+pub fn dashboard_html_partials() -> MemoryResolver {
+    let mut resolver = MemoryResolver::new();
+    for (name, content) in [
+        ("title-block", DASHBOARD_TITLE_BLOCK_PARTIAL),
+        ("_nav-container", DASHBOARD_NAV_CONTAINER_PARTIAL),
+        ("_nav-buttons", DASHBOARD_NAV_BUTTONS_PARTIAL),
+        ("dashboard-site-header", DASHBOARD_SITE_HEADER_PARTIAL),
     ] {
         resolver.add(name, content);
         resolver.add(format!("{name}.html"), content);
@@ -721,11 +971,38 @@ pub fn minimal_html_template() -> Result<Template> {
 }
 
 /// Compile the full HTML template (resolving built-in partials).
+///
+/// The template and its partials are compile-time constants, so the
+/// result is compiled once per process and cloned per call: compiling
+/// (a tree-sitter parse plus partial resolution) per document was ~5.7 %
+/// of a website render (bd-wb9mp3lk).
 pub fn full_html_template() -> Result<Template> {
+    static COMPILED: std::sync::OnceLock<std::result::Result<Template, String>> =
+        std::sync::OnceLock::new();
+    COMPILED
+        .get_or_init(|| {
+            Template::compile_with_resolver(
+                FULL_HTML_TEMPLATE,
+                std::path::Path::new("<builtin>.html"),
+                &builtin_html_partials(),
+                0,
+            )
+            .map_err(|e| e.to_string())
+        })
+        .clone()
+        .map_err(crate::error::QuartoError::other)
+}
+
+/// Compile the dashboard template ([`DASHBOARD_HTML_TEMPLATE`]) with the
+/// dashboard partials ahead of the built-in ones.
+pub fn dashboard_html_template() -> Result<Template> {
+    let partials = dashboard_html_partials();
+    let builtins = builtin_html_partials();
+    let chained = ChainedResolver::new(&partials, builtins);
     Template::compile_with_resolver(
-        FULL_HTML_TEMPLATE,
+        DASHBOARD_HTML_TEMPLATE,
         std::path::Path::new("<builtin>.html"),
-        &builtin_html_partials(),
+        &chained,
         0,
     )
     .map_err(|e| crate::error::QuartoError::other(e.to_string()))
@@ -797,10 +1074,11 @@ pub fn render_with_template(
 /// * `meta` - Document metadata from the Pandoc AST (as ConfigValue).
 ///   Include slots are read from `meta.rendered.includes.{header,
 ///   before-body, after-body}` — populated upstream by
-///   [`IncludeResolveStage`](crate::stage::IncludeResolveStage). Authored
+///   [`IncludeResolveStage`](crate::stage::IncludeResolveStage). The
 ///   `header-includes` / `include-before` / `include-after` literals at the
 ///   top level are NOT read here; they are folded into `rendered.includes.*`
-///   by the resolve stage.
+///   by [`IncludeInlineFoldStage`](crate::stage::IncludeInlineFoldStage)
+///   after user filters run.
 /// * `css_paths` - Paths to CSS files (relative to output HTML)
 /// * `script_paths` - Paths to JS files (relative to output HTML)
 ///
@@ -820,7 +1098,7 @@ pub fn render_with_compiled_template(
     // leak into the template context as variables. The authored
     // `header-includes` / `include-before` / `include-after` keys (Pandoc
     // inline-content form) are also excluded here so they don't shadow the
-    // resolved values. The resolve stage already folded them into
+    // resolved values. `IncludeInlineFoldStage` already folded them into
     // `rendered.includes.*`; reading them again here would double-count.
     add_metadata_to_context_except(
         meta,
@@ -836,7 +1114,22 @@ pub fn render_with_compiled_template(
             // Q1 offers no author override, so a stray metadata key
             // must not reach `$main-column$`.
             "main-column",
+            // Computed below from the language terms, and escaped there.
+            "skip-to-content-text",
         ],
+    );
+
+    // The skip-link label (see `SKIP_LINK_PARTIAL`). Escaped here because
+    // doctemplate does not escape interpolations and term files are
+    // user-editable via `language:`. The English literal matches Q1's
+    // `format.language[kSkipToContent] || "Skip to main content"` and
+    // covers callers that never ran `LanguageResolveStage`.
+    let skip_text = crate::language::LanguageTerms::from_meta(meta)
+        .and_then(|terms| terms.get("skip-to-content").map(str::to_string))
+        .unwrap_or_else(|| "Skip to main content".to_string());
+    ctx.insert(
+        "skip-to-content-text",
+        TemplateValue::String(escape_html_text(&skip_text)),
     );
 
     // Build combined CSS list: default resources first, then user-specified
@@ -867,9 +1160,11 @@ pub fn render_with_compiled_template(
     //   `respect-user-color-scheme: true` offers both so the UA picks
     //   per `prefers-color-scheme`.
     // - `color-mode-script` → the inline color-mode runtime, injected
-    //   as the FIRST child of `<body>` so the initial variant
-    //   selection happens synchronously before first paint (the FOUC
-    //   hard constraint). Configured via data attributes.
+    //   at the top of `<body>` so the initial variant selection
+    //   happens synchronously before first paint (the FOUC hard
+    //   constraint). Only the skip link precedes it, as in Q1: one
+    //   inline element ahead of a synchronous inline script opens no
+    //   paint window. Configured via data attributes.
     //
     // Only the full template references these variables; setting them
     // elsewhere is inert.
@@ -911,7 +1206,10 @@ pub fn render_with_compiled_template(
         ctx.insert(
             "color-mode-script",
             TemplateValue::String(format!(
-                "<script id=\"quarto-color-mode\" data-author-prefers-dark=\"{author_prefers_dark}\" data-respect-user-color-scheme=\"{respect}\">{}</script>",
+                "<script id=\"quarto-color-mode\" data-author-prefers-dark=\"{author_prefers_dark}\" data-respect-user-color-scheme=\"{respect}\" data-toggle-label=\"{}\">{}</script>",
+                // Names the runtime's floating fallback toggle
+                // (bd-kwgtllvn); attribute-escaped like any term.
+                escape_html_attr(&crate::language::toggle_dark_mode_label(meta)),
                 COLOR_MODE_JS
             )),
         );
@@ -940,20 +1238,23 @@ pub fn render_with_compiled_template(
 
     // Compute the body class as an accumulating list (bd-ersobfbt
     // refactored the old single-`String` replace into this compose).
-    // Order of precedence for the structural base:
+    // The structural base:
     //
-    //   1. user-supplied `body-classes` (e.g. set in metadata) — kept
-    //      as-is, wholesale: the compose below (including the
-    //      `nav-fixed` append) is skipped entirely.
-    //   2. `rendered.navigation.body-classes` (written by
-    //      `SidebarRenderTransform`, e.g. `"nav-sidebar floating"`) —
-    //      promoted to the top-level template variable. See bd-mgoh.
-    //   3. no sidebar → empty base. The body falls through to the
-    //      default (no-class) wide grid, whose right margin column is
-    //      `minmax(0.3*mw, 0.58*mw)` and has room for a TOC.
+    //   - `rendered.navigation.body-classes` (written by
+    //     `SidebarRenderTransform`, e.g. `"nav-sidebar floating"`) —
+    //     promoted to the top-level template variable. See bd-mgoh.
+    //   - no sidebar → empty base. The body falls through to the
+    //     default (no-class) wide grid, whose right margin column is
+    //     `minmax(0.3*mw, 0.58*mw)` and has room for a TOC.
     //
     // Onto the structural base, in order:
     //
+    //   - the user-supplied top-level `body-classes` (metadata or a
+    //     filter). It adds to the computed classes and never replaces
+    //     them (GH #1218): Q1's template writes it on `<body>` and its
+    //     postprocessors `classList.add` the layout classes on top, so
+    //     the theme's `nav-fixed` / `fullcontent` / `quarto-light`
+    //     selectors keep working on pages that add a class of their own.
     //   - `fullcontent` when nothing occupies the right margin
     //     (bd-no-toc-reserves-margin-column-s8nonx0w). How much it
     //     reclaims depends on the variant: without a sidebar,
@@ -1083,7 +1384,7 @@ pub fn render_with_compiled_template(
         ctx.insert("main-column", TemplateValue::String(column.to_string()));
     }
 
-    if ctx.get("body-classes").is_none() {
+    {
         let mut classes: Vec<String> = Vec::new();
         if let Some(base) = meta
             .get_path(&["rendered", "navigation", "body-classes"])
@@ -1091,6 +1392,13 @@ pub fn render_with_compiled_template(
             .filter(|s| !s.is_empty())
         {
             classes.push(base);
+        }
+        if let Some(user) = meta
+            .get("body-classes")
+            .and_then(|v| v.as_plain_text())
+            .filter(|s| !s.is_empty())
+        {
+            classes.push(user);
         }
         // Q1: `!hasRightContent && !hasMarginContent && !hasToc`. Under
         // `page-layout: full` the main-column suggestion above is the
@@ -1105,8 +1413,16 @@ pub fn render_with_compiled_template(
         if navbar_rendered {
             classes.push("nav-fixed".to_string());
         }
-        let body_classes =
-            append_color_mode_class(&classes.join(" "), dark_theme_default.unwrap_or(false));
+        // A class the author repeats (e.g. `body-classes: nav-fixed`)
+        // appears once, at its first position.
+        let mut seen = std::collections::HashSet::new();
+        let joined = classes
+            .iter()
+            .flat_map(|c| c.split_whitespace())
+            .filter(|tok| seen.insert(*tok))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let body_classes = append_color_mode_class(&joined, dark_theme_default.unwrap_or(false));
         ctx.insert("body-classes", TemplateValue::String(body_classes));
     }
 
@@ -1240,16 +1556,31 @@ pub fn compile_builtin_template_with_partials(
     meta: &ConfigValue,
     resolver: &impl PartialResolver,
     source_context: &mut quarto_source_map::SourceContext,
+    dashboard: bool,
 ) -> Result<Template> {
+    // User-supplied partials shadow the built-in ones (so a document
+    // can override `title-block.html` Q1-style); built-ins resolve
+    // anything the user didn't provide. A dashboard's own partials
+    // (`title-block`, `_nav-container`) sit between the two.
+    if dashboard {
+        let dashboard_partials = dashboard_html_partials();
+        let builtins = ChainedResolver::new(&dashboard_partials, builtin_html_partials());
+        let chained = ChainedResolver::new(resolver, builtins);
+        return Template::compile_with_resolver_and_context(
+            DASHBOARD_HTML_TEMPLATE,
+            std::path::Path::new("<builtin>.html"),
+            &chained,
+            0,
+            source_context,
+        )
+        .map_err(|e| crate::error::QuartoError::other(e.to_string()));
+    }
     let minimal = is_minimal_html(meta);
     let source = if minimal {
         MINIMAL_HTML_TEMPLATE
     } else {
         FULL_HTML_TEMPLATE
     };
-    // User-supplied partials shadow the built-in ones (so a document
-    // can override `title-block.html` Q1-style); built-ins resolve
-    // anything the user didn't provide.
     let chained = ChainedResolver::new(resolver, builtin_html_partials());
     Template::compile_with_resolver_and_context(
         source,
@@ -1347,6 +1678,13 @@ fn metadata_entry_to_template_value(key: &str, value: &ConfigValue) -> TemplateV
         && let Some(html) = titleblock_field_to_html(value)
     {
         return TemplateValue::String(html);
+    }
+    // The head interpolates `description-meta` into `content="…"`
+    // unescaped, so a `"` or `&` in the text must be escaped here (GH #1369).
+    if key == "description-meta"
+        && let TemplateValue::String(text) = config_value_to_template_value(value)
+    {
+        return TemplateValue::String(escape_html_attr(&text));
     }
     config_value_to_template_value(value)
 }
@@ -1466,7 +1804,7 @@ fn config_value_to_template_value(meta: &ConfigValue) -> TemplateValue {
 
 /// Convert inlines to plain text.
 fn inlines_to_text(inlines: &[quarto_pandoc_types::inline::Inline]) -> String {
-    use quarto_pandoc_types::inline::Inline;
+    use quarto_pandoc_types::inline::{Inline, QuoteType};
 
     let mut result = String::new();
     for inline in inlines {
@@ -1483,9 +1821,15 @@ fn inlines_to_text(inlines: &[quarto_pandoc_types::inline::Inline]) -> String {
             Inline::Subscript(s) => result.push_str(&inlines_to_text(&s.content)),
             Inline::SmallCaps(s) => result.push_str(&inlines_to_text(&s.content)),
             Inline::Quoted(q) => {
-                result.push('"');
+                // Curly quotes, as Pandoc's `stringify` writes them: a
+                // straight `"` would end a `content="…"` attribute.
+                let (open, close) = match q.quote_type {
+                    QuoteType::SingleQuote => ('\u{2018}', '\u{2019}'),
+                    QuoteType::DoubleQuote => ('\u{201C}', '\u{201D}'),
+                };
+                result.push(open);
                 result.push_str(&inlines_to_text(&q.content));
-                result.push('"');
+                result.push(close);
             }
             Inline::Code(c) => result.push_str(&c.text),
             Inline::Math(m) => result.push_str(&m.text),
@@ -2066,45 +2410,75 @@ mod tests {
 
     #[test]
     fn test_inlines_to_text_quoted() {
-        let inlines = vec![Inline::Quoted(Quoted {
+        let inlines = vec![Inline::Quoted(Box::new(Quoted {
             quote_type: QuoteType::DoubleQuote,
             content: vec![Inline::Str(Str {
                 text: "quoted".to_string(),
                 source_info: dummy_source_info(),
             })],
             source_info: dummy_source_info(),
-        })];
+        }))];
         let text = inlines_to_text(&inlines);
-        assert_eq!(text, "\"quoted\"");
+        assert_eq!(text, "\u{201C}quoted\u{201D}");
+    }
+
+    #[test]
+    fn test_inlines_to_text_single_quoted() {
+        let inlines = vec![Inline::Quoted(Box::new(Quoted {
+            quote_type: QuoteType::SingleQuote,
+            content: vec![Inline::Str(Str {
+                text: "quoted".to_string(),
+                source_info: dummy_source_info(),
+            })],
+            source_info: dummy_source_info(),
+        }))];
+        let text = inlines_to_text(&inlines);
+        assert_eq!(text, "\u{2018}quoted\u{2019}");
+    }
+
+    /// GH #1369: `description-meta` lands in `content="…"`, so a `"` or
+    /// `&` in it must be attribute-escaped to keep the tag well formed.
+    #[test]
+    fn test_description_meta_is_attribute_escaped() {
+        let value = ConfigValue::new_string("Uses \"x\" & <more>.", dummy_source_info());
+        assert_eq!(
+            metadata_entry_to_template_value("description-meta", &value),
+            TemplateValue::String("Uses &quot;x&quot; &amp; &lt;more>.".to_string())
+        );
+        // Other plain-text fields keep the generic, unescaped conversion.
+        assert_eq!(
+            metadata_entry_to_template_value("keywords", &value),
+            TemplateValue::String("Uses \"x\" & <more>.".to_string())
+        );
     }
 
     #[test]
     fn test_inlines_to_text_code() {
-        let inlines = vec![Inline::Code(Code {
+        let inlines = vec![Inline::Code(Box::new(Code {
             attr: quarto_pandoc_types::attr::Attr::default(),
             text: "code()".to_string(),
             source_info: dummy_source_info(),
             attr_source: quarto_pandoc_types::attr::AttrSourceInfo::empty(),
-        })];
+        }))];
         let text = inlines_to_text(&inlines);
         assert_eq!(text, "code()");
     }
 
     #[test]
     fn test_inlines_to_text_math() {
-        let inlines = vec![Inline::Math(Math {
+        let inlines = vec![Inline::Math(Box::new(Math {
             math_type: MathType::InlineMath,
             text: "x^2".to_string(),
             source_info: dummy_source_info(),
             text_source: None,
-        })];
+        }))];
         let text = inlines_to_text(&inlines);
         assert_eq!(text, "x^2");
     }
 
     #[test]
     fn test_inlines_to_text_link() {
-        let inlines = vec![Inline::Link(Link {
+        let inlines = vec![Inline::Link(Box::new(Link {
             attr: quarto_pandoc_types::attr::Attr::default(),
             content: vec![Inline::Str(Str {
                 text: "link text".to_string(),
@@ -2114,14 +2488,14 @@ mod tests {
             source_info: dummy_source_info(),
             attr_source: quarto_pandoc_types::attr::AttrSourceInfo::empty(),
             target_source: quarto_pandoc_types::attr::TargetSourceInfo::empty(),
-        })];
+        }))];
         let text = inlines_to_text(&inlines);
         assert_eq!(text, "link text");
     }
 
     #[test]
     fn test_inlines_to_text_span() {
-        let inlines = vec![Inline::Span(Span {
+        let inlines = vec![Inline::Span(Box::new(Span {
             attr: quarto_pandoc_types::attr::Attr::default(),
             content: vec![Inline::Str(Str {
                 text: "span content".to_string(),
@@ -2129,7 +2503,7 @@ mod tests {
             })],
             source_info: dummy_source_info(),
             attr_source: quarto_pandoc_types::attr::AttrSourceInfo::empty(),
-        })];
+        }))];
         let text = inlines_to_text(&inlines);
         assert_eq!(text, "span content");
     }
@@ -2164,7 +2538,7 @@ mod tests {
 
     #[test]
     fn test_blocks_to_text_header() {
-        let blocks = vec![Block::Header(Header {
+        let blocks = vec![Block::Header(Box::new(Header {
             level: 1,
             attr: quarto_pandoc_types::attr::Attr::default(),
             content: vec![Inline::Str(Str {
@@ -2173,19 +2547,19 @@ mod tests {
             })],
             source_info: dummy_source_info(),
             attr_source: quarto_pandoc_types::attr::AttrSourceInfo::empty(),
-        })];
+        }))];
         let text = blocks_to_text(&blocks);
         assert_eq!(text, "Heading");
     }
 
     #[test]
     fn test_blocks_to_text_code_block() {
-        let blocks = vec![Block::CodeBlock(CodeBlock {
+        let blocks = vec![Block::CodeBlock(Box::new(CodeBlock {
             attr: quarto_pandoc_types::attr::Attr::default(),
             text: "fn main() {}".to_string(),
             source_info: dummy_source_info(),
             attr_source: quarto_pandoc_types::attr::AttrSourceInfo::empty(),
-        })];
+        }))];
         let text = blocks_to_text(&blocks);
         assert_eq!(text, "fn main() {}");
     }
@@ -2208,7 +2582,7 @@ mod tests {
 
     #[test]
     fn test_blocks_to_text_div() {
-        let blocks = vec![Block::Div(Div {
+        let blocks = vec![Block::Div(Box::new(Div {
             attr: quarto_pandoc_types::attr::Attr::default(),
             content: vec![Block::Paragraph(Paragraph {
                 content: vec![Inline::Str(Str {
@@ -2219,7 +2593,7 @@ mod tests {
             })],
             source_info: dummy_source_info(),
             attr_source: quarto_pandoc_types::attr::AttrSourceInfo::empty(),
-        })];
+        }))];
         let text = blocks_to_text(&blocks);
         assert_eq!(text, "div content");
     }
@@ -2246,7 +2620,7 @@ mod tests {
 
     #[test]
     fn test_blocks_to_text_ordered_list() {
-        let blocks = vec![Block::OrderedList(OrderedList {
+        let blocks = vec![Block::OrderedList(Box::new(OrderedList {
             attr: (1, ListNumberStyle::Default, ListNumberDelim::Default),
             content: vec![vec![Block::Plain(Plain {
                 content: vec![Inline::Str(Str {
@@ -2256,7 +2630,7 @@ mod tests {
                 source_info: dummy_source_info(),
             })]],
             source_info: dummy_source_info(),
-        })];
+        }))];
         let text = blocks_to_text(&blocks);
         assert!(text.contains("Item 1"));
     }
@@ -2420,7 +2794,7 @@ mod tests {
             TemplateValue::List(vec![TemplateValue::String("Jane Doe".to_string())]),
         );
         // The head's dcterms.date consumes the ISO `date-meta` derived
-        // by DateNormalizeTransform (never the possibly-formatted
+        // by normalize_dates (never the possibly-formatted
         // `date` itself — bd-13f821l5).
         ctx.insert("date-meta", TemplateValue::String("2024-01-15".to_string()));
         // Keywords arrive as a list (YAML `keywords: [rust, quarto]`);
@@ -3037,16 +3411,84 @@ mod tests {
         );
     }
 
-    /// bd-ersobfbt: an explicit user-supplied top-level `body-classes`
-    /// still wins wholesale (bd-mtzry contract) — the compose step,
-    /// including the `nav-fixed` append, is skipped entirely.
+    /// bd-website-announcement-w1gtpzki: an announcement alone opens the
+    /// `#quarto-header` (Q1's `nav.announcement` gate term), at either
+    /// position. Like the secondary-nav-only case, no navbar means no
+    /// `nav-fixed` (Q1's postprocessor keys on `nav.navbar`).
     #[test]
-    fn test_full_template_user_body_classes_suppress_nav_fixed() {
+    fn test_full_template_announcement_alone_opens_header() {
+        let template = full_html_template().unwrap();
+        for key in ["announcement-above", "announcement-below"] {
+            let mut meta = ConfigValue::null(dummy_source_info());
+            meta.insert_path(
+                &["rendered", "navigation", key],
+                ConfigValue::new_string(
+                    "<div id=\"quarto-announcement\">A</div>",
+                    dummy_source_info(),
+                ),
+            );
+
+            let (html, _diags) =
+                render_with_compiled_template(&template, "<p>Content</p>", &meta, &[], &[])
+                    .unwrap();
+
+            assert!(
+                html.contains("<header id=\"quarto-header\" class=\"headroom fixed-top\">\n<div id=\"quarto-announcement\">A</div>\n</header>"),
+                "{key}: announcement alone gets the header wrapper; got: {}",
+                &html[..html.len().min(1200)]
+            );
+            assert!(
+                !html.contains("nav-fixed"),
+                "{key}: no navbar → no nav-fixed"
+            );
+        }
+    }
+
+    /// bd-website-announcement-w1gtpzki: Q1 order inside the header —
+    /// `above` before the navbar, `below` after the secondary nav.
+    #[test]
+    fn test_full_template_announcement_positions_around_navbar() {
+        let template = full_html_template().unwrap();
+        let mut meta = ConfigValue::null(dummy_source_info());
+        for (key, html) in [
+            ("navbar", "<nav class=\"navbar\">N</nav>"),
+            (
+                "secondary-nav",
+                "<nav class=\"quarto-secondary-nav\">S</nav>",
+            ),
+            ("announcement-above", "<div>ABOVE</div>"),
+            ("announcement-below", "<div>BELOW</div>"),
+        ] {
+            meta.insert_path(
+                &["rendered", "navigation", key],
+                ConfigValue::new_string(html, dummy_source_info()),
+            );
+        }
+
+        let (html, _diags) =
+            render_with_compiled_template(&template, "<p>Content</p>", &meta, &[], &[]).unwrap();
+
+        let pos = |needle: &str| {
+            html.find(needle)
+                .unwrap_or_else(|| panic!("{needle} missing in {html}"))
+        };
+        assert!(pos("<header id=\"quarto-header\"") < pos("ABOVE"));
+        assert!(pos("ABOVE") < pos("<nav class=\"navbar\">"));
+        assert!(pos("<nav class=\"quarto-secondary-nav\">") < pos("BELOW"));
+        assert!(pos("BELOW") < pos("</header>"));
+    }
+
+    /// GH #1218: a user-supplied top-level `body-classes` is added to
+    /// the computed layout classes, as in Q1, instead of replacing them:
+    /// the theme's CSS and JS select on `nav-fixed`, `fullcontent` and
+    /// `quarto-light`.
+    #[test]
+    fn test_full_template_user_body_classes_add_to_computed_classes() {
         let template = full_html_template().unwrap();
         let mut meta = ConfigValue::null(dummy_source_info());
         meta.insert_path(
             &["body-classes"],
-            ConfigValue::new_string("custom-layout", dummy_source_info()),
+            ConfigValue::new_string("my-page", dummy_source_info()),
         );
         meta.insert_path(
             &["rendered", "navigation", "navbar"],
@@ -3057,13 +3499,36 @@ mod tests {
             render_with_compiled_template(&template, "<p>Content</p>", &meta, &[], &[]).unwrap();
 
         assert!(
-            html.contains("<body class=\"custom-layout\">"),
-            "explicit body-classes must be kept as-is; got: {}",
+            html.contains("<body class=\"my-page fullcontent nav-fixed quarto-light\">"),
+            "user body-classes must join the computed classes; got: {}",
             &html[..html.len().min(800)]
         );
+    }
+
+    /// GH #1218: the user classes sit after the sidebar's structural
+    /// base, and a class the user repeats from the computed list is
+    /// emitted once.
+    #[test]
+    fn test_full_template_user_body_classes_with_sidebar_dedup() {
+        let template = full_html_template().unwrap();
+        let mut meta = ConfigValue::null(dummy_source_info());
+        meta.insert_path(
+            &["body-classes"],
+            ConfigValue::new_string("doc-reference fullcontent", dummy_source_info()),
+        );
+        meta.insert_path(
+            &["rendered", "navigation", "body-classes"],
+            ConfigValue::new_string("nav-sidebar docked", dummy_source_info()),
+        );
+
+        let (html, _diags) =
+            render_with_compiled_template(&template, "<p>Content</p>", &meta, &[], &[]).unwrap();
+
         assert!(
-            !html.contains("nav-fixed"),
-            "explicit body-classes suppresses the nav-fixed append; got: {}",
+            html.contains(
+                "<body class=\"nav-sidebar docked doc-reference fullcontent quarto-light\">"
+            ),
+            "expected sidebar base, then user classes, deduplicated; got: {}",
             &html[..html.len().min(800)]
         );
     }
@@ -3896,6 +4361,31 @@ mod tests {
         );
     }
 
+    /// `nav#TOC` is named by its heading when the heading is emitted
+    /// (Q1 `toc.html`; GH #1297), and carries no dangling reference
+    /// when it is not.
+    #[test]
+    fn toc_block_is_labelled_by_its_title() {
+        let mut meta = meta_with_navigation(Some("<ul><li>x</li></ul>"), None);
+        let untitled = render_full("<p>body</p>", &meta);
+        assert!(
+            untitled.contains("<nav id=\"TOC\" role=\"doc-toc\" class=\"toc-active\">"),
+            "no title, no aria-labelledby; got: {untitled}"
+        );
+        meta.insert_path(
+            &["rendered", "navigation", "toc-title"],
+            ConfigValue::new_string("On this page", dummy_source_info()),
+        );
+        let titled = render_full("<p>body</p>", &meta);
+        assert!(
+            titled.contains(
+                "<nav id=\"TOC\" role=\"doc-toc\" class=\"toc-active\" \
+                 aria-labelledby=\"toc-title\">\n<h2 id=\"toc-title\">On this page</h2>"
+            ),
+            "got: {titled}"
+        );
+    }
+
     /// The conditional must not leave a stray block when unset.
     #[test]
     fn toc_block_omits_repo_actions_when_unset() {
@@ -3915,12 +4405,12 @@ mod tests {
 
     /// A `Code` inline `\`text\``.
     fn code_inline(text: &str) -> Inline {
-        Inline::Code(Code {
+        Inline::Code(Box::new(Code {
             attr: empty_attr(),
             text: text.to_string(),
             source_info: dummy_source_info(),
             attr_source: AttrSourceInfo::empty(),
-        })
+        }))
     }
 
     fn str_inline(text: &str) -> Inline {
@@ -4047,5 +4537,199 @@ mod tests {
             TemplateValue::String("plain code".to_string()),
             "generic conversion must remain plain-text flattening"
         );
+    }
+
+    // ─────────── bd-rbd3jq4n: skip-to-content link ───────────
+
+    /// Render through the full template the way `ApplyTemplateStage`
+    /// does, so the computed `$skip-to-content-text$` variable is set.
+    fn render_full_compiled(meta: &ConfigValue) -> String {
+        let template = full_html_template().expect("full template compiles");
+        let (html, _diags) =
+            render_with_compiled_template(&template, "<p>body</p>", meta, &[], &[])
+                .expect("template renders");
+        html
+    }
+
+    /// `meta` carrying a resolved `quarto.language` table with one term,
+    /// the shape `LanguageResolveStage` writes.
+    fn meta_with_language_term(key: &str, value: &str) -> ConfigValue {
+        let table = ConfigValue::new_map(
+            vec![entry(
+                key,
+                ConfigValue::new_string(value, dummy_source_info()),
+            )],
+            dummy_source_info(),
+        );
+        let quarto = ConfigValue::new_map(vec![entry("language", table)], dummy_source_info());
+        ConfigValue::new_map(vec![entry("quarto", quarto)], dummy_source_info())
+    }
+
+    /// The markup that follows `<body ...>`, with leading whitespace
+    /// trimmed.
+    fn after_body_open(html: &str) -> &str {
+        let start = html.find("<body").expect("has <body");
+        let end = html[start..].find('>').expect("<body closes") + start + 1;
+        html[end..].trim_start()
+    }
+
+    #[test]
+    fn skip_link_is_first_element_of_body() {
+        let html = render_full_compiled(&ConfigValue::new_map(vec![], dummy_source_info()));
+        assert!(
+            after_body_open(&html).starts_with(
+                r##"<a id="quarto-skip-link" class="visually-hidden-focusable" href="#quarto-document-content">Skip to main content</a>"##
+            ),
+            "skip link must be the first element of <body>; got: {html}"
+        );
+    }
+
+    #[test]
+    fn skip_link_target_main_is_focusable() {
+        let html = render_full_compiled(&ConfigValue::new_map(vec![], dummy_source_info()));
+        assert!(
+            html.contains(r#"id="quarto-document-content" tabindex="-1">"#),
+            "<main> must carry tabindex=-1 so the skip link moves focus; got: {html}"
+        );
+    }
+
+    #[test]
+    fn skip_link_precedes_color_mode_script() {
+        // A recorded light/dark pair is what makes the template emit
+        // the color-mode script.
+        let theme = ConfigValue::new_map(
+            vec![entry(
+                "dark-is-default",
+                ConfigValue::new_bool(false, dummy_source_info()),
+            )],
+            dummy_source_info(),
+        );
+        let rendered = ConfigValue::new_map(vec![entry("theme", theme)], dummy_source_info());
+        let meta = ConfigValue::new_map(vec![entry("rendered", rendered)], dummy_source_info());
+        let html = render_full_compiled(&meta);
+        let link = html
+            .find(r#"id="quarto-skip-link""#)
+            .expect("skip link present");
+        let script = html
+            .find(r#"id="quarto-color-mode""#)
+            .expect("color-mode script present");
+        assert!(
+            link < script,
+            "skip link must come before the color-mode script"
+        );
+    }
+
+    #[test]
+    fn skip_link_text_is_localized_and_escaped() {
+        let meta = meta_with_language_term("skip-to-content", "Aller au <contenu> & plus");
+        let html = render_full_compiled(&meta);
+        assert!(
+            html.contains(
+                r##"href="#quarto-document-content">Aller au &lt;contenu&gt; &amp; plus</a>"##
+            ),
+            "skip link text must come from the language term, HTML-escaped; got: {html}"
+        );
+    }
+
+    #[test]
+    fn skip_link_text_is_not_author_settable() {
+        let meta = ConfigValue::new_map(
+            vec![entry(
+                "skip-to-content-text",
+                ConfigValue::new_string("<b>injected</b>", dummy_source_info()),
+            )],
+            dummy_source_info(),
+        );
+        let html = render_full_compiled(&meta);
+        assert!(
+            !html.contains("injected"),
+            "metadata must not reach $skip-to-content-text$"
+        );
+        assert!(html.contains(">Skip to main content</a>"));
+    }
+
+    // ─────────── GH #1219: `dir` on the root element ───────────
+
+    /// Render `meta` through each built-in HTML template and return the
+    /// `<html ...>` opening tag of each.
+    fn html_open_tags(meta: &ConfigValue) -> Vec<String> {
+        [
+            minimal_html_template().expect("minimal template compiles"),
+            full_html_template().expect("full template compiles"),
+            dashboard_html_template().expect("dashboard template compiles"),
+        ]
+        .iter()
+        .map(|template| {
+            let (html, _diags) =
+                render_with_compiled_template(template, "<p>body</p>", meta, &[], &[])
+                    .expect("template renders");
+            let start = html.find("<html").expect("has <html");
+            let end = html[start..].find('>').expect("<html closes") + start + 1;
+            html[start..end].to_string()
+        })
+        .collect()
+    }
+
+    #[test]
+    fn html_templates_write_dir_on_root_element() {
+        let meta = ConfigValue::new_map(
+            vec![
+                entry("lang", ConfigValue::new_string("ar", dummy_source_info())),
+                entry("dir", ConfigValue::new_string("rtl", dummy_source_info())),
+            ],
+            dummy_source_info(),
+        );
+        for tag in html_open_tags(&meta) {
+            assert_eq!(tag, r#"<html lang="ar" dir="rtl">"#);
+        }
+    }
+
+    #[test]
+    fn html_templates_omit_dir_when_unset() {
+        let meta = ConfigValue::new_map(vec![], dummy_source_info());
+        for tag in html_open_tags(&meta) {
+            assert_eq!(tag, "<html>");
+        }
+    }
+
+    #[test]
+    fn minimal_template_has_no_skip_link() {
+        let template = minimal_html_template().expect("minimal template compiles");
+        let (html, _diags) = render_with_compiled_template(
+            &template,
+            "<p>body</p>",
+            &ConfigValue::new_map(vec![], dummy_source_info()),
+            &[],
+            &[],
+        )
+        .expect("template renders");
+        assert!(!html.contains("quarto-skip-link"), "got: {html}");
+    }
+
+    /// Custom templates opt in with the built-in `skip-link` partial.
+    #[test]
+    fn custom_template_can_use_skip_link_partial() {
+        for call in ["$skip-link()$", "$skip-link.html()$"] {
+            let source = format!(
+                "<body>\n{call}\n<main id=\"quarto-document-content\">$body$</main>\n</body>"
+            );
+            let template = Template::compile_with_resolver(
+                &source,
+                Path::new("custom.html"),
+                &builtin_html_partials(),
+                0,
+            )
+            .expect("custom template compiles");
+            let meta = meta_with_language_term("skip-to-content", "Ir al contenido");
+            let (html, _diags) =
+                render_with_compiled_template(&template, "<p>body</p>", &meta, &[], &[])
+                    .expect("template renders");
+            assert!(
+                html.contains(
+                    r##"<a id="quarto-skip-link" class="visually-hidden-focusable" href="#quarto-document-content">Ir al contenido</a>"##
+                ),
+                "{call} must expand to the skip link; got: {html}"
+            );
+        }
     }
 }

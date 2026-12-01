@@ -21,10 +21,21 @@
  * Deliberate deviations from Q1 (each because q2 lacks the consumer;
  * revisit when porting the corresponding feature):
  * - no `.headroom-target` selector — q2 has no sidebar-rollup toggle;
- * - no `footerOffset()` / `dashboardOffset()` — no fixed footer or
- *   dashboard header exists in q2;
- * - no `quarto-hrChanged` CustomEvent — no consumer;
- * - no announcement-bar registration — feature not ported.
+ * - no `dashboardOffset()`: Q1 adds the dashboard header\'s height on
+ *   top of the site header that already contains it (double-counted);
+ * - `footerOffset()` only on dashboard pages (see `updateDocumentOffset`).
+ *
+ * As in Q1, every `updateDocumentOffset` except the first dispatches a
+ * `quarto-hrChanged` event on `window`, so site scripts and extensions
+ * can follow the sidebar `top` / `max-height` reset (GH #1377).
+ *
+ * The announcement bar (`#quarto-announcement`,
+ * bd-website-announcement-w1gtpzki) is Q1's `announceRegister` /
+ * `announceDismiss`, with two q2 changes: a banner marked
+ * `data-announcement-remember="false"` closes for the current page view
+ * only (no localStorage read or write), and registration is keyed off
+ * the banner *element* via the same MutationObserver as the header (see
+ * below), so a banner the preview re-mounts is revealed again.
  *
  * One deliberate q2 EXTENSION over Q1: init is keyed off the header
  * *element*, re-checked via a MutationObserver on `document.body`. Q1
@@ -55,6 +66,9 @@
     }
   }
 
+  // Q1 skips the `quarto-hrChanged` event on the first update.
+  let init = false;
+
   function updateDocumentOffset(animated) {
     const topOffset = headerOffset();
     const bodyEl = window.document.body;
@@ -83,10 +97,18 @@
       }
     });
 
-    // Keep the page at least viewport-height below the header.
+    // Keep the page at least viewport-height below the header. On a
+    // dashboard page (a fill layout) the footer is subtracted too, as in
+    // Q1, so it stays on screen below the dashboard instead of being
+    // pushed past the fold (dashboard plan Phase 9). Other pages keep the
+    // header-only offset (bd-f19dbajh).
     const mainContainer = window.document.querySelector(".quarto-container");
     if (mainContainer) {
-      mainContainer.style.minHeight = "calc(100vh - " + topOffset + "px)";
+      const footerEl = window.document.body.classList.contains("quarto-dashboard")
+        ? window.document.querySelector("footer.footer")
+        : null;
+      const offset = topOffset + (footerEl ? footerEl.clientHeight : 0);
+      mainContainer.style.minHeight = "calc(100vh - " + offset + "px)";
     }
 
     // Anchor-jump compensation: a `section:target` pseudo-spacer the
@@ -112,6 +134,13 @@
       }`)
       );
     }
+
+    if (init) {
+      window.dispatchEvent(
+        new CustomEvent("quarto-hrChanged", { bubbles: true })
+      );
+    }
+    init = true;
   }
 
   function updateDocumentOffsetWithoutAnimation() {
@@ -120,6 +149,61 @@
 
   function updateDocumentOffsetWithAnimation() {
     updateDocumentOffset(true);
+  }
+
+  // --- announcement bar ---------------------------------------------------
+  // The banner ships with class `hidden`; reveal it unless a remembered
+  // dismissal applies. localStorage access is guarded: it throws in some
+  // privacy modes, and the banner must still work there.
+  let currentAnnouncement = null;
+
+  function announcementRemembers(el) {
+    return el.getAttribute("data-announcement-remember") !== "false";
+  }
+
+  function announcementKey(el) {
+    return "quarto-announce-" + el.getAttribute("data-announcement-id");
+  }
+
+  function announcementDismissed(el) {
+    try {
+      return !!window.localStorage.getItem(announcementKey(el));
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function dismissAnnouncement(el) {
+    el.remove();
+    if (announcementRemembers(el)) {
+      try {
+        window.localStorage.setItem(announcementKey(el), "true");
+      } catch (e) {
+        // Not persisted; the banner is still closed for this view.
+      }
+    }
+  }
+
+  function registerAnnouncement(el) {
+    if (el === currentAnnouncement) {
+      return;
+    }
+    currentAnnouncement = el;
+    if (!el) {
+      return;
+    }
+    if (announcementRemembers(el) && announcementDismissed(el)) {
+      el.remove();
+      return;
+    }
+    el.classList.remove("hidden");
+    const actionEl = el.querySelector(".quarto-announcement-action");
+    if (actionEl) {
+      actionEl.addEventListener("click", function (e) {
+        e.preventDefault();
+        dismissAnnouncement(el);
+      });
+    }
   }
 
   // --- header binding -----------------------------------------------------
@@ -212,12 +296,17 @@
     setTimeout(updateDocumentOffsetWithoutAnimation, 250);
   }
 
+  registerAnnouncement(window.document.querySelector("#quarto-announcement"));
   initForHeader(window.document.querySelector("#quarto-header"));
 
-  // Track header element identity: in the hub-client preview the header
-  // mounts after DOMContentLoaded and can be replaced by edits. Cheap
-  // on native pages (one querySelector per mutation batch).
+  // Track header (and announcement) element identity: in the hub-client
+  // preview the header mounts after DOMContentLoaded and can be replaced
+  // by edits. Cheap on native pages (two querySelectors per mutation
+  // batch).
   const headerWatcher = new MutationObserver(() => {
+    registerAnnouncement(
+      window.document.querySelector("#quarto-announcement")
+    );
     const header = window.document.querySelector("#quarto-header");
     if (header !== currentHeader) {
       initForHeader(header);
@@ -255,6 +344,50 @@
       }, 50);
     }
   });
+
+  // Share links carry a `|url|` placeholder for the page's own address
+  // (a book's `sharing:` tools); fill it in, as Q1's quarto-nav.js does.
+  // Runs once at init, like the sidebar scroll below.
+  const sharingLinks = window.document.querySelectorAll(
+    "a.sidebar-tools-main-item, a.quarto-navigation-tool"
+  );
+  for (const sharingLink of sharingLinks) {
+    const href = sharingLink.getAttribute("href");
+    if (href && href.includes("|url|")) {
+      sharingLink.setAttribute(
+        "href",
+        href.replace("|url|", encodeURIComponent(window.location.href))
+      );
+    }
+  }
+
+  // Scroll the active sidebar item into view, if necessary (Q1's block
+  // of the same name; GH #1065). A ResizeObserver on the scrollable nav
+  // waits until its height has resolved; while it is still laying out,
+  // the visible bottom equals `scrollHeight`. Then, if the active item
+  // is below the visible area, scroll it to the top, once.
+  //
+  // Q1 runs this only off `file:` (it sits inside its index.html link
+  // fixup block); the scroll has nothing to do with links, so q2 runs
+  // it on every page. Runs once at init: in the hub-client preview the
+  // sidebar mounts later, so this is a no-op there.
+  const navSidebar = window.document.querySelector("nav#quarto-sidebar");
+  const activeItem = navSidebar
+    ? navSidebar.querySelector("li.sidebar-item a.active")
+    : null;
+  if (activeItem && window.ResizeObserver) {
+    const sidebarObserver = new window.ResizeObserver(() => {
+      const elTop = activeItem.offsetTop;
+      const viewBottom = navSidebar.scrollTop + navSidebar.clientHeight;
+      if (viewBottom !== navSidebar.scrollHeight) {
+        if (elTop >= viewBottom) {
+          navSidebar.scrollTop = elTop;
+        }
+        sidebarObserver.unobserve(navSidebar);
+      }
+    });
+    sidebarObserver.observe(navSidebar);
+  }
   }
 
   // Native pages load this via a plain <script src> in <head>, before

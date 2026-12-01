@@ -70,12 +70,19 @@ interface PresenceConfig {
   staleThresholdMs: number;
   /** How often to clean up stale presences (ms). Default: 2000 */
   cleanupIntervalMs: number;
+  /**
+   * How often to re-broadcast our presence while a file is open, even if the
+   * cursor hasn't moved (ms). Must stay below `staleThresholdMs`, or idle
+   * peers drop out of everyone else's presence (GH #1262). Default: 2000
+   */
+  heartbeatIntervalMs: number;
 }
 
 const DEFAULT_CONFIG: PresenceConfig = {
   broadcastThrottleMs: 50,
   staleThresholdMs: 5000,
   cleanupIntervalMs: 2000,
+  heartbeatIntervalMs: 2000,
 };
 
 /**
@@ -103,6 +110,9 @@ interface PresenceServiceState {
 
   // Cleanup interval
   cleanupInterval: ReturnType<typeof setInterval> | null;
+
+  // Heartbeat interval (re-broadcasts presence while idle)
+  heartbeatInterval: ReturnType<typeof setInterval> | null;
 
   // Subscribers
   subscribers: Set<PresenceChangeCallback>;
@@ -132,6 +142,7 @@ const state: PresenceServiceState = {
   lastBroadcastTime: 0,
   pendingBroadcast: null,
   cleanupInterval: null,
+  heartbeatInterval: null,
   subscribers: new Set(),
   messageHandler: null,
   visibilityHandler: null,
@@ -158,6 +169,14 @@ export async function initPresence(config?: Partial<PresenceConfig>): Promise<vo
     clearInterval(state.cleanupInterval);
   }
   state.cleanupInterval = setInterval(cleanupStalePresences, state.config.cleanupIntervalMs);
+
+  // Start heartbeat. Presence is otherwise sent only on cursor/selection
+  // changes, and receivers drop peers they haven't heard from in
+  // `staleThresholdMs`. `broadcastPresence` is a no-op without an open file.
+  if (state.heartbeatInterval) {
+    clearInterval(state.heartbeatInterval);
+  }
+  state.heartbeatInterval = setInterval(broadcastPresence, state.config.heartbeatIntervalMs);
 
   // Attach visibility + focus listeners. Both flush via the same
   // idempotent helper, so double-firing is harmless. `focus` covers the
@@ -187,6 +206,12 @@ export function cleanupPresence(): void {
   if (state.cleanupInterval) {
     clearInterval(state.cleanupInterval);
     state.cleanupInterval = null;
+  }
+
+  // Clear heartbeat interval
+  if (state.heartbeatInterval) {
+    clearInterval(state.heartbeatInterval);
+    state.heartbeatInterval = null;
   }
 
   // Clear pending broadcast
@@ -315,10 +340,31 @@ export function getPresenceDebugSnapshot(): PresenceDebugSnapshot {
 }
 
 /**
+ * Memoized array view of `remotePresences`. `useSyncExternalStore`
+ * requires `getSnapshot` to return an identical reference until the data
+ * changes, and `Array.from(...)` per call cannot provide that. The version
+ * is bumped by `notifySubscribers` — the funnel every mutation goes
+ * through — including while the tab is hidden (the visibility gate defers
+ * subscriber callbacks, not data freshness).
+ */
+let presencesVersion = 0;
+let presencesCache: { version: number; presences: PresenceState[] } = {
+  version: -1,
+  presences: [],
+};
+
+/**
  * Get the current remote presences for the current file.
+ * Referentially stable between mutations; treat the result as read-only.
  */
 export function getRemotePresences(): PresenceState[] {
-  return Array.from(state.remotePresences.values());
+  if (presencesCache.version !== presencesVersion) {
+    presencesCache = {
+      version: presencesVersion,
+      presences: Array.from(state.remotePresences.values()),
+    };
+  }
+  return presencesCache.presences;
 }
 
 /**
@@ -507,6 +553,9 @@ function cleanupStalePresences(): void {
 }
 
 function notifySubscribers(): void {
+  // Data changed — invalidate the memoized `getRemotePresences` array even
+  // when the visibility gate below defers the subscriber callbacks.
+  presencesVersion++;
   // Visibility gate: while the tab is hidden, flag a pending notify and
   // coalesce to a single callback fire on visibilitychange → visible (or
   // window focus). Data stays fresh in `remotePresences` — only the
@@ -590,12 +639,15 @@ export function _resetForTesting(): void {
   state.lastBroadcastTime = 0;
   state.pendingBroadcast = null;
   state.cleanupInterval = null;
+  state.heartbeatInterval = null;
   state.subscribers = new Set();
   state.messageHandler = null;
   state.visibilityHandler = null;
   state.focusHandler = null;
   state.pendingNotify = false;
   state.config = { ...DEFAULT_CONFIG };
+  presencesVersion = 0;
+  presencesCache = { version: -1, presences: [] };
 }
 
 /**

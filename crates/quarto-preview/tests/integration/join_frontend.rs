@@ -36,37 +36,10 @@ use quarto_preview::{PreviewConfig, PreviewUi};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
+use crate::boot_support::boot_preview;
+
 fn any_loopback() -> SocketAddr {
     "127.0.0.1:0".parse().unwrap()
-}
-
-/// Bind `127.0.0.1:0`, capture the assigned port, release the listener.
-/// Same tiny-race trade-off as the CLI's own port probe.
-fn pick_free_port() -> u16 {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("probe bind");
-    let port = listener.local_addr().expect("local_addr").port();
-    drop(listener);
-    port
-}
-
-/// Poll `GET /health` (directly, not through the tunnel) until the hub
-/// is up — HubContext::new can take a beat (samod init, initial fs sync).
-async fn wait_for_health(port: u16) {
-    let url = format!("http://127.0.0.1:{port}/health");
-    let deadline = Instant::now() + Duration::from_secs(20);
-    let client = reqwest::Client::new();
-    loop {
-        if let Ok(resp) = client.get(&url).send().await
-            && resp.status().is_success()
-        {
-            return;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "preview server didn't come up on port {port} within 20s"
-        );
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
 }
 
 // ─── Request-logging shim ────────────────────────────────────────────────────
@@ -259,12 +232,20 @@ struct Rig {
     log: RequestLog,
     frontend: JoinFrontendHandle,
     tunnel_host: quarto_p2p::TunnelHostHandle,
-    server: tokio::task::JoinHandle<()>,
+    server: tokio::task::JoinHandle<anyhow::Result<()>>,
     _project: tempfile::TempDir,
     _data: tempfile::TempDir,
 }
 
 async fn boot_rig(ui: PreviewUi, serving: LocalServing) -> Rig {
+    boot_rig_with(ui, serving, Default::default()).await
+}
+
+async fn boot_rig_with(
+    ui: PreviewUi,
+    serving: LocalServing,
+    render: quarto_preview::RenderFlags,
+) -> Rig {
     let project = tempfile::TempDir::with_prefix("q2-join-frontend-proj-").unwrap();
     std::fs::write(
         project.path().join("_quarto.yml"),
@@ -275,29 +256,29 @@ async fn boot_rig(ui: PreviewUi, serving: LocalServing) -> Rig {
     std::fs::write(project.path().join("about.qmd"), "# About\n").unwrap();
     let data = tempfile::TempDir::with_prefix("q2-join-frontend-data-").unwrap();
 
-    let port = pick_free_port();
     let config = PreviewConfig {
+        render,
+        upstream: None,
         host: "127.0.0.1".to_string(),
-        port,
+        port: 0,
         project_root: Some(project.path().to_path_buf()),
         single_file: None,
         data_dir: data.path().to_path_buf(),
         spa_dir_override: None,
         engine_registry: None,
         engine_policy: Default::default(),
+        record_sources: quarto_core::record::RecordSources::preview_default(),
         resource_html_files: Vec::new(),
         cache_dir: None,
         allow_edit: false,
         share: false,
         ui,
     };
-    // The real hub, exactly as `q2 preview` runs it. `run()` blocks
-    // until shutdown; the task dies with the test process (nextest
+    // The real hub, exactly as `q2 preview` runs it. It runs until
+    // shutdown; the task dies with the test process (nextest
     // isolates).
-    let server = tokio::spawn(async move {
-        let _ = quarto_preview::run(config).await;
-    });
-    wait_for_health(port).await;
+    let booted = boot_preview(config, Duration::from_secs(20)).await;
+    let (port, server) = (booted.port, booted.handle);
     let hub: SocketAddr = ([127, 0, 0, 1], port).into();
 
     let (shim, log) = spawn_logging_shim(hub).await;
@@ -816,12 +797,17 @@ async fn head_peek_timeout_closes() {
     // An incomplete head (no `\r\n\r\n`) within the 5 s peek timeout:
     // the connection closes without any response and without the host
     // seeing a request.
+    // Start the clock before connecting: the frontend's peek timer starts
+    // when it accepts, which can be before `connect` returns here, so a
+    // clock started after the write could see the close at 4.99999 s under
+    // load (bd-n735u7ml). The frontend runs in-process, on the same
+    // monotonic clock, and cannot accept before we begin to connect.
+    let started = Instant::now();
     let mut stream = TcpStream::connect(guest).await.expect("connect guest");
     stream
         .write_all(b"GET / HTTP/1.1\r\nHost: join-frontend-test\r\n")
         .await
         .expect("write partial head");
-    let started = Instant::now();
     let mut raw = Vec::new();
     let read = tokio::time::timeout(Duration::from_secs(30), stream.read_to_end(&mut raw)).await;
     assert!(
@@ -941,4 +927,29 @@ async fn editor_ui_boots_from_local_editor_index() {
     );
 
     rig.shutdown().await;
+}
+
+/// F8: the host's `--to` / `-M` reach a `--share` guest: the guest's
+/// `/api/preview/config` is the host's, byte for byte, `render` block
+/// included (the guest's browser then applies it).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn guest_config_carries_the_hosts_render_block() {
+    let rig = boot_rig_with(
+        PreviewUi::Viewer,
+        LocalServing::Tunnel,
+        quarto_preview::RenderFlags {
+            to: Some("typst".to_string()),
+            metadata: Some(serde_json::json!({ "toc": true })),
+            profile: Vec::new(),
+        },
+    )
+    .await;
+    let guest = raw_http(rig.guest, "GET", "/api/preview/config", &[]).await;
+    let host = raw_http(rig.hub, "GET", "/api/preview/config", &[]).await;
+    assert_eq!(guest.body, host.body);
+    let body: serde_json::Value = serde_json::from_slice(&guest.body).unwrap();
+    assert_eq!(
+        body["render"],
+        serde_json::json!({ "to": "typst", "metadata": { "toc": true } })
+    );
 }

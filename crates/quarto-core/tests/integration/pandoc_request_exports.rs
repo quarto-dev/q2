@@ -43,7 +43,6 @@ fn render(
     pollster::block_on(render_pandoc_request(
         PandocRequestInput {
             attribution: None,
-            scope: quarto_core::pandoc_request::render::BookScope::Auto,
             captures_by_path: Default::default(),
             capture_error: None,
             hooks: None,
@@ -52,7 +51,7 @@ fn render(
             format,
             project: &project,
             source_date_epoch: Some(1_700_000_000),
-            captures: Vec::new(),
+            captures: Vec::new().into(),
             typst_available_fonts: None,
             resolver,
         },
@@ -161,7 +160,6 @@ fn typst_available_fonts_are_echoed() {
     let out = pollster::block_on(render_pandoc_request(
         PandocRequestInput {
             attribution: None,
-            scope: quarto_core::pandoc_request::render::BookScope::Auto,
             captures_by_path: Default::default(),
             capture_error: None,
             hooks: None,
@@ -170,7 +168,7 @@ fn typst_available_fonts_are_echoed() {
             format: "docx",
             project: &project,
             source_date_epoch: None,
-            captures: Vec::new(),
+            captures: Vec::new().into(),
             typst_available_fonts: Some(vec!["Inter".into()]),
             resolver: None,
         },
@@ -265,7 +263,6 @@ fn render_with_attribution(path: &Path, qmd: &str) -> PandocRequestOutcome {
             attribution: Some(Arc::new(
                 quarto_core::attribution::PreBuiltAttributionProvider::new(json),
             )),
-            scope: quarto_core::pandoc_request::render::BookScope::Chapter,
             captures_by_path: Default::default(),
             capture_error: None,
             hooks: None,
@@ -274,7 +271,7 @@ fn render_with_attribution(path: &Path, qmd: &str) -> PandocRequestOutcome {
             format: "docx",
             project: &project,
             source_date_epoch: Some(1_700_000_000),
-            captures: Vec::new(),
+            captures: Vec::new().into(),
             typst_available_fonts: None,
             resolver: None,
         },

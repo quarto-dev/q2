@@ -13,6 +13,7 @@ use std::path::Path;
 
 mod attribution;
 mod citeproc_filter;
+mod dialect;
 mod errors;
 mod filter_context;
 mod filters;
@@ -20,6 +21,7 @@ mod filters;
 mod json_filter;
 #[cfg(feature = "lua-filter")]
 mod lua;
+mod lua_options;
 mod options;
 mod pandoc;
 mod readers;
@@ -146,6 +148,14 @@ fn should_sectionize(meta: &quarto_pandoc_types::ConfigValue) -> bool {
 fn main() {
     let args = Args::parse();
 
+    // Decide color and hyperlinks once, on the main thread, before any
+    // output (bd-be8ve52f): the same policy as `q2`
+    // (`quarto_util::output_style`). Diagnostics below render with it.
+    let style = quarto_util::output_style::init(quarto_util::output_style::ColorFlag::Auto).stderr;
+    let text_opts = quarto_error_reporting::TextRenderOptions::default()
+        .color(style.color)
+        .hyperlinks(style.hyperlinks);
+
     // Handle --export-template early (like --help)
     if let Some(template_name) = &args.export_template {
         match get_builtin_template(template_name) {
@@ -216,7 +226,7 @@ fn main() {
         if args.json_errors {
             eprintln!("{}", warning.to_json());
         } else {
-            eprintln!("{}", warning.to_text(None));
+            eprintln!("{}", warning.to_text_with_options(None, &text_opts));
         }
         input.push('\n'); // ensure the input ends with a newline
     }
@@ -253,7 +263,13 @@ fn main() {
                     } else {
                         // Text format (default) - pass source_context for Ariadne rendering
                         for warning in warnings {
-                            eprintln!("{}", warning.to_text(Some(&context.source_context)));
+                            eprintln!(
+                                "{}",
+                                warning.to_text_with_options(
+                                    Some(&context.source_context),
+                                    &text_opts
+                                )
+                            );
                         }
                     }
                     (pandoc, context)
@@ -274,7 +290,10 @@ fn main() {
                         );
 
                         for diagnostic in diagnostics {
-                            eprintln!("{}", diagnostic.to_text(Some(&source_context)));
+                            eprintln!(
+                                "{}",
+                                diagnostic.to_text_with_options(Some(&source_context), &text_opts)
+                            );
                         }
                     }
                     std::process::exit(1);
@@ -291,14 +310,13 @@ fn main() {
             );
             match result {
                 Ok((pandoc, context)) => {
-                    // Apply div transforms (definition-list, list-table) to JSON input
-                    // so they get the same treatment as qmd input.
+                    // The structural desugaring set (list-table, definition-list,
+                    // implicit figure), so JSON input gets the same treatment as
+                    // qmd input. Its Q-2-35 warnings are not reported here, as
+                    // they never were for this entry point.
                     let mut error_collector =
                         utils::diagnostic_collector::DiagnosticCollector::new();
-                    let pandoc = pandoc::treesitter_utils::postprocess::transform_divs(
-                        pandoc,
-                        &mut error_collector,
-                    );
+                    let pandoc = pandoc::desugar::desugar_document(pandoc, &mut error_collector);
                     (pandoc, context)
                 }
                 Err(e) => {
@@ -377,7 +395,10 @@ fn main() {
                         for diagnostic in &output.diagnostics {
                             eprintln!(
                                 "{}",
-                                diagnostic.to_text(Some(&output.context.source_context))
+                                diagnostic.to_text_with_options(
+                                    Some(&output.context.source_context),
+                                    &text_opts
+                                )
                             );
                         }
                     }
@@ -484,7 +505,13 @@ fn main() {
                         }
                     } else {
                         for diagnostic in &diagnostics {
-                            eprintln!("{}", diagnostic.to_text(Some(&context.source_context)));
+                            eprintln!(
+                                "{}",
+                                diagnostic.to_text_with_options(
+                                    Some(&context.source_context),
+                                    &text_opts
+                                )
+                            );
                         }
                     }
                 }
@@ -556,7 +583,13 @@ fn main() {
                         }
                     } else {
                         for diagnostic in &diagnostics {
-                            eprintln!("{}", diagnostic.to_text(Some(&context.source_context)));
+                            eprintln!(
+                                "{}",
+                                diagnostic.to_text_with_options(
+                                    Some(&context.source_context),
+                                    &text_opts
+                                )
+                            );
                         }
                     }
                 }
@@ -579,7 +612,10 @@ fn main() {
             }
         } else {
             for diagnostic in diagnostics {
-                eprintln!("{}", diagnostic.to_text(Some(&context.source_context)));
+                eprintln!(
+                    "{}",
+                    diagnostic.to_text_with_options(Some(&context.source_context), &text_opts)
+                );
             }
         }
         std::process::exit(1);

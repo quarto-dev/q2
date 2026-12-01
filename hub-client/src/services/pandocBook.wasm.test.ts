@@ -1,7 +1,7 @@
 /**
  * WASM end-to-end tests for the whole-book request (pandoc-wasm epic, R9):
  * `render_pandoc_request` on a book chapter as typst, pdf or epub returns the
- * whole book, and its `options` object (`scope`, `capturesByPath`,
+ * whole book, and its `options` object (`metadata`, `capturesByPath`,
  * `onProgress`). The native twins are in
  * `crates/quarto-core/tests/integration/pandoc_request_books.rs`; the parity
  * book below is an inline copy of that file's `parity_book`, and its
@@ -25,7 +25,7 @@ interface Envelope {
   success: boolean;
   error?: string;
   diagnostics: { kind: string; title: string; code?: string; start_line?: number; rendered?: string }[];
-  stats: { unexecuted_cells: number; book: { scope: 'book' | 'chapter'; chapters: number } | null };
+  stats: { unexecuted_cells: number; book: { metadata: { 'book-scope': 'book' } | 'chapter' | 'none'; chapters: number } | null };
   request?: {
     files: RequestFile[];
     resource_refs: RequestFile[];
@@ -35,7 +35,7 @@ interface Envelope {
 }
 
 interface Options {
-  scope?: 'auto' | 'chapter';
+  metadata?: Record<string, unknown>;
   capturesByPath?: Record<string, Uint8Array>;
   onProgress?: (index: number, total: number, file: string) => void | Promise<void>;
 }
@@ -96,6 +96,12 @@ function render(rel: string, format: string, options?: Options, signal?: AbortSi
   return wasm.render_pandoc_request(`${ROOT}/${rel}`, format, SDE, undefined, undefined, signal, options);
 }
 
+// A request for the whole book. The active page is the target, so with no
+// `book-scope` a render is the chapter alone; the whole book is asked for.
+function renderBook(rel: string, format: string, options?: Options, signal?: AbortSignal): Promise<Envelope> {
+  return render(rel, format, { metadata: { 'book-scope': 'book' }, ...options }, signal);
+}
+
 function inputJson(out: Envelope): string {
   const file = out.request!.files.find((f) => f.path.endsWith('/pandoc-input.json'))!;
   return new TextDecoder().decode(file.bytes);
@@ -141,7 +147,7 @@ function parityBook() {
 function smallBook() {
   add(
     '_quarto.yml',
-    'project:\n  type: book\nbook:\n  title: B\n  chapters:\n    - index.qmd\n    - one.qmd\n    - two.qmd\n',
+    'quarto-required: "^2"\nproject:\n  type: book\nbook:\n  title: B\n  chapters:\n    - index.qmd\n    - one.qmd\n    - two.qmd\n',
   );
   add('index.qmd', '# Preface\n\nHello\n');
   add('one.qmd', '# One\n\nFirst chapter.\n');
@@ -177,7 +183,7 @@ function stripUnstable(value: unknown): unknown {
 describe('whole-book request (R9)', () => {
   it('equals the native golden for the parity book, typst', async () => {
     parityBook();
-    const out = await render('one.qmd', 'typst');
+    const out = await renderBook('one.qmd', 'typst');
     expect(out.error).toBeUndefined();
     expect(out.stats.book).toEqual({ scope: 'book', chapters: 9 });
     const json = JSON.parse(inputJson(out));
@@ -196,7 +202,7 @@ describe('whole-book request (R9)', () => {
   it('is one request containing every chapter, for typst, pdf and epub', async () => {
     smallBook();
     for (const format of ['typst', 'typst-pdf', 'epub']) {
-      const out = await render('one.qmd', format);
+      const out = await renderBook('one.qmd', format);
       expect(out.error, format).toBeUndefined();
       expect(out.stats.book, format).toEqual({ scope: 'book', chapters: 3 });
       const text = plainText(out);
@@ -204,12 +210,15 @@ describe('whole-book request (R9)', () => {
     }
   });
 
-  it("scope 'chapter' is the page alone; docx and pptx stay chapter-only without a warning", async () => {
+  it("book-scope 'chapter' is the page alone; docx and pptx stay chapter-only without a warning", async () => {
     smallBook();
-    const alone = await render('one.qmd', 'typst', { scope: 'chapter' });
+    const alone = await render('one.qmd', 'typst', { metadata: { 'book-scope': 'chapter' } });
     expect(alone.stats.book).toEqual({ scope: 'chapter', chapters: 3 });
     expect(plainText(alone)).toContain('First chapter.');
     expect(plainText(alone)).not.toContain('Second');
+    // Nothing chosen: the target is the active page, so it is the chapter too.
+    const nothing = await render('one.qmd', 'typst');
+    expect(nothing.stats.book).toEqual({ scope: 'chapter', chapters: 3 });
     for (const format of ['docx', 'pptx']) {
       const out = await render('one.qmd', format);
       expect(out.stats.book).toEqual({ scope: 'chapter', chapters: 3 });
@@ -218,28 +227,76 @@ describe('whole-book request (R9)', () => {
     }
   });
 
+  it('two overlapping renders with different metadata do not see each other\'s (the overlay is per call)', async () => {
+    smallBook();
+    const [book, chapter] = await Promise.all([
+      render('one.qmd', 'typst', { metadata: { 'book-scope': 'book' } }),
+      render('one.qmd', 'typst', { metadata: { 'book-scope': 'chapter' } }),
+    ]);
+    expect(book.stats.book).toEqual({ scope: 'book', chapters: 3 });
+    expect(chapter.stats.book).toEqual({ scope: 'chapter', chapters: 3 });
+    // And a call without metadata afterwards sees neither: nothing was left in process state.
+    const after = await render('one.qmd', 'typst');
+    expect(after.stats.book).toEqual({ scope: 'chapter', chapters: 3 });
+  });
+
   it('is the same request whichever chapter it is asked from', async () => {
     smallBook();
-    const a = await render('one.qmd', 'typst');
-    const b = await render('two.qmd', 'typst');
+    const a = await renderBook('one.qmd', 'typst');
+    const b = await renderBook('two.qmd', 'typst');
     expect(a.request!.job_id).toBe(b.request!.job_id);
   });
 
-  it('renders a page that is not a chapter alone, with no mention of the book', async () => {
+  it('delivers a page that is not a chapter alone with the Q-5-41 info, whether the chapter or nothing was chosen', async () => {
     smallBook();
     add('notes.qmd', '# Notes\n\nA page outside the book.\n');
-    const out = await render('notes.qmd', 'typst');
+    for (const options of [undefined, { metadata: { 'book-scope': 'chapter' } }]) {
+      const out = await render('notes.qmd', 'typst', options);
+      expect(out.error).toBeUndefined();
+      expect(out.stats.book).toEqual({ scope: 'none', chapters: 3 });
+      expect(plainText(out)).toContain('A page outside the book.');
+      expect(plainText(out)).not.toContain('First');
+      expect(out.diagnostics.filter((d) => d.code === 'Q-5-41')).toHaveLength(1);
+      expect(out.diagnostics.some((d) => d.code === 'Q-5-48')).toBe(false);
+    }
+  });
+
+  it('asking for the book from a page outside it delivers the page alone with the Q-5-48 warning, once', async () => {
+    smallBook();
+    add('notes.qmd', '# Notes\n\nA page outside the book.\n');
+    const out = await render('notes.qmd', 'typst', { metadata: { 'book-scope': 'book' } });
     expect(out.error).toBeUndefined();
-    expect(out.stats.book).toEqual({ scope: 'chapter', chapters: 3 });
+    expect(out.stats.book).toEqual({ scope: 'none', chapters: 3 });
     expect(plainText(out)).toContain('A page outside the book.');
     expect(plainText(out)).not.toContain('First');
-    expect(out.diagnostics.every((d) => !d.title.includes('book'))).toBe(true);
+    expect(out.diagnostics.filter((d) => d.code === 'Q-5-48')).toHaveLength(1);
+    expect(out.diagnostics.some((d) => d.code === 'Q-5-41')).toBe(false);
+  });
+
+  it("book-scope 'book' for docx cannot be honoured: the chapter alone, with the Q-5-42 warning", async () => {
+    smallBook();
+    const out = await render('one.qmd', 'docx', { metadata: { 'book-scope': 'book' } });
+    expect(out.stats.book).toEqual({ scope: 'chapter', chapters: 3 });
+    expect(out.diagnostics.filter((d) => d.code === 'Q-5-42')).toHaveLength(1);
+  });
+
+  it('a docx request sends no book-scope and gets no scope diagnostic', async () => {
+    smallBook();
+    const out = await render('one.qmd', 'docx');
+    expect(out.diagnostics.some((d) => d.code === 'Q-5-41' || d.code === 'Q-5-42')).toBe(false);
+  });
+
+  it("ignores an invalid book-scope value (the old 'auto'): the target's default, the chapter alone", async () => {
+    smallBook();
+    const out = await render('one.qmd', 'typst', { metadata: { 'book-scope': 'auto' } });
+    expect(out.success).toBe(true);
+    expect(out.stats.book).toMatchObject({ scope: 'chapter' });
   });
 
   it('fails the whole render when a chapter is broken, naming its file', async () => {
     smallBook();
     add('two.qmd', '# Two\n\n{{< include missing-file.qmd >}}\n');
-    const out = await render('one.qmd', 'typst');
+    const out = await renderBook('one.qmd', 'typst');
     expect(out.success).toBe(false);
     expect(out.request).toBeUndefined();
     expect(out.error).toContain('two.qmd');
@@ -248,7 +305,7 @@ describe('whole-book request (R9)', () => {
   it("reports a later chapter's warning against that chapter's file and line", async () => {
     smallBook();
     add('two.qmd', '# Two\n\nSecond chapter {{< nosuchshortcode >}}.\n');
-    const out = await render('one.qmd', 'typst');
+    const out = await renderBook('one.qmd', 'typst');
     expect(out.error).toBeUndefined();
     const warning = out.diagnostics.find((d) => d.code === 'Q-16-3')!;
     expect(warning).toBeDefined();
@@ -261,7 +318,7 @@ describe('whole-book request (R9)', () => {
   it('serves each chapter its own capture, never an identical cell elsewhere', async () => {
     add(
       '_quarto.yml',
-      'project:\n  type: book\nbook:\n  title: B\n  chapters:\n    - index.qmd\n    - one.qmd\n    - two.qmd\n',
+      'quarto-required: "^2"\nproject:\n  type: book\nbook:\n  title: B\n  chapters:\n    - index.qmd\n    - one.qmd\n    - two.qmd\n',
     );
     add('index.qmd', '# Preface\n\nHello\n');
     const one = '# One\n\nBefore.\n\n```{r}\nSAME\n```\n';
@@ -279,7 +336,7 @@ describe('whole-book request (R9)', () => {
       },
     ];
     const gz = gzipSync(new TextEncoder().encode(JSON.stringify(capture)));
-    const out = await render('one.qmd', 'typst', {
+    const out = await renderBook('one.qmd', 'typst', {
       capturesByPath: { 'two.qmd': gz, 'not-a-chapter.qmd': new Uint8Array([1, 2, 3]) },
     });
     expect(out.error).toBeUndefined();
@@ -293,7 +350,7 @@ describe('whole-book request (R9)', () => {
   it('mounts each chapter-relative image under its own directory for pdf and epub, with no Q-11-1', async () => {
     parityBook();
     for (const format of ['typst-pdf', 'epub']) {
-      const out = await render('one.qmd', format);
+      const out = await renderBook('one.qmd', format);
       expect(out.error, format).toBeUndefined();
       expect(out.diagnostics.map((d) => d.code), format).not.toContain('Q-11-1');
       const refs = out.request!.resource_refs.map((f) => f.path);
@@ -306,15 +363,15 @@ describe('whole-book request (R9)', () => {
   it('puts margin citations’ bibliography into the pdf request only', async () => {
     add(
       '_quarto.yml',
-      'project:\n  type: book\nbook:\n  title: B\n  chapters:\n    - index.qmd\n    - one.qmd\nbibliography: refs.bib\ncitation-location: margin\n',
+      'quarto-required: "^2"\nproject:\n  type: book\nbook:\n  title: B\n  chapters:\n    - index.qmd\n    - one.qmd\nbibliography: refs.bib\ncitation-location: margin\n',
     );
     add('refs.bib', REFS_BIB);
     add('index.qmd', '# Preface\n\nHello\n');
     add('one.qmd', '# One\n\nKnuth wrote it [@knuth1984].\n');
-    const pdf = await render('one.qmd', 'typst-pdf');
+    const pdf = await renderBook('one.qmd', 'typst-pdf');
     expect(pdf.error).toBeUndefined();
     expect(pdf.request!.resource_refs.map((f) => f.path)).toContain(`${ROOT}/refs.bib`);
-    const typst = await render('one.qmd', 'typst');
+    const typst = await renderBook('one.qmd', 'typst');
     expect(typst.request!.resource_refs.map((f) => f.path)).not.toContain(`${ROOT}/refs.bib`);
   });
 });
@@ -338,7 +395,7 @@ describe('captures per chapter (R9 D-6)', () => {
   function captureBook() {
     add(
       '_quarto.yml',
-      'project:\n  type: book\nbook:\n  title: B\n  chapters:\n    - index.qmd\n    - one.qmd\n    - two.qmd\n    - sub/three.qmd\n',
+      'quarto-required: "^2"\nproject:\n  type: book\nbook:\n  title: B\n  chapters:\n    - index.qmd\n    - one.qmd\n    - two.qmd\n    - sub/three.qmd\n',
     );
     add('index.qmd', '# Preface\n\nHello\n');
     add('one.qmd', ONE);
@@ -354,7 +411,7 @@ describe('captures per chapter (R9 D-6)', () => {
       '```{r}\nTHREE_SRC\n```',
       '::: {.cell}\n::: {.cell-output-display}\n![](doc_files/fig.png)\n:::\n:::',
     );
-    const out = await render('one.qmd', 'typst-pdf', { capturesByPath: { 'sub/three.qmd': gz([cap]) } });
+    const out = await renderBook('one.qmd', 'typst-pdf', { capturesByPath: { 'sub/three.qmd': gz([cap]) } });
     expect(out.error).toBeUndefined();
     const refs = out.request!.resource_refs.map((f) => f.path);
     expect(refs).toContain(`${ROOT}/sub/doc_files/fig.png`);
@@ -367,19 +424,19 @@ describe('captures per chapter (R9 D-6)', () => {
       'one.qmd': gz([capture(ONE, 'SAME', 'MAP_ONE')]),
       'two.qmd': gz([capture(TWO, 'SAME', 'MAP_TWO')]),
     };
-    const alone = await render('one.qmd', 'typst', { scope: 'chapter', capturesByPath: byPath });
+    const alone = await render('one.qmd', 'typst', { metadata: { 'book-scope': 'chapter' }, capturesByPath: byPath });
     expect(inputJson(alone)).toContain('MAP_ONE');
     expect(inputJson(alone)).not.toContain('MAP_TWO');
     const blob = gz([capture(ONE, 'SAME', 'BLOB_ONE')]);
     const withBlob = await wasm.render_pandoc_request(
-      `${ROOT}/one.qmd`, 'typst', SDE, blob, undefined, undefined, { scope: 'chapter', capturesByPath: byPath },
+      `${ROOT}/one.qmd`, 'typst', SDE, blob, undefined, undefined, { metadata: { 'book-scope': 'chapter' }, capturesByPath: byPath },
     );
     expect(inputJson(withBlob)).toContain('BLOB_ONE');
     expect(inputJson(withBlob)).not.toContain('MAP_ONE');
     // Whole book: the active file's own blob changes nothing.
-    const plain = await render('one.qmd', 'typst', { capturesByPath: byPath });
+    const plain = await renderBook('one.qmd', 'typst', { capturesByPath: byPath });
     const ignored = await wasm.render_pandoc_request(
-      `${ROOT}/one.qmd`, 'typst', SDE, blob, undefined, undefined, { capturesByPath: byPath },
+      `${ROOT}/one.qmd`, 'typst', SDE, blob, undefined, undefined, { metadata: { 'book-scope': 'book' }, capturesByPath: byPath },
     );
     expect(ignored.request!.job_id).toBe(plain.request!.job_id);
     expect(inputJson(ignored)).not.toContain('BLOB_ONE');
@@ -388,7 +445,7 @@ describe('captures per chapter (R9 D-6)', () => {
   it('splices a stale capture where it still matches and leaves the rest as source', async () => {
     captureBook();
     const stale = gz([capture(TWO.replace('SAME', 'OLD'), 'OLD', 'STALE_OUT')]);
-    const out = await render('one.qmd', 'typst', { capturesByPath: { 'two.qmd': stale } });
+    const out = await renderBook('one.qmd', 'typst', { capturesByPath: { 'two.qmd': stale } });
     expect(out.error).toBeUndefined();
     expect(inputJson(out)).not.toContain('STALE_OUT');
     expect(inputJson(out).match(/SAME/g)).toHaveLength(2);
@@ -402,11 +459,11 @@ describe('captures per chapter (R9 D-6)', () => {
     const inc = (marker: string) => ({
       includes: { header_includes: [marker], include_before: [], include_after: [] },
     });
-    const later = await render('index.qmd', 'typst', {
+    const later = await renderBook('index.qmd', 'typst', {
       capturesByPath: { 'two.qmd': gz([capture(TWO, 'SAME', 'OUT', inc('LATER_HEADER'))]) },
     });
     expect(inputJson(later)).not.toContain('LATER_HEADER');
-    const first = await render('index.qmd', 'typst', {
+    const first = await renderBook('index.qmd', 'typst', {
       capturesByPath: { 'index.qmd': gz([capture(index, 'SAME', 'OUT', inc('FIRST_HEADER'))]) },
     });
     expect(inputJson(first)).toContain('FIRST_HEADER');
@@ -414,7 +471,7 @@ describe('captures per chapter (R9 D-6)', () => {
 
   it('ignores a key that is not a chapter and degrades a corrupt capture to source with a diagnostic naming the chapter', async () => {
     captureBook();
-    const out = await render('one.qmd', 'typst', {
+    const out = await renderBook('one.qmd', 'typst', {
       capturesByPath: { 'nowhere.qmd': gz([]), 'two.qmd': new TextEncoder().encode('not gzip at all') },
     });
     expect(out.error).toBeUndefined();
@@ -435,7 +492,7 @@ describe('progress, yield and abort (R9)', () => {
   it('calls onProgress once per chapter in order, yielding to timers between them', async () => {
     bigBook(20);
     const calls: [number, number, string][] = [];
-    const out = await render('c1.qmd', 'typst', {
+    const out = await renderBook('c1.qmd', 'typst', {
       onProgress: async (i, n, file) => {
         calls.push([i, n, file]);
         await new Promise((r) => setTimeout(r, 0));
@@ -454,7 +511,7 @@ describe('progress, yield and abort (R9)', () => {
     const ac = new AbortController();
     const calls: number[] = [];
     setTimeout(() => ac.abort(), 0);
-    const out = await render(
+    const out = await renderBook(
       'c1.qmd',
       'typst',
       {
@@ -474,14 +531,14 @@ describe('progress, yield and abort (R9)', () => {
     bigBook(20);
     const ac = new AbortController();
     setTimeout(() => ac.abort(), 0);
-    const out = await render('c1.qmd', 'typst', undefined, ac.signal);
+    const out = await renderBook('c1.qmd', 'typst', undefined, ac.signal);
     expect(out.success).toBe(false);
     expect(out.request).toBeUndefined();
   });
 
   it('fails the call with the error of a rejecting onProgress', async () => {
     bigBook(5);
-    const out = await render('c1.qmd', 'typst', {
+    const out = await renderBook('c1.qmd', 'typst', {
       onProgress: (i) => {
         if (i === 3) return Promise.reject(new Error('status pane is gone'));
       },
@@ -493,9 +550,11 @@ describe('progress, yield and abort (R9)', () => {
 
   it('rejects a malformed options object without rendering', async () => {
     smallBook();
-    const out = await render('one.qmd', 'typst', { scope: 'sideways' as 'auto' });
-    expect(out.success).toBe(false);
-    expect(out.error).toContain('scope');
+    for (const metadata of ['sideways', ['book-scope'], 3]) {
+      const out = await render('one.qmd', 'typst', { metadata: metadata as unknown as Record<string, unknown> });
+      expect(out.success).toBe(false);
+      expect(out.error).toContain('metadata');
+    }
   });
 });
 
@@ -525,7 +584,7 @@ describe('the resolver\'s book field (R9)', () => {
     const files = [...resolve('one.qmd').book!.chapters, 'notes.qmd'];
     for (const file of files) {
       const says = resolve(file).book!.chapter;
-      const out = await render(file, 'typst');
+      const out = await renderBook(file, 'typst');
       expect(out.stats.book!.scope === 'book', file).toBe(says);
     }
     wasm.vfs_clear();
@@ -537,7 +596,7 @@ describe('the resolver\'s book field (R9)', () => {
     add('_quarto.yml', 'project:\n  type: book\nbook:\n  title: B\n  chapters:\n    - index.qmd\n    - missing.qmd\n');
     add('index.qmd', '# Preface\n');
     expect(resolve('index.qmd').book).toEqual({ chapter: false, chapters: [] });
-    const out = await render('index.qmd', 'typst');
+    const out = await renderBook('index.qmd', 'typst');
     expect(out.success).toBe(false);
     expect(JSON.stringify(out)).toContain('Q-5-35');
   });

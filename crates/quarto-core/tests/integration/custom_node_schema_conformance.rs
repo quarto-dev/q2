@@ -83,7 +83,7 @@ const EQUATION: &str = "$$\ne = mc^2\n$$ {#eq-a}\n";
 // still uses the raw id, so it comes back unresolved against the
 // lowercase-authored `#fig-alpha` target below. See
 // `crossref_resolved_ref_key_set_for_resolved_and_unresolved_citations`.
-const CROSSREF_RESOLVED_REF: &str = "::: {#fig-alpha}\n![](x.png)\n\nAlpha caption.\n:::\n\nSee @fig-alpha, @Fig-alpha, and [-@fig-alpha].\n";
+const CROSSREF_RESOLVED_REF: &str = "::: {#fig-alpha}\n![](x.png)\n\nAlpha caption.\n:::\n\nSee @fig-alpha, @Fig-alpha, [-@fig-alpha], and @fig-missing.\n";
 const DUPLICATE_ID: &str = "::: {#fig-alpha}\n![](x.png)\n\nFirst caption.\n:::\n\n::: {#fig-alpha}\n![](x.png)\n\nSecond caption.\n:::\n";
 
 // T3.2 pair: `label_upper` must discriminate a genuinely-derived value
@@ -622,14 +622,12 @@ async fn equation_key_set_includes_order() {
     assert_keys_equal(&schema, "Equation", observed, &["order"]);
 }
 
-// CrossrefResolvedRef, resolved branch: both `@fig-alpha` and
-// `[-@fig-alpha]` resolve against the `#fig-alpha` target defined in the
-// same fixture, so `crossref_resolve.rs:314-319` adds `order` on top of
-// the keys always present. `@Fig-alpha` now also classifies (Task 3's
-// classify-fix lowercases before the registry lookup) but does not
-// resolve — the index lookup still uses the raw id against the
-// lowercase-authored target — so it's asserted separately, without
-// `order`.
+// CrossrefResolvedRef, resolved branch: `@fig-alpha`, `@Fig-alpha`, and
+// `[-@fig-alpha]` all resolve against the `#fig-alpha` target defined in
+// the same fixture (the index lookup lowercases the id's first character,
+// GH #1319), so `build_resolved_ref` adds `order` on top of the keys
+// always present. `@fig-missing` has no target, so it's asserted
+// separately, without `order`.
 #[tokio::test]
 async fn crossref_resolved_ref_key_set_for_resolved_and_unresolved_citations() {
     let (wrappers, _diags) = run_harness(CROSSREF_RESOLVED_REF).await;
@@ -637,9 +635,9 @@ async fn crossref_resolved_ref_key_set_for_resolved_and_unresolved_citations() {
     let refs = wrappers_of_type(&wrappers, "CrossrefResolvedRef");
     assert_eq!(
         refs.len(),
-        3,
-        "expected three CrossrefResolvedRef wrappers (`@fig-alpha`, `@Fig-alpha`, \
-         and `[-@fig-alpha]`); observed wrapper types: {:?}",
+        4,
+        "expected four CrossrefResolvedRef wrappers (`@fig-alpha`, `@Fig-alpha`, \
+         `[-@fig-alpha]`, and `@fig-missing`); observed wrapper types: {:?}",
         wrappers.iter().map(|w| &w.type_name).collect::<Vec<_>>()
     );
 
@@ -654,13 +652,13 @@ async fn crossref_resolved_ref_key_set_for_resolved_and_unresolved_citations() {
     let unresolved: Vec<&&Wrapper> = refs.iter().filter(|w| !is_resolved(w)).collect();
     assert_eq!(
         resolved.len(),
-        2,
-        "`@fig-alpha` and `[-@fig-alpha]` must both resolve against #fig-alpha"
+        3,
+        "`@fig-alpha`, `@Fig-alpha`, and `[-@fig-alpha]` must all resolve against #fig-alpha"
     );
     assert_eq!(
         unresolved.len(),
         1,
-        "`@Fig-alpha` classifies but must not resolve (raw-id index lookup mismatch)"
+        "`@fig-missing` classifies but has no target"
     );
 
     for r in resolved {
@@ -689,10 +687,9 @@ async fn crossref_resolved_ref_key_set_for_resolved_and_unresolved_citations() {
 // T3.2: `label_upper` discriminates the cite id's original case.
 // `@fig-alpha` -> false; `@Fig-alpha` -> true. The pair is required to
 // distinguish "derived" from "hardcoded false" (the plan's vacuity note).
-// `@Fig-alpha` is also asserted `resolved: false` per the classify-fix
-// ruling: the index lookup uses the raw id, which doesn't match the
-// lowercase-authored `#fig-alpha` target, and it must carry the
-// unresolved-crossref diagnostic rather than silently resolving.
+// `@Fig-alpha` also resolves against the lowercase-authored `#fig-alpha`
+// target: the index lookup lowercases the id's first character, as Q1's
+// refs.lua does (GH #1319), so no unresolved-crossref diagnostic is emitted.
 #[tokio::test]
 async fn label_upper_discriminates_cite_id_case() {
     let (lower_wrappers, _lower_diags) = run_harness(CITE_LOWER).await;
@@ -710,13 +707,13 @@ async fn label_upper_discriminates_cite_id_case() {
         .as_ref()
         .expect("CrossrefResolvedRef wrapper must carry data-custom-data");
     assert_eq!(upper_data["label_upper"], true);
-    assert_eq!(upper_data["resolved"], false);
+    assert_eq!(upper_data["resolved"], true);
+    assert_eq!(upper_data["identifier"], "fig-alpha");
     assert!(
-        upper_diags
+        !upper_diags
             .iter()
             .any(|d| d.title.contains("unresolved crossref")),
-        "unresolved `@Fig-alpha` must emit the unresolved-crossref diagnostic; \
-         diagnostics: {upper_diags:?}"
+        "`@Fig-alpha` must resolve to `#fig-alpha`; diagnostics: {upper_diags:?}"
     );
 }
 
@@ -876,7 +873,7 @@ async fn observed_type_names_equal_schema_type_names() {
 
 /// Confirms design §8's Meta-block contract: the wire output's Pandoc
 /// `Meta` block carries normalized document metadata (title / date /
-/// authors) after `MetadataNormalizeTransform` / `DateNormalizeTransform`
+/// authors) after `MetadataNormalizeTransform` / `normalize_dates`
 /// / `AuthorsNormalizeTransform` run and the AST is serialized through the
 /// production JSON writer. **P7 may rely on**: normalized metadata reaches
 /// `Meta` in the wire output at all (the carriage exists), so a per-format
@@ -888,10 +885,9 @@ async fn observed_type_names_equal_schema_type_names() {
 mod meta_carriage_confirmation {
     use super::*;
     use quarto_core::transforms::{
-        AuthorsNormalizeTransform, DateNormalizeTransform, MetadataNormalizeTransform,
+        AuthorsNormalizeTransform, MetadataNormalizeTransform, normalize_dates,
     };
     use quarto_system_runtime::NativeRuntime;
-    use std::sync::Arc;
 
     /// Front matter exercising all three transforms: `title` has inline
     /// markup so `pagetitle`'s plain-text flattening is a real
@@ -902,8 +898,8 @@ mod meta_carriage_confirmation {
     const META_FIXTURE: &str = "---\ntitle: \"**Strong** Title\"\ndate: 2026-07-01\nauthor: \"Jane Doe\"\n---\n\nBody text.\n";
 
     /// Parse `qmd`, run it through the three normalize transforms in
-    /// `build_transform_pipeline`'s order (metadata-normalize ->
-    /// date-normalize -> authors-normalize), serialize with the
+    /// transforms (metadata-normalize -> date normalization ->
+    /// authors-normalize), serialize with the
     /// production streaming writer, and return the wire output's
     /// top-level `meta` object.
     async fn run_meta_carriage(qmd: &str) -> Value {
@@ -934,10 +930,7 @@ mod meta_carriage_confirmation {
             .transform(&mut ast, &mut ctx)
             .await
             .expect("metadata-normalize");
-        DateNormalizeTransform::new(Arc::new(NativeRuntime::new()))
-            .transform(&mut ast, &mut ctx)
-            .await
-            .expect("date-normalize");
+        normalize_dates(&mut ast.meta, &mut ctx, &NativeRuntime::new());
         AuthorsNormalizeTransform::new()
             .transform(&mut ast, &mut ctx)
             .await

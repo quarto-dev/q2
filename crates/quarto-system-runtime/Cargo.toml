@@ -27,9 +27,15 @@ async-lock.workspace = true
 serde_json.workspace = true
 # Serde derive for fetch_url response deserialization
 serde.workspace = true
+# Lexical path normalization for the sandbox policy (`..` must not escape
+# an allow-listed directory).
+quarto-util.workspace = true
 
 # Native-only dependencies
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Local UTC offset for date keywords. Reads TZ through std::env rather than
+# libc's getenv, so it cannot race a setenv on another thread.
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # For binary lookup on PATH
 which = "8.0"
 # HTTP client for fetch_url

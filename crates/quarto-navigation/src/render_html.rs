@@ -5,12 +5,14 @@
 
 //! HTML emission for resolved navigation structures.
 //!
-//! The public surface is two functions:
+//! The main entry points:
 //!
 //! - [`navbar_to_html`] emits a `<nav class="navbar ...">` element.
 //! - [`page_footer_to_html`] emits a `<footer class="footer">` element.
+//! - [`announcement_to_html`] emits the `<div id="quarto-announcement">`
+//!   banner.
 //!
-//! Both produce complete elements ready to paste into the document template.
+//! All produce complete elements ready to paste into the document template.
 //! Class names mirror Quarto 1's Bootstrap 5 conventions so existing themes
 //! and CSS continue to work without changes.
 //!
@@ -23,11 +25,13 @@ use quarto_pandoc_types::config_value::{ConfigValue, ConfigValueKind};
 use quarto_pandoc_types::inline::{Inline, Inlines};
 use quarto_source_map::{By, SourceInfo};
 
+use crate::announcement::Announcement;
+use crate::breakpoint::{Breakpoint, range_classes};
 use crate::footer::{FooterBorder, FooterRegion, PageFooter};
-use crate::item::NavigationItem;
+use crate::item::{NavigationItem, is_blank_text};
 use crate::navbar::{LogoVariant, Navbar, NavbarTitle};
 use crate::page_nav::PageNavigation;
-use crate::sidebar::{Crumb, Sidebar, SidebarEntry, SidebarStyle, SidebarTitle};
+use crate::sidebar::{Crumb, Sidebar, SidebarEntry, SidebarStyle, SidebarTitle, SidebarTool};
 
 /// Render a complete navbar element.
 ///
@@ -76,6 +80,16 @@ pub fn navbar_to_html(
     if let Some(t) = theme_attr {
         html.push_str(&format!(" data-bs-theme=\"{}\"", t));
     }
+    // Landmark name (Q1 `nav-before-body.ejs:22`; bd-erecx4j8).
+    html.push_str(&format!(
+        " aria-label=\"{}\"",
+        escape_attr(
+            navbar
+                .landmark_label
+                .as_deref()
+                .unwrap_or(DEFAULT_NAVIGATION_SITE_LABEL)
+        )
+    ));
     if !inline_style.is_empty() {
         html.push_str(&format!(" style=\"{}\"", escape_attr(inline_style.trim())));
     }
@@ -91,6 +105,23 @@ pub fn navbar_to_html(
         html.push_str("    ");
         html.push_str(&brand_html);
         html.push('\n');
+    }
+
+    // Search box (Quarto 1 `nav-before-body.ejs:29-31,47-49,53-55`):
+    // with a collapsing navbar it sits *before* the toggler, outside
+    // the collapse, so it stays reachable on narrow viewports; without
+    // one it follows the menu. `quarto-search.js` mounts the widget
+    // into this element; `title` is the localized `search-label`.
+    let search_box = (navbar.search == Some(true)).then(|| {
+        format!(
+            "    <div id=\"quarto-search\" class=\"\" title=\"{}\"></div>\n",
+            escape_attr(navbar.search_label.as_deref().unwrap_or("Search"))
+        )
+    });
+    if navbar.collapse
+        && let Some(ref search_box) = search_box
+    {
+        html.push_str(search_box);
     }
 
     // Collapse toggle, only if collapse is enabled.
@@ -112,12 +143,12 @@ pub fn navbar_to_html(
         ));
     }
 
-    // Collapsible content: left nav, search placeholder, right nav.
+    // Collapsible content: left nav, right nav.
     html.push_str("    <div class=\"collapse navbar-collapse\" id=\"navbarCollapse\">\n");
     if !navbar.left.is_empty() {
         html.push_str("      <ul class=\"navbar-nav me-auto\">\n");
         for item in &navbar.left {
-            html.push_str(&render_navbar_item(item, 4));
+            html.push_str(&render_navbar_item(item, 4, false));
         }
         html.push_str("      </ul>\n");
     } else {
@@ -125,14 +156,10 @@ pub fn navbar_to_html(
         html.push_str("      <div class=\"me-auto\"></div>\n");
     }
 
-    if navbar.search {
-        html.push_str("      <div class=\"quarto-search\"></div>\n");
-    }
-
     if !navbar.right.is_empty() {
         html.push_str("      <ul class=\"navbar-nav ms-auto\">\n");
         for item in &navbar.right {
-            html.push_str(&render_navbar_item(item, 4));
+            html.push_str(&render_navbar_item(item, 4, true));
         }
         html.push_str("      </ul>\n");
     }
@@ -143,16 +170,34 @@ pub fn navbar_to_html(
     // here later (bd-fod3 / bd-ld-toggle-into-tools-hpae7m9r). Markup
     // mirrors Q1's `navdarktoggle.ejs`: the `.alternate` class (synced
     // by the color-mode runtime) drives the on/off icon via CSS.
+    //
+    // It is a `<button role="switch">`, not Q1's former `<a href="">`
+    // (quarto-cli #14739, bd-kwgtllvn): a link role made Space inert and
+    // the state never reached assistive tech. The runtime keeps
+    // `aria-checked` in sync; it starts `false` like Q1's template. Both
+    // `title` (hover tooltip) and `aria-label` carry the label, as in Q1.
     if navbar.dark_mode_toggle {
-        html.push_str("      <div class=\"quarto-navbar-tools\">\n");
-        html.push_str(
-            "        <a href=\"\" class=\"quarto-color-scheme-toggle quarto-navigation-tool px-1\" \
-             onclick=\"window.quartoToggleColorScheme(); return false;\" \
-             title=\"Toggle dark mode\"><i class=\"bi\"></i></a>\n",
+        let label = escape_attr(
+            navbar
+                .dark_toggle_label
+                .as_deref()
+                .unwrap_or(DEFAULT_TOGGLE_DARK_MODE_LABEL),
         );
+        html.push_str("      <div class=\"quarto-navbar-tools\">\n");
+        html.push_str(&format!(
+            "        <button type=\"button\" role=\"switch\" aria-checked=\"false\" \
+             class=\"quarto-color-scheme-toggle quarto-navigation-tool px-1\" \
+             onclick=\"window.quartoToggleColorScheme(); return false;\" \
+             title=\"{label}\" aria-label=\"{label}\"><i class=\"bi\"></i></button>\n",
+        ));
         html.push_str("      </div>\n");
     }
     html.push_str("    </div>\n");
+    if !navbar.collapse
+        && let Some(ref search_box) = search_box
+    {
+        html.push_str(search_box);
+    }
 
     html.push_str("  </div>\n");
     html.push_str("</nav>\n");
@@ -206,6 +251,84 @@ pub fn page_footer_to_html(footer: &PageFooter) -> String {
     html
 }
 
+/// Render the announcement banner (bd-website-announcement-w1gtpzki).
+///
+/// Quarto 1's markup (`nav-before-body.ejs`), with the same id and
+/// classes so Q1 themes and `quarto-nav.js` hooks apply unchanged:
+///
+/// ```html
+/// <div id="quarto-announcement" data-announcement-id="…"
+///      class="alert alert-<type> hidden">
+///   <i class="bi bi-<icon> quarto-announcement-icon" aria-hidden="true"></i>
+///   <div class="quarto-announcement-content">…</div>
+///   <button type="button" class="quarto-announcement-action"
+///           aria-label="…"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+/// </div>
+/// ```
+///
+/// Two deliberate differences from Q1: the close control is a focusable,
+/// labelled `<button>` wrapping the icon (Q1 uses a bare `<i>`), and
+/// `data-announcement-remember="false"` marks a banner whose dismissal
+/// `quarto-nav.js` must not persist. The banner starts `hidden`;
+/// `quarto-nav.js` reveals it unless a remembered dismissal applies.
+///
+/// `close_label` is the localized accessible name of the close button.
+/// Callers rewrite hrefs inside `content` before calling, as for the
+/// footer.
+pub fn announcement_to_html(announcement: &Announcement, close_label: &str) -> String {
+    let mut html = format!(
+        "<div id=\"quarto-announcement\" data-announcement-id=\"{}\"",
+        escape_attr(&announcement.id)
+    );
+    if !announcement.remember_dismissal {
+        html.push_str(" data-announcement-remember=\"false\"");
+    }
+    html.push_str(&format!(
+        " class=\"alert alert-{} hidden\">",
+        announcement.kind.as_str()
+    ));
+    if let Some(ref icon) = announcement.icon {
+        html.push_str(&format!(
+            "<i class=\"bi bi-{} quarto-announcement-icon\" aria-hidden=\"true\"></i>",
+            escape_attr(icon)
+        ));
+    }
+    html.push_str("<div class=\"quarto-announcement-content\">");
+    html.push_str(&render_announcement_content(&announcement.content));
+    html.push_str("</div>");
+    if announcement.dismissable {
+        html.push_str(&format!(
+            "<button type=\"button\" class=\"quarto-announcement-action\" aria-label=\"{}\">\
+             <i class=\"bi bi-x-lg\" aria-hidden=\"true\"></i></button>",
+            escape_attr(close_label)
+        ));
+    }
+    html.push_str("</div>");
+    html
+}
+
+/// Announcement content: inlines render inline (a one-line banner, the
+/// common case); blocks render one `<p>` per text-bearing block, which
+/// matches Q1's rendered-markdown output and the SCSS that zeroes the
+/// paragraph margins. Unlike the footer's [`render_text`], separate
+/// paragraphs stay separate.
+fn render_announcement_content(cv: &ConfigValue) -> String {
+    let ConfigValueKind::PandocBlocks(blocks) = &cv.value else {
+        return render_text(cv);
+    };
+    let mut out = String::new();
+    for block in blocks {
+        let mut inner = String::new();
+        push_blocks_text(&mut inner, std::slice::from_ref(block));
+        if !inner.is_empty() {
+            out.push_str("<p>");
+            out.push_str(&inner);
+            out.push_str("</p>");
+        }
+    }
+    out
+}
+
 /// Render a complete sidebar element.
 ///
 /// Emits `<nav id="quarto-sidebar" class="sidebar sidebar-…">…</nav>`
@@ -231,7 +354,7 @@ pub fn page_footer_to_html(footer: &PageFooter) -> String {
 /// (bd-breadcrumbs-missing-1vpuqh34):
 ///
 /// ```html
-/// <nav class="quarto-page-breadcrumbs …" aria-label="breadcrumb">
+/// <nav class="quarto-page-breadcrumbs …" aria-label="Breadcrumbs">
 ///   <ol class="breadcrumb">
 ///     <li class="breadcrumb-item"><a href="…">Text</a></li>
 ///     …
@@ -246,15 +369,16 @@ pub fn page_footer_to_html(footer: &PageFooter) -> String {
 /// q2 crumbs have no icon field yet); crumbs without an href render
 /// as unlinked text. Pure and resolver-free like its siblings —
 /// callers resolve crumb hrefs before rendering.
-pub fn breadcrumbs_to_html(crumbs: &[Crumb], extra_classes: &[&str]) -> String {
+pub fn breadcrumbs_to_html(crumbs: &[Crumb], extra_classes: &[&str], label: &str) -> String {
     let mut classes = String::from("quarto-page-breadcrumbs");
     for cls in extra_classes {
         classes.push(' ');
         classes.push_str(cls);
     }
     let mut html = format!(
-        "<nav class=\"{}\" aria-label=\"breadcrumb\"><ol class=\"breadcrumb\">",
-        classes
+        "<nav class=\"{}\" aria-label=\"{}\"><ol class=\"breadcrumb\">",
+        classes,
+        escape_attr(label)
     );
     for crumb in crumbs {
         let Some(text_cv) = &crumb.text else {
@@ -294,41 +418,55 @@ pub enum SecondaryNavContent<'a> {
 /// navigation bar (bd-26bf3j1y). Hidden at `lg`+ by SCSS.
 ///
 /// Ported from Q1 `nav-before-body.ejs:64-93`, checked against the
-/// rendered output of a Q1 site rather than the template alone. Two
-/// deliberate differences, each recorded in the plan (the third — no
-/// `quartoToggleHeadroom` onclick hooks — was closed by bd-ersobfbt,
+/// rendered output of a Q1 site rather than the template alone. The
+/// differences recorded when it was ported, and their status (a third —
+/// no `quartoToggleHeadroom` onclick hooks — was closed by bd-ersobfbt,
 /// which ships headroom):
 ///
 /// - **No search button.** Q1's calls `window.quartoOpenSearch()`
 ///   unguarded; q2 has no search yet (bd-6cme), so the button would
 ///   throw on click.
-/// - **`role="navigation"` only.** Q1's template sets both
-///   `role="navigation"` and `role="link"` on the same anchor; its own
-///   DOM postprocessor drops the duplicate, so one attribute is
-///   byte-parity with Q1's *output*.
+/// - *(Resolved, bd-3bg8h1rx.)* The click-anywhere `a.flex-grow-1`
+///   carries no `role` and no `aria-*`, as in Q1 since quarto-cli
+///   #14826. It is a pointer convenience, not a focusable control
+///   (no `href`); `role="navigation"` made it an unnamed landmark,
+///   and the duplicated `aria-controls`/`aria-label` described a
+///   control that the button beside it already is.
 ///
 /// The toggle targets `.quarto-sidebar-collapse-item`, which
 /// [`sidebar_to_html`] puts on `nav#quarto-sidebar` and on the glass
 /// pane beside it. Both halves must ship together — a toggle pointed at
 /// markup that doesn't exist is why this work was split out of
 /// bd-breadcrumbs-missing-1vpuqh34 in the first place.
-pub fn secondary_nav_to_html(content: SecondaryNavContent<'_>, toggle_label: &str) -> String {
+pub fn secondary_nav_to_html(
+    content: SecondaryNavContent<'_>,
+    toggle_label: &str,
+    search_label: Option<&str>,
+    landmark_label: &str,
+) -> String {
     let label = escape_attr(toggle_label);
     // Shared by the button and the click-anywhere link: both open the
     // same Bootstrap collapse target, and both freeze headroom while the
     // sidebar drawer is open so the header can't slide away from under
     // it (Q1 `nav-before-body.ejs:66-84`, bd-ersobfbt). The `onclick` is
     // guarded — inert when headroom.min.js isn't shipped (`pinned:`).
-    let collapse_attrs = format!(
-        "data-bs-toggle=\"collapse\" data-bs-target=\".quarto-sidebar-collapse-item\" \
-         aria-controls=\"quarto-sidebar\" aria-expanded=\"false\" aria-label=\"{label}\" \
-         onclick=\"if (window.quartoToggleHeadroom) {{ window.quartoToggleHeadroom(); }}\""
-    );
+    // Only the button is the accessible control, so only it carries
+    // the `aria-*` attributes (Q1 #14826, bd-3bg8h1rx).
+    let collapse_attrs = "data-bs-toggle=\"collapse\" \
+         data-bs-target=\".quarto-sidebar-collapse-item\" \
+         onclick=\"if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }\"";
+    let button_aria =
+        format!("aria-controls=\"quarto-sidebar\" aria-expanded=\"false\" aria-label=\"{label}\"");
 
-    let mut html = String::from("<nav class=\"quarto-secondary-nav\">\n");
+    // Landmark name (Q1 `nav-before-body.ejs:64`; bd-erecx4j8).
+    let mut html = format!(
+        "<nav class=\"quarto-secondary-nav\" aria-label=\"{}\">\n",
+        escape_attr(landmark_label)
+    );
     html.push_str("  <div class=\"container-fluid d-flex\">\n");
     html.push_str(&format!(
-        "    <button type=\"button\" class=\"quarto-btn-toggle btn\" role=\"button\" {collapse_attrs}>\n      \
+        "    <button type=\"button\" class=\"quarto-btn-toggle btn\" role=\"button\" \
+         {collapse_attrs} {button_aria}>\n      \
          <i class=\"bi bi-layout-text-sidebar-reverse\"></i>\n    </button>\n"
     ));
 
@@ -340,16 +478,31 @@ pub fn secondary_nav_to_html(content: SecondaryNavContent<'_>, toggle_label: &st
             // Q1 follows the trail with a full-width link so tapping
             // the empty space in the bar also opens the sidebar.
             html.push_str(&format!(
-                "    <a class=\"flex-grow-1\" role=\"navigation\" {collapse_attrs}></a>\n"
+                "    <a class=\"flex-grow-1\" {collapse_attrs}></a>\n"
             ));
         }
         SecondaryNavContent::CollapsedTitle(title) => {
             html.push_str(&format!(
-                "    <a class=\"flex-grow-1 no-decor\" role=\"navigation\" {collapse_attrs}>\n      \
+                "    <a class=\"flex-grow-1 no-decor\" {collapse_attrs}>\n      \
                  <h1 class=\"quarto-secondary-nav-title\">{}</h1>\n    </a>\n",
                 render_text(title)
             ));
         }
+    }
+
+    // Q1 `nav-before-body.ejs:83-87`: when the sidebar carries the
+    // search box, the collapsed bar gets a button that opens it
+    // (`window.quartoOpenSearch`, defined by `quarto-search.js`).
+    // Guarded like the headroom hooks above: the hub-client preview
+    // renders this chrome without the search scripts, where an
+    // unguarded call would throw on click.
+    if let Some(search_label) = search_label {
+        html.push_str(&format!(
+            "    <button type=\"button\" class=\"btn quarto-search-button\" aria-label=\"{}\" \
+             onclick=\"if (window.quartoOpenSearch) {{ window.quartoOpenSearch(); }}\">\n      \
+             <i class=\"bi bi-search\"></i>\n    </button>\n",
+            escape_attr(search_label)
+        ));
     }
 
     html.push_str("  </div>\n");
@@ -382,6 +535,9 @@ pub fn sidebar_to_html(sidebar: &Sidebar, home_url: &str) -> String {
             home_url,
             appended_html: None,
             has_navbar: false,
+            search: None,
+            toggle_section_label: DEFAULT_TOGGLE_SECTION_LABEL,
+            landmark_labels: &LandmarkLabels::default(),
         },
     )
 }
@@ -411,9 +567,166 @@ pub struct SidebarRenderOptions<'a> {
     /// gate for why, and for what changes if `Sidebar` ever gains a
     /// `logo` field.
     pub has_navbar: bool,
+    /// The search box to render in the sidebar, when search lives
+    /// there (bd-6cme). `None` emits nothing.
+    pub search: Option<SidebarSearch<'a>>,
+    /// Localized `toggle-section` term. A linked section's chevron
+    /// button is named `"{toggle_section_label}: {section text}"`
+    /// (Q1 `sidebaritem.ejs`, bd-3bg8h1rx). Callers without a language
+    /// table pass [`DEFAULT_TOGGLE_SECTION_LABEL`].
+    pub toggle_section_label: &'a str,
+    /// Localized landmark names. The sidebar is named
+    /// [`LandmarkLabels::sidebar`] of `has_navbar` (bd-erecx4j8).
+    pub landmark_labels: &'a LandmarkLabels,
+}
+
+/// English `navigation-site-label` term, the fallback for
+/// [`Navbar::landmark_label`].
+pub const DEFAULT_NAVIGATION_SITE_LABEL: &str = "Site";
+
+/// English `toggle-dark-mode` term (`resources/language/_language.yml`),
+/// the fallback for [`Navbar::dark_toggle_label`].
+pub const DEFAULT_TOGGLE_DARK_MODE_LABEL: &str = "Toggle dark mode";
+
+/// English `toggle-section` term (`resources/language/_language.yml`),
+/// the fallback for [`SidebarRenderOptions::toggle_section_label`].
+pub const DEFAULT_TOGGLE_SECTION_LABEL: &str = "Toggle section";
+
+/// Accessible names for a page's `<nav>` landmarks: Quarto 1's
+/// `navigation-*-label` language terms (quarto-cli #14813,
+/// bd-erecx4j8, GH #1297).
+///
+/// A page carries several navigation landmarks: the navbar, the
+/// narrow-viewport toolbar, the breadcrumbs, the sidebar and the
+/// prev/next strip. Without names, a screen reader announces each one
+/// as just "navigation", and axe's `landmark-unique` rule fails. Each
+/// emitter takes its own label; quarto-core resolves the whole set
+/// from the document's language table (`language::landmark_labels`).
+/// [`Default`] is the English catalog (`resources/language/_language.yml`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LandmarkLabels {
+    /// `navigation-site-label`: the navbar, or the sidebar of a page
+    /// without a navbar.
+    pub site: String,
+    /// `navigation-section-label`: the sidebar of a page that also
+    /// has a navbar.
+    pub section: String,
+    /// `navigation-toolbar-label`: `nav.quarto-secondary-nav`.
+    pub toolbar: String,
+    /// `navigation-page-label`: `nav.page-navigation`.
+    pub page: String,
+    /// `navigation-breadcrumbs-label`: `nav.quarto-page-breadcrumbs`.
+    pub breadcrumbs: String,
+}
+
+impl LandmarkLabels {
+    /// The sidebar's label. With a navbar, the navbar is the site's
+    /// navigation and the sidebar navigates one section of it; without
+    /// one, the sidebar is the site navigation. Quarto 1 `sidebar.ejs:1`:
+    /// `navbar ? navigation-section-label : navigation-site-label`.
+    pub fn sidebar(&self, has_navbar: bool) -> &str {
+        if has_navbar {
+            &self.section
+        } else {
+            &self.site
+        }
+    }
+}
+
+impl Default for LandmarkLabels {
+    fn default() -> Self {
+        Self {
+            site: DEFAULT_NAVIGATION_SITE_LABEL.to_string(),
+            section: "Section".to_string(),
+            toolbar: "Toolbar".to_string(),
+            page: "Page".to_string(),
+            breadcrumbs: "Breadcrumbs".to_string(),
+        }
+    }
+}
+
+/// How the sidebar's search box renders (Quarto 1 `sidebar.ejs:68-75`
+/// and `navtools.ejs:54-56`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SidebarSearch<'a> {
+    /// `true`: the overlay icon button among the sidebar tools;
+    /// `false`: the inline textbox in a `.sidebar-search` wrapper.
+    pub overlay: bool,
+    /// Localized `search-label`, the box's `title`.
+    pub label: &'a str,
 }
 
 /// [`sidebar_to_html`] with page context passed via [`SidebarRenderOptions`].
+/// The sidebar's `tools:` as HTML: one icon link per tool, or an icon
+/// button opening a dropdown for a tool with a `menu`. Port of Q1's
+/// `navtools.ejs` (the `tools` loop). Empty when there are no tools.
+///
+/// More than two tools get `tools-wide`, which Q1 uses to let the row
+/// drop under the title. A menu's trigger is a `<button>` here (Q1 uses
+/// `<a href="" role="link">`): it opens a menu and goes nowhere.
+fn sidebar_tools_html(tools: &[SidebarTool]) -> String {
+    if tools.is_empty() {
+        return String::new();
+    }
+    let icon = |tool: &SidebarTool, extra: &str| match tool.icon.as_deref() {
+        Some(name) if !name.is_empty() => format!(
+            "<i class=\"bi bi-{}{extra}\" aria-hidden=\"true\"></i>",
+            escape_attr(name)
+        ),
+        _ => String::new(),
+    };
+    let link_attrs = |tool: &SidebarTool| {
+        let mut attrs = String::new();
+        if let Some(target) = &tool.target {
+            attrs.push_str(&format!(" target=\"{}\"", escape_attr(target)));
+        }
+        if let Some(rel) = &tool.rel {
+            attrs.push_str(&format!(" rel=\"{}\"", escape_attr(rel)));
+        }
+        attrs
+    };
+
+    let wide = if tools.len() > 2 { " tools-wide" } else { "" };
+    let mut html = format!("\n      <div class=\"sidebar-tools-main{wide}\">\n");
+    let mut dropdowns = 0;
+    for tool in tools {
+        let label = escape_attr(&tool.text);
+        if tool.menu.is_empty() {
+            html.push_str(&format!(
+                "        <a href=\"{}\" title=\"{label}\" aria-label=\"{label}\" \
+                 class=\"quarto-navigation-tool px-1\"{}>{}</a>\n",
+                escape_attr(tool.href.as_deref().unwrap_or("")),
+                link_attrs(tool),
+                icon(tool, "")
+            ));
+            continue;
+        }
+        let id = format!("quarto-navigation-tool-dropdown-{dropdowns}");
+        dropdowns += 1;
+        html.push_str(&format!(
+            "        <div class=\"dropdown\">\n          \
+             <button type=\"button\" id=\"{id}\" title=\"{label}\" aria-label=\"{label}\" \
+             class=\"quarto-navigation-tool dropdown-toggle px-1\" \
+             data-bs-toggle=\"dropdown\" aria-expanded=\"false\">{}</button>\n          \
+             <ul class=\"dropdown-menu\" aria-labelledby=\"{id}\">\n",
+            icon(tool, "")
+        ));
+        for item in &tool.menu {
+            html.push_str(&format!(
+                "            <li><a class=\"dropdown-item sidebar-tools-main-item\" \
+                 href=\"{}\"{}>{}{}</a></li>\n",
+                escape_attr(item.href.as_deref().unwrap_or("")),
+                link_attrs(item),
+                icon(item, " pe-1"),
+                escape_html(&item.text)
+            ));
+        }
+        html.push_str("          </ul>\n        </div>\n");
+    }
+    html.push_str("      </div>\n    ");
+    html
+}
+
 pub fn sidebar_to_html_with_options(sidebar: &Sidebar, opts: &SidebarRenderOptions) -> String {
     let home_url = opts.home_url;
     let appended_html = opts.appended_html;
@@ -437,11 +750,17 @@ pub fn sidebar_to_html_with_options(sidebar: &Sidebar, opts: &SidebarRenderOptio
     // The two must stay together; `test_sidebar_stays_visible_at_lg_
     // despite_collapse_class` in quarto-sass guards the pairing,
     // because no markup assertion can see it.
+    //
+    // Named, not roled: the sidebar is site navigation, not a table of
+    // contents, so it carries no `doc-toc` role (that belongs to
+    // `nav#TOC` alone, bd-eczdzfqo). Its name depends on the navbar,
+    // as in Q1 `sidebar.ejs:1` (bd-erecx4j8).
     html.push_str(&format!(
         "<nav id=\"quarto-sidebar\" class=\"sidebar collapse collapse-horizontal \
          quarto-sidebar-collapse-item sidebar-navigation {} overflow-auto\" \
-         role=\"doc-toc\">\n",
-        style_class
+         aria-label=\"{}\">\n",
+        style_class,
+        escape_attr(opts.landmark_labels.sidebar(opts.has_navbar))
     ));
 
     // Title header — emitted only when the title resolved to a concrete
@@ -482,19 +801,56 @@ pub fn sidebar_to_html_with_options(sidebar: &Sidebar, opts: &SidebarRenderOptio
         && !opts.has_navbar
     {
         html.push_str("  <div class=\"sidebar-header pt-lg-2 mt-2 text-left\">\n");
+        // The tools sit inside the title element, after the home link
+        // (Q1 `sidebar.ejs`, `toolsLocation === "title"`).
         html.push_str(&format!(
-            "    <div class=\"sidebar-title mb-0 py-0\"><a href=\"{}\">{}</a></div>\n",
+            "    <div class=\"sidebar-title mb-0 py-0\"><a href=\"{}\">{}</a>{}</div>\n",
             escape_attr(home_url),
-            render_text(title_cv)
+            render_text(title_cv),
+            sidebar_tools_html(&sidebar.tools)
         ));
         html.push_str("  </div>\n");
+    } else {
+        // No title to sit beside (a navbar is present, or the title is
+        // off): the tools take a line of their own above the search box.
+        html.push_str(&sidebar_tools_html(&sidebar.tools));
+    }
+
+    // Search box (bd-6cme). Textbox: Q1 `sidebar.ejs:68-75`. Overlay:
+    // Q1 renders it among the sidebar tools (`navtools.ejs:54-56`);
+    // q2 has no sidebar `tools:` yet, so the tools container holds
+    // just the search tool.
+    if let Some(search) = opts.search {
+        let label = escape_attr(search.label);
+        if search.overlay {
+            html.push_str(&format!(
+                "  <div class=\"sidebar-tools-main\">\n    <div id=\"quarto-search\" \
+                 class=\"quarto-navigation-tool px-1\" title=\"{label}\"></div>\n  </div>\n"
+            ));
+        } else {
+            html.push_str(&format!(
+                "  <div class=\"mt-2 flex-shrink-0 align-items-center\">\n    \
+                 <div class=\"sidebar-search\">\n      \
+                 <div id=\"quarto-search\" class=\"\" title=\"{label}\"></div>\n    \
+                 </div>\n  </div>\n"
+            ));
+        }
     }
 
     if !sidebar.contents.is_empty() {
         html.push_str("  <div class=\"sidebar-menu-container\">\n");
         html.push_str("    <ul class=\"list-unstyled mt-1\">\n");
         for (idx, entry) in sidebar.contents.iter().enumerate() {
-            render_sidebar_entry(&mut html, entry, 1, &[idx], sidebar.collapse_level);
+            render_sidebar_entry(
+                &mut html,
+                entry,
+                1,
+                &[idx],
+                &SectionRenderCtx {
+                    collapse_level: sidebar.collapse_level,
+                    toggle_section_label: opts.toggle_section_label,
+                },
+            );
         }
         html.push_str("    </ul>\n");
         html.push_str("  </div>\n");
@@ -531,9 +887,13 @@ pub fn sidebar_to_html_with_options(sidebar: &Sidebar, opts: &SidebarRenderOptio
 ///
 /// `aria-label` defaults to the item's plain-text `text`; falls back
 /// to the `href` if the text is missing or empty.
-pub fn page_navigation_to_html(page_nav: &PageNavigation) -> String {
+pub fn page_navigation_to_html(page_nav: &PageNavigation, label: &str) -> String {
     let mut html = String::new();
-    html.push_str("<nav class=\"page-navigation\">\n");
+    // Landmark name (Q1 `nav-after-body-postamble.ejs:4`; bd-erecx4j8).
+    html.push_str(&format!(
+        "<nav class=\"page-navigation\" aria-label=\"{}\">\n",
+        escape_attr(label)
+    ));
     render_page_nav_side(&mut html, "previous", page_nav.prev.as_ref());
     render_page_nav_side(&mut html, "next", page_nav.next.as_ref());
     html.push_str("</nav>\n");
@@ -709,25 +1069,35 @@ fn render_brand(navbar: &Navbar, fallback: Option<&ConfigValue>, home_url: &str)
     ))
 }
 
-fn render_navbar_item(item: &NavigationItem, indent: usize) -> String {
+/// `align_end` adds Bootstrap's `dropdown-menu-end` to dropdown menus, as Q1
+/// does for the right navbar section, so they don't overflow the page edge.
+fn render_navbar_item(item: &NavigationItem, indent: usize, align_end: bool) -> String {
     let pad = " ".repeat(indent);
 
     // Dropdown submenu: item has a menu and (typically) no direct href.
     if !item.menu.is_empty() {
-        let label = item
-            .text
+        let text = navbar_text(item, MENU_TEXT);
+        let label = text
             .as_ref()
-            .map(render_text)
+            .map(|t| t.html.clone())
             .or_else(|| item.icon.as_deref().map(render_icon))
+            .unwrap_or_default();
+        let aria = navbar_aria_fallback(item, text.as_ref())
+            .map(|a| format!(" {}", a))
             .unwrap_or_default();
         let mut out = String::new();
         out.push_str(&format!("{}<li class=\"nav-item dropdown\">\n", pad));
         out.push_str(&format!(
             "{}  <a class=\"nav-link dropdown-toggle\" href=\"#\" role=\"button\" \
-             data-bs-toggle=\"dropdown\" aria-expanded=\"false\">{}</a>\n",
-            pad, label
+             data-bs-toggle=\"dropdown\" aria-expanded=\"false\"{}>{}</a>\n",
+            pad, aria, label
         ));
-        out.push_str(&format!("{}  <ul class=\"dropdown-menu\">\n", pad));
+        let menu_class = if align_end {
+            "dropdown-menu dropdown-menu-end"
+        } else {
+            "dropdown-menu"
+        };
+        out.push_str(&format!("{}  <ul class=\"{}\">\n", pad, menu_class));
         for sub in &item.menu {
             out.push_str(&render_dropdown_item(sub, indent + 4));
         }
@@ -737,12 +1107,14 @@ fn render_navbar_item(item: &NavigationItem, indent: usize) -> String {
     }
 
     // Plain link.
-    let mut anchor_attrs = link_attrs(item);
-    let label = render_item_label(item);
+    let mut anchor_attrs = navbar_link_attrs(item);
+    let label = render_navbar_label(item, MENU_TEXT);
 
     let href = item.href.as_deref().unwrap_or("#");
+    // Q1 parity: the active link also carries `aria-current="page"`
+    // (GH #1064).
     let class = if item.active {
-        "class=\"nav-link active\""
+        "class=\"nav-link active\" aria-current=\"page\""
     } else {
         "class=\"nav-link\""
     };
@@ -759,8 +1131,8 @@ fn render_navbar_item(item: &NavigationItem, indent: usize) -> String {
 
 fn render_dropdown_item(item: &NavigationItem, indent: usize) -> String {
     let pad = " ".repeat(indent);
-    let mut attrs = link_attrs(item);
-    let label = render_item_label(item);
+    let mut attrs = navbar_link_attrs(item);
+    let label = render_navbar_label(item, DROPDOWN_TEXT);
     let href = item.href.as_deref().unwrap_or("#");
     let class = if item.active {
         "class=\"dropdown-item active\""
@@ -770,6 +1142,115 @@ fn render_dropdown_item(item: &NavigationItem, indent: usize) -> String {
     attrs.insert(0, format!("href=\"{}\"", escape_attr(href)));
     attrs.insert(1, class.to_string());
     format!("{}<li><a {}>{}</a></li>\n", pad, attrs.join(" "), label)
+}
+
+/// A navbar item's rendered text, plus whether some viewport range
+/// shows no text at all (a blank variant).
+struct NavbarText {
+    html: String,
+    has_blank_range: bool,
+}
+
+/// Text span class for navbar links and dropdown toggles.
+const MENU_TEXT: &str = "menu-text";
+/// Text span class for dropdown menu entries.
+const DROPDOWN_TEXT: &str = "dropdown-text";
+
+/// Render a navbar item's text. As in Q1, scalar text is wrapped in a
+/// `<span class="{span_class}">` (`menu-text` for links and toggles,
+/// `dropdown-text` for dropdown entries; GH #1372). With breakpoint
+/// variants (bd-navbar-responsive-text-am98rw95), each distinct run of
+/// variants becomes such a span carrying Bootstrap display utilities
+/// that show it only within its breakpoint range; the lowest variant
+/// also covers every narrower width. Blank ranges emit no span.
+/// Adjacent variants that render identically merge, and a single
+/// remaining run renders exactly like scalar text. `None` when there is
+/// no text to show.
+fn navbar_text(item: &NavigationItem, span_class: &str) -> Option<NavbarText> {
+    if item.text_variants.is_empty() {
+        return item.text.as_ref().map(|cv| NavbarText {
+            html: format!("<span class=\"{}\">{}</span>", span_class, render_text(cv)),
+            has_blank_range: false,
+        });
+    }
+
+    // (start breakpoint, html); blank variants render as "".
+    let mut runs: Vec<(Breakpoint, String)> = Vec::new();
+    for (bp, cv) in &item.text_variants {
+        let html = if is_blank_text(cv) {
+            String::new()
+        } else {
+            render_text(cv)
+        };
+        if runs.last().is_some_and(|(_, prev)| *prev == html) {
+            continue;
+        }
+        runs.push((*bp, html));
+    }
+
+    let has_blank_range = runs.iter().any(|(_, html)| html.is_empty());
+    if runs.len() == 1 {
+        let html = runs.pop().map(|(_, html)| html).unwrap_or_default();
+        return (!html.is_empty()).then(|| NavbarText {
+            html: format!("<span class=\"{}\">{}</span>", span_class, html),
+            has_blank_range: false,
+        });
+    }
+
+    let mut html = String::new();
+    for (i, (bp, run_html)) in runs.iter().enumerate() {
+        if run_html.is_empty() {
+            continue;
+        }
+        let from = if i == 0 { Breakpoint::Xs } else { *bp };
+        let until = runs.get(i + 1).map(|(next, _)| *next);
+        let mut classes = vec![span_class.to_string()];
+        classes.extend(range_classes(from, until));
+        html.push_str(&format!(
+            "<span class=\"{}\">{}</span>",
+            classes.join(" "),
+            run_html
+        ));
+    }
+    Some(NavbarText {
+        html,
+        has_blank_range,
+    })
+}
+
+/// `aria-label` to add when some viewport range shows no text and the
+/// author gave none: the canonical (widest) text, so the link keeps an
+/// accessible name at every width. Hidden variants are `display: none`
+/// and therefore already absent from the accessibility tree.
+fn navbar_aria_fallback(item: &NavigationItem, text: Option<&NavbarText>) -> Option<String> {
+    if item.aria_label.is_some() || !text.is_some_and(|t| t.has_blank_range) {
+        return None;
+    }
+    let label = item.text.as_ref()?.as_plain_text()?;
+    let label = label.trim();
+    (!label.is_empty()).then(|| format!("aria-label=\"{}\"", escape_attr(label)))
+}
+
+/// [`link_attrs`] plus the navbar's responsive-text `aria-label`
+/// fallback.
+fn navbar_link_attrs(item: &NavigationItem) -> Vec<String> {
+    let mut attrs = link_attrs(item);
+    if let Some(aria) = navbar_aria_fallback(item, navbar_text(item, MENU_TEXT).as_ref()) {
+        attrs.insert(0, aria);
+    }
+    attrs
+}
+
+/// Icon plus text for a navbar link or dropdown entry.
+fn render_navbar_label(item: &NavigationItem, span_class: &str) -> String {
+    let mut parts = Vec::new();
+    if let Some(ref icon) = item.icon {
+        parts.push(render_icon(icon));
+    }
+    if let Some(text) = navbar_text(item, span_class) {
+        parts.push(text.html);
+    }
+    parts.join(" ")
 }
 
 fn render_item_label(item: &NavigationItem) -> String {
@@ -791,6 +1272,12 @@ fn render_icon(icon: &str) -> String {
     format!("<i class=\"bi bi-{}\"></i>", escape_attr(icon))
 }
 
+/// Sidebar-wide settings every nested section render needs.
+struct SectionRenderCtx<'a> {
+    collapse_level: u32,
+    toggle_section_label: &'a str,
+}
+
 /// Render one sidebar entry. `path` is the 0-based tree-path used to
 /// derive stable section anchors for the Bootstrap collapse targets.
 fn render_sidebar_entry(
@@ -798,7 +1285,7 @@ fn render_sidebar_entry(
     entry: &SidebarEntry,
     depth: u32,
     path: &[usize],
-    collapse_level: u32,
+    ctx: &SectionRenderCtx,
 ) {
     match entry {
         SidebarEntry::Link { item } => {
@@ -811,6 +1298,7 @@ fn render_sidebar_entry(
             id,
             contents,
             expanded,
+            active,
         } => {
             render_sidebar_section(
                 html,
@@ -819,9 +1307,10 @@ fn render_sidebar_entry(
                 id.as_deref(),
                 contents,
                 *expanded,
+                *active,
                 depth,
                 path,
-                collapse_level,
+                ctx,
             );
         }
         SidebarEntry::Separator => {
@@ -876,6 +1365,21 @@ fn render_sidebar_leaf(html: &mut String, item: &NavigationItem, active: bool, _
     html.push_str("      </li>\n");
 }
 
+/// Render a collapsible sidebar section (Q1 `sidebaritem.ejs`, as of
+/// quarto-cli #14826 / bd-3bg8h1rx).
+///
+/// The disclosure control is always a `<button>`, so it is reachable by
+/// keyboard and exposes the button role:
+///
+/// - **With `href`**: the header stays an `<a>` link, and a separate
+///   chevron `<button>` beside it is named
+///   `"{toggle-section}: {plain text}"` (the visible chevron says
+///   nothing).
+/// - **Without `href`**: one `<button>` holds both the label and the
+///   chevron — a single tab stop, named by its visible text.
+///
+/// Either way the label `<span>` carries `{id}-label`, which names the
+/// disclosed `<ul>` via `aria-labelledby`.
 #[allow(clippy::too_many_arguments)]
 fn render_sidebar_section(
     html: &mut String,
@@ -884,67 +1388,79 @@ fn render_sidebar_section(
     explicit_id: Option<&str>,
     contents: &[SidebarEntry],
     expanded: bool,
+    active: bool,
     depth: u32,
     path: &[usize],
-    collapse_level: u32,
+    ctx: &SectionRenderCtx,
 ) {
     let section_id = explicit_id.map_or_else(|| default_section_id(path), |s| s.to_string());
+    let section_id_attr = escape_attr(&section_id);
     let label = text.map(render_text).unwrap_or_default();
+    let label_span =
+        format!("<span class=\"menu-text\" id=\"{section_id_attr}-label\">{label}</span>");
     // A section is collapsed by default when its depth is at or below
     // the user's `collapse-level`, unless `expanded: true` was set
     // (either by YAML or by the active-state expander).
-    let is_collapsed = !expanded && depth >= collapse_level;
+    let is_collapsed = !expanded && depth >= ctx.collapse_level;
+    let collapsed_class = if is_collapsed { " collapsed" } else { "" };
+    // Shared by both button forms: Bootstrap's collapse plugin keeps
+    // `aria-expanded` in sync, which also drives the chevron rotation
+    // in `_bootstrap-rules.scss`.
+    let disclosure_attrs = format!(
+        "data-bs-toggle=\"collapse\" data-bs-target=\"#{section_id_attr}\" \
+         aria-controls=\"{section_id_attr}\" aria-expanded=\"{}\"",
+        if is_collapsed { "false" } else { "true" }
+    );
 
     html.push_str("      <li class=\"sidebar-item sidebar-item-section\">\n");
     html.push_str("        <div class=\"sidebar-item-container\">\n");
 
-    // Header row: either a link (if href) or a data-toggle anchor.
     if let Some(href) = href {
+        // `active` marks the section's own page as current
+        // (bd-gtpwby98); only a linked header can be the current page.
+        let active_class = if active { " active" } else { "" };
         html.push_str(&format!(
-            "          <a href=\"{}\" class=\"sidebar-item-text sidebar-link\">{}</a>\n",
+            "          <a href=\"{}\" class=\"sidebar-item-text sidebar-link{}\">{}</a>\n",
             escape_attr(href),
-            label
+            active_class,
+            label_span
         ));
-    } else {
-        let collapsed_class = if is_collapsed { " collapsed" } else { "" };
+        // Attributes don't parse markup: name the button with the
+        // plain text of a formatted title (Q1 `item.plainText`).
+        let plain = text.and_then(|t| t.as_plain_text()).unwrap_or_default();
         html.push_str(&format!(
-            "          <a class=\"sidebar-item-text sidebar-link text-start{}\" \
-             data-bs-toggle=\"collapse\" data-bs-target=\"#{}\" role=\"navigation\" \
-             aria-expanded=\"{}\">{}</a>\n",
+            "          <button type=\"button\" class=\"sidebar-item-toggle text-start{}\" \
+             {} aria-label=\"{}: {}\">\n",
             collapsed_class,
-            escape_attr(&section_id),
-            if is_collapsed { "false" } else { "true" },
-            label
+            disclosure_attrs,
+            escape_attr(ctx.toggle_section_label),
+            escape_attr(&plain)
+        ));
+        html.push_str(
+            "            <i class=\"bi bi-chevron-right ms-2\" aria-hidden=\"true\"></i>\n",
+        );
+        html.push_str("          </button>\n");
+    } else {
+        html.push_str(&format!(
+            "          <button type=\"button\" class=\"sidebar-item-text sidebar-item-toggle \
+             sidebar-link text-start{}\" {}>{}<i class=\"bi bi-chevron-right\" \
+             aria-hidden=\"true\"></i></button>\n",
+            collapsed_class, disclosure_attrs, label_span
         ));
     }
-
-    // Toggle chevron (always emitted so the user has a click target
-    // for the collapse; inert in Phase 2, interactive in Phase 5).
-    let collapsed_class = if is_collapsed { " collapsed" } else { "" };
-    html.push_str(&format!(
-        "          <a class=\"sidebar-item-toggle text-start{}\" \
-         data-bs-toggle=\"collapse\" data-bs-target=\"#{}\" role=\"navigation\" \
-         aria-expanded=\"{}\" aria-label=\"Toggle section\">\n",
-        collapsed_class,
-        escape_attr(&section_id),
-        if is_collapsed { "false" } else { "true" }
-    ));
-    html.push_str("            <i class=\"bi bi-chevron-right ms-2\"></i>\n");
-    html.push_str("          </a>\n");
     html.push_str("        </div>\n");
 
     // Children.
     let show_class = if is_collapsed { "" } else { " show" };
     html.push_str(&format!(
-        "        <ul id=\"{}\" class=\"collapse list-unstyled sidebar-section depth{}{}\">\n",
-        escape_attr(&section_id),
-        depth,
-        show_class
+        "        <ul id=\"{section_id_attr}\" aria-labelledby=\"{section_id_attr}-label\" \
+         class=\"collapse list-unstyled sidebar-section depth{}{}\">\n",
+        depth, show_class
     ));
     for (child_idx, child) in contents.iter().enumerate() {
         let mut child_path = path.to_vec();
         child_path.push(child_idx);
-        render_sidebar_entry(html, child, depth + 1, &child_path, collapse_level);
+        render_sidebar_entry(html, child, depth + 1, &child_path, ctx);
     }
     html.push_str("        </ul>\n");
     html.push_str("      </li>\n");
@@ -1007,9 +1523,11 @@ fn render_footer_region(
         FooterRegion::Empty => String::new(),
         FooterRegion::Text(cv) => render_text(cv),
         FooterRegion::Items(items) => {
-            // `.footer-items` is the class Quarto 1's SCSS targets for
-            // inline-flex alignment of links within a region.
-            let mut s = String::from("\n      <ul class=\"nav footer-items\">\n");
+            // Quarto 1's class list. `.footer-items` is what the footer SCSS
+            // targets for inline-flex alignment within a region. No `.nav`:
+            // it sets `flex-wrap: wrap`, which splits e.g. a logo and a
+            // copyright line onto separate lines (GH #1066).
+            let mut s = String::from("\n      <ul class=\"footer-items list-unstyled\">\n");
             for item in items {
                 s.push_str(&render_footer_item(item, 8));
             }
@@ -1115,7 +1633,7 @@ fn push_attr_html(
     attr: &quarto_pandoc_types::attr::Attr,
     suppress_title_kv: bool,
 ) {
-    let (id, classes, kvs) = attr;
+    let (id, classes, kvs) = &**attr;
     if !id.is_empty() {
         out.push_str(" id=\"");
         out.push_str(&escape_attr(id));
@@ -1344,9 +1862,10 @@ fn theme_for_background(bg: Option<&str>) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::footer::PageFooter;
+    use crate::footer::{FooterRegion, PageFooter};
     use crate::item::NavigationItem;
     use crate::navbar::{CollapseBelow, LogoVariant, Navbar, NavbarLogo, TogglePosition};
+    use quarto_pandoc_types::ConfigMapEntry;
     use quarto_pandoc_types::config_value::ConfigValue;
     use quarto_pandoc_types::inline::{Inline, Str, Strong};
     use quarto_source_map::SourceInfo;
@@ -1375,16 +1894,16 @@ mod tests {
         use quarto_pandoc_types::config_value::ConfigValueKind;
         use quarto_pandoc_types::inline::Image;
 
-        let image = Inline::Image(Image {
+        let image = Inline::Image(Box::new(Image {
             attr: Default::default(),
             content: vec![str_inline("cap")],
             target: ("images/logo.svg".to_string(), String::new()),
             source_info: SourceInfo::for_test(),
             attr_source: AttrSourceInfo::empty(),
             target_source: TargetSourceInfo::empty(),
-        });
+        }));
         let cv = ConfigValue {
-            value: ConfigValueKind::PandocBlocks(vec![Block::Figure(Figure {
+            value: ConfigValueKind::PandocBlocks(vec![Block::Figure(Box::new(Figure {
                 attr: Default::default(),
                 caption: Caption {
                     short: None,
@@ -1400,7 +1919,7 @@ mod tests {
                 })],
                 source_info: SourceInfo::for_test(),
                 attr_source: AttrSourceInfo::empty(),
-            })]),
+            }))]),
             source_info: SourceInfo::for_test(),
             merge_op: Default::default(),
         };
@@ -1423,6 +1942,7 @@ mod tests {
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect(),
         )
+            .into()
     }
 
     fn link_inline(
@@ -1433,14 +1953,14 @@ mod tests {
     ) -> Inline {
         use quarto_pandoc_types::attr::{AttrSourceInfo, TargetSourceInfo};
         use quarto_pandoc_types::inline::Link;
-        Inline::Link(Link {
+        Inline::Link(Box::new(Link {
             attr,
             content: vec![str_inline(text)],
             target: (url.to_string(), target_title.to_string()),
             source_info: SourceInfo::for_test(),
             attr_source: AttrSourceInfo::empty(),
             target_source: TargetSourceInfo::empty(),
-        })
+        }))
     }
 
     /// A link's id/class/kv attributes reach the emitted `<a>`
@@ -1486,20 +2006,20 @@ mod tests {
     fn attributed_span_keeps_wrapper_attrless_span_unwrapped() {
         use quarto_pandoc_types::attr::AttrSourceInfo;
         use quarto_pandoc_types::inline::Span;
-        let attributed = inlines_to_html(&[Inline::Span(Span {
+        let attributed = inlines_to_html(&[Inline::Span(Box::new(Span {
             attr: test_attr("spid", &["scls"], &[]),
             content: vec![str_inline("sp")],
             source_info: SourceInfo::for_test(),
             attr_source: AttrSourceInfo::empty(),
-        })]);
+        }))]);
         assert_eq!(attributed, "<span id=\"spid\" class=\"scls\">sp</span>");
 
-        let attrless = inlines_to_html(&[Inline::Span(Span {
+        let attrless = inlines_to_html(&[Inline::Span(Box::new(Span {
             attr: Default::default(),
             content: vec![str_inline("plain")],
             source_info: SourceInfo::for_test(),
             attr_source: AttrSourceInfo::empty(),
-        })]);
+        }))]);
         assert_eq!(attrless, "plain");
     }
 
@@ -1509,12 +2029,12 @@ mod tests {
         use quarto_pandoc_types::attr::AttrSourceInfo;
         use quarto_pandoc_types::inline::Code;
         let code = |attr| {
-            Inline::Code(Code {
+            Inline::Code(Box::new(Code {
                 attr,
                 text: "x".to_string(),
                 source_info: SourceInfo::for_test(),
                 attr_source: AttrSourceInfo::empty(),
-            })
+            }))
         };
         assert_eq!(
             inlines_to_html(&[code(test_attr("", &["numberLines"], &[]))]),
@@ -1830,13 +2350,377 @@ mod tests {
     }
 
     #[test]
-    fn navbar_search_emits_placeholder() {
+    fn navbar_right_dropdown_menu_is_end_aligned() {
+        let menu_item = |text: &str| NavigationItem {
+            text: Some(s(text)),
+            menu: vec![NavigationItem {
+                href: Some("a.qmd".to_string()),
+                text: Some(s("A")),
+                ..NavigationItem::default()
+            }],
+            ..NavigationItem::default()
+        };
         let navbar = Navbar {
-            search: true,
+            title: NavbarTitle::Text(s("Site")),
+            left: vec![menu_item("Docs")],
+            right: vec![menu_item("Help")],
             ..Navbar::with_defaults()
         };
         let html = navbar_to_html(&navbar, None, "./");
-        assert!(html.contains("<div class=\"quarto-search\"></div>"));
+        assert_eq!(
+            html.matches("<ul class=\"dropdown-menu dropdown-menu-end\">")
+                .count(),
+            1
+        );
+        assert_eq!(html.matches("<ul class=\"dropdown-menu\">").count(), 1);
+        let end = html.find("dropdown-menu-end").unwrap();
+        assert!(end > html.find("navbar-nav ms-auto").unwrap());
+    }
+
+    #[test]
+    fn navbar_search_emits_box_before_toggler_when_collapsing() {
+        let navbar = Navbar {
+            search: Some(true),
+            left: vec![NavigationItem {
+                href: Some("a.qmd".to_string()),
+                ..NavigationItem::default()
+            }],
+            ..Navbar::with_defaults()
+        };
+        let html = navbar_to_html(&navbar, None, "./");
+        let box_pos = html
+            .find("<div id=\"quarto-search\" class=\"\" title=\"Search\"></div>")
+            .expect("search box present");
+        let toggler_pos = html.find("navbar-toggler").expect("toggler present");
+        assert!(
+            box_pos < toggler_pos,
+            "box precedes the toggler; got: {html}"
+        );
+        assert!(!html.contains("<div class=\"quarto-search\""));
+    }
+
+    #[test]
+    fn navbar_search_follows_menu_without_collapse_and_uses_label() {
+        let navbar = Navbar {
+            search: Some(true),
+            search_label: Some("Buscar".to_string()),
+            collapse: false,
+            ..Navbar::with_defaults()
+        };
+        let html = navbar_to_html(&navbar, None, "./");
+        let box_pos = html
+            .find("id=\"quarto-search\"")
+            .expect("search box present");
+        let collapse_pos = html.find("navbar-collapse").unwrap();
+        assert!(box_pos > collapse_pos, "box follows the menu; got: {html}");
+        assert!(html.contains("title=\"Buscar\""));
+    }
+
+    // --- Color-scheme toggle (bd-kwgtllvn, Q1 #14739) ----------------
+
+    /// The navbar dark-mode toggle is a switch, not a link: `<a
+    /// href="">` had a link role (Space did nothing) and conveyed its
+    /// state only through an icon swap. `aria-checked` starts `false`;
+    /// the color-mode runtime syncs it on load and on every toggle.
+    #[test]
+    fn navbar_dark_toggle_is_a_labelled_switch() {
+        let navbar = Navbar {
+            dark_mode_toggle: true,
+            dark_toggle_label: Some("Basculer le mode sombre".to_string()),
+            ..Navbar::with_defaults()
+        };
+        let html = navbar_to_html(&navbar, None, "./");
+        assert!(
+            html.contains(
+                "<button type=\"button\" role=\"switch\" aria-checked=\"false\" \
+                 class=\"quarto-color-scheme-toggle quarto-navigation-tool px-1\" \
+                 onclick=\"window.quartoToggleColorScheme(); return false;\" \
+                 title=\"Basculer le mode sombre\" aria-label=\"Basculer le mode sombre\">\
+                 <i class=\"bi\"></i></button>"
+            ),
+            "toggle must be a localized switch button; got: {html}"
+        );
+        assert!(
+            !html.contains("<a href=\"\" class=\"quarto-color-scheme-toggle"),
+            "toggle must not be a link; got: {html}"
+        );
+    }
+
+    /// Without a resolved term (standalone renders) the label falls back
+    /// to the English default, and a localized label is attribute-escaped.
+    #[test]
+    fn navbar_dark_toggle_label_defaults_and_escapes() {
+        let html = navbar_to_html(
+            &Navbar {
+                dark_mode_toggle: true,
+                ..Navbar::with_defaults()
+            },
+            None,
+            "./",
+        );
+        assert!(
+            html.contains("title=\"Toggle dark mode\" aria-label=\"Toggle dark mode\""),
+            "English fallback expected; got: {html}"
+        );
+
+        let html = navbar_to_html(
+            &Navbar {
+                dark_mode_toggle: true,
+                dark_toggle_label: Some("Mode \"sombre\"".to_string()),
+                ..Navbar::with_defaults()
+            },
+            None,
+            "./",
+        );
+        assert!(
+            html.contains("aria-label=\"Mode &quot;sombre&quot;\""),
+            "label must be attribute-escaped; got: {html}"
+        );
+    }
+
+    #[test]
+    fn navbar_search_unset_or_false_emits_nothing() {
+        for search in [None, Some(false)] {
+            let navbar = Navbar {
+                search,
+                ..Navbar::with_defaults()
+            };
+            let html = navbar_to_html(&navbar, None, "./");
+            assert!(!html.contains("quarto-search"), "{search:?}: {html}");
+        }
+    }
+
+    // bd-navbar-responsive-text-am98rw95 — breakpoint-keyed text.
+
+    /// A navbar item parsed from `text: {k: v, …}`, so the tests exercise
+    /// the same parse → canonical-text path as real config.
+    fn responsive_item(href: Option<&str>, variants: &[(&str, &str)]) -> NavigationItem {
+        let info = SourceInfo::for_test();
+        let text = ConfigValue::new_map(
+            variants
+                .iter()
+                .map(|(k, v)| ConfigMapEntry {
+                    key: k.to_string(),
+                    key_source: info.clone(),
+                    value: s(v),
+                })
+                .collect(),
+            info.clone(),
+        );
+        let mut entries = vec![ConfigMapEntry {
+            key: "text".to_string(),
+            key_source: info.clone(),
+            value: text,
+        }];
+        if let Some(href) = href {
+            entries.push(ConfigMapEntry {
+                key: "href".to_string(),
+                key_source: info.clone(),
+                value: s(href),
+            });
+        }
+        NavigationItem::from_config_value(&ConfigValue::new_map(entries, info)).unwrap()
+    }
+
+    fn render_left(item: NavigationItem) -> String {
+        let navbar = Navbar {
+            left: vec![item],
+            ..Navbar::with_defaults()
+        };
+        navbar_to_html(&navbar, None, "./")
+    }
+
+    #[test]
+    fn navbar_responsive_text_emits_one_span_per_range() {
+        let html = render_left(responsive_item(
+            Some("docs.html"),
+            &[
+                ("xs", "Documentation"),
+                ("lg", "Docs"),
+                ("xl", "Documentation"),
+            ],
+        ));
+        assert!(
+            html.contains(
+                "<a href=\"docs.html\" class=\"nav-link\">\
+                 <span class=\"menu-text d-lg-none\">Documentation</span>\
+                 <span class=\"menu-text d-none d-lg-inline d-xl-none\">Docs</span>\
+                 <span class=\"menu-text d-none d-xl-inline\">Documentation</span></a>"
+            ),
+            "{html}"
+        );
+        // No blank range, so no synthesized aria-label on the link.
+        assert!(!html.contains("aria-label=\"Documentation\""), "{html}");
+    }
+
+    #[test]
+    fn navbar_responsive_lowest_variant_covers_narrow_widths() {
+        let html = render_left(responsive_item(
+            Some("ref.html"),
+            &[("lg", "API"), ("xxl", "API Reference")],
+        ));
+        assert!(
+            html.contains("<span class=\"menu-text d-xxl-none\">API</span>"),
+            "{html}"
+        );
+        assert!(
+            html.contains("<span class=\"menu-text d-none d-xxl-inline\">API Reference</span>"),
+            "{html}"
+        );
+    }
+
+    #[test]
+    fn navbar_responsive_single_run_renders_like_scalar_text() {
+        let responsive = render_left(responsive_item(
+            Some("a.html"),
+            &[("md", "About"), ("xl", "About")],
+        ));
+        let scalar = render_left(NavigationItem {
+            href: Some("a.html".to_string()),
+            text: Some(s("About")),
+            ..NavigationItem::default()
+        });
+        assert_eq!(responsive, scalar);
+    }
+
+    #[test]
+    fn navbar_responsive_blank_range_omits_span_and_adds_aria_label() {
+        let mut item = responsive_item(
+            Some("https://github.com/"),
+            &[("xs", "GitHub"), ("lg", ""), ("xxl", "GitHub")],
+        );
+        item.icon = Some("github".to_string());
+        let html = render_left(item);
+        assert!(
+            html.contains(
+                "<a href=\"https://github.com/\" class=\"nav-link\" aria-label=\"GitHub\">\
+                 <i class=\"bi bi-github\"></i> \
+                 <span class=\"menu-text d-lg-none\">GitHub</span>\
+                 <span class=\"menu-text d-none d-xxl-inline\">GitHub</span></a>"
+            ),
+            "{html}"
+        );
+    }
+
+    #[test]
+    fn navbar_responsive_authored_aria_label_wins() {
+        let mut item = responsive_item(Some("g.html"), &[("xs", "GitHub"), ("lg", "")]);
+        item.aria_label = Some("Source code".to_string());
+        let html = render_left(item);
+        assert!(html.contains("aria-label=\"Source code\""), "{html}");
+        assert!(!html.contains("aria-label=\"GitHub\""), "{html}");
+    }
+
+    #[test]
+    fn navbar_responsive_dropdown_toggle_and_menu_items() {
+        let mut parent = responsive_item(None, &[("xs", "Resources"), ("lg", "")]);
+        parent.icon = Some("book".to_string());
+        parent.menu = vec![responsive_item(
+            Some("guide.html"),
+            &[("xs", "Guide"), ("xl", "User Guide")],
+        )];
+        let html = render_left(parent);
+        assert!(
+            html.contains(
+                "data-bs-toggle=\"dropdown\" aria-expanded=\"false\" aria-label=\"Resources\">\
+                 <span class=\"menu-text d-lg-none\">Resources</span></a>"
+            ),
+            "{html}"
+        );
+        assert!(
+            html.contains(
+                "class=\"dropdown-item\"><span class=\"dropdown-text d-xl-none\">Guide</span>\
+                 <span class=\"dropdown-text d-none d-xl-inline\">User Guide</span></a>"
+            ),
+            "{html}"
+        );
+    }
+
+    #[test]
+    fn navbar_scalar_text_wraps_in_menu_text_span() {
+        // GH #1372: Q1 wraps every navbar link's text in a `menu-text`
+        // span, after any icon.
+        let html = render_left(NavigationItem {
+            href: Some("guide.html".to_string()),
+            text: Some(s("Guide")),
+            ..NavigationItem::default()
+        });
+        assert!(
+            html.contains(
+                "<a href=\"guide.html\" class=\"nav-link\">\
+                 <span class=\"menu-text\">Guide</span></a>"
+            ),
+            "{html}"
+        );
+
+        let html = render_left(NavigationItem {
+            href: Some("https://github.com".to_string()),
+            icon: Some("github".to_string()),
+            text: Some(s("Code")),
+            ..NavigationItem::default()
+        });
+        assert!(
+            html.contains(
+                "<a href=\"https://github.com\" class=\"nav-link\">\
+                 <i class=\"bi bi-github\"></i> <span class=\"menu-text\">Code</span></a>"
+            ),
+            "{html}"
+        );
+    }
+
+    #[test]
+    fn navbar_icon_only_link_has_no_text_span() {
+        let html = render_left(NavigationItem {
+            href: Some("https://github.com".to_string()),
+            icon: Some("github".to_string()),
+            ..NavigationItem::default()
+        });
+        assert!(
+            html.contains("class=\"nav-link\"><i class=\"bi bi-github\"></i></a>"),
+            "{html}"
+        );
+        assert!(!html.contains("menu-text"), "{html}");
+    }
+
+    #[test]
+    fn navbar_dropdown_toggle_uses_menu_text_and_items_use_dropdown_text() {
+        let html = render_left(NavigationItem {
+            text: Some(s("More")),
+            menu: vec![NavigationItem {
+                href: Some("guide.html".to_string()),
+                text: Some(s("Guide again")),
+                ..NavigationItem::default()
+            }],
+            ..NavigationItem::default()
+        });
+        assert!(
+            html.contains(
+                "data-bs-toggle=\"dropdown\" aria-expanded=\"false\">\
+                 <span class=\"menu-text\">More</span></a>"
+            ),
+            "{html}"
+        );
+        assert!(
+            html.contains(
+                "<a href=\"guide.html\" class=\"dropdown-item\">\
+                 <span class=\"dropdown-text\">Guide again</span></a>"
+            ),
+            "{html}"
+        );
+    }
+
+    #[test]
+    fn footer_items_render_canonical_text_only() {
+        let footer = PageFooter {
+            center: FooterRegion::Items(vec![responsive_item(
+                Some("docs.html"),
+                &[("xs", "Docs"), ("xl", "Documentation")],
+            )]),
+            ..PageFooter::default()
+        };
+        let html = page_footer_to_html(&footer);
+        assert!(html.contains(">Documentation</a>"), "{html}");
+        assert!(!html.contains("menu-text"), "{html}");
     }
 
     #[test]
@@ -2003,7 +2887,7 @@ mod tests {
     }
 
     #[test]
-    fn footer_items_render_as_nav_list() {
+    fn footer_items_render_as_unstyled_list() {
         let footer = PageFooter {
             right: FooterRegion::Items(vec![
                 NavigationItem {
@@ -2020,7 +2904,10 @@ mod tests {
             ..PageFooter::default()
         };
         let html = page_footer_to_html(&footer);
-        assert!(html.contains("<ul class=\"nav footer-items\">"));
+        assert!(html.contains("<ul class=\"footer-items list-unstyled\">"));
+        // `.nav` sets `flex-wrap: wrap`, which splits a region onto several
+        // lines; Quarto 1 does not use it here (GH #1066).
+        assert!(!html.contains("class=\"nav footer-items"));
         assert!(html.contains("bi-github"));
         assert!(html.contains("href=\"/privacy\""));
         assert!(html.contains(">Privacy</a>"));
@@ -2125,11 +3012,11 @@ mod tests {
     fn footer_item_with_own_anchor_does_not_nest_anchors() {
         use quarto_pandoc_types::inline::RawInline;
         let raw = |t: &str| {
-            Inline::RawInline(RawInline {
+            Inline::RawInline(Box::new(RawInline {
                 format: "html".to_string(),
                 text: t.to_string(),
                 source_info: SourceInfo::for_test(),
-            })
+            }))
         };
         let text = ConfigValue::new_inlines(
             vec![
@@ -2188,23 +3075,23 @@ mod tests {
     fn inlines_to_html_link_and_code() {
         use quarto_pandoc_types::attr::{AttrSourceInfo, TargetSourceInfo};
         let inlines = vec![
-            Inline::Link(quarto_pandoc_types::inline::Link {
-                attr: (String::new(), vec![], Default::default()),
+            Inline::Link(Box::new(quarto_pandoc_types::inline::Link {
+                attr: (String::new(), vec![], Default::default()).into(),
                 content: vec![str_inline("site")],
                 target: ("https://example.com".to_string(), String::new()),
                 source_info: SourceInfo::for_test(),
                 attr_source: AttrSourceInfo::empty(),
                 target_source: TargetSourceInfo::empty(),
-            }),
+            })),
             Inline::Space(quarto_pandoc_types::inline::Space {
                 source_info: SourceInfo::for_test(),
             }),
-            Inline::Code(quarto_pandoc_types::inline::Code {
-                attr: (String::new(), vec![], Default::default()),
+            Inline::Code(Box::new(quarto_pandoc_types::inline::Code {
+                attr: (String::new(), vec![], Default::default()).into(),
                 text: "x & y".to_string(),
                 source_info: SourceInfo::for_test(),
                 attr_source: AttrSourceInfo::empty(),
-            }),
+            })),
         ];
         let out = inlines_to_html(&inlines);
         assert!(out.contains("<a href=\"https://example.com\">site</a>"));
@@ -2225,14 +3112,16 @@ mod tests {
         attr.0 = "brand-img".to_string();
         attr.1.push("footer-logo".to_string());
         attr.2.insert("width".to_string(), "32".to_string());
-        let inlines = vec![Inline::Image(quarto_pandoc_types::inline::Image {
-            attr,
-            content: vec![str_inline("Posit logo")],
-            target: ("../../images/logo.svg".to_string(), "The title".to_string()),
-            source_info: SourceInfo::for_test(),
-            attr_source: AttrSourceInfo::empty(),
-            target_source: TargetSourceInfo::empty(),
-        })];
+        let inlines = vec![Inline::Image(Box::new(
+            quarto_pandoc_types::inline::Image {
+                attr,
+                content: vec![str_inline("Posit logo")],
+                target: ("../../images/logo.svg".to_string(), "The title".to_string()),
+                source_info: SourceInfo::for_test(),
+                attr_source: AttrSourceInfo::empty(),
+                target_source: TargetSourceInfo::empty(),
+            },
+        ))];
         let out = inlines_to_html(&inlines);
         assert_eq!(
             out,
@@ -2247,14 +3136,16 @@ mod tests {
     #[test]
     fn inlines_to_html_image_minimal_and_escaped() {
         use quarto_pandoc_types::attr::{AttrSourceInfo, TargetSourceInfo};
-        let inlines = vec![Inline::Image(quarto_pandoc_types::inline::Image {
-            attr: Default::default(),
-            content: vec![str_inline("a & b")],
-            target: ("x\"y.svg".to_string(), String::new()),
-            source_info: SourceInfo::for_test(),
-            attr_source: AttrSourceInfo::empty(),
-            target_source: TargetSourceInfo::empty(),
-        })];
+        let inlines = vec![Inline::Image(Box::new(
+            quarto_pandoc_types::inline::Image {
+                attr: Default::default(),
+                content: vec![str_inline("a & b")],
+                target: ("x\"y.svg".to_string(), String::new()),
+                source_info: SourceInfo::for_test(),
+                attr_source: AttrSourceInfo::empty(),
+                target_source: TargetSourceInfo::empty(),
+            },
+        ))];
         let out = inlines_to_html(&inlines);
         assert_eq!(out, "<img src=\"x&quot;y.svg\" alt=\"a &amp; b\">");
     }
@@ -2276,8 +3167,8 @@ mod tests {
         };
         let html = navbar_to_html(&navbar, None, "./");
         assert!(
-            html.contains("class=\"nav-link active\""),
-            "expected nav-link active class; got: {}",
+            html.contains("class=\"nav-link active\" aria-current=\"page\""),
+            "expected nav-link active class and aria-current; got: {}",
             html
         );
     }
@@ -2301,6 +3192,7 @@ mod tests {
             "inactive item should not carry active class; got: {}",
             html
         );
+        assert!(!html.contains("aria-current"));
     }
 
     /// Phase 3 test 11 — active propagates into dropdown leaves:
@@ -2401,6 +3293,7 @@ mod tests {
                 id: None,
                 contents: vec![link("start.html", "Start")],
                 expanded: false,
+                active: false,
             }],
             ..Sidebar::with_defaults()
         };
@@ -2428,12 +3321,45 @@ mod tests {
                 id: None,
                 contents: vec![link("start.html", "Start")],
                 expanded: true,
+                active: false,
             }],
             ..Sidebar::with_defaults()
         };
         let html = sidebar_to_html(&sb, "./");
         assert!(html.contains("aria-expanded=\"true\""));
         assert!(html.contains("class=\"collapse list-unstyled sidebar-section depth1 show\""));
+    }
+
+    /// bd-gtpwby98 — an active section header (the current page is the
+    /// section's own `href`) carries `active` on its header anchor; an
+    /// inactive one does not.
+    #[test]
+    fn sidebar_render_active_section_header() {
+        let section = |href: &str, active: bool| SidebarEntry::Section {
+            text: Some(s("Groups")),
+            href: Some(href.to_string()),
+            href_source: SourceInfo::for_test(),
+            id: None,
+            contents: vec![link("a.html", "A")],
+            expanded: true,
+            active,
+        };
+        let sb = Sidebar {
+            contents: vec![section("groups.html", true), section("other.html", false)],
+            ..Sidebar::with_defaults()
+        };
+        let html = sidebar_to_html(&sb, "./");
+        assert!(
+            html.contains("href=\"groups.html\" class=\"sidebar-item-text sidebar-link active\""),
+            "active section header should have active class; html: {}",
+            html
+        );
+        assert!(
+            html.contains("href=\"other.html\" class=\"sidebar-item-text sidebar-link\""),
+            "inactive section header should render without active class; html: {}",
+            html
+        );
+        assert_eq!(html.matches("sidebar-link active").count(), 1);
     }
 
     /// Test 11 — active leaf has the `active` class on its anchor.
@@ -2534,6 +3460,7 @@ mod tests {
                 id: None,
                 contents: vec![link("guides/a.html", "A")],
                 expanded: true,
+                active: false,
             }],
             ..Sidebar::with_defaults()
         };
@@ -2544,6 +3471,251 @@ mod tests {
         );
         // The chevron/toggle anchor is still present for the children.
         assert!(html.contains("sidebar-item-toggle"));
+    }
+
+    // --- Section disclosure controls (bd-3bg8h1rx, Q1 #14826) ----------
+
+    fn section(text: &str, href: Option<&str>, expanded: bool) -> SidebarEntry {
+        SidebarEntry::Section {
+            text: Some(s(text)),
+            href: href.map(str::to_string),
+            href_source: SourceInfo::for_test(),
+            id: None,
+            contents: vec![link("child.html", "Child")],
+            expanded,
+            active: false,
+        }
+    }
+
+    fn render_sections(contents: Vec<SidebarEntry>, toggle_section_label: &str) -> String {
+        let sb = Sidebar {
+            collapse_level: 1,
+            contents,
+            ..Sidebar::with_defaults()
+        };
+        sidebar_to_html_with_options(
+            &sb,
+            &SidebarRenderOptions {
+                home_url: "./",
+                appended_html: None,
+                has_navbar: false,
+                search: None,
+                toggle_section_label,
+                landmark_labels: &LandmarkLabels::default(),
+            },
+        )
+    }
+
+    fn tool(icon: &str, text: &str, href: &str) -> SidebarTool {
+        SidebarTool {
+            icon: Some(icon.to_string()),
+            text: text.to_string(),
+            href: Some(href.to_string()),
+            ..Default::default()
+        }
+    }
+
+    /// bd-fod3: `tools:` render inside the sidebar title, after the home
+    /// link: an icon link per tool, and an icon button with a dropdown
+    /// for a tool that has a menu. Three tools get `tools-wide`.
+    #[test]
+    fn sidebar_tools_render_beside_the_title() {
+        let mut sb = Sidebar::with_defaults();
+        sb.title = SidebarTitle::Text(ConfigValue::new_string("My Book", SourceInfo::for_test()));
+        sb.tools = vec![
+            tool("github", "Source Code", "https://github.com/example/book"),
+            tool("journal", "Download ePub", "My-Book.epub"),
+            SidebarTool {
+                icon: Some("share".to_string()),
+                text: "Share".to_string(),
+                menu: vec![tool(
+                    "twitter",
+                    "Twitter",
+                    "https://twitter.com/intent/tweet?url=|url|",
+                )],
+                ..Default::default()
+            },
+        ];
+        let html = sidebar_to_html(&sb, "./");
+
+        let title = html.find("sidebar-title").unwrap();
+        let tools = html.find("sidebar-tools-main tools-wide").unwrap();
+        let menu = html.find("sidebar-menu-container").unwrap_or(html.len());
+        assert!(
+            title < tools && tools < menu,
+            "tools sit in the title header: {html}"
+        );
+        assert!(
+            html.contains(
+                "<a href=\"https://github.com/example/book\" title=\"Source Code\" \
+                 aria-label=\"Source Code\" class=\"quarto-navigation-tool px-1\">\
+                 <i class=\"bi bi-github\" aria-hidden=\"true\"></i></a>"
+            ),
+            "{html}"
+        );
+        assert!(
+            html.contains("href=\"My-Book.epub\" title=\"Download ePub\""),
+            "{html}"
+        );
+        assert!(
+            html.contains(
+                "<button type=\"button\" id=\"quarto-navigation-tool-dropdown-0\" \
+                 title=\"Share\" aria-label=\"Share\" \
+                 class=\"quarto-navigation-tool dropdown-toggle px-1\" \
+                 data-bs-toggle=\"dropdown\" aria-expanded=\"false\">"
+            ),
+            "{html}"
+        );
+        assert!(
+            html.contains(
+                "<li><a class=\"dropdown-item sidebar-tools-main-item\" \
+                 href=\"https://twitter.com/intent/tweet?url=|url|\">\
+                 <i class=\"bi bi-twitter pe-1\" aria-hidden=\"true\"></i>Twitter</a></li>"
+            ),
+            "{html}"
+        );
+    }
+
+    /// No tools, no tools container: existing sidebars are unchanged.
+    #[test]
+    fn sidebar_without_tools_has_no_tools_container() {
+        let mut sb = Sidebar::with_defaults();
+        sb.title = SidebarTitle::Text(ConfigValue::new_string("Site", SourceInfo::for_test()));
+        let html = sidebar_to_html(&sb, "./");
+        assert!(!html.contains("sidebar-tools-main"), "{html}");
+        assert!(
+            html.contains("<div class=\"sidebar-title mb-0 py-0\"><a href=\"./\">Site</a></div>"),
+            "{html}"
+        );
+    }
+
+    /// A linked section keeps its `<a>` header and gets a separate
+    /// `<button>` chevron named after the section (Q1 `sidebaritem.ejs`).
+    #[test]
+    fn sidebar_section_with_href_toggle_is_named_button() {
+        let html = render_sections(
+            vec![section("Groups", Some("groups.html"), true)],
+            DEFAULT_TOGGLE_SECTION_LABEL,
+        );
+        assert!(
+            html.contains(
+                "<a href=\"groups.html\" class=\"sidebar-item-text sidebar-link\">\
+                 <span class=\"menu-text\" id=\"quarto-sidebar-section-0-label\">Groups</span></a>"
+            ),
+            "header link must wrap a labelled menu-text span; got: {html}"
+        );
+        assert!(
+            html.contains(
+                "<button type=\"button\" class=\"sidebar-item-toggle text-start\" \
+                 data-bs-toggle=\"collapse\" data-bs-target=\"#quarto-sidebar-section-0\" \
+                 aria-controls=\"quarto-sidebar-section-0\" aria-expanded=\"true\" \
+                 aria-label=\"Toggle section: Groups\">"
+            ),
+            "chevron must be a named button controlling the section; got: {html}"
+        );
+        assert!(
+            html.contains("<i class=\"bi bi-chevron-right ms-2\" aria-hidden=\"true\"></i>"),
+            "chevron icon must be hidden from assistive tech; got: {html}"
+        );
+    }
+
+    /// An unlinked section is ONE button holding the label and the
+    /// chevron, so it is a single tab stop; its visible text names it.
+    #[test]
+    fn sidebar_section_without_href_is_single_button() {
+        let html = render_sections(
+            vec![section("Groups", None, false)],
+            DEFAULT_TOGGLE_SECTION_LABEL,
+        );
+        assert!(
+            html.contains(
+                "<button type=\"button\" class=\"sidebar-item-text sidebar-item-toggle \
+                 sidebar-link text-start collapsed\" data-bs-toggle=\"collapse\" \
+                 data-bs-target=\"#quarto-sidebar-section-0\" \
+                 aria-controls=\"quarto-sidebar-section-0\" aria-expanded=\"false\">\
+                 <span class=\"menu-text\" id=\"quarto-sidebar-section-0-label\">Groups</span>\
+                 <i class=\"bi bi-chevron-right\" aria-hidden=\"true\"></i></button>"
+            ),
+            "unlinked section must render one label+chevron button; got: {html}"
+        );
+        assert_eq!(
+            html.matches("sidebar-item-toggle").count(),
+            1,
+            "no separate chevron control for an unlinked section; got: {html}"
+        );
+    }
+
+    /// Every disclosed list is named by its own section label, and no
+    /// sidebar control is an `<a>` or a navigation landmark.
+    #[test]
+    fn sidebar_section_lists_are_labelled_and_no_anchor_toggles() {
+        let html = render_sections(
+            vec![
+                section("Linked", Some("l.html"), true),
+                section("Plain", None, true),
+            ],
+            DEFAULT_TOGGLE_SECTION_LABEL,
+        );
+        for id in ["quarto-sidebar-section-0", "quarto-sidebar-section-1"] {
+            assert!(
+                html.contains(&format!("<ul id=\"{id}\" aria-labelledby=\"{id}-label\"")),
+                "list {id} must be labelled by its section; got: {html}"
+            );
+        }
+        assert!(
+            !html.contains("role=\"navigation\""),
+            "toggles are not landmarks; got: {html}"
+        );
+        assert!(
+            !html.contains("<a class="),
+            "no href-less anchors may remain in the sidebar; got: {html}"
+        );
+    }
+
+    /// Formatted section titles feed the aria-label as plain text (Q1
+    /// uses `item.plainText`): attributes don't parse markup.
+    #[test]
+    fn sidebar_section_toggle_label_uses_plain_text() {
+        let text = ConfigValue::new_inlines(
+            vec![Inline::Strong(Strong {
+                content: vec![str_inline("Bold")],
+                source_info: SourceInfo::for_test(),
+            })],
+            SourceInfo::for_test(),
+        );
+        let html = render_sections(
+            vec![SidebarEntry::Section {
+                text: Some(text),
+                href: Some("b.html".to_string()),
+                href_source: SourceInfo::for_test(),
+                id: None,
+                contents: vec![link("child.html", "Child")],
+                expanded: true,
+                active: false,
+            }],
+            DEFAULT_TOGGLE_SECTION_LABEL,
+        );
+        assert!(
+            html.contains("aria-label=\"Toggle section: Bold\""),
+            "aria-label must be plain text; got: {html}"
+        );
+        assert!(
+            html.contains("<strong>Bold</strong>"),
+            "visible label keeps its formatting; got: {html}"
+        );
+    }
+
+    /// The `toggle-section` term is localized and attribute-escaped.
+    #[test]
+    fn sidebar_section_toggle_label_is_localized() {
+        let html = render_sections(
+            vec![section("Gruppen", Some("g.html"), true)],
+            "Abschnitt \"umschalten\"",
+        );
+        assert!(
+            html.contains("aria-label=\"Abschnitt &quot;umschalten&quot;: Gruppen\""),
+            "localized, escaped toggle label expected; got: {html}"
+        );
     }
 
     /// Active-state ancestor expansion is rendered correctly: an
@@ -2560,6 +3732,7 @@ mod tests {
                 id: None,
                 contents: vec![active_link("guide.html", "Guide")],
                 expanded: true, // set by active-state expansion
+                active: false,
             }],
             ..Sidebar::with_defaults()
         };
@@ -2676,6 +3849,9 @@ mod tests {
                 home_url: "./",
                 appended_html: None,
                 has_navbar: true,
+                search: None,
+                toggle_section_label: DEFAULT_TOGGLE_SECTION_LABEL,
+                landmark_labels: &LandmarkLabels::default(),
             },
         );
         assert!(
@@ -2712,6 +3888,9 @@ mod tests {
                 home_url: "./",
                 appended_html: None,
                 has_navbar: false,
+                search: None,
+                toggle_section_label: DEFAULT_TOGGLE_SECTION_LABEL,
+                landmark_labels: &LandmarkLabels::default(),
             },
         );
         assert!(
@@ -2852,8 +4031,8 @@ mod tests {
             prev: Some(item("a.html", "A")),
             next: Some(item("c.html", "C")),
         };
-        let html = page_navigation_to_html(&pn);
-        assert!(html.contains("<nav class=\"page-navigation\">"));
+        let html = page_navigation_to_html(&pn, "Page");
+        assert!(html.contains("<nav class=\"page-navigation\" aria-label=\"Page\">"));
         assert!(html.contains("<div class=\"nav-page nav-page-previous\">"));
         assert!(html.contains("<div class=\"nav-page nav-page-next\">"));
         let anchor_count = html.matches("class=\"pagination-link\"").count();
@@ -2874,7 +4053,7 @@ mod tests {
             prev: None,
             next: Some(item("c.html", "C")),
         };
-        let html = page_navigation_to_html(&pn);
+        let html = page_navigation_to_html(&pn, "Page");
         // The wrapper is present (CSS layout depends on the symmetry).
         assert!(html.contains("<div class=\"nav-page nav-page-previous\">"));
         // But there's no anchor inside it — only one `<a>` total.
@@ -2890,7 +4069,7 @@ mod tests {
             prev: None,
             next: Some(item("about.html", "About")),
         };
-        let html = page_navigation_to_html(&pn);
+        let html = page_navigation_to_html(&pn, "Page");
         assert!(
             html.contains("aria-label=\"About\""),
             "expected aria-label='About'; HTML:\n{}",
@@ -2906,7 +4085,7 @@ mod tests {
             prev: None,
             next: Some(item("foo&bar.html", "A & <B>")),
         };
-        let html = page_navigation_to_html(&pn);
+        let html = page_navigation_to_html(&pn, "Page");
         // Href is attribute-escaped.
         assert!(html.contains("href=\"foo&amp;bar.html\""));
         // aria-label likewise.
@@ -2929,7 +4108,7 @@ mod tests {
                 ..NavigationItem::default()
             }),
         };
-        let html = page_navigation_to_html(&pn);
+        let html = page_navigation_to_html(&pn, "Page");
         assert!(
             html.contains("<span class=\"nav-page-text\">a.qmd</span>"),
             "expected fallback to href; HTML:\n{}",
@@ -2944,7 +4123,7 @@ mod tests {
             prev: Some(item("a.html", "A")),
             next: Some(item("c.html", "C")),
         };
-        let html = page_navigation_to_html(&pn);
+        let html = page_navigation_to_html(&pn, "Page");
         assert!(html.contains("<i class=\"bi bi-arrow-left-short\"></i>"));
         assert!(html.contains("<i class=\"bi bi-arrow-right-short\"></i>"));
         // Order: left-arrow appears in the previous block, right-arrow in next.
@@ -2977,11 +4156,12 @@ mod tests {
         let html = breadcrumbs_to_html(
             &crumbs,
             &["quarto-title-breadcrumbs", "d-none", "d-lg-block"],
+            "Breadcrumbs",
         );
         assert_eq!(
             html,
             "<nav class=\"quarto-page-breadcrumbs quarto-title-breadcrumbs d-none d-lg-block\" \
-             aria-label=\"breadcrumb\"><ol class=\"breadcrumb\">\
+             aria-label=\"Breadcrumbs\"><ol class=\"breadcrumb\">\
              <li class=\"breadcrumb-item\"><a href=\"../intro.html\">Guide</a></li>\
              <li class=\"breadcrumb-item\"><a href=\"deep.html\">Deep</a></li>\
              </ol></nav>"
@@ -3002,7 +4182,7 @@ mod tests {
                 href: Some("skipped.html".to_string()),
             },
         ];
-        let html = breadcrumbs_to_html(&crumbs, &[]);
+        let html = breadcrumbs_to_html(&crumbs, &[], "Breadcrumbs");
         assert!(
             html.contains("<li class=\"breadcrumb-item\">No Link</li>"),
             "unlinked crumb renders as bare text; got: {}",
@@ -3019,7 +4199,7 @@ mod tests {
             text: Some(s("A & B")),
             href: Some("x.html?a=1&b=2".to_string()),
         }];
-        let html = breadcrumbs_to_html(&crumbs, &[]);
+        let html = breadcrumbs_to_html(&crumbs, &[], "Breadcrumbs");
         assert!(html.contains("A &amp; B"), "text escaped; got {}", html);
         assert!(
             html.contains("x.html?a=1&amp;b=2"),
@@ -3126,10 +4306,12 @@ mod secondary_nav_tests {
         let html = secondary_nav_to_html(
             SecondaryNavContent::Breadcrumbs("<nav class=\"quarto-page-breadcrumbs\"></nav>"),
             "Toggle sidebar navigation",
+            None,
+            "Toolbar",
         );
 
         assert!(
-            html.starts_with("<nav class=\"quarto-secondary-nav\">"),
+            html.starts_with("<nav class=\"quarto-secondary-nav\" aria-label=\"Toolbar\">"),
             "container must be nav.quarto-secondary-nav; got: {html}"
         );
         assert!(
@@ -3160,6 +4342,8 @@ mod secondary_nav_tests {
         let html = secondary_nav_to_html(
             SecondaryNavContent::Breadcrumbs("<nav></nav>"),
             "Basculer \"la barre\"",
+            None,
+            "Toolbar",
         );
         assert!(
             html.contains("aria-label=\"Basculer &quot;la barre&quot;\""),
@@ -3183,14 +4367,16 @@ mod secondary_nav_tests {
                 href: Some("guide/deep.html".to_string()),
             },
         ];
-        let breadcrumbs = breadcrumbs_to_html(&crumbs, &[]);
+        let breadcrumbs = breadcrumbs_to_html(&crumbs, &[], "Breadcrumbs");
         let html = secondary_nav_to_html(
             SecondaryNavContent::Breadcrumbs(&breadcrumbs),
             "Toggle sidebar navigation",
+            None,
+            "Toolbar",
         );
 
         assert!(
-            html.contains("<nav class=\"quarto-page-breadcrumbs\" aria-label=\"breadcrumb\">"),
+            html.contains("<nav class=\"quarto-page-breadcrumbs\" aria-label=\"Breadcrumbs\">"),
             "mobile instance takes no extra classes; got: {html}"
         );
         assert!(
@@ -3207,6 +4393,41 @@ mod secondary_nav_tests {
         );
     }
 
+    /// bd-3bg8h1rx (Q1 #14826): the click-anywhere `a.flex-grow-1` is
+    /// not a landmark and not a named control — only the real toggle
+    /// button carries the role/aria attributes.
+    #[test]
+    fn secondary_nav_flex_link_carries_no_role_or_aria() {
+        let title = s("Page");
+        for content in [
+            SecondaryNavContent::Breadcrumbs("<nav></nav>"),
+            SecondaryNavContent::CollapsedTitle(&title),
+        ] {
+            let html = secondary_nav_to_html(content, "Toggle sidebar navigation", None, "Toolbar");
+            assert!(
+                !html.contains("role=\"navigation\""),
+                "flex-grow link must not be a navigation landmark; got: {html}"
+            );
+            let link_start = html.find("<a class=\"flex-grow-1").expect("flex-grow link");
+            let link_tag = &html[link_start..link_start + html[link_start..].find('>').unwrap()];
+            for attr in ["aria-controls", "aria-expanded", "aria-label", "role="] {
+                assert!(
+                    !link_tag.contains(attr),
+                    "flex-grow link must not carry {attr}; got: {link_tag}"
+                );
+            }
+            assert!(
+                link_tag.contains("data-bs-target=\".quarto-sidebar-collapse-item\""),
+                "flex-grow link still toggles the sidebar; got: {link_tag}"
+            );
+            assert_eq!(
+                html.matches("aria-controls=\"quarto-sidebar\"").count(),
+                1,
+                "only the button names what it controls; got: {html}"
+            );
+        }
+    }
+
     /// `bread-crumbs: false` swaps the trail for Q1's collapsed page
     /// title inside an `a.flex-grow-1.no-decor`.
     #[test]
@@ -3215,6 +4436,8 @@ mod secondary_nav_tests {
         let html = secondary_nav_to_html(
             SecondaryNavContent::CollapsedTitle(&title),
             "Toggle sidebar navigation",
+            None,
+            "Toolbar",
         );
 
         assert!(
@@ -3245,6 +4468,8 @@ mod secondary_nav_tests {
         let html = secondary_nav_to_html(
             SecondaryNavContent::CollapsedTitle(&title),
             "Toggle sidebar navigation",
+            None,
+            "Toolbar",
         );
         assert!(
             html.contains("<h1 class=\"quarto-secondary-nav-title\"><strong>Bold</strong></h1>"),
@@ -3252,23 +4477,37 @@ mod secondary_nav_tests {
         );
     }
 
-    /// Decision 4: no search button until bd-6cme lands. Q1's markup
-    /// calls `window.quartoOpenSearch()` unguarded and q2 defines no
-    /// such function, so a button here would throw on click.
+    /// No sidebar search box, no button (bd-6cme).
     #[test]
-    fn secondary_nav_omits_search_button() {
+    fn secondary_nav_omits_search_button_without_sidebar_search() {
         let html = secondary_nav_to_html(
             SecondaryNavContent::Breadcrumbs("<nav></nav>"),
             "Toggle sidebar navigation",
+            None,
+            "Toolbar",
+        );
+        assert!(!html.contains("quarto-search-button"), "got: {html}");
+        assert!(!html.contains("quartoOpenSearch"), "got: {html}");
+    }
+
+    /// With the search box in the sidebar, the collapsed bar gets Q1's
+    /// search button calling `window.quartoOpenSearch()` (bd-6cme).
+    #[test]
+    fn secondary_nav_emits_search_button_for_sidebar_search() {
+        let html = secondary_nav_to_html(
+            SecondaryNavContent::Breadcrumbs("<nav></nav>"),
+            "Toggle sidebar navigation",
+            Some("Search"),
+            "Toolbar",
         );
         assert!(
-            !html.contains("quarto-search-button"),
-            "search button is out of scope (bd-6cme); got: {html}"
+            html.contains(
+                "<button type=\"button\" class=\"btn quarto-search-button\" aria-label=\"Search\" \
+                 onclick=\"if (window.quartoOpenSearch) { window.quartoOpenSearch(); }\">"
+            ),
+            "got: {html}"
         );
-        assert!(
-            !html.contains("quartoOpenSearch"),
-            "must not reference an undefined function; got: {html}"
-        );
+        assert!(html.contains("<i class=\"bi bi-search\"></i>"));
     }
 
     /// bd-ersobfbt: the sidebar-toggle affordances freeze headroom while
@@ -3285,6 +4524,8 @@ mod secondary_nav_tests {
         let breadcrumbs = secondary_nav_to_html(
             SecondaryNavContent::Breadcrumbs("<nav></nav>"),
             "Toggle sidebar navigation",
+            None,
+            "Toolbar",
         );
         assert_eq!(
             breadcrumbs.matches(HEADROOM_ONCLICK).count(),
@@ -3296,6 +4537,8 @@ mod secondary_nav_tests {
         let collapsed = secondary_nav_to_html(
             SecondaryNavContent::CollapsedTitle(&title),
             "Toggle sidebar navigation",
+            None,
+            "Toolbar",
         );
         assert_eq!(
             collapsed.matches(HEADROOM_ONCLICK).count(),
@@ -3375,5 +4618,274 @@ mod secondary_nav_tests {
             glass > nav_close,
             "glass must be a sibling AFTER the nav, not a child; got: {html}"
         );
+    }
+}
+
+#[cfg(test)]
+mod announcement_tests {
+    use super::*;
+    use crate::announcement::{AnnouncementPosition, AnnouncementType};
+    use quarto_pandoc_types::block::{Block, Paragraph};
+    use quarto_pandoc_types::inline::{Str, Strong};
+
+    fn str_inline(text: &str) -> Inline {
+        Inline::Str(Str {
+            text: text.to_string(),
+            source_info: SourceInfo::for_test(),
+        })
+    }
+
+    fn announcement(content: ConfigValue) -> Announcement {
+        Announcement {
+            id: "abc123".to_string(),
+            content,
+            dismissable: true,
+            remember_dismissal: true,
+            kind: AnnouncementType::Primary,
+            position: AnnouncementPosition::AboveNavbar,
+            icon: None,
+        }
+    }
+
+    fn s(x: &str) -> ConfigValue {
+        ConfigValue::new_string(x, SourceInfo::for_test())
+    }
+
+    #[test]
+    fn default_markup_matches_q1_with_button_close() {
+        let html = announcement_to_html(&announcement(s("Hello")), "Close announcement");
+        assert_eq!(
+            html,
+            "<div id=\"quarto-announcement\" data-announcement-id=\"abc123\" \
+             class=\"alert alert-primary hidden\">\
+             <div class=\"quarto-announcement-content\">Hello</div>\
+             <button type=\"button\" class=\"quarto-announcement-action\" \
+             aria-label=\"Close announcement\"><i class=\"bi bi-x-lg\" aria-hidden=\"true\"></i>\
+             </button></div>"
+        );
+    }
+
+    #[test]
+    fn icon_type_and_no_dismiss() {
+        let mut a = announcement(s("Hi"));
+        a.icon = Some("info-circle".to_string());
+        a.kind = AnnouncementType::Warning;
+        a.dismissable = false;
+        let html = announcement_to_html(&a, "Close");
+        assert!(html.contains("class=\"alert alert-warning hidden\""));
+        assert!(html.contains(
+            "<i class=\"bi bi-info-circle quarto-announcement-icon\" aria-hidden=\"true\"></i>\
+             <div class=\"quarto-announcement-content\">"
+        ));
+        assert!(!html.contains("<button"));
+    }
+
+    #[test]
+    fn remember_false_adds_data_attribute() {
+        let mut a = announcement(s("Hi"));
+        a.remember_dismissal = false;
+        let html = announcement_to_html(&a, "Close");
+        assert!(html.contains(
+            "data-announcement-id=\"abc123\" data-announcement-remember=\"false\" class="
+        ));
+    }
+
+    #[test]
+    fn plain_string_content_is_escaped_and_label_is_escaped() {
+        let html = announcement_to_html(&announcement(s("A <b> & C")), "Say \"bye\"");
+        assert!(html.contains(">A &lt;b&gt; &amp; C</div>"));
+        assert!(html.contains("aria-label=\"Say &quot;bye&quot;\""));
+    }
+
+    #[test]
+    fn inline_markdown_renders_inline() {
+        let inlines = vec![
+            str_inline("Not "),
+            Inline::Strong(Strong {
+                content: vec![str_inline("reviewed")],
+                source_info: SourceInfo::for_test(),
+            }),
+        ];
+        let cv = ConfigValue::new_inlines(inlines, SourceInfo::for_test());
+        let html = announcement_to_html(&announcement(cv), "Close");
+        assert!(html.contains(
+            "<div class=\"quarto-announcement-content\">Not <strong>reviewed</strong></div>"
+        ));
+    }
+
+    #[test]
+    fn blocks_render_one_paragraph_each() {
+        let para = |t: &str| {
+            Block::Paragraph(Paragraph {
+                content: vec![str_inline(t)],
+                source_info: SourceInfo::for_test(),
+            })
+        };
+        let cv = ConfigValue {
+            value: ConfigValueKind::PandocBlocks(vec![para("One"), para("Two")]),
+            source_info: SourceInfo::for_test(),
+            merge_op: Default::default(),
+        };
+        let html = announcement_to_html(&announcement(cv), "Close");
+        assert!(
+            html.contains("<div class=\"quarto-announcement-content\"><p>One</p><p>Two</p></div>")
+        );
+    }
+}
+
+/// Every `<nav>` landmark carries a distinct, localized accessible
+/// name, and only the in-page TOC is a `doc-toc` (bd-erecx4j8,
+/// bd-eczdzfqo, GH #1297). Expected markup is Quarto 1's
+/// (`nav-before-body.ejs`, `sidebar.ejs`, `nav-after-body-postamble.ejs`,
+/// `website-navigation.ts` `makeBreadCrumbs`).
+#[cfg(test)]
+mod landmark_tests {
+    use super::*;
+    use crate::page_nav::PageNavigation;
+
+    fn s(x: &str) -> ConfigValue {
+        ConfigValue::new_string(x, SourceInfo::for_test())
+    }
+
+    /// The opening `<nav …>` tag of `html`.
+    fn nav_open_tag(html: &str) -> &str {
+        let start = html.find("<nav").expect("a <nav> element");
+        let end = start + html[start..].find('>').expect("tag end");
+        &html[start..=end]
+    }
+
+    fn french() -> LandmarkLabels {
+        LandmarkLabels {
+            site: "Site web".to_string(),
+            section: "Section".to_string(),
+            toolbar: "Barre d'outils".to_string(),
+            page: "Page".to_string(),
+            breadcrumbs: "Fil d'Ariane".to_string(),
+        }
+    }
+
+    #[test]
+    fn default_labels_are_the_english_catalog() {
+        let l = LandmarkLabels::default();
+        assert_eq!(
+            (
+                l.site.as_str(),
+                l.section.as_str(),
+                l.toolbar.as_str(),
+                l.page.as_str(),
+                l.breadcrumbs.as_str()
+            ),
+            ("Site", "Section", "Toolbar", "Page", "Breadcrumbs")
+        );
+    }
+
+    #[test]
+    fn navbar_is_named_site_by_default() {
+        let navbar = Navbar {
+            title: NavbarTitle::Text(s("My Site")),
+            ..Navbar::with_defaults()
+        };
+        let html = navbar_to_html(&navbar, None, "./");
+        assert!(
+            nav_open_tag(&html).contains(" aria-label=\"Site\""),
+            "got: {}",
+            nav_open_tag(&html)
+        );
+    }
+
+    #[test]
+    fn navbar_landmark_label_is_localized_and_escaped() {
+        let navbar = Navbar {
+            title: NavbarTitle::Text(s("My Site")),
+            landmark_label: Some("Site \"web\"".to_string()),
+            ..Navbar::with_defaults()
+        };
+        let html = navbar_to_html(&navbar, None, "./");
+        assert!(
+            nav_open_tag(&html).contains(" aria-label=\"Site &quot;web&quot;\""),
+            "got: {}",
+            nav_open_tag(&html)
+        );
+    }
+
+    #[test]
+    fn secondary_nav_is_named_toolbar() {
+        let html = secondary_nav_to_html(
+            SecondaryNavContent::Breadcrumbs("<nav></nav>"),
+            "Toggle sidebar navigation",
+            None,
+            "Barre d'outils",
+        );
+        assert_eq!(
+            nav_open_tag(&html),
+            "<nav class=\"quarto-secondary-nav\" aria-label=\"Barre d&#x27;outils\">"
+        );
+    }
+
+    #[test]
+    fn breadcrumbs_are_named_breadcrumbs() {
+        let html = breadcrumbs_to_html(&[], &[], &french().breadcrumbs);
+        assert_eq!(
+            nav_open_tag(&html),
+            "<nav class=\"quarto-page-breadcrumbs\" aria-label=\"Fil d&#x27;Ariane\">"
+        );
+    }
+
+    #[test]
+    fn page_navigation_is_named_page() {
+        let html = page_navigation_to_html(&PageNavigation::default(), "Seite \"x\"");
+        assert_eq!(
+            nav_open_tag(&html),
+            "<nav class=\"page-navigation\" aria-label=\"Seite &quot;x&quot;\">"
+        );
+    }
+
+    fn sidebar_html(has_navbar: bool, labels: &LandmarkLabels) -> String {
+        sidebar_to_html_with_options(
+            &Sidebar::with_defaults(),
+            &SidebarRenderOptions {
+                home_url: "./",
+                appended_html: None,
+                has_navbar,
+                search: None,
+                toggle_section_label: DEFAULT_TOGGLE_SECTION_LABEL,
+                landmark_labels: labels,
+            },
+        )
+    }
+
+    /// The sidebar is the site navigation when there is no navbar, and
+    /// one section of the site when there is (Q1 `sidebar.ejs:1`).
+    #[test]
+    fn sidebar_label_follows_navbar_presence() {
+        let labels = LandmarkLabels::default();
+        let with = sidebar_html(true, &labels);
+        let without = sidebar_html(false, &labels);
+        assert!(
+            nav_open_tag(&with).contains(" aria-label=\"Section\""),
+            "with navbar: {}",
+            nav_open_tag(&with)
+        );
+        assert!(
+            nav_open_tag(&without).contains(" aria-label=\"Site\""),
+            "without navbar: {}",
+            nav_open_tag(&without)
+        );
+        let fr = french();
+        assert!(nav_open_tag(&sidebar_html(false, &fr)).contains(" aria-label=\"Site web\""));
+    }
+
+    /// The sidebar is site navigation, not a table of contents. Only
+    /// `nav#TOC` may carry `role="doc-toc"` (bd-eczdzfqo).
+    #[test]
+    fn sidebar_is_not_a_doc_toc() {
+        for has_navbar in [true, false] {
+            let html = sidebar_html(has_navbar, &LandmarkLabels::default());
+            assert!(
+                !nav_open_tag(&html).contains("role="),
+                "sidebar must carry no ARIA role; got: {}",
+                nav_open_tag(&html)
+            );
+        }
     }
 }

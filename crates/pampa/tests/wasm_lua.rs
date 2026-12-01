@@ -310,6 +310,166 @@ fn shortcode_engine_init_wasm() {
 }
 
 // ============================================================================
+// Test 3c: `quarto.include` reads through the VFS
+// ============================================================================
+
+/// `quarto.include(file, params)` resolves relative to the running script
+/// and reads through the runtime, so a filter on the hub client includes a
+/// `.lua` partial with params and a `.md` partial from the virtual
+/// filesystem (bd-76ogq4ew, phase 3).
+#[wasm_bindgen_test]
+async fn quarto_include_wasm() {
+    use pampa::lua::apply_lua_filters_with;
+    use pampa::lua::runtime::{VirtualFileSystem, WasmRuntime};
+    use pampa::pandoc::{ASTContext, Block, Inline, Pandoc, Paragraph, Str};
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+
+    let mut vfs = VirtualFileSystem::new();
+    vfs.add_file(
+        Path::new("/project/partials/card.lua"),
+        b"local p = ...\nreturn pandoc.Para({ pandoc.Str(p.title) })".to_vec(),
+    );
+    vfs.add_file(
+        Path::new("/project/partials/note.md"),
+        b"From *markdown*.\n".to_vec(),
+    );
+    vfs.add_file(
+        Path::new("/project/filter.lua"),
+        br#"
+function Pandoc(doc)
+    local blocks = pandoc.Blocks({})
+    blocks:extend(quarto.include("partials/card.lua", { title = "included-lua" }))
+    blocks:extend(quarto.include("partials/note.md"))
+    doc.blocks = blocks
+    return doc
+end
+"#
+        .to_vec(),
+    );
+
+    let runtime: Arc<dyn pampa::lua::runtime::SystemRuntime> = Arc::new(WasmRuntime::with_vfs(vfs));
+    let pandoc = Pandoc {
+        meta: quarto_pandoc_types::ConfigValue::default(),
+        blocks: vec![Block::Paragraph(Paragraph {
+            content: vec![Inline::Str(Str {
+                text: "hello".to_string(),
+                source_info: quarto_source_map::SourceInfo::for_test(),
+            })],
+            source_info: quarto_source_map::SourceInfo::for_test(),
+        })],
+    };
+    let output = apply_lua_filters_with(
+        pandoc,
+        ASTContext::new(),
+        &[PathBuf::from("/project/filter.lua")],
+        "html",
+        runtime,
+        None,
+        &pampa::lua::LuaOptions::default(),
+    )
+    .await
+    .expect("filter runs");
+    assert_eq!(output.pandoc.blocks.len(), 2, "{:?}", output.pandoc.blocks);
+    let text = format!("{:?}", output.pandoc.blocks);
+    assert!(text.contains("included-lua"), "{text}");
+    assert!(text.contains("markdown"), "{text}");
+}
+
+// ============================================================================
+// Test 3b: a source dialect module loaded through `require` from the VFS
+// ============================================================================
+
+/// The scoped `require` loads a registered dialect's `.ext` file from the
+/// virtual filesystem, compiles it through the dialect, and prefers it over
+/// a `.lua` of the same stem (bd-76ogq4ew). Uses a toy dialect so the test
+/// stays inside pampa; q2 registers lmd the same way.
+#[wasm_bindgen_test]
+async fn dialect_module_require_wasm() {
+    use pampa::dialect::{DialectError, SourceDialect};
+    use pampa::lua::apply_lua_filters_with;
+    use pampa::lua::runtime::{VirtualFileSystem, WasmRuntime};
+    use pampa::pandoc::{ASTContext, Block, Inline, Pandoc, Paragraph, Str};
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+
+    struct Shout;
+    impl SourceDialect for Shout {
+        fn name(&self) -> &str {
+            "shout"
+        }
+        fn extension(&self) -> &str {
+            "shout"
+        }
+        fn compile(&self, source: &str, _path: &Path) -> Result<String, DialectError> {
+            Ok(source.replace("SHOUT ", "return string.upper("))
+        }
+    }
+
+    let mut vfs = VirtualFileSystem::new();
+    vfs.add_file(
+        Path::new("/project/mods/greet.shout"),
+        br#"SHOUT "from-dialect")"#.to_vec(),
+    );
+    vfs.add_file(
+        Path::new("/project/mods/greet.lua"),
+        br#"return "from-stale-lua""#.to_vec(),
+    );
+    vfs.add_file(
+        Path::new("/project/filter.lua"),
+        br#"
+local greet = require("mods/greet")
+function Str(elem)
+    return pandoc.Str(greet)
+end
+"#
+        .to_vec(),
+    );
+
+    let runtime: Arc<dyn pampa::lua::runtime::SystemRuntime> = Arc::new(WasmRuntime::with_vfs(vfs));
+    let pandoc = Pandoc {
+        meta: quarto_pandoc_types::ConfigValue::default(),
+        blocks: vec![Block::Paragraph(Paragraph {
+            content: vec![Inline::Str(Str {
+                text: "hello".to_string(),
+                source_info: quarto_source_map::SourceInfo::for_test(),
+            })],
+            source_info: quarto_source_map::SourceInfo::for_test(),
+        })],
+    };
+
+    let options =
+        pampa::lua::LuaOptions::with_dialects(vec![Arc::new(Shout) as Arc<dyn SourceDialect>]);
+    let output = apply_lua_filters_with(
+        pandoc,
+        ASTContext::new(),
+        &[PathBuf::from("/project/filter.lua")],
+        "html",
+        runtime,
+        None,
+        &options,
+    )
+    .await
+    .expect("filter execution failed");
+
+    let Block::Paragraph(p) = &output.pandoc.blocks[0] else {
+        panic!("expected a paragraph");
+    };
+    let Inline::Str(s) = &p.content[0] else {
+        panic!("expected a Str");
+    };
+    assert_eq!(s.text, "FROM-DIALECT");
+    // The shadowed .lua beside the dialect source is a warning.
+    assert_eq!(output.diagnostics.len(), 1, "{:?}", output.diagnostics);
+    assert!(
+        output.diagnostics[0].title.contains("greet.shout")
+            && output.diagnostics[0].title.contains("greet.lua"),
+        "{:?}",
+        output.diagnostics
+    );
+}
+
+// ============================================================================
 // Test 4: Error handling (panic_unwind works)
 // ============================================================================
 
@@ -399,7 +559,8 @@ end
 // Test 6: Synthetic os module is registered in filter execution
 // ============================================================================
 
-/// Verify that the synthetic os module (os.time, os.clock, os.difftime) is
+/// Verify that the synthetic os module (os.time, os.clock, os.difftime,
+/// os.getenv) is
 /// registered when filters execute on wasm32.
 #[wasm_bindgen_test]
 async fn synthetic_os_available_in_filters() {
@@ -419,6 +580,29 @@ function Para(el)
     assert(type(os.time) == "function", "os.time should be a function")
     assert(type(os.clock) == "function", "os.clock should be a function")
     assert(type(os.difftime) == "function", "os.difftime should be a function")
+    -- os.getenv is runtime-backed (nothing in the browser) unless the host
+    -- supplies an environment snapshot (GH #939).
+    assert(type(os.getenv) == "function", "os.getenv should be a function")
+    assert(os.getenv("QUARTO_PROFILE") == nil, "no environment in the browser")
+    -- with_environment is a per-state overlay, so it works without a process
+    -- environment; os.getenv and pandoc.system.environment both read it.
+    local seen, listed
+    pandoc.system.with_environment({ Q2_WASM = "x" }, function()
+        seen = os.getenv("Q2_WASM")
+        listed = pandoc.system.environment().Q2_WASM
+    end)
+    assert(seen == "x", "os.getenv should see the overlay")
+    assert(listed == "x", "pandoc.system.environment should see the overlay")
+    assert(os.getenv("Q2_WASM") == nil, "the overlay should end with the callback")
+    -- with_working_directory is per-state too, and io.open follows it.
+    pandoc.system.with_working_directory("/project", function()
+        assert(pandoc.system.get_working_directory() == "/project", "cwd should move")
+        local f = assert(io.open("check_os.lua"), "io.open should resolve against it")
+        f:close()
+    end)
+    -- os.exit is the document-failing replacement, not absent (GH #941).
+    assert(type(os.exit) == "function", "os.exit should be a function")
+    assert(pcall(os.exit, 1) == false, "os.exit should raise, not return")
     return el
 end
 "#

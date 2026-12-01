@@ -13,15 +13,22 @@ thiserror.workspace = true
 tracing.workspace = true
 serde.workspace = true
 serde_yaml.workspace = true
+# Reads the entry keys of BibLaTeX `bibliography:` files (typst_citations;
+# same crate and version as pampa's citeproc).
+biblatex = "0.12"
 async-trait.workspace = true
 tokio-util.workspace = true
 pollster.workspace = true
 serde_json.workspace = true
 serde_path_to_error.workspace = true
+# TypeScript/JSX components to browser JS (bd-react-components-a8flgldm). Cross-target:
+# the preview will run the same transpiler in the hub-client WASM (plan D7, option B).
+quarto-transpile = { path = "../quarto-transpile" }
 yaml-rust2.workspace = true
 smallvec.workspace = true
 hashlink = "0.11"
 pathdiff.workspace = true
+sha1 = "0.11"
 sha2 = "0.11"
 hex = "0.4"
 # Image links in imported qmd are percent-encoded (document import I12).
@@ -122,7 +129,13 @@ clap = ["dep:clap"]
 
 # Native-only dependencies (for execution engines and resource extraction)
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# The disk feeder's initial walk classifies files like the hub does (bd-c1gyrfvt, D3).
+quarto-project-files.workspace = true
+# Node discovery for the TS engine host (QUARTO_NODE / PATH / fnm / nvm / volta).
+quarto-node-discovery = { path = "../quarto-node-discovery" }
 tempfile = "3"
+# Per-user cache dir for extracted embedded resources (resources.rs).
+dirs = "6"
 which = "8"
 # hephaestus plot documents (`.hep`) → SVG at render time
 # (bd-3qych45b). Renderer-free configuration on purpose: `document-read`
@@ -160,11 +173,36 @@ imagesize = "0.13"
 # `crates/quarto-core/src/project/orchestrator.rs`.
 rayon = "1"
 
+# Website search index builder (bd-eip0naf4). Pagefind consumed as a
+# library: `project/search/index_writer.rs` feeds every rendered page
+# to `pagefind::api::PagefindIndex` in `post_resources` and writes the
+# chunked index into `site_libs/quarto-search/pagefind/`. Native-only
+# by construction: the index is a whole-site, post-render artifact and
+# the crate does not build for wasm32 (tokio fs/rt-multi-thread, rayon)
+# — see claude-notes/plans/2026-10-14-website-search.md (decision 6 and
+# the wasm32 feasibility section for the measured fork cost).
+# `default-features = false` drops the actix `serve` feature; the
+# crate then needs tokio's `io-util`, which the tokio line below
+# already enables (known 1.5.2 packaging gap, noted upstream).
+pagefind = { version = "1.5.2", default-features = false }
+# Streaming HTML rewriter for the search capture stage (restores
+# section ids onto their headings so Pagefind forms per-heading
+# sub-results). Same crate pagefind uses internally, so no new tree.
+lol_html = "2"
+# Tree walker behind `scraper` (already in the native tree through it);
+# the search.json record extractor walks captured HTML node by node.
+ego-tree = "0.11"
+
 # Jupyter engine dependencies (native only)
 runtimelib = { version = "2.0", features = ["tokio-runtime"] }
+# Already in the tree through runtimelib (which doesn't re-export it);
+# named directly only to match `ZmqError::ConnectTimeout` when a slow
+# kernel misses zeromq's 30s connect window (bd-v0ddo4o4).
+zeromq = { version = "0.6", default-features = false }
 jupyter-protocol = "2.0"
 tokio = { version = "1", features = ["sync", "time", "rt-multi-thread", "process", "fs", "net", "io-util"] }
 uuid.workspace = true
+walkdir.workspace = true
 
 # `typst-gather` stages @preview packages a document references beyond
 # Quarto's 5 vendored ones (pandoc-hybrid-typst Phase 2). Native-only:
@@ -180,11 +218,23 @@ typst-gather.workspace = true
 # system collection when it is absent — fine for us, since the plot
 # text is shaped with the bundled faces in `resources/hephaestus/`.
 # Keep the version in step with the `fontique` parley pulls in.
+# Process-group kill for `child_runner` (a pandoc `--filter` grandchild must
+# not outlive a timed-out or cancelled render).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [target.'cfg(target_os = "linux")'.dependencies]
 fontique = { version = "0.9", default-features = false, features = ["fontconfig-dlopen"] }
 
-[dev-dependencies]
+# Native-only: the test suites need tokio/tempfile/socket2 and friends, none of which
+# build for wasm32-unknown-unknown. The wasm32 table below carries only what
+# `tests/wasm_replay.rs` needs (the pampa `wasm_lua` precedent).
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 insta.workspace = true
+# EXR-3: `TestKernel` is the protocol half of the fake kernel the Jupyter unit-loop
+# tests drive (`engine/jupyter/fake_kernel.rs`). Features are additive with the
+# normal dependency above.
+runtimelib = { version = "2.0", features = ["tokio-runtime", "test-kernel"] }
 quarto-error-catalog = { workspace = true }
 # P7 Task 11: the shared docx/pptx semantic extractor + pandoc-goldens
 # fixture manifest, also used by `cargo xtask capture-pandoc-goldens`.
@@ -193,6 +243,9 @@ quarto-output-extract = { path = "../quarto-output-extract" }
 # diagnostic points, not just which code it carries (bd-9yh3pzfu).
 quarto-config = { workspace = true, features = ["span-assert"] }
 tempfile = "3"
+# KNR-1: the knitr corpus manifest (tests/fixtures/knitr-corpus/manifest.toml).
+toml.workspace = true
+proptest = "1.10"
 # R1: validate the PandocRequest golden against its published JSON Schema.
 jsonschema = { version = "0.55", default-features = false }
 walkdir.workspace = true
@@ -203,7 +256,7 @@ socket2 = "0.6"
 # assert `word/document.xml` is extractable — not writing archives, so
 # only the deflate read codec is needed (same minimal feature set as
 # quarto-source-fetch, which already vendors this at the same version).
-zip = { version = "6", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+zip = { version = "9.0.4", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 # document-import P6 T6: every part of a docx/pptx the editorial-marks export writes must be
 # well-formed XML (the extension's run-tests.py checked this with minidom).
 roxmltree = "0.21"
@@ -216,6 +269,11 @@ roxmltree = "0.21"
 # `pdf-extract` needs no external binary.
 # P2: the gordonwoodhull fork is accepted for MCID support; keep pinned to a commit SHA.
 pdf-extract = { git = "https://github.com/gordonwoodhull/pdf-extract", rev = "b1371931381491fe2557c013d99cc3671f6e28c3" }
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "0.3"
+# C stdlib shims for tree-sitter on wasm32 (see dev-docs/wasm.md).
+wasm-c-shim = { path = "../wasm-c-shim" }
 
 [lints]
 workspace = true

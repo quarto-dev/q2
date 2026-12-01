@@ -2341,6 +2341,8 @@ const Q1_SLOT_MAPPING: &[(&str, Option<&[&str]>)] = &[
 ];
 
 /// Route-N global arity, read from the `v1.11.3` sources cited in Task 4
+/// (re-verified for `v1.11.6`: `crossref/format.lua` and the cited
+/// customnode files are unchanged between the two tags, bd-jsfg1494)
 /// (`crossref/format.lua:51-121`, `crossref/options.lua:16-19`,
 /// `common/pandoc.lua:125-127`).
 const ROUTE_N_GLOBAL_ARITY: &[(&str, i64)] = &[
@@ -2358,7 +2360,7 @@ const ROUTE_N_GLOBAL_ARITY: &[(&str, i64)] = &[
 /// `test_arity_table_is_pinned` goes RED the moment the real pin is bumped
 /// by a re-vendor, forcing the arity table to be re-verified against the
 /// new sources before this constant is updated to match.
-const ROUTE_N_ARITY_RECORDED_AGAINST_PIN: &str = "v1.11.3";
+const ROUTE_N_ARITY_RECORDED_AGAINST_PIN: &str = "v1.11.6";
 
 /// L-TIER
 ///
@@ -2978,13 +2980,11 @@ assert(explicit_true == "true", "expected \"true\" for collapse=true/starts_coll
 /// contractually AST-free) for exactly this case; `ref-figure-with-prefix.qmd`
 /// (`[see @fig-x].`) reproduces it.
 ///
-/// Asserts the resolved reference's own text is `"see \u{a0}1"` --
-/// measured: Pandoc's own citation-prefix parsing includes the trailing
-/// space before `@` in the prefix Inlines (`[Str "see", Space]`), so the
-/// inlined `add_ref_prefix` then appends the nbsp *after* that already-
-/// present space, exactly matching what Q1's own `add_ref_prefix(ref,
-/// type, cite.prefix)` would do with the same prefix Inlines -- not
-/// `"see\u{a0}1"` (no space) as first assumed before measuring. Q1's own
+/// Asserts the resolved reference's own text is `"see\u{a0}1"`. The
+/// citation prefix is trimmed to `[Str "see"]`, as Pandoc's reader does
+/// (issue #1313), so the inlined `add_ref_prefix` appends the nbsp right
+/// after it, exactly matching what Q1's own `add_ref_prefix(ref, type,
+/// cite.prefix)` does with Pandoc's prefix Inlines. Q1's own
 /// `refs.lua:54-55` REPLACES the category prefix ("Figure") with the
 /// cite's own prefix text entirely, it does not combine the two.
 ///
@@ -3012,7 +3012,7 @@ fn test_resolved_ref_uses_cite_prefix() {
     let link = find_node_with_class(&captured_ast, "Link", "quarto-xref")
         .expect("expected a Link with class \"quarto-xref\"");
     let text = stringify_node_content(&captured_ast, link);
-    assert_eq!(text, "see \u{a0}1");
+    assert_eq!(text, "see\u{a0}1");
 }
 
 /// L-TIER

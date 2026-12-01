@@ -205,8 +205,14 @@ impl AstTransform for TocGenerateTransform {
 
         let config = TocConfig { depth, title };
 
-        // Generate TOC from document blocks
-        let toc = generate_toc(&ast.blocks, &config);
+        // Generate TOC from document blocks. A reveal deck is already a
+        // slide tree whose slide headings have handed their ids to their
+        // `<section>`s, so the builder gets those headings back first.
+        let toc = if crate::format::is_revealjs_target(&ctx.format.target_format) {
+            generate_toc(&crate::revealjs::toc::slide_headings(&ast.blocks), &config)
+        } else {
+            generate_toc(&ast.blocks, &config)
+        };
 
         // Skip if no entries were generated
         if toc.entries.is_empty() {
@@ -280,16 +286,16 @@ mod tests {
     }
 
     fn make_header(level: usize, id: &str, text: &str) -> Block {
-        Block::Header(Header {
+        Block::Header(Box::new(Header {
             level,
-            attr: (id.to_string(), vec![], hashlink::LinkedHashMap::new()),
+            attr: (id.to_string(), vec![], hashlink::LinkedHashMap::new()).into(),
             content: vec![Inline::Str(Str {
                 text: text.to_string(),
                 source_info: dummy_source_info(),
             })],
             source_info: dummy_source_info(),
             attr_source: quarto_pandoc_types::attr::AttrSourceInfo::empty(),
-        })
+        }))
     }
 
     fn make_para(text: &str) -> Block {

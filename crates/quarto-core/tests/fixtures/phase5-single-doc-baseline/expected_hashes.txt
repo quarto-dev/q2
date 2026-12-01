@@ -431,5 +431,131 @@
 # only delta is those three rules (rendering the fixture with and without the
 # SCSS change and diffing the CSS split on `}`). doc.html hash unchanged:
 # CSS-only change, and the fixture has no editorial marks.
-doc.html a0540297514ad41734a23e91c9511134b1fa469281ec470339571ffd5d404494
-doc_files/styles.css 9b3744e23ead74783590f056d2c44fab3e888619e4341153439b6008e0928338
+#
+# Re-captured 2026-10-14 (bd-eip0naf4): doc_files/styles.css hash updated
+# because the website search stylesheet (`quarto-search.scss`) joined the
+# built-in Sass layers of every theme assembly, like `quarto-listing.scss`
+# before it. CSS-only change; doc.html hash unchanged (a single document
+# renders no search box).
+#
+# Re-captured 2026-10-21 (bd-rbd3jq4n): both hashes updated for the
+# skip-to-content link. doc.html gains `<a id="quarto-skip-link" …>` as the
+# first child of <body> and `tabindex="-1"` on <main>. doc_files/styles.css
+# gains `#quarto-skip-link:focus { … }` and the `#quarto-document-content:focus,
+# #quarto-content:focus { outline: none }` rule; verified those two rules are
+# the only CSS delta (rendered with and without the SCSS change, diffed on `}`).
+#
+# Re-captured 2026-10-22 (bd-2pmjmjmj, mermaid fig-align): doc_files/styles.css
+# hash updated because `_bootstrap-rules.scss` gained the three diagram
+# alignment rules (`.quarto-figure-<align> pre.mermaid > svg,
+# pre.mermaid.quarto-figure-<align> > svg { display: block; margin-… }`).
+# Verified those three rules are the only CSS delta (rendered with and without
+# the SCSS change, diffed on `}`). doc.html hash unchanged: CSS-only change,
+# and the fixture has no diagram.
+#
+# Re-captured 2026-10-22 (bd-t3n1nghb): doc_files/styles.css hash updated
+# because a new built-in SCSS layer `link-external.scss`
+# (`load_link_external_layer`, bundled at every HTML compile site and in
+# `assemble_reveal_scss`, unconditionally) ships the external-link rules:
+# `a.external:after` (data-URI box-arrow icon), its `div.sourceCode code`
+# and `:hover` variants, and `.quarto-ext-icon`. Verified the only delta is
+# those four rules: removing them from the new styles.css reproduces the
+# previous hash (07c6ce19…) exactly. Re-verified after merging main's
+# bd-2pmjmjmj change: removing the same rules reproduces 4a1515b8…. doc.html
+# hash unchanged: the fixture has no links and sets no `link-external-*`
+# option.
+#
+# Re-captured 2026-10-26 (bd-website-announcement-w1gtpzki):
+# doc_files/styles.css hash updated because the `#quarto-announcement`
+# banner SCSS was ported from Q1's `quarto-nav.scss` into
+# `_bootstrap-rules.scss`. doc.html hash unchanged: a single doc with no
+# `website.announcement` emits no banner.
+#
+# Re-captured 2026-11-04 (bd-dashboard-format-k21hd4vy): doc_files/styles.css
+# hash updated because Q1's `button.quarto-color-scheme-toggle { background:
+# transparent; border: none; padding: 0; cursor: pointer }` was ported into
+# `_bootstrap-rules.scss` (the dashboard navbar's toggle is a `<button>`).
+# Verified the only delta is that rule: removing it from the new styles.css
+# reproduces the previous hash (38dd4794…) exactly. doc.html hash unchanged.
+#
+# Re-captured 2026-11-05 (bd-5kf2dnw4): doc.html gained the `anchored` class on
+# body headings plus the AnchorJS script tag and init; doc_files/styles.css
+# gained the `.anchorjs-link` rules ported from Q1.
+#
+# Re-captured 2026-11-06 (bd-kcpkgftw): doc_files/styles.css hash updated
+# because Q1's GLightbox overrides (`formats/html/glightbox/lightbox.css`)
+# were ported into `_bootstrap-rules.scss`. Verified the only delta is
+# those five rules: rendering with the SCSS hunk removed reproduces the
+# previous hash (9fc3c3c9…) exactly. doc.html hash unchanged: the baseline
+# document has no lightbox images, so nothing is wrapped or shipped.
+#
+# Re-captured 2026-11-07 (bd-rl7r38pw): doc_files/styles.css gained the
+# sidebar section chevron rules ported from Q1 `quarto-nav.scss:412-432,
+# 756-762` (`.sidebar-item-toggle[aria-expanded=true] .bi-chevron-right::before
+# { transform: rotate(90deg) }` and friends). Verified the only delta is those
+# six rules: removing them from the new styles.css reproduces the previous
+# hash (187803ae…) exactly. doc.html hash unchanged.
+# Re-captured 2026-11-07 (bd-3bg8h1rx): doc_files/styles.css gained the
+# sidebar section-toggle button reset and layout rules ported from Q1
+# `quarto-nav.scss:374-410` (quarto-cli #14826: `.sidebar-item
+# .sidebar-item-toggle, .sidebar-item button.sidebar-item-text { background:
+# none; border: none; … }` and friends). Verified the only delta is that SCSS
+# hunk: rendering with it removed reproduces the previous hash (27ffc075…)
+# exactly. doc.html hash unchanged.
+# Re-captured 2026-11-09 (bd-kwgtllvn): doc_files/styles.css gained Q1's
+# `.top-right { position: absolute; top: 1em; right: 1em }` utility
+# (`_quarto-rules.scss:3-7`), which positions the color-mode runtime's
+# floating fallback toggle. The same branch's other SCSS edits are
+# comment-only: with them alone, the previous hash (d9a3a2de…) still
+# matched. doc.html hash unchanged.
+# Re-captured 2026-11-12 (bd-2ydvebkc, GH #892): doc_files/styles.css
+# changed because the task-list rules now hide the list marker per item
+# (`ul>li.task-list-item { list-style-type: none }`), hang the checkbox into
+# the marker gutter, and size `ul.task-list`'s indent to the hung checkbox
+# (1em -> 1.2em). doc.html hash unchanged: the fixture has no task list (the
+# CLI render of doc.qmd hashes the same on main and on this branch).
+# Re-captured 2026-11-13 (bd-ijlapt70): doc_files/styles.css changed
+# because the diagram alignment rules now also select `pre.graphviz > svg`
+# (the Graphviz sibling of `pre.mermaid > svg`). doc.html hash unchanged:
+# the fixture has no diagram, so no runtime script is added.
+# Re-captured 2026-11-17 (bd-65ja3het): doc_files/styles.css changed
+# because `colorToRGB()` is now defined on the HTML path, so the SVG
+# data-URI icon fills (code-copy, code-tools, callout toggle, notebook
+# link, external link) compile to `rgb(...)` instead of the literal
+# `colorToRGB(#...)` call text. doc.html hash unchanged.
+# Re-captured 2026-11-17 (layout gaps slice C, no strand yet; plan
+# `2026-11-13-layout-gaps-revealjs-absolute-aside-html-columns.md`):
+# doc_files/styles.css changed because `div.columns` is now a wrapping flex
+# row (`display:flex;flex-wrap:wrap;align-items:flex-start`) and `div.column`
+# gained `min-width:0`, so Pandoc `.columns` sit side by side at their widths
+# despite the newline q2 writes between column divs. Verified the only delta
+# in the compiled CSS is those two rules (a rule-by-rule diff against the
+# stylesheet from `main`). doc.html hash
+# unchanged: the fixture has no columns.
+# Re-captured 2026-11-25 (code-block features, bd-1tl09 phases 3, 4 and 6
+# plus code-tools). doc.html changed because the page now links
+# `code-annotations.js` (one more `<script>` tag; the script ships unless
+# `code-annotations` is `false` or `none`). doc_files/styles.css changed for:
+# the `.code-overflow-wrap` / `.code-overflow-scroll` rules and Pandoc's
+# `pre.numberSource` line-number rules in `highlight.scss`; the annotation
+# rules (list grid, marker float, popover, per-line spans of annotated
+# blocks); and the four `#title-block-header .quarto-title-block > div` rules
+# that lay the code-tools button out beside the title. The fixture has no
+# folded, numbered, annotated or overflow-classed block and no `code-tools`.
+# Re-captured 2026-11-25 (bd-twokvvk4, GH #1376): doc_files/styles.css gained
+# Q1's `#quarto-content > *` padding-top block from `quarto-nav.scss` (14px,
+# reset to 0 below lg, with the subtitle and first-h2 adjustments). Verified
+# the only delta: removing those two rules from the new styles.css
+# reproduces the previous hash. doc.html unchanged.
+# Re-captured 2026-11-26 (layout panels, part of bd-9fz5fweg; merge of
+# `main` into the branch): doc_files/styles.css changed because
+# `_bootstrap-rules.scss` gained the `.quarto-layout-panel` /
+# `.quarto-layout-row` / `.quarto-layout-cell` rules from Q1's
+# `_quarto-rules.scss`. doc.html unchanged: the baseline document has no
+# layout panel.
+doc_files/styles.css 3b47e58903f75982a86575dd59b77be12041a4072a235d2867f3546e0a3c0580
+# Re-captured 2026-11-30 (bd-l1bar4ad, GH #1419): doc.html changed because
+# the AnchorJS init now passes `icon: '\ue9cb'` (Q1's link glyph) instead of
+# `icon: ''`. Verified the only delta: putting `icon: ''` back in the new
+# doc.html reproduces the previous hash. doc_files/styles.css unchanged.
+doc.html 2adeff4cf24c4a3d79ee13d19211acd3e2eb6159c21b6a40128d3cbfb08e1bbd

@@ -32,11 +32,15 @@ use anyhow::{Context, Result};
 use tracing::info;
 
 use quarto_core::attribution::AttributionMode;
+use quarto_core::project::ProjectKind;
 use quarto_core::project::orchestrator::{
     DiagnosticCounts, ProjectPipeline, RenderMode, project_type_for,
 };
 use quarto_core::project::render_scripts;
 use quarto_core::{Format, ProjectContext, QuartoError, RenderToFileOptions};
+use quarto_util::output_style::StreamStyle;
+
+use crate::commands::terminal_style::{stderr_text_options, text_render_options};
 use quarto_error_reporting::{
     CoalescedDiagnostic, DiagnosticMessage, DiagnosticMessageBuilder, JsonDiagnostic,
     JsonPass1Failure, TextRenderOptions, diagnostic_to_json_with_options, with_source_file,
@@ -45,7 +49,7 @@ use quarto_source_map::SourceContext;
 use quarto_system_runtime::{NativeRuntime, SystemRuntime};
 
 /// Arguments for the render command.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct RenderArgs {
     /// Input paths (zero or more). Each is a `.qmd` file, a
     /// directory, or (after the shell has expanded it) the result of
@@ -110,6 +114,22 @@ pub struct RenderArgs {
     /// always uses the default (`All`); `q2 preview --static` narrows
     /// it to the pages being viewed. Not a CLI flag.
     pub execution_policy: quarto_core::engine::ExecutionPolicy,
+    /// Who the render is for (bd-2hy80x1j). `q2 render` uses the
+    /// default (`Reading`, so `draft-mode` applies); `q2 preview
+    /// --static` is an authoring view and shows every draft. Not a CLI
+    /// flag.
+    pub audience: quarto_core::project::drafts::RenderAudience,
+    /// `-M/--metadata KEY:VALUE` arguments, unparsed. Parsed by
+    /// [`quarto_core::metadata_flag`] into the render's runtime overlay.
+    pub metadata: Vec<String>,
+    /// `--dry-run` (bd-render-dry-run-dyiq7d08): stop after Pass 1 and
+    /// the project's `pre_render` hook, report every diagnostic, write
+    /// nothing. Skips `pre-render` / `post-render` scripts. See
+    /// [`ProjectPipeline::with_dry_run`].
+    pub dry_run: bool,
+    /// The global `-v` count. Read only by `--dry-run`, which lists the
+    /// files a render would produce when it is at least 1.
+    pub verbose: u8,
 }
 
 impl RenderArgs {
@@ -413,7 +433,11 @@ pub fn classify_inputs(
     // If the targets cover the entire project, also collapse to Mode A.
     // Mode-B-with-all-files is functionally identical but goes through
     // the dependency-graph augmentation, which is wasted work.
-    if targets.len() == project_files.len() {
+    // A Book project is the exception: whether naming every file is the same
+    // as rendering the book depends on each file's format and on which files
+    // are chapters, which the orchestrator decides (it knows formats; this
+    // function stays pure).
+    if targets.len() == project_files.len() && project.project_kind() != ProjectKind::Book {
         return Ok(RenderTarget::FullProject { project_dir });
     }
 
@@ -456,30 +480,18 @@ fn classify_no_inputs(
 /// contains the first match, or `None` if the filesystem root is
 /// reached without one.
 ///
-/// This is the cheap half of `ProjectContext::find_project_config`
-/// (parsing-free, `path_exists`-only). `classify_no_inputs` uses it
-/// to gate the expensive directory walk that `ProjectContext::discover`
-/// would otherwise perform on a project-less cwd.
+/// A thin wrapper over the shared walk,
+/// `quarto_core::project::discovery::find_project_root` (parsing-free,
+/// `path_exists`-only). `classify_no_inputs` uses it to gate the
+/// expensive directory walk that `ProjectContext::discover` would
+/// otherwise perform on a project-less cwd.
 pub(crate) fn find_project_root_upward(
     start: &Path,
     runtime: &dyn SystemRuntime,
 ) -> std::result::Result<Option<PathBuf>, DispatchError> {
-    let mut current = start.to_path_buf();
-    loop {
-        for name in ["_quarto.yml", "_quarto.yaml"] {
-            let candidate = current.join(name);
-            let exists = runtime
-                .path_exists(&candidate, None)
-                .map_err(|e| DispatchError::Discover(e.to_string()))?;
-            if exists {
-                return Ok(Some(current));
-            }
-        }
-        match current.parent() {
-            Some(parent) => current = parent.to_path_buf(),
-            None => return Ok(None),
-        }
-    }
+    quarto_core::project::discovery::find_project_root(start, runtime)
+        .map(|found| found.map(|(dir, _config)| dir))
+        .map_err(|e| DispatchError::Discover(e.to_string()))
 }
 
 /// True when a real `_quarto.yml` (or `_quarto.yaml`) sits at the
@@ -617,11 +629,10 @@ fn colorize(text: &str, sgr_code: &str, color: bool) -> String {
 }
 
 /// Whether the error/warning summary should use ANSI color on stderr:
-/// stderr is a terminal and `NO_COLOR` is unset. (`--json-errors`
-/// suppression is handled separately at the call site.)
+/// the process-wide output style decided in `main` (bd-be8ve52f).
+/// (`--json-errors` suppression is handled separately at the call site.)
 fn stderr_use_color() -> bool {
-    use std::io::IsTerminal;
-    std::env::var_os("NO_COLOR").is_none() && std::io::stderr().is_terminal()
+    quarto_util::output_style::get().stderr.color
 }
 
 /// bd-45yw: resolve the replay activation source and load the trace.
@@ -693,6 +704,12 @@ pub struct RenderReport {
     /// The format string the render resolved to (`"html"`,
     /// `"revealjs"`, …).
     pub format_str: String,
+    /// The project's own format key: the project's `format:` plus a requested
+    /// format (`--to`, `-M format:`), whatever each named file resolved to.
+    pub project_format_key: String,
+    /// Whether the project is a book (the re-render policy of `--static`
+    /// differs for a book that consolidates into one file).
+    pub project_is_book: bool,
     /// Number of inputs the project pipeline considered (the "M" in
     /// "Rendered N of M"). `None` for a single-document render, which
     /// prints no such line.
@@ -751,11 +768,12 @@ impl RenderReport {
     }
 
     /// The diagnostics exactly as `q2 render` prints them (per-page
-    /// diagnostics included, i.e. the non-`--quiet` form). With
-    /// `color: false` the text carries no ANSI escapes and no OSC 8
-    /// hyperlinks, for consumers that are not a terminal.
-    pub fn diagnostics_text(&self, color: bool) -> String {
-        format_render_diagnostics_text(&self.summary, false, &self.config_sources, color)
+    /// diagnostics included, i.e. the non-`--quiet` form), decorated as
+    /// `style` allows. [`StreamStyle::PLAIN`] gives text with no ANSI
+    /// escapes and no OSC 8 hyperlinks, for consumers that are not a
+    /// terminal.
+    pub fn diagnostics_text(&self, style: StreamStyle) -> String {
+        format_render_diagnostics_text(&self.summary, false, &self.config_sources, style)
     }
 }
 
@@ -784,15 +802,16 @@ pub enum RenderAbort {
 }
 
 impl RenderAbort {
-    /// What `q2 render` prints for this abort in text mode. Parse
-    /// diagnostics carry their own `Error: [Q-N-M]` header; the rest
-    /// get the `Error:` prefix `main` would have added.
-    pub fn user_message(&self) -> String {
+    /// What `q2 render` prints for this abort in text mode, decorated
+    /// per `opts` (the stderr style for a terminal, plain for the
+    /// browser). Parse diagnostics carry their own `Error: [Q-N-M]`
+    /// header; the rest get the `Error:` prefix `main` would have added.
+    pub fn user_message(&self, opts: &TextRenderOptions) -> String {
         match self {
-            RenderAbort::Dispatch(DispatchError::DiscoverParse(pe)) => pe.to_string(),
+            RenderAbort::Dispatch(DispatchError::DiscoverParse(pe)) => pe.render_with(opts),
             RenderAbort::Dispatch(e) => format!("Error: {e}"),
-            RenderAbort::Parse { error, .. } => error.to_string(),
-            RenderAbort::Scripts(pe) => pe.to_string(),
+            RenderAbort::Parse { error, .. } => error.render_with(opts),
+            RenderAbort::Scripts(pe) => pe.render_with(opts),
             RenderAbort::Other(e) => format!("Error: {e:#}"),
         }
     }
@@ -819,7 +838,7 @@ pub(crate) fn exit_with_abort(abort: RenderAbort, args: &RenderArgs) -> anyhow::
             // `Error:` prefix on top (bd-y56u1gl7). Mirrors the
             // `RenderAbort::Parse` arm below.
             if let DispatchError::DiscoverParse(pe) = &e {
-                eprintln!("{pe}");
+                eprintln!("{}", pe.render_with(&stderr_text_options()));
                 std::process::exit(1);
             }
             anyhow::anyhow!("{}", e)
@@ -828,7 +847,7 @@ pub(crate) fn exit_with_abort(abort: RenderAbort, args: &RenderArgs) -> anyhow::
             if args.json_errors {
                 emit_parse_error_json(&error, input.as_deref());
             } else {
-                eprintln!("{}", error);
+                eprintln!("{}", error.render_with(&stderr_text_options()));
             }
             std::process::exit(1);
         }
@@ -857,6 +876,10 @@ pub fn execute(args: RenderArgs) -> Result<()> {
 /// from before the split.
 pub(crate) fn present_report(report: &RenderReport, args: &RenderArgs) {
     print_render_diagnostics(&report.summary, args, &report.config_sources);
+    if let Some(dry_run) = &report.summary.dry_run {
+        present_dry_run(report, dry_run, args);
+        return;
+    }
     match report.total_files {
         Some(total_files) => {
             let rendered = report.summary.outputs.len();
@@ -891,6 +914,48 @@ pub(crate) fn present_report(report: &RenderReport, args: &RenderArgs) {
     }
 }
 
+/// The end of a `--dry-run` (bd-render-dry-run-dyiq7d08), after the
+/// diagnostics: under `--json-errors`, the one JSON summary object on
+/// stdout; otherwise the `-v` would-render list and the `Checked N
+/// files` line on stderr. Unlike a render, a single file gets the line
+/// too, so a clean dry run says so instead of printing nothing.
+fn present_dry_run(
+    report: &RenderReport,
+    dry_run: &quarto_core::project::orchestrator::DryRunReport,
+    args: &RenderArgs,
+) {
+    use super::render_dry_run;
+    let counts = report.diagnostic_counts();
+    if args.json_errors {
+        let summary = render_dry_run::json_summary(&render_dry_run::SummaryInputs {
+            report: dry_run,
+            counts,
+            project_dir: &report.project_dir,
+            format: &report.project_format_key,
+            strict: args.strict,
+            stopped_early: report.summary.stopped_early,
+            list_files: args.verbose > 0,
+            wire_path,
+        });
+        match serde_json::to_string(&summary) {
+            Ok(line) => println!("{line}"),
+            Err(e) => eprintln!("(internal: failed to serialize the dry-run summary: {e})"),
+        }
+        return;
+    }
+    if args.verbose > 0 && !report.summary.stopped_early {
+        for line in render_dry_run::would_render_lines(&dry_run.would_render, &report.project_dir) {
+            quarto_util::user_status!(args.console_quiet(), "{}", line);
+        }
+    }
+    let mut line = render_dry_run::summary_line(dry_run);
+    match format_counts_clause(&counts, stderr_use_color()) {
+        Some(clause) => line = format!("{line} — {clause}"),
+        None => line.push_str(" — no problems found"),
+    }
+    quarto_util::user_status!(args.console_quiet(), "{}", line);
+}
+
 /// Render once, in process, and return what happened.
 ///
 /// This is `execute` without the exit codes: every early exit of the
@@ -907,54 +972,14 @@ pub fn render_once(
     args: &RenderArgs,
     present: &mut dyn FnMut(&RenderReport),
 ) -> std::result::Result<RenderReport, RenderAbort> {
-    // Create the system runtime
+    // Create the system runtime. The render's format is not decided here: it
+    // depends on the project, which `render_single_doc` and `render_project`
+    // discover (F5a-D1).
     let runtime = NativeRuntime::new();
 
     let cwd = runtime.cwd().map_err(|e| {
         RenderAbort::Other(anyhow::anyhow!("Failed to get current directory: {}", e))
     })?;
-
-    // Determine the target format. An explicit `--to` always wins; otherwise
-    // resolve from the document's front-matter `format:` (matching Quarto 1,
-    // which reads the front-matter to choose output formats). Falling back to
-    // `"html"` only when neither is present. Single-format-per-render for now;
-    // multi-format/project resolution is a later phase
-    // (claude-notes/plans/2026-06-08-revealjs-presentations.md, decision 5).
-    let format_str: String = match args.to.as_deref() {
-        Some(to) => to.to_string(),
-        None => detect_single_input_format(&args.inputs).unwrap_or_else(|| "html".to_string()),
-    };
-    let format = resolve_format(&format_str).map_err(RenderAbort::Other)?;
-
-    // P7-foundation Task 1/3 (design doc §14): relaxing the format gate
-    // below removes the only existing signal that a multi-format
-    // `format:` declaration silently reduces to one rendered format.
-    // Emit the replacement warning at the same site that made the
-    // reduction, before the gate below decides whether to bail.
-    // Only a single-input render can trip it, so that input is the
-    // file it is about.
-    let single_input = match args.inputs.as_slice() {
-        [only] => Some(Path::new(only)),
-        _ => None,
-    };
-    for diagnostic in
-        multi_format_warning_diagnostics(&args.inputs, args.to.as_deref(), &format_str)
-    {
-        emit_cli_diagnostic(&diagnostic, args, &SourceContext::new(), single_input);
-    }
-
-    // Native formats (HTML, revealjs) render in-process. Every
-    // pandoc-hybrid format (`FormatIdentifier::is_pandoc_hybrid`) routes
-    // through Pandoc via `render_qmd_to_pandoc`. Only non-hybrid,
-    // non-native formats (Pdf for now — the latex/beamer epic owns it —
-    // and future enum additions that have not yet gained a
-    // `pandoc_writer_name_for` arm) are refused here.
-    if !format.identifier.is_native() && !format.identifier.is_pandoc_hybrid() {
-        return Err(RenderAbort::Other(anyhow::anyhow!(
-            "Format '{}' is not yet supported.",
-            format.identifier
-        )));
-    }
 
     // Classify inputs into a render target.
     let target = classify_inputs(
@@ -965,6 +990,10 @@ pub fn render_once(
     )
     .map_err(RenderAbort::Dispatch)?;
 
+    // `-M KEY:VALUE`: the runtime metadata layer for this render.
+    let overlay = quarto_core::metadata_flag::overlay_from_metadata_flags(&args.metadata)
+        .map_err(|e| RenderAbort::Other(anyhow::anyhow!(e)))?;
+
     // bd-45yw: load replay capture if --replay <path> or
     // QUARTO_REPLAY=<path> is set. Hard-fail on read errors and on
     // traces missing engine_capture so investigators don't waste
@@ -974,31 +1003,47 @@ pub fn render_once(
 
     // Set up render options
     let options = RenderToFileOptions {
-        output_path: args.output.as_ref().map(PathBuf::from),
-        output_dir: args.output_dir.as_ref().map(PathBuf::from),
+        // Absolutised against the cwd: a relative path would otherwise be
+        // re-interpreted against the project dir by the resolvers and by
+        // the typst/pandoc children (which run in other directories).
+        output_path: args.output.as_ref().map(|p| cwd.join(p)),
+        // `--output-dir` is not a render option: it replaces the project's
+        // output directory at discovery (`output_dir` below), so every
+        // consumer of `ProjectContext::output_dir` sees it (GH #1438).
+        output_dir: None,
         quiet: args.console_quiet(),
         replay_captures,
         engine_registry_override: None,
         execution_policy: args.execution_policy.clone(),
+        audience: args.audience,
         // Phase 3c: CLI override-only for v1 (YAML reading is deferred
         // until project YAML schema work; the resolver matrix is still
         // exercised end-to-end by Phase 0 test #9b).
         attribution: args.attribution,
+        attribution_json: None,
         chapter_seed: None,
         source_override: None,
+        // `q2 render` never times out or cancels a long typst or pandoc run.
+        cancellation: None,
+        child_deadline: None,
+        capture_materialize_dir: None,
+        typst_target: None,
+        captures: Default::default(),
+        overlay,
+        // `execute: record-sources` is read per document inside the render; no option sets it.
+        record_sources: Default::default(),
     };
 
+    // Absolutised against the cwd, like `output_path` above.
+    let output_dir = args.output_dir.as_ref().map(|p| cwd.join(p));
+    let output_dir = output_dir.as_deref();
     match target {
-        RenderTarget::SingleDoc(input) => render_single_doc(input, args, &options, format, present),
-        RenderTarget::FullProject { project_dir } => render_project(
-            project_dir,
-            None,
-            args,
-            &options,
-            format,
-            &format_str,
-            present,
-        ),
+        RenderTarget::SingleDoc(input) => {
+            render_single_doc(input, args, &options, output_dir, present)
+        }
+        RenderTarget::FullProject { project_dir } => {
+            render_project(project_dir, None, args, &options, output_dir, present)
+        }
         RenderTarget::Subset {
             project_dir,
             targets,
@@ -1007,8 +1052,7 @@ pub fn render_once(
             Some(targets),
             args,
             &options,
-            format,
-            &format_str,
+            output_dir,
             present,
         ),
     }
@@ -1030,18 +1074,33 @@ fn echo_active_profiles(project: &ProjectContext) {
     tracing::info!("active project profiles: {}", described.join(", "));
 }
 
+/// Wrap `runtime` in the options' overlay, if any. Called by the functions
+/// that create a render's runtime, once each (FR12).
+fn apply_overlay(
+    options: &RenderToFileOptions,
+    runtime: Arc<dyn SystemRuntime>,
+) -> Arc<dyn SystemRuntime> {
+    match &options.overlay {
+        Some(overlay) => overlay.apply(runtime),
+        None => runtime,
+    }
+}
+
 fn render_single_doc(
     input: PathBuf,
     args: &RenderArgs,
     options: &RenderToFileOptions,
-    format: Format,
+    output_dir: Option<&Path>,
     present: &mut dyn FnMut(&RenderReport),
 ) -> std::result::Result<RenderReport, RenderAbort> {
-    let runtime_arc: Arc<dyn SystemRuntime> = Arc::new(NativeRuntime::new());
-    let mut project = ProjectContext::discover_with_profile(
+    // This function creates the render's runtime, so it applies the overlay.
+    let runtime_arc: Arc<dyn SystemRuntime> =
+        apply_overlay(options, Arc::new(NativeRuntime::new()));
+    let mut project = ProjectContext::discover_with_output_dir(
         &input,
         runtime_arc.as_ref(),
         quarto_core::project::project_profile::cli_selection(&args.profile),
+        output_dir,
     )
     .context("Failed to discover project context")
     .map_err(RenderAbort::Other)?;
@@ -1060,27 +1119,45 @@ fn render_single_doc(
 
     quarto_util::user_status!(
         args.console_quiet(),
-        "Rendering single file: {}",
+        "{} single file: {}",
+        if args.dry_run {
+            "Checking"
+        } else {
+            "Rendering"
+        },
         input.display()
     );
 
+    let resolved = resolve_render_formats(
+        &project,
+        &RenderMode::ActivePage(input.clone()),
+        args,
+        runtime_arc.as_ref(),
+        Some(&input),
+    )?;
     let project_type = project_type_for(&project);
-    let format_str = format.identifier.to_string();
+    let format_str = resolved.format.identifier.to_string();
     let mut pipeline = ProjectPipeline::new(
         &mut project,
         project_type,
-        format,
+        resolved.format.clone(),
         &format_str,
         options,
         runtime_arc.clone(),
     )
     .with_format_override(args.to.clone())
-    .with_fail_fast(args.fail_fast);
+    .with_fail_fast(args.fail_fast)
+    .with_dry_run(args.dry_run);
+    if resolved.is_book {
+        pipeline = pipeline.with_project_format(resolved.project_format.clone());
+    }
 
-    // bd-hxhnnlzs: keep Jupyter kernels warm across the whole pipeline
-    // run. Scoped to the `block_on` (not the surrounding function)
-    // because callers may `std::process::exit` afterwards, which skips
-    // destructors — the scope must close before any exit.
+    // bd-hxhnnlzs: one kernel scope for the whole pipeline run, so any
+    // kernel still alive when it ends is shut down. Each document's kernel
+    // is its own and is shut down when the document finishes
+    // (bd-i7yz08uh). Scoped to the `block_on` (not the surrounding
+    // function) because callers may `std::process::exit` afterwards,
+    // which skips destructors — the scope must close before any exit.
     let run_result = {
         let _kernel_scope = quarto_core::engine::jupyter::kernel_scope();
         pollster::block_on(pipeline.run_with_book_support())
@@ -1104,8 +1181,12 @@ fn render_single_doc(
     let report = RenderReport {
         target: RenderTarget::SingleDoc(input.clone()),
         project_dir: project.dir.clone(),
+        // Already `--output-dir` when given: discovery applied it
+        // (GH #1133, GH #1438).
         output_dir: project.output_dir.clone(),
         format_str,
+        project_format_key: resolved.project_format_key,
+        project_is_book: resolved.is_book,
         total_files: None,
         inputs: vec![input],
         summary,
@@ -1121,25 +1202,28 @@ fn render_project(
     targets: Option<Vec<PathBuf>>,
     args: &RenderArgs,
     options: &RenderToFileOptions,
-    format: Format,
-    format_str: &str,
+    output_dir: Option<&Path>,
     present: &mut dyn FnMut(&RenderReport),
 ) -> std::result::Result<RenderReport, RenderAbort> {
     // Build a runtime with cache_dir wired up — same as the pre-Phase-8
     // single-file vs project shape decision.
-    let runtime_arc: Arc<dyn SystemRuntime> = Arc::new(NativeRuntime::with_cache_dir(
-        project_dir.join(".quarto/cache"),
-    ));
+    let runtime_arc: Arc<dyn SystemRuntime> = apply_overlay(
+        options,
+        Arc::new(NativeRuntime::with_cache_dir(
+            project_dir.join(".quarto/cache"),
+        )),
+    );
 
     if args.clean_cache {
         run_clean_cache(runtime_arc.as_ref(), &project_dir)
             .map_err(|e| RenderAbort::Other(anyhow::anyhow!("{e}")))?;
     }
 
-    let mut project = ProjectContext::discover_with_profile(
+    let mut project = ProjectContext::discover_with_output_dir(
         &project_dir,
         runtime_arc.as_ref(),
         quarto_core::project::project_profile::cli_selection(&args.profile),
+        output_dir,
     )
     .context("Failed to discover project context")
     .map_err(RenderAbort::Other)?;
@@ -1163,13 +1247,20 @@ fn render_project(
     // and surface config-parse diagnostics (ambiguous / incomplete
     // project-type extensions) once per run.
     let config_ctx = config_source_context(&config_sources).unwrap_or_default();
-    for diagnostic in render_scripts::underscore_typo_diagnostics(&project.config)
-        .into_iter()
-        .chain(quarto_core::project::project_kind_diagnostics(
-            &project.config,
-        ))
-        .chain(project.config.config_diagnostics.iter().cloned())
-    {
+    // These never reach the render summary, so the project's
+    // `diagnostics:` policy is applied here (bd-i72u0l3v). They are about
+    // the project config, so no narrower scope applies.
+    let mut config_diagnostics: Vec<_> =
+        render_scripts::underscore_typo_diagnostics(&project.config)
+            .into_iter()
+            .chain(quarto_core::project::project_kind_diagnostics(
+                &project.config,
+            ))
+            .chain(project.config.config_diagnostics.iter().cloned())
+            .collect();
+    quarto_core::diagnostic_policy::DiagnosticPolicy::for_project(&project.config)
+        .apply(&mut config_diagnostics);
+    for diagnostic in config_diagnostics {
         // `emit_cli_diagnostic` guards both forms. The text form passes
         // `None` as its `SourceContext`, which never reaches a renderer,
         // so its byte-slicing path is unreachable today: in the locked
@@ -1192,7 +1283,9 @@ fn render_project(
     // the project so script-created inputs and config edits are
     // picked up. `project.type` / `project.output-dir` changes are
     // forbidden (Q1-compatible mutation guard).
-    let run_scripts = !args.no_render_scripts;
+    // A dry run never runs scripts: they are arbitrary user code that may
+    // write files (bd-render-dry-run-dyiq7d08).
+    let run_scripts = !args.no_render_scripts && !args.dry_run;
     let render_all = targets.is_none();
     let target = match &targets {
         None => RenderTarget::FullProject {
@@ -1234,10 +1327,11 @@ fn render_project(
         )
         .map_err(RenderAbort::Scripts)?;
 
-        let re_project = ProjectContext::discover_with_profile(
+        let re_project = ProjectContext::discover_with_output_dir(
             &project_dir,
             runtime_arc.as_ref(),
             quarto_core::project::project_profile::cli_selection(&args.profile),
+            output_dir,
         )
         .context("Failed to re-discover project context after pre-render scripts")
         .map_err(RenderAbort::Other)?;
@@ -1248,10 +1342,24 @@ fn render_project(
 
     quarto_util::user_status!(
         args.console_quiet(),
-        "Rendering project: {} (type: {})",
+        "{} project: {} (type: {})",
+        if args.dry_run {
+            "Checking"
+        } else {
+            "Rendering"
+        },
         project.dir.display(),
         project.project_type_label()
     );
+
+    // The project is final (any pre-render script has run and the project was
+    // re-discovered): decide the format here (F5a-D1).
+    let mode = match &targets {
+        None => RenderMode::Full,
+        Some(t) => RenderMode::Subset(t.iter().cloned().collect()),
+    };
+    let resolved = resolve_render_formats(&project, &mode, args, runtime_arc.as_ref(), None)?;
+    let format_str = resolved.format.target_format.clone();
 
     let project_type = project_type_for(&project);
     let total_files = project.files.len();
@@ -1260,23 +1368,27 @@ fn render_project(
     let mut pipeline = ProjectPipeline::new(
         &mut project,
         project_type,
-        format,
-        format_str,
+        resolved.format.clone(),
+        &format_str,
         options,
         runtime_arc.clone(),
     )
     .with_format_override(args.to.clone())
-    .with_fail_fast(args.fail_fast);
-
-    if let Some(target_set) = targets {
-        let set: std::collections::HashSet<PathBuf> = target_set.into_iter().collect();
-        pipeline = pipeline.with_mode(RenderMode::Subset(set));
+    .with_fail_fast(args.fail_fast)
+    .with_dry_run(args.dry_run);
+    if resolved.is_book {
+        pipeline = pipeline.with_project_format(resolved.project_format.clone());
     }
 
-    // bd-hxhnnlzs: one kernel scope for the whole project render, so
-    // documents sharing a (kernel, dir) session key reuse one warm
-    // kernel. Scoped to the `block_on` because callers may
-    // `std::process::exit` afterwards, which skips destructors.
+    if matches!(mode, RenderMode::Subset(_)) {
+        pipeline = pipeline.with_mode(mode);
+    }
+
+    // bd-hxhnnlzs: one kernel scope for the whole project render, so any
+    // kernel still alive when it ends is shut down. Each document runs on
+    // its own kernel, shut down when the document finishes (bd-i7yz08uh).
+    // Scoped to the `block_on` because callers may `std::process::exit`
+    // afterwards, which skips destructors.
     let run_result = {
         let _kernel_scope = quarto_core::engine::jupyter::kernel_scope();
         pollster::block_on(pipeline.run_with_book_support())
@@ -1300,8 +1412,12 @@ fn render_project(
     let report = RenderReport {
         target,
         project_dir: project.dir.clone(),
+        // Already `--output-dir` when given: discovery applied it
+        // (GH #1133, GH #1438).
         output_dir: project.output_dir.clone(),
-        format_str: format_str.to_string(),
+        format_str,
+        project_format_key: resolved.project_format_key,
+        project_is_book: resolved.is_book,
         total_files: Some(total_files),
         inputs,
         summary,
@@ -1373,7 +1489,7 @@ fn exit_with_parse_error(parse_error: quarto_core::ParseError, args: &RenderArgs
     if args.json_errors {
         emit_parse_error_json(&parse_error, None);
     } else {
-        eprintln!("{}", parse_error);
+        eprintln!("{}", parse_error.render_with(&stderr_text_options()));
     }
     std::process::exit(1);
 }
@@ -1421,7 +1537,12 @@ fn print_render_diagnostics(
     } else {
         eprint!(
             "{}",
-            format_render_diagnostics_text(summary, args.quiet, config_sources, true)
+            format_render_diagnostics_text(
+                summary,
+                args.quiet,
+                config_sources,
+                quarto_util::output_style::get().stderr,
+            )
         );
         // Per-file output line stays on `tracing::info!` (opt-in via
         // `-v`); enumerating every file is too noisy for a large
@@ -1692,9 +1813,10 @@ fn failure_attribution_line(group: &quarto_error_reporting::CoalescedDiagnostic)
     }
 }
 
-/// The text form of a render's diagnostics: what `q2 render` prints
-/// on stderr (`color: true`), or the same content rendered with no ANSI
-/// color and no OSC 8 hyperlinks (`color: false`). One function,
+/// The text form of a render's diagnostics, decorated as `style`
+/// allows: what `q2 render` prints on stderr (the process's resolved
+/// stderr style, bd-be8ve52f), or the same content with no ANSI color
+/// and no OSC 8 hyperlinks ([`StreamStyle::PLAIN`]). One function,
 /// so the terminal and `q2 preview --static`'s browser overlay cannot
 /// drift apart (bd-sl79jjiq Phase 1).
 ///
@@ -1715,11 +1837,9 @@ fn format_render_diagnostics_text(
     summary: &quarto_core::project::orchestrator::ProjectRenderSummary,
     quiet: bool,
     config_sources: &[PathBuf],
-    color: bool,
+    style: StreamStyle,
 ) -> String {
-    // The no-color form also drops hyperlinks: it is for the browser
-    // overlay, where OSC 8 sequences are just noise.
-    let opts = TextRenderOptions::default().color(color).hyperlinks(color);
+    let opts = text_render_options(style);
     let mut out = String::new();
     let mut line = |text: &str| {
         out.push_str(text);
@@ -1727,8 +1847,16 @@ fn format_render_diagnostics_text(
     };
 
     for failure in &summary.pass1_failures {
+        // A full render reports the file as skipped by the profile pass;
+        // a dry run checks exactly that pass, so the failure is the
+        // finding itself (bd-render-dry-run-dyiq7d08).
+        let prefix = if summary.dry_run.is_some() {
+            "error:"
+        } else {
+            "warning: profile-pass skipped"
+        };
         line(&format!(
-            "warning: profile-pass skipped {}: {}",
+            "{prefix} {}: {}",
             failure.input.display(),
             failure_error_text(failure, &opts)
         ));
@@ -1800,7 +1928,7 @@ fn format_render_diagnostics_text(
     if !quiet {
         use quarto_error_reporting::coalesce_by_source;
 
-        let entries = summary.outputs.iter().flat_map(|result| {
+        let output_entries = summary.outputs.iter().flat_map(|result| {
             result.render_output.diagnostics.iter().map(|d| {
                 (
                     result.input_path.clone(),
@@ -1809,6 +1937,18 @@ fn format_render_diagnostics_text(
                 )
             })
         });
+        // A dry run's Pass-1 warnings (no outputs exist) take the same
+        // path: one report per shared location, an "Affected files:" tail.
+        let pass1_entries = summary.pass1_diagnostics.iter().flat_map(|file| {
+            file.diagnostics.iter().map(|d| {
+                (
+                    file.input.clone(),
+                    d.clone(),
+                    Some(file.source_context.clone()),
+                )
+            })
+        });
+        let entries = output_entries.chain(pass1_entries);
         // Q-5-37 (unreferenced brand file) is emitted once per page but
         // is one project-wide problem with no source span, so the
         // location coalescer would print it once per page.
@@ -1880,60 +2020,108 @@ pub(crate) fn resolve_format(format_str: &str) -> Result<Format> {
     Format::from_format_string(format_str).map_err(|e| anyhow::anyhow!("{}", e))
 }
 
-/// Read a single `.qmd`/`.md` input's content for front-matter format
-/// detection. Returns `None` for project renders (multiple inputs or a
-/// directory) — per-file format inside a project is a later phase.
-/// Best-effort: any read failure yields `None`.
-fn read_single_input_content(inputs: &[String]) -> Option<String> {
-    if inputs.len() != 1 {
-        return None;
-    }
-    let path = std::path::Path::new(&inputs[0]);
-    // `.md` inputs read front matter exactly like `.qmd`
-    // (bd-6d2wj4zp S3/S4) — without this, a `.md` declaring a
-    // non-native format slips past the early "not yet supported"
-    // refusal below and renders HTML into a mismatched output file.
-    if !matches!(
-        path.extension().and_then(|e| e.to_str()),
-        Some("qmd" | "md")
-    ) || !path.is_file()
-    {
-        return None;
-    }
-    std::fs::read_to_string(path).ok()
+/// What the format resolver decided for one render (F5a-D1).
+struct ResolvedRender {
+    /// The dispatch format: the project's for a whole-book render, otherwise
+    /// the one named document's, or the project's when no single document is
+    /// named.
+    format: Format,
+    project_format: Format,
+    project_format_key: String,
+    is_book: bool,
 }
 
-/// When `--to` is absent, detect the target format from a single input's
-/// front-matter `format:` key. Best-effort: any parse failure yields
-/// `None` (caller falls back to `"html"`).
-///
-/// Shared with the project pipeline's per-document format resolution so
-/// the single-file and project paths agree on how `format:` is read.
-pub(crate) fn detect_single_input_format(inputs: &[String]) -> Option<String> {
-    let content = read_single_input_content(inputs)?;
-    quarto_core::format::format_key_from_frontmatter(&content)
-}
-
-/// P7-foundation Task 1/3 (design doc §14): when a single input's
-/// front-matter `format:` declares more than one key but only `used_key`
-/// is actually rendered, emit the `Q-18-*` warning naming which was used
-/// and which were skipped. A no-op when `--to` was given explicitly (the
-/// user made the choice on the command line, not via a declaration this
-/// render silently reduced), for project renders, or when the input has
-/// no front matter.
-fn multi_format_warning_diagnostics(
-    inputs: &[String],
-    cli_to: Option<&str>,
-    used_key: &str,
-) -> Vec<quarto_error_reporting::DiagnosticMessage> {
-    if cli_to.is_some() {
-        return Vec::new();
-    }
-    let Some(content) = read_single_input_content(inputs) else {
-        return Vec::new();
+/// Decide the render's formats once the project is final (FR1-FR4, FR11,
+/// FR18): the requested scope, the project's format, and each named file's
+/// format. Refuses a format no render path supports (for every file that will
+/// be named, before any render starts) and warns, once per distinct list,
+/// when a layer declares several formats and none was requested (Q-20-8).
+/// `runtime` must be the render's own (overlaid) runtime.
+fn resolve_render_formats(
+    project: &ProjectContext,
+    mode: &RenderMode,
+    args: &RenderArgs,
+    runtime: &dyn SystemRuntime,
+    single_input: Option<&Path>,
+) -> std::result::Result<ResolvedRender, RenderAbort> {
+    use quarto_core::format_resolution::{
+        FormatResolution, resolve_document_format, resolve_project_format, resolve_render_scope,
     };
-    let all_keys = quarto_core::format::format_keys_from_frontmatter(&content);
-    quarto_core::format::multi_format_diagnostics(&all_keys, used_key)
+
+    let request = resolve_render_scope(project, mode, runtime);
+    let to = args.to.as_deref();
+    let project_resolution = resolve_project_format(project, &request, to, runtime);
+    let is_book = project.project_kind() == ProjectKind::Book;
+    let whole_book = is_book && request.value == quarto_core::BookScope::Book;
+
+    let named: Vec<PathBuf> = match mode {
+        RenderMode::ActivePage(page) => vec![page.clone()],
+        RenderMode::Subset(set) => {
+            let mut files: Vec<PathBuf> = set.iter().cloned().collect();
+            files.sort();
+            files
+        }
+        RenderMode::Full => Vec::new(),
+    };
+    let documents: Vec<FormatResolution> = if whole_book {
+        Vec::new()
+    } else {
+        named
+            .iter()
+            .map(|path| resolve_document_format(project, path, None, &request, to, runtime))
+            .collect()
+    };
+    let dispatch = match documents.as_slice() {
+        [only] => only.clone(),
+        _ => project_resolution.clone(),
+    };
+
+    // The refusal gate: every format a render will use, all judged before any
+    // render starts.
+    let mut judged: Vec<&FormatResolution> = vec![&dispatch];
+    judged.extend(documents.iter());
+    for resolution in judged {
+        let format = resolve_format(&resolution.key).map_err(RenderAbort::Other)?;
+        // Native formats (HTML, revealjs) render in-process. Every
+        // pandoc-hybrid format (`FormatIdentifier::is_pandoc_hybrid`) routes
+        // through Pandoc via `render_qmd_to_pandoc`. Only non-hybrid,
+        // non-native formats (Pdf for now — the latex/beamer epic owns it —
+        // and future enum additions that have not yet gained a
+        // `pandoc_writer_name_for` arm) are refused here.
+        if !format.identifier.is_native() && !format.identifier.is_pandoc_hybrid() {
+            return Err(RenderAbort::Other(anyhow::anyhow!(
+                "Format '{}' is not yet supported.",
+                format.identifier
+            )));
+        }
+    }
+
+    // Q-20-8: a layer declared several formats and this render picked one.
+    let mut warned: Vec<(&[String], &str)> = Vec::new();
+    for resolution in std::iter::once(&dispatch).chain(documents.iter()) {
+        if resolution.requested {
+            continue;
+        }
+        let entry = (resolution.all_keys.as_slice(), resolution.key.as_str());
+        if warned.contains(&entry) {
+            continue;
+        }
+        warned.push(entry);
+        for diagnostic in
+            quarto_core::format::multi_format_diagnostics(&resolution.all_keys, &resolution.key)
+        {
+            emit_cli_diagnostic(&diagnostic, args, &SourceContext::new(), single_input);
+        }
+    }
+
+    let format = resolve_format(&dispatch.key).map_err(RenderAbort::Other)?;
+    let project_format = resolve_format(&project_resolution.key).map_err(RenderAbort::Other)?;
+    Ok(ResolvedRender {
+        format,
+        project_format,
+        project_format_key: project_resolution.key,
+        is_book,
+    })
 }
 
 // ====================================================================
@@ -2028,7 +2216,7 @@ fn json_source_file(
 /// A path as `--json-errors` spells it: absolute, without resolving
 /// symlinks (`std::path::absolute` keeps the plain form on Windows,
 /// unlike `canonicalize`'s `\\?\` prefix).
-fn wire_path(path: &Path) -> String {
+pub(crate) fn wire_path(path: &Path) -> String {
     std::path::absolute(path)
         .unwrap_or_else(|_| path.to_path_buf())
         .display()
@@ -2082,7 +2270,9 @@ fn emit_cli_diagnostic(
         {
             emit_json_line(&json);
         }
-    } else if let Some(text) = render_diagnostic_guarded(code, || diagnostic.to_text(None)) {
+    } else if let Some(text) = render_diagnostic_guarded(code, || {
+        diagnostic.to_text_with_options(None, &stderr_text_options())
+    }) {
         eprintln!("{}", text);
     }
 }
@@ -2168,6 +2358,19 @@ fn print_render_diagnostics_json(
             render_diagnostic_guarded(code, || diagnostic_json(diagnostic, &project_ctx, None))
         {
             emit_json_line(&json);
+        }
+    }
+
+    // A dry run's Pass-1 warnings on files that parsed: the same
+    // JsonDiagnostic records a real render emits for them from Pass 2.
+    for file in &summary.pass1_diagnostics {
+        for d in &file.diagnostics {
+            let code = d.code.as_deref();
+            if let Some(json) = render_diagnostic_guarded(code, || {
+                diagnostic_json(d, &file.source_context, Some(&file.input))
+            }) {
+                emit_json_line(&json);
+            }
         }
     }
 
@@ -3180,6 +3383,29 @@ mod tests {
         );
     }
 
+    #[test]
+    fn classify_subset_covering_all_files_of_a_book_stays_a_subset() {
+        // A Book project is the exception to the collapse: whether naming
+        // every file is the whole-book render depends on the files' formats
+        // and on which are chapters, which the orchestrator decides.
+        let temp = TempDir::new().unwrap();
+        let dir = canonical(temp.path());
+        write_file(
+            &dir.join("_quarto.yml"),
+            "project:\n  type: book\nbook:\n  title: B\n  chapters:\n    - a.qmd\n    - b.qmd\n",
+        );
+        for f in ["a.qmd", "b.qmd"] {
+            write_file(&dir.join(f), "# H\n");
+        }
+        let runtime = NativeRuntime::new();
+        let target =
+            classify_inputs(&["a.qmd".into(), "b.qmd".into()], &dir, &runtime, None).unwrap();
+        assert!(
+            matches!(&target, RenderTarget::Subset { targets, .. } if targets.len() == 2),
+            "{target:?}"
+        );
+    }
+
     // === run_clean_cache tests =============================================
 
     /// Helper: write a fake profile-cache file under
@@ -3391,6 +3617,8 @@ mod tests {
             pass2_failures: Vec::new(),
             project_diagnostics,
             stopped_early: false,
+            pass1_diagnostics: Vec::new(),
+            dry_run: None,
         }
     }
 
@@ -3445,6 +3673,12 @@ mod tests {
         fn diagnostics_mut(&mut self) -> &mut [DiagnosticMessage] {
             &mut self.diagnostics
         }
+
+        fn diagnostic_scope(
+            &mut self,
+        ) -> Option<quarto_core::project::orchestrator::OutputDiagnosticScope<'_>> {
+            None
+        }
     }
 
     fn summary_with_output(
@@ -3456,6 +3690,8 @@ mod tests {
             pass2_failures: Vec::new(),
             project_diagnostics: Vec::new(),
             stopped_early: false,
+            pass1_diagnostics: Vec::new(),
+            dry_run: None,
         }
     }
 
@@ -3507,7 +3743,7 @@ mod render_once_tests {
         let dir = quarto_system_runtime::canonicalize(temp.path()).unwrap();
         write(
             &dir.join("_quarto.yml"),
-            "project:\n  type: website\nwebsite:\n  title: Base\n",
+            "quarto-required: \"^2\"\nproject:\n  type: website\nwebsite:\n  title: Base\n",
         );
         write(&dir.join("index.qmd"), "---\ntitle: Home\n---\n\nHello.\n");
         write(&dir.join("about.qmd"), "---\ntitle: About\n---\n\nAbout.\n");
@@ -3551,6 +3787,154 @@ mod render_once_tests {
         assert!(dir.join("_site/index.html").exists());
     }
 
+    /// GH #1133: `--output-dir` overrides the project's `output-dir`
+    /// for the page *and* its support files, and the report names it.
+    #[test]
+    fn output_dir_flag_overrides_project_output_dir() {
+        let temp = TempDir::new().unwrap();
+        let dir = quarto_system_runtime::canonicalize(temp.path()).unwrap();
+        write(
+            &dir.join("_quarto.yml"),
+            "project:\n  type: default\n  output-dir: _site\n",
+        );
+        let doc = dir.join("index.qmd");
+        write(&doc, "---\ntitle: Hello\n---\n\nHello.\n");
+        let out = dir.join("out");
+        let args = RenderArgs {
+            output_dir: Some(out.to_string_lossy().into_owned()),
+            ..args_for(&doc)
+        };
+        let report = render_once(&args, &mut quiet_presenter()).expect("render ok");
+
+        assert!(
+            !report.exit_nonzero,
+            "render failed: {}",
+            report.diagnostics_text(StreamStyle::PLAIN)
+        );
+        assert_eq!(report.output_dir, out);
+        assert_eq!(
+            report.outputs(),
+            vec![(doc.clone(), out.join("index.html"))]
+        );
+        assert!(out.join("index.html").exists());
+        assert!(out.join("index_files").is_dir());
+        assert!(!dir.join("_site").exists(), "_site must stay untouched");
+    }
+
+    /// A project with `output-dir: _site` whose pages write support files
+    /// that do *not* go through the page's resource resolver: config-declared
+    /// logos (dashboard, revealjs), listing item images, `project.resources`,
+    /// and a page in a subdirectory. Each of them read `project.output_dir`
+    /// directly, so before GH #1438 they ignored `--output-dir`.
+    fn output_dir_flag_project(temp: &TempDir) -> PathBuf {
+        let dir = quarto_system_runtime::canonicalize(temp.path()).unwrap();
+        let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1\" height=\"1\"/>\n";
+        write(
+            &dir.join("_quarto.yml"),
+            "quarto-required: \"^2\"\nproject:\n  output-dir: _site\n  resources:\n    - data.csv\n",
+        );
+        write(&dir.join("logo.svg"), svg);
+        write(&dir.join("img.svg"), svg);
+        write(&dir.join("data.csv"), "a,b\n1,2\n");
+        write(
+            &dir.join("dashboard.qmd"),
+            "---\ntitle: Dash\nformat:\n  dashboard:\n    logo: logo.svg\n    logo-alt: Logo\n---\n\nHello.\n",
+        );
+        write(
+            &dir.join("slides.qmd"),
+            "---\ntitle: Slides\nformat:\n  revealjs:\n    logo: logo.svg\n---\n\n## One\n\nHi.\n",
+        );
+        write(
+            &dir.join("posts/p1.qmd"),
+            "---\ntitle: Post\nimage: ../img.svg\n---\n\nPost.\n",
+        );
+        write(
+            &dir.join("listing.qmd"),
+            "---\ntitle: Listing\nlisting:\n  contents: posts\n---\n",
+        );
+        write(
+            &dir.join("docs/nested.qmd"),
+            "---\ntitle: Nested\n---\n\n![](../img.svg)\n",
+        );
+        dir
+    }
+
+    fn render_with_output_dir(input: &Path, out: &Path) -> RenderReport {
+        let args = RenderArgs {
+            output_dir: Some(out.to_string_lossy().into_owned()),
+            ..args_for(input)
+        };
+        let report = render_once(&args, &mut quiet_presenter()).expect("render ok");
+        assert!(
+            !report.exit_nonzero,
+            "render failed: {}",
+            report.diagnostics_text(StreamStyle::PLAIN)
+        );
+        report
+    }
+
+    /// GH #1438: the issue's repro — a dashboard `logo` follows
+    /// `--output-dir` instead of targeting the project `output-dir`.
+    #[test]
+    fn output_dir_flag_carries_dashboard_logo() {
+        let temp = TempDir::new().unwrap();
+        let dir = output_dir_flag_project(&temp);
+        let out = dir.join("out");
+        let report = render_with_output_dir(&dir.join("dashboard.qmd"), &out);
+
+        assert_eq!(report.output_dir, out);
+        assert!(out.join("dashboard.html").exists());
+        assert!(out.join("logo.svg").exists());
+        assert!(!dir.join("_site").exists(), "_site must stay untouched");
+    }
+
+    /// GH #1438: a page in a subdirectory keeps that subdirectory under
+    /// `--output-dir`, as it does under the project `output-dir`.
+    #[test]
+    fn output_dir_flag_keeps_page_subdirectory() {
+        let temp = TempDir::new().unwrap();
+        let dir = output_dir_flag_project(&temp);
+        let out = dir.join("out");
+        let doc = dir.join("docs/nested.qmd");
+        let report = render_with_output_dir(&doc, &out);
+
+        assert_eq!(
+            report.outputs(),
+            vec![(doc.clone(), out.join("docs").join("nested.html"))]
+        );
+        assert!(out.join("img.svg").exists());
+        assert!(!dir.join("_site").exists(), "_site must stay untouched");
+    }
+
+    /// GH #1438: a full project render with `--output-dir` writes the
+    /// same tree it would write under the project `output-dir`, every
+    /// support file included, and never touches `_site`.
+    #[test]
+    fn output_dir_flag_project_render_mirrors_project_output_dir() {
+        let temp = TempDir::new().unwrap();
+        let dir = output_dir_flag_project(&temp);
+        let out = dir.join("out");
+        let report = render_with_output_dir(&dir, &out);
+
+        assert_eq!(report.output_dir, out);
+        let mut pairs = report.outputs();
+        pairs.sort();
+        assert_eq!(
+            pairs,
+            vec![
+                (dir.join("dashboard.qmd"), out.join("dashboard.html")),
+                (dir.join("docs/nested.qmd"), out.join("docs/nested.html")),
+                (dir.join("listing.qmd"), out.join("listing.html")),
+                (dir.join("posts/p1.qmd"), out.join("posts/p1.html")),
+                (dir.join("slides.qmd"), out.join("slides.html")),
+            ]
+        );
+        for support in ["logo.svg", "img.svg", "data.csv"] {
+            assert!(out.join(support).exists(), "missing out/{support}");
+        }
+        assert!(!dir.join("_site").exists(), "_site must stay untouched");
+    }
+
     #[test]
     fn single_document_outside_a_project_renders_beside_the_source() {
         let temp = TempDir::new().unwrap();
@@ -3563,6 +3947,29 @@ mod render_once_tests {
         assert_eq!(report.output_dir, dir);
         assert_eq!(report.outputs(), vec![(doc.clone(), dir.join("doc.html"))]);
         assert!(!report.exit_nonzero);
+    }
+
+    /// `--output-dir` outside any project: the page and its support
+    /// files land directly in the flag's directory (GH #1438 moved the
+    /// flag from the render options to discovery; this is unchanged).
+    #[test]
+    fn single_document_outside_a_project_honours_output_dir_flag() {
+        let temp = TempDir::new().unwrap();
+        let dir = quarto_system_runtime::canonicalize(temp.path()).unwrap();
+        let doc = dir.join("sub/doc.qmd");
+        write(&doc, "---\ntitle: Doc\n---\n\n![](img.svg)\n");
+        write(
+            &dir.join("sub/img.svg"),
+            "<svg xmlns=\"http://www.w3.org/2000/svg\"/>\n",
+        );
+        let out = dir.join("out");
+        let report = render_with_output_dir(&doc, &out);
+
+        assert!(matches!(report.target, RenderTarget::SingleDoc(_)));
+        assert_eq!(report.output_dir, out);
+        assert_eq!(report.outputs(), vec![(doc.clone(), out.join("doc.html"))]);
+        assert!(out.join("img.svg").exists());
+        assert!(out.join("doc_files").is_dir());
     }
 
     /// The whole point: a page that fails must come back as data, not
@@ -3587,7 +3994,7 @@ mod render_once_tests {
             "good pages still render"
         );
 
-        let text = report.diagnostics_text(false);
+        let text = report.diagnostics_text(StreamStyle::PLAIN);
         // Q-1-1 "YAML Syntax Error" (was the generic Q-0-99 until bd-x30aq7ae).
         assert!(
             text.contains("Q-1-1"),
@@ -3602,7 +4009,12 @@ mod render_once_tests {
             "color=false must yield no ANSI escapes: {text:?}"
         );
         assert!(
-            report.diagnostics_text(true).contains("\x1b["),
+            report
+                .diagnostics_text(StreamStyle {
+                    color: true,
+                    hyperlinks: true
+                })
+                .contains("\x1b["),
             "color=true keeps the terminal colors"
         );
     }

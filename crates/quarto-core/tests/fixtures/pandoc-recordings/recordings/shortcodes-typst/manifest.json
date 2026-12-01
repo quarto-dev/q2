@@ -6,13 +6,13 @@
   },
   {
     "path": "capture/shortcodes.typ",
-    "size": 12642,
-    "sha256": "2fca5f666092605ca44454ad70b387cff8d8a8e7f640070d773b3c6bc0219e66"
+    "size": 15131,
+    "sha256": "31f21d58c09fffd0d27be72288817875f9710d20a662278a2402573ed61e341b"
   },
   {
     "path": "env.json",
-    "size": 17572,
-    "sha256": "c4dd76f287ad0315ab636059266914e68528bc3c1c2a0caf660a784aa092b0c7"
+    "size": 18076,
+    "sha256": "8fb896ff346af207430507edff992256586cb3b0dad53605f27c0b2624681b50"
   },
   {
     "path": "fs/__q2_doc__/shortcodes.qmd",
@@ -26,8 +26,8 @@
   },
   {
     "path": "fs/__q2_tmp__/pandoc-input.json",
-    "size": 23219,
-    "sha256": "0a500b4cfec0b3fa1252eefa3ada8bc877bb8c10cfe75d6a78bc571da9549376"
+    "size": 24431,
+    "sha256": "fa61ee36bab46a3af842984a6206377db12f7dfcbd6fb84c5ae9ef4c6f0818f5"
   },
   {
     "path": "fs/__q2_tmp__/pandoc-typst-template/biblio.typ",
@@ -36,8 +36,13 @@
   },
   {
     "path": "fs/__q2_tmp__/pandoc-typst-template/definitions.typ",
-    "size": 7955,
-    "sha256": "f40242011aa8c0822c7a8b94f6c133441100cb139a6cd0efb0029c8994021936"
+    "size": 8135,
+    "sha256": "a02be9f80ea852746bea37a1ace9376441832321c033c34f321d91639488f9f0"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-typst-template/editorial-marks.typ",
+    "size": 2082,
+    "sha256": "f398f8b04b266caca8a60ce10a73b2af95cd1b82ed1513b461e7899b0b940239"
   },
   {
     "path": "fs/__q2_tmp__/pandoc-typst-template/notes.typ",
@@ -61,22 +66,22 @@
   },
   {
     "path": "fs/__q2_tmp__/pandoc-typst-template/typst-show.typ",
-    "size": 2211,
-    "sha256": "a57cd3c066ecdecae5f568719a9f727949a201d1ad132cba6a3116c62853a142"
+    "size": 2493,
+    "sha256": "2f804e5e65aae0b8d761d0d1fcdb38dbfcbad5d387085c61e7b7d36fdfc0f13d"
   },
   {
     "path": "fs/__q2_tmp__/pandoc-typst-template/typst-template.typ",
-    "size": 3578,
-    "sha256": "1b1de16b5b676e2a8d15169cb3bf365d8e9ae16d5d2fd93034b5cc62e21c8f81"
+    "size": 3918,
+    "sha256": "6aaab91e15a7c9d47ce8f3dfb5ffe564dfd2f9e40a9abd23369c5cde214e214f"
   },
   {
     "path": "meta.json",
     "size": 185,
-    "sha256": "379effaeb2d6363fe4202652ecc39f719ccdd546287e92c182afafe087f6adf0"
+    "sha256": "720b9c297f7fb7e40d95b78da5d0012cf488d31b865445f0cf4a07db4b91cc9f"
   },
   {
     "path": "reference/shortcodes.typ",
-    "size": 12642,
-    "sha256": "2fca5f666092605ca44454ad70b387cff8d8a8e7f640070d773b3c6bc0219e66"
+    "size": 15131,
+    "sha256": "31f21d58c09fffd0d27be72288817875f9710d20a662278a2402573ed61e341b"
   }
 ]

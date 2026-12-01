@@ -5,7 +5,9 @@ format:
     keep-typ: true
 brand:
   logo:
-    medium: https://quarto.org/quarto.png
+    # Served by the smoke-all loopback proxy from tests/smoke-all-remote/
+    # (see tests/integration/smoke_all_remote.rs); no network needed.
+    medium: http://quarto.quarto-test.invalid/quarto.png
 _quarto:
   tests:
     typst:

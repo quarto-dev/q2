@@ -24,26 +24,40 @@ use crate::captures::{captures_from_tree, flatten_spans};
 use crate::encoding::{self, HighlightSpan};
 use crate::error::HighlightError;
 
-/// A single registered language: the `HighlightConfiguration` and the
-/// list of capture names the configuration was configured with (we use
-/// the identity mapping — see [`LanguageEntry::build`]).
-pub(crate) struct LanguageEntry {
-    build_config: fn() -> Result<(HighlightConfiguration, Vec<String>), HighlightError>,
-    cached: OnceCell<(HighlightConfiguration, Vec<String>)>,
+/// A single registered language: either one grammar
+/// ([`LanguageEntry::Grammar`]) or a composite ([`LanguageEntry::Composite`])
+/// that stitches several grammars together in code, as qmd does for its
+/// front matter and code cells.
+pub(crate) enum LanguageEntry {
+    Grammar {
+        build_config: fn() -> Result<(HighlightConfiguration, Vec<String>), HighlightError>,
+        cached: OnceCell<(HighlightConfiguration, Vec<String>)>,
+    },
+    /// Produces flat (already non-overlapping) spans for a source string.
+    Composite(fn(&str) -> Result<Vec<HighlightSpan>, HighlightError>),
 }
 
 impl LanguageEntry {
-    const fn new(
+    const fn grammar(
         build_config: fn() -> Result<(HighlightConfiguration, Vec<String>), HighlightError>,
     ) -> Self {
-        LanguageEntry {
+        LanguageEntry::Grammar {
             build_config,
             cached: OnceCell::new(),
         }
     }
 
-    fn config(&self) -> Result<&(HighlightConfiguration, Vec<String>), HighlightError> {
-        self.cached.get_or_try_init(self.build_config)
+    fn captures(&self, source: &str) -> Result<Vec<HighlightSpan>, HighlightError> {
+        match self {
+            LanguageEntry::Grammar {
+                build_config,
+                cached,
+            } => {
+                let (config, _names) = cached.get_or_try_init(*build_config)?;
+                extract_builtin_captures(config, source)
+            }
+            LanguageEntry::Composite(extract) => extract(source),
+        }
     }
 }
 
@@ -77,14 +91,24 @@ impl Registry {
         }
 
         for (key, builder) in BUILTIN_BUILDERS {
-            entries.insert(key, LanguageEntry::new(*builder));
+            entries.insert(key, LanguageEntry::grammar(*builder));
+        }
+        for (key, extract) in BUILTIN_COMPOSITES {
+            entries.insert(key, LanguageEntry::Composite(*extract));
         }
 
         Registry { aliases, entries }
     }
 
+    /// Resolve a class to its entry, case-insensitively (GH #1080): Pandoc
+    /// matches language names that way, so ```` ```R ```` highlights as `r`.
+    /// Every built-in key and alias is lowercase, so we try the class as
+    /// written (no allocation in the common case) and then lowercased.
     pub(crate) fn resolve(&self, class: &str) -> Option<&LanguageEntry> {
-        let canonical = self.aliases.get(class)?;
+        let canonical = match self.aliases.get(class) {
+            Some(c) => c,
+            None => self.aliases.get(class.to_ascii_lowercase().as_str())?,
+        };
         self.entries.get(canonical)
     }
 
@@ -115,8 +139,7 @@ impl Registry {
         let Some(entry) = self.resolve(class) else {
             return Ok(None);
         };
-        let (config, _names) = entry.config()?;
-        Ok(Some(extract_builtin_captures(config, source)?))
+        Ok(Some(entry.captures(source)?))
     }
 }
 
@@ -152,19 +175,38 @@ fn extract_builtin_captures(
 static BUILTIN_ALIASES: &[(&str, &[&str])] = &[
     ("bash", &["sh"]),
     ("css", &[]),
+    // Class names match case-insensitively, so `Dockerfile` resolves here.
+    ("dockerfile", &[]),
     ("html", &[]),
+    ("ini", &[]),
     ("javascript", &["js", "jsx"]),
     ("json", &[]),
     ("julia", &["jl"]),
+    ("lmd", &[]),
     ("lua", &[]),
+    // `ps1` follows Pandoc, which resolves it through PowerShell's `*.ps1` glob.
+    ("powershell", &["ps1"]),
     ("python", &["py"]),
+    // Quarto markdown (GH #1081). tree-sitter-qmd parses a superset of
+    // Pandoc markdown, so plain `markdown` / `md` blocks use it too.
+    ("qmd", &["markdown", "md"]),
     ("r", &[]),
     ("rust", &["rs"]),
     ("sql", &[]),
+    // `conf` follows Pandoc, which resolves it through TOML's `*.conf` glob.
+    ("toml", &["conf"]),
     ("tsx", &[]),
     ("typescript", &["ts"]),
+    ("xml", &[]),
     ("yaml", &["yml"]),
 ];
+
+/// Composite languages: `(canonical_key, extractor)`. These stitch several
+/// grammars together in code instead of through an injection query, so they
+/// are not in [`BUILTIN_BUILDERS`] (see
+/// `builtin_configs_have_no_injection_or_locals`).
+static BUILTIN_COMPOSITES: &[(&str, fn(&str) -> Result<Vec<HighlightSpan>, HighlightError>)] =
+    &[("qmd", crate::qmd::render_spans)];
 
 /// List of `(canonical_key, builder)` pairs. Populated by each per-
 /// language module under `src/langs/`.
@@ -174,17 +216,23 @@ static BUILTIN_BUILDERS: &[(
 )] = &[
     ("bash", crate::langs::bash::build),
     ("css", crate::langs::css::build),
+    ("dockerfile", crate::langs::dockerfile::build),
     ("html", crate::langs::html::build),
+    ("ini", crate::langs::ini::build),
     ("javascript", crate::langs::javascript::build),
     ("json", crate::langs::json::build),
     ("julia", crate::langs::julia::build),
+    ("lmd", crate::langs::lmd::build),
     ("lua", crate::langs::lua::build),
+    ("powershell", crate::langs::powershell::build),
     ("python", crate::langs::python::build),
     ("r", crate::langs::r::build),
     ("rust", crate::langs::rust::build),
     ("sql", crate::langs::sql::build),
+    ("toml", crate::langs::toml::build),
     ("tsx", crate::langs::tsx::build),
     ("typescript", crate::langs::typescript::build),
+    ("xml", crate::langs::xml::build),
     ("yaml", crate::langs::yaml::build),
 ];
 
@@ -209,6 +257,56 @@ mod tests {
         for s in &spans {
             assert!(s.end > s.start && s.end <= source.len());
             assert!(source.get(s.start..s.end).is_some());
+        }
+    }
+
+    /// lmd (bd-76ogq4ew): Lua's captures, plus the fragment's delimiters
+    /// and content, so an echoed cell shows where the markdown is.
+    #[test]
+    fn highlight_captures_for_lmd() {
+        let source = "local x = {=: **hi** :=}\nreturn x";
+        let spans = highlight_captures("lmd", source)
+            .expect("lmd highlight succeeds")
+            .expect("lmd is registered");
+        assert!(
+            spans.iter().any(|s| s.capture == "keyword.return"),
+            "expected `return` to be captured, got {spans:?}"
+        );
+        let open = source.find("{=:").unwrap();
+        assert!(
+            spans.iter().any(|s| s.start == open
+                && s.end == open + 3
+                && s.capture == "punctuation.special"),
+            "expected the opener to be punctuation, got {spans:?}"
+        );
+        let content = source.find(" **hi** ").unwrap();
+        assert!(
+            spans
+                .iter()
+                .any(|s| s.start == content && s.capture == "string.special"),
+            "expected the fragment content to be captured, got {spans:?}"
+        );
+        for s in &spans {
+            assert!(s.end > s.start && s.end <= source.len());
+        }
+    }
+
+    /// qmd and its aliases (GH #1081) resolve to the composite.
+    #[test]
+    fn highlight_captures_for_qmd_aliases() {
+        let source = "## Hi\n\n```{r}\nx <- 1\n```\n";
+        for class in ["qmd", "markdown", "md"] {
+            let spans = highlight_captures(class, source)
+                .expect("qmd highlight succeeds")
+                .unwrap_or_else(|| panic!("`{class}` is registered"));
+            assert!(
+                spans.iter().any(|s| s.capture == "markup.heading"),
+                "`{class}`: expected a heading, got {spans:?}"
+            );
+            assert!(
+                spans.iter().any(|s| s.capture == "operator"),
+                "`{class}`: expected the R cell's `<-`, got {spans:?}"
+            );
         }
     }
 
@@ -270,6 +368,8 @@ mod tests {
         // concatenates injection + locals + highlights into the one
         // `config.query`, so a non-empty injection/locals query would surface
         // its sentinel capture names here. Fail loudly if one ever does.
+        // A language that embeds others (qmd) does it in code instead, as a
+        // BUILTIN_COMPOSITES entry, so it needs no injection query.
         const SENTINELS: &[&str] = &[
             "injection.content",
             "injection.language",

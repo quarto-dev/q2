@@ -45,6 +45,14 @@ const CORPUS_ROOTS: &[&str] = &[
     "crates/pampa/tests/smoke",
     "crates/pampa/tests/writers",
     "crates/pampa/tests/claude-examples",
+    // Added for GH #964 / bd-87t8pnx6: this root holds the only
+    // attr-bearing editorial-mark fixtures in the tree, which the auditor
+    // flagged (attr key/value outside the mark's span) long before anyone
+    // noticed the incremental writer dropping those attrs. Only the
+    // `qmd-json-qmd/` subdirectory is a live fixture set (see the glob in
+    // `test.rs`); the loose files above it use unsupported syntax (triple
+    // star emphasis, indented code blocks) and are consumed by nothing.
+    "crates/pampa/tests/roundtrip_tests/qmd-json-qmd",
 ];
 
 /// Documents in the corpus that do not parse. Asserted as an exact set rather
@@ -65,14 +73,7 @@ const EXPECTED_UNPARSEABLE: &[&str] = &[
 /// still fails.
 ///
 /// `(repo-relative path suffix, finding kind, why)`
-const KNOWN: &[(&str, TilingFindingKind, &str)] = &[(
-    "pandoc-match-corpus/markdown/034.qmd",
-    TilingFindingKind::AttrAlignmentSkipped,
-    "Autolink `<https://example.com>` carries a synthesized class in Attr.1 \
-     with no matching AttrSourceInfo.classes entry, so the alignment guard \
-     skips attr auditing for that node. Census finding, not a range defect \
-     (bd-3aolj / bd-1e6a5).",
-)];
+const KNOWN: &[(&str, TilingFindingKind, &str)] = &[];
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))

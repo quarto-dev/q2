@@ -22,7 +22,6 @@ use quarto_pandoc_types::{AttrSourceInfo, Inlines};
 use quarto_source_map::{By, SourceInfo};
 use quarto_system_runtime::SystemRuntime;
 
-use crate::dates::ParsedDate;
 use crate::project::book::render_item::{BookRenderItem, BookRenderItemKind};
 use crate::project::index::ProjectIndex;
 
@@ -141,15 +140,15 @@ pub fn chapter_label_prefix(item: &BookRenderItem) -> Option<String> {
 /// verbatim (design doc §4).
 pub fn decorated_chapter_text(prefix: &str, title: &str) -> ConfigValue {
     let span = |class: &str, text: &str| {
-        Inline::Span(Span {
-            attr: (String::new(), vec![class.to_string()], LinkedHashMap::new()),
+        Inline::Span(Box::new(Span {
+            attr: (String::new(), vec![class.to_string()], LinkedHashMap::new()).into(),
             content: vec![Inline::Str(Str {
                 text: text.to_string(),
                 source_info: gen_si(),
             })],
             source_info: gen_si(),
             attr_source: AttrSourceInfo::empty(),
-        })
+        }))
     };
     let inlines: Inlines = vec![
         span("chapter-number", prefix),
@@ -172,10 +171,10 @@ pub fn decorated_chapter_text(prefix: &str, title: &str) -> ConfigValue {
 /// `ProjectType.navItemText` — Q2 bakes it here instead, since chapter
 /// numbers are fully known at config-translation time (design doc §4).
 ///
-/// A chapter whose title can't be determined here (no explicit `text:`
-/// and no profile title) stays a bare-href entry: the sidebar's own
-/// enrichment fills in the plain title at generate time — undecorated,
-/// a documented fallback.
+/// The title is the explicit `text:`, else the profile title, else the
+/// chapter's first heading (Q1's `inputTargetIndex` order). A chapter
+/// with none of these stays a bare-href entry, and the sidebar's own
+/// enrichment labels it at generate time.
 fn chapter_to_sidebar_item(
     entry: &ConfigValue,
     render_items: &[BookRenderItem],
@@ -186,9 +185,26 @@ fn chapter_to_sidebar_item(
         let title = part
             .as_plain_text()
             .unwrap_or_else(|| "Untitled part".to_string());
+        // `part: file.qmd`: the render item for that file holds the part
+        // page's title, and the section links to the page (bd-d8hb5zh1).
+        let part_page = match entry.get("href") {
+            Some(_) => None,
+            None => render_items.iter().find(|i| {
+                i.kind == BookRenderItemKind::Part
+                    && i.file
+                        .as_ref()
+                        .is_some_and(|f| f.as_path() == Path::new(&title))
+            }),
+        };
+        let title = part_page.and_then(|i| i.text.clone()).unwrap_or(title);
         let mut item = vec![("section", ConfigValue::new_string(title, gen_si()))];
         if let Some(href) = entry.get("href") {
             item.push(("href", href.clone()));
+        } else if let Some(file) = part_page.and_then(|i| i.file.as_ref()) {
+            item.push((
+                "href",
+                ConfigValue::new_string(quarto_util::to_forward_slashes(file), gen_si()),
+            ));
         }
         if let Some(chapters) = entry.get("chapters").and_then(|c| c.as_array()) {
             item.push((
@@ -219,27 +235,39 @@ fn chapter_to_sidebar_item(
     }
 
     let explicit_text = entry.get("text").and_then(|t| t.as_plain_text());
-    let label_prefix = render_items
-        .iter()
-        .find(|i| {
-            i.file
-                .as_ref()
-                .is_some_and(|f| f.as_path() == Path::new(&href))
-        })
-        .and_then(chapter_label_prefix);
-    let title = explicit_text.clone().or_else(|| {
+    let render_item = render_items.iter().find(|i| {
+        i.file
+            .as_ref()
+            .is_some_and(|f| f.as_path() == Path::new(&href))
+    });
+    let label_prefix = render_item.and_then(chapter_label_prefix);
+    let profile_title = || {
         index.and_then(|idx| {
             idx.lookup_by_source(Path::new(&href))
                 .and_then(|p| p.title_text())
         })
-    });
+    };
+    // Q1's `inputTargetIndex`: metadata `title`, else the first heading.
+    // Unlike a profile title, the sidebar's enrichment can't recover a
+    // heading title, so one found here is always written out.
+    let (title, write_plain_title) = match explicit_text.clone() {
+        Some(text) => (Some(text), true),
+        None => match profile_title() {
+            Some(title) => (Some(title), false),
+            None => {
+                let heading = render_item.and_then(|i| i.heading_title.clone());
+                let found = heading.is_some();
+                (heading, found)
+            }
+        },
+    };
 
     match (label_prefix, title) {
         (Some(prefix), Some(title)) => new_map(vec![
             ("href", ConfigValue::new_string(href, gen_si())),
             ("text", decorated_chapter_text(&prefix, &title)),
         ]),
-        (None, Some(title)) if explicit_text.is_some() => new_map(vec![
+        (None, Some(title)) if write_plain_title => new_map(vec![
             ("href", ConfigValue::new_string(href, gen_si())),
             ("text", ConfigValue::new_string(title, gen_si())),
         ]),
@@ -293,14 +321,62 @@ pub fn book_sidebar_contents(
     contents
 }
 
+/// The sidebar tool for `book.repo-url`: a "Source Code" icon link to the
+/// repository, with the GitHub mark for a github.com URL and the generic
+/// git icon otherwise (Q1's `repoUrlIcon`). `repo-link-target` and
+/// `repo-link-rel` carry over. `None` without a `repo-url`.
+pub fn repo_tool(book: &ConfigValue) -> Option<ConfigValue> {
+    let text = |key: &str| {
+        book.get(key)
+            .and_then(|v| v.as_plain_text())
+            .filter(|v| !v.trim().is_empty())
+    };
+    let repo_url = text("repo-url")?;
+    let icon = if repo_url.contains("github.com") {
+        "github"
+    } else {
+        "git"
+    };
+    let mut entries = vec![
+        ("icon", ConfigValue::new_string(icon, gen_si())),
+        ("text", ConfigValue::new_string("Source Code", gen_si())),
+        ("href", ConfigValue::new_string(repo_url, gen_si())),
+    ];
+    if let Some(target) = text("repo-link-target") {
+        entries.push(("target", ConfigValue::new_string(target, gen_si())));
+    }
+    if let Some(rel) = text("repo-link-rel") {
+        entries.push(("rel", ConfigValue::new_string(rel, gen_si())));
+    }
+    Some(new_map(entries))
+}
+
+/// The files `book.downloads` links to, as `(download name, q2 format,
+/// file name in the output directory)`: one per download
+/// [`download_tools`] makes an entry for. `pdf` is rendered by the
+/// `typst` format in Quarto 2.
+pub fn download_files(book: &ConfigValue, project_dir: &Path) -> Vec<(String, String, String)> {
+    const FORMATS: &[(&str, &str)] = &[("epub", "epub"), ("pdf", "typst"), ("docx", "docx")];
+    let Some(downloads) = book.get("downloads").and_then(|d| d.as_array()) else {
+        return Vec::new();
+    };
+    let stem = book_output_stem(project_dir, Some(book));
+    downloads
+        .iter()
+        .filter_map(|d| d.as_plain_text())
+        .filter_map(|name| {
+            let (ext, format) = FORMATS.iter().find(|(ext, _)| *ext == name.as_str())?;
+            Some((name.clone(), format.to_string(), format!("{stem}.{ext}")))
+        })
+        .collect()
+}
+
 /// Sidebar tool entries for `book.downloads` — one entry per
-/// downloadable single-file format (`pdf`, `epub`, `docx`), a lone
-/// entry flattening to a single download button. Port of Q1's
+/// downloadable single-file format (`pdf`, `epub`, `docx`); several
+/// fold into one "Download" menu. Port of Q1's
 /// `downloadTools`.
 ///
-/// **Q2 has no sidebar-tools renderer (bd-fod3)** — these are inert
-/// config entries written so that the shape is right when the renderer
-/// lands. Divergence from Q1: unknown download names are skipped; Q1's
+/// Divergence from Q1: unknown download names are skipped; Q1's
 /// fallback produces a literally broken `Download action}` text (a
 /// missing `${}` in its template literal) that nothing could want.
 pub fn download_tools(book: &ConfigValue, project_dir: &Path) -> Vec<ConfigValue> {
@@ -339,13 +415,10 @@ pub fn download_tools(book: &ConfigValue, project_dir: &Path) -> Vec<ConfigValue
     }
     match entries.len() {
         0 => Vec::new(),
-        1 => {
-            // A lone download flattens to a single button with the
-            // generic download icon.
-            let mut entry = entries.pop().unwrap();
-            entry.insert_path(&["icon"], ConfigValue::new_string("download", gen_si()));
-            vec![entry]
-        }
+        // A lone download is a single button with its format's own icon.
+        // (Q1 writes `{icon: "download", ...download}`, and the spread
+        // puts the format's icon back over the generic one.)
+        1 => entries,
         _ => vec![new_map(vec![
             ("icon", ConfigValue::new_string("download", gen_si())),
             ("text", ConfigValue::new_string("Download", gen_si())),
@@ -358,9 +431,8 @@ pub fn download_tools(book: &ConfigValue, project_dir: &Path) -> Vec<ConfigValue
 /// (`linkedin`, `facebook`, `twitter`), multiple entries folding into a
 /// "Share" menu. Port of Q1's `sharingTools`, including its `kSharingUrls`
 /// quirk: LinkedIn's entry carries `href` while Facebook/Twitter carry
-/// `url` — a real Q1 inconsistency, ported literally since these entries
-/// are inert config in Q2 (no tools renderer, bd-fod3) and fidelity is
-/// the goal.
+/// `url` — a real Q1 inconsistency, ported literally; the sidebar's tool
+/// parser accepts either key.
 pub fn sharing_tools(book: &ConfigValue) -> Vec<ConfigValue> {
     let Some(sharing) = book.get("sharing").and_then(|s| s.as_array()) else {
         return Vec::new();
@@ -479,8 +551,8 @@ pub fn apply_format_defaults(meta: &mut ConfigValue) {
 ///
 /// `inputs` are the project's input file paths, used for
 /// `last-modified` (Q1 takes the max mtime across all project inputs).
-/// Dates resolve against UTC, matching Q2's `date_normalize` transform
-/// (a documented deviation from Q1's local time).
+/// Dates resolve in the machine's local timezone, matching Q2's
+/// `date_normalize` and Q1.
 pub fn resolve_special_book_date(
     book: &mut ConfigValue,
     inputs: &[PathBuf],
@@ -489,32 +561,18 @@ pub fn resolve_special_book_date(
     let Some(date) = book.get("date").and_then(|d| d.as_plain_text()) else {
         return false;
     };
-    let iso = |dt: time::OffsetDateTime, has_time: bool| {
-        ParsedDate {
-            datetime: time::PrimitiveDateTime::new(dt.date(), dt.time()),
-            offset: Some(time::UtcOffset::UTC),
-            has_time,
-        }
-        .iso_string()
-    };
     let resolved = match date.as_str() {
-        "today" => runtime
-            .unix_timestamp()
-            .ok()
-            .and_then(|ts| time::OffsetDateTime::from_unix_timestamp(ts as i64).ok())
-            .map(|dt| iso(dt.date().midnight().assume_utc(), true)),
-        "now" => runtime
-            .unix_timestamp()
-            .ok()
-            .and_then(|ts| time::OffsetDateTime::from_unix_timestamp(ts as i64).ok())
-            .map(|dt| iso(dt, true)),
+        "today" => crate::dates::local_now(runtime)
+            .map(crate::dates::start_of_day)
+            .map(crate::dates::iso_timestamp),
+        "now" => crate::dates::local_now(runtime).map(crate::dates::iso_timestamp),
         "last-modified" => inputs
             .iter()
             .filter_map(|p| runtime.path_metadata(p).ok())
             .filter_map(|m| m.modified)
             .max()
             .map(time::OffsetDateTime::from)
-            .map(|dt| iso(dt, true)),
+            .map(|dt| crate::dates::iso_timestamp(crate::dates::to_local(dt, runtime))),
         _ => None,
     };
     match resolved {
@@ -608,6 +666,7 @@ mod tests {
             text: None,
             file: Some(PathBuf::from(file)),
             number,
+            heading_title: None,
         }
     }
 
@@ -682,6 +741,7 @@ mod tests {
                 text: Some("Part I".to_string()),
                 file: None,
                 number: None,
+                heading_title: None,
             },
             chapter(BookRenderItemKind::Chapter, "chap1.qmd", Some(2)),
             chapter(BookRenderItemKind::Chapter, "chap2.qmd", Some(3)),
@@ -823,6 +883,54 @@ mod tests {
         );
     }
 
+    fn with_heading(mut item: BookRenderItem, heading: &str) -> BookRenderItem {
+        item.heading_title = Some(heading.to_string());
+        item
+    }
+
+    #[test]
+    fn heading_title_labels_chapters_without_a_metadata_title() {
+        // GH #1234: chapters titled by their first heading (no front-matter
+        // `title:`, so no profile title) are labelled by that heading, as
+        // in Q1 — decorated when numbered, plain when not.
+        let book = map(vec![(
+            "chapters",
+            arr(vec![s("index.qmd"), s("intro.qmd"), s("yamltitle.qmd")]),
+        )]);
+        let render_items = vec![
+            with_heading(
+                chapter(BookRenderItemKind::Index, "index.qmd", None),
+                "Preface",
+            ),
+            with_heading(
+                chapter(BookRenderItemKind::Chapter, "intro.qmd", Some(1)),
+                "Introduction",
+            ),
+            with_heading(
+                chapter(BookRenderItemKind::Chapter, "yamltitle.qmd", Some(2)),
+                "Body heading",
+            ),
+        ];
+        let index = index_of(&[("yamltitle.qmd", "Has YAML title")]);
+        let contents = book_sidebar_contents(&book, &render_items, Some(&index), "Appendices");
+
+        let preface_text = contents[0].get("text").unwrap();
+        assert_eq!(preface_text.as_plain_text().as_deref(), Some("Preface"));
+        assert!(!matches!(
+            preface_text.value,
+            ConfigValueKind::PandocInlines(_)
+        ));
+        assert_eq!(
+            decorated_parts(contents[1].get("text").unwrap()),
+            ("1".to_string(), "Introduction".to_string())
+        );
+        // A metadata title beats the first heading.
+        assert_eq!(
+            decorated_parts(contents[2].get("text").unwrap()),
+            ("2".to_string(), "Has YAML title".to_string())
+        );
+    }
+
     #[test]
     fn bare_href_without_profile_stays_bare() {
         // No index, no explicit text → bare string entry; the sidebar's
@@ -905,14 +1013,65 @@ mod tests {
         ]);
         let tools = download_tools(&book, dir);
         assert_eq!(tools.len(), 1);
+        // Verified against Quarto 1.9.38: `<i class="bi bi-journal">`.
         assert_eq!(
             tools[0].get("icon").unwrap().as_plain_text().as_deref(),
-            Some("download")
+            Some("journal")
         );
         assert_eq!(
             tools[0].get("href").unwrap().as_plain_text().as_deref(),
             Some("/the-book.epub")
         );
+    }
+
+    #[test]
+    fn download_files_name_the_linked_file_and_the_format_that_makes_it() {
+        let dir = Path::new("/proj/the-book");
+        let book = map(vec![
+            ("title", s("My Book")),
+            ("downloads", arr(vec![s("epub"), s("pdf"), s("mobi")])),
+        ]);
+        assert_eq!(
+            download_files(&book, dir),
+            vec![
+                (
+                    "epub".to_string(),
+                    "epub".to_string(),
+                    "My-Book.epub".to_string()
+                ),
+                (
+                    "pdf".to_string(),
+                    "typst".to_string(),
+                    "My-Book.pdf".to_string()
+                ),
+            ]
+        );
+        assert!(download_files(&map(vec![]), dir).is_empty());
+    }
+
+    #[test]
+    fn repo_tool_links_the_repository_with_a_matching_icon() {
+        let github = map(vec![
+            ("repo-url", s("https://github.com/example/book")),
+            ("repo-link-target", s("_blank")),
+        ]);
+        let tool = repo_tool(&github).unwrap();
+        let get = |key: &str| tool.get(key).and_then(|v| v.as_plain_text());
+        assert_eq!(get("icon").as_deref(), Some("github"));
+        assert_eq!(get("text").as_deref(), Some("Source Code"));
+        assert_eq!(
+            get("href").as_deref(),
+            Some("https://github.com/example/book")
+        );
+        assert_eq!(get("target").as_deref(), Some("_blank"));
+
+        let other = map(vec![("repo-url", s("https://gitlab.com/example/book"))]);
+        let tool = repo_tool(&other).unwrap();
+        assert_eq!(
+            tool.get("icon").unwrap().as_plain_text().as_deref(),
+            Some("git")
+        );
+        assert!(repo_tool(&map(vec![])).is_none());
     }
 
     #[test]

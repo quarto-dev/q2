@@ -22,10 +22,14 @@ paths:
 | `cargo xtask dev-setup` | `cargo dev-setup` | Install required dev tools (cargo-nextest, wasm-bindgen-cli) |
 | `cargo xtask lint` | — | Run custom lint checks |
 | `cargo xtask create-worktree` | `cargo create-worktree` | Create git worktree + CLAUDE.local.md context stub (braid needs no redirect) |
+| `cargo xtask check-feature-sets` | — | `cargo check` pampa under every no-default feature set its consumers declare (derived via `cargo metadata`); also run by `verify` and CI |
+| `cargo xtask check-noop-rebuild` | — | Fail if a second `cargo build --bin q2` (or, with `--tests`, of the test targets) compiles anything (an always-stale build script; bd-7xlph6ki); also run by `verify` and CI |
 | `cargo xtask braid-snapshot` | — | Write backup-only `braid export` to `.braid/snapshot.jsonl` (one-directional; never re-import) |
 | `cargo xtask pandoc-check` | — | Check local pandoc against pampa's 4 version-gated oracle tests; print-only, reports the ceiling to bump on green |
 | `cargo xtask ts-test` | — | Regenerate, build, and test a tree-sitter grammar with a per-checkout compiled-grammar cache (use instead of bare `tree-sitter test`) |
 | `cargo xtask verify` | — | Full project verification (build + tests for Rust and hub-client) |
+| `cargo xtask vendor-react` | — | Rebuild the vendored React ES modules under `resources/js/react/` after a `react`/`react-dom` bump |
+| `cargo xtask vendored outdated` | — | Query the upstream of every `track` asset in `resources/vendored.toml` and report what moved (network; `--json`, `--id`, `--group`) |
 
 ## Dev tool version pinning
 

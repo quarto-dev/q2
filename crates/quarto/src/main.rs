@@ -37,8 +37,33 @@ struct Cli {
     #[arg(short = 'v', long = "verbose", global = true, action = clap::ArgAction::Count)]
     verbose: u8,
 
+    /// When to color messages and make file locations clickable.
+    /// `auto` (the default) decides from the terminal and the
+    /// `NO_COLOR` / `CLICOLOR` / `CLICOLOR_FORCE` / `FORCE_COLOR`
+    /// environment variables; this flag overrides them all.
+    #[arg(long, global = true, value_enum, default_value_t = ColorArg::Auto, value_name = "WHEN")]
+    color: ColorArg,
+
     #[command(subcommand)]
     command: Commands,
+}
+
+/// clap's view of [`quarto_util::output_style::ColorFlag`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+enum ColorArg {
+    Auto,
+    Always,
+    Never,
+}
+
+impl From<ColorArg> for quarto_util::output_style::ColorFlag {
+    fn from(arg: ColorArg) -> Self {
+        match arg {
+            ColorArg::Auto => Self::Auto,
+            ColorArg::Always => Self::Always,
+            ColorArg::Never => Self::Never,
+        }
+    }
 }
 
 #[derive(Subcommand)]
@@ -51,7 +76,9 @@ enum Commands {
         /// single project (one project per render).
         inputs: Vec<String>,
 
-        /// Specify output format(s)
+        /// Output format for this render (one per invocation). Without it, each
+        /// document uses its own `format:`, else the project's; naming several
+        /// files renders each on its own.
         #[arg(short = 't', long)]
         to: Option<String>,
 
@@ -63,7 +90,12 @@ enum Commands {
         #[arg(long)]
         output_dir: Option<String>,
 
-        /// Metadata value (KEY:VALUE)
+        /// Metadata value (KEY:VALUE, or KEY=VALUE; repeatable). The value is
+        /// parsed as YAML (`-M toc:true`, `-M 'format:{html: {toc: true}}'`)
+        /// and sits above the document's own metadata, for every document in
+        /// the render. A later repeat of a key replaces the earlier one; dotted
+        /// keys are not expanded; path values such as `css:foo.css` are not
+        /// made relative to the document
         #[arg(short = 'M', long)]
         metadata: Vec<String>,
 
@@ -71,9 +103,17 @@ enum Commands {
         #[arg(long)]
         site_url: Option<String>,
 
-        /// Execute code (--no-execute to skip execution)
-        #[arg(long)]
+        /// Execute code cells (the default). This does not override
+        /// `execute: enabled: false` in a document, and it does not make a
+        /// .ipynb re-run instead of replaying its stored outputs
+        #[arg(long, overrides_with = "no_execute")]
         execute: bool,
+
+        /// Render without executing any code cells: cells are shown as code,
+        /// with no output, and no engine (R, Python, Julia) is started.
+        /// Notebooks still show their stored outputs
+        #[arg(long, overrides_with = "execute")]
+        no_execute: bool,
 
         /// Execution parameter (KEY:VALUE)
         #[arg(short = 'P', long)]
@@ -186,6 +226,17 @@ enum Commands {
         /// Skip the project's `pre-render` and `post-render` scripts.
         #[arg(long = "no-render-scripts")]
         no_render_scripts: bool,
+
+        /// Check the render without producing output: discover the
+        /// project, resolve formats, parse every file and merge its
+        /// metadata, then report every problem found and exit. No code is
+        /// executed, no pre-/post-render script runs and nothing is
+        /// written. Problems only a full render finds (engine, filter,
+        /// template and cross-reference errors) are not reported. With
+        /// -v, lists the files a render would produce; with
+        /// --json-errors, prints a JSON summary on stdout
+        #[arg(long = "dry-run", conflicts_with = "clean_cache")]
+        dry_run: bool,
     },
 
     /// Start a live preview of a Quarto document or project.
@@ -264,7 +315,9 @@ enum Commands {
 
         /// Share this preview session over an end-to-end encrypted
         /// peer-to-peer tunnel (via iroh). Prints a join string;
-        /// anyone who has it can VIEW the project and RE-RUN its code
+        /// anyone who has it can VIEW the project and, if `engine` is in the
+        /// record sources (`execute: record-sources`) and `preview.engine` is not
+        /// `off`, RE-RUN its code
         /// on this machine (and EDIT the files if --allow-edit is also
         /// set), so treat the string like a password.
         #[arg(long)]
@@ -326,8 +379,9 @@ enum Commands {
         ///
         /// Uses none of the live-editing machinery, so --share,
         /// --allow-edit, --ui, --join, --no-project, --data-dir and
-        /// --preview-dir don't combine with it. Only `html` and
-        /// `revealjs` output can be served this way.
+        /// --preview-dir don't combine with it. Only `html`,
+        /// `revealjs` and `typst` output can be served this way (a
+        /// typst PDF is shown in a pdf.js viewer).
         #[arg(
             long = "static",
             conflicts_with_all = ["join", "share", "no_project", "allow_edit", "data_dir", "preview_dir", "ui"]
@@ -344,10 +398,61 @@ enum Commands {
         #[arg(long, requires = "static_mode")]
         no_navigate: bool,
 
-        /// With --static: the output format to render, as `q2 render
-        /// --to`. Defaults to the document's `format:`, else `html`.
-        #[arg(long, value_name = "FORMAT", requires = "static_mode")]
+        /// Output format for this preview (one per invocation), as
+        /// `q2 render --to`. Without it the document uses its own
+        /// `format:`, else the project's, else `html`. Wins over the
+        /// document and the project, for every page at once: `--to typst`
+        /// previews every page as a PDF, `--to revealjs` as slides. Only
+        /// `html`, `revealjs` and `typst` can be previewed; a document
+        /// with `output-ext: typ` passes but shows no live preview, since
+        /// its format is `typst`, not `typst-pdf`. Not with `--ui editor`,
+        /// which has its own settings UI, nor with `--join` or
+        /// `--no-project`.
+        #[arg(long, value_name = "FORMAT", conflicts_with_all = ["join", "no_project"])]
         to: Option<String>,
+
+        /// Metadata value (KEY:VALUE, or KEY=VALUE; repeatable), as
+        /// `q2 render -M`. The value is parsed as YAML and sits above the
+        /// document's own metadata, for every document in the preview; the
+        /// first `=` or `:` separates key and value, dotted keys are not
+        /// expanded and path values are not made relative to the document.
+        /// `-M format:typst` previews as typst. `book-scope` is ignored by
+        /// the live preview, which renders one page at a time. `-M` and
+        /// `--to` shape the rendered preview and downloads, not engine
+        /// execution. With `--share` the values are served to every guest,
+        /// so do not put secrets in `-M`. Not with `--ui editor`, `--join`
+        /// or `--no-project`.
+        #[arg(short = 'M', long, conflicts_with_all = ["join", "no_project"])]
+        metadata: Vec<String>,
+
+        /// Active project profile(s) (comma-separated or repeated), as
+        /// `q2 render --profile`. In the live preview it selects the
+        /// profile for the native routes (PDF, downloads, config readers),
+        /// as `QUARTO_PROFILE` does; the browser's html preview, which
+        /// renders from the synced project, ignores it. Not with
+        /// `--ui editor`, `--join` or `--no-project`.
+        #[arg(long, conflicts_with_all = ["join", "no_project"])]
+        profile: Vec<String>,
+
+        /// Preview a project that lives on an existing sync server (a
+        /// `q2 hub`) instead of a local directory. Takes the hub's
+        /// websocket URL, e.g. `ws://127.0.0.1:3000/ws`; requires
+        /// --project. The preview mirrors that project's documents: the
+        /// viewer follows it, --allow-edit and --ui editor write edits to
+        /// it. Nothing on this machine is read or written. The hub must
+        /// not require sign-in (yet).
+        #[arg(
+            long,
+            value_name = "WS_URL",
+            requires = "project",
+            conflicts_with_all = ["path", "no_project", "join", "static_mode", "share", "to", "metadata", "profile"]
+        )]
+        hub_url: Option<String>,
+
+        /// With --hub-url: the project to preview — its index document id
+        /// (`automerge:…` or bare) or a hub share URL (`…/#/share/<id>?…`).
+        #[arg(long, value_name = "ID_OR_SHARE_URL", requires = "hub_url")]
+        project: Option<String>,
     },
 
     /// Serve a Shiny interactive document
@@ -399,9 +504,45 @@ enum Commands {
     },
 
     /// Add an extension to this folder or project
+    ///
+    /// Installs into `_extensions/` at the project root (or the current
+    /// folder outside a project). A remote source must be trusted: at
+    /// the prompt, or with --trust.
     Add {
-        /// Extension to add
+        /// Extension to add: `<gh-org>/<gh-repo>[/<subdir>][@<ref>]`,
+        /// the URL of a .zip or .tar.gz archive, or a local archive or
+        /// folder
         extension: String,
+
+        /// Install into this folder instead of the project root
+        #[arg(long)]
+        dir: Option<PathBuf>,
+
+        /// Report what would happen without writing anything
+        #[arg(long)]
+        dry_run: bool,
+
+        /// Replace installed extensions even if their files changed
+        /// since they were installed, and reinstall ones that report
+        /// No Change. Does **not** waive the remote-source trust
+        /// prompt — see --trust.
+        #[arg(long)]
+        force: bool,
+
+        /// Skip the trust prompt for a remote source. Does **not**
+        /// override local-change checks — see --force.
+        #[arg(long)]
+        trust: bool,
+
+        /// Never prompt interactively, even on a terminal. A remote
+        /// source then needs --trust.
+        #[arg(long)]
+        no_prompt: bool,
+
+        /// Emit one JSON result object on stdout; diagnostics go to
+        /// stderr as JSON lines
+        #[arg(long)]
+        json: bool,
     },
 
     /// Updates an extension or global dependency
@@ -418,14 +559,49 @@ enum Commands {
         target: Vec<String>,
     },
 
-    /// Convert documents to alternate representations
+    /// Convert a document to another representation.
+    ///
+    /// The output format is always explicit (`--to`); the input format is inferred
+    /// from the extension (`.qmd` and `.md` are qmd) unless `--from` is given.
+    /// Supported: `--from qmd --to positron-ipynb`, a Positron output-cache
+    /// notebook built from the document's execution record. `--to ipynb` and
+    /// `--from ipynb` are reserved and not implemented yet.
+    ///
+    /// For `positron-ipynb`: `-o <path>` is required (`-o -` writes the notebook
+    /// to stdout and the JSON report to stderr; otherwise the report is one JSON
+    /// line on stdout, and an existing file is overwritten). The record is the
+    /// `.quarto` copy if there is one, else the document is RUN to produce one,
+    /// so this command may execute code. Exit codes: 0 success; 2 usage error; 10
+    /// no record and execution is forbidden; 11 no exportable cells; 12 unreadable
+    /// or invalid record; 13 engine run failed.
     Convert {
         /// Input file to convert
-        input: String,
+        input: PathBuf,
 
-        /// Output format
+        /// Output format: `positron-ipynb`
         #[arg(long)]
-        output: Option<String>,
+        to: String,
+
+        /// Input format (default: from the extension): `qmd`
+        #[arg(long)]
+        from: Option<String>,
+
+        /// Where to write the result (`-` for stdout). Required for
+        /// `positron-ipynb`.
+        #[arg(short = 'o', long, value_name = "PATH")]
+        output: Option<PathBuf>,
+
+        /// Metadata value (KEY:VALUE, or KEY=VALUE; repeatable), as
+        /// `q2 render -M`, for the document run that produces a record. The value
+        /// is parsed as YAML; the first `=` or `:` separates key and value, and
+        /// dotted keys are not expanded.
+        #[arg(short = 'M', long)]
+        metadata: Vec<String>,
+
+        /// `positron-ipynb` only: written to the notebook's `quarto_source` as given
+        /// (default: the document's absolute path, with forward slashes).
+        #[arg(long, value_name = "URI")]
+        source_uri: Option<String>,
     },
 
     /// Run the version of Pandoc embedded within Quarto
@@ -528,6 +704,26 @@ enum Commands {
 
     /// Start the Quarto Language Server Protocol server
     Lsp,
+
+    /// Answer questions about hub projects over LSP on stdio.
+    ///
+    /// Joins a hub's sync websocket as a client peer. The LSP client names
+    /// projects as workspace folders (`automerge:<index-doc-id>`) and asks
+    /// about them with custom requests, such as `quarto/projectComments`;
+    /// the server sends `quarto/documentsChanged` when their documents
+    /// change. Meant to be run by a program that hosts a hub, not by hand.
+    #[command(name = "hub-lsp")]
+    HubLsp {
+        /// The hub's sync websocket URL, e.g. ws://127.0.0.1:40404/ws.
+        #[arg(long)]
+        server: String,
+
+        /// Send handshake header NAME with the contents of the file at PATH
+        /// (trailing newline removed). Repeatable. Values come from files so
+        /// that secrets stay off the command line.
+        #[arg(long = "header-file", value_name = "NAME=PATH")]
+        header_file: Vec<String>,
+    },
 
     /// Print a document's merged configuration as JSON.
     ///
@@ -641,6 +837,18 @@ enum Commands {
         /// bridge. Only for a local, no-auth hub (`q2 hub`), which ignores it.
         #[arg(long, env = "QUARTO_HUB_TOKEN")]
         token: Option<String>,
+
+        /// Metadata value (KEY:VALUE, or KEY=VALUE; repeatable), as
+        /// `q2 render -M`, for the code this machine runs: `-M
+        /// execute:eval:false`, `-M jupyter:python3`. The value is parsed as
+        /// YAML and sits above the document's own metadata; the first `=`
+        /// or `:` separates key and value, dotted keys are not expanded and
+        /// path values are not made relative to the document. There is no
+        /// `--to` here (nothing is rendered to an output format) and no
+        /// `--profile` (the hub syncs only `_quarto.yml`, `_metadata.yml`
+        /// and `_brand.yml`, so profile files never reach this machine).
+        #[arg(short = 'M', long)]
+        metadata: Vec<String>,
     },
 
     /// Start collaborative hub server for real-time editing.
@@ -772,8 +980,9 @@ enum Commands {
     /// Documentation embedded in this binary
     ///
     /// A namespace, not a command: `q2 docs` alone prints this help.
-    /// `q2 docs llms` serves the machine-readable (llms.txt) mirror of
-    /// the Quarto 2 documentation site for AI agents and tooling.
+    /// `q2 docs serve` (or `q2 docs open`) browses the Quarto 2
+    /// documentation site offline; `q2 docs llms` serves its
+    /// machine-readable (llms.txt) mirror for AI agents and tooling.
     // Bare `q2 docs` shows the namespace help rather than a terse
     // missing-subcommand error — it must never dump document content.
     #[command(arg_required_else_help = true)]
@@ -788,17 +997,53 @@ enum Commands {
 }
 
 /// Subcommands under `q2 docs` — documentation embedded in the binary
-/// (bd-hwop1zii). `llms` is the machine-readable surface; the namespace
-/// deliberately leaves room for a future human-facing offline-docs
-/// mechanism (e.g. `docs serve`).
+/// (bd-hwop1zii). `serve` is the human-facing surface (bd-x248xpyh),
+/// `llms` the machine-readable one; both read the same embed.
 #[derive(clap::Subcommand)]
 enum DocsCommands {
+    /// Browse the Quarto 2 documentation in a web browser, offline
+    ///
+    /// Starts a local web server for the documentation site embedded in
+    /// this binary — the docs for exactly this version of Quarto — and
+    /// opens it in the browser. Nothing is fetched from the network.
+    /// Ctrl-C stops the server.
+    #[command(visible_alias = "open")]
+    Serve(DocsServeArgs),
+
     /// Machine-readable documentation (llms.txt) for AI agents
     ///
     /// With no arguments, prints the llms.txt index of the embedded
     /// Quarto 2 documentation; each listed href can be fetched with
     /// `q2 docs llms <href>`.
     Llms(DocsLlmsArgs),
+}
+
+/// Arguments of `q2 docs serve` / `q2 docs open`.
+#[derive(clap::Args)]
+struct DocsServeArgs {
+    /// Page to open, as an href from `q2 docs llms --list` (e.g.
+    /// `guides/projects/preview`). The `.md`, `.qmd`, and `.html`
+    /// spellings work too. Defaults to the home page
+    page: Option<String>,
+
+    /// Port to listen on. Defaults to a random free port
+    #[arg(long)]
+    port: Option<u16>,
+
+    /// Network interface to bind to. Defaults to `127.0.0.1`
+    #[arg(long)]
+    host: Option<String>,
+
+    /// Don't open a browser tab on startup. The URL is still printed
+    /// on stdout
+    #[arg(long)]
+    no_browser: bool,
+
+    /// Open the docs in a specific browser instead of the system
+    /// default (e.g. `--browser firefox`). Incompatible with
+    /// --no-browser
+    #[arg(long, value_name = "BROWSER", conflicts_with = "no_browser")]
+    browser: Option<String>,
 }
 
 /// Arguments shared by `q2 docs llms` and its `q2 agents-info` alias.
@@ -823,23 +1068,35 @@ struct DocsLlmsArgs {
     /// page count)
     #[arg(long = "embed-info", conflicts_with = "href")]
     embed_info: bool,
+
+    /// Emit machine-readable JSON (requires `--list` or `--embed-info`)
+    #[arg(long, conflicts_with_all = ["href", "full"])]
+    json: bool,
 }
 
 impl DocsLlmsArgs {
-    fn mode(self) -> commands::docs_llms::Mode {
+    fn mode(self) -> anyhow::Result<commands::docs_llms::Mode> {
         use commands::docs_llms::Mode;
+        // clap's group-`requires` does not propagate through the
+        // tuple-variant subcommand, so `--json`'s pairing rule is
+        // enforced here instead (rejected combos: bare index + --json;
+        // `conflicts` covers href/full).
+        anyhow::ensure!(
+            !self.json || self.list || self.embed_info,
+            "the argument '--json' requires '--list' or '--embed-info'"
+        );
         // clap enforces mutual exclusion; the order here is arbitrary.
-        if self.full {
+        Ok(if self.full {
             Mode::Full
         } else if self.list {
-            Mode::List
+            Mode::List { json: self.json }
         } else if self.embed_info {
-            Mode::EmbedInfo
+            Mode::EmbedInfo { json: self.json }
         } else if let Some(href) = self.href {
             Mode::Page(href)
         } else {
             Mode::Index
-        }
+        })
     }
 }
 
@@ -981,6 +1238,22 @@ impl From<PreviewUiArg> for quarto_preview::PreviewUi {
     }
 }
 
+/// The execution policy for `q2 render` (issue #1008, bd-2luq2ath).
+///
+/// `--no-execute` skips every engine. `--execute`, or neither flag, executes
+/// as the documents ask. Unlike Quarto 1, `--execute` does not force
+/// execution past a document's `execute: enabled: false`: an explicit
+/// document setting wins over the default. `--execute` exists only to
+/// cancel an earlier `--no-execute` on the same command line (clap's
+/// `overrides_with` keeps the last of the two).
+fn render_execution_policy(no_execute: bool) -> quarto_core::engine::ExecutionPolicy {
+    if no_execute {
+        quarto_core::engine::ExecutionPolicy::None
+    } else {
+        quarto_core::engine::ExecutionPolicy::All
+    }
+}
+
 #[cfg(test)]
 mod cli_parse_tests {
     //! clap parse harness (live-share plan, Phase 2). These are the first
@@ -1018,6 +1291,41 @@ mod cli_parse_tests {
         }
     }
 
+    /// The policy `q2 render <args>` would run with (issue #1008).
+    fn render_policy(args: &[&str]) -> quarto_core::engine::ExecutionPolicy {
+        let argv: Vec<&str> = std::iter::once("render")
+            .chain(args.iter().copied())
+            .collect();
+        let cli = try_parse(&argv).expect("args should parse");
+        match cli.command {
+            Commands::Render { no_execute, .. } => super::render_execution_policy(no_execute),
+            _ => panic!("expected a Render command from {argv:?}"),
+        }
+    }
+
+    #[test]
+    fn render_execute_flags_choose_the_execution_policy() {
+        use quarto_core::engine::ExecutionPolicy;
+        assert_eq!(render_policy(&["doc.qmd"]), ExecutionPolicy::All);
+        assert_eq!(
+            render_policy(&["doc.qmd", "--execute"]),
+            ExecutionPolicy::All
+        );
+        assert_eq!(
+            render_policy(&["doc.qmd", "--no-execute"]),
+            ExecutionPolicy::None
+        );
+        // The last of the pair wins, as with any negatable flag.
+        assert_eq!(
+            render_policy(&["doc.qmd", "--execute", "--no-execute"]),
+            ExecutionPolicy::None
+        );
+        assert_eq!(
+            render_policy(&["doc.qmd", "--no-execute", "--execute"]),
+            ExecutionPolicy::All
+        );
+    }
+
     #[test]
     fn docs_llms_and_agents_info_parse_identically() {
         for tail in [
@@ -1043,6 +1351,49 @@ mod cli_parse_tests {
                 "alias must parse identically to canonical for tail {tail:?}"
             );
         }
+    }
+
+    /// Extract the `DocsServeArgs` from `docs serve` or `docs open`
+    /// (bd-x248xpyh).
+    fn parse_docs_serve(args: &[&str]) -> super::DocsServeArgs {
+        let cli = try_parse(args).expect("args should parse");
+        match cli.command {
+            Commands::Docs {
+                command: super::DocsCommands::Serve(a),
+            } => a,
+            _ => panic!("expected docs serve / open from {args:?}"),
+        }
+    }
+
+    #[test]
+    fn docs_serve_and_open_parse_identically() {
+        for tail in [
+            &[][..],
+            &["guides/projects/preview"],
+            &["--port", "4321", "--host", "0.0.0.0"],
+            &["--no-browser"],
+            &["errors/index.md", "--browser", "firefox"],
+        ] {
+            let parse = |verb: &str| {
+                let args: Vec<&str> = ["docs", verb]
+                    .iter()
+                    .copied()
+                    .chain(tail.iter().copied())
+                    .collect();
+                let a = parse_docs_serve(&args);
+                (a.page, a.port, a.host, a.no_browser, a.browser)
+            };
+            assert_eq!(
+                parse("serve"),
+                parse("open"),
+                "`docs open` must parse identically to `docs serve` for tail {tail:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn docs_serve_browser_conflicts_with_no_browser() {
+        assert!(try_parse(&["docs", "serve", "--no-browser", "--browser", "firefox"]).is_err());
     }
 
     #[test]
@@ -1076,6 +1427,33 @@ mod cli_parse_tests {
             assert_eq!(
                 err.kind(),
                 clap::error::ErrorKind::ArgumentConflict,
+                "args: {args:?}"
+            );
+        }
+    }
+
+    /// The record source list moved into the `execute: record-sources` key (set with
+    /// `-M`); the option is gone with no alias.
+    #[test]
+    fn preview_and_provide_hub_reject_the_removed_records_option() {
+        for args in [
+            &["preview", "--records", "positron,engine"][..],
+            &[
+                "provide-hub",
+                "id",
+                "--file",
+                "a.qmd",
+                "--records",
+                "engine",
+            ][..],
+        ] {
+            let err = match try_parse(args) {
+                Ok(_) => panic!("must be refused: {args:?}"),
+                Err(e) => e,
+            };
+            assert_eq!(
+                err.kind(),
+                clap::error::ErrorKind::UnknownArgument,
                 "args: {args:?}"
             );
         }
@@ -1130,6 +1508,160 @@ mod cli_parse_tests {
             unreachable!()
         };
         assert!(!print_asset_manifest_hashes);
+    }
+
+    #[test]
+    fn preview_static_takes_metadata_and_profile() {
+        let Commands::Preview {
+            metadata,
+            profile,
+            to,
+            ..
+        } = parse_preview(&[
+            "preview",
+            "--static",
+            "-M",
+            "format:typst",
+            "--metadata",
+            "toc:true",
+            "--profile",
+            "a,b",
+            "--profile",
+            "c",
+            "--to",
+            "html",
+        ])
+        else {
+            unreachable!()
+        };
+        assert_eq!(metadata, vec!["format:typst", "toc:true"]);
+        assert_eq!(profile, vec!["a,b", "c"]);
+        assert_eq!(to.as_deref(), Some("html"));
+    }
+
+    /// F8: the three render flags parse in the live viewer too, alone and
+    /// together, and with `--share` (viewer and `--ui viewer`).
+    #[test]
+    fn preview_render_flags_parse_without_static() {
+        for extra in [
+            &[][..],
+            &["--share"][..],
+            &["--share", "--ui", "viewer"][..],
+            &["--allow-edit"][..],
+        ] {
+            let mut args = vec![
+                "preview",
+                "--to",
+                "typst",
+                "-M",
+                "toc:true",
+                "--profile",
+                "a,b",
+                "--profile",
+                "c",
+            ];
+            args.extend_from_slice(extra);
+            let Commands::Preview {
+                to,
+                metadata,
+                profile,
+                static_mode,
+                ..
+            } = parse_preview(&args)
+            else {
+                unreachable!()
+            };
+            assert!(!static_mode, "args: {args:?}");
+            assert_eq!(to.as_deref(), Some("typst"));
+            assert_eq!(metadata, vec!["toc:true"]);
+            assert_eq!(profile, vec!["a,b", "c"]);
+        }
+    }
+
+    /// Each render flag conflicts with `--join` (the guest has no local
+    /// project) and `--no-project` (no project to render).
+    #[test]
+    fn preview_render_flags_conflict_with_join_and_no_project() {
+        for flag in [
+            &["--to", "typst"][..],
+            &["-M", "a:b"][..],
+            &["--profile", "p"][..],
+        ] {
+            for other in [&["--join", "x"][..], &["--no-project"][..]] {
+                let mut args = vec!["preview"];
+                args.extend_from_slice(flag);
+                args.extend_from_slice(other);
+                assert_join_conflict(&args);
+            }
+        }
+    }
+
+    /// `--no-watch` and `--no-navigate` keep their `requires = "static_mode"`.
+    #[test]
+    fn preview_no_watch_and_no_navigate_still_require_static() {
+        for args in [
+            &["preview", "--no-watch"][..],
+            &["preview", "--no-navigate"][..],
+        ] {
+            let err = match try_parse(args) {
+                Ok(_) => panic!("must require --static: {args:?}"),
+                Err(e) => e,
+            };
+            assert_eq!(
+                err.kind(),
+                clap::error::ErrorKind::MissingRequiredArgument,
+                "args: {args:?}"
+            );
+        }
+    }
+
+    /// clap cannot condition on `--ui`'s value, so the dispatch refuses the
+    /// render flags next to `--ui editor`, naming the flag and `--ui editor`.
+    #[test]
+    fn preview_render_flags_refused_with_ui_editor() {
+        use crate::commands::preview::reject_render_flags_with_editor as reject;
+        use quarto_preview::PreviewUi::{Editor, Viewer};
+        let none: [String; 0] = [];
+        let m = ["a:b".to_string()];
+        let p = ["p".to_string()];
+        for (to, metadata, profile, flag) in [
+            (Some("typst"), &none[..], &none[..], "--to"),
+            (None, &m[..], &none[..], "-M"),
+            (None, &none[..], &p[..], "--profile"),
+        ] {
+            let err = reject(Editor, to, metadata, profile)
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains(flag) && err.contains("--ui editor"), "{err}");
+            assert!(reject(Viewer, to, metadata, profile).is_ok());
+        }
+        assert!(reject(Editor, None, &none, &none).is_ok());
+    }
+
+    /// F8-D9: `provide-hub` takes `-M` (repeatable) and no `--to` or
+    /// `--profile`.
+    #[test]
+    fn provide_hub_takes_metadata_only() {
+        let cli = try_parse(&[
+            "provide-hub",
+            "someid",
+            "--file",
+            "a.qmd",
+            "-M",
+            "execute:eval:false",
+            "--metadata",
+            "jupyter=python3",
+        ])
+        .expect("parses");
+        let Commands::ProvideHub { metadata, .. } = cli.command else {
+            panic!("expected provide-hub");
+        };
+        assert_eq!(metadata, vec!["execute:eval:false", "jupyter=python3"]);
+        for flag in [&["--to", "typst"][..], &["--profile", "p"][..]] {
+            let mut args = vec!["provide-hub", "someid", "--file", "a.qmd"];
+            args.extend_from_slice(flag);
+            assert!(try_parse(&args).is_err(), "{flag:?} must not exist here");
+        }
     }
 
     #[test]
@@ -1331,7 +1863,22 @@ mod cli_parse_tests {
     }
 }
 
-fn main() -> Result<()> {
+fn main() {
+    if let Err(err) = run() {
+        // A structured parse error reaching here prints its diagnostic
+        // decorated per the resolved stderr style (bd-be8ve52f): its
+        // `Display` is plain by design. Anything else prints exactly as
+        // returning the error from `main` would (`Error: {err:?}`).
+        let opts = commands::terminal_style::stderr_text_options();
+        match commands::terminal_style::format_error_report(&err, &opts) {
+            Some(report) => eprintln!("{report}"),
+            None => eprintln!("Error: {err:?}"),
+        }
+        std::process::exit(1);
+    }
+}
+
+fn run() -> Result<()> {
     // Install Quarto's `Q-*` error catalog into the catalog-agnostic
     // `quarto-error-reporting` host, so diagnostics can resolve docs URLs and
     // catalog metadata. Must run before any diagnostic is rendered; idempotent.
@@ -1345,19 +1892,46 @@ fn main() -> Result<()> {
 
     let cli = Cli::parse();
 
+    // Decide color and hyperlinks for stdout/stderr once, here on the
+    // main thread before any runtime, thread, or output exists
+    // (bd-be8ve52f). Every sink reads it back via
+    // `quarto_util::output_style::get()`.
+    let output_style = quarto_util::output_style::init(cli.color.into());
+
     // Initialize logging. The `-v` flag chooses a default filter
     // directive (see `quarto_util::verbose_to_filter`); `RUST_LOG`,
     // when set, takes precedence and is parsed directly by
     // `try_from_default_env`. This matches the long-standing
     // convention in the workspace.
+    //
+    // `q2 render --dry-run --json-errors` keeps stderr pure NDJSON even
+    // under `-v` (bd-render-dry-run-dyiq7d08): there `-v` only adds the
+    // would-render list to the stdout JSON summary, so the default log
+    // filter stays in place. `RUST_LOG` still wins when set.
+    let log_verbosity = if matches!(
+        cli.command,
+        Commands::Render {
+            dry_run: true,
+            json_errors: true,
+            ..
+        }
+    ) {
+        0
+    } else {
+        cli.verbose
+    };
     tracing_subscriber::registry()
         .with(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| quarto_util::verbose_to_filter(cli.verbose).into()),
+                .unwrap_or_else(|_| quarto_util::verbose_to_filter(log_verbosity).into()),
         )
         // Logs go to stderr like every other q2 diagnostic — stdout
         // stays reserved for command output (`get-config` JSON, etc.).
-        .with(tracing_subscriber::fmt::layer().with_writer(std::io::stderr))
+        .with(
+            tracing_subscriber::fmt::layer()
+                .with_writer(std::io::stderr)
+                .with_ansi(output_style.stderr.color),
+        )
         .init();
 
     match cli.command {
@@ -1376,8 +1950,12 @@ fn main() -> Result<()> {
             strict,
             no_render_scripts,
             profile,
+            metadata,
+            no_execute,
+            dry_run,
             ..
         } => commands::render::execute(commands::render::RenderArgs {
+            metadata,
             inputs,
             to,
             output,
@@ -1392,9 +1970,10 @@ fn main() -> Result<()> {
             strict,
             no_render_scripts,
             profile,
-            // `q2 render` always executes; only `q2 preview --static`
-            // narrows this (bd-sl79jjiq).
-            execution_policy: quarto_core::engine::ExecutionPolicy::All,
+            execution_policy: render_execution_policy(no_execute),
+            audience: quarto_core::project::drafts::RenderAudience::Reading,
+            dry_run,
+            verbose: cli.verbose,
         }),
         Commands::Preview {
             path,
@@ -1414,6 +1993,10 @@ fn main() -> Result<()> {
             no_watch,
             no_navigate,
             to,
+            metadata,
+            profile,
+            hub_url,
+            project,
         } => {
             if print_asset_manifest_hashes {
                 // Binary diagnostic (release CI drift check); answers
@@ -1431,6 +2014,8 @@ fn main() -> Result<()> {
                     no_watch,
                     no_navigate,
                     to,
+                    metadata,
+                    profile,
                 })
             } else if let Some(ticket) = join {
                 // Guest mode (live-share plan Phase 3): clap has already
@@ -1443,6 +2028,14 @@ fn main() -> Result<()> {
                     browser,
                 })
             } else {
+                let ui = ui.into();
+                // clap cannot condition on the value of `--ui`.
+                commands::preview::reject_render_flags_with_editor(
+                    ui,
+                    to.as_deref(),
+                    &metadata,
+                    &profile,
+                )?;
                 commands::preview::execute(commands::preview::PreviewArgs {
                     path,
                     port,
@@ -1454,7 +2047,11 @@ fn main() -> Result<()> {
                     no_project,
                     allow_edit,
                     share,
-                    ui: ui.into(),
+                    ui,
+                    to,
+                    metadata,
+                    profile,
+                    upstream: hub_url.zip(project),
                 })
             }
         }
@@ -1484,10 +2081,43 @@ fn main() -> Result<()> {
                 json,
             }),
         },
-        Commands::Add { .. } => commands::add::execute(),
+        Commands::Add {
+            extension,
+            dir,
+            dry_run,
+            force,
+            trust,
+            no_prompt,
+            json,
+        } => commands::add::execute(commands::add::AddArgs {
+            extension,
+            dir,
+            dry_run,
+            force,
+            trust,
+            no_prompt,
+            json,
+        }),
         Commands::Update { .. } => commands::update::execute(),
         Commands::Remove { .. } => commands::remove::execute(),
-        Commands::Convert { .. } => commands::convert::execute(),
+        Commands::Convert {
+            input,
+            to,
+            from,
+            output,
+            metadata,
+            source_uri,
+        } => {
+            let code = commands::convert::execute(commands::convert::ConvertArgs {
+                input,
+                from,
+                to,
+                output,
+                metadata,
+                source_uri,
+            });
+            std::process::exit(code)
+        }
         Commands::Pandoc { .. } => commands::pandoc::execute(),
         Commands::Typst { .. } => commands::typst::execute(),
         Commands::Run { .. } => commands::run::execute(),
@@ -1533,6 +2163,13 @@ fn main() -> Result<()> {
             CallCommands::InlineCss => commands::inline_css::execute(),
         },
         Commands::Lsp => commands::lsp::execute(),
+        Commands::HubLsp {
+            server,
+            header_file,
+        } => commands::hub_lsp::execute(commands::hub_lsp::HubLspArgs {
+            server,
+            header_files: header_file,
+        }),
         Commands::GetConfig {
             file,
             path,
@@ -1551,9 +2188,18 @@ fn main() -> Result<()> {
             profile,
         }),
         Commands::Docs { command } => match command {
-            DocsCommands::Llms(args) => commands::docs_llms::execute(args.mode()),
+            DocsCommands::Serve(args) => {
+                commands::docs_serve::execute(commands::docs_serve::ServeArgs {
+                    page: args.page,
+                    port: args.port,
+                    host: args.host,
+                    no_browser: args.no_browser,
+                    browser: args.browser,
+                })
+            }
+            DocsCommands::Llms(args) => commands::docs_llms::execute(args.mode()?),
         },
-        Commands::AgentsInfo(args) => commands::docs_llms::execute(args.mode()),
+        Commands::AgentsInfo(args) => commands::docs_llms::execute(args.mode()?),
         Commands::Mcp { args } => commands::mcp::run(&args),
 
         Commands::ProvideHub {
@@ -1563,6 +2209,7 @@ fn main() -> Result<()> {
             watch,
             dangerously_accept_requests,
             token,
+            metadata,
         } => commands::provide_hub::execute(commands::provide_hub::ProvideHubArgs {
             project,
             file,
@@ -1570,6 +2217,7 @@ fn main() -> Result<()> {
             watch,
             dangerously_accept_requests,
             token,
+            metadata,
         }),
 
         Commands::Hub {

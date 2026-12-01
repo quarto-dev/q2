@@ -248,6 +248,19 @@ export function FolderIcon({ size }: IconProps) {
   );
 }
 
+/** Folder with the filled Quarto mark in its body — a Quarto project. */
+export function QuartoFolderIcon({ size }: IconProps) {
+  return (
+    <StrokeIcon size={size}>
+      <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
+      <path d="M11.4 12.9 L11.4 10.5 A2.4 2.4 0 0 0 9 12.9 Z" fill="currentColor" stroke="none" />
+      <path d="M12.6 12.9 L15 12.9 A2.4 2.4 0 0 0 12.6 10.5 Z" fill="currentColor" stroke="none" />
+      <path d="M11.4 14.1 L9 14.1 A2.4 2.4 0 0 0 11.4 16.5 Z" fill="currentColor" stroke="none" />
+      <path d="M12.6 14.1 L12.6 16.5 A2.4 2.4 0 0 0 15 14.1 Z" fill="currentColor" stroke="none" />
+    </StrokeIcon>
+  );
+}
+
 /** Folder with a plus — "new folder" action. */
 export function FolderPlusIcon({ size }: IconProps) {
   return (
@@ -401,5 +414,97 @@ export function CommentsHideIcon() {
       <path d={BUBBLE_PATH} fill="none" stroke="currentColor" strokeLinejoin="round" opacity="0.35" />
       <line x1="1" y1="9" x2="11" y2="1" stroke="currentColor" strokeWidth="1.5" />
     </LayoutGlyph>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Replay drawer icons (bd-belnj273) — transport, title, and actions. */
+/* ------------------------------------------------------------------ */
+
+/** Counterclockwise clock arrow — "version history". */
+export function HistoryIcon({ size }: IconProps) {
+  return (
+    <StrokeIcon size={size}>
+      <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+      <path d="M3 3v5h5" />
+      <path d="M12 7v5l4 2" />
+    </StrokeIcon>
+  );
+}
+
+/** Chevron pointing left — "step backward". */
+export function ChevronLeftIcon({ size }: IconProps) {
+  return (
+    <StrokeIcon size={size}>
+      <path d="m14 18-6-6 6-6" />
+    </StrokeIcon>
+  );
+}
+
+/** Chevron pointing right — "step forward". */
+export function ChevronRightIcon({ size }: IconProps) {
+  return (
+    <StrokeIcon size={size}>
+      <path d="m10 18 6-6-6-6" />
+    </StrokeIcon>
+  );
+}
+
+/** Triangle with a bar at its point, facing left — "skip to start". */
+export function SkipBackIcon({ size }: IconProps) {
+  return (
+    <StrokeIcon size={size}>
+      <polygon points="19 20 9 12 19 4 19 20" />
+      <line x1="5" y1="19" x2="5" y2="5" />
+    </StrokeIcon>
+  );
+}
+
+/** Triangle with a bar at its point, facing right — "skip to end". */
+export function SkipForwardIcon({ size }: IconProps) {
+  return (
+    <StrokeIcon size={size}>
+      <polygon points="5 4 15 12 5 20 5 4" />
+      <line x1="19" y1="5" x2="19" y2="19" />
+    </StrokeIcon>
+  );
+}
+
+/** Triangle pointing right — "play". */
+export function PlayIcon({ size }: IconProps) {
+  return (
+    <StrokeIcon size={size}>
+      <polygon points="7 4 20 12 7 20 7 4" />
+    </StrokeIcon>
+  );
+}
+
+/** Two vertical bars — "pause". */
+export function PauseIcon({ size }: IconProps) {
+  return (
+    <StrokeIcon size={size}>
+      <rect x="6" y="4" width="4" height="16" rx="1" />
+      <rect x="14" y="4" width="4" height="16" rx="1" />
+    </StrokeIcon>
+  );
+}
+
+/** Crossed diagonal lines — "close". */
+export function XIcon({ size }: IconProps) {
+  return (
+    <StrokeIcon size={size}>
+      <path d="M18 6 6 18" />
+      <path d="m6 6 12 12" />
+    </StrokeIcon>
+  );
+}
+
+/** Counterclockwise arrow returning to a point — "restore a version". */
+export function UndoIcon({ size }: IconProps) {
+  return (
+    <StrokeIcon size={size}>
+      <path d="M9 14 4 9l5-5" />
+      <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+    </StrokeIcon>
   );
 }

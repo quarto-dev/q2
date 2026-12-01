@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import ReplayDrawer from './ReplayDrawer';
 import type { ReplayState, ReplayControls } from '../hooks/useReplayMode';
 
@@ -23,6 +23,7 @@ function makeState(overrides: Partial<ReplayState> = {}): ReplayState {
     isPlaying: false,
     playbackSpeed: 1,
     currentContent: '',
+    currentHeads: null,
     timestamp: null,
     actor: null,
     chunkActors: [],
@@ -63,12 +64,18 @@ describe('ReplayDrawer', () => {
   describe('collapsed state', () => {
     it('renders chevron and "History" label', () => {
       render(<ReplayDrawer state={makeState()} controls={controls} />);
-      expect(screen.getByText('Replay')).toBeDefined();
+      expect(screen.getByText('Version history')).toBeDefined();
+    });
+
+    it('renders a history icon and a chevron in the toggle', () => {
+      render(<ReplayDrawer state={makeState()} controls={controls} />);
+      const toggle = screen.getByText('Version history').closest('button')!;
+      expect(toggle.querySelectorAll('svg').length).toBe(2);
     });
 
     it('clicking the bar calls controls.enter()', () => {
       render(<ReplayDrawer state={makeState()} controls={controls} />);
-      fireEvent.click(screen.getByText('Replay'));
+      fireEvent.click(screen.getByText('Version history'));
       expect(controls.enter).toHaveBeenCalled();
     });
   });
@@ -79,6 +86,7 @@ describe('ReplayDrawer', () => {
       historyLength: 100,
       currentIndex: 42,
       currentContent: 'hello',
+      currentHeads: null,
       timestamp: 1710000000,
       actor: 'abcdef0123456789abcdef0123456789',
       chunkActors: Array.from({ length: 10 }, () => [{ actor: 'abcdef0123456789abcdef0123456789', fraction: 1 }]),
@@ -105,15 +113,24 @@ describe('ReplayDrawer', () => {
       expect(controls.seekToEnd).toHaveBeenCalled();
     });
 
-    it('renders Apply button and handle', () => {
-      render(<ReplayDrawer state={activeState} controls={controls} />);
-      expect(screen.getByText('Restore')).toBeDefined();
+    it('renders Restore button and close button (no drag handle)', () => {
+      const { container } = render(<ReplayDrawer state={activeState} controls={controls} />);
+      expect(screen.getByText('Restore this version')).toBeDefined();
       expect(screen.getByLabelText('Close replay')).toBeDefined();
+      expect(container.querySelector('.replay-drawer__handle')).toBeNull();
+    });
+
+    it('restore renders as the primary action with an icon', () => {
+      render(<ReplayDrawer state={activeState} controls={controls} />);
+      const btn = screen.getByText('Restore this version').closest('button')!;
+      expect(btn.className).toContain('replay-drawer__restore');
+      expect(btn.querySelector('svg')).not.toBeNull();
     });
 
     it('renders position indicator', () => {
       render(<ReplayDrawer state={activeState} controls={controls} />);
-      expect(screen.getByText(/43\/100/)).toBeDefined();
+      const current = screen.getByText('43');
+      expect(current.closest('.replay-drawer__position')?.textContent).toBe('43 / 100');
     });
 
     it('renders actor short hash when no identity available', () => {
@@ -127,6 +144,24 @@ describe('ReplayDrawer', () => {
       expect(screen.getByText('Alice')).toBeDefined();
     });
 
+    it('truncates long actor names and exposes the full name in a tooltip', async () => {
+      const longName = 'A'.repeat(100);
+      const identities = {
+        'abcdef0123456789abcdef0123456789': { name: longName, color: '#E91E63' },
+      };
+      render(<ReplayDrawer state={activeState} controls={controls} identities={identities} />);
+
+      const actorName = screen.getByText(longName);
+      expect(actorName.className).toContain('qh-truncate');
+
+      const { readFileSync } = await import('node:fs');
+      const styles = readFileSync('src/components/ReplayDrawer.css', 'utf8');
+      expect(styles).toMatch(/\.replay-drawer__actor\s*\{[^}]*min-width:\s*0;/s);
+
+      fireEvent.focus(actorName.closest('.replay-drawer__actor')!);
+      expect(screen.getByRole('tooltip').textContent).toBe(longName);
+    });
+
     it('renders truncated hex when identity is not in map', () => {
       const identities = { 'otheractor': { name: 'Bob', color: '#4CAF50' } };
       render(<ReplayDrawer state={activeState} controls={controls} identities={identities} />);
@@ -137,7 +172,7 @@ describe('ReplayDrawer', () => {
       mockAuthorId = 'abcdef0123456789abcdef0123456789';
       const identities = { 'abcdef0123456789abcdef0123456789': { name: 'Alice', color: '#E91E63' } };
       render(<ReplayDrawer state={activeState} controls={controls} identities={identities} />);
-      const actorEl = screen.getByText('Alice');
+      const actorEl = screen.getByText('Alice').closest('.replay-drawer__actor')!;
       expect(actorEl.className).toContain('replay-drawer__actor--me');
     });
 
@@ -145,14 +180,14 @@ describe('ReplayDrawer', () => {
       mockAuthorId = 'different0123456789abcdef01234567';
       const identities = { 'abcdef0123456789abcdef0123456789': { name: 'Alice', color: '#E91E63' } };
       render(<ReplayDrawer state={activeState} controls={controls} identities={identities} />);
-      const actorEl = screen.getByText('Alice');
+      const actorEl = screen.getByText('Alice').closest('.replay-drawer__actor')!;
       expect(actorEl.className).not.toContain('replay-drawer__actor--me');
     });
 
     it('applies --me CSS class with truncated hex when no identity', () => {
       mockAuthorId = 'abcdef0123456789abcdef0123456789';
       render(<ReplayDrawer state={activeState} controls={controls} />);
-      const actorEl = screen.getByText('abcdef01');
+      const actorEl = screen.getByText('abcdef01').closest('.replay-drawer__actor')!;
       expect(actorEl.className).toContain('replay-drawer__actor--me');
     });
 
@@ -190,6 +225,7 @@ describe('ReplayDrawer', () => {
           historyLength: 4,
           currentIndex: 3,
           currentContent: 'hello',
+          currentHeads: null,
           timestamp: 1710000000,
           actor: KEY,
           chunkActors: [
@@ -203,10 +239,10 @@ describe('ReplayDrawer', () => {
           <ReplayDrawer state={mixed} controls={controls} identities={identities} />,
         );
 
-        // One continuous color band: every actor-colored waveform rect uses
-        // the single identity entry's color.
+        // One continuous color band: every actor-colored waveform rect in
+        // the (played) past group uses the single identity entry's color.
         const rects = container.querySelectorAll<SVGRectElement>(
-          '.replay-waveform rect:not([fill="#1f3460"]):not([fill^="rgba"])',
+          '.replay-waveform__past rect',
         );
         expect(rects.length).toBe(4);
         for (const rect of rects) {
@@ -214,18 +250,18 @@ describe('ReplayDrawer', () => {
         }
 
         // The current step highlights as "me" with the shared identity name.
-        const actorEl = screen.getByText('Alice');
+        const actorEl = screen.getByText('Alice').closest('.replay-drawer__actor')!;
         expect(actorEl.className).toContain('replay-drawer__actor--me');
       });
     });
 
-    it('Apply button calls controls.apply()', () => {
+    it('Restore button calls controls.apply()', () => {
       render(<ReplayDrawer state={activeState} controls={controls} />);
-      fireEvent.click(screen.getByText('Restore'));
+      fireEvent.click(screen.getByText('Restore this version'));
       expect(controls.apply).toHaveBeenCalled();
     });
 
-    it('handle calls controls.exit()', () => {
+    it('close button calls controls.exit()', () => {
       render(<ReplayDrawer state={activeState} controls={controls} />);
       fireEvent.click(screen.getByLabelText('Close replay'));
       expect(controls.exit).toHaveBeenCalled();
@@ -233,14 +269,14 @@ describe('ReplayDrawer', () => {
 
     it('clicking the toggle calls controls.exit()', () => {
       render(<ReplayDrawer state={activeState} controls={controls} />);
-      fireEvent.click(screen.getByText('Replay'));
+      fireEvent.click(screen.getByText('Version history'));
       expect(controls.exit).toHaveBeenCalled();
     });
 
     it('header row does not exit on click', () => {
       render(<ReplayDrawer state={activeState} controls={controls} />);
       // Clicking the position text in the header should not trigger exit
-      fireEvent.click(screen.getByText(/43\/100/));
+      fireEvent.click(screen.getByText('43'));
       expect(controls.exit).not.toHaveBeenCalled();
     });
 
@@ -253,6 +289,14 @@ describe('ReplayDrawer', () => {
       expect(screen.getByLabelText('Pause')).toBeDefined();
     });
 
+    it('play/pause render as uniform ghost buttons (no filled-play modifier)', () => {
+      render(<ReplayDrawer state={activeState} controls={controls} />);
+      expect(screen.getByLabelText('Play').className).toBe('replay-drawer__btn');
+      const playingState = makeState({ ...activeState, isPlaying: true });
+      render(<ReplayDrawer state={playingState} controls={controls} />);
+      expect(screen.getByLabelText('Pause').className).toBe('replay-drawer__btn');
+    });
+
     it('scrubber onChange calls controls.seekTo()', () => {
       render(<ReplayDrawer state={activeState} controls={controls} />);
       const scrubber = screen.getByRole('slider');
@@ -263,7 +307,7 @@ describe('ReplayDrawer', () => {
     it('speed button shows current speed and calls cycleSpeed', () => {
       render(<ReplayDrawer state={activeState} controls={controls} />);
       const speedBtn = screen.getByLabelText('Playback speed');
-      expect(speedBtn.textContent).toBe('1x');
+      expect(speedBtn.textContent).toBe('1×');
       fireEvent.click(speedBtn);
       expect(controls.cycleSpeed).toHaveBeenCalled();
     });
@@ -271,7 +315,190 @@ describe('ReplayDrawer', () => {
     it('speed button reflects 4x speed', () => {
       const fastState = makeState({ ...activeState, playbackSpeed: 4 });
       render(<ReplayDrawer state={fastState} controls={controls} />);
-      expect(screen.getByLabelText('Playback speed').textContent).toBe('4x');
+      expect(screen.getByLabelText('Playback speed').textContent).toBe('4×');
+    });
+
+    it('adds a (you) suffix to the current user actor chip', () => {
+      mockAuthorId = 'abcdef0123456789abcdef0123456789';
+      const identities = { 'abcdef0123456789abcdef0123456789': { name: 'Alice', color: '#E91E63' } };
+      const { container } = render(
+        <ReplayDrawer state={activeState} controls={controls} identities={identities} />,
+      );
+      expect(container.querySelector('.replay-drawer__actor-you')?.textContent).toBe('(you)');
+    });
+
+    it('omits the (you) suffix for other actors', () => {
+      mockAuthorId = 'different0123456789abcdef01234567';
+      const identities = { 'abcdef0123456789abcdef0123456789': { name: 'Alice', color: '#E91E63' } };
+      const { container } = render(
+        <ReplayDrawer state={activeState} controls={controls} identities={identities} />,
+      );
+      expect(container.querySelector('.replay-drawer__actor-you')).toBeNull();
+    });
+  });
+
+  describe('unknown metadata', () => {
+    // A step whose change carries no timestamp / attribution key must not
+    // leak a bare `0` into the header (React renders falsy numbers inside
+    // `{cond && …}`) — it shows an explicit 'unknown' label instead.
+    const unknownState = makeState({
+      isActive: true,
+      historyLength: 5,
+      currentIndex: 2,
+      currentContent: 'hello',
+      currentHeads: null,
+      timestamp: null,
+      actor: null,
+    });
+
+    it('labels a missing timestamp "unknown" and missing attribution "anonymous"', () => {
+      render(<ReplayDrawer state={unknownState} controls={controls} />);
+      expect(screen.getByText('unknown')).toBeDefined();
+      expect(screen.getByText('anonymous')).toBeDefined();
+    });
+
+    it('treats a 0 timestamp (unset change time) as unknown', () => {
+      const zeroTs = makeState({
+        ...unknownState,
+        timestamp: 0,
+        actor: 'abcdef0123456789abcdef0123456789',
+      });
+      const { container } = render(<ReplayDrawer state={zeroTs} controls={controls} />);
+      const info = container.querySelector('.replay-drawer__info')!;
+      expect(screen.getByText('unknown')).toBeDefined();
+      expect(info.textContent!.startsWith('0')).toBe(false);
+    });
+  });
+
+  describe('waveform', () => {
+    const activeState = makeState({
+      isActive: true,
+      historyLength: 100,
+      currentIndex: 42,
+      currentContent: 'hello',
+      currentHeads: null,
+      timestamp: 1710000000,
+      actor: 'abcdef0123456789abcdef0123456789',
+      chunkActors: Array.from({ length: 10 }, () => [{ actor: 'abcdef0123456789abcdef0123456789', fraction: 1 }]),
+    });
+
+    it('track rect carries a CSS class, not a hard-coded fill', () => {
+      const { container } = render(<ReplayDrawer state={activeState} controls={controls} />);
+      const track = container.querySelector('.replay-waveform__track');
+      expect(track).not.toBeNull();
+      expect(track!.getAttribute('fill')).toBeNull();
+    });
+
+    it('renders past and future clip groups mirroring the actor chunks', () => {
+      const { container } = render(<ReplayDrawer state={activeState} controls={controls} />);
+      const past = container.querySelectorAll('.replay-waveform__past rect');
+      const future = container.querySelectorAll('.replay-waveform__future rect');
+      expect(past.length).toBe(10);
+      expect(future.length).toBe(10);
+    });
+
+    it('clips the waveform at the playhead position', () => {
+      const { container } = render(<ReplayDrawer state={activeState} controls={controls} />);
+      // currentIndex 42 of 100 → 42/99 × 100 = 42.4242…
+      const pastClip = container.querySelector('.replay-waveform__clip-past rect');
+      const futureClip = container.querySelector('.replay-waveform__clip-future rect');
+      expect(parseFloat(pastClip!.getAttribute('width')!)).toBeCloseTo(42.4242, 3);
+      expect(parseFloat(futureClip!.getAttribute('x')!)).toBeCloseTo(42.4242, 3);
+      expect(parseFloat(futureClip!.getAttribute('width')!)).toBeCloseTo(57.5758, 3);
+    });
+
+    it('renders contiguous columns when chunks are few', () => {
+      const { container } = render(<ReplayDrawer state={activeState} controls={controls} />);
+      const rects = container.querySelectorAll<SVGRectElement>('.replay-waveform__past rect');
+      // 10 chunks → columns tile the full width (no gaps).
+      expect(parseFloat(rects[0].getAttribute('x')!)).toBeCloseTo(0, 5);
+      expect(parseFloat(rects[0].getAttribute('width')!)).toBeCloseTo(10, 5);
+      expect(parseFloat(rects[1].getAttribute('x')!)).toBeCloseTo(10, 5);
+    });
+
+    it('renders contiguous columns even when chunks are dense', () => {
+      const denseState = makeState({
+        ...activeState,
+        chunkActors: Array.from({ length: 40 }, () => [{ actor: 'abcdef0123456789abcdef0123456789', fraction: 1 }]),
+      });
+      const { container } = render(<ReplayDrawer state={denseState} controls={controls} />);
+      const rects = container.querySelectorAll<SVGRectElement>('.replay-waveform__past rect');
+      // 40 chunks → column width 2.5, still no gaps (review feedback:
+      // inter-column gaps read as missing data, not separators).
+      expect(rects.length).toBe(40);
+      expect(parseFloat(rects[0].getAttribute('x')!)).toBeCloseTo(0, 5);
+      expect(parseFloat(rects[0].getAttribute('width')!)).toBeCloseTo(2.5, 5);
+      expect(parseFloat(rects[1].getAttribute('x')!)).toBeCloseTo(2.5, 5);
+    });
+
+    it('renders a playhead with caret at the progress position', () => {
+      const { container } = render(<ReplayDrawer state={activeState} controls={controls} />);
+      const playhead = container.querySelector<HTMLElement>('.replay-waveform__playhead');
+      expect(playhead).not.toBeNull();
+      expect(playhead!.style.left.startsWith('42.42')).toBe(true);
+      expect(playhead!.querySelector('.replay-waveform__playhead-caret')).not.toBeNull();
+    });
+
+    it('scrubber hover tooltip shows the timestamp and change number', () => {
+      const tsControls = makeControls({
+        getTimestampAtIndex: vi.fn().mockReturnValue(1710000000),
+      });
+      const { container } = render(<ReplayDrawer state={activeState} controls={tsControls} />);
+      const input = screen.getByRole('slider');
+      vi.spyOn(input, 'getBoundingClientRect').mockReturnValue({
+        left: 0, width: 200, top: 0, right: 200, bottom: 30, height: 30, x: 0, y: 0,
+        toJSON: () => ({}),
+      } as DOMRect);
+      fireEvent.mouseMove(input, { clientX: 100 });
+      const tip = container.querySelector('.replay-drawer__tooltip');
+      expect(tip).not.toBeNull();
+      expect(tip!.textContent).toContain('Change 51');
+      expect(tip!.textContent).toContain('2024');
+    });
+  });
+
+  describe('tooltip shortcut hints', () => {
+    const activeState = makeState({
+      isActive: true,
+      historyLength: 100,
+      currentIndex: 42,
+      currentContent: 'hello',
+      currentHeads: null,
+      chunkActors: [],
+    });
+
+    it('play/pause tooltip carries the Space hint', () => {
+      render(<ReplayDrawer state={activeState} controls={controls} />);
+      const play = screen.getByLabelText('Play');
+      fireEvent.focus(play);
+      expect(screen.getByRole('tooltip').textContent).toBe('Play (Space)');
+      fireEvent.blur(play);
+    });
+
+    it('step backward tooltip carries the arrow hint', () => {
+      render(<ReplayDrawer state={activeState} controls={controls} />);
+      const step = screen.getByLabelText('Step backward');
+      fireEvent.focus(step);
+      expect(screen.getByRole('tooltip').textContent).toBe('Step backward (←)');
+      fireEvent.blur(step);
+    });
+
+    it('close button tooltip carries the Esc hint', () => {
+      render(<ReplayDrawer state={activeState} controls={controls} />);
+      const close = screen.getByLabelText('Close replay');
+      fireEvent.focus(close);
+      expect(screen.getByRole('tooltip').textContent).toBe('Close replay (Esc)');
+      fireEvent.blur(close);
+    });
+
+    it('restore tooltip states that history is preserved', () => {
+      render(<ReplayDrawer state={activeState} controls={controls} />);
+      const restore = screen.getByText('Restore this version').closest('button')!;
+      fireEvent.focus(restore);
+      expect(screen.getByRole('tooltip').textContent).toBe(
+        'Replace the document with this version (history is preserved)',
+      );
+      fireEvent.blur(restore);
     });
   });
 
@@ -281,6 +508,7 @@ describe('ReplayDrawer', () => {
       historyLength: 100,
       currentIndex: 50,
       currentContent: 'test',
+      currentHeads: null,
       chunkActors: Array.from({ length: 10 }, () => [{ actor: 'actor1', fraction: 1 }]),
     });
 
@@ -340,6 +568,7 @@ describe('ReplayDrawer', () => {
         historyLength: 100,
         currentIndex: 42,
         currentContent: 'hello',
+        currentHeads: null,
         timestamp: 1710000000,
         actor: 'abcdef0123456789abcdef0123456789',
         chunkActors: [],
@@ -462,56 +691,20 @@ describe('ReplayDrawer', () => {
       expect(screen.getByRole('tooltip').textContent).toBe('Hide authors overlay');
     });
 
-    it('renders disabled with an explanatory tooltip when attributionDisabled is true', () => {
+    it.each([
+      ['collapsed', makeState()],
+      ['expanded', makeState({ isActive: true, historyLength: 100, currentIndex: 42, currentContent: 'hello', currentHeads: null, timestamp: 1710000000, actor: 'abcdef0123456789abcdef0123456789', chunkActors: [] })],
+    ])('is hidden in the %s drawer when attributionDisabled is true', (_name, state) => {
       render(
         <ReplayDrawer
-          state={makeState()}
-          controls={controls}
-          attributionOn={false}
-          onAttributionChange={vi.fn()}
-          attributionDisabled={true}
-        />,
-      );
-      const pill = screen.getByLabelText(/unavailable/);
-      expect((pill as HTMLButtonElement).disabled).toBe(true);
-      // Disabled buttons swallow pointer events, so the tooltip's hover
-      // handlers live on its wrapper span. Hover shows after a 400ms delay.
-      vi.useFakeTimers();
-      fireEvent.mouseOver(pill.parentElement!);
-      act(() => vi.advanceTimersByTime(450));
-      expect(screen.getByRole('tooltip').textContent).toMatch(/not available for this format/);
-      vi.useRealTimers();
-    });
-
-    it('suppresses on/generating modifier classes while disabled', () => {
-      render(
-        <ReplayDrawer
-          state={makeState()}
+          state={state}
           controls={controls}
           attributionOn={true}
           onAttributionChange={vi.fn()}
-          attributionGenerating={true}
           attributionDisabled={true}
         />,
       );
-      const pill = screen.getByLabelText(/unavailable/);
-      expect(pill.className).not.toContain('replay-drawer__attribution--on');
-      expect(pill.className).not.toContain('replay-drawer__attribution--generating');
-    });
-
-    it('does not fire onAttributionChange when clicked while disabled', () => {
-      const onChange = vi.fn();
-      render(
-        <ReplayDrawer
-          state={makeState()}
-          controls={controls}
-          attributionOn={false}
-          onAttributionChange={onChange}
-          attributionDisabled={true}
-        />,
-      );
-      fireEvent.click(screen.getByLabelText(/unavailable/));
-      expect(onChange).not.toHaveBeenCalled();
+      expect(screen.queryByLabelText(/Authors/)).toBeNull();
     });
   });
 
@@ -542,6 +735,7 @@ describe('ReplayDrawer', () => {
         historyLength: 100,
         currentIndex: 42,
         currentContent: 'hello',
+        currentHeads: null,
         timestamp: 1710000000,
         actor: 'abcdef0123456789abcdef0123456789',
         chunkActors: [],

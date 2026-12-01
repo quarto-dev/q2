@@ -8,13 +8,21 @@
  * like `pandoc.utils.stringify()`.
  */
 
-use mlua::{Function, Lua, Result, Table, Value};
+use mlua::{AnyUserData, Error, Function, Lua, Result, Table, Value};
 use sha1::{Digest, Sha1};
 
 use crate::pandoc::{Block, Inline, LineBreak};
+use quarto_pandoc_types::config_value::{ConfigMapEntry, ConfigValue, ConfigValueKind};
 use quarto_source_map::{By, SourceInfo};
 
-use super::types::{LuaBlock, LuaInline, filter_source_info, inlines_to_lua_table};
+use super::config_value::{LuaConfigNull, LuaConfigSpecial, peek_config_value, push_config_value};
+use super::constructors::LuaListAttributes;
+use super::metadata::LuaMetaProxy;
+use super::nodes::{LuaNodes, NodesShape};
+use super::pandoc_doc::peek_pandoc_doc;
+use super::types::{
+    LuaAttr, LuaBlock, LuaCitation, LuaInline, filter_source_info, inlines_to_lua_table,
+};
 
 /// Register the pandoc.utils namespace
 pub fn register_pandoc_utils(lua: &Lua, pandoc: &Table) -> Result<()> {
@@ -23,8 +31,8 @@ pub fn register_pandoc_utils(lua: &Lua, pandoc: &Table) -> Result<()> {
     // pandoc.utils.stringify(element)
     utils.set(
         "stringify",
-        lua.create_function(|_lua, value: Value| {
-            let result = stringify_value(&value)?;
+        lua.create_function(|lua, value: Value| {
+            let result = stringify_value(lua, &value)?;
             Ok(result)
         })?,
     )?;
@@ -98,7 +106,7 @@ fn create_blocks_to_inlines(lua: &Lua) -> Result<Function> {
         };
 
         // Extract blocks
-        let block_list = extract_blocks(&blocks)?;
+        let block_list = extract_blocks(lua, &blocks)?;
 
         // Convert blocks to inlines
         let mut result_inlines: Vec<Inline> = Vec::new();
@@ -117,30 +125,31 @@ fn create_blocks_to_inlines(lua: &Lua) -> Result<Function> {
     })
 }
 
-/// Extract blocks from a Lua value (either table of blocks or single block)
-fn extract_blocks(value: &Value) -> Result<Vec<Block>> {
+/// Extract blocks from a Lua value: a table of blocks, a single block, or
+/// a `pandoc.Nodes` (resolved in block context, so an inlines-shaped one
+/// is a single `Plain`). A `Nodes` inside the table splices, as it does
+/// in every other content list. Anything else contributes nothing.
+fn extract_blocks(lua: &Lua, value: &Value) -> Result<Vec<Block>> {
+    fn push_from(lua: &Lua, ud: &AnyUserData, blocks: &mut Vec<Block>) {
+        if let Ok(block) = ud.borrow::<LuaBlock>() {
+            blocks.push(block.clone_block());
+        } else if let Ok(nodes) = ud.borrow::<LuaNodes>() {
+            blocks.extend(nodes.to_blocks(lua));
+        }
+    }
+    let mut blocks = Vec::new();
     match value {
         Value::Table(table) => {
-            let mut blocks = Vec::new();
             for i in 1..=table.raw_len() {
-                let val: Value = table.raw_get(i)?;
-                if let Value::UserData(ud) = val
-                    && let Ok(block) = ud.borrow::<LuaBlock>()
-                {
-                    blocks.push(block.clone_block());
+                if let Value::UserData(ud) = table.raw_get::<Value>(i)? {
+                    push_from(lua, &ud, &mut blocks);
                 }
             }
-            Ok(blocks)
         }
-        Value::UserData(ud) => {
-            if let Ok(block) = ud.borrow::<LuaBlock>() {
-                Ok(vec![block.clone_block()])
-            } else {
-                Ok(vec![])
-            }
-        }
-        _ => Ok(vec![]),
+        Value::UserData(ud) => push_from(lua, ud, &mut blocks),
+        _ => {}
     }
+    Ok(blocks)
 }
 
 /// Convert a block to its inline content
@@ -297,42 +306,7 @@ fn create_type(lua: &Lua) -> Result<Function> {
                 }
             }
             Value::UserData(ud) => {
-                // For our Pandoc userdata types, return the specific element type
-                // Check these first before falling back to generic __name
-                if let Ok(inline) = ud.borrow::<LuaInline>() {
-                    return Ok(get_inline_type_name(&inline.borrow_inline()));
-                }
-                if let Ok(block) = ud.borrow::<LuaBlock>() {
-                    return Ok(get_block_type_name(&block.borrow_block()));
-                }
-                if ud.borrow::<crate::lua::types::LuaCitation>().is_ok() {
-                    return Ok("Citation".to_string());
-                }
-                if ud.borrow::<crate::lua::nodes::LuaNodes>().is_ok() {
-                    return Ok("Nodes".to_string());
-                }
-                if ud.borrow::<crate::lua::metadata::LuaMetaProxy>().is_ok() {
-                    return Ok("Meta".to_string());
-                }
-                if ud
-                    .borrow::<crate::lua::constructors::LuaListAttributes>()
-                    .is_ok()
-                {
-                    return Ok("ListAttributes".to_string());
-                }
-                if let Ok(special) = ud.borrow::<crate::lua::config_value::LuaConfigSpecial>() {
-                    return Ok(special.kind.type_name().to_string());
-                }
-                if ud
-                    .borrow::<crate::lua::config_value::LuaConfigNull>()
-                    .is_ok()
-                {
-                    return Ok("Null".to_string());
-                }
-                // For other userdata, try metatable __name
-                if let Ok(mt) = ud.metatable()
-                    && let Ok(name) = mt.get::<String>("__name")
-                {
+                if let Some(name) = userdata_type_name(ud) {
                     return Ok(name);
                 }
             }
@@ -347,63 +321,44 @@ fn create_type(lua: &Lua) -> Result<Function> {
     })
 }
 
-/// Get the type name for an inline element
-fn get_inline_type_name(inline: &Inline) -> String {
-    match inline {
-        Inline::Str(_) => "Str".to_string(),
-        Inline::Space(_) => "Space".to_string(),
-        Inline::SoftBreak(_) => "SoftBreak".to_string(),
-        Inline::LineBreak(_) => "LineBreak".to_string(),
-        Inline::Emph(_) => "Emph".to_string(),
-        Inline::Strong(_) => "Strong".to_string(),
-        Inline::Underline(_) => "Underline".to_string(),
-        Inline::Strikeout(_) => "Strikeout".to_string(),
-        Inline::Superscript(_) => "Superscript".to_string(),
-        Inline::Subscript(_) => "Subscript".to_string(),
-        Inline::SmallCaps(_) => "SmallCaps".to_string(),
-        Inline::Quoted(_) => "Quoted".to_string(),
-        Inline::Code(_) => "Code".to_string(),
-        Inline::Math(_) => "Math".to_string(),
-        Inline::RawInline(_) => "RawInline".to_string(),
-        Inline::Link(_) => "Link".to_string(),
-        Inline::Image(_) => "Image".to_string(),
-        Inline::Span(_) => "Span".to_string(),
-        Inline::Note(_) => "Note".to_string(),
-        Inline::Cite(_) => "Cite".to_string(),
-        Inline::Shortcode(_) => "Shortcode".to_string(),
-        Inline::NoteReference(_) => "NoteReference".to_string(),
-        Inline::Attr(_) => "Attr".to_string(),
-        Inline::Insert(_) => "Insert".to_string(),
-        Inline::Delete(_) => "Delete".to_string(),
-        Inline::Highlight(_) => "Highlight".to_string(),
-        Inline::EditComment(_) => "EditComment".to_string(),
-        Inline::Custom(_) => "Custom".to_string(),
+/// The `pandoc.utils.type` name of a userdata: `Inline` or `Block` for
+/// an element (Pandoc's `__name`; the tag is `elem.t`), the fixed name
+/// for q2's other userdata, else the metatable's `__name`. `None` when
+/// there is no name to give.
+fn userdata_type_name(ud: &AnyUserData) -> Option<String> {
+    if ud.is::<LuaInline>() {
+        return Some("Inline".to_string());
     }
-}
-
-/// Get the type name for a block element
-fn get_block_type_name(block: &Block) -> String {
-    match block {
-        Block::Paragraph(_) => "Para".to_string(),
-        Block::Plain(_) => "Plain".to_string(),
-        Block::Header(_) => "Header".to_string(),
-        Block::CodeBlock(_) => "CodeBlock".to_string(),
-        Block::RawBlock(_) => "RawBlock".to_string(),
-        Block::BlockQuote(_) => "BlockQuote".to_string(),
-        Block::BulletList(_) => "BulletList".to_string(),
-        Block::OrderedList(_) => "OrderedList".to_string(),
-        Block::DefinitionList(_) => "DefinitionList".to_string(),
-        Block::Div(_) => "Div".to_string(),
-        Block::LineBlock(_) => "LineBlock".to_string(),
-        Block::Table(_) => "Table".to_string(),
-        Block::Figure(_) => "Figure".to_string(),
-        Block::HorizontalRule(_) => "HorizontalRule".to_string(),
-        Block::CaptionBlock(_) => "CaptionBlock".to_string(),
-        Block::BlockMetadata(_) => "BlockMetadata".to_string(),
-        Block::NoteDefinitionPara(_) => "NoteDefinitionPara".to_string(),
-        Block::NoteDefinitionFencedBlock(_) => "NoteDefinitionFencedBlock".to_string(),
-        Block::Custom(_) => "Custom".to_string(),
+    if ud.is::<LuaBlock>() {
+        return Some("Block".to_string());
     }
+    if ud.is::<LuaAttr>() {
+        return Some("Attr".to_string());
+    }
+    if ud.is::<LuaCitation>() {
+        return Some("Citation".to_string());
+    }
+    if ud.is::<LuaNodes>() {
+        return Some("Nodes".to_string());
+    }
+    if ud.is::<LuaMetaProxy>() {
+        return Some("Meta".to_string());
+    }
+    if ud.is::<LuaListAttributes>() {
+        return Some("ListAttributes".to_string());
+    }
+    if let Ok(special) = ud.borrow::<LuaConfigSpecial>() {
+        return Some(special.kind.type_name().to_string());
+    }
+    if ud.is::<LuaConfigNull>() {
+        return Some("Null".to_string());
+    }
+    if ud.is::<super::version::LuaVersion>() {
+        return Some("Version".to_string());
+    }
+    ud.metatable()
+        .ok()
+        .and_then(|mt| mt.get::<String>("__name").ok())
 }
 
 /// sha1(input)
@@ -782,26 +737,80 @@ fn create_to_roman_numeral(lua: &Lua) -> Result<Function> {
     })
 }
 
-/// Convert a Lua value (block, inline, list of elements) to plain text
-fn stringify_value(value: &Value) -> Result<String> {
+/// Convert a Lua value (block, inline, list of elements) to plain text.
+///
+/// Pandoc's `stringify` takes a Pandoc, Block, Inline, Citation or
+/// MetaValue (booleans, numbers, strings, lists, maps), gives `""` for an
+/// `Attr` or `ListAttributes`, and errors on anything else. This mirrors
+/// that over q2's userdata, with two things pandoc has no counterpart
+/// for: a `pandoc.Nodes` stringifies its contents (blocks or inlines),
+/// a document's metadata is stringified like any other metadata map
+/// (q2's metadata also carries project config, so it is larger than
+/// pandoc's, and scalars count, where pandoc's document walk skips them),
+/// and `nil` (and an explicit `quarto.config.null()`) is `""`, because a
+/// missing metadata key or shortcode kwarg reads as `nil` here
+/// (D-stringify-nil).
+pub(crate) fn stringify_value(lua: &Lua, value: &Value) -> Result<String> {
     match value {
         Value::UserData(ud) => {
-            // Try to extract as LuaInline
             if let Ok(inline) = ud.borrow::<LuaInline>() {
                 return Ok(stringify_inline(&inline.borrow_inline()));
             }
-            // Try to extract as LuaBlock
             if let Ok(block) = ud.borrow::<LuaBlock>() {
                 return Ok(stringify_block(&block.borrow_block()));
             }
-            Ok(String::new())
+            if let Ok(nodes) = ud.borrow::<LuaNodes>() {
+                return Ok(match &nodes.shape {
+                    NodesShape::Empty => String::new(),
+                    NodesShape::Inlines(inlines) => stringify_inlines(inlines),
+                    NodesShape::Blocks(blocks) => stringify_blocks(blocks),
+                });
+            }
+            if let Ok(citation) = ud.borrow::<LuaCitation>() {
+                // Pandoc walks a Citation's inlines: prefix then suffix.
+                citation.flush_property_cache(lua)?;
+                let c = citation.cell.borrow();
+                return Ok(stringify_inlines(&c.prefix) + &stringify_inlines(&c.suffix));
+            }
+            if let Ok(proxy) = ud.borrow::<LuaMetaProxy>() {
+                return match proxy.node() {
+                    Some(node) => stringify_config_value(lua, node),
+                    None => Ok(String::new()),
+                };
+            }
+            if let Ok(special) = ud.borrow::<LuaConfigSpecial>() {
+                return Ok(special.value.borrow().clone());
+            }
+            if ud.is::<LuaAttr>() || ud.is::<LuaListAttributes>() || ud.is::<LuaConfigNull>() {
+                return Ok(String::new());
+            }
+            Err(Error::runtime(format!(
+                "Q-11-3: Block, Inline, Nodes, Citation, or Meta value expected, got {}",
+                userdata_type_name(ud).unwrap_or_else(|| "userdata".to_string())
+            )))
         }
         Value::Table(table) => {
-            // Handle table of elements
+            // A document: pandoc's `query` over `Pandoc meta blocks`
+            // visits the metadata first, then the blocks (GH #1015).
+            if table
+                .metatable()
+                .is_some_and(|mt| mt.raw_get::<String>("__name").is_ok_and(|n| n == "Pandoc"))
+            {
+                let doc = peek_pandoc_doc(lua, value.clone())?;
+                return Ok(stringify_config_value(lua, &doc.meta)? + &stringify_blocks(&doc.blocks));
+            }
+            // A map with no array part (a `Meta` table, or a nested
+            // metadata map, which reads as a plain table) is a MetaMap:
+            // its values in key order (GH #1015).
+            if table.raw_len() == 0 && table.clone().pairs::<Value, Value>().next().is_some() {
+                let meta = peek_config_value(lua, value.clone(), None, &filter_source_info(lua))?;
+                return stringify_config_value(lua, &meta);
+            }
+            // A list of elements.
             let mut result = String::new();
             for item in table.clone().sequence_values::<Value>() {
                 let item = item?;
-                result.push_str(&stringify_value(&item)?);
+                result.push_str(&stringify_value(lua, &item)?);
             }
             Ok(result)
         }
@@ -816,13 +825,39 @@ fn stringify_value(value: &Value) -> Result<String> {
     }
 }
 
+/// Plain text of a metadata node, as pandoc's `stringify` renders a
+/// MetaValue: prose through the inline/block walk, a list or map as the
+/// concatenation of its values (a map in key order, pandoc's
+/// `Map.toList`), a scalar as the text of the Lua value it reads as.
+fn stringify_config_value(lua: &Lua, node: &ConfigValue) -> Result<String> {
+    match &node.value {
+        ConfigValueKind::PandocInlines(inlines) => Ok(stringify_inlines(inlines)),
+        ConfigValueKind::PandocBlocks(blocks) => Ok(stringify_blocks(blocks)),
+        ConfigValueKind::Array(items) => items
+            .iter()
+            .map(|item| stringify_config_value(lua, item))
+            .collect(),
+        ConfigValueKind::Map(entries) => {
+            let mut sorted: Vec<&ConfigMapEntry> = entries.iter().collect();
+            sorted.sort_by(|a, b| a.key.cmp(&b.key));
+            sorted
+                .iter()
+                .map(|entry| stringify_config_value(lua, &entry.value))
+                .collect()
+        }
+        ConfigValueKind::Path(s) | ConfigValueKind::Glob(s) | ConfigValueKind::Expr(s) => {
+            Ok(s.clone())
+        }
+        ConfigValueKind::Scalar { .. } => stringify_value(lua, &push_config_value(lua, node)?),
+    }
+}
+
 /// Convert a single inline element to plain text
 fn stringify_inline(inline: &Inline) -> String {
     match inline {
         Inline::Str(s) => s.text.clone(),
-        Inline::Space(_) => " ".to_string(),
-        Inline::SoftBreak(_) => "\n".to_string(),
-        Inline::LineBreak(_) => "\n".to_string(),
+        // Pandoc parity: both breaks read as a space (GH #1014).
+        Inline::Space(_) | Inline::SoftBreak(_) | Inline::LineBreak(_) => " ".to_string(),
         Inline::Emph(e) => stringify_inlines(&e.content),
         Inline::Strong(s) => stringify_inlines(&s.content),
         Inline::Underline(u) => stringify_inlines(&u.content),
@@ -1037,7 +1072,29 @@ mod tests {
             .eval()
             .unwrap();
 
-        assert_eq!(result, "\n");
+        assert_eq!(result, " ");
+    }
+
+    /// GH #1014: Pandoc's `stringify` renders a soft break and a line
+    /// break as a space, so wrapped prose reads as one line.
+    #[test]
+    fn test_stringify_breaks_as_space() {
+        let lua = create_test_lua();
+        assert_eq!(stringify(&lua, "pandoc.SoftBreak()"), " ");
+        assert_eq!(
+            stringify(
+                &lua,
+                "pandoc.Para({pandoc.Str('a'), pandoc.SoftBreak(), pandoc.Str('b')})"
+            ),
+            "a b"
+        );
+        assert_eq!(
+            stringify(
+                &lua,
+                "{pandoc.Str('a'), pandoc.LineBreak(), pandoc.Str('b')}"
+            ),
+            "a b"
+        );
     }
 
     #[test]
@@ -1062,6 +1119,64 @@ mod tests {
             .unwrap();
 
         assert_eq!(result, "hello world");
+    }
+
+    #[test]
+    fn test_stringify_pandoc_doc() {
+        // GH #1015: a whole document stringifies to its text, meta
+        // first then blocks (pandoc's `query` over `Pandoc meta blocks`).
+        let lua = create_test_lua();
+
+        let result: String = lua
+            .load("return pandoc.utils.stringify(pandoc.Pandoc({pandoc.Para({pandoc.Str('built')})}))")
+            .eval()
+            .unwrap();
+        assert_eq!(result, "built");
+
+        let result: String = lua
+            .load(
+                "return pandoc.utils.stringify(pandoc.Pandoc(
+                    {pandoc.Para({pandoc.Str('body')})},
+                    {title = pandoc.Inlines({pandoc.Str('Title')})}))",
+            )
+            .eval()
+            .unwrap();
+        assert_eq!(result, "Titlebody");
+    }
+
+    #[test]
+    fn test_stringify_meta() {
+        // GH #1015: a Meta table (and a nested metadata map, a plain
+        // table) stringifies to its values in key order.
+        let lua = create_test_lua();
+
+        let result: String = lua
+            .load(
+                "return pandoc.utils.stringify(pandoc.Meta({
+                    b = pandoc.Inlines({pandoc.Str('two')}),
+                    a = pandoc.Inlines({pandoc.Str('one')}),
+                }))",
+            )
+            .eval()
+            .unwrap();
+        assert_eq!(result, "onetwo");
+
+        let result: String = lua
+            .load(
+                "return pandoc.utils.stringify({
+                    name = pandoc.Inlines({pandoc.Str('Ada')}),
+                    affiliation = {city = 'London'},
+                })",
+            )
+            .eval()
+            .unwrap();
+        assert_eq!(result, "LondonAda");
+
+        let result: String = lua
+            .load("return pandoc.utils.stringify({})")
+            .eval()
+            .unwrap();
+        assert_eq!(result, "");
     }
 
     #[test]
@@ -1177,7 +1292,8 @@ mod tests {
             .eval()
             .unwrap();
 
-        assert_eq!(result, "Str");
+        // Pandoc's `__name` for every inline is `Inline` (GH #1019).
+        assert_eq!(result, "Inline");
     }
 
     #[test]
@@ -1189,7 +1305,21 @@ mod tests {
             .eval()
             .unwrap();
 
-        assert_eq!(result, "Para");
+        // Pandoc's `__name` for every block is `Block` (GH #1019).
+        assert_eq!(result, "Block");
+    }
+
+    #[test]
+    fn test_type_attr() {
+        let lua = create_test_lua();
+
+        let result: String = lua
+            .load("return pandoc.utils.type(pandoc.Attr('id', {'a'}))")
+            .eval()
+            .unwrap();
+
+        // Not the Rust wrapper's name, `LuaAttr` (GH #1019).
+        assert_eq!(result, "Attr");
     }
 
     #[test]
@@ -1678,64 +1808,99 @@ mod tests {
         assert_eq!(result, "");
     }
 
-    // ========== get_inline_type_name tests ==========
+    fn stringify(lua: &Lua, src: &str) -> String {
+        lua.load(format!("return pandoc.utils.stringify({src})"))
+            .eval()
+            .unwrap()
+    }
 
+    /// bd-lt7rgi90: a `pandoc.Nodes` stringifies its contents, whichever
+    /// shape it holds, on its own and inside a list.
     #[test]
-    fn test_get_inline_type_name_all() {
-        use crate::pandoc::*;
-
+    fn test_stringify_nodes() {
+        let lua = create_test_lua();
+        assert_eq!(stringify(&lua, "pandoc.Nodes('42')"), "42");
+        assert_eq!(stringify(&lua, "pandoc.Nodes(42)"), "42");
+        assert_eq!(stringify(&lua, "pandoc.Nodes({'a', 2})"), "a2");
+        assert_eq!(stringify(&lua, "pandoc.Nodes('a b')"), "a b");
+        assert_eq!(stringify(&lua, "pandoc.Nodes(pandoc.Para{'p'})"), "p");
         assert_eq!(
-            get_inline_type_name(&Inline::Str(Str {
-                text: String::new(),
-                source_info: SourceInfo::for_test()
-            })),
-            "Str"
+            stringify(&lua, "pandoc.Nodes({pandoc.Para{'a'}, pandoc.Para{'b'}})"),
+            "a\nb"
         );
+        assert_eq!(stringify(&lua, "pandoc.Nodes({})"), "");
         assert_eq!(
-            get_inline_type_name(&Inline::Space(Space {
-                source_info: SourceInfo::for_test()
-            })),
-            "Space"
-        );
-        assert_eq!(
-            get_inline_type_name(&Inline::SoftBreak(SoftBreak {
-                source_info: SourceInfo::for_test()
-            })),
-            "SoftBreak"
-        );
-        assert_eq!(
-            get_inline_type_name(&Inline::LineBreak(LineBreak {
-                source_info: SourceInfo::for_test()
-            })),
-            "LineBreak"
+            stringify(
+                &lua,
+                "{pandoc.Nodes('a'), pandoc.Str('b'), pandoc.Nodes({})}"
+            ),
+            "ab"
         );
     }
 
-    // ========== get_block_type_name tests ==========
-
+    /// Pandoc parity: a Citation stringifies to its prefix and suffix text.
     #[test]
-    fn test_get_block_type_name_all() {
-        use crate::pandoc::*;
+    fn test_stringify_citation() {
+        let lua = create_test_lua();
+        assert_eq!(
+            stringify(
+                &lua,
+                "pandoc.Citation('key', 'NormalCitation', 'see', 'p. 3')"
+            ),
+            "seep. 3"
+        );
+        assert_eq!(
+            stringify(&lua, "pandoc.Citation('key', 'AuthorInText')"),
+            ""
+        );
+    }
 
-        assert_eq!(
-            get_block_type_name(&Block::Paragraph(Paragraph {
-                content: vec![],
-                source_info: SourceInfo::for_test()
-            })),
-            "Para"
+    /// Pandoc parity: `Attr` and `ListAttributes` stringify to `""`;
+    /// q2's own explicit null does too (it reads as `nil`, D-null), and a
+    /// path/glob/expr special is its text, as `tostring` gives.
+    #[test]
+    fn test_stringify_attr_listattributes_null_and_specials() {
+        let lua = create_test_lua();
+        super::super::quarto_api::register_quarto_api(&lua).unwrap();
+        assert_eq!(stringify(&lua, "pandoc.Attr('id', {'c'}, {k = 'v'})"), "");
+        assert_eq!(stringify(&lua, "pandoc.Span('a').attr"), "");
+        assert_eq!(stringify(&lua, "pandoc.ListAttributes()"), "");
+        assert_eq!(stringify(&lua, "quarto.config.null()"), "");
+        assert_eq!(stringify(&lua, "quarto.config.path('a/b.qmd')"), "a/b.qmd");
+    }
+
+    /// Pandoc parity: a value that is not a stringifyable element is an
+    /// error, not `""` (which hid the missing Nodes arm, bd-lt7rgi90).
+    #[test]
+    fn test_stringify_rejects_other_userdata() {
+        let lua = create_test_lua();
+        let err = lua
+            .load("return pandoc.utils.stringify(pandoc.Span('a').attributes)")
+            .eval::<Value>()
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("Q-11-3") && err.contains("expected, got"),
+            "{err}"
         );
+    }
+
+    /// bd-lt7rgi90: `blocks_to_inlines` takes a `pandoc.Nodes`, resolved in
+    /// block context, alone or as an element of the list. (The default
+    /// `LineBreak` separator stringifies as a space, GH #1014.)
+    #[test]
+    fn test_blocks_to_inlines_accepts_nodes() {
+        let lua = create_test_lua();
+        let bti = |src: &str| stringify(&lua, &format!("pandoc.utils.blocks_to_inlines({src})"));
         assert_eq!(
-            get_block_type_name(&Block::Plain(Plain {
-                content: vec![],
-                source_info: SourceInfo::for_test()
-            })),
-            "Plain"
+            bti("pandoc.Nodes({pandoc.Para{'a'}, pandoc.Para{'b'}})"),
+            "a b"
         );
+        assert_eq!(bti("pandoc.Nodes('x')"), "x");
+        assert_eq!(bti("pandoc.Nodes({})"), "");
         assert_eq!(
-            get_block_type_name(&Block::HorizontalRule(HorizontalRule {
-                source_info: SourceInfo::for_test()
-            })),
-            "HorizontalRule"
+            bti("{pandoc.Nodes(pandoc.Para{'a'}), pandoc.Para{'b'}, pandoc.Nodes({})}"),
+            "a b"
         );
     }
 }

@@ -26,6 +26,10 @@ import type { Doc } from '@automerge/automerge';
 // directly via `emitPresences` instead of going through the ephemeral-message
 // round trip.
 let presenceCallback: ((presences: PresenceState[]) => void) | null = null;
+// The store behind the mock's `getRemotePresences`; `emitPresences`
+// replaces it before firing the callback so a useSyncExternalStore
+// consumer re-reads the new array.
+let currentPresences: PresenceState[] = [];
 
 vi.mock('../services/presenceService', () => ({
   initPresence: vi.fn().mockResolvedValue(undefined),
@@ -34,9 +38,10 @@ vi.mock('../services/presenceService', () => ({
   updatePresence: vi.fn(),
   refreshIdentity: vi.fn().mockResolvedValue(undefined),
   getLocalPeerId: vi.fn(() => 'local-peer'),
+  getRemotePresences: () => currentPresences,
   onPresenceChange: vi.fn((cb: (presences: PresenceState[]) => void) => {
     presenceCallback = cb;
-    cb([]);
+    cb(currentPresences);
     return () => {
       presenceCallback = null;
     };
@@ -220,6 +225,7 @@ function makePresence(overrides: Partial<PresenceState>): PresenceState {
 
 function emitPresences(presences: PresenceState[]): void {
   act(() => {
+    currentPresences = presences;
     presenceCallback?.(presences);
   });
 }
@@ -243,12 +249,51 @@ function cursorOffset(
 describe('usePresence — remote cursor tracking across content edits', () => {
   beforeEach(() => {
     presenceCallback = null;
+    currentPresences = [];
     handleThrows = false;
     localDoc = A.from({ text: '' });
   });
 
   afterEach(() => {
     document.head.querySelectorAll('style[id^="presence-user-"]').forEach((s) => s.remove());
+  });
+
+  it('bounds long cursor labels while preserving the full name on hover', () => {
+    const userName = 'A'.repeat(100);
+    const editor = createMockEditor('hello world');
+    const { result } = renderHook(() => usePresence('test.qmd'));
+    act(() => {
+      result.current.onEditorMount(editor as never);
+    });
+
+    emitPresences([makePresence({ userName, cursor: cursorAt(6) })]);
+
+    const style = document.getElementById('presence-user-remote-1');
+    expect(style?.textContent).toContain(`content: '${userName}'`);
+    expect(style?.textContent).toMatch(/max-width:\s*200px/);
+    expect(style?.textContent).toMatch(/overflow:\s*hidden/);
+    expect(style?.textContent).toMatch(/text-overflow:\s*ellipsis/);
+    expect(editor._cursorDecorationsFor('remote-1')[0].options.hoverMessage).toEqual({
+      value: userName,
+    });
+  });
+
+  it('rewrites a peer\'s cursor style only when its name or color changes', () => {
+    const editor = createMockEditor('hello world');
+    const { result } = renderHook(() => usePresence('test.qmd'));
+    act(() => {
+      result.current.onEditorMount(editor as never);
+    });
+
+    emitPresences([makePresence({ userName: 'Ada', cursor: cursorAt(1) })]);
+    const style = document.getElementById('presence-user-remote-1')!;
+    const first = style.firstChild;
+
+    emitPresences([makePresence({ userName: 'Ada', cursor: cursorAt(6) })]);
+    expect(style.firstChild).toBe(first);
+
+    emitPresences([makePresence({ userName: 'Grace', cursor: cursorAt(6) })]);
+    expect(style.textContent).toContain("content: 'Grace'");
   });
 
   it('deletion in an earlier paragraph does not shift a remote cursor in a later paragraph (PR #94)', () => {
@@ -386,6 +431,7 @@ describe('usePresence — remote cursor tracking across content edits', () => {
 describe('usePresence — Automerge-cursor race scenarios', () => {
   beforeEach(() => {
     presenceCallback = null;
+    currentPresences = [];
     handleThrows = false;
     localDoc = A.from({ text: '' });
   });

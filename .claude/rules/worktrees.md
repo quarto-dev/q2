@@ -34,12 +34,14 @@ the *shape* of the work, not on the strand boundary.
   cargo xtask switch-task bd-yxqt --from feature/q2-preview-command
   ```
 
-  That switches the current worktree to `feature/q2-preview-command`,
-  fast-forward-pulls (so any sibling sub-tasks that merged in the
-  meantime show up), creates a fresh `braid/bd-yxqt-<slug>` topic
-  branch off the new tip, marks the braid strand `in_progress` (via
-  `braid update`), and rewrites the `CLAUDE.local.md` context block.
-  Omit `--from` to branch off the current HEAD.
+  That fetches `origin/feature/q2-preview-command` and creates a fresh
+  `braid/bd-yxqt-<slug>` topic branch off the newer of it and the local
+  branch, so any sibling sub-tasks that merged in the meantime show up
+  even when the integration branch is checked out in another worktree.
+  (If the two have diverged it stops and asks you to reconcile them.)
+  It then marks the braid strand `in_progress` (via `braid update`) and
+  rewrites the `CLAUDE.local.md` context block. Omit `--from` to branch
+  off the current HEAD.
 
 The two commands are siblings — `create-worktree` does *more* (it
 adds a worktree); `switch-task` does *less* (it stays in place). Use
@@ -60,8 +62,8 @@ git push origin feature/q2-preview-command
 The `--no-ff` preserves the sub-task as a single merge commit, so
 the integration branch's history reads as one entry per sub-task.
 This is what `switch-task --from <branch>` expects to find when it
-fast-forward-pulls — a clean integration line with all ready work
-already merged in.
+branches off the integration line's tip — a clean integration line
+with all ready work already merged in.
 
 ## Directory Convention
 
@@ -191,6 +193,38 @@ git push -u origin braid/<id>-<slug>:feature/<id>-<slug>
 ```
 
 This keeps local branches short and consistent while remote refs are self-describing in PR lists.
+
+### Every later push needs the explicit refspec too
+
+Because the local and remote names differ, a bare `git push` on these
+branches **fails**, even after `-u` has set the upstream. Under git's default
+`push.default=simple` it stops with:
+
+```text
+fatal: The upstream branch of your current branch does not match
+the name of your current branch.
+```
+
+So every follow-up push (a fix for a CI failure, review changes, a merge from
+`main`) must repeat the refspec:
+
+```bash
+git push origin braid/<id>-<slug>:feature/<id>-<slug>
+# or, from the branch itself:
+git push origin HEAD:feature/<id>-<slug>
+```
+
+**Check that the push landed.** Don't silence `git push` (`-q`, `| tail`,
+`2>/dev/null`), because the error above is easy to drop. Afterwards, confirm
+that the remote tip matches your local `HEAD`:
+
+```bash
+git ls-remote origin feature/<id>-<slug>   # should print your `git rev-parse HEAD`
+```
+
+This bit PR #1006: a CI fix was pushed with a silenced bare `git push`, the
+push never happened, and CI kept failing on the old commit while the agent
+reported the fix as pushed.
 
 ## Manual bootstrap
 

@@ -64,6 +64,14 @@ import bootstrapJsSrc from '../../../../resources/js/bootstrap/bootstrap.bundle.
 // opt-out.
 import headroomJsSrc from '../../../../resources/js/headroom/headroom.min.js?raw';
 import quartoNavJsSrc from '../../../../resources/js/quarto-nav/quarto-nav.js?raw';
+// bd-toc-scrollspy-js-41e624d8: the TOC scroll tracking (active link,
+// toc-expand collapse), the same file the native render ships as the
+// `js:quarto-toc` artifact (`transforms/toc_js.rs`). It binds to
+// `nav#TOC` by element identity through a MutationObserver, so React
+// mounting `TocSlot` after the first UPDATE_AST, and replacing its
+// `<ul>` on every heading edit, rebinds it; a nav tagged
+// `data-quarto-component` (`toc-component:`) is skipped.
+import quartoTocJsSrc from '../../../../resources/js/quarto-toc/quarto-toc.js?raw';
 
 (() => {
     const inject = (marker: string, src: string) => {
@@ -76,6 +84,7 @@ import quartoNavJsSrc from '../../../../resources/js/quarto-nav/quarto-nav.js?ra
     inject('data-q2-bootstrap', bootstrapJsSrc);
     inject('data-q2-headroom', headroomJsSrc);
     inject('data-q2-quarto-nav', quartoNavJsSrc);
+    inject('data-q2-quarto-toc', quartoTocJsSrc);
 })();
 
 import {
@@ -100,6 +109,7 @@ import {
     buildCustomRegistry,
     type ComponentExports,
 } from '../utils/customRegistry';
+import { jumpToAnchor } from '../utils/jumpToAnchor';
 import { PreviewRoot } from './PreviewRoot';
 
 // Set the renderer-surface global at module top. Importing this module
@@ -222,6 +232,11 @@ interface UpdateAstPayload {
      */
     editingDisabled?: boolean;
     /**
+     * Comments are read-only (GH #973). Forwarded into
+     * `PreviewContext.commentingDisabled`. Absent/false ⇒ writable.
+     */
+    commentingDisabled?: boolean;
+    /**
      * Comment-bubble display mode (host three-way toggle). Forwarded
      * into `PreviewContext.commentsMode`. Absent ⇒ 'show'.
      */
@@ -273,8 +288,7 @@ window.addEventListener('message', async (event) => {
         }
         updateAst(event.data.payload);
     } else if (event.data.type === 'UPDATE_THEME') {
-        lastThemeCssUrl = event.data.cssUrl;
-        reconcileThemeLink();
+        setThemeCssText(event.data.cssText);
     } else if (event.data.type === 'SET_SLIDE') {
         // Drive the reveal deck imperatively (no AST re-render). No-op when
         // the current preview isn't a slide deck (no navigator registered).
@@ -322,19 +336,30 @@ function applyTheme(cssUrl: string | null): void {
 // the centered/uppercase render↔preview divergence this strand fixes.)
 let lastThemeCssUrl: string | null = null;
 
-function reconcileThemeLink(): void {
+/**
+ * The parent posts the compiled theme as CSS **text**; mint the blob URL
+ * here, in the iframe's own origin. A parent-minted `blob:` URL only loads
+ * in the parent's origin, and when the host frames the preview with
+ * `sandbox="allow-scripts"` (no `allow-same-origin`) this frame gets a
+ * different opaque origin from the parent. Revoke the previous URL once
+ * the `<link>` no longer points at it.
+ */
+function setThemeCssText(cssText: string | null): void {
+    const previousUrl = lastThemeCssUrl;
+    lastThemeCssUrl =
+        cssText === null
+            ? null
+            : URL.createObjectURL(new Blob([cssText], { type: 'text/css' }));
     applyTheme(lastThemeCssUrl);
+    if (previousUrl) URL.revokeObjectURL(previousUrl);
 }
 
 /**
  * Phase F.1 (bd-kw93.14): scroll the iframe document to the element
- * with the given id.
+ * with the given id (and focus it when it can take focus, bd-21n09dwj).
  */
 function scrollToAnchorInDocument(anchor: string): boolean {
-    const el = document.getElementById(anchor);
-    if (!el) return false;
-    el.scrollIntoView({ behavior: 'instant', block: 'start' });
-    return true;
+    return jumpToAnchor(document, anchor);
 }
 
 async function loadCustomComponents(componentsCode: Record<string, string>) {
@@ -381,6 +406,7 @@ function updateAst(payload: UpdateAstPayload) {
         untransformedAstJson,
         currentActor,
         editingDisabled,
+        commentingDisabled,
         commentsMode,
         unlockNestingCursor,
         richText,
@@ -408,6 +434,7 @@ function updateAst(payload: UpdateAstPayload) {
                 untransformedAstJson={untransformedAstJson}
                 currentActor={currentActor ?? null}
                 editingDisabled={editingDisabled}
+                commentingDisabled={commentingDisabled}
                 commentsMode={commentsMode}
                 unlockNestingCursor={unlockNestingCursor}
                 richText={richText}

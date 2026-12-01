@@ -54,6 +54,11 @@ filters:
   - citeproc
 ```
 
+A chapter's title is its first heading, or the `title:` in its front
+matter; both give the same numbered title at the top of the page. To
+make a chapter a cross-reference target, use a heading with an id
+(`# Methods {#sec-methods}`).
+
 `book.chapters` lists the files to render, in book order. The first
 entry named `index.*` becomes the book's home page automatically,
 wherever it appears in the list. A chapter is numbered unless its
@@ -69,6 +74,13 @@ count:
 bibliography's `{#refs}` div, numbered in the same sequence as
 `book.chapters` — so, like the scaffold's References chapter, it's
 usually marked `.unnumbered` too.
+
+A `bibliography` is enough to turn citations on in a book; the
+`filters: [citeproc]` entry is optional. A book written for Quarto 1,
+which lists `references.qmd` as an ordinary last chapter instead of
+using `book.references`, works too: without that key, the references
+chapter is the first chapter that contains a `::: {#refs}` div. In
+HTML, each citation links to its entry in the references chapter.
 
 ### Parts and appendices
 
@@ -86,6 +98,23 @@ book:
 
 Parts nest one level only — a `part:` entry cannot contain another
 `part:` entry.
+
+A part can have a page of its own. Name a file instead of a title, and
+the part takes its title from that file and links to it from the
+sidebar:
+
+```yaml
+book:
+  chapters:
+    - index.qmd
+    - part: getting-started.qmd
+      chapters:
+        - installation.qmd
+        - quickstart.qmd
+```
+
+The part page is not numbered, and it sits between the chapters around
+it when a reader pages through the book.
 
 `book.appendices` is a second, separate chapter list that numbers
 independently (rendered as letters — Appendix A, B, …) and appears
@@ -126,15 +155,55 @@ Which format you render to changes how chapters combine:
   implemented at all yet — Quarto 2 has no LaTeX output for any
   project type, not just books.
 
+## Rendering one chapter
+
+Naming a chapter renders that chapter on its own, in every format: `q2
+render mybook/intro.qmd --to typst` produces the chapter alone, as a
+standalone document with the book's title, author and date, named after
+the chapter instead of the book. Rendering the project with no file
+named (`q2 render`) produces the whole book, in the project's `format:`
+(you do not need `--to`).
+
+Naming several files renders each one on its own, in the format its own
+front matter gives it, else the project's: `q2 render one.qmd two.qmd`
+makes two outputs, and naming every chapter of a typst or EPUB book does
+not merge them (use `-M book-scope:book` for one book). Naming every
+chapter of an HTML book still renders the whole book, so cross-chapter
+references resolve. Quarto 1 renders one HTML book there and does not
+write a separate page per chapter.
+
+To render the whole book from a chapter, ask for it with the
+`book-scope` metadata key. Typst and EPUB put the book in one file, so
+the book is what you get:
+
+```bash
+q2 render intro.qmd --to typst                        # intro.pdf: this chapter alone
+q2 render intro.qmd --to typst -M book-scope:book     # the whole book
+```
+
+`book-scope` is ordinary metadata, so `-M book-scope:book` is the
+per-render request; the same key in `_quarto.yml`, a `_metadata.yml` or
+a document sets a default for the render it applies to. Asking for
+`-M book-scope:chapter` with no file named is an error
+([`Q-5-47`](../../errors/project/Q-5-47.qmd)): there is no chapter to
+choose.
+
+A page that is in the project but not in `book.chapters` has no place
+in the book. Named by itself it renders as a standalone document, with
+its own numbering and without links to the book's chapters, and reports
+[`Q-5-41`](../../errors/project/Q-5-41.qmd). In an HTML book it is written
+under the book's output directory (`_book/`); Quarto 1 writes it beside
+the source file. Asking for the book with
+`-M book-scope:book` cannot include it, and warns with
+[`Q-5-48`](../../errors/project/Q-5-48.qmd). HTML, DOCX and PPTX have no
+whole-book output, so `-M book-scope:book` cannot be honoured for them
+and warns with [`Q-5-42`](../../errors/project/Q-5-42.qmd).
+
 ## Known limitations
 
 Book projects are new in this release. A few gaps are worth knowing
 about up front, rather than discovering them mid-project:
 
-- **Per-chapter front matter beyond the title is dropped in multi-file
-  HTML.** A chapter's `subtitle`, `author`, `date`, and `abstract`
-  fields don't render — only the book-level versions of these fields
-  do.
 - **Numeric citation styles renumber independently per chapter in
   multi-file HTML.** The bibliography itself merges correctly across
   chapters, but a numeric CSL style (`[1]`, `[2]`, …) numbers each

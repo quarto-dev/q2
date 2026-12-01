@@ -87,11 +87,20 @@ impl AstTransform for CrossrefIndexTransform {
         // counter with its chapter number (`sections = [n-1]`, so the first
         // H1 becomes `n`), reproducing Q1's per-file section offsets. Guard
         // on an untouched stack so a pre-seeded index is never clobbered.
+        //
+        // When `BookChapterTitleTransform` has moved the chapter heading
+        // into the title block, there is no H1 left to advance the
+        // counter: the chapter is already open, so the stack starts at
+        // `[n]` and the first section becomes `n.1`.
+        let lifted = ctx.lifted_chapter_title.clone();
         if let Some(seed) = &ctx.chapter_seed
             && index.sections.is_empty()
-            && seed.chapter_number > 1
         {
-            index.sections = vec![seed.chapter_number - 1];
+            if lifted.is_some() {
+                index.sections = vec![seed.chapter_number];
+            } else if seed.chapter_number > 1 {
+                index.sections = vec![seed.chapter_number - 1];
+            }
         }
 
         // Q1's `crossref.maxHeading` (options.lua + normalize/flags.lua):
@@ -136,7 +145,41 @@ impl AstTransform for CrossrefIndexTransform {
             section_ids: Vec::new(),
             number_sections,
             number_depth,
+            unnumbered_book_page: ctx.project.book_render_items.as_ref().is_some_and(|items| {
+                crate::project::book::render_item::render_item_for_input(
+                    &ctx.project.dir,
+                    items,
+                    &ctx.document.input,
+                )
+                .is_some_and(|item| item.number.is_none())
+            }),
         };
+        // The lifted chapter heading registers as the heading itself did:
+        // recorded always, and a `sec-` id of a numbered chapter becomes a
+        // crossref target at the chapter's own section path.
+        if let Some(lifted) = &lifted
+            && let Some(id) = &lifted.id
+        {
+            walker.index.headings.push(crate::crossref::HeadingRecord {
+                identifier: Some(id.clone()),
+                level: 1,
+                section: walker.index.sections.clone(),
+                source_info: lifted.source_info.clone(),
+            });
+            let is_sec = walker
+                .registry
+                .as_ref()
+                .and_then(|r| r.classify_cite_id(id))
+                .is_some_and(|def| def.ref_type == "sec");
+            if is_sec && ctx.chapter_seed.is_some() {
+                walker.index_target(
+                    id.clone(),
+                    "sec".to_string(),
+                    Some(lifted.content.clone()),
+                    &lifted.source_info,
+                );
+            }
+        }
         walker.visit_blocks(&mut ast.blocks);
         let diagnostics = walker.diagnostics;
 
@@ -182,6 +225,11 @@ struct Walker<'a> {
     /// `number-depth` document metadata (default 6) — a header deeper than
     /// this never gets the visible `number` kv, even with `number-sections`.
     number_depth: u32,
+    /// Whether the document is a book page without a chapter number: an
+    /// `.unnumbered` chapter (a preface) or a part page. Q1 turns
+    /// `number-sections` off for such a page, so none of its headings
+    /// shows a number.
+    unnumbered_book_page: bool,
 }
 
 impl<'a> Walker<'a> {
@@ -194,7 +242,14 @@ impl<'a> Walker<'a> {
     fn visit_block(&mut self, block: &mut Block) {
         match block {
             Block::Header(h) => {
-                self.visit_header(h);
+                // The reveal title slide's `<h1 class="title">`
+                // (`RevealSlidesTransform`) stands in for Quarto 1's
+                // template-built title, which is not a document heading:
+                // it is not numbered, indexed or a `sec` target. Its
+                // inlines may still hold references.
+                if !self.is_reveal_title_heading(h) {
+                    self.visit_header(h);
+                }
                 self.visit_inlines(&mut h.content);
             }
             Block::Paragraph(p) => self.visit_inlines(&mut p.content),
@@ -291,6 +346,15 @@ impl<'a> Walker<'a> {
         }
     }
 
+    /// The title heading of the reveal title slide: class `title`, directly
+    /// inside `section#title-slide`.
+    fn is_reveal_title_heading(&self, header: &Header) -> bool {
+        self.section_ids
+            .last()
+            .is_some_and(|id| id == "title-slide")
+            && header.attr.1.iter().any(|c| c == "title")
+    }
+
     fn visit_header(&mut self, header: &mut Header) {
         // Port of sections.lua's Header handler, in its exact order:
         // index the heading unconditionally, THEN early-return on
@@ -334,7 +398,11 @@ impl<'a> Walker<'a> {
         // of whether it's also an `@sec-` target. HTML-only: non-HTML
         // writers (Typst, pandoc-hybrid docx/pptx/etc.) do their own native
         // heading numbering and never consume this kv.
-        if self.html && self.number_sections && (header.level as u32) <= self.number_depth {
+        if self.html
+            && self.number_sections
+            && (header.level as u32) <= self.number_depth
+            && !self.unnumbered_book_page
+        {
             header.attr.2.insert(
                 "number".to_string(),
                 format_section_number(&self.index.sections, self.index.max_heading, self.appendix),
@@ -622,11 +690,11 @@ mod tests {
     }
 
     fn attr_id(id: &str) -> Attr {
-        (id.to_string(), Vec::new(), LinkedHashMap::new())
+        (id.to_string(), Vec::new(), LinkedHashMap::new()).into()
     }
 
     fn header(level: usize, id: &str, text: &str) -> Block {
-        Block::Header(Header {
+        Block::Header(Box::new(Header {
             level,
             attr: attr_id(id),
             content: vec![Inline::Str(Str {
@@ -635,36 +703,37 @@ mod tests {
             })],
             source_info: si(),
             attr_source: AttrSourceInfo::empty(),
-        })
+        }))
     }
 
     fn header_with_class(level: usize, id: &str, class: &str, text: &str) -> Block {
-        Block::Header(Header {
+        Block::Header(Box::new(Header {
             level,
             attr: (
                 id.to_string(),
                 vec![class.to_string()],
                 LinkedHashMap::new(),
-            ),
+            )
+                .into(),
             content: vec![Inline::Str(Str {
                 text: text.to_string(),
                 source_info: si(),
             })],
             source_info: si(),
             attr_source: AttrSourceInfo::empty(),
-        })
+        }))
     }
 
     fn fig_div(id: &str, caption: &str) -> Block {
-        Block::Div(Div {
+        Block::Div(Box::new(Div {
             attr: attr_id(id),
             content: vec![
-                Block::CodeBlock(CodeBlock {
-                    attr: (String::new(), vec!["python".into()], LinkedHashMap::new()),
+                Block::CodeBlock(Box::new(CodeBlock {
+                    attr: (String::new(), vec!["python".into()], LinkedHashMap::new()).into(),
                     text: "x=1".into(),
                     source_info: si(),
                     attr_source: AttrSourceInfo::empty(),
-                }),
+                })),
                 Block::Paragraph(Paragraph {
                     content: vec![Inline::Str(Str {
                         text: caption.into(),
@@ -675,7 +744,7 @@ mod tests {
             ],
             source_info: si(),
             attr_source: AttrSourceInfo::empty(),
-        })
+        }))
     }
 
     fn para(text: &str) -> Block {
@@ -692,16 +761,17 @@ mod tests {
     /// whose first child is the header with its id moved onto the div (the
     /// header's own id is empty).
     fn section_div(id: &str, level: usize, children: Vec<Block>) -> Block {
-        Block::Div(Div {
+        Block::Div(Box::new(Div {
             attr: (
                 id.to_string(),
                 vec!["section".to_string(), format!("level{level}")],
                 LinkedHashMap::new(),
-            ),
+            )
+                .into(),
             content: children,
             source_info: si(),
             attr_source: AttrSourceInfo::empty(),
-        })
+        }))
     }
 
     /// Run sugaring + indexing end-to-end on a block list and return the
@@ -1190,7 +1260,7 @@ mod tests {
             fig_div("fig-one", "f1"),
             fig_div("fig-two", "f2"),
             // tbl has its own counter — wrap in a tbl-prefix div.
-            Block::Div(Div {
+            Block::Div(Box::new(Div {
                 attr: attr_id("tbl-one"),
                 content: vec![Block::Paragraph(Paragraph {
                     content: vec![],
@@ -1198,7 +1268,7 @@ mod tests {
                 })],
                 source_info: si(),
                 attr_source: AttrSourceInfo::empty(),
-            }),
+            })),
         ])
         .await;
         assert_eq!(idx.get("fig-one").unwrap().order.order, 1);
@@ -1388,21 +1458,22 @@ mod tests {
     fn eq_para(id: &str, math_text: &str) -> Block {
         use quarto_pandoc_types::inline::{Math, MathType, Span};
         Block::Paragraph(Paragraph {
-            content: vec![Inline::Span(Span {
+            content: vec![Inline::Span(Box::new(Span {
                 attr: (
                     id.to_string(),
                     vec!["quarto-math-with-attribute".to_string()],
                     LinkedHashMap::new(),
-                ),
-                content: vec![Inline::Math(Math {
+                )
+                    .into(),
+                content: vec![Inline::Math(Box::new(Math {
                     math_type: MathType::DisplayMath,
                     text: math_text.to_string(),
                     source_info: si(),
                     text_source: None,
-                })],
+                }))],
                 source_info: si(),
                 attr_source: AttrSourceInfo::empty(),
-            })],
+            }))],
             source_info: si(),
         })
     }

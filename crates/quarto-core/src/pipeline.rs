@@ -53,6 +53,7 @@ use quarto_pandoc_types::Pandoc;
 use quarto_source_map::SourceContext;
 
 use crate::Result;
+use crate::pandoc_request::captures::CapturePayload;
 use crate::render::RenderContext;
 use crate::stage::CodeHighlightStage;
 use crate::stage::stages::ApplyTemplateConfig;
@@ -71,33 +72,37 @@ use crate::stage::stages::{
     UnexecutedCellCountStage,
 };
 use crate::stage::{
-    ApplyTemplateStage, AstTransformsStage, AttributionGenerateStage, CompileThemeCssStage,
-    DocumentProfileStage, EngineExecutionStage, EquationNumberStage, IncludeExpansionStage,
-    IncludeResolveStage, LanguageResolveStage, LinkResolutionStage, ListingItemInfoStage,
-    LoadedSource, MathJsStage, MathMlStage, MetadataMergeStage, ParseDocumentStage, Pipeline,
-    PipelineData, PipelineStage, PreEngineSugaringStage, RenderHtmlBodyStage, ResourceReportStage,
-    SourceConversionStage, StageContext, UnwrapProfileStage, UserFiltersStage,
+    AppendixBibliographyStage, ApplyTemplateStage, AstTransformsStage, AttributionGenerateStage,
+    AuthoredMetadataStage, CompileThemeCssStage, DocumentProfileStage, EngineExecutionStage,
+    EquationNumberStage, IncludeExpansionStage, IncludeInlineFoldStage, IncludeResolveStage,
+    LanguageResolveStage, LinkResolutionStage, ListingItemInfoStage, LoadedSource, MathJsStage,
+    MathMlStage, MetadataMergeStage, ParseDocumentStage, Pipeline, PipelineData, PipelineStage,
+    PreEngineSugaringStage, RenderHtmlBodyStage, ResourceReportStage, SourceConversionStage,
+    StageContext, UnwrapProfileStage, UserFiltersStage,
 };
 use crate::transform::TransformPipeline;
 use crate::transforms::{
+    AboutPageDiagnosticsTransform, AnnouncementGenerateTransform, AnnouncementRenderTransform,
     AppendixStructureTransform, AttributionRenderTransform, AttributionViewerTransform,
-    AuthorsNormalizeTransform, BookCoverImageTransform, BreadcrumbsRenderTransform,
-    CalloutResolveTransform, CalloutTransform, CategoriesSidebarTransform,
-    CodeBlockGenerateTransform, CodeBlockRenderTransform, ConditionalContentTransform,
-    CrossrefIndexTransform, CrossrefRenderTransform, CrossrefResolveTransform,
-    DateNormalizeTransform, DraftAlertTransform, EditorialMarksOoxmlTransform,
-    EquationLabelTransform, ExampleEmbedRenderTransform, ExampleEmbedTransform,
-    FloatRefTargetSugarTransform, FooterGenerateTransform, FooterRenderTransform,
-    FootnotesResolveTransform, FootnotesTransform, LinkRewriteTransform, ListingGenerateTransform,
-    ListingRenderTransform, MermaidRenderTransform, MetadataNormalizeTransform,
-    NavbarGenerateTransform, NavbarRenderTransform, PageNavGenerateTransform,
-    PageNavRenderTransform, ProofSugarTransform, ReferenceLinkDiagnosticsTransform,
-    RepoActionsRenderTransform, ResourceCollectorTransform, ResponsiveImageTransform,
-    SectionizeTransform, ShortcodeResolveTransform, SidebarGenerateTransform,
-    SidebarRenderTransform, TableBootstrapClassTransform, TheoremSugarTransform,
-    TitleBannerTransform, TitleBlockTransform, TocGenerateTransform, TocLocationTransform,
-    TocRenderTransform, WebsiteBootstrapIconsTransform, WebsiteCanonicalUrlTransform,
-    WebsiteFaviconTransform, WebsiteTitlePrefixTransform,
+    AuthorsNormalizeTransform, BookCoverImageTransform, BraceDiagramCellDiagnosticsTransform,
+    BreadcrumbsRenderTransform, CalloutResolveTransform, CalloutTransform,
+    CategoriesSidebarTransform, CodeBlockGenerateTransform, CodeBlockRenderTransform,
+    ConditionalContentTransform, CrossrefIndexTransform, CrossrefRenderTransform,
+    CrossrefResolveTransform, DraftAlertTransform, EditorialMarksOoxmlTransform,
+    EditorialMarksTypstTransform, EquationLabelTransform, ExampleEmbedRenderTransform,
+    ExampleEmbedTransform, FloatRefTargetSugarTransform, FooterGenerateTransform,
+    FooterRenderTransform, FootnotesResolveTransform, FootnotesTransform, GraphvizRenderTransform,
+    ImageDimensionsTransform, LinkExternalTransform, LinkRewriteTransform,
+    ListingGenerateTransform, ListingRenderTransform, MermaidRenderTransform,
+    MetadataNormalizeTransform, NavbarGenerateTransform, NavbarRenderTransform,
+    PageNavGenerateTransform, PageNavRenderTransform, ProofSugarTransform,
+    ReferenceLinkDiagnosticsTransform, RepoActionsRenderTransform, ResourceCollectorTransform,
+    ResponsiveImageTransform, SectionizeTransform, ShortcodeResolveTransform,
+    SidebarGenerateTransform, SidebarRenderTransform, TableBootstrapClassTransform,
+    TableFloatClassForwardTransform, TheoremSugarTransform, TitleBannerTransform,
+    TitleBlockTransform, TocGenerateTransform, TocLocationTransform, TocRenderTransform,
+    WebsiteBootstrapIconsTransform, WebsiteCanonicalUrlTransform, WebsiteFaviconTransform,
+    WebsiteSocialMetaTransform, WebsiteTitlePrefixTransform,
 };
 
 /// Well-known path for the default CSS artifact in WASM context.
@@ -149,6 +154,14 @@ pub struct HtmlRenderConfig {
     /// pre-bd-uy4uygha behavior for every existing caller (`q2 render` runs the
     /// real engine natively instead).
     pub captures: Vec<quarto_trace::EngineCapture>,
+
+    /// A server-recorded engine execution record (EXR-13), carried beside
+    /// [`captures`](Self::captures). **At most one of the two is set**:
+    /// [`with_record`](Self::with_record) clears `captures` and
+    /// [`with_captures`](Self::with_captures) clears the record, so attach either
+    /// through those builders rather than by struct literal. Nothing presents a
+    /// record yet (EXR-14), so a render that carries one shows code cells as source.
+    pub record: Option<std::sync::Arc<crate::record::Record>>,
 }
 
 impl HtmlRenderConfig {
@@ -159,7 +172,21 @@ impl HtmlRenderConfig {
             engine_registry: None,
             execution_policy: crate::engine::ExecutionPolicy::default(),
             captures: Vec::new(),
+            record: None,
         }
+    }
+
+    /// The carried engine execution record, if any (never set with `captures`).
+    pub fn record(&self) -> Option<&std::sync::Arc<crate::record::Record>> {
+        self.record.as_ref()
+    }
+
+    /// Attach a server-recorded engine execution record (EXR-13), clearing any
+    /// legacy captures: a render carries one kind of payload, never both.
+    pub fn with_record(mut self, record: std::sync::Arc<crate::record::Record>) -> Self {
+        self.captures = Vec::new();
+        self.record = Some(record);
+        self
     }
 
     /// Attach an engine registry override (bd-45yw replay activation).
@@ -171,10 +198,21 @@ impl HtmlRenderConfig {
         self
     }
 
+    /// Attach whichever payload kind a render received (legacy captures, a
+    /// record, or nothing). EXR-14.
+    pub fn with_payload(self, payload: CapturePayload) -> Self {
+        match payload {
+            CapturePayload::Empty => self,
+            CapturePayload::Legacy(captures) => self.with_captures(captures),
+            CapturePayload::Record(record) => self.with_record(record),
+        }
+    }
+
     /// Attach server-recorded engine captures to splice into the HTML render
     /// (bd-uy4uygha). See the [`captures`](Self::captures) field.
     pub fn with_captures(mut self, captures: Vec<quarto_trace::EngineCapture>) -> Self {
         self.captures = captures;
+        self.record = None;
         self
     }
 }
@@ -258,6 +296,8 @@ pub struct PreviewAstOutput {
 /// 12. `UserFiltersStage::pre()` - Apply user filters before Quarto transforms
 /// 13. `AstTransformsStage` - Run Quarto transforms (callouts, metadata, etc.)
 /// 14. `UserFiltersStage::post()` - Apply user filters after Quarto transforms
+///     (followed by `AppendixBibliographyStage`, which moves citeproc's
+///     `#refs` into the appendix, GH #1221)
 /// 15. `CodeHighlightStage` - Annotate CodeBlock/Code with `data-hl-spans`
 /// 16. `RenderHtmlBodyStage` - Render AST to HTML body
 /// 17. `ApplyTemplateStage` - Apply HTML template
@@ -283,32 +323,19 @@ pub fn build_html_pipeline_stages_with_apply_config(
     build_html_pipeline_stages_with_options(apply_config)
 }
 
-/// Like [`build_html_pipeline_stages_with_apply_config`], but also
-/// accepts an optional `ApplyTemplateConfig`.  The engine registry is
-/// now carried on [`crate::stage::StageContext`] (Task 8 of the
-/// ts-engine-extensions plan) — callers that need a non-default
-/// registry set `ctx.engine_registry_override` (or equivalently
-/// `HtmlRenderConfig.engine_registry`) before calling `run_pipeline`,
-/// which applies it after constructing the `StageContext`.
-/// The head pipeline: every stage from the raw source through the
-/// [`DocumentProfileStage`] checkpoint and the Pass-1 analyses that
-/// write to the profile ([`LinkResolutionStage`]). Its output is
-/// [`PipelineData::AtProfile`](crate::stage::PipelineData).
+/// The ingest phase: turn the source into an AST with fully merged
+/// metadata. Source conversion (non-QMD inputs), parse, then the
+/// metadata merge (project `_quarto.yml`, directory `_metadata.yml`
+/// layers, front matter, `format.<id>.*` flattening).
 ///
-/// **Single source of truth for what a profile sees.** The full HTML
-/// pipeline ([`build_html_pipeline_stages_with_options`]) starts with
-/// exactly these stages, and Pass-1 profiling
-/// (`orchestrator::pass1_profile_single_file_live`) runs exactly
-/// these, so a document's Pass-1 profile — the one listings, sidebars
-/// and the dependency graph read — equals the profile its full render
-/// computes. The two lists used to be maintained by hand and drifted:
-/// `IncludeResolveStage`, `ListingItemInfoStage` and
-/// `LanguageResolveStage` were added to the full pipeline only, so
-/// listing autofill never reached listings
-/// (bd-listing-default-no-derived-desc-m0wrr8ty,
-/// bd-listing-description-precedence-x4bh6w3m). Add pre-checkpoint
-/// stages here, never to one caller.
-pub fn build_head_stages() -> Vec<Box<dyn PipelineStage>> {
+/// At the end of this phase `ast.meta` is the document's **authored**
+/// merged metadata: nothing in it was derived by quarto. `q2 get-config`
+/// runs exactly these stages ([`crate::get_config::merge_document_metadata`]),
+/// and [`build_head_stages`] starts with them followed by the
+/// [`AuthoredMetadataStage`] checkpoint, so the two agree by
+/// construction (bd-xzsnuoqq; `get-config` used to keep its own copy of
+/// this list and skipped source conversion, so it failed on `.ipynb`).
+pub fn build_ingest_stages() -> Vec<Box<dyn PipelineStage>> {
     vec![
         // Convert non-QMD files (e.g. .echo, .jl, .ipynb) to QMD before parse.
         // First engine in deterministic order that claims the file wins.
@@ -316,6 +343,17 @@ pub fn build_head_stages() -> Vec<Box<dyn PipelineStage>> {
         Box::new(SourceConversionStage::new()),
         Box::new(ParseDocumentStage::new()),
         Box::new(MetadataMergeStage::new()),
+    ]
+}
+
+/// The enrich phase: stages that add derived information before the
+/// profile checkpoint. Several of them write derived keys into
+/// `ast.meta` (`quarto.language`, `rendered.includes`, `listing-item`)
+/// because templates, Lua filters and listing templates read them from
+/// there — which is why the authored metadata is recorded *before* this
+/// phase (see [`AuthoredMetadataStage`]).
+fn build_enrich_stages() -> Vec<Box<dyn PipelineStage>> {
+    vec![
         // Resolve localized terms (`lang` + `language:` → `quarto.language`
         // metadata) right after the merge so every downstream consumer —
         // profile extraction, transforms, templates — sees the table
@@ -328,10 +366,13 @@ pub fn build_head_stages() -> Vec<Box<dyn PipelineStage>> {
         // `claude-notes/plans/2026-04-24-include-expansion-merge.md`.
         Box::new(IncludeExpansionStage::new()),
         // Resolve include-in-header / include-before-body /
-        // include-after-body authored keys (plus the legacy inline
-        // `header-includes` / `include-before` / `include-after`
-        // keys) into the canonical `rendered.includes.{header,
-        // before-body, after-body}` location. Runs *before* the
+        // include-after-body authored keys into the canonical
+        // `rendered.includes.{header, before-body, after-body}`
+        // location. The legacy inline `header-includes` /
+        // `include-before` / `include-after` keys are NOT read here:
+        // a user filter may still change them, so
+        // `IncludeInlineFoldStage` folds them after the post filters
+        // (GH #1257). Runs *before* the
         // profile checkpoint so file-slot dependencies are
         // recorded into `profile.includes` for `bd-r82e` cache
         // invalidation. Engine-contributed PandocIncludes are
@@ -345,18 +386,64 @@ pub fn build_head_stages() -> Vec<Box<dyn PipelineStage>> {
         // (epic `bd-61cd`, L1 = `bd-izqh`). Author values always win.
         // See `claude-notes/plans/2026-05-05-listings-L1-autofill-stage.md`.
         Box::new(ListingItemInfoStage::new()),
-        // Profile checkpoint: post-merge, pre-mutation. See
-        // `claude-notes/designs/document-profile-contract.md`.
-        Box::new(DocumentProfileStage::new()),
-        // Pass-1 cross-doc body-link resolution. Walks the AST
-        // (read-only) and writes each link target into
-        // `profile.body_link_targets` so the Phase-8 dependency
-        // graph can use them. See
-        // `claude-notes/designs/body-link-resolution-contract.md`.
-        Box::new(LinkResolutionStage::new()),
     ]
 }
 
+/// The head pipeline: every stage from the raw source through the
+/// [`DocumentProfileStage`] checkpoint and the Pass-1 analyses that
+/// write to the profile ([`LinkResolutionStage`]). Its output is
+/// [`PipelineData::AtProfile`](crate::stage::PipelineData).
+///
+/// It runs in named phases:
+///
+/// 1. **Ingest** ([`build_ingest_stages`]): source conversion, parse,
+///    metadata merge.
+/// 2. **Authored-metadata checkpoint** ([`AuthoredMetadataStage`]):
+///    records the merged metadata before anything derived is added.
+/// 3. **Enrich** (`build_enrich_stages`): language terms, include
+///    expansion and resolution, listing autofill.
+/// 4. **Profile checkpoint** ([`DocumentProfileStage`]).
+/// 5. **Pass-1 analyses** that write to the profile
+///    ([`LinkResolutionStage`]).
+///
+/// **Single source of truth for what a profile sees.** The full HTML
+/// pipeline ([`build_html_pipeline_stages_with_options`]) starts with
+/// exactly these stages, and Pass-1 profiling
+/// ([`crate::pass1::profile_document`]) runs exactly
+/// these, so a document's Pass-1 profile — the one listings, sidebars
+/// and the dependency graph read — equals the profile its full render
+/// computes. The two lists used to be maintained by hand and drifted:
+/// `IncludeResolveStage`, `ListingItemInfoStage` and
+/// `LanguageResolveStage` were added to the full pipeline only, so
+/// listing autofill never reached listings
+/// (bd-listing-default-no-derived-desc-m0wrr8ty,
+/// bd-listing-description-precedence-x4bh6w3m). Add pre-checkpoint
+/// stages to the phase they belong to, never to one caller. A stage
+/// that writes derived keys into `ast.meta` belongs in enrich, after the
+/// authored-metadata checkpoint.
+pub fn build_head_stages() -> Vec<Box<dyn PipelineStage>> {
+    let mut stages = build_ingest_stages();
+    stages.push(Box::new(AuthoredMetadataStage::new()));
+    stages.extend(build_enrich_stages());
+    // Profile checkpoint: post-merge, pre-mutation. See
+    // `claude-notes/designs/document-profile-contract.md`.
+    stages.push(Box::new(DocumentProfileStage::new()));
+    // Pass-1 cross-doc body-link resolution. Walks the AST
+    // (read-only) and writes each link target into
+    // `profile.body_link_targets` so the Phase-8 dependency
+    // graph can use them. See
+    // `claude-notes/designs/body-link-resolution-contract.md`.
+    stages.push(Box::new(LinkResolutionStage::new()));
+    stages
+}
+
+/// Like [`build_html_pipeline_stages_with_apply_config`], but also
+/// accepts an optional `ApplyTemplateConfig`.  The engine registry is
+/// now carried on [`crate::stage::StageContext`] (Task 8 of the
+/// ts-engine-extensions plan) — callers that need a non-default
+/// registry set `ctx.engine_registry_override` (or equivalently
+/// `HtmlRenderConfig.engine_registry`) before calling `run_pipeline`,
+/// which applies it after constructing the `StageContext`.
 pub fn build_html_pipeline_stages_with_options(
     apply_config: Option<ApplyTemplateConfig>,
 ) -> Vec<Box<dyn PipelineStage>> {
@@ -396,11 +483,24 @@ pub fn build_html_pipeline_stages_with_options(
     // tabsets). Same WASM-exclusion reasoning as the two above.
     #[cfg(not(target_arch = "wasm32"))]
     stages.push(Box::new(crate::stage::stages::TabsetsJsStage::new()));
+    // Dashboard runtime scripts (quarto-dashboard.js, bslib components);
+    // a no-op for every other format. Same WASM-exclusion reasoning.
+    #[cfg(not(target_arch = "wasm32"))]
+    stages.push(Box::new(crate::stage::stages::DashboardJsStage::new()));
     // Attribution-generate runs *before* user filters so the
     // `quarto.attribution.*` Lua host binding sees a populated
     // sidecar in both `pre` and `post` filter passes. No-op when
     // no provider is installed (`ctx.attribution_provider` is None).
     stages.push(Box::new(AttributionGenerateStage::new()));
+    // Listing resolution (bd-2oqen84t, M2): resolve the page's `listing:`
+    // declarations here, before the lmd cells and the user pre-filters,
+    // and publish them at `meta.listings.<id>`, so Lua code can read
+    // the items. Needs only the Pass-1 project index and the page's
+    // own metadata, both available from here on. The resolved set
+    // rides on `StageContext::resolved_listings` into `ast-transforms`,
+    // whose `listing-generate` then skips and `listing-render` renders
+    // the same set.
+    stages.push(Box::new(crate::stage::stages::ListingResolveStage::new()));
     // lmd exploration spike 2 (bd-lmd-exploration-jqv2nbl4): run the cells
     // `lmd-desugar` marked, after the engine (so they see its output) and
     // before user pre-filters (where the eventual cell-as-filter story
@@ -409,6 +509,16 @@ pub fn build_html_pipeline_stages_with_options(
     stages.push(Box::new(UserFiltersStage::pre()));
     stages.push(Box::new(AstTransformsStage::new()));
     stages.push(Box::new(UserFiltersStage::post()));
+    // GH #1221: the citeproc filter runs in the post bucket for a non-book
+    // HTML document, after `appendix-structure`, so the `#refs` div it
+    // appends is moved into `#quarto-appendix` here. Excluded from the
+    // Pandoc-writer formats (`PANDOC_STAGE_EXCLUDED`).
+    stages.push(Box::new(AppendixBibliographyStage::new()));
+    // GH #1257: fold the final values of the inline include keys
+    // (`header-includes` / `include-before` / `include-after`) into
+    // `rendered.includes.*`, so what a filter wrote reaches the template
+    // (Pandoc reads these keys from the post-filter metadata).
+    stages.push(Box::new(IncludeInlineFoldStage::new()));
     // bd-o8pr Phase 3: finalize the per-doc resource report
     // (defends against filters that mutate `meta.resources`).
     stages.push(Box::new(ResourceReportStage::new()));
@@ -436,6 +546,12 @@ pub fn build_html_pipeline_stages_with_options(
     // WASM pipelines — see math_js.rs module docs for the rationale.
     stages.push(Box::new(MathJsStage::new()));
     stages.push(Box::new(RenderHtmlBodyStage::new()));
+    // Website search capture (bd-eip0naf4): records the rendered body
+    // before the template wraps it. Native-only, like the JS stages:
+    // the index is written by the native post-render hooks, and the
+    // q2-preview pipeline drops render-html-body anyway.
+    #[cfg(not(target_arch = "wasm32"))]
+    stages.push(Box::new(crate::stage::stages::SearchCaptureStage::new()));
     let apply_stage = match apply_config {
         Some(cfg) => ApplyTemplateStage::with_config(cfg),
         None => ApplyTemplateStage::new(),
@@ -472,7 +588,28 @@ pub async fn render_qmd_to_pandoc(
     ctx: &mut RenderContext<'_>,
     runtime: Arc<dyn quarto_system_runtime::SystemRuntime>,
 ) -> Result<(crate::stage::RenderedOutput, Vec<DiagnosticMessage>)> {
-    let stages = build_pandoc_pipeline_stages(ctx.format.identifier);
+    render_qmd_to_pandoc_with_captures(content, source_name, ctx, runtime, CapturePayload::Empty)
+        .await
+}
+
+/// [`render_qmd_to_pandoc`] splicing recorded `captures` before engine
+/// execution (epic E10). Capture files go to `ctx.capture_materialize_dir`
+/// when set, else beside the document. Under `ExecutionPolicy::None` the
+/// cells left unexecuted are counted into `ctx.unexecuted_cells`.
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn render_qmd_to_pandoc_with_captures(
+    content: &[u8],
+    source_name: &str,
+    ctx: &mut RenderContext<'_>,
+    runtime: Arc<dyn quarto_system_runtime::SystemRuntime>,
+    captures: CapturePayload,
+) -> Result<(crate::stage::RenderedOutput, Vec<DiagnosticMessage>)> {
+    let stages = build_pandoc_pipeline_stages_with_captures(
+        ctx.format.identifier,
+        captures,
+        ctx.capture_materialize_dir.clone(),
+        ctx.execution_policy == crate::engine::ExecutionPolicy::None,
+    );
     let (output, diagnostics) = run_pipeline(content, source_name, ctx, runtime, stages).await?;
     let rendered = output.into_rendered_output().ok_or_else(|| {
         crate::error::QuartoError::Other(
@@ -504,8 +641,13 @@ pub async fn render_qmd_to_pandoc(
 /// (`q2_preview_stage_excluded_names_exist_in_html_pipeline`)
 /// fails the test suite if any name here is not an actual stage in
 /// the full HTML pipeline (typo / rename guard).
-const Q2_PREVIEW_STAGE_EXCLUDED: &[&str] =
-    &["math-ml", "math-js", "render-html-body", "apply-template"];
+const Q2_PREVIEW_STAGE_EXCLUDED: &[&str] = &[
+    "math-ml",
+    "math-js",
+    "render-html-body",
+    "search-capture",
+    "apply-template",
+];
 
 /// Build the q2-preview pipeline stages (Plan 1).
 ///
@@ -529,9 +671,7 @@ const Q2_PREVIEW_STAGE_EXCLUDED: &[&str] =
 /// `None`, the stage is still inserted but runs as a pass-through.
 /// See `crates/quarto-core/src/engine/capture_splice.rs` and
 /// `claude-notes/plans/2026-05-18-q2-preview-project-replay-engine.md`.
-pub fn build_q2_preview_pipeline_stages(
-    captures: Vec<quarto_trace::EngineCapture>,
-) -> Vec<Box<dyn PipelineStage>> {
+pub fn build_q2_preview_pipeline_stages(captures: CapturePayload) -> Vec<Box<dyn PipelineStage>> {
     // Build the base list; the engine registry comes from ctx.registry
     // (set by run_pipeline from project.registry or the override seam).
     // We still reconstruct the engine-execution stage ourselves so it can
@@ -565,10 +705,18 @@ pub fn build_q2_preview_pipeline_stages(
 /// (typo / rename guard) — same rationale as [`Q2_PREVIEW_STAGE_EXCLUDED`]'s
 /// validator.
 const PANDOC_STAGE_EXCLUDED: &[&str] = &[
+    // Places the bibliography in the HTML `#quarto-appendix` (GH #1221).
+    // Pandoc-writer formats keep their current placement; Typst's is
+    // GH #1105.
+    "appendix-bibliography",
     "compile-theme-css",
+    // Website search captures rendered HTML bodies; a Pandoc-writer
+    // format has none (bd-eip0naf4).
+    "search-capture",
     "bootstrap-js",
     "clipboard-js",
     "tabsets-js",
+    "dashboard-js",
     "code-highlight",
     "math-js",
     // `html-math-method` is an HTML option; MathMlStage is a no-op for
@@ -589,13 +737,20 @@ const PANDOC_STAGE_EXCLUDED: &[&str] = &[
 /// engine execution (the wasm entry point passes the document's). With none,
 /// the list is exactly the old pandoc list minus its tail: the splice stage
 /// is only inserted when there is something to splice.
-pub fn build_pandoc_prefix_stages(
-    captures: Vec<quarto_trace::EngineCapture>,
+pub fn build_pandoc_prefix_stages(captures: CapturePayload) -> Vec<Box<dyn PipelineStage>> {
+    build_pandoc_prefix_stages_in(captures, None)
+}
+
+/// [`build_pandoc_prefix_stages`] with the capture files written into
+/// `materialize_dir` rather than beside the document (epic E10).
+pub fn build_pandoc_prefix_stages_in(
+    captures: CapturePayload,
+    materialize_dir: Option<std::path::PathBuf>,
 ) -> Vec<Box<dyn PipelineStage>> {
     let mut stages = build_html_pipeline_stages_with_options(None);
     stages.retain(|s| !PANDOC_STAGE_EXCLUDED.contains(&s.name()));
     if !captures.is_empty() {
-        insert_capture_splice_stage(&mut stages, captures);
+        insert_capture_splice_stage_in(&mut stages, captures, materialize_dir);
     }
     // Last, so HTML spliced in or produced by user filters is covered too;
     // a no-op unless the format is typst.
@@ -609,10 +764,15 @@ pub fn build_pandoc_prefix_stages(
 /// classes, present with or without captures). The single source for the
 /// single-document list, the book pause list and the book finishing list, so
 /// they cannot drift.
-fn build_pandoc_request_prefix(
-    captures: Vec<quarto_trace::EngineCapture>,
+fn build_pandoc_request_prefix(captures: CapturePayload) -> Vec<Box<dyn PipelineStage>> {
+    build_pandoc_request_prefix_in(captures, None)
+}
+
+fn build_pandoc_request_prefix_in(
+    captures: CapturePayload,
+    materialize_dir: Option<std::path::PathBuf>,
 ) -> Vec<Box<dyn PipelineStage>> {
-    let mut stages = build_pandoc_prefix_stages(captures);
+    let mut stages = build_pandoc_prefix_stages_in(captures, materialize_dir);
     let engine_idx = stages
         .iter()
         .position(|s| s.name() == "engine-execution")
@@ -626,9 +786,7 @@ fn build_pandoc_request_prefix(
 /// the [`crate::pandoc_request::PandocRequest`] in the render context
 /// instead of running pandoc. Typst gets no `ResourceCopyFlushStage` or
 /// `TypstCompileStage` here.
-pub fn build_pandoc_request_stages(
-    captures: Vec<quarto_trace::EngineCapture>,
-) -> Vec<Box<dyn PipelineStage>> {
+pub fn build_pandoc_request_stages(captures: CapturePayload) -> Vec<Box<dyn PipelineStage>> {
     let mut stages = build_pandoc_request_prefix(captures);
     stages.push(Box::new(PandocPrepareStage::new()));
     stages
@@ -641,7 +799,7 @@ pub fn build_pandoc_request_stages(
 /// plain one never touches the network, which tests of the prepare step rely
 /// on.
 pub fn build_pandoc_request_stages_fetching(
-    captures: Vec<quarto_trace::EngineCapture>,
+    captures: CapturePayload,
 ) -> Vec<Box<dyn PipelineStage>> {
     let mut stages = build_pandoc_request_stages(captures);
     let tail = stages.len() - 1;
@@ -659,9 +817,22 @@ pub fn build_pandoc_request_stages_fetching(
 /// ends in a process spawn and cannot run in the browser. Ungated.
 pub fn build_pandoc_request_pause_stages(
     upper_bound: crate::transform::TransformPhase,
-    captures: Vec<quarto_trace::EngineCapture>,
+    captures: CapturePayload,
 ) -> Vec<Box<dyn PipelineStage>> {
-    pause_stages_from(build_pandoc_request_prefix(captures), upper_bound)
+    build_pandoc_request_pause_stages_in(upper_bound, captures, None)
+}
+
+/// [`build_pandoc_request_pause_stages`] writing capture files into
+/// `materialize_dir` (epic E10; the book download's chapters).
+pub fn build_pandoc_request_pause_stages_in(
+    upper_bound: crate::transform::TransformPhase,
+    captures: CapturePayload,
+    materialize_dir: Option<std::path::PathBuf>,
+) -> Vec<Box<dyn PipelineStage>> {
+    pause_stages_from(
+        build_pandoc_request_prefix_in(captures, materialize_dir),
+        upper_bound,
+    )
 }
 
 /// The browser pandoc request list resuming at `lower_bound`: a
@@ -676,7 +847,7 @@ pub fn build_pandoc_request_finishing_stages(
     lower_bound: crate::transform::TransformPhase,
 ) -> Vec<Box<dyn PipelineStage>> {
     finishing_stages_from(
-        build_pandoc_request_stages_fetching(Vec::new()),
+        build_pandoc_request_stages_fetching(CapturePayload::Empty),
         lower_bound,
     )
 }
@@ -703,7 +874,35 @@ pub fn build_pandoc_request_finishing_stages(
 pub fn build_pandoc_pipeline_stages(
     format_identifier: crate::format::FormatIdentifier,
 ) -> Vec<Box<dyn PipelineStage>> {
-    let mut stages = build_pandoc_prefix_stages(Vec::new());
+    build_pandoc_pipeline_stages_with_captures(
+        format_identifier,
+        CapturePayload::Empty,
+        None,
+        false,
+    )
+}
+
+/// [`build_pandoc_pipeline_stages`] splicing server-recorded `captures`
+/// (no kernels; epic E10) and writing their files into `materialize_dir`.
+/// With no captures and `count_unexecuted` false the list is exactly the
+/// plain one. `count_unexecuted` adds [`UnexecutedCellCountStage`] right
+/// after the splice (before engine execution); callers set it only under
+/// `ExecutionPolicy::None`, where cells still in the AST will not run.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn build_pandoc_pipeline_stages_with_captures(
+    format_identifier: crate::format::FormatIdentifier,
+    captures: CapturePayload,
+    materialize_dir: Option<std::path::PathBuf>,
+    count_unexecuted: bool,
+) -> Vec<Box<dyn PipelineStage>> {
+    let mut stages = build_pandoc_prefix_stages_in(captures, materialize_dir);
+    if count_unexecuted {
+        let engine_idx = stages
+            .iter()
+            .position(|s| s.name() == "engine-execution")
+            .expect("engine-execution stage must exist in the pipeline");
+        stages.insert(engine_idx, Box::new(UnexecutedCellCountStage::new()));
+    }
     stages.push(Box::new(PandocWriteStage::new()));
     if format_identifier == crate::format::FormatIdentifier::Typst {
         // book-projects P2c: flush `ctx.resource_copies` (images, etc.)
@@ -785,7 +984,25 @@ pub fn build_html_pipeline_pause_stages(
 pub fn build_html_pipeline_finishing_stages(
     lower_bound: crate::transform::TransformPhase,
 ) -> Vec<Box<dyn PipelineStage>> {
-    finishing_stages_from(build_html_pipeline_stages_with_options(None), lower_bound)
+    build_html_pipeline_finishing_stages_with_options(lower_bound, None)
+}
+
+/// [`build_html_pipeline_finishing_stages`] with an optional
+/// [`ApplyTemplateConfig`] for the final `ApplyTemplateStage`.
+///
+/// A resumed render that writes a page to disk must pass a config with
+/// the page's resolver: `ApplyTemplateStage` runs in this half of the
+/// pipeline, and without a resolver it links each CSS / JS artifact by its
+/// bare path (`quarto/quarto-theme-….css`) instead of its place under the
+/// project's lib dir (`site_libs/quarto/…`).
+pub fn build_html_pipeline_finishing_stages_with_options(
+    lower_bound: crate::transform::TransformPhase,
+    apply_config: Option<ApplyTemplateConfig>,
+) -> Vec<Box<dyn PipelineStage>> {
+    finishing_stages_from(
+        build_html_pipeline_stages_with_options(apply_config),
+        lower_bound,
+    )
 }
 
 /// The Pandoc-hybrid stage list paused after `upper_bound` — P2's
@@ -832,12 +1049,20 @@ pub fn build_pandoc_pipeline_finishing_stages(
 /// cell-aligned with `build_capture_pipeline_stages`. With empty `captures` the
 /// inserted splice is a pass-through and the engine stage is still (re)built
 /// with the registry, so callers may invoke this unconditionally.
-fn insert_capture_splice_stage(
+fn insert_capture_splice_stage(stages: &mut Vec<Box<dyn PipelineStage>>, captures: CapturePayload) {
+    insert_capture_splice_stage_in(stages, captures, None);
+}
+
+/// [`insert_capture_splice_stage`] with the capture files written into
+/// `materialize_dir` instead of beside the document.
+fn insert_capture_splice_stage_in(
     stages: &mut Vec<Box<dyn PipelineStage>>,
-    captures: Vec<quarto_trace::EngineCapture>,
+    captures: CapturePayload,
+    materialize_dir: Option<std::path::PathBuf>,
 ) {
-    let spliced_engine_names: std::collections::HashSet<String> =
-        captures.iter().map(|c| c.engine_name.clone()).collect();
+    // The engines this payload serves: a legacy capture's engine name, or each
+    // `quarto_engines` entry of a record (EXR-14).
+    let spliced_engine_names = captures.served_engine_names();
 
     // Reconstruct the engine-execution stage with the spliced-engine set.
     // The registry is no longer a stage-level concern — it is read from
@@ -848,8 +1073,13 @@ fn insert_capture_splice_stage(
         .position(|s| s.name() == "engine-execution")
         .expect("engine-execution stage must exist in the pipeline");
     stages[engine_idx] = Box::new(engine_stage);
-    let splice_stage: Box<dyn PipelineStage> =
-        Box::new(crate::stage::CaptureSpliceStage::new().with_captures(captures));
+    let splice = crate::stage::CaptureSpliceStage::new().with_materialize_dir(materialize_dir);
+    let splice = match captures {
+        CapturePayload::Empty => splice,
+        CapturePayload::Legacy(captures) => splice.with_captures(captures),
+        CapturePayload::Record(record) => splice.with_record(record),
+    };
+    let splice_stage: Box<dyn PipelineStage> = Box::new(splice);
     stages.insert(engine_idx, splice_stage);
 }
 
@@ -865,7 +1095,7 @@ fn insert_capture_splice_stage(
 /// (`build_capture_pipeline_stages`).
 pub fn build_html_pipeline_stages_with_captures(
     apply_config: Option<ApplyTemplateConfig>,
-    captures: Vec<quarto_trace::EngineCapture>,
+    captures: CapturePayload,
 ) -> Vec<Box<dyn PipelineStage>> {
     // The engine registry is not a builder concern — it flows via
     // `ctx.registry` at run time (Task 8 of ts-engine-extensions). This helper
@@ -985,14 +1215,23 @@ pub fn build_analysis_transform_pipeline() -> TransformPipeline {
 ///
 /// ## Stages
 ///
-/// 1. [`ParseDocumentStage`] — QMD → Pandoc AST
-/// 2. [`MetadataMergeStage`] — merge project / directory / document /
-///    runtime metadata into `pandoc.meta`
+/// 1. The head ([`build_head_stages`]): ingest (source conversion, parse,
+///    metadata merge), the authored-metadata checkpoint, enrich (language
+///    terms, include expansion and resolution, listing autofill), the
+///    [`DocumentProfileStage`] checkpoint and the Pass-1 analyses. Exactly
+///    what a render and Pass 1 run, so an analysis sees the same document
+///    (bd-ojsx06at, decision R3; this used to be its own hand-copied list).
+/// 2. [`UnwrapProfileStage`] — leaves the profile in
+///    `StageContext::document_profile` and continues with the AST
+///    (`DocumentAst::authored_meta` rides along).
 /// 3. [`PreEngineSugaringStage`] — seed the [`RefTypeRegistry`] from
 ///    `crossref.custom` metadata, seed a [`CrossrefIndex`], desugar
 ///    code-block shorthand
 /// 4. [`AstTransformsStage`] with the [`build_analysis_transform_pipeline`]
 ///    subset — apply sugaring + crossref indexing
+///
+/// One run therefore yields the profile, the authored metadata, the
+/// outline-ready AST and every diagnostic.
 ///
 /// After this pipeline runs, the AST is in its outline-ready state:
 /// cross-referenceable blocks are `CustomNode`s with
@@ -1004,19 +1243,12 @@ pub fn build_analysis_transform_pipeline() -> TransformPipeline {
 /// [`RefTypeRegistry`]: crate::crossref::RefTypeRegistry
 /// [`CrossrefIndex`]: crate::crossref::CrossrefIndex
 pub fn build_analysis_pipeline() -> Pipeline {
-    let stages: Vec<Box<dyn PipelineStage>> = vec![
-        Box::new(ParseDocumentStage::new()),
-        Box::new(MetadataMergeStage::new()),
-        // Localized-term resolution — keeps analysis-path transforms in
-        // sync with the render pipelines once they consume terms
-        // (bd-llhlzd7p).
-        Box::new(LanguageResolveStage::new()),
-        Box::new(IncludeExpansionStage::new()),
-        Box::new(PreEngineSugaringStage::new()),
-        Box::new(AstTransformsStage::with_pipeline(
-            build_analysis_transform_pipeline(),
-        )),
-    ];
+    let mut stages = build_head_stages();
+    stages.push(Box::new(UnwrapProfileStage::new()));
+    stages.push(Box::new(PreEngineSugaringStage::new()));
+    stages.push(Box::new(AstTransformsStage::with_pipeline(
+        build_analysis_transform_pipeline(),
+    )));
 
     Pipeline::new(stages).expect("analysis pipeline stages should be compatible")
 }
@@ -1198,6 +1430,11 @@ fn stage_context_from_render_context(
         stage_ctx.registry = override_reg.clone();
     }
     stage_ctx.execution_policy = ctx.execution_policy.clone();
+    if let Some(cancellation) = &ctx.cancellation {
+        stage_ctx.cancellation = cancellation.clone();
+    }
+    stage_ctx.child_deadline = ctx.child_deadline;
+    stage_ctx.capture_materialize_dir = ctx.capture_materialize_dir.clone();
     // book-projects P2/P5: a *finishing* pipeline (driven by
     // `run_pipeline_from_ast`) never re-runs `PreEngineSugaringStage`, so
     // the registry/index it seeded must be carried in from the caller's
@@ -1217,6 +1454,8 @@ fn stage_context_from_render_context(
     // `UserFiltersStage::pre()`, never mutated by stages), so it is
     // bridged one-way and not restored.
     stage_ctx.defer_citeproc = ctx.defer_citeproc;
+    // Input-only like `defer_citeproc`: bridged one-way, never restored.
+    stage_ctx.suppress_trace_output = ctx.suppress_trace_output;
     // book-projects P4: the per-chapter seed is likewise input-only for
     // the crossref transforms — bridged one-way, never restored.
     stage_ctx.chapter_seed = ctx.chapter_seed;
@@ -1419,8 +1658,13 @@ pub enum PartialKind {
     /// prefix with `captures` spliced in and the unexecuted-cell count (the
     /// chapter context never gets `prepare_options`, so the intent must be
     /// explicit); the HTML list otherwise.
-    Request {
-        captures: Vec<quarto_trace::EngineCapture>,
+    Request { captures: CapturePayload },
+    /// [`PartialKind::Request`] writing capture files into
+    /// `materialize_dir` instead of beside the document (epic E10: the
+    /// book download's request directory).
+    RequestMaterialized {
+        captures: CapturePayload,
+        materialize_dir: Option<std::path::PathBuf>,
     },
 }
 
@@ -1446,6 +1690,10 @@ fn partial_stage_list(
         PartialKind::Request { captures } if pandoc => {
             build_pandoc_request_pause_stages(upper_bound, captures)
         }
+        PartialKind::RequestMaterialized {
+            captures,
+            materialize_dir,
+        } if pandoc => build_pandoc_request_pause_stages_in(upper_bound, captures, materialize_dir),
         _ => build_html_pipeline_pause_stages(upper_bound),
     }
 }
@@ -1847,10 +2095,14 @@ pub async fn render_qmd_to_html(
     // The engine registry is NOT threaded through the builders — it flows via
     // `ctx.engine_registry_override` (set above) into `ctx.registry` at run time
     // (Task 8 of ts-engine-extensions).
-    let stages = if config.captures.is_empty() {
+    let payload = match config.record() {
+        Some(record) => CapturePayload::Record(record.clone()),
+        None => CapturePayload::from(config.captures.clone()),
+    };
+    let stages = if payload.is_empty() {
         build_html_pipeline_stages_with_options(apply_config)
     } else {
-        build_html_pipeline_stages_with_captures(apply_config, config.captures.clone())
+        build_html_pipeline_stages_with_captures(apply_config, payload)
     };
 
     let (output, diagnostics) = run_pipeline(content, source_name, ctx, runtime, stages).await?;
@@ -1906,7 +2158,32 @@ pub async fn render_qmd_to_preview_ast(
     ctx: &mut RenderContext<'_>,
     runtime: Arc<dyn quarto_system_runtime::SystemRuntime>,
     engine_registry: Option<std::sync::Arc<crate::engine::EngineRegistry>>,
-    captures: Vec<quarto_trace::EngineCapture>,
+    captures: CapturePayload,
+) -> Result<PreviewAstOutput> {
+    render_qmd_to_preview_ast_with_capture(
+        content,
+        source_name,
+        ctx,
+        runtime,
+        engine_registry,
+        captures,
+        true,
+    )
+    .await
+}
+
+/// Capture-aware implementation of [`render_qmd_to_preview_ast`].
+///
+/// Project pass 2 discards the untransformed AST, so it disables the capture;
+/// response-producing callers retain the public capture-on wrapper above.
+pub async fn render_qmd_to_preview_ast_with_capture(
+    content: &[u8],
+    source_name: &str,
+    ctx: &mut RenderContext<'_>,
+    runtime: Arc<dyn quarto_system_runtime::SystemRuntime>,
+    engine_registry: Option<std::sync::Arc<crate::engine::EngineRegistry>>,
+    captures: CapturePayload,
+    capture_untransformed_ast: bool,
 ) -> Result<PreviewAstOutput> {
     // Capture the untransformed AST before any pipeline stage runs.
     // This is the baseline `incremental_write` reconciles against (plan:
@@ -1914,7 +2191,11 @@ pub async fn render_qmd_to_preview_ast(
     // content a second time rather than intercepting the pipeline's own
     // parse so that the returned JSON is wholly self-contained (its own
     // source-info pool) and independent of the main pipeline's run.
-    let untransformed_ast_json = capture_untransformed_ast_json(content, source_name);
+    let untransformed_ast_json = if capture_untransformed_ast {
+        capture_untransformed_ast_json(content, source_name)
+    } else {
+        None
+    };
 
     // Thread the optional engine registry override onto `RenderContext` so
     // `run_pipeline` can apply it to `StageContext` after populating the
@@ -1961,6 +2242,7 @@ pub async fn render_qmd_to_preview_ast(
         example_list_counter: std::cell::Cell::new(1),
         source_context: source_context.clone(),
         parent_source_info: None,
+        file_id: quarto_source_map::FileId(0),
     };
     // When `AttributionRenderTransform` ran (i.e. a provider was
     // installed on `ctx.attribution_provider`), forward
@@ -2011,6 +2293,7 @@ fn capture_untransformed_ast_json(content: &[u8], source_name: &str) -> Option<S
         example_list_counter: std::cell::Cell::new(1),
         source_context: context.source_context.clone(),
         parent_source_info: None,
+        file_id: quarto_source_map::FileId(0),
     };
     let json_config = pampa::writers::json::JsonConfig {
         include_inline_locations: true,
@@ -2027,7 +2310,7 @@ fn capture_untransformed_ast_json(content: &[u8], source_name: &str) -> Option<S
 ///
 /// ## Normalization Phase
 /// 1. `CalloutTransform` - Convert callout Divs to CustomNodes
-/// 2. `CalloutResolveTransform` - Resolve CustomNodes to structured Divs
+/// 2. (`CalloutResolveTransform` runs in the Crossref Phase — see 8c)
 /// 3. `ShortcodeResolveTransform` - Resolve shortcodes (e.g., `{{< meta title >}}`)
 /// 3a. `HeadingIdTransform` - Re-derive heading ids that expansion (shortcodes,
 ///     lmd cells) made stale, unique document-wide
@@ -2041,6 +2324,8 @@ fn capture_untransformed_ast_json(content: &[u8], source_name: &str) -> Option<S
 ///     and append a `<link rel="stylesheet">` so `bi-*` icons render (bd-bsut)
 /// 4c. `WebsiteCanonicalUrlTransform` - Set `canonical-url` from
 ///     `website.site-url + output_href` (Phase 7)
+/// 4c'. `WebsiteSocialMetaTransform` - Append `og:*` / `twitter:*` meta tags
+///     for `open-graph` / `twitter-card` (bd-tyvt)
 /// 4d. `DraftAlertTransform` - For `draft: true` pages, set the localized
 ///     `rendered.draft-alert-text` the template's `#quarto-draft-alert`
 ///     banner gates on, and append a `quarto:status` meta tag
@@ -2052,6 +2337,13 @@ fn capture_untransformed_ast_json(content: &[u8], source_name: &str) -> Option<S
 ///     (excluded for `Pandoc(_)` profiles — pandoc's own writer numbers/places `Note`s)
 /// 8. `FloatRefTargetSugarTransform` - Wrap float crossref Divs / Figures in canonical CustomNode
 ///
+/// ## Crossref Phase
+/// 8a. `CrossrefIndexTransform` - Number crossref targets (`plain_data.order`)
+/// 8b. `CrossrefResolveTransform` - Rewrite `@ref` citations into resolved-ref nodes
+/// 8c. `CalloutResolveTransform` - Resolve Callout CustomNodes to structured Divs;
+///     here, not in Normalization, so crossref callout titles carry their
+///     number ("Note 1", GH #1020)
+///
 /// ## Navigation Phase
 ///
 /// All `Generate` transforms run first so that by the time any renderer sees
@@ -2061,13 +2353,16 @@ fn capture_untransformed_ast_json(content: &[u8], source_name: &str) -> Option<S
 /// but emit different HTML.
 ///
 /// 9. `TocGenerateTransform` - Generate TOC from headers (if `toc: true`)
-/// 10. `NavbarGenerateTransform` - Resolve `navbar:` YAML into `navigation.navbar`
-/// 11. `SidebarGenerateTransform` - Resolve `website.sidebar:` into `navigation.sidebar`
+/// 10. `SidebarGenerateTransform` - Resolve `website.sidebar:` into `navigation.sidebar`
+/// 11. `NavbarGenerateTransform` - Resolve `navbar:` YAML into `navigation.navbar`
+///     (after the sidebar: it marks the page's section active, GH #1064)
 /// 12. `FooterGenerateTransform` - Resolve `page-footer:` YAML into `navigation.footer`
 /// 13. `TocRenderTransform` - Render TOC to HTML for template insertion
 /// 13a. `RepoActionsRenderTransform` - Render repository action links
 ///     (source/edit/issue) for the TOC and footer slots
 ///     (bd-repo-actions-missing-99ezd2fe)
+/// 13b. `TocJsTransform` - Ship the TOC scroll-tracking script, or declare
+///     the `toc-component:` React component (bd-toc-scrollspy-js-41e624d8)
 /// 14. `NavbarRenderTransform` - Render navbar to HTML for template insertion
 /// 15. `SidebarRenderTransform` - Render sidebar to HTML (w/ .qmd→.html rewrite)
 /// 15a. `BreadcrumbsRenderTransform` - Derive the page's breadcrumb trail from
@@ -2084,6 +2379,9 @@ fn capture_untransformed_ast_json(content: &[u8], source_name: &str) -> Option<S
 ///     numbers/targets from the project-wide registry (book-projects P5;
 ///     no-op without the registry)
 /// 20. `CrossrefRenderTransform` - Resolve crossref custom nodes to final HTML structure
+/// 20a. `ComponentsResolveTransform` - Bind `components:` declarations to their
+///     Divs/Spans and ship the component modules, vendored React and the client
+///     runtime (bd-react-components-a8flgldm; HTML render only)
 /// 21. `ResourceCollectorTransform` - Collect image dependencies
 /// Select the format-specific footer-render stage.
 ///
@@ -2100,6 +2398,23 @@ fn footer_render_stage(is_revealjs: bool) -> Box<dyn crate::transform::AstTransf
         Box::new(crate::revealjs::RevealFooterLogoTransform::new())
     } else {
         Box::new(FooterRenderTransform::new())
+    }
+}
+
+/// Select the format-specific TOC-render stage, the sibling of
+/// [`footer_render_stage`].
+///
+/// TOC *generation* is format-agnostic (`TocGenerateTransform` →
+/// `navigation.toc`); rendering is not. `format: html` renders the page TOC
+/// into `rendered.navigation.toc` for the template (and, from it, the
+/// scroll-tracking script). `format: revealjs` adds Quarto 1's TOC *slide*
+/// after the title slide instead, with reveal hash links, and must not run the
+/// html render, whose output nothing in a deck reads.
+fn toc_render_stage(is_revealjs: bool) -> Box<dyn crate::transform::AstTransform> {
+    if is_revealjs {
+        Box::new(crate::revealjs::RevealTocTransform::new())
+    } else {
+        Box::new(TocRenderTransform::new())
     }
 }
 
@@ -2129,6 +2444,26 @@ fn reveal_finalization_transforms(
     }
 }
 
+/// Dashboard transforms that must see a diagram while it is still a code
+/// block, i.e. before `mermaid-render` / `graphviz-render`. Today the only
+/// member wraps a titled diagram in a titled `.card` div, so the option
+/// reaches the card builder (`DashboardTransform`, which runs last). A
+/// sibling of [`reveal_finalization_transforms`]: the one place that maps
+/// "dashboard" to these transforms, rather than an inline `if`.
+///
+/// `TransformPhase::Finalization`, like the diagram transforms it precedes.
+fn dashboard_pre_diagram_transforms(
+    is_dashboard: bool,
+) -> Vec<Box<dyn crate::transform::AstTransform>> {
+    if is_dashboard {
+        vec![Box::new(
+            crate::dashboard::DashboardDiagramTitleTransform::new(),
+        )]
+    } else {
+        Vec::new()
+    }
+}
+
 pub fn build_transform_pipeline(
     shortcode_paths: Vec<std::path::PathBuf>,
     extensions: Vec<crate::extension::types::Extension>,
@@ -2136,14 +2471,18 @@ pub fn build_transform_pipeline(
     target_format: String,
     pipeline_profile: crate::format::PipelineProfile,
     variables: Option<quarto_pandoc_types::ConfigValue>,
-    project_env: hashlink::LinkedHashMap<String, String>,
-    quarto_profile: Option<String>,
+    env_snapshot: Option<std::sync::Arc<crate::project::environment::EnvSnapshot>>,
 ) -> TransformPipeline {
     let mut pipeline: TransformPipeline = TransformPipeline::new();
 
     // Family axis, from the single derivation point (`PipelineProfile`):
     // true for `RevealjsRender` (native render) and `RevealjsPreview`
     // (`q2-slides`).
+    let is_dashboard = matches!(
+        pipeline_profile,
+        crate::format::PipelineProfile::DashboardRender
+            | crate::format::PipelineProfile::DashboardPreview
+    );
     let is_revealjs = matches!(
         pipeline_profile,
         crate::format::PipelineProfile::RevealjsRender
@@ -2172,10 +2511,16 @@ pub fn build_transform_pipeline(
     // before any sugaring rewrites spans, so it still sees the document
     // essentially as the author wrote it.
     pipeline.push(Box::new(ReferenceLinkDiagnosticsTransform::new()));
+    // GH #1067: warn on Quarto 1 `{mermaid}` / `{dot}` cells (Q-2-58), which
+    // otherwise render silently as code blocks. Read-only; runs after engine
+    // execution, so cells an engine claimed are already gone.
+    pipeline.push(Box::new(BraceDiagramCellDiagnosticsTransform::new()));
+    // The callout's resolve half runs in the CROSSREF PHASE below, not
+    // here: a crossref callout's title shows its number ("Note 1"), which
+    // `CrossrefIndexTransform` assigns (GH #1020, bd-h14a4m83).
     pipeline.push(Box::new(CalloutTransform::new()));
-    pipeline.push(Box::new(CalloutResolveTransform::new()));
     // Panel-tabset pair (bd-toc-tabset-titles-zq93gjvf), mirroring the
-    // callout pair above. Position is load-bearing: the parse half
+    // callout sugar above. Position is load-bearing: the parse half
     // consumes the tab-title Headers *before* SectionizeTransform and
     // TocGenerateTransform run, which is what keeps tab titles out of
     // sections and the TOC (Q1 does the same by filter ordering).
@@ -2189,6 +2534,10 @@ pub fn build_transform_pipeline(
     // transform's metadata walk — registered immediately after — sees
     // live Shortcode/RawInline nodes instead of literal scalars
     // (bd-shortcodes-in-metadata-bp06aub8).
+    // A book's home page opens with the book's own title block
+    // (bd-tqeeqx1c): copy `book.*` into the page metadata before dates
+    // are formatted (inside shortcode-resolve) and metadata is normalized.
+    pipeline.push(Box::new(crate::transforms::BookHomeMetaTransform::new()));
     pipeline.push(Box::new(crate::transforms::ConfigMarkdownTransform::new()));
     pipeline.push(Box::new(ShortcodeResolveTransform::with_lua_support(
         shortcode_paths,
@@ -2196,22 +2545,22 @@ pub fn build_transform_pipeline(
         runtime.clone(),
         lua_format,
         variables,
-        project_env,
-        quarto_profile,
+        env_snapshot,
     )));
     // Heading ids follow the *final* text: shortcode expansion just above
     // and lmd cells (`lmd-execute`, before the transforms) both rewrite
     // heading text after the reader derived ids from it (bd-2wv8431v,
     // bd-lmd-exploration-jqv2nbl4 spike 5). Before sectionize and the TOC.
     pipeline.push(Box::new(crate::transforms::HeadingIdTransform::new()));
+    // A book chapter's title moves into the title block, numbered, as in
+    // Quarto 1 (bd-jib92bnc). After heading ids are final, and before the
+    // metadata is normalized so `pagetitle` derives from the new title.
+    // Render only: `q2 preview` draws its own title block from the
+    // chapter heading and its number kv, and keeps doing so.
+    if matches!(pipeline_profile, crate::format::PipelineProfile::HtmlRender) {
+        pipeline.push(Box::new(crate::transforms::BookChapterTitleTransform::new()));
+    }
     pipeline.push(Box::new(MetadataNormalizeTransform::new()));
-    // Date normalization (bd-gx9cic8z P4): resolves today/now/
-    // last-modified, writes ISO `date-meta`/`date-modified-meta` for
-    // machine slots, and replaces `date`/`date-modified` with the
-    // formatted string (Q1's pre-Pandoc rewrite + forced `long` for
-    // the styled HTML title block). Runs before AuthorsNormalize so
-    // every downstream consumer sees formatted dates.
-    pipeline.push(Box::new(DateNormalizeTransform::new(runtime.clone())));
     // Author/label normalization (bd-gx9cic8z P1): derives `by-author`,
     // `labels`, and `rendered.has-title-block` from raw metadata for
     // the title-block template partial AND the q2-preview React title
@@ -2238,10 +2587,22 @@ pub fn build_transform_pipeline(
     // in the future; today they're independent.
     // See `claude-notes/plans/2026-04-27-websites-phase-7.md`
     // §Decision 3.
-    pipeline.push(Box::new(WebsiteTitlePrefixTransform::new()));
+    // A book chapter page is titled with its numbered chapter title
+    // (bd-jib92bnc); set before the generic prefix, which then leaves it.
+    pipeline.push(Box::new(crate::transforms::BookPageMetaTransform::new()));
+    // Decks put the site title first (`Site – Deck`), as Quarto 1 does.
+    pipeline.push(Box::new(if is_revealjs {
+        WebsiteTitlePrefixTransform::site_first()
+    } else {
+        WebsiteTitlePrefixTransform::new()
+    }));
     pipeline.push(Box::new(WebsiteFaviconTransform::new()));
     pipeline.push(Box::new(WebsiteBootstrapIconsTransform::new()));
     pipeline.push(Box::new(WebsiteCanonicalUrlTransform::new()));
+    // `og:*` / `twitter:*` meta tags (bd-tyvt). After title-prefix, whose
+    // composed `pagetitle` is the tags' default title, and before
+    // title-block / sectionize, so the first paragraph is still top level.
+    pipeline.push(Box::new(WebsiteSocialMetaTransform::new(runtime.clone())));
     // User-declared stylesheets (bd-format-css-not-copied-crn3bjdz):
     // copy `css:` files into the output tree and rewrite the entries
     // to per-page hrefs. Not website-scoped — default projects (and
@@ -2255,6 +2616,10 @@ pub fn build_transform_pipeline(
     // both consumed later (by the template and `IncludeResolveStage`
     // respectively). Self-gates to non-reveal HTML.
     pipeline.push(Box::new(DraftAlertTransform::new()));
+    // `about:` pages (bd-7hzkh4m6): warn (Q-5-57) that Quarto 1's about
+    // templates are not implemented. Read-only; self-gates to non-reveal
+    // HTML in website/book projects, Quarto 1's scope for about pages.
+    pipeline.push(Box::new(AboutPageDiagnosticsTransform::new()));
     // Slide construction for `format: revealjs` replaces the generic
     // title-block + sectionize pair: reveal needs an exactly-two-level slide
     // tree built from `slide-level` (Pandoc keeps reveal slide-construction
@@ -2264,6 +2629,11 @@ pub fn build_transform_pipeline(
         // Columns: rewrite `.column width=X` → `flex-basis` before slide
         // construction (the column Divs are still flat at this point).
         pipeline.push(Box::new(crate::revealjs::RevealColumnsTransform::new()));
+        // Absolute positioning: move the `top`/`left`/… attributes of an
+        // `.absolute` Div, Span or Image into its `style` (Quarto 1's
+        // `applyPosition`). A plain attribute rewrite like the columns one,
+        // so it sits beside it.
+        pipeline.push(Box::new(crate::revealjs::RevealAbsoluteTransform::new()));
         pipeline.push(Box::new(crate::revealjs::RevealSlidesTransform::new()));
         // Alias Quarto-1's reveal `footer:` → `page-footer:` so it flows
         // through the format-agnostic `FooterGenerateTransform` below. Must run
@@ -2276,7 +2646,20 @@ pub fn build_transform_pipeline(
         // net shape after its DOM postprocessor).
         pipeline.push(Box::new(BookCoverImageTransform::new()));
         pipeline.push(Box::new(TitleBlockTransform::new()));
-        pipeline.push(Box::new(SectionizeTransform::new()));
+        // Dashboards sectionize inside `DashboardTransform`, after cards
+        // are built (Q1's order: a `.card` div that opens with a heading
+        // must not merge into a section first).
+        if !is_dashboard {
+            pipeline.push(Box::new(SectionizeTransform::new()));
+            // Columns: rewrite `.column width=X` → an inline `width`, the
+            // `format: html` counterpart of `reveal-columns` above (Pandoc's
+            // HTML writer does this itself; q2's writer does not). Not for
+            // dashboards: there a `.columns` div is a layout container and
+            // `DashboardTransform` reads `width` off its children. Dropped for
+            // Pandoc writers (`PANDOC_TRANSFORM_EXCLUDED`), which need the raw
+            // attribute.
+            pipeline.push(Box::new(crate::transforms::HtmlColumnsTransform::new()));
+        }
     }
     pipeline.push(Box::new(FootnotesTransform::new()));
     // Immediately after: the HTML-chrome half consuming the `Inline::Note`s
@@ -2317,10 +2700,27 @@ pub fn build_transform_pipeline(
     pipeline.push(Box::new(ProofSugarTransform::new()));
     pipeline.push(Box::new(FloatRefTargetSugarTransform::new()));
     pipeline.push(Box::new(EquationLabelTransform::new()));
+    // Canonical alt text (bd-ykjwiqcc, GH #877): fold `fig-alt` / `alt`
+    // into each image's alt inlines. Last in Normalization on purpose —
+    // every image source (engines, includes, shortcodes, user pre-filters,
+    // the book cover) has run and every float is a `FloatRefTarget` with
+    // its attributes in hand, while every consumer (crossref, llms, the
+    // preview, the Pandoc cut) is still ahead. See the module docs.
+    pipeline.push(Box::new(
+        crate::transforms::ImageAltNormalizeTransform::new(),
+    ));
 
     // === CROSSREF PHASE ===
     pipeline.push(Box::new(CrossrefIndexTransform::new()));
     pipeline.push(Box::new(CrossrefResolveTransform::new()));
+    // Callout resolve needs `plain_data.order` from the indexer for the
+    // crossref title prefix. Until here callouts stay `Callout` custom
+    // nodes — the same shape every transform above already handles in the
+    // q2-preview pipeline, which never resolves them. Keeping them custom
+    // also keeps a callout's `#nte-…` id away from
+    // `FloatRefTargetSugarTransform`, which used to wrap the resolved Div
+    // as a float target.
+    pipeline.push(Box::new(CalloutResolveTransform::new()));
 
     // === NAVIGATION PHASE ===
     // All generates run before any renders so a future user filter or
@@ -2336,12 +2736,25 @@ pub fn build_transform_pipeline(
     // TocGenerate must run after SectionizeTransform so section IDs are
     // available; navbar/footer generates only read top-level metadata.
     pipeline.push(Box::new(TocGenerateTransform::new()));
-    pipeline.push(Box::new(NavbarGenerateTransform::new()));
+    // NavbarGenerate runs after SidebarGenerate: on pages the navbar
+    // doesn't link to, it marks the item for the page's sidebar section
+    // active, reading the resolved `navigation.sidebar` (GH #1064).
     pipeline.push(Box::new(SidebarGenerateTransform::new()));
+    pipeline.push(Box::new(NavbarGenerateTransform::new()));
     // PageNavGenerate must run after SidebarGenerate so it reads the
     // resolved `navigation.sidebar` for the current page.
     pipeline.push(Box::new(PageNavGenerateTransform::new()));
-    pipeline.push(Box::new(FooterGenerateTransform::new()));
+    // Decks read only the top-level `page-footer:` (their own `footer:` is
+    // aliased there): the website footer is site chrome, not a slide footer.
+    pipeline.push(Box::new(if is_revealjs {
+        FooterGenerateTransform::top_level_only()
+    } else {
+        FooterGenerateTransform::new()
+    }));
+    // Announcement banner (bd-website-announcement-w1gtpzki): resolves
+    // `website.announcement` from the merged page metadata into
+    // `navigation.announcement`. Format-agnostic like the footer generate.
+    pipeline.push(Box::new(AnnouncementGenerateTransform::new()));
     // ListingGenerateTransform runs after the navigation generates
     // because a future Lua-filter slot (bd-0fd0) should see the full
     // generated set in one place. ListingRenderTransform runs *before*
@@ -2385,13 +2798,19 @@ pub fn build_transform_pipeline(
     pipeline.push(Box::new(
         crate::project::listing::feed::ListingFeedLinkTransform::new(),
     ));
-    pipeline.push(Box::new(TocRenderTransform::new()));
+    pipeline.push(toc_render_stage(is_revealjs));
     // Placement decision for the rendered TOC (bd-e2kpwy7n): must run
     // after TocRenderTransform (it gates on `rendered.navigation.toc`)
     // and before SidebarRenderTransform (which consumes the
     // `toc-in-sidebar` directive to merge the TOC into
     // `nav#quarto-sidebar` for website pages).
     pipeline.push(Box::new(TocLocationTransform::new()));
+    // The TOC's client side (bd-toc-scrollspy-js-41e624d8): ship the
+    // scroll-tracking script, or declare the `toc-component:` React
+    // component. After TocLocationTransform (the component's props carry
+    // `rendered.navigation.toc-location`) and before SidebarRenderTransform
+    // (whose `toc_block_html` reads `rendered.navigation.toc-component`).
+    pipeline.push(Box::new(crate::transforms::TocJsTransform::new()));
     // Repository action links (bd-repo-actions-missing-99ezd2fe).
     // Ordering is load-bearing in both directions.
     //
@@ -2413,6 +2832,11 @@ pub fn build_transform_pipeline(
     // `toc-block` partial nor the html footer stage, so both slots are
     // inert there.
     pipeline.push(Box::new(RepoActionsRenderTransform::new()));
+    // Announcement banner HTML (bd-website-announcement-w1gtpzki). Writes
+    // `rendered.navigation.announcement-{above,below}`, which open the
+    // `#quarto-header` gate, so it MUST come before QuartoNavJsTransform
+    // (whose predicate reads them). Self-gates to non-reveal HTML.
+    pipeline.push(Box::new(AnnouncementRenderTransform::new()));
     pipeline.push(Box::new(NavbarRenderTransform::new()));
     // MUST come after NavbarRenderTransform: the sidebar-title gate
     // (bd-sidebar-title-with-navbar-82wxow6m) suppresses the sidebar's
@@ -2452,6 +2876,11 @@ pub fn build_transform_pipeline(
     // entry.tsx module top (Phase F.1 pattern).
     #[cfg(not(target_arch = "wasm32"))]
     pipeline.push(Box::new(crate::transforms::QuartoNavJsTransform::new()));
+    // Website search UI (bd-eip0naf4): options JSON + offset meta in
+    // the head, and the search scripts as project artifacts. Reads the
+    // resolved language table and the search config only, so it has no
+    // ordering constraint beyond the Navigation phase.
+    pipeline.push(Box::new(crate::transforms::SearchUiTransform::new()));
     pipeline.push(Box::new(PageNavRenderTransform::new()));
     // Footer *generation* (above) is format-agnostic; footer *rendering* is
     // format-specific — html emits page-footer chrome, revealjs emits a
@@ -2470,6 +2899,12 @@ pub fn build_transform_pipeline(
     // `ProjectIndex` and `ResourceResolverContext`. Standalone
     // renders without a `ProjectIndex` are a no-op. See
     // `claude-notes/plans/2026-04-24-websites-phase-6.md`.
+    // bd-twfep08m: publish local files that body links point at, via
+    // `meta.resources`. Must precede `LinkRewriteTransform`, which
+    // page-relativizes the targets this reads source-relative.
+    pipeline.push(Box::new(
+        crate::transforms::LinkResourceDiscoveryTransform::new(runtime.clone()),
+    ));
     pipeline.push(Box::new(LinkRewriteTransform::new()));
     pipeline.push(Box::new(AppendixStructureTransform::new()));
     // Cross-chapter crossref resolution (book-projects P5). Must run
@@ -2480,6 +2915,20 @@ pub fn build_transform_pipeline(
     pipeline.push(Box::new(
         crate::transforms::cross_chapter_crossref_resolve::CrossChapterCrossrefResolveTransform::new(),
     ));
+    // bd-hfghrqvh: copy each `tbl` float's classes onto the tables it
+    // holds (Q1 `table-classes.lua`). Must run *before*
+    // `CrossrefRenderTransform`, which folds the float's own classes into
+    // the `quarto-float` wrapper Div; `table-bootstrap-class` (below)
+    // normalizes the forwarded copies.
+    pipeline.push(Box::new(TableFloatClassForwardTransform::new()));
+    // bd-kcpkgftw: wrap lightbox images in `<a class="lightbox">` and ship
+    // GLightbox (Q1 `lightbox`). Right *before* `crossref-render`, so a
+    // float is still a `FloatRefTarget` with its caption and number at
+    // hand for the slide title — the same shape the q2-preview pipeline
+    // (which never runs `crossref-render`) sees. The crossref renderer
+    // looks through `Link[Image]` for the figure's image. HTML render +
+    // preview; only the render ships the runtime.
+    pipeline.push(Box::new(crate::transforms::LightboxTransform::new()));
     pipeline.push(Box::new(CrossrefRenderTransform::new()));
     // Example-embed render (bd-t3cert81). Runs right after
     // `CrossrefRenderTransform` so the per-`demo` `order` the index assigned
@@ -2489,6 +2938,15 @@ pub fn build_transform_pipeline(
     // dispatches on FloatRefTarget/Theorem/Proof), so the node survives to
     // here untouched.
     pipeline.push(Box::new(ExampleEmbedRenderTransform::new()));
+    // Layout panels (`layout-ncol`, `layout-nrow`, `layout`): arrange a
+    // Div's children in `quarto-layout-row` / `quarto-layout-cell` Divs
+    // (Q1 `layout/layout.lua` + `layout/html.lua`). After
+    // `CrossrefRenderTransform`, so a figure div is already its rendered
+    // `Div > Figure` shape and standalone figures have their
+    // `quarto-figure` wrapper; before the reveal transforms, so
+    // auto-stretch sees panel images nested in cells and leaves them
+    // alone. Self-gated to the HTML and reveal.js render profiles.
+    pipeline.push(Box::new(crate::transforms::LayoutPanelTransform::new()));
     // Format-specific presentation that consumes rendered crossref shapes:
     // revealjs auto-stretch. Runs *after* `CrossrefRenderTransform` (so a
     // single-image `![cap]{#fig-…}` figure is numbered/resolved/rendered to a
@@ -2496,6 +2954,10 @@ pub fn build_transform_pipeline(
     // hoisted `<img>` is still visible to resource collection). See
     // `reveal_finalization_transforms` and bd-w0c6d38k.
     pipeline.extend(reveal_finalization_transforms(is_revealjs));
+    // Dashboards: a diagram's `title` option becomes its card title. Must
+    // precede the two diagram transforms below, which replace the code
+    // block (and its `title` attribute) with a raw `<pre>`.
+    pipeline.extend(dashboard_pre_diagram_transforms(is_dashboard));
     // bd-5m4ga0s1: replace ```mermaid code blocks with
     // `<pre class="mermaid">` RawBlocks + the after-body CDN script.
     // HTML-family self-gated (html + revealjs). Must precede
@@ -2504,6 +2966,20 @@ pub fn build_transform_pipeline(
     // `Q2_PREVIEW_TRANSFORM_EXCLUDED` — the React built-in mermaid
     // component consumes the raw CodeBlock there.
     pipeline.push(Box::new(MermaidRenderTransform::new()));
+    // bd-ijlapt70: replace ```dot code blocks with
+    // `<pre class="graphviz">` RawBlocks + the after-body runtime
+    // script. HTML-family self-gated. Must precede `code-block-render`,
+    // for the same reason as `mermaid-render`. Excluded from q2-preview
+    // via `Q2_PREVIEW_TRANSFORM_EXCLUDED` — `GraphvizCodeBlock.tsx`
+    // consumes the raw CodeBlock there.
+    pipeline.push(Box::new(GraphvizRenderTransform::new()));
+    // GH #1130: `renderings: [light, dark]` cells — mark the two outputs
+    // `light-content` / `dark-content` (html, dashboard) or keep the one for
+    // `brand-mode` (revealjs); Q1 `quarto-post/cell-renderings.lua`. Before
+    // `dashboard` (which turns cells into cards) and `resource-collector`
+    // (a dropped reveal output's image is never collected). HTML-family
+    // only; typst runs the Lua filter on the Pandoc side.
+    pipeline.push(Box::new(crate::transforms::CellRenderingsTransform::new()));
     // bd-1tl09 Phase 0: code-block decoration Render. Consumes the
     // typed payload produced by `code-block-generate` in the
     // Normalization Phase and emits the outer wrapping markup
@@ -2520,6 +2996,31 @@ pub fn build_transform_pipeline(
     // profile; bucket B3, registered for every profile and excluded for none. After every
     // content transform that survives the Pandoc cut, so the whole tree it sees is final.
     pipeline.push(Box::new(EditorialMarksOoxmlTransform::new()));
+    // Editorial marks to Typst (GH #1102): rewrites the same marks into calls to the
+    // `quarto-insert`/`quarto-delete`/`quarto-highlight`/`quarto-edit-comment` functions
+    // the Typst template defines (`definitions.typ`), so the PDF shows them as annotations
+    // instead of body text. Self-gated on the typst identifier; bucket B3 for the same
+    // reasons as its OOXML sibling.
+    pipeline.push(Box::new(EditorialMarksTypstTransform::new()));
+    // bd-react-components-a8flgldm: bind `components:` declarations to
+    // their Divs/Spans (`data-quarto-component`), copy the modules under
+    // `site_libs/quarto-components/`, register the vendored React ESM +
+    // runtime artifacts and put the import map / manifest / module tag
+    // in the header slot. After every content transform (the marked
+    // element is final) and before `resource-collector` (a bound
+    // subtree's images are still collected). `HtmlRender` only;
+    // excluded from q2-preview via `Q2_PREVIEW_TRANSFORM_EXCLUDED`, the
+    // preview owns its own component loading (plan D8).
+    pipeline.push(Box::new(
+        crate::transforms::ComponentsResolveTransform::new(),
+    ));
+    // bd-5kf2dnw4 (GH #1058): mark headings, figures and tables with
+    // `anchored` and ship AnchorJS for the hover link (Q1 `anchor-sections`).
+    // After `appendix-structure` (its headings already carry the class and
+    // must not get it twice) and `crossref-render` (the figure/table
+    // wrappers must exist). Bootstrap HTML render + preview; only the render
+    // ships the script (the preview needs the class for DOM parity).
+    pipeline.push(Box::new(crate::transforms::AnchorSectionsTransform::new()));
     pipeline.push(Box::new(ResourceCollectorTransform::new()));
     // bd-3qych45b: render hephaestus plot documents (`![](plot.hep)`)
     // to SVG artifacts under `figure-html/` and point the image at
@@ -2539,7 +3040,10 @@ pub fn build_transform_pipeline(
     // bd-2c8rg: tag every <table> with Bootstrap's `caption-top` and
     // `table` classes so the rendered HTML picks up the project's
     // Bootstrap stylesheet (matches Quarto 1's
-    // `quarto-bootstrap-table.lua`). Runs late: by this point every
+    // `quarto-bootstrap-table.lua`). bd-hfghrqvh: also prefix the
+    // Bootstrap shorthands (`.striped` → `table-striped`) and wrap
+    // `.responsive*` tables in `div.table-responsive*`; the wrapper must not
+    // exist yet when `crossref-render` looks for a float's bare `Table`. Runs late: by this point every
     // upstream transform has finished mutating tables, and any future
     // user-filter slot inserted before AttributionRender still sees the
     // un-enriched class list. Idempotent.
@@ -2568,6 +3072,14 @@ pub fn build_transform_pipeline(
     // must run whenever that transform does.
     pipeline.push(Box::new(crate::transforms::LlmsCaptureTransform::new()));
 
+    // bd-t3n1nghb: adorn external body links per `link-external-icon` /
+    // `link-external-newwindow` / `link-external-filter` (class `external`,
+    // `target`/`rel`, or a named `bi-*` icon after the link). After
+    // `link-rewrite`, so hrefs are final, and after `llms-capture`, so the
+    // markdown companion keeps clean links. HTML-family self-gated; runs
+    // in the q2-preview too.
+    pipeline.push(Box::new(LinkExternalTransform::new()));
+
     // Very last transform: bake the per-node attribution lookup and
     // the pruned actors table onto `ctx.format_options`. No-op when
     // `ctx.attribution_data` is None (i.e. no provider was installed,
@@ -2575,6 +3087,30 @@ pub fn build_transform_pipeline(
     // future finalization stage that mutates `SourceInfo` is
     // automatically covered without having to remember to insert it
     // before attribution-render.
+    // Dashboards (bd-dashboard-format-k21hd4vy): build the page / row /
+    // column / card structure, then lower it to bslib markup. Last of the
+    // content transforms, as Q1's dashboard filter runs in quarto-post:
+    // every transform above sees an ordinary sectioned document, including
+    // the ones whose walkers do not descend into custom-node slots. The
+    // q2 preview runs the same lowering in its preview mode, which leaves
+    // view nodes for the React preview (plan Phase 8).
+    if is_dashboard {
+        pipeline.push(Box::new(crate::dashboard::DashboardTransform::new()));
+        pipeline.push(Box::new(
+            crate::dashboard::DashboardResolveTransform::with_preview(matches!(
+                pipeline_profile,
+                crate::format::PipelineProfile::DashboardPreview
+            )),
+        ));
+    }
+    // bd-html-image-dims-t5ogxjxd: rewrite image `width` / `height` into
+    // valid HTML — `N`/`Npx` stays an integer attribute, everything else
+    // moves into `style` (Pandoc's HTML writer does this in Quarto 1).
+    // Last of the content transforms: `responsive-image`, revealjs
+    // auto-stretch and `llms-capture` all read the author's unlifted
+    // values. Still inside `AstTransformsStage`, so Lua post filters see
+    // the lifted form. HTML-family self-gated; runs in the q2-preview too.
+    pipeline.push(Box::new(ImageDimensionsTransform::new()));
     pipeline.push(Box::new(AttributionRenderTransform::new()));
 
     // After attribution-render: auto-inject the default viewer
@@ -2591,7 +3127,8 @@ pub fn build_transform_pipeline(
     // Format-profile exclude-list application: the same `retain_excluding`
     // seam used by `build_q2_preview_transform_pipeline`, applied here so
     // `build_transform_pipeline` itself is total over `PipelineProfile` —
-    // `HtmlRender`/`RevealjsRender` (native renders) keep every transform;
+    // `HtmlRender`/`RevealjsRender`/`DashboardRender` (native renders) keep
+    // every transform;
     // `HtmlPreview`/`RevealjsPreview` drop `Q2_PREVIEW_TRANSFORM_EXCLUDED`;
     // `Pandoc(_)` (docx, pptx, gfm, …) drops `PANDOC_TRANSFORM_EXCLUDED`,
     // since a Pandoc writer has no HTML chrome/decoration to consume those
@@ -2601,11 +3138,13 @@ pub fn build_transform_pipeline(
             pipeline.retain_excluding(PANDOC_TRANSFORM_EXCLUDED);
         }
         crate::format::PipelineProfile::HtmlPreview
-        | crate::format::PipelineProfile::RevealjsPreview => {
+        | crate::format::PipelineProfile::RevealjsPreview
+        | crate::format::PipelineProfile::DashboardPreview => {
             pipeline.retain_excluding(Q2_PREVIEW_TRANSFORM_EXCLUDED);
         }
         crate::format::PipelineProfile::HtmlRender
-        | crate::format::PipelineProfile::RevealjsRender => {}
+        | crate::format::PipelineProfile::RevealjsRender
+        | crate::format::PipelineProfile::DashboardRender => {}
     }
 
     pipeline
@@ -2686,6 +3225,16 @@ const Q2_PREVIEW_TRANSFORM_EXCLUDED: &[&str] = &[
     // mermaid component (ts-packages/preview-renderer) renders the
     // diagram live for both q2-preview and q2-slides (bd-5m4ga0s1).
     "mermaid-render",
+    // `graphviz-render` does the same for ```dot blocks; in preview
+    // `GraphvizCodeBlock.tsx` draws the raw CodeBlock (bd-ijlapt70).
+    "graphviz-render",
+    // `layout-panel` builds on the Div shapes `crossref-render` leaves
+    // (a figure div's `Div > Figure > Div`, the `quarto-figure` wrapper of
+    // a standalone figure), and `crossref-render` does not run here. The
+    // transform also gates itself to the two render profiles, so this entry
+    // only keeps the preview's transform list honest. The preview shows a
+    // panel's cells stacked, as before.
+    "layout-panel",
     // The tabset pair (bd-toc-tabset-titles-zq93gjvf) builds its nav
     // as *split* RawInlines (`<ul…>`, `<li…><a…>`, title inlines,
     // `</a></li>`, `</ul>`) — correct for the string-concatenating
@@ -2698,6 +3247,13 @@ const Q2_PREVIEW_TRANSFORM_EXCLUDED: &[&str] = &[
     // the proper preview story — tracked as a follow-up strand.
     "panel-tabset",
     "panel-tabset-resolve",
+    // `components-resolve` marks bound elements, copies modules into the
+    // output tree and injects an import map + module script for the
+    // static page. The preview renders the AST itself and will load
+    // components through its own registry (plan
+    // `2026-10-13-react-components.md` D8, sibling strand); until then
+    // the preview shows the no-script content, which is the contract.
+    "components-resolve",
 ];
 
 /// Names of transforms in [`build_transform_pipeline`] that a Pandoc-writer
@@ -2728,22 +3284,35 @@ const Q2_PREVIEW_TRANSFORM_EXCLUDED: &[&str] = &[
 const PANDOC_TRANSFORM_EXCLUDED: &[&str] = &[
     // B4: format-specific presentation that consumes rendered/semantic
     // shapes — HTML-only rendering of custom nodes and HTML decoration.
+    "table-float-class-forward",
     "crossref-render",
+    "layout-panel",
     "mermaid-render",
+    "graphviz-render",
+    "cell-renderings",
     "code-block-render",
     "table-bootstrap-class",
+    "components-resolve",
+    "anchor-sections",
+    "lightbox",
     // B2: HTML scaffolding / website chrome producers with no Pandoc-writer
     // analog.
     "title-block",
     "book-cover-image",
     "sectionize",
+    "html-columns",
     "title-banner",
+    "book-chapter-title",
+    "book-home-meta",
+    "book-page-meta",
     "website-title-prefix",
     "website-favicon",
     "website-bootstrap-icons",
     "website-canonical-url",
-    // Navigation phase, twenty: chrome generate + render (TOC, navbar,
-    // sidebar, page-nav, footer, listings) has no Pandoc-writer output slot.
+    "website-social-meta",
+    // Navigation phase: chrome generate + render (TOC, navbar, sidebar,
+    // page-nav, footer, announcement, listings) has no Pandoc-writer output
+    // slot.
     "navbar-generate",
     "navbar-render",
     "sidebar-generate",
@@ -2751,13 +3320,17 @@ const PANDOC_TRANSFORM_EXCLUDED: &[&str] = &[
     "secondary-nav-render",
     "breadcrumbs-render",
     "quarto-nav-js",
+    "search-ui",
     "page-nav-generate",
     "page-nav-render",
     "toc-generate",
     "toc-render",
     "toc-location",
+    "toc-js",
     "footer-generate",
     "footer-render",
+    "announcement-generate",
+    "announcement-render",
     "listing-generate",
     "listing-render",
     "listing-feed-stage",
@@ -2769,8 +3342,11 @@ const PANDOC_TRANSFORM_EXCLUDED: &[&str] = &[
     "attribution-viewer",
     "attribution-render",
     "draft-alert",
+    "about-page-diagnostics",
     "format-css",
     "responsive-image",
+    "image-dimensions",
+    "link-external",
     // Swaps a `.hep` plot-document reference for a rendered SVG artifact;
     // no Pandoc-writer analog exists yet (bd-3qych45b covers HTML only).
     "hephaestus-render",
@@ -2857,6 +3433,7 @@ pub const BUCKETS: &[(&str, Bucket)] = &[
     // predicate, so a docx render warns about `[label][ref]` exactly as an
     // HTML one does.
     ("reference-link-diagnostics", Bucket::B1),
+    ("brace-diagram-cell-diagnostics", Bucket::B1),
     // Sugar halves only. Each `*-resolve` sibling is B4 (see below).
     ("callout", Bucket::B1),
     ("panel-tabset", Bucket::B1),
@@ -2871,7 +3448,6 @@ pub const BUCKETS: &[(&str, Bucket)] = &[
     // Re-derives heading ids from expanded text; format-neutral.
     ("heading-id", Bucket::B1),
     ("metadata-normalize", Bucket::B1),
-    ("date-normalize", Bucket::B1),
     ("authors-normalize", Bucket::B1),
     // Output is a `RenderContext` sideband; it does not cross the cut, but
     // the transform itself is format-neutral and must run.
@@ -2884,6 +3460,7 @@ pub const BUCKETS: &[(&str, Bucket)] = &[
     ("proof-sugar", Bucket::B1),
     ("float-ref-target-sugar", Bucket::B1),
     ("equation-label", Bucket::B1),
+    ("image-alt-normalize", Bucket::B1),
     ("crossref-index", Bucket::B1),
     ("crossref-resolve", Bucket::B1),
     // Reclassified from B4 on 2026-09-17: format-parameterized like
@@ -2892,16 +3469,23 @@ pub const BUCKETS: &[(&str, Bucket)] = &[
     ("example-embed-render", Bucket::B1),
     // --- B2: format-family scaffolding ------------------------------------
     ("title-banner", Bucket::B2),
+    ("book-chapter-title", Bucket::B2),
+    ("book-home-meta", Bucket::B2),
+    ("book-page-meta", Bucket::B2),
     ("website-title-prefix", Bucket::B2),
     ("website-favicon", Bucket::B2),
     ("website-bootstrap-icons", Bucket::B2),
     ("website-canonical-url", Bucket::B2),
+    ("website-social-meta", Bucket::B2),
     // Copies `css:` files into the output tree and rewrites the entries to
     // per-page hrefs — a stylesheet plumbing step with no Pandoc analog.
     ("format-css", Bucket::B2),
     // Writes `rendered.draft-alert-text` + a `quarto:status` header include
     // for the HTML template; sibling of `title-banner`.
     ("draft-alert", Bucket::B2),
+    // Read-only warning for `about:` pages, a website/book HTML feature;
+    // self-gates to non-reveal HTML, so it has no Pandoc-writer role.
+    ("about-page-diagnostics", Bucket::B2),
     // Synthesizes an HTML title-block container from Meta; Pandoc's own
     // templates build the equivalent from the same Meta.
     ("title-block", Bucket::B2),
@@ -2911,7 +3495,14 @@ pub const BUCKETS: &[(&str, Bucket)] = &[
     ("book-cover-image", Bucket::B2),
     // `--section-divs` is an HTML-writer concern.
     ("sectionize", Bucket::B2),
+    // HTML presentation of Pandoc's `.column width=` (an inline `width`); a
+    // Pandoc writer reads the raw attribute, a deck uses `reveal-columns`.
+    ("html-columns", Bucket::B2),
     // --- B3: shared post-core services ------------------------------------
+    // Publishes local files that body links point at through
+    // `meta.resources` (bd-twfep08m). Format-agnostic like the resources
+    // channel itself, so a docx/typst render copies linked files too.
+    ("link-resource-discovery", Bucket::B3),
     ("link-rewrite", Bucket::B3),
     ("appendix-structure", Bucket::B3),
     // Cross-chapter crossref resolution (book-projects P5). A shared
@@ -2925,6 +3516,10 @@ pub const BUCKETS: &[(&str, Bucket)] = &[
     // I23). Gates itself on the docx/pptx identifiers, so it is inert elsewhere; it
     // crosses the cut because pandoc's docx writer needs the rewritten classes.
     ("editorial-marks-ooxml", Bucket::B3),
+    // Editorial marks to calls of the Typst template's annotation functions (GH #1102).
+    // Gates itself on the typst identifier; crosses the cut because pandoc's typst writer
+    // must see the raw Typst calls.
+    ("editorial-marks-typst", Bucket::B3),
     ("resource-collector", Bucket::B3),
     // Captures the markdown companion for llms.txt. A service, not
     // presentation of the current format; self-gates on `llms_view_active`
@@ -2942,13 +3537,14 @@ pub const BUCKETS: &[(&str, Bucket)] = &[
     ("footnotes-resolve", Bucket::B4),
     // Navigation phase, in registration order: website chrome with no
     // Pandoc-writer output slot. T2.2 derives this set from `phase()`, so a
-    // 21st Navigation transform cannot land unexcluded — but it can still
+    // new Navigation transform cannot land unexcluded — but it can still
     // land unclassified here, which is what the totality test catches.
     ("toc-generate", Bucket::B4),
-    ("navbar-generate", Bucket::B4),
     ("sidebar-generate", Bucket::B4),
+    ("navbar-generate", Bucket::B4),
     ("page-nav-generate", Bucket::B4),
     ("footer-generate", Bucket::B4),
+    ("announcement-generate", Bucket::B4),
     ("listing-generate", Bucket::B4),
     ("listing-render", Bucket::B4),
     ("categories-sidebar", Bucket::B4),
@@ -2956,27 +3552,58 @@ pub const BUCKETS: &[(&str, Bucket)] = &[
     ("listing-feed-link", Bucket::B4),
     ("toc-render", Bucket::B4),
     ("toc-location", Bucket::B4),
+    ("toc-js", Bucket::B4),
     ("repo-actions-render", Bucket::B4),
+    ("announcement-render", Bucket::B4),
     ("navbar-render", Bucket::B4),
     ("sidebar-render", Bucket::B4),
     ("breadcrumbs-render", Bucket::B4),
     ("secondary-nav-render", Bucket::B4),
     ("quarto-nav-js", Bucket::B4),
+    // Website search UI: options JSON + offset meta + search scripts
+    // (bd-eip0naf4). Website chrome, like quarto-nav-js.
+    ("search-ui", Bucket::B4),
     ("page-nav-render", Bucket::B4),
     ("footer-render", Bucket::B4),
     // The HTML writer's copy of the renderer trinity. `crossref-render` is
     // the load-bearing member: it destroys every numbered `CustomNode` into
     // raw HTML `Figure`/`Div` structure, so if it ran before the cut P5's
     // shim would have nothing left to route.
+    // Copies `tbl` float classes onto the inner tables for
+    // `table-bootstrap-class` to normalize (bd-hfghrqvh).
+    ("table-float-class-forward", Bucket::B4),
     ("crossref-render", Bucket::B4),
+    // Rows and cells for `layout-ncol` / `layout` Divs. HTML presentation;
+    // the Pandoc formats lay panels out with the vendored Q1 Lua filters.
+    ("layout-panel", Bucket::B4),
     ("mermaid-render", Bucket::B4),
+    ("graphviz-render", Bucket::B4),
+    // Light/dark selection of `renderings` cell outputs (GH #1130). HTML-family
+    // presentation; typst gets it from the Lua filter chain instead.
+    ("cell-renderings", Bucket::B4),
     ("code-block-render", Bucket::B4),
     ("table-bootstrap-class", Bucket::B4),
+    // Marks bound Divs/Spans with `data-quarto-component`, ships the
+    // component modules + vendored React + runtime and injects the head
+    // block (bd-react-components-a8flgldm). Pure HTML presentation; the
+    // transform also self-gates on `PipelineProfile::HtmlRender`.
+    ("components-resolve", Bucket::B4),
+    // Heading/figure/table hover anchors: `anchored` class + AnchorJS
+    // (bd-5kf2dnw4). HTML-only presentation.
+    ("anchor-sections", Bucket::B4),
+    // Wraps lightbox images in `<a class="lightbox">` and ships GLightbox
+    // (bd-kcpkgftw). HTML-only presentation; Pandoc formats exclude it.
+    ("lightbox", Bucket::B4),
     // Swaps a `.hep` plot-document reference for a rendered SVG artifact —
     // an HTML-only presentation decision (sibling of `responsive-image`,
     // which it runs immediately before). No Pandoc-writer analog exists yet.
     ("hephaestus-render", Bucket::B4),
     ("responsive-image", Bucket::B4),
+    // Lifts image `width`/`height` into valid HTML attributes / `style`
+    // (Pandoc's HTML writer does the same at write time). HTML-only.
+    ("image-dimensions", Bucket::B4),
+    // Adorns external body links (`link-external-*`): HTML presentation.
+    ("link-external", Bucket::B4),
     // Both bake per-node attribution onto `ctx.format_options` fields that
     // only the HTML/JSON writers read.
     ("attribution-render", Bucket::B4),
@@ -3001,8 +3628,7 @@ pub fn build_q2_preview_transform_pipeline(
     target_format: String,
     pipeline_profile: crate::format::PipelineProfile,
     variables: Option<quarto_pandoc_types::ConfigValue>,
-    project_env: hashlink::LinkedHashMap<String, String>,
-    quarto_profile: Option<String>,
+    env_snapshot: Option<std::sync::Arc<crate::project::environment::EnvSnapshot>>,
 ) -> TransformPipeline {
     let mut pipeline = build_transform_pipeline(
         shortcode_paths,
@@ -3011,8 +3637,7 @@ pub fn build_q2_preview_transform_pipeline(
         target_format,
         pipeline_profile,
         variables,
-        project_env,
-        quarto_profile,
+        env_snapshot,
     );
     pipeline.retain_excluding(Q2_PREVIEW_TRANSFORM_EXCLUDED);
     pipeline
@@ -3086,6 +3711,7 @@ mod tests {
             result: serde_json::json!({
                 "markdown": "::: {.cell}\n```{.markerlang .cell-code}\n1 + 1\n```\n\n::: {.cell-output .cell-output-stdout}\n```\nSPLICEMARKER_ZX9\n```\n:::\n:::\n"
             }),
+            record: None,
             files: Vec::new(),
         };
 
@@ -3151,6 +3777,7 @@ mod tests {
             result: serde_json::json!({
                 "markdown": "::: {.cell}\n![](test_files/figure-html/fig.png)\n:::\n"
             }),
+            record: None,
             files: vec![CaptureFile {
                 path: "test_files/figure-html/fig.png".into(),
                 contents_base64: base64::engine::general_purpose::STANDARD.encode(b"FAKE-PNG"),
@@ -3219,6 +3846,56 @@ mod tests {
         assert!(output.html.contains("Be careful!"));
     }
 
+    /// GH #1020 (bd-h14a4m83): a crossref callout's title carries the same
+    /// "Kind N" its `@ref` link shows — untitled, titled, and untitled
+    /// `simple` alike (Q1 `decorate_callout_title_with_crossref`). Guards
+    /// the pipeline position: `callout-resolve` must run after
+    /// `crossref-index`, or no number exists when the title is built.
+    #[test]
+    fn test_render_crossref_callout_titles_carry_number() {
+        let content = b"---\ntitle: Test\n---\n\n\
+            ::: {#nte-a .callout-note}\nBody A.\n:::\n\n\
+            ::: {#nte-b .callout-note}\n## My title\n\nBody B.\n:::\n\n\
+            ::: {#tip-c .callout-tip appearance=\"simple\"}\nBody C.\n:::\n\n\
+            See @nte-a, @nte-b and @tip-c.\n";
+
+        let project = make_test_project();
+        let doc = DocumentInfo::from_path("/project/test.qmd");
+        let format = Format::html();
+        let binaries = BinaryDependencies::new();
+        let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
+
+        let config = HtmlRenderConfig::default();
+        let runtime = make_test_runtime();
+        let output = pollster::block_on(render_qmd_to_html(
+            content, "test.qmd", &mut ctx, &config, runtime,
+        ))
+        .unwrap();
+        let html = &output.html;
+
+        let title = |text: &str| {
+            format!("<div class=\"callout-title-container flex-fill\">\n{text}\n</div>")
+        };
+        for expected in [
+            title("Note\u{a0}1"),
+            title("Note\u{a0}2: My title"),
+            title("Tip\u{a0}1"),
+        ] {
+            assert!(html.contains(&expected), "missing {expected:?} in:\n{html}");
+        }
+        for link in ["Note\u{a0}1</a>", "Note\u{a0}2</a>", "Tip\u{a0}1</a>"] {
+            assert!(
+                html.contains(link),
+                "missing xref text {link:?} in:\n{html}"
+            );
+        }
+        // The callouts stay callouts — not re-wrapped as float targets.
+        assert!(
+            !html.contains("quarto-float"),
+            "callout became a float:\n{html}"
+        );
+    }
+
     #[test]
     fn test_render_code_block_is_syntax_highlighted() {
         // Full-pipeline end-to-end: a Python code block should be
@@ -3270,6 +3947,56 @@ mod tests {
             output.html.contains("sourceCode"),
             "pre/code container should carry the `sourceCode` class",
         );
+    }
+
+    #[test]
+    fn test_render_wraps_code_blocks_like_quarto1() {
+        // GH #1079: Quarto 1 wraps every block whose language Pandoc
+        // knows in `div.sourceCode` (the theme paints the code-block box
+        // there), even without colors. Blocks in other languages, output
+        // blocks and language-less blocks stay a bare `<pre>`.
+        let content = b"---\ntitle: Test\n---\n\n\
+            ```apache\n<Directory /srv>\nRequire all granted\n</Directory>\n```\n\n\
+            ```default\n/opt/widget/bin/widget\n```\n\n\
+            ```cfg\nkey = value\n```\n\n\
+            ```text\nplain\n```\n\n\
+            ```{.cell-output .cell-output-stdout}\n[1] 2\n```\n\n\
+            ```\nno language\n```\n";
+
+        let project = make_test_project();
+        let doc = DocumentInfo::from_path("/project/test.qmd");
+        let format = Format::html();
+        let binaries = BinaryDependencies::new();
+        let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
+
+        let config = HtmlRenderConfig::default();
+        let runtime = make_test_runtime();
+        let output = pollster::block_on(render_qmd_to_html(
+            content, "test.qmd", &mut ctx, &config, runtime,
+        ))
+        .unwrap();
+        let html = &output.html;
+
+        // q2 has no grammar for these; Pandoc knows `cfg` only through
+        // INI's `*.cfg` glob.
+        for lang in ["apache", "default", "cfg"] {
+            assert!(
+                html.contains(&format!("<pre class=\"sourceCode {lang}\"")),
+                "`{lang}` block should be pre.sourceCode inside div.sourceCode; got:\n{html}",
+            );
+        }
+        assert_eq!(
+            html.matches("<div class=\"sourceCode").count(),
+            3,
+            "only the apache/default/cfg blocks get the wrapper; got:\n{html}",
+        );
+        for bare in [
+            "<pre class=\"text",
+            "<pre class=\"cell-output cell-output-stdout",
+        ] {
+            assert!(html.contains(bare), "expected bare `{bare}`; got:\n{html}");
+        }
+        assert!(!html.contains("data-hl-spans="), "got:\n{html}");
     }
 
     #[test]
@@ -3510,6 +4237,7 @@ mod tests {
                 "source-conversion",
                 "parse-document",
                 "metadata-merge",
+                "authored-metadata",
                 "language-resolve",
                 "include-expansion",
                 "include-resolve",
@@ -3530,78 +4258,99 @@ mod tests {
         // (bd-toc-tabset-titles-zq93gjvf) — plus EquationNumberStage and
         // MathMlStage after the post filters (bd-vlhi2zkj, bd-3evfzwal),
         // plus LmdDesugarStage before the engine and LmdExecuteStage before
-        // the user pre-filters (bd-lmd-exploration-jqv2nbl4): 29.
-        assert_eq!(stages.len(), 29);
+        // the user pre-filters (bd-lmd-exploration-jqv2nbl4), plus
+        // ListingResolveStage before lmd-execute (bd-2oqen84t), plus SearchCaptureStage (bd-eip0naf4), plus DashboardJsStage
+        // (bd-dashboard-format-k21hd4vy), plus AuthoredMetadataStage after
+        // the merge (bd-xzsnuoqq), plus AppendixBibliographyStage after the
+        // post filters (GH #1221): 35.
+        assert_eq!(stages.len(), 35);
         // Pre-parse file-claim/convert (Task 10).
         assert_eq!(stages[0].name(), "source-conversion");
         assert_eq!(stages[1].name(), "parse-document");
         assert_eq!(stages[2].name(), "metadata-merge");
-        // Localized-term resolution (bd-llhlzd7p) directly follows the
-        // metadata merge so `quarto.language` is present for every
+        // Authored-metadata checkpoint (bd-xzsnuoqq): ends the ingest
+        // phase, before any enrich stage writes derived keys into `meta`.
+        assert_eq!(stages[3].name(), "authored-metadata");
+        // Localized-term resolution (bd-llhlzd7p) opens the enrich phase,
+        // right after the merge and its checkpoint, so `quarto.language` is present for every
         // downstream consumer, including the profile checkpoint.
-        assert_eq!(stages[3].name(), "language-resolve");
+        assert_eq!(stages[4].name(), "language-resolve");
         // Include expansion runs before the profile checkpoint (bd-xfwx)
         // so profiles reflect content spliced in via `{{< include ... >}}`.
-        assert_eq!(stages[4].name(), "include-expansion");
+        assert_eq!(stages[5].name(), "include-expansion");
         // include-resolve (bd-8kp3) sits between include-expansion and
         // the profile checkpoint so file-slot include dependencies are
         // recorded into `profile.includes` for cache invalidation.
-        assert_eq!(stages[5].name(), "include-resolve");
+        assert_eq!(stages[6].name(), "include-resolve");
         // Listings auto-fill (bd-izqh, L1) sits between include-resolve
         // and the profile checkpoint so `meta.listing-item.*` enrichment
         // is visible to `DocumentProfile.listing_item`.
-        assert_eq!(stages[6].name(), "listing-item-info");
+        assert_eq!(stages[7].name(), "listing-item-info");
         // Profile checkpoint (Phase 0 website epic, bd-f3jc).
-        assert_eq!(stages[7].name(), "document-profile");
+        assert_eq!(stages[8].name(), "document-profile");
         // Cross-doc body-link resolution (Phase 8 sub-phase 8.0d).
-        assert_eq!(stages[8].name(), "link-resolution");
-        assert_eq!(stages[9].name(), "unwrap-profile");
-        assert_eq!(stages[10].name(), "pre-engine-sugaring");
+        assert_eq!(stages[9].name(), "link-resolution");
+        assert_eq!(stages[10].name(), "unwrap-profile");
+        assert_eq!(stages[11].name(), "pre-engine-sugaring");
         // lmd exploration spike (bd-lmd-exploration-jqv2nbl4): rewrites
         // `{lmd}` cells before any engine can see them.
-        assert_eq!(stages[11].name(), "lmd-desugar");
-        assert_eq!(stages[12].name(), "engine-execution");
-        assert_eq!(stages[13].name(), "compile-theme-css");
+        assert_eq!(stages[12].name(), "lmd-desugar");
+        assert_eq!(stages[13].name(), "engine-execution");
+        assert_eq!(stages[14].name(), "compile-theme-css");
         // Bootstrap JS (bd-4eyf) sits immediately after CompileThemeCssStage
         // so the same theme predicate gates JS and CSS together.
-        assert_eq!(stages[14].name(), "bootstrap-js");
+        assert_eq!(stages[15].name(), "bootstrap-js");
         // ClipboardJsStage (Phase 2 of bd-1tl09) sits next to
         // bootstrap-js because both ship a Project-scoped JS payload
         // gated on minimal-HTML. clipboard-js additionally gates on
         // `code-copy != false`.
-        assert_eq!(stages[15].name(), "clipboard-js");
+        assert_eq!(stages[16].name(), "clipboard-js");
         // TabsetsJsStage (bd-toc-tabset-titles-zq93gjvf) ships the
         // grouped-tabset sync module whenever Bootstrap does — same
         // gate as bootstrap-js, so it sits in the same JS block.
-        assert_eq!(stages[16].name(), "tabsets-js");
+        assert_eq!(stages[17].name(), "tabsets-js");
+        // DashboardJsStage ships the dashboard runtime scripts; a no-op for
+        // every other format (bd-dashboard-format-k21hd4vy).
+        assert_eq!(stages[18].name(), "dashboard-js");
         // Attribution-generate runs before user filters so the
         // `quarto.attribution.*` Lua host binding sees a populated
         // sidecar (bd-0fd0). No-op when no provider is installed.
-        assert_eq!(stages[17].name(), "attribution-generate");
+        assert_eq!(stages[19].name(), "attribution-generate");
+        // Listings resolve before the lmd cells and the user pre-filters
+        // so both see `meta.listings.<id>` (bd-2oqen84t).
+        assert_eq!(stages[20].name(), "listing-resolve");
         // lmd exploration spike 2: cells run after the engine, before user
         // pre-filters.
-        assert_eq!(stages[18].name(), "lmd-execute");
-        assert_eq!(stages[19].name(), "user-filters-pre");
-        assert_eq!(stages[20].name(), "ast-transforms");
-        assert_eq!(stages[21].name(), "user-filters-post");
+        assert_eq!(stages[21].name(), "lmd-execute");
+        assert_eq!(stages[22].name(), "user-filters-pre");
+        assert_eq!(stages[23].name(), "ast-transforms");
+        assert_eq!(stages[24].name(), "user-filters-post");
+        // GH #1221: moves the `#refs` div the post-bucket citeproc filter
+        // appended into `#quarto-appendix`.
+        assert_eq!(stages[25].name(), "appendix-bibliography");
+        // GH #1257: folds the inline include keys a filter may have written.
+        assert_eq!(stages[26].name(), "include-inline-fold");
         // bd-o8pr Phase 3: finalize per-doc resource report.
-        assert_eq!(stages[22].name(), "resource-report");
+        assert_eq!(stages[27].name(), "resource-report");
         // Equation-number encoding (bd-vlhi2zkj) must follow
         // user-filters-post: a Lua post filter may rewrite or delete the
         // reserved `quarto-eq-number` attribute the stage consumes.
-        assert_eq!(stages[23].name(), "equation-number");
+        assert_eq!(stages[28].name(), "equation-number");
         // Native MathML (bd-3evfzwal) follows equation-number (the TeX it
         // converts carries no `\tag`) and precedes math-js (which loads
         // MathJax only for what this stage left as TeX).
-        assert_eq!(stages[24].name(), "math-ml");
-        assert_eq!(stages[25].name(), "code-highlight");
+        assert_eq!(stages[29].name(), "math-ml");
+        assert_eq!(stages[30].name(), "code-highlight");
         // Math-mode (bd-w5ov) walks the post-transform AST and
         // populates meta.math when math is present. Sits just before
         // render-html-body so any late-introduced math (sugar, user
         // filters, the `\tag{N}` equation-number encoding) is visible.
-        assert_eq!(stages[26].name(), "math-js");
-        assert_eq!(stages[27].name(), "render-html-body");
-        assert_eq!(stages[28].name(), "apply-template");
+        assert_eq!(stages[31].name(), "math-js");
+        assert_eq!(stages[32].name(), "render-html-body");
+        // Website search capture (bd-eip0naf4): records the rendered
+        // body before the template wraps it.
+        assert_eq!(stages[33].name(), "search-capture");
+        assert_eq!(stages[34].name(), "apply-template");
     }
 
     #[test]
@@ -3610,8 +4359,11 @@ mod tests {
         // Merged pipeline carries both SourceConversionStage (Task 10, branch)
         // LanguageResolveStage and TabsetsJsStage (main), plus
         // EquationNumberStage and MathMlStage, plus LmdDesugarStage and
-        // LmdExecuteStage → 29 stages.
-        assert_eq!(pipeline.len(), 29);
+        // LmdExecuteStage, plus ListingResolveStage (bd-2oqen84t), plus
+        // SearchCaptureStage (bd-eip0naf4), plus DashboardJsStage
+        // (bd-dashboard-format-k21hd4vy), plus AuthoredMetadataStage
+        // (bd-xzsnuoqq), plus AppendixBibliographyStage (GH #1221) → 35 stages.
+        assert_eq!(pipeline.len(), 35);
     }
 
     #[test]
@@ -3619,9 +4371,9 @@ mod tests {
         use crate::stage::PipelineDataKind;
 
         let pipeline = build_analysis_pipeline();
-        // Parse + MetadataMerge + LanguageResolve + IncludeExpansion +
-        // PreEngineSugaring + AstTransforms(analysis subset)
-        assert_eq!(pipeline.len(), 6);
+        // The head + UnwrapProfile + PreEngineSugaring + AstTransforms
+        // (analysis subset), bd-ojsx06at.
+        assert_eq!(pipeline.len(), build_head_stages().len() + 3);
         assert_eq!(pipeline.expected_input(), PipelineDataKind::LoadedSource);
         assert_eq!(pipeline.expected_output(), PipelineDataKind::DocumentAst);
     }
@@ -4056,6 +4808,7 @@ mod tests {
                 },
                 "needs_postprocess": false,
             }),
+            record: None,
             files: Vec::new(),
         };
 
@@ -4111,6 +4864,7 @@ mod tests {
             engine_name: "replay-only-engine".into(),
             input_qmd: String::new(),
             result: serde_json::json!({ "markdown": "" }),
+            record: None,
             files: Vec::new(),
         };
 
@@ -4127,7 +4881,7 @@ mod tests {
             &mut ctx,
             runtime,
             None,
-            vec![capture],
+            vec![capture].into(),
         ))
         .expect("q2-preview render");
 
@@ -4207,7 +4961,7 @@ mod tests {
             &mut ctx,
             runtime,
             Some(Arc::new(registry)),
-            Vec::new(),
+            CapturePayload::Empty,
         ));
 
         // P2-12: a registered engine with no available runtime and no spliced
@@ -4252,7 +5006,6 @@ mod tests {
             "html".to_string(),
             crate::format::PipelineProfile::HtmlRender,
             None,
-            Default::default(),
             None,
         );
         let html_names: Vec<&str> = html.iter().map(|t| t.name()).collect();
@@ -4292,7 +5045,7 @@ mod tests {
             &mut ctx,
             runtime,
             None,
-            Vec::new(),
+            CapturePayload::Empty,
         ))
         .expect("q2-preview render");
 
@@ -4352,7 +5105,7 @@ mod tests {
             &mut ctx,
             runtime,
             None,
-            Vec::new(),
+            CapturePayload::Empty,
         ))
         .expect("q2-preview render");
 
@@ -4383,6 +5136,73 @@ mod tests {
         );
     }
 
+    /// bd-ijlapt70: the same contract for Graphviz. `//|` cell options
+    /// on a ```dot block are processed by `PreEngineSugaringStage` in
+    /// preview too, so the preview AST carries the Figure wrapper, the
+    /// option lines are gone from the diagram source, and `fig-alt`,
+    /// `fig-align` and `graph-layout` arrive as attributes on the
+    /// CodeBlock, which is what `GraphvizCodeBlock.tsx` reads.
+    ///
+    /// The `graphviz-render` transform stays excluded, so the diagram
+    /// arrives as a CodeBlock, not a `<pre class="graphviz">` RawBlock.
+    #[test]
+    fn render_qmd_to_preview_ast_processes_graphviz_cell_options() {
+        let content = "---\ntitle: Test\nformat: q2-preview\n---\n\n\
+                        ```dot\n\
+                        //| fig-cap: A tiny graph.\n\
+                        //| fig-alt: Two nodes joined by an arrow.\n\
+                        //| fig-align: right\n\
+                        //| graph-layout: neato\n\
+                        digraph G { a -> b }\n\
+                        ```\n"
+            .as_bytes();
+
+        let project = make_test_project();
+        let doc = DocumentInfo::from_path("/project/test.qmd");
+        let format = Format::from_format_string("q2-preview").unwrap();
+        let binaries = BinaryDependencies::new();
+        let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
+
+        let runtime = make_test_runtime();
+        let output = pollster::block_on(render_qmd_to_preview_ast(
+            content,
+            "test.qmd",
+            &mut ctx,
+            runtime,
+            None,
+            CapturePayload::Empty,
+        ))
+        .expect("q2-preview render");
+
+        let json = &output.ast_json;
+        assert!(
+            json.contains("\"Figure\""),
+            "preview AST must carry the Figure wrapper; got:\n{json}"
+        );
+        for attr in [
+            "[\"fig-alt\",\"Two nodes joined by an arrow.\"]",
+            "[\"fig-align\",\"right\"]",
+            "[\"graph-layout\",\"neato\"]",
+        ] {
+            assert!(
+                json.contains(attr),
+                "preview AST must carry the attribute {attr}; got:\n{json}"
+            );
+        }
+        assert!(
+            !json.contains("//|"),
+            "consumed option lines must not reach the preview; got:\n{json}"
+        );
+        assert!(
+            json.contains("\"CodeBlock\""),
+            "the raw CodeBlock must survive for GraphvizCodeBlock.tsx; got:\n{json}"
+        );
+        assert!(
+            !json.contains("pre class=\\\"graphviz"),
+            "graphviz-render must not run in preview; got:\n{json}"
+        );
+    }
+
     /// Phase 1P: the `q2-slides` preview pseudo-format must run the reveal
     /// slide construction (`RevealSlidesTransform`) and return the
     /// section-structured AST — the shared contract the SPA renders with a
@@ -4407,7 +5227,7 @@ mod tests {
             &mut ctx,
             runtime,
             None,
-            Vec::new(),
+            CapturePayload::Empty,
         ))
         .expect("q2-slides render");
 
@@ -4452,7 +5272,7 @@ mod tests {
             &mut ctx,
             runtime,
             None,
-            Vec::new(),
+            CapturePayload::Empty,
         ))
         .expect("q2-slides render");
 
@@ -4508,7 +5328,7 @@ mod tests {
             &mut ctx,
             runtime,
             None,
-            Vec::new(),
+            CapturePayload::Empty,
         ))
         .expect("q2-slides render");
 
@@ -4570,7 +5390,7 @@ mod tests {
             &mut ctx,
             runtime,
             None,
-            Vec::new(),
+            CapturePayload::Empty,
         ))
         .expect("q2-slides brand render");
 
@@ -4606,7 +5426,7 @@ mod tests {
             &mut ctx,
             runtime,
             None,
-            Vec::new(),
+            CapturePayload::Empty,
         ))
         .expect("q2-preview render");
 
@@ -4649,6 +5469,35 @@ mod tests {
         );
     }
 
+    #[test]
+    fn render_qmd_to_preview_ast_capture_gate_preserves_transformed_ast() {
+        let content = b"---\nformat: q2-preview\n---\n\nHello world.\n";
+        let project = make_test_project();
+        let format = Format::from_format_string("q2-preview").unwrap();
+        let binaries = BinaryDependencies::new();
+        let render = |capture_untransformed_ast| {
+            let doc = DocumentInfo::from_path("/project/test.qmd");
+            let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
+            pollster::block_on(render_qmd_to_preview_ast_with_capture(
+                content,
+                "/project/test.qmd",
+                &mut ctx,
+                make_test_runtime(),
+                None,
+                CapturePayload::Empty,
+                capture_untransformed_ast,
+            ))
+            .expect("q2-preview render")
+        };
+
+        let capture_on = render(true);
+        let capture_off = render(false);
+
+        assert!(capture_on.untransformed_ast_json.is_some());
+        assert!(capture_off.untransformed_ast_json.is_none());
+        assert_eq!(capture_off.ast_json, capture_on.ast_json);
+    }
+
     /// Plan 2B: with `FootnotesTransform` no longer in the
     /// q2-preview deny-list, inline-footnote rendering (`^[body]`
     /// syntax — produces `Inline::Note` directly) must emit the
@@ -4683,7 +5532,7 @@ mod tests {
             &mut ctx,
             runtime,
             None,
-            Vec::new(),
+            CapturePayload::Empty,
         ))
         .expect("q2-preview render");
 
@@ -4834,7 +5683,7 @@ mod tests {
             &mut ctx,
             runtime,
             None,
-            Vec::new(),
+            CapturePayload::Empty,
         ))
         .expect("q2-preview render");
 
@@ -4945,7 +5794,7 @@ mod tests {
             &mut ctx,
             runtime,
             None,
-            Vec::new(),
+            CapturePayload::Empty,
         ))
         .expect("q2-preview render");
 
@@ -4974,7 +5823,6 @@ mod tests {
             "q2-preview".to_string(),
             crate::format::PipelineProfile::HtmlPreview,
             None,
-            Default::default(),
             None,
         );
         let names: Vec<&str> = pipeline.iter().map(|t| t.name()).collect();
@@ -5000,7 +5848,6 @@ mod tests {
             "q2-preview".to_string(),
             crate::format::PipelineProfile::HtmlPreview,
             None,
-            Default::default(),
             None,
         );
         let names: Vec<&str> = pipeline.iter().map(|t| t.name()).collect();
@@ -5030,7 +5877,7 @@ mod tests {
     /// Python / etc. cells; `q2 render` keeps highlighting.
     #[test]
     fn q2_preview_pipeline_includes_code_highlight() {
-        let stages = build_q2_preview_pipeline_stages(Vec::new());
+        let stages = build_q2_preview_pipeline_stages(CapturePayload::Empty);
         let names: Vec<&str> = stages.iter().map(|s| s.name()).collect();
         assert!(
             names.contains(&"code-highlight"),
@@ -5055,7 +5902,6 @@ mod tests {
             "html".to_string(),
             crate::format::PipelineProfile::HtmlRender,
             None,
-            Default::default(),
             None,
         );
         let names: Vec<&str> = pipeline.iter().map(|t| t.name()).collect();
@@ -5113,7 +5959,6 @@ mod tests {
             "html".to_string(),
             crate::format::PipelineProfile::HtmlRender,
             None,
-            Default::default(),
             None,
         );
         let found = pipeline
@@ -5146,7 +5991,6 @@ mod tests {
             "html".to_string(),
             crate::format::PipelineProfile::HtmlRender,
             None,
-            Default::default(),
             None,
         );
         let names: Vec<&str> = pipeline.iter().map(|t| t.name()).collect();
@@ -5171,6 +6015,45 @@ mod tests {
         );
     }
 
+    /// bd-toc-scrollspy-js-41e624d8: toc-js must be in the Navigation phase
+    /// after toc-location (its component props carry the normalized
+    /// `toc-location`) and before sidebar-render (whose `toc_block_html`
+    /// reads `rendered.navigation.toc-component`).
+    #[test]
+    fn test_toc_js_registered_between_toc_location_and_sidebar_render() {
+        use crate::transform::TransformPhase;
+
+        let runtime = make_test_runtime();
+        let pipeline = build_transform_pipeline(
+            vec![],
+            vec![],
+            runtime,
+            "html".to_string(),
+            crate::format::PipelineProfile::HtmlRender,
+            None,
+            None,
+        );
+        let names: Vec<&str> = pipeline.iter().map(|t| t.name()).collect();
+        let pos = |n: &str| names.iter().position(|x| *x == n);
+
+        let toc_js = pos("toc-js").expect("toc-js registered");
+        assert_eq!(
+            pipeline
+                .iter()
+                .find(|t| t.name() == "toc-js")
+                .map(|t| t.phase()),
+            Some(TransformPhase::Navigation),
+            "toc-js must be in the Navigation phase; pipeline: {names:?}"
+        );
+        let toc_location = pos("toc-location").expect("toc-location registered");
+        let sidebar = pos("sidebar-render").expect("sidebar-render registered");
+        assert!(
+            toc_location < toc_js && toc_js < sidebar,
+            "toc-js must run after toc-location ({toc_location}) and before \
+             sidebar-render ({sidebar}), got {toc_js}; pipeline: {names:?}"
+        );
+    }
+
     /// bd-sidebar-title-with-navbar-82wxow6m: sidebar-render must be
     /// registered in the Navigation phase AFTER navbar-render — its
     /// sidebar-title gate reads the `rendered.navigation.navbar` key
@@ -5188,7 +6071,6 @@ mod tests {
             "html".to_string(),
             crate::format::PipelineProfile::HtmlRender,
             None,
-            Default::default(),
             None,
         );
         let names: Vec<&str> = pipeline.iter().map(|t| t.name()).collect();
@@ -5248,6 +6130,39 @@ mod tests {
     /// (`neutral_core_invariant_no_b2_b4_survives_the_pandoc_cut`).
     ///
     /// See `claude-notes/designs/transform-pipeline-phases.md`.
+    /// `html-columns` is the `format: html` sibling of `reveal-columns`. It
+    /// runs for HTML render and preview only: a deck has its own transform, a
+    /// dashboard reads `width` off the children of a `.columns` container
+    /// itself, and a Pandoc writer (docx, pptx) needs the raw `width`.
+    #[test]
+    fn html_columns_runs_for_html_profiles_only() {
+        for (format, expected) in [
+            ("html", true),
+            ("q2-preview", true),
+            ("revealjs", false),
+            ("q2-slides", false),
+            ("dashboard", false),
+            ("q2-dashboard", false),
+            ("docx", false),
+            ("pptx", false),
+        ] {
+            let pipeline = build_transform_pipeline(
+                vec![],
+                vec![],
+                make_test_runtime(),
+                format.to_string(),
+                crate::format::PipelineProfile::from_format(format),
+                None,
+                None,
+            );
+            let present = pipeline.iter().any(|t| t.name() == "html-columns");
+            assert_eq!(
+                present, expected,
+                "`html-columns` registration for `{format}`"
+            );
+        }
+    }
+
     #[test]
     fn test_build_transform_pipeline_phase_ordering() {
         use crate::transform::TransformPhase;
@@ -5256,7 +6171,15 @@ mod tests {
         // RevealjsRender, HtmlPreview, RevealjsPreview, Pandoc(_). Add new
         // format strings here as they land; the invariant then covers them
         // automatically.
-        for format in ["html", "revealjs", "q2-preview", "q2-slides", "docx"] {
+        for format in [
+            "html",
+            "revealjs",
+            "dashboard",
+            "q2-preview",
+            "q2-slides",
+            "q2-dashboard",
+            "docx",
+        ] {
             let runtime = make_test_runtime();
             let pipeline = build_transform_pipeline(
                 vec![],
@@ -5265,7 +6188,6 @@ mod tests {
                 format.to_string(),
                 crate::format::PipelineProfile::from_format(format),
                 None,
-                Default::default(),
                 None,
             );
             let steps: Vec<(&str, TransformPhase)> =
@@ -5347,7 +6269,6 @@ mod tests {
             "html".to_string(),
             crate::format::PipelineProfile::HtmlRender,
             None,
-            Default::default(),
             None,
         );
 
@@ -5379,7 +6300,6 @@ mod tests {
             "html".to_string(),
             crate::format::PipelineProfile::HtmlRender,
             None,
-            Default::default(),
             None,
         );
         let expected: Vec<&str> = pipeline
@@ -5412,7 +6332,6 @@ mod tests {
             "html".to_string(),
             crate::format::PipelineProfile::HtmlRender,
             None,
-            Default::default(),
             None,
         );
         let expected: Vec<&str> = pipeline
@@ -5457,7 +6376,6 @@ mod tests {
                 "html".to_string(),
                 crate::format::PipelineProfile::HtmlRender,
                 None,
-                Default::default(),
                 None,
             );
             let project = make_test_project();
@@ -5526,6 +6444,7 @@ mod tests {
             "compile-theme-css",
             "code-highlight",
             "render-html-body",
+            "search-capture",
             "apply-template",
         ] {
             assert!(
@@ -5551,6 +6470,7 @@ mod tests {
             vec![
                 "ast-transforms",
                 "user-filters-post",
+                "include-inline-fold",
                 "resource-report",
                 "equation-number",
                 "inline-table-css",
@@ -5577,12 +6497,15 @@ mod tests {
             vec![
                 "ast-transforms",
                 "user-filters-post",
+                "appendix-bibliography",
+                "include-inline-fold",
                 "resource-report",
                 "equation-number",
                 "math-ml",
                 "code-highlight",
                 "math-js",
                 "render-html-body",
+                "search-capture",
                 "apply-template",
             ]
         );
@@ -5624,7 +6547,6 @@ mod tests {
             "typst".to_string(),
             crate::format::PipelineProfile::from_format("typst"),
             None,
-            Default::default(),
             None,
         );
         let expected: Vec<&str> = pipeline
@@ -6133,7 +7055,6 @@ mod tests {
             "html".to_string(),
             crate::format::PipelineProfile::HtmlRender,
             None,
-            Default::default(),
             None,
         );
         let names: Vec<&str> = pipeline.iter().map(|t| t.name()).collect();
@@ -6172,7 +7093,6 @@ mod tests {
             "q2-preview".to_string(),
             crate::format::PipelineProfile::HtmlPreview,
             None,
-            Default::default(),
             None,
         );
         let names: Vec<&str> = pipeline.iter().map(|t| t.name()).collect();
@@ -6200,7 +7120,6 @@ mod tests {
                 format.to_string(),
                 crate::format::PipelineProfile::from_format(format),
                 None,
-                Default::default(),
                 None,
             );
             let names: Vec<&str> = pipeline.iter().map(|t| t.name()).collect();
@@ -6238,7 +7157,6 @@ mod tests {
             "html".to_string(),
             crate::format::PipelineProfile::HtmlRender,
             None,
-            Default::default(),
             None,
         );
         let html_names: Vec<&str> = html_pipeline.iter().map(|t| t.name()).collect();
@@ -6258,7 +7176,6 @@ mod tests {
             "docx".to_string(),
             crate::format::PipelineProfile::Pandoc("docx".to_string()),
             None,
-            Default::default(),
             None,
         );
         let docx_names: Vec<&str> = docx_pipeline.iter().map(|t| t.name()).collect();
@@ -6291,7 +7208,6 @@ mod tests {
             "docx".to_string(),
             crate::format::PipelineProfile::Pandoc("docx".to_string()),
             None,
-            Default::default(),
             None,
         );
         let docx_names: Vec<&str> = docx_pipeline.iter().map(|t| t.name()).collect();
@@ -6305,6 +7221,68 @@ mod tests {
             "[Pandoc(\"docx\")] \"link-rewrite\" must survive — B3 shared service; \
              got: {docx_names:?}",
         );
+    }
+
+    /// bd-ijlapt70: `graphviz-render` must run for every HTML-family
+    /// render format, after `mermaid-render` (its sibling) and before
+    /// `code-block-render`, so a diagram block is already a `RawBlock`
+    /// before code-block chrome would attach to it.
+    #[test]
+    fn graphviz_render_present_before_code_block_render() {
+        for format in ["html", "revealjs", "dashboard"] {
+            let runtime = make_test_runtime();
+            let pipeline = build_transform_pipeline(
+                vec![],
+                vec![],
+                runtime,
+                format.to_string(),
+                crate::format::PipelineProfile::from_format(format),
+                None,
+                None,
+            );
+            let names: Vec<&str> = pipeline.iter().map(|t| t.name()).collect();
+
+            let graphviz_pos = names.iter().position(|&n| n == "graphviz-render");
+            let mermaid_pos = names.iter().position(|&n| n == "mermaid-render");
+            let cbr_pos = names.iter().position(|&n| n == "code-block-render");
+            assert!(
+                graphviz_pos.is_some(),
+                "[{format}] graphviz-render must be in build_transform_pipeline; got: {names:?}",
+            );
+            assert!(
+                mermaid_pos.expect("mermaid-render anchor missing") < graphviz_pos.unwrap()
+                    && graphviz_pos.unwrap() < cbr_pos.expect("code-block-render anchor missing"),
+                "[{format}] graphviz-render must sit between mermaid-render and \
+                 code-block-render; got positions mermaid={mermaid_pos:?}, \
+                 graphviz={graphviz_pos:?}, code-block-render={cbr_pos:?} in {names:?}",
+            );
+        }
+    }
+
+    /// bd-ijlapt70: in `q2 preview` / hub-client the raw `CodeBlock`
+    /// with class `dot` must survive to the React layer, where
+    /// `GraphvizCodeBlock.tsx` owns rendering. The transform is
+    /// therefore on `Q2_PREVIEW_TRANSFORM_EXCLUDED`.
+    #[test]
+    fn q2_preview_pipeline_excludes_graphviz_render() {
+        for format in ["q2-preview", "q2-slides"] {
+            let runtime = make_test_runtime();
+            let pipeline = build_q2_preview_transform_pipeline(
+                vec![],
+                vec![],
+                runtime,
+                format.to_string(),
+                crate::format::PipelineProfile::from_format(format),
+                None,
+                None,
+            );
+            let names: Vec<&str> = pipeline.iter().map(|t| t.name()).collect();
+            assert!(
+                !names.contains(&"graphviz-render"),
+                "[{format}] graphviz-render must NOT run in the preview pipeline — the React \
+                 Graphviz component consumes the raw CodeBlock; got: {names:?}",
+            );
+        }
     }
 
     /// bd-5m4ga0s1: in `q2 preview` / hub-client the raw `CodeBlock`
@@ -6323,7 +7301,6 @@ mod tests {
                 format.to_string(),
                 crate::format::PipelineProfile::from_format(format),
                 None,
-                Default::default(),
                 None,
             );
             let names: Vec<&str> = pipeline.iter().map(|t| t.name()).collect();
@@ -6348,7 +7325,6 @@ mod tests {
             "html".to_string(),
             crate::format::PipelineProfile::HtmlRender,
             None,
-            Default::default(),
             None,
         );
         let names: Vec<&str> = pipeline.iter().map(|t| t.name()).collect();
@@ -6357,27 +7333,32 @@ mod tests {
             [
                 "conditional-content",
                 "reference-link-diagnostics",
+                "brace-diagram-cell-diagnostics",
                 "callout",
-                "callout-resolve",
                 "panel-tabset",
                 "panel-tabset-resolve",
+                "book-home-meta",
                 "config-markdown",
                 "shortcode-resolve",
                 "heading-id",
+                "book-chapter-title",
                 "metadata-normalize",
-                "date-normalize",
                 "authors-normalize",
                 "title-banner",
                 "code-block-generate",
+                "book-page-meta",
                 "website-title-prefix",
                 "website-favicon",
                 "website-bootstrap-icons",
                 "website-canonical-url",
+                "website-social-meta",
                 "format-css",
                 "draft-alert",
+                "about-page-diagnostics",
                 "book-cover-image",
                 "title-block",
                 "sectionize",
+                "html-columns",
                 "footnotes",
                 "footnotes-resolve",
                 "example-embed",
@@ -6385,13 +7366,16 @@ mod tests {
                 "proof-sugar",
                 "float-ref-target-sugar",
                 "equation-label",
+                "image-alt-normalize",
                 "crossref-index",
                 "crossref-resolve",
+                "callout-resolve",
                 "toc-generate",
-                "navbar-generate",
                 "sidebar-generate",
+                "navbar-generate",
                 "page-nav-generate",
                 "footer-generate",
+                "announcement-generate",
                 "listing-generate",
                 "listing-render",
                 "categories-sidebar",
@@ -6399,27 +7383,41 @@ mod tests {
                 "listing-feed-link",
                 "toc-render",
                 "toc-location",
+                "toc-js",
                 "repo-actions-render",
+                "announcement-render",
                 "navbar-render",
                 "sidebar-render",
                 "breadcrumbs-render",
                 "secondary-nav-render",
                 "quarto-nav-js",
+                "search-ui",
                 "page-nav-render",
                 "footer-render",
+                "link-resource-discovery",
                 "link-rewrite",
                 "appendix-structure",
                 "cross-chapter-crossref-resolve",
+                "table-float-class-forward",
+                "lightbox",
                 "crossref-render",
                 "example-embed-render",
+                "layout-panel",
                 "mermaid-render",
+                "graphviz-render",
+                "cell-renderings",
                 "code-block-render",
                 "editorial-marks-ooxml",
+                "editorial-marks-typst",
+                "components-resolve",
+                "anchor-sections",
                 "resource-collector",
                 "hephaestus-render",
                 "table-bootstrap-class",
                 "responsive-image",
                 "llms-capture",
+                "link-external",
+                "image-dimensions",
                 "attribution-render",
                 "attribution-viewer",
             ]
@@ -6438,7 +7436,6 @@ mod tests {
             "revealjs".to_string(),
             crate::format::PipelineProfile::RevealjsRender,
             None,
-            Default::default(),
             None,
         );
         let names: Vec<&str> = pipeline.iter().map(|t| t.name()).collect();
@@ -6447,25 +7444,29 @@ mod tests {
             [
                 "conditional-content",
                 "reference-link-diagnostics",
+                "brace-diagram-cell-diagnostics",
                 "callout",
-                "callout-resolve",
                 "panel-tabset",
                 "panel-tabset-resolve",
+                "book-home-meta",
                 "config-markdown",
                 "shortcode-resolve",
                 "heading-id",
                 "metadata-normalize",
-                "date-normalize",
                 "authors-normalize",
                 "title-banner",
                 "code-block-generate",
+                "book-page-meta",
                 "website-title-prefix",
                 "website-favicon",
                 "website-bootstrap-icons",
                 "website-canonical-url",
+                "website-social-meta",
                 "format-css",
                 "draft-alert",
+                "about-page-diagnostics",
                 "reveal-columns",
+                "reveal-absolute",
                 "reveal-slides",
                 "reveal-footer-alias",
                 "footnotes",
@@ -6476,42 +7477,59 @@ mod tests {
                 "proof-sugar",
                 "float-ref-target-sugar",
                 "equation-label",
+                "image-alt-normalize",
                 "crossref-index",
                 "crossref-resolve",
+                "callout-resolve",
                 "toc-generate",
-                "navbar-generate",
                 "sidebar-generate",
+                "navbar-generate",
                 "page-nav-generate",
                 "footer-generate",
+                "announcement-generate",
                 "listing-generate",
                 "listing-render",
                 "categories-sidebar",
                 "listing-feed-stage",
                 "listing-feed-link",
-                "toc-render",
+                "reveal-toc",
                 "toc-location",
+                "toc-js",
                 "repo-actions-render",
+                "announcement-render",
                 "navbar-render",
                 "sidebar-render",
                 "breadcrumbs-render",
                 "secondary-nav-render",
                 "quarto-nav-js",
+                "search-ui",
                 "page-nav-render",
                 "reveal-footer-logo",
+                "link-resource-discovery",
                 "link-rewrite",
                 "appendix-structure",
                 "cross-chapter-crossref-resolve",
+                "table-float-class-forward",
+                "lightbox",
                 "crossref-render",
                 "example-embed-render",
+                "layout-panel",
                 "reveal-auto-stretch",
                 "mermaid-render",
+                "graphviz-render",
+                "cell-renderings",
                 "code-block-render",
                 "editorial-marks-ooxml",
+                "editorial-marks-typst",
+                "components-resolve",
+                "anchor-sections",
                 "resource-collector",
                 "hephaestus-render",
                 "table-bootstrap-class",
                 "responsive-image",
                 "llms-capture",
+                "link-external",
+                "image-dimensions",
                 "attribution-render",
                 "attribution-viewer",
             ]
@@ -6541,7 +7559,6 @@ mod tests {
             "html".to_string(),
             crate::format::PipelineProfile::HtmlRender,
             None,
-            Default::default(),
             None,
         );
         let html_names: Vec<&str> = html.iter().map(|t| t.name()).collect();
@@ -6561,10 +7578,10 @@ mod tests {
     /// Task 2 (T2.2): `PANDOC_TRANSFORM_EXCLUDED` must contain **every**
     /// transform in the `HtmlRender` pipeline whose `phase()` is
     /// `TransformPhase::Navigation` — derived by querying `phase()` rather
-    /// than hand-enumerating, so a 21st Navigation transform can never land
+    /// than hand-enumerating, so a new Navigation transform can never land
     /// silently omitted from the Pandoc exclude-list (the exact drift mode
     /// that recurred three consecutive review rounds: 18 → 20 Navigation
-    /// members). The `20` here is a tripwire on *pipeline growth*: both
+    /// members). The count here is a tripwire on *pipeline growth*: both
     /// sides are derived from `build_transform_pipeline` + `phase()`, never
     /// from a hand-list, so it cannot go vacuous the way a
     /// hand-list-vs-hand-list comparison would.
@@ -6580,7 +7597,6 @@ mod tests {
             "html".to_string(),
             crate::format::PipelineProfile::HtmlRender,
             None,
-            Default::default(),
             None,
         );
         let nav_names: Vec<&str> = html
@@ -6591,8 +7607,8 @@ mod tests {
 
         assert_eq!(
             nav_names.len(),
-            20,
-            "expected exactly 20 Navigation-phase transforms in the HTML pipeline; got: \
+            24,
+            "expected exactly 24 Navigation-phase transforms in the HTML pipeline; got: \
              {nav_names:?}",
         );
         assert!(
@@ -6622,7 +7638,6 @@ mod tests {
             "docx".to_string(),
             crate::format::PipelineProfile::Pandoc("docx".to_string()),
             None,
-            Default::default(),
             None,
         );
         let names: Vec<&str> = pipeline.iter().map(|t| t.name()).collect();
@@ -6631,13 +7646,13 @@ mod tests {
             [
                 "conditional-content",
                 "reference-link-diagnostics",
+                "brace-diagram-cell-diagnostics",
                 "callout",
                 "panel-tabset",
                 "config-markdown",
                 "shortcode-resolve",
                 "heading-id",
                 "metadata-normalize",
-                "date-normalize",
                 "authors-normalize",
                 "code-block-generate",
                 "footnotes",
@@ -6646,13 +7661,16 @@ mod tests {
                 "proof-sugar",
                 "float-ref-target-sugar",
                 "equation-label",
+                "image-alt-normalize",
                 "crossref-index",
                 "crossref-resolve",
+                "link-resource-discovery",
                 "link-rewrite",
                 "appendix-structure",
                 "cross-chapter-crossref-resolve",
                 "example-embed-render",
                 "editorial-marks-ooxml",
+                "editorial-marks-typst",
                 "resource-collector",
                 "llms-capture",
             ]
@@ -6688,7 +7706,6 @@ mod tests {
             "html".to_string(),
             crate::format::PipelineProfile::HtmlRender,
             None,
-            Default::default(),
             None,
         );
         let names: Vec<&str> = pipeline.iter().map(|t| t.name()).collect();
@@ -6751,7 +7768,6 @@ mod tests {
             "docx".to_string(),
             crate::format::PipelineProfile::Pandoc("docx".to_string()),
             None,
-            Default::default(),
             None,
         );
 
@@ -6798,7 +7814,6 @@ mod tests {
             "q2-preview".to_string(),
             crate::format::PipelineProfile::HtmlPreview,
             None,
-            Default::default(),
             None,
         );
         let names: Vec<&str> = pipeline.iter().map(|t| t.name()).collect();
@@ -6810,7 +7825,6 @@ mod tests {
             "q2-preview".to_string(),
             crate::format::PipelineProfile::HtmlPreview,
             None,
-            Default::default(),
             None,
         );
         let preview_names: Vec<&str> = preview_pipeline.iter().map(|t| t.name()).collect();
@@ -6826,23 +7840,28 @@ mod tests {
             [
                 "conditional-content",
                 "reference-link-diagnostics",
+                "brace-diagram-cell-diagnostics",
                 "callout",
+                "book-home-meta",
                 "config-markdown",
                 "shortcode-resolve",
                 "heading-id",
                 "metadata-normalize",
-                "date-normalize",
                 "authors-normalize",
                 "title-banner",
                 "code-block-generate",
+                "book-page-meta",
                 "website-title-prefix",
                 "website-favicon",
                 "website-bootstrap-icons",
                 "website-canonical-url",
+                "website-social-meta",
                 "format-css",
                 "draft-alert",
+                "about-page-diagnostics",
                 "book-cover-image",
                 "sectionize",
+                "html-columns",
                 "footnotes",
                 "footnotes-resolve",
                 "example-embed",
@@ -6850,13 +7869,15 @@ mod tests {
                 "proof-sugar",
                 "float-ref-target-sugar",
                 "equation-label",
+                "image-alt-normalize",
                 "crossref-index",
                 "crossref-resolve",
                 "toc-generate",
-                "navbar-generate",
                 "sidebar-generate",
+                "navbar-generate",
                 "page-nav-generate",
                 "footer-generate",
+                "announcement-generate",
                 "listing-generate",
                 "listing-render",
                 "categories-sidebar",
@@ -6864,24 +7885,35 @@ mod tests {
                 "listing-feed-link",
                 "toc-render",
                 "toc-location",
+                "toc-js",
                 "repo-actions-render",
+                "announcement-render",
                 "navbar-render",
                 "sidebar-render",
                 "breadcrumbs-render",
                 "secondary-nav-render",
                 "quarto-nav-js",
+                "search-ui",
                 "page-nav-render",
                 "footer-render",
+                "link-resource-discovery",
                 "link-rewrite",
                 "appendix-structure",
                 "cross-chapter-crossref-resolve",
+                "table-float-class-forward",
+                "lightbox",
                 "example-embed-render",
+                "cell-renderings",
                 "code-block-render",
                 "editorial-marks-ooxml",
+                "editorial-marks-typst",
+                "anchor-sections",
                 "resource-collector",
                 "table-bootstrap-class",
                 "responsive-image",
                 "llms-capture",
+                "link-external",
+                "image-dimensions",
                 "attribution-render",
             ]
         );
@@ -6907,6 +7939,34 @@ mod tests {
              {unknown:?}. Likely a typo or a rename — update the const in pipeline.rs. \
              Full HTML stage list: {html_names:?}",
         );
+    }
+
+    /// GH #1257: `IncludeInlineFoldStage` must follow `user-filters-post` in
+    /// every pipeline that carries it, or a filter's `header-includes` /
+    /// `include-before` / `include-after` is read before the filter runs. The
+    /// q2-preview pipeline (head injector) and the render pipeline are
+    /// separate consumers of `rendered.includes.*`; both must see the fold.
+    #[test]
+    fn inline_include_fold_follows_post_filters_in_every_pipeline() {
+        let lists: Vec<(&str, Vec<Box<dyn PipelineStage>>)> = vec![
+            ("html", build_html_pipeline_stages_with_options(None)),
+            (
+                "q2-preview",
+                build_q2_preview_pipeline_stages(CapturePayload::Empty),
+            ),
+        ];
+        for (label, stages) in lists {
+            let names: Vec<&str> = stages.iter().map(|s| s.name()).collect();
+            let post = names
+                .iter()
+                .position(|n| *n == "user-filters-post")
+                .unwrap_or_else(|| panic!("{label}: no user-filters-post in {names:?}"));
+            let fold = names
+                .iter()
+                .position(|n| *n == "include-inline-fold")
+                .unwrap_or_else(|| panic!("{label}: no include-inline-fold in {names:?}"));
+            assert!(post < fold, "{label}: fold before post filters: {names:?}");
+        }
     }
 
     /// Task 6 (T6.1): verify every name in [`PANDOC_STAGE_EXCLUDED`] is an
@@ -6950,6 +8010,7 @@ mod tests {
                 "source-conversion",
                 "parse-document",
                 "metadata-merge",
+                "authored-metadata",
                 "language-resolve",
                 "include-expansion",
                 "include-resolve",
@@ -6961,10 +8022,12 @@ mod tests {
                 "lmd-desugar",
                 "engine-execution",
                 "attribution-generate",
+                "listing-resolve",
                 "lmd-execute",
                 "user-filters-pre",
                 "ast-transforms",
                 "user-filters-post",
+                "include-inline-fold",
                 "resource-report",
                 // Survives on purpose: NumberEncoding::Writer is a no-op for
                 // every non-HTML format, and the stage still strips the
@@ -6996,7 +8059,7 @@ mod tests {
         let native = names(build_pandoc_pipeline_stages(
             crate::format::FormatIdentifier::Docx,
         ));
-        let prefix = names(build_pandoc_prefix_stages(Vec::new()));
+        let prefix = names(build_pandoc_prefix_stages(CapturePayload::Empty));
         assert_eq!(
             prefix,
             native[..native.len() - 1],
@@ -7006,7 +8069,7 @@ mod tests {
             !prefix.iter().any(|n| n == "pandoc-write"),
             "the prefix has no writer"
         );
-        let request = names(build_pandoc_request_stages(Vec::new()));
+        let request = names(build_pandoc_request_stages(CapturePayload::Empty));
         // The request list is the prefix plus the cell count (just before
         // `engine-execution`) and the `pandoc-prepare` tail.
         let mut expected = prefix.clone();
@@ -7027,11 +8090,11 @@ mod tests {
     /// before `pandoc-prepare`.
     #[test]
     fn fetching_request_list_adds_the_prefetch_and_rasterizer_before_the_tail() {
-        let plain: Vec<String> = build_pandoc_request_stages(Vec::new())
+        let plain: Vec<String> = build_pandoc_request_stages(CapturePayload::Empty)
             .iter()
             .map(|s| s.name().to_string())
             .collect();
-        let fetching: Vec<String> = build_pandoc_request_stages_fetching(Vec::new())
+        let fetching: Vec<String> = build_pandoc_request_stages_fetching(CapturePayload::Empty)
             .iter()
             .map(|s| s.name().to_string())
             .collect();
@@ -7052,16 +8115,17 @@ mod tests {
             engine_name: "knitr".to_string(),
             input_qmd: String::new(),
             result: serde_json::Value::Null,
+            record: None,
             files: Vec::new(),
         };
-        let stages = build_pandoc_prefix_stages(vec![capture]);
+        let stages = build_pandoc_prefix_stages(vec![capture].into());
         let names: Vec<&str> = stages.iter().map(|s| s.name()).collect();
         let splice = names
             .iter()
             .position(|n| *n == "capture-splice")
             .expect("capture-splice present when captures are given");
         assert_eq!(names[splice + 1], "engine-execution");
-        let none = build_pandoc_prefix_stages(Vec::new());
+        let none = build_pandoc_prefix_stages(CapturePayload::Empty);
         assert!(!none.iter().any(|s| s.name() == "capture-splice"));
     }
 
@@ -7075,6 +8139,7 @@ mod tests {
             input_qmd: String::new(),
             result: serde_json::Value::Null,
             files: Vec::new(),
+            record: None,
         }
     }
 
@@ -7085,7 +8150,7 @@ mod tests {
     fn request_pause_list_is_the_prefix_cut_at_ast_transforms() {
         let pause = stage_names(build_pandoc_request_pause_stages(
             TransformPhase::Normalization,
-            Vec::new(),
+            CapturePayload::Empty,
         ));
         assert_eq!(pause.last().map(String::as_str), Some("ast-transforms"));
         let count = pause.iter().position(|n| n == "unexecuted-cell-count");
@@ -7099,14 +8164,14 @@ mod tests {
             assert!(!pause.iter().any(|n| n == excluded), "{excluded}");
         }
         // It is exactly the single-document request list up to `ast-transforms`.
-        let single = stage_names(build_pandoc_request_stages(Vec::new()));
+        let single = stage_names(build_pandoc_request_stages(CapturePayload::Empty));
         let at = single.iter().position(|n| n == "ast-transforms").unwrap();
         assert_eq!(pause[..pause.len() - 1], single[..at]);
 
         // With captures: capture-splice, then the count, then the engine.
         let with = stage_names(build_pandoc_request_pause_stages(
             TransformPhase::Normalization,
-            vec![some_capture()],
+            vec![some_capture()].into(),
         ));
         let splice = with.iter().position(|n| n == "capture-splice").unwrap();
         assert_eq!(with[splice + 1], "unexecuted-cell-count");
@@ -7126,7 +8191,7 @@ mod tests {
         assert_eq!(finishing[n - 1], "pandoc-prepare");
         assert_eq!(finishing[n - 2], "rasterize-svg-images");
         assert_eq!(finishing[n - 3], "prefetch-remote-images");
-        let single = stage_names(build_pandoc_request_stages_fetching(Vec::new()));
+        let single = stage_names(build_pandoc_request_stages_fetching(CapturePayload::Empty));
         let at = single.iter().position(|n| n == "ast-transforms").unwrap();
         assert_eq!(finishing[1..], single[at + 1..], "one source of truth");
     }
@@ -7146,12 +8211,12 @@ mod tests {
                 &ctx,
                 TransformPhase::Normalization,
                 PartialKind::Request {
-                    captures: Vec::new(),
+                    captures: CapturePayload::Empty,
                 },
             ));
             let want = stage_names(build_pandoc_request_pause_stages(
                 TransformPhase::Normalization,
-                Vec::new(),
+                CapturePayload::Empty,
             ));
             assert_eq!(got, want, "{format_key}");
             assert!(got.iter().any(|n| n == "unexecuted-cell-count"));
@@ -7163,7 +8228,7 @@ mod tests {
             &ctx,
             TransformPhase::Normalization,
             PartialKind::Request {
-                captures: Vec::new(),
+                captures: CapturePayload::Empty,
             },
         ));
         assert_eq!(
@@ -7193,7 +8258,7 @@ mod tests {
             make_test_runtime(),
             TransformPhase::Normalization,
             PartialKind::Request {
-                captures: Vec::new(),
+                captures: CapturePayload::Empty,
             },
         )
         .await
@@ -7279,7 +8344,6 @@ mod tests {
             "html".to_string(),
             crate::format::PipelineProfile::HtmlRender,
             None,
-            Default::default(),
             None,
         );
         let transform_names: Vec<&str> = html_transforms.iter().map(|t| t.name()).collect();
@@ -7318,7 +8382,7 @@ mod tests {
                 &mut ctx,
                 runtime,
                 None,
-                Vec::new(),
+                CapturePayload::Empty,
             ))
             .expect("baseline q2-preview render")
         };
@@ -7361,7 +8425,7 @@ mod tests {
             &mut ctx,
             runtime,
             None,
-            Vec::new(),
+            CapturePayload::Empty,
         ))
         .expect("attributed q2-preview render");
 
@@ -7484,7 +8548,7 @@ mod tests {
             &mut ctx,
             runtime,
             None,
-            Vec::new(),
+            CapturePayload::Empty,
         ))
         .expect("q2-preview render");
 
@@ -7520,5 +8584,69 @@ mod tests {
             .iter()
             .filter_map(|d| d.code.clone())
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod record_carrier_tests {
+    use super::*;
+    use crate::engine::units::scan_units;
+    use crate::record::{
+        AuthorTexts, EngineEntryInput, HashDefinition, RecordBuilder, UnitResult, coalesce,
+        fill_ids,
+    };
+    use std::sync::Arc;
+
+    fn a_record() -> Arc<crate::record::Record> {
+        let mut units = scan_units("# T\n\n```{python}\nprint(1)\n```\n");
+        let texts = AuthorTexts::from_scanned(&units);
+        fill_ids(&mut units, &texts).unwrap();
+        let def = HashDefinition::conservative("jupyter");
+        let mut b = RecordBuilder::new("jupyter", &def, &units, &texts).unwrap();
+        b.push(
+            0,
+            UnitResult {
+                outputs: vec![],
+                execution_count: Some(1),
+                kernel: Some("python3".into()),
+            },
+        )
+        .unwrap();
+        let entry = b
+            .finish(EngineEntryInput {
+                owned_languages: vec!["python".into()],
+                ..Default::default()
+            })
+            .unwrap();
+        Arc::new(coalesce(&[entry], &units).unwrap())
+    }
+
+    fn a_capture() -> quarto_trace::EngineCapture {
+        serde_json::from_str(r#"{"engine_name":"r","input_qmd":"","result":null,"files":[]}"#)
+            .unwrap()
+    }
+
+    #[test]
+    fn a_default_config_carries_neither() {
+        let c = HtmlRenderConfig::default();
+        assert!(c.captures.is_empty());
+        assert!(c.record().is_none());
+    }
+
+    #[test]
+    fn at_most_one_of_captures_and_record_is_set() {
+        let with_both_orders = [
+            HtmlRenderConfig::default()
+                .with_captures(vec![a_capture()])
+                .with_record(a_record()),
+            HtmlRenderConfig::default()
+                .with_record(a_record())
+                .with_captures(vec![a_capture()]),
+        ];
+        // Whichever is attached last wins; the other is cleared.
+        assert!(with_both_orders[0].captures.is_empty());
+        assert!(with_both_orders[0].record().is_some());
+        assert_eq!(with_both_orders[1].captures.len(), 1);
+        assert!(with_both_orders[1].record().is_none());
     }
 }

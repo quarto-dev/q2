@@ -10,6 +10,12 @@
 // default mail subject prefix really is `[Posit Connect]`, and the CSRF
 // explanation keys its prose to a numbered diagram via `[1]` and `[2]`.
 //
+// This is the fix for the renderer's Q-2-49 warning ("Bracketed text renders
+// without its brackets"); `check` tags each lone `[text]` finding with that
+// code. Its findings track Q-2-49's trigger set: like the renderer, the
+// analysis skips `[text]{}` (GH #1188) and editorial-marks commented ranges
+// (`[range [>> note]]`), whose brackets are not eaten.
+//
 // It is a separate rule from `reference-links` because the risk profile is
 // different, not because the syntax is: an escape is a source edit that
 // cannot afterwards be distinguished from an author's intent, and
@@ -29,6 +35,10 @@ use crate::rule::{CheckResult, ConvertResult, Rule};
 use crate::utils::file_io::{read_file, write_file};
 
 use super::bracket_edit::{Edit, apply_edits, source_location};
+
+/// The renderer's diagnostic for a lone bare `[text]` whose brackets it
+/// discards (`quarto_core::transforms::reference_link_diagnostics`).
+const CODE_LONE_BRACKETS: &str = "Q-2-49";
 
 pub struct LiteralBracketsConverter {}
 
@@ -66,7 +76,7 @@ impl Rule for LiteralBracketsConverter {
     }
 
     fn description(&self) -> &str {
-        "Escape bracketed text that would otherwise be silently deleted"
+        "Escape bracketed text that would otherwise be silently deleted (Q-2-49)"
     }
 
     /// Escaping rewrites the author's source in a way that cannot later be
@@ -90,10 +100,29 @@ impl Rule for LiteralBracketsConverter {
 
         let mut results = Vec::new();
 
-        for finding in &analysis.findings {
+        for (i, finding) in analysis.findings.iter().enumerate() {
             let text = content
                 .get(finding.start()..finding.end())
                 .unwrap_or_default();
+
+            // Only a lone `[text]` is what the renderer reports as Q-2-49.
+            // Empty images, both halves of an undefined `[a][b]` (whose
+            // byte ranges touch), and ambiguous runs are Q-2-45 there.
+            let touches = |j: Option<usize>| {
+                j.and_then(|j| analysis.findings.get(j))
+                    .is_some_and(|other| {
+                        other.end() == finding.start() || other.start() == finding.end()
+                    })
+            };
+            let error_code = match finding {
+                Finding::Literal {
+                    kind: PartKind::Span,
+                    ..
+                } if !touches(i.checked_sub(1)) && !touches(Some(i + 1)) => {
+                    Some(CODE_LONE_BRACKETS.to_string())
+                }
+                _ => None,
+            };
 
             let message = match finding {
                 Finding::Literal { kind, .. } => match kind {
@@ -120,7 +149,7 @@ impl Rule for LiteralBracketsConverter {
                 issue_count: 1,
                 message: Some(message),
                 location: Some(source_location(&content, finding.start())),
-                error_code: None,
+                error_code,
                 error_codes: None,
                 ..Default::default()
             });

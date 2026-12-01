@@ -3,7 +3,8 @@
  *
  * Layout/styling Quarto adds on top of reveal.js core + theme. Single source
  * of truth for both render and preview:
- *   - q2 render inlines this via include_str! (crates/quarto-core/src/revealjs/assemble.rs)
+ *   - q2 render embeds this via include_str! (crates/quarto-core/src/revealjs/assemble.rs)
+ *     and writes it beside the deck, which links it
  *   - q2 preview imports it (ts-packages/preview-renderer .../RevealDeck.tsx)
  * Keep it minimal and reveal-scoped. Extended per authoring phase.
  */
@@ -21,6 +22,37 @@
   overflow-x: auto;
 }
 
+/* Absolute positioning: `{.absolute top=200 left=400}` on a div, span or
+   image. RevealAbsoluteTransform moves the position attributes into an inline
+   style; this rule takes the element out of the flow. Mirrors Quarto 1's
+   `.reveal .slide .absolute` (`styles.html`); q2 slide sections carry no
+   `slide` class, so the slide is matched as `.slides section`. */
+.reveal .slides section .absolute {
+  position: absolute;
+  display: block;
+}
+
+/* Full-height slides. A slide's <section> is only as tall as its content
+   unless told otherwise, and then "the bottom of the slide" (asides, below)
+   is the bottom of the text. Mirrors Quarto 1's
+   `.reveal .slide:not(.center) { height: 100%; }` (`styles.html`), adapted to
+   q2's markup:
+   - q2 sections carry no `slide` class, and the wrapper of a vertical stack is
+     a section too, so leaf slides are "sections reveal has not marked `stack`"
+     (reveal adds that class to stack wrappers when it starts);
+   - Quarto 1 exempts a centered deck by putting `center` on every slide; q2
+     leaves that to reveal, which puts `center` on the `.reveal` wrapper.
+   Centered slides are exempt because reveal centers a slide by its own height. */
+.reveal:not(.center) .slides section:not(.stack):not(.center) {
+  height: 100%;
+}
+
+/* Scrollable slides: `## Title {.scrollable}`. Works because the slide is
+   full height (above). Mirrors Quarto 1's `.reveal .slide.scrollable`. */
+.reveal .slides section.scrollable {
+  overflow-y: auto;
+}
+
 /* Asides (Phase 2e) — `::: {.aside}` → `<aside class="aside">`, shown small
    and muted at the bottom of the slide. (`aside.notes` is hidden by reveal.css.)
    Mirrors Quarto 1's `.reveal .slide aside` rule. */
@@ -29,6 +61,20 @@
   bottom: 20px;
   font-size: 0.6em;
   color: #6c757d;
+}
+
+/* On a scrollable slide the aside follows the content, so it does not sit on
+   top of text that scrolls under it. Mirrors Quarto 1's
+   `.reveal .slide.scrollable aside`. */
+.reveal .slides section.scrollable aside.aside {
+  position: relative;
+  margin-top: 1em;
+}
+
+/* In a centered deck the slide is not full height, so the aside stays in the
+   flow under the content. Mirrors Quarto 1's `.reveal.center .slide aside`. */
+.reveal.center .slides aside.aside {
+  position: initial;
 }
 
 /* Per-slide footnotes (Phase 2e-ii) — RevealFootnotesTransform coalesces each
@@ -54,4 +100,126 @@
   width: 100%;
   height: 100%;
   display: block;
+}
+
+/* Numbered code blocks (`code-line-numbers`). Pandoc's baseline rule gives
+   `pre.numberSource` a 3em left margin for the number gutter; in a deck
+   Quarto 1's theme resets the margin and the line-highlight plugin's CSS
+   positions the numbers inside the block instead. Pandoc also paints the
+   numbers #aaaaaa; without it they take the deck's link colour. */
+.reveal pre.numberSource {
+  margin-left: 0;
+}
+.reveal pre.numberSource code > span > a:first-child::before {
+  color: #aaaaaa;
+}
+
+/* Code annotations. Ported from Quarto 1's reveal theme
+   (`quarto-rules` + `revealjs/quarto.scss`), with a fallback for
+   `--quarto-hl-co-color`, which q2's highlight themes do not define yet. */
+.reveal .code-annotation-container-hidden {
+  display: none;
+}
+dl.code-annotation-container-grid {
+  display: grid;
+  grid-template-columns: min-content auto;
+}
+dl.code-annotation-container-grid dt {
+  grid-column: 1;
+}
+dl.code-annotation-container-grid dd {
+  grid-column: 2;
+}
+pre.sourceCode.code-annotation-code {
+  padding-right: 0;
+}
+pre.code-annotated > code.sourceCode {
+  position: relative;
+}
+pre.code-annotated > code.sourceCode > span {
+  display: inline-block;
+  line-height: 1.25;
+}
+code.sourceCode .code-annotation-anchor {
+  z-index: 100;
+  position: relative;
+  float: right;
+  background-color: rgba(0, 0, 0, 0);
+}
+.reveal code.sourceCode button.code-annotation-anchor,
+.reveal code.sourceCode .code-annotation-anchor {
+  font-family: SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  color: var(--quarto-hl-co-color, #5e5e5e);
+  border: solid var(--quarto-hl-co-color, #5e5e5e) 1px;
+  border-radius: 50%;
+  font-size: 0.7em;
+  line-height: 1.2em;
+  margin-top: 2px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.reveal code.sourceCode button.code-annotation-anchor {
+  cursor: pointer;
+}
+.reveal code.sourceCode a.code-annotation-anchor {
+  text-align: center;
+  vertical-align: middle;
+  text-decoration: none;
+  cursor: default;
+  height: 1.2em;
+  width: 1.2em;
+}
+.reveal code.sourceCode.fragment a.code-annotation-anchor {
+  left: auto;
+}
+.reveal #code-annotation-line-highlight-gutter {
+  width: 100%;
+  border-top: solid var(--quarto-hl-co-color, #5e5e5e) 1px;
+  border-bottom: solid var(--quarto-hl-co-color, #5e5e5e) 1px;
+  z-index: 2;
+}
+.reveal #code-annotation-line-highlight {
+  margin-left: -8em;
+  width: calc(100% + 4em);
+  border-top: solid var(--quarto-hl-co-color, #5e5e5e) 1px;
+  border-bottom: solid var(--quarto-hl-co-color, #5e5e5e) 1px;
+  z-index: 2;
+  margin-bottom: -2px;
+}
+.reveal code.sourceCode .code-annotation-anchor.code-annotation-active {
+  background-color: var(--quarto-hl-normal-color, #aaaaaa);
+  border: solid var(--quarto-hl-normal-color, #aaaaaa) 1px;
+  color: #fff;
+  font-weight: bolder;
+}
+.reveal pre.code-annotation-code {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+/* Quarto 1 also sets `padding-left: 0` here, because its decks number an
+   annotated block's lines; q2 does not, so the code keeps its padding. */
+.reveal pre.code-annotation-code code {
+  z-index: 3;
+}
+.reveal dl.code-annotation-container-grid {
+  margin-left: 0.1em;
+}
+.reveal dl.code-annotation-container-grid dt {
+  margin-top: 0.65rem;
+  font-family: SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  border: solid #222 1px;
+  border-radius: 50%;
+  height: 1.3em;
+  width: 1.3em;
+  line-height: 1.3em;
+  font-size: 0.5em;
+  text-align: center;
+  vertical-align: middle;
+  text-decoration: none;
+}
+.reveal dl.code-annotation-container-grid dt[data-target-cell] {
+  cursor: pointer;
+}
+.reveal dl.code-annotation-container-grid dd {
+  margin-left: 0.25em;
 }

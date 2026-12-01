@@ -32,7 +32,34 @@ contributes:
   metadata: {...}
 ```
 
-This page covers project types and metadata contributions. Shortcodes and filters have their own pages ([Shortcodes](shortcodes.qmd), [Lua filters](lua-filters.qmd)).
+This page covers installing extensions, project types, and metadata contributions. Shortcodes and filters have their own pages ([Shortcodes](shortcodes.qmd), [Lua filters](lua-filters.qmd)).
+
+## Installing extensions
+
+`q2 add` installs an extension from GitHub, an archive URL, or a local folder or archive:
+
+``` {.bash}
+q2 add quarto-ext/fontawesome          # GitHub: <org>/<repo>
+q2 add quarto-ext/fontawesome@v1.2.0   # a tag, branch, or commit SHA
+q2 add org/repo/subdir                 # an extension in a repository subfolder
+q2 add https://example.com/ext.zip     # a .zip or .tar.gz URL
+q2 add ./my-extension                  # a local folder or archive
+```
+
+It prints what it will do (`[Install]`, `[Update] 1.0.0 -> 1.1.0`, `[Revert]`, or `[No Change]`) and asks before continuing. Extensions from GitHub go under the organization's folder, as in `_extensions/quarto-ext/fontawesome/`.
+
+`q2 add` works like Quarto 1's `quarto add`, with these differences:
+
+- **Remote sources must be trusted.** Extensions can run code when documents render, so `q2 add` asks whether you trust the authors, and the default answer is *no*. When it cannot ask (`--no-prompt`, `--json`, CI), a remote source is refused unless you pass `--trust`.
+- **It installs at the project root**, even when you run it from a subfolder. Outside a project it installs in the current folder. `--dir <folder>` overrides both.
+- **It records the install.** Each extension gets a `.quarto-source.yml` next to its `_extension.yml`, with the source and a hash of every file. Don't edit this file. Commit it along with the extension. When `q2 add` replaces an extension, it rewrites the keys it owns (`version`, `source`, `kind`, `ref`, `files`) and keeps any other keys, so tools that store their own information in the record keep working. A record written by a newer version of q2 is not checked by an older one, and replacing it needs `--force`.
+- **It keeps git from changing line endings.** An install creates `_extensions/.gitattributes`, if it is missing, with the rule `* -text`, so git checks extension files out exactly as `q2 add` installed them. Without it, Git for Windows converts line endings on checkout, and every file would look locally edited. `q2 add` never changes an existing `_extensions/.gitattributes`. Commit it along with your extensions. If git has already converted the files, `q2 add` lists them as "line endings changed".
+- **It protects your local changes.** If you edited an installed extension's files, `q2 add` refuses to replace them and lists what changed. Pass `--force` to replace them anyway. `--force` also reinstalls an extension that reports `[No Change]`. Extensions installed by Quarto 1 or copied by hand have no record, so their changes can't be detected. `q2 add` updates them and prints a note.
+- **`[No Change]` writes nothing.**
+
+Other options: `--dry-run` shows the table without writing, and `--json` prints a machine-readable result.
+
+A dry run of a remote source still downloads it to build the table, so it needs the same trust as a real install. In a terminal, `q2 add --dry-run` asks the trust question before it downloads. Without a terminal, pass `--trust` with `--dry-run`, for example `q2 add quarto-ext/fontawesome --dry-run --trust --no-prompt`. `--force` cannot be combined with `--dry-run`, because a dry run never overwrites anything.
 
 ## Custom project types
 
@@ -92,6 +119,10 @@ Quarto's standard configuration merging applies, uniformly:
 ### Bundled files
 
 Files the extension ships next to its manifest — SCSS themes, CSS, header includes, favicons, logos, scripts — are referenced with paths relative to the extension directory, as in the example above. Quarto resolves them automatically; your project does not need to spell out `_extensions/acme/fancy-docs/theme.scss`.
+
+A path that does not name a bundled file keeps its `_quarto.yml` meaning: it is relative to the project root. A navbar or sidebar entry with `href: index.qmd` links to the project's own `index.qmd`, not to a file inside the extension.
+
+In the merged configuration (`q2 get-config`), a bundled site asset such as `website.favicon` or `website.navbar.logo` appears in site-root form, `/_extensions/acme/fancy-docs/assets/logo.svg`; bundled files under `format:` appear as project-root-relative `!path` values.
 
 The same resolution applies to format contributions (`contributes: formats:`): a format extension can bundle theme SCSS, CSS, or header includes next to its manifest and reference them by bare name. A `theme:` entry that names a `.scss`/`.css` file Quarto cannot find — bundled or otherwise — fails the render with [Q-14-4](../../errors/theme/Q-14-4.qmd).
 

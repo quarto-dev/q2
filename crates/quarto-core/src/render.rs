@@ -140,6 +140,13 @@ pub struct BinaryDependencies {
     pub git: Option<PathBuf>,
 }
 
+/// The `typst` binary: `QUARTO_TYPST`, then `PATH`. Shared by
+/// [`BinaryDependencies::discover`] and the Lua environments'
+/// `quarto.paths.typst()` ([`crate::lmd::lua_options`]).
+pub fn find_typst(runtime: &dyn SystemRuntime) -> Option<PathBuf> {
+    runtime.find_binary("typst", "QUARTO_TYPST")
+}
+
 impl BinaryDependencies {
     /// Create empty binary dependencies
     pub fn new() -> Self {
@@ -152,7 +159,7 @@ impl BinaryDependencies {
             dart_sass: runtime.find_binary("sass", "QUARTO_DART_SASS"),
             esbuild: runtime.find_binary("esbuild", "QUARTO_ESBUILD"),
             pandoc: runtime.find_binary("pandoc", "QUARTO_PANDOC"),
-            typst: runtime.find_binary("typst", "QUARTO_TYPST"),
+            typst: find_typst(runtime),
             git: runtime.find_binary("git", "QUARTO_GIT"),
         }
     }
@@ -334,6 +341,20 @@ pub struct RenderContext<'a> {
     /// the one validated sink — see bd-cfl67.
     pub resource_copies: Vec<ResourceCopyIntent>,
 
+    /// Paths [`crate::transforms::LinkResourceDiscoveryTransform`]
+    /// appended to `meta.resources`, as written there (doc-relative,
+    /// `/`-separated). `ResourceReportStage` uses the list to tell
+    /// auto-discovered entries from filter additions (bd-twfep08m).
+    /// Bridged to/from `StageContext::discovered_resources` by
+    /// `AstTransformsStage`.
+    pub discovered_resources: Vec<String>,
+
+    /// The virtual files `pandoc.read` minted in Lua shortcode handlers
+    /// (GH #884). `AstTransformsStage` registers them in the document's
+    /// source contexts once the transforms finish, so the spans of nodes a
+    /// handler built with `pandoc.read` resolve into that text.
+    pub read_sources: Vec<pampa::lua::ReadSource>,
+
     /// Resolved listings produced by `ListingGenerateTransform` and
     /// consumed by `ListingRenderTransform`. Populated only when the
     /// host page declares a `listing:` key. Both transforms run
@@ -349,6 +370,15 @@ pub struct RenderContext<'a> {
     /// bridge at the injection boundary; this typed in-memory shape
     /// stays unchanged.
     pub resolved_listings: Vec<crate::project::listing::ResolvedListing>,
+
+    /// Whether listing resolution already ran for this page, upstream
+    /// of the transforms: the `listing-resolve` stage (bd-2oqen84t, M2)
+    /// sets it as it bridges `resolved_listings` in, so
+    /// `ListingGenerateTransform` does not resolve (and diagnose) a
+    /// second time — `resolved_listings.is_empty()` alone cannot tell
+    /// "not yet resolved" from "resolved, and the page's `listing:` was
+    /// unusable".
+    pub listings_resolved: bool,
 
     /// Code-block decorations produced by
     /// [`CodeBlockGenerateTransform`](crate::transforms::CodeBlockGenerateTransform)
@@ -419,6 +449,18 @@ pub struct RenderContext<'a> {
     /// override is. Default `All`.
     pub execution_policy: crate::engine::ExecutionPolicy,
 
+    /// Cancels the native child processes (typst, pandoc) of this render.
+    /// Copied onto `StageContext::cancellation` by `run_pipeline`.
+    pub cancellation: Option<crate::stage::Cancellation>,
+
+    /// Wall-clock limit for each native child process. `None` is unbounded.
+    pub child_deadline: Option<std::time::Duration>,
+
+    /// Extra directory pandoc searches for images (`--resource-path`),
+    /// where capture plots are materialized. Threaded from
+    /// `RenderToFileOptions::capture_materialize_dir`.
+    pub capture_materialize_dir: Option<std::path::PathBuf>,
+
     /// Bridged back from `StageContext::execution_skipped` by
     /// `run_pipeline`: the policy excluded this document although it
     /// resolved to a code-executing engine.
@@ -461,6 +503,12 @@ pub struct RenderContext<'a> {
     /// bibliography and one citation-numbering pass instead of N
     /// per-chapter ones.
     pub defer_citeproc: bool,
+
+    /// Never install the JSON trace writer for this render, even when the document says
+    /// `trace: true` (KNR-6). Input-only, like `defer_citeproc`. The Pass-1 profile pass
+    /// sets it: it runs before the real render, which writes the trace, and its own trace
+    /// would replace the recording a replay is reading.
+    pub suppress_trace_output: bool,
 
     /// Host inputs to `PandocPrepareStage` (the wasm entry point sets the
     /// share root as temp root, a click-time `SOURCE_DATE_EPOCH` and
@@ -521,6 +569,12 @@ pub struct RenderContext<'a> {
     /// rather than silently dropping its references from the merged
     /// bibliography. Output-only, like `execution_skipped`.
     pub citeproc_filter_in_post: bool,
+
+    /// The chapter title `BookChapterTitleTransform` moved out of this
+    /// page's body into its title block, if it did. `CrossrefIndexTransform`
+    /// reads it in the same transform run: the chapter heading it used to
+    /// number from, and register `@sec-` from, is no longer in the body.
+    pub lifted_chapter_title: Option<crate::transforms::LiftedChapterTitle>,
 }
 
 /// Seed for a book chapter's section numbering: render this document as if
@@ -582,17 +636,24 @@ impl<'a> RenderContext<'a> {
             user_grammar_provider: None,
             resource_report: crate::project_resources::DocumentResourceReport::new(),
             resource_copies: Vec::new(),
+            discovered_resources: Vec::new(),
+            read_sources: Vec::new(),
             resolved_listings: Vec::new(),
+            listings_resolved: false,
             code_block_decorations: std::collections::HashMap::new(),
             attribution_provider: None,
             attribution_data: None,
             format_options: FormatOptions::default(),
             engine_registry_override: None,
             execution_policy: crate::engine::ExecutionPolicy::default(),
+            cancellation: None,
+            child_deadline: None,
+            capture_materialize_dir: None,
             execution_skipped: false,
             document_profile: None,
             chapter_seed: None,
             defer_citeproc: false,
+            suppress_trace_output: false,
             prepare_options: None,
             pandoc_request: None,
             unexecuted_cells: 0,
@@ -600,6 +661,7 @@ impl<'a> RenderContext<'a> {
             citation_manifest: None,
             suppress_book_bibliography: false,
             citeproc_filter_in_post: false,
+            lifted_chapter_title: None,
         }
     }
 

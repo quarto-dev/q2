@@ -64,6 +64,11 @@ use crate::trace_event;
 ///   3 of the bd-k8y0 plan adds an explicit `sidebar.border:` YAML
 ///   knob and threads it through here.
 ///
+/// - `$sidebar-bg-as-page: true` for a floating sidebar, and for any
+///   sidebar beside a navbar, unless `sidebar.background:` is
+///   set. Same Q1 source; `sidebar.background:` itself is not threaded
+///   here yet.
+///
 /// Multi-sidebar projects pick the **first** sidebar's setting, matching
 /// Q1's per-format behavior. A future pass that wants per-sidebar
 /// borders would need a different mechanism (the `$sidebar-border` rule
@@ -84,6 +89,21 @@ pub fn derive_doc_scss_layer(meta: &ConfigValue) -> SassLayer {
                 .border
                 .unwrap_or(matches!(first.style, SidebarStyle::Docked));
             defaults.push_str(&format!("$sidebar-border: {};\n", border));
+
+            // Q1 parity (`format-html-scss.ts`, same block): with no
+            // explicit `sidebar.background:`, a floating sidebar, and any
+            // sidebar on a site with a navbar, takes the page background.
+            // Only a docked sidebar with no navbar keeps the framework
+            // default (`$light`, the grey panel). Emitted as a flag: this
+            // layer is merged ahead of the theme, where `$body-bg` is not
+            // known yet, so `_bootstrap-variables.scss` resolves the
+            // colour. A theme that sets `$sidebar-bg` itself still wins.
+            let has_navbar = resolve_website_value(meta, "navbar").is_some();
+            if first.background.is_none()
+                && (matches!(first.style, SidebarStyle::Floating) || has_navbar)
+            {
+                defaults.push_str("$sidebar-bg-as-page: true;\n");
+            }
         }
     }
 
@@ -537,6 +557,16 @@ fn cache_key(
         b"tb0"
     });
 
+    // Dashboards compile extra layers (bslib + quarto-dashboard.scss).
+    // Hashed only when set, so every non-dashboard key is unchanged.
+    if theme_config.dashboard_layer {
+        hasher.update(b"db1");
+    }
+    // Hashed only when cleared, for the same reason.
+    if !theme_config.listing_layer {
+        hasher.update(b"nl1");
+    }
+
     let hash = hasher.finalize();
     Ok(hex::encode(hash))
 }
@@ -586,20 +616,17 @@ impl PipelineStage for CompileThemeCssStage {
         // `q2-slides` pseudo-format whose `FormatIdentifier` is `Html`
         // (`format.rs`). Gating on the identifier would route the preview into
         // the Bootstrap branch and never apply the reveal theme (bd-y259zb57).
-        // `is_revealjs_target` is true for both `revealjs` (render) and
-        // `q2-slides` (preview), so render output stays byte-identical.
+        // `is_revealjs_target` is true for `revealjs` (render), `q2-slides`
+        // (preview), and extension formats based on revealjs
+        // (`demo-revealjs`, GH #1034), so render output stays byte-identical.
         if crate::format::is_revealjs_target(&ctx.format.target_format) {
             // Resolve `theme:` into SCSS theme layers (built-in reveal themes
             // and/or user `.scss` files). An unresolvable theme (unknown name /
             // missing file) is a user configuration error — fail loudly rather
             // than silently render the wrong theme.
-            let document_dir = ctx.document.input.parent().map_or_else(
-                || std::path::PathBuf::from("."),
-                std::path::Path::to_path_buf,
-            );
             let mut resolution = crate::revealjs::resolve_reveal_theme(
                 &doc.ast.meta,
-                &document_dir,
+                &ctx.project.dir,
                 ctx.runtime.as_ref(),
             )
             .map_err(|e| PipelineError::stage_error(self.name(), e.to_string()))?;
@@ -607,15 +634,23 @@ impl PipelineStage for CompileThemeCssStage {
             // `_brand.yml` integration: resolve the brand into SCSS layers and
             // append them LAST (highest priority) so brand colors/typography
             // override the built-in theme. Relative `brand:` paths resolve
-            // against the project dir, mirroring the HTML path. Reveal resolves
+            // against the file that declared them (`crate::config_paths`),
+            // mirroring the HTML path. Reveal resolves
             // brand on its own because the Bootstrap `ThemeConfig` theme path
             // rejects reveal theme names.
-            let brand_layers = match quarto_sass::resolve_brand(
-                &doc.ast.meta,
-                ctx.runtime.as_ref(),
-                &ctx.project.dir,
-            )
-            .map_err(|e| {
+            // The resolver closure borrows `ctx` and `doc`; keep it in
+            // its own scope so the match arms below can use `ctx`.
+            let reveal_brand = {
+                let brand_path_ctx = crate::config_paths::PathCtx::for_document(
+                    Some(&doc.source_context),
+                    &ctx.project.dir,
+                    &ctx.document.input,
+                );
+                let resolve_brand_path =
+                    crate::config_paths::brand_path_resolver(&doc.ast.meta, brand_path_ctx);
+                quarto_sass::resolve_brand(&doc.ast.meta, ctx.runtime.as_ref(), &resolve_brand_path)
+            };
+            let brand_layers = match reveal_brand.map_err(|e| {
                 PipelineError::Structured(crate::theme_diagnostic::sass_error_to_parse_error(
                     &e,
                     &theme_error_candidates(ctx),
@@ -687,7 +722,7 @@ impl PipelineStage for CompileThemeCssStage {
         // resolution failures without a config path), we fall back
         // to the legacy stage-error path so the message still lands
         // even without a span.
-        let theme_config = match ThemeConfig::from_config_value(&doc.ast.meta) {
+        let mut theme_config = match ThemeConfig::from_config_value(&doc.ast.meta) {
             Ok(c) => c,
             Err(e) => {
                 let pe = crate::theme_diagnostic::sass_error_to_parse_error(
@@ -697,6 +732,38 @@ impl PipelineStage for CompileThemeCssStage {
                 return Err(PipelineError::Structured(pe));
             }
         };
+
+        // Dashboards add bslib's component SCSS and the dashboard Sass
+        // layer (dashboard plan D4). Keyed on the base format, not the
+        // identifier, so a dashboard preview pseudo-format can map onto it.
+        theme_config.dashboard_layer = ctx.format.base_format() == "dashboard";
+        // Q1 compiles the listing bundle into website pages only; a
+        // standalone dashboard without it keeps Bootstrap's light card
+        // headers (the listing layer's `$card-cap-bg` default is darker).
+        theme_config.listing_layer = !theme_config.dashboard_layer
+            || ctx.project.config.project_kind == crate::project::ProjectKind::Website;
+
+        // `theme: pandoc` (Quarto 1's Bootstrap-free page) is not
+        // implemented: quarto-sass drops the entry, so the page gets
+        // plain Bootstrap. Say so once per entry (Q-14-12, GH #1036).
+        for location in quarto_sass::ignored_pandoc_themes(&doc.ast.meta) {
+            ctx.add_diagnostic(
+                quarto_error_reporting::DiagnosticMessageBuilder::warning(
+                    "`theme: pandoc` is not supported",
+                )
+                .with_code("Q-14-12")
+                .problem(
+                    "Quarto 2 does not implement the Bootstrap-free `pandoc` theme yet; \
+                     the entry is ignored and the page uses the default Bootstrap theme.",
+                )
+                .add_hint(
+                    "Use `theme: none` to drop Bootstrap entirely, or `theme: default` \
+                     for plain Bootstrap?",
+                )
+                .with_location(location)
+                .build(),
+            );
+        }
 
         // ── Variant-aware compilation (bd-0pic6, phase A2) ─────────
         // The light variant always compiles. A `theme: {light: …,
@@ -779,11 +846,6 @@ impl PipelineStage for CompileThemeCssStage {
             false
         };
 
-        let document_dir = doc
-            .path
-            .parent()
-            .map_or_else(|| PathBuf::from("."), |p| p.to_path_buf());
-
         // Resolve every brand and attach any dark variant the brand
         // *content* calls for (bd-0pic6 phase C + the unified split,
         // bd-unified-brand-split-ep49amad): the brand file is read
@@ -799,14 +861,24 @@ impl PipelineStage for CompileThemeCssStage {
         // errors (span-less: `_brand.yml` values carry no source
         // info), `Q-14-8` for an invalid weight (with a span into
         // `_brand.yml`, bd-5fseopxy).
-        let resolved = theme_config
-            .resolve_variants(ctx.runtime.as_ref(), &ctx.project.dir)
-            .map_err(|e| {
-                PipelineError::Structured(crate::theme_diagnostic::sass_error_to_parse_error(
-                    &e,
-                    &theme_error_candidates(ctx),
-                ))
-            })?;
+        let resolved = {
+            // The resolver closure borrows `ctx` and `doc`; keep it in
+            // its own scope so the code below can use `ctx` mutably.
+            let brand_path_ctx = crate::config_paths::PathCtx::for_document(
+                Some(&doc.source_context),
+                &ctx.project.dir,
+                &ctx.document.input,
+            );
+            let resolve_brand_path =
+                crate::config_paths::brand_path_resolver(&doc.ast.meta, brand_path_ctx);
+            theme_config.resolve_variants(ctx.runtime.as_ref(), &resolve_brand_path)
+        }
+        .map_err(|e| {
+            PipelineError::Structured(crate::theme_diagnostic::sass_error_to_parse_error(
+                &e,
+                &theme_error_candidates(ctx),
+            ))
+        })?;
         let theme_config = &resolved.config;
 
         // The ThemeContexts borrow a local Arc clone of the runtime
@@ -836,7 +908,9 @@ impl PipelineStage for CompileThemeCssStage {
             ctx.add_diagnostics(warnings);
         }
 
-        let mut theme_context = ThemeContext::new(document_dir.clone(), runtime.as_ref());
+        // Marked theme entries are in pivot (project-root-relative) form
+        // (bd-okqrjh8v), so the context's base is the project root.
+        let mut theme_context = ThemeContext::new(ctx.project.dir.clone(), runtime.as_ref());
         if let Some(rb) = resolved.light_brand.as_ref() {
             theme_context = theme_context.with_brand(&rb.brand);
         }
@@ -852,7 +926,7 @@ impl PipelineStage for CompileThemeCssStage {
         .await?;
 
         if let Some(dark_cfg) = theme_config.dark_variant() {
-            let mut dark_context = ThemeContext::new(document_dir, runtime.as_ref());
+            let mut dark_context = ThemeContext::new(ctx.project.dir.clone(), runtime.as_ref());
             if let Some(rb) = resolved.dark_brand.as_ref() {
                 dark_context = dark_context.with_brand(&rb.brand);
             }
@@ -936,6 +1010,8 @@ async fn variant_css(
         && doc_vars.is_empty()
         && variant_config.title_block_layer
         && variant_config.highlight_style.is_none()
+        && !variant_config.dashboard_layer
+        && variant_config.listing_layer
     {
         // Try the runtime cache first (cross-session persistence). The
         // default bundle loads nothing through the runtime, so its
@@ -1164,7 +1240,9 @@ fn theme_error_candidates(
         candidates.push((hash(p), p.clone()));
     }
     for p in &ctx.project.config.extension_manifest_paths {
-        candidates.push((hash(p), p.clone()));
+        for (id, path) in crate::config_sources::config_file_ids(p) {
+            candidates.push((id, path.to_path_buf()));
+        }
     }
     for p in crate::project::directory_metadata_paths_for_document(
         &ctx.project,
@@ -1514,6 +1592,7 @@ mod tests {
             warnings: vec![],
             recorded_includes: Vec::new(),
             derived_listing: Default::default(),
+            authored_meta: None,
         })
     }
 
@@ -1690,7 +1769,7 @@ mod tests {
             Ok(PathBuf::from("/"))
         }
         fn temp_dir(&self, _template: &str) -> quarto_system_runtime::RuntimeResult<TempDir> {
-            Ok(TempDir::new(PathBuf::from("/tmp/test")))
+            Ok(TempDir::new(PathBuf::from("/nonexistent/q2-mock-temp-dir")))
         }
         fn exec_pipe(
             &self,
@@ -1823,6 +1902,53 @@ mod tests {
             css.contains(".container"),
             "compiled CSS should contain .container"
         );
+    }
+
+    #[tokio::test]
+    async fn default_theme_compiles_plain_bootstrap_without_warning() {
+        // GH #1036: Quarto 1's `theme: default` means plain Bootstrap.
+        let runtime: Arc<dyn quarto_system_runtime::SystemRuntime> =
+            Arc::new(quarto_system_runtime::NativeRuntime::new());
+        let mut ctx = make_stage_context(runtime);
+        let stage = CompileThemeCssStage::new();
+
+        stage
+            .run(make_doc_ast(meta_with_theme("default")), &mut ctx)
+            .await
+            .expect("`theme: default` must not fail the stage");
+
+        let css = get_css_artifact(&ctx);
+        assert_ne!(css, DEFAULT_CSS);
+        assert!(css.contains(".btn"), "plain Bootstrap expected");
+        assert!(
+            ctx.diagnostics.is_empty(),
+            "no diagnostics expected: {:?}",
+            ctx.diagnostics
+        );
+    }
+
+    #[tokio::test]
+    async fn pandoc_theme_warns_and_compiles_plain_bootstrap() {
+        // GH #1036: `theme: pandoc` is not implemented; the entry is
+        // ignored (plain Bootstrap) with one Q-14-12 warning.
+        let runtime: Arc<dyn quarto_system_runtime::SystemRuntime> =
+            Arc::new(quarto_system_runtime::NativeRuntime::new());
+        let mut ctx = make_stage_context(runtime);
+        let stage = CompileThemeCssStage::new();
+
+        stage
+            .run(make_doc_ast(meta_with_theme("pandoc")), &mut ctx)
+            .await
+            .expect("`theme: pandoc` must not fail the stage");
+
+        let css = get_css_artifact(&ctx);
+        assert!(css.contains(".btn"), "plain Bootstrap expected");
+        let codes: Vec<_> = ctx
+            .diagnostics
+            .iter()
+            .filter_map(|d| d.code.as_deref())
+            .collect();
+        assert_eq!(codes, vec!["Q-14-12"], "diagnostics: {:?}", ctx.diagnostics);
     }
 
     #[tokio::test]
@@ -2279,6 +2405,7 @@ mod tests {
             warnings: vec![],
             recorded_includes: Vec::new(),
             derived_listing: Default::default(),
+            authored_meta: None,
         })
     }
 
@@ -2778,7 +2905,7 @@ mod tests {
                 Ok(PathBuf::from("/"))
             }
             fn temp_dir(&self, _template: &str) -> quarto_system_runtime::RuntimeResult<TempDir> {
-                Ok(TempDir::new(PathBuf::from("/tmp/test")))
+                Ok(TempDir::new(PathBuf::from("/nonexistent/q2-mock-temp-dir")))
             }
             fn exec_pipe(
                 &self,
@@ -3100,6 +3227,86 @@ mod tests {
         assert!(
             layer.defaults.contains("$sidebar-border: false;"),
             "floating sidebar should emit `$sidebar-border: false;`, got defaults: {:?}",
+            layer.defaults
+        );
+    }
+
+    /// The flag written for a sidebar that takes the page background.
+    const SIDEBAR_BG_AS_PAGE: &str = "$sidebar-bg-as-page: true;";
+
+    /// `meta` with a `website.navbar` added.
+    fn with_navbar(mut meta: ConfigValue) -> ConfigValue {
+        meta.insert_path(
+            &["website", "navbar"],
+            ConfigValue::new_map(vec![], SourceInfo::for_test()),
+        );
+        meta
+    }
+
+    /// `meta` with `background:` set on its first sidebar.
+    fn with_sidebar_background(mut meta: ConfigValue, color: &str) -> ConfigValue {
+        let mut sidebars = meta
+            .get_path(&["website", "sidebar"])
+            .and_then(|s| s.as_array())
+            .map(|a| a.to_vec())
+            .unwrap();
+        sidebars[0].insert_path(
+            &["background"],
+            ConfigValue::new_string(color, SourceInfo::for_test()),
+        );
+        meta.insert_path(
+            &["website", "sidebar"],
+            ConfigValue::new_array(sidebars, SourceInfo::for_test()),
+        );
+        meta
+    }
+
+    // Quarto 1's sidebar background (`format-html-scss.ts`, the
+    // `sidebar.style === "floating" || navbar` branch), one test per case.
+    // Measured on Quarto 1.9.38: floating -> page background; docked with
+    // no navbar -> `$light`; either style with a navbar -> page background.
+
+    #[test]
+    fn doc_scss_layer_floating_sidebar_takes_the_page_background() {
+        let layer = derive_doc_scss_layer(&meta_with_website_sidebar_style("floating"));
+        assert!(
+            layer.defaults.contains(SIDEBAR_BG_AS_PAGE),
+            "got: {:?}",
+            layer.defaults
+        );
+    }
+
+    #[test]
+    fn doc_scss_layer_docked_sidebar_without_navbar_keeps_the_default_background() {
+        let layer = derive_doc_scss_layer(&meta_with_website_sidebar_style("docked"));
+        assert!(
+            !layer.defaults.contains("$sidebar-bg-as-page"),
+            "a docked sidebar with no navbar keeps the framework's `$light` panel, got: {:?}",
+            layer.defaults
+        );
+    }
+
+    #[test]
+    fn doc_scss_layer_sidebar_beside_a_navbar_takes_the_page_background() {
+        for style in ["docked", "floating"] {
+            let layer = derive_doc_scss_layer(&with_navbar(meta_with_website_sidebar_style(style)));
+            assert!(
+                layer.defaults.contains(SIDEBAR_BG_AS_PAGE),
+                "{style} sidebar beside a navbar, got: {:?}",
+                layer.defaults
+            );
+        }
+    }
+
+    #[test]
+    fn doc_scss_layer_explicit_sidebar_background_is_left_alone() {
+        let layer = derive_doc_scss_layer(&with_sidebar_background(
+            meta_with_website_sidebar_style("floating"),
+            "dark",
+        ));
+        assert!(
+            !layer.defaults.contains("$sidebar-bg-as-page"),
+            "an explicit `background:` is the author's choice, got: {:?}",
             layer.defaults
         );
     }

@@ -87,6 +87,21 @@ impl LuaShortcodeEngine {
         target_format: &str,
         runtime: Arc<dyn SystemRuntime>,
     ) -> std::result::Result<Self, LuaShortcodeError> {
+        Self::new_with(
+            target_format,
+            runtime,
+            &crate::lua_options::LuaOptions::default(),
+        )
+    }
+
+    /// [`new`](Self::new) with the host's [`LuaOptions`]: source dialects
+    /// registered, so handler scripts can `require` modules written in
+    /// them, and module roots for `require` to search (bd-76ogq4ew).
+    pub fn new_with(
+        target_format: &str,
+        runtime: Arc<dyn SystemRuntime>,
+        options: &crate::lua_options::LuaOptions,
+    ) -> std::result::Result<Self, LuaShortcodeError> {
         #[cfg(target_arch = "wasm32")]
         let lua = {
             use mlua::StdLib;
@@ -103,7 +118,13 @@ impl LuaShortcodeEngine {
             lua
         };
         #[cfg(not(target_arch = "wasm32"))]
-        let lua = Lua::new();
+        let lua = super::native_lua_state();
+
+        // os.exit raises instead of exiting the process (GH #941); a
+        // handler that calls it fails like one that calls error().
+        super::os_exit::install_os_exit(&lua).map_err(LuaShortcodeError::LuaError)?;
+        // os.setlocale never changes the process-global locale (bd-1fuxtxkd).
+        super::os_setlocale::install_os_setlocale(&lua).map_err(LuaShortcodeError::LuaError)?;
 
         let mediabag = create_shared_mediabag();
         register_pandoc_namespace(&lua, runtime.clone(), mediabag)
@@ -116,9 +137,22 @@ impl LuaShortcodeEngine {
         // modules (Q1 parity).
         super::quarto_api::register_scoped_require(&lua, runtime.clone())
             .map_err(LuaShortcodeError::LuaError)?;
+        super::quarto_api::set_module_roots(&lua, options.module_roots.clone());
+        super::quarto_api::register_quarto_paths(&lua, options.typst.as_deref())
+            .map_err(LuaShortcodeError::LuaError)?;
+        super::quarto_api::register_quarto_include(&lua, runtime.clone())
+            .map_err(LuaShortcodeError::LuaError)?;
+        for dialect in &options.dialects {
+            super::dialect::register_source_dialect(&lua, dialect.clone())
+                .map_err(LuaShortcodeError::LuaError)?;
+        }
 
         // Register quarto.doc namespace (is_format, add_html_dependency, etc.)
         super::quarto_doc::register_quarto_doc(&lua).map_err(LuaShortcodeError::LuaError)?;
+
+        // quarto.project and the host's environment for os.getenv (GH #939).
+        super::host_context::register_host_context(&lua, &options.host)
+            .map_err(LuaShortcodeError::LuaError)?;
 
         lua.globals()
             .set("FORMAT", target_format)
@@ -188,7 +222,7 @@ impl LuaShortcodeEngine {
         let chunk = self
             .lua
             .load(&script_source)
-            .set_name(script_path.to_string_lossy())
+            .set_name(format!("@{}", script_path.to_string_lossy()))
             .set_environment(env.clone());
 
         let ret: Value = chunk
@@ -287,6 +321,12 @@ impl LuaShortcodeEngine {
     /// Drain recorded handler-shadowing events.
     pub fn take_shadow_events(&mut self) -> Vec<ShadowEvent> {
         std::mem::take(&mut self.shadow_events)
+    }
+
+    /// Drain the virtual files `pandoc.read` minted in the handlers
+    /// (GH #884).
+    pub fn take_read_sources(&self) -> Vec<super::ReadSource> {
+        super::take_read_sources(&self.lua)
     }
 
     /// Extract diagnostics collected during shortcode execution.
@@ -755,6 +795,44 @@ return {
         let mut engine = LuaShortcodeEngine::new("html", runtime).unwrap();
         engine.load_script(&script).await.unwrap();
         assert!(engine.has_handler("hello"));
+    }
+
+    /// `LuaOptions::typst` reaches handlers as `quarto.paths.typst()`
+    /// (bd-gebcr1sa).
+    #[tokio::test]
+    async fn test_quarto_paths_typst_comes_from_options() {
+        let tmp = TempDir::new().unwrap();
+        let script = write_script(
+            tmp.path(),
+            "paths.lua",
+            r#"
+return {
+    typstpath = function() return quarto.paths.typst() or "none" end
+}
+"#,
+        );
+        let typst = tmp.path().join("typst");
+        let options = crate::lua_options::LuaOptions {
+            typst: Some(typst.clone()),
+            ..Default::default()
+        };
+
+        for (options, expected) in [
+            (options, typst.to_string_lossy().into_owned()),
+            (Default::default(), "none".to_string()),
+        ] {
+            let mut engine =
+                LuaShortcodeEngine::new_with("html", make_runtime(), &options).unwrap();
+            engine.load_script(&script).await.unwrap();
+            let result = engine
+                .call("typstpath", &make_empty_args(), ShortcodeCallContext::Text)
+                .await
+                .unwrap();
+            match result {
+                LuaShortcodeResult::Text(t) => assert_eq!(t, expected),
+                other => panic!("Expected Text, got {:?}", other),
+            }
+        }
     }
 
     #[tokio::test]
@@ -1454,6 +1532,39 @@ return {
                 assert_eq!(s, expected);
             }
             other => panic!("Expected Text with resolved path, got {:?}", other),
+        }
+    }
+
+    /// GH #1012: native shortcode handlers get the `debug` library, and the
+    /// script chunk is named `@<path>`, as in standard Lua.
+    #[tokio::test]
+    async fn test_shortcode_debug_getinfo_source() {
+        let tmp = TempDir::new().unwrap();
+        let script = write_script(
+            tmp.path(),
+            "dbg.lua",
+            r#"
+return {
+    dbg = function(args, kwargs, meta, raw_args, context)
+        return debug.getinfo(1, "S").source
+    end
+}
+"#,
+        );
+
+        let runtime = make_runtime();
+        let mut engine = LuaShortcodeEngine::new("html", runtime).unwrap();
+        engine.load_script(&script).await.unwrap();
+
+        let result = engine
+            .call("dbg", &make_empty_args(), ShortcodeCallContext::Inline)
+            .await
+            .unwrap();
+        match result {
+            LuaShortcodeResult::Text(s) => {
+                assert_eq!(s, format!("@{}", script.to_string_lossy()));
+            }
+            other => panic!("Expected Text with the script source, got {:?}", other),
         }
     }
 

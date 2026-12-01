@@ -1,39 +1,39 @@
 ---
 source: crates/quarto/tests/integration/lmd_snapshots.rs
+assertion_line: 293
 expression: stderr
 ---
-Warning: lmd cell could not be desugared
-   ╭─[ <dir>/errors.qmd:9:1 ]
-   │
- 9 │ return {= a =} +
-   │ ────────┬───────
-   │         ╰───────── lmd: Lua syntax error at line 2, column 17
-───╯
+Warning: [Q-26-1] Lua syntax error in an lmd cell
+    ╭─[ <dir>/errors.qmd:10:1 ]
+    │
+ 10 │ return {= a =} +
+    │ ────────┬───────
+    │         ╰───────── lmd: Lua syntax error at line 2, column 17
+────╯
 ℹ The cell is left as written and will not run.
 
 Error: [Q-2-10] Closed Quote Without Matching Open Quote
-    ╭─[ <dir>/errors.qmd:15:42 ]
+    ╭─[ <dir>/errors.qmd:16:43 ]
     │
- 15 │ return {=: This line mentions the groups' Unique IDs. :=}
-    │                                         ┬┬
-    │                                         ╰─── No opening quote was found before this mark. If you meant an apostrophe, escape it with a backslash.
-    │                                          │
-    │                                          ╰── A space is causing a quote mark to be interpreted as a quotation close.
+ 16 │ return {=: This line mentions the groups ' Unique IDs. :=}
+    │                                          ┬┬
+    │                                          ╰─── No opening quote was found before this mark. If you meant an apostrophe, escape it with a backslash.
+    │                                           │
+    │                                           ╰── A space is causing a quote mark to be interpreted as a quotation close.
 ────╯
 ℹ Inside an lmd markdown fragment; the cell is left as written and will not run.
 
-Warning: lmd cell could not be desugared
-    ╭─[ <dir>/errors.qmd:22:1 ]
+Warning: [Q-26-2] Unsupported markdown inside an lmd fragment
+    ╭─[ <dir>/errors.qmd:24:9 ]
     │
- 22 │ ╭─▶ | a | b |
-    ┆ ┆
- 24 │ ├─▶ | 1 | 2 |
-    │ │
-    │ ╰─────────────── lmd: `Table` nodes are not supported inside markdown fragments yet
+ 24 │ Version {{< meta version >}} is read with `meta.version` instead.
+    │         ──────────┬─────────
+    │                   ╰─────────── lmd: `Shortcode` nodes are not supported inside markdown fragments yet
 ────╯
+ℹ Read the value in Lua instead: `{lmd} meta.key` in place of `{{< meta key >}}`.
 ℹ The cell is left as written and will not run.
 
-Error: lmd cell failed
+Error: [Q-26-4] lmd cell failed
     ╭─[ <dir>/errors.qmd:32:1 ]
     │
  32 │ error("boom")
@@ -44,7 +44,7 @@ stack traceback:
 	<dir>/errors.qmd:32: in main chunk
 ────╯
 
-Error: lmd cell did not return blocks
+Error: [Q-26-5] lmd cell did not return blocks
     ╭─[ <dir>/errors.qmd:37:1 ]
     │
  37 │ ╭─▶ ```{lmd}
@@ -55,7 +55,7 @@ Error: lmd cell did not return blocks
 ────╯
 ℹ Return a Block, a list of Blocks, or nil. Write `{=: … :=}` for a markdown fragment that is blocks.
 
-Error: lmd cell failed
+Error: [Q-26-4] lmd cell failed
     ╭─[ <dir>/errors.qmd:41:32 ]
     │
  41 │ An inline runtime error `{lmd} nope()` and a wrong shape `{lmd} pandoc.Para({})` here.
@@ -65,16 +65,16 @@ stack traceback:
 	<dir>/errors.qmd:41: in main chunk
 ────╯
 
-Error: inline lmd cell did not produce inlines
+Error: [Q-26-6] Inline lmd cell did not produce inlines
     ╭─[ <dir>/errors.qmd:41:65 ]
     │
  41 │ An inline runtime error `{lmd} nope()` and a wrong shape `{lmd} pandoc.Para({})` here.
     │                                                                 ───────┬───────
-    │                                                                        ╰───────── an inline lmd cell must evaluate to an Inline, a list of Inlines, a string, or nil; this one evaluated to a Block
+    │                                                                        ╰───────── an inline lmd cell must evaluate to an Inline, a list of Inlines, a string, a number, a boolean, or nil; this one evaluated to a Block
 ────╯
-ℹ An inline cell's expression must be an Inline, a list of Inlines, a string, or nil. Write `{=[ … ]=}` for a markdown fragment that is inlines.
+ℹ An inline cell's expression must be an Inline, a list of Inlines, a string, a number, a boolean, or nil. Write `{=[ … ]=}` for a markdown fragment that is inlines.
 
-Error: lmd cell failed
+Error: [Q-26-4] lmd cell failed
     ╭─[ <dir>/errors.qmd:45:1 ]
     │
  45 │ > error("quoted")
@@ -85,7 +85,7 @@ stack traceback:
 	<dir>/errors.qmd:45: in main chunk
 ────╯
 
-Error: lmd cell options are not valid
+Error: [Q-26-7] Invalid lmd cell options
     ╭─[ <dir>/errors.qmd:51:12 ]
     │
  51 │ --| echo: [
@@ -93,4 +93,12 @@ Error: lmd cell options are not valid
     │            ╰─ cell options are not valid YAML: Parse error: while parsing a node, did not find expected node content
 ────╯
 
-7 errors, 2 warnings
+Error: [Q-26-7] Invalid lmd cell options
+    ╭─[ <dir>/errors.qmd:58:11 ]
+    │
+ 58 │ --| echo: yes please
+    │           ─────┬────
+    │                ╰────── `echo` must be `true` or `false`
+────╯
+
+8 errors, 2 warnings

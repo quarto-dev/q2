@@ -95,20 +95,17 @@ describe('PreviewDocument body container', () => {
         ).not.toBeNull();
     });
 
-    it('body-classes: custom-cls → document.body.className === "custom-cls quarto-light"', () => {
-        // bd-elgxx (D6 react): mirror Rust `append_color_mode_class` —
-        // the color-mode class is appended regardless of the
-        // structural class source.
+    it('body-classes: custom-cls is added to the computed classes (GH #1218)', () => {
+        // Mirrors Rust `render_with_compiled_template`: a user
+        // `body-classes` joins `fullcontent` and the color-mode class
+        // instead of replacing them, as in Q1.
         mount({ 'body-classes': ms('custom-cls') });
-        expect(document.body.className).toBe('custom-cls quarto-light');
+        expect(document.body.className).toBe('custom-cls fullcontent quarto-light');
     });
 
-    it('body-classes: "" (empty string) still gets quarto-light', () => {
-        // bd-elgxx (D6 react): even when the structural class is empty,
-        // the color-mode class survives so theme-conditional CSS keys
-        // off `body.quarto-light` (matches the Rust template helper).
+    it('body-classes: "" (empty string) adds nothing', () => {
         mount({ 'body-classes': ms('') });
-        expect(document.body.className).toBe('quarto-light');
+        expect(document.body.className).toBe('fullcontent quarto-light');
     });
 
     it('default → document.body.className === "fullcontent quarto-light"', () => {
@@ -231,7 +228,7 @@ describe('PreviewDocument body container', () => {
     it('cleanup: unmount restores the pre-mount body.className', () => {
         document.body.className = 'pre-existing';
         const { unmount } = mount({ 'body-classes': ms('mid') });
-        expect(document.body.className).toBe('mid quarto-light');
+        expect(document.body.className).toBe('mid fullcontent quarto-light');
         unmount();
         expect(document.body.className).toBe('pre-existing');
     });
@@ -241,7 +238,7 @@ describe('PreviewDocument body container', () => {
         // `quarto-light` in their body-classes shouldn't end up with two
         // copies. Mirrors `append_color_mode_class` in template.rs.
         mount({ 'body-classes': ms('custom-cls quarto-light') });
-        expect(document.body.className).toBe('custom-cls quarto-light');
+        expect(document.body.className).toBe('custom-cls quarto-light fullcontent');
     });
 
     it('body-classes containing quarto-dark suppresses the quarto-light append', () => {
@@ -250,7 +247,7 @@ describe('PreviewDocument body container', () => {
         // treats either `quarto-light` or `quarto-dark` as a signal
         // that the color mode is already set.
         mount({ 'body-classes': ms('custom-cls quarto-dark') });
-        expect(document.body.className).toBe('custom-cls quarto-dark');
+        expect(document.body.className).toBe('custom-cls quarto-dark fullcontent');
     });
 });
 
@@ -481,6 +478,8 @@ describe('PreviewDocument chrome injection (Phase F.2)', () => {
         const h2 = tocNav!.querySelector('h2#toc-title');
         expect(h2).not.toBeNull();
         expect(h2!.textContent).toBe('Contents');
+        // Named by its heading, like q2 render's toc-block (GH #1297).
+        expect(tocNav!.getAttribute('aria-labelledby')).toBe('toc-title');
         // The injected <ul> is in the dangerouslySetInnerHTML wrapper div.
         expect(tocNav!.querySelector('li[data-test="toc-li"]')).not.toBeNull();
     });
@@ -494,6 +493,8 @@ describe('PreviewDocument chrome injection (Phase F.2)', () => {
         const tocNav = container.querySelector('#quarto-margin-sidebar nav#TOC');
         expect(tocNav).not.toBeNull();
         expect(tocNav!.querySelector('h2#toc-title')).toBeNull();
+        // No heading, so no dangling aria-labelledby reference.
+        expect(tocNav!.hasAttribute('aria-labelledby')).toBe(false);
     });
 
     it('TOC: toc-title markup renders as HTML, not escaped text', () => {
@@ -671,8 +672,10 @@ describe('PreviewDocument chrome injection (Phase F.2)', () => {
         );
     });
 
-    it('user-set top-level body-classes still wins over sidebar-render', () => {
-        // Mirror Rust template.rs:419 — user override always wins.
+    it('user-set top-level body-classes adds to sidebar-render classes (GH #1218)', () => {
+        // Mirror Rust `render_with_compiled_template`: the sidebar's
+        // structural base, then the user's classes, then the computed
+        // layout classes, as in Q1.
         mount({
             'body-classes': ms('user-bcs'),
             rendered: metaMap([
@@ -684,9 +687,9 @@ describe('PreviewDocument chrome injection (Phase F.2)', () => {
                 },
             ]),
         });
-        // bd-elgxx (D6 react): color-mode class still appends after
-        // the user's body-classes win.
-        expect(document.body.className).toBe('user-bcs quarto-light');
+        expect(document.body.className).toBe(
+            'nav-sidebar floating user-bcs fullcontent quarto-light',
+        );
     });
 
     it('header-includes (favicon link) lands in document.head with cleanup marker', () => {
@@ -856,5 +859,51 @@ describe('PreviewDocument draft alert (bd-3cpv7dah)', () => {
             rendered: mm({ navigation: mm({ navbar: ms(NAVBAR) }) }),
         });
         expect(container.querySelector('#quarto-draft-alert')).toBeNull();
+    });
+});
+
+describe('PreviewDocument skip-to-content link (bd-21n09dwj)', () => {
+    // Mirrors template.rs `SKIP_LINK_PARTIAL`: the first element of the
+    // page, ahead of the draft banner and site header, targeting `<main>`.
+    // The label is the `skip-to-content` term from the resolved language
+    // table the preview AST carries at `meta.quarto.language`.
+    const NAVBAR = '<nav class="navbar"><span>site</span></nav>';
+    const withTerm = (term: string) => ({
+        quarto: mm({ language: mm({ 'skip-to-content': ms(term) }) }),
+    });
+
+    it('renders the link ahead of the draft banner and header', () => {
+        const { container } = mount({
+            ...withTerm('Skip to main content'),
+            rendered: mm({
+                'draft-alert-text': ms('Draft'),
+                navigation: mm({ navbar: ms(NAVBAR) }),
+            }),
+        });
+        const link = container.querySelector('a#quarto-skip-link');
+        expect(link).not.toBeNull();
+        expect(link!.className).toBe('visually-hidden-focusable');
+        expect(link!.getAttribute('href')).toBe('#quarto-document-content');
+        expect(link!.textContent).toBe('Skip to main content');
+        expect(container.querySelector('a, div, header')).toBe(link);
+    });
+
+    it('uses the localized term, as text', () => {
+        const { container } = mount(withTerm('Aller au <contenu> & plus'));
+        const link = container.querySelector('a#quarto-skip-link')!;
+        expect(link.textContent).toBe('Aller au <contenu> & plus');
+        expect(link.children).toHaveLength(0);
+    });
+
+    it('falls back to English without a language table', () => {
+        const { container } = mount({});
+        expect(container.querySelector('a#quarto-skip-link')!.textContent).toBe(
+            'Skip to main content',
+        );
+    });
+
+    it('is absent in minimal mode, like the minimal template', () => {
+        const { container } = mount({ minimal: mb(true), ...withTerm('Skip') });
+        expect(container.querySelector('#quarto-skip-link')).toBeNull();
     });
 });

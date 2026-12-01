@@ -28,13 +28,13 @@ Any character that qmd uses for markup can be written literally by
 putting a backslash in front of it:
 
 ``` qmd
-costs \$5 and \$10; the engines\' state; see \_quarto.yml;
+costs \$5 and \$10; `a.rs`\'s module; see \_quarto.yml;
 N \* D; pass \{ a, b \}; a \[bracketed\] note; an \<anonymous\> tag
 ```
 
 renders as
 
-> costs \$5 and \$10; the engines\' state; see \_quarto.yml;
+> costs \$5 and \$10; `a.rs`\'s module; see \_quarto.yml;
 > N \* D; pass \{ a, b \}; a \[bracketed\] note; an \<anonymous\> tag
 
 The escape is never wrong: `\A` is always a literal `A`, so a
@@ -51,17 +51,15 @@ them point at the exact character to escape.
 
 | You wrote | Pandoc | q2 | Fix |
 |---|---|---|---|
-| `` `a.rs`'s `` (an apostrophe right after a code span, `_x_` or `**x**`) | apostrophe | Q-2-7, unclosed quote | `` `a.rs`\'s `` |
-| `the engines' state` (a plural possessive) | apostrophe | Q-2-10, close quote without an open | `engines\'` |
 | `_quarto.yml and _brand.yml` (a `_` at a word boundary) | literal | Q-2-5, unclosed emphasis | `\_quarto.yml` |
 | `Q-2-*` or `epub_*` (a `*` at the end of a word) | literal | Q-2-12, unclosed emphasis | `Q-2-\*` |
 | `$5 and $10`, `$ q2 render` (a `$` that is not inline math) | literal | parse error | `\$5`, or a code span |
 | `{ a, b }` or `{python}` in prose | literal | Q-2-41 (braces are reserved for attributes) or a parse error | `\{ a, b \}`, or a code span |
 | a lone `` ` `` in prose | literal | parse error | `` \` `` |
 | `` `has a ` inside` `` (a code span containing a backtick) | error too | parse error | double the delimiter: ``` ``has a ` inside`` ``` |
-| a code block indented four spaces | code block | Q-2-35 | a fenced block |
+| a code block indented four spaces | code block | Q-2-59 | a fenced block |
 | `term` / `: definition` (a definition list) | definition list | Q-2-54 | a list or a table |
-| `[^1]: First paragraph.` followed by an indented second paragraph | multi-paragraph note | Q-2-35 (the intended code is Q-2-29) | a block footnote, below |
+| `[^1]: First paragraph.` followed by an indented second paragraph | multi-paragraph note | Q-2-59 (the intended code is Q-2-29) | a block footnote, below |
 
 A footnote with more than one paragraph is written as a fenced div whose
 label is the reference, instead of Pandoc's indented continuation:
@@ -86,10 +84,23 @@ document that was never rendered with q2 before.
 
 Word-internal underscores are fine: `snake_case_name` renders as
 written. So does a `*`, `_`, `~` or `^` with whitespace on both sides
-(`a * b * c`), a `~` before a number (`~16 files`), and a bare `@`
-that is not a citation (`` `main` @ `6bee9ebe` ``). Earlier versions
-of q2 rejected some of these; if an old document carries escapes for
-them, the escapes are harmless.
+(`a * b * c`), a `~` before a number (`~16 files`), a bare `@` that
+is not a citation (`` `main` @ `6bee9ebe` ``), and an apostrophe
+directly after a word, including a plural possessive (`the engines'
+state`, `the cats'.`). An apostrophe directly after the end of an
+inline construct is fine too: `` `a.rs`'s ``, `_book_'s`,
+`[book](url)'s`, `**books**' covers`. Earlier versions of q2 rejected
+some of these; if an old document carries escapes for them, the
+escapes are harmless.
+
+Two corners of that last rule are worth knowing. Inside a
+single-quoted span the mark after a closing delimiter ends the quote,
+so a possessive there still needs its escape: `'the _book_\'s
+premise'`. And because the mark is an apostrophe, a quotation cannot
+start directly after a closing delimiter: `_a_'b'` is `a`, an
+apostrophe, `b`, an apostrophe, as in Pandoc. In the rare case where
+you do want the quotation, put an empty HTML comment between the two:
+`_a_<!---->'b'`.
 
 ## Warnings: the render continues, but check the output
 
@@ -99,6 +110,7 @@ them, the escapes are harmless.
 | `[REVISED]`, `[x]` outside a task list (bare brackets) | literal | Q-2-49; rendered as a span | `\[REVISED\]`; a code span for `argv[1]` |
 | `<anonymous>`, `Vec<String>` (angle brackets in prose) | raw HTML | Q-2-9; passed through as raw HTML, so invisible in the page | `\<anonymous>` for a placeholder; a code span for a type |
 | `<br>`, `<details>` (HTML you want rendered) | raw HTML | Q-2-9; passed through, with a warning | `` `<br>`{=html} `` inline; a ```` ```{=html} ```` block for a tag-only line |
+| `nocite: "@*"` in the front matter (list every bibliography entry) | every entry listed | Q-1-20, because `@*` is not a valid citation; every entry is still listed | `nocite: !str "@*"` |
 
 ## Shortcodes inside code spans and blocks
 

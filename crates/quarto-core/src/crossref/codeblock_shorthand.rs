@@ -57,8 +57,8 @@
 //!   block body. Only keys q2 can actually route are consumed: `label`
 //!   and `<reftype>-cap` (the `<reftype>` set comes from the
 //!   [`RefTypeRegistry`], so user-declared categories work out of the
-//!   box), plus `fig-scap` on the unlabelled figure path and `fig-alt`
-//!   on a diagram cell.
+//!   box), plus `fig-scap` on the unlabelled diagram figure path and `fig-alt`
+//!   and `fig-align` on a diagram cell.
 //! - **Passed to the engine** — left in the body. This is everything
 //!   else (`echo`, `eval`, engine-specific options), *and* any
 //!   recognized key q2 has nowhere to put in this position. Consuming
@@ -143,7 +143,7 @@ fn try_desugar_code_block(
     let parsed = parse_cell_options(&language, &cb.text, body_source.clone());
 
     if is_diagram_language(&language) {
-        warn_wrong_marker(&cb.text, &parsed, &body_source, diagnostics);
+        warn_wrong_marker(&language, &cb.text, &parsed, &body_source, diagnostics);
     }
 
     // Keys this cell's options let us act on. Everything else stays in
@@ -165,11 +165,12 @@ fn try_desugar_code_block(
         // engine — no wrapper, and the label stays in the body.
         Some(label) => match registry.classify_cite_id(label) {
             Some(def) if parsed.has(&format!("{}-subcap", def.ref_type)) => {
-                // A multi-panel cell (R/knitr `fig-subcap` et al.): leave
-                // `label`/`<reftype>-cap` in the body untouched. The engine
-                // needs its own `label` option intact to synthesize each
-                // panel's id and per-panel caption (see knitr's
-                // `output_label_placeholder`/`figure_cap` in hooks.R); the
+                // A multi-panel cell (`fig-subcap` et al.): leave
+                // `label`/`<reftype>-cap` in the body untouched. The
+                // presenter needs the `label` option intact to synthesize each
+                // panel's id and per-panel caption, for every engine (knitr's
+                // `output_label_placeholder`/`figure_cap` in hooks.R; the
+                // generic plot-count path of OPR-7j for Julia and Jupyter); the
                 // resulting self-labelled `.cell` div — with its nested,
                 // individually labelled/captioned panel images — is the
                 // exact shape the all-Lua subfloat pipeline
@@ -196,7 +197,15 @@ fn try_desugar_code_block(
             None => Wrapper::None,
         },
         // No label: a caption still deserves a figure, just an
-        // unnumbered one (decision 1).
+        // unnumbered one (decision 1). Only a diagram cell gets the
+        // `Block::Figure` here. An executable cell goes back through the
+        // qmd writer before the engine runs, and a figure that doesn't
+        // hold a lone image can't be read back (bd-emr4), so the caption
+        // would land as a stray paragraph after the cell (GH #1409).
+        // Its `fig-cap` stays in the body instead: the presenter writes
+        // it as the plot's alt text (`figure_cap`), and the reader turns
+        // that lone captioned image into an implicit figure.
+        None if !is_diagram_language(&language) => Wrapper::None,
         None => match consume("fig-cap".to_string()) {
             Some(caption) => {
                 let short = consume("fig-scap".to_string());
@@ -208,15 +217,48 @@ fn try_desugar_code_block(
 
     // Accessibility (decision 2), independent of any wrapper: a lone
     // `fig-alt` on a diagram is reason enough to rewrite the cell.
-    let acc_descr = if is_diagram_language(&language) {
+    // How the text reaches assistive technology depends on the diagram
+    // language: see where `fig_alt` is applied below.
+    let fig_alt = if is_diagram_language(&language) {
         consume("fig-alt".to_string()).map(|v| v.value.clone())
+    } else {
+        None
+    };
+
+    // Alignment (bd-2pmjmjmj), also independent of any wrapper: on a
+    // diagram, `fig-align` becomes a `fig-align` attribute on the code
+    // block — the carrier an image uses for the same option — so
+    // `crossref_render` harvests it onto whichever figure wrapper the
+    // cell gets, and a bare diagram keeps it for the mermaid transform.
+    let fig_align = if is_diagram_language(&language) {
+        consume("fig-align".to_string()).and_then(|v| diagram_fig_align(v, diagnostics))
+    } else {
+        None
+    };
+
+    // Card title, also independent of any wrapper: Q1 reads a cell's
+    // `title` as its card title in a dashboard. It becomes a `title`
+    // attribute on the code block, which the dashboard's diagram-card step
+    // reads (`dashboard::DashboardDiagramTitleTransform`); elsewhere the
+    // diagram transforms drop it with the code block.
+    let title = if is_diagram_language(&language) {
+        consume("title".to_string()).map(|v| v.value.clone())
+    } else {
+        None
+    };
+
+    // Layout engine (bd-ijlapt70), Graphviz only: `graph-layout` becomes
+    // a `graph-layout` attribute on the code block, which the Graphviz
+    // transform and the preview component both read.
+    let graph_layout = if is_graphviz_language(&language) {
+        consume("graph-layout".to_string()).and_then(|v| graphviz_layout(v, diagnostics))
     } else {
         None
     };
 
     // A diagram cell has no engine to hand the leftovers to (decision 4).
     if is_diagram_language(&language) {
-        warn_unconsumed_options(&parsed, &consumed, diagnostics);
+        warn_unconsumed_options(&language, &parsed, &consumed, diagnostics);
     }
 
     if consumed.is_empty() {
@@ -224,15 +266,32 @@ fn try_desugar_code_block(
     }
 
     let mut text = strip_consumed_lines(&cb.text, &consumed, &parsed.syntax);
-    if let Some(description) = acc_descr {
-        text = inject_acc_descr(&text, &description);
+    let mut attr = cb.attr.clone();
+    if let Some(description) = fig_alt {
+        if is_graphviz_language(&language) {
+            // The Graphviz language has no accessibility directive, so
+            // the text travels as an attribute and the renderer sets it
+            // on the drawn SVG.
+            attr.2.insert("fig-alt".to_string(), description);
+        } else {
+            text = inject_acc_descr(&text, &description);
+        }
     }
-    let new_code_block = Block::CodeBlock(quarto_pandoc_types::block::CodeBlock {
-        attr: cb.attr.clone(),
+    if let Some(align) = fig_align {
+        attr.2.insert("fig-align".to_string(), align);
+    }
+    if let Some(engine) = graph_layout {
+        attr.2.insert("graph-layout".to_string(), engine);
+    }
+    if let Some(title) = title {
+        attr.2.insert("title".to_string(), title);
+    }
+    let new_code_block = Block::CodeBlock(Box::new(quarto_pandoc_types::block::CodeBlock {
+        attr,
         text,
         source_info: cb.source_info.clone(),
         attr_source: cb.attr_source.clone(),
-    });
+    }));
 
     Some(match wrapper {
         Wrapper::Float {
@@ -247,12 +306,12 @@ fn try_desugar_code_block(
             }
             let attr_map: hashlink::LinkedHashMap<String, String> =
                 attributes.into_iter().collect();
-            Block::Div(Div {
-                attr: (label, classes, attr_map),
+            Block::Div(Box::new(Div {
+                attr: (label, classes, attr_map).into(),
                 content,
                 source_info: cb.source_info.clone(),
                 attr_source: AttrSourceInfo::empty(),
-            })
+            }))
         }
         Wrapper::Figure { caption, short } => {
             let long = match caption_paragraph(caption, diagnostics) {
@@ -262,8 +321,8 @@ fn try_desugar_code_block(
                 })],
                 other => vec![other],
             };
-            Block::Figure(Figure {
-                attr: (String::new(), Vec::new(), hashlink::LinkedHashMap::new()),
+            Block::Figure(Box::new(Figure {
+                attr: (String::new(), Vec::new(), hashlink::LinkedHashMap::new()).into(),
                 caption: Caption {
                     short: short.map(|s| caption_inlines(s, diagnostics)),
                     long: Some(long),
@@ -272,10 +331,10 @@ fn try_desugar_code_block(
                 content: vec![new_code_block],
                 source_info: cb.source_info.clone(),
                 attr_source: AttrSourceInfo::empty(),
-            })
+            }))
         }
-        // Nothing to wrap — the cell was rewritten in place (today only
-        // by the accessibility injection).
+        // Nothing to wrap — the cell was rewritten in place (by the
+        // accessibility injection and/or the `fig-align` attribute).
         Wrapper::None => new_code_block,
     })
 }
@@ -377,10 +436,26 @@ enum Wrapper<'a> {
     None,
 }
 
-/// Languages whose cells q2 renders as a client-side diagram, and for
-/// which [`inject_acc_descr`] therefore knows how to carry `fig-alt`.
+/// Languages whose cells q2 renders as a client-side diagram: mermaid
+/// and Graphviz (`dot`). Both carry `fig-align` as a code-block
+/// attribute; `fig-alt` reaches the diagram by a language-specific
+/// route (mermaid's `accDescr:` directive, an attribute for Graphviz).
 fn is_diagram_language(language: &str) -> bool {
-    language.eq_ignore_ascii_case("mermaid")
+    language.eq_ignore_ascii_case("mermaid") || is_graphviz_language(language)
+}
+
+/// A Graphviz diagram cell (bd-ijlapt70).
+fn is_graphviz_language(language: &str) -> bool {
+    language.eq_ignore_ascii_case("dot")
+}
+
+/// The option keys a diagram cell in `language` can act on.
+fn diagram_option_keys(language: &str) -> &'static [&'static str] {
+    if is_graphviz_language(language) {
+        GRAPHVIZ_OPTION_KEYS
+    } else {
+        DIAGRAM_OPTION_KEYS
+    }
 }
 
 /// Every option key a diagram cell can act on. A key outside this set is
@@ -392,7 +467,81 @@ fn is_diagram_language(language: &str) -> bool {
 /// they warn here — correctly, today. The mermaid theming strands
 /// (bd-sehm2rha, bd-nj25kgbu) should add `theme` when they land, or
 /// authors who follow Q1 will get a warning for an option that works.
-const DIAGRAM_OPTION_KEYS: &[&str] = &["label", "fig-cap", "fig-scap", "fig-alt"];
+const DIAGRAM_OPTION_KEYS: &[&str] = &[
+    "label",
+    "fig-cap",
+    "fig-scap",
+    "fig-alt",
+    "fig-align",
+    "title",
+];
+
+/// [`DIAGRAM_OPTION_KEYS`] plus the one option only Graphviz has.
+const GRAPHVIZ_OPTION_KEYS: &[&str] = &[
+    "label",
+    "fig-cap",
+    "fig-scap",
+    "fig-alt",
+    "fig-align",
+    "title",
+    "graph-layout",
+];
+
+/// The layout engine a Graphviz cell's `graph-layout` asks for, or `None`
+/// (with a `Q-2-47` warning) when the value is not an engine in the
+/// vendored Graphviz build.
+fn graphviz_layout(
+    option: &OptionValue,
+    diagnostics: &mut Vec<DiagnosticMessage>,
+) -> Option<String> {
+    let engines = crate::transforms::GRAPHVIZ_LAYOUT_ENGINES;
+    if engines.contains(&option.value.as_str()) {
+        return Some(option.value.clone());
+    }
+    diagnostics.push(
+        DiagnosticMessageBuilder::warning("Cell option ignored on a diagram cell")
+            .with_code("Q-2-47")
+            .with_location(option.value_source.clone())
+            .problem(format!(
+                "`{}` is not a Graphviz layout engine, so `graph-layout` is ignored and the \
+                 diagram uses `dot`.",
+                option.value
+            ))
+            .add_hint(format!("Use one of: {}.", engines.join(", ")))
+            .build(),
+    );
+    None
+}
+
+/// The alignment a diagram cell's `fig-align` asks for, or `None` (with a
+/// `Q-2-57` warning) when the value is not one q2 understands.
+///
+/// `default` means `center`, the alignment a figure gets when nothing
+/// sets one. Unlike Q1 — which diverts the cell option to the `.cell`
+/// div's `layout-align`, where only panel layouts read it — q2 applies
+/// it to every diagram, captioned or not (bd-2pmjmjmj).
+fn diagram_fig_align(
+    option: &OptionValue,
+    diagnostics: &mut Vec<DiagnosticMessage>,
+) -> Option<String> {
+    match option.value.as_str() {
+        "left" | "center" | "right" => Some(option.value.clone()),
+        "default" => Some("center".to_string()),
+        other => {
+            diagnostics.push(
+                DiagnosticMessageBuilder::warning("Invalid `fig-align` value on a diagram cell")
+                    .with_code("Q-2-57")
+                    .with_location(option.value_source.clone())
+                    .problem(format!(
+                        "`{other}` is not an alignment, so the option is ignored."
+                    ))
+                    .add_hint("Use `left`, `center`, `right`, or `default`.")
+                    .build(),
+            );
+            None
+        }
+    }
+}
 
 /// Report options a diagram cell carried but nothing acted on
 /// (decision 4).
@@ -404,6 +553,7 @@ const DIAGRAM_OPTION_KEYS: &[&str] = &["label", "fig-cap", "fig-scap", "fig-alt"
 /// document. A diagram cell has no engine at all — every option is q2's
 /// to interpret, and one q2 does not interpret is a mistake.
 fn warn_unconsumed_options(
+    language: &str,
     parsed: &CellOptions,
     consumed: &std::collections::HashMap<String, &OptionValue>,
     diagnostics: &mut Vec<DiagnosticMessage>,
@@ -418,7 +568,7 @@ fn warn_unconsumed_options(
     leftover.sort_by(|a, b| a.0.cmp(b.0));
 
     for (key, option) in leftover {
-        let recognized = DIAGRAM_OPTION_KEYS.contains(&key.as_str());
+        let recognized = diagram_option_keys(language).contains(&key.as_str());
         let problem = if recognized {
             format!("`{key}` is a Quarto cell option, but it has no effect on this diagram.")
         } else {
@@ -426,8 +576,13 @@ fn warn_unconsumed_options(
         };
         let hint = if recognized {
             "Remove it, or move it to a position where it applies."
+        } else if is_graphviz_language(language) {
+            "Graphviz diagram cells accept `label`, `fig-cap`, `fig-scap`, `fig-alt`, \
+             `fig-align`, `title`, and `graph-layout`. A diagram has no execution engine, so other \
+             options have nowhere to go."
         } else {
-            "Diagram cells accept `label`, `fig-cap`, `fig-scap`, and `fig-alt`. \
+            "Diagram cells accept `label`, `fig-cap`, `fig-scap`, `fig-alt`, `fig-align`, \
+             and `title`. \
              A diagram has no execution engine, so other options have nowhere to go."
         };
         diagnostics.push(
@@ -452,6 +607,7 @@ fn warn_unconsumed_options(
 /// correctly uses `%%|` and happens to contain a `#|` further down is
 /// writing diagram content, not options.
 fn warn_wrong_marker(
+    language: &str,
     text: &str,
     parsed: &CellOptions,
     body_source: &SourceInfo,
@@ -478,8 +634,16 @@ fn warn_wrong_marker(
                 0,
                 first.len().min(body_source.length()),
             ))
-            .problem("`#|` is not a mermaid comment, so these lines are read as diagram source.")
-            .add_hint("Write mermaid cell options as `%%|` — the marker follows the cell language's own comment syntax.")
+            .problem(if is_graphviz_language(language) {
+                "`#|` is not the cell-option marker for a dot cell. Graphviz skips lines that start with `#`, so these options are dropped silently."
+            } else {
+                "`#|` is not a mermaid comment, so these lines are read as diagram source."
+            })
+            .add_hint(if is_graphviz_language(language) {
+                "Write dot cell options as `//|` — the marker follows the cell language's own comment syntax."
+            } else {
+                "Write mermaid cell options as `%%|` — the marker follows the cell language's own comment syntax."
+            })
             .build(),
     );
 }
@@ -599,14 +763,17 @@ pub(crate) fn language_of(cb: &quarto_pandoc_types::block::CodeBlock) -> String 
 /// block-span fallback. It is unreachable from the qmd parser: a fenced
 /// block with a non-empty body always contains a newline, and qmd does
 /// not produce CommonMark 4-space indented code blocks at all (the
-/// scanner raises Q-2-35 instead —
+/// scanner raises Q-2-59 instead —
 /// `tree-sitter-qmd/tree-sitter-markdown/grammar.js:1210-1220`).
 ///
 /// Falls back to the block's span when the body is not a contiguous
 /// substring of the region. That happens legitimately: a fence inside a
 /// blockquote or a list item has its continuation markers (`> `,
 /// indentation) stripped from `text` by the parser, so no contiguous
-/// range matches. Diagnostics then point at the block rather than the
+/// range matches. The same holds for a multi-line body under an
+/// *indented* fence, whose indentation the parser also strips from each
+/// line (CommonMark §4.5; pinned by
+/// `body_source_for_handles_an_indented_fence`). Diagnostics then point at the block rather than the
 /// exact key — coarser, but never *wrong*, which is the property that
 /// matters (the alternative, binding an assumed span to real content,
 /// is the failure mode `add_file_with_id` is lint-gated against).
@@ -941,12 +1108,12 @@ mod tests {
     }
 
     fn code_in(language: &str, text: &str) -> Block {
-        Block::CodeBlock(CodeBlock {
-            attr: (String::new(), vec![language.into()], LinkedHashMap::new()),
+        Block::CodeBlock(Box::new(CodeBlock {
+            attr: (String::new(), vec![language.into()], LinkedHashMap::new()).into(),
             text: text.to_string(),
             source_info: si(),
             attr_source: AttrSourceInfo::empty(),
-        })
+        }))
     }
 
     /// Tests don't need real provenance — the desugar only uses it to
@@ -1118,8 +1285,8 @@ mod tests {
     /// also carries `fig-subcap` (R/knitr's multi-panel form) must be left
     /// entirely untouched pre-engine. Wrapping it the way a single-caption
     /// cell is wrapped would strip `label`/`fig-cap` from the body before
-    /// knitr runs, so knitr's own `output_label_placeholder`/`figure_cap`
-    /// (hooks.R) could no longer synthesize per-panel ids and captions —
+    /// the engine runs, so the presenter (knitr's `output_label_placeholder`/`figure_cap`
+    /// in hooks.R, and OPR-7j's generic path for Julia and Jupyter) could no longer synthesize per-panel ids and captions —
     /// the panel images would come back unlabelled, and the all-Lua
     /// subfloat pipeline (`parsefiguredivs.lua`) would have nothing to
     /// recognize as a subfloat. Leaving the cell alone preserves the
@@ -1224,6 +1391,26 @@ mod tests {
         };
         assert_eq!(plain_text(&p.content), "Caption without a label.");
         assert!(fig.caption.short.is_none());
+    }
+
+    /// GH #1409: an executable cell with a `fig-cap` but no `label` is
+    /// left alone. Wrapping it in a `Block::Figure` pre-engine doesn't
+    /// survive the qmd round trip (bd-emr4); the caption reached the
+    /// page as a stray paragraph. With `fig-cap` left in the body, the
+    /// presenter writes it as the plot's alt text and the reader makes
+    /// the implicit figure.
+    #[test]
+    fn unlabelled_fig_cap_on_an_executable_cell_stays_in_the_body() {
+        let reg = RefTypeRegistry::builtin();
+        let text =
+            "#| echo: false\n#| fig-cap: A simple chart\n#| fig-scap: Short\nplt.plot([1, 2, 3])\n";
+        let mut blocks = vec![code(text)];
+        desugar(&mut blocks, &reg);
+
+        let Block::CodeBlock(cb) = &blocks[0] else {
+            panic!("expected the cell untouched, got {:?}", blocks[0]);
+        };
+        assert_eq!(cb.text, text, "fig-cap must stay for the engine");
     }
 
     /// `fig-scap` is the short caption, which `Caption::short` models
@@ -1457,6 +1644,273 @@ mod tests {
         );
     }
 
+    /// The code block a desugared cell ends up as, wherever the wrapper
+    /// put it.
+    fn diagram_code_block(block: &Block) -> &quarto_pandoc_types::block::CodeBlock {
+        match block {
+            Block::CodeBlock(cb) => cb,
+            Block::Div(d) => diagram_code_block(&d.content[0]),
+            Block::Figure(f) => diagram_code_block(&f.content[0]),
+            other => panic!("expected a diagram code block; got {other:?}"),
+        }
+    }
+
+    /// bd-2pmjmjmj: `fig-align` on a diagram is consumed (no Q-2-47) and
+    /// travels as a `fig-align` attribute on the code block — the same
+    /// carrier an image uses — in every wrapper position, including the
+    /// bare cell, which Q1 leaves unaligned.
+    #[test]
+    fn diagram_fig_align_becomes_a_code_block_attribute() {
+        let reg = RefTypeRegistry::builtin();
+        for (options, wrapper) in [
+            ("%%| fig-align: left\n", "bare"),
+            ("%%| fig-cap: Cap.\n%%| fig-align: left\n", "figure"),
+            (
+                "%%| label: fig-a\n%%| fig-cap: Cap.\n%%| fig-align: left\n",
+                "float",
+            ),
+        ] {
+            let mut blocks = vec![code_in(
+                "mermaid",
+                &format!("{options}flowchart LR\n  A --> B\n"),
+            )];
+            let diagnostics = desugar_collecting(&mut blocks, &reg);
+            assert!(diagnostics.is_empty(), "{wrapper}: got {diagnostics:?}");
+
+            let cb = diagram_code_block(&blocks[0]);
+            assert_eq!(
+                cb.attr.2.get("fig-align").map(String::as_str),
+                Some("left"),
+                "{wrapper}: got {:?}",
+                cb.attr
+            );
+            assert!(
+                !cb.text.contains("fig-align"),
+                "{wrapper}: a consumed option must leave the diagram source; got:\n{}",
+                cb.text
+            );
+        }
+    }
+
+    /// `title` on a diagram (Q1: the card title in a dashboard) is
+    /// consumed (no Q-2-47) and travels as a `title` attribute on the
+    /// code block, for the dashboard to read. Both diagram languages.
+    #[test]
+    fn diagram_title_becomes_a_code_block_attribute() {
+        let reg = RefTypeRegistry::builtin();
+        for (language, source) in [
+            ("mermaid", "%%| title: Flow card\nflowchart LR\n  A --> B\n"),
+            ("dot", "//| title: Flow card\ndigraph G { a -> b }\n"),
+        ] {
+            let mut blocks = vec![code_in(language, source)];
+            let diagnostics = desugar_collecting(&mut blocks, &reg);
+            assert!(diagnostics.is_empty(), "{language}: got {diagnostics:?}");
+            let cb = diagram_code_block(&blocks[0]);
+            assert_eq!(
+                cb.attr.2.get("title").map(String::as_str),
+                Some("Flow card"),
+                "{language}: got {:?}",
+                cb.attr
+            );
+            assert!(!cb.text.contains("title"), "{language}: got:\n{}", cb.text);
+        }
+    }
+
+    // ── Graphviz (`dot`) diagram cells (bd-ijlapt70) ────────────────
+
+    /// A `dot` cell is a diagram cell: its options use the `//|` marker,
+    /// and `label` + `fig-cap` build the same float a mermaid cell gets.
+    #[test]
+    fn dot_cell_label_and_caption_build_a_float() {
+        let reg = RefTypeRegistry::builtin();
+        let mut blocks = vec![code_in(
+            "dot",
+            "//| label: fig-g\n//| fig-cap: A graph.\ndigraph G { a -> b }\n",
+        )];
+        let diagnostics = desugar_collecting(&mut blocks, &reg);
+        assert!(diagnostics.is_empty(), "got {diagnostics:?}");
+
+        let Block::Div(div) = &blocks[0] else {
+            panic!("expected a float Div, got {:?}", blocks[0]);
+        };
+        assert_eq!(div.attr.0, "fig-g");
+        let cb = diagram_code_block(&blocks[0]);
+        assert_eq!(cb.text.trim(), "digraph G { a -> b }");
+    }
+
+    /// `fig-align` travels as a code-block attribute, as it does for
+    /// mermaid.
+    #[test]
+    fn dot_cell_fig_align_becomes_a_code_block_attribute() {
+        let reg = RefTypeRegistry::builtin();
+        let mut blocks = vec![code_in(
+            "dot",
+            "//| fig-align: right\ndigraph G { a -> b }\n",
+        )];
+        let diagnostics = desugar_collecting(&mut blocks, &reg);
+        assert!(diagnostics.is_empty(), "got {diagnostics:?}");
+        let cb = diagram_code_block(&blocks[0]);
+        assert_eq!(
+            cb.attr.2.get("fig-align").map(String::as_str),
+            Some("right")
+        );
+        assert!(!cb.text.contains("fig-align"), "got:\n{}", cb.text);
+    }
+
+    /// Graphviz has no `accDescr:` equivalent in its source language, so
+    /// `fig-alt` travels as a code-block attribute and the renderer sets
+    /// it on the drawn SVG. Nothing mermaid-specific may be injected.
+    #[test]
+    fn dot_cell_fig_alt_becomes_a_code_block_attribute() {
+        let reg = RefTypeRegistry::builtin();
+        let mut blocks = vec![code_in(
+            "dot",
+            "//| fig-alt: Two nodes joined by an arrow.\ndigraph G { a -> b }\n",
+        )];
+        let diagnostics = desugar_collecting(&mut blocks, &reg);
+        assert!(diagnostics.is_empty(), "got {diagnostics:?}");
+        let cb = diagram_code_block(&blocks[0]);
+        assert_eq!(
+            cb.attr.2.get("fig-alt").map(String::as_str),
+            Some("Two nodes joined by an arrow.")
+        );
+        assert!(!cb.text.contains("fig-alt"), "got:\n{}", cb.text);
+        assert!(!cb.text.contains("accDescr"), "got:\n{}", cb.text);
+    }
+
+    /// `graph-layout` selects the Graphviz layout engine.
+    #[test]
+    fn dot_cell_graph_layout_becomes_a_code_block_attribute() {
+        let reg = RefTypeRegistry::builtin();
+        let mut blocks = vec![code_in(
+            "dot",
+            "//| graph-layout: neato\ngraph G { a -- b }\n",
+        )];
+        let diagnostics = desugar_collecting(&mut blocks, &reg);
+        assert!(diagnostics.is_empty(), "got {diagnostics:?}");
+        let cb = diagram_code_block(&blocks[0]);
+        assert_eq!(
+            cb.attr.2.get("graph-layout").map(String::as_str),
+            Some("neato")
+        );
+        assert!(!cb.text.contains("graph-layout"), "got:\n{}", cb.text);
+    }
+
+    /// A `graph-layout` that is not an engine is dropped with a warning
+    /// that names the engines, not left for the browser to trip over.
+    #[test]
+    fn dot_cell_graph_layout_invalid_value_warns() {
+        let reg = RefTypeRegistry::builtin();
+        let mut blocks = vec![code_in(
+            "dot",
+            "//| graph-layout: sideways\ngraph G { a -- b }\n",
+        )];
+        let diagnostics = desugar_collecting(&mut blocks, &reg);
+        assert_eq!(diagnostics.len(), 1, "got {diagnostics:?}");
+        assert_eq!(diagnostics[0].code.as_deref(), Some("Q-2-47"));
+        let rendered = format!("{:?}", diagnostics[0]);
+        assert!(rendered.contains("sideways"), "got {rendered}");
+        assert!(rendered.contains("neato"), "got {rendered}");
+        let cb = diagram_code_block(&blocks[0]);
+        assert!(cb.attr.2.get("graph-layout").is_none());
+    }
+
+    /// `graph-layout` means nothing to mermaid, so it still warns there.
+    #[test]
+    fn graph_layout_on_a_mermaid_cell_warns() {
+        let reg = RefTypeRegistry::builtin();
+        let mut blocks = vec![code_in(
+            "mermaid",
+            "%%| graph-layout: neato\nflowchart LR\n  A --> B\n",
+        )];
+        let diagnostics = desugar_collecting(&mut blocks, &reg);
+        assert_eq!(diagnostics.len(), 1, "got {diagnostics:?}");
+        assert_eq!(diagnostics[0].code.as_deref(), Some("Q-2-47"));
+    }
+
+    /// An option a dot cell cannot act on warns, and the hint lists
+    /// `graph-layout` among the options it does accept.
+    #[test]
+    fn unknown_option_on_a_dot_cell_warns() {
+        let reg = RefTypeRegistry::builtin();
+        let mut blocks = vec![code_in("dot", "//| echo: true\ndigraph G { a -> b }\n")];
+        let diagnostics = desugar_collecting(&mut blocks, &reg);
+        assert_eq!(diagnostics.len(), 1, "got {diagnostics:?}");
+        assert_eq!(diagnostics[0].code.as_deref(), Some("Q-2-47"));
+        assert!(
+            format!("{:?}", diagnostics[0]).contains("graph-layout"),
+            "got {:?}",
+            diagnostics[0]
+        );
+    }
+
+    /// `#|` is not the dot marker. Graphviz skips lines that start with
+    /// `#`, so without this warning the options vanish with no trace.
+    #[test]
+    fn hash_marker_on_a_dot_cell_warns() {
+        let reg = RefTypeRegistry::builtin();
+        let mut blocks = vec![code_in(
+            "dot",
+            "#| fig-cap: A graph.\ndigraph G { a -> b }\n",
+        )];
+        let diagnostics = desugar_collecting(&mut blocks, &reg);
+        assert_eq!(diagnostics.len(), 1, "got {diagnostics:?}");
+        assert_eq!(diagnostics[0].code.as_deref(), Some("Q-2-48"));
+        let rendered = format!("{:?}", diagnostics[0]);
+        assert!(rendered.contains("//|"), "got {rendered}");
+        assert!(!rendered.contains("%%|"), "got {rendered}");
+    }
+
+    /// `default` is the alignment a figure gets when nothing sets one.
+    #[test]
+    fn diagram_fig_align_default_means_center() {
+        let reg = RefTypeRegistry::builtin();
+        let mut blocks = vec![code_in("mermaid", "%%| fig-align: default\nflowchart LR\n")];
+        assert!(desugar_collecting(&mut blocks, &reg).is_empty());
+        let cb = diagram_code_block(&blocks[0]);
+        assert_eq!(
+            cb.attr.2.get("fig-align").map(String::as_str),
+            Some("center")
+        );
+    }
+
+    /// Any other value warns with Q-2-57 at the value, and is dropped
+    /// rather than reaching the output.
+    #[test]
+    fn diagram_fig_align_invalid_value_warns() {
+        let reg = RefTypeRegistry::builtin();
+        let mut blocks = vec![code_in(
+            "mermaid",
+            "%%| fig-cap: Cap.\n%%| fig-align: middle\nflowchart LR\n",
+        )];
+        let diagnostics = desugar_collecting(&mut blocks, &reg);
+
+        assert_eq!(diagnostics.len(), 1, "got {diagnostics:?}");
+        let d = &diagnostics[0];
+        assert_eq!(d.code.as_deref(), Some("Q-2-57"));
+        assert!(format!("{d:?}").contains("middle"), "got {d:?}");
+        assert!(d.location.is_some(), "got {d:?}");
+
+        let cb = diagram_code_block(&blocks[0]);
+        assert!(!cb.attr.2.contains_key("fig-align"), "got {:?}", cb.attr);
+        assert!(!cb.text.contains("fig-align"), "got:\n{}", cb.text);
+    }
+
+    /// On an executable cell `fig-align` is the engine's to read: it
+    /// stays in the body, and no attribute is added.
+    #[test]
+    fn executable_cell_fig_align_is_left_for_the_engine() {
+        let reg = RefTypeRegistry::builtin();
+        let mut blocks = vec![code_in(
+            "{python}",
+            "#| label: fig-p\n#| fig-cap: A plot.\n#| fig-align: left\nplot()\n",
+        )];
+        assert!(desugar_collecting(&mut blocks, &reg).is_empty());
+        let cb = diagram_code_block(&blocks[0]);
+        assert!(cb.text.contains("#| fig-align: left"), "got:\n{}", cb.text);
+        assert!(!cb.attr.2.contains_key("fig-align"), "got {:?}", cb.attr);
+    }
+
     /// A brace-form executable cell still resolves to its language's
     /// comment syntax — `{python}` is `#`, not the unknown-language
     /// default reached by looking up the literal class `{python}`.
@@ -1579,12 +2033,12 @@ mod tests {
     fn desugar_recurses_into_div_content() {
         let reg = RefTypeRegistry::builtin();
         let inner = code("#| label: fig-inner\n#| fig-cap: inner cap\nprint(1)\n");
-        let outer = Block::Div(Div {
-            attr: (String::new(), vec!["wrapper".into()], LinkedHashMap::new()),
+        let outer = Block::Div(Box::new(Div {
+            attr: (String::new(), vec!["wrapper".into()], LinkedHashMap::new()).into(),
             content: vec![inner],
             source_info: si(),
             attr_source: AttrSourceInfo::empty(),
-        });
+        }));
         let mut blocks = vec![outer];
         desugar(&mut blocks, &reg);
         let Block::Div(wrapper) = &blocks[0] else {
@@ -1823,6 +2277,99 @@ mod tests {
             (12, 18),
             "body span must be the body between the fences, not the \
              `python` inside the `{{python}}` info string at 4..10"
+        );
+    }
+
+    /// EXR-4 Phase 0 (epic decision 36). After crossref sugaring strips a
+    /// `fig-cap` line from the middle of a cell's options, the stripped
+    /// `CodeBlock` keeps the original `source_info` but its text is no
+    /// longer a contiguous run of the file, so `body_source_for` on it
+    /// falls back to the **whole block** (fence lines included). The span
+    /// of a sugared block therefore cannot locate the author's text, which
+    /// is why the engine-execution stage must take the author text from the
+    /// unsugared source (see the EXR-4 plan, Phase 0).
+    #[test]
+    fn body_source_for_falls_back_to_whole_block_after_mid_body_strip() {
+        let text = "```{python}\n#| label: fig-plot\n#| fig-width: 7\n#| fig-cap: A caption\n#| fig-height: 5\nx = 1\n```\n";
+        let (mut ast, ast_context, _diags) = pampa::readers::qmd::read(
+            text.as_bytes(),
+            false,
+            "test.qmd",
+            &mut std::io::sink(),
+            false,
+            None,
+        )
+        .expect("fixture should parse");
+        let sources = &ast_context.source_context;
+        let Block::CodeBlock(original) = &ast.blocks[0] else {
+            panic!("expected a CodeBlock");
+        };
+        let original_body = body_source_for(original, sources);
+        let original_len = original_body.length();
+        assert!(
+            original_len < text.len(),
+            "precondition: before sugaring the body span is inside the fences"
+        );
+
+        let reg = RefTypeRegistry::builtin();
+        desugar_blocks(&mut ast.blocks, &reg, sources, &mut Vec::new());
+        let Block::Div(div) = &ast.blocks[0] else {
+            panic!("expected the float Div, got {:?}", ast.blocks[0]);
+        };
+        let Block::CodeBlock(stripped) = &div.content[0] else {
+            panic!("expected the stripped CodeBlock");
+        };
+        assert_eq!(
+            stripped.text, "#| fig-width: 7\n#| fig-height: 5\nx = 1",
+            "precondition: the fig-cap line is stripped from between two kept options"
+        );
+        let after = body_source_for(stripped, sources);
+        assert_eq!(
+            after.length(),
+            stripped.source_info.length(),
+            "stripped text is not contiguous in the file, so the span is the whole block"
+        );
+        assert!(after.length() > original_len);
+    }
+
+    /// Hull `(start, end)` byte offsets of `body_source_for` for the first
+    /// block of `text`, which must be a CodeBlock with body `expected_text`.
+    fn body_hull(text: &str, expected_text: &str) -> (usize, usize) {
+        let (ast, ast_context, _parse_diags) = pampa::readers::qmd::read(
+            text.as_bytes(),
+            false,
+            "test.qmd",
+            &mut std::io::sink(),
+            false,
+            None,
+        )
+        .expect("fixture should parse");
+        let Block::CodeBlock(cb) = &ast.blocks[0] else {
+            panic!("expected a CodeBlock, got {:?}", ast.blocks[0]);
+        };
+        assert_eq!(cb.text, expected_text, "fixture precondition");
+        let sources = &ast_context.source_context;
+        let body = body_source_for(cb, sources);
+        let start = body.map_offset(0, sources).expect("start should map");
+        let end = body
+            .map_offset(body.length(), sources)
+            .expect("end should map");
+        (start.location.offset, end.location.offset)
+    }
+
+    /// bd-fenced-code-list-indent-wsirymk4: the parser strips an indented
+    /// fence's indentation from each body line (CommonMark §4.5), so a
+    /// multi-line body is no longer a contiguous substring of the source.
+    /// A one-line body still is, and is located exactly; a multi-line one
+    /// takes the whole-block fallback — coarser, never wrong.
+    #[test]
+    fn body_source_for_handles_an_indented_fence() {
+        // `  ```{python}\n  x\n  ```\n`: body `x` sits at 16..17.
+        assert_eq!(body_hull("  ```{python}\n  x\n  ```\n", "x"), (16, 17));
+        // Multi-line body `x\ny`: no contiguous match, whole block (0..28).
+        assert_eq!(
+            body_hull("  ```{python}\n  x\n  y\n  ```\n", "x\ny"),
+            (0, 28)
         );
     }
 }

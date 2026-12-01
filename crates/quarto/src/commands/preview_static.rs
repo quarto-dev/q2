@@ -34,23 +34,32 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use quarto_core::engine::ExecutionPolicy;
 use quarto_core::format::FormatIdentifier;
+use quarto_core::format_resolution::{
+    ScopeRequest, resolve_document_format, resolve_project_format, resolve_render_scope,
+};
+use quarto_core::project::book::format_consolidates_book;
+use quarto_core::project::drafts::RenderAudience;
+use quarto_core::project::orchestrator::RenderMode;
+use quarto_core::project::project_profile::cli_selection;
+use quarto_core::{ProjectContext, metadata_flag};
 use quarto_hub::watch::{FileWatcher, WatchConfig, WatchEvent, WatchFilter};
 use quarto_preview::EnginePolicy;
 use quarto_preview::config::{
-    read_engine_policy_from_project, read_static_preview_defaults_from_project,
+    engine_policy_with_overlay, read_engine_policy_from_project,
+    read_static_preview_defaults_from_project,
 };
+use quarto_preview::render_flags::native_runtime_for;
 use quarto_preview::static_mode::{
     Action, ContentTracker, ReloadEvent, ReloadHub, StaticServerConfig, WatchContext, build_router,
-    classify, is_config_like, is_input_extension, serve,
+    classify, encode_path, is_config_like, is_input_extension, serve,
 };
-use quarto_system_runtime::NativeRuntime;
+use quarto_system_runtime::SystemRuntime;
 use tracing::{debug, info, warn};
 
 use super::preview::spawn_browser_open_when_ready;
 use super::render::{
-    RenderAbort, RenderArgs, RenderReport, RenderTarget, detect_single_input_format,
-    exit_with_abort, find_project_root_upward, present_report, render_once, resolve_format,
-    strip_ansi_escapes,
+    RenderAbort, RenderArgs, RenderReport, RenderTarget, classify_inputs, exit_with_abort,
+    find_project_root_upward, present_report, render_once, resolve_format, strip_ansi_escapes,
 };
 
 /// Concrete shape passed through from clap (`Commands::Preview` with
@@ -74,32 +83,113 @@ pub struct StaticArgs {
     pub no_navigate: bool,
     /// Explicit render format (`--to`), as `q2 render --to`.
     pub to: Option<String>,
+    /// `-M/--metadata` arguments, unparsed, as `q2 render -M`.
+    pub metadata: Vec<String>,
+    /// `--profile` values, as `q2 render --profile`.
+    pub profile: Vec<String>,
 }
 
-/// Formats a static server can usefully show. `docx`/`pptx`/`epub`/
-/// `typst` render fine but produce nothing to browse, so they are
-/// refused up front rather than after a render (plan § CLI). `None`
-/// means nothing decided the format yet (no `--to`, no front matter),
-/// which resolves to `html`.
-fn check_servable_format(to: Option<&str>) -> Result<()> {
-    let Some(to) = to else {
+impl StaticArgs {
+    /// The render flags every render of the session shares (F5b-D1): the
+    /// boot render and every re-render clone this and fill in the inputs
+    /// and the execution policy.
+    fn base_render_args(&self) -> RenderArgs {
+        RenderArgs {
+            to: self.to.clone(),
+            metadata: self.metadata.clone(),
+            profile: self.profile.clone(),
+            // A preview is an authoring view: drafts render and are
+            // linked whatever their `draft-mode` (bd-2hy80x1j).
+            audience: RenderAudience::Authoring,
+            ..RenderArgs::default()
+        }
+    }
+}
+
+/// Formats a static server can usefully show: html, revealjs and dashboard pages,
+/// and typst's PDF (in the bundled pdf.js viewer, hub-parity Plan 8).
+/// `docx`/`pptx`/`epub` render fine but produce nothing to browse, so
+/// they are refused up front, before any render (plan § CLI). A key that
+/// names no built-in format (an extension format) is not judged here.
+fn check_servable_format(key: &str) -> Result<()> {
+    let Ok(format) = resolve_format(key) else {
         return Ok(());
     };
-    let format = resolve_format(to)?;
     if matches!(
         format.identifier,
-        FormatIdentifier::Html | FormatIdentifier::Revealjs
+        FormatIdentifier::Html
+            | FormatIdentifier::Revealjs
+            | FormatIdentifier::Dashboard
+            | FormatIdentifier::Typst
     ) {
         return Ok(());
     }
     anyhow::bail!(
-        "Format '{}' is not supported with --static (only html and revealjs can be served)",
+        "Format '{}' is not supported with --static (only html, revealjs, dashboard and typst can be served)",
         format.identifier
     );
 }
 
+/// The format the render of `input` will use, decided the way `q2 render`
+/// decides it (F5b-D4): the project's format for a project root, the
+/// document's own for a standalone file, with `--to`, `-M` and `--profile`
+/// applied. `None` when the resolver cannot get that far (a profile that
+/// does not exist, a malformed `-M`): the render reports that error, which
+/// is more specific than anything the gate could say.
+fn resolved_format_key(input: &Path, base: &RenderArgs) -> Option<String> {
+    let overlay = metadata_flag::overlay_from_metadata_flags(&base.metadata).ok()?;
+    let plain = native_runtime_for(&base.profile);
+    let selection = cli_selection(&base.profile);
+    let cwd = plain.cwd().ok()?;
+    let target = classify_inputs(
+        &[input.to_string_lossy().into_owned()],
+        &cwd,
+        &plain,
+        selection,
+    )
+    .ok()?;
+    let runtime: Arc<dyn SystemRuntime> = match overlay {
+        Some(overlay) => overlay.apply(Arc::new(plain)),
+        None => Arc::new(plain),
+    };
+    let to = base.to.as_deref();
+    match target {
+        RenderTarget::FullProject { project_dir } => {
+            let project =
+                ProjectContext::discover_with_profile(&project_dir, runtime.as_ref(), selection)
+                    .ok()?;
+            let request = resolve_render_scope(&project, &RenderMode::Full, runtime.as_ref());
+            Some(resolve_project_format(&project, &request, to, runtime.as_ref()).key)
+        }
+        RenderTarget::SingleDoc(path) => {
+            let project =
+                ProjectContext::discover_with_profile(&path, runtime.as_ref(), selection).ok()?;
+            Some(
+                resolve_document_format(
+                    &project,
+                    &path,
+                    None,
+                    &ScopeRequest::chapter(),
+                    to,
+                    runtime.as_ref(),
+                )
+                .key,
+            )
+        }
+        RenderTarget::Subset { .. } => None,
+    }
+}
+
+/// The one servable-format gate (F5b-D4), run before any render on the
+/// resolved format. F8 reuses it for the live viewer.
+pub(crate) fn check_servable(input: &Path, base: &RenderArgs) -> Result<()> {
+    match resolved_format_key(input, base) {
+        Some(key) => check_servable_format(&key),
+        None => Ok(()),
+    }
+}
+
 pub fn execute(args: StaticArgs) -> Result<()> {
-    check_servable_format(args.to.as_deref())?;
     // Multi-threaded runtime: the server, the watcher, and the blocking
     // render thread all run at once.
     let runtime = tokio::runtime::Runtime::new()?;
@@ -108,7 +198,122 @@ pub fn execute(args: StaticArgs) -> Result<()> {
     // returns, outside the runtime, so kernels get the polite
     // `shutdown_request` path before the kill backstop.
     let _kernel_scope = quarto_core::engine::jupyter::kernel_scope();
-    runtime.block_on(run(args))
+    runtime.block_on(run_cli(args))
+}
+
+/// The terminal host of a session: OS signals stop it, its ready event
+/// prints the banner and opens the browser, and a boot-render abort
+/// exits the way `q2 render` does.
+async fn run_cli(args: StaticArgs) -> Result<()> {
+    // Installed before anything renders or binds, so a signal that
+    // arrives the instant a client can connect is caught rather than
+    // killing the process with the default disposition. During the boot
+    // render it ends the session (`run_session` races the two).
+    let mut shutdown = ShutdownSignal::install()?;
+    let browser = args.browser.clone();
+    let sink: EventSink = Arc::new(move |event| {
+        if let SessionEvent::Ready(ready) = event {
+            print_banner(&ready);
+            if ready.open_browser {
+                spawn_browser_open_when_ready(
+                    ready.host.clone(),
+                    ready.port,
+                    ready.url.clone(),
+                    browser.clone(),
+                );
+            }
+        }
+    });
+    let stop = async move {
+        shutdown.wait().await;
+        println!("Received Ctrl-C, shutting down the static preview");
+    };
+    match run_session(args, sink, stop).await {
+        Ok(()) => Ok(()),
+        // Fails the way `q2 render` would: structured errors print and
+        // exit 1, the rest surface through `main`.
+        Err(SessionError::BootAbort { abort, args }) => Err(exit_with_abort(abort, &args)),
+        Err(SessionError::Other(e)) => Err(e),
+    }
+}
+
+fn print_banner(ready: &SessionReady) {
+    println!();
+    println!("  q2 preview --static");
+    println!("  → {}", ready.url);
+    println!("  Serving {}", ready.output_dir.display());
+    if ready.watching {
+        println!(
+            "  Watching {} for changes (Ctrl-C to stop)",
+            ready.project_dir.display()
+        );
+    } else {
+        println!("  --no-watch: serving this render as is (Ctrl-C to stop)");
+    }
+    println!();
+}
+
+/// What a running session tells its host (the terminal, or `q2 lsp`'s
+/// preview launcher; plan `2026-11-17-q2-vscode-extension.md` D-E).
+#[derive(Debug, Clone)]
+pub(crate) enum SessionEvent {
+    /// The boot render finished and the server is listening.
+    Ready(SessionReady),
+    /// What the render loop also sends the browser over SSE.
+    Render(ReloadEvent),
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct SessionReady {
+    /// The page to open: `http://HOST:PORT/<page>`.
+    pub url: String,
+    pub host: String,
+    pub port: u16,
+    pub output_dir: PathBuf,
+    pub project_dir: PathBuf,
+    /// The project (or document) root the session serves.
+    pub input: PathBuf,
+    pub watching: bool,
+    /// Whether the flags and `_quarto.yml` ask for a browser tab. The
+    /// session never opens one itself.
+    pub open_browser: bool,
+    /// Every page of the latest successful render.
+    pub pages: PageIndex,
+}
+
+/// Where a session's events go. Called from the session's tasks, never
+/// while a lock the host might need is held.
+pub(crate) type EventSink = Arc<dyn Fn(SessionEvent) + Send + Sync>;
+
+/// Why a session ended other than by being stopped.
+#[derive(Debug)]
+pub(crate) enum SessionError {
+    /// The boot render failed outright (no outputs to serve). The CLI
+    /// host reports it with [`exit_with_abort`]; other hosts use
+    /// [`RenderAbort::user_message`].
+    BootAbort {
+        abort: RenderAbort,
+        args: RenderArgs,
+    },
+    Other(anyhow::Error),
+}
+
+impl From<anyhow::Error> for SessionError {
+    fn from(e: anyhow::Error) -> Self {
+        SessionError::Other(e)
+    }
+}
+
+impl SessionError {
+    /// A plain-text description for hosts without a terminal.
+    pub(crate) fn plain_message(&self) -> String {
+        match self {
+            SessionError::BootAbort { abort, .. } => strip_ansi_escapes(
+                &abort.user_message(&quarto_error_reporting::TextRenderOptions::plain()),
+            ),
+            SessionError::Other(e) => format!("{e:#}"),
+        }
+    }
 }
 
 /// The outcome of one render on the blocking thread.
@@ -153,15 +358,28 @@ fn policy_for(executed: &BTreeSet<PathBuf>, engine_off: bool) -> ExecutionPolicy
     }
 }
 
-/// `RenderArgs` for one pass of the loop: the whole target for a full
-/// render, the changed inputs for a subset render.
+/// The action whose arguments a re-render is built from (F5b-D2, FR16): a
+/// book that consolidates into one file (typst) re-renders whole whatever
+/// changed, since one chapter alone is not the served output. Anything else
+/// keeps the per-document re-render.
+fn rerender_action(is_consolidating_book: bool, action: Action) -> Action {
+    match action {
+        Action::Subset(_) if is_consolidating_book => Action::Full,
+        other => other,
+    }
+}
+
+/// `RenderArgs` for one pass of the loop: `base` (`--to`, `-M`,
+/// `--profile`) plus the whole target for a full render or the changed
+/// inputs for a subset render, converted by [`rerender_action`].
 fn render_args_for(
     action: &Action,
     full_input: &Path,
-    to: Option<&str>,
+    base: &RenderArgs,
+    is_consolidating_book: bool,
     execution_policy: ExecutionPolicy,
 ) -> RenderArgs {
-    let inputs = match action {
+    let inputs = match rerender_action(is_consolidating_book, action.clone()) {
         Action::Subset(paths) => paths
             .iter()
             .map(|p| p.to_string_lossy().into_owned())
@@ -170,9 +388,8 @@ fn render_args_for(
     };
     RenderArgs {
         inputs,
-        to: to.map(str::to_string),
         execution_policy,
-        ..RenderArgs::default()
+        ..base.clone()
     }
 }
 
@@ -184,6 +401,9 @@ struct LastRender {
     outputs: Vec<(PathBuf, PathBuf)>,
     /// Inputs rendered inert because the policy excluded them.
     unexecuted: BTreeSet<PathBuf>,
+    /// The project is a book whose resolved format consolidates into one
+    /// file: a re-render is whole ([`rerender_action`]).
+    consolidating_book: bool,
 }
 
 impl LastRender {
@@ -192,6 +412,9 @@ impl LastRender {
             ctx: watch_context(report),
             outputs: report.outputs(),
             unexecuted: report.unexecuted_inputs(),
+            consolidating_book: report.project_is_book
+                && resolve_format(&report.project_format_key)
+                    .is_ok_and(|f| format_consolidates_book(&f)),
         }
     }
 
@@ -207,17 +430,27 @@ impl LastRender {
 /// The URL path of `input`'s output, relative to the served root
 /// (`/posts/foo.html`), when this render produced one.
 fn output_url_for(report: &RenderReport, input: &Path) -> Option<String> {
+    output_of(report, input).and_then(|output| output_url(&report.output_dir, &output))
+}
+
+/// The output this render wrote for `input`, if any.
+fn output_of(report: &RenderReport, input: &Path) -> Option<PathBuf> {
     report
         .outputs()
         .into_iter()
         .find(|(i, _)| i == input)
-        .and_then(|(_, output)| output_rel(report, &output))
-        .map(|rel| format!("/{rel}"))
+        .map(|(_, output)| output)
+}
+
+/// The URL path of `output` under `output_dir`, percent-encoded so a `#`
+/// or `?` in a file name stays part of the path (`/posts/C%23.html`).
+fn output_url(output_dir: &Path, output: &Path) -> Option<String> {
+    output_rel(output_dir, output).map(|rel| format!("/{}", encode_path(&rel)))
 }
 
 /// `output` relative to the served root, with forward slashes.
-fn output_rel(report: &RenderReport, output: &Path) -> Option<String> {
-    let rel = output.strip_prefix(&report.output_dir).ok()?;
+fn output_rel(output_dir: &Path, output: &Path) -> Option<String> {
+    let rel = output.strip_prefix(output_dir).ok()?;
     Some(
         rel.components()
             .map(|c| c.as_os_str().to_string_lossy().into_owned())
@@ -239,7 +472,7 @@ fn watch_context(report: &RenderReport) -> WatchContext {
 /// with [`Self::install`] *before* the port opens, so a signal that
 /// arrives the instant a client can connect is caught rather than
 /// killing the process with the default disposition.
-struct ShutdownSignal {
+pub(crate) struct ShutdownSignal {
     #[cfg(unix)]
     interrupt: tokio::signal::unix::Signal,
     #[cfg(unix)]
@@ -251,7 +484,7 @@ struct ShutdownSignal {
 }
 
 impl ShutdownSignal {
-    fn install() -> Result<Self> {
+    pub(crate) fn install() -> Result<Self> {
         #[cfg(unix)]
         {
             use tokio::signal::unix::{SignalKind, signal};
@@ -270,7 +503,7 @@ impl ShutdownSignal {
         }
     }
 
-    async fn wait(&mut self) {
+    pub(crate) async fn wait(&mut self) {
         #[cfg(unix)]
         {
             tokio::select! {
@@ -288,37 +521,83 @@ impl ShutdownSignal {
     }
 }
 
-async fn run(args: StaticArgs) -> Result<()> {
+/// What a session for the canonical `path` renders and serves.
+///
+/// A file inside a project previews the *project*, opened on that page
+/// (Q1 `cmd.ts:362-390`): the whole site renders, so sidebars, listings
+/// and cross-page links are all live. A directory, or a file with no
+/// `_quarto.yml` above it, is rendered as given. `q2 lsp` keys its
+/// sessions by this, so documents of one project share a session.
+pub(crate) fn session_root(path: &Path, profile: &[String]) -> PathBuf {
+    match path.parent() {
+        Some(parent) if path.is_file() => {
+            match find_project_root_upward(parent, &native_runtime_for(profile)) {
+                Ok(Some(root)) => root,
+                _ => path.to_path_buf(),
+            }
+        }
+        _ => path.to_path_buf(),
+    }
+}
+
+/// Each input's page in the last successful render (`/posts/a.html`),
+/// shared with the host so it can hand out the URL of any page.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct PageIndex(Arc<std::sync::RwLock<Vec<(PathBuf, String)>>>);
+
+impl PageIndex {
+    /// Merge `report`'s pages in. A subset re-render reports only the
+    /// pages it wrote, so pages are replaced, never dropped.
+    fn update(&self, report: &RenderReport) {
+        let mut pages = self.0.write().unwrap_or_else(|e| e.into_inner());
+        for (input, output) in report.outputs() {
+            let Some(url) = output_url(&report.output_dir, &output) else {
+                continue;
+            };
+            match pages.iter_mut().find(|(i, _)| *i == input) {
+                Some(entry) => entry.1 = url,
+                None => pages.push((input, url)),
+            }
+        }
+    }
+
+    /// The URL path of `input`'s page (`input` canonical).
+    pub(crate) fn page_of(&self, input: &Path) -> Option<String> {
+        self.0
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .find(|(i, _)| i == input)
+            .map(|(_, url)| url.clone())
+    }
+}
+
+/// Run one static-preview session until `stop` resolves: boot render,
+/// serve, watch and re-render. Host-agnostic: it writes nothing to
+/// stdout, never exits the process and installs no signal handlers;
+/// everything a host needs arrives through `sink`.
+pub(crate) async fn run_session(
+    args: StaticArgs,
+    sink: EventSink,
+    stop: impl std::future::Future<Output = ()>,
+) -> std::result::Result<(), SessionError> {
+    let mut stop = std::pin::pin!(stop);
     let raw = args
         .path
         .clone()
         .unwrap_or_else(|| std::env::current_dir().expect("cwd"));
     let path = quarto_system_runtime::canonicalize(&raw)
         .with_context(|| format!("resolving {}", raw.display()))?;
-    let path_arg = path.to_string_lossy().into_owned();
 
-    // The front-matter format is decided before any render happens, so
-    // a typst document is refused without first producing a PDF.
-    let effective_format = args
-        .to
-        .clone()
-        .or_else(|| detect_single_input_format(std::slice::from_ref(&path_arg)));
-    check_servable_format(effective_format.as_deref())?;
+    let base_args = args.base_render_args();
+    let full_input = session_root(&path, &args.profile);
 
-    // A file inside a project previews the *project*, opened on that
-    // page (Q1 `cmd.ts:362-390`): the whole site renders, so sidebars,
-    // listings and cross-page links are all live. A directory, or a
-    // file with no `_quarto.yml` above it, is rendered as given.
-    let full_input = match path.parent() {
-        Some(parent) if path.is_file() => {
-            match find_project_root_upward(parent, &NativeRuntime::new()) {
-                Ok(Some(root)) => root,
-                _ => path.clone(),
-            }
-        }
-        _ => path.clone(),
-    };
+    // The resolved format decides whether this can be served, before any
+    // render happens, so an epub project is refused without first
+    // producing an epub.
+    check_servable(&full_input, &base_args)?;
 
+    let profile = cli_selection(&args.profile);
     // `preview.engine: off` (the hub preview's knob, shared here) turns
     // lazy execution off entirely: code cells stay inert.
     let policy_root = if full_input.is_dir() {
@@ -328,15 +607,24 @@ async fn run(args: StaticArgs) -> Result<()> {
             .parent()
             .map_or_else(|| full_input.clone(), Path::to_path_buf)
     };
-    let engine_off = matches!(
-        read_engine_policy_from_project(&policy_root, &NativeRuntime::new()),
-        EnginePolicy::Off
-    );
+    // `-M 'preview: {engine: off}'` wins over `_quarto.yml`, as in the live preview; an unknown
+    // value is refused before anything is served.
+    let project_policy =
+        read_engine_policy_from_project(&policy_root, &native_runtime_for(&args.profile), profile);
+    let overlay =
+        metadata_flag::parse_metadata_flags(&base_args.metadata).map_err(|e| anyhow::anyhow!(e))?;
+    let engine_off = engine_policy_with_overlay(project_policy, overlay.as_ref())
+        .map_err(|e| anyhow::anyhow!(e))?
+        == EnginePolicy::Off;
     // Q1's `project: preview:` keys are the defaults; CLI flags win
     // (plan Phase 4). `--no-watch` / `--no-navigate` / `--no-browser`
     // only ever turn things off, so a config `false` cannot be undone
     // from the command line — the same shape as Q1's flags.
-    let defaults = read_static_preview_defaults_from_project(&policy_root, &NativeRuntime::new());
+    let defaults = read_static_preview_defaults_from_project(
+        &policy_root,
+        &native_runtime_for(&args.profile),
+        profile,
+    );
     for key in &defaults.unsupported {
         eprintln!(
             "warning: `project.preview.{key}` in _quarto.yml is not supported by \
@@ -359,23 +647,27 @@ async fn run(args: StaticArgs) -> Result<()> {
     let boot_args = render_args_for(
         &Action::Full,
         &full_input,
-        args.to.as_deref(),
+        &base_args,
+        false,
         policy_for(&executed, engine_off),
     );
-    let report = match render_blocking(boot_args).await {
+    let outcome = tokio::select! {
+        outcome = render_blocking(boot_args.clone()) => outcome,
+        // Stopped mid-boot: the render thread finishes on its own; its
+        // output is left as is.
+        () = &mut stop => return Ok(()),
+    };
+    let report = match outcome {
         RenderOutcome::Report(report) => *report,
         RenderOutcome::Abort(abort) => {
-            // Fails the way `q2 render` would: structured errors print
-            // and exit 1, the rest surface through `main`.
-            let args_for_exit = render_args_for(
-                &Action::Full,
-                &full_input,
-                args.to.as_deref(),
-                policy_for(&executed, engine_off),
-            );
-            return Err(exit_with_abort(abort, &args_for_exit));
+            return Err(SessionError::BootAbort {
+                abort,
+                args: boot_args,
+            });
         }
-        RenderOutcome::Panicked(message) => anyhow::bail!("render panicked: {message}"),
+        RenderOutcome::Panicked(message) => {
+            return Err(anyhow::anyhow!("render panicked: {message}").into());
+        }
     };
     if report.exit_nonzero {
         // Per-page failures are not fatal: the pages that rendered are
@@ -390,7 +682,7 @@ async fn run(args: StaticArgs) -> Result<()> {
     // only reports changes made after the stream exists; likewise a
     // Ctrl-C right after connecting must find its handler installed.
     let mut watcher = if watching {
-        Some(start_watcher(&report)?)
+        Some(start_watcher(&report, &args.profile)?)
     } else {
         None
     };
@@ -409,7 +701,6 @@ async fn run(args: StaticArgs) -> Result<()> {
             .chain(report.config_sources.iter())
             .cloned(),
     );
-    let mut shutdown = ShutdownSignal::install()?;
 
     // ── Server ─────────────────────────────────────────────────────
     // Bind first, print second: the listener is ours, so there is no
@@ -418,11 +709,18 @@ async fn run(args: StaticArgs) -> Result<()> {
     let requested_port = args.port.or(defaults.port).unwrap_or(0);
     let listener = match tokio::net::TcpListener::bind((host.as_str(), requested_port)).await {
         Ok(listener) => listener,
-        Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => anyhow::bail!(
-            "port {requested_port} on {host} is already in use; pass --port 0 to let the OS \
+        Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
+            return Err(anyhow::anyhow!(
+                "port {requested_port} on {host} is already in use; pass --port 0 to let the OS \
              pick a free port, or omit --port for the default behaviour"
-        ),
-        Err(e) => return Err(e).with_context(|| format!("binding {host}:{requested_port}")),
+            )
+            .into());
+        }
+        Err(e) => {
+            return Err(anyhow::Error::from(e)
+                .context(format!("binding {host}:{requested_port}"))
+                .into());
+        }
     };
     let port = listener
         .local_addr()
@@ -432,22 +730,26 @@ async fn run(args: StaticArgs) -> Result<()> {
     // was named, else the root (which serves index.html or, failing
     // that, redirects to the first rendered page).
     let requested_page = if path.is_file() {
-        output_url_for(&report, &path).map(|url| url.trim_start_matches('/').to_string())
+        output_of(&report, &path).and_then(|output| output_rel(&report.output_dir, &output))
     } else {
         None
     };
     let first_output = report
         .outputs()
         .first()
-        .and_then(|(_, o)| output_rel(&report, o));
+        .and_then(|(_, o)| output_rel(&report.output_dir, o));
     let default_file = requested_page.clone().or(first_output);
     let hub = ReloadHub::new();
+    record_failure(&hub, &report);
+    let pages = PageIndex::default();
+    pages.update(&report);
     let (page_tx, mut page_rx) = tokio::sync::mpsc::channel::<PathBuf>(64);
     let router = build_router(
         StaticServerConfig {
             root: report.output_dir.clone(),
             default_file,
             page_requests: Some(page_tx),
+            pdfjs: quarto_preview::embedded_pdfjs_tree(),
         },
         hub.clone(),
     );
@@ -456,25 +758,35 @@ async fn run(args: StaticArgs) -> Result<()> {
         requested_page
             .as_deref()
             .filter(|p| *p != "index.html")
-            .unwrap_or("")
+            .map(encode_path)
+            .unwrap_or_default()
     );
     info!(%url, "starting q2 preview --static server");
-    println!();
-    println!("  q2 preview --static");
-    println!("  → {url}");
-    println!("  Serving {}", report.output_dir.display());
-    if watching {
-        println!(
-            "  Watching {} for changes (Ctrl-C to stop)",
-            report.project_dir.display()
-        );
-    } else {
-        println!("  --no-watch: serving this render as is (Ctrl-C to stop)");
-    }
-    println!();
-    if open_browser {
-        spawn_browser_open_when_ready(host.clone(), port, url.clone(), args.browser.clone());
-    }
+    // The render loop's browser events, for the host too. Subscribed
+    // before the first render can start; ends when the hub's last sender
+    // drops at shutdown.
+    let mut render_events = hub.subscribe();
+    let forward_sink = sink.clone();
+    let forwarder = tokio::spawn(async move {
+        loop {
+            match render_events.recv().await {
+                Ok(event) => forward_sink(SessionEvent::Render(event)),
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    });
+    sink(SessionEvent::Ready(SessionReady {
+        url: url.clone(),
+        host: host.clone(),
+        port,
+        output_dir: report.output_dir.clone(),
+        project_dir: report.project_dir.clone(),
+        input: full_input.clone(),
+        watching,
+        open_browser,
+        pages: pages.clone(),
+    }));
 
     let (stop_server_tx, stop_server_rx) = tokio::sync::oneshot::channel::<()>();
     let server = tokio::spawn(serve(router, listener, async move {
@@ -482,7 +794,6 @@ async fn run(args: StaticArgs) -> Result<()> {
     }));
 
     // ── Loop ───────────────────────────────────────────────────────
-    let to = args.to.clone();
     let mut last = LastRender::from_report(&report);
     let mut pending = Action::Ignore;
     let mut in_flight: Option<Action> = None;
@@ -504,7 +815,8 @@ async fn run(args: StaticArgs) -> Result<()> {
             &mut pending,
             &mut in_flight,
             &full_input,
-            to.as_deref(),
+            &base_args,
+            last.consolidating_book,
             policy_for(&executed, engine_off),
             &hub,
             &done_tx,
@@ -513,7 +825,7 @@ async fn run(args: StaticArgs) -> Result<()> {
 
     loop {
         tokio::select! {
-            _ = shutdown.wait() => break,
+            () = &mut stop => break,
             Some(output) = page_rx.recv() => {
                 // First view of a page the last render left inert: it
                 // joins the executed set and re-renders. Anything else
@@ -531,7 +843,8 @@ async fn run(args: StaticArgs) -> Result<()> {
                         &mut pending,
                         &mut in_flight,
                         &full_input,
-                        to.as_deref(),
+                        &base_args,
+            last.consolidating_book,
                         policy_for(&executed, engine_off),
                         &hub,
                         &done_tx,
@@ -573,7 +886,8 @@ async fn run(args: StaticArgs) -> Result<()> {
                         &mut pending,
                         &mut in_flight,
                         &full_input,
-                        to.as_deref(),
+                        &base_args,
+            last.consolidating_book,
                         policy_for(&executed, engine_off),
                         &hub,
                         &done_tx,
@@ -582,13 +896,14 @@ async fn run(args: StaticArgs) -> Result<()> {
             }
             Some((ran, outcome)) = done_rx.recv() => {
                 in_flight = None;
-                finish_render(&ran, outcome, navigate, &hub, &mut last);
+                finish_render(&ran, outcome, navigate, &hub, &pages, &mut last);
                 if pending != Action::Ignore {
                     start_render(
                         &mut pending,
                         &mut in_flight,
                         &full_input,
-                        to.as_deref(),
+                        &base_args,
+            last.consolidating_book,
                         policy_for(&executed, engine_off),
                         &hub,
                         &done_tx,
@@ -599,9 +914,9 @@ async fn run(args: StaticArgs) -> Result<()> {
     }
 
     // ── Shutdown ───────────────────────────────────────────────────
-    println!("Received Ctrl-C, shutting down the static preview");
     drop(watcher);
     hub.shutdown();
+    forwarder.abort();
     let _ = stop_server_tx.send(());
     match tokio::time::timeout(Duration::from_secs(5), server).await {
         Ok(Ok(Ok(()))) => {}
@@ -628,7 +943,7 @@ async fn watcher_recv(watcher: &mut Option<FileWatcher>) -> Option<WatchEvent> {
 /// excludes the output and generated directories). A single document
 /// outside a project watches the file plus its include / image closure,
 /// non-recursively — the same allow-list the hub preview uses.
-fn start_watcher(report: &RenderReport) -> Result<FileWatcher> {
+fn start_watcher(report: &RenderReport, profile: &[String]) -> Result<FileWatcher> {
     let mut config = WatchConfig::with_filter(WatchFilter::All);
     if let RenderTarget::SingleDoc(input) = &report.target {
         let root = report.project_dir.clone();
@@ -639,7 +954,7 @@ fn start_watcher(report: &RenderReport) -> Result<FileWatcher> {
         let deps = quarto_preview::config::resolve_single_file_deps(
             &root,
             &rel,
-            Arc::new(NativeRuntime::new()),
+            Arc::new(native_runtime_for(profile)),
         );
         config.single_file = Some(input.clone());
         config.single_file_deps = deps
@@ -658,14 +973,22 @@ fn start_render(
     pending: &mut Action,
     in_flight: &mut Option<Action>,
     full_input: &Path,
-    to: Option<&str>,
+    base: &RenderArgs,
+    is_consolidating_book: bool,
     execution_policy: ExecutionPolicy,
     hub: &ReloadHub,
     done_tx: &tokio::sync::mpsc::Sender<(Action, RenderOutcome)>,
 ) {
     let action = std::mem::replace(pending, Action::Ignore);
-    let args = render_args_for(&action, full_input, to, execution_policy);
-    match &action {
+    let args = render_args_for(
+        &action,
+        full_input,
+        base,
+        is_consolidating_book,
+        execution_policy,
+    );
+    // Logged as what will render; `in_flight` keeps the original action.
+    match &rerender_action(is_consolidating_book, action.clone()) {
         Action::Subset(paths) => {
             let names: BTreeSet<String> = paths
                 .iter()
@@ -689,6 +1012,22 @@ fn start_render(
     });
 }
 
+/// Tell the server what to show at `/` when there is nothing to serve: the
+/// diagnostics of a render that wrote no output (F5b-D3), cleared by one
+/// that did.
+fn record_failure(hub: &ReloadHub, report: &RenderReport) {
+    if !report.outputs().is_empty() {
+        hub.set_failure(None);
+        return;
+    }
+    let text = report.diagnostics_text(quarto_util::output_style::StreamStyle::PLAIN);
+    hub.set_failure(Some(if text.trim().is_empty() {
+        "The render produced no output.".to_string()
+    } else {
+        text
+    }));
+}
+
 /// Broadcast a finished render's result and refresh the loop's
 /// snapshot of the last render.
 fn finish_render(
@@ -696,6 +1035,7 @@ fn finish_render(
     outcome: RenderOutcome,
     navigate: bool,
     hub: &ReloadHub,
+    pages: &PageIndex,
     last: &mut LastRender,
 ) {
     match outcome {
@@ -706,7 +1046,7 @@ fn finish_render(
                 ok,
                 errors: counts.errors,
                 warnings: counts.warnings,
-                text: report.diagnostics_text(false),
+                text: report.diagnostics_text(quarto_util::output_style::StreamStyle::PLAIN),
             });
             if ok {
                 let target = match ran {
@@ -718,20 +1058,32 @@ fn finish_render(
                 };
                 hub.send(ReloadEvent::Reload { target });
             }
+            record_failure(hub, &report);
+            pages.update(&report);
             *last = LastRender::from_report(&report);
         }
         RenderOutcome::Abort(abort) => {
-            let message = abort.user_message();
-            eprintln!("{message}");
+            eprintln!(
+                "{}",
+                abort.user_message(&crate::commands::terminal_style::stderr_text_options())
+            );
+            // The browser gets the plain form. Still sanitized: an
+            // `Other` abort can quote external tool output (a pandoc or
+            // engine error) that carries its own escapes.
+            let message = strip_ansi_escapes(
+                &abort.user_message(&quarto_error_reporting::TextRenderOptions::plain()),
+            );
+            hub.set_failure(Some(message.clone()));
             hub.send(ReloadEvent::RenderStop {
                 ok: false,
                 errors: 1,
                 warnings: 0,
-                text: strip_ansi_escapes(&message),
+                text: message,
             });
         }
         RenderOutcome::Panicked(message) => {
             eprintln!("Error: the render panicked: {message}");
+            hub.set_failure(Some(format!("The render panicked: {message}")));
             hub.send(ReloadEvent::RenderStop {
                 ok: false,
                 errors: 1,
@@ -746,17 +1098,157 @@ fn finish_render(
 mod tests {
     use super::*;
 
+    fn write(dir: &Path, rel: &str, body: &str) {
+        let path = dir.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, body).unwrap();
+    }
+
+    /// A project root (canonical) with the given `_quarto.yml`.
+    fn project(yml: &str) -> (tempfile::TempDir, PathBuf) {
+        let temp = tempfile::TempDir::new().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        write(&root, "_quarto.yml", yml);
+        write(&root, "index.qmd", "# Home\n");
+        (temp, root)
+    }
+
+    fn base(to: Option<&str>, metadata: &[&str], profile: &[&str]) -> RenderArgs {
+        RenderArgs {
+            to: to.map(str::to_string),
+            metadata: metadata.iter().map(|s| s.to_string()).collect(),
+            profile: profile.iter().map(|s| s.to_string()).collect(),
+            ..RenderArgs::default()
+        }
+    }
+
+    fn http_get(port: u16, path: &str) -> String {
+        use std::io::{Read, Write};
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        write!(stream, "GET {path} HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n").unwrap();
+        let mut out = String::new();
+        stream.read_to_string(&mut out).unwrap();
+        out
+    }
+
+    /// The session API without a terminal (bd-y723xoye): events reach the
+    /// sink, the server serves, an edit re-renders, and `stop` ends it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_session_reports_ready_and_render_events_and_stops() {
+        let (_temp, root) = project("project:\n  type: default\n");
+        let events: Arc<std::sync::Mutex<Vec<SessionEvent>>> = Arc::default();
+        let seen = events.clone();
+        let sink: EventSink = Arc::new(move |e| seen.lock().unwrap().push(e));
+        let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+        let args = StaticArgs {
+            path: Some(root.join("index.qmd")),
+            port: Some(0),
+            host: None,
+            no_browser: true,
+            browser: None,
+            no_watch: false,
+            no_navigate: false,
+            to: None,
+            metadata: Vec::new(),
+            profile: Vec::new(),
+        };
+        let session = tokio::spawn(run_session(args, sink, async move {
+            let _ = stop_rx.await;
+        }));
+
+        let wait_for = |pred: &dyn Fn(&SessionEvent) -> bool| {
+            let deadline = std::time::Instant::now() + Duration::from_secs(60);
+            loop {
+                if let Some(e) = events.lock().unwrap().iter().find(|e| pred(e)) {
+                    return e.clone();
+                }
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "timed out waiting for an event"
+                );
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        };
+        let SessionEvent::Ready(ready) = wait_for(&|e| matches!(e, SessionEvent::Ready(_))) else {
+            unreachable!()
+        };
+        assert_eq!(ready.input, root);
+        assert!(ready.watching);
+        assert!(!ready.open_browser);
+        let port = ready.port;
+        let page = tokio::task::spawn_blocking(move || http_get(port, "/index.html"))
+            .await
+            .unwrap();
+        assert!(page.contains("Home"), "{page}");
+
+        write(&root, "index.qmd", "# Home again\n");
+        wait_for(&|e| matches!(e, SessionEvent::Render(ReloadEvent::Reload { .. })));
+
+        stop_tx.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(30), session)
+            .await
+            .expect("the session stops")
+            .unwrap()
+            .expect("a clean stop");
+    }
+
+    #[tokio::test]
+    async fn an_unservable_format_is_a_session_error_with_a_plain_message() {
+        let (_temp, root) = project("project:\n  type: default\nformat: epub\n");
+        let sink: EventSink = Arc::new(|_| {});
+        let args = StaticArgs {
+            path: Some(root),
+            port: Some(0),
+            host: None,
+            no_browser: true,
+            browser: None,
+            no_watch: true,
+            no_navigate: false,
+            to: None,
+            metadata: Vec::new(),
+            profile: Vec::new(),
+        };
+        let err = run_session(args, sink, std::future::pending())
+            .await
+            .expect_err("epub cannot be previewed");
+        assert!(
+            err.plain_message().contains("epub"),
+            "{}",
+            err.plain_message()
+        );
+    }
+
+    #[test]
+    fn output_urls_are_percent_encoded() {
+        let dir = Path::new("/site");
+        assert_eq!(
+            output_url(dir, &dir.join("posts").join("C#-notes?.html")).as_deref(),
+            Some("/posts/C%23-notes%3F.html")
+        );
+        assert_eq!(
+            output_url(dir, &dir.join("my page.html")).as_deref(),
+            Some("/my%20page.html")
+        );
+        assert_eq!(output_url(dir, Path::new("/elsewhere/a.html")), None);
+    }
+
     #[test]
     fn servable_formats_pass_the_gate() {
-        assert!(check_servable_format(None).is_ok());
-        assert!(check_servable_format(Some("html")).is_ok());
-        assert!(check_servable_format(Some("revealjs")).is_ok());
+        for key in [
+            "html",
+            "revealjs",
+            "dashboard",
+            "typst",
+            "my-extension-format",
+        ] {
+            assert!(check_servable_format(key).is_ok(), "{key}");
+        }
     }
 
     #[test]
     fn unservable_formats_are_refused_by_name() {
-        for to in ["typst", "docx", "pptx", "epub"] {
-            let err = check_servable_format(Some(to))
+        for to in ["docx", "pptx", "epub"] {
+            let err = check_servable_format(to)
                 .expect_err("format should be refused")
                 .to_string();
             assert!(
@@ -771,18 +1263,208 @@ mod tests {
     }
 
     #[test]
+    fn the_gate_judges_the_project_format() {
+        for fmt in ["epub", "docx", "pptx"] {
+            let (_t, root) = project(&format!("project:\n  type: book\nformat: {fmt}\n"));
+            assert_eq!(
+                resolved_format_key(&root, &base(None, &[], &[])).as_deref(),
+                Some(fmt)
+            );
+            assert!(
+                check_servable(&root, &base(None, &[], &[])).is_err(),
+                "{fmt}"
+            );
+        }
+        for fmt in ["html", "typst", "revealjs"] {
+            let (_t, root) = project(&format!("project:\n  type: book\nformat: {fmt}\n"));
+            assert!(
+                check_servable(&root, &base(None, &[], &[])).is_ok(),
+                "{fmt}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_gate_judges_a_file_inside_the_project_by_the_project_root() {
+        let (_t, root) = project("project:\n  type: book\nformat: epub\n");
+        // `run` maps a file inside a project to the project root first.
+        assert!(check_servable(&root, &base(None, &[], &[])).is_err());
+    }
+
+    #[test]
+    fn to_and_scalar_metadata_format_reach_the_gate() {
+        let (_t, root) = project("project:\n  type: book\nformat: html\n");
+        assert!(check_servable(&root, &base(Some("epub"), &[], &[])).is_err());
+        assert!(check_servable(&root, &base(None, &["format:epub"], &[])).is_err());
+        // `--to` beats a scalar `-M format:` (FR2).
+        assert!(check_servable(&root, &base(Some("html"), &["format:epub"], &[])).is_ok());
+        assert_eq!(
+            resolved_format_key(&root, &base(None, &["format:typst"], &[])).as_deref(),
+            Some("typst")
+        );
+    }
+
+    #[test]
+    fn pseudo_format_to_still_passes_the_gate() {
+        let (_t, root) = project("project:\n  type: website\n");
+        assert!(check_servable(&root, &base(Some("q2-preview"), &[], &[])).is_ok());
+    }
+
+    #[test]
+    fn a_standalone_document_is_judged_by_its_own_format() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let dir = temp.path().canonicalize().unwrap();
+        write(&dir, "a.qmd", "---\nformat: docx\n---\n\nhi\n");
+        write(&dir, "b.qmd", "---\nformat: html\n---\n\nhi\n");
+        assert!(check_servable(&dir.join("a.qmd"), &base(None, &[], &[])).is_err());
+        assert!(check_servable(&dir.join("b.qmd"), &base(None, &[], &[])).is_ok());
+        // `-M format:typst` selects typst over the document's own (FR2).
+        assert_eq!(
+            resolved_format_key(&dir.join("b.qmd"), &base(None, &["format:typst"], &[])).as_deref(),
+            Some("typst")
+        );
+    }
+
+    #[test]
+    fn a_profile_can_supply_the_project_format() {
+        let (_t, root) = project("project:\n  type: book\nformat: html\n");
+        write(&root, "_quarto-epub.yml", "format: epub\n");
+        assert!(check_servable(&root, &base(None, &[], &[])).is_ok());
+        assert!(check_servable(&root, &base(None, &[], &["epub"])).is_err());
+    }
+
+    #[test]
+    fn a_resolver_error_is_left_to_the_render() {
+        let (_t, root) = project("project:\n  type: book\nformat: html\n");
+        // A malformed `-M`, and a profile that does not exist: the gate
+        // passes and the render reports the specific error.
+        assert_eq!(
+            resolved_format_key(&root, &base(None, &["nocolon"], &[])),
+            None
+        );
+        assert!(check_servable(&root, &base(None, &["nocolon"], &[])).is_ok());
+        assert!(check_servable(&root, &base(None, &[], &["no-such-profile"])).is_ok());
+    }
+
+    #[test]
+    fn rerender_action_table() {
+        let one = Action::Subset(BTreeSet::from([PathBuf::from("/p/a.qmd")]));
+        // A consolidating book re-renders whole.
+        assert_eq!(rerender_action(true, one.clone()), Action::Full);
+        assert_eq!(rerender_action(true, Action::Full), Action::Full);
+        assert_eq!(rerender_action(true, Action::Ignore), Action::Ignore);
+        // html books and typst websites keep the per-document re-render.
+        assert_eq!(rerender_action(false, one.clone()), one);
+        assert_eq!(rerender_action(false, Action::Full), Action::Full);
+        assert_eq!(rerender_action(false, Action::Ignore), Action::Ignore);
+    }
+
+    /// `q2 preview --static` is an authoring view, and every re-render
+    /// (built from the base args) stays one (bd-2hy80x1j).
+    #[test]
+    fn static_preview_renders_are_authoring_views() {
+        let args = StaticArgs {
+            path: None,
+            port: None,
+            host: None,
+            no_browser: true,
+            browser: None,
+            no_watch: true,
+            no_navigate: false,
+            to: None,
+            metadata: Vec::new(),
+            profile: Vec::new(),
+        };
+        let base = args.base_render_args();
+        assert_eq!(base.audience, RenderAudience::Authoring);
+        let rerender = render_args_for(
+            &Action::Full,
+            Path::new("/p"),
+            &base,
+            false,
+            ExecutionPolicy::All,
+        );
+        assert_eq!(rerender.audience, RenderAudience::Authoring);
+        assert_eq!(RenderArgs::default().audience, RenderAudience::Reading);
+    }
+
+    #[test]
     fn subset_actions_render_the_changed_inputs_and_full_renders_the_target() {
         let a = PathBuf::from("/p/a.qmd");
         let b = PathBuf::from("/p/b.qmd");
         let subset = Action::Subset([a.clone(), b.clone()].into_iter().collect());
-        let args = render_args_for(&subset, Path::new("/p"), Some("html"), ExecutionPolicy::All);
+        let html = base(Some("html"), &[], &[]);
+        let args = render_args_for(&subset, Path::new("/p"), &html, false, ExecutionPolicy::All);
         assert_eq!(args.inputs, vec!["/p/a.qmd", "/p/b.qmd"]);
         assert_eq!(args.to.as_deref(), Some("html"));
         assert_eq!(args.execution_policy, ExecutionPolicy::All);
-        let args = render_args_for(&Action::Full, Path::new("/p"), None, ExecutionPolicy::None);
+        let args = render_args_for(
+            &Action::Full,
+            Path::new("/p"),
+            &base(None, &[], &[]),
+            false,
+            ExecutionPolicy::None,
+        );
         assert_eq!(args.inputs, vec!["/p"]);
         assert_eq!(args.to, None);
         assert_eq!(args.execution_policy, ExecutionPolicy::None);
+    }
+
+    #[test]
+    fn a_consolidating_book_re_renders_the_project_for_a_subset() {
+        let subset = Action::Subset(BTreeSet::from([PathBuf::from("/p/a.qmd")]));
+        let args = render_args_for(
+            &subset,
+            Path::new("/p"),
+            &base(None, &[], &[]),
+            true,
+            ExecutionPolicy::All,
+        );
+        assert_eq!(args.inputs, vec!["/p"]);
+    }
+
+    #[test]
+    fn render_flags_reach_every_render() {
+        let flags = base(Some("typst"), &["toc:true", "format:typst"], &["a", "b"]);
+        let subset = Action::Subset(BTreeSet::from([PathBuf::from("/p/a.qmd")]));
+        for action in [Action::Full, subset] {
+            let args = render_args_for(
+                &action,
+                Path::new("/p"),
+                &flags,
+                false,
+                ExecutionPolicy::All,
+            );
+            assert_eq!(args.to.as_deref(), Some("typst"));
+            assert_eq!(args.metadata, vec!["toc:true", "format:typst"]);
+            assert_eq!(args.profile, vec!["a", "b"]);
+        }
+    }
+
+    #[tokio::test]
+    async fn the_action_recorded_as_in_flight_stays_the_subset() {
+        let one = PathBuf::from("/definitely/not/here/a.qmd");
+        let mut pending = Action::Subset(BTreeSet::from([one]));
+        let expected = pending.clone();
+        let mut in_flight = None;
+        let hub = ReloadHub::new();
+        let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+        start_render(
+            &mut pending,
+            &mut in_flight,
+            Path::new("/definitely/not/here"),
+            &base(None, &[], &[]),
+            true,
+            ExecutionPolicy::None,
+            &hub,
+            &tx,
+        );
+        assert_eq!(pending, Action::Ignore);
+        assert_eq!(in_flight, Some(expected.clone()));
+        // The render itself was the whole project (it aborts: no such path),
+        // but `finish_render` is handed the original subset.
+        let (ran, _outcome) = rx.recv().await.expect("render finished");
+        assert_eq!(ran, expected);
     }
 
     #[test]

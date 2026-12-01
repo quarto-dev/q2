@@ -8,6 +8,9 @@ default-members = ["crates/*", "crates/experiments/reconcile-viewer"]
 # - WASM crates: build with wasm-pack or --target wasm32-unknown-unknown
 # - pampa/fuzz: requires nightly Rust + libfuzzer-sys (Linux/macOS only), run via `cargo fuzz`
 # crates/experiments is a container directory, not a crate, so we exclude it from crates/* matching.
+# Every excluded *crate* must also declare an empty `[workspace]` of its own:
+# otherwise, from a git worktree under .worktrees/, cargo skips this
+# (excluding) root and walks up into the main checkout's workspace (bd-cvk7jb11).
 exclude = [
     "crates/wasm-quarto-hub-client",
     "crates/wasm-qmd-parser",
@@ -23,7 +26,7 @@ exclude = [
 resolver = "2"
 
 [workspace.package]
-version = "0.32.0"
+version = "0.48.0"
 authors = ["Posit Software, PBC"]
 homepage = "https://github.com/posit-dev/quarto-markdown-syntax"
 keywords = ["parser"]
@@ -35,7 +38,7 @@ edition = "2024"
 [workspace.dependencies]
 anyhow = "1.0.101"
 quick-xml = "0.39"
-zip = { version = "6", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+zip = { version = "9.0.4", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 ariadne = "0.6"
 clap = { version = "4.5", features = ["derive", "cargo", "env"] }
 # Interactive terminal prompts for `q2 create` (bd-hh1erpfx). Chosen
@@ -51,6 +54,12 @@ schemars = "1.2.1"
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
 serde_path_to_error = "0.1.20"
+# Extension versions for `q2 add` (Install/Update/Revert, Q1 parity).
+semver = "1.0.28"
+# npm-style version ranges (`quarto-required: "^2"`), the syntax Quarto 1
+# uses for `quarto-required`; `semver` above has Cargo semantics
+# (bd-gw8fmaz3).
+nodejs-semver = "5"
 smallvec = { version = "1.13", features = ["serde"] }
 serde_yaml = "0.9"
 thiserror = "2.0"
@@ -133,6 +142,9 @@ path = "./crates/quarto-util"
 [workspace.dependencies.spa-manifest]
 path = "./crates/spa-manifest"
 
+[workspace.dependencies.quarto-build-support]
+path = "./crates/quarto-build-support"
+
 [workspace.dependencies.quarto-wasm-embed]
 path = "./crates/quarto-wasm-embed"
 
@@ -140,13 +152,13 @@ path = "./crates/quarto-wasm-embed"
 version = "0.5.0"
 
 [workspace.dependencies.quarto-error-reporting]
-version = "0.4.0"
+version = "0.4.1"
 
 [workspace.dependencies.quarto-error-catalog]
 path = "./crates/quarto-error-catalog"
 
 [workspace.dependencies.quarto-source-map]
-version = "0.3.0"
+version = "0.3.1"
 
 [workspace.dependencies.quarto-xml]
 path = "./crates/quarto-xml"
@@ -172,8 +184,14 @@ path = "./crates/quarto-config"
 [workspace.dependencies.quarto-system-runtime]
 path = "./crates/quarto-system-runtime"
 
+[workspace.dependencies.quarto-project-files]
+path = "./crates/quarto-project-files"
+
 [workspace.dependencies.quarto-project-create]
 path = "./crates/quarto-project-create"
+
+[workspace.dependencies.quarto-lsp-project]
+path = "./crates/quarto-lsp-project"
 
 [workspace.dependencies.quarto-lsp-core]
 path = "./crates/quarto-lsp-core"

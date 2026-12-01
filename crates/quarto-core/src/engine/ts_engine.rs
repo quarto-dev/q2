@@ -3,7 +3,7 @@
  * Copyright (c) 2026 Posit, PBC
  *
  * TsEngine — the Rust struct implementing `ExecutionEngine` by delegating to
- * a shared Deno subprocess via `TsEngineHost`.
+ * a shared Node subprocess via `TsEngineHost`.
  *
  * Gate: `#[cfg(not(target_arch = "wasm32"))]` — same as knitr/jupyter.
  * The host (`TsEngineHost`) and transport are already native-only; TsEngine
@@ -39,7 +39,7 @@ use crate::engine::LanguageClaim;
 use crate::engine::context::{ExecuteResult, ExecutionContext};
 use crate::engine::error::ExecutionError;
 use crate::engine::traits::ExecutionEngine;
-use crate::engine::ts_process::{TsEngineHost, is_available as deno_is_available};
+use crate::engine::ts_process::{TsEngineHost, is_available as node_is_available};
 use crate::engine::ts_protocol::{
     EngineProjectContext, FromEngine, LaunchEngineResult, LoadEngineResult, ToEngine,
     TsExecuteOptions, TsExecuteResult, TsFormatIdentifier, TsFormatInfo, TsHtmlDependency,
@@ -77,7 +77,7 @@ impl From<Option<TsLanguageClaim>> for LanguageClaim {
 // TsEngine struct
 // ============================================================================
 
-/// A Quarto execution engine backed by a Deno subprocess via `TsEngineHost`.
+/// A Quarto execution engine backed by a Node subprocess via `TsEngineHost`.
 ///
 /// # Lifecycle
 ///
@@ -191,7 +191,7 @@ pub struct TsEngine {
     ///    failing subprocess load per probe, not one per render.
     ///
     /// Deliberately **sticky for the life of the engine**. A probe can fail
-    /// two ways, and both are deterministic within a render: the shared deno
+    /// two ways, and both are deterministic within a render: the shared node
     /// host could not start, or the host started fine and the engine's module
     /// threw on import. Neither gets better by asking again, so retrying only
     /// multiplies the cost of a broken extension.
@@ -205,6 +205,9 @@ pub struct TsEngine {
     /// the claim verbs only.
     load_failed: OnceLock<()>,
 
+    /// The manifest's `kernel-equivalence:` declaration (RFU-2); `None` = undeclared.
+    kernel_equivalence: Mutex<Option<crate::extension::types::KernelEquivalence>>,
+
     // ── Registry sinks (leaf-Arc sharing; no cycle back to EngineRegistry) ───
     extension_id: ExtensionId,
     aliases: Arc<Mutex<HashMap<String, ExtensionId>>>,
@@ -212,6 +215,15 @@ pub struct TsEngine {
 }
 
 impl TsEngine {
+    /// Record the manifest's `kernel-equivalence:` declaration. Called once at construction,
+    /// like [`Self::set_extension_yml_path`].
+    pub fn set_kernel_equivalence(
+        &self,
+        declaration: Option<crate::extension::types::KernelEquivalence>,
+    ) {
+        *self.kernel_equivalence.lock().unwrap() = declaration;
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         name: impl Into<String>,
@@ -244,6 +256,7 @@ impl TsEngine {
             static_file_answers: Mutex::new(Vec::new()),
             conversion_cache: Mutex::new(HashMap::new()),
             load_failed: OnceLock::new(),
+            kernel_equivalence: Mutex::new(None),
             extension_id,
             aliases,
             diagnostics,
@@ -294,7 +307,7 @@ impl TsEngine {
 
     /// The name the *harness* addresses this engine by on the wire.
     ///
-    /// The Deno harness keys every loaded engine by its runtime `discovery.name`
+    /// The Node harness keys every loaded engine by its runtime `discovery.name`
     /// (returned in `LoadEngineResult`). For a statically-declared engine that
     /// equals `self.name` (validated in [`Self::ensure_loaded`]); but for an
     /// **unnamed** engine `self.name` is the extension-id registry key
@@ -314,9 +327,9 @@ impl TsEngine {
 
     fn ensure_loaded(&self, c: &Cancellation) -> Result<&LoadEngineResult, ExecutionError> {
         // Q9 (julia epic Step 4, Phase 3): the julia-engine's `julia`
-        // subprocess is spawned deep inside the shared Deno host (by the
+        // subprocess is spawned deep inside the shared Node host (by the
         // bundled `julia-engine.js`), where a missing binary would otherwise
-        // surface as a raw, unhelpful Deno spawn exception. Check here
+        // surface as a raw, unhelpful Node spawn exception. Check here
         // instead — the earliest point that knows both "this is the julia
         // engine" (`self.name`) and can return a coded `ExecutionError`
         // before any subprocess is spawned. Gated on the engine name (not a
@@ -525,7 +538,7 @@ impl TsEngine {
             identifier,
             // P1.1b: merged document metadata, lowered by
             // `EngineExecutionStage` via `document_metadata_to_ts_map` and
-            // threaded through `ExecutionContext.metadata`. The Deno host's
+            // threaded through `ExecutionContext.metadata`. The Node host's
             // `metadataAsFormat` partitions this flat map into the six-bin
             // `Format` the engine's `execute(opts)` receives.
             metadata: ctx.metadata.clone(),
@@ -558,11 +571,25 @@ impl TsEngine {
             lib_dir,
             quiet: ctx.quiet,
             handled_languages: ctx.handled_languages.clone(),
+            owned_languages: ctx.owned_languages.clone(),
             params: None,
             source_map,
             // v1/Julia always resolves dependencies inline; deferred consumer
             // (render orchestrator) is RTQ FC-2 and not yet wired.
             dependencies: true,
+            // EXR-7: the stage's one shared unit list, relocated into `input`
+            // (`None` when the context carries no units).
+            units: crate::engine::ts_record::wire_units(input, ctx),
+            // Set by `execute` when core offers to present (`offers_presentation`).
+            presented_by: None,
+            // bd-x3h4zjhl: `project_env` is already filtered, with `QUARTO_PROFILE`
+            // applied (`EngineExecutionStage`); `execute_env` wins on a shared key.
+            execute_env: ctx
+                .project_env
+                .iter()
+                .chain(ctx.execute_env.iter())
+                .cloned()
+                .collect(),
         }
     }
 
@@ -575,8 +602,20 @@ impl TsEngine {
             // behavior (bd-add-html-dependency-version-5tnub5ds). Adding a
             // wire field would be a protocol change, out of scope here.
             version: None,
-            stylesheets: dep.stylesheets.into_iter().map(PathBuf::from).collect(),
-            scripts: dep.scripts.into_iter().map(PathBuf::from).collect(),
+            stylesheets: dep
+                .stylesheets
+                .into_iter()
+                .map(|p| PathBuf::from(p).into())
+                .collect(),
+            scripts: dep
+                .scripts
+                .into_iter()
+                .map(|p| PathBuf::from(p).into())
+                .collect(),
+            // Neither carried by the wire type: engine dependency files are
+            // copied flat, by base name.
+            resources: Vec::new(),
+            base_dir: None,
         }
     }
 
@@ -659,6 +698,11 @@ impl TsEngine {
             // TS engines report problems through the protocol; nothing maps
             // to `ExecuteResult::warnings` yet (bd-yd94iyq9).
             warnings: Vec::new(),
+            // Set by `execute` through `ts_record::attach_record`, which needs
+            // the context's units; the mapping here never builds a record.
+            record: None,
+            derived_header_includes: Vec::new(),
+            skeleton: None,
         })
     }
 }
@@ -754,7 +798,7 @@ fn julia_command() -> String {
 
 /// Check whether the resolved julia binary is on PATH.
 ///
-/// Mirrors `ts_process::is_available`'s `deno --version` check: spawns
+/// Mirrors `ts_process::is_available`'s Node check: spawns
 /// `<julia> --version` and looks for a successful exit. Julia's CLI answers
 /// `--version` immediately (no package loading), so this is cheap.
 fn julia_is_available() -> bool {
@@ -824,7 +868,7 @@ impl ExecutionEngine for TsEngine {
     }
 
     fn is_available(&self) -> bool {
-        deno_is_available()
+        node_is_available()
     }
 
     fn can_freeze(&self) -> bool {
@@ -952,6 +996,14 @@ impl ExecutionEngine for TsEngine {
             .map(|cf| cf.iter().any(|c| c.extension == ext))
     }
 
+    fn kernel_equivalence(&self, language: &str) -> Option<bool> {
+        self.kernel_equivalence
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|d| d.covers(language))
+    }
+
     fn extension_yml_path(&self) -> Option<PathBuf> {
         self.extension_yml_path.lock().unwrap().clone()
     }
@@ -1048,7 +1100,13 @@ impl ExecutionEngine for TsEngine {
     ) -> Result<ExecuteResult, ExecutionError> {
         self.ensure_launched(&ctx.cancellation)?;
 
-        let options = Self::build_execute_options(input, ctx);
+        let mut options = Self::build_execute_options(input, ctx);
+        // OPR-7a (D8): core offers to present from the record whenever it builds one. An
+        // engine that supports it returns only its notebook and acknowledges on its record
+        // info; one that ignores the offer presents for itself, as before.
+        if crate::engine::ts_record::offers_presentation(ctx) {
+            options.presented_by = Some(crate::engine::ts_protocol::TsPresentedBy::Core);
+        }
         let msg = ToEngine::Execute {
             engine: self.wire_name(),
             options,
@@ -1100,8 +1158,34 @@ impl ExecutionEngine for TsEngine {
             })?;
 
         match response {
-            FromEngine::ExecuteResult { result } => {
-                Self::map_execute_result(&self.wire_name(), result)
+            FromEngine::ExecuteResult { mut result } => {
+                // EXR-7: the notebook and its description become the engine's
+                // record. A problem with them is a warning on the result, never
+                // a failed render (the record is additive for now).
+                let notebook = result.notebook.take();
+                let record_info = result.record_info.take();
+                let core_presents =
+                    crate::engine::ts_record::acknowledged_presentation(record_info.as_ref());
+                let engine = self.wire_name();
+                let mut mapped = Self::map_execute_result(&engine, result)?;
+                crate::engine::ts_record::attach_record(
+                    &engine,
+                    input,
+                    ctx,
+                    self.can_freeze(),
+                    notebook,
+                    record_info,
+                    &mut mapped,
+                );
+                if core_presents {
+                    crate::engine::ts_record::present_from_record(
+                        &engine,
+                        input,
+                        ctx,
+                        &mut mapped,
+                    )?;
+                }
+                Ok(mapped)
             }
             other => Err(ExecutionError::other(format!(
                 "unexpected response to Execute: {other:?}"
@@ -1150,7 +1234,7 @@ impl ExecutionEngine for TsEngine {
         runtime: &Arc<dyn SystemRuntime>,
     ) -> Result<(String, SourceInfo), ExecutionError> {
         // Plan 7b: native-first. A `claims-files` entry naming a content
-        // processor (percent/spin) converts in-process — no Deno launch —
+        // processor (percent/spin) converts in-process — no Node launch —
         // and only a claim with no processor falls through to the wire
         // path below.
         if let Some(result) = self.native_markdown_for_file(file, runtime) {
@@ -1237,7 +1321,7 @@ impl std::fmt::Debug for TsEngine {
 }
 
 // ============================================================================
-// Tests (native-only, MockTransport-backed — no Deno required)
+// Tests (native-only, MockTransport-backed — no Node required)
 // ============================================================================
 
 #[cfg(test)]
@@ -1483,30 +1567,17 @@ mod tests {
                 diag,
             ));
 
+            // Answer every LaunchEngine under its real id. The delay keeps the
+            // launch in flight long enough that a naive get/launch/set would
+            // let the second thread send its own LaunchEngine (the named
+            // revert above); an instant answer would hide that race.
+            mock.auto_respond(
+                |m| matches!(m, ToEngine::LaunchEngine { .. }),
+                vec![launched_response()],
+                Some(Duration::from_millis(50)),
+            );
+
             let barrier = Arc::new(Barrier::new(2));
-            let mock_clone = Arc::clone(&mock);
-
-            // Watcher: delivers response when it sees a LaunchEngine message.
-            let launch_watcher = std::thread::spawn(move || {
-                let mut delivered_ids = std::collections::HashSet::new();
-                for _ in 0..300 {
-                    std::thread::sleep(Duration::from_millis(10));
-                    let sent = mock_clone.sent_messages();
-                    for (i, msg) in sent.iter().enumerate() {
-                        if matches!(msg, ToEngine::LaunchEngine { .. })
-                            && !delivered_ids.contains(&i)
-                        {
-                            delivered_ids.insert(i);
-                            mock_clone.deliver_late(i as u64, launched_response());
-                        }
-                    }
-                    if !delivered_ids.is_empty() {
-                        break;
-                    }
-                }
-                delivered_ids.len()
-            });
-
             let engine1 = Arc::clone(&engine);
             let engine2 = Arc::clone(&engine);
             let barrier1 = Arc::clone(&barrier);
@@ -1525,9 +1596,8 @@ mod tests {
 
             let r1 = h1.join().unwrap();
             let r2 = h2.join().unwrap();
-            let _ = launch_watcher.join();
 
-            assert!(r1 || r2, "at least one ensure_launched must succeed");
+            assert!(r1 && r2, "both ensure_launched calls must succeed");
 
             let sent = mock.sent_messages();
             let launch_count = sent
@@ -1571,30 +1641,18 @@ mod tests {
                 diag,
             ));
 
-            let mock_clone = Arc::clone(&mock);
-            let deliver_thread = std::thread::spawn(move || {
-                let mut delivered = 0usize;
-                let responses = [
+            // Distinct payloads for the first and second LoadEngine, so a
+            // double send that is NOT converged by OnceLock would surface as
+            // the two threads observing different names. The delay widens
+            // the window in which both threads send.
+            mock.auto_respond(
+                |m| matches!(m, ToEngine::LoadEngine { .. }),
+                vec![
                     loaded_response("mockengine-v1", vec!["jl"]),
                     loaded_response("mockengine-v2", vec!["jl", "julia"]),
-                ];
-                for _ in 0..300 {
-                    std::thread::sleep(Duration::from_millis(5));
-                    let sent = mock_clone.sent_messages();
-                    let load_count = sent
-                        .iter()
-                        .filter(|m| matches!(m, ToEngine::LoadEngine { .. }))
-                        .count();
-                    while delivered < load_count && delivered < responses.len() {
-                        mock_clone.deliver_late(delivered as u64, responses[delivered].clone());
-                        delivered += 1;
-                    }
-                    if delivered >= 1 {
-                        break;
-                    }
-                }
-                delivered
-            });
+                ],
+                Some(Duration::from_millis(20)),
+            );
 
             let barrier = Arc::new(Barrier::new(2));
             let e1 = Arc::clone(&engine);
@@ -1615,7 +1673,6 @@ mod tests {
 
             let name1 = h1.join().unwrap();
             let name2 = h2.join().unwrap();
-            let _ = deliver_thread.join();
 
             // BINDING: both threads observe the SAME cached value.
             assert_eq!(
@@ -1694,32 +1751,22 @@ mod tests {
                 .filter(|m| matches!(m, ToEngine::LaunchEngine { .. }))
                 .count();
 
-            let mock2 = Arc::clone(&mock);
-            let deliver_relaunch = std::thread::spawn(move || {
-                for _ in 0..200 {
-                    std::thread::sleep(Duration::from_millis(10));
-                    let sent = mock2.sent_messages();
-                    let curr = sent
-                        .iter()
-                        .filter(|m| matches!(m, ToEngine::LaunchEngine { .. }))
-                        .count();
-                    if curr > prev_launch_count {
-                        let idx = sent.len() - 1;
-                        mock2.deliver_late(idx as u64, launched_response());
-                        mock2.deliver_late(
-                            idx as u64 + 1,
-                            FromEngine::ExecuteResult {
-                                result: crate::engine::ts_protocol::TsExecuteResult {
-                                    markdown: "# done".to_string(),
-                                    ..Default::default()
-                                },
-                            },
-                        );
-                        return curr;
-                    }
-                }
-                prev_launch_count
-            });
+            // Answer the relaunch and its Execute under their real ids.
+            mock.auto_respond(
+                |m| matches!(m, ToEngine::LaunchEngine { .. }),
+                vec![launched_response()],
+                None,
+            );
+            mock.auto_respond(
+                |m| matches!(m, ToEngine::Execute { .. }),
+                vec![FromEngine::ExecuteResult {
+                    result: TsExecuteResult {
+                        markdown: "# done".to_string(),
+                        ..Default::default()
+                    },
+                }],
+                None,
+            );
 
             let exec_ctx2 = ExecutionContext::new(
                 PathBuf::from("/tmp"),
@@ -1728,8 +1775,11 @@ mod tests {
                 "html",
             )
             .with_execute_timeout(Some(Duration::from_secs(5)));
-            let _result2 = engine.execute("# test2", &exec_ctx2);
-            let _ = deliver_relaunch.join();
+            let result2 = engine.execute("# test2", &exec_ctx2);
+            assert_eq!(
+                result2.expect("relaunched execute must succeed").markdown,
+                "# done"
+            );
 
             let sent = mock.sent_messages();
             let total_launches = sent
@@ -1849,32 +1899,22 @@ mod tests {
                 .filter(|m| matches!(m, ToEngine::LaunchEngine { .. }))
                 .count();
 
-            let mock2 = Arc::clone(&mock);
-            let deliver_relaunch = std::thread::spawn(move || {
-                for _ in 0..200 {
-                    std::thread::sleep(Duration::from_millis(10));
-                    let sent = mock2.sent_messages();
-                    let curr = sent
-                        .iter()
-                        .filter(|m| matches!(m, ToEngine::LaunchEngine { .. }))
-                        .count();
-                    if curr > prev_launch_count {
-                        let idx = sent.len() - 1;
-                        mock2.deliver_late(idx as u64, launched_response());
-                        mock2.deliver_late(
-                            idx as u64 + 1,
-                            FromEngine::ExecuteResult {
-                                result: TsExecuteResult {
-                                    markdown: "# done".to_string(),
-                                    ..Default::default()
-                                },
-                            },
-                        );
-                        return curr;
-                    }
-                }
-                prev_launch_count
-            });
+            // Answer the relaunch and its Execute under their real ids.
+            mock.auto_respond(
+                |m| matches!(m, ToEngine::LaunchEngine { .. }),
+                vec![launched_response()],
+                None,
+            );
+            mock.auto_respond(
+                |m| matches!(m, ToEngine::Execute { .. }),
+                vec![FromEngine::ExecuteResult {
+                    result: TsExecuteResult {
+                        markdown: "# done".to_string(),
+                        ..Default::default()
+                    },
+                }],
+                None,
+            );
 
             let exec_ctx2 = ExecutionContext::new(
                 PathBuf::from("/tmp"),
@@ -1883,8 +1923,11 @@ mod tests {
                 "html",
             )
             .with_execute_timeout(Some(Duration::from_secs(5)));
-            let _result2 = engine.execute("# test2", &exec_ctx2);
-            let _ = deliver_relaunch.join();
+            let result2 = engine.execute("# test2", &exec_ctx2);
+            assert_eq!(
+                result2.expect("relaunched execute must succeed").markdown,
+                "# done"
+            );
 
             let sent = mock.sent_messages();
             let total_launches = sent
@@ -2196,6 +2239,113 @@ mod tests {
     //
     // Named revert (a): re-hardcode `needs_postprocess: false` in
     // `map_execute_result` → this assertion REDS (behavioral bind).
+
+    // ── EXR-7: units and handled languages on the execute options ─────────────
+
+    fn staged_ctx(doc: &str, owned: &[&str]) -> ExecutionContext {
+        use crate::engine::units::scan_units;
+        use crate::record::{AuthorTexts, fill_ids};
+        let mut units = scan_units(doc);
+        let texts = AuthorTexts::from_scanned(&units);
+        fill_ids(&mut units, &texts).unwrap();
+        ExecutionContext::new(
+            PathBuf::from("/tmp"),
+            PathBuf::from("/proj"),
+            PathBuf::from("/proj/doc.qmd"),
+            "html",
+        )
+        .with_owned_languages(owned.iter().map(|s| s.to_string()).collect())
+        .with_units(units)
+        .with_author_texts(texts)
+    }
+
+    #[test]
+    fn execute_options_carry_the_stage_units_and_none_without_them() {
+        let doc = "```{julia}\n1\n```\n\n```{python}\n2\n```\n";
+        let ctx = staged_ctx(doc, &["julia"]);
+        let units = TsEngine::build_execute_options(doc, &ctx).units.unwrap();
+        assert_eq!(units.len(), 2);
+        assert!(units.iter().all(|u| u.id.is_some()));
+        assert_eq!(
+            units.iter().map(|u| u.owned).collect::<Vec<_>>(),
+            vec![true, false]
+        );
+
+        let bare = ExecutionContext::new(
+            PathBuf::from("/tmp"),
+            PathBuf::from("/proj"),
+            PathBuf::from("/proj/doc.qmd"),
+            "html",
+        );
+        assert_eq!(TsEngine::build_execute_options(doc, &bare).units, None);
+    }
+
+    #[test]
+    fn stage_handled_languages_reach_the_wire_unchanged() {
+        // The stage's value, including the language of a span no engine owns.
+        let handled = vec![
+            "ojs".to_string(),
+            "mermaid".to_string(),
+            "klingon".to_string(),
+        ];
+        let doc = "Inline `{klingon} qapla` here.\n";
+        let ctx = staged_ctx(doc, &["julia"]).with_handled_languages(handled.clone());
+        let options = TsEngine::build_execute_options(doc, &ctx);
+        assert_eq!(options.handled_languages, handled);
+        assert_eq!(options.owned_languages, vec!["julia".to_string()]);
+    }
+
+    // ── bd-x3h4zjhl: execute environment on the execute options ───────────────
+
+    fn env_ctx(project: &[(&str, &str)], execute: &[(&str, &str)]) -> ExecutionContext {
+        let pairs = |v: &[(&str, &str)]| {
+            v.iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect::<Vec<_>>()
+        };
+        ExecutionContext::new(
+            PathBuf::from("/tmp"),
+            PathBuf::from("/proj"),
+            PathBuf::from("/proj/doc.qmd"),
+            "html",
+        )
+        .with_project_env(pairs(project))
+        .with_execute_env(pairs(execute))
+    }
+
+    #[test]
+    fn execute_options_merge_project_env_then_execute_env() {
+        let ctx = env_ctx(
+            &[("FROM_ENVFILE", "a"), ("SHARED", "project")],
+            &[("QUARTO_DOCUMENT_FILE", "doc.qmd"), ("SHARED", "execute")],
+        );
+        let env = TsEngine::build_execute_options("", &ctx).execute_env;
+        assert_eq!(env.get("FROM_ENVFILE").map(String::as_str), Some("a"));
+        assert_eq!(
+            env.get("QUARTO_DOCUMENT_FILE").map(String::as_str),
+            Some("doc.qmd")
+        );
+        // execute_env wins on a shared key, as for knitr.
+        assert_eq!(env.get("SHARED").map(String::as_str), Some("execute"));
+        assert_eq!(env.len(), 3);
+    }
+
+    #[test]
+    fn execute_options_pass_quarto_profile_through() {
+        let ctx = env_ctx(&[("QUARTO_PROFILE", "prod")], &[]);
+        let env = TsEngine::build_execute_options("", &ctx).execute_env;
+        assert_eq!(env.get("QUARTO_PROFILE").map(String::as_str), Some("prod"));
+    }
+
+    #[test]
+    fn execute_options_env_is_empty_when_both_maps_are() {
+        let ctx = env_ctx(&[], &[]);
+        assert!(
+            TsEngine::build_execute_options("", &ctx)
+                .execute_env
+                .is_empty()
+        );
+    }
 
     #[test]
     fn test_map_execute_result_wires_post_process() {
@@ -2626,7 +2776,7 @@ mod tests {
     /// A processor-bearing claim converts natively — **zero** wire messages,
     /// not even `LoadEngine`. This is the "zero Pass-1 launch" guarantee at
     /// the `TsEngine` level: a julia/marimo percent script converts without
-    /// ever spawning Deno.
+    /// ever spawning Node.
     #[test]
     fn markdown_for_file_processor_claim_dispatches_native_no_launch() {
         watchdog(Duration::from_secs(10), || {
@@ -2751,7 +2901,7 @@ mod tests {
     /// Loads the REAL bundled julia-engine subtree's `_extension.yml`
     /// (`resources/extension-subtrees/julia-engine/`, julia epic Step 4) —
     /// not a synthetic `FileClaim` — and proves a `.jl` percent script
-    /// converts natively (zero wire messages, no Deno launch) with genuine
+    /// converts natively (zero wire messages, no Node launch) with genuine
     /// `Original` provenance (not the wire path's `Generated(By::unknown())`
     /// placeholder). This is the manifest Plan 4's e2e tests
     /// (`julia_engine_e2e.rs`) already exercise for *execution*; this test
@@ -2796,6 +2946,21 @@ mod tests {
                 "manifest must claim .jl via the percent processor"
             );
 
+            // RFU-2: the manifest declares kernel equivalence, and the engine reports it.
+            let declaration = extension
+                .contributes
+                .engines
+                .iter()
+                .find_map(|c| match c {
+                    crate::extension::types::EngineContribution::External {
+                        kernel_equivalence,
+                        ..
+                    } => kernel_equivalence.clone(),
+                    _ => None,
+                })
+                .expect("bundled julia-engine manifest must declare kernel-equivalence");
+            assert_eq!(declaration, crate::extension::types::KernelEquivalence::Any);
+
             let (write, read, mock) = MockTransport::pair_with_handle();
             let ctx = make_host_global_config();
             let host = Arc::new(TsEngineHost::with_transport(write, read, ctx));
@@ -2814,6 +2979,13 @@ mod tests {
                 aliases,
                 diag,
             );
+            assert_eq!(
+                engine.kernel_equivalence("julia"),
+                None,
+                "an engine with no declaration is undeclared, never admitted"
+            );
+            engine.set_kernel_equivalence(Some(declaration));
+            assert_eq!(engine.kernel_equivalence("julia"), Some(true));
 
             let dir = tempfile::tempdir().unwrap();
             let file = dir.path().join("script.jl");
@@ -3252,7 +3424,7 @@ mod tests {
     /// `build_source_map` must resolve each line's *file* offset (not just
     /// its local offset in `input`) through the real `SourceInfo::map_offset`
     /// chain — this is the seam the Plan 4B task review flagged as
-    /// native-untested: only the julia+deno-gated e2e exercised it before
+    /// native-untested: only the julia+node-gated e2e exercised it before
     /// this test.
     ///
     /// Fixture: a file with a leading "before\n" line, so the engine's
@@ -3560,5 +3732,186 @@ mod tests {
             );
             mock.signal_eof();
         });
+    }
+}
+
+/// OPR-7a: the presentation handshake. Core offers `presentedBy: "core"` whenever it builds
+/// a record for a document with units, and presents from the record exactly when the engine
+/// acknowledges. No engine name decides.
+#[cfg(test)]
+mod handshake_tests {
+    use super::*;
+    use crate::engine::ts_process::{MockTransport, TsEngineHost};
+    use crate::engine::ts_protocol::{
+        FromEngine, HostGlobalConfig, LaunchEngineResult, ToEngine, TsExecuteResult, TsPresentedBy,
+    };
+    use crate::engine::units::scan_units;
+    use crate::record::{AuthorTexts, fill_ids};
+    use serde_json::json;
+
+    const DOC: &str = "Prose.\n\n```{julia}\nx = 1\n```\n";
+    const ENGINE_MD: &str = "ENGINE-OWN-MARKDOWN";
+
+    fn notebook() -> serde_json::Value {
+        json!({
+            "nbformat": 4, "nbformat_minor": 5,
+            "metadata": {"kernelspec": {"name": "k"}},
+            "cells": [{
+                "cell_type": "code", "id": "1", "execution_count": 1,
+                "metadata": {"quarto": {"unit": 1, "language": "julia", "file": "doc.qmd", "line": 3}},
+                "outputs": [{"output_type": "stream", "name": "stdout", "text": ["x\n"]}],
+                "source": ["x = 1"],
+            }],
+        })
+    }
+
+    fn ctx(want_record: bool, present_from_record: bool) -> ExecutionContext {
+        let mut units = scan_units(DOC);
+        let texts = AuthorTexts::from_scanned(&units);
+        fill_ids(&mut units, &texts).unwrap();
+        ExecutionContext::new(
+            PathBuf::from("/tmp"),
+            PathBuf::from("/proj"),
+            PathBuf::from("/proj/doc.qmd"),
+            "html",
+        )
+        .with_owned_languages(vec!["julia".to_string()])
+        .with_units(units)
+        .with_author_texts(texts)
+        .with_want_record(want_record)
+        .with_present_from_record(present_from_record)
+        .with_execute_timeout(Some(Duration::from_secs(5)))
+    }
+
+    /// Run one execute against a mock engine called `name`; `ack` is whether its returned
+    /// record info acknowledges the offer. Returns the result and the options core sent.
+    fn run(
+        name: &str,
+        ack: bool,
+        ctx: &ExecutionContext,
+    ) -> (ExecuteResult, Option<TsPresentedBy>) {
+        let (write, read, mock) = MockTransport::pair_with_handle();
+        let host = Arc::new(TsEngineHost::with_transport(
+            write,
+            read,
+            HostGlobalConfig {
+                resource_dir: "/res".into(),
+                runtime_dir: "/rt".into(),
+                data_dir: "/data".into(),
+                pandoc_path: None,
+                is_interactive_session: false,
+                running_in_ci: false,
+                quarto_version: "0.1.0".into(),
+            },
+        ));
+        let engine = TsEngine::new(
+            name,
+            false,
+            PathBuf::from(format!("/engines/{name}.ts")),
+            host,
+            None,
+            None,
+            None,
+            ExtensionId::new(name),
+            Arc::new(Mutex::new(HashMap::new())),
+            Arc::new(Mutex::new(Vec::new())),
+        );
+        mock.enable_auto_echo();
+        mock.auto_respond(
+            |m| matches!(m, ToEngine::LaunchEngine { .. }),
+            vec![FromEngine::Launched {
+                instance: LaunchEngineResult { can_freeze: false },
+            }],
+            None,
+        );
+        let mut info = json!({"version": 1, "alignment": "positional"});
+        if ack {
+            info["presentedBy"] = json!("core");
+        }
+        mock.auto_respond(
+            |m| matches!(m, ToEngine::Execute { .. }),
+            vec![FromEngine::ExecuteResult {
+                result: TsExecuteResult {
+                    markdown: ENGINE_MD.to_string(),
+                    notebook: Some(notebook()),
+                    record_info: Some(serde_json::from_value(info).unwrap()),
+                    ..Default::default()
+                },
+            }],
+            None,
+        );
+        let result = engine.execute(DOC, ctx).expect("execute succeeds");
+        let offered = mock.sent_messages().into_iter().find_map(|m| match m {
+            ToEngine::Execute { options, .. } => Some(options.presented_by),
+            _ => None,
+        });
+        mock.signal_eof();
+        (result, offered.flatten())
+    }
+
+    #[test]
+    fn an_engine_that_acknowledges_is_presented_by_core() {
+        let (result, offered) = run("mock", true, &ctx(true, false));
+        assert_eq!(offered, Some(TsPresentedBy::Core));
+        assert!(
+            result
+                .markdown
+                .contains("::: {#cell-0 .cell execution_count='1'}"),
+            "{}",
+            result.markdown
+        );
+        assert_ne!(result.markdown, ENGINE_MD);
+    }
+
+    #[test]
+    fn an_engine_that_does_not_acknowledge_keeps_its_own_markdown() {
+        let (result, offered) = run("mock", false, &ctx(true, false));
+        assert_eq!(
+            offered,
+            Some(TsPresentedBy::Core),
+            "the offer is not name-gated"
+        );
+        assert_eq!(result.markdown, ENGINE_MD);
+        assert!(result.record.is_some(), "the record is still built");
+    }
+
+    /// The name no longer matters: an engine called `julia` that ignores the offer is not
+    /// presented by core.
+    #[test]
+    fn an_engine_named_julia_that_does_not_acknowledge_is_not_presented_by_core() {
+        // An engine named `julia` is gated on a julia binary being on PATH before the mock
+        // transport is reached. Point `QUARTO_JULIA` at `node` (answers `--version`, and the
+        // TS-engine tests already need it) so the test does not depend on a real Julia install
+        // (CI runners have none). Each nextest test runs in its own process, so mutating the
+        // environment is safe, as in `ensure_loaded_reports_runtime_not_found_...` above.
+        unsafe {
+            std::env::set_var("QUARTO_JULIA", "node");
+        }
+        let (result, _) = run("julia", false, &ctx(true, false));
+        unsafe {
+            std::env::remove_var("QUARTO_JULIA");
+        }
+        assert_eq!(result.markdown, ENGINE_MD);
+    }
+
+    #[test]
+    fn present_from_record_alone_offers_and_presents() {
+        let (result, offered) = run("mock", true, &ctx(false, true));
+        assert_eq!(offered, Some(TsPresentedBy::Core));
+        assert!(
+            result
+                .markdown
+                .contains("::: {#cell-0 .cell execution_count='1'}"),
+            "{}",
+            result.markdown
+        );
+    }
+
+    #[test]
+    fn no_record_built_means_no_offer() {
+        let (result, offered) = run("mock", true, &ctx(false, false));
+        assert_eq!(offered, None);
+        assert_eq!(result.markdown, ENGINE_MD);
+        assert!(result.record.is_none());
     }
 }
