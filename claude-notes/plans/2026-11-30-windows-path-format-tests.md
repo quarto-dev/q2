@@ -2,7 +2,7 @@
 title: 'Windows: path-format test failures (bd-pbkgxxqo)'
 date: 2026-11-30
 description: 'Triage of the 45 Windows path-format test failures from the first Windows baseline run, sorted into three mechanisms with a test-side or product-side fix each.'
-status: active  # Epic: work split into child strands, see Work split
+status: in-progress  # Epic: work split into child strands, see Work split
 braid:
   strand: bd-pbkgxxqo
 ---
@@ -22,7 +22,7 @@ Re-reading the job log (run 45647838335, job 139323577507, head `f92c962`, 43 co
 ## Dependency graph
 
 - **discovered-from**: bd-23owal55, the Windows baseline (204 failures), split by cause into this strand, bd-3t30x2qc (harness environment) and bd-n2d7pki4 (lsp file URIs). The baseline itself hangs off the parity umbrella bd-hyam7mf9 (GH #1351), whose exit criterion is the Windows axis green on main with nothing skipped or gated.
-- **blocks / related**: none. bd-3t30x2qc overlaps on argv quoting (see question 5) and bd-78k5isrz on the `RUNNER~1` temp path.
+- **blocks / related**: none. bd-3t30x2qc overlaps on the CI-only argv quoting of the execute tests (see Decisions and bd-7lh9rj6h).
 
 ## What the code looks like today
 
@@ -41,7 +41,7 @@ To confirm per test: `preview_out` messages also show a mixed `.quarto/preview-o
 
 ### Unclassified: `website_social_meta::site_two_matches_quarto_1_with_recorded_divergences` (1 test)
 
-Not a path comparison. It fails before any expected-path lookup, in pass 2 of the project render, with `Q-5-7 Resource copy failed` copying `other.png` into `_site/`. The OS error is a sharing violation ("the process cannot access the file because it is being used by another process", os error 32 by its text); it reproduces locally with a long-form `TEMP` (see Local run log). The cause is still unknown (unverified guesses: two documents copying the same resource concurrently, or a handle still open on the file). It is tracked in bd-i67sz7b0, separately from mechanism A, and stays a separate line in the verification dispatch.
+Not a path comparison. It fails before any expected-path lookup, in pass 2 of the project render, with `Q-5-7 Resource copy failed`. In CI it was copying `site.png` into `_site/`; the saved excerpt (`ci-panics.txt`) is cut off before the OS error. Locally, with a long-form `TEMP` (see Local run log), it fails copying `other.png` with a sharing violation ("the process cannot access the file because it is being used by another process", os error 32 by its text). That the CI failure is the same sharing violation is unverified. The cause is still unknown (unverified guesses: two documents copying the same resource concurrently, or a handle still open on the file). It is tracked in bd-i67sz7b0, separately from mechanism A, and stays a separate line in the verification dispatch.
 
 ### Mechanism B: Unix-shaped paths in in-memory fixtures (12 tests)
 
@@ -90,7 +90,7 @@ Each strand carries its failing tests and repro command. After the last one, dis
 
 ## Risks / tradeoffs
 
-- The VFS change affects the native LSP as well as the wasm hub-client; its tests check that clearing keeps the resource subtree and removes project files on Windows.
+- The VFS change affects only resource-preserving clears: its one production caller is `WasmRuntime::clear_user_files` (`wasm.rs:401`, from the wasm hub-client); the native LSP's `VfsBaseLayer` does not call it. Its tests check that clearing keeps the resource subtree and removes project files on Windows.
 - The counts are from a run 43 commits behind the base; each child strand re-runs its failing tests before fixing.
 
 ## Local run log
