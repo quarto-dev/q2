@@ -54,9 +54,13 @@ Documents with `documentclass: scrbook` now get the KOMA-Script defaults. Quarto
 
 ### Package installation with `tlmgr` {#tlmgr-install}
 
-Quarto 2 installs all packages that a run is missing in one `tlmgr` call. If the installation fails, it runs `tlmgr update --self` once and tries again. It runs that update at most once per process, and only after a failure. Both Quarto 2 and Quarto 1 accept exit status 255 from `tlmgr` as success.
+Quarto 2 installs all packages that a run is missing in one `tlmgr` call, after it checks that it can write to the TeX installation. If the installation fails, it runs `tlmgr update --self` once and tries again, and it runs that update at most once per process. A failed `update --self` does not stop the install. Once the retry has run, a failure is final: the error names the packages and the cause (for example no write permission, an unreachable or corrupt repository, or a TeX Live that is too old) and shows the end of `tlmgr`'s output.
 
-Quarto 1 installs one package per call. It gives up unless the status is 0 or 255, and for every package that is already installed it repeats `update --self`, `update --all` and `fmtutil`.
+Quarto 2 also detects an install that `tlmgr` reports as successful but that left the package missing (a silent rejection, such as a checksum mismatch), and it fails on it. It does not accept exit status 255 as success: `tlmgr` uses 255 when it dies, for example when `tlmgr` itself needs updating. In that case Quarto 2 runs `tlmgr update --self` and retries, and then reports the cause.
+
+An invalid `TINYTEX_DIR` is an error that names the variable and the path. Quarto 2 does not fall back to another TeX installation.
+
+Quarto 1 installs one package per call and ignores the result of the install. It runs the engine again once, and stops only when the same list of missing packages comes back, so it never says why an install failed. It accepts status 255, and for every package that is already installed it repeats `update --self`, `update --all` and `fmtutil`. R's `tinytex` package does something in between: it updates the installed packages first when any of the packages is already installed, retries after `update --self` when the status is not 0 or a package is still missing, and returns the status without raising an error.
 
 ### Error messages {#error-blocks}
 

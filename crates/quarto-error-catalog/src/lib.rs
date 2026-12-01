@@ -190,6 +190,13 @@ mod tests {
             ("Q-28-8", "Bibliography or Index Failed"),
             ("Q-28-9", "Margin Citations Not Supported With Citeproc"),
             ("Q-28-10", "TeX Compile Stopped"),
+            ("Q-28-11", "TeX Package Repository Failed"),
+            ("Q-28-12", "No Permission to Change the TeX Installation"),
+            ("Q-28-13", "TeX Live Too Old"),
+            ("Q-28-14", "TeX Package Manager Out of Date"),
+            ("Q-28-15", "Invalid TeX Setting"),
+            ("Q-28-16", "TeX Auxiliary Tool Not Found"),
+            ("Q-28-17", "TeX Auxiliary Tool Cannot Run"),
         ] {
             let info = ERROR_CATALOG
                 .get(code)

@@ -15,8 +15,8 @@
 use std::path::Path;
 
 use quarto_error_reporting::{DiagnosticMessage, DiagnosticMessageBuilder};
-use tinytex::CompileError;
 use tinytex::log::{Hint, InstallFailure, SearchTerm};
+use tinytex::{CompileError, InstallCause, InstallProblem, UpdateWarning};
 
 use super::StopReason;
 use super::context::ContextError;
@@ -80,6 +80,20 @@ pub fn diagnostic(ctx: &FailureContext<'_>, err: &CompileError) -> DiagnosticMes
         CompileError::EngineNotFound { tool, .. } if tool == super::tectonic::TOOL => {
             super::tectonic::not_found()
         }
+        CompileError::EngineNotFound {
+            tool,
+            kind: tinytex::ToolKind::Auxiliary,
+        } => DiagnosticMessageBuilder::error("A TeX tool was not found")
+            .with_code("Q-28-16")
+            .problem(format!(
+                "Could not find `{tool}`, which builds the bibliography or index, so the PDF \
+                 cannot be built."
+            ))
+            .add_hint(format!(
+                "Install `{tool}` (for TinyTeX, `tlmgr install {tool}`), or make sure its \
+                 directory is on your `PATH`. {INSTALL_DOCS}"
+            ))
+            .build(),
         CompileError::EngineNotFound { tool, .. } => {
             DiagnosticMessageBuilder::error("TeX engine not found")
                 .with_code("Q-28-4")
@@ -103,6 +117,53 @@ pub fn diagnostic(ctx: &FailureContext<'_>, err: &CompileError) -> DiagnosticMes
                     "Install TinyTeX or another TeX distribution. {INSTALL_DOCS}"
                 ))
                 .build()
+        }
+        CompileError::Detect(tinytex::detect::DetectError::InvalidSetting {
+            setting,
+            path,
+            problem,
+        }) => {
+            let (title, name, hint) = match setting {
+                tinytex::detect::Setting::TlmgrPath => (
+                    "The configured `tlmgr` is not usable",
+                    "The `tlmgr` path",
+                    "Point it at the `tlmgr` of your TeX installation, or remove the setting so \
+                     that Quarto looks for one itself.",
+                ),
+                _ => (
+                    "The configured TeX directory is not usable",
+                    "`TINYTEX_DIR`",
+                    "Set it to the directory of a TinyTeX installation, or unset it so that \
+                     Quarto searches for a TeX installation itself.",
+                ),
+            };
+            DiagnosticMessageBuilder::error(title)
+                .with_code("Q-28-15")
+                .problem(format!("{name} is `{}`, but {problem}.", path.display()))
+                .add_hint(format!("{hint} {INSTALL_DOCS}"))
+                .build()
+        }
+        CompileError::ToolIncompatible {
+            tool,
+            output,
+            exit_code,
+            ..
+        } => {
+            let mut b = DiagnosticMessageBuilder::error("A TeX tool cannot run on this system")
+                .with_code("Q-28-17")
+                .problem(format!(
+                    "`{tool}` cannot run: it extracts its architecture with `lipo \
+                     -extract_family`, which this macOS `lipo` rejects (plk/biber#510)."
+                ));
+            if !output.trim().is_empty() {
+                let status = exit_code.map_or(String::new(), |c| format!(" (exit status {c})"));
+                b = b.add_detail(format!("`{tool}` printed{status}:\n{}", bounded(output)));
+            }
+            b.add_hint(
+                "Reinstalling does not change this. Build the bibliography without `biber`: use \
+                 `backend=bibtex` in biblatex, or natbib, until the upstream fix is released.",
+            )
+            .build()
         }
         CompileError::Latex {
             summary,
@@ -139,6 +200,15 @@ pub fn diagnostic(ctx: &FailureContext<'_>, err: &CompileError) -> DiagnosticMes
             .problem("Compilation failed: the engine finished but wrote no PDF.")
             .add_hint("Check that the document produces at least one page of output.")
             .build(),
+        CompileError::PackageInstall {
+            reason,
+            source,
+            problems,
+            update_warnings,
+            ..
+        } if !problems.is_empty() => {
+            package_install_with_causes(*reason, source, problems, update_warnings)
+        }
         CompileError::PackageInstall { reason, source, .. } => {
             let (what, extra) = match reason {
                 InstallFailure::InstallFailed => ("package installation error", None),
@@ -146,16 +216,23 @@ pub fn diagnostic(ctx: &FailureContext<'_>, err: &CompileError) -> DiagnosticMes
                 InstallFailure::TexLiveTooOld => (
                     "package installation error",
                     Some(
-                        "Your TexLive version is not updated enough to connect to the remote \
-                         repository and download packages. Please update your installation \
-                         of TexLive or TinyTeX."
+                        "This TeX Live is older than the remote repository, and `tlmgr` cannot \
+                         update it to the new year. To get current packages, reinstall TinyTeX \
+                         (or install the current TeX Live). To keep this tree, use the frozen \
+                         archive for its year (`.../historic/systems/texlive/<year>/tlnet-final`) \
+                         with `latex-tlmgr-opts: [\"--repository\", \"URL\"]`."
                             .to_string(),
                     ),
                 ),
                 _ => ("package installation error", None),
             };
+            let code = if matches!(reason, InstallFailure::TexLiveTooOld) {
+                "Q-28-13"
+            } else {
+                "Q-28-7"
+            };
             let mut b = DiagnosticMessageBuilder::error("LaTeX package installation failed")
-                .with_code("Q-28-7")
+                .with_code(code)
                 .problem(format!("Compilation failed: {what}."));
             if let Some(extra) = extra {
                 b = b.add_detail(extra);
@@ -194,6 +271,10 @@ pub fn diagnostic(ctx: &FailureContext<'_>, err: &CompileError) -> DiagnosticMes
             DiagnosticMessageBuilder::error("TeX compile stopped")
                 .with_code("Q-28-10")
                 .problem(problem)
+                .add_hint(
+                    "If packages were being installed, the TeX tree may be partly updated; the \
+                     next build retries the installation.",
+                )
                 .build()
         }
         CompileError::InvalidRequest { message } => {
@@ -270,6 +351,133 @@ fn context_diagnostic(err: &ContextError) -> DiagnosticMessage {
         ContextError::Io(e) => DiagnosticMessageBuilder::error("The TeX build could not run")
             .problem(format!("Running `context` failed: {e}"))
             .build(),
+    }
+}
+
+/// Code 7 for an install that left packages missing, with the cause the crate recorded for each
+/// group of them: a problem line naming the packages and the cause, the status and a bounded
+/// excerpt of `tlmgr`'s stderr, any failed update that ran first, and a hint per cause.
+fn package_install_with_causes(
+    _reason: InstallFailure,
+    _source: &tinytex::tlmgr::TlmgrError,
+    problems: &[InstallProblem],
+    update_warnings: &[UpdateWarning],
+) -> DiagnosticMessage {
+    let lines: Vec<String> = problems
+        .iter()
+        .map(|p| {
+            let names = p
+                .packages
+                .iter()
+                .map(|n| format!("`{n}`"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            if names.is_empty() {
+                format!("Compilation failed: {}.", p.cause)
+            } else {
+                format!(
+                    "Compilation failed: could not install {names}: {}.",
+                    p.cause
+                )
+            }
+        })
+        .collect();
+    let mut b = DiagnosticMessageBuilder::error("LaTeX package installation failed")
+        .with_code(problems.iter().find_map(cause_code).unwrap_or("Q-28-7"))
+        .problem(lines.join("\n"));
+    for p in problems {
+        b = b.add_detail(tlmgr_output(p.exit_code, &p.stderr, "tlmgr install"));
+    }
+    for w in update_warnings {
+        b = b.add_detail(format!(
+            "`tlmgr {}` failed first ({}).",
+            w.args.join(" "),
+            w.cause
+        ));
+        let out = tlmgr_output(
+            w.exit_code,
+            &w.stderr,
+            &format!("tlmgr {}", w.args.join(" ")),
+        );
+        b = b.add_detail(out);
+    }
+    for p in problems {
+        b = b.add_hint(install_cause_hint(p));
+    }
+    b.build()
+}
+
+/// The code of a cause that needs its own user action; `None` leaves the fallback `Q-28-7`.
+fn cause_code(p: &InstallProblem) -> Option<&'static str> {
+    match p.cause {
+        InstallCause::ChecksumMismatch | InstallCause::DownloadFailed => Some("Q-28-11"),
+        InstallCause::NoWritePermission => Some("Q-28-12"),
+        InstallCause::TexLiveTooOld => Some("Q-28-13"),
+        InstallCause::TlmgrOutdated => Some("Q-28-14"),
+        _ => None,
+    }
+}
+
+/// What a `tlmgr` call printed: its status line, then a bounded excerpt of stderr.
+fn tlmgr_output(code: Option<i32>, stderr: &str, command: &str) -> String {
+    let status = match code {
+        Some(0) => format!("`{command}` exited 0 (success)."),
+        Some(c) => format!("`{command}` ended with exit status {c}."),
+        None => format!("`{command}` was stopped by a signal."),
+    };
+    if stderr.trim().is_empty() {
+        status
+    } else {
+        format!("{status}\n{}", bounded(stderr))
+    }
+}
+
+/// What the user can do about one cause.
+fn install_cause_hint(p: &InstallProblem) -> String {
+    let repo = p
+        .repository
+        .as_deref()
+        .map_or("the repository in use".to_string(), |r| format!("`{r}`"));
+    let per_run = "choose another repository for this run with \
+                   `latex-tlmgr-opts: [\"--repository\", \"URL\"]`";
+    match p.cause {
+        InstallCause::NoWritePermission => "Quarto cannot change this TeX installation. Run it \
+             as the user who owns the installation, or use a user-mode tree (run \
+             `tlmgr init-usertree`, then set `latex-tlmgr-opts: [\"--usermode\"]`). Only \
+             relocatable packages install into a user-mode tree."
+            .to_string(),
+        InstallCause::ChecksumMismatch => format!(
+            "{repo} served a corrupt or incomplete file. A mirror part way through an update \
+             does this: try again later, or {per_run}."
+        ),
+        InstallCause::DownloadFailed => format!(
+            "Files could not be downloaded from {repo}. Check the network connection, try \
+             again later, or {per_run}."
+        ),
+        InstallCause::TexLiveTooOld => {
+            let frozen = p.frozen_year.map_or(String::new(), |y| {
+                format!(
+                    " To keep the installed TeX Live {y}, use its frozen archive: \
+                     `https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/{y}/tlnet-final` \
+                     ({per_run})."
+                )
+            });
+            format!(
+                "This TeX Live is older than the repository, and `tlmgr` cannot update it to \
+                 the new year. To get current packages, reinstall TinyTeX (or install the \
+                 current TeX Live).{frozen}"
+            )
+        }
+        InstallCause::NotInRepository => "The repository has no package of this name. Check \
+             that the names are spelled correctly, and that the package belongs to TeX Live."
+            .to_string(),
+        InstallCause::SilentRejection => "`tlmgr` exited 0 without installing the package, \
+             which happens when it cannot find the package file. See the output above."
+            .to_string(),
+        InstallCause::TlmgrOutdated => "`tlmgr` itself must be updated first. Run \
+             `tlmgr update --self`, or run the TinyTeX updater script."
+            .to_string(),
+        _ => "See the excerpt above for the cause.".to_string(),
     }
 }
 

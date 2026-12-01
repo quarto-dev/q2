@@ -1,0 +1,36 @@
+---
+title: "Invalid TeX Setting"
+description: "A setting that names a TeX installation or `tlmgr` points at a place that holds none."
+code: Q-28-15
+subsystem: tex
+status: complete
+since: "99.9.9"
+categories:
+  - tex
+---
+
+# `Q-28-15` — Invalid TeX Setting
+
+> A setting that names a TeX installation or `tlmgr` points at a place that holds none.
+
+## What this means
+
+`TINYTEX_DIR` (or the path of `tlmgr`) is set, but what it names is not a usable TeX installation. Quarto does not fall back to another TeX, because that would run something you did not choose.
+
+## Why this happens
+
+- `TINYTEX_DIR` has a typo, or names a directory that was moved or deleted.
+- The directory exists but holds no TinyTeX (no `tlpkg` or `bin` directory).
+- The directory cannot be read.
+
+## How to fix
+
+- Correct the path, or unset the variable so that Quarto searches for a TeX installation itself.
+- For the `tlmgr` path, point it at the `tlmgr` of your installation or remove the setting.
+
+The [TeX installation guide](../../guides/formats/pdf/installing-tex.qmd) explains when Quarto can install packages and what it needs.
+
+## Related errors
+
+- [`Q-28-7`](Q-28-7.qmd): the fallback for an install failure with no cause of its own.
+- [`Q-28-6`](Q-28-6.qmd): the engine reported another error.

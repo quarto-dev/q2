@@ -2658,5 +2658,54 @@
     "message_template": "The TeX compile was cancelled or ran out of time.",
     "docs_url": "https://quarto.org/docs/errors/tex/Q-28-10",
     "since_version": "99.9.9"
+  },
+  "Q-28-11": {
+    "subsystem": "tex",
+    "title": "TeX Package Repository Failed",
+    "message_template": "A TeX package repository served a corrupt file or could not be reached, so a missing package was not installed.",
+    "docs_url": "https://quarto.org/docs/errors/tex/Q-28-11",
+    "since_version": "99.9.9"
+  },
+  "Q-28-12": {
+    "subsystem": "tex",
+    "title": "No Permission to Change the TeX Installation",
+    "message_template": "Quarto cannot change the TeX installation, so a missing package was not installed.",
+    "docs_url": "https://quarto.org/docs/errors/tex/Q-28-12",
+    "since_version": "99.9.9"
+  },
+  "Q-28-13": {
+    "subsystem": "tex",
+    "title": "TeX Live Too Old",
+    "message_template": "The installed TeX Live is older than the package repository, so `tlmgr` cannot install packages.",
+    "docs_url": "https://quarto.org/docs/errors/tex/Q-28-13",
+    "since_version": "99.9.9"
+  },
+  "Q-28-14": {
+    "subsystem": "tex",
+    "title": "TeX Package Manager Out of Date",
+    "message_template": "`tlmgr` itself must be updated before it can install packages, and the update did not work.",
+    "docs_url": "https://quarto.org/docs/errors/tex/Q-28-14",
+    "since_version": "99.9.9"
+  },
+  "Q-28-15": {
+    "subsystem": "tex",
+    "title": "Invalid TeX Setting",
+    "message_template": "A setting that names a TeX installation or `tlmgr` points at a place that holds none.",
+    "docs_url": "https://quarto.org/docs/errors/tex/Q-28-15",
+    "since_version": "99.9.9"
+  },
+  "Q-28-16": {
+    "subsystem": "tex",
+    "title": "TeX Auxiliary Tool Not Found",
+    "message_template": "A tool that builds the bibliography or index could not be found, so the PDF cannot be built.",
+    "docs_url": "https://quarto.org/docs/errors/tex/Q-28-16",
+    "since_version": "99.9.9"
+  },
+  "Q-28-17": {
+    "subsystem": "tex",
+    "title": "TeX Auxiliary Tool Cannot Run",
+    "message_template": "A tool that builds the bibliography or index exists but cannot run on this system.",
+    "docs_url": "https://quarto.org/docs/errors/tex/Q-28-17",
+    "since_version": "99.9.9"
   }
 }
