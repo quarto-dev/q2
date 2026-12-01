@@ -175,6 +175,8 @@ fn make_input(clone_path: &Path) -> PublishInput {
         title: "Test".into(),
         slug: "test".into(),
         site_url: None,
+        source: clone_path.to_path_buf(),
+        provider_options: serde_json::Value::Null,
     }
 }
 
