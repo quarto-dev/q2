@@ -42,7 +42,7 @@ fn scratch() -> (tempfile::TempDir, PathBuf) {
         .prefix("q2-r9-books-")
         .tempdir_in(env!("CARGO_TARGET_TMPDIR"))
         .unwrap();
-    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let base = quarto_system_runtime::canonicalize(dir.path()).unwrap();
     let root = base.join("project");
     std::fs::create_dir(&root).unwrap();
     // A typst book request mounts the extracted orange-book subtree at its
@@ -1401,15 +1401,15 @@ fn pdf_request_mounts_each_chapters_images_under_its_own_directory() {
 
 /// The built-in extension's template partials are named in the metadata by
 /// absolute path, which differs by target: native extracts the subtree to a
-/// temp directory (`.../orange-book/<file>`), the browser serves it under
+/// temp directory (`.../orange-book/<file>`, `C:/.../orange-book/<file>` on
+/// Windows), the browser serves it under
 /// `/__quarto_resources__/extension-subtrees/orange-book/_extensions/orange-book/`.
 /// Both become `<EXT>/<file>`; the vitest applies the same normalization.
 fn normalize_extension_paths(value: &mut serde_json::Value) {
-    let re = regex::Regex::new(r"^/.*?/orange-book/(?:_extensions/orange-book/)?").unwrap();
+    let re = regex::Regex::new(r"^(?:[A-Za-z]:)?/.*?/orange-book/(?:_extensions/orange-book/)?")
+        .unwrap();
     match value {
-        serde_json::Value::String(text)
-            if text.starts_with('/') && text.contains("/orange-book/") =>
-        {
+        serde_json::Value::String(text) if re.is_match(text) => {
             *text = re.replace(text, "<EXT>/").into_owned();
         }
         serde_json::Value::Array(items) => items.iter_mut().for_each(normalize_extension_paths),
