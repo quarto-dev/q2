@@ -1,7 +1,7 @@
 //! Publishing infrastructure for Quarto 2.
 //!
-//! Provides the `PublishProvider` trait, a registry of providers, and a
-//! `gh-pages` provider implementation. The `quarto` binary's
+//! Provides the `PublishProvider` trait, a registry of providers, and the
+//! `gh-pages` and `posit-connect` provider implementations. The `quarto` binary's
 //! `publish` subcommand drives this crate.
 //!
 //! See `claude-notes/plans/2026-05-03-publish-command-and-gh-pages.md`
@@ -13,6 +13,7 @@ pub mod config;
 pub mod execute;
 pub mod gh_pages;
 pub mod host;
+pub mod posit_connect;
 pub mod provider;
 pub mod renderer;
 pub mod types;

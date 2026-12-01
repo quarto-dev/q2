@@ -35,6 +35,14 @@ pub enum PublishTarget {
     #[command(name = "gh-pages")]
     GhPages(GhPagesArgs),
 
+    /// Publish to Posit Connect (also accepts Quarto 1's name, `connect`)
+    ///
+    /// Credentials come from --server/--api-key, else CONNECT_SERVER +
+    /// CONNECT_API_KEY, else an account saved by Quarto 1 or q2. Options
+    /// can also be set under `publish: posit-connect:` in _quarto.yml.
+    #[command(name = "posit-connect", visible_alias = "connect")]
+    PositConnect(PositConnectArgs),
+
     /// A provider that is not built in (looked up at runtime)
     #[command(external_subcommand)]
     External(Vec<String>),
@@ -84,6 +92,67 @@ pub struct GhPagesArgs {
     pub common: CommonPublishArgs,
 }
 
+/// How `q2 publish posit-connect` publishes.
+#[derive(clap::ValueEnum, Debug, Clone, Copy)]
+pub enum ConnectModeArg {
+    /// Render locally and upload the output (works with any Connect)
+    Rendered,
+    /// Upload the sources for Connect to render with Quarto 2 (not yet available)
+    Source,
+}
+
+/// `q2 publish posit-connect` flags.
+#[derive(clap::Args, Debug, Clone)]
+pub struct PositConnectArgs {
+    #[command(flatten)]
+    pub common: CommonPublishArgs,
+
+    /// Publish rendered output (default) or sources
+    #[arg(long, value_enum)]
+    pub mode: Option<ConnectModeArg>,
+
+    /// Connect server URL (e.g. https://connect.example.com)
+    #[arg(long)]
+    pub server: Option<String>,
+
+    /// Connect API key (used for this publish only; prefer CONNECT_API_KEY)
+    #[arg(long = "api-key", visible_alias = "token", value_name = "KEY")]
+    pub api_key: Option<String>,
+
+    /// GUID of existing content to publish to (not recorded in _publish.yml)
+    #[arg(long, value_name = "GUID")]
+    pub id: Option<String>,
+
+    /// Content title (defaults to the site or document title)
+    #[arg(long)]
+    pub title: Option<String>,
+}
+
+impl PositConnectArgs {
+    /// The flags the user passed, as `provider_options` keys.
+    fn provider_options(&self) -> serde_json::Map<String, serde_json::Value> {
+        let mut m = serde_json::Map::new();
+        if let Some(mode) = self.mode {
+            let mode = match mode {
+                ConnectModeArg::Rendered => "rendered",
+                ConnectModeArg::Source => "source",
+            };
+            m.insert("mode".into(), mode.into());
+        }
+        for (key, value) in [
+            ("server", &self.server),
+            ("api-key", &self.api_key),
+            ("id", &self.id),
+            ("title", &self.title),
+        ] {
+            if let Some(v) = value {
+                m.insert(key.into(), v.clone().into());
+            }
+        }
+        m
+    }
+}
+
 /// Flags for a runtime-registered provider: the common ones plus
 /// untyped `-P key=value` options that land in `provider_options`.
 #[derive(clap::Parser, Debug)]
@@ -114,6 +183,11 @@ impl PublishInvocation {
                 provider: "gh-pages".to_string(),
                 common: args.common,
                 provider_cli_options: serde_json::Map::new(),
+            }),
+            PublishTarget::PositConnect(args) => Ok(Self {
+                provider: "posit-connect".to_string(),
+                provider_cli_options: args.provider_options(),
+                common: args.common,
             }),
             PublishTarget::External(argv) => {
                 let mut argv = argv.into_iter();
@@ -323,15 +397,23 @@ fn publish_kind_and_source(
     }
 }
 
-/// Title for a single-document publish: the file stem. (Q1 reads the
-/// document's `title:`; that needs a parse and lands with document
-/// publishing proper, bd-9bx1od3e.)
+/// Title for a single-document publish: the front matter's plain
+/// `title:` string (Q1 parity), else the file stem.
 fn document_title(source: &std::path::Path) -> String {
-    source
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("Untitled")
-        .to_string()
+    let from_front_matter = std::fs::read_to_string(source)
+        .ok()
+        .and_then(|text| quarto_core::format::extract_yaml_frontmatter(&text))
+        .and_then(|yaml| serde_yaml::from_str::<serde_yaml::Value>(&yaml).ok())
+        .and_then(|v| v.get("title").and_then(|t| t.as_str()).map(str::to_string))
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty());
+    from_front_matter.unwrap_or_else(|| {
+        source
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("Untitled")
+            .to_string()
+    })
 }
 
 /// Derive a site title from project config or directory name.
@@ -757,8 +839,37 @@ mod tests {
         assert!(inv.common.no_render);
         assert_eq!(inv.provider_cli_options["wait"], serde_json::json!(false));
 
+        let root = Root::try_parse_from([
+            "publish",
+            "connect",
+            "--server",
+            "c.example",
+            "--token",
+            "k",
+            "--mode",
+            "rendered",
+        ])
+        .unwrap();
+        let inv = PublishInvocation::from_target(root.target.unwrap()).unwrap();
+        assert_eq!(inv.provider, "posit-connect");
+        assert_eq!(
+            serde_json::Value::Object(inv.provider_cli_options),
+            serde_json::json!({"mode": "rendered", "server": "c.example", "api-key": "k"})
+        );
+
         // Built-in subcommands reject flags they don't define.
         assert!(Root::try_parse_from(["publish", "gh-pages", "-P", "x=1"]).is_err());
+    }
+
+    #[test]
+    fn document_title_reads_front_matter_then_falls_back_to_stem() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let titled = dir.path().join("report.qmd");
+        std::fs::write(&titled, "---\ntitle: Quarterly Report\n---\n\nBody\n").unwrap();
+        assert_eq!(document_title(&titled), "Quarterly Report");
+        let untitled = dir.path().join("notes.qmd");
+        std::fs::write(&untitled, "Body\n").unwrap();
+        assert_eq!(document_title(&untitled), "notes");
     }
 
     #[test]
