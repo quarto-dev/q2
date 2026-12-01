@@ -1849,3 +1849,63 @@ book:
         "href=\"../Navbar-Book.epub\" title=\"Download ePub\"",
     );
 }
+
+/// The prev/next strip follows `<main>` as its own child of
+/// `#quarto-content`, as in Quarto 1. The page grid then puts it in the
+/// row under the content, so on a short page it sits at the bottom of the
+/// text column. A table of contents entry repeats its section's number.
+#[test]
+fn page_navigation_follows_main_and_toc_entries_are_numbered() {
+    let temp = TempDir::new().unwrap();
+    let project_dir = canonical(temp.path());
+    write(
+        &project_dir.join("_quarto.yml"),
+        r#"project:
+  type: book
+
+book:
+  title: "Layout Book"
+  chapters:
+    - index.qmd
+    - one.qmd
+
+toc: true
+"#,
+    );
+    write(
+        &project_dir.join("index.qmd"),
+        "# Preface {.unnumbered}\n\nHello.\n",
+    );
+    write(
+        &project_dir.join("one.qmd"),
+        "# One\n\n## First\n\nText.\n\n## Second {.unnumbered}\n\nText.\n\n## Third\n\nText.\n",
+    );
+    let outputs = render_book_with_options(&project_dir, RenderToFileOptions::default());
+    let one = read_output(&outputs, "one");
+
+    let main_end = one.find("</main>").expect("main closes");
+    let nav = one
+        .find("<nav class=\"page-navigation\"")
+        .expect("page navigation");
+    let content_end = main_end + one[main_end..].find("</div>").expect("content closes");
+    assert!(
+        main_end < nav && nav < content_end,
+        "the strip is the next child of #quarto-content after main: {one}"
+    );
+
+    let toc = &one[one.find("id=\"TOC\"").expect("toc")..];
+    let toc = &toc[..toc.find("</nav>").unwrap()];
+    assert!(
+        toc.contains("<span class=\"header-section-number\">1.1</span> First"),
+        "{toc}"
+    );
+    assert!(
+        toc.contains("<span class=\"header-section-number\">1.2</span> Third"),
+        "{toc}"
+    );
+    assert_eq!(
+        toc.matches("header-section-number").count(),
+        2,
+        "the unnumbered section's entry has no number: {toc}"
+    );
+}
