@@ -2,7 +2,7 @@
 title: 'render: --output-dir replaces the project output directory at discovery'
 date: 2026-12-01
 description: 'q2 render --output-dir was a second output root next to ProjectContext.output_dir, patched in per consumer (#1382). Apply it once, at project discovery, as Quarto 1 does, so every consumer agrees.'
-status: in-progress
+status: completed
 ---
 
 **Braid:** bd-output-dir-second-root-9qa9bb3c
