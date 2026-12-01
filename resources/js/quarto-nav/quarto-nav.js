@@ -349,7 +349,7 @@
   // (a book's `sharing:` tools); fill it in, as Q1's quarto-nav.js does.
   // Runs once at init, like the sidebar scroll below.
   const sharingLinks = window.document.querySelectorAll(
-    "a.sidebar-tools-main-item, a.quarto-navigation-tool"
+    "a.sidebar-tools-main-item, a.quarto-navbar-tools-item, a.quarto-navigation-tool"
   );
   for (const sharingLink of sharingLinks) {
     const href = sharingLink.getAttribute("href");

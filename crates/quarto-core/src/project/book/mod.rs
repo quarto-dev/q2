@@ -28,7 +28,9 @@ pub mod static_analyzer;
 // request runs it); the native tail inside it is `cfg(not(wasm32))`.
 pub(crate) mod single_file_render;
 
-pub use bibliography::{aggregate_chapter_citations, build_merged_bibliography};
+pub use bibliography::{
+    MergedBibliography, aggregate_chapter_citations, build_merged_bibliography,
+};
 pub(crate) use chapter::prepare_page_in_book;
 #[cfg(not(target_arch = "wasm32"))]
 pub use chapter::render_chapter_alone;

@@ -1658,3 +1658,194 @@ fn non_book_render_is_byte_identical_without_the_registry() {
         html
     );
 }
+
+/// A book's references page is the chapter's own title over the `#refs`
+/// div, as in Quarto 1: no appendix container and no second "References"
+/// heading (the late bibliography pass of GH #1221 is for single
+/// documents). The list carries the style's hanging indent, and a DOI is
+/// a link.
+#[test]
+fn references_page_has_one_heading_a_hanging_indent_and_linked_dois() {
+    let temp = TempDir::new().unwrap();
+    let project_dir = canonical(temp.path());
+    write(
+        &project_dir.join("_quarto.yml"),
+        r#"project:
+  type: book
+
+book:
+  title: "Refs Book"
+  chapters:
+    - index.qmd
+    - references.qmd
+
+bibliography: refs.bib
+"#,
+    );
+    write(
+        &project_dir.join("refs.bib"),
+        r#"@article{knuth84,
+  author = {Knuth, Donald E.},
+  title = {Literate Programming},
+  journal = {The Computer Journal},
+  year = {1984},
+  volume = {27},
+  number = {2},
+  pages = {97--111},
+  doi = {10.1093/comjnl/27.2.97}
+}
+"#,
+    );
+    write(
+        &project_dir.join("index.qmd"),
+        "# Preface {.unnumbered}\n\nSee @knuth84.\n",
+    );
+    write(
+        &project_dir.join("references.qmd"),
+        "# References {.unnumbered}\n\n::: {#refs}\n:::\n",
+    );
+    let outputs = render_book_with_options(&project_dir, RenderToFileOptions::default());
+    let references = read_output(&outputs, "references");
+
+    assert!(
+        !references.contains("quarto-appendix") && !references.contains("quarto-bibliography"),
+        "a book page gets no appendix container: {references}"
+    );
+    assert!(
+        !references.contains("quarto-appendix-heading") && !references.contains("<h2"),
+        "the chapter title is the only References heading: {references}"
+    );
+    assert!(
+        references.contains("class=\"references csl-bib-body hanging-indent\""),
+        "{references}"
+    );
+    assert!(
+        references.contains(
+            "97–111. <a href=\"https://doi.org/10.1093/comjnl/27.2.97\">https://doi.org/10.1093/comjnl/27.2.97</a>."
+        ),
+        "the DOI is a link, with the delimiter's space before it: {references}"
+    );
+}
+
+/// An HTML book page has a table of contents by default (Quarto 1's book
+/// default). A chapter with no headings keeps the margin column its
+/// neighbours use for theirs, so the text column does not move as the
+/// reader pages through the book. Quarto 1 does the same: no
+/// `fullcontent` on `<body>`.
+#[test]
+fn chapter_without_headings_keeps_the_margin_column() {
+    let temp = TempDir::new().unwrap();
+    let project_dir = canonical(temp.path());
+    write(
+        &project_dir.join("_quarto.yml"),
+        r#"project:
+  type: book
+
+book:
+  title: "Margin Book"
+  chapters:
+    - index.qmd
+    - sections.qmd
+    - flat.qmd
+"#,
+    );
+    write(
+        &project_dir.join("index.qmd"),
+        "# Preface {.unnumbered}\n\nHello.\n",
+    );
+    write(
+        &project_dir.join("sections.qmd"),
+        "# Sections\n\n## One\n\nText.\n\n## Two\n\nText.\n",
+    );
+    write(&project_dir.join("flat.qmd"), "# Flat\n\nOnly text.\n");
+    let outputs = render_book_with_options(&project_dir, RenderToFileOptions::default());
+
+    let body_class = |stem: &str| {
+        let html = read_output(&outputs, stem);
+        let start = html.find("<body class=\"").expect("body class") + "<body class=\"".len();
+        let end = start + html[start..].find('"').unwrap();
+        html[start..end].to_string()
+    };
+    let sections = body_class("sections");
+    let flat = body_class("flat");
+    assert!(!sections.contains("fullcontent"), "{sections}");
+    assert!(
+        read_output(&outputs, "sections").contains("id=\"TOC\""),
+        "an HTML book page has a table of contents by default"
+    );
+    assert!(
+        !flat.contains("fullcontent"),
+        "a chapter with no headings must not widen: {flat}"
+    );
+    assert_eq!(sections, flat, "both chapters share one page shell");
+}
+
+/// A book with a navbar shows its repository, download and share tools in
+/// the navbar's tools slot, and the sidebar shows none, as in Quarto 1.
+#[test]
+fn book_with_a_navbar_shows_its_tools_in_the_navbar() {
+    let temp = TempDir::new().unwrap();
+    let project_dir = canonical(temp.path());
+    write(
+        &project_dir.join("_quarto.yml"),
+        r#"project:
+  type: book
+
+book:
+  title: "Navbar Book"
+  repo-url: https://github.com/example/navbar-book
+  downloads: [epub]
+  sharing: [twitter, facebook]
+  navbar:
+    left:
+      - text: Home
+        href: index.qmd
+  chapters:
+    - index.qmd
+    - part/deep.qmd
+"#,
+    );
+    write(
+        &project_dir.join("index.qmd"),
+        "# Preface {.unnumbered}\n\nHello.\n",
+    );
+    write(
+        &project_dir.join("part").join("deep.qmd"),
+        "# Deep\n\nText.\n",
+    );
+    let outputs = render_book_with_options(&project_dir, RenderToFileOptions::default());
+    let index = read_output(&outputs, "index");
+    let deep = read_output(&outputs, "deep");
+
+    let at = |html: &str, needle: &str| {
+        html.find(needle)
+            .unwrap_or_else(|| panic!("`{needle}` not found in: {html}"))
+    };
+    let slot = at(&index, "<div class=\"quarto-navbar-tools tools-wide\">");
+    let repo = at(
+        &index,
+        "href=\"https://github.com/example/navbar-book\" title=\"Source Code\"",
+    );
+    let download = at(&index, "href=\"Navbar-Book.epub\" title=\"Download ePub\"");
+    let share = at(&index, "title=\"Share\"");
+    assert!(
+        slot < repo && repo < download && download < share,
+        "Quarto 1's tool order, inside the navbar slot"
+    );
+    assert!(
+        index.contains(
+            "<a class=\"dropdown-item quarto-navbar-tools-item\" \
+             href=\"https://twitter.com/intent/tweet?url=|url|\""
+        ),
+        "{index}"
+    );
+    assert!(
+        !index.contains("sidebar-tools-main tools-wide"),
+        "the tools are not repeated in the sidebar: {index}"
+    );
+    // From a subfolder the download link climbs to the book root.
+    at(
+        &deep,
+        "href=\"../Navbar-Book.epub\" title=\"Download ePub\"",
+    );
+}

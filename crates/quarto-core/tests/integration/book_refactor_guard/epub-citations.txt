@@ -1445,7 +1445,7 @@ epub_entries:
 <div id="quarto-appendix" class="default">
 <section id="quarto-bibliography" class="level2 anchored quarto-appendix-heading" role="doc-bibliography">
 <h2 class="anchored quarto-appendix-heading">References</h2>
-<div id="refs" class="references csl-bib-body" role="list">
+<div id="refs" class="references csl-bib-body hanging-indent" role="list">
 <div id="ref-doe2020" class="csl-entry" role="listitem">
 Doe, Jane. 2020. <em>A Paper</em>.
 </div>

@@ -176,20 +176,30 @@ pub fn navbar_to_html(
     // the state never reached assistive tech. The runtime keeps
     // `aria-checked` in sync; it starts `false` like Q1's template. Both
     // `title` (hover tooltip) and `aria-label` carry the label, as in Q1.
-    if navbar.dark_mode_toggle {
-        let label = escape_attr(
-            navbar
-                .dark_toggle_label
-                .as_deref()
-                .unwrap_or(DEFAULT_TOGGLE_DARK_MODE_LABEL),
-        );
-        html.push_str("      <div class=\"quarto-navbar-tools\">\n");
+    //
+    // `navbar.tools` come first, then the toggle, as in Q1's
+    // `navtools.ejs`. More than two entries get `tools-wide`.
+    if navbar.dark_mode_toggle || !navbar.tools.is_empty() {
+        let count = navbar.tools.len() + usize::from(navbar.dark_mode_toggle);
+        let wide = if count > 2 { " tools-wide" } else { "" };
         html.push_str(&format!(
-            "        <button type=\"button\" role=\"switch\" aria-checked=\"false\" \
-             class=\"quarto-color-scheme-toggle quarto-navigation-tool px-1\" \
-             onclick=\"window.quartoToggleColorScheme(); return false;\" \
-             title=\"{label}\" aria-label=\"{label}\"><i class=\"bi\"></i></button>\n",
+            "      <div class=\"quarto-navbar-tools{wide}\">\n"
         ));
+        html.push_str(&tool_items_html(&navbar.tools, "quarto-navbar-tools-item"));
+        if navbar.dark_mode_toggle {
+            let label = escape_attr(
+                navbar
+                    .dark_toggle_label
+                    .as_deref()
+                    .unwrap_or(DEFAULT_TOGGLE_DARK_MODE_LABEL),
+            );
+            html.push_str(&format!(
+                "        <button type=\"button\" role=\"switch\" aria-checked=\"false\" \
+                 class=\"quarto-color-scheme-toggle quarto-navigation-tool px-1\" \
+                 onclick=\"window.quartoToggleColorScheme(); return false;\" \
+                 title=\"{label}\" aria-label=\"{label}\"><i class=\"bi\"></i></button>\n",
+            ));
+        }
         html.push_str("      </div>\n");
     }
     html.push_str("    </div>\n");
@@ -662,12 +672,25 @@ pub struct SidebarSearch<'a> {
 /// `navtools.ejs` (the `tools` loop). Empty when there are no tools.
 ///
 /// More than two tools get `tools-wide`, which Q1 uses to let the row
-/// drop under the title. A menu's trigger is a `<button>` here (Q1 uses
-/// `<a href="" role="link">`): it opens a menu and goes nowhere.
+/// drop under the title.
 fn sidebar_tools_html(tools: &[SidebarTool]) -> String {
     if tools.is_empty() {
         return String::new();
     }
+    let wide = if tools.len() > 2 { " tools-wide" } else { "" };
+    let mut html = format!("\n      <div class=\"sidebar-tools-main{wide}\">\n");
+    html.push_str(&tool_items_html(tools, "sidebar-tools-main-item"));
+    html.push_str("      </div>\n    ");
+    html
+}
+
+/// The links and dropdowns of a `tools:` list, shared by the sidebar and
+/// the navbar. `menu_item_class` is the class Q1 gives a dropdown entry
+/// (`sidebar-tools-main-item` or `quarto-navbar-tools-item`).
+///
+/// A menu's trigger is a `<button>` here (Q1 uses `<a href=""
+/// role="link">`): it opens a menu and goes nowhere.
+fn tool_items_html(tools: &[SidebarTool], menu_item_class: &str) -> String {
     let icon = |tool: &SidebarTool, extra: &str| match tool.icon.as_deref() {
         Some(name) if !name.is_empty() => format!(
             "<i class=\"bi bi-{}{extra}\" aria-hidden=\"true\"></i>",
@@ -686,8 +709,7 @@ fn sidebar_tools_html(tools: &[SidebarTool]) -> String {
         attrs
     };
 
-    let wide = if tools.len() > 2 { " tools-wide" } else { "" };
-    let mut html = format!("\n      <div class=\"sidebar-tools-main{wide}\">\n");
+    let mut html = String::new();
     let mut dropdowns = 0;
     for tool in tools {
         let label = escape_attr(&tool.text);
@@ -713,7 +735,7 @@ fn sidebar_tools_html(tools: &[SidebarTool]) -> String {
         ));
         for item in &tool.menu {
             html.push_str(&format!(
-                "            <li><a class=\"dropdown-item sidebar-tools-main-item\" \
+                "            <li><a class=\"dropdown-item {menu_item_class}\" \
                  href=\"{}\"{}>{}{}</a></li>\n",
                 escape_attr(item.href.as_deref().unwrap_or("")),
                 link_attrs(item),
@@ -723,7 +745,6 @@ fn sidebar_tools_html(tools: &[SidebarTool]) -> String {
         }
         html.push_str("          </ul>\n        </div>\n");
     }
-    html.push_str("      </div>\n    ");
     html
 }
 

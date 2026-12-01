@@ -81,7 +81,13 @@ impl PipelineStage for AppendixBibliographyStage {
             ));
         };
 
-        if place_bibliography(&mut doc.ast) {
+        // A page of an HTML book keeps its `#refs` div where the author (or
+        // the book's references chapter) put it, as in Quarto 1: no appendix
+        // container and no second "References" heading under the chapter's
+        // own title. `AppendixStructureTransform` skips book pages for the
+        // same reason.
+        let book_page = ctx.project.project_kind() == crate::project::ProjectKind::Book;
+        if !book_page && place_bibliography(&mut doc.ast) {
             trace_event!(
                 ctx,
                 EventLevel::Debug,

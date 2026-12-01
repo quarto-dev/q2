@@ -1403,7 +1403,23 @@ pub fn render_with_compiled_template(
         // Q1: `!hasRightContent && !hasMarginContent && !hasToc`. Under
         // `page-layout: full` the main-column suggestion above is the
         // remedy instead — Q1 takes one route or the other, never both.
-        if !has_toc && !has_margin_categories && !page_layout_full {
+        //
+        // A book page that asks for a TOC keeps the margin column even
+        // when the chapter has no headings to list. Chapters with and
+        // without headings then share one text column, so the page does
+        // not jump sideways as the reader moves through the book. That is
+        // Q1's behavior everywhere (its `hasToc` is true for an empty
+        // `nav#TOC`); outside books Q2 keeps collapsing the column, the
+        // divergence bd-no-toc-reserves-margin-column-s8nonx0w left in
+        // place for pages such as `404.html`.
+        let book_reserves_margin = !toc_relocated
+            && meta
+                .get("book")
+                .is_some_and(|book| book.as_bool().is_none())
+            && meta.get("toc").is_some_and(|toc| {
+                toc.as_bool() == Some(true) || toc.as_plain_text().as_deref() == Some("auto")
+            });
+        if !has_toc && !has_margin_categories && !page_layout_full && !book_reserves_margin {
             classes.push("fullcontent".to_string());
         }
         let navbar_rendered = meta
