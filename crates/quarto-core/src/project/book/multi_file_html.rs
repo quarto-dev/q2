@@ -520,11 +520,12 @@ pub(crate) async fn render_book_multi_file_html(
                 references,
                 runtime.as_ref(),
             ) {
-                Ok(bib_blocks) => {
-                    pampa::citeproc_filter::insert_bibliography(
-                        &mut references_chapter.paused.ast.blocks,
-                        bib_blocks,
-                    );
+                Ok(merged) => {
+                    let blocks = &mut references_chapter.paused.ast.blocks;
+                    pampa::citeproc_filter::insert_bibliography(blocks, merged.blocks);
+                    if merged.hanging_indent {
+                        pampa::citeproc_filter::mark_hanging_indent(blocks);
+                    }
                 }
                 Err(e) => {
                     failures.push(file_failure_from_error(

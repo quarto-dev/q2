@@ -55,6 +55,15 @@ pub fn aggregate_chapter_citations(
     (order, references)
 }
 
+/// The book-wide bibliography [`build_merged_bibliography`] formats.
+pub struct MergedBibliography {
+    /// One `csl-entry` div per reference.
+    pub blocks: Vec<Block>,
+    /// Whether the CSL style sets its bibliography with a hanging indent;
+    /// the `#refs` div then takes the `hanging-indent` class.
+    pub hanging_indent: bool,
+}
+
 /// Build the project-wide merged bibliography: one fresh
 /// `quarto_citeproc::Processor` over the union of every chapter's cited
 /// references, seeded with citation-number and disambiguation state in
@@ -78,7 +87,7 @@ pub fn build_merged_bibliography(
     cited_order: &[String],
     references: Vec<Reference>,
     runtime: &dyn quarto_system_runtime::SystemRuntime,
-) -> Result<Vec<Block>> {
+) -> Result<MergedBibliography> {
     let style = pampa::citeproc_filter::load_csl_style(config, base_dir, runtime).map_err(|e| {
         QuartoError::other(format!(
             "failed to load CSL style for book-wide bibliography merge: {e}"
@@ -88,6 +97,7 @@ pub fn build_merged_bibliography(
     // The references chapter's `lang` picks the locale, as in each
     // chapter's own pass (issue #1110).
     let mut processor = Processor::with_lang(style, config.lang.as_deref());
+    processor.link_bibliography = config.link_bibliography;
     processor.add_references(references);
 
     // Seed citation-number state in book-wide first-cited order (numeric
@@ -119,10 +129,14 @@ pub fn build_merged_bibliography(
             ))
         })?;
 
-    pampa::citeproc_filter::generate_bibliography(&mut processor).map_err(|e| {
+    let blocks = pampa::citeproc_filter::generate_bibliography(&mut processor).map_err(|e| {
         QuartoError::other(format!(
             "failed to format book-wide merged bibliography: {e}"
         ))
+    })?;
+    Ok(MergedBibliography {
+        blocks,
+        hanging_indent: pampa::citeproc_filter::style_has_hanging_indent(&processor),
     })
 }
 
@@ -198,7 +212,8 @@ mod tests {
                 vec![reference.clone()],
                 &quarto_system_runtime::NativeRuntime::new(),
             )
-            .unwrap();
+            .unwrap()
+            .blocks;
             format!("{blocks:?}")
         };
         // Bibliography text stays in separate `Str` chunks; check the month.

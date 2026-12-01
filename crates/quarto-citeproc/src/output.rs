@@ -2766,6 +2766,14 @@ fn get_trailing_char(inlines: &[quarto_pandoc_types::Inline]) -> Option<char> {
                     return Some(c);
                 }
             }
+            // A link's text is content like any other: without this arm the
+            // scan would skip the link and read the character on its far
+            // side, and a delimiter's space next to a linked DOI was dropped.
+            Inline::Link(l) => {
+                if let Some(c) = get_trailing_char(&l.content) {
+                    return Some(c);
+                }
+            }
             _ => {}
         }
     }
@@ -2807,6 +2815,14 @@ fn get_leading_char(inlines: &[quarto_pandoc_types::Inline]) -> Option<char> {
             }
             Inline::Span(s) => {
                 if let Some(c) = get_leading_char(&s.content) {
+                    return Some(c);
+                }
+            }
+            // A link's text is content like any other: without this arm the
+            // scan would skip the link and read the character on its far
+            // side, and a delimiter's space next to a linked DOI was dropped.
+            Inline::Link(l) => {
+                if let Some(c) = get_leading_char(&l.content) {
                     return Some(c);
                 }
             }

@@ -1656,7 +1656,8 @@
                       "refs",
                       [
                         "references",
-                        "csl-bib-body"
+                        "csl-bib-body",
+                        "hanging-indent"
                       ],
                       []
                     ],

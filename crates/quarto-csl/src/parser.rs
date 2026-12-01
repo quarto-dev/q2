@@ -753,6 +753,11 @@ impl CslParser {
                 _ => None,
             });
 
+        // Parse hanging-indent (bibliography only)
+        let hanging_indent = self
+            .get_attr(element, "hanging-indent")
+            .is_some_and(|a| a.value == "true");
+
         // Parse subsequent-author-substitute (bibliography only)
         let subsequent_author_substitute = self
             .get_attr(element, "subsequent-author-substitute")
@@ -791,6 +796,7 @@ impl CslParser {
             disambiguation,
             near_note_distance,
             second_field_align,
+            hanging_indent,
             subsequent_author_substitute,
             subsequent_author_substitute_rule,
             source_info: element.source_info.clone(),

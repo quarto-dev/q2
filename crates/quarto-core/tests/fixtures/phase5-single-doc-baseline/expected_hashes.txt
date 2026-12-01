@@ -553,7 +553,7 @@
 # `.quarto-layout-row` / `.quarto-layout-cell` rules from Q1's
 # `_quarto-rules.scss`. doc.html unchanged: the baseline document has no
 # layout panel.
-doc_files/styles.css 3b47e58903f75982a86575dd59b77be12041a4072a235d2867f3546e0a3c0580
+doc_files/styles.css 94bb97889aab61fa56b10ca4397881481b4cc6c52e6374b4eb269e5eaa90ae5b
 # Re-captured 2026-11-30 (bd-l1bar4ad, GH #1419): doc.html changed because
 # the AnchorJS init now passes `icon: '\ue9cb'` (Q1's link glyph) instead of
 # `icon: ''`. Verified the only delta: putting `icon: ''` back in the new
