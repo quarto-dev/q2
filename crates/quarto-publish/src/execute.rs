@@ -280,6 +280,8 @@ mod tests {
             title: "Test".into(),
             slug: "test".into(),
             site_url: None,
+            source: PathBuf::from("/tmp/fake-project"),
+            provider_options: serde_json::Value::Null,
         }
     }
 

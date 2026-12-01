@@ -31,7 +31,7 @@ use crate::provider::{PreparedPublish, PublishProvider};
 use crate::renderer::{PublishRenderFlags, PublishRenderer};
 use crate::types::{
     AccountToken, PublishAction, PublishDestination, PublishError, PublishEvent, PublishInput,
-    PublishOutcome, PublishRecord, PublishSummary, PublishUx,
+    PublishKind, PublishOutcome, PublishRecord, PublishSummary, PublishUx,
 };
 
 pub const PROVIDER_NAME: &str = "gh-pages";
@@ -156,6 +156,15 @@ impl PublishProvider for GhPagesProvider {
         host: &dyn PublishHost,
         _target: Option<&PublishRecord>,
     ) -> Result<PreparedPublish, PublishError> {
+        // Q1 stages a single document as `index.html` (or a PDF
+        // wrapper) before pushing; that staging is not ported yet.
+        if input.kind == PublishKind::Document {
+            return Err(unable_to_publish(
+                PROVIDER_NAME,
+                "publishing a single document to GitHub Pages is not supported yet; \
+                 publish a website project (a directory with _quarto.yml) instead",
+            ));
+        }
         let project_dir = input.project_dir.clone();
         let ctx = github_context_for_publish(&project_dir, input.site_url.as_deref())
             .map_err(map_git_err)?;

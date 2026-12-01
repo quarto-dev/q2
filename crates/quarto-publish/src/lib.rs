@@ -19,7 +19,7 @@ pub mod types;
 
 pub use execute::{ExecuteArgs, execute, execute_with_builtins};
 
-pub use host::{NativeHost, PublishHost};
+pub use host::{HttpBody, HttpMethod, HttpRequest, HttpResponse, NativeHost, PublishHost};
 pub use provider::{ProviderRegistry, PublishProvider};
 pub use renderer::PublishRenderer;
 pub use types::{
