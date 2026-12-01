@@ -63,6 +63,10 @@ pub struct SourcePlan {
     pub requires: String,
     /// Set when the content uses the `jupyter` engine.
     pub python: Option<SourcePython>,
+    /// Set when the content uses the `knitr` engine (from `renv.lock`).
+    pub r: Option<super::renv::RDependencies>,
+    /// Bundle-only file contents (see [`super::bundle::Overrides`]).
+    pub overrides: super::bundle::Overrides,
 }
 
 /// What the manifest's `python` and `environment.python` say.
@@ -77,6 +81,9 @@ pub struct SourcePython {
 
 /// The dependency file Connect installs from for Jupyter content.
 pub const REQUIREMENTS_FILE: &str = "requirements.txt";
+
+/// The lockfile R dependencies come from for knitr content.
+pub const RENV_LOCK_FILE: &str = "renv.lock";
 
 /// Check that `inv` can be published as q2 source and work out the
 /// bundle contents. Errors are user-facing.
@@ -152,11 +159,11 @@ pub fn plan_source_bundle(inv: &SourceInventory) -> Result<SourcePlan, String> {
     let unsupported: Vec<&str> = engines
         .iter()
         .map(String::as_str)
-        .filter(|e| !matches!(*e, "markdown" | "jupyter"))
+        .filter(|e| !matches!(*e, "markdown" | "jupyter" | "knitr"))
         .collect();
     if !unsupported.is_empty() {
         return Err(format!(
-            "--mode source does not support the {} engine(s) yet (markdown and jupyter only); \
+            "--mode source does not support the {} engine(s) (markdown, jupyter and knitr only); \
              publish with --mode rendered",
             unsupported.join(", ")
         ));
@@ -174,6 +181,12 @@ pub fn plan_source_bundle(inv: &SourceInventory) -> Result<SourcePlan, String> {
     } else {
         None
     };
+    let mut overrides = super::bundle::Overrides::new();
+    let r = if engines.iter().any(|e| e == "knitr") {
+        Some(plan_r(inv, &files, &mut overrides)?)
+    } else {
+        None
+    };
 
     Ok(SourcePlan {
         files,
@@ -185,7 +198,49 @@ pub fn plan_source_bundle(inv: &SourceInventory) -> Result<SourcePlan, String> {
         engines,
         requires,
         python,
+        r,
+        overrides,
     })
+}
+
+/// knitr content: Connect provisions R and installs the manifest's
+/// `packages`, which come from the project's `renv.lock` (q2 never
+/// snapshots the library itself). An `.Rprofile` that activates renv is
+/// neutralized in the bundle, as rsconnect does: `renv/` is not shipped.
+fn plan_r(
+    inv: &SourceInventory,
+    files: &[String],
+    overrides: &mut super::bundle::Overrides,
+) -> Result<super::renv::RDependencies, String> {
+    let knitr_python = inv
+        .inputs
+        .iter()
+        .flat_map(|i| &i.languages)
+        .any(|(lang, engine)| engine == "knitr" && lang == "python");
+    if knitr_python {
+        return Err(
+            "--mode source does not support Python chunks run by knitr (reticulate) yet; \
+             publish with --mode rendered"
+                .to_string(),
+        );
+    }
+    if !files.iter().any(|f| f == RENV_LOCK_FILE) {
+        return Err(format!(
+            "this project uses knitr, so Connect needs an {RENV_LOCK_FILE} at the project root \
+             pinning its R packages (run renv::init() or renv::snapshot() in the project). \
+             q2 does not snapshot your library for you"
+        ));
+    }
+    let text = std::fs::read_to_string(inv.project_dir.join(RENV_LOCK_FILE))
+        .map_err(|e| format!("reading {RENV_LOCK_FILE}: {e}"))?;
+    let deps = super::renv::dependencies_from_lockfile(&text)?;
+    if files.iter().any(|f| f == ".Rprofile")
+        && let Ok(rprofile) = std::fs::read_to_string(inv.project_dir.join(".Rprofile"))
+        && let Some(neutral) = super::renv::neutralize_rprofile(&rprofile)
+    {
+        overrides.insert(".Rprofile".to_string(), neutral.into_bytes());
+    }
+    Ok(deps)
 }
 
 /// Jupyter content: Connect builds a virtualenv from `requirements.txt`
@@ -477,12 +532,67 @@ mod tests {
         assert!(plan_source_bundle(&inv).unwrap_err().contains("index.qmd"));
 
         let mut inv = base.clone();
-        inv.inputs[0].engines = Some(vec!["knitr".into()]);
+        inv.inputs[0].engines = Some(vec!["julia".into()]);
         let err = plan_source_bundle(&inv).unwrap_err();
         assert!(
-            err.contains("knitr") && err.contains("--mode rendered"),
+            err.contains("julia") && err.contains("--mode rendered"),
             "{err}"
         );
+    }
+
+    const LOCK: &str = r#"{"R": {"Version": "4.5.2", "Repositories": [{"Name": "CRAN", "URL": "https://cloud.r-project.org"}]},
+      "Packages": {
+        "knitr": {"Package": "knitr", "Version": "1.50", "Source": "Repository", "Repository": "CRAN"},
+        "rmarkdown": {"Package": "rmarkdown", "Version": "2.30", "Source": "Repository", "Repository": "CRAN"},
+        "jsonlite": {"Package": "jsonlite", "Version": "2.0.0", "Source": "Repository", "Repository": "CRAN"}}}"#;
+
+    fn knitr_inventory(dir: &Path) -> SourceInventory {
+        let mut inv = inventory(dir);
+        inv.inputs[1].engines = Some(vec!["knitr".into()]);
+        inv.inputs[1].languages = vec![("r".into(), "knitr".into())];
+        inv
+    }
+
+    #[test]
+    fn knitr_plan_reads_renv_lock_and_neutralizes_rprofile() {
+        let t = tempfile::TempDir::new().unwrap();
+        for f in ["_quarto.yml", "index.qmd", "about.qmd", "renv/activate.R"] {
+            touch(t.path(), f);
+        }
+        fs::write(t.path().join("renv.lock"), LOCK).unwrap();
+        fs::write(t.path().join(".Rprofile"), "source(\"renv/activate.R\")\n").unwrap();
+        let plan = plan_source_bundle(&knitr_inventory(t.path())).unwrap();
+        assert_eq!(plan.engines, vec!["knitr"]);
+        let r = plan.r.unwrap();
+        assert_eq!(r.r_version, "4.5.2");
+        assert_eq!(r.packages["knitr"].source, "CRAN");
+        assert!(plan.files.contains(&"renv.lock".to_string()));
+        assert!(!plan.files.iter().any(|f| f.starts_with("renv/")));
+        assert!(
+            String::from_utf8(plan.overrides[".Rprofile"].clone())
+                .unwrap()
+                .starts_with("# Line commented out by q2 publish")
+        );
+    }
+
+    #[test]
+    fn knitr_guards() {
+        let t = tempfile::TempDir::new().unwrap();
+        for f in ["_quarto.yml", "index.qmd", "about.qmd"] {
+            touch(t.path(), f);
+        }
+        let err = plan_source_bundle(&knitr_inventory(t.path())).unwrap_err();
+        assert!(
+            err.contains("renv.lock") && err.contains("renv::snapshot()"),
+            "{err}"
+        );
+
+        fs::write(t.path().join("renv.lock"), LOCK).unwrap();
+        let mut inv = knitr_inventory(t.path());
+        inv.inputs[1]
+            .languages
+            .push(("python".into(), "knitr".into()));
+        assert!(plan_source_bundle(&inv).unwrap_err().contains("reticulate"));
     }
 
     fn jupyter_inventory(dir: &Path) -> SourceInventory {

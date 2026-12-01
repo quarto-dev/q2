@@ -72,8 +72,9 @@ fn markdown_website_gets_a_quarto2_source_manifest() {
     assert_eq!(files, vec!["_quarto.yml", "about.qmd", "index.qmd"]);
 }
 
+/// R code is detected as knitr content, which needs an renv.lock.
 #[test]
-fn r_code_is_detected_and_refused_for_now() {
+fn r_code_needs_an_renv_lock() {
     let t = tempfile::TempDir::new().unwrap();
     let d = t.path();
     write(
@@ -83,9 +84,56 @@ fn r_code_is_detected_and_refused_for_now() {
     );
     write(d, "doc.qmd", "```{r}\n1 + 1\n```\n");
     let (ok, _stdout, stderr) = write_manifest(d);
-    assert!(!ok, "knitr should be refused");
-    assert!(stderr.contains("knitr"), "{stderr}");
+    assert!(!ok);
+    assert!(
+        stderr.contains("uses knitr") && stderr.contains("renv.lock"),
+        "{stderr}"
+    );
     assert!(!d.join("manifest.json").exists());
+}
+
+/// With an renv.lock, an R project gets packages/platform/environment.r
+/// without R being installed locally (Pass 1 resolves engines without
+/// running code).
+#[test]
+fn r_project_with_renv_lock_gets_r_sections() {
+    let t = tempfile::TempDir::new().unwrap();
+    let d = t.path();
+    write(
+        d,
+        "_quarto.yml",
+        "project:\n  type: default\nquarto-required: \"^2\"\n",
+    );
+    write(d, "doc.qmd", "```{r}\n1 + 1\n```\n");
+    write(
+        d,
+        "renv.lock",
+        r#"{"R": {"Version": "4.5.2", "Repositories": [{"Name": "CRAN", "URL": "https://cloud.r-project.org"}]},
+          "Packages": {
+            "knitr": {"Package": "knitr", "Version": "1.50", "Source": "Repository", "Repository": "CRAN"},
+            "rmarkdown": {"Package": "rmarkdown", "Version": "2.30", "Source": "Repository", "Repository": "CRAN"},
+            "jsonlite": {"Package": "jsonlite", "Version": "2.0.0", "Source": "Repository", "Repository": "CRAN"}}}"#,
+    );
+    write(d, ".Rprofile", "source(\"renv/activate.R\")\n");
+    let (ok, _stdout, stderr) = write_manifest(d);
+    assert!(ok, "{stderr}");
+    let manifest: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(d.join("manifest.json")).unwrap()).unwrap();
+    assert_eq!(manifest["quarto"]["engines"], serde_json::json!(["knitr"]));
+    assert_eq!(manifest["platform"], "4.5.2");
+    assert_eq!(manifest["environment"]["r"]["requires"], "~=4.5.0");
+    assert_eq!(manifest["packages"]["knitr"]["Source"], "CRAN");
+    assert_eq!(
+        manifest["packages"]["knitr"]["Repository"],
+        "https://cloud.r-project.org"
+    );
+    // The .Rprofile in the manifest is the neutralized bundle copy; the
+    // user's file is untouched.
+    assert!(manifest["files"][".Rprofile"]["checksum"].is_string());
+    assert_eq!(
+        std::fs::read_to_string(d.join(".Rprofile")).unwrap(),
+        "source(\"renv/activate.R\")\n"
+    );
 }
 
 /// Python code is detected as Jupyter content, which needs a

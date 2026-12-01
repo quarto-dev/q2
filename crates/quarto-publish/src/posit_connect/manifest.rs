@@ -84,6 +84,8 @@ pub struct Environment {
     pub quarto: RuntimeRequirement,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub python: Option<RuntimeRequirement>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub r: Option<RuntimeRequirement>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -136,7 +138,7 @@ pub fn source_manifest(
     Manifest {
         version: 1,
         locale: "en_US".to_string(),
-        platform: None,
+        platform: plan.r.as_ref().map(|r| r.r_version.clone()),
         metadata: Metadata {
             appmode: "quarto-static".to_string(),
             primary_rmd: Some(plan.primary.clone()),
@@ -165,8 +167,14 @@ pub fn source_manifest(
                 .as_ref()
                 .and_then(|py| py.requires.clone())
                 .map(|requires| RuntimeRequirement { requires }),
+            r: plan.r.as_ref().map(|r| RuntimeRequirement {
+                requires: r.requires.clone(),
+            }),
         }),
-        packages: None,
+        packages: plan
+            .r
+            .as_ref()
+            .map(|r| serde_json::to_value(&r.packages).expect("packages serialize")),
         files,
         users: None,
     }
@@ -217,6 +225,8 @@ mod tests {
             engines: vec!["markdown".into()],
             requires: ">=2,<3".into(),
             python: None,
+            r: None,
+            overrides: Default::default(),
         };
         let mut files = BTreeMap::new();
         files.insert(
@@ -263,6 +273,8 @@ mod tests {
                 package_file: "requirements.txt".into(),
                 requires: Some("~=3.12.0".into()),
             }),
+            r: None,
+            overrides: Default::default(),
         };
         let v = serde_json::to_value(source_manifest(&plan, BTreeMap::new())).unwrap();
         assert_eq!(
