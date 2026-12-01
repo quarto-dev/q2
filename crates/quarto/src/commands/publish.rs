@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
+use clap::Parser;
 use quarto_core::project::orchestrator::{ProjectPipeline, project_type_for};
 use quarto_core::project::render_scripts;
 use quarto_core::{Format, ProjectContext, RenderToFileOptions};
@@ -21,32 +22,152 @@ use quarto_publish::types::{PublishError, PublishFiles, PublishInput, PublishKin
 use quarto_publish::{ExecuteArgs, NativeHost, ProviderRegistry, execute as run_publish};
 use quarto_system_runtime::{NativeRuntime, SystemRuntime};
 
-/// Arguments to the `quarto publish` subcommand.
-pub struct PublishArgs {
-    pub provider: Option<String>,
+/// `q2 publish <provider> …` — one clap subcommand per built-in
+/// provider, so each provider documents (`q2 publish <provider>
+/// --help`) and validates its own flags. Names that are not built in
+/// fall through to [`PublishTarget::External`] and are looked up in
+/// the runtime [`ProviderRegistry`] (the seam for extension-defined
+/// providers), taking the common flags plus generic `-P key=value`
+/// options.
+#[derive(clap::Subcommand, Debug)]
+pub enum PublishTarget {
+    /// Publish to GitHub Pages (push the rendered site to a `gh-pages` branch)
+    #[command(name = "gh-pages")]
+    GhPages(GhPagesArgs),
+
+    /// A provider that is not built in (looked up at runtime)
+    #[command(external_subcommand)]
+    External(Vec<String>),
+}
+
+/// Flags every provider accepts.
+#[derive(clap::Args, Debug, Clone, Default)]
+pub struct CommonPublishArgs {
+    /// Document or project to publish (defaults to the current directory)
     pub path: Option<String>,
+
+    /// Do not render before publishing
+    #[arg(long = "no-render", action = clap::ArgAction::SetTrue)]
     pub no_render: bool,
+
+    /// Do not prompt for input (errors if input is required)
+    #[arg(long = "no-prompt", action = clap::ArgAction::SetTrue)]
     pub no_prompt: bool,
+
+    /// Do not open the browser to the published URL
+    #[arg(long = "no-browser", action = clap::ArgAction::SetTrue)]
     pub no_browser: bool,
+
+    /// Do not wait for the deployment to be live (incompatible
+    /// with --browser; pass --no-browser too)
+    #[arg(long = "no-wait", action = clap::ArgAction::SetTrue)]
     pub no_wait: bool,
+
+    /// Run prepare + render but do not push or upload anything
+    #[arg(long = "dry-run", action = clap::ArgAction::SetTrue)]
     pub dry_run: bool,
-    pub json: bool,
-    /// `--profile` values; `Some`-like semantics via non-empty vec —
-    /// replaces `QUARTO_PROFILE` when non-empty (bd-fu16z22k).
+
+    /// Active project profile(s) (comma-separated or repeated).
+    #[arg(long)]
     pub profile: Vec<String>,
+
+    /// Emit machine-readable output (implies --no-prompt;
+    /// final PublishOutcome on stdout, NDJSON events on stderr)
+    #[arg(long, action = clap::ArgAction::SetTrue)]
+    pub json: bool,
+}
+
+/// `q2 publish gh-pages` flags (no provider-specific ones yet).
+#[derive(clap::Args, Debug, Clone)]
+pub struct GhPagesArgs {
+    #[command(flatten)]
+    pub common: CommonPublishArgs,
+}
+
+/// Flags for a runtime-registered provider: the common ones plus
+/// untyped `-P key=value` options that land in `provider_options`.
+#[derive(clap::Parser, Debug)]
+#[command(no_binary_name = true)]
+struct ExternalArgs {
+    #[command(flatten)]
+    common: CommonPublishArgs,
+
+    /// Provider option, as KEY=VALUE (repeatable). VALUE is read as a
+    /// YAML scalar, so `-P wait=false` passes a boolean
+    #[arg(short = 'P', long = "option", value_name = "KEY=VALUE")]
+    options: Vec<String>,
+}
+
+/// A parsed `q2 publish` invocation, provider-agnostic.
+struct PublishInvocation {
+    provider: String,
+    common: CommonPublishArgs,
+    /// Provider-specific flags the user actually passed (omitted
+    /// flags must be absent, so they don't mask `_quarto.yml`).
+    provider_cli_options: serde_json::Map<String, serde_json::Value>,
+}
+
+impl PublishInvocation {
+    fn from_target(target: PublishTarget) -> Result<Self> {
+        match target {
+            PublishTarget::GhPages(args) => Ok(Self {
+                provider: "gh-pages".to_string(),
+                common: args.common,
+                provider_cli_options: serde_json::Map::new(),
+            }),
+            PublishTarget::External(argv) => {
+                let mut argv = argv.into_iter();
+                let provider = argv
+                    .next()
+                    .ok_or_else(|| anyhow::anyhow!("missing provider name"))?;
+                let parsed = ExternalArgs::try_parse_from(argv)
+                    .map_err(|e| anyhow::anyhow!("q2 publish {provider}: {e}"))?;
+                Ok(Self {
+                    provider,
+                    common: parsed.common,
+                    provider_cli_options: parse_key_value_options(&parsed.options)?,
+                })
+            }
+        }
+    }
+}
+
+/// Parse `-P key=value` options; values are YAML scalars.
+fn parse_key_value_options(
+    options: &[String],
+) -> Result<serde_json::Map<String, serde_json::Value>> {
+    let mut map = serde_json::Map::new();
+    for opt in options {
+        let (key, value) = opt
+            .split_once('=')
+            .ok_or_else(|| anyhow::anyhow!("-P {opt}: expected KEY=VALUE"))?;
+        if key.is_empty() {
+            anyhow::bail!("-P {opt}: empty KEY");
+        }
+        let value: serde_json::Value = serde_yaml::from_str::<serde_json::Value>(value)
+            .ok()
+            .filter(|v| !v.is_object() && !v.is_array())
+            .unwrap_or_else(|| serde_json::Value::String(value.to_string()));
+        map.insert(key.to_string(), value);
+    }
+    Ok(map)
 }
 
 /// Execute the `quarto publish` command.
-pub fn execute(args: PublishArgs) -> Result<()> {
-    // For Phase 1 the provider is required (no interactive picker
-    // yet). Filed as a follow-up.
-    let provider_name = args.provider.clone().ok_or_else(|| {
+pub fn execute(target: Option<PublishTarget>) -> Result<()> {
+    // No interactive provider picker yet.
+    let target = target.ok_or_else(|| {
         anyhow::anyhow!(
-            "Specify a provider, e.g. `quarto publish gh-pages`. \
+            "Specify a provider, e.g. `q2 publish gh-pages`. \
              Available providers: {}",
             ProviderRegistry::with_builtins().known_names().join(", ")
         )
     })?;
+    let PublishInvocation {
+        provider: provider_name,
+        common: args,
+        provider_cli_options,
+    } = PublishInvocation::from_target(target)?;
 
     // Resolve flag combinations.
     let cli = PublishCli {
@@ -60,7 +181,15 @@ pub fn execute(args: PublishArgs) -> Result<()> {
     let validated = validate_and_resolve(cli).map_err(|e| anyhow::anyhow!("{}", e))?;
     let ux = validated.ux;
 
-    // Resolve the project path.
+    let registry = ProviderRegistry::with_builtins();
+    let provider = registry.find(&provider_name).ok_or_else(|| {
+        anyhow::anyhow!(
+            "unknown provider '{provider_name}'. Available providers: {}",
+            registry.known_names().join(", ")
+        )
+    })?;
+
+    // Resolve the path to publish.
     let runtime: Arc<dyn SystemRuntime> = Arc::new(NativeRuntime::new());
     let cwd = runtime
         .cwd()
@@ -83,32 +212,41 @@ pub fn execute(args: PublishArgs) -> Result<()> {
     .context("failed to discover project context for publish")?;
 
     let project_dir = project.dir.clone();
-    let title = derive_title(&project, &project_dir);
+    let metadata = project.config.metadata.as_ref();
+    let (kind, source) = publish_kind_and_source(&project, &path)?;
+    let title = match kind {
+        PublishKind::Site => derive_title(&project, &project_dir),
+        PublishKind::Document => document_title(&source),
+    };
     let slug = simple_slug(&title);
     let site_url = quarto_core::project::website_config::website_site_url(
-        project
-            .config
-            .metadata
-            .as_ref()
-            .unwrap_or(&Default::default()),
+        metadata.unwrap_or(&Default::default()),
     );
+    let provider_options = quarto_publish::config::merge_provider_options(
+        provider_cli_options,
+        metadata,
+        provider.name(),
+    )
+    .map_err(|e| anyhow::anyhow!("{e}"))?;
 
     let input = PublishInput {
         project_dir: project_dir.clone(),
-        kind: PublishKind::Site,
+        kind,
         title,
         slug,
         site_url,
+        source,
+        provider_options,
     };
 
-    // Construct host, renderer, registry.
+    // Construct host and renderer.
     let host = NativeHost::new(ux.json);
     let renderer = ProjectPublishRenderer {
         project_dir: project_dir.clone(),
+        kind,
         runtime: runtime.clone(),
         profile_selection,
     };
-    let registry = ProviderRegistry::with_builtins();
 
     // Surface validation notes (e.g. dry-run silently turning
     // browser off).
@@ -120,7 +258,7 @@ pub fn execute(args: PublishArgs) -> Result<()> {
 
     // Drive the publish.
     let outcome = pollster::block_on(run_publish(ExecuteArgs {
-        provider_name,
+        provider_name: provider.name().to_string(),
         input,
         ux: ux.clone(),
         registry: &registry,
@@ -151,6 +289,49 @@ pub fn execute(args: PublishArgs) -> Result<()> {
             }
         }
     }
+}
+
+/// Decide what is being published, and which path keys its
+/// `_publish.yml` entry.
+///
+/// A real project (a `_quarto.yml` was found) publishes as a site,
+/// keyed by the project directory. Anything else publishes as a
+/// document, keyed by the document file: the given path when it is a
+/// file, or the only input of a directory that has exactly one (Q1's
+/// rule; more than one is an error). The test is the config file, not
+/// `is_single_file`: discovering a bare directory yields a
+/// directory-shaped context whose "output dir" is the working tree
+/// itself, and publishing that as a site swept up `.git/`.
+fn publish_kind_and_source(
+    project: &ProjectContext,
+    path: &std::path::Path,
+) -> Result<(PublishKind, PathBuf)> {
+    if project.config.config_path.is_some() {
+        return Ok((PublishKind::Site, project.dir.clone()));
+    }
+    if path.is_file() {
+        return Ok((PublishKind::Document, path.to_path_buf()));
+    }
+    match project.files.as_slice() {
+        [only] => Ok((PublishKind::Document, only.input.clone())),
+        [] => anyhow::bail!("nothing to publish in {}", path.display()),
+        _ => anyhow::bail!(
+            "{} has several documents and no _quarto.yml; pass the document to publish \
+             (e.g. `q2 publish <provider> report.qmd`)",
+            path.display()
+        ),
+    }
+}
+
+/// Title for a single-document publish: the file stem. (Q1 reads the
+/// document's `title:`; that needs a parse and lands with document
+/// publishing proper, bd-9bx1od3e.)
+fn document_title(source: &std::path::Path) -> String {
+    source
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("Untitled")
+        .to_string()
 }
 
 /// Derive a site title from project config or directory name.
@@ -201,6 +382,9 @@ fn simple_slug(title: &str) -> String {
 /// no filesystem to walk).
 struct ProjectPublishRenderer {
     project_dir: PathBuf,
+    /// Site or single document; decides how support files are found
+    /// (see the end of `render`).
+    kind: PublishKind,
     runtime: Arc<dyn SystemRuntime>,
     /// `--profile` selection, carried so the render-time (re-)discovery
     /// resolves the same project profiles as the top-level discovery
@@ -223,6 +407,7 @@ impl PublishRenderer for ProjectPublishRenderer {
         let project_dir = self.project_dir.clone();
         let runtime = self.runtime.clone();
         let profile_selection = self.profile_selection.clone();
+        let kind = self.kind;
 
         let result: Result<PublishFiles, PublishError> = pollster::block_on(async move {
             let mut project = ProjectContext::discover_with_profile(
@@ -385,8 +570,36 @@ impl PublishRenderer for ProjectPublishRenderer {
             // Walk the output dir to pick them up. (The walk is
             // bounded to the orchestrator's own output dir, not the
             // user's working tree.)
-            collect_sidecar_files(&output_dir, &mut files)
-                .map_err(|e| PublishError::Other(anyhow::anyhow!("{e}")))?;
+            //
+            // A single document renders next to its source, so its
+            // "output dir" *is* the user's working tree: walk only each
+            // output's `<stem>_files/` support directory instead.
+            match kind {
+                PublishKind::Site => collect_sidecar_files(&output_dir, &mut files)
+                    .map_err(|e| PublishError::Other(anyhow::anyhow!("{e}")))?,
+                PublishKind::Document => {
+                    for o in &summary.outputs {
+                        let Some(stem) = o.output_path.file_stem() else {
+                            continue;
+                        };
+                        let support = o
+                            .output_path
+                            .with_file_name(format!("{}_files", stem.to_string_lossy()));
+                        if support.is_dir() {
+                            let mut support_files = Vec::new();
+                            collect_sidecar_files(&support, &mut support_files)
+                                .map_err(|e| PublishError::Other(anyhow::anyhow!("{e}")))?;
+                            let prefix = support
+                                .strip_prefix(&output_dir)
+                                .unwrap_or(&support)
+                                .to_string_lossy()
+                                .replace('\\', "/");
+                            files
+                                .extend(support_files.into_iter().map(|f| format!("{prefix}/{f}")));
+                        }
+                    }
+                }
+            }
 
             tracing::debug!(
                 "publish: {} files via {} (output_dir={})",
@@ -403,15 +616,33 @@ impl PublishRenderer for ProjectPublishRenderer {
             let mut seen = std::collections::HashSet::new();
             files.retain(|f| seen.insert(f.clone()));
 
+            let root_file = root_file_for(&files);
             Ok(PublishFiles {
                 base_dir: output_dir,
-                root_file: "index.html".to_string(),
+                root_file,
                 files,
             })
         });
 
         result
     }
+}
+
+/// The "front page" of a publish: `index.html` when present (a site,
+/// or a document named `index`), else the first HTML file, else the
+/// first file (Q1's document rule: first HTML, then first PDF, then
+/// first output — PDF-first ordering lands with document publishing,
+/// bd-9bx1od3e).
+fn root_file_for(files: &[String]) -> String {
+    if files.iter().any(|f| f == "index.html") {
+        return "index.html".to_string();
+    }
+    files
+        .iter()
+        .find(|f| f.ends_with(".html") && !f.contains('/'))
+        .or_else(|| files.first())
+        .cloned()
+        .unwrap_or_else(|| "index.html".to_string())
 }
 
 /// Make each path relative to `base` for the render-script file-list
@@ -467,6 +698,70 @@ mod tests {
     }
 
     #[test]
+    fn root_file_prefers_index_then_top_level_html_then_first() {
+        let v = |xs: &[&str]| xs.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(root_file_for(&v(&["a.html", "index.html"])), "index.html");
+        assert_eq!(
+            root_file_for(&v(&["report_files/x.html", "report.html"])),
+            "report.html"
+        );
+        assert_eq!(root_file_for(&v(&["report.pdf"])), "report.pdf");
+        assert_eq!(root_file_for(&[]), "index.html");
+    }
+
+    #[test]
+    fn key_value_options_parse_yaml_scalars() {
+        let m = parse_key_value_options(&[
+            "wait=false".to_string(),
+            "count=3".to_string(),
+            "server=https://x.example/".to_string(),
+            "list=[1,2]".to_string(),
+        ])
+        .unwrap();
+        assert_eq!(m["wait"], serde_json::json!(false));
+        assert_eq!(m["count"], serde_json::json!(3));
+        assert_eq!(m["server"], serde_json::json!("https://x.example/"));
+        // Non-scalars stay strings: -P is for scalar options.
+        assert_eq!(m["list"], serde_json::json!("[1,2]"));
+        assert!(parse_key_value_options(&["novalue".to_string()]).is_err());
+        assert!(parse_key_value_options(&["=x".to_string()]).is_err());
+    }
+
+    #[test]
+    fn publish_target_parses_gh_pages_and_external_providers() {
+        #[derive(clap::Parser)]
+        struct Root {
+            #[command(subcommand)]
+            target: Option<PublishTarget>,
+        }
+        let root =
+            Root::try_parse_from(["publish", "gh-pages", "site", "--dry-run", "--json"]).unwrap();
+        let inv = PublishInvocation::from_target(root.target.unwrap()).unwrap();
+        assert_eq!(inv.provider, "gh-pages");
+        assert_eq!(inv.common.path.as_deref(), Some("site"));
+        assert!(inv.common.dry_run && inv.common.json);
+        assert!(inv.provider_cli_options.is_empty());
+
+        let root = Root::try_parse_from([
+            "publish",
+            "my-host",
+            "doc.qmd",
+            "-P",
+            "wait=false",
+            "--no-render",
+        ])
+        .unwrap();
+        let inv = PublishInvocation::from_target(root.target.unwrap()).unwrap();
+        assert_eq!(inv.provider, "my-host");
+        assert_eq!(inv.common.path.as_deref(), Some("doc.qmd"));
+        assert!(inv.common.no_render);
+        assert_eq!(inv.provider_cli_options["wait"], serde_json::json!(false));
+
+        // Built-in subcommands reject flags they don't define.
+        assert!(Root::try_parse_from(["publish", "gh-pages", "-P", "x=1"]).is_err());
+    }
+
+    #[test]
     fn simple_slug_handles_empty_and_punctuation() {
         assert_eq!(simple_slug(""), "untitled");
         assert_eq!(simple_slug("!!!"), "untitled");
@@ -515,6 +810,7 @@ mod tests {
         let runtime: Arc<dyn SystemRuntime> = Arc::new(NativeRuntime::new());
         let renderer = ProjectPublishRenderer {
             project_dir: project_dir.clone(),
+            kind: PublishKind::Site,
             runtime,
             profile_selection: None,
         };
