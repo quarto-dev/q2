@@ -8,7 +8,10 @@
 //! - **`rendered`** (default; Q1 parity): render locally, upload the
 //!   output as an `appmode: static` bundle. Works on every Connect.
 //! - **`source`**: upload sources + a `quarto-static` manifest and let
-//!   Connect render with q2. Lands in P2 (bd-um0i0hy0).
+//!   Connect render with q2 ([`source`], [`requires`]). Projects only
+//!   (a `_quarto.yml`), engine `markdown` only for now (jupyter: P3,
+//!   knitr: P6). `--write-manifest` writes the manifest into the
+//!   project without publishing (for Connect's git-backed content).
 //!
 //! Flow (Q1's `rsconnect.ts`, restructured into prepare → commit):
 //!
@@ -27,6 +30,8 @@ pub mod accounts;
 pub mod bundle;
 pub mod client;
 pub mod manifest;
+pub mod requires;
+pub mod source;
 
 use std::path::PathBuf;
 
@@ -80,6 +85,10 @@ pub struct ConnectOptions {
     pub id: Option<String>,
     /// Content title (new content; also updates existing content).
     pub title: Option<String>,
+    /// Write `manifest.json` into the project instead of publishing
+    /// (source mode). Handled by the CLI via [`write_source_manifest`].
+    #[serde(default)]
+    pub write_manifest: bool,
 }
 
 /// Where the provider reads credentials from. Injected so tests never
@@ -181,6 +190,12 @@ impl PublishProvider for PositConnectProvider {
         true
     }
 
+    /// Mode-dependent, so checked in `prepare`: rendered mode needs a
+    /// render; source mode never renders locally.
+    fn requires_render(&self) -> bool {
+        false
+    }
+
     async fn publish_record(
         &self,
         input: &PublishInput,
@@ -272,12 +287,6 @@ impl PublishProvider for PositConnectProvider {
         target: Option<&PublishRecord>,
     ) -> Result<PreparedPublish, PublishError> {
         let opts = options(input)?;
-        if opts.mode == ConnectMode::Source {
-            return Err(unable_to_publish(
-                PROVIDER_NAME,
-                "--mode source is not available yet; use --mode rendered (the default)",
-            ));
-        }
         let AccountToken::Authorized {
             server: Some(server),
             token,
@@ -315,29 +324,38 @@ impl PublishProvider for PositConnectProvider {
             None => None,
         };
 
-        host.emit(PublishEvent::RenderStart).await;
-        let files = renderer
-            .render(&PublishRenderFlags {
-                site_url: input.site_url.clone(),
-            })
-            .await?;
-        host.emit(PublishEvent::RenderComplete).await;
-        if files.files.is_empty() {
-            return Err(unable_to_publish(
-                PROVIDER_NAME,
-                "the render produced no files to publish",
-            ));
-        }
+        let (files, manifest) = match opts.mode {
+            ConnectMode::Rendered => {
+                if !ux.render {
+                    return Err(unable_to_publish(
+                        PROVIDER_NAME,
+                        "--mode rendered publishes a fresh render; --no-render is only \
+                         meaningful with --mode source (which never renders locally)",
+                    ));
+                }
+                rendered_bundle_parts(input, renderer, host).await?
+            }
+            ConnectMode::Source => {
+                let (plan, files, manifest) = source_bundle_parts(renderer).await?;
+                host.emit(PublishEvent::Note {
+                    message: format!(
+                        "Source bundle: {} files; Connect renders {} with Quarto {} ({})",
+                        plan.files.len(),
+                        plan.primary,
+                        plan.quarto_version,
+                        plan.requires
+                    ),
+                })
+                .await;
+                (files, manifest)
+            }
+        };
 
         let bundle_dir = tempfile::Builder::new()
             .prefix("quarto-connect-bundle-")
             .tempdir()
             .map_err(|e| PublishError::Other(anyhow::anyhow!("creating bundle dir: {e}")))?;
         let bundle_path = bundle_dir.path().join("bundle.tar.gz");
-        let checksums = bundle::checksum_files(&files.base_dir, &files.files).map_err(|e| {
-            unable_to_publish(PROVIDER_NAME, format!("reading rendered output: {e}"))
-        })?;
-        let manifest = manifest::static_manifest(&files.root_file, input.kind, checksums);
         let summary = bundle::write_bundle(&files.base_dir, &manifest, &bundle_path)
             .map_err(|e| PublishError::Other(anyhow::anyhow!("writing bundle: {e}")))?;
 
@@ -485,6 +503,78 @@ impl PublishProvider for PositConnectProvider {
             dry_run: false,
         })
     }
+}
+
+/// Render locally; the files are the output, the manifest `static`.
+async fn rendered_bundle_parts(
+    input: &PublishInput,
+    renderer: &dyn PublishRenderer,
+    host: &dyn PublishHost,
+) -> Result<(crate::types::PublishFiles, manifest::Manifest), PublishError> {
+    host.emit(PublishEvent::RenderStart).await;
+    let files = renderer
+        .render(&PublishRenderFlags {
+            site_url: input.site_url.clone(),
+        })
+        .await?;
+    host.emit(PublishEvent::RenderComplete).await;
+    if files.files.is_empty() {
+        return Err(unable_to_publish(
+            PROVIDER_NAME,
+            "the render produced no files to publish",
+        ));
+    }
+    let checksums = bundle::checksum_files(&files.base_dir, &files.files)
+        .map_err(|e| unable_to_publish(PROVIDER_NAME, format!("reading rendered output: {e}")))?;
+    let manifest = manifest::static_manifest(&files.root_file, input.kind, checksums);
+    Ok((files, manifest))
+}
+
+/// Inventory the sources (no render); the files are the project, the
+/// manifest `quarto-static`.
+async fn source_bundle_parts(
+    renderer: &dyn PublishRenderer,
+) -> Result<
+    (
+        source::SourcePlan,
+        crate::types::PublishFiles,
+        manifest::Manifest,
+    ),
+    PublishError,
+> {
+    let inventory = renderer.inventory().await?;
+    let plan =
+        source::plan_source_bundle(&inventory).map_err(|m| unable_to_publish(PROVIDER_NAME, m))?;
+    let checksums = bundle::checksum_files(&inventory.project_dir, &plan.files)
+        .map_err(|e| unable_to_publish(PROVIDER_NAME, format!("reading sources: {e}")))?;
+    let manifest = manifest::source_manifest(&plan, checksums);
+    let files = crate::types::PublishFiles {
+        base_dir: inventory.project_dir.clone(),
+        root_file: plan.primary.clone(),
+        files: plan.files.clone(),
+    };
+    Ok((plan, files, manifest))
+}
+
+/// `--write-manifest`: write the source manifest to
+/// `<project>/manifest.json` (rsconnect's `writeManifest()`), without
+/// credentials or network. Committed, it lets Connect publish the
+/// project from git. Returns the path written and the plan.
+pub async fn write_source_manifest(
+    renderer: &dyn PublishRenderer,
+) -> Result<(PathBuf, source::SourcePlan), PublishError> {
+    let (plan, files, manifest) = source_bundle_parts(renderer).await?;
+    let path = files.base_dir.join("manifest.json");
+    let mut json = serde_json::to_string_pretty(&manifest)
+        .map_err(|e| PublishError::Other(anyhow::anyhow!("serializing manifest: {e}")))?;
+    json.push('\n');
+    std::fs::write(&path, json).map_err(|e| {
+        unable_to_publish(
+            PROVIDER_NAME,
+            format!("could not write {}: {e}", path.display()),
+        )
+    })?;
+    Ok((path, plan))
 }
 
 /// Create content named `<slug>-<4 hex>`, retrying on a name collision

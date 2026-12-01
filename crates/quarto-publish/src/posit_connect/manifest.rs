@@ -5,10 +5,17 @@
 //! Connect's side (it is not parsed) but rsconnect and Q1 always write
 //! it, and it documents exactly what the bundle holds.
 //!
-//! P1 builds the `static` manifest Q1 writes
-//! (`quarto-cli/src/publish/common/bundle.ts`), minus Q1's fake
-//! `platform: "4.2.0"`, which Connect only consults for R content. P2
-//! adds the `quarto-static` (source) manifest on the same struct.
+//! Two shapes:
+//!
+//! - [`static_manifest`]: rendered output, the manifest Q1 writes
+//!   (`quarto-cli/src/publish/common/bundle.ts`), minus Q1's fake
+//!   `platform: "4.2.0"`, which Connect only consults for R content.
+//! - [`source_manifest`]: sources for Connect to render
+//!   (`appmode: quarto-static`, as rsconnect writes), plus
+//!   `quarto.{version, engines}` and `environment.quarto.requires`.
+//!   Connect picks the Quarto *family* from the major of
+//!   `quarto.version` (Connect `src/connect/quarto/family.go`), then an
+//!   installation matching `requires`.
 
 use std::collections::BTreeMap;
 
@@ -24,6 +31,10 @@ pub struct Manifest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub platform: Option<String>,
     pub metadata: Metadata,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quarto: Option<QuartoSection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment: Option<Environment>,
     /// Always serialized (as `null` when absent), like Q1/rsconnect.
     pub packages: Option<serde_json::Value>,
     pub files: BTreeMap<String, FileEntry>,
@@ -37,6 +48,26 @@ pub struct Metadata {
     pub primary_html: Option<String>,
     pub content_category: Option<String>,
     pub has_parameters: bool,
+}
+
+/// `quarto`: the Quarto that wrote the manifest and the engines the
+/// content needs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuartoSection {
+    pub version: String,
+    pub engines: Vec<String>,
+}
+
+/// `environment`: runtime requirements (only `quarto` so far).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Environment {
+    pub quarto: RuntimeRequirement,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuntimeRequirement {
+    /// A PEP 440 specifier set, e.g. `>=2,<3`.
+    pub requires: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,6 +97,39 @@ pub fn static_manifest(
             },
             has_parameters: false,
         },
+        quarto: None,
+        environment: None,
+        packages: None,
+        files,
+        users: None,
+    }
+}
+
+/// The manifest for sources Connect renders with q2.
+pub fn source_manifest(
+    plan: &super::source::SourcePlan,
+    files: BTreeMap<String, FileEntry>,
+) -> Manifest {
+    Manifest {
+        version: 1,
+        locale: "en_US".to_string(),
+        platform: None,
+        metadata: Metadata {
+            appmode: "quarto-static".to_string(),
+            primary_rmd: Some(plan.primary.clone()),
+            primary_html: None,
+            content_category: plan.content_category.clone(),
+            has_parameters: false,
+        },
+        quarto: Some(QuartoSection {
+            version: plan.quarto_version.clone(),
+            engines: plan.engines.clone(),
+        }),
+        environment: Some(Environment {
+            quarto: RuntimeRequirement {
+                requires: plan.requires.clone(),
+            },
+        }),
         packages: None,
         files,
         users: None,
@@ -101,6 +165,46 @@ mod tests {
                 },
                 "packages": null,
                 "files": {"index.html": {"checksum": "d41d8cd98f00b204e9800998ecf8427e"}},
+                "users": null
+            })
+        );
+    }
+
+    #[test]
+    fn source_manifest_declares_quarto2() {
+        let plan = crate::posit_connect::source::SourcePlan {
+            files: vec!["index.qmd".into()],
+            bytes: 1,
+            primary: "index.qmd".into(),
+            content_category: Some("site".into()),
+            quarto_version: "2.0.49".into(),
+            engines: vec!["markdown".into()],
+            requires: ">=2,<3".into(),
+        };
+        let mut files = BTreeMap::new();
+        files.insert(
+            "index.qmd".to_string(),
+            FileEntry {
+                checksum: "abc".into(),
+            },
+        );
+        let v = serde_json::to_value(source_manifest(&plan, files)).unwrap();
+        assert_eq!(
+            v,
+            serde_json::json!({
+                "version": 1,
+                "locale": "en_US",
+                "metadata": {
+                    "appmode": "quarto-static",
+                    "primary_rmd": "index.qmd",
+                    "primary_html": null,
+                    "content_category": "site",
+                    "has_parameters": false
+                },
+                "quarto": {"version": "2.0.49", "engines": ["markdown"]},
+                "environment": {"quarto": {"requires": ">=2,<3"}},
+                "packages": null,
+                "files": {"index.qmd": {"checksum": "abc"}},
                 "users": null
             })
         );

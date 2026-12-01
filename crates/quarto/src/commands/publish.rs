@@ -17,7 +17,7 @@ use quarto_core::project::orchestrator::{ProjectPipeline, project_type_for};
 use quarto_core::project::render_scripts;
 use quarto_core::{Format, ProjectContext, RenderToFileOptions};
 use quarto_publish::cli::{PublishCli, validate_and_resolve};
-use quarto_publish::renderer::{PublishRenderFlags, PublishRenderer};
+use quarto_publish::renderer::{PublishRenderFlags, PublishRenderer, SourceInput, SourceInventory};
 use quarto_publish::types::{PublishError, PublishFiles, PublishInput, PublishKind};
 use quarto_publish::{ExecuteArgs, NativeHost, ProviderRegistry, execute as run_publish};
 use quarto_system_runtime::{NativeRuntime, SystemRuntime};
@@ -126,12 +126,24 @@ pub struct PositConnectArgs {
     /// Content title (defaults to the site or document title)
     #[arg(long)]
     pub title: Option<String>,
+
+    /// Write the source manifest.json into the project and stop (no
+    /// upload, no credentials needed). Implies --mode source; commit the
+    /// file to publish from git on Connect
+    #[arg(long = "write-manifest")]
+    pub write_manifest: bool,
 }
 
 impl PositConnectArgs {
     /// The flags the user passed, as `provider_options` keys.
     fn provider_options(&self) -> serde_json::Map<String, serde_json::Value> {
         let mut m = serde_json::Map::new();
+        if self.write_manifest {
+            m.insert("write-manifest".into(), true.into());
+            if self.mode.is_none() {
+                m.insert("mode".into(), "source".into());
+            }
+        }
         if let Some(mode) = self.mode {
             let mode = match mode {
                 ConnectModeArg::Rendered => "rendered",
@@ -321,6 +333,48 @@ pub fn execute(target: Option<PublishTarget>) -> Result<()> {
         runtime: runtime.clone(),
         profile_selection,
     };
+
+    // `posit-connect --write-manifest` writes the source manifest and
+    // stops: no credentials, no network, so it bypasses the publish flow.
+    if provider.name() == quarto_publish::posit_connect::PROVIDER_NAME {
+        let opts: quarto_publish::posit_connect::ConnectOptions = input
+            .provider_options_as(quarto_publish::posit_connect::PROVIDER_NAME)
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
+        if opts.write_manifest {
+            if opts.mode != quarto_publish::posit_connect::ConnectMode::Source {
+                anyhow::bail!(
+                    "--write-manifest writes a source manifest; it cannot be combined with --mode rendered"
+                );
+            }
+            let (path, plan) = pollster::block_on(
+                quarto_publish::posit_connect::write_source_manifest(&renderer),
+            )
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
+            if ux.json {
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "manifest": path.display().to_string(),
+                        "files": plan.files.len(),
+                        "bytes": plan.bytes,
+                        "primary": plan.primary,
+                        "engines": plan.engines,
+                        "quarto_version": plan.quarto_version,
+                        "requires": plan.requires,
+                    })
+                );
+            } else {
+                println!(
+                    "Wrote {} ({} files; Connect renders {} with Quarto {}).",
+                    path.display(),
+                    plan.files.len(),
+                    plan.primary,
+                    plan.requires
+                );
+            }
+            return Ok(());
+        }
+    }
 
     // Surface validation notes (e.g. dry-run silently turning
     // browser off).
@@ -707,6 +761,81 @@ impl PublishRenderer for ProjectPublishRenderer {
         });
 
         result
+    }
+
+    /// Pass 1 only (a dry run): which documents a render would render
+    /// and their engines, without executing code or writing output.
+    async fn inventory(&self) -> Result<SourceInventory, PublishError> {
+        let project_dir = self.project_dir.clone();
+        let runtime = self.runtime.clone();
+        let profile_selection = self.profile_selection.clone();
+        // Same blocking bridge as `render` (ProjectPipeline is not Send).
+        pollster::block_on(async move {
+            let err = |e: &dyn std::fmt::Display| PublishError::Other(anyhow::anyhow!("{e}"));
+            let mut project = ProjectContext::discover_with_profile(
+                &project_dir,
+                runtime.as_ref(),
+                profile_selection.as_deref(),
+            )
+            .map_err(|e| err(&e))?;
+            let has_config = project.config.config_path.is_some();
+            let project_type = project.config.project_kind.as_str().to_string();
+            let quarto_required = project
+                .config
+                .declared_quarto_required
+                .as_ref()
+                .and_then(|v| v.as_str())
+                .map(str::to_string);
+            let output_dir = project
+                .output_dir
+                .strip_prefix(&project.dir)
+                .ok()
+                .map(|p| p.to_string_lossy().replace('\\', "/"))
+                .filter(|p| !p.is_empty());
+            let dir = project.dir.clone();
+
+            let project_kind = project_type_for(&project);
+            let format = Format::from_format_string("html").map_err(|e| err(&e))?;
+            let format_str = format.identifier.to_string();
+            let options = RenderToFileOptions::default();
+            let mut pipeline = ProjectPipeline::new(
+                &mut project,
+                project_kind,
+                format,
+                &format_str,
+                &options,
+                runtime.clone(),
+            )
+            .with_dry_run(true);
+            let summary = pipeline
+                .run_with_book_support()
+                .await
+                .map_err(|e| err(&e))?;
+            let report = summary.dry_run.unwrap_or_default();
+            let inputs = report
+                .would_render
+                .into_iter()
+                .map(|f| SourceInput {
+                    path: f
+                        .input
+                        .strip_prefix(&dir)
+                        .unwrap_or(&f.input)
+                        .to_string_lossy()
+                        .replace('\\', "/"),
+                    engines: f.engines,
+                    failed: f.failed,
+                })
+                .collect();
+            Ok(SourceInventory {
+                project_dir: dir,
+                has_config,
+                project_type,
+                output_dir,
+                quarto_required,
+                quarto_version: quarto_util::version::cli_version().to_string(),
+                inputs,
+            })
+        })
     }
 }
 

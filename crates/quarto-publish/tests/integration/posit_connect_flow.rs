@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use quarto_publish::host::{HttpBody, HttpRequest, HttpResponse, PublishHost};
 use quarto_publish::posit_connect::{CredentialEnvironment, PositConnectProvider};
-use quarto_publish::renderer::{PublishRenderFlags, PublishRenderer};
+use quarto_publish::renderer::{PublishRenderFlags, PublishRenderer, SourceInput, SourceInventory};
 use quarto_publish::types::{
     PublishError, PublishEvent, PublishFiles, PublishInput, PublishKind, PublishOutcome, PublishUx,
 };
@@ -196,6 +196,24 @@ impl PublishRenderer for FakeRenderer {
             base_dir: self.out.clone(),
             root_file: "index.html".into(),
             files: vec!["index.html".into(), "site_libs/s.css".into()],
+        })
+    }
+
+    /// The fixture project (`site/`, output in `site/_site`).
+    async fn inventory(&self) -> Result<SourceInventory, PublishError> {
+        let project_dir = self.out.parent().unwrap().to_path_buf();
+        Ok(SourceInventory {
+            project_dir,
+            has_config: true,
+            project_type: "website".into(),
+            output_dir: Some("_site".into()),
+            quarto_required: Some("^2.0.49".into()),
+            quarto_version: "2.0.49".into(),
+            inputs: vec![SourceInput {
+                path: "index.qmd".into(),
+                engines: Some(vec![]),
+                failed: false,
+            }],
         })
     }
 }
@@ -507,13 +525,87 @@ fn bad_api_key_is_unauthorized() {
     assert!(err.to_string().contains("401"), "{err}");
 }
 
+fn write_sources(f: &Fixture) {
+    std::fs::write(
+        f.project.join("_quarto.yml"),
+        "project:\n  type: website\nquarto-required: \"^2.0.49\"\n",
+    )
+    .unwrap();
+    std::fs::write(f.project.join("index.qmd"), "# Hi\n").unwrap();
+    std::fs::create_dir_all(f.project.join("_freeze/index")).unwrap();
+    std::fs::write(f.project.join("_freeze/index/x.json"), "{}").unwrap();
+    std::fs::create_dir_all(f.project.join(".quarto")).unwrap();
+    std::fs::write(f.project.join(".quarto/junk"), "x").unwrap();
+}
+
 #[test]
-fn source_mode_is_not_available_yet() {
+fn source_mode_uploads_sources_with_a_quarto2_manifest_and_does_not_render() {
     let f = fixture();
-    std::fs::create_dir_all(&f.project).unwrap();
+    write_sources(&f);
     let host = FakeConnect::new();
-    let err = publish(&f, &host, serde_json::json!({"mode": "source"}), ux()).unwrap_err();
-    assert!(err.to_string().contains("--mode source"), "{err}");
+    let outcome = publish(&f, &host, serde_json::json!({"mode": "source"}), ux()).unwrap();
+    assert!(outcome.verified);
+    assert_eq!(
+        *f.renderer.calls.lock().unwrap(),
+        0,
+        "source mode must not render"
+    );
+
+    let s = host.state();
+    let entries = bundle_entries(&s.bundles[0]);
+    let names: Vec<&str> = entries.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(
+        names,
+        vec![
+            "_freeze/index/x.json",
+            "_quarto.yml",
+            "index.qmd",
+            "manifest.json"
+        ]
+    );
+    let manifest: serde_json::Value = serde_json::from_str(
+        &entries
+            .iter()
+            .find(|(n, _)| n == "manifest.json")
+            .unwrap()
+            .1,
+    )
+    .unwrap();
+    assert_eq!(manifest["metadata"]["appmode"], "quarto-static");
+    assert_eq!(manifest["metadata"]["primary_rmd"], "index.qmd");
+    assert_eq!(manifest["quarto"]["version"], "2.0.49");
+    assert_eq!(
+        manifest["quarto"]["engines"],
+        serde_json::json!(["markdown"])
+    );
+    assert_eq!(manifest["environment"]["quarto"]["requires"], ">=2.0.49,<3");
+    drop(s);
+    assert!(
+        host.notes()
+            .iter()
+            .any(|n| n.contains("Source bundle: 3 files"))
+    );
+}
+
+#[test]
+fn write_manifest_writes_into_the_project_offline() {
+    let f = fixture();
+    write_sources(&f);
+    let (path, plan) = pollster::block_on(quarto_publish::posit_connect::write_source_manifest(
+        &f.renderer,
+    ))
+    .unwrap();
+    assert_eq!(path, f.project.join("manifest.json"));
+    assert_eq!(plan.files.len(), 3);
+    let v: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(v["metadata"]["appmode"], "quarto-static");
+    // A second run does not pick up the first manifest as a source file.
+    let (_, plan) = pollster::block_on(quarto_publish::posit_connect::write_source_manifest(
+        &f.renderer,
+    ))
+    .unwrap();
+    assert!(!plan.files.contains(&"manifest.json".to_string()));
 }
 
 #[test]
@@ -535,4 +627,19 @@ fn browser_opens_the_dashboard() {
         host.state().opened,
         vec!["https://connect.example/connect/#/apps/new-guid"]
     );
+}
+
+#[test]
+fn no_render_is_refused_in_rendered_mode_and_harmless_in_source_mode() {
+    let f = fixture();
+    write_sources(&f);
+    let host = FakeConnect::new();
+    let no_render = PublishUx {
+        render: false,
+        ..ux()
+    };
+    let err = publish(&f, &host, serde_json::json!({}), no_render.clone()).unwrap_err();
+    assert!(err.to_string().contains("--no-render"), "{err}");
+    publish(&f, &host, serde_json::json!({"mode": "source"}), no_render).unwrap();
+    assert_eq!(*f.renderer.calls.lock().unwrap(), 0);
 }
