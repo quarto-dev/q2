@@ -1,0 +1,246 @@
+---
+title: '03b - Registry and profile seam, q2 side'
+date: 2026-12-01
+description: 'Pulls the shared repo''s seam into q2 and writes q2''s host profile, the generated excluded table, the ledger schema and bootstrap, the classification and drift tests, and the WASM gate.'
+status: draft
+---
+
+**Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
+**Repos changed:** q2 (`filter-host`, the `gen-excluded` xtask, tests, hub-client wasm tests)
+**Starts when done:** [03a seam, shared repo](03a-seam-shared-repo.md), [02a q2 consumes the repo](02a-q2-consumes-repo.md), [04b corpus](04b-corpus.md)
+**Blocks:** [06a](06a-census.md), [08a](08a-upstream-fixes.md), [08b](08b-seam-consumers.md), [08c](08c-q2-rust-rows.md), [09](09-gates-and-first-push.md)
+**Done when:** q2\'s profile resolves to today\'s chain element for element, the replay oracle shows identical output, the classification and drift tests and the WASM gate pass, the clippy, nextest and WASM-gate commands named in the checklist pass, and the Q1 differential re-run is recorded; record `git rev-parse HEAD` (q2) and the repo tip SHA here (decision 61).
+
+This plan is the q2 half of the seam; [plan 03a](03a-seam-shared-repo.md) is the shared-repo half (the loader, the contract and the repo-side tests).
+
+## Overview
+
+The shared repo\'s loader finds `modules/quarto-host-profile.lua`; q2 supplies that file from `crates/quarto-core/filter-host/`, together with the shim, its probe and q2\'s services. This plan moves the q2-only pieces there, generates the profile\'s `excluded` table from the ledger, and adds the q2-side tests that no repo CI can run (they need q2\'s Rust, its replay tool and pandoc.wasm).
+
+## The filter-host directory and the hash
+
+The `filter-host` directory is a fourth `include_dir!`, rooted at `$CARGO_MANIFEST_DIR/filter-host/filters` (never at `filter-host` itself: `ledger.jsonl` and the generator\'s inputs stay outside the embed root, so a ledger append never moves `share_tree_version`), hashed by `share_tree_entries()` with no special case, with a collision test. The generated `excluded` table is `filter-host/filters/modules/quarto-host-excluded.lua`, next to the profile (this fixes the file name that decision 88 left open). A test asserts that no `share_tree_entries()` path ends in `.jsonl` or sits outside `filters/`. The xtask and the tests read the ledger by file path, never through the embed. This epic edits no pampa Lua file (`io_wasm.rs`, `os_wasm.rs`, `lua/filter.rs`, `lua/shortcode.rs`), so `.claude/rules/wasm.md`\'s `wasm_lua.rs` requirement does not apply: the loader, the registry, the validation and the dump run inside pandoc (native, or pandoc.wasm in the worker) on the request-built mount at `constants().share_root`, not on the `/project/` VFS. The WASM proof is the pandoc.wasm gate (`recordingParity` and `goldenParity` load the live profile). The dump hook, the shadowing test and the Q-20-3 loader-failure tests run native only; nothing in this plan exercises the dump under WASM. Every new q2 test here is a module of the `integration` binary, listed alphabetically in `tests/integration/main.rs`.
+
+
+## Failures that reach a q2 user (verified 2026-11-24 against `pandoc_filters/diagnostics.rs` and under pandoc.wasm)
+
+- A Lua error at load time (a syntax error in the profile, a non-table return, an `api_version`
+  mismatch, an unknown segment or mode) makes pandoc exit non-zero with `Error running filter
+  '.../main.lua': <message>`, and q2 turns a non-zero exit into **Q-20-3**, whose title carries pandoc\'s
+  stderr (native and browser). No new Q- code is needed, so the `error-docs-page-missing` and `error-docs-sidebar-unlisted` lints do not apply; add one line to the existing stub `docs/errors/pandoc/Q-20-3.qmd`: a message that starts with `quarto-host-profile:` is a Quarto build inconsistency, so report it with the full stderr. A user cannot supply a profile (the share tree comes
+  from q2\'s embedded trees), so `api_version` and classification failures are build-time defects that q2\'s
+  contract test and CI catch, never runtime conditions.
+- Loader messages start with a fixed prefix, `quarto-host-profile:`, and the `api_version` message ends
+  with "this indicates a Quarto build inconsistency; please report". Add one Rust test per loader failure
+  (syntax, non-table, version, unknown mode, duplicate registration) that feeds pandoc\'s stderr to
+  `classify_pandoc_completion` and asserts Q-20-3 and the prefix. Log "profile loaded" only when a profile
+  is present, so Q1\'s stderr stays byte-identical (stderr that is not warning-shaped on a successful run is
+  dropped, so the line is invisible to q2 users anyway).
+- **Q1\'s `error` override does not raise** (`common/log.lua:28` logs and returns; verified native and
+  wasm). A profile with a top-level `error("x")` followed by `return {...}` loads and renders. The loader
+  and every profile use `assert(false, ...)`, and the loader test below must too, or it passes vacuously.
+  Put a note in `CONTRACT.md` for profile authors.
+- **An absent or unreadable profile is silent in q2** (verified: callouts-typst without the profile exits
+  0 and gains stray `#block[ ]` wrappers from the unshimmed wire Divs). "Absent means Q1\'s default list" is
+  right for Q1 and unsafe for q2, so q2\'s request construction fails with **Q-0-1** (Internal Error; not a render warning) when `share_tree_entries()` lacks `filters/modules/quarto-host-profile.lua`, with the text `embedded filter tree lacks filters/modules/quarto-host-profile.lua; rebuild the embeds (cargo xtask build-all) or re-pull the subtree`; test it.
+
+
+## TeX marker pairs and the params the filters read for TeX
+
+These were part of the ordering invariants in plan 03a; they are q2-side because the mapping file and its Rust test live in q2.
+
+- **The TeX marker pairs.** `crates/quarto-core/src/tex_fixup/` resolves text markers that Lua
+  emits. The Rust pass does not depend on filter order (it reads Pandoc\'s written `.tex`; nothing
+  in `tex_fixup/` names a filter) but on the set of entries that emit them. Six pairs have a marker:
+
+| Marker | Lua emitter | Registry entry | Rust slot |
+|---|---|---|---|
+| `%quarto-define-uuid:` | `customnodes/floatreftarget.lua:428,430` | `post-render_extended_nodes` | `Guids` (`floats.rs:36-37`) |
+| `%quartopost-sidecaption-206BE349` | `layout/latex.lua:180-189` via `layout/columns.lua:342` | `layout-columns` | `Sidecaption` (`margin.rs:19-20`) |
+| `% quarto-tables-in-margin-AB1927C9` | `quarto-post/latex.lua:187,191` | `post-render-latex` | `TableColumnMargin` (`margin.rs:60-61`) |
+| `5CB6E08D-list-annote-N` | `quarto-pre/code-annotation.lua:81` | `pre-code-annotations` | `CodeListAnnotation` (`annotations.rs:37`) |
+| `%bib-loc-124C8010` | `quarto-post/bibliography.lua:9` | `post-combined-cites-bibliography` | `BiblatexRefsDiv`, `NatbibRefsDiv` (`bibliography.rs:14`) |
+| `{?quarto-cite:ID}` | `layout/cites.lua:160-172` | `layout-cites-preprocess`, `layout-cites` | `BiblatexCite`, `NatbibCite` (`bibliography.rs:139`) |
+
+  The Rust `Slot` enum has **20** slots in all (`tex_fixup/mod.rs:84-107`; verified): `Sidecaption`,
+  `CalloutFloatHold`, `TableColumnMargin`, `Guids`, `BiblatexRefsDiv`, `NatbibRefsDiv`,
+  `SuppressBiblatexBibliography`, `BiblatexCite`, `SuppressNatbibBibliography`, `NatbibCite`,
+  `IndexAndSuppressCiteprocBibliography`, `CleanReferencesChapter`, `LongtableBottomCaption`, `SideNote`,
+  `CaptionFootnote`, `CodeAnnotation`, `CodeListAnnotation`, `TableSidenote`, `LongtableSidenote`,
+  `PlaceCiteprocBibliography`. The other 14 act on writer output that depends on Lua behavior without a
+  marker (inferred). Also depended on without a marker: tcolorbox from callouts
+  (`quarto-post/latex.lua:88,150`), `\footnote` and `\sidenote` conversion from `render_latex_fixups`
+  (`post-render-latex-fixups`, `quarto-post/latex.lua:477-483`), and the `sidenotes` package from
+  `layout/meta.lua:107-110` (`layout-meta-inject-latex-packages`). Any TeX-family list must keep those
+  entries plus the crossref group.
+
+  A literal grep is fragile: `%quartopost-sidecaption-206BE349` is built by concatenation
+  (`layout/latex.lua:179-190`, `'%quartopost-' .. token`), so grepping for the whole marker in
+  `filters/` finds nothing; the tokens `206BE349`, `AB1927C9`, `5CB6E08D` and `124C8010` do grep.
+  **Decided: a q2-owned mapping file**, slot to `{token, lua_entries[]}`, with a Rust test that asserts
+  each token occurs in the vendored Lua (grep the unique token), each listed entry exists in the
+  registry, and each entry is in the resolved list for every TeX-family format (use the
+  `run_probe_filter` pattern in `harness.rs`). Mutation check: drop an entry and the `tex_goldens`
+  snapshot must diff. It stays q2-side because the shared repo carries no q2 names and `tex_fixup` is a q2
+  module. Q1\'s TypeScript postprocessor (`format-pdf.ts`) consumes the same markers, so shared token data
+  is an optional later, Q1-safe step (nothing reads it by default).
+
+**Params the filters read for TeX** (`tex_params.rs`, `params.rs`): `pdf-engine` (`init.lua:973`),
+`reference-location` and `citation-location` (`layout/meta.lua:238,242`), `text-highlighting`
+(`quarto-pre/code-annotation.lua:232`), `cite-method` (`layout/meta.lua:118`,
+`quarto-post/bibliography.lua:7`, `init.lua:969`), and `number-sections` and `number-depth` for
+beamer (`crossref/sections.lua:107,111`). Pruning a filter that reads one of these changes TeX
+output. `TinyTexBinDir` is read only by `init.lua:1016-1017`.
+
+
+## Excluded entries (representation)
+
+The representation of the `excluded` table (its shape, `formats`, `when` and the classification rule) is specified in plan [03a](03a-seam-shared-repo.md), "Excluded entries (representation)", because 03a implements it and starts before this plan. This plan\'s generator produces that shape from the ledger (next section).
+
+
+## Ledger schema (rulings 74 and 75, 2026-12-01)
+
+The ledger is `crates/quarto-core/filter-host/ledger.jsonl` (decision 53): append-only, one JSON object per line, one or more rows per entry (the last row per name wins). Plans 06a and 06b append rows and refer here; this plan writes the bootstrap rows and the generator.  `origin` is not a ledger column (it exists only in the dump\'s `registry`, plan 05 "Schemas"); the dump\'s `name` is the ledger\'s `entry`.
+
+| Column | Type | Nullable | Written by | Maps to |
+|---|---|---|---|---|
+| `entry` | text | no | bootstrap, loop | the registry name (`<bundle>/<member>` for a member; the parent name for a plural `filters=` entry or, with `members_removed`, a whole bundle) |
+| `verdict` | `kept`, `removed`, `review-queue`, `excluded-pending` | no | bootstrap (`kept`), loop | selects the `status` below; `kept` and `review-queue` never reach the table |
+| `reason` | text | no | loop, human | `excluded[name].reason` |
+| `evidence` | text | yes | loop | stays in the ledger; a `dropped` row must name a Rust test or transform path plus a fixture (ruling 76) |
+| `run_id` | text | yes | loop | stays in the ledger |
+| `corpus_id` | text | no | loop (`"bootstrap"` for bootstrap rows) | the generator\'s "latest corpus" rule below |
+| `baseline_share_tree_id` | text | no | loop (plan 00\'s id for bootstrap rows) | stays in the ledger |
+| `tier` | text | yes | human | stays in the ledger |
+| `needs_rust` | boolean | yes | human | stays in the ledger |
+| `side` | `rust`, `lua`, `undecided`, `rust-relies-on-lua` | yes (null at bootstrap) | human | selects `inert` or `dropped` |
+| `reach` | `q2`, `synthetic`, `none` | yes (null at bootstrap: unmeasured) | census (plan 06a) | stays in the ledger; the evidence rule for `kept` (plan 06b) |
+| `gate` | `{ param = "..." }` or `{ flag = "..." }` (a JSON object) | yes at bootstrap; required on rows that become excluded | human, loop | `excluded[name].gate` |
+| `owner` | text | yes at bootstrap; required on rows that become excluded | human | `excluded[name].owner` |
+| `revisit` | text | yes at bootstrap; required on rows that become excluded | human | `excluded[name].revisit` |
+| `formats` | list of format names | yes | human, loop | `excluded[name].formats` |
+| `when` | `{ param = "..." }` (a JSON object) | yes | human, loop | `excluded[name].when`; a row sets at most one of `formats` and `when` |
+| `members_removed` | list of member names | yes; only on a parent row | loop | the generator expands it to member rows (ruling 75) |
+
+**Status mapping (ruling 74).** `status = "pending"` iff `verdict == "excluded-pending"`. For `verdict == "removed"`, `status = "dropped"` iff `side == "rust"`, otherwise `"inert"`. `kept` and `review-queue` rows stay in the list and never reach the table. A row that becomes excluded must carry `gate`, `owner` and `revisit`: the generator fails with the entry name when one is missing, so an entry with no known gate stays in the list until someone finds the gate or writes the Rust replacement and marks `side = rust` (decision 86). A row that sets both `formats` and `when` also fails in the generator. The generator writes its output next to the ledger, in `crates/quarto-core/filter-host/` (the file name is fixed in this plan\'s first commit); the profile loads it through the loader\'s explicit-path helper, and `--check` compares bytes after CRLF normalization (decision 88).
+
+**Which rows the generator reads (ruling 74).** The generator takes the last row per name in file order. "The latest corpus" is the `corpus_id` of the last real (non-bootstrap) row in the file. A name whose last row carries `"bootstrap"` is read as `kept`. A name whose last row carries an older real `corpus_id` gets no excluded row, so it appears in neither the list nor the table, and the classification test fails hard (decision 14) until the name is re-judged on the latest corpus. That staleness rule applies only to rows that would exclude the name: a stale `kept` row leaves the name in the list and passes. If the file has no real row yet (the state at the first push), every name reads as `kept` and the table is empty (decision 89). 
+
+**Whole-bundle removal (ruling 75).** Plan 05 forbids naming a bundle by its parent in an assembly, so dropping a whole bundle means excluding every member; leave-one-out proves single-member removals only. A whole-bundle removal is therefore one ledger row on the parent with `members_removed: [...]`, verified by the combined run (plan 06b, stage 6). `gen-excluded` expands it into one excluded row per listed member, each carrying the parent row\'s `status`, `reason`, `gate`, `owner` and `revisit`. The classification test counts the expanded member names. The expansion runs after the per-name pass and overrides any older row for a listed member, bootstrap `kept` rows included; a member row from the same or a later real corpus than the parent row is an error, and so is a listed member that is `required` (decisions 48 and 87).
+
+## Test specification (first)
+
+- [ ] **Generator rules of decisions 86 to 89.** A `removed` or `excluded-pending` row on a `required` name fails in the generator (decision 48); a row that becomes excluded without `gate`, `owner` or `revisit` fails with `row '<name>' lacks gate|owner|revisit (decision 86); add it or keep the entry in the list`; a row with both `formats` and `when` fails; a `members_removed` row naming a `required` member fails; a member row from the same or a later real corpus than its parent fails; a name that is both in the hand-written assembly and in the generated table fails (mutation check: add a duplicate); with no real row the table is empty; a stale `kept` row passes.
+- [ ] **Harness hook for the dump.** `harness.rs` takes no environment (`run_main_lua(ast_json, to_format, params_blob_json, out)`), so `QUARTO_HOST_DUMP` (decision 55) cannot be set through it today: extend it with an environment pass-through (q2\'s native pandoc spawn calls `.env_remove("QUARTO_HOST_DUMP")` unless the harness sets it, so an exported variable never makes a production render write a file; a test asserts it, and `pandoc_request_contract`\'s env-key check asserts that a request\'s `env` never carries the key), then build the params blob per format from the recordings\' `env.json` (docx, pptx, epub, typst) and from `tex_params` for the TeX-family formats; the blobs for gfm, odt and revealjs need a named source (fixture or capture) recorded here before the classification test is written.
+- [ ] **Message texts of the classification tests.** A default entry that is neither classified in the ledger nor excluded fails with `entry '<name>' is in the repo's default list but neither classified in the ledger nor excluded; add a ledger row (plan 06) or an excluded row with gate, owner and revisit`; a profile that drops a member the repo no longer defines fails with `profile drops member '<m>' of '<bundle>' that the repo no longer defines; update crates/quarto-core/filter-host/...`. Each test asserts the text.
+- [ ] **User filters through q2\'s profile.** For each q2 format the dumped `list` (plan 05) contains the eight entry-point markers in the order pre-ast, post-ast, pre-quarto, post-quarto, pre-render, post-render, pre-finalize, post-finalize; one `render_document_to_file` case injects a Lua and a JSON user filter at two markers, each writing its name to a file, and asserts the order relative to a named neighbor. A user filter file named like a registry entry (`normalize.lua`) neither collides nor is renamed: user filters are injected by path and never enter the registry (`CONTRACT.md` says so, plan 03a).
+- [ ] **Regression guards pass on creation.** The identity test (the profile resolves to today\'s chain) is a regression guard, not a fail-first test: record the mutation check that turns it red (drop one entry from the profile).
+- [ ] **Identity (q2 CI).** q2\'s profile resolves to today\'s chain element for element (the
+  shim between init and normalize), and the replay oracle (plan 04a) shows identical output.
+- [ ] **Classification (q2 CI, decision 47).** Every registry name with `origin = "default"` appears in a list or in an `excluded` table with a reason (profile-made names, the shim, are checked only by presence in the resolved list); an unclassified name fails hard (decision 14); mutation-check with a dummy entry. The
+  check runs on the profile\'s list and excluded table, per format (a `formats` entry applies only to
+  the formats it names; a group the assembly gates out for a format counts as classified only when the mode
+  licenses the omission, that is `mode.crossref_numbering ~= "internal"` for the crossref group, the value the
+  assembly itself reads: checked on the dumped registry, omitting the crossref group on epub and typst without
+  that mode passed the rule as first written, so the rule must read the mode), the list is resolved once with no condition and once per `when` condition in the table, and each name the
+  profile omits under a condition must match an entry for it (mutation-check: drop row 9\'s `when` entry and the
+  single-file-book resolution fails; decision 65); a required name that is missing fails, and a required name in
+  `excluded` fails, for any `formats` value (decision 48; mutation-check it
+  with `init-quarto-custom-meta-init` excluded for epub, which otherwise passes here and fails only in the loader at
+  render time). The test needs a dump hook in the loader (luaunit cannot load `main.lua`).
+- [ ] **Shadowing.** A `modules/quarto-host-profile.lua` file in the working directory is ignored by the
+  explicit-path loader; an absent profile leaves `package.path` unchanged. The stray file goes in the
+  recording\'s `fs/` directory (`fs/modules/quarto-host-profile.lua`), because the replay tool runs pandoc with
+  its working directory at `/tmp/q2-pandoc-replay/<name>`; a stray file in the harness\'s own directory passes
+  vacuously (verified 2026-11-30, with a mutation that loads the profile by `require` and then loads the stray).
+- [ ] **WASM gate.** `recordingParity.wasm.test.ts` and `goldenParity.wasm.test.ts` read the **live** embedded
+  tree through `wasm.get_pandoc_share_tree()` (`recordingParity.wasm.test.ts:58`, `goldenParity.wasm.test.ts:61`;
+  verified in round 4) and re-render each document through Rust, so they load the profile on every run as soon as
+  it is embedded, with no swap on the TypeScript side. The stored recording trees are read by
+  `pandocHost.wasm.test.ts` and `pandocLoader.wasm.test.ts` through `loadRecording` (`hub-client/src/test-utils/pandocRecordings.ts:64`),
+  which builds the tree from `share/<id>.manifest.json`; that lists files by name, so a new file is invisible to
+  it. Swap a tree there by walking the directory (the analogue of plan 04a\'s `--share-dir`; verified 2026-11-30),
+  and do **not** recapture: the recordings stay at the baseline (decision 16). The new test extends one of these
+  existing wasm tests instead of adding a probe: it covers the absent-profile default list and the loader\'s
+  failure messages. Running the gate costs a nightly `build:wasm` (estimated 15 to 30 minutes and several GB;
+  not run in round 4). (A scratch prototype with a stub profile ran 59 of 59 wasm tests,
+  verified 2026-11-24, and the listing-based loader replayed one recording under pandoc.wasm byte-identical
+  to the native baseline, verified in round 2; the real loader and the `quarto-host-profile` file name do
+  not exist yet.) A broken hub-client is expensive, so this gates the
+  push.
+- [ ] **Silent fallback.** Request construction fails when the embedded share tree lacks the profile. The
+  test checks the logical path in `share_tree_entries()` after the `filter-host` directory is merged in
+  (decision 10), so it cannot pass against the repo trees alone. `share_tree_entries()` is a `OnceLock` static
+  and the embedded tree cannot be changed in a test, so write the check as a function over an entries slice
+  (`assert_host_profile_present(&[ShareEntry])`), call it where the request reads `share_tree_version()`
+  (`pandoc_write.rs`, about line 1331), and test it with a synthetic slice, plus one render through
+  `render_document_to_file` that shows it runs. Without a profile a Typst render exits 0 with changed output
+  (verified again in round 4).
+- [ ] **Loader failures reach the user as Q-20-3.** A profile with a syntax error, one that returns `5`, one that
+  raises and one with `api_version = 99` each make pandoc exit 83 with
+  `Error running filter '.../main.lua': ...quarto-host-profile: <message>`; feeding that stderr to
+  `classify_pandoc_completion` gives Q-20-3 with the message kept (verified in round 4 with round 3\'s loader and a
+  scratch Rust test). No new error code is needed.
+- [ ] **Marker mapping.** The q2 mapping-file test above, with its mutation check.
+- [ ] **Contract (q2 half).** q2\'s profile keys are a subset of the schema in `CONTRACT.md` and `api_version` is equal; q2 keeps its own direction-2 test, the arity table widened to cover `renderEquation` plus `PROFILE_API_RECORDED_AGAINST`, mirroring the arity pin pattern (plan 03a runs the repo-side halves). **Params (decision 97):** every key in the schema\'s param table read by a non-excluded filter is either produced by `params.rs` or listed in a q2-owned `unsupplied_params` list in `filter-host` with an owner and a reason; a new repo key fails the pull-check PR with the key\'s name. A test loads q2\'s profile against the lock-file schema, so a profile field the repo lacks fails here too.
+- [ ] **Excluded entries.** Every `inert` excluded entry whose gate is a `param` has a Rust test that
+  builds the params blob for each corpus format from a fixture that actually uses the feature (a document with `code-fold`, a notebook link and so on; a blob from a fixture without the feature passes vacuously) and asserts the gate key is absent (a front-end change that
+  starts emitting it fails and forces a decision); an entry gated by a `flag` is computed in Lua from the
+  AST (`normalize/flags.lua`) and is not in the blob, so its test renders a fixture that contains the trigger node through the trace and
+  asserts the flag stays false (a fixture without the trigger passes vacuously); a `pending` entry has an expected-failure golden that flips when
+  the feature lands, and the golden\'s fixture must make the entry run (the census `ran` column, plan 06a; ruling 76). Mutation-check with a dummy entry.
+- [ ] **Ordering (q2 resolved list).** The shared ordering table of plan 03a is checked against each of q2\'s resolved lists, with the shim-after-`init` and shim-before-`normalize` rules, which stay in `filter-host`; the six marker-pair entries are present in every TeX-family list.
+- [ ] **Ledger and generator (rulings 74 and 75).** Unit tests for `gen-excluded`: `removed` with `side = rust` becomes `dropped` and with any other `side` becomes `inert`; `excluded-pending` becomes `pending`; `kept` and `review-queue` rows emit nothing; a `members_removed` parent row expands to one row per member; a name whose last row is from an older real corpus emits no row and the classification test fails on it; a `dropped` row with empty `evidence` is rejected; `--check` fails when the generated file differs from the checked-in one (compared after CRLF normalization on both sides, decision 88; a second run on the same ledger is byte-identical).
+- [ ] Widen `ROUTE_N_GLOBAL_ARITY` / `test_arity_table_is_pinned` (`pandoc_shim.rs`) to cover `renderEquation`, add `PROFILE_API_RECORDED_AGAINST`, and assert that q2\'s profile keys are a subset of the schema and that `api_version` is equal (the q2 half of the contract test above).
+- [ ] Update the marker-count and shim-position tests (`test_shim_group_shape_and_patch_markers`,
+  `test_route_n_requires_post_init_position`) to the new structure in the same commit; the second
+  edits the contract\'s segment layout (`modules/profile_contract.lua`), not `main.lua`\'s list and not a profile,
+  because a profile cannot place the shim anywhere but between `init` and `normalize` (decision 35); keep a second
+  test for the orderings a profile can break (`flags`, the pairs). Verified: swapping shim and `init` in the layout
+  fails pandoc in `common/options.lua:15` on the crossrefs fixture.
+
+
+## Checklist
+
+- [ ] **Gates at each landing (decision 91).** `cargo clippy -p quarto-core -p xtask --all-targets -- -D warnings`, `cargo nextest run -p quarto-core -p xtask`, `cargo xtask lint`, the Windows cross-check `cargo clippy -p quarto-core -p xtask --all-targets --target x86_64-pc-windows-msvc -- -D warnings` (the drift test compares generated Lua text), and the WASM gate. Record an end-to-end `cargo run --bin q2 -- render <fixture> --to docx` and `--to typst` with the invocation, a snippet and a note that the output was inspected (the profile loads in every non-HTML render). Report the count and one line on each regenerated golden and snapshot. After landing, run the pull-day rebuild chain of plan 02a (`cargo xtask pull-pandoc-resources`\' printed chain) or note that `q2 preview` and `q2 mcp` were not refreshed.
+- [ ] Write the q2-side tests above against the current q2 code so they fail first: the loader-failure tests that reach a q2 user (Q-20-3), the silent-fallback request check, the classification test and the `gen-excluded` tests.
+- [ ] Write the bootstrap ledger (decision 42): `crates/quarto-core/filter-host/ledger.jsonl` (decision 53) with one `kept` row per registry name,
+  and write the ledger schema table above (it adds `gate`, `owner`, `revisit`, `formats`, `when` and `members_removed`, which the `excluded`
+  schema needs and the ledger could not yet produce). A registry name is an entry or a bundle member
+  (`entry/member`): round 3\'s registry has 133 names, 75 entries and 58 members, so the ledger starts with 133
+  rows (134 after decision 37\'s split of `resourceRefs()`), not 93 (verified in round 4 from the registry dump;
+  93 counts default-list entries, plural and duplicate entries included). Each bootstrap row carries `verdict:
+  "kept"`, `reason: "bootstrap: runs today"`, `corpus_id: "bootstrap"`, plan 00\'s `baseline_share_tree_id`,
+  `reach: null` (unmeasured) and null `tier`, `needs_rust`, `run_id`, `side` and `evidence`; the evidence rule for
+  `kept` (plan 06b) applies only to rows from a real corpus, and any later row for a name supersedes its bootstrap
+  row.
+- [ ] Add the generator for the profile\'s `excluded` table (an xtask beside `gen_math_spec.rs`, with a
+  `--check` mode that the drift test runs), reading the bootstrap ledger; with every row `kept` the generated
+  table starts empty (a thin `gen-excluded` with three unit tests produced `return {}` in round 4). The ledger is
+  append-only and the generator takes the last row per name, with the "latest corpus" rule and the status mapping of the ledger schema above (rulings 74 and 75), so that a `removed` row from an older corpus cannot mask a newer `kept`.
+- [ ] Write q2\'s profile and move the shim, probe and q2-only callers into `filter-host`.
+- [ ] The drop-member test moved from plan 05 (decision 63): with a throwaway profile through the replay tool\'s
+  `--share-dir`, omitting `resource_refs_image` on plan 04b\'s single-file-book recording leaves `file_metadata()`
+  and `resource_refs_raw` running; a control that keeps both members shows the double anchoring.
+- [ ] Pull the subtree into q2 from the SHA recorded in plan 03a (plan 02a mechanism); run the q2 gates:
+  `cargo clippy -p quarto-core -p xtask --all-targets -- -D warnings`, `cargo nextest run -p quarto-core`, and the
+  WASM gate (`cd hub-client && npm run build:wasm && npm run test:wasm`; the `pretest` step downloads pandoc.wasm, so
+  it needs the network). Because the plan extends `hub-client/src/pandoc/*.wasm.test.ts`, also run `npm run build:all`
+  and add the changelog entry in the two-commit workflow. Record `git rev-parse HEAD` (q2) and the repo tip SHA here
+  (decision 61).
+- [ ] The shim\'s Rust tests against a loaded shim: after the shim moves to `filter-host`, run `cargo nextest run
+  -p quarto-core -E 'binary(integration) & test(pandoc_shim::)'` with the profile loading the shim through the
+  explicit-path helper (plan 02a runs these earlier, but on the carry\'s `import`, not the loader).
+- [ ] **Q1 differential (ruled 2026-11-30, decision 40).** When this plan is done, re-run the 07a-0 differential
+  (`scripts/q1-differential`: a real Q1 dev tree, before and after, typst, docx, latex, html, epub, pptx and gfm
+  plus a book), widened to revealjs, JATS and one extension, and record the result in this plan; every
+  difference is on the allow-list. About a minute per tree. It is the only check that can see construction-order
+  and key-order dependence, which the replay corpus cannot.
+
+
+## Open design questions
+
+Both points that followed from rulings 74 and 75 are ruled (2026-12-01, decisions 86 and 87). The ledger and `excluded` rulings kept with the shared design (assembly schema 2026-11-24, ledger bootstrap 2026-11-30, decision 48 on 2026-12-01) are in plan 03a\'s open-questions block.
+
+- **Ruled (decision 86).** A `removed` row with `side` of `lua`, `undecided` or null maps to `inert`, and an `inert` row needs a `gate`: the generator fails with the entry name when a row that becomes excluded lacks `gate`, `owner` or `revisit`, and an entry with no known gate stays in the list.
+- **Ruled (decision 87).** A parent row with `members_removed` overrides older member rows, bootstrap rows included; a member row from the same or a later real corpus is an error, and so is a `required` member.

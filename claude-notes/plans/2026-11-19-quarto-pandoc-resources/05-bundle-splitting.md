@@ -1,19 +1,19 @@
 ---
 title: '05 - Declarative bundles: members as registry entries'
-date: 2026-11-19
-date-modified: 2026-11-24
-description: 'Turns the combineFilters bundles in Quarto 1''s filter list into declarative lists of named members, so a host profile can drop one member without losing its siblings. A prerequisite of the profile seam in plan 03.'
-status: draft  # Granularity, re-bundling and row 12 settled 2026-11-20; needs the spike results.
+date: 2026-12-01
+description: 'Turns the combineFilters bundles in Quarto 1''s filter list into declarative lists of named members, so a host profile can drop one member without losing its siblings. A prerequisite of the profile seam in plan 03a.'
+status: draft
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
-**Repo changed:** `quarto-pandoc-resources` (and q2 through the subtree)
-**Runs:** after plan 04 (it needs the identity proof), before plan 03
-**Depends on:** [04 replay oracle](04-replay-oracle.md)
+**Repos changed:** `quarto-pandoc-resources` (replay with `--share-dir`; no q2 pull, decision 82)
+**Starts when done:** [04a replay mode](04a-replay-mode.md), [07a-0 null-seam rehearsal](07a0-null-seam-rehearsal.md) (the plan-end differential re-run needs 07a-0\'s `scripts/q1-differential`)
+**Blocks:** [03a](03a-seam-shared-repo.md), [06a](06a-census.md), [09](09-gates-and-first-push.md)
+**Done when:** the registry skeleton (with the schemas below and the `QUARTO_HOST_DUMP` hook), the declarative bundles and the named `normalize` steps are landed in the shared repo; the identity test and the replay oracle (plan 04a) show no change on the plan 00 baseline; the Q1 differential re-run is recorded. Record the repo tip SHA and the replay result here (decision 61).
 
 ## Why this is now a prerequisite
 
-The profile (plan 03) composes the filter list. A list is only as fine as its entries, and several
+The profile (plan 03a) composes the filter list. A list is only as fine as its entries, and several
 entries in Q1\'s list are bundles built with `combineFilters`: `normalize-combined-1` and
 `normalize-combine-2` (its real name), the `pre-combined-*` entries, `post-figureCleanupCombined`, the
 `finalize-combined*` entries, and `init-metadata-resource-refs`. A bundle is one traversal, so a
@@ -36,12 +36,12 @@ member cannot be dropped by dropping an entry. Two q2 patches depend on exactly 
   discriminates. Nothing else needs `file_metadata()` here: the state it writes is reset after every entry
   (`runemulation.lua:114-116`), and only `resourceRefs` reads it (verified).
 - **Book numbering (patch row 12) does not need this plan.** q2 *can* populate
-  `currentFileMetadataState()` (plan 08, row 12), so the patch reverts and `book_numbering` stays as
+  `currentFileMetadataState()` (plan 08c, row 12), so the patch reverts and `book_numbering` stays as
   Q1 wrote it. It is still one of 18 members of `pre-combined-figures-theorems-etc`, which matters for
-  naming and for plan 06.
+  naming and for plans 06a and 06b.
 
 The survey (unverified) found that the 20 members of the two pre bundles range from "obviously
-excludable" to "format-specific back-end work that must stay"; plan 06 needs them nameable too.
+excludable" to "format-specific back-end work that must stay"; plans 06a and 06b need them nameable too.
 
 Separately, some entries mix concerns inside one filter (the survey\'s `SPLIT` rows: `normalize`,
 `astpipeline-process-tables`, table-captions, code-annotations, fig-alt, `line_numbers`). Naming
@@ -67,10 +67,10 @@ Two more bundles live outside `main.lua` and are **not** in this plan: `crossref
 `quarto-init/quarto-init.lua:27`. They serve the standalone consumers, so the loader leaves them
 alone. There are **seven** plural `filters=` entries (verified 2026-11-24, `main.lua:296,467,523,526,554,592,663`):
 `flags`, `post-ipynb`, `post-render-typst`, `post-render-dashboard`, `post-render-latex-fixups`,
-`post-render-email` and `layout-lightbox` (this plan and plan 03 listed four). They are sequential
+`post-render-email` and `layout-lightbox` (this plan and plan 03a listed four). They are sequential
 sub-passes addressable only as `name-j`, and the sub-pass count is per format, because each constructor
 returns `{}` on a format mismatch (for typst `flags` has two sub-passes and `post-render-typst` three;
-for docx `flags` has two and the rest none). `post-render-latex-fixups` matters most: plan 03 depends on
+for docx `flags` has two and the rest none). `post-render-latex-fixups` matters most: plan 03b depends on
 it for the `\footnote` and `\sidenote` conversion. They are atomic registry entries, not members
 (ruled 2026-11-24, below).
 
@@ -116,7 +116,7 @@ through the member functions in member order; key order across keys is `pairs` o
   that every factory still runs. `shortcodes_filter()` is the worked example: its constructor
   assigns a module-level `_shortcodes_filter` that `process_shortcodes()` reads
   (`customnodes/shortcodes.lua:204,380`, used by `quarto-post/foldcode.lua:27`), so it cannot be
-  skipped until `process_shortcodes` builds the filter lazily (plan 08).
+  skipped until `process_shortcodes` builds the filter lazily (plan 08b, row 5).
 - **Shared state.** Members such as `file_metadata()` produce state that siblings (`include_paths`,
   `project_paths`) read within one traversal. Dropping one member can change another\'s behavior.
 - **The `-- [import]` inlining and the 200-local limit** apply to any code added to `main.lua`
@@ -124,15 +124,15 @@ through the member functions in member order; key order across keys is `pairs` o
   q2\'s patched tree already overflows by one). The registry code goes in a `do` block or a module
   under `modules/`.
 - The change touches `main.lua` and `normalize/astpipeline.lua`. q2 already modifies
-  `astpipeline.lua` (58 changed lines, the `inline-css` patch, which plan 08 turns into a service).
+  `astpipeline.lua` (58 changed lines, the `inline-css` patch, which plan 08b turns into a service).
   Checked 2026-11-20: the hunks do not overlap (q2 edits at about `@@ -44,42`, `-107` and `-214`; this
-  plan edits the return list near lines 298-345), so the order 05, 03, 08 is textually safe; the
-  services seam from plan 03 must precede row 7 anyway.
+  plan edits the return list near lines 298-345), so the order 05, 03a, 08b is textually safe; the
+  services seam from plan 03a must precede row 7 anyway.
 
 ## Schemas the loader and its tests share (third review, 2026-12-01)
 
 The prototype defined these only in code comments; the plans used the names without defining them. Plan 05 lands
-the registry and the dump hook first (decision 55), so it owns both schemas; plans 03 and 06 and plan 01\'s
+the registry and the dump hook first (decision 55), so it owns both schemas; plans 03a, 03b, 06a and 06b and plan 01c\'s
 Q1-side dumper refer here.
 
 **Spec.** `{ name, display_name?, make | (members, combine), plural?, flags?, traverser?, print_ast? }`; a member is
@@ -147,7 +147,7 @@ Q1-side dumper refer here.
 - `display_name` is the name in the emitted list when it differs from the registry key (the second "manuscript
   filtering"); `flags`, `traverser` and `print_ast` pass through as Q1 has them.
 - **Origin.** The loader adds the default groups through `registry:add_default(spec, segment)`, which validates
-  (decision 54) and records `origin = "default"` in a side table keyed by spec. The facade closures of plan 03 record
+  (decision 54) and records `origin = "default"` in a side table keyed by spec. The facade closures of plan 03a record
   `origin = "profile"`. `materialize(spec, chosen, origin)` takes the origin as an argument and uses an explicit
   `if spec.make then ... elseif origin == "profile" then spec.filter else fail_(...)`, not the prototype\'s
   `spec.make ~= nil and spec.make() or spec.filter` idiom, which hides the fallback. A bundle member without `make`
@@ -157,8 +157,7 @@ Q1-side dumper refer here.
 - **Sealing.** After `register` returns, the loader sets `registry.sealed = true`; `add_default`, `add_entry` and
   `add_segment` each assert it is false.
 
-**Dump.** Written to the file named by `QUARTO_HOST_DUMP`, after the `required` check and before any construction, so
-a rejected spec writes no file; the identity job deletes the file before each run, so a stale one is never compared.
+**Dump.** Written to the file named by `QUARTO_HOST_DUMP` (read once with `os.getenv`; when it is unset or empty the hook runs no other code, in particular no `io.open`, and a test asserts it), after the `required` check and before any construction, so a rejected spec writes no file; the identity job deletes the file before each run, so a stale one is never compared. The dump holds no path, date or machine datum (no `PANDOC_SCRIPT_FILE`, no absolute path). `list` and `registry` are ordered arrays; the keys of the other objects come out in Lua `pairs` order, which is not stable across runs, so every comparison parses the file and compares the arrays and values, never the text.
 
 ```text
 { format, has_profile, modes, required, excluded,
@@ -169,15 +168,15 @@ a rejected spec writes no file; the identity job deletes the file before each ru
 
 `list` has one element per top-level element of the resolved list, markers included, so it compares element for
 element with Q1\'s list (a bundle is one element carrying `members`, not flattened). Plan 05 writes `format`,
-`has_profile`, `registry` and `list`; plan 03 adds `modes`, `required`, `excluded` and the `origin = "profile"`
-rows. Plan 01\'s Q1-side dumper emits the same `list` array. Classification and the ledger count only
-`origin = "default"` names; a profile-made name (the shim) is checked only by "present in the resolved list". Plan 06\'s
+`has_profile`, `registry` and `list`; plan 03a adds `modes`, `required`, `excluded` and the `origin = "profile"`
+rows. Plan 01c\'s Q1-side dumper emits the same `list` array. Classification and the ledger count only
+`origin = "default"` names; a profile-made name (the shim) is checked only by "present in the resolved list". Plan 06a\'s
 trace wrapper reads `display_name` and `plural` from `list` to map runtime names (`name-j`).
 
 ## Test specification (first)
 
 - [ ] **Identity.** With no member dropped, the rebuilt bundles produce the same output as Q1\'s
-  current bundles on the plan 04 corpus (the identity mode of the replay oracle) and the same list
+  current bundles on the committed recordings that plan 04a replays (the 24 sets; this plan does not need plan 04b\'s corpus; the identity mode of plan 04a\'s replay oracle) and the same list
   element for element (name, order, `traverser`, `flags`, plural-versus-single shape, against Q1\'s default
   list generated from Q1\'s own `main.lua` at the pin, decision 46; table identity is not assertable, see Decisions made 2026-11-30). This is the plan\'s central test.
 - [ ] **Member order and traversal.** A test with two members that handle the same node type shows the same
@@ -186,7 +185,7 @@ trace wrapper reads `display_name` and `plural` from `list` to map runtime names
 - [ ] **Dropping a member (luaunit, decision 63).** The bundle builder given a member list minus one builds the
   rest, and consecutive remaining members re-bundle into one traversal; for `init-metadata-resource-refs`, the
   list without `resource_refs_image` keeps `file_metadata()` and `resource_refs_raw`. The replay form on a single-file-book recording needs a profile, so it is in
-  plan 03\'s checklist. The Q1 side: a real Q1 book with a raw `<img>` renders identically with the split in
+  plan 03b\'s checklist. The Q1 side: a real Q1 book with a raw `<img>` renders identically with the split in
   place.
 - [ ] **Unknown, duplicate and empty members fail** with `assert(false, ...)`, never `error`; each luaunit case asserts
   `assertErrorMsgContains('quarto-host-profile:', ...)` plus the offending name, because a bare `assertError` passes
@@ -221,13 +220,12 @@ trace wrapper reads `display_name` and `plural` from `list` to map runtime names
   `dofile` or `loadfile` of `modules/filter_loader.lua`; the helper inside the loader loads the other modules, and
   `load_file` fails through `fail_()` when a chunk returns nothing; pick `io.open` plus `load` or `loadfile`, not both,
   and note that `PANDOC_SCRIPT_FILE:match("(.*[/\\])")` is nil for a bare file name), the internal default-group call that validates every spec and
-  member (decisions 54 and 56), and the `QUARTO_HOST_DUMP` hook; the repo-CI identity test first (it fails on "dump
-  file absent"). Plan 03 adds the profile on top.
+  member (decisions 54 and 56), and the `QUARTO_HOST_DUMP` hook; a luaunit test of the dump hook first (it fails on "dump file absent"); the CI identity job and `identity.sh` are plan 01c\'s (decision 81). Plan 03a adds the profile on top.
 - [ ] Implement declarative bundles behind the registry, with the identity test first. The "Dropping a member" test is a luaunit test of the bundle builder here; its replay form, with a throwaway
-  profile, runs in plan 03 (decision 63), since this plan\'s loader has no profile discovery.
+  profile, runs in plan 03b (decision 63), since this plan\'s loader has no profile discovery.
 - [ ] Verify the shim and `file_metadata()` interactions with the spike\'s measurements: re-run the replay oracle
-  on the recordings that cover the shim and books, and record the result here.
-- [ ] Record the member names that plans 06 and 08 depend on, in the inventory table.
+  on the committed recordings that plan 04a replays and that cover the shim and books (the 24 sets), and record the result here.
+- [ ] Record the member names that plans 06a, 06b and 08a to 08c depend on, in the inventory table.
 - [ ] Split `normalize` into named steps (ruling above), the `normalize` steps test first.
 - [ ] **Q1 differential (ruled 2026-11-30, decision 40).** When this plan is done, re-run the 07a-0 differential
   (`scripts/q1-differential`: a real Q1 dev tree, before and after, typst, docx, latex, html, epub, pptx and gfm
@@ -237,23 +235,23 @@ trace wrapper reads `display_name` and `plural` from `list` to map runtime names
 
 ## Decisions
 
-- Name **every** member (uniform, and plan 06 needs them). A bare member name is not unique:
+- Name **every** member (uniform, and plans 06a and 06b need them). A bare member name is not unique:
   `file_metadata` is a member of four bundles (`init-metadata-resource-refs`,
   `pre-combined-figures-theorems-etc`, `finalize-combined` and `crossref-combineFilters`), so members are
-  named **`<bundle>/<member>`** in the registry, the assembly and plan 06\'s ledger (verified by reading in
+  named **`<bundle>/<member>`** in the registry, the assembly and plans 03b\'s and 06b\'s ledger (verified by reading in
   round 2). Store each bundle as an ordered name list in
   the registry; the loader rebuilds the bundle with `combineFilters` over the chosen members **in
   original order, re-bundling consecutive members of one original bundle into one traversal** (a profile
   may drop members but not restructure bundles); give the anonymous `Str` member a name; leave the two
-  standalone bundles alone. The order against plan 08 is textually safe (above).
+  standalone bundles alone. The order against plan 08b is textually safe (above).
 - The bundle definitions live in a module under `modules/`, loaded by the loader\'s explicit-path helper
-  (plan 03), not in `main.lua`; the `do ... end` seam costs no locals either way.
+  (plan 03a), not in `main.lua`; the `do ... end` seam costs no locals either way.
 - **The no-profile path runs through the registry too.** With no profile, `main.lua` builds Q1\'s default
   list from the registry and the declarative bundles, not from Q1\'s literal tables. Otherwise the identity
-  tests of plans 03 and 01 (resolved list equals Q1\'s list) compare Q1\'s tables with
+  tests of plans 03a and 01c (resolved list equals Q1\'s list) compare Q1\'s tables with
   themselves and cannot fail, and with it no literal Q1 table exists to compare table identities against, so the
-  test is against a checked-in fixture of names, order and shape, and the seam would first run in Q1 only at plan 07a. The output side stays
-  plan 07a\'s.
+  test is against a checked-in fixture of names, order and shape, and the seam would first run in Q1 only at plan 07a1. The output side stays
+  plan 07a1\'s.
 - A profile may drop a member but not register a replacement for one: row 12 reverts, so no patch needs
   member replacement. Revisit only if one does.
 
@@ -262,8 +260,8 @@ trace wrapper reads `display_name` and `plural` from `list` to map runtime names
 - **Plural `filters=` entries are atomic registry entries named by the parent** (the seven above). The
   loader hands the original entry tables to `run_as_extended_ast`, so `coalesce_filters` applies its quirk
   by itself and the loader must not re-expand them; metadata is keyed by parent name in the registry,
-  because coalesce drops it. Plan 06\'s pruning granularity for these entries is the parent; the trace
-  still shows `name-j`. The fixture comparison of the resolved list (plan 03) covers it.
+  because coalesce drops it. Plan 06b\'s pruning granularity for these entries is the parent; the trace
+  still shows `name-j`. The fixture comparison of the resolved list (plan 03a) covers it.
 - **`normalize` is split into ordered, named steps**, so that q2\'s profile can drop the citation and license steps (the Tier 2 ruling on citation and license metadata). The single `Meta` handler (`normalize/normalize.lua:30-58`) becomes an ordered list of named steps (the inventory table\'s `normalize` row), a composite whose `combine` is `normalize_when_active(normalize_filter(steps))`, run with
   the same data flow, with each step taking `(normalized, meta)` because the JATS step also reads the handler\'s
   original `meta` (the `meta.categories` read; verified 2026-11-30). Citation and license are separate modules
@@ -275,36 +273,37 @@ trace wrapper reads `display_name` and `plural` from `list` to map runtime names
   `biblio-config` stay, which is the undecided authors-twice question (ruling 30), so it is built with that
   ruling, not now. Each sub-step must repeat the markdown-output skip check (`authors.lua:1037-1050`). The
   split is Q1-safe if the default step order and data flow are kept; the proof is luaunit plus the
-  identity replay. Whether authors are normalized twice stays undecided (plan 06 ledger).
+  identity replay. Whether authors are normalized twice stays undecided (plan 03b ledger schema, plan 06b).
 - The other `SPLIT` rows (`astpipeline-process-tables`, `pre-table-captions`, `pre-code-annotations`,
   `quarto_pre_figures`, `line_numbers`) are not split for now: the review found no q2 reason, and each
   follows the user\'s Tier 2 ruling.
 
 ## Decisions made 2026-11-30 (implementation details from the round-3 build)
 
-A scratch build of the whole plan on the carried tree (declarative bundles, registry, the loader of plan 03,
+A scratch build of the whole plan on the carried tree (declarative bundles, registry, the loader of plan 03a,
 six named `normalize` steps) replayed 80 of 80 recordings byte-identical natively and under pandoc.wasm, and 47
 of 47 real Quarto 1 outputs identical; the choices it had to make, each inside this plan:
 
 - **A profile names members, not parents.** Naming a bundle by its parent (`pre-combined-hidden`) is a hard error
   ("name its members"). Parents are not registry names, so classification and the ledger count members only; a
-  parent shorthand would make that name set ambiguous.
+  parent shorthand would make that name set ambiguous. The one exception is a whole-bundle removal (ruling 75, plan 03b): it is written as one ledger row on the parent with `members_removed`, which `gen-excluded` expands to member rows. A plural `filters=` parent is a registry name.
 - **A nested bundle is one member.** `reveal()` is a nested `combineFilters` and becomes the member `reveal`.
 - **The rebuilt entry keeps the bundle\'s name** (for the trace and `_filter_name`). Chosen members must be adjacent in the segment\'s name list and in ascending original index (dropping `resource_refs_image` leaves `file_metadata` and `resource_refs_raw` at original indices 1 and 3, so index contiguity is not the rule), and the loader asserts both; a name of another entry between two members is an error; non-contiguous members would need two entries
   and a naming scheme this plan does not provide.
-- **Construction order.** The contract (plan 03\'s `profile_contract.lua`) owns the segment construction order, and the default-groups module returns only segments. Q1 constructs every `filter = x()` at table-construction time in group order (init, normalize, pre, post, finalize, layout, crossref), not list order; the default path constructs everything in
+- **Construction order.** The contract (plan 03a\'s `profile_contract.lua`) owns the segment construction order, and the default-groups module returns only segments. Q1 constructs every `filter = x()` at table-construction time in group order (init, normalize, pre, post, finalize, layout, crossref), not list order; the default path constructs everything in
   that order, including a crossref group that is gated out, and a profile constructs only the chosen entries.
   Constructing in list order gave identical output on 80 recordings, so the corpus cannot see the difference
   (inferred: only Q1 smoke would).
 - **Key order across `combineFilters` keys** is `pairs` order; nothing depended on it in 80 recordings and 52
   Q1 outputs, and repeat runs were byte-identical (inferred beyond that).
 - **`quarto_ast_pipeline()` keeps its original shape**, built from the same specs
-  (`quarto_ast_pipeline_specs()` plus a materializer), because it also runs at run time (`common/pandoc.lua:218`) and in the standalone `crossref/crossref.lua:162`; it ignores any profile and validates the specs on every call. It reaches the materializer through a global that `import_all.lua` sets, not `require`, for the shadowing reason plan 03 gives.
+  (`quarto_ast_pipeline_specs()` plus a materializer), because it also runs at run time (`common/pandoc.lua:218`) and in the standalone `crossref/crossref.lua:162`; it ignores any profile and validates the specs on every call. It reaches the materializer through a global that `import_all.lua` sets, not `require`, for the shadowing reason plan 03a gives.
 - **A duplicate name is kept through a display name.** The second "manuscript filtering" entry gets a unique
   registry key and a `display_name`, so the emitted list keeps Q1\'s duplicate name.
-- **Shared locals.** Only `_shortcodes_filter` mattered (plan 08, row 5).
+- **Shared locals.** Only `_shortcodes_filter` mattered (plan 08b, row 5).
 
 ## Open design questions
 
 None. The row 9 mechanism was ruled on 2026-11-30 (decision 37): split `resourceRefs()` into an image member and a
 raw member.
+

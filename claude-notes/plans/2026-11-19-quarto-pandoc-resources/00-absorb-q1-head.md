@@ -1,20 +1,21 @@
 ---
 title: '00 - Absorb Quarto 1''s head into q2 (baseline refresh)'
-date: 2026-11-20
-date-modified: 2026-11-24
+date: 2026-12-01
 description: 'Refreshes q2''s vendored filters, data directory and template partials from Quarto 1 v1.11.6 to Quarto 1''s head as its own reviewed step, recaptures the recordings, goldens and TeX baselines, and records the pin, so every later step is checked against a head baseline.'
-status: draft  # Written 2026-11-20 after the design session; starts only after the TeX epic is on main and this branch is rebased once.
+status: draft
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
-**Repo changed:** q2 only (no subtree yet)
-**Runs:** first, after the TeX epic is on `main` and this branch has been rebased onto it once
+**Repos changed:** q2 only (no subtree yet)
+**Starts when done:** nothing inside the epic. It starts only after the TeX epic is on `main` and this branch has been rebased onto it once (see the first checklist item).
+**Blocks:** [01a](01a-repo-seed.md), [02a](02a-q2-consumes-repo.md), [02b](02b-staleness-alarm.md), [04a](04a-replay-mode.md), [09](09-gates-and-first-push.md)
+**Done when:** the baseline commit and the regenerated-artifacts commit exist on the development branch (not pushed); every output change in the 24 recordings, the 53 TeX snapshots and the 51 smoke fixtures is attributed; the 40-character Q1 pin is recorded in the README pins, `resources/vendored.toml` and the two Rust constants; and the plan records OLD-BASE (`git rev-parse origin/main` before the rebase), the fetch date, the pin sha and the q2 commit SHAs it ran on (decision 61).
 
 ## Overview
 
 The repo is seeded from Quarto 1\'s head (epic decision 7), but q2\'s vendored copy is v1.11.6 plus
-q2\'s patches. Plan 02 switches q2 to the subtree and must change no output, and the identity
-oracle of plans 04, 05, 03 and 08 compares against a baseline. If the seed moved in the same step as
+q2\'s patches. Plan 02a switches q2 to the subtree and must change no output, and the identity
+oracle (plan 04a\'s replay mode, used by plans 05, 03a, 03b and 08a to 08c) compares against a baseline. If the seed moved in the same step as
 the switch, output would change for two reasons, Q1\'s upstream changes and the refactors, and the
 oracle could not tell them apart. So q2 first takes Quarto 1\'s head by itself, reviews the resulting
 output changes once, and records the pin. That commit is the baseline.
@@ -49,9 +50,9 @@ are an agent\'s and were not re-run):
   `2026-09-30-definition-list-diagnostic.md` is a parser-side change about Pandoc-style `Term` / `: def`
   lines and does not touch Div handling, so there is no overlap (verified 2026-11-24: a
   `.definition-list` fixture rendered to typst gives a real `DefinitionList`, so the Lua filter finds no
-  such Div in q2\'s wire AST). Classify `astpipeline-process-definition-lists` in plan 03 (candidate
+  such Div in q2\'s wire AST). Classify `astpipeline-process-definition-lists` in plan 03b (candidate
   `dropped`, redundant with pampa\'s desugar, or left running as harmless) and add one definition-list
-  fixture to plan 04\'s corpus so the oracle would see a change.
+  fixture to plan 04b\'s corpus so the oracle would see a change.
 - **Author names with particles change at head.** The carried `authors.lua` drops name particles
   ("Ludwig van Beethoven" prints as "Ludwig Beethoven" in typst); Q1\'s head fixes it
   (`kDroppingParticle`, `kNonDroppingParticle`, `authors.lua:424-432`; verified 2026-11-24). The
@@ -60,7 +61,7 @@ are an agent\'s and were not re-run):
   v1.12.3 changes `tables.tex` in pdf and beamer, beamer `toc.tex`, Typst `typst-show.typ` and Typst
   `definitions.typ` (`terms` hanging indent, `csl-settings`; the file q2 patches, with far-apart hunks).
 - Three new registry names appear: `pre-citation-title`, `astpipeline-process-definition-lists`,
-  `finalize-section-ids`. Plan 03\'s classification test needs them classified.
+  `finalize-section-ids`. Plan 03b\'s classification test needs them classified.
 - The pandoc pins agree at 3.13, and the unmodified `.latex` partials are identical (verified with
   pandoc 3.13 at v1.11.6 and v1.12.3).
 
@@ -105,9 +106,9 @@ Effects on q2:
   as additions (verified by a three-way merge of the 309 files in a scratch copy, round 4: 266 identical
   to head, 2 conflicts, `main.lua` and `quarto-post/docx.lua`).
 - [ ] **A stderr baseline exists.** The recordings store no stderr (their manifest lists argv, env, fs,
-  capture and reference only; verified), so the "outputs plus stderr" gate of plans 04 and 06 has nothing
+  capture and reference only; verified), so the "outputs plus stderr" gate of plans 04a and 06b has nothing
   to compare against until the recapture writes one. The recapture stores each capture\'s pandoc stderr as
-  `stderr.txt` in the recording (plan 04), with absolute paths and ANSI codes normalized, because identity
+  `stderr.txt` in the recording (plan 04a), with absolute paths and ANSI codes normalized, because identity
   mode replays under `/tmp/q2-pandoc-replay/<name>` and compares against it. At v1.11.6 only `tables-pptx`
   writes stderr on replay (185 bytes, a `floatreftarget` warning that carries the replay path and ANSI
   codes; verified in round 4).
@@ -129,38 +130,40 @@ Effects on q2:
   `QUARTO_CLI_PIN` (`pandoc_filters/mod.rs:31`, compared with the README line "quarto-cli tag:", which becomes
   "quarto-cli commit:" in the same commit) and `ROUTE_N_ARITY_RECORDED_AGAINST_PIN` (`pandoc_shim.rs:2363`; re-verify
   the seven `ROUTE_N_GLOBAL_ARITY` rows against head\'s `crossref/format.lua` first, because
-  `test_arity_table_is_pinned` goes red on any bump). Plan 02 then changes no format. The freeze begins: no further
+  `test_arity_table_is_pinned` goes red on any bump). Plan 02a then changes no format. The freeze begins: no further
   Q1 changes enter until the first push.
-- [ ] **The Q1 params blob is not captured here** (decision 67): it needs a Q1 dev tree, Deno and the plan 01 dumper, none of which exist at this step. Plan 07\'s 07a-0 captures it at the frozen pin.
+- [ ] **The Q1 params blob is not captured here** (decision 67): it needs a Q1 dev tree, Deno and the dumper that plan 07a0 writes (`scripts/q1-dump-default-list`), none of which exist at this step. Plan 07a0 captures it at the frozen pin.
 
 ## Checklist
 
+- [ ] Create `claude-notes/plans/2026-11-19-quarto-pandoc-resources/09-evidence/` with an empty `.gitkeep` (plans 01b, 01c and 07a0 write into it before plan 09 starts; decision 85).
+- [ ] Copy the prototypes that later plans cite into `claude-notes/plans/2026-11-19-quarto-pandoc-resources/prototypes/` (decision 85): the spike `qpr-git-spike/`, the round 3 and 4 CI scripts (`identity.sh`, `resplit-guard.sh`, the `import-from-q1` prototype, `qpr-git-harness.sh`) and the eleven reachability-twin fixtures of plan 04b, each fixture as `<name>.qmd.txt`. The scratch directories are in the session scratchpads (a reboot may clear them); if one is gone, say so here and rebuild from the plan text. Name the path in the header of every plan that cites one.
 - [ ] **Prerequisites** (day-one review, 2026-12-01). The plan starts only when
   `git merge-base --is-ancestor feature/tex-output origin/main` succeeds (today it does not: `main` is 72 commits
   ahead of this branch and `0ac753bd8` is not an ancestor of `HEAD`). Then rebase once onto the new `main` with
   `git rebase --onto origin/main 72dbc18bd` (the TeX tip the epic recorded; a plain `git rebase main` would replay
   the 24 TeX commits when the TeX epic lands as a squash). Check `git merge-base --is-ancestor 0ac753bd8 HEAD`,
   and record `git rev-parse origin/main` in this plan as OLD-BASE, which decision 61\'s diff check needs. Inputs on
-  this machine: pandoc 3.13, typst 0.14.2, `luac` and `git-filter-repo`; nothing else is needed until plan 01.
+  this machine: pandoc 3.13, typst 0.14.2, `luac` and `git-filter-repo`; nothing else is needed until plan 01a.
 - [ ] Add an `--out-dir <dir>` option to `cargo xtask capture-pandoc-recordings` (it takes no arguments today and
   hardcodes the worktree root through `current_worktree_root()`; verified), a `formats` field on `Fixture` and an
   `--only <fixture>` filter (`FORMATS` is one global list and the loop is fixtures times formats, so adding a
   fixture re-captures all 24 and overwrites the baseline; verified at `capture_pandoc_recordings.rs:28,153`).
-  Plan 04 reuses both. A full capture costs about six minutes on a cold build (3.3 GB of `target`).
+  Plan 04a reuses both. A full capture costs about six minutes on a cold build (3.3 GB of `target`).
 - [ ] Land the recording scrub rules (see "Effects on q2") as their own commit, **before** the baseline
   recapture, with two tests: no committed recording holds an absolute path outside the placeholders (add it in the
   same commit as the recapture, because the existing 24 recordings stay unscrubbed until then), and two captures at
   v1.11.6 with `--out-dir` differ by zero files after the scrub (the scrub\'s done-condition).
 - [ ] Make `rewrite_run` (`quarto-pandoc-recording/src/rewrite.rs`) copy the capture\'s `stderr.txt` into
-  `recordings/<name>/stderr.txt` with ANSI codes and absolute paths normalized as plan 04 says. `scripts/pandoc-capture.sh`
+  `recordings/<name>/stderr.txt` with ANSI codes and absolute paths normalized as plan 04a says. `scripts/pandoc-capture.sh`
   already writes the file, but `rewrite.rs` does not copy it and `meta.json` has no field for it (verified), so
   without this item the baseline stderr is never captured. Unit test in `crates/quarto-pandoc-recording`; fixture:
   `tables-pptx` at v1.11.6 gives the 185-byte warning.
 - [ ] Write `scripts/verify-vendored-pandoc-filters-at-pin` (the script the first test item names), which runs
   `git -C external-sources/quarto-cli archive <sha> <the five paths> | tar -x -C $SCRATCH`, then `diff -r`s the
   result against `resources/pandoc-filters`, skipping the four reference copies, listing the four q2-only files as
-  additions and expecting nothing else beyond patch rows 1 to 12 and 14. Plan 01\'s q2-carry tip check reuses it.
-- [ ] Fetch quarto-cli (`git -C external-sources/quarto-cli fetch origin`; the local checkout is shallow and behind)
+  additions and expecting nothing else beyond patch rows 1 to 12 and 14. Plan 01a\'s q2-carry tip check reuses it.
+- [ ] Fetch quarto-cli (`git -C /Users/gordon/src/q2/external-sources/quarto-cli fetch origin`, the main repo\'s link, because a worktree\'s `external-sources/` may lack it; check that clone\'s branch and `git status` first, since other sessions share it; the local checkout is shallow and behind)
   and choose and record the head commit. Done when a path-limited count on a blobless clone
   (`git clone --filter=blob:none --no-checkout https://github.com/quarto-dev/quarto-cli q1`, then
   `git -C q1 rev-list --count <chosen>..origin/main -- src/resources/filters src/resources/pandoc/datadir
@@ -171,7 +174,7 @@ Effects on q2:
   git archive v1.11.6> <head from git archive>` in a scratch copy; resolve the two same-text conflicts,
   `main.lua` and `quarto-post/docx.lua`, by taking head for row 13); the verify script above is the done-condition. A directory-level copy deletes
   the four q2-only files named in the test specification; restore them. Do not copy the four reference
-  copies into the template directories (plan 02 adds them with the subtree and skips them at stage time).
+  copies into the template directories (plan 02a adds them with the subtree and skips them at stage time).
   Head adds four filters (`modules/definitionlist.lua`, `modules/theorems.lua`,
   `quarto-finalize/section-ids.lua`, `quarto-pre/citation-title.lua`); give each its README "Ours vs.
   pinned" and `vendored.toml` entries in the same commit, or the `vendored-pandoc-filters` lint fails.
@@ -181,16 +184,17 @@ Effects on q2:
   `vendored.toml`, and regenerate `pandoc-request.golden.json` with `Q2_REGENERATE_GOLDEN=1 cargo nextest run -p
   quarto-core -E 'binary(integration) & test(pandoc_request_prepare::)'`. Done when `latex_template_manifest::` and
   `pandoc_request_prepare::` pass. The golden is intentionally re-captured by every later plan that changes embedded
-  bytes (05, 03, 08).
+  bytes (05, 03a, 03b, 08a, 08b and 08c).
 - [ ] Recapture the recordings (`cargo xtask capture-pandoc-recordings`) and goldens, and review the diffs as
   described above. Delete the old share-tree directory (`recordings/share/3d7e7579d6444f8b`) so only the new id
-  remains, and update plan 04\'s citation of it.
+  remains, and update plan 04a\'s and plan 04b\'s citations of it.
 - [ ] Run the TeX tests and smoke tier; update the accepted divergences.
 - [ ] Commit as its own reviewed commits (baseline, then regenerated artifacts), with the snapshot report in the
   message; do not push. The first commit is known red for `typst_request_matches_the_recorded_native_run`, the
   request-golden structural test, `test_arity_table_is_pinned`, `test_readme_records_the_pins` and the manifest
   tests, and is gated by the verify script; the second turns them green, and all of them pass before the second is
   committed.
+- [ ] Record the q2 commit SHAs of the two commits, the pin and OLD-BASE in this plan, and note them in the epic (decision 61).
 
 ## Open design questions
 

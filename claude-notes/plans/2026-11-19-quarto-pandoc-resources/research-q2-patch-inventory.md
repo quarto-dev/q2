@@ -7,7 +7,7 @@ status: draft  # Counts verified 2026-11-20; classification and designs are in p
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
-**What to do with each patch:** [plan 08](08-patches-to-extension-points.md), which holds the catalog,
+**What to do with each patch:** [plan 08a](08a-upstream-fixes.md), which holds the catalog,
 the Q1-safe check and the dispositions. This note is the mechanical diff behind it.
 **Authoritative prose description of the patches:** the "Ours vs. pinned" section of
 `resources/pandoc-filters/README.md`.

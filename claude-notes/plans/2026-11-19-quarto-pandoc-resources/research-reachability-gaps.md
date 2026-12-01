@@ -7,7 +7,7 @@ status: draft  # Started 2026-11-30 from one typst probe session with q2 0.47.0;
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
 **Related:** [Tier-2 front-end features](research-tier2-front-end-features.md),
-[04 replay oracle](04-replay-oracle.md), [06 pruning loop](06-pruning-loop.md)
+[04a replay mode](04a-replay-mode.md), [04b corpus](04b-corpus.md), [06a census](06a-census.md), [06b leave-one-out](06b-leave-one-out.md)
 
 ## Why this note exists
 

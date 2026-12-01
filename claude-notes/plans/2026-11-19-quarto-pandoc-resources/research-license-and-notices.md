@@ -7,7 +7,7 @@ status: in-progress  # The label fix is committed; the notices file and the pand
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
-**Used by:** [01 repo bootstrap](01-repo-bootstrap.md) (the `LICENSE` and `NOTICE` files)
+**Used by:** [01a repo seed](01a-repo-seed.md) (the `LICENSE` and `NOTICE` files)
 
 ## Finding
 

@@ -1,28 +1,28 @@
 ---
-title: '06 - Evidence-gated pruning loop (stub)'
-date: 2026-11-19
-date-modified: 2026-11-24
+title: '06b - Leave-one-out loop and review queue (stub)'
+date: 2026-12-01
 description: 'Stub: an iterative, unattended spike that shrinks the list in q2''s host profile one entry or member at a time, recording each verdict and its evidence in a resumable ledger, and never accepting a behavior change on its own.'
-status: draft  # Stub from the 2026-10-05 and 2026-11-19 discussions; depends on plans 04, 05 and 03 and on the user's Tier 2 and interference rulings; does not gate the repo's first push.
+status: draft  # Split out of the old plan 06 on 2026-12-01 (decision 77). Stub from the 2026-10-05 and 2026-11-19 discussions; depends on the user's Tier 2 and interference rulings; does not gate the repo's first push.
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
 **Repos changed:** q2 only for the verdicts (they edit q2\'s profile, not the shared repo); the shared
 repo only if a removal needs a split that plan 05 did not provide. Throwaway branch; durable pieces
 re-landed.
-**Depends on:** plans [04](04-replay-oracle.md), [05](05-bundle-splitting.md),
-[03](03-registry-and-assembly.md)
-**Runs:** after plan 03; it edits only q2\'s profile, so it can run before or after the repo\'s first push
+**Starts when done:** [06a census](06a-census.md), [04b corpus](04b-corpus.md)
+**Blocks:** nothing
+**Done when:** every registry name has a ledger row from a real corpus (the bootstrap rows are superseded), the
+combined-removal run (stage 6) passes the full gate set under "Mechanics", the review queue\'s diffs are in
+`06-pruning/review/`, and the keep-reasons write-up exists. Evidence to record: the q2 commit SHA, the repo tip
+SHA, the final `corpus_id` and `baseline_share_tree_id`, and the path of the generated `ledger.md`.
 
-## Goal
+## Overview
 
-Find a near-minimum list of Q1\'s Lua filters for q2\'s profile such that q2\'s tests still run for
-all non-HTML formats (pandoc HTML output is excluded: q2 generates HTML itself and the
-compatibility mode is not exposed), and Q1\'s own tests still run on Q1\'s default list. It does not
-need to be a clean job; it is a spike. Its output is the outline of what q2 needs.
-
-Because the list lives in q2\'s profile, pruning changes no shared file. That is one of the design\'s
-benefits: the shared repo is not edited for q2\'s sake, and Q1 is untouched by construction.
+The goal and the census that precede this loop are in [plan 06a](06a-census.md); the ledger schema, the profile\'s
+`excluded` table and its generator are in [plan 03b](03b-seam-q2-side.md). Because the list lives in q2\'s profile,
+pruning changes no shared file: the shared repo is not edited for q2\'s sake, and Q1 is untouched by construction.
+This plan specifies the loop and its evidence format only; the per-filter Tier 2 decisions are the user\'s, made in
+separate sessions.
 
 ## Rules for unattended running (from the 2026-10-05 discussion)
 
@@ -34,23 +34,23 @@ benefits: the shared repo is not edited for q2\'s sake, and Q1 is untouched by c
 - Tell any forked agent not to spawn sub-agents.
 - If more trace data is needed, stop and land it as a separate foundational commit (epic rule).
 - Every removal gets one of three verdicts: **removed** (output identical across the corpus and q2
-  tests pass), **kept** (the removal breaks something), or **review queue** (tests pass but output
+  tests pass, and the evidence rule under "Evidence rules" holds), **kept** (the removal breaks something), or **review queue** (tests pass but output
   differs; the filter stays and the diff goes to a file for a human). The loop never decides alone
-  to accept a behavior change.
+  to accept a behavior change. A fourth state, `excluded-pending`, holds Tier 2 entries that wait for a human ruling.
 
 ## Stages sketched in the 2026-10-05 session
 
-1. Corpus and identity oracle (plan 04).
-2. Census over the corpus (plan 04).
+1. Corpus and identity oracle (plans [04a](04a-replay-mode.md) and [04b](04b-corpus.md)).
+2. Census over the corpus ([plan 06a](06a-census.md)).
 3. Registry granularity (plan 05).
-4. Oracle calibration by mutation check (plan 04).
+4. Oracle calibration by mutation check (plan 04b).
 5. Leave-one-out with a ledger, starting with census no-ops, then the audit\'s inert list, then the
    rest. Ledger fields: `entry`, `tier`, `reason`, `evidence`, `needs_rust`, `run_id`, `verdict`,
    plus `when` (decision 65: an omission under a truthy parameter, such as row 9\'s `single-file-book`), `formats` (a removal is "keep for typst, epub and tex", valid per format only if the trace
    shows the entry self-gated, since about 16 `post-render-*` constructors return `{}` on a mismatch)
    and `side` (`rust`, `lua`, `undecided`, plus `rust-relies-on-lua` for the reverse direction:
    `finalize-bookCleanup` strips an empty `Para` that Rust emits, and dropping it changes
-   `shortcodes-pptx`; from plan 04\'s interference screen; the user decides it). Every row also carries
+   `shortcodes-pptx`; from plan 06a\'s interference screen; the user decides it). Every row also carries
    `corpus_id` (a hash of the recording-set manifest) and `baseline_share_tree_id`, because a verdict
    is only as good as the corpus it was computed on: removing the 62 entries that were inert on the
    first 36 fixtures broke exactly the two fixtures added afterwards (verified 2026-11-24). Re-run
@@ -61,6 +61,8 @@ benefits: the shared repo is not edited for q2\'s sake, and Q1 is untouched by c
    means the same names through the same per-format conditional. Plural `filters=` entries cannot be
    dropped by their parent name from the trace (their sub-passes appear as `name-j`); plan 05 ruled the
    granularity on 2026-11-24: the parent entry. Bundle members are named `<bundle>/<member>`.
+   The columns `gate`, `owner` and `revisit` (plan 03b, which owns the full schema table) feed the profile\'s `excluded` table.
+   The ledger\'s key is `entry`; the dump\'s key is `name`; `origin` is a field of the dump, not a ledger column.
 6. Combine all removals together (interactions are possible); bisect with delta debugging if the
    combination fails; then the full gate (per-crate clippy and nextest, then the workspace run).
 7. One union list first; per-format lists only if they pay (the profile\'s assembly already branches
@@ -68,9 +70,28 @@ benefits: the shared repo is not edited for q2\'s sake, and Q1 is untouched by c
 8. Q1 parity and write-up: show Q1\'s tests or differential results unchanged and write the
    keep-reasons from the ledger.
 
+## The loop driver
+
+The loop is driven by a script, with these commands and inputs (decided in the fourth review, 2026-12-01); the open items are in the checklist.
+
+- **One entry omitted:** plan 03a\'s mechanism is a profile `assembly`. The loop generates a throwaway profile (or edits
+  a copy of `filter-host/`) per entry and passes it to plan 04a\'s replay with
+  `replay --share-dir DIR --template-dir NAME=DIR --stderr-out FILE`, adding `--param NAME=VALUE` for `quarto-cli-path`
+  (plan 04a). **These options do not exist in this tree yet**; they land with plan 04a, which is why this plan starts
+  after it.
+- **Corpus:** the committed recordings (24 sets plus `share/`, under
+  `crates/quarto-core/tests/fixtures/pandoc-recordings/recordings`) plus the fixtures plan 04b adds. The 36-44, 68 and 98
+  recording counts elsewhere in this plan are scratch-run history, not the corpus of record. The corpus hash is
+  plan 04b\'s `corpus_id` (the recording-set manifest hash).
+- **Cost, restated:** an earlier figure in this plan is about 15 minutes for 93 entries. The ledger has 133 names (134 after
+  decision 37\'s split of `resourceRefs()`), 75 entries and 58 members, so a full loop is about 133 rows at about 5 s,
+  roughly 11 minutes of replay (and `--no-fail-fast` gate runs on top). Plan 03b\'s bootstrap ledger counts the same names.
+- **Per-entry gate:** the identity oracle (replay, outputs plus stderr) only; the cargo gate runs on combined batches,
+  not per entry ("Mechanics").
+
 ## What a removal is
 
-(Plan 03 and 05 facts.)
+(Plans 03a, 03b and 05 facts.)
 
 - Dropping a name from the list is not dropping the filter: construction side effects (the
   load-time `filter = x()` calls), marker entries that carry behavior (`post-quarto` is a marker
@@ -110,7 +131,46 @@ benefits: the shared repo is not edited for q2\'s sake, and Q1 is untouched by c
   `meta.draft` and `meta["draft-mode"]` from the document, and the `drafts` parameter is only the
   project-level list). These entries are inert by design today. A front-end change that starts
   setting a parameter silently activates them, so the ledger records the parameter beside the entry,
-  and each `inert` entry carries a q2 test that the gate key is absent (plan 03, "Excluded entries").
+  and each `inert` entry carries a q2 test that the gate key is absent (plan 03b, "Excluded entries").
+
+## Evidence rules (rulings of 2026-11-24 and 2026-12-01, ruling 76)
+
+Per verdict kind, what the loop must record, and what makes the evidence non-vacuous. The fourth review (2026-12-01)
+found each of these satisfiable by an entry that never ran.
+
+- **`kept`.** Needs a q2-reachable fixture where removal changes output (plan 04b). `reach` (defined in plan 06a) is
+  `q2`, `synthetic` or `none`. An entry that only a synthetic fixture exercises is q2-dead: it is removable and listed
+  as excluded with the reason "Rust pre-empts". The round-2 review corrected the pre-empted list (plan 04b):
+  `post-render-docx-fixups` is q2-reachable through `fig-alt` and is `kept`; `pre-shortcodes-filter` has `reach: none`
+  (its gate flag is never set) and `crossref-preprocessTheorems` has no fixture yet, so neither can be called q2-dead
+  from a fixture result alone.
+- **`removed`.** The old rule was "output identical across the corpus and q2 tests pass", which is vacuous whenever the
+  entry never runs on any fixture of a format: removing the 62 entries that were inert on the first 36 fixtures broke
+  exactly the two fixtures added afterwards, and the leave-one-out corpus has docx, epub, pptx and typst recordings, so
+  a LaTeX-only, gfm-only or odt-only entry (`post-render-latex-fixups`, `layout-meta-inject-latex-packages`) shows
+  identical output by construction at the per-entry stage. **Ruling 76:** `removed` needs census `ran = true` and the
+  gate true on at least one q2-reachable fixture of every format the profile still serves, or the gate key proved absent
+  by the `inert` test; TeX-family names run the TeX tier in the per-entry run or are pinned by the pin class below.
+- **`inert`.** Plan 03b\'s test builds the blob for each corpus format and asserts the gate key is absent. That is vacuous for
+  formats outside the corpus and for fixtures that do not use the feature, so the blob is built from a fixture that does
+  use the feature (a document with code-fold, a notebook link, and so on), and the test fails if q2 emits the key. For flag gates, the
+  test that the flag stays false runs on a fixture that contains the trigger node.
+- **`pending`.** An expected-failure golden that flips when the feature lands (plan 03b). It is vacuous if the golden
+  fixture never exercises the entry, so the entry must run in it (the census "ran" column).
+- **`dropped`.** Rust has a twin. Record a named Rust test or transform path, plus a fixture showing the Lua output equals
+  Rust\'s, in `evidence`.
+- **Review queue.** A diff file under `06-pruning/review/<entry>.diff`.
+- **`formats`.** Valid per format only if the trace shows the entry self-gated; see plan 06a\'s open question about
+  which census column that check reads.
+
+## Whole-bundle removal (ruling 75)
+
+Plan 05 forbids naming a bundle by its parent in an assembly (name its members), so dropping a whole bundle means
+excluding every member. Leave-one-out proves single-member removal only: a removal of all members of, for example,
+`pre-combined-figures-theorems-etc` together is a joint removal with no per-name evidence. A whole-bundle removal is
+therefore **one ledger row on the parent with `members_removed: [...]`**, verified by the combined run (stage 6, above);
+plan 03b\'s `gen-excluded` expands it to member rows for the `excluded` table. Members of an excluded parent are
+classified by the parent row; no member row is written for them by hand.
 
 ## Ledger pin classes
 
@@ -119,16 +179,16 @@ A "keep, needed by X" class, because inertness on the corpus is not the same as 
 - **Subfloat compatibility.** `crossref-preprocess-floats` is the only writer of `parent_id` and
   `has_subfloats` (`bd-plcqhfcn`); the group does not run for external-numbering formats, so a
   corpus without a subfloat fixture ranks it inert ([note](research-subfloat-numbering-gap.md)).
-- **TeX marker pairs.** The entries that emit the `tex_fixup` markers (six pairs in plan 03\'s table;
+- **TeX marker pairs.** The entries that emit the `tex_fixup` markers (six pairs in plan 03b\'s table;
   20 Rust slots in all), plus the crossref group, `post-render-latex-fixups`,
   `layout-meta-inject-latex-packages` and `post-render_extended_nodes`. This class reads from plan
-  03\'s q2-owned slot-to-entry mapping file, so the link is machine-checkable.
+  03b\'s q2-owned slot-to-entry mapping file, so the link is machine-checkable.
 - **Parameters the TeX family reads** (`pdf-engine`, `reference-location`, `citation-location`,
   `text-highlighting`, `cite-method`, `number-sections`, `number-depth`).
 
 ## Oracles
 
-The gate set includes the replay identity mode and recordings (plan 04) and the TeX oracle:
+The gate set includes the replay identity mode and recordings (plan 04a) and the TeX oracle:
 `tex_goldens/*` (15 modules plus `mod.rs`, 53 snapshots) and the 51-document Q1 LaTeX smoke tier, run by
 the `crates/quarto/tests/integration/tex_*` tests, both refreshed at Q1\'s head by plan 00. Any Lua byte
 change, pruning or list change shows up there.
@@ -161,14 +221,14 @@ state and stay in q2\'s list until a human rules on them
 ## Mechanics (settled in the 2026-11-24 review; measured costs are from scratch runs)
 
 - **The gate set for a combined run.**
-  1. The identity oracle (plan 04: replay, outputs plus stderr): seconds.
+  1. The identity oracle (plan 04a: replay, outputs plus stderr): seconds.
   2. Rust tests against a **recorded baseline failure set**. Run once on the unpruned tree
      `cargo nextest run -p quarto-core --no-fail-fast -E 'binary(integration) & !(test(/^julia_engine_e2e::/) | test(engine_output_parity::parity_julia_cell_and_inline_span))'`
      (the exclusion is what `.config/nextest.toml:79` already isolates), plus
      `-p quarto -E 'binary(integration) & test(tex_)'`; save the failing test names to `target/pruning/<run_id>/baseline-failures.txt` (that command creates it; the loop reads it); the gate is "no failure outside the baseline set". The claim that the Julia tests fail on the reference machine is
      not verified.
   3. `cargo clippy -p quarto-core -p xtask --all-targets -- -D warnings`, `cargo nextest run -p xtask` for `gen-excluded`, and the Windows cross-check `cargo clippy -p quarto-core -p xtask --all-targets --target x86_64-pc-windows-msvc -- -D warnings` (the drift test compares generated Lua text, so build paths with `Path::join` and normalize line endings in `--check`; `.claude/rules/cross-platform.md`). New Rust tests go in `crates/quarto-core/tests/integration/<name>.rs`, registered alphabetized in `main.rs`, and run as `-E 'binary(integration) & test(<name>::)'`.
-  4. The hub-client WASM gate, as in plan 03 (`cd hub-client && npm run build:wasm && npm run test:wasm`, the `pandocHost.wasm.test.ts` 59 tests, about 12 s; `filter-host` is embedded in the WASM leg, so any profile edit needs it), and `cargo xtask verify` with the WASM leg recommended. If any hub-client TypeScript changes, run `npm run build:all` and add the two-commit changelog entry. Render every edited note with `q2 render --strict` (one call); the `06-pruning/review/<entry>.diff` files are not qmd and live under `target/` or as copied resources.
+  4. The hub-client WASM gate, as in plan 03b (`cd hub-client && npm run build:wasm && npm run test:wasm`, the `pandocHost.wasm.test.ts` 59 tests, about 12 s; `filter-host` is embedded in the WASM leg, so any profile edit needs it), and `cargo xtask verify` with the WASM leg recommended. If any hub-client TypeScript changes, run `npm run build:all` and add the two-commit changelog entry. Render every edited note with `q2 render --strict` (one call); the `06-pruning/review/<entry>.diff` files are not qmd and live under `target/` or as copied resources.
   5. The workspace `nextest --workspace` stays a recommendation in the pre-push summary; the loop does
      not run it unprompted.
 - **Where things live.** The ledger is `crates/quarto-core/filter-host/ledger.jsonl` (decision 53), next to the profile whose `excluded`
@@ -181,52 +241,62 @@ state and stay in q2\'s list until a human rules on them
   baseline ids.
 - **Cost.** One replay is 0.2 to 0.4 s; one leave-one-out entry over 24 recordings is a median 4.8 s
   (6.9 s over 36 to 44); a full leave-one-out over all 93 entries and 68 recordings took about 15
-  minutes; one combined-removal evaluation is about 14 s, so a delta-debugging bisect is minutes. The
+  minutes (restated for 133 names above); one combined-removal evaluation is about 14 s, so a delta-debugging bisect is minutes. The
   expensive step is the cargo gate, not the replay. Budgets: census 1 minute and no agent; mutation
   calibration 2 minutes of script plus about 2 hours of fixture authoring in one agent session;
   leave-one-out 15 to 30 minutes, a script, no agent; combined run and bisect under 10 minutes of
   replay plus one gate run, plus one agent for the review-queue diffs; the keep-reasons write-up one
   agent. Agents are for fixtures and the review queue, not for running replays.
 
-## Census and interference screen (moved here from plan 04, ruled 2026-11-30)
+## Test specification (first)
 
-Plan 04 holds the specification (its "interference screen" and trace sections); this plan builds and runs both,
-after plans 05 and 03 and before the leave-one-out loop. Neither gates the push.
+Derived from the rules above; this plan has no tests of its own beyond the driver\'s.
 
-- [ ] **Census.** Wrap every registry entry (plan 03\'s registry) to hash the document before and after it runs,
-  optionally on top of `QUARTO_TRACE_FILTERS`; record entries that never change it, with "ran", "changed AST"
-  and "changed output" as separate columns. State-only entries (the init group) are not no-ops by this measure;
-  leave-one-out catches them. Test: a synthetic entry that provably changes nothing is flagged a no-op; one that
-  changes a node is not. The trace names are runtime display names, not registry names, so the wrapper maps them with three rules: match `display_name` exactly first, and only then `display_name .. "-" .. j` for entries with `plural = true` (a suffix-strip regexp mis-attributes the real names `normalize-combine-2`, `normalize-combined-1` and `finalize-combined-1`; test: `normalize-combine-2` maps to itself); the duplicate "manuscript filtering" (`main.lua:654` and `658`) shares one display name, so key on list position (the nth occurrence is the nth list element); and a bundle is one traced element, so its members get no "ran" or "changed" value (only leave-one-out evidences them). The census needs plan 04\'s trace commit (the Rust payload of PR 1271 is not in this branch\'s tree), so this census depends on that commit; `pre-ast` (the vault artifact) and
-  `quarto2-wire-shim` appear in the trace but are not ledger names (the shim entries are registry names with `origin = "profile"` in the dump, plan 05 "Schemas", and classification skips them). A thin `QUARTO_TRACE_FILTERS` census over the
-  24 recordings reproduced plan 04\'s counts in round 4: 75 names ran and 18 changed the AST (18 s for 24 traced
-  replays).
-- [ ] **Interference screen**, four signals; signal 4 (member-level leave-one-out output diff) needs plan 05\'s
-  member names. Calibrate on `engine_escape`, authors-twice and the Para image handler: it flags `engine_escape`
-  by signal 2 (bundle level), and authors-twice and the Para handler by signal 4 (the Para handler needs the
-  un-respelled `imx`-style fixture). Record the calibration results here.
+- [ ] **Resume rule.** A row already present for the same (entry, `corpus_id`, `baseline_share_tree_id`) is skipped by
+  the driver.
+- [ ] **Non-vacuous removal.** A `removed` verdict for an entry that never ran (census `ran = false` on every fixture of
+  a format the profile still serves) is rejected by the driver unless the `inert` test passes.
+- [ ] **Whole-bundle row.** A parent row with `members_removed` expands to member rows through `gen-excluded` (the
+  generator test lives in plan 03b); the combined run is the only evidence accepted for it.
+- [ ] **Baseline failure set.** The gate fails on a test outside `baseline-failures.txt` and passes on one inside it.
+
+## Checklist
+
+- [ ] **Loop driver.** Write the driver that, per ledger row to judge, generates the throwaway profile variant, runs plan
+  04a\'s `replay` with `--share-dir`, `--template-dir` and `--stderr-out`, compares outputs and stderr to the baseline,
+  and appends the ledger row (with `corpus_id`, `baseline_share_tree_id`, `reach` and `evidence`). It is a script, no agent.
+  Open: where it lives (script or xtask), and its resume and ledger-append code; no plan names it.
+- [ ] **Generators.** `ledger.md` (the summary that must pass `q2 render --strict`) and `06-pruning/review/<entry>.diff` per
+  review-queue entry.
+- [ ] **Throwaway-branch layout** for the combined run and the bisect.
+- [ ] Run stage 5 (leave-one-out) over the corpus of record, starting with census no-ops, then the audit\'s inert list,
+  then the rest; Required entries (plan 03a) are skipped.
+- [ ] Run stage 6 (combine, bisect with delta debugging, the full gate set) and record whole-bundle rows.
+- [ ] Run stage 8: show Q1\'s tests or differential results unchanged and write the keep-reasons from the ledger.
+- [ ] Tier 2 entries stay `excluded-pending` until the user rules; do not decide them here.
 
 ## What this stub is missing before it is a real plan
 
-- A corpus broad enough that "inert" means something. Plan 04 now lists the gap fixtures and the
-  engine-free Q1 set; only q2-reachable fixtures count as evidence for `kept` (ruling 27, below).
+- A corpus broad enough that "inert" means something. Plan 04b now lists the gap fixtures and the
+  engine-free Q1 set; only q2-reachable fixtures count as evidence for `kept` (the 2026-11-24 evidence rule, below).
 - Throwaway-branch layout for the combined run and the bisect.
 - Granularity over bundle members needs plan 05 (leave-one-out over the default list\'s entries needs nothing
   new; 93 at v1.11.6, 94 at Q1\'s head).
+- The driver, its home and its resume code (see the checklist).
 
 ## Rulings of 2026-11-24
 
-- **Evidence rule.** A `kept` verdict needs a q2-reachable fixture (plan 04). The ledger gains a `reach`
+- **Evidence rule.** A `kept` verdict needs a q2-reachable fixture (plan 04b). The ledger gains a `reach`
   column (`q2`, `synthetic`, `none`). An entry that only a synthetic fixture exercises is q2-dead: it is
   removable and listed as excluded with the reason "Rust pre-empts". The round-2 review corrected the
-  pre-empted list (plan 04): `post-render-docx-fixups` is q2-reachable through `fig-alt` and is `kept`;
+  pre-empted list (plan 04b): `post-render-docx-fixups` is q2-reachable through `fig-alt` and is `kept`;
   `pre-shortcodes-filter` has `reach: none` (its gate flag is never set) and `crossref-preprocessTheorems`
   has no fixture yet, so neither can be called q2-dead from a fixture result alone.
-- **The ledger generates the profile\'s `excluded` table**, one way, through a small xtask (plan 03).
-  Mapping: `removed` becomes `inert` (the gate is absent) or `dropped` (Rust has a twin);
-  `excluded-pending` becomes `pending`; `kept` and review-queue entries stay in the list and never reach the
+- **The ledger generates the profile\'s `excluded` table**, one way, through a small xtask (plan 03b).
+  Mapping (amended by ruling 74, 2026-12-01): `removed` becomes `dropped` if `side == rust` (Rust has a twin) and `inert`
+  otherwise (the gate is absent); `excluded-pending` becomes `pending`; `kept` and review-queue entries stay in the list and never reach the
   table; `formats` becomes the optional `formats` list; `evidence` and `run_id` stay in the ledger. Required
-  entries (plan 03) are skipped by leave-one-out.
+  entries (plan 03a) are skipped by leave-one-out. "Latest corpus" is the `corpus_id` of the last real row in file order (plan 03b).
 - **Side values** are `rust`, `lua`, `undecided` and `rust-relies-on-lua`. Recorded sides:
   - `engine_escape` (member of `pre-combined-figures-theorems-etc`): `rust`; q2\'s profile drops the member.
     Cost: doubled braces show in typst and docx text, with a warning; Q1 is unaffected.
@@ -238,24 +308,12 @@ after plans 05 and 03 and before the leave-one-out loop. Neither gates the push.
   - Authors normalized twice (`normalize`): `undecided`. The `normalize` split (plan 05) allows dropping the
     citation and license steps while authors stay.
   - The `.hidden` footnote: parked with the ruling on `strip-notes-from-hidden`.
-- **The screen has four signals** (plan 04), so the interference list that fills `side` includes the
-  member-level leave-one-out diff. Run by hand in round 2 (35 members, on a 98-recording scratch corpus, not the 24
-  committed recordings; round 3\'s registry has 58 members, so rerun it when plan 05 lands), signal 4 flags three
-  candidates beyond the calibration targets, for the user\'s Tier 2 sessions: `docx_callout_and_table_fixup`
-  (7 outputs: callouts, subfloat, cw, lp and synthetic docx), `table_classes` (4: executed-cell `tbl-cap`
-  fixtures and one `tbl-colwidths` fixture) and `line_numbers` (1: `t2-ln-typst`, the same fixture
-  `engine_escape` flags). It also shows that the author step\'s visible contribution is `biblio-config` (50
-  docx and pptx `custom.xml` differences), while `labels` changes nothing because Rust supplies it, and that
-  with Q1\'s head `authors.lua` the author-normalization sub-step changes no output on that corpus. Many
-  members show zero because the corpus has no book fixture, which is a corpus gap, not inertness. The row 9 split
-  (decision 37) adds the members `init-metadata-resource-refs/resource_refs_image` (q2 drops it) and
-  `init-metadata-resource-refs/resource_refs_raw` (q2 keeps it); the ledger uses those names, and the book
-  fixture of plan 04 is what makes them testable.
+- The four-signal screen\'s ruling and its by-hand results are in [plan 06a](06a-census.md).
 
 ## Open design questions
 
 None open in this plan beyond the remaining Tier 2 and interference rulings, which are the user\'s. The ledger
-bootstrap was ruled on 2026-11-30 (epic decision 42): plan 03 writes a bootstrap ledger with one `kept` row per
+bootstrap was ruled on 2026-11-30 (epic decision 42): plan 03b writes a bootstrap ledger with one `kept` row per
 registry name and extends the schema with `gate`, `owner`, `revisit` and `formats`, so this plan, which does not
 gate the push, only appends rows. The ledger lives at `crates/quarto-core/filter-host/ledger.jsonl`, next to the profile (ruled
-2026-12-01, decision 53).
+2026-12-01, decision 53). The driver\'s home is open (checklist).

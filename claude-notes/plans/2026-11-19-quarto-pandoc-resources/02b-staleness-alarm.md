@@ -1,0 +1,108 @@
+---
+title: '02b - Staleness alarm and the scheduled pull check'
+date: 2026-12-01
+description: 'Lands on q2''s main, before the first public push, the scheduled workflow whose alarm part warns when q2''s pinned Quarto 1 commit is too far behind Quarto 1''s main or the repo''s own import workflow has gone quiet (Gate 6), and specifies the pull-and-test part that follows once the repo is public.'
+status: draft  # Split out of plan 02 (now 02a and 02b) on 2026-12-01 (decision 77). The alarm needs only plan 00's pin; ruled 2026-11-30 (decisions 39, 60, 62).
+---
+
+**Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
+**Repos changed:** q2 (a scheduled workflow, one PR on `main`)
+**Starts when done:** [00](00-absorb-q1-head.md)
+**Blocks:** [09](09-gates-and-first-push.md)
+**Done when:** the alarm workflow is on q2\'s `main` (its own PR, with the user\'s push permission), has run once successfully (`gh run list --workflow=pandoc-resources-pull-check.yml --branch main` shows the run, recorded in this plan), and its file is byte-identical to the development branch\'s copy. The pull-and-test part and the `import-dry-run` check follow once the repo is public; they are listed below under "After the first push" and are **not** part of Done when.
+
+## Overview
+
+Decision 39 makes a staleness alarm a gate before the first public push (Gate 6, written up in plan 09): the
+repo\'s own weekly import workflow goes quiet after 60 days without activity, and a quiet workflow must not
+leave q2 silently behind Quarto 1. The alarm compares a Q1 commit with Q1\'s `main`, so it needs no public
+repo. Before the subtree lands that commit is the frozen base, decision 62; once plan 02a lands the subtree it
+is the commit recorded in `PINS.toml`. The pull-and-test part of the same workflow (below) follows once the repo
+is public.
+
+## Scheduled pull check (the staleness alarm lands before the first public push)
+
+The alarm part of this workflow (the staleness warning described after step 3; it compares a Q1 commit with Q1\'s `main`, so it needs no public
+repo; before the subtree lands that commit is the frozen base, decision 62) is a gate before the first public push
+(decision 39); the pull-and-test part follows once the repo is public.
+
+A scheduled q2 workflow (alongside the release nightly at 03:00 ET and the hub-client e2e nightly at 07:00
+UTC) that watches the repo\'s `main`:
+
+1. `git ls-remote` the repo\'s `main` and compare it with the last `main` commit this workflow tested, kept in an
+   `actions/cache` entry. If they are equal, stop (most nights cost one `ls-remote`). The integrity manifest is
+   not the comparison: it records the release-tag commit q2 pulled, and `main` is usually ahead of the last
+   release, so that comparison would almost never stop.
+2. Otherwise run the xtask\'s pull-check (plan 02a) on a throwaway branch and, on Linux only, the narrow tests:
+   `pandoc_filters`, `pandoc_shim`, `pandoc_goldens`, plan 04a\'s replay oracle and the TeX goldens.
+3. A failure fails the workflow run; nothing is pushed or merged.
+
+It uses `rust-cache` like the existing workflows. A cold narrow build is probably 10 to 25 minutes
+(inferred); the earlier figure of 32 to 49 minutes for the full test-suite workflow does not match recent
+runs (`gh run list` on 2026-11-24 shows 66 to 75 minutes between creation and last update, which includes
+queueing and re-runs, so it is not a clean wall time); re-measure from job durations before citing one.
+The workflow installs pandoc, and `pandoc_pin.rs:28-31` hard-lists two workflow files (`WORKFLOW_RELS`), so
+add the new workflow (or a shared source) there, and, if it runs the TeX goldens, `tex_pin.rs` too (it has the single constants `WORKFLOW_REL` and `E2E_WORKFLOW_REL`, not a list: convert it to a slice or add a constant, and update its unit tests).
+Its test filters use the single `integration` binary (`binary(integration) & test(<module>::)`). It is
+non-gating, so it sits outside the "keep `verify` and CI in sync" rule like the release pipeline; say so in
+AGENTS.md. The wasm probe does not run in this workflow unless it is added (`build:wasm`, minutes); the
+first signal for a wasm break would then be the pull PR. The repo does not trigger q2 CI (no cross-repo token). Real pulls follow release tags,
+as Q1\'s do, from release tags `vMAJOR.MINOR.PATCH` (the per-tree `split/<release>/<tree>` tags of plan 01b are for Q1);
+the nightly checks `main` so a breaking change is seen before the next release. The nightly also warns when
+q2\'s recorded Q1 commit (`PINS.toml`) is more than 10 six-path Q1 commits or 6 weeks behind Q1\'s `main` (the
+round-4 prototype\'s thresholds); that staleness alarm also covers the repo\'s own scheduled import workflow being
+disabled after 60 days without activity (plan 01b). It also warns when the repo\'s `import-dry-run` workflow has not
+run for 10 days (`gh api repos/<owner>/quarto-pandoc-resources/actions/workflows/import-dry-run.yml/runs?per_page=1`),
+a direct check of the pause. A warning opens or updates one labeled issue in q2 (`issues: write`, in a second job that only reads the first job\'s report; the job that pulls and runs the tests holds `contents: read`) and does not fail
+the run; the round-4 prototype failed the run and declared `issues: write` without using it, so nobody was told.
+The workflow checks out with `fetch-depth: 0` (as `nightly.yml` does), because `git subtree pull` needs the
+history and `subtree-split` version sources return `None` on a shallow clone, and sets the committer to
+`github-actions[bot]` before the pull, which creates a merge commit. The nightly runs the classification and
+replay tests, because the repo\'s CI cannot run q2\'s profile test, so an import PR can be green in the repo and red
+in q2.
+
+## Test specification (first)
+
+- [ ] **The lag arithmetic.** A unit-level check (a script test with a fixture clone) that the alarm counts the
+  six-path Q1 commits between the recorded commit and Q1\'s `main` with the exact path list below, and exits
+  with a warning above 10 commits or when the frozen base\'s commit date is more than 6 weeks old; one case
+  just below each threshold stays silent.
+- [ ] **A warning, not a failure.** With the threshold exceeded the run succeeds and opens or updates exactly
+  one labeled q2 issue (`issues: write`); a second run updates that issue instead of opening another.
+- [ ] **The `import-dry-run` check skips cleanly before the repo is public** and does not fail the run.
+
+## Checklist
+
+- [ ] **The alarm\'s logic is an xtask subcommand (decision 92).** `cargo xtask pandoc-resources-lag` holds the lag arithmetic, the warning-not-failure rule and the dry-run skip; its unit tests use a fixture clone and run under `cargo nextest run -p xtask`; the workflow only calls it. Gates: `cargo clippy -p xtask --all-targets -- -D warnings`, `cargo nextest run -p xtask`, `cargo xtask lint`, and the Windows cross-check. Landing the PR is permission row 0 of plan 09.
+- [ ] Land the staleness alarm on q2\'s `main` early, in its own PR, before the first public push (Gates item 6,
+  decisions 60 and 62): until the subtree lands it compares Q1\'s `main` with the frozen base commit recorded in the
+  workflow (`cda410214`, plan 00), not `QUARTO_CLI_PIN`, which is still `v1.11.6` on `main`; then it reads
+  `PINS.toml` (plan 02a switches the source line when the subtree lands, if this alarm is already on `main`). It skips the `import-dry-run` check until the repo is public; record one successful run (`gh run list --workflow=<name> --branch main`) in this plan.
+  The lag is measured on a blobless clone, not with `git ls-remote`:
+  `git clone --filter=blob:none --no-checkout https://github.com/quarto-dev/quarto-cli q1 && git -C q1 rev-list
+  --count cda41021442b20964e10e265b9dcdf81f490c18e..origin/main -- src/resources/filters src/resources/pandoc/datadir
+  src/resources/formats/typst/pandoc/quarto src/resources/formats/pdf/pandoc src/resources/formats/beamer/pandoc
+  tests/unit-lua` (the full sha, from plan 01a), and the threshold is more than 10 such commits or a frozen base whose
+  commit date is more than 6 weeks old. A schedule trigger fires only once the workflow is on `main`, so give it
+  `on: workflow_dispatch` as well and run it once by hand to produce the evidence. The alarm PR lands on q2\'s
+  `main` separately (it needs the user\'s push permission), and its file stays byte-identical to the development
+  branch\'s copy, or the final PR conflicts. Add the
+  rest of the workflow (above) once the repo is public.
+- [ ] Record the evidence for Gate 6 as plan 09 specifies: one successful run in
+  `gh run list --workflow=pandoc-resources-pull-check.yml --branch main`, with the workflow file `.github/workflows/pandoc-resources-pull-check.yml` fixed here, the run id and the `main` SHA it ran on.
+- [ ] Register the new workflow in `pandoc_pin.rs` (`WORKFLOW_RELS`, `pandoc_pin.rs:28-31`) and, if the
+  workflow runs the TeX goldens, in `tex_pin.rs:23-26`, and state in AGENTS.md that the workflow is non-gating
+  and outside the "keep `verify` and CI in sync" rule.
+
+## After the first push (not part of Done when)
+
+These items need the public repo, so they wait for plan 09\'s first push; they extend the same workflow file.
+
+- [ ] Add the rest of the workflow once the repo is public: the `ls-remote` comparison against the cached last
+  tested `main`, the pull-check on a throwaway branch, the narrow Linux tests (`pandoc_filters`, `pandoc_shim`,
+  `pandoc_goldens`, plan 04a\'s replay oracle, the classification test and the TeX goldens), `fetch-depth: 0`, the
+  committer set to `github-actions[bot]`, and one labeled issue per warning.
+- [ ] Enable the `import-dry-run` check: warn when the repo\'s `import-dry-run` workflow has not run for 10 days
+  (`gh api repos/<owner>/quarto-pandoc-resources/actions/workflows/import-dry-run.yml/runs?per_page=1`).
+- [ ] Measure the cold narrow build from job durations (the 10 to 25 minute figure is inferred) before citing a
+  figure anywhere.

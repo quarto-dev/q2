@@ -1,0 +1,111 @@
+---
+title: '08b - Seam-consumer rows (1 to 3, 5, 6, 7, 9)'
+date: 2026-12-01
+description: 'Turns the q2 patches that need a seam into extension points: the crossref_numbering mode, composition through the host profile''s assembly, and the inline_css service, with the shared repo leaving each point open and q2 filling it in.'
+status: draft  # Split out of the old plan 08 on 2026-12-01 (decision 77). Dispositions settled 2026-11-20 and 2026-11-24.
+---
+
+**Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
+**Repos changed:** `quarto-pandoc-resources` (the seams: the mode, the lazy shortcode filter, the service default), q2 (the profile and `filter-host`)
+**Starts when done:** [03b registry and profile seam, q2 side](03b-seam-q2-side.md), [08a upstream fixes](08a-upstream-fixes.md)
+**Blocks:** [08c](08c-q2-rust-rows.md), [07a-1](07a1-q1-proof-of-concept.md), [09](09-gates-and-first-push.md)
+**Done when:** rows 1 to 3, 5, 6, 7 and 9 are landed (shared-repo commits plus q2\'s profile), each row\'s fail-first test
+has been seen to fail and then pass, the ledger rows for rows 5 and 9 are appended and the drift and classification tests
+pass, the identity oracle (plan 04a) is green, and `pandoc-request.golden.json` is regenerated in each commit that moved
+`share_tree_version`. Evidence to record: the repo tip SHA and the q2 SHA of the green run.
+
+## Overview
+
+The catalog (all 14 rows, the PR 14913 correction, and the dispositions) is in [plan 08a](08a-upstream-fixes.md);
+this plan carries designs 2, 3 and 4 and the checklist for rows 1 to 3, 5, 6, 7 and 9. The profile and its fields are in
+[plan 03a](03a-seam-shared-repo.md) and [plan 03b](03b-seam-q2-side.md). Plan 03a already defines
+`modes.crossref_numbering` and the `_quarto.host.mode(name)` accessor, plus `services`; plan 03b already moves the shim
+(row 6). This plan changes only the callers and the profile entries.
+
+Evidence is marked as in plan 08a: verified means a reviewer read the diff against Q1 and the cited code; inferred means deduced.
+
+## The designs for this plan\'s rows
+
+2. **The `crossref_numbering` mode (rows 1, 2, 3).** One tri-state, `internal` (Q1\'s default,
+   derived from `enable-crossref`), `external`, `off`. The predicates are derived views:
+   `assign_crossref_numbers()` is `internal`, `crossref_present()` is anything but `off`. The shared
+   renderers (`floatreftarget.lua`, `callouts.lua`) read one accessor instead of a parameter. q2\'s
+   profile derives the mode from the q2-private `crossref-numbering` parameter that Rust already
+   emits and includes or excludes the crossref group in its assembly. The fail-fast guard leaves
+   `main.lua`; Q1 users never see `crossref-numbering: external`, so the closed PR\'s schema entry
+   and its eight "sanctioned" globals (`subrefNumber`, `refPrefix`, `refDelim`, `refHyperlink`,
+   `refNumberOption`, `crossrefOption`, `renderEquation`, `nbspString`) become q2-private profile
+   details, listed in the contract (plan 03a). Only seven of the eight have guarded arities
+   (`pandoc_shim.rs:2348-2356`); `renderEquation` (arity 4, `quarto2-shim.lua:613`) is unguarded, a gap
+   the contract work closes. A mode is data, not a function: the shared code owns the meaning, the loader
+   validates it, and it can be recorded in the trace. If mixed numbering per kind is ever needed
+   (subfloats), the mode can hold a table keyed by kind without becoming a service (inferred).
+3. **Composition through the assembly (rows 5, 6, 9).** Whole-step skips are the profile\'s
+   assembly: omit `pre-shortcodes-filter`, register and place the shim, omit the `resource_refs_image` member when `ctx.param("single-file-book")` is set, as the patch does (not the whole `resource_refs` member: that would also drop raw-HTML re-anchoring, decision 37). Row 5 first needs a Q1-neutral refactor: `process_shortcodes` builds the filter lazily
+   (`_shortcodes_filter = _shortcodes_filter or shortcodes_filter()`), so an entry can be absent
+   without breaking `foldcode.lua` (inferred neutral; spike item). At the carried baseline the entry can
+   never run, because its flag is never set, so plan 04b records `reach: none` for it and checks it with a
+   luaunit test; after this row the profile simply omits it. Row 9 needs plan 05\'s declarative bundles.
+4. **A service (row 7).** `inline_css`: the shared filter calls an operation the host implements.
+   The shared repo ships `juice` as the default; q2\'s profile supplies the `call inline-css`
+   implementation. The host-specific part is only the command line. Once it is a service, the
+   `quarto-cli-path` parameter has no other filter consumer (verified: only `astpipeline.lua:53-58`),
+   so the shared filter stops reading it. q2\'s `inline_css` implementation in the profile still needs the q2
+   binary\'s path, which only Rust knows, so Rust keeps emitting `quarto-cli-path` and the profile reads it
+   (`params.rs:407`; the tests at `pandoc_request_typst.rs:233` and `pandoc_request_prepare.rs:357` that assert the
+   key stay as they are).
+
+Image anchoring is not a mode: with declarative bundles the profile omits the member, and q2\'s
+profile may read Q1\'s `single-file-book` freely because Q1 never runs q2\'s profile.
+
+## Test specification (first)
+
+- [ ] **Neutral for Q1.** (Shared with plan 08a.) For each patch moved into a seam, Q1\'s default list and its luaunit
+  tests give identical results before and after, and the list resolved without a profile equals Q1\'s (plan 03a identity
+  test); the output side is proved in plan 07a1.
+- [ ] **Parity for q2.** (Shared with plan 08a.) q2\'s output for the docx, pptx, epub, typst, gfm, odt and TeX corpora is
+  unchanged by each move, by the replay oracle in identity mode (plan 04a), and every golden passes;
+  `pandoc-request.golden.json` regenerates in each commit, because every filter byte change moves `share_tree_version`.
+- [ ] **Each mode has a luaunit test** showing it is a no-op or Q1\'s behavior when unset (rows 1 to 3).
+- [ ] **Each service has a default and a test** that the default runs without a profile (row 7).
+
+Per row, the seam (plan 03a\'s contract) and the test that fails before the move:
+
+| Row | Seam | Fails first |
+|---|---|---|
+| 1 to 3 | `crossref_numbering` mode; q2\'s assembly omits the group | luaunit no-op-when-unset test; plan 03a\'s profile-assertion test |
+| 5 | assembly omission after the lazy refactor | the loader test that omits `pre-shortcodes-filter` and calls `process_shortcodes` |
+| 6 | `shim` segment through `register` (plan 03b does the move) | plan 03b\'s shim-placement and q2 identity tests |
+| 7 | `inline_css` service | the default-runs-without-profile test |
+| 9 | member omission (plan 05\'s split) | plan 04b\'s single-file-book fixture |
+
+(The no-op-when-unset test passes today, because the patches are already in the tree, so the test that really fails
+first for rows 1 to 3 is the `mode = off` assertion in the checklist below.)
+
+## Checklist
+
+- [ ] **Golden, report and rebuild (decisions 83 and 91).** Regenerate `pandoc-request.golden.json` last in each row, after the final Lua change, and report the count and one line on each regenerated golden. After landing, run the pull-day rebuild chain of plan 02a or note that `q2 preview` and `q2 mcp` were not refreshed.
+- [ ] Row 5: write the lazy `process_shortcodes` refactor in `customnodes/shortcodes.lua` (the file-local `_shortcodes_filter` at lines 203-206, set at line 380) with a Q1 test, then revert both patches (the second is the `crossref/crossref.lua:169-172` chunk; grep first that q2 never reaches it). The row cannot start before plan 03a\'s loader lands: the test uses its loader harness. The test that
+  fails first: a loader test whose profile list omits `pre-shortcodes-filter` and runs a `foldcode.lua` path that
+  calls `process_shortcodes` (today `_shortcodes_filter` is nil there, `shortcodes.lua:204, 380`).
+- [ ] Rows 1 to 3 (plan 03a already defines `modes.crossref_numbering` and the `_quarto.host.mode(name)` accessor; this item changes only the callers): `modules/crossref_numbering.lua` reads `_quarto.host.mode("crossref_numbering")` instead of `param("enable-crossref")` in `crossref_present()` and `assign_crossref_numbers()`; the four `floatreftarget.lua` sites and `callouts.lua:28` already call `crossref_present()` and need no change; the `main.lua` gate (about line 234) and the fail-fast hunks (about lines 749 and 765) revert, and a profile assertion replaces the guard. The test that fails first sets `enable-crossref` true with the mode `off` and asserts `crossref_present()` is false (a no-op-when-unset test passes today, because the patches are already in the tree); then the truth table of mode (off, external, internal) by `enable-crossref` (set, unset), and plan 03a\'s profile-assertion test.
+- [ ] Row 6: plan 03b moves the shim (its checklist, "Write q2\'s profile and move the shim"); here only confirm that
+  plan 03b\'s shim-placement and q2 identity tests pass.
+- [ ] Row 9, in one commit after plans 05 and 03b, in two steps: (i) revert the guard in `filters/quarto-init/resourcerefs.lua` (`if param("single-file-book", false) then return el end` in the Image handler, which plan 05 turns into the member `resource_refs_image`); plan 04b\'s single-file-book fixture then shows double anchoring (red; with the guard present it cannot fail); (ii) add the conditional `resource_refs_image` omission to q2\'s profile in `filter-host` (green).
+- [ ] Rows 5 and 9: append their ledger rows (`crates/quarto-core/filter-host/ledger.jsonl`), as pre-loop exceptions to plan 06b\'s evidence-gated loop with plan 04b\'s `corpus_id` (decision 94), for the names q2\'s profile omits (row
+  9\'s with `when = { param = "single-file-book" }`, decision 65), regenerate `excluded` and run the drift and classification tests (the ledger schema and the `inert` and `dropped` rule are in plan 03b, ruling 74).
+- [ ] Row 7: write the service with the `juice` default, then q2\'s implementation, which reads `quarto.config.cli_path()` (as `astpipeline.lua` does today; `init.lua` fills it from the same `quarto-cli-path` blob key, so one accessor, not two); Rust keeps emitting the key. The default-runs-without-profile test can only assert a stubbed `pandoc.pipe` / `io` call path (the shared repo\'s CI has no `quarto` binary to run `juice.ts`); the real evidence is the 07a-0 and 07a-1 differentials with raw-HTML Typst documents.
+- [ ] **Per-row gate for the rows of this plan.** Every row that edits Lua regenerates `pandoc-request.golden.json` in its own commit (each Lua byte change moves `share_tree_version`) and runs its luaunit tests (`LUA_PATH=... quarto run tests/unit-lua/<file>.test.lua`). Render the edited notes with `q2 render --strict` after each tick. Rows 7 and 9 carry no `QUARTO-PATCH` marker (and row 8\'s second hunk in `typst-brand-yaml.lua:334` calls `typst_root_relative` unmarked; fourth review, 2026-12-01); step 0 of each is the diff against `git archive <pin> src/resources/filters` (the README gives the command). Rows 7 and 9 touch q2\'s profile only (no Rust; fourth review, 2026-12-01): run `cargo clippy -p quarto-core -p xtask --all-targets -- -D warnings`, `cargo nextest run -p quarto-core` for the drift and classification tests, and the WASM gate (`cd hub-client && npm run build:wasm && npm run test:wasm`), because `filter-host` is embedded in the WASM leg.
+- [ ] Record this plan\'s end state: the repo tip SHA and the q2 SHA on which the identity oracle ran green.
+
+## Evidence that each Q1-neutral refactor is neutral
+
+The evidence method (smoke documents, the environment recipe, the before and after differential render in Q1) is in
+[plan 08a](08a-upstream-fixes.md), "Evidence that each Q1-neutral refactor is neutral". The seams of this plan use it as
+follows: lazy shortcode filter: shortcode documents in every format including a `foldcode` document; accessor and service
+seams: Typst documents with raw HTML tables (the `juice` path), book documents and crossref documents; mode derivation:
+`enable-crossref` set and unset, asserting `assign_crossref_numbers()` equals the old gate.
+
+## Open design questions
+
+None.

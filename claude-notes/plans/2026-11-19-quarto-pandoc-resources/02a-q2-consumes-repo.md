@@ -1,24 +1,27 @@
 ---
-title: '02 - q2 consumes the shared repo'
-date: 2026-11-19
-date-modified: 2026-11-24
+title: '02a - q2 consumes the shared repo'
+date: 2026-12-01
 description: 'Replaces q2''s vendored resources/pandoc-filters tree with a subtree of quarto-pandoc-resources, adds q2''s filter-host directory, keeps rendered output byte-identical to the plan 00 baseline, and updates the registry, lints, README, pins, the TeX template handling and the sync xtask.'
-status: draft  # Rewritten 2026-11-20 with the settled design: one subtree at resources/pandoc-resources/, filter-host, split pins, never edit the subtree, strip-and-re-add landing.
+status: draft  # Rewritten 2026-11-20 with the settled design: one subtree at resources/pandoc-resources/, filter-host, split pins, never edit the subtree, strip-and-re-add landing. Split out of plan 02 (now 02a and 02b) on 2026-12-01 (decision 77); the staleness alarm is plan 02b.
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
-**Repo changed:** q2
-**Runs:** after plans 00 and 01, before plans 04, 05, 03 and 08. The switch uses the repo\'s unpushed
-`q2-carry` branch (a per-row stack), so it is byte-identical to the plan 00 baseline while q2\'s
-patches still exist (plan 01).
+**Repos changed:** q2
+**Starts when done:** [00](00-absorb-q1-head.md), [01a](01a-repo-seed.md)
+**Blocks:** [03b](03b-seam-q2-side.md), [04b](04b-corpus.md), [09](09-gates-and-first-push.md)
+**Done when:** q2 takes the repo from a subtree synced by the xtask (`add` run from the local clone, using the unpushed `q2-carry` branch, a per-row stack, so output is byte-identical to the plan 00 baseline while q2\'s patches still exist); the byte-identity guard, the golden-stability and render-parity tests, the lints and the xtask tests pass unchanged; the checklist\'s gate commands are green and `git rev-parse HEAD` (q2) and `git -C ~/src/quarto-pandoc-resources rev-parse HEAD` are recorded in this plan as the commits the gates ran on (decision 61).
 
 ## Overview
 
 "q2 first." q2 stops owning a vendored copy of the filters, the pandoc data directory and the Typst,
 LaTeX and Beamer template partials, and takes them from the repo as one git subtree synced by an
 xtask. The first conversion changes no rendered output and no embedded byte relative to the plan 00
-baseline. Everything that rearranges filters (plans 05, 03, 08) comes afterward, with the replay
-oracle (plan 04) as the identity proof.
+baseline. Everything that rearranges filters (plans 05, 03a, 03b and 08a to 08c) comes afterward, with
+the replay oracle (plans 04a and 04b) as the identity proof. Plan 04b re-runs the identity driver
+after this plan\'s switch, which is where the template rename is proved by output.
+
+The staleness alarm (the scheduled q2 workflow that watches the repo and Q1) is plan [02b](02b-staleness-alarm.md).
+It needs only plan 00\'s pin, not this plan\'s subtree, so it can land first.
 
 ## What exists today (verified, against the rebased branch; plan 00 refreshes the contents)
 
@@ -70,7 +73,7 @@ oracle (plan 04) as the identity proof.
 ## Decisions already made
 
 - **Subtree**, not submodule, not a published crate (reasons below), at `resources/pandoc-resources/`.
-  The repo mirrors Q1\'s layout (plan 01), so the prefix holds the six mirrored paths plus the repo-level
+  The repo mirrors Q1\'s layout (plan 01a), so the prefix holds the six mirrored paths plus the repo-level
   files.
 - **q2 embeds only the five tree prefixes**, through one explicit list in the staging code, tested:
   `filters/`, `pandoc/datadir/`, `formats/typst/pandoc/quarto/`, `formats/pdf/pandoc/` and
@@ -93,7 +96,7 @@ oracle (plan 04) as the identity proof.
   the services): a fourth `include_dir!` collected into `share_tree_entries()` and `extract_share_tree`
   under logical `filters/` paths, hashed with the share tree by construction. If the shim keeps its
   logical path and bytes, `share_tree_version` is unchanged by the move. During the carry step the
-  directory holds q2\'s current shim; plan 03 turns it into the profile. It sits outside the registry\'s
+  directory holds q2\'s current shim; plan 03b turns it into the profile. It sits outside the registry\'s
   coverage roots (`resources`, `hub-client/public`, `crates/*/vendor`; verified: the lint fails on any
   unclaimed `git ls-files` entry under them), so it needs no registry entry.
 - **No new parameter.** The profile is discovered by presence at a fixed path (epic decision 9), so
@@ -112,7 +115,7 @@ oracle (plan 04) as the identity proof.
   typst siblings) pass unchanged.
 - [ ] **Render parity.** `pandoc_transport`, `pandoc_typst_writer`, `pandoc_goldens`,
   `book_numbering_pipeline`, `typst_generic_font_families`, the TeX tests
-  (`tex_goldens`, `tex_q1_ported`, and the others named in plan 06) pass unchanged.
+  (`tex_goldens`, `tex_q1_ported`, and the others named in plan 04b ("The corpus") and plan 06b) pass unchanged.
 - [ ] **Embed list and templates.** The embed list and the reference-copy skip are tested: a reference
   copy and a non-tree file (`tests/unit-lua/`, `CONTRACT.md`) are present under the prefix and absent
   from the embedded trees and the staged request files; the manifest tests assert the new shape.
@@ -122,13 +125,14 @@ oracle (plan 04) as the identity proof.
   (repo, docx, host) and compare **case-insensitively** (`extract_share_tree` writes to a
   case-insensitive filesystem on Windows). `extract_share_tree` (`bundle.rs:38-63`) uses `Dir::extract`,
   which overwrites in call order, so its order is the reverse rule of the dedup; have it consume
-  `share_tree_entries()` instead of extracting the directories itself, so the two cannot disagree. The
-  lowercase-compare test over the four sources works as written and is empty today (verified, round 4).
+  `share_tree_entries()` instead of extracting the directories itself, so the two cannot disagree. The lowercase-compare test over the four sources works as written and is empty today (verified, round 4). Move `extract_share_tree` onto `share_tree_entries()` in the same commit that adds the host directory, or native and WASM can disagree on a duplicate. The test uses only embedded data, so it carries no cfg gate; it covers the repo-tree against repo-tree case too, and `share_tree_entries()` `debug_assert`s uniqueness after lowercasing.
 - [ ] **Subtree integrity.** A q2-owned manifest outside the subtree records the repo commit and a
   SHA-256 over the sorted (path, bytes) of the whole subtree (the same construction as
-  `share_tree_version`); a hand edit fails offline, with no git needed. The sync xtask writes it.
-- [ ] **Staged templates.** Plan 04\'s replay swaps the staged template directories too, so the
-  template rename is proved by output, not only by hash.
+  `share_tree_version`); a hand edit fails offline, with no git needed, with `resources/pandoc-resources was edited by hand (hash <X>, manifest <Y>); never edit the subtree; run cargo xtask pull-pandoc-resources pull, or git checkout the prefix`. The sync xtask writes it.
+- [ ] **Staged templates.** The template rename is proved here by hash and manifest; its proof by output
+  (the replay swaps the staged template directories too) is plan 04b\'s re-run of the identity driver after this
+  plan\'s switch (plan 04a builds the replay mode, plan 04b starts after this plan), so the rename is proved by
+  output, not only by hash.
 - [ ] **Lint coverage.** The updated `vendored-registry`, `vendored-pandoc-filters` and
   `pandoc-pin-agreement` lints fail when the subtree is edited by hand or when the pins disagree
   (mutation-check each, including the missing-README case that passes silently today).
@@ -150,8 +154,7 @@ unqualified tag or `refs/tags/...` (both fetch correctly). Its modes:
 - **add** (`--from <path-or-url> --ref <branch-or-tag>`): `git rm` the vendored tree in one commit and
   `git subtree add --squash` in the next (verified: `git subtree add` refuses an existing prefix);
   writes the integrity manifest. During development the source is the local clone.
-- **pull**: `git subtree pull --squash` with a marker message such as `SUBTREE-DEV pull`, then rewrites the
-  manifest and prints the rebuild chain to run afterward, exactly the AGENTS.md commands, in order: `npm run
+- **pull**: `git subtree pull --squash` with a marker message such as `SUBTREE-DEV pull`, accepting only a `v*` release tag after v0.1.0 whose tree id equals the release\'s `manifest.json` (decision 96; otherwise it stops with `ref <X> is not a published release, or its tree id differs from manifest.json`). `--ref` may name an older tag: that is a **downgrade** (decision 95), it prints `downgrade` and takes the same path; a `git revert` of a subtree merge is never used, because it leaves the `git-subtree-split` trailers pointing at the reverted squash. Either way it rewrites the manifest, `dev-docs/pandoc-resources-pins.toml` and the `resources/vendored.toml` version, and prints the rebuild chain to run afterward, exactly the AGENTS.md commands, in order: `npm run
   build:wasm` (from `hub-client/`), `cargo xtask build-q2-preview-spa`, `cargo xtask build-hub-mcp-bundle`,
   `cargo xtask build-agents-docs` (the docs are rendered with q2, so a filter change can change them) and `cargo
   build --bin q2`. A pull that changes the tree\'s bytes changes `share_tree_version`, so it also prints the regeneration of
@@ -168,7 +171,8 @@ unqualified tag or `refs/tags/...` (both fetch correctly). Its modes:
   enough when it is the sole subtree merge in the range, but any later pull (the pull-check PRs) adds
   merges mid-branch, and a plain `git rebase` then replays the squash commit at the root and conflicts
   on `README.md` (verified 2026-11-30). See "Landing".
-- **pull-check**: pull the repo into a throwaway branch and run the narrow tests below; it never pushes.
+- **pull-check**: pull the repo into a throwaway branch and run the narrow tests of plan 02b\'s scheduled
+  workflow; it never pushes.
 
 ## Landing: how the subtree behaves during development and at the end
 
@@ -186,14 +190,14 @@ Verified in scratch repos with `git subtree add` and `pull --squash`, as the xta
   with one final subtree add gave a tree identical to the development branch\'s, and a later
   `git subtree pull` works on it.
 
-The strategy (epic, "Landing"):
+The strategy (epic, "Landing"; the steps are carried out by plan [10](10-final-assembly.md)):
 
 1. During development q2 pulls from the local repo clone with `git subtree pull --squash` (committed
    with a marker message) and never edits the prefix; the integrity manifest and the lint guard it. The
    development branch is not rebased after the subtree is added; the assembled branch of step 2 is the one that
    follows `main` (step 3).
 2. At the end, `/git-revise squash` drops the subtree commits and squashes the rest; then the xtask
-   re-adds the subtree at the tip from the repo\'s first release, `v0.1.0`, and the result is checked against the development branch\'s last subtree tree. Outside the prefix, `git diff
+   re-adds the subtree at the tip from the local clone at the Gate SHA (plan 10, step 2; the final re-add from `v0.1.0` is plan 10, step 4), and the result is checked against the development branch\'s last subtree tree. Outside the prefix, `git diff
    --name-only` against the development tip lists only files `main` changed; the replay oracle and `cargo xtask
    verify` (WASM leg) re-run on the assembled branch (decision 61). The squashed q2 commits need not build individually.
 3. After any later rebase onto `main`, run the xtask\'s re-add mode: strip every subtree commit in the range,
@@ -204,53 +208,16 @@ The strategy (epic, "Landing"):
    `pull` make a merge commit by design, and the subtree is dropped and re-added around each rebase.
 4. The q2 PR lands as a merge commit, not a squash, so the subtree trailers survive.
 
-## Scheduled pull check (the staleness alarm lands before the first public push)
-
-The alarm part of this workflow (the staleness warning described after step 3; it compares a Q1 commit with Q1\'s `main`, so it needs no public
-repo; before the subtree lands that commit is the frozen base, decision 62) is a gate before the first public push
-(decision 39); the pull-and-test part follows once the repo is public.
-
-A scheduled q2 workflow (alongside the release nightly at 03:00 ET and the hub-client e2e nightly at 07:00
-UTC) that watches the repo\'s `main`:
-
-1. `git ls-remote` the repo\'s `main` and compare it with the last `main` commit this workflow tested, kept in an
-   `actions/cache` entry. If they are equal, stop (most nights cost one `ls-remote`). The integrity manifest is
-   not the comparison: it records the release-tag commit q2 pulled, and `main` is usually ahead of the last
-   release, so that comparison would almost never stop.
-2. Otherwise run the xtask\'s pull-check on a throwaway branch and, on Linux only, the narrow tests:
-   `pandoc_filters`, `pandoc_shim`, `pandoc_goldens`, plan 04\'s replay oracle and the TeX goldens.
-3. A failure fails the workflow run; nothing is pushed or merged.
-
-It uses `rust-cache` like the existing workflows. A cold narrow build is probably 10 to 25 minutes
-(inferred); the earlier figure of 32 to 49 minutes for the full test-suite workflow does not match recent
-runs (`gh run list` on 2026-11-24 shows 66 to 75 minutes between creation and last update, which includes
-queueing and re-runs, so it is not a clean wall time); re-measure from job durations before citing one.
-The workflow installs pandoc, and `pandoc_pin.rs:28-31` hard-lists two workflow files (`WORKFLOW_RELS`), so
-add the new workflow (or a shared source) there, and `tex_pin.rs:23-26` likewise if it runs the TeX goldens.
-Its test filters use the single `integration` binary (`binary(integration) & test(<module>::)`). It is
-non-gating, so it sits outside the "keep `verify` and CI in sync" rule like the release pipeline; say so in
-AGENTS.md. The wasm probe does not run in this workflow unless it is added (`build:wasm`, minutes); the
-first signal for a wasm break would then be the pull PR. The repo does not trigger q2 CI (no cross-repo token). Real pulls follow release tags,
-as Q1\'s do, from release tags `vMAJOR.MINOR.PATCH` (the per-tree `split/<release>/<tree>` tags of plan 01 are for Q1);
-the nightly checks `main` so a breaking change is seen before the next release. The nightly also warns when
-q2\'s recorded Q1 commit (`PINS.toml`) is more than 10 six-path Q1 commits or 6 weeks behind Q1\'s `main` (the
-round-4 prototype\'s thresholds); that staleness alarm also covers the repo\'s own scheduled import workflow being
-disabled after 60 days without activity (plan 01). It also warns when the repo\'s `import-dry-run` workflow has not
-run for 10 days (`gh api repos/<owner>/quarto-pandoc-resources/actions/workflows/import-dry-run.yml/runs?per_page=1`),
-a direct check of the pause. A warning opens or updates one labeled issue in q2 (`issues: write`) and does not fail
-the run; the round-4 prototype failed the run and declared `issues: write` without using it, so nobody was told.
-The workflow checks out with `fetch-depth: 0` (as `nightly.yml` does), because `git subtree pull` needs the
-history and `subtree-split` version sources return `None` on a shallow clone, and sets the committer to
-`github-actions[bot]` before the pull, which creates a merge commit. The nightly runs the classification and
-replay tests, because the repo\'s CI cannot run q2\'s profile test, so an import PR can be green in the repo and red
-in q2.
-
 ## Checklist
 
-- [ ] Confirm plan 01 produced the `q2-carry` stack whose tip tree matches q2\'s tree after plan 00. The
+- [ ] **Gates (decision 91).** Add to the gates below: `cargo xtask lint` (vendored-registry, pandoc-pin-agreement, vendored-pandoc-filters, external-sources-in-macro, committed-render-output; also `git ls-files 'resources/pandoc-resources/**/*.html'` must list nothing), `cargo nextest run -p xtask`, and the Windows cross-check `cargo clippy -p quarto-core -p xtask --all-targets --target x86_64-pc-windows-msvc -- -D warnings` (the plan adds a git-subprocess xtask, a case-insensitive collision test and `.gitattributes` work). The WASM leg of `cargo xtask verify` is required here, not recommended: `recordingParity` and `goldenParity` read the live embedded tree.
+- [ ] **End-to-end check (decision 91).** After the switch, render a fixture with `cargo run --bin q2 -- render <fixture> --to docx` and `--to typst` (and `--to epub` on a book), record the invocation and a snippet, and note that the output was inspected. Report the count and one line on each changed golden and snapshot. Once, by hand, add a file under `filter-host/filters`, rebuild and confirm that `share_tree_version` changed.
+- [ ] **Regression guards (decision 91).** The byte-identity guard, golden stability, render parity and the host-directory collision test pass on creation (the collision directory is empty today): label them as regression guards and record the mutation check that turns each red (a synthetic duplicate for the collision test).
+- [ ] **Embed tracking (decision 98).** `include_dir` 0.7 tracks edited and deleted files but not a new file in an embedded directory (its tracking is nightly-only), and `check-noop-rebuild` cannot see the gap. Add `crates/quarto-core/build.rs` (build-dependency `quarto-build-support`, as five other crates use it), calling `watch_dir` on each `include_dir!` root: the five `resources/pandoc-resources` trees (`filters`, `pandoc/datadir`, `typst-template`, `latex-template`, `beamer-template`), `filter-host/filters`, `resources/formats` and `resources/typst-packages`. Test it by adding a file under `filter-host/filters` and checking that a second `cargo build -p quarto-core` recompiles. Once the epic closes, re-record the recordings with `cargo xtask capture-pandoc-recordings` (the maintainer does it; nothing triggers it).
+- [ ] Confirm plan 01a produced the `q2-carry` stack whose tip tree matches q2\'s tree after plan 00. The
   seeded history alone cannot stand in: its tip is Q1 without q2\'s patches (32 filter files and 2 Typst
   files differ, and `editorial-marks.typ` is missing; verified against round 3\'s rewritten history).
-- [ ] Add the xtask and its tests (above); use `add` to switch q2 over from the local carry.
+- [ ] Add the xtask and its tests (above); use `add` to switch q2 over from the local carry. Tests: a `pull` of an older tag succeeds, prints `downgrade` and leaves a manifest that verifies; a bare sha, a branch and a tag with no matching `manifest.json` are refused with the message above.
 - [ ] Make `pandoc_pin.rs` report a missing README or inventory file as a `Violation` instead of returning
   `Err` (`pandoc_pin.rs:27`, and the `read_to_string(...)?` at `:119-121`). Verified 2026-11-30: with the subtree added and the old directory
   removed, `cargo xtask lint` exits 1 with the single line `reading .../resources/pandoc-filters/README.md`
@@ -279,10 +246,12 @@ in q2.
   read `PINS.toml`.
 - [ ] **Where the pins live (split by fact).**
   1. The repo release q2 is at: the `git-subtree-split` trailer plus the registry version
-     (`subtree-split` kind).
+     (`subtree-split` kind). The release\'s `manifest.json` asset (written by plan 01b\'s publish job; ruling 72: the release commit, and per tree
+     the split id and tree id; the release notes are only a rendering of it) is the machine-readable record of
+     that release; `pull` and the pull-check must compare the trailer against it (decision 96), as the repo\'s `scripts/verify-q1-subtrees` does for Q1.
   2. The hash of the subtree bytes: the q2-owned manifest above, for example
      `dev-docs/pandoc-resources-pins.toml`, written by the sync xtask.
-  3. The facts the repo owns (the Q1 commit and the pandoc targets): `PINS.toml` in the repo (plan 01;
+  3. The facts the repo owns (the Q1 commit and the pandoc targets): `PINS.toml` in the repo (plan 01a;
      keys `[quarto-cli].commit` and `[pandoc].targets`). New q2 tests: `QUARTO_CLI_PIN` equals
      `quarto-cli.commit`, and `PANDOC_PIN` is in `pandoc.targets`. The registry\'s `subtree-split` version
      is the release tag, because a recorded split sha can match several releases when a tree did not
@@ -296,28 +265,17 @@ in q2.
   (ours)", but it exists in Q1 and is patched.
 - [ ] Update `.gitattributes`. Line 17 (`resources/pandoc-filters/** text eol=lf`) already covers the
   templates and manifests where they sit today (verified with `git check-attr`); the gap is the new
-  paths. Add `text eol=lf` for the subtree prefix, the filter-host directory and the manifest directory,
+  paths. Add `resources/pandoc-resources/** text eol=lf`, `crates/quarto-core/filter-host/** text eol=lf` (it covers `ledger.jsonl` and the generated Lua) and the manifest path, with a check that the subtree holds no binary file (`git grep -I --files-without-match ''` under the prefix lists nothing; otherwise add a `-text` override, since `text` on a binary rewrites its bytes),
   and keep the old line until the directory is empty. These lines are required, not hygiene: in a
   `git -c core.autocrlf=true clone` a tracked file without the attribute checks out with CRLF, and with
-  the lines `template.tex` checks out LF and its sha256 equals the manifest (verified, round 4). Test it that way: clone with autocrlf on and run the integrity-manifest check. The Windows run itself is the manual suite dispatch on the q2 PR (decision 68, Landing step 4).
+  the lines `template.tex` checks out LF and its sha256 equals the manifest (verified, round 4). Test it that way: clone with autocrlf on and run the integrity-manifest check and `gen-excluded --check` on the filter-host files. The Windows run itself is the manual suite dispatch on the q2 PR (decision 68, plan 09 and plan 10).
 - [ ] Replace steps 10 and 11 of `dev-docs/pandoc-wasm-bump.md:56-65` with a pointer to the merged
   bump procedure (below).
-- [ ] Land the staleness alarm on q2\'s `main` early, in its own PR, before the first public push (Gates item 6,
-  decisions 60 and 62): until the subtree lands it compares Q1\'s `main` with the frozen base commit recorded in the
-  workflow (`cda410214`, plan 00), not `QUARTO_CLI_PIN`, which is still `v1.11.6` on `main`; then it reads
-  `PINS.toml`. It skips the `import-dry-run` check until the repo is public; record one successful run (`gh run list --workflow=<name> --branch main`) in this plan.
-  The lag is measured on a blobless clone, not with `git ls-remote`:
-  `git clone --filter=blob:none --no-checkout https://github.com/quarto-dev/quarto-cli q1 && git -C q1 rev-list
-  --count cda41021442b20964e10e265b9dcdf81f490c18e..origin/main -- src/resources/filters src/resources/pandoc/datadir
-  src/resources/formats/typst/pandoc/quarto src/resources/formats/pdf/pandoc src/resources/formats/beamer/pandoc
-  tests/unit-lua` (the full sha, from plan 01), and the threshold is more than 10 such commits or a frozen base whose
-  commit date is more than 6 weeks old. A schedule trigger fires only once the workflow is on `main`, so give it
-  `on: workflow_dispatch` as well and run it once by hand to produce the evidence. The alarm PR lands on q2\'s
-  `main` separately (it needs the user\'s push permission), and its file stays byte-identical to the development
-  branch\'s copy, or the final PR conflicts. Add the
-  rest of the workflow (above) once the repo is public.
-- [ ] Write the pull-day runbook, `dev-docs/pandoc-resources-pull.md`: the xtask pull, the rebuild chain it prints,
-  the recapture of the recordings and the request golden, and the narrow tests to run.
+- [ ] If plan [02b](02b-staleness-alarm.md)\'s alarm is already on q2\'s `main` when the subtree lands,
+  switch its Q1-pin source from the frozen base commit to `PINS.toml` (the workflow reads the frozen base
+  until the subtree lands, then `PINS.toml`; decision 62). The alarm\'s file stays byte-identical to the
+  development branch\'s copy, or the final PR conflicts.
+- [ ] Write the pull-day runbook, `dev-docs/pandoc-resources-pull.md`: read the pulled tree\'s `git diff` before running any test (the gates execute the pulled Lua; decision 96); the xtask pull, the rebuild chain it prints, the recapture of the recordings and the request golden, and the narrow tests to run; the pull PR description lists the repo commit range (`git log --oneline <old>..<new>`). A **Downgrade** section (decision 95): never `git revert` a subtree merge; run `cargo xtask pull-pandoc-resources pull --ref <older v* tag>`, then the printed rebuild chain and the golden and recordings regeneration. A bad release is withdrawn by publishing a higher tag whose notes say do not pull the bad one (plan 01b). A **Trust** paragraph: repo Lua is as trusted as the q2 binary (the vendored filters already use `pandoc.pipe`, `os.execute` and write-mode `io.open`); the checks before a pulled tree runs are the tag rule, the `manifest.json` comparison and the integrity manifest, and none of them judges what the Lua does, so the human diff review is the control.
 - [ ] Update AGENTS.md: the lint bullet naming `vendored-pandoc-filters` and `pandoc-pin-agreement`
   (about line 661), a "never edit the subtree" rule, and the stale-embed trap (a pull changes the
   embedded filters, so run the rebuild chain the xtask prints: WASM, preview SPA, hub-mcp bundle, agents docs,
@@ -325,13 +283,12 @@ in q2.
   and that `subtree-split` version sources return `None` on shallow CI clones (`vendored_registry.rs:17,363`),
   so the release-tag check is skipped there.
 - [ ] Every new q2 test is a module of the `integration` binary (`tests/integration/main.rs`, alphabetical;
-  `.claude/rules/integration-tests.md`); lowercase-compare the collision test, and set `.gitattributes`
-  `eol=lf` before the subtree hash test lands.
+  `.claude/rules/integration-tests.md`); lowercase-compare the collision test, and set `.gitattributes` `eol=lf` before the subtree hash test lands. The xtask\'s hermetic fixture repos (as in `pull_extension_subtree.rs`) set `core.autocrlf=false`, a local `user.name` and `user.email` and `protocol.file.allow=always`, and build expected paths with `Path::join`. `git subtree` is a shell script, so the Windows run needs Git for Windows\' bash: the cross-check type-checks only, and the manual Windows dispatch covers the autocrlf clone, the loader\'s listing of `modules/` and `git subtree`. `re-add` removes the prefix with `remove_dir_all` and holds no lock or probe handle into it (`.claude/rules/cross-platform.md`).
 - [ ] Update the other path references (found by `grep -rl pandoc-filters`, verified 2026-11-30, and by a
   scratch move, round 4): `pandoc_filters_patch.rs:25`, `pandoc_filters.rs:27, 81, 96, 230` (27 resolves
   `import("./quarto2-shim.lua")` through `FILTERS_DIR`, and 230 reads the shim source, so both must look in
   the host directory once the shim moves), `pandoc_shim.rs:401` (the probe) and `410-415`,
-  `crates/quarto-core/src/stage/stages/typst_compile.rs:967` (scans only `FILTERS_DIR` for `@preview` imports; scan the host directory too),
+  `crates/quarto-core/src/stage/stages/typst_compile.rs:967` (the test `test_vendored_packages_cover_every_embedded_preview_import`, not production code; it scans `FILTERS_DIR`, `TYPST_TEMPLATE_DIR`, the built-in extensions and the subtree roots, so add the host directory to its scan list and repoint `TYPST_TEMPLATE_DIR` for the rename),
   the unit tests of the two lints (`vendored_pandoc_filters.rs:96, 108, 128` and `pandoc_pin.rs:246`
   hard-code the README path), `vendored.toml:135, 141, 199, 221` (procedure and prose),
   `typst_generic_font_families.rs:17`, `format_defaults.rs:14, 315, 329`,
@@ -344,7 +301,7 @@ in q2.
   guard is at `main.lua:749-765` (re-check after plan 00).
 - [ ] Make `xtask vendored outdated` check the new repo\'s `vMAJOR.MINOR.PATCH` release tags (the per-tree
   `split/...` tags do not start with `v` and are ignored), and report when Q1 has moved past the repo\'s
-  recorded commit by more than the staleness threshold.
+  recorded commit by more than the staleness threshold (the thresholds are plan 02b\'s).
 - [ ] Re-verify the `@preview` Typst package agreement (`typst-packages` asset) and the pandoc pin
   across CI, dev-setup and README.
 - [ ] Gates: `cargo clippy -p quarto-core -p xtask --all-targets -- -D warnings`, `cargo nextest run -p quarto-core
@@ -371,7 +328,7 @@ One procedure, from `dev-docs/pandoc-wasm-bump.md:56-65` and Q1\'s `update-pando
 against both; `update-pandoc.ts` downloads pandoc\'s source archive, q2\'s steps do the same by hand):
 
 1. Bump `PANDOC_PIN` (q2) or the `configuration` file (Q1).
-2. Run the repo\'s `scripts/regenerate-templates <version>` (plan 01).
+2. Run the repo\'s `scripts/regenerate-templates <version>` (plans 01a and 01b own the repo\'s scripts).
 3. Add the version to `PINS.toml` `pandoc.targets` if it is new; run the pin check, which names the
    consumer that drifts.
 4. Commit in the repo and release; pull into q2 (the xtask rewrites the manifests) and, for Q1, pull
@@ -384,10 +341,10 @@ against both; `update-pandoc.ts` downloads pandoc\'s source archive, q2\'s steps
 - **The share tree has three sources.** `formats/docx` (`resources/formats/README.md`, version v1.11.3)
   is in the hashed tree but comes from a different vendored asset outside the repo, so the hash covers
   the repo trees, `formats/docx` and the filter-host directory. The split is documented in the contract
-  (plan 03); `formats/docx` stays a q2 asset.
+  (plan 03a); `formats/docx` stays a q2 asset.
 - **The typst-template tree** carries the one repo-only partial, `editorial-marks.typ`, and the guarded
-  include in `definitions.typ` (plan 08, row 14).
+  include in `definitions.typ` (plan 08c, row 14).
 - **WASM is in scope.** The hub-client\'s pandoc.wasm path reads the hash and the share tree through the
   wasm export (`wasm-quarto-hub-client/src/lib.rs:2164-2186`, `warmPandocRunner.ts:215`); nothing there
-  names the template directories. Plan 03 adds the probe test, and the sync xtask prints the embed
+  names the template directories. Plan 03b adds the wasm test (it extends the existing wasm tests), and the sync xtask prints the embed
   rebuild chain after a pull.
