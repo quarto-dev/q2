@@ -153,9 +153,31 @@ fn no_tex_at_all_is_code_4_or_5() {
         .env("PATH", "")
         .env("QUARTO_PANDOC", pandoc)
         .env("HOME", &dir)
+        .env_remove("TINYTEX_DIR")
         .output()
         .expect("spawn q2");
     let text = text_of(&out);
     assert!(!out.status.success(), "{text}");
-    assert!(text.contains("Q-28-4") || text.contains("Q-28-5"), "{text}");
+    // Each code comes with its own cause text and the way out, not the code alone.
+    if text.contains("Q-28-5") {
+        assert!(
+            text.contains("No TeX installation was found, so the PDF cannot be built."),
+            "{text}"
+        );
+        assert!(text.contains("Install TinyTeX"), "the hint: {text}");
+    } else {
+        assert!(text.contains("Q-28-4"), "{text}");
+        assert!(
+            text.contains("Could not find `") && text.contains("so the PDF cannot be built."),
+            "{text}"
+        );
+        assert!(
+            text.contains("Install a TeX distribution"),
+            "the hint: {text}"
+        );
+    }
+    assert!(
+        text.contains("installing-tex"),
+        "the guide is named: {text}"
+    );
 }

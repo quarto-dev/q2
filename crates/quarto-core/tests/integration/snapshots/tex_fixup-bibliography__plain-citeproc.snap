@@ -214,7 +214,7 @@ As Knuth wrote (Knuth 1984), the book is well known. See also
 Knuth (1984).
 
 \protect\phantomsection\label{refs}
-\begin{CSLReferences}{0}{1}
+\begin{CSLReferences}{1}{1}
 \bibitem[\citeproctext]{ref-knuth84}
 Knuth, Donald E. 1984. \emph{The {TeX}Book}. Addison-Wesley.
 

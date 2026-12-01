@@ -31,6 +31,8 @@ To use a TinyTeX in another location, set `TINYTEX_DIR` (the variable R's tinyte
 export TINYTEX_DIR="$HOME/tools/TinyTeX"
 ```
 
+If `TINYTEX_DIR` names a directory that holds no TinyTeX (no `tlmgr` in a `bin` directory under it), the render fails with an error that names the variable and the path. Quarto does not fall back to another TeX, so a mistyped path cannot run an installation you did not choose. An empty `TINYTEX_DIR` counts as unset.
+
 ### An existing TeX Live on the `PATH`
 
 If a TeX Live installation is on your `PATH`, Quarto uses its engines. To prefer it over a TinyTeX that Quarto would otherwise find first, set `latex-tinytex` to `false`. Like the Quarto 1 option, it is a boolean:
@@ -65,7 +67,7 @@ Quarto can install a missing LaTeX package automatically when all of these hold:
 
 - The distribution has `tlmgr`, and is writable. A system TeX Live owned by root is not writable. There, installation is off and the error names the missing packages.
 - The network is available.
-- `latex-auto-install` is not `false`. Its default is on for a writable TinyTeX and off otherwise. A shared preview turns it off, and a document cannot turn it back on there.
+- `latex-auto-install` is not `false`. Its default is on when Quarto can write to the TeX installation (a TinyTeX, or a TeX Live you own) and off otherwise. A shared preview turns it off, and a document cannot turn it back on there.
 
 When the engine reports a missing package, Quarto:
 
@@ -90,8 +92,20 @@ The first run of LuaLaTeX builds its font database. On a fresh machine this take
 | Reason | Meaning and fix |
 |---|---|
 | `disabled` | Automatic installation is off. Set `latex-auto-install: true`, or install the listed packages with `tlmgr install`. |
-| `failed` | `tlmgr` could not install a package, for example because the network is unavailable. |
-| `no-match` | `tlmgr` found no package that provides the missing file. Check the file name in your document. |
-| `too-old` | Your TeX Live is older than the remote repository, so `tlmgr` cannot download packages. Update your TeX Live by hand. |
+| `failed` | `tlmgr` could not install a package and no cause of its own applies. The message shows the end of `tlmgr`'s output. |
+| `no-match` | `tlmgr` found no package that provides the missing file, or the repository has no package of that name. Check the name in your document. |
+| silent rejection | `tlmgr` exited 0 but left the package missing, which happens when it cannot find the package file. |
+
+Other causes have their own codes:
+
+| Code | Cause and fix |
+|---|---|
+| `Q-28-11` | The repository could not be reached, or served a corrupt file. Try later, or choose another repository for one run with `latex-tlmgr-opts: ["--repository", "URL"]`. |
+| `Q-28-12` | Quarto cannot write to the installation. Render as its owner, or use a user-mode tree: run `tlmgr init-usertree`, then set `latex-tlmgr-opts: ["--usermode"]`. |
+| `Q-28-13` | The installed TeX Live is older than the repository (`too-old`). Reinstall TinyTeX, or use the frozen archive of the installed year as the repository. |
+| `Q-28-14` | `tlmgr` itself must be updated. Run `tlmgr update --self`, or the TinyTeX updater script. |
+| `Q-28-15` | `TINYTEX_DIR` or the `tlmgr` path names a place that holds no TeX. Correct or unset it. |
+| `Q-28-16` | A bibliography or index tool (`biber`, `bibtex`, `makeindex`, `texindy`) is missing. Install it. |
+| `Q-28-17` | A bibliography tool cannot run: TinyTeX's `biber` 2.21 fails on newer macOS because of `lipo`. Use `backend=bibtex` or natbib. |
 
 In engine-only mode there is no `tlmgr` at all, and the error says so instead.

@@ -92,9 +92,24 @@ impl fmt::Debug for TexProgressSink {
     }
 }
 
+/// The level of a report's log line: a failure is a `warn`, which the default verbosity shows
+/// (`quarto=warn`); the rest of the progress is `info`.
+fn progress_level(p: &TexProgress) -> tracing::Level {
+    match p {
+        TexProgress::Event(Event::SearchFailed { .. } | Event::InstallFailed { .. }) => {
+            tracing::Level::WARN
+        }
+        _ => tracing::Level::INFO,
+    }
+}
+
 /// The sink `q2 render` uses: one `tracing` line per report.
 pub fn log_progress(p: TexProgress) {
-    tracing::info!(target: "quarto::tex", "{p}");
+    if progress_level(&p) == tracing::Level::WARN {
+        tracing::warn!(target: "quarto::tex", "{p}");
+    } else {
+        tracing::info!(target: "quarto::tex", "{p}");
+    }
 }
 
 #[cfg(test)]
@@ -130,6 +145,25 @@ mod tests {
             names: vec!["a".into(), "b".into()],
         });
         assert_eq!(done.to_string(), "installed package(s): a, b");
+    }
+
+    #[test]
+    fn failures_are_logged_at_warn_and_progress_at_info() {
+        let failed = TexProgress::Event(Event::InstallFailed {
+            names: vec!["lipsum".into()],
+            cause: tinytex::InstallCause::NoWritePermission,
+        });
+        assert_eq!(progress_level(&failed), tracing::Level::WARN);
+        assert!(failed.to_string().contains("could not install lipsum"));
+        let search = TexProgress::Event(Event::SearchFailed {
+            term: tinytex::log::SearchTerm::File("lipsum.sty".into()),
+            message: "tlmgr failed".into(),
+        });
+        assert_eq!(progress_level(&search), tracing::Level::WARN);
+        assert!(search.to_string().contains("could not search for"));
+        let running = TexProgress::Event(Event::RunningEngine { run: 1 });
+        assert_eq!(progress_level(&running), tracing::Level::INFO);
+        assert_eq!(progress_level(&TexProgress::Waiting), tracing::Level::INFO);
     }
 
     #[test]

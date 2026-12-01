@@ -1,12 +1,13 @@
 //! Detection of the TeX toolset for `cargo xtask dev-setup` and `verify`
 //! (plan 6.1).
 //!
-//! `xtask` cannot depend on `quarto-test` (it is meant to build fast), so the
-//! probe here repeats the gate's order: an engine on `PATH`, then
-//! `TINYTEX_DIR`, then a TinyTeX in its platform-standard directory. Plan 6.5a
-//! replaces both probes with the `tinytex` crate's `find`.
+//! `xtask` cannot depend on `quarto-test` (it is meant to build fast), so it
+//! locates the TeX with the `tinytex` crate's `find`, as the compile and the
+//! test gate do: the distribution it finds supplies the engine, and with none
+//! the engine comes from `PATH`. A `TINYTEX_DIR` that names no TinyTeX is an
+//! error, as it is for the compile, not a fall-through to another TeX.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// What a probe found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,82 +93,47 @@ fn on_path(path_dirs: &[PathBuf], name: &str) -> bool {
     path_dirs.iter().any(|d| d.join(exe(name)).is_file())
 }
 
-/// TinyTeX roots in probe order: `(label, root)`.
-fn roots(
-    tinytex_dir: Option<&Path>,
-    home: Option<&Path>,
-    appdata: Option<&Path>,
-) -> Vec<(String, PathBuf)> {
-    let mut r = Vec::new();
-    if let Some(d) = tinytex_dir {
-        r.push(("TINYTEX_DIR".to_string(), d.to_path_buf()));
-    }
-    if let Some(h) = home {
-        r.push(("~/Library/TinyTeX".to_string(), h.join("Library/TinyTeX")));
-        r.push(("~/.TinyTeX".to_string(), h.join(".TinyTeX")));
-    }
-    if let Some(a) = appdata {
-        r.push(("%APPDATA%/TinyTeX".to_string(), a.join("TinyTeX")));
-    }
-    r
-}
-
-fn tool_in_root(root: &Path, name: &str) -> bool {
-    if root.join(exe(name)).is_file() {
-        return true;
-    }
-    std::fs::read_dir(root.join("bin")).is_ok_and(|rd| {
-        rd.filter_map(|e| e.ok())
-            .any(|e| e.path().join(exe(name)).is_file())
+/// Probe an explicit environment (testable against temporary layouts): the
+/// distribution `find_with` picks under `cfg` and `host`, else `PATH`.
+pub(crate) fn detect_in(
+    cfg: &tinytex::Config,
+    host: &tinytex::detect::HostEnv,
+    path_dirs: &[PathBuf],
+    extra: &[PathBuf],
+) -> Result<Found, tinytex::detect::DetectError> {
+    let path = std::env::join_paths(path_dirs).ok();
+    let dist = tinytex::detect::find_with(cfg, host, path.as_deref(), extra)?;
+    let bin = dist.map(|d| d.bin_dir);
+    let in_bin = |name: &str| bin.as_ref().is_some_and(|b| b.join(exe(name)).is_file());
+    Ok(Found {
+        // The compile takes the engine from the distribution once it has one.
+        engine: if bin.is_some() {
+            in_bin("pdflatex")
+        } else {
+            on_path(path_dirs, "pdflatex")
+        },
+        // `context` is looked for on `PATH` first, then in the distribution.
+        context: on_path(path_dirs, "context") || in_bin("context"),
+        tectonic: on_path(path_dirs, "tectonic"),
+        rsvg_convert: on_path(path_dirs, "rsvg-convert"),
     })
 }
 
-/// A tool that ships in TinyTeX: on `PATH`, else in a TinyTeX root.
-fn tinytex_tool(
-    path_dirs: &[PathBuf],
-    name: &str,
-    tinytex_dir: Option<&Path>,
-    home: Option<&Path>,
-    appdata: Option<&Path>,
-) -> bool {
-    on_path(path_dirs, name)
-        || roots(tinytex_dir, home, appdata)
-            .iter()
-            .any(|(_, r)| tool_in_root(r, name))
-}
-
-/// Probe an explicit environment (testable against temporary layouts).
-pub(crate) fn detect_in(
-    path_dirs: &[PathBuf],
-    tinytex_dir: Option<&Path>,
-    home: Option<&Path>,
-    appdata: Option<&Path>,
-) -> Found {
-    Found {
-        engine: tinytex_tool(path_dirs, "pdflatex", tinytex_dir, home, appdata),
-        context: tinytex_tool(path_dirs, "context", tinytex_dir, home, appdata),
-        tectonic: on_path(path_dirs, "tectonic"),
-        rsvg_convert: on_path(path_dirs, "rsvg-convert"),
-    }
-}
-
 /// Probe the real environment.
-pub(crate) fn detect() -> Found {
+pub(crate) fn detect() -> Result<Found, tinytex::detect::DetectError> {
     let path_dirs: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|p| std::env::split_paths(&p).collect())
         .unwrap_or_default();
-    let tinytex_dir = std::env::var_os("TINYTEX_DIR")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from);
-    let home = std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from);
-    let appdata = std::env::var_os("APPDATA").map(PathBuf::from);
+    let extra = if cfg!(target_os = "macos") {
+        vec![PathBuf::from("/Library/TeX/texbin")]
+    } else {
+        Vec::new()
+    };
     detect_in(
+        &tinytex::Config::from_env(),
+        &tinytex::detect::HostEnv::current(),
         &path_dirs,
-        tinytex_dir.as_deref(),
-        home.as_deref(),
-        appdata.as_deref(),
+        &extra,
     )
 }
 
@@ -180,6 +146,8 @@ pub(crate) fn searched_places() -> String {
 mod tests {
     use super::*;
     use std::fs;
+    use std::path::Path;
+    use tinytex::detect::{HostEnv, HostOs};
 
     fn all() -> Found {
         Found {
@@ -245,16 +213,67 @@ mod tests {
         );
     }
 
+    /// A host with `home` as its home directory.
+    fn host(os: HostOs, home: Option<&Path>) -> HostEnv {
+        HostEnv {
+            os,
+            home: home.map(Path::to_path_buf),
+            appdata: None,
+            program_data: None,
+        }
+    }
+
+    /// A TinyTeX `bin` directory with `tlmgr` and `tools`, as `find` requires.
+    fn tinytex_bin(bin: &Path, tools: &[&str]) {
+        fs::create_dir_all(bin).unwrap();
+        for t in ["tlmgr"].iter().chain(tools) {
+            let f = bin.join(exe(t));
+            fs::write(&f, "").unwrap();
+            make_executable(&f);
+        }
+    }
+
+    #[cfg(unix)]
+    fn make_executable(f: &Path) {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(f, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[cfg(not(unix))]
+    fn make_executable(_: &Path) {}
+
     #[test]
     fn detection_finds_a_tinytex_that_is_not_on_path() {
         let home = tempfile::tempdir().unwrap();
-        let bin = home.path().join("Library/TinyTeX/bin/universal-darwin");
-        fs::create_dir_all(&bin).unwrap();
-        fs::write(bin.join(exe("pdflatex")), "").unwrap();
-        let found = detect_in(&[], None, Some(home.path()), None);
+        tinytex_bin(
+            &home.path().join("Library/TinyTeX/bin/universal-darwin"),
+            &["pdflatex"],
+        );
+        let cfg = tinytex::Config::default();
+        let found = detect_in(&cfg, &host(HostOs::MacOs, Some(home.path())), &[], &[]).unwrap();
         assert!(found.engine);
         assert!(!found.tectonic && !found.rsvg_convert && !found.context);
-        assert!(!detect_in(&[], None, Some(tempfile::tempdir().unwrap().path()), None).engine);
+        let empty = tempfile::tempdir().unwrap();
+        let found = detect_in(&cfg, &host(HostOs::MacOs, Some(empty.path())), &[], &[]).unwrap();
+        assert!(!found.engine);
+    }
+
+    /// A `TINYTEX_DIR` that names no TinyTeX is the error the compile reports, not the engine
+    /// on `PATH` (robustness plan, Phase 4's q2 half).
+    #[test]
+    fn an_invalid_tinytex_dir_is_an_error_not_the_engine_on_path() {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::write(tmp.path().join(exe("pdflatex")), "").unwrap();
+        let mut cfg = tinytex::Config::default();
+        cfg.install_dir = Some(tmp.path().join("no-such-tinytex"));
+        let err = detect_in(
+            &cfg,
+            &host(HostOs::Linux, None),
+            &[tmp.path().to_path_buf()],
+            &[],
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("TINYTEX_DIR"), "{err}");
     }
 
     /// `verify --e2e` fails, naming the cause, when the engine or
@@ -304,14 +323,21 @@ mod tests {
     fn detection_finds_context_inside_tinytex() {
         let home = tempfile::tempdir().unwrap();
         let bin = home.path().join(".TinyTeX/bin/x86_64-linux");
-        fs::create_dir_all(&bin).unwrap();
-        fs::write(bin.join(exe("pdflatex")), "").unwrap();
-        assert!(!detect_in(&[], None, Some(home.path()), None).context);
+        tinytex_bin(&bin, &["pdflatex"]);
+        let cfg = tinytex::Config::default();
+        let linux = host(HostOs::Linux, Some(home.path()));
+        assert!(!detect_in(&cfg, &linux, &[], &[]).unwrap().context);
         fs::write(bin.join(exe("context")), "").unwrap();
-        assert!(detect_in(&[], None, Some(home.path()), None).context);
+        assert!(detect_in(&cfg, &linux, &[], &[]).unwrap().context);
         let on_path = tempfile::tempdir().unwrap();
         fs::write(on_path.path().join(exe("context")), "").unwrap();
-        let found = detect_in(&[on_path.path().to_path_buf()], None, None, None);
+        let found = detect_in(
+            &cfg,
+            &host(HostOs::Linux, None),
+            &[on_path.path().to_path_buf()],
+            &[],
+        )
+        .unwrap();
         assert!(found.context && !found.engine);
     }
 }

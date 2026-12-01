@@ -284,7 +284,10 @@ pub fn check(i: &Inputs) -> Result<Sandbox, Refusal> {
     cfg.install_dir = Some(root.clone());
     let mut host = HostEnv::current();
     host.home = Some(home.clone());
-    let dist = find_with(&cfg, &host, Some(&path), &[]).ok_or(Refusal::NoDistribution)?;
+    let dist = find_with(&cfg, &host, Some(&path), &[])
+        .ok()
+        .flatten()
+        .ok_or(Refusal::NoDistribution)?;
     if dist
         .root
         .as_deref()

@@ -95,7 +95,7 @@ fn a_cancelled_compile_ends_as_cancelled_through_interrupted() {
     let mut request = CompileRequest::default();
     request.tools.engine = Some(slow.program.clone());
     request.auto_install = false;
-    let compiler = Compiler::auto(Config::default());
+    let compiler = Compiler::auto(Config::default()).unwrap();
     let result = std::thread::scope(|s| {
         s.spawn(|| {
             std::thread::sleep(Duration::from_millis(200));

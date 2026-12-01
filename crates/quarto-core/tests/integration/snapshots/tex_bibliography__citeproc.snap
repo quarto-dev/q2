@@ -220,12 +220,12 @@ clown from time to time.
 \section{Bibliography}\label{bibliography}
 
 \protect\phantomsection\label{refs}
-\begin{CSLReferences}{0}{1}
+\begin{CSLReferences}{1}{1}
 \bibitem[\citeproctext]{ref-adami2020}
-Adami, G., D. Gatti, M. Rossini, et al. 2020. {``Risk of Fragility Fractures in Obesity and Diabetes: A Retrospective Analysis on a Nation-Wide Cohort''}. \emph{Osteoporosis International: A Journal Established as Result of Cooperation Between the European Foundation for Osteoporosis and the National Osteoporosis Foundation of the USA}, ahead of print, July 1. https://doi.org/10.1007/s00198-020-05519-5.
+Adami, G., D. Gatti, M. Rossini, et al. 2020. {``Risk of Fragility Fractures in Obesity and Diabetes: A Retrospective Analysis on a Nation-Wide Cohort''}. \emph{Osteoporosis International: A Journal Established as Result of Cooperation Between the European Foundation for Osteoporosis and the National Osteoporosis Foundation of the USA}, ahead of print, July 1. \href{https://doi.org/10.1007/s00198-020-05519-5}{https://doi.org/10.1007/s00198-020-05519-5}.
 
 \bibitem[\citeproctext]{ref-allaire}
-Allaire, JJ. n.d. \emph{{Col\textbackslash emph\{dF\}usion} Aka CFML}. Allaire, Corp. http://www.allaire.com.
+Allaire, JJ. n.d. \emph{{Col\textbackslash emph\{dF\}usion} Aka CFML}. Allaire, Corp. \url{http://www.allaire.com}.
 
 \end{CSLReferences}
 
