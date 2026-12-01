@@ -91,6 +91,33 @@ pub fn normalize_paths(text: &str) -> String {
 /// `r-knitr` and `jupyter` are probed here; `QUARTO_NO_NETWORK=1` closes the network
 /// gate without probing.
 pub fn skip_reason(gates: &[&str]) -> Option<String> {
+    skip_gate(gates).map(|(_, why)| why)
+}
+
+/// Whether a closed `gate` is one CI is allowed to leave closed (a tool it does not provide, or
+/// a kernel whose absence the allowlist decides), so the skip only ledgers. Every other gate is
+/// a precondition CI must satisfy: its skip fails under `QUARTO_REQUIRE_TEX=1`.
+pub fn gate_skip_is_ledger_only(gate: &str) -> bool {
+    matches!(gate, "r-knitr" | "ghostscript" | "jupyter")
+}
+
+/// Skip the calling test when a gate is closed: ledger the skip under the closed gate's id
+/// (`skip_allowed` for a ledger-only gate, else `skip_tex`) and return `true`.
+pub fn skip_for(gates: &[&str]) -> bool {
+    let Some((gate, why)) = skip_gate(gates) else {
+        return false;
+    };
+    if gate_skip_is_ledger_only(gate) {
+        quarto_test::skip_allowed(gate, &why);
+    } else {
+        quarto_test::skip_tex(gate, &why);
+    }
+    true
+}
+
+/// [`skip_reason`] plus the id of the gate that is closed: the manifest gate name, or
+/// `tex-gate` for the TeX tools (`compile`, `context`, `rsvg-convert`), which are judged together.
+pub fn skip_gate(gates: &[&str]) -> Option<(&'static str, String)> {
     use quarto_test::{TexGate, Tool, tex_gate};
     let mut tools = Vec::new();
     for gate in gates {
@@ -100,25 +127,29 @@ pub fn skip_reason(gates: &[&str]) -> Option<String> {
             "rsvg-convert" => tools.push(Tool::RsvgConvert),
             "network" => {
                 if let Some(why) = network_closed() {
-                    return Some(why);
+                    return Some(("network", why));
                 }
             }
             "ghostscript" => {
                 if !command_ok("gs", &["--version"]) {
-                    return Some("ghostscript gate: `gs` not available".into());
+                    return Some(("ghostscript", "ghostscript gate: `gs` not available".into()));
                 }
             }
             "r-knitr" => {
                 if !command_ok("Rscript", &["-e", "library(knitr)"]) {
-                    return Some("r-knitr gate: Rscript with knitr not available".into());
+                    return Some((
+                        "r-knitr",
+                        "r-knitr gate: Rscript with knitr not available".into(),
+                    ));
                 }
             }
             "jupyter" => {
                 if !command_ok("python3", &["-c", "import ipykernel, matplotlib, pandas"]) {
-                    return Some(
+                    return Some((
+                        "jupyter",
                         "jupyter gate: python3 with ipykernel, matplotlib and pandas not available"
                             .into(),
-                    );
+                    ));
                 }
             }
             other => {
@@ -130,7 +161,7 @@ pub fn skip_reason(gates: &[&str]) -> Option<String> {
         return None;
     }
     match tex_gate(&tools) {
-        TexGate::Skip { reason } => Some(reason),
+        TexGate::Skip { reason } => Some(("tex-gate", reason)),
         _ => None,
     }
 }
@@ -142,18 +173,60 @@ fn command_ok(program: &str, args: &[&str]) -> bool {
         .is_ok_and(|o| o.status.success())
 }
 
+/// The `host:port` the install contacts, from the tree's `tlpkg/texlive.tlpdb`
+/// (the `depend opt_location:<url>` line, which is `tlmgr`'s repository).
+pub fn repository_endpoint(tlpdb: &str) -> Option<String> {
+    let url = tlpdb
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("depend opt_location:"))?;
+    let (default_port, rest) = if let Some(r) = url.strip_prefix("https://") {
+        (443, r)
+    } else {
+        (80, url.strip_prefix("http://")?)
+    };
+    let authority = rest.split('/').next().filter(|a| !a.is_empty())?;
+    Some(if authority.contains(':') {
+        authority.to_string()
+    } else {
+        format!("{authority}:{default_port}")
+    })
+}
+
+/// The endpoint to probe: the repository recorded by the TinyTeX tree the compile would use
+/// (a read of one file; no `tlmgr` call, which would write into the tree), else the
+/// redirector CI installs from.
+fn install_endpoint() -> String {
+    quarto_test::tex_gate::ProbeEnv::from_process()
+        .distribution()
+        .and_then(|d| d.root)
+        .and_then(|root| std::fs::read_to_string(root.join("tlpkg").join("texlive.tlpdb")).ok())
+        .and_then(|text| repository_endpoint(&text))
+        .unwrap_or_else(|| "mirror.ctan.org:443".to_string())
+}
+
+/// `Some(reason)` when the network the on-demand install needs is closed. Under
+/// `QUARTO_REQUIRE_TEX=1` a closed network is a precondition CI must satisfy, so it panics
+/// instead of skipping.
 fn network_closed() -> Option<String> {
     use std::net::{TcpStream, ToSocketAddrs};
     use std::time::Duration;
-    if std::env::var("QUARTO_NO_NETWORK").is_ok_and(|v| v == "1") {
-        return Some("network gate: QUARTO_NO_NETWORK=1".into());
+    let why = if std::env::var("QUARTO_NO_NETWORK").is_ok_and(|v| v == "1") {
+        Some("network gate: QUARTO_NO_NETWORK=1".to_string())
+    } else {
+        let endpoint = install_endpoint();
+        let reachable = endpoint
+            .to_socket_addrs()
+            .ok()
+            .and_then(|mut a| a.next())
+            .is_some_and(|addr| TcpStream::connect_timeout(&addr, Duration::from_secs(3)).is_ok());
+        (!reachable).then(|| format!("network gate: {endpoint} is not reachable"))
+    };
+    if let Some(why) = &why
+        && quarto_test::tex_gate::require_tex_from_env()
+    {
+        panic!("{why} (QUARTO_REQUIRE_TEX=1 requires it)");
     }
-    let reachable = "github.com:443"
-        .to_socket_addrs()
-        .ok()
-        .and_then(|mut a| a.next())
-        .is_some_and(|addr| TcpStream::connect_timeout(&addr, Duration::from_secs(3)).is_ok());
-    (!reachable).then(|| "network gate: github.com:443 is not reachable".into())
+    why
 }
 
 // ---------------------------------------------------------------------------

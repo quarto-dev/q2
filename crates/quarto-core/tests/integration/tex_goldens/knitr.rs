@@ -21,7 +21,7 @@ use quarto_core::render_to_file::{RenderToFileOptions, render_document_to_file};
 use quarto_system_runtime::NativeRuntime;
 use quarto_test::fixture_manifest::load_manifest;
 
-use super::{fixtures_dir, skip_reason};
+use super::{fixtures_dir, skip_for};
 
 const TOPIC: &str = "knitr";
 
@@ -42,8 +42,7 @@ fn render(name: &str) -> Option<Rendered> {
         .find(|f| f.path == file)
         .unwrap_or_else(|| panic!("{file} is not in the knitr manifest"));
     let gates: Vec<&str> = entry.gates.iter().map(String::as_str).collect();
-    if let Some(why) = skip_reason(&gates) {
-        eprintln!("SKIP: {why}");
+    if skip_for(&gates) {
         return None;
     }
     let dir = tempfile::TempDir::new().unwrap();
@@ -61,16 +60,8 @@ fn render(name: &str) -> Option<Rendered> {
         None,
     ) {
         Ok(r) => r,
-        // The animation package (`animate`) is installed on demand; with no network or
-        // `latex-auto-install` the compile reports a package-install failure. That is a missing
-        // prerequisite, so the default tier skips; `QUARTO_REQUIRE_TEX=1` makes it a failure.
-        Err(e)
-            if e.to_string().contains("compile.package_install")
-                && !quarto_test::tex_gate::require_tex_from_env() =>
-        {
-            eprintln!("SKIP: a LaTeX package the fixture needs is not installed: {e}");
-            return None;
-        }
+        // A package the fixture needs (`animate`) installs on demand. The `network` gate above
+        // makes that precondition explicit, so any error here is a real failure.
         Err(e) => panic!("render {file}: {e}"),
     };
     let pdf = result.output_path.clone();
@@ -209,6 +200,6 @@ fn the_knitr_manifest_lists_both_fixtures_with_their_gates() {
             .gates
             .clone()
     };
-    assert_eq!(gates("knitr-pdf.qmd"), ["compile", "r-knitr"]);
+    assert_eq!(gates("knitr-pdf.qmd"), ["compile", "network", "r-knitr"]);
     assert_eq!(gates("jupyter-pdf.qmd"), ["compile", "jupyter"]);
 }

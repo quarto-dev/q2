@@ -12,7 +12,7 @@ use std::time::Duration;
 use quarto_hub::HubContext;
 use quarto_p2p::{EndpointPreset, TunnelClient, TunnelClientConfig, TunnelHost, TunnelHostConfig};
 use quarto_preview::{PreviewConfig, run_with_on_ready};
-use quarto_test::{TexGate, Tool, tex_gate};
+use quarto_test::Tool;
 use serde_json::json;
 use tokio::sync::oneshot;
 
@@ -115,23 +115,21 @@ async fn share_boot(files: &[(&str, &str)]) -> Shared {
 /// process); `false` when pandoc or TeX is missing and the test must skip.
 fn gated() -> bool {
     if !have("pandoc") {
-        eprintln!("SKIP: `pandoc` is not on PATH");
+        quarto_test::skip_tex("pandoc", "`pandoc` is not on PATH");
         return false;
     }
-    match tex_gate(&[Tool::TexEngine]) {
-        TexGate::Run { engine_dir, .. } => {
-            if let Some(dir) = engine_dir {
-                let mut paths = vec![dir];
-                paths.extend(std::env::split_paths(
-                    &std::env::var_os("PATH").unwrap_or_default(),
-                ));
-                // SAFETY: single-purpose test process, no other thread reads PATH yet.
-                unsafe { std::env::set_var("PATH", std::env::join_paths(paths).unwrap()) };
-            }
-            true
-        }
-        TexGate::Skip { .. } => false,
+    let Some(engine_dir) = quarto_test::tex_gate_or_skip(&[Tool::TexEngine]) else {
+        return false;
+    };
+    if let Some(dir) = engine_dir {
+        let mut paths = vec![dir];
+        paths.extend(std::env::split_paths(
+            &std::env::var_os("PATH").unwrap_or_default(),
+        ));
+        // SAFETY: single-purpose test process, no other thread reads PATH yet.
+        unsafe { std::env::set_var("PATH", std::env::join_paths(paths).unwrap()) };
     }
+    true
 }
 
 async fn get_json(base: &str, route: &str) -> serde_json::Value {

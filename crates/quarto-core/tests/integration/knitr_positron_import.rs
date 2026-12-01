@@ -193,7 +193,7 @@ const KNITR_DOC: &str = "---\nengine: knitr\n---\n\n```{r}\ncat('hi\\n')\n1 + 1\
 #[test]
 fn a_structured_knitr_record_is_valid_to_present_in_positron() {
     if !knitr_available() {
-        eprintln!("SKIP: knitr not available");
+        quarto_test::skip_allowed("r-knitr", "SKIP: knitr not available");
         return;
     }
     let tmp = TempDir::new().unwrap();
@@ -228,7 +228,7 @@ fn a_structured_knitr_record_is_valid_to_present_in_positron() {
 #[test]
 fn a_fallback_knitr_record_is_valid_to_present_in_positron() {
     if !knitr_available() {
-        eprintln!("SKIP: knitr not available");
+        quarto_test::skip_allowed("r-knitr", "SKIP: knitr not available");
         return;
     }
     let tmp = TempDir::new().unwrap();
@@ -254,7 +254,7 @@ fn a_fallback_knitr_record_is_valid_to_present_in_positron() {
 /// label re-injection rewrote (parent decision 18).
 fn assert_hashes_match_author_text(source: &str) {
     if !knitr_available() {
-        eprintln!("SKIP: knitr not available");
+        quarto_test::skip_allowed("r-knitr", "SKIP: knitr not available");
         return;
     }
     let tmp = TempDir::new().unwrap();

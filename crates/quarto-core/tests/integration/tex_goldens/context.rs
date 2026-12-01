@@ -237,13 +237,9 @@ fn keep_tex_keeps_the_context_source() {
 /// requested path, the intermediate `.tex` is gone, and `--purgeall` left no `.tuc`.
 #[test]
 fn the_pdf_fixture_builds_with_the_context_binary() {
-    use quarto_test::{TexGate, Tool, tex_gate};
-    let engine_dir = match tex_gate(&[Tool::Context]) {
-        TexGate::Skip { reason } => {
-            eprintln!("SKIPPED (TeX gate): {reason}");
-            return;
-        }
-        TexGate::Run { engine_dir, .. } => engine_dir,
+    use quarto_test::Tool;
+    let Some(engine_dir) = quarto_test::tex_gate_or_skip(&[Tool::Context]) else {
+        return;
     };
     if let Some(dir) = engine_dir {
         let mut paths = vec![dir];

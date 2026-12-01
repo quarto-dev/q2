@@ -13,6 +13,7 @@ mod external_sources;
 mod metadata_as_str;
 mod pandoc_pin;
 mod tex_pin;
+mod unledgered_skip;
 mod vendored_pandoc_filters;
 pub(crate) mod vendored_registry;
 
@@ -256,6 +257,7 @@ fn check_file(path: &Path) -> Result<Vec<Violation>> {
     violations.extend(config_path_base::check(path, &content)?);
     violations.extend(external_sources::check(path, &content)?);
     violations.extend(metadata_as_str::check(path, &content)?);
+    violations.extend(unledgered_skip::check(path, &content)?);
 
     Ok(violations)
 }

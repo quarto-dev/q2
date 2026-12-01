@@ -16,7 +16,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use quarto_test::{TexGate, Tool, tex_gate};
+use quarto_test::Tool;
 use tempfile::TempDir;
 
 const Q2_BIN: &str = env!("CARGO_BIN_EXE_q2");
@@ -94,7 +94,7 @@ fn is_pdf(path: &Path) -> bool {
 // ---- tectonic ----
 
 fn tectonic() -> bool {
-    matches!(tex_gate(&[Tool::Tectonic]), TexGate::Run { .. })
+    quarto_test::tex_gate_or_skip(&[Tool::Tectonic]).is_some()
 }
 
 /// A callout, a citation and a crossref float (a table, so the fixture needs no image tool):
@@ -187,7 +187,7 @@ fn a_failed_tectonic_compile_is_code_6_without_a_log_path() {
 #[test]
 fn a_missing_tectonic_is_code_4_naming_the_places_searched() {
     let Some(pandoc) = pandoc() else {
-        eprintln!("skipped: pandoc is not on PATH");
+        quarto_test::skip_tex("pandoc", "pandoc is not on PATH");
         return;
     };
     let tmp = TempDir::new().unwrap();
@@ -234,15 +234,9 @@ fn engine_only_bin(source: &Path, shim: &Path) {
 /// The directory that holds the engines: the gate's `engine_dir`, else the `PATH` entry with
 /// `pdflatex`.
 fn engine_source() -> Option<PathBuf> {
-    match tex_gate(&[Tool::TexEngine]) {
-        TexGate::Skip { .. } => None,
-        TexGate::Run {
-            engine_dir: Some(d),
-            ..
-        } => Some(d),
-        TexGate::Run {
-            engine_dir: None, ..
-        } => {
+    match quarto_test::tex_gate_or_skip(&[Tool::TexEngine])? {
+        Some(d) => Some(d),
+        None => {
             let name = if cfg!(windows) {
                 "pdflatex.exe"
             } else {
@@ -264,7 +258,7 @@ struct EngineOnly {
 fn engine_only() -> Option<EngineOnly> {
     let source = engine_source()?;
     let Some(pandoc) = pandoc() else {
-        eprintln!("skipped: pandoc is not on PATH");
+        quarto_test::skip_tex("pandoc", "pandoc is not on PATH");
         return None;
     };
     let tmp = TempDir::new().unwrap();

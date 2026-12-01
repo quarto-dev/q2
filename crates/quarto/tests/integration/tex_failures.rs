@@ -12,7 +12,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use quarto_test::{TexGate, Tool, tex_gate};
+use quarto_test::Tool;
 use tempfile::TempDir;
 
 const Q2_BIN: &str = env!("CARGO_BIN_EXE_q2");
@@ -25,10 +25,7 @@ fn write(path: &Path, contents: &str) {
 }
 
 fn engine() -> Option<Option<PathBuf>> {
-    match tex_gate(&[Tool::TexEngine]) {
-        TexGate::Run { engine_dir, .. } => Some(engine_dir),
-        TexGate::Skip { .. } => None,
-    }
+    quarto_test::tex_gate_or_skip(&[Tool::TexEngine])
 }
 
 fn text_of(out: &std::process::Output) -> String {
@@ -141,7 +138,7 @@ fn no_tex_at_all_is_code_4_or_5() {
         })
         .find(|p| p.is_file())
     else {
-        eprintln!("skipped: pandoc is not on PATH");
+        quarto_test::skip_tex("pandoc", "pandoc is not on PATH");
         return;
     };
     let tmp = TempDir::new().unwrap();

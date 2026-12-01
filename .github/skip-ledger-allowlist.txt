@@ -1,0 +1,8 @@
+# Gates whose skips CI permits (see `cargo xtask check-skip-ledger`, and
+# `quarto_test::skip_allowed` for the code side). One gate per line:
+#   <gate-id> <reason>
+# The reason is required. A gate that CI is meant to satisfy (a TeX engine, the
+# network, jupyter) does not belong here: its skip must fail the job.
+
+r-knitr CI installs no R, so the knitr tests cannot run
+ghostscript CI installs no Ghostscript, so the tests that need `gs` cannot run

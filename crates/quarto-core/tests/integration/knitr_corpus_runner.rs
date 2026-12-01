@@ -365,7 +365,7 @@ fn corpus_report() {
         return;
     };
     if !r_available() {
-        eprintln!("SKIP: R with knitr not available");
+        quarto_test::skip_allowed("r-knitr", "SKIP: R with knitr not available");
         return;
     }
     let jobs = corpus_jobs();
@@ -469,7 +469,7 @@ fn summary_counts_by_group_and_lists_the_unusual_cases() {
 #[test]
 fn run_case_classifies_a_plain_chunk() {
     if !r_available() {
-        eprintln!("SKIP: R with knitr not available");
+        quarto_test::skip_allowed("r-knitr", "SKIP: R with knitr not available");
         return;
     }
     let m = CorpusManifest::load(&corpus_dir()).unwrap();
@@ -507,7 +507,7 @@ fn scanner_label(attr_tail: &str) -> String {
 #[test]
 fn capture_one_unit_per_chunk_in_order() {
     if !r_available() {
-        eprintln!("SKIP: R with knitr not available");
+        quarto_test::skip_allowed("r-knitr", "SKIP: R with knitr not available");
         return;
     }
     // nested (blockquote), list-nested and include=FALSE chunks, adjacent and first/last
@@ -538,7 +538,7 @@ fn capture_one_unit_per_chunk_in_order() {
 #[test]
 fn capture_include_false_and_cache_hit_shapes() {
     if !r_available() {
-        eprintln!("SKIP: R with knitr not available");
+        quarto_test::skip_allowed("r-knitr", "SKIP: R with knitr not available");
         return;
     }
     // S1: include=FALSE still yields the chunk\'s pieces (the presenter applies the switch).
@@ -595,7 +595,7 @@ fn fig_pos_attrs(md: &str) -> Vec<String> {
 #[test]
 fn fig_pos_agrees_between_the_structured_and_the_finished_markdown_routes() {
     if !r_available() {
-        eprintln!("SKIP: R with knitr not available");
+        quarto_test::skip_allowed("r-knitr", "SKIP: R with knitr not available");
         return;
     }
     for options in [
@@ -639,7 +639,7 @@ fn a_cached_document_hits_one_cache_per_output_format() {
     use quarto_core::record::{AuthorTexts, fill_ids};
 
     if !r_available() {
-        eprintln!("SKIP: R with knitr not available");
+        quarto_test::skip_allowed("r-knitr", "SKIP: R with knitr not available");
         return;
     }
     let text = "```{r c1}\n#| cache: true\ncat(\"x\\n\", file = \"ran.log\", append = TRUE)\nplot(1:3)\n```\n";

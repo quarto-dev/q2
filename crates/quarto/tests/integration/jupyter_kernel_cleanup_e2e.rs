@@ -282,7 +282,7 @@ fn assert_no_kernel_left_behind(r: &Rendered) {
 #[test]
 fn render_leaves_no_kernel_behind() {
     if !jupyter_available() {
-        eprintln!("Skipping test: jupyter not available");
+        quarto_test::skip_allowed("jupyter", "Skipping test: jupyter not available");
         return;
     }
     if !python3_kernel_available() {
@@ -319,7 +319,7 @@ sys.exit(subprocess.call(argv))
 #[test]
 fn a_kernel_start_retried_after_a_port_conflict_leaves_no_kernel_behind() {
     if !jupyter_available() {
-        eprintln!("Skipping test: jupyter not available");
+        quarto_test::skip_allowed("jupyter", "Skipping test: jupyter not available");
         return;
     }
     if !python3_kernel_available() {

@@ -1155,7 +1155,7 @@ pub(crate) fn knitr_r_package_available() -> bool {
 #[test]
 fn engine_output_parse_failure_names_the_qmd() {
     if !rscript_available() || !knitr_r_package_available() {
-        eprintln!("skipping: R toolchain with knitr not available");
+        quarto_test::skip_allowed("r-knitr", "skipping: R toolchain with knitr not available");
         return;
     }
 
@@ -1200,7 +1200,7 @@ fn engine_output_parse_failure_names_the_qmd() {
 #[test]
 fn engine_execution_failure_names_the_qmd() {
     if !rscript_available() || !knitr_r_package_available() {
-        eprintln!("skipping: R toolchain with knitr not available");
+        quarto_test::skip_allowed("r-knitr", "skipping: R toolchain with knitr not available");
         return;
     }
 

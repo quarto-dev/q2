@@ -8,6 +8,9 @@
 //! files the `vendored-registry` rule requires a registry entry for).
 //! Modeled on `pandoc_pin.rs`, but with the workflow as the authority and no
 //! floor semantics: every location must equal the workflow's value exactly.
+//! The package repository (`TINYTEX_REPOSITORY`) is pinned the same way: the workflow is the
+//! authority, the preview e2e workflow and the `Package repository:` line of `dev-docs/tex.md`
+//! must equal it, and a redirector host is a violation.
 //! Typst and tectonic are not lint-pinned (typst's macOS leg installs it with
 //! `brew install typst`), so this rule is a new precedent, not a copy.
 //! Plan: `claude-notes/plans/2026-11-18-tex-output-epic/06.1-tex-in-ci-and-dev-tooling.md`.
@@ -71,14 +74,14 @@ pub fn check(workspace_root: &Path) -> Result<Vec<Violation>> {
         .with_context(|| format!("reading {}", docs_path.display()))?;
     match find_after(&docs, "TinyTeX version: ", '`', '`') {
         None => violations.push(violation(
-            docs_path,
+            docs_path.clone(),
             1,
             format!("could not find a `TinyTeX version: \\`...\\`` line in {DOCS_REL}"),
             None,
         )),
         Some((v, _)) if v == pin => {}
         Some((v, line)) => violations.push(violation(
-            docs_path,
+            docs_path.clone(),
             line,
             format!(
                 "{DOCS_REL}'s recorded TinyTeX version is {v:?}, but the workflow's at \
@@ -118,7 +121,81 @@ pub fn check(workspace_root: &Path) -> Result<Vec<Violation>> {
         }
     }
 
+    // The package repository `tlmgr` reads. A redirector (`mirror.ctan.org`) sends each run to a
+    // different mirror, and one of them served a corrupt `ocgx2` that exited 0, leaving an
+    // incomplete tree. The pin is one host, and every place that records it agrees.
+    match find_after(&workflow, "TINYTEX_REPOSITORY:", '"', '"') {
+        None => violations.push(violation(
+            workflow_path.clone(),
+            1,
+            format!("could not find a `TINYTEX_REPOSITORY: \"...\"` line in {WORKFLOW_REL}"),
+            None,
+        )),
+        Some((repo, repo_line)) => {
+            if is_redirector(&repo) {
+                violations.push(violation(
+                    workflow_path.clone(),
+                    repo_line,
+                    format!(
+                        "{WORKFLOW_REL}'s TINYTEX_REPOSITORY {repo:?} is a redirector, which \
+                         can serve a different mirror on each run"
+                    ),
+                    Some("Pin one mirror host (see dev-docs/tex.md)".to_string()),
+                ));
+            }
+            match find_after(&e2e, "TINYTEX_REPOSITORY:", '"', '"') {
+                None => violations.push(violation(
+                    e2e_path.clone(),
+                    1,
+                    format!(
+                        "could not find a `TINYTEX_REPOSITORY: \"...\"` line in {E2E_WORKFLOW_REL}"
+                    ),
+                    None,
+                )),
+                Some((h, _)) if h == repo => {}
+                Some((h, line)) => violations.push(violation(
+                    e2e_path.clone(),
+                    line,
+                    format!(
+                        "{E2E_WORKFLOW_REL}'s TINYTEX_REPOSITORY is {h:?}, but the workflow's at \
+                         {WORKFLOW_REL}:{repo_line} is {repo:?}"
+                    ),
+                    Some(format!("Set TINYTEX_REPOSITORY: \"{repo}\"")),
+                )),
+            }
+            match find_after(&docs, "Package repository: ", '`', '`') {
+                None => violations.push(violation(
+                    docs_path.clone(),
+                    1,
+                    format!("could not find a `Package repository: \\`...\\`` line in {DOCS_REL}"),
+                    None,
+                )),
+                Some((d, _)) if d == repo => {}
+                Some((d, line)) => violations.push(violation(
+                    docs_path.clone(),
+                    line,
+                    format!(
+                        "{DOCS_REL}'s recorded package repository is {d:?}, but the workflow's at \
+                         {WORKFLOW_REL}:{repo_line} is {repo:?}"
+                    ),
+                    Some(format!("Set `Package repository: \\`{repo}\\``")),
+                )),
+            }
+        }
+    }
+
     Ok(violations)
+}
+
+/// Whether `url`'s host is a CTAN redirector.
+fn is_redirector(url: &str) -> bool {
+    let host = url
+        .split_once("://")
+        .map_or(url, |(_, rest)| rest)
+        .split('/')
+        .next()
+        .unwrap_or("");
+    matches!(host, "mirror.ctan.org" | "mirrors.ctan.org")
 }
 
 fn violation(
@@ -163,11 +240,16 @@ mod tests {
     use super::*;
     use std::fs;
 
+    const REPO: &str = "https://mirror.example.edu/pub/CTAN/systems/texlive/tlnet";
+
     fn write_tree(dir: &Path, workflow: &str, dev_setup: &str, docs: &str) {
         fs::create_dir_all(dir.join(".github/workflows")).unwrap();
         fs::write(
             dir.join(WORKFLOW_REL),
-            format!("env:\n  TINYTEX_VERSION: \"{workflow}\"\n  TECTONIC_VERSION: \"0.17.0\"\n"),
+            format!(
+                "env:\n  TINYTEX_VERSION: \"{workflow}\"\n  TECTONIC_VERSION: \"0.17.0\"\n  \
+                 TINYTEX_REPOSITORY: \"{REPO}\"\n"
+            ),
         )
         .unwrap();
         write_e2e(dir, workflow, "0.17.0");
@@ -178,13 +260,45 @@ mod tests {
         )
         .unwrap();
         fs::create_dir_all(dir.join("dev-docs")).unwrap();
-        fs::write(dir.join(DOCS_REL), format!("- TinyTeX version: `{docs}`\n")).unwrap();
+        fs::write(
+            dir.join(DOCS_REL),
+            format!("- TinyTeX version: `{docs}`\n- Package repository: `{REPO}` (pinned)\n"),
+        )
+        .unwrap();
+    }
+
+    /// Replace the repository recorded in the workflow, the e2e workflow, and the docs.
+    fn write_repository(dir: &Path, workflow: &str, e2e: &str, docs: &str) {
+        fs::write(
+            dir.join(WORKFLOW_REL),
+            format!(
+                "env:\n  TINYTEX_VERSION: \"v2026.11\"\n  TECTONIC_VERSION: \"0.17.0\"\n  \
+                 TINYTEX_REPOSITORY: \"{workflow}\"\n"
+            ),
+        )
+        .unwrap();
+        fs::write(
+            dir.join(E2E_WORKFLOW_REL),
+            format!(
+                "env:\n  TINYTEX_VERSION: \"v2026.11\"\n  TECTONIC_VERSION: \"0.17.0\"\n  \
+                 TINYTEX_REPOSITORY: \"{e2e}\"\n"
+            ),
+        )
+        .unwrap();
+        fs::write(
+            dir.join(DOCS_REL),
+            format!("- TinyTeX version: `v2026.11`\n- Package repository: `{docs}` (pinned)\n"),
+        )
+        .unwrap();
     }
 
     fn write_e2e(dir: &Path, tinytex: &str, tectonic: &str) {
         fs::write(
             dir.join(E2E_WORKFLOW_REL),
-            format!("env:\n  TINYTEX_VERSION: \"{tinytex}\"\n  TECTONIC_VERSION: \"{tectonic}\"\n"),
+            format!(
+                "env:\n  TINYTEX_VERSION: \"{tinytex}\"\n  TECTONIC_VERSION: \"{tectonic}\"\n  \
+                 TINYTEX_REPOSITORY: \"{REPO}\"\n"
+            ),
         )
         .unwrap();
     }
@@ -248,6 +362,72 @@ mod tests {
         let violations = check(dir.path()).unwrap();
         assert_eq!(violations.len(), 1);
         assert!(violations[0].message.contains("could not find"));
+    }
+
+    /// The mirror is pinned to one host, and every place that records it agrees.
+    #[test]
+    fn a_stale_e2e_repository_is_flagged() {
+        let dir = tempfile::tempdir().unwrap();
+        write_tree(dir.path(), "v2026.11", "v2026.11", "v2026.11");
+        write_repository(dir.path(), REPO, "https://other.example.org/tlnet", REPO);
+        let violations = check(dir.path()).unwrap();
+        assert!(
+            violations
+                .iter()
+                .any(|v| v.file.ends_with("q2-preview-spa-e2e.yml")
+                    && v.message.contains("TINYTEX_REPOSITORY")),
+            "{violations:?}"
+        );
+    }
+
+    #[test]
+    fn a_stale_docs_repository_is_flagged() {
+        let dir = tempfile::tempdir().unwrap();
+        write_tree(dir.path(), "v2026.11", "v2026.11", "v2026.11");
+        write_repository(dir.path(), REPO, REPO, "https://other.example.org/tlnet");
+        let violations = check(dir.path()).unwrap();
+        assert!(
+            violations
+                .iter()
+                .any(|v| v.file.ends_with("tex.md") && v.message.contains("repository")),
+            "{violations:?}"
+        );
+    }
+
+    /// A redirector hands each run a different mirror, one of which served a corrupt download
+    /// that exited 0, so it must not be the pin.
+    #[test]
+    fn a_redirector_repository_is_flagged() {
+        for host in ["mirror.ctan.org", "mirrors.ctan.org"] {
+            let dir = tempfile::tempdir().unwrap();
+            write_tree(dir.path(), "v2026.11", "v2026.11", "v2026.11");
+            let url = format!("https://{host}/systems/texlive/tlnet");
+            write_repository(dir.path(), &url, &url, &url);
+            let violations = check(dir.path()).unwrap();
+            assert!(
+                violations.iter().any(|v| v.message.contains("redirector")),
+                "{host}: {violations:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_missing_workflow_repository_is_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        write_tree(dir.path(), "v2026.11", "v2026.11", "v2026.11");
+        fs::write(
+            dir.path().join(WORKFLOW_REL),
+            "env:\n  TINYTEX_VERSION: \"v2026.11\"\n  TECTONIC_VERSION: \"0.17.0\"\n",
+        )
+        .unwrap();
+        let violations = check(dir.path()).unwrap();
+        assert!(
+            violations
+                .iter()
+                .any(|v| v.message.contains("could not find")
+                    && v.message.contains("TINYTEX_REPOSITORY")),
+            "{violations:?}"
+        );
     }
 
     /// Positive-direction check against the real tree.
