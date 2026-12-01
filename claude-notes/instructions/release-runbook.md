@@ -96,7 +96,13 @@ password manager. If it is ever rotated: regenerate with
 
 ### 1. Decide the version and pin the scope
 
-- Pick `X.Y.Z` (SemVer). The release contains exactly what is on
+- Pick `X.Y.Z`. Since 2.0.49 (bd-krrknrip) releases are numbered
+  `2.0.N`, with the patch slot as the release counter: the next release
+  after `2.0.N` is `2.0.N+1`. Do not bump the minor as routine; `2.1.0`
+  is reserved for the first release that is no longer "early access".
+  The major is what lets other tooling tell q2 from Quarto 1, and it is
+  a one-way door: PyPI and Homebrew will never go back below a
+  published version. The release contains exactly what is on
   `origin/main` at the commit you tag — so first make sure every PR you
   want shipped is **merged to main** (not just open). Open PRs are not
   in the release.
@@ -373,10 +379,13 @@ section is what to know when the two interact.
   current `nightly` tag (last night already built it). Any other HEAD
   builds — a docs-only commit included. A skipped night is one small
   runner for a few seconds.
-- **The version.** `<next minor>-nightly.<YYYYMMDD>` — with `0.32.0` on
-  `main`, tonight's nightly is `0.33.0-nightly.20260919`. It sorts above
-  the release it contains (so `quarto-required: ">=0.32.0"` accepts it)
-  and below the real `0.33.0`. It is injected at build time via
+- **The version.** `<next patch>-nightly.<YYYYMMDD>` — with `2.0.49` on
+  `main`, tonight's nightly is `2.0.50-nightly.20261201`. It sorts above
+  the release it contains (so `quarto-required: ">=2.0.49"` accepts it)
+  and below the real `2.0.50`. A nightly is a prerelease: it does not
+  satisfy `^2` under npm rules and is not a PEP 440 version, so outside
+  tooling (Posit Connect) never selects one. That is intended; only
+  tagged releases count as "Quarto 2" to other tools. It is injected at build time via
   `QUARTO_VERSION_OVERRIDE` (`quarto-util/src/version.rs`); `Cargo.toml`
   and both lockfiles are untouched and `--locked` still holds. **One
   string everywhere:** `q2 --version`, the asset filenames, the release

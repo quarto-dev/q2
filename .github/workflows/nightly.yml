@@ -7,8 +7,8 @@
 # - `gate` runs scripts/nightly-gate.sh: skip iff HEAD is exactly the
 #   newest `v*` tag (main is fully released) or exactly the current
 #   `nightly` tag (last night already built this tree). Otherwise it
-#   picks the version — the NEXT minor of Cargo.toml with a dated
-#   prerelease, e.g. 0.33.0-nightly.20260919 — and the sha to build.
+#   picks the version — the NEXT patch of Cargo.toml with a dated
+#   prerelease, e.g. 2.0.50-nightly.20261201 — and the sha to build.
 #   A skipped night costs one small runner for a few seconds.
 # - The pipeline is the same file release.yml calls, with
 #   channel: nightly (build-time QUARTO_VERSION_OVERRIDE, rolling tag,

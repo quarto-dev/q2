@@ -137,6 +137,7 @@ pub fn apply_citeproc_filter(
     // Create processor. The document `lang` overrides the style's
     // `default-locale`, as in Pandoc and Quarto 1 (issue #1110).
     let mut processor = Processor::with_lang(style, config.lang.as_deref());
+    processor.link_bibliography = config.link_bibliography;
 
     // Collect all citations from the document
     let citations = collect_citations(&pandoc);
@@ -234,6 +235,9 @@ pub fn apply_citeproc_filter(
         let bib_blocks = generate_bibliography(&mut processor)?;
         if !bib_blocks.is_empty() {
             insert_bibliography(&mut pandoc.blocks, bib_blocks);
+            if style_has_hanging_indent(&processor) {
+                mark_hanging_indent(&mut pandoc.blocks);
+            }
         }
     }
 
@@ -1930,6 +1934,27 @@ pub fn insert_bibliography(blocks: &mut Vec<Block>, bib_blocks: Vec<Block>) {
         attr_source: crate::pandoc::AttrSourceInfo::empty(),
     }));
     blocks.push(refs_div);
+}
+
+/// Whether the processor's CSL style sets its bibliography with a hanging
+/// indent (`<bibliography hanging-indent="true">`).
+pub fn style_has_hanging_indent(processor: &Processor) -> bool {
+    processor
+        .style
+        .bibliography
+        .as_ref()
+        .is_some_and(|layout| layout.hanging_indent)
+}
+
+/// Add the `hanging-indent` class to the `#refs` div, as Pandoc does for a
+/// style whose bibliography has `hanging-indent="true"`. The HTML styles
+/// indent `.hanging-indent div.csl-entry`.
+pub fn mark_hanging_indent(blocks: &mut [Block]) {
+    if let Some(d) = find_refs_div(blocks)
+        && !d.attr.1.iter().any(|c| c == "hanging-indent")
+    {
+        d.attr.1.push("hanging-indent".to_string());
+    }
 }
 
 /// Extract citeproc configuration from document metadata.

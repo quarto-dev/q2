@@ -17,7 +17,7 @@
 #   -Version v0.1.0      install a specific tag instead of the latest
 #   -Nightly             install the latest nightly build instead: the
 #                        rolling prerelease built from main whenever it
-#                        changes (version like 0.33.0-nightly.20260919,
+#                        changes (version like 2.0.50-nightly.20261201,
 #                        replaced daily). Same archive contract; resolved
 #                        by tag since releases/latest skips prereleases.
 #                        Pass it through the one-liner as

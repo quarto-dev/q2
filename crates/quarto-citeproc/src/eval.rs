@@ -185,6 +185,10 @@ struct EvalContext<'a> {
     /// Variable access tracking for group suppression.
     /// A group/macro is suppressed if it calls variables but all are empty.
     var_count: VarCount,
+    /// Wrap the `DOI`, `PMCID`, `PMID` and `URL` variables in hyperlinks.
+    /// Set for a bibliography entry when the processor's
+    /// `link_bibliography` is on (Pandoc's `link-bibliography`).
+    link_identifiers: bool,
 }
 
 impl<'a> EvalContext<'a> {
@@ -211,6 +215,7 @@ impl<'a> EvalContext<'a> {
             positions: Vec::new(), // No positions in bibliography context
             year_suffix_rendered: Cell::new(false),
             var_count: VarCount::default(),
+            link_identifiers: false,
         }
     }
 
@@ -246,6 +251,7 @@ impl<'a> EvalContext<'a> {
             positions,
             year_suffix_rendered: Cell::new(false),
             var_count: VarCount::default(),
+            link_identifiers: false,
         }
     }
 
@@ -1174,6 +1180,7 @@ pub fn evaluate_bibliography_entry_to_output(
         &name_options,
         names_delimiter.as_deref(),
     );
+    ctx.link_identifiers = ctx.processor.link_bibliography;
     let output = evaluate_layout(&mut ctx, &layout)?;
 
     // Apply second-field-align transformation if enabled
@@ -1387,8 +1394,15 @@ fn evaluate_element(
 ) -> Result<Output> {
     let formatting = ctx.effective_formatting(&element.formatting);
 
+    let mut formatting = formatting;
     let output = match &element.element_type {
-        ElementType::Text(text_el) => evaluate_text(ctx, text_el, &formatting)?,
+        ElementType::Text(text_el) => {
+            let output = evaluate_text(ctx, text_el, &formatting)?;
+            match identifier_variable(ctx, text_el) {
+                Some(name) if !output.is_null() => link_identifier(name, output, &mut formatting),
+                _ => output,
+            }
+        }
         ElementType::Names(names_el) => evaluate_names(ctx, names_el, &formatting)?,
         ElementType::Group(group_el) => evaluate_group(ctx, group_el, &formatting)?,
         ElementType::Choose(choose_el) => evaluate_choose(ctx, choose_el, inherited_delimiter)?,
@@ -1403,6 +1417,61 @@ fn evaluate_element(
     } else {
         Ok(Output::formatted(formatting, vec![output]))
     }
+}
+
+/// The identifier variable a text element renders, when this entry's
+/// identifiers are to be hyperlinked.
+fn identifier_variable<'t>(ctx: &EvalContext, text_el: &'t TextElement) -> Option<&'t str> {
+    if !ctx.link_identifiers {
+        return None;
+    }
+    match &text_el.source {
+        TextSource::Variable { name, .. }
+            if matches!(name.as_str(), "DOI" | "PMCID" | "PMID" | "URL") =>
+        {
+            Some(name.as_str())
+        }
+        _ => None,
+    }
+}
+
+/// Wrap a rendered identifier (`DOI`, `PMCID`, `PMID` or `URL`) in a
+/// hyperlink to it, as Pandoc's citeproc does.
+///
+/// A style often writes the resolver itself as the element's prefix
+/// (`<text variable="DOI" prefix="https://doi.org/"/>`). The prefix then
+/// belongs to the link text, so it moves from `formatting` into the link:
+/// the entry reads `https://doi.org/10.1/x` and the whole of it is the
+/// link. A value that is already a URL links to itself.
+fn link_identifier(name: &str, output: Output, formatting: &mut Formatting) -> Output {
+    let value = output.render();
+    let value = value.trim();
+    if value.is_empty() {
+        return output;
+    }
+    let is_url = |s: &str| s.starts_with("http://") || s.starts_with("https://");
+    let base = match name {
+        "DOI" => "https://doi.org/",
+        "PMCID" => "https://www.ncbi.nlm.nih.gov/pmc/articles/",
+        "PMID" => "https://www.ncbi.nlm.nih.gov/pubmed/",
+        _ => "",
+    };
+    let url = if is_url(value) {
+        value.to_string()
+    } else if name == "URL" {
+        // Not a web address: leave it as text.
+        return output;
+    } else {
+        format!("{base}{value}")
+    };
+    let mut children = Vec::new();
+    if formatting.prefix.as_deref().is_some_and(is_url)
+        && let Some(prefix) = formatting.prefix.take()
+    {
+        children.push(Output::literal(prefix));
+    }
+    children.push(output);
+    Output::Linked { url, children }
 }
 
 /// Evaluate a text element.

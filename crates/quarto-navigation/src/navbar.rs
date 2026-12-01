@@ -20,6 +20,7 @@ use quarto_pandoc_types::config_value::ConfigValue;
 use quarto_source_map::{By, SourceInfo};
 
 use crate::item::NavigationItem;
+use crate::sidebar::SidebarTool;
 
 /// Title treatment for the navbar.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -175,6 +176,10 @@ pub struct Navbar {
     pub tools_collapse: bool,
     pub left: Vec<NavigationItem>,
     pub right: Vec<NavigationItem>,
+    /// `navbar.tools`: icon links and dropdown menus in the navbar's tools
+    /// slot, the same shape as `sidebar.tools`. A book with a navbar puts
+    /// its repository, download and share tools here, as Quarto 1 does.
+    pub tools: Vec<SidebarTool>,
     /// Whether to render the dark-mode toggle in the navbar's tools
     /// slot. Not parsed from `navbar:` YAML — set by
     /// `NavbarGenerateTransform` when the format has a dark theme
@@ -212,6 +217,7 @@ impl Navbar {
             tools_collapse: false,
             left: Vec::new(),
             right: Vec::new(),
+            tools: Vec::new(),
             dark_mode_toggle: false,
             dark_toggle_label: None,
             landmark_label: None,
@@ -280,6 +286,16 @@ impl Navbar {
 
         nav.left = parse_item_list(cv.get("left"));
         nav.right = parse_item_list(cv.get("right"));
+        nav.tools = cv
+            .get("tools")
+            .and_then(|t| t.as_array())
+            .map(|tools| {
+                tools
+                    .iter()
+                    .filter_map(SidebarTool::from_config_value)
+                    .collect()
+            })
+            .unwrap_or_default();
 
         // Internal round-trip field (not authored YAML): written by
         // `to_config_value` so the flag survives the
@@ -389,6 +405,18 @@ impl Navbar {
         }
         if !self.right.is_empty() {
             entries.push(item_list_entry("right", &self.right, &info));
+        }
+        if !self.tools.is_empty() {
+            let values = self
+                .tools
+                .iter()
+                .map(SidebarTool::to_config_value)
+                .collect();
+            entries.push(ConfigMapEntry {
+                key: "tools".to_string(),
+                key_source: info.clone(),
+                value: ConfigValue::new_array(values, info.clone()),
+            });
         }
         if self.dark_mode_toggle {
             entries.push(bool_entry("dark-mode-toggle", true, &info));

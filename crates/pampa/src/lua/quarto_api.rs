@@ -1809,9 +1809,11 @@ mod tests {
     fn test_quarto_version_compares_with_strings() {
         let lua = create_test_lua();
         // The probe from GH #942, which used to fail with "attempt to
-        // compare string with table".
+        // compare string with table". The bounds are far from any real
+        // version so a release bump never breaks this (bd-krrknrip: the
+        // old `>= "1.4"` probe flipped when q2 moved from 0.x to 2.0.x).
         let ok: bool = lua
-            .load(r#"return (quarto.version >= "1.4") == false and quarto.version >= "0.1""#)
+            .load(r#"return (quarto.version >= "99999") == false and quarto.version >= "0.1""#)
             .eval()
             .unwrap();
         assert!(ok);

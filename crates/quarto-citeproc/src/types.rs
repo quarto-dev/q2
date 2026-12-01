@@ -275,6 +275,12 @@ pub struct Processor {
     /// Citation history tracking for position calculation.
     /// Maps (note_index, item_id) to citation info for ibid detection.
     citation_history: CitationHistory,
+
+    /// Hyperlink the `DOI`, `PMCID`, `PMID` and `URL` variables in
+    /// bibliography entries, as Pandoc's `link-bibliography` does (its
+    /// default there is true). Off by default here, so the processor's
+    /// plain output is unchanged unless a caller asks.
+    pub link_bibliography: bool,
 }
 
 // Position is represented as Vec<quarto_csl::Position> internally,
@@ -322,6 +328,7 @@ impl Processor {
             final_citation_numbers: None,
             next_citation_number: 1,
             citation_history: CitationHistory::default(),
+            link_bibliography: false,
         }
     }
 
