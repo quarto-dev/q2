@@ -236,12 +236,13 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
         println!("  (skipped — Rust tests are disabled)");
     }
 
-    // Preflight: TeX toolset (plan 6.1). Unlike pandoc this never fails: a
-    // contributor working elsewhere does not need TeX. With a complete toolset
+    // Preflight: TeX toolset (plan 6.1). Unlike pandoc a missing TeX never fails: a
+    // contributor working elsewhere does not need TeX. An invalid `TINYTEX_DIR` does fail,
+    // because the compile and the test gate report it as an error. With a complete toolset
     // the nextest run below sets QUARTO_REQUIRE_TEX=1, as CI does; otherwise it
     // warns and the TeX tests skip, so a green run here is looser than CI.
     println!("\n━━━ Preflight: TeX toolset ━━━\n");
-    let tex_preflight = crate::tex_tools::classify(crate::tex_tools::detect());
+    let tex_preflight = crate::tex_tools::classify(crate::tex_tools::detect()?);
     match &tex_preflight {
         crate::tex_tools::TexPreflight::Require => {
             println!(
@@ -266,7 +267,7 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
     // is the "Check TeX tooling" step of q2-preview-spa-e2e.yml.
     if config.include_e2e {
         println!("\n━━━ Preflight: TeX for the e2e specs ━━━\n");
-        crate::tex_tools::e2e_preflight(crate::tex_tools::detect())?;
+        crate::tex_tools::e2e_preflight(crate::tex_tools::detect()?)?;
         println!("  TeX engine and rsvg-convert found");
     }
 
@@ -1270,7 +1271,7 @@ mod tests {
         let source = &source[..source.find("#[cfg(test)]").unwrap()];
         assert!(
             source.contains("if config.include_e2e {")
-                && source.contains("crate::tex_tools::e2e_preflight(crate::tex_tools::detect())?"),
+                && source.contains("crate::tex_tools::e2e_preflight(crate::tex_tools::detect()?)?"),
             "`run` no longer calls the e2e TeX preflight when --e2e is set"
         );
         let workflow = include_str!("../../../.github/workflows/q2-preview-spa-e2e.yml");

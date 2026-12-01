@@ -443,10 +443,17 @@ fn tinytex_bin_dir() -> &'static str {
 
 /// The uncached lookup behind [`tinytex_bin_dir`]: filesystem only (no
 /// `PATH`, no spawned process), empty when no TinyTeX is found. Takes the
-/// configuration explicitly so tests can see both states.
+/// configuration explicitly so tests can see both states. An invalid
+/// `TINYTEX_DIR` is empty too, logged at `debug`: every Pandoc-hybrid render
+/// builds this param, HTML included, and must not fail over a TeX setting (a
+/// PDF compile reports it).
 #[cfg(not(target_arch = "wasm32"))]
 fn tinytex_bin_dir_uncached(cfg: &tinytex::Config) -> String {
     tinytex::detect::find_tinytex(cfg)
+        .unwrap_or_else(|e| {
+            tracing::debug!("no TinyTeX bin directory for extensions: {e}");
+            None
+        })
         .map(|d| d.bin_dir.to_string_lossy().into_owned())
         .unwrap_or_default()
 }

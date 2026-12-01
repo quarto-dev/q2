@@ -31,6 +31,8 @@ To use a TinyTeX in another location, set `TINYTEX_DIR` (the variable R's tinyte
 export TINYTEX_DIR="$HOME/tools/TinyTeX"
 ```
 
+If `TINYTEX_DIR` names a directory that holds no TinyTeX (no `tlmgr` in a `bin` directory under it), the render fails with an error that names the variable and the path. Quarto does not fall back to another TeX, so a mistyped path cannot run an installation you did not choose. An empty `TINYTEX_DIR` counts as unset.
+
 ### An existing TeX Live on the `PATH`
 
 If a TeX Live installation is on your `PATH`, Quarto uses its engines. To prefer it over a TinyTeX that Quarto would otherwise find first, set `latex-tinytex` to `false`. Like the Quarto 1 option, it is a boolean:

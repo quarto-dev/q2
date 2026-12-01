@@ -127,8 +127,11 @@ impl ProbeEnv {
         }
     }
 
-    /// The distribution the compile's `find` picks in this environment.
-    pub fn distribution(&self) -> Option<tinytex::Distribution> {
+    /// The distribution the compile's `find` picks in this environment, or the error the
+    /// compile reports (a `TINYTEX_DIR` that names no TinyTeX).
+    pub fn distribution(
+        &self,
+    ) -> Result<Option<tinytex::Distribution>, tinytex::detect::DetectError> {
         // `Config` is `#[non_exhaustive]`: set the field on a default.
         let mut cfg = tinytex::Config::default();
         cfg.install_dir = self.tinytex_dir.clone();
@@ -187,12 +190,20 @@ fn tinytex_roots(env: &ProbeEnv) -> Vec<(String, PathBuf)> {
 
 /// Look for `tool` through the probe order. Tools other than the TeX engine
 /// are looked for on `PATH` only.
+///
+/// # Panics
+///
+/// When `TINYTEX_DIR` names no TinyTeX, whatever `QUARTO_REQUIRE_TEX` says: the compile
+/// reports that as an error, and a run that skipped or fell through to the TeX on `PATH` could
+/// compile against the real tree when a sandbox copy was meant.
 pub fn probe_tool(tool: Tool, env: &ProbeEnv) -> Option<Found> {
     let binary = tool.binary();
     // A tool of the TeX tree comes from the distribution the compile would find; the compile
     // looks nowhere else once it has one.
     if tool.in_tinytex()
-        && let Some(dist) = env.distribution()
+        && let Some(dist) = env
+            .distribution()
+            .unwrap_or_else(|e| panic!("TeX gate: {e}"))
     {
         let dir = dist.bin_dir;
         return has_binary(&dir, binary).then(|| {
@@ -565,9 +576,27 @@ mod tests {
             appdata: None,
             program_data: None,
         };
-        let compile = tinytex::detect::find_with(&cfg, &host, None, &[]).map(|d| d.bin_dir);
+        let compile = tinytex::detect::find_with(&cfg, &host, None, &[])
+            .unwrap()
+            .map(|d| d.bin_dir);
         assert_eq!(compile.as_deref(), Some(bin.as_path()));
         assert_eq!(evaluate(&[Tool::TexEngine], &env), Ok(Some(bin)));
+    }
+
+    /// A `TINYTEX_DIR` that names no TinyTeX fails the gate: the run must not skip, and must not
+    /// fall through to the TeX on `PATH`, because a broken sandbox copy would then run tests
+    /// against the real tree (robustness plan, Phase 4's q2 half).
+    #[test]
+    #[should_panic(expected = "TINYTEX_DIR")]
+    fn an_invalid_tinytex_dir_fails_the_gate() {
+        let tmp = tempfile::tempdir().unwrap();
+        touch(tmp.path(), "pdflatex");
+        let env = ProbeEnv {
+            tinytex_dir: Some(tmp.path().join("no-such-tinytex")),
+            path_dirs: vec![tmp.path().to_path_buf()],
+            ..empty_env()
+        };
+        let _ = evaluate(&[Tool::TexEngine], &env);
     }
 
     #[test]

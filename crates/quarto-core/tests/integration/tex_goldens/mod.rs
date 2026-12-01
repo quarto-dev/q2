@@ -198,6 +198,8 @@ pub fn repository_endpoint(tlpdb: &str) -> Option<String> {
 fn install_endpoint() -> String {
     quarto_test::tex_gate::ProbeEnv::from_process()
         .distribution()
+        .ok()
+        .flatten()
         .and_then(|d| d.root)
         .and_then(|root| std::fs::read_to_string(root.join("tlpkg").join("texlive.tlpdb")).ok())
         .and_then(|text| repository_endpoint(&text))

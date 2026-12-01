@@ -39,8 +39,18 @@ pub use exec_adapter::{QuartoExec, StopReason, begin_compile};
 pub use policy::{HostTexSettings, TexPolicy};
 /// Whether this machine can run a TeX engine (`pdflatex`, found through TinyTeX or `PATH`). The
 /// preview server uses it to say, at startup, that a shared preview compiles guests' documents.
+///
+/// An invalid TeX setting (a `TINYTEX_DIR` that names no TinyTeX) is `false`, logged at `warn`
+/// with the setting and the path, so the startup line says why.
 pub fn tex_engine_available() -> bool {
-    pandoc_route::resolve(Engine::PdfLatex, &Config::from_env()).is_ok()
+    match pandoc_route::resolve(Engine::PdfLatex, &Config::from_env()) {
+        Ok(_) => true,
+        Err(CompileError::Detect(e)) => {
+            tracing::warn!("TeX is not available: {e}");
+            false
+        }
+        Err(_) => false,
+    }
 }
 
 pub use progress::{ProgressObserver, TexProgress, TexProgressSink, log_progress};
@@ -97,9 +107,18 @@ pub(crate) fn engine_name(target_early: Option<&'static str>, merged: Option<Str
 }
 
 /// The default of `latex-auto-install` (D45): on when the distribution the crate locates under
-/// `config` is a writable TinyTeX, off for a system TeX Live or no distribution.
+/// `config` is writable (a file can be created in its `tlpkg`, the check `tlmgr` makes), off
+/// for a read-only tree or no distribution. An invalid TeX setting counts as not writable; the
+/// compile reports it.
 fn install_writable(config: &Config) -> bool {
-    tinytex::detect::find(config).is_some_and(|d| d.is_writable())
+    matches!(tinytex::detect::find(config), Ok(Some(d)) if d.is_writable())
+}
+
+/// The compiler for `config`, and whether it has a package manager (a distribution was found).
+fn locate_compiler(config: Config) -> Result<(Compiler, bool), tinytex::detect::DetectError> {
+    let dist = tinytex::detect::find(&config)?;
+    let package_manager = dist.is_some();
+    Ok((Compiler::new(dist, config), package_manager))
 }
 
 #[async_trait(?Send)]
@@ -197,8 +216,9 @@ impl PipelineStage for TexCompileStage {
         let (request, config) = ctx.tex_policy.cap(request, config);
         let tectonic = engine == Engine::Tectonic;
         let shared = matches!(ctx.tex_policy, TexPolicy::Shared(_));
-        let package_manager = tinytex::detect::find(&config).is_some();
-        let compiler = Compiler::auto(config);
+        let (compiler, package_manager) = locate_compiler(config).map_err(|e| {
+            diagnostics::detect_failure(self.name(), &job.tex_path, &ctx.project.dir, e)
+        })?;
         let report = progress_reporter(ctx);
         // One TeX build at a time (D52). The clock for `tex_deadline` starts once the lock is
         // held, so waiting for another build does not spend the budget.
@@ -276,7 +296,10 @@ impl TexCompileStage {
         let engine_args = ctx
             .tex_policy
             .cap_engine_args(config_map::engine_args(&rendered.metadata));
-        let spec = context::command(context::locate_program(), &job.tex_path, &engine_args);
+        let program = context::locate_program().map_err(|e| {
+            diagnostics::detect_failure(self.name(), &job.tex_path, &ctx.project.dir, e)
+        })?;
+        let spec = context::command(program, &job.tex_path, &engine_args);
         let pdf = context::pdf_path(&job.tex_path);
         let compiled = context::run(
             CompileLock::global(),
@@ -344,6 +367,24 @@ fn finish(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An invalid `TINYTEX_DIR` stops the compile with the detect error, not a fall back to
+    /// another TeX, and the `latex-auto-install` default reads it as "not writable"
+    /// (robustness plan, Phase 4's q2 half).
+    #[test]
+    fn an_invalid_install_dir_stops_the_compile() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let mut config = Config::default();
+        config.install_dir = Some(tmp.path().join("no-such-tinytex"));
+        assert!(!install_writable(&config));
+        let Err(err) = locate_compiler(config) else {
+            panic!("an invalid install directory must be an error");
+        };
+        assert!(
+            matches!(err, tinytex::detect::DetectError::InvalidSetting { .. }),
+            "{err:?}"
+        );
+    }
 
     #[test]
     fn engine_names_map_and_context_has_no_latex_engine() {

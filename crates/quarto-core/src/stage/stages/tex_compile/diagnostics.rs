@@ -54,13 +54,33 @@ pub fn compile_failure(stage: &str, ctx: &FailureContext<'_>, err: &CompileError
     PipelineError::stage_error_with_diagnostics(stage, vec![diagnostic(ctx, err)])
 }
 
+/// The stage error for a TeX setting that names no usable TeX, found before the compile starts
+/// (the LaTeX compile and ConTeXt). It names the setting and the path.
+pub fn detect_failure(
+    stage: &str,
+    tex_path: &Path,
+    project_dir: &Path,
+    err: tinytex::detect::DetectError,
+) -> PipelineError {
+    let ctx = FailureContext {
+        tex_path,
+        project_dir,
+        auto_install: false,
+        shared: false,
+        package_manager: false,
+        tectonic: false,
+        stop: None,
+    };
+    compile_failure(stage, &ctx, &CompileError::Detect(err))
+}
+
 /// The diagnostic for `err`: its code, wording, hints and log path.
 pub fn diagnostic(ctx: &FailureContext<'_>, err: &CompileError) -> DiagnosticMessage {
     match err {
-        CompileError::EngineNotFound { tool } if tool == super::tectonic::TOOL => {
+        CompileError::EngineNotFound { tool, .. } if tool == super::tectonic::TOOL => {
             super::tectonic::not_found()
         }
-        CompileError::EngineNotFound { tool } => {
+        CompileError::EngineNotFound { tool, .. } => {
             DiagnosticMessageBuilder::error("TeX engine not found")
                 .with_code("Q-28-4")
                 .problem(format!(
@@ -119,7 +139,7 @@ pub fn diagnostic(ctx: &FailureContext<'_>, err: &CompileError) -> DiagnosticMes
             .problem("Compilation failed: the engine finished but wrote no PDF.")
             .add_hint("Check that the document produces at least one page of output.")
             .build(),
-        CompileError::PackageInstall { reason, source } => {
+        CompileError::PackageInstall { reason, source, .. } => {
             let (what, extra) = match reason {
                 InstallFailure::InstallFailed => ("package installation error", None),
                 InstallFailure::NoMatch => ("no matching packages", None),

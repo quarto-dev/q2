@@ -87,7 +87,13 @@ fn latex(summary: Option<&str>, hints: Vec<Hint>, missing: Vec<SearchTerm>) -> C
 }
 
 fn install(reason: InstallFailure, source: TlmgrError) -> CompileError {
-    CompileError::PackageInstall { reason, source }
+    CompileError::PackageInstall {
+        reason,
+        source,
+        packages: Vec::new(),
+        problems: Vec::new(),
+        update_warnings: Vec::new(),
+    }
 }
 
 fn command_failed() -> TlmgrError {
@@ -103,6 +109,7 @@ fn command_failed() -> TlmgrError {
 fn engine_not_found_is_code_4_and_names_the_tool() {
     let d = failure(&CompileError::EngineNotFound {
         tool: "xelatex".into(),
+        kind: tinytex::ToolKind::Engine,
     });
     assert_eq!(d.code.as_deref(), Some("Q-28-4"));
     assert!(shown(&d).contains("xelatex"), "{}", shown(&d));
@@ -452,6 +459,7 @@ fn an_unrunnable_context_is_uncoded() {
 fn a_missing_tectonic_is_code_4_and_names_where_it_looked() {
     let d = failure(&CompileError::EngineNotFound {
         tool: "tectonic".to_string(),
+        kind: tinytex::ToolKind::Engine,
     });
     let text = shown(&d);
     assert_eq!(d.code.as_deref(), Some("Q-28-4"), "{text}");
@@ -470,6 +478,7 @@ fn a_missing_tectonic_is_code_4_and_names_where_it_looked() {
 fn a_missing_latex_engine_does_not_mention_tectonic() {
     let d = failure(&CompileError::EngineNotFound {
         tool: "xelatex".to_string(),
+        kind: tinytex::ToolKind::Engine,
     });
     let text = shown(&d);
     assert!(!text.contains("tectonic"), "{text}");
@@ -599,9 +608,11 @@ fn install_guide_pointers_name_the_page() {
     let no_tex = failure(&CompileError::NoTexInstallation);
     let no_engine = failure(&CompileError::EngineNotFound {
         tool: "xelatex".into(),
+        kind: tinytex::ToolKind::Engine,
     });
     let no_tectonic = failure(&CompileError::EngineNotFound {
         tool: "tectonic".into(),
+        kind: tinytex::ToolKind::Engine,
     });
     for d in [&no_tex, &no_engine, &no_tectonic] {
         assert!(shown(d).contains(PAGE), "{}", shown(d));

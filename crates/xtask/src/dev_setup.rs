@@ -315,7 +315,13 @@ pub(crate) const TINYTEX_VERSION: &str = "v2026.11";
 /// `tectonic`, `rsvg-convert` and `context`. The TeX tests skip without them; `cargo
 /// xtask verify` and CI require them.
 fn check_tex() {
-    let found = crate::tex_tools::detect();
+    let found = match crate::tex_tools::detect() {
+        Ok(found) => found,
+        Err(e) => {
+            println!("  ⚠ TeX: {e}");
+            return;
+        }
+    };
     let mut missing = Vec::new();
     if !found.engine {
         missing.push(format!(
