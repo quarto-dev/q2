@@ -36,37 +36,10 @@ use quarto_preview::{PreviewConfig, PreviewUi};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
+use crate::boot_support::boot_preview;
+
 fn any_loopback() -> SocketAddr {
     "127.0.0.1:0".parse().unwrap()
-}
-
-/// Bind `127.0.0.1:0`, capture the assigned port, release the listener.
-/// Same tiny-race trade-off as the CLI's own port probe.
-fn pick_free_port() -> u16 {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("probe bind");
-    let port = listener.local_addr().expect("local_addr").port();
-    drop(listener);
-    port
-}
-
-/// Poll `GET /health` (directly, not through the tunnel) until the hub
-/// is up — HubContext::new can take a beat (samod init, initial fs sync).
-async fn wait_for_health(port: u16) {
-    let url = format!("http://127.0.0.1:{port}/health");
-    let deadline = Instant::now() + Duration::from_secs(20);
-    let client = reqwest::Client::new();
-    loop {
-        if let Ok(resp) = client.get(&url).send().await
-            && resp.status().is_success()
-        {
-            return;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "preview server didn't come up on port {port} within 20s"
-        );
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
 }
 
 // ─── Request-logging shim ────────────────────────────────────────────────────
@@ -259,7 +232,7 @@ struct Rig {
     log: RequestLog,
     frontend: JoinFrontendHandle,
     tunnel_host: quarto_p2p::TunnelHostHandle,
-    server: tokio::task::JoinHandle<()>,
+    server: tokio::task::JoinHandle<anyhow::Result<()>>,
     _project: tempfile::TempDir,
     _data: tempfile::TempDir,
 }
@@ -283,12 +256,11 @@ async fn boot_rig_with(
     std::fs::write(project.path().join("about.qmd"), "# About\n").unwrap();
     let data = tempfile::TempDir::with_prefix("q2-join-frontend-data-").unwrap();
 
-    let port = pick_free_port();
     let config = PreviewConfig {
         render,
         upstream: None,
         host: "127.0.0.1".to_string(),
-        port,
+        port: 0,
         project_root: Some(project.path().to_path_buf()),
         single_file: None,
         data_dir: data.path().to_path_buf(),
@@ -302,13 +274,11 @@ async fn boot_rig_with(
         share: false,
         ui,
     };
-    // The real hub, exactly as `q2 preview` runs it. `run()` blocks
-    // until shutdown; the task dies with the test process (nextest
+    // The real hub, exactly as `q2 preview` runs it. It runs until
+    // shutdown; the task dies with the test process (nextest
     // isolates).
-    let server = tokio::spawn(async move {
-        let _ = quarto_preview::run(config).await;
-    });
-    wait_for_health(port).await;
+    let booted = boot_preview(config, Duration::from_secs(20)).await;
+    let (port, server) = (booted.port, booted.handle);
     let hub: SocketAddr = ([127, 0, 0, 1], port).into();
 
     let (shim, log) = spawn_logging_shim(hub).await;

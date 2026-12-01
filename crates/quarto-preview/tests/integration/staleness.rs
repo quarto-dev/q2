@@ -22,7 +22,6 @@
 //! 4. Re-writing the file atomically (the cell-body-changed path) so
 //!    we don't accidentally rely on size-based coalescing.
 
-use std::net::TcpListener as StdTcpListener;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -68,13 +67,6 @@ impl ExecutionEngine for PassthroughTestEngine {
     }
 }
 
-fn pick_free_port() -> u16 {
-    let listener = StdTcpListener::bind("127.0.0.1:0").expect("probe bind");
-    let port = listener.local_addr().expect("local_addr").port();
-    drop(listener);
-    port
-}
-
 /// Atomic-rename file write: write to a sibling temp file then
 /// rename over the target. macOS notify-rs is more reliable at
 /// observing renames than in-place truncate+rewrite under some
@@ -115,7 +107,7 @@ async fn cell_edit_flips_staleness_in_sidecar() {
         render: Default::default(),
         upstream: None,
         host: "127.0.0.1".to_string(),
-        port: pick_free_port(),
+        port: 0,
         project_root: Some(project_root.clone()),
         single_file: None,
         data_dir: data.path().to_path_buf(),

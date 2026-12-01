@@ -5,6 +5,7 @@ pub mod asset_manifest;
 pub mod asset_serving;
 pub mod book_downloads;
 pub mod boot;
+pub mod boot_support;
 pub mod cache_hit;
 pub mod config_endpoint;
 pub mod diagnostics_capture_failure;

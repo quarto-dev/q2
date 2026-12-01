@@ -10,36 +10,11 @@
 //! write-back) is the phase's mandatory recorded e2e run, not a cargo
 //! test.
 
-use std::net::TcpListener as StdTcpListener;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use quarto_preview::{PreviewConfig, PreviewUi};
 
-/// Bind `127.0.0.1:0`, capture the assigned port, release the listener.
-fn pick_free_port() -> u16 {
-    let listener = StdTcpListener::bind("127.0.0.1:0").expect("probe bind");
-    let port = listener.local_addr().expect("local_addr").port();
-    drop(listener);
-    port
-}
-
-/// Poll `GET /health` until 200 or a 10 s deadline.
-async fn wait_for_health(port: u16) {
-    let url = format!("http://127.0.0.1:{port}/health");
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let client = reqwest::Client::new();
-    loop {
-        if let Ok(resp) = client.get(&url).send().await
-            && resp.status().is_success()
-        {
-            return;
-        }
-        if Instant::now() >= deadline {
-            panic!("server didn't come up on port {port} within 10s");
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-}
+use crate::boot_support::boot_preview;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn editor_ui_serves_editor_index_and_keeps_hub_routes() {
@@ -51,12 +26,11 @@ async fn editor_ui_serves_editor_index_and_keeps_hub_routes() {
     .unwrap();
     let data = tempfile::TempDir::with_prefix("q2-preview-editor-data-").unwrap();
 
-    let port = pick_free_port();
     let config = PreviewConfig {
         render: Default::default(),
         upstream: None,
         host: "127.0.0.1".to_string(),
-        port,
+        port: 0,
         project_root: Some(project.path().to_path_buf()),
         single_file: None,
         data_dir: data.path().to_path_buf(),
@@ -71,11 +45,8 @@ async fn editor_ui_serves_editor_index_and_keeps_hub_routes() {
         ui: PreviewUi::Editor,
     };
 
-    let server = tokio::spawn(async move {
-        let _ = quarto_preview::run(config).await;
-    });
-
-    wait_for_health(port).await;
+    let booted = boot_preview(config, Duration::from_secs(10)).await;
+    let (port, server) = (booted.port, booted.handle);
 
     let expected_index = quarto_preview::embedded_editor_index_html()
         .expect("the editor embed always has an index.html (real dist or placeholder)");
@@ -137,12 +108,11 @@ async fn editor_ui_serves_pdfjs_from_the_viewer_bundle() {
     std::fs::write(project.path().join("foo.qmd"), "# Hello\n").unwrap();
     let data = tempfile::TempDir::with_prefix("q2-preview-editor-pdfjs-data-").unwrap();
 
-    let port = pick_free_port();
     let config = PreviewConfig {
         render: Default::default(),
         upstream: None,
         host: "127.0.0.1".to_string(),
-        port,
+        port: 0,
         project_root: Some(project.path().to_path_buf()),
         single_file: None,
         data_dir: data.path().to_path_buf(),
@@ -156,10 +126,8 @@ async fn editor_ui_serves_pdfjs_from_the_viewer_bundle() {
         share: false,
         ui: PreviewUi::Editor,
     };
-    let server = tokio::spawn(async move {
-        let _ = quarto_preview::run(config).await;
-    });
-    wait_for_health(port).await;
+    let booted = boot_preview(config, Duration::from_secs(10)).await;
+    let (port, server) = (booted.port, booted.handle);
 
     let real_dist =
         quarto_preview::embedded_editor_index_html().is_some_and(|html| html.contains("assets/"));

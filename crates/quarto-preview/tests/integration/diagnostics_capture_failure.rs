@@ -14,7 +14,6 @@
 //! which is why we register `FailingTestEngine` here rather than
 //! relying on engine resolution to fail.
 
-use std::net::TcpListener as StdTcpListener;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -58,13 +57,6 @@ impl ExecutionEngine for FailingTestEngine {
     }
 }
 
-fn pick_free_port() -> u16 {
-    let listener = StdTcpListener::bind("127.0.0.1:0").expect("probe bind");
-    let port = listener.local_addr().expect("local_addr").port();
-    drop(listener);
-    port
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn capture_failure_lands_in_sink() {
     let project = tempfile::TempDir::with_prefix("q2-preview-diag-cap-").unwrap();
@@ -82,7 +74,7 @@ async fn capture_failure_lands_in_sink() {
         render: Default::default(),
         upstream: None,
         host: "127.0.0.1".to_string(),
-        port: pick_free_port(),
+        port: 0,
         project_root: Some(project.path().to_path_buf()),
         single_file: None,
         data_dir: data.path().to_path_buf(),
