@@ -785,3 +785,40 @@ New modules: `posit_connect/source.rs` (the file walk, the guards and the
   - Clippy `-D warnings`: clean.
 - **Still to do:** an end-to-end run on a real Connect with
   `Quarto.Quarto2Enabled` and a q2 2.0.49 install.
+
+### 2026-12-01 — End-to-end on a real Posit Connect (dev build): all passed
+
+**Setup:**
+- **Connect:** `~/repos/github/posit-dev/connect` at `cscheid/quarto2-content`
+  (`b7a36615501a`). Rebuilt with `just build`, and started with
+  `CONTAINER_DOCKER_ARGS="-v ~/.cache/q2-connect-e2e/2.0.49:/opt/quarto/2.0.49:ro" just start`.
+  The dev config has `Quarto.Quarto2Enabled = true` and scans `/opt/quarto`.
+- **q2 on the server:** the `q2-2.0.49-linux_arm64.tar.gz` release asset
+  (sha256 checked), laid out as `2.0.49/bin/q2`. The dev image is Ubuntu
+  22.04 aarch64, and the binary is static, so it runs there unchanged.
+  Connect logged `Detected Quarto version 2.0.49 at /opt/quarto/2.0.49/bin/q2`
+  next to 1.8.26.
+- **Publisher:** this branch's macOS debug `q2` on the host, with
+  `CONNECT_SERVER=http://localhost:3939` and `CONNECT_API_KEY=md5("admin")`
+  (the dev config's `InsecureDefaultUserAPIKey`).
+
+| Run | What | Result |
+|---|---|---|
+| 1 | Website, `--mode rendered` | `app_mode: static`, `content_category: site`. `/`, `about.html` and `site_libs/**` served. **The manifest without `platform` is accepted.** |
+| 2 | Website, `--mode source` | Connect chose `/opt/quarto/2.0.49/bin/q2`. connect-quarto (`-quarto-family 2`) ran `q2 render --output-dir _output`: "Rendered 2 of 2 files". Content `app_mode: quarto-static`, `quarto_version: 2.0.49`. Served pages carry `generator: quarto-rust-2.0.49`, and `site_libs/` is present. |
+| 3 | Single document, rendered | `primary_html: report.html`. `/` redirects (307) to `report.html`. Title "A q2 report" from front matter. Recorded as `source: report.qmd`. |
+| 4 | Re-publish of the source site after an edit | `GET content/{guid}` and no create. The new bundle was rendered on the server and served "About page, v2". Still a single `_publish.yml` record. |
+| 5 | Server-side re-render (`POST /v1/content/{guid}/render`, no new bundle) | Task code 0, again with q2 2.0.49. Three successful `build_report` jobs in total. |
+
+**Finding:** Connect sets `QUARTO_PROFILE=connect` for every Quarto render
+(the gate is versions >= 1.2.0, which q2 2.x now passes). q2 therefore
+warns **Q-5-19** ("profile `connect` matches nothing") in every deploy log
+of a project without that profile. Quarto 1 ignores such profiles
+silently. Filed as **bd-slbs16ce**. Rendering is unaffected.
+
+**Leftovers on the machine:**
+- `~/.cache/q2-connect-e2e/`: the q2 Linux binary and the test projects.
+- Content items in the dev data dir: `q2-site-rendered-*`, `q2-site-source-*`
+  and "A q2 report".
+- The container `connect-worktree-cscheid-quarto2-content` (stop it with
+  `just stop` in the Connect checkout).
