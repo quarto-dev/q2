@@ -1007,7 +1007,10 @@ pub fn render_once(
         // re-interpreted against the project dir by the resolvers and by
         // the typst/pandoc children (which run in other directories).
         output_path: args.output.as_ref().map(|p| cwd.join(p)),
-        output_dir: args.output_dir.as_ref().map(|p| cwd.join(p)),
+        // `--output-dir` is not a render option: it replaces the project's
+        // output directory at discovery (`output_dir` below), so every
+        // consumer of `ProjectContext::output_dir` sees it (GH #1438).
+        output_dir: None,
         quiet: args.console_quiet(),
         replay_captures,
         engine_registry_override: None,
@@ -1031,15 +1034,27 @@ pub fn render_once(
         record_sources: Default::default(),
     };
 
+    // Absolutised against the cwd, like `output_path` above.
+    let output_dir = args.output_dir.as_ref().map(|p| cwd.join(p));
+    let output_dir = output_dir.as_deref();
     match target {
-        RenderTarget::SingleDoc(input) => render_single_doc(input, args, &options, present),
+        RenderTarget::SingleDoc(input) => {
+            render_single_doc(input, args, &options, output_dir, present)
+        }
         RenderTarget::FullProject { project_dir } => {
-            render_project(project_dir, None, args, &options, present)
+            render_project(project_dir, None, args, &options, output_dir, present)
         }
         RenderTarget::Subset {
             project_dir,
             targets,
-        } => render_project(project_dir, Some(targets), args, &options, present),
+        } => render_project(
+            project_dir,
+            Some(targets),
+            args,
+            &options,
+            output_dir,
+            present,
+        ),
     }
 }
 
@@ -1075,15 +1090,17 @@ fn render_single_doc(
     input: PathBuf,
     args: &RenderArgs,
     options: &RenderToFileOptions,
+    output_dir: Option<&Path>,
     present: &mut dyn FnMut(&RenderReport),
 ) -> std::result::Result<RenderReport, RenderAbort> {
     // This function creates the render's runtime, so it applies the overlay.
     let runtime_arc: Arc<dyn SystemRuntime> =
         apply_overlay(options, Arc::new(NativeRuntime::new()));
-    let mut project = ProjectContext::discover_with_profile(
+    let mut project = ProjectContext::discover_with_output_dir(
         &input,
         runtime_arc.as_ref(),
         quarto_core::project::project_profile::cli_selection(&args.profile),
+        output_dir,
     )
     .context("Failed to discover project context")
     .map_err(RenderAbort::Other)?;
@@ -1164,11 +1181,9 @@ fn render_single_doc(
     let report = RenderReport {
         target: RenderTarget::SingleDoc(input.clone()),
         project_dir: project.dir.clone(),
-        // `--output-dir` replaces the project `output-dir` (GH #1133).
-        output_dir: options
-            .output_dir
-            .clone()
-            .unwrap_or_else(|| project.output_dir.clone()),
+        // Already `--output-dir` when given: discovery applied it
+        // (GH #1133, GH #1438).
+        output_dir: project.output_dir.clone(),
         format_str,
         project_format_key: resolved.project_format_key,
         project_is_book: resolved.is_book,
@@ -1187,6 +1202,7 @@ fn render_project(
     targets: Option<Vec<PathBuf>>,
     args: &RenderArgs,
     options: &RenderToFileOptions,
+    output_dir: Option<&Path>,
     present: &mut dyn FnMut(&RenderReport),
 ) -> std::result::Result<RenderReport, RenderAbort> {
     // Build a runtime with cache_dir wired up — same as the pre-Phase-8
@@ -1203,10 +1219,11 @@ fn render_project(
             .map_err(|e| RenderAbort::Other(anyhow::anyhow!("{e}")))?;
     }
 
-    let mut project = ProjectContext::discover_with_profile(
+    let mut project = ProjectContext::discover_with_output_dir(
         &project_dir,
         runtime_arc.as_ref(),
         quarto_core::project::project_profile::cli_selection(&args.profile),
+        output_dir,
     )
     .context("Failed to discover project context")
     .map_err(RenderAbort::Other)?;
@@ -1303,10 +1320,11 @@ fn render_project(
         )
         .map_err(RenderAbort::Scripts)?;
 
-        let re_project = ProjectContext::discover_with_profile(
+        let re_project = ProjectContext::discover_with_output_dir(
             &project_dir,
             runtime_arc.as_ref(),
             quarto_core::project::project_profile::cli_selection(&args.profile),
+            output_dir,
         )
         .context("Failed to re-discover project context after pre-render scripts")
         .map_err(RenderAbort::Other)?;
@@ -1387,11 +1405,9 @@ fn render_project(
     let report = RenderReport {
         target,
         project_dir: project.dir.clone(),
-        // `--output-dir` replaces the project `output-dir` (GH #1133).
-        output_dir: options
-            .output_dir
-            .clone()
-            .unwrap_or_else(|| project.output_dir.clone()),
+        // Already `--output-dir` when given: discovery applied it
+        // (GH #1133, GH #1438).
+        output_dir: project.output_dir.clone(),
         format_str,
         project_format_key: resolved.project_format_key,
         project_is_book: resolved.is_book,
@@ -3792,6 +3808,120 @@ mod render_once_tests {
         assert!(!dir.join("_site").exists(), "_site must stay untouched");
     }
 
+    /// A project with `output-dir: _site` whose pages write support files
+    /// that do *not* go through the page's resource resolver: config-declared
+    /// logos (dashboard, revealjs), listing item images, `project.resources`,
+    /// and a page in a subdirectory. Each of them read `project.output_dir`
+    /// directly, so before GH #1438 they ignored `--output-dir`.
+    fn output_dir_flag_project(temp: &TempDir) -> PathBuf {
+        let dir = quarto_system_runtime::canonicalize(temp.path()).unwrap();
+        let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1\" height=\"1\"/>\n";
+        write(
+            &dir.join("_quarto.yml"),
+            "quarto-required: \"^2\"\nproject:\n  output-dir: _site\n  resources:\n    - data.csv\n",
+        );
+        write(&dir.join("logo.svg"), svg);
+        write(&dir.join("img.svg"), svg);
+        write(&dir.join("data.csv"), "a,b\n1,2\n");
+        write(
+            &dir.join("dashboard.qmd"),
+            "---\ntitle: Dash\nformat:\n  dashboard:\n    logo: logo.svg\n    logo-alt: Logo\n---\n\nHello.\n",
+        );
+        write(
+            &dir.join("slides.qmd"),
+            "---\ntitle: Slides\nformat:\n  revealjs:\n    logo: logo.svg\n---\n\n## One\n\nHi.\n",
+        );
+        write(
+            &dir.join("posts/p1.qmd"),
+            "---\ntitle: Post\nimage: ../img.svg\n---\n\nPost.\n",
+        );
+        write(
+            &dir.join("listing.qmd"),
+            "---\ntitle: Listing\nlisting:\n  contents: posts\n---\n",
+        );
+        write(
+            &dir.join("docs/nested.qmd"),
+            "---\ntitle: Nested\n---\n\n![](../img.svg)\n",
+        );
+        dir
+    }
+
+    fn render_with_output_dir(input: &Path, out: &Path) -> RenderReport {
+        let args = RenderArgs {
+            output_dir: Some(out.to_string_lossy().into_owned()),
+            ..args_for(input)
+        };
+        let report = render_once(&args, &mut quiet_presenter()).expect("render ok");
+        assert!(
+            !report.exit_nonzero,
+            "render failed: {}",
+            report.diagnostics_text(StreamStyle::PLAIN)
+        );
+        report
+    }
+
+    /// GH #1438: the issue's repro — a dashboard `logo` follows
+    /// `--output-dir` instead of targeting the project `output-dir`.
+    #[test]
+    fn output_dir_flag_carries_dashboard_logo() {
+        let temp = TempDir::new().unwrap();
+        let dir = output_dir_flag_project(&temp);
+        let out = dir.join("out");
+        let report = render_with_output_dir(&dir.join("dashboard.qmd"), &out);
+
+        assert_eq!(report.output_dir, out);
+        assert!(out.join("dashboard.html").exists());
+        assert!(out.join("logo.svg").exists());
+        assert!(!dir.join("_site").exists(), "_site must stay untouched");
+    }
+
+    /// GH #1438: a page in a subdirectory keeps that subdirectory under
+    /// `--output-dir`, as it does under the project `output-dir`.
+    #[test]
+    fn output_dir_flag_keeps_page_subdirectory() {
+        let temp = TempDir::new().unwrap();
+        let dir = output_dir_flag_project(&temp);
+        let out = dir.join("out");
+        let doc = dir.join("docs/nested.qmd");
+        let report = render_with_output_dir(&doc, &out);
+
+        assert_eq!(
+            report.outputs(),
+            vec![(doc.clone(), out.join("docs").join("nested.html"))]
+        );
+        assert!(out.join("img.svg").exists());
+        assert!(!dir.join("_site").exists(), "_site must stay untouched");
+    }
+
+    /// GH #1438: a full project render with `--output-dir` writes the
+    /// same tree it would write under the project `output-dir`, every
+    /// support file included, and never touches `_site`.
+    #[test]
+    fn output_dir_flag_project_render_mirrors_project_output_dir() {
+        let temp = TempDir::new().unwrap();
+        let dir = output_dir_flag_project(&temp);
+        let out = dir.join("out");
+        let report = render_with_output_dir(&dir, &out);
+
+        assert_eq!(report.output_dir, out);
+        let mut pairs = report.outputs();
+        pairs.sort();
+        assert_eq!(
+            pairs,
+            vec![
+                (dir.join("dashboard.qmd"), out.join("dashboard.html")),
+                (dir.join("docs/nested.qmd"), out.join("docs/nested.html")),
+                (dir.join("listing.qmd"), out.join("listing.html")),
+                (dir.join("posts/p1.qmd"), out.join("posts/p1.html")),
+                (dir.join("slides.qmd"), out.join("slides.html")),
+            ]
+        );
+        for support in ["logo.svg", "img.svg", "data.csv"] {
+            assert!(out.join(support).exists(), "missing out/{support}");
+        }
+        assert!(!dir.join("_site").exists(), "_site must stay untouched");
+    }
+
     #[test]
     fn single_document_outside_a_project_renders_beside_the_source() {
         let temp = TempDir::new().unwrap();
@@ -3804,6 +3934,29 @@ mod render_once_tests {
         assert_eq!(report.output_dir, dir);
         assert_eq!(report.outputs(), vec![(doc.clone(), dir.join("doc.html"))]);
         assert!(!report.exit_nonzero);
+    }
+
+    /// `--output-dir` outside any project: the page and its support
+    /// files land directly in the flag's directory (GH #1438 moved the
+    /// flag from the render options to discovery; this is unchanged).
+    #[test]
+    fn single_document_outside_a_project_honours_output_dir_flag() {
+        let temp = TempDir::new().unwrap();
+        let dir = quarto_system_runtime::canonicalize(temp.path()).unwrap();
+        let doc = dir.join("sub/doc.qmd");
+        write(&doc, "---\ntitle: Doc\n---\n\n![](img.svg)\n");
+        write(
+            &dir.join("sub/img.svg"),
+            "<svg xmlns=\"http://www.w3.org/2000/svg\"/>\n",
+        );
+        let out = dir.join("out");
+        let report = render_with_output_dir(&doc, &out);
+
+        assert!(matches!(report.target, RenderTarget::SingleDoc(_)));
+        assert_eq!(report.output_dir, out);
+        assert_eq!(report.outputs(), vec![(doc.clone(), out.join("doc.html"))]);
+        assert!(out.join("img.svg").exists());
+        assert!(out.join("doc_files").is_dir());
     }
 
     /// The whole point: a page that fails must come back as data, not

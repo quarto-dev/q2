@@ -100,7 +100,15 @@ pub enum TypstTarget {
 pub struct RenderToFileOptions {
     /// Explicit output path. If None, derived from input path.
     pub output_path: Option<PathBuf>,
-    /// Explicit output directory. If None, same directory as input.
+    /// Directory *this page* is written to. If None, the project's output
+    /// directory mirroring the input's subdirectory (see
+    /// `apply_project_output_dir_to_options`), or beside the input.
+    ///
+    /// This is a per-page directory, never a site root: it is not
+    /// consulted for support files, logos, listings or project resources,
+    /// which all resolve against `ProjectContext::output_dir`. To move a
+    /// whole render (`q2 render --output-dir`), discover the project with
+    /// `ProjectContext::discover_with_output_dir` instead (GH #1438).
     pub output_dir: Option<PathBuf>,
     /// Suppress informational messages (logging).
     pub quiet: bool,
@@ -488,11 +496,12 @@ pub fn render_document_to_file(
         &output_stem,
     )
     .unwrap_or_else(|| {
-        // An explicit `--output-dir` replaces the project's `output-dir`
-        // (see `apply_project_output_dir_to_options`), so it is also the
-        // site root the `OutputSink` accepts writes under (GH #1133).
+        // `project.output_dir` already reflects `q2 render --output-dir`
+        // (applied at discovery, `ProjectContext::discover_with_output_dir`),
+        // so it is the one site root the `OutputSink` accepts writes under
+        // (GH #1133, GH #1438).
         ResourceResolverContext::website(
-            options.output_dir.as_ref().unwrap_or(&project.output_dir),
+            &project.output_dir,
             &output_path,
             project_type.lib_dir(),
             &output_stem,

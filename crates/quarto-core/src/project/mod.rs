@@ -2064,6 +2064,27 @@ impl ProjectContext {
         runtime: &dyn SystemRuntime,
         cli_selection: Option<&[String]>,
     ) -> Result<Self> {
+        Self::discover_with_output_dir(path, runtime, cli_selection, None)
+    }
+
+    /// [`Self::discover_with_profile`] with an explicit output directory
+    /// (`q2 render --output-dir`) that **replaces** the project's
+    /// `project.output-dir` (or the single-file default) for everything
+    /// discovery builds — the input walk's exclusion root, the engine
+    /// context, and [`Self::output_dir`] itself. Quarto 1 does the same,
+    /// writing the flag into `project.output-dir` when it loads the
+    /// project context.
+    ///
+    /// Resolving the flag here, once, is what keeps it from becoming a
+    /// second output root: every consumer reads `output_dir` and agrees
+    /// (GH #1133, GH #1438). `output_dir_override` should be absolute;
+    /// it is normalized lexically (it need not exist yet).
+    pub fn discover_with_output_dir(
+        path: impl AsRef<Path>,
+        runtime: &dyn SystemRuntime,
+        cli_selection: Option<&[String]>,
+        output_dir_override: Option<&Path>,
+    ) -> Result<Self> {
         let path = path.as_ref();
 
         // Canonicalize the path
@@ -2096,7 +2117,8 @@ impl ProjectContext {
         };
 
         // Search for _quarto.yml
-        let (project_dir, config) = Self::find_project_config(&search_dir, runtime, cli_selection)?;
+        let (project_dir, mut config) =
+            Self::find_project_config(&search_dir, runtime, cli_selection)?;
 
         // Determine if this is a single-file project
         let is_single_file = config.is_none() && input_file.is_some();
@@ -2104,14 +2126,25 @@ impl ProjectContext {
         // Use project dir if found, otherwise use search dir
         let dir = project_dir.unwrap_or(search_dir);
 
-        // Determine output directory
-        let output_dir = config
-            .as_ref()
-            .and_then(|c| c.output_dir.as_ref())
-            .map_or_else(
-                || default_output_dir(&dir, config.as_ref()),
-                |o| dir.join(o),
-            );
+        // Determine output directory. An explicit override (`--output-dir`)
+        // wins over the config and the default.
+        let output_dir = match output_dir_override {
+            Some(o) => quarto_util::normalize_lexically(&dir.join(o)),
+            None => config
+                .as_ref()
+                .and_then(|c| c.output_dir.as_ref())
+                .map_or_else(
+                    || default_output_dir(&dir, config.as_ref()),
+                    |o| dir.join(o),
+                ),
+        };
+        // Keep the config's view in step (Q1 writes the flag into
+        // `project.output-dir`): it reaches engines as `output-dir`.
+        if output_dir_override.is_some()
+            && let Some(c) = config.as_mut()
+        {
+            c.output_dir = Some(output_dir.clone());
+        }
 
         // Capture single-file input path for extension discovery before it's consumed below.
         let single_file_input = input_file.clone();
@@ -3519,6 +3552,74 @@ mod tests {
             // Config should be default with no metadata
             assert_eq!(ctx.config.project_kind, ProjectKind::Default);
             assert!(ctx.config.metadata.is_none());
+        }
+    }
+
+    // === `--output-dir` override at discovery (GH #1438) ===
+
+    mod output_dir_override_tests {
+        use super::*;
+        use quarto_system_runtime::NativeRuntime;
+        use std::fs;
+        use tempfile::TempDir;
+
+        fn project_with_stale_output() -> (TempDir, PathBuf) {
+            let temp = TempDir::new().unwrap();
+            let root = NativeRuntime::new().canonicalize(temp.path()).unwrap();
+            fs::write(root.join("_quarto.yml"), "project:\n  output-dir: _site\n").unwrap();
+            fs::write(root.join("index.qmd"), "---\ntitle: x\n---\n\nhi\n").unwrap();
+            // A `.qmd` left in the override directory must not become an input.
+            fs::create_dir_all(root.join("out")).unwrap();
+            fs::write(root.join("out/stale.qmd"), "stale\n").unwrap();
+            (temp, root)
+        }
+
+        #[test]
+        fn override_replaces_project_output_dir_everywhere() {
+            let (_temp, root) = project_with_stale_output();
+            let runtime = NativeRuntime::new();
+            let ctx = ProjectContext::discover_with_output_dir(
+                &root,
+                &runtime,
+                None,
+                Some(&root.join("out/./")),
+            )
+            .unwrap();
+
+            assert_eq!(ctx.output_dir, root.join("out"));
+            assert_eq!(ctx.config.output_dir, Some(root.join("out")));
+            let inputs: Vec<_> = ctx.files.iter().map(|f| f.input.clone()).collect();
+            assert_eq!(inputs, vec![root.join("index.qmd")]);
+        }
+
+        #[test]
+        fn no_override_keeps_configured_output_dir() {
+            let (_temp, root) = project_with_stale_output();
+            let ctx = ProjectContext::discover(&root, &NativeRuntime::new()).unwrap();
+
+            assert_eq!(ctx.output_dir, root.join("_site"));
+            assert!(
+                ctx.files
+                    .iter()
+                    .any(|f| f.input == root.join("out/stale.qmd"))
+            );
+        }
+
+        #[test]
+        fn override_applies_to_a_single_file_outside_any_project() {
+            let temp = TempDir::new().unwrap();
+            let root = NativeRuntime::new().canonicalize(temp.path()).unwrap();
+            fs::write(root.join("doc.qmd"), "---\ntitle: x\n---\n\nhi\n").unwrap();
+            let ctx = ProjectContext::discover_with_output_dir(
+                root.join("doc.qmd"),
+                &NativeRuntime::new(),
+                None,
+                Some(&root.join("out")),
+            )
+            .unwrap();
+
+            assert!(ctx.is_single_file);
+            assert_eq!(ctx.output_dir, root.join("out"));
         }
     }
 
