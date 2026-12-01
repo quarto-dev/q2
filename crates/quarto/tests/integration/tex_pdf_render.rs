@@ -15,7 +15,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use quarto_test::{TexGate, Tool, tex_gate};
+use quarto_test::Tool;
 use tempfile::TempDir;
 
 const Q2_BIN: &str = env!("CARGO_BIN_EXE_q2");
@@ -83,10 +83,7 @@ fn pdf_text(path: &Path) -> String {
 
 /// The gate for the tests that build a PDF: `None` when TeX is missing and the test skips.
 fn engine() -> Option<Option<PathBuf>> {
-    match tex_gate(&[Tool::TexEngine]) {
-        TexGate::Run { engine_dir, .. } => Some(engine_dir),
-        TexGate::Skip { .. } => None,
-    }
+    quarto_test::tex_gate_or_skip(&[Tool::TexEngine])
 }
 
 /// The success path: the PDF is built beside the source, renamed to the requested path, and
@@ -151,7 +148,8 @@ fn a_subfolder_document_finds_its_relative_input_and_image() {
 /// `pandoc.ts:380`). Needs `rsvg-convert`.
 #[test]
 fn a_subfolder_svg_is_converted_relative_to_the_source() {
-    let TexGate::Run { engine_dir, .. } = tex_gate(&[Tool::TexEngine, Tool::RsvgConvert]) else {
+    let Some(engine_dir) = quarto_test::tex_gate_or_skip(&[Tool::TexEngine, Tool::RsvgConvert])
+    else {
         return;
     };
     let tmp = TempDir::new().unwrap();
@@ -322,7 +320,7 @@ fn the_pandoc_route_without_tex_gives_q2s_own_error_first() {
         })
         .find(|p| p.is_file())
     else {
-        eprintln!("skipped: pandoc is not on PATH");
+        quarto_test::skip_tex("pandoc", "pandoc is not on PATH");
         return;
     };
     let tmp = TempDir::new().unwrap();

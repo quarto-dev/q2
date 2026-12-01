@@ -94,7 +94,13 @@ runs:
         bindir=$(ls -d "$root"/bin/*/ | head -1)
         export PATH="$bindir:$PATH"
         tlmgr option repository "$TINYTEX_REPOSITORY"
-        grep -v '^[[:space:]]*#' .github/tinytex-packages.txt | grep -v '^[[:space:]]*$' | xargs tlmgr install
+        # `tlmgr install` exits 0 on a corrupt download (nothing installed) and can fail
+        # on a network blip, so its status does not say whether the tree is complete.
+        # verify-packages.sh checks every name, retries the missing ones once, and fails
+        # if any is still missing; the cache is saved only after this step passes.
+        grep -v '^[[:space:]]*#' .github/tinytex-packages.txt | grep -v '^[[:space:]]*$' | xargs tlmgr install \
+          || echo "::warning::tlmgr install exited non-zero; verifying the packages"
+        bash "$GITHUB_ACTION_PATH/verify-packages.sh" .github/tinytex-packages.txt
         tlmgr path add || true
         du -sh "$root"
 

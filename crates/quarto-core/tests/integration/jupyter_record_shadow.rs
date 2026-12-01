@@ -52,7 +52,10 @@ fn python_kernel_available() -> bool {
 macro_rules! require_kernel {
     ($name:literal) => {
         if !python_kernel_available() {
-            eprintln!("SKIP: no jupyter runtime or Python kernelspec — {}", $name);
+            quarto_test::skip_allowed(
+                "jupyter",
+                &format!("SKIP: no jupyter runtime or Python kernelspec — {}", $name),
+            );
             return;
         }
     };

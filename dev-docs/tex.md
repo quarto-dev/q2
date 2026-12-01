@@ -7,7 +7,7 @@ how CI installs it, and how to run those tests locally. Plan:
 ## Setup
 
 - TinyTeX version: `v2026.11`
-- Package repository: the default `mirror.ctan.org` tlnet mirror (see
+- Package repository: `https://mirror.math.princeton.edu/pub/CTAN/systems/texlive/tlnet` (see
   [Package repository pin](#package-repository-pin)).
 - `tectonic`: `0.17.0` (release archive; `TECTONIC_VERSION` in the workflow).
 - `rsvg-convert`: `librsvg2-bin` on Debian and Ubuntu, `librsvg` from Homebrew
@@ -129,7 +129,13 @@ with the same sentinel and nonce, for that crate's own tests.
 TeX Live freezes once a year. A pinned TinyTeX installs from the current mirror
 until the next TeX Live release; afterwards the current mirror no longer serves
 it. A year's frozen archive (`tlnet-final`) exists only after the next release.
-For TinyTeX `v2026.11` the pin is the release plus the default mirror. To switch
+For TinyTeX `v2026.11` the pin is the release plus one mirror host, Princeton
+Math, with RIT (`https://mirrors.rit.edu/CTAN/systems/texlive/tlnet`) as the
+fallback. The pin is a single host and never the `mirror.ctan.org` redirector,
+which can send each run to a different mirror; one of them served a corrupt
+`ocgx2` download that exited 0. `cargo xtask lint` rejects a redirector and
+requires the workflow, the preview e2e workflow, and the line in
+[Setup](#setup) to agree. To switch
 to the frozen archive once it exists, change `TINYTEX_REPOSITORY` in the
 workflow to
 `https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2026/tlnet-final`

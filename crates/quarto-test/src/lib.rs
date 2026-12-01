@@ -58,6 +58,7 @@
 mod assertions;
 pub mod fixture_manifest;
 mod runner;
+pub mod skip_ledger;
 mod spec;
 pub mod tex_gate;
 pub mod tex_sandbox;
@@ -67,5 +68,6 @@ pub use runner::{
     ExpectedFailureDetail, ProjectRenderCache, SkippedFormat, TestResult, TestSummary,
     run_test_file, run_test_file_with_project_cache, run_test_files,
 };
+pub use skip_ledger::{skip_allowed, skip_tex, tex_gate_or_skip};
 pub use spec::{RunConfig, TestSpec};
 pub use tex_gate::{TexGate, Tool, tex_gate, tex_gate_status};

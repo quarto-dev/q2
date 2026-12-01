@@ -38,13 +38,19 @@ env:
   # constant in crates/xtask/src/dev_setup.rs and the setup section of
   # dev-docs/tex.md. Bump procedure: dev-docs/tex.md.
   TINYTEX_VERSION: "v2026.11"
-  # The TeX Live package repository tlmgr uses. TeX Live freezes yearly: a
-  # 2026 TinyTeX installs from the default mirror until the 2027 release, after
+  # The TeX Live package repository tlmgr uses: one pinned mirror host, never
+  # the mirror.ctan.org redirector (it sent a run to a mirror that served a
+  # corrupt `ocgx2` and exited 0; `cargo xtask lint` rejects a redirector).
+  # Princeton Math was chosen on 2026-12-01 over RIT (the fallback,
+  # https://mirrors.rit.edu/CTAN/systems/texlive/tlnet) and ibiblio: its
+  # texlive.tlpdb.sha512 matched the majority hash, and an `ocgx2` download was
+  # byte-identical to the others. TeX Live freezes yearly: a
+  # 2026 TinyTeX installs from this mirror until the 2027 release, after
   # which switch to the frozen archive,
   # https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2026/tlnet-final
   # (confirm the URL when switching; the archive exists only after the next
   # release).
-  TINYTEX_REPOSITORY: "https://mirror.ctan.org/systems/texlive/tlnet"
+  TINYTEX_REPOSITORY: "https://mirror.math.princeton.edu/pub/CTAN/systems/texlive/tlnet"
   TECTONIC_VERSION: "0.17.0"
   CARGO_INCREMENTAL: "0"
   CARGO_TERM_COLOR: always
@@ -445,6 +451,18 @@ jobs:
           # A gate refusal fails the package-mutating tests instead of skipping
           # them: the copy step above must have produced a tree the gate accepts.
           QUARTO_REQUIRE_SANDBOX: "1"
+          # Every self-skipping test appends a `gate=<id>` line here; the next step
+          # fails on a gate the allowlist does not permit. An absolute path: nextest
+          # runs each test with its crate directory as the working directory. Set
+          # only on this step, so no other step writes to it.
+          QUARTO_SKIP_LEDGER: ${{ runner.temp }}/skip-ledger.txt
+
+      # `if: always()` so a skip is judged even when a test failed. A run that
+      # skipped nothing wrote no ledger, which the check reads as empty.
+      - name: Check the skip ledger
+        if: always()
+        shell: bash
+        run: cargo xtask check-skip-ledger "${{ runner.temp }}/skip-ledger.txt"
 
       # The engine test gates return normally when a runtime is missing, so
       # their pass/skip totals cannot prove provisioning. Exercise both engines

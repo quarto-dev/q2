@@ -2,7 +2,7 @@
 # and `gates` (subset of quarto_test::fixture_manifest::KNOWN_GATES).
 [[fixture]]
 path = "knitr-pdf.qmd"
-gates = ["compile", "r-knitr"]
+gates = ["compile", "network", "r-knitr"]
 plan = "9.6"
 [[fixture]]
 path = "jupyter-pdf.qmd"

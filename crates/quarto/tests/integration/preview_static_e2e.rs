@@ -18,7 +18,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use quarto_test::{TexGate, Tool, tex_gate};
+use quarto_test::Tool;
 use tempfile::TempDir;
 
 const Q2_BIN: &str = env!("CARGO_BIN_EXE_q2");
@@ -643,7 +643,7 @@ fn single_file_outside_a_project_redirects_root_to_the_document() {
 /// (skips with a visible reason, or fails under `QUARTO_REQUIRE_TEX=1`).
 #[test]
 fn a_tex_pdf_document_renders_once_and_does_not_loop_on_its_build_files() {
-    let TexGate::Run { engine_dir, .. } = tex_gate(&[Tool::TexEngine]) else {
+    let Some(engine_dir) = quarto_test::tex_gate_or_skip(&[Tool::TexEngine]) else {
         return;
     };
     let temp = TempDir::new().unwrap();
@@ -768,7 +768,7 @@ fn viewing_a_page_without_code_triggers_no_render() {
 #[test]
 fn lazy_execution_boots_inert_and_executes_on_first_view() {
     if !jupyter_available() {
-        eprintln!("skipping: jupyter engine not available");
+        quarto_test::skip_allowed("jupyter", "skipping: jupyter engine not available");
         return;
     }
     let temp = TempDir::new().unwrap();
@@ -821,7 +821,7 @@ fn lazy_execution_boots_inert_and_executes_on_first_view() {
 #[test]
 fn preview_engine_off_never_executes() {
     if !jupyter_available() {
-        eprintln!("skipping: jupyter engine not available");
+        quarto_test::skip_allowed("jupyter", "skipping: jupyter engine not available");
         return;
     }
     let temp = TempDir::new().unwrap();

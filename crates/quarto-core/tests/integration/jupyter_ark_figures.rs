@@ -42,8 +42,9 @@ fn r_plot_on_ark_writes_a_figure_and_an_img() {
         .get("jupyter")
         .is_some_and(|e| e.is_available());
     if !ark || !jupyter || !rscript_on_path() {
-        eprintln!(
-            "SKIP: no `ark` kernelspec, no Jupyter runtime or no Rscript — r_plot_on_ark_writes_a_figure_and_an_img"
+        quarto_test::skip_allowed(
+            "jupyter",
+            "SKIP: no `ark` kernelspec, no Jupyter runtime or no Rscript — r_plot_on_ark_writes_a_figure_and_an_img",
         );
         return;
     }
