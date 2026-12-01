@@ -6250,7 +6250,7 @@ dependencies = [
 [[package]]
 name = "tinytex"
 version = "0.0.0"
-source = "git+https://github.com/posit-dev/tinytex-rs?tag=v0.1.0#bd1332bb25ef01af68f69df2db42e044a3b3f094"
+source = "git+https://github.com/posit-dev/tinytex-rs?tag=v0.2.0#673b993acd74bf7afb56f25b3ed290cf0ecd0575"
 dependencies = [
  "regex",
  "serde",
