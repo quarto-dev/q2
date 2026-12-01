@@ -73,24 +73,42 @@ fn markdown_website_gets_a_quarto2_source_manifest() {
 }
 
 #[test]
-fn executable_code_is_detected_and_refused_for_now() {
-    for (doc, engine) in [
-        ("```{python}\n1 + 1\n```\n", "jupyter"),
-        ("```{r}\n1 + 1\n```\n", "knitr"),
-    ] {
-        let t = tempfile::TempDir::new().unwrap();
-        let d = t.path();
-        write(
-            d,
-            "_quarto.yml",
-            "project:\n  type: default\nquarto-required: \"^2\"\n",
-        );
-        write(d, "doc.qmd", doc);
-        let (ok, _stdout, stderr) = write_manifest(d);
-        assert!(!ok, "{engine}: should be refused");
-        assert!(stderr.contains(engine), "{engine}: {stderr}");
-        assert!(!d.join("manifest.json").exists());
-    }
+fn r_code_is_detected_and_refused_for_now() {
+    let t = tempfile::TempDir::new().unwrap();
+    let d = t.path();
+    write(
+        d,
+        "_quarto.yml",
+        "project:\n  type: default\nquarto-required: \"^2\"\n",
+    );
+    write(d, "doc.qmd", "```{r}\n1 + 1\n```\n");
+    let (ok, _stdout, stderr) = write_manifest(d);
+    assert!(!ok, "knitr should be refused");
+    assert!(stderr.contains("knitr"), "{stderr}");
+    assert!(!d.join("manifest.json").exists());
+}
+
+/// Python code is detected as Jupyter content, which needs a
+/// requirements.txt. (Whether a manifest is then written depends on a
+/// local Jupyter kernel, which CI need not have; the unit tests in
+/// quarto-publish cover that half.)
+#[test]
+fn python_code_needs_a_requirements_file() {
+    let t = tempfile::TempDir::new().unwrap();
+    let d = t.path();
+    write(
+        d,
+        "_quarto.yml",
+        "project:\n  type: default\nquarto-required: \"^2\"\n",
+    );
+    write(d, "doc.qmd", "```{python}\n1 + 1\n```\n");
+    let (ok, _stdout, stderr) = write_manifest(d);
+    assert!(!ok);
+    assert!(
+        stderr.contains("uses Jupyter") && stderr.contains("requirements.txt"),
+        "{stderr}"
+    );
+    assert!(!d.join("manifest.json").exists());
 }
 
 #[test]

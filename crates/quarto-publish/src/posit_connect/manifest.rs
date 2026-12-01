@@ -34,6 +34,8 @@ pub struct Manifest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quarto: Option<QuartoSection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub python: Option<PythonSection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub environment: Option<Environment>,
     /// Always serialized (as `null` when absent), like Q1/rsconnect.
     pub packages: Option<serde_json::Value>,
@@ -58,10 +60,30 @@ pub struct QuartoSection {
     pub engines: Vec<String>,
 }
 
-/// `environment`: runtime requirements (only `quarto` so far).
+/// `python`: the interpreter Connect provisions and how it installs
+/// packages (rsconnect's shape). Its presence is what makes Connect
+/// build a Python environment for Quarto content (`HasPython()`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PythonSection {
+    pub version: String,
+    pub package_manager: PackageManager,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PackageManager {
+    /// Always `pip` (Connect's manifest contract).
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    pub package_file: String,
+}
+
+/// `environment`: runtime requirements.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Environment {
     pub quarto: RuntimeRequirement,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub python: Option<RuntimeRequirement>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -98,6 +120,7 @@ pub fn static_manifest(
             has_parameters: false,
         },
         quarto: None,
+        python: None,
         environment: None,
         packages: None,
         files,
@@ -125,10 +148,23 @@ pub fn source_manifest(
             version: plan.quarto_version.clone(),
             engines: plan.engines.clone(),
         }),
+        python: plan.python.as_ref().map(|py| PythonSection {
+            version: py.version.clone(),
+            package_manager: PackageManager {
+                name: "pip".to_string(),
+                version: py.pip_version.clone(),
+                package_file: py.package_file.clone(),
+            },
+        }),
         environment: Some(Environment {
             quarto: RuntimeRequirement {
                 requires: plan.requires.clone(),
             },
+            python: plan
+                .python
+                .as_ref()
+                .and_then(|py| py.requires.clone())
+                .map(|requires| RuntimeRequirement { requires }),
         }),
         packages: None,
         files,
@@ -180,6 +216,7 @@ mod tests {
             quarto_version: "2.0.49".into(),
             engines: vec!["markdown".into()],
             requires: ">=2,<3".into(),
+            python: None,
         };
         let mut files = BTreeMap::new();
         files.insert(
@@ -208,6 +245,38 @@ mod tests {
                 "users": null
             })
         );
+    }
+
+    #[test]
+    fn source_manifest_for_jupyter_has_python_sections() {
+        let plan = crate::posit_connect::source::SourcePlan {
+            files: vec![],
+            bytes: 0,
+            primary: "index.qmd".into(),
+            content_category: None,
+            quarto_version: "2.0.49".into(),
+            engines: vec!["jupyter".into()],
+            requires: ">=2,<3".into(),
+            python: Some(crate::posit_connect::source::SourcePython {
+                version: "3.12.4".into(),
+                pip_version: Some("24.0".into()),
+                package_file: "requirements.txt".into(),
+                requires: Some("~=3.12.0".into()),
+            }),
+        };
+        let v = serde_json::to_value(source_manifest(&plan, BTreeMap::new())).unwrap();
+        assert_eq!(
+            v["python"],
+            serde_json::json!({
+                "version": "3.12.4",
+                "package_manager": {"name": "pip", "version": "24.0", "package_file": "requirements.txt"}
+            })
+        );
+        assert_eq!(
+            v["environment"],
+            serde_json::json!({"quarto": {"requires": ">=2,<3"}, "python": {"requires": "~=3.12.0"}})
+        );
+        assert_eq!(v["quarto"]["engines"], serde_json::json!(["jupyter"]));
     }
 
     #[test]

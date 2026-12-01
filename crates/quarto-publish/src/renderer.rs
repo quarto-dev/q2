@@ -52,6 +52,20 @@ pub struct SourceInventory {
     pub quarto_version: String,
     /// Inputs a render would render, in project order.
     pub inputs: Vec<SourceInput>,
+    /// The Python behind the Jupyter kernel a local render would use,
+    /// when some input uses the `jupyter` engine and one was found.
+    #[serde(default)]
+    pub python: Option<PythonEnvironment>,
+}
+
+/// The local Python a source bundle's Jupyter content was written
+/// against (Connect provisions a matching version).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PythonEnvironment {
+    /// `X.Y.Z`.
+    pub version: String,
+    /// pip's version, when pip is installed for that Python.
+    pub pip_version: Option<String>,
 }
 
 /// One render input of a [`SourceInventory`].
@@ -63,6 +77,9 @@ pub struct SourceInput {
     /// document with no executable code, `None` when that cannot be
     /// decided without loading an engine.
     pub engines: Option<Vec<String>>,
+    /// Executable language → owning engine (`python` → `jupyter`).
+    #[serde(default)]
+    pub languages: Vec<(String, String)>,
     /// True when profiling it failed (a render would fail too).
     pub failed: bool,
 }

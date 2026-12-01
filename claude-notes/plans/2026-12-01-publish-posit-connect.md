@@ -822,3 +822,74 @@ silently. Filed as **bd-slbs16ce**. Rendering is unaffected.
   and "A q2 report".
 - The container `connect-worktree-cscheid-quarto2-content` (stop it with
   `just stop` in the Connect checkout).
+
+### 2026-12-01 — P3 (bd-09ua2ew2) done: source mode + Jupyter (Python)
+
+**What Connect does on its side** (read from the source, then observed):
+- For `quarto-static` content with `quarto.engines ∋ jupyter`, Connect's
+  Python builder (`python/build_environment.py:248-260`):
+  - installs the bundle's `requirements.txt` into a venv **and adds
+    `jupyter` itself**;
+  - writes the venv's kernelspec (`jupyter_environment.py`).
+- connect-quarto then puts `<venv>/bin` first on `PATH` and sets
+  `JUPYTER_PATH` and `QUARTO_PYTHON`.
+- A manifest `python` section with a `version` is what turns all this
+  on (`HasPython()`).
+
+**Publisher side:**
+- **New module** `posit_connect/python.rs`.
+- **Source plan.** `SourcePlan.python` holds the version, the pip
+  version, `package_file` and `requires`. `manifest::PythonSection` and
+  `Environment.python` carry them into the manifest.
+- **Inventory.** `SourceInput.languages` and
+  `SourceInventory.python: Option<PythonEnvironment>`.
+- **quarto-core.** `DryRunFile.engine_languages`, the language→engine
+  ownership from Pass 1.
+- **The local Python**, in the CLI renderer's `local_jupyter_python()`:
+  - the interpreter (`argv[0]`) of the Python kernelspec q2 would pick:
+    one under `$VIRTUAL_ENV`, else the first;
+  - its `platform.python_version()` and `pip --version`.
+  - Kernelspec discovery gets a dedicated current-thread tokio runtime,
+    because runtimelib shells out to `jupyter --paths` via
+    `tokio::process` and the publish command runs under `pollster`.
+  - A doc-level explicit `jupyter: <kernel>` is not consulted. The only
+    use is choosing which Python version Connect provisions.
+- **`environment.python.requires`** follows rsconnect:
+  - `.python-version` is adapted (`3.12` → `~=3.12.0`, `3` → `~=3.0`,
+    `3.12.*` → `==3.12.*`, operators kept);
+  - then `pyproject.toml` `requires-python`;
+  - then `setup.cfg` `python_requires`;
+  - unusable values (`pypy@…`, prereleases) are skipped.
+- **Refused, with fixes suggested:**
+  - no `requirements.txt` (q2 does not `pip freeze` for the user);
+  - no local Python kernel;
+  - Jupyter kernels in a language other than Python.
+
+**Verification:**
+- **Unit tests:** `python.rs` (requires detection and its order, output
+  parsing), `source.rs` (plan and guards), and `manifest.rs` (the
+  `python` and `environment` sections).
+- **CLI integration:**
+  - an R project is refused with "knitr";
+  - a Python project without `requirements.txt` gets the Jupyter
+    message.
+  - The kernel-dependent half is not asserted in CI, because CI may not
+    have Jupyter.
+- `cargo nextest run -p quarto -p quarto-publish -p quarto-core`: 10061
+  passed, 38 skipped. Clippy is clean.
+- **Real Connect** (same dev setup as the E2E above), with a throwaway
+  local venv (`~/.cache/q2-connect-e2e/venv`, Python 3.15.2 + jupyter):
+  - **Without `.python-version`:** the deploy fails with Connect's own
+    clear message, "no compatible environment … Python version 3.15.2
+    (available versions: 3.10.20 … 3.14.3)", passed through to the user.
+    This is correct behaviour and is rsconnect's too; worth documenting
+    in P7.
+  - **With `.python-version` = `3.12`** (giving `requires: ~=3.12.0`):
+    - Connect picked Python 3.12.13 and built the venv from
+      `requirements.txt` (`ipykernel`, with `jupyter` added).
+    - It created the kernelspec, and q2 2.0.49 rendered both pages.
+    - The served page shows the cell ran on Connect:
+      `python 3.12.13 at /connect/mnt/python-environments/uv/3.12.13/…`.
+    - **The §2b.4 working assumption holds as-is.**
+  - A server-side re-render (`POST /v1/content/{guid}/render`) also
+    succeeded (code 0).

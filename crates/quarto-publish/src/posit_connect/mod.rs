@@ -8,9 +8,9 @@
 //! - **`rendered`** (default; Q1 parity): render locally, upload the
 //!   output as an `appmode: static` bundle. Works on every Connect.
 //! - **`source`**: upload sources + a `quarto-static` manifest and let
-//!   Connect render with q2 ([`source`], [`requires`]). Projects only
-//!   (a `_quarto.yml`), engine `markdown` only for now (jupyter: P3,
-//!   knitr: P6). `--write-manifest` writes the manifest into the
+//!   Connect render with q2 ([`source`], [`requires`], [`python`]).
+//!   Projects only (a `_quarto.yml`); engines `markdown` and `jupyter`
+//!   (Python kernels, with a `requirements.txt`); knitr is P6. `--write-manifest` writes the manifest into the
 //!   project without publishing (for Connect's git-backed content).
 //!
 //! Flow (Q1's `rsconnect.ts`, restructured into prepare → commit):
@@ -30,6 +30,7 @@ pub mod accounts;
 pub mod bundle;
 pub mod client;
 pub mod manifest;
+pub mod python;
 pub mod requires;
 pub mod source;
 
