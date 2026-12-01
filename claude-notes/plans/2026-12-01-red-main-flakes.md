@@ -19,12 +19,17 @@ The CI logs came from `gh api repos/quarto-dev/q2/actions/jobs/<job>/logs`:
 
 ## Checklist
 
-- [ ] Flake 1: `live_reexecute::the_cache_does_not_answer_a_re_execute_under_engine_only_sources`
-- [ ] Flake 2: `jupyter_kernel_cleanup_e2e::render_leaves_no_kernel_behind`
-- [ ] Flake 3: `jupyter_markdown_goldens::legacy_capture_payload_is_byte_identical_after_flip`
-- [ ] Flake 4: `book_downloads::the_active_chapters_editor_text_is_what_is_rendered`
-- [ ] Braid: comment on the existing strands, open strands for flakes 1 and 4
-- [ ] `q2 render --strict` on this plan
+- [x] Flake 1: `live_reexecute::the_cache_does_not_answer_a_re_execute_under_engine_only_sources`
+- [x] Flake 2: `jupyter_kernel_cleanup_e2e::render_leaves_no_kernel_behind`
+- [x] Flake 3: `jupyter_markdown_goldens::legacy_capture_payload_is_byte_identical_after_flip`
+- [x] Flake 4: `book_downloads::the_active_chapters_editor_text_is_what_is_rendered`
+- [x] Braid: comment on the existing strands, open strands for flakes 1 and 4
+- [x] `q2 render --strict` on this plan
+
+Strands: bd-kl34kq0e (flake 1, new), bd-wgk39nz9 (flake 2), bd-yojz4ao9
+(flake 3), bd-1r28ia4e (flake 4, new), and bd-2i4en5kh (follow-up: the 13
+other quarto-preview `pick_free_port` helpers). Comments also went on
+bd-2tlkw26c and bd-fbewkklf.
 
 ## Flake 1: the cache does not answer a re-execute under engine-only sources
 
@@ -238,7 +243,7 @@ Work items:
 - [x] Failing test: `on_ready` fires before the listener is bound
 - [x] Fire `on_ready` after the bind; report the bound address
 - [x] Bind port 0 in the route-test boot helper
-- [ ] Gates: clippy and nextest for `quarto-hub` and `quarto-preview`
+- [x] Gates: clippy and nextest for `quarto-hub` and `quarto-preview`
 
 ### Root cause
 
@@ -286,3 +291,10 @@ and is filed as a strand.
   the hub on port 0 and, from inside `on_ready`, reads `local_addr` and
   connects to it. RED before the move (no bound address when `on_ready`
   fired), GREEN after.
+- Repro attempt: none locally. The failure needs another process to take
+  the peeked port in a microsecond window, so the hub test is the evidence.
+  After the fix: 20 of 20 stress iterations of the CI test passed.
+- Gates: clippy `-D warnings` on `quarto-hub`, `quarto-preview` and `quarto`;
+  `quarto-hub` 502 passed; `quarto-preview` 389 passed, 1 skipped (pandoc and
+  typst installed, so `book_downloads` ran); `quarto` preview tests 129
+  passed.
