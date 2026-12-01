@@ -729,3 +729,59 @@ aliased as `connect`.
     `source: report.qmd`.
 - **Not yet verified against a real Posit Connect.** That is still needed
   for the manifest without `platform` and the exact response shapes.
+
+### 2026-12-01 — P2 (bd-um0i0hy0) done: `--mode source`, `--write-manifest`
+
+New modules: `posit_connect/source.rs` (the file walk, the guards and the
+`SourcePlan`) and `posit_connect/requires.rs` (npm to PEP 440). Also:
+
+- `manifest::source_manifest`.
+- `PublishRenderer::inventory()` and `SourceInventory`. The CLI
+  implements it with a Pass-1 dry run.
+- `DryRunFile.engines: Option<Vec<String>>` in quarto-core. `Some([])`
+  means the document has no executable code. `None` means Pass 1 could
+  not tell without loading an engine.
+
+**Decisions:**
+- **`requires`** comes from the project's `quarto-required`
+  (bd-gw8fmaz3's classifier, `quarto_util::quarto_required`). The simple
+  forms are translated. Ranges that admit both majors, invalid ranges, or
+  no declaration give `>=2,<3`. A range that admits no 2.x is refused.
+- **Engines.** An undecidable engine is refused rather than assumed to be
+  markdown: guessing would under-declare what Connect must install.
+  Documents without code become `engines: ["markdown"]`, as rsconnect's
+  `quarto inspect` reports them.
+- **Excluded files.** On top of rsconnect's list, the root
+  `_publish.yml`/`_publish.yaml`, `.env` and `.quarto/` are excluded.
+  `.rscignore` is honoured. The `publish.posit-connect.exclude` glob list
+  from §4.6 is **not** done (follow-up if needed).
+- **`--write-manifest`** is handled in the CLI, bypassing `execute()`, so
+  it needs no credentials. It implies `--mode source`, and is an error
+  together with `--mode rendered`.
+- **`--no-render`.** The provider now says `requires_render() = false`.
+  Rendered mode refuses `--no-render` itself; source mode ignores it.
+- **Version guard** (§2b.3): refuse when the `cli_version()` major is
+  below 2. Since 2.0.49 this only catches unusual builds.
+- **Not done:** detecting `server: shiny`. Connect itself rejects Shiny
+  content that requires Quarto 2.
+
+**Verification:**
+- **Tests:**
+  - Unit tests: the walk and ignore rules, the guards, npm to PEP 440,
+    and the manifest shape.
+  - Integration, fake Connect: source upload with no render, offline
+    `--write-manifest`, `--no-render`.
+  - CLI integration (`publish_connect_manifest_cli.rs`): a real Pass 1 on
+    a markdown website; Python and R projects refused with their engine
+    named; Quarto 1 projects and bare documents refused.
+- **The full Connect loop by hand.** A source publish went to the
+  loopback mock Connect. The bundle it received was unpacked, and
+  connect-quarto's exact command was run on it (`q2 render --output-dir
+  _output`, no target): 2 pages, with `site_libs/` in `_output/` and no
+  `_site/`. That confirms bd-uwcb34dn's fix (#1438) from Connect's side.
+- **Suites and lints:**
+  - `cargo nextest run -p quarto -p quarto-publish -p quarto-core`:
+    10054 passed, 38 skipped.
+  - Clippy `-D warnings`: clean.
+- **Still to do:** an end-to-end run on a real Connect with
+  `Quarto.Quarto2Enabled` and a q2 2.0.49 install.

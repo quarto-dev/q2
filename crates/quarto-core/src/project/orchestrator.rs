@@ -735,6 +735,13 @@ pub struct DryRunFile {
     /// `true` when the file failed Pass 1 (it is listed, but a real
     /// render would skip it).
     pub failed: bool,
+    /// Engines Pass 1 resolved for the file, in order (`jupyter`,
+    /// `knitr`, …); `Some(vec![])` for a document with no executable
+    /// code. `None` when the file failed or Pass 1 could not decide
+    /// without loading an engine. Read by
+    /// `q2 publish posit-connect --mode source` for the manifest's
+    /// `quarto.engines`, without executing anything.
+    pub engines: Option<Vec<String>>,
 }
 
 /// What a dry run (`--dry-run`) checked, for the summary line and the
@@ -2474,10 +2481,17 @@ impl<'a, R: Pass2Renderer> ProjectPipeline<'a, R> {
                     format_override,
                     self.runtime.as_ref(),
                 );
+                // The index is keyed by project-relative source path.
+                let rel = d.input.strip_prefix(&self.project.dir).unwrap_or(&d.input);
+                let engines = index
+                    .lookup_by_source(rel)
+                    .and_then(|p| p.engine_resolution.as_ref())
+                    .map(|r| r.sequence.clone());
                 DryRunFile {
                     input: d.input.clone(),
                     format: resolution.key_or(&self.format_str).to_string(),
                     failed: failed.contains(d.input.as_path()),
+                    engines,
                 }
             })
             .collect()
