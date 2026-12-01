@@ -7,7 +7,7 @@
 //!
 //!   build            true|false
 //!   reason           released | nightly-current | unreleased | forced | no-tags
-//!   version          <next-minor>-nightly.<YYYYMMDD>   (only when build=true)
+//!   version          <next-patch>-nightly.<YYYYMMDD>   (only when build=true)
 //!   sha              full HEAD sha
 //!   prev_release_tag nearest `v*` tag reachable from HEAD ("" if none)
 //!
@@ -144,12 +144,12 @@ fn get<'a>(outputs: &'a BTreeMap<String, String>, key: &str) -> &'a str {
 
 #[test]
 fn skips_when_head_is_the_newest_release() {
-    let repo = TempRepo::new("0.32.0");
-    repo.tag("v0.32.0");
+    let repo = TempRepo::new("2.0.49");
+    repo.tag("v2.0.49");
     let o = repo.gate();
     assert_eq!(get(&o, "build"), "false");
     assert_eq!(get(&o, "reason"), "released");
-    assert_eq!(get(&o, "prev_release_tag"), "v0.32.0");
+    assert_eq!(get(&o, "prev_release_tag"), "v2.0.49");
     assert_eq!(get(&o, "sha"), repo.head());
     assert!(
         !o.contains_key("version"),
@@ -159,55 +159,55 @@ fn skips_when_head_is_the_newest_release() {
 
 #[test]
 fn skips_when_head_is_the_current_nightly() {
-    let repo = TempRepo::new("0.32.0");
-    repo.tag("v0.32.0");
+    let repo = TempRepo::new("2.0.49");
+    repo.tag("v2.0.49");
     repo.commit("feature");
     repo.tag("nightly");
     let o = repo.gate();
     assert_eq!(get(&o, "build"), "false");
     assert_eq!(get(&o, "reason"), "nightly-current");
-    assert_eq!(get(&o, "prev_release_tag"), "v0.32.0");
+    assert_eq!(get(&o, "prev_release_tag"), "v2.0.49");
 }
 
 #[test]
 fn builds_when_head_is_past_both_tags() {
-    let repo = TempRepo::new("0.32.0");
-    repo.tag("v0.32.0");
+    let repo = TempRepo::new("2.0.49");
+    repo.tag("v2.0.49");
     repo.commit("feature");
     repo.tag("nightly");
     repo.commit("another feature");
     let o = repo.gate();
     assert_eq!(get(&o, "build"), "true");
     assert_eq!(get(&o, "reason"), "unreleased");
-    assert_eq!(get(&o, "version"), "0.33.0-nightly.20260919");
+    assert_eq!(get(&o, "version"), "2.0.50-nightly.20260919");
     assert_eq!(get(&o, "sha"), repo.head());
-    assert_eq!(get(&o, "prev_release_tag"), "v0.32.0");
+    assert_eq!(get(&o, "prev_release_tag"), "v2.0.49");
 }
 
 #[test]
 fn builds_when_there_is_a_release_but_no_nightly_yet() {
-    let repo = TempRepo::new("0.32.0");
-    repo.tag("v0.32.0");
+    let repo = TempRepo::new("2.0.49");
+    repo.tag("v2.0.49");
     repo.commit("feature");
     let o = repo.gate();
     assert_eq!(get(&o, "build"), "true");
     assert_eq!(get(&o, "reason"), "unreleased");
-    assert_eq!(get(&o, "version"), "0.33.0-nightly.20260919");
+    assert_eq!(get(&o, "version"), "2.0.50-nightly.20260919");
 }
 
 #[test]
 fn builds_when_there_are_no_tags_at_all() {
-    let repo = TempRepo::new("0.32.0");
+    let repo = TempRepo::new("2.0.49");
     let o = repo.gate();
     assert_eq!(get(&o, "build"), "true");
     assert_eq!(get(&o, "reason"), "no-tags");
     assert_eq!(get(&o, "prev_release_tag"), "");
-    assert_eq!(get(&o, "version"), "0.33.0-nightly.20260919");
+    assert_eq!(get(&o, "version"), "2.0.50-nightly.20260919");
 }
 
 #[test]
 fn a_stale_nightly_tag_does_not_block_a_newer_head() {
-    let repo = TempRepo::new("0.32.0");
+    let repo = TempRepo::new("2.0.49");
     repo.commit("feature");
     repo.tag("nightly");
     repo.commit("later feature");
@@ -217,59 +217,59 @@ fn a_stale_nightly_tag_does_not_block_a_newer_head() {
 
 #[test]
 fn force_builds_a_released_head() {
-    let repo = TempRepo::new("0.32.0");
-    repo.tag("v0.32.0");
+    let repo = TempRepo::new("2.0.49");
+    repo.tag("v2.0.49");
     let (_, o) = repo.gate_env(&[("NIGHTLY_FORCE", "1")]);
     assert_eq!(get(&o, "build"), "true");
     assert_eq!(get(&o, "reason"), "forced");
-    assert_eq!(get(&o, "version"), "0.33.0-nightly.20260919");
-    assert_eq!(get(&o, "prev_release_tag"), "v0.32.0");
+    assert_eq!(get(&o, "version"), "2.0.50-nightly.20260919");
+    assert_eq!(get(&o, "prev_release_tag"), "v2.0.49");
 }
 
 #[test]
 fn force_is_only_honoured_when_set_to_1() {
-    let repo = TempRepo::new("0.32.0");
-    repo.tag("v0.32.0");
+    let repo = TempRepo::new("2.0.49");
+    repo.tag("v2.0.49");
     let (_, o) = repo.gate_env(&[("NIGHTLY_FORCE", "false")]);
     assert_eq!(get(&o, "build"), "false");
 }
 
 #[test]
-fn version_is_the_next_minor_of_the_manifest_version() {
+fn version_is_the_next_patch_of_the_manifest_version() {
     let repo = TempRepo::new("1.4.7");
     let o = repo.gate();
-    assert_eq!(get(&o, "version"), "1.5.0-nightly.20260919");
+    assert_eq!(get(&o, "version"), "1.4.8-nightly.20260919");
 }
 
 #[test]
 fn prev_release_is_the_nearest_v_tag_not_the_nightly_tag() {
-    let repo = TempRepo::new("0.32.0");
-    repo.tag("v0.31.0");
+    let repo = TempRepo::new("2.0.49");
+    repo.tag("v2.0.48");
     repo.commit("bump");
-    repo.tag("v0.32.0");
+    repo.tag("v2.0.49");
     repo.commit("feature");
     repo.tag("nightly");
     repo.commit("more");
     let o = repo.gate();
-    assert_eq!(get(&o, "prev_release_tag"), "v0.32.0");
+    assert_eq!(get(&o, "prev_release_tag"), "v2.0.49");
 }
 
 #[test]
 fn a_non_release_tag_on_head_does_not_read_as_released() {
     // Only `v*` tags mean "released"; an unrelated tag on HEAD must not
     // suppress the build.
-    let repo = TempRepo::new("0.32.0");
-    repo.tag("v0.32.0");
+    let repo = TempRepo::new("2.0.49");
+    repo.tag("v2.0.49");
     repo.commit("feature");
     repo.tag("some-marker");
     let o = repo.gate();
     assert_eq!(get(&o, "build"), "true");
-    assert_eq!(get(&o, "prev_release_tag"), "v0.32.0");
+    assert_eq!(get(&o, "prev_release_tag"), "v2.0.49");
 }
 
 #[test]
 fn date_defaults_to_today_utc_when_not_pinned() {
-    let repo = TempRepo::new("0.32.0");
+    let repo = TempRepo::new("2.0.49");
     let output_file = repo.path().join("gh-output.txt");
     let out = Command::new("bash")
         .arg(gate_script())
@@ -287,14 +287,14 @@ fn date_defaults_to_today_utc_when_not_pinned() {
         .find_map(|l| l.strip_prefix("version="))
         .expect("version output");
     let (base, date) = version.split_once("-nightly.").unwrap();
-    assert_eq!(base, "0.33.0");
+    assert_eq!(base, "2.0.50");
     assert_eq!(date.len(), 8, "date should be YYYYMMDD: {date}");
     assert!(date.bytes().all(|b| b.is_ascii_digit()), "{date}");
 }
 
 #[test]
 fn writes_outputs_to_stdout_when_github_output_is_unset() {
-    let repo = TempRepo::new("0.32.0");
+    let repo = TempRepo::new("2.0.49");
     let out = Command::new("bash")
         .arg(gate_script())
         .current_dir(repo.path())
@@ -308,7 +308,7 @@ fn writes_outputs_to_stdout_when_github_output_is_unset() {
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(text.contains("build=true\n"), "stdout: {text}");
     assert!(
-        text.contains("version=0.33.0-nightly.20260919\n"),
+        text.contains("version=2.0.50-nightly.20260919\n"),
         "stdout: {text}"
     );
 }

@@ -12,11 +12,13 @@
 # Exact-commit comparisons only; no path filters (a docs-only change
 # still yields a valid nightly). NIGHTLY_FORCE=1 builds regardless.
 #
-# The nightly version is the NEXT minor of the workspace version with a
-# dated prerelease — `0.32.0` on main → `0.33.0-nightly.20260919` — so it
-# sorts above the release it contains (a `0.32.0-nightly.*` would sort
-# below `0.32.0` and fail `quarto-required: ">=0.32.0"`). NIGHTLY_DATE
-# (YYYYMMDD) pins the date; the default is today, UTC.
+# The nightly version is the NEXT patch of the workspace version with a
+# dated prerelease — `2.0.49` on main → `2.0.50-nightly.20261201` — so it
+# sorts above the release it contains (a `2.0.49-nightly.*` would sort
+# below `2.0.49` and fail `quarto-required: ">=2.0.49"`). The patch slot
+# is the release counter of the 2.0.x line (bd-krrknrip); the minor only
+# moves by a deliberate decision, so a nightly never claims it.
+# NIGHTLY_DATE (YYYYMMDD) pins the date; the default is today, UTC.
 #
 # Outputs, GitHub-Actions style (`key=value` lines to $GITHUB_OUTPUT, or
 # stdout when unset):
@@ -59,9 +61,13 @@ case "$cargo_version" in
     [0-9]*.[0-9]*.[0-9]*) ;;
     *) note "could not parse workspace version from Cargo.toml: '$cargo_version'"; exit 1 ;;
 esac
-IFS=. read -r major minor _patch <<< "$cargo_version"
+IFS=. read -r major minor patch <<< "$cargo_version"
+patch="${patch%%-*}"   # an `-rcN` manifest version: count from its patch number
+case "$patch" in
+    ''|*[!0-9]*) note "could not parse the patch number of '$cargo_version'"; exit 1 ;;
+esac
 date="${NIGHTLY_DATE:-$(date -u +%Y%m%d)}"
-version="${major}.$((minor + 1)).0-nightly.${date}"
+version="${major}.${minor}.$((10#$patch + 1))-nightly.${date}"
 
 if [ "${NIGHTLY_FORCE:-0}" = "1" ]; then
     build=true;  reason=forced

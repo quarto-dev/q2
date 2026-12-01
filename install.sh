@@ -116,7 +116,7 @@ Options:
   --version vX.Y.Z          Install a specific version (default: latest release)
   --nightly                 Install the latest nightly build instead: the
                             rolling prerelease built from main whenever it
-                            changes (version like 0.33.0-nightly.20260919,
+                            changes (version like 2.0.50-nightly.20261201,
                             replaced daily; same signing key)
   --dest DIR                Install directory (default: ~/.local/bin)
   --artifact-url URL        Install from a specific artifact URL (file:// works)

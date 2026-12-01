@@ -40,7 +40,7 @@ curl -fsSL https://raw.githubusercontent.com/quarto-dev/q2/main/install.sh | bas
 ```
 
 A nightly is built whenever `main` has changes no release has shipped,
-reports a version like `0.33.0-nightly.20260919` (`q2 --version`), and
+reports a version like `2.0.50-nightly.20261201` (`q2 --version`), and
 replaces the previous nightly: the `nightly` tag moves daily and only the
 latest one is downloadable. Nightlies are signed with the same key as
 releases. The nightly lookup reads the GitHub API, which allows 60
