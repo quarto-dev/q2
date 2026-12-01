@@ -202,8 +202,13 @@
       const view = viewportOf(sections);
       // The index from bottom to top (e.g. reversed list)
       let sectionIndex = -1;
-      if (view.height + view.top >= view.total) {
-        // This is the no-scroll case where last section should be the active one
+      if (view.total <= view.height) {
+        // The page fits the window, so nothing can scroll: the first
+        // entry stays current, as in Q1, whose handler only runs on a
+        // scroll and so never leaves the render-time `active` here.
+        sectionIndex = -1;
+      } else if (view.height + view.top >= view.total) {
+        // Scrolled to the bottom: the last section is the active one
         sectionIndex = 0;
       } else {
         // This finds the last section visible on screen that should be made active

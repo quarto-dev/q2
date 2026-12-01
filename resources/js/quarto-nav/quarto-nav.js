@@ -22,8 +22,7 @@
  * revisit when porting the corresponding feature):
  * - no `.headroom-target` selector — q2 has no sidebar-rollup toggle;
  * - no `dashboardOffset()`: Q1 adds the dashboard header\'s height on
- *   top of the site header that already contains it (double-counted);
- * - `footerOffset()` only on dashboard pages (see `updateDocumentOffset`).
+ *   top of the site header that already contains it (double-counted).
  *
  * As in Q1, every `updateDocumentOffset` except the first dispatches a
  * `quarto-hrChanged` event on `window`, so site scripts and extensions
@@ -97,16 +96,13 @@
       }
     });
 
-    // Keep the page at least viewport-height below the header. On a
-    // dashboard page (a fill layout) the footer is subtracted too, as in
-    // Q1, so it stays on screen below the dashboard instead of being
-    // pushed past the fold (dashboard plan Phase 9). Other pages keep the
-    // header-only offset (bd-f19dbajh).
+    // Keep the page at least viewport-height below the header, less the
+    // footer, as in Q1 (`footerOffset()`): on a short page the footer
+    // then sits at the bottom of the window and not below the fold
+    // (bd-f19dbajh; dashboards since dashboard plan Phase 9).
     const mainContainer = window.document.querySelector(".quarto-container");
     if (mainContainer) {
-      const footerEl = window.document.body.classList.contains("quarto-dashboard")
-        ? window.document.querySelector("footer.footer")
-        : null;
+      const footerEl = window.document.querySelector("footer.footer");
       const offset = topOffset + (footerEl ? footerEl.clientHeight : 0);
       mainContainer.style.minHeight = "calc(100vh - " + offset + "px)";
     }

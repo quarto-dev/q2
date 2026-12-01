@@ -391,7 +391,7 @@ fn render_toc_level(entries: &[TocEntry], expanded: Option<i64>, top: bool) -> S
         ));
         if let Some(ref number) = entry.number {
             html.push_str(&format!(
-                "<span class=\"toc-number\">{}</span> ",
+                "<span class=\"header-section-number\">{}</span> ",
                 html_escape(number)
             ));
         }
@@ -668,8 +668,8 @@ mod tests {
         let html = rendered.as_str().unwrap();
 
         // Check section numbers are rendered
-        assert!(html.contains("<span class=\"toc-number\">1</span>"));
-        assert!(html.contains("<span class=\"toc-number\">1.1</span>"));
+        assert!(html.contains("<span class=\"header-section-number\">1</span>"));
+        assert!(html.contains("<span class=\"header-section-number\">1.1</span>"));
     }
 
     #[tokio::test]
