@@ -1,0 +1,54 @@
+diff --git a/crates/quarto-hub/tests/integration/git_epochs.rs b/crates/quarto-hub/tests/integration/git_epochs.rs
+index b2dc115d0..c3ca2a61e 100644
+--- a/crates/quarto-hub/tests/integration/git_epochs.rs
++++ b/crates/quarto-hub/tests/integration/git_epochs.rs
+@@ -1247,3 +1247,49 @@ async fn an_unreadable_file_is_skipped_and_the_others_sync() {
+     assert!(rig.ctx.index().has_file("a.qmd"));
+     let _ = blob_id(b"");
+ }
++
++/// V1b: a collaborator edit pending in the doc plus an unsynced disk edit, then `git switch -c`.
++#[tokio::test]
++async fn v1b_pending_remote_edit_and_unsynced_disk_edit_both_survive_a_branch_creation() {
++    let rig = two_files(DiskWritePolicy::WriteBack).await;
++    let doc = rig.doc_id("a.qmd");
++    rig.edit_doc(&doc, "# A collab\n\nmain text\n").await;
++    rig.write("a.qmd", "# A\n\nmain text\nuser edit\n");
++    rig.ctx.git_epochs().unwrap().hooks.events.lock().unwrap().clear();
++    rig.git(&["switch", "-q", "-c", "topic"]);
++    rig.settle().await;
++    eprintln!(
++        "V1b events: {:?}",
++        rig.ctx.git_epochs().unwrap().hooks.events.lock().unwrap()
++    );
++    tokio::time::sleep(Duration::from_millis(1_500)).await;
++    let r1 = rig.ctx.sync_all().await;
++    let r2 = rig.ctx.sync_all().await;
++    eprintln!("V1b sync: {r1:?} {r2:?}");
++    let on_disk = rig.read("a.qmd");
++    let in_doc = rig.text("a.qmd").await;
++    eprintln!("V1b disk={on_disk:?} doc={in_doc:?}");
++    for (what, t) in [("disk", &on_disk), ("doc", &in_doc)] {
++        assert!(t.contains("collab"), "{what} lost the collaborator edit: {t:?}");
++        assert!(t.contains("user edit"), "{what} lost the user edit: {t:?}");
++    }
++}
++
++/// V1b sub-case: only the collaborator edit is pending; disk equals the checkpoint.
++#[tokio::test]
++async fn v1b_pending_remote_edit_alone_reaches_disk_after_a_branch_creation() {
++    let rig = two_files(DiskWritePolicy::WriteBack).await;
++    let doc = rig.doc_id("a.qmd");
++    rig.edit_doc(&doc, "# A collab\n\nmain text\n").await;
++    rig.ctx.git_epochs().unwrap().hooks.events.lock().unwrap().clear();
++    rig.git(&["switch", "-q", "-c", "topic"]);
++    rig.settle().await;
++    let events = rig.ctx.git_epochs().unwrap().hooks.events.lock().unwrap().clone();
++    eprintln!("V1b-sub events: {events:?}");
++    tokio::time::sleep(Duration::from_millis(1_500)).await;
++    let r1 = rig.ctx.sync_all().await;
++    eprintln!("V1b-sub sync: {r1:?}");
++    let on_disk = rig.read("a.qmd");
++    eprintln!("V1b-sub disk={on_disk:?}");
++    assert_eq!(on_disk, "# A collab\n\nmain text\n");
++}

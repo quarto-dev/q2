@@ -1,0 +1,117 @@
+---
+title: 'GS-28: Windows run D, in CI: the invalidated items and the new ones'
+date: 2026-12-01
+description: Runs the items the epic invalidated (runs A, B, and C and H2e) and the new tests that need Windows (the write-intent record write and its rename, the kill-and-restart tests, the identity comparison, the buffer rules) on windows-latest runners, by dispatching main's workflows with the runners input from the pushed epic branch.
+status: todo
+depends-on: [gs-27]
+lane: A
+epic: ../2026-11-30-git-epochs-simplification.md
+id: "gs-28"
+files: ["claude-notes/instructions/windows-dev.md", ".github/workflows/test-suite.yml", ".github/workflows/ts-test-suite.yml", ".github/workflows/hub-client-e2e.yml", ".github/workflows/q2-preview-spa-e2e.yml", ".github/workflows/vscode-extension-e2e.yml", "vscode-sync-experiment/e2e/tests/cross-client/hub-demo.e2e.ts"]
+---
+
+**Epic:** [simplification](../2026-11-30-git-epochs-simplification.md) · **Waits for:** [GS-27](gs-27-verification.md) (`depends-on: [gs-27]`) ·
+**Branch:** the epic branch itself, pushed with Gordon's agreement (the earlier runs used a temporary tooling branch and
+Gordon's machine, [GE-15](../git-epochs/ge-15-windows-run-a.md); `main` now has an opt-in Windows axis, so no machine
+is needed).
+
+## Goal
+
+Windows is not in the automatic CI matrix, but `main` lets a manual run add it: `test-suite.yml`, `ts-test-suite.yml`,
+`hub-client-e2e.yml`, and `q2-preview-spa-e2e.yml` take a `runners` input, and each job's `run:` steps run under Git
+Bash (`claude-notes/instructions/windows-dev.md`, section CI). The epic changed code that the three earlier Windows
+runs covered ([epic, Windows](../2026-11-30-git-epochs-simplification.md#windows)). Rerun the affected items on
+`windows-latest`, and run the new ones.
+
+## Checklist
+
+- [ ] **Prerequisites.** The epic branch is squashed and rebased onto `origin/main` (a dispatched run uses the workflow
+  files on the ref, and only `main`'s have the `runners` input; the rebase must keep the branch's own additions to
+  `ts-test-suite.yml`, the git-epochs, share-url, and VS Code extension test steps). Gordon agrees to push the branch.
+  Never push silently, and check the remote tip afterward (`git ls-remote origin <branch>` prints your `HEAD`).
+- [ ] **A `runners` input for the VS Code extension job.** `vscode-extension-e2e.yml` exists only on this branch and
+  is Linux-only. Add the same `runners` input the other workflows have (default `["ubuntu-latest"]`), and make its
+  Linux-only steps conditional on `runner.os`: the virtual display, the apt installs, the `tree-sitter-linux-x86`
+  download and `sudo mv` step (near lines 56 to 61), the `grep -oP` version read, and `xvfb-run` in both run steps
+  (near lines 124 and 127; the file also hard-codes `runs-on: ubuntu-latest`, near line 24, and has no `inputs` or
+  `strategy.matrix`; copy the `runners` input at lines 14 to 18 and the matrix and shell pattern at lines 51 to 63 of
+  `q2-preview-spa-e2e.yml`), so the real-VS-Code tests, which are the only automated check of the keystroke splice
+  and of `hub-demo.e2e.ts` H2e, can run on Windows. **Port the Windows tree-sitter install too:** the Linux step
+  downloads `tree-sitter-linux-x86.gz` and `sudo mv`s it, which cannot run on Windows, so add the `Set up tree-sitter
+  CLI (Windows)` step from `q2-preview-spa-e2e.yml` (near lines 104 to 110: it downloads
+  `tree-sitter-windows-x64.gz`, unpacks it into `$RUNNER_TEMP/tree-sitter`, and appends that directory to
+  `GITHUB_PATH`) and make each of the two steps conditional on `runner.os`. It has not been tried on Windows: expect to
+  fix the first run.
+- [ ] **Run A items** (the hub gate and checkpoint integration tests, the autocrlf item, GS-6b-2's autocrlf test (its
+  recipe is `git checkout-index -f` under `core.autocrlf=true`, F-88, not a stash), its absent-disk test and its
+  sparse-checkout round trip, the `git check-attr` probe, the fake-filter test of GS-19a (it needs `sh`), the persisted
+  record write):
+  `gh workflow run test-suite.yml --ref <branch> -f runners='["windows-latest"]'`. A whole-suite run is the real
+  check; a `filter` (for example `package(quarto-git-epochs) | package(quarto-hub)`) is a faster first pass.
+- [ ] **The write intent and its rename (decision AW).** Every document-to-disk write now persists the record twice
+  (`pending` before the write, the baseline after) through GS-12a's serialized queue, and GS-12d's tests kill the
+  peer between the intent and the write and between the write and the commit, then restart. On Windows check three
+  things, and record each in "Notes from the run": (1) the record file is replaced by a temp-file write and rename, and
+  the temp file is closed before the rename (a handle held open on the temp file or on the record fails the rename with
+  `EPERM` or `EBUSY`, which passes on macOS and Linux); (2) **no handle is held into a directory across a rename of
+  that directory** (`.claude/rules/cross-platform.md`, File handles and directory rename), so nothing in the record
+  write, the pending resolution, or `kill()` keeps a descriptor on `.quarto-hub/` while another step renames it, and a
+  failed rename is treated as a skip signal and not retried; (3) the `kill()` test seam (GS-12a) leaves no open handle
+  that blocks the test's own `rm` of the temp folder. Also record the record-write time at 1,000 and 15,000 files that
+  GS-12c measured, on the Windows runner (antivirus and a slower filesystem can change the answer that decided
+  against a journal).
+- [ ] **Run B items** (the TypeScript suites against real repositories, the scenario runners, the baseline round trip
+  with a CRLF disk, GS-16's version 2 record read after a restart, GS-12d's kill and restart cases, and GS-20a's
+  fake-filter test, which sets `filter.fake.clean cat` and needs a `cat` on `PATH`; Git Bash provides it, so expect it to
+  pass and record that it did):
+  `gh workflow run ts-test-suite.yml --ref <branch> -f runners='["windows-latest"]'`.
+- [ ] **Run C items** (the scripted scenario and the Playwright subset, with H5 and S10 changed; GS-25c's real-hub
+  scene; the GS-21 identity comparison with case, backslashes, and 8.3 names; `hub-demo.e2e.ts` H2e; the keystroke
+  splice):
+  `gh workflow run hub-client-e2e.yml --ref <branch> -f runners='["windows-latest"]'`,
+  `gh workflow run q2-preview-spa-e2e.yml --ref <branch> -f runners='["windows-latest"]'`, and
+  `gh workflow run vscode-extension-e2e.yml --ref <branch> -f runners='["windows-latest"]'` (after the item above).
+- [ ] A Windows clippy cross-check (`.claude/rules/cross-platform.md`) for GS-5, GS-7, GS-8, and GS-10 as well; the
+  compile-only `windows-clippy` job of `test-suite.yml` already runs on every pull request, so a pull request also
+  gives this.
+- [ ] The JSON scenarios run on Windows unchanged: confirm that the hub and clone runners pass in the runs above.
+- [ ] Repeat on Linux and Windows the two facts that [spike 3](../2026-12-01-git-epochs-spike-3.md) measured on macOS
+  only: a dirty buffer is kept and its save is refused with the "content of the file is newer" error when git rewrites
+  the file (a manual check in VS Code on each platform, or the extension job once it has `runners`), and a JavaScript
+  peer or a browser with the document open receives the hub's discard marker as a change (GS-25a's and GS-25c's real-hub scenes), and that File > Revert File clears the refused save (checked on macOS only on 2026-12-01). If a
+  platform differs, GS-28 cannot change the contract before GS-13c-2a, GS-13c-2b, GS-13c-2c (the buffer rules) and GS-15 ship, because GS-28
+  runs near the end of the epic: insert a fix plan after this one, as the epic's plan for a run-D defect says, and
+  record the difference in the contract's step 5 for that platform.
+  Also check on each platform whether VS Code's own git extension rewrites `.git/index` when it runs `status` (it would close
+  the gate on every refresh); the review could not verify it.
+- [ ] **The order of the save event and the file watcher in real VS Code.** The clone peer's bound-file backstop
+  (GS-13b) and its `pairBound` step depend on whether VS Code fires `onDidSaveTextDocument` before or after the file
+  watcher reports the written file; the fake host (`FakeBufferHost.save`) takes the order as a parameter and defaults to
+  one of the two, and the contract's buffer rule states that default. In a real VS Code window on each platform, type
+  in a bound file, save it, and log the two events with their timestamps (a throwaway `console.log` in the extension
+  host, not committed), for a clean save and for a save right after a git rewrite; repeat ten times. Record the
+  observed order and the gap in "Notes from the run". If the order differs from the fake's default, record the real
+  order in the contract's buffer rule and change the default of `FakeBufferHost.save` (an inserted fix plan after this
+  one, like any run-D defect, because GS-28 runs near the end).
+- [ ] **Conditional follow-up: a bind-time buffer-equals-disk guard for the hot-exit revert notice.** After a hot-exit
+  restart (VS Code restores a dirty buffer for a file whose disk Quarto rewrote), measure on each platform whether
+  `NOTICE_REVERT_BUFFER` shows although the restored buffer already equals the disk (a spurious notice). Add the guard
+  only if it does: at bind time, a buffer whose text equals the disk text is not marked stale and gets no notice. If the
+  notice is not spurious, change no code and record the measurement in "Notes from the run". If the guard is needed, it
+  belongs in an inserted fix plan after this one, like any run-D defect.
+- [ ] Record each result in "Notes from the run": the run id (`gh run list --branch <branch>`), the conclusion, and
+  every failing test with its cause. Say what the runners cannot show (a human's feel of the keystroke splice on a
+  Windows desktop, Dev Drive and antivirus timing). A defect found gets its own fix plan, inserted after this one, as
+  GE-16a was, and GS-29 then waits for that plan too.
+
+## Out of scope
+
+Fixing what the run finds: that is the inserted fix plan.
+
+## Notes from the run
+
+(Filled in when the plan runs.)
+
+## Clears
+
+GS-29 can start (`depends-on` of GS-29 is every plan).
