@@ -590,6 +590,13 @@ website:
             - errors/tex/Q-28-8.qmd
             - errors/tex/Q-28-9.qmd
             - errors/tex/Q-28-10.qmd
+            - errors/tex/Q-28-11.qmd
+            - errors/tex/Q-28-12.qmd
+            - errors/tex/Q-28-13.qmd
+            - errors/tex/Q-28-14.qmd
+            - errors/tex/Q-28-15.qmd
+            - errors/tex/Q-28-16.qmd
+            - errors/tex/Q-28-17.qmd
 
 format:
   html:

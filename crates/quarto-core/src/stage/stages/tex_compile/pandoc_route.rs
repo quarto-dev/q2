@@ -139,10 +139,11 @@ pub fn resolve_with(
 ) -> Result<FoundEngine, CompileError> {
     let name = engine.program();
     let inherited = path_var.map(OsString::from).unwrap_or_default();
-    if let Some(dist) = tinytex::detect::find_with(config, host, path_var, extra) {
+    if let Some(dist) = tinytex::detect::find_with(config, host, path_var, extra)? {
         let Some(program) = find_in_dir(&dist.bin_dir, name) else {
             return Err(CompileError::EngineNotFound {
                 tool: name.to_string(),
+                kind: tinytex::ToolKind::Engine,
             });
         };
         let mut dirs = vec![dist.bin_dir.clone()];
@@ -455,11 +456,41 @@ mod tests {
         config.tlmgr_path = Some(tlmgr);
         let err = resolve_with(Engine::XeLatex, &config, &bare_host(), None, &[]).unwrap_err();
         assert!(
-            matches!(&err, CompileError::EngineNotFound { tool } if tool == "xelatex"),
+            matches!(&err, CompileError::EngineNotFound { tool, .. } if tool == "xelatex"),
             "{err:?}"
         );
         let d = resolve_failure(&err, Path::new("doc.tex"), Path::new("."), false);
         assert_eq!(d.code.as_deref(), Some("Q-28-4"));
+    }
+
+    /// An invalid `TINYTEX_DIR` is an error naming the setting and the path, not the engine on
+    /// `PATH` (robustness plan, Phase 4's q2 half). `tex_engine_available` reads it as `false`.
+    #[test]
+    fn an_invalid_install_dir_is_an_error_not_the_engine_on_path() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let bin = tmp.path().canonicalize().unwrap();
+        fake_engine(&bin, "pdflatex");
+        let missing = bin.join("no-such-tinytex");
+        let mut config = Config::default();
+        config.install_dir = Some(missing.clone());
+        let path = std::env::join_paths([&bin]).unwrap();
+        let err =
+            resolve_with(Engine::PdfLatex, &config, &bare_host(), Some(&path), &[]).unwrap_err();
+        assert!(
+            matches!(
+                &err,
+                CompileError::Detect(tinytex::detect::DetectError::InvalidSetting { .. })
+            ),
+            "{err:?}"
+        );
+        let d = resolve_failure(&err, Path::new("doc.tex"), Path::new("."), false);
+        let text = d
+            .problem
+            .as_ref()
+            .map(|p| p.as_str().to_string())
+            .unwrap_or_default();
+        assert!(text.contains("TINYTEX_DIR"), "{text}");
+        assert!(text.contains(&missing.display().to_string()), "{text}");
     }
 
     /// The distribution's directory goes in front of the inherited `PATH`.

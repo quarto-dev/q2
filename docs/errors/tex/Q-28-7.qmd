@@ -21,9 +21,11 @@ The document needs a LaTeX package that your TeX installation does not have. Qua
 
 - **Automatic installation disabled.** The build needs packages and `latex-auto-install` is off. This is the default for a system TeX Live, which Quarto cannot modify. The message lists the missing packages.
 - **No package manager found.** Quarto builds with the TeX engines it finds on your `PATH` and found no `tlmgr` for them. This is engine-only mode, for distributions that don't ship `tlmgr`. Quarto can't install packages, whatever `latex-auto-install` says. The message lists the missing packages.
-- **Package installation error.** `tlmgr` failed to install a package, for example because the network is unavailable.
-- **No matching packages.** `tlmgr` found no package that provides the missing file.
-- **TeX Live too old.** The local TeX Live is older than the remote repository, so `tlmgr` cannot download packages.
+- **Package installation error.** `tlmgr` failed to install a package. The message names the packages and the cause Quarto found, and shows the status and the end of `tlmgr`'s output.
+- **No matching packages.** `tlmgr` found no package that provides the missing file, or the repository has no package of that name.
+- **Silent rejection.** `tlmgr` exited 0 but the package is still missing, which happens when it cannot find the package file.
+
+Causes that need a different action have their own codes: [`Q-28-11`](Q-28-11.qmd) (repository unreachable or corrupt), [`Q-28-12`](Q-28-12.qmd) (no permission to change the installation), [`Q-28-13`](Q-28-13.qmd) (TeX Live too old), and [`Q-28-14`](Q-28-14.qmd) (`tlmgr` itself out of date).
 
 ## How to fix
 
@@ -38,9 +40,9 @@ Fix the reason the message names:
   ```
 
 - No package manager found: install the listed packages with your distribution's own tools, or switch to TinyTeX.
-- Installation error: check your network connection and the `tlmgr` output in the message, then render again.
+- Installation error: read the cause and the `tlmgr` output in the message, then render again.
 - No matching packages: check the spelling of the package or file name in your document.
-- TeX Live too old: update your TeX Live or TinyTeX installation.
+- Silent rejection: the repository may be stale or corrupt; see the output in the message.
 
 The [TeX installation guide](../../guides/formats/pdf/installing-tex.qmd) explains when Quarto can install packages and what it needs.
 

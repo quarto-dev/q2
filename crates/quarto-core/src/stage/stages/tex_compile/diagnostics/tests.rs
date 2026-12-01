@@ -8,6 +8,7 @@ use quarto_error_reporting::DiagnosticMessage;
 use tinytex::CompileError;
 use tinytex::log::{Hint, InstallFailure, SearchTerm};
 use tinytex::tlmgr::TlmgrError;
+use tinytex::{InstallCause, InstallProblem, UpdateWarning};
 
 use super::super::StopReason;
 use super::super::context::ContextError;
@@ -87,7 +88,108 @@ fn latex(summary: Option<&str>, hints: Vec<Hint>, missing: Vec<SearchTerm>) -> C
 }
 
 fn install(reason: InstallFailure, source: TlmgrError) -> CompileError {
-    CompileError::PackageInstall { reason, source }
+    CompileError::PackageInstall {
+        reason,
+        source,
+        packages: Vec::new(),
+        problems: Vec::new(),
+        update_warnings: Vec::new(),
+    }
+}
+
+/// A `tlmgr` reply captured from the real tool (see `fixtures/tlmgr/README.md`).
+struct Captured {
+    stderr: &'static str,
+    status: i32,
+}
+
+/// The captured reply `NAME` from `fixtures/tlmgr/`.
+macro_rules! captured {
+    ($name:literal) => {
+        Captured {
+            stderr: include_str!(concat!("fixtures/tlmgr/", $name, ".stderr")),
+            status: include_str!(concat!("fixtures/tlmgr/", $name, ".status"))
+                .trim()
+                .parse()
+                .expect("an exit status"),
+        }
+    };
+}
+
+/// The `TlmgrError::Command` of a `tlmgr` call with `args` that replied `reply`.
+fn tlmgr_failed(args: &[&str], reply: &Captured) -> TlmgrError {
+    TlmgrError::Command {
+        program: "tlmgr".into(),
+        args: args.iter().map(|a| a.to_string()).collect(),
+        code: Some(reply.status),
+        stderr: reply.stderr.into(),
+    }
+}
+
+/// The problem the crate records for `packages` when an install replied `reply` with `cause`.
+fn problem(packages: &[&str], cause: InstallCause, reply: &Captured) -> InstallProblem {
+    InstallProblem::new(
+        packages.iter().map(|p| p.to_string()).collect(),
+        cause,
+        Some(reply.status),
+        reply.stderr,
+    )
+}
+
+/// The update warning the crate keeps when `update --self` replied `reply` with `cause`.
+fn update_failed(cause: InstallCause, reply: &Captured) -> UpdateWarning {
+    UpdateWarning::new(
+        vec!["update".into(), "--self".into()],
+        cause,
+        Some(reply.status),
+        reply.stderr,
+    )
+}
+
+/// The compile error of an install that failed with `problems` and `update_warnings`.
+fn install_failed(
+    reason: InstallFailure,
+    source: TlmgrError,
+    packages: &[&str],
+    problems: Vec<InstallProblem>,
+    update_warnings: Vec<UpdateWarning>,
+) -> CompileError {
+    CompileError::PackageInstall {
+        reason,
+        source,
+        packages: packages.iter().map(|p| p.to_string()).collect(),
+        problems,
+        update_warnings,
+    }
+}
+
+/// The builders above carry the captured text: the stderr reaches the error and the excerpt.
+#[test]
+fn the_captured_builders_carry_the_real_stderr() {
+    let reply = captured!("install-readonly");
+    assert_eq!(reply.status, 2);
+    let TlmgrError::Command { stderr, code, .. } = tlmgr_failed(&["install", "lipsum"], &reply)
+    else {
+        unreachable!()
+    };
+    assert_eq!(code, Some(2));
+    assert!(stderr.contains("You don't have permission"), "{stderr}");
+    let p = problem(&["lipsum"], InstallCause::NoWritePermission, &reply);
+    assert!(p.stderr.contains("is not writable"), "{}", p.stderr);
+    let w = update_failed(
+        InstallCause::DownloadFailed,
+        &captured!("update-self-unreachable"),
+    );
+    assert_eq!(w.exit_code, Some(1));
+    assert!(!w.stderr.is_empty());
+    let err = install_failed(
+        InstallFailure::InstallFailed,
+        tlmgr_failed(&["install", "lipsum"], &reply),
+        &["lipsum"],
+        vec![p],
+        vec![w],
+    );
+    assert!(matches!(err, CompileError::PackageInstall { .. }));
 }
 
 fn command_failed() -> TlmgrError {
@@ -103,6 +205,7 @@ fn command_failed() -> TlmgrError {
 fn engine_not_found_is_code_4_and_names_the_tool() {
     let d = failure(&CompileError::EngineNotFound {
         tool: "xelatex".into(),
+        kind: tinytex::ToolKind::Engine,
     });
     assert_eq!(d.code.as_deref(), Some("Q-28-4"));
     assert!(shown(&d).contains("xelatex"), "{}", shown(&d));
@@ -210,13 +313,15 @@ fn package_install_reasons_have_one_wording_each() {
             remote: 2025,
         },
     ));
-    assert_eq!(old.code.as_deref(), Some("Q-28-7"));
+    assert_eq!(old.code.as_deref(), Some("Q-28-13"));
     let s = shown(&old);
     assert!(
-        s.contains(
-            "Your TexLive version is not updated enough to connect to the remote repository"
-        ),
-        "{s}"
+        !s.contains("update your installation"),
+        "the old advice is gone: {s}"
+    );
+    assert!(
+        s.contains("reinstall TinyTeX") && s.contains("tlnet-final"),
+        "each kind of tree gets its advice: {s}"
     );
     assert!(
         s.contains("older than the remote repository"),
@@ -452,6 +557,7 @@ fn an_unrunnable_context_is_uncoded() {
 fn a_missing_tectonic_is_code_4_and_names_where_it_looked() {
     let d = failure(&CompileError::EngineNotFound {
         tool: "tectonic".to_string(),
+        kind: tinytex::ToolKind::Engine,
     });
     let text = shown(&d);
     assert_eq!(d.code.as_deref(), Some("Q-28-4"), "{text}");
@@ -470,6 +576,7 @@ fn a_missing_tectonic_is_code_4_and_names_where_it_looked() {
 fn a_missing_latex_engine_does_not_mention_tectonic() {
     let d = failure(&CompileError::EngineNotFound {
         tool: "xelatex".to_string(),
+        kind: tinytex::ToolKind::Engine,
     });
     let text = shown(&d);
     assert!(!text.contains("tectonic"), "{text}");
@@ -599,13 +706,338 @@ fn install_guide_pointers_name_the_page() {
     let no_tex = failure(&CompileError::NoTexInstallation);
     let no_engine = failure(&CompileError::EngineNotFound {
         tool: "xelatex".into(),
+        kind: tinytex::ToolKind::Engine,
     });
     let no_tectonic = failure(&CompileError::EngineNotFound {
         tool: "tectonic".into(),
+        kind: tinytex::ToolKind::Engine,
     });
     for d in [&no_tex, &no_engine, &no_tectonic] {
         assert!(shown(d).contains(PAGE), "{}", shown(d));
     }
     let no_context = context(ContextError::NotFound(PathBuf::from("context")));
     assert!(shown(&no_context).contains(PAGE), "{}", shown(&no_context));
+}
+
+// ---- Robustness Phase 7: one rendering per `InstallCause` ----
+
+/// The packages every cause test installs.
+const PKGS: [&str; 2] = ["lipsum", "pgfplots"];
+
+/// The diagnostic for an install that failed with `cause`, from the captured reply `reply`.
+fn cause_diagnostic(cause: InstallCause, reply: &Captured) -> DiagnosticMessage {
+    let err = install_failed(
+        InstallFailure::InstallFailed,
+        tlmgr_failed(&["install", "lipsum", "pgfplots"], reply),
+        &PKGS,
+        vec![problem(&PKGS, cause, reply)],
+        Vec::new(),
+    );
+    failure(&err)
+}
+
+/// For each cause: the text its problem line must hold, the hint text that tells the user what
+/// to do, and a line of the captured stderr that must reach the diagnostic.
+fn cause_cases() -> Vec<(
+    InstallCause,
+    Captured,
+    &'static str,
+    &'static str,
+    &'static str,
+)> {
+    vec![
+        (
+            InstallCause::NoWritePermission,
+            captured!("install-readonly"),
+            "no permission to change the installation",
+            "tlmgr init-usertree",
+            "is not writable",
+        ),
+        (
+            InstallCause::ChecksumMismatch,
+            captured!("pathrepo-bad"),
+            "the repository served a corrupt file",
+            "latex-tlmgr-opts",
+            "checksum",
+        ),
+        (
+            InstallCause::DownloadFailed,
+            captured!("download-unreachable"),
+            "the download from the repository failed",
+            "Check the network connection",
+            "tlmgr:",
+        ),
+        (
+            InstallCause::TexLiveTooOld,
+            captured!("search-older-remote"),
+            "TeX Live is older than the repository",
+            "reinstall TinyTeX",
+            "older",
+        ),
+        (
+            InstallCause::NotInRepository,
+            captured!("install-nosuch"),
+            "not in the repository",
+            "spelled",
+            "nosuch",
+        ),
+        (
+            InstallCause::SilentRejection,
+            captured!("local-good"),
+            "tlmgr exited 0 but did not install it",
+            "exited 0",
+            "cannot find package",
+        ),
+        (
+            InstallCause::TlmgrOutdated,
+            captured!("install-tlmgr-outdated"),
+            "tlmgr itself needs to be updated",
+            "tlmgr update --self",
+            "needs to be updated",
+        ),
+        (
+            InstallCause::Other,
+            captured!("repo-missing"),
+            "tlmgr failed",
+            "See the excerpt",
+            "not a directory",
+        ),
+    ]
+}
+
+/// The code each cause has: the ones that need their own user action, else the fallback.
+fn cause_code(cause: InstallCause) -> &'static str {
+    match cause {
+        InstallCause::ChecksumMismatch | InstallCause::DownloadFailed => "Q-28-11",
+        InstallCause::NoWritePermission => "Q-28-12",
+        InstallCause::TexLiveTooOld => "Q-28-13",
+        InstallCause::TlmgrOutdated => "Q-28-14",
+        _ => "Q-28-7",
+    }
+}
+
+#[test]
+fn every_install_cause_renders_its_own_problem_hint_packages_and_excerpt() {
+    for (cause, reply, problem_text, hint_text, excerpt) in cause_cases() {
+        let d = cause_diagnostic(cause, &reply);
+        let s = shown(&d);
+        assert_eq!(d.code.as_deref(), Some(cause_code(cause)), "{cause:?}");
+        let p = d.problem.as_ref().map(|p| p.as_str().to_string()).unwrap();
+        assert!(p.contains(problem_text), "{cause:?} problem: {p}");
+        for pkg in PKGS {
+            assert!(p.contains(pkg), "{cause:?} names {pkg}: {p}");
+        }
+        assert!(
+            d.hints.iter().any(|h| h.as_str().contains(hint_text)),
+            "{cause:?} hint {hint_text:?}: {s}"
+        );
+        assert!(s.contains(excerpt), "{cause:?} excerpt {excerpt:?}: {s}");
+    }
+}
+
+#[test]
+fn the_causes_do_not_share_a_problem_line() {
+    let mut lines: Vec<String> = cause_cases()
+        .into_iter()
+        .map(|(cause, reply, ..)| {
+            cause_diagnostic(cause, &reply)
+                .problem
+                .unwrap()
+                .as_str()
+                .to_string()
+        })
+        .collect();
+    let n = lines.len();
+    lines.sort();
+    lines.dedup();
+    assert_eq!(lines.len(), n);
+}
+
+#[test]
+fn an_unclassified_failure_names_the_packages_shows_the_excerpt_and_the_exit_status() {
+    let reply = captured!("repo-missing");
+    let d = cause_diagnostic(InstallCause::Other, &reply);
+    let s = shown(&d);
+    assert!(s.contains("lipsum") && s.contains("pgfplots"), "{s}");
+    assert!(s.contains("not a directory"), "{s}");
+    assert!(s.contains(&format!("exit status {}", reply.status)), "{s}");
+}
+
+#[test]
+fn the_fallback_says_when_tlmgr_exited_zero_without_installing() {
+    let reply = captured!("local-good");
+    assert_eq!(reply.status, 0);
+    let d = cause_diagnostic(InstallCause::Other, &reply);
+    assert!(shown(&d).contains("exited 0"), "{}", shown(&d));
+}
+
+#[test]
+fn a_long_install_stderr_is_bounded_in_the_diagnostic() {
+    let long = Captured {
+        stderr: Box::leak(
+            (0..500)
+                .map(|i| format!("noise line {i}\n"))
+                .collect::<String>()
+                .into_boxed_str(),
+        ),
+        status: 1,
+    };
+    let err = install_failed(
+        InstallFailure::InstallFailed,
+        tlmgr_failed(&["install", "lipsum"], &long),
+        &["lipsum"],
+        vec![InstallProblem::new(
+            vec!["lipsum".into()],
+            InstallCause::Other,
+            Some(1),
+            long.stderr,
+        )],
+        Vec::new(),
+    );
+    let s = shown(&failure(&err));
+    assert!(s.lines().count() < 100, "{} lines", s.lines().count());
+    assert!(s.len() < 12_000, "{} bytes", s.len());
+}
+
+#[test]
+fn a_failed_update_warning_appears_when_the_install_fails() {
+    let reply = captured!("install-tlmgr-outdated");
+    let warn = update_failed(
+        InstallCause::DownloadFailed,
+        &captured!("update-self-unreachable"),
+    );
+    let err = install_failed(
+        InstallFailure::InstallFailed,
+        tlmgr_failed(&["install", "lipsum"], &reply),
+        &["lipsum"],
+        vec![problem(&["lipsum"], InstallCause::TlmgrOutdated, &reply)],
+        vec![warn],
+    );
+    let s = shown(&failure(&err));
+    assert!(s.contains("update --self"), "{s}");
+    assert!(s.contains("the download from the repository failed"), "{s}");
+}
+
+fn detect_setting(setting: tinytex::detect::Setting, path: &str) -> DiagnosticMessage {
+    failure(&CompileError::Detect(
+        tinytex::detect::DetectError::InvalidSetting {
+            setting,
+            path: PathBuf::from(path),
+            problem: "it is not a directory".into(),
+        },
+    ))
+}
+
+#[test]
+fn an_invalid_install_dir_names_the_setting_and_the_path_not_install_tinytex() {
+    let d = detect_setting(tinytex::detect::Setting::InstallDir, "/typo/TinyTeX");
+    let s = shown(&d);
+    assert!(
+        s.contains("TINYTEX_DIR") && s.contains("/typo/TinyTeX"),
+        "{s}"
+    );
+    assert!(!s.contains("Install TinyTeX"), "{s}");
+    assert!(s.contains("unset it"), "{s}");
+}
+
+#[test]
+fn an_invalid_tlmgr_path_names_the_setting_and_the_path() {
+    let d = detect_setting(tinytex::detect::Setting::TlmgrPath, "/typo/tlmgr");
+    let s = shown(&d);
+    assert!(s.contains("tlmgr") && s.contains("/typo/tlmgr"), "{s}");
+    assert!(!s.contains("TINYTEX_DIR"), "{s}");
+    assert!(!s.contains("Install TinyTeX"), "{s}");
+    assert!(s.contains("remove the setting"), "{s}");
+}
+
+#[test]
+fn an_incompatible_auxiliary_tool_names_the_lipo_cause_and_the_ways_around_it() {
+    let err = CompileError::ToolIncompatible {
+        tool: "biber".into(),
+        fault: tinytex::ToolFault::LipoExtractFamily,
+        macos: Some("26.1".into()),
+        output: "Usage: lipo".into(),
+        exit_code: Some(1),
+    };
+    let s = shown(&failure(&err));
+    assert!(s.contains("`biber`") && s.contains("lipo"), "{s}");
+    assert!(s.contains("backend=bibtex") && s.contains("natbib"), "{s}");
+    assert!(s.contains("plk/biber#510"), "{s}");
+    assert!(s.contains("Usage: lipo"), "the tool's output: {s}");
+}
+
+#[test]
+fn a_cancel_says_a_partly_updated_tree_is_retried_by_the_next_build() {
+    let d = failure_with(
+        &CompileError::Cancelled,
+        &ctx(true, Some(StopReason::Cancelled)),
+    );
+    let s = shown(&d);
+    assert!(
+        s.contains("partly updated") && s.contains("next build"),
+        "{s}"
+    );
+}
+
+#[test]
+fn the_first_cause_with_its_own_code_names_a_mixed_failure() {
+    let reply = captured!("install-readonly");
+    let other = captured!("install-nosuch");
+    let mixed = install_failed(
+        InstallFailure::InstallFailed,
+        tlmgr_failed(&["install", "lipsum", "pgfplots"], &reply),
+        &PKGS,
+        vec![
+            problem(&["lipsum"], InstallCause::NotInRepository, &other),
+            problem(&["pgfplots"], InstallCause::NoWritePermission, &reply),
+        ],
+        Vec::new(),
+    );
+    assert_eq!(failure(&mixed).code.as_deref(), Some("Q-28-12"));
+    let plain = install_failed(
+        InstallFailure::InstallFailed,
+        tlmgr_failed(&["install", "lipsum", "pgfplots"], &other),
+        &PKGS,
+        vec![
+            problem(&["lipsum"], InstallCause::NotInRepository, &other),
+            problem(&["pgfplots"], InstallCause::Other, &other),
+        ],
+        Vec::new(),
+    );
+    assert_eq!(failure(&plain).code.as_deref(), Some("Q-28-7"));
+}
+
+#[test]
+fn an_invalid_setting_is_code_15() {
+    for setting in [
+        tinytex::detect::Setting::InstallDir,
+        tinytex::detect::Setting::TlmgrPath,
+    ] {
+        let d = detect_setting(setting, "/typo");
+        assert_eq!(d.code.as_deref(), Some("Q-28-15"), "{setting:?}");
+    }
+}
+
+#[test]
+fn a_missing_auxiliary_tool_is_code_16_and_does_not_suggest_another_pdf_engine() {
+    let d = failure(&CompileError::EngineNotFound {
+        tool: "biber".into(),
+        kind: tinytex::ToolKind::Auxiliary,
+    });
+    assert_eq!(d.code.as_deref(), Some("Q-28-16"));
+    let s = shown(&d);
+    assert!(s.contains("`biber`") && s.contains("bibliography"), "{s}");
+    assert!(!s.contains("pdf-engine"), "{s}");
+}
+
+#[test]
+fn an_incompatible_tool_is_code_17() {
+    let err = CompileError::ToolIncompatible {
+        tool: "biber".into(),
+        fault: tinytex::ToolFault::LipoExtractFamily,
+        macos: None,
+        output: String::new(),
+        exit_code: Some(1),
+    };
+    assert_eq!(failure(&err).code.as_deref(), Some("Q-28-17"));
 }

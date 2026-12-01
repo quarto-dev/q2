@@ -111,12 +111,19 @@ pub(super) fn program(path: Option<&OsStr>, dist_bin: Option<&Path>) -> CommandS
 
 /// The program as the stage runs it: `context` from `PATH` or from the distribution the
 /// `tinytex` crate locates (filesystem lookups only; nothing is spawned).
-pub(super) fn locate_program() -> CommandSpec {
-    let dist = tinytex::detect::find(&tinytex::Config::from_env());
-    program(
+pub(super) fn locate_program() -> Result<CommandSpec, tinytex::detect::DetectError> {
+    locate_program_for(&tinytex::Config::from_env())
+}
+
+/// [`locate_program`] under `config`.
+fn locate_program_for(
+    config: &tinytex::Config,
+) -> Result<CommandSpec, tinytex::detect::DetectError> {
+    let dist = tinytex::detect::find(config)?;
+    Ok(program(
         std::env::var_os("PATH").as_deref(),
         dist.as_ref().map(|d| d.bin_dir.as_path()),
-    )
+    ))
 }
 
 /// `program` with the recipe's arguments, run from the `.tex` file's directory.
@@ -192,6 +199,20 @@ mod tests {
     }
 
     /// Quarto 1's order: the input, the engine options, then `--purgeall --batchmode`.
+    /// An invalid `TINYTEX_DIR` is the render's error, not a `context` from `PATH`
+    /// (robustness plan, Phase 4's q2 half).
+    #[test]
+    fn an_invalid_install_dir_is_an_error() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let mut config = tinytex::Config::default();
+        config.install_dir = Some(tmp.path().join("no-such-tinytex"));
+        let err = locate_program_for(&config).unwrap_err();
+        assert!(
+            matches!(err, tinytex::detect::DetectError::InvalidSetting { .. }),
+            "{err:?}"
+        );
+    }
+
     #[test]
     fn the_arguments_are_the_input_the_options_then_the_trailing_flags() {
         assert_eq!(
