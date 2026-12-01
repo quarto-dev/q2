@@ -7698,6 +7698,8 @@ version = "0.48.0"
 dependencies = [
  "anyhow",
  "async-trait",
+ "flate2",
+ "md-5",
  "pollster",
  "quarto-config",
  "quarto-core",
@@ -7709,6 +7711,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml 0.9.34+deprecated",
+ "tar",
  "tempfile",
  "thiserror 2.0.21",
  "tracing",

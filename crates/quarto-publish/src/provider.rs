@@ -177,6 +177,7 @@ impl ProviderRegistry {
     pub fn with_builtins() -> Self {
         let mut registry = Self::empty();
         registry.register(Arc::new(crate::gh_pages::GhPagesProvider::new()));
+        registry.register(Arc::new(crate::posit_connect::PositConnectProvider::new()));
         registry
     }
 

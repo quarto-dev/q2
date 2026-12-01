@@ -625,10 +625,11 @@ calls apart from the read-only `whoami`/`get_content`.
 - ~~**Q4 — Single-document source bundle.**~~ Moot for v1: source mode
   refuses a single document that has no `_quarto.yml` (§2b.1), and with a
   `_quarto.yml` it is a project, inventoried by the project rules.
-- **Q5 — Async trait style.** Should the `PublishProvider` and `PublishHost`
-  traits move to `#[async_trait(?Send)]` per the project rule, as part of P0?
-  *Recommendation:* yes. It's mechanical, nothing in the crate spawns, and
-  P0 is already changing these traits.
+- ~~**Q5 — Async trait style.**~~ Resolved 2026-12-01: keep `#[async_trait]`
+  (`Send`) on the publish traits for now. The `?Send` rule exists for code
+  in the WASM bundle, and `q2 publish` is not expected to ship there, so the
+  choice is locally inconsequential. It can be switched later if that
+  changes.
 - **Q6 — A Connect instance for end-to-end verification.** Is one available?
 
 ---
@@ -674,5 +675,57 @@ the local integration branch `feature/q2-publish-connect`.
   - The Windows cross-clippy can't run from macOS because `ring`,
     `aws-lc-sys` and `wasmtime` compile C. The new code uses no
     platform-specific API.
-- **Not done (still open, Q5):** moving the publish traits to
-  `#[async_trait(?Send)]`.
+- **Q5:** the publish traits keep `#[async_trait]` (resolved; see §7).
+
+### 2026-12-01 — P1 (bd-9bx1od3e) done: `--mode rendered`
+
+The code is in `crates/quarto-publish/src/posit_connect/`:
+
+| File | Contents |
+|---|---|
+| `accounts.rs` | Credential resolution, as a pure function over `CredentialSources`; Q1's `accounts.json` |
+| `client.rs` | Typed `/__api__/v1` calls over `PublishHost::http` |
+| `manifest.rs` | The `static` manifest |
+| `bundle.rs` | MD5 checksums and the `.tar.gz` writer |
+| `mod.rs` | The provider |
+
+The CLI is `PositConnectArgs` (`--mode/--server/--api-key|--token/--id/--title`),
+aliased as `connect`.
+
+**Deviations and decisions:**
+- **No `platform`.** The manifest omits `platform` (Q1 wrote a fake
+  `"4.2.0"`). It still needs checking against a real Connect (see below).
+- **Retitling.** Unlike Q1, an explicit `--title` on existing content is
+  pushed with `PATCH content/{guid}`.
+- **When the record is written.** `_publish.yml` is written right after
+  the deploy starts, before waiting. A failed or interrupted deploy
+  therefore still re-publishes to the same content next time.
+- **Saved accounts are read-only** until P4 (interactive login).
+- **`--no-render` is still refused** (`requires_render`), as in P0.
+  Publishing an existing output directory as-is is a possible follow-up.
+- **Browser opening.** `execute()` now opens `admin_url` or `url` after a
+  publish. Previously no provider opened a browser, although `--browser`
+  is the default.
+- **Document titles** come from the front matter's `title:`.
+
+**Verification:**
+- **Unit and integration tests:**
+  - 31 Connect tests, including 13 end-to-end flows in
+    `tests/integration/posit_connect_flow.rs` against a fake-Connect
+    `PublishHost`. They cover create, republish, retitle, `--id`, the 409
+    retry, a stale record, a failed task, `--no-wait`, a dry run, viewers,
+    a bad key, source mode refused, and the browser.
+  - `cargo nextest run -p quarto -p quarto-publish`: 1130 passed, 2
+    skipped. Clippy `-D warnings` is clean.
+- **Real binary against a loopback mock Connect** (a Python
+  `http.server`; script kept outside the repo):
+  - **Website:** a 21-file render was sent as a 488 KB
+    `application/gzip` bundle with the expected `static` manifest. The
+    task log was streamed, and `_publish.yml` got
+    `source: project` / `connect: [{id, url}]`.
+  - **Re-publish** issued `GET content/g-123` and no create.
+  - **Single document:** only `report.html` and `report_files/**` were
+    bundled, `primary_html: report.html` with no `content_category`, and
+    `source: report.qmd`.
+- **Not yet verified against a real Posit Connect.** That is still needed
+  for the manifest without `platform` and the exact response shapes.
