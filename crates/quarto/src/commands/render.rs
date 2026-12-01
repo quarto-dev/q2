@@ -1247,13 +1247,20 @@ fn render_project(
     // and surface config-parse diagnostics (ambiguous / incomplete
     // project-type extensions) once per run.
     let config_ctx = config_source_context(&config_sources).unwrap_or_default();
-    for diagnostic in render_scripts::underscore_typo_diagnostics(&project.config)
-        .into_iter()
-        .chain(quarto_core::project::project_kind_diagnostics(
-            &project.config,
-        ))
-        .chain(project.config.config_diagnostics.iter().cloned())
-    {
+    // These never reach the render summary, so the project's
+    // `diagnostics:` policy is applied here (bd-i72u0l3v). They are about
+    // the project config, so no narrower scope applies.
+    let mut config_diagnostics: Vec<_> =
+        render_scripts::underscore_typo_diagnostics(&project.config)
+            .into_iter()
+            .chain(quarto_core::project::project_kind_diagnostics(
+                &project.config,
+            ))
+            .chain(project.config.config_diagnostics.iter().cloned())
+            .collect();
+    quarto_core::diagnostic_policy::DiagnosticPolicy::for_project(&project.config)
+        .apply(&mut config_diagnostics);
+    for diagnostic in config_diagnostics {
         // `emit_cli_diagnostic` guards both forms. The text form passes
         // `None` as its `SourceContext`, which never reaches a renderer,
         // so its byte-slicing path is unreachable today: in the locked
@@ -3665,6 +3672,12 @@ mod tests {
 
         fn diagnostics_mut(&mut self) -> &mut [DiagnosticMessage] {
             &mut self.diagnostics
+        }
+
+        fn diagnostic_scope(
+            &mut self,
+        ) -> Option<quarto_core::project::orchestrator::OutputDiagnosticScope<'_>> {
+            None
         }
     }
 

@@ -83,7 +83,7 @@ pub trait Pass2Renderer {
     ///   plus the full [`crate::pipeline::RenderOutput`]).
     /// - WASM ([`RenderToHtmlRenderer`]): [`WasmPassTwoOutput`]
     ///   carrying HTML + diagnostics + drained per-page artifacts.
-    type Output;
+    type Output: super::orchestrator::OutputDiagnostics;
 
     /// Render a single page in Pass-2.
     ///

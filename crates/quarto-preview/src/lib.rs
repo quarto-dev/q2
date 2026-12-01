@@ -601,13 +601,19 @@ fn run_boot_pre_render_scripts(project_root: &std::path::Path) {
             return;
         }
     };
-    for diagnostic in render_scripts::underscore_typo_diagnostics(&project.config)
-        .into_iter()
-        .chain(quarto_core::project::project_kind_diagnostics(
-            &project.config,
-        ))
-        .chain(project.config.config_diagnostics.iter().cloned())
-    {
+    // Not part of any render summary, so the project's `diagnostics:`
+    // policy is applied here (bd-i72u0l3v).
+    let mut config_diagnostics: Vec<_> =
+        render_scripts::underscore_typo_diagnostics(&project.config)
+            .into_iter()
+            .chain(quarto_core::project::project_kind_diagnostics(
+                &project.config,
+            ))
+            .chain(project.config.config_diagnostics.iter().cloned())
+            .collect();
+    quarto_core::diagnostic_policy::DiagnosticPolicy::for_project(&project.config)
+        .apply(&mut config_diagnostics);
+    for diagnostic in config_diagnostics {
         eprintln!(
             "{}",
             diagnostic.to_text_with_options(None, &stderr_text_options())

@@ -58,6 +58,7 @@ pub mod render_pandoc_formats_e2e;
 pub mod render_record_sources_cli;
 pub mod render_scripts_cli;
 pub mod revealjs_cli;
+pub mod scoped_diagnostic_suppression_cli;
 pub mod smoke_all;
 pub mod smoke_all_remote;
 pub mod strict_mode;

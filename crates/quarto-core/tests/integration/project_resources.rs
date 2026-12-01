@@ -374,6 +374,23 @@ mod orchestrator_engine_channel {
         resource_report: DocumentResourceReport,
     }
 
+    /// The mock carries no diagnostics.
+    impl quarto_core::project::orchestrator::OutputDiagnostics for MockOutput {
+        fn diagnostics(&self) -> &[quarto_error_reporting::DiagnosticMessage] {
+            &[]
+        }
+
+        fn diagnostics_mut(&mut self) -> &mut [quarto_error_reporting::DiagnosticMessage] {
+            &mut []
+        }
+
+        fn diagnostic_scope(
+            &mut self,
+        ) -> Option<quarto_core::project::orchestrator::OutputDiagnosticScope<'_>> {
+            None
+        }
+    }
+
     /// Mock renderer: writes a one-byte placeholder file per doc and
     /// emits a hard-coded `DocumentResourceReport` so the orchestrator
     /// has something to drain.
