@@ -93,6 +93,7 @@ As you work through a plan:
 2. **Check off items** by changing `- [ ]` to `- [x]`
 3. **Keep the plan file current** - it serves as both a roadmap and progress tracker
 4. **Add new items** if you discover additional work during implementation
+5. **Close the plan in the same PR**: the PR that completes the work sets the plan's `status: done` (see `claude-notes/instructions/writing-notes.md`)
 
 ### When to Use Plan Files
 

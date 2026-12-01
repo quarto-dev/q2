@@ -90,6 +90,11 @@ comment, not in a `**Status:**` line. `braid.strand` is a bare strand id (the
 key tools look the strand up by), never a formatted string; relationships to
 other strands go in its comment or in the body. Dates are ISO `YYYY-MM-DD`.
 
+Set `status: done` in the PR that finishes the plan's work, not in a commit
+after it merges: the PR is merged only if the work is done, so the plan should
+say so when it lands. A plan that spans several PRs stays `in-progress` until
+the last one.
+
 Single-quote the title (write a `'` inside it as `''`): in single quotes a
 backslash escape such as `\@` reaches the markdown parser unchanged, while in
 double quotes YAML rejects it. The title is markdown, so code spans work.

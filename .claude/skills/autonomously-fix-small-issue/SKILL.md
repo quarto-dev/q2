@@ -163,7 +163,8 @@ Write a short plan at `claude-notes/plans/<YYYY-MM-DD>-<slug>.md` with the
 usual front matter (`title`, `date`, `description`), the strand id, the
 issue URL, an Overview (current behaviour → new behaviour, with code
 locations), and a checkbox work-item list. Keep it short — it is the record,
-not a design doc. Tick items as you finish them.
+not a design doc. Tick items as you finish them, and set `status: done`
+before you push the PR.
 
 The note is qmd, not GitHub Markdown: CI runs `q2 render --strict
 claude-notes`, and any warning fails the PR (see `AGENTS.md` and
