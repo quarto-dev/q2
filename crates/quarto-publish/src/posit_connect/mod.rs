@@ -9,8 +9,9 @@
 //!   output as an `appmode: static` bundle. Works on every Connect.
 //! - **`source`**: upload sources + a `quarto-static` manifest and let
 //!   Connect render with q2 ([`source`], [`requires`], [`python`]).
-//!   Projects only (a `_quarto.yml`); engines `markdown` and `jupyter`
-//!   (Python kernels, with a `requirements.txt`); knitr is P6. `--write-manifest` writes the manifest into the
+//!   Projects only (a `_quarto.yml`); engines `markdown`, `jupyter`
+//!   (Python kernels, with a `requirements.txt`) and `knitr` (with an
+//!   `renv.lock`, [`renv`]). `--write-manifest` writes the manifest into the
 //!   project without publishing (for Connect's git-backed content).
 //!
 //! Flow (Q1's `rsconnect.ts`, restructured into prepare → commit):
@@ -31,6 +32,7 @@ pub mod bundle;
 pub mod client;
 pub mod manifest;
 pub mod python;
+pub mod renv;
 pub mod requires;
 pub mod source;
 
@@ -325,7 +327,7 @@ impl PublishProvider for PositConnectProvider {
             None => None,
         };
 
-        let (files, manifest) = match opts.mode {
+        let (files, manifest, overrides) = match opts.mode {
             ConnectMode::Rendered => {
                 if !ux.render {
                     return Err(unable_to_publish(
@@ -334,10 +336,12 @@ impl PublishProvider for PositConnectProvider {
                          meaningful with --mode source (which never renders locally)",
                     ));
                 }
-                rendered_bundle_parts(input, renderer, host).await?
+                let (files, manifest) = rendered_bundle_parts(input, renderer, host).await?;
+                (files, manifest, bundle::Overrides::new())
             }
             ConnectMode::Source => {
                 let (plan, files, manifest) = source_bundle_parts(renderer).await?;
+                let overrides = plan.overrides.clone();
                 host.emit(PublishEvent::Note {
                     message: format!(
                         "Source bundle: {} files; Connect renders {} with Quarto {} ({})",
@@ -348,7 +352,7 @@ impl PublishProvider for PositConnectProvider {
                     ),
                 })
                 .await;
-                (files, manifest)
+                (files, manifest, overrides)
             }
         };
 
@@ -357,8 +361,9 @@ impl PublishProvider for PositConnectProvider {
             .tempdir()
             .map_err(|e| PublishError::Other(anyhow::anyhow!("creating bundle dir: {e}")))?;
         let bundle_path = bundle_dir.path().join("bundle.tar.gz");
-        let summary = bundle::write_bundle(&files.base_dir, &manifest, &bundle_path)
-            .map_err(|e| PublishError::Other(anyhow::anyhow!("writing bundle: {e}")))?;
+        let summary =
+            bundle::write_bundle_with(&files.base_dir, &manifest, &overrides, &bundle_path)
+                .map_err(|e| PublishError::Other(anyhow::anyhow!("writing bundle: {e}")))?;
 
         let title = opts.title.clone().unwrap_or_else(|| input.title.clone());
         let retitle = opts.title.clone().filter(|t| {
@@ -546,8 +551,9 @@ async fn source_bundle_parts(
     let inventory = renderer.inventory().await?;
     let plan =
         source::plan_source_bundle(&inventory).map_err(|m| unable_to_publish(PROVIDER_NAME, m))?;
-    let checksums = bundle::checksum_files(&inventory.project_dir, &plan.files)
-        .map_err(|e| unable_to_publish(PROVIDER_NAME, format!("reading sources: {e}")))?;
+    let checksums =
+        bundle::checksum_files_with(&inventory.project_dir, &plan.files, &plan.overrides)
+            .map_err(|e| unable_to_publish(PROVIDER_NAME, format!("reading sources: {e}")))?;
     let manifest = manifest::source_manifest(&plan, checksums);
     let files = crate::types::PublishFiles {
         base_dir: inventory.project_dir.clone(),

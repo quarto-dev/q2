@@ -20,8 +20,34 @@ pub fn checksum_files(
     base_dir: &Path,
     files: &[String],
 ) -> std::io::Result<BTreeMap<String, FileEntry>> {
+    checksum_files_with(base_dir, files, &Overrides::new())
+}
+
+/// Bundle-only replacement contents, keyed by forward-slash relative
+/// path: the bundle carries these bytes instead of the file on disk
+/// (e.g. an `.Rprofile` with renv activation commented out). The user's
+/// file is never modified.
+pub type Overrides = BTreeMap<String, Vec<u8>>;
+
+/// [`checksum_files`], hashing override contents where given.
+pub fn checksum_files_with(
+    base_dir: &Path,
+    files: &[String],
+    overrides: &Overrides,
+) -> std::io::Result<BTreeMap<String, FileEntry>> {
     let mut out = BTreeMap::new();
     for rel in files {
+        if let Some(bytes) = overrides.get(&to_wire_path(rel)) {
+            let mut hasher = Md5::new();
+            hasher.update(bytes);
+            out.insert(
+                to_wire_path(rel),
+                FileEntry {
+                    checksum: format!("{:x}", hasher.finalize()),
+                },
+            );
+            continue;
+        }
         let path = base_dir.join(rel);
         let mut file = File::open(&path)
             .map_err(|e| std::io::Error::new(e.kind(), format!("{}: {e}", path.display())))?;
@@ -55,6 +81,16 @@ pub fn write_bundle(
     manifest: &Manifest,
     out: &Path,
 ) -> std::io::Result<BundleSummary> {
+    write_bundle_with(base_dir, manifest, &Overrides::new(), out)
+}
+
+/// [`write_bundle`], taking override contents where given.
+pub fn write_bundle_with(
+    base_dir: &Path,
+    manifest: &Manifest,
+    overrides: &Overrides,
+    out: &Path,
+) -> std::io::Result<BundleSummary> {
     let gz = flate2::write::GzEncoder::new(
         BufWriter::new(File::create(out)?),
         flate2::Compression::default(),
@@ -63,6 +99,15 @@ pub fn write_bundle(
     tar.mode(tar::HeaderMode::Deterministic);
     let mut bytes = 0u64;
     for rel in manifest.files.keys() {
+        if let Some(data) = overrides.get(rel) {
+            bytes += data.len() as u64;
+            let mut header = tar::Header::new_gnu();
+            header.set_size(data.len() as u64);
+            header.set_mode(0o644);
+            header.set_cksum();
+            tar.append_data(&mut header, rel, data.as_slice())?;
+            continue;
+        }
         let path = base_dir.join(rel);
         bytes += std::fs::metadata(&path)?.len();
         tar.append_path_with_name(&path, rel)?;
@@ -133,6 +178,43 @@ mod tests {
         let parsed: Manifest = serde_json::from_str(&seen["manifest.json"]).unwrap();
         assert_eq!(parsed, manifest);
         assert!(!parsed.files.contains_key("manifest.json"));
+    }
+
+    #[test]
+    fn overrides_replace_file_contents_in_checksums_and_archive() {
+        let dir = tempfile::TempDir::new().unwrap();
+        std::fs::write(
+            dir.path().join(".Rprofile"),
+            "source(\"renv/activate.R\")\n",
+        )
+        .unwrap();
+        let files = vec![".Rprofile".to_string()];
+        let mut overrides = Overrides::new();
+        overrides.insert(".Rprofile".into(), b"# neutralized\n".to_vec());
+        let sums = checksum_files_with(dir.path(), &files, &overrides).unwrap();
+        // md5("# neutralized\n")
+        let expected = format!("{:x}", Md5::digest(b"# neutralized\n"));
+        assert_eq!(sums[".Rprofile"].checksum, expected);
+        let manifest = static_manifest("x", PublishKind::Site, sums);
+        let out = dir.path().join("b.tar.gz");
+        write_bundle_with(dir.path(), &manifest, &overrides, &out).unwrap();
+        let mut archive =
+            tar::Archive::new(flate2::read::GzDecoder::new(File::open(&out).unwrap()));
+        let mut found = None;
+        for e in archive.entries().unwrap() {
+            let mut e = e.unwrap();
+            if e.path().unwrap().to_string_lossy() == ".Rprofile" {
+                let mut body = String::new();
+                e.read_to_string(&mut body).unwrap();
+                found = Some(body);
+            }
+        }
+        assert_eq!(found.as_deref(), Some("# neutralized\n"));
+        // The user's file is untouched.
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join(".Rprofile")).unwrap(),
+            "source(\"renv/activate.R\")\n"
+        );
     }
 
     #[test]

@@ -893,3 +893,68 @@ silently. Filed as **bd-slbs16ce**. Rendering is unaffected.
     - **The §2b.4 working assumption holds as-is.**
   - A server-side re-render (`POST /v1/content/{guid}/render`) also
     succeeded (code 0).
+
+### 2026-12-01 — P6 (bd-k8wqffyw) done: source mode + knitr, from `renv.lock`
+
+**What Connect reads** (`manifest/convert.go`, `buildPackratPackage`,
+`buildRepos`). It converts `packages` into `packrat.lock`, and per
+package it reads only:
+- `Source`: the repository *name*, or `github`/`gitlab`/`bitbucket`;
+- `Repository`: the URL, which may be empty;
+- `description.{Package, Version, Depends, Imports, LinkingTo}`;
+- the git `Remote*` fields.
+
+`platform` and `environment.r.requires` pick the R version.
+
+**New module** `posit_connect/renv.rs`, mirroring rsconnect's
+`standardizeRenvPackage` without network or R:
+- **`Source: Repository`** packages get `Source` = the lockfile's
+  repository name, and `Repository` = that name's URL from
+  `R.Repositories`.
+- **Git hosts** become a lowercase source with their `Remote*` fields.
+- **`RemoteType: standard`** drops its `Remote*` fields.
+- **DESCRIPTION fields.** The lockfile's string and array fields
+  become `description`, minus Hash/Source/Repository/Requirements.
+  `Requirements` becomes `Imports` when the lockfile has no
+  `Depends`/`Imports`/`LinkingTo`.
+- **`environment.r.requires`** is `~=X.Y.0`, from `R.Version`.
+- **Refused:**
+  - `Local`, unknown and Bioconductor packages;
+  - a lockfile without `knitr`, `rmarkdown` and `jsonlite` (what q2's
+    knitr engine loads; see `engine/knitr/*_tests.rs`);
+  - Python chunks owned by knitr (reticulate);
+  - no `renv.lock`.
+- **`.Rprofile`.** A root `.Rprofile` that sources `renv/activate.R` or
+  `packrat/init.R` ships with those lines commented out. That uses the
+  new `bundle::Overrides` (bundle-only bytes, which feed both the
+  checksum and the tar entry). The user's file is untouched.
+- **No local R needed.** Publishing knitr content needs no R on the
+  publisher's machine, because Pass 1 resolves engines without running
+  code. A CLI test covers this.
+
+**Verification:**
+- Unit tests in `renv.rs`, `source.rs` and `bundle.rs`, plus 2 new CLI
+  tests.
+- `cargo nextest run -p quarto -p quarto-publish -p quarto-core`: 10068
+  passed. Clippy is clean.
+- **Real Connect.** The lockfile was a real `renv::snapshot()` of
+  knitr, rmarkdown and jsonlite from this Mac's library: 25 CRAN
+  packages, R 4.6.2. `renv` was installed into a temporary library under
+  `~/.cache/q2-connect-e2e/`.
+  - **Run A, R 4.6.2 as locked:** Connect refused with "no compatible
+    environment … R version ~=4.6.0 (available versions: 4.5.2)", passed
+    through to the user. This is the R twin of the Python finding.
+  - **Run B, `R.Version` edited to 4.5.2** (simulating a project locked
+    under 4.5):
+    - Connect did the "manifest.json to packrat transformation" and
+      installed all 25 packages (jsonlite 2.0.0, knitr 1.52,
+      rmarkdown 2.32, …).
+    - connect-quarto set `QUARTO_R=/opt/R/4.5.2/bin/Rscript`, and q2
+      2.0.49 rendered both pages.
+    - The served page shows `R 4.5.2 knitr 1.52 lib
+      /connect/mnt/app/packrat/lib/…/4.5.2`.
+  - **Run C, a typical renv project:** an `.Rprofile` with
+    `source("renv/activate.R")` plus an option, and an `renv/activate.R`
+    that calls `stop()`. The rest of the `.Rprofile` ran on Connect (the
+    page shows `rprofile-ran`), and the activation line did not.
+  - A server-side re-render passed (code 0).
