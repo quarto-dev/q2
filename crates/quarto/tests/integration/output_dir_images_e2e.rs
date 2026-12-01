@@ -5,6 +5,10 @@
  * q2-preview hub-parity Plan 2: `q2 render --output-dir` keeps images
  * for an absolute and a relative directory (the relative one used to be
  * re-interpreted against the project dir), for docx and typst.
+ *
+ * `--output-dir` replaces the project's output directory, so the page
+ * keeps its project-relative subdirectory under it (`sub/a.qmd` →
+ * `<out>/sub/a.docx`), as in Quarto 1 (GH #1438).
  */
 
 use std::io::Read;
@@ -99,11 +103,14 @@ fn docx_keeps_images_for_absolute_and_relative_output_dir() {
     let (_temp, work) = fixture();
     let abs = work.join("out-abs");
     render(&work, "docx", abs.to_str().unwrap());
-    assert!(docx_has_image(&abs.join("a.docx")), "absolute --output-dir");
+    assert!(
+        docx_has_image(&abs.join("sub/a.docx")),
+        "absolute --output-dir"
+    );
 
     render(&work, "docx", "out-rel");
     assert!(
-        docx_has_image(&work.join("out-rel/a.docx")),
+        docx_has_image(&work.join("out-rel/sub/a.docx")),
         "relative --output-dir (resolved against the cwd)"
     );
 }
@@ -116,5 +123,5 @@ fn typst_builds_with_relative_output_dir_inside_the_project() {
     }
     let (_temp, work) = fixture();
     render(&work, "typst", "proj/.quarto/preview-out/r");
-    assert!(work.join("proj/.quarto/preview-out/r/a.pdf").is_file());
+    assert!(work.join("proj/.quarto/preview-out/r/sub/a.pdf").is_file());
 }

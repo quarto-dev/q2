@@ -337,16 +337,12 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<()> {
 /// already built in `checkout_root/target/debug/`, relocate the result to
 /// `out_dir`, and stamp it with a manifest recording `commit_sha`.
 ///
-/// Deliberately does **not** pass `--output-dir <out_dir>`: for a
-/// full-project render (as opposed to a single-doc render) that flag only
-/// affects `determine_output_paths`' per-file target, not
-/// `ResourceResolverContext`'s `allowed_output_roots()` security boundary,
-/// which is still derived from `project.output_dir` (the project's
-/// *configured* output directory, e.g. website's default `_site`) —
-/// pointing `--output-dir` outside the project tree makes every single
-/// file's destination fail the "is not under any allowed root" check.
-/// Instead this renders to the project's own configured location and
-/// relocates the result itself, entirely outside the security boundary.
+/// Does not pass `--output-dir <out_dir>`: it renders to the project's
+/// own configured location and relocates the result itself. (The original
+/// reason — `--output-dir` left the `OutputSink`'s allowed root at the
+/// configured `project.output_dir`, so writes were refused — no longer
+/// holds since GH #1438 applies the flag at project discovery; relocating
+/// also keeps the captured tree identical to a plain `q2 render`.)
 fn capture_render(
     checkout_root: &Path,
     corpus: &str,
