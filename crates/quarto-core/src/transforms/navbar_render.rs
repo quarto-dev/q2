@@ -97,6 +97,26 @@ impl AstTransform for NavbarRenderTransform {
             ctx.project_index.as_deref(),
             &mut local_diags,
         );
+        // Tool links (`navbar.tools`, a book's repository, download and
+        // share tools) resolve like any navbar link: a root-relative
+        // download (`/Book.epub`) becomes page-relative, and an external
+        // or share link passes through.
+        for tool in navbar.tools.iter_mut() {
+            for link in
+                std::iter::once(&mut tool.href).chain(tool.menu.iter_mut().map(|m| &mut m.href))
+            {
+                if let Some(href) = link.as_mut() {
+                    *href = resolve_href_for_html(
+                        href,
+                        ctx.resource_resolver.as_ref(),
+                        ctx.project_index.as_deref(),
+                        NavSurface::Navbar,
+                        None,
+                        &mut local_diags,
+                    );
+                }
+            }
+        }
         // Brand `logo-href` (bd-jgeu) — same treatment as ordinary
         // nav items so user-supplied .qmd / project-relative paths
         // resolve and relativize. Pass the source location through

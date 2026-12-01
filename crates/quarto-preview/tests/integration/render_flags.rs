@@ -2,7 +2,6 @@
 //! `GET /api/preview/config`, and the runtime factory every native site of
 //! the server goes through (`--profile`).
 
-use std::net::TcpListener as StdTcpListener;
 use std::time::Duration;
 
 use quarto_core::ProjectContext;
@@ -15,24 +14,16 @@ use quarto_preview::{EnginePolicy, PreviewConfig, RenderFlags, run_with_on_ready
 use quarto_system_runtime::{NativeRuntime, SystemRuntime};
 use tokio::sync::oneshot;
 
-fn pick_free_port() -> u16 {
-    let listener = StdTcpListener::bind("127.0.0.1:0").expect("probe bind");
-    let port = listener.local_addr().expect("local_addr").port();
-    drop(listener);
-    port
-}
-
 /// Boot a real server with `render` and return the parsed config body.
 async fn config_body(render: RenderFlags) -> serde_json::Value {
     let project = tempfile::TempDir::with_prefix("q2-preview-render-flags-").unwrap();
     std::fs::write(project.path().join("index.qmd"), "# Hi\n").unwrap();
     let data = tempfile::TempDir::with_prefix("q2-preview-render-flags-data-").unwrap();
-    let port = pick_free_port();
     let config = PreviewConfig {
         render,
         upstream: None,
         host: "127.0.0.1".to_string(),
-        port,
+        port: 0,
         project_root: Some(project.path().to_path_buf()),
         single_file: None,
         data_dir: data.path().to_path_buf(),
@@ -49,14 +40,15 @@ async fn config_body(render: RenderFlags) -> serde_json::Value {
     let (ready_tx, ready_rx) = oneshot::channel();
     let mut ready_tx = Some(ready_tx);
     let handle = tokio::spawn(async move {
-        run_with_on_ready(config, move |_ctx| {
+        run_with_on_ready(config, move |ctx| {
             if let Some(tx) = ready_tx.take() {
-                let _ = tx.send(());
+                // `on_ready` fires with the listener bound.
+                let _ = tx.send(ctx.local_addr().expect("the server is bound").port());
             }
         })
         .await
     });
-    tokio::time::timeout(Duration::from_secs(10), ready_rx)
+    let port = tokio::time::timeout(Duration::from_secs(10), ready_rx)
         .await
         .expect("server reached on_ready within 10s")
         .expect("on_ready fired");

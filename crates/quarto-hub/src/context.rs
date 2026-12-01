@@ -279,6 +279,11 @@ pub struct HubContext {
     /// See [`HubConfig::disk_write_policy`]. Applied to every filesystem
     /// sync this context performs (initial, periodic, watcher-triggered).
     disk_write_policy: DiskWritePolicy,
+
+    /// The address the TCP listener bound, set once right after the bind.
+    /// With `HubConfig::port` 0 this is how a caller learns the port the
+    /// system picked. Unset in unix-socket mode and before the bind.
+    local_addr: OnceLock<std::net::SocketAddr>,
 }
 
 impl HubContext {
@@ -485,6 +490,7 @@ impl HubContext {
             revocations,
             register_root_ws,
             disk_write_policy,
+            local_addr: OnceLock::new(),
         })
     }
 
@@ -610,6 +616,17 @@ impl HubContext {
     /// Whether auth cookies should omit the `Secure` flag (HTTP dev mode).
     pub fn allow_insecure_auth(&self) -> bool {
         self.allow_insecure_auth
+    }
+
+    /// The address the TCP listener is bound to, once it is bound. A
+    /// server that fires `on_ready` has bound it (see `run_server_with`).
+    pub fn local_addr(&self) -> Option<std::net::SocketAddr> {
+        self.local_addr.get().copied()
+    }
+
+    /// Record the bound TCP address. Called once by the server after the bind.
+    pub(crate) fn set_local_addr(&self, addr: std::net::SocketAddr) {
+        let _ = self.local_addr.set(addr);
     }
 
     /// See [`HubConfig::register_root_ws`].

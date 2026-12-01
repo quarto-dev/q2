@@ -581,19 +581,20 @@ falls back keeps working.
 with `tostring`, and still works with `table.concat`:
 
 ``` lua
-if quarto.version < "0.36" then
-  quarto.log.warning("this filter needs Quarto 0.36 or newer")
+if quarto.version < "2.0.49" then
+  quarto.log.warning("this filter needs Quarto 2.0.49 or newer")
 end
-print(tostring(quarto.version))           -- "0.36.0"
-print(table.concat(quarto.version, "."))  -- "0.36.0"
-quarto.version:must_be_at_least("0.36")   -- raises if older
+print(tostring(quarto.version))             -- "2.0.49"
+print(table.concat(quarto.version, "."))    -- "2.0.49"
+quarto.version:must_be_at_least("2.0.49")   -- raises if older
 ```
 
 `pandoc.types.Version` builds one from a string, a number or a list of
 integers, and `PANDOC_VERSION` / `PANDOC_API_VERSION` are `Version` objects
-as well. Quarto 2 releases are numbered `0.x` for now, so a filter that must
-tell the two apart can test `quarto.version < "1"`: true here, false on
-Quarto 1.
+as well. Quarto 2 releases are numbered `2.0.x`, so a filter that must tell
+the two apart can test `quarto.version >= "2"`: true here, false on Quarto 1.
+(Releases before 2.0.49 were numbered `0.x`; a filter that tested
+`quarto.version < "1"` to detect them needs updating.)
 
 ## Failing a render
 

@@ -11,7 +11,8 @@
 //! [`BookPageMetaTransform`] puts `book.description` in
 //! `<meta name="description">` on every page that has no description of
 //! its own, as Quarto 1 does. (A chapter page's `<title>` comes from its
-//! title block: see [`super::BookChapterTitleTransform`].)
+//! title block: see [`super::BookChapterTitleTransform`].) It also turns
+//! the table of contents on for HTML pages that do not set `toc`.
 //!
 //! [`BookHomeMetaTransform`] gives the home page the book's title block.
 //!
@@ -21,6 +22,7 @@ use quarto_pandoc_types::ConfigValue;
 use quarto_pandoc_types::pandoc::Pandoc;
 
 use crate::Result;
+use crate::format::PipelineProfile;
 use crate::project::ProjectKind;
 use crate::project::book::BookRenderItemKind;
 use crate::render::RenderContext;
@@ -71,6 +73,18 @@ impl AstTransform for BookPageMetaTransform {
                 &["description-meta"],
                 ConfigValue::new_string(description, source_info.clone()),
             );
+        }
+
+        // An HTML book page has a table of contents unless the author says
+        // otherwise: Quarto 1's book project defaults `toc: true` for HTML.
+        // Other book formats keep their own defaults.
+        let html_page = matches!(
+            PipelineProfile::from_format(&ctx.format.target_format),
+            PipelineProfile::HtmlRender | PipelineProfile::HtmlPreview
+        );
+        if html_page && ast.meta.get("toc").is_none() {
+            ast.meta
+                .insert_path(&["toc"], ConfigValue::new_bool(true, source_info));
         }
 
         Ok(())

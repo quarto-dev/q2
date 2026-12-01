@@ -439,25 +439,7 @@ pub async fn recompute_staleness(
             }
         }
     };
-    let target_value = Some(is_stale);
-    let flipped = existing.staleness != target_value;
-    if flipped {
-        let updated = CaptureRef {
-            capture_doc_id: existing.capture_doc_id.clone(),
-            staleness: target_value,
-            state: existing.state,
-            last_error: existing.last_error.clone(),
-        };
-        ctx.index()
-            .set_capture(rel_path, &updated)
-            .map_err(|e| RecordError::SidecarFailed(format!("{}", e)))?;
-
-        tracing::debug!(
-            rel_path = %rel_path,
-            staleness = is_stale,
-            "updated sidecar staleness",
-        );
-    }
+    let flipped = apply_staleness(&ctx, rel_path, &existing, is_stale)?;
 
     // C.6 Auto policy: whenever the document is stale (not only on a fresh-to-stale flip),
     // kick off a re-execute so the SPA sees a fresh capture without requiring the user to
@@ -477,6 +459,48 @@ pub async fn recompute_staleness(
     }
 
     Ok(flipped)
+}
+
+/// Store the staleness `recompute_staleness` computed by comparing the file against
+/// `compared`, the sidecar entry it read before it started. Returns whether it wrote.
+///
+/// The comparison takes a pipeline run, and a re-execute may store a newer capture
+/// meanwhile. The write is therefore a compare-and-set under the index lock: it changes
+/// only the staleness flag, and only while the entry still names the capture that was
+/// compared. A newer capture is left alone; the run that stored it re-checks the file
+/// against it when it ends. A blind write here put the older capture back, so that
+/// re-check compared the file against the wrong capture and a revert to that capture's
+/// text never re-ran.
+fn apply_staleness(
+    ctx: &Arc<HubContext>,
+    rel_path: &str,
+    compared: &CaptureRef,
+    is_stale: bool,
+) -> Result<bool, RecordError> {
+    let target_value = Some(is_stale);
+    let wrote = ctx
+        .index()
+        .update_capture(rel_path, |current| {
+            let current = current?;
+            if current.capture_doc_id != compared.capture_doc_id
+                || current.staleness == target_value
+            {
+                return None;
+            }
+            Some(CaptureRef {
+                staleness: target_value,
+                ..current
+            })
+        })
+        .map_err(|e| RecordError::SidecarFailed(format!("{}", e)))?;
+    if wrote {
+        tracing::debug!(
+            rel_path = %rel_path,
+            staleness = is_stale,
+            "updated sidecar staleness",
+        );
+    }
+    Ok(wrote)
 }
 
 /// Encode and store a capture run as a samod binary doc: a record doc when the
@@ -730,6 +754,71 @@ mod tests {
                 .unwrap(),
         );
         (temp, ctx)
+    }
+
+    /// A staleness check compares the file against the capture it read first, then writes
+    /// its verdict seconds later. A re-execute that stored a newer capture in between owns
+    /// the entry: the late write must not put the older capture back. If it did, the run's
+    /// end-of-run re-check would compare the file against the older capture, and a revert
+    /// to that capture's text would read fresh and never run (the intermittent timeout in
+    /// `live_reexecute::the_cache_does_not_answer_a_re_execute_under_engine_only_sources`).
+    #[tokio::test]
+    async fn a_staleness_write_does_not_replace_a_capture_stored_meanwhile() {
+        let (_t, ctx) = fresh_ctx().await;
+        let compared = CaptureRef {
+            capture_doc_id: "run-1".to_string(),
+            staleness: Some(true),
+            state: Some(quarto_hub::index::CaptureState::Running),
+            last_error: None,
+        };
+        ctx.index().set_capture("doc.qmd", &compared).unwrap();
+
+        // The run in flight stores its capture after the check read the entry.
+        let stored = CaptureRef {
+            capture_doc_id: "run-2".to_string(),
+            staleness: Some(false),
+            state: Some(quarto_hub::index::CaptureState::Idle),
+            last_error: None,
+        };
+        ctx.index().set_capture("doc.qmd", &stored).unwrap();
+
+        // The check found the file equal to run 1's capture.
+        let wrote = apply_staleness(&ctx, "doc.qmd", &compared, false).unwrap();
+
+        assert!(
+            !wrote,
+            "a verdict about run 1 has nothing to say about run 2"
+        );
+        assert_eq!(ctx.index().get_capture("doc.qmd"), Some(stored));
+    }
+
+    /// The staleness write changes only the flag: a run that marked the entry running
+    /// after the check read it stays running.
+    #[tokio::test]
+    async fn a_staleness_write_keeps_the_current_state() {
+        let (_t, ctx) = fresh_ctx().await;
+        let compared = CaptureRef {
+            capture_doc_id: "run-1".to_string(),
+            staleness: Some(false),
+            state: Some(quarto_hub::index::CaptureState::Idle),
+            last_error: None,
+        };
+        ctx.index().set_capture("doc.qmd", &compared).unwrap();
+        let running = CaptureRef {
+            state: Some(quarto_hub::index::CaptureState::Running),
+            ..compared.clone()
+        };
+        ctx.index().set_capture("doc.qmd", &running).unwrap();
+
+        assert!(apply_staleness(&ctx, "doc.qmd", &compared, true).unwrap());
+
+        assert_eq!(
+            ctx.index().get_capture("doc.qmd"),
+            Some(CaptureRef {
+                staleness: Some(true),
+                ..running
+            })
+        );
     }
 
     /// RIU-1: a document with an engine outside the record is stored whole in the legacy

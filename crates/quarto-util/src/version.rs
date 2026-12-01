@@ -1,7 +1,17 @@
 //! Version handling for Quarto
 //!
-//! The CLI reports the workspace Cargo.toml version (e.g. "0.1.0"),
+//! The CLI reports the workspace Cargo.toml version (e.g. "2.0.49"),
 //! unless a **nightly build override** was supplied at build time.
+//!
+//! # Numbering (bd-krrknrip)
+//!
+//! Releases are `2.0.N`: the major says "Quarto 2" to outside tooling
+//! (Posit Connect's `environment.quarto.requires`, `quarto-required`
+//! ranges, Lua `quarto.version >= "2"`), and the patch slot is the
+//! release counter, continuing the `0.N.0` sequence that ended at 0.48.0
+//! (so the first 2.0.x release is 2.0.49). The minor moves only by a
+//! deliberate decision; 2.1.0 is reserved for the first release that is
+//! no longer "early access".
 //!
 //! History: until 2026-06-12 the CLI reported a "99.9.9-dev"
 //! placeholder while the crate version was 0.x, so extensions with
@@ -18,8 +28,8 @@
 //! nightly must not commit to `main`, and the build stays `--locked`, so
 //! the nightly's version cannot come from `Cargo.toml`. Instead the
 //! workflow sets [`VERSION_OVERRIDE_ENV`] (`QUARTO_VERSION_OVERRIDE`) to
-//! the full string it publishes under — e.g. `0.33.0-nightly.20260919`,
-//! the *next* minor with a dated prerelease so it sorts above the release
+//! the full string it publishes under — e.g. `2.0.50-nightly.20261201`,
+//! the *next* patch with a dated prerelease so it sorts above the release
 //! it contains — and every consumer of the "quarto version" reads it
 //! through [`cli_version`]. Unset (every local and release build), the
 //! behaviour is byte-identical to before. A malformed override fails the
@@ -40,7 +50,7 @@ const VERSION_OVERRIDE: Option<&str> = option_env!("QUARTO_VERSION_OVERRIDE");
 // there should never get as far as a 90-minute build matrix.
 const _: () = assert!(
     override_is_well_formed(VERSION_OVERRIDE),
-    "QUARTO_VERSION_OVERRIDE must be a bare version such as 0.33.0-nightly.20260919 \
+    "QUARTO_VERSION_OVERRIDE must be a bare version such as 2.0.50-nightly.20261201 \
      (three numeric components, optional -prerelease; no leading 'v', no '+' metadata)"
 );
 
@@ -175,7 +185,7 @@ mod tests {
     #[test]
     fn effective_version_is_the_override_verbatim() {
         // A full override, not a suffix: the nightly base is the NEXT
-        // minor, which Cargo.toml does not know about.
+        // release's version, which Cargo.toml does not know about.
         assert_eq!(
             effective_version("0.32.0", Some("0.33.0-nightly.20260919")),
             "0.33.0-nightly.20260919"
@@ -194,6 +204,8 @@ mod tests {
         for v in [
             "0.32.0",
             "0.33.0-nightly.20260919",
+            "2.0.49",
+            "2.0.50-nightly.20261201",
             "1.0.0-rc.1",
             "10.20.30",
             "0.4.1-rc.1",

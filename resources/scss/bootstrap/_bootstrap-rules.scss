@@ -572,6 +572,38 @@ nav.sidebar.sidebar-navigation:not(.rollup) {
   display: none;
 }
 
+// Navbar tools (`navbar.tools`; a book with a navbar shows its tools
+// here). from quarto-nav.scss. The dropdown trigger is a `<button>` in
+// q2, so it also drops the button chrome. It keeps Bootstrap's caret, as
+// in Q1 (only the sidebar's tools hide it).
+.navbar-collapse .quarto-navbar-tools {
+  margin-left: 0.5em;
+}
+
+.navbar .quarto-navbar-tools {
+  order: 3;
+}
+
+.navbar .quarto-navbar-tools div.dropdown {
+  display: inline-block;
+}
+
+.navbar .quarto-navbar-tools .quarto-navigation-tool {
+  color: $navbar-fg;
+}
+
+.navbar .quarto-navbar-tools .quarto-navigation-tool:hover {
+  color: $navbar-hl;
+}
+
+.navbar .quarto-navbar-tools button.quarto-navigation-tool:not(.quarto-color-scheme-toggle) {
+  background: none;
+  border: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  line-height: 1.25;
+}
+
 // Sidebar item layout (vertical rhythm and section indent).
 $sidebar-items-gap-spacing: 0.2em !default;
 $sidebar-section-indent: 0.5em !default;
@@ -2537,6 +2569,36 @@ kbd,
   border: 1px solid;
   border-radius: 5px;
   border-color: $table-border-color;
+}
+
+// Pandoc's styles for a CSL bibliography (its `$if(csl-css)$` block, which
+// Quarto 1 writes into every page with citations).
+div.hanging-indent {
+  margin-left: 1.5em;
+  text-indent: -1.5em;
+}
+
+div.csl-entry {
+  clear: both;
+}
+
+.hanging-indent div.csl-entry {
+  margin-left: 2em;
+  text-indent: -2em;
+}
+
+div.csl-left-margin {
+  min-width: 2em;
+  float: left;
+}
+
+div.csl-right-inline {
+  margin-left: 2em;
+  padding-left: 1em;
+}
+
+div.csl-indent {
+  margin-left: 2em;
 }
 
 // tweak pandoc default hanging indent

@@ -1640,7 +1640,7 @@ Floyd, Robert W. 1967/. “Assigning Meanings to Programs”/. #emph[Proceedings
 Hoare, C. A. R. 1978/. “Communicating Sequential Processes”/. #emph[Communications of the ACM] 21 /(8): 666--77.
 ] <ref-hoare1978>
 #block[
-Knuth, Donald E. 1984/. “Literate Programming”/. #emph[Comput. J.] 27 /(2): 97--111/. https:///doi.org/10.1093/comjnl/27.2.97.
+Knuth, Donald E. 1984/. “Literate Programming”/. #emph[Comput. J.] 27 /(2): 97--111/. #link("https://doi.org/10.1093/comjnl/27.2.97")[https:///doi.org/10.1093/comjnl/27.2.97].
 ] <ref-knuth84>
 #block[
 Lamport, Leslie/. 1978/. “Time, Clocks, and the Ordering of Events in a Distributed System”/. #emph[Communications of the ACM] 21 /(7): 558--65.

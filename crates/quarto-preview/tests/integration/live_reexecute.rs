@@ -12,7 +12,6 @@
 //! Tests that boot the server (to set the `-M` overlay, a process-wide session setting) arm a
 //! file watcher, so the module is in the serialized watcher group of `.config/nextest.toml`.
 
-use std::net::TcpListener as StdTcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -216,11 +215,6 @@ impl Booted {
     }
 }
 
-fn pick_free_port() -> u16 {
-    let listener = StdTcpListener::bind("127.0.0.1:0").expect("probe bind");
-    listener.local_addr().expect("local_addr").port()
-}
-
 async fn boot(
     dir: &Path,
     single_file: Option<&str>,
@@ -237,7 +231,7 @@ async fn boot(
             profile: Vec::new(),
         },
         host: "127.0.0.1".to_string(),
-        port: pick_free_port(),
+        port: 0,
         project_root: Some(dir.to_path_buf()),
         single_file: single_file.map(PathBuf::from),
         data_dir: data.path().to_path_buf(),

@@ -26,7 +26,7 @@ exclude = [
 resolver = "2"
 
 [workspace.package]
-version = "0.48.0"
+version = "2.0.49"
 authors = ["Posit Software, PBC"]
 homepage = "https://github.com/posit-dev/quarto-markdown-syntax"
 keywords = ["parser"]
