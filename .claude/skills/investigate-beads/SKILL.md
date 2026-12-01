@@ -84,13 +84,13 @@ The plan **is a skeleton, not a finished plan.** Phases are draft headings with 
 
 ### 6. Plan-skeleton commit
 
+Commits to the current branch — whichever checkout you were invoked in. Stage by path, substituting the actual paths: the plan skeleton, its investigation folder if you created one, and any other file you created for the investigation (move it into the folder, or delete it if it is not part of the record). Pass the same paths to `git commit` after `--`: it then commits only those paths, so changes another piece of work had already staged stay staged and out of your commit. The commit is complete when `git status` lists nothing you created. Leave unrelated changes untouched and list them in your hand-back summary (step 8).
+
 ```bash
 git status --short
 git add claude-notes/plans/YYYY-MM-DD-<slug>.md claude-notes/plans/<slug>-investigation/
-git commit -m "Investigate bd-XXXX: <one-line summary>"
+git commit -m "Investigate bd-XXXX: <one-line summary>" -- claude-notes/plans/YYYY-MM-DD-<slug>.md claude-notes/plans/<slug>-investigation/
 ```
-
-Commits to the current branch — whichever checkout you were invoked in. Stage by path: the plan skeleton, its investigation folder, and any other file you created for the investigation (move it into the folder, or delete it if it is not part of the record). The commit is complete when `git status` lists nothing you created. Files you did not create belong to other work: leave them out of the commit and name them in the hand-back.
 
 ### 7. Strand: update status, do NOT close
 

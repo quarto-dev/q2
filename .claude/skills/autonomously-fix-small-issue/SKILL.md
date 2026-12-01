@@ -163,8 +163,7 @@ Write a short plan at `claude-notes/plans/<YYYY-MM-DD>-<slug>.md` with the
 usual front matter (`title`, `date`, `description`), the strand id, the
 issue URL, an Overview (current behaviour → new behaviour, with code
 locations), and a checkbox work-item list. Keep it short — it is the record,
-not a design doc. Tick items as you finish them, and set `status: done`
-before you push the PR.
+not a design doc. Tick items as you finish them.
 
 The note is qmd, not GitHub Markdown: CI runs `q2 render --strict
 claude-notes`, and any warning fails the PR (see `AGENTS.md` and
@@ -216,7 +215,9 @@ gated on, stop and report to the user instead of opening the PR.
 
 ## 6. Commit, push, PR
 
-One commit (or a few logical ones). The message explains why, ends with
+Set the plan's `status: done` in the PR that completes the plan (see
+`claude-notes/instructions/writing-notes.md`), so the change is part of the
+commit. One commit (or a few logical ones). The message explains why, ends with
 `Closes #<N>. Strand: <id>.`, and carries the attribution trailer from the
 session's system reminder.
 
