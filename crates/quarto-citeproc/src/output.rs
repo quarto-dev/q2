@@ -66,6 +66,10 @@ pub enum Tag {
     NoCase,
     /// Marks content with no decoration (reset all formatting to normal).
     NoDecoration,
+    /// The parenthesized part of an author-in-text cite: the `1984` of
+    /// `Knuth (1984)`. With `link-citations`, Pandoc links this part and
+    /// leaves the name as plain text.
+    InTextRest,
 }
 
 /// Intermediate output representation with semantic tagging.
