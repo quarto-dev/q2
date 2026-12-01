@@ -2481,6 +2481,45 @@ mod tests {
         );
     }
 
+    /// When another socket already holds the port, the boot fails and
+    /// `on_ready` never fires. Before the bind moved ahead of `on_ready`, the
+    /// hub reported ready on a port it never got, and the caller's first
+    /// request reached whoever held it (bd-1r28ia4e).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn on_ready_does_not_fire_when_the_port_is_taken() {
+        let holder = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let taken = holder.local_addr().unwrap().port();
+        let project = tempfile::tempdir().unwrap();
+        std::fs::write(project.path().join("index.qmd"), "# Hi\n").unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let storage = StorageManager::new_with_data_dir(project.path(), data.path()).unwrap();
+        let config = HubConfig {
+            host: "127.0.0.1".to_string(),
+            port: taken,
+            watch_enabled: false,
+            sync_interval_secs: None,
+            ..HubConfig::default()
+        };
+        let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+        let on_ready: OnReadyCallback = Box::new(move |_ctx| {
+            let _ = tx.send(());
+        });
+
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(30),
+            run_server_with(storage, config, None::<NoopExtend>, Some(on_ready), None),
+        )
+        .await
+        .expect("the boot ends instead of serving");
+
+        assert!(result.is_err(), "binding a held port fails the boot");
+        assert!(
+            rx.await.is_err(),
+            "on_ready must not fire for a port another socket holds"
+        );
+        drop(holder);
+    }
+
     // ── cookie_token ──────────────────────────────────────────────
 
     #[test]
