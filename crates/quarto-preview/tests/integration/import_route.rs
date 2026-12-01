@@ -2,7 +2,6 @@
 //! each import fixture round-trips to its recording (JSON, media and status), and the route
 //! refuses what it should. Skips when no usable pandoc is installed.
 
-use std::net::TcpListener as StdTcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -15,13 +14,6 @@ const FIXTURES: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../quarto-core/tests/fixtures/import-recordings"
 );
-
-fn pick_free_port() -> u16 {
-    let listener = StdTcpListener::bind("127.0.0.1:0").expect("probe bind");
-    let port = listener.local_addr().expect("local_addr").port();
-    drop(listener);
-    port
-}
 
 struct Server {
     port: u16,
@@ -38,12 +30,11 @@ async fn boot() -> Server {
     )
     .unwrap();
     let data = tempfile::TempDir::with_prefix("q2-preview-import-route-data-").unwrap();
-    let port = pick_free_port();
     let config = PreviewConfig {
         render: Default::default(),
         upstream: None,
         host: "127.0.0.1".to_string(),
-        port,
+        port: 0,
         project_root: Some(project.path().to_path_buf()),
         single_file: None,
         data_dir: data.path().to_path_buf(),
@@ -67,10 +58,12 @@ async fn boot() -> Server {
         })
         .await
     });
-    tokio::time::timeout(Duration::from_secs(10), ready_rx)
+    let ctx = tokio::time::timeout(Duration::from_secs(10), ready_rx)
         .await
         .expect("server reached on_ready within 10s")
         .expect("on_ready callback fired");
+    // `on_ready` fires with the listener bound.
+    let port = ctx.local_addr().expect("the server is bound").port();
     Server {
         port,
         handle,

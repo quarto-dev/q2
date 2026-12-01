@@ -19,7 +19,6 @@
 //! as a non-`markdown` name to bypass `EngineExecutionStage`'s
 //! short-circuit and trigger capture emission.
 
-use std::net::TcpListener as StdTcpListener;
 use std::str::FromStr as _;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -59,21 +58,12 @@ impl ExecutionEngine for PassthroughTestEngine {
     }
 }
 
-fn pick_free_port() -> u16 {
-    let listener = StdTcpListener::bind("127.0.0.1:0").expect("probe bind");
-    let port = listener.local_addr().expect("local_addr").port();
-    drop(listener);
-    port
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn eager_capture_populates_index_sidecar() {
     let project = tempfile::TempDir::with_prefix("q2-preview-c1-").unwrap();
     let qmd = "---\nengine: test-passthrough\n---\n\n```{test-passthrough}\nSENTINEL\n```\n";
     std::fs::write(project.path().join("doc.qmd"), qmd).unwrap();
     let data = tempfile::TempDir::with_prefix("q2-preview-c1-data-").unwrap();
-
-    let port = pick_free_port();
 
     // Register the passthrough engine so the eager-capture driver
     // doesn't fall back to the default `markdown` engine (which
@@ -85,7 +75,7 @@ async fn eager_capture_populates_index_sidecar() {
         render: Default::default(),
         upstream: None,
         host: "127.0.0.1".to_string(),
-        port,
+        port: 0,
         project_root: Some(project.path().to_path_buf()),
         single_file: None,
         data_dir: data.path().to_path_buf(),
@@ -206,7 +196,7 @@ async fn prose_only_doc_leaves_sidecar_empty() {
         render: Default::default(),
         upstream: None,
         host: "127.0.0.1".to_string(),
-        port: pick_free_port(),
+        port: 0,
         project_root: Some(project.path().to_path_buf()),
         single_file: None,
         data_dir: data.path().to_path_buf(),
