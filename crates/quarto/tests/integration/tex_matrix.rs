@@ -454,8 +454,8 @@ fn engines_without_latexmk(_: Option<&Path>, _: &Path) -> Option<std::ffi::OsStr
     None
 }
 
-// Used only by the unix helper above, so it is gated with it (dead code on Windows otherwise).
-#[cfg(unix)]
+// Not gated: the test above and the unix helper both call it. On Windows it matches only an
+// extensionless file, but the test returns before that, because the helper yields `None`.
 fn find_on_path(name: &str) -> Option<PathBuf> {
     std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
         .map(|d| d.join(name))
