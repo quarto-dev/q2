@@ -257,10 +257,31 @@ impl<'a> DocsEmbed<'a> {
     /// The companion href (`guides/alpha.md`) a page query names, with
     /// the normalization [`Self::page`] documents; `None` on a miss.
     /// `q2 docs serve <page>` resolves its argument through this too.
+    ///
+    /// A bare query with no `/` (`Q-2-38`) that names no top-level page
+    /// falls back to the one page whose stem it equals, wherever that
+    /// page lives (`errors/markdown/Q-2-38.md`). A stem shared by
+    /// several pages stays a miss, and the miss suggests them all.
     pub fn resolve(&self, query: &str) -> Option<String> {
-        candidates(&normalize_query(query))
+        let q = normalize_query(query);
+        if let Some(href) = candidates(&q)
             .into_iter()
             .find(|candidate| candidate.ends_with(".md") && self.site_file(candidate).is_some())
+        {
+            return Some(href);
+        }
+        if q.contains('/') {
+            return None;
+        }
+        let stem = strip_page_ext(&q);
+        let mut matches = self
+            .pages()
+            .into_iter()
+            .filter(|(href, _)| stem_of(href) == stem);
+        match (matches.next(), matches.next()) {
+            (Some((href, _)), None) => Some(href),
+            _ => None,
+        }
     }
 
     /// The lookup-miss error for `query`, with near-miss suggestions.
@@ -273,7 +294,8 @@ impl<'a> DocsEmbed<'a> {
 
     /// Near-miss help for a failed lookup: pages whose stem shares a
     /// substring with the query's stem; failing that, pages in the
-    /// query's directory. At most five, sorted.
+    /// query's directory. At most five: pages whose stem equals the
+    /// query's come first, then the rest, each group sorted.
     fn suggestions(&self, normalized_query: &str) -> Vec<String> {
         let pages = self.pages();
         let q_stem = stem_of(normalized_query).to_lowercase();
@@ -285,6 +307,8 @@ impl<'a> DocsEmbed<'a> {
             })
             .map(|(href, _)| href.clone())
             .collect();
+        // Stable sort: exact stem matches first, sorted order kept.
+        hits.sort_by_key(|href| stem_of(href).to_lowercase() != q_stem);
         if hits.is_empty()
             && let Some((parent, _)) = normalized_query.rsplit_once('/')
         {
@@ -370,6 +394,15 @@ fn title_of(contents: &str) -> Option<String> {
 fn stem_of(href: &str) -> &str {
     let base = href.rsplit('/').next().unwrap_or(href);
     base.rsplit_once('.').map_or(base, |(stem, _)| stem)
+}
+
+/// A page query without its `.md`/`.qmd`/`.html` extension, if any
+/// (`Q-2-38.qmd` → `Q-2-38`). Unlike [`stem_of`], other dots stay.
+fn strip_page_ext(q: &str) -> &str {
+    [".md", ".qmd", ".html"]
+        .iter()
+        .find_map(|ext| q.strip_suffix(ext))
+        .unwrap_or(q)
 }
 
 fn normalize_query(query: &str) -> String {
@@ -657,6 +690,86 @@ mod tests {
                 "guides/alpha.md".to_string(),
                 "guides/noheading.md".to_string(),
                 "guides/sub/index.md".to_string(),
+            ]
+        );
+    }
+
+    // Error-code pages: `Q-2-3` is a prefix of `Q-2-38`, and `index` is
+    // a stem shared by several pages.
+    fn errors() -> DocsEmbed<'static> {
+        DocsEmbed::new(leak(files(
+            Some("{\"commit\":\"abc1234\",\"dirty\":false}"),
+            &[
+                "llms-full.txt",
+                "llms.txt",
+                "errors/markdown/Q-2-3.md",
+                "errors/markdown/Q-2-38.md",
+                "errors/markdown/index.md",
+                "guides/index.md",
+            ],
+            &[
+                ("llms-full.txt", LLMS_FULL),
+                ("llms.txt", LLMS_TXT),
+                ("errors/markdown/Q-2-3.md", "# Q-2-3\n"),
+                ("errors/markdown/Q-2-38.md", "# Q-2-38\n"),
+                ("errors/markdown/index.md", "# Markdown errors\n"),
+                ("guides/index.md", "# Guides\n"),
+            ],
+        )))
+    }
+
+    #[test]
+    fn bare_stem_resolves_to_its_unique_page() {
+        let e = errors();
+        for query in ["Q-2-38", "Q-2-38.md", "Q-2-38.qmd", "Q-2-38.html"] {
+            assert_eq!(
+                e.resolve(query).as_deref(),
+                Some("errors/markdown/Q-2-38.md"),
+                "query: {query}"
+            );
+        }
+        assert_eq!(e.page("Q-2-3").unwrap(), "# Q-2-3\n");
+        assert_eq!(
+            real().page("alpha").unwrap(),
+            "# Alpha Page\n\nAlpha body.\n"
+        );
+    }
+
+    #[test]
+    fn bare_stem_shared_by_several_pages_does_not_resolve() {
+        let e = errors();
+        assert_eq!(e.resolve("index"), None);
+        let err = e.page("index").unwrap_err();
+        let DocsLlmsError::PageNotFound { suggestions, .. } = &err else {
+            panic!("expected PageNotFound, got {err:?}");
+        };
+        assert_eq!(
+            suggestions,
+            &[
+                "errors/markdown/index.md".to_string(),
+                "guides/index.md".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn stem_with_a_path_does_not_fall_back_to_bare_lookup() {
+        assert_eq!(errors().resolve("other/Q-2-38"), None);
+    }
+
+    #[test]
+    fn page_miss_ranks_exact_stem_matches_first() {
+        let e = errors();
+        // A miss whose stem equals an existing page's stem (wrong dir).
+        let err = e.page("errors/Q-2-38").unwrap_err();
+        let DocsLlmsError::PageNotFound { suggestions, .. } = &err else {
+            panic!("expected PageNotFound, got {err:?}");
+        };
+        assert_eq!(
+            suggestions,
+            &[
+                "errors/markdown/Q-2-38.md".to_string(),
+                "errors/markdown/Q-2-3.md".to_string(),
             ]
         );
     }
