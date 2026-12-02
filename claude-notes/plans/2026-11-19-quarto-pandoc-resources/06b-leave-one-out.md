@@ -84,7 +84,7 @@ separate sessions.
 
 ## The loop driver
 
-The loop is driven by a script, with these commands and inputs ; the open items are in the checklist.
+The loop is driven by a script, with these commands and inputs; the open items are in the checklist.
 
 - **One entry omitted:** plan 03a\'s mechanism is a profile `assembly`. The loop generates a throwaway profile (or edits
   a copy of `filter-host/`) per entry and passes it to plan 04a\'s replay with
