@@ -2,14 +2,29 @@
 title: '04a - Replay mode, trace payload and first captures'
 date: 2026-12-01
 description: 'Builds the identity proof the epic needs: replaying recorded native pandoc runs against the live share tree and staged templates (the share-tree and template swap, parameter override and stderr comparison), the request-manifest trace commit, and the Linux recapture of the baseline recordings.'
-status: draft  # The trace foundation (PR 1271) merged to main 2026-11-19 and is in this branch's tree since the 2026-12-01 rebase; the replay mode is not started; the census and the interference screen moved to plan 06a on 2026-11-30. Mechanics settled 2026-11-20. Split out of the old plan 04 on 2026-12-01 (decision 77); the corpus is plan 04b.
+status: draft
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
 **Repos changed:** q2 (the recording crate\'s replay options, the identity driver, the trace commit, the Linux recapture)
 **Starts when done:** [00](00-absorb-q1-head.md)
 **Blocks:** [04b](04b-corpus.md), [05](05-bundle-splitting.md), [06a](06a-census.md), [08a](08a-upstream-fixes.md), [09](09-gates-and-first-push.md)
-**Done when:** PR #1271 is an ancestor of the branch (true since 2026-12-01); the recording crate\'s replay takes `--share-dir`, `--template-dir`, `--param` and `--stderr-out`; the identity driver (`pandoc_replay_identity`) passes over the plan 00 baseline recordings (24 of 24, byte-equal or normalized-equal, stderr included); the request-manifest trace commit is in; and the Linux recapture shows zero diff against the committed recordings (decision 68). Record `git rev-parse HEAD` (q2) and the baseline share-tree id in this plan (decision 61).
+**Done when:** PR #1271 is an ancestor of the branch; the recording crate\'s replay takes `--share-dir`, `--template-dir`,
+`--param` and `--stderr-out`; the identity driver (`pandoc_replay_identity`) passes over the plan 00 baseline recordings (24 of
+24, byte-equal or normalized-equal, stderr included); the request-manifest trace commit is in; and the Linux recapture shows zero
+diff against the committed recordings (decision 68). Record `git rev-parse HEAD` (q2) and the baseline share-tree id in this plan
+(decision 61).
+
+## Decisions implemented
+
+The numbers refer to the epic's decision log. This plan states each rule once.
+
+- 43: The census and signal 4 move from plan 04 to plan 06.
+- 61: Gate evidence is bound to commits.
+- 68: Windows and second-machine checks.
+- 101: Identity mode compares stderr on every recording and fails on unrecorded output.
+- 131: A nonzero Linux recapture diff makes the Linux capture the baseline.
+- 142: A red differential has a fixed triage.
 
 ## Overview
 
@@ -23,10 +38,9 @@ tests do not exercise would remove real front-end work). Both need the same mach
 2. A corpus of documents covering the formats and features that matter. (Plan [04b](04b-corpus.md).)
 3. A mutation check that removes filters known to matter and confirms the oracle fails. (Plan 04b.)
 
-The per-entry census (which registry entries ever change a document) and the interference screen (filters where the
-Lua and the Rust redo or undo each other\'s work) are specified in plan [06a](06a-census.md) (ruled 2026-11-30,
-decision 43), because the census needs plan 03a\'s registry and signal 4 needs plan 05\'s member names, and neither
-gates the push.
+The per-entry census (which registry entries ever change a document) and the interference screen (filters where the Lua and the
+Rust redo or undo each other\'s work) are specified in plan [06a](06a-census.md) (decision 43), because the census needs plan
+03a\'s registry and signal 4 needs plan 05\'s member names, and neither gates the push.
 
 Any trace data the loop needs is permanent infrastructure, landed as separate foundational commits.
 
@@ -41,14 +55,12 @@ no byte, so the same replay holds after it, and plan 04b re-runs the identity dr
 
 ## What already exists
 
-**The trace (done, merged to `main`, in this branch since the 2026-12-01 rebase).** PR #1271 (`0ac753bd8`) makes
-`PandocWriteStage` emit a `PandocInvocation` aux entry when the observer opts in
-(`wants_pandoc_invocation`, default false; the JSON trace observer returns true). Payload
-(`pandoc_write.rs`, `pandoc_invocation_payload`): `{ast, params, to_format, argv, job_id}`. The trace
-writer dedups `ast` through a `$ref` against the identical AST of the last traced stage, so a replayer
-must resolve the reference. A trace is written only for renders with `trace: true`. `0ac753bd8` is an ancestor of this branch
-(verified 2026-12-01, `git merge-base --is-ancestor`); the checklist re-confirms the ancestry before the
-request-manifest commit.
+**The trace (done, merged to `main`, in this branch).** PR #1271 (`0ac753bd8`) makes `PandocWriteStage` emit a `PandocInvocation`
+aux entry when the observer opts in (`wants_pandoc_invocation`, default false; the JSON trace observer returns true). Payload
+(`pandoc_write.rs`, `pandoc_invocation_payload`): `{ast, params, to_format, argv, job_id}`. The trace writer dedups `ast` through
+a `$ref` against the identical AST of the last traced stage, so a replayer must resolve the reference. A trace is written only for
+renders with `trace: true`. `0ac753bd8` is an ancestor of this branch (verified, `git merge-base --is-ancestor`); the checklist
+re-confirms the ancestry before the request-manifest commit.
 
 **The recordings (a ready-made corpus).** `crates/quarto-core/tests/fixtures/pandoc-recordings/`
 holds frozen records of real native pandoc runs: for each fixture and format, `argv.json`,
@@ -60,13 +72,13 @@ content-addressed share tree under `recordings/share/<tree-id>/` (1.9 MB, stored
 order). Fixtures: callouts, citations, crossrefs, images, shortcodes **and tables** (six), each as
 docx, pptx, epub and typst: 24 recordings, and `recordings.rs` asserts "6 fixtures x 4 formats"
 (`xtask/src/capture_pandoc_recordings.rs:28` lists the formats). There are no TeX, gfm, odt or slide
-recordings. Verified 2026-11-20 on this machine (pandoc 3.13, a prebuilt `pandoc-recording`, the
+recordings. Verified on this machine (pandoc 3.13, a prebuilt `pandoc-recording`, the
 recorded `SOURCE_DATE_EPOCH=1700000000`) at the v1.11.6 baseline: `pandoc-recording replay <set> <name>`
 printed `byte-equal` for all 18 docx, pptx and typst replays; the six epub replays exit with
 "replayed output differs from the reference" as the README says. `quarto-output-extract compare`
 (not built by the xtask or the docs; `cargo build -p quarto-output-extract` takes about 12 s) exits 0
 for all six epub replays against the committed references, and exits 1 when pointed at a different
-document\'s output, so epub identity holds and the comparator is not vacuous (verified 2026-11-24).
+document\'s output, so epub identity holds and the comparator is not vacuous (verified).
 The recorded filters equal
 the live filters at that baseline (`diff -rq` of the stored share tree against
 `resources/pandoc-filters/filters` is empty), so the identity oracle starts trivially green.
@@ -80,34 +92,28 @@ them.
 the environment contract and invocation shape with `run_main_lua` and `run_probe_filter`; it builds
 its own argv rather than consuming a recorded one.
 
-**An existing Lua tracer.** `filters/ast/traceexecution.lua:12` records the AST after every entry
-that ran when `QUARTO_TRACE_FILTERS=<file>` is set (entries skipped by their flags return early in
-`ast/runemulation.lua:56-68`). **It runs today** (verified 2026-11-20): `pandoc-recording replay ...
---env QUARTO_TRACE_FILTERS=<abs file>` records the AST after every entry that ran, with no harness
-change. Over the 24 recordings, 75 names ran (docx 67, pptx 67, epub 71, typst 75), but only 18 of
-them changed the document (`pre-ast` is a vault artifact); the 2026-11-24 review reproduced these
-counts exactly. The earlier "22 entries never ran" is 20 live entries once plural names (`flags-1`,
-`post-render-typst-1`) and the three commented-out entries are discounted: `pre-code-annotations`,
-`pre-table-captions`, `pre-combined-hidden`, `pre-contents-shortcode-filter`,
-`pre-shortcodes-filter`, `pre-font-fallback`, `pre-llms-*`, `pre-unroll-cell-outputs`,
-`strip-notes-from-hidden`, `crossref-preprocessTheorems`, `layout-lightbox`, `post-cell-cleanup`,
-`post-choose-cell_renderings`, `post-landscape-div`, `post-ipynb`, `post-render-dashboard`,
-`-email`, `-latex-fixups`, `-pandoc3-figure`, `-typst`. `post-render-docx-fixups` ran but changed
-nothing on these 24 recordings, whose images carry only `width`, **but q2 does reach it** (corrected in the
-round-2 review, verified): q2 respells a standalone image\'s `alt` as `fig-alt` at the pandoc cut
-(`pandoc_filters::image_alt_encode`, called at `stage/stages/pandoc_write.rs:941`) and relies on this fixup to fold it
-back into the docx `descr` (`quarto-post/docx.lua:203-226`; the patch comment says so, and
-`tests/integration/fig_alt.rs` already covers docx `descr` end to end). Rendering
-`![](a.png){alt="Alt A"}` through q2 and removing the entry changes `descr` from "Alt A" to an empty string.
-So the entry needs a **q2-reachable** fixture, not a synthetic one, and is not q2-dead. Three entries are
-pre-empted: `pre-contents-shortcode-filter`, `pre-combined-hidden` and `crossref-preprocessTheorems`.
-`pre-shortcodes-filter` cannot run at all at the carried baseline: its gate flag `q2_lua_shortcodes_disabled`
-is never set by anything (`main.lua:327`, `crossref/crossref.lua:173`; verified by grep), so no input,
-synthetic or not, reaches it. The mutation checks for `tbl-cap` and code annotations also **fail today** (see
-the corrected fixture shapes in plan 04b), and a full leave-one-out over the 24 recordings finds only 12 of
-the 93 resolved entries that change any output (verified 2026-11-24; the count is dated and is recomputed
-after plan 00, so do not gate on 93). The mutation check treats the pre-empted entries through a synthetic
-fixture class (ruled 2026-11-24, amended by the round-2 review; see "Rulings of 2026-11-24" in plan 04b).
+**An existing Lua tracer.** `filters/ast/traceexecution.lua:12` records the AST after every entry that ran when
+`QUARTO_TRACE_FILTERS=<file>` is set (entries skipped by their flags return early in `ast/runemulation.lua:56-68`). **It runs
+today** (verified): `pandoc-recording replay ... --env QUARTO_TRACE_FILTERS=<abs file>` records the AST after every entry that
+ran, with no harness change. Over the 24 recordings, 75 names ran (docx 67, pptx 67, epub 71, typst 75), but only 18 of them
+changed the document (`pre-ast` is a vault artifact). 20 live entries never ran, once plural names (`flags-1`,
+`post-render-typst-1`) and the three commented-out entries are discounted (a count of 22 includes them): `pre-code-annotations`,
+`pre-table-captions`, `pre-combined-hidden`, `pre-contents-shortcode-filter`, `pre-shortcodes-filter`, `pre-font-fallback`,
+`pre-llms-*`, `pre-unroll-cell-outputs`, `strip-notes-from-hidden`, `crossref-preprocessTheorems`, `layout-lightbox`,
+`post-cell-cleanup`, `post-choose-cell_renderings`, `post-landscape-div`, `post-ipynb`, `post-render-dashboard`, `-email`,
+`-latex-fixups`, `-pandoc3-figure`, `-typst`. `post-render-docx-fixups` ran but changed nothing on these 24 recordings, whose
+images carry only `width`, **but q2 does reach it** (verified): q2 respells a standalone image\'s `alt` as `fig-alt` at the pandoc
+cut (`pandoc_filters::image_alt_encode`, called at `stage/stages/pandoc_write.rs:941`) and relies on this fixup to fold it back
+into the docx `descr` (`quarto-post/docx.lua:203-226`; the patch comment says so, and `tests/integration/fig_alt.rs` already
+covers docx `descr` end to end). Rendering `![](a.png){alt="Alt A"}` through q2 and removing the entry changes `descr` from "Alt
+A" to an empty string. So the entry needs a **q2-reachable** fixture, not a synthetic one, and is not q2-dead. Three entries are
+pre-empted: `pre-contents-shortcode-filter`, `pre-combined-hidden` and `crossref-preprocessTheorems`. `pre-shortcodes-filter`
+cannot run at all at the carried baseline: its gate flag `q2_lua_shortcodes_disabled` is never set by anything (`main.lua:327`,
+`crossref/crossref.lua:173`; verified by grep), so no input, synthetic or not, reaches it. The mutation checks for `tbl-cap` and
+code annotations also **fail today** (see the corrected fixture shapes in plan 04b), and a full leave-one-out over the 24
+recordings finds only 12 of the 93 resolved entries that change any output (verified; the count is recomputed after plan 00, so do
+not gate on 93). The mutation check treats the pre-empted entries through a synthetic fixture class (see "Fixture classes" in plan
+04b).
 
 ## The identity mode (the new piece)
 
@@ -120,7 +126,7 @@ and the filters are the ones under test. It works at every step of the reordered
 end. A profile discovered by presence needs no environment change in the replay beyond the share tree
 itself.
 
-**Feasibility, verified 2026-11-20 from `replay.rs` and the recordings.** The swap is one new option:
+**Feasibility, verified from `replay.rs` and the recordings.** The swap is one new option:
 `replay_with` already does `copy_mapped(set_root/share/<tree>, work/__q2_share__, map)`, so a
 directory argument replaces the stored tree. The live tree is already available as data through
 `quarto_core::pandoc_request::share_tree_entries()` (`share.rs:32`), which will include `filter-host` once plan 02a lands, by
@@ -130,16 +136,14 @@ could take a dev-dependency (no cycle). Argv rewriting is already solved: the re
 `/tmp/q2-pandoc-replay/<name>`; live share files contain no `/__q2` text, so nothing needs
 rewriting there. `SOURCE_DATE_EPOCH` is in the recorded `env.json`.
 
-**A share-tree swap alone is not enough.** The Typst template partials are not in the share tree:
-they are recorded per request under `<recording>/fs/__q2_tmp__/pandoc-typst-template/`, and epub\'s
-`pandoc-formats/` likewise. Plan 02a renames the template directories, so identity replay must also
-swap those staged template directories; otherwise a `definitions.typ` regression is invisible.
-**Decided (option A):** add `--share-dir` and `--template-dir` options to `replay_with`, driven by a
-test or an xtask. That keeps the recording crate free of `quarto-core`. A thin version took about 30 lines in
-`replay.rs` and `main.rs` (round 4: `replay --share-dir DIR --template-dir NAME=DIR --stderr-out FILE`, where
-`--template-dir` replaces `__q2_tmp__/NAME`): identity over the 24 recordings passed 24 of 24 in about 8 s, an
-edit to a Typst partial failed the 6 Typst replays, and deleting `docx.lua` failed all 24 (a blunt mutation; use
-a content mutation to calibrate).
+**A share-tree swap alone is not enough.** The Typst template partials are not in the share tree: they are recorded per request
+under `<recording>/fs/__q2_tmp__/pandoc-typst-template/`, and epub\'s `pandoc-formats/` likewise. Plan 02a renames the template
+directories, so identity replay must also swap those staged template directories; otherwise a `definitions.typ` regression is
+invisible. **Decided (option A):** add `--share-dir` and `--template-dir` options to `replay_with`, driven by a test or an xtask.
+That keeps the recording crate free of `quarto-core`. A thin version took about 30 lines in `replay.rs` and `main.rs` (`replay
+--share-dir DIR --template-dir NAME=DIR --stderr-out FILE`, where `--template-dir` replaces `__q2_tmp__/NAME`): identity over the
+24 recordings passed 24 of 24 in about 8 s, an edit to a Typst partial failed the 6 Typst replays, and deleting `docx.lua` failed
+all 24 (a blunt mutation; use a content mutation to calibrate).
 
 **A recorded parameter carries a developer\'s absolute path** (verified): `quarto-cli-path` is
 `/Users/cscheid/rooms/room-1/q2/.worktrees/issue-1102/target/debug/q2`. Plan 08b row 7
@@ -166,8 +170,7 @@ placeholders (verified source of drift: a recapture in a scratch copy changed 85
   directory (`cwd` is `None`); `pandoc_write.rs:1526` calls `cmd.current_dir` only on the host-input
   execute path. `QUARTO_PROJECT_DIR`, which `pandoc/datadir/init.lua:608` reads (`projectDirectory()`,
   consumed by `layout/manuscript.lua:80`, `quarto-post/cites.lua:27,37` and `quarto-post/email.lua`),
-  is set by q2 only for render scripts (`project/render_scripts.rs:308`), never for pandoc (verified
-  2026-11-24).
+  is set by q2 only for render scripts (`project/render_scripts.rs:308`), never for pandoc (verified).
 - **Pandoc version and share tree** are not in the trace payload (`job_id` folds them in and so can
   detect, not reconstruct). The recordings do store the share tree.
 - **Staged files** (typst templates, `--reference-doc` files, images, extension filters) travel in
@@ -175,12 +178,11 @@ placeholders (verified source of drift: a recapture in a scratch copy changed 85
 - **Files the filters read at run time** (`floatreftarget.lua`, `modules/mediabag.lua`,
   `quarto-post/pdf-images.lua`, `quarto-post/email.lua`, `quarto-init/includes.lua`) are not
   captured.
-- **Nondeterminism:** docx and pptx embed times unless `SOURCE_DATE_EPOCH` is set (verified
-  2026-11-24: two replays of `callouts-docx` and `callouts-pptx` without it differ both times; typst is
+- **Nondeterminism:** docx and pptx embed times unless `SOURCE_DATE_EPOCH` is set (verified: two replays of `callouts-docx` and `callouts-pptx` without it differ both times; typst is
   stable). Output bytes also depend on the replay directory name, because docx image descriptions embed
   the path, so a baseline and a variant must be replayed under the same name (a `--share-dir` run under a
   prefixed name also fails the byte compare against `reference/` while its content is identical, and native and
-  wasm docx differ for the same reason, so the wasm parity compares extracted text; verified 2026-11-30). The
+  wasm docx differ for the same reason, so the wasm parity compares extracted text; verified). The
   replay runs pandoc with its working directory at `/tmp/q2-pandoc-replay/<name>`, so a test that needs a stray
   working-directory file puts it in the recording\'s `fs/` directory (plan 03b, shadowing test). The
   filters have no random ids (the uuid strings at `crossref/refs.lua:151` and
@@ -191,14 +193,12 @@ placeholders (verified source of drift: a recapture in a scratch copy changed 85
 
 ## Trace additions (foundational commits)
 
-PR #1271\'s payload is `{ast, params, to_format, argv, job_id}` (read with `git show 0ac753bd8`). A
-self-contained replay also needs the request files other than the AST (Typst partials, reference docs,
-epub `pandoc-formats/`, extension filters), `resource_refs`, the env beyond decoded params
-(`SOURCE_DATE_EPOCH`, locale), `doc_dir` and `project_root` (to rewrite argv paths), `share_tree_version`
-and the pandoc version. `QUARTO_TRACE_FILTERS` suffices for the census (the AST after every non-skipped
-entry) but not for leave-one-out, which needs a self-contained replay. (Leave-one-out over 93 entries
-and 68 recordings took about 15 minutes in the 2026-11-24 review, using the spike branch\'s assembly
-seam; a replay costs 0.2 to 0.4 s.)
+PR #1271\'s payload is `{ast, params, to_format, argv, job_id}` (read with `git show 0ac753bd8`). A self-contained replay also
+needs the request files other than the AST (Typst partials, reference docs, epub `pandoc-formats/`, extension filters),
+`resource_refs`, the env beyond decoded params (`SOURCE_DATE_EPOCH`, locale), `doc_dir` and `project_root` (to rewrite argv
+paths), `share_tree_version` and the pandoc version. `QUARTO_TRACE_FILTERS` suffices for the census (the AST after every
+non-skipped entry) but not for leave-one-out, which needs a self-contained replay. (Leave-one-out over 93 entries and 68
+recordings took about 15 minutes, using the spike branch\'s assembly seam; a replay costs 0.2 to 0.4 s.)
 
 **Decided:** leave-one-out and identity use recordings extended with corpus fixtures
 (`scripts/pandoc-capture.sh` and `capture-pandoc-recordings` already capture argv, env, input JSON, the
@@ -223,12 +223,11 @@ starts) emitting a warning is invisible to a bytes-only oracle, and `pandoc_writ
 stderr into q2 diagnostics unconditionally. Plan 00\'s recapture adds the raw capture\'s `stderr.txt` to the
 recording, and identity mode compares it on every recording: after normalization the driver fails when the replay
 wrote stderr and the recording has no `stderr.txt`, or when the two differ (decision 101). A test that adds `io.stderr:write("WARN extra\n")` to a scratch `main.lua` must fail all 24 recordings. Normalize both sides: the one baseline stderr seen so far
-(`tables-pptx`, 185 bytes) carries the replay directory and ANSI color codes (verified in round 4).
+(`tables-pptx`, 185 bytes) carries the replay directory and ANSI color codes (verified).
 
-**Traces are regenerated, never stored.** The per-entry Lua trace is 1.8 MB per recording (23 MB for
-24; 1.2 MB gzipped) and regenerates in about 0.4 s; the Rust trace is 330 KB (60 KB gzipped) for the
-callouts fixture. The ledger keeps verdicts and the recording-set id, not traces. (Settled in the
-2026-11-24 review: **trace size.** Regenerate, never store.)
+**Traces are regenerated, never stored.** The per-entry Lua trace is 1.8 MB per recording (23 MB for 24; 1.2 MB gzipped) and
+regenerates in about 0.4 s; the Rust trace is 330 KB (60 KB gzipped) for the callouts fixture. The ledger keeps verdicts and the
+recording-set id, not traces.
 
 ## Test specification (first)
 
@@ -240,9 +239,8 @@ callouts fixture. The ledger keeps verdicts and the recording-set id, not traces
 
 ## Checklist
 
-- [x] PR #1271 merged (CI green, including the WASM leg). Merged as `0ac753bd8` on 2026-11-19.
-- [x] Confirm that PR #1271 (`0ac753bd8`) is an ancestor of the branch (`git merge-base --is-ancestor`); verified
-  2026-12-01 after the rebase onto `feature/tex-output`.
+- [x] PR #1271 merged (CI green, including the WASM leg). Merged as `0ac753bd8`.
+- [x] Confirm that PR #1271 (`0ac753bd8`) is an ancestor of the branch (`git merge-base --is-ancestor`); verified after the rebase onto `feature/tex-output`.
 - [ ] Add the share-tree and template-directory swap options, `--param` and `--stderr-out` to the recording
   replay, with the path rewriting the recordings already use.
 - [ ] Build the identity driver: a `quarto-core` integration-test module, `pandoc_replay_identity`, Unix-only and
@@ -255,7 +253,7 @@ callouts fixture. The ledger keeps verdicts and the recording-set id, not traces
   the Q1 smoke tier; the normalized `stderr.txt` for every format (replay directory and ANSI codes stripped); and the normalization
   for any remaining nondeterminism.
 - [ ] **The expected-diff list (decision 142).** A fix-class commit (the epub fix once it lands; row 11 is already in the carry tree the recordings were captured on, so it has no entry) legitimately changes bytes against the frozen baseline. The identity driver reads `expected-diffs.toml` beside the recordings: one entry per `{recording, format, commit, reason}`, naming the commit that changes it. A recording named there must differ from its recorded bytes (an entry whose recording no longer differs fails the test as stale), and any difference not named there fails. The commit that adds an entry carries the test that flips when it lands; the entry is deleted in the commit that re-records the baseline. Plans 08a and 08c write their entries here.
-- [ ] The oracle reports how many recordings it replayed, and every plan that cites an oracle result records that count (24 of 24, or more once plan 04b's set is in), not "green": `pandoc_replay_identity` skips without pandoc 3.13 on `PATH`, so a skipped run would look green (decision 146).
+- [ ] The oracle reports how many recordings it replayed, and every plan that cites an oracle result records that count (24 of 24, or more once plan 04b's set is in), not "green": `pandoc_replay_identity` skips without pandoc 3.13 on `PATH`, so a skipped run would look green (decision 101).
 - [ ] The foundational trace commit with the request manifest (above), separate from everything else.
 - [ ] **Linux recapture (decision 68).** After plan 00, run `cargo xtask capture-pandoc-recordings --out-dir <dir>` on a
   Linux runner (a `workflow_dispatch` job or a Linux machine, with pandoc 3.13) and require zero diff against the
