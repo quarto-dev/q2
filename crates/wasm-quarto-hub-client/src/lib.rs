@@ -102,7 +102,7 @@ fn populate_vfs_with_embedded_resources(runtime: &WasmRuntime) {
 fn populate_builtin_extensions(runtime: &WasmRuntime) {
     use include_dir::{Dir, include_dir};
 
-    static EXTENSIONS_DIR: Dir = include_dir!("$CARGO_MANIFEST_DIR/../../resources/extensions");
+    static EXTENSIONS_DIR: &Dir = &quarto_resources::EXTENSIONS_DIR;
 
     let prefix = format!("{}/extensions", RESOURCE_PATH_PREFIX);
     populate_dir_recursive(runtime, &EXTENSIONS_DIR, &prefix);
@@ -121,9 +121,7 @@ fn populate_extension_subtrees(runtime: &WasmRuntime) {
     use include_dir::{Dir, include_dir};
 
     // orange-book (quarto_core::extension::EXTENSION_SUBTREE_NAMES[0])
-    static ORANGE_BOOK_SUBTREE_DIR: Dir = include_dir!(
-        "$CARGO_MANIFEST_DIR/../../resources/extension-subtrees/orange-book/_extensions"
-    );
+    static ORANGE_BOOK_SUBTREE_DIR: &Dir = &quarto_resources::EXTENSION_SUBTREES_ORANGE_BOOK_EXTENSIONS_DIR;
     let orange_book_prefix = format!(
         "{}/extension-subtrees/orange-book/_extensions",
         RESOURCE_PATH_PREFIX
@@ -131,9 +129,7 @@ fn populate_extension_subtrees(runtime: &WasmRuntime) {
     populate_dir_recursive(runtime, &ORANGE_BOOK_SUBTREE_DIR, &orange_book_prefix);
 
     // julia-engine (quarto_core::extension::EXTENSION_SUBTREE_NAMES[1])
-    static JULIA_ENGINE_SUBTREE_DIR: Dir = include_dir!(
-        "$CARGO_MANIFEST_DIR/../../resources/extension-subtrees/julia-engine/_extensions"
-    );
+    static JULIA_ENGINE_SUBTREE_DIR: &Dir = &quarto_resources::EXTENSION_SUBTREES_JULIA_ENGINE_EXTENSIONS_DIR;
     let julia_engine_prefix = format!(
         "{}/extension-subtrees/julia-engine/_extensions",
         RESOURCE_PATH_PREFIX

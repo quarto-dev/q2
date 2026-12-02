@@ -628,7 +628,7 @@ mod tests {
 
     #[test]
     fn render_captures_are_styled_by_the_theme() {
-        let css = include_str!("../../../resources/scss/html/templates/highlight-default.scss");
+        let css = quarto_resources::SCSS_HTML_TEMPLATES_HIGHLIGHT_DEFAULT_SCSS;
         for (_, mapped) in RENDER_CAPTURES {
             let class = format!(".hl-{} ", mapped.replace('.', "-"));
             let class_comma = format!(".hl-{},", mapped.replace('.', "-"));

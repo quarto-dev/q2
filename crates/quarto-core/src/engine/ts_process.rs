@@ -53,13 +53,10 @@ use crate::stage::cancellation::Cancellation;
 
 /// The engine-host-node bundle, embedded at compile time.
 ///
-/// Path is anchored at `CARGO_MANIFEST_DIR` (the `quarto-core` crate root,
-/// an absolute path known to rustc) — resilient to `ts_process.rs` moving
-/// within the crate, unlike a source-file-relative `include_str!("../../../../…")`.
-static EMBEDDED_BUNDLE: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../ts-packages/quarto-engine-host-node/dist/engine-host-node.mjs"
-));
+/// The source is `ts-packages/quarto-engine-host-node/dist/engine-host-node.mjs`;
+/// `build.rs` copies it into `OUT_DIR`, because embedding a file from
+/// outside the package ties the crate's build to the checkout's location.
+static EMBEDDED_BUNDLE: &str = include_str!(concat!(env!("OUT_DIR"), "/engine-host-node.mjs"));
 
 /// Compute the 16-hex-char content hash (first 8 bytes of SHA-256) of a
 /// byte slice.  Used for the content-hash-keyed filename under `bundles/`.

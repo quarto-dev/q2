@@ -177,8 +177,8 @@ impl AstTransform for ListingRenderTransform {
 /// here; per L3 D5 the SCSS needs proper SassLayer integration with
 /// the existing theme-CSS pipeline, which is filed as a follow-up
 /// rather than wired in this commit.
-const LIST_MIN_JS: &[u8] = include_bytes!("../../../../resources/listing/list.min.js");
-const QUARTO_LISTING_JS: &[u8] = include_bytes!("../../../../resources/listing/quarto-listing.js");
+const LIST_MIN_JS: &[u8] = quarto_resources::LISTING_LIST_MIN_JS.as_bytes();
+const QUARTO_LISTING_JS: &[u8] = quarto_resources::LISTING_QUARTO_LISTING_JS.as_bytes();
 
 const LIST_MIN_REL_PATH: &str = "listing/list.min.js";
 const QUARTO_LISTING_REL_PATH: &str = "listing/quarto-listing.js";

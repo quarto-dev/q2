@@ -24,60 +24,53 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::sync::OnceLock;
 
-use include_dir::{Dir, include_dir};
+use include_dir::Dir;
 
 /// Bootstrap 5.3.1 SCSS directory embedded at compile time.
 ///
 /// This includes all SCSS files from the Bootstrap distribution used by TS Quarto.
 /// These files are maintained locally in resources/scss/ (copied from quarto-cli).
-static BOOTSTRAP_DIR: Dir<'static> =
-    include_dir!("$CARGO_MANIFEST_DIR/../../resources/scss/bootstrap/dist/scss");
+static BOOTSTRAP_DIR: &Dir<'static> = &quarto_resources::SCSS_BOOTSTRAP_DIST_SCSS_DIR;
 
 /// Bootstrap sass-utils directory embedded at compile time.
 ///
 /// Contains utility functions like color-contrast.scss that have inline fallback
 /// variable definitions, making them work even before Bootstrap variables are loaded.
-static SASS_UTILS_DIR: Dir<'static> =
-    include_dir!("$CARGO_MANIFEST_DIR/../../resources/scss/bootstrap/dist/sass-utils");
+static SASS_UTILS_DIR: &Dir<'static> = &quarto_resources::SCSS_BOOTSTRAP_DIST_SASS_UTILS_DIR;
 
 /// Bootswatch themes directory embedded at compile time.
 ///
 /// Contains 25 Bootswatch theme files that customize Bootstrap's appearance.
-static THEMES_DIR: Dir<'static> =
-    include_dir!("$CARGO_MANIFEST_DIR/../../resources/scss/bootstrap/themes");
+static THEMES_DIR: &Dir<'static> = &quarto_resources::SCSS_BOOTSTRAP_THEMES_DIR;
 
 /// Quarto Bootstrap customization files embedded at compile time.
 ///
 /// Contains Quarto's Bootstrap customization layer and additional functions.
-static QUARTO_BOOTSTRAP_DIR: Dir<'static> =
-    include_dir!("$CARGO_MANIFEST_DIR/../../resources/scss/bootstrap");
+static QUARTO_BOOTSTRAP_DIR: &Dir<'static> = &quarto_resources::SCSS_BOOTSTRAP_DIR;
 
 /// HTML templates directory embedded at compile time.
 ///
 /// Contains SCSS files for HTML output styling, including title-block.scss
 /// which provides styling for the document title block.
-static TEMPLATES_DIR: Dir<'static> =
-    include_dir!("$CARGO_MANIFEST_DIR/../../resources/scss/html/templates");
+static TEMPLATES_DIR: &Dir<'static> = &quarto_resources::SCSS_HTML_TEMPLATES_DIR;
 
 /// RevealJS SCSS directory embedded at compile time.
 ///
 /// Contains the vendored reveal.js 6 theme template (`reveal-template/`) and
 /// Quarto's reveal layer (`quarto-revealjs.scss`). See
 /// `resources/scss/revealjs/README.md` for provenance.
-static REVEALJS_DIR: Dir<'static> =
-    include_dir!("$CARGO_MANIFEST_DIR/../../resources/scss/revealjs");
+static REVEALJS_DIR: &Dir<'static> = &quarto_resources::SCSS_REVEALJS_DIR;
 
 /// bslib component SCSS and htmltools `fill.css` (dashboards; see
 /// `resources/scss/bslib/README.md`). Flattened into the Bootstrap framework
 /// sections by [`crate::bundle::load_bslib_extension`] rather than resolved
 /// through a load path, so it stays out of [`all_resources`].
-static BSLIB_DIR: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/../../resources/scss/bslib");
+static BSLIB_DIR: &Dir<'static> = &quarto_resources::SCSS_BSLIB_DIR;
 
 /// Quarto 1's dashboard Sass layer (`quarto-dashboard.scss`; see
 /// `resources/scss/dashboard/README.md`). Read as text by
 /// [`crate::bundle::load_dashboard_layer`].
-static DASHBOARD_DIR: Dir<'static> =
-    include_dir!("$CARGO_MANIFEST_DIR/../../resources/scss/dashboard");
+static DASHBOARD_DIR: &Dir<'static> = &quarto_resources::SCSS_DASHBOARD_DIR;
 
 /// A file of the embedded bslib tree (`resources/scss/bslib/<path>`).
 pub fn bslib_file(path: &str) -> Option<&'static str> {
@@ -95,8 +88,7 @@ pub fn dashboard_file(path: &str) -> Option<&'static str> {
 /// Translated into SCSS layers at render time by
 /// [`crate::highlight_theme`]; never resolved by the SASS compiler
 /// itself, so this directory stays out of [`all_resources`].
-static HIGHLIGHT_STYLES_DIR: Dir<'static> =
-    include_dir!("$CARGO_MANIFEST_DIR/../../resources/pandoc/highlight-styles");
+static HIGHLIGHT_STYLES_DIR: &Dir<'static> = &quarto_resources::PANDOC_HIGHLIGHT_STYLES_DIR;
 
 /// Virtual path prefix for embedded resources.
 ///

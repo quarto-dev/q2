@@ -66,13 +66,12 @@ pub fn builtin_extensions_path(
 
 #[cfg(not(target_arch = "wasm32"))]
 mod builtin {
-    use include_dir::{Dir, include_dir};
+    use include_dir::Dir;
 
     use crate::resources::ResourceBundle;
 
     /// Built-in extensions embedded at compile time from `resources/extensions/`.
-    static BUILTIN_EXTENSIONS_DIR: Dir =
-        include_dir!("$CARGO_MANIFEST_DIR/../../resources/extensions");
+    static BUILTIN_EXTENSIONS_DIR: &Dir = &quarto_resources::EXTENSIONS_DIR;
 
     /// Resource bundle for built-in extensions. Lazily extracted to a temp
     /// directory on first access via `.path()`.
@@ -85,9 +84,8 @@ mod builtin {
     /// upstream tag `0.2.0` (see that commit's `git-subtree-split` trailer
     /// for the exact hash). Only the subtree's own `_extensions/` payload is
     /// embedded, not the whole vendored repo (README/LICENSE/etc.).
-    static ORANGE_BOOK_SUBTREE_DIR: Dir = include_dir!(
-        "$CARGO_MANIFEST_DIR/../../resources/extension-subtrees/orange-book/_extensions"
-    );
+    static ORANGE_BOOK_SUBTREE_DIR: &Dir =
+        &quarto_resources::EXTENSION_SUBTREES_ORANGE_BOOK_EXTENSIONS_DIR;
     pub static ORANGE_BOOK_SUBTREE: ResourceBundle =
         ResourceBundle::new("orange-book-subtree", &ORANGE_BOOK_SUBTREE_DIR);
 
@@ -96,9 +94,8 @@ mod builtin {
     /// `cargo xtask pull-extension-subtree`). Scoped to `_extensions/` only —
     /// the rest of the vendored repo (tests, CI config) never enters the
     /// binary (extension-subtree-infrastructure plan, D1/D2).
-    static JULIA_ENGINE_SUBTREE_DIR: Dir = include_dir!(
-        "$CARGO_MANIFEST_DIR/../../resources/extension-subtrees/julia-engine/_extensions"
-    );
+    static JULIA_ENGINE_SUBTREE_DIR: &Dir =
+        &quarto_resources::EXTENSION_SUBTREES_JULIA_ENGINE_EXTENSIONS_DIR;
 
     /// Resource bundle for the julia engine subtree payload.
     pub static JULIA_ENGINE_SUBTREE: ResourceBundle =

@@ -110,10 +110,10 @@ const ARTIFACT_DIR: &str = "figure-html";
 /// hephaestus's `crates/hephaestus-wasm/fonts/`; see
 /// `resources/hephaestus/README.md`.
 const BUNDLED_FONTS: [&[u8]; 4] = [
-    include_bytes!("../../../../resources/hephaestus/fonts/roboto-regular.ttf"),
-    include_bytes!("../../../../resources/hephaestus/fonts/roboto-bold.ttf"),
-    include_bytes!("../../../../resources/hephaestus/fonts/roboto-italic.ttf"),
-    include_bytes!("../../../../resources/hephaestus/fonts/roboto-bolditalic.ttf"),
+    quarto_resources::HEPHAESTUS_FONTS_ROBOTO_REGULAR_TTF,
+    quarto_resources::HEPHAESTUS_FONTS_ROBOTO_BOLD_TTF,
+    quarto_resources::HEPHAESTUS_FONTS_ROBOTO_ITALIC_TTF,
+    quarto_resources::HEPHAESTUS_FONTS_ROBOTO_BOLDITALIC_TTF,
 ];
 
 /// See module docs.

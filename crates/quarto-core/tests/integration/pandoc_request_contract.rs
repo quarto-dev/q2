@@ -7,7 +7,7 @@ use serde_json::Value;
 const SCHEMA: &str = include_str!("../../schemas/pandoc-request.schema.json");
 const GOLDEN: &str = include_str!("../../schemas/pandoc-request.golden.json");
 const IMPORT_GOLDEN: &str = include_str!("../../schemas/pandoc-request.import.golden.json");
-const CONSTANTS: &str = include_str!("../../../../resources/pandoc-wasm.json");
+const CONSTANTS: &str = quarto_resources::PANDOC_WASM_JSON;
 
 fn golden_value() -> Value {
     serde_json::from_str(GOLDEN).unwrap()

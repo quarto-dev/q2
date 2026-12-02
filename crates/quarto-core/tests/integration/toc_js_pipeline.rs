@@ -30,7 +30,7 @@ use quarto_core::render_to_file::RenderToFileOptions;
 use quarto_system_runtime::{NativeRuntime, SystemRuntime};
 
 /// The shipped file must be byte-identical to the resource.
-const QUARTO_TOC_JS: &str = include_str!("../../../../resources/js/quarto-toc/quarto-toc.js");
+const QUARTO_TOC_JS: &str = quarto_resources::JS_QUARTO_TOC_QUARTO_TOC_JS;
 
 fn canonical(path: &std::path::Path) -> PathBuf {
     quarto_system_runtime::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())

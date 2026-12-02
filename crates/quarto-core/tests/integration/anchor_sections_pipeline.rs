@@ -21,7 +21,7 @@ use quarto_core::render_to_file::RenderToFileOptions;
 use quarto_system_runtime::{NativeRuntime, SystemRuntime};
 
 /// The shipped file must be byte-identical to the resource.
-const ANCHOR_JS: &[u8] = include_bytes!("../../../../resources/js/anchor/anchor.min.js");
+const ANCHOR_JS: &[u8] = quarto_resources::JS_ANCHOR_ANCHOR_MIN_JS.as_bytes();
 
 fn canonical(path: &std::path::Path) -> PathBuf {
     quarto_system_runtime::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())

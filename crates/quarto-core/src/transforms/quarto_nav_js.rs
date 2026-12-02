@@ -74,10 +74,10 @@ use crate::transforms::page_has_header;
 
 /// headroom.js v0.12.0 (MIT), byte-identical to Q1's vendored copy.
 /// Version contract: `resources/js/README.md` § `headroom/`.
-const HEADROOM_JS: &[u8] = include_bytes!("../../../../resources/js/headroom/headroom.min.js");
+const HEADROOM_JS: &[u8] = quarto_resources::JS_HEADROOM_HEADROOM_MIN_JS.as_bytes();
 
 /// The q2 port of Q1's header-machinery subset of quarto-nav.js.
-const QUARTO_NAV_JS: &[u8] = include_bytes!("../../../../resources/js/quarto-nav/quarto-nav.js");
+const QUARTO_NAV_JS: &[u8] = quarto_resources::JS_QUARTO_NAV_QUARTO_NAV_JS.as_bytes();
 
 /// Artifact keys. Sort order is load order (see module docs).
 const HEADROOM_KEY: &str = "js:quarto-nav:headroom";

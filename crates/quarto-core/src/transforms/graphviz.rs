@@ -78,7 +78,7 @@ pub const GRAPHVIZ_VERSION: &str = "16.1.0";
 
 /// The vendored Graphviz runtime, embedded at compile time: the
 /// self-contained classic-script build, `dist/viz-global.js`.
-const GRAPHVIZ_JS: &str = include_str!("../../../../resources/graphviz/viz-global.js");
+const GRAPHVIZ_JS: &str = quarto_resources::GRAPHVIZ_VIZ_GLOBAL_JS;
 
 /// Destination path for the runtime, relative to the project lib dir.
 const GRAPHVIZ_ARTIFACT_PATH: &str = "graphviz/viz-global.js";
