@@ -23,7 +23,13 @@ copy differs from `test-suite.yml`. Typst is not lint-pinned.
 
 Both workflows install TeX through one composite action,
 `.github/actions/setup-tex/action.yml` (rsvg-convert, tectonic, the TinyTeX
-install, its cache and the smoke check); the pins are its inputs.
+install, its cache and the smoke check); the pins are its inputs. On Windows
+the action runs the self-extracting `TinyTeX-0-windows-<version>.exe` (as
+Quarto 1 does), installs into `%APPDATA%\TinyTeX`, and reaches `tlmgr.bat`
+through a shim for its own steps. The Windows leg runs only from a manual
+dispatch (`runners` including `windows-latest`); the sandbox gate refuses on
+Windows, so that leg skips the `tex_mutates_tree` tests and does not set
+`QUARTO_REQUIRE_SANDBOX`.
 
 Preinstalled packages are listed in `.github/tinytex-packages.txt`. CI starts
 from `TinyTeX-0` (infrastructure only) and runs `tlmgr install` on that list;
