@@ -376,10 +376,10 @@ $toc-block()$
 $endif$
 $body$
 
-$if(rendered.navigation.page_navigation)$
-$rendered.navigation.page_navigation$
-$endif$
 </main>
+$if(page-navigation-html)$
+$page-navigation-html$
+$endif$
 </div>
 $for(include-after)$
 $include-after$
@@ -1114,6 +1114,8 @@ pub fn render_with_compiled_template(
             // Q1 offers no author override, so a stray metadata key
             // must not reach `$main-column$`.
             "main-column",
+            // Computed below from `rendered.navigation.page_navigation`.
+            "page-navigation-html",
             // Computed below from the language terms, and escaped there.
             "skip-to-content-text",
         ],
@@ -1336,9 +1338,11 @@ pub fn render_with_compiled_template(
     // Q1's `setMainColumn` selector list has six entries; here is how
     // each lands in Q2. Set explicitly: `main.content` (below) and
     // `.quarto-title-banner .quarto-title` (TITLE_BLOCK_PARTIAL).
-    // Covered structurally, because Q2 emits them *inside* `<main>` and
-    // they inherit its box: `.page-navigation`, and the non-banner
-    // title block with its `.quarto-title-meta{,-author}` grids.
+    // `.page-navigation` (below): it follows `<main>` as a grid row of
+    // its own, as in Q1, so it takes the column class itself.
+    // Covered structurally, because Q2 emits it *inside* `<main>` and it
+    // inherits its box: the non-banner title block with its
+    // `.quarto-title-meta{,-author}` grids.
     // Not applicable: `div[class^=quarto-about-]` — Q2 has no about
     // pages. That leaves exactly one gap: in banner mode
     // `$title-metadata()$` renders inside `header#title-block-header`,
@@ -1353,6 +1357,7 @@ pub fn render_with_compiled_template(
     // divergence the strand scopes out for `fullcontent` (the `404.html`
     // case, where Q2 is arguably the more correct of the two); this
     // extends it to the column suggestion.
+    let mut main_column: Option<&str> = None;
     if page_layout_full {
         // `toc-left` is the *standalone* regime's flag
         // (`TocLocationTransform`); a website page with
@@ -1382,6 +1387,29 @@ pub fn render_with_compiled_template(
             (false, false) => "column-page",
         };
         ctx.insert("main-column", TemplateValue::String(column.to_string()));
+        main_column = Some(column);
+    }
+
+    // The prev/next strip is a sibling of `<main>` in `#quarto-content`,
+    // as in Q1. `.page-columns .page-navigation` puts it in the grid row
+    // under the content (`content-bottom / page-bottom`), so on a page
+    // shorter than the window it sits at the bottom of the text column
+    // and not right under the text. Under `page-layout: full` it follows
+    // `<main>`'s column (Q1's `setMainColumn` lists `.page-navigation`).
+    if let Some(nav) = meta
+        .get_path(&["rendered", "navigation", "page_navigation"])
+        .and_then(|v| v.as_plain_text())
+        .filter(|s| !s.is_empty())
+    {
+        let nav = match main_column {
+            Some(column) => nav.replacen(
+                "<nav class=\"page-navigation\"",
+                &format!("<nav class=\"page-navigation {column}\""),
+                1,
+            ),
+            None => nav,
+        };
+        ctx.insert("page-navigation-html", TemplateValue::String(nav));
     }
 
     {

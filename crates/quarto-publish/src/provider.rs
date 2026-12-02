@@ -59,6 +59,20 @@ pub trait PublishProvider: Send + Sync {
     /// Human description ("GitHub Pages", "Netlify", ...).
     fn description(&self) -> &'static str;
 
+    /// Other names [`ProviderRegistry::find`] accepts for this
+    /// provider (e.g. `connect` for `posit-connect`, Q1's name).
+    fn aliases(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// Key under which this provider's records live in `_publish.yml`.
+    /// Defaults to [`name`](Self::name); a provider whose Q1 name
+    /// differs overrides it so Q1- and q2-written records are shared
+    /// (Posit Connect: `connect`).
+    fn record_key(&self) -> &'static str {
+        self.name()
+    }
+
     /// True if the provider needs an explicit `--server` argument.
     fn requires_server(&self) -> bool {
         false
@@ -148,6 +162,8 @@ pub trait PublishProvider: Send + Sync {
 #[derive(Default, Clone)]
 pub struct ProviderRegistry {
     providers: HashMap<&'static str, Arc<dyn PublishProvider>>,
+    /// Alias → canonical provider name.
+    aliases: HashMap<&'static str, &'static str>,
 }
 
 impl ProviderRegistry {
@@ -161,17 +177,31 @@ impl ProviderRegistry {
     pub fn with_builtins() -> Self {
         let mut registry = Self::empty();
         registry.register(Arc::new(crate::gh_pages::GhPagesProvider::new()));
+        registry.register(Arc::new(crate::posit_connect::PositConnectProvider::new()));
         registry
     }
 
-    /// Register a provider. Last-write-wins on name collisions.
+    /// Register a provider (and its aliases). Last-write-wins on name
+    /// and alias collisions.
     pub fn register(&mut self, provider: Arc<dyn PublishProvider>) {
-        self.providers.insert(provider.name(), provider);
+        let name = provider.name();
+        for alias in provider.aliases() {
+            self.aliases.insert(alias, name);
+        }
+        self.providers.insert(name, provider);
     }
 
-    /// Look up a provider by name.
+    /// Look up a provider by name or alias. A registered name wins
+    /// over an alias with the same spelling.
     pub fn find(&self, name: &str) -> Option<Arc<dyn PublishProvider>> {
-        self.providers.get(name).cloned()
+        self.providers
+            .get(name)
+            .or_else(|| {
+                self.aliases
+                    .get(name)
+                    .and_then(|canonical| self.providers.get(canonical))
+            })
+            .cloned()
     }
 
     /// All registered providers, sorted by name (stable order for
@@ -376,5 +406,60 @@ mod tests {
         }
         r.register(Arc::new(Z));
         assert_eq!(r.known_names(), vec!["noop", "zzz"]);
+    }
+
+    #[test]
+    fn find_resolves_aliases_and_record_key_defaults_to_name() {
+        struct Aliased;
+        #[async_trait]
+        impl PublishProvider for Aliased {
+            fn name(&self) -> &'static str {
+                "posit-thing"
+            }
+            fn description(&self) -> &'static str {
+                "Aliased"
+            }
+            fn aliases(&self) -> &'static [&'static str] {
+                &["thing"]
+            }
+            async fn publish_record(
+                &self,
+                _input: &PublishInput,
+                _host: &dyn PublishHost,
+            ) -> Result<Option<PublishRecord>, PublishError> {
+                Ok(None)
+            }
+            async fn authorize_token(
+                &self,
+                _input: &PublishInput,
+                _host: &dyn PublishHost,
+            ) -> Result<Option<AccountToken>, PublishError> {
+                Ok(None)
+            }
+            async fn prepare(
+                &self,
+                _account: &AccountToken,
+                _input: &PublishInput,
+                _renderer: &dyn PublishRenderer,
+                _ux: &PublishUx,
+                _host: &dyn PublishHost,
+                _target: Option<&PublishRecord>,
+            ) -> Result<PreparedPublish, PublishError> {
+                unreachable!()
+            }
+            async fn commit(
+                &self,
+                _prepared: PreparedPublish,
+                _host: &dyn PublishHost,
+            ) -> Result<PublishOutcome, PublishError> {
+                unreachable!()
+            }
+        }
+        let mut r = ProviderRegistry::empty();
+        r.register(Arc::new(Aliased));
+        assert_eq!(r.find("thing").unwrap().name(), "posit-thing");
+        assert_eq!(r.find("posit-thing").unwrap().record_key(), "posit-thing");
+        // Aliases are not listed as provider names.
+        assert_eq!(r.known_names(), vec!["posit-thing"]);
     }
 }

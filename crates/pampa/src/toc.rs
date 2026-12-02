@@ -361,6 +361,25 @@ pub fn generate_toc(blocks: &[Block], config: &TocConfig) -> NavigationToc {
     }
 }
 
+/// The section number a heading carries, when it is numbered.
+///
+/// quarto-core's crossref index stashes the number as a `number`
+/// attribute on each heading it numbers (under `number-sections` or
+/// `number-depth`, and in book chapters). Pandoc and Quarto 1 repeat that
+/// number in front of the heading's TOC entry. A heading with no such
+/// attribute has no number to show.
+fn section_number(header: &Header, is_numbered: bool) -> Option<String> {
+    if !is_numbered {
+        return None;
+    }
+    header
+        .attr
+        .2
+        .get("number")
+        .filter(|n| !n.is_empty())
+        .cloned()
+}
+
 /// Internal representation during collection
 struct FlatTocEntry {
     id: String,
@@ -468,8 +487,7 @@ fn extract_entry_from_section(div: &Div, max_depth: i32) -> Option<FlatTocEntry>
         id: id.clone(),
         title,
         level,
-        // TODO: Implement actual section numbering
-        number: if is_numbered { None } else { None },
+        number: section_number(header, is_numbered),
         source_info: header.source_info.clone(),
     })
 }
@@ -504,8 +522,7 @@ fn extract_entry_from_header(header: &Header, max_depth: i32) -> Option<FlatTocE
         id: id.clone(),
         title,
         level,
-        // TODO: Implement actual section numbering
-        number: if is_numbered { None } else { None },
+        number: section_number(header, is_numbered),
         source_info: header.source_info.clone(),
     })
 }

@@ -186,11 +186,15 @@ mod tests {
                     input: PathBuf::from("/p/index.qmd"),
                     format: "html".into(),
                     failed: false,
+                    engines: Some(vec![]),
+                    engine_languages: vec![],
                 },
                 DryRunFile {
                     input: PathBuf::from("/p/sub/broken.qmd"),
                     format: "revealjs".into(),
                     failed: true,
+                    engines: None,
+                    engine_languages: vec![],
                 },
             ],
         }

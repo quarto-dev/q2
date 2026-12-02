@@ -735,6 +735,17 @@ pub struct DryRunFile {
     /// `true` when the file failed Pass 1 (it is listed, but a real
     /// render would skip it).
     pub failed: bool,
+    /// Engines Pass 1 resolved for the file, in order (`jupyter`,
+    /// `knitr`, …); `Some(vec![])` for a document with no executable
+    /// code. `None` when the file failed or Pass 1 could not decide
+    /// without loading an engine. Read by
+    /// `q2 publish posit-connect --mode source` for the manifest's
+    /// `quarto.engines`, without executing anything.
+    pub engines: Option<Vec<String>>,
+    /// Which engine owns each executable language (`python` →
+    /// `jupyter`, `r` → `knitr`), from the same Pass-1 resolution; empty
+    /// when `engines` is `None` or the document has no code.
+    pub engine_languages: Vec<(String, String)>,
 }
 
 /// What a dry run (`--dry-run`) checked, for the summary line and the
@@ -2474,10 +2485,21 @@ impl<'a, R: Pass2Renderer> ProjectPipeline<'a, R> {
                     format_override,
                     self.runtime.as_ref(),
                 );
+                // The index is keyed by project-relative source path.
+                let rel = d.input.strip_prefix(&self.project.dir).unwrap_or(&d.input);
+                let engine_resolution = index
+                    .lookup_by_source(rel)
+                    .and_then(|p| p.engine_resolution.as_ref());
+                let engines = engine_resolution.map(|r| r.sequence.clone());
+                let engine_languages = engine_resolution
+                    .map(|r| r.ownership.clone())
+                    .unwrap_or_default();
                 DryRunFile {
                     input: d.input.clone(),
                     format: resolution.key_or(&self.format_str).to_string(),
                     failed: failed.contains(d.input.as_path()),
+                    engines,
+                    engine_languages,
                 }
             })
             .collect()
