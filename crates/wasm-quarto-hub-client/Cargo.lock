@@ -4631,7 +4631,7 @@ dependencies = [
 
 [[package]]
 name = "quarto-resources"
-version = "2.0.49"
+version = "2.0.50"
 dependencies = [
  "include_dir",
 ]
@@ -4696,7 +4696,6 @@ name = "quarto-trace"
 version = "2.0.50"
 dependencies = [
  "flate2",
- "quarto-build-support",
  "serde",
  "serde_json",
  "sha2 0.11.0",
