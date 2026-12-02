@@ -11,6 +11,20 @@ status: draft
 **Blocks:** [09](09-gates-and-first-push.md)
 **Done when:** steps 1 to 8 (steps 1, 2, 6 and 8 as in [07a-0](07a0-null-seam-rehearsal.md), steps 3, 4, 5 and 7 below) pass on the local branch at the final repo commit, including the `format-typst.ts` line and its negative control (exit 97 without it), the smoke subset with html, revealjs, dashboard, JATS and asciidoc, and every difference on the allow-list. Record the repo SHA the run used and the six split ids (the Gate 4 evidence, as plan 09 specifies).
 
+## Decisions implemented
+
+The numbers refer to the epic's decision log. This plan states each rule once.
+
+- 50: Q1\'s `COPYRIGHT` gap is raised in the 07b conversation, and the README says nothing about the relicense.
+- 59: The repo ships a Q1-side subtree check.
+- 61: Gate evidence is bound to commits.
+- 72: The release manifest is a `manifest.json` asset.
+- 108: Plan 07a-1 checks that new luaunit files run in Q1.
+- 129: `scripts/q1-differential` takes `--q1-patch <name>`.
+- 130: The differential allow-list takes only row 11.
+- 137: Plan 07a-0 and 07a-1 housekeeping.
+- 147: Plan 07a-1 builds on the pin, `cda410214`, not on Q1\'s head.
+
 ## Overview
 
 Q1 adopts the shared repo after the seams exist. This plan does not depend on the pruning loop (plans 06a and 06b). Q1 has no host profile, so it runs its current full
@@ -32,15 +46,13 @@ is the user\'s to run. The null-seam half of the proof, run early with the harne
   finds the entry point as `resourcePath("filters/main.lua")` (`src/command/render/filters.ts`) and
   `formatResourcePath(to, "pandoc/template.tex")` (`src/format/pdf/format-pdf.ts`, the `formatResourcePath` call: line 275 at the pin, 280 at `07cd4e352`); `resourcePath` is a
   single-root join (`src/core/resources.ts`); its tests set `QUARTO_SHARE_PATH=$QUARTO_ROOT/src/resources`.
-- Distribution: `package/src/common/prepare-dist.ts` deletes the copied `share/filters` and rebuilds
-  it from `filtersToInline` (lines 280-289: `main`, `pagebreak` in `rmarkdown`, `quarto-init`,
-  `crossref`, `customwriter`, `qmd-reader`, `llms`, `leveloneanalysis` in `quarto-internals`) through
-  `buildFilter` (lines 291-303), then copies `modules/` verbatim (305-313). `buildFilter`
-  (`package-filters.ts`) strips the `-- [import]...-- [/import]` block and concatenates each imported
-  file in order with no scoping. `main`, `crossref` and `quarto-init` are three separate chunks with
-  their own 200-local budgets (measured with Q1\'s real `buildFilter` on the inlined chunks, 2026-11-30: 175 used and 25 spare,
-  107 used and 93 spare, and 10 used and 190 spare for `quarto-init`). The CI `test-bundle` job is the only
-  place the limit shows; its cost was not measured.
+- Distribution: `package/src/common/prepare-dist.ts` deletes the copied `share/filters` and rebuilds it from `filtersToInline`
+  (lines 280-289: `main`, `pagebreak` in `rmarkdown`, `quarto-init`, `crossref`, `customwriter`, `qmd-reader`, `llms`,
+  `leveloneanalysis` in `quarto-internals`) through `buildFilter` (lines 291-303), then copies `modules/` verbatim (305-313).
+  `buildFilter` (`package-filters.ts`) strips the `-- [import]...-- [/import]` block and concatenates each imported file in order
+  with no scoping. `main`, `crossref` and `quarto-init` are three separate chunks with their own 200-local budgets (measured with
+  Q1\'s real `buildFilter` on the inlined chunks: 175 used and 25 spare, 107 used and 93 spare, and 10 used and 190 spare for
+  `quarto-init`). The CI `test-bundle` job is the only place the limit shows; its cost was not measured.
 - **Q1\'s own pandoc bump workflow touches these paths.** `update-pandoc.ts` (the `[latexOutdir]` and `[beamerOutdir]` entries, lines 294 and 305 at the pin)
   writes the unchanged pandoc partials and the reference copies into `formats/{pdf,beamer}/pandoc`;
   `dev-docs/update-pandoc-checklist.md` uses the reference copies as the "Pandoc\'s" side of a manual
@@ -118,8 +130,9 @@ How it works (verified in a scratch repo with three nested prefixes and sibling 
 
 ## The steps of the proof
 
-On a fresh, full clone of quarto-cli (a clone of the local checkout `external-sources/quarto-cli` is full and current as of 2026-12-02, so it needs no network; the pin stays `cda410214`), at the commit plan 00
-recorded, on a branch that is never pushed, at the final repo commit (after plans 08b and 08c):
+On a fresh, full clone of quarto-cli (a clone of the local checkout `external-sources/quarto-cli` is full and current, so it needs
+no network; the pin stays `cda410214`), at the commit plan 00 recorded, on a branch that is never pushed, at the final repo commit
+(after plans 08b and 08c):
 
 **Step 1.** Add the six rows and add each subtree. Full text in [07a-0](07a0-null-seam-rehearsal.md), step 1;
 repeated here with the split refs of the final repo commit.
@@ -134,7 +147,7 @@ Q1 reviewer has one consumable list of what changed.
 
 **Step 4. luaunit** through `tests/smoke/lua-unit`. There are four files; three run from `LUA_TESTS` and the fourth runs as a `--lua-filter` with
 `--data-dir` and a params blob (plan 01b). A check fails the step when a `*.test.lua` file under `tests/unit-lua/` (the `luaunit.lua` library is not a test) is neither in `LUA_TESTS` nor run by its own
-`.test.ts` (`tests/timing-for-ci.txt` is regenerated by Q1's `update-test-timing.yml` bot, so this plan neither edits nor checks it; decisions 108 and 146).
+`.test.ts` (`tests/timing-for-ci.txt` is regenerated by Q1's `update-test-timing.yml` bot, so this plan neither edits nor checks it; decision 108).
 
 **Step 5. Packaging.** The distribution build (`prepare-dist`) and `test-bundle` pass with the seam\'s locals
 recorded under the 200-local limit; the installed layout still has `share/filters/quarto-init/quarto-init.lua`,
@@ -145,12 +158,13 @@ editor\'s invocation (pandoc with a defaults file loading them) still works.
 seams present, so every difference is on the allow-list below, and the sample includes html, revealjs, dashboard,
 JATS and asciidoc.
 
-**Step 7. Extra Typst partial.** `editorial-marks.typ` (plan 08c, row 14) is picked up by `typst-gather.toml`\'s
-discovery and `tools/copy-typst-partials.ts` without breaking either. In the scratch Q1, add
-`"editorial-marks.typ"` to the partial list at the partial list in `format-typst.ts` (lines 138-144 at the pin, 139-145 at `07cd4e352`) (the 07b change, ruled 2026-11-30) and
-check that Q1\'s Typst output is unchanged (it is only when the guard is glued to the last directive of
-`definitions.typ`, plan 08c row 14); apply the allow-listed carry patch with `scripts/q1-differential --q1-patch format-typst-partials` (decision 129); the negative control is the same run without the flag, which must
-fail with exit 97. The null-seam rehearsal (07a-0) adds no files, so only this step can show the failure.
+**Step 7. Extra Typst partial.** `editorial-marks.typ` (plan 08c, row 14) is picked up by `typst-gather.toml`\'s discovery and
+`tools/copy-typst-partials.ts` without breaking either. In the scratch Q1, add `"editorial-marks.typ"` to the partial list at the
+partial list in `format-typst.ts` (lines 138-144 at the pin, 139-145 at `07cd4e352`) (the 07b change) and check that Q1\'s Typst
+output is unchanged (it is only when the guard is glued to the last directive of `definitions.typ`, plan 08c row 14); apply the
+allow-listed carry patch with `scripts/q1-differential --q1-patch format-typst-partials` (decision 129); the negative control is
+the same run without the flag, which must fail with exit 97. The null-seam rehearsal (07a-0) adds no files, so only this step can
+show the failure.
 
 **Step 8.** Tool behavior. Full text in [07a-0](07a0-null-seam-rehearsal.md), step 8.
 
@@ -171,7 +185,7 @@ fail with exit 97. The null-seam rehearsal (07a-0) adds no files, so only this s
 - [ ] **Release consistency.** Every prefix\'s last `git-subtree-split` belongs to the same release tag; the
   repo\'s `scripts/verify-q1-subtrees` (decision 59, reading the release\'s `manifest.json` asset, decision 72) is
   the check, run in the 07a-1 branch after each pull.
-- [ ] **New luaunit files run in Q1 (decision 110).** The step 4 check passes on the real tree and fails when a scratch `zz.test.lua` is added to `tests/unit-lua/` without a `LUA_TESTS` entry or its own `.test.ts`; `luaunit.lua` is not flagged.
+- [ ] **New luaunit files run in Q1 (decision 108).** The step 4 check passes on the real tree and fails when a scratch `zz.test.lua` is added to `tests/unit-lua/` without a `LUA_TESTS` entry or its own `.test.ts`; `luaunit.lua` is not flagged.
 - [ ] `prepare-dist`, `quarto check` (after `mv src/quarto.ts src/quarto1.ts`, as `test-bundle.yml` does) and
   `validate-bundle` pass locally with the seams (the branch is never pushed, so no Actions job runs), and
   `main.lua` holds exactly one `-- [import]` / `-- [/import]` pair (`buildFilter` strips from the first marker to the
@@ -190,32 +204,28 @@ fail with exit 97. The null-seam rehearsal (07a-0) adds no files, so only this s
 
 ## What the proof builds on, and what it cannot show
 
-- `test-bundle.yml` checks out with `fetch-depth: 0`, then runs `prepare-dist`, `quarto check` and
-  `validate-bundle`; `prepare-dist.ts` inlines eight filters, copies `modules/` verbatim and deletes the
-  copied `share/filters` first. Subtrees change nothing there, but any repo file under `filters/modules/`
-  ships in Q1\'s dist (benign for `crossref_numbering.lua` and `profile_contract.lua`), and the
-  packaged-mode "no profile" path is untested until a real `prepare-dist` output is exercised (read, not
-  run). `LUA_TESTS` in `tests/smoke/lua-unit/lua-unit.test.ts` lists three files (`mediabag`, `path`,
-  `typst-css`); `quarto-version-repr` runs from its own test; the paths are unchanged with
-  `tests/unit-lua` as a subtree. New luaunit files the repo adds under `tests/unit-lua/` do not run in Q1,
-  because `LUA_TESTS` is an explicit list; 07b question 2 says so (fourth review, 2026-12-01).
+- `test-bundle.yml` checks out with `fetch-depth: 0`, then runs `prepare-dist`, `quarto check` and `validate-bundle`;
+  `prepare-dist.ts` inlines eight filters, copies `modules/` verbatim and deletes the copied `share/filters` first. Subtrees
+  change nothing there, but any repo file under `filters/modules/` ships in Q1\'s dist (benign for `crossref_numbering.lua` and
+  `profile_contract.lua`), and the packaged-mode "no profile" path is untested until a real `prepare-dist` output is exercised
+  (read, not run). `LUA_TESTS` in `tests/smoke/lua-unit/lua-unit.test.ts` lists three files (`mediabag`, `path`, `typst-css`);
+  `quarto-version-repr` runs from its own test; the paths are unchanged with `tests/unit-lua` as a subtree. New luaunit files the
+  repo adds under `tests/unit-lua/` do not run in Q1, because `LUA_TESTS` is an explicit list; 07b question 2 says so.
 - Q1 is mid-migration off Deno (`dev-docs/runtime-migration/`, about 37 planned PRs); `pull-git-subtree`
   is a Deno `dev-call` and may be rewritten, so 07b\'s "add rows to `SUBTREES`" is a moving target (the
   git semantics stay).
-- **Q1-neutrality of the entries Rust pre-empts** (`pre-shortcodes-filter`,
-  `pre-contents-shortcode-filter`, `crossref-preprocessTheorems`, `pre-combined-hidden`) cannot be shown by
-  replay, because no q2-rendered input reaches them (plans 04a and 04b, rulings of 2026-11-24).
-  `post-render-docx-fixups` is **not** in this list: q2 does reach it, through `fig-alt` (plans 04a and 04b). Show the
-  four with Q1\'s own pipeline, where Rust does not pre-empt them.
-- **What 07a-1 still cannot show:** the packaged no-profile loader (a real `prepare-dist` plus `validate-bundle` run
-  is already shown green at a null seam, 2026-11-30); Windows and macOS checkouts of squashed subtree content (line endings, long paths for
-  `formats/typst/pandoc/quarto/...`); a real GitHub fetch of published tags and the Actions job; Q1\'s full
-  smoke surface (1,614 `smoke-all` `.qmd` files at head, 348 of them with an engine marker; of the 1,266 without one,
-  1,096 need neither an extension nor TeX, by a heuristic count in round 4; an allow-list diff shows
-  only what the chosen fixtures exercise, and row 11 changed 4 of 20 typst documents); Q1\'s review of a PR
-  with twelve subtree commits; and behavior with the real filter-repo history shape.
+- **Q1-neutrality of the entries Rust pre-empts** (`pre-shortcodes-filter`, `pre-contents-shortcode-filter`,
+  `crossref-preprocessTheorems`, `pre-combined-hidden`) cannot be shown by replay, because no q2-rendered input reaches them
+  (plans 04a and 04b). `post-render-docx-fixups` is **not** in this list: q2 does reach it, through `fig-alt` (plans 04a and 04b).
+  Show the four with Q1\'s own pipeline, where Rust does not pre-empt them.
+- **What 07a-1 still cannot show:** the packaged no-profile loader (a real `prepare-dist` plus `validate-bundle` run is already
+  shown green at a null seam); Windows and macOS checkouts of squashed subtree content (line endings, long paths for
+  `formats/typst/pandoc/quarto/...`); a real GitHub fetch of published tags and the Actions job; Q1\'s full smoke surface (1,614
+  `smoke-all` `.qmd` files at head, 348 of them with an engine marker; of the 1,266 without one, 1,096 need neither an extension
+  nor TeX, by a heuristic count; an allow-list diff shows only what the chosen fixtures exercise, and row 11 changed 4 of 20 typst
+  documents); Q1\'s review of a PR with twelve subtree commits; and behavior with the real filter-repo history shape.
 
-## Feasibility with the seam present (verified 2026-11-20 unless marked)
+## Feasibility with the seam present (verified unless marked)
 
 - **Readers of the five trees in Q1 at v1.11.6** (`git grep`): `filters.ts` (`filters/main.lua`; line 218 at v1.11.6, 219 at the pin, 220 at `07cd4e352`),
   `pandoc.ts:1021,1029` (`customwriter`, `qmd-reader`), `website-llms.ts:337`,
@@ -228,9 +238,9 @@ fail with exit 97. The null-seam rehearsal (07a-0) adds no files, so only this s
   `.github/workflows/test-bundle.yml` and the four `.claude/rules/filters/*.md`. Two filters
   reference paths outside the trees (`lightbox.lua:320-321`, `runemulation.lua:148`; HTML and
   profiling only). None of these moves under per-tree subtrees.
-- **The 200-local budget:** 25 spare at v1.11.6, v1.11.7 and v1.12.3 (a replica of `buildFilter` plus
-  `load()`); a `do ... end` seam costs nothing. With the round-3 seam at head the real `prepare-dist` main chunk
-  uses 167 and has 33 spare (verified in round 4; the seam frees 8).
+- **The 200-local budget:** 25 spare at v1.11.6, v1.11.7 and v1.12.3 (a replica of `buildFilter` plus `load()`); a `do ... end`
+  seam costs nothing. With a seam at head the real `prepare-dist` main chunk uses 167 and has 33 spare (verified; the seam frees
+  8).
 - **The profile loader in packaged mode:** with no profile the loader finds no file and does nothing; it
   uses no `package.path`, so Q1\'s document-directory working directory and the `init.lua` require
   wrapper cannot affect it (plan 03a).
@@ -242,8 +252,8 @@ fail with exit 97. The null-seam rehearsal (07a-0) adds no files, so only this s
 These are notes for the user\'s conversation with Quarto 1\'s maintainers, not tasks of this epic:
 
 1. Will they take per-tree subtrees through new `pull-git-subtree` rows, pulled from release tags?
-2. Who owns `tests/unit-lua`: the repo (as a sixth subtree), or Q1\'s explicit `LUA_TESTS` list? (New luaunit
-   files the repo adds there do not run in Q1 until the list names them; fourth review, 2026-12-01.)
+2. Who owns `tests/unit-lua`: the repo (as a sixth subtree), or Q1\'s explicit `LUA_TESTS` list? (New luaunit files the repo adds
+   there do not run in Q1 until the list names them.)
 3. Can `update-pandoc.ts` be split, with the pdf and beamer template work moving to the repo?
 4. Will they accept a behavior-neutral refactor of `main.lua` and the normalize and bundle code into a registry, with
    a profile loader on top (no profile file, no change; proven by the identity test and the differential)?
@@ -260,10 +270,9 @@ These are notes for the user\'s conversation with Quarto 1\'s maintainers, not t
 10. Do they accept the allow-listed output changes (the Typst citeproc parenthesis; decision 130 puts the epub appendix mark, quarto-cli#15408, outside the epic)?
 11. Where do filter changes land after adoption, and how do Q1 releases pin the repo? The Q1 doc on
     cross-project consumers and the `chore/pandoc-*` bump checklists change.
-12. Which `dev-docs` and `.claude/rules` updates are needed, and should Q1\'s agent instructions point at
-    the new repo? Round 4 found these go stale: `dev-docs/cross-project-dependencies.md`,
-    `dev-docs/subtree-extensions.md` (it treats subtrees as extensions), `dev-docs/update-pandoc-checklist.md`,
-    `llm-docs/lua-filter-bundle-local-limit.md`, `.claude/rules/filters/*.md`,
+12. Which `dev-docs` and `.claude/rules` updates are needed, and should Q1\'s agent instructions point at the new repo? These go
+    stale: `dev-docs/cross-project-dependencies.md`, `dev-docs/subtree-extensions.md` (it treats subtrees as extensions),
+    `dev-docs/update-pandoc-checklist.md`, `llm-docs/lua-filter-bundle-local-limit.md`, `.claude/rules/filters/*.md`,
     `.claude/rules/formats/pandoc-templates.md` and `.claude/skills/updating-pandoc/*`.
 13. How are filter fixes backported to Q1 release branches? Q1 backports them (v1.4 carries 34 six-path commits,
     v1.3 five), and after adoption a fix on `main` is a subtree squash that cannot be cherry-picked to `v1.N`.
