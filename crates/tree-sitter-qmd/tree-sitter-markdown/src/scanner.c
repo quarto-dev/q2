@@ -3150,7 +3150,16 @@ static int match_line(Scanner *s, TSLexer *lexer) {
                 break;
             case 2:
                 might_be_soft_break = false;
-                advance(s, lexer);
+                // Step over the whole line ending, so CRLF doesn't leave a
+                // '\n' that the next line's markers fail to match.
+                if (lexer->lookahead == '\r') {
+                    advance(s, lexer);
+                    if (lexer->lookahead == '\n') {
+                        advance(s, lexer);
+                    }
+                } else {
+                    advance(s, lexer);
+                }
                 s->matched = 0;
                 partial_success = false;
                 break;
