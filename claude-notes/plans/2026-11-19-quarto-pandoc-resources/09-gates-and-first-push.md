@@ -2,7 +2,7 @@
 title: '09 - Gates and first push'
 date: 2026-12-01
 description: 'Holds the six gates that must pass before the shared repo is pushed publicly, the ordered list of the user''s permissions, the evidence each gate records, how the private staging rehearsal differs from the public repo, and the push and tag sequence.'
-status: draft  # Written 2026-12-01 from the epic\'s "Gates before the repo\'s first push" and "Landing" step 4, and the fourth implementability review (decision 71).
+status: draft
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
@@ -10,6 +10,21 @@ status: draft  # Written 2026-12-01 from the epic\'s "Gates before the repo\'s f
 **Starts when done:** [00](00-absorb-q1-head.md), [01a](01a-repo-seed.md), [01b](01b-repo-machinery.md), [01c](01c-identity-job.md), [02a](02a-q2-consumes-repo.md), [02b](02b-staleness-alarm.md), [03a](03a-seam-shared-repo.md), [03b](03b-seam-q2-side.md), [04a](04a-replay-mode.md), [04b](04b-corpus.md), [05](05-bundle-splitting.md), [07a-0](07a0-null-seam-rehearsal.md), [07a-1](07a1-q1-proof-of-concept.md), [08a](08a-upstream-fixes.md), [08b](08b-seam-consumers.md), [08c](08c-q2-rust-rows.md)
 **Blocks:** [10](10-final-assembly.md)
 **Done when:** every gate below has its evidence recorded under `09-evidence/` with the commit it ran on, the user has given permissions 0 to 5 in the order below (with the sub-rows 2b and 3a), and the repo is public with `v0.1.0` tagged and six split tags published. Permissions 1 to 5 gate the push; permissions 6 and 7 (the q2 push and the Windows dispatch) follow in plan [10](10-final-assembly.md).
+
+## Decisions implemented
+
+The numbers refer to the epic's decision log. This plan states each rule once.
+
+- 39: q2\'s staleness alarm is a gate before the first public push, and it lands early on q2\'s `main`.
+- 61: Gate evidence is bound to commits.
+- 68: Windows and second-machine checks.
+- 71: Staging stays until the q2 PR merges, and its evidence is exported.
+- 80: `RELEASING.md` carries the ruleset and settings payload.
+- 103: Permission rows 0 to 2b are given in the plans that produce them; plan 09 records them.
+- 132: The pre-push check runs gitleaks at the Gate 2 SHA.
+- 138: The repo is pushed and tagged before the final assembly.
+- 145: The documents the epic leaves behind stand without the epic.
+- 150: Gate 5 checks that the carry is gone and that the trees agree.
 
 ## Overview
 
@@ -37,12 +52,12 @@ All of these hold, and the user gives permission.
 
 1. Plan [00](00-absorb-q1-head.md)\'s baseline is recorded and the Q1 pin is frozen.
 2. Every plan the header lists is done, except 07a-1 (Gate 4) and 02b (Gate 6), each step\'s identity-oracle result is in its plan
-   note, and the repo\'s CI is green **in the private staging repo** (ruled 2026-11-24: Actions cannot run on an unpushed
-   repo, so the repo is first created private, with the same name, on the user\'s personal GitHub account and receives
-   the real history and all workflows; plan [01a](01a-repo-seed.md) creates it and [01b](01b-repo-machinery.md) rehearses in it).
-   `scripts/check-history` passes there too. Evidence (decision 71): `gh run list --json
-   databaseId,headSha,conclusion,workflowName` and the exported logs (`gh run view --log`), saved as `09-evidence/gate2-runs.json` and
-   `09-evidence/gate2-logs.txt`, with the repo SHA. The log loop: `gh run list --json databaseId --jq '.[].databaseId' | xargs -I{} gh run view {} --log >> 09-evidence/gate2-logs.txt`.
+   note, and the repo\'s CI is green **in the private staging repo** (Actions cannot run on an unpushed repo, so the repo is first
+   created private, with the same name, on the user\'s personal GitHub account and receives the real history and all workflows;
+   plan [01a](01a-repo-seed.md) creates it and [01b](01b-repo-machinery.md) rehearses in it). `scripts/check-history` passes there
+   too. Evidence (decision 71): `gh run list --json databaseId,headSha,conclusion,workflowName` and the exported logs (`gh run
+   view --log`), saved as `09-evidence/gate2-runs.json` and `09-evidence/gate2-logs.txt`, with the repo SHA. The log loop: `gh run
+   list --json databaseId --jq '.[].databaseId' | xargs -I{} gh run view {} --log >> 09-evidence/gate2-logs.txt`.
 3. `CONTRACT.md`, its schema and its lock file exist and the contract tests pass in the repo\'s CI and in q2\'s local `cargo nextest run -p quarto-core`, because q2 has no CI run of its own before permission 6 (plans [03a](03a-seam-shared-repo.md), [03b](03b-seam-q2-side.md)).
 4. Plan [07a-1](07a1-q1-proof-of-concept.md)\'s local quarto-cli branch is green: byte-identical subtree adds at a seam-free repo
    commit, then the seams-only diff, luaunit, the bundle build with the 200-local check, and a smoke subset that
@@ -52,11 +67,12 @@ All of these hold, and the user gives permission.
 5. The notices and line-ending checks pass, and `cargo xtask verify` (with the WASM leg) is green on the development
    branch. Evidence: `git rev-parse HEAD` (q2) and the repo tip SHA, recorded in `09-evidence/gate5.md` after the last item of plan
    [08c](08c-q2-rust-rows.md), together with `git rev-parse HEAD:resources/pandoc-resources` (the tree id), because plan 10 squashes the development branch's commits. Gate 5 also requires that the carry is gone (`git -C ~/src/quarto-pandoc-resources diff main q2-carry` prints nothing) and that the tree id equals the repo tip's tree (`git -C ~/src/quarto-pandoc-resources rev-parse '<repo tip>^{tree}'`); if either fails, stop and ask the user before row 3 (decision 150).
-6. q2\'s staleness alarm exists and has run once (ruled 2026-11-30, decision 39): the scheduled pull check of plan
-   [02b](02b-staleness-alarm.md) warns when q2\'s pinned Q1 commit is too far behind, so the repo\'s own weekly import workflow
-   going quiet after 60 days without activity is caught. It lands early on q2\'s `main`, comparing against the frozen
-   base commit until the subtree lands (decisions 60 and 62); the evidence is one successful run in `gh run list --workflow=pandoc-resources-pull-check.yml --branch main` (the file plan 02b creates). A quarterly manual `import-from-q1 --dry-run` is on the
-   user\'s calendar, independent of repository activity.
+6. q2\'s staleness alarm exists and has run once (decision 39): the scheduled pull check of plan [02b](02b-staleness-alarm.md)
+   warns when q2\'s pinned Q1 commit is too far behind, so the repo\'s own weekly import workflow going quiet after 60 days
+   without activity is caught. It lands early on q2\'s `main`, comparing against the frozen base commit until the subtree lands
+   (decision 39); the evidence is one successful run in `gh run list --workflow=pandoc-resources-pull-check.yml --branch
+   main` (the file plan 02b creates). A quarterly manual `import-from-q1 --dry-run` is on the user\'s calendar, independent of
+   repository activity.
 
 The repo tip being pushed publicly must equal the SHA of Gates 2 and 4, or both re-run at the new tip (decision 61). The order is: 07a-1, then Gate 5, then the re-push to staging, then Gate 2 green at that SHA, then the pre-push check, then permission 3. A repo commit after 07a-1 re-runs 07a-1 and Gates 2, 4 and 5.
 
@@ -80,7 +96,10 @@ Notes on the table:
 - **What each row needs.** Check `gh auth status` and compare its scopes line with this list before each row. Rows 0, 2, 3a and 3 push commits (row 0 and row 2 push `.github/workflows` files), so an HTTPS token needs the `workflow` scope as well as `repo`. Rows 1 to 2b and 4 need admin on the repo they administer. The pre-push reads below need the `admin:org` scope and organization ownership.
 - **The ruleset check (rows 2b and 4).** `gh api repos/<owner>/quarto-pandoc-resources/rulesets` lists rulesets without their rules, so read each one by id: `gh api repos/<owner>/quarto-pandoc-resources/rulesets/<id> --jq '{target, enforcement, refs: .conditions.ref_name.include, rules: [.rules[].type], bypass: .bypass_actors}'`. Expect `target` `tag`, `enforcement` `active`, `refs` containing the three patterns of the `RELEASING.md` payload (`refs/tags/v*`, `refs/tags/split/**` and `refs/tags/q1/**`, each with the `refs/tags/` prefix that GitHub stores for a tag ruleset), `rules` containing `deletion` and `update`, and the releaser's bypass actor. The ruleset's `refs/tags/q1/**` clause means the `q1/base` tag pushed in row 3a is unprotected until row 4 applies the ruleset.
 
-- **Names the rows use.** `<owner>` is the login that `gh api user --jq .login` prints (`gordonwoodhull` on 2026-12-02) for the staging repo and `quarto-dev` for the public repo; `<user>` is the first of those; `<branch>` is `main` (plan 01a pushes `main:main`, and the rehearsed branch of row 3 is the same branch); `staging` is the remote that plan 01a adds with `git remote add staging https://github.com/<user>/quarto-pandoc-resources.git`.
+- **Names the rows use.** `<owner>` is the login that `gh api user --jq .login` prints (`gordonwoodhull` for the current user) for
+  the staging repo and `quarto-dev` for the public repo; `<user>` is the first of those; `<branch>` is `main` (plan 01a pushes
+  `main:main`, and the rehearsed branch of row 3 is the same branch); `staging` is the remote that plan 01a adds with `git remote
+  add staging https://github.com/<user>/quarto-pandoc-resources.git`.
 - **Row 2b refusals.** If the API refuses a ruleset on the private repo (a paid plan may be required), record that as a known difference and apply the ruleset on the public repo only (row 4).
 - **Resuming after a pause.** Nothing in rows 1 to 5 depends on q2's `main`, because Gate 5 runs on the development branch, which is not rebased. What goes stale is row 0's evidence (its `headSha` no longer equals `main`; dispatch the workflow again if the workflow file changed), and, after a stop at row 3a or 3, the secret-scanning and organization-policy reads, which re-run before any further public push. A pause of more than 60 days risks GitHub disabling the repo's scheduled workflows. Plan [10](10-final-assembly.md) names what goes stale after row 5.
 - The order is: push `q1/base` (3a), push `main` (3), apply the settings (4), wait for the public CI to be green, tag (5).
@@ -97,8 +116,11 @@ behavior and were not tested.
 - **Organization policy.** The quarto-dev organization\'s default `GITHUB_TOKEN` permission and allowed-actions policy can
   cap the `contents: write` and `issues: write` the workflows declare, and a personal account does not mirror either.
   Check them before the first public run with `gh api orgs/quarto-dev/actions/permissions` and `gh api orgs/quarto-dev/actions/permissions/workflow` (needs organization admin and the `admin:org` token scope, added with `gh auth refresh -h github.com -s admin:org`; without it the call returns 403). The allowed-actions policy is the real risk; an explicit `permissions:` block in a workflow normally overrides the default token level (inferred, not tested).
-- **Secret scanning and push protection** apply on a public push and may reject the seeded history; the staging repo
-  may not have them on, and gitleaks covers only part of this. Read the public repo\'s settings before the push with `gh api repos/quarto-dev/quarto-pandoc-resources --jq .security_and_analysis`. On 2026-12-01 both secret scanning and push protection were enabled, so row 3a (`q1/base`, which carries all 2,778 seeded commits) or row 3 can be rejected by push protection, which gitleaks does not predict.
+- **Secret scanning and push protection** apply on a public push and may reject the seeded history; the staging repo may not have
+  them on, and gitleaks covers only part of this. Read the public repo\'s settings before the push with `gh api
+  repos/quarto-dev/quarto-pandoc-resources --jq .security_and_analysis`. At the last check both secret scanning and push
+  protection were enabled, so row 3a (`q1/base`, which carries all 2,778 seeded commits) or row 3 can be rejected by push
+  protection, which gitleaks does not predict.
 - **Tag ruleset.** The ruleset forbids deleting `v*` and `split/**` tags, so a failed first publish on the public repo
   cannot be retried by deleting and re-tagging. Rehearse a throwaway tag in staging with the ruleset on (staging can delete
   it), and keep the admin bypass for the releaser in `RELEASING.md`.
@@ -117,7 +139,7 @@ Run just before permission 3a, the first public push (`q1/base`; permission 3 pu
   recorded in plan [01a](01a-repo-seed.md) (`git rev-parse q1/base` equals SEED-TIP, the seeded tip recorded in plan 01a; `main` may be later, at MAIN-TIP);
 - the filter-repo command in the README equals the one run, and `git filter-repo --version` prints `a40bce548d2c` (the build id of the PyPI 2.47.0, plan 01b);
 - `scripts/check-history` passes;
-- gitleaks over the full history at the Gate 2 SHA reports clean, or the user rules each finding (plan 01a scanned only the seed; decision 132). A push-protection rejection stops the push, and the user chooses to bypass it or rewrite the history before any retry. State the cost of a rewrite first (decision 143): a rewrite changes every seeded commit id, so it invalidates Gates 2 and 4, the staging SHAs, the six split ids that plan [07a-1](07a1-q1-proof-of-concept.md) pulled, plan 07a-1's `Q1-DIFF.md` evidence, and the q2 pulls, and it re-runs plan 10; a bypass invalidates nothing. Neither is chosen without the user's own yes.
+- gitleaks over the full history at the Gate 2 SHA reports clean, or the user rules each finding (plan 01a scanned only the seed; decision 132). A push-protection rejection stops the push, and the user chooses to bypass it or rewrite the history before any retry. State the cost of a rewrite first (decision 132): a rewrite changes every seeded commit id, so it invalidates Gates 2 and 4, the staging SHAs, the six split ids that plan [07a-1](07a1-q1-proof-of-concept.md) pulled, plan 07a-1's `Q1-DIFF.md` evidence, and the q2 pulls, and it re-runs plan 10; a bypass invalidates nothing. Neither is chosen without the user's own yes.
 
 Then push `main` and verify with `git ls-remote` (permission 3). Apply the repository settings on the public repo before
 the first tag (Issues on, squash merging off, the tag ruleset, the aggregate required check) and check them with `gh api`;
