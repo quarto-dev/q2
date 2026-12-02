@@ -86,7 +86,7 @@ The line numbers in this plan and in plan 03a are those of the tree before plan 
 Two more bundles live outside `main.lua` and are **not** in this plan: `crossref/crossref.lua:185` and
 `quarto-init/quarto-init.lua:27`. They serve the standalone consumers, so the loader leaves them alone. There are **seven** plural
 `filters=` entries (verified, `main.lua:296,467,523,526,554,592,663`): `flags`, `post-ipynb`, `post-render-typst`,
-`post-render-dashboard`, `post-render-latex-fixups`, `post-render-email` and `layout-lightbox`  They are sequential sub-passes
+`post-render-dashboard`, `post-render-latex-fixups`, `post-render-email` and `layout-lightbox`. They are sequential sub-passes
 addressable only as `name-j`, and the sub-pass count is per format, because each constructor returns `{}` on a format mismatch
 (for typst `flags` has two sub-passes and `post-render-typst` three; for docx `flags` has two and the rest none).
 `post-render-latex-fixups` matters most: plan 03b depends on it for the `\footnote` and `\sidenote` conversion. They are atomic
@@ -192,8 +192,8 @@ trace wrapper reads `display_name` and `plural` from `list` to map runtime names
 - [ ] **Identity.** With no member dropped, the rebuilt bundles produce the same output as Q1\'s current bundles on the committed
   recordings that plan 04a replays (the 24 sets; this plan does not need plan 04b\'s corpus; the identity mode of plan 04a\'s
   replay oracle) and the same list element for element (name, order, `traverser`, `flags`, plural-versus-single shape, against
-  Q1\'s default list generated from Q1\'s own `main.lua` at the pin, decision 46; table identity is not assertable, see "Design
-  decisions: loader and construction"). This is the plan\'s central test.
+  Q1\'s default list generated from Q1\'s own `main.lua` at the pin, decision 46; table identity is not assertable, see
+  "Decisions", the no-profile bullet). This is the plan\'s central test.
 - [ ] **Member order and traversal.** A test with two members that handle the same node type shows the same
   interleaving before and after: it builds the bundle twice (Q1\'s `combineFilters{...}` literal and the rebuilt
   bundle) and asserts the order of a call log. Without the old build to compare against, no "before" exists.
@@ -296,9 +296,10 @@ A scratch build of the whole plan on the carried tree (declarative bundles, regi
 six named `normalize` steps) replayed 80 of 80 recordings byte-identical natively and under pandoc.wasm, and 47
 of 47 real Quarto 1 outputs identical; the choices it had to make, each inside this plan:
 
-- **A profile names members, not parents.** Naming a bundle by its parent (`pre-combined-hidden`) is a hard error
-  ("name its members"). Parents are not registry names, so classification and the ledger count members only; a
-  parent shorthand would make that name set ambiguous. The one exception is a whole-bundle removal (decision 75plan 03b): it is written as one ledger row on the parent with `members_removed`, which `gen-excluded` expands to member rows. A plural `filters=` parent is a registry name.
+- **A profile names members, not parents.** Naming a bundle by its parent (`pre-combined-hidden`) is a hard error ("name its
+  members"). Parents are not registry names, so classification and the ledger count members only; a parent shorthand would make
+  that name set ambiguous. The one exception is a whole-bundle removal (decision 75, plan 03b): it is written as one ledger row on
+  the parent with `members_removed`, which `gen-excluded` expands to member rows. A plural `filters=` parent is a registry name.
 - **A nested bundle is one member.** `reveal()` is a nested `combineFilters` and becomes the member `reveal`.
 - **The rebuilt entry keeps the bundle\'s name** (for the trace and `_filter_name`). Chosen members must be adjacent in the segment\'s name list and in ascending original index (dropping `resource_refs_image` leaves `file_metadata` and `resource_refs_raw` at original indices 1 and 3, so index contiguity is not the rule), and the loader asserts both; a name of another entry between two members is an error; non-contiguous members would need two entries
   and a naming scheme this plan does not provide.

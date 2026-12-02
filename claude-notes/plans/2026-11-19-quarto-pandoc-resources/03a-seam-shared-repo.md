@@ -90,7 +90,7 @@ copied verbatim. The loader primitives were probed under the pinned pandoc.wasm 
 directory" for an absent one, and `loadfile` plus running the chunk work. The error number differs, though: `io.open` of an absent
 file returns errno 2 natively and 44 under pandoc.wasm (verified), so a loader must not test the number, and a loader that treats
 every `io.open` failure as "absent" would also swallow "Permission denied" (errno 13, native) and silently run the unshimmed list.
-Presence by directory listing (`pandoc.system.list_directory` returned the same names natively and under wasm) is **the rule**
+Presence by directory listing (`pandoc.system.list_directory` returned the same 28 names natively and under wasm) is **the rule**
 (decision 9): the loader lists `modules/` and treats the profile as present when its file name appears; once present, `io.open`,
 `loadfile` and `pcall` failures are errors, never "absent". The shim loads through the same helper. Three loader details (verified
 natively and under pandoc.wasm 3.13): the listing call is **not** wrapped in `pcall`, because a missing, unreadable or

@@ -16,6 +16,7 @@ status: draft
 The numbers refer to the epic's decision log. This plan states each rule once.
 
 - 30: Tier 2 and interference rulings so far.
+- 36: The subtree merge commit is the one accepted exception to the linear-history preference.
 - 45: Where the Tier 2 Lua is unreachable is q2\'s responsibility, and the plans keep the Lua for now.
 - 61: Gate evidence is bound to commits.
 - 68: Windows and second-machine checks.
@@ -61,8 +62,8 @@ same changes, squashed, with the subtree re-added at the tag. Plan 09 has alread
    until the PR merges. A rebase breaks a subtree (verified: files move to the repo root), so before each rebase drop the tip
    subtree merge, rebase, then re-add it; the xtask re-adds the subtree with `re-add --from <the repo's URL> --ref <the v* tag of
    the dropped subtree merge>`, which is `v0.1.0` until a later pull lands (the same call as step 2; decisions 122 and 153). The
-   subtree merge commit is the one accepted exception to the user\'s linear-history preference (the julia-engine subtrees are the
-   precedent).
+   subtree merge commit is the one accepted exception to the user\'s linear-history preference (decision 36; the julia-engine
+   subtrees are the precedent).
 4. **Order of pushes.** The repo push, the ruleset and the `v0.1.0` tag are plan 09's permissions 3 to 5 and are done before this plan starts; step 2 re-adds from that tag. What remains here: confirm that `git ls-remote origin
    'refs/tags/split/v0.1.0/*'` (run in the repo) still lists six tags whose ids equal the six split ids plan [07a-1](07a1-q1-proof-of-concept.md) pulled locally and the `manifest.json` release asset records (decision 72); check that `git rev-parse HEAD:resources/pandoc-resources` equals the step 2 value and `git -C <repo> rev-parse 'v0.1.0^{tree}'`; then push the assembled q2 branch (permission 6) and open the q2 PR as a merge. Once the PR is open, dispatch the Windows suite on it (`gh workflow run test-suite.yml --ref <branch> -f runners='["windows-latest"]'`) and record the result (decision 68). Nothing goes to
    quarto-cli. Between the epic's close and the q2 PR, the reachability-gap fixes continue on the same branch
@@ -76,7 +77,10 @@ Each outward push is a stopping point, and `main` in q2 may move while the user 
 ## Test specification (first)
 
 - [ ] Before the squash, record `DEV` (the snapshot name) and the three values `OLD`, `NEW` and the commit `v0.1.0` points at in this plan; the `comm -13` check above is the test, and it must print exactly the files decision 61 names. After every rebase of step 3, `git fetch origin` and re-run it with the new `NEW`; the last run before the PR is the one that counts (decision 61).
-- [ ] Mutation check: touch a file outside the prefix that `git diff --name-only $OLD $NEW` does not list (a file `main` also changed would pass the subset test); the `comm -13` check must print it. Second mutation: in a file that `main` also changed, drop the development branch's edit from the assembled branch; the per-file patch comparison must print it (verified in a scratch repository, 2026-12-02).
+- [ ] Mutation check: touch a file outside the prefix that `git diff --name-only $OLD $NEW` does not list (a file `main` also
+  changed would pass the subset test); the `comm -13` check must print it. Second mutation: in a file that `main` also changed,
+  drop the development branch's edit from the assembled branch; the per-file patch comparison must print it (verified in a scratch
+  repository).
 
 ## Checklist
 
@@ -92,13 +96,13 @@ Each outward push is a stopping point, and `main` in q2 may move while the user 
   `headSha` equals the assembled tip) and record the run URL and conclusion; when the result is red, record the name of every
   failing step and ask the user to rule on it, since the knitr and Jupyter steps can fail for reasons unrelated to this epic. The
   branch must already be on origin, and the `runners` input exists only on `main`, so the assembled branch must be rebased onto
-  `main` first (step 3). The dispatch follows the first push, so it cannot gate that push. The Windows dispatch (rebase review,
-  2026-12-01) also takes a `filter` input (a nextest `-E` expression, for example `-f filter='package(quarto-core)'`), provisions
-  pandoc, typst, tree-sitter, rig/R and a uv-locked Jupyter, runs with `--no-fail-fast` and ends with the knitr and Jupyter smoke
-  renders, so a red result may come from those steps and not from the pandoc-resources changes. `red-main.yml` files issues only
-  for failures on `main` (currently in dry-run), so it neither gates the first push nor sees this dispatch; the strict
-  `claude-notes` render and `check-noop-rebuild` steps in `test-suite.yml` do gate the PR, and the new
-  `crates/quarto-core/build.rs` must pass the second (use `quarto_build_support::watch_dir`).
+  `main` first (step 3). The dispatch follows the first push, so it cannot gate that push. The Windows dispatch also takes a
+  `filter` input (a nextest `-E` expression, for example `-f filter='package(quarto-core)'`), provisions pandoc, typst,
+  tree-sitter, rig/R and a uv-locked Jupyter, runs with `--no-fail-fast` and ends with the knitr and Jupyter smoke renders, so a
+  red result may come from those steps and not from the pandoc-resources changes. `red-main.yml` files issues only for failures on
+  `main` (currently in dry-run), so it neither gates the first push nor sees this dispatch; the strict `claude-notes` render and
+  `check-noop-rebuild` steps in `test-suite.yml` do gate the PR, and the new `crates/quarto-core/build.rs` must pass the second
+  (use `quarto_build_support::watch_dir`).
 - [ ] **Docs decision (decision 99).** For each row that changes output relative to current q2 (row 11 Typst citation `\(`, row 12 epub `epub:type="appendix"`, row 14 the `editorial-marks` variable) (rows 7 and 9 are already in current q2\'s tree, so they change nothing against it; decision 114) and each entry moved from the Lua list to Rust (decision 30) that changes ordering against a user filter at `pre-ast` or `pre-quarto`, either add a usage-level line to `docs/` (which Quarto steps run before `at: pre-ast` filters; `migrating-markdown.qmd` only if q2 knowingly diverges from Q1) or record `no docs change, because ...` here. The docs stay usage-only: no mention of the repo, the subtree or the registry. A custom `--share-dir` and the stale-embed trap get one line if the docs mention that option.
 - [ ] Record where the reachability-gap fixes (decision 45) sit relative to the final squash when the epic closes.
 - [ ] Reconcile this plan\'s checklist with reality and commit the updated plan files before handing off to `finishing-a-development-branch`.

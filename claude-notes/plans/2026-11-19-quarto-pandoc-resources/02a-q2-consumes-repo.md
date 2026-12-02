@@ -222,9 +222,10 @@ The strategy (epic, "Landing"; the steps are carried out by plan [10](10-final-a
    follows `main` (step 3).
 2. At the end, `/git-revise squash` drops the subtree commits and squashes the rest; then the xtask re-adds the subtree once, from
    the published repo at the `v0.1.0` tag under the release policy (plan 10, step 2), and the result must equal `git rev-parse
-   'v0.1.0^{tree}'`. Outside the prefix, plan 10\'s `comm -13` check accounts for every changed file, and the replay oracle and
-   `cargo xtask verify` (WASM leg) re-run on the assembled branch (decision 61). The squashed q2 commits need not build
-   individually.
+   'v0.1.0^{tree}'`. Outside the prefix, plan 10\'s `comm -13` check prints exactly `dev-docs/pandoc-resources-pins.toml`, plus
+   `resources/vendored.toml` when `main` did not change it, and a per-file patch comparison prints nothing for a file both sides
+   changed; the replay oracle and `cargo xtask verify` (WASM leg) re-run on the assembled branch (decision 61). The squashed q2
+   commits need not build individually.
 3. After any later rebase onto `main`, run the xtask\'s re-add mode: strip every subtree commit in the range, rebase, and re-add
    at the recorded split (verified: the result equals the pre-rebase tree plus the advanced files only). This is the one accepted
    exception to the user\'s linear-history preference (as in the julia-engine precedent, whose subtree merge commits are reachable

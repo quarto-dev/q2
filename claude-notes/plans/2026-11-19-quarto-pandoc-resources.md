@@ -73,8 +73,8 @@ pre and init groups mix front-end and back-end entries.
   (it adds the `latex-template` and `beamer-template` trees and their `.sha256` manifests),
   `crates/quarto-core/src/pandoc_filters` (two new `include_dir!` roots and `tex_params.rs`), the lints (`tinytex-pin-agreement`,
   `unledgered-skip`) and `vendored.toml` (the `pandoc-filters` entry and a `tex-fixup-source` entry); the plans below already
-  account for those. The overlap with the files this epic changes is `pandoc_request/formats.rs` and `pandoc_request_exports.rs`.
-  Plan 00 starts only after the TeX epic is on `main` and this branch is rebased onto it once.
+  account for those. The overlap with the files this epic changes is `pandoc_request/formats.rs` (recheck its size when it matters) and
+  `pandoc_request_exports.rs`. Plan 00 starts only after the TeX epic is on `main` and this branch is rebased onto it once.
 - **Trace foundation (merged to `main`; `0ac753bd8` is an ancestor of this branch):** PR
   [#1271](https://github.com/quarto-dev/q2/pull/1271) records the exact pandoc invocation (AST, decoded filter params, argv, job
   id) in the pipeline trace.
@@ -224,8 +224,10 @@ Rulings of 2026-11-24 (after the four-agent review; the user ruled on each):
 28. **The interference screen has four signals;** the fourth is the member-level leave-one-out output
     diff (plans 04, 06).
 29. **The profile\'s `excluded` table is generated one way from plan 06\'s ledger.** Its schema has an optional `formats` list and
-    an optional `when`, for example `when = { param = "single-file-book" }`, which applies only when that parameter is truthy;
-    `when` differs from `gate`, which records the parameter an entry self-gates on. The classification test resolves per format,
+    an optional `when`, for example `when = { param = "single-file-book" }`, which applies only when that parameter is truthy.
+    q2\'s profile omits `resource_refs_image` only when `single-file-book` is set (plan 08, row 9), and a static, per-format table
+    cannot say that. The ledger gains the same column. `when` differs from `gate`, which records the parameter an entry self-gates on.
+    The classification test resolves per format,
     and once per declared `when` condition as well as with none, and requires every omitted name to match an entry for that
     condition. A `required` name never appears in `excluded`, with or without `formats` or `when`: otherwise a row excluding, say,
     `init-quarto-custom-meta-init` for epub would pass classification and fail only in the loader, at a user\'s render. q2\'s
@@ -912,7 +914,7 @@ q2 checkout and "repo" is `quarto-pandoc-resources`; paths without a prefix are 
 | Carry branch and carry tip | branch `q2-carry` in `~/src/quarto-pandoc-resources` (unpushed; gone before the first push) | a per-row stack of q2's patches over the repo's `main`; the carry tip is its head commit | 01a builds it; 02a, 03a, 05, 08a, 08b and 08c rebase it (decision 128) | q2 pulls with `--ref <carry tip>` (02a, 03b, 08a to 08c), the replay oracle (04a), Gate 5 in 09 (`git diff main q2-carry` prints nothing) |
 | OLD-BASE | `## Recorded values` heading of plan 00 | a 40-character sha: `git merge-base HEAD origin/main`, taken after the rebase onto the TeX epic | 00 | 09 (the citation grep scope), 10 (the squash `BASE` and the `comm -13` check) |
 | Baseline values | `## Recorded values` heading of plan 00 | BASELINE-SHARE-VERSION (`share_tree_version` of the golden) and BASELINE-RECORDING-ID (`recordings/share/<id>`) | 00 | 03b, 04b, 06b |
-| Pins file | `PINS.toml` | the Q1 commit the six trees match (`commit`) and its `describe` | 01a seeds it; `scripts/import-from-q1` (01b) moves it | 01c (identity check at the pinned commit), 02a (pull), 02b (the alarm, once the subtree lands) |
+| Pins file | `PINS.toml` | `schema = 1`, the Q1 commit the six trees match (`commit`) and its `describe`, and the pandoc versions each consumer targets (`[pandoc] targets`) | 01a seeds it; `scripts/import-from-q1` (01b) moves `commit` and `describe`, not `pandoc.targets` | 01b (the pandoc-pin check and the CI pandoc version read `pandoc.targets`), 01c (identity check at the pinned commit), 02a (pull), 02b (the alarm, once the subtree lands) |
 | Release manifest | the `manifest.json` asset of each GitHub Release | schema-versioned JSON: release commit, `root_tree`, and per tree the split id and tree id | the publish job (01b) | `scripts/verify-q1-subtrees` (01b), q2 `pull` (02a), 07a-1 |
 | Q1 params blobs | `scripts/ci/q1-params-<format>.b64` (typst, html, docx, latex) | base64 `QUARTO_FILTER_PARAMS` captured from a real Q1 render, path-valued keys scrubbed | 07a-0 (with `scripts/capture-q1-params`) | 01c (identity job, stale-blob guard) |
 | Differential allow-list | `scripts/q1-differential-allowlist.txt` | one entry per line: `<fixture-path>`, a tab, `<output-file-or-glob>`, a tab and `<reason>`; only row 11 (decision 130) | 07a-0 creates it empty; 08a adds row 11 | `scripts/q1-differential` (07a-0), 07a-1 |
