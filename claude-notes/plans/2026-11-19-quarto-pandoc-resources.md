@@ -398,7 +398,7 @@ Rulings of 2026-12-01 (round 4; the user ruled on each):
     rollback by hand. Why: every trap in plan 07 was prose, and 07b is outside the epic. Rejected: leaving it to 07b.
     Plans 01, 07.
 60. **q2\'s staleness alarm lands early on q2\'s `main`** (ruled 2026-12-01; amends Gate 6). It is its own small PR,
-    reading `QUARTO_CLI_PIN` (`crates/quarto-core/src/pandoc_filters/mod.rs:31`; superseded by decision 62 until the subtree lands) until the subtree lands and then
+    reading `QUARTO_CLI_PIN` (`crates/quarto-core/src/pandoc_filters/mod.rs:32`; superseded by decision 62 until the subtree lands) until the subtree lands and then
     `PINS.toml`, because a scheduled workflow runs only from the default branch and `PINS.toml` reaches q2\'s `main` only with the first push. Gate 6\'s evidence is one successful run in `gh run list
     --workflow=pandoc-resources-pull-check.yml --branch main (the name is fixed in plan 02b)`. Rejected: relaxing Gate 6 to "wired". Plan 02. Decision 62 changes what it
     compares before the subtree lands.
@@ -462,7 +462,7 @@ engineer\'s views; the user ruled on each, and ruling 77 follows the user\'s req
     (Gate 2 would lose the check). Plans 01c, 07a0.
 70. **The repo carries a recapture script and a guard against a stale blob.** `scripts/capture-q1-params <format>
     --q1-root` builds the fake root from a full `git archive` of the pin, captures, scrubs path-valued keys and
-    verifies; it vendors the 40-line capture wrapper that q2 keeps as `scripts/pandoc-capture.sh`. The weekly dry run
+    verifies; it vendors the 91-line capture wrapper that q2 keeps as `scripts/pandoc-capture.sh`. The weekly dry run
     fails when the Lua\'s `param()` key set minus the blob\'s key set is non-empty and the key is not in an explicit
     allowlist. Why: the import report\'s key diff names the `param()` reads but cannot tell whether the blob carries
     the value, and both sides of the identity check read the same blob, so a gated entry passed silently (Q1 PR 14170

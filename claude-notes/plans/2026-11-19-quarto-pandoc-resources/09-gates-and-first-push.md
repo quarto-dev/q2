@@ -25,7 +25,7 @@ All evidence is recorded in the directory `claude-notes/plans/2026-11-19-quarto-
 
 | File | What it holds | Written by |
 |---|---|---|
-| `gate2-runs.json` | the output of `gh run list --json databaseId,headSha,conclusion,workflowName` for the staging repo, with the repo SHA | 01b, 01c, and the Gate 2 run |
+| `gate2-runs.json` | the output of `gh run list --json databaseId,headSha,conclusion,workflowName` for the staging repo, with the repo SHA | the Gate 2 run (01b and 01c write `gate2-runs-<plan>-<sha>.json` instead, so no dump overwrites another) |
 | `gate2-logs.txt` | the exported logs (`gh run view --log`) of those runs | the Gate 2 run |
 | `pre-push.md` | the pre-push irreversibles check below | the Gate 2 run |
 | `gitleaks-<staging-sha>.txt` | the gitleaks output over the staged history | 01a |

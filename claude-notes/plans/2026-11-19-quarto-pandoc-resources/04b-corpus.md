@@ -100,7 +100,7 @@ The baseline freeze of plan 04a applies: the fixtures this plan adds are capture
   before capturing (which fixtures run in which of docx, pptx, epub, typst, gfm and odt; about 40 recordings in all).
   Done-condition for every capture in this plan: `git status --porcelain
   crates/quarto-core/tests/fixtures/pandoc-recordings/recordings` shows only added directories, and each new
-  recording\'s `meta.json` carries the share-tree id of plan 00\'s baseline.
+  recording\'s `meta.json` carries the share-tree id of plan 00\'s baseline under the key `share_tree` (a 16-hex recording-tree id, not the 64-hex `share_tree_version` of the request golden).
 - [ ] Add the **fixtures** the oracle needs, captured against the tree whose share-tree id equals the baseline\'s (the carry-identical tree): a docx table
   plus callout and an image with `fig-alt`; a subfloat figure and table; a single-file book with a part
   and an appendix (typst and epub); a typst margin citation with `citeproc: true`; a typst raw-HTML-table

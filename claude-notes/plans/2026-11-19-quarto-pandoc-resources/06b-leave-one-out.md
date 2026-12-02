@@ -12,7 +12,7 @@ re-landed.
 **Starts when done:** [06a census](06a-census.md), [04b corpus](04b-corpus.md)
 **Blocks:** nothing
 **Terms in this header.** *Stage 6* is the combined-removal run in "Stages sketched"; *Mechanics* is the section of that name below and *Tier 2* is defined under "Tiers"; the *interference screen* is plan 06a\'s; `excluded-pending` is the fourth ledger state under "Rules for unattended running".
-**Done when:** every registry name has a ledger row from a real corpus (the bootstrap rows are superseded), the
+**Done when:** every non-`required` registry name has a ledger row from a real corpus (the bootstrap rows are superseded; the `required` names keep theirs, because leave-one-out skips them), the
 combined-removal run (stage 6) passes the full gate set under "Mechanics", the review queue\'s diffs are in
 `06-pruning/review/`, and the keep-reasons write-up exists. Evidence to record: the q2 commit SHA, the repo tip
 SHA, the final `corpus_id` and `baseline_share_tree_id`, and the path of the generated `ledger.md`.
@@ -47,7 +47,7 @@ separate sessions.
 4. Oracle calibration by mutation check (plan 04b).
 5. Leave-one-out with a ledger, starting with census no-ops, then the audit\'s inert list, then the
    rest. Ledger fields: `entry`, `tier`, `reason`, `evidence`, `needs_rust`, `run_id`, `verdict`,
-   plus `when` (decision 65: an omission under a truthy parameter, such as row 9\'s `single-file-book`), `formats` (a removal is "keep for typst, epub and tex", valid per format only if the trace
+   plus `when` (decision 65: an omission under a truthy parameter, such as row 9\'s `single-file-book`), `formats` (the formats a removal is limited to; the entry stays for every other format; valid per format only if the trace
    shows the entry self-gated, since about 16 `post-render-*` constructors return `{}` on a mismatch)
    and `side` (`rust`, `lua`, `undecided`, plus `rust-relies-on-lua` for the reverse direction:
    `finalize-bookCleanup` strips an empty `Para` that Rust emits, and dropping it changes

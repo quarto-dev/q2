@@ -131,7 +131,7 @@ figure captioned by the alt, and it is dormant on normal q2 input because `image
 respells the alt as `fig-alt` first, so a calibration fixture must bypass that respelling (edit the
 recorded input, as the review\'s `imx` fixture did). Anything extra the screen flags is a new review
 candidate. For each flagged entry produce two goldens, "with"
-and "without", and give plan 06b\'s ledger a `side` column (`rust`, `lua`, `undecided`); for
+and "without", and give plan 06b\'s ledger a `side` column (`rust`, `lua`, `undecided`, `rust-relies-on-lua`); for
 `side = rust` the expected output is the "without" golden. **Which side is right is the user\'s decision
 per flagged entry**, in the separate sessions; the screen only produces the list.
 

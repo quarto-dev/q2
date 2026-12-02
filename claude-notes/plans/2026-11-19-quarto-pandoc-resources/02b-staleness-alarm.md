@@ -9,7 +9,7 @@ status: draft  # Split out of plan 02 (now 02a and 02b) on 2026-12-01 (decision 
 **Repos changed:** q2 (a scheduled workflow, one PR on `main`)
 **Starts when done:** [00](00-absorb-q1-head.md)
 **Blocks:** [02a](02a-q2-consumes-repo.md), [09](09-gates-and-first-push.md)
-**Done when:** the alarm workflow is on q2\'s `main` (its own PR, with the user\'s push permission), has run once successfully (`gh run list --workflow=pandoc-resources-pull-check.yml --branch main` shows the run, recorded in this plan), and its file is byte-identical to the development branch\'s copy at the moment the alarm PR lands (decision 120). The pull-and-test part and the `import-dry-run` check follow once the repo is public; they are listed below under "After the first push" and are **not** part of Done when.
+**Done when:** the alarm workflow is on q2\'s `main` (its own PR, with the user\'s push permission), has run once successfully (`gh run list --workflow=pandoc-resources-pull-check.yml --branch main` shows the run, recorded in this plan under `## Recorded values` as run id and `main` SHA), and its file is byte-identical to the development branch\'s copy at the moment the alarm PR lands (decision 120). The pull-and-test part and the `import-dry-run` check follow once the repo is public; they are listed below under "After the first push" and are **not** part of Done when.
 
 ## Overview
 
@@ -91,7 +91,7 @@ in q2.
   rest of the workflow (above) once the repo is public.
 - [ ] Record the evidence for Gate 6 as plan 09 specifies: one successful run in
   `gh run list --workflow=pandoc-resources-pull-check.yml --branch main`, with the workflow file `.github/workflows/pandoc-resources-pull-check.yml` fixed here, the run id and the `main` SHA it ran on.
-- [ ] 02b lands on `main` before plan 02a starts (decision 104), so this plan owns the first edit of `pandoc_pin.rs`, `AGENTS.md` and the xtask registration; plan 02a rebases onto it. Register the new workflow in `pandoc_pin.rs` (`WORKFLOW_RELS`, `pandoc_pin.rs:28-31`) and, if the
+- [ ] 02b lands on `main` before plan 02a starts (decision 104), so this plan owns the first edit of `pandoc_pin.rs`, `AGENTS.md` and the xtask registration; plan 02a rebases onto it. Register the new workflow in `pandoc_pin.rs` (`WORKFLOW_RELS`, `pandoc_pin.rs:28-31`) only if it carries a `PANDOC_VERSION: "..."` line, because the lint fails any listed workflow without one (the alarm-only part installs no pandoc, so register it with the "After the first push" part) and, if the
   workflow runs the TeX goldens, in `tex_pin.rs:23-26`, and state in AGENTS.md that the workflow is non-gating
   and outside the "keep `verify` and CI in sync" rule.
 

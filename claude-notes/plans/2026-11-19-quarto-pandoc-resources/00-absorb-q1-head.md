@@ -9,7 +9,7 @@ status: draft
 **Repos changed:** q2 only (no subtree yet)
 **Starts when done:** nothing inside the epic. It starts only after the TeX epic is on `main` and this branch has been rebased onto it once (see the first checklist item).
 **Blocks:** [01a](01a-repo-seed.md), [02a](02a-q2-consumes-repo.md), [02b](02b-staleness-alarm.md), [04a](04a-replay-mode.md), [09](09-gates-and-first-push.md)
-**Done when:** the baseline commit and the regenerated-artifacts commit exist on the development branch (not pushed); every output change in the 24 recordings, the 53 TeX snapshots and the 62 smoke fixtures is attributed; the 40-character Q1 pin is recorded in the README pins, `resources/vendored.toml` and the two Rust constants; and the plan records OLD-BASE (`git rev-parse origin/main` before the rebase), the fetch date, the pin sha and the q2 commit SHAs it ran on (decision 61).
+**Done when:** the baseline commit and the regenerated-artifacts commit exist on the development branch (not pushed); every output change in the 24 recordings, the 53 TeX snapshots and the 62 smoke fixtures is attributed; the 40-character Q1 pin is recorded in the README pins, `resources/vendored.toml` and the two Rust constants; and the plan records, under a `## Recorded values` heading, OLD-BASE (`git rev-parse origin/main` before the rebase), the fetch date, the pin sha, the q2 commit SHAs it ran on (decision 61), BASELINE-SHARE-VERSION (`jq -r .share_tree_version crates/quarto-core/schemas/pandoc-request.golden.json`) and BASELINE-RECORDING-ID (the new `recordings/share/<id>`), the two share-tree digests plans 03b, 04b and 06b call the baseline.
 
 ## Overview
 
@@ -127,7 +127,7 @@ Effects on q2:
   step is called done.
 - [ ] **The pin is recorded** (decision 66). The 40-character Q1 commit sha (head has no tag; the nearest tag may be
   added as a comment) is written to the README pins, `resources/vendored.toml` and the Rust constants
-  `QUARTO_CLI_PIN` (`pandoc_filters/mod.rs:31`, compared with the README line "quarto-cli tag:", which becomes
+  `QUARTO_CLI_PIN` (`pandoc_filters/mod.rs:32`, compared with the README line "quarto-cli tag:", which becomes
   "quarto-cli commit:" in the same commit) and `ROUTE_N_ARITY_RECORDED_AGAINST_PIN` (`pandoc_shim.rs:2363`; re-verify
   the seven `ROUTE_N_GLOBAL_ARITY` rows against head\'s `crossref/format.lua` first, because
   `test_arity_table_is_pinned` goes red on any bump). Plan 02a then changes no format. The freeze begins: no further
