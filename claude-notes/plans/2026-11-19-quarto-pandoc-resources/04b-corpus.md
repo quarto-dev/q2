@@ -2,7 +2,7 @@
 title: '04b - Corpus, fixtures, mutation check and the recording-set manifest'
 date: 2026-12-01
 description: 'Builds the fixture corpus the identity and pruning oracles need (with gfm and odt), the reachability twins, the mutation check that shows the oracle is not blind, and the recording-set manifest whose hash is the corpus_id the pruning ledger carries.'
-status: draft  # Split out of plan 04 (now 04a and 04b) on 2026-12-01 (decision 77). Corpus scope settled 2026-11-20; the 2026-11-24 review rulings are kept below.
+status: draft
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
@@ -10,6 +10,21 @@ status: draft  # Split out of plan 04 (now 04a and 04b) on 2026-12-01 (decision 
 **Starts when done:** [04a](04a-replay-mode.md), [02a](02a-q2-consumes-repo.md)
 **Blocks:** [03b](03b-seam-q2-side.md), [06a](06a-census.md), [06b](06b-leave-one-out.md), [08a](08a-upstream-fixes.md), [09](09-gates-and-first-push.md)
 **Done when:** the corpus, comparison rules and mutation-check results are recorded in this plan; every must-keep filter fails when removed, including the `post-render-docx-fixups` mutation (disabling the `Image` handler\'s `image.caption` line in `docx.lua` fails the identity driver, which needs the `alt=` docx fixture; a green identity run before that fixture exists does not count, decision 102); every capture shows only added directories under `crates/quarto-core/tests/fixtures/pandoc-recordings/recordings` and carries plan 00\'s baseline share-tree id; the identity driver passes over the whole corpus (also re-run after plan 02a\'s switch); the recording-set manifest and its hash (`corpus_id`) are emitted. Record `git rev-parse HEAD` (q2) and the baseline share-tree id here (decision 61).
+
+## Decisions implemented
+
+The numbers refer to the epic's decision log. This plan states each rule once.
+
+- 37: Row 9 mechanism: split `resourceRefs()` into two members.
+- 45: Where the Tier 2 Lua is unreachable is q2\'s responsibility, and the plans keep the Lua for now.
+- 61: Gate evidence is bound to commits.
+- 74: The ledger derives the `excluded` status; "latest corpus" is file order.
+- 84: No repo commit is pulled into q2 before plan 04b is done.
+- 102: The `post-render-docx-fixups` mutation is a done-condition of plan 04b.
+- 109: The corpus manifest test has a per-format floor.
+- 126: The census writes `census.jsonl`; the loop driver writes `reach`.
+- 135: Plan 04b\'s cached smoke set is a breadth check only.
+- 145: The documents the epic leaves behind stand without the epic.
 
 ## Overview
 
@@ -37,34 +52,31 @@ The baseline freeze of plan 04a applies: the fixtures this plan adds are capture
   family instead of building a second corpus ([parity note](research-q1-parity-testing.md)). Plan 00
   refreshes both at Q1\'s head.
 
-## Settled in the 2026-11-24 review
+## Settled choices
 
-- **Corpus breadth versus cost.** Commit the hand-authored set (about 40 recordings at roughly 0.1 MB
-  each; the shared tree is stored once). For plan 06b only, build a second set from Q1\'s engine-free
-  non-HTML smoke documents (451 of 555 non-HTML documents in the local checkout contain no engine block)
-  and cache it outside git, keyed by the baseline share-tree id; its references regenerate from the
-  stored share tree and the recorded input. Do not commit that set. It is a breadth check only: it is excluded from `corpus_id`, and no ledger row cites it as evidence (decision 135). Engine-dependent fixtures are
-  unnecessary so far, since a hand-written `.cell` Div reproduces the presenter\'s output closely
-  enough for every live entry found; q2\'s `--replay <TRACE>` is the fallback if one is needed. The
-  claim that the Julia-engine tests fail on the reference machine is **not verified** (they write the
-  shared Julia transport file in the user cache, so the review did not run them).
+- **Corpus breadth versus cost.** Commit the hand-authored set (about 40 recordings at roughly 0.1 MB each; the shared tree is
+  stored once). For plan 06b only, build a second set from Q1\'s engine-free non-HTML smoke documents (451 of 555 non-HTML
+  documents in the local checkout contain no engine block) and cache it outside git, keyed by the baseline share-tree id; its
+  references regenerate from the stored share tree and the recorded input. Do not commit that set. It is a breadth check only: it
+  is excluded from `corpus_id`, and no ledger row cites it as evidence (decision 135). Engine-dependent fixtures are unnecessary
+  so far, since a hand-written `.cell` Div reproduces the presenter\'s output closely enough for every live entry found; q2\'s
+  `--replay <TRACE>` is the fallback if one is needed. The claim that the Julia-engine tests fail on the reference machine is
+  **not verified** (they write the shared Julia transport file in the user cache, so they were not run).
 
-## Rulings of 2026-11-24
+## Fixture classes
 
-- **Two fixture classes.** *q2-reachable* fixtures are rendered through q2 from a `.qmd`. *Synthetic*
-  fixtures are recordings whose `pandoc-input.json` is hand-edited (about ten lines of script; native pandoc
-  produces the reference at the baseline, so the freeze rule holds). The review showed it works: adding
-  `fig-alt` to two `Image` nodes in `images-docx` made `descr="SYNTHETIC ALT"` appear in the docx only when
-  `post-render-docx-fixups` ran. A synthetic fixture proves that the oracle can see an entry; it does not
-  prove that q2 needs it. The mutation check names the class that satisfies each entry. The round-2 review
-  corrected the ruling\'s list of five: `post-render-docx-fixups` is q2-reachable (plan 04a, "What already exists") and takes a
-  q2-reachable fixture; `pre-contents-shortcode-filter` and `pre-combined-hidden` are satisfied by a
-  synthetic fixture; `pre-shortcodes-filter` has `reach: none` (its gate is never set); and
-  `crossref-preprocessTheorems` has no fixture yet. Plan 06b counts only q2-reachable fixtures as evidence for `kept`, so an entry that only
-  a synthetic fixture exercises is q2-dead: removable, and listed as excluded with the reason "Rust
-  pre-empts". The risk accepted: if Rust stops pre-empting a shape, a removed entry could regress
-  silently; the checklist below adds a Rust test per pre-empted shape to close it. Plan 07a1 proves the
-  Q1-neutrality of the four unreachable entries with Q1\'s own pipeline, where Rust does not pre-empt them.
+- **Two fixture classes.** *q2-reachable* fixtures are rendered through q2 from a `.qmd`. *Synthetic* fixtures are recordings
+  whose `pandoc-input.json` is hand-edited (about ten lines of script; native pandoc produces the reference at the baseline, so
+  the freeze rule holds). It works: adding `fig-alt` to two `Image` nodes in `images-docx` made `descr="SYNTHETIC ALT"` appear in
+  the docx only when `post-render-docx-fixups` ran. A synthetic fixture proves that the oracle can see an entry; it does not prove
+  that q2 needs it. The mutation check names the class that satisfies each entry. Of the five entries, `post-render-docx-fixups`
+  is q2-reachable (plan 04a, "What already exists") and takes a q2-reachable fixture; `pre-contents-shortcode-filter` and
+  `pre-combined-hidden` are satisfied by a synthetic fixture; `pre-shortcodes-filter` has `reach: none` (its gate is never set);
+  and `crossref-preprocessTheorems` has no fixture yet. Plan 06b counts only q2-reachable fixtures as evidence for `kept`, so an
+  entry that only a synthetic fixture exercises is q2-dead: removable, and listed as excluded with the reason "Rust pre-empts".
+  The risk accepted: if Rust stops pre-empting a shape, a removed entry could regress silently; the checklist below adds a Rust
+  test per pre-empted shape to close it. Plan 07a1 proves the Q1-neutrality of the four unreachable entries with Q1\'s own
+  pipeline, where Rust does not pre-empt them.
 
 ## Test specification (first)
 
@@ -74,7 +86,7 @@ The baseline freeze of plan 04a applies: the fixtures this plan adds are capture
   the docx callout and table spacing fixup, code annotations, `post-render-docx-fixups`), removing it makes the oracle fail. This plan runs before the registry exists, so "removing" means a scratch
   `--share-dir` copy with the entry deleted from `main.lua`\'s list, or, for a member, a content mutation inside
   the filter (deleting `docx.lua` is too blunt to calibrate anything); record the edit per filter in a table here. Where it does not, the corpus is blind there and needs a fixture before any
-  pruning or identity claim is trusted. Fixture shapes that work (verified 2026-11-24): `tbl-cap` on an
+  pruning or identity claim is trusted. Fixture shapes that work (verified): `tbl-cap` on an
   **unlabeled** `::: {.cell tbl-cap="..."}` wrapping a table (docx, epub and pptx change on removal;
   the labeled shape `#tbl-x .cell tbl-cap=` never reaches the Lua, because Rust turns the Div into a
   float first, so a check written with it passes vacuously); code annotations as a plain `python` fence
@@ -101,63 +113,60 @@ The baseline freeze of plan 04a applies: the fixtures this plan adds are capture
   Done-condition for every capture in this plan: `git status --porcelain
   crates/quarto-core/tests/fixtures/pandoc-recordings/recordings` shows only added directories, and each new
   recording\'s `meta.json` carries the share-tree id of plan 00\'s baseline under the key `share_tree` (a 16-hex recording-tree id, not the 64-hex `share_tree_version` of the request golden).
-- [ ] Add the **fixtures** the oracle needs, captured against the tree whose share-tree id equals the baseline\'s (the carry-identical tree): a docx table
-  plus callout and an image with `fig-alt`; a subfloat figure and table; a single-file book with a part
-  and an appendix (typst and epub); a typst margin citation with `citeproc: true`; a typst raw-HTML-table
-  cell (override `quarto-cli-path`); a doubled-brace document; an epub `draft: true` document; code
-  annotations in typst; and `tbl-cap` on an executed cell (the unlabeled shape, see the mutation check).
-  The 2026-11-24 review also found live fixtures for eleven more entries, each a few lines of qmd, kept
-  in its scratchpad: a `::: {.hidden}` Div holding a footnote (`strip-notes-from-hidden`); `::: {.landscape}`
-  (`post-landscape-div`); an empty `::: {.cell}` (`post-cell-cleanup`); a `.cell` with
-  `renderings='["light","dark"]'` and two `cell-output-display` children
-  (`post-choose-cell_renderings`); `layout-ncol=2` with two images (`layout-panels`); a raw
-  ```` ```{=html} <table>```` block (`astpipeline-process-tables`); a captioned image or `.lightbox`
-  image (`post-render-pandoc3-figure`); a `#fig-both` holding `#fig-l` and `#fig-r`
-  (`crossref-preprocess-floats`); a `{.definition-list}` Div (plan 00); a standalone image with its alt
-  un-respelled (the Para image handler); and one fixture that sets a flag-gated feature (a code
-  annotation, lightbox or hidden content), because dropping the `flags` entry changes no output on the
-  existing corpus.
+- [ ] Add the **fixtures** the oracle needs, captured against the tree whose share-tree id equals the baseline\'s (the
+  carry-identical tree): a docx table plus callout and an image with `fig-alt`; a subfloat figure and table; a single-file book
+  with a part and an appendix (typst and epub); a typst margin citation with `citeproc: true`; a typst raw-HTML-table cell
+  (override `quarto-cli-path`); a doubled-brace document; an epub `draft: true` document; code annotations in typst; and `tbl-cap`
+  on an executed cell (the unlabeled shape, see the mutation check). Live fixtures for eleven more entries, each a few lines of
+  qmd, were also found and are kept in scratch: a `::: {.hidden}` Div holding a footnote (`strip-notes-from-hidden`); `:::
+  {.landscape}` (`post-landscape-div`); an empty `::: {.cell}` (`post-cell-cleanup`); a `.cell` with
+  `renderings='["light","dark"]'` and two `cell-output-display` children (`post-choose-cell_renderings`); `layout-ncol=2` with two
+  images (`layout-panels`); a raw ```` ```{=html} <table>```` block (`astpipeline-process-tables`); a captioned image or
+  `.lightbox` image (`post-render-pandoc3-figure`); a `#fig-both` holding `#fig-l` and `#fig-r` (`crossref-preprocess-floats`); a
+  `{.definition-list}` Div (plan 00); a standalone image with its alt un-respelled (the Para image handler); and one fixture that
+  sets a flag-gated feature (a code annotation, lightbox or hidden content), because dropping the `flags` entry changes no output
+  on the existing corpus.
 - [ ] Build the corpus from the recordings (callouts, citations, crossrefs, images, shortcodes,
   tables) plus the gaps above, and from Q1\'s non-HTML smoke-all `.qmd` files that need no R or Python
   engine. Add the TeX oracle (above).
-- [ ] **Reachability twins (decision 45).** For every cell-attribute fixture add a **labeled twin** (the same
-  content with an id such as `#tbl-x`, which makes Rust build a float before the Lua runs), and for every
-  document-level option the Lua reads as a parameter add a **document-level-option twin** (the option in YAML,
-  compared with the option removed). A fixture whose twin shows no Lua effect goes on the gap list in
-  [research-reachability-gaps.md](research-reachability-gaps.md); those gaps are q2\'s to fix and do not block
-  this plan. The first runs (typst, q2 0.47.0) found `tbl-cap` and `forward_cell_subcaps` unreachable on labeled
-  cells and a document-level `tbl-colwidths` starved; round 4 repeated them on `main` (0.48.0, typst and docx) with
-  the same result and measured the document-level options (the table is in the reachability note). Twins run
-  through the q2 CLI cannot show TeX-only options: `q2 render --to latex` or `pdf` is not supported on `main`, so
-  `fig-pos` and `fig-env` are judged by the `tex_goldens` route only.
+- [ ] **Reachability twins (decision 45).** For every cell-attribute fixture add a **labeled twin** (the same content with an id
+  such as `#tbl-x`, which makes Rust build a float before the Lua runs), and for every document-level option the Lua reads as a
+  parameter add a **document-level-option twin** (the option in YAML, compared with the option removed). A fixture whose twin
+  shows no Lua effect goes on the gap list in [research-reachability-gaps.md](research-reachability-gaps.md); those gaps are q2\'s
+  to fix and do not block this plan. The first runs (typst, q2 0.47.0) found `tbl-cap` and `forward_cell_subcaps` unreachable on
+  labeled cells and a document-level `tbl-colwidths` starved; they were repeated on `main` (0.48.0, typst and docx) with the same
+  result and measured the document-level options (the table is in the reachability note). Twins run through the q2 CLI cannot show
+  TeX-only options: `q2 render --to latex` or `pdf` is not supported on `main`, so `fig-pos` and `fig-env` are judged by the
+  `tex_goldens` route only.
 - [ ] **Measure the gaps in Quarto 1.** For each twin that shows a gap, render the same fixture with Quarto 1 (the
   environment recipe in plan 08a (the shared environment recipe; no dependency); Q1 dev build, same format) and record in the gap list whether Q1\'s output differs
   and how. This turns the rows that are gaps "by the plan\'s description" (the starved-input rows: a document-level
   `tbl-colwidths`, `fig-pos`, `fig-env`, `fig-align`, `html-table-processing`) into measured differences, and shows
   which of them matter on non-HTML formats. Nothing was run for this yet.
-- [ ] Run the mutation check and add fixtures until every must-keep filter fails when removed. Add a
-  q2-reachable docx fixture with `![](x.png){alt="..."}` for `post-render-docx-fixups`. Add a single-file-book
-  fixture (epub, and typst if useful; the marker, one image, a raw `<img>` block and a raw inline `<img>`, params
-  `single-file-book: true`) for the row 9 split (decision 37): it must show the double anchoring when both
-  members run, so it can fail. Docx is not possible: q2 rejects a docx book with Q-5-33 ("Book projects render
-  only to html, typst, and epub"; verified on `main`). Round 4 captured an epub book recording with
-  `QUARTO_PANDOC=scripts/pandoc-capture.sh` and `pandoc-recording rewrite`; its share tree id equaled the baseline\'s at v1.11.6 (`3d7e7579d6444f8b`; plan 00\'s refresh gives a new id, which every capture here must match), and with the `single-file-book` guard in `quarto-init/resourcerefs.lua`
-  removed the markdown image became `../sub/sub/a.png`, the chapter directory prepended twice. Build synthetic fixtures (a recording with a hand-edited `pandoc-input.json`, captured at the baseline; write the roughly ten-line script as an item of this plan, because no tool does it today) for
-  `pre-contents-shortcode-filter` (a `quarto-internal` `contents-shortcode` raw inline plus a target span)
-  and `pre-combined-hidden` (a `content-hidden` span with `when-format`), which the round-2 build showed
-  satisfy their checks. Record `reach: none` for `pre-shortcodes-filter` (its check is a luaunit test that
+- [ ] Run the mutation check and add fixtures until every must-keep filter fails when removed. Add a q2-reachable docx fixture
+  with `![](x.png){alt="..."}` for `post-render-docx-fixups`. Add a single-file-book fixture (epub, and typst if useful; the
+  marker, one image, a raw `<img>` block and a raw inline `<img>`, params `single-file-book: true`) for the row 9 split (decision
+  37): it must show the double anchoring when both members run, so it can fail. Docx is not possible: q2 rejects a docx book with
+  Q-5-33 ("Book projects render only to html, typst, and epub"; verified on `main`). An epub book recording was captured with
+  `QUARTO_PANDOC=scripts/pandoc-capture.sh` and `pandoc-recording rewrite`; its share tree id equaled the baseline\'s at v1.11.6
+  (`3d7e7579d6444f8b`; plan 00\'s refresh gives a new id, which every capture here must match), and with the `single-file-book`
+  guard in `quarto-init/resourcerefs.lua` removed the markdown image became `../sub/sub/a.png`, the chapter directory prepended
+  twice. Build synthetic fixtures (a recording with a hand-edited `pandoc-input.json`, captured at the baseline; write the roughly
+  ten-line script as an item of this plan, because no tool does it today) for `pre-contents-shortcode-filter` (a `quarto-internal`
+  `contents-shortcode` raw inline plus a target span) and `pre-combined-hidden` (a `content-hidden` span with `when-format`),
+  which a build showed satisfy their checks. Record `reach: none` for `pre-shortcodes-filter` (its check is a luaunit test that
   nothing assigns the flag and that the profile omits the entry), and record that a synthetic fixture for
-  `crossref-preprocessTheorems` was not found in five attempts (its flag `has_theorem_refs` is computed
-  after `normalize` has already turned the `Div` into a `Theorem` node; inferred), so it stays unproved.
-- [ ] **Rust tests that the pre-empted shapes stay pre-empted** (about 15 lines each, in the existing
-  `integration` binary, on the AST handed to `PandocWriteStage` before the `image_alt_encode` call in `stage/stages/pandoc_write.rs` (line 941)): no
-  `quarto-internal` `RawInline` and a `contents` shortcode (written with doubled braces and `<`) yields the Q-16-3 warning; no `Span`,
-  `CodeBlock` or `Div` with class `content-hidden` or `content-visible` reaches pandoc (a `.hidden` Div
-  does, which is why `strip-notes-from-hidden` matters, so assert only the first two classes); no `Div`
-  whose id prefix is in the theorem table survives; no `Span.quarto-shortcode__` and no `{{<` text outside
-  code reaches pandoc. They close the risk the 2026-11-24 ruling accepted.
+  `crossref-preprocessTheorems` was not found in five attempts (its flag `has_theorem_refs` is computed after `normalize` has
+  already turned the `Div` into a `Theorem` node; inferred), so it stays unproved.
+- [ ] **Rust tests that the pre-empted shapes stay pre-empted** (about 15 lines each, in the existing `integration` binary, on the
+  AST handed to `PandocWriteStage` before the `image_alt_encode` call in `stage/stages/pandoc_write.rs` (line 941)): no
+  `quarto-internal` `RawInline` and a `contents` shortcode (written with doubled braces and `<`) yields the Q-16-3 warning; no
+  `Span`, `CodeBlock` or `Div` with class `content-hidden` or `content-visible` reaches pandoc (a `.hidden` Div does, which is why
+  `strip-notes-from-hidden` matters, so assert only the first two classes); no `Div` whose id prefix is in the theorem table
+  survives; no `Span.quarto-shortcode__` and no `{{<` text outside code reaches pandoc. They close the risk the class decision
+  accepts.
 - [ ] Add a floor to the manifest test: each format has at least as many recordings as this plan built for it, with the per-format counts written into the test (decision 109), so a smaller but internally consistent corpus fails instead of silently changing `corpus_id`. The test also fails when a format that the repo's `formats` fields list has no row in the counts table, so a new format added without recordings fails instead of passing (decision 145).
-- [ ] Emit `recordings/corpus-manifest.json` (not the per-recording `manifest.json` or the share tree\'s `<id>.manifest.json`): an array of `{recording, fixture, format, class, share_tree}` sorted by `recording`, with `class` one of `q2-reachable` or `synthetic` (decision 126), and its sha256 of the canonical JSON as the `corpus_id` that plan 06b\'s ledger rows carry (the ledger schema is plan 03b\'s, ruling 74; the corpus ordering rule there reads file order, not the hash); the manifest carries no `reach`, which belongs to ledger entries. Plan 06a and plan 06b read it.
+- [ ] Emit `recordings/corpus-manifest.json` (not the per-recording `manifest.json` or the share tree\'s `<id>.manifest.json`): an array of `{recording, fixture, format, class, share_tree}` sorted by `recording`, with `class` one of `q2-reachable` or `synthetic` (decision 126), and its sha256 of the canonical JSON as the `corpus_id` that plan 06b\'s ledger rows carry (the ledger schema is plan 03b\'s, decision 74; the corpus ordering rule there reads file order, not the hash); the manifest carries no `reach`, which belongs to ledger entries. Plan 06a and plan 06b read it.
 - [ ] Record the corpus, comparison rules and mutation-check results here.
 - [ ] Every new Rust test and the identity runs are modules of the existing `integration` binaries
   (`tests/integration/main.rs`, alphabetical; `.claude/rules/integration-tests.md`); no new top-level `tests/<name>.rs`.
