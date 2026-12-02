@@ -239,8 +239,8 @@ show the failure.
   reference paths outside the trees (`lightbox.lua:320-321`, `runemulation.lua:148`; HTML and
   profiling only). None of these moves under per-tree subtrees.
 - **The 200-local budget:** 25 spare at v1.11.6, v1.11.7 and v1.12.3 (a replica of `buildFilter` plus `load()`); a `do ... end`
-  seam costs nothing. With a seam at head the real `prepare-dist` main chunk uses 167 and has 33 spare (verified; the seam frees
-  8).
+  seam costs nothing. With the prototype seam at head the real `prepare-dist` main chunk uses 167 and has 33 spare (verified; the
+  seam frees 8).
 - **The profile loader in packaged mode:** with no profile the loader finds no file and does nothing; it
   uses no `package.path`, so Q1\'s document-directory working directory and the `init.lua` require
   wrapper cannot affect it (plan 03a).
