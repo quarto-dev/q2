@@ -129,12 +129,12 @@ rerun here uses the final repo commit for step 3.
 
 **Step 3. Seams only.** At the final repo commit, the diff is the seams and the allow-listed changes, and
 nothing else, and every difference in Q1\'s output is on the allow-list. The step also writes `Q1-DIFF.md` (a
-`git diff --stat` per tree against `cda410214` plus one line per hunk class), which attaches to the 07b PR, so a
+`git diff --stat` per tree against `cda410214`, plus the hunks grouped into four labeled classes: seam, registry refactor, allow-listed output change, repo-added file), which attaches to the 07b PR, so a
 Q1 reviewer has one consumable list of what changed.
 
 **Step 4. luaunit** through `tests/smoke/lua-unit`. There are four files; three run from `LUA_TESTS` and the fourth runs as a `--lua-filter` with
 `--data-dir` and a params blob (plan 01b). A check fails the step when a file under `tests/unit-lua/` is neither in `LUA_TESTS` nor run by its own
-`.test.ts`, or when a file the repo adds lacks the entry Q1 needs in `tests/timing-for-ci.txt`; without it an omitted entry means the test never runs (decision 108).
+`.test.ts`, or when a new `.test.ts` wrapper lacks its line in `tests/timing-for-ci.txt` (Q1 lists the wrappers there, not the `.lua` files; decision 108).
 
 **Step 5. Packaging.** The distribution build (`prepare-dist`) and `test-bundle` pass with the seam\'s locals
 recorded under the 200-local limit; the installed layout still has `share/filters/quarto-init/quarto-init.lua`,
@@ -180,8 +180,8 @@ fail with exit 97. The null-seam rehearsal (07a-0) adds no files, so only this s
 
 ## Checklist
 
-- [ ] 07a-1 step 3 also writes `Q1-DIFF.md` (a `git diff --stat` per tree against `cda410214` plus one line per hunk
-  class) and attaches it to the 07b PR, so a Q1 reviewer has one consumable list of what changed.
+- [ ] 07a-1 step 3 also writes `Q1-DIFF.md` (a `git diff --stat` per tree against `cda410214`, plus the hunks grouped into four labeled
+  classes: seam, registry refactor, allow-listed output change, repo-added file) and attaches it to the 07b PR, so a Q1 reviewer has one consumable list of what changed.
 - [ ] 07a-1, after plans 08b and 08c: steps 1 to 8 above, including the `format-typst.ts` line and its negative
   control (exit 97 without it), the smoke subset with html, revealjs, dashboard, JATS and asciidoc, and every
   difference on the allow-list.
@@ -245,8 +245,8 @@ These are notes for the user\'s conversation with Quarto 1\'s maintainers, not t
 2. Who owns `tests/unit-lua`: the repo (as a sixth subtree), or Q1\'s explicit `LUA_TESTS` list? (New luaunit
    files the repo adds there do not run in Q1 until the list names them; fourth review, 2026-12-01.)
 3. Can `update-pandoc.ts` be split, with the pdf and beamer template work moving to the repo?
-4. Will they accept a behavior-neutral loader seam in `main.lua` (a file looked up next to it; no file,
-   no change)?
+4. Will they accept a behavior-neutral refactor of `main.lua` and the normalize and bundle code into a registry, with
+   a profile loader on top (no profile file, no change; proven by the identity test and the differential)?
 5. Will they take the one-line addition of `editorial-marks.typ` to the Typst partial list in
    `format-typst.ts` (plan 08c, row 14; it must land with or before the subtree pull, or every Q1 Typst render
    fails)?

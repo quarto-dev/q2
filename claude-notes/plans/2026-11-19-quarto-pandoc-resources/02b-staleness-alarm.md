@@ -33,7 +33,7 @@ UTC) that watches the repo\'s `main`:
    `actions/cache` entry. If they are equal, stop (most nights cost one `ls-remote`). The integrity manifest is
    not the comparison: it records the release-tag commit q2 pulled, and `main` is usually ahead of the last
    release, so that comparison would almost never stop.
-2. Otherwise run the xtask\'s pull-check (plan 02a) on a throwaway branch and, on Linux only, the narrow tests:
+2. Otherwise run the xtask\'s pull-check on a throwaway branch and, on Linux only, the narrow tests:
    `pandoc_filters`, `pandoc_shim`, `pandoc_goldens`, plan 04a\'s replay oracle and the TeX goldens.
 3. A failure fails the workflow run; nothing is pushed or merged.
 
@@ -77,7 +77,7 @@ in q2.
 - [ ] Land the staleness alarm on q2\'s `main` early, in its own PR, before the first public push (Gates item 6,
   decisions 60 and 62): until the subtree lands it compares Q1\'s `main` with the frozen base commit recorded in the
   workflow (`cda410214`, plan 00), not `QUARTO_CLI_PIN`, which is still `v1.11.6` on `main`; then it reads
-  `PINS.toml` (plan 02a switches the source line when the subtree lands, if this alarm is already on `main`). It skips the `import-dry-run` check until the repo is public; record one successful run (`gh run list --workflow=<name> --branch main`) in this plan.
+  `PINS.toml` (plan 02a switches the source line when the subtree lands; decision 104 puts this alarm on `main` first). It skips the `import-dry-run` check until the repo is public; record one successful run (`gh run list --workflow=<name> --branch main`) in this plan.
   The lag is measured on a blobless clone, not with `git ls-remote`:
   `git clone --filter=blob:none --no-checkout https://github.com/quarto-dev/quarto-cli q1 && git -C q1 rev-list
   --count cda41021442b20964e10e265b9dcdf81f490c18e..origin/main -- src/resources/filters src/resources/pandoc/datadir

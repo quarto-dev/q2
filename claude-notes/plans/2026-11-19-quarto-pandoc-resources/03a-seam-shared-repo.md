@@ -413,6 +413,8 @@ The q2-side tests (identity, classification, shadowing, WASM gate, silent fallba
   names and skip flags without readers. The check is a machine-read
   provides-and-needs row per pair, not prose.
 - [ ] **Entry-point markers** stay present and in position in Q1\'s list; q2\'s empty entry points are handled as today. `CONTRACT.md` states that user filters (`filters:`, `_extensions`) are injected by file path at the marker names and never enter the registry, and that the marker names (`pre-quarto`) and the registry segments (`pre`, `post`, `shim`) are separate namespaces; one luaunit case injects a user filter named like a registry entry and asserts that nothing collides.
+- [ ] **Construction order (decision 106).** A luaunit test reads the seven table definitions in Q1\'s own `main.lua` at the pin, derives the
+  construction order, and fails when it differs from the schema\'s `construction_order`; a mutation that swaps two definitions makes it fail.
 - [ ] **Marker pair.** Q1\'s `buildFilter` deletes everything from the first `-- [import]` to the last `-- [/import]`. A repo test counts the markers in every file that Q1 inlines and fails unless `main.lua` and the other inlined entry points each carry exactly one pair, and unless no seam text, comment or string contains either marker (decision 107). Plan 07a-1 repeats the count in Q1.
 - [ ] **Packaging.** The inlined bundle, built with Q1\'s own `buildFilter`, still compiles under the
   200-local limit (the `luac -p` bundle check) and the seam\'s locals are recorded before and after.

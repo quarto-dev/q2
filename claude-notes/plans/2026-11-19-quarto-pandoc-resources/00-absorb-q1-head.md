@@ -143,7 +143,7 @@ Effects on q2:
   `git merge-base --is-ancestor feature/tex-output origin/main` succeeds (today it does not: `feature/tex-output`,
   tip `1369cebe7`, is 16 commits ahead of `origin/main`, and `main` has one commit it lacks, #1450). `0ac753bd8` is
   already an ancestor of `HEAD` (verified 2026-12-01). Then rebase once onto the new `main` with
-  `git rebase --onto origin/main 1369cebe7` (or the then-current TeX tip, which was `10c1389a5` on 2026-12-01; a plain `git rebase main` would replay
+  `git rebase --onto origin/main 1369cebe7` (or the then-current TeX tip, which was `10c1389a5` on 2026-12-01 and has since moved; a plain `git rebase main` would replay
   the 16 TeX commits when the TeX epic lands as a squash; the earlier tip `72dbc18bd` is no longer an ancestor, so
   never use it). Re-check `git merge-base --is-ancestor 0ac753bd8 HEAD`,
   and record `git rev-parse origin/main` in this plan as OLD-BASE, which decision 61\'s diff check needs. Inputs on

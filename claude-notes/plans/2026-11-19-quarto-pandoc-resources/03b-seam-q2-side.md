@@ -173,7 +173,7 @@ The ledger is `crates/quarto-core/filter-host/ledger.jsonl` (decision 53): appen
   (decision 10), so it cannot pass against the repo trees alone. `share_tree_entries()` is a `OnceLock` static
   and the embedded tree cannot be changed in a test, so write the check as a function over an entries slice
   (`assert_host_profile_present(&[ShareEntry])`), call it where the request reads `share_tree_version()`
-  (`pandoc_write.rs`, about line 1331), and test it with a synthetic slice, plus one render through
+  (`stage/stages/pandoc_write.rs`, about line 1402), and test it with a synthetic slice, plus one render through
   `render_document_to_file` that shows it runs. Without a profile a Typst render exits 0 with changed output
   (verified again in round 4).
 - [ ] **Loader failures reach the user as Q-20-3.** A profile with a syntax error, one that returns `5`, one that
@@ -181,6 +181,9 @@ The ledger is `crates/quarto-core/filter-host/ledger.jsonl` (decision 53): appen
   `Error running filter '.../main.lua': ...quarto-host-profile: <message>`; feeding that stderr to
   `classify_pandoc_completion` gives Q-20-3 with the message kept (verified in round 4 with round 3\'s loader and a
   scratch Rust test). No new error code is needed.
+- [ ] **Q-20-3 docs line.** Add the one line the design text promises to `docs/errors/pandoc/Q-20-3.qmd` (a message that starts with
+  `quarto-host-profile:` is a Quarto build inconsistency, so report it with the full stderr), then run
+  `q2 render --strict docs/errors/pandoc/Q-20-3.qmd`.
 - [ ] **Marker mapping.** The q2 mapping-file test above, with its mutation check.
 - [ ] **Contract (q2 half).** q2\'s profile keys are a subset of the schema in `CONTRACT.md` and `api_version` is equal; q2 keeps its own direction-2 test, the arity table widened to cover `renderEquation` plus `PROFILE_API_RECORDED_AGAINST`, mirroring the arity pin pattern (plan 03a runs the repo-side halves). **Params (decision 97):** every key in the schema\'s param table read by a non-excluded filter is either produced by `params.rs` or listed in a q2-owned `unsupplied_params` list in `filter-host` with an owner and a reason; a new repo key fails the pull-check PR with the key\'s name. A test loads q2\'s profile against the lock-file schema, so a profile field the repo lacks fails here too.
 - [ ] **Excluded entries.** Every `inert` excluded entry whose gate is a `param` has a Rust test that

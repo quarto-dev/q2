@@ -189,7 +189,7 @@ A "keep, needed by X" class, because inertness on the corpus is not the same as 
 ## Oracles
 
 The gate set includes the replay identity mode and recordings (plan 04a) and the TeX oracle:
-`tex_goldens/*` (15 modules plus `mod.rs`, 53 snapshots) and the 51-document Q1 LaTeX smoke tier, run by
+`tex_goldens/*` (15 modules plus `mod.rs`, 53 snapshots) and the 62-document Q1 LaTeX smoke tier, run by
 the `crates/quarto/tests/integration/tex_*` tests, both refreshed at Q1\'s head by plan 00. Any Lua byte
 change, pruning or list change shows up there.
 

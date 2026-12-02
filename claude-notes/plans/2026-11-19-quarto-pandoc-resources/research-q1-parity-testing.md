@@ -68,8 +68,8 @@ knowledge.)
 - **The recordings** (`crates/quarto-core/tests/fixtures/pandoc-recordings/`): frozen records of
   real native pandoc runs with byte-equal reference outputs; the identity mode in plan 04 replays
   them against the live share tree. They are an oracle for q2\'s own behavior, not for Q1.
-- **The TeX branch\'s oracle:** the 51-document Q1 LaTeX smoke tier at
-  `crates/quarto/tests/smoke-all/tex/q1/` (a `manifest.toml` with 51 fixtures) and the `tex_goldens`
+- **The TeX branch\'s oracle:** the 62-document Q1 LaTeX smoke tier at
+  `crates/quarto/tests/smoke-all/tex/q1/` (a `manifest.toml` with 62 fixtures) and the `tex_goldens`
   snapshots. Reuse these for the TeX family instead of building a second corpus. TeX CI installs
   pinned TinyTeX, tectonic and `rsvg-convert` and runs under `QUARTO_REQUIRE_TEX=1`; nothing there
   runs against the Lua filters alone, so a shared-repo luaunit job would not duplicate it (both

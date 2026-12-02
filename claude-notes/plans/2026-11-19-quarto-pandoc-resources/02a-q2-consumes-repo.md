@@ -43,7 +43,7 @@ It needs only plan 00\'s pin, not this plan\'s subtree, so it can land first.
   not in the share tree: `pandoc_target/tex_template.rs:71-117` copies the vendored directory\'s
   top-level files (`vendored.files()` is non-recursive, so the layout is assumed flat) into request
   files at `<temp_root>/pandoc-tex-template/`, `pandoc-beamer-template/` or
-  `pandoc-typst-template/` (`pandoc_write.rs:595-597` names the Typst one; the TeX and Beamer names are at
+  `pandoc-typst-template/` (`pandoc_write.rs:639` names the Typst one; the TeX and Beamer names are at
   `pandoc_target/tex.rs:340-345`). The recordings embed
   `pandoc-typst-template`.
 - The `extract_*_template` functions in `bundle.rs` have no production caller, only the two
@@ -158,7 +158,7 @@ unqualified tag or `refs/tags/...` (both fetch correctly). Its modes:
   build:wasm` (from `hub-client/`), `cargo xtask build-q2-preview-spa`, `cargo xtask build-hub-mcp-bundle`,
   `cargo xtask build-agents-docs` (the docs are rendered with q2, so a filter change can change them) and `cargo
   build --bin q2`. A pull that changes the tree\'s bytes changes `share_tree_version`, so it also prints the regeneration of
-  `pandoc-request.golden.json`, and, only after the epic closes, the recapture of the recordings (during the epic
+  `pandoc-request.golden.json` (`Q2_REGENERATE_GOLDEN=1 cargo nextest run -p quarto-core golden_file`; only `share_tree_version` and `job_id` should move), and, only after the epic closes, the recapture of the recordings (during the epic
   the recordings stay at the baseline, decision 16). A unit test asserts that the printed text names
   each command.
 - **re-add at the tip**: one mode for both the end of development and each rebase. It strips every subtree
@@ -271,7 +271,7 @@ The strategy (epic, "Landing"; the steps are carried out by plan [10](10-final-a
   the lines `template.tex` checks out LF and its sha256 equals the manifest (verified, round 4). Test it that way: clone with autocrlf on and run the integrity-manifest check and, from plan 03b on, `gen-excluded --check` (plan 03b creates it) on the filter-host files. The Windows run itself is the manual suite dispatch on the q2 PR (decision 68, plan 09 and plan 10).
 - [ ] Replace steps 10 and 11 of `dev-docs/pandoc-wasm-bump.md:56-65` with a pointer to the merged
   bump procedure (below).
-- [ ] If plan [02b](02b-staleness-alarm.md)\'s alarm is already on q2\'s `main` when the subtree lands,
+- [ ] Plan [02b](02b-staleness-alarm.md)\'s alarm is already on q2\'s `main` when the subtree lands (decision 104);
   switch its Q1-pin source from the frozen base commit to `PINS.toml` (the workflow reads the frozen base
   until the subtree lands, then `PINS.toml`; decision 62). The alarm\'s file stays byte-identical to the
   development branch\'s copy, or the final PR conflicts.

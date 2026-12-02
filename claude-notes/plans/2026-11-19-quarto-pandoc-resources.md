@@ -718,7 +718,7 @@ re-add, q2 PR, Windows dispatch.
   layout needs `filters/` and `pandoc/datadir/` as siblings (`init.lua:257`). Templates are not
   share-tree entries: they are staged per request as `pandoc-tex-template/`,
   `pandoc-beamer-template/` and `pandoc-typst-template/` (`pandoc_target/tex_template.rs:71-117`,
-  `pandoc_write.rs:595`). Verified.
+  `pandoc_write.rs:639`). Verified.
 - **Pins and lints.** `PANDOC_PIN` is 3.13. Q1 pins 3.10 from v1.11.6 through v1.12.1 and 3.13 from
   v1.12.2, so at Q1\'s head the two agree (verified, `configuration`); the unmodified pandoc-derived
   partials are byte-identical across both (verified against pandoc 3.13 at v1.11.6 and v1.12.3). The
@@ -749,7 +749,7 @@ Verified against `feature/tex-output`:
   slideous (`params.rs:352-366`); typst and epub also run the group.
 - Seven (pdf) and six (beamer) `.latex` partials are copied unchanged from pandoc and must be
   checked against each consumer\'s pandoc version.
-- The tex branch\'s `tex_goldens` and the 51-document Q1 LaTeX smoke tier are the existing oracle
+- The tex branch\'s `tex_goldens` and the 62-document Q1 LaTeX smoke tier are the existing oracle
   for TeX output; plan 00 refreshes both at Q1\'s head.
 
 ## Where the old plan numbers went (decision 77)
