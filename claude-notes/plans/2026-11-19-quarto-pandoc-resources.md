@@ -205,8 +205,6 @@ not re-litigate them.
 24. **Planning baseline is `feature/tex-output`** (above). Spike work is throwaway, and only durable
     infrastructure lands, as its own commits.
 
-Rulings of 2026-11-24 (after the four-agent review; the user ruled on each):
-
 25. **Required entries.** The registry holds a `required` set (initially `init-quarto-meta-init`, `init-quarto-custom-meta-init`,
     `normalize-capture-reader-state`, `flags`, in default order, which is the order the loader asserts; the earlier order failed
     the loader). A profile must still name them; the loader asserts each is present once and in default order; `required` is a
@@ -241,8 +239,6 @@ Rulings of 2026-11-24 (after the four-agent review; the user ruled on each):
     `.hidden` footnote is parked with the `strip-notes-from-hidden` ruling. All other Tier 2 candidates
     are open.
 
-Rulings of 2026-11-24, round 2 (after the implementability and risk review; the user ruled on each):
-
 31. **Commit messages are rewritten owner-less.** A bare `#N` becomes `quarto-cli#N`, a qualified
     `owner/repo#N` becomes `repo#N`, and each seeded commit gets a `Quarto-CLI-Commit:` trailer added in
     `--commit-callback`. A throwaway-repo test showed that `owner/repo#N`, a bare issue URL and a markdown link
@@ -261,8 +257,6 @@ Rulings of 2026-11-24, round 2 (after the implementability and risk review; the 
     boundaries (plan 03).
 36. **The subtree merge commit is the one accepted exception to the linear-history preference** (Landing; the
     julia-engine subtrees are the precedent).
-
-Rulings of 2026-11-30 (round 3; the user ruled on each; row 14 is in decision 20):
 
 37. **Row 9 mechanism: split `resourceRefs()` into two members** of `init-metadata-resource-refs`,
     `resource_refs_image` (the `Image` handler) and `resource_refs_raw` (`RawInline` and `RawBlock`);
@@ -311,8 +305,6 @@ Rulings of 2026-11-30 (round 3; the user ruled on each; row 14 is in decision 20
     per-feature ruling first (port to Rust, or forward the option to the Lua; forwarding `tbl-colwidths` meets quarto-cli#14778),
     and each declaring its expected output diff instead of claiming identity. They are tracked in a follow-on plan written when
     the epic closes, from the gap list in the reachability note, not as braid strands. Landing step 4.
-
-Rulings of 2026-12-01 (round 4; the user ruled on each):
 
 46. **The Q1 default-list identity check compares against a list generated from Q1 itself**, not a hand-recorded fixture. The
     expected list comes from running Q1\'s own `main.lua` at the commit `PINS.toml` pins, with a dumper and a
@@ -389,8 +381,6 @@ Rulings of 2026-12-01 (round 4; the user ruled on each):
     07b. Plans 01, 07.
 60. **Folded into 39.** The alarm lands early on q2\'s `main` as its own PR; Gate 6\'s evidence is one successful run on `main`.
 
-Rulings of 2026-12-01 (second implementability review; the user ruled on each):
-
 61. **Gate evidence is bound to commits.** Gates 2 and 4 record the repo SHA they ran on, and every q2 gate records the q2 commit.
     The repo tip pushed publicly must equal the SHA of Gates 2 and 4, or both re-run at the new tip. After the final squash, the
     re-add and the last rebase, plan 10\'s `comm -13` check, run with `--no-renames`, prints exactly
@@ -405,8 +395,6 @@ Rulings of 2026-12-01 (second implementability review; the user ruled on each):
 63. **Folded into 55.** Plan 05 proves member dropping without a profile; the replay-based drop-member test is plan 03\'s.
 64. **Folded into 56.** `register` accepts only the `shim` segment.
 65. **Folded into 29.** A conditional omission is classified through an optional `when` on `excluded`.
-
-Rulings of 2026-12-01 (third implementability review, the Lua author\'s and the day-one executor\'s views; the user ruled on each):
 
 66. **The pin is recorded as a 40-character commit sha** in the README line, `resources/vendored.toml`,
     `QUARTO_CLI_PIN` and `ROUTE_N_ARITY_RECORDED_AGAINST_PIN` (amends plan 00\'s "commit and nearest tag"). Q1\'s head
@@ -427,9 +415,6 @@ Rulings of 2026-12-01 (third implementability review, the Lua author\'s and the 
     follows the first push, so it cannot gate that push). The recordings recapture is repeated on a Linux runner after
     plan 00 through the new `--out-dir` option, and it requires zero diff for the 18 strict files plus normalized
     epub (plan 04). Rejected: accepting either as a residual risk. Plans 02, 04.
-
-Rulings of 2026-12-01 (fourth implementability review: the mid-epic executor\'s and the Q1 maintainer and release
-engineer\'s views; the user ruled on each, and ruling 77 follows the user\'s request to split the plans):
 
 69. **Folded into 67.** 07a-0 commits the four Q1 params blobs and `scripts/q1-differential` to the repo\'s `main`; the identity
     job closes after it.
@@ -488,8 +473,6 @@ engineer\'s views; the user ruled on each, and ruling 77 follows the user\'s req
     07 and 08 split; 05 and 00 stay; plans 09 (gates and first push) and 10 (final assembly) hold what was the epic\'s
     "Gates" and "Landing". Old plan numbers stay as prefixes; the mapping table below gives old to new. Plans all.
 
-### Rulings of 2026-12-01 (fifth review)
-
 The fifth implementability review (four reviewers, 60 findings) found these points that change the graph, a gate or a plan\'s scope. Ruled by the user on 2026-12-01.
 
 78. **Folded into 40.** Plan 08c starts after 08b, and the "end of 08" differential is 08c\'s.
@@ -543,8 +526,6 @@ The fifth implementability review (four reviewers, 60 findings) found these poin
     assembly. The ledger rows that plan 08b appends by hand are pre-loop exceptions to plan 06b\'s evidence-gated loop, with
     plan 04b\'s `corpus_id`. Plans 06a, 06b, 08b, 10.
 
-### Rulings of 2026-12-01 (sixth review: runtime, platform, user-facing, trust)
-
 The user ruled on each; the implementation-detail fixes of the same review (embed root and generated file name, dump hook and
 environment, failure message texts, `.gitattributes` lines, CI token split) are in the plans and amend decision 88\'s file location.
 
@@ -564,8 +545,6 @@ environment, failure message texts, `.gitattributes` lines, CI token split) are 
 98. **Folded into 91.** A build script (`crates/quarto-core/build.rs`) calls `watch_dir` on every `include_dir!` root.
 99. **Plan 10 records a docs decision.** Each user-visible change gets a usage-level docs line or `no docs change, because ...`. Plan 10.
 
-Rulings of 2026-12-01 (rebase review of `main` and `feature/tex-output`; the user ruled):
-
 100. **Authors are normalized twice, as in Quarto 1: the Rust pass stays and the Lua author step stays.** `main` now
     rewrites object-form `author` entries to plain names before pandoc runs and keeps the raw entries in `authors`
     (`pandoc_filters/author_names.rs`, GH #1316; the same split as Quarto 1\'s `pandoc.ts`). `authors.lua`
@@ -575,8 +554,6 @@ Rulings of 2026-12-01 (rebase review of `main` and `feature/tex-output`; the use
     `by-affiliation`, `funding`, title-block labels and the `biblio-config` default, none of which the Rust pass
     does. So the pandoc leg keeps the Lua author step; plan 05 does not split it out and plan 06b does not
     test dropping it. The decision settles the "authors-twice" question in decision 30 and in plans 05 and 06a.
-
-Rulings of 2026-12-01 (seventh review; the user ruled):
 
 101. **Identity mode compares stderr on every recording and fails on unrecorded output.** After normalization the driver fails
     when the replay wrote stderr and the recording has no `stderr.txt`, or when the two differ. A mutation test (a warning added
@@ -605,8 +582,6 @@ Rulings of 2026-12-01 (seventh review; the user ruled):
 109. **The corpus manifest test has a per-format floor.** Each format has at least as many recordings as plan 04b built for it, so an
     accidentally smaller corpus fails instead of changing `corpus_id` silently. Plan 04b.
 
-Rulings of 2026-12-01 (eighth review; the user said to use the reviewer\'s recommendations):
-
 110. **Folded into 108.** The luaunit check matches `*.test.lua` only.
 111. **Folded into 107.** The marker-pair test derives the inlined set.
 112. **Plan 01c pushes to staging under permission row 2.** Its staging run says so, as plan 07a-0 already does (decision 103). Plan 01c.
@@ -629,8 +604,6 @@ Rulings of 2026-12-01 (eighth review; the user said to use the reviewer\'s recom
 120. **Plan 02b\'s workflow file is byte-identical to the development branch\'s copy only when the alarm PR lands.** Afterward the file
     changes on one side until the final PR carries the other side\'s edits; a `main`-side edit conflicts with it. Plans 02a and 02b.
 121. **Folded into 105.** Plan 01a\'s `CONTRACT.md` stub settles the README link.
-
-Rulings of 2026-12-01 (ninth review; the user said to use the reviewer\'s recommendations):
 
 122. **`pull`, `re-add` and `pull-check` have three source policies, selected by the form of `--ref`.** There is no default
     `--from`, and `re-add` takes `--from` and `--ref`. A `v*` tag always means the release policy: the xtask reads the release\'s
@@ -692,8 +665,6 @@ Rulings of 2026-12-01 (ninth review; the user said to use the reviewer\'s recomm
     staged diff before the blob commit. `Q1-DIFF.md` is saved as `09-evidence/Q1-DIFF.md`, and 07a-1 verifies against a locally
     built manifest. Plans 07a-0 and 07a-1.
 
-Rulings of 2026-12-02 (tenth review; the user said to use the reviewer\'s recommendations):
-
 138. **The repo is pushed and tagged before the final assembly.** Plan 09 ends with the public repo and `v0.1.0` published; plan 10
     starts after that, and its step 2 re-adds the subtree once, from the `v0.1.0` tag under the release policy. Step 4 keeps only
     the q2 push, the PR and the Windows dispatch. This matches the order in "Landing" (repo, tag, re-add, q2 PR) and removes the
@@ -722,8 +693,6 @@ Rulings of 2026-12-02 (tenth review; the user said to use the reviewer\'s recomm
 147. **Plan 07a-1 builds on the pin, `cda410214`, not on Q1\'s head.** The six subtrees are byte-identical between the pin and
     `07cd4e352`, 29 commits later, and `format-typst.ts` differs only by a `deno_ral` import. Before the 07b PR the worker re-runs
     `prepare-dist`, step 7 and `verify-q1-subtrees` against the head, because Q1\'s TypeScript is moving. Plans 07a-1 and 07b.
-
-Rulings of 2026-12-02 (eleventh review; the user said to use the reviewer's recommendations):
 
 148. **Plan 05 starts after plan 02a.** Plan 05 rewrites `q2-carry`, and plan 02a's `add` and identity check need the carry as plan 01a
     recorded it. Plan 05's "Starts when done" gains 02a, 02a's "Blocks" gains 05, and the epic table and the lanes paragraph agree.
