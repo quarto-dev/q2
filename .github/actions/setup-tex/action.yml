@@ -176,7 +176,29 @@ runs:
             # ran with.
             echo "::group::$tool diagnostics"; command -v "$tool"; env | grep -iE '^(perl|par_|tmp|temp)' || true; "$tool" --version 2>&1 | head -5 || true; echo "::endgroup::"
             if [ "$tool" = biber ] && [ "$RUNNER_OS" = "Windows" ]; then
-              # Not fatal on Windows yet: the test suite runs without biber, and the survey
+              # TeX Live's biber 2.23 Windows exe packs a stray `lib/C:/...` entry that PAR
+              # cannot extract (plk/biber#580; tracked for TinyTeX in rstudio/tinytex#529). Replace it with the 2.24 beta build from
+              # SourceForge, pinned by checksum. Only a biber that fails to start is replaced,
+              # so this step does nothing once TinyTeX ships a fixed biber.
+              # TODO: delete this block when the fix is in mainline TeX Live (biber 2.24
+              # released and in TinyTeX; rstudio/tinytex#529 says a TinyTeX patch release
+              # follows); then no `biber --version` failure reaches here.
+              biber_sha=6c0511898d3fa811c8af63886ed340539778fc0a12bd5dad5dbf337773b29001
+              biber_url=https://sourceforge.net/projects/biblatex-biber/files/biblatex-biber/development/binaries/Windows/biber-MSWIN64.zip/download
+              biber_tmp=$(mktemp -d)
+              if curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --max-time 180 \
+              -o "$biber_tmp/biber.zip" "$biber_url" \
+                  && [ "$(sha256sum "$biber_tmp/biber.zip" | cut -d' ' -f1)" = "$biber_sha" ]; then
+                unzip -q -o "$biber_tmp/biber.zip" -d "$biber_tmp/x"
+                cp "$biber_tmp/x/biber.exe" "$bindir/biber.exe"
+                if biber --version >/dev/null 2>&1; then
+                  echo "::warning::replaced TeX Live's broken biber with the 2.24 beta (plk/biber#580)"
+                  continue
+                fi
+              else
+                echo "::warning::the pinned biber 2.24 beta did not download or its checksum changed; update biber_sha in this action or drop the step"
+              fi
+              # Not fatal on Windows: the test suite runs without biber, and the survey
               # below says which workaround, if any, makes it start.
               echo "::warning::biber --version failed on Windows (PAR cache); see the biber survey group"
               echo "::group::biber survey"
@@ -187,6 +209,16 @@ runs:
               (export PAR_GLOBAL_TEMP="$winTemp"; try biber --version; echo "  (with PAR_GLOBAL_TEMP=$winTemp)")
               (export PAR_GLOBAL_TMPDIR="$winTemp"; try biber --version; echo "  (with PAR_GLOBAL_TMPDIR=$winTemp)")
               echo "::endgroup::"
+              continue
+            fi
+            if [ "$tool" = biber ] && [ "$RUNNER_OS" = "macOS" ]; then
+              # TeX Live's macOS biber 2.24 (r81398) is built for macOS 27 and aborts on the
+              # macos-26 runner with `dyld: Symbol not found: _dup3`; the SourceForge build
+              # fails the same way (plk/biber#581). No fixed binary exists, so the biblatex
+              # tests ledger a `biber-broken-macos` skip (allowed in skip-ledger-allowlist.txt).
+              # TODO: delete this branch, the allowlist line, and the test's macOS arm when
+              # plk/biber#581 is fixed and TeX Live ships the fix.
+              echo "::warning::biber --version failed on macOS (plk/biber#581); biblatex tests will skip"
               continue
             fi
             echo "::error::$tool --version failed"; exit 1; }

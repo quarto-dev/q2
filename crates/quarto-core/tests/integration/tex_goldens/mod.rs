@@ -78,7 +78,8 @@ pub fn normalize_paths(text: &str) -> String {
     use regex::Regex;
     let unix =
         Regex::new(r"(?:/private)?/(?:var/folders/[^/]+/[^/]+/T|tmp)/\.tmp[A-Za-z0-9]+").unwrap();
-    let win = Regex::new(r"[A-Za-z]:\\[^\s]*\\Temp\\\.tmp[A-Za-z0-9]+").unwrap();
+    // `\\` or `/` separators, and the `//?/` prefix of a canonical path written into the `.tex`.
+    let win = Regex::new(r"(?://\?/)?[A-Za-z]:[\\/][^\s]*[\\/]Temp[\\/]\.tmp[A-Za-z0-9]+").unwrap();
     let text = unix.replace_all(text, "[TMPDIR]");
     win.replace_all(&text, "[TMPDIR]").replace("\r\n", "\n")
 }
@@ -441,6 +442,29 @@ fn copy_dir(from: &Path, to: &Path) {
             copy_dir(&entry.path(), &dest);
         } else {
             std::fs::copy(entry.path(), dest).unwrap();
+        }
+    }
+}
+
+#[cfg(test)]
+mod normalize_paths_tests {
+    use super::normalize_paths;
+
+    #[test]
+    fn a_windows_temp_dir_in_any_spelling_becomes_the_placeholder() {
+        // Backslashes (a native diagnostic) and forward slashes with the `//?/` verbatim prefix
+        // (a canonical path written into the `.tex`) name the same directory.
+        for dir in [
+            r"C:\Users\runneradmin\AppData\Local\Temp\.tmpU357WU",
+            "C:/Users/runneradmin/AppData/Local/Temp/.tmpU357WU",
+            "//?/C:/Users/runneradmin/AppData/Local/Temp/.tmpU357WU",
+        ] {
+            let text = format!("{{{dir}/out_files/dot.png}}");
+            assert_eq!(
+                normalize_paths(&text),
+                "{[TMPDIR]/out_files/dot.png}",
+                "{dir}"
+            );
         }
     }
 }

@@ -9,3 +9,4 @@ ghostscript CI installs no Ghostscript, so the tests that need `gs` cannot run
 ark CI installs no ark R kernel, so the ark figure test cannot run
 hide-latexmk a Windows TeX tree finds its files from the executable, so no PATH can hide only latexmk
 engine-without-tlmgr a Windows TeX tree finds its files from the executable, so copies of the engines without tlmgr cannot run
+biber-broken-macos TeX Live's macOS biber 2.24 is built for macOS 27 and does not start on the macos-26 runner (plk/biber#581)
