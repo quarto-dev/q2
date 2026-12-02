@@ -602,7 +602,7 @@ calls apart from the read-only `whoami`/`get_content`.
 | **P1** | Connect client + accounts (env/flags/saved file, no prompts) + bundle/manifest writer + **`--mode rendered`** for sites and documents. Q1 parity reached. | P0 |
 | **P2** | **`--mode source`**, markdown engine only: inventory, ignore rules, `quarto`/`environment.quarto.requires`, the version guard (§2b.3), refusing single documents without `_quarto.yml` (§2b.1), task-log streaming, `--write-manifest` | P1, bd-krrknrip (2.0.x release); websites also need bd-uwcb34dn |
 | **P3** | Source mode + jupyter (`requirements.txt`, `python` section) and an end-to-end check of kernel discovery on Connect (§2b.4) | P2 |
-| **P4** | Interactive login (`PublishHost::prompt_*`), `q2 publish accounts` | P1 |
+| **P4** | *(Moved out of this epic on 2026-12-02: follow-up strand bd-uww8gfzs, plan `2026-12-02-connect-interactive-login.md`, blocked on product decisions.)* Interactive login, `q2 publish accounts` | – |
 | **P5** | *(Optional, no longer needed for Connect)* `q2 inspect`, a Quarto 1-compatible subset for rsconnect and the IDEs | – |
 | **P6** | Source mode + knitr from `renv.lock` (`packages`, `platform`, `environment.r.requires`; §4.6). Can run in parallel with P3. | P2 |
 | **P7** | Docs: `docs/` publishing page for posit-connect (both modes) | P2 |
@@ -958,3 +958,13 @@ package it reads only:
     that calls `stop()`. The rest of the `.Rprofile` ran on Connect (the
     page shows `rprofile-ran`), and the activation line did not.
   - A server-side re-render passed (code 0).
+
+### 2026-12-02 — Scope for merging #1451
+
+P4 (interactive login) moved out to a standalone follow-up strand,
+**bd-uww8gfzs**, so #1451 can merge and ship. Its design notes and open
+questions are in `claude-notes/plans/2026-12-02-connect-interactive-login.md`.
+What #1451 ships: P0, P1, P2, P3 and P6. Credentials are
+non-interactive: flags, environment variables, or accounts already saved
+by Quarto 1. Still open under the epic: P7 (user docs) and the optional
+P5 (`q2 inspect`).
