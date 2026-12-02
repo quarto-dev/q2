@@ -55,6 +55,9 @@ pub fn check(path: &Path, content: &str) -> Result<Vec<Violation>> {
     if !in_scope(path, content) {
         return Ok(Vec::new());
     }
+    // A Windows checkout has CRLF. Without this, the message regex's `\\.` matches the `\r` of a
+    // string continuation, so a multi-line message is flagged on Windows and not elsewhere.
+    let content = &content.replace("\r\n", "\n");
     let re = regex::Regex::new(
         r#"(?i)eprintln!\(\s*"skip(?:[^"\\]|\\.)*"[^;]*;\s*(?:return\s*(?:;|Ok\(\(\)\)|None|false)|continue\s*;)"#,
     )?;
@@ -174,6 +177,17 @@ mod tests {
     fn does_not_flag_a_print_that_does_not_exit() {
         let src = "fn t() {\n    eprintln!(\"skipping the slow part\");\n    work();\n}\n";
         assert!(lint(KNITR, src).is_empty());
+    }
+
+    #[test]
+    fn crlf_line_endings_give_the_same_verdict_as_lf() {
+        // A Windows checkout has CRLF. The message regex's `\\.` must not treat the `\r` of a
+        // string continuation (`\` at the end of a line) as the escaped character, or a
+        // multi-line message is flagged only on Windows.
+        let lf =
+            "fn t() {\n    eprintln!(\"SKIP: no Rscript \\\n         here\");\n    return;\n}\n";
+        let crlf = lf.replace('\n', "\r\n");
+        assert_eq!(lint(KNITR, lf).len(), lint(KNITR, &crlf).len());
     }
 
     #[test]

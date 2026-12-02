@@ -226,7 +226,11 @@ mod tests {
     /// A TinyTeX `bin` directory with `tlmgr` and `tools`, as `find` requires.
     fn tinytex_bin(bin: &Path, tools: &[&str]) {
         fs::create_dir_all(bin).unwrap();
-        for t in ["tlmgr"].iter().chain(tools) {
+        // tinytex looks for `tlmgr.bat` on Windows; the tools are `.exe` files.
+        let tlmgr = bin.join(if cfg!(windows) { "tlmgr.bat" } else { "tlmgr" });
+        fs::write(&tlmgr, "").unwrap();
+        make_executable(&tlmgr);
+        for t in tools {
             let f = bin.join(exe(t));
             fs::write(&f, "").unwrap();
             make_executable(&f);
