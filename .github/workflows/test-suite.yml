@@ -442,8 +442,9 @@ jobs:
         run: cargo nextest run --tests --cargo-profile ci ${NO_FAIL_FAST} ${FILTER:+-E "$FILTER"}
         env:
           FILTER: ${{ inputs.filter }}
-          # A Windows run is for surveying: report every failure, not the first few.
-          NO_FAIL_FAST: ${{ runner.os == 'Windows' && '--no-fail-fast' || '' }}
+          # A Windows run and a manual dispatch are for surveying: report every failure,
+          # not the first few (run 46783727890 stopped with 15014 tests unrun).
+          NO_FAIL_FAST: ${{ (runner.os == 'Windows' || github.event_name == 'workflow_dispatch') && '--no-fail-fast' || '' }}
           RUSTFLAGS: "-D warnings"
           # Turns the silent Node-skip in node_available_when_quarto_ci (and the
           # node_available_for_tests() gates) into a hard failure if the

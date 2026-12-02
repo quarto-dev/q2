@@ -175,6 +175,13 @@ runs:
             echo "::error::$tool --version failed"; exit 1; }
         done
         command -v makeindex >/dev/null || { echo "::error::makeindex missing"; exit 1; }
+        # Versions, for the log: run 46783727890 failed six pdf-standard cases with KOMA's
+        # "\DocumentMetadata not supported" (an old-KOMA message) and the cause is not known.
+        echo "::group::TeX versions"
+        pdflatex --version | head -2
+        cls=$(kpsewhich scrartcl.cls || true); echo "scrartcl.cls: ${cls:-not found}"
+        [ -z "$cls" ] || grep -m1 -A1 'ProvidesClass' "$cls" || true
+        echo "::endgroup::"
         # ConTeXt (plan 6.2): the launcher must run, and a minimal document
         # must compile (this builds the format cache the first time).
         context --version >/dev/null || { echo "::error::context --version failed"; exit 1; }

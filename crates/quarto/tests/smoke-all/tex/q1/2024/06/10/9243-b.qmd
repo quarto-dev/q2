@@ -3,7 +3,6 @@ format: latex
 _quarto:
   tests:
     latex:
-      expect-fail: "plan 4.2: the filename attribute of a listing is not written into the codelisting caption"
       ensureFileRegexMatches:
         - ["Shaded", "foo.py", "bar.py"]
         - ["tcolorbox"]
