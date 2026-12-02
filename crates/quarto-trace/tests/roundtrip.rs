@@ -3,8 +3,8 @@
 use quarto_trace::read::{list_traces, read_trace};
 use quarto_trace::write::write_trace;
 use quarto_trace::{
-    BUILD_GIT_HASH, EngineCapture, RenderInfo, SCHEMA_VERSION, StageErrorInfo, StageStatus,
-    TraceDocument, TraceEntry,
+    EngineCapture, RenderInfo, SCHEMA_VERSION, StageErrorInfo, StageStatus, TraceDocument,
+    TraceEntry,
 };
 use serde_json::json;
 
@@ -401,19 +401,14 @@ fn test_legacy_single_engine_capture_folds_into_vec() {
 }
 
 #[test]
-fn test_build_git_hash_populated() {
-    // The env! captured at build time should never be empty.
-    assert!(!BUILD_GIT_HASH.is_empty());
-    // In a normal dev/CI build the hash looks like 7 hex chars, optionally
-    // with `-dirty`. In tarball builds it's `unknown`. All three are OK.
-    let is_unknown = BUILD_GIT_HASH == "unknown";
-    let core = BUILD_GIT_HASH.trim_end_matches("-dirty");
-    let looks_like_hash = core.len() >= 7 && core.chars().all(|c| c.is_ascii_hexdigit());
-    assert!(
-        is_unknown || looks_like_hash,
-        "BUILD_GIT_HASH = {:?}",
-        BUILD_GIT_HASH
-    );
+fn build_git_hash_is_what_the_binary_recorded() {
+    // One test for both states: the hash is process-wide.
+    assert_eq!(quarto_trace::build_git_hash(), None);
+    quarto_trace::set_build_git_hash("abc1234-dirty");
+    assert_eq!(quarto_trace::build_git_hash(), Some("abc1234-dirty"));
+    // The first value wins.
+    quarto_trace::set_build_git_hash("fffffff");
+    assert_eq!(quarto_trace::build_git_hash(), Some("abc1234-dirty"));
 }
 
 // ─── Phase 2 (bd-5qnj): schema_version 2 dedup ───────────────────────────────

@@ -7827,7 +7827,6 @@ name = "quarto-trace"
 version = "2.0.49"
 dependencies = [
  "flate2",
- "quarto-build-support",
  "serde",
  "serde_json",
  "sha2 0.11.0",
