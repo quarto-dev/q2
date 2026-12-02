@@ -6,8 +6,9 @@ status: draft
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
-**Repos changed:** q2 only for the verdicts it will feed to the ledger (they edit q2\'s profile, not the shared
-repo). Throwaway branch; durable pieces re-landed.
+**Repos changed:** q2, for the verdicts it feeds to the ledger (they edit q2\'s profile), and the shared repo on a throwaway
+branch, for the census probe inside the bundle\'s combine (decision 126). The probe is never landed. Durable pieces are re-landed
+on the real branches.
 **Starts when done:** [04a replay mode](04a-replay-mode.md), [05 bundle splitting](05-bundle-splitting.md),
 [03b registry and profile seam, q2 side](03b-seam-q2-side.md), [04b corpus](04b-corpus.md) (it writes `corpus-manifest.json`, decision 135), [10 final assembly](10-final-assembly.md) (decision 94)
 **Blocks:** [06b](06b-leave-one-out.md)
@@ -79,8 +80,8 @@ and before the leave-one-out loop. Neither gates the push.
 
 ## Definitions the ledger and the loop use (decision 76)
 
-- **`reach`** means "the entry ran in a trace on a q2-reachable fixture" (values `q2`, `synthetic`, `none`; the column is added to
-  the ledger by the evidence rule in plan 06b). It does not mean "removal changed output". If it did, an entry that runs and
+- **`reach`** means "the entry ran in a trace on a q2-reachable fixture" (values `q2`, `synthetic`, `none`; the column is defined in
+  plan 03b\'s ledger schema, null at bootstrap, and plan 06b\'s loop driver fills it). It does not mean "removal changed output". If it did, an entry that runs and
   changes nothing would satisfy it vacuously.
 - **Census columns** are "ran", "changed AST" and "changed output", separate. The `formats` column check in
   plan 06b ("valid per format only if the trace shows the entry self-gated") needs a column the census does not
@@ -144,8 +145,8 @@ handler is the `Para` handler in `quarto-pre/parsefiguredivs.lua:617` (via `disc
 of `normalize-combine-2`); it treats a paragraph holding only an image with alt text as an implicit figure captioned by the alt,
 and it is dormant on normal q2 input because `image_alt_encode.rs` respells the alt as `fig-alt` first, so a calibration fixture
 must bypass that respelling (edit the recorded input, as the `imx` fixture did). Anything extra the screen flags is a new review
-candidate. For each flagged entry produce two goldens, "with" and "without", and give plan 06b\'s ledger a `side` column (`rust`,
-`lua`, `undecided`, `rust-relies-on-lua`); for `side = rust` the expected output is the "without" golden. **Which side is right is
+candidate. For each flagged entry produce two goldens, "with" and "without", and record the verdict in the `side` column of the ledger (plan 03b defines it:
+`rust`, `lua`, `undecided`, `rust-relies-on-lua`); for `side = rust` the expected output is the "without" golden. **Which side is right is
 the user\'s decision per flagged entry**, in the separate sessions; the screen only produces the list.
 
 ## The screen has four signals

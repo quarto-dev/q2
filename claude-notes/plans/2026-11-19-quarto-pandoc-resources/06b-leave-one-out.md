@@ -15,7 +15,7 @@ re-landed.
 **Done when:** every non-`required` registry name has a ledger row from a real corpus (the bootstrap rows are superseded; the `required` names keep theirs, because leave-one-out skips them), the
 combined-removal run (stage 6) passes the full gate set under "Mechanics", the review queue\'s diffs are in
 `06-pruning/review/`, and the keep-reasons write-up exists. Evidence to record: the q2 commit SHA, the repo tip
-SHA, the final `corpus_id` and `baseline_share_tree_id`, and the path of the generated `ledger.md`.
+SHA, the final `corpus_id` and `baseline_share_tree_id` (plan 00\'s BASELINE-RECORDING-ID), and the path of the generated `ledger.md`.
 
 ## Decisions implemented
 

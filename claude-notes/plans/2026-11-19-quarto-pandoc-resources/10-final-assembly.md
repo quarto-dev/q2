@@ -72,7 +72,27 @@ same changes, squashed, with the subtree re-added at the tag. Plan 09 has alread
 
 ## Resuming after a pause
 
-Each outward push is a stopping point, and `main` in q2 may move while the user is away (decision 144). On resuming: if no `NEW` is recorded yet (a stop before step 2), nothing in this plan is stale and plan 09's resume note covers rows 0 to 5; otherwise `git fetch origin`, then compare `git rev-parse origin/main` with the `NEW` recorded in the test specification. If they are equal, nothing below is stale. If `main` moved, redo step 3 (drop the tip subtree merge, rebase, re-add), re-run the `comm -13` check with the new `NEW`, re-run the replay oracle and `cargo xtask verify` (with the WASM leg), and treat the previous rows' evidence as stale: the permission 6 push becomes a force-push when the branch is already on origin, so it is a new permission asked for again, and the permission 7 Windows run repeats at the new tip. Regenerated artifacts (`pandoc-request.golden.json`, the recordings, the TeX snapshots and the `.sha256` files) can conflict when `main` re-records them (it did once, in #1388): resolve each by regenerating it from the rebased tree, not by picking a side. Plan 09's rows before the push keep their evidence unless a repo commit landed after Gate 2 (decision 61); the org-policy and secret-scanning reads of plan 09 expire and re-run before any further public push.
+Each outward push is a stopping point, and `main` in q2 may move while the user is away (decision 144). Work through these steps in
+order and stop at the first one that applies.
+
+1. **Find where the work stopped.** Run `git status`, `git log --oneline -5`, `git branch --list 'history/*'` (the `DEV` snapshot
+   of step 2 is a `history/...` branch), `git log --merges --oneline -3 -- resources/pandoc-resources` (the tip subtree merge, if
+   step 2 finished), and, when permission 6 was used, `git ls-remote origin <branch>` against `git rev-parse HEAD`. Then read
+   the recorded `DEV`, `OLD`, `NEW` and tag values in this plan\'s test specification.
+2. **A stop before step 2 finished** (no `history/...` snapshot, or one with no tip subtree merge on the branch; `NEW` is the
+   merge-base of the assembled branch, so it does not exist yet): nothing here is stale. Resume at the first unchecked step-2 item, and plan 09\'s resume note covers its rows 0 to 5.
+3. **A stop after step 2**: `git fetch origin`, then compare `git rev-parse origin/main` with the recorded `NEW`. If they are equal,
+   nothing below is stale; go to the next unchecked item.
+4. **`main` moved**: redo step 3 (drop the tip subtree merge, rebase, re-add), record the new `NEW`, re-run the `comm -13` check, the
+   replay oracle and `cargo xtask verify` (with the WASM leg), and treat the previous rows\' evidence as stale. When the branch is
+   already on origin, the permission 6 push is a force-push: `git push --force-with-lease origin HEAD:feature/quarto-pandoc-resources`
+   (the same refspec as permission 6), and it needs the user\'s yes again. The permission 7 Windows run repeats at the new tip.
+5. **Conflicts in regenerated artifacts** (`pandoc-request.golden.json`, the recordings, the TeX snapshots and the `.sha256`
+   files) can occur when `main` re-records them (it did once, in #1388). Resolve each by regenerating it from the rebased tree, not
+   by picking a side.
+
+Plan 09\'s rows before the push keep their evidence unless a repo commit landed after Gate 2 (decision 61). The org-policy and
+secret-scanning reads of plan 09 expire and re-run before any further public push.
 
 ## Test specification (first)
 

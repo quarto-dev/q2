@@ -136,7 +136,7 @@ The ledger is `crates/quarto-core/filter-host/ledger.jsonl` (decision 53): appen
 | `evidence` | text | yes | loop | stays in the ledger; a `dropped` row must name a Rust test or transform path plus a fixture (decision 76) |
 | `run_id` | text | yes | loop | stays in the ledger |
 | `corpus_id` | text | no | loop (`"bootstrap"` for bootstrap rows) | the generator\'s "latest corpus" rule below |
-| `baseline_share_tree_id` | text | no | loop (plan 00\'s id for bootstrap rows) | stays in the ledger |
+| `baseline_share_tree_id` | text | no | loop (plan 00\'s BASELINE-RECORDING-ID, the `recordings/share/<id>` name, for bootstrap rows) | stays in the ledger |
 | `tier` | `1` or `2` (plan 06b\'s tiers) | yes | human | stays in the ledger |
 | `needs_rust` | boolean | yes | human | stays in the ledger |
 | `side` | `rust`, `lua`, `undecided`, `rust-relies-on-lua` | yes (null at bootstrap) | human | selects `inert` or `dropped` |
@@ -240,7 +240,13 @@ yet (the state at the first push), every name reads as `kept` and the table is e
 ## Checklist
 
 - [ ] **Gates at each landing (decision 91).** `cargo clippy -p quarto-core -p xtask --all-targets -- -D warnings`, `cargo nextest run -p quarto-core -p xtask`, `cargo xtask lint`, the Windows cross-check `cargo clippy -p quarto-core -p xtask --all-targets --target x86_64-pc-windows-msvc -- -D warnings` (the drift test compares generated Lua text), and the WASM gate. Record an end-to-end `cargo run --bin q2 -- render <fixture> --to docx` and `--to typst` with the invocation, a snippet and a note that the output was inspected (the profile loads in every non-HTML render). Report the count and one line on each regenerated golden and snapshot. After landing, run the pull-day rebuild chain of plan 02a (`cargo xtask pull-pandoc-resources`\' printed chain) or note that `q2 preview` and `q2 mcp` were not refreshed.
-- [ ] Write the q2-side tests above against the current q2 code so they fail first: the loader-failure tests that reach a q2 user (Q-20-3), the silent-fallback request check, the classification test and the `gen-excluded` tests.
+- [ ] Pull the subtree into q2 from the carry tip recorded in plan 03a (`cargo xtask pull-pandoc-resources pull --from <clone> --ref <carry tip>`, plan 02a's local policy; decision 128); run the q2 gates:
+  `cargo clippy -p quarto-core -p xtask --all-targets -- -D warnings`, `cargo nextest run -p quarto-core`, and the
+  WASM gate (`cd hub-client && npm run build:wasm && npm run test:wasm`; the `pretest` step downloads pandoc.wasm, so
+  it needs the network). Because the plan extends `hub-client/src/pandoc/*.wasm.test.ts`, also run `npm run build:all`
+  and add the changelog entry in the two-commit workflow. Record `git rev-parse HEAD` (q2) and the repo tip SHA here
+  (decision 61).
+- [ ] Write the q2-side tests above against the pulled tree and the current q2 code so they fail first, each for its own reason (the pull above supplies the dump hook the classification test reads; before it, that test would fail only on a missing file): the loader-failure tests that reach a q2 user (Q-20-3), the silent-fallback request check, the classification test and the `gen-excluded` tests.
 - [ ] Write the bootstrap ledger (decision 42): `crates/quarto-core/filter-host/ledger.jsonl` (decision 53) with one `kept` row
   per registry name, and write the ledger schema table above (it adds `gate`, `owner`, `revisit`, `formats`, `when` and
   `members_removed`, which the `excluded` schema needs and the ledger could not yet produce). A registry name is an entry or a
@@ -260,12 +266,6 @@ yet (the state at the first push), every name reads as `kept` and the table is e
 - [ ] The replay-based drop-member test (plan 05 proves the bundle builder with luaunit; decision 55): with a throwaway profile
   through the replay tool\'s `--share-dir`, omitting `resource_refs_image` on plan 04b\'s single-file-book recording leaves
   `file_metadata()` and `resource_refs_raw` running; a control that keeps both members shows the double anchoring.
-- [ ] Pull the subtree into q2 from the carry tip recorded in plan 03a (`cargo xtask pull-pandoc-resources pull --from <clone> --ref <carry tip>`, plan 02a's local policy; decision 128); run the q2 gates:
-  `cargo clippy -p quarto-core -p xtask --all-targets -- -D warnings`, `cargo nextest run -p quarto-core`, and the
-  WASM gate (`cd hub-client && npm run build:wasm && npm run test:wasm`; the `pretest` step downloads pandoc.wasm, so
-  it needs the network). Because the plan extends `hub-client/src/pandoc/*.wasm.test.ts`, also run `npm run build:all`
-  and add the changelog entry in the two-commit workflow. Record `git rev-parse HEAD` (q2) and the repo tip SHA here
-  (decision 61).
 - [ ] The shim\'s Rust tests against a loaded shim: after the shim moves to `filter-host`, run `cargo nextest run
   -p quarto-core -E 'binary(integration) & test(pandoc_shim::)'` with the profile loading the shim through the
   explicit-path helper (plan 02a runs these earlier, but on the carry\'s `import`, not the loader).

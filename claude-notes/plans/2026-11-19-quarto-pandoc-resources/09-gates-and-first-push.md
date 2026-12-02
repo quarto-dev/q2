@@ -40,10 +40,11 @@ All evidence is recorded in the directory `claude-notes/plans/2026-11-19-quarto-
 
 | File | What it holds | Written by |
 |---|---|---|
-| `gate2-runs.json` | the output of `gh run list --json databaseId,headSha,conclusion,workflowName` for the staging repo, with the repo SHA | the Gate 2 run (01b and 01c write `gate2-runs-<plan>-<sha>.json` instead, so no dump overwrites another) |
+| `gate2-runs.json` | the output of `gh run list -R <owner>/quarto-pandoc-resources --json databaseId,headSha,conclusion,workflowName`, for the staging repo, with the repo SHA | the Gate 2 run (01b and 01c write `gate2-runs-<plan>-<sha>.json` instead, so no dump overwrites another) |
 | `gate2-logs.txt` | the exported logs (`gh run view --log`) of those runs | the Gate 2 run |
 | `pre-push.md` | the pre-push irreversibles check below | the Gate 2 run |
 | `gitleaks-<staging-sha>.txt` | the gitleaks output over the staged history | 01a |
+| `permissions.md` | one `## Row <#>` section per permission row 1 to 5 (row 0 is `gate6.md`): the command, its output, the SHA the row required and the SHA observed | the plan that runs the row (01a for row 1, 01b and 01c for row 2, 09 for rows 3a to 5) |
 | `gate1.md`, `gate3.md`, `gate4.md`, `gate5.md`, `gate6.md` | one note per gate: the command, its output, and the SHA it ran on | the plan that produces the evidence, as named in each gate below |
 
 ## The gates
@@ -55,9 +56,9 @@ All of these hold, and the user gives permission.
    note, and the repo\'s CI is green **in the private staging repo** (Actions cannot run on an unpushed repo, so the repo is first
    created private, with the same name, on the user\'s personal GitHub account and receives the real history and all workflows;
    plan [01a](01a-repo-seed.md) creates it and [01b](01b-repo-machinery.md) rehearses in it). `scripts/check-history` passes there
-   too. Evidence (decision 71): `gh run list --json databaseId,headSha,conclusion,workflowName` and the exported logs (`gh run
-   view --log`), saved as `09-evidence/gate2-runs.json` and `09-evidence/gate2-logs.txt`, with the repo SHA. The log loop: `gh run
-   list --json databaseId --jq '.[].databaseId' | xargs -I{} gh run view {} --log >> 09-evidence/gate2-logs.txt`.
+   too. Evidence (decision 71): `gh run list -R <owner>/quarto-pandoc-resources --json databaseId,headSha,conclusion,workflowName` and the exported logs (`gh run
+   view -R <owner>/quarto-pandoc-resources --log`), saved as `09-evidence/gate2-runs.json` and `09-evidence/gate2-logs.txt`, with the repo SHA. The log loop: `gh run
+   list -R <owner>/quarto-pandoc-resources --json databaseId --jq '.[].databaseId' | xargs -I{} gh run view {} -R <owner>/quarto-pandoc-resources --log >> 09-evidence/gate2-logs.txt`.
 3. `CONTRACT.md`, its schema and its lock file exist and the contract tests pass in the repo\'s CI and in q2\'s local `cargo nextest run -p quarto-core`, because q2 has no CI run of its own before permission 6 (plans [03a](03a-seam-shared-repo.md), [03b](03b-seam-q2-side.md)).
 4. Plan [07a-1](07a1-q1-proof-of-concept.md)\'s local quarto-cli branch is green: byte-identical subtree adds at a seam-free repo
    commit, then the seams-only diff, luaunit, the bundle build with the 200-local check, and a smoke subset that
@@ -80,12 +81,12 @@ The repo tip being pushed publicly must equal the SHA of Gates 2 and 4, or both 
 
 Per the user\'s standing rule, approval for one outward action does not carry to the next. Each line below needs its own yes. Rows 0 to 2b are asked for, and given, in the plans that produce what they push or administer (row 0 in plan 02b, row 1 in 01a, row 2 in 01b, 07a-0 and 01c, row 2b in 01b), because those plans cannot finish without them; this plan records them and does not wait to ask (decision 103). Rows 3a to 5 are asked for here. Rows 1 to 5 gate the push; rows 6 and 7 are in plan [10](10-final-assembly.md).
 
-| # | Action | Command shape | The SHA it must equal | Evidence to record |
+| # | Action | Command shape | The SHA it must equal | Evidence to record (in `09-evidence/permissions.md` under `## Row <#>`, unless a file is named) |
 |---|---|---|---|---|
 | 0 | Open the staleness-alarm PR on q2 `main`, merge it (the user merges) and dispatch the workflow once; this is Gate 6 and is independent of the other rows | `git push origin <topic>:feature/pandoc-resources-staleness-alarm` (no strand exists for plan work, so the branch carries no id), `gh pr create`, `gh workflow run pandoc-resources-pull-check.yml` | the merged `main` SHA | `gh run list --workflow=pandoc-resources-pull-check.yml --branch main --json databaseId,headSha,conclusion --limit 5`, in `09-evidence/gate6.md`: a run whose `conclusion` is `success` and whose `headSha` equals `main` at the moment of the run (record `git rev-parse origin/main` before dispatching, and watch the run with `gh run watch <databaseId>`); no run, or a red one: stop and ask the user |
-| 1 | Create the private staging repo and make the first push (at plan 01a time, before Gate 2) | `gh repo create <user>/quarto-pandoc-resources --private`, then `git push staging main:main refs/tags/q1/base` (the tag lets staging CI run `scripts/check-history`) | the seeded tip | `git ls-remote staging refs/heads/main` equals `git rev-parse HEAD` |
+| 1 | Create the private staging repo and make the first push (at plan 01a time, before Gate 2) | `gh repo create <user>/quarto-pandoc-resources --private`, then `git push staging main:main refs/tags/q1/base` (the tag lets staging CI run `scripts/check-history`) | SEED-TIP for the tag and MAIN-TIP for `main` (equal at the first push; both recorded in plan 01a) | `git ls-remote staging refs/heads/main refs/tags/q1/base` prints MAIN-TIP and SEED-TIP |
 | 2 | Re-push to staging at Gate 2, and after any later repo commit (this also covers the pushes of 01b\'s workflows, 07a-0\'s blobs and scripts, and 01c to staging before Gate 2) | `git push staging <branch>` | the Gate 2 SHA | `09-evidence/gate2-runs.json` |
-| 2b | Administer the staging repo: push and delete a throwaway tag, apply the tag ruleset and settings, dispatch workflows | the payload from `RELEASING.md` (decision 80) applied to staging first, `git push staging <tag>`, `gh workflow run` | the Gate 2 SHA | the ruleset read back (see the ruleset check below), and the run ids in `gate2-runs.json` (collect them with `gh run list --limit 200 --json databaseId,headSha,conclusion`, since `gh run list` shows 20 runs by default) |
+| 2b | Administer the staging repo: push and delete a throwaway tag, apply the tag ruleset and settings, dispatch workflows | the payload from `RELEASING.md` (decision 80) applied to staging first, `git push staging <tag>`, `gh workflow run` | the Gate 2 SHA | the ruleset read back (see the ruleset check below), and the run ids in `gate2-runs.json` (collect them with `gh run list -R <owner>/quarto-pandoc-resources --limit 200 --json databaseId,headSha,conclusion`, since `gh run list` shows 20 runs by default) |
 | 3a | Push the `q1/base` tag to the public repo before `main`, so the first public CI run of `scripts/check-history` finds it | `git push origin q1/base` | SEED-TIP (plan 01a) | `git ls-remote origin refs/tags/q1/base` equals SEED-TIP |
 | 3 | Push `main` to the public repo (it already exists and is empty; the epic does not create it) (only `main`; the publish job creates the split branches). The staging CI must already be green at the same SHA | `git push origin <rehearsed local branch>:main` (the rehearsed branch\'s commit objects, decision 71, not a repeat of the filter-repo command) | the Gates 2 and 4 SHA | `git ls-remote origin main` |
 | 4 | Apply the repo settings and the tag ruleset (after the push of `main`, before any tag) | `gh api` calls from `RELEASING.md` | n/a | the ruleset read back (see the ruleset check below), with the admin bypass for the releaser, and `gh api repos/quarto-dev/quarto-pandoc-resources --jq '{allow_squash_merge,has_issues}'` printing `false` and `true` (the aggregate required check is part of the `RELEASING.md` payload; read it back with the command that payload gives) |
@@ -96,7 +97,7 @@ Notes on the table:
 - **What each row needs.** Check `gh auth status` and compare its scopes line with this list before each row. Rows 0, 2, 3a and 3 push commits (row 0 and row 2 push `.github/workflows` files), so an HTTPS token needs the `workflow` scope as well as `repo`. Rows 1 to 2b and 4 need admin on the repo they administer. The pre-push reads below need the `admin:org` scope and organization ownership.
 - **The ruleset check (rows 2b and 4).** `gh api repos/<owner>/quarto-pandoc-resources/rulesets` lists rulesets without their rules, so read each one by id: `gh api repos/<owner>/quarto-pandoc-resources/rulesets/<id> --jq '{target, enforcement, refs: .conditions.ref_name.include, rules: [.rules[].type], bypass: .bypass_actors}'`. Expect `target` `tag`, `enforcement` `active`, `refs` containing the three patterns of the `RELEASING.md` payload (`refs/tags/v*`, `refs/tags/split/**` and `refs/tags/q1/**`, each with the `refs/tags/` prefix that GitHub stores for a tag ruleset), `rules` containing `deletion` and `update`, and the releaser's bypass actor. The ruleset's `refs/tags/q1/**` clause means the `q1/base` tag pushed in row 3a is unprotected until row 4 applies the ruleset.
 
-- **Names the rows use.** `<owner>` is the login that `gh api user --jq .login` prints (`gordonwoodhull` for the current user) for
+- **Names the rows use.** Every `gh` command against the staging repo passes `-R <owner>/quarto-pandoc-resources` (the shared clone has two remotes, `origin` public and `staging`, so `gh` has no safe default there); commands run in the q2 checkout (rows 0, 6 and 7) need no `-R`. `<owner>` is the login that `gh api user --jq .login` prints (`gordonwoodhull` for the current user) for
   the staging repo and `quarto-dev` for the public repo; `<user>` is the first of those; `<branch>` is `main` (plan 01a pushes
   `main:main`, and the rehearsed branch of row 3 is the same branch); `staging` is the remote that plan 01a adds with `git remote
   add staging https://github.com/<user>/quarto-pandoc-resources.git`.
@@ -135,7 +136,7 @@ behavior and were not tested.
 Run just before permission 3a, the first public push (`q1/base`; permission 3 pushes `main` after it), each item a named command whose output is recorded in `09-evidence/pre-push.md`:
 
 - the default branch is `main` (after creating the public repo, `gh api repos/quarto-dev/quarto-pandoc-resources --jq .default_branch`);
-- the only tag before the first release is `q1/base` (`git for-each-ref refs/tags`), and it points at the seeded tip
+- the only tag before the first release is `q1/base` (`git for-each-ref refs/tags` in the shared clone: delete any other local tag first, such as a rehearsal tag, with `git tag -d`; and `git ls-remote --tags origin` on the empty public repo prints nothing), and it points at the seeded tip
   recorded in plan [01a](01a-repo-seed.md) (`git rev-parse q1/base` equals SEED-TIP, the seeded tip recorded in plan 01a; `main` may be later, at MAIN-TIP);
 - the filter-repo command in the README equals the one run, and `git filter-repo --version` prints `a40bce548d2c` (the build id of the PyPI 2.47.0, plan 01b);
 - `scripts/check-history` passes;

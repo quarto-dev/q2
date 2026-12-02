@@ -205,7 +205,7 @@ rehearses CI, not how references show up publicly. The push needs the user\'s pe
 **What the rehearsal adds (decision 71):**
 
 - **Keep the staging repo until the q2 PR merges** (decision 71).  Its run logs and run ids are the evidence for Gates 2 and 4, and a private personal repo is unreadable to anyone else, so deleting it destroys the only record.
-- **Record the evidence as a file** next to the plan: `gh run list --json databaseId,headSha,conclusion,workflowName` and the exported logs (`gh run view --log`), with the staging repo SHA (decision 61). The file lives in `claude-notes/plans/2026-11-19-quarto-pandoc-resources/09-evidence/` (plan 09 reads it at the gates).
+- **Record the evidence as a file** next to the plan: `gh run list -R <owner>/quarto-pandoc-resources --json databaseId,headSha,conclusion,workflowName` and the exported logs (`gh run view -R <owner>/quarto-pandoc-resources --log`), with the staging repo SHA (decision 61). The file lives in `claude-notes/plans/2026-11-19-quarto-pandoc-resources/09-evidence/` (plan 09 reads it at the gates).
 - **Rehearse a throwaway tag** in staging with the same tag ruleset and required-check names applied (a throwaway name such as `v0.0.0-rehearsal`; the staging repo\'s admin can delete it, which the public ruleset\'s `v*` deletion rule would forbid). Applying rulesets to a private repo may need a paid account plan (inferred); if staging cannot carry the ruleset, record that as a known difference below. The rehearsal checks that the publish job\'s `needs` on the CI workflow and its `merge-base --is-ancestor` check work for the first time against real refs on a repo with one `main` and a `workflow_call` CI.
 - **The public push sends the same commit objects** that Gates 2 and 4 ran on: push the rehearsed local branch to the second remote. "Repeat the same filter-repo command" reproduces only the seeded part, not the commits added after it .
 - **`RELEASING.md` states** that the public ruleset has an admin bypass for the releaser: the ruleset forbids deleting `v*` and `split/**` tags, so a failed first publish on the public repo cannot be retried by deleting and re-tagging without the bypass.
@@ -243,6 +243,12 @@ Checks the finished machinery must pass; write them as scripts or CI steps befor
   trailers on one patch, two patches swapped, a trailer id outside the Q1 range, an `Import-To` that differs from
   `PINS.toml`, a pin advance that also edits `README.md`, a bare `#N` in an import message, a squash-shaped commit,
   and a forged trailer on a repo-native commit.
+- [ ] **Typst-partial check (decision 52).** The check lists the partials that the repo\'s Typst templates reference (`definitions.typ`
+  and the other templates) and compares them with the partial list in Q1\'s `format-typst.ts` at the commit in `PINS.toml`
+  (read from the same Q1 checkout as plan 01c\'s identity job). It fails, naming the partial, when a referenced partial is not on
+  Q1\'s list. Mutation test: reference a dummy partial from a template, and the check fails; remove the reference, and it passes.
+  Until plan 08c adds `editorial-marks.typ`, the two lists are equal and the check passes vacuously; the mutation test is what
+  shows that it can fail.
 - [ ] **Pandoc-pin check.** The target set is the `pandoc.targets` list in `PINS.toml` (plan 01a). For each listed pandoc version,
   CI runs over an explicit partial list (including `document-metadata.latex`) and the reference copies: each partial that Q1
   copies unchanged from pandoc must equal `pandoc --print-default-data-file templates/<name>.latex`, `latex.template` must equal

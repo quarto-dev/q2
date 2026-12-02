@@ -138,9 +138,11 @@ Effects on q2:
 
 - [ ] Create `claude-notes/plans/2026-11-19-quarto-pandoc-resources/09-evidence/` with an empty `.gitkeep` (plans 01b, 01c and 07a0 write into it before plan 09 starts; decision 85).
 - [ ] Copy the prototypes that later plans cite into `claude-notes/plans/2026-11-19-quarto-pandoc-resources/prototypes/` (decision
-  85): the spike `qpr-git-spike/`, the CI scripts (`identity.sh`, `resplit-guard.sh`, the `import-from-q1` prototype,
-  `qpr-git-harness.sh`) and the eleven reachability-twin fixtures of plan 04b, each fixture as `<name>.qmd.txt`. The scratch
-  directories are under `/private/tmp/claude-502/-Users-gordon-src-q2/<session-id>/scratchpad/` (`qpr-git-spike`,
+  85): the scripts and notes of the spike `qpr-git-spike/` and the CI scripts (`identity.sh`, `resplit-guard.sh`, the
+  `import-from-q1` prototype, `qpr-git-harness.sh`). Copy files, never the scratch trees: the four directories below hold 1 to 5 GB
+  each (up to 15,000 `.qmd` files), so list their top-level files with `find <dir> -maxdepth 2 -type f \( -name '*.sh' -o -name
+  '*.py' -o -name '*.md' -o -name '*.toml' \)` and copy those. The eleven reachability-twin fixtures of plan 04b are not in any of
+  them; plan 04b writes them from its own text. The scratch directories are under `/private/tmp/claude-502/-Users-gordon-src-q2/<session-id>/scratchpad/` (`qpr-git-spike`,
   `qpr4c/identity.sh`, `qpr3-plumbing`, `qpr4d`; session ids 65edb682, c74fc342 and 983f901d; a reboot may clear them, so copy
   them first); if one is gone, say so here and rebuild from the plan text. Name the path in the header of every plan that cites
   one.
@@ -175,9 +177,9 @@ Effects on q2:
   result against `resources/pandoc-filters`, skipping the four reference copies, listing the four q2-only files as
   additions and expecting nothing else beyond patch rows 1 to 12 and 14. Plan 01a\'s q2-carry tip check reuses it.
 - [ ] Fetch quarto-cli (`git -C /Users/gordon/src/q2/external-sources/quarto-cli fetch origin`, the main repo\'s link, because a worktree\'s `external-sources/` may lack it; check that clone\'s branch and `git status` first, since other sessions share it; the local checkout is shallow and behind)
-  and choose and record the head commit. Done when a path-limited count on a blobless clone
+  and freeze the base at `cda410214` (the epic\'s Q1 head; choose a later commit only when the count in this item is not 0 for it, and record the choice). Done when a path-limited count on a blobless clone
   (`git clone --filter=blob:none --no-checkout https://github.com/quarto-dev/quarto-cli q1`, then
-  `git -C q1 rev-list --count <chosen>..origin/main -- src/resources/filters src/resources/pandoc/datadir
+  `git -C q1 rev-list --count <base>..origin/main -- src/resources/filters src/resources/pandoc/datadir
   src/resources/formats/typst/pandoc/quarto src/resources/formats/pdf/pandoc src/resources/formats/beamer/pandoc
   tests/unit-lua`) is 0 and the fetch date and full sha are in this plan.
 - [ ] Refresh `resources/pandoc-filters/{filters,pandoc/datadir,typst-template,latex-template,beamer-template}`
@@ -206,6 +208,21 @@ Effects on q2:
   tests, and is gated by the verify script; the second turns them green, and all of them pass before the second is
   committed.
 - [ ] Record the q2 commit SHAs of the two commits, the pin and OLD-BASE in this plan, and note them in the epic (decision 61).
+
+## Recorded values
+
+Fill this table as the checklist items finish. The names in capitals are the ones the epic\'s "Cross-plan artifacts" table and
+plans 03b, 04b, 06b, 09 and 10 read.
+
+| Name | Value | Command that produced it | q2 SHA it ran on |
+|---|---|---|---|
+| FETCH-DATE | | `date -u +%F` after the fetch | |
+| PIN-SHA | | the 40-character Q1 commit frozen above | |
+| BASELINE-COMMIT | | the baseline commit | |
+| REGENERATED-COMMIT | | the regenerated-artifacts commit | |
+| OLD-BASE | | `git merge-base HEAD origin/main`, after the rebase onto the TeX epic | |
+| BASELINE-SHARE-VERSION | | `jq -r .share_tree_version crates/quarto-core/schemas/pandoc-request.golden.json` | |
+| BASELINE-RECORDING-ID | | the new `recordings/share/<id>` directory name | |
 
 ## Open design questions
 

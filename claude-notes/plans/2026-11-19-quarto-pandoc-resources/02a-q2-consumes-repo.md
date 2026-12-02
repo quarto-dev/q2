@@ -188,8 +188,9 @@ unqualified tag or `refs/tags/...` (both fetch correctly). Its modes:
   epic the recordings stay at the baseline, decision 16). A unit test asserts that the printed text names each command.
 - **re-add at the tip**: one mode for both the end of development and each rebase. It strips every subtree commit since the
   merge-base (the squash commits carry `git-subtree-dir`, the merges are dropped), rebases or replays the rest, and re-adds the
-  subtree at the recorded split, or at `--from <path-or-url> --ref <sha-or-tag>` when given (the same two policies as pull,
-  selected by the form of `--ref`), rewriting the integrity manifest (a manifest commit in the range is dropped with the subtree
+  subtree at the recorded split (the tree of the squash commit it just stripped) when it gets neither option, or at `--from
+  <path-or-url> --ref <sha-or-tag>` (the same two policies as pull, selected by the form of `--ref`; `--ref` without `--from` is
+  an error), rewriting the integrity manifest (a manifest commit in the range is dropped with the subtree
   commits, not replayed with a stale hash). It refuses, as `/git-revise` does, a merge in the range that is not a subtree merge (a
   `--no-ff` sub-task merge or a merge of `main`), because `--no-merges` would drop its conflict resolution silently. There is no
   separate strip mode: stripping is re-add\'s first phase. Dropping only the tip merge is enough when it is the sole subtree merge
@@ -315,7 +316,7 @@ The strategy (epic, "Landing"; the steps are carried out by plan [10](10-final-a
   that is not reviewed this way makes the replay oracle compare a tree with its own output); the pull PR description lists the
   repo commit range (`git log --oneline <old>..<new>`). A **Downgrade** section: never `git revert` a subtree merge, because it
   leaves the `git-subtree-split` trailers pointing at the reverted squash; run `cargo xtask pull-pandoc-resources pull --from <the
-  repo's URL> --ref <older v* tag>` (`pull` and `re-add` have no default `--from`; decision 122), then the printed rebuild chain
+  repo's URL> --ref <older v* tag>` (`pull` has no default `--from`; decision 122), then the printed rebuild chain
   and the golden and recordings regeneration. A bad release is withdrawn by publishing a higher tag whose notes say do not pull
   the bad one. A **Trust** paragraph: repo Lua is as trusted as the q2 binary (the vendored filters already use `pandoc.pipe`,
   `os.execute` and write-mode `io.open`); the checks before a pulled tree runs are the tag rule, the `manifest.json` comparison

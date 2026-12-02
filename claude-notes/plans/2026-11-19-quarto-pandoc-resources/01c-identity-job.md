@@ -31,9 +31,10 @@ job compares the resolved list with no profile against the list Q1\'s own `main.
 blob per format. Plan 07a0 captures those blobs and commits them (with `scripts/capture-q1-params` and `scripts/q1-differential`)
 to the repo\'s `main` (decision 67). This plan wires the job and the guard that keeps the blobs honest (decision 70).
 
-Why this is its own plan: the identity job runs once 07a-0 supplies the blobs, and 07a-0 cannot start until the rest of plan 01 is
-done, so a single plan could not finish. Plan 01a and plan 01b close first, plan 07a0 runs in between, and this plan closes the
-loop.
+Why this is its own plan: the identity job needs the blobs that 07a-0 captures, and 07a-0 starts after plan 01a (it needs the repo
+seed, not the CI). Plan 01b and plan 07a0 therefore run in either order after 01a, and this plan starts when both are done. The two
+plans interleave by item, not by plan (decision 117): 07a0\'s revert rehearsal waits for 01b\'s `make-manifest` and
+`verify-q1-subtrees` items, and 01b\'s runbook item waits for that rehearsal\'s result.
 
 ## Test specification (first)
 

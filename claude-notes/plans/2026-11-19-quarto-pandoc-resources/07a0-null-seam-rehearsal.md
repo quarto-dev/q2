@@ -186,7 +186,7 @@ byte-identical to `git archive cda410214`, and `diff -r` was empty for each.
   captured `env.txt`, scrub the path-valued keys (`quarto-cli-path`, `quarto-environment.paths.TinyTexBinDir` and any other
   absolute path) because the file lands in a public repo, and commit the four base64 files to the repo\'s `main` as
   `scripts/ci/q1-params-<format>.b64`. Done when, for each format, (a) the identity dump of Q1\'s own `main.lua` with the blob
-  lists the same 94 entries as the head list, (b) `grep -F` for `$HOME`, `/Users/`, `/private/` and `/tmp/` finds nothing in the
+  lists the same 94 entries as the head list, (b) `grep -F` for `$HOME`, `/Users/`, `/private/` and `/tmp/` (the macOS paths; on Linux add `/home/` and the CI workspace path) finds nothing in the
   decoded JSON, and (c) the scrubbed blob produces the same dump as the unscrubbed one. A decoded, non-empty dump is not enough:
   it is satisfied by a blob that lacks the conditional keys. Name the document that produces each format\'s keys (the typst and
   latex keys need a document that sets them).

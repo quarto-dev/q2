@@ -162,7 +162,7 @@ JATS and asciidoc.
 `tools/copy-typst-partials.ts` without breaking either. In the scratch Q1, add `"editorial-marks.typ"` to the partial list at the
 partial list in `format-typst.ts` (lines 138-144 at the pin, 139-145 at `07cd4e352`) (the 07b change) and check that Q1\'s Typst
 output is unchanged (it is only when the guard is glued to the last directive of `definitions.typ`, plan 08c row 14); apply the
-allow-listed carry patch with `scripts/q1-differential --q1-patch format-typst-partials` (decision 129); the negative control is
+declared carry patch (the one-line `format-typst.ts` addition of decision 52, not an allow-list entry) with `scripts/q1-differential --q1-patch format-typst-partials` (decision 129); the negative control is
 the same run without the flag, which must fail with exit 97. The null-seam rehearsal (07a-0) adds no files, so only this step can
 show the failure.
 

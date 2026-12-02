@@ -147,8 +147,8 @@ through the member functions in member order; key order across keys is `pairs` o
 
 ## Schemas the loader and its tests share
 
-Plan 05 lands the registry and the dump hook first (decision 55), so it owns both schemas; plans 03a, 03b, 06a and 06b and plan
-01c\'s Q1-side dumper refer here.
+Plan 05 lands the registry and the dump hook first (decision 55), so it owns both schemas; plans 03a, 03b, 06a and 06b, plan 01c\'s
+identity job and plan 07a0\'s Q1-side dumper (`scripts/q1-dump-default-list`) refer here.
 
 **Spec.** `{ name, display_name?, make | (members, combine), plural?, flags?, traverser?, print_ast? }`; a member is
 `{ name, make }`.
@@ -157,7 +157,7 @@ Plan 05 lands the registry and the dump hook first (decision 55), so it owns bot
   list of sub-filters, which the loader hands over as `filters`. Decision 54\'s validator recognizes a plural entry
   by `plural = true` and rejects the literal `filter` and `filters` keys on every default spec and member.
 - A composite has `members` (each with its own `make`) and `combine`, a function from the list of member filters to
-  one filter: `combineFilters` for the seven bundles, `normalize_when_active(normalize_filter(steps))` for
+  one filter: `combineFilters` for the nine bundles in the table above, `normalize_when_active(normalize_filter(steps))` for
   `normalize` (so the later "rebuild with `combineFilters`" wording does not apply to `normalize`).
 - `display_name` is the name in the emitted list when it differs from the registry key (the second "manuscript
   filtering"); `flags`, `traverser` and `print_ast` pass through as Q1 has them.
@@ -183,7 +183,7 @@ Plan 05 lands the registry and the dump hook first (decision 55), so it owns bot
 `list` has one element per top-level element of the resolved list, markers included, so it compares element for
 element with Q1\'s list (a bundle is one element carrying `members`, not flattened). Plan 05 writes `format`,
 `has_profile`, `registry` and `list`; plan 03a adds `modes`, `required`, `excluded` and the `origin = "profile"`
-rows. Plan 01c\'s Q1-side dumper emits the same `list` array. Classification and the ledger count only
+rows. Plan 07a0\'s `scripts/q1-dump-default-list` emits the same `list` array from Q1\'s own `main.lua`. Classification and the ledger count only
 `origin = "default"` names; a profile-made name (the shim) is checked only by "present in the resolved list". Plan 06a\'s
 trace wrapper reads `display_name` and `plural` from `list` to map runtime names (`name-j`).
 
@@ -193,7 +193,9 @@ trace wrapper reads `display_name` and `plural` from `list` to map runtime names
   recordings that plan 04a replays (the 24 sets; this plan does not need plan 04b\'s corpus; the identity mode of plan 04a\'s
   replay oracle) and the same list element for element (name, order, `traverser`, `flags`, plural-versus-single shape, against
   Q1\'s default list generated from Q1\'s own `main.lua` at the pin, decision 46; table identity is not assertable, see
-  "Decisions", the no-profile bullet). This is the plan\'s central test.
+  "Decisions", the no-profile bullet). This is the plan\'s central test. The list comparison runs here as a local script step: dump
+  Q1\'s list with plan 07a0\'s `scripts/q1-dump-default-list`, dump the repo\'s list with the `QUARTO_HOST_DUMP` hook, and compare the
+  two `list` arrays. Plan 01c later wires the same comparison into CI as the identity job.
 - [ ] **Member order and traversal.** A test with two members that handle the same node type shows the same
   interleaving before and after: it builds the bundle twice (Q1\'s `combineFilters{...}` literal and the rebuilt
   bundle) and asserts the order of a call log. Without the old build to compare against, no "before" exists.

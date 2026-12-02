@@ -415,12 +415,12 @@ The q2-side tests (identity, classification, shadowing, WASM gate, silent fallba
   200-local limit (the `luac -p` bundle check) and the seam\'s locals are recorded before and after.
 ## Checklist
 
-- [ ] Run the spike items first (epic): they settled shim-through-the-helper output identity, mode timing and `main.lua` loading
-  an adjacent file under wasm (details in the epic\'s spike results) and the seam\'s locals with Q1\'s real `buildFilter` (25
-  spare without the seam, 33 with it in the real `prepare-dist` chunk); still open: the shim\'s Rust tests against the loaded shim
-  and the lazy shortcode filter.
+- [ ] Read the epic\'s "Spike results" before the first test: they settle shim-through-the-helper output identity, mode timing,
+  `main.lua` loading an adjacent file under wasm, and the seam\'s locals with Q1\'s real `buildFilter` (25 spare without the
+  seam, 33 with it in the real `prepare-dist` chunk). Nothing there needs rerunning. The shim\'s Rust tests against the loaded
+  shim and the lazy shortcode filter are not covered by a spike; this plan writes them.
 - [ ] Write the repo-side tests above against the current `main.lua` so they fail first (the controls excepted), including
-  the spec-shape rejection (decision 54). The repo-CI identity test is landed by plan 05 (it failed first there on "dump file absent") and is extended here with the profile case; the fail-first form for this plan is "the dump lacks `modes`, `required` and `excluded`". (The loader-failure tests that reach a q2 user and the silent-fallback request check are in
+  the spec-shape rejection (decision 54). Plan 01c owns the repo-CI identity job (decision 67); plan 05 lands only the luaunit test of the dump hook (it fails first on "dump file absent"). This plan extends the dump with the profile case, and its fail-first form is "the dump lacks `modes`, `required` and `excluded`". (The loader-failure tests that reach a q2 user and the silent-fallback request check are in
   plan 03b.)
 - [ ] On plan 05\'s registry skeleton (decision 55), implement profile discovery, the `register` facade and the
   sealing (decision 56), `assembly`, modes and services, with Q1\'s list as the default,

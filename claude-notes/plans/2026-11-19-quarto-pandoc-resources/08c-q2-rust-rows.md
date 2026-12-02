@@ -128,7 +128,7 @@ Per row, the seam (plan 03a\'s contract) and the test that fails before the move
 - [ ] **Row 14 starts with the byte check (decision 90).** Before regenerating anything, render a fixture with pandoc 3.13 and the glued `$endif$$if(editorial-marks)$` form and compare q2\'s Typst bytes with the recorded request. If they differ, put a newline inside the `$if$` body (pre-approved; Q1 stays identical because the body is emitted only when the variable is set) and say so here. The recorded-request test also asserts that the request meta carries `editorial-marks=true` and fails when the hook is removed (negative control).
 - [ ] **Row 12 target check.** Before promising "when the target is epub", check that the target or format is available at the call in `single_file_render.rs:454` (a book-render path). If it is not, decision 73\'s promise that callers keep their signature needs a format argument at that call site, and that is the user\'s decision: stop and ask.
 - [ ] After landing, run the pull-day rebuild chain of plan 02a or note that `q2 preview` and `q2 mcp` were not refreshed (decision 91).
-- [ ] Row 12 (decision 73): revert `filters/quarto-pre/book-numbering.lua` to the pinned tag (the README\'s phrase "additive, not a
+- [ ] Row 12 (decision 73): revert `filters/quarto-pre/book-numbering.lua` to the pinned commit (the README\'s phrase "additive, not a
   replacement" in `resources/pandoc-filters/README.md`, book-numbering entry, is corrected at the next refresh; plan 08a\'s
   catalog says "revert"). Add `fn stamp_epub_appendix(&mut Pandoc)` in `crates/quarto-core/src/project/book/` and call it from
   `single_file_render.rs:454` when the target is epub; `merge_book_chapters` (`merge.rs:345`) and its callers (`links.rs:389`,

@@ -326,8 +326,8 @@ not re-litigate them.
     checkout (the seeded history plus the seam and CI commits) found no leaks (gitleaks 8.30.1, 2,369 commits, merge diffs not
     scanned). The token-pattern scan in `check-history` stays.
 52. **A Typst partial the repo adds is a declared Q1 change, enforced in CI.** `CONTRACT.md` says a new partial referenced from a
-    Typst template goes on plan 07\'s allow-list with the one-line `format-typst.ts` addition and does not land before Q1 carries
-    it (generalizing decision 20 beyond `editorial-marks.typ`); a repo CI check compares the referenced partials with Q1\'s staged
+    Typst template goes on the declared-Q1-changes list with the one-line `format-typst.ts` addition (this is not the differential
+    allow-list of decision 130) and does not land before Q1 carries it (generalizing decision 20 beyond `editorial-marks.typ`); a repo CI check compares the referenced partials with Q1\'s staged
     list at the pin. That list is the only place where Q1 enumerates files the repo adds. Plans 03, 01.
 53. **The pruning ledger lives at `crates/quarto-core/filter-host/ledger.jsonl`**, next to the profile whose `excluded` table it
     generates, outside the embedded `filter-host/filters/` directory (so not in the share tree or its hash). It is
@@ -603,8 +603,9 @@ environment, failure message texts, `.gitattributes` lines, CI token split) are 
     changes on one side until the final PR carries the other side\'s edits; a `main`-side edit conflicts with it. Plans 02a and 02b.
 121. **Folded into 105.** Plan 01a\'s `CONTRACT.md` stub settles the README link.
 
-122. **`pull`, `re-add` and `pull-check` have three source policies, selected by the form of `--ref`.** There is no default
-    `--from`, and `re-add` takes `--from` and `--ref`. A `v*` tag always means the release policy: the xtask reads the release\'s
+122. **`pull`, `re-add` and `pull-check` have three source policies, selected by the form of `--ref`.** `pull` and `pull-check`
+    have no default `--from`. `re-add` takes optional `--from` and `--ref`: with neither, it re-adds the recorded split from the
+    stripped squash commit\'s own tree (the development rebases of plan 02a), and `--ref` without `--from` is an error. A `v*` tag always means the release policy: the xtask reads the release\'s
     `manifest.json` with `gh release download` from the repo `--from` names (or from the registry\'s upstream repo when `--from`
     is a local clone), compares `root_tree` with the tag\'s tree (decision 96) and requires v0.1.0 or later. A SHA always means
     the local policy: it needs a local `--from`, accepts any commit of that clone and skips the manifest check (the development
@@ -895,6 +896,13 @@ q2 checkout and "repo" is `quarto-pandoc-resources`; paths without a prefix are 
 | Golden request | Q: `crates/quarto-core/schemas/pandoc-request.golden.json` | the recorded pandoc request; `share_tree_version` moves with any byte change in the three hashed trees | 03b, then 08a, 08b and 08c, each last in its own commit (decision 83) | q2's golden tests, 00 (baseline value) |
 | Filter-host guide | Q: `dev-docs/filter-host.md` | the maintainer's document: ledger schema, `gen-excluded`, the classification and drift tests, how to add a row; it cites no decision or plan | 03b | maintainers; Gate 5 in 09 (citation grep) |
 | Gate 5 evidence | `09-evidence/gate5.md` beside plan 09 | a note: the command, its output and the SHA it ran on | 08c appends its end state; 09 completes it | 09, 10 |
+| Permission evidence | `09-evidence/permissions.md` beside plan 09 | one `## Row <#>` section per permission row 1 to 5: command, output, required SHA, observed SHA | 01a (row 1), 01b and 01c (row 2), 09 (rows 3a to 5) | 09, 10 |
+
+**Recorded values.** A plan records a SHA, run id, digest or count it produced in its own `## Recorded values` section: a table
+with the columns Name, Value, Command that produced it, and SHA it ran on. Later plans read the value by its name in capitals.
+The names in use are OLD-BASE, BASELINE-SHARE-VERSION and BASELINE-RECORDING-ID (plan 00, whose section is pre-built), SEED-TIP
+and MAIN-TIP (plan 01a), and plan 02b\'s alarm run id with the `main` SHA it ran on. Plan 00\'s section also records PIN-SHA,
+FETCH-DATE and the two commits it creates.
 
 ## Phases and child plans
 
@@ -957,6 +965,16 @@ Research notes (evidence behind the plans):
 - [Verification history](2026-11-19-quarto-pandoc-resources/research-verification-history.md)
 
 ## Gates before the repo\'s first push
+
+**Rechecking a Q1 fact.** A Q1 line number, behavior or count in any plan holds at the frozen base `cda410214`. Recheck it with
+`git -C /Users/gordon/src/q2/external-sources/quarto-cli show cda410214:<path>` (or `grep -n` on that output). A count taken from a
+scratch corpus rather than from Q1 (a file count in a scratch tree, for example) cannot be rechecked from a clone, so it is a
+spot-check and gates nothing.
+
+**Shell conventions.** Every command in the plans assumes a POSIX shell (bash or zsh) on macOS or Linux, with `git`, `gh`, `jq`
+and `xargs` on the path. Several use bash features, such as process substitution (`comm -13 <(…) <(…)`) in plan 10. On Windows,
+run them in WSL or Git Bash; the Windows suite of permission 7 tests q2 itself and runs the plans\' commands nowhere. CI jobs of
+the shared repo run on Linux.
 
 The six gates, their evidence, the order of the user\'s permissions and the Windows dispatch (decision 68) are plan
 [09](2026-11-19-quarto-pandoc-resources/09-gates-and-first-push.md). In short: Gate 1 (plan 00\'s baseline and the
