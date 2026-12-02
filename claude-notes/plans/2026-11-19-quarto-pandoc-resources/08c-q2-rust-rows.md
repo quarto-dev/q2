@@ -71,7 +71,7 @@ drops the patch and nothing is left to do here (catalog row 13 in plan 08a).
    the guard adds a blank line at the end of `definitions.typ` and another further down in every Q1 `.typ` output
    (verified in round 4: all 10 Typst renders of the differential changed); glued, Q1\'s Typst output is
    byte-identical (verified, 10 of 10). q2 sets the variable on every Typst render
-   through a metadata hook (the mechanism `pandoc_target/tex.rs` already uses for `pdfstandard`, and
+   through a metadata hook (the mechanism `pandoc_target/tex_pdf_standard.rs`, called from `tex.rs::prepare_ast`, already uses for `pdfstandard`, and
    `hooks.rs` for `css`; verified present, not yet written). The name is `editorial-marks`, not
    `quarto-editorial-marks`: templates here do not prefix variables, and the name is unlikely to
    collide. Always-on keeps q2\'s output unchanged; setting it only when the transform emitted a mark

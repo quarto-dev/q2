@@ -21,14 +21,14 @@ handoff, instead of in pandoc afterward. pampa hosts a Lua engine (`crates/pampa
 
 ## What pampa provides today
 
-Built from `create_filter_environment_with` (`crates/pampa/src/lua/filter.rs:170-277`) and
-`register_pandoc_namespace` (`constructors.rs:966-1015`), then confirmed by running a probe filter
+Built from `create_filter_environment_with` (`crates/pampa/src/lua/filter.rs:170-278`) and
+`register_pandoc_namespace` (`constructors.rs:966-1025`), then confirmed by running a probe filter
 through `q2 render --to docx` with the installed q2 0.39.0 (built 2026-11-04; the registration code
 matches the dump, but the binary may not be exactly this branch). Evidence: verified.
 
-- **Globals:** `FORMAT`, `PANDOC_VERSION` (fixed at 3.0.0, `filter.rs:249`), `PANDOC_API_VERSION`,
+- **Globals:** `FORMAT`, `PANDOC_VERSION` (fixed at 3.0.0, `filter.rs:251`), `PANDOC_API_VERSION`,
   `PANDOC_SCRIPT_FILE`, `PANDOC_READER_OPTIONS` and `PANDOC_WRITER_OPTIONS` (defaults only),
-  `PANDOC_STATE`, `meta`, `text`, `warn`, `fatal`, a scoped `require`, and the full stdlib on native
+  `PANDOC_STATE`, `meta`, `text`, `warn`, `fatal`, a scoped `require`, and every safe stdlib plus `debug` on native (`native_lua_state`, GH #1012)
   (a restricted stdlib plus synthetic `io` and `os` on WASM).
 - **`pandoc.*`:** all inline and block constructors, `Pandoc`, `Meta*`, `Cell`, `Row`, `Table*`,
   `Figure`, `Caption`, `Citation`, `ListAttributes`, `Blocks`, `Inlines`, `Nodes`, `List`,
@@ -39,7 +39,7 @@ matches the dump, but the binary may not be exactly this branch). Evidence: veri
 - **`quarto.*`:** `warn`, `error`, `config` (str, md, path, glob, expr, null), `version`,
   `base64.encode`, `json`, `log` (output, debug, info, warning, error, trace, setloglevel,
   loglevel), `utils` (as_blocks, as_inlines, resolve_path, type), `doc` (is_format, isFormat,
-  add_html_dependency, add_resource, include_text, has_bootstrap, input_file, output_file, and
+  add_html_dependency (scripts, stylesheets, `resources`, per-file `name`), add_resource, include_text, has_bootstrap, input_file, output_file, and
   camelCase aliases), `paths.typst`, `project.profile`, `metadata.get`, `attribution.*`, `markdown`,
   `component`, `include`, `lmd`.
 
@@ -56,12 +56,12 @@ matches the dump, but the binary may not be exactly this branch). Evidence: veri
   `06.4-tinytexbindir-and-discovery.md:61,69`).
 - **Pandoc modules:** `require` fails for `lpeg`, `re`, `pandoc.template`, `pandoc.layout`,
   `pandoc.structure`, `pandoc.zip`, `pandoc.format`, `pandoc.log`, `pandoc.scaffolding`,
-  `pandoc.cli`, `pandoc.lpeg`; and `pandoc.utils.make_sections`, `references`, `run_lua_filter`,
-  `citeproc` are nil. Live Q1 users: lpeg in `customnodes/shortcodes.lua`,
+  `pandoc.cli`, `pandoc.lpeg`; and `pandoc.utils.make_sections`, `run_lua_filter` and
+  `citeproc` are nil (`pandoc.utils.references` exists since #1407: `lua/references.rs`). Live Q1 users: lpeg in `customnodes/shortcodes.lua`,
   `common/wrapped-filter.lua`, `quarto-pre/shortcodes-handlers.lua`, `datadir/readqmd.lua`,
   `lpegshortcode.lua`, `lpegfenceddiv.lua`; `pandoc.template` in `common/pandoc.lua`;
   `make_sections` and `pandoc.structure` in `quarto-post/dashboard.lua`; `pandoc.utils.references`
-  in `quarto-pre/bibliography-formats.lua`; `pandoc.format` in `readqmd.lua`.
+  in `quarto-pre/bibliography-formats.lua` (met since #1407); `pandoc.format` in `readqmd.lua`.
 
 **The "about 50 lines of shim" claim is unsupported.** `param()` is 7 lines
 (`pandoc/datadir/init.lua:599-605`). The format predicates are `datadir/_format.lua`, 360 lines of
@@ -93,7 +93,7 @@ at 995); pampa never runs `init.lua`.
   `list-tables` (265, now known to be inert for qmd input; see the
   [Tier 2 note](research-tier2-front-end-features.md)), `engine_escape` (225), the front-end half of
   `table-captions` (242).
-- The TeX epic touches `UserFiltersStage` (`user_filters.rs`, about 146 lines: citeproc defaults per
+- The TeX epic touches `UserFiltersStage` (`user_filters.rs`, 1,636 lines in all; the TeX additions are citeproc defaults per
   target, a `Q-28-9` warning for margin citations with citeproc on TeX, citation-key checks
   restricted to Typst) and adds no pampa Lua API.
 

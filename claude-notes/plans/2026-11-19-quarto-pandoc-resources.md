@@ -69,17 +69,20 @@ pre and init groups mix front-end and back-end entries.
   ([license note](2026-11-19-quarto-pandoc-resources/research-license-and-notices.md)).
 - **Planning baseline:** this epic lands after the TeX-output epic (`feature/tex-output`, worktree
   `.worktrees/workspace-2`), and this branch is rebased onto it (2026-11-20). `feature/tex-output`
-  (HEAD `72dbc18bd`) is 24 commits ahead of this branch\'s merge-base (`a356ece1a`). Of the TeX
-  epic\'s plans, 05.6, 07.4, 07.5 and 08.4 to 08.7 are done; 08.8, 08.9, 10.1 and 10.4 are open (they
-  touch only lint and docs). None of the 24 commits touches `resources/pandoc-filters`,
-  `crates/quarto-core/src/pandoc_filters`, the lints, `vendored.toml` or `.gitattributes`
-  (`git diff --stat`); the overlap is `pandoc_request/formats.rs` (+152) and
-  `pandoc_request_exports.rs`. Plan 00 starts only after the TeX epic is on `main` and this branch is
+  (tip `1369cebe7`, rebased onto `main` at `d8995f7ee`) is 16 commits ahead of `origin/main`, and `main`
+  has one commit it lacks (#1450). This branch was rebased onto that tip on 2026-12-01 (rebase review). The
+  TeX epic\'s own done and open list lives in `claude-notes/plans/2026-11-30-tinytex-plans-run-order.md`;
+  read it there. The TeX epic does touch `resources/pandoc-filters` (it adds the `latex-template` and
+  `beamer-template` trees and their `.sha256` manifests), `crates/quarto-core/src/pandoc_filters` (two new
+  `include_dir!` roots and `tex_params.rs`), the lints (`tinytex-pin-agreement`, `unledgered-skip`) and
+  `vendored.toml` (the `pandoc-filters` entry and a `tex-fixup-source` entry); the plans below already account
+  for those. The overlap with the files this epic changes is `pandoc_request/formats.rs` (recheck its
+  size when it matters) and `pandoc_request_exports.rs`. Plan 00 starts only after the TeX epic is on `main` and this branch is
   rebased onto it once.
-- **Trace foundation (merged to `main`, not in this branch):** PR
+- **Trace foundation (merged to `main`, and in this branch since the 2026-12-01 rebase):** PR
   [#1271](https://github.com/quarto-dev/q2/pull/1271) records the exact pandoc invocation (AST,
   decoded filter params, argv, job id) in the pipeline trace. It merged as `0ac753bd8` on 2026-11-19;
-  this branch has neither it nor its ancestor (verified), and gets it with the rebase onto `main`.
+  `0ac753bd8` is an ancestor of this branch (verified 2026-12-01).
 - **Spike (throwaway):** branch `spike/filter-registry` (local only, worktree
   `.worktrees/spike-filter-registry`), commit `58f53899e`, proves that a registry plus an assembly
   list reproduces Q1\'s list: list identity only (92 names, same table identities), not output
@@ -91,7 +94,7 @@ pre and init groups mix front-end and back-end entries.
 
 | Thing | Where |
 |---|---|
-| Integration branch for this epic | `feature/quarto-pandoc-resources`, worktree `.worktrees/workspace-1`, rebased onto `feature/tex-output`; it is the **development branch**; it is rebased onto `main` once before plan 00 (which brings in #1271) and never after plan 02 adds the subtree; the assembled final branch is the one that follows `main` (Landing 3) |
+| Integration branch for this epic | `feature/quarto-pandoc-resources`, worktree `.worktrees/workspace-1`, rebased onto `feature/tex-output` (tip `1369cebe7`, 2026-12-01); it is the **development branch**; it is rebased onto `main` once before plan 00 (#1271 is already in the tree) and never after plan 02 adds the subtree; the assembled final branch is the one that follows `main` (Landing 3) |
 | Trace PR branch | merged (#1271) |
 | Spike branch | `spike/filter-registry`, worktree `.worktrees/spike-filter-registry`, never pushed |
 | New repo clone | `~/src/quarto-pandoc-resources` (empty) |
@@ -241,7 +244,7 @@ Rulings of 2026-11-24 (after the four-agent review; the user ruled on each):
     `formats` list added to the schema; the classification test resolves per format (plans 03, 06).
 30. **Tier 2 and interference rulings so far.** `engine_escape`: side `rust`, q2\'s profile drops the
     member. Citation and license metadata: dropped on the pandoc leg once `normalize` is split into named
-    steps (plan 05); authors normalized twice stays undecided. Para image handler: kept, side `lua`, with
+    steps (plan 05); authors normalized twice is kept, as in Quarto 1 (decision 100). Para image handler: kept, side `lua`, with
     the `image_alt_encode.rs` workaround. `finalize-bookCleanup`: kept, side `rust-relies-on-lua`. The
     `.hidden` footnote is parked with the `strip-notes-from-hidden` ruling. All other Tier 2 candidates
     are open.
@@ -583,6 +586,18 @@ environment, failure message texts, `.gitattributes` lines, CI token split) are 
 98. **A build script replaces the touch** (amends decision 91). `crates/quarto-core/build.rs` calls `watch_dir` on every
     `include_dir!` root. Plans 02a, 03b.
 99. **Plan 10 records a docs decision.** Each user-visible change gets a usage-level docs line or `no docs change, because ...`. Plan 10.
+
+Rulings of 2026-12-01 (rebase review of `main` and `feature/tex-output`; the user ruled):
+
+100. **Authors are normalized twice, as in Quarto 1: the Rust pass stays and the Lua author step stays.** `main` now
+    rewrites object-form `author` entries to plain names before pandoc runs and keeps the raw entries in `authors`
+    (`pandoc_filters/author_names.rs`, GH #1316; the same split as Quarto 1\'s `pandoc.ts`). `authors.lua`
+    (`modules/authors.lua`, `processAuthorMeta`) reads `authors` and writes its normalized structure back to
+    `authors`, so the plain `author` survives for pandoc\'s writers. The Lua step also builds affiliations (ids,
+    merge with the `affiliations` and `institute` keys, undefined-reference failure), numbering, `by-author`,
+    `by-affiliation`, `funding`, title-block labels and the `biblio-config` default, none of which the Rust pass
+    does. So the pandoc leg keeps the Lua author step; plan 05 does not split it out and plan 06b does not
+    test dropping it. The decision settles the "authors-twice" question in decision 30 and in plans 05 and 06a.
 
 ## Decisions deliberately not made
 

@@ -2,14 +2,14 @@
 title: '04a - Replay mode, trace payload and first captures'
 date: 2026-12-01
 description: 'Builds the identity proof the epic needs: replaying recorded native pandoc runs against the live share tree and staged templates (the share-tree and template swap, parameter override and stderr comparison), the request-manifest trace commit, and the Linux recapture of the baseline recordings.'
-status: draft  # The trace foundation (PR 1271) merged to main 2026-11-19 but is not in this branch's tree; the replay mode is not started; the census and the interference screen moved to plan 06a on 2026-11-30. Mechanics settled 2026-11-20. Split out of the old plan 04 on 2026-12-01 (decision 77); the corpus is plan 04b.
+status: draft  # The trace foundation (PR 1271) merged to main 2026-11-19 and is in this branch's tree since the 2026-12-01 rebase; the replay mode is not started; the census and the interference screen moved to plan 06a on 2026-11-30. Mechanics settled 2026-11-20. Split out of the old plan 04 on 2026-12-01 (decision 77); the corpus is plan 04b.
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
 **Repos changed:** q2 (the recording crate\'s replay options, the identity driver, the trace commit, the Linux recapture)
 **Starts when done:** [00](00-absorb-q1-head.md)
 **Blocks:** [04b](04b-corpus.md), [05](05-bundle-splitting.md), [06a](06a-census.md), [08a](08a-upstream-fixes.md), [09](09-gates-and-first-push.md)
-**Done when:** PR #1271 is an ancestor of the branch; the recording crate\'s replay takes `--share-dir`, `--template-dir`, `--param` and `--stderr-out`; the identity driver (`pandoc_replay_identity`) passes over the plan 00 baseline recordings (24 of 24, byte-equal or normalized-equal, stderr included); the request-manifest trace commit is in; and the Linux recapture shows zero diff against the committed recordings (decision 68). Record `git rev-parse HEAD` (q2) and the baseline share-tree id in this plan (decision 61).
+**Done when:** PR #1271 is an ancestor of the branch (true since 2026-12-01); the recording crate\'s replay takes `--share-dir`, `--template-dir`, `--param` and `--stderr-out`; the identity driver (`pandoc_replay_identity`) passes over the plan 00 baseline recordings (24 of 24, byte-equal or normalized-equal, stderr included); the request-manifest trace commit is in; and the Linux recapture shows zero diff against the committed recordings (decision 68). Record `git rev-parse HEAD` (q2) and the baseline share-tree id in this plan (decision 61).
 
 ## Overview
 
@@ -41,15 +41,14 @@ no byte, so the same replay holds after it, and plan 04b re-runs the identity dr
 
 ## What already exists
 
-**The trace (done, merged to `main`, not in this branch).** PR #1271 (`0ac753bd8`) makes
+**The trace (done, merged to `main`, in this branch since the 2026-12-01 rebase).** PR #1271 (`0ac753bd8`) makes
 `PandocWriteStage` emit a `PandocInvocation` aux entry when the observer opts in
 (`wants_pandoc_invocation`, default false; the JSON trace observer returns true). Payload
 (`pandoc_write.rs`, `pandoc_invocation_payload`): `{ast, params, to_format, argv, job_id}`. The trace
 writer dedups `ast` through a `$ref` against the identical AST of the last traced stage, so a replayer
-must resolve the reference. A trace is written only for renders with `trace: true`. This branch has
-neither it nor its ancestor (verified: no `PandocInvocation` or `wants_pandoc_invocation` under
-`crates`), and gets it with the one rebase onto `main` before plan 00 (epic, "Branch and worktree state"); the
-checklist confirms the ancestry before the request-manifest commit.
+must resolve the reference. A trace is written only for renders with `trace: true`. `0ac753bd8` is an ancestor of this branch
+(verified 2026-12-01, `git merge-base --is-ancestor`); the checklist re-confirms the ancestry before the
+request-manifest commit.
 
 **The recordings (a ready-made corpus).** `crates/quarto-core/tests/fixtures/pandoc-recordings/`
 holds frozen records of real native pandoc runs: for each fixture and format, `argv.json`,
@@ -241,8 +240,8 @@ callouts fixture. The ledger keeps verdicts and the recording-set id, not traces
 ## Checklist
 
 - [x] PR #1271 merged (CI green, including the WASM leg). Merged as `0ac753bd8` on 2026-11-19.
-- [ ] Confirm that PR #1271 (`0ac753bd8`) is an ancestor of the branch (`git merge-base --is-ancestor`); it arrives
-  with the rebase before plan 00.
+- [x] Confirm that PR #1271 (`0ac753bd8`) is an ancestor of the branch (`git merge-base --is-ancestor`); verified
+  2026-12-01 after the rebase onto `feature/tex-output`.
 - [ ] Add the share-tree and template-directory swap options, `--param` and `--stderr-out` to the recording
   replay, with the path rewriting the recordings already use.
 - [ ] Build the identity driver: a `quarto-core` integration-test module, `pandoc_replay_identity`, Unix-only and

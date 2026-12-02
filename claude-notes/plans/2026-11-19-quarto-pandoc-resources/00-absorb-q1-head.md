@@ -138,11 +138,14 @@ Effects on q2:
 
 - [ ] Create `claude-notes/plans/2026-11-19-quarto-pandoc-resources/09-evidence/` with an empty `.gitkeep` (plans 01b, 01c and 07a0 write into it before plan 09 starts; decision 85).
 - [ ] Copy the prototypes that later plans cite into `claude-notes/plans/2026-11-19-quarto-pandoc-resources/prototypes/` (decision 85): the spike `qpr-git-spike/`, the round 3 and 4 CI scripts (`identity.sh`, `resplit-guard.sh`, the `import-from-q1` prototype, `qpr-git-harness.sh`) and the eleven reachability-twin fixtures of plan 04b, each fixture as `<name>.qmd.txt`. The scratch directories are in the session scratchpads (a reboot may clear them); if one is gone, say so here and rebuild from the plan text. Name the path in the header of every plan that cites one.
+- [ ] **Recordings already differ from the planning-time baseline** (rebase review, 2026-12-01): main\'s author-names change (#1388) re-recorded the four `citations-*` recordings (16 files: `env.json`, `fs/__q2_tmp__/pandoc-input.json`, `manifest.json` and the docx and epub captures). The count stays 24; expect those files in the recapture diff as already changed, not as a Q1 effect.
 - [ ] **Prerequisites** (day-one review, 2026-12-01). The plan starts only when
-  `git merge-base --is-ancestor feature/tex-output origin/main` succeeds (today it does not: `main` is 72 commits
-  ahead of this branch and `0ac753bd8` is not an ancestor of `HEAD`). Then rebase once onto the new `main` with
-  `git rebase --onto origin/main 72dbc18bd` (the TeX tip the epic recorded; a plain `git rebase main` would replay
-  the 24 TeX commits when the TeX epic lands as a squash). Check `git merge-base --is-ancestor 0ac753bd8 HEAD`,
+  `git merge-base --is-ancestor feature/tex-output origin/main` succeeds (today it does not: `feature/tex-output`,
+  tip `1369cebe7`, is 16 commits ahead of `origin/main`, and `main` has one commit it lacks, #1450). `0ac753bd8` is
+  already an ancestor of `HEAD` (verified 2026-12-01). Then rebase once onto the new `main` with
+  `git rebase --onto origin/main 1369cebe7` (or the then-current TeX tip; a plain `git rebase main` would replay
+  the 16 TeX commits when the TeX epic lands as a squash; the earlier tip `72dbc18bd` is no longer an ancestor, so
+  never use it). Re-check `git merge-base --is-ancestor 0ac753bd8 HEAD`,
   and record `git rev-parse origin/main` in this plan as OLD-BASE, which decision 61\'s diff check needs. Inputs on
   this machine: pandoc 3.13, typst 0.14.2, `luac` and `git-filter-repo`; nothing else is needed until plan 01a.
 - [ ] Add an `--out-dir <dir>` option to `cargo xtask capture-pandoc-recordings` (it takes no arguments today and

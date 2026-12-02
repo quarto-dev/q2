@@ -269,11 +269,10 @@ trace wrapper reads `display_name` and `plural` from `list` to map runtime names
   steps (verified in round 2: a scratch refactor into six named steps replayed byte-identical on 101
   recordings, and dropping just the citation and license steps changed one output, the docx `custom.xml`
   `license` property). An internal split of the author step (skip check, normalization, `labels`,
-  `biblio-config`) is needed only if the author-normalization sub-step is dropped while `labels` and
-  `biblio-config` stay, which is the undecided authors-twice question (ruling 30), so it is built with that
-  ruling, not now. Each sub-step must repeat the markdown-output skip check (`authors.lua:1037-1050`). The
+  `biblio-config`) would be needed only if the author-normalization sub-step were dropped while `labels` and
+  `biblio-config` stay; decision 100 keeps the whole author step, so the split is not built. Each sub-step must repeat the markdown-output skip check (`authors.lua:1037-1050`). The
   split is Q1-safe if the default step order and data flow are kept; the proof is luaunit plus the
-  identity replay. Whether authors are normalized twice stays undecided (plan 03b ledger schema, plan 06b).
+  identity replay. Authors are normalized twice, as in Quarto 1 (decision 100).
 - The other `SPLIT` rows (`astpipeline-process-tables`, `pre-table-captions`, `pre-code-annotations`,
   `quarto_pre_figures`, `line_numbers`) are not split for now: the review found no q2 reason, and each
   follows the user\'s Tier 2 ruling.

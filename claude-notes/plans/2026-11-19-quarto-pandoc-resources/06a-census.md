@@ -43,8 +43,8 @@ The full list is in [plan 06b](06b-leave-one-out.md). These apply to the census 
 - Tell any forked agent not to spawn sub-agents.
 - Budget: the census takes about one minute and needs no agent (plan 06b, "Cost").
 
-Dependency: the census needs plan 04a\'s trace commit (the Rust payload of PR 1271 is not in this branch\'s tree
-at the time of writing), so this plan cannot start before that commit lands.
+Dependency: the census needs plan 04a\'s trace commit (the Rust payload of PR 1271 is in this branch\'s tree
+since the 2026-12-01 rebase), so this plan cannot start before that commit lands.
 
 ## Census and interference screen (moved here from plan 04, decision 43, ruled 2026-11-30)
 
