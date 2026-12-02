@@ -61,29 +61,6 @@ use serde::{Deserialize, Serialize};
 pub mod read;
 pub mod write;
 
-static BUILD_GIT_HASH: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
-
-/// Record the git hash of the running binary's build, for
-/// [`build_git_hash`]. The binary calls this once at startup with a value
-/// it captured at its own build time; the first call wins.
-///
-/// The hash is deliberately not a compile-time constant of this crate.
-/// A build script that reads git state reruns on every commit, and this
-/// crate sits under `quarto-core`: baking the hash in here recompiled
-/// `quarto-core` and everything above it after each commit (bd-brei3r4s).
-/// Captured by the binary crate instead, a commit rebuilds only that.
-pub fn set_build_git_hash(hash: &'static str) {
-    let _ = BUILD_GIT_HASH.set(hash);
-}
-
-/// Git short hash of the running binary's build, with a `-dirty` suffix
-/// if its working tree had uncommitted changes, or `"unknown"` when it
-/// was built without git. `None` when the binary did not record one (see
-/// [`set_build_git_hash`]).
-pub fn build_git_hash() -> Option<&'static str> {
-    BUILD_GIT_HASH.get().copied()
-}
-
 /// Current trace schema version.
 ///
 /// - `1`: original wire format (inline ASTs, no `asts` map).
@@ -283,8 +260,11 @@ pub struct RenderInfo {
     /// `new Date(ms).toISOString()`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_at_unix_ms: Option<f64>,
-    /// Git short hash of the `quarto` build that produced this trace, with
-    /// `-dirty` suffix if the working tree was dirty at build time.
+    /// Git short hash of the `quarto` build that produced this trace.
+    ///
+    /// No longer written: capturing it took a build script that reran on
+    /// every commit (bd-brei3r4s). The field stays so traces from older
+    /// builds still read back whole.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub git_hash: Option<String>,
     /// Total pipeline wall-clock duration in milliseconds.

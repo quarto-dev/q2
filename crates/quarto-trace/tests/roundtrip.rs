@@ -400,17 +400,6 @@ fn test_legacy_single_engine_capture_folds_into_vec() {
     assert_eq!(doc.engine_captures[0].engine_name, "knitr");
 }
 
-#[test]
-fn build_git_hash_is_what_the_binary_recorded() {
-    // One test for both states: the hash is process-wide.
-    assert_eq!(quarto_trace::build_git_hash(), None);
-    quarto_trace::set_build_git_hash("abc1234-dirty");
-    assert_eq!(quarto_trace::build_git_hash(), Some("abc1234-dirty"));
-    // The first value wins.
-    quarto_trace::set_build_git_hash("fffffff");
-    assert_eq!(quarto_trace::build_git_hash(), Some("abc1234-dirty"));
-}
-
 // ─── Phase 2 (bd-5qnj): schema_version 2 dedup ───────────────────────────────
 
 /// Build a fixture document where the same AST appears in many entries —

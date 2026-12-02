@@ -59,7 +59,7 @@ impl JsonTraceObserver {
     /// Create a new JSON trace observer.
     ///
     /// `render` carries what the call site already knows (input path,
-    /// format target, git hash); the observer fills in the rest
+    /// format target); the observer fills in the rest
     /// (`started_at_unix_ms`, `total_duration_ms`, `output_path`) as the
     /// pipeline runs.
     pub fn new(output_path: PathBuf, render: RenderInfo) -> Self {
@@ -898,7 +898,6 @@ mod tests {
             RenderInfo {
                 input_path: Some("test.qmd".into()),
                 format_target: Some("html".into()),
-                git_hash: quarto_trace::build_git_hash().map(str::to_string),
                 ..Default::default()
             },
         );

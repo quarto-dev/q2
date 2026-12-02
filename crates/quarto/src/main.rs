@@ -1834,8 +1834,6 @@ mod cli_parse_tests {
 }
 
 fn main() {
-    // For the `git_hash` of a `--trace` render; see `build.rs`.
-    quarto_trace::set_build_git_hash(env!("QUARTO_GIT_HASH"));
     if let Err(err) = run() {
         // A structured parse error reaching here prints its diagnostic
         // decorated per the resolved stderr style (bd-be8ve52f): its
@@ -2242,21 +2240,5 @@ fn run() -> Result<()> {
                 no_browser,
             }),
         },
-    }
-}
-
-#[cfg(test)]
-mod build_git_hash_tests {
-    #[test]
-    fn build_git_hash_is_a_hash_or_unknown() {
-        // A dev or CI build has 7+ hex chars, optionally `-dirty`; a
-        // tarball build has `unknown`. Never empty.
-        let hash = env!("QUARTO_GIT_HASH");
-        let core = hash.trim_end_matches("-dirty");
-        let looks_like_hash = core.len() >= 7 && core.chars().all(|c| c.is_ascii_hexdigit());
-        assert!(
-            hash == "unknown" || looks_like_hash,
-            "QUARTO_GIT_HASH = {hash:?}"
-        );
     }
 }

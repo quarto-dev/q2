@@ -27,8 +27,6 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 fn main() {
-    emit_git_hash();
-
     let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     let workspace_root = manifest_dir.join("..").join("..");
     let real_dist = workspace_root.join("agents-docs-dist");
@@ -153,82 +151,4 @@ fn write_archive(entries: &[(String, Vec<u8>)]) -> PathBuf {
     // does not recompile this crate.
     quarto_build_support::write_if_changed(&archive, &zst).expect("write docs embed archive");
     archive
-}
-
-/// Expose `QUARTO_GIT_HASH` to the crate: `<short-hash>`, with `-dirty`
-/// appended if the working tree has uncommitted changes, or `unknown`
-/// when `git` is unavailable or there is no repository (tarball builds).
-/// `main` hands it to `quarto_trace::set_build_git_hash`.
-///
-/// It is captured here, in the binary crate, and not in `quarto-trace`
-/// where it is consumed: this script reruns on every commit, and a rerun
-/// recompiles its crate and everything depending on it. Nothing depends
-/// on this crate (bd-brei3r4s).
-fn emit_git_hash() {
-    let hash = git_short_hash().unwrap_or_else(|| "unknown".to_string());
-    let dirty = git_is_dirty().unwrap_or(false);
-    let value = if hash != "unknown" && dirty {
-        format!("{hash}-dirty")
-    } else {
-        hash
-    };
-    println!("cargo:rustc-env=QUARTO_GIT_HASH={value}");
-
-    // Re-run when HEAD or the index changes so the hash stays fresh. Ask
-    // git where they live: in a linked worktree `.git` is a file, so a
-    // hard-coded `../../.git/HEAD` never exists, and cargo treats a missing
-    // watched path as always stale (bd-7xlph6ki). Without git there is
-    // nothing to watch and the hash is `unknown`.
-    for name in ["HEAD", "index"] {
-        if let Some(path) = git_path(name) {
-            quarto_build_support::watch_file(&path);
-        }
-    }
-}
-
-/// The path of `name` inside the git directory (`git rev-parse
-/// --git-path`), resolved against the crate root, where cargo runs build
-/// scripts.
-fn git_path(name: &str) -> Option<PathBuf> {
-    let output = std::process::Command::new("git")
-        .args(["rev-parse", "--git-path", name])
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let s = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if s.is_empty() {
-        return None;
-    }
-    let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").ok()?);
-    Some(manifest_dir.join(s))
-}
-
-fn git_short_hash() -> Option<String> {
-    let output = std::process::Command::new("git")
-        .args(["rev-parse", "--short=7", "HEAD"])
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let s = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if s.is_empty() { None } else { Some(s) }
-}
-
-fn git_is_dirty() -> Option<bool> {
-    // `--no-optional-locks`: a plain `git status` opportunistically rewrites
-    // `.git/index` when cached stat info is stale (after a checkout, merge,
-    // or CI's mtime restore). That index is a watched input of this very
-    // script, so the write made the *next* build rerun it and recompile
-    // this crate (bd-7xlph6ki).
-    let output = std::process::Command::new("git")
-        .args(["--no-optional-locks", "status", "--porcelain"])
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    Some(!output.stdout.is_empty())
 }

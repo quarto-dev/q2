@@ -3796,7 +3796,6 @@ mod tests {
             RenderInfo {
                 input_path: Some("/project/test.qmd".into()),
                 format_target: Some("html".into()),
-                git_hash: quarto_trace::build_git_hash().map(str::to_string),
                 ..Default::default()
             },
         ));
@@ -4382,7 +4381,6 @@ mod tests {
             RenderInfo {
                 input_path: Some("/project/test.qmd".into()),
                 format_target: Some("html".into()),
-                git_hash: quarto_trace::build_git_hash().map(str::to_string),
                 ..Default::default()
             },
         ));
@@ -4466,7 +4464,6 @@ mod tests {
             RenderInfo {
                 input_path: Some("/project/test.qmd".into()),
                 format_target: Some("html".into()),
-                git_hash: quarto_trace::build_git_hash().map(str::to_string),
                 ..Default::default()
             },
         ));
