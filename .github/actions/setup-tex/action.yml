@@ -131,6 +131,10 @@ runs:
           export PATH="$shim:$PATH"
         fi
         tlmgr option repository "$TINYTEX_REPOSITORY"
+        # The pinned bundle's tlmgr can be older than the repository's, and then every
+        # `tlmgr install` refuses with "tlmgr itself needs to be updated" (the first CI
+        # run failed this way on every leg). Update tlmgr itself before installing.
+        tlmgr update --self
         # `tlmgr install` exits 0 on a corrupt download (nothing installed) and can fail
         # on a network blip, so its status does not say whether the tree is complete.
         # verify-packages.sh checks every name, retries the missing ones once, and fails
