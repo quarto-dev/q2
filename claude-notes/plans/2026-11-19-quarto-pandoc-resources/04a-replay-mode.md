@@ -197,8 +197,9 @@ PR #1271\'s payload is `{ast, params, to_format, argv, job_id}` (read with `git 
 needs the request files other than the AST (Typst partials, reference docs, epub `pandoc-formats/`, extension filters),
 `resource_refs`, the env beyond decoded params (`SOURCE_DATE_EPOCH`, locale), `doc_dir` and `project_root` (to rewrite argv
 paths), `share_tree_version` and the pandoc version. `QUARTO_TRACE_FILTERS` suffices for the census (the AST after every
-non-skipped entry) but not for leave-one-out, which needs a self-contained replay. (Leave-one-out over 93 entries and 68
-recordings took about 15 minutes, using the spike branch\'s assembly seam; a replay costs 0.2 to 0.4 s.)
+non-skipped entry) but not for leave-one-out, which needs a self-contained replay. (A spike run of leave-one-out over 93 entries
+and 68 recordings took about 15 minutes, using the spike branch\'s assembly seam; a replay costs 0.2 to 0.4 s. Plan 06b\'s "Cost"
+bullet estimates the loop over the committed recordings.)
 
 **Decided:** leave-one-out and identity use recordings extended with corpus fixtures
 (`scripts/pandoc-capture.sh` and `capture-pandoc-recordings` already capture argv, env, input JSON, the
