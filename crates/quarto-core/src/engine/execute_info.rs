@@ -650,7 +650,8 @@ fn python_matplotlib_setup(fig: &FigOptions) -> String {
 /// What Quarto 1's Python setup (`jupyter/lang/python/setup.py`) does for PDF output, for a
 /// kernel under a TeX target (plan 9.7): the Matplotlib figure format follows
 /// `QUARTO_FIG_FORMAT` (which the environment update above has just set), and for the
-/// LaTeX class with a `pdf` figure format, pandas prints a DataFrame as a LaTeX table.
+/// LaTeX class with a `pdf` figure format, pandas prints a DataFrame as a LaTeX table (the
+/// option is `display.latex.repr` before pandas 2.2 and `styler.render.repr` after; set both).
 /// ConTeXt cannot typeset a LaTeX `tabular`, so it never gets the table representation.
 /// Each step is guarded: a kernel without Matplotlib or pandas is not an error.
 fn python_tex_setup(class: TexOutputClass) -> String {
@@ -671,13 +672,17 @@ fn python_tex_setup(class: TexOutputClass) -> String {
             "try:\n\
              \x20   import pandas as __quarto_pd\n\
              \x20   if __quarto_fig_format == \"pdf\":\n\
-             \x20       __quarto_pd.set_option(\"display.latex.repr\", True)\n\
+             \x20       for __quarto_opt, __quarto_val in ((\"display.latex.repr\", True), (\"styler.render.repr\", \"latex\")):\n\
+             \x20           try:\n\
+             \x20               __quarto_pd.set_option(__quarto_opt, __quarto_val)\n\
+             \x20           except Exception:\n\
+             \x20               pass\n\
              except Exception:\n\
              \x20   pass\n",
         );
     }
     code.push_str(
-        "for __quarto_name in (\"__quarto_os\", \"__quarto_fig_format\", \"__quarto_smf\", \"__quarto_pd\"):\n\
+        "for __quarto_name in (\"__quarto_os\", \"__quarto_fig_format\", \"__quarto_smf\", \"__quarto_pd\", \"__quarto_opt\", \"__quarto_val\"):\n\
          \x20   globals().pop(__quarto_name, None)\n\
          del __quarto_name\n",
     );
@@ -1047,7 +1052,10 @@ mod tests {
         assert!(code.starts_with(ENV_ONLY), "{code}");
         assert!(code.contains("set_matplotlib_formats"), "{code}");
         assert!(code.contains("QUARTO_FIG_FORMAT"), "{code}");
+        // pandas before 2.2 reads `display.latex.repr`; current pandas (3.x removed it, so
+        // `set_option` raises) reads `styler.render.repr`. Set both.
         assert!(code.contains("display.latex.repr"), "{code}");
+        assert!(code.contains("styler.render.repr"), "{code}");
         // Quarto 1's condition: the LaTeX representation only for a pdf figure format.
         assert!(code.contains("== \"pdf\""), "{code}");
     }
@@ -1055,8 +1063,9 @@ mod tests {
     #[test]
     fn latex_class_guards_missing_packages() {
         let code = python(Some(TexOutputClass::Latex));
-        // Each import sits in a try block that swallows the failure.
-        assert_eq!(code.matches("except Exception").count(), 2, "{code}");
+        // Each import sits in a try block that swallows the failure, and each pandas option
+        // is set in its own, so one the installed pandas lacks does not skip the other.
+        assert_eq!(code.matches("except Exception").count(), 3, "{code}");
     }
 
     #[test]
@@ -1064,6 +1073,7 @@ mod tests {
         let code = python(Some(TexOutputClass::Context));
         assert!(code.contains("set_matplotlib_formats"), "{code}");
         assert!(!code.contains("display.latex.repr"), "{code}");
+        assert!(!code.contains("styler.render.repr"), "{code}");
     }
 
     #[test]
@@ -1098,6 +1108,39 @@ mod tests {
         assert!(
             out.status.success(),
             "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    /// With a real pandas, the setup makes a DataFrame print as a LaTeX table. A text check
+    /// cannot see this: pandas 3 removed `display.latex.repr`, so `set_option` raised, the
+    /// guard swallowed it, and PDF output silently lost its tables. Skips when `python3` has
+    /// no pandas (with jinja2, which `DataFrame.to_latex` needs).
+    #[test]
+    fn latex_setup_makes_pandas_print_a_tabular() {
+        let has = |m: &str| {
+            std::process::Command::new("python3")
+                .args(["-c", &format!("import {m}")])
+                .output()
+                .is_ok_and(|o| o.status.success())
+        };
+        if !(has("pandas") && has("jinja2")) {
+            eprintln!("skipping: python3 lacks pandas or jinja2");
+            return;
+        }
+        let code = python(Some(TexOutputClass::Latex));
+        let probe = format!(
+            "{code}\nimport pandas as pd\nprint(pd.DataFrame({{'a': [1]}})._repr_latex_())\n"
+        );
+        let out = std::process::Command::new("python3")
+            .env("QUARTO_FIG_FORMAT", "pdf")
+            .args(["-c", &probe])
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success() && stdout.contains("\\begin{tabular}"),
+            "stdout: {stdout}\nstderr: {}",
             String::from_utf8_lossy(&out.stderr)
         );
     }
