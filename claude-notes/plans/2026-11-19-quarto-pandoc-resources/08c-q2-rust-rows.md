@@ -78,7 +78,7 @@ drops the patch and nothing is left to do here (catalog row 13 in plan 08a).
    would shrink most Typst outputs by 71 lines but change the Typst snapshots that embed the template
    (for example `book_refactor_guard`), so that is separate work. Q1 never sets the variable, so its
    output is unchanged given the Q1 change below. The partial does not ship "unused" in an unpatched Q1: Q1 stages
-   only the seven partials in `format-typst.ts:134-142`, and the `definitions.typ` reference makes pandoc look for
+   only the seven partials in `format-typst.ts:138-144` at the pin, and the `definitions.typ` reference makes pandoc look for
    an eighth at parse time (verified 2026-11-30 with pandoc 3.13: exit 97, "Could not find data file
    'templates/editorial-marks.typ'", with the variable unset). **Ruled 2026-11-30 (option B):** the Q1 adoption
    change (07b) adds `"editorial-marks.typ"` to that list. The alternative, inlining the 71-line body into

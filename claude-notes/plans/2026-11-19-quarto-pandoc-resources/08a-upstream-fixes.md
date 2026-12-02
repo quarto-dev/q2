@@ -143,7 +143,7 @@ The rows of plans 08b and 08c are in their own tables.
 
 ## Checklist
 
-- [ ] **Golden and pull (decisions 82 and 83).** This plan starts after 03b, so it pulls like 03b: for each row, land the repo commit, then pull the subtree into q2 (`cargo xtask pull-pandoc-resources pull --from ~/src/quarto-pandoc-resources --ref <sha>`) and regenerate `pandoc-request.golden.json` in that q2 commit, last in the row, after its final Lua change. Report the count and one line on each regenerated golden.
+- [ ] **Golden and pull (decisions 82 and 83).** This plan starts after 03b, so it pulls like 03b: for each row, land the repo commit, then pull the subtree into q2 (rebase `q2-carry` onto the repo `main` with the row's carry commit dropped, then `cargo xtask pull-pandoc-resources pull --from ~/src/quarto-pandoc-resources --ref <carry tip>`, decision 128) and regenerate `pandoc-request.golden.json` in that q2 commit, last in the row, after its final Lua change. Report the count and one line on each regenerated golden.
 - [ ] Re-verify the catalog against the tree after plan 00 (row 13 gone; check the other rows against
   Q1\'s head).
 - [ ] Rows 4 and 10: write the upstream fix and a luaunit test. Row 8: the parameter test.

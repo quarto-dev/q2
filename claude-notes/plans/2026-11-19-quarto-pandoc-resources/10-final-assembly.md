@@ -25,7 +25,7 @@ same changes, squashed, with the subtree re-added at the tag. The steps keep the
    oracle, and the results go in the plan notes.
 2. **Final assembly.** Snapshot the development branch (`/git-revise` does this to `history/...`). Every gate
    has recorded the commit it ran on (decision 61).
-   Run `/git-revise squash` with the subtree commits dropped, then re-add the subtree at the tip with the xtask, as the user usually does, from the local clone at the Gate SHA (`cargo xtask pull-pandoc-resources re-add --from ~/src/quarto-pandoc-resources --ref <gate-sha>`; `v0.1.0` does not exist until step 4). The squashed q2 commits need not build individually. Then check, with `DEV=<the history/... snapshot name>`, `OLD=<OLD-BASE from plan 00>` and `NEW=$(git merge-base <assembled> origin/main)`, that `comm -13 <(git diff --name-only $OLD $NEW | sort) <(git diff --name-only $DEV <assembled> -- . ':!resources/pandoc-resources' | sort)` prints only the two allow-listed files of decision 61, and re-run the replay oracle and `cargo
+   Run `git fetch origin`, then `/git-revise squash` with `BASE=<OLD-BASE>` given explicitly (it must equal `git merge-base HEAD origin/main`; never let the skill default to the local `main`, which can lag `origin/main` by many commits) and the subtree commits dropped, then re-add the subtree at the tip with the xtask, as the user usually does, from the local clone at the Gate SHA (the repo tip recorded in `09-evidence/gate5.md`; `cargo xtask pull-pandoc-resources re-add --from ~/src/quarto-pandoc-resources --ref <gate-sha>`; `v0.1.0` does not exist until step 4). The squashed q2 commits need not build individually. Then check, with `DEV=<the history/... snapshot name>`, `OLD=<OLD-BASE from plan 00>` and `NEW=$(git merge-base <assembled> origin/main)`, that `comm -13 <(git diff --name-only $OLD $NEW | sort) <(git diff --name-only $DEV <assembled> -- . ':!resources/pandoc-resources' | sort)` prints nothing or only the two allow-listed files of decision 61 (run it before writing any step-2 result into a plan or evidence file, or exclude `claude-notes/plans/2026-11-19-quarto-pandoc-resources/`), and re-run the replay oracle and `cargo
    xtask verify` (with the WASM leg) on the assembled branch; the repo tip being pushed must equal the SHA of Gates
    2 and 4, or they re-run (decision 61).
 3. **Rebases of the assembled branch.** The development branch is not rebased after plan 02a; the assembled
@@ -43,8 +43,8 @@ same changes, squashed, with the subtree re-added at the tag. The steps keep the
 
 ## Test specification (first)
 
-- [ ] Before the squash, record `DEV` (the snapshot name) and the three bases `OLD`, `NEW` and the Gate SHA in this plan; the `comm -13` check above is the test, and it must print only the two files of decision 61.
-- [ ] Mutation check: touch a file outside the prefix in the assembled branch; the `comm -13` check must print it.
+- [ ] Before the squash, record `DEV` (the snapshot name) and the three bases `OLD`, `NEW` and the Gate SHA in this plan; the `comm -13` check above is the test, and it must print nothing or only the two files of decision 61. After every rebase of step 3, `git fetch origin` and re-run it with the new `NEW`; the last run before the PR is the one that counts (decision 61).
+- [ ] Mutation check: touch a file outside the prefix that `git diff --name-only $OLD $NEW` does not list (a file `main` also changed would pass the subset test); the `comm -13` check must print it.
 
 ## Checklist
 

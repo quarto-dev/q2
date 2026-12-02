@@ -28,8 +28,7 @@ only after this plan).
 
 **Inputs.** Deno at the version Q1\'s `configuration` names (v2.9.8), network for the Deno, npm and tool
 downloads, pandoc 3.13 on `PATH`, `git-filter-repo` 2.47.0 (`uv tool install git-filter-repo==2.47.0`, since `pipx` is not installed on the planning machine; the repo\'s
-split asserts that build), about 1 GB of disk, and a full clone of Q1 (the `external-sources/` checkout is
-shallow). The Q1 commit is the one plan 00 recorded (`cda410214` at the time of writing).
+split asserts that build), about 1 GB of disk, and a full clone of Q1 (the `external-sources/` checkout is full and current as of 2026-12-02, so a local clone of it works). The Q1 commit is the one plan 00 recorded (`cda410214` at the time of writing).
 
 ## What this rehearsal found (round 4 and the 2026-11-30 scratch run)
 
@@ -72,7 +71,7 @@ result goes in this plan.
 These four are the steps of the proof that need no seam. Steps 3, 4, 5 and 7 are in
 [07a-1](07a1-q1-proof-of-concept.md).
 
-On a fresh, full clone of quarto-cli (the local checkout is shallow and behind), at the commit plan 00 recorded,
+On a fresh, full clone of quarto-cli (a clone of the local checkout `external-sources/quarto-cli` is full and current as of 2026-12-02, so it needs no network; the pin stays `cda410214`), at the commit plan 00 recorded,
 on a branch that is never pushed:
 
 **Step 1.** Add six rows to `pull-git-subtree`\'s `SUBTREES` (prefix = the Q1 path; remote = the local repo

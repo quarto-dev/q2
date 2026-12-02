@@ -136,8 +136,8 @@ cleanly" first, so the weekly job printed neither, while a real import over the 
 for the `configuration` bump `84c49163f` (verified in round 4). `--dry-run --keep-worktree <dir>` leaves the patched
 tree in place, so the weekly job runs the identity check on it against the import\'s `--to` commit (the pin has not
 advanced in a dry run). The script\'s exit codes separate the outcomes: 0 clean, 1 a patch does not apply, 2 a
-refusal (dirty tree, wrong branch, evil merge), 3 an infrastructure failure (clone, fetch). Each exit prints its next step: 1 `patch for <sha> does not apply; see the rolling issue`; 2 `refused: <reason>; <how to clean>`; 3 `infrastructure failure; rerun`. The workflow files or
-updates the rolling issue for 1 and 2 only; 3 fails the run without touching the issue. The report\'s first line is
+refusal (dirty tree, wrong branch, evil merge), 3 an infrastructure failure (clone, fetch), 4 the guard of plan 01c finds a `param()` read the recorded blobs lack (returned by the identity job, not by the import script). Each exit prints its next step: 1 `patch for <sha> does not apply; see the rolling issue`; 2 `refused: <reason>; <how to clean>`; 3 `infrastructure failure; rerun`. The workflow files or
+updates the rolling issue for 1 and 2 only (4 makes the issue say "recapture"); 3 fails the run without touching the issue. The report\'s first line is
 stable, `FAILING: <q1 sha> <subject>` from `git am`\'s "Patch failed at" line, and the issue is commented on only
 when that line changes (the round-4 prototype compared the first three lines, which carry commit counts that change
 every week). The rolling issue is created, not only commented on: create the label if missing, open the issue when
@@ -250,7 +250,7 @@ Checks the finished machinery must pass; write them as scripts or CI steps befor
   deterministic, that its tip tree equals the path\'s, that each tree\'s split has one root, that the previous
   release\'s split is an ancestor of the new one (append-only), and that every published
   `split/<release>/<tree>` tag equals a fresh re-split of that release (the guard against a tool-version change).
-  The publish job also writes `manifest.json` (ruling 72) and a test checks its schema version, that it lists all six trees keyed by Q1 path, and that each entry\'s `tree` equals `<commit>:<tree>`.
+  The publish job also writes `manifest.json` (ruling 72) and a test checks its schema version, that it lists all six trees keyed by Q1 path, that each entry\'s `tree` equals `<commit>:<tree>`, and that `root_tree` equals `<commit>^{tree}` (decision 127).
 - [ ] **Windows (fourth review, 2026-12-01).** One `windows-latest` job in the repo\'s CI runs the no-profile loader luaunit test and `luac -p` on the trees (the loader builds a path from `PANDOC_SCRIPT_FILE`; Q1\'s own `import()` handles `[/\\]`), plus a test that the loader is silent on stderr when no profile is present. The job is wired now and is red until plan 03a lands the loader (plan 03a turns it green). Nothing else runs the loader on Windows: decision 68 runs only q2\'s profile path, as a manual dispatch on the q2 PR.
 
 ## Checklist

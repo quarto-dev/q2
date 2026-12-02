@@ -9,7 +9,7 @@ status: draft  # Split out of plan 06 (now 06a and 06b) on 2026-12-01 (decision 
 **Repos changed:** q2 only for the verdicts it will feed to the ledger (they edit q2\'s profile, not the shared
 repo). Throwaway branch; durable pieces re-landed.
 **Starts when done:** [04a replay mode](04a-replay-mode.md), [05 bundle splitting](05-bundle-splitting.md),
-[03b registry and profile seam, q2 side](03b-seam-q2-side.md), [10 final assembly](10-final-assembly.md) (decision 94)
+[03b registry and profile seam, q2 side](03b-seam-q2-side.md), [04b corpus](04b-corpus.md) (it writes `corpus-manifest.json`, decision 135), [10 final assembly](10-final-assembly.md) (decision 94)
 **Blocks:** [06b](06b-leave-one-out.md)
 **Done when:** the census has run over the committed recordings (and over every fixture that
 [04b](04b-corpus.md) added) and its counts are recorded, the census wrapper passes its test specification, the
@@ -84,7 +84,7 @@ runs both and carries the checklist items, after plans 05 and 03b and before the
   optionally on top of `QUARTO_TRACE_FILTERS`; record entries that never change it, with "ran", "changed AST"
   and "changed output" as separate columns. State-only entries (the init group) are not no-ops by this measure;
   leave-one-out catches them. Test: a synthetic entry that provably changes nothing is flagged a no-op; one that
-  changes a node is not. The trace names are runtime display names, not registry names, so the wrapper maps them with three rules: match `display_name` exactly first, and only then `display_name .. "-" .. j` for entries with `plural = true` (a suffix-strip regexp mis-attributes the real names `normalize-combine-2`, `normalize-combined-1` and `finalize-combined-1`; test: `normalize-combine-2` maps to itself); the duplicate "manuscript filtering" (`main.lua:654` and `658`) shares one display name, so key on list position (the nth occurrence is the nth list element); and a bundle is one traced element, so its members get no "ran" or "changed" value (only leave-one-out evidences them). The census needs plan 04a\'s trace commit (the Rust payload of PR 1271 is not in this branch\'s tree), so this census depends on that commit; `pre-ast` (the vault artifact) and
+  changes a node is not. The trace names are runtime display names, not registry names, so the wrapper maps them with three rules: match `display_name` exactly first, and only then `display_name .. "-" .. j` for entries with `plural = true` (a suffix-strip regexp mis-attributes the real names `normalize-combine-2`, `normalize-combined-1` and `finalize-combined-1`; test: `normalize-combine-2` maps to itself); the duplicate "manuscript filtering" (`main.lua:654` and `658`) shares one display name, so key on list position (the nth occurrence is the nth list element); and a bundle is one traced element, so its members get a per-member `ran` from the probe in the bundle's combine (decision 126) but no `changed` value (only leave-one-out evidences a member's effect). The census needs plan 04a\'s trace commit (the Rust payload of PR 1271 is not in this branch\'s tree), so this census depends on that commit; `pre-ast` (the vault artifact) and
   `quarto2-wire-shim` appear in the trace but are not ledger names (the shim entries are registry names with `origin = "profile"` in the dump, plan 05 "Schemas", and classification skips them). A thin `QUARTO_TRACE_FILTERS` census over the
   24 recordings reproduced plan 04a\'s counts in round 4: 75 names ran and 18 changed the AST (18 s for 24 traced
   replays).

@@ -286,11 +286,11 @@ does not). The lock file holds `{api_version, schema_sha256}`; the schema, inclu
 `marginalia:0.3.1`, `theorion:0.4.1`, unchanged across v1.11.6, v1.11.7 and v1.12.3).
 
 **Repo-only Typst partials are a Q1 change (decision 52).** Q1 stages Typst partials from a fixed list
-(`format-typst.ts:134-142`), and pandoc resolves every partial a template names when it parses the template, so a
+(`format-typst.ts:138-144` at the pin), and pandoc resolves every partial a template names when it parses the template, so a
 partial referenced from `definitions.typ` (or another Typst template) that is not on Q1\'s list fails every Q1 Typst
 render with exit 97. Round 4 showed that list is the only place in Q1 that enumerates files the repo adds (a dummy
 module was harmless; a dummy partial failed; `typst-gather` and `copy-typst-partials.ts` tolerated it). So
-`CONTRACT.md` says: a new referenced Typst partial goes on plan 07a1\'s allow-list together with the one-line Q1 list
+`CONTRACT.md` says: a new referenced Typst partial goes on the declared-Q1-changes list (the `format-typst.ts` partial list that the repo CI check compares; it is not the differential allow-list of plan 07a0) together with the one-line Q1 list
 addition, and does not land before Q1 carries that line. A repo CI check compares the partials the Typst templates
 reference with Q1\'s list at the pinned commit (read from the same Q1 checkout as the identity check of decision 46)
 and fails on a difference; `editorial-marks.typ` is the first entry.

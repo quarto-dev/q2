@@ -499,8 +499,8 @@ engineer\'s views; the user ruled on each, and ruling 77 follows the user\'s req
 76. **`removed` needs a run on a reachable fixture** (amends plan 06\'s evidence rule). `removed` requires census
     `ran = true` and the gate true on at least one q2-reachable fixture of every format the profile still serves, or
     the gate key proved absent by the `inert` test; TeX-family names run the TeX tier in the per-entry run or are
-    pinned by the pin class. The `inert` test builds the blob from a fixture that uses the feature; `pending` (no table row after decision 124) needs the
-    entry to run in its golden fixture; `dropped` needs a named Rust test or transform path plus a fixture showing that
+    pinned by the pin class. The `inert` test builds the blob from a fixture that uses the feature; `excluded-pending` (no table row after decision 124) needs a
+    ledger row that names a fixture on which the entry runs; `dropped` needs a named Rust test or transform path plus a fixture showing that
     the Lua output equals Rust\'s, recorded in `evidence`; `reach` means "the entry ran in a trace on a q2-reachable
     fixture". Rejected: relying on the combined gate alone, which cannot say which entry broke. Plans 06a, 06b, 03b.
 77. **The nine child plans become twenty, so that every dependency is on a complete plan.** Plans 01, 02, 03, 04, 06,

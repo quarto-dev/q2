@@ -276,7 +276,7 @@ pushed.
   of carrying its own copy (the round-3 prototype hard-codes rule 4 without the backslash in its lookbehind, so it
   would rewrite `\@ifundefined` differently from the seeded history; verified by reading). An import cannot rewrite
   abbreviated hashes the way `filter-repo` does, so the two paths share the message rules, not the whole rewrite.
-- [ ] Tag the base commit `q1/base` right after the run (the clone is `--no-tags`, so no Q1 tag survives; this is the
+- [ ] Tag the base commit `q1/base` right after the run, as a lightweight tag (so `git rev-parse q1/base` and `git ls-remote origin refs/tags/q1/base` both print SEED-TIP, which plan 09 compares) (the clone is `--no-tags`, so no Q1 tag survives; this is the
   only `q1/*` tag), and copy `.git/filter-repo/commit-map` out of `work.git` before deleting it and commit it as `scripts/ci/commit-map` in the first repo-native commit (about 200 KB), because the publish job can attach only a file it can read; plan 01b\'s publish job attaches it to the `v0.1.0` GitHub Release.
 - [ ] Write `scripts/check-history` in its seeded mode and its mutation suite under `scripts/tests/` (round 4\'s 31
   mutations exist only in scratch), plus its inputs: the email snapshot `scripts/ci/emails.txt` (generated from the

@@ -118,7 +118,7 @@ How it works (verified in a scratch repo with three nested prefixes and sibling 
 
 ## The steps of the proof
 
-On a fresh, full clone of quarto-cli (the local checkout is shallow and behind), at the commit plan 00
+On a fresh, full clone of quarto-cli (a clone of the local checkout `external-sources/quarto-cli` is full and current as of 2026-12-02, so it needs no network; the pin stays `cda410214`), at the commit plan 00
 recorded, on a branch that is never pushed, at the final repo commit (after plans 08b and 08c):
 
 **Step 1.** Add the six rows and add each subtree. Full text in [07a-0](07a0-null-seam-rehearsal.md), step 1;
@@ -147,9 +147,9 @@ JATS and asciidoc.
 
 **Step 7. Extra Typst partial.** `editorial-marks.typ` (plan 08c, row 14) is picked up by `typst-gather.toml`\'s
 discovery and `tools/copy-typst-partials.ts` without breaking either. In the scratch Q1, add
-`"editorial-marks.typ"` to the partial list at `format-typst.ts:134-142` (the 07b change, ruled 2026-11-30) and
+`"editorial-marks.typ"` to the partial list at `format-typst.ts:138-144` at the pin (the 07b change, ruled 2026-11-30) and
 check that Q1\'s Typst output is unchanged (it is only when the guard is glued to the last directive of
-`definitions.typ`, plan 08c row 14); first render without that line as a negative control, which must
+`definitions.typ`, plan 08c row 14); apply the allow-listed carry patch with `scripts/q1-differential --q1-patch format-typst-partials` (decision 129); the negative control is the same run without the flag, which must
 fail with exit 97. The null-seam rehearsal (07a-0) adds no files, so only this step can show the failure.
 
 **Step 8.** Tool behavior. Full text in [07a-0](07a0-null-seam-rehearsal.md), step 8.
@@ -256,8 +256,7 @@ These are notes for the user\'s conversation with Quarto 1\'s maintainers, not t
    subtrees leave those paths alone.
 9. At which commit or tag is the repo\'s base recorded, and who keeps it current until adoption (the
    repo\'s import script, plan 01b)?
-10. Do they accept the allow-listed output changes (the Typst citeproc parenthesis; the epub appendix
-    mark, quarto-cli#15408)?
+10. Do they accept the allow-listed output changes (the Typst citeproc parenthesis; decision 130 puts the epub appendix mark, quarto-cli#15408, outside the epic)?
 11. Where do filter changes land after adoption, and how do Q1 releases pin the repo? The Q1 doc on
     cross-project consumers and the `chore/pandoc-*` bump checklists change.
 12. Which `dev-docs` and `.claude/rules` updates are needed, and should Q1\'s agent instructions point at

@@ -146,7 +146,7 @@ Effects on q2:
   `git rebase --onto origin/main 1369cebe7` (or the then-current TeX tip, which was `10c1389a5` on 2026-12-01 and has since moved; a plain `git rebase main` would replay
   the 16 TeX commits when the TeX epic lands as a squash; the earlier tip `72dbc18bd` is no longer an ancestor, so
   never use it). Re-check `git merge-base --is-ancestor 0ac753bd8 HEAD`,
-  and record `git rev-parse origin/main` in this plan as OLD-BASE, which decision 61\'s diff check needs. Inputs on
+  and record `git merge-base HEAD origin/main` (40 characters, taken after the rebase) in this plan, under `## Recorded values`, as OLD-BASE, which decision 61\'s diff check needs. Inputs on
   this machine: pandoc 3.13, typst 0.14.2, `luac` and `git-filter-repo`; nothing else is needed until plan 01a.
 - [ ] Add an `--out-dir <dir>` option to `cargo xtask capture-pandoc-recordings` (it takes no arguments today and
   hardcodes the worktree root through `current_worktree_root()`; verified), a `formats` field on `Fixture` and an
