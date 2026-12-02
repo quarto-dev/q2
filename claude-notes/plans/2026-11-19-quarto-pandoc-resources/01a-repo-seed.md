@@ -289,9 +289,9 @@ pushed.
 
   The callback order holds: the trailer survives the message rules intact (all 2,778 ids are real Q1 shas). The message rules live
   in the repo as `scripts/replace-message.txt`; `import-from-q1` (plan 01b) parses the same file instead of carrying its own copy
-  (a copy that hard-codes rule 4 without the backslash in its lookbehind would rewrite `\@ifundefined` differently from the seeded
-  history; verified by reading). An import cannot rewrite abbreviated hashes the way `filter-repo` does, so the two paths share
-  the message rules, not the whole rewrite.
+  (the `import-from-q1` prototype under `prototypes/` hard-codes rule 4 without the backslash in its lookbehind, so it would
+  rewrite `\@ifundefined` differently from the seeded history; verified by reading). An import cannot rewrite abbreviated hashes
+  the way `filter-repo` does, so the two paths share the message rules, not the whole rewrite.
 - [ ] Tag the base commit `q1/base` right after the run, as a lightweight tag (so `git rev-parse q1/base` and `git ls-remote origin refs/tags/q1/base` both print SEED-TIP, which plan 09 compares) (the clone is `--no-tags`, so no Q1 tag survives; this is the
   only `q1/*` tag), and copy `.git/filter-repo/commit-map` out of `work.git` before deleting it and commit it as `scripts/ci/commit-map` in the first repo-native commit (about 200 KB), because the publish job can attach only a file it can read; plan 01b\'s publish job attaches it to the `v0.1.0` GitHub Release.
 - [ ] Write `scripts/check-history` in its seeded mode and its mutation suite under `scripts/tests/` (the 31 mutations above exist

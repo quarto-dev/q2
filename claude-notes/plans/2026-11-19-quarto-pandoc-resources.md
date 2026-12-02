@@ -216,7 +216,7 @@ Rulings of 2026-11-24 (after the four-agent review; the user ruled on each):
 27. **Two fixture classes.** "q2-reachable" fixtures are rendered through q2; "synthetic" fixtures are
     recordings with a hand-edited input, captured at the baseline. A synthetic fixture satisfies a mutation
     check, but only q2-reachable fixtures count as evidence for `kept`; an entry only a synthetic fixture
-    exercises is q2-dead (plans 04, 06, 07a). **Corrected by the round-2 review:** `post-render-docx-fixups`
+    exercises is q2-dead (plans 04, 06, 07a). In particular, `post-render-docx-fixups`
     is q2-reachable (q2 respells `alt` as `fig-alt` and relies on it) and takes a q2-reachable fixture;
     `pre-shortcodes-filter` has `reach: none` because its gate flag is never set; and no synthetic fixture
     was found for `crossref-preprocessTheorems`. Only `pre-contents-shortcode-filter` and
@@ -282,7 +282,7 @@ Rulings of 2026-11-30 (round 3; the user ruled on each; row 14 is in decision 20
     tracking machinery goes quiet, and the first real pull lands as one large hand-resolved batch. The alarm part of plan 02b\'s
     scheduled pull check lands before the push, as its own small PR on q2\'s `main`; the rest of that workflow follows once the
     repo is public. Before the subtree lands, the alarm compares Q1\'s `main` with the frozen base commit (`cda410214`, plan 00\'s
-    commit) and measures the lag the first real import must absorb, because `QUARTO_CLI_PIN` is still `v1.11.6` on `main` (plan
+    commit) and measures the lag the first real import must absorb, because `QUARTO_CLI_PIN` (`crates/quarto-core/src/pandoc_filters/mod.rs:32`) is still `v1.11.6` on `main` (plan
     00\'s refresh stays on the unpushed branch) and comparing it would fire every night; after the subtree lands it reads
     `PINS.toml`. It warns on six-path lag only: the frozen base\'s commit date is not a trigger, so the alarm stays silent while
     no six-path commit has landed. The `import-dry-run` check is skipped until the repo is public. Gate 6\'s evidence is one
@@ -754,8 +754,7 @@ Rulings of 2026-12-02 (eleventh review; the user said to use the reviewer's reco
     `name =` key as the stable reference. Corrected: `update-pandoc.ts` (`[latexOutdir]` at 294 and `[beamerOutdir]` at 305), the
     `format-typst.ts`, `format-pdf.ts` and `filters.ts` cites, and plan 07a-0's claim that `cmd.ts` is byte-identical at the head.
     Plans 01b, 03a, 05, 07a-0, 07a-1, 08b and 08c.
-162. **Smaller wording fixes.** Plan 02b passes the branch name `main` and records the SHA it resolved to. Decision 122 now points at
-    decisions 140 and 151. Plans 02b and the epic.
+162. **Smaller wording fixes.** Plan 02b passes the branch name `main` and records the SHA it resolved to. Plans 02b and the epic.
 163. **Folded into 128.** Plan 02a drops the carry\'s shim and probe rows.
 
 ## Decisions deliberately not made

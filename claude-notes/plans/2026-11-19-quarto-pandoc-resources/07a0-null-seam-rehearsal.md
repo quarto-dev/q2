@@ -91,9 +91,10 @@ tree), and run the tool once per row name (it takes exactly one name per invocat
 Without names the tool also processes the two existing rows (`julia-engine`, `orange-book`), which fail in a `git archive` scratch
 for lack of subtree history (verified). The split refs come from the repo\'s `scripts/split-trees --out <dir>` (plan 01a; the same
 script the publish job in plan 01b runs, asserting the pinned `git-filter-repo` build by build id), because no
-`split/<release>/<tree>` tag exists before the first publish; the branches it creates are the refs the rows name. **Step 2. Byte
-identity.** At a repo commit equal to Q1\'s trees (the base commit, before any seam), the diff of `src/resources` and
-`tests/unit-lua` against Q1\'s head is empty. **Step 6. Smoke subset, differential.** A before and after render in a real Q1 dev
+`split/<release>/<tree>` tag exists before the first publish; the branches it creates are the refs the rows name.
+**Step 2. Byte identity.** At a repo commit equal to Q1\'s trees (the base commit, before any seam), the diff of `src/resources` and
+`tests/unit-lua` against Q1\'s head is empty.
+**Step 6. Smoke subset, differential.** A before and after render in a real Q1 dev
 build, using the head recipe in "What was verified about Q1\'s tool and the local proof" below (plan 08a\'s evidence recipe cites
 it): docx, typst, pptx, callouts, crossrefs, books and TeX, **plus html, revealjs, dashboard, JATS and asciidoc samples** (the
 seams reach members that only run in those formats: `bootstrap_panel_*`, `line_numbers`, `responsive`, `reveal` and the
@@ -104,8 +105,8 @@ icons put it into `descr`), every difference on the allow-list. `scripts/q1-diff
 temporary-directory names and the mermaid timestamp, the 4 of 103 rehearsal outputs that differed for those reasons alone) and its
 sample rule (a fixed list of fixture paths checked into the harness, not a random draw), so the gate is a command with a pass or
 fail, not a judgment. It takes `--q1-root` and prints the Deno, pandoc and Q1 commit ids as the first lines of its report, so a
-gate run is attributable. **Step
-8. Tool behavior.** A second run of the pull tool with nothing new prints "No new commits to merge" for every row; a change in one
+gate run is attributable.
+**Step 8. Tool behavior.** A second run of the pull tool with nothing new prints "No new commits to merge" for every row; a change in one
 tree pulls only that row.
 
 At the null seam the allow-list is empty, so step 6 must show no differences except the random temporary-directory

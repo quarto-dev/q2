@@ -34,11 +34,11 @@ output changes once, and records the pin. That commit is the baseline.
 ## What moves between v1.11.6 and Q1\'s head
 
 The base is `cda410214`, Q1\'s `origin/main` when the plans were written; its five trees show no diff against v1.12.3, and it pins
-pandoc 3.13 (verified). Q1\'s `main` has moved on, but the six paths are byte-identical to `cda410214` there (decision 147;
-checked with a path-limited `rev-list` on a fresh blobless clone), so `cda410214` stays a valid base. Record the fetch date and
-the commit actually chosen when the base is frozen; the local checkout is shallow, so fetch first. Facts below are from extracting
-the trees of v1.11.6, v1.11.7, v1.11.9 and v1.12.3 and running `git merge-file` with q2\'s tree as "ours" (the extraction and
-diffs were read; the `merge-file` results are an agent\'s and were not re-run):
+pandoc 3.13 (verified). Q1\'s `main` has moved on (to `07cd4e352` at the last check), and the six paths are byte-identical to
+`cda410214` there (decision 147; checked with a path-limited `rev-list` on a fresh blobless clone), so `cda410214` stays a valid
+base. Record the fetch date and the commit actually chosen when the base is frozen; the local checkout is shallow, so fetch first.
+Facts below are from extracting the trees of v1.11.6, v1.11.7, v1.11.9 and v1.12.3 and running `git merge-file` with q2\'s tree as
+"ours" (the extraction and diffs were read; the `merge-file` results are an agent\'s and were not re-run):
 
 - `filters/main.lua` gains `pre-citation-title` (with an import) and `post-render-docx-fixups`
   (v1.11.7), and `finalize-section-ids` (v1.12.x). `modules/import_all.lua` gains `theorems` and
