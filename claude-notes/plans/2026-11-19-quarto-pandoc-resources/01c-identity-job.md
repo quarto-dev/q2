@@ -39,7 +39,7 @@ first, plan 07a0 runs in between, and this plan closes the loop.
   `pre-citation-title` was removed and when the pin lagged the content. The prototype\'s job must be rewritten to read the four per-format blobs. It compares the list, not how an entry is
   built: an entry merged in Q1\'s `filter = <call>` shape dumps the same as Q1\'s, so the check catches that only
   through decision 54\'s registry rejection, which makes the dump empty. The job captures each run\'s stderr and
-  prints it when a dump is empty, so the failure names the entry (the prototype discarded stderr). The output side
+  prints it when a dump is empty, so the failure names the entry (the prototype discarded stderr), and the failure message ends with the next step: `entry '<name>' is in Q1's list but absent from the seamed loader's dump; if it was merged in the old filter = shape, rewrite it with make`. The output side
   of the claim still needs a Q1 binary; plan 07a1 proves it.
 - [ ] **Stale-blob guard (ruling 70, decision 70).** The identity job\'s two sides read the same blob, so a stale blob
   leaves the lists in agreement and a gated entry passes silently; the import report\'s `param()` key diff only says that a key
@@ -47,7 +47,7 @@ first, plan 07a0 runs in between, and this plan closes the loop.
   identity job on `import/*` PRs fail when **the set of `param("...")` keys read by the Lua in the six trees, minus the
   set of keys in the decoded blob for that format, is non-empty and a key is not in an explicit allowlist**
   (a design detail of this plan: `scripts/ci/q1-params-allowlist.txt`, one key per line with a reason, for a key that is legitimately absent from a
-  one-line document\'s blob). The extraction of `param("...")` keys is the one the import report\'s key diff already uses. A key is
+  one-line document\'s blob). The extraction of `param("...")` keys is the scan of plan 03a (it resolves `k*` constant reads, so it finds 75 keys where a literal grep finds 68; decision 134), shared with `scripts/gen-host-lock`, not the import report\'s literal grep. Expect the first run to list every `param(k, default)` key that the one-line blobs lack: the allowlist then needs one reasoned line per such key before the job can go green, and the plan records the count. A key is
   compared by its top-level name (a design detail of this plan), since `param(name)` reads one top-level key of the blob (inferred; check against
   `filters/modules/` at implementation and say otherwise here). The failure message names the key and says to recapture with
   `scripts/capture-q1-params <format> --q1-root <q1 checkout>` (plan 07a0). Mutation tests: add a `param("new-key")` read in a Lua file and expect red;

@@ -59,6 +59,7 @@ runs both and carries the checklist items, after plans 05 and 03b and before the
 
 - [ ] **Census no-op flag.** A synthetic entry that provably changes nothing is flagged a no-op; one that changes
   a node is not.
+- [ ] **Census output and the bundle probe (decision 126).** On a synthetic bundle of two members where only the first runs, `census.jsonl` has one line per (entry, fixture, format) with the six fields, the bundle's line, and a per-member `ran` that is true for the first member and false for the second; a plain entry has no per-member lines.
 - [ ] **Name mapping.** `normalize-combine-2` maps to itself (a suffix-strip regexp would mis-attribute it); a
   plural `filters=` entry maps `display_name .. "-" .. j`; the second occurrence of "manuscript filtering"
   maps to the second list element (the three rules under the census item below).

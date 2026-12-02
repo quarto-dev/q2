@@ -33,7 +33,7 @@ UTC) that watches the repo\'s `main`:
    `actions/cache` entry. If they are equal, stop (most nights cost one `ls-remote`). The integrity manifest is
    not the comparison: it records the release-tag commit q2 pulled, and `main` is usually ahead of the last
    release, so that comparison would almost never stop.
-2. Otherwise run the xtask\'s pull-check on a throwaway branch and, on Linux only, the narrow tests:
+2. Otherwise run the xtask\'s pull-check on a throwaway branch, passing `main`\'s HEAD as the ref (pull-check\'s own source policy takes any ref and skips the manifest check, decision 139; the release policy would reject a non-tag), and, on Linux only, the narrow tests:
    `pandoc_filters`, `pandoc_shim`, `pandoc_goldens`, plan 04a\'s replay oracle and the TeX goldens, selected by the `cargo nextest` expression in plan 02a\'s pull-day runbook.
 3. A failure fails the workflow run; nothing is pushed or merged.
 
@@ -49,8 +49,8 @@ AGENTS.md. The wasm probe does not run in this workflow unless it is added (`bui
 first signal for a wasm break would then be the pull PR. The repo does not trigger q2 CI (no cross-repo token). Real pulls follow release tags,
 as Q1\'s do, from release tags `vMAJOR.MINOR.PATCH` (the per-tree `split/<release>/<tree>` tags of plan 01b are for Q1);
 the nightly checks `main` so a breaking change is seen before the next release. The nightly also warns when
-q2\'s recorded Q1 commit (`PINS.toml`) is more than 10 six-path Q1 commits or 6 weeks behind Q1\'s `main` (the
-round-4 prototype\'s thresholds); that staleness alarm also covers the repo\'s own scheduled import workflow being
+q2\'s recorded Q1 commit (`PINS.toml`) is more than 10 six-path Q1 commits behind Q1\'s `main` (the
+round-4 prototype\'s commit threshold; the frozen base\'s commit date is not a trigger, decision 144, so the alarm stays silent while no six-path commit has landed); that staleness alarm also covers the repo\'s own scheduled import workflow being
 disabled after 60 days without activity (plan 01b). It also warns when the repo\'s `import-dry-run` workflow has not
 run for 10 days (`gh api repos/<owner>/quarto-pandoc-resources/actions/workflows/import-dry-run.yml/runs?per_page=1`),
 a direct check of the pause. A warning opens or updates one labeled issue in q2 (`issues: write`, in a second job that only reads the first job\'s report; the job that pulls and runs the tests holds `contents: read`) and does not fail
@@ -65,8 +65,7 @@ in q2.
 
 - [ ] **The lag arithmetic.** A unit-level check (a script test with a fixture clone) that the alarm counts the
   six-path Q1 commits between the recorded commit and Q1\'s `main` with the exact path list below, and exits
-  with a warning above 10 commits or when the frozen base\'s commit date is more than 6 weeks old; one case
-  just below each threshold stays silent.
+  with a warning above 10 commits, and stays silent at exactly 10 commits however old the frozen base\'s commit date is (a case with a base date older than 6 weeks and zero lag stays silent).
 - [ ] **A warning, not a failure.** With the threshold exceeded the run succeeds and opens or updates exactly
   one labeled q2 issue (`issues: write`; the job creates the label first if it is missing, because `gh issue create --label` fails otherwise); a second run updates that issue instead of opening another.
 - [ ] **The `import-dry-run` check skips cleanly before the repo is public** and does not fail the run.
@@ -82,8 +81,7 @@ in q2.
   `git clone --filter=blob:none --no-checkout https://github.com/quarto-dev/quarto-cli q1 && git -C q1 rev-list
   --count cda41021442b20964e10e265b9dcdf81f490c18e..origin/main -- src/resources/filters src/resources/pandoc/datadir
   src/resources/formats/typst/pandoc/quarto src/resources/formats/pdf/pandoc src/resources/formats/beamer/pandoc
-  tests/unit-lua` (the full sha recorded in plan 00; `cda410214` is the value at planning time), and the threshold is more than 10 such commits or a frozen base whose
-  commit date is more than 6 weeks old. A schedule trigger fires only once the workflow is on `main`, so give it
+  tests/unit-lua` (the full sha recorded in plan 00; `cda410214` is the value at planning time), and the threshold is more than 10 such commits. A schedule trigger fires only once the workflow is on `main`, so give it
   `on: workflow_dispatch` as well and run it once by hand to produce the evidence. The alarm PR lands on q2\'s
   `main` separately (it needs the user\'s push permission), and its file is byte-identical to the development
   branch\'s copy when it lands; afterward the file changes on one side only until the final PR carries the other side\'s

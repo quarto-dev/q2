@@ -528,7 +528,7 @@ The fifth implementability review (four reviewers, 60 findings) found these poin
     the `QUARTO_HOST_DUMP` hook and a luaunit test of the hook; it does not edit `identity.sh` or the CI job. Plan 01c is
     red with "no loader" if it lands before 05 and 03a, and green after. Plans 01c, 05, 03a.
 82. **How a repo commit reaches q2.** Plans 05 and 03a replay with `--share-dir <the repo\'s staged tree>` and make no q2
-    commit. Plans 03b, 08a, 08b and 08c pull the subtree (`cargo xtask pull-pandoc-resources pull --from <clone> --ref <sha>`)
+    commit. Plans 03b, 08a, 08b and 08c pull the subtree (`cargo xtask pull-pandoc-resources pull --from <clone> --ref <carry tip>`; decisions 128 and 141)
     and regenerate `pandoc-request.golden.json` in that q2 commit. Plans 02a, 04a, 05, 08a.
 83. **The golden file moves in a fixed order.** 03b, then 08a, then 08b, then 08c, each regenerating the golden last, after
     its final Lua change, in its own commit. 08a therefore starts after 03b. Plan 09 records Gate 5\'s SHAs after 08c.
@@ -694,6 +694,56 @@ Rulings of 2026-12-01 (ninth review; the user said to use the reviewer\'s recomm
     commit and Done-when lists; the scratch Q1 root is named and kept outside the scratchpad directory; the path-leak grep runs on the
     staged diff before the blob commit. `Q1-DIFF.md` is saved as `09-evidence/Q1-DIFF.md`, and 07a-1 verifies against a locally
     built manifest. Plans 07a-0 and 07a-1.
+
+Rulings of 2026-12-02 (tenth review; the user said to use the reviewer\'s recommendations):
+
+138. **The repo is pushed and tagged before the final assembly.** Plan 09 ends with the public repo and `v0.1.0` published; plan 10
+    starts after that, and its step 2 re-adds the subtree once, from the `v0.1.0` tag under the release policy. Step 4 keeps only
+    the q2 push, the PR and the Windows dispatch. This matches the order in "Landing" (repo, tag, re-add, q2 PR) and removes the
+    second re-add. Plans 09 and 10.
+139. **`pull-check` has a third source policy.** It takes any ref of the repo (the nightly passes `main`\'s HEAD, which is no `v*` tag and
+    has no manifest), skips the manifest check, and writes nothing outside its throwaway branch. Plans 02a and 02b.
+140. **The form of `--ref` selects the pull policy** (refines decision 122). A `v*` tag always means the release policy (fetch the
+    release\'s `manifest.json`, compare `root_tree`, require v0.1.0 or later); a SHA always means the local policy and needs a local
+    `--from`; a SHA with a remote `--from` is refused. Plan 10 step 2 names `re-add --from <repo URL> --ref v0.1.0`. Plan 02a adds
+    a source-policy test for each case. Plans 02a and 10.
+141. **The carry tip is the base for plans 03a, 03b and 05** (extends decision 128, which covered plans 08a to 08c). Each of them
+    rebases `q2-carry` onto the landed `main` with the rows it replaces dropped, runs the replay oracle on the carry tip, and
+    records the carry tip; plan 03b pulls the carry tip, not `main`. Plan 05 owns the conflicts that rebase meets (the `main.lua`
+    list it replaces and the `resourcerefs.lua` Image handler it splits). Plan 08b lands the crossref module and its callers on
+    `main` first, because they exist only in the carry, and its row 9 drops the carry\'s guard commit instead of reverting a repo
+    commit. Plans 03a, 03b, 05, 08a, 08b and 08c.
+142. **A red differential has a fixed triage.** Fix the seam first; a normalizer is a harness change that needs the user\'s
+    approval; a wanted output change is never added to the allow-list by a worker, because widening it is a new ruling (decision
+    130). Plan 04a defines the expected-diff list the oracle reads, `expected-diffs.toml`, for fix-class commits. Plans 04a, 07a-0,
+    08a and 08c.
+143. **A push-protection rejection states the cost of a rewrite before the user chooses.** A rewrite changes every seeded commit id,
+    so it invalidates Gates 2 and 4, the staging SHAs, the six split ids, plan 07a-1\'s evidence, the q2 pulls and plan 10; a
+    bypass invalidates nothing. Neither is chosen without the user\'s own yes (refines decision 132). Plan 09.
+144. **Plan 10 has a "Resuming after a pause" procedure, and the staleness alarm has one trigger.** On resuming, compare
+    `origin/main` with the recorded `NEW`; when `main` moved, redo step 3, re-run the `comm -13` check, the oracle and `cargo xtask
+    verify`, treat the later rows\' evidence as stale, and ask again for the permission 6 push (a force-push) and the permission 7
+    run. Plan 02b\'s alarm warns on six-path lag only; the frozen base\'s commit date is not a trigger, so the alarm does not fire
+    while no six-path commit has landed. Plans 02b and 10.
+145. **The documents the epic leaves behind stand without the epic.** The release procedure lives only in `RELEASING.md` (the
+    `CONTRACT.md` stub links it). Plan 03b writes `dev-docs/filter-host.md` (ledger schema, `gen-excluded`, the classification and
+    drift tests, how to add a row); plan 03a writes `scripts/gen-host-lock` and rewrites the three Contributing recipes as a repo
+    half and a q2 half, each ending in a command and a failing test; plan 04b\'s recording floor also fails for a format with no
+    row. Text that lands in the repo or q2 (documents, doc comments, error messages, test names) cites no decision number and no
+    plan file: it states the rule and the next command. Gate 5 greps for the citations. Plans 01a, 01b, 02a, 03a, 03b, 04b and 09.
+146. **Smaller gaps.** (a) The ledger has a `fixture` column, required on `excluded-pending` rows and checked against
+    `census.jsonl` when that file exists (refines decision 124); plan 03b. (b) Plans 08a and 08c run the WASM gate on every row
+    that edits embedded Lua, as plan 08b does (extends decision 133). (c) If the Q1 revert rehearsal leaves neither procedure
+    working, the worker stops and asks the user; a Q1 branch reset is the user\'s decision after the rehearsal (decision 117);
+    plan 07a-0. (d) The publish job creates the Release when it is absent and otherwise uploads with `gh release upload
+    --clobber`, and the organization\'s immutable-releases setting is checked before the first public run; plan 01b. (e) Plan
+    07a-1 neither edits nor checks `tests/timing-for-ci.txt`, which Q1\'s `update-test-timing.yml` bot regenerates (amends
+    decision 108). (f) Every plan that cites a replay-oracle result records the replayed count, because the oracle skips without pandoc 3.13;
+    plan 04a.
+147. **Plan 07a-1 builds on the pin, `cda410214`, not on Q1\'s head.** On 2026-12-02 the six subtrees were byte-identical between
+    the pin and `07cd4e352`, 29 commits later, and `format-typst.ts` differed only by a `deno_ral` import. Before the 07b PR the
+    worker re-runs `prepare-dist`, step 7 and `verify-q1-subtrees` against the head, because Q1\'s TypeScript is moving. Plans
+    07a-1 and 07b.
 
 ## Decisions deliberately not made
 

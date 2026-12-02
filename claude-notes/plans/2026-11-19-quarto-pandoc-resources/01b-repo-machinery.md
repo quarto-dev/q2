@@ -64,9 +64,9 @@ GitHub (verified by reading `split.sh`; it was only exercised against a local ba
 runs `git ls-remote` on that URL and fails unless every pushed ref equals its local tip. Its concurrency group is
 `publish-splits-${{ github.ref }}`: a single group keeps only one pending run, so a branch push queued behind a tag
 push could cancel the tag\'s publication (inferred from GitHub\'s documented concurrency behavior). A re-run of a
-failed job is safe, because an existing tag with the same id is accepted.
+failed job is safe, because an existing tag with the same id is accepted; the release step creates the Release when it is absent and otherwise uploads `manifest.json` and `commit-map` with `gh release upload --clobber` (`gh release create` fails when the Release exists). Check the organization's immutable-releases setting before the first public run, since that setting can forbid adding an asset to a published Release (inferred, not tested; decision 146).
 
-**The release manifest is a release asset (ruling 72, decision 72 of the epic).** A release is recorded as a GitHub Release
+**The release manifest is a release asset (ruling 72).** A release is recorded as a GitHub Release
 that carries a schema-versioned `manifest.json` asset, uploaded by the publish job; the release notes are a
 rendering of that file, never the other way round, because an edit to the notes or a template change would break a
 parser of human text silently. This plan fixes the shape (it is the first definition):
@@ -236,7 +236,7 @@ Checks the finished machinery must pass; write them as scripts or CI steps befor
   equals `pandoc -D latex` and `beamer.template` equals `pandoc -D beamer`. Q1 pins 3.10 through
   v1.12.1 and 3.13 from v1.12.2 (verified, `configuration`, line 16), so at Q1\'s head the targets
   agree and `pandoc.targets` has one entry for now; keep the list so the check survives the next skew.
-- [ ] **`CONTRACT.md`, `filters/modules/profile_contract.lua` and a lock file** (plan 03a; plan 01a created the `CONTRACT.md` stub, and this plan adds the release runbook section to it): the host
+- [ ] **`CONTRACT.md`, `filters/modules/profile_contract.lua` and a lock file** (plan 03a; plan 01a created the `CONTRACT.md` stub; this plan adds the Q1 pull runbook to it, and the release procedure lives only in `RELEASING.md`, which the stub links; decision 145): the host
   contract in prose and as a machine-readable schema; CI fails when one changes without the other.
   The direction-2 guards (plan 03a) also run here.
 - [ ] luaunit: Q1\'s `tests/unit-lua` has **four** test files (`path`, `mediabag`, `typst-css`,
@@ -303,8 +303,7 @@ Checks the finished machinery must pass; write them as scripts or CI steps befor
 - [ ] Name the workflow files and the release scripts: `ci.yml`, `publish-splits.yml`, `import-dry-run.yml` (plan 02b reads its runs) and `q1-differential-scheduled.yml` (committed disabled; the script it calls, `scripts/q1-differential`, lands in plan 07a0). Add `scripts/make-manifest` (builds `manifest.json`). The publish job creates the GitHub Release (`gh release create`) and attaches `manifest.json` and `scripts/ci/commit-map` (plan 01a commits it).
 - [ ] Write `RELEASING.md`: tag `vX.Y.Z` on `main`, watch the publish job, then `git ls-remote origin
   'refs/tags/split/vX.Y.Z/*'` lists six tags; a failed publish is re-run (idempotent); a release with a wrong tree
-  is never deleted or moved, a new PATCH release replaces it and the bad release\'s notes say do not pull it (q2 pulls only `v*` tags and may downgrade to an older one, decision 95). State that the ruleset has an admin bypass for the releaser (ruling 71), and that the `manifest.json` asset (ruling 72) and `commit-map` are attached to the Release. Bumping the `git-filter-repo` pin is a MAJOR release
-  (decision 57): before it, re-split every published release with the new build in a scratch clone; if any id
+  is never deleted or moved, a new PATCH release replaces it and the bad release\'s notes say do not pull it (q2 pulls only `v*` tags and may downgrade to an older one). State that the ruleset has an admin bypass for the releaser, and that the `manifest.json` asset (the machine-readable record of a release; the release notes are only a rendering of it) and `commit-map` are attached to the Release. Bumping the `git-filter-repo` pin is a MAJOR release: before it, re-split every published release with the new build in a scratch clone; if any id
   differs, the bump needs the user\'s ruling, because the re-split guard would then fail on every later publish.
 - [ ] Add `scripts/verify-q1-subtrees` (decision 59), tests first against a scratch Q1 root with the six subtrees
   (the spike item 7 harness builds one): given a release, it reads the release\'s `manifest.json` asset (ruling 72; `gh release download <tag> -p manifest.json`, or a local path for tests), not the release notes, and, in a Q1 checkout,

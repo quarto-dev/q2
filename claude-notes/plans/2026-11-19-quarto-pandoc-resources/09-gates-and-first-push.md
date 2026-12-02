@@ -66,16 +66,19 @@ Per the user\'s standing rule, approval for one outward action does not carry to
 
 | # | Action | Command shape | The SHA it must equal | Evidence to record |
 |---|---|---|---|---|
-| 0 | Open the staleness-alarm PR on q2 `main`, merge it (the user merges) and dispatch the workflow once; this is Gate 6 and is independent of the other rows | `git push origin <branch>:feature/<id>-<slug>`, `gh pr create`, `gh workflow run pandoc-resources-pull-check.yml` | the merged `main` SHA | `gh run list --workflow=pandoc-resources-pull-check.yml --branch main`, in `09-evidence/gate6.md` |
+| 0 | Open the staleness-alarm PR on q2 `main`, merge it (the user merges) and dispatch the workflow once; this is Gate 6 and is independent of the other rows | `git push origin <branch>:feature/<id>-<slug>`, `gh pr create`, `gh workflow run pandoc-resources-pull-check.yml` | the merged `main` SHA | `gh run list --workflow=pandoc-resources-pull-check.yml --branch main --json databaseId,headSha,conclusion --limit 5`, in `09-evidence/gate6.md`: a run whose `conclusion` is `success` and whose `headSha` equals `git rev-parse origin/main` after the merge |
 | 1 | Create the private staging repo and make the first push (at plan 01a time, before Gate 2) | `gh repo create <user>/quarto-pandoc-resources --private`, then push the seeded branch | the seeded tip | `git ls-remote <staging> <branch>` equals `git rev-parse HEAD` |
 | 2 | Re-push to staging at Gate 2, and after any later repo commit (this also covers the pushes of 01b\'s workflows, 07a-0\'s blobs and scripts, and 01c to staging before Gate 2) | `git push staging <branch>` | the Gate 2 SHA | `09-evidence/gate2-runs.json` |
-| 2b | Administer the staging repo: push and delete a throwaway tag, apply the tag ruleset and settings, dispatch workflows | the payload from `RELEASING.md` (decision 80) applied to staging first, `git push staging <tag>`, `gh workflow run` | the Gate 2 SHA | the ruleset JSON read back with `gh api repos/<user>/quarto-pandoc-resources/rulesets`, and the run ids in `gate2-runs.json` |
+| 2b | Administer the staging repo: push and delete a throwaway tag, apply the tag ruleset and settings, dispatch workflows | the payload from `RELEASING.md` (decision 80) applied to staging first, `git push staging <tag>`, `gh workflow run` | the Gate 2 SHA | the ruleset read back (see the ruleset check below), and the run ids in `gate2-runs.json` (collect them with `gh run list --limit 200 --json databaseId,headSha,conclusion`, since `gh run list` shows 20 runs by default) |
 | 3a | Push the `q1/base` tag to the public repo before `main`, so the first public CI run of `scripts/check-history` finds it | `git push origin q1/base` | SEED-TIP (plan 01a) | `git ls-remote origin refs/tags/q1/base` equals SEED-TIP |
 | 3 | Push `main` to the public repo (it already exists and is empty; the epic does not create it) (only `main`; the publish job creates the split branches). The staging CI must already be green at the same SHA | `git push origin <rehearsed local branch>:main` (the rehearsed branch\'s commit objects, decision 71, not a repeat of the filter-repo command) | the Gates 2 and 4 SHA | `git ls-remote origin main` |
-| 4 | Apply the repo settings and the tag ruleset (after the push of `main`, before any tag) | `gh api` calls from `RELEASING.md` | n/a | the ruleset JSON from `gh api`, with the admin bypass for the releaser |
-| 5 | Push the tag `v0.1.0`, after the public CI is green on `main` | `git push origin v0.1.0` | the public `main` tip | the publish job\'s run, and `git ls-remote origin 'refs/tags/split/v0.1.0/*'` listing six tags |
+| 4 | Apply the repo settings and the tag ruleset (after the push of `main`, before any tag) | `gh api` calls from `RELEASING.md` | n/a | the ruleset read back (see the ruleset check below), with the admin bypass for the releaser |
+| 5 | Push the tag `v0.1.0`, after the public CI is green on `main` | `git ls-remote origin main` must equal the Gate 2 SHA first (a stray push or the weekly import workflow may have moved `main`); then `git push origin v0.1.0`, with the tag on that commit | the Gate 2 SHA (the public `main` tip) | the publish job\'s run, and `git ls-remote origin 'refs/tags/split/v0.1.0/*'` listing six tags |
 
 Notes on the table:
+
+- **What each row needs.** Check `gh auth status` and compare its scopes line with this list before each row. Rows 0, 2, 3a and 3 push commits (row 0 and row 2 push `.github/workflows` files), so an HTTPS token needs the `workflow` scope as well as `repo`. Rows 1 to 2b and 4 need admin on the repo they administer. The pre-push reads below need the `admin:org` scope and organization ownership.
+- **The ruleset check (rows 2b and 4).** `gh api repos/<owner>/quarto-pandoc-resources/rulesets` lists rulesets without their rules, so read each one by id: `gh api repos/<owner>/quarto-pandoc-resources/rulesets/<id> --jq '{target, enforcement, refs: .conditions.ref_name.include, rules: [.rules[].type], bypass: .bypass_actors}'`. Expect `target` `tag`, `enforcement` `active`, `refs` containing the three patterns of the `RELEASING.md` payload (`refs/tags/v*`, `split/**` and `q1/**`), `rules` containing `deletion` and `update`, and the releaser's bypass actor. The ruleset's `q1/**` clause means the `q1/base` tag pushed in row 3a is unprotected until row 4 applies the ruleset.
 
 - The order is: push `q1/base` (3a), push `main` (3), apply the settings (4), wait for the public CI to be green, tag (5).
 - The tag push is its own outward action and needs its own permission.
@@ -109,15 +112,15 @@ Run just before permission 3a, the first public push (`q1/base`; permission 3 pu
 - the default branch is `main` (after creating the public repo, `gh api repos/quarto-dev/quarto-pandoc-resources --jq .default_branch`);
 - the only tag before the first release is `q1/base` (`git for-each-ref refs/tags`), and it points at the seeded tip
   recorded in plan [01a](01a-repo-seed.md) (`git rev-parse q1/base` equals SEED-TIP, the seeded tip recorded in plan 01a; `main` may be later, at MAIN-TIP);
-- the filter-repo command in the README equals the one run, and `git filter-repo --version` prints the pinned build id;
+- the filter-repo command in the README equals the one run, and `git filter-repo --version` prints `a40bce548d2c` (the build id of the PyPI 2.47.0, plan 01b);
 - `scripts/check-history` passes;
-- gitleaks over the full history at the Gate 2 SHA reports clean, or the user rules each finding (plan 01a scanned only the seed; decision 132). A push-protection rejection stops the push, and the user chooses to bypass it or rewrite the history before any retry.
+- gitleaks over the full history at the Gate 2 SHA reports clean, or the user rules each finding (plan 01a scanned only the seed; decision 132). A push-protection rejection stops the push, and the user chooses to bypass it or rewrite the history before any retry. State the cost of a rewrite first (decision 143): a rewrite changes every seeded commit id, so it invalidates Gates 2 and 4, the staging SHAs, the six split ids that plan [07a-1](07a1-q1-proof-of-concept.md) pulled, plan 07a-1's `Q1-DIFF.md` evidence, and the q2 pulls, and it re-runs plan 10; a bypass invalidates nothing. Neither is chosen without the user's own yes.
 
 Then push `main` and verify with `git ls-remote` (permission 3). Apply the repository settings on the public repo before
 the first tag (Issues on, squash merging off, the tag ruleset, the aggregate required check) and check them with `gh api`;
 the private staging repo\'s settings do not carry over (permission 4). Once the public CI is green, tag `v0.1.0` and
 follow `RELEASING.md` (permission 5); check that the six split ids equal the ones plan [07a-1](07a1-q1-proof-of-concept.md)
-pulled (plan [10](10-final-assembly.md), step 4). Keep the staging repo until the q2 PR merges (decision 71).
+pulled. Plan [10](10-final-assembly.md) starts after the tag exists: its step 2 re-adds the subtree from `v0.1.0` (decision 138). Keep the staging repo until the q2 PR merges (decision 71).
 
 ## Gate 2 inputs from other plans
 
@@ -138,6 +141,7 @@ Each gate is a check that can fail, so state the check before recording the evid
 - [ ] Gate 2: record `09-evidence/gate2-runs.json` and `gate2-logs.txt` (decision 71) with the repo SHA; keep the staging repo until the q2 PR merges.
 - [ ] Gate 3: record the contract test results of both CIs with their commits.
 - [ ] Gate 4: record `09-evidence/gate4.md`: the 07a-1 report and, by hand, its repo SHA and the six split ids.
+- [ ] Gate 5 also checks the documents the epic leaves behind (decision 145): `grep -rnE 'decision [0-9]|ruling [0-9]|plan [0-9]{2}' CONTRACT.md RELEASING.md README.md` in the repo, and the same grep over `dev-docs/pandoc-resources-pull.md`, `dev-docs/filter-host.md`, the new Rust and Lua sources and the error messages in q2, finds nothing; record the empty output.
 - [ ] Gate 5: run `cargo xtask verify` (with the WASM leg) on the development branch and record `git rev-parse HEAD` (q2) and the repo tip SHA here, and the notices and line-ending check results.
 - [ ] Gate 6: record the successful `gh run list` line for the staleness alarm on `main`.
 - [ ] Permissions 0 to 5 in order (with 2b and 3a), each recorded with the evidence in the table. Permissions 6 and 7 are in plan [10](10-final-assembly.md).

@@ -252,6 +252,8 @@ state and stay in q2\'s list until a human rules on them
 
 Derived from the rules above; this plan has no tests of its own beyond the driver\'s.
 
+- [ ] **`reach` derivation (decision 126).** With a hand-written `census.jsonl` and `recordings/corpus-manifest.json`, the driver writes `reach = q2` for an entry whose `ran` is true on a fixture of class `q2-reachable`, `synthetic` for one that ran only on `synthetic` fixtures, and `none` for one that never ran; a member uses its per-member `ran`. The join key is `(fixture, format)`. The driver refuses to append a `kept` verdict whose `reach` is not `q2` (the evidence rule above).
+
 - [ ] **Resume rule.** A row already present for the same (entry, `corpus_id`, `baseline_share_tree_id`) is skipped by
   the driver.
 - [ ] **Non-vacuous removal.** A `removed` verdict for an entry that never ran (census `ran = false` on every fixture of
@@ -264,8 +266,7 @@ Derived from the rules above; this plan has no tests of its own beyond the drive
 
 - [ ] **Loop driver.** Write the driver that, per ledger row to judge, generates the throwaway profile variant, runs plan
   04a\'s `replay` with `--share-dir`, `--template-dir` and `--stderr-out`, compares outputs and stderr to the baseline,
-  and appends the ledger row (with `corpus_id`, `baseline_share_tree_id`, `reach` and `evidence`). It is a script, no agent.
-  Open: where it lives (script or xtask), and its resume and ledger-append code; no plan names it.
+  and appends the ledger row (with `corpus_id`, `baseline_share_tree_id`, `reach` and `evidence`). It is a script, no agent. Before it judges any row it reads plan 06a's `census.jsonl` and plan 04b's `recordings/corpus-manifest.json`, joins them on `(fixture, format)`, and derives `reach` per entry (members by their per-member `ran`) for each row it appends. Where it lives (script or xtask), and its resume and ledger-append code, are decided when this item starts and recorded here; no other plan names it.
 - [ ] **Generators.** `ledger.md` (the summary that must pass `q2 render --strict`) and `06-pruning/review/<entry>.diff` per
   review-queue entry.
 - [ ] **Throwaway-branch layout** for the combined run and the bisect.

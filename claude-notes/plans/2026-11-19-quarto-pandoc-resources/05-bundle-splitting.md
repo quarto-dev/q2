@@ -227,6 +227,7 @@ trace wrapper reads `display_name` and `plural` from `list` to map runtime names
   profile, runs in plan 03b (decision 63), since this plan\'s loader has no profile discovery.
 - [ ] Verify the shim and `file_metadata()` interactions with the spike\'s measurements: re-run the replay oracle
   on the committed recordings that plan 04a replays and that cover the shim and books (the 24 sets), and record the result here.
+- [ ] **Rebase the carry onto the landed seam and own its conflicts (decision 141).** After this plan lands on the repo's `main`, rebase `q2-carry` onto `main` with the rows this plan replaces dropped (plan 01a). This plan owns the resolution when the rebase conflicts: the carry rows that edit the `main.lua` default list (this plan replaces that list with the registry) and the carry row whose guard sits in the `resourcerefs.lua` Image handler (this plan splits that handler into the member `resource_refs_image`) are the expected conflicts. Resolve each by re-expressing the carried patch against the new registry or member, not by keeping the old hunk, run the replay oracle (plan 04a) on the carry tip, and record the carry tip SHA and each conflict with its resolution here. Plan 03a and later plans start from that carry tip.
 - [ ] Record the member names that plans 06a, 06b and 08a to 08c depend on, in the inventory table.
 - [ ] Split `normalize` into named steps (ruling above), the `normalize` steps test first.
 - [ ] **Q1 differential (ruled 2026-11-30, decision 40).** When this plan is done, re-run the 07a-0 differential
