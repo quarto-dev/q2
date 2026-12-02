@@ -2,7 +2,7 @@
 title: '08c - q2 Rust rows (12 and 14) and the end of the patch work'
 date: 2026-12-01
 description: 'Lands the two patch rows that touch q2 Rust: the book-numbering revert with an epub appendix stamp as a post-merge pass, and the Typst editorial-marks partial with a host-set variable. Ends the patch work with the Q1 differential and the inputs to Gate 5.'
-status: draft  # Split out of the old plan 08 on 2026-12-01 (decision 77); row 12 amended by ruling 73. Dispositions settled 2026-11-20 and 2026-11-24; row 14 option B ruled 2026-11-30.
+status: draft
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
@@ -15,6 +15,22 @@ re-run and recorded with every difference on the allow-list, and the end-state S
 repo tip SHA) are recorded in this plan as the inputs to Gate 5 (plan 09 runs `cargo xtask verify` with the WASM leg
 on them).
 
+## Decisions implemented
+
+The numbers refer to the epic's decision log. This plan states each rule once.
+
+- 2: Scope: five trees, mirroring Q1\'s `src/resources/` exactly.
+- 16: Baseline freeze rule.
+- 40: The Q1 differential runs at the end of each of plans 05, 03b and 08c.
+- 52: A Typst partial the repo adds is a declared Q1 change, enforced in CI.
+- 73: Row 12\'s epub appendix stamp is a post-merge epub-only pass.
+- 90: Row 14\'s fallback is pre-approved, and the byte check runs first.
+- 91: Q2-side gates and reports are explicit.
+- 93: Each worker has its own checkout.
+- 128: Each plan that changes the shared repo lands on `main`, then rebases the carry.
+- 133: Checkpoints and gates in the seam rows.
+- 142: A red differential has a fixed triage.
+
 ## Overview
 
 The catalog (all 14 rows and the PR 14913 correction) is in [plan 08a](08a-upstream-fixes.md); the seam consumers are in
@@ -26,91 +42,78 @@ drops the patch and nothing is left to do here (catalog row 13 in plan 08a).
 
 ## The designs for this plan\'s rows
 
-5. **Row 12: revert, no seam.** The options were an accessor `book_item_info(header)`, a member
-   replacement, or shim translation. The deciding fact: q2 **can** populate
-   `currentFileMetadataState()` (verified). `crates/quarto-core/src/project/book/merge.rs:115`
-   (`marker_blocks`, defined at line 115; `file_metadata_marker_text` is at line 104) already emits Q1\'s exact comment markers;
-   `file_metadata()` is member 1 of the same `pre-combined-figures-theorems-etc` bundle as
-   `book_numbering` (`main.lua:406,408`); and q2 already relies on it (`resolve_book_file_targets` runs
-   with `single-file-book`, and `links.rs` tracks the file positionally from the markers). The attribute
-   route was chosen to avoid "scanning backward through preceding markers" (`merge.rs:138-141`) and
-   because the Lua tests used no markers. The only real difference is the epub appendix mark: q2 types
-   appendix chapters "chapter" and the divider "appendix" (`merge.rs:32-37`), and Q1\'s epub rule never
-   fires. **That is a wrong-table bug in Q1** (verified 2026-11-20 with a real Q1 build): Q1 keeps a
-   positional flag, `fileMetadataState.appendix`, which `common/filemetadata.lua` sets when it parses the
-   item typed `"appendix"`, but the rule reads `file.appendix` (the per-item JSON) instead of
-   `currentFileMetadataState().appendix`. A one-line Lua change fixes it with no TypeScript change: 0
-   `epub:type="appendix"` marks before, exactly one after, on a minimal book. It is filed as
-   [quarto-cli#15408](https://github.com/quarto-dev/quarto-cli/issues/15408); see the epic\'s Q1 bug
-   ledger. **Two stages:** (1) now, revert the patch and have q2 stamp
-   `epub:type="appendix"` on appendix-chapter H1s for epub targets, so q2\'s epub output is unchanged;
-   (2) when the one-line fix lands in the repo (a fix-class commit after the identity gate, on plan 07a1\'s
-   allow-list), q2 gets the mark from the shared Lua, because q2\'s merge already emits the divider typed
-   `"appendix"` and the positional flag flips on it (inferred; needs the book fixture), and the Rust stamp
-   is dropped. Stage 1 needs a q2 book fixture (typst and epub) with the Lua reverted; expect Typst
-   and epub unchanged (not run).
+5. **Row 12: revert, no seam.** The options were an accessor `book_item_info(header)`, a member replacement, or shim translation.
+   The deciding fact: q2 **can** populate `currentFileMetadataState()` (verified).
+   `crates/quarto-core/src/project/book/merge.rs:115` (`marker_blocks`, defined at line 115; `file_metadata_marker_text` is at
+   line 104) already emits Q1\'s exact comment markers; `file_metadata()` is member 1 of the same
+   `pre-combined-figures-theorems-etc` bundle as `book_numbering` (`main.lua:406,408`); and q2 already relies on it
+   (`resolve_book_file_targets` runs with `single-file-book`, and `links.rs` tracks the file positionally from the markers). The
+   attribute route was chosen to avoid "scanning backward through preceding markers" (`merge.rs:138-141`) and because the Lua
+   tests used no markers. The only real difference is the epub appendix mark: q2 types appendix chapters "chapter" and the divider
+   "appendix" (`merge.rs:32-37`), and Q1\'s epub rule never fires. **That is a wrong-table bug in Q1** (verified with a real Q1
+   build): Q1 keeps a positional flag, `fileMetadataState.appendix`, which `common/filemetadata.lua` sets when it parses the item
+   typed `"appendix"`, but the rule reads `file.appendix` (the per-item JSON) instead of `currentFileMetadataState().appendix`. A
+   one-line Lua change fixes it with no TypeScript change: 0 `epub:type="appendix"` marks before, exactly one after, on a minimal
+   book. It is filed as [quarto-cli#15408](https://github.com/quarto-dev/quarto-cli/issues/15408); see the epic\'s Q1 bug ledger.
+   **Two stages:** (1) now, revert the patch and have q2 stamp `epub:type="appendix"` on appendix-chapter H1s for epub targets, so
+   q2\'s epub output is unchanged; (2) when the one-line fix lands in the repo (a fix-class commit after the identity gate, on
+   plan 07a1\'s allow-list), q2 gets the mark from the shared Lua, because q2\'s merge already emits the divider typed
+   `"appendix"` and the positional flag flips on it (inferred; needs the book fixture), and the Rust stamp is dropped. Stage 1
+   needs a q2 book fixture (typst and epub) with the Lua reverted; expect Typst and epub unchanged (not run).
 
-   **Ruling 73 (2026-12-01): where the stage-1 stamp lives.** `merge_book_chapters(chapters, meta, book_config)` at
+   **Where the stage-1 stamp lives (decision 73).** `merge_book_chapters(chapters, meta, book_config)` at
    `crates/quarto-core/src/project/book/merge.rs:345` is target-agnostic and has no format argument; its callers are
-   `single_file_render.rs:454` and the tests at `links.rs:389` and `images.rs:201`. The stamp is a **post-merge,
-   epub-only pass**: `fn stamp_epub_appendix(&mut Pandoc)`, called from `single_file_render.rs:454` when the target is
-   epub. `merge_book_chapters` and its callers keep their signature, and the merge stays format-neutral. The rejected
-   alternative was an `epub: bool` parameter on `merge_book_chapters`.
-7. **Row 14 (the Typst editorial marks): a shared partial with a conditional include.** Facts
-   (verified 2026-11-20): `editorial-marks.typ` defines eight Typst functions (`quarto-insert`,
-   `-delete`, `-highlight`, `-edit-comment` and their `-block` variants). Only q2\'s Rust
-   `EditorialMarksTypstTransform` calls them, for q2-only `[++ ]`, `[-- ]`, `[!! ]` and `[>> ]` syntax
-   (GH #1102, commit `bab2b1bc1`, by Carlos Scheidegger), so nothing in Q1 emits a call. An
-   unconditional include is behavior-inert for Q1 but **not byte-neutral**: pandoc inlines the partial
-   into every Typst document, so every Q1 `.typ` output would gain 71 lines. Verified with pandoc 3.13: a
-   partial named in a false `$if(var)$` branch is still resolved at template-compile time (a missing file
-   is an error even when the branch is not taken), but with the file present and the variable unset the
-   output contains no trace of it. So the repo ships the partial and `definitions.typ` carries
-   `$if(editorial-marks)$$editorial-marks.typ()$$endif$`, **glued to the last directive of the file**
-   (`...$endif$$if(editorial-marks)$$editorial-marks.typ()$$endif$` and then the final newline). On its own lines
-   the guard adds a blank line at the end of `definitions.typ` and another further down in every Q1 `.typ` output
-   (verified in round 4: all 10 Typst renders of the differential changed); glued, Q1\'s Typst output is
-   byte-identical (verified, 10 of 10). q2 sets the variable on every Typst render
-   through a metadata hook (the mechanism `pandoc_target/tex_pdf_standard.rs`, called from `tex.rs::prepare_ast`, already uses for `pdfstandard`, and
-   `hooks.rs` for `css`; verified present, not yet written). The name is `editorial-marks`, not
-   `quarto-editorial-marks`: templates here do not prefix variables, and the name is unlikely to
-   collide. Always-on keeps q2\'s output unchanged; setting it only when the transform emitted a mark
-   would shrink most Typst outputs by 71 lines but change the Typst snapshots that embed the template
-   (for example `book_refactor_guard`), so that is separate work. Q1 never sets the variable, so its
-   output is unchanged given the Q1 change below. The partial does not ship "unused" in an unpatched Q1: Q1 stages
-   only the seven partials in the partial list in `format-typst.ts` (lines 138-144 at the pin, 139-145 at `07cd4e352`), and the `definitions.typ` reference makes pandoc look for
-   an eighth at parse time (verified 2026-11-30 with pandoc 3.13: exit 97, "Could not find data file
-   'templates/editorial-marks.typ'", with the variable unset). **Ruled 2026-11-30 (option B):** the Q1 adoption
-   change (07b) adds `"editorial-marks.typ"` to that list. The alternative, inlining the 71-line body into
-   `definitions.typ` behind `$if(editorial-marks)$` (verified byte-identical for Q1 and q2 when the closing
-   `$endif$` follows the last `}` on the same line), was declined, to keep the partial separate. Round 4 answered
-   the two checks this row carried: the glued guard emits zero bytes for Q1, and `typst-gather.toml` discovery and
-   `tools/copy-typst-partials.ts` tolerate the extra partial, so the `format-typst.ts` list is the only Q1 change
-   (plan 07a1, step 7). One check remains: q2\'s Typst output with `editorial-marks` set must equal today\'s carried
-   form, which puts `$editorial-marks.typ()$` on its own line (`definitions.typ:259-260`); compare q2\'s Typst recordings and snapshots after the change (not run). The replay oracle runs it: with the
-   guarded template swapped in and `--metadata editorial-marks=true` added (plan 04a), the 6 Typst recordings must
-   replay byte-identical to `reference/`; without the flag they lose the 71 lines, which is the check\'s negative
-   control. This
-   makes `editorial-marks.typ` one of the repo-only files inside a mirrored tree (epic decision 2, amended
-   2026-11-24 to a list). If q2\'s bytes differ once the glued form is used (the glued form drops the blank line and the `$--`
-   comment line at `definitions.typ:257-259`, and blank-line handling in pandoc templates cannot be predicted by
-   reading), that is a design question (raised in the fourth review, 2026-12-01): choose a newline inside the `$if$` body.
+   `single_file_render.rs:454` and the tests at `links.rs:389` and `images.rs:201`. The stamp is a **post-merge, epub-only pass**:
+   `fn stamp_epub_appendix(&mut Pandoc)`, called from `single_file_render.rs:454` when the target is epub. `merge_book_chapters`
+   and its callers keep their signature, and the merge stays format-neutral. The rejected alternative was an `epub: bool`
+   parameter on `merge_book_chapters`.
+7. **Row 14 (the Typst editorial marks): a shared partial with a conditional include.** Facts (verified): `editorial-marks.typ`
+   defines eight Typst functions (`quarto-insert`, `-delete`, `-highlight`, `-edit-comment` and their `-block` variants). Only
+   q2\'s Rust `EditorialMarksTypstTransform` calls them, for q2-only `[++ ]`, `[-- ]`, `[!! ]` and `[>> ]` syntax (GH #1102,
+   commit `bab2b1bc1`, by Carlos Scheidegger), so nothing in Q1 emits a call. An unconditional include is behavior-inert for Q1
+   but **not byte-neutral**: pandoc inlines the partial into every Typst document, so every Q1 `.typ` output would gain 71 lines.
+   Verified with pandoc 3.13: a partial named in a false `$if(var)$` branch is still resolved at template-compile time (a missing
+   file is an error even when the branch is not taken), but with the file present and the variable unset the output contains no
+   trace of it. So the repo ships the partial and `definitions.typ` carries `$if(editorial-marks)$$editorial-marks.typ()$$endif$`,
+   **glued to the last directive of the file** (`...$endif$$if(editorial-marks)$$editorial-marks.typ()$$endif$` and then the final
+   newline). On its own lines the guard adds a blank line at the end of `definitions.typ` and another further down in every Q1
+   `.typ` output (verified: all 10 Typst renders of the differential changed); glued, Q1\'s Typst output is byte-identical
+   (verified, 10 of 10). q2 sets the variable on every Typst render through a metadata hook (the mechanism
+   `pandoc_target/tex_pdf_standard.rs`, called from `tex.rs::prepare_ast`, already uses for `pdfstandard`, and `hooks.rs` for
+   `css`; verified present, not yet written). The name is `editorial-marks`, not `quarto-editorial-marks`: templates here do not
+   prefix variables, and the name is unlikely to collide. Always-on keeps q2\'s output unchanged; setting it only when the
+   transform emitted a mark would shrink most Typst outputs by 71 lines but change the Typst snapshots that embed the template
+   (for example `book_refactor_guard`), so that is separate work. Q1 never sets the variable, so its output is unchanged given the
+   Q1 change below. The partial does not ship "unused" in an unpatched Q1: Q1 stages only the seven partials in the partial list
+   in `format-typst.ts` (lines 138-144 at the pin, 139-145 at `07cd4e352`), and the `definitions.typ` reference makes pandoc look
+   for an eighth at parse time (verified with pandoc 3.13: exit 97, "Could not find data file 'templates/editorial-marks.typ'",
+   with the variable unset). The Q1 adoption change (07b) adds `"editorial-marks.typ"` to that list. The alternative, inlining the
+   71-line body into `definitions.typ` behind `$if(editorial-marks)$` (verified byte-identical for Q1 and q2 when the closing
+   `$endif$` follows the last `}` on the same line), was declined, to keep the partial separate. The two checks this row carried
+   are answered: the glued guard emits zero bytes for Q1, and `typst-gather.toml` discovery and `tools/copy-typst-partials.ts`
+   tolerate the extra partial, so the `format-typst.ts` list is the only Q1 change (plan 07a1, step 7). One check remains: q2\'s
+   Typst output with `editorial-marks` set must equal today\'s carried form, which puts `$editorial-marks.typ()$` on its own line
+   (`definitions.typ:259-260`); compare q2\'s Typst recordings and snapshots after the change (not run). The replay oracle runs
+   it: with the guarded template swapped in and `--metadata editorial-marks=true` added (plan 04a), the 6 Typst recordings must
+   replay byte-identical to `reference/`; without the flag they lose the 71 lines, which is the check\'s negative control. This
+   makes `editorial-marks.typ` one of the repo-only files inside a mirrored tree (epic decision 2). If q2\'s bytes differ once the
+   glued form is used (the glued form drops the blank line and the `$--` comment line at `definitions.typ:257-259`, and blank-line
+   handling in pandoc templates cannot be predicted by reading), put a newline inside the `$if$` body; this fallback is
+   pre-approved (decision 90).
 
 ## Test specification (first)
 
 - [ ] **Neutral for Q1.** (Shared with plan 08a.) Q1\'s default list and its luaunit tests give identical results before
   and after; the output side is proved in plan 07a1.
-- [ ] **Parity for q2.** q2\'s output for the docx, pptx, epub, typst, gfm, odt and TeX corpora is unchanged by each move,
-  by the replay oracle in identity mode (plan 04a), and every golden passes. The recorded-request tests need care (round-2
-  review, verified by reading; the test names and lines are to be re-checked): row 14 rewrites a line of
-  `definitions.typ`, and the typst recorded-request test
-  (`typst_request_matches_the_recorded_native_run`, `pandoc_request_prepare.rs:647`, line number verified in the fourth review, 2026-12-01; re-check it before editing) compares the live staged
-  template bytes with the recording\'s `pandoc-typst-template/`, so it would fail. At that step the test
-  swaps the compared template directory, the way plan 04a\'s replay swaps the share tree with `--share-dir`;
-  recapturing the recording would break the baseline freeze (decision 16). Setting the variable also changes the
-  recorded request\'s input AST meta or params, so the input and golden side moves as well as the template bytes.
-  `pandoc-request.golden.json` regenerates in each commit that changes a filter byte, because every filter byte change
-  moves `share_tree_version`.
+- [ ] **Parity for q2.** q2\'s output for the docx, pptx, epub, typst, gfm, odt and TeX corpora is unchanged by each move, by the
+  replay oracle in identity mode (plan 04a), and every golden passes. The recorded-request tests need care (verified by reading;
+  the test names and lines are to be re-checked): row 14 rewrites a line of `definitions.typ`, and the typst recorded-request test
+  (`typst_request_matches_the_recorded_native_run`, `pandoc_request_prepare.rs:647`, line number verified; re-check it before
+  editing) compares the live staged template bytes with the recording\'s `pandoc-typst-template/`, so it would fail. At that step
+  the test swaps the compared template directory, the way plan 04a\'s replay swaps the share tree with `--share-dir`; recapturing
+  the recording would break the baseline freeze (decision 16). Setting the variable also changes the recorded request\'s input AST
+  meta or params, so the input and golden side moves as well as the template bytes. `pandoc-request.golden.json` regenerates in
+  each commit that changes a filter byte, because every filter byte change moves `share_tree_version`.
 - [ ] **Fix-class commits** (the epub fix once it lands) carry a test that flips when they land, and an entry in plan 04a's `expected-diffs.toml` (decision 142).
 
 Per row, the seam (plan 03a\'s contract) and the test that fails before the move:
@@ -123,44 +126,66 @@ Per row, the seam (plan 03a\'s contract) and the test that fails before the move
 ## Checklist
 
 - [ ] **Row 14 starts with the byte check (decision 90).** Before regenerating anything, render a fixture with pandoc 3.13 and the glued `$endif$$if(editorial-marks)$` form and compare q2\'s Typst bytes with the recorded request. If they differ, put a newline inside the `$if$` body (pre-approved; Q1 stays identical because the body is emitted only when the variable is set) and say so here. The recorded-request test also asserts that the request meta carries `editorial-marks=true` and fails when the hook is removed (negative control).
-- [ ] **Row 12 target check.** Before promising "when the target is epub", check that the target or format is available at the call in `single_file_render.rs:454` (a book-render path). If it is not, ruling 73\'s promise that callers keep their signature needs a format argument at that call site, and that is the user\'s decision: stop and ask.
+- [ ] **Row 12 target check.** Before promising "when the target is epub", check that the target or format is available at the call in `single_file_render.rs:454` (a book-render path). If it is not, decision 73\'s promise that callers keep their signature needs a format argument at that call site, and that is the user\'s decision: stop and ask.
 - [ ] After landing, run the pull-day rebuild chain of plan 02a or note that `q2 preview` and `q2 mcp` were not refreshed (decision 91).
-- [ ] Row 12 (ruling 73): revert `filters/quarto-pre/book-numbering.lua` to the pinned tag (the README\'s phrase
-  "additive, not a replacement" in `resources/pandoc-filters/README.md`, book-numbering entry, is corrected at the next refresh; plan 08a\'s catalog says
-  "revert"). Add `fn stamp_epub_appendix(&mut Pandoc)` in `crates/quarto-core/src/project/book/` and call it from
-  `single_file_render.rs:454` when the target is epub; `merge_book_chapters` (`merge.rs:345`) and its callers
-  (`links.rs:389`, `images.rs:201`) keep their signature. Delete `crates/quarto-core/tests/integration/book_numbering_lua.rs`
-  (its header says it tests exactly the attribute-read path; unregister it at `tests/integration/main.rs:27`) or rewrite its fixtures to carry
-  the file-metadata markers; the `merge.rs` unit tests at about lines 548-585, 677 and 857-885 assert
-  `quarto-book-item-appendix`, `-number` and `-depth` and need the same treatment (verified in the fourth review, 2026-12-01). State which `quarto-book-item-*`
-  attributes survive: keep `-type`, `-depth`, `-number` and `-file` (`links.rs` reads `-file`), drop `-appendix` only
-  if no reader remains. The unit test asserts `epub:type="appendix"` on the appendix-chapter H1 only, not on the divider.
-  Verify with plan 04b\'s book fixture (typst and epub). Report the golden and snapshot count (the `pandoc_request_books`
-  golden JSON `crates/quarto-core/tests/integration/pandoc_request_books/pandoc-input.golden.json`, which carries the stamped
-  attributes, and `book_refactor_guard`). Drop the stamp when the fix for quarto-cli#15408 reaches the repo.
+- [ ] Row 12 (decision 73): revert `filters/quarto-pre/book-numbering.lua` to the pinned tag (the README\'s phrase "additive, not a
+  replacement" in `resources/pandoc-filters/README.md`, book-numbering entry, is corrected at the next refresh; plan 08a\'s
+  catalog says "revert"). Add `fn stamp_epub_appendix(&mut Pandoc)` in `crates/quarto-core/src/project/book/` and call it from
+  `single_file_render.rs:454` when the target is epub; `merge_book_chapters` (`merge.rs:345`) and its callers (`links.rs:389`,
+  `images.rs:201`) keep their signature. Delete `crates/quarto-core/tests/integration/book_numbering_lua.rs` (its header says it
+  tests exactly the attribute-read path; unregister it at `tests/integration/main.rs:27`) or rewrite its fixtures to carry the
+  file-metadata markers; the `merge.rs` unit tests at about lines 548-585, 677 and 857-885 assert `quarto-book-item-appendix`,
+  `-number` and `-depth` and need the same treatment (verified). State which `quarto-book-item-*` attributes survive: keep
+  `-type`, `-depth`, `-number` and `-file` (`links.rs` reads `-file`), drop `-appendix` only if no reader remains. The unit test
+  asserts `epub:type="appendix"` on the appendix-chapter H1 only, not on the divider. Verify with plan 04b\'s book fixture (typst
+  and epub). Report the golden and snapshot count (the `pandoc_request_books` golden JSON
+  `crates/quarto-core/tests/integration/pandoc_request_books/pandoc-input.golden.json`, which carries the stamped attributes, and
+  `book_refactor_guard`). Drop the stamp when the fix for quarto-cli#15408 reaches the repo.
 - [ ] Row 14: add the shared partial and the conditional include, the q2 metadata hook (in `crates/quarto-core/src/pandoc_target/typst.rs`, setting `editorial-marks: true`; the recorded Typst request in `pandoc_request_prepare.rs` moves as well as the template bytes, so regenerate its golden), and the byte-diff
   check of Q1 Typst output with the one-line `format-typst.ts` partial-list addition applied (plus a negative
   control: without it the Q1 Typst render must fail, so the check cannot pass vacuously).
-- [ ] **Per-row gate for the rows of this plan.** Every row that edits Lua runs the WASM gate (`cd hub-client && npm run build:wasm && npm run test:wasm`) after its q2 pull, because the Lua is embedded in the WASM build (decision 146), and regenerates `pandoc-request.golden.json` in its own commit (`Q2_REGENERATE_GOLDEN=1 cargo nextest run -p quarto-core golden_file`) (each Lua byte change moves `share_tree_version`). Rows that touch Rust (12 and 14) run `cargo clippy -p quarto-core -p xtask --all-targets -- -D warnings`, `cargo nextest run -p quarto-core -E 'test(project::book::)'` for the row 12 unit tests (they sit in the lib binary, not in `integration`; name them `stamp_epub_appendix_*`, to be created) and `cargo nextest run -p quarto-core -E 'binary(integration) & test(<module>::)'` for the integration tests (new tests go in `tests/integration/<name>.rs`, registered alphabetized in `main.rs`; `.claude/rules/integration-tests.md`) and the Windows cross-check `cargo clippy -p quarto-core -p xtask --all-targets --target x86_64-pc-windows-msvc -- -D warnings`, and report the count and list of changed snapshots with one line on each (AGENTS.md). Row 14 also edits `crates/quarto-core/tests/integration/pandoc_replay_identity.rs` (plan 04a) to pass `--metadata editorial-marks=true` for the six Typst recordings, and shows the identity replay red without it, because plan 04a defers that argument to this row. Row 14 also runs its `(not run)` blank-line check on the glued `$endif$$if(editorial-marks)$` form first, before claiming the Typst replay is identical. Rows 12 and 14 are user-visible, so each records an end-to-end `cargo run --bin q2 -- render` with the exact invocation, a snippet and a note that the output was inspected (row 12: a book `--to epub`, then `unzip -l <epub>` to find the chapter members, and `unzip -p <epub> 'EPUB/text/*.xhtml'` (member layout unverified) piped to `grep 'epub:type="appendix"'`; row 14: a `.qmd` with a `[++ x ++]` mark `--to typst`, grep the `.typ` for the mark\'s markup). Each row lands on the repo\'s `main`; then `q2-carry` is rebased onto `main` with that row dropped (plan 01a; decision 93), this plan owning any conflict the rebase meets and resolving it as plan 05 does, by re-expressing the carried patch (decision 149), the identity oracle (plan 04a) runs on the carry tip (in q2, after the pull below, because the shim and the profile live in q2 from plan 03b on), q2 pulls with `--from <clone> --ref <carry tip>` (decision 128), and the golden is regenerated last. Render the edited notes with `q2 render --strict` after each tick, and write the row\'s repo `main` SHA and q2 SHA beside its tick, so a stopped session names its last green commit (decision 133).
-- [ ] **Q1 differential (ruled 2026-11-30, decision 40).** When this plan is done, re-run the 07a-0 differential with `--q1-patch format-typst-partials`, because the after tree fails every Typst render without it
-  (`scripts/q1-differential`: a real Q1 dev tree, before and after, typst, docx, latex, html, epub, pptx and gfm
-  plus a book), widened to revealjs, JATS and one extension, and record the result in this plan; every
-  difference is on the allow-list. About a minute per tree. It is the only check that can see construction-order
-  and key-order dependence, which the replay corpus cannot.
+- [ ] **Per-row gate for the rows of this plan.** Every row that edits Lua runs the WASM gate (`cd hub-client && npm run
+  build:wasm && npm run test:wasm`) after its q2 pull, because the Lua is embedded in the WASM build (decision 133), and
+  regenerates `pandoc-request.golden.json` in its own commit (`Q2_REGENERATE_GOLDEN=1 cargo nextest run -p quarto-core
+  golden_file`) (each Lua byte change moves `share_tree_version`). Rows that touch Rust (12 and 14) run `cargo clippy -p
+  quarto-core -p xtask --all-targets -- -D warnings`, `cargo nextest run -p quarto-core -E 'test(project::book::)'` for the row 12
+  unit tests (they sit in the lib binary, not in `integration`; name them `stamp_epub_appendix_*`, to be created) and `cargo
+  nextest run -p quarto-core -E 'binary(integration) & test(<module>::)'` for the integration tests (new tests go in
+  `tests/integration/<name>.rs`, registered alphabetized in `main.rs`; `.claude/rules/integration-tests.md`) and the Windows
+  cross-check `cargo clippy -p quarto-core -p xtask --all-targets --target x86_64-pc-windows-msvc -- -D warnings`, and report the
+  count and list of changed snapshots with one line on each (AGENTS.md). Row 14 also edits
+  `crates/quarto-core/tests/integration/pandoc_replay_identity.rs` (plan 04a) to pass `--metadata editorial-marks=true` for the
+  six Typst recordings, and shows the identity replay red without it, because plan 04a defers that argument to this row. Row 14
+  also runs its `(not run)` blank-line check on the glued `$endif$$if(editorial-marks)$` form first, before claiming the Typst
+  replay is identical. Rows 12 and 14 are user-visible, so each records an end-to-end `cargo run --bin q2 -- render` with the
+  exact invocation, a snippet and a note that the output was inspected (row 12: a book `--to epub`, then `unzip -l <epub>` to find
+  the chapter members, and `unzip -p <epub> 'EPUB/text/*.xhtml'` (member layout unverified) piped to `grep
+  'epub:type="appendix"'`; row 14: a `.qmd` with a `[++ x ++]` mark `--to typst`, grep the `.typ` for the mark\'s markup). Each
+  row lands on the repo\'s `main`; then `q2-carry` is rebased onto `main` with that row dropped (plan 01a; decision 93), this plan
+  owning any conflict the rebase meets and resolving it as plan 05 does, by re-expressing the carried patch (decision 128), the
+  identity oracle (plan 04a) runs on the carry tip (in q2, after the pull below, because the shim and the profile live in q2 from
+  plan 03b on), q2 pulls with `--from <clone> --ref <carry tip>` (decision 128), and the golden is regenerated last. Render the
+  edited notes with `q2 render --strict` after each tick, and write the row\'s repo `main` SHA and q2 SHA beside its tick, so a
+  stopped session names its last green commit (decision 133).
+- [ ] **Q1 differential (decision 40).** When this plan is done, re-run the 07a-0 differential with `--q1-patch
+  format-typst-partials`, because the after tree fails every Typst render without it (`scripts/q1-differential`: a real Q1 dev
+  tree, before and after, typst, docx, latex, html, epub, pptx and gfm plus a book), widened to revealjs, JATS and one extension,
+  and record the result in this plan; every difference is on the allow-list. About a minute per tree. It is the only check that
+  can see construction-order and key-order dependence, which the replay corpus cannot.
 - [ ] Reconcile PR 14913: record that Q1 gets the seams through plan 07a1; any upstream PR is the user\'s
   to open from the finished design.
 - [ ] Record this plan\'s end state for Gate 5 by appending to `09-evidence/gate5.md`: `git rev-parse HEAD` (q2), the repo tip SHA and `git rev-parse HEAD:resources/pandoc-resources` (the verify run itself is plan 09\'s Gate 5 item).
 
 ## Evidence for rows 12 and 14
 
-- **Row 12 and the epub repro (run, 2026-11-20).** A minimal book (`index.qmd`, `intro.qmd`,
-  `appendix-a.qmd`) rendered to epub with the same recipe (plan 08a, "Evidence that each Q1-neutral refactor is neutral"): 0 `epub:type="appendix"` marks as shipped;
-  with line 111 of `quarto-pre/book-numbering.lua` changed to read
-  `currentFileMetadataState().appendix`, exactly one, on `<section id="extra-material" ...>`.
+- **Row 12 and the epub repro (run).** A minimal book (`index.qmd`, `intro.qmd`, `appendix-a.qmd`) rendered to epub with the same
+  recipe (plan 08a, "Evidence that each Q1-neutral refactor is neutral"): 0 `epub:type="appendix"` marks as shipped; with line 111
+  of `quarto-pre/book-numbering.lua` changed to read `currentFileMetadataState().appendix`, exactly one, on `<section
+  id="extra-material" ...>`.
 - **Row 14:** the replay of the 6 Typst recordings with and without `editorial-marks` (design 7), the 10-of-10 byte
   identity of Q1 Typst output with the glued guard, and the exit-97 negative control.
 
 ## Open design questions
 
-None open, with one conditional (fourth review, 2026-12-01): if q2\'s Typst bytes differ with the glued form (design 7), the choice is a newline inside
-the `$if$` body, and that is the user\'s decision.
+None. If q2\'s Typst bytes differ with the glued form (design 7), the fallback is a newline inside the `$if$` body, which is
+pre-approved (decision 90).
