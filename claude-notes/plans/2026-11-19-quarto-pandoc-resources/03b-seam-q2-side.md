@@ -38,7 +38,6 @@ The numbers refer to the epic's decision log. This plan states each rule once.
 - 126: The census writes `census.jsonl`; the loop driver writes `reach`.
 - 128: Each plan that changes the shared repo lands on `main`, then rebases the carry.
 - 145: The documents the epic leaves behind stand without the epic.
-- 146: Folded.
 
 ## Overview
 
@@ -142,7 +141,7 @@ The ledger is `crates/quarto-core/filter-host/ledger.jsonl` (decision 53): appen
 | `needs_rust` | boolean | yes | human | stays in the ledger |
 | `side` | `rust`, `lua`, `undecided`, `rust-relies-on-lua` | yes (null at bootstrap) | human | selects `inert` or `dropped` |
 | `reach` | `q2`, `synthetic`, `none` | yes (null at bootstrap: unmeasured) | loop driver, joining plan 06a's `census.jsonl` with plan 04b's `corpus-manifest.json` (decision 126) | stays in the ledger; the evidence rule for `kept` (plan 06b) |
-| `fixture` | text (a recording or corpus fixture name) | yes; required on `excluded-pending` rows | human, loop | stays in the ledger; the generator checks that `census.jsonl` has a line for this entry and fixture with `ran = true` (decision 146) |
+| `fixture` | text (a recording or corpus fixture name) | yes; required on `excluded-pending` rows | human, loop | stays in the ledger; the generator checks that `census.jsonl` has a line for this entry and fixture with `ran = true` (decision 74) |
 | `gate` | `{ param = "..." }` or `{ flag = "..." }` (a JSON object) | yes at bootstrap; required on rows that derive `inert` (decision 74) | human, loop | `excluded[name].gate` |
 | `owner` | text | yes at bootstrap; required on rows that become excluded | human | `excluded[name].owner` |
 | `revisit` | text | yes at bootstrap; required on rows that become excluded | human | `excluded[name].revisit` |
@@ -226,7 +225,7 @@ yet (the state at the first push), every name reads as `kept` and the table is e
   builds the params blob for each corpus format from a fixture that actually uses the feature (a document with `code-fold`, a notebook link and so on; a blob from a fixture without the feature passes vacuously) and asserts the gate key is absent (a front-end change that
   starts emitting it fails and forces a decision); an entry gated by a `flag` is computed in Lua from the
   AST (`normalize/flags.lua`) and is not in the blob, so its test renders a fixture that contains the trigger node through the trace and
-  asserts the flag stays false (a fixture without the trigger passes vacuously); an `excluded-pending` entry stays in the list, has no table row, and its ledger row names a fixture in the `fixture` column on which the entry runs (the census `ran` field of `census.jsonl`, plan 06a; decisions 74 and 146). The generator rejects an `excluded-pending` row without `fixture`, and, when `census.jsonl` exists, a row whose fixture has no `ran = true` line for the entry. No `excluded-pending` row exists before plan 06b, so the check is vacuous until then; mutation-check it with a dummy row and a dummy entry.
+  asserts the flag stays false (a fixture without the trigger passes vacuously); an `excluded-pending` entry stays in the list, has no table row, and its ledger row names a fixture in the `fixture` column on which the entry runs (the census `ran` field of `census.jsonl`, plan 06a; decision 74). The generator rejects an `excluded-pending` row without `fixture`, and, when `census.jsonl` exists, a row whose fixture has no `ran = true` line for the entry. No `excluded-pending` row exists before plan 06b, so the check is vacuous until then; mutation-check it with a dummy row and a dummy entry.
 - [ ] **Ordering (q2 resolved list).** The shared ordering table of plan 03a is checked against each of q2\'s resolved lists, with the shim-after-`init` and shim-before-`normalize` rules, which stay in `filter-host`; the six marker-pair entries are present in every TeX-family list.
 - [ ] **Ledger and generator (decisions 74 and 75).** Unit tests for `gen-excluded`: `removed` with `side = rust` becomes `dropped` and with any other `side` becomes `inert`; `excluded-pending`, `kept` and `review-queue` rows emit nothing; a `members_removed` parent row expands to one row per member; a name whose last row is from an older real corpus emits no row and the classification test fails on it; a `dropped` row with null or empty `evidence` is rejected; `--check` fails when the generated file differs from the checked-in one (compared after CRLF normalization on both sides, decision 88; a second run on the same ledger is byte-identical).
 - [ ] Widen `ROUTE_N_GLOBAL_ARITY` / `test_arity_table_is_pinned` (`pandoc_shim.rs`) to cover `renderEquation`, add `PROFILE_API_RECORDED_AGAINST`, and assert that q2\'s profile keys are a subset of the schema and that `api_version` is equal (the q2 half of the contract test above).
