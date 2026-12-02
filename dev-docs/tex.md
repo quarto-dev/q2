@@ -6,7 +6,7 @@ how CI installs it, and how to run those tests locally. Plan:
 
 ## Setup
 
-- TinyTeX version: `v2026.11`
+- TinyTeX version: `v2026.12`
 - Package repository: `https://mirror.math.princeton.edu/pub/CTAN/systems/texlive/tlnet` (see
   [Package repository pin](#package-repository-pin)).
 - `tectonic`: `0.17.0` (release archive; `TECTONIC_VERSION` in the workflow).
@@ -23,7 +23,13 @@ copy differs from `test-suite.yml`. Typst is not lint-pinned.
 
 Both workflows install TeX through one composite action,
 `.github/actions/setup-tex/action.yml` (rsvg-convert, tectonic, the TinyTeX
-install, its cache and the smoke check); the pins are its inputs.
+install, its cache and the smoke check); the pins are its inputs. On Windows
+the action runs the self-extracting `TinyTeX-0-windows-<version>.exe` (as
+Quarto 1 does), installs into `%APPDATA%\TinyTeX`, and reaches `tlmgr.bat`
+through a shim for its own steps. The Windows leg runs only from a manual
+dispatch (`runners` including `windows-latest`); the sandbox gate refuses on
+Windows, so that leg skips the `tex_mutates_tree` tests and does not set
+`QUARTO_REQUIRE_SANDBOX`.
 
 Preinstalled packages are listed in `.github/tinytex-packages.txt`. CI starts
 from `TinyTeX-0` (infrastructure only) and runs `tlmgr install` on that list;
@@ -33,8 +39,8 @@ editing the list changes the cache key and rebuilds the tree.
 
 ```bash
 # macOS (arm64) — the archive unpacks to a TinyTeX directory
-curl -LO https://github.com/rstudio/tinytex-releases/releases/download/v2026.11/TinyTeX-0-darwin-v2026.11.tar.xz
-mkdir -p ~/Library && tar -xf TinyTeX-0-darwin-v2026.11.tar.xz -C ~/Library
+curl -LO https://github.com/rstudio/tinytex-releases/releases/download/v2026.12/TinyTeX-0-darwin-v2026.12.tar.xz
+mkdir -p ~/Library && tar -xf TinyTeX-0-darwin-v2026.12.tar.xz -C ~/Library
 ~/Library/TinyTeX/bin/universal-darwin/tlmgr install $(grep -v '^#' .github/tinytex-packages.txt)
 brew install librsvg
 ```
@@ -129,7 +135,7 @@ with the same sentinel and nonce, for that crate's own tests.
 TeX Live freezes once a year. A pinned TinyTeX installs from the current mirror
 until the next TeX Live release; afterwards the current mirror no longer serves
 it. A year's frozen archive (`tlnet-final`) exists only after the next release.
-For TinyTeX `v2026.11` the pin is the release plus one mirror host, Princeton
+For TinyTeX `v2026.12` the pin is the release plus one mirror host, Princeton
 Math, with RIT (`https://mirrors.rit.edu/CTAN/systems/texlive/tlnet`) as the
 fallback. The pin is a single host and never the `mirror.ctan.org` redirector,
 which can send each run to a different mirror; one of them served a corrupt

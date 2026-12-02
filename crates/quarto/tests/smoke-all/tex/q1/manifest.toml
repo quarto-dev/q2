@@ -70,7 +70,6 @@ difference = "a bare brace in a regex is escaped (the Rust regex crate rejects i
 [[fixture]]
 path = "2024/06/10/9243-b.qmd"
 feature = "floats-crossrefs"
-expect-fail = { "latex" = "plan 4.2: the filename attribute of a listing is not written into the codelisting caption" }
 plan = "4.2"
 
 [[fixture]]
@@ -90,7 +89,6 @@ path = "2025/11/12/issue-13667.qmd"
 feature = "metadata-keys"
 gates = ["compile", "jupyter"]
 requires = ["jupyter"]
-expect-fail = { "pdf" = "plan 9.6: ANSI escape sequences in a Jupyter error output reach the TeX source" }
 plan = "9.6"
 
 [[fixture]]
@@ -292,7 +290,6 @@ path = "crossrefs/float/latex/latex-margin-figure.qmd"
 feature = "margin-sidenotes"
 gates = ["jupyter"]
 requires = ["jupyter"]
-expect-fail = { "latex" = "plan 9.6: a Jupyter figure is not written inside marginnote (needs the Jupyter engine)" }
 plan = "9.6"
 difference = "the regex is rewritten without the JavaScript-only escape `\\m` (Rust regex rejects it) and escapes its braces"
 

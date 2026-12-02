@@ -33,10 +33,29 @@ runs:
       run: brew install librsvg
       shell: bash
 
-    # tectonic (plan 6.10): the release archive on both platforms, so
+    - name: Set up rsvg-convert (Windows)
+      if: runner.os == 'Windows'
+      run: choco install rsvg-convert --yes --no-progress
+      shell: pwsh
+
+    # tectonic (plan 6.10): the release archive on every platform, so
     # TECTONIC_VERSION is exact. It downloads its support bundle on first
     # use, so that cache is keyed on the version.
+    - name: Set up tectonic (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        TECTONIC_VERSION: ${{ inputs.tectonic-version }}
+      run: |
+        $zip = "tectonic-$env:TECTONIC_VERSION-x86_64-pc-windows-msvc.zip"
+        curl.exe -fsSLO "https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%40$env:TECTONIC_VERSION/$zip"
+        $dir = Join-Path $env:RUNNER_TEMP "tectonic"
+        Expand-Archive -Path $zip -DestinationPath $dir -Force
+        Add-Content -Path $env:GITHUB_PATH -Value $dir
+        & "$dir\tectonic.exe" --version
+
     - name: Set up tectonic
+      if: runner.os != 'Windows'
       shell: bash
       env:
         TINYTEX_VERSION: ${{ inputs.tinytex-version }}
@@ -56,6 +75,7 @@ runs:
         path: |
           ~/.cache/Tectonic
           ~/Library/Caches/Tectonic
+          ~/AppData/Local/TectonicProject
         key: tectonic-bundle-${{ runner.os }}-${{ inputs.tectonic-version }}
 
     # Pinned TinyTeX (plan 6.1). The cache is restored on every run and
@@ -70,6 +90,7 @@ runs:
         path: |
           ~/.TinyTeX
           ~/Library/TinyTeX
+          ~/AppData/Roaming/TinyTeX
         key: tinytex-${{ runner.os }}-${{ runner.arch }}-${{ inputs.tinytex-version }}-${{ hashFiles('.github/tinytex-packages.txt') }}-${{ inputs.tinytex-repository }}
 
     - name: Install TinyTeX
@@ -85,6 +106,15 @@ runs:
           asset=linux-x86_64; root="$HOME/.TinyTeX"
           curl -fsSLO "https://github.com/rstudio/tinytex-releases/releases/download/${TINYTEX_VERSION}/TinyTeX-0-${asset}-${TINYTEX_VERSION}.tar.xz"
           tar -xf "TinyTeX-0-${asset}-${TINYTEX_VERSION}.tar.xz" -C "$HOME"
+        elif [ "$RUNNER_OS" = "Windows" ]; then
+          # A self-extracting 7z archive: with `-y` it unpacks a `TinyTeX` directory
+          # into its working directory (Quarto 1 does the same). %APPDATA%\TinyTeX
+          # is where the crate and Quarto 1 look.
+          root="$(cygpath -u "$APPDATA")/TinyTeX"
+          curl -fsSLO "https://github.com/rstudio/tinytex-releases/releases/download/${TINYTEX_VERSION}/TinyTeX-0-windows-${TINYTEX_VERSION}.exe"
+          installer="$PWD/TinyTeX-0-windows-${TINYTEX_VERSION}.exe"
+          (cd "$(cygpath -u "$APPDATA")" && "$installer" -y > /dev/null)
+          test -d "$root" || { echo "::error::the TinyTeX installer did not create $root"; exit 1; }
         else
           asset=darwin; root="$HOME/Library/TinyTeX"
           curl -fsSLO "https://github.com/rstudio/tinytex-releases/releases/download/${TINYTEX_VERSION}/TinyTeX-0-${asset}-${TINYTEX_VERSION}.tar.xz"
@@ -93,7 +123,18 @@ runs:
         fi
         bindir=$(ls -d "$root"/bin/*/ | head -1)
         export PATH="$bindir:$PATH"
+        if [ "$RUNNER_OS" = "Windows" ]; then
+          # Only `tlmgr.bat` exists there, and xargs and verify-packages.sh run a bare
+          # `tlmgr`; the shim lives only for this step.
+          shim="$RUNNER_TEMP/tlmgr-shim"; mkdir -p "$shim"
+          printf '#!/bin/sh\nexec cmd //c tlmgr.bat "$@"\n' > "$shim/tlmgr"
+          export PATH="$shim:$PATH"
+        fi
         tlmgr option repository "$TINYTEX_REPOSITORY"
+        # The pinned bundle's tlmgr can be older than the repository's, and then every
+        # `tlmgr install` refuses with "tlmgr itself needs to be updated" (the first CI
+        # run failed this way on every leg). Update tlmgr itself before installing.
+        tlmgr update --self
         # `tlmgr install` exits 0 on a corrupt download (nothing installed) and can fail
         # on a network blip, so its status does not say whether the tree is complete.
         # verify-packages.sh checks every name, retries the missing ones once, and fails
@@ -101,7 +142,8 @@ runs:
         grep -v '^[[:space:]]*#' .github/tinytex-packages.txt | grep -v '^[[:space:]]*$' | xargs tlmgr install \
           || echo "::warning::tlmgr install exited non-zero; verifying the packages"
         bash "$GITHUB_ACTION_PATH/verify-packages.sh" .github/tinytex-packages.txt
-        tlmgr path add || true
+        # `tlmgr path add` edits the registry PATH on Windows; the next step uses GITHUB_PATH.
+        [ "$RUNNER_OS" = "Windows" ] || tlmgr path add || true
         du -sh "$root"
 
     - name: Put TinyTeX on PATH and smoke-check it
@@ -112,18 +154,34 @@ runs:
         TECTONIC_VERSION: ${{ inputs.tectonic-version }}
       run: |
         set -euo pipefail
-        if [ "$RUNNER_OS" = "Linux" ]; then root="$HOME/.TinyTeX"; else root="$HOME/Library/TinyTeX"; fi
+        case "$RUNNER_OS" in
+          Linux) root="$HOME/.TinyTeX" ;;
+          Windows) root="$(cygpath -u "$APPDATA")/TinyTeX" ;;
+          *) root="$HOME/Library/TinyTeX" ;;
+        esac
         bindir=$(ls -d "$root"/bin/*/ | head -1)
-        echo "$bindir" >> "$GITHUB_PATH"
+        # GITHUB_PATH wants a native path on Windows.
+        if [ "$RUNNER_OS" = "Windows" ]; then cygpath -w "$bindir" >> "$GITHUB_PATH"; else echo "$bindir" >> "$GITHUB_PATH"; fi
         export PATH="$bindir:$PATH"
         # Every tool the TeX tests use must run, so a tree that looks complete
         # but is broken (a biber that prints `usage: lipo`) fails here and not
         # in a biblatex fixture. makeindex rejects --version, so it is checked
         # by presence.
         for tool in pdflatex xelatex lualatex bibtex latexmk biber; do
-          "$tool" --version >/dev/null || { echo "::error::$tool --version failed"; exit 1; }
+          "$tool" --version >/dev/null || {
+            # biber is a PAR-packed Perl program; on Windows it failed here with a bad
+            # `inc\lib\C:\` cache path (run 46783727890). Show what it ran with.
+            echo "::group::$tool diagnostics"; command -v "$tool"; env | grep -iE '^(perl|par_|tmp|temp)' || true; "$tool" --version 2>&1 | head -5 || true; echo "::endgroup::"
+            echo "::error::$tool --version failed"; exit 1; }
         done
         command -v makeindex >/dev/null || { echo "::error::makeindex missing"; exit 1; }
+        # Versions, for the log: run 46783727890 failed six pdf-standard cases with KOMA's
+        # "\DocumentMetadata not supported" (an old-KOMA message) and the cause is not known.
+        echo "::group::TeX versions"
+        pdflatex --version | head -2
+        cls=$(kpsewhich scrartcl.cls || true); echo "scrartcl.cls: ${cls:-not found}"
+        [ -z "$cls" ] || grep -m1 -A1 'ProvidesClass' "$cls" || true
+        echo "::endgroup::"
         # ConTeXt (plan 6.2): the launcher must run, and a minimal document
         # must compile (this builds the format cache the first time).
         context --version >/dev/null || { echo "::error::context --version failed"; exit 1; }
@@ -140,5 +198,6 @@ runs:
         path: |
           ~/.TinyTeX
           ~/Library/TinyTeX
+          ~/AppData/Roaming/TinyTeX
         key: ${{ steps.tinytex-cache.outputs.cache-primary-key }}
 

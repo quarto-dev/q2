@@ -7,7 +7,6 @@ _quarto:
     run:
       requires: [jupyter]
     pdf:
-      expect-fail: "plan 9.6: ANSI escape sequences in a Jupyter error output reach the TeX source"
       ensureLatexFileRegexMatches:
         - ['\\textasciicircum\{\}']
         - ['\\textasciicaret\{\}']

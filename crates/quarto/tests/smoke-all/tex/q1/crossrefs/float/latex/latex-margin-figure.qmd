@@ -6,7 +6,6 @@ _quarto:
     run:
       requires: [jupyter]
     latex:
-      expect-fail: "plan 9.6: a Jupyter figure is not written inside marginnote (needs the Jupyter engine)"
       ensureFileRegexMatches:
         - ['\\marginnote\{\\begin\{'] # captionless figures live inside marginnotes
         - []

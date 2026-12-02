@@ -37,7 +37,7 @@ env:
   # pin: `cargo xtask lint` (tinytex-pin-agreement) requires it to equal the
   # constant in crates/xtask/src/dev_setup.rs and the setup section of
   # dev-docs/tex.md. Bump procedure: dev-docs/tex.md.
-  TINYTEX_VERSION: "v2026.11"
+  TINYTEX_VERSION: "v2026.12"
   # The TeX Live package repository tlmgr uses: one pinned mirror host, never
   # the mirror.ctan.org redirector (it sent a run to a mirror that served a
   # corrupt `ocgx2` and exited 0; `cargo xtask lint` rejects a redirector).
@@ -425,7 +425,11 @@ jobs:
       # prints TINYTEX_DIR and the nonce, which `$GITHUB_ENV` carries to the test
       # step only; the install steps above must not see TINYTEX_DIR (the TinyTeX
       # installer reads it as the parent of `.TinyTeX`, the crate as the root).
+      #
+      # Not on Windows: the sandbox gate refuses there (it copies symlinks and the
+      # helper is Unix-first), so the `tex_mutates_tree` tests skip on that leg.
       - name: Copy TinyTeX for the package-mutating tests
+        if: runner.os != 'Windows'
         shell: bash
         run: cargo xtask tex-sandbox >> "$GITHUB_ENV"
 
@@ -438,8 +442,9 @@ jobs:
         run: cargo nextest run --tests --cargo-profile ci ${NO_FAIL_FAST} ${FILTER:+-E "$FILTER"}
         env:
           FILTER: ${{ inputs.filter }}
-          # A Windows run is for surveying: report every failure, not the first few.
-          NO_FAIL_FAST: ${{ runner.os == 'Windows' && '--no-fail-fast' || '' }}
+          # A Windows run and a manual dispatch are for surveying: report every failure,
+          # not the first few (run 46783727890 stopped with 15014 tests unrun).
+          NO_FAIL_FAST: ${{ (runner.os == 'Windows' || github.event_name == 'workflow_dispatch') && '--no-fail-fast' || '' }}
           RUSTFLAGS: "-D warnings"
           # Turns the silent Node-skip in node_available_when_quarto_ci (and the
           # node_available_for_tests() gates) into a hard failure if the
@@ -450,7 +455,7 @@ jobs:
           QUARTO_REQUIRE_TEX: "1"
           # A gate refusal fails the package-mutating tests instead of skipping
           # them: the copy step above must have produced a tree the gate accepts.
-          QUARTO_REQUIRE_SANDBOX: "1"
+          QUARTO_REQUIRE_SANDBOX: ${{ runner.os != 'Windows' && '1' || '' }}
           # Every self-skipping test appends a `gate=<id>` line here; the next step
           # fails on a gate the allowlist does not permit. An absolute path: nextest
           # runs each test with its crate directory as the working directory. Set
