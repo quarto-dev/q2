@@ -10,54 +10,73 @@ status: draft
 
 **Starts when done:** [01b](01b-repo-machinery.md), [07a0](07a0-null-seam-rehearsal.md)
 **Blocks:** [03a](03a-seam-shared-repo.md), [07a-1](07a1-q1-proof-of-concept.md), [08a](08a-upstream-fixes.md), [09](09-gates-and-first-push.md)
-**Done when:** the identity job runs in the staging repo against the four blobs that plan 07a0 committed, on every PR, every `import/*` PR and the weekly dry run; its Q1 side dumps Q1\'s own `main.lua` list at the pin (94 entries at head) for typst, html, docx and latex; its comparison against the seamed loader is wired and fails with the expected message ("no loader") if this plan lands before plans 05 and 03a, and plan 03a\'s checklist records the green run once they have landed (decision 81; this plan is done on the "no loader" failure); the `param()` guard is wired and its mutation tests pass; and the plan records the repo SHA and the run ids (decision 61). Gate 2 needs this plan (plan 09).
+**Done when:** the identity job runs in the staging repo against the four blobs that plan 07a0 committed, on every PR, every `import/*` PR and the weekly dry run; its Q1 side dumps Q1\'s own `main.lua` list at the pin (94 entries at head) for typst, html, docx and latex; its comparison against the seamed loader is wired and fails with the expected message ("no loader") if this plan lands before plans 05 and 03a, and plan 03a\'s checklist records the green run once they have landed (decision 67; this plan is done on the "no loader" failure); the `param()` guard is wired and its mutation tests pass; and the plan records the repo SHA and the run ids (decision 61). Gate 2 needs this plan (plan 09).
+
+## Decisions implemented
+
+The numbers refer to the epic's decision log. This plan states each rule once.
+
+- 46: The Q1 default-list identity check compares against a list generated from Q1 itself.
+- 54: The registry rejects `filter` and `filters` on a default-group spec.
+- 61: Gate evidence is bound to commits.
+- 67: The Q1 params blobs are captured in 07a-0, not in plan 00.
+- 70: The repo carries a recapture script and a guard against a stale blob.
+- 103: Permission rows 0 to 2b are given in the plans that produce them; plan 09 records them.
+- 134: The lock file holds `{api_version, schema_sha256}`.
 
 ## Overview
 
-Plan 01b built the repo\'s machinery. One job there depends on data that only a real Q1 render produces: the
-default-list identity job compares the resolved list with no profile against the list Q1\'s own `main.lua`
-builds, and it needs a `QUARTO_FILTER_PARAMS` blob per format. Plan 07a0 captures those blobs and commits them
-(with `scripts/capture-q1-params` and `scripts/q1-differential`) to the repo\'s `main` (ruling 69, decision 69). This plan wires
-the job and the guard that keeps the blobs honest (ruling 70, decision 70).
+Plan 01b built the repo\'s machinery. One job there depends on data that only a real Q1 render produces: the default-list identity
+job compares the resolved list with no profile against the list Q1\'s own `main.lua` builds, and it needs a `QUARTO_FILTER_PARAMS`
+blob per format. Plan 07a0 captures those blobs and commits them (with `scripts/capture-q1-params` and `scripts/q1-differential`)
+to the repo\'s `main` (decision 67). This plan wires the job and the guard that keeps the blobs honest (decision 70).
 
-Why this is its own plan: before the 2026-12-01 review, plan 01 said both that the identity job "runs once 07a-0 supplies
-the blobs" and that plan 01 had to be done before 07a-0 could start, so neither could finish. Now plan 01a and plan 01b close
-first, plan 07a0 runs in between, and this plan closes the loop.
+Why this is its own plan: the identity job runs once 07a-0 supplies the blobs, and 07a-0 cannot start until the rest of plan 01 is
+done, so a single plan could not finish. Plan 01a and plan 01b close first, plan 07a0 runs in between, and this plan closes the
+loop.
 
 ## Test specification (first)
 
-- [ ] **Q1 default-list identity (decision 46).** The resolved list with no profile equals the list Q1\'s own
-  `main.lua` builds at the commit `PINS.toml` pins, generated on each run, never hand-recorded: the job checks out Q1
-  at a given ref (a blobless clone is 26 MB, 3 s), runs its `main.lua` with the dumper (`scripts/q1-dump-default-list`, written and committed by plan 07a0, which needs it to check the blobs) inserted before the call `inject_user_filters_at_entry_points(` (anchored on that call, not on a comment; it emits the `list` array of plan 05\'s dump schema), runs the seamed loader with no
-  profile, and compares name, order, `traverser`, `flags` and plural shape for typst, html, docx and latex. The Q1 ref
-  is an argument, `--q1-ref`: the pin from `PINS.toml` on a PR, and the import\'s `--to` commit in the weekly dry run,
-  where the patches are applied in a worktree kept with `--keep-worktree`. Both runs need a `QUARTO_FILTER_PARAMS`
-  blob captured from a real Q1 render (checked in as `scripts/ci/q1-params-<format>.b64`, one per format, captured by plan 07a0 at the frozen pin, decisions 67 and 69; the spike died
-  at `main.lua:832` on sparse hand-made params, and q2\'s recordings carry q2\'s params, not Q1\'s). It
-  runs on every PR, on every `import/*` PR and in the weekly dry run. Round 4 built a prototype (`identity.sh`, typst
-  only, reading one blob `scripts/ci/q1-params.b64`; its sibling dumped four formats): 94 entries identical at head, and it failed with the diff when
-  `pre-citation-title` was removed and when the pin lagged the content. The prototype\'s job must be rewritten to read the four per-format blobs. It compares the list, not how an entry is
-  built: an entry merged in Q1\'s `filter = <call>` shape dumps the same as Q1\'s, so the check catches that only
-  through decision 54\'s registry rejection, which makes the dump empty. The job captures each run\'s stderr and
-  prints it when a dump is empty, so the failure names the entry (the prototype discarded stderr), and the failure message ends with the next step: `entry '<name>' is in Q1's list but absent from the seamed loader's dump; if it was merged in the old filter = shape, rewrite it with make`. The output side
-  of the claim still needs a Q1 binary; plan 07a1 proves it.
-- [ ] **Stale-blob guard (ruling 70, decision 70).** The identity job\'s two sides read the same blob, so a stale blob
-  leaves the lists in agreement and a gated entry passes silently; the import report\'s `param()` key diff only says that a key
-  was added in Lua, not whether the blob carries a value for it. Q1\'s open PR 14170 adds a TypeScript-supplied param, which is exactly this case. The weekly dry-run job and the
-  identity job on `import/*` PRs fail when **the set of `param("...")` keys read by the Lua in the six trees, minus the
-  set of keys in the decoded blob for that format, is non-empty and a key is not in an explicit allowlist**
-  (a design detail of this plan: `scripts/ci/q1-params-allowlist.txt`, one key per line with a reason, for a key that is legitimately absent from a
-  one-line document\'s blob). The extraction of `param("...")` keys is this plan's `scripts/scan-param-keys`, which plan 03a's `scripts/gen-host-lock` reuses (it resolves `k*` constant reads, so it finds 75 keys where a literal grep finds 68; decision 134), not the import report\'s literal grep. Expect the first run to list every `param(k, default)` key that the one-line blobs lack: the allowlist then needs one reasoned line per such key before the job can go green, and the plan records the count. A key is
-  compared by its top-level name (a design detail of this plan), since `param(name)` reads one top-level key of the blob (inferred; check against
-  `filters/modules/` at implementation and say otherwise here). The failure message names the key and says to recapture with
-  `scripts/capture-q1-params <format> --q1-root <q1 checkout>` (plan 07a0). Mutation tests: add a `param("new-key")` read in a Lua file and expect red;
-  add the key to the allowlist and expect green; remove a key from a blob and expect red; a key present in a blob but read nowhere is allowed.
+- [ ] **Q1 default-list identity (decision 46).** The resolved list with no profile equals the list Q1\'s own `main.lua` builds at
+  the commit `PINS.toml` pins, generated on each run, never hand-recorded: the job checks out Q1 at a given ref (a blobless clone
+  is 26 MB, 3 s), runs its `main.lua` with the dumper (`scripts/q1-dump-default-list`, written and committed by plan 07a0, which
+  needs it to check the blobs) inserted before the call `inject_user_filters_at_entry_points(` (anchored on that call, not on a
+  comment; it emits the `list` array of plan 05\'s dump schema), runs the seamed loader with no profile, and compares name, order,
+  `traverser`, `flags` and plural shape for typst, html, docx and latex. The Q1 ref is an argument, `--q1-ref`: the pin from
+  `PINS.toml` on a PR, and the import\'s `--to` commit in the weekly dry run, where the patches are applied in a worktree kept
+  with `--keep-worktree`. Both runs need a `QUARTO_FILTER_PARAMS` blob captured from a real Q1 render (checked in as
+  `scripts/ci/q1-params-<format>.b64`, one per format, captured by plan 07a0 at the frozen pin, decision 67; the spike
+  died at `main.lua:832` on sparse hand-made params, and q2\'s recordings carry q2\'s params, not Q1\'s). It runs on every PR, on
+  every `import/*` PR and in the weekly dry run. A prototype (`identity.sh`, typst only, reading one blob
+  `scripts/ci/q1-params.b64`; its sibling dumped four formats) found 94 entries identical at head, and failed with the diff when
+  `pre-citation-title` was removed and when the pin lagged the content. The job must be rewritten to read the four per-format
+  blobs. It compares the list, not how an entry is built: an entry merged in Q1\'s `filter = <call>` shape dumps the same as
+  Q1\'s, so the check catches that only through decision 54\'s registry rejection, which makes the dump empty. The job captures
+  each run\'s stderr and prints it when a dump is empty, so the failure names the entry (the prototype discarded stderr), and the
+  failure message ends with the next step: `entry '<name>' is in Q1's list but absent from the seamed loader's dump; if it was
+  merged in the old filter = shape, rewrite it with make`. The output side of the claim still needs a Q1 binary; plan 07a1 proves
+  it.
+- [ ] **Stale-blob guard (decision 70).** The identity job\'s two sides read the same blob, so a stale blob leaves the lists in
+  agreement and a gated entry passes silently; the import report\'s `param()` key diff only says that a key was added in Lua, not
+  whether the blob carries a value for it. Q1\'s open PR 14170 adds a TypeScript-supplied param, which is exactly this case. The
+  weekly dry-run job and the identity job on `import/*` PRs fail when **the set of `param("...")` keys read by the Lua in the six
+  trees, minus the set of keys in the decoded blob for that format, is non-empty and a key is not in an explicit allowlist** (a
+  design detail of this plan: `scripts/ci/q1-params-allowlist.txt`, one key per line with a reason, for a key that is legitimately
+  absent from a one-line document\'s blob). The extraction of `param("...")` keys is this plan's `scripts/scan-param-keys`, which
+  plan 03a's `scripts/gen-host-lock` reuses (it resolves `k*` constant reads, so it finds 75 keys where a literal grep finds 68;
+  decision 134), not the import report\'s literal grep. Expect the first run to list every `param(k, default)` key that the
+  one-line blobs lack: the allowlist then needs one reasoned line per such key before the job can go green, and the plan records
+  the count. A key is compared by its top-level name (a design detail of this plan), since `param(name)` reads one top-level key
+  of the blob (inferred; check against `filters/modules/` at implementation and say otherwise here). The failure message names the
+  key and says to recapture with `scripts/capture-q1-params <format> --q1-root <q1 checkout>` (plan 07a0). Mutation tests: add a
+  `param("new-key")` read in a Lua file and expect red; add the key to the allowlist and expect green; remove a key from a blob
+  and expect red; a key present in a blob but read nowhere is allowed.
 
 ## Checklist
 
 - [ ] Read the identity job\'s four blobs from `scripts/ci/q1-params-<format>.b64` (rewrite the prototype\'s single-blob `identity.sh`), with its Q1 side (reusing plan 07a0\'s `scripts/q1-dump-default-list`) and its seamed-loader side, per the test specification above; the job\'s stderr capture and empty-dump message included.
 - [ ] Wire the job for every PR, every `import/*` PR and the weekly dry run (`--q1-ref`: the pin from `PINS.toml`; the import\'s `--to` in the dry run, with `--keep-worktree`).
-- [ ] Expected-red record (this plan owns `identity.sh` and the CI job, decision 81): until plans 05 and 03a land the loader, the seamed-loader side fails with the recorded message (no loader); record that message here as the job\'s done-condition. Plan 03a\'s checklist turns the comparison green and re-records.
+- [ ] Expected-red record (this plan owns `identity.sh` and the CI job, decision 67): until plans 05 and 03a land the loader, the seamed-loader side fails with the recorded message (no loader); record that message here as the job\'s done-condition. Plan 03a\'s checklist turns the comparison green and re-records.
 - [ ] Add the stale-blob guard with its allowlist file, and write the mutation tests above. Whoever imports a Q1 commit that adds a `param()` read recaptures the blob with `scripts/capture-q1-params` (the guard\'s failure message says so).
 - [ ] Confirm that `scripts/q1-differential` and `scripts/capture-q1-params` (both committed by plan 07a0) are in the repo and are invoked by the guard\'s failure message and by `q1-differential-scheduled.yml` (plan 01b, disabled).
 - [ ] Push this plan\'s commits to the staging repo under permission row 2 of plan 09 (decision 103), run the job and the guard once there, and record the run ids and the repo SHA in this plan and in the evidence directory `claude-notes/plans/2026-11-19-quarto-pandoc-resources/09-evidence/` (plan 09); note the commit in the epic (decision 61).
