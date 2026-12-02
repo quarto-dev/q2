@@ -473,8 +473,6 @@ not re-litigate them.
     07 and 08 split; 05 and 00 stay; plans 09 (gates and first push) and 10 (final assembly) hold what was the epic\'s
     "Gates" and "Landing". Old plan numbers stay as prefixes; the mapping table below gives old to new. Plans all.
 
-The fifth implementability review (four reviewers, 60 findings) found these points that change the graph, a gate or a plan\'s scope. Ruled by the user on 2026-12-01.
-
 78. **Folded into 40.** Plan 08c starts after 08b, and the "end of 08" differential is 08c\'s.
 79. **The permission list gains rows 0, 2b and 3a** (amends decisions 60 and 71). Row 0: the staleness-alarm PR on q2
     `main`, its merge and one workflow dispatch (Gate 6 needs them before the first push). Row 2b: the staging
@@ -496,7 +494,7 @@ The fifth implementability review (four reviewers, 60 findings) found these poin
     Plans 03b, 08a, 08b, 08c, 09.
 84. **No repo commit is pulled into q2 before plan 04b is done** (protects decision 61\'s baseline id). Plan 05 uses
     `--share-dir` (decision 82) and plan 03b starts after 04b. Plans 04b, 05.
-85. **Prototype inputs are committed first.** Plan 00\'s first items copy the spike and round 3 and 4 prototypes and the
+85. **Prototype inputs are committed first.** Plan 00\'s first items copy the spike and the CI-script prototypes and the
     eleven reachability-twin fixtures into `claude-notes/plans/2026-11-19-quarto-pandoc-resources/prototypes/`, with fixtures stored as `<name>.qmd.txt`
     so the strict notes render does not treat them as notes, and create `09-evidence/`. Plans 00, 01b, 01c, 03a, 04b, 05.
 86. **Folded into 74.** A row that becomes excluded must carry `gate`, `owner` and `revisit`.
@@ -526,7 +524,7 @@ The fifth implementability review (four reviewers, 60 findings) found these poin
     assembly. The ledger rows that plan 08b appends by hand are pre-loop exceptions to plan 06b\'s evidence-gated loop, with
     plan 04b\'s `corpus_id`. Plans 06a, 06b, 08b, 10.
 
-The user ruled on each; the implementation-detail fixes of the same review (embed root and generated file name, dump hook and
+The implementation details of these decisions (embed root and generated file name, dump hook and
 environment, failure message texts, `.gitattributes` lines, CI token split) are in the plans and amend decision 88\'s file location.
 
 95. **q2 has a downgrade path, never a revert.** `cargo xtask pull-pandoc-resources pull --ref <older v* tag>` is allowed to go
