@@ -79,7 +79,8 @@ fn latex(summary: Option<&str>, hints: Vec<Hint>, missing: Vec<SearchTerm>) -> C
     CompileError::Latex {
         summary: summary.map(str::to_string),
         hints,
-        log: Some(PathBuf::from("/work/proj/chapters/doc.log")),
+        // Built with `join`, as the real path is: a literal `/` would not match on Windows.
+        log: Some(Path::new(PROJECT).join("chapters").join("doc.log")),
         missing,
         stdout: String::new(),
         stderr: String::new(),

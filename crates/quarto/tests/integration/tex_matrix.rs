@@ -57,6 +57,26 @@ fn text(out: &std::process::Output) -> String {
     )
 }
 
+/// [`text`] plus the tail of every `.log` in `dir`: the render's error says only "The TeX engine
+/// failed", and a CI runner's temporary directory is gone once the test ends.
+fn text_and_logs(out: &std::process::Output, dir: &Path) -> String {
+    let mut all = text(out);
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = e.path();
+        if path.extension().is_some_and(|x| x == "log")
+            && let Ok(log) = std::fs::read_to_string(&path)
+        {
+            let lines: Vec<&str> = log.lines().collect();
+            let tail = lines[lines.len().saturating_sub(40)..].join("\n");
+            all.push_str(&format!(
+                "\n--- {} (last 40 lines) ---\n{tail}\n",
+                path.display()
+            ));
+        }
+    }
+    all
+}
+
 /// The entries (files and directories) directly inside `dir`, sorted.
 fn entries_in(dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir)
@@ -165,7 +185,11 @@ fn copy_dir(src: &Path, dst: &Path) {
 fn build_fixture(topic: &str, doc: &str, engine_dir: Option<&Path>) -> (TempDir, PathBuf, String) {
     let (tmp, dir) = fixture(topic);
     let out = render(&dir, engine_dir, &[doc, "--to", "pdf"]);
-    assert!(out.status.success(), "{topic}/{doc}: {}", text(&out));
+    assert!(
+        out.status.success(),
+        "{topic}/{doc}: {}",
+        text_and_logs(&out, &dir)
+    );
     let pdf = dir.join(Path::new(doc).with_extension("pdf"));
     let t = pdf_text(&pdf);
     (tmp, dir, t)
@@ -307,7 +331,7 @@ fn svg_converts_with_rsvg_and_leaves_no_file_beside_the_source() {
     }
     let (_tmp, dir) = fixture("svg/with-rsvg");
     let out = render(&dir, engine_dir.as_deref(), &["index.qmd", "--to", "pdf"]);
-    assert!(out.status.success(), "{}", text(&out));
+    assert!(out.status.success(), "{}", text_and_logs(&out, &dir));
     assert!(has(&dir, "index.pdf"), "{:?}", entries_in(&dir));
     assert!(
         !has(&dir, "simple-svg.pdf"),
@@ -401,10 +425,19 @@ fn latex_auto_mk_false_builds_without_latexmk() {
     // A `PATH` with no `latexmk`: the engine directory holds it, so run with the engines
     // reached through a directory of symlinks that omits it.
     let Some(engine_only) = engines_without_latexmk(engine_dir.as_deref(), tmp.path()) else {
-        quarto_test::skip_tex(
-            "engine-dir",
-            "the engine directory cannot be found to hide latexmk",
-        );
+        if cfg!(windows) {
+            // Windows TeX finds its tree from the executable's own location, so a directory
+            // of links to the engines would not work; no `PATH` can omit just `latexmk`.
+            quarto_test::skip_allowed(
+                "hide-latexmk",
+                "a Windows TeX tree cannot be reached through links that omit latexmk",
+            );
+        } else {
+            quarto_test::skip_tex(
+                "engine-dir",
+                "the engine directory cannot be found to hide latexmk",
+            );
+        }
         return;
     };
     // The rewritten `PATH` drops every directory that holds `latexmk`. On a runner whose TeX

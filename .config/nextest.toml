@@ -98,3 +98,13 @@ retries = 2
 filter = "binary(integration) & test(/(^|::)tex_mutates_tree::/)"
 test-group = "tex-package-mutation"
 threads-required = "num-cpus"
+
+# Windows: Jupyter and knitr tests that hang there (kernel or R start-up never completes) stall the
+# whole job until GitHub's six-hour limit, because nextest has no timeout by default. CI run
+# 46814603958 stalled at 17296 of 21484 tests on these. A hung test is killed after four minutes
+# and reported as a failure (the cause is a Windows suite problem outside the TeX work). Scoped by
+# name so `smoke_all`, which legitimately runs for minutes, is unaffected.
+[[profile.default.overrides]]
+platform = 'cfg(windows)'
+filter = 'test(/jupyter|knitr_corpus_control/)'
+slow-timeout = { period = "60s", terminate-after = 4 }

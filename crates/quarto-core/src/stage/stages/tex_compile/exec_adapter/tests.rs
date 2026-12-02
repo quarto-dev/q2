@@ -6,7 +6,10 @@
 use super::*;
 use std::path::Path;
 use std::sync::Arc;
+// Used only by the Unix-only compile test below.
+#[cfg(unix)]
 use tinytex::compile::{CompileError, CompileRequest, Compiler};
+#[cfg(unix)]
 use tinytex::{Config, NullObserver};
 
 /// A command that sleeps `secs` seconds. On Unix it is a script named `name`, so a test can
@@ -25,7 +28,13 @@ fn sleep_spec(dir: &Path, name: &str, secs: &str, changes_installation: bool) ->
 
 #[cfg(not(unix))]
 fn sleep_spec(_dir: &Path, _name: &str, secs: &str, changes_installation: bool) -> CommandSpec {
-    let n = secs.parse::<f64>().unwrap_or(1.0).ceil() as u32 + 1;
+    // `ping -n N` takes N - 1 seconds: a fraction of a second is one ping, which returns at once.
+    let secs = secs.parse::<f64>().unwrap_or(1.0);
+    let n = if secs < 1.0 {
+        1
+    } else {
+        secs.ceil() as u32 + 1
+    };
     let mut spec = CommandSpec::new("ping");
     spec.args = vec!["-n".into(), n.to_string().into(), "127.0.0.1".into()];
     spec.changes_installation = changes_installation;
@@ -79,6 +88,10 @@ fn flag_is_set_before_run_returns_err_for_a_cancel() {
     }
 }
 
+// Unix only: the compiler runs `request.tools.engine` only when its file name is an engine's, and
+// feeds it the engine's arguments. A shell script named `pdflatex` ignores them; on Windows there
+// is no argument-ignoring program to copy under that name (`ping` rejects them).
+#[cfg(unix)]
 #[test]
 fn a_cancelled_compile_ends_as_cancelled_through_interrupted() {
     // The crate tests `interrupted()` first after an `Err`, so a kill is `Cancelled`, not `Io`.

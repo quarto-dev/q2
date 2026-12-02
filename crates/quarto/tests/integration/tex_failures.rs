@@ -68,7 +68,7 @@ const BAD_TEX: &str = "---\ntitle: Bad\nformat:\n  pdf:\n    latex-auto-install:
 fn a_failed_compile_is_code_6_and_leaves_the_log_and_tex_beside_the_source() {
     let Some(engine_dir) = engine() else { return };
     let tmp = TempDir::new().unwrap();
-    let dir = tmp.path().canonicalize().unwrap();
+    let dir = dunce::canonicalize(tmp.path()).unwrap();
     write(&dir.join("_quarto.yml"), "project:\n  type: default\n");
     write(&dir.join("sub/bad.qmd"), BAD_TEX);
     let (ok, text) = render(&dir, engine_dir.as_deref(), "sub/bad.qmd");
@@ -90,7 +90,7 @@ fn a_failed_compile_is_code_6_and_leaves_the_log_and_tex_beside_the_source() {
 fn a_failed_compile_with_an_output_dir_names_the_log_there() {
     let Some(engine_dir) = engine() else { return };
     let tmp = TempDir::new().unwrap();
-    let dir = tmp.path().canonicalize().unwrap();
+    let dir = dunce::canonicalize(tmp.path()).unwrap();
     write(
         &dir.join("bad.qmd"),
         &BAD_TEX.replace("  pdf:\n", "  pdf:\n    latex-output-dir: out\n"),
@@ -109,7 +109,7 @@ fn a_failed_compile_with_an_output_dir_names_the_log_there() {
 fn a_missing_package_with_installation_disabled_is_code_7() {
     let Some(engine_dir) = engine() else { return };
     let tmp = TempDir::new().unwrap();
-    let dir = tmp.path().canonicalize().unwrap();
+    let dir = dunce::canonicalize(tmp.path()).unwrap();
     write(
         &dir.join("pkg.qmd"),
         "---\ntitle: P\nformat:\n  pdf:\n    latex-auto-install: false\n    include-in-header:\n      - text: \\usepackage{q2nosuchpackage}\n---\n\nBody.\n",
@@ -142,7 +142,7 @@ fn no_tex_at_all_is_code_4_or_5() {
         return;
     };
     let tmp = TempDir::new().unwrap();
-    let dir = tmp.path().canonicalize().unwrap();
+    let dir = dunce::canonicalize(tmp.path()).unwrap();
     write(
         &dir.join("doc.qmd"),
         "---\ntitle: T\nformat: pdf\n---\n\nHi.\n",
@@ -153,6 +153,9 @@ fn no_tex_at_all_is_code_4_or_5() {
         .env("PATH", "")
         .env("QUARTO_PANDOC", pandoc)
         .env("HOME", &dir)
+        // Windows looks for TinyTeX under `%APPDATA%\TinyTeX`, where CI installs it.
+        .env("USERPROFILE", &dir)
+        .env("APPDATA", &dir)
         .env_remove("TINYTEX_DIR")
         .output()
         .expect("spawn q2");

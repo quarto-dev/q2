@@ -138,7 +138,7 @@ fn tectonic_builds_the_fixture_in_place_and_with_an_output_dir() {
         return;
     }
     let tmp = TempDir::new().unwrap();
-    let dir = tmp.path().canonicalize().unwrap();
+    let dir = dunce::canonicalize(tmp.path()).unwrap();
     write(&dir.join("refs.bib"), BIB);
     write(&dir.join("doc.qmd"), FIXTURE);
     let (ok, out) = render(&dir, &[], "doc.qmd");
@@ -173,7 +173,7 @@ fn a_failed_tectonic_compile_is_code_6_without_a_log_path() {
         return;
     }
     let tmp = TempDir::new().unwrap();
-    let dir = tmp.path().canonicalize().unwrap();
+    let dir = dunce::canonicalize(tmp.path()).unwrap();
     write(
         &dir.join("bad.qmd"),
         "---\ntitle: Bad\nformat:\n  pdf:\n    pdf-engine: tectonic\n---\n\n```{=latex}\n\\q2undefinedmacro\n```\n",
@@ -203,7 +203,7 @@ fn a_missing_tectonic_is_code_4_naming_the_places_searched() {
         return;
     };
     let tmp = TempDir::new().unwrap();
-    let dir = tmp.path().canonicalize().unwrap();
+    let dir = dunce::canonicalize(tmp.path()).unwrap();
     write(
         &dir.join("doc.qmd"),
         "---\ntitle: T\nformat:\n  pdf:\n    pdf-engine: tectonic\n---\n\nHi.\n",
@@ -274,7 +274,7 @@ fn engine_only() -> Option<EngineOnly> {
         return None;
     };
     let tmp = TempDir::new().unwrap();
-    let dir = tmp.path().canonicalize().unwrap();
+    let dir = dunce::canonicalize(tmp.path()).unwrap();
     let shim = dir.join("shim-bin");
     engine_only_bin(&source, &shim);
     assert!(!shim.join("tlmgr").exists(), "the shim has no tlmgr");
