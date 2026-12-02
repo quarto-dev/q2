@@ -521,8 +521,8 @@ The fifth implementability review (four reviewers, 60 findings) found these poin
     against it. Permissions 1 and 2 are given when the staging work begins (plan 01a), and their evidence is recorded in
     `09-evidence/`. The public repository already exists and is empty; the epic does not create it. Plans 09, 02b, 01a, 01b.
 80. **`RELEASING.md` carries the ruleset and settings payload** (resolves the circular reference between plans 01b and 09).
-    The tag ruleset (target tag; `refs/tags/v*`, `split/**` and `q1/**`; rules `update` and `deletion`; the repo-admin
-    bypass), the settings call, the aggregate required-check name and a read-back of `gh api .../rulesets` live there, and the
+    The tag ruleset (target tag; `refs/tags/v*`, `refs/tags/split/**` and `refs/tags/q1/**`; rules `update` and `deletion`; the repo-admin
+    bypass), the settings call, the aggregate required-check name and a read-back by ruleset id (decision 155) live there, and the
     same payload is applied to the staging repo first (permission 2b). Plans 01b, 09.
 81. **The repo identity job is written wholly in plan 01c** (amends decision 69\'s split of the job). Plan 05 owns the registry,
     the `QUARTO_HOST_DUMP` hook and a luaunit test of the hook; it does not edit `identity.sh` or the CI job. Plan 01c is
@@ -650,7 +650,7 @@ Rulings of 2026-12-01 (eighth review; the user said to use the reviewer\'s recom
 
 Rulings of 2026-12-01 (ninth review; the user said to use the reviewer\'s recommendations):
 
-122. **`pull` and `re-add` have two source policies.** With `--from <local path>` they accept any commit of that clone and skip the
+122. **`pull` and `re-add` have two source policies.** (Refined by decisions 140 and 151.) With `--from <local path>` they accept any commit of that clone and skip the
     manifest check (the development pulls of decision 82); with a remote `--from`, or once the repo is public, only a `v*` tag
     at or after v0.1.0 whose tree matches the manifest (decisions 96 and 115). `re-add` takes `--from` and `--ref`. Plans 02a and 10.
 123. **The Q1 revert rehearsal (decision 117) uses local manifests.** Plan 07a-0 builds two with `scripts/make-manifest` and passes
@@ -900,14 +900,14 @@ never against the middle of another. The list is transitive: a plan may rely on 
 |---|---|---|---|
 | [00 Absorb Q1\'s head](2026-11-19-quarto-pandoc-resources/00-absorb-q1-head.md) | q2 | the TeX epic on main (external) | 01a, 02a, 02b, 04a, 09 |
 | [01a Repo seed](2026-11-19-quarto-pandoc-resources/01a-repo-seed.md) | repo (staging) | 00 | 01b, 02a, 07a-0, 09 |
-| [01b Repo CI, publish, import](2026-11-19-quarto-pandoc-resources/01b-repo-machinery.md) | repo | 01a | 01c, 09 |
+| [01b Repo CI, publish, import](2026-11-19-quarto-pandoc-resources/01b-repo-machinery.md) | repo | 01a | 01c, 05, 09 |
 | [07a-0 Null-seam rehearsal, params blobs](2026-11-19-quarto-pandoc-resources/07a0-null-seam-rehearsal.md) | scratch quarto-cli, repo | 01a | 01c, 05, 09 |
 | [01c Identity job, params guard](2026-11-19-quarto-pandoc-resources/01c-identity-job.md) | repo | 01b, 07a-0 | 03a, 07a-1, 08a, 09 |
-| [02a q2 consumes the repo](2026-11-19-quarto-pandoc-resources/02a-q2-consumes-repo.md) | q2 | 00, 01a, 02b | 03b, 04b, 09 |
+| [02a q2 consumes the repo](2026-11-19-quarto-pandoc-resources/02a-q2-consumes-repo.md) | q2 | 00, 01a, 02b | 03b, 04b, 05, 09 |
 | [02b Staleness alarm](2026-11-19-quarto-pandoc-resources/02b-staleness-alarm.md) | q2 | 00 | 02a, 09 |
 | [04a Replay mode](2026-11-19-quarto-pandoc-resources/04a-replay-mode.md) | q2 | 00 | 04b, 05, 06a, 08a, 09 |
 | [04b Corpus](2026-11-19-quarto-pandoc-resources/04b-corpus.md) | q2 | 02a, 04a | 03b, 06a, 06b, 08a, 09 |
-| [05 Declarative bundles](2026-11-19-quarto-pandoc-resources/05-bundle-splitting.md) | repo | 04a, 07a-0 | 03a, 06a, 09 |
+| [05 Declarative bundles](2026-11-19-quarto-pandoc-resources/05-bundle-splitting.md) | repo | 01b, 02a, 04a, 07a-0 | 03a, 06a, 09 |
 | [03a Seam, shared repo](2026-11-19-quarto-pandoc-resources/03a-seam-shared-repo.md) | repo | 01c, 05 | 03b, 09 |
 | [03b Seam, q2 side](2026-11-19-quarto-pandoc-resources/03b-seam-q2-side.md) | q2 | 02a, 03a, 04b | 06a, 08a, 08b, 08c, 09 |
 | [08a Catalog and upstream-fix rows](2026-11-19-quarto-pandoc-resources/08a-upstream-fixes.md) | repo, q2 (pull and golden) | 01c, 03b, 04a, 04b | 08b, 09 |
@@ -920,7 +920,7 @@ never against the middle of another. The list is transitive: a plan may rely on 
 | [06b Leave-one-out](2026-11-19-quarto-pandoc-resources/06b-leave-one-out.md) | q2, repo (throwaway) | 04b, 06a | none; it does not gate the push |
 
 Lanes that can run at once, as the graph allows: after 00, plans 01a, 04a and 02b; after 01a, plans 01b and 07a-0, and plan 02a once 02b has merged to `main` (decision 104);
-after 04a and 07a-0, plan 05. The shared-repo Lua chain 05, 03a, 08a, 08b edits the same files and stays serial, and so does the golden file: 03b, 08a, 08b and 08c each regenerate `pandoc-request.golden.json`, in that order (decisions 82 and 83). Each worker has its own checkout (decision 93). Outside the
+after 01b, 02a, 04a and 07a-0, plan 05. The shared-repo Lua chain 05, 03a, 08a, 08b edits the same files and stays serial, and so does the golden file: 03b, 08a, 08b and 08c each regenerate `pandoc-request.golden.json`, in that order (decisions 82 and 83). Each worker has its own checkout (decision 93). Outside the
 epic: 07b, the user\'s conversation with Quarto 1\'s maintainers (the last section of plan 07a-1).
 
 - [ ] [00](2026-11-19-quarto-pandoc-resources/00-absorb-q1-head.md) done

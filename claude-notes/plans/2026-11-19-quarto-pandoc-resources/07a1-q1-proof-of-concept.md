@@ -30,7 +30,7 @@ is the user\'s to run. The null-seam half of the proof, run early with the harne
   (verified at v1.12.3: 221, 27, 8, 25 and 24 files); their siblings (`pandoc/highlight-styles`,
   `formats/typst/pandoc/typst.template`, `formats/pdf/pdfjs` and others) are not part of any tree. Q1
   finds the entry point as `resourcePath("filters/main.lua")` (`src/command/render/filters.ts`) and
-  `formatResourcePath(to, "pandoc/template.tex")` (`src/format/pdf/format-pdf.ts:275`); `resourcePath` is a
+  `formatResourcePath(to, "pandoc/template.tex")` (`src/format/pdf/format-pdf.ts`, the `formatResourcePath` call: line 275 at the pin, 280 at `07cd4e352`); `resourcePath` is a
   single-root join (`src/core/resources.ts`); its tests set `QUARTO_SHARE_PATH=$QUARTO_ROOT/src/resources`.
 - Distribution: `package/src/common/prepare-dist.ts` deletes the copied `share/filters` and rebuilds
   it from `filtersToInline` (lines 280-289: `main`, `pagebreak` in `rmarkdown`, `quarto-init`,
@@ -147,7 +147,7 @@ JATS and asciidoc.
 
 **Step 7. Extra Typst partial.** `editorial-marks.typ` (plan 08c, row 14) is picked up by `typst-gather.toml`\'s
 discovery and `tools/copy-typst-partials.ts` without breaking either. In the scratch Q1, add
-`"editorial-marks.typ"` to the partial list at `format-typst.ts:138-144` at the pin (the 07b change, ruled 2026-11-30) and
+`"editorial-marks.typ"` to the partial list at the partial list in `format-typst.ts` (lines 138-144 at the pin, 139-145 at `07cd4e352`) (the 07b change, ruled 2026-11-30) and
 check that Q1\'s Typst output is unchanged (it is only when the guard is glued to the last directive of
 `definitions.typ`, plan 08c row 14); apply the allow-listed carry patch with `scripts/q1-differential --q1-patch format-typst-partials` (decision 129); the negative control is the same run without the flag, which must
 fail with exit 97. The null-seam rehearsal (07a-0) adds no files, so only this step can show the failure.
@@ -217,7 +217,7 @@ fail with exit 97. The null-seam rehearsal (07a-0) adds no files, so only this s
 
 ## Feasibility with the seam present (verified 2026-11-20 unless marked)
 
-- **Readers of the five trees in Q1 at v1.11.6** (`git grep`): `filters.ts:218` (`filters/main.lua`),
+- **Readers of the five trees in Q1 at v1.11.6** (`git grep`): `filters.ts` (`filters/main.lua`; line 218 at v1.11.6, 219 at the pin, 220 at `07cd4e352`),
   `pandoc.ts:1021,1029` (`customwriter`, `qmd-reader`), `website-llms.ts:337`,
   `editor-support/crossref.ts:103-110`, `core/resources.ts:88` (`--data-dir pandoc/datadir`),
   `level-one-headings.ts:17`, `normalize.ts:14`; package: `prepare-dist.ts:221-313`,

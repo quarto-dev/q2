@@ -59,7 +59,7 @@ runs both and carries the checklist items, after plans 05 and 03b and before the
 
 - [ ] **Census no-op flag.** A synthetic entry that provably changes nothing is flagged a no-op; one that changes
   a node is not.
-- [ ] **Census output and the bundle probe (decision 126).** On a synthetic bundle of two members where only the first runs, `census.jsonl` has one line per (entry, fixture, format) with the six fields, the bundle's line, and a per-member `ran` that is true for the first member and false for the second; a plain entry has no per-member lines.
+- [ ] **Census output and the bundle probe (decision 126).** On a synthetic bundle of two members where only the first runs, `census.jsonl` has one line per (entry, fixture, format) with the seven fields (`member` null), the bundle's line, and a line per member with `member` set and a per-member `ran` that is true for the first member and false for the second; a plain entry has no per-member lines.
 - [ ] **Name mapping.** `normalize-combine-2` maps to itself (a suffix-strip regexp would mis-attribute it); a
   plural `filters=` entry maps `display_name .. "-" .. j`; the second occurrence of "manuscript filtering"
   maps to the second list element (the three rules under the census item below).
@@ -77,7 +77,7 @@ runs both and carries the checklist items, after plans 05 and 03b and before the
   record: it records ran and changed, not whether an entry returned `{}` on a mismatch. Which column that check
   reads is open (see "Open design questions").
 - A bundle is one traced element and gets one `ran`/`changed` value, but its members get a per-member `ran` from a probe the census wrapper places inside the bundle's combine (decision 126); only leave-one-out ([plan 06b](06b-leave-one-out.md)) evidences their `changed` effect.
-- **Census output (decision 126).** One JSONL file, `census.jsonl` in the census out-dir, one object per entry, fixture and format: `{entry, fixture, format, ran, changed_ast, changed_output}`, all three flags boolean. The census does not write the ledger: plan 06b's loop driver derives each ledger `reach` by joining this file with plan 04b's fixture `class` (`q2` if the entry ran on a `q2-reachable` fixture, `synthetic` if it ran only on `synthetic` ones, `none` otherwise).
+- **Census output (decision 126).** One JSONL file, `census.jsonl` in the census out-dir, one object per entry, fixture and format, plus one per bundle member: `{entry, member, fixture, format, ran, changed_ast, changed_output}`. `member` is null on an entry's line; the three flags are boolean on an entry's line, and `changed_ast` and `changed_output` are null on a member's line (only leave-one-out evidences a member's effect). The census writes `06-evidence/census.jsonl` beside this plan (decision 156). The census does not write the ledger: plan 06b's loop driver derives each ledger `reach` by joining this file with plan 04b's fixture `class` (`q2` if the entry ran on a `q2-reachable` fixture, `synthetic` if it ran only on `synthetic` ones, `none` otherwise).
 
 ## Checklist
 

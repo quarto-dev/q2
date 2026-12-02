@@ -7,7 +7,7 @@ status: draft
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
 **Repos changed:** `quarto-pandoc-resources` (replay with `--share-dir`; no q2 pull, decision 82)
-**Starts when done:** [04a replay mode](04a-replay-mode.md), [07a-0 null-seam rehearsal](07a0-null-seam-rehearsal.md) (the plan-end differential re-run needs 07a-0\'s `scripts/q1-differential`)
+**Starts when done:** [01b repo machinery](01b-repo-machinery.md) (the luaunit runner; decision 158), [02a q2 consumes the repo](02a-q2-consumes-repo.md) (02a adds q2's tree from the carry before this plan rewrites the carry; decision 148), [04a replay mode](04a-replay-mode.md), [07a-0 null-seam rehearsal](07a0-null-seam-rehearsal.md) (the plan-end differential re-run needs 07a-0\'s `scripts/q1-differential`)
 **Blocks:** [03a](03a-seam-shared-repo.md), [06a](06a-census.md), [09](09-gates-and-first-push.md)
 **Done when:** the registry skeleton (with the schemas below and the `QUARTO_HOST_DUMP` hook), the declarative bundles and the named `normalize` steps are landed in the shared repo; the identity test and the replay oracle (plan 04a) show no change on the plan 00 baseline; the Q1 differential re-run is recorded. Record the repo tip SHA and the replay result here (decision 61).
 
@@ -52,12 +52,14 @@ question left to the review sessions.
 
 ## Inventory (verified 2026-11-20, `main.lua` and `normalize/astpipeline.lua` in the carried tree)
 
+The line numbers in this plan and in plan 03a are those of the tree before plan 00's rebase. The `name =` key of an entry is the stable reference; re-derive any line number after plan 00 (decision 161).
+
 | Bundle (line) | Members, in order |
 |---|---|
-| `init-metadata-resource-refs` (`main.lua:248`) | `file_metadata`, `resource_refs_image`, `resource_refs_raw` (the split of `resourceRefs`, decision 37) |
-| `normalize-combined-1` (`astpipeline.lua:309`) | `extract_latex_quartomarkdown_commands`, `forward_cell_subcaps`, `parse_extended_nodes`, `code_filename`, `normalize_fixup_data_uri_image_extension`, and an **anonymous** `Str` table (the `":::"` warning), named `fenced_div_warning` |
+| `init-metadata-resource-refs` (the `name =` key of the entry in `main.lua`) | `file_metadata`, `resource_refs_image`, `resource_refs_raw` (the split of `resourceRefs`, decision 37) |
+| `normalize-combined-1` (`astpipeline.lua`, by entry name) | `extract_latex_quartomarkdown_commands`, `forward_cell_subcaps`, `parse_extended_nodes`, `code_filename`, `normalize_fixup_data_uri_image_extension`, and an **anonymous** `Str` table (the `":::"` warning), named `fenced_div_warning` |
 | `normalize` (`normalize/normalize.lua:30-58`; a composite with `combine`, not `combineFilters`) | steps `authors`, `citation`, `license`, `subtitle-inlines`, `jats-tags`, `shortcodes` (the prototype\'s names; re-derive at head) |
-| `normalize-combine-2` (`astpipeline.lua:331`; the real name, not `-combined-2`; no `traverser`) | `parse_md_in_html_rawblocks`, `parse_floatreftargets`, `parse_blockreftargets` |
+| `normalize-combine-2` (`astpipeline.lua`, by entry name; the real name, not `-combined-2`; no `traverser`) | `parse_md_in_html_rawblocks`, `parse_floatreftargets`, `parse_blockreftargets` |
 | `pre-combined-hidden` (353) | `hidden`, `content_hidden` |
 | `pre-combined-figures-theorems-etc` (405-425), 18 members | `file_metadata`, `index_book_file_targets`, `book_numbering`, `include_paths`, `resource_files`, `quarto_pre_figures`, `quarto_pre_theorems`, `docx_callout_and_table_fixup`, `engine_escape`, `line_numbers`, `bootstrap_panel_input`, `bootstrap_panel_layout`, `bootstrap_panel_sidebar`, `table_respecify_gt_css`, `table_classes`, `input_traits`, `resolve_book_file_targets`, `project_paths` |
 | `post-combined-cites-bibliography` (451) | `indexCites`, `bibliography` |
@@ -227,7 +229,7 @@ trace wrapper reads `display_name` and `plural` from `list` to map runtime names
   profile, runs in plan 03b (decision 63), since this plan\'s loader has no profile discovery.
 - [ ] Verify the shim and `file_metadata()` interactions with the spike\'s measurements: re-run the replay oracle
   on the committed recordings that plan 04a replays and that cover the shim and books (the 24 sets), and record the result here.
-- [ ] **Rebase the carry onto the landed seam and own its conflicts (decision 141).** After this plan lands on the repo's `main`, rebase `q2-carry` onto `main` with the rows this plan replaces dropped (plan 01a). This plan owns the resolution when the rebase conflicts: the carry rows that edit the `main.lua` default list (this plan replaces that list with the registry) and the carry row whose guard sits in the `resourcerefs.lua` Image handler (this plan splits that handler into the member `resource_refs_image`) are the expected conflicts. Resolve each by re-expressing the carried patch against the new registry or member, not by keeping the old hunk, run the replay oracle (plan 04a) on the carry tip, and record the carry tip SHA and each conflict with its resolution here. Plan 03a and later plans start from that carry tip.
+- [ ] **Rebase the carry onto the landed seam and own its conflicts (decision 141).** After this plan lands on the repo's `main`, rebase `q2-carry` onto `main` with the rows this plan replaces dropped (this plan replaces no carry row, so none is dropped; it re-expresses rows 3, 5, 6 and 9; plan 01a, decision 149). This plan owns the resolution when the rebase conflicts: the carry rows that edit the `main.lua` default list (this plan replaces that list with the registry) and the carry row whose guard sits in the `resourcerefs.lua` Image handler (this plan splits that handler into the member `resource_refs_image`) are the expected conflicts. Resolve each by re-expressing the carried patch against the new registry or member, not by keeping the old hunk, run the replay oracle (plan 04a) on the carry tip, and record the carry tip SHA and each conflict with its resolution here. Plan 03a and later plans start from that carry tip.
 - [ ] Record the member names that plans 06a, 06b and 08a to 08c depend on, in the inventory table.
 - [ ] Split `normalize` into named steps (ruling above), the `normalize` steps test first.
 - [ ] **Q1 differential (ruled 2026-11-30, decision 40).** When this plan is done, re-run the 07a-0 differential

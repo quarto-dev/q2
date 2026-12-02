@@ -8,7 +8,7 @@ status: draft
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
 **Repos changed:** `quarto-dev/quarto-pandoc-resources` (private staging repo first; the public repo is plan 09), and q2 (appends its run ids to `09-evidence/` on the development branch)
 **Starts when done:** [01a](01a-repo-seed.md)
-**Blocks:** [01c](01c-identity-job.md), [09](09-gates-and-first-push.md)
+**Blocks:** [01c](01c-identity-job.md), [05](05-bundle-splitting.md), [09](09-gates-and-first-push.md)
 **Done when:** every workflow in the inventory below is in the staging repo and is either green or red with its recorded expected message; a throwaway-tag rehearsal on the staging repo (with the same ruleset and required-check names) publishes six `split/<release>/<tree>` tags, the `manifest.json` asset and `commit-map`; `scripts/verify-q1-subtrees`, `scripts/import-from-q1`, `scripts/regenerate-templates` and the second mode of `scripts/check-history` pass their tests; `RELEASING.md` is written; and the plan records the staging repo SHA, the run ids and the exported logs (the evidence file that plan 09 specifies), per decision 61.
 
 ## Overview
@@ -236,7 +236,7 @@ Checks the finished machinery must pass; write them as scripts or CI steps befor
   equals `pandoc -D latex` and `beamer.template` equals `pandoc -D beamer`. Q1 pins 3.10 through
   v1.12.1 and 3.13 from v1.12.2 (verified, `configuration`, line 16), so at Q1\'s head the targets
   agree and `pandoc.targets` has one entry for now; keep the list so the check survives the next skew.
-- [ ] **`CONTRACT.md`, `filters/modules/profile_contract.lua` and a lock file** (plan 03a; plan 01a created the `CONTRACT.md` stub; this plan adds the Q1 pull runbook to it, and the release procedure lives only in `RELEASING.md`, which the stub links; decision 145): the host
+- [ ] **`CONTRACT.md`, `filters/modules/profile_contract.lua` and the lock file `filters/modules/profile_contract.lock`** (plan 03a; plan 01a created the `CONTRACT.md` stub; this plan adds the Q1 pull runbook to it, and the release procedure lives only in `RELEASING.md`, which the stub links; decision 145): the host
   contract in prose and as a machine-readable schema; CI fails when one changes without the other.
   The direction-2 guards (plan 03a) also run here.
 - [ ] luaunit: Q1\'s `tests/unit-lua` has **four** test files (`path`, `mediabag`, `typst-css`,
@@ -319,7 +319,7 @@ Checks the finished machinery must pass; write them as scripts or CI steps befor
 - [ ] Put a quarterly manual `import-from-q1 --dry-run` on the user\'s calendar, independent of repository activity
   (decision 39; the weekly workflow is disabled after 60 days without activity, inferred from GitHub\'s documentation).
 - [ ] **Sunset reminder (decision 11).** Put a calendar entry on the user\'s calendar for the review date in decision 11 (computed from the actual first-push date), and write a disabled `q1-differential-scheduled.yml` that the user enables at the review; it runs `scripts/q1-differential` (committed by plan 07a0, ruling 69), which decision 11 says replaces the gate after the review date. The quarterly `import-from-q1 --dry-run` opens the q2 issue that prompts the decision, and the user decides.
-- [ ] `RELEASING.md` carries the ruleset and settings payload (decision 80): the tag ruleset (target tag; include `refs/tags/v*`, `split/**` and `q1/**`; rules `update` and `deletion`; the repo-admin bypass), `gh api -X PATCH repos/quarto-dev/quarto-pandoc-resources -F allow_squash_merge=false -F has_issues=true`, the aggregate required-check name, and a read-back with `gh api repos/.../rulesets`. Apply the same payload to the staging repo first (permission 2b of plan 09).
+- [ ] `RELEASING.md` carries the ruleset and settings payload (decision 80): the tag ruleset (target tag; include `refs/tags/v*`, `refs/tags/split/**` and `refs/tags/q1/**`; rules `update` and `deletion`; the repo-admin bypass), `gh api -X PATCH repos/quarto-dev/quarto-pandoc-resources -F allow_squash_merge=false -F has_issues=true`, the aggregate required-check name, and a read-back by ruleset id with the `jq` of plan 09's ruleset check (decision 155). Apply the same payload to the staging repo first (permission 2b of plan 09).
 - [ ] `RELEASING.md` also states the order of one Q1 import cycle: import patches, advance the pin, recapture the four blobs (`for f in typst html docx latex; do scripts/capture-q1-params $f --q1-root <checkout>; done`; the recapture commit is repo-native for `check-history`), open the import PR, merge it, then cut the release (the maintainer cuts it; nothing triggers it). Steady state uses `pull`, not `re-add` (`re-add` is for rebases). The weekly dry run opens an "import due" issue when the lag passes the 10-commit threshold of the staleness alarm, and the guard\'s failure (a `param()` read the blobs lack, exit code 4) makes the rolling issue say "recapture".
 - [ ] The repository settings are applied on the public repo before the first tag (Issues on, squash merging off, the tag ruleset with the admin bypass, the aggregate required check) and checked with `gh api`; the staging repo\'s settings do not carry over. The operation, with its permission, is in plan 09.
 - [ ] Record the staging repo SHA and note the commit in the epic (decision 61).

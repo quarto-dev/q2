@@ -33,7 +33,7 @@ UTC) that watches the repo\'s `main`:
    `actions/cache` entry. If they are equal, stop (most nights cost one `ls-remote`). The integrity manifest is
    not the comparison: it records the release-tag commit q2 pulled, and `main` is usually ahead of the last
    release, so that comparison would almost never stop.
-2. Otherwise run the xtask\'s pull-check on a throwaway branch, passing `main`\'s HEAD as the ref (pull-check\'s own source policy takes any ref and skips the manifest check, decision 139; the release policy would reject a non-tag), and, on Linux only, the narrow tests:
+2. Otherwise run the xtask\'s pull-check on a throwaway branch, passing the branch name `main` as the ref and recording the SHA it resolved to (pull-check\'s own source policy takes any ref and skips the manifest check, decision 139; the release policy would reject a non-tag), and, on Linux only, the narrow tests:
    `pandoc_filters`, `pandoc_shim`, `pandoc_goldens`, plan 04a\'s replay oracle and the TeX goldens, selected by the `cargo nextest` expression in plan 02a\'s pull-day runbook.
 3. A failure fails the workflow run; nothing is pushed or merged.
 

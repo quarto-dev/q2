@@ -10,7 +10,7 @@ status: draft
 
 **Starts when done:** [01a repo seed](01a-repo-seed.md)
 **Blocks:** [01c](01c-identity-job.md), [05](05-bundle-splitting.md), [09](09-gates-and-first-push.md)
-**Done when:** the null-seam rehearsal (steps 1, 2, 6 and 8 below, a real `prepare-dist` and `validate-bundle`, the 200-local measurement and the files-added variant) has its result recorded in this plan; the four blobs pass the done-conditions below; and `scripts/ci/q1-params-<format>.b64` (four files), `scripts/capture-q1-params`, `scripts/q1-dump-default-list`, `scripts/pandoc-capture.sh` and `scripts/q1-differential` are committed to the repo\'s `main`. Record the repo SHA they landed on and the Q1 commit, Deno, pandoc and `git-filter-repo` versions used (epic decision 61).
+**Done when:** the null-seam rehearsal (steps 1, 2, 6 and 8 below, a real `prepare-dist` and `validate-bundle`, the 200-local measurement and the files-added variant) has its result recorded in this plan; the four blobs pass the done-conditions below; and `scripts/ci/q1-params-<format>.b64` (four files), `scripts/capture-q1-params`, `scripts/q1-dump-default-list`, `scripts/pandoc-capture.sh` and `scripts/q1-differential` are committed to the repo's `main`, `scripts/q1-differential-allowlist.txt` is committed (empty), and the decision 117 revert rehearsal is recorded (its item waits on plan 01b's `make-manifest` and `verify-q1-subtrees`, and plan 01b's `RELEASING.md` rollback commands wait on the rehearsal; decisions 123 and 159). Record the repo SHA they landed on and the Q1 commit, Deno, pandoc and `git-filter-repo` versions used (epic decision 61).
 
 ## Overview
 
@@ -107,8 +107,7 @@ names and the mermaid timestamp that the normalizers handle.
 ## What the 2026-11-24 review verified about Q1\'s tool and the local proof
 
 Run in scratch repos with a bash port of `pullSubtree()` (same git calls, same order; the real
-`cmd.ts` imports cliffy from deno.land and needs Q1\'s import map and a network cache, and it is
-byte-identical at `origin/main` and in the local checkout). Six `git subtree add`s at the real prefixes
+`cmd.ts` imports cliffy from deno.land and needs Q1\'s import map and a network cache, and its git calls are unchanged between the pin and `07cd4e352`, which differ only by a `Deno.*` to `deno_ral` import swap (checked 2026-12-02)). Six `git subtree add`s at the real prefixes
 gave six trees byte-identical to `git archive cda410214`, and `diff -r` was empty for each.
 
 - A second run of a release prints "No new commits" for all six rows; a one-tree change pulls one row; a
@@ -194,7 +193,7 @@ gave six trees byte-identical to `git archive cda410214`, and `diff -r` was empt
   full `git archive` of the pin (wrapper copied, `deno-version` and `dev-config` written, `QUARTO_NO_TYPECHECK=1`),
   captures with a vendored copy of the 91-line capture wrapper that q2 keeps as `scripts/pandoc-capture.sh` (POSIX sh; the repo carries its own copy at `scripts/pandoc-capture.sh`), scrubs the path-valued keys, and verifies the result against the done-conditions
   (a), (b) and (c). Commit it to the repo\'s `main`. Plan 01c wires the dry-run guard that calls for it.
-- [ ] Create `scripts/q1-differential-allowlist.txt` (empty), and make `scripts/q1-differential` exit non-zero for any difference not listed there. Plan 08a adds row 11; no other plan adds an entry (decision 130). **When the differential is red**, in this order (decision 142): (1) a seam difference is a bug, so fix the seam and re-run; (2) a nondeterministic difference needs a normalizer, which is a harness change and needs the user's approval before it is added; (3) a difference that is wanted (a deliberate output change) is never added to this list by a worker, because widening the allow-list is a new ruling by the user.
+- [ ] Create `scripts/q1-differential-allowlist.txt` (empty; one entry per line, `<fixture-path>`, a tab, `<output-file-or-glob>`, a tab and `<reason>`, parsed by `scripts/q1-differential`; decision 157), and make `scripts/q1-differential` exit non-zero for any difference not listed there. Plan 08a adds row 11; no other plan adds an entry (decision 130). **When the differential is red**, in this order (decision 142): (1) a seam difference is a bug, so fix the seam and re-run; (2) a nondeterministic difference needs a normalizer, which is a harness change and needs the user's approval before it is added; (3) a difference that is wanted (a deliberate output change) is never added to this list by a worker, because widening the allow-list is a new ruling by the user.
 - [ ] The files-added variant (a dummy module and a dummy Typst partial) and its result. Put a dummy module under
   `filters/modules/` and a dummy Typst partial (named in a `definitions.typ` reference, as row 14 does) into the
   subtrees, then render typst, html and docx. Q1 copies `modules/` wholesale (`prepare-dist.ts`), so the module
