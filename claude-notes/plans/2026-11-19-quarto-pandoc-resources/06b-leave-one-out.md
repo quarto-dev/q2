@@ -2,7 +2,7 @@
 title: '06b - Leave-one-out loop and review queue (stub)'
 date: 2026-12-01
 description: 'Stub: an iterative, unattended spike that shrinks the list in q2''s host profile one entry or member at a time, recording each verdict and its evidence in a resumable ledger, and never accepting a behavior change on its own.'
-status: draft  # Split out of the old plan 06 on 2026-12-01 (decision 77). Stub from the 2026-10-05 and 2026-11-19 discussions; depends on the user's Tier 2 and interference rulings; does not gate the repo's first push.
+status: draft
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
@@ -17,6 +17,20 @@ combined-removal run (stage 6) passes the full gate set under "Mechanics", the r
 `06-pruning/review/`, and the keep-reasons write-up exists. Evidence to record: the q2 commit SHA, the repo tip
 SHA, the final `corpus_id` and `baseline_share_tree_id`, and the path of the generated `ledger.md`.
 
+## Decisions implemented
+
+The numbers refer to the epic's decision log. This plan states each rule once.
+
+- 29: The profile\'s `excluded` table is generated one way from plan 06\'s ledger.
+- 37: Row 9 mechanism: split `resourceRefs()` into two members.
+- 42: The ledger bootstrap is written in plan 03.
+- 53: The pruning ledger lives at `crates/quarto-core/filter-host/ledger.jsonl`.
+- 74: The ledger derives the `excluded` status; "latest corpus" is file order.
+- 75: A whole-bundle removal is one parent row with `members_removed`.
+- 76: `removed` needs a run on a reachable fixture.
+- 126: The census writes `census.jsonl`; the loop driver writes `reach`.
+- 135: Plan 04b\'s cached smoke set is a breadth check only.
+
 ## Overview
 
 The goal and the census that precede this loop are in [plan 06a](06a-census.md); the ledger schema, the profile\'s
@@ -25,7 +39,7 @@ pruning changes no shared file: the shared repo is not edited for q2\'s sake, an
 This plan specifies the loop and its evidence format only; the per-filter Tier 2 decisions are the user\'s, made in
 separate sessions.
 
-## Rules for unattended running (from the 2026-10-05 discussion)
+## Rules for unattended running
 
 - Never edit Rust or Q1\'s default list; never push. Commit per accepted batch on the spike branch.
 - The default verdict for an entry or member is **keep**. A removal needs a recorded identical-output
@@ -39,29 +53,26 @@ separate sessions.
   differs; the filter stays and the diff goes to a file for a human). The loop never decides alone
   to accept a behavior change. A fourth state, `excluded-pending`, holds Tier 2 entries that wait for a human ruling.
 
-## Stages sketched in the 2026-10-05 session
+## Stages sketched
 
 1. Corpus and identity oracle (plans [04a](04a-replay-mode.md) and [04b](04b-corpus.md)).
 2. Census over the corpus ([plan 06a](06a-census.md)).
 3. Registry granularity (plan 05).
 4. Oracle calibration by mutation check (plan 04b).
-5. Leave-one-out with a ledger, starting with census no-ops, then the audit\'s inert list, then the
-   rest. Ledger fields: `entry`, `tier`, `reason`, `evidence`, `needs_rust`, `run_id`, `verdict`,
-   plus `when` (decision 65: an omission under a truthy parameter, such as row 9\'s `single-file-book`), `formats` (the formats a removal is limited to; the entry stays for every other format; valid per format only if the trace
-   shows the entry self-gated, since about 16 `post-render-*` constructors return `{}` on a mismatch)
-   and `side` (`rust`, `lua`, `undecided`, plus `rust-relies-on-lua` for the reverse direction:
-   `finalize-bookCleanup` strips an empty `Para` that Rust emits, and dropping it changes
-   `shortcodes-pptx`; from plan 06a\'s interference screen; the user decides it). Every row also carries
-   `corpus_id` (a hash of the recording-set manifest) and `baseline_share_tree_id`, because a verdict
-   is only as good as the corpus it was computed on: removing the 62 entries that were inert on the
-   first 36 fixtures broke exactly the two fixtures added afterwards (verified 2026-11-24). Re-run
-   `removed` verdicts when the corpus changes. The driver skips a row already present for the same
-   (entry, corpus id, baseline id), which is the resume rule. The resolved list is per format (the
-   crossref group is appended only when `assign_crossref_numbers()` guard in `main.lua`), so the
-   loop, the profile\'s assembly and the `formats` column all resolve per format; "one union list"
-   means the same names through the same per-format conditional. Plural `filters=` entries cannot be
-   dropped by their parent name from the trace (their sub-passes appear as `name-j`); plan 05 ruled the
-   granularity on 2026-11-24: the parent entry. Bundle members are named `<bundle>/<member>`.
+5. Leave-one-out with a ledger, starting with census no-ops, then the audit\'s inert list, then the rest. Ledger fields: `entry`,
+   `tier`, `reason`, `evidence`, `needs_rust`, `run_id`, `verdict`, plus `when` (decision 29: an omission under a truthy
+   parameter, such as row 9\'s `single-file-book`), `formats` (the formats a removal is limited to; the entry stays for every
+   other format; valid per format only if the trace shows the entry self-gated, since about 16 `post-render-*` constructors return
+   `{}` on a mismatch) and `side` (`rust`, `lua`, `undecided`, plus `rust-relies-on-lua` for the reverse direction:
+   `finalize-bookCleanup` strips an empty `Para` that Rust emits, and dropping it changes `shortcodes-pptx`; from plan 06a\'s
+   interference screen; the user decides it). Every row also carries `corpus_id` (a hash of the recording-set manifest) and
+   `baseline_share_tree_id`, because a verdict is only as good as the corpus it was computed on: removing the 62 entries that were
+   inert on the first 36 fixtures broke exactly the two fixtures added afterwards (verified). Re-run `removed` verdicts when the
+   corpus changes. The driver skips a row already present for the same (entry, corpus id, baseline id), which is the resume rule.
+   The resolved list is per format (the crossref group is appended only when `assign_crossref_numbers()` guard in `main.lua`), so
+   the loop, the profile\'s assembly and the `formats` column all resolve per format; "one union list" means the same names
+   through the same per-format conditional. Plural `filters=` entries cannot be dropped by their parent name from the trace (their
+   sub-passes appear as `name-j`); the granularity is the parent entry (plan 05). Bundle members are named `<bundle>/<member>`.
    The columns `gate`, `owner` and `revisit` (plan 03b, which owns the full schema table) feed the profile\'s `excluded` table.
    The ledger\'s key is `entry`; the dump\'s key is `name`; `origin` is a field of the dump, not a ledger column.
 6. Combine all removals together (interactions are possible); bisect with delta debugging if the
@@ -73,7 +84,7 @@ separate sessions.
 
 ## The loop driver
 
-The loop is driven by a script, with these commands and inputs (decided in the fourth review, 2026-12-01); the open items are in the checklist.
+The loop is driven by a script, with these commands and inputs ; the open items are in the checklist.
 
 - **One entry omitted:** plan 03a\'s mechanism is a profile `assembly`. The loop generates a throwaway profile (or edits
   a copy of `filter-host/`) per entry and passes it to plan 04a\'s replay with
@@ -84,9 +95,9 @@ The loop is driven by a script, with these commands and inputs (decided in the f
   `crates/quarto-core/tests/fixtures/pandoc-recordings/recordings`) plus the fixtures plan 04b adds. The 36-44, 68 and 98
   recording counts elsewhere in this plan are scratch-run history, not the corpus of record. The corpus hash is
   plan 04b\'s `corpus_id` (the hash of `recordings/corpus-manifest.json`). The cached engine-free Q1 smoke set of plan 04b is outside it and is not evidence (decision 135).
-- **Cost, restated:** an earlier figure in this plan is about 15 minutes for 93 entries. The ledger has 133 names (134 after
-  decision 37\'s split of `resourceRefs()`), 75 entries and 58 members, so a full loop is about 133 rows at about 5 s,
-  roughly 11 minutes of replay (and `--no-fail-fast` gate runs on top). Plan 03b\'s bootstrap ledger counts the same names.
+- **Cost:** the ledger has 133 names (134 after decision 37\'s split of `resourceRefs()`), 75 entries and 58 members, so a full
+  loop is about 133 rows at about 5 s, roughly 11 minutes of replay (and `--no-fail-fast` gate runs on top). Plan 03b\'s bootstrap
+  ledger counts the same names.
 - **Per-entry gate:** the identity oracle (replay, outputs plus stderr) only; the cargo gate runs on combined batches,
   not per entry ("Mechanics").
 
@@ -99,71 +110,62 @@ The loop is driven by a script, with these commands and inputs (decided in the f
   and `file_metadata()`), and the unguarded `param("quarto-filters").entryPoints` loop all survive a
   list edit. Decide whether a removal is from the list, from the registry, or both; with the
   profile it is the list.
-- State-only entries (`flags`, the init entries) change nothing by themselves. Dropping `flags`
-  silently disables the 18 gate definitions in `main.lua` (verified count; the earlier figure of 19
-  was wrong), so such a removal is explicit and tested in combination.
-- **Ten** true gate parameters are never set by Rust (absent means off). The 2026-11-20 re-check (grep
-  of the `insert` and `json!` sites in `pandoc_filters/`, `pandoc_target/` and `pandoc_write.rs`, zero
-  hits each) found none emitted for `keep-hidden`, `remove-hidden`, `clear-hidden-classes`,
-  `is-shiny-python`, `llms-txt`, `manuscript-url`, `notebook-links`, `clear-cell-options`,
-  `custom-writer` and `has-bootstrap`, and the 2026-11-24 review confirmed each as a true gate.
-  **`drafts` and `html-table-processing` are not gates:** `normalize/draft.lua:8` reads
-  `param('drafts') or {}` (only the project-level list; the draft filter itself is live, and epub runs
-  it), and `astpipeline.lua:221` processes HTML tables unless the parameter is `"none"`, so an unset
-  parameter means on. `html-table-processing: none` is a user option that q2 never forwards. The review
-  (a parse of every `param(...)` read in the carried filters, 75 keys, against the decoded params of the
-  24 recordings and the Rust string literals) also found these never-set gates: `shiny-python-exec`,
-  `unroll-markdown-cells`, `cites-index-file`, `refs-target-identifier`, `ojs`, `fig-responsive`,
-  `produce-source-notebook`, `ipynb-title-block`, `dashboard`, `use-asciidoc-native-cites` and
-  `output-location` (the whole filter sits behind `isRevealJsOutput()`), and two hidden "must stay
-  unset" cases: `crossref-input-type` (Q1\'s TypeScript sets `"qmd"` for `.qmd` files; `crossref/qmd.lua`
-  would index `#| label:` blocks that Rust\'s `crossref_index` already indexed) and
-  `execution-engine` (the gate is the value `knitr`; q2 sends `markdown`). Document-level options Q1
-  forwards as params and q2 never does (`tbl-colwidths`, `code-fold`, `code-summary`,
-  `html-table-processing`, `fig-pos`, `fig-env`, `fig-align`, and others) are gaps, not inert entries;
-  whether to forward them is a scope question for the Tier 2 sessions.
-  A literal-key grep also finds keys the filters read but Rust does not emit: `adaptive-text-highlighting`,
-  `cites-index-file`, `refs-target-identifier`, `code-fold`, `code-summary`, `crossref-input-type`,
-  `crossref-resolve-refs`, `draft-mode`, `fig-responsive`, `has-resource-path`, `html-math-method`,
-  `ipynb-title-block`, `lua-profiler-output`, `notebook-context`, `ojs`, `output-location`,
-  `produce-source-notebook`, `shiny-python-exec`, `shortcodes` and `toc-title-document` (`listings`
-  reaches pandoc as `--listings` through `format_defaults.rs:418`, not as a filter parameter; a grep
-  for literal keys does not cover `param(kFoo)` constant reads; `normalize/draft.lua` reads
-  `meta.draft` and `meta["draft-mode"]` from the document, and the `drafts` parameter is only the
-  project-level list). These entries are inert by design today. A front-end change that starts
-  setting a parameter silently activates them, so the ledger records the parameter beside the entry,
-  and each `inert` entry carries a q2 test that the gate key is absent (plan 03b, "Excluded entries").
+- State-only entries (`flags`, the init entries) change nothing by themselves. Dropping `flags` silently disables the 18 gate
+  definitions in `main.lua` (verified count), so such a removal is explicit and tested in combination.
+- **Ten** true gate parameters are never set by Rust (absent means off). The re-check (grep of the `insert` and `json!` sites in
+  `pandoc_filters/`, `pandoc_target/` and `pandoc_write.rs`, zero hits each) found none emitted for `keep-hidden`,
+  `remove-hidden`, `clear-hidden-classes`, `is-shiny-python`, `llms-txt`, `manuscript-url`, `notebook-links`,
+  `clear-cell-options`, `custom-writer` and `has-bootstrap`, and each is confirmed as a true gate. **`drafts` and
+  `html-table-processing` are not gates:** `normalize/draft.lua:8` reads `param('drafts') or {}` (only the project-level list; the
+  draft filter itself is live, and epub runs it), and `astpipeline.lua:221` processes HTML tables unless the parameter is
+  `"none"`, so an unset parameter means on. `html-table-processing: none` is a user option that q2 never forwards. A parse of
+  every `param(...)` read in the carried filters (75 keys), against the decoded params of the 24 recordings and the Rust string
+  literals, also found these never-set gates: `shiny-python-exec`, `unroll-markdown-cells`, `cites-index-file`,
+  `refs-target-identifier`, `ojs`, `fig-responsive`, `produce-source-notebook`, `ipynb-title-block`, `dashboard`,
+  `use-asciidoc-native-cites` and `output-location` (the whole filter sits behind `isRevealJsOutput()`), and two hidden "must stay
+  unset" cases: `crossref-input-type` (Q1\'s TypeScript sets `"qmd"` for `.qmd` files; `crossref/qmd.lua` would index `#| label:`
+  blocks that Rust\'s `crossref_index` already indexed) and `execution-engine` (the gate is the value `knitr`; q2 sends
+  `markdown`). Document-level options Q1 forwards as params and q2 never does (`tbl-colwidths`, `code-fold`, `code-summary`,
+  `html-table-processing`, `fig-pos`, `fig-env`, `fig-align`, and others) are gaps, not inert entries; whether to forward them is
+  a scope question for the Tier 2 sessions. A literal-key grep also finds keys the filters read but Rust does not emit:
+  `adaptive-text-highlighting`, `cites-index-file`, `refs-target-identifier`, `code-fold`, `code-summary`, `crossref-input-type`,
+  `crossref-resolve-refs`, `draft-mode`, `fig-responsive`, `has-resource-path`, `html-math-method`, `ipynb-title-block`,
+  `lua-profiler-output`, `notebook-context`, `ojs`, `output-location`, `produce-source-notebook`, `shiny-python-exec`,
+  `shortcodes` and `toc-title-document` (`listings` reaches pandoc as `--listings` through `format_defaults.rs:418`, not as a
+  filter parameter; a grep for literal keys does not cover `param(kFoo)` constant reads; `normalize/draft.lua` reads `meta.draft`
+  and `meta["draft-mode"]` from the document, and the `drafts` parameter is only the project-level list). These entries are inert
+  by design today. A front-end change that starts setting a parameter silently activates them, so the ledger records the parameter
+  beside the entry, and each `inert` entry carries a q2 test that the gate key is absent (plan 03b, "Excluded entries").
 
-## Evidence rules (rulings of 2026-11-24 and 2026-12-01, ruling 76)
+## Evidence rules (decision 76)
 
-Per verdict kind, what the loop must record, and what makes the evidence non-vacuous. The fourth review (2026-12-01)
-found each of these satisfiable by an entry that never ran.
+Per verdict kind, what the loop must record, and what makes the evidence non-vacuous. Each of these would otherwise be satisfiable
+by an entry that never ran.
 
-- **`kept`.** Needs a q2-reachable fixture where removal changes output (plan 04b). `reach` (defined in plan 06a) is
-  `q2`, `synthetic` or `none`. An entry that only a synthetic fixture exercises is q2-dead: it is removable and listed
-  as excluded with the reason "Rust pre-empts". The round-2 review corrected the pre-empted list (plan 04b):
-  `post-render-docx-fixups` is q2-reachable through `fig-alt` and is `kept`; `pre-shortcodes-filter` has `reach: none`
-  (its gate flag is never set) and `crossref-preprocessTheorems` has no fixture yet, so neither can be called q2-dead
-  from a fixture result alone.
+- **`kept`.** Needs a q2-reachable fixture where removal changes output (plan 04b). `reach` (a ledger column, defined in plan 06a)
+  is `q2`, `synthetic` or `none`. An entry that only a synthetic fixture exercises is q2-dead: it is removable and listed as
+  excluded with the reason "Rust pre-empts". The pre-empted list (plan 04b) is: `post-render-docx-fixups` is q2-reachable through
+  `fig-alt` and is `kept`; `pre-shortcodes-filter` has `reach: none` (its gate flag is never set) and
+  `crossref-preprocessTheorems` has no fixture yet, so neither can be called q2-dead from a fixture result alone.
 - **`removed`.** The old rule was "output identical across the corpus and q2 tests pass", which is vacuous whenever the
   entry never runs on any fixture of a format: removing the 62 entries that were inert on the first 36 fixtures broke
   exactly the two fixtures added afterwards, and the leave-one-out corpus has docx, epub, pptx, typst, gfm and odt recordings (plan 04b), so
   a LaTeX-only entry (`post-render-latex-fixups`, `layout-meta-inject-latex-packages`) shows
-  identical output by construction at the per-entry stage and is covered by the TeX tier below. **Ruling 76:** `removed` needs census `ran = true` (for a member, the per-member `ran` of decision 126) and the
+  identical output by construction at the per-entry stage and is covered by the TeX tier below. **Decision 76:** `removed` needs census `ran = true` (for a member, the per-member `ran` of decision 126) and the
   gate true on at least one q2-reachable fixture of every format the profile still serves, or the gate key proved absent
   by the `inert` test; TeX-family names run the TeX tier in the per-entry run or are pinned by the pin class below.
 - **`inert`.** Plan 03b\'s test builds the blob for each corpus format and asserts the gate key is absent. That is vacuous for
   formats outside the corpus and for fixtures that do not use the feature, so the blob is built from a fixture that does
   use the feature (a document with code-fold, a notebook link, and so on), and the test fails if q2 emits the key. For flag gates, the
   test that the flag stays false runs on a fixture that contains the trigger node.
-- **`excluded-pending`.** The entry stays in the list and runs; it has no table row (decision 124). Its ledger row names a fixture that makes it run (the census "ran" column), so the Tier 2 ruling can read the evidence.
+- **`excluded-pending`.** The entry stays in the list and runs; it has no table row (decision 74). Its ledger row names a fixture that makes it run (the census "ran" column), so the Tier 2 ruling can read the evidence.
 - **`dropped`.** Rust has a twin. Record a named Rust test or transform path, plus a fixture showing the Lua output equals
   Rust\'s, in `evidence`.
 - **Review queue.** A diff file under `06-pruning/review/<entry>.diff`.
 - **`formats`.** Valid per format only if the trace shows the entry self-gated; see plan 06a\'s open question about
   which census column that check reads.
 
-## Whole-bundle removal (ruling 75)
+## Whole-bundle removal (decision 75)
 
 Plan 05 forbids naming a bundle by its parent in an assembly (name its members), so dropping a whole bundle means
 excluding every member. Leave-one-out proves single-member removal only: a removal of all members of, for example,
@@ -207,18 +209,15 @@ arguably be excluded.
   pruning one); filters where Q1 and Q2 interfere (the golden is itself wrong); bundled entries
   where excluding the front-end half needs the bundle split.
 
-The user\'s stated principle (2026-10-05), confirmed 2026-11-20: format-agnostic, front-end features that
-exist in Q1 but not in q2 are **missing q2 features**, and should leave q2\'s list *because* q2 needs to
-implement them. Until Rust has them, option 1 (keep the Q1 Lua running in pandoc) carries them; the
-destinations are option 2 (a Rust transform) or option 4 (drop deliberately). A pampa-hosted Lua stage
-(option 3) is out of scope. Filters that are writer-side (raw HTML table conversion, `code_filename`,
-the late `fig-alt` consumers, the non-HTML layout panels) stay in pandoc until a writer replaces them.
-On 2026-11-19 the user chose to leave all per-filter decisions to separate sessions. So this plan
-specifies the loop and its evidence format only. Tier-2 entries start in an `excluded-pending` ledger
-state and stay in q2\'s list until a human rules on them
-([Tier-2 note](research-tier2-front-end-features.md)).
+The user\'s stated principle: format-agnostic, front-end features that exist in Q1 but not in q2 are **missing q2 features**, and
+should leave q2\'s list *because* q2 needs to implement them. Until Rust has them, option 1 (keep the Q1 Lua running in pandoc)
+carries them; the destinations are option 2 (a Rust transform) or option 4 (drop deliberately). A pampa-hosted Lua stage (option
+3) is out of scope. Filters that are writer-side (raw HTML table conversion, `code_filename`, the late `fig-alt` consumers, the
+non-HTML layout panels) stay in pandoc until a writer replaces them. The user chose to leave all per-filter decisions to separate
+sessions. So this plan specifies the loop and its evidence format only. Tier-2 entries start in an `excluded-pending` ledger state
+and stay in q2\'s list until a human rules on them ([Tier-2 note](research-tier2-front-end-features.md)).
 
-## Mechanics (settled in the 2026-11-24 review; measured costs are from scratch runs)
+## Mechanics (measured costs are from scratch runs)
 
 - **The gate set for a combined run.**
   1. The identity oracle (plan 04a: replay, outputs plus stderr): seconds.
@@ -278,26 +277,20 @@ Derived from the rules above; this plan has no tests of its own beyond the drive
 
 ## What this stub is missing before it is a real plan
 
-- A corpus broad enough that "inert" means something. Plan 04b now lists the gap fixtures and the
-  engine-free Q1 set; only q2-reachable fixtures count as evidence for `kept` (the 2026-11-24 evidence rule, below).
+- A corpus broad enough that "inert" means something. Plan 04b now lists the gap fixtures and the engine-free Q1 set; only
+  q2-reachable fixtures count as evidence for `kept` (the evidence rules, below).
 - Throwaway-branch layout for the combined run and the bisect.
 - Granularity over bundle members needs plan 05 (leave-one-out over the default list\'s entries needs nothing
   new; the entry counts at v1.11.6 and at Q1\'s head are in plan 03a, in the paragraph that says Q1\'s own `main.lua` builds 94 top-level entries at the base against 90 at v1.11.6, and are not restated here).
 - The driver, its home and its resume code (see the checklist).
 
-## Rulings of 2026-11-24
+## Ledger rules
 
-- **Evidence rule.** A `kept` verdict needs a q2-reachable fixture (plan 04b). The ledger gains a `reach`
-  column (`q2`, `synthetic`, `none`). An entry that only a synthetic fixture exercises is q2-dead: it is
-  removable and listed as excluded with the reason "Rust pre-empts". The round-2 review corrected the
-  pre-empted list (plan 04b): `post-render-docx-fixups` is q2-reachable through `fig-alt` and is `kept`;
-  `pre-shortcodes-filter` has `reach: none` (its gate flag is never set) and `crossref-preprocessTheorems`
-  has no fixture yet, so neither can be called q2-dead from a fixture result alone.
-- **The ledger generates the profile\'s `excluded` table**, one way, through a small xtask (plan 03b).
-  Mapping (amended by ruling 74, 2026-12-01): `removed` becomes `dropped` if `side == rust` (Rust has a twin) and `inert`
-  otherwise (the gate is absent); `excluded-pending`, `kept` and review-queue entries stay in the list and never reach the
-  table; `formats` becomes the optional `formats` list; `evidence` and `run_id` stay in the ledger. Required
-  entries (plan 03a) are skipped by leave-one-out. "Latest corpus" is the `corpus_id` of the last real row in file order (plan 03b).
+- **The ledger generates the profile\'s `excluded` table**, one way, through a small xtask (plan 03b). Mapping (decision 74):
+  `removed` becomes `dropped` if `side == rust` (Rust has a twin) and `inert` otherwise (the gate is absent); `excluded-pending`,
+  `kept` and review-queue entries stay in the list and never reach the table; `formats` becomes the optional `formats` list;
+  `evidence` and `run_id` stay in the ledger. Required entries (plan 03a) are skipped by leave-one-out. "Latest corpus" is the
+  `corpus_id` of the last real row in file order (plan 03b).
 - **Side values** are `rust`, `lua`, `undecided` and `rust-relies-on-lua`. Recorded sides:
   - `engine_escape` (member of `pre-combined-figures-theorems-etc`): `rust`; q2\'s profile drops the member.
     Cost: doubled braces show in typst and docx text, with a warning; Q1 is unaffected.
@@ -313,8 +306,7 @@ Derived from the rules above; this plan has no tests of its own beyond the drive
 
 ## Open design questions
 
-None open in this plan beyond the remaining Tier 2 and interference rulings, which are the user\'s. The ledger
-bootstrap was ruled on 2026-11-30 (epic decision 42): plan 03b writes a bootstrap ledger with one `kept` row per
-registry name and extends the schema with `gate`, `owner`, `revisit` and `formats`, so this plan, which does not
-gate the push, only appends rows. The ledger lives at `crates/quarto-core/filter-host/ledger.jsonl`, next to the profile (ruled
-2026-12-01, decision 53). The driver\'s home is open (checklist).
+None open in this plan beyond the remaining Tier 2 and interference rulings, which are the user\'s. The ledger bootstrap (epic
+decision 42): plan 03b writes a bootstrap ledger with one `kept` row per registry name and extends the schema with `gate`,
+`owner`, `revisit` and `formats`, so this plan, which does not gate the push, only appends rows. The ledger lives at
+`crates/quarto-core/filter-host/ledger.jsonl`, next to the profile (decision 53). The driver\'s home is open (checklist).
