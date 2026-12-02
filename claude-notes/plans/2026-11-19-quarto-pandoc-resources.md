@@ -794,6 +794,10 @@ Rulings of 2026-12-02 (eleventh review; the user said to use the reviewer's reco
     Plans 01b, 03a, 05, 07a-0, 07a-1, 08b and 08c.
 162. **Smaller wording fixes.** Plan 02b passes the branch name `main` and records the SHA it resolved to. Decision 122 now points at
     decisions 140 and 151. Plans 02b and the epic.
+163. **Plan 02a drops the carry's shim and probe rows** (settles the owner left open in decision 141). Plan 02a is the first plan
+    to put q2's copies in `filter-host`, and its collision test rejects a file present in both places, so 02a rebases `q2-carry`
+    with the rows for `quarto2-shim.lua` and the probe dropped before it runs `add`, runs the identity oracle on that tip, and
+    records it. Plan 03b only turns the shim into the profile. Plans 02a and 03b.
 
 ## Decisions deliberately not made
 

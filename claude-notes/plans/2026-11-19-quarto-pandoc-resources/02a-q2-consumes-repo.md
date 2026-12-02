@@ -233,7 +233,7 @@ The strategy (epic, "Landing"; the steps are carried out by plan [10](10-final-a
   reference-copy staging above, the shim readers once the shim moves to the host directory (test), the
   README readers, then the two lint constants and their unit tests (lint).
 - [ ] Add `crates/quarto-core/filter-host/filters/...` holding q2\'s current shim and probe, and the
-  collision test.
+  collision test. Before `add`, rebase `q2-carry` with its rows for `quarto2-shim.lua` and the probe dropped (plan 01a made them carry rows), so each file sits in one place and the collision test passes from creation; run the identity oracle on the new carry tip and record that tip here (decision 163). Plan 03b then only turns the shim into the profile.
 - [ ] Rewrite the registry entry starting from the TeX branch\'s version (five upstream paths, four
   guards, the Pandoc-pin coupling note for the 7 pdf and 6 beamer `.latex` partials), keeping the
   `tex-fixup-source` asset. The upstream becomes `quarto-dev/quarto-pandoc-resources`; the version
