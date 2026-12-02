@@ -75,7 +75,8 @@ and before the leave-one-out loop. Neither gates the push.
   plural `filters=` entry maps `display_name .. "-" .. j`; the second occurrence of "manuscript filtering"
   maps to the second list element (the three rules under the census item below).
 - [ ] **Calibration of the screen.** On `engine_escape`, authors-twice and the Para image handler: signal 2 flags
-  `engine_escape` (bundle level), and signal 4 flags authors-twice and the Para handler (the Para handler needs
+  `engine_escape` at member level (the member name of its bundle entry, `<bundle>/<member>`; record the name the first run
+  flags), and signal 4 flags authors-twice and the Para handler (the Para handler needs
   the un-respelled `imx`-style fixture). Anything extra is a new review candidate.
 
 ## Definitions the ledger and the loop use (decision 76)
@@ -109,18 +110,18 @@ and before the leave-one-out loop. Neither gates the push.
   for 24 traced replays).
 - [ ] **Interference screen**, four signals; signal 4 (member-level leave-one-out output diff) needs plan 05\'s
   member names. Calibrate on `engine_escape`, authors-twice and the Para image handler: it flags `engine_escape`
-  by signal 2 (bundle level), and authors-twice and the Para handler by signal 4 (the Para handler needs the
+  by signal 2 (at member level, as above), and authors-twice and the Para handler by signal 4 (the Para handler needs the
   un-respelled `imx`-style fixture). Record the calibration results here.
-- [ ] Re-run signal 4 at member level when plan 05 has landed (the earlier registry has 58 members; the first run covered 35
-  members on a 98-recording scratch corpus, not the 24 committed recordings), on the corpus of record (the committed recordings
-  plus plan 04b\'s additions), and record the flagged candidates below.
+- [ ] Run signal 4 at member level on the corpus of record (the committed recordings plus plan 04b\'s additions) and record the
+  flagged candidates below. (The registry has 58 members at v1.11.6; re-count at the pinned head. An earlier by-hand run covered 35
+  members on a 98-recording scratch corpus; it is not reproducible and nothing asserts it.)
 - [ ] Hand the interference list, with each flagged entry\'s two goldens ("with" and "without"), to the user\'s Tier 2
   sessions; the screen only produces the list.
 
 ## Finding interference points (method; partly run)
 
 A golden produced by the full Q1 list is wrong wherever a Lua filter interferes with Rust\'s earlier work
-(double-wrapping, renumbering; the `engine_escape` and authors-twice cases are examples). A three-signal
+(double-wrapping, renumbering; the `engine_escape` and authors-twice cases are examples). A four-signal
 screen per entry per corpus document needs no prior answer, using per-entry ASTs from the Lua trace and
 per-stage Rust ASTs from the #1271 trace:
 
@@ -134,8 +135,8 @@ per-stage Rust ASTs from the #1271 trace:
    entries whose diffs touch the same ones.
 
 Calibrate on `engine_escape`, authors-twice and the Para image handler. **Signals 1 and 2 flag only `engine_escape`** (verified by
-running them by hand on the 24 recordings plus seven new ones; signal 2 finds it at bundle level, through
-`pre-combined-figures-theorems-etc`, until plan 05 names members). Duplicating `normalize` changes nothing on its second run, so
+running them by hand on the 24 recordings plus seven new ones, before plan 05 named members; that run found it only at bundle
+level, through `pre-combined-figures-theorems-etc`, so re-run it at member level here). Duplicating `normalize` changes nothing on its second run, so
 authors-twice is not caught by signal 1; the Para image handler wraps nodes instead of rewriting a leaf, so it is not caught by
 signal 2. Signal 3 (a shared `Meta` key or node type) would catch both by reading, and a **member-level leave-one-out output
 diff** catches both without the Rust trace; the screen gains it as **signal 4**. Signal 1 also has Lua-internal false positives

@@ -171,7 +171,8 @@ Per row, the seam (plan 03a\'s contract) and the test that fails before the move
   format-typst-partials`, because the after tree fails every Typst render without it (`scripts/q1-differential`: a real Q1 dev
   tree, before and after, typst, docx, latex, html, epub, pptx and gfm plus a book), widened to revealjs, JATS and one extension,
   and record the result in this plan; every difference is on the allow-list. About a minute per tree. It is the only check that
-  can see construction-order and key-order dependence, which the replay corpus cannot.
+  can see construction-order and key-order dependence, which the replay corpus cannot. The "after" tree is the repo\'s `main` tip at
+  the end of this plan (never the `q2-carry` tip, which holds q2 patches that Q1 does not take); record its SHA here.
 - [ ] Reconcile PR 14913: record that Q1 gets the seams through plan 07a1; any upstream PR is the user\'s
   to open from the finished design.
 - [ ] Record this plan\'s end state for Gate 5 by appending to `09-evidence/gate5.md`: `git rev-parse HEAD` (q2), the repo tip SHA and `git rev-parse HEAD:resources/pandoc-resources` (the verify run itself is plan 09\'s Gate 5 item).

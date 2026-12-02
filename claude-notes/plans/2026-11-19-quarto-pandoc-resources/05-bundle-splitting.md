@@ -117,6 +117,10 @@ through the member functions in member order; key order across keys is `pairs` o
 
 ## What is known
 
+Counts of recordings or outputs in this plan (47, 52, 80, 98, 101, 103 and the like) come from scratch runs on a larger scratch
+corpus than the committed 24 recordings. They are history, not assertions: no command reproduces them from a clone, and nothing
+in the tests depends on them.
+
 - **`combineFilters` is a single-traversal optimization:** members that handle the same node type
   are interleaved in one walk. Splitting a bundle into separate passes changes how handlers on the
   same node type interleave. The design: register members by name, keep the bundle definition as
@@ -248,7 +252,8 @@ trace wrapper reads `display_name` and `plural` from `list` to map runtime names
 - [ ] **Q1 differential (decision 40).** When this plan is done, re-run the 07a-0 differential (`scripts/q1-differential`: a real
   Q1 dev tree, before and after, typst, docx, latex, html, epub, pptx and gfm plus a book), widened to revealjs, JATS and one
   extension, and record the result in this plan; every difference is on the allow-list. About a minute per tree. It is the only
-  check that can see construction-order and key-order dependence, which the replay corpus cannot.
+  check that can see construction-order and key-order dependence, which the replay corpus cannot. The "after" tree is the repo\'s
+  `main` tip at the end of this plan (never the `q2-carry` tip, which holds q2 patches that Q1 does not take); record its SHA here.
 
 ## Decisions
 

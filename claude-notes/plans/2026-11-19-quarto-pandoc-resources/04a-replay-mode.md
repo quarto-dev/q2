@@ -234,8 +234,8 @@ recording-set id, not traces.
 - [ ] **Identity mode works.** Replaying each recording against the unchanged live share tree and staged
   templates (at this plan, the vendored tree after plan 00; after plan 02a, the `q2-carry` tree, byte-identical) reproduces the baseline `reference/` bytes for docx, pptx, typst and the normalized epub (gfm and odt once plan 04b adds their recordings), and the
   normalized `stderr.txt`. This is the harness\'s own correctness test. The stderr mutation above is part of it: today a stderr-only change passes all 18 strict replays. Once plan 08c row 14 guards the
-  `editorial-marks.typ` include, the recorded inputs lack the variable q2 now sets, so the driver passes
-  `--metadata editorial-marks=true` for Typst recordings through `Overrides.args`.
+  `editorial-marks.typ` include, the recorded inputs lack the variable q2 now sets. This plan\'s driver therefore offers the
+  `Overrides.args` hook, and plan 08c adds the `--metadata editorial-marks=true` argument for Typst recordings through it.
 
 ## Checklist
 

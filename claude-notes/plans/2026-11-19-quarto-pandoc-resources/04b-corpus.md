@@ -69,7 +69,7 @@ The baseline freeze of plan 04a applies: the fixtures this plan adds are capture
   whose `pandoc-input.json` is hand-edited (about ten lines of script; native pandoc produces the reference at the baseline, so
   the freeze rule holds). It works: adding `fig-alt` to two `Image` nodes in `images-docx` made `descr="SYNTHETIC ALT"` appear in
   the docx only when `post-render-docx-fixups` ran. A synthetic fixture proves that the oracle can see an entry; it does not prove
-  that q2 needs it. The mutation check names the class that satisfies each entry. Of the five entries, `post-render-docx-fixups`
+  that q2 needs it. The mutation check names the class that satisfies each entry. Of the five entries that decision 27 names, `post-render-docx-fixups`
   is q2-reachable (plan 04a, "What already exists") and takes a q2-reachable fixture; `pre-contents-shortcode-filter` and
   `pre-combined-hidden` are satisfied by a synthetic fixture; `pre-shortcodes-filter` has `reach: none` (its gate is never set);
   and `crossref-preprocessTheorems` has no fixture yet. Plan 06b counts only q2-reachable fixtures as evidence for `kept`, so an
@@ -165,7 +165,7 @@ The baseline freeze of plan 04a applies: the fixtures this plan adds are capture
   `strip-notes-from-hidden` matters, so assert only the first two classes); no `Div` whose id prefix is in the theorem table
   survives; no `Span.quarto-shortcode__` and no `{{<` text outside code reaches pandoc. They close the risk the class decision
   accepts.
-- [ ] Add a floor to the manifest test: each format has at least as many recordings as this plan built for it, with the per-format counts written into the test (decision 109), so a smaller but internally consistent corpus fails instead of silently changing `corpus_id`. The test also fails when a format that the repo's `formats` fields list has no row in the counts table, so a new format added without recordings fails instead of passing (decision 145).
+- [ ] Add a floor to the manifest test: each format has at least as many recordings as this plan built for it, with the per-format counts written into the test (decision 109), so a smaller but internally consistent corpus fails instead of silently changing `corpus_id`. The test also fails when a format in `FORMATS` (`capture_pandoc_recordings.rs`) or in any fixture's `formats` field has no row in the counts table, so a new format added without recordings fails instead of passing (decision 145).
 - [ ] Emit `recordings/corpus-manifest.json` (not the per-recording `manifest.json` or the share tree\'s `<id>.manifest.json`): an array of `{recording, fixture, format, class, share_tree}` sorted by `recording`, with `class` one of `q2-reachable` or `synthetic` (decision 126), and its sha256 of the canonical JSON as the `corpus_id` that plan 06b\'s ledger rows carry (the ledger schema is plan 03b\'s, decision 74; the corpus ordering rule there reads file order, not the hash); the manifest carries no `reach`, which belongs to ledger entries. Plan 06a and plan 06b read it.
 - [ ] Record the corpus, comparison rules and mutation-check results here.
 - [ ] Every new Rust test and the identity runs are modules of the existing `integration` binaries
