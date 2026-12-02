@@ -83,7 +83,7 @@ The loop is driven by a script, with these commands and inputs (decided in the f
 - **Corpus:** the committed recordings (24 sets plus `share/`, under
   `crates/quarto-core/tests/fixtures/pandoc-recordings/recordings`) plus the fixtures plan 04b adds. The 36-44, 68 and 98
   recording counts elsewhere in this plan are scratch-run history, not the corpus of record. The corpus hash is
-  plan 04b\'s `corpus_id` (the recording-set manifest hash).
+  plan 04b\'s `corpus_id` (the hash of `recordings/corpus-manifest.json`). The cached engine-free Q1 smoke set of plan 04b is outside it and is not evidence (decision 135).
 - **Cost, restated:** an earlier figure in this plan is about 15 minutes for 93 entries. The ledger has 133 names (134 after
   decision 37\'s split of `resourceRefs()`), 75 entries and 58 members, so a full loop is about 133 rows at about 5 s,
   roughly 11 minutes of replay (and `--no-fail-fast` gate runs on top). Plan 03b\'s bootstrap ledger counts the same names.
@@ -147,9 +147,9 @@ found each of these satisfiable by an entry that never ran.
   from a fixture result alone.
 - **`removed`.** The old rule was "output identical across the corpus and q2 tests pass", which is vacuous whenever the
   entry never runs on any fixture of a format: removing the 62 entries that were inert on the first 36 fixtures broke
-  exactly the two fixtures added afterwards, and the leave-one-out corpus has docx, epub, pptx and typst recordings, so
-  a LaTeX-only, gfm-only or odt-only entry (`post-render-latex-fixups`, `layout-meta-inject-latex-packages`) shows
-  identical output by construction at the per-entry stage. **Ruling 76:** `removed` needs census `ran = true` (for a member, the per-member `ran` of decision 126) and the
+  exactly the two fixtures added afterwards, and the leave-one-out corpus has docx, epub, pptx, typst, gfm and odt recordings (plan 04b), so
+  a LaTeX-only entry (`post-render-latex-fixups`, `layout-meta-inject-latex-packages`) shows
+  identical output by construction at the per-entry stage and is covered by the TeX tier below. **Ruling 76:** `removed` needs census `ran = true` (for a member, the per-member `ran` of decision 126) and the
   gate true on at least one q2-reachable fixture of every format the profile still serves, or the gate key proved absent
   by the `inert` test; TeX-family names run the TeX tier in the per-entry run or are pinned by the pin class below.
 - **`inert`.** Plan 03b\'s test builds the blob for each corpus format and asserts the gate key is absent. That is vacuous for
@@ -281,7 +281,7 @@ Derived from the rules above; this plan has no tests of its own beyond the drive
   engine-free Q1 set; only q2-reachable fixtures count as evidence for `kept` (the 2026-11-24 evidence rule, below).
 - Throwaway-branch layout for the combined run and the bisect.
 - Granularity over bundle members needs plan 05 (leave-one-out over the default list\'s entries needs nothing
-  new; 93 at v1.11.6, 94 at Q1\'s head).
+  new; the entry counts at v1.11.6 and at Q1\'s head are in plan 03a, in the paragraph that says Q1\'s own `main.lua` builds 94 top-level entries at the base against 90 at v1.11.6, and are not restated here).
 - The driver, its home and its resume code (see the checklist).
 
 ## Rulings of 2026-11-24

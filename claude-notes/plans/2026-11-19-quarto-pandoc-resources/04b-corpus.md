@@ -8,7 +8,7 @@ status: draft  # Split out of plan 04 (now 04a and 04b) on 2026-12-01 (decision 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
 **Repos changed:** q2 (fixtures, recordings, Rust tests, the synthetic-fixture script)
 **Starts when done:** [04a](04a-replay-mode.md), [02a](02a-q2-consumes-repo.md)
-**Blocks:** [03b](03b-seam-q2-side.md), [06b](06b-leave-one-out.md), [08a](08a-upstream-fixes.md), [09](09-gates-and-first-push.md)
+**Blocks:** [03b](03b-seam-q2-side.md), [06a](06a-census.md), [06b](06b-leave-one-out.md), [08a](08a-upstream-fixes.md), [09](09-gates-and-first-push.md)
 **Done when:** the corpus, comparison rules and mutation-check results are recorded in this plan; every must-keep filter fails when removed, including the `post-render-docx-fixups` mutation (disabling the `Image` handler\'s `image.caption` line in `docx.lua` fails the identity driver, which needs the `alt=` docx fixture; a green identity run before that fixture exists does not count, decision 102); every capture shows only added directories under `crates/quarto-core/tests/fixtures/pandoc-recordings/recordings` and carries plan 00\'s baseline share-tree id; the identity driver passes over the whole corpus (also re-run after plan 02a\'s switch); the recording-set manifest and its hash (`corpus_id`) are emitted. Record `git rev-parse HEAD` (q2) and the baseline share-tree id here (decision 61).
 
 ## Overview
@@ -43,7 +43,7 @@ The baseline freeze of plan 04a applies: the fixtures this plan adds are capture
   each; the shared tree is stored once). For plan 06b only, build a second set from Q1\'s engine-free
   non-HTML smoke documents (451 of 555 non-HTML documents in the local checkout contain no engine block)
   and cache it outside git, keyed by the baseline share-tree id; its references regenerate from the
-  stored share tree and the recorded input. Do not commit that set. Engine-dependent fixtures are
+  stored share tree and the recorded input. Do not commit that set. It is a breadth check only: it is excluded from `corpus_id`, and no ledger row cites it as evidence (decision 135). Engine-dependent fixtures are
   unnecessary so far, since a hand-written `.cell` Div reproduces the presenter\'s output closely
   enough for every live entry found; q2\'s `--replay <TRACE>` is the fallback if one is needed. The
   claim that the Julia-engine tests fail on the reference machine is **not verified** (they write the

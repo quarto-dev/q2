@@ -87,7 +87,7 @@ in q2.
   `on: workflow_dispatch` as well and run it once by hand to produce the evidence. The alarm PR lands on q2\'s
   `main` separately (it needs the user\'s push permission), and its file is byte-identical to the development
   branch\'s copy when it lands; afterward the file changes on one side only until the final PR carries the other side\'s
-  edits (a `main`-side edit conflicts with the final PR; decision 120). Add the
+  edits (a `main`-side edit conflicts with the final PR; decision 120). The alarm PR comes from a topic branch off `main` that cherry-picks the 02b commit; when it merges, the development branch drops its own copy (a rebase skips an identical patch; otherwise drop it by hand), and the "After the first push" items wait until the final q2 PR has merged (decision 136). Add the
   rest of the workflow (above) once the repo is public.
 - [ ] Record the evidence for Gate 6 as plan 09 specifies: one successful run in
   `gh run list --workflow=pandoc-resources-pull-check.yml --branch main`, with the workflow file `.github/workflows/pandoc-resources-pull-check.yml` fixed here, the run id and the `main` SHA it ran on.

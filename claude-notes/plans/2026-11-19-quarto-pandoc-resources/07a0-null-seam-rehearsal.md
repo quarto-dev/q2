@@ -10,7 +10,7 @@ status: draft
 
 **Starts when done:** [01a repo seed](01a-repo-seed.md)
 **Blocks:** [01c](01c-identity-job.md), [05](05-bundle-splitting.md), [09](09-gates-and-first-push.md)
-**Done when:** the null-seam rehearsal (steps 1, 2, 6 and 8 below, a real `prepare-dist` and `validate-bundle`, the 200-local measurement and the files-added variant) has its result recorded in this plan; the four blobs pass the done-conditions below; and `scripts/ci/q1-params-<format>.b64` (four files), `scripts/capture-q1-params` and `scripts/q1-differential` are committed to the repo\'s `main`. Record the repo SHA they landed on and the Q1 commit, Deno, pandoc and `git-filter-repo` versions used (epic decision 61).
+**Done when:** the null-seam rehearsal (steps 1, 2, 6 and 8 below, a real `prepare-dist` and `validate-bundle`, the 200-local measurement and the files-added variant) has its result recorded in this plan; the four blobs pass the done-conditions below; and `scripts/ci/q1-params-<format>.b64` (four files), `scripts/capture-q1-params`, `scripts/q1-dump-default-list`, `scripts/pandoc-capture.sh` and `scripts/q1-differential` are committed to the repo\'s `main`. Record the repo SHA they landed on and the Q1 commit, Deno, pandoc and `git-filter-repo` versions used (epic decision 61).
 
 ## Overview
 
@@ -173,7 +173,8 @@ gave six trees byte-identical to `git archive cda410214`, and `diff -r` was empt
 ## Checklist
 
 - [ ] 07a-0, right after plan 01a: steps 1, 2, 6 and 8 with no seam, a real `prepare-dist` and `validate-bundle`, and the
-  200-local measurement; record the result in this plan.
+  200-local measurement; record the result in this plan. Name the scratch Q1 root here, outside the scratchpad directory (a reboot can clear that one), for example `~/src/quarto-cli-qpr-scratch` (decision 137).
+- [ ] **Write and commit the dumper `scripts/q1-dump-default-list`** (decision 69): it runs Q1\'s `main.lua` with a dumper inserted before the call `inject_user_filters_at_entry_points(` (anchored on that call) and emits the `list` array of plan 05\'s dump schema for a format; this plan needs it for the done-condition (a) above, and plan 01c\'s identity job reuses it. Commit it to the repo\'s `main` before the blobs.
 - [ ] **Capture the Q1 params blobs** (decision 67, moved from plan 00; decision 69: this plan commits them): from
   the Q1 dev tree 07a-0 prepares (a fake root built from `git archive cda410214`, a full archive, with the wrapper
   copied, `deno-version` and `dev-config` written, `QUARTO_NO_TYPECHECK=1` and `QUARTO_PANDOC` set to
@@ -194,7 +195,6 @@ gave six trees byte-identical to `git archive cda410214`, and `diff -r` was empt
   full `git archive` of the pin (wrapper copied, `deno-version` and `dev-config` written, `QUARTO_NO_TYPECHECK=1`),
   captures with a vendored copy of the 91-line capture wrapper that q2 keeps as `scripts/pandoc-capture.sh` (POSIX sh; the repo carries its own copy at `scripts/pandoc-capture.sh`), scrubs the path-valued keys, and verifies the result against the done-conditions
   (a), (b) and (c). Commit it to the repo\'s `main`. Plan 01c wires the dry-run guard that calls for it.
-- [ ] **Write and commit the dumper `scripts/q1-dump-default-list`** (decision 69): it runs Q1\'s `main.lua` with a dumper inserted before the call `inject_user_filters_at_entry_points(` (anchored on that call) and emits the `list` array of plan 05\'s dump schema for a format; this plan needs it for the done-condition (a) above, and plan 01c\'s identity job reuses it. Commit it to the repo\'s `main` before the blobs.
 - [ ] Create `scripts/q1-differential-allowlist.txt` (empty), and make `scripts/q1-differential` exit non-zero for any difference not listed there. Plan 08a adds row 11; no other plan adds an entry (decision 130).
 - [ ] The files-added variant (a dummy module and a dummy Typst partial) and its result. Put a dummy module under
   `filters/modules/` and a dummy Typst partial (named in a `definitions.typ` reference, as row 14 does) into the
@@ -207,7 +207,7 @@ gave six trees byte-identical to `git archive cda410214`, and `diff -r` was empt
 - [ ] Build the differential harness and commit it to the repo\'s `main` as `scripts/q1-differential` (decision 69;
   it takes `--q1-root` and `--q1-patch <name>` (applies a named patch to the \'after\' tree; the first name is `format-typst-partials`, row 14\'s one-line `format-typst.ts` addition, which plan 07a-1 step 7 reuses; decision 129), and prints the Deno, pandoc and Q1 commit ids as the first lines of its report); plans 05,
   03b and 08c each re-run it at their end (decision 40) and record the result in their own notes.
-- [ ] Commit the blobs, `scripts/capture-q1-params` and `scripts/q1-differential` to the repo\'s `main`, and record
+- [ ] Commit the blobs, `scripts/capture-q1-params`, `scripts/q1-dump-default-list`, `scripts/pandoc-capture.sh` and `scripts/q1-differential` to the repo\'s `main`, after running the path-leak grep (done-condition (b)) on the staged diff, because the commit becomes public history; record
   the repo SHA. Plan 01c, and so Gate 2, needs this (decision 69): plan 01c\'s identity job reads these files.
 - [ ] Push this plan\'s commits to the staging repo under permission row 2 of plan 09 before plan 01c runs, and record the staging repo SHA.
 - [ ] **Rehearse the Q1 revert (decision 117).** This item waits for plan 01b\'s `make-manifest` and `verify-q1-subtrees` items, and plan 01b\'s runbook item waits for this item\'s result: an order between items that adds no edge to the plan graph (decision 123). In the scratch Q1, undo the six-row adoption after the null-seam pull, once by reverting the merge and once by pulling an older tag, run `scripts/verify-q1-subtrees` after each against local manifests built with `scripts/make-manifest` (no release exists yet), and record which one leaves the trailers and the tool in a working state; plan 01b\'s Q1 pull runbook states that procedure with its exact commands.

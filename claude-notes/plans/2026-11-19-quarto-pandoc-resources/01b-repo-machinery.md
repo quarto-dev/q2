@@ -299,7 +299,7 @@ Checks the finished machinery must pass; write them as scripts or CI steps befor
     Gitleaks runs in the staging rehearsal only (decision 51).
   - Repository settings: Issues on; squash merging off; a tag ruleset that forbids updating or deleting `v*`, `split/**` and `q1/**` tags (`check-history` scopes to
     `q1/base`, so a moved base would silently change what it checks) (the enforcement of "published tags never move"), with an admin bypass for the releaser (ruling 71); required checks under stable names through one
-    aggregate job, because the pandoc-pin matrix legs rename when `pandoc.targets` changes.
+    aggregate job, because the pandoc-pin matrix legs rename when `pandoc.targets` changes. The aggregate ignores the jobs on the expected-red list until plan 03a removes them from it, so the throwaway-tag rehearsal can publish (decision 136).
 - [ ] Name the workflow files and the release scripts: `ci.yml`, `publish-splits.yml`, `import-dry-run.yml` (plan 02b reads its runs) and `q1-differential-scheduled.yml` (committed disabled; the script it calls, `scripts/q1-differential`, lands in plan 07a0). Add `scripts/make-manifest` (builds `manifest.json`). The publish job creates the GitHub Release (`gh release create`) and attaches `manifest.json` and `scripts/ci/commit-map` (plan 01a commits it).
 - [ ] Write `RELEASING.md`: tag `vX.Y.Z` on `main`, watch the publish job, then `git ls-remote origin
   'refs/tags/split/vX.Y.Z/*'` lists six tags; a failed publish is re-run (idempotent); a release with a wrong tree
