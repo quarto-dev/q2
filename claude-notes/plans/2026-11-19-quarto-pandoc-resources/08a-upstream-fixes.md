@@ -129,7 +129,7 @@ plan 08c carries 5 and 7. The profile and its fields are in [plan 03a](03a-seam-
   are in plan 08b).
 - [ ] **A repo CI test that Q1\'s default list never references a q2-only name** (the grep from the
   Q1-safe check, made permanent).
-- [ ] **Fix-class commits** (row 11, and the epub fix once it lands) each carry a test that flips when
+- [ ] **Fix-class commits** (the epub fix once it lands; row 11 has no `expected-diffs.toml` entry, because it is already in the recorded tree) each carry a test that flips when
   they land, and an entry in plan 04a's `expected-diffs.toml` (decision 142).
 
 Per row, the seam (plan 03a\'s contract) and the test that fails before the move:

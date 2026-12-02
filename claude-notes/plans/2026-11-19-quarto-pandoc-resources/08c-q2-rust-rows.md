@@ -149,7 +149,7 @@ Per row, the seam (plan 03a\'s contract) and the test that fails before the move
   and key-order dependence, which the replay corpus cannot.
 - [ ] Reconcile PR 14913: record that Q1 gets the seams through plan 07a1; any upstream PR is the user\'s
   to open from the finished design.
-- [ ] Record this plan\'s end state for Gate 5: `git rev-parse HEAD` (q2) and the repo tip SHA (the verify run itself is plan 09\'s Gate 5 item).
+- [ ] Record this plan\'s end state for Gate 5 by appending to `09-evidence/gate5.md`: `git rev-parse HEAD` (q2), the repo tip SHA and `git rev-parse HEAD:resources/pandoc-resources` (the verify run itself is plan 09\'s Gate 5 item).
 
 ## Evidence for rows 12 and 14
 

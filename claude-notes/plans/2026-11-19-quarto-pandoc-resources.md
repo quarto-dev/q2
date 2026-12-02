@@ -619,15 +619,14 @@ Rulings of 2026-12-01 (seventh review; the user ruled):
 107. **The marker-pair count is a repo test.** Every file Q1 inlines carries exactly one `-- [import]` / `-- [/import]` pair,
     and no seam text contains either marker; plan 07a-1 repeats the count in Q1. Plan 03a.
 108. **Plan 07a-1 checks that new luaunit files run in Q1.** Every file under `tests/unit-lua/` is in `LUA_TESTS` or has its
-    own `.test.ts`, and has the `tests/timing-for-ci.txt` entry Q1 needs. Plan 07a-1.
+    own `.test.ts`, (the `tests/timing-for-ci.txt` clause is withdrawn by decision 146). Plan 07a-1.
 109. **The corpus manifest test has a per-format floor.** Each format has at least as many recordings as plan 04b built for it, so an
     accidentally smaller corpus fails instead of changing `corpus_id` silently. Plan 04b.
 
 Rulings of 2026-12-01 (eighth review; the user said to use the reviewer\'s recommendations):
 
 110. **The luaunit check matches `*.test.lua` only.** `tests/unit-lua/luaunit.lua` is the library, not a test, and is not flagged;
-    every `*.test.lua` is in `LUA_TESTS` or has its own `.test.ts`, and a new `.test.ts` wrapper has its `tests/timing-for-ci.txt`
-    line (refines decision 108). Plan 07a-1.
+    every `*.test.lua` is in `LUA_TESTS` or has its own `.test.ts`, and a new `.test.ts` wrapper needs nothing in `tests/timing-for-ci.txt` (refines decision 108; the timing clause is withdrawn by decision 146). Plan 07a-1.
 111. **The marker-pair test derives the inlined set.** It reads the files `buildFilter` inlines and does not list them; today
     those are `main.lua`, `quarto-init.lua`, `crossref.lua` and `normalize/normalize.lua`, each with one pair, and `qmd-reader.lua`
     has none (refines decision 107). Plan 03a.

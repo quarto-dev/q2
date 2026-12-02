@@ -113,7 +113,7 @@ month, not up to 38 a year. The user opens it locally, running `import-from-q1` 
 own credentials (decision 58): a PR created with `GITHUB_TOKEN` would trigger no CI, and a conflict needs a person.
 A new import PR closes any older open `import/*` PR. Two facts shape this: a public repo\'s scheduled workflows are disabled after 60
 days without repository activity (inferred from GitHub\'s documentation), so q2\'s nightly check also warns
-when its pinned Q1 commit is more than a set number of Q1 commits or weeks behind (plan 02b); and when Q1
+when its pinned Q1 commit is more than 10 six-path Q1 commits behind (plan 02b); and when Q1
 never adopts the repo, the person paged on a conflict is the user, not Q1 (about one hand-resolved batch every
 5 to 6 weeks, inferred; 32 percent of last year\'s six-path commits touched files the seams or patches also
 edit). Round 4 measured it on real ranges: by region overlap with the seam, 31 percent of the 16 commits from
@@ -265,7 +265,7 @@ Checks the finished machinery must pass; write them as scripts or CI steps befor
 - [ ] Add `scripts/regenerate-templates <pandoc-version>`, owned by this repo. Scope (verified
   against Q1\'s `update-pandoc.ts`): only the `formats/pdf/pandoc` and `formats/beamer/pandoc`
   blocks, including `document-metadata.latex`. That file is **not** written by `update-pandoc.ts`
-  (it lists `default.latex`, `common.latex` and four partials around lines 222-235), so it is
+  (it lists `default.latex`, `common.latex` and four partials, the `[latexOutdir]` and `[beamerOutdir]` entries, lines 294 and 305 at the pin), so it is
   hand-maintained in Q1 today, and a script that copied Q1\'s list would miss it. The function in
   `update-pandoc.ts` also writes html, revealjs, jats, asciidoc and the typst top-level files
   (`typst.template`, `template.typst`), which are outside the mirrored trees and stay with Q1, so Q1
@@ -320,6 +320,6 @@ Checks the finished machinery must pass; write them as scripts or CI steps befor
   (decision 39; the weekly workflow is disabled after 60 days without activity, inferred from GitHub\'s documentation).
 - [ ] **Sunset reminder (decision 11).** Put a calendar entry on the user\'s calendar for the review date in decision 11 (computed from the actual first-push date), and write a disabled `q1-differential-scheduled.yml` that the user enables at the review; it runs `scripts/q1-differential` (committed by plan 07a0, ruling 69), which decision 11 says replaces the gate after the review date. The quarterly `import-from-q1 --dry-run` opens the q2 issue that prompts the decision, and the user decides.
 - [ ] `RELEASING.md` carries the ruleset and settings payload (decision 80): the tag ruleset (target tag; include `refs/tags/v*`, `split/**` and `q1/**`; rules `update` and `deletion`; the repo-admin bypass), `gh api -X PATCH repos/quarto-dev/quarto-pandoc-resources -F allow_squash_merge=false -F has_issues=true`, the aggregate required-check name, and a read-back with `gh api repos/.../rulesets`. Apply the same payload to the staging repo first (permission 2b of plan 09).
-- [ ] `RELEASING.md` also states the order of one Q1 import cycle: import patches, advance the pin, recapture the four blobs (`for f in typst html docx latex; do scripts/capture-q1-params $f --q1-root <checkout>; done`; the recapture commit is repo-native for `check-history`), open the import PR, merge it, then cut the release (the maintainer cuts it; nothing triggers it). Steady state uses `pull`, not `re-add` (`re-add` is for rebases). The weekly dry run opens an "import due" issue when the lag passes the thresholds of plan 02b, and the guard\'s failure (a `param()` read the blobs lack, exit code 4) makes the rolling issue say "recapture".
+- [ ] `RELEASING.md` also states the order of one Q1 import cycle: import patches, advance the pin, recapture the four blobs (`for f in typst html docx latex; do scripts/capture-q1-params $f --q1-root <checkout>; done`; the recapture commit is repo-native for `check-history`), open the import PR, merge it, then cut the release (the maintainer cuts it; nothing triggers it). Steady state uses `pull`, not `re-add` (`re-add` is for rebases). The weekly dry run opens an "import due" issue when the lag passes the 10-commit threshold of the staleness alarm, and the guard\'s failure (a `param()` read the blobs lack, exit code 4) makes the rolling issue say "recapture".
 - [ ] The repository settings are applied on the public repo before the first tag (Issues on, squash merging off, the tag ruleset with the admin bypass, the aggregate required check) and checked with `gh api`; the staging repo\'s settings do not carry over. The operation, with its permission, is in plan 09.
 - [ ] Record the staging repo SHA and note the commit in the epic (decision 61).
