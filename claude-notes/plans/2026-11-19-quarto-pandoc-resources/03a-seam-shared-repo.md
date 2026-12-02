@@ -262,7 +262,7 @@ pairs known:
 
 The contract has **two directions**.
 
-1. **Repo to host:** `api_version`, `register`, `assembly`, `modes` and `services`.
+1. **Repo to host:** `api_version`, `register`, `assembly`, `modes`, `services` and the construction order. The construction order (init, normalize, pre, post, finalize, layout, crossref, the order of Q1\'s table definitions in `main.lua`) differs from the assembly order (init, normalize, pre, crossref, layout, post, finalize), and plan 05 relies on it; `CONTRACT.md` and `profile_contract.lua` (`construction_order`) state both, and a luaunit test generates the construction order from Q1\'s own `main.lua` at the pin and fails when it differs from the schema (decision 106).
 2. **Host to Q1 internals:** `filter-host` calls into Q1 code. Seven globals have guarded arities
    (`ROUTE_N_GLOBAL_ARITY`, `pandoc_shim.rs:2348-2356`: `refPrefix`, `refNumberOption`,
    `subrefNumber`, `refHyperlink`, `refDelim`, `crossrefOption`, `nbspString`). The closed PR\'s
@@ -413,6 +413,7 @@ The q2-side tests (identity, classification, shadowing, WASM gate, silent fallba
   names and skip flags without readers. The check is a machine-read
   provides-and-needs row per pair, not prose.
 - [ ] **Entry-point markers** stay present and in position in Q1\'s list; q2\'s empty entry points are handled as today. `CONTRACT.md` states that user filters (`filters:`, `_extensions`) are injected by file path at the marker names and never enter the registry, and that the marker names (`pre-quarto`) and the registry segments (`pre`, `post`, `shim`) are separate namespaces; one luaunit case injects a user filter named like a registry entry and asserts that nothing collides.
+- [ ] **Marker pair.** Q1\'s `buildFilter` deletes everything from the first `-- [import]` to the last `-- [/import]`. A repo test counts the markers in every file that Q1 inlines and fails unless `main.lua` and the other inlined entry points each carry exactly one pair, and unless no seam text, comment or string contains either marker (decision 107). Plan 07a-1 repeats the count in Q1.
 - [ ] **Packaging.** The inlined bundle, built with Q1\'s own `buildFilter`, still compiles under the
   200-local limit (the `luac -p` bundle check) and the seam\'s locals are recorded before and after.
 ## Checklist
@@ -429,7 +430,7 @@ The q2-side tests (identity, classification, shadowing, WASM gate, silent fallba
   sealing (decision 56), `assembly`, modes and services, with Q1\'s list as the default,
   including the `required` set and its loader assertion, the listing-based presence test, the `formats` and `when`
   fields of the excluded schema (decision 65; representation in plan 03b), and the dump hook\'s additions (plan 05 lands the hook and owns the schema, "Schemas": this plan adds `modes`, `required`, `excluded` and the `origin = "profile"` rows), the schema the Rust classification test of plan 03b reads.
-- [ ] Write `CONTRACT.md`, the schema and the lock file, and the direction-2 guards for both CIs.
+- [ ] Fill in the `CONTRACT.md` stub that plan 01a created, and write the schema and the lock file, and the direction-2 guards for both CIs.
 - [ ] Turn plan 01c\'s identity comparison green with the loader and the extended dump, and re-record the expected message there.
 - [ ] Turn plan 01b\'s `windows-latest` no-profile loader luaunit test and its silent-stderr test green.
 - [ ] Land in the shared repo and record the repo tip SHA here (decision 61): the repo\'s CI (identity, loader, spec-shape,

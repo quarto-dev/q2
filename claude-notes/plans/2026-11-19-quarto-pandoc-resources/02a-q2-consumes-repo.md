@@ -7,7 +7,7 @@ status: draft  # Rewritten 2026-11-20 with the settled design: one subtree at re
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
 **Repos changed:** q2
-**Starts when done:** [00](00-absorb-q1-head.md), [01a](01a-repo-seed.md)
+**Starts when done:** [00](00-absorb-q1-head.md), [01a](01a-repo-seed.md), [02b](02b-staleness-alarm.md) (decision 104: 02b merges first and 02a branches from it)
 **Blocks:** [03b](03b-seam-q2-side.md), [04b](04b-corpus.md), [09](09-gates-and-first-push.md)
 **Done when:** q2 takes the repo from a subtree synced by the xtask (`add` run from the local clone, using the unpushed `q2-carry` branch, a per-row stack, so output is byte-identical to the plan 00 baseline while q2\'s patches still exist); the byte-identity guard, the golden-stability and render-parity tests, the lints and the xtask tests pass unchanged; the checklist\'s gate commands are green and `git rev-parse HEAD` (q2) and `git -C ~/src/quarto-pandoc-resources rev-parse HEAD` are recorded in this plan as the commits the gates ran on (decision 61).
 

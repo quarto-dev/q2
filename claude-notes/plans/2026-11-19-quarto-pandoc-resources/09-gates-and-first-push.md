@@ -62,7 +62,7 @@ The repo tip being pushed publicly must equal the SHA of Gates 2 and 4, or both 
 
 ## The user\'s permissions, in order
 
-Per the user\'s standing rule, approval for one outward action does not carry to the next. Each line below needs its own yes. Rows 1 to 5 gate the push; rows 6 and 7 are in plan [10](10-final-assembly.md).
+Per the user\'s standing rule, approval for one outward action does not carry to the next. Each line below needs its own yes. Rows 0 to 2b are asked for, and given, in the plans that produce what they push or administer (row 0 in plan 02b, row 1 in 01a, row 2 in 01b, 07a-0 and 01c, row 2b in 01b), because those plans cannot finish without them; this plan records them and does not wait to ask (decision 103). Rows 3a to 5 are asked for here. Rows 1 to 5 gate the push; rows 6 and 7 are in plan [10](10-final-assembly.md).
 
 | # | Action | Command shape | The SHA it must equal | Evidence to record |
 |---|---|---|---|---|

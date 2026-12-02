@@ -211,7 +211,7 @@ pushed.
   contradicts the notices. `NOTICE` lists the covered files explicitly. The bare pattern `Copyright|\(c\)|©` is too loose (it matches `function(c)` and `kCopyright`, and flagged over 200 files in the vendored tree on 2026-12-01), which is why the pattern above needs a year after the marker; the twelve files are the nine third-party files plus `lunacolors.lua`, `tests/unit-lua/luaunit.lua` and the Lua-derived `lang-lua.js` and `prettify.js` (verified 2026-12-01 against the vendored tree; confirm the count at the pinned Q1 commit).
 - [ ] `scripts/split-trees --out <dir>`: phase 1 of the publish job (plan 01b), shared by CI and by 07a-0 step 1 (which needs split refs before any release exists). It asserts the pinned `git-filter-repo` by build id and names the branches it creates; landing step 4\'s "the six split ids equal the ones plan 07a-1 pulled" (the Gate 4 evidence) holds only if both sides split with the same build.
 - [ ] The README states the pins (the Q1 commit, the pandoc versions each consumer targets) and the
-  update procedure, and links `CONTRACT.md`.
+  update procedure, and links `CONTRACT.md`; this plan creates `CONTRACT.md` as a stub (a title, "filled in by plan 03a", and the release runbook\'s heading for plan 01b), so the link resolves from the first commit (decision 105).
 - [ ] **`PINS.toml`** at the repo root records the facts the repo owns: the Q1 commit and the pandoc
   target versions. q2 and Q1 read it; neither owns it (see plan 02a, "Where the pins live"). One key set
   for both plans (the two plans had spelled it differently):

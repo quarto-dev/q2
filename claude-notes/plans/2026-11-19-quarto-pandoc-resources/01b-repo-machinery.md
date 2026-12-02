@@ -235,7 +235,7 @@ Checks the finished machinery must pass; write them as scripts or CI steps befor
   equals `pandoc -D latex` and `beamer.template` equals `pandoc -D beamer`. Q1 pins 3.10 through
   v1.12.1 and 3.13 from v1.12.2 (verified, `configuration`, line 16), so at Q1\'s head the targets
   agree and `pandoc.targets` has one entry for now; keep the list so the check survives the next skew.
-- [ ] **`CONTRACT.md`, `filters/modules/profile_contract.lua` and a lock file** (plan 03a): the host
+- [ ] **`CONTRACT.md`, `filters/modules/profile_contract.lua` and a lock file** (plan 03a; plan 01a created the `CONTRACT.md` stub, and this plan adds the release runbook section to it): the host
   contract in prose and as a machine-readable schema; CI fails when one changes without the other.
   The direction-2 guards (plan 03a) also run here.
 - [ ] luaunit: Q1\'s `tests/unit-lua` has **four** test files (`path`, `mediabag`, `typst-css`,

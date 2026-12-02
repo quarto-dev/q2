@@ -599,6 +599,30 @@ Rulings of 2026-12-01 (rebase review of `main` and `feature/tex-output`; the use
     does. So the pandoc leg keeps the Lua author step; plan 05 does not split it out and plan 06b does not
     test dropping it. The decision settles the "authors-twice" question in decision 30 and in plans 05 and 06a.
 
+Rulings of 2026-12-01 (seventh review; the user ruled):
+
+101. **Identity mode compares stderr on every recording and fails on unrecorded output.** After normalization the driver
+    fails when the replay wrote stderr and the recording has no `stderr.txt`, or when the two differ. A mutation test
+    (a warning added to a scratch `main.lua`) must fail all 24 recordings; today it passes all 18 strict replays. Plan 04a.
+102. **The `post-render-docx-fixups` mutation is a done-condition of plan 04b.** Disabling the `Image` handler\'s
+    `image.caption` line must fail the identity driver, which needs the `alt=` docx fixture. A green identity run before
+    that fixture exists does not count. Plan 04b.
+103. **Permission rows 0 to 2b are given in the plans that produce them; plan 09 records them.** Row 0 in plan 02b,
+    row 1 in 01a, row 2 in 01b, 07a-0 and 01c, row 2b in 01b. Rows 3a to 5 are asked for in plan 09. Plan 09.
+104. **Plan 02b merges to `main` before plan 02a starts.** The two plans edit `pandoc_pin.rs`, `AGENTS.md` and the xtask
+    registration; 02b owns the first edit and 02a rebases onto it. The graph changes: 02a starts after 00, 01a and 02b;
+    02b blocks 02a and 09. The epic table, the lanes paragraph and both plan headers say so.
+105. **Plan 01a creates a `CONTRACT.md` stub.** Plan 01b adds the release runbook section and plan 03a fills in the contract,
+    so the README link resolves from the first commit.
+106. **The contract carries the construction order.** `CONTRACT.md` and `profile_contract.lua` (`construction_order`) state
+    it beside the assembly order, and a luaunit test generates it from Q1\'s own `main.lua` and fails on a difference. Plans 03a and 05.
+107. **The marker-pair count is a repo test.** Every file Q1 inlines carries exactly one `-- [import]` / `-- [/import]` pair,
+    and no seam text contains either marker; plan 07a-1 repeats the count in Q1. Plan 03a.
+108. **Plan 07a-1 checks that new luaunit files run in Q1.** Every file under `tests/unit-lua/` is in `LUA_TESTS` or has its
+    own `.test.ts`, and has the `tests/timing-for-ci.txt` entry Q1 needs. Plan 07a-1.
+109. **The corpus manifest test has a per-format floor.** Each format has at least as many recordings as plan 04b built for it, so an
+    accidentally smaller corpus fails instead of changing `corpus_id` silently. Plan 04b.
+
 ## Decisions deliberately not made
 
 The user takes these in separate sessions. The plans record facts and questions, not answers.
@@ -758,8 +782,8 @@ never against the middle of another. The list is transitive: a plan may rely on 
 | [01b Repo CI, publish, import](2026-11-19-quarto-pandoc-resources/01b-repo-machinery.md) | repo | 01a | 01c, 09 |
 | [07a-0 Null-seam rehearsal, params blobs](2026-11-19-quarto-pandoc-resources/07a0-null-seam-rehearsal.md) | scratch quarto-cli, repo | 01a | 01c, 05, 09 |
 | [01c Identity job, params guard](2026-11-19-quarto-pandoc-resources/01c-identity-job.md) | repo | 01b, 07a-0 | 03a, 07a-1, 08a, 09 |
-| [02a q2 consumes the repo](2026-11-19-quarto-pandoc-resources/02a-q2-consumes-repo.md) | q2 | 00, 01a | 03b, 04b, 09 |
-| [02b Staleness alarm](2026-11-19-quarto-pandoc-resources/02b-staleness-alarm.md) | q2 | 00 | 09 |
+| [02a q2 consumes the repo](2026-11-19-quarto-pandoc-resources/02a-q2-consumes-repo.md) | q2 | 00, 01a, 02b | 03b, 04b, 09 |
+| [02b Staleness alarm](2026-11-19-quarto-pandoc-resources/02b-staleness-alarm.md) | q2 | 00 | 02a, 09 |
 | [04a Replay mode](2026-11-19-quarto-pandoc-resources/04a-replay-mode.md) | q2 | 00 | 04b, 05, 06a, 08a, 09 |
 | [04b Corpus](2026-11-19-quarto-pandoc-resources/04b-corpus.md) | q2 | 02a, 04a | 03b, 06b, 08a, 09 |
 | [05 Declarative bundles](2026-11-19-quarto-pandoc-resources/05-bundle-splitting.md) | repo | 04a, 07a-0 | 03a, 06a, 09 |
@@ -774,7 +798,7 @@ never against the middle of another. The list is transitive: a plan may rely on 
 | [06a Census](2026-11-19-quarto-pandoc-resources/06a-census.md) | q2, repo (throwaway) | 03b, 04a, 05, 10 | 06b |
 | [06b Leave-one-out](2026-11-19-quarto-pandoc-resources/06b-leave-one-out.md) | q2, repo (throwaway) | 04b, 06a | none; it does not gate the push |
 
-Lanes that can run at once, as the graph allows: after 00, plans 01a, 04a and 02b; after 01a, plans 01b, 07a-0 and 02a;
+Lanes that can run at once, as the graph allows: after 00, plans 01a, 04a and 02b; after 01a, plans 01b and 07a-0, and plan 02a once 02b has merged to `main` (decision 104);
 after 04a and 07a-0, plan 05. The shared-repo Lua chain 05, 03a, 08a, 08b edits the same files and stays serial, and so does the golden file: 03b, 08a, 08b and 08c each regenerate `pandoc-request.golden.json`, in that order (decisions 82 and 83). Each worker has its own checkout (decision 93). Outside the
 epic: 07b, the user\'s conversation with Quarto 1\'s maintainers (the last section of plan 07a-1).
 

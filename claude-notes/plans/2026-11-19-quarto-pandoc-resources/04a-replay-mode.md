@@ -221,7 +221,8 @@ remember that skipped entries leave no trace. (Plan 06a carries this method as i
 **Compare stderr as well as bytes.** The recordings store no stderr, so a pruned filter that stops (or
 starts) emitting a warning is invisible to a bytes-only oracle, and `pandoc_write.rs` turns pandoc
 stderr into q2 diagnostics unconditionally. Plan 00\'s recapture adds the raw capture\'s `stderr.txt` to the
-recording, and identity mode compares it. Normalize both sides: the one baseline stderr seen so far
+recording, and identity mode compares it on every recording: after normalization the driver fails when the replay
+wrote stderr and the recording has no `stderr.txt`, or when the two differ (decision 101). A test that adds `io.stderr:write("WARN extra\n")` to a scratch `main.lua` must fail all 24 recordings. Normalize both sides: the one baseline stderr seen so far
 (`tables-pptx`, 185 bytes) carries the replay directory and ANSI color codes (verified in round 4).
 
 **Traces are regenerated, never stored.** The per-entry Lua trace is 1.8 MB per recording (23 MB for
@@ -233,7 +234,7 @@ callouts fixture. The ledger keeps verdicts and the recording-set id, not traces
 
 - [ ] **Identity mode works.** Replaying each recording against the unchanged live share tree and staged
   templates (at this plan, the vendored tree after plan 00; after plan 02a, the `q2-carry` tree, byte-identical) reproduces the baseline `reference/` bytes for docx, pptx, typst and the normalized epub (gfm and odt once plan 04b adds their recordings), and the
-  normalized `stderr.txt`. This is the harness\'s own correctness test. Once plan 08c row 14 guards the
+  normalized `stderr.txt`. This is the harness\'s own correctness test. The stderr mutation above is part of it: today a stderr-only change passes all 18 strict replays. Once plan 08c row 14 guards the
   `editorial-marks.typ` include, the recorded inputs lack the variable q2 now sets, so the driver passes
   `--metadata editorial-marks=true` for Typst recordings through `Overrides.args`.
 

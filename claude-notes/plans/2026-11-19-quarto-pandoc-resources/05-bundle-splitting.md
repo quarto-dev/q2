@@ -289,7 +289,7 @@ of 47 real Quarto 1 outputs identical; the choices it had to make, each inside t
 - **A nested bundle is one member.** `reveal()` is a nested `combineFilters` and becomes the member `reveal`.
 - **The rebuilt entry keeps the bundle\'s name** (for the trace and `_filter_name`). Chosen members must be adjacent in the segment\'s name list and in ascending original index (dropping `resource_refs_image` leaves `file_metadata` and `resource_refs_raw` at original indices 1 and 3, so index contiguity is not the rule), and the loader asserts both; a name of another entry between two members is an error; non-contiguous members would need two entries
   and a naming scheme this plan does not provide.
-- **Construction order.** The contract (plan 03a\'s `profile_contract.lua`) owns the segment construction order, and the default-groups module returns only segments. Q1 constructs every `filter = x()` at table-construction time in group order (init, normalize, pre, post, finalize, layout, crossref), not list order; the default path constructs everything in
+- **Construction order.** The contract (plan 03a\'s `profile_contract.lua`, `construction_order`; decision 106) owns the segment construction order, and the default-groups module returns only segments. Q1 constructs every `filter = x()` at table-construction time in group order (init, normalize, pre, post, finalize, layout, crossref), not list order; the default path constructs everything in
   that order, including a crossref group that is gated out, and a profile constructs only the chosen entries.
   Constructing in list order gave identical output on 80 recordings, so the corpus cannot see the difference
   (inferred: only Q1 smoke would).

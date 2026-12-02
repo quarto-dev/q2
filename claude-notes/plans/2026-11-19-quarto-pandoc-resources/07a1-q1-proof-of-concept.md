@@ -132,8 +132,9 @@ nothing else, and every difference in Q1\'s output is on the allow-list. The ste
 `git diff --stat` per tree against `cda410214` plus one line per hunk class), which attaches to the 07b PR, so a
 Q1 reviewer has one consumable list of what changed.
 
-**Step 4. luaunit** through `tests/smoke/lua-unit` (four files; the fourth runs as a `--lua-filter` with
-`--data-dir` and a params blob, plan 01b).
+**Step 4. luaunit** through `tests/smoke/lua-unit`. There are four files; three run from `LUA_TESTS` and the fourth runs as a `--lua-filter` with
+`--data-dir` and a params blob (plan 01b). A check fails the step when a file under `tests/unit-lua/` is neither in `LUA_TESTS` nor run by its own
+`.test.ts`, or when a file the repo adds lacks the entry Q1 needs in `tests/timing-for-ci.txt`; without it an omitted entry means the test never runs (decision 108).
 
 **Step 5. Packaging.** The distribution build (`prepare-dist`) and `test-bundle` pass with the seam\'s locals
 recorded under the 200-local limit; the installed layout still has `share/filters/quarto-init/quarto-init.lua`,
