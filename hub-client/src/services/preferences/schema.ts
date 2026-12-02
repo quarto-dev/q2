@@ -39,6 +39,13 @@ export const UserPreferencesSchema = z.object({
    */
   documentBranches: z.boolean().default(false),
   /**
+   * AST diff prototype — shows the AstDiffBar above the editor (snapshot the
+   * document's AST, edit, then compare: the diff is rendered as editorial
+   * marks). Experimental, default-OFF. `.default(false)` keeps prefs written
+   * before this key existed parsing cleanly.
+   */
+  astDiff: z.boolean().default(false),
+  /**
    * bd-ew0vak6b: q2-preview block editing on/off (default-ON) — the Edit
    * pill in the document bottom bar. When false the preview iframe runs
    * with no content editing (`editingDisabled`): no edit affordances, links
@@ -66,6 +73,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   unlockNestingCursor: true,    // nesting-cursor ON by default (P3.2)
   richText: true,               // rich-text editor ON by default (bd-j1nto6eq)
   documentBranches: false,      // experimental branch bar OFF by default
+  astDiff: false,               // experimental AST diff bar OFF by default
   previewEditing: true,         // q2-preview block editing ON by default (bd-ew0vak6b)
 };
 

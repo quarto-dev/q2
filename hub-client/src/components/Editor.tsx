@@ -36,6 +36,8 @@ import { editorDocumentTitle, useDocumentTitle } from '../hooks/useDocumentTitle
 import { useDocBranches } from '../hooks/useDocBranches';
 import { setActiveBranch, createBranch, mergeBranchToMain, deleteBranch } from '../services/branchService';
 import BranchBar from './BranchBar';
+import AstDiffBar, { type AstDiffResult } from './AstDiffBar';
+import AstDiffPanel from './AstDiffPanel';
 import { diffToMonacoEdits } from '../utils/diffToMonacoEdits';
 import { diagnosticsToMarkers } from '../utils/diagnosticToMonaco';
 import { perfNow, perfSegment, perfMark } from '../utils/perfCounters';
@@ -251,6 +253,9 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
   // effective branch is forced to main so disabling it mid-branch can't
   // leave the editor bound to an invisible branch doc.
   const [documentBranchesEnabled] = usePreference('documentBranches');
+  // AST-diff prototype: bar above the editor, result panel over it.
+  const [astDiffEnabled] = usePreference('astDiff');
+  const [astDiffResult, setAstDiffResult] = useState<AstDiffResult | null>(null);
   const { branches, activeBranchId: rawActiveBranchId } = useDocBranches(textFile?.path ?? null);
   const activeBranchId = documentBranchesEnabled ? rawActiveBranchId : null;
 
@@ -305,7 +310,11 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
     else setContent(next);
   }, []);
   // Apply an AST rewrite from the preview through the document editor.
+  // While an AST diff is showing, the preview holds the marked document, not
+  // the real one: an edit made there must not be written back.
+  const astDiffShowingRef = useRef(false);
   const handleContentRewrite = useCallback((next: string) => {
+    if (astDiffShowingRef.current) return;
     documentEditorRef.current?.rewriteContent(next);
   }, []);
 
@@ -557,7 +566,27 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
   // otherwise the normal Automerge-synced content. We keep `content` state
   // untouched during replay so that when replay exits, the Automerge sync
   // effect's setContent(automergeContent) always produces a state change.
-  const displayContent = replayState.isActive ? replayState.currentContent : content;
+  const displayContent = replayState.isActive
+    ? replayState.currentContent
+    : astDiffResult !== null
+      ? astDiffResult.qmd
+      : content;
+
+  // AST-diff prototype: while a comparison is showing, the preview renders
+  // the marked document. As in replay mode, that means putting it in the VFS
+  // at the document's path; the live text goes back when the diff closes.
+  const fileContentsRef = useRef(fileContents);
+  fileContentsRef.current = fileContents;
+  const astDiffPath = currentFile?.path ?? null;
+  useEffect(() => {
+    astDiffShowingRef.current = astDiffResult !== null;
+    if (astDiffResult === null || astDiffPath === null || !isWasmReady()) return;
+    vfsAddFile(astDiffPath, astDiffResult.qmd);
+    return () => {
+      const live = fileContentsRef.current.get(astDiffPath);
+      if (live !== undefined && isWasmReady()) vfsAddFile(astDiffPath, live);
+    };
+  }, [astDiffResult, astDiffPath]);
   const downloadAs = useDownloadAs(currentFile?.path ?? null, displayContent, wasmStatus === 'ready', captures, identities);
 
   // When replay content changes, update Monaco and VFS for display.
@@ -1440,8 +1469,22 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
                 onToggleCompare={() => setComparingWithMain((c) => !c)}
               />
             )}
+            {/* AST-diff prototype bar (snapshot / compare); source documents only */}
+            {astDiffEnabled && currentFile && !currentFileIsPlainText && viewMode !== 'preview' && (
+              <AstDiffBar
+                key={currentFile.path}
+                content={content}
+                wasmReady={wasmStatus === 'ready'}
+                disabled={replayState.isActive}
+                showing={astDiffResult !== null}
+                onResult={setAstDiffResult}
+              />
+            )}
             {/* Always render Monaco but hide in preview mode (plain-text files have no preview) */}
-            <div style={{ display: viewMode === 'preview' && !currentFileIsPlainText ? 'none' : 'block', flex: 1, minHeight: 0 }}>
+            <div style={{ display: viewMode === 'preview' && !currentFileIsPlainText ? 'none' : 'block', flex: 1, minHeight: 0, position: 'relative' }}>
+              {astDiffResult !== null && (
+                <AstDiffPanel result={astDiffResult} onClose={() => setAstDiffResult(null)} />
+              )}
               {comparingWithMain && activeBranchId !== null && currentFile ? (
                 <DiffEditor
                   key={`diff::${currentFile.path}::${activeBranchId}`}

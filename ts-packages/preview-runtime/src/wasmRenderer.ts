@@ -169,6 +169,7 @@ interface WasmModuleExtended {
   write_qmd: (astJson: string) => Promise<string>;
   incremental_write_qmd(original_qmd: string, new_ast_json: string): string;
   parse_qmd_content(content: string): AstResponse;
+  ast_to_qmd_lenient(ast_json: string): string;
   apply_node_edit(
     content: string,
     untransformed_ast_json: string,
@@ -1346,6 +1347,24 @@ export function parseQmdContentSync(qmdText: string): AstResponse {
     throw new Error('WASM not initialized. Call initWasm() first.')
   }
   return wasmModule.parse_qmd_content(qmdText)
+}
+
+/**
+ * Write a Pandoc JSON AST to QMD text. Lenient about provenance: nodes with
+ * no source-info ref are accepted, so an AST assembled in JS (the AST-diff
+ * prototype's editorial-mark tree) can be written.
+ *
+ * @throws if WASM is not ready or the write fails.
+ */
+export function astToQmdLenient(astJson: string): string {
+  if (!wasmModule) {
+    throw new Error('WASM not initialized. Call initWasm() first.')
+  }
+  const response: AstResponse = parseEnvelope(wasmModule.ast_to_qmd_lenient(astJson))
+  if (response.success !== true || typeof response.qmd !== 'string') {
+    throw new Error(`ast_to_qmd_lenient failed: ${response.error}`)
+  }
+  return response.qmd
 }
 
 export function applyNodeEdit(

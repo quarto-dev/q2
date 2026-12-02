@@ -1,0 +1,150 @@
+/* AST-diff prototype: the bar above the editor and the result panel over it. */
+
+.ast-diff-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  background: var(--editor-header-bg);
+  border-bottom: 1px solid var(--editor-header-border);
+  min-height: 32px;
+  font-size: 12px;
+}
+
+.ast-diff-bar-label {
+  color: var(--editor-text-muted);
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.ast-diff-bar-status {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--editor-text-muted);
+}
+
+.ast-diff-bar-status.error {
+  color: var(--editor-error-text);
+}
+
+.ast-diff-btn {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 22px;
+  padding: 0 10px;
+  background: none;
+  border: 1px solid var(--editor-header-border);
+  border-radius: 6px;
+  color: var(--editor-text-muted);
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ast-diff-btn:hover:not(:disabled) {
+  background: var(--view-toggle-hover-bg);
+  color: var(--editor-text);
+}
+
+.ast-diff-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.ast-diff-btn.primary {
+  background: var(--accent-action-bg);
+  border-color: var(--accent-action-bg);
+  color: var(--text-on-accent);
+  font-weight: 600;
+}
+
+.ast-diff-btn.primary:hover:not(:disabled) {
+  background: var(--btn-accent-hover-bg);
+  border-color: var(--btn-accent-hover-bg);
+  color: var(--text-on-accent);
+}
+
+.ast-diff-btn.active {
+  background: var(--header-preview-bg);
+  border-color: var(--header-preview-bg);
+  color: var(--header-preview-text);
+  font-weight: 600;
+}
+
+.ast-diff-panel {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  background: var(--editor-header-bg);
+}
+
+.ast-diff-panel-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--editor-header-border);
+  font-size: 12px;
+}
+
+.ast-diff-tabs {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.ast-diff-tab {
+  height: 22px;
+  padding: 0 10px;
+  background: none;
+  border: 1px solid var(--editor-header-border);
+  border-radius: 11px;
+  color: var(--editor-text-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ast-diff-tab.active {
+  background: var(--header-preview-bg);
+  border-color: var(--header-preview-bg);
+  color: var(--header-preview-text);
+  font-weight: 600;
+}
+
+.ast-diff-summary {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--editor-text-muted);
+}
+
+.ast-diff-panel-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.ast-diff-text {
+  flex: 1;
+  margin: 0;
+  padding: 12px 16px;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-family: 'SF Mono', Monaco, 'Cascadia Code', monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--editor-text);
+}
+
+.ast-diff-text.error {
+  color: var(--editor-error-text);
+}

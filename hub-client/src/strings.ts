@@ -484,6 +484,9 @@ export const tabs = {
     documentBranches: 'Document branches (experimental)',
     documentBranchesDescription:
       'Fork a private local branch of a document, compare it with main, and merge it back. Branches are not shared with collaborators.',
+    astDiff: 'AST diff (experimental)',
+    astDiffDescription:
+      'Snapshot a document, edit it, then compare: the changes are rendered as insertions, deletions and highlights.',
   },
   about: {
     tagline: 'A collaborative editor for Quarto projects.',
