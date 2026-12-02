@@ -71,6 +71,40 @@ fn extract_code_span_text(content_node: &tree_sitter::Node, input_bytes: &[u8]) 
     text
 }
 
+/// The content of a `pandoc_code_span` carrying a raw attribute in `format`
+/// (`` `<hr />`{=html} ``), as its `RawInline` would hold it: trimmed, with
+/// multi-line soft breaks collapsed. `None` for any other code span.
+///
+/// Lets a caller that copies source text verbatim substitute the raw content
+/// for the markdown spelling around it (see `paragraph.rs`, GH #1428).
+pub(crate) fn raw_code_span_content(
+    node: &tree_sitter::Node,
+    input_bytes: &[u8],
+    format: &str,
+) -> Option<String> {
+    let mut content = None;
+    let mut is_raw = false;
+    let mut cursor = node.walk();
+    for child in node.children(&mut cursor) {
+        match child.kind() {
+            "content" => content = Some(extract_code_span_text(&child, input_bytes)),
+            "attribute_specifier" => {
+                let mut inner = child.walk();
+                is_raw = child.children(&mut inner).any(|c| {
+                    c.kind() == "raw_specifier"
+                        && input_bytes[c.byte_range()].strip_prefix(b"=") == Some(format.as_bytes())
+                });
+            }
+            _ => {}
+        }
+    }
+    if is_raw {
+        Some(content.unwrap_or_default().trim().to_string())
+    } else {
+        None
+    }
+}
+
 /// Process pandoc_code_span node
 pub fn process_pandoc_code_span(
     node: &tree_sitter::Node,

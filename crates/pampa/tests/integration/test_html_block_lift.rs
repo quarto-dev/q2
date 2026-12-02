@@ -966,3 +966,71 @@ fn a_comment_containing_an_angle_bracket_still_writes_bare() {
         out
     );
 }
+
+// =============================================================================
+// Explicit raw inlines: the lift keeps their content, not their source
+//
+// A paragraph made only of `` `<tag>`{=html} `` inlines naming block-level
+// elements is lifted like naked HTML, but the RawBlock must carry the raw
+// content. Copying the source bytes kept the backticks and the `{=html}`
+// attribute, so the markdown spelling leaked into the HTML output.
+//
+// GH #1428, bd-vgbx67th
+// =============================================================================
+
+#[test]
+fn explicit_raw_inline_alone_lifts_to_its_content() {
+    let blocks = blocks("Text before.\n\n`<hr />`{=html}\n");
+    assert_eq!(only_raw_block(&blocks).text, "<hr />");
+}
+
+#[test]
+fn explicit_raw_inlines_on_one_line_keep_their_adjacency() {
+    let blocks = blocks("`<ol id=\"toc\">`{=html}`</ol>`{=html}\n");
+    assert_eq!(only_raw_block(&blocks).text, "<ol id=\"toc\"></ol>");
+}
+
+#[test]
+fn explicit_raw_inlines_over_several_lines_keep_their_lines() {
+    let blocks = blocks("`<p>`{=html}\n`</p>`{=html}\n");
+    assert_eq!(only_raw_block(&blocks).text, "<p>\n</p>");
+}
+
+#[test]
+fn explicit_raw_inline_in_a_block_quote_lifts_to_its_content() {
+    let blocks = blocks("> `<div class=\"x\">`{=html}\n> `</div>`{=html}\n");
+    let Block::BlockQuote(quote) = &blocks[0] else {
+        panic!("expected a block quote, got {:#?}", blocks);
+    };
+    assert_eq!(
+        only_raw_block(&quote.content).text,
+        "<div class=\"x\">\n</div>"
+    );
+}
+
+#[test]
+fn explicit_raw_text_element_lifts_to_its_content() {
+    let blocks = blocks("`<pre>`{=html}\n`</pre>`{=html}\n");
+    assert_eq!(only_raw_block(&blocks).text, "<pre>\n</pre>");
+}
+
+#[test]
+fn explicit_raw_inlines_render_as_html_not_markdown() {
+    let html = render_html(
+        "`<hr />`{=html}\n\n`<div class=\"x\">`{=html}\n\nInside the div.\n\n`</div>`{=html}\n",
+    );
+    assert!(
+        !html.contains("{=html}") && !html.contains('`'),
+        "the markdown spelling leaked into the HTML:\n{}",
+        html
+    );
+    assert!(html.contains("<hr />"), "{}", html);
+    assert!(html.contains("<div class=\"x\">"), "{}", html);
+    assert!(html.contains("</div>"), "{}", html);
+}
+
+#[test]
+fn naked_and_explicit_tags_mix_in_one_lifted_block() {
+    let blocks = blocks("<div>\n`<hr />`{=html}\n");
+    assert_eq!(only_raw_block(&blocks).text, "<div>\n<hr />");
+}
