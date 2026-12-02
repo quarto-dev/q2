@@ -31,7 +31,9 @@
 //!    newer than the seed's build if it is not already, so cargo rebuilds
 //!    what it belongs to. Without the second half, a file that differs
 //!    from the seed's but is older than the seed's build would be taken
-//!    as unchanged.
+//!    as unchanged. Source directories get the same treatment, keyed on
+//!    their set of entries, because a `rerun-if-changed` on a directory
+//!    also compares the mtimes of the directories under it.
 //!
 //! 2. **Units tied to the seed's location are dropped**
 //!    ([`path_bound_units`]). Cargo records a dependency outside its
@@ -170,6 +172,11 @@ pub fn run(args: Args) -> Result<()> {
     let synced = sync_mtimes(&seed, &dest, &files, stamp)?;
     println!(
         "{} source file(s) match the seed; {} differ and were made newer than its build",
+        synced.matched, synced.bumped
+    );
+    let synced = sync_dir_mtimes(&seed, &dest, &files, &source_files(&seed)?, stamp)?;
+    println!(
+        "{} source director(ies) match the seed; {} differ and were made newer than its build",
         synced.matched, synced.bumped
     );
     let mut dropped = 0;
@@ -339,6 +346,87 @@ fn sync_mtimes(seed: &Path, dest: &Path, files: &[PathBuf], stamp: SystemTime) -
     Ok(synced)
 }
 
+/// Align the mtimes of the directories holding `dest_files` with the
+/// seed's, the way [`sync_mtimes`] does for files.
+///
+/// A directory matches the seed's when both hold the same entries (going
+/// by `dest_files` and `seed_files`, each checkout's own source list) and
+/// the seed's is not newer than `stamp`. The entry set is what a
+/// directory's mtime stands for: a file removed here leaves no newer
+/// file behind, only a directory that no longer matches. The checkout
+/// root itself is left alone.
+fn sync_dir_mtimes(
+    seed: &Path,
+    dest: &Path,
+    dest_files: &[PathBuf],
+    seed_files: &[PathBuf],
+    stamp: SystemTime,
+) -> Result<Synced> {
+    let now = SystemTime::now();
+    let seed_dirs = dir_entries(seed, seed_files);
+    let mut synced = Synced {
+        matched: 0,
+        bumped: 0,
+    };
+    for (rel, entries) in dir_entries(dest, dest_files) {
+        let path = dest.join(&rel);
+        let current = std::fs::metadata(&path)
+            .and_then(|meta| meta.modified())
+            .with_context(|| format!("reading the mtime of {}", path.display()))?;
+        let seed_mtime = std::fs::metadata(seed.join(&rel))
+            .and_then(|meta| meta.modified())
+            .ok()
+            .filter(|mtime| *mtime <= stamp && seed_dirs.get(&rel) == Some(&entries));
+        let target = match seed_mtime {
+            Some(mtime) => {
+                synced.matched += 1;
+                mtime
+            }
+            None if current <= stamp => {
+                synced.bumped += 1;
+                now
+            }
+            None => continue,
+        };
+        if current != target {
+            filetime::set_file_mtime(&path, filetime::FileTime::from_system_time(target))
+                .with_context(|| format!("setting the mtime of {}", path.display()))?;
+        }
+    }
+    Ok(synced)
+}
+
+/// Every directory below `root` that holds one of `files` (relative to
+/// `root`, and present on disk), mapped to the names of its entries.
+fn dir_entries(
+    root: &Path,
+    files: &[PathBuf],
+) -> std::collections::BTreeMap<PathBuf, std::collections::BTreeSet<std::ffi::OsString>> {
+    let mut dirs: std::collections::BTreeMap<PathBuf, std::collections::BTreeSet<_>> =
+        std::collections::BTreeMap::new();
+    for rel in files {
+        if std::fs::symlink_metadata(root.join(rel)).is_err() {
+            continue;
+        }
+        let mut child = rel.as_path();
+        while let (Some(parent), Some(name)) = (child.parent(), child.file_name()) {
+            if parent.as_os_str().is_empty() {
+                break;
+            }
+            // Already recorded: so are all of its ancestors.
+            if !dirs
+                .entry(parent.to_path_buf())
+                .or_default()
+                .insert(name.to_owned())
+            {
+                break;
+            }
+            child = parent;
+        }
+    }
+    dirs
+}
+
 /// The mtime of `seed_file` if it is a regular file, not newer than
 /// `stamp`, with the same bytes as `dest_file` (whose metadata is
 /// `dest_meta`).
@@ -376,39 +464,73 @@ fn seed_needles(seed: &Path, as_given: Option<&Path>) -> Vec<Vec<u8>> {
     needles
 }
 
-/// The fingerprint directories under the target directory `tree` in
-/// which any file contains one of `needles`: the units cargo recorded
-/// with a path into the seed checkout.
+/// The fingerprint directories under the target directory `tree` that
+/// must go because cargo recorded a path into the seed checkout: every
+/// unit of a package that has a unit containing one of `needles`.
+///
+/// The whole package, not just the unit that names the seed: when the
+/// build script's fingerprint alone is missing, cargo reruns the script
+/// but still takes the crate that embeds its output as fresh, and only
+/// notices on the *next* build. A missing crate fingerprint, by contrast,
+/// rebuilds the crate and its dependents at once. The unit that compiles
+/// the build script is kept; it reads nothing outside the package.
 fn path_bound_units(tree: &Path, needles: &[Vec<u8>]) -> Result<Vec<PathBuf>> {
-    let mut units = Vec::new();
+    let mut drop = Vec::new();
     for fingerprints in fingerprint_dirs(tree)? {
+        let mut units = Vec::new();
         for unit in std::fs::read_dir(&fingerprints)
             .with_context(|| format!("reading {}", fingerprints.display()))?
         {
             let unit = unit?.path();
-            if !unit.is_dir() {
-                continue;
-            }
-            let mut bound = false;
-            for file in
-                std::fs::read_dir(&unit).with_context(|| format!("reading {}", unit.display()))?
-            {
-                let bytes = std::fs::read(file?.path()).unwrap_or_default();
-                if needles
-                    .iter()
-                    .any(|n| bytes.windows(n.len()).any(|w| w == n.as_slice()))
-                {
-                    bound = true;
-                    break;
-                }
-            }
-            if bound {
+            if unit.is_dir() {
                 units.push(unit);
             }
         }
+        let mut bound_packages = std::collections::BTreeSet::new();
+        for unit in &units {
+            if unit_names_any(unit, needles)? {
+                bound_packages.insert(unit_package(unit));
+            }
+        }
+        for unit in units {
+            if bound_packages.contains(&unit_package(&unit)) && !compiles_build_script(&unit) {
+                drop.push(unit);
+            }
+        }
     }
-    units.sort();
-    Ok(units)
+    drop.sort();
+    Ok(drop)
+}
+
+/// Whether any file of the fingerprint directory `unit` contains one of
+/// `needles`.
+fn unit_names_any(unit: &Path, needles: &[Vec<u8>]) -> Result<bool> {
+    for file in std::fs::read_dir(unit).with_context(|| format!("reading {}", unit.display()))? {
+        let bytes = std::fs::read(file?.path()).unwrap_or_default();
+        if needles
+            .iter()
+            .any(|n| bytes.windows(n.len()).any(|w| w == n.as_slice()))
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The package a fingerprint directory belongs to: cargo names it
+/// `<package>-<hash>`.
+fn unit_package(unit: &Path) -> String {
+    let name = unit.file_name().unwrap_or_default().to_string_lossy();
+    match name.rsplit_once('-') {
+        Some((package, _hash)) => package.to_string(),
+        None => name.into_owned(),
+    }
+}
+
+/// Whether the fingerprint directory `unit` is the one for compiling a
+/// build script (as opposed to running it, or to the crate's targets).
+fn compiles_build_script(unit: &Path) -> bool {
+    unit.join("dep-build-script-build-script-build").exists()
 }
 
 /// Every `.fingerprint/` directory of the target directory `tree`:
@@ -690,6 +812,51 @@ mod tests {
     }
 
     #[test]
+    fn directories_follow_their_entry_sets() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (seed, dest) = (tmp.path().join("seed"), tmp.path().join("dest"));
+        let files = |names: &[&str]| names.iter().map(PathBuf::from).collect::<Vec<_>>();
+        let seed_files = files(&["same/a.scss", "same/sub/b.scss", "lost/a.rs", "lost/b.rs"]);
+        let dest_files = files(&["same/a.scss", "same/sub/b.scss", "lost/a.rs", "added/c.rs"]);
+        for rel in &seed_files {
+            write(&seed.join(rel), at(1));
+        }
+        for rel in &dest_files {
+            write(&dest.join(rel), at(1));
+        }
+        let set = |root: &Path, rel: &str, secs| {
+            filetime::set_file_mtime(
+                root.join(rel),
+                filetime::FileTime::from_system_time(at(secs)),
+            )
+            .unwrap();
+        };
+        for (rel, secs) in [("same/sub", 11), ("same", 12), ("lost", 13)] {
+            set(&seed, rel, secs);
+        }
+        // A fresh checkout: every directory newer than the seed's build.
+        for rel in ["same/sub", "same", "added"] {
+            set(&dest, rel, 50);
+        }
+        // An old checkout that lost a file: older than the seed's build.
+        set(&dest, "lost", 5);
+
+        let synced = sync_dir_mtimes(&seed, &dest, &dest_files, &seed_files, at(20)).unwrap();
+
+        assert_eq!(
+            synced,
+            Synced {
+                matched: 2,
+                bumped: 1
+            }
+        );
+        assert_eq!(mtime(&dest.join("same")), at(12));
+        assert_eq!(mtime(&dest.join("same/sub")), at(11));
+        assert!(mtime(&dest.join("lost")) > at(20));
+        assert_eq!(mtime(&dest.join("added")), at(50));
+    }
+
+    #[test]
     fn units_naming_the_seed_path_are_found() {
         let tmp = tempfile::TempDir::new().unwrap();
         let tree = tmp.path().join("target");
@@ -719,8 +886,30 @@ mod tests {
         std::fs::create_dir_all(tree.join("debug/deps")).unwrap();
         std::fs::write(tree.join("debug/deps/libcore.rlib"), b"/rooms/seed/q2/src").unwrap();
 
+        // The rest of that package goes too (its crate embeds what the
+        // build script produced), except the unit compiling the script.
+        let wasm_fp = wasm.parent().unwrap();
+        std::fs::create_dir_all(wasm_fp.join("preview-5")).unwrap();
+        std::fs::write(wasm_fp.join("preview-5/dep-lib-preview"), b"src/lib.rs").unwrap();
+        std::fs::create_dir_all(wasm_fp.join("preview-6")).unwrap();
+        std::fs::write(
+            wasm_fp.join("preview-6/dep-build-script-build-script-build"),
+            b"build.rs",
+        )
+        .unwrap();
+        // Same prefix, different package.
+        std::fs::create_dir_all(wasm_fp.join("preview-spa-7")).unwrap();
+        std::fs::write(
+            wasm_fp.join("preview-spa-7/dep-lib-preview_spa"),
+            b"src/lib.rs",
+        )
+        .unwrap();
+
         let units = path_bound_units(&tree, &seed_needles(seed, None)).unwrap();
 
-        assert_eq!(units, vec![fp.join("core-1"), wasm]);
+        assert_eq!(
+            units,
+            vec![fp.join("core-1"), wasm.clone(), wasm_fp.join("preview-5")]
+        );
     }
 }
