@@ -43,7 +43,8 @@
 //!    *seed's* copy of the file, so an edit here would go unnoticed.
 //!    Every cloned fingerprint that names the seed's path is deleted,
 //!    which makes cargo rebuild that unit (and what depends on it) and
-//!    record this checkout's paths.
+//!    record this checkout's paths. When the unit is the run of a build
+//!    script, the rest of its package goes with it.
 //!
 //! 3. **Build-script inputs that are not tracked sources are compared**
 //!    ([`unverified_packages`]). A build script may watch a generated,
@@ -506,14 +507,21 @@ fn seed_needles(seed: &Path, as_given: Option<&Path>) -> Vec<Vec<u8>> {
 
 /// The fingerprint directories under the target directory `tree` that
 /// must go because cargo recorded a path into the seed checkout: every
-/// unit of a package that has a unit containing one of `needles`.
+/// unit containing one of `needles`, and, when that unit is the run of a
+/// build script, the rest of its package.
 ///
-/// The whole package, not just the unit that names the seed: when the
-/// build script's fingerprint alone is missing, cargo reruns the script
-/// but still takes the crate that embeds its output as fresh, and only
-/// notices on the *next* build. A missing crate fingerprint, by contrast,
-/// rebuilds the crate and its dependents at once. The unit that compiles
-/// the build script is kept; it reads nothing outside the package.
+/// The whole package in that case: when the build script's fingerprint
+/// alone is missing, cargo reruns the script but still takes the crate
+/// that embeds its output as fresh, and only notices on the *next* build.
+/// A missing crate fingerprint, by contrast, rebuilds the crate and its
+/// dependents at once. The unit that compiles the build script is kept;
+/// it reads nothing outside the package.
+///
+/// Any other unit goes alone. A test target that embeds another crate's
+/// fixture, or a clippy unit (clippy records the workspace `Cargo.toml`),
+/// says nothing about the package's library; taking the package with it
+/// would rebuild nearly the whole workspace whenever the seed had been
+/// linted or tested.
 fn path_bound_units(tree: &Path, needles: &[Vec<u8>]) -> Result<Vec<PathBuf>> {
     let mut drop = Vec::new();
     for fingerprints in fingerprint_dirs(tree)? {
@@ -526,14 +534,20 @@ fn path_bound_units(tree: &Path, needles: &[Vec<u8>]) -> Result<Vec<PathBuf>> {
                 units.push(unit);
             }
         }
+        let mut bound = std::collections::BTreeSet::new();
         let mut bound_packages = std::collections::BTreeSet::new();
         for unit in &units {
             if unit_names_any(unit, needles)? {
-                bound_packages.insert(unit_package(unit));
+                bound.insert(unit.clone());
+                if runs_build_script(unit) {
+                    bound_packages.insert(unit_package(unit));
+                }
             }
         }
         for unit in units {
-            if bound_packages.contains(&unit_package(&unit)) && !compiles_build_script(&unit) {
+            let with_package =
+                bound_packages.contains(&unit_package(&unit)) && !compiles_build_script(&unit);
+            if with_package || bound.contains(&unit) {
                 drop.push(unit);
             }
         }
@@ -720,6 +734,13 @@ fn unit_package(unit: &Path) -> String {
 /// build script (as opposed to running it, or to the crate's targets).
 fn compiles_build_script(unit: &Path) -> bool {
     unit.join("dep-build-script-build-script-build").exists()
+}
+
+/// Whether the fingerprint directory `unit` is the one for running a
+/// build script.
+fn runs_build_script(unit: &Path) -> bool {
+    unit.join("run-build-script-build-script-build.json")
+        .exists()
 }
 
 /// Every `.fingerprint/` directory of the target directory `tree`:
@@ -1159,5 +1180,37 @@ mod tests {
             units,
             vec![fp.join("core-1"), wasm.clone(), wasm_fp.join("preview-5")]
         );
+    }
+
+    #[test]
+    fn a_path_bound_unit_without_a_build_script_goes_alone() {
+        // clippy records the workspace `Cargo.toml` by absolute path, and
+        // a test target may embed a fixture of another crate. Neither says
+        // anything about the package's other units.
+        let tmp = tempfile::TempDir::new().unwrap();
+        let tree = tmp.path().join("target");
+        let seed = Path::new("/rooms/seed/q2");
+        let fp = tree.join("debug/.fingerprint");
+        for (unit, file, content) in [
+            ("util-1", "dep-lib-util", &b"src/lib.rs"[..]),
+            (
+                "util-2",
+                "dep-lib-util",
+                b"src/lib.rs\x00/rooms/seed/q2/Cargo.toml",
+            ),
+            (
+                "util-3",
+                "dep-test-lib-util",
+                b"/rooms/seed/q2/crates/other/fixture.qmd",
+            ),
+            ("util-4", "run-build-script-build-script-build.json", b"{}"),
+        ] {
+            std::fs::create_dir_all(fp.join(unit)).unwrap();
+            std::fs::write(fp.join(unit).join(file), content).unwrap();
+        }
+
+        let units = path_bound_units(&tree, &seed_needles(seed, None)).unwrap();
+
+        assert_eq!(units, vec![fp.join("util-2"), fp.join("util-3")]);
     }
 }
