@@ -652,42 +652,12 @@ enum Commands {
     Tools,
 
     /// Publish a document or project to a provider
+    ///
+    /// Each provider is a subcommand with its own flags: see
+    /// `q2 publish <provider> --help`.
     Publish {
-        /// Provider to publish to (e.g. `gh-pages`)
-        provider: Option<String>,
-
-        /// Path to publish (defaults to current directory)
-        path: Option<String>,
-
-        /// Do not render before publishing
-        #[arg(long = "no-render", action = clap::ArgAction::SetTrue)]
-        no_render: bool,
-
-        /// Do not prompt for input (errors if input is required)
-        #[arg(long = "no-prompt", action = clap::ArgAction::SetTrue)]
-        no_prompt: bool,
-
-        /// Do not open the browser to the published URL
-        #[arg(long = "no-browser", action = clap::ArgAction::SetTrue)]
-        no_browser: bool,
-
-        /// Do not wait for the deployment to be live (incompatible
-        /// with --browser; pass --no-browser too)
-        #[arg(long = "no-wait", action = clap::ArgAction::SetTrue)]
-        no_wait: bool,
-
-        /// Run prepare + render but do not push or upload anything
-        #[arg(long = "dry-run", action = clap::ArgAction::SetTrue)]
-        dry_run: bool,
-
-        /// Active project profile(s) (comma-separated or repeated).
-        #[arg(long)]
-        profile: Vec<String>,
-
-        /// Emit machine-readable output (implies --no-prompt;
-        /// final PublishOutcome on stdout, NDJSON events on stderr)
-        #[arg(long, action = clap::ArgAction::SetTrue)]
-        json: bool,
+        #[command(subcommand)]
+        target: Option<commands::publish::PublishTarget>,
     },
 
     /// Verify correct functioning of Quarto installation
@@ -2125,27 +2095,7 @@ fn run() -> Result<()> {
         Commands::Install { .. } => commands::install::execute(),
         Commands::Uninstall { .. } => commands::uninstall::execute(),
         Commands::Tools => commands::tools::execute(),
-        Commands::Publish {
-            provider,
-            path,
-            no_render,
-            no_prompt,
-            no_browser,
-            no_wait,
-            dry_run,
-            json,
-            profile,
-        } => commands::publish::execute(commands::publish::PublishArgs {
-            provider,
-            path,
-            no_render,
-            profile,
-            no_prompt,
-            no_browser,
-            no_wait,
-            dry_run,
-            json,
-        }),
+        Commands::Publish { target } => commands::publish::execute(target),
         Commands::Check { .. } => commands::check::execute(),
         Commands::Call { command } => match command {
             CallCommands::Test { args } => commands::call::execute(Some("test".to_string()), args),

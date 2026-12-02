@@ -398,15 +398,18 @@ fn commands_advertise_profile_flag() {
     // `preview` is deliberately absent: its flag form needs the
     // selection threaded through HubContext (bd-pfgc273f);
     // `QUARTO_PROFILE=x q2 preview` works today.
-    for subcommand in ["publish", "render", "get-config"] {
+    // `publish` takes its flags per provider (`q2 publish <provider>`).
+    for subcommand in [&["publish", "gh-pages"][..], &["render"], &["get-config"]] {
         let out = Command::new(Q2_BIN)
-            .args([subcommand, "--help"])
+            .args(subcommand)
+            .arg("--help")
             .output()
             .expect("q2 runs");
         let help = String::from_utf8_lossy(&out.stdout);
+        let name = subcommand.join(" ");
         assert!(
             help.contains("--profile"),
-            "`q2 {subcommand} --help` must document --profile; got:\n{help}"
+            "`q2 {name} --help` must document --profile; got:\n{help}"
         );
     }
 }

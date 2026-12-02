@@ -175,6 +175,8 @@ fn make_input(clone_path: &Path) -> PublishInput {
         title: "Test".into(),
         slug: "test".into(),
         site_url: None,
+        source: clone_path.to_path_buf(),
+        provider_options: serde_json::Value::Null,
     }
 }
 
@@ -583,4 +585,54 @@ fn publish_record_returns_some_after_first_publish() {
 #[allow(dead_code)]
 fn _unused() {
     let _ = Arc::new(0u8);
+}
+
+#[test]
+fn single_document_publish_is_rejected_before_touching_git() {
+    let fixture = build_fixture();
+    let provider = GhPagesProvider::new();
+    let input = PublishInput {
+        kind: PublishKind::Document,
+        source: fixture.clone_path.join("index.qmd"),
+        ..make_input(&fixture.clone_path)
+    };
+    let renderer = make_renderer(&fixture);
+    let host = NativeHost::new(false);
+    let ux = PublishUx {
+        prompt: false,
+        browser: false,
+        dry_run: true,
+        ..PublishUx::default()
+    };
+    let result = pollster::block_on(provider.prepare(
+        &AccountToken::Anonymous,
+        &input,
+        &renderer,
+        &ux,
+        &host,
+        None,
+    ));
+    let err = match result {
+        Ok(_) => panic!("a document publish should be rejected"),
+        Err(e) => e,
+    };
+    assert!(err.to_string().contains("single document"), "{err}");
+    let branches = bare_remote_branches(&fixture);
+    assert!(
+        !branches.iter().any(|b| b.contains("gh-pages")),
+        "{branches:?}"
+    );
+}
+
+/// Branch names on the bare remote.
+fn bare_remote_branches(fixture: &Fixture) -> Vec<String> {
+    let out = std::process::Command::new("git")
+        .args(["branch", "--list"])
+        .current_dir(&fixture.bare_path)
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(|l| l.trim().to_string())
+        .collect()
 }

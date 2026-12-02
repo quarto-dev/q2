@@ -6,7 +6,7 @@ homepage.workspace = true
 license.workspace = true
 repository.workspace = true
 edition.workspace = true
-description = "Publishing infrastructure for Quarto: provider trait, registry, gh-pages provider"
+description = "Publishing infrastructure for Quarto: provider trait, registry, gh-pages and Posit Connect providers"
 
 [lib]
 name = "quarto_publish"
@@ -23,6 +23,11 @@ tracing.workspace = true
 url = "2.5"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 uuid.workspace = true
+flate2.workspace = true
+tar.workspace = true
+md-5 = "0.10"
+tempfile = "3"
+toml.workspace = true
 
 quarto-core.workspace = true
 quarto-util.workspace = true
@@ -34,6 +39,5 @@ quarto-error-reporting.workspace = true
 
 [dev-dependencies]
 pollster.workspace = true
-tempfile = "3"
 quarto-pandoc-types.workspace = true
 quarto-source-map.workspace = true

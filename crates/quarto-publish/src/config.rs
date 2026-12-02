@@ -52,6 +52,42 @@ pub fn resolve_bool(
     Ok(default)
 }
 
+/// Build a provider's `provider_options` object
+/// ([`crate::types::PublishInput::provider_options`]).
+///
+/// Starts from `_quarto.yml`'s `publish.<provider>` mapping (as plain
+/// JSON) and overlays `cli`, key by key: a flag given on the command
+/// line wins over the same key in YAML, and YAML wins over the
+/// provider's own defaults (applied later, when the provider
+/// deserializes the object). `cli` should hold only the flags the user
+/// actually passed — an omitted flag must not mask a YAML value.
+///
+/// A non-mapping `publish.<provider>` value is an error with the key
+/// path in the message.
+pub fn merge_provider_options(
+    cli: serde_json::Map<String, serde_json::Value>,
+    metadata: Option<&ConfigValue>,
+    provider: &'static str,
+) -> Result<serde_json::Value, PublishError> {
+    let mut merged = serde_json::Map::new();
+    if let Some(value) = metadata.and_then(|m| m.get_path(&["publish", provider])) {
+        match value.to_plain_json() {
+            serde_json::Value::Object(map) => merged = map,
+            serde_json::Value::Null => {}
+            _ => {
+                return Err(unable_to_publish(
+                    provider,
+                    format!("publish.{provider} in _quarto.yml must be a mapping of options"),
+                ));
+            }
+        }
+    }
+    for (k, v) in cli {
+        merged.insert(k, v);
+    }
+    Ok(serde_json::Value::Object(merged))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -142,5 +178,61 @@ mod tests {
             msg.contains("publish.gh-pages.wait") && msg.contains("boolean"),
             "expected error to mention the key path and the expected type, got: {msg}"
         );
+    }
+
+    // ── merge_provider_options ──────────────────────────────────
+
+    fn cli(entries: &[(&str, serde_json::Value)]) -> serde_json::Map<String, serde_json::Value> {
+        entries
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.clone()))
+            .collect()
+    }
+
+    #[test]
+    fn merge_cli_overrides_yaml_key_by_key() {
+        let meta = map(vec![(
+            "publish",
+            map(vec![(
+                "gh-pages",
+                map(vec![
+                    ("mode", string("rendered")),
+                    ("server", string("https://y/")),
+                ]),
+            )]),
+        )]);
+        let v = merge_provider_options(
+            cli(&[("mode", serde_json::json!("source"))]),
+            Some(&meta),
+            "gh-pages",
+        )
+        .unwrap();
+        assert_eq!(
+            v,
+            serde_json::json!({"mode": "source", "server": "https://y/"})
+        );
+    }
+
+    #[test]
+    fn merge_without_yaml_or_cli_is_an_empty_object() {
+        let v = merge_provider_options(cli(&[]), None, "gh-pages").unwrap();
+        assert_eq!(v, serde_json::json!({}));
+    }
+
+    #[test]
+    fn merge_ignores_other_providers_yaml() {
+        let meta = map(vec![(
+            "publish",
+            map(vec![("netlify", map(vec![("site", string("x"))]))]),
+        )]);
+        let v = merge_provider_options(cli(&[]), Some(&meta), "gh-pages").unwrap();
+        assert_eq!(v, serde_json::json!({}));
+    }
+
+    #[test]
+    fn merge_rejects_non_mapping_yaml() {
+        let meta = map(vec![("publish", map(vec![("gh-pages", string("yes"))]))]);
+        let err = merge_provider_options(cli(&[]), Some(&meta), "gh-pages").unwrap_err();
+        assert!(err.to_string().contains("publish.gh-pages"), "{err}");
     }
 }

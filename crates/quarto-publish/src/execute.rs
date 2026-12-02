@@ -122,6 +122,18 @@ pub async fn execute(args: ExecuteArgs<'_>) -> Result<PublishOutcome, PublishErr
 
     provider.verify(&mut outcome, &ux, host).await?;
 
+    // Open the result (Q1: the provider's admin/dashboard URL when it
+    // has one, else the published URL). Failure is not fatal.
+    if ux.browser
+        && let Some(url) = outcome.admin_url.as_ref().or(outcome.url.as_ref())
+        && let Err(e) = host.open_url(url.as_str()).await
+    {
+        host.emit(PublishEvent::Note {
+            message: format!("Could not open a browser ({e}); the URL is {url}"),
+        })
+        .await;
+    }
+
     Ok(outcome)
 }
 
@@ -280,6 +292,8 @@ mod tests {
             title: "Test".into(),
             slug: "test".into(),
             site_url: None,
+            source: PathBuf::from("/tmp/fake-project"),
+            provider_options: serde_json::Value::Null,
         }
     }
 
@@ -415,6 +429,82 @@ mod tests {
         assert_eq!(
             kinds,
             vec!["prepare-start", "plan", "commit-start", "commit-complete"]
+        );
+    }
+
+    /// Host that records opened URLs instead of launching a browser.
+    #[derive(Default)]
+    struct BrowserHost {
+        opened: std::sync::Mutex<Vec<String>>,
+        fail: bool,
+        notes: std::sync::Mutex<Vec<String>>,
+    }
+
+    #[async_trait]
+    impl PublishHost for BrowserHost {
+        async fn emit(&self, event: PublishEvent) {
+            if let PublishEvent::Note { message } = event {
+                self.notes.lock().unwrap().push(message);
+            }
+        }
+        async fn open_url(&self, url: &str) -> Result<(), anyhow::Error> {
+            self.opened.lock().unwrap().push(url.to_string());
+            if self.fail {
+                anyhow::bail!("no display");
+            }
+            Ok(())
+        }
+        async fn http_get(&self, _url: &str) -> Result<crate::host::HttpResponse, anyhow::Error> {
+            unreachable!()
+        }
+    }
+
+    fn run_with_browser(host: &BrowserHost, dry_run: bool) -> PublishOutcome {
+        let mut registry = ProviderRegistry::empty();
+        registry.register(Arc::new(FakeProvider { name: "fake" }));
+        let renderer = FakeRenderer {
+            base_dir: PathBuf::from("/tmp"),
+        };
+        pollster::block_on(execute(ExecuteArgs {
+            provider_name: "fake".to_string(),
+            input: fake_input(),
+            ux: PublishUx {
+                browser: true,
+                dry_run,
+                ..PublishUx::default()
+            },
+            registry: &registry,
+            renderer: &renderer,
+            host,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn browser_opens_published_url_after_success() {
+        let host = BrowserHost::default();
+        run_with_browser(&host, false);
+        assert_eq!(*host.opened.lock().unwrap(), vec!["https://fake.example/"]);
+    }
+
+    #[test]
+    fn dry_run_never_opens_browser() {
+        let host = BrowserHost::default();
+        run_with_browser(&host, true);
+        assert!(host.opened.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn browser_failure_is_a_note_not_an_error() {
+        let host = BrowserHost {
+            fail: true,
+            ..Default::default()
+        };
+        run_with_browser(&host, false);
+        let notes = host.notes.lock().unwrap();
+        assert!(
+            notes.iter().any(|n| n.contains("Could not open a browser")),
+            "{notes:?}"
         );
     }
 }
