@@ -95,7 +95,7 @@ counts exactly. The earlier "22 entries never ran" is 20 live entries once plura
 `-email`, `-latex-fixups`, `-pandoc3-figure`, `-typst`. `post-render-docx-fixups` ran but changed
 nothing on these 24 recordings, whose images carry only `width`, **but q2 does reach it** (corrected in the
 round-2 review, verified): q2 respells a standalone image\'s `alt` as `fig-alt` at the pandoc cut
-(`pandoc_filters::image_alt_encode`, called at `pandoc_write.rs:894`) and relies on this fixup to fold it
+(`pandoc_filters::image_alt_encode`, called at `stage/stages/pandoc_write.rs:941`) and relies on this fixup to fold it
 back into the docx `descr` (`quarto-post/docx.lua:203-226`; the patch comment says so, and
 `tests/integration/fig_alt.rs` already covers docx `descr` end to end). Rendering
 `![](a.png){alt="Alt A"}` through q2 and removing the entry changes `descr` from "Alt A" to an empty string.
@@ -123,7 +123,7 @@ itself.
 **Feasibility, verified 2026-11-20 from `replay.rs` and the recordings.** The swap is one new option:
 `replay_with` already does `copy_mapped(set_root/share/<tree>, work/__q2_share__, map)`, so a
 directory argument replaces the stored tree. The live tree is already available as data through
-`quarto_core::pandoc_request::share_tree_entries()` (`share.rs:32`), which includes `filter-host` by
+`quarto_core::pandoc_request::share_tree_entries()` (`share.rs:32`), which will include `filter-host` once plan 02a lands, by
 construction. `xtask` already depends on the recording crate, and a `quarto-core` integration test
 could take a dev-dependency (no cycle). Argv rewriting is already solved: the recordings store
 `/__q2_tmp__`, `/__q2_share__`, `/__q2_doc__` and `/__q2_out__`, and replay maps them to
@@ -158,12 +158,12 @@ placeholders (verified source of drift: a recapture in a scratch copy changed 85
 
 - **Argv paths dangle.** `--data-dir`, `-L`, `-o`, the input JSON, `--resource-path` and
   `--template` are absolute temp paths from the original run, and the temp JSON is deleted after a
-  successful render (argv build at about `pandoc_write.rs:1391-1450`). The recordings solve this by
+  successful render (the argv build, `--data-dir`, `-L` and `--resource-path`, is at about `pandoc_write.rs:1324-1340`). The recordings solve this by
   rewriting real roots to `/__q2_tmp__`, `/__q2_share__`, `/__q2_doc__`; the trace does not.
 - **Environment is partly recorded.** The request env has at most four keys; the trace keeps decoded
   params and argv only, and `compute_job_id` excludes `SOURCE_DATE_EPOCH`. No `env_clear` appears on
   this path, so LANG, TZ and HOME reach pandoc and the filters. Writer requests set no working
-  directory (`cwd` is `None`); `pandoc_write.rs:1455` calls `cmd.current_dir` only on the host-input
+  directory (`cwd` is `None`); `pandoc_write.rs:1526` calls `cmd.current_dir` only on the host-input
   execute path. `QUARTO_PROJECT_DIR`, which `pandoc/datadir/init.lua:608` reads (`projectDirectory()`,
   consumed by `layout/manuscript.lua:80`, `quarto-post/cites.lua:27,37` and `quarto-post/email.lua`),
   is set by q2 only for render scripts (`project/render_scripts.rs:308`), never for pandoc (verified

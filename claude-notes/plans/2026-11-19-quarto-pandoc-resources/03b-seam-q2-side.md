@@ -207,7 +207,7 @@ The ledger is `crates/quarto-core/filter-host/ledger.jsonl` (decision 53): appen
 - [ ] Write the bootstrap ledger (decision 42): `crates/quarto-core/filter-host/ledger.jsonl` (decision 53) with one `kept` row per registry name,
   and write the ledger schema table above (it adds `gate`, `owner`, `revisit`, `formats`, `when` and `members_removed`, which the `excluded`
   schema needs and the ledger could not yet produce). A registry name is an entry or a bundle member
-  (`entry/member`): round 3\'s registry has 133 names, 75 entries and 58 members, so the ledger starts with 133
+  (`entry/member`): round 3\'s registry (a v1.11.6 transcription; re-count from the registry dump at the pinned head, which has more default entries) had 133 names, 75 entries and 58 members, so the ledger started with 133
   rows (134 after decision 37\'s split of `resourceRefs()`), not 93 (verified in round 4 from the registry dump;
   93 counts default-list entries, plural and duplicate entries included). Each bootstrap row carries `verdict:
   "kept"`, `reason: "bootstrap: runs today"`, `corpus_id: "bootstrap"`, plan 00\'s `baseline_share_tree_id`,

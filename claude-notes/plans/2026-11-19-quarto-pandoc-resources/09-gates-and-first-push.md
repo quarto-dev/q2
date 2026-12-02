@@ -90,9 +90,9 @@ behavior and were not tested.
 
 - **Organization policy.** The quarto-dev organization\'s default `GITHUB_TOKEN` permission and allowed-actions policy can
   cap the `contents: write` and `issues: write` the workflows declare, and a personal account does not mirror either.
-  Check them before the first public run with `gh api orgs/quarto-dev/actions/permissions` and `gh api orgs/quarto-dev/actions/permissions/workflow` (needs organization admin). The allowed-actions policy is the real risk; an explicit `permissions:` block in a workflow normally overrides the default token level (inferred, not tested).
+  Check them before the first public run with `gh api orgs/quarto-dev/actions/permissions` and `gh api orgs/quarto-dev/actions/permissions/workflow` (needs organization admin and the `admin:org` token scope, added with `gh auth refresh -h github.com -s admin:org`; without it the call returns 403). The allowed-actions policy is the real risk; an explicit `permissions:` block in a workflow normally overrides the default token level (inferred, not tested).
 - **Secret scanning and push protection** apply on a public push and may reject the seeded history; the staging repo
-  may not have them on, and gitleaks covers only part of this. Read the public repo\'s settings before the push with `gh api repos/quarto-dev/quarto-pandoc-resources --jq .security_and_analysis`.
+  may not have them on, and gitleaks covers only part of this. Read the public repo\'s settings before the push with `gh api repos/quarto-dev/quarto-pandoc-resources --jq .security_and_analysis`. On 2026-12-01 both secret scanning and push protection were enabled, so row 3 can be rejected by push protection, which gitleaks does not predict.
 - **Tag ruleset.** The ruleset forbids deleting `v*` and `split/**` tags, so a failed first publish on the public repo
   cannot be retried by deleting and re-tagging. Rehearse a throwaway tag in staging with the ruleset on (staging can delete
   it), and keep the admin bypass for the releaser in `RELEASING.md`.

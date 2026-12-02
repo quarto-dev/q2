@@ -29,7 +29,7 @@ drops the patch and nothing is left to do here (catalog row 13 in plan 08a).
 5. **Row 12: revert, no seam.** The options were an accessor `book_item_info(header)`, a member
    replacement, or shim translation. The deciding fact: q2 **can** populate
    `currentFileMetadataState()` (verified). `crates/quarto-core/src/project/book/merge.rs:115`
-   (`marker_blocks`, called from about lines 105-110) already emits Q1\'s exact comment markers;
+   (`marker_blocks`, defined at line 115; `file_metadata_marker_text` is at line 104) already emits Q1\'s exact comment markers;
    `file_metadata()` is member 1 of the same `pre-combined-figures-theorems-etc` bundle as
    `book_numbering` (`main.lua:406,408`); and q2 already relies on it (`resolve_book_file_targets` runs
    with `single-file-book`, and `links.rs` tracks the file positionally from the markers). The attribute
@@ -131,7 +131,7 @@ Per row, the seam (plan 03a\'s contract) and the test that fails before the move
   "revert"). Add `fn stamp_epub_appendix(&mut Pandoc)` in `crates/quarto-core/src/project/book/` and call it from
   `single_file_render.rs:454` when the target is epub; `merge_book_chapters` (`merge.rs:345`) and its callers
   (`links.rs:389`, `images.rs:201`) keep their signature. Delete `crates/quarto-core/tests/integration/book_numbering_lua.rs`
-  (its header says it tests exactly the attribute-read path; unregister it at `tests/integration/main.rs:26`) or rewrite its fixtures to carry
+  (its header says it tests exactly the attribute-read path; unregister it at `tests/integration/main.rs:27`) or rewrite its fixtures to carry
   the file-metadata markers; the `merge.rs` unit tests at about lines 548-585, 677 and 857-885 assert
   `quarto-book-item-appendix`, `-number` and `-depth` and need the same treatment (verified in the fourth review, 2026-12-01). State which `quarto-book-item-*`
   attributes survive: keep `-type`, `-depth`, `-number` and `-file` (`links.rs` reads `-file`), drop `-appendix` only

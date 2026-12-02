@@ -9,7 +9,7 @@ status: draft
 **Repos changed:** q2 only (no subtree yet)
 **Starts when done:** nothing inside the epic. It starts only after the TeX epic is on `main` and this branch has been rebased onto it once (see the first checklist item).
 **Blocks:** [01a](01a-repo-seed.md), [02a](02a-q2-consumes-repo.md), [02b](02b-staleness-alarm.md), [04a](04a-replay-mode.md), [09](09-gates-and-first-push.md)
-**Done when:** the baseline commit and the regenerated-artifacts commit exist on the development branch (not pushed); every output change in the 24 recordings, the 53 TeX snapshots and the 51 smoke fixtures is attributed; the 40-character Q1 pin is recorded in the README pins, `resources/vendored.toml` and the two Rust constants; and the plan records OLD-BASE (`git rev-parse origin/main` before the rebase), the fetch date, the pin sha and the q2 commit SHAs it ran on (decision 61).
+**Done when:** the baseline commit and the regenerated-artifacts commit exist on the development branch (not pushed); every output change in the 24 recordings, the 53 TeX snapshots and the 62 smoke fixtures is attributed; the 40-character Q1 pin is recorded in the README pins, `resources/vendored.toml` and the two Rust constants; and the plan records OLD-BASE (`git rev-parse origin/main` before the rebase), the fetch date, the pin sha and the q2 commit SHAs it ran on (decision 61).
 
 ## Overview
 
@@ -89,7 +89,7 @@ Effects on q2:
 - The import recordings (`import-recordings/`) are native pandoc *reader* runs with an empty share tree
   and no `--lua-filter`, so they do not depend on `resources/pandoc-filters` and need no refresh
   (verified: `cargo xtask capture-import-recordings` in a scratch copy changed 0 files).
-- The Typst goldens, the 53 TeX snapshots (`tex_goldens`) and the 51-fixture Q1 LaTeX smoke tier
+- The Typst goldens, the 53 TeX snapshots (`tex_goldens`) and the 62-fixture Q1 LaTeX smoke tier (count with `grep -c '^\[\[fixture\]\]' crates/quarto/tests/smoke-all/tex/q1/manifest.toml`)
   (`crates/quarto/tests/smoke-all/tex/q1/`) change where the items above reach them.
 - `pandoc-goldens/DIVERGENCES.md` says to delete the accepted divergences "once Q1 bundles pandoc
   3.12 or later" (its line 52 also names `PANDOC_PIN` 3.12.1; it is 3.13), and Q1 now does.
@@ -116,12 +116,12 @@ Effects on q2:
   diff against the old `reference/` is read and classified (theorem Typst output, margin captions,
   `definitions.typ`, and so on). Per AGENTS.md, the commit message reports the snapshot counts and
   kinds and lists the files, and calls out anything surprising.
-- [ ] **TeX baselines.** The 53 `tex_goldens` snapshots and the 51 smoke fixtures are re-run; diffs are
+- [ ] **TeX baselines.** The 53 `tex_goldens` snapshots and the 62 smoke fixtures are re-run; diffs are
   attributed to margin captions, `tables.tex`, `toc.tex` or `pdfstandard`, or flagged. The accepted
   divergences that DIVERGENCES.md says to delete are removed, and the stale pandoc version fixed.
 - [ ] **Lints and gates.** `cargo xtask lint` (pins agree), `cargo clippy -p quarto-core -p xtask
   -p quarto-pandoc-recording --all-targets -- -D warnings`, `cargo nextest run -p quarto-core -p xtask
-  -p quarto-pandoc-recording` and `cargo nextest run -p quarto -E 'binary(integration) & test(tex_)'` (the 51 TeX
+  -p quarto-pandoc-recording` and `cargo nextest run -p quarto -E 'binary(integration) & test(tex_)'` (the 62 TeX
   smoke fixtures and `tex_q1_ported` live in `crates/quarto`, not `quarto-core`) are green; the workspace run and `cargo xtask
   verify` (the WASM leg, because `quarto-core` embeds these trees) are recommended before the
   step is called done.
@@ -137,13 +137,13 @@ Effects on q2:
 ## Checklist
 
 - [ ] Create `claude-notes/plans/2026-11-19-quarto-pandoc-resources/09-evidence/` with an empty `.gitkeep` (plans 01b, 01c and 07a0 write into it before plan 09 starts; decision 85).
-- [ ] Copy the prototypes that later plans cite into `claude-notes/plans/2026-11-19-quarto-pandoc-resources/prototypes/` (decision 85): the spike `qpr-git-spike/`, the round 3 and 4 CI scripts (`identity.sh`, `resplit-guard.sh`, the `import-from-q1` prototype, `qpr-git-harness.sh`) and the eleven reachability-twin fixtures of plan 04b, each fixture as `<name>.qmd.txt`. The scratch directories are in the session scratchpads (a reboot may clear them); if one is gone, say so here and rebuild from the plan text. Name the path in the header of every plan that cites one.
+- [ ] Copy the prototypes that later plans cite into `claude-notes/plans/2026-11-19-quarto-pandoc-resources/prototypes/` (decision 85): the spike `qpr-git-spike/`, the round 3 and 4 CI scripts (`identity.sh`, `resplit-guard.sh`, the `import-from-q1` prototype, `qpr-git-harness.sh`) and the eleven reachability-twin fixtures of plan 04b, each fixture as `<name>.qmd.txt`. The scratch directories are under `/private/tmp/claude-502/-Users-gordon-src-q2/<session-id>/scratchpad/` (`qpr-git-spike`, `qpr4c/identity.sh`, `qpr3-plumbing`, `qpr4d`; session ids 65edb682, c74fc342 and 983f901d on 2026-12-01; a reboot may clear them, so copy them first); if one is gone, say so here and rebuild from the plan text. Name the path in the header of every plan that cites one.
 - [ ] **Recordings already differ from the planning-time baseline** (rebase review, 2026-12-01): main\'s author-names change (#1388) re-recorded the four `citations-*` recordings (16 files: `env.json`, `fs/__q2_tmp__/pandoc-input.json`, `manifest.json` and the docx and epub captures). The count stays 24; expect those files in the recapture diff as already changed, not as a Q1 effect.
 - [ ] **Prerequisites** (day-one review, 2026-12-01). The plan starts only when
   `git merge-base --is-ancestor feature/tex-output origin/main` succeeds (today it does not: `feature/tex-output`,
   tip `1369cebe7`, is 16 commits ahead of `origin/main`, and `main` has one commit it lacks, #1450). `0ac753bd8` is
   already an ancestor of `HEAD` (verified 2026-12-01). Then rebase once onto the new `main` with
-  `git rebase --onto origin/main 1369cebe7` (or the then-current TeX tip; a plain `git rebase main` would replay
+  `git rebase --onto origin/main 1369cebe7` (or the then-current TeX tip, which was `10c1389a5` on 2026-12-01; a plain `git rebase main` would replay
   the 16 TeX commits when the TeX epic lands as a squash; the earlier tip `72dbc18bd` is no longer an ancestor, so
   never use it). Re-check `git merge-base --is-ancestor 0ac753bd8 HEAD`,
   and record `git rev-parse origin/main` in this plan as OLD-BASE, which decision 61\'s diff check needs. Inputs on

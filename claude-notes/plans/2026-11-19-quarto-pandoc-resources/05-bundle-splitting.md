@@ -34,7 +34,7 @@ member cannot be dropped by dropping an entry. Two q2 patches depend on exactly 
   both changed that raw HTML, the split with the image member dropped matched the baseline (26 of 26, and 80 of
   80 on the corpus), and a control with both members reproduced the double anchoring, so the fixture
   discriminates. Nothing else needs `file_metadata()` here: the state it writes is reset after every entry
-  (`runemulation.lua:114-116`), and only `resourceRefs` reads it (verified).
+  (`runemulation.lua:102-104`: the loop calls `afterFilterPass()` after each entry; `main.lua` wires it to `resetFileMetadata()`), and only `resourceRefs` reads it (verified).
 - **Book numbering (patch row 12) does not need this plan.** q2 *can* populate
   `currentFileMetadataState()` (plan 08c, row 12), so the patch reverts and `book_numbering` stays as
   Q1 wrote it. It is still one of 18 members of `pre-combined-figures-theorems-etc`, which matters for
@@ -80,7 +80,7 @@ through the member functions in member order; key order across keys is `pairs` o
 **Shared state and traps (verified):**
 
 - `file_metadata()` is the single writer of `fileMetadataState` (`common/filemetadata.lua`) and the
-  state is **reset after every entry, including skipped ones** (`runemulation.lua:114-116`;
+  state is **reset after every entry, including skipped ones** (`runemulation.lua:102-104`;
   `main.lua:793`; the earlier text omitted this). Readers: `resourceRefs`, `include_paths`,
   `book_numbering`, `index_book_file_targets`, `resolve_book_file_targets`,
   `crossref/sections.lua:37,43,54`, `crossref/format.lua:268` and `common/error.lua:31`. A
@@ -250,7 +250,7 @@ trace wrapper reads `display_name` and `plural` from `list` to map runtime names
   list from the registry and the declarative bundles, not from Q1\'s literal tables. Otherwise the identity
   tests of plans 03a and 01c (resolved list equals Q1\'s list) compare Q1\'s tables with
   themselves and cannot fail, and with it no literal Q1 table exists to compare table identities against, so the
-  test is against a checked-in fixture of names, order and shape, and the seam would first run in Q1 only at plan 07a1. The output side stays
+  test would have to be against a fixture of names, order and shape, and the seam would first run in Q1 only at plan 07a1. The list is generated from Q1\'s own `main.lua` on each run, not checked in (above and plan 03a); the fixture alternative is the rejected one. The output side stays
   plan 07a1\'s.
 - A profile may drop a member but not register a replacement for one: row 12 reverts, so no patch needs
   member replacement. Revisit only if one does.

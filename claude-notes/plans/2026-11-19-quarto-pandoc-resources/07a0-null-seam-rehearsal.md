@@ -27,7 +27,7 @@ script and the differential harness to the repo\'s `main`; plan 01c wires the id
 only after this plan).
 
 **Inputs.** Deno at the version Q1\'s `configuration` names (v2.9.8), network for the Deno, npm and tool
-downloads, pandoc 3.13 on `PATH`, `git-filter-repo` 2.47.0 (`pipx install git-filter-repo==2.47.0`; the repo\'s
+downloads, pandoc 3.13 on `PATH`, `git-filter-repo` 2.47.0 (`uv tool install git-filter-repo==2.47.0`, since `pipx` is not installed on the planning machine; the repo\'s
 split asserts that build), about 1 GB of disk, and a full clone of Q1 (the `external-sources/` checkout is
 shallow). The Q1 commit is the one plan 00 recorded (`cda410214` at the time of writing).
 
@@ -86,8 +86,8 @@ on a branch that is never pushed:
    creates are the refs the rows name.
 **Step 2. Byte identity.** At a repo commit equal to Q1\'s trees (the base commit, before any seam), the diff of
    `src/resources` and `tests/unit-lua` against Q1\'s head is empty.
-**Step 6. Smoke subset, differential.** A before and after render in a real Q1 dev build, using the recipe in
-   plan 08a (the evidence recipes of 08a, 08b and 08c, which cite the environment recipe below): docx, typst, pptx,
+**Step 6. Smoke subset, differential.** A before and after render in a real Q1 dev build, using the head recipe in
+   "What the 2026-11-24 review verified" below (plan 08a\'s evidence recipe cites it): docx, typst, pptx,
    callouts, crossrefs, books and TeX, **plus html, revealjs, dashboard, JATS and asciidoc samples** (the seams
    reach members that only run in those formats: `bootstrap_panel_*`, `line_numbers`, `responsive`, `reveal` and
    the `finalize-*` bundles, and the key order across `combineFilters` keys can change in a rebuild; Q1 uses HTML

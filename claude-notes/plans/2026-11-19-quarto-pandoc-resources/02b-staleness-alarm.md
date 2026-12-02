@@ -68,7 +68,7 @@ in q2.
   with a warning above 10 commits or when the frozen base\'s commit date is more than 6 weeks old; one case
   just below each threshold stays silent.
 - [ ] **A warning, not a failure.** With the threshold exceeded the run succeeds and opens or updates exactly
-  one labeled q2 issue (`issues: write`); a second run updates that issue instead of opening another.
+  one labeled q2 issue (`issues: write`; the job creates the label first if it is missing, because `gh issue create --label` fails otherwise); a second run updates that issue instead of opening another.
 - [ ] **The `import-dry-run` check skips cleanly before the repo is public** and does not fail the run.
 
 ## Checklist
@@ -82,7 +82,7 @@ in q2.
   `git clone --filter=blob:none --no-checkout https://github.com/quarto-dev/quarto-cli q1 && git -C q1 rev-list
   --count cda41021442b20964e10e265b9dcdf81f490c18e..origin/main -- src/resources/filters src/resources/pandoc/datadir
   src/resources/formats/typst/pandoc/quarto src/resources/formats/pdf/pandoc src/resources/formats/beamer/pandoc
-  tests/unit-lua` (the full sha, from plan 01a), and the threshold is more than 10 such commits or a frozen base whose
+  tests/unit-lua` (the full sha recorded in plan 00; `cda410214` is the value at planning time), and the threshold is more than 10 such commits or a frozen base whose
   commit date is more than 6 weeks old. A schedule trigger fires only once the workflow is on `main`, so give it
   `on: workflow_dispatch` as well and run it once by hand to produce the evidence. The alarm PR lands on q2\'s
   `main` separately (it needs the user\'s push permission), and its file stays byte-identical to the development

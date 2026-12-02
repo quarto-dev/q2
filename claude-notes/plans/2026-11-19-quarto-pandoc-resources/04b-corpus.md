@@ -29,8 +29,8 @@ The baseline freeze of plan 04a applies: the fixtures this plan adds are capture
   `post-render-docx-fixups`.
 - **TeX.** The tex branch already has an oracle for TeX output: `tex_goldens/*` (15 modules plus
   `mod.rs`; 53 snapshots under `crates/quarto-core/tests/integration/snapshots/tex_*`), which render
-  real `.tex` through the full Q1 chain, and the 51-document Q1 LaTeX smoke tier at
-  `crates/quarto/tests/smoke-all/tex/q1/` (a `manifest.toml` with 51 fixtures; a copy under
+  real `.tex` through the full Q1 chain, and the 62-document Q1 LaTeX smoke tier at
+  `crates/quarto/tests/smoke-all/tex/q1/` (a `manifest.toml` with 62 fixtures; a copy under
   `claude-notes/research/2026-11-22-q1-latex-smoke-corpus/corpus/`), run by
   `crates/quarto/tests/integration/{tex_q1_ported,tex_smoke_layout,tex_engines,tex_failures,
   tex_output_opt_ins,tex_pdf_render,tex_success_warnings}.rs`. Reuse these fixtures for the TeX
@@ -149,7 +149,7 @@ The baseline freeze of plan 04a applies: the fixtures this plan adds are capture
   `crossref-preprocessTheorems` was not found in five attempts (its flag `has_theorem_refs` is computed
   after `normalize` has already turned the `Div` into a `Theorem` node; inferred), so it stays unproved.
 - [ ] **Rust tests that the pre-empted shapes stay pre-empted** (about 15 lines each, in the existing
-  `integration` binary, on the AST handed to `PandocWriteStage` before `pandoc_write.rs:894`): no
+  `integration` binary, on the AST handed to `PandocWriteStage` before the `image_alt_encode` call in `stage/stages/pandoc_write.rs` (line 941)): no
   `quarto-internal` `RawInline` and a `contents` shortcode (written with doubled braces and `<`) yields the Q-16-3 warning; no `Span`,
   `CodeBlock` or `Div` with class `content-hidden` or `content-visible` reaches pandoc (a `.hidden` Div
   does, which is why `strip-notes-from-hidden` matters, so assert only the first two classes); no `Div`

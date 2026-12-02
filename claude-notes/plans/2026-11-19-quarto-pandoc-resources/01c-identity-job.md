@@ -10,7 +10,7 @@ status: draft
 
 **Starts when done:** [01b](01b-repo-machinery.md), [07a0](07a0-null-seam-rehearsal.md)
 **Blocks:** [03a](03a-seam-shared-repo.md), [07a-1](07a1-q1-proof-of-concept.md), [08a](08a-upstream-fixes.md), [09](09-gates-and-first-push.md)
-**Done when:** the identity job runs in the staging repo against the four blobs that plan 07a0 committed, on every PR, every `import/*` PR and the weekly dry run; its Q1 side dumps Q1\'s own `main.lua` list at the pin (94 entries at head) for typst, html, docx and latex; its comparison against the seamed loader is wired and fails with the expected message ("no loader") if this plan lands before plans 05 and 03a, and is green once they have landed (decision 81); the `param()` guard is wired and its mutation tests pass; and the plan records the repo SHA and the run ids (decision 61). Gate 2 needs this plan (plan 09).
+**Done when:** the identity job runs in the staging repo against the four blobs that plan 07a0 committed, on every PR, every `import/*` PR and the weekly dry run; its Q1 side dumps Q1\'s own `main.lua` list at the pin (94 entries at head) for typst, html, docx and latex; its comparison against the seamed loader is wired and fails with the expected message ("no loader") if this plan lands before plans 05 and 03a, and plan 03a\'s checklist records the green run once they have landed (decision 81; this plan is done on the "no loader" failure); the `param()` guard is wired and its mutation tests pass; and the plan records the repo SHA and the run ids (decision 61). Gate 2 needs this plan (plan 09).
 
 ## Overview
 

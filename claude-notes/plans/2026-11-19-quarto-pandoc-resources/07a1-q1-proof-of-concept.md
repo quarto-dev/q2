@@ -56,7 +56,7 @@ is the user\'s to run. The null-seam half of the proof, run early with the harne
   `share/filters/qmd-reader.lua` and `share/pandoc/datadir`. `qmd-reader.lua` is optional for both
   (dropping it falls back to different parsing silently). Per-tree subtrees leave all of these paths
   where they are.
-- Tests: luaunit in `tests/unit-lua/` (four files), run by `tests/smoke/lua-unit/lua-unit.test.ts` from
+- Tests: luaunit in `tests/unit-lua/` (four files; three are in `LUA_TESTS`, the fourth runs as a `--lua-filter`), run by `tests/smoke/lua-unit/lua-unit.test.ts` from
   an explicit `LUA_TESTS` list with `LUA_PATH = tests/unit-lua/?.lua;filters/modules/?.lua;filters/?.lua;;`
   (the tests mock `param` and `_quarto`; three also run under plain `pandoc lua` 3.13), plus
   `tests/docs/smoke-all` `.qmd` tests via `tests/run-tests.sh`. See
