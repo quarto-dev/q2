@@ -198,7 +198,7 @@ needs the request files other than the AST (Typst partials, reference docs, epub
 `resource_refs`, the env beyond decoded params (`SOURCE_DATE_EPOCH`, locale), `doc_dir` and `project_root` (to rewrite argv
 paths), `share_tree_version` and the pandoc version. `QUARTO_TRACE_FILTERS` suffices for the census (the AST after every
 non-skipped entry) but not for leave-one-out, which needs a self-contained replay. (A spike run of leave-one-out over 93 entries
-and 68 recordings took about 15 minutes, using the spike branch\'s assembly seam; a replay costs 0.2 to 0.4 s. )
+and 68 recordings took about 15 minutes, using the spike branch\'s assembly seam; a replay costs 0.2 to 0.4 s.)
 
 **Decided:** leave-one-out and identity use recordings extended with corpus fixtures
 (`scripts/pandoc-capture.sh` and `capture-pandoc-recordings` already capture argv, env, input JSON, the
