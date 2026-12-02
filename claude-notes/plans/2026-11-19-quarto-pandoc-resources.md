@@ -744,6 +744,57 @@ Rulings of 2026-12-02 (tenth review; the user said to use the reviewer\'s recomm
     worker re-runs `prepare-dist`, step 7 and `verify-q1-subtrees` against the head, because Q1\'s TypeScript is moving. Plans
     07a-1 and 07b.
 
+Rulings of 2026-12-02 (eleventh review; the user said to use the reviewer's recommendations):
+
+148. **Plan 05 starts after plan 02a.** Plan 05 rewrites `q2-carry`, and plan 02a's `add` and identity check need the carry as plan 01a
+    recorded it. Plan 05's "Starts when done" gains 02a, 02a's "Blocks" gains 05, and the epic table and the lanes paragraph agree.
+    Plans 02a and 05.
+149. **Each plan that rebases the carry owns the conflicts of its rebase** (extends decision 141, which named plan 05 only).
+    Each of plans 03a, 08a, 08b and 08c resolves a conflict by re-expressing the carried patch against the new code, not by
+    keeping the old hunk, and records each conflict with its resolution. Plan 05 replaces no carry row; it re-expresses rows
+    3, 5, 6 and 9. Affected: plans 03a, 05, 08a, 08b and 08c.
+150. **Gate 5 checks that the carry is gone and that the trees agree.** `git diff main q2-carry` in the clone prints nothing, and q2's
+    `HEAD:resources/pandoc-resources` equals the repo tip's tree. If either fails, the worker stops and asks before permission row 3.
+    Plan 09.
+151. **`pull` and `re-add` have no default `--from`, and a release manifest has a stated source** (refines decisions 122 and 140). For a
+    `v*` tag the xtask reads `manifest.json` with `gh release download` from the repo `--from` names, or from the registry's upstream
+    repo when `--from` is a local clone. The error and downgrade texts that print a `pull` command include `--from <the repo's URL>`.
+    Plans 02a and 03a.
+152. **Plan 10's `comm -13` check prints an exact set and is backed by a per-file patch comparison.** With `--no-renames`, the check prints
+    exactly `dev-docs/pandoc-resources-pins.toml`, plus `resources/vendored.toml` when `main` did not change it. For each file that
+    both `main` and the development branch changed, a comparison of the two patches (`-U0`, hunk headers filtered out) must print
+    nothing, or only lines that a conflict resolution legitimately alters. A second mutation check covers a dropped edit in such a
+    file (verified in a scratch repository). Amends decision 61. Plan 10.
+153. **Plan 10 step 3 re-adds with `--from <the repo's URL> --ref <the v* tag of the dropped subtree merge>`** (`v0.1.0` until a later
+    pull lands), the same call as step 2 (applies decision 140). Plan 10.
+154. **Plan 09's rows have their missing names, commands and stops.** `<owner>`, `<user>`, `<branch>` and `staging` are defined once;
+    the row 0 branch is `feature/pandoc-resources-staleness-alarm`; row 1 also pushes `refs/tags/q1/base`; row 5 creates the
+    lightweight tag `v0.1.0` and checks its commit against `gate2-runs.json`; row 4 reads back the squash-merge and Issues
+    settings; a refused ruleset on the private repo is recorded as a known difference; row 0's evidence compares `headSha` with `main`
+    at the moment of the run and has a stop condition. Plan 09 gains a resume note for rows 0 to 5, and plan 10's resume section
+    handles a stop before step 2. Plans 09 and 10.
+155. **Tag-ruleset patterns carry the `refs/tags/` prefix, and the read-back is by ruleset id** (amends decision 80). The patterns are
+    `refs/tags/v*`, `refs/tags/split/**` and `refs/tags/q1/**`; the listing call `gh api .../rulesets` shows no rules, so the
+    `jq` of plan 09's ruleset check is the read-back. Plans 01b and 09.
+156. **`census.jsonl` has a `member` field and a fixed path** (refines decision 126). Each line is `{entry, member, fixture, format, ran,
+    changed_ast, changed_output}`; `member` is null on an entry's line, and `changed_ast` and `changed_output` are null on a member's
+    line. The file is `06-evidence/census.jsonl`. Plan 06a.
+157. **The differential allow-list has one grammar.** One entry per line: `<fixture-path>`, a tab, `<output-file-or-glob>`, a tab and
+    `<reason>`. Plan 07a-0 writes the parser in `scripts/q1-differential` (refines decision 130). Plan 07a-0.
+158. **Plan 05 starts after plan 01b.** Plan 05's luaunit tests need plan 01b's runner. Plan 05's "Starts when done" gains 01b, 01b's
+    "Blocks" gains 05, and the epic table and the lanes paragraph agree. Plans 01b and 05.
+159. **Plan 07a-0's Done-when includes the revert rehearsal and the empty allow-list** (decision 117 stays a promise until the
+    rehearsal runs). The rehearsal item waits on plan 01b's `make-manifest` and `verify-q1-subtrees`; plan 01b's `RELEASING.md`
+    rollback commands wait on the rehearsal (applies decision 123). Plan 07a-0.
+160. **The lock file is `filters/modules/profile_contract.lock`** (JSON, `{api_version, schema_sha256}`). Plans 01b, 03a and 03b.
+161. **Plans cite Q1 by symbol where a line number drifts.** A cite names the symbol and gives lines "at the pin" and, where they
+    differ, at `07cd4e352`; a line number of the carried tree from before plan 00 is re-derived after plan 00, with the entry's
+    `name =` key as the stable reference. Corrected: `update-pandoc.ts` (`[latexOutdir]` at 294 and `[beamerOutdir]` at 305), the
+    `format-typst.ts`, `format-pdf.ts` and `filters.ts` cites, and plan 07a-0's claim that `cmd.ts` is byte-identical at the head.
+    Plans 01b, 03a, 05, 07a-0, 07a-1, 08b and 08c.
+162. **Smaller wording fixes.** Plan 02b passes the branch name `main` and records the SHA it resolved to. Decision 122 now points at
+    decisions 140 and 151. Plans 02b and the epic.
+
 ## Decisions deliberately not made
 
 The user takes these in separate sessions. The plans record facts and questions, not answers.
