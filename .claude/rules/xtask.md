@@ -24,6 +24,7 @@ paths:
 | `cargo xtask create-worktree` | `cargo create-worktree` | Create git worktree + CLAUDE.local.md context stub (braid needs no redirect) |
 | `cargo xtask check-feature-sets` | — | `cargo check` pampa under every no-default feature set its consumers declare (derived via `cargo metadata`); also run by `verify` and CI |
 | `cargo xtask check-noop-rebuild` | — | Fail if a second `cargo build --bin q2` (or, with `--tests`, of the test targets) compiles anything (an always-stale build script; bd-7xlph6ki); also run by `verify` and CI |
+| `cargo xtask seed-target` | — | Clone a seed checkout's `target/` into another checkout with copy-on-write clones and align source mtimes with the seed, so the next build recompiles only what differs (`--from <seed>` or `Q2_SEED_CHECKOUT`; APFS/reflink only; bd-brei3r4s) |
 | `cargo xtask braid-snapshot` | — | Write backup-only `braid export` to `.braid/snapshot.jsonl` (one-directional; never re-import) |
 | `cargo xtask pandoc-check` | — | Check local pandoc against pampa's 4 version-gated oracle tests; print-only, reports the ceiling to bump on green |
 | `cargo xtask ts-test` | — | Regenerate, build, and test a tree-sitter grammar with a per-checkout compiled-grammar cache (use instead of bare `tree-sitter test`) |

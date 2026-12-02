@@ -28,6 +28,7 @@
 //! - `vendored outdated`: Ask each vendored asset's upstream (per `resources/vendored.toml`) what is newer
 //! - `build-agents-docs`: Stage the rendered docs site for `q2 docs llms` and `q2 docs serve`
 //! - `stage-doc-examples`: Render `examples/manifest.yml` projects into `docs/examples/`
+//! - `seed-target`: Clone a seed checkout's `target/` into another checkout
 //! - `pull-extension-subtree`: Sync vendored extension subtrees under `resources/extension-subtrees/`
 
 mod braid_snapshot;
@@ -54,6 +55,7 @@ mod node_version;
 mod pandoc_check;
 mod pull_extension_subtree;
 mod render_corpus_diff;
+mod seed_target;
 mod stage_doc_examples;
 mod switch_task;
 mod test;
@@ -431,6 +433,33 @@ enum Command {
         release: bool,
     },
 
+    /// Clone a seed checkout's `target/` into another checkout.
+    ///
+    /// Copies `target/` from a checkout that was built from scratch (the seed) using copy-on-write
+    /// file clones, and aligns source mtimes with the seed, so
+    /// the next build recompiles only what differs from the seed or embeds
+    /// files from outside its own package.
+    /// Needs APFS or a reflink-capable Linux filesystem (bd-brei3r4s).
+    SeedTarget {
+        /// The seed checkout to clone from.
+        #[arg(long, env = seed_target::SEED_ENV, value_name = "PATH")]
+        from: Option<std::path::PathBuf>,
+
+        /// The checkout to seed; defaults to the current one. Running this
+        /// from the seed with `--to` seeds a checkout before its first
+        /// build, so nothing has to be replaced.
+        #[arg(long, value_name = "PATH")]
+        to: Option<std::path::PathBuf>,
+
+        /// Delete the destination's existing build trees first.
+        #[arg(long)]
+        replace: bool,
+
+        /// Copy in full where a copy-on-write clone is not possible.
+        #[arg(long)]
+        allow_copy: bool,
+    },
+
     /// Fail if a second `cargo build --bin q2` recompiles anything.
     ///
     /// Guards against build scripts that are always stale (for example,
@@ -715,6 +744,17 @@ fn main() -> Result<()> {
         }
         Command::BuildAgentsDocs { release } => build_agents_docs::run(release),
         Command::StageDocExamples { release } => stage_doc_examples::run(release),
+        Command::SeedTarget {
+            from,
+            to,
+            replace,
+            allow_copy,
+        } => seed_target::run(seed_target::Args {
+            from,
+            to,
+            replace,
+            allow_copy,
+        }),
         Command::CheckNoopRebuild {
             profile,
             tests,
