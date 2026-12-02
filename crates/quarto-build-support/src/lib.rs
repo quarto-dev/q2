@@ -72,10 +72,28 @@ pub fn watch_file(path: &Path) {
 /// copied to another checkout would go on watching the original's files
 /// (bd-brei3r4s). A relative one moves with the package.
 fn package_relative(path: &Path) -> PathBuf {
-    match std::env::var_os("CARGO_MANIFEST_DIR") {
-        Some(manifest_dir) => relative_to(&normalize(Path::new(&manifest_dir)), path),
-        None => path.to_path_buf(),
+    let Some(manifest_dir) = std::env::var_os("CARGO_MANIFEST_DIR") else {
+        return path.to_path_buf();
+    };
+    let manifest_dir = normalize(Path::new(&manifest_dir));
+    // Only a path inside the checkout moves with the package. One outside
+    // it (a linked worktree's git directory, say) is the same absolute
+    // path from every checkout, and stays absolute.
+    match checkout_root(&manifest_dir) {
+        Some(root) if path.starts_with(&root) => relative_to(&manifest_dir, path),
+        _ => path.to_path_buf(),
     }
+}
+
+/// The outermost ancestor of `manifest_dir` holding a `Cargo.lock`: the
+/// root of the workspace checkout, also for a package built from a nested
+/// workspace (the WASM crates have their own lockfile further down).
+fn checkout_root(manifest_dir: &Path) -> Option<PathBuf> {
+    manifest_dir
+        .ancestors()
+        .filter(|dir| dir.join("Cargo.lock").is_file())
+        .last()
+        .map(Path::to_path_buf)
 }
 
 /// `path` expressed relative to the directory `base`, lexically. Both
@@ -343,6 +361,21 @@ mod tests {
         assert_eq!(
             relative_to(&package, Path::new(FALLBACK)),
             Path::new(FALLBACK)
+        );
+    }
+
+    #[test]
+    fn checkout_root_is_the_outermost_lockfile() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = normalize(tmp.path());
+        let nested = root.join("crates").join("wasm-client");
+        std::fs::create_dir_all(nested.join("src")).unwrap();
+        std::fs::write(root.join("Cargo.lock"), "").unwrap();
+        std::fs::write(nested.join("Cargo.lock"), "").unwrap();
+        assert_eq!(checkout_root(&nested), Some(root.clone()));
+        assert_eq!(
+            checkout_root(&root.join("crates").join("other")),
+            Some(root)
         );
     }
 

@@ -44,6 +44,14 @@
 //!    Every cloned fingerprint that names the seed's path is deleted,
 //!    which makes cargo rebuild that unit (and what depends on it) and
 //!    record this checkout's paths.
+//!
+//! 3. **Build-script inputs that are not tracked sources are compared**
+//!    ([`unverified_packages`]). A build script may watch a generated,
+//!    gitignored tree (an SPA `dist/`), or something outside the checkout
+//!    or under `.git` (the commit hash `quarto-trace` embeds). Step 1 does
+//!    not see those. A generated tree identical to the seed's takes the
+//!    seed's mtimes; in every other case the watching package's units are
+//!    dropped, so its build script runs again here.
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -189,6 +197,28 @@ pub fn run(args: Args) -> Result<()> {
         }
     }
     println!("dropped {dropped} cloned unit(s) that were tied to the seed's location");
+    let mut sources: std::collections::BTreeSet<PathBuf> = files.iter().cloned().collect();
+    sources.extend(
+        files
+            .iter()
+            .flat_map(|f| f.ancestors().skip(1).map(Path::to_path_buf)),
+    );
+    let mut dropped = 0;
+    for tree in &trees {
+        let packages = unverified_packages(&seed, &dest, tree, &sources, stamp)?;
+        for unit in package_units(&dest.join(tree), &packages)? {
+            std::fs::remove_dir_all(&unit)
+                .with_context(|| format!("removing {}", unit.display()))?;
+            dropped += 1;
+        }
+        if !packages.is_empty() {
+            println!(
+                "build-script inputs differ from the seed's for: {}",
+                packages.into_iter().collect::<Vec<_>>().join(", ")
+            );
+        }
+    }
+    println!("dropped {dropped} cloned unit(s) whose build script must run again here");
     println!(
         "✓ seeded {} from {} in {:.0}s",
         dest.display(),
@@ -300,6 +330,8 @@ struct Synced {
     /// Files that differ from the seed's and had to be made newer than
     /// the seed's build.
     bumped: usize,
+    /// Files that differ from the seed's and were already newer.
+    newer: usize,
 }
 
 /// Align the mtimes of `files` (relative to both checkouts) in `dest`
@@ -314,6 +346,7 @@ fn sync_mtimes(seed: &Path, dest: &Path, files: &[PathBuf], stamp: SystemTime) -
     let mut synced = Synced {
         matched: 0,
         bumped: 0,
+        newer: 0,
     };
     for rel in files {
         let path = dest.join(rel);
@@ -333,7 +366,10 @@ fn sync_mtimes(seed: &Path, dest: &Path, files: &[PathBuf], stamp: SystemTime) -
                 synced.bumped += 1;
                 now
             }
-            None => continue,
+            None => {
+                synced.newer += 1;
+                continue;
+            }
         };
         if meta.modified()? != target {
             std::fs::File::options()
@@ -367,6 +403,7 @@ fn sync_dir_mtimes(
     let mut synced = Synced {
         matched: 0,
         bumped: 0,
+        newer: 0,
     };
     for (rel, entries) in dir_entries(dest, dest_files) {
         let path = dest.join(&rel);
@@ -386,7 +423,10 @@ fn sync_dir_mtimes(
                 synced.bumped += 1;
                 now
             }
-            None => continue,
+            None => {
+                synced.newer += 1;
+                continue;
+            }
         };
         if current != target {
             filetime::set_file_mtime(&path, filetime::FileTime::from_system_time(target))
@@ -500,6 +540,155 @@ fn path_bound_units(tree: &Path, needles: &[Vec<u8>]) -> Result<Vec<PathBuf>> {
     }
     drop.sort();
     Ok(drop)
+}
+
+/// The packages of the target directory `tree` (already cloned into
+/// `dest`) whose build script watched a path that cannot be shown to be
+/// in the state the seed built from.
+///
+/// Watched paths come from each build script's recorded output, the
+/// `cargo:rerun-if-changed=` lines. A path in `sources` (the checkout's
+/// source files and their directories) was dealt with by [`sync_mtimes`].
+/// Any other path inside the checkout is a generated tree: when `dest`
+/// and `seed` hold the same files there it takes the seed's mtimes,
+/// otherwise the package is returned. A path under `.git` or outside the
+/// checkout always returns the package, and so does a package that is not
+/// at `crates/<name>`, where its relative paths cannot be resolved.
+fn unverified_packages(
+    seed: &Path,
+    dest: &Path,
+    tree: &str,
+    sources: &std::collections::BTreeSet<PathBuf>,
+    stamp: SystemTime,
+) -> Result<std::collections::BTreeSet<String>> {
+    let mut unverified = std::collections::BTreeSet::new();
+    for fingerprints in fingerprint_dirs(&dest.join(tree))? {
+        let build = fingerprints.with_file_name("build");
+        let Ok(entries) = std::fs::read_dir(&build) else {
+            continue;
+        };
+        for entry in entries {
+            let entry = entry?.path();
+            let Ok(output) = std::fs::read_to_string(entry.join("output")) else {
+                continue;
+            };
+            let package = unit_package(&entry);
+            let package_dir = Path::new("crates").join(&package);
+            for line in output.lines() {
+                let Some(watched) = line
+                    .strip_prefix("cargo:rerun-if-changed=")
+                    .or_else(|| line.strip_prefix("cargo::rerun-if-changed="))
+                else {
+                    continue;
+                };
+                // Registry crates watch their own files, by absolute path
+                // into the registry or relative to a package we do not
+                // have under crates/; neither is this checkout's business.
+                if !dest.join(&package_dir).is_dir() {
+                    if Path::new(watched).starts_with(seed) {
+                        unverified.insert(package.clone());
+                    }
+                    continue;
+                }
+                let verified = match checkout_relative(seed, &package_dir, Path::new(watched)) {
+                    Some(rel) if sources.contains(&rel) => true,
+                    Some(rel) => generated_tree_matches(seed, dest, &rel, stamp)?,
+                    None => false,
+                };
+                if !verified {
+                    unverified.insert(package.clone());
+                }
+            }
+        }
+    }
+    Ok(unverified)
+}
+
+/// A watched path as a path relative to the checkout, or `None` when it
+/// is outside the checkout or under `.git`. `watched` is as the build
+/// script of the package at `package_dir` (relative to the checkout)
+/// printed it: relative to the package, or absolute into the seed.
+fn checkout_relative(seed: &Path, package_dir: &Path, watched: &Path) -> Option<PathBuf> {
+    let joined = if watched.is_absolute() {
+        watched.strip_prefix(seed).ok()?.to_path_buf()
+    } else {
+        package_dir.join(watched)
+    };
+    let mut rel = PathBuf::new();
+    for component in joined.components() {
+        match component {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                if !rel.pop() {
+                    return None;
+                }
+            }
+            std::path::Component::Normal(part) => rel.push(part),
+            _ => return None,
+        }
+    }
+    (!rel.components().any(|c| c.as_os_str() == ".git")).then_some(rel)
+}
+
+/// Whether the untracked path `rel` holds the same files in `dest` as in
+/// `seed`; when it does, its files and directories take the seed's
+/// mtimes. A path absent from both matches.
+fn generated_tree_matches(seed: &Path, dest: &Path, rel: &Path, stamp: SystemTime) -> Result<bool> {
+    let dest_files = files_under(dest, rel)?;
+    let seed_files = files_under(seed, rel)?;
+    if dest_files != seed_files {
+        return Ok(false);
+    }
+    let files = sync_mtimes(seed, dest, &dest_files, stamp)?;
+    let dirs = sync_dir_mtimes(seed, dest, &dest_files, &seed_files, stamp)?;
+    // An empty directory has no file to carry it through `sync_dir_mtimes`.
+    if dest_files.is_empty() && dest.join(rel).is_dir() != seed.join(rel).is_dir() {
+        return Ok(false);
+    }
+    Ok(files.bumped + files.newer + dirs.bumped + dirs.newer == 0)
+}
+
+/// The files under `root/rel` (or `rel` itself when it is a file),
+/// relative to `root`, sorted. Empty when the path does not exist.
+fn files_under(root: &Path, rel: &Path) -> Result<Vec<PathBuf>> {
+    let top = root.join(rel);
+    if !top.exists() {
+        return Ok(Vec::new());
+    }
+    let mut files = Vec::new();
+    for entry in walkdir::WalkDir::new(&top) {
+        let entry = entry.with_context(|| format!("walking {}", top.display()))?;
+        if entry.file_type().is_file() {
+            let path = entry.path().strip_prefix(root).unwrap_or(entry.path());
+            files.push(path.to_path_buf());
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+/// Every fingerprint directory under `tree` that belongs to one of
+/// `packages`, except the units that compile a build script.
+fn package_units(
+    tree: &Path,
+    packages: &std::collections::BTreeSet<String>,
+) -> Result<Vec<PathBuf>> {
+    let mut units = Vec::new();
+    for fingerprints in fingerprint_dirs(tree)? {
+        for unit in std::fs::read_dir(&fingerprints)
+            .with_context(|| format!("reading {}", fingerprints.display()))?
+        {
+            let unit = unit?.path();
+            if unit.is_dir()
+                && packages.contains(&unit_package(&unit))
+                && !compiles_build_script(&unit)
+            {
+                units.push(unit);
+            }
+        }
+    }
+    units.sort();
+    Ok(units)
 }
 
 /// Whether any file of the fingerprint directory `unit` contains one of
@@ -755,7 +944,8 @@ mod tests {
             synced,
             Synced {
                 matched: 2,
-                bumped: 0
+                bumped: 0,
+                newer: 0
             }
         );
         assert_eq!(mtime(&dest.join("src/lib.rs")), at(10));
@@ -798,7 +988,8 @@ mod tests {
             synced,
             Synced {
                 matched: 0,
-                bumped: 3
+                bumped: 3,
+                newer: 1
             }
         );
         for rel in ["changed.rs", "added.rs", "seed_edited.rs"] {
@@ -847,13 +1038,70 @@ mod tests {
             synced,
             Synced {
                 matched: 2,
-                bumped: 1
+                bumped: 1,
+                newer: 1
             }
         );
         assert_eq!(mtime(&dest.join("same")), at(12));
         assert_eq!(mtime(&dest.join("same/sub")), at(11));
         assert!(mtime(&dest.join("lost")) > at(20));
         assert_eq!(mtime(&dest.join("added")), at(50));
+    }
+
+    #[test]
+    fn build_script_inputs_are_checked_against_the_seed() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (seed, dest) = (tmp.path().join("seed"), tmp.path().join("dest"));
+        let output = |package: &str, lines: &str| {
+            let dir = dest.join(format!("target/debug/build/{package}-0123456789abcdef"));
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("output"), lines).unwrap();
+            std::fs::create_dir_all(dest.join("crates").join(package)).unwrap();
+        };
+        std::fs::create_dir_all(dest.join("target/debug/.fingerprint")).unwrap();
+        // Watches tracked sources only.
+        output(
+            "sass",
+            "cargo:rerun-if-changed=../../resources/scss\ncargo:rerun-if-changed=build.rs\n",
+        );
+        // A generated tree identical to the seed's.
+        output(
+            "preview",
+            "cargo:rerun-if-changed=../../spa/dist\ncargo:rustc-env=X=1\n",
+        );
+        write(&seed.join("spa/dist/index.html"), at(10));
+        write(&dest.join("spa/dist/index.html"), at(50));
+        for rel in ["spa/dist", "spa"] {
+            filetime::set_file_mtime(seed.join(rel), filetime::FileTime::from_system_time(at(10)))
+                .unwrap();
+        }
+        // A generated tree the seed has and this checkout does not.
+        output("docs", "cargo:rerun-if-changed=../../docs-dist\n");
+        write(&seed.join("docs-dist/llms.txt"), at(10));
+        // A generated tree with different content.
+        output("viewer", "cargo::rerun-if-changed=../../viewer/dist\n");
+        write(&seed.join("viewer/dist/app.js"), at(10));
+        std::fs::create_dir_all(dest.join("viewer/dist")).unwrap();
+        std::fs::write(dest.join("viewer/dist/app.js"), "y").unwrap();
+        // Git state, inside the checkout and outside it.
+        output("trace", "cargo:rerun-if-changed=../../.git/HEAD\n");
+        output(
+            "trace2",
+            "cargo:rerun-if-changed=/elsewhere/.git/worktrees/q2/HEAD\n",
+        );
+        let sources: std::collections::BTreeSet<PathBuf> =
+            ["resources/scss", "crates/sass/build.rs"]
+                .iter()
+                .map(PathBuf::from)
+                .collect();
+
+        let packages = unverified_packages(&seed, &dest, "target", &sources, at(20)).unwrap();
+
+        assert_eq!(
+            packages.into_iter().collect::<Vec<_>>(),
+            ["docs", "trace", "trace2", "viewer"]
+        );
+        assert_eq!(mtime(&dest.join("spa/dist/index.html")), at(10));
     }
 
     #[test]
