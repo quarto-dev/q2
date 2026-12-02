@@ -11,6 +11,8 @@ status: draft
 **Blocks:** [03a](03a-seam-shared-repo.md), [06a](06a-census.md), [09](09-gates-and-first-push.md)
 **Done when:** the registry skeleton (with the schemas below and the `QUARTO_HOST_DUMP` hook), the declarative bundles and the named `normalize` steps are landed in the shared repo; the identity test and the replay oracle (plan 04a) show no change on the plan 00 baseline; the Q1 differential re-run is recorded. Record the repo tip SHA and the replay result here (decision 61).
 
+**Terms in this header.** The *registry skeleton*, the `QUARTO_HOST_DUMP` hook and the schemas are defined under "Schemas the loader and its tests share"; the *named `normalize` steps* and the *declarative bundles* under "Decisions" and "Checklist"; the *identity test* under "Test specification"; *patch row N* is plan 08a\'s numbering of q2\'s patches.
+
 ## Why this is now a prerequisite
 
 The profile (plan 03a) composes the filter list. A list is only as fine as its entries, and several

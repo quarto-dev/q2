@@ -11,6 +11,8 @@ status: draft
 **Blocks:** [03b](03b-seam-q2-side.md), [09](09-gates-and-first-push.md)
 **Done when:** profile discovery, the `register` facade and sealing, `assembly`, modes, services, the `required` set and its loader assertion, and the dump additions are in the shared repo with every repo-side test below green in the repo\'s CI; `CONTRACT.md`, the schema and the lock file exist with the direction-2 guards passing; the repo tip SHA is recorded here (decision 61).
 
+**Terms in this header.** The `register` facade, sealing, `assembly`, modes and services are defined under "The contract"; the `required` set under "Required entries"; the *excluded table* and the ledger are plan 03b\'s ("Excluded entries" here gives the representation); the *dump* is the `QUARTO_HOST_DUMP` file plan 05 introduces; *direction-2 guards* are defined under "The contract"; the *lock file* records the schema and `api_version` the contract checks.
+
 The seam is split across two plans because it spans two repositories. This plan is the shared-repo half; [plan 03b](03b-seam-q2-side.md) pulls it into q2 and writes q2\'s profile, the excluded table, the ledger and the q2-side tests.
 
 ## Overview

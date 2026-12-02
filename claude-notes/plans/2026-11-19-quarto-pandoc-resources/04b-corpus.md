@@ -83,6 +83,7 @@ The baseline freeze of plan 04a applies: the fixtures this plan adds are capture
   `post-render-docx-fixups` (removing the `quarto_pre_figures` member changes nothing). The
   `post-render-docx-fixups` check needs a q2-rendered docx fixture whose image carries `alt=` (see plan 04a, "What
   already exists"); the existing 24 recordings miss it because their images carry only `width`.
+- [ ] **Corpus floor (decision 109).** The manifest test passes on the built corpus and fails when one recording of any format is dropped from the manifest, which changes `corpus_id` consistently, so only the floor catches it; the per-format counts are written into the test.
 - [ ] **Identity after the switch.** With plan 02a\'s switch in place (the subtree, the renamed template
   directories), the identity driver of plan 04a passes over the 24 baseline recordings and every recording
   this plan adds: the template rename is proved by output, not only by hash (plan 02a, "Staged templates").

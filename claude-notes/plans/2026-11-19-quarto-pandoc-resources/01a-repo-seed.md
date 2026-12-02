@@ -11,6 +11,8 @@ status: draft
 **Blocks:** [01b](01b-repo-machinery.md), [02a](02a-q2-consumes-repo.md), [07a-0](07a0-null-seam-rehearsal.md), [09](09-gates-and-first-push.md)
 **Done when:** the seeded history is built from the frozen base and passes `scripts/check-history` in its seeded mode; the tree at the base commit is byte-identical to `git archive <base>` of the six paths; `LICENSE`, `NOTICE`, `README.md`, `PINS.toml` and `.gitattributes` are committed and their checks pass; `scripts/split-trees` passes its tests; the `q2-carry` tip tree equals q2\'s vendored tree after plan 00; the seeded history is in the private staging repo with gitleaks clean, or each finding ruled by the user; and the plan records the repo tip SHA and the exact `filter-repo` command (decision 61).
 
+**Terms in this header.** The *frozen base* is the Q1 commit recorded in plan 00 (`cda410214` at planning time); `q2-carry` is the unpushed working branch that adds q2\'s patches on top of the pure Q1 base; *seeded mode* is `scripts/check-history`\'s mode for the rewritten seed history (checklist item "History hygiene"); *permission rows* are the user\'s push permissions, listed in plan 09 (decision 103).
+
 ## Overview
 
 The repo exists, is public, and is empty. This plan fills it (first in a private personal staging

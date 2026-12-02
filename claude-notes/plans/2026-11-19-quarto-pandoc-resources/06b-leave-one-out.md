@@ -11,6 +11,7 @@ repo only if a removal needs a split that plan 05 did not provide. Throwaway bra
 re-landed.
 **Starts when done:** [06a census](06a-census.md), [04b corpus](04b-corpus.md)
 **Blocks:** nothing
+**Terms in this header.** *Stage 6* is the combined-removal run in "Stages sketched"; *Mechanics* is the section of that name below and *Tier 2* is defined under "Tiers"; the *interference screen* is plan 06a\'s; `excluded-pending` is the fourth ledger state under "Rules for unattended running".
 **Done when:** every registry name has a ledger row from a real corpus (the bootstrap rows are superseded), the
 combined-removal run (stage 6) passes the full gate set under "Mechanics", the review queue\'s diffs are in
 `06-pruning/review/`, and the keep-reasons write-up exists. Evidence to record: the q2 commit SHA, the repo tip
