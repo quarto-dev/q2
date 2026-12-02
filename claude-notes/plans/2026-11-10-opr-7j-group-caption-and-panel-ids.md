@@ -13,7 +13,7 @@ lane: C
 **Reviews, both folded in below:** [first-round plan review](../research/2026-11-10-opr-7j-plan-review.md) (design, edge cases,
 Quarto 1 evidence) and [implementability review](../research/2026-11-10-opr-7j-implementability-review.md) (could an agent
 run the plan cold). The second complements the first and disagrees with it in three places, noted where they matter.
-**Related, not replaced:** [subfloat parity draft](2026-11-09-subfloat-parity-draft.md) (`bd-plcqhfcn`, `bd-gbaykhth`,
+**Related, not replaced:** [subfloat parity plan](2026-12-02-subfloat-parity.md) (`bd-plcqhfcn`, `bd-gbaykhth`,
 `bd-au5gts6e`); [OPR-7d plan review](../research/2026-11-10-opr-7d-plan-review.md), items 15 and 16, the original evidence.
 
 **Where it stands.** Complete (second run, 2026-11-10). The core change landed on `feature/one-presenter` (commits `3d50f2443`, `959fed073`, `c765b539c`). This

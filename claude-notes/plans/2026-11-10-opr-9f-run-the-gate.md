@@ -48,7 +48,7 @@ leave the panel references unresolved and drop the parent caption; the 7j sessio
 routes and the pre-epic commit, and all give the same page, so there is nothing for the flip to worsen and 7j leaves tables alone). Real
 subfloats (numbering such as "Figure 2 (a)") stay out of scope: `bd-plcqhfcn` (the umbrella), `bd-gbaykhth` (the
 Jupyter family) and `bd-au5gts6e` (knitr numbering), with the
-[subfloat draft](2026-11-09-subfloat-parity-draft.md). Nothing in this plan fixes them.
+[subfloat parity plan](2026-12-02-subfloat-parity.md). Nothing in this plan fixes them.
 
 **4. Julia interleaving on the flip: accepted as an intended improvement (Gordon, 2026-11-09).** For a Julia cell with
 several expressions the plain route runs the whole cell as one block; the recorded route splits it per expression,
