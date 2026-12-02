@@ -129,7 +129,7 @@ rerun here uses the final repo commit for step 3.
 
 **Step 3. Seams only.** At the final repo commit, the diff is the seams and the allow-listed changes, and
 nothing else, and every difference in Q1\'s output is on the allow-list. The step also writes `Q1-DIFF.md` (a
-`git diff --stat` per tree against `cda410214`, plus the hunks grouped into four labeled classes: seam, registry refactor, allow-listed output change, repo-added file), which attaches to the 07b PR, so a
+`git diff --stat` per tree against `cda410214`, plus the hunks grouped into four labeled classes: seam, registry refactor, allow-listed output change, repo-added file, and one list of every Q1-side edit outside the six subtrees: the `format-typst.ts` line, the `LUA_TESTS` and `tests/timing-for-ci.txt` entries, and the `SUBTREES` rows), which attaches to the 07b PR, so a
 Q1 reviewer has one consumable list of what changed.
 
 **Step 4. luaunit** through `tests/smoke/lua-unit`. There are four files; three run from `LUA_TESTS` and the fourth runs as a `--lua-filter` with
@@ -182,7 +182,8 @@ fail with exit 97. The null-seam rehearsal (07a-0) adds no files, so only this s
 ## Checklist
 
 - [ ] 07a-1 step 3 also writes `Q1-DIFF.md` (a `git diff --stat` per tree against `cda410214`, plus the hunks grouped into four labeled
-  classes: seam, registry refactor, allow-listed output change, repo-added file) and attaches it to the 07b PR, so a Q1 reviewer has one consumable list of what changed.
+  classes: seam, registry refactor, allow-listed output change, repo-added file, and one list of every Q1-side edit outside
+  the six subtrees: the `format-typst.ts` line, the `LUA_TESTS` and `tests/timing-for-ci.txt` entries, and the `SUBTREES` rows) and attaches it to the 07b PR, so a Q1 reviewer has one consumable list of what changed.
 - [ ] 07a-1, after plans 08b and 08c: steps 1 to 8 above, including the `format-typst.ts` line and its negative
   control (exit 97 without it), the smoke subset with html, revealjs, dashboard, JATS and asciidoc, and every
   difference on the allow-list.

@@ -77,7 +77,7 @@ standalone consumers are unaffected, and the four recorded-request tests need no
 Why not `pcall(require, ...)` (verified 2026-11-20): `init.lua:257` **appends** `filters/?.lua` to
 `package.path`, after `./?.lua` and `./?/init.lua`, so a stray `./modules/quarto-profile.lua` in
 pandoc\'s working directory wins (a scratch run with pandoc 3.13 printed "true cwd"). q2\'s native
-runs use the q2 process working directory (`pandoc_write.rs:1383,1454`) and Q1\'s is the document
+runs use the q2 process working directory (`execute_with` passes `None` to `execute_in` at `pandoc_write.rs:1454`, and `current_dir` is set only for `Some`, at `:1525-1526`) and Q1\'s is the document
 directory, so a stray file would make Q1 load a "profile" and break "Q1 unchanged". The missing-module
 error text can be matched but hides the shadowing, and the `init.lua:286-307` require wrapper restores
 `package.path` only on success, so a failed `pcall(require, ...)`, which is Q1\'s normal path, leaves it

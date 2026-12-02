@@ -34,7 +34,7 @@ UTC) that watches the repo\'s `main`:
    not the comparison: it records the release-tag commit q2 pulled, and `main` is usually ahead of the last
    release, so that comparison would almost never stop.
 2. Otherwise run the xtask\'s pull-check on a throwaway branch and, on Linux only, the narrow tests:
-   `pandoc_filters`, `pandoc_shim`, `pandoc_goldens`, plan 04a\'s replay oracle and the TeX goldens.
+   `pandoc_filters`, `pandoc_shim`, `pandoc_goldens`, plan 04a\'s replay oracle and the TeX goldens, selected by the `cargo nextest` expression in plan 02a\'s pull-day runbook.
 3. A failure fails the workflow run; nothing is pushed or merged.
 
 It uses `rust-cache` like the existing workflows. A cold narrow build is probably 10 to 25 minutes
