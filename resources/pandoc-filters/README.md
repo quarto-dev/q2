@@ -48,7 +48,8 @@ This directory contains Lua filters from Quarto 1 that are used with Pandoc to p
   pinned" entries below.
 
 - `latex-template/` - the 23-file latex template tree, vendored
-  **unmodified** from `src/resources/formats/pdf/pandoc/` at the same pin:
+  from `src/resources/formats/pdf/pandoc/` at the same pin, with one q2-only
+  patch to `template.tex` (see "Ours vs. pinned"):
   `template.tex`, 15 Quarto-division `.tex` partials (`babel-lang`,
   `before-bib`, `biblio`, `biblio-config`, `citations`, `doc-class`,
   `graphics`, `after-body`, `before-body`, `pandoc`, `tables`, `tightlist`,
@@ -64,8 +65,8 @@ This directory contains Lua filters from Quarto 1 that are used with Pandoc to p
   line per file, kept outside the embedded directory) is checked by the
   `latex_template_manifest` test. The seven `.latex` partials also track
   Pandoc's own template at `PANDOC_PIN`, so refresh them on a pandoc bump
-  (`dev-docs/pandoc-wasm-bump.md`), then rewrite the manifest. No q2-only
-  changes yet.
+  (`dev-docs/pandoc-wasm-bump.md`), then rewrite the manifest. One q2-only
+  patch: `template.tex` (see "Ours vs. pinned").
 
 - `beamer-template/` - the 22-file beamer template tree, vendored
   **unmodified** from `src/resources/formats/beamer/pandoc/` at the same pin:
@@ -308,6 +309,15 @@ The following files and modifications are *not* from `v1.11.6` and should be pre
   pandoc-template comment and `$editorial-marks.typ()$`. The include hangs
   off `definitions.typ` rather than `template.typ` so a user's custom
   `template:` (which replaces only `template.typ`) still gets the functions.
+- `resources/pandoc-filters/latex-template/template.tex` — patched (backport of
+  upstream PR quarto-dev/quarto-cli#15154, fix for #15143; not in any tag through
+  the v1.11.6 pin). After `$document-metadata.latex()$`, and only when
+  `pdfstandard` is set, a seven-line `\ExplSyntaxOn` block defines KOMA-Script's
+  `\komascript_documentmetadata_test:` as a no-op unless it already exists.
+  KOMA-Script 3.49.3 (2026-10-19) otherwise aborts every `\DocumentMetadata`
+  with "\DocumentMetadata not supported!". Drop on a re-vendor to a tag that
+  contains #15154 (upstream #15234 proposes a cleaner route for standards that
+  need no tagging). The `latex-template.sha256` manifest carries the patched hash.
 
 Upstreamed and no longer ours: `modules/typst_css.lua`'s generic-font-family
 resolution (bd-hkf3r8i1) shipped in quarto-cli 1.11.6 (742f015bc) and is now

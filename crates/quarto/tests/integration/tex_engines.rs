@@ -130,8 +130,8 @@ const BIB: &str = "@book{knuth84,
 ";
 
 /// D17: Quarto's templates under tectonic. Run twice: in place, then with `latex-output-dir`,
-/// because the crate maps `output_dir` onto `--outdir` and the PDF must reach the requested
-/// path either way (plan 5.4b).
+/// because the crate maps `output_dir` onto `--outdir` and the PDF must land in that directory
+/// (plan 5.4b).
 #[test]
 fn tectonic_builds_the_fixture_in_place_and_with_an_output_dir() {
     if !tectonic() {
@@ -156,7 +156,13 @@ fn tectonic_builds_the_fixture_in_place_and_with_an_output_dir() {
     );
     let (ok, out) = render(&dir2, &[], "doc.qmd");
     assert!(ok, "{out}");
-    assert!(is_pdf(&dir2.join("doc.pdf")), "the requested path: {out}");
+    // With no `--output`, the PDF stays in `latex-output-dir` (Quarto 1's behavior;
+    // `deliver` in tex_compile/output.rs), so it is `out/doc.pdf`, not beside the source.
+    assert!(
+        is_pdf(&dir2.join("out/doc.pdf")),
+        "the requested path: {out}"
+    );
+    assert!(!dir2.join("doc.pdf").exists(), "{out}");
 }
 
 /// A failed tectonic compile is code 6 and names no log: tectonic writes none. The tool's own
@@ -179,7 +185,13 @@ fn a_failed_tectonic_compile_is_code_6_without_a_log_path() {
         out.contains("Undefined control sequence"),
         "stderr excerpt: {out}"
     );
-    assert!(!out.contains("bad.log"), "no invented log path: {out}");
+    // Tectonic's own stderr says "Transcript written on bad.log." (it keeps no such file), so the
+    // name can appear as the tool's words. What q2 must not add is its generic "See `<log>`
+    // for more information" line, which points at a log that does not exist.
+    assert!(
+        !out.contains("for more information"),
+        "no invented log path: {out}"
+    );
     assert!(!dir.join("bad.log").exists());
 }
 
