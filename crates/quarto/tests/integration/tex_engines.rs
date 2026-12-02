@@ -267,6 +267,15 @@ struct EngineOnly {
 }
 
 fn engine_only() -> Option<EngineOnly> {
+    if cfg!(windows) {
+        // A Windows TeX tree finds its `texmf.cnf` and formats from the executable's own
+        // location, so copies of the engines in a directory without `tlmgr` cannot run.
+        quarto_test::skip_allowed(
+            "engine-without-tlmgr",
+            "a Windows TeX tree cannot be reached through copies that omit tlmgr",
+        );
+        return None;
+    }
     let source = engine_source()?;
     let Some(pandoc) = pandoc() else {
         quarto_test::skip_tex("pandoc", "pandoc is not on PATH");

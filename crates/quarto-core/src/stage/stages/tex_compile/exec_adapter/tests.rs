@@ -126,8 +126,14 @@ fn a_cancelled_compile_ends_as_cancelled_through_interrupted() {
 fn the_budget_covers_the_whole_compile() {
     let d = dir();
     // Each child finishes inside the budget; together they do not.
-    let exec = QuartoExec::new(Cancellation::new(), Some(Duration::from_millis(700)));
-    let spec = sleep_spec(d.path(), "pdflatex", "0.3", false);
+    // `ping` sleeps whole seconds on Windows, so the children and the budget scale up there.
+    let (secs, budget_ms) = if cfg!(windows) {
+        ("1", 2500)
+    } else {
+        ("0.3", 700)
+    };
+    let exec = QuartoExec::new(Cancellation::new(), Some(Duration::from_millis(budget_ms)));
+    let spec = sleep_spec(d.path(), "pdflatex", secs, false);
     let mut outcome = Ok(());
     for _ in 0..5 {
         if let Err(e) = exec.run(&spec) {
@@ -135,7 +141,7 @@ fn the_budget_covers_the_whole_compile() {
             break;
         }
     }
-    let err = outcome.expect_err("five 0.3 s children cannot fit in 0.7 s");
+    let err = outcome.expect_err("five children cannot fit in the budget");
     assert_eq!(err.kind(), io::ErrorKind::TimedOut);
     assert_eq!(exec.stop_reason(), Some(StopReason::TimedOut));
     // Once stopped, nothing more starts.
@@ -192,7 +198,13 @@ fn a_cancel_during_an_install_lets_it_finish_and_keeps_the_lock() {
     let cancel = Cancellation::new();
     let (guard, exec) = begin_compile(&lock, &cancel, None, &|_| {}).unwrap();
     // `tlmgr.bat` would defeat a name test; the flag alone shields.
-    let spec = sleep_spec(d.path(), "tlmgr.bat", "0.6", true);
+    // `ping` sleeps whole seconds on Windows: a one-second install there.
+    let (secs, floor) = if cfg!(windows) {
+        ("1", Duration::from_millis(900))
+    } else {
+        ("0.6", Duration::from_millis(550))
+    };
+    let spec = sleep_spec(d.path(), "tlmgr.bat", secs, true);
     let started = Instant::now();
     let other_got_lock_at = std::thread::scope(|s| {
         let waiter = s.spawn(|| {
@@ -210,14 +222,14 @@ fn a_cancel_during_an_install_lets_it_finish_and_keeps_the_lock() {
             .run(&spec)
             .expect("a shielded install is not killed by a cancel");
         assert!(out.status.success());
-        assert!(started.elapsed() >= Duration::from_millis(550));
+        assert!(started.elapsed() >= floor);
         assert!(exec.interrupted());
         assert_eq!(exec.stop_reason(), Some(StopReason::Cancelled));
         drop(guard);
         waiter.join().unwrap()
     });
     assert!(
-        other_got_lock_at >= Duration::from_millis(550),
+        other_got_lock_at >= floor,
         "the lock was released before the install returned ({other_got_lock_at:?})"
     );
 }

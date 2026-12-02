@@ -8,3 +8,4 @@ r-knitr CI installs no R, so the knitr tests cannot run
 ghostscript CI installs no Ghostscript, so the tests that need `gs` cannot run
 ark CI installs no ark R kernel, so the ark figure test cannot run
 hide-latexmk a Windows TeX tree finds its files from the executable, so no PATH can hide only latexmk
+engine-without-tlmgr a Windows TeX tree finds its files from the executable, so copies of the engines without tlmgr cannot run
