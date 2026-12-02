@@ -2,7 +2,7 @@
 title: 'Research: where the Lua is unreachable on q2''s pandoc leg (the gap list)'
 date: 2026-11-30
 description: 'For each Tier 2 feature, whether Quarto 1''s Lua filter can act on what q2''s Rust hands to pandoc, with the evidence, the runs that show it, and the resulting list of gaps that are q2''s to fix.'
-status: draft  # Started 2026-11-30 from one typst probe session with q2 0.47.0; most rows are inferred from the earlier research notes and are marked.
+status: draft
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
@@ -14,13 +14,13 @@ status: draft  # Started 2026-11-30 from one typst probe session with q2 0.47.0;
 The Tier 2 principle (epic, decision 30 and the research note) is "keep the Quarto 1 Lua in q2\'s list for now; port
 the feature to Rust later". Keeping an entry preserves a feature only when the Lua can act on what Rust hands to
 pandoc. This note lists where it cannot. Those are gaps that exist today whatever the epic does, and they are q2\'s
-to fix (the user, 2026-11-30: "where it is not reachable, that\'s our responsibility"). The fixes are outside the
+to fix (the user: "where it is not reachable, that\'s our responsibility"). The fixes are outside the
 epic but land before the q2 PR, on the same branch after the epic closes, each with a per-feature ruling (epic,
 decision 49).
 
 Evidence: **verified** means it was run or the code was read; **inferred** means deduced. The first runs used the
-`q2` on PATH, version 0.47.0, built on 2026-11-24, typst output only (`q2 render X.qmd --to typst -M keep-typ:true`).
-Round 4 (2026-11-30) repeated them on a scratch build of `origin/main` (`12161d124`, 0.48.0), typst and docx, with
+`q2` on PATH, version 0.47.0, typst output only (`q2 render X.qmd --to typst -M keep-typ:true`).
+They were repeated on a scratch build of `origin/main` (`12161d124`, 0.48.0), typst and docx, with
 engine-free `.cell` Divs: no row changed, so neither #1417 (`b0af9612d`, `fig-cap` on unlabeled cells) nor the HTML
 ports moved any of them.
 
@@ -38,17 +38,17 @@ ports moved any of them.
 |---|---|---|
 | `tbl-cap` on a labeled cell, `::: {#tbl-x .cell tbl-cap=...}` | 1 | Verified. Typst has no caption text, docx has none, and HTML has `data-tbl-cap` plus the `quarto-uncaptioned` class. |
 | `tbl-cap` on an unlabeled cell | 3 for docx, epub and pptx; gap in typst | Verified: the docx caption is present; the typst output has no caption (not in the earlier notes, which say Q1 typst prints it for the labeled shape). |
-| `forward_cell_subcaps` on a labeled cell | 1 | Verified 2026-11-24: no output change on 22 recordings, and `@tbl-two-1` stays unresolved in q2. Round 4 on `main`: with `tbl-subcap` the unlabeled cell shows the subcaption in typst and docx; the labeled twin shows neither caption nor subcaptions, and the label lands on an empty element. |
-| `fig-cap` on an engine-free `.cell` | unclear | Verified in round 4: no caption text in typst for either shape; docx shows "Figure 1" with no text for the labeled one. An engine-free `.cell` may not be the shape a Jupyter cell produces, so an executed twin (needs an engine) decides it. |
-| `tbl-colwidths` as a document-level option (`tbl-colwidths: [30,70]` in YAML) | 2 | Verified: the typst output is byte-identical with and without the option, on a captioned table, and again on `main` in typst and docx (round 4). Quarto 1\'s behavior was not run (the plans say it forwards the param). |
+| `forward_cell_subcaps` on a labeled cell | 1 | Verified: no output change on 22 recordings, and `@tbl-two-1` stays unresolved in q2. On `main`: with `tbl-subcap` the unlabeled cell shows the subcaption in typst and docx; the labeled twin shows neither caption nor subcaptions, and the label lands on an empty element. |
+| `fig-cap` on an engine-free `.cell` | unclear | Verified: no caption text in typst for either shape; docx shows "Figure 1" with no text for the labeled one. An engine-free `.cell` may not be the shape a Jupyter cell produces, so an executed twin (needs an engine) decides it. |
+| `tbl-colwidths` as a document-level option (`tbl-colwidths: [30,70]` in YAML) | 2 | Verified: the typst output is byte-identical with and without the option, on a captioned table, and again on `main` in typst and docx. Quarto 1\'s behavior was not run (the plans say it forwards the param). |
 | `tbl-colwidths` as a table or cell attribute | 3 | Verified: `(30%, 70%)` appears for an unlabeled cell, a labeled cell with `tbl-cap`, and a plain table with a caption attribute. |
-| `code-fold`, `code-summary`, `html-table-processing`, `fig-pos`, `fig-env`, `fig-align`, and others | 2 | Verified by a parse of every `param(...)` read (75 keys) against the Rust literals (plan 06). Round 4 document-level twins on `main` (typst and docx, bytes with and without the option): **no effect** from `tbl-colwidths`, `fig-pos`, `fig-align: right`, `fig-env`, `code-fold`, `code-summary`, `html-table-processing`, `lightbox`, `fig-responsive`, `layout-valign`, and `fig-cap-location` in typst; **an effect** from `cap-location`, `tbl-cap-location: bottom`, `fig-cap-location` in docx and `number-sections` in typst. Several no-effect options are TeX-only or HTML-only by design (`fig-pos`, `fig-env`, the `code-*` pair, `html-table-processing`, `lightbox`), and TeX cannot be reached through the q2 CLI on `main`. The non-HTML, non-TeX ones that look starved are the document-level `tbl-colwidths` and `fig-align` in typst (inferred; Quarto 1\'s output decides). |
+| `code-fold`, `code-summary`, `html-table-processing`, `fig-pos`, `fig-env`, `fig-align`, and others | 2 | Verified by a parse of every `param(...)` read (75 keys) against the Rust literals (plan 06). Document-level twins on `main` (typst and docx, bytes with and without the option): **no effect** from `tbl-colwidths`, `fig-pos`, `fig-align: right`, `fig-env`, `code-fold`, `code-summary`, `html-table-processing`, `lightbox`, `fig-responsive`, `layout-valign`, and `fig-cap-location` in typst; **an effect** from `cap-location`, `tbl-cap-location: bottom`, `fig-cap-location` in docx and `number-sections` in typst. Several no-effect options are TeX-only or HTML-only by design (`fig-pos`, `fig-env`, the `code-*` pair, `html-table-processing`, `lightbox`), and TeX cannot be reached through the q2 CLI on `main`. The non-HTML, non-TeX ones that look starved are the document-level `tbl-colwidths` and `fig-align` in typst (inferred; Quarto 1\'s output decides). |
 | `layout-ncol` on a labeled cell versus an unlabeled one | 3, by two paths | Verified: the unlabeled shape goes through the Lua grid (`columns: (1fr, 1fr)`, `rect(...)` panels) and the labeled shape through a different Rust grid (`columns: 2, gutter: 2em`). Neither was compared with Quarto 1. |
-| Code annotations and the OL to DL step | 3 | Verified 2026-11-24 (Lua only). |
-| Raw HTML table to `Table` | 3 | Verified 2026-11-24. |
-| `layout-panels`, `columns-preprocess` | 3 | Verified 2026-11-24 for `layout-ncol=2` and `.column-margin` in typst and docx. |
-| Late `fig-alt` consumers | 3 | Verified 2026-11-24. |
-| Citation and license metadata (`normalize`) | 3, small effect | Verified 2026-11-24: only the docx `docProps/custom.xml` differs. |
+| Code annotations and the OL to DL step | 3 | Verified (Lua only). |
+| Raw HTML table to `Table` | 3 | Verified. |
+| `layout-panels`, `columns-preprocess` | 3 | Verified for `layout-ncol=2` and `.column-margin` in typst and docx. |
+| Late `fig-alt` consumers | 3 | Verified. |
+| Citation and license metadata (`normalize`) | 3, small effect | Verified: only the docx `docProps/custom.xml` differs. |
 | Line numbers | probably 3 | Inferred. Rust feeds `code-line-numbers` for typst only. |
 | `strip-notes-from-hidden` | probably 3 | Inferred. |
 | `code_filename` | 3 on latex, html and markdown only | Read from `customnodes/decoratedcodeblock.lua`; typst and docx do not use the filename. |
