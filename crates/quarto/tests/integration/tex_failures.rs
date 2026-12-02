@@ -154,7 +154,6 @@ fn no_tex_at_all_is_code_4_or_5() {
         .env("QUARTO_PANDOC", pandoc)
         .env("HOME", &dir)
         // Windows looks for TinyTeX under `%APPDATA%\TinyTeX`, where CI installs it.
-        .env("USERPROFILE", &dir)
         .env("APPDATA", &dir)
         .env_remove("TINYTEX_DIR")
         .output()

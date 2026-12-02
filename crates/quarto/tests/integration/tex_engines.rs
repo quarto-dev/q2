@@ -64,7 +64,6 @@ fn render_isolated(
         .env("PATH", std::env::join_paths(path_dirs).unwrap())
         .env("QUARTO_PANDOC", pandoc)
         .env("HOME", home)
-        .env("USERPROFILE", home)
         .env("APPDATA", home)
         .env_remove("TINYTEX_DIR")
         .output()

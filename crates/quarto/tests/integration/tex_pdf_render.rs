@@ -37,7 +37,7 @@ fn write(path: &Path, contents: impl AsRef<[u8]>) {
 }
 
 fn canonical(p: &Path) -> PathBuf {
-    // `dunce`: on Windows `canonicalize` gives a `\\?\` path, which breaks `USERPROFILE`.
+    // `dunce`: on Windows `canonicalize` gives a `\\?\` path, which breaks tools that read it from the environment.
     dunce::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
 }
 
@@ -337,7 +337,6 @@ fn the_pandoc_route_without_tex_gives_q2s_own_error_first() {
         .env("QUARTO_PANDOC", pandoc)
         .env("HOME", &dir)
         // Windows looks for TinyTeX under `%APPDATA%\TinyTeX`, where CI installs it.
-        .env("USERPROFILE", &dir)
         .env("APPDATA", &dir)
         // CI points TINYTEX_DIR at its TeX tree, which would let the render find TeX.
         .env_remove("TINYTEX_DIR")
