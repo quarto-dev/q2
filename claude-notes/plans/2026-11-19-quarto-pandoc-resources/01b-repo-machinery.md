@@ -11,6 +11,31 @@ status: draft
 **Blocks:** [01c](01c-identity-job.md), [05](05-bundle-splitting.md), [09](09-gates-and-first-push.md)
 **Done when:** every workflow in the inventory below is in the staging repo and is either green or red with its recorded expected message; a throwaway-tag rehearsal on the staging repo (with the same ruleset and required-check names) publishes six `split/<release>/<tree>` tags, the `manifest.json` asset and `commit-map`; `scripts/verify-q1-subtrees`, `scripts/import-from-q1`, `scripts/regenerate-templates` and the second mode of `scripts/check-history` pass their tests; `RELEASING.md` is written; and the plan records the staging repo SHA, the run ids and the exported logs (the evidence file that plan 09 specifies), per decision 61.
 
+## Decisions implemented
+
+The numbers refer to the epic's decision log. This plan states each rule once.
+
+- 11: Seams land in the shared repo; every change there is Q1-safe or allow-listed.
+- 21: CI.
+- 38: Per-tree splits are published with `git filter-repo --subdirectory-filter`, not `git subtree split`.
+- 39: q2\'s staleness alarm is a gate before the first public push, and it lands early on q2\'s `main`.
+- 51: Gitleaks runs over the full staged history in the private staging rehearsal.
+- 52: A Typst partial the repo adds is a declared Q1 change, enforced in CI.
+- 54: The registry rejects `filter` and `filters` on a default-group spec.
+- 57: A release publishes its split tags only from a green commit on `main`.
+- 58: The user opens each import PR locally.
+- 59: The repo ships a Q1-side subtree check.
+- 61: Gate evidence is bound to commits.
+- 67: The Q1 params blobs are captured in 07a-0, not in plan 00.
+- 68: Windows and second-machine checks.
+- 71: Staging stays until the q2 PR merges, and its evidence is exported.
+- 72: The release manifest is a `manifest.json` asset.
+- 80: `RELEASING.md` carries the ruleset and settings payload.
+- 96: A pull is checked against the release, and a human reads it first.
+- 117: Plan 07a-0 rehearses the Q1 revert.
+- 136: Process gaps in plans 01b, 02a, 02b and 03a.
+- 145: The documents the epic leaves behind stand without the epic.
+
 ## Overview
 
 Plan 01a seeded the history and fixed the things that cannot change after the first push. This plan builds what
@@ -21,52 +46,49 @@ rehearsal of all of it in the private staging repo. The Q1 default-list identity
 
 ## Publishing the per-tree splits (for Quarto 1\'s subtrees)
 
-Quarto 1 takes each tree as a subtree at its existing prefix (plan 07a1), and `git subtree` needs a
-branch whose root is the tree. The repo\'s CI publishes, on every push to `main` and on every release
-tag, one split branch per tree, `split/<tree>`, made with `git filter-repo --subdirectory-filter <tree>` in a fresh
-bare clone (ruled 2026-11-30, decision 38; `git subtree split` also works but took 6.3 min for six trees and gave
-two roots and 2,769 commits on the beamer branch, against about 6 s, one root and 17 commits), and a
-split tag per release, `split/<release>/<tree>` (ruled 2026-11-24; the earlier `<release>/<tree>` cannot
-exist beside a `<release>` tag, because git refs form a path tree, verified), so Q1 can pull all trees from
-one release. The `<tree>` slug is the tree\'s Q1 path, so Q1\'s rows, q2\'s xtask and the registry derive
-names from one table. Real pulls pin to the tags; the `split/<tree>` branches serve a row that wants to
-float. Verified in scratch repos (2026-11-24 for `git subtree split`, 2026-11-30 for `filter-repo`): the split is
-deterministic (re-splitting gave the same commit id, in two fresh clones), it is append-only when `main` grows
-(the split of `base~40` is an ancestor of the split of `base`, for two trees), the tip tree equals `main`\'s,
-and `git subtree add` and `pull` at nested prefixes leave sibling files untouched; with `git subtree split`, a
-tree a commit did not touch also got no new split commit, and with `filter-repo` the second root and the noise
-are gone. Split ids depend on the `git-filter-repo` version (verified in round 4: splitting the same history with
-2.47.0, 2.45.0 and 2.38.0 gave equal tips for four trees but different ones for `formats/pdf/pandoc` and
-`formats/beamer/pandoc`, 73 against 72 and 17 against 16 commits; the 2,778-commit seed rewrite gave the same tip
-under all three). The beamer difference is not only in ids: the 2.45.0 split of `v0.2.1` has 4 files where 2.47.0 and
-the repo have 24 (spike item 7, verified 2026-12-01). Q1\'s julia-engine squash commit `8e79b8072` becomes an
-empty-tree commit in the split, and 2.45.0 prunes the merge that restores the tree after it (`f58a5d4` in 2.47.0\'s
-output), so the Pandoc 3.13 commit lands on an empty tree; the pdf tree came out equal. Pulled into a Q1 root, that
-split deletes 20 files with no conflict (plan 07a1). So CI pins it (`git-filter-repo==2.47.0`, on PyPI, verified) and
-checks the pin by comparing the build id that `git filter-repo --version` prints (`a40bce548d2c` for the PyPI 2.47.0;
-2.45.0 prints `eb5179299436`; the Homebrew build prints another id and gives equal output). Each release also
-re-splits the previous release in a fresh clone and fails if any published `split/<release>/<tree>` tag differs, or
-if a published release lacks any of its six split tags (the round-4 prototype `resplit-guard.sh` skips a missing tag,
-so a half-published release never tripped it); published tags never move. The publish job splits from the commit
-that triggered it (`$GITHUB_SHA`, as a branch in the fresh clone), not from `--refs main`: on a tag event
-`actions/checkout` leaves a detached HEAD with no local `main`, and `filter-repo --refs main` then fails (verified by
-simulating that checkout), and a tag event must not rewind `split/<tree>`.
+Quarto 1 takes each tree as a subtree at its existing prefix (plan 07a1), and `git subtree` needs a branch whose root is the tree.
+The repo\'s CI publishes, on every push to `main` and on every release tag, one split branch per tree, `split/<tree>`, made with
+`git filter-repo --subdirectory-filter <tree>` in a fresh bare clone (decision 38; `git subtree split` also works but took 6.3 min
+for six trees and gave two roots and 2,769 commits on the beamer branch, against about 6 s, one root and 17 commits), and a split
+tag per release, `split/<release>/<tree>` (a plain `<release>/<tree>` cannot exist beside a `<release>` tag, because git refs form
+a path tree; verified), so Q1 can pull all trees from one release. The `<tree>` slug is the tree\'s Q1 path, so Q1\'s rows, q2\'s
+xtask and the registry derive names from one table. Real pulls pin to the tags; the `split/<tree>` branches serve a row that wants
+to float. Verified in scratch repos: the split is deterministic (re-splitting gave the same commit id, in two fresh clones), it is
+append-only when `main` grows (the split of `base~40` is an ancestor of the split of `base`, for two trees), the tip tree equals
+`main`\'s, and `git subtree add` and `pull` at nested prefixes leave sibling files untouched; with `git subtree split`, a tree a
+commit did not touch also got no new split commit, and with `filter-repo` the second root and the noise are gone. Split ids depend
+on the `git-filter-repo` version (verified: splitting the same history with 2.47.0, 2.45.0 and 2.38.0 gave equal tips for four
+trees but different ones for `formats/pdf/pandoc` and `formats/beamer/pandoc`, 73 against 72 and 17 against 16 commits; the
+2,778-commit seed rewrite gave the same tip under all three). The beamer difference is not only in ids: the 2.45.0 split of
+`v0.2.1` has 4 files where 2.47.0 and the repo have 24 (spike item 7; verified). Q1\'s julia-engine squash commit `8e79b8072`
+becomes an empty-tree commit in the split, and 2.45.0 prunes the merge that restores the tree after it (`f58a5d4` in 2.47.0\'s
+output), so the Pandoc 3.13 commit lands on an empty tree; the pdf tree came out equal. Pulled into a Q1 root, that split deletes
+20 files with no conflict (plan 07a1). So CI pins it (`git-filter-repo==2.47.0`, on PyPI, verified) and checks the pin by
+comparing the build id that `git filter-repo --version` prints (`a40bce548d2c` for the PyPI 2.47.0; 2.45.0 prints `eb5179299436`;
+the Homebrew build prints another id and gives equal output). Each release also re-splits the previous release in a fresh clone
+and fails if any published `split/<release>/<tree>` tag differs, or if a published release lacks any of its six split tags (a
+guard that skips a missing tag, as the prototype `resplit-guard.sh` does, never trips on a half-published release); published tags
+never move. The publish job splits from the commit that triggered it (`$GITHUB_SHA`, as a branch in the fresh clone), not from
+`--refs main`: on a tag event `actions/checkout` leaves a detached HEAD with no local `main`, and `filter-repo --refs main` then
+fails (verified by simulating that checkout), and a tag event must not rewind `split/<tree>`.
 
-On a tag event the publish job first checks `git merge-base --is-ancestor $GITHUB_SHA origin/main` and `needs` the
-CI workflow (called through `workflow_call`) to pass on that commit, because the tags it pushes never move
-(decision 57). The publish job runs in two phases. Phase 1 is `scripts/split-trees` (plan 01a): it splits all six trees into one local bare repository and asserts, per
-tree, that the tip\'s tree equals `<commit>:<tree>` (this catches a wrong tree on a release\'s first publication,
-which no re-split comparison can), that the history has one root, and that the tip has a parent (plan 07a1\'s
-`FETCH_HEAD^` trap). Phase 2 pushes all six refs with one `git push --atomic`, so a failure publishes none of them.
-It pushes to an explicit URL, `https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git`: inside
-the fresh bare clone `origin` is the runner\'s workspace, so the round-4 prototype\'s `push origin` never reached
-GitHub (verified by reading `split.sh`; it was only exercised against a local bare remote). After pushing, the job
-runs `git ls-remote` on that URL and fails unless every pushed ref equals its local tip. Its concurrency group is
-`publish-splits-${{ github.ref }}`: a single group keeps only one pending run, so a branch push queued behind a tag
-push could cancel the tag\'s publication (inferred from GitHub\'s documented concurrency behavior). A re-run of a
-failed job is safe, because an existing tag with the same id is accepted; the release step creates the Release when it is absent and otherwise uploads `manifest.json` and `commit-map` with `gh release upload --clobber` (`gh release create` fails when the Release exists). Check the organization's immutable-releases setting before the first public run, since that setting can forbid adding an asset to a published Release (inferred, not tested; decision 146).
+On a tag event the publish job first checks `git merge-base --is-ancestor $GITHUB_SHA origin/main` and `needs` the CI workflow
+(called through `workflow_call`) to pass on that commit, because the tags it pushes never move (decision 57). The publish job runs
+in two phases. Phase 1 is `scripts/split-trees` (plan 01a): it splits all six trees into one local bare repository and asserts,
+per tree, that the tip\'s tree equals `<commit>:<tree>` (this catches a wrong tree on a release\'s first publication, which no
+re-split comparison can), that the history has one root, and that the tip has a parent (plan 07a1\'s `FETCH_HEAD^` trap). Phase 2
+pushes all six refs with one `git push --atomic`, so a failure publishes none of them. It pushes to an explicit URL,
+`https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git`: inside the fresh bare clone `origin` is the
+runner\'s workspace, so a `push origin` never reaches GitHub (verified by reading the prototype `split.sh`, which was only
+exercised against a local bare remote). After pushing, the job runs `git ls-remote` on that URL and fails unless every pushed ref
+equals its local tip. Its concurrency group is `publish-splits-${{ github.ref }}`: a single group keeps only one pending run, so a
+branch push queued behind a tag push could cancel the tag\'s publication (inferred from GitHub\'s documented concurrency
+behavior). A re-run of a failed job is safe, because an existing tag with the same id is accepted; the release step creates the
+Release when it is absent and otherwise uploads `manifest.json` and `commit-map` with `gh release upload --clobber` (`gh release
+create` fails when the Release exists). Check the organization's immutable-releases setting before the first public run, since
+that setting can forbid adding an asset to a published Release (inferred, not tested; decision 57).
 
-**The release manifest is a release asset (ruling 72).** A release is recorded as a GitHub Release
+**The release manifest is a release asset (decision 72).** A release is recorded as a GitHub Release
 that carries a schema-versioned `manifest.json` asset, uploaded by the publish job; the release notes are a
 rendering of that file, never the other way round, because an edit to the notes or a template change would break a
 parser of human text silently. This plan fixes the shape (it is the first definition):
@@ -105,49 +127,47 @@ from the patches instead of piping `git format-patch` output straight in, applie
 never mirrors, so repo-only files survive. It is frozen from plan 00 until the first push. Re-running
 `filter-repo` after the first push is not an option, because the history is public.
 
-**Who runs it (ruled 2026-11-24): a hybrid.** A scheduled workflow in the repo runs
-`import-from-q1 --dry-run` weekly against Q1\'s `main`; on a conflict it updates one rolling issue (never
-one issue per week) naming the failing patch. A real import PR (`import/<sha>`, against the latest Q1
-release tag reachable from `main`) is opened monthly or on demand, so the review load is about one PR a
-month, not up to 38 a year. The user opens it locally, running `import-from-q1` and pushing the branch with their
-own credentials (decision 58): a PR created with `GITHUB_TOKEN` would trigger no CI, and a conflict needs a person.
-A new import PR closes any older open `import/*` PR. Two facts shape this: a public repo\'s scheduled workflows are disabled after 60
-days without repository activity (inferred from GitHub\'s documentation), so q2\'s nightly check also warns
-when its pinned Q1 commit is more than 10 six-path Q1 commits behind (plan 02b); and when Q1
-never adopts the repo, the person paged on a conflict is the user, not Q1 (about one hand-resolved batch every
-5 to 6 weeks, inferred; 32 percent of last year\'s six-path commits touched files the seams or patches also
-edit). Round 4 measured it on real ranges: by region overlap with the seam, 31 percent of the 16 commits from
-v1.11.6 to the base, 25 percent of the 48 from v1.10.0, 24 percent of the 117 in the last year. The real
-`import-from-q1` over those 16 on the v1.11.6 seam (spike item 7, verified 2026-12-01) stops on 3 conflicts, all in
-`main.lua` (`c1800b927`, `150f9c9cb`, `e92eb441b`), and makes **one silent wrong merge**: the definition-list commit
-(`4b29a1024`) applies cleanly and adds its entry in Q1\'s old `filter = <call>` shape inside the seam\'s
-`quarto_ast_pipeline_specs()`, and `luac -p` and the loader accept it. Git is therefore not the safety net for the
-default list. The default-list identity check (plan 01c), which runs on every `import/*` PR, catches entries a conflict
-resolution loses (keeping the seam side of the three conflicts dropped `pre-citation-title`, `post-render-docx-fixups`
-and `finalize-section-ids`, flagged in typst, html, docx and latex), but it does **not** catch the wrong shape: the
-registry falls back to `spec.filter` when `make` is absent, so the dumped entry equals Q1\'s. Decision 54 closes
-that gap: the registry rejects `filter` on a default-group spec, so the loader aborts, the dump is empty and the
-identity check fails, naming the entry. The import report also prints, per imported commit, the non-six-path files it dropped (TypeScript,
-tests, news: 19 percent of six-path commits touched Q1 TypeScript outside `resources/`), and a CI step on
-`import/*` PRs diffs the set of `param("...")` keys and `import()` lines against the base, so a Q1 change that
-needs a host-side change fails loudly instead of landing silently (plan 01c adds the guard that also compares the keys against the recaptured blobs). `--dry-run` must run the pandoc-pin warning
-and the `param()`/`import()` key diff before it returns: the round-3 prototype returns at "dry run: applies
-cleanly" first, so the weekly job printed neither, while a real import over the same range printed the pin warning
-for the `configuration` bump `84c49163f` (verified in round 4). `--dry-run --keep-worktree <dir>` leaves the patched
-tree in place, so the weekly job runs the identity check on it against the import\'s `--to` commit (the pin has not
-advanced in a dry run). The script\'s exit codes separate the outcomes: 0 clean, 1 a patch does not apply, 2 a
-refusal (dirty tree, wrong branch, evil merge), 3 an infrastructure failure (clone, fetch), 4 the guard of plan 01c finds a `param()` read the recorded blobs lack (returned by the identity job, not by the import script). Each exit prints its next step: 1 `patch for <sha> does not apply; see the rolling issue`; 2 `refused: <reason>; <how to clean>`; 3 `infrastructure failure; rerun`. The workflow files or
-updates the rolling issue for 1 and 2 only (4 makes the issue say "recapture"); 3 fails the run without touching the issue. The report\'s first line is
-stable, `FAILING: <q1 sha> <subject>` from `git am`\'s "Patch failed at" line, and the issue is commented on only
-when that line changes (the round-4 prototype compared the first three lines, which carry commit counts that change
-every week). The rolling issue is created, not only commented on: create the label if missing, open the issue when
-none is open, and close it when a dry run is clean again (a stub-`gh` run of that sequence passed; the real API
-calls are untested). Every job that commits (`git am`, the `PINS.toml` advance) first sets the committer to
-`github-actions[bot]` (`41898282+github-actions[bot]@users.noreply.github.com`): a fresh runner has no identity, so
-`git am` would fail and the dry run would report a false conflict every week.
+**Who runs it: a hybrid.** A scheduled workflow in the repo runs `import-from-q1 --dry-run` weekly against Q1\'s `main`; on a
+conflict it updates one rolling issue (never one issue per week) naming the failing patch. A real import PR (`import/<sha>`,
+against the latest Q1 release tag reachable from `main`) is opened monthly or on demand, so the review load is about one PR a
+month, not up to 38 a year. The user opens it locally, running `import-from-q1` and pushing the branch with their own credentials
+(decision 58): a PR created with `GITHUB_TOKEN` would trigger no CI, and a conflict needs a person. A new import PR closes any
+older open `import/*` PR. Two facts shape this: a public repo\'s scheduled workflows are disabled after 60 days without repository
+activity (inferred from GitHub\'s documentation), so q2\'s nightly check also warns when its pinned Q1 commit is more than 10
+six-path Q1 commits behind (plan 02b); and when Q1 never adopts the repo, the person paged on a conflict is the user, not Q1
+(about one hand-resolved batch every 5 to 6 weeks, inferred; 32 percent of last year\'s six-path commits touched files the seams
+or patches also edit). Measured on real ranges: by region overlap with the seam, 31 percent of the 16 commits from v1.11.6 to the
+base, 25 percent of the 48 from v1.10.0, 24 percent of the 117 in the last year. The real `import-from-q1` over those 16 on the
+v1.11.6 seam (spike item 7; verified) stops on 3 conflicts, all in `main.lua` (`c1800b927`, `150f9c9cb`, `e92eb441b`), and makes
+**one silent wrong merge**: the definition-list commit (`4b29a1024`) applies cleanly and adds its entry in Q1\'s old `filter =
+<call>` shape inside the seam\'s `quarto_ast_pipeline_specs()`, and `luac -p` and the loader accept it. Git is therefore not the
+safety net for the default list. The default-list identity check (plan 01c), which runs on every `import/*` PR, catches entries a
+conflict resolution loses (keeping the seam side of the three conflicts dropped `pre-citation-title`, `post-render-docx-fixups`
+and `finalize-section-ids`, flagged in typst, html, docx and latex), but it does **not** catch the wrong shape: the registry falls
+back to `spec.filter` when `make` is absent, so the dumped entry equals Q1\'s. Decision 54 closes that gap: the registry rejects
+`filter` on a default-group spec, so the loader aborts, the dump is empty and the identity check fails, naming the entry. The
+import report also prints, per imported commit, the non-six-path files it dropped (TypeScript, tests, news: 19 percent of six-path
+commits touched Q1 TypeScript outside `resources/`), and a CI step on `import/*` PRs diffs the set of `param("...")` keys and
+`import()` lines against the base, so a Q1 change that needs a host-side change fails loudly instead of landing silently (plan 01c
+adds the guard that also compares the keys against the recaptured blobs). `--dry-run` must run the pandoc-pin warning and the
+`param()`/`import()` key diff before it returns: a dry run that returns at "dry run: applies cleanly" first prints neither in the
+weekly job, while a real import over the same range prints the pin warning for the `configuration` bump `84c49163f` (verified).
+`--dry-run --keep-worktree <dir>` leaves the patched tree in place, so the weekly job runs the identity check on it against the
+import\'s `--to` commit (the pin has not advanced in a dry run). The script\'s exit codes separate the outcomes: 0 clean, 1 a
+patch does not apply, 2 a refusal (dirty tree, wrong branch, evil merge), 3 an infrastructure failure (clone, fetch), 4 the guard
+of plan 01c finds a `param()` read the recorded blobs lack (returned by the identity job, not by the import script). Each exit
+prints its next step: 1 `patch for <sha> does not apply; see the rolling issue`; 2 `refused: <reason>; <how to clean>`; 3
+`infrastructure failure; rerun`. The workflow files or updates the rolling issue for 1 and 2 only (4 makes the issue say
+"recapture"); 3 fails the run without touching the issue. The report\'s first line is stable, `FAILING: <q1 sha> <subject>` from
+`git am`\'s "Patch failed at" line, and the issue is commented on only when that line changes (comparing the first three lines
+would comment every week, because they carry commit counts). The rolling issue is created, not only commented on: create the label
+if missing, open the issue when none is open, and close it when a dry run is clean again (a stub-`gh` run of that sequence passed;
+the real API calls are untested). Every job that commits (`git am`, the `PINS.toml` advance) first sets the committer to
+`github-actions[bot]` (`41898282+github-actions[bot]@users.noreply.github.com`): a fresh runner has no identity, so `git am` would
+fail and the dry run would report a false conflict every week.
 
-Interface (prototyped in a scratch repo on 2026-11-24; the prototype applied the 16 Q1 commits between
-v1.11.6 and `cda410214` cleanly and the six trees came out byte-identical to `git archive cda410214`):
+Interface (prototyped in a scratch repo; the prototype applied the 16 Q1 commits between v1.11.6 and `cda410214` cleanly and the
+six trees came out byte-identical to `git archive cda410214`):
 
 ```text
 import-from-q1 [--to <ref>] [--from <sha>] [--q1 <path|url>] [--dry-run] [--continue|--abort]
@@ -156,43 +176,42 @@ import-from-q1 [--to <ref>] [--from <sha>] [--q1 <path|url>] [--dry-run] [--cont
   --q1    default: a blobless cache clone at .cache/q1 (cloned on first use, fetched after)
 ```
 
-It refuses a dirty tree or a branch not named `import/*` (except with `--dry-run`, which writes nothing and may run on `main`, as the weekly job does) and creates `import/<to-short>`; it refuses to
-skip a **merge** commit that carries changes of its own, meaning a non-empty combined diff
-(`git diff-tree -c`; `--no-merges` drops merges, and an evil-merge resolution would be lost). Refusing on
-every merge touching the paths would refuse nearly every import: 1,390 merges up to the base touch them
-(`--full-history`) and only 32 carry changes of their own (verified 2026-11-30; the refusal fires on
-`467bf6b96`, a real evil merge). It reports mixed commits (73 percent of Q1\'s six-path commits in the
-last year also touch other paths, whose hunks are dropped by design; all 16 commits between v1.11.6 and
-the base did) and warns when an imported commit changes `configuration`\'s pandoc pin, because
-`configuration` is a dropped file and the import advances the Q1 commit but not `pandoc.targets`; it
-stops at the first conflict, leaving `git am` in progress (the prototype kept going, which a real
-script must not); and a last commit advances `PINS.toml`, carrying a `Quarto-CLI-Import-To:` trailer, never
-`Quarto-CLI-Commit:` (that trailer would duplicate the real commit\'s id for tooling that maps trailers to
-commits). Imported messages get the same rewrite and trailer as the seeded history (see "History
-hygiene" in plan 01a). Verified 2026-11-30 on the 16 commits: they applied in one `git am`, and their messages, authors
-and dates equal the seeded history\'s rewrites of the same commits; a forced conflict stops at the first
-failing patch, `--abort` restores the branch and `--continue` finishes. `PINS.toml`\'s `describe` needs
-tags in the Q1 clone, so the cache clone keeps its tags (a `--no-tags` clone leaves `describe` unchanged). A bare blobless clone of Q1 (`git clone --bare --filter=blob:none`, 26 MB,
-3 s) supplies commit-level statistics; `filter-repo` itself still needs a full clone.
+It refuses a dirty tree or a branch not named `import/*` (except with `--dry-run`, which writes nothing and may run on `main`, as
+the weekly job does) and creates `import/<to-short>`; it refuses to skip a **merge** commit that carries changes of its own,
+meaning a non-empty combined diff (`git diff-tree -c`; `--no-merges` drops merges, and an evil-merge resolution would be lost).
+Refusing on every merge touching the paths would refuse nearly every import: 1,390 merges up to the base touch them
+(`--full-history`) and only 32 carry changes of their own (verified; the refusal fires on `467bf6b96`, a real evil merge). It
+reports mixed commits (73 percent of Q1\'s six-path commits in the last year also touch other paths, whose hunks are dropped by
+design; all 16 commits between v1.11.6 and the base did) and warns when an imported commit changes `configuration`\'s pandoc pin,
+because `configuration` is a dropped file and the import advances the Q1 commit but not `pandoc.targets`; it stops at the first
+conflict, leaving `git am` in progress (it must not keep going past a conflict); and a last commit advances `PINS.toml`, carrying
+a `Quarto-CLI-Import-To:` trailer, never `Quarto-CLI-Commit:` (that trailer would duplicate the real commit\'s id for tooling that
+maps trailers to commits). Imported messages get the same rewrite and trailer as the seeded history (see "History hygiene" in plan
+01a). Verified on the 16 commits: they applied in one `git am`, and their messages, authors and dates equal the seeded history\'s
+rewrites of the same commits; a forced conflict stops at the first failing patch, `--abort` restores the branch and `--continue`
+finishes. `PINS.toml`\'s `describe` needs tags in the Q1 clone, so the cache clone keeps its tags (a `--no-tags` clone leaves
+`describe` unchanged). A bare blobless clone of Q1 (`git clone --bare --filter=blob:none`, 26 MB, 3 s) supplies commit-level
+statistics; `filter-repo` itself still needs a full clone.
 
-## Rehearsal in a private staging repo (ruled 2026-11-24; extended by ruling 71)
+## Rehearsal in a private staging repo
 
-GitHub Actions cannot run on a repo that was never pushed, so the earlier "the repo\'s CI is green before the
-first push" could not be met. Instead, `quarto-pandoc-resources` is first created **private, with the same
-name, under the user\'s personal GitHub account** (plan 01a pushes the seeded history), and plan 01b adds all the workflows. It rehearses: the history-hygiene check, the split-publishing job (writes
-`split/*` branches and tags, needs `contents: write`, and one `filter-repo --subdirectory-filter` run per tree
-over the full history, about 6 s for six trees locally), the pandoc-pin job, and the scheduled workflows. A private repo rehearses CI, not how references
-show up publicly. The push needs the user\'s permission, as every push does.
+GitHub Actions cannot run on a repo that was never pushed, so "the repo\'s CI is green before the first push" cannot be met.
+Instead, `quarto-pandoc-resources` is first created **private, with the same name, under the user\'s personal GitHub account**
+(plan 01a pushes the seeded history), and plan 01b adds all the workflows. It rehearses: the history-hygiene check, the
+split-publishing job (writes `split/*` branches and tags, needs `contents: write`, and one `filter-repo --subdirectory-filter` run
+per tree over the full history, about 6 s for six trees locally), the pandoc-pin job, and the scheduled workflows. A private repo
+rehearses CI, not how references show up publicly. The push needs the user\'s permission, as every push does.
 
-**Ruling 71 (2026-12-01), what changes in the rehearsal:**
+**What the rehearsal adds (decision 71):**
 
-- **Keep the staging repo until the q2 PR merges** (ruling 71).  Its run logs and run ids are the evidence for Gates 2 and 4, and a private personal repo is unreadable to anyone else, so deleting it destroys the only record.
+- **Keep the staging repo until the q2 PR merges** (decision 71).  Its run logs and run ids are the evidence for Gates 2 and 4, and a private personal repo is unreadable to anyone else, so deleting it destroys the only record.
 - **Record the evidence as a file** next to the plan: `gh run list --json databaseId,headSha,conclusion,workflowName` and the exported logs (`gh run view --log`), with the staging repo SHA (decision 61). The file lives in `claude-notes/plans/2026-11-19-quarto-pandoc-resources/09-evidence/` (plan 09 reads it at the gates).
 - **Rehearse a throwaway tag** in staging with the same tag ruleset and required-check names applied (a throwaway name such as `v0.0.0-rehearsal`; the staging repo\'s admin can delete it, which the public ruleset\'s `v*` deletion rule would forbid). Applying rulesets to a private repo may need a paid account plan (inferred); if staging cannot carry the ruleset, record that as a known difference below. The rehearsal checks that the publish job\'s `needs` on the CI workflow and its `merge-base --is-ancestor` check work for the first time against real refs on a repo with one `main` and a `workflow_call` CI.
 - **The public push sends the same commit objects** that Gates 2 and 4 ran on: push the rehearsed local branch to the second remote. "Repeat the same filter-repo command" reproduces only the seeded part, not the commits added after it .
 - **`RELEASING.md` states** that the public ruleset has an admin bypass for the releaser: the ruleset forbids deleting `v*` and `split/**` tags, so a failed first publish on the public repo cannot be retried by deleting and re-tagging without the bypass.
 
-**Known differences between staging and the public repo** (fourth review, 2026-12-01; inferred from GitHub behavior, not tested; the rehearsal cannot cover them, so list them and re-check each when the public repo is created):
+**Known differences between staging and the public repo** (inferred from GitHub behavior, not tested; the rehearsal cannot cover
+them, so list them and re-check each when the public repo is created):
 
 - the `quarto-dev` organization\'s default `GITHUB_TOKEN` permission and allowed-actions policy can cap the `contents: write` and `issues: write` the workflows declare, and the personal account mirrors neither;
 - secret scanning and push protection apply on a public push and may reject seeded history, while staging may not have them on (gitleaks covers only part of this, and only in staging, decision 51);
@@ -224,42 +243,43 @@ Checks the finished machinery must pass; write them as scripts or CI steps befor
   trailers on one patch, two patches swapped, a trailer id outside the Q1 range, an `Import-To` that differs from
   `PINS.toml`, a pin advance that also edits `README.md`, a bare `#N` in an import message, a squash-shaped commit,
   and a forged trailer on a repo-native commit.
-- [ ] **Pandoc-pin check.** The target set is the `pandoc.targets` list in `PINS.toml` (plan 01a).
-  For each listed pandoc version, CI runs over an explicit partial list (including
-  `document-metadata.latex`) and the reference copies: each partial that Q1 copies unchanged from
-  pandoc must equal `pandoc --print-default-data-file templates/<name>.latex`, `latex.template`
-  must equal `pandoc -D latex`, and the beamer set likewise. The check names the consumer whose
-  version drifts. A partial that is legitimately version-specific needs an explicit `skew` entry.
-  Verified 2026-11-20 with pandoc 3.13 at both Q1 v1.11.6 and v1.12.3: `after-header-includes`,
-  `fonts`, `hypersetup`, `font-settings`, `passoptions` and `document-metadata` are identical (beamer
-  likewise, minus `document-metadata`), only the tweaked `common.latex` differs, `latex.template`
-  equals `pandoc -D latex` and `beamer.template` equals `pandoc -D beamer`. Q1 pins 3.10 through
-  v1.12.1 and 3.13 from v1.12.2 (verified, `configuration`, line 16), so at Q1\'s head the targets
-  agree and `pandoc.targets` has one entry for now; keep the list so the check survives the next skew.
+- [ ] **Pandoc-pin check.** The target set is the `pandoc.targets` list in `PINS.toml` (plan 01a). For each listed pandoc version,
+  CI runs over an explicit partial list (including `document-metadata.latex`) and the reference copies: each partial that Q1
+  copies unchanged from pandoc must equal `pandoc --print-default-data-file templates/<name>.latex`, `latex.template` must equal
+  `pandoc -D latex`, and the beamer set likewise. The check names the consumer whose version drifts. A partial that is
+  legitimately version-specific needs an explicit `skew` entry. Verified with pandoc 3.13 at both Q1 v1.11.6 and v1.12.3:
+  `after-header-includes`, `fonts`, `hypersetup`, `font-settings`, `passoptions` and `document-metadata` are identical (beamer
+  likewise, minus `document-metadata`), only the tweaked `common.latex` differs, `latex.template` equals `pandoc -D latex` and
+  `beamer.template` equals `pandoc -D beamer`. Q1 pins 3.10 through v1.12.1 and 3.13 from v1.12.2 (verified, `configuration`, line
+  16), so at Q1\'s head the targets agree and `pandoc.targets` has one entry for now; keep the list so the check survives the next
+  skew.
 - [ ] **`CONTRACT.md`, `filters/modules/profile_contract.lua` and the lock file `filters/modules/profile_contract.lock`** (plan 03a; plan 01a created the `CONTRACT.md` stub; this plan adds the Q1 pull runbook to it, and the release procedure lives only in `RELEASING.md`, which the stub links; decision 145): the host
   contract in prose and as a machine-readable schema; CI fails when one changes without the other.
   The direction-2 guards (plan 03a) also run here.
-- [ ] luaunit: Q1\'s `tests/unit-lua` has **four** test files (`path`, `mediabag`, `typst-css`,
-  `quarto-version-repr`). Three run with plain `pandoc lua` 3.13 and
-  `LUA_PATH = tests/unit-lua/?.lua;filters/modules/?.lua;filters/?.lua;;` (verified: 2, 3 and 54
-  tests, all passing, 0.3 s). The fourth is a filter, not a script: `pandoc lua` has no `--data-dir` option. Run it
-  as `QUARTO_FILTER_PARAMS=<blob> QUARTO_SHARE_PATH=$PWD pandoc --data-dir pandoc/datadir -f markdown -t plain
-  --lua-filter tests/unit-lua/quarto-version-repr.test.lua` on a one-line input, once for each of the four cases in
-  Q1\'s `quarto-version-repr.test.ts` (verified in round 4). The fourth test needs a params blob, which plan 07a0 commits, so it is wired now and stays red (an expected-red record) until then.
+- [ ] luaunit: Q1\'s `tests/unit-lua` has **four** test files (`path`, `mediabag`, `typst-css`, `quarto-version-repr`). Three run
+  with plain `pandoc lua` 3.13 and `LUA_PATH = tests/unit-lua/?.lua;filters/modules/?.lua;filters/?.lua;;` (verified: 2, 3 and 54
+  tests, all passing, 0.3 s). The fourth is a filter, not a script: `pandoc lua` has no `--data-dir` option. Run it as
+  `QUARTO_FILTER_PARAMS=<blob> QUARTO_SHARE_PATH=$PWD pandoc --data-dir pandoc/datadir -f markdown -t plain --lua-filter
+  tests/unit-lua/quarto-version-repr.test.lua` on a one-line input, once for each of the four cases in Q1\'s
+  `quarto-version-repr.test.ts` (verified). The fourth test needs a params blob, which plan 07a0 commits, so it is wired now and
+  stays red (an expected-red record) until then.
 - [ ] **Split publishing.** A test re-splits each tree in a fresh clone and checks that the split is
   deterministic, that its tip tree equals the path\'s, that each tree\'s split has one root, that the previous
   release\'s split is an ancestor of the new one (append-only), and that every published
   `split/<release>/<tree>` tag equals a fresh re-split of that release (the guard against a tool-version change).
-  The publish job also writes `manifest.json` (ruling 72) and a test checks its schema version, that it lists all six trees keyed by Q1 path, that each entry\'s `tree` equals `<commit>:<tree>`, and that `root_tree` equals `<commit>^{tree}` (decision 127).
-- [ ] **Windows (fourth review, 2026-12-01).** One `windows-latest` job in the repo\'s CI runs the no-profile loader luaunit test and `luac -p` on the trees (the loader builds a path from `PANDOC_SCRIPT_FILE`; Q1\'s own `import()` handles `[/\\]`), plus a test that the loader is silent on stderr when no profile is present. The job is wired now and is red until plan 03a lands the loader (plan 03a turns it green). Nothing else runs the loader on Windows: decision 68 runs only q2\'s profile path, as a manual dispatch on the q2 PR.
+  The publish job also writes `manifest.json` (decision 72) and a test checks its schema version, that it lists all six trees keyed by Q1 path, that each entry\'s `tree` equals `<commit>:<tree>`, and that `root_tree` equals `<commit>^{tree}` (decision 96).
+- [ ] **Windows.** One `windows-latest` job in the repo\'s CI runs the no-profile loader luaunit test and `luac -p` on the trees
+  (the loader builds a path from `PANDOC_SCRIPT_FILE`; Q1\'s own `import()` handles `[/\\]`), plus a test that the loader is
+  silent on stderr when no profile is present. The job is wired now and is red until plan 03a lands the loader (plan 03a turns it
+  green). Nothing else runs the loader on Windows: decision 68 runs only q2\'s profile path, as a manual dispatch on the q2 PR.
 
 ## Checklist
 
 - [ ] Add `scripts/import-from-q1` (the section above), tests first, on a toy Q1 repository fixture with one case per behavior:
-  refusal of a dirty tree, of a branch not named `import/*` (`--dry-run` is exempt and may run on `main`) and of an evil merge; a stop at the first
-  conflict, then `--continue` and `--abort`; `--dry-run` printing the pandoc-pin warning and the `param()` diff
-  before it returns (the round-3 prototype returns first, a ready failing case); `--keep-worktree`; the exit codes;
-  and the committer identity. The rolling-issue script gets the same treatment against a stub `gh`.
+  refusal of a dirty tree, of a branch not named `import/*` (`--dry-run` is exempt and may run on `main`) and of an evil merge; a
+  stop at the first conflict, then `--continue` and `--abort`; `--dry-run` printing the pandoc-pin warning and the `param()` diff
+  before it returns (a script that returns first is a ready failing case); `--keep-worktree`; the exit codes; and the committer
+  identity. The rolling-issue script gets the same treatment against a stub `gh`.
 - [ ] Whoever imports a Q1 commit that adds a `param()` read recaptures the blob by running `scripts/capture-q1-params <format> --q1-root <q1 checkout>` (plan 07a0 writes it) and commits the new blob in the import PR; the import report\'s `param()` key diff flags the need and plan 01c\'s guard enforces it.
 - [ ] Write the second mode of `scripts/check-history` and its mutation tests (test specification above; the seeded mode is plan 01a).
 - [ ] Add `scripts/regenerate-templates <pandoc-version>`, owned by this repo. Scope (verified
@@ -273,24 +293,21 @@ Checks the finished machinery must pass; write them as scripts or CI steps befor
   downloads pandoc\'s source archive (`github.com/jgm/pandoc/archive/refs/tags/<version>.zip`,
   `data/templates`), as Q1 does. Plan 02a holds the merged bump procedure. Done when running it at 3.13 on the base
   tree leaves `git diff --exit-code` clean.
-- [ ] Add CI: luaunit (four files, 0.3 s, verified); `luac -p` over every `.lua` file (0.25 s,
-  verified); the bundle-chunk check over the eight filters `prepare-dist` inlines (`prepare-dist.ts:280-289`:
-  `main`, `pagebreak`, `quarto-init`, `crossref`, `customwriter`, `qmd-reader`, `llms`, `leveloneanalysis`),
-  replicating `buildFilter` and calling `load()` (0.3 s for `main`, verified; with the round-3 seam at Q1\'s head
-  the spare locals are main 33, crossref 93, the others 188 to 200, equal to the real `prepare-dist` chunks, verified
-  in round 4) (the one-marker-pair assertion on `main.lua` is a plan 07a-1 check); the identity and contract tests (plan 01c; the
-  classification test runs in q2\'s CI, decision 47); the Typst-partial check against Q1\'s staged list at the pin
-  (decision 52); the direction-2 tests once plan 03a\'s contract lists
-  the Q1 internals an overlay may rely on (they have no input before then); the pandoc-pin check (one pandoc install
-  per target, about 10-20 s, inferred); a grep that Q1\'s default list never names a q2-only entry; the
-  notices and line-ending checks; `scripts/check-history` in both modes (seeded history and import commits); the
-  split publishing job with its tree assertion; the Windows luaunit job; and the weekly
-  `import-from-q1 --dry-run` workflow with its rolling issue. Q1 smoke tests are not run here; plan
-  07a1 does that locally. The proof that a repo change is safe for q2 is the q2 pull itself (plan 02a); a
-  repo-side cross-repo trigger is not used. Jobs whose input comes from a later plan are wired now and expected red
-  or skipped, each with its expected message as this item\'s done-condition: the identity job (plan 01c) until plans 05 and 03a
-  land the loader, the contract and direction-2 jobs until plan 03a, the Windows loader job until plan 03a, and the Typst-partial check (vacuous until plan
-  08c). The workflow inventory:
+- [ ] Add CI: luaunit (four files, 0.3 s, verified); `luac -p` over every `.lua` file (0.25 s, verified); the bundle-chunk check
+  over the eight filters `prepare-dist` inlines (`prepare-dist.ts:280-289`: `main`, `pagebreak`, `quarto-init`, `crossref`,
+  `customwriter`, `qmd-reader`, `llms`, `leveloneanalysis`), replicating `buildFilter` and calling `load()` (0.3 s for `main`,
+  verified; with the seam at Q1\'s head the spare locals are main 33, crossref 93, the others 188 to 200, equal to the real
+  `prepare-dist` chunks, verified) (the one-marker-pair assertion on `main.lua` is a plan 07a-1 check); the identity and contract
+  tests (plan 01c; the classification test runs in q2\'s CI, decision 21); the Typst-partial check against Q1\'s staged list at
+  the pin (decision 52); the direction-2 tests once plan 03a\'s contract lists the Q1 internals an overlay may rely on (they have
+  no input before then); the pandoc-pin check (one pandoc install per target, about 10-20 s, inferred); a grep that Q1\'s default
+  list never names a q2-only entry; the notices and line-ending checks; `scripts/check-history` in both modes (seeded history and
+  import commits); the split publishing job with its tree assertion; the Windows luaunit job; and the weekly `import-from-q1
+  --dry-run` workflow with its rolling issue. Q1 smoke tests are not run here; plan 07a1 does that locally. The proof that a repo
+  change is safe for q2 is the q2 pull itself (plan 02a); a repo-side cross-repo trigger is not used. Jobs whose input comes from
+  a later plan are wired now and expected red or skipped, each with its expected message as this item\'s done-condition: the
+  identity job (plan 01c) until plans 05 and 03a land the loader, the contract and direction-2 jobs until plan 03a, the Windows
+  loader job until plan 03a, and the Typst-partial check (vacuous until plan 08c). The workflow inventory:
   - Permissions: CI `contents: read`; the publish job `contents: write`; the weekly dry run `contents: read` only, writing its report as an artifact, and a second job (`needs:` the first, no checkout, `issues: write`) that files the rolling issue from the artifact, so no job holds an issues-scoped token while it runs patched or fetched Lua. Every action in the repo is pinned to a full commit SHA, jobs that do not push set `persist-credentials: false`, and the allowed-actions list sits in `RELEASING.md` next to the ruleset payload (decision 80). No secrets.
   - Tools: `fetch-depth: 0` with tags for history, publishing and the dry run; pandoc at each `pandoc.targets`
     version (the `.deb` from pandoc\'s releases); Lua 5.4 with `luac`; Python 3.11 or newer (`tomllib`);
@@ -298,7 +315,7 @@ Checks the finished machinery must pass; write them as scripts or CI steps befor
     ubuntu-24.04, inferred); a pinned git version; a blobless Q1 clone for history, identity and the dry run.
     Gitleaks runs in the staging rehearsal only (decision 51).
   - Repository settings: Issues on; squash merging off; a tag ruleset that forbids updating or deleting `v*`, `split/**` and `q1/**` tags (`check-history` scopes to
-    `q1/base`, so a moved base would silently change what it checks) (the enforcement of "published tags never move"), with an admin bypass for the releaser (ruling 71); required checks under stable names through one
+    `q1/base`, so a moved base would silently change what it checks) (the enforcement of "published tags never move"), with an admin bypass for the releaser (decision 71); required checks under stable names through one
     aggregate job, because the pandoc-pin matrix legs rename when `pandoc.targets` changes. The aggregate ignores the jobs on the expected-red list until plan 03a removes them from it, so the throwaway-tag rehearsal can publish (decision 136).
 - [ ] Name the workflow files and the release scripts: `ci.yml`, `publish-splits.yml`, `import-dry-run.yml` (plan 02b reads its runs) and `q1-differential-scheduled.yml` (committed disabled; the script it calls, `scripts/q1-differential`, lands in plan 07a0). Add `scripts/make-manifest` (builds `manifest.json`). The publish job creates the GitHub Release (`gh release create`) and attaches `manifest.json` and `scripts/ci/commit-map` (plan 01a commits it).
 - [ ] Write `RELEASING.md`: tag `vX.Y.Z` on `main`, watch the publish job, then `git ls-remote origin
@@ -306,20 +323,20 @@ Checks the finished machinery must pass; write them as scripts or CI steps befor
   is never deleted or moved, a new PATCH release replaces it and the bad release\'s notes say do not pull it (q2 pulls only `v*` tags and may downgrade to an older one). State that the ruleset has an admin bypass for the releaser, and that the `manifest.json` asset (the machine-readable record of a release; the release notes are only a rendering of it) and `commit-map` are attached to the Release. Bumping the `git-filter-repo` pin is a MAJOR release: before it, re-split every published release with the new build in a scratch clone; if any id
   differs, the bump needs the user\'s ruling, because the re-split guard would then fail on every later publish.
 - [ ] Add `scripts/verify-q1-subtrees` (decision 59), tests first against a scratch Q1 root with the six subtrees
-  (the spike item 7 harness builds one): given a release, it reads the release\'s `manifest.json` asset (ruling 72; `gh release download <tag> -p manifest.json`, or a local path for tests), not the release notes, and, in a Q1 checkout,
+  (the spike item 7 harness builds one): given a release, it reads the release\'s `manifest.json` asset (decision 72; `gh release download <tag> -p manifest.json`, or a local path for tests), not the release notes, and, in a Q1 checkout,
   checks that each prefix\'s `git rev-parse HEAD:<prefix>` equals the manifest\'s tree id, that all six rows record
   splits of that one release, and that each recorded split descends from the previous one. Failing cases: spike
   item 7\'s 2.45.0 beamer pull, a rollback to an older tag, and a pull of one row only. Add the Q1 pull runbook to
-  `CONTRACT.md`: merge commits only, never rebase, all six rows from one tag, a rollback by the procedure plan 07a-0 rehearses (decision 117; write the exact commands here once that rehearsal has run, and finish the other items of this plan first, decision 123), then run the
+  `CONTRACT.md`: merge commits only, never rebase, all six rows from one tag, a rollback by the procedure plan 07a-0 rehearses (decision 117; write the exact commands here once that rehearsal has run, and finish the other items of this plan first, decision 117), then run the
   script.
 - [ ] Push the workflows to the private staging repo that plan 01a created, with the user\'s permission, and run each workflow once; record the result in this plan. Check that `git ls-remote` on the
-  staging repo lists the six `split/*` branches after the publish job runs. Rehearse the throwaway tag (see the rehearsal section: ruleset, required-check names, `needs`, `merge-base --is-ancestor`), delete it with the admin bypass, and keep the staging repo (ruling 71).
-- [ ] Export the run list and logs as the evidence file and record the staging repo SHA; the file lives in `claude-notes/plans/2026-11-19-quarto-pandoc-resources/09-evidence/`, and plan 09 says what each gate reads from it (ruling 71).
+  staging repo lists the six `split/*` branches after the publish job runs. Rehearse the throwaway tag (see the rehearsal section: ruleset, required-check names, `needs`, `merge-base --is-ancestor`), delete it with the admin bypass, and keep the staging repo (decision 71).
+- [ ] Export the run list and logs as the evidence file and record the staging repo SHA; the file lives in `claude-notes/plans/2026-11-19-quarto-pandoc-resources/09-evidence/`, and plan 09 says what each gate reads from it (decision 71).
 - [ ] At Gate 2, the staging repo is pushed again and its green run recorded: the substantive text (push the developed history to the staging repo again and record the green CI run with the repo SHA it ran on, decision 61: the public push must be that SHA, or Gates 2 and 4 re-run) is in plan 09; the first staging push of the workflows is the item above, when later jobs are still red.
 - [ ] Put a quarterly manual `import-from-q1 --dry-run` on the user\'s calendar, independent of repository activity
   (decision 39; the weekly workflow is disabled after 60 days without activity, inferred from GitHub\'s documentation).
-- [ ] **Sunset reminder (decision 11).** Put a calendar entry on the user\'s calendar for the review date in decision 11 (computed from the actual first-push date), and write a disabled `q1-differential-scheduled.yml` that the user enables at the review; it runs `scripts/q1-differential` (committed by plan 07a0, ruling 69), which decision 11 says replaces the gate after the review date. The quarterly `import-from-q1 --dry-run` opens the q2 issue that prompts the decision, and the user decides.
-- [ ] `RELEASING.md` carries the ruleset and settings payload (decision 80): the tag ruleset (target tag; include `refs/tags/v*`, `refs/tags/split/**` and `refs/tags/q1/**`; rules `update` and `deletion`; the repo-admin bypass), `gh api -X PATCH repos/quarto-dev/quarto-pandoc-resources -F allow_squash_merge=false -F has_issues=true`, the aggregate required-check name, and a read-back by ruleset id with the `jq` of plan 09's ruleset check (decision 155). Apply the same payload to the staging repo first (permission 2b of plan 09).
+- [ ] **Sunset reminder (decision 11).** Put a calendar entry on the user\'s calendar for the review date in decision 11 (computed from the actual first-push date), and write a disabled `q1-differential-scheduled.yml` that the user enables at the review; it runs `scripts/q1-differential` (committed by plan 07a0, decision 67), which decision 11 says replaces the gate after the review date. The quarterly `import-from-q1 --dry-run` opens the q2 issue that prompts the decision, and the user decides.
+- [ ] `RELEASING.md` carries the ruleset and settings payload (decision 80): the tag ruleset (target tag; include `refs/tags/v*`, `refs/tags/split/**` and `refs/tags/q1/**`; rules `update` and `deletion`; the repo-admin bypass), `gh api -X PATCH repos/quarto-dev/quarto-pandoc-resources -F allow_squash_merge=false -F has_issues=true`, the aggregate required-check name, and a read-back by ruleset id with the `jq` of plan 09's ruleset check (decision 80). Apply the same payload to the staging repo first (permission 2b of plan 09).
 - [ ] `RELEASING.md` also states the order of one Q1 import cycle: import patches, advance the pin, recapture the four blobs (`for f in typst html docx latex; do scripts/capture-q1-params $f --q1-root <checkout>; done`; the recapture commit is repo-native for `check-history`), open the import PR, merge it, then cut the release (the maintainer cuts it; nothing triggers it). Steady state uses `pull`, not `re-add` (`re-add` is for rebases). The weekly dry run opens an "import due" issue when the lag passes the 10-commit threshold of the staleness alarm, and the guard\'s failure (a `param()` read the blobs lack, exit code 4) makes the rolling issue say "recapture".
 - [ ] The repository settings are applied on the public repo before the first tag (Issues on, squash merging off, the tag ruleset with the admin bypass, the aggregate required check) and checked with `gh api`; the staging repo\'s settings do not carry over. The operation, with its permission, is in plan 09.
 - [ ] Record the staging repo SHA and note the commit in the epic (decision 61).
