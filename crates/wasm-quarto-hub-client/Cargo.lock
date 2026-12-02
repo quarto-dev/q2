@@ -711,7 +711,7 @@ dependencies = [
 
 [[package]]
 name = "comrak-to-pandoc"
-version = "2.0.49"
+version = "2.0.50"
 dependencies = [
  "comrak",
  "hashlink",
@@ -4282,7 +4282,7 @@ checksum = "edecfcd5d755a5e5d98e24cf43113e7cdaec5a070edd0f6b250c03a573da30fa"
 
 [[package]]
 name = "quarto-analysis"
-version = "2.0.49"
+version = "2.0.50"
 dependencies = [
  "quarto-error-reporting",
  "quarto-pandoc-types",
@@ -4304,7 +4304,7 @@ dependencies = [
 
 [[package]]
 name = "quarto-brand"
-version = "2.0.49"
+version = "2.0.50"
 dependencies = [
  "hashlink",
  "pathdiff",
@@ -4316,7 +4316,7 @@ dependencies = [
 
 [[package]]
 name = "quarto-build-support"
-version = "2.0.49"
+version = "2.0.50"
 dependencies = [
  "filetime",
  "serde_json",
@@ -4325,7 +4325,7 @@ dependencies = [
 
 [[package]]
 name = "quarto-citeproc"
-version = "2.0.49"
+version = "2.0.50"
 dependencies = [
  "glob",
  "hashlink",
@@ -4356,7 +4356,7 @@ dependencies = [
 
 [[package]]
 name = "quarto-core"
-version = "2.0.49"
+version = "2.0.50"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4436,7 +4436,7 @@ dependencies = [
 
 [[package]]
 name = "quarto-csl"
-version = "2.0.49"
+version = "2.0.50"
 dependencies = [
  "quarto-error-reporting",
  "quarto-source-map",
@@ -4487,7 +4487,7 @@ dependencies = [
 
 [[package]]
 name = "quarto-highlight"
-version = "2.0.49"
+version = "2.0.50"
 dependencies = [
  "once_cell",
  "quarto-highlight-encoding",
@@ -4522,7 +4522,7 @@ dependencies = [
 
 [[package]]
 name = "quarto-highlight-encoding"
-version = "2.0.49"
+version = "2.0.50"
 dependencies = [
  "serde",
  "serde_json",
@@ -4530,7 +4530,7 @@ dependencies = [
 
 [[package]]
 name = "quarto-lsp-core"
-version = "2.0.49"
+version = "2.0.50"
 dependencies = [
  "pampa",
  "pollster",
@@ -4551,7 +4551,7 @@ dependencies = [
 
 [[package]]
 name = "quarto-math"
-version = "2.0.49"
+version = "2.0.50"
 dependencies = [
  "mitex-lexer",
  "mitex-parser",
@@ -4567,7 +4567,7 @@ dependencies = [
 
 [[package]]
 name = "quarto-navigation"
-version = "2.0.49"
+version = "2.0.50"
 dependencies = [
  "quarto-config",
  "quarto-pandoc-types",
@@ -4579,7 +4579,7 @@ dependencies = [
 
 [[package]]
 name = "quarto-node-discovery"
-version = "2.0.49"
+version = "2.0.50"
 dependencies = [
  "dirs",
  "thiserror 2.0.21",
@@ -4613,7 +4613,7 @@ dependencies = [
 
 [[package]]
 name = "quarto-project-create"
-version = "2.0.49"
+version = "2.0.50"
 dependencies = [
  "quarto-doctemplate",
  "serde",
@@ -4623,7 +4623,7 @@ dependencies = [
 
 [[package]]
 name = "quarto-project-files"
-version = "2.0.49"
+version = "2.0.50"
 dependencies = [
  "tracing",
  "walkdir",
@@ -4638,7 +4638,7 @@ dependencies = [
 
 [[package]]
 name = "quarto-sass"
-version = "2.0.49"
+version = "2.0.50"
 dependencies = [
  "include_dir",
  "once_cell",
@@ -4672,7 +4672,7 @@ dependencies = [
 
 [[package]]
 name = "quarto-system-runtime"
-version = "2.0.49"
+version = "2.0.50"
 dependencies = [
  "async-lock",
  "async-trait",
@@ -4693,7 +4693,7 @@ dependencies = [
 
 [[package]]
 name = "quarto-trace"
-version = "2.0.49"
+version = "2.0.50"
 dependencies = [
  "flate2",
  "quarto-build-support",
@@ -4705,7 +4705,7 @@ dependencies = [
 
 [[package]]
 name = "quarto-transpile"
-version = "2.0.49"
+version = "2.0.50"
 dependencies = [
  "oxc_allocator",
  "oxc_codegen",
@@ -4726,7 +4726,7 @@ dependencies = [
 
 [[package]]
 name = "quarto-util"
-version = "2.0.49"
+version = "2.0.50"
 dependencies = [
  "anstyle-query",
  "dirs",
@@ -4738,7 +4738,7 @@ dependencies = [
 
 [[package]]
 name = "quarto-xml"
-version = "2.0.49"
+version = "2.0.50"
 dependencies = [
  "quarto-error-reporting",
  "quarto-source-map",
@@ -7333,7 +7333,7 @@ dependencies = [
 
 [[package]]
 name = "wasm-printf-fmt"
-version = "2.0.49"
+version = "2.0.50"
 
 [[package]]
 name = "wasm-quarto-hub-client"
