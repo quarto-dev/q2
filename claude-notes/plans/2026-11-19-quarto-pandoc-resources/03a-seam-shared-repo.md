@@ -15,6 +15,32 @@ status: draft
 
 The seam is split across two plans because it spans two repositories. This plan is the shared-repo half; [plan 03b](03b-seam-q2-side.md) pulls it into q2 and writes q2\'s profile, the excluded table, the ledger and the q2-side tests.
 
+## Decisions implemented
+
+The numbers refer to the epic's decision log. This plan states each rule once.
+
+- 9: A host profile, discovered by presence at a fixed path.
+- 14: Unclassified entries do not run.
+- 29: The profile\'s `excluded` table is generated one way from plan 06\'s ledger.
+- 46: The Q1 default-list identity check compares against a list generated from Q1 itself.
+- 52: A Typst partial the repo adds is a declared Q1 change, enforced in CI.
+- 54: The registry rejects `filter` and `filters` on a default-group spec.
+- 55: Plan 05 lands the registry skeleton; plan 03 adds the profile.
+- 56: A profile registers through a facade, into the shim only.
+- 61: Gate evidence is bound to commits.
+- 74: The ledger derives the `excluded` status; "latest corpus" is file order.
+- 75: A whole-bundle removal is one parent row with `members_removed`.
+- 88: The generated `excluded` table is a sibling file.
+- 97: Contract skew is loud.
+- 106: The contract carries the construction order.
+- 107: The marker-pair count is a repo test.
+- 113: `CONTRACT.md` gets a Contributing section.
+- 128: Each plan that changes the shared repo lands on `main`, then rebases the carry.
+- 134: The lock file holds `{api_version, schema_sha256}`.
+- 136: Process gaps in plans 01b, 02a, 02b and 03a.
+- 145: The documents the epic leaves behind stand without the epic.
+- 160: The lock file is `filters/modules/profile_contract.lock`.
+
 ## Overview
 
 Q1\'s `main.lua` has three layers: imports define factory functions (`shortcodes_filter()`,
@@ -33,80 +59,51 @@ profile names what runs, a filter that Q1 adds in a future release does not run 
 classifies it: q2\'s test requires every registry name to appear in the profile\'s list or its
 excluded table, and an unclassified name fails hard (decision 14). The excluded table is the sibling file `modules/quarto-host-excluded.lua`, which plan 03b generates beside the profile (decision 88); `CONTRACT.md` names it as the profile\'s companion file.
 
-## What the spike proved (branch `spike/filter-registry`, commit `58f53899e`)
+## Spike background
 
-Throwaway and local. Two files: `main.lua` (+62, -1) and `q2-assembly.lua` (+109), no tests, no
-comparison output. It published every entry of the eight group tables in
-`_quarto.filter_registry[name]` (failing on a duplicate), and, under an environment variable,
-replaced `quarto_filter_list` with the list resolved from `q2-assembly.lua` (92 names: 36 before the
-crossref group, 6 in it, 50 after; the crossref group stays conditional on `assign_crossref_numbers`).
-The spike omits `post-render-docx-fixups`: the carried tree\'s default list has **93** entries, and the
-spike\'s assertion fails with "length differs: 92 vs 93" until the entry is added (verified 2026-11-24).
-`QUARTO2_SPIKE_ASSERT_IDENTICAL=1` checks the length and the per-entry table identity against Q1\'s
-own list. The commit message says "intended to be behaviour-identical".
-
-What was established on 2026-11-20: **list identity**, shown by rerunning pandoc 3.13 with and without
-the spike variables on one param set (both dumped the same 92 names and the assertion passed; both then
-failed identically at `main.lua:832` because the hand-made params were too sparse). **Output identity
-was shown on 2026-11-24:** with `post-render-docx-fixups` added to the spike\'s list (93 entries), all
-24 recordings replay byte-equal (epub equal under `quarto-output-extract compare`) with
-`QUARTO2_SPIKE_ASSEMBLY=1` and `QUARTO2_SPIKE_ASSERT_IDENTICAL=1` (table identities asserted). A
-separate scratch prototype of the explicit-path loader, with the shim loaded by `dofile` from a stub
-profile, was byte-identical on all 18 docx, pptx and typst recordings natively and under pandoc.wasm
-3.13 (the first `assign_crossref_numbers()` call comes after "profile loaded"; epub and TeX are not in
-that comparison). The 241-of-243 test result in the earlier plan was an observation on 2026-10-05 against
-tag v1.11.3 and was not rerun. The duplicate `"manuscript filtering"` was renamed to
-`"... (unroll)"` (`main.lua:646` in the spike), so its name list is not byte-identical to Q1\'s. The
-survey\'s 92-name list predates `post-render-docx-fixups` (added 2026-10-21, `08a1d37da`) and
-the entries Q1 added since (plan 00). Q1\'s own `main.lua` at the base builds 94 top-level entries for each of
-typst, html, docx and latex (verified 2026-12-01, spike item 7, by dumping the list), against 90 at v1.11.6.
+A throwaway spike (branch `spike/filter-registry`, commit `58f53899e`) proved that a registry plus an assembly list reproduces
+Q1\'s list, and that q2\'s 24 recordings replay byte-equal with it; the record is [the registry spike
+note](research-registry-spike.md). The carried tree\'s default list has **93** entries. Q1\'s own `main.lua` at the base builds 94
+top-level entries for each of typst, html, docx and latex (verified, by dumping the list), against 90 at v1.11.6.
 
 ## Design
 
 Items marked inferred are not yet tested; the spike (epic) tests them first.
 
-**Discovery by presence at a fixed path, no parameter.** `main.lua` looks for
-`modules/quarto-host-profile.lua` in the directory of `PANDOC_SCRIPT_FILE`: it lists `modules/` and, when
-the name appears, runs `io.open`, `loadfile` and `pcall` on the file (the amended decision 9, below). An
-absent file means no profile and Q1 runs its current concatenation
-unchanged (no new file, no behavior change, and the seam is upstreamable as behavior-neutral). A file
-that exists but cannot be read, loaded or run is an error, raised with `assert(false, ...)`. The loader
-logs which profile it used. No parameter is added, so `QUARTO_FILTER_PARAMS` is unchanged, the
-standalone consumers are unaffected, and the four recorded-request tests need no scrub.
+**Discovery by presence at a fixed path, no parameter.** `main.lua` looks for `modules/quarto-host-profile.lua` in the directory
+of `PANDOC_SCRIPT_FILE`: it lists `modules/` and, when the name appears, runs `io.open`, `loadfile` and `pcall` on the file
+(decision 9, below). An absent file means no profile and Q1 runs its current concatenation unchanged (no new file, no behavior
+change, and the seam is upstreamable as behavior-neutral). A file that exists but cannot be read, loaded or run is an error,
+raised with `assert(false, ...)`. The loader logs which profile it used. No parameter is added, so `QUARTO_FILTER_PARAMS` is
+unchanged, the standalone consumers are unaffected, and the four recorded-request tests need no scrub.
 
-Why not `pcall(require, ...)` (verified 2026-11-20): `init.lua:257` **appends** `filters/?.lua` to
-`package.path`, after `./?.lua` and `./?/init.lua`, so a stray `./modules/quarto-profile.lua` in
-pandoc\'s working directory wins (a scratch run with pandoc 3.13 printed "true cwd"). q2\'s native
-runs use the q2 process working directory (`execute_with` passes `None` to `execute_in` at `pandoc_write.rs:1454`, and `current_dir` is set only for `Some`, at `:1525-1526`) and Q1\'s is the document
-directory, so a stray file would make Q1 load a "profile" and break "Q1 unchanged". The missing-module
-error text can be matched but hides the shadowing, and the `init.lua:286-307` require wrapper restores
-`package.path` only on success, so a failed `pcall(require, ...)`, which is Q1\'s normal path, leaves it
-extended (verified, native and pandoc.wasm: 438 to 568 and 260 to 301 characters). The explicit-path loader needs
-no `package.path`, matches no error text, and works in dev and packaged mode because `modules/` is copied
-verbatim. The loader primitives were probed under the pinned pandoc.wasm 3.13 and natively with
-identical results: `PANDOC_SCRIPT_FILE` gives the share-tree `filters/` path, `io.open` reads a file
-there and returns `nil` plus "No such file or directory" for an absent one, and `loadfile` plus running
-the chunk work. The error number differs, though: `io.open` of an absent file returns errno 2 natively
-and 44 under pandoc.wasm (verified 2026-11-24), so a loader must not test the number, and a loader that
-treats every `io.open` failure as "absent" would also swallow "Permission denied" (errno 13, native) and
-silently run the unshimmed list. Presence by directory listing (`pandoc.system.list_directory` returned
-the same names natively and under wasm; the round-2 prototype counted 28) is **the rule** (ruled 2026-11-24; it amends the wording of epic
-decision 9): the loader lists `modules/` and treats the profile as present when its file name appears;
-once present, `io.open`, `loadfile` and `pcall` failures are errors, never "absent". The shim loads through the same helper. Three loader details came out of the
-round-2 prototype (verified natively and under pandoc.wasm 3.13): the listing call is **not** wrapped in
-`pcall`, because a missing, unreadable or non-directory `modules/` raises the same text on both hosts, a
-missing `modules/` cannot reach the loader anyway (`main.lua:15` has already loaded
-`modules/import_all.lua`), and a `pcall` would bring back error-text matching, which the amended decision exists
-to avoid; the name comparison is **lower-cased**, because the pandoc.wasm file system is case-sensitive while
-an APFS or NTFS checkout is not, so a stray `Quarto-Host-Profile.lua` then fails loudly at `io.open` on one
-host instead of being "absent" on the other (inferred for Windows); and the loader\'s own variables live in
-the `do ... end` block that also holds the resolver. Measured with Q1\'s real `buildFilter` at `cda410214` (verified
-2026-11-30): `main.lua` has 25 spare locals as it stands and **33** with the seam, which replaces the group tables by
-one local, so the seam frees 8 and costs none. The loader runs before the group tables are
-built, because every `filter = x()` constructor runs at load and some read modes (spike item 4). The
-registry code sits in a `do ... end` block, which costs no main-chunk locals (verified with the replica
-of `buildFilter`, 25 spare; 33 with the seam, verified with the real one); the count is recorded before and after
-(checklist).
+Why not `pcall(require, ...)` (verified): `init.lua:257` **appends** `filters/?.lua` to `package.path`, after `./?.lua` and
+`./?/init.lua`, so a stray `./modules/quarto-profile.lua` in pandoc\'s working directory wins (a scratch run with pandoc 3.13
+printed "true cwd"). q2\'s native runs use the q2 process working directory (`execute_with` passes `None` to `execute_in` at
+`pandoc_write.rs:1454`, and `current_dir` is set only for `Some`, at `:1525-1526`) and Q1\'s is the document directory, so a stray
+file would make Q1 load a "profile" and break "Q1 unchanged". The missing-module error text can be matched but hides the
+shadowing, and the `init.lua:286-307` require wrapper restores `package.path` only on success, so a failed `pcall(require, ...)`,
+which is Q1\'s normal path, leaves it extended (verified, native and pandoc.wasm: 438 to 568 and 260 to 301 characters). The
+explicit-path loader needs no `package.path`, matches no error text, and works in dev and packaged mode because `modules/` is
+copied verbatim. The loader primitives were probed under the pinned pandoc.wasm 3.13 and natively with identical results:
+`PANDOC_SCRIPT_FILE` gives the share-tree `filters/` path, `io.open` reads a file there and returns `nil` plus "No such file or
+directory" for an absent one, and `loadfile` plus running the chunk work. The error number differs, though: `io.open` of an absent
+file returns errno 2 natively and 44 under pandoc.wasm (verified), so a loader must not test the number, and a loader that treats
+every `io.open` failure as "absent" would also swallow "Permission denied" (errno 13, native) and silently run the unshimmed list.
+Presence by directory listing (`pandoc.system.list_directory` returned the same names natively and under wasm) is **the rule**
+(decision 9): the loader lists `modules/` and treats the profile as present when its file name appears; once present, `io.open`,
+`loadfile` and `pcall` failures are errors, never "absent". The shim loads through the same helper. Three loader details (verified
+natively and under pandoc.wasm 3.13): the listing call is **not** wrapped in `pcall`, because a missing, unreadable or
+non-directory `modules/` raises the same text on both hosts, a missing `modules/` cannot reach the loader anyway (`main.lua:15`
+has already loaded `modules/import_all.lua`), and a `pcall` would bring back error-text matching, which decision 9 exists to
+avoid; the name comparison is **lower-cased**, because the pandoc.wasm file system is case-sensitive while an APFS or NTFS
+checkout is not, so a stray `Quarto-Host-Profile.lua` then fails loudly at `io.open` on one host instead of being "absent" on the
+other (inferred for Windows); and the loader\'s own variables live in the `do ... end` block that also holds the resolver.
+Measured with Q1\'s real `buildFilter` at `cda410214` (verified): `main.lua` has 25 spare locals as it stands and **33** with the
+seam, which replaces the group tables by one local, so the seam frees 8 and costs none. The loader runs before the group tables
+are built, because every `filter = x()` constructor runs at load and some read modes (spike item 4). The registry code sits in a
+`do ... end` block, which costs no main-chunk locals (verified with the replica of `buildFilter`, 25 spare; 33 with the seam,
+verified with the real one); the count is recorded before and after (checklist).
 
 **The module is named `quarto-host-profile`.** Q1 already has `param("quarto_profile")` for project
 profiles (`customnodes/content-hidden.lua:12,134`; verified), so the name differs on purpose.
@@ -125,30 +122,28 @@ return {
 }
 ```
 
-- **`assembly(ctx)`** returns the ordered list as named segments. **`ctx`** is
-  `{ mode = <validated modes>, format = _quarto.format, FORMAT = FORMAT, param = param }` (earlier drafts also listed `groups`, which nothing defines, and `registry`, which would hand `assembly()` the live registry and its `specs`; q2\'s assembly reads only `ctx.mode` and `ctx.param`).
-  No new predicate shape is needed: `_quarto.format` (`pandoc/datadir/_format.lua`, loaded before
-  `main.lua`) already has `isLatexOutput` and the rest (verified). It runs per render.
-  **One branching function built from named segments, not per-format lists** (about eight copies of
-  a roughly 90-name list would drift). The only format-dependent decisions in `main.lua` are the
-  crossref group gate and the external/LaTeX/Typst fail-fast (the `assign_crossref_numbers` guard and
-  the group gate in `main.lua`; verified, cited by name because line numbers move at every refresh); everything else self-gates inside filters (about 202 `_quarto.format.is*` call
-  sites; the 16 `post-render-*` constructors return `{}` on a mismatch). Leave those entries in the
-  list and let them self-gate until plans 06a and 06b prove them inert per format. The crossref group is out
-  for the formats that Rust marks `crossref-numbering = external` (docx, pptx, odt, gfm, **and** s5,
-  dzslides, slidy, slideous: `params.rs:352-366`) and in for typst, epub and the TeX family.
-  Document-level inputs also feed it: row 9 needs `param("single-file-book")`.
-  **The loader owns the user-filter entry-point markers** (`pre-ast`, `post-ast`, `pre-quarto`,
-  `post-quarto`, `pre-render`, `post-render`, `pre-finalize`, `post-finalize`): the profile returns
-  segments (schema below), and the loader inserts the markers at the fixed segment boundaries. Otherwise a profile that
-  omits a marker silently re-routes user filters, because the injector inserts before the named
-  marker and falls back to `pre-quarto` with a warning (`ast/emulatedfilter.lua:39-79`; verified).
-  Q1\'s `post-quarto` marker is also a real filter (`file_metadata()`); it must stay. q2\'s default
-  entry points are empty, but q2 forwards entry points for post-bucket Lua and JSON user filters
-  (`pandoc_write.rs:1030-1049`, `params.rs:100-130`; verified), so the loader handles both.
-- **The assembly schema: named segments that mirror Q1\'s group tables (ruled 2026-11-24).** Q1\'s `main.lua`
-  builds its list by concatenating seven group tables between eight user-filter markers (verified in the
-  carried tree, from `quarto_filter_list` onward). A segment is one of those groups, and the order is Q1\'s:
+- **`assembly(ctx)`** returns the ordered list as named segments. **`ctx`** is `{ mode = <validated modes>, format =
+  _quarto.format, FORMAT = FORMAT, param = param }` (it has no `groups`, which nothing defines, and no `registry`, which would
+  hand `assembly()` the live registry and its `specs`; q2\'s assembly reads only `ctx.mode` and `ctx.param`). No new predicate
+  shape is needed: `_quarto.format` (`pandoc/datadir/_format.lua`, loaded before `main.lua`) already has `isLatexOutput` and the
+  rest (verified). It runs per render. **One branching function built from named segments, not per-format lists** (about eight
+  copies of a roughly 90-name list would drift). The only format-dependent decisions in `main.lua` are the crossref group gate and
+  the external/LaTeX/Typst fail-fast (the `assign_crossref_numbers` guard and the group gate in `main.lua`; verified, cited by
+  name because line numbers move at every refresh); everything else self-gates inside filters (about 202 `_quarto.format.is*` call
+  sites; the 16 `post-render-*` constructors return `{}` on a mismatch). Leave those entries in the list and let them self-gate
+  until plans 06a and 06b prove them inert per format. The crossref group is out for the formats that Rust marks
+  `crossref-numbering = external` (docx, pptx, odt, gfm, **and** s5, dzslides, slidy, slideous: `params.rs:352-366`) and in for
+  typst, epub and the TeX family. Document-level inputs also feed it: row 9 needs `param("single-file-book")`. **The loader owns
+  the user-filter entry-point markers** (`pre-ast`, `post-ast`, `pre-quarto`, `post-quarto`, `pre-render`, `post-render`,
+  `pre-finalize`, `post-finalize`): the profile returns segments (schema below), and the loader inserts the markers at the fixed
+  segment boundaries. Otherwise a profile that omits a marker silently re-routes user filters, because the injector inserts before
+  the named marker and falls back to `pre-quarto` with a warning (`ast/emulatedfilter.lua:39-79`; verified). Q1\'s `post-quarto`
+  marker is also a real filter (`file_metadata()`); it must stay. q2\'s default entry points are empty, but q2 forwards entry
+  points for post-bucket Lua and JSON user filters (`pandoc_write.rs:1030-1049`, `params.rs:100-130`; verified), so the loader
+  handles both.
+- **The assembly schema: named segments that mirror Q1\'s group tables.** Q1\'s `main.lua` builds its list by concatenating seven
+  group tables between eight user-filter markers (verified in the carried tree, from `quarto_filter_list` onward). A segment is
+  one of those groups, and the order is Q1\'s:
 
   ```text
   [pre-ast] init (shim) normalize [post-ast]
@@ -171,7 +166,7 @@ return {
   so the default segmentation is exactly its current list, which the identity tests assert.
 - **`register(facade)`** receives a facade, not the registry (decision 56): `{ add_entry = function(spec), add_segment =
   function(segment, specs) }`, closures over the registry, so a profile cannot reach `registry.specs`. Both fail unless the segment is
-  `shim` (decision 64: `add_entry(spec)` always targets `shim`, and `add_segment("shim", specs)` is the only segment
+  `shim` (decision 56: `add_entry(spec)` always targets `shim`, and `add_segment("shim", specs)` is the only segment
   call) and both record `origin = "profile"` (plan 05, "Schemas"); a profile-made entry may hand over a built `filter`; a
   `members` bundle is rejected, as is an entry for a default segment. A duplicate name fails. It cannot replace an
   entry or add a member to a bundle (plan 05 gives members no replacement). The loader sets `registry.sealed = true`
@@ -191,13 +186,13 @@ profile cannot move a name to another segment (the assembly rule above) or add o
 56), so it needs a repo-defined segment for that entry, a contract change made with the subfloat work. The modes list is otherwise complete for what the patches need
   (verified: a diff of q2\'s tree against v1.11.6 and a grep of `param(` in Q1, which has 117 lines in
   59 files; this tree has 127 in 64).
-- **`services`** are functions for operations the shared code cannot do or does differently:
-  `inline_css` (Q1\'s default shells out to `juice`). Each service has a default in the shared repo (`inline_css` defaults to Q1\'s `juice` shell-out), so no profile is needed to run Q1.
-  The accessor (`_quarto.host`, with `mode(name)` and `service(name)`) and a defaults table live in a module that
-  `import_all.lua` loads, and the loader only fills it, because standalone consumers (`crossref/crossref.lua`,
-  `quarto-init.lua`, `qmd-reader.lua`) never load the loader and `quarto_ast_pipeline()` also runs there. Before the
-  loader has filled it, `mode()` falls back to the no-profile derivation below and `service()` to the defaults table;
-  neither fails (the prototype defined `_quarto.host` inside the loader, so it was nil in those consumers).
+- **`services`** are functions for operations the shared code cannot do or does differently: `inline_css` (Q1\'s default shells
+  out to `juice`). Each service has a default in the shared repo (`inline_css` defaults to Q1\'s `juice` shell-out), so no profile
+  is needed to run Q1. The accessor (`_quarto.host`, with `mode(name)` and `service(name)`) and a defaults table live in a module
+  that `import_all.lua` loads, and the loader only fills it, because standalone consumers (`crossref/crossref.lua`,
+  `quarto-init.lua`, `qmd-reader.lua`) never load the loader and `quarto_ast_pipeline()` also runs there. Before the loader has
+  filled it, `mode()` falls back to the no-profile derivation below and `service()` to the defaults table; neither fails (defining
+  `_quarto.host` inside the loader would leave it nil in those consumers).
 - **`api_version` and unknown keys**: the loader checks `api_version` and fails on a mismatch, and it fails on an unknown top-level profile key or an unknown field in an `excluded` row with `quarto-host-profile: unknown key '<k>' (the profile is ahead of this repo's schema; in q2 run cargo xtask pull-pandoc-resources pull --from <the repo's URL> --ref <newer v* tag>)` (decision 97). Because additive fields do not bump `api_version`, this is what makes a q2 profile that uses `when` or `formats` fail loudly against a repo that predates them, instead of being ignored.
 
 The profile\'s identity (its `api_version`, its modes and the repo commit) goes into the request manifest
@@ -285,15 +280,16 @@ does not). The lock file, `filters/modules/profile_contract.lock` (JSON; decisio
 `formats/docx`, `filter-host`) and the `@preview` Typst versions (`fontawesome:0.5.0`,
 `marginalia:0.3.1`, `theorion:0.4.1`, unchanged across v1.11.6, v1.11.7 and v1.12.3).
 
-**Repo-only Typst partials are a Q1 change (decision 52).** Q1 stages Typst partials from a fixed list
-(the partial list in `format-typst.ts` (lines 138-144 at the pin, 139-145 at `07cd4e352`)), and pandoc resolves every partial a template names when it parses the template, so a
-partial referenced from `definitions.typ` (or another Typst template) that is not on Q1\'s list fails every Q1 Typst
-render with exit 97. Round 4 showed that list is the only place in Q1 that enumerates files the repo adds (a dummy
-module was harmless; a dummy partial failed; `typst-gather` and `copy-typst-partials.ts` tolerated it). So
-`CONTRACT.md` says: a new referenced Typst partial goes on the declared-Q1-changes list (the `format-typst.ts` partial list that the repo CI check compares; it is not the differential allow-list of plan 07a0) together with the one-line Q1 list
-addition, and does not land before Q1 carries that line. A repo CI check compares the partials the Typst templates
-reference with Q1\'s list at the pinned commit (read from the same Q1 checkout as the identity check of decision 46)
-and fails on a difference; `editorial-marks.typ` is the first entry.
+**Repo-only Typst partials are a Q1 change (decision 52).** Q1 stages Typst partials from a fixed list (the partial list in
+`format-typst.ts` (lines 138-144 at the pin, 139-145 at `07cd4e352`)), and pandoc resolves every partial a template names when it
+parses the template, so a partial referenced from `definitions.typ` (or another Typst template) that is not on Q1\'s list fails
+every Q1 Typst render with exit 97. That list is the only place in Q1 that enumerates files the repo adds (a dummy module was
+harmless; a dummy partial failed; `typst-gather` and `copy-typst-partials.ts` tolerated it). So `CONTRACT.md` says: a new
+referenced Typst partial goes on the declared-Q1-changes list (the `format-typst.ts` partial list that the repo CI check compares;
+it is not the differential allow-list of plan 07a0) together with the one-line Q1 list addition, and does not land before Q1
+carries that line. A repo CI check compares the partials the Typst templates reference with Q1\'s list at the pinned commit (read
+from the same Q1 checkout as the identity check of decision 46) and fails on a difference; `editorial-marks.typ` is the first
+entry.
 
 **The direction-2 guards run in the repo\'s CI as well as in q2.** The repo\'s CI checks that every global
 and arity the contract lists exists in the shared code (the check is host-neutral: it tests that public
@@ -303,34 +299,31 @@ pin pattern) as a second check. Q1 precedent: `dev-docs/cross-project-dependenci
 `.claude/rules/filters/{cross-project-consumers,filter-params}.md` (prose and a checklist; nothing
 enforces them).
 
-## Required entries (ruled 2026-11-24)
+## Required entries
 
-Some entries are setup: dropping one breaks others or silently disables them. Verified 2026-11-24:
-`init-quarto-meta-init` sets `quarto_global_state.active_filters`, which `normalize` reads at
-`main.lua:276-279` (dropping it crashes pandoc deep in `options.lua:15` with no hint of the cause);
-`flags` fills the global `flags` table (dropping it disables every flag-gated entry and changes no
-recorded output, so the corpus cannot see it). The registry carries a **`required` set**, held in a
-registry module and not on the entry tables, because `coalesce_filters` copies only `filter`, `name` and
-`flags` for plural entries (`runemulation.lua:168-173`) and would lose the tag. Initial set, each with a
-one-line reason and its reader: `init-quarto-meta-init`, `init-quarto-custom-meta-init`,
-`normalize-capture-reader-state` and `flags`, **in Q1\'s default order** (the order the loader checks; the
-round-2 prototype took the array in the epic\'s earlier order and failed every unmodified run, verified). A
-profile must still name them (decision 14 stands: nothing runs unless named); after resolving, the loader
-asserts that each required name is present exactly once and that required names keep their default relative
-order. None of the four lives in the crossref group, so the group gate cannot affect the assertion (verified);
-plural entries such as `flags` pass as one name, because the loader hands the original entry table through
-(verified). The loader checks the order of the `required` array (in Q1\'s default order), and a luaunit test checks that the array equals the default list\'s subsequence. The readers are wider than the one-line
-reasons say (verified by reading, round 2): `init-quarto-meta-init` also configures `active_filters`
-(read at `main.lua:276-279`, `main.lua:491-502` and `crossref/crossref.lua:154-157`), the includes and the
-crossref options; `flags` also writes `crossref.maxHeading` (`normalize/flags.lua:28`, read by
-`crossref/format.lua`); `normalize-capture-reader-state` also deletes `meta.quarto_pandoc_reader_opts`; and
-`init-quarto-custom-meta-init` has one reader, `get_meta` in `customnodes/content-hidden.lua`, reached only
-from `pre-combined-hidden` (dropping it changed no output on 103 recordings). The `crossref/crossref.lua:137`
-list also names `init-quarto-meta-init`, so the registry\'s duplicate check scopes to `main.lua`\'s tables. `quarto_ast_pipeline()` members and `normalize` are not
-required; their fate belongs to plans 06a and 06b. Tests: `required` is a third classification status; a luaunit test
-that every required name exists in Q1\'s default list; plan 06b\'s leave-one-out skips required entries; a
-mutation check that dropping `flags` fails the loader assertion; plan 04b adds a fixture that sets a
-flag-gated feature. `CONTRACT.md` and the schema list the required set (a lock-file edit).
+Some entries are setup: dropping one breaks others or silently disables them. Verified: `init-quarto-meta-init` sets
+`quarto_global_state.active_filters`, which `normalize` reads at `main.lua:276-279` (dropping it crashes pandoc deep in
+`options.lua:15` with no hint of the cause); `flags` fills the global `flags` table (dropping it disables every flag-gated entry
+and changes no recorded output, so the corpus cannot see it). The registry carries a **`required` set**, held in a registry module
+and not on the entry tables, because `coalesce_filters` copies only `filter`, `name` and `flags` for plural entries
+(`runemulation.lua:168-173`) and would lose the tag. Initial set, each with a one-line reason and its reader:
+`init-quarto-meta-init`, `init-quarto-custom-meta-init`, `normalize-capture-reader-state` and `flags`, **in Q1\'s default order**
+(the order the loader checks; any other order fails every unmodified run, verified). A profile must still name them (decision 14
+stands: nothing runs unless named); after resolving, the loader asserts that each required name is present exactly once and that
+required names keep their default relative order. None of the four lives in the crossref group, so the group gate cannot affect
+the assertion (verified); plural entries such as `flags` pass as one name, because the loader hands the original entry table
+through (verified). The loader checks the order of the `required` array (in Q1\'s default order), and a luaunit test checks that
+the array equals the default list\'s subsequence. The readers are wider than the one-line reasons say (verified by reading):
+`init-quarto-meta-init` also configures `active_filters` (read at `main.lua:276-279`, `main.lua:491-502` and
+`crossref/crossref.lua:154-157`), the includes and the crossref options; `flags` also writes `crossref.maxHeading`
+(`normalize/flags.lua:28`, read by `crossref/format.lua`); `normalize-capture-reader-state` also deletes
+`meta.quarto_pandoc_reader_opts`; and `init-quarto-custom-meta-init` has one reader, `get_meta` in
+`customnodes/content-hidden.lua`, reached only from `pre-combined-hidden` (dropping it changed no output on 103 recordings). The
+`crossref/crossref.lua:137` list also names `init-quarto-meta-init`, so the registry\'s duplicate check scopes to `main.lua`\'s
+tables. `quarto_ast_pipeline()` members and `normalize` are not required; their fate belongs to plans 06a and 06b. Tests:
+`required` is a third classification status; a luaunit test that every required name exists in Q1\'s default list; plan 06b\'s
+leave-one-out skips required entries; a mutation check that dropping `flags` fails the loader assertion; plan 04b adds a fixture
+that sets a flag-gated feature. `CONTRACT.md` and the schema list the required set (a lock-file edit).
 
 ## Excluded entries (representation)
 
@@ -340,7 +333,7 @@ excluded = {
     status = "inert",            -- "inert" | "dropped"
     reason = "...",
         gate = { param = "llms-txt" },   -- or { flag = "..." }
-    -- when = { param = "single-file-book" },  -- optional: excluded only when truthy (decision 65)
+    -- when = { param = "single-file-book" },  -- optional: excluded only when truthy (decision 29)
 
     owner = "gordon",
     revisit = "<plan or strand>",
@@ -348,43 +341,45 @@ excluded = {
 }
 ```
 
-Entries awaiting a Tier 2 ruling (`excluded-pending` in the ledger) stay in the list and have no table row (decision 124); which of them are excluded is the user\'s decision. The representation and its tests
-(below) are settled. **The table is generated, one way, from the ledger** (schema below) by a small xtask (ruled
-2026-11-24): edits go to the ledger, the generated file carries a header saying so (it names `crates/quarto-core/filter-host/ledger.jsonl` by relative path and carries no date, commit or machine datum, and the generator iterates a `BTreeMap` in sorted order, never `serde_json::Value` order), and a drift test fails
-when the two disagree. The schema gains an optional **`formats`** list (additive, so `api_version` does not
-bump): an entry excluded for typst and epub only stays in the list for the other formats. `excluded[name]` is a single row, so one name carries either a `formats` list or a `when`, not both (the one `when` case, row 9, has no
-`formats`). The Rust test builds a fresh `QUARTO_FILTER_PARAMS` blob for each run with the `when` key set to the
-YAML boolean `true` (truthy means neither nil nor `false`; a string is truthy) and crosses the format list with
-the condition list. The classification test then resolves per format: every registry name appears in each format\'s resolved list,
-in the excluded table for that format, or in a **group the assembly gates out for that format** (the seven
-crossref names are out for the external-numbering formats and are deliberately not in `excluded`; read
-literally, the shorter rule fails for them, verified by reading in round 2). An optional **`when`** (decision 65) limits an entry to renders where a parameter is truthy: the profile omits
-`resource_refs_image` only for a single-file book (plan 08b, row 9). `gate` records what an entry self-gates on;
-`when` records when the profile omits it. A `required` name may never appear in `excluded`, with or without
-`formats` or `when` (decision 48): dropping a required entry is a change to the repo\'s `required`
-set, a contract change, not a ledger row. `evidence` and `run_id` stay in the ledger and are not embedded
-in the profile, which loads at run time and must stay small. The mapping from ledger rows to `status`, `gate`, `owner`, `revisit`, `formats` and `when` is in plan [03b](03b-seam-q2-side.md)\'s ledger schema (rulings 74 and 75).
+Entries awaiting a Tier 2 ruling (`excluded-pending` in the ledger) stay in the list and have no table row (decision 74); which
+of them are excluded is the user\'s decision. The representation and its tests (below) are settled. **The table is generated, one
+way, from the ledger** (schema below) by a small xtask: edits go to the ledger, the generated file carries a header saying so (it
+names `crates/quarto-core/filter-host/ledger.jsonl` by relative path and carries no date, commit or machine datum, and the
+generator iterates a `BTreeMap` in sorted order, never `serde_json::Value` order), and a drift test fails when the two disagree.
+The schema gains an optional **`formats`** list (additive, so `api_version` does not bump): an entry excluded for typst and epub
+only stays in the list for the other formats. `excluded[name]` is a single row, so one name carries either a `formats` list or a
+`when`, not both (the one `when` case, row 9, has no `formats`). The Rust test builds a fresh `QUARTO_FILTER_PARAMS` blob for each
+run with the `when` key set to the YAML boolean `true` (truthy means neither nil nor `false`; a string is truthy) and crosses the
+format list with the condition list. The classification test then resolves per format: every registry name appears in each
+format\'s resolved list, in the excluded table for that format, or in a **group the assembly gates out for that format** (the
+seven crossref names are out for the external-numbering formats and are deliberately not in `excluded`; read literally, the
+shorter rule fails for them, verified by reading). An optional **`when`** (decision 29) limits an entry to renders where a
+parameter is truthy: the profile omits `resource_refs_image` only for a single-file book (plan 08b, row 9). `gate` records what an
+entry self-gates on; `when` records when the profile omits it. A `required` name may never appear in `excluded`, with or without
+`formats` or `when` (decision 29): dropping a required entry is a change to the repo\'s `required` set, a contract change, not a
+ledger row. `evidence` and `run_id` stay in the ledger and are not embedded in the profile, which loads at run time and must stay
+small. The mapping from ledger rows to `status`, `gate`, `owner`, `revisit`, `formats` and `when` is in plan
+[03b](03b-seam-q2-side.md)\'s ledger schema (decisions 74 and 75).
 
 ## Test specification (first)
 
 The q2-side tests (identity, classification, shadowing, WASM gate, silent fallback, Q-20-3, marker mapping, excluded entries and the marker-count updates) are in [plan 03b](03b-seam-q2-side.md); the repo-side tests are here.
 
-- [ ] **Identity (repo CI).** With no profile, the resolved list equals Q1\'s default list, generated from Q1\'s own
-  `main.lua` at the pinned commit on each run (decision 46; plan 01c has the job), element for element: name (a duplicate display name such as the second "manuscript filtering" is kept through a
-  separate display name), order, `traverser`, `flags` and plural-versus-single shape. Table identity cannot be
-  asserted, because plan 05 builds the default list through the registry and every entry is built fresh. The output side of the claim
-  (Q1\'s output on a corpus is unchanged) needs a Q1 binary, so plan 07a1 proves it. The default groups are transcribed
-  from Q1 at the pinned commit: round 3\'s seam, transcribed at v1.11.6, lacks `pre-citation-title`,
-  `finalize-section-ids` and the `astpipeline-process-definition-lists` spec at Q1\'s head, and Q1 then loses them with
-  no error (92 entries against 94; verified in round 4 by dumping the list from Q1\'s own `main.lua` and from the
-  seamed loader with a real Q1 params blob), which is why the expected list is generated. New entries use the
-  `make = function() ... end` shape.
+- [ ] **Identity (repo CI).** With no profile, the resolved list equals Q1\'s default list, generated from Q1\'s own `main.lua` at
+  the pinned commit on each run (decision 46; plan 01c has the job), element for element: name (a duplicate display name such as
+  the second "manuscript filtering" is kept through a separate display name), order, `traverser`, `flags` and plural-versus-single
+  shape. Table identity cannot be asserted, because plan 05 builds the default list through the registry and every entry is built
+  fresh. The output side of the claim (Q1\'s output on a corpus is unchanged) needs a Q1 binary, so plan 07a1 proves it. The
+  default groups are transcribed from Q1 at the pinned commit, because a seam transcribed at v1.11.6 lacks `pre-citation-title`,
+  `finalize-section-ids` and the `astpipeline-process-definition-lists` spec at Q1\'s head, and Q1 then loses them with no error
+  (92 entries against 94; verified by dumping the list from Q1\'s own `main.lua` and from the seamed loader with a real Q1 params
+  blob); this is why the expected list is generated. New entries use the `make = function() ... end` shape.
 - [ ] **Spec shape (repo CI, decisions 54 and 56).** The loader\'s internal default-group call rejects a spec, or a
   member, with `filter` or `filters` (including `quarto_ast_pipeline_specs()`, also through the standalone
   materializer), failing through `fail_()` with a message naming the entry; `materialize()` keeps the fallback only
   for profile-made entries. Tests: a default-group spec with `filter =` fails the loader with the entry\'s name; a
   default member with no `make` fails the same way; a shim entry with a built `filter` still loads; a profile calling `add_segment("pre", ...)` or
-  `add_segment("extra", ...)` (decision 64), registering a `members` bundle, or touching
+  `add_segment("extra", ...)` (decision 56), registering a `members` bundle, or touching
   the registry after `register` returns fails; and the identity job
   fails on spike item 7\'s import result (the v1.11.6 seam plus the real import to the base, where
   `astpipeline-process-definition-lists` landed as `filter = _quarto.modules.definitionlist.definition_list_filter()`),
@@ -402,38 +397,35 @@ The q2-side tests (identity, classification, shadowing, WASM gate, silent fallba
   `assert(false, ...)`, never `error`, which does not raise under Q1\'s override) or cannot be read
   propagates the error; the log line names the profile; a profile that omits or reorders a `required`
   entry fails the loader assertion.
-- [ ] **Ordering.** The shim precedes `normalize`; `flags` precedes the gated entries; the crossref
-  initialization precedes its users; the TeX marker-pair check is q2-side (plan 03b). The table also carries the writer-reader pairs that a profile can break without crashing
-  (verified by grep and mutation, 2026-11-30): `parse_extended_nodes` (member of
-  `normalize-combined-1`) with `post-render_extended_nodes` (dropping the first changed 15 of 80 outputs with exit 0),
-  and the `flags.*` writers with their gated readers: `normalize/astpipeline.lua:165` (`has_tables`, reader
-  `pre-scope-resolution`; dropping the writer changed 4 of 80), `customnodes/content-hidden.lua:103`
-  (`has_conditional_content`, written inside `parse_extended_nodes`, readers `pre-combined-hidden/*` and
-  `pre-llms-conditional-content`) and `quarto-pre/shortcodes-handlers.lua:102` (writer `pre-shortcodes-filter`,
-  which never runs in q2, so its reader is unreachable). `crossref/custom.lua:21` (`has_custom_crossrefs`) has
-  no reader anywhere, so it gets no row. Generate the table from the `flags.<name> =` writers mapped to registry
-  names and skip flags without readers. The check is a machine-read
-  provides-and-needs row per pair, not prose.
+- [ ] **Ordering.** The shim precedes `normalize`; `flags` precedes the gated entries; the crossref initialization precedes its
+  users; the TeX marker-pair check is q2-side (plan 03b). The table also carries the writer-reader pairs that a profile can break
+  without crashing (verified by grep and mutation): `parse_extended_nodes` (member of `normalize-combined-1`) with
+  `post-render_extended_nodes` (dropping the first changed 15 of 80 outputs with exit 0), and the `flags.*` writers with their
+  gated readers: `normalize/astpipeline.lua:165` (`has_tables`, reader `pre-scope-resolution`; dropping the writer changed 4 of
+  80), `customnodes/content-hidden.lua:103` (`has_conditional_content`, written inside `parse_extended_nodes`, readers
+  `pre-combined-hidden/*` and `pre-llms-conditional-content`) and `quarto-pre/shortcodes-handlers.lua:102` (writer
+  `pre-shortcodes-filter`, which never runs in q2, so its reader is unreachable). `crossref/custom.lua:21`
+  (`has_custom_crossrefs`) has no reader anywhere, so it gets no row. Generate the table from the `flags.<name> =` writers mapped
+  to registry names and skip flags without readers. The check is a machine-read provides-and-needs row per pair, not prose.
 - [ ] **Entry-point markers** stay present and in position in Q1\'s list; q2\'s empty entry points are handled as today. `CONTRACT.md` states that user filters (`filters:`, `_extensions`) are injected by file path at the marker names and never enter the registry, and that the marker names (`pre-quarto`) and the registry segments (`pre`, `post`, `shim`) are separate namespaces; one luaunit case injects a user filter named like a registry entry and asserts that nothing collides.
 - [ ] **Construction order (decision 106).** A luaunit test reads the seven table definitions in Q1\'s own `main.lua` at the pin, derives the
   construction order, and fails when it differs from the schema\'s `construction_order`; a mutation that swaps two definitions makes it fail.
-- [ ] **Marker pair.** Q1\'s `buildFilter` deletes everything from the first `-- [import]` to the last `-- [/import]`. A repo test derives the set of files `buildFilter` inlines (it does not list them) and fails unless each carries exactly one pair (decision 111; at Q1 `origin/main` that is `main.lua`, `quarto-init/quarto-init.lua`, `crossref/crossref.lua` and `normalize/normalize.lua`, and `qmd-reader.lua` carries none), and unless no seam text, comment or string contains either marker (decision 107). Plan 07a-1 repeats the count in Q1.
+- [ ] **Marker pair.** Q1\'s `buildFilter` deletes everything from the first `-- [import]` to the last `-- [/import]`. A repo test derives the set of files `buildFilter` inlines (it does not list them) and fails unless each carries exactly one pair (decision 107; at Q1 `origin/main` that is `main.lua`, `quarto-init/quarto-init.lua`, `crossref/crossref.lua` and `normalize/normalize.lua`, and `qmd-reader.lua` carries none), and unless no seam text, comment or string contains either marker (decision 107). Plan 07a-1 repeats the count in Q1.
 - [ ] **Packaging.** The inlined bundle, built with Q1\'s own `buildFilter`, still compiles under the
   200-local limit (the `luac -p` bundle check) and the seam\'s locals are recorded before and after.
 ## Checklist
 
-- [ ] Run the spike items first (epic): the 2026-11-24 prototype settled shim-through-the-helper output
-  identity, mode timing and `main.lua` loading an adjacent file under wasm (details in the epic\'s spike
-  list) and, on 2026-11-30, the seam\'s locals with Q1\'s real `buildFilter` (25 spare without the seam, 33 with it
-  in the real `prepare-dist` chunk); still open: the shim\'s Rust tests against the loaded shim and the lazy shortcode
-  filter.
+- [ ] Run the spike items first (epic): they settled shim-through-the-helper output identity, mode timing and `main.lua` loading
+  an adjacent file under wasm (details in the epic\'s spike results) and the seam\'s locals with Q1\'s real `buildFilter` (25
+  spare without the seam, 33 with it in the real `prepare-dist` chunk); still open: the shim\'s Rust tests against the loaded shim
+  and the lazy shortcode filter.
 - [ ] Write the repo-side tests above against the current `main.lua` so they fail first (the controls excepted), including
   the spec-shape rejection (decision 54). The repo-CI identity test is landed by plan 05 (it failed first there on "dump file absent") and is extended here with the profile case; the fail-first form for this plan is "the dump lacks `modes`, `required` and `excluded`". (The loader-failure tests that reach a q2 user and the silent-fallback request check are in
   plan 03b.)
 - [ ] On plan 05\'s registry skeleton (decision 55), implement profile discovery, the `register` facade and the
   sealing (decision 56), `assembly`, modes and services, with Q1\'s list as the default,
   including the `required` set and its loader assertion, the listing-based presence test, the `formats` and `when`
-  fields of the excluded schema (decision 65; representation in plan 03b), and the dump hook\'s additions (plan 05 lands the hook and owns the schema, "Schemas": this plan adds `modes`, `required`, `excluded` and the `origin = "profile"` rows), the schema the Rust classification test of plan 03b reads.
+  fields of the excluded schema (decision 29; representation in plan 03b), and the dump hook\'s additions (plan 05 lands the hook and owns the schema, "Schemas": this plan adds `modes`, `required`, `excluded` and the `origin = "profile"` rows), the schema the Rust classification test of plan 03b reads.
 - [ ] Fill in the `CONTRACT.md` stub that plan 01a created, and write the schema and the lock file, and the direction-2 guards for both CIs.
 - [ ] **`scripts/gen-host-lock`** (decision 145): one command that rescans the param table (plan 01c's `scripts/scan-param-keys`, the scan of decision 134, which resolves `k*` constant reads) and rewrites the lock file's `{api_version, schema_sha256}`. A schema edit without a lock edit fails CI with `host schema changed without a lock edit; run scripts/gen-host-lock and commit the lock file`. Test first: edit the schema in a scratch copy and assert the failure text, then run the script and assert green.
 - [ ] **Contributing section in `CONTRACT.md` (decisions 113 and 145).** Three recipes. Each is split into the shared repo's half (its CI) and q2's half (q2's CI), and each ends in a named command and the test that fails if the step is skipped. Write them so that the text stands without the epic: no plan file and no decision number, only the rule and the command.
@@ -443,15 +435,13 @@ The q2-side tests (identity, classification, shadowing, WASM gate, silent fallba
 - [ ] Turn plan 01c\'s identity comparison green with the loader and the extended dump, and re-record the expected message there.
 - [ ] Turn plan 01b\'s `windows-latest` no-profile loader luaunit test and its silent-stderr test green.
 - [ ] Land in the shared repo and record the repo tip SHA here (decision 61): the repo\'s CI (identity, loader, spec-shape,
-  ordering, contract and direction-2 tests, packaging) is green on it. Then rebase `q2-carry` onto `main` with the rows this plan replaces dropped (plan 01a), own any conflict that rebase meets (resolve each by re-expressing the carried patch against the new code, not by keeping the old hunk, and record each conflict with its resolution here; decision 149), run the replay oracle (plan 04a) on the carry tip, and record the carry tip SHA here: plan 03b pulls the subtree into q2 from the carry tip, not from `main`, because `main` alone lacks the q2 patches the carry still holds (decision 141). Push to the staging repo under permission row 2 of plan 09 and record the run id here: that run is the one that records plan 01c\'s identity comparison and plan 01b\'s Windows job green (decision 136).
-- [ ] Record the local-variable count before and after (25 spare and 33 spare, measured 2026-11-30; re-measure
-  at the real head).
+  ordering, contract and direction-2 tests, packaging) is green on it. Then rebase `q2-carry` onto `main` with the rows this plan replaces dropped (plan 01a), own any conflict that rebase meets (resolve each by re-expressing the carried patch against the new code, not by keeping the old hunk, and record each conflict with its resolution here; decision 128), run the replay oracle (plan 04a) on the carry tip, and record the carry tip SHA here: plan 03b pulls the subtree into q2 from the carry tip, not from `main`, because `main` alone lacks the q2 patches the carry still holds (decision 128). Push to the staging repo under permission row 2 of plan 09 and record the run id here: that run is the one that records plan 01c\'s identity comparison and plan 01b\'s Windows job green (decision 136).
+- [ ] Record the local-variable count before and after (25 spare and 33 spare, measured; re-measure at the real head).
 
 ## Open design questions
 
-None. The assembly schema was ruled on 2026-11-24, the ledger bootstrap on 2026-11-30 (decision 42), and the rule
-that a `required` name may never appear in `excluded` on 2026-12-01 (decision 48).
+None.
 
-Rulings on the q2 side (the ledger schema and the `excluded` representation) are in plan 03b. Settled earlier. The three this plan carried were ruled on 2026-11-24 and are written into the design above:
-infrastructure entries become a `required` set, plural `filters=` entries are atomic (plan 05), and the
-profile\'s presence is tested by listing `modules/`.
+Rulings on the q2 side (the ledger schema and the `excluded` representation) are in plan 03b. The design above settles three
+points: infrastructure entries become a `required` set, plural `filters=` entries are atomic (plan 05), and the profile\'s
+presence is tested by listing `modules/`.
