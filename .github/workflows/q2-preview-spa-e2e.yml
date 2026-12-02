@@ -45,7 +45,7 @@ env:
   TYPST_VERSION: "0.15.1"
   # TeX pins, copied from test-suite.yml; `cargo xtask lint`
   # (tinytex-pin-agreement) fails when they drift.
-  TINYTEX_VERSION: "v2026.11"
+  TINYTEX_VERSION: "v2026.12"
   TINYTEX_REPOSITORY: "https://mirror.math.princeton.edu/pub/CTAN/systems/texlive/tlnet"
   TECTONIC_VERSION: "0.17.0"
 

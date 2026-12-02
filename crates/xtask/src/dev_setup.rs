@@ -309,7 +309,7 @@ pub(crate) const PANDOC_HYBRID_MIN_VERSION: (u32, u32) = (3, 13);
 /// CI workflow's `TINYTEX_VERSION`; `cargo xtask lint`'s `tinytex-pin-agreement`
 /// rule requires this constant and the setup section of `dev-docs/tex.md` to
 /// equal it. Bump procedure: `dev-docs/tex.md`.
-pub(crate) const TINYTEX_VERSION: &str = "v2026.11";
+pub(crate) const TINYTEX_VERSION: &str = "v2026.12";
 
 /// Check for the TeX toolset (warn-only, like [`check_pandoc`]): a TeX engine,
 /// `tectonic`, `rsvg-convert` and `context`. The TeX tests skip without them; `cargo

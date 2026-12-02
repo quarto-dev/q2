@@ -37,7 +37,7 @@ env:
   # pin: `cargo xtask lint` (tinytex-pin-agreement) requires it to equal the
   # constant in crates/xtask/src/dev_setup.rs and the setup section of
   # dev-docs/tex.md. Bump procedure: dev-docs/tex.md.
-  TINYTEX_VERSION: "v2026.11"
+  TINYTEX_VERSION: "v2026.12"
   # The TeX Live package repository tlmgr uses: one pinned mirror host, never
   # the mirror.ctan.org redirector (it sent a run to a mirror that served a
   # corrupt `ocgx2` and exited 0; `cargo xtask lint` rejects a redirector).
