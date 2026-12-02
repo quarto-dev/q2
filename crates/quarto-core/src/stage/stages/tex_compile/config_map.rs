@@ -375,7 +375,18 @@ mod tests {
         assert_eq!(r.output, Output::Pdf);
         assert_eq!(c.tlmgr_update, TlmgrUpdate::Auto);
         assert_eq!(c.prefer, Prefer::TinyTeX);
-        assert_eq!(c, Config::default());
+        // `Config::from_env` reads `TINYTEX_DIR`, which CI sets to its sandbox tree. That field
+        // is the environment's, not the metadata's, so expect it as read and nothing else.
+        let mut defaults = Config::default();
+        defaults.install_dir = c.install_dir.clone();
+        assert_eq!(c, defaults);
+        assert_eq!(
+            c.install_dir.as_deref(),
+            std::env::var_os("TINYTEX_DIR")
+                .filter(|v| !v.is_empty())
+                .map(std::path::PathBuf::from)
+                .as_deref()
+        );
     }
 
     #[test]

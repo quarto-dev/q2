@@ -23,7 +23,7 @@ biblatex
 makeindex
 # ConTeXt (plan 6.2). The `context` package pulls its ARCH binaries, dejavu, lm
 # and lm-math (about 230 MB of TeX Live data), so the one TinyTeX tree carries
-# the `context` launcher and `tlmgr path add` links it beside pdflatex. Plan
+# the `context` launcher, which sits in the TinyTeX bin directory beside pdflatex. Plan
 # 7.3's tests run `context doc.tex --purgeall --batchmode` against it.
 context
 # Classes and layout
@@ -47,6 +47,17 @@ ec
 # install it on demand, the without_tlmgr tests fail with Q-28-7 "Missing: footnote.sty"
 # (found with a 2026 tree built from this list).
 mdwtools
+# metafont and mfware (`mf`, `gftopk`): the quarto-test latex_pdf_tests load T1 fontenc
+# without lmodern on purpose, so pdflatex has only the EC fonts' sources and builds a bitmap
+# with mktexpk. Without them it fails with "Font ecrm0800 at 600 not found" (run
+# 46798416876); with only metafont, mktexpk dies on a missing `gftopk`. cm-super is not the
+# fix: its Type 1 fonts change the extracted text those tests pin.
+metafont
+mfware
+# latex-lab (with tagpdf and pdfmanagement): the tagged-PDF test compiles with
+# \DocumentMetadata, which needs these support files. Without them it fails with "No
+# support files for \DocumentMetadata found" unless an earlier test installed them.
+latex-lab
 lm-math
 xcolor
 # Graphics and links

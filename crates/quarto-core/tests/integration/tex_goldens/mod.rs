@@ -80,7 +80,7 @@ pub fn normalize_paths(text: &str) -> String {
         Regex::new(r"(?:/private)?/(?:var/folders/[^/]+/[^/]+/T|tmp)/\.tmp[A-Za-z0-9]+").unwrap();
     let win = Regex::new(r"[A-Za-z]:\\[^\s]*\\Temp\\\.tmp[A-Za-z0-9]+").unwrap();
     let text = unix.replace_all(text, "[TMPDIR]");
-    win.replace_all(&text, "[TMPDIR]").into_owned()
+    win.replace_all(&text, "[TMPDIR]").replace("\r\n", "\n")
 }
 
 /// Why a fixture with these manifest `gates` should be skipped here, or `None`
@@ -329,7 +329,9 @@ pub fn try_render_dir_through_early(
     let beside = input.with_extension("tex");
     let path = if output.exists() { output } else { beside };
     let tex = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    Ok((tex, diagnostics))
+    // Pandoc writes the platform's line ending (CRLF on Windows); the fixup stage and the
+    // snapshots use LF. TeX reads both, so the goldens compare LF.
+    Ok((tex.replace("\r\n", "\n"), diagnostics))
 }
 
 /// Run the whole Pandoc-hybrid stage list (compile included) and return the output path, which

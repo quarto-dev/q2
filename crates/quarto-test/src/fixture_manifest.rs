@@ -207,6 +207,8 @@ pub fn check_manifest_dir(dir: &Path) -> Vec<String> {
 
 /// The YAML front matter of a document, parsed.
 fn front_matter(text: &str) -> Result<serde_yaml::Value, String> {
+    // A Windows checkout may turn the fixtures' LF endings into CRLF.
+    let text = &text.replace("\r\n", "\n");
     let rest = text.strip_prefix("---\n").ok_or("no YAML front matter")?;
     let end = rest
         .find("\n---\n")
@@ -420,6 +422,15 @@ mod tests {
         for bad in ["", "-a", "a-", "a--b", "A", "a_b", "a b"] {
             assert!(!is_topic_name(bad), "{bad}");
         }
+    }
+
+    /// A Windows checkout may convert fixtures to CRLF; the front matter reads the same.
+    #[test]
+    fn front_matter_reads_crlf_line_endings() {
+        let lf = front_matter("---\ntitle: b\n---\n\nx\n").unwrap();
+        let crlf = front_matter("---\r\ntitle: b\r\n---\r\n\r\nx\r\n").unwrap();
+        assert_eq!(lf, crlf);
+        assert!(front_matter("---\r\ntitle: b\r\n---").is_ok());
     }
 
     #[test]

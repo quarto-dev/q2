@@ -783,8 +783,11 @@ fn markdown_output(data: &crate::presenter::output::MimeBundle) -> Option<String
 
 /// Q1 `displayDataLatexIsMath`: text that starts and ends with `$`, or a `\begin{` environment.
 fn is_math_latex(latex: &str) -> bool {
-    (latex.starts_with('$') && latex.ends_with('$'))
-        || (latex.starts_with("\\begin{") && latex.contains("\\end{"))
+    is_dollar_math(latex) || (latex.starts_with("\\begin{") && latex.contains("\\end{"))
+}
+
+fn is_dollar_math(latex: &str) -> bool {
+    latex.starts_with('$') && latex.ends_with('$')
 }
 
 fn fenced_output_div(
@@ -1012,7 +1015,9 @@ fn format_outputs_with(
                         cell_output,
                     ));
                 } else if let Some(latex) = data.get("text/latex").filter(|v| {
-                    tex_mime == Some("text/latex") && !is_math_latex(&extract_text_content(v))
+                    // Only `$...$` math stays markdown for a TeX target: an environment
+                    // (`\begin{tabular}`) is raw TeX, which qmd cannot carry unfenced.
+                    tex_mime == Some("text/latex") && !is_dollar_math(&extract_text_content(v))
                 }) {
                     // A TeX target writes non-math `text/latex` as a raw block (Q1
                     // `mdLatexOutput`). The format is `tex`, not `latex`: the ConTeXt writer
@@ -4534,6 +4539,31 @@ mod tex_target_tests {
         // Not a candidate for a non-TeX target (characterization).
         let md = present("html", out());
         assert!(!md.contains("{=tex}"), "{md}");
+    }
+
+    #[test]
+    fn a_latex_environment_is_a_raw_tex_block_for_a_tex_target() {
+        // pandas' `Styler.to_latex` is a `\begin{tabular}` environment. Q1 classes any
+        // `\begin{` as math and leaves it in the markdown for Pandoc's `raw_tex`; qmd has
+        // no `raw_tex`, so the `{lr}` braces would not parse. A TeX target fences it.
+        let table = "\\begin{tabular}{lr}\n\\toprule\n & a \\\\\n\\bottomrule\n\\end{tabular}\n";
+        for format in ["pdf", "latex", "context"] {
+            let md = present(
+                format,
+                vec![display(
+                    &[
+                        ("text/latex", serde_json::json!([table])),
+                        ("text/plain", serde_json::json!("x")),
+                    ],
+                    serde_json::json!({}),
+                )],
+            );
+            assert!(
+                md.contains("```{=tex}\n\\begin{tabular}{lr}")
+                    && !md.contains("cell-output-markdown"),
+                "{format}:\n{md}"
+            );
+        }
     }
 
     #[test]

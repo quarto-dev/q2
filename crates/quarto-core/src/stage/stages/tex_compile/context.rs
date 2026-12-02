@@ -424,18 +424,19 @@ mod tests {
         assert!(matches!(err, ContextError::NotFound(_)), "{err:?}");
     }
 
-    /// A command that sleeps `secs` seconds (a script on Unix, `ping` on Windows, where the
-    /// cancellation tests need a manual run).
-    fn sleeping(dir: &Path, secs: &str) -> CommandSpec {
+    /// The run command for `tex`, made to sleep `secs` seconds (a script on Unix, `ping` on
+    /// Windows). `command` replaces the program's arguments with the recipe's, so on Windows the
+    /// ping arguments are set after it; otherwise `ping` would take `doc.tex` as its host.
+    fn sleeping(dir: &Path, secs: &str, tex: &Path) -> CommandSpec {
         #[cfg(unix)]
         {
-            script(dir, &format!("sleep {secs}"))
+            command(script(dir, &format!("sleep {secs}")), tex, &[])
         }
         #[cfg(not(unix))]
         {
             let _ = dir;
             let n = secs.parse::<f64>().unwrap_or(1.0).ceil() as u32 + 1;
-            let mut spec = CommandSpec::new("ping");
+            let mut spec = command(CommandSpec::new("ping"), tex, &[]);
             spec.args = vec!["-n".into(), n.to_string().into(), "127.0.0.1".into()];
             spec
         }
@@ -514,7 +515,7 @@ mod tests {
     fn a_run_past_the_budget_is_stopped_as_timed_out() {
         let dir = tempfile::tempdir().unwrap();
         let tex = dir.path().join("doc.tex");
-        let spec = command(sleeping(dir.path(), "5"), &tex, &[]);
+        let spec = sleeping(dir.path(), "5", &tex);
         let started = Instant::now();
         let err = run(
             &CompileLock::new(),
@@ -538,7 +539,7 @@ mod tests {
     fn a_cancel_ends_the_run_as_cancelled() {
         let dir = tempfile::tempdir().unwrap();
         let tex = dir.path().join("doc.tex");
-        let spec = command(sleeping(dir.path(), "5"), &tex, &[]);
+        let spec = sleeping(dir.path(), "5", &tex);
         let cancel = Cancellation::new();
         let started = Instant::now();
         let err = std::thread::scope(|s| {

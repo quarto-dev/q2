@@ -64,7 +64,6 @@ fn render_isolated(
         .env("PATH", std::env::join_paths(path_dirs).unwrap())
         .env("QUARTO_PANDOC", pandoc)
         .env("HOME", home)
-        .env("USERPROFILE", home)
         .env("APPDATA", home)
         .env_remove("TINYTEX_DIR")
         .output()
@@ -138,7 +137,7 @@ fn tectonic_builds_the_fixture_in_place_and_with_an_output_dir() {
         return;
     }
     let tmp = TempDir::new().unwrap();
-    let dir = tmp.path().canonicalize().unwrap();
+    let dir = dunce::canonicalize(tmp.path()).unwrap();
     write(&dir.join("refs.bib"), BIB);
     write(&dir.join("doc.qmd"), FIXTURE);
     let (ok, out) = render(&dir, &[], "doc.qmd");
@@ -173,7 +172,7 @@ fn a_failed_tectonic_compile_is_code_6_without_a_log_path() {
         return;
     }
     let tmp = TempDir::new().unwrap();
-    let dir = tmp.path().canonicalize().unwrap();
+    let dir = dunce::canonicalize(tmp.path()).unwrap();
     write(
         &dir.join("bad.qmd"),
         "---\ntitle: Bad\nformat:\n  pdf:\n    pdf-engine: tectonic\n---\n\n```{=latex}\n\\q2undefinedmacro\n```\n",
@@ -203,7 +202,7 @@ fn a_missing_tectonic_is_code_4_naming_the_places_searched() {
         return;
     };
     let tmp = TempDir::new().unwrap();
-    let dir = tmp.path().canonicalize().unwrap();
+    let dir = dunce::canonicalize(tmp.path()).unwrap();
     write(
         &dir.join("doc.qmd"),
         "---\ntitle: T\nformat:\n  pdf:\n    pdf-engine: tectonic\n---\n\nHi.\n",
@@ -268,13 +267,22 @@ struct EngineOnly {
 }
 
 fn engine_only() -> Option<EngineOnly> {
+    if cfg!(windows) {
+        // A Windows TeX tree finds its `texmf.cnf` and formats from the executable's own
+        // location, so copies of the engines in a directory without `tlmgr` cannot run.
+        quarto_test::skip_allowed(
+            "engine-without-tlmgr",
+            "a Windows TeX tree cannot be reached through copies that omit tlmgr",
+        );
+        return None;
+    }
     let source = engine_source()?;
     let Some(pandoc) = pandoc() else {
         quarto_test::skip_tex("pandoc", "pandoc is not on PATH");
         return None;
     };
     let tmp = TempDir::new().unwrap();
-    let dir = tmp.path().canonicalize().unwrap();
+    let dir = dunce::canonicalize(tmp.path()).unwrap();
     let shim = dir.join("shim-bin");
     engine_only_bin(&source, &shim);
     assert!(!shim.join("tlmgr").exists(), "the shim has no tlmgr");
