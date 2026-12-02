@@ -168,7 +168,11 @@ runs:
         # in a biblatex fixture. makeindex rejects --version, so it is checked
         # by presence.
         for tool in pdflatex xelatex lualatex bibtex latexmk biber; do
-          "$tool" --version >/dev/null || { echo "::error::$tool --version failed"; exit 1; }
+          "$tool" --version >/dev/null || {
+            # biber is a PAR-packed Perl program; on Windows it failed here with a bad
+            # `inc\lib\C:\` cache path (run 46783727890). Show what it ran with.
+            echo "::group::$tool diagnostics"; command -v "$tool"; env | grep -iE '^(perl|par_|tmp|temp)' || true; "$tool" --version 2>&1 | head -5 || true; echo "::endgroup::"
+            echo "::error::$tool --version failed"; exit 1; }
         done
         command -v makeindex >/dev/null || { echo "::error::makeindex missing"; exit 1; }
         # ConTeXt (plan 6.2): the launcher must run, and a minimal document

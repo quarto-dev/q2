@@ -39,6 +39,10 @@ fontspec
 unicode-math
 microtype
 lm
+# The EC fonts (ecrm1095 and kin): with `lm` alone, the default template's T1 text at
+# 11pt still asks for ecrm1095, and without `ec` mktextfm has no source to build it from
+# (CI run 46783727890: tex_engines::without_tlmgr_...).
+ec
 lm-math
 xcolor
 # Graphics and links
