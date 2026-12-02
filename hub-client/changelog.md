@@ -26,11 +26,11 @@ WASM rebuild is needed for a changelog-only edit.
 ### 2026-11-24
 
 - [`d1ef77b2e`](https://github.com/quarto-dev/q2/commits/d1ef77b2e): The preview now renders code folding (`code-fold`, `code-summary`), line numbers (`code-line-numbers`, `.number-lines`) and code annotations; clicking an annotation number highlights its lines
-- [`d1176312a`](https://github.com/quarto-dev/q2/commits/d1176312a): A preview link can name the person with `?as=Name` (and `?color=`), so cursors show that name instead of a random one
+- [`dccc7d14e`](https://github.com/quarto-dev/q2/commits/dccc7d14e): A preview link can name the person with `?as=Name` (and `?color=`), so cursors show that name instead of a random one
 
 ### 2026-11-19
 
-- [`1d0b1e1a5`](https://github.com/quarto-dev/q2/commits/1d0b1e1a5): A file the project owner replaces shows a notice and freezes while it swaps, and a banner appears while the owner is mid-operation
+- [`346f3ed3b`](https://github.com/quarto-dev/q2/commits/346f3ed3b): A file the project owner replaces shows a notice and freezes while it swaps, and a banner appears while the owner is mid-operation
 
 ### 2026-11-17
 
