@@ -335,6 +335,8 @@ fn the_pandoc_route_without_tex_gives_q2s_own_error_first() {
         .env("PATH", "")
         .env("QUARTO_PANDOC", pandoc)
         .env("HOME", &dir)
+        // CI points TINYTEX_DIR at its TeX tree, which would let the render find TeX.
+        .env_remove("TINYTEX_DIR")
         .output()
         .expect("spawn q2");
     let all = text(&out);

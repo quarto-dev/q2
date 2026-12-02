@@ -65,6 +65,8 @@ fn skip_reason_names_a_closed_gate() {
             "--nocapture",
         ])
         .env("QUARTO_NO_NETWORK", "1")
+        // CI sets QUARTO_REQUIRE_TEX=1, which makes a closed network gate a panic, not a reason.
+        .env_remove("QUARTO_REQUIRE_TEX")
         .env("TEX_LAYOUT_CHILD", "1")
         .output()
         .unwrap();

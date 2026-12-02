@@ -247,11 +247,10 @@ fn index_builds_with_makeindex() {
 #[test]
 fn eps_image_converts_to_pdf() {
     let Some(engine_dir) = engine() else { return };
-    if !tool_available(
-        "ghostscript",
-        tool_runs(engine_dir.as_deref(), "gs", &["-v"]),
-        "ghostscript",
-    ) {
+    // CI installs no Ghostscript (`.github/skip-ledger-allowlist.txt`), so its absence is an
+    // allowed skip, not `QUARTO_REQUIRE_TEX`'s failure.
+    if !tool_runs(engine_dir.as_deref(), "gs", &["-v"]) {
+        quarto_test::skip_allowed("ghostscript", "ghostscript is missing");
         return;
     }
     let (_tmp, dir, _t) = build_fixture("eps", "estopdf.qmd", engine_dir.as_deref());
@@ -408,12 +407,16 @@ fn latex_auto_mk_false_builds_without_latexmk() {
         );
         return;
     };
-    let out = Command::new(Q2_BIN)
-        .current_dir(&dir)
+    // The rewritten `PATH` drops every directory that holds `latexmk`. On a runner whose TeX
+    // links sit beside pandoc (macOS: `/usr/local/bin`) that drops pandoc too, so name it.
+    let mut cmd = Command::new(Q2_BIN);
+    cmd.current_dir(&dir)
         .args(["render", "doc.qmd", "--to", "pdf"])
-        .env("PATH", engine_only)
-        .output()
-        .expect("spawn q2");
+        .env("PATH", engine_only);
+    if let Some(pandoc) = find_on_path("pandoc") {
+        cmd.env("QUARTO_PANDOC", pandoc);
+    }
+    let out = cmd.output().expect("spawn q2");
     assert!(out.status.success(), "{}", text(&out));
     assert!(pdf_text(&dir.join("doc.pdf")).contains("MatrixBodyMarker"));
 }
