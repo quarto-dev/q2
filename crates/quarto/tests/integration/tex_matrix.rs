@@ -378,7 +378,7 @@ fn pdf_engine_after_the_double_dash_selects_the_engine() {
         engine_dir.as_deref(),
         &["doc.qmd", "--to", "pdf", "--", "--pdf-engine", "lualatex"],
     );
-    assert!(out.status.success(), "{}", text(&out));
+    assert!(out.status.success(), "{}", text_and_logs(&out, &dir));
     assert!(pdf_text(&dir.join("doc.pdf")).contains("MatrixBodyMarker"));
     // The default engine is not LuaTeX, so the log's banner names the engine that ran.
     let log = std::fs::read_to_string(dir.join("doc.log")).unwrap();
