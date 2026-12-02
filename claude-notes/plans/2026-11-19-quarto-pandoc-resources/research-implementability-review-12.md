@@ -81,8 +81,15 @@ as this report:
   the check\'s test and decision 52\'s wording changed.
 - **R5:** the count is nine (plan 05).
 
-All 25 table rows are fixed. Reviewer findings that this note did not confirm (B-F9, B-F11, B-F14, B-F15, B-F17, B-F23, B-F24 and
-B-F25) stay open and are not in the table.
+All 25 table rows are fixed. The eight reviewer findings that the table did not carry (B-F9, B-F11, B-F14, B-F15, B-F17, B-F23,
+B-F24 and B-F25) were then checked against the text, confirmed and fixed in a second commit. B-F14 resolved without a ruling:
+revealjs, HTML and dashboard are native in q2 (`PandocTarget::for_identifier` returns `None`), so the classification test has no
+input for them and the Q1 differential alone covers them.
+
+A third pass reviewed the first fix commit as a worker would and found 14 defects, all fixed in a third commit. The main one: the
+Typst-partial check would have gone red when plan 08c added `editorial-marks.typ`, because no exemption file existed. The
+declared-Q1-changes list is now the file `scripts/ci/q1-declared-partials.txt` (plan 01b creates it empty, plan 08c row 14 lists the
+partial), and decisions 11, 52, 85 and 151 match the plans.
 
 ## Recommendation
 

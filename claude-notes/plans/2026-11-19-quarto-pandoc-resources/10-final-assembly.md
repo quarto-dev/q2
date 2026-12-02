@@ -75,28 +75,46 @@ same changes, squashed, with the subtree re-added at the tag. Plan 09 has alread
 Each outward push is a stopping point, and `main` in q2 may move while the user is away (decision 144). Work through these steps in
 order and stop at the first one that applies.
 
-1. **Find where the work stopped.** Run `git status`, `git log --oneline -5`, `git branch --list 'history/*'` (the `DEV` snapshot
-   of step 2 is a `history/...` branch), `git log --merges --oneline -3 -- resources/pandoc-resources` (the tip subtree merge, if
-   step 2 finished), and, when permission 6 was used, `git ls-remote origin <branch>` against `git rev-parse HEAD`. Then read
-   the recorded `DEV`, `OLD`, `NEW` and tag values in this plan\'s test specification.
-2. **A stop before step 2 finished** (no `history/...` snapshot, or one with no tip subtree merge on the branch; `NEW` is the
-   merge-base of the assembled branch, so it does not exist yet): nothing here is stale. Resume at the first unchecked step-2 item, and plan 09\'s resume note covers its rows 0 to 5.
-3. **A stop after step 2**: `git fetch origin`, then compare `git rev-parse origin/main` with the recorded `NEW`. If they are equal,
-   nothing below is stale; go to the next unchecked item.
-4. **`main` moved**: redo step 3 (drop the tip subtree merge, rebase, re-add), record the new `NEW`, re-run the `comm -13` check, the
-   replay oracle and `cargo xtask verify` (with the WASM leg), and treat the previous rows\' evidence as stale. When the branch is
-   already on origin, the permission 6 push is a force-push: `git push --force-with-lease origin HEAD:feature/quarto-pandoc-resources`
-   (the same refspec as permission 6), and it needs the user\'s yes again. The permission 7 Windows run repeats at the new tip.
-5. **Conflicts in regenerated artifacts** (`pandoc-request.golden.json`, the recordings, the TeX snapshots and the `.sha256`
+1. **Find where the work stopped.** Read this plan\'s Recorded values table, then run `git status`, `git log --oneline -5`,
+   `git branch --list 'history/*'` and, when permission 6 was used, `git ls-remote origin <branch>` against `git rev-parse HEAD`.
+   The development branch also carries subtree merges from the pulls of plans 02a to 08c, so a subtree merge alone does not show
+   that step 2 finished; use the table and the checks below.
+2. **`DEV` is empty**: step 2 has not started. Start at step 2a; plan 09\'s resume note covers its rows 0 to 5.
+3. **`DEV` is set and `ASSEMBLED` is empty, or `HEAD` equals `git rev-parse <DEV>`**: the squash has not happened. Resume at step 2a
+   (the snapshot already exists; do not take another).
+4. **`ASSEMBLED` is set, and `git log --merges --oneline <DEV>..<ASSEMBLED> -- resources/pandoc-resources` prints nothing**: the
+   squash happened and the re-add did not (or stopped halfway). If the working tree is dirty or a rebase is in progress, abort it
+   (`git rebase --abort` or `git reset --hard <the squash commit>`), then resume at step 2b.
+5. **That command prints one merge**: the re-add finished. Resume at step 2c (record `NEW` and `TAG-SHA`, then run the checks), and
+   continue with the first unchecked item of the checklist.
+6. **Everything through 2d is checked**: `git fetch origin`, then compare `git rev-parse origin/main` with `NEW`. If they are
+   equal, nothing is stale; go to the next unchecked item. If `main` moved, redo step 3 (drop the tip subtree merge, rebase,
+   re-add), update `NEW`, re-run the `comm -13` check, the replay oracle and `cargo xtask verify` (with the WASM leg), and treat
+   the previous rows\' evidence as stale. When the branch is already on origin, the permission 6 push is a force-push,
+   `git push --force-with-lease origin HEAD:feature/quarto-pandoc-resources` (the same refspec as permission 6), and it needs the
+   user\'s yes again. The permission 7 Windows run repeats at the new tip.
+7. **Conflicts in regenerated artifacts** (`pandoc-request.golden.json`, the recordings, the TeX snapshots and the `.sha256`
    files) can occur when `main` re-records them (it did once, in #1388). Resolve each by regenerating it from the rebased tree, not
    by picking a side.
 
 Plan 09\'s rows before the push keep their evidence unless a repo commit landed after Gate 2 (decision 61). The org-policy and
 secret-scanning reads of plan 09 expire and re-run before any further public push.
 
+## Recorded values
+
+| Name | Value | Command that produced it | SHA it ran on |
+|---|---|---|---|
+| DEV | | the `history/...` snapshot name of step 2a | |
+| ASSEMBLED | | the assembled branch name | |
+| OLD | | OLD-BASE from plan 00 | |
+| NEW | | `git merge-base <assembled> origin/main`, updated after every rebase | |
+| TAG-SHA | | `git rev-parse 'v0.1.0^{commit}'` | |
+
 ## Test specification (first)
 
-- [ ] Before the squash, record `DEV` (the snapshot name) and the three values `OLD`, `NEW` and the commit `v0.1.0` points at in this plan; the `comm -13` check above is the test, and it must print exactly the files decision 61 names. After every rebase of step 3, `git fetch origin` and re-run it with the new `NEW`; the last run before the PR is the one that counts (decision 61).
+- [ ] Record the values in the `## Recorded values` table below as they arise, and run the `comm -13` check above as the test: it
+  must print exactly the files decision 61 names. After every rebase of step 3, `git fetch origin`, update `NEW`, and re-run it;
+  the last run before the PR is the one that counts (decision 61).
 - [ ] Mutation check: touch a file outside the prefix that `git diff --name-only $OLD $NEW` does not list (a file `main` also
   changed would pass the subset test); the `comm -13` check must print it. Second mutation: in a file that `main` also changed,
   drop the development branch's edit from the assembled branch; the per-file patch comparison must print it (verified in a scratch
@@ -105,10 +123,13 @@ secret-scanning reads of plan 09 expire and re-run before any further public pus
 ## Checklist
 
 - [ ] Step 1 is development, tracked in plans 02a to 08c; this plan starts after plan 09.
-- [ ] Step 2: snapshot to `history/...`, `/git-revise squash` with the subtree commits dropped, re-add the subtree from the `v0.1.0` tag (release policy), run the `comm -13` check, and re-run the replay oracle and `cargo xtask verify` (with the WASM leg) on the assembled branch; record the SHAs.
+- [ ] Step 2a: snapshot the development branch to `history/...` and record it as `DEV`; then `/git-revise squash` with `BASE=<OLD-BASE>` and the subtree commits dropped, on the assembled branch (record its name as `ASSEMBLED`).
+- [ ] Step 2b: re-add the subtree from the `v0.1.0` tag with the release policy (`cargo xtask pull-pandoc-resources re-add --from <the repo's URL> --ref v0.1.0`).
+- [ ] Step 2c: record `NEW` (`git merge-base <assembled> origin/main`) and `TAG-SHA` (the commit `v0.1.0` points at), and run the `comm -13` check and the per-file patch comparison.
+- [ ] Step 2d: re-run the replay oracle and `cargo xtask verify` (with the WASM leg) on the assembled branch; record the SHAs.
 - [ ] Step 3: before each rebase onto `main`, drop the tip subtree merge, rebase, re-add (the xtask mode that re-adds at the current tip); never rebase with the merge in place.
 - [ ] Step 4: plan 09\'s permissions 3 to 5 (push `main`, apply the ruleset, tag `v0.1.0`) and the publish job are done before this plan; re-check six split tags and the six split ids against the `manifest.json` asset; check the tree equality; open the q2 PR as a merge.
-- [ ] Write the "Resuming after a pause" procedure above into the plan notes as it is used, and record `NEW` after every rebase.
+- [ ] Update the Recorded values table after every rebase (`NEW`) and after each step of step 2 (`DEV`, `ASSEMBLED`, `TAG-SHA`).
 - [ ] **Permission 6** (the user\'s own yes): push the assembled q2 branch with `git push origin HEAD:feature/quarto-pandoc-resources` (the refspec, per `.claude/rules/worktrees.md`; the remote branch name is `feature/quarto-pandoc-resources` unless the user names another); the remote tip must equal the assembled tip, so check that `git ls-remote origin <branch>` equals `git rev-parse HEAD`; then open the q2 PR as a merge.
 - [ ] **Permission 7** (the user\'s own yes; decision 68): after the PR opens, dispatch the Windows suite with `gh workflow run
   test-suite.yml --ref <branch> -f runners='["windows-latest"]'` at the assembled tip (the command prints nothing useful; find the

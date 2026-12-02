@@ -103,7 +103,7 @@ Q1\'s engine-free smoke documents, rendered by the harness\'s sampler, not `test
 `SOURCE_DATE_EPOCH` (epub normalized; docx and pptx need the share root at the same absolute path or normalized, because callout
 icons put it into `descr`), every difference on the allow-list. `scripts/q1-differential` names its normalizers (random
 temporary-directory names and the mermaid timestamp, the 4 of 103 rehearsal outputs that differed for those reasons alone) and its
-sample rule (a fixed list of fixture paths checked into the harness, not a random draw), so the gate is a command with a pass or
+sample rule (a fixed list of fixture paths, one per line, relative to the repo root, in `scripts/q1-differential-fixtures.txt`, not a random draw; a fixture document that Q1 does not ship is committed under `scripts/ci/fixtures/` and listed from there), so the gate is a command with a pass or
 fail, not a judgment. It takes `--q1-root` and prints the Deno, pandoc and Q1 commit ids as the first lines of its report, so a
 gate run is attributable.
 **Step 8. Tool behavior.** A second run of the pull tool with nothing new prints "No new commits to merge" for every row; a change in one
@@ -208,7 +208,7 @@ byte-identical to `git archive cda410214`, and `diff -r` was empty for each.
   03b and 08c each re-run it at their end (decision 40) and record the result in their own notes.
 - [ ] Commit the blobs, `scripts/capture-q1-params`, `scripts/q1-dump-default-list`, `scripts/pandoc-capture.sh` and `scripts/q1-differential` to the repo\'s `main`, after running the path-leak grep (done-condition (b)) on the staged diff, because the commit becomes public history; record
   the repo SHA. Plan 01c, and so Gate 2, needs this (decision 67): plan 01c\'s identity job reads these files.
-- [ ] Push this plan\'s commits to the staging repo under permission row 2 of plan 09 before plan 01c runs, and record the staging repo SHA.
+- [ ] Push this plan\'s commits to the staging repo under permission row 2 of plan 09 before plan 01c runs, and record the staging repo SHA, with the push command, under `## Row 2` in `09-evidence/permissions.md` (plan 09).
 - [ ] **Rehearse the Q1 revert (decision 117).** This item waits for plan 01b\'s `make-manifest` and `verify-q1-subtrees` items, and plan 01b\'s runbook item waits for this item\'s result: an order between items that adds no edge to the plan graph (decision 117). In the scratch Q1, undo the six-row adoption after the null-seam pull, once by reverting the merge and once by pulling an older tag, run `scripts/verify-q1-subtrees` after each against local manifests built with `scripts/make-manifest` (no release exists yet), and record which one leaves the trailers and the tool in a working state; plan 01b\'s Q1 pull runbook states that procedure with its exact commands. If neither leaves a working state, stop and ask the user: a rollback that resets the Q1 branch is the user's decision after the rehearsal (decision 117), and the runbook does not offer it until then.
 - [ ] Record the real result of the rehearsal in this plan (counts, timings, the 200-local figures from the real
   `buildFilter`).

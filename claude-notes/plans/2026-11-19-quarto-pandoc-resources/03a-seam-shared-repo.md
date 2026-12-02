@@ -288,11 +288,12 @@ does not). The lock file, `filters/modules/profile_contract.lock` (JSON; decisio
 parses the template, so a partial referenced from `definitions.typ` (or another Typst template) that is not on Q1\'s list fails
 every Q1 Typst render with exit 97. That list is the only place in Q1 that enumerates files the repo adds (a dummy module was
 harmless; a dummy partial failed; `typst-gather` and `copy-typst-partials.ts` tolerated it). So `CONTRACT.md` says: a new
-referenced Typst partial goes on the declared-Q1-changes list (the `format-typst.ts` partial list that the repo CI check compares;
-it is not the differential allow-list of plan 07a0) together with the one-line Q1 list addition, and does not land before Q1
-carries that line. A repo CI check compares the partials the Typst templates reference with Q1\'s list at the pinned commit (read
-from the same Q1 checkout as the identity check of decision 46) and fails on a difference; `editorial-marks.typ` is the first
-entry.
+referenced Typst partial is a declared Q1 change. It goes on the declared-Q1-changes list, the repo file
+`scripts/ci/q1-declared-partials.txt` (one partial name per line; created empty by plan 01b; it is not the differential allow-list
+of plan 07a0), together with the one-line addition to Q1\'s partial list, and it does not land before Q1 carries that line. A repo
+CI check (plan 01b) passes when every partial that the Typst templates reference is on Q1\'s list at the pinned commit or on the
+declared list, and fails, naming the partial, otherwise; `editorial-marks.typ` is the first entry of the declared list (plan 08c
+row 14). Once the pin moves to a Q1 commit that carries the line, the entry is deleted from the file.
 
 **The direction-2 guards run in the repo\'s CI as well as in q2.** The repo\'s CI checks that every global
 and arity the contract lists exists in the shared code (the check is host-neutral: it tests that public

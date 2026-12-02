@@ -150,8 +150,8 @@ not re-litigate them.
     compared case-insensitively. The `crossref_numbering` module and its mode stay in the shared repo
     (plan 03); only q2\'s profile chooses `external`.
 11. **Seams land in the shared repo; every change there is Q1-safe or allow-listed.** A change is Q1-safe when Q1\'s output is
-    byte-identical; a deliberate, declared Q1 change (a bug fix, or row 11) goes on the allow-list in plan 07 (see "Rules for the
-    work"). One declared prerequisite (decision 20): a Q1 that takes the repo must carry the one-line `format-typst.ts`
+    byte-identical; a deliberate, declared output change (a bug fix, or row 11) goes on the differential allow-list of plan 07 (see "Rules for the
+    work"), and a declared Q1 source change (row 14\'s Typst partial, decision 52) goes on the declared-Q1-changes list. One declared prerequisite (decision 20): a Q1 that takes the repo must carry the one-line `format-typst.ts`
     partial-list addition, so "Q1-safe" for row 14 means safe for a Q1 that has taken the 07b change; Q1 does not pull the repo
     before then, so no released Q1 breaks. **Review date: 2027-06-30, or six months after the first public push if that is
     later.** If Q1 has then neither merged the adoption change (07b) nor given a dated plan to, "Q1-safe" stops being a gate and
@@ -326,7 +326,7 @@ not re-litigate them.
     checkout (the seeded history plus the seam and CI commits) found no leaks (gitleaks 8.30.1, 2,369 commits, merge diffs not
     scanned). The token-pattern scan in `check-history` stays.
 52. **A Typst partial the repo adds is a declared Q1 change, enforced in CI.** `CONTRACT.md` says a new partial referenced from a
-    Typst template goes on the declared-Q1-changes list with the one-line `format-typst.ts` addition (this is not the differential
+    Typst template goes on the declared-Q1-changes list (`scripts/ci/q1-declared-partials.txt`) with the one-line `format-typst.ts` addition (this is not the differential
     allow-list of decision 130) and does not land before Q1 carries it (generalizing decision 20 beyond `editorial-marks.typ`); a repo CI check compares the referenced partials with Q1\'s staged
     list at the pin. That list is the only place where Q1 enumerates files the repo adds. Plans 03, 01.
 53. **The pruning ledger lives at `crates/quarto-core/filter-host/ledger.jsonl`**, next to the profile whose `excluded` table it
@@ -494,9 +494,9 @@ not re-litigate them.
     Plans 03b, 08a, 08b, 08c, 09.
 84. **No repo commit is pulled into q2 before plan 04b is done** (protects decision 61\'s baseline id). Plan 05 uses
     `--share-dir` (decision 82) and plan 03b starts after 04b. Plans 04b, 05.
-85. **Prototype inputs are committed first.** Plan 00\'s first items copy the spike and the CI-script prototypes and the
-    eleven reachability-twin fixtures into `claude-notes/plans/2026-11-19-quarto-pandoc-resources/prototypes/`, with fixtures stored as `<name>.qmd.txt`
-    so the strict notes render does not treat them as notes, and create `09-evidence/`. Plans 00, 01b, 01c, 03a, 04b, 05.
+85. **Prototype inputs are committed first.** Plan 00\'s first items copy the spike and the CI-script prototypes
+    into `claude-notes/plans/2026-11-19-quarto-pandoc-resources/prototypes/` (any `.qmd` stored there is named `<name>.qmd.txt`
+    so the strict notes render does not treat it as a note) and create `09-evidence/`; plan 04b writes the eleven reachability-twin fixtures. Plans 00, 01b, 01c, 03a, 04b, 05.
 86. **Folded into 74.** A row that becomes excluded must carry `gate`, `owner` and `revisit`.
 87. **Folded into 75.** A `members_removed` expansion overrides older rows.
 88. **The generated `excluded` table is a sibling file.** `gen-excluded` writes it to
@@ -700,7 +700,7 @@ environment, failure message texts, `.gitattributes` lines, CI token split) are 
 150. **Gate 5 checks that the carry is gone and that the trees agree.** `git diff main q2-carry` in the clone prints nothing, and q2's
     `HEAD:resources/pandoc-resources` equals the repo tip's tree. If either fails, the worker stops and asks before permission row 3.
     Plan 09.
-151. **Folded into 122.** `pull` and `re-add` have no default `--from`, and a release manifest has a stated source.
+151. **Folded into 122.** `pull` and `pull-check` have no default `--from` (`re-add` is in 122), and a release manifest has a stated source.
 152. **Folded into 61.** Plan 10\'s `comm -13` check prints an exact set and is backed by a per-file patch comparison.
 153. **Plan 10 step 3 re-adds with `--from <the repo's URL> --ref <the v* tag of the dropped subtree merge>`** (`v0.1.0` until a later
     pull lands), the same call as step 2 (applies decision 140). Plan 10.
@@ -880,10 +880,14 @@ q2 checkout and "repo" is `quarto-pandoc-resources`; paths without a prefix are 
 |---|---|---|---|---|
 | Carry branch and carry tip | branch `q2-carry` in `~/src/quarto-pandoc-resources` (unpushed; gone before the first push) | a per-row stack of q2's patches over the repo's `main`; the carry tip is its head commit | 01a builds it; 02a, 03a, 05, 08a, 08b and 08c rebase it (decision 128) | q2 pulls with `--ref <carry tip>` (02a, 03b, 08a to 08c), the replay oracle (04a), Gate 5 in 09 (`git diff main q2-carry` prints nothing) |
 | OLD-BASE | `## Recorded values` heading of plan 00 | a 40-character sha: `git merge-base HEAD origin/main`, taken after the rebase onto the TeX epic | 00 | 09 (the citation grep scope), 10 (the squash `BASE` and the `comm -13` check) |
-| Baseline values | `## Recorded values` heading of plan 00 | BASELINE-SHARE-VERSION (`share_tree_version` of the golden) and BASELINE-RECORDING-ID (`recordings/share/<id>`) | 00 | 03b, 04b, 06b |
+| Baseline values | `## Recorded values` heading of plan 00 | BASELINE-SHARE-VERSION (`share_tree_version` of the golden) and BASELINE-RECORDING-ID (`recordings/share/<id>`) | 00 | 03b, 04b, 06b, 08b |
+| Pin values | `## Recorded values` heading of plan 00 | PIN-SHA (the frozen Q1 commit), FETCH-DATE, BASELINE-COMMIT and REGENERATED-COMMIT | 00 | 01a (the seed base), 01c and 09 (Gate 1) |
+| Seed tips | `## Recorded values` heading of plan 01a | SEED-TIP (equal to `q1/base`) and MAIN-TIP (the tip of `main`, later than SEED-TIP) | 01a | 09 (rows 1 and 3a, the pre-push check) |
+| Declared Q1 partials | `scripts/ci/q1-declared-partials.txt` | one Typst partial name per line: partials the repo adds that Q1\'s `format-typst.ts` list at the pin lacks (decision 52); not the differential allow-list | 01b creates it empty; 08c row 14 adds `editorial-marks.typ` | the Typst-partial check (01b) |
 | Pins file | `PINS.toml` | `schema = 1`, the Q1 commit the six trees match (`commit`) and its `describe`, and the pandoc versions each consumer targets (`[pandoc] targets`) | 01a seeds it; `scripts/import-from-q1` (01b) moves `commit` and `describe`, not `pandoc.targets` | 01b (the pandoc-pin check and the CI pandoc version read `pandoc.targets`), 01c (identity check at the pinned commit), 02a (pull), 02b (the alarm, once the subtree lands) |
 | Release manifest | the `manifest.json` asset of each GitHub Release | schema-versioned JSON: release commit, `root_tree`, and per tree the split id and tree id | the publish job (01b) | `scripts/verify-q1-subtrees` (01b), q2 `pull` (02a), 07a-1 |
 | Q1 params blobs | `scripts/ci/q1-params-<format>.b64` (typst, html, docx, latex) | base64 `QUARTO_FILTER_PARAMS` captured from a real Q1 render, path-valued keys scrubbed | 07a-0 (with `scripts/capture-q1-params`) | 01c (identity job, stale-blob guard) |
+| Differential fixture list | `scripts/q1-differential-fixtures.txt` | one fixture path per line, relative to the repo root | 07a-0 creates it; 08a adds the row 11 document | `scripts/q1-differential` (07a-0), 07a-1 |
 | Differential allow-list | `scripts/q1-differential-allowlist.txt` | one entry per line: `<fixture-path>`, a tab, `<output-file-or-glob>`, a tab and `<reason>`; only row 11 (decision 130) | 07a-0 creates it empty; 08a adds row 11 | `scripts/q1-differential` (07a-0), 07a-1 |
 | Corpus manifest | Q: `crates/quarto-core/tests/fixtures/pandoc-recordings/recordings/corpus-manifest.json` | an array of `{recording, fixture, format, class, share_tree}` sorted by `recording`; `class` is `q2-reachable` or `synthetic`; its sha256 is `corpus_id` | 04b | 03b (ledger schema), 06a, 06b (derives `reach`) |
 | Expected diffs | Q: `expected-diffs.toml` beside the recordings | one entry per `{recording, format, commit, reason}`, deleted when the baseline is re-recorded | 08a and 08c add entries (format defined in 04a) | the identity driver (04a) |
@@ -966,16 +970,6 @@ Research notes (evidence behind the plans):
 
 ## Gates before the repo\'s first push
 
-**Rechecking a Q1 fact.** A Q1 line number, behavior or count in any plan holds at the frozen base `cda410214`. Recheck it with
-`git -C /Users/gordon/src/q2/external-sources/quarto-cli show cda410214:<path>` (or `grep -n` on that output). A count taken from a
-scratch corpus rather than from Q1 (a file count in a scratch tree, for example) cannot be rechecked from a clone, so it is a
-spot-check and gates nothing.
-
-**Shell conventions.** Every command in the plans assumes a POSIX shell (bash or zsh) on macOS or Linux, with `git`, `gh`, `jq`
-and `xargs` on the path. Several use bash features, such as process substitution (`comm -13 <(…) <(…)`) in plan 10. On Windows,
-run them in WSL or Git Bash; the Windows suite of permission 7 tests q2 itself and runs the plans\' commands nowhere. CI jobs of
-the shared repo run on Linux.
-
 The six gates, their evidence, the order of the user\'s permissions and the Windows dispatch (decision 68) are plan
 [09](2026-11-19-quarto-pandoc-resources/09-gates-and-first-push.md). In short: Gate 1 (plan 00\'s baseline and the
 frozen pin), Gate 2 (every plan in plan 09\'s header done, except 07a-1 (Gate 4) and 02b (Gate 6), and the repo\'s CI green in the private staging repo, with
@@ -1027,6 +1021,16 @@ These checks decide details of plans 03, 05 and 08 (scratch prototypes only; not
    and only refines an estimate.
 
 ## Rules for the work
+
+**Rechecking a Q1 fact.** A Q1 line number, behavior or count in any plan holds at the frozen base `cda410214`. Recheck it with
+`git -C /Users/gordon/src/q2/external-sources/quarto-cli show cda410214:<path>` (or `grep -n` on that output). A count taken from a
+scratch corpus rather than from Q1 (a file count in a scratch tree, for example) cannot be rechecked from a clone, so it is a
+spot-check and gates nothing.
+
+**Shell conventions.** Every command in the plans assumes a POSIX shell (bash or zsh) on macOS or Linux, with `git`, `gh`, `jq`
+and `xargs` on the path. Several use bash features, such as process substitution (`comm -13 <(…) <(…)`) in plan 10. On Windows,
+run them in WSL or Git Bash; the Windows suite of permission 7 tests q2 itself and runs the plans\' commands nowhere. CI jobs of
+the shared repo run on Linux.
 
 - **Tests first.** Each child plan opens with its test specification; for spike work the first item
   is the oracle that will judge it.

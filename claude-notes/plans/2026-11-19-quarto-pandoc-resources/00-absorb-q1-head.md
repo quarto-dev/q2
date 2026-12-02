@@ -138,14 +138,17 @@ Effects on q2:
 
 - [ ] Create `claude-notes/plans/2026-11-19-quarto-pandoc-resources/09-evidence/` with an empty `.gitkeep` (plans 01b, 01c and 07a0 write into it before plan 09 starts; decision 85).
 - [ ] Copy the prototypes that later plans cite into `claude-notes/plans/2026-11-19-quarto-pandoc-resources/prototypes/` (decision
-  85): the scripts and notes of the spike `qpr-git-spike/` and the CI scripts (`identity.sh`, `resplit-guard.sh`, the
-  `import-from-q1` prototype, `qpr-git-harness.sh`). Copy files, never the scratch trees: the four directories below hold 1 to 5 GB
-  each (up to 15,000 `.qmd` files), so list their top-level files with `find <dir> -maxdepth 2 -type f \( -name '*.sh' -o -name
-  '*.py' -o -name '*.md' -o -name '*.toml' \)` and copy those. The eleven reachability-twin fixtures of plan 04b are not in any of
-  them; plan 04b writes them from its own text. The scratch directories are under `/private/tmp/claude-502/-Users-gordon-src-q2/<session-id>/scratchpad/` (`qpr-git-spike`,
-  `qpr4c/identity.sh`, `qpr3-plumbing`, `qpr4d`; session ids 65edb682, c74fc342 and 983f901d; a reboot may clear them, so copy
-  them first); if one is gone, say so here and rebuild from the plan text. Name the path in the header of every plan that cites
-  one.
+  85). Copy these files by exact path, never the scratch trees (the directories hold 1 to 5 GB each, with up to 15,000 `.qmd`
+  files). `S` is `/private/tmp/claude-502/-Users-gordon-src-q2`; several scratch checkouts hold copies of the same script, and the
+  paths below name the canonical one:
+  - `S/65edb682-fb06-4487-b250-4d7185a732a5/scratchpad/qpr-git-spike/qpr-git-harness.sh` and `.../qpr-git-spike/gitconfig` (the spike);
+  - `S/c74fc342-9c67-4c4f-9441-d0cf8861c528/scratchpad/qpr4d/ci/scripts/import-from-q1` (the `import-from-q1` prototype);
+  - `S/c74fc342-9c67-4c4f-9441-d0cf8861c528/scratchpad/qpr4d/ci/scripts/ci/resplit-guard.sh`;
+  - `S/c74fc342-9c67-4c4f-9441-d0cf8861c528/scratchpad/qpr4d/ci/scripts/ci/identity.sh` and `.../qpr4c/identity.sh`.
+
+  The eleven reachability-twin fixtures of plan 04b are in none of them; plan 04b writes them from its own text. A reboot may
+  clear the scratch directories, so copy first; if a path is gone, say so here and rebuild that script from the plan text that
+  cites it. Name the `prototypes/` path in the header of every plan that cites one.
 - [ ] **Recordings already differ from the planning-time baseline.** Main\'s author-names change (#1388) re-recorded the four
   `citations-*` recordings (16 files: `env.json`, `fs/__q2_tmp__/pandoc-input.json`, `manifest.json` and the docx and epub
   captures). The count stays 24; expect those files in the recapture diff as already changed, not as a Q1 effect.
@@ -214,7 +217,7 @@ Effects on q2:
 Fill this table as the checklist items finish. The names in capitals are the ones the epic\'s "Cross-plan artifacts" table and
 plans 03b, 04b, 06b, 09 and 10 read.
 
-| Name | Value | Command that produced it | q2 SHA it ran on |
+| Name | Value | Command that produced it | SHA it ran on |
 |---|---|---|---|
 | FETCH-DATE | | `date -u +%F` after the fetch | |
 | PIN-SHA | | the 40-character Q1 commit frozen above | |

@@ -141,7 +141,7 @@ Per row, the seam (plan 03a\'s contract) and the test that fails before the move
   and epub). Report the golden and snapshot count (the `pandoc_request_books` golden JSON
   `crates/quarto-core/tests/integration/pandoc_request_books/pandoc-input.golden.json`, which carries the stamped attributes, and
   `book_refactor_guard`). Drop the stamp when the fix for quarto-cli#15408 reaches the repo.
-- [ ] Row 14: add the shared partial and the conditional include, the q2 metadata hook (in `crates/quarto-core/src/pandoc_target/typst.rs`, setting `editorial-marks: true`; the recorded Typst request in `pandoc_request_prepare.rs` moves as well as the template bytes, so regenerate its golden), and the byte-diff
+- [ ] Row 14: add the shared partial and the conditional include, list `editorial-marks.typ` in `scripts/ci/q1-declared-partials.txt` in the same commit (plan 01b\'s Typst-partial check fails otherwise, because Q1\'s list at the pin lacks it), the q2 metadata hook (in `crates/quarto-core/src/pandoc_target/typst.rs`, setting `editorial-marks: true`; the recorded Typst request in `pandoc_request_prepare.rs` moves as well as the template bytes, so regenerate its golden), and the byte-diff
   check of Q1 Typst output with the one-line `format-typst.ts` partial-list addition applied (plus a negative
   control: without it the Q1 Typst render must fail, so the check cannot pass vacuously).
 - [ ] **Per-row gate for the rows of this plan.** Every row that edits Lua runs the WASM gate (`cd hub-client && npm run
