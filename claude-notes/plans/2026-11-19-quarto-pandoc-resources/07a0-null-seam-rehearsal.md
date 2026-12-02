@@ -195,7 +195,7 @@ gave six trees byte-identical to `git archive cda410214`, and `diff -r` was empt
   captures with a vendored copy of the 91-line capture wrapper that q2 keeps as `scripts/pandoc-capture.sh` (POSIX sh; the repo carries its own copy at `scripts/pandoc-capture.sh`), scrubs the path-valued keys, and verifies the result against the done-conditions
   (a), (b) and (c). Commit it to the repo\'s `main`. Plan 01c wires the dry-run guard that calls for it.
 - [ ] **Write and commit the dumper `scripts/q1-dump-default-list`** (decision 69): it runs Q1\'s `main.lua` with a dumper inserted before the call `inject_user_filters_at_entry_points(` (anchored on that call) and emits the `list` array of plan 05\'s dump schema for a format; this plan needs it for the done-condition (a) above, and plan 01c\'s identity job reuses it. Commit it to the repo\'s `main` before the blobs.
-- [ ] Create `scripts/q1-differential-allowlist.txt` (empty), and make `scripts/q1-differential` exit non-zero for any difference not listed there. Plan 08a adds row 11, plan 08c adds `editorial-marks`, and plan 07a-1 adds #15408.
+- [ ] Create `scripts/q1-differential-allowlist.txt` (empty), and make `scripts/q1-differential` exit non-zero for any difference not listed there. Plan 08a adds row 11; no other plan adds an entry (decision 130).
 - [ ] The files-added variant (a dummy module and a dummy Typst partial) and its result. Put a dummy module under
   `filters/modules/` and a dummy Typst partial (named in a `definitions.typ` reference, as row 14 does) into the
   subtrees, then render typst, html and docx. Q1 copies `modules/` wholesale (`prepare-dist.ts`), so the module
@@ -205,12 +205,12 @@ gave six trees byte-identical to `git archive cda410214`, and `diff -r` was empt
   `typst-gather` (5 skipped, 0 failed) and `tools/copy-typst-partials.ts` (it names two files) tolerate added
   files, so the `format-typst.ts` list is the only place that breaks (verified).
 - [ ] Build the differential harness and commit it to the repo\'s `main` as `scripts/q1-differential` (decision 69;
-  it takes `--q1-root`, and prints the Deno, pandoc and Q1 commit ids as the first lines of its report); plans 05,
+  it takes `--q1-root` and `--q1-patch <name>` (applies a named patch to the \'after\' tree; the first name is `format-typst-partials`, row 14\'s one-line `format-typst.ts` addition, which plan 07a-1 step 7 reuses; decision 129), and prints the Deno, pandoc and Q1 commit ids as the first lines of its report); plans 05,
   03b and 08c each re-run it at their end (decision 40) and record the result in their own notes.
 - [ ] Commit the blobs, `scripts/capture-q1-params` and `scripts/q1-differential` to the repo\'s `main`, and record
   the repo SHA. Plan 01c, and so Gate 2, needs this (decision 69): plan 01c\'s identity job reads these files.
 - [ ] Push this plan\'s commits to the staging repo under permission row 2 of plan 09 before plan 01c runs, and record the staging repo SHA.
-- [ ] **Rehearse the Q1 revert (decision 117).** In the scratch Q1, undo the six-row adoption after the null-seam pull, once by reverting the merge and once by pulling an older tag, run `scripts/verify-q1-subtrees` after each, and record which one leaves the trailers and the tool in a working state; plan 01b\'s Q1 pull runbook states that procedure with its exact commands.
+- [ ] **Rehearse the Q1 revert (decision 117).** This item waits for plan 01b\'s `make-manifest` and `verify-q1-subtrees` items, and plan 01b\'s runbook item waits for this item\'s result: an order between items that adds no edge to the plan graph (decision 123). In the scratch Q1, undo the six-row adoption after the null-seam pull, once by reverting the merge and once by pulling an older tag, run `scripts/verify-q1-subtrees` after each against local manifests built with `scripts/make-manifest` (no release exists yet), and record which one leaves the trailers and the tool in a working state; plan 01b\'s Q1 pull runbook states that procedure with its exact commands.
 - [ ] Record the real result of the rehearsal in this plan (counts, timings, the 200-local figures from the real
   `buildFilter`).
 

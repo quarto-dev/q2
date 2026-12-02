@@ -159,9 +159,7 @@ fail with exit 97. The null-seam rehearsal (07a-0) adds no files, so only this s
 - [ ] **No behavior change, except the allow-list.** With no profile, Q1\'s luaunit tests pass and the
   smoke subset above matches before and after, **except** for these intentional changes, each citing its
   source (the epic\'s Q1 bug ledger, or a decision): (1) plan 08a row 11, `citeproc: true` Typst documents
-  print `(Borges 1941)` where Q1 printed `\(Borges 1941)` in the `.typ` text (the PDF is unchanged); (2)
-  quarto-cli#15408, appendix chapters in EPUB gain `epub:type="appendix"`, once that fix lands in the
-  repo.
+  print `(Borges 1941)` where Q1 printed `\(Borges 1941)` in the `.typ` text (the PDF is unchanged); (2) quarto-cli#15408, appendix chapters in EPUB gain `epub:type="appendix"`; that fix is stage 2 of row 12 and is outside this epic (decision 130), so it appears in no differential here.
 - [ ] **Packaging unchanged.** Q1\'s distribution build produces an inlined `share/filters` that
   compiles under the 200-local limit (the seam\'s cost recorded) and renders a smoke document; the
   filters Q1 ships are the same set as before.

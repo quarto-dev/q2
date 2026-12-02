@@ -149,15 +149,14 @@ found each of these satisfiable by an entry that never ran.
   entry never runs on any fixture of a format: removing the 62 entries that were inert on the first 36 fixtures broke
   exactly the two fixtures added afterwards, and the leave-one-out corpus has docx, epub, pptx and typst recordings, so
   a LaTeX-only, gfm-only or odt-only entry (`post-render-latex-fixups`, `layout-meta-inject-latex-packages`) shows
-  identical output by construction at the per-entry stage. **Ruling 76:** `removed` needs census `ran = true` and the
+  identical output by construction at the per-entry stage. **Ruling 76:** `removed` needs census `ran = true` (for a member, the per-member `ran` of decision 126) and the
   gate true on at least one q2-reachable fixture of every format the profile still serves, or the gate key proved absent
   by the `inert` test; TeX-family names run the TeX tier in the per-entry run or are pinned by the pin class below.
 - **`inert`.** Plan 03b\'s test builds the blob for each corpus format and asserts the gate key is absent. That is vacuous for
   formats outside the corpus and for fixtures that do not use the feature, so the blob is built from a fixture that does
   use the feature (a document with code-fold, a notebook link, and so on), and the test fails if q2 emits the key. For flag gates, the
   test that the flag stays false runs on a fixture that contains the trigger node.
-- **`pending`.** An expected-failure golden that flips when the feature lands (plan 03b). It is vacuous if the golden
-  fixture never exercises the entry, so the entry must run in it (the census "ran" column).
+- **`excluded-pending`.** The entry stays in the list and runs; it has no table row (decision 124). Its ledger row names a fixture that makes it run (the census "ran" column), so the Tier 2 ruling can read the evidence.
 - **`dropped`.** Rust has a twin. Record a named Rust test or transform path, plus a fixture showing the Lua output equals
   Rust\'s, in `evidence`.
 - **Review queue.** A diff file under `06-pruning/review/<entry>.diff`.
@@ -295,7 +294,7 @@ Derived from the rules above; this plan has no tests of its own beyond the drive
   has no fixture yet, so neither can be called q2-dead from a fixture result alone.
 - **The ledger generates the profile\'s `excluded` table**, one way, through a small xtask (plan 03b).
   Mapping (amended by ruling 74, 2026-12-01): `removed` becomes `dropped` if `side == rust` (Rust has a twin) and `inert`
-  otherwise (the gate is absent); `excluded-pending` becomes `pending`; `kept` and review-queue entries stay in the list and never reach the
+  otherwise (the gate is absent); `excluded-pending`, `kept` and review-queue entries stay in the list and never reach the
   table; `formats` becomes the optional `formats` list; `evidence` and `run_id` stay in the ledger. Required
   entries (plan 03a) are skipped by leave-one-out. "Latest corpus" is the `corpus_id` of the last real row in file order (plan 03b).
 - **Side values** are `rust`, `lua`, `undecided` and `rust-relies-on-lua`. Recorded sides:

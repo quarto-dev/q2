@@ -337,18 +337,18 @@ flag-gated feature. `CONTRACT.md` and the schema list the required set (a lock-f
 ```lua
 excluded = {
   ["pre-llms-conditional-content"] = {
-    status = "inert",            -- "inert" | "pending" | "dropped"
+    status = "inert",            -- "inert" | "dropped"
     reason = "...",
         gate = { param = "llms-txt" },   -- or { flag = "..." }
     -- when = { param = "single-file-book" },  -- optional: excluded only when truthy (decision 65)
 
-    owner = "tier2",
+    owner = "gordon",
     revisit = "<plan or strand>",
   },
 }
 ```
 
-Which pending entries stay pending is a Tier 2 decision, the user\'s. The representation and its tests
+Entries awaiting a Tier 2 ruling (`excluded-pending` in the ledger) stay in the list and have no table row (decision 124); which of them are excluded is the user\'s decision. The representation and its tests
 (below) are settled. **The table is generated, one way, from the ledger** (schema below) by a small xtask (ruled
 2026-11-24): edits go to the ledger, the generated file carries a header saying so (it names `crates/quarto-core/filter-host/ledger.jsonl` by relative path and carries no date, commit or machine datum, and the generator iterates a `BTreeMap` in sorted order, never `serde_json::Value` order), and a drift test fails
 when the two disagree. The schema gains an optional **`formats`** list (additive, so `api_version` does not

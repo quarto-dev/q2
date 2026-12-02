@@ -487,7 +487,7 @@ engineer\'s views; the user ruled on each, and ruling 77 follows the user\'s req
     `merge_book_chapters`, which changes three callers and sets a precedent for passing a format flag into the merge.
     Plan 08c.
 74. **The ledger derives the `excluded` status; "latest corpus" is file order** (amends plan 03\'s generator item).
-    `dropped` iff `side == rust`, else `inert`; `pending` iff `verdict == excluded-pending`. The latest corpus is the
+    `dropped` iff `side == rust`, else `inert`; `pending` iff `verdict == excluded-pending` (amended by decision 124: an `excluded-pending` row stays in the list and emits no table row). The latest corpus is the
     `corpus_id` of the last real row in file order (the ledger is append-only and the generator takes the last row per
     name); a name whose last row is from an older corpus fails classification until it is re-judged. Plan 03b carries
     the ledger schema table. Rejected: an explicit `status` column that can disagree with `side` and `verdict`.
@@ -499,7 +499,7 @@ engineer\'s views; the user ruled on each, and ruling 77 follows the user\'s req
 76. **`removed` needs a run on a reachable fixture** (amends plan 06\'s evidence rule). `removed` requires census
     `ran = true` and the gate true on at least one q2-reachable fixture of every format the profile still serves, or
     the gate key proved absent by the `inert` test; TeX-family names run the TeX tier in the per-entry run or are
-    pinned by the pin class. The `inert` test builds the blob from a fixture that uses the feature; `pending` needs the
+    pinned by the pin class. The `inert` test builds the blob from a fixture that uses the feature; `pending` (no table row after decision 124) needs the
     entry to run in its golden fixture; `dropped` needs a named Rust test or transform path plus a fixture showing that
     the Lua output equals Rust\'s, recorded in `evidence`; `reach` means "the entry ran in a trace on a q2-reachable
     fixture". Rejected: relying on the combined gate alone, which cannot say which entry broke. Plans 06a, 06b, 03b.
@@ -648,6 +648,36 @@ Rulings of 2026-12-01 (eighth review; the user said to use the reviewer\'s recom
 120. **Plan 02b\'s workflow file is byte-identical to the development branch\'s copy only when the alarm PR lands.** Afterward the file
     changes on one side until the final PR carries the other side\'s edits; a `main`-side edit conflicts with it. Plans 02a and 02b.
 121. **Plan 01a\'s `CONTRACT.md` stub settles the README link** (decision 105); the 01a README item already says so. Plan 01a.
+
+Rulings of 2026-12-01 (ninth review; the user said to use the reviewer\'s recommendations):
+
+122. **`pull` and `re-add` have two source policies.** With `--from <local path>` they accept any commit of that clone and skip the
+    manifest check (the development pulls of decision 82); with a remote `--from`, or once the repo is public, only a `v*` tag
+    at or after v0.1.0 whose tree matches the manifest (decisions 96 and 115). `re-add` takes `--from` and `--ref`. Plans 02a and 10.
+123. **The Q1 revert rehearsal (decision 117) uses local manifests.** Plan 07a-0 builds two with `scripts/make-manifest` and passes
+    them to `scripts/verify-q1-subtrees` by path; the rehearsal item waits for plan 01b\'s two script items, and plan 01b\'s
+    runbook item waits for the rehearsal result. The order is between items, so the plan graph does not change. Plans 07a-0 and 01b.
+124. **An `excluded-pending` row stays in the list and has no table row** (amends decision 74 and the `pending` clause of decision
+    76). The table\'s statuses are `inert` and `dropped`. The expected-failure golden is dropped; the ledger row names a fixture
+    on which the entry runs, so the Tier 2 ruling can read it. This keeps decision 45 (the Lua stays) and removes the clash
+    between the table and plan 06b. Plans 03a, 03b and 06b.
+125. **`gate` is required only on rows that derive `inert`.** A `dropped` row needs `owner` and `revisit`; the Rust twin is its
+    condition (refines decision 86). Plan 03b.
+126. **The census writes `census.jsonl`; the loop driver writes `reach`.** The file holds `{entry, fixture, format, ran,
+    changed_ast, changed_output}`; a member gets a per-member `ran` from a probe in the bundle\'s combine. The driver joins it with
+    plan 04b\'s fixture `class` (`q2-reachable` or `synthetic`) to derive `reach` (`q2`, `synthetic`, `none`) per entry. A fixture has
+    a `class` and an entry has a `reach`. Plan 04b names the recording-set manifest `recordings/corpus-manifest.json`. Plans 04b, 06a, 06b.
+127. **`manifest.json` gains `root_tree`**, the tree id of the release commit, and q2\'s `pull` compares it with `<tag>^{tree}`
+    (refines decision 96). Plans 01b and 02a.
+128. **Each seam row lands on `main`, then the carry is rebased** with the row dropped, the identity oracle runs on the carry tip, and
+    q2 pulls with `--ref <carry tip>` (decision 93). Plans 08a, 08b and 08c carry the step in their per-row gate item.
+129. **`scripts/q1-differential` takes `--q1-patch <name>`.** The first patch is `format-typst-partials`, row 14\'s one-line
+    `format-typst.ts` addition; plan 08c\'s run uses it, and plan 07a-1 step 7 reuses it. Plans 07a-0, 07a-1 and 08c.
+130. **The differential allow-list takes only row 11.** The `editorial-marks` entry is not needed (the glued guard gives identical
+    Typst output) and quarto-cli#15408 (stage 2 of row 12) is outside this epic. Plans 07a-0 and 07a-1.
+131. **A nonzero Linux recapture diff makes the Linux capture the baseline** and reopens plan 00; the user decides. Plan 04a.
+132. **The pre-push check runs gitleaks at the Gate 2 SHA**, and a push-protection rejection stops the push until the user chooses
+    bypass or rewrite. The first public push is row 3a (`q1/base`), not row 3. Plan 09.
 
 ## Decisions deliberately not made
 

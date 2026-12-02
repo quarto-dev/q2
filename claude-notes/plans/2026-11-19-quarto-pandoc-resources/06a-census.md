@@ -75,8 +75,8 @@ runs both and carries the checklist items, after plans 05 and 03b and before the
   plan 06b ("valid per format only if the trace shows the entry self-gated") needs a column the census does not
   record: it records ran and changed, not whether an entry returned `{}` on a mismatch. Which column that check
   reads is open (see "Open design questions").
-- A bundle is one traced element, so its members get no "ran" or "changed" value; only leave-one-out
-  ([plan 06b](06b-leave-one-out.md)) evidences them.
+- A bundle is one traced element and gets one `ran`/`changed` value, but its members get a per-member `ran` from a probe the census wrapper places inside the bundle's combine (decision 126); only leave-one-out ([plan 06b](06b-leave-one-out.md)) evidences their `changed` effect.
+- **Census output (decision 126).** One JSONL file, `census.jsonl` in the census out-dir, one object per entry, fixture and format: `{entry, fixture, format, ran, changed_ast, changed_output}`, all three flags boolean. The census does not write the ledger: plan 06b's loop driver derives each ledger `reach` by joining this file with plan 04b's fixture `class` (`q2` if the entry ran on a `q2-reachable` fixture, `synthetic` if it ran only on `synthetic` ones, `none` otherwise).
 
 ## Checklist
 

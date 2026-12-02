@@ -92,7 +92,7 @@ behavior and were not tested.
   cap the `contents: write` and `issues: write` the workflows declare, and a personal account does not mirror either.
   Check them before the first public run with `gh api orgs/quarto-dev/actions/permissions` and `gh api orgs/quarto-dev/actions/permissions/workflow` (needs organization admin and the `admin:org` token scope, added with `gh auth refresh -h github.com -s admin:org`; without it the call returns 403). The allowed-actions policy is the real risk; an explicit `permissions:` block in a workflow normally overrides the default token level (inferred, not tested).
 - **Secret scanning and push protection** apply on a public push and may reject the seeded history; the staging repo
-  may not have them on, and gitleaks covers only part of this. Read the public repo\'s settings before the push with `gh api repos/quarto-dev/quarto-pandoc-resources --jq .security_and_analysis`. On 2026-12-01 both secret scanning and push protection were enabled, so row 3 can be rejected by push protection, which gitleaks does not predict.
+  may not have them on, and gitleaks covers only part of this. Read the public repo\'s settings before the push with `gh api repos/quarto-dev/quarto-pandoc-resources --jq .security_and_analysis`. On 2026-12-01 both secret scanning and push protection were enabled, so row 3a (`q1/base`, which carries all 2,778 seeded commits) or row 3 can be rejected by push protection, which gitleaks does not predict.
 - **Tag ruleset.** The ruleset forbids deleting `v*` and `split/**` tags, so a failed first publish on the public repo
   cannot be retried by deleting and re-tagging. Rehearse a throwaway tag in staging with the ruleset on (staging can delete
   it), and keep the admin bypass for the releaser in `RELEASING.md`.
@@ -104,13 +104,14 @@ behavior and were not tested.
 
 ## Pre-push irreversibles check
 
-Run just before permission 3 (the public push), each item a named command whose output is recorded in `09-evidence/pre-push.md`:
+Run just before permission 3a, the first public push (`q1/base`; permission 3 pushes `main` after it), each item a named command whose output is recorded in `09-evidence/pre-push.md`:
 
 - the default branch is `main` (after creating the public repo, `gh api repos/quarto-dev/quarto-pandoc-resources --jq .default_branch`);
 - the only tag before the first release is `q1/base` (`git for-each-ref refs/tags`), and it points at the seeded tip
   recorded in plan [01a](01a-repo-seed.md) (`git rev-parse q1/base` equals SEED-TIP, the seeded tip recorded in plan 01a; `main` may be later, at MAIN-TIP);
 - the filter-repo command in the README equals the one run, and `git filter-repo --version` prints the pinned build id;
-- `scripts/check-history` passes.
+- `scripts/check-history` passes;
+- gitleaks over the full history at the Gate 2 SHA reports clean, or the user rules each finding (plan 01a scanned only the seed; decision 132). A push-protection rejection stops the push, and the user chooses to bypass it or rewrite the history before any retry.
 
 Then push `main` and verify with `git ls-remote` (permission 3). Apply the repository settings on the public repo before
 the first tag (Issues on, squash merging off, the tag ruleset, the aggregate required check) and check them with `gh api`;

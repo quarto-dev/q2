@@ -258,4 +258,4 @@ callouts fixture. The ledger keeps verdicts and the recording-set id, not traces
 - [ ] **Linux recapture (decision 68).** After plan 00, run `cargo xtask capture-pandoc-recordings --out-dir <dir>` on a
   Linux runner (a `workflow_dispatch` job or a Linux machine, with pandoc 3.13) and require zero diff against the
   committed recordings for the 18 strict docx, pptx and typst files and `quarto-output-extract compare` equality for
-  the six epubs. Record the result in this plan, before Gate 2 (plan 09 lists this result among the Gate 2 evidence).
+  the six epubs. Record the result in this plan, before Gate 2 (plan 09 lists this result among the Gate 2 evidence). A nonzero diff means the Linux capture becomes the baseline and plan 00 is reopened; the user decides (decision 131). The job is a Linux machine or a `workflow_dispatch` workflow on a q2 branch, and a worker cannot run either, so the user runs it or approves the workflow push.
