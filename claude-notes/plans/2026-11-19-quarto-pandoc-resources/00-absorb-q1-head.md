@@ -11,6 +11,17 @@ status: draft
 **Blocks:** [01a](01a-repo-seed.md), [02a](02a-q2-consumes-repo.md), [02b](02b-staleness-alarm.md), [04a](04a-replay-mode.md), [09](09-gates-and-first-push.md)
 **Done when:** the baseline commit and the regenerated-artifacts commit exist on the development branch (not pushed); every output change in the 24 recordings, the 53 TeX snapshots and the 62 smoke fixtures is attributed; the 40-character Q1 pin is recorded in the README pins, `resources/vendored.toml` and the two Rust constants; and the plan records, under a `## Recorded values` heading, OLD-BASE (`git merge-base HEAD origin/main`, taken after the rebase), the fetch date, the pin sha, the q2 commit SHAs it ran on (decision 61), BASELINE-SHARE-VERSION (`jq -r .share_tree_version crates/quarto-core/schemas/pandoc-request.golden.json`) and BASELINE-RECORDING-ID (the new `recordings/share/<id>`), the two share-tree digests plans 03b, 04b and 06b call the baseline.
 
+## Decisions implemented
+
+The numbers refer to the epic's decision log. This plan states each rule once.
+
+- 7: Base: Q1\'s head.
+- 61: Gate evidence is bound to commits.
+- 66: The pin is recorded as a 40-character commit sha.
+- 67: The Q1 params blobs are captured in 07a-0, not in plan 00.
+- 85: Prototype inputs are committed first.
+- 147: Plan 07a-1 builds on the pin, `cda410214`, not on Q1\'s head.
+
 ## Overview
 
 The repo is seeded from Quarto 1\'s head (epic decision 7), but q2\'s vendored copy is v1.11.6 plus
@@ -22,15 +33,12 @@ output changes once, and records the pin. That commit is the baseline.
 
 ## What moves between v1.11.6 and Q1\'s head
 
-Q1\'s `origin/main` was `cda410214` (2026-11-17) when this plan was written; its five trees show no
-diff against v1.12.3, and it pins pandoc 3.13 (verified). By 2026-11-24 `origin/main` had moved to
-`a63cc8951`, eight commits on, and none of the eight touches the six paths (verified by the 2026-11-24
-review with a path-limited `rev-list` on a fresh blobless clone), so `cda410214` stays a valid base.
-Record the fetch date and the commit actually chosen when the base is frozen; the local checkout is
-shallow, so fetch first.
-Facts below are from extracting the trees of v1.11.6, v1.11.7, v1.11.9 and v1.12.3 and running
-`git merge-file` with q2\'s tree as "ours" (the extraction and diffs were read; the `merge-file` results
-are an agent\'s and were not re-run):
+The base is `cda410214`, Q1\'s `origin/main` when the plans were written; its five trees show no diff against v1.12.3, and it pins
+pandoc 3.13 (verified). Q1\'s `main` has moved on, but the six paths are byte-identical to `cda410214` there (decision 147;
+checked with a path-limited `rev-list` on a fresh blobless clone), so `cda410214` stays a valid base. Record the fetch date and
+the commit actually chosen when the base is frozen; the local checkout is shallow, so fetch first. Facts below are from extracting
+the trees of v1.11.6, v1.11.7, v1.11.9 and v1.12.3 and running `git merge-file` with q2\'s tree as "ours" (the extraction and
+diffs were read; the `merge-file` results are an agent\'s and were not re-run):
 
 - `filters/main.lua` gains `pre-citation-title` (with an import) and `post-render-docx-fixups`
   (v1.11.7), and `finalize-section-ids` (v1.12.x). `modules/import_all.lua` gains `theorems` and
@@ -47,15 +55,13 @@ are an agent\'s and were not re-run):
   changes TeX behavior.
 - `definitionlist.lua` is the Div-based definition list that pampa already desugars before pandoc runs
   (`pampa/src/pandoc/desugar.rs:61,99`; `is_valid_definition_list_div`). q2\'s untracked draft
-  `2026-09-30-definition-list-diagnostic.md` is a parser-side change about Pandoc-style `Term` / `: def`
-  lines and does not touch Div handling, so there is no overlap (verified 2026-11-24: a
-  `.definition-list` fixture rendered to typst gives a real `DefinitionList`, so the Lua filter finds no
-  such Div in q2\'s wire AST). Classify `astpipeline-process-definition-lists` in plan 03b (candidate
-  `dropped`, redundant with pampa\'s desugar, or left running as harmless) and add one definition-list
-  fixture to plan 04b\'s corpus so the oracle would see a change.
-- **Author names with particles change at head.** The carried `authors.lua` drops name particles
-  ("Ludwig van Beethoven" prints as "Ludwig Beethoven" in typst); Q1\'s head fixes it
-  (`kDroppingParticle`, `kNonDroppingParticle`, `authors.lua:424-432`; verified 2026-11-24). The
+  `2026-09-30-definition-list-diagnostic.md` is a parser-side change about Pandoc-style `Term` / `: def` lines and does not touch
+  Div handling, so there is no overlap (verified: a `.definition-list` fixture rendered to typst gives a real `DefinitionList`, so
+  the Lua filter finds no such Div in q2\'s wire AST). Classify `astpipeline-process-definition-lists` in plan 03b (candidate
+  `dropped`, redundant with pampa\'s desugar, or left running as harmless) and add one definition-list fixture to plan 04b\'s
+  corpus so the oracle would see a change.
+- **Author names with particles change at head.** The carried `authors.lua` drops name particles ("Ludwig van Beethoven" prints as
+  "Ludwig Beethoven" in typst); Q1\'s head fixes it (`kDroppingParticle`, `kNonDroppingParticle`, `authors.lua:424-432`). The
   recapture will show that difference for such names; attribute it to the head fix.
 - Template trees: v1.11.7 adds a `pdfstandard` KOMA-Script guard to `formats/pdf/pandoc/template.tex`;
   v1.12.3 changes `tables.tex` in pdf and beamer, beamer `toc.tex`, Typst `typst-show.typ` and Typst
@@ -76,16 +82,14 @@ Effects on q2:
   compares the live staged `pandoc-typst-template/` bytes with each recording\'s
   `fs/__q2_tmp__/pandoc-typst-template/`, and the refresh changes `definitions.typ` and `typst-show.typ`,
   so that test fails until the typst recordings are recaptured (verified by reading the test).
-- **A recapture reproduces the outputs but not the inputs** (verified 2026-11-24 in a scratch copy:
-  the 18 docx, pptx and typst `reference/` files came back byte-identical, the six epub references
-  equal under `quarto-output-extract compare`, but 85 files changed). The causes are machine-specific
-  values: `quarto-cli-path` and `quarto-environment.paths.TinyTexBinDir` in the params blob (24
-  recordings), `typst-available-fonts` (6 typst), the ambient `QUARTO_PYTHON` captured into `env.json`
-  (24), `meta.listing-item.date-modified` from the staged fixture\'s mtime (24), and the
-  builtin-extensions cache path in `lua_path` (3). None reaches the 18 strict outputs. Without scrub
-  rules the recapture diff is 24 x 3 files of noise, which defeats "every output change is
-  attributed". The scrub (placeholders in `pandoc-recording rewrite`, a constant mtime in the capture
-  staging, only the four request-env keys recorded) lands before the baseline recapture.
+- **A recapture reproduces the outputs but not the inputs** (verified in a scratch copy: the 18 docx, pptx and typst `reference/`
+  files came back byte-identical, the six epub references equal under `quarto-output-extract compare`, but 85 files changed). The
+  causes are machine-specific values: `quarto-cli-path` and `quarto-environment.paths.TinyTexBinDir` in the params blob (24
+  recordings), `typst-available-fonts` (6 typst), the ambient `QUARTO_PYTHON` captured into `env.json` (24),
+  `meta.listing-item.date-modified` from the staged fixture\'s mtime (24), and the builtin-extensions cache path in `lua_path`
+  (3). None reaches the 18 strict outputs. Without scrub rules the recapture diff is 24 x 3 files of noise, which defeats "every
+  output change is attributed". The scrub (placeholders in `pandoc-recording rewrite`, a constant mtime in the capture staging,
+  only the four request-env keys recorded) lands before the baseline recapture.
 - The import recordings (`import-recordings/`) are native pandoc *reader* runs with an empty share tree
   and no `--lua-filter`, so they do not depend on `resources/pandoc-filters` and need no refresh
   (verified: `cargo xtask capture-import-recordings` in a scratch copy changed 0 files).
@@ -96,22 +100,19 @@ Effects on q2:
 
 ## Test specification (first)
 
-- [ ] **The refresh is exactly Q1\'s head plus q2\'s patches.** The vendored tree equals the archive of
-  Q1\'s pinned commit for the five trees, plus q2\'s patch rows 1 to 12 and 14 (row 13 is dropped), and
-  a script proves it by diffing against `git archive`. The diff shows the patches and nothing else. The
-  script skips the four reference copies q2\'s template directories never held
-  (`formats/pdf/pandoc/latex.common` and `latex.template`, `formats/beamer/pandoc/beamer.template` and
-  `latex.common`; q2 holds 23 and 22 files, Q1 25 and 24), and expects the four q2-only files
-  (`crossref_numbering.lua`, `quarto2-shim.lua`, `quarto2-shim-probe.lua`, `typst-template/editorial-marks.typ`)
-  as additions (verified by a three-way merge of the 309 files in a scratch copy, round 4: 266 identical
-  to head, 2 conflicts, `main.lua` and `quarto-post/docx.lua`).
-- [ ] **A stderr baseline exists.** The recordings store no stderr (their manifest lists argv, env, fs,
-  capture and reference only; verified), so the "outputs plus stderr" gate of plans 04a and 06b has nothing
-  to compare against until the recapture writes one. The recapture stores each capture\'s pandoc stderr as
-  `stderr.txt` in the recording (plan 04a), with absolute paths and ANSI codes normalized, because identity
-  mode replays under `/tmp/q2-pandoc-replay/<name>` and compares against it. At v1.11.6 only `tables-pptx`
-  writes stderr on replay (185 bytes, a `floatreftarget` warning that carries the replay path and ANSI
-  codes; verified in round 4).
+- [ ] **The refresh is exactly Q1\'s head plus q2\'s patches.** The vendored tree equals the archive of Q1\'s pinned commit for
+  the five trees, plus q2\'s patch rows 1 to 12 and 14 (row 13 is dropped), and a script proves it by diffing against `git
+  archive`. The diff shows the patches and nothing else. The script skips the four reference copies q2\'s template directories
+  never held (`formats/pdf/pandoc/latex.common` and `latex.template`, `formats/beamer/pandoc/beamer.template` and `latex.common`;
+  q2 holds 23 and 22 files, Q1 25 and 24), and expects the four q2-only files (`crossref_numbering.lua`, `quarto2-shim.lua`,
+  `quarto2-shim-probe.lua`, `typst-template/editorial-marks.typ`) as additions (verified by a three-way merge of the 309 files in
+  a scratch copy: 266 identical to head, 2 conflicts, `main.lua` and `quarto-post/docx.lua`).
+- [ ] **A stderr baseline exists.** The recordings store no stderr (their manifest lists argv, env, fs, capture and reference
+  only; verified), so the "outputs plus stderr" gate of plans 04a and 06b has nothing to compare against until the recapture
+  writes one. The recapture stores each capture\'s pandoc stderr as `stderr.txt` in the recording (plan 04a), with absolute paths
+  and ANSI codes normalized, because identity mode replays under `/tmp/q2-pandoc-replay/<name>` and compares against it. At
+  v1.11.6 only `tables-pptx` writes stderr on replay (185 bytes, a `floatreftarget` warning that carries the replay path and ANSI
+  codes; verified).
 - [ ] **Every output change is attributed.** The recordings are recaptured and, for each of the 24, the
   diff against the old `reference/` is read and classified (theorem Typst output, margin captions,
   `definitions.typ`, and so on). Per AGENTS.md, the commit message reports the snapshot counts and
@@ -137,17 +138,25 @@ Effects on q2:
 ## Checklist
 
 - [ ] Create `claude-notes/plans/2026-11-19-quarto-pandoc-resources/09-evidence/` with an empty `.gitkeep` (plans 01b, 01c and 07a0 write into it before plan 09 starts; decision 85).
-- [ ] Copy the prototypes that later plans cite into `claude-notes/plans/2026-11-19-quarto-pandoc-resources/prototypes/` (decision 85): the spike `qpr-git-spike/`, the round 3 and 4 CI scripts (`identity.sh`, `resplit-guard.sh`, the `import-from-q1` prototype, `qpr-git-harness.sh`) and the eleven reachability-twin fixtures of plan 04b, each fixture as `<name>.qmd.txt`. The scratch directories are under `/private/tmp/claude-502/-Users-gordon-src-q2/<session-id>/scratchpad/` (`qpr-git-spike`, `qpr4c/identity.sh`, `qpr3-plumbing`, `qpr4d`; session ids 65edb682, c74fc342 and 983f901d on 2026-12-01; a reboot may clear them, so copy them first); if one is gone, say so here and rebuild from the plan text. Name the path in the header of every plan that cites one.
-- [ ] **Recordings already differ from the planning-time baseline** (rebase review, 2026-12-01): main\'s author-names change (#1388) re-recorded the four `citations-*` recordings (16 files: `env.json`, `fs/__q2_tmp__/pandoc-input.json`, `manifest.json` and the docx and epub captures). The count stays 24; expect those files in the recapture diff as already changed, not as a Q1 effect.
-- [ ] **Prerequisites** (day-one review, 2026-12-01). The plan starts only when
-  `git merge-base --is-ancestor feature/tex-output origin/main` succeeds (today it does not: `feature/tex-output`,
-  tip `1369cebe7`, is 16 commits ahead of `origin/main`, and `main` has one commit it lacks, #1450). `0ac753bd8` is
-  already an ancestor of `HEAD` (verified 2026-12-01). Then rebase once onto the new `main` with
-  `git rebase --onto origin/main 1369cebe7` (or the then-current TeX tip, which was `10c1389a5` on 2026-12-01 and has since moved; a plain `git rebase main` would replay
-  the 16 TeX commits when the TeX epic lands as a squash; the earlier tip `72dbc18bd` is no longer an ancestor, so
-  never use it). Re-check `git merge-base --is-ancestor 0ac753bd8 HEAD`,
-  and record `git merge-base HEAD origin/main` (40 characters, taken after the rebase) in this plan, under `## Recorded values`, as OLD-BASE, which decision 61\'s diff check needs. Inputs on
-  this machine: pandoc 3.13, typst 0.14.2, `luac` and `git-filter-repo`; nothing else is needed until plan 01a.
+- [ ] Copy the prototypes that later plans cite into `claude-notes/plans/2026-11-19-quarto-pandoc-resources/prototypes/` (decision
+  85): the spike `qpr-git-spike/`, the CI scripts (`identity.sh`, `resplit-guard.sh`, the `import-from-q1` prototype,
+  `qpr-git-harness.sh`) and the eleven reachability-twin fixtures of plan 04b, each fixture as `<name>.qmd.txt`. The scratch
+  directories are under `/private/tmp/claude-502/-Users-gordon-src-q2/<session-id>/scratchpad/` (`qpr-git-spike`,
+  `qpr4c/identity.sh`, `qpr3-plumbing`, `qpr4d`; session ids 65edb682, c74fc342 and 983f901d; a reboot may clear them, so copy
+  them first); if one is gone, say so here and rebuild from the plan text. Name the path in the header of every plan that cites
+  one.
+- [ ] **Recordings already differ from the planning-time baseline.** Main\'s author-names change (#1388) re-recorded the four
+  `citations-*` recordings (16 files: `env.json`, `fs/__q2_tmp__/pandoc-input.json`, `manifest.json` and the docx and epub
+  captures). The count stays 24; expect those files in the recapture diff as already changed, not as a Q1 effect.
+- [ ] **Prerequisites.** The plan starts only when `git merge-base --is-ancestor feature/tex-output origin/main` succeeds (at the
+  last check it did not: `feature/tex-output`, tip `1369cebe7`, is 16 commits ahead of `origin/main`, and `main` has one commit it
+  lacks, #1450). `0ac753bd8` is already an ancestor of `HEAD` (verified). Then rebase once onto the new `main` with `git rebase
+  --onto origin/main 1369cebe7` (or the then-current TeX tip, since the tip moves (it was `10c1389a5` at the last check); a plain
+  `git rebase main` would replay the 16 TeX commits when the TeX epic lands as a squash; the earlier tip `72dbc18bd` is no longer
+  an ancestor, so never use it). Re-check `git merge-base --is-ancestor 0ac753bd8 HEAD`, and record `git merge-base HEAD
+  origin/main` (40 characters, taken after the rebase) in this plan, under `## Recorded values`, as OLD-BASE, which decision 61\'s
+  diff check needs. Inputs on this machine: pandoc 3.13, typst 0.14.2, `luac` and `git-filter-repo`; nothing else is needed until
+  plan 01a.
 - [ ] Add an `--out-dir <dir>` option to `cargo xtask capture-pandoc-recordings` (it takes no arguments today and
   hardcodes the worktree root through `current_worktree_root()`; verified), a `formats` field on `Fixture` and an
   `--only <fixture>` filter (`FORMATS` is one global list and the loop is fixtures times formats, so adding a
