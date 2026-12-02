@@ -76,7 +76,7 @@ mod builtin {
     /// Resource bundle for built-in extensions. Lazily extracted to a temp
     /// directory on first access via `.path()`.
     pub static BUILTIN_EXTENSIONS: ResourceBundle =
-        ResourceBundle::new("builtin-extensions", &BUILTIN_EXTENSIONS_DIR);
+        ResourceBundle::new("builtin-extensions", BUILTIN_EXTENSIONS_DIR);
 
     /// `orange-book` (book-projects P2 item 80): the default Typst book
     /// extension, vendored under `resources/extension-subtrees/orange-book/`
@@ -87,7 +87,7 @@ mod builtin {
     static ORANGE_BOOK_SUBTREE_DIR: &Dir =
         &quarto_resources::EXTENSION_SUBTREES_ORANGE_BOOK_EXTENSIONS_DIR;
     pub static ORANGE_BOOK_SUBTREE: ResourceBundle =
-        ResourceBundle::new("orange-book-subtree", &ORANGE_BOOK_SUBTREE_DIR);
+        ResourceBundle::new("orange-book-subtree", ORANGE_BOOK_SUBTREE_DIR);
 
     /// The julia engine's `_extensions/` payload, embedded from the vendored
     /// subtree (`resources/extension-subtrees/julia-engine/`, maintained by
@@ -99,7 +99,7 @@ mod builtin {
 
     /// Resource bundle for the julia engine subtree payload.
     pub static JULIA_ENGINE_SUBTREE: ResourceBundle =
-        ResourceBundle::new("extension-subtree-julia-engine", &JULIA_ENGINE_SUBTREE_DIR);
+        ResourceBundle::new("extension-subtree-julia-engine", JULIA_ENGINE_SUBTREE_DIR);
 
     /// Per-subtree embedded payloads for vendored extension subtrees (see
     /// `cargo xtask pull-extension-subtree`). Each real subtree registers its

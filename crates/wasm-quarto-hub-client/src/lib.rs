@@ -24,15 +24,15 @@ use quarto_core::pipeline::render_qmd_to_preview_ast_with_capture;
 use quarto_core::project::drafts::RenderAudience;
 use quarto_core::project::render_scripts::RenderHost;
 use quarto_core::{
-    BinaryDependencies, DocumentInfo, Format, HtmlRenderConfig, ProjectConfig, ProjectContext,
-    QuartoError, RenderContext, RenderOptions, ResourceResolverContext, render_qmd_to_html,
+    render_qmd_to_html, BinaryDependencies, DocumentInfo, Format, HtmlRenderConfig, ProjectConfig,
+    ProjectContext, QuartoError, RenderContext, RenderOptions, ResourceResolverContext,
 };
 use quarto_error_reporting::{
-    DiagnosticMessage, JsonDiagnostic, JsonPass1Failure, diagnostic_to_json, with_source_file,
+    diagnostic_to_json, with_source_file, DiagnosticMessage, JsonDiagnostic, JsonPass1Failure,
 };
 use quarto_pandoc_types::ConfigValue;
 use quarto_sass::{
-    BOOTSTRAP_RESOURCES, RESOURCE_PATH_PREFIX, ThemeConfig, ThemeContext, compile_theme_css,
+    compile_theme_css, ThemeConfig, ThemeContext, BOOTSTRAP_RESOURCES, RESOURCE_PATH_PREFIX,
 };
 use quarto_source_map::SourceContext;
 use quarto_system_runtime::{SystemRuntime, WasmRuntime};
@@ -100,12 +100,12 @@ fn populate_vfs_with_embedded_resources(runtime: &WasmRuntime) {
 
 /// Populate the VFS with built-in extensions from the embedded directory.
 fn populate_builtin_extensions(runtime: &WasmRuntime) {
-    use include_dir::{Dir, include_dir};
+    use include_dir::Dir;
 
     static EXTENSIONS_DIR: &Dir = &quarto_resources::EXTENSIONS_DIR;
 
     let prefix = format!("{}/extensions", RESOURCE_PATH_PREFIX);
-    populate_dir_recursive(runtime, &EXTENSIONS_DIR, &prefix);
+    populate_dir_recursive(runtime, EXTENSIONS_DIR, &prefix);
 }
 
 /// Populate the VFS with vendored extension-subtree payloads. Mirrors
@@ -118,23 +118,25 @@ fn populate_builtin_extensions(runtime: &WasmRuntime) {
 /// `builtin_extension_subtree_roots` reads on this target — keep the two in
 /// sync when adding a subtree.
 fn populate_extension_subtrees(runtime: &WasmRuntime) {
-    use include_dir::{Dir, include_dir};
+    use include_dir::Dir;
 
     // orange-book (quarto_core::extension::EXTENSION_SUBTREE_NAMES[0])
-    static ORANGE_BOOK_SUBTREE_DIR: &Dir = &quarto_resources::EXTENSION_SUBTREES_ORANGE_BOOK_EXTENSIONS_DIR;
+    static ORANGE_BOOK_SUBTREE_DIR: &Dir =
+        &quarto_resources::EXTENSION_SUBTREES_ORANGE_BOOK_EXTENSIONS_DIR;
     let orange_book_prefix = format!(
         "{}/extension-subtrees/orange-book/_extensions",
         RESOURCE_PATH_PREFIX
     );
-    populate_dir_recursive(runtime, &ORANGE_BOOK_SUBTREE_DIR, &orange_book_prefix);
+    populate_dir_recursive(runtime, ORANGE_BOOK_SUBTREE_DIR, &orange_book_prefix);
 
     // julia-engine (quarto_core::extension::EXTENSION_SUBTREE_NAMES[1])
-    static JULIA_ENGINE_SUBTREE_DIR: &Dir = &quarto_resources::EXTENSION_SUBTREES_JULIA_ENGINE_EXTENSIONS_DIR;
+    static JULIA_ENGINE_SUBTREE_DIR: &Dir =
+        &quarto_resources::EXTENSION_SUBTREES_JULIA_ENGINE_EXTENSIONS_DIR;
     let julia_engine_prefix = format!(
         "{}/extension-subtrees/julia-engine/_extensions",
         RESOURCE_PATH_PREFIX
     );
-    populate_dir_recursive(runtime, &JULIA_ENGINE_SUBTREE_DIR, &julia_engine_prefix);
+    populate_dir_recursive(runtime, JULIA_ENGINE_SUBTREE_DIR, &julia_engine_prefix);
 }
 
 /// Recursively add all files from an embedded directory to the VFS.
@@ -2752,7 +2754,7 @@ async fn render_project_active_page_to_response(
     // entry that created it (FR12); this function never wraps.
     runtime_arc: Arc<dyn SystemRuntime>,
 ) -> String {
-    use quarto_core::project::orchestrator::{ProjectPipeline, RenderMode, project_type_for};
+    use quarto_core::project::orchestrator::{project_type_for, ProjectPipeline, RenderMode};
     use quarto_core::project::pass2_renderer::{
         Pass2Payload, RenderToHtmlRenderer, RenderToPreviewAstRenderer,
     };
@@ -2977,7 +2979,7 @@ async fn render_project_active_page_to_response(
         .filter(|_| capture_untransformed_ast)
         .and_then(|_| {
             use pampa::wasm_entry_points::qmd_to_pandoc;
-            use pampa::writers::json::{JsonConfig, write_with_config};
+            use pampa::writers::json::{write_with_config, JsonConfig};
             let (ast, context) = qmd_to_pandoc(content).ok()?;
             let ast_ctx = pampa::pandoc::ASTContext {
                 filenames: vec![source_name.to_string()],
@@ -3152,8 +3154,8 @@ pub fn get_builtin_template(name: &str) -> String {
 // with quarto-doctemplate (pure Rust — no JS bridge involved).
 
 use quarto_project_create::{
-    CreateFromChoiceOptions, ScaffoldedFile, Surface, choices_for, choices_grouped_by_path,
-    create_project_from_choice,
+    choices_for, choices_grouped_by_path, create_project_from_choice, CreateFromChoiceOptions,
+    ScaffoldedFile, Surface,
 };
 
 /// A project choice for JSON serialization.
@@ -3359,8 +3361,8 @@ pub fn create_project(choice_id: &str, title: &str) -> String {
 // native and WASM targets.
 
 use quarto_lsp_core::{
-    Document, DocumentAnalysisJson, QMD_TOKEN_LEGEND, SemanticToken, analyze_document,
-    get_semantic_tokens,
+    analyze_document, get_semantic_tokens, Document, DocumentAnalysisJson, SemanticToken,
+    QMD_TOKEN_LEGEND,
 };
 
 /// Response for LSP analyze_document().
@@ -4095,7 +4097,7 @@ impl std::io::Write for JsStringSink {
 #[wasm_bindgen]
 pub fn parse_qmd_content(content: &str) -> JsValue {
     use pampa::wasm_entry_points::qmd_to_pandoc;
-    use pampa::writers::json::{JsonConfig, write_with_config};
+    use pampa::writers::json::{write_with_config, JsonConfig};
 
     match qmd_to_pandoc(content.as_bytes()) {
         Ok((pandoc, context)) => {

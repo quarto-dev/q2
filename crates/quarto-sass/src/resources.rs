@@ -281,7 +281,7 @@ fn collect_directories(dir: &Dir<'static>, dirs: &mut HashSet<String>) {
 /// These files are embedded at compile time from the TS Quarto distribution.
 /// Access them via the virtual path prefix `/__quarto_resources__/bootstrap/scss/`.
 pub static BOOTSTRAP_RESOURCES: EmbeddedResources =
-    EmbeddedResources::new(&BOOTSTRAP_DIR, "bootstrap/scss");
+    EmbeddedResources::new(BOOTSTRAP_DIR, "bootstrap/scss");
 
 /// Bootstrap sass-utils resources.
 ///
@@ -290,14 +290,14 @@ pub static BOOTSTRAP_RESOURCES: EmbeddedResources =
 /// the self-contained `color-contrast()` function works even before Bootstrap
 /// variables are loaded.
 pub static SASS_UTILS_RESOURCES: EmbeddedResources =
-    EmbeddedResources::new(&SASS_UTILS_DIR, "bootstrap/sass-utils");
+    EmbeddedResources::new(SASS_UTILS_DIR, "bootstrap/sass-utils");
 
 /// Bootswatch theme resources.
 ///
 /// Contains 25 Bootswatch theme files (cerulean, cosmo, cyborg, darkly, etc.)
 /// that customize Bootstrap's appearance.
 pub static THEMES_RESOURCES: EmbeddedResources =
-    EmbeddedResources::new(&THEMES_DIR, "bootstrap/themes");
+    EmbeddedResources::new(THEMES_DIR, "bootstrap/themes");
 
 /// Quarto Bootstrap customization resources.
 ///
@@ -308,14 +308,14 @@ pub static THEMES_RESOURCES: EmbeddedResources =
 /// - `_bootstrap-rules.scss` - Quarto CSS rules
 /// - `_bootstrap-variables.scss` - Quarto variables
 pub static QUARTO_BOOTSTRAP_RESOURCES: EmbeddedResources =
-    EmbeddedResources::new(&QUARTO_BOOTSTRAP_DIR, "bootstrap/quarto");
+    EmbeddedResources::new(QUARTO_BOOTSTRAP_DIR, "bootstrap/quarto");
 
 /// HTML templates resources.
 ///
 /// Contains SCSS files for HTML output styling:
 /// - `title-block.scss` - Styling for document title block, metadata, abstract
 pub static TEMPLATES_RESOURCES: EmbeddedResources =
-    EmbeddedResources::new(&TEMPLATES_DIR, "html/templates");
+    EmbeddedResources::new(TEMPLATES_DIR, "html/templates");
 
 /// RevealJS SCSS resources.
 ///
@@ -323,14 +323,13 @@ pub static TEMPLATES_RESOURCES: EmbeddedResources =
 /// (`_settings-vars.scss`, `_expose.scss`, `_theme.scss`, `_mixins.scss`) and
 /// Quarto's reveal layer `quarto-revealjs.scss`. Consumed by
 /// `bundle::load_reveal_framework` / `bundle::load_quarto_reveal_layer`.
-pub static REVEALJS_RESOURCES: EmbeddedResources =
-    EmbeddedResources::new(&REVEALJS_DIR, "revealjs");
+pub static REVEALJS_RESOURCES: EmbeddedResources = EmbeddedResources::new(REVEALJS_DIR, "revealjs");
 
 /// Vendored Quarto 1 highlight-style `.theme` JSON files (the palette
 /// catalog). Read directly by [`crate::highlight_theme`]'s runtime
 /// translator; not part of the SASS compiler's virtual filesystem.
 pub static HIGHLIGHT_STYLES_RESOURCES: EmbeddedResources =
-    EmbeddedResources::new(&HIGHLIGHT_STYLES_DIR, "pandoc/highlight-styles");
+    EmbeddedResources::new(HIGHLIGHT_STYLES_DIR, "pandoc/highlight-styles");
 
 /// Get the default load paths for SASS compilation.
 ///
