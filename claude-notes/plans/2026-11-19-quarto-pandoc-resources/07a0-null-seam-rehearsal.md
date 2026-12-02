@@ -210,6 +210,7 @@ gave six trees byte-identical to `git archive cda410214`, and `diff -r` was empt
 - [ ] Commit the blobs, `scripts/capture-q1-params` and `scripts/q1-differential` to the repo\'s `main`, and record
   the repo SHA. Plan 01c, and so Gate 2, needs this (decision 69): plan 01c\'s identity job reads these files.
 - [ ] Push this plan\'s commits to the staging repo under permission row 2 of plan 09 before plan 01c runs, and record the staging repo SHA.
+- [ ] **Rehearse the Q1 revert (decision 117).** In the scratch Q1, undo the six-row adoption after the null-seam pull, once by reverting the merge and once by pulling an older tag, run `scripts/verify-q1-subtrees` after each, and record which one leaves the trailers and the tool in a working state; plan 01b\'s Q1 pull runbook states that procedure with its exact commands.
 - [ ] Record the real result of the rehearsal in this plan (counts, timings, the 200-local figures from the real
   `buildFilter`).
 

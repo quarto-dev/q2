@@ -9,7 +9,7 @@ status: draft  # Split out of plan 02 (now 02a and 02b) on 2026-12-01 (decision 
 **Repos changed:** q2 (a scheduled workflow, one PR on `main`)
 **Starts when done:** [00](00-absorb-q1-head.md)
 **Blocks:** [02a](02a-q2-consumes-repo.md), [09](09-gates-and-first-push.md)
-**Done when:** the alarm workflow is on q2\'s `main` (its own PR, with the user\'s push permission), has run once successfully (`gh run list --workflow=pandoc-resources-pull-check.yml --branch main` shows the run, recorded in this plan), and its file is byte-identical to the development branch\'s copy. The pull-and-test part and the `import-dry-run` check follow once the repo is public; they are listed below under "After the first push" and are **not** part of Done when.
+**Done when:** the alarm workflow is on q2\'s `main` (its own PR, with the user\'s push permission), has run once successfully (`gh run list --workflow=pandoc-resources-pull-check.yml --branch main` shows the run, recorded in this plan), and its file is byte-identical to the development branch\'s copy at the moment the alarm PR lands (decision 120). The pull-and-test part and the `import-dry-run` check follow once the repo is public; they are listed below under "After the first push" and are **not** part of Done when.
 
 ## Overview
 
@@ -85,8 +85,9 @@ in q2.
   tests/unit-lua` (the full sha recorded in plan 00; `cda410214` is the value at planning time), and the threshold is more than 10 such commits or a frozen base whose
   commit date is more than 6 weeks old. A schedule trigger fires only once the workflow is on `main`, so give it
   `on: workflow_dispatch` as well and run it once by hand to produce the evidence. The alarm PR lands on q2\'s
-  `main` separately (it needs the user\'s push permission), and its file stays byte-identical to the development
-  branch\'s copy, or the final PR conflicts. Add the
+  `main` separately (it needs the user\'s push permission), and its file is byte-identical to the development
+  branch\'s copy when it lands; afterward the file changes on one side only until the final PR carries the other side\'s
+  edits (a `main`-side edit conflicts with the final PR; decision 120). Add the
   rest of the workflow (above) once the repo is public.
 - [ ] Record the evidence for Gate 6 as plan 09 specifies: one successful run in
   `gh run list --workflow=pandoc-resources-pull-check.yml --branch main`, with the workflow file `.github/workflows/pandoc-resources-pull-check.yml` fixed here, the run id and the `main` SHA it ran on.

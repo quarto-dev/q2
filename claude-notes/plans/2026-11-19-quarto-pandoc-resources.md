@@ -577,7 +577,7 @@ environment, failure message texts, `.gitattributes` lines, CI token split) are 
     subtree merge is forbidden (it leaves the `git-subtree-split` trailers behind). q2\'s equivalent of the repo\'s no-delete tag policy:
     pull only `v*` tags, and withdraw a bad release by publishing a higher tag whose notes say not to pull it. Plans 02a, 01b.
 96. **A pull is checked against the release, and a human reads it first.** `pull` and the pull-check must compare the tag\'s tree id
-    with `manifest.json` (amends plan 02a\'s "may") and accept only `v*` tags after v0.1.0. The runbook says to read the diff
+    with `manifest.json` (amends plan 02a\'s "may") and accept only `v*` tags at or after v0.1.0 (decision 115). The runbook says to read the diff
     before running any test and states the trust level (repo Lua is as trusted as the q2 binary). No Lua-pattern scanner and no
     CODEOWNERS file are added; both stay open for the user. Plans 02a, 02b.
 97. **Contract skew is loud.** The loader rejects unknown profile keys and unknown `excluded` fields, naming the key; the schema
@@ -622,6 +622,32 @@ Rulings of 2026-12-01 (seventh review; the user ruled):
     own `.test.ts`, and has the `tests/timing-for-ci.txt` entry Q1 needs. Plan 07a-1.
 109. **The corpus manifest test has a per-format floor.** Each format has at least as many recordings as plan 04b built for it, so an
     accidentally smaller corpus fails instead of changing `corpus_id` silently. Plan 04b.
+
+Rulings of 2026-12-01 (eighth review; the user said to use the reviewer\'s recommendations):
+
+110. **The luaunit check matches `*.test.lua` only.** `tests/unit-lua/luaunit.lua` is the library, not a test, and is not flagged;
+    every `*.test.lua` is in `LUA_TESTS` or has its own `.test.ts`, and a new `.test.ts` wrapper has its `tests/timing-for-ci.txt`
+    line (refines decision 108). Plan 07a-1.
+111. **The marker-pair test derives the inlined set.** It reads the files `buildFilter` inlines and does not list them; today
+    those are `main.lua`, `quarto-init.lua`, `crossref.lua` and `normalize/normalize.lua`, each with one pair, and `qmd-reader.lua`
+    has none (refines decision 107). Plan 03a.
+112. **Plan 01c pushes to staging under permission row 2.** Its staging run says so, as plan 07a-0 already does (decision 103). Plan 01c.
+113. **`CONTRACT.md` gets a Contributing section** with recipes for a new filter entry, a new `param()` key and a new format, each
+    ending in a named command and the test that fails if the step is skipped. Plan 03a.
+114. **Rows 7 and 9 are outside decision 99.** Current q2 already carries both patches, so they change nothing against it. Plan 10.
+115. **The pull rule accepts `v*` tags at or after v0.1.0**, so a downgrade may name v0.1.0 itself (refines decision 96). Plan 02a.
+116. **A recapture is reviewed.** The runbook requires reading every changed `reference/` file and `pandoc-input.json` diff, with the
+    capture `date` churn filtered out, and tracing each remaining change to a line of `git log <old>..<new>`; otherwise the replay
+    oracle compares a tree with its own output. Plan 02a.
+117. **Plan 07a-0 rehearses the Q1 revert** in the scratch Q1 and records the procedure, and plan 01b\'s Q1 pull runbook states it
+    instead of "a rollback by hand". Plans 07a-0 and 01b.
+118. **The `required` set stays in the shared repo\'s registry module**, not in a profile, the ledger or the entry tables; q2\'s profile
+    cannot add or remove a name (as plan 03a states; decisions 25 and 48). Plan 03a.
+119. **The excluded table is the sibling file `modules/quarto-host-excluded.lua`** that plan 03b generates beside the profile
+    (decision 88); plan 03a and `CONTRACT.md` name it. Plans 03a and 03b.
+120. **Plan 02b\'s workflow file is byte-identical to the development branch\'s copy only when the alarm PR lands.** Afterward the file
+    changes on one side until the final PR carries the other side\'s edits; a `main`-side edit conflicts with it. Plans 02a and 02b.
+121. **Plan 01a\'s `CONTRACT.md` stub settles the README link** (decision 105); the 01a README item already says so. Plan 01a.
 
 ## Decisions deliberately not made
 

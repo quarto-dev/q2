@@ -133,7 +133,7 @@ nothing else, and every difference in Q1\'s output is on the allow-list. The ste
 Q1 reviewer has one consumable list of what changed.
 
 **Step 4. luaunit** through `tests/smoke/lua-unit`. There are four files; three run from `LUA_TESTS` and the fourth runs as a `--lua-filter` with
-`--data-dir` and a params blob (plan 01b). A check fails the step when a file under `tests/unit-lua/` is neither in `LUA_TESTS` nor run by its own
+`--data-dir` and a params blob (plan 01b). A check fails the step when a `*.test.lua` file under `tests/unit-lua/` (the `luaunit.lua` library is not a test) is neither in `LUA_TESTS` nor run by its own
 `.test.ts`, or when a new `.test.ts` wrapper lacks its line in `tests/timing-for-ci.txt` (Q1 lists the wrappers there, not the `.lua` files; decision 108).
 
 **Step 5. Packaging.** The distribution build (`prepare-dist`) and `test-bundle` pass with the seam\'s locals
@@ -173,6 +173,7 @@ fail with exit 97. The null-seam rehearsal (07a-0) adds no files, so only this s
 - [ ] **Release consistency.** Every prefix\'s last `git-subtree-split` belongs to the same release tag; the
   repo\'s `scripts/verify-q1-subtrees` (decision 59, reading the release\'s `manifest.json` asset, decision 72) is
   the check, run in the 07a-1 branch after each pull.
+- [ ] **New luaunit files run in Q1 (decision 110).** The step 4 check passes on the real tree and fails when a scratch `zz.test.lua` is added to `tests/unit-lua/` without a `LUA_TESTS` entry or its own `.test.ts`, and when a scratch `.test.ts` wrapper lacks its `tests/timing-for-ci.txt` line; `luaunit.lua` is not flagged.
 - [ ] `prepare-dist`, `quarto check` (after `mv src/quarto.ts src/quarto1.ts`, as `test-bundle.yml` does) and
   `validate-bundle` pass locally with the seams (the branch is never pushed, so no Actions job runs), and
   `main.lua` holds exactly one `-- [import]` / `-- [/import]` pair (`buildFilter` strips from the first marker to the

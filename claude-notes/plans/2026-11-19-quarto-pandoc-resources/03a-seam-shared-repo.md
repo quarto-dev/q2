@@ -29,7 +29,7 @@ The design publishes every named entry, and with plan 05 every bundle member, in
 lets a **host profile** compose the list. Q1 has no profile and its list is today\'s list. Because a
 profile names what runs, a filter that Q1 adds in a future release does not run in q2 until someone
 classifies it: q2\'s test requires every registry name to appear in the profile\'s list or its
-excluded table, and an unclassified name fails hard (decision 14).
+excluded table, and an unclassified name fails hard (decision 14). The excluded table is the sibling file `modules/quarto-host-excluded.lua`, which plan 03b generates beside the profile (decision 88); `CONTRACT.md` names it as the profile\'s companion file.
 
 ## What the spike proved (branch `spike/filter-registry`, commit `58f53899e`)
 
@@ -415,7 +415,7 @@ The q2-side tests (identity, classification, shadowing, WASM gate, silent fallba
 - [ ] **Entry-point markers** stay present and in position in Q1\'s list; q2\'s empty entry points are handled as today. `CONTRACT.md` states that user filters (`filters:`, `_extensions`) are injected by file path at the marker names and never enter the registry, and that the marker names (`pre-quarto`) and the registry segments (`pre`, `post`, `shim`) are separate namespaces; one luaunit case injects a user filter named like a registry entry and asserts that nothing collides.
 - [ ] **Construction order (decision 106).** A luaunit test reads the seven table definitions in Q1\'s own `main.lua` at the pin, derives the
   construction order, and fails when it differs from the schema\'s `construction_order`; a mutation that swaps two definitions makes it fail.
-- [ ] **Marker pair.** Q1\'s `buildFilter` deletes everything from the first `-- [import]` to the last `-- [/import]`. A repo test counts the markers in every file that Q1 inlines and fails unless `main.lua` and the other inlined entry points each carry exactly one pair, and unless no seam text, comment or string contains either marker (decision 107). Plan 07a-1 repeats the count in Q1.
+- [ ] **Marker pair.** Q1\'s `buildFilter` deletes everything from the first `-- [import]` to the last `-- [/import]`. A repo test derives the set of files `buildFilter` inlines (it does not list them) and fails unless each carries exactly one pair (decision 111; at Q1 `origin/main` that is `main.lua`, `quarto-init/quarto-init.lua`, `crossref/crossref.lua` and `normalize/normalize.lua`, and `qmd-reader.lua` carries none), and unless no seam text, comment or string contains either marker (decision 107). Plan 07a-1 repeats the count in Q1.
 - [ ] **Packaging.** The inlined bundle, built with Q1\'s own `buildFilter`, still compiles under the
   200-local limit (the `luac -p` bundle check) and the seam\'s locals are recorded before and after.
 ## Checklist
@@ -433,6 +433,7 @@ The q2-side tests (identity, classification, shadowing, WASM gate, silent fallba
   including the `required` set and its loader assertion, the listing-based presence test, the `formats` and `when`
   fields of the excluded schema (decision 65; representation in plan 03b), and the dump hook\'s additions (plan 05 lands the hook and owns the schema, "Schemas": this plan adds `modes`, `required`, `excluded` and the `origin = "profile"` rows), the schema the Rust classification test of plan 03b reads.
 - [ ] Fill in the `CONTRACT.md` stub that plan 01a created, and write the schema and the lock file, and the direction-2 guards for both CIs.
+- [ ] **Contributing section in `CONTRACT.md` (decision 113).** Three recipes, each ending in a named command and the test that fails if the step is skipped: add a filter entry (registry entry, ledger row, `gen-excluded`, whether it joins `required`), add a `param()` key (the param table, the lock file, `scripts/capture-q1-params`, and q2\'s `params.rs` or `unsupplied_params`), and add a format (the `formats` fields, a recording set meeting decision 109\'s floor, the Typst partial list). A step with no command yet names the plan that creates it.
 - [ ] Turn plan 01c\'s identity comparison green with the loader and the extended dump, and re-record the expected message there.
 - [ ] Turn plan 01b\'s `windows-latest` no-profile loader luaunit test and its silent-stderr test green.
 - [ ] Land in the shared repo and record the repo tip SHA here (decision 61): the repo\'s CI (identity, loader, spec-shape,

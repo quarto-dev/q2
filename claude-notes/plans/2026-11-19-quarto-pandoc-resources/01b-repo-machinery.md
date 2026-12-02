@@ -310,7 +310,7 @@ Checks the finished machinery must pass; write them as scripts or CI steps befor
   checks that each prefix\'s `git rev-parse HEAD:<prefix>` equals the manifest\'s tree id, that all six rows record
   splits of that one release, and that each recorded split descends from the previous one. Failing cases: spike
   item 7\'s 2.45.0 beamer pull, a rollback to an older tag, and a pull of one row only. Add the Q1 pull runbook to
-  `CONTRACT.md`: merge commits only, never rebase, all six rows from one tag, a rollback by hand, then run the
+  `CONTRACT.md`: merge commits only, never rebase, all six rows from one tag, a rollback by the procedure plan 07a-0 rehearses (decision 117), then run the
   script.
 - [ ] Push the workflows to the private staging repo that plan 01a created, with the user\'s permission, and run each workflow once; record the result in this plan. Check that `git ls-remote` on the
   staging repo lists the six `split/*` branches after the publish job runs. Rehearse the throwaway tag (see the rehearsal section: ruleset, required-check names, `needs`, `merge-base --is-ancestor`), delete it with the admin bypass, and keep the staging repo (ruling 71).
