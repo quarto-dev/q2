@@ -693,6 +693,30 @@ fn typst_template_files(
     Ok((vendored_template, files))
 }
 
+/// Serialize the AST to the Pandoc-superset JSON that pandoc reads
+/// (`raw: false`, never pampa's native `raw-json` envelope).
+///
+/// On failure the writer's own diagnostics become the stage error, so
+/// the author sees each message and its source location (GH #1322).
+fn write_pandoc_input_json(
+    stage_name: &str,
+    ast: &pampa::pandoc::Pandoc,
+    ast_context: &pampa::pandoc::ASTContext,
+) -> Result<Vec<u8>, PipelineError> {
+    let mut json_buf = Vec::new();
+    pampa::writers::json::write_with_config(
+        ast,
+        ast_context,
+        &mut json_buf,
+        &pampa::writers::json::JsonConfig {
+            raw: false,
+            ..Default::default()
+        },
+    )
+    .map_err(|diags| PipelineError::stage_error_with_diagnostics(stage_name, diags))?;
+    Ok(json_buf)
+}
+
 pub struct PandocWriteStage;
 
 impl PandocWriteStage {
@@ -1130,28 +1154,11 @@ impl PandocWriteStage {
         } else {
             None
         };
-        let mut json_buf = Vec::new();
-        let json_result = pampa::writers::json::write_with_config(
-            &doc.ast,
-            &doc.ast_context,
-            &mut json_buf,
-            &pampa::writers::json::JsonConfig {
-                raw: false,
-                ..Default::default()
-            },
-        );
+        let json_result = write_pandoc_input_json(name, &doc.ast, &doc.ast_context);
         if let Some(css) = epub_css {
             doc.ast.meta.insert_path(&["css"], css);
         }
-        json_result.map_err(|diags| {
-            PipelineError::stage_error(
-                name,
-                format!(
-                    "failed to serialize AST to Pandoc JSON ({} diagnostics)",
-                    diags.len()
-                ),
-            )
-        })?;
+        let json_buf = json_result?;
 
         let json_path = temp_root.join("pandoc-input.json");
         let mut files = vec![RequestFile {
@@ -2271,6 +2278,45 @@ mod tests {
             err.to_string()
                 .contains(&failure_json.display().to_string()),
             "expected the error to name the retained JSON path, got: {err}"
+        );
+    }
+
+    /// GH #1322: the JSON writer's own diagnostics reach the stage error,
+    /// not just a count. A standalone `Inline::Attr` is one construct the
+    /// writer rejects (Q-3-32).
+    ///
+    /// Revert hunk: mapping the writer's `Err(diags)` back to a single
+    /// `stage_error` with "(N diagnostics)" makes this RED.
+    #[test]
+    fn test_pandoc_input_json_error_keeps_writer_diagnostics() {
+        let pandoc = pampa::pandoc::Pandoc {
+            meta: ConfigValue::default(),
+            blocks: vec![Block::Paragraph(quarto_pandoc_types::Paragraph {
+                content: vec![quarto_pandoc_types::Inline::Attr(Box::new(
+                    quarto_pandoc_types::InlineAttr::new(
+                        quarto_pandoc_types::empty_attr(),
+                        quarto_pandoc_types::AttrSourceInfo::empty(),
+                        SourceInfo::for_test(),
+                    ),
+                ))],
+                source_info: SourceInfo::for_test(),
+            })],
+        };
+        let err = write_pandoc_input_json(
+            "pandoc-write",
+            &pandoc,
+            &pampa::pandoc::ASTContext::default(),
+        )
+        .expect_err("a standalone attribute should fail JSON serialization");
+        let PipelineError::StageError { stage, diagnostics } = err else {
+            panic!("expected a StageError, got: {err:?}");
+        };
+        assert_eq!(stage, "pandoc-write");
+        assert_eq!(diagnostics.len(), 1, "got: {diagnostics:?}");
+        assert_eq!(diagnostics[0].code.as_deref(), Some("Q-3-32"));
+        assert_eq!(
+            diagnostics[0].title,
+            "Standalone attribute not supported in JSON format"
         );
     }
 }
