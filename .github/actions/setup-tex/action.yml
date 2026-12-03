@@ -177,11 +177,12 @@ runs:
             echo "::group::$tool diagnostics"; command -v "$tool"; env | grep -iE '^(perl|par_|tmp|temp)' || true; "$tool" --version 2>&1 | head -5 || true; echo "::endgroup::"
             if [ "$tool" = biber ] && [ "$RUNNER_OS" = "Windows" ]; then
               # TeX Live's biber 2.23 Windows exe packs a stray `lib/C:/...` entry that PAR
-              # cannot extract (plk/biber#580). Replace it with the 2.24 beta build from
+              # cannot extract (plk/biber#580; tracked for TinyTeX in rstudio/tinytex#529). Replace it with the 2.24 beta build from
               # SourceForge, pinned by checksum. Only a biber that fails to start is replaced,
               # so this step does nothing once TinyTeX ships a fixed biber.
               # TODO: delete this block when the fix is in mainline TeX Live (biber 2.24
-              # released and in TinyTeX); then no `biber --version` failure reaches here.
+              # released and in TinyTeX; rstudio/tinytex#529 says a TinyTeX patch release
+              # follows); then no `biber --version` failure reaches here.
               biber_sha=6c0511898d3fa811c8af63886ed340539778fc0a12bd5dad5dbf337773b29001
               biber_url=https://sourceforge.net/projects/biblatex-biber/files/biblatex-biber/development/binaries/Windows/biber-MSWIN64.zip/download
               biber_tmp=$(mktemp -d)
