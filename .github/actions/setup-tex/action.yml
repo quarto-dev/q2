@@ -185,7 +185,8 @@ runs:
               biber_sha=6c0511898d3fa811c8af63886ed340539778fc0a12bd5dad5dbf337773b29001
               biber_url=https://sourceforge.net/projects/biblatex-biber/files/biblatex-biber/development/binaries/Windows/biber-MSWIN64.zip/download
               biber_tmp=$(mktemp -d)
-              if curl -sfL -o "$biber_tmp/biber.zip" "$biber_url" \
+              if curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --max-time 180 \
+              -o "$biber_tmp/biber.zip" "$biber_url" \
                   && [ "$(sha256sum "$biber_tmp/biber.zip" | cut -d' ' -f1)" = "$biber_sha" ]; then
                 unzip -q -o "$biber_tmp/biber.zip" -d "$biber_tmp/x"
                 cp "$biber_tmp/x/biber.exe" "$bindir/biber.exe"
