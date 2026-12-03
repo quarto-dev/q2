@@ -38,7 +38,7 @@ in the plan. "Phase 1" means a settle item.
 
 | # | Question | Class | Reason | Goes to |
 |---|---|---|---|---|
-| Q1 | Who decides the engine-difference cases | SDC | Each case changes public output per engine, and Quarto 1 itself is inconsistent across engines | Phase 3 decision (options a, b, c), Phase 0 measures each |
+| Q1 | Who decides the engine-difference cases | SDC | Each case changes public output per engine, and Quarto 1 itself is inconsistent across engines | Phase 3 decision. **Measured afterward** ([note](2026-12-03-subfloat-q1-measurements.md)): it splits into numbering (no choice), caption policy and the group gate (choices), and promotion (no choice); a labeled cell must never lose its label |
 | Q2 | Accept the later-figure renumbering | SDC | It reverses D14, and existing documents change numbers | Phase 3 decision (docs note, warning, switch) |
 | Q3 | Unlabeled groups | SDC (small) | Quarto 1 numbers unlabeled `tbl-subcap` cells with random ids and gives unlabeled figure cells no float; a choice changes table numbering | Phase 3 decision; deterministic-id scheme is a Phase 1 item |
 | Q4 | Pandoc-written formats | SDC | It falsifies P4 and decides whether the shim, Lua or Rust owns parentage on each route | Phase 3 decision; the shim change is a Phase 5 item |

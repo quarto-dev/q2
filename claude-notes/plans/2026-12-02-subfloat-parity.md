@@ -14,6 +14,12 @@ from a read of the code and of Quarto 1's Lua, TypeScript, R and git history at 
 re-run, (guess) my inference. **Nothing here was rendered in the sessions that wrote or reviewed it** (no build was
 available), so every rendered claim is (relied) until Phase 0 re-measures it.
 
+**Measured 2026-12-03 (Q1 run).** Seventeen small documents (eleven stored notebooks, six knitr documents) were rendered by
+Quarto 1.11.9 and q2 0.47.0 and compared:
+[the measurements note](../research/2026-12-03-subfloat-q1-measurements.md). Rows it measured are marked (ran, 2026-12-03).
+It found that "engine differences" is four separate things, that q2 loses a figure label in three cases, and that panel
+images without alt text are never promoted to floats.
+
 **What review 1 changed.** P4 was false for Typst and LaTeX and is restated; the table caption policy was wrong for labeled
 cells and is corrected; a third creator (markdown images in output divs) is named; D4 gains a second pass, a float-kind rule
 and a duplicate-id rule; `clear_matching_id` stays; five decisions were added to Phase 3.
@@ -113,8 +119,11 @@ and did not measure how long any single bug took to fix.
 | `FloatRefTargetSugarTransform` runs before `CrossrefIndexTransform` in both `build_transform_pipeline` and the analysis (LSP) pipeline; both run the index. | read |
 | q2 has no port of `forward_cell_subcaps` or `table_captions`. The presenter forwards `tbl-cap` and `tbl-subcap` as cell-div attributes and nothing consumes them. | read |
 | A table group (`tbl-cap` plus `tbl-subcap`, two markdown tables) renders the same on Julia, knitr and Jupyter, plain and recorded: `@tbl-x` resolves, the group caption text is lost (`quarto-uncaptioned`), panels have no ids, `@tbl-x-1` and `@tbl-x-2` are unresolved with two warnings. | relied (draft, ran 2026-11-10) |
-| A figure group renders as Figure 2 and 3 (panels) and Figure 4 (group); `@fig-x`, `@fig-x-1`, `@fig-x-2` resolve with those numbers. Quarto 1 gives "Figure 2", "Figure 2 (a)", "Figure 2 (b)" with panel captions "(a) First." and "(b) Second.". | relied (7j reviews, ran 2026-11-10) |
-| Later figures: a group of n panels makes q2 count n + 1 figures, so every later figure is n too high against Quarto 1. | relied (7j D14, derived) |
+| A figure group renders as Figure 1 and 2 (panels) and Figure 3 (group) when it is the first figure; `@fig-g`, `@fig-g-1`, `@fig-g-2` resolve with those numbers. Quarto 1 gives "Figure 1", "Figure 1 (a)", "Figure 1 (b)" with panel captions "(a) A" and "(b) B". Same on Jupyter and knitr. | ran, 2026-12-03 (j01, k01) |
+| Later figures: a group of n panels makes q2 count n + 1 figures, so every later figure is n too high against Quarto 1 (a figure after a two-panel group is 4, Quarto 1 gives 2). | ran, 2026-12-03 |
+| **A labeled cell that the presenter decides is not a group loses its label.** Jupyter cells with `fig-subcap` and one plot and one HTML output (j05), `fig-subcap` without `fig-cap` (j06), or one plot with `fig-cap` and `fig-subcap` (j09): no `fig-g` is defined anywhere, every reference to it is unresolved. Quarto 1 numbers all three. | ran, 2026-12-03 |
+| **A panel image with a `fig-` id and no alt text is never promoted to a float.** `fig-subcap: true` on Jupyter (j08): the presenter writes `fig-g-1` and `fig-g-2` on the images, they stay bare images, panel references are unresolved. The same happens for knitr panels without a caption (k02). | ran, 2026-12-03 (effect and AST); promotion rule (read, sub-agent) |
+| An unlabeled `fig-subcap` cell is identical in q2 and Quarto 1 (panels as unnumbered captions, the group caption dropped). | ran, 2026-12-03 (j10, k05) |
 
 ### Where the engines differ
 
@@ -134,8 +143,21 @@ and one narrowed Jupyter rule.
 | Tables | Lua, same for every engine | gap on every engine |
 
 All rows are (read) or (read, sub-agent); the Quarto 1 side is from `labels.ts`, `jupyter.ts` and `hooks.R`, the q2 side from
-7j's design rules. None has been compared by rendering both. Phase 0 does, and the choices the rows force are Phase 3
-decisions (Q1 in the review note).
+7j's design rules. **Measured on 2026-12-03** by rendering both (HTML only, stored notebooks and knitr; see the
+[measurements note](../research/2026-12-03-subfloat-q1-measurements.md)): the first two rows, the `fig-cap` list, the
+one-plot group, fewer subcaptions and the unlabeled cell. Confirmed: Jupyter does not recycle subcaptions (j07) and knitr
+does (k06); a Jupyter `fig-cap` list gives duplicate ids (j04); a knitr one-plot group nests a float in itself (k04); an
+unlabeled `fig-subcap` cell is the same in both (j10, k05). Not measured: the suffix counter with hidden outputs, a
+non-`fig-` label, non-HTML formats, Julia.
+
+**The four things "engine difference" means.** The measurements show that the single question splits:
+
+1. **Numbering** (parent link, group counted once): no choice involved, it is D4.
+2. **Caption policy** (recycled or not): a choice, one table (D5).
+3. **The group gate** (what makes a cell a group): a choice for the Tier 2 cases, and a *floor* for the rest: a labeled cell
+   must never lose its label (j05, j06, j09).
+4. **Promotion** (an image with a `fig-` id and no alt text becomes a float): no choice, it is D2's premise and is currently
+   false.
 
 ### Why figures and tables have different creators
 
@@ -187,15 +209,32 @@ Principles, each answering a cause in "Why Quarto 1 was hard":
   external list, shim scope-out and `clear_matching_id` re-read in review 1)
 - **P5. The oracle comes first.** The Quarto 1 corpus and the pinned presenter output exist before any product code changes.
 
-**D1. One home for the group decision in the presenter.** A small value, `PanelGroup`, computed once per cell in
-`presenter/options.rs` from the label, the caption lists and the plot count. `label_on_cell`, `cell_caption`, `plot_image_id`
-and `cell_div_id` ask it instead of repeating the predicate. A pure refactor, guarded by the pinned corpus from Phase 0. It
-keeps both gates (`figure_count` for knitr, `plot_count` for the others), because 7j kept them on purpose: filling
-`figure_count` for Jupyter would change every single-figure labeled Jupyter cell.
+**D1. One home for the group decision in the presenter, as a policy table.** A small value, `PanelGroup`, computed once per
+cell in `presenter/options.rs`. The group decision is **data, not branching**: a `GroupPolicy` per engine family (knitr;
+Jupyter and Julia) holds the answers to four questions, and `PanelGroup` applies the policy to the cell's label, caption
+lists and outputs:
 
-**D2. The presenter's figure markup does not change.** The envelope stays exactly what 7j writes. The parent link comes from
-nesting (D4), which the markup already has: `Div#fig-x.cell` holds the panel images in `cell-output-display` divs and the
-reader promotes each to a float. No marker is added. Figure cells keep their bytes on every engine; the page changes only in
+| Question | knitr (`hooks.R`) | Jupyter and Julia (`labels.ts`) | q2 today, Jupyter and Julia |
+|---|---|---|---|
+| What must be set for a group? | label, `fig-cap` and `fig-subcap` | label, 2 or more display-data outputs, `fig-cap` not a list | label, `fig-cap`, `fig-subcap`, 2 or more plots |
+| What counts toward "2 or more"? | plots (placeholders) | any display-data output, hidden ones included | plots only |
+| How are panels named? | `label-i` over plots, none for one plot | `label-N` over display-data outputs | `label-i` by position among plots |
+| Which caption goes where? | `fig.subcap` vector else `fig.cap` vector, recycled | `fig-cap` string and `fig-subcap`: group plus subcaptions, not recycled; `fig-cap` string alone: first output only; list: per output, no group | first `fig-cap` entry is the group caption, subcaptions recycled |
+
+`label_on_cell`, `cell_caption`, `plot_image_id` and `cell_div_id` ask `PanelGroup` instead of repeating the predicate. Phase 4
+introduces it as a pure refactor with **today's policy values**, guarded by the pinned corpus from Phase 0; **Q1's answer is then
+an edit to the table, not to the architecture** (Phase 3 decides the values, a later phase changes them). One rule is fixed
+whatever the values: **a labeled cell never loses its label** (j05, j06, j09). It keeps both gates (`figure_count` for knitr,
+`plot_count` for the others) until the policy values say otherwise, because 7j kept them on purpose: filling `figure_count` for
+Jupyter would change every single-figure labeled Jupyter cell.
+
+**D2. The presenter's figure markup does not change for a group.** The envelope stays exactly what 7j writes. The parent link
+comes from nesting (D4), which the markup already has: `Div#fig-x.cell` holds the panel images in `cell-output-display` divs
+and the reader promotes each to a float. No marker is added. **Correction after the 2026-12-03 run:** that last step holds
+only for a panel *with alt text*. A panel with an id and empty alt text (`fig-subcap: true`, an uncaptioned panel) stays a
+bare `Image`, so its references are unresolved (j08, k02). Quarto 1 promotes any image with a `fig-` id. The promotion rule
+(`pampa/src/pandoc/desugar.rs`, `implicit_figure`, read by a sub-agent and not re-read) must therefore change or be
+supplemented in Phase 5; it is a model change, not a presenter change. Figure cells keep their bytes on every engine; the page changes only in
 numbering, deliberately (see "Deliberate differences").
 
 **D3. Tables: the presenter forwards the Quarto 1 envelope; a Rust transform labels the tables.** The presenter keeps writing
@@ -300,8 +339,14 @@ Gordon's. Phases 4 onward are written at the level the evidence supports now and
       non-`fig-` label (`foo`); `fig-cap` as a list.
 - [ ] **Name the oracle build.** The plan reads `07cd4e352` (v1.12.3-30); q2 pins v1.11.6 (`QUARTO_CLI_PIN`,
       `pandoc_filters/mod.rs:31`), and only the crossref Lua is vendored (identical except a patch in `format.lua`); the
-      TypeScript and R halves are not. Say which Quarto 1 binary renders the corpus, and record any behavior that differs
-      between the two versions.
+      TypeScript and R halves are not. **The 2026-12-03 run used the Quarto 1.11.9 bundled in Positron**, the closest
+      release on the maintainer's machine; the dev build on `PATH` (`~/src/quarto-cli`) failed on an unpopulated Deno cache
+      (`./configure.sh` there probably fixes it). Phase 0 keeps 1.11.9 as the corpus oracle unless it differs from the pin in
+      a case that matters, and records any behavior that differs between the versions.
+- [ ] **Turn the spike scripts into the runner.** `claude-notes/research/2026-12-03-subfloat-q1-spike/` holds a fixture
+      generator (11 notebooks, 6 knitr documents), a render loop and a structural comparer, which already did this job once.
+      Grow it into the Phase 0 runner (more cases, tables, Typst) rather than starting over; the comparer reads ids, captions
+      and resolved reference text, not bytes.
 - [ ] Add the corpus classes the review found in Quarto 1's own documents and history (each a small case): two `tbl-` groups in
       one document (#7197); an unlabeled `layout-ncol` of captioned images that must stay ungrouped (#8785, #9414); `eval: false`
       with subcaps (#7118); `tbl-` label on a cell with plots (#10328); a widget library with a loader output beside a plot
@@ -341,6 +386,10 @@ Gordon's. Phases 4 onward are written at the level the evidence supports now and
     diagnostics, callout, panel-tabset, sectionize, HTML columns, footnotes, example-embed, theorem and proof sugar) and found
     none that touches `Div.cell` with `tbl-cap`; callout and panel-tabset can wrap a cell, so the transform recurses;
   - the signature of the shared panel enumerator and classifier (D5) and the shape of the third creator;
+  - why q2's plain knitr route differs from `hooks.R` for a labeled multi-plot cell without `fig-subcap` (k02, k03): q2 wraps
+    the images in a `#fig-g` output div and gives them empty alt text; `hooks.R` drops the cell label and gives each image
+    its own `label-i` id with the caption as alt text. Trace the presenter path (`figure_id()` and `plot_image_attrs`) and say
+    whether the difference is deliberate;
   - whether the `maybe_wrap_bare_table_into_div` construction (D3) replaces a second float path;
   - what Typst, LaTeX and docx need: external routes need `parent_id` and the subfloat number through the shim; Typst and
     LaTeX re-derive in Lua; Typst counts id-less `Figure`s as subfloats (`7cab45053`);
@@ -349,6 +398,11 @@ Gordon's. Phases 4 onward are written at the level the evidence supports now and
   - `clear_matching_id` is **kept** (D4 item 5); Phase 1 only lists every shape of same-id echo it must cover.
 
 ### Phase 2: the baseline report (a note)
+
+A thin slice is done: figures, HTML, 17 cases, Jupyter (stored) and knitr, in
+[the measurements note](../research/2026-12-03-subfloat-q1-measurements.md). It was run early on purpose, because the Q1
+decision needs it; the rest of this phase (tables, Typst and the other formats, Julia, the full corpus) still waits for
+Phase 0's runner.
 
 - [ ] Run the Phase 0 corpus for every engine, route and format; classify each case as identical to Quarto 1, differing in a
       nameable way, or failing. A table like the OPR-7c report, with a table section that says how many cases are a gap
@@ -366,15 +420,29 @@ Earlier decisions (still open):
 - [ ] Decide whether the first slice is figures only or figures and tables, and which formats are in it. If tables ship
       later, record that as a named second slice, not an open end.
 
-Decisions raised by review 1 (options and consequences; none is chosen here; Phase 2's report supplies the measurements):
+Decisions raised by review 1 (options and consequences; none is chosen here; the 2026-12-03 run supplies the Q1 measurements,
+Phase 2 the rest):
 
-- [ ] **Q1: who decides the engine-difference cases.** The cases: labeled multi-output cell without `fig-subcap`, the suffix
-      counter, `fig-cap` as a list, one-plot groups, recycling. Options:
-      (a) copy each engine's Quarto 1 rule exactly: closest to the oracle, engines stay different, the presenter keeps
-      per-engine branches, and duplicate-id outputs such as Jupyter's list case come along;
-      (b) one rule for every engine, with each difference signed in the allowlist: simpler presenter, visible divergence from
-      Quarto 1 on some engine;
-      (c) decide per case from the Phase 2 measurements: best parity on what users hit, most review effort.
+- [ ] **Q1: the group gate and the caption policy** (numbering and promotion need no decision; see "The four things
+      'engine difference' means"). The measurements (j02 to j09, k02 to k04) sort the open cases into three groups; Gordon
+      decides the standard for the second and third:
+      1. **A defect whatever the standard.** A labeled cell must not lose its label (j05, j06, j09). No decision, a Phase 4
+         floor test.
+      2. **Cases where Quarto 1's engines legitimately differ and its output is coherent**: knitr's labeled multi-plot cell
+         with no `fig-subcap` (k02, k03: separate numbered figures) and Jupyter's (j02, j03: a group with no group caption, the
+         caption on panel (a) only). Options: (a) copy each engine's Quarto 1 output exactly (closest to the oracle; Jupyter's
+         j02 result is odd, caption on the first panel only; q2 would number differently by engine); (b) one q2 rule for both
+         engines, signed in the allowlist (q2's current single float with two images for j02, j03 is the simplest and reads
+         well, but `@fig-g-1` stays unresolved and knitr differs from Quarto 1); (c) per case, knitr as Quarto 1 and Jupyter as
+         q2 does now (parity where users most likely compare, two rules to document).
+      3. **Cases where Quarto 1 is itself incoherent**: a Jupyter `fig-cap` list (duplicate ids, j04), a one-plot group on
+         knitr (a float nested in itself, k04), `fig-subcap` without `fig-cap` (ignored, j06), subcaption recycling on Jupyter
+         but not on knitr (j07, k06). Options: copy (copies the defect), or define one sensible rule and sign it. The
+         recycling row is the one with a real user-facing difference: Jupyter leaves panel (c) uncaptioned, knitr repeats the
+         last caption.
+      **The standard.** Either "match each engine's Quarto 1" or "keep q2's current Jupyter output, plus the floor". OPR-7j's
+      D14 chose the second for Jupyter (every other Jupyter output byte-identical); this plan's goal reads as the first.
+      D14 is Gordon's earlier decision, so choosing the first reverses it for the Tier 2 Jupyter cases.
 - [ ] **Q2: the later-figure renumbering.** Options: (a) docs note and a PR line, one numbering function (the plan's current
       text); (b) a one-time diagnostic when a document has a group, costing a catalog code and docs page but no second mode;
       (c) a default-off switch for the old numbering until the corpus passes, then flip: safe, but two modes in the pure
@@ -404,9 +472,15 @@ Q1 (a, b or c) may change which rows the group-rule tests pin.
       the engines differ". The one test that fails first is that `panel_id` produces `label-N` and that the presenter calls it
       (it does not compile before the helper exists); the table transform's call is tested in Phase 6.
 - [ ] Introduce `PanelGroup` in `presenter/options.rs` and route `label_on_cell`, `cell_caption`, `plot_image_id`, `cell_div_id`
-      through it. Add `panel_id` in a new module under `crates/quarto-core/src/crossref/` and make the presenter's panel ids go
-      through it. No output change; one commit. `cargo nextest run -p quarto-core presenter` and the 7j integration test pass
-      unchanged.
+      through it, **with a `GroupPolicy` holding today's values** (D1). Add `panel_id` in a new module under
+      `crates/quarto-core/src/crossref/` and make the presenter's panel ids go through it. No output change; one commit.
+      `cargo nextest run -p quarto-core presenter` and the 7j integration test pass unchanged.
+- [ ] **The floor (a separate commit after the refactor; not a pure refactor, tests first).** A labeled cell never loses its
+      label. Fixtures from the 2026-12-03 run: Jupyter one PNG plus one HTML output with `fig-subcap` (j05), `fig-subcap`
+      without `fig-cap` (j06), one plot with `fig-cap` and `fig-subcap` (j09). Each fails before: `@fig-g` is unresolved and
+      no `fig-g` exists in the output. After: `@fig-g` resolves. The *shape* that results (a group, or the label on the one
+      image) follows the Phase 3 Q1 decision; the floor test asserts only that the label is defined and the reference
+      resolves, so it holds for every option.
 
 ### Phase 5: D4, the model for figures (tests first)
 
@@ -416,6 +490,11 @@ Q1 (a, b or c) may change which rows the group-rule tests pin.
       float, through `clear_matching_id`); and **order independence**: the same records handed to the function in
       children-first, parent-first and shuffled order yield identical entries (the function sorts by the recorded document
       position). All fail before the change.
+- [ ] **Promotion (D2 correction).** Tests first: a `fig-` id on an `Image` with empty alt text inside a labeled cell becomes a
+      float and its reference resolves (j08, and the knitr panels of k02 once the group gate puts the group there); an
+      image with a `fig-` id outside a cell does the same (Quarto 1's rule). Check that an image with *no* id and no alt text
+      stays an image. Decide the home for the rule with the index work (the reader's `implicit_figure`, or
+      `FloatRefTargetSugarTransform`); either way it runs before `CrossrefIndexTransform`.
 - [ ] Index tests through `CrossrefIndexTransform` for the same cases.
 - [ ] `CrossrefIndexTransform` (`transforms/crossref_index.rs`): walk 1 records the float tree, the pure function numbers it,
       walk 2 writes `plain_data.order`, `plain_data.parent_id` and `CrossrefEntry.parent` (D4); no per-type counter advance for
