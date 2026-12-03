@@ -5,6 +5,24 @@ description: 'Seeds the empty repo from Quarto 1''s head with preserved, rewritt
 status: draft
 id: "1a"
 depends-on: ["0"]
+files:
+  # in the quarto-pandoc-resources repo; the seeded Q1 trees are not listed
+  - LICENSE
+  - NOTICE
+  - README.md
+  - PINS.toml
+  - CONTRACT.md
+  - .gitattributes
+  - .gitignore
+  - scripts/replace-message.txt
+  - scripts/split-trees
+  - scripts/check-history
+  - scripts/tests/
+  - scripts/ci/commit-map
+  - scripts/ci/emails.txt
+  - scripts/ci/allow-at.txt
+  # in q2
+  - claude-notes/plans/2026-11-19-quarto-pandoc-resources/09-evidence/permissions.md
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)

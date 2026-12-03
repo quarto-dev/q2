@@ -5,6 +5,15 @@ description: 'Wires the repo''s Q1 default-list identity job against the four ca
 status: draft
 id: "1c"
 depends-on: ["1b", "7.1"]
+files:
+  # in the quarto-pandoc-resources repo; the path of identity.sh is assumed
+  - .github/workflows/ci.yml
+  - .github/workflows/import-dry-run.yml
+  - scripts/ci/identity.sh
+  - scripts/scan-param-keys
+  - scripts/ci/q1-params-allowlist.txt
+  # in q2
+  - claude-notes/plans/2026-11-19-quarto-pandoc-resources/09-evidence/permissions.md
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)

@@ -5,6 +5,13 @@ description: 'Builds the identity proof the epic needs: replaying recorded nativ
 status: draft
 id: "4a"
 depends-on: ["0"]
+files:
+  # in q2
+  - crates/quarto-pandoc-recording/src/replay.rs
+  - crates/quarto-pandoc-recording/src/main.rs
+  - crates/quarto-core/tests/integration/main.rs
+  - crates/quarto-core/tests/integration/pandoc_replay_identity.rs
+  - crates/quarto-core/src/stage/stages/pandoc_write.rs
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)

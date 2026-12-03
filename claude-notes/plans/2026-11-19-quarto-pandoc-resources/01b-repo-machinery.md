@@ -5,6 +5,23 @@ description: 'Builds the quarto-pandoc-resources repo''s automation: the CI work
 status: draft
 id: "1b"
 depends-on: ["1a"]
+files:
+  # in the quarto-pandoc-resources repo
+  - .github/workflows/ci.yml
+  - .github/workflows/publish-splits.yml
+  - .github/workflows/import-dry-run.yml
+  - .github/workflows/q1-differential-scheduled.yml
+  - RELEASING.md
+  - CONTRACT.md
+  - scripts/import-from-q1
+  - scripts/check-history
+  - scripts/regenerate-templates
+  - scripts/make-manifest
+  - scripts/verify-q1-subtrees
+  - scripts/ci/q1-declared-partials.txt
+  - scripts/tests/
+  # in q2
+  - claude-notes/plans/2026-11-19-quarto-pandoc-resources/09-evidence/permissions.md
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)

@@ -5,6 +5,44 @@ description: 'Replaces q2''s vendored resources/pandoc-filters tree with a subtr
 status: draft
 id: "2a"
 depends-on: ["0", "1a", "2b"]
+files:
+  # in q2
+  - resources/pandoc-resources/
+  - resources/pandoc-filters/
+  - crates/quarto-core/filter-host/filters/quarto2-shim.lua
+  - crates/quarto-core/filter-host/filters/quarto2-shim-probe.lua
+  - resources/vendored.toml
+  - .gitattributes
+  - AGENTS.md
+  - crates/quarto-core/Cargo.toml
+  - crates/quarto-core/build.rs
+  - crates/quarto-core/src/pandoc_filters/mod.rs
+  - crates/quarto-core/src/pandoc_filters/bundle.rs
+  - crates/quarto-core/src/pandoc_filters/params.rs
+  - crates/quarto-core/src/pandoc_filters/format_defaults.rs
+  - crates/quarto-core/src/stage/stages/typst_compile.rs
+  - crates/quarto-core/src/crossref/section_number.rs
+  - crates/quarto-core/tests/integration/main.rs
+  - crates/quarto-core/tests/integration/pandoc_filters.rs
+  - crates/quarto-core/tests/integration/pandoc_filters_patch.rs
+  - crates/quarto-core/tests/integration/pandoc_shim.rs
+  - crates/quarto-core/tests/integration/pandoc_transport.rs
+  - crates/quarto-core/tests/integration/book_numbering_pipeline.rs
+  - crates/quarto-core/tests/integration/latex_template_manifest.rs
+  - crates/quarto-core/tests/integration/beamer_template_manifest.rs
+  - crates/quarto-core/tests/integration/typst_generic_font_families.rs
+  - crates/xtask/src/main.rs
+  - crates/xtask/src/pull_pandoc_resources.rs
+  - crates/xtask/src/vendored/outdated.rs
+  - crates/xtask/src/lint/pandoc_pin.rs
+  - crates/xtask/src/lint/vendored_pandoc_filters.rs
+  - dev-docs/pandoc-wasm-bump.md
+  - dev-docs/pandoc-resources-pull.md
+  - dev-docs/pandoc-resources-pins.toml
+  - resources/typst-packages/README.md
+  - resources/tex-fixup-source/README.md
+  - .claude/skills/upgrade-vendored-deps/SKILL.md
+  - .github/workflows/pandoc-resources-pull-check.yml
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)

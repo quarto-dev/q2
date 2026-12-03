@@ -5,6 +5,15 @@ description: 'Turns the combineFilters bundles in Quarto 1''s filter list into d
 status: draft
 id: "5"
 depends-on: ["1b", "2a", "4a", "7.1"]
+files:
+  # in the quarto-pandoc-resources repo
+  - filters/main.lua
+  - filters/modules/filter_loader.lua
+  - filters/modules/import_all.lua
+  - filters/normalize/normalize.lua
+  - filters/normalize/astpipeline.lua
+  - filters/quarto-init/resourcerefs.lua
+  - tests/unit-lua/
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)

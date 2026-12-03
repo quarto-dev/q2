@@ -5,6 +5,19 @@ description: 'Publishes every filter entry in a registry and adds one generic se
 status: draft
 id: "3a"
 depends-on: ["5", "1c"]
+files:
+  # in the quarto-pandoc-resources repo; the registry module is not named yet
+  - CONTRACT.md
+  - filters/main.lua
+  - filters/modules/filter_loader.lua
+  - filters/modules/import_all.lua
+  - filters/modules/profile_contract.lua
+  - filters/modules/profile_contract.lock
+  - scripts/gen-host-lock
+  - .github/workflows/ci.yml
+  - tests/unit-lua/
+  # in q2
+  - claude-notes/plans/2026-11-19-quarto-pandoc-resources/09-evidence/permissions.md
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)

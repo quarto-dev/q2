@@ -5,6 +5,13 @@ description: 'Lands on q2''s main, before the first public push, the scheduled w
 status: draft
 id: "2b"
 depends-on: ["0"]
+files:
+  # in q2; pull_pandoc_resources.rs and pandoc_resources_lag.rs are new, named from the commands
+  - .github/workflows/pandoc-resources-pull-check.yml
+  - crates/xtask/src/pandoc_resources_lag.rs
+  - crates/xtask/src/main.rs
+  - crates/xtask/src/lint/pandoc_pin.rs
+  - AGENTS.md
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)

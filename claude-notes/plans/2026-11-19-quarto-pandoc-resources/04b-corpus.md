@@ -5,6 +5,15 @@ description: 'Builds the fixture corpus the identity and pruning oracles need (w
 status: draft
 id: "4b"
 depends-on: ["4a", "2a"]
+files:
+  # in q2; the synthetic-fixture script is not named yet
+  - crates/xtask/src/capture_pandoc_recordings.rs
+  - crates/quarto-pandoc-recording/tests/integration/recordings.rs
+  - crates/quarto-core/tests/integration/main.rs
+  - crates/quarto-core/tests/fixtures/pandoc-recordings/sources/
+  - crates/quarto-core/tests/fixtures/pandoc-recordings/recordings/
+  - crates/quarto-core/tests/fixtures/pandoc-recordings/recordings/corpus-manifest.json
+  - claude-notes/plans/2026-11-19-quarto-pandoc-resources/research-reachability-gaps.md
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
