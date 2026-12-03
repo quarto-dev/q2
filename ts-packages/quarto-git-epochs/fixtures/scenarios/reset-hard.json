@@ -67,7 +67,6 @@
         "--hard"
       ],
       "expect": {
-        "verdict": "checkout",
         "rows": {
           "a.qmd": "2"
         }

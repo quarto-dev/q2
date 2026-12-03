@@ -15,12 +15,10 @@ export interface Entry {
 export interface Sidecar {
   version: number;
   entries: Record<string, number>;
-  retired: Record<string, number>;
 }
 
 export interface RegistryView {
   entries: Entry[];
-  retired: Entry[];
 }
 
 const NUL = '\u0000';
@@ -38,12 +36,11 @@ export function parseKey(key: string): { path: string; blob: string; doc: string
 
 const int = (n: number) => new A.Int(n) as unknown as number;
 
-/** A new sidecar; both maps are created in this one change, by this one writer. */
+/** A new sidecar; the entries map is created in this one change, by this one writer. */
 export function createSidecar(): A.Doc<Sidecar> {
   return A.change(A.init<Sidecar>(), (d) => {
     d.version = 1;
     d.entries = {};
-    d.retired = {};
   });
 }
 
@@ -51,18 +48,14 @@ const toEntries = (m: Record<string, number> | undefined): Entry[] =>
   Object.entries(m ?? {}).map(([k, gen]) => ({ ...parseKey(k), gen: Number(gen) }));
 
 export const readEntries = (d: A.Doc<Sidecar>): Entry[] => toEntries(d.entries);
-export const readRetired = (d: A.Doc<Sidecar>): Entry[] => toEntries(d.retired);
-export const viewOf = (d: A.Doc<Sidecar>): RegistryView => ({ entries: readEntries(d), retired: readRetired(d) });
-
-const isRetired = (v: RegistryView, path: string, blob: string, doc: string) =>
-  v.retired.some((e) => e.path === path && e.blob === blob && e.doc === doc);
+export const viewOf = (d: A.Doc<Sidecar>): RegistryView => ({ entries: readEntries(d) });
 
 /** Bytewise comparison of two strings (identical in Rust and TypeScript; not `localeCompare`). */
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
-/** Lowest `(generation, docId)` among the non-retired entries of `(path, blob)`; null when there is none. */
+/** Lowest `(generation, docId)` among the entries of `(path, blob)`; null when there is none. */
 export function canonical(v: RegistryView, path: string, blob: string): Entry | null {
-  const live = v.entries.filter((e) => e.path === path && e.blob === blob && !isRetired(v, e.path, e.blob, e.doc));
+  const live = v.entries.filter((e) => e.path === path && e.blob === blob);
   live.sort((a, b) => a.gen - b.gen || cmp(a.doc, b.doc));
   return live[0] ?? null;
 }
@@ -101,7 +94,7 @@ export function relabel(
   const v = viewOf(d);
   const hasOld = own(oldKey);
   const otherLive = v.entries.some(
-    (e) => e.path === a.path && e.blob === a.newBlob && e.doc !== a.doc && !isRetired(v, e.path, e.blob, e.doc),
+    (e) => e.path === a.path && e.blob === a.newBlob && e.doc !== a.doc,
   );
   const gen = hasOld && !otherLive ? Number(d.entries[oldKey]) : nextGeneration(v, a.path);
   const doc = A.change(d, (x) => {
@@ -119,50 +112,23 @@ export function moveForward(
   return relabel(d, a).doc;
 }
 
-/** A key's registration plan: nothing unless the key is gone, not retired, and `attachBlob` equals `currentBlob` (decision P). */
+/** A key's registration plan: nothing unless the key is gone and `attachBlob` equals `currentBlob` (decision P). */
 export function repairAttached(
   view: RegistryView,
   a: { path: string; attachBlob: string | null; currentBlob: string; doc: string; generation: number },
 ): Entry | null {
   if (a.attachBlob === null || a.attachBlob !== a.currentBlob) return null;
   const same = (e: Entry) => e.path === a.path && e.blob === a.attachBlob && e.doc === a.doc;
-  if (view.entries.some(same) || view.retired.some(same)) return null;
+  if (view.entries.some(same)) return null;
   return { path: a.path, blob: a.attachBlob, doc: a.doc, gen: a.generation };
 }
 
 /** True only for a document registered at `(path, blob)` that lost the canonical tie. */
 export function needsReevaluation(view: RegistryView, a: { path: string; attachedDoc: string; blob: string }): boolean {
   const registered = view.entries.some((e) => e.path === a.path && e.blob === a.blob && e.doc === a.attachedDoc);
-  if (!registered || isRetired(view, a.path, a.blob, a.attachedDoc)) return false;
+  if (!registered) return false;
   const c = canonical(view, a.path, a.blob);
   return c !== null && c.doc !== a.attachedDoc;
-}
-
-/** The `reset --hard` step: grow-only `retired`; the entry stays in `entries`. */
-export function retire(d: A.Doc<Sidecar>, a: { path: string; blob: string; doc: string }): A.Doc<Sidecar> {
-  const k = registryKey(a.path, a.blob, a.doc);
-  if (Object.prototype.hasOwnProperty.call(d.retired, k)) return d;
-  const gen = Object.prototype.hasOwnProperty.call(d.entries, k) ? Number(d.entries[k]) : 0;
-  return A.change(d, (x) => {
-    x.retired[k] = int(gen);
-  });
-}
-
-/**
- * After a sidecar sync: an attached doc with no entry on any blob, and not retired, is registered again under
- * its HEAD blob with its persisted generation. Never revives a retired entry, never re-registers a doc that
- * moved forward.
- */
-export function repair(
-  d: A.Doc<Sidecar>,
-  attached: { path: string; doc: string; gen: number },
-  headBlob: string,
-): A.Doc<Sidecar> {
-  const v = viewOf(d);
-  const anyEntry = v.entries.some((e) => e.path === attached.path && e.doc === attached.doc);
-  const anyRetired = v.retired.some((e) => e.path === attached.path && e.doc === attached.doc);
-  if (anyEntry || anyRetired) return d;
-  return register(d, { path: attached.path, blob: headBlob, doc: attached.doc, gen: attached.gen });
 }
 
 /** Paths whose lowercased form collides with another path's: they fall back to ordinary sync (G12). */

@@ -99,10 +99,7 @@ describe('model unit tests, one per rule', () => {
 });
 
 describe('the generation rule agrees with the fixtures', () => {
-  const rows: any[] = [
-    ...readJson('decision-tables/registry.json').filter((r: any) => r.op === 'moveForward'),
-    ...readJson('decision-tables/registry-attach.json').filter((r: any) => r.op === 'relabel'),
-  ];
+  const rows: any[] = readJson('decision-tables/registry.json').filter((r: any) => r.op === 'relabel');
   const toReg = (es: any[]): Registry => es.map((e) => ({ f: 0, blob: Number(e.blob.slice(1)), doc: e.doc, gen: e.gen }));
   const sortR = (r: Registry) => [...r].sort((a, b) => `${a.blob}${a.doc}`.localeCompare(`${b.blob}${b.doc}`));
   it('covers the rows it claims to', () => expect(rows.length).toBe(7));
@@ -143,7 +140,7 @@ describe('fixture agreement', () => {
     });
   }
 
-  const arrivalRows: any[] = readJson('decision-tables/arrival-cases.json');
+  const arrivalRows: any[] = readJson('decision-tables/arrival.json');
   for (const r of arrivalRows) {
     const why =
       r.peer !== 'extension' ? 'hub peer' : r.kind !== 'text' ? 'binary files are not modeled' : r.policy === 'ReadOnly' ? 'ReadOnly policy' : r.attached !== 'none' ? 'already attached' : r.canonicalUnavailable || r.liveUnderOtherPath || r.caseCollision ? 'environment condition not modeled' : null;
@@ -158,7 +155,7 @@ describe('fixture agreement', () => {
     });
   }
 
-  const startRows: any[] = readJson('decision-tables/startup-decide.json');
+  const startRows: any[] = readJson('decision-tables/startup.json');
   for (const r of startRows) {
     it(`startup ${r.id}`, () => {
       const out = startupFor(r.record, r.head, r.blobs);

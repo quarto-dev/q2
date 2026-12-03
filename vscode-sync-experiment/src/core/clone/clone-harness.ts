@@ -120,10 +120,6 @@ export class OtherPeer {
     this.registry.moveForward({ path: p, oldBlob, newBlob, doc });
     return this.flush();
   }
-  retire(p: string, blob: string, doc: string): Promise<void> {
-    this.registry.retire({ path: p, blob, doc });
-    return this.flush();
-  }
   /** Remove a registry entry outright (test only: no real peer does this), to exercise the repair rule. */
   async dropEntry(p: string, blob: string, doc: string): Promise<void> {
     const sidecar = await this.registry.ensure();

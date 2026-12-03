@@ -130,7 +130,7 @@ export async function buildOffline(input: OriginateInput): Promise<Built> {
   let sidecar: DocHandle<Sidecar> | null = null;
   if (git) {
     // The maps are created in the first change by this one writer (contract: "Creating the maps"); the entries follow in one change.
-    sidecar = repo.create<Sidecar>({ version: 1, entries: {}, retired: {} } as Sidecar);
+    sidecar = repo.create<Sidecar>({ version: 1, entries: {} } as Sidecar);
     sidecar.change((d) => {
       for (const [k, gen] of Object.entries(entries)) d.entries[k] = gen;
     });

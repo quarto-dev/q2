@@ -17,8 +17,6 @@ export interface Clock {
 }
 
 export interface ControllerOptions {
-  /** Paths whose disk content differs from their last synced content. Read once, when the gate goes pending. */
-  diskDiffersFromSynced?: () => string[];
   /** True for a path the peer itself just wrote; such events do not restart the quiet window. */
   isOwnWrite?: (path: string) => boolean;
   /** One-line diagnostics (stale lock, git off). */
@@ -35,8 +33,6 @@ export interface GateState {
   pending: boolean;
   /** Names of the markers holding the gate. */
   markers: string[];
-  /** Files held since the gate went pending (disk differed from the last synced content). */
-  held: string[];
   reason?: GateReason;
 }
 
@@ -45,7 +41,6 @@ export interface DecisionAction {
   head: string | null;
   /** Reflog subjects since the previous decision, or null when there is no reflog (the content rule alone applies). */
   reflog: string[] | null;
-  held: string[];
   /** True when the 30 s cap forced the decision. */
   capped: boolean;
 }
@@ -71,7 +66,6 @@ export function createController(probe: ControllerProbe, options: ControllerOpti
   let pending = false;
   let pendingSince = 0;
   let quietSince = 0;
-  let held: string[] = [];
   let blockingKey = '';
   const staleLogged = new Set<string>();
   let newlyStale = false;
@@ -87,7 +81,6 @@ export function createController(probe: ControllerProbe, options: ControllerOpti
     pending = true;
     pendingSince = clock.now();
     quietSince = pendingSince;
-    held = options.diskDiffersFromSynced?.() ?? [];
   }
 
   /** Reads the cheap state and updates pending, the quiet window, and the stale-lock bookkeeping. */
@@ -120,9 +113,9 @@ export function createController(probe: ControllerProbe, options: ControllerOpti
   }
 
   function state(blocking: string[]): GateState {
-    if (off) return { mode: 'off', pending: false, markers: [], held: [], reason: off };
-    if (unborn) return { mode: 'off', pending: false, markers: [], held: [], reason: 'unborn' };
-    return { mode: pending ? 'closed' : 'open', pending, markers: blocking, held: pending ? [...held] : [] };
+    if (off) return { mode: 'off', pending: false, markers: [], reason: off };
+    if (unborn) return { mode: 'off', pending: false, markers: [], reason: 'unborn' };
+    return { mode: pending ? 'closed' : 'open', pending, markers: blocking };
   }
 
   async function baseline() {
@@ -200,14 +193,12 @@ export function createController(probe: ControllerProbe, options: ControllerOpti
         type: 'decision',
         head,
         reflog: slice ? slice.subjects : null,
-        held: [...held],
         capped: capped && !quiet,
       };
       lastHead = head;
       if (slice?.tail) lastMark = slice.tail;
       seenSig = sig;
       pending = false;
-      held = [];
       return { actions: [action], nextTickMs: idleTickMs };
     },
   };

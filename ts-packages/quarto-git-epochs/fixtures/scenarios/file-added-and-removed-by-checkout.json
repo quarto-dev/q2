@@ -81,7 +81,6 @@
         "main"
       ],
       "expect": {
-        "verdict": "checkout",
         "rows": {
           "a.qmd": "-"
         }
@@ -93,7 +92,6 @@
         "side"
       ],
       "expect": {
-        "verdict": "checkout",
         "rows": {
           "a.qmd": "-",
           "b.qmd": "5"

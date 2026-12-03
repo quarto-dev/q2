@@ -6,7 +6,6 @@
 export const GIT_EPOCHS_VERSION = '0.0.1';
 
 export * from './arrival.js';
-export * from './classify.js';
 export * from './controller.js';
 export * from './decide.js';
 export * from './discarded.js';

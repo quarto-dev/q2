@@ -10,11 +10,6 @@ export interface CloneGateOptions {
   probe: ControllerProbe;
   clock: GateClock;
   log(line: string): void;
-  /**
-   * The old `held` concept: no decision reads the result since GS-13a; dead until GS-23a and GS-23b remove it.
-   * Paths whose disk content differs from their last synced content; read once when the gate goes pending.
-   */
-  diskDiffersFromSynced(): string[];
   /** True for a path the extension itself just wrote: its file event does not restart the quiet window. */
   isOwnWrite(path: string): boolean;
   /** Runs once per decision, while the gate stays closed. */
@@ -36,12 +31,12 @@ export class CloneGate {
   private disposed = false;
   /** False until the controller has its baseline: before that the gate has nothing to compare with and must stay open. */
   private ready = false;
-  private lastState: GateState = { mode: 'open', pending: false, markers: [], held: [] };
+  private lastState: GateState = { mode: 'open', pending: false, markers: [] };
 
   constructor(private readonly o: CloneGateOptions) {
     this.controller = createController(
       o.probe,
-      { log: o.log, diskDiffersFromSynced: o.diskDiffersFromSynced, isOwnWrite: o.isOwnWrite },
+      { log: o.log, isOwnWrite: o.isOwnWrite },
       o.clock,
     );
   }
@@ -90,10 +85,6 @@ export class CloneGate {
   /** The markers holding the gate, or why it is closed (diagnostics for `cloneState`). */
   describe(): string {
     return `${this.deciding ? 'deciding ' : ''}${this.lastState.mode}${this.lastState.pending ? ' pending' : ''} [${this.lastState.markers.join(',')}]`;
-  }
-
-  heldPaths(): string[] {
-    return this.lastState.held;
   }
 
   /** Closes the gate as if a change had been seen; `onDecision` runs after the quiet window. */

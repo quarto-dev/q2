@@ -2,14 +2,11 @@
 
 use serde::{Deserialize, Serialize};
 
-pub const EVENTS: [&str; 11] = [
+pub const EVENTS: [&str; 8] = [
     "flipped",
     "switched",
     "detached",
     "reattached",
-    "held",
-    "reset",
-    "retired",
     "moved-forward",
     "joined",
     "seeded",
@@ -30,9 +27,6 @@ pub enum EventKind {
     Switched,
     Detached,
     Reattached,
-    Held,
-    Reset,
-    Retired,
     MovedForward,
     Joined,
     Seeded,
@@ -40,14 +34,11 @@ pub enum EventKind {
 }
 
 impl EventKind {
-    pub const ALL: [EventKind; 11] = [
+    pub const ALL: [EventKind; 8] = [
         EventKind::Flipped,
         EventKind::Switched,
         EventKind::Detached,
         EventKind::Reattached,
-        EventKind::Held,
-        EventKind::Reset,
-        EventKind::Retired,
         EventKind::MovedForward,
         EventKind::Joined,
         EventKind::Seeded,

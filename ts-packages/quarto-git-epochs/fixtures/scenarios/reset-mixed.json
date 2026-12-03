@@ -74,7 +74,6 @@
         "two"
       ],
       "expect": {
-        "verdict": "commit",
         "rows": {
           "a.qmd": "3"
         }
@@ -87,7 +86,6 @@
         "HEAD~1"
       ],
       "expect": {
-        "verdict": "checkout",
         "rows": {
           "a.qmd": "4"
         }

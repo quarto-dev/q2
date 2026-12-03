@@ -83,13 +83,15 @@ describe('the record write cost', () => {
     const repo = new Repo({});
     try {
       const host: AttachHost = {
-        switchTo: async () => {},
+        sendMoved: () => {},
+        untrack: () => {},
+        track: () => {},
+        handleOf: () => undefined,
         readDisk: async () => null,
         markBufferStale: () => {},
         noteDiskRewritten: () => {},
         hasBuffer: () => false,
         isDeciding: () => false,
-        setInert: () => {},
       };
       const run = async (deferred: boolean): Promise<number> => {
         let atts!: Attachments;

@@ -79,7 +79,6 @@ export class VscodeBufferHost implements BufferHost {
       sendMoved: () => binding.sendMoved(),
       reconcile: () => binding.reconcile(),
       splice: () => binding.splice(),
-      setInert: (inert) => binding.setInert(inert),
       mirrorState: () => binding.mirrorState(),
     };
   }

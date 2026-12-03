@@ -1916,7 +1916,7 @@ fn register(rig: &Rig, path: &str, blob: &str, doc: &str, generation: i64) {
     });
 }
 
-/// Builds, from one hub row of `arrival-cases.json`, a repository and a hub that decide to arrive at `path` when
+/// Builds, from one hub row of `arrival.json`, a repository and a hub that decide to arrive at `path` when
 /// the test switches to branch `other`. `None` (with the reason in the skip list) for a row the hub cannot reach.
 async fn arrival_rig_for(row: &serde_json::Value) -> Option<(Rig, String)> {
     let binary = row["kind"] == "binary";
@@ -2016,7 +2016,7 @@ async fn arrival_rig_for(row: &serde_json::Value) -> Option<(Rig, String)> {
 
 fn arrival_rows() -> Vec<serde_json::Value> {
     let p = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../ts-packages/quarto-git-epochs/fixtures/decision-tables/arrival-cases.json");
+        .join("../../ts-packages/quarto-git-epochs/fixtures/decision-tables/arrival.json");
     let all: Vec<serde_json::Value> = serde_json::from_slice(&std::fs::read(p).unwrap()).unwrap();
     all.into_iter().filter(|r| r["peer"] == "hub").collect()
 }

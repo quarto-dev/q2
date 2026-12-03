@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as A from '@automerge/automerge';
 import { describe, expect, it } from 'vitest';
+import { DISCARD_CHANGE_MESSAGE } from './vocabulary.js';
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures');
 const readJson = (rel: string): any => JSON.parse(readFileSync(join(FIXTURES, rel), 'utf8'));
@@ -19,9 +20,6 @@ const EVENTS = [
   'switched',
   'detached',
   'reattached',
-  'held',
-  'reset',
-  'retired',
   'moved-forward',
   'joined',
   'seeded',
@@ -60,40 +58,6 @@ function expectUniqueIds(rows: any[]) {
 }
 
 describe('decision tables', () => {
-  it('classify rows have the contract fields', () => {
-    const rows = readJson('decision-tables/classify.json');
-    expect(rows.length).toBeGreaterThan(0);
-    expectUniqueIds(rows);
-    for (const r of rows) {
-      expect(['hub', 'extension'], r.id).toContain(r.peer);
-      expect(r.reflog === null || Array.isArray(r.reflog), r.id).toBe(true);
-      expect(Array.isArray(r.changed), r.id).toBe(true);
-      expect(['commit', 'checkout'], r.id).toContain(r.expected);
-    }
-  });
-
-  it('arrival rows have a peer, a policy for the hub, and an expected step', () => {
-    const rows = readJson('decision-tables/arrival.json');
-    expect(rows.length).toBeGreaterThan(0);
-    expectUniqueIds(rows);
-    for (const r of rows) {
-      expect(['hub', 'extension'], r.id).toContain(r.peer);
-      if (r.peer === 'hub') expect(['ReadOnly', 'WriteBack'], r.id).toContain(r.policy);
-      expect(['text', 'binary'], r.id).toContain(r.kind);
-      expect(['none', 'canonical', 'other'], r.id).toContain(r.attached);
-      expect(['1', '2a', '2b', '3', '4', '5'], r.id).toContain(r.expected?.step);
-      expect(typeof r.expected?.action, r.id).toBe('string');
-    }
-  });
-
-  it('startup rows cover the three cases', () => {
-    const rows = readJson('decision-tables/startup.json');
-    expectUniqueIds(rows);
-    expect(new Set(rows.map((r: any) => r.expected))).toEqual(
-      new Set(['reconcile', 'arrive-differing', 'arrive-all']),
-    );
-  });
-
   it('registry rows have an op and an expected value', () => {
     const rows = readJson('decision-tables/registry.json');
     expect(rows.length).toBeGreaterThan(0);
@@ -102,6 +66,7 @@ describe('decision tables', () => {
       expect(typeof r.op, r.id).toBe('string');
       expect(Array.isArray(r.entries), r.id).toBe(true);
       expect(r.expected, r.id).toBeDefined();
+      expect(r.retired, `${r.id}: the registry has no retired map`).toBeUndefined();
     }
   });
 });
@@ -212,8 +177,8 @@ describe('decide.json', () => {
   });
 });
 
-describe('startup-decide.json', () => {
-  const rows: any[] = readJson('decision-tables/startup-decide.json');
+describe('startup.json', () => {
+  const rows: any[] = readJson('decision-tables/startup.json');
   it('rows have the schema', () => {
     expectUniqueIds(rows);
     for (const r of rows) {
@@ -314,8 +279,8 @@ describe('baseline-key.json', () => {
   });
 });
 
-describe('arrival-cases.json', () => {
-  const rows: any[] = readJson('decision-tables/arrival-cases.json');
+describe('arrival.json', () => {
+  const rows: any[] = readJson('decision-tables/arrival.json');
   it('rows have the contract schema', () => {
     expectUniqueIds(rows);
     for (const r of rows) {
@@ -339,8 +304,9 @@ describe('arrival-cases.json', () => {
   });
 });
 
-describe('registry-attach.json', () => {
-  const rows: any[] = readJson('decision-tables/registry-attach.json');
+describe('registry.json attachment rows', () => {
+  const attachOps = ['repair', 'needsReevaluation', 'relabel'];
+  const rows: any[] = readJson('decision-tables/registry.json').filter((r: any) => attachOps.includes(r.op));
   it('rows have an op, args, and an expected value', () => {
     expectUniqueIds(rows);
     for (const r of rows) {
@@ -403,6 +369,7 @@ describe('scenarios', () => {
       for (const step of s.steps) {
         const kinds = STEP_KINDS.filter((k) => k in step);
         expect(kinds.length, JSON.stringify(step)).toBe(1);
+        // `expectFail` marks a git command that fails by design, such as a stopped rebase; the runner then asserts that it failed.
         for (const k of Object.keys(step)) {
           expect([...STEP_KINDS, 'peer', 'expect', 'expectFail'], `${f}: ${k}`).toContain(k);
         }
@@ -410,9 +377,8 @@ describe('scenarios', () => {
         validateStepBody(f, kinds[0], step[kinds[0]]);
         if (step.expect) {
           const e = step.expect;
-          if (s.peers === undefined) expect(['commit', 'checkout', 'none'], f).toContain(e.verdict);
           for (const key of Object.keys(e)) {
-            expect(['verdict', 'rows', 'doc', 'disk', 'pointer'], `${f}: expect.${key}`).toContain(key);
+            expect(['rows', 'doc', 'disk', 'pointer'], `${f}: expect.${key}`).toContain(key);
           }
           for (const r of Object.values<string>(e.rows ?? {})) expect(['1', '2', '3', '4', '5', '6', '-'], f).toContain(r);
           for (const t of [...Object.values<any>(e.doc ?? {}), ...Object.values<any>(e.disk ?? {})]) {
@@ -429,18 +395,22 @@ describe('scenarios', () => {
     expect(new Set(EXTENSION_ONLY_STEPS).size).toBe(8);
   });
 
-  it('every existing scenario step with a verdict has the row expectations of the plan', () => {
+  it('every existing scenario step has the row expectations of the plan and no verdict', () => {
     const want: Record<string, Record<string, Record<string, string>>> = EXISTING_ROWS;
     for (const [file, byStep] of Object.entries(want)) {
       const s = readJson(`scenarios/${file}`);
-      const withVerdict = s.steps.filter((x: any) => x.expect?.verdict !== undefined);
+      for (const x of s.steps) expect(x.expect?.verdict, `${file}: a verdict is left`).toBeUndefined();
       for (const [stepKey, rows] of Object.entries(byStep)) {
-        const hit = withVerdict.filter((x: any) => JSON.stringify(x.git) === stepKey);
+        const hit = s.steps.filter((x: any) => JSON.stringify(x.git) === stepKey);
         expect(hit.length, `${file}: step ${stepKey}`).toBe(1);
-        if (Object.keys(rows).length === 0) expect(hit[0].expect.rows, file).toBeUndefined();
-        else expect(hit[0].expect.rows, `${file}: ${stepKey}`).toEqual(rows);
+        expect(hit[0].expect?.rows, `${file}: ${stepKey}`).toEqual(rows);
       }
     }
+  });
+
+  it('rebase-stopped.json is the only scenario with expectFail, and it decides no row', () => {
+    const users = files.filter((f) => readJson(`scenarios/${f}`).steps.some((x: any) => x.expectFail));
+    expect(users).toEqual(['rebase-stopped.json']);
   });
 
   for (const name of ['runner-smoke.json', 'blob-changed-while-skipped.json']) {
@@ -553,6 +523,11 @@ describe('vocabulary', () => {
     expect(v.actions).toEqual(ACTIONS);
     expect(v.discardChangeMessage).toBe('git:discarded');
   });
+  it('the discard change message equals the TypeScript constant', () => {
+    const v = readJson('vocabulary.json');
+    expect(v.discardChangeMessage).toBe(DISCARD_CHANGE_MESSAGE);
+    expect(DISCARD_CHANGE_MESSAGE).toBe('git:discarded');
+  });
 });
 
 const plain = (v: any): any => {
@@ -580,9 +555,10 @@ describe('golden documents', () => {
         expect(plain(doc.repo), file).toEqual(expected.index.repo);
         expect(doc.version, file).toBe(4);
       } else {
+        // Only `entries`: the package does not read `retired`, so no manifest entry carries it.
         const dump = (m: string) =>
           Object.keys(doc[m]).sort().map((key) => ({ key, gen: doc[m][key] }));
-        expect({ entries: dump('entries'), retired: dump('retired') }, file).toEqual(expected);
+        expect({ entries: dump('entries') }, file).toEqual({ entries: expected.entries });
       }
     }
   });

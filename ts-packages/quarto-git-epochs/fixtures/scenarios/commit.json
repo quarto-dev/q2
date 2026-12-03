@@ -68,7 +68,6 @@
         "two"
       ],
       "expect": {
-        "verdict": "commit",
         "rows": {
           "a.qmd": "3"
         }

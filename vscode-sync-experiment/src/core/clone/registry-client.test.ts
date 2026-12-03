@@ -35,7 +35,7 @@ describe('RegistryClient', () => {
     expect(rc.nextGeneration('a.qmd')).toBe(1);
   });
 
-  it('moveForward is one change that keeps the generation; retire is skipped by canonical selection', async () => {
+  it('moveForward is one change that keeps the generation; the lowest generation is canonical', async () => {
     const { repo, index } = await setup();
     const rc = new RegistryClient(repo, index);
     await rc.ensure();
@@ -45,9 +45,7 @@ describe('RegistryClient', () => {
     expect(rc.view().entries).toEqual([{ path: 'a.qmd', blob: 'b2', doc: 'd1', gen: 3 }]);
     expect(rc.heads().length).toBe(before); // one linear change on top
     rc.register({ path: 'a.qmd', blob: 'b2', doc: 'd0', gen: 4 });
-    expect(rc.canonical('a.qmd', 'b2')?.doc).toBe('d1');
-    rc.retire({ path: 'a.qmd', blob: 'b2', doc: 'd1' });
-    expect(rc.canonical('a.qmd', 'b2')?.doc).toBe('d0');
+    expect(rc.canonical('a.qmd', 'b2')?.doc).toBe('d1'); // the lower generation wins
   });
 
   it('a lost sidecar race adopts the winner and reports it so attached docs can be re-registered', async () => {
@@ -58,7 +56,7 @@ describe('RegistryClient', () => {
     await a.ensure();
     const mine = String(index.doc()!.epochs);
     // Another peer wins the index key with its own sidecar.
-    const winner = repo.create<{ version: number; entries: Record<string, number>; retired: Record<string, number> }>({ version: 1, entries: {}, retired: {} });
+    const winner = repo.create<{ version: number; entries: Record<string, number> }>({ version: 1, entries: {} });
     index.change((d) => void (d.epochs = winner.documentId));
     await a.refresh();
     expect(switched).toEqual([winner.documentId]);
@@ -66,7 +64,7 @@ describe('RegistryClient', () => {
     expect(a.sidecarId()).not.toBe(mine);
   });
 
-  it('repairAttached registers the key only when it is gone, the blobs agree, and the key is not retired', async () => {
+  it('repairAttached registers the key only when it is gone and the blobs agree', async () => {
     const { repo, index } = await setup();
     const rc = new RegistryClient(repo, index);
     await rc.ensure();
@@ -74,9 +72,6 @@ describe('RegistryClient', () => {
     expect(rc.view().entries).toEqual([{ path: 'a.qmd', blob: 'b1', doc: 'd1', gen: 2 }]);
     rc.repairAttached({ path: 'c.qmd', doc: 'd2', gen: 2, attachBlob: 'b1', headBlob: 'b2' }); // the peer moved on
     expect(rc.view().entries.some((e) => e.doc === 'd2')).toBe(false);
-    rc.retire({ path: 'b.qmd', blob: 'x', doc: 'd9' });
-    rc.repairAttached({ path: 'b.qmd', doc: 'd9', gen: 1, attachBlob: 'x', headBlob: 'x' });
-    expect(rc.view().entries.some((e) => e.doc === 'd9')).toBe(false);
   });
 
   it("the client's own sidecar writes fire no change listener; another writer's change fires one", async () => {

@@ -344,12 +344,9 @@ export class ProjectSync {
       log: (line: string) => this.log.appendLine(line),
       handleOf: (rel: string) => this.handles.get(rel),
       attachedPaths: () => [...this.handles.keys()],
-      switchTo: async (rel: string, handle: DocHandle<FileDoc>, o: { writeDisk: boolean }) => {
-        await this.switchTrack(rel, handle);
-        const doc = handle.doc();
-        if (o.writeDisk && doc) await writeFileDoc(this.root, rel, doc);
-      },
-      setInert: (rel: string, inert: boolean) => this.bound.get(this.absOf(rel))?.setInert?.(inert),
+      sendMoved: (rel: string) => this.bound.get(this.absOf(rel))?.sendMoved?.(),
+      untrack: (rel: string) => this.untrack(rel),
+      track: (rel: string, handle: DocHandle<FileDoc>) => this.track(rel, handle),
       mirrorOf: (rel: string) => this.bound.get(this.absOf(rel))?.mirrorState?.() ?? null,
       hasBuffer: (rel: string) => this.host.buffers.getText(this.absOf(rel)) !== null,
       markBufferStale: (rel: string) => this.clone?.markBufferStale(rel),
@@ -422,7 +419,10 @@ export class ProjectSync {
    */
   private mirrorHost(): AttachHost & ReconcileHost & IntentWriter {
     return (this.mirrorHostObj ??= {
-      switchTo: async (rel, handle, _o) => this.switchTrack(rel, handle),
+      sendMoved: (rel) => this.bound.get(this.absOf(rel))?.sendMoved?.(),
+      untrack: (rel) => this.untrack(rel),
+      track: (rel, handle) => this.track(rel, handle),
+      handleOf: (rel) => this.handles.get(rel),
       readDisk: (rel) => this.readDiskContent(rel),
       markBufferStale: () => {},
       noteDiskRewritten: () => {},
@@ -433,7 +433,6 @@ export class ProjectSync {
       backstop: () => false,
       staleBlob: () => false,
       requestDecision: () => {},
-      setInert: () => {},
     });
   }
 
@@ -450,23 +449,27 @@ export class ProjectSync {
     return { attachments, reconciler };
   }
 
-  /** Attach a document to `rel` in a mirror: the store's `attach` tracks the handle (through `switchTo`) and, with `write`, writes it. */
+  /** Attach a document to `rel` in a mirror: the store's `attach` tracks the handle and, with `write`, writes it. */
   private attachMirror(rel: string, handle: DocHandle<FileDoc>, o: { write: boolean }): Promise<void> {
     return this.mirror!.attachments.attach(rel, handle, { blob: null, gen: null, write: o.write });
   }
 
-  /** The persistent status bar item: the mode, plus the clone's detached and superseded counts. */
+  /** The persistent status bar item: the mode, plus the clone's detached count. */
   private updateStatus(): void {
     const st = this.clone?.state();
     const parts: string[] = [MODE_LABEL[this.mode]];
     if (st && st.detached.length > 0) parts.push(`${st.detached.length} detached`);
-    if (st && st.superseded.length > 0) parts.push(`${st.superseded.length} superseded`);
     this.host.notifier.status(parts.join(' · '));
   }
 
-  /** Clone mode: HEAD, the gate, the attached docs, and the detached and superseded files. Null in other modes. */
+  /** Clone mode: HEAD, the gate, the attached docs, and the detached files. Null in other modes. */
   cloneState(): CloneState | null {
     return this.clone?.state() ?? null;
+  }
+
+  /** Clone mode: ask for a decision on the current HEAD, as the backstop and the stale-blob guard do (GS-18c's idempotence check). */
+  requestDecision(): void {
+    this.clone?.requestDecision();
   }
 
   /** Clone mode: the paths the latest decision could not act on (GS-14's `reconcileAll` takes them as its input). */
@@ -476,7 +479,7 @@ export class ProjectSync {
 
   /** Clone mode: the registry as this peer sees it. */
   registryView(): RegistryView {
-    return this.clone?.registryView() ?? { entries: [], retired: [] };
+    return this.clone?.registryView() ?? { entries: [] };
   }
 
   /** The text of the doc attached to `rel`, or undefined. */
@@ -510,7 +513,7 @@ export class ProjectSync {
     return path.join(this.root, rel);
   }
 
-  private track(rel: string, handle: DocHandle<FileDoc>): void {
+  track(rel: string, handle: DocHandle<FileDoc>): void {
     this.handles.set(rel, handle);
     const listener = () => this.background('doc change', () => this.dispatchDocChange(rel));
     const discardListener = this.installDiscardRecipe(rel, handle);
@@ -564,7 +567,7 @@ export class ProjectSync {
     return [...this.discardDocs.values()];
   }
 
-  private untrack(rel: string): void {
+  untrack(rel: string): void {
     const handle = this.handles.get(rel);
     this.fileListeners.get(rel)?.();
     this.discardSeen.delete(rel);
@@ -871,7 +874,7 @@ export class ProjectSync {
    */
   private async rebind(rel: string, newHandle: DocHandle<FileDoc>, oldHandle: DocHandle<FileDoc> | undefined): Promise<void> {
     if (this.mirror) {
-      await this.attachMirror(rel, newHandle, { write: true }); // `switchTo` sends moved, disposes the old Binding, and binds the new doc
+      await this.attachMirror(rel, newHandle, { write: true }); // `attach` sends moved, disposes the old Binding, and binds the new doc
     } else {
       await this.switchTrack(rel, newHandle);
       const doc = newHandle.doc();

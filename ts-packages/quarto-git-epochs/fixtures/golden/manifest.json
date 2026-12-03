@@ -31,8 +31,7 @@
         "key": "a.qmd\u0000b1\u0000docA",
         "gen": 2
       }
-    ],
-    "retired": []
+    ]
   },
   "move-forward-after.bin": {
     "entries": [
@@ -40,8 +39,7 @@
         "key": "a.qmd\u0000b2\u0000docA",
         "gen": 2
       }
-    ],
-    "retired": []
+    ]
   },
   "creation-race-one-key.bin": {
     "entries": [
@@ -53,8 +51,7 @@
         "key": "a.qmd\u0000b1\u0000docY",
         "gen": 0
       }
-    ],
-    "retired": []
+    ]
   },
   "creation-race-new-path.bin": {
     "entries": [
@@ -66,8 +63,7 @@
         "key": "new/p.qmd\u0000b2\u0000d2",
         "gen": 0
       }
-    ],
-    "retired": []
+    ]
   },
   "concurrent-put-delete.bin": {
     "entries": [
@@ -75,17 +71,10 @@
         "key": "p.qmd\u0000b1\u0000docA",
         "gen": 2
       }
-    ],
-    "retired": []
+    ]
   },
   "retire.bin": {
     "entries": [
-      {
-        "key": "a.qmd\u0000b1\u0000docA",
-        "gen": 0
-      }
-    ],
-    "retired": [
       {
         "key": "a.qmd\u0000b1\u0000docA",
         "gen": 0
@@ -98,8 +87,7 @@
         "key": "a.qmd\u0000b1\u0000docA",
         "gen": 1
       }
-    ],
-    "retired": []
+    ]
   },
   "ge05-registry-ops.bin": {
     "entries": [
@@ -114,12 +102,6 @@
       {
         "key": "b.qmd\u0000c1\u0000docC",
         "gen": 1
-      }
-    ],
-    "retired": [
-      {
-        "key": "b.qmd\u0000c1\u0000docB",
-        "gen": 0
       }
     ]
   },
@@ -136,12 +118,6 @@
       {
         "key": "b.qmd\u0000c1\u0000docC",
         "gen": 1
-      }
-    ],
-    "retired": [
-      {
-        "key": "b.qmd\u0000c1\u0000docB",
-        "gen": 0
       }
     ]
   },
@@ -167,7 +143,6 @@
         "key": "index.qmd\u0000587c081df7197fca8e5f2826b1895637158505a4\u00002ijzXaueU9aJAwPjky4vhytCEhoR",
         "gen": 0
       }
-    ],
-    "retired": []
+    ]
   }
 }

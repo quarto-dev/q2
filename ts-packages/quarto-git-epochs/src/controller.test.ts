@@ -60,7 +60,7 @@ async function setup(opts: Partial<Parameters<typeof createController>[1]> = {})
 describe('controller gate', () => {
   it('is open and idle with no markers and no change', async () => {
     const { c } = await setup();
-    expect(c.check()).toEqual({ mode: 'open', pending: false, markers: [], held: [] });
+    expect(c.check()).toEqual({ mode: 'open', pending: false, markers: [] });
   });
 
   for (const [name, kind] of [['index.lock', 'lock'], ['MERGE_HEAD', 'state'], ['rebase-merge', 'state'], ['.jj/working_copy/working_copy.lock', 'lock']] as const) {
@@ -124,7 +124,7 @@ describe('controller gate', () => {
     fresh.probe.reflog = null;
     const c2 = createController(fresh.probe, {}, fresh.clock);
     await c2.init();
-    expect(c2.check()).toEqual({ mode: 'open', pending: false, markers: [], held: [] });
+    expect(c2.check()).toEqual({ mode: 'open', pending: false, markers: [] });
   });
 
   it('a HEAD change seen by a tick makes the gate pending', async () => {
@@ -132,15 +132,6 @@ describe('controller gate', () => {
     probe.head = 'h2';
     await c.tick();
     expect(c.check().pending).toBe(true);
-  });
-
-  it('holds every file whose disk differs from its last synced content, frozen at pending entry', async () => {
-    let differing = ['a.qmd', 'b.qmd'];
-    const { c, probe, clock } = await setup({ diskDiffersFromSynced: () => differing });
-    probe.markers = [lock(clock)];
-    expect(c.check().held).toEqual(['a.qmd', 'b.qmd']);
-    differing = ['a.qmd', 'b.qmd', 'c.qmd']; // git rewrote another file meanwhile
-    expect(c.check().held).toEqual(['a.qmd', 'b.qmd']);
   });
 });
 
@@ -156,7 +147,7 @@ describe('controller decisions', () => {
     clock.advance(1);
     const r = await c.tick();
     expect(r.actions).toHaveLength(1);
-    expect(r.actions[0]).toMatchObject({ type: 'decision', head: 'h2', reflog: ['checkout: moving from a to b'], held: [] });
+    expect(r.actions[0]).toMatchObject({ type: 'decision', head: 'h2', reflog: ['checkout: moving from a to b'] });
     expect(c.check().pending).toBe(false);
   });
 

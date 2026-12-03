@@ -101,7 +101,7 @@
       ],
       "expectFail": true,
       "expect": {
-        "verdict": "none"
+        "rows": {}
       }
     }
   ]

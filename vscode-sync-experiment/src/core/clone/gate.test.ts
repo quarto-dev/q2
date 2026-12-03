@@ -12,7 +12,6 @@ async function setup() {
     probe,
     clock,
     log: () => {},
-    diskDiffersFromSynced: () => [],
     isOwnWrite: () => false,
     onDecision: async (a) => void decisions.push(a),
   });

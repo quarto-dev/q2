@@ -189,7 +189,7 @@ describe('8. the clean flag', () => {
   });
 });
 
-describe('10. restore goes through host.switchTo', () => {
+describe('10. restore tracks the handle through the host', () => {
   it('a restored file has its document listener and an open buffer binds to the restored handle', async () => {
     const { writeHooks } = hooks();
     const e = await env({ 'a.qmd': 'abc\n' }, writeHooks);

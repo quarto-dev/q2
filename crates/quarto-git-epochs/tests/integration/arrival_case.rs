@@ -12,7 +12,7 @@ struct Expected {
 
 #[test]
 fn every_fixture_row() {
-    let rows = read_fixture_json("decision-tables/arrival-cases.json");
+    let rows = read_fixture_json("decision-tables/arrival.json");
     let rows = rows.as_array().unwrap();
     assert!(rows.len() >= 17);
     for r in rows {

@@ -21,8 +21,8 @@ function toRecord(rec: any): RecordV2 | null {
   return { head: rec.head, clean: true, files };
 }
 
-describe('startupInputs: startup-decide.json rows', () => {
-  const rows: any[] = readJson('decision-tables/startup-decide.json');
+describe('startupInputs: startup.json rows', () => {
+  const rows: any[] = readJson('decision-tables/startup.json');
   for (const r of rows) {
     it(r.id, () => {
       const record = toRecord(r.record);

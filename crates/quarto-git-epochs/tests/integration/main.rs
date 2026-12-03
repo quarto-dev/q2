@@ -12,7 +12,6 @@ pub mod participation;
 pub mod plain_commits;
 pub mod probe_real_repo;
 pub mod registry;
-pub mod registry_attach;
 pub mod scenarios;
 pub mod support;
 pub mod vocabulary;

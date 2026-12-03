@@ -1,7 +1,7 @@
 /**
  * The owner's pointer writer (GE-12, G16, G13): the originating folder re-points the project's `files` map for the
  * followers when its checkout changes the version of a file. One call is one index change: the batch's flips, relists,
- * additions, resets, and removals land together, so a follower never sees half a switch.
+ * additions, and removals land together, so a follower never sees half a switch.
  *
  * Before the change it waits (up to `waitMs`) until the server holds the heads of the docs the change points at, so a
  * follower never meets a pointer to a doc the server lacks. After the wait it writes regardless: a follower treats an
@@ -40,7 +40,6 @@ export class OwnerPointerWriter implements PointerWriter {
     const target = new Map<string, string>();
     for (const f of batch.flips) target.set(f.path, f.docId);
     for (const r of batch.relists) target.set(r.path, r.docId);
-    for (const r of batch.resets) target.set(r.path, r.newDocId);
     const files = (this.d.index.doc()?.files ?? {}) as Record<string, unknown>;
     const current = (p: string) => (files[p] == null ? undefined : asString(files[p]));
     const sets = [...target].filter(([p, id]) => current(p) !== id);

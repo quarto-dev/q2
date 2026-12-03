@@ -41,15 +41,18 @@ export interface Attachment {
 
 /** The slice of `CloneHost` the store needs. */
 export interface AttachHost {
-  /** The track path: untracks the old handle (sending `moved` on it), tracks the new one, binds an open buffer inert from birth. */
-  switchTo(rel: string, handle: DocHandle<FileDoc>, o: { writeDisk: boolean }): Promise<void>;
+  /** The doc now tracked for `rel`, if any. */
+  handleOf(rel: string): DocHandle<FileDoc> | undefined;
+  /** Tell the others on the file's current doc that this peer is leaving it for another (G25). */
+  sendMoved(rel: string): void;
+  untrack(rel: string): void;
+  /** Track `handle` for `rel` and bind an open buffer to it (inert from birth when the attachment says so). */
+  track(rel: string, handle: DocHandle<FileDoc>): void;
   readDisk(rel: string): Promise<DiskContent | null>;
   markBufferStale(rel: string): void;
   noteDiskRewritten(rel: string): void;
   hasBuffer(rel: string): boolean;
   isDeciding(): boolean;
-  /** Survives only until GS-23a removes it. */
-  setInert(rel: string, inert: boolean): void;
 }
 
 /** The one intent write (decision AV). */
@@ -120,7 +123,7 @@ export class Attachments {
     if ((this.host.isDeciding() || a.write) && !this.host.hasBuffer(rel)) this.host.noteDiskRewritten(rel);
     this.host.markBufferStale(rel);
     // (3) the host swaps only when the document differs from the one it tracks
-    await this.host.switchTo(rel, handle, { writeDisk: false });
+    this.follow(rel, handle);
     // (4)
     if (a.write) await this.writeWithIntent(rel, handle);
     // (5)
@@ -131,14 +134,21 @@ export class Attachments {
     att.state = 'attached';
     att.noticed = false;
     att.suspect = false; // an attach seeds a fresh baseline from the disk
-    this.host.setInert(rel, false);
     if (a.deferPersist) void this.records.request();
     else await this.persist();
   }
 
+  /** Make `rel` follow `handle`: when it differs from the tracked doc, a moved message on the old one, untrack, track. */
+  private follow(rel: string, handle: DocHandle<FileDoc>): void {
+    if (this.host.handleOf(rel)?.documentId === handle.documentId) return;
+    this.host.sendMoved(rel);
+    this.host.untrack(rel);
+    this.host.track(rel, handle);
+  }
+
   /**
    * Rebuild an attachment from a version 2 record entry (GS-12d, decisions AP and BJ). Runs in `attach()`'s order: the
-   * attachment is in the map first, then `host.switchTo` (the track path, which also binds an open buffer). The
+   * attachment is in the map first, then `follow` (the track path, which also binds an open buffer). The
    * baseline is checked before use (a failed check sets it to null), `pending` is resolved against the disk by
    * `resolvePending`, and `suspect` is `!clean` or the resolution's. Persists nothing: the startup persists once.
    */
@@ -178,7 +188,7 @@ export class Attachments {
       diskRewritten: false,
     };
     this.map.set(rel, att);
-    await this.host.switchTo(rel, handle, { writeDisk: false });
+    this.follow(rel, handle);
     const usable = (p: Pair): boolean => docKeyAt(handle, p.heads) === p.key;
     const asPair = (p: { key: string; heads: string[] }): Pair => ({ key: p.key, heads: p.heads as unknown as UrlHeads });
     const fromEntry = entry.baseline ? asPair(entry.baseline) : null;
@@ -190,7 +200,6 @@ export class Attachments {
     );
     att.baseline = resolved.baseline;
     att.suspect = !o.clean || resolved.suspect;
-    this.host.setInert(rel, entry.state !== 'attached');
   }
 
   /**
@@ -235,7 +244,6 @@ export class Attachments {
     a.gen = null;
     a.baseline = null;
     a.suspect = false;
-    this.host.setInert(rel, true);
     await this.persist();
   }
 

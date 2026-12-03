@@ -12,7 +12,6 @@ import {
   nextGeneration,
   register,
   repairAttached,
-  retire,
   viewOf,
   type Entry,
   type RegistryView,
@@ -62,7 +61,7 @@ export class RegistryClient {
       return this.handle!;
     }
     // Both maps are created in this one change by this one writer (contract: "Creating the maps").
-    const created = this.repo.create<Sidecar>({ version: 1, entries: {}, retired: {} } as Sidecar);
+    const created = this.repo.create<Sidecar>({ version: 1, entries: {} } as Sidecar);
     this.use(created);
     this.log(`registry: created sidecar ${created.documentId}`);
     this.index.change((d) => {
@@ -145,7 +144,7 @@ export class RegistryClient {
   }
 
   view(): RegistryView {
-    return this.handle?.doc() ? viewOf(this.handle.doc()!) : { entries: [], retired: [] };
+    return this.handle?.doc() ? viewOf(this.handle.doc()!) : { entries: [] };
   }
 
   canonical(path: string, blob: string): Entry | null {
@@ -169,10 +168,6 @@ export class RegistryClient {
       return r.doc;
     });
     return gen;
-  }
-
-  retire(a: { path: string; blob: string; doc: string }): void {
-    this.write((d) => retire(d, a));
   }
 
   /** Registers the attachment's key again when the repair rule says so (GS-3b `repairAttached`); a no-op otherwise. */

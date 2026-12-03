@@ -1,5 +1,5 @@
 /**
- * GE-10 specs 8 to 14 and 16: detach, startup, rebind, the sidecar race, the late reload, retired and superseded docs,
+ * GE-10 specs 8 to 14 and 16: detach, startup, rebind, the sidecar race, the late reload,
  * the moved message, the event log, and hostile keys. Real git repositories, a test hub, fakes for the editor.
  * Permanent-subset candidates: none.
  */
@@ -253,35 +253,17 @@ describe('the registry races and retirement (specs 11, 13)', () => {
       );
       const sidecars = peers.map((p) => (p as unknown as { index: { doc(): { epochs?: unknown } } }).index.doc().epochs);
       expect(String(sidecars[0])).toBe(String(sidecars[1])); // one sidecar
-      for (const p of peers) expect(p.registryView().retired).toEqual([]);
-
     } finally {
       for (const s of peers) await s.dispose().catch(() => {});
       await pub.stop();
     }
   });
 
-  it('a file attached to a doc another peer retired stays attached and live; re-evaluation no longer lists it as superseded (GS-18b)', async () => {
+  it('the repair rule re-registers a doc that vanished from the registry', async () => {
     const e = await env({ 'a.qmd': 'A\n' });
-    const doc = docIdOf(e, 'a.qmd')!;
-    await e.other.retire('a.qmd', blobOf(e, 'a.qmd'), doc);
-    await sleep(600);
-    expect(e.sync.cloneState()!.superseded).toEqual([]);
-    expect(docIdOf(e, 'a.qmd')).toBe(doc);
-    await e.other.edit(doc, 'still live\n');
-    await waitFor(async () => (await readDisk(e, 'a.qmd')) === 'still live\n', 'live edit still arrives');
-  });
-
-  it('the repair rule re-registers a doc that vanished from the registry, and never a retired one', async () => {
-    const e = await env({ 'a.qmd': 'A\n', 'b.qmd': 'B\n' });
     const aDoc = docIdOf(e, 'a.qmd')!;
-    const bDoc = docIdOf(e, 'b.qmd')!;
     await e.other.dropEntry('a.qmd', blobOf(e, 'a.qmd'), aDoc);
     await waitFor(() => e.sync.registryView().entries.some((x) => x.doc === aDoc), 'a.qmd re-registered');
-    await e.other.retire('b.qmd', blobOf(e, 'b.qmd'), bDoc);
-    await e.other.dropEntry('b.qmd', blobOf(e, 'b.qmd'), bDoc);
-    await sleep(500);
-    expect(e.sync.registryView().entries.some((x) => x.doc === bDoc)).toBe(false);
   });
 });
 

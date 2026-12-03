@@ -16,7 +16,6 @@ export interface ArrivalInput {
   /** Blob content (or its hash) at the new HEAD. */
   blob: string;
   attached: 'none' | 'canonical' | 'other';
-  retiredByOther?: boolean;
   jj?: boolean;
   canonicalUnavailable?: boolean;
   liveUnderOtherPath?: boolean;
@@ -24,15 +23,13 @@ export interface ArrivalInput {
   caseCollision?: boolean;
 }
 
-export type ArrivalStep = '1' | '2a' | '2b' | '3' | '4' | '5';
+export type ArrivalStep = '1' | '3' | '4' | '5';
 
 export interface ArrivalOutput {
   /** The step taken, or for a row outside the five steps the step it would otherwise take. */
   step: ArrivalStep;
   action: string;
   event?: EventKind;
-  /** Discarded edits a retire step set aside (2b only). */
-  discarded?: number;
 }
 
 /** Text compares after CRLF normalization (G9, `core.autocrlf`). */
@@ -45,13 +42,9 @@ export function arrive(input: ArrivalInput): ArrivalOutput {
   const out = baseStep(input, hub);
   const ev = (ext: EventKind, hubEv: EventKind): EventKind => (hub ? hubEv : ext);
 
-  // A doc that another peer retired: stay in it, live (ordinary arrival at its next change).
-  if (input.attached !== 'none' && input.retiredByOther) return { step: '2a', action: 'stay-live' };
-
   let result = out;
 
-  // Colocated jj: files that would join or attach take the step 5 behavior. Step 1 has no doc, and 2a/2b are
-  // about an already attached doc.
+  // Colocated jj: files that would join or attach take the step 5 behavior. Step 1 has no doc.
   if (input.jj && (result.step === '3' || result.step === '4' || result.step === '5')) {
     result = hub
       ? { step: '5', action: 'create-from-disk-unregistered', event: 'seeded' }
@@ -82,12 +75,6 @@ export function arrive(input: ArrivalInput): ArrivalOutput {
 function baseStep(i: ArrivalInput, hub: boolean): ArrivalOutput {
   const ev = (ext: EventKind, hubEv: EventKind): EventKind => (hub ? hubEv : ext);
   const noDoc = i.doc === undefined || i.canonicalUnavailable === true;
-  if (i.attached === 'canonical' && !noDoc) {
-    if (i.disk === i.blob && i.doc !== i.disk) {
-      return { step: '2b', action: 'retire-create-flip', event: 'retired', discarded: 1 };
-    }
-    return { step: '2a', action: 're-baseline' };
-  }
   if (noDoc) return { step: '1', action: 'create-from-disk', event: ev('switched', 'flipped') };
   if (i.disk === i.doc) return { step: '3', action: 'attach-silently', event: ev('switched', 'flipped') };
   if (i.disk === i.blob) {

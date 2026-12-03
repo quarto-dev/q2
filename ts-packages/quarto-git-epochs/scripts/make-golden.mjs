@@ -1,8 +1,10 @@
-// Regenerates fixtures/golden/*.bin and manifest.json:
+// Regenerates the golden documents listed below and their manifest.json entries:
 //   node ts-packages/quarto-git-epochs/scripts/make-golden.mjs
+// The manifest also holds entries for documents that other tests write (ge05-registry-ops.bin by registry.test.ts,
+// from-rust-registry-ops.bin by golden.rs, from-hub-run.bin by the registry-crosscheck e2e); the script keeps them.
 // Each document is a sidecar (contract: "Sidecar doc") built with @automerge/automerge.
 import * as A from '@automerge/automerge';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -11,9 +13,9 @@ mkdirSync(OUT, { recursive: true });
 const K = (p, b, d) => `${p}\0${b}\0${d}`;
 const int = (n) => new A.Int(n);
 const actor = (c) => c.repeat(32);
-// One writer creates the sidecar, with both maps, in a single change.
+// One writer creates the sidecar, with its entries map, in a single change.
 const base = () => A.change(A.init({ actor: actor('0') }), { time: 0 }, (d) => {
-  d.version = 1; d.entries = {}; d.retired = {};
+  d.version = 1; d.entries = {};
 });
 const fork = (d, a) => A.clone(d, { actor: actor(a) });
 const put = (d, map, key, gen) => A.change(d, { time: 0 }, (x) => { x[map][key] = int(gen); });
@@ -37,8 +39,11 @@ docs['move-forward-after'] = del(a, 'entries', K('a.qmd', 'b1', 'docA'));
 { const s = put(base(), 'entries', K('p.qmd', 'b1', 'docA'), 0); let x = fork(s, 'a'), y = fork(s, 'b');
   x = del(x, 'entries', K('p.qmd', 'b1', 'docA')); y = put(y, 'entries', K('p.qmd', 'b1', 'docA'), 2);
   docs['concurrent-put-delete'] = A.merge(x, y); }
-// retire: the entry stays, the retired set gains it
-docs['retire'] = put(put(base(), 'entries', K('a.qmd', 'b1', 'docA'), 0), 'retired', K('a.qmd', 'b1', 'docA'), 0);
+// A sidecar written before the registry dropped `retired`: the one document that still carries the map, so that
+// readers are tested to ignore it. Its manifest entry lists only `entries`.
+docs['retire'] = put(
+  A.change(put(base(), 'entries', K('a.qmd', 'b1', 'docA'), 0), { time: 0 }, (x) => { x.retired = {}; }),
+  'retired', K('a.qmd', 'b1', 'docA'), 0);
 // repair: a doc re-registered under its HEAD blob after its entry was lost
 { const s = put(base(), 'entries', K('a.qmd', 'b1', 'docA'), 1);
   docs['repair'] = put(del(s, 'entries', K('a.qmd', 'b1', 'docA')), 'entries', K('a.qmd', 'b1', 'docA'), 1); }
@@ -57,7 +62,9 @@ const indexDocs = {
   'index-v4-scalar-form': indexDoc((v) => new A.ImmutableString(v)),
 };
 
-const manifest = {};
+// Keep the entries of documents this script does not write.
+const manifestPath = join(OUT, 'manifest.json');
+const manifest = existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, 'utf8')) : {};
 for (const [name, doc] of Object.entries(indexDocs)) {
   const file = `${name}.bin`;
   writeFileSync(join(OUT, file), A.save(doc));
@@ -67,7 +74,7 @@ for (const [name, doc] of Object.entries(docs)) {
   const file = `${name}.bin`;
   writeFileSync(join(OUT, file), A.save(doc));
   const dump = (m) => Object.keys(doc[m]).sort().map((key) => ({ key, gen: doc[m][key] }));
-  manifest[file] = { entries: dump('entries'), retired: dump('retired') };
+  manifest[file] = { entries: dump('entries') };
 }
-writeFileSync(join(OUT, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
+writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
 console.log(`wrote ${Object.keys(docs).length + Object.keys(indexDocs).length} golden documents`);

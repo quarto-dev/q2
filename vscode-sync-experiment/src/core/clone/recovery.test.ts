@@ -35,13 +35,15 @@ const docText = (h: DocHandle<FileDoc>) => (h.doc() as { text: string }).text;
 
 function build() {
   const attachHost: AttachHost = {
-    switchTo: async () => {},
+    sendMoved: () => {},
+    untrack: () => {},
+    track: () => {},
+    handleOf: () => undefined,
     readDisk: async (rel) => disk.get(rel) ?? null,
     markBufferStale: () => {},
     noteDiskRewritten: () => {},
     hasBuffer: () => false,
     isDeciding: () => false,
-    setInert: () => {},
   };
   const host: ReconcileHost = {
     readDisk: (rel) => Promise.resolve(disk.get(rel) ?? null),

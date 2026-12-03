@@ -5,7 +5,7 @@
  * owner flips a path to a different doc when it checks out another version.
  *
  * Plain projects only: there is no registry sidecar here. GE-12's owner adds the
- * GE-5 registry operations (register, move forward, retire) in the same change.
+ * GE-5 registry operations (register, move forward) in the same change.
  */
 import { Repo, type DocHandle } from '@automerge/automerge-repo/slim';
 import { createIndexDocumentContent, type IndexDocument } from '@quarto/quarto-automerge-schema';

@@ -33,7 +33,6 @@ export const FILES_JOINED_LIVE =
   '{n} files joined live edits from collaborators that are not committed to git.';
 export const FILES_JOINED_LIVE_ACTIONS = ['Use my checkout instead'];
 export const ADOPT_CONFIRM = 'This file has uncommitted changes. Replace it with the shared version?';
-export const DOC_SUPERSEDED = 'Your doc was superseded';
 
 // Produced by the NoticeAggregator in swap.ts.
 export const REPLACED_THIS_FILE = `This file was replaced ${REPLACED_SUFFIX}`;

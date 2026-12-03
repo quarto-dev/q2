@@ -75,7 +75,6 @@ describe('V5: git switch -c with an unsaved buffer', () => {
     // `switch -c` leaves HEAD's sha alone, so wait for the decision itself: it reports a row for every tree path
     await e.settle(() => e.decided());
     expect(docIdOf(e, 'a.qmd')).toBe(docA);
-    expect(e.sync.registryView().retired).toEqual([]);
     expect(e.sync.docText('a.qmd')).toBe('A unsaved\n');
     // the blob is unchanged and the disk still equals the baseline: not a candidate; neither is an untouched file
     expect(rows(e)).toMatchObject({ 'a.qmd': '-', 'b.qmd': '-' });
@@ -373,7 +372,6 @@ describe('the pointer batch (decision AU)', () => {
     const b = lastBatch(cap);
     expect(b.flips).toEqual([{ path: 'new.qmd', docId: docIdOf(e, 'new.qmd') }]);
     expect(b.additions).toEqual(['new.qmd']);
-    expect(b.resets).toEqual([]);
   });
 
   it('a Join: one flip, no addition', async () => {

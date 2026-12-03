@@ -109,7 +109,7 @@ describe('OwnerPointerWriter, alone', () => {
       },
     });
     const before = A.getAllChanges(index.doc()!).length;
-    const done = w.applyDecision({ flips: [{ path: 'a.qmd', docId: fresh.documentId }], removals: ['gone.qmd'], relists: [], additions: [], resets: [] });
+    const done = w.applyDecision({ flips: [{ path: 'a.qmd', docId: fresh.documentId }], removals: ['gone.qmd'], relists: [], additions: [] });
     await sleep(50);
     expect(order).toEqual([`wait:${fresh.documentId}`]);
     expect(A.getAllChanges(index.doc()!).length).toBe(before); // nothing written while waiting
@@ -125,7 +125,7 @@ describe('OwnerPointerWriter, alone', () => {
     const index = repo.create<IndexDocument>({ files: { 'a.qmd': 'd1' }, version: 4, identities: {}, folders: {} } as IndexDocument);
     const w = new OwnerPointerWriter({ repo, index });
     const before = A.getAllChanges(index.doc()!).length;
-    await w.applyDecision({ flips: [{ path: 'a.qmd', docId: 'd1' }], removals: ['absent.qmd'], relists: [], additions: [], resets: [] });
+    await w.applyDecision({ flips: [{ path: 'a.qmd', docId: 'd1' }], removals: ['absent.qmd'], relists: [], additions: [] });
     expect(A.getAllChanges(index.doc()!).length).toBe(before);
   });
 });
@@ -204,7 +204,6 @@ describe('the owner folder (spec 7)', () => {
     const metas = A.getChangesMetaSince(oldHandle.doc() as never, decodeHeads(before) as never);
     expect(metas.map((m) => m.message)).toEqual(['git:discarded']);
     const view = viewOf((await findDoc<Sidecar>(e.reader, asString(e.readerIndex.doc()!.epochs))).doc()!);
-    expect(view.retired).toEqual([]);
   });
 
   it('a second clone with the same user id but its own folder writes nothing to files', async () => {

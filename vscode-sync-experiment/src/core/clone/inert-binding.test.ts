@@ -117,13 +117,12 @@ describe('inertness survives', () => {
 });
 
 describe('inertness is derived', () => {
-  it('a reattach (setInert(false)) does not refill a stale buffer', async () => {
+  it('a stale buffer stays unfilled while the binding is inert', async () => {
     const e = await env({ 'a.qmd': 'A\n' }, sideBranch({ 'a.qmd': 'A side\n' }));
     const a = await dirtyBuffer(e);
     git(e.clone, 'switch', '-q', 'side');
     await e.settle(() => e.decided());
     await waitFor(() => att(e, 'a.qmd').bufferStale, 'bufferStale');
-    (e.sync as unknown as { clone: { h: { setInert(rel: string, inert: boolean): void } } }).clone.h.setInert('a.qmd', false);
     await sleep(100);
     expect(e.host.buffers.getText(a)).toBe('A typed\n');
   });

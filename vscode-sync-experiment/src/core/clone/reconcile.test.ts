@@ -50,13 +50,15 @@ const docText = (h: DocHandle<FileDoc>) => (h.doc() as { text: string }).text;
 
 function build(writeHooks?: ConstructorParameters<typeof Attachments>[3]) {
   const attachHost: AttachHost = {
-    switchTo: async () => {},
+    sendMoved: () => {},
+    untrack: () => {},
+    track: () => {},
+    handleOf: () => undefined,
     readDisk: async (rel) => disk.get(rel) ?? null,
     markBufferStale: () => {},
     noteDiskRewritten: () => {},
     hasBuffer: () => hasBuffer,
     isDeciding: () => false,
-    setInert: () => {},
   };
   const host: ReconcileHost = {
     readDisk: (rel) => (readImpl ? readImpl(rel) : Promise.resolve(disk.get(rel) ?? null)),

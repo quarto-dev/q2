@@ -324,7 +324,6 @@ async function detachedFilesCommand(): Promise<void> {
   const items: (vscode.QuickPickItem & { sync: ProjectSync; rel: string })[] = [];
   for (const sync of projects.values()) {
     for (const rel of sync.cloneState()?.detached ?? []) items.push({ label: rel, description: 'detached', sync, rel });
-    for (const rel of sync.cloneState()?.superseded ?? []) items.push({ label: rel, description: 'your doc was superseded', sync, rel });
   }
   if (items.length === 0) {
     void vscode.window.showInformationMessage('Quarto Hub: no detached files.');

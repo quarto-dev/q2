@@ -68,7 +68,6 @@ describe('arrival (spec 5)', () => {
     git(e.clone, 'reset', '-q', '--hard');
     await e.settle(() => e.sync.attachmentOf('a.qmd')?.state === 'detached');
     const view = e.sync.registryView();
-    expect(view.retired).toEqual([]);
     expect(view.entries.filter((x) => x.path === 'a.qmd').map((x) => x.doc)).toEqual([old]);
     expect(e.sync.attachmentOf('a.qmd')).toMatchObject({ doc: old, state: 'detached', gen: null });
     expect(await readDisk(e, 'a.qmd')).toBe('A\n');

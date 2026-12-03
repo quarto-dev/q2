@@ -7,7 +7,7 @@ import * as A from '@automerge/automerge/slim';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { asString, readEntries, readRetired, type Entry, type Sidecar } from '@quarto/quarto-git-epochs';
+import { asString, readEntries, type Entry, type Sidecar } from '@quarto/quarto-git-epochs';
 import type { IndexDocument } from '@quarto/quarto-automerge-schema';
 import { findDoc, makeRepo } from '../../src/core/repo';
 import { ensureWasm } from '../../src/core/wasm';
@@ -15,7 +15,6 @@ import { ensureWasm } from '../../src/core/wasm';
 export interface SidecarDump {
   sidecarId: string;
   entries: Entry[];
-  retired: Entry[];
   bytes: Uint8Array;
 }
 
@@ -30,7 +29,25 @@ export async function dumpSidecar(wsUrl: string, indexDocId: string): Promise<Si
     const sidecarId = asString(key);
     const sidecar = await findDoc<Sidecar>(repo, sidecarId);
     const doc = sidecar.doc() as A.Doc<Sidecar>;
-    return { sidecarId, entries: readEntries(doc), retired: readRetired(doc), bytes: A.save(doc) };
+    return { sidecarId, entries: readEntries(doc), bytes: A.save(doc) };
+  } finally {
+    await repo.shutdown().catch(() => {});
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
+  }
+}
+
+/**
+ * The doc id the index's `files` map points at for `rel`, or undefined when it has no pointer. Read through a raw `Repo`
+ * like `dumpSidecar` (GS-23a; GS-25b and GS-25c assert that a discard leaves the pointer alone).
+ */
+export async function pointerDocId(wsUrl: string, indexDocId: string, rel: string): Promise<string | undefined> {
+  await ensureWasm();
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ge14-pointer-'));
+  const repo = makeRepo(root, wsUrl);
+  try {
+    const index = await findDoc<IndexDocument>(repo, indexDocId);
+    const v = (index.doc() as { files?: Record<string, unknown> } | undefined)?.files?.[rel];
+    return v == null ? undefined : asString(v);
   } finally {
     await repo.shutdown().catch(() => {});
     await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});

@@ -78,11 +78,6 @@ export class TextBindingCore {
   inertHook: (() => boolean) | null = null;
   /** Called when a local edit event is dropped because the binding is inert: a revert of a stale buffer raises one (GS-13c-2b). */
   onInertEdit: (() => void) | null = null;
-  /**
-   * A detached file (GE-10, G27): local edits are dropped and remote changes are not applied. The handle stays so the
-   * file can be compared with the doc and re-attached.
-   */
-  inert = false;
 
   constructor(
     readonly handle: DocHandle<TextDoc>,
@@ -93,7 +88,7 @@ export class TextBindingCore {
   }
 
   private inertNow(): boolean {
-    return this.inert || (this.inertHook?.() ?? false);
+    return this.inertHook?.() ?? false;
   }
 
   /** The text and heads this binding believes the buffer and the document share. */

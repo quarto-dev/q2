@@ -82,7 +82,6 @@
         "up"
       ],
       "expect": {
-        "verdict": "checkout",
         "rows": {
           "a.qmd": "5"
         }

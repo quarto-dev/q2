@@ -65,12 +65,12 @@ fn reads_the_logical_entries_of_every_sidecar_golden_document() {
 }
 
 /// A sidecar an earlier version wrote carries a `retired` map. Readers ignore it: the entries read as the
-/// manifest says, and the retired keys are not entries. GS-24 strips `retired` from the manifest and
-/// regenerates the goldens; this test then keeps its tolerance golden (`from-rust-registry-ops.bin`).
+/// manifest says, and the retired keys are not entries. `retire.bin` is the one golden that still holds the map
+/// (`make-golden.mjs` writes it); no manifest entry lists `retired`.
 #[test]
 fn a_retired_map_in_an_older_sidecar_is_ignored() {
     let manifest = read_fixture_json("golden/manifest.json");
-    let file = "from-rust-registry-ops.bin";
+    let file = "retire.bin";
     let d = load(file);
     assert!(
         matches!(
@@ -80,8 +80,8 @@ fn a_retired_map_in_an_older_sidecar_is_ignored() {
         "{file} still holds a retired map"
     );
     assert!(
-        !manifest[file]["retired"].as_array().unwrap().is_empty(),
-        "{file} retires something"
+        manifest[file].get("retired").is_none(),
+        "no manifest entry lists retired"
     );
     assert_eq!(
         dump(doc::view_of(&d).entries),
@@ -131,9 +131,7 @@ fn reads_the_epochs_pointer_in_both_the_text_and_the_scalar_form() {
 }
 
 /// The document this crate writes: generations stored as `int`, read by the TypeScript package (GE-14
-/// cross-checks it). `UPDATE_GOLDEN=1` rewrites the `.bin`; the manifest entry is added by hand with `jq`. Do not
-/// regenerate it before GS-24: the committed file carries the `retired` map that
-/// `a_retired_map_in_an_older_sidecar_is_ignored` needs.
+/// cross-checks it). `UPDATE_GOLDEN=1` rewrites the `.bin`; the manifest entry is added by hand with `jq`.
 #[test]
 fn the_doc_this_crate_writes_is_committed_and_decodes_to_what_the_operations_produce() {
     let file = "from-rust-registry-ops.bin";

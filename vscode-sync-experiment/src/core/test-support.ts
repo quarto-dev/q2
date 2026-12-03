@@ -158,10 +158,6 @@ export class FakeBufferHost implements BufferHost {
       splice: () => core.splice(),
       reset: () => core.resetToDoc(),
       resetMirror: () => core.resetMirror(),
-      setInert: (inert: boolean) => {
-        core.inert = inert;
-        if (!inert) void core.applyRemote();
-      },
       mirrorState: () => core.mirrorState(),
     };
   }

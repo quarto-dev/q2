@@ -37,8 +37,6 @@ export interface BufferBinding {
   reset?(): Promise<void>;
   /** Set the mirror to the document's current text and heads, leaving the buffer alone (an owner's row 2 merged the disk, GS-15). */
   resetMirror?(): void;
-  /** A detached file (G27): drop local edits and skip remote changes, keeping the handle. */
-  setInert?(inert: boolean): void;
   /** The text and heads this binding believes the buffer and the document share (the mirror). */
   mirrorState?(): { text: string; heads: UrlHeads };
 }

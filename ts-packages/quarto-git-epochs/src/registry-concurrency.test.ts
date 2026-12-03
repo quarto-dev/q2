@@ -6,9 +6,9 @@
 import * as A from '@automerge/automerge';
 import { describe, expect, it } from 'vitest';
 
-type Side = { version: number; entries: Record<string, number>; retired: Record<string, number> };
+type Side = { version: number; entries: Record<string, number> };
 const K = (p: string, b: string, d: string) => `${p}\0${b}\0${d}`;
-const base = (): A.Doc<Side> => A.from<Side>({ version: 1, entries: {}, retired: {} });
+const base = (): A.Doc<Side> => A.from<Side>({ version: 1, entries: {} });
 const two = (b: A.Doc<Side>) => [A.clone(b, { actor: 'aa'.repeat(16) }), A.clone(b, { actor: 'bb'.repeat(16) })] as const;
 
 describe('flat registry concurrency', () => {
@@ -48,14 +48,10 @@ describe('flat registry concurrency', () => {
     expect(A.merge(A.clone(y), x).entries[k]).toBe(2);
   });
 
-  it('keeps a retired key through a concurrent delete, and NUL keys and ints survive save and load', () => {
+  it('NUL keys and ints survive save and load', () => {
     const k = K('p', 'b', 'd');
-    const s = A.change(base(), (d) => { d.entries[k] = new A.Int(0) as unknown as number; });
-    let [x, y] = two(s);
-    x = A.change(x, (d) => { d.retired[k] = new A.Int(5) as unknown as number; });
-    y = A.change(y, (d) => { delete d.entries[k]; });
-    const loaded = A.load<Side>(A.save(A.merge(A.clone(x), y)));
-    expect(Object.keys(loaded.retired)).toEqual([k]);
-    expect(loaded.retired[k]).toBe(5);
+    const loaded = A.load<Side>(A.save(A.change(base(), (d) => { d.entries[k] = new A.Int(5) as unknown as number; })));
+    expect(Object.keys(loaded.entries)).toEqual([k]);
+    expect(loaded.entries[k]).toBe(5);
   });
 });

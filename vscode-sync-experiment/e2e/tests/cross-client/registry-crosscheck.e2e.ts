@@ -33,7 +33,7 @@ test.afterEach(async () => {
   await scene.close();
 });
 
-test('@permanent the sidecar a real hub writes decodes in TypeScript: one entry per tracked file, generations as int, nothing retired', async () => {
+test('@permanent the sidecar a real hub writes decodes in TypeScript: one entry per tracked file, generations as int', async () => {
   const hub = await scene.trackingHub();
   const tracked = [...Object.keys(MAIN_FILES), 'img/logo.png'].sort();
   let paths: string[] = [];
@@ -47,7 +47,6 @@ test('@permanent the sidecar a real hub writes decodes in TypeScript: one entry 
     )
     .toEqual(tracked);
   const dump = await dumpSidecar(hub.wsUrl, hub.indexDocId);
-  expect(dump.retired).toEqual([]);
   for (const e of dump.entries) {
     expect(Number.isInteger(e.gen), `${e.path}: generation ${String(e.gen)}`).toBe(true);
     expect(e.gen).toBe(0);
@@ -66,7 +65,7 @@ test('@permanent the sidecar a real hub writes decodes in TypeScript: one entry 
   if (process.env.UPDATE_GOLDEN === '1') {
     await fs.writeFile(path.join(GOLDEN, FILE), dump.bytes);
     const manifest = JSON.parse(await fs.readFile(manifestFile, 'utf8'));
-    manifest[FILE] = { entries, retired: [] };
+    manifest[FILE] = { entries };
     await fs.writeFile(manifestFile, JSON.stringify(manifest, null, 2) + '\n');
     scene.log(`rewrote ${FILE} (${dump.bytes.length} bytes, ${entries.length} entries)`);
     return;

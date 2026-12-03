@@ -34,7 +34,10 @@ beforeEach(async () => {
   hasBuffer = false;
   writerSawRecord = null;
   const host: AttachHost = {
-    switchTo: async (rel) => void calls.push(`switchTo:${rel}`),
+    sendMoved: (rel) => void calls.push(`moved:${rel}`),
+    untrack: (rel) => void calls.push(`untrack:${rel}`),
+    track: (rel) => void calls.push(`track:${rel}`),
+    handleOf: () => undefined,
     readDisk: async (rel): Promise<DiskContent | null> => {
       const t = disk.get(rel);
       return t === undefined ? null : { kind: 'text', text: t, key: t };
@@ -43,7 +46,6 @@ beforeEach(async () => {
     noteDiskRewritten: () => void calls.push('rewritten'),
     hasBuffer: () => hasBuffer,
     isDeciding: () => false,
-    setInert: (rel, inert) => void calls.push(`inert:${rel}:${inert}`),
   };
   records = new RecordQueue(dir, () => ({ head: 'h', clean: false, files: atts.toRecord() }), () => {});
   atts = new Attachments(host, records, {
@@ -116,7 +118,6 @@ describe('mutators and setBaseline (test 4)', () => {
     expect((await readRecord(dir))!.files['a.qmd']).toMatchObject({ blob: 'b2', gen: 3 });
     await atts.detach('a.qmd');
     expect(atts.get('a.qmd')).toMatchObject({ state: 'detached', gen: null, baseline: null, blob: 'b2' });
-    expect(calls).toContain('inert:a.qmd:true');
     expect((await readRecord(dir))!.files['a.qmd']).toMatchObject({ state: 'detached', gen: null, baseline: null });
     await atts.markRemoved('a.qmd');
     expect((await readRecord(dir))!.files['a.qmd']!.state).toBe('removed');
@@ -176,7 +177,7 @@ describe('detachNoDoc (test 14, decision BQ)', () => {
     const a = atts.get('n.qmd')!;
     expect(a).toMatchObject({ doc: null, state: 'detached', blob: 'blobN', gen: null, baseline: null, pending: null });
     expect(a.handle).toBeUndefined();
-    expect(calls.some((c) => c.startsWith('switchTo') || c.startsWith('inert'))).toBe(false);
+    expect(calls.some((c) => c.startsWith('track') || c.startsWith('untrack') || c.startsWith('moved'))).toBe(false);
     await records.flush();
     expect((await readRecord(dir))!.files['n.qmd']).toMatchObject({ doc: null, state: 'detached', blob: 'blobN' });
     expect(atts.toRecord()['n.qmd']!.doc).toBeNull();

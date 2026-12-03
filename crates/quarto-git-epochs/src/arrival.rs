@@ -1,6 +1,6 @@
 //! Arrival (G9, G14): what one file does after a decision that applies a new blob. Pure.
 //! See the contract, "Arrival". Field and action names come from
-//! `fixtures/decision-tables/arrival-cases.json`.
+//! `fixtures/decision-tables/arrival.json`.
 
 use crate::vocabulary::EventKind;
 use serde::{Deserialize, Serialize};

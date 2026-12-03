@@ -94,7 +94,6 @@ describe('notice constants', () => {
       FILES_JOINED_LIVE:
         '{n} files joined live edits from collaborators that are not committed to git.',
       ADOPT_CONFIRM: 'This file has uncommitted changes. Replace it with the shared version?',
-      DOC_SUPERSEDED: 'Your doc was superseded',
       REPLACED_THIS_FILE: `This file was replaced ${SUFFIX}`,
       REPLACED_ONE_FILE: `The file {path} was replaced ${SUFFIX}`,
       REPLACED_MANY_FILES: `{n} files were replaced ${SUFFIX}`,

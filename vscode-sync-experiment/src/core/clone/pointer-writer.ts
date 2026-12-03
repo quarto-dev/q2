@@ -12,7 +12,6 @@ export interface PointerBatch {
   relists: { path: string; docId: string }[];
   /** Files git added; the owner publishes a fresh doc each. */
   additions: string[];
-  resets: { path: string; retiredDocId: string; newDocId: string; discarded: number }[];
 }
 
 export interface PointerWriter {
@@ -22,7 +21,7 @@ export interface PointerWriter {
 
 export const NOOP_POINTER_WRITER: PointerWriter = { async applyDecision() {} };
 
-export const emptyBatch = (): PointerBatch => ({ flips: [], removals: [], relists: [], additions: [], resets: [] });
+export const emptyBatch = (): PointerBatch => ({ flips: [], removals: [], relists: [], additions: [] });
 
 export const isEmptyBatch = (b: PointerBatch): boolean =>
-  b.flips.length + b.removals.length + b.relists.length + b.additions.length + b.resets.length === 0;
+  b.flips.length + b.removals.length + b.relists.length + b.additions.length === 0;

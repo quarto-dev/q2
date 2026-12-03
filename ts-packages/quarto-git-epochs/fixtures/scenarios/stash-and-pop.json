@@ -66,7 +66,6 @@
         "stash"
       ],
       "expect": {
-        "verdict": "checkout",
         "rows": {
           "a.qmd": "2"
         }
@@ -78,7 +77,6 @@
         "pop"
       ],
       "expect": {
-        "verdict": "none",
         "rows": {
           "a.qmd": "1"
         }

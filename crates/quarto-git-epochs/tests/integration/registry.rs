@@ -3,7 +3,8 @@ use automerge::{ActorId, AutoCommit, ObjType, ROOT, ReadDoc, transaction::Transa
 use quarto_git_epochs::registry::doc;
 use quarto_git_epochs::registry::{
     Entry, RegistryOp, RegistryView, canonical, case_collisions, entries_for, live_elsewhere,
-    next_generation, parse_key, plan_register, plan_relabel, plan_repair_attached, registry_key,
+    needs_reevaluation, next_generation, parse_key, plan_register, plan_relabel,
+    plan_repair_attached, registry_key,
 };
 
 pub fn entry(path: &str, blob: &str, d: &str, generation: i64) -> Entry {
@@ -57,26 +58,35 @@ fn entries_of(v: &serde_json::Value) -> Vec<Entry> {
     serde_json::from_value(v.clone()).unwrap()
 }
 
-/// A fixture row the crate no longer implements: the `retire` op, the `repair` op (the old `plan_repair`, which
-/// skipped a doc registered on any blob; `registry-attach.json` covers `plan_repair_attached`), and every row
-/// whose start state holds a `retired` entry (a retired entry no longer changes `canonical`, so the row's
-/// expectation is the old rule). GS-24 deletes these rows from the shared fixture and this skip with them.
-fn retired_era_row(r: &serde_json::Value) -> bool {
-    r["op"] == "retire"
-        || r["op"] == "repair"
-        || r["retired"].as_array().is_some_and(|a| !a.is_empty())
+fn apply_ops(v: &RegistryView, ops: &[RegistryOp]) -> Vec<Entry> {
+    let mut entries = v.entries.clone();
+    for op in ops {
+        match op {
+            RegistryOp::Put { key, generation } => {
+                let p = parse_key(key).unwrap();
+                entries.retain(|e| !(e.path == p.path && e.blob == p.blob && e.doc == p.doc));
+                entries.push(Entry {
+                    path: p.path,
+                    blob: p.blob,
+                    doc: p.doc,
+                    generation: *generation,
+                });
+            }
+            RegistryOp::Delete { key } => {
+                let p = parse_key(key).unwrap();
+                entries.retain(|e| !(e.path == p.path && e.blob == p.blob && e.doc == p.doc));
+            }
+        }
+    }
+    entries.sort_by(|a, b| (&a.path, &a.blob, &a.doc).cmp(&(&b.path, &b.blob, &b.doc)));
+    entries
 }
 
 #[test]
 fn shared_fixture_rows() {
     let rows = rows();
-    assert!(rows.len() >= 16);
-    let mut skipped = 0;
+    assert!(rows.len() >= 20);
     for r in &rows {
-        if retired_era_row(r) {
-            skipped += 1;
-            continue;
-        }
         let id = r["id"].as_str().unwrap();
         let base = build(&entries_of(&r["entries"]));
         let args = &r["args"];
@@ -97,7 +107,15 @@ fn shared_fixture_rows() {
                     "{id}"
                 );
             }
-            "moveForward" => {
+            "relabel" => {
+                let v = doc::view_of(&base);
+                let plan = plan_relabel(
+                    &v,
+                    &s("path").unwrap(),
+                    &s("oldBlob").unwrap(),
+                    &s("newBlob").unwrap(),
+                    &s("doc").unwrap(),
+                );
                 let mut d = base;
                 doc::relabel(
                     &mut d,
@@ -109,6 +127,45 @@ fn shared_fixture_rows() {
                 assert_eq!(
                     sorted(doc::read_entries(&d)),
                     sorted(entries_of(&expected["entries"])),
+                    "{id}"
+                );
+                assert_eq!(
+                    plan.generation,
+                    expected["registeredGeneration"].as_i64(),
+                    "{id}: generation"
+                );
+            }
+            "repair" => {
+                let a = args;
+                // A null `attachBlob` is an attachment with no key to repair (a TypeScript state). The Rust
+                // function takes a `&str`, and its caller makes the same "no attach blob, no repair" decision
+                // before calling, so the row asserts only that nothing is expected.
+                if a["attachBlob"].is_null() {
+                    assert!(expected["entries"].as_array().unwrap().is_empty(), "{id}");
+                    continue;
+                }
+                let v = doc::view_of(&base);
+                let ops = plan_repair_attached(
+                    &v,
+                    &s("path").unwrap(),
+                    &s("attachBlob").unwrap(),
+                    &s("currentBlob").unwrap(),
+                    &s("doc").unwrap(),
+                    a["generation"].as_i64().unwrap(),
+                );
+                let want = sorted(entries_of(&expected["entries"]));
+                assert_eq!(apply_ops(&v, &ops), want, "{id}");
+            }
+            "needsReevaluation" => {
+                let v = doc::view_of(&base);
+                assert_eq!(
+                    needs_reevaluation(
+                        &v,
+                        &s("path").unwrap(),
+                        &s("attachedDoc").unwrap(),
+                        &s("blob").unwrap()
+                    ),
+                    expected.as_bool().unwrap(),
                     "{id}"
                 );
             }
@@ -172,7 +229,6 @@ fn shared_fixture_rows() {
             other => panic!("row {id}: unknown op {other}"),
         }
     }
-    assert!(skipped < rows.len() / 2, "skipped {skipped} rows");
 }
 
 #[test]
@@ -293,4 +349,12 @@ fn the_sidecar_is_created_with_its_entries_map_in_its_first_change() {
     assert_eq!(v.as_i64(), Some(1));
     // The doc has no other writes yet.
     let _ = d.put(ROOT, "x", 1_i64);
+}
+
+#[test]
+fn relabel_of_equal_blobs_plans_nothing() {
+    let v = RegistryView::default();
+    let p = plan_relabel(&v, "a.qmd", "b1", "b1", "docA");
+    assert!(p.ops.is_empty());
+    assert_eq!(p.generation, None);
 }

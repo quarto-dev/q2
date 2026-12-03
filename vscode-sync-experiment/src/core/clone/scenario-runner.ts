@@ -25,7 +25,6 @@ export interface ScenarioExpect {
   disk?: Record<string, string | null>;
   /** Per path: whether the owner's pointer kept or changed the document it had before the step. Checked only when the harness has an owner. */
   pointer?: Record<string, 'same' | 'flipped'>;
-  verdict?: string;
 }
 
 /** A step is one kind key (`git`, `docEdit`, ...) beside the meta keys. */
@@ -35,6 +34,8 @@ export interface Scenario {
   id: string;
   title?: string;
   peers?: string[];
+  /** How many leading steps build the origin repository. Default: through the first `git commit` (GS-18c sets it to build two branches). */
+  setup?: number;
   steps: ScenarioStep[];
 }
 
@@ -65,6 +66,10 @@ export const stepKind = (step: ScenarioStep): string => {
 };
 
 export interface RunOptions {
+  /** Called after each body step and its `expect` (GS-18c's invariant checks). `index` counts the scenario's steps. */
+  afterStep?: (step: ScenarioStep, ctx: StepContext) => void | Promise<void>;
+  /** Extra `ProjectSync` options for the clone (GS-18c's write hooks). */
+  syncOptions?: import('../project-sync').SyncOptions;
   /** How long an `expect.doc` / `expect.disk` entry may take to match, in real milliseconds. Default 10 000. */
   expectTimeoutMs?: number;
 }
@@ -119,9 +124,13 @@ const write = async (env: CloneEnv, rel: string, data: string | Buffer) => {
 
 // `write`, `writeBinary`, and `remove` change the working tree and fire no watcher event (F-97): a scenario that wants
 // one says `fsEvent`. That is the only way a scenario can create GS-14's lost-event case (V3).
+// `append` (GS-18c's generated scenarios) adds a line to the file's current text instead of replacing it, so a token a
+// step adds never erases another step's token.
+const appended = (cur: string, line: string) => cur + (cur === '' || cur.endsWith('\n') ? '' : '\n') + line + '\n';
 registerStep('write', async (step, { env }) => {
-  const a = arg<{ path: string; content: string }>(step, 'write');
-  await write(env, a.path, a.content);
+  const a = arg<{ path: string; content?: string; append?: string }>(step, 'write');
+  const content = a.append !== undefined ? appended(await fs.readFile(abs(env, a.path), 'utf8').catch(() => ''), a.append) : a.content!;
+  await write(env, a.path, content);
 });
 registerStep('writeBinary', async (step, { env }) => {
   const a = arg<{ path: string; hex: string }>(step, 'writeBinary');
@@ -155,10 +164,13 @@ registerStep('git', async (step, { env }) => {
 });
 
 registerStep('docEdit', async (step, { env }) => {
-  const a = arg<{ path: string; content: string }>(step, 'docEdit');
+  const a = arg<{ path: string; content?: string; append?: string }>(step, 'docEdit');
   const id = env.sync.cloneState()?.attached[a.path];
   if (!id) throw new Error(`docEdit: "${a.path}" has no attached document (docEdit is valid only after the peer has started)`);
-  await env.other.edit(id, a.content);
+  if (a.append !== undefined) {
+    const cur = (await docText(env, a.path)) ?? '';
+    await env.other.append(id, appended(cur, a.append).slice(cur.length));
+  } else await env.other.edit(id, a.content!);
 });
 
 registerStep('fsEvent', async (step, { env }) => {
@@ -204,8 +216,10 @@ registerStep('bufferOpen', async (step, { env }) => {
   await waitFor(() => env.host.buffers.bindings.has(p) || undefined, 'the binding', 3000).catch(() => {}); // a detached or untracked file has none
 });
 registerStep('bufferType', async (step, { env }) => {
-  const a = arg<{ path: string; text: string; when?: string }>(step, 'bufferType');
-  await deliver(env, a.when, () => env.host.buffers.type(abs(env, a.path), a.text)); // `while-closed`: typed during the pause (V4)
+  const a = arg<{ path: string; text?: string; append?: string; when?: string }>(step, 'bufferType');
+  const p = abs(env, a.path);
+  const text = a.append !== undefined ? appended(env.host.buffers.getText(p) ?? '', a.append) : a.text!;
+  await deliver(env, a.when, () => env.host.buffers.type(p, text)); // `while-closed`: typed during the pause (V4)
 });
 registerStep('bufferSave', async (step, { env }) => {
   await env.host.buffers.save(abs(env, arg<{ path: string }>(step, 'bufferSave').path));
@@ -227,7 +241,7 @@ registerStep('bufferClose', async (step, { env }) => {
 
 // ---- expectations ------------------------------------------------------------------------------------------------
 
-async function docText(env: CloneEnv, rel: string): Promise<string | null> {
+export async function docText(env: CloneEnv, rel: string): Promise<string | null> {
   const id = env.sync.cloneState()?.attached[rel];
   if (!id) return null;
   const h = await findDoc<TextDoc>(env.other.repo, id);
@@ -283,7 +297,7 @@ const isCommit = (s: ScenarioStep) => Array.isArray(s.git) && (s.git as string[]
 
 export async function runScenario(hub: TestHub, scenario: Scenario, opts: RunOptions = {}): Promise<void> {
   const steps = scenario.steps.filter((s) => s.peer !== 'hub');
-  const firstCommit = steps.findIndex(isCommit);
+  const firstCommit = scenario.setup !== undefined ? scenario.setup - 1 : steps.findIndex(isCommit);
   if (firstCommit < 0) throw new Error(`scenario "${scenario.id}" has no \`git commit\` to end its setup`);
 
   // Setup: build the origin repository with plain git.
@@ -313,6 +327,7 @@ export async function runScenario(hub: TestHub, scenario: Scenario, opts: RunOpt
   // `cloneRepo` forces core.autocrlf=false on the clone; a scenario's own value reaches it through `prepare`.
   const env = await makeCloneEnv(hub, {}, {
     origin,
+    options: opts.syncOptions,
     owner: !!scenario.peers?.includes('owner'),
     prepare: (clone) => {
       for (const [k, v] of cloneConfig) git(clone, 'config', k, v);
@@ -331,6 +346,7 @@ export async function runScenario(hub: TestHub, scenario: Scenario, opts: RunOpt
       const decisions = env.sync.cloneState()?.decisions ?? 0;
       await h(step, { env, hub, scenario, index: i });
       await checkExpect(env, step, i, { before, decisions, timeoutMs });
+      await opts.afterStep?.(step, { env, hub, scenario, index: i });
     }
   } finally {
     await env.stop();

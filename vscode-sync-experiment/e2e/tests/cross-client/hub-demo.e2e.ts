@@ -13,7 +13,7 @@ import { test } from '@playwright/test';
 import { FEATURE_A, FEATURE_B, MAIN_FILES } from '../../../../q2-preview-spa/e2e/helpers/gitRepo';
 import { gitStatus, noticeLocator, shownText, treeItem, typeInEditor } from '../../../../q2-preview-spa/e2e/helpers/editor';
 import { Scene, decision, expect, expectFile, read, readBytes, waitFor } from '../../helpers/cross-client';
-import { dumpSidecar } from '../../helpers/registry-dump';
+import { dumpSidecar, pointerDocId } from '../../helpers/registry-dump';
 import { ensureWasm, HeadlessPeer } from '../../helpers/hub';
 import { launchVscode, type RunningVscode } from '../../helpers/launch';
 import { execFileSync } from 'node:child_process';
@@ -137,7 +137,7 @@ test('H3 @permanent: a clone on the hub\'s branch and the browser exchange edits
   await expectFile(clone.dir, 'a.qmd', (t) => !!t && t.includes('BROWSER-TO-CLONE'), 'the browser edit reaches the clone disk');
 });
 
-test('H5 @permanent: git reset --hard after a browser edit retires the doc: no revert merges in as an author edit, the pointer moves to a doc equal to disk, the edit stays in the retired doc', async () => {
+test('H5 @permanent: git reset --hard after a browser edit discards the edit in the same doc: no revert merges in as an author edit, and the pointer does not move', async () => {
   const hub = await scene.trackingHub();
   const guest = await scene.guest(hub.handle.url, 'a.qmd');
   const cloneSame = await scene.clone(hub);
@@ -145,8 +145,9 @@ test('H5 @permanent: git reset --hard after a browser edit retires the doc: no r
   await expectFile(hub.dir, 'a.qmd', (t) => !!t && t.includes('DIRTY-EDIT'), 'the browser edit reaches the hub disk');
   await expectFile(cloneSame.dir, 'a.qmd', (t) => !!t && t.includes('DIRTY-EDIT'), 'the clone has the edit too');
 
+  const pointerBefore = await pointerDocId(hub.wsUrl, hub.indexDocId, 'a.qmd');
   hub.repo.resetHard();
-  // The guest moves to a doc equal to HEAD; nothing re-applies the revert as an author edit.
+  // The guest's doc takes the revert; nothing re-applies the revert as an author edit.
   await expect.poll(() => shownText(guest.page), { timeout: 30_000 }).not.toContain('DIRTY-EDIT');
   expect(await shownText(guest.page)).toContain('Version MAIN of a.');
   await expectFile(hub.dir, 'a.qmd', (t) => t === MAIN_FILES['a.qmd'], 'the hub disk is HEAD');
@@ -156,15 +157,8 @@ test('H5 @permanent: git reset --hard after a browser edit retires the doc: no r
       message: 'a decision reports the browser edit as discarded',
     })
     .toBe(true);
-  // The browser edit stayed in the retired doc: the registry lists it as retired.
-  await expect
-    .poll(async () => (await dumpSidecar(hub.wsUrl, hub.indexDocId)).retired.some((e) => e.path === 'a.qmd'), {
-      timeout: 30_000,
-      message: 'the retired doc is in the sidecar',
-    })
-    .toBe(true);
-  // A clone on the same blob stays in the retired doc: its disk keeps the dirty text, and it never overwrites the hub.
-  await expectFile(cloneSame.dir, 'a.qmd', (t) => !!t && t.includes('DIRTY-EDIT'), 'the clone stays in the retired doc');
+  // Decision A: the discard is an ordinary edit of the same document, so the pointer does not move.
+  expect(await pointerDocId(hub.wsUrl, hub.indexDocId, 'a.qmd')).toBe(pointerBefore);
   expect(await read(hub.dir, 'a.qmd')).toBe(MAIN_FILES['a.qmd']);
 });
 

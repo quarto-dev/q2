@@ -1,421 +1,273 @@
 [
   {
-    "id": "ext-step1-no-registered-doc",
+    "id": "ext-owner-create",
     "peer": "extension",
+    "role": "owner",
     "kind": "text",
     "disk": "S",
-    "blob": "B",
     "attached": "none",
     "expected": {
-      "step": "1",
+      "case": "create",
       "action": "create-from-disk",
       "event": "switched"
     }
   },
   {
-    "id": "ext-step2a-attached-canonical-rebaseline",
+    "id": "ext-owner-attach",
     "peer": "extension",
+    "role": "owner",
     "kind": "text",
     "disk": "T",
     "doc": "T",
-    "blob": "B",
-    "attached": "canonical",
-    "expected": {
-      "step": "2a",
-      "action": "re-baseline"
-    }
-  },
-  {
-    "id": "ext-step2a-attached-canonical-dirty",
-    "peer": "extension",
-    "kind": "text",
-    "disk": "S",
-    "doc": "T",
-    "blob": "B",
-    "attached": "canonical",
-    "expected": {
-      "step": "2a",
-      "action": "re-baseline"
-    }
-  },
-  {
-    "id": "ext-step2b-reset-hard-retire",
-    "peer": "extension",
-    "kind": "text",
-    "disk": "B",
-    "doc": "T",
-    "blob": "B",
-    "attached": "canonical",
-    "expected": {
-      "step": "2b",
-      "action": "retire-create-flip",
-      "event": "retired",
-      "discarded": 1
-    }
-  },
-  {
-    "id": "ext-step3-equal-attach",
-    "peer": "extension",
-    "kind": "text",
-    "disk": "T",
-    "doc": "T",
-    "blob": "B",
     "attached": "none",
     "expected": {
-      "step": "3",
+      "case": "attach",
       "action": "attach-silently",
       "event": "switched"
     }
   },
   {
-    "id": "ext-step4-clean-join",
+    "id": "ext-owner-join",
     "peer": "extension",
+    "role": "owner",
     "kind": "text",
     "disk": "B",
     "doc": "T",
-    "blob": "B",
     "attached": "none",
     "expected": {
-      "step": "4",
+      "case": "join",
       "action": "join-with-notice",
       "event": "switched"
     }
   },
   {
-    "id": "ext-step5-dirty-detach",
+    "id": "ext-owner-binary-create",
     "peer": "extension",
-    "kind": "text",
-    "disk": "S",
-    "doc": "T",
-    "blob": "B",
-    "attached": "none",
-    "expected": {
-      "step": "5",
-      "action": "detach-and-ask",
-      "event": "detached"
-    }
-  },
-  {
-    "id": "bin-step1-no-registered-doc",
-    "peer": "extension",
+    "role": "owner",
     "kind": "binary",
     "disk": "S",
-    "blob": "B",
     "attached": "none",
     "expected": {
-      "step": "1",
+      "case": "create",
       "action": "create-from-disk",
       "event": "switched"
     }
   },
   {
-    "id": "bin-step2a-attached-canonical",
+    "id": "ext-owner-binary-attach",
     "peer": "extension",
+    "role": "owner",
     "kind": "binary",
     "disk": "h1",
     "doc": "h1",
-    "blob": "h2",
-    "attached": "canonical",
-    "expected": {
-      "step": "2a",
-      "action": "re-baseline"
-    }
-  },
-  {
-    "id": "bin-step2b-reset-hard-retire",
-    "peer": "extension",
-    "kind": "binary",
-    "disk": "h2",
-    "doc": "h1",
-    "blob": "h2",
-    "attached": "canonical",
-    "expected": {
-      "step": "2b",
-      "action": "retire-create-flip",
-      "event": "retired",
-      "discarded": 1
-    }
-  },
-  {
-    "id": "bin-step3-equal-attach",
-    "peer": "extension",
-    "kind": "binary",
-    "disk": "h1",
-    "doc": "h1",
-    "blob": "h2",
     "attached": "none",
     "expected": {
-      "step": "3",
+      "case": "attach",
       "action": "attach-silently",
       "event": "switched"
     }
   },
   {
-    "id": "bin-step4-clean-adopt-bytes",
+    "id": "ext-owner-binary-join",
     "peer": "extension",
+    "role": "owner",
     "kind": "binary",
     "disk": "h2",
     "doc": "h1",
-    "blob": "h2",
     "attached": "none",
     "expected": {
-      "step": "4",
+      "case": "join",
       "action": "join-with-notice",
       "event": "switched"
     }
   },
   {
-    "id": "bin-step5-dirty-detach",
+    "id": "ext-clone-attach",
     "peer": "extension",
-    "kind": "binary",
-    "disk": "h3",
-    "doc": "h1",
-    "blob": "h2",
+    "role": "clone",
+    "kind": "text",
+    "disk": "T",
+    "doc": "T",
     "attached": "none",
     "expected": {
-      "step": "5",
-      "action": "detach-and-ask",
-      "event": "detached"
+      "case": "attach",
+      "action": "attach-silently",
+      "event": "switched"
     }
   },
   {
-    "id": "hub-writeback-step1",
+    "id": "ext-clone-join",
+    "peer": "extension",
+    "role": "clone",
+    "kind": "text",
+    "disk": "B",
+    "doc": "T",
+    "attached": "none",
+    "expected": {
+      "case": "join",
+      "action": "join-with-notice",
+      "event": "switched"
+    }
+  },
+  {
+    "id": "hub-writeback-create",
     "peer": "hub",
+    "role": "owner",
     "policy": "WriteBack",
     "kind": "text",
     "disk": "S",
-    "blob": "B",
     "attached": "none",
     "expected": {
-      "step": "1",
+      "case": "create",
       "action": "create-from-disk",
       "event": "flipped"
     }
   },
   {
-    "id": "hub-writeback-step3",
+    "id": "hub-writeback-attach",
     "peer": "hub",
+    "role": "owner",
     "policy": "WriteBack",
     "kind": "text",
     "disk": "T",
     "doc": "T",
-    "blob": "B",
     "attached": "none",
     "expected": {
-      "step": "3",
+      "case": "attach",
       "action": "attach-silently",
       "event": "flipped"
     }
   },
   {
-    "id": "hub-writeback-step4-joins",
+    "id": "hub-writeback-join",
     "peer": "hub",
+    "role": "owner",
     "policy": "WriteBack",
     "kind": "text",
     "disk": "B",
     "doc": "T",
-    "blob": "B",
     "attached": "none",
     "expected": {
-      "step": "4",
+      "case": "join",
       "action": "join-and-warn",
       "event": "joined"
     }
   },
   {
-    "id": "hub-writeback-step5-seeds",
+    "id": "hub-readonly-attach",
     "peer": "hub",
-    "policy": "WriteBack",
-    "kind": "text",
-    "disk": "S",
-    "doc": "T",
-    "blob": "B",
-    "attached": "none",
-    "expected": {
-      "step": "5",
-      "action": "create-from-disk-unregistered",
-      "event": "seeded"
-    }
-  },
-  {
-    "id": "hub-readonly-equal-attaches",
-    "peer": "hub",
+    "role": "owner",
     "policy": "ReadOnly",
     "kind": "text",
     "disk": "T",
     "doc": "T",
-    "blob": "B",
     "attached": "none",
     "expected": {
-      "step": "3",
+      "case": "attach",
       "action": "attach-silently",
       "event": "flipped"
     }
   },
   {
-    "id": "hub-readonly-differs-creates",
+    "id": "hub-readonly-differs-create-unregistered",
     "peer": "hub",
+    "role": "owner",
     "policy": "ReadOnly",
     "kind": "text",
     "disk": "B",
     "doc": "T",
-    "blob": "B",
     "attached": "none",
     "expected": {
-      "step": "4",
-      "action": "create-from-disk",
-      "event": "seeded"
-    },
-    "note": "the hub must not write its disk, so it never joins a doc that differs"
+      "case": "create",
+      "action": "create-from-disk-unregistered"
+    }
   },
   {
-    "id": "ext-readonly-attach-only-when-equal",
+    "id": "ext-readonly-attach",
     "peer": "extension",
+    "role": "owner",
     "policy": "ReadOnly",
     "kind": "text",
     "disk": "T",
     "doc": "T",
-    "blob": "B",
     "attached": "none",
     "expected": {
-      "step": "3",
+      "case": "attach",
       "action": "attach-silently",
       "event": "switched"
     }
   },
   {
-    "id": "ext-readonly-differs-seeds",
+    "id": "ext-readonly-differs-create-unregistered",
     "peer": "extension",
+    "role": "owner",
     "policy": "ReadOnly",
     "kind": "text",
     "disk": "B",
     "doc": "T",
-    "blob": "B",
     "attached": "none",
     "expected": {
-      "step": "4",
-      "action": "create-from-disk",
-      "event": "seeded"
+      "case": "create",
+      "action": "create-from-disk-unregistered"
     }
   },
   {
-    "id": "ext-canonical-unavailable",
+    "id": "ext-owner-canonical-unavailable",
     "peer": "extension",
+    "role": "owner",
     "kind": "text",
     "disk": "S",
-    "blob": "B",
     "attached": "none",
+    "canonicalUnavailable": true,
     "expected": {
-      "step": "1",
+      "case": "create",
       "action": "wait-5s-then-create",
       "event": "switched"
-    },
-    "canonicalUnavailable": true
+    }
   },
   {
-    "id": "ext-fork-doc-live-under-other-path",
+    "id": "ext-owner-fork-then-attach",
     "peer": "extension",
+    "role": "owner",
     "kind": "text",
     "disk": "T",
     "doc": "T",
-    "blob": "B",
     "attached": "none",
+    "liveUnderOtherPath": true,
+    "forkSyncs": true,
     "expected": {
-      "step": "3",
+      "case": "attach",
       "action": "fork-then-attach",
       "event": "switched"
-    },
-    "liveUnderOtherPath": true,
-    "forkSyncs": true
+    }
   },
   {
-    "id": "ext-fork-no-history-fallback",
+    "id": "ext-owner-fork-no-history-fallback",
     "peer": "extension",
+    "role": "owner",
     "kind": "text",
     "disk": "T",
     "doc": "T",
-    "blob": "B",
     "attached": "none",
+    "liveUnderOtherPath": true,
+    "forkSyncs": false,
     "expected": {
-      "step": "3",
+      "case": "attach",
       "action": "create-from-content-no-history",
       "event": "switched"
-    },
-    "liveUnderOtherPath": true,
-    "forkSyncs": false
+    }
   },
   {
-    "id": "ext-case-insensitive-collision",
+    "id": "ext-owner-case-collision",
     "peer": "extension",
+    "role": "owner",
     "kind": "text",
     "disk": "S",
-    "blob": "B",
     "attached": "none",
+    "caseCollision": true,
     "expected": {
-      "step": "1",
+      "case": "create",
       "action": "ordinary-sync"
-    },
-    "caseCollision": true
-  },
-  {
-    "id": "ext-doc-retired-by-another-peer",
-    "peer": "extension",
-    "kind": "text",
-    "disk": "S",
-    "doc": "T",
-    "blob": "B",
-    "attached": "other",
-    "expected": {
-      "step": "2a",
-      "action": "stay-live"
-    },
-    "retiredByOther": true
-  },
-  {
-    "id": "hub-colocated-jj-seeds",
-    "peer": "hub",
-    "policy": "WriteBack",
-    "kind": "text",
-    "disk": "S",
-    "doc": "T",
-    "blob": "B",
-    "attached": "none",
-    "expected": {
-      "step": "5",
-      "action": "create-from-disk-unregistered",
-      "event": "seeded"
-    },
-    "jj": true
-  },
-  {
-    "id": "hub-colocated-jj-seeds-even-when-clean",
-    "peer": "hub",
-    "policy": "WriteBack",
-    "kind": "text",
-    "disk": "T",
-    "doc": "T",
-    "blob": "B",
-    "attached": "none",
-    "expected": {
-      "step": "5",
-      "action": "create-from-disk-unregistered",
-      "event": "seeded"
-    },
-    "jj": true
-  },
-  {
-    "id": "ext-colocated-jj-detaches",
-    "peer": "extension",
-    "kind": "text",
-    "disk": "S",
-    "doc": "T",
-    "blob": "B",
-    "attached": "none",
-    "expected": {
-      "step": "5",
-      "action": "detach-and-ask",
-      "event": "detached"
-    },
-    "jj": true
+    }
   }
 ]
