@@ -55,7 +55,8 @@ export interface TickResult {
   nextTickMs: number;
 }
 
-const sigOf = (c: CheapState) => (c.reflog ? `${c.reflog.size}:${c.reflog.mtimeMs}` : 'none');
+const statSig = (s: { size: number; mtimeMs: number } | null) => (s ? `${s.size}:${s.mtimeMs}` : 'none');
+const sigOf = (c: CheapState) => `${statSig(c.reflog)}|${statSig(c.index)}`;
 
 export function createController(probe: ControllerProbe, options: ControllerOptions, clock: Clock) {
   const idleTickMs = options.idleTickMs ?? 5000;
@@ -66,7 +67,7 @@ export function createController(probe: ControllerProbe, options: ControllerOpti
   let lastHead: string | null = null;
   let seenHead: string | null = null;
   let lastMark: ReflogMark | null = null;
-  let seenSig = 'none';
+  let seenSig = 'none|none';
   let pending = false;
   let pendingSince = 0;
   let quietSince = 0;
@@ -149,6 +150,12 @@ export function createController(probe: ControllerProbe, options: ControllerOpti
       if (off || unborn) return state([]);
       const { blocking } = observe();
       return state(blocking);
+    },
+
+    /** Closes the gate as if a change had been seen: a decision follows after the quiet window. */
+    requestDecision(): void {
+      enterPending();
+      quietSince = clock.now();
     },
 
     /** A file system event. The peer's own writes are ignored; any other event restarts the quiet window. */

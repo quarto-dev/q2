@@ -10,11 +10,13 @@ export interface MarkerState {
   mtimeMs: number;
 }
 
-/** What `cheapState()` reads with no subprocess: marker stats and the reflog file's size and mtime. */
+/** What `cheapState()` reads with no subprocess: marker stats, the reflog file's size and mtime, and the index file's size and mtime. */
 export interface CheapState {
   markers: MarkerState[];
   /** null when there is no reflog (no `logs/HEAD`, e.g. `core.logAllRefUpdates=false`, or colocated jj only). Not an error. */
   reflog: { size: number; mtimeMs: number } | null;
+  /** The size and mtime of the git index file (`rev-parse --git-path index`); null when it does not exist. */
+  index: { size: number; mtimeMs: number } | null;
 }
 
 /**
@@ -66,6 +68,8 @@ export interface GitProbe {
   catBlobs(ids: string[]): Promise<Map<string, Uint8Array>>;
   /** Reflog entries after the mark; null when there is no reflog. */
   reflogSince(mark: ReflogMark | null): Promise<ReflogSlice | null>;
+  /** The subset of `paths` marked skip-worktree (sparse checkout), one `git ls-files -v -z -- <paths>` call per chunk. */
+  skipWorktree(paths: string[]): Promise<Set<string>>;
   /** Synchronous, no subprocess. */
   cheapState(): CheapState;
 }

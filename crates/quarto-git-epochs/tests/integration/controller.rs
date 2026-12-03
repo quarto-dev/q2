@@ -17,6 +17,7 @@ struct Inner {
     head: Result<Option<String>, ProbeError>,
     markers: Vec<MarkerState>,
     reflog: Option<ReflogStat>,
+    index: Option<ReflogStat>,
     subjects: Vec<String>,
     head_calls: u32,
     tracked: Vec<TrackedFile>,
@@ -34,6 +35,7 @@ impl FakeProbe {
                 size: 100,
                 mtime_ms: 1,
             }),
+            index: None,
             subjects: vec![],
             head_calls: 0,
             tracked: vec![],
@@ -58,6 +60,9 @@ impl FakeProbe {
         });
         i.subjects.push(subject.to_string());
     }
+    fn set_index(&self, size: u64, mtime_ms: u64) {
+        self.0.borrow_mut().index = Some(ReflogStat { size, mtime_ms });
+    }
     fn head_calls(&self) -> u32 {
         self.0.borrow().head_calls
     }
@@ -74,6 +79,7 @@ impl ControllerProbe for FakeProbe {
         CheapState {
             markers: i.markers.clone(),
             reflog: i.reflog,
+            index: i.index,
         }
     }
     fn reflog_since(&self, _mark: Option<&ReflogMark>) -> Result<Option<ReflogSlice>, ProbeError> {
@@ -442,4 +448,42 @@ fn refuses_an_unborn_repository_and_recovers_without_a_decision() {
     let g = c.check(T0);
     assert_eq!(g.mode, GateMode::Open);
     assert!(!g.pending);
+}
+
+#[test]
+fn a_changed_index_stat_closes_the_gate_and_a_decision_follows_the_quiet_window() {
+    let mut r = Rig::new();
+    assert_eq!(r.check(), open());
+    r.probe.set_index(10, 5);
+    let g = r.check();
+    assert_eq!(g.mode, GateMode::Closed);
+    assert!(g.pending);
+    assert!(g.markers.is_empty());
+    r.advance(10_000);
+    let t = r.tick();
+    assert!(
+        t.actions
+            .iter()
+            .any(|a| matches!(a, quarto_git_epochs::controller::Action::Decision(_))),
+        "no decision after the quiet window"
+    );
+    assert_eq!(r.check(), open());
+}
+
+#[test]
+fn request_decision_closes_the_gate_and_yields_a_decision_after_the_quiet_window() {
+    let mut r = Rig::new();
+    assert_eq!(r.check(), open());
+    r.c.request_decision(r.now);
+    let g = r.check();
+    assert_eq!(g.mode, GateMode::Closed);
+    assert!(g.pending);
+    r.advance(10_000);
+    let t = r.tick();
+    assert!(
+        t.actions
+            .iter()
+            .any(|a| matches!(a, quarto_git_epochs::controller::Action::Decision(_)))
+    );
+    assert_eq!(r.check(), open());
 }

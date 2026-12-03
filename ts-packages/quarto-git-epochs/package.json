@@ -16,6 +16,11 @@
       "source": "./src/index.ts",
       "import": "./dist/index.js"
     },
+    "./baseline": {
+      "types": "./src/baseline.ts",
+      "source": "./src/baseline.ts",
+      "import": "./dist/baseline.js"
+    },
     "./probe": {
       "types": "./src/probe.ts",
       "source": "./src/probe.ts",

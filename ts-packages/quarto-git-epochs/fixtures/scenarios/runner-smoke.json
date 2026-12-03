@@ -1,0 +1,104 @@
+{
+  "id": "runner-smoke",
+  "title": "The runner smoke test: a document edit and a disk edit both settle",
+  "peers": [
+    "hub",
+    "clone"
+  ],
+  "steps": [
+    {
+      "git": [
+        "init",
+        "-b",
+        "main"
+      ]
+    },
+    {
+      "git": [
+        "config",
+        "user.email",
+        "t@example.com"
+      ]
+    },
+    {
+      "git": [
+        "config",
+        "user.name",
+        "T"
+      ]
+    },
+    {
+      "git": [
+        "config",
+        "core.autocrlf",
+        "false"
+      ]
+    },
+    {
+      "git": [
+        "config",
+        "commit.gpgsign",
+        "false"
+      ]
+    },
+    {
+      "write": {
+        "path": "a.qmd",
+        "content": "one\n"
+      }
+    },
+    {
+      "git": [
+        "add",
+        "a.qmd"
+      ]
+    },
+    {
+      "git": [
+        "commit",
+        "-m",
+        "base"
+      ]
+    },
+    {
+      "docEdit": {
+        "path": "a.qmd",
+        "content": "one\ntwo\n"
+      }
+    },
+    {
+      "sync": true,
+      "expect": {
+        "doc": {
+          "a.qmd": "one\ntwo\n"
+        },
+        "disk": {
+          "a.qmd": "one\ntwo\n"
+        }
+      }
+    },
+    {
+      "write": {
+        "path": "a.qmd",
+        "content": "one\ntwo\nthree\n"
+      }
+    },
+    {
+      "fsEvent": {
+        "path": "a.qmd",
+        "when": "now"
+      }
+    },
+    {
+      "sync": true,
+      "expect": {
+        "doc": {
+          "a.qmd": "one\ntwo\nthree\n"
+        },
+        "disk": {
+          "a.qmd": "one\ntwo\nthree\n"
+        }
+      }
+    }
+  ]
+}

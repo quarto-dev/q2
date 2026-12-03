@@ -261,13 +261,14 @@ export class FakeGitProbe {
   head: string | null = 'h1';
   markers: { name: string; kind: 'lock' | 'state'; mtimeMs: number }[] = [];
   reflog: { size: number; mtimeMs: number } | null = { size: 100, mtimeMs: 1 };
+  index: { size: number; mtimeMs: number } | null = { size: 500, mtimeMs: 1 };
   subjects: string[] = [];
   constructor(private readonly clock: { now(): number }) {}
   async headSha(): Promise<string | null> {
     return this.head;
   }
   cheapState() {
-    return { markers: [...this.markers], reflog: this.reflog };
+    return { markers: [...this.markers], reflog: this.reflog, index: this.index };
   }
   async reflogSince() {
     if (!this.reflog) return null;
@@ -283,5 +284,6 @@ export class FakeGitProbe {
     this.head = head;
     this.subjects.push(subject);
     this.reflog = { size: (this.reflog?.size ?? 0) + 80, mtimeMs: (this.reflog?.mtimeMs ?? 0) + 1 };
+    this.index = { size: (this.index?.size ?? 0) + 20, mtimeMs: (this.index?.mtimeMs ?? 0) + 1 };
   }
 }

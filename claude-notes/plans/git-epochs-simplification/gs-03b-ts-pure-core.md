@@ -2,7 +2,7 @@
 title: 'GS-3b: TypeScript pure core: decide, arrivalCase, startupInputs and the record type, the registry functions, and the replay'
 date: 2026-12-01
 description: 'Adds the per-file decision, the arrival case, the startup inputs over a version 2 record, the attach-aware registry functions (a relabel that returns the registered generation, repair by attach blob, re-evaluation), and a reflog-only replay peer to the TypeScript package beside the old classifier, tested against the GS-1 fixtures, so the two implementations agree.'
-status: todo
+status: done
 depends-on: [gs-3a]
 lane: A
 epic: ../2026-11-30-git-epochs-simplification.md
@@ -32,22 +32,22 @@ because the extension calls them.
 
 ## Tests first
 
-- [ ] Tests that read `decide.json`, `arrival-cases.json`, `startup-decide.json`, `plain-commits.json`, and
+- [x] Tests that read `decide.json`, `arrival-cases.json`, `startup-decide.json`, `plain-commits.json`, and
   `registry-attach.json` (the `baseline.json` and `baseline-key.json` rows are GS-3a's), one vitest file per module
   (`decide.test.ts`, `arrival-case.test.ts`, `startup-inputs.test.ts`, `registry-attach.test.ts`). They fail because
   the functions do not exist.
-- [ ] `startup-inputs.test.ts` also covers `isValidEntry` (a detached entry with `doc: null` is valid; an `attached` or
+- [x] `startup-inputs.test.ts` also covers `isValidEntry` (a detached entry with `doc: null` is valid; an `attached` or
   `removed` entry with a null or missing `doc` is not) and the two `doc: null` rows that GS-1 adds to
   `startup-decide.json`.
-- [ ] The replay (below), in a new `src/replay.test.ts` with its own `runReplay`, which fails because `runReplay` does
+- [x] The replay (below), in a new `src/replay.test.ts` with its own `runReplay`, which fails because `runReplay` does
   not exist. It does not edit `scenarios.test.ts` or its `runScenario`.
-- [ ] `decide.test.ts` includes the `stayDetached` rows that GS-1 adds to `decide.json` (a detached file with an unchanged
+- [x] `decide.test.ts` includes the `stayDetached` rows that GS-1 adds to `decide.json` (a detached file with an unchanged
   blob is not a candidate; a detached file whose blob changed is decided like a file with no usable baseline; a clean
   detached file at a second decision stays quiet, so no row 2 repeats).
 
 ## Checklist
 
-- [ ] `src/decide.ts` (new), the contract's row order, and the actions and events of GS-1's per-row table, including `arriveIfCanonicalElsewhere` for
+- [x] `src/decide.ts` (new), the contract's row order, and the actions and events of GS-1's per-row table, including `arriveIfCanonicalElsewhere` for
   row 4 (true exactly when `diskEqBlob` is true) and the `stayDetached` input (decision BN):
 
   ```ts
@@ -79,12 +79,12 @@ because the extension calls them.
   detached attachment is GS-13a's `enact`, which has the attachment (a detached attachment has `gen` null and nothing to
   relabel). Every other row is unchanged. The first matching row wins (the contract's order). `plainCommits` reads `plain-commits.json` (a `commit (merge)`,
   `commit (cherry-pick)`, or `commit (revert)` subject is not plain; a `null` or empty span is false).
-- [ ] `src/arrival.ts`: `arrivalCase(input: ArrivalCaseInput): { case: 'create' | 'attach' | 'join'; action: string; event?: EventKind }`,
+- [x] `src/arrival.ts`: `arrivalCase(input: ArrivalCaseInput): { case: 'create' | 'attach' | 'join'; action: string; event?: EventKind }`,
   reading `arrival-cases.json` (decision X): `ArrivalCaseInput` is `{ peer, role, policy?, kind: 'text' | 'binary',
   disk, doc?, attached: 'none' | 'canonical' | 'other', canonicalUnavailable?, liveUnderOtherPath?, caseCollision? }`.
   The old `arrive` and its steps stay. `arrivalCase` has one consumer: GS-13a's `enact` calls it, so
   the function is not dead code between this plan and GS-13a.
-- [ ] `src/startup.ts`: the **version 2 record type** and the pure per-file inputs. The old `StartupRecord` (near
+- [x] `src/startup.ts`: the **version 2 record type** and the pure per-file inputs. The old `StartupRecord` (near
   lines 4 to 8) and `startupDecision` stay for the extension until GS-23b, so the new type has a new name:
 
   ```ts
@@ -125,7 +125,7 @@ because the extension calls them.
   is decided as new). `isValidEntry` is pure and lives here so the rule has one home and a test beside the other pure
   functions. `startupInputs` reads a detached entry with `doc: null` like any detached entry: `stayDetached` is true
   while its blob is unchanged, and `baseline` is `'none'` (it has no baseline).
-- [ ] `src/registry.ts`: the attach-aware functions.
+- [x] `src/registry.ts`: the attach-aware functions.
 
   ```ts
   /** A key's registration plan: nothing unless the key is gone, not retired, and `attachBlob` equals `currentBlob` (decision P). */
@@ -155,12 +155,12 @@ because the extension calls them.
   `max + 1` (the document is then registered where it is attached, as repair would register it). Both are read by the `op: "relabel"`,
   `"repair"`, and `"needsReevaluation"` rows of `registry-attach.json`, which also pin that the attach entry's
   generation equals `registeredGen`. The old `repair` (near line 118) stays until GS-23b. The contract's module map names `repairAttached` (Rust `plan_repair_attached`) as the repair, and notes that `relabel` returns `{ doc, registeredGen }`.
-- [ ] `src/vocabulary.ts`: `discarded` was added to the event list in GS-1; confirm it is there (the change-message
+- [x] `src/vocabulary.ts`: `discarded` was added to the event list in GS-1; confirm it is there (the change-message
   constant `DISCARD_CHANGE_MESSAGE` is GS-9's, and nothing in this plan reads it). Export from `src/index.ts` (the browser-safe root): `decide`,
   `plainCommits`, `arrivalCase`, `startupInputs` and the record types, and the registry functions (the `export *` lines
   for `arrival`, `registry`, and `startup` already cover the last three; add `export * from './decide.js'`). `baselineKey` and
   `diskEqSynced` stay in `./baseline` (GS-3a).
-- [ ] **The replay** (`src/replay.test.ts`, with `runReplay(s)`; a separate function, not an edit of `runScenario`,
+- [x] **The replay** (`src/replay.test.ts`, with `runReplay(s)`; a separate function, not an edit of `runScenario`,
   because the old runner skips a step whose HEAD and reflog are unchanged, fills its `synced` map with every tracked
   path's disk after each decision, and compares a verdict, which are different meanings from the ones below): runs every
   scenario that declares **no** `peers` field through `decide` and checks each step's `expect.rows`; it skips every
@@ -184,7 +184,7 @@ because the extension calls them.
   replay decides after every git step on purpose; the replay checks the table, not the gate (the index trigger is
   GS-19b's). The `stash-and-pop.json` scenario therefore gives row 2 at the `stash` and row 1 at the `pop`. A `write`
   step sets `synced` (the peer saw its own write, as the runner does today).
-- [ ] Gate: `npx vitest run` and `npm run typecheck` in `ts-packages/quarto-git-epochs`.
+- [x] Gate: `npx vitest run` and `npm run typecheck` in `ts-packages/quarto-git-epochs`.
 
 ## Out of scope
 
@@ -194,7 +194,20 @@ Calling any of it from the extension (GS-13a and later; `enact` calls `arrivalCa
 
 ## Notes from the run
 
-(Filled in when the plan runs.)
+Both parts ran in one session; gate: `npx vitest run` (19 files, 422 passed, 4 skipped) and `npm run typecheck` in
+`ts-packages/quarto-git-epochs`. The tests were written first and failed because the functions did not exist.
+
+- **Fixture fix (GS-1's file).** `registry-attach.json` rows `reevaluate-lost-tie` and `reevaluate-won-tie` had their
+  generations swapped: the contract makes the lowest generation canonical, so the document at gen 0 wins. The ids and
+  `expected` values stay; the `entries` generations were swapped. GS-2 (Rust) reads the same rows and needs no change.
+- **`ArrivalCaseInput`** also carries `forkSyncs?` (the fixture's `fork-no-history-fallback` row needs it).
+- **ReadOnly differing disk** gives `create` / `create-from-disk-unregistered` with no event, per `arrival-cases.json`
+  (the old `arrive` says `create-from-disk` / `seeded`; it stays for the extension until GS-23b).
+- **`needsReevaluation`** is false for a retired document, since a retired entry is never canonical.
+- **`moveForward`** stays as `relabel(d, a).doc`; `registryClient.moveForward` returning the generation is GS-13a's.
+- **Replay:** `replay.test.ts` simulates an extension owner; rows 3 to 6 set `appliedBlob`, every candidate row sets
+  `synced`. All 9 scenarios without `peers` assert their `expect.rows`; scenarios with `peers` are skipped.
+- **End to end:** no user-visible surface; nothing calls these functions yet (GS-13a does).
 
 ## Clears
 

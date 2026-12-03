@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createController, type Clock } from './controller.js';
+import { NUMBERS } from './vocabulary.js';
 import {
   type CheapState,
   type ControllerProbe,
@@ -22,6 +23,7 @@ class FakeProbe implements ControllerProbe {
   head: string | null | Error = 'h1';
   markers: MarkerState[] = [];
   reflog: { size: number; mtimeMs: number } | null = { size: 100, mtimeMs: 1 };
+  index: { size: number; mtimeMs: number } | null = { size: 500, mtimeMs: 1 };
   subjects: string[] = [];
   headCalls = 0;
   async headSha() {
@@ -30,7 +32,7 @@ class FakeProbe implements ControllerProbe {
     return this.head;
   }
   cheapState(): CheapState {
-    return { markers: [...this.markers], reflog: this.reflog };
+    return { markers: [...this.markers], reflog: this.reflog, index: this.index };
   }
   async reflogSince(): Promise<ReflogSlice | null> {
     if (!this.reflog) return null;
@@ -78,6 +80,40 @@ describe('controller gate', () => {
     expect(probe.headCalls).toBe(1); // only init
     expect(c.check().mode).toBe('closed');
     expect(probe.headCalls).toBe(1); // check() ran no subprocess
+  });
+
+  it('a changed index stat closes the gate with no reflog change and no marker; the decision follows the quiet window', async () => {
+    const { c, probe, clock } = await setup();
+    probe.index = { size: 520, mtimeMs: 2 }; // git restore rewrote the index
+    expect(c.check().mode).toBe('closed');
+    clock.advance(NUMBERS.quietWindowMs - 1);
+    expect((await c.tick()).actions).toHaveLength(0);
+    clock.advance(1);
+    const r = await c.tick();
+    expect(r.actions).toHaveLength(1);
+    expect(r.actions[0]!.reflog).toEqual([]);
+    expect(c.check().mode).toBe('open');
+  });
+
+  it('requestDecision() closes the gate and yields a decision after the quiet window, with no reflog change', async () => {
+    const { c, clock } = await setup();
+    expect(c.check().mode).toBe('open');
+    c.requestDecision();
+    expect(c.check().mode).toBe('closed');
+    clock.advance(NUMBERS.quietWindowMs - 1);
+    expect((await c.tick()).actions).toHaveLength(0);
+    clock.advance(1);
+    expect((await c.tick()).actions).toHaveLength(1);
+    expect(c.check().mode).toBe('open');
+  });
+
+  it('requestDecision() restarts the quiet window of an already pending gate', async () => {
+    const { c, clock } = await setup();
+    c.requestDecision();
+    clock.advance(NUMBERS.quietWindowMs - 1);
+    c.requestDecision();
+    clock.advance(NUMBERS.quietWindowMs - 1);
+    expect((await c.tick()).actions).toHaveLength(0);
   });
 
   it('a missing reflog is "no reflog", not an error', async () => {

@@ -2,7 +2,7 @@
 title: 'GS-19b: Gate triggers in the Rust probe and controller (decision S)'
 date: 2026-12-01
 description: 'Adds the second spike''s gate changes to the Rust probe and controller: the git index stat as a trigger, SQUASH_MSG as a marker, a skip-worktree query, and Controller::request_decision, gated by the hub and preview suites whose timing the triggers change.'
-status: todo
+status: done
 depends-on: []
 lane: C
 epic: ../2026-11-30-git-epochs-simplification.md
@@ -57,18 +57,18 @@ All in `crates/quarto-git-epochs/tests/integration/` (extend `probe_real_repo.rs
 
 ## Checklist
 
-- [ ] Tests first, as above; see them fail.
-- [ ] `crates/quarto-git-epochs/src/probe.rs`: `CheapState` (near line 49) gains `pub index: Option<ReflogStat>` (the
+- [x] Tests first, as above; see them fail.
+- [x] `crates/quarto-git-epochs/src/probe.rs`: `CheapState` (near line 49) gains `pub index: Option<ReflogStat>` (the
   same size and mtime pair; the type's name is historical, and a doc comment says so). Resolve the index path in
   `resolved()` (near line 273) with the markers: add `index` **before** `logs/HEAD` in the `names` list, because
   `reflog_path: paths[names.len() - 1]` reads the last entry, and fix that index arithmetic. `cheap_state` (near line
   438) stats it with the same helper as the reflog. `STATE_MARKERS` (`[&str; 7]`, near line 129) becomes
   `[&str; 8]` with `SQUASH_MSG` added.
-- [ ] `probe.rs`: `pub fn skip_worktree(&self, paths: &[String]) -> Result<BTreeSet<String>, ProbeError>`, an
+- [x] `probe.rs`: `pub fn skip_worktree(&self, paths: &[String]) -> Result<BTreeSet<String>, ProbeError>`, an
   inherent method of `SubprocessProbe` (not on `ControllerProbe`: the hub never calls it, see GS-6b-2). One
   `git ls-files -v -- <paths>` call (plumbing, `GIT_OPTIONAL_LOCKS=0` like every probe call), returning the paths whose
   status letter is `S`.
-- [ ] `controller.rs`: the controller compares the index stat as it compares the reflog signature. `seen_sig:
+- [x] `controller.rs`: the controller compares the index stat as it compares the reflog signature. `seen_sig:
   Option<ReflogStat>` (near line 91) becomes a private `Sig { reflog: Option<ReflogStat>, index:
   Option<ReflogStat> }` that derives `PartialEq`, and `observe` (near line 157) returns it. Every site that assigns
   `seen_sig` changes: `observe` near line 190, `baseline` near line 236, and `tick` near line 350. The `CheapState`
@@ -76,12 +76,12 @@ All in `crates/quarto-git-epochs/tests/integration/` (extend `probe_real_repo.rs
   `..Default::default()` for the new field (`CheapState` derives `Default`) beside `markers` and `reflog`; to drive the
   index test, `Inner` (near line 20) gains `index: Option<ReflogStat>`, `None` in `FakeProbe::new`, which `cheap_state`
   returns. `probe.rs` near line 466 builds the real one.
-- [ ] `controller.rs`: `pub fn request_decision(&mut self, now_ms: u64)`. The controller enters the pending state today
+- [x] `controller.rs`: `pub fn request_decision(&mut self, now_ms: u64)`. The controller enters the pending state today
   only from markers, the reflog signature, or a HEAD change (near lines 166 to 187 and 289 to 300). The new method
   does nothing when the controller is off or not initialized, and otherwise calls `self.enter_pending(now_ms)`
   (near line 142), which sets `pending`, `pending_since`, and `quiet_since`. It takes `now_ms` because every
   controller entry point takes the explicit clock. GS-6a-2's backstop calls it through a hub wrapper.
-- [ ] Gate: `cargo clippy -p quarto-git-epochs -p quarto-hub -p quarto-preview --all-targets -- -D warnings` and
+- [x] Gate: `cargo clippy -p quarto-git-epochs -p quarto-hub -p quarto-preview --all-targets -- -D warnings` and
   `cargo nextest run -p quarto-git-epochs -p quarto-hub -p quarto-preview`, plus the Windows cross-check. The hub
   and preview suites are in the gate because the index trigger and the `SQUASH_MSG` marker change gate timing for
   them (for example `crates/quarto-preview/tests/integration/git_status.rs`, near lines 150 to 215, polls for
@@ -95,7 +95,19 @@ GS-6b-2).
 
 ## Notes from the run
 
-(Filled in when the plan runs.)
+- The `todo!()` stubs the plan mentions did not exist in the tree; the tests were written against temporary stubs and
+  failed for the expected reasons (8 failures), then the implementation made all pass.
+- `Sig` is built by `Sig::of(&CheapState)` and wrapped in `Option` so `seen_sig` keeps its initial `None`.
+- `skip_worktree` uses `ls-files -v -z` and reads records whose status letter is `S`.
+- Hub and preview tests added: `an_index_rewrite_that_changes_no_file_decides_quietly` and
+  `an_index_rewrite_goes_pending_then_decides_without_a_decision_entry`.
+- **Timing change in an existing hub test:** `reset_hard_retires_the_edited_doc_and_flips_to_a_fresh_one` runs
+  `git stash pop`, which now rewrites the index and holds sync until the gate decides. The test now calls
+  `rig.settle()` before its post-pop `sync_all`. This is the expected effect of the index trigger.
+- Gate: clippy for `quarto-git-epochs`, `quarto-hub`, `quarto-preview` (host) and `quarto-git-epochs` (Windows target)
+  clean; `cargo nextest run` on the three crates: 1050 passed, 1 skipped. No snapshots.
+- End to end: no user-visible CLI surface; the real-repo probe tests and the hub and preview integration suites drive
+  real git. Output inspected via the test results.
 
 ## Clears
 

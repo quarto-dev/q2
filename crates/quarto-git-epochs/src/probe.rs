@@ -7,7 +7,7 @@
 //! `-c core.fsmonitor=false`.
 
 use quarto_util::to_forward_slashes;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -50,6 +50,9 @@ pub struct CheapState {
     pub markers: Vec<MarkerState>,
     /// `None` when there is no reflog (no `logs/HEAD`, e.g. `core.logAllRefUpdates=false`). Not an error.
     pub reflog: Option<ReflogStat>,
+    /// Size and mtime of the worktree's own index file (`rev-parse --git-path index`). The type's name is
+    /// historical: it is the same size and mtime pair as the reflog's. `None` when there is no index.
+    pub index: Option<ReflogStat>,
 }
 
 /// A place in the HEAD reflog. `sha` is the new-sha of the entry; `lines` the entry count at that point. With
@@ -80,6 +83,15 @@ pub struct TrackedFile {
     pub mode: String,
 }
 
+/// The tracked tree at HEAD, split by participation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TreeListing {
+    /// Regular files that participate (no `filter`, `ident`, or `working-tree-encoding` attribute).
+    pub participating: Vec<TrackedFile>,
+    /// Every regular-file path in the tree, participating or not.
+    pub all_paths: Vec<String>,
+}
+
 /// The part of the probe the controller uses.
 pub trait ControllerProbe {
     /// HEAD's commit id; `None` for an unborn repository. `Unavailable` when git cannot be used here; any other
@@ -91,6 +103,15 @@ pub trait ControllerProbe {
     fn cheap_state(&self) -> CheapState;
     /// Tracked regular files under the project prefix, at HEAD.
     fn ls_tree(&self) -> Result<Vec<TrackedFile>, ProbeError>;
+    /// The tree at HEAD with the participation filter applied once. The default treats every file as
+    /// participating.
+    fn ls_tree_listing(&self) -> Result<TreeListing, ProbeError> {
+        let t = self.ls_tree()?;
+        Ok(TreeListing {
+            all_paths: t.iter().map(|f| f.path.clone()).collect(),
+            participating: t,
+        })
+    }
     /// Colocated jj: every changed file takes the step 5 fallback.
     fn is_colocated_jj(&self) -> bool {
         false
@@ -126,7 +147,7 @@ impl ProbeOptions {
     }
 }
 
-const STATE_MARKERS: [&str; 7] = [
+const STATE_MARKERS: [&str; 8] = [
     "MERGE_HEAD",
     "CHERRY_PICK_HEAD",
     "REVERT_HEAD",
@@ -134,6 +155,7 @@ const STATE_MARKERS: [&str; 7] = [
     "rebase-apply",
     "sequencer",
     "BISECT_LOG",
+    "SQUASH_MSG",
 ];
 const LOCK_MARKERS: [&str; 1] = ["index.lock"];
 const JJ_LOCK: &str = ".jj/working_copy/working_copy.lock";
@@ -142,6 +164,7 @@ struct Resolved {
     toplevel: PathBuf,
     prefix: String,
     markers: Vec<(String, MarkerKind, PathBuf)>,
+    index_path: PathBuf,
     reflog_path: PathBuf,
     jj: bool,
 }
@@ -277,7 +300,7 @@ impl SubprocessProbe {
                     .iter()
                     .chain(STATE_MARKERS.iter())
                     .copied()
-                    .chain(["logs/HEAD"])
+                    .chain(["index", "logs/HEAD"])
                     .collect();
                 let mut args = vec![
                     "rev-parse",
@@ -331,6 +354,7 @@ impl SubprocessProbe {
                     toplevel,
                     prefix,
                     markers,
+                    index_path: paths[names.len() - 2].clone(),
                     reflog_path: paths[names.len() - 1].clone(),
                     jj,
                 })
@@ -463,10 +487,94 @@ impl ControllerProbe for SubprocessProbe {
             size: m.len(),
             mtime_ms: mtime_ms(&m),
         });
-        CheapState { markers, reflog }
+        CheapState {
+            markers,
+            reflog,
+            index: stat(&r.index_path).map(|m| ReflogStat {
+                size: m.len(),
+                mtime_ms: mtime_ms(&m),
+            }),
+        }
     }
 
     fn ls_tree(&self) -> Result<Vec<TrackedFile>, ProbeError> {
+        self.ls_tree_listing().map(|l| l.participating)
+    }
+
+    fn ls_tree_listing(&self) -> Result<TreeListing, ProbeError> {
+        let all = self.ls_tree_all()?;
+        let all_paths: Vec<String> = all.iter().map(|f| f.path.clone()).collect();
+        let excluded = self.filter_attributes(&all_paths)?;
+        let participating = all
+            .into_iter()
+            .filter(|f| !excluded.contains(&f.path))
+            .collect();
+        Ok(TreeListing {
+            participating,
+            all_paths,
+        })
+    }
+
+    fn is_colocated_jj(&self) -> bool {
+        self.resolved().is_ok_and(|r| r.jj)
+    }
+}
+
+impl SubprocessProbe {
+    /// One `git check-attr -z --stdin filter ident working-tree-encoding` call (reads .gitattributes, runs no
+    /// filter). Returns the paths for which any of the three attributes is set, meaning check-attr printed any
+    /// value other than `unspecified` or `unset`.
+    /// The paths among `paths` that git marks skip-worktree (set by hand or by a sparse checkout): their
+    /// files are absent from disk by design. One `ls-files -v` call; status letter `S` marks them.
+    pub fn skip_worktree(&self, paths: &[String]) -> Result<BTreeSet<String>, ProbeError> {
+        if paths.is_empty() {
+            return Ok(BTreeSet::new());
+        }
+        let mut args: Vec<&str> = vec!["ls-files", "-v", "-z", "--"];
+        args.extend(paths.iter().map(String::as_str));
+        let out = self.ok(&args, None)?;
+        let mut marked = BTreeSet::new();
+        for rec in out.split(|b| *b == 0) {
+            if rec.len() > 2 && rec[0] == b'S' && rec[1] == b' ' {
+                marked.insert(String::from_utf8_lossy(&rec[2..]).into_owned());
+            }
+        }
+        Ok(marked)
+    }
+
+    pub fn filter_attributes(&self, paths: &[String]) -> Result<BTreeSet<String>, ProbeError> {
+        if paths.is_empty() {
+            return Ok(BTreeSet::new());
+        }
+        let mut input = Vec::new();
+        for p in paths {
+            input.extend_from_slice(p.as_bytes());
+            input.push(0);
+        }
+        let out = self.ok(
+            &[
+                "check-attr",
+                "-z",
+                "--stdin",
+                "filter",
+                "ident",
+                "working-tree-encoding",
+            ],
+            Some(input),
+        )?;
+        let mut marked = BTreeSet::new();
+        let mut fields = out.split(|b| *b == 0);
+        while let (Some(path), Some(_attr), Some(value)) =
+            (fields.next(), fields.next(), fields.next())
+        {
+            if value != b"unspecified" && value != b"unset" {
+                marked.insert(String::from_utf8_lossy(path).into_owned());
+            }
+        }
+        Ok(marked)
+    }
+
+    fn ls_tree_all(&self) -> Result<Vec<TrackedFile>, ProbeError> {
         if self.head_sha()?.is_none() {
             return Ok(vec![]);
         }
@@ -493,10 +601,6 @@ impl ControllerProbe for SubprocessProbe {
             });
         }
         Ok(files)
-    }
-
-    fn is_colocated_jj(&self) -> bool {
-        self.resolved().is_ok_and(|r| r.jj)
     }
 }
 

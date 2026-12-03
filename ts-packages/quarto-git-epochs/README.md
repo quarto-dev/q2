@@ -23,7 +23,8 @@ the contract and to the Rust twin, not to this package.
 | `moved` | `MovedMessage`, `movedNotice` | The moved presence message type and its text (G25) |
 | `vocabulary` | `EVENTS`, `SWAP_EVENTS`, `NUMBERS` | Equal to `fixtures/vocabulary.json` |
 | `probe-types` | `GitProbe`, `GitUnavailableError`, plain data types | Browser-safe; types only |
-| `probe` (node only) | `createGitProbe`, `contentKey` | Import from `@quarto/quarto-git-epochs/probe` |
+| `probe` (node only) | `createGitProbe` | Import from `@quarto/quarto-git-epochs/probe` |
+| `baseline` (node only) | `baselineKey`, `diskEqSynced` | Import from `@quarto/quarto-git-epochs/baseline` |
 
 The package root is browser-safe: no `node:` import, no `vscode` import, no timer outside the injected clock.
 Call `probe.ready()` once before `cheapState()`: it resolves the marker and reflog paths with `--git-path`.

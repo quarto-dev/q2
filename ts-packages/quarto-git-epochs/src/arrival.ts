@@ -99,3 +99,52 @@ function baseStep(i: ArrivalInput, hub: boolean): ArrivalOutput {
     ? { step: '5', action: 'create-from-disk-unregistered', event: 'seeded' }
     : { step: '5', action: 'detach-and-ask', event: 'detached' };
 }
+
+export interface ArrivalCaseInput {
+  peer: 'hub' | 'extension';
+  role: 'owner' | 'clone';
+  policy?: 'ReadOnly' | 'WriteBack';
+  kind: 'text' | 'binary';
+  /** Disk content: CRLF-normalized text, or a byte hash. */
+  disk: string;
+  /** Canonical document content (or its hash); absent when no document is registered. */
+  doc?: string;
+  attached: 'none' | 'canonical' | 'other';
+  canonicalUnavailable?: boolean;
+  liveUnderOtherPath?: boolean;
+  /** Whether a fork can sync history; false falls back to a no-history copy. Default true. */
+  forkSyncs?: boolean;
+  caseCollision?: boolean;
+}
+
+export interface ArrivalCaseOutput {
+  case: 'create' | 'attach' | 'join';
+  action: string;
+  event?: EventKind;
+}
+
+/** What one file does on arrival (decision X): create, attach silently, or join. Pure; `enact` consumes it. */
+export function arrivalCase(i: ArrivalCaseInput): ArrivalCaseOutput {
+  const hub = i.peer === 'hub';
+  const flipped: EventKind = hub ? 'flipped' : 'switched';
+  const noDoc = i.doc === undefined || i.canonicalUnavailable === true;
+  let out: ArrivalCaseOutput;
+  if (noDoc) {
+    out = i.canonicalUnavailable
+      ? { case: 'create', action: 'wait-5s-then-create', event: flipped }
+      : { case: 'create', action: 'create-from-disk', event: flipped };
+  } else if (i.disk === i.doc) {
+    out = { case: 'attach', action: 'attach-silently', event: flipped };
+  } else if (i.policy === 'ReadOnly') {
+    out = { case: 'create', action: 'create-from-disk-unregistered' };
+  } else {
+    out = hub
+      ? { case: 'join', action: 'join-and-warn', event: 'joined' }
+      : { case: 'join', action: 'join-with-notice', event: 'switched' };
+  }
+  if (i.liveUnderOtherPath && (out.action === 'attach-silently' || out.action === 'join-with-notice' || out.action === 'join-and-warn')) {
+    out = { ...out, action: i.forkSyncs === false ? 'create-from-content-no-history' : 'fork-then-attach' };
+  }
+  if (i.caseCollision) return { case: out.case, action: 'ordinary-sync' };
+  return out;
+}

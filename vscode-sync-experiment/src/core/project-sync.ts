@@ -40,12 +40,14 @@ import type { BufferBinding, SyncHost } from './host';
 import { META_DIR, isIgnoredPath } from './ignore';
 import { META_FILE, type ProjectMeta, type ProjectMode } from './meta';
 import type { Identity } from './presence';
-import { asString, movedNotice, normalizeText, type ControllerProbe } from '@quarto/quarto-git-epochs';
+import { asString, movedNotice, readIndexFields, normalizeText, type ControllerProbe } from '@quarto/quarto-git-epochs';
 import { CloneRefusedError, CloneSync, docKey, type CloneEvent, type CloneState, type DiskContent } from './clone/clone-sync';
 import { NOOP_POINTER_WRITER, type PointerWriter } from './clone/pointer-writer';
 import { OwnerPointerWriter } from './origination/owner-writer';
 import { RegistryClient } from './clone/registry-client';
 import type { RegistryView } from '@quarto/quarto-git-epochs';
+import { verifyIdentity } from './clone/attach';
+import { projectRootMatches } from './join';
 import { findDoc, makeRepo, webSocketAdapter } from './repo';
 import { UnsafePathError, safeJoin } from './safe-path';
 import type { TextDoc } from './text-binding';
@@ -67,6 +69,14 @@ export interface SyncOptions {
   flipWaitMs?: number;
   /** Clone mode: the controller's clock and probe (default: real ones) and the owner hook (default: none). */
   clone?: { clock?: GateClock; probe?: ControllerProbe; pointer?: PointerWriter };
+}
+
+/** Editor-only start refused: the folder is not the hub's own checkout (GS-21). The notifier has already shown why. */
+export class EditorOnlyRefusedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'EditorOnlyRefusedError';
+  }
 }
 
 export class ProjectSync {
@@ -116,6 +126,14 @@ export class ProjectSync {
     // doc without the registry's answer anyway (G10).
     this.repo = makeRepo(this.root, this.mode === 'clone' ? this.meta.syncServer : null);
     this.index = await findDoc<IndexDocument>(this.repo, this.meta.indexDocId);
+    if (this.mode === 'editor-only') {
+      const refusal = await this.verifyEditorOnlyFolder();
+      if (refusal) {
+        await this.repo.shutdown().catch(() => {});
+        this.host.notifier.error(refusal);
+        throw new EditorOnlyRefusedError(refusal);
+      }
+    }
     if (this.mode !== 'clone') {
       for (const [rel, docId] of Object.entries(this.index.doc()?.files ?? {})) {
         if ((await this.safePath(rel)) === null) continue;
@@ -551,6 +569,40 @@ export class ProjectSync {
       if (abs !== null) await fs.rmdir(abs).catch(() => {});
     }
     this.knownFolders = folders;
+  }
+
+  /**
+   * Editor-only runs only in the directory the hub serves (GS-21, R3). When the index has a `repo` entry, the folder
+   * must be a git repository with a root commit and path prefix the entry names, and `meta.hubRoot` (the hub's
+   * `project_root`, recorded at Join) must name the folder. A plain project (no `repo` entry) is not checked.
+   * Returns the refusal message, or null. Offline: nothing here needs the network.
+   */
+  private async verifyEditorOnlyFolder(): Promise<string | null> {
+    const repo = readIndexFields(this.index.doc()).repo;
+    if (!repo) return null;
+    const way = 'Use the Join command and pick clone mode (attach a clone of the repository) or a mirror folder.';
+    const { createGitProbe } = await import('@quarto/quarto-git-epochs/probe');
+    const probe = createGitProbe({ cwd: this.root });
+    let prefix: string;
+    try {
+      await probe.ready();
+      prefix = await probe.showPrefix();
+    } catch {
+      return `Editor only needs the hub's own directory, and ${this.root} is not inside a git repository. ${way}`;
+    }
+    const verified = await verifyIdentity(probe, repo);
+    if (!verified.ok) return `${this.root} is not the hub's checkout: ${verified.message} ${way}`;
+    const want = repo.prefix.replace(/^\/+|\/+$/g, '');
+    const have = prefix.replace(/^\/+|\/+$/g, '');
+    if (want !== have) {
+      return `${this.root} is "${have || '(the repository root)'}" of its repository, but the hub serves "${want || '(the repository root)'}", so it is not the hub's checkout. ${way}`;
+    }
+    if (!(await projectRootMatches(this.root, this.meta.hubRoot))) {
+      return this.meta.hubRoot
+        ? `Editor only needs the hub's own directory (${this.meta.hubRoot}), and this folder is ${this.root}. ${way}`
+        : `This folder's binding does not record the hub's directory, so editor only cannot confirm it is the hub's own folder. Rejoin through the Join command (${way.charAt(0).toLowerCase()}${way.slice(1)})`;
+    }
+    return null;
   }
 
   /** Editor-only: the git gate. No gate (always open) when the folder is not inside a git repository. */

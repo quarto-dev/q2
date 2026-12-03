@@ -2,7 +2,7 @@
 title: 'GS-9: Shared package: the discard marker helper, its aggregator, and the new notices'
 date: 2026-12-01
 description: Adds discarded.ts to ts-packages/quarto-git-epochs (discardMarkers over change metadata, the 24 hour fresh test, the aggregator keyed by document and change hash, the discardNotice text chooser) and the new notice constants (NOTICE_OWNER_DISCARDED and its two small forms, NOTICE_STOPPED_SYNCING, NOTICE_REVERT_BUFFER with its exact text), with tests. No ephemeral parser and no CBOR.
-status: todo
+status: done
 depends-on: []
 lane: C
 epic: ../2026-11-30-git-epochs-simplification.md
@@ -55,13 +55,13 @@ In a new `src/discarded.test.ts` and in `src/notice.test.ts`. Each fails today b
 
 ## Checklist
 
-- [ ] The constant. This plan owns the TypeScript constant: add `export const DISCARD_CHANGE_MESSAGE = 'git:discarded';`
+- [x] The constant. This plan owns the TypeScript constant: add `export const DISCARD_CHANGE_MESSAGE = 'git:discarded';`
   to `src/vocabulary.ts` (the file exists today and `index.ts` already re-exports it). Do not read, import, or check
   `fixtures/vocabulary.json`: GS-1 owns that file (its `discardChangeMessage` key) and the Rust constant, and may not
   have landed. The cross-language equality test (JSON, Rust, TypeScript) lives in GS-24, where the vocabulary tests
   become exact. `discarded.ts` imports the constant and does not export it a second time. A test here asserts the value
   `'git:discarded'` and that the package index exports it.
-- [ ] `src/discarded.ts` (browser-safe: no `node:` import). Signatures:
+- [x] `src/discarded.ts` (browser-safe: no `node:` import). Signatures:
 
   ```ts
   import * as A from '@automerge/automerge';
@@ -113,7 +113,7 @@ In a new `src/discarded.test.ts` and in `src/notice.test.ts`. Each fails today b
   `onBatch` once and clears the batch. Its dedupe keys, `documentId + '\0' + changeHash`, are remembered for the
   aggregator's lifetime, capped at 1,000 keys with the oldest dropped. The 300 ms default is a choice, not a
   measurement: the marker rides on the edit, so the window only joins the markers of one burst.
-- [ ] `src/notices.ts`: add `NOTICE_OWNER_DISCARDED` ("The project owner discarded uncommitted changes to \{n\} files."),
+- [x] `src/notices.ts`: add `NOTICE_OWNER_DISCARDED` ("The project owner discarded uncommitted changes to \{n\} files."),
   `NOTICE_OWNER_DISCARDED_ONE` ("The project owner discarded uncommitted changes to 1 file."),
   `NOTICE_OWNER_DISCARDED_THIS_FILE` ("The project owner discarded uncommitted changes to this file."),
   `NOTICE_STOPPED_SYNCING` ("\{n\} files stopped syncing because you discarded or stashed your changes. They can
@@ -128,9 +128,9 @@ In a new `src/discarded.test.ts` and in `src/notice.test.ts`. Each fails today b
   text for typing during a pause): editor-only code and tests pin it (`editor-gate.ts` near line 173,
   `editor-only.test.ts` near line 221, `follower-modes.e2e.ts` near line 200, `notice.test.ts` near lines 88 and 112).
   The dirty-buffer rule uses `NOTICE_REVERT_BUFFER`, not that one.
-- [ ] Export `discarded.ts` from `src/index.ts` (add `export * from './discarded.js';`; `notices.ts` is already
+- [x] Export `discarded.ts` from `src/index.ts` (add `export * from './discarded.js';`; `notices.ts` is already
   exported). `DOC_SUPERSEDED` stays until GS-23b.
-- [ ] Gate: `npx vitest run` and `npm run typecheck` in `ts-packages/quarto-git-epochs`.
+- [x] Gate: `npx vitest run` and `npm run typecheck` in `ts-packages/quarto-git-epochs`.
 
 ## Out of scope
 
@@ -143,7 +143,9 @@ fc2d353f0^:claude-notes/designs/git-epoch-registry-contract.md` (the "Presence m
 
 ## Notes from the run
 
-(Filled in when the plan runs.)
+- Decided: `discardNotice` with no open document and one file gives the "1 file" form; the aggregator ignores `note` after `dispose`.
+- Decided: the existing exhaustive constants test in `notice.test.ts` lists the five new constants too.
+- Gate: `npx vitest run` (221 tests pass, 13 files) and `npm run typecheck` in `ts-packages/quarto-git-epochs`. No end-to-end run: the plan has no user-visible surface.
 
 ## Clears
 

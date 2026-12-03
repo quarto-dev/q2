@@ -218,11 +218,13 @@ export async function bindFolder(o: {
   indexDocId: string;
   syncServer: string;
   mode: 'editor-only';
+  /** The hub's `project_root` from `/health`, when known: start checks it against the folder (GS-21). */
+  hubRoot?: string;
   timeoutMs?: number;
 }): Promise<ProjectMeta> {
   await seedStore(o.root, o.syncServer, o.indexDocId, o.timeoutMs ?? 5000);
   await excludeMetaDir(o.root).catch(() => false);
-  const meta: ProjectMeta = { indexDocId: o.indexDocId, syncServer: o.syncServer, createdAt: new Date().toISOString(), mode: o.mode };
+  const meta: ProjectMeta = { indexDocId: o.indexDocId, syncServer: o.syncServer, createdAt: new Date().toISOString(), mode: o.mode, ...(o.hubRoot ? { hubRoot: o.hubRoot } : {}) };
   await writeProjectMeta(o.root, meta);
   return meta;
 }

@@ -2,7 +2,7 @@
 title: 'GS-2: Rust pure core: decide, arrival_case, the line-ending comparison, relabel and repair rules'
 date: 2026-12-01
 description: Adds the per-file decision and its supporting pure functions (decide, plain_commits, arrival_case, disk_eq_synced, plan_relabel, plan_repair_attached, needs_reevaluation) to quarto-git-epochs beside the old classifier, tested against the GS-1 fixtures; builds no startup_inputs (decision BA).
-status: todo
+status: done
 depends-on: [gs-1]
 lane: B
 epic: ../2026-11-30-git-epochs-simplification.md
@@ -51,10 +51,10 @@ by a panic or an assertion, not by a compile error. Run them and see them fail.
 `scenarios.rs` keeps running through the old classifier, so stopping before it leaves the crate green. Land the first
 part as one commit and the replay as a second commit on the branch.
 
-- [ ] `crates/quarto-git-epochs/Cargo.toml`: add `sha2 = "0.11"` and `hex = "0.4"` (the versions
+- [x] `crates/quarto-git-epochs/Cargo.toml`: add `sha2 = "0.11"` and `hex = "0.4"` (the versions
   `crates/quarto-hub/Cargo.toml` uses, lines 91 and 100; the crate has neither, and `baseline.json` stores binary
   files as hex).
-- [ ] `src/decide.rs` (new; `pub mod decide;` in `lib.rs`), with serde renames to the fixtures' camelCase spelling.
+- [x] `src/decide.rs` (new; `pub mod decide;` in `lib.rs`), with serde renames to the fixtures' camelCase spelling.
   Role and row spelling come from `decide.json`; the names below are the Rust names:
 
   ```rust
@@ -118,12 +118,12 @@ part as one commit and the replay as a second commit on the branch.
   (`CreateFlipSeeded` for an owner, `DetachAsk` for a clone peer); the jj rows of `decide.json` pin the `row` field.
   A file with no baseline arrives with `blob_changed: true`, `disk_eq_synced: false`, and `plain_commits: false` (the
   caller's job; decisions H, U, and AK), so row 5 or 6 follows.
-- [ ] `src/decide.rs`: `pub fn plain_commits(reflog: Option<&[String]>) -> bool`: true when the span is non-empty and
+- [x] `src/decide.rs`: `pub fn plain_commits(reflog: Option<&[String]>) -> bool`: true when the span is non-empty and
   every subject starts with `commit:`, `commit (amend):`, or `commit (initial):`; false for `None` and for an empty
   span. Today the test is the private `is_plain_commit` in `src/classify.rs` (near line 40), which GS-22 deletes with
   the file, so this is a new function and does not call it. The hub (GS-6a-1) and the extension's twin pass it to
   `decide`.
-- [ ] `src/arrival.rs`: the decision-path arrival, read from `arrival-cases.json` (decision X). The old `arrive`,
+- [x] `src/arrival.rs`: the decision-path arrival, read from `arrival-cases.json` (decision X). The old `arrive`,
   `ArrivalInput`, `ArrivalStep`, and `ArrivalAction` stay until GS-22; the new output reuses `ArrivalAction` for its
   action so the hub's existing `match` on the action keeps compiling (the test strips `id` and `expected` from a row
   and compares `expected` through a mirror, as `decide.rs` does):
@@ -154,7 +154,7 @@ part as one commit and the replay as a second commit on the branch.
   it is unsupported under jj. A `ReadOnly` create leaves its document unregistered, so its row's `event` is none
   (the fixture says so). Take the field list from the rows of `arrival-cases.json`; if GS-1 wrote a key this struct
   lacks, the struct's `deny_unknown_fields` fails the test loudly.
-- [ ] `src/baseline.rs` (new): `pub fn disk_eq_synced(disk: &[u8], kind: Kind, checkpoint_hash: &str) -> bool`. For
+- [x] `src/baseline.rs` (new): `pub fn disk_eq_synced(disk: &[u8], kind: Kind, checkpoint_hash: &str) -> bool`. For
   `Kind::Text` it hashes the text as read (`String::from_utf8_lossy`), with CRLF folded to LF, and with LF expanded to
   CRLF, each as `sha256:` plus the hex digest of the UTF-8 bytes, and compares each with the hub's raw checkpoint hash
   (`sha256_hash` in `crates/quarto-hub/src/sync_state.rs`, near line 139). For `Kind::Binary` it hashes the raw bytes
@@ -163,7 +163,7 @@ part as one commit and the replay as a second commit on the branch.
   `crates/quarto-hub/src/resource.rs:58`) while `baseline.json` writes `sha256:<hex>`, and one function must accept
   both. There is no Rust `baselineKey`: that function is the extension's alone (decision T), because nothing compares
   the two peers' baselines.
-- [ ] `src/registry.rs`: three additions beside the old functions, which stay (`plan_move_forward` and `plan_repair`,
+- [x] `src/registry.rs`: three additions beside the old functions, which stay (`plan_move_forward` and `plan_repair`,
   near lines 134 and 177, until GS-22 and the hub callers move):
 
   ```rust
@@ -189,9 +189,9 @@ part as one commit and the replay as a second commit on the branch.
   reports). The relabel rows of `registry-attach.json` pin the three generation cases, plus the case where the relabeled
   document already holds the key at `new_blob` (it keeps its generation), and the attach entry's
   generation.
-- [ ] `src/vocabulary.rs`: GS-1 added `Discarded` and the constant `DISCARD_CHANGE_MESSAGE` (`"git:discarded"`);
+- [x] `src/vocabulary.rs`: GS-1 added `Discarded` and the constant `DISCARD_CHANGE_MESSAGE` (`"git:discarded"`);
   confirm both are there. This plan does not touch the file.
-- [ ] Last item, the heavy one: `tests/integration/decide_replay.rs`, a scenario replay that runs every scenario
+- [x] Last item, the heavy one: `tests/integration/decide_replay.rs`, a scenario replay that runs every scenario
   declaring no `peers` field through `decide` on a reflog-only simulated peer and checks each step's `expect.rows`
   (GS-1 added them to the 11 old scenarios). It reuses the git-driving loop of `scenarios.rs`'s `run_scenario` (move
   the shared part into `support.rs`) and keeps per file the blob at the last applied row, the last synced text, and
@@ -201,7 +201,7 @@ part as one commit and the replay as a second commit on the branch.
   trigger is "run `decide` after every git step", because the index trigger ([GS-19b](gs-19b-gate-triggers-rust.md))
   is outside this plan's closure and a `stash pop` leaves no reflog entry; the replay therefore checks the table, not
   the gate.
-- [ ] Gate: `cargo clippy -p quarto-git-epochs --all-targets -- -D warnings`, `cargo nextest run -p quarto-git-epochs`,
+- [x] Gate: `cargo clippy -p quarto-git-epochs --all-targets -- -D warnings`, `cargo nextest run -p quarto-git-epochs`,
   and the Windows cross-check from `.claude/rules/cross-platform.md`.
 
 ## Out of scope
@@ -211,7 +211,28 @@ GS-22 deletes `startup.rs`). Removing `classify` (GS-22).
 
 ## Notes from the run
 
-(Filled in when the plan runs.)
+- **End to end.** This plan adds pure functions that nothing in a binary calls yet (the hub wires them in GS-6a-1), so
+  there is no user-visible path to run. Evidence: `cargo nextest run -p quarto-git-epochs` (104 passed) and
+  `cargo nextest run -p quarto-hub` (548 passed, since `plan_move_forward` now applies the new generation rule); the
+  output was inspected. Clippy is clean on the host and on `x86_64-pc-windows-msvc`; `cargo xtask lint` passes.
+- **Decided (plan left open).**
+  - `arrival_case` takes a `fork_syncs: Option<bool>` field, because `arrival-cases.json` carries `forkSyncs`
+    (the plan's struct listing omitted it). Its `role` type is `decide::Role`.
+  - A `ReadOnly` hub or extension that does not attach takes `CreateFromDiskUnregistered` with no event, also when no
+    document is registered (the contract: it creates and leaves the document unregistered).
+  - `plan_relabel` for a document with no old entry that already holds the new key (and no other document at it)
+    plans nothing and reports that key's generation.
+  - `needs_reevaluation` is true only when the attached document has an entry at `(path, blob)` and a different
+    document is canonical there.
+  - The replay drops the attachment of a file that left the tree, as the contract says; without that, a file that git
+    removes and a later checkout re-adds read as "unchanged" instead of row 5.
+- **Fixture fix (GS-1's file).** `registry-attach.json` rows `reevaluate-lost-tie` and `reevaluate-won-tie` had their
+  generations inverted against the contract (the lowest generation is canonical, so `docA` at 0 beats `docB` at 3).
+  This plan swapped the two generations in each row. GS-3b's TypeScript test reads the same rows.
+- **Null `attachBlob`.** Row `repair-no-attach-blob` is a TypeScript-only state (an attachment with no key); the Rust
+  test asserts that nothing is expected and does not call `plan_repair_attached`, whose `attach_blob` is a `&str`.
+- Old `registry.rs` and `golden.rs` rows pass unchanged under the new relabel rule: no old row differs.
+- Snapshots: none.
 
 ## Clears
 

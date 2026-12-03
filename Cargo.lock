@@ -7289,9 +7289,11 @@ name = "quarto-git-epochs"
 version = "2.0.49"
 dependencies = [
  "automerge",
+ "hex",
  "quarto-util",
  "serde",
  "serde_json",
+ "sha2 0.11.0",
  "tempfile",
  "thiserror 2.0.21",
  "tracing",

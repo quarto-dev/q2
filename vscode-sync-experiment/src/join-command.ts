@@ -123,7 +123,7 @@ export async function joinCommand(host: JoinHost): Promise<void> {
       { title: 'How should this folder join the session?', ignoreFocusOut: true },
     );
     if (!picked) return;
-    bound = await bind(host, picked.offer, { input, server, indexDocId, folder, proxy });
+    bound = await bind(host, picked.offer, { input, server, indexDocId, folder, hubRoot: health?.projectRoot, proxy });
   } catch (err) {
     fail(host, 'join failed', err);
   } finally {
@@ -137,6 +137,8 @@ interface BindContext {
   server: string;
   indexDocId: string;
   folder: string | undefined;
+  /** The hub's `/health` `project_root`, when it answered. */
+  hubRoot: string | undefined;
   proxy: JoinProxy | undefined;
 }
 
@@ -192,7 +194,7 @@ async function bind(host: JoinHost, offer: Offer, c: BindContext): Promise<boole
     const yes = await vscode.window.showWarningMessage('This looks like the hub\'s own project folder. Use it as editor only?', { modal: true }, 'Use as editor only');
     if (yes !== 'Use as editor only') return false;
   }
-  await bindFolder({ root: folder, indexDocId: c.indexDocId, syncServer: c.server, mode: 'editor-only' });
+  await bindFolder({ root: folder, indexDocId: c.indexDocId, syncServer: c.server, mode: 'editor-only', hubRoot: c.hubRoot });
   keep(folder);
   await host.startProject(folder);
   return true;

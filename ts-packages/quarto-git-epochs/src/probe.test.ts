@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { GitUnavailableError } from './probe-types.js';
-import { contentKey, createGitProbe } from './probe.js';
+import { createGitProbe } from './probe.js';
 import { cleanupTempDirs, commitAll, git, hasCommand, initRepo, put, tempDir } from './repo-helper.js';
 
 afterAll(cleanupTempDirs);
@@ -238,6 +238,142 @@ describe('probe: markers and cheapState', () => {
   });
 });
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const idxSig = (p: ReturnType<typeof createGitProbe>) => JSON.stringify(p.cheapState().index);
+
+describe('probe: the git index stat (decision S)', () => {
+  async function setupIndex() {
+    const dir = initRepo();
+    put(dir, 'a.qmd', 'one\n');
+    put(dir, 'b.qmd', 'b\n');
+    commitAll(dir, 'base');
+    const p = createGitProbe({ cwd: dir });
+    await p.ready();
+    return { dir, p };
+  }
+  /** Runs `fn` after a pause longer than a coarse filesystem mtime tick, and reports whether the index stat changed. */
+  async function changes(p: ReturnType<typeof createGitProbe>, fn: () => void): Promise<boolean> {
+    const before = idxSig(p);
+    await sleep(1100);
+    fn();
+    return idxSig(p) !== before;
+  }
+
+  it('reports the index file size and mtime', async () => {
+    const { p } = await setupIndex();
+    const ix = p.cheapState().index;
+    expect(ix).not.toBeNull();
+    expect(ix!.size).toBeGreaterThan(0);
+    expect(ix!.mtimeMs).toBeGreaterThan(0);
+  });
+
+  it('changes on git restore, git checkout -- <path>, git stash pop, and git sparse-checkout set', async () => {
+    const { dir, p } = await setupIndex();
+    put(dir, 'a.qmd', 'dirty\n');
+    expect(await changes(p, () => git(dir, 'restore', 'a.qmd'))).toBe(true);
+    put(dir, 'a.qmd', 'dirty2\n');
+    expect(await changes(p, () => git(dir, 'checkout', '--', 'a.qmd'))).toBe(true);
+    put(dir, 'a.qmd', 'dirty3\n');
+    git(dir, 'stash', 'push', '-q');
+    expect(await changes(p, () => git(dir, 'stash', 'pop', '-q'))).toBe(true);
+    expect(await changes(p, () => git(dir, 'sparse-checkout', 'set', '--no-cone', 'b.qmd'))).toBe(true);
+  });
+
+  it('does not change on git fetch or git stash drop', async () => {
+    const { dir, p } = await setupIndex();
+    const remote = initRepo();
+    put(remote, 'r.qmd', 'r\n');
+    commitAll(remote, 'r');
+    git(dir, 'remote', 'add', 'origin', remote);
+    expect(await changes(p, () => git(dir, 'fetch', '-q', 'origin'))).toBe(false);
+    put(dir, 'a.qmd', 'dirty\n');
+    git(dir, 'stash', 'push', '-q');
+    expect(await changes(p, () => git(dir, 'stash', 'drop', '-q'))).toBe(false);
+  });
+
+  it('in a linked worktree it is the worktree\'s own index', async () => {
+    const { dir } = await setupIndex();
+    const wt = join(tempDir(), 'wt');
+    git(dir, 'worktree', 'add', '-q', wt, '-b', 'wt-branch');
+    const p = createGitProbe({ cwd: wt });
+    await p.ready();
+    const own = git(wt, 'rev-parse', '--path-format=absolute', '--git-path', 'index');
+    expect(own).toContain('worktrees');
+    expect(p.cheapState().index!.size).toBe(statSync(own).size);
+    // A change in the main worktree's index does not move this one.
+    const before = idxSig(p);
+    await sleep(1100);
+    put(dir, 'a.qmd', 'dirty\n');
+    git(dir, 'restore', 'a.qmd');
+    expect(idxSig(p)).toBe(before);
+    await sleep(1100);
+    put(wt, 'a.qmd', 'dirty\n');
+    git(wt, 'restore', 'a.qmd');
+    expect(idxSig(p)).not.toBe(before);
+  });
+});
+
+describe('probe: SQUASH_MSG marker', () => {
+  function sideRepo() {
+    const dir = initRepo();
+    put(dir, 'a.qmd', 'one\n');
+    commitAll(dir, 'base');
+    git(dir, 'switch', '-q', '-c', 'other');
+    put(dir, 'b.qmd', 'b\n');
+    commitAll(dir, 'other');
+    git(dir, 'switch', '-q', 'main');
+    return dir;
+  }
+
+  it('git merge --squash leaves SQUASH_MSG, a held state marker until the closing commit', async () => {
+    const dir = sideRepo();
+    const p = createGitProbe({ cwd: dir });
+    await p.ready();
+    git(dir, 'merge', '--squash', 'other');
+    expect(p.cheapState().markers.map((x) => [x.name, x.kind])).toContainEqual(['SQUASH_MSG', 'state']);
+    git(dir, 'commit', '-q', '-m', 'squashed');
+    expect(p.cheapState().markers.map((x) => x.name)).not.toContain('SQUASH_MSG');
+  });
+
+  it('MERGE_MSG alone (after cherry-pick -n) does not hold the gate (pinning test)', async () => {
+    const dir = sideRepo();
+    const sha = git(dir, 'rev-parse', 'other');
+    const p = createGitProbe({ cwd: dir });
+    await p.ready();
+    git(dir, 'cherry-pick', '-n', sha);
+    expect(existsSync(join(dir, '.git', 'MERGE_MSG'))).toBe(true);
+    expect(p.cheapState().markers.map((x) => x.name)).not.toContain('MERGE_MSG');
+  });
+});
+
+describe('probe: skipWorktree', () => {
+  it('reports a file marked by hand and every file a no-cone sparse checkout removes, not an ordinary file', async () => {
+    const dir = initRepo();
+    put(dir, 'a.qmd', 'a\n');
+    put(dir, 'b.qmd', 'b\n');
+    put(dir, 'dir/c.qmd', 'c\n');
+    put(dir, 'dir/d.qmd', 'd\n');
+    commitAll(dir, 'base');
+    const p = createGitProbe({ cwd: dir });
+    git(dir, 'update-index', '--skip-worktree', 'a.qmd');
+    expect([...(await p.skipWorktree(['a.qmd', 'b.qmd', 'dir/c.qmd']))].sort()).toEqual(['a.qmd']);
+    git(dir, 'update-index', '--no-skip-worktree', 'a.qmd');
+    git(dir, 'sparse-checkout', 'set', '--no-cone', 'dir/');
+    expect([...(await p.skipWorktree(['a.qmd', 'b.qmd', 'dir/c.qmd', 'dir/d.qmd']))].sort()).toEqual(['a.qmd', 'b.qmd']);
+  });
+
+  it('answers an empty set for no paths and handles more than one chunk', async () => {
+    const dir = initRepo();
+    for (let i = 0; i < 600; i++) put(dir, `f${i}.qmd`, `${i}\n`);
+    commitAll(dir, 'base');
+    const p = createGitProbe({ cwd: dir });
+    expect((await p.skipWorktree([])).size).toBe(0);
+    git(dir, 'sparse-checkout', 'set', '--no-cone', 'f0.qmd');
+    const all = Array.from({ length: 600 }, (_, i) => `f${i}.qmd`);
+    expect((await p.skipWorktree(all)).size).toBe(599);
+  });
+});
+
 describe('probe: failure modes', () => {
   it('a missing git yields GitUnavailableError', async () => {
     const p = createGitProbe({ cwd: tempDir(), gitPath: join(tempDir(), 'no-such-git') });
@@ -255,12 +391,8 @@ describe('probe: failure modes', () => {
   });
 });
 
-describe('contentKey', () => {
-  it('normalizes text to LF and hashes binary bytes', () => {
-    expect(contentKey(Buffer.from('a\r\nb\r\n'))).toBe('a\nb\n');
-    const k = contentKey(Buffer.from([0, 1, 2]));
-    expect(k).toMatch(/^sha256:[0-9a-f]{64}$/);
-    expect(contentKey(Buffer.from([0, 1, 2]))).toBe(k);
-    expect(contentKey(Buffer.from([0, 1, 3]))).not.toBe(k);
+describe('probe module exports', () => {
+  it('no longer exports contentKey (baselineKey replaced it)', async () => {
+    expect('contentKey' in (await import('./probe.js'))).toBe(false);
   });
 });

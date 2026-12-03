@@ -62,7 +62,10 @@
         "saved"
       ],
       "expect": {
-        "verdict": "commit"
+        "verdict": "commit",
+        "rows": {
+          "a.qmd": "3"
+        }
       }
     }
   ]

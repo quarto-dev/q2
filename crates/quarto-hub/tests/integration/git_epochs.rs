@@ -774,6 +774,9 @@ async fn reset_hard_retires_the_edited_doc_and_flips_to_a_fresh_one() {
 
         if use_stash {
             rig.git(&["stash", "pop"]);
+            // The pop rewrites the index, which is a gate trigger (GS-19b): the gate decides quietly after
+            // the window, and only then does the ordinary sync run.
+            rig.settle().await;
             // The periodic pass leaves a just-rewritten file for the next tick (G1).
             tokio::time::sleep(Duration::from_millis(700)).await;
             rig.ctx.sync_all().await;
@@ -1246,4 +1249,117 @@ async fn an_unreadable_file_is_skipped_and_the_others_sync() {
     assert_eq!(rig.text("b.qmd").await, "# B\n\nfree edit\n");
     assert!(rig.ctx.index().has_file("a.qmd"));
     let _ = blob_id(b"");
+}
+
+// ---------------------------------------------------------------- participation (R1)
+
+const F: &str = "# F\n\nfiltered text\n";
+
+#[tokio::test]
+async fn a_checkout_across_a_filtered_file_creates_no_seeded_doc_and_no_flip() {
+    for policy in BOTH {
+        let rig = Rig::new(
+            policy,
+            &[
+                (".gitattributes", b"f.qmd filter=fake\n"),
+                ("a.qmd", A.as_bytes()),
+                ("f.qmd", F.as_bytes()),
+            ],
+        )
+        .await;
+        rig.git(&["config", "filter.fake.clean", "cat"]);
+        rig.git(&["config", "filter.fake.smudge", "cat"]);
+        rig.settle().await;
+        let id = rig.doc_id("f.qmd");
+        assert!(
+            rig.view().entries.iter().all(|e| e.path != "f.qmd"),
+            "{policy:?}: a filtered file is never registered"
+        );
+
+        rig.git(&["switch", "-q", "-c", "other"]);
+        rig.write("f.qmd", "# F\n\nother filtered text\n");
+        rig.git(&["commit", "-qam", "other f"]);
+        rig.git(&["switch", "-q", "main"]);
+        rig.settle().await;
+        rig.git(&["switch", "-q", "other"]);
+        rig.settle().await;
+
+        assert_eq!(
+            rig.doc_id("f.qmd"),
+            id,
+            "{policy:?}: no flip, no seeded doc"
+        );
+        assert!(rig.view().entries.iter().all(|e| e.path != "f.qmd"));
+        // The periodic pass leaves a file written in the last 500 ms for the next pass (G1).
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        rig.ctx.sync_all().await;
+        assert_eq!(
+            rig.text("f.qmd").await,
+            "# F\n\nother filtered text\n",
+            "the file syncs as an ordinary file"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_file_that_only_gained_an_excluding_attribute_is_not_unlisted() {
+    for policy in BOTH {
+        let rig = two_files(policy).await;
+        let a = rig.doc_id("a.qmd");
+        rig.write(".gitattributes", "*.qmd filter=fake\n");
+        rig.git(&["add", ".gitattributes"]);
+        rig.git(&["commit", "-qm", "exclude qmd files"]);
+        rig.settle().await;
+        assert!(rig.ctx.index().has_file("a.qmd"), "{policy:?}");
+        assert!(rig.ctx.index().has_file("b.qmd"), "{policy:?}");
+        assert_eq!(rig.doc_id("a.qmd"), a);
+    }
+}
+
+/// Decision-neutral index rewrites (GS-19b): the index stat is a gate trigger, so each of these makes the
+/// gate pending and decides after the quiet window. Nothing may be recorded or flipped.
+#[tokio::test]
+async fn an_index_rewrite_that_changes_no_file_decides_quietly() {
+    for how in [
+        "git add of an unrelated new file",
+        "git status after an mtime change",
+    ] {
+        let rig = two_files(DiskWritePolicy::WriteBack).await;
+        rig.settle().await;
+        let ids = (rig.doc_id("a.qmd"), rig.doc_id("b.qmd"));
+        let text_before = rig.text("a.qmd").await;
+        let decisions_before = rig.ctx.git_status().decisions.len();
+        // Git cannot see a change that lands within the index's own timestamp tick.
+        std::thread::sleep(std::time::Duration::from_millis(1_100));
+        if how.starts_with("git add") {
+            rig.write("unrelated.txt", "x\n");
+            rig.git(&["add", "unrelated.txt"]);
+        } else {
+            let f = std::fs::OpenOptions::new()
+                .write(true)
+                .open(rig.dir.join("b.qmd"))
+                .unwrap();
+            f.set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(5))
+                .unwrap();
+            drop(f);
+            rig.git(&["status", "--short"]);
+        }
+        let st = rig.ctx.git_status();
+        assert!(st.pending, "{how}: the index stat makes the gate pending");
+        assert!(!st.paused, "{how}");
+        rig.settle().await;
+        let st = rig.ctx.git_status();
+        assert!(!st.pending, "{how}: decided after the quiet window");
+        assert_eq!(
+            st.decisions.len(),
+            decisions_before,
+            "{how}: no decision record"
+        );
+        assert_eq!((rig.doc_id("a.qmd"), rig.doc_id("b.qmd")), ids, "{how}");
+        assert_eq!(rig.text("a.qmd").await, text_before, "{how}");
+        // The ordinary sync still runs afterward.
+        rig.edit_doc(&ids.0, "# A\n\nlater edit\n").await;
+        rig.ctx.sync_all().await;
+        assert_eq!(rig.read("a.qmd"), "# A\n\nlater edit\n", "{how}");
+    }
 }

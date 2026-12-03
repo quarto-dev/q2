@@ -93,6 +93,11 @@ export class CloneGate {
     return this.lastState.held;
   }
 
+  /** Closes the gate as if a change had been seen; `onDecision` runs after the quiet window. */
+  requestDecision(): void {
+    this.controller.requestDecision();
+  }
+
   noteActivity(rel: string): void {
     this.controller.noteActivity(rel);
   }

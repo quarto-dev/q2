@@ -26,7 +26,7 @@ import { shareForms, type ShareInfo } from './core/origination/share-panel';
 import { parseProjectRef } from '@quarto/share-url';
 import { readProjectMeta } from './core/meta';
 import type { Identity } from './core/presence';
-import { ProjectSync } from './core/project-sync';
+import { EditorOnlyRefusedError, ProjectSync } from './core/project-sync';
 import { ensureWasm } from './core/wasm';
 import { joinCommand, leaveCommand, stopAllProxies, type JoinHost } from './join-command';
 import { VscodeBufferHost, VscodeFileWatcher, VscodeNotifier } from './vscode-host';
@@ -352,7 +352,8 @@ async function startProject(root: string, context: vscode.ExtensionContext): Pro
     await sync.start();
   } catch (err) {
     projects.delete(root);
-    showError(`project sync failed for ${root}`, err);
+    if (err instanceof EditorOnlyRefusedError) log.appendLine(`editor-only refused for ${root}: ${err.message}`); // the notifier already showed why
+    else showError(`project sync failed for ${root}`, err);
   }
 }
 

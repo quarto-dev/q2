@@ -1,0 +1,1198 @@
+[
+  {
+    "id": "hub-owner-row1-author-edit",
+    "peer": "hub",
+    "role": "owner",
+    "blobChanged": false,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": false,
+    "stayDetached": false,
+    "expected": {
+      "row": "1",
+      "action": "ordinary-sync"
+    }
+  },
+  {
+    "id": "hub-owner-row1-checkout-rev-file",
+    "peer": "hub",
+    "role": "owner",
+    "blobChanged": false,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": false,
+    "stayDetached": false,
+    "expected": {
+      "row": "1",
+      "action": "ordinary-sync"
+    }
+  },
+  {
+    "id": "hub-owner-row1-stash-pop",
+    "peer": "hub",
+    "role": "owner",
+    "blobChanged": false,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": false,
+    "stayDetached": false,
+    "expected": {
+      "row": "1",
+      "action": "ordinary-sync"
+    }
+  },
+  {
+    "id": "hub-owner-row2-git-restore",
+    "peer": "hub",
+    "role": "owner",
+    "blobChanged": false,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "2",
+      "action": "ordinary-sync",
+      "event": "discarded"
+    }
+  },
+  {
+    "id": "hub-owner-row2-checkout-dash-dash-file",
+    "peer": "hub",
+    "role": "owner",
+    "blobChanged": false,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "2",
+      "action": "ordinary-sync",
+      "event": "discarded"
+    }
+  },
+  {
+    "id": "hub-owner-row2-stash",
+    "peer": "hub",
+    "role": "owner",
+    "blobChanged": false,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "2",
+      "action": "ordinary-sync",
+      "event": "discarded"
+    }
+  },
+  {
+    "id": "hub-owner-row2-reset-hard",
+    "peer": "hub",
+    "role": "owner",
+    "blobChanged": false,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "2",
+      "action": "ordinary-sync",
+      "event": "discarded"
+    }
+  },
+  {
+    "id": "hub-owner-row-dash-clean",
+    "peer": "hub",
+    "role": "owner",
+    "blobChanged": false,
+    "plainCommits": false,
+    "diskEqSynced": true,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "-"
+    }
+  },
+  {
+    "id": "hub-owner-row-dash-synced-edit-not-candidate",
+    "peer": "hub",
+    "role": "owner",
+    "blobChanged": false,
+    "plainCommits": false,
+    "diskEqSynced": true,
+    "diskEqBlob": false,
+    "stayDetached": false,
+    "expected": {
+      "row": "-"
+    }
+  },
+  {
+    "id": "hub-owner-row3-ordinary-commit",
+    "peer": "hub",
+    "role": "owner",
+    "blobChanged": true,
+    "plainCommits": true,
+    "diskEqSynced": true,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "3",
+      "action": "relabel",
+      "event": "moved-forward"
+    }
+  },
+  {
+    "id": "hub-owner-row3-ordinary-commit-after-edit",
+    "peer": "hub",
+    "role": "owner",
+    "blobChanged": true,
+    "plainCommits": true,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "3",
+      "action": "relabel",
+      "event": "moved-forward"
+    }
+  },
+  {
+    "id": "hub-owner-row3-merge-squash-commit",
+    "peer": "hub",
+    "role": "owner",
+    "blobChanged": true,
+    "plainCommits": true,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "3",
+      "action": "relabel",
+      "event": "moved-forward"
+    }
+  },
+  {
+    "id": "hub-owner-row3-cherry-pick-n-commit",
+    "peer": "hub",
+    "role": "owner",
+    "blobChanged": true,
+    "plainCommits": true,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "3",
+      "action": "relabel",
+      "event": "moved-forward"
+    }
+  },
+  {
+    "id": "hub-owner-row3-amend",
+    "peer": "hub",
+    "role": "owner",
+    "blobChanged": true,
+    "plainCommits": true,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "3",
+      "action": "relabel",
+      "event": "moved-forward"
+    }
+  },
+  {
+    "id": "hub-owner-row4-reset-soft",
+    "peer": "hub",
+    "role": "owner",
+    "blobChanged": true,
+    "plainCommits": false,
+    "diskEqSynced": true,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "4",
+      "action": "relabel",
+      "event": "moved-forward",
+      "arriveIfCanonicalElsewhere": true
+    }
+  },
+  {
+    "id": "hub-owner-row4-reset-mixed",
+    "peer": "hub",
+    "role": "owner",
+    "blobChanged": true,
+    "plainCommits": false,
+    "diskEqSynced": true,
+    "diskEqBlob": false,
+    "stayDetached": false,
+    "expected": {
+      "row": "4",
+      "action": "relabel",
+      "event": "moved-forward",
+      "arriveIfCanonicalElsewhere": false
+    }
+  },
+  {
+    "id": "hub-owner-row5-switch",
+    "peer": "hub",
+    "role": "owner",
+    "blobChanged": true,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "5",
+      "action": "arrive"
+    }
+  },
+  {
+    "id": "hub-owner-row5-pull-ff",
+    "peer": "hub",
+    "role": "owner",
+    "blobChanged": true,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "5",
+      "action": "arrive"
+    }
+  },
+  {
+    "id": "hub-owner-row6-switch-m",
+    "peer": "hub",
+    "role": "owner",
+    "blobChanged": true,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": false,
+    "stayDetached": false,
+    "expected": {
+      "row": "6",
+      "action": "create-flip-seeded",
+      "event": "seeded"
+    }
+  },
+  {
+    "id": "hub-owner-row6-autostash",
+    "peer": "hub",
+    "role": "owner",
+    "blobChanged": true,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": false,
+    "stayDetached": false,
+    "expected": {
+      "row": "6",
+      "action": "create-flip-seeded",
+      "event": "seeded"
+    }
+  },
+  {
+    "id": "hub-owner-jj-row5-seeds",
+    "peer": "hub",
+    "role": "owner",
+    "jj": true,
+    "blobChanged": true,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "5",
+      "action": "create-flip-seeded",
+      "event": "seeded"
+    }
+  },
+  {
+    "id": "hub-owner-jj-row5-clean-seeds",
+    "peer": "hub",
+    "role": "owner",
+    "jj": true,
+    "blobChanged": true,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "5",
+      "action": "create-flip-seeded",
+      "event": "seeded"
+    }
+  },
+  {
+    "id": "hub-owner-jj-row6-seeds",
+    "peer": "hub",
+    "role": "owner",
+    "jj": true,
+    "blobChanged": true,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": false,
+    "stayDetached": false,
+    "expected": {
+      "row": "6",
+      "action": "create-flip-seeded",
+      "event": "seeded"
+    }
+  },
+  {
+    "id": "ext-owner-row1-author-edit",
+    "peer": "extension",
+    "role": "owner",
+    "blobChanged": false,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": false,
+    "stayDetached": false,
+    "expected": {
+      "row": "1",
+      "action": "ordinary-sync"
+    }
+  },
+  {
+    "id": "ext-owner-row1-checkout-rev-file",
+    "peer": "extension",
+    "role": "owner",
+    "blobChanged": false,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": false,
+    "stayDetached": false,
+    "expected": {
+      "row": "1",
+      "action": "ordinary-sync"
+    }
+  },
+  {
+    "id": "ext-owner-row1-stash-pop",
+    "peer": "extension",
+    "role": "owner",
+    "blobChanged": false,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": false,
+    "stayDetached": false,
+    "expected": {
+      "row": "1",
+      "action": "ordinary-sync"
+    }
+  },
+  {
+    "id": "ext-owner-row2-git-restore",
+    "peer": "extension",
+    "role": "owner",
+    "blobChanged": false,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "2",
+      "action": "ordinary-sync",
+      "event": "discarded"
+    }
+  },
+  {
+    "id": "ext-owner-row2-checkout-dash-dash-file",
+    "peer": "extension",
+    "role": "owner",
+    "blobChanged": false,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "2",
+      "action": "ordinary-sync",
+      "event": "discarded"
+    }
+  },
+  {
+    "id": "ext-owner-row2-stash",
+    "peer": "extension",
+    "role": "owner",
+    "blobChanged": false,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "2",
+      "action": "ordinary-sync",
+      "event": "discarded"
+    }
+  },
+  {
+    "id": "ext-owner-row2-reset-hard",
+    "peer": "extension",
+    "role": "owner",
+    "blobChanged": false,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "2",
+      "action": "ordinary-sync",
+      "event": "discarded"
+    }
+  },
+  {
+    "id": "ext-owner-row-dash-clean",
+    "peer": "extension",
+    "role": "owner",
+    "blobChanged": false,
+    "plainCommits": false,
+    "diskEqSynced": true,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "-"
+    }
+  },
+  {
+    "id": "ext-owner-row-dash-synced-edit-not-candidate",
+    "peer": "extension",
+    "role": "owner",
+    "blobChanged": false,
+    "plainCommits": false,
+    "diskEqSynced": true,
+    "diskEqBlob": false,
+    "stayDetached": false,
+    "expected": {
+      "row": "-"
+    }
+  },
+  {
+    "id": "ext-owner-row3-ordinary-commit",
+    "peer": "extension",
+    "role": "owner",
+    "blobChanged": true,
+    "plainCommits": true,
+    "diskEqSynced": true,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "3",
+      "action": "relabel",
+      "event": "moved-forward"
+    }
+  },
+  {
+    "id": "ext-owner-row3-ordinary-commit-after-edit",
+    "peer": "extension",
+    "role": "owner",
+    "blobChanged": true,
+    "plainCommits": true,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "3",
+      "action": "relabel",
+      "event": "moved-forward"
+    }
+  },
+  {
+    "id": "ext-owner-row3-merge-squash-commit",
+    "peer": "extension",
+    "role": "owner",
+    "blobChanged": true,
+    "plainCommits": true,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "3",
+      "action": "relabel",
+      "event": "moved-forward"
+    }
+  },
+  {
+    "id": "ext-owner-row3-cherry-pick-n-commit",
+    "peer": "extension",
+    "role": "owner",
+    "blobChanged": true,
+    "plainCommits": true,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "3",
+      "action": "relabel",
+      "event": "moved-forward"
+    }
+  },
+  {
+    "id": "ext-owner-row3-amend",
+    "peer": "extension",
+    "role": "owner",
+    "blobChanged": true,
+    "plainCommits": true,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "3",
+      "action": "relabel",
+      "event": "moved-forward"
+    }
+  },
+  {
+    "id": "ext-owner-row4-reset-soft",
+    "peer": "extension",
+    "role": "owner",
+    "blobChanged": true,
+    "plainCommits": false,
+    "diskEqSynced": true,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "4",
+      "action": "relabel",
+      "event": "moved-forward",
+      "arriveIfCanonicalElsewhere": true
+    }
+  },
+  {
+    "id": "ext-owner-row4-reset-mixed",
+    "peer": "extension",
+    "role": "owner",
+    "blobChanged": true,
+    "plainCommits": false,
+    "diskEqSynced": true,
+    "diskEqBlob": false,
+    "stayDetached": false,
+    "expected": {
+      "row": "4",
+      "action": "relabel",
+      "event": "moved-forward",
+      "arriveIfCanonicalElsewhere": false
+    }
+  },
+  {
+    "id": "ext-owner-row5-switch",
+    "peer": "extension",
+    "role": "owner",
+    "blobChanged": true,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "5",
+      "action": "arrive"
+    }
+  },
+  {
+    "id": "ext-owner-row5-pull-ff",
+    "peer": "extension",
+    "role": "owner",
+    "blobChanged": true,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "5",
+      "action": "arrive"
+    }
+  },
+  {
+    "id": "ext-owner-row6-switch-m",
+    "peer": "extension",
+    "role": "owner",
+    "blobChanged": true,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": false,
+    "stayDetached": false,
+    "expected": {
+      "row": "6",
+      "action": "create-flip-seeded",
+      "event": "seeded"
+    }
+  },
+  {
+    "id": "ext-owner-row6-autostash",
+    "peer": "extension",
+    "role": "owner",
+    "blobChanged": true,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": false,
+    "stayDetached": false,
+    "expected": {
+      "row": "6",
+      "action": "create-flip-seeded",
+      "event": "seeded"
+    }
+  },
+  {
+    "id": "ext-owner-jj-row5-seeds",
+    "peer": "extension",
+    "role": "owner",
+    "jj": true,
+    "blobChanged": true,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "5",
+      "action": "create-flip-seeded",
+      "event": "seeded"
+    }
+  },
+  {
+    "id": "ext-owner-jj-row5-clean-seeds",
+    "peer": "extension",
+    "role": "owner",
+    "jj": true,
+    "blobChanged": true,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "5",
+      "action": "create-flip-seeded",
+      "event": "seeded"
+    }
+  },
+  {
+    "id": "ext-owner-jj-row6-seeds",
+    "peer": "extension",
+    "role": "owner",
+    "jj": true,
+    "blobChanged": true,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": false,
+    "stayDetached": false,
+    "expected": {
+      "row": "6",
+      "action": "create-flip-seeded",
+      "event": "seeded"
+    }
+  },
+  {
+    "id": "ext-clone-row1-author-edit",
+    "peer": "extension",
+    "role": "clone",
+    "blobChanged": false,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": false,
+    "stayDetached": false,
+    "expected": {
+      "row": "1",
+      "action": "ordinary-sync"
+    }
+  },
+  {
+    "id": "ext-clone-row1-checkout-rev-file",
+    "peer": "extension",
+    "role": "clone",
+    "blobChanged": false,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": false,
+    "stayDetached": false,
+    "expected": {
+      "row": "1",
+      "action": "ordinary-sync"
+    }
+  },
+  {
+    "id": "ext-clone-row1-stash-pop",
+    "peer": "extension",
+    "role": "clone",
+    "blobChanged": false,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": false,
+    "stayDetached": false,
+    "expected": {
+      "row": "1",
+      "action": "ordinary-sync"
+    }
+  },
+  {
+    "id": "ext-clone-row2-git-restore",
+    "peer": "extension",
+    "role": "clone",
+    "blobChanged": false,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "2",
+      "action": "detach-notice",
+      "event": "detached"
+    }
+  },
+  {
+    "id": "ext-clone-row2-checkout-dash-dash-file",
+    "peer": "extension",
+    "role": "clone",
+    "blobChanged": false,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "2",
+      "action": "detach-notice",
+      "event": "detached"
+    }
+  },
+  {
+    "id": "ext-clone-row2-stash",
+    "peer": "extension",
+    "role": "clone",
+    "blobChanged": false,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "2",
+      "action": "detach-notice",
+      "event": "detached"
+    }
+  },
+  {
+    "id": "ext-clone-row2-reset-hard",
+    "peer": "extension",
+    "role": "clone",
+    "blobChanged": false,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "2",
+      "action": "detach-notice",
+      "event": "detached"
+    }
+  },
+  {
+    "id": "ext-clone-row-dash-clean",
+    "peer": "extension",
+    "role": "clone",
+    "blobChanged": false,
+    "plainCommits": false,
+    "diskEqSynced": true,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "-"
+    }
+  },
+  {
+    "id": "ext-clone-row-dash-synced-edit-not-candidate",
+    "peer": "extension",
+    "role": "clone",
+    "blobChanged": false,
+    "plainCommits": false,
+    "diskEqSynced": true,
+    "diskEqBlob": false,
+    "stayDetached": false,
+    "expected": {
+      "row": "-"
+    }
+  },
+  {
+    "id": "ext-clone-row3-ordinary-commit",
+    "peer": "extension",
+    "role": "clone",
+    "blobChanged": true,
+    "plainCommits": true,
+    "diskEqSynced": true,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "3",
+      "action": "relabel",
+      "event": "moved-forward"
+    }
+  },
+  {
+    "id": "ext-clone-row3-ordinary-commit-after-edit",
+    "peer": "extension",
+    "role": "clone",
+    "blobChanged": true,
+    "plainCommits": true,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "3",
+      "action": "relabel",
+      "event": "moved-forward"
+    }
+  },
+  {
+    "id": "ext-clone-row3-merge-squash-commit",
+    "peer": "extension",
+    "role": "clone",
+    "blobChanged": true,
+    "plainCommits": true,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "3",
+      "action": "relabel",
+      "event": "moved-forward"
+    }
+  },
+  {
+    "id": "ext-clone-row3-cherry-pick-n-commit",
+    "peer": "extension",
+    "role": "clone",
+    "blobChanged": true,
+    "plainCommits": true,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "3",
+      "action": "relabel",
+      "event": "moved-forward"
+    }
+  },
+  {
+    "id": "ext-clone-row3-amend",
+    "peer": "extension",
+    "role": "clone",
+    "blobChanged": true,
+    "plainCommits": true,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "3",
+      "action": "relabel",
+      "event": "moved-forward"
+    }
+  },
+  {
+    "id": "ext-clone-row4-reset-soft",
+    "peer": "extension",
+    "role": "clone",
+    "blobChanged": true,
+    "plainCommits": false,
+    "diskEqSynced": true,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "4",
+      "action": "relabel",
+      "event": "moved-forward",
+      "arriveIfCanonicalElsewhere": true
+    }
+  },
+  {
+    "id": "ext-clone-row4-reset-mixed",
+    "peer": "extension",
+    "role": "clone",
+    "blobChanged": true,
+    "plainCommits": false,
+    "diskEqSynced": true,
+    "diskEqBlob": false,
+    "stayDetached": false,
+    "expected": {
+      "row": "4",
+      "action": "relabel",
+      "event": "moved-forward",
+      "arriveIfCanonicalElsewhere": false
+    }
+  },
+  {
+    "id": "ext-clone-row5-switch",
+    "peer": "extension",
+    "role": "clone",
+    "blobChanged": true,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "5",
+      "action": "arrive"
+    }
+  },
+  {
+    "id": "ext-clone-row5-pull-ff",
+    "peer": "extension",
+    "role": "clone",
+    "blobChanged": true,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "5",
+      "action": "arrive"
+    }
+  },
+  {
+    "id": "ext-clone-row6-switch-m",
+    "peer": "extension",
+    "role": "clone",
+    "blobChanged": true,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": false,
+    "stayDetached": false,
+    "expected": {
+      "row": "6",
+      "action": "detach-ask",
+      "event": "detached"
+    }
+  },
+  {
+    "id": "ext-clone-row6-autostash",
+    "peer": "extension",
+    "role": "clone",
+    "blobChanged": true,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": false,
+    "stayDetached": false,
+    "expected": {
+      "row": "6",
+      "action": "detach-ask",
+      "event": "detached"
+    }
+  },
+  {
+    "id": "ext-clone-jj-row5-seeds",
+    "peer": "extension",
+    "role": "clone",
+    "jj": true,
+    "blobChanged": true,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "5",
+      "action": "detach-ask",
+      "event": "detached"
+    }
+  },
+  {
+    "id": "ext-clone-jj-row5-clean-seeds",
+    "peer": "extension",
+    "role": "clone",
+    "jj": true,
+    "blobChanged": true,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "5",
+      "action": "detach-ask",
+      "event": "detached"
+    }
+  },
+  {
+    "id": "ext-clone-jj-row6-seeds",
+    "peer": "extension",
+    "role": "clone",
+    "jj": true,
+    "blobChanged": true,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": false,
+    "stayDetached": false,
+    "expected": {
+      "row": "6",
+      "action": "detach-ask",
+      "event": "detached"
+    }
+  },
+  {
+    "id": "hub-owner-readonly-row5-arrive",
+    "peer": "hub",
+    "role": "owner",
+    "policy": "ReadOnly",
+    "blobChanged": true,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "5",
+      "action": "arrive"
+    }
+  },
+  {
+    "id": "hub-owner-readonly-row6-seeds",
+    "peer": "hub",
+    "role": "owner",
+    "policy": "ReadOnly",
+    "blobChanged": true,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": false,
+    "stayDetached": false,
+    "expected": {
+      "row": "6",
+      "action": "create-flip-seeded",
+      "event": "seeded"
+    }
+  },
+  {
+    "id": "hub-owner-readonly-row3-ordinary-commit",
+    "peer": "hub",
+    "role": "owner",
+    "policy": "ReadOnly",
+    "blobChanged": true,
+    "plainCommits": true,
+    "diskEqSynced": true,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "3",
+      "action": "relabel",
+      "event": "moved-forward"
+    }
+  },
+  {
+    "id": "hub-owner-readonly-row2-git-restore",
+    "peer": "hub",
+    "role": "owner",
+    "policy": "ReadOnly",
+    "blobChanged": false,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "2",
+      "action": "ordinary-sync",
+      "event": "discarded"
+    }
+  },
+  {
+    "id": "ext-owner-stay-detached-blob-unchanged",
+    "peer": "extension",
+    "role": "owner",
+    "blobChanged": false,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": true,
+    "expected": {
+      "row": "-"
+    }
+  },
+  {
+    "id": "ext-owner-detached-blob-changed-row5",
+    "peer": "extension",
+    "role": "owner",
+    "blobChanged": true,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "5",
+      "action": "arrive"
+    }
+  },
+  {
+    "id": "ext-owner-detached-blob-changed-row6-dirty",
+    "peer": "extension",
+    "role": "owner",
+    "blobChanged": true,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": false,
+    "stayDetached": false,
+    "expected": {
+      "row": "6",
+      "action": "create-flip-seeded",
+      "event": "seeded"
+    }
+  },
+  {
+    "id": "ext-owner-detached-second-decision",
+    "peer": "extension",
+    "role": "owner",
+    "blobChanged": false,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": true,
+    "expected": {
+      "row": "-"
+    }
+  },
+  {
+    "id": "ext-clone-stay-detached-blob-unchanged",
+    "peer": "extension",
+    "role": "clone",
+    "blobChanged": false,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": true,
+    "expected": {
+      "row": "-"
+    }
+  },
+  {
+    "id": "ext-clone-detached-blob-changed-row5",
+    "peer": "extension",
+    "role": "clone",
+    "blobChanged": true,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": false,
+    "expected": {
+      "row": "5",
+      "action": "arrive"
+    }
+  },
+  {
+    "id": "ext-clone-detached-blob-changed-row6-dirty",
+    "peer": "extension",
+    "role": "clone",
+    "blobChanged": true,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": false,
+    "stayDetached": false,
+    "expected": {
+      "row": "6",
+      "action": "detach-ask",
+      "event": "detached"
+    }
+  },
+  {
+    "id": "ext-clone-detached-second-decision",
+    "peer": "extension",
+    "role": "clone",
+    "blobChanged": false,
+    "plainCommits": false,
+    "diskEqSynced": false,
+    "diskEqBlob": true,
+    "stayDetached": true,
+    "expected": {
+      "row": "-"
+    }
+  }
+]

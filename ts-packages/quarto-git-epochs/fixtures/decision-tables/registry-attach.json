@@ -1,0 +1,293 @@
+[
+  {
+    "id": "repair-key-gone",
+    "op": "repair",
+    "entries": [],
+    "args": {
+      "path": "a.qmd",
+      "attachBlob": "b1",
+      "currentBlob": "b1",
+      "doc": "docA",
+      "generation": 2
+    },
+    "expected": {
+      "entries": [
+        {
+          "path": "a.qmd",
+          "blob": "b1",
+          "doc": "docA",
+          "gen": 2
+        }
+      ]
+    }
+  },
+  {
+    "id": "repair-current-differs",
+    "op": "repair",
+    "entries": [],
+    "args": {
+      "path": "a.qmd",
+      "attachBlob": "b1",
+      "currentBlob": "b2",
+      "doc": "docA",
+      "generation": 2
+    },
+    "expected": {
+      "entries": []
+    }
+  },
+  {
+    "id": "repair-key-present",
+    "op": "repair",
+    "entries": [
+      {
+        "path": "a.qmd",
+        "blob": "b1",
+        "doc": "docA",
+        "gen": 2
+      }
+    ],
+    "args": {
+      "path": "a.qmd",
+      "attachBlob": "b1",
+      "currentBlob": "b1",
+      "doc": "docA",
+      "generation": 2
+    },
+    "expected": {
+      "entries": [
+        {
+          "path": "a.qmd",
+          "blob": "b1",
+          "doc": "docA",
+          "gen": 2
+        }
+      ]
+    }
+  },
+  {
+    "id": "repair-no-attach-blob",
+    "op": "repair",
+    "entries": [],
+    "args": {
+      "path": "a.qmd",
+      "attachBlob": null,
+      "currentBlob": "b1",
+      "doc": "docA",
+      "generation": 2
+    },
+    "expected": {
+      "entries": []
+    }
+  },
+  {
+    "id": "reevaluate-lost-tie",
+    "op": "needsReevaluation",
+    "entries": [
+      {
+        "path": "a.qmd",
+        "blob": "b1",
+        "doc": "docA",
+        "gen": 3
+      },
+      {
+        "path": "a.qmd",
+        "blob": "b1",
+        "doc": "docB",
+        "gen": 0
+      }
+    ],
+    "args": {
+      "path": "a.qmd",
+      "attachedDoc": "docA",
+      "blob": "b1"
+    },
+    "expected": true
+  },
+  {
+    "id": "reevaluate-won-tie",
+    "op": "needsReevaluation",
+    "entries": [
+      {
+        "path": "a.qmd",
+        "blob": "b1",
+        "doc": "docA",
+        "gen": 0
+      },
+      {
+        "path": "a.qmd",
+        "blob": "b1",
+        "doc": "docB",
+        "gen": 3
+      }
+    ],
+    "args": {
+      "path": "a.qmd",
+      "attachedDoc": "docA",
+      "blob": "b1"
+    },
+    "expected": false
+  },
+  {
+    "id": "reevaluate-unregistered-document",
+    "op": "needsReevaluation",
+    "entries": [
+      {
+        "path": "a.qmd",
+        "blob": "b1",
+        "doc": "docB",
+        "gen": 3
+      }
+    ],
+    "args": {
+      "path": "a.qmd",
+      "attachedDoc": "docA",
+      "blob": "b1"
+    },
+    "expected": false
+  },
+  {
+    "id": "relabel-no-doc-at-new-blob",
+    "op": "relabel",
+    "entries": [
+      {
+        "path": "a.qmd",
+        "blob": "b1",
+        "doc": "docA",
+        "gen": 2
+      }
+    ],
+    "args": {
+      "path": "a.qmd",
+      "oldBlob": "b1",
+      "newBlob": "b2",
+      "doc": "docA"
+    },
+    "expected": {
+      "entries": [
+        {
+          "path": "a.qmd",
+          "blob": "b2",
+          "doc": "docA",
+          "gen": 2
+        }
+      ],
+      "registeredGeneration": 2,
+      "attachGeneration": 2
+    }
+  },
+  {
+    "id": "relabel-other-doc-at-new-blob",
+    "op": "relabel",
+    "entries": [
+      {
+        "path": "a.qmd",
+        "blob": "b1",
+        "doc": "docA",
+        "gen": 2
+      },
+      {
+        "path": "a.qmd",
+        "blob": "b2",
+        "doc": "docB",
+        "gen": 5
+      }
+    ],
+    "args": {
+      "path": "a.qmd",
+      "oldBlob": "b1",
+      "newBlob": "b2",
+      "doc": "docA"
+    },
+    "expected": {
+      "entries": [
+        {
+          "path": "a.qmd",
+          "blob": "b2",
+          "doc": "docA",
+          "gen": 6
+        },
+        {
+          "path": "a.qmd",
+          "blob": "b2",
+          "doc": "docB",
+          "gen": 5
+        }
+      ],
+      "registeredGeneration": 6,
+      "attachGeneration": 6
+    }
+  },
+  {
+    "id": "relabel-own-key-present",
+    "op": "relabel",
+    "entries": [
+      {
+        "path": "a.qmd",
+        "blob": "b1",
+        "doc": "docA",
+        "gen": 2
+      },
+      {
+        "path": "a.qmd",
+        "blob": "b2",
+        "doc": "docA",
+        "gen": 2
+      }
+    ],
+    "args": {
+      "path": "a.qmd",
+      "oldBlob": "b1",
+      "newBlob": "b2",
+      "doc": "docA"
+    },
+    "expected": {
+      "entries": [
+        {
+          "path": "a.qmd",
+          "blob": "b2",
+          "doc": "docA",
+          "gen": 2
+        }
+      ],
+      "registeredGeneration": 2,
+      "attachGeneration": 2
+    }
+  },
+  {
+    "id": "relabel-row-6-document",
+    "op": "relabel",
+    "entries": [
+      {
+        "path": "a.qmd",
+        "blob": "b0",
+        "doc": "docOld",
+        "gen": 3
+      }
+    ],
+    "args": {
+      "path": "a.qmd",
+      "oldBlob": "b1",
+      "newBlob": "b2",
+      "doc": "docA"
+    },
+    "expected": {
+      "entries": [
+        {
+          "path": "a.qmd",
+          "blob": "b0",
+          "doc": "docOld",
+          "gen": 3
+        },
+        {
+          "path": "a.qmd",
+          "blob": "b2",
+          "doc": "docA",
+          "gen": 4
+        }
+      ],
+      "registeredGeneration": 4,
+      "attachGeneration": 4
+    }
+  }
+]

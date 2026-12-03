@@ -10,6 +10,7 @@ export const EVENTS = [
   'moved-forward',
   'joined',
   'seeded',
+  'discarded',
 ] as const;
 export type EventKind = (typeof EVENTS)[number];
 
@@ -27,3 +28,6 @@ export const NUMBERS = {
   mtimeSkipMs: 500,
   registrySoftLimitPaths: 15_000,
 } as const;
+
+/** The Automerge change message on the owner's row 2 merge (decision AX; contract: "Discard marker"). */
+export const DISCARD_CHANGE_MESSAGE = 'git:discarded';

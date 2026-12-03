@@ -1,0 +1,38 @@
+[
+  {
+    "id": "same-text",
+    "kind": "text",
+    "text": "one\ntwo\n",
+    "expected": "sha256:c3f9c8c283a2b1f2f1896f27a01cbe3cddc0c9d93f752e4639035a0f5b36f6e8"
+  },
+  {
+    "id": "same-text-crlf",
+    "kind": "text",
+    "text": "one\r\ntwo\r\n",
+    "expected": "sha256:c3f9c8c283a2b1f2f1896f27a01cbe3cddc0c9d93f752e4639035a0f5b36f6e8"
+  },
+  {
+    "id": "same-text-lone-cr",
+    "kind": "text",
+    "text": "one\rtwo\r",
+    "expected": "sha256:c3f9c8c283a2b1f2f1896f27a01cbe3cddc0c9d93f752e4639035a0f5b36f6e8"
+  },
+  {
+    "id": "edited",
+    "kind": "text",
+    "text": "one\ntwo edited\n",
+    "expected": "sha256:371c0155e4ecb482833be70b83d6a5966e2231a587c757e1fa319d288aa5ef84"
+  },
+  {
+    "id": "text-with-nul",
+    "kind": "text",
+    "text": "one\u0000two\n",
+    "expected": "sha256:ad0f1540efd4a12d29bd1c82b6af50cb98bb243acfed5a993d57a2d6f9c0d2e0"
+  },
+  {
+    "id": "binary",
+    "kind": "binary",
+    "hex": "89504e470d0a1a0a00ff",
+    "expected": "sha256:d44c4eee8f72efac76c1f294e7260408825c8dad42adaaf6e9bee7e7ef4c7de3"
+  }
+]

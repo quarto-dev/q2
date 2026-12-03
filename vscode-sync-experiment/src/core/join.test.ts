@@ -134,6 +134,9 @@ describe('offeredModes (spec 4)', () => {
       expect(r[0]!.confirm).toBe(true);
     }
   });
+  it('loopback, no match: never editor only, even when git passes (GS-21 pins this)', () => {
+    for (const git of [false, true]) expect(items({ loopback: true, gitEnabled: git, passes: git })).not.toContain('editor-only');
+  });
   it('loopback, no match, git and passes: attach then mirror', () => {
     expect(items({ loopback: true, gitEnabled: true, passes: true })).toEqual(['clone', 'mirror']);
   });
@@ -258,6 +261,14 @@ describe('the binding writer (spec 9)', () => {
     expect(await readProjectMeta(root)).toMatchObject({ indexDocId, syncServer: hub.url, mode: 'editor-only' });
     const raw = await fs.readFile(path.join(root, '.quarto-hub', 'project.json'), 'utf8');
     expect(raw).not.toMatch(/ticket|q2preview/i);
+  });
+  it('records the hub\'s project root as hubRoot when the Join flow knows it (GS-21)', async () => {
+    await bindFolder({ root, indexDocId, syncServer: hub.url, mode: 'editor-only', hubRoot: '/work/hub-dir' });
+    expect(await readProjectMeta(root)).toMatchObject({ mode: 'editor-only', hubRoot: '/work/hub-dir' });
+  });
+  it('records no hubRoot when the hub did not report one', async () => {
+    await bindFolder({ root, indexDocId, syncServer: hub.url, mode: 'editor-only' });
+    expect(await readProjectMeta(root)).not.toHaveProperty('hubRoot');
   });
   it('seeds the local store so the first (offline) start finds the index and every file doc, and writes no file', async () => {
     await bindFolder({ root, indexDocId, syncServer: hub.url, mode: 'editor-only' });

@@ -110,10 +110,38 @@ describe('notice constants', () => {
       NOTICE_JOINED_LIVE:
         '{n} files joined live edits from collaborators that are not committed to git.',
       NOTICE_EDITS_NOT_KEPT: 'Edits made during a git operation were not kept.',
+      NOTICE_OWNER_DISCARDED: 'The project owner discarded uncommitted changes to {n} files.',
+      NOTICE_OWNER_DISCARDED_ONE: 'The project owner discarded uncommitted changes to 1 file.',
+      NOTICE_OWNER_DISCARDED_THIS_FILE: 'The project owner discarded uncommitted changes to this file.',
+      NOTICE_STOPPED_SYNCING:
+        '{n} files stopped syncing because you discarded or stashed your changes. They can resume when their text matches the shared version again.',
+      NOTICE_REVERT_BUFFER:
+        "Git replaced {path} while it had unsaved changes, and VS Code will not save over it. Use the File menu's Revert File to keep syncing.",
     });
   });
 
   it('formatNotice fills placeholders', () => {
     expect(notices.formatNotice('{n} files', { n: 3 })).toBe('3 files');
+  });
+});
+
+describe('GS-9 notice texts', () => {
+  it('pins the owner-discard forms, stopped-syncing, and revert-buffer', () => {
+    expect(notices.NOTICE_OWNER_DISCARDED).toBe(
+      'The project owner discarded uncommitted changes to {n} files.',
+    );
+    expect(notices.NOTICE_OWNER_DISCARDED_ONE).toBe(
+      'The project owner discarded uncommitted changes to 1 file.',
+    );
+    expect(notices.NOTICE_OWNER_DISCARDED_THIS_FILE).toBe(
+      'The project owner discarded uncommitted changes to this file.',
+    );
+    expect(notices.NOTICE_STOPPED_SYNCING).toBe(
+      '{n} files stopped syncing because you discarded or stashed your changes. They can resume when their text matches the shared version again.',
+    );
+    expect(notices.NOTICE_REVERT_BUFFER).toBe(
+      "Git replaced {path} while it had unsaved changes, and VS Code will not save over it. Use the File menu's Revert File to keep syncing.",
+    );
+    expect(notices.formatNotice(notices.NOTICE_REVERT_BUFFER, { path: 'a.qmd' })).toContain('replaced a.qmd while');
   });
 });

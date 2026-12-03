@@ -1,0 +1,62 @@
+[
+  {
+    "id": "same-text",
+    "kind": "text",
+    "disk": "one\ntwo\n",
+    "checkpointText": "one\ntwo\n",
+    "checkpointHash": "sha256:c3f9c8c283a2b1f2f1896f27a01cbe3cddc0c9d93f752e4639035a0f5b36f6e8",
+    "expected": {
+      "diskEqSynced": true
+    }
+  },
+  {
+    "id": "lf-checkpoint-crlf-disk",
+    "kind": "text",
+    "disk": "one\r\ntwo\r\n",
+    "checkpointText": "one\ntwo\n",
+    "checkpointHash": "sha256:c3f9c8c283a2b1f2f1896f27a01cbe3cddc0c9d93f752e4639035a0f5b36f6e8",
+    "expected": {
+      "diskEqSynced": true
+    },
+    "note": "the disk has CRLF, the checkpoint LF"
+  },
+  {
+    "id": "crlf-checkpoint-lf-disk",
+    "kind": "text",
+    "disk": "one\ntwo\n",
+    "checkpointText": "one\r\ntwo\r\n",
+    "checkpointHash": "sha256:6f4792b265fe72790b344fd3ef5294701d9d087bed9fce815c0f4bbad6d2ed87",
+    "expected": {
+      "diskEqSynced": true
+    },
+    "note": "the checkpoint has CRLF, the disk LF"
+  },
+  {
+    "id": "edited",
+    "kind": "text",
+    "disk": "one\ntwo edited\n",
+    "checkpointText": "one\ntwo\n",
+    "checkpointHash": "sha256:c3f9c8c283a2b1f2f1896f27a01cbe3cddc0c9d93f752e4639035a0f5b36f6e8",
+    "expected": {
+      "diskEqSynced": false
+    }
+  },
+  {
+    "id": "binary-same",
+    "kind": "binary",
+    "disk": "89504e470d0a1a0a00ff",
+    "checkpointHash": "sha256:d44c4eee8f72efac76c1f294e7260408825c8dad42adaaf6e9bee7e7ef4c7de3",
+    "expected": {
+      "diskEqSynced": true
+    }
+  },
+  {
+    "id": "binary-changed",
+    "kind": "binary",
+    "disk": "89504e470d0a1a0a00fe",
+    "checkpointHash": "sha256:d44c4eee8f72efac76c1f294e7260408825c8dad42adaaf6e9bee7e7ef4c7de3",
+    "expected": {
+      "diskEqSynced": false
+    }
+  }
+]

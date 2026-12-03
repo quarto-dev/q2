@@ -8,8 +8,10 @@
 //! explicit clock; it never touches Automerge or the hub.
 
 pub mod arrival;
+pub mod baseline;
 pub mod classify;
 pub mod controller;
+pub mod decide;
 pub mod numbers;
 pub mod probe;
 pub mod registry;

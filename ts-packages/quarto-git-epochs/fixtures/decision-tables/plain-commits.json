@@ -1,0 +1,59 @@
+[
+  {
+    "id": "empty-reflog",
+    "reflog": [],
+    "expected": false
+  },
+  {
+    "id": "commits-only",
+    "reflog": [
+      "commit: one",
+      "commit (amend): one again",
+      "commit (initial): first"
+    ],
+    "expected": true
+  },
+  {
+    "id": "single-commit",
+    "reflog": [
+      "commit: one"
+    ],
+    "expected": true
+  },
+  {
+    "id": "with-checkout",
+    "reflog": [
+      "commit: one",
+      "checkout: moving from main to side"
+    ],
+    "expected": false
+  },
+  {
+    "id": "with-reset-moving-to-head",
+    "reflog": [
+      "reset: moving to HEAD"
+    ],
+    "expected": false
+  },
+  {
+    "id": "merge-commit",
+    "reflog": [
+      "commit (merge): Merge branch side"
+    ],
+    "expected": false
+  },
+  {
+    "id": "cherry-pick-commit",
+    "reflog": [
+      "commit (cherry-pick): pick"
+    ],
+    "expected": false
+  },
+  {
+    "id": "revert-commit",
+    "reflog": [
+      "commit (revert): Revert \"one\""
+    ],
+    "expected": false
+  }
+]

@@ -2,7 +2,7 @@
 title: 'GS-21: Editor-only refuses a foreign checkout (R3)'
 date: 2026-12-01
 description: Makes the extension refuse to start editor-only mode in a folder whose repository identity (root commits and path prefix) does not match the hub's repo entry, or whose path is not the hub's project root (recorded at Join), before it tracks anything, and offer clone mode or a mirror instead. Updates every other editor-only binder and notes that earlier bindings are refused until rejoined.
-status: todo
+status: done
 depends-on: []
 lane: B
 epic: ../2026-11-30-git-epochs-simplification.md
@@ -69,25 +69,25 @@ and pick clone mode or a mirror. The message is extension-only text, so it lives
 
 ## Checklist
 
-- [ ] Test first, start: an editor-only `ProjectSync` start in a folder whose repository does not share a root commit
+- [x] Test first, start: an editor-only `ProjectSync` start in a folder whose repository does not share a root commit
   with the index's `repo` entry, in a folder that is not a git repository, and in a folder whose path differs from the
   recorded `hubRoot` is refused before any file is tracked (assert no handle was tracked and nothing was written), and
   the notifier gets the error naming clone mode and mirror. A start in the hub's own directory (matching identity and
   `hubRoot`) succeeds, and a project whose index has no `repo` entry starts as today. See them fail.
-- [ ] Test first, Join: `bindFolder` records `hubRoot` in `project.json` when the Join flow knows it, and
+- [x] Test first, Join: `bindFolder` records `hubRoot` in `project.json` when the Join flow knows it, and
   `offeredModes` still does not offer editor-only on a loopback server when `projectRootMatches` is false (pin the
   existing behavior).
-- [ ] Test first, the comparison cases that differ on Windows: case, a backslash, and a trailing separator, through
+- [x] Test first, the comparison cases that differ on Windows: case, a backslash, and a trailing separator, through
   `projectRootMatches` with its `platform` parameter. An 8.3 short name depends on `fs.realpath` expanding it on
   Windows, which is unverified off Windows: keep that case as a GS-28 item and say so in "Notes from the run".
-- [ ] Test first, the prefix: a folder whose repository shares a root commit with the index's `repo` entry but whose
+- [x] Test first, the prefix: a folder whose repository shares a root commit with the index's `repo` entry but whose
   `git rev-parse --show-prefix` differs from `repo.prefix` is refused. Fails before: only roots are compared.
-- [ ] Implement the check in `project-sync.ts` as described (a function such as `verifyEditorOnlyFolder(root, meta,
+- [x] Implement the check in `project-sync.ts` as described (a function such as `verifyEditorOnlyFolder(root, meta,
   index, probe): Promise<{ ok: true } | { ok: false; message: string }>`, called from `start()`), add
   `ProjectMeta.hubRoot?: string` (`core/meta.ts`) and the optional `hubRoot` parameter of `bindFolder`
   (`core/join.ts` near line 216), add `hubRoot` to `BindContext` in `src/join-command.ts` (near line 135), fill it in
   `joinSession` from `health?.projectRoot` (near line 91), and pass it from `bind()` to `bindFolder` (near line 195).
-- [ ] **Every other editor-only binder.** Under the new rule a binder that omits `hubRoot` is refused when the project's
+- [x] **Every other editor-only binder.** Under the new rule a binder that omits `hubRoot` is refused when the project's
   index has a `repo` entry. Two kinds of binder exist: callers of `bindFolder`, and code that calls `writeProjectMeta`
   with `mode: 'editor-only'` directly. Grep both (`bindFolder(` and `writeProjectMeta`) once more for any caller added
   since this plan was written. Check each, add `hubRoot` where the hub tracks git, and leave the rest unchanged (a plain
@@ -103,11 +103,11 @@ and pick clone mode or a mirror. The message is extension-only text, so it lives
   that test goes red inside GS-21 until GS-25b rewrites it; passing `hubRoot: hub.dir` would not help, because the
   clone is not `hub.dir`. It is a Playwright test, outside this plan's vitest gate, and GS-25b audits the rest of that
   file).
-- [ ] **Bindings from earlier releases.** An editor-only binding written before this plan has no `hubRoot`, so when the
+- [x] **Bindings from earlier releases.** An editor-only binding written before this plan has no `hubRoot`, so when the
   project's index has a `repo` entry it is refused after the upgrade until the user rejoins through the Join command.
   This is intended (the contract's rule needs a recorded root). Record the one-line user note in "Notes from the run"
   for GS-26's docs page.
-- [ ] Gate: the vitest suite in `vscode-sync-experiment` and its typecheck. Gordon reruns `hub-demo.e2e.ts` H2e on
+- [x] Gate: the vitest suite in `vscode-sync-experiment` and its typecheck. Gordon reruns `hub-demo.e2e.ts` H2e on
   Windows in GS-28.
 
 ## Out of scope
@@ -116,7 +116,24 @@ Changing mirror or clone modes.
 
 ## Notes from the run
 
-(Filled in when the plan runs.)
+- **Decided.** The check is `ProjectSync.verifyEditorOnlyFolder`, run right after the index loads and before any
+  `track()`. A refusal shuts the repo down, shows `notifier.error`, and throws `EditorOnlyRefusedError`;
+  `extension.ts` logs it instead of calling `showError` (no double notification). The identity probe is a real git
+  probe on the folder (independent of the gate's injected probe). The check passes no registry to `verifyIdentity`,
+  so a shallow hub directory is judged by root commits only.
+- **Test seeding.** The folder's local store must already carry the `repo` entry (Join seeds it after the hub has it).
+  Tests set the entry before `createProjectFolder` and re-seed through `bindFolder`; `HeadlessOwner.setRepo` is new.
+  The Windows comparison cases (case, backslash, trailing separator) were already pinned in `join.test.ts`
+  (`projectRootMatches`, spec 3); the 8.3 short-name case stays a GS-28 item (depends on `fs.realpath` on Windows).
+- **Binder audit.** `bindFolder`: `join-command.ts` (now passes `hubRoot`), `demo/src/demo.ts` (the demo hub runs in the
+  journal, so it passes `hubRoot: this.journal`), `hub-demo.e2e.ts` H2e (binds a clone: refused by design, red until
+  GS-25b rewrites it; a Playwright test outside this gate). `writeProjectMeta` with `mode: 'editor-only'`:
+  `editor-only.test.ts` and `follower-modes.e2e.ts` bind plain `HeadlessOwner` projects with no `repo` entry, so they
+  are unchanged. Other `writeProjectMeta` callers write mirror or clone bindings.
+- **Note for GS-26's docs page.** An editor-only binding made before this release has no `hubRoot`. For a project that
+  tracks git it is refused after the upgrade until the user rejoins through the Join command.
+- **End to end.** Not run through a real VS Code window (the Playwright suites are expected red until GS-25b). Evidence
+  is `editor-only-identity.test.ts` (real git repositories, real test hub, real `ProjectSync.start`): 7 tests.
 
 ## Clears
 

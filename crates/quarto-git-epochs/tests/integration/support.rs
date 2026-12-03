@@ -1,5 +1,7 @@
 //! Shared helpers: fixture paths and temporary repositories.
 
+use quarto_git_epochs::arrival::normalize_text;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -112,4 +114,77 @@ pub fn crlf_checkout(dir: &Path, rel: &str, blob: &[u8]) -> Vec<u8> {
     std::fs::remove_file(dir.join(rel)).unwrap();
     git(dir, &["checkout", "--", rel]);
     std::fs::read(dir.join(rel)).unwrap()
+}
+
+/// Text compares after CRLF normalization; a file with a NUL byte is binary and compares by its bytes.
+pub fn content_key(bytes: &[u8]) -> String {
+    let head = &bytes[..bytes.len().min(8000)];
+    if head.contains(&0) {
+        let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+        return format!("bytes:{hex}");
+    }
+    normalize_text(&String::from_utf8_lossy(bytes))
+}
+
+/// The comparison key of a working-tree file; empty when the file is absent.
+pub fn read_key(dir: &Path, rel: &str) -> String {
+    std::fs::read(dir.join(rel))
+        .map(|b| content_key(&b))
+        .unwrap_or_default()
+}
+
+/// Applies a `write`, `writeBinary` or `remove` scenario step. A write counts as synced at once, as the simulated
+/// peer treats it as the author's editor edit. Returns false for a git step, which the caller runs.
+pub fn apply_file_step(
+    dir: &Path,
+    step: &serde_json::Value,
+    synced: &mut HashMap<String, String, impl std::hash::BuildHasher>,
+) -> bool {
+    if let Some(w) = step.get("write") {
+        let (p, c) = (w["path"].as_str().unwrap(), w["content"].as_str().unwrap());
+        put(dir, p, c.as_bytes());
+        synced.insert(p.to_string(), content_key(c.as_bytes()));
+        return true;
+    }
+    if let Some(w) = step.get("writeBinary") {
+        let p = w["path"].as_str().unwrap();
+        let hex = w["hex"].as_str().unwrap();
+        let bytes: Vec<u8> = (0..hex.len() / 2)
+            .map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap())
+            .collect();
+        put(dir, p, &bytes);
+        synced.insert(p.to_string(), content_key(&bytes));
+        return true;
+    }
+    if let Some(r) = step.get("remove") {
+        let p = r.as_str().unwrap();
+        std::fs::remove_file(dir.join(p)).unwrap();
+        synced.remove(p);
+        return true;
+    }
+    false
+}
+
+/// Runs a scenario's `git` step in `dir` and checks its exit status against `expectFail`.
+pub fn run_git_step(dir: &Path, id: &str, label: &str, step: &serde_json::Value) {
+    let args: Vec<&str> = step["git"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a.as_str().unwrap())
+        .collect();
+    let res = Command::new("git")
+        .args(&args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    if step["expectFail"].as_bool().unwrap_or(false) {
+        assert!(!res.status.success(), "{label} was expected to fail");
+    } else {
+        assert!(
+            res.status.success(),
+            "{id}: git {args:?}: {}",
+            String::from_utf8_lossy(&res.stderr)
+        );
+    }
 }

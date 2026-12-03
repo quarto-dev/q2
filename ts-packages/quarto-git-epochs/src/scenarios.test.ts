@@ -10,7 +10,8 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { classify, type ChangedFile } from './classify.js';
 import { FIXTURES, readJson } from './fixture-io.js';
-import { contentKey, createGitProbe } from './probe.js';
+import { baselineKey } from './baseline.js';
+import { createGitProbe } from './probe.js';
 import type { ReflogMark } from './probe-types.js';
 import { cleanupTempDirs, put, tempDir } from './repo-helper.js';
 
@@ -23,6 +24,7 @@ async function runScenario(s: any): Promise<{ step: string; verdict: string }[]>
   const dir = tempDir('ge-scenario-');
   const probe = createGitProbe({ cwd: dir });
   const synced = new Map<string, string>();
+  const binaryPaths = new Set<string>(); // paths written by writeBinary steps: keyed as bytes, never sniffed
   let lastBlobs = new Map<string, string>();
   let lastHead: string | null = null;
   let mark: ReflogMark | null = null;
@@ -32,13 +34,15 @@ async function runScenario(s: any): Promise<{ step: string; verdict: string }[]>
     const label = JSON.stringify(step.git ?? step.write?.path ?? step.remove ?? step.writeBinary?.path);
     if (step.write) {
       put(dir, step.write.path, step.write.content);
-      synced.set(step.write.path, contentKey(Buffer.from(step.write.content)));
+      binaryPaths.delete(step.write.path);
+      synced.set(step.write.path, baselineKey(Buffer.from(step.write.content), false));
       continue;
     }
     if (step.writeBinary) {
       const bytes = Buffer.from(step.writeBinary.hex, 'hex');
       put(dir, step.writeBinary.path, bytes);
-      synced.set(step.writeBinary.path, contentKey(bytes));
+      binaryPaths.add(step.writeBinary.path);
+      synced.set(step.writeBinary.path, baselineKey(bytes, true));
       continue;
     }
     if (step.remove) {
@@ -77,13 +81,13 @@ async function runScenario(s: any): Promise<{ step: string; verdict: string }[]>
           nextBlobs.set(t.path, t.blob);
           let disk = '';
           try {
-            disk = contentKey(readFileSync(join(dir, t.path)));
+            disk = baselineKey(readFileSync(join(dir, t.path)), binaryPaths.has(t.path));
           } catch {
             /* removed from disk */
           }
           nextSynced.set(t.path, disk);
           if (t.blob !== lastBlobs.get(t.path) || disk !== (synced.get(t.path) ?? '')) {
-            changed.push({ path: t.path, disk, synced: synced.get(t.path) ?? '', blob: contentKey(blobBytes.get(t.blob)!) });
+            changed.push({ path: t.path, disk, synced: synced.get(t.path) ?? '', blob: baselineKey(blobBytes.get(t.blob)!, binaryPaths.has(t.path)) });
           }
         }
         // A file that left the tree (a checkout removed it) is a change too: its disk is gone, its doc is not.
@@ -91,7 +95,7 @@ async function runScenario(s: any): Promise<{ step: string; verdict: string }[]>
           if (nextBlobs.has(p) || oldBlob === undefined) continue;
           let disk = '';
           try {
-            disk = contentKey(readFileSync(join(dir, p)));
+            disk = baselineKey(readFileSync(join(dir, p)), binaryPaths.has(p));
           } catch {
             /* gone */
           }
@@ -118,6 +122,11 @@ describe('scenario step lists against real temp repos', () => {
   it('finds the scenarios', () => expect(files.length).toBeGreaterThanOrEqual(11));
   for (const f of files) {
     const s = readJson(`scenarios/${f}`);
+    // A scenario that declares `peers` is for the peer interpreters (GS-4, GS-5), not for this simulated runner.
+    if (s.peers !== undefined) {
+      it.skip(`${s.id}: declares peers; run by the peer interpreters`, () => {});
+      continue;
+    }
     it(`${s.id}: ${s.title}`, async () => {
       const results = await runScenario(s);
       const expected = s.steps.filter((x: any) => x.expect).length;

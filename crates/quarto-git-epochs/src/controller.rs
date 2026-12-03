@@ -64,6 +64,8 @@ pub struct Decision {
     pub capped: bool,
     /// Tracked regular files under the project prefix at the new HEAD.
     pub tracked: Vec<TrackedFile>,
+    /// Every regular-file path in the tree at the new HEAD, including files that do not participate.
+    pub tree_paths: Vec<String>,
     /// Colocated jj: the caller applies the step 5 fallback verdict to every changed file.
     pub jj: bool,
 }
@@ -79,6 +81,22 @@ pub struct TickResult {
     pub next_tick_ms: u64,
 }
 
+/// What the cheap state's triggers compare: the reflog stat and the index stat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Sig {
+    reflog: Option<ReflogStat>,
+    index: Option<ReflogStat>,
+}
+
+impl Sig {
+    fn of(cs: &CheapState) -> Option<Sig> {
+        Some(Sig {
+            reflog: cs.reflog,
+            index: cs.index,
+        })
+    }
+}
+
 pub struct Controller<P: ControllerProbe> {
     probe: P,
     options: ControllerOptions,
@@ -88,7 +106,7 @@ pub struct Controller<P: ControllerProbe> {
     last_head: Option<String>,
     seen_head: Option<String>,
     last_mark: Option<ReflogMark>,
-    seen_sig: Option<ReflogStat>,
+    seen_sig: Option<Sig>,
     pending: bool,
     pending_since: u64,
     quiet_since: u64,
@@ -139,6 +157,15 @@ impl<P: ControllerProbe> Controller<P> {
         self.log(&format!("git epochs off: {why}"));
     }
 
+    /// Asks for a decision as if a trigger had fired: closes the gate, and the decision follows the quiet
+    /// window. Does nothing when the controller is off or not initialized.
+    pub fn request_decision(&mut self, now_ms: u64) {
+        if self.off.is_some() || !self.initialized {
+            return;
+        }
+        self.enter_pending(now_ms);
+    }
+
     fn enter_pending(&mut self, now: u64) {
         if self.pending {
             return;
@@ -154,7 +181,7 @@ impl<P: ControllerProbe> Controller<P> {
     }
 
     /// Reads the cheap state and updates pending, the quiet window, and the stale-lock bookkeeping.
-    fn observe(&mut self, now: u64) -> (Vec<String>, Option<ReflogStat>) {
+    fn observe(&mut self, now: u64) -> (Vec<String>, Option<Sig>) {
         let cs: CheapState = self.probe.cheap_state();
         let mut blocking = Vec::new();
         for m in &cs.markers {
@@ -173,7 +200,7 @@ impl<P: ControllerProbe> Controller<P> {
         }
         self.stale_logged
             .retain(|n| cs.markers.iter().any(|m| &m.name == n));
-        let sig = cs.reflog;
+        let sig = Sig::of(&cs);
         if !blocking.is_empty() || sig != self.seen_sig {
             self.enter_pending(now);
         }
@@ -233,7 +260,7 @@ impl<P: ControllerProbe> Controller<P> {
         self.seen_head = head.clone();
         self.unborn = head.is_none();
         self.last_mark = self.probe.reflog_since(None)?.and_then(|s| s.tail);
-        self.seen_sig = self.probe.cheap_state().reflog;
+        self.seen_sig = Sig::of(&self.probe.cheap_state());
         self.initialized = true;
         Ok(())
     }
@@ -331,7 +358,7 @@ impl<P: ControllerProbe> Controller<P> {
             Ok(s) => s,
             Err(_) => return none(CONTROLLER_TICK_PENDING_MS),
         };
-        let tracked = match self.probe.ls_tree() {
+        let listing = match self.probe.ls_tree_listing() {
             Ok(t) => t,
             Err(_) => return none(CONTROLLER_TICK_PENDING_MS),
         };
@@ -340,7 +367,8 @@ impl<P: ControllerProbe> Controller<P> {
             reflog: slice.as_ref().map(|s| s.subjects.clone()),
             held: std::mem::take(&mut self.held),
             capped: capped && !quiet,
-            tracked,
+            tracked: listing.participating,
+            tree_paths: listing.all_paths,
             jj: self.probe.is_colocated_jj(),
         };
         self.last_head = head;

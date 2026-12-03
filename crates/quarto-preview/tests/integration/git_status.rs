@@ -231,3 +231,42 @@ async fn a_commit_is_listed_as_moved_forward() {
     })
     .await;
 }
+
+/// GS-19b: the index stat is a gate trigger, so an index rewrite that changes no file goes `pending` and then
+/// decides quietly; the route's `decisions` gains no entry.
+#[tokio::test]
+async fn an_index_rewrite_goes_pending_then_decides_without_a_decision_entry() {
+    for how in ["git add", "git status after mtime change"] {
+        let rig = Rig::boot(PreviewGit::Track, true).await;
+        rig.until("settled at start", |b| !flag(b, "pending")).await;
+        let before = rig.status().await["decisions"].as_array().unwrap().len();
+        // Git cannot see a change inside the index's own timestamp tick.
+        tokio::time::sleep(Duration::from_millis(1_100)).await;
+        let hooks = &rig.ctx.git_epochs().expect("tracking").hooks;
+        hooks.hold_decisions.store(true, Ordering::SeqCst);
+        if how == "git add" {
+            std::fs::write(rig.dir.join("unrelated.txt"), "x\n").unwrap();
+            git(&rig.dir, &["add", "unrelated.txt"]);
+        } else {
+            let f = std::fs::OpenOptions::new()
+                .write(true)
+                .open(rig.dir.join("index.qmd"))
+                .unwrap();
+            f.set_modified(std::time::SystemTime::now() + Duration::from_secs(5))
+                .unwrap();
+            drop(f);
+            git(&rig.dir, &["status", "--short"]);
+        }
+        rig.until(&format!("pending after {how}"), |b| flag(b, "pending"))
+            .await;
+        hooks.hold_decisions.store(false, Ordering::SeqCst);
+        let body = rig
+            .until(&format!("quiet after {how}"), |b| !flag(b, "pending"))
+            .await;
+        assert_eq!(
+            body["decisions"].as_array().unwrap().len(),
+            before,
+            "{body}"
+        );
+    }
+}

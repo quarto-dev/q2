@@ -2,7 +2,7 @@
 title: 'GS-1: Shared fixtures for the per-file decision, added beside the old ones'
 date: 2026-12-01
 description: Adds the decide (with its stayDetached input and a per-row table of actions and events), startup (over files rows, no docMatches, no attach map), baseline, baseline-key, arrival-cases, repair, and scenario-schema fixtures (including the extension-only step kinds and the step-dispatcher contract) and the validators that check them, adds the discarded event and the discard change-message key to the vocabulary and the Rust constant, adds the blob-changed-while-skipped scenario and the runnable smoke scenario, adds the new row expectations to the existing scenarios, and keeps both old suites green, without removing anything the old code reads.
-status: todo
+status: done
 depends-on: []
 lane: A
 epic: ../2026-11-30-git-epochs-simplification.md
@@ -25,9 +25,9 @@ know.
 
 ## Checklist
 
-- [ ] Test first: extend `ts-packages/quarto-git-epochs/src/fixtures.test.ts` with a validator for each new schema
+- [x] Test first: extend `ts-packages/quarto-git-epochs/src/fixtures.test.ts` with a validator for each new schema
   below, and run it to see it fail because the files are missing.
-- [ ] `decision-tables/decide.json`: the schema has a `peer` field (`hub` or `extension`) beside `role`, so the hub
+- [x] `decision-tables/decide.json`: the schema has a `peer` field (`hub` or `extension`) beside `role`, so the hub
   owner and the extension owner are separate rows (they differ in `policy`, which only the hub has), and the
   `expected.action` strings are the closed list `ordinary-sync`, `relabel`, `arrive`, `detach-notice`,
   `create-flip-seeded`, `detach-ask`, which this plan also writes into `vocabulary.json` as `actions` (two languages read
@@ -48,7 +48,7 @@ know.
   row 2 and no repeated notice). A clone peer's row 6 has the one action `detach-ask` whether or not a canonical
   document exists (decision BQ): which record entry it leaves (a `doc`, or `doc: null`) is `enact`'s choice in GS-13a,
   so `decide.json` needs no extra row for it.
-- [ ] `decision-tables/startup-decide.json` (a temporary name; GS-24 renames it to `startup.json`): the row shape
+- [x] `decision-tables/startup-decide.json` (a temporary name; GS-24 renames it to `startup.json`): the row shape
   `{ id, record, head, blobs, expected }` (the [contract's fixtures section](../../designs/git-epoch-registry-contract.md#fixtures)
   describes the same shape), where `record` is `null`, `"v1"`, or `{ head, files: { "<path>": { doc, blob, gen, state, baseline } } }` with
   `doc` a string, or `null` only when `state` is `detached` (decision BQ: a detached entry decided with nothing shared
@@ -70,18 +70,18 @@ know.
   (a version 1 record reads as no record). A corrupt record is the I/O layer's concern and gives `record: null`, so it
   has no row. Only the TypeScript package reads this file (decision BA: the hub keeps no record and runs no startup
   decision, so GS-2 has no reader). The old `startup.json` is not touched.
-- [ ] `decision-tables/baseline.json`: rows `{ id, kind: "text" | "binary", disk, checkpointHash, expected: {
+- [x] `decision-tables/baseline.json`: rows `{ id, kind: "text" | "binary", disk, checkpointHash, expected: {
   diskEqSynced } }`. `disk` is the disk text for a text row and hex for a binary row. `checkpointHash` is
   `sha256:<hex>` of the checkpoint's bytes as the hub read them (the UTF-8 of the checkpoint text, with its own line
   endings, not folded), and for a binary row `sha256:<hex>` of the file's bytes. Rows: the same text, the same text with
   CRLF in both directions (an LF checkpoint with a CRLF disk, and a CRLF checkpoint with an LF disk), an edited text,
   and a binary file, with the expected `diskEqSynced` from the [line-ending rule](../../designs/git-epoch-registry-contract.md#last-synced-baseline).
-- [ ] `decision-tables/baseline-key.json` (decision T): the golden `baselineKey` values for the same text, the same
+- [x] `decision-tables/baseline-key.json` (decision T): the golden `baselineKey` values for the same text, the same
   text with CRLF (equal keys), the same text with a lone CR (also an equal key: `normalizeText` folds a bare `\r` as
   well as `\r\n`, arrival.ts near line 39), an edited text, a text file whose bytes contain a NUL (still hashed as
   text, because the document kind decides), and a binary file. Only the TypeScript package reads it; the validator in `fixtures.test.ts`
   checks the shape.
-- [ ] `decision-tables/arrival-cases.json` (decision X; a temporary name that GS-24 renames to `arrival.json`): the
+- [x] `decision-tables/arrival-cases.json` (decision X; a temporary name that GS-24 renames to `arrival.json`): the
   contract's shape (`peer`, `role`, `policy`, `kind`, `disk`, `doc`, `attached`, `canonicalUnavailable`,
   `liveUnderOtherPath`, `caseCollision`, and `expected: { case, action, event }`; no `blob`, no `retiredByOther`, and no
   `jj`, because arrival is unsupported under colocated jj). Carry over the old rows that survive (the Create, Attach, and
@@ -89,7 +89,7 @@ know.
   step 5 rows (a dirty file) into `decide.json` as row 6, and move the three old colocated-jj rows into `decide.json` as
   rows 5 and 6 with `jj: true`. A `ReadOnly` create leaves its document unregistered, so its row's `event` is none. Three judgments the contract leaves open are fixed here (decision CB): a `ReadOnly` hub at row 6 follows the owner's row 6 (`create-flip-seeded`, `seeded`), there is no row 4 under colocated jj, and a detached file whose blob changed has `plainCommits` false. The
   old `arrival.json` is not touched.
-- [ ] `decision-tables/registry-attach.json` (a temporary name; GS-24 merges its rows into `registry.json` and deletes
+- [x] `decision-tables/registry-attach.json` (a temporary name; GS-24 merges its rows into `registry.json` and deletes
   it): rows for repair by attach blob with `args: { path, attachBlob, currentBlob, doc, generation }` (key gone and
   `attachBlob` equal to `currentBlob`: repair; key gone and `currentBlob` different: no repair; key present: no
   repair; a document with no attach blob: no repair; decision P) and for re-evaluation that runs only for a registered
@@ -100,7 +100,7 @@ know.
   document, so the rule does not count it; GS-2 and GS-3b read this row); a row 6 document gives `max + 1`; each row also expects the attach entry's generation to equal the registered one, as the contract's
   relabel rule says). The new rows are in a new file because the old registry readers panic on an unknown op
   and read a `retired` field that the new rows do not have. `registry.json` is not touched.
-- [ ] Scenario schema: the `docEdit`, `sync`, `peerRegister`, `peerRelabel`, `bufferOpen`, `bufferType`,
+- [x] Scenario schema: the `docEdit`, `sync`, `peerRegister`, `peerRelabel`, `bufferOpen`, `bufferType`,
   `bufferSave`, and `fsEvent` steps (decision R), the extension-only step kinds below (decision BT), the per-step
   `peer` tag, and the `expect` shape (`rows`, `doc`, `disk`, `pointer`; a `rows` value is a row or `-` for a file that
   is not a candidate), validated in `fixtures.test.ts`.
@@ -130,7 +130,7 @@ know.
     every `expect` (near lines 92 to 95): rewrite it to require exactly one key from the step-kind list (the old four,
     the new steps above, and the contract's step list), allow `peer`, `expect`, and `expectFail` beside it, keep allowing
     the old steps' `expectFail`, and relax the verdict clause to "present on steps of a scenario with no `peers`".
-- [ ] `fixtures/scenarios/runner-smoke.json` (F-97), with `peers: ["hub", "clone"]` and no `peer` tags (each
+- [x] `fixtures/scenarios/runner-smoke.json` (F-97), with `peers: ["hub", "clone"]` and no `peer` tags (each
   interpreter plays only its own peer and skips steps tagged for the other, so an untagged step runs in both). The step
   order is the order that can run: `git init -b main`, `git config user.email`, `git config user.name`, `git config
   core.autocrlf false`, `git config commit.gpgsign false` (a runner's global signing setting must not fail the
@@ -140,7 +140,7 @@ know.
   GS-5 state it), so a scenario that needs the peer to see an author edit follows the `write` with an `fsEvent`: the
   file ends with `write` `a.qmd` (`"one\ntwo\nthree\n"`), `fsEvent` `{ path, when: "now" }`, `sync`, and an `expect` on
   `doc` and `disk`. GS-4 and GS-5 both run this file.
-- [ ] `fixtures/scenarios/blob-changed-while-skipped.json` ([contract, Fixtures](../../designs/git-epoch-registry-contract.md#fixtures),
+- [x] `fixtures/scenarios/blob-changed-while-skipped.json` ([contract, Fixtures](../../designs/git-epoch-registry-contract.md#fixtures),
   F-91): `peers: ["hub", "clone"]`. A file's blob changes at a commit while the file is absent from the disk (so a
   decision skips it), and the file then returns with the new blob's text. Steps: init and the four `config` steps (the smoke scenario's, including `commit.gpgsign false`);
   `write` `a.qmd` (`"one\n"`) and `b.qmd`; `git add a.qmd b.qmd`; `git commit -m base`; `sync`; `write` `a.qmd`
@@ -154,7 +154,7 @@ know.
   `pointer: flipped` pins). The validator checks the shape. **GS-6b-2 runs it first, in the hub interpreter**; GS-5's runner skips it
   through a named skip list until then, and the old runners skip any scenario that declares `peers`, so nothing is red
   here. The TypeScript interpreter takes it up in GS-13a.
-- [ ] Add `expect.rows` only to the steps of the 11 existing scenarios that **already carry a `verdict`** (the last one
+- [x] Add `expect.rows` only to the steps of the 11 existing scenarios that **already carry a `verdict`** (the last one
   or two git steps of each), beside it: a step with an `expect` and no `verdict` panics the old Rust runner
   (`scenarios.rs` near line 186) and fails the old TypeScript runner (`scenarios.test.ts` near line 104). The values
   are in [Row expectations for the existing scenarios](#row-expectations-for-the-existing-scenarios) below. **Derivation
@@ -162,7 +162,7 @@ know.
   `write` step counts as the peer's own synced edit; list in `rows` every path that is tracked at HEAD after the step
   (only listed paths are asserted, so a path left out is not checked). A step whose gate would hold the decision (a
   stopped rebase) gets no `rows`.
-- [ ] `vocabulary.json`: add `discarded` to `events`, add the `actions` list, and add the discard marker's change
+- [x] `vocabulary.json`: add `discarded` to `events`, add the `actions` list, and add the discard marker's change
   message as the string key `"discardChangeMessage": "git:discarded"` (decision AX; the name is this plan's choice, and
   the contract's Fixtures section leaves it to GS-1). Add `discarded` in every copy of the event list, appended
   **last** in each (the exact-equality tests would fail otherwise): `vocabulary.rs` (`EVENTS: [&str; 10]` becomes 11,
@@ -181,7 +181,7 @@ know.
   GS-23b drop them from the enums only together with the JSON (see those plans). **There is no `discarded-cbor.json`**
   (decision AX: the owner's discard is a change message, not an ephemeral CBOR message). GS-10 commits the one golden
   document that carries the message, and GS-9 owns the metadata reader.
-- [ ] `decision-tables/plain-commits.json`: rows `{ id, reflog: [subjects], expected }` for an empty reflog (false), a
+- [x] `decision-tables/plain-commits.json`: rows `{ id, reflog: [subjects], expected }` for an empty reflog (false), a
   span of `commit:`, `commit (amend):`, and `commit (initial):` subjects (true), a span with a `checkout` entry (false),
   and a span with `reset: moving to HEAD` (false). It also has one row each for the three commit kinds that git's
   reflog writes with a different subject and that are **not** plain: `commit (merge): ...`, `commit (cherry-pick): ...`,
@@ -189,19 +189,19 @@ know.
   `commit (initial):`, so a hand-resolved merge or a cherry-pick is not a plain commit and its files are not relabeled
   as an author's edit; these rows pin that against a future loosening of the match. Both languages read the file (GS-2
   and GS-3b).
-- [ ] Pin the golden documents against line-ending conversion: add `ts-packages/quarto-git-epochs/fixtures/golden/*.bin
+- [x] Pin the golden documents against line-ending conversion: add `ts-packages/quarto-git-epochs/fixtures/golden/*.bin
   binary` to the repository's root `.gitattributes`, beside the other byte-exact fixture pins. The Automerge documents
   contain NUL bytes, which git's heuristic usually treats as binary, but a Windows checkout with `core.autocrlf=true`
   must never be left to guess about a byte-compared fixture. The JSON fixtures carry CRLF and NUL as escapes, never as
   raw bytes, so they need no pin.
-- [ ] The old simulated scenario runners (`scenarios.rs` and `scenarios.test.ts`) skip any scenario that declares
+- [x] The old simulated scenario runners (`scenarios.rs` and `scenarios.test.ts`) skip any scenario that declares
   `peers`, so the new scenarios and the new step kinds never reach them. The skip happens **before the run**, as a
   `continue` in the Rust loop and an `it.skip` (or a filter) in the TypeScript one: both loops assert
   `results.len() >= expected` after the run (`scenarios.rs` near line 217, `scenarios.test.ts` near lines 123 to 124), so
   a skip that returns an empty result fails that assertion for `runner-smoke.json` and for
   `blob-changed-while-skipped.json`. Test first: add both files and see both old runners fail on them, then add the
   skip.
-- [ ] Gate: `npx vitest run` and `npm run typecheck` in `ts-packages/quarto-git-epochs`,
+- [x] Gate: `npx vitest run` and `npm run typecheck` in `ts-packages/quarto-git-epochs`,
   `cargo clippy -p quarto-git-epochs --all-targets -- -D warnings`, and `cargo nextest run -p quarto-git-epochs` (the Rust
   side must still pass: it reads only the old files, plus the vocabulary change above), plus the Windows cross-check from
   `.claude/rules/cross-platform.md` (this plan edits `vocabulary.rs` and `scenarios.rs`).
@@ -271,7 +271,21 @@ startup fixture (decision BA). The change-metadata reader (GS-9) and the golden 
 
 ## Notes from the run
 
-(Filled in when the plan runs.)
+- `fixtures.test.ts` gained a validator per new schema plus semantic checks: each `decide.json` row is evaluated
+  against the contract table, `startup-decide.json` expectations are recomputed from the record, and the hashes in
+  `baseline.json` and `baseline-key.json` are recomputed. Run first, it failed on the missing files.
+- Decided: a text row of `baseline.json` carries an extra field, `checkpointText`, so the validator can recompute
+  `checkpointHash` and `diskEqSynced`; readers ignore it. `ReadOnly` arrival rows that differ from the document
+  are case `create` with action `create-from-disk-unregistered` and no event (the plan's rule). The extra `forkSyncs` field
+  of the carried-over fork rows stays. Rows under `jj: true` exist for all three peers at rows 5 and 6 only.
+- Decided: `blob-changed-while-skipped.json` puts its `expect` on `sync` steps that follow the commit and the
+  restore, because the interpreters never sync implicitly.
+- Decided: the TypeScript `DISCARD_CHANGE_MESSAGE` constant is left to GS-9, as the plan says; only the Rust constant
+  was added here.
+- Snapshots: none. Fixture changes: 10 existing scenarios modified (`expect.rows` added), 2 scenarios added, 7
+  decision tables added, `vocabulary.json` modified.
+- End to end: no user-visible surface. Gate output: `npx vitest run` 231 passed, 2 skipped (the two peer scenarios);
+  `nextest -p quarto-git-epochs` 92 passed; clippy (host and `x86_64-pc-windows-msvc`) clean; `cargo xtask lint` clean.
 
 ## Clears
 

@@ -4,31 +4,15 @@
 //! peer decides, then re-baselines. Set `SCENARIO_TRACE=1` to print every step's verdict.
 //! Colocated-jj scenarios run when `jj` is on PATH and skip with a message otherwise.
 
-use crate::support::{fixtures_dir, git, put, temp_dir};
-use quarto_git_epochs::arrival::normalize_text;
+use crate::support::{
+    apply_file_step, content_key, fixtures_dir, git, put, read_key, run_git_step, temp_dir,
+};
 use quarto_git_epochs::classify::{ChangedFile, ClassifyInput, Peer, Verdict, classify};
 use quarto_git_epochs::probe::{
     ControllerProbe, GitProbe, ProbeOptions, ReflogMark, SubprocessProbe,
 };
 use std::collections::HashMap;
-use std::path::Path;
 use std::process::Command;
-
-/// Text compares after CRLF normalization; a file with a NUL byte is binary and compares by its bytes.
-fn content_key(bytes: &[u8]) -> String {
-    let head = &bytes[..bytes.len().min(8000)];
-    if head.contains(&0) {
-        let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-        return format!("bytes:{hex}");
-    }
-    normalize_text(&String::from_utf8_lossy(bytes))
-}
-
-fn read_key(dir: &Path, rel: &str) -> String {
-    std::fs::read(dir.join(rel))
-        .map(|b| content_key(&b))
-        .unwrap_or_default()
-}
 
 struct Outcome {
     step: String,
@@ -61,50 +45,10 @@ fn run_scenario(s: &serde_json::Value) -> Vec<Outcome> {
             .or_else(|| step["remove"].as_str().map(str::to_string))
             .or_else(|| step["writeBinary"]["path"].as_str().map(str::to_string))
             .unwrap_or_default();
-        if let Some(w) = step.get("write") {
-            let (p, c) = (w["path"].as_str().unwrap(), w["content"].as_str().unwrap());
-            put(&dir, p, c.as_bytes());
-            synced.insert(p.to_string(), content_key(c.as_bytes()));
+        if apply_file_step(&dir, step, &mut synced) {
             continue;
         }
-        if let Some(w) = step.get("writeBinary") {
-            let p = w["path"].as_str().unwrap();
-            let hex = w["hex"].as_str().unwrap();
-            let bytes: Vec<u8> = (0..hex.len() / 2)
-                .map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap())
-                .collect();
-            put(&dir, p, &bytes);
-            synced.insert(p.to_string(), content_key(&bytes));
-            continue;
-        }
-        if let Some(r) = step.get("remove") {
-            let p = r.as_str().unwrap();
-            std::fs::remove_file(dir.join(p)).unwrap();
-            synced.remove(p);
-            continue;
-        }
-        // A git step.
-        let args: Vec<&str> = step["git"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|a| a.as_str().unwrap())
-            .collect();
-        let res = Command::new("git")
-            .args(&args)
-            .current_dir(&dir)
-            .output()
-            .unwrap();
-        let expect_fail = step["expectFail"].as_bool().unwrap_or(false);
-        if expect_fail {
-            assert!(!res.status.success(), "{label} was expected to fail");
-        } else {
-            assert!(
-                res.status.success(),
-                "{id}: git {args:?}: {}",
-                String::from_utf8_lossy(&res.stderr)
-            );
-        }
+        run_git_step(&dir, id, &label, step);
 
         let head = probe.head_sha().unwrap();
         let verdict: &'static str = if head.is_none() || !probe.cheap_state().markers.is_empty() {
@@ -207,6 +151,11 @@ fn every_scenario_file_runs_against_real_git() {
     for f in files {
         let s: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&f).unwrap()).unwrap();
+        // A scenario that declares `peers` is for the peer interpreters (GS-4, GS-5), not for
+        // this simulated runner. Skip before the run: the length assertion below needs results.
+        if s.get("peers").is_some() {
+            continue;
+        }
         let results = run_scenario(&s);
         let expected = s["steps"]
             .as_array()

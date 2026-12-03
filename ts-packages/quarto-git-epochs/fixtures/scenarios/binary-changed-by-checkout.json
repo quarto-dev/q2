@@ -94,7 +94,11 @@
         "main"
       ],
       "expect": {
-        "verdict": "checkout"
+        "verdict": "checkout",
+        "rows": {
+          "img.png": "5",
+          "a.qmd": "-"
+        }
       }
     }
   ]

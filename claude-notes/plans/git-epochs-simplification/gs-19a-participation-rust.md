@@ -2,7 +2,7 @@
 title: 'GS-19a: Participation attributes in the Rust probe and the hub (R1)'
 date: 2026-12-01
 description: 'Excludes files with a filter, ident, or working-tree-encoding attribute from participation in the Rust probe and the hub (filter_attributes, TreeListing, Decision.tree_paths, SwitchInput.tree_paths), so Git LFS and similar files sync as ordinary files instead of being reseeded at every checkout, without unlisting a document whose file only gained such an attribute.'
-status: todo
+status: done
 depends-on: []
 lane: B
 epic: ../2026-11-30-git-epochs-simplification.md
@@ -46,8 +46,8 @@ The `eol` attribute needs no exclusion, because the comparisons already fold lin
 
 ## Checklist
 
-- [ ] Tests first, as above; see them fail.
-- [ ] `crates/quarto-git-epochs/src/probe.rs`, the attribute query, an inherent method of `SubprocessProbe` (the hub
+- [x] Tests first, as above; see them fail.
+- [x] `crates/quarto-git-epochs/src/probe.rs`, the attribute query, an inherent method of `SubprocessProbe` (the hub
   and the controller reach it through `ls_tree_listing`, not directly):
 
   ```rust
@@ -59,7 +59,7 @@ The `eol` attribute needs no exclusion, because the comparisons already fold lin
 
   It feeds the paths NUL-separated on stdin through the existing `self.ok(args, Some(input))` (`probe.rs`, near line
   250) and parses the NUL-separated `path, attribute, value` triples. GS-20a applies the same rule in TypeScript.
-- [ ] `probe.rs`, the listing: the participation filter is applied in one place. Add
+- [x] `probe.rs`, the listing: the participation filter is applied in one place. Add
 
   ```rust
   pub struct TreeListing { pub participating: Vec<TrackedFile>, pub all_paths: Vec<String> }
@@ -75,15 +75,15 @@ The `eol` attribute needs no exclusion, because the comparisons already fold lin
   `ls_tree`, so there is no recursion), then makes one `filter_attributes` call over every path: `all_paths` the
   unfiltered regular-file paths, `participating` the rest. The trait method `ls_tree` on `SubprocessProbe` becomes
   `self.ls_tree_listing().map(|l| l.participating)`, so every existing caller sees the filtered list without a change.
-- [ ] `controller.rs`: `Decision` (near line 58) gains `pub tree_paths: Vec<String>` (the unfiltered paths at the new
+- [x] `controller.rs`: `Decision` (near line 58) gains `pub tree_paths: Vec<String>` (the unfiltered paths at the new
   HEAD), and `tick` fills it and `tracked` from one `self.probe.ls_tree_listing()` call in place of the
   `self.probe.ls_tree()` call near line 334; the only `Decision` literal is the one near line 338, and no test builds
   one.
-- [ ] Hub, `crates/quarto-hub/src/git_epochs.rs`: `startup` (near line 362) reads `self.probe.ls_tree_listing()`
+- [x] Hub, `crates/quarto-hub/src/git_epochs.rs`: `startup` (near line 362) reads `self.probe.ls_tree_listing()`
   instead of `ls_tree()` and uses `participating`. `SwitchInput` (near line 1091) gains `tree_paths: BTreeSet<String>`
   (from `Decision.tree_paths`; the re-evaluation caller passes an empty set, because a `force` run computes no
   removals). The hub keeps **no** field of its own for the tree: the decision carries it.
-- [ ] The removal computation in `switch` (near lines 666 to 675) changes from "indexed files that were in `prev` and
+- [x] The removal computation in `switch` (near lines 666 to 675) changes from "indexed files that were in `prev` and
   are not in `tracked`" to "indexed files that are not in `SwitchInput.tree_paths` (the unfiltered tree carried by the
   decision) and that were tracked before". Before [GS-6a-1](gs-06a1-hub-decision-wiring.md) the "tracked before" test is
   the existing `prev` map; GS-6a-1 turns it into "has an attachment" (until then a file that gained the attribute and is later removed by git is
@@ -91,7 +91,7 @@ The `eol` attribute needs no exclusion, because the comparisons already fold lin
   still in the tree, so it is not unlisted; a file git removed is not in the tree, so it is. (A file that carried the
   attribute from its first appearance has no previous record and is not unlisted when git removes it; it was never
   attached by a decision.)
-- [ ] Gate: `cargo clippy -p quarto-git-epochs -p quarto-hub --all-targets -- -D warnings` and
+- [x] Gate: `cargo clippy -p quarto-git-epochs -p quarto-hub --all-targets -- -D warnings` and
   `cargo nextest run -p quarto-git-epochs -p quarto-hub`, plus the Windows cross-check. The fake filter needs `sh`; on
   Windows it runs through Git for Windows, so flag it for GS-28.
 
@@ -101,7 +101,21 @@ The gate triggers (GS-19b) and the TypeScript probe (GS-20a).
 
 ## Notes from the run
 
-(Filled in when the plan runs.)
+- Tests first: the probe tests and the hub removal test were written before the implementation. The hub removal
+  test failed first (`a.qmd` unlisted, as the plan predicts). The probe tests failed to compile (no
+  `filter_attributes`); the plan's `todo!()` stub did not exist in the tree, so the failure was a compile error.
+- Decided: `filter_attributes` is an inherent method on `SubprocessProbe`, and `ls_tree_all` is private. The
+  `working-tree-encoding` fixture is UTF-16 with a BOM, because git refuses `utf-16` without one.
+- Decided: the "checkout across a filtered file" hub test waits 600 ms before `sync_all`, because the periodic pass
+  skips a file written in the last 500 ms (G1).
+- The hub test `a_checkout_across_a_filtered_file_creates_no_seeded_doc_and_no_flip` already passed once the probe
+  filtered `ls_tree`, since startup and `tick` both read the filtered list; the removal test is the one the hub
+  change (`SwitchInput.tree_paths`) turns green.
+- Windows cross-check: `cargo clippy -p quarto-git-epochs --all-targets --target x86_64-pc-windows-msvc` is clean.
+  `quarto-hub` cannot cross-check from macOS (aws-lc-sys C build); a Windows user should run
+  `cargo clippy -p quarto-hub --all-targets -- -D warnings`. The fake-filter tests use `cat` as the clean and smudge
+  command, which Git for Windows provides; flag for GS-28.
+- No snapshot files changed.
 
 ## Clears
 

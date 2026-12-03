@@ -129,8 +129,7 @@ pub fn plan_register(v: &RegistryView, e: &Entry) -> Vec<RegistryOp> {
     }]
 }
 
-/// One change: add `(path, newBlob, doc)` with the doc's generation and remove the old key (G8). When the doc
-/// has no entry under the old blob (a step 5 fallback doc), the new entry gets `max + 1`. Equal blobs plan nothing.
+/// Kept for the hub's existing commit path until GS-22: the ops of [`plan_relabel`].
 pub fn plan_move_forward(
     v: &RegistryView,
     path: &str,
@@ -138,26 +137,7 @@ pub fn plan_move_forward(
     new_blob: &str,
     doc: &str,
 ) -> Vec<RegistryOp> {
-    // Nothing moves when the blob did not change (a file swept into a commit batch only because its disk differed
-    // from the synced text). Without this, Put(k) then Delete(k) would remove the entry.
-    if old_blob == new_blob {
-        return vec![];
-    }
-    let old_key = format!("{path}{NUL}{old_blob}{NUL}{doc}");
-    let new_key = format!("{path}{NUL}{new_blob}{NUL}{doc}");
-    match has_entry(v, &old_key) {
-        Some(generation) => vec![
-            RegistryOp::Put {
-                key: new_key,
-                generation,
-            },
-            RegistryOp::Delete { key: old_key },
-        ],
-        None => vec![RegistryOp::Put {
-            key: new_key,
-            generation: next_generation(v, path),
-        }],
-    }
+    plan_relabel(v, path, old_blob, new_blob, doc).ops
 }
 
 /// The `reset --hard` step: grow-only `retired`; the entry stays in `entries`. The retired value copies the
@@ -218,4 +198,95 @@ pub fn case_collisions(v: &RegistryView) -> BTreeSet<String> {
 /// fork rule (G12) then applies.
 pub fn live_elsewhere(v: &RegistryView, doc: &str, path: &str) -> bool {
     v.entries.iter().any(|e| e.doc == doc && e.path != path)
+}
+
+pub struct RelabelPlan {
+    pub ops: Vec<RegistryOp>,
+    /// The generation of the Put; `None` when nothing is planned.
+    pub generation: Option<i64>,
+}
+
+/// Decision AD: one change that adds `(path, new_blob, doc)` and removes `(path, old_blob, doc)`. The new entry
+/// keeps the document's generation only when no *other* document is registered at `(path, new_blob)`; otherwise it
+/// takes `max + 1`, so a relabel never displaces an established document. A document with no entry under the old
+/// blob (a row 6 document) gets `max + 1`. Equal blobs plan nothing.
+pub fn plan_relabel(
+    v: &RegistryView,
+    path: &str,
+    old_blob: &str,
+    new_blob: &str,
+    doc: &str,
+) -> RelabelPlan {
+    let none = RelabelPlan {
+        ops: vec![],
+        generation: None,
+    };
+    // Nothing moves when the blob did not change; without this, Put(k) then Delete(k) would remove the entry.
+    if old_blob == new_blob {
+        return none;
+    }
+    let old_key = format!("{path}{NUL}{old_blob}{NUL}{doc}");
+    let new_key = format!("{path}{NUL}{new_blob}{NUL}{doc}");
+    let other_at_new = v
+        .entries
+        .iter()
+        .any(|e| e.path == path && e.blob == new_blob && e.doc != doc);
+    let generation = match has_entry(v, &old_key) {
+        Some(g) if !other_at_new => g,
+        Some(_) => next_generation(v, path),
+        None => match has_entry(v, &new_key) {
+            // A row 6 document that already holds the new key: nothing to register.
+            Some(g) if !other_at_new => {
+                return RelabelPlan {
+                    ops: vec![],
+                    generation: Some(g),
+                };
+            }
+            _ => next_generation(v, path),
+        },
+    };
+    let mut ops = vec![RegistryOp::Put {
+        key: new_key,
+        generation,
+    }];
+    if has_entry(v, &old_key).is_some() {
+        ops.push(RegistryOp::Delete { key: old_key });
+    }
+    RelabelPlan {
+        ops,
+        generation: Some(generation),
+    }
+}
+
+/// Decision P: registers `(path, attach_blob, doc)` at `generation` only when the key is gone AND `attach_blob`
+/// still equals the peer's current HEAD blob for the path.
+pub fn plan_repair_attached(
+    v: &RegistryView,
+    path: &str,
+    attach_blob: &str,
+    current_blob: &str,
+    doc: &str,
+    generation: i64,
+) -> Vec<RegistryOp> {
+    if attach_blob != current_blob {
+        return vec![];
+    }
+    plan_register(
+        v,
+        &Entry {
+            path: path.into(),
+            blob: attach_blob.into(),
+            doc: doc.into(),
+            generation,
+        },
+    )
+}
+
+/// True only for `attached_doc` registered at `(path, blob)` that is not canonical there.
+pub fn needs_reevaluation(v: &RegistryView, path: &str, attached_doc: &str, blob: &str) -> bool {
+    let registered = v
+        .entries
+        .iter()
+        .any(|e| e.path == path && e.blob == blob && e.doc == attached_doc);
+    registered && canonical(v, path, blob).is_some_and(|c| c.doc != attached_doc)
 }

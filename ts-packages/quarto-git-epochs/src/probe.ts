@@ -1,13 +1,11 @@
 /**
  * Node-only entry (`@quarto/quarto-git-epochs/probe`): the git subprocess probe. Plumbing only, no shell,
  * `GIT_OPTIONAL_LOCKS=0`, a timeout per call, forward-slash output (G3, G4). Browser clients import only the
- * package root; this file uses `node:child_process`, `node:fs`, and `node:crypto`.
+ * package root; this file uses `node:child_process`, and `node:fs`.
  */
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { normalizeText } from './arrival.js';
 import { toForwardSlashes } from './paths.js';
 import {
   type CheapState,
@@ -30,14 +28,7 @@ export interface ProbeOptions {
   timeoutMs?: number;
 }
 
-/** Text compares after CRLF normalization; a file with a NUL byte is binary and compares by byte hash. */
-export function contentKey(bytes: Uint8Array): string {
-  const buf = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (buf.subarray(0, 8000).includes(0)) return `sha256:${createHash('sha256').update(buf).digest('hex')}`;
-  return normalizeText(buf.toString('utf8'));
-}
-
-const STATE_MARKERS = ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply', 'sequencer', 'BISECT_LOG'];
+const STATE_MARKERS = ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply', 'sequencer', 'BISECT_LOG', 'SQUASH_MSG'];
 const LOCK_MARKERS = ['index.lock'];
 const JJ_LOCK = '.jj/working_copy/working_copy.lock';
 
@@ -111,6 +102,7 @@ export function createGitProbe(opts: ProbeOptions): NodeGitProbe {
     prefix: string;
     markers: { name: string; kind: 'lock' | 'state'; path: string }[];
     reflogPath: string;
+    indexPath: string;
     jj: boolean;
   }
   let resolved: Promise<Resolved> | null = null;
@@ -119,7 +111,7 @@ export function createGitProbe(opts: ProbeOptions): NodeGitProbe {
   /** Resolved once with `--git-path`, so linked worktrees and `GIT_DIR` setups find the right files. */
   function resolve(): Promise<Resolved> {
     resolved ??= (async () => {
-      const names = [...LOCK_MARKERS, ...STATE_MARKERS, 'logs/HEAD'];
+      const names = [...LOCK_MARKERS, ...STATE_MARKERS, 'index', 'logs/HEAD'];
       const args = ['rev-parse', '--path-format=absolute', '--show-toplevel', '--show-prefix'];
       for (const n of names) args.push('--git-path', n);
       const lines = (await ok(args)).split('\n');
@@ -140,6 +132,7 @@ export function createGitProbe(opts: ProbeOptions): NodeGitProbe {
         prefix: (prefix ?? '').replace(/\/$/, ''),
         markers,
         reflogPath: paths[names.length - 1]!,
+        indexPath: paths[names.length - 2]!,
         jj,
       };
       resolvedSync = r;
@@ -258,6 +251,18 @@ export function createGitProbe(opts: ProbeOptions): NodeGitProbe {
       return { subjects: subjects(0), tail, markFound: false };
     },
 
+    async skipWorktree(paths: string[]): Promise<Set<string>> {
+      const out = new Set<string>();
+      for (let i = 0; i < paths.length; i += 500) {
+        const chunk = paths.slice(i, i + 500);
+        const text = await ok(['ls-files', '-v', '-z', '--', ...chunk]);
+        for (const rec of text.split('\0')) {
+          if (rec.length > 2 && rec[0] === 'S' && rec[1] === ' ') out.add(rec.slice(2));
+        }
+      }
+      return out;
+    },
+
     cheapState(): CheapState {
       const r = resolvedSync;
       if (!r) throw new Error('cheapState() before the first async probe call; call ready() first');
@@ -272,7 +277,12 @@ export function createGitProbe(opts: ProbeOptions): NodeGitProbe {
         if (st) markers.push({ name: JJ_LOCK, kind: 'lock', mtimeMs: st.mtimeMs });
       }
       const rl = statOrNull(r.reflogPath);
-      return { markers, reflog: rl ? { size: rl.size, mtimeMs: rl.mtimeMs } : null };
+      const ix = statOrNull(r.indexPath);
+      return {
+        markers,
+        reflog: rl ? { size: rl.size, mtimeMs: rl.mtimeMs } : null,
+        index: ix ? { size: ix.size, mtimeMs: ix.mtimeMs } : null,
+      };
     },
 
     isColocatedJj() {

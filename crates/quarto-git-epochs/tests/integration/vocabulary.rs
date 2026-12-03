@@ -1,6 +1,6 @@
 use crate::support::read_fixture_json;
 use quarto_git_epochs::numbers;
-use quarto_git_epochs::vocabulary::{EVENTS, EventKind, SWAP_EVENTS};
+use quarto_git_epochs::vocabulary::{DISCARD_CHANGE_MESSAGE, EVENTS, EventKind, SWAP_EVENTS};
 
 #[test]
 fn exported_event_kinds_equal_the_vocabulary_fixture() {
@@ -12,6 +12,12 @@ fn exported_event_kinds_equal_the_vocabulary_fixture() {
         .map(|s| s.as_str().unwrap())
         .collect();
     assert_eq!(EVENTS.to_vec(), events);
+    assert_eq!(EventKind::ALL.len(), EVENTS.len());
+    assert_eq!(
+        EventKind::ALL.len(),
+        events.len(),
+        "the enum and the fixture list the same events"
+    );
     let swap: Vec<&str> = v["swapEvents"]
         .as_array()
         .unwrap()
@@ -19,6 +25,16 @@ fn exported_event_kinds_equal_the_vocabulary_fixture() {
         .map(|s| s.as_str().unwrap())
         .collect();
     assert_eq!(SWAP_EVENTS.to_vec(), swap);
+}
+
+#[test]
+fn the_discard_change_message_equals_the_vocabulary_fixture() {
+    let v = read_fixture_json("vocabulary.json");
+    assert_eq!(
+        v["discardChangeMessage"].as_str(),
+        Some(DISCARD_CHANGE_MESSAGE)
+    );
+    assert_eq!(DISCARD_CHANGE_MESSAGE, "git:discarded");
 }
 
 #[test]

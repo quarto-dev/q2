@@ -50,3 +50,13 @@ export const NOTICE_UNAVAILABLE = "The project owner's version of this file is n
 export const NOTICE_DETACHED = FILES_DETACHED;
 export const NOTICE_JOINED_LIVE = FILES_JOINED_LIVE;
 export const NOTICE_EDITS_NOT_KEPT = GIT_OP_EDITS_DROPPED;
+
+// The owner's discard marker (discarded.ts) and the detach/revert flows (GS-9).
+export const NOTICE_OWNER_DISCARDED = 'The project owner discarded uncommitted changes to {n} files.';
+export const NOTICE_OWNER_DISCARDED_ONE = 'The project owner discarded uncommitted changes to 1 file.';
+export const NOTICE_OWNER_DISCARDED_THIS_FILE =
+  'The project owner discarded uncommitted changes to this file.';
+export const NOTICE_STOPPED_SYNCING =
+  '{n} files stopped syncing because you discarded or stashed your changes. They can resume when their text matches the shared version again.';
+export const NOTICE_REVERT_BUFFER =
+  "Git replaced {path} while it had unsaved changes, and VS Code will not save over it. Use the File menu's Revert File to keep syncing.";

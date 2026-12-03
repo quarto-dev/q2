@@ -9,11 +9,21 @@
     "retired",
     "moved-forward",
     "joined",
-    "seeded"
+    "seeded",
+    "discarded"
   ],
   "swapEvents": [
     "pending",
     "done",
     "unavailable"
-  ]
+  ],
+  "actions": [
+    "ordinary-sync",
+    "relabel",
+    "arrive",
+    "detach-notice",
+    "create-flip-seeded",
+    "detach-ask"
+  ],
+  "discardChangeMessage": "git:discarded"
 }

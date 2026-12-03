@@ -83,21 +83,59 @@ export function register(d: A.Doc<Sidecar>, e: Entry): A.Doc<Sidecar> {
   });
 }
 
-/** One change: add `(path, newBlob, doc)` with the doc's generation and remove the old key (G8). */
+/**
+ * The relabel (decision AD), returning the generation it registered so the caller can update its attachment. The
+ * document's own generation is kept only when no other live document is registered at `(path, newBlob)`; otherwise,
+ * and for a document with no entry under `oldBlob`, `max + 1` over the path. The one no-op is `oldBlob === newBlob`
+ * for a document that already has its entry there. One change: add the new key and remove the old one (G8).
+ */
+export function relabel(
+  d: A.Doc<Sidecar>,
+  a: { path: string; oldBlob: string; newBlob: string; doc: string },
+): { doc: A.Doc<Sidecar>; registeredGen: number } {
+  const oldKey = registryKey(a.path, a.oldBlob, a.doc);
+  const newKey = registryKey(a.path, a.newBlob, a.doc);
+  const own = (k: string) => Object.prototype.hasOwnProperty.call(d.entries, k);
+  // Nothing moves when the blob did not change and the entry is there; put then delete of one key would remove it.
+  if (a.oldBlob === a.newBlob && own(oldKey)) return { doc: d, registeredGen: Number(d.entries[oldKey]) };
+  const v = viewOf(d);
+  const hasOld = own(oldKey);
+  const otherLive = v.entries.some(
+    (e) => e.path === a.path && e.blob === a.newBlob && e.doc !== a.doc && !isRetired(v, e.path, e.blob, e.doc),
+  );
+  const gen = hasOld && !otherLive ? Number(d.entries[oldKey]) : nextGeneration(v, a.path);
+  const doc = A.change(d, (x) => {
+    x.entries[newKey] = int(gen);
+    if (hasOld && oldKey !== newKey) delete x.entries[oldKey];
+  });
+  return { doc, registeredGen: gen };
+}
+
+/** One change: add `(path, newBlob, doc)` and remove the old key (G8). Kept for the extension until GS-13a. */
 export function moveForward(
   d: A.Doc<Sidecar>,
   a: { path: string; oldBlob: string; newBlob: string; doc: string },
 ): A.Doc<Sidecar> {
-  // Nothing moves when the blob did not change; put then delete of one key would remove the entry.
-  if (a.oldBlob === a.newBlob) return d;
-  const oldKey = registryKey(a.path, a.oldBlob, a.doc);
-  const newKey = registryKey(a.path, a.newBlob, a.doc);
-  const has = Object.prototype.hasOwnProperty.call(d.entries, oldKey);
-  const gen = has ? Number(d.entries[oldKey]) : nextGeneration(viewOf(d), a.path);
-  return A.change(d, (x) => {
-    x.entries[newKey] = int(gen);
-    if (has) delete x.entries[oldKey];
-  });
+  return relabel(d, a).doc;
+}
+
+/** A key's registration plan: nothing unless the key is gone, not retired, and `attachBlob` equals `currentBlob` (decision P). */
+export function repairAttached(
+  view: RegistryView,
+  a: { path: string; attachBlob: string | null; currentBlob: string; doc: string; generation: number },
+): Entry | null {
+  if (a.attachBlob === null || a.attachBlob !== a.currentBlob) return null;
+  const same = (e: Entry) => e.path === a.path && e.blob === a.attachBlob && e.doc === a.doc;
+  if (view.entries.some(same) || view.retired.some(same)) return null;
+  return { path: a.path, blob: a.attachBlob, doc: a.doc, gen: a.generation };
+}
+
+/** True only for a document registered at `(path, blob)` that lost the canonical tie. */
+export function needsReevaluation(view: RegistryView, a: { path: string; attachedDoc: string; blob: string }): boolean {
+  const registered = view.entries.some((e) => e.path === a.path && e.blob === a.blob && e.doc === a.attachedDoc);
+  if (!registered || isRetired(view, a.path, a.blob, a.attachedDoc)) return false;
+  const c = canonical(view, a.path, a.blob);
+  return c !== null && c.doc !== a.attachedDoc;
 }
 
 /** The `reset --hard` step: grow-only `retired`; the entry stays in `entries`. */

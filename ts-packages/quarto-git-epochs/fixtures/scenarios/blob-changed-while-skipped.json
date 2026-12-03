@@ -1,0 +1,127 @@
+{
+  "id": "blob-changed-while-skipped",
+  "title": "A blob that changes while a decision skips the file is row 5 when the file returns, never row 2",
+  "peers": [
+    "hub",
+    "clone"
+  ],
+  "steps": [
+    {
+      "git": [
+        "init",
+        "-b",
+        "main"
+      ]
+    },
+    {
+      "git": [
+        "config",
+        "user.email",
+        "t@example.com"
+      ]
+    },
+    {
+      "git": [
+        "config",
+        "user.name",
+        "T"
+      ]
+    },
+    {
+      "git": [
+        "config",
+        "core.autocrlf",
+        "false"
+      ]
+    },
+    {
+      "git": [
+        "config",
+        "commit.gpgsign",
+        "false"
+      ]
+    },
+    {
+      "write": {
+        "path": "a.qmd",
+        "content": "one\n"
+      }
+    },
+    {
+      "write": {
+        "path": "b.qmd",
+        "content": "other\n"
+      }
+    },
+    {
+      "git": [
+        "add",
+        "a.qmd",
+        "b.qmd"
+      ]
+    },
+    {
+      "git": [
+        "commit",
+        "-m",
+        "base"
+      ]
+    },
+    {
+      "sync": true
+    },
+    {
+      "write": {
+        "path": "a.qmd",
+        "content": "two\n"
+      }
+    },
+    {
+      "git": [
+        "add",
+        "a.qmd"
+      ]
+    },
+    {
+      "remove": "a.qmd"
+    },
+    {
+      "git": [
+        "commit",
+        "-m",
+        "two"
+      ]
+    },
+    {
+      "sync": true,
+      "expect": {
+        "rows": {
+          "a.qmd": "-"
+        }
+      }
+    },
+    {
+      "git": [
+        "restore",
+        "a.qmd"
+      ]
+    },
+    {
+      "sync": true,
+      "expect": {
+        "rows": {
+          "a.qmd": "5"
+        },
+        "doc": {
+          "a.qmd": "two\n"
+        },
+        "disk": {
+          "a.qmd": "two\n"
+        },
+        "pointer": {
+          "a.qmd": "flipped"
+        }
+      }
+    }
+  ]
+}

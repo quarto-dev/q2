@@ -359,8 +359,8 @@ impl GitEpochs {
         if !self.is_active() {
             return true;
         }
-        let tracked = match self.probe.ls_tree() {
-            Ok(t) => t,
+        let tracked = match self.probe.ls_tree_listing() {
+            Ok(t) => t.participating,
             Err(e) => {
                 warn!(error = %e, "git epochs: cannot list tracked files; registry not populated");
                 return true;
@@ -518,6 +518,7 @@ impl GitEpochs {
         }
         let input = SwitchInput {
             tracked,
+            tree_paths: d.tree_paths.iter().cloned().collect(),
             prev,
             held: d.held.iter().cloned().collect(),
             force: None,
@@ -572,6 +573,7 @@ impl GitEpochs {
         if !force.is_empty() {
             let input = SwitchInput {
                 tracked: tracked.clone(),
+                tree_paths: BTreeSet::new(),
                 prev: tracked,
                 held: BTreeSet::new(),
                 force: Some(force),
@@ -596,6 +598,7 @@ impl GitEpochs {
         let policy = ctx.disk_write_policy();
         let SwitchInput {
             tracked,
+            tree_paths,
             prev,
             held,
             force,
@@ -668,7 +671,7 @@ impl GitEpochs {
         } else {
             index_files
                 .keys()
-                .filter(|p| prev.contains_key(*p) && !tracked.contains_key(*p))
+                .filter(|p| prev.contains_key(*p) && !tree_paths.contains(*p))
                 .cloned()
                 .collect()
         };
@@ -1090,6 +1093,11 @@ fn hash_of(kind: Kind, bytes: &[u8]) -> String {
 
 struct SwitchInput {
     tracked: BTreeMap<String, String>,
+    /// Every regular-file path in the tree at the new HEAD, including files that do not participate (those
+    /// with a `filter`, `ident`, or `working-tree-encoding` attribute). A file leaves the index only when git
+    /// removed it from this set, not when it merely stopped participating. Empty for a re-evaluation, which
+    /// computes no removals.
+    tree_paths: BTreeSet<String>,
     prev: BTreeMap<String, String>,
     held: BTreeSet<String>,
     /// Re-evaluation of these paths only (no removals, no classification).

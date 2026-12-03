@@ -61,6 +61,12 @@ export class HeadlessOwner {
     return owner;
   }
 
+  /** Give the index a `repo` entry (a version 4 index), as a git-tracking hub does. */
+  async setRepo(identity: { roots: string[]; prefix: string }): Promise<void> {
+    this.index.change((d) => void ((d as unknown as { repo: unknown }).repo = { roots: identity.roots, prefix: identity.prefix }));
+    await this.flush();
+  }
+
   get indexDocId(): string {
     return this.index.documentId;
   }

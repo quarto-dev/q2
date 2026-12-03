@@ -803,7 +803,7 @@ export class Demo {
       await openVscodeFile(page, PY_PAPER);
       return;
     }
-    await bindFolder({ root: this.journal, indexDocId: this.projectId, syncServer: this.wsUrl, mode: 'editor-only' });
+    await bindFolder({ root: this.journal, indexDocId: this.projectId, syncServer: this.wsUrl, mode: 'editor-only', hubRoot: this.journal }); // the hub runs in the journal (GS-21)
     const v = await launchVscode({ workspace: this.journal, settings: vscodeSettings('host') });
     this.vscode.host = v;
     this.markEditorUp();

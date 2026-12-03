@@ -76,7 +76,10 @@
         "two again"
       ],
       "expect": {
-        "verdict": "commit"
+        "verdict": "commit",
+        "rows": {
+          "a.qmd": "-"
+        }
       }
     }
   ]

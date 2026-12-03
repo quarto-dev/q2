@@ -480,3 +480,155 @@ fn the_probe_runs_no_repository_configured_program() {
     p.cheap_state();
     assert!(!marker.exists(), "a repository-configured program ran");
 }
+
+/// The index tests separate git commands by more than one filesystem timestamp tick.
+fn tick() {
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+}
+
+fn index_repo() -> (tempfile::TempDir, std::path::PathBuf, SubprocessProbe) {
+    let (t, dir) = temp_dir();
+    init_repo(&dir);
+    put(&dir, "a.qmd", b"one\n");
+    put(&dir, "dir/b.qmd", b"two\n");
+    commit_all(&dir, "base");
+    let p = probe(&dir);
+    p.head_sha().unwrap();
+    (t, dir, p)
+}
+
+#[test]
+fn index_stat_changes_for_restore_checkout_stash_pop_and_sparse_checkout() {
+    let (_t, dir, p) = index_repo();
+    let cases: [(&str, fn(&Path)); 4] = [
+        ("restore", |d| {
+            put(d, "a.qmd", b"edit\n");
+            git(d, &["restore", "a.qmd"]);
+        }),
+        ("checkout --", |d| {
+            put(d, "a.qmd", b"edit\n");
+            git(d, &["checkout", "--", "a.qmd"]);
+        }),
+        ("stash pop", |d| {
+            put(d, "a.qmd", b"edit\n");
+            git(d, &["stash", "push", "-q", "-m", "s"]);
+            git(d, &["stash", "pop", "-q"]);
+        }),
+        ("sparse-checkout", |d| {
+            git(d, &["sparse-checkout", "set", "--no-cone", "dir/"]);
+        }),
+    ];
+    for (name, f) in cases {
+        tick();
+        let before = p.cheap_state().index;
+        assert!(before.is_some(), "{name}: index stat missing");
+        f(&dir);
+        let after = p.cheap_state().index;
+        assert_ne!(before, after, "{name}");
+        git(&dir, &["checkout", "-q", "--", "."]);
+    }
+}
+
+#[test]
+fn index_stat_is_unchanged_by_fetch_and_stash_drop() {
+    let (_t, dir, p) = index_repo();
+    let (_t2, remote) = temp_dir();
+    init_repo(&remote);
+    put(&remote, "x.qmd", b"x\n");
+    commit_all(&remote, "r");
+    git(&dir, &["remote", "add", "o", remote.to_str().unwrap()]);
+    put(&dir, "a.qmd", b"edit\n");
+    git(&dir, &["stash", "push", "-q", "-m", "s"]);
+    tick();
+    let before = p.cheap_state().index;
+    assert!(before.is_some());
+    git(&dir, &["fetch", "-q", "o"]);
+    git(&dir, &["stash", "drop", "-q"]);
+    assert_eq!(before, p.cheap_state().index);
+}
+
+#[test]
+fn index_stat_in_a_linked_worktree_is_the_worktrees_own_index() {
+    let (_t, dir, _p) = index_repo();
+    let (_t2, parent) = temp_dir();
+    let wt = parent.join("wt");
+    git(
+        &dir,
+        &["worktree", "add", "-q", "-b", "w", wt.to_str().unwrap()],
+    );
+    let pw = probe(&wt);
+    pw.head_sha().unwrap();
+    let main_p = probe(&dir);
+    main_p.head_sha().unwrap();
+    let before_main = main_p.cheap_state().index;
+    tick();
+    put(&wt, "a.qmd", b"edit\n");
+    git(&wt, &["add", "a.qmd"]);
+    assert_eq!(before_main, main_p.cheap_state().index);
+    let git_dir = git(
+        &wt,
+        &["rev-parse", "--path-format=absolute", "--git-path", "index"],
+    );
+    let m = std::fs::metadata(&git_dir).unwrap();
+    assert_eq!(pw.cheap_state().index.unwrap().size, m.len());
+}
+
+#[test]
+fn a_squash_merge_holds_squash_msg_until_the_closing_commit() {
+    let (_t, dir) = temp_dir();
+    init_repo(&dir);
+    put(&dir, "a.qmd", b"one\n");
+    commit_all(&dir, "base");
+    git(&dir, &["switch", "-q", "-c", "other"]);
+    put(&dir, "b.qmd", b"b\n");
+    commit_all(&dir, "other");
+    git(&dir, &["switch", "-q", "main"]);
+    git(&dir, &["merge", "--squash", "other"]);
+    let p = probe(&dir);
+    p.head_sha().unwrap();
+    assert!(names(&p).contains(&("SQUASH_MSG".to_string(), MarkerKind::State)));
+    git(&dir, &["commit", "-q", "-m", "squashed"]);
+    assert!(!names(&p).iter().any(|(n, _)| n == "SQUASH_MSG"));
+}
+
+#[test]
+fn merge_msg_alone_after_cherry_pick_no_commit_does_not_hold_the_gate_pinning() {
+    let (_t, dir) = temp_dir();
+    init_repo(&dir);
+    put(&dir, "a.qmd", b"one\n");
+    commit_all(&dir, "base");
+    git(&dir, &["switch", "-q", "-c", "other"]);
+    put(&dir, "b.qmd", b"b\n");
+    let c = commit_all(&dir, "other");
+    git(&dir, &["switch", "-q", "main"]);
+    git(&dir, &["cherry-pick", "-n", &c]);
+    let p = probe(&dir);
+    p.head_sha().unwrap();
+    assert!(!names(&p).iter().any(|(n, _)| n == "MERGE_MSG"));
+}
+
+#[test]
+fn skip_worktree_reports_hand_marked_files() {
+    let (_t, dir, p) = index_repo();
+    git(&dir, &["update-index", "--skip-worktree", "a.qmd"]);
+    let got = p
+        .skip_worktree(&["a.qmd".to_string(), "dir/b.qmd".to_string()])
+        .unwrap();
+    assert_eq!(
+        got.into_iter().collect::<Vec<_>>(),
+        vec!["a.qmd".to_string()]
+    );
+}
+
+#[test]
+fn skip_worktree_reports_every_file_a_no_cone_sparse_checkout_removes() {
+    let (_t, dir, p) = index_repo();
+    git(&dir, &["sparse-checkout", "set", "--no-cone", "dir/"]);
+    let got = p
+        .skip_worktree(&["a.qmd".to_string(), "dir/b.qmd".to_string()])
+        .unwrap();
+    assert_eq!(
+        got.into_iter().collect::<Vec<_>>(),
+        vec!["a.qmd".to_string()]
+    );
+}
