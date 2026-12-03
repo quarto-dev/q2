@@ -49,9 +49,9 @@ export function narrate(e: DemoEvent): string {
     case 'decision:flipped':
     case 'decision:switched':
       return `The hub switched branches: ${plural(files.length, 'file')} followed (${files.join(', ')}).`;
-    case 'decision:retired':
     case 'decision:discarded':
-      return `The hub discarded the unsaved edits in ${files.join(', ')}.`;
+      // Decision A: the same document takes the committed text back as an ordinary edit; nothing is retired or replaced.
+      return `The hub discarded the uncommitted changes in ${files.join(', ')}; the document keeps the committed text.`;
     case 'decision:moved-forward':
       return `The hub moved forward without swapping (${files.join(', ')}).`;
     case 'decision:seeded':

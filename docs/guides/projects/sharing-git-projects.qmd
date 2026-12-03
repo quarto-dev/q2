@@ -47,10 +47,15 @@ With `--git track` on, git operations in the shared directory behave like this:
 
 - **A commit disturbs nobody.** Git does not rewrite the files, so everyone
   keeps editing the same live documents.
-- **A checkout, pull, rebase, or reset starts a new version.** Quarto handles the
-  rewritten files as a switch of versions, not as edits. Collaborators see the
-  notice that the file was replaced because the project owner's checked-out
-  version changed, and the editor shows the owner's new version.
+- **A checkout, pull, or rebase that moves HEAD starts a new version.** Quarto
+  handles the rewritten files as a switch of versions, not as edits.
+  Collaborators see the notice that the file was replaced because the project
+  owner's checked-out version changed, and the editor shows the owner's new
+  version.
+- **A reset or a stash discards.** It removes the owner's uncommitted edits from
+  the shared document instead of starting a new version. Collaborators who have
+  the file open see a notice that the project owner discarded uncommitted
+  changes.
 - **Edits typed during the switch stay with the previous version.** The editor
   reports how many of your recent edits stayed with the previous version, and
   the previous version still holds them.
@@ -58,11 +63,14 @@ With `--git track` on, git operations in the shared directory behave like this:
   files the project owner rewrites may be set aside" until the operation ends.
   Git's own lock files and state markers tell Quarto when that is.
 - **Switching back returns everyone to the earlier version.** Each version's
-  live document is kept, including edits nobody committed.
+  live document is kept, including edits nobody committed. That holds for a
+  switch. A reset or a stash deletes the uncommitted text from the document, and
+  a switch that lands on a version a collaborator's document already holds shows
+  that document's text (see [the gaps](#known-gaps)).
 
-Colocated jj repositories (a `.jj` directory next to `.git`) get the pause but not
-arrival: after a switch, files take the fallback path described under
-[Known gaps](#known-gaps).
+Colocated jj repositories (a `.jj` directory next to `.git`) get the pause but
+not arrival: after `jj new`, a file with an unsynced edit moves to a new document
+once, as described under [Known gaps](#known-gaps).
 
 A non-colocated jj repository has no `.git` directory, so git reports that the
 directory is not a repository. Quarto then turns git-aware sharing off, logs one
@@ -80,11 +88,15 @@ A commit moves a document forward: the document stays, and Quarto records that i
 now stands for the committed version. Nobody has to re-attach, which is why a
 commit disturbs nobody.
 
-A checkout, pull, rebase, or reset changes what a file contains without a commit
-that Quarto saw. Quarto starts a new version, finds or creates the document for
-it, and points the people following the owner at it. When you switch back,
-Quarto finds the earlier document and everyone returns to it, with any edits that
-were never committed.
+A checkout, pull, or rebase that moves HEAD changes what a file contains without
+a commit that Quarto saw. Quarto starts a new version, finds or creates the
+document for it, and points the people following the owner at it. When you switch
+back, Quarto finds the earlier document and everyone returns to it, with any
+edits that were never committed (a reset or a stash is different: it discards
+them).
+
+A reset or a stash puts the file's committed text back. Quarto keeps one document,
+removes the uncommitted text from it, and tells collaborators.
 
 ## Who sees what
 
@@ -100,6 +112,12 @@ The owner decides which version followers see. A browser collaborator therefore
 cannot browse a different branch; only a clone peer can. Other pages and
 help text may still call the owner the "host".
 
+An owner's `git stash`, `git restore`, `git checkout -- <file>`, or
+`git reset --hard` removes everyone's uncommitted edits from the live document and
+shows a notice. A later `git stash pop` brings the text back as an ordinary edit,
+unless a collaborator's edit was pending when the stash ran (see
+[Known gaps](#known-gaps)).
+
 ## A worked example
 
 The owner runs the preview on `main`. Two browsers follow it, and a clone peer in
@@ -113,7 +131,11 @@ VS Code sits on `main` too.
    A clone peer still on `main` keeps its own document, and its disk does not
    change.
 4. The owner runs `git switch main`. Everyone who followed returns to the earlier
-   documents, including edits that were never committed.
+   documents, including edits that were never committed. A switch keeps them; a
+   reset or a stash would not have.
+
+An owner's `git stash` in the same session deletes the file's uncommitted text
+for everyone, and collaborators see a notice.
 
 The VS Code extension's demo (`npm run demo -w quarto-hub-vscode`) plays this
 story with a real hub, two browsers, and an extension window.
@@ -126,6 +148,8 @@ The extension in `vscode-sync-experiment/` puts a folder in one of three modes:
   owner's version and writes the files itself.
 - **Editor only**: the directory a preview is already serving. It follows the
   owner's version, writes nothing (the hub does), and pauses while git works.
+  Quarto refuses the mode in any other checkout, including a second clone of the
+  same repository.
 - **Clone**: your own git clone, attached to the project. It follows its own
   checkout and never writes the pointer.
 
@@ -143,34 +167,160 @@ Anyone with the link can read and edit the project, and nothing deletes it
 afterward. Use a server you control for anything private.
 :::
 
+In clone mode, the extension shows a notice when you discard or stash your own
+changes: files that stopped syncing because their text no longer matches the
+shared version, until it matches again. If a checkout leaves a file whose text
+differs from the version you checked out, and nobody has shared a document for
+that version, the extension detaches the file and shows a notice once ("your
+checked-out version differs from the shared one"). The file keeps its text on
+disk, nothing is shared for it, and the notice does not repeat while the file's
+version stays the same. If a collaborator later shares that version, a notice
+offers **Adopt shared version**. Until you adopt it, your file stays as it is.
+After a `git stash pop`, a detached file shows the same notice.
+
+### Rejoin editor-only folders after the upgrade
+
+Editor-only mode starts only in the folder the hub serves. A folder you joined in
+editor-only mode before this release, other than the hub's own directory, is
+refused at the next start, and the extension offers clone mode or a mirror. To
+continue, rejoin the project from that folder. Quarto compares the folder's
+repository identity with the hub's and the folder with the hub's project
+directory recorded at join, so a second clone of the same repository is refused
+too.
+
+### When VS Code refuses to save
+
+After git rewrites a file that has unsaved text in an editor (a stash, a restore,
+or a checkout of the file), VS Code keeps the text and refuses to save with "The
+content of the file is newer". Quarto shows a notice that tells you to revert the
+file. Choose **File** > **Revert File** to give the editor the file's text and
+keep syncing.
+
+What happens to the shared document depends on your choice. After a `git stash
+pop`, **Revert File** gives the editor the file's text, so the typing you reverted
+leaves the shared document too, as you asked. Collaborators' edits made in the
+meantime stay. **Overwrite** keeps your typing in the shared document exactly
+once.
+
+The experimental setting `quartoHub.git.autoRevertDiscardedBuffers` (off by
+default) reverts the file for you. It discards the unsaved text.
+
 Extension builds older than this feature can overwrite a working tree when the
 owner switches versions, and older web clients ignore a switch. Update both
 before you rely on `--git track`.
 
 ## Known gaps {#known-gaps}
 
-These gaps are accepted for this release:
+These gaps are accepted for this release.
 
-- **A hub restart forgets what it had in memory.** The registry of earlier
-  versions survives in the project, but the hub decides again from the files on
-  disk, so anything still pending at the restart is lost.
+### Versions and joining
+
+- **A checkout can show live text instead of the commit's.** A checkout, a
+  cherry-pick, a revert, or a squash that lands on a version a collaborator's
+  live document already holds shows that document's live text, not the commit's
+  text. The extension shows a notice with **Use my checkout instead**.
+- **Two peers commit different parts of one document.** The document then sits
+  under two versions, and a later join at one commit overwrites the joiner's disk
+  with both parts.
+- **Collaborators' edits that are not yet on the owner's disk** when a rewrite
+  arrives (a browser edit inside the hub's 5 second window, or edits during a long
+  stopped rebase) stay in the document where they were made. They are safe in that
+  document's history.
+- **`git stash pop` after a stash with a collaborator's edit pending.** Quarto
+  writes the collaborator's text into the cleaned tree, and git refuses the pop
+  because the tree is dirty. Commit or discard that text first. No text is lost.
+  Otherwise, `git stash pop` returns the stashed text as an ordinary edit, and so
+  does `git checkout <rev> -- <file>`.
 - **A stale version while the owner is offline.** Followers keep showing the
   owner's last version until the owner returns.
-- **Two versions after `git add -p`.** Staging part of a file can leave two
-  versions of it.
-- **Some operations still look like edits.** `git stash pop` and `git restore`
-  rewrite files without moving HEAD, so Quarto treats them as edits.
-- **`jj edit` onto another commit under colocated jj** changes the working tree
-  with no trigger, and Quarto does not notice.
-- **Arrival is not supported under colocated jj.** Files take the fallback path.
-- **Non-colocated jj repositories are not followed.** Git-aware sharing is off
-  for them.
-- **Nested repositories and submodules** are not followed.
+- **A hub restart starts a new session.** Each `q2 preview` run is a new session.
+  The hub registers a file's document at its committed version only when the disk
+  equals that version, and a file with uncommitted edits at start syncs as an
+  ordinary file until the next commit.
+
+### Discard notices
+
+- **The notice arrives with the deletion.** The owner's stash or restore deletes
+  the text, and the notice is attached to that deletion. A collaborator who was
+  disconnected sees the notice when the deletion arrives, if it is less than 24
+  hours old. A collaborator who opens the file after the discard, or joins later,
+  sees the text gone and no notice.
+- **A false notice is possible.** The notice also appears after someone undoes an
+  edit by hand inside the hub's 5 second interval and then commits something else.
+  Quarto does not check who sent it.
+- **A discard of a file that does not take part in sharing.** Files with a
+  `filter`, `ident`, or `working-tree-encoding` attribute, and LFS files, sync as
+  ordinary files. A `git restore` or stash of one reaches everyone as an ordinary
+  edit.
+
+### Stops and restarts
+
+- **A stop in the middle of a write.** If the editor or the machine stops while
+  Quarto writes a shared version to disk, Quarto finishes or discards the write at
+  the next start, and checks the last 50 changes of the document against the file.
+  If the matching text is older than that, an edit can appear twice. A normal run
+  never does this.
+- **A stop between two saves of Quarto's own record.** If the editor or the machine
+  stops after Quarto recorded a shared version and before its document store
+  reached disk, an owner may publish a new document for the file at the next
+  start, and every collaborator follows it. No text is lost.
+- **A stop while Quarto first shares a folder.** If the stop comes after Quarto
+  wrote the shared documents and before it wrote its record, the folder is bound
+  with no record. At the next start a clean file is treated as arriving at its
+  version, a dirty file is treated as a rewrite, and an owner with a dirty file can
+  create a second document for it. No text is lost.
+- **An undo saved outside the editor while Quarto was stopped.** If you undo an
+  edit in another program and save the file while Quarto is not running, and Quarto
+  was writing that file when it stopped, Quarto can treat the undone text as its
+  own earlier write and put it back at the next start.
+- **An editor peer that lost its record of the last shared text** (a failed check,
+  or a file that changed on disk after the last shared text while its buffer
+  differed, when the buffer closes) merges your next disk edit at the document's
+  current state. That can revert a collaborator's edit that has not reached the
+  disk yet. A git operation never does this. A buffer that closes with the disk
+  unchanged since the last shared text (for example a "Don't Save" close) loses
+  nothing.
+- **A file git writes at the instant Quarto writes it.** If the hub's own sync and
+  git write the same file within a few milliseconds, the later write wins. A 500
+  millisecond guard and a second check make this rare. No fix is planned.
+
+### Editor-only mode and the gate
+
+- **Editor-only stalls.** Every `git add` or `git status` closes Quarto's gate for
+  one quiet window, so typing during one can stall an editor-only buffer for up to
+  10 seconds.
+- **A forgotten state marker.** A leftover bisect or merge marker keeps sync paused
+  until it is removed. The "paused for git" banner is the only signal.
+- **An abandoned squash.** After `git merge --squash`, the pause lasts until
+  `git reset`, `git commit`, `git stash`, or a branch switch clears it.
+  `git restore .` does not.
+- **The banner can appear briefly after a `git add`.** Nothing needs your action.
 - **Two sync agents on one directory** (for example, a preview and an extension
   that both write the files) sync the same files twice. Use editor-only mode for
-  VS Code on a preview's directory.
-- **Peers stay split after a reset.** After one peer runs `git reset --hard` or
-  `git stash`, other peers on that version stay in documents that no longer
-  match.
+  VS Code on a preview's directory. Editor-only works only in the hub's own
+  directory (see [Rejoin editor-only folders](#rejoin-editor-only-folders-after-the-upgrade)).
+
+### Other gaps
+
+- **Colocated jj.** After `jj new`, a file with an unsynced edit moves to a new
+  document once. `jj edit` onto another commit changes the working tree with no
+  trigger, and Quarto does not notice.
+- **Non-colocated jj repositories are not followed.** Git-aware sharing is off for
+  them.
+- **Nested repositories and submodules** are not followed.
+- **A file that never took part in sharing** (an attribute such as `filter` or LFS
+  excluded it from the start) and that git then removes: the hub's project index
+  keeps listing it. A file that gained the attribute later is unlisted when git
+  removes it.
+- **Binary files edited outside the editor in a mirror folder** merge at once, like
+  text edits, and the last writer wins. A mirror folder that used to ignore such a
+  change now shows it.
+- **Other edge cases.** A clean file whose relabeled document loses the tie takes
+  the established document's text. A file that returns from a sparse checkout, a
+  commit and a stash or pull in one span, `skip-worktree` files, a squash merge or
+  `cherry-pick -n` (they merge as ordinary edits), a repository with the reflog
+  disabled, and an expired reflog entry at startup can all behave unexpectedly. In
+  each case the hub's ordinary sync can revert a remote edit that is not yet on
+  disk when its checkpoint is lost (disk wins, with a logged warning).
 - **Mirror folders of older builds** can leave deleted files on disk.
 - **Retention on the public server is unknown.** Treat it as short-lived.

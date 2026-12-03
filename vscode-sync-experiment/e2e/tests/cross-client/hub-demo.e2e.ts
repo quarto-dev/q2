@@ -18,7 +18,7 @@ import { ensureWasm, HeadlessPeer } from '../../helpers/hub';
 import { launchVscode, type RunningVscode } from '../../helpers/launch';
 import { execFileSync } from 'node:child_process';
 import { bindFolder } from '../../../src/core/join';
-import { activeEditorText, openFile } from '../../helpers/palette';
+import { toastText } from '../../helpers/palette';
 
 let scene: Scene;
 let vscode: RunningVscode | undefined;
@@ -71,6 +71,7 @@ test('H1 @permanent: a hub commit while every peer types causes no swap and no n
   const committed = hub.repo.commitAll('commit while everyone is typing');
   const newBlob = blobOf(hub.repo, committed, 'a.qmd');
   expect(newBlob).not.toBe(oldBlob);
+  // Pins rows 3 and 4: a commit of text the document already holds relabels the entry (`moved-forward`); it never swaps.
   const status = await decision(hub.handle.url, ['moved-forward']);
   expect(status.decisions.every((d) => d.kind !== 'flipped' && d.kind !== 'seeded')).toBe(true);
 
@@ -83,17 +84,18 @@ test('H1 @permanent: a hub commit while every peer types causes no swap and no n
   await expectFile(clone.dir, 'a.qmd', all, 'every edit on the clone');
   expect(all(await read(hub.dir, 'a.qmd'))).toBe(true);
 
-  // The registry moved forward: an entry under the new blob, none under the old.
+  // The registry moved forward: an entry under the new blob. The old key is also present: the headless clone is still
+  // on the old blob and repairs its key (decision P, an accepted gap in the contract), so only the new key is pinned.
   await expect
     .poll(
       async () => {
         const dump = await dumpSidecar(hub.wsUrl, hub.indexDocId);
         const a = dump.entries.filter((e) => e.path === 'a.qmd');
-        return { under_new: a.some((e) => e.blob === newBlob), under_old: a.some((e) => e.blob === oldBlob) };
+        return a.some((e) => e.blob === newBlob);
       },
-      { timeout: 30_000, message: 'the registry holds a.qmd under the new blob only' },
+      { timeout: 30_000, message: 'the registry holds a.qmd under the new blob' },
     )
-    .toEqual({ under_new: true, under_old: false });
+    .toBe(true);
 });
 
 test('H2 @permanent: git switch feature swaps the browser with the owner notice, rewrites the mirror, leaves a clone on main alone, and a clone on feature joins the new doc', async () => {
@@ -107,6 +109,7 @@ test('H2 @permanent: git switch feature swaps the browser with the owner notice,
   expect(mainDisk).toBe(MAIN_FILES['a.qmd']);
 
   hub.repo.switch('feature');
+  // Pins rows 5 and 6 (the checkout changed the blob): the owner flips (`flipped`) or seeds (`seeded`).
   await decision(hub.handle.url, ['flipped', 'seeded']);
 
   // The browser swaps with the owner notice and shows the feature text.
@@ -137,7 +140,7 @@ test('H3 @permanent: a clone on the hub\'s branch and the browser exchange edits
   await expectFile(clone.dir, 'a.qmd', (t) => !!t && t.includes('BROWSER-TO-CLONE'), 'the browser edit reaches the clone disk');
 });
 
-test('H5 @permanent: git reset --hard after a browser edit discards the edit in the same doc: no revert merges in as an author edit, and the pointer does not move', async () => {
+test('H5 @permanent: git reset --hard after a browser edit discards the edit in the same doc (row 2): the pointer does not move, the browser sees the deletion, and a clone peer follows it as an ordinary edit', async () => {
   const hub = await scene.trackingHub();
   const guest = await scene.guest(hub.handle.url, 'a.qmd');
   const cloneSame = await scene.clone(hub);
@@ -146,20 +149,28 @@ test('H5 @permanent: git reset --hard after a browser edit discards the edit in 
   await expectFile(cloneSame.dir, 'a.qmd', (t) => !!t && t.includes('DIRTY-EDIT'), 'the clone has the edit too');
 
   const pointerBefore = await pointerDocId(hub.wsUrl, hub.indexDocId, 'a.qmd');
+  const decisionsBefore = (await gitStatus(hub.handle.url)).decisions.length;
   hub.repo.resetHard();
-  // The guest's doc takes the revert; nothing re-applies the revert as an author edit.
+  // Decision A (the per-file decision, row 2): the owner's discard is an ordinary edit of the same document. The
+  // browser sees the deletion as a change to the text it already shows; nothing re-applies it as an author edit.
   await expect.poll(() => shownText(guest.page), { timeout: 30_000 }).not.toContain('DIRTY-EDIT');
   expect(await shownText(guest.page)).toContain('Version MAIN of a.');
   await expectFile(hub.dir, 'a.qmd', (t) => t === MAIN_FILES['a.qmd'], 'the hub disk is HEAD');
-  await expect
-    .poll(async () => (await gitStatus(hub.handle.url)).decisions.some((d) => d.kind === 'discarded'), {
-      timeout: 30_000,
-      message: 'a decision reports the browser edit as discarded',
-    })
-    .toBe(true);
-  // Decision A: the discard is an ordinary edit of the same document, so the pointer does not move.
-  expect(await pointerDocId(hub.wsUrl, hub.indexDocId, 'a.qmd')).toBe(pointerBefore);
+  const status = await decision(hub.handle.url, ['discarded']);
+  const fresh = status.decisions.slice(decisionsBefore);
+  const discarded = fresh.find((d) => d.kind === 'discarded');
+  expect(discarded?.row, 'the discard is row 2').toBe('2');
+  expect(discarded?.files).toContain('a.qmd');
+  // Pins row 2: a discard never flips (that is row 5 or 6).
+  expect(fresh.some((d) => d.kind === 'flipped'), 'a discard is not a flip').toBe(false);
+  expect(await pointerDocId(hub.wsUrl, hub.indexDocId, 'a.qmd'), 'the pointer does not move').toBe(pointerBefore);
   expect(await read(hub.dir, 'a.qmd')).toBe(MAIN_FILES['a.qmd']);
+  // The clone peer detaches the file, and its disk keeps the text it has (nothing of the owner's discard is written
+  // over a file the clone's own git did not change).
+  // Decision A: the owner's discard reaches the clone as an ordinary edit of the shared document. The clone's own git
+  // did not change, so it has no row 2 of its own: it stays attached, and its disk takes the committed text.
+  await expectFile(cloneSame.dir, 'a.qmd', (t) => t === MAIN_FILES['a.qmd'], 'the clone disk follows the discard as an ordinary edit');
+  expect(cloneSame.peer.cloneState()?.detached ?? [], 'the clone does not detach on the owner\'s discard').toEqual([]);
 });
 
 test('H6 @permanent: switching to feature and back lists and unlists b.qmd and c.qmd in the browser and the mirror; a clone on main keeps c.qmd', async () => {
@@ -207,6 +218,7 @@ test('H8 @exploratory: a rebase that stops for conflicts pauses the hub; guests 
   repo.writeFile('a.qmd', '---\ntitle: A\n---\n\nVersion MAIN2 of a.\n');
   repo.commitAll('main edits the same line');
   repo.switch('feature');
+  // Pins rows 5 and 6: the checkout changed the blob, so the owner flips (row 5, `flipped`) or seeds (row 6, `seeded`).
   await decision(hub.handle.url, ['flipped', 'seeded']);
   const before = (await (await fetch(new URL('api/preview/git-status', hub.handle.url))).json()).decisions.length;
   expect(repo.rebase('main')).toEqual({ stopped: true });
@@ -252,29 +264,42 @@ test('H4 @exploratory: a real VS Code clone that runs git switch feature attache
   void HeadlessPeer;
 });
 
-test('H2e @permanent: an editor-only VS Code window on a clone of the hub repository suspends during its own checkout, rebinds to the hub\'s feature doc, shows the feature text, and splices nothing into the hub', async () => {
-  const hub = await scene.trackingHub();
+/** A clone of the hub's repository, bound editor-only (the old way to run editor-only on a second checkout). */
+async function editorOnlyCloneOfHub(hub: { dir: string; wsUrl: string; indexDocId: string }, hubRoot: string | undefined): Promise<string> {
   const parent = await scene.dir('ge14-editor-only-');
   const folder = path.join(parent, 'repo');
   execFileSync('git', ['clone', '--quiet', hub.dir, folder], { stdio: 'ignore', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null' } });
   for (const [k, v] of [['user.name', 'GE'], ['user.email', 'ge@example.invalid'], ['commit.gpgsign', 'false'], ['core.autocrlf', 'false']] as const) {
     execFileSync('git', ['config', k, v], { cwd: folder });
   }
-  execFileSync('git', ['fetch', '--quiet', 'origin', 'feature:feature'], { cwd: folder });
-  await bindFolder({ root: folder, indexDocId: hub.indexDocId, syncServer: hub.wsUrl, mode: 'editor-only' });
-  scene.log(`editor-only clone ${folder} bound to ${hub.wsUrl} (${hub.indexDocId})`);
+  await bindFolder({ root: folder, indexDocId: hub.indexDocId, syncServer: hub.wsUrl, mode: 'editor-only', ...(hubRoot ? { hubRoot } : {}) });
+  scene.log(`editor-only clone ${folder} bound to ${hub.wsUrl} (${hub.indexDocId}), hubRoot ${hubRoot ?? '(none)'}`);
+  return folder;
+}
+
+test('H2e @permanent: editor-only on a clone of the hub repository is refused (GS-21), with the way to clone mode or a mirror folder, and nothing is spliced into the hub', async () => {
+  const hub = await scene.trackingHub();
+  // The clone shares the hub's root commit, so only the hub-directory check refuses it: hubRoot names the hub's folder.
+  const folder = await editorOnlyCloneOfHub(hub, hub.dir);
   vscode = await launchVscode({ workspace: folder });
   const { page } = vscode;
-  await expect(page.locator('.statusbar')).toContainText('Quarto Hub: editor only', { timeout: 60_000 });
-  await openFile(page, 'a.qmd');
-  await expect.poll(() => activeEditorText(page), { timeout: 60_000 }).toContain('Version MAIN of a.');
+  await expect.poll(() => toastText(page), { timeout: 60_000, message: 'the refusal toast' }).toContain("Editor only needs the hub's own directory");
+  const toast = await toastText(page);
+  expect(toast).toContain(hub.dir);
+  expect(toast, 'the toast names clone mode').toContain('clone mode');
+  expect(toast, 'the toast names a mirror folder').toContain('mirror folder');
+  await expect(page.locator('.statusbar')).not.toContainText('Quarto Hub: editor only');
+  // A refused window never writes: the hub's file is still HEAD.
+  expect(await read(hub.dir, 'a.qmd')).toBe(MAIN_FILES['a.qmd']);
+});
 
-  // The hub switches, then the editor's own repository does: the window suspends during git's rewrite, then follows the flip.
-  hub.repo.switch('feature');
-  await decision(hub.handle.url, ['flipped', 'seeded']);
-  execFileSync('git', ['switch', '--quiet', 'feature'], { cwd: folder });
-  await expect.poll(() => activeEditorText(page), { timeout: 60_000 }).toContain('Version FEATURE of a.');
-  expect(await activeEditorText(page)).not.toContain('Version MAIN of a.');
-  // Nothing from the window's own git rewrite was spliced into the hub's doc.
-  await expectFile(hub.dir, 'a.qmd', (t) => t === FEATURE_A, 'the hub doc holds exactly the feature text', 60_000);
+test('H2f @permanent: a folder bound editor-only before the upgrade (no recorded hub directory) is refused until the user rejoins', async () => {
+  const hub = await scene.trackingHub();
+  const folder = await editorOnlyCloneOfHub(hub, undefined);
+  vscode = await launchVscode({ workspace: folder });
+  await expect
+    .poll(() => toastText(vscode!.page), { timeout: 60_000, message: 'the refusal toast' })
+    .toContain("binding does not record the hub's directory");
+  expect(await toastText(vscode.page)).toContain('Join command');
+  expect(await read(hub.dir, 'a.qmd')).toBe(MAIN_FILES['a.qmd']);
 });

@@ -16,7 +16,7 @@ import { publishGit, type GitPublication } from '../../src/headless/publish-git'
 import { findDoc } from '../../src/core/repo';
 import { ensureWasm, readText, startHub, waitFor } from '../helpers/hub';
 import { launchVscode, type RunningVscode } from '../helpers/launch';
-import { fillInputBox, runCommand } from '../helpers/palette';
+import { fillInputBox, runCommand, toasts } from '../helpers/palette';
 
 let hub: TestHub;
 let vscode: RunningVscode | undefined;
@@ -36,7 +36,6 @@ test.afterEach(async () => {
   cleanupGitTempDirs();
 });
 
-const toasts = (page: Page) => page.locator('.notifications-toasts');
 const statusBar = (page: Page) => page.locator('.statusbar');
 
 interface World {

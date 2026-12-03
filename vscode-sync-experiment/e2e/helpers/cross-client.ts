@@ -12,6 +12,7 @@ import * as path from 'node:path';
 import { chromium, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import type { TestHub } from '@quarto/quarto-sync-client/testing';
 import { HeadlessPeer, readText, startHub, tempDir, waitFor } from './hub';
+import { launchVscode, type LaunchOptions, type RunningVscode } from './launch';
 import {
   startPreviewServer,
   Q2_BINARY,
@@ -154,6 +155,14 @@ export class Scene {
     this.cleanups.push(() => peer.stop());
     this.log(`headless clone of ${hub.dir} on ${branch} attached to ${hub.wsUrl} (${hub.indexDocId}) in ${dir}`);
     return { dir, peer };
+  }
+
+  /** A real VS Code window on `workspace`; the scene closes it at teardown. */
+  async vscodeWindow(workspace: string, opts: Omit<LaunchOptions, 'workspace'> = {}): Promise<RunningVscode> {
+    const window = await launchVscode({ ...opts, workspace });
+    this.cleanups.push(() => window.close());
+    this.log(`real VS Code window opened on ${workspace}`);
+    return window;
   }
 
   async close(): Promise<void> {

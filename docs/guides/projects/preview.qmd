@@ -236,7 +236,7 @@ browser instead of an empty page.
 | `--profile NAME` | The active profile(s), as `q2 render --profile` |
 | `--port N`, `--host H` | Where to listen. Default: a free port on `127.0.0.1` |
 | `--no-browser`, `--browser APP` | Do not open a browser, or open a specific one |
-| `--git track\|ignore` | Experimental. With `track`, git checkouts in the project directory switch versions instead of counting as edits. Default `ignore`. See [Sharing a git project](sharing-git-projects.qmd) |
+| `--git track\|ignore` | Experimental. With `track`, a checkout in the project directory switches versions, a commit disturbs nobody, and an owner's reset or stash discards uncommitted edits with a notice, instead of counting as edits. Default `ignore`. See [Sharing a git project](sharing-git-projects.qmd) |
 
 `--to`, `-M` and `--profile` mean here what they mean for `q2 render`
 ([Render options](render-options.qmd)). `-M book-scope:chapter` on a book

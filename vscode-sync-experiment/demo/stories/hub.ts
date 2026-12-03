@@ -138,12 +138,15 @@ export function hubStory(d: Demo): Step[] {
     },
     {
       id: 'reset-hard',
-      caption: "...and Myra runs git reset --hard. The guest's edit is discarded, and the status says so.",
+      caption: "...and Myra runs git reset --hard. The same document takes the committed text back, so the guest's edit disappears, and the status reports a discard.",
       command: 'git reset --hard -q',
       check: async () => {
         await shows(d, guest, EDITS.ideaNeedle, false);
         await shows(d, 'host', EDITS.ideaNeedle, false);
-        await until('the status reports the discarded edit', async () => (await gitStatus(d.hubHttp)).decisions.slice(decisions).some((x) => x.kind === 'discarded'));
+        await until('the status reports the discard (row 2, no flip)', async () => {
+          const fresh = (await gitStatus(d.hubHttp)).decisions.slice(decisions);
+          return fresh.some((x) => x.kind === 'discarded' && x.row === '2') && !fresh.some((x) => x.kind === 'flipped');
+        });
       },
     },
     {

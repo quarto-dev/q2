@@ -33,7 +33,7 @@ import {
   writeProjectMeta,
 } from '../helpers/hub';
 import { launchVscode, type RunningVscode } from '../helpers/launch';
-import { activeEditorText, openFile } from '../helpers/palette';
+import { activeEditorText, openFile, toasts } from '../helpers/palette';
 
 let hub: TestHub;
 let vscode: RunningVscode | undefined;
@@ -65,7 +65,6 @@ async function newOwner(files: Record<string, string>): Promise<HeadlessOwner> {
   return owner;
 }
 
-const toasts = (page: Page) => page.locator('.notifications-toasts');
 const statusBar = (page: Page) => page.locator('.statusbar');
 const editorText = (page: Page) => activeEditorText(page);
 

@@ -44,3 +44,11 @@ export async function activeEditorText(page: Page): Promise<string> {
   // Monaco renders spaces as non-breaking spaces.
   return lines.map((l) => l.replace(/\u00a0/g, ' ')).join('\n');
 }
+
+/** The notification toasts of a VS Code window (the one reader the specs share). */
+export const toasts = (page: Page) => page.locator('.notifications-toasts');
+
+/** The toasts' text, or the empty string when no toast is on screen. */
+export async function toastText(page: Page): Promise<string> {
+  return (await toasts(page).innerText().catch(() => '')) ?? '';
+}

@@ -38,6 +38,9 @@ export async function typeInEditor(page: Page, text: string): Promise<void> {
 /** The aggregate replaced-file notice (`role="status"`, GE-7). Present only while a notice is showing. */
 export const noticeLocator = (page: Page): Locator => page.getByTestId('swap-notice');
 
+/** The single-file discard notice (`data-testid="discard-notice"`, GS-11): the owner discarded this file's changes. */
+export const discardNoticeLocator = (page: Page): Locator => page.getByTestId('discard-notice');
+
 /** The paused-for-git indicator: the preview SPA's banner, or hub-client's `PausedForGitBanner`. */
 export const pausedIndicator = (page: Page): Locator =>
   page.locator('[data-testid="paused-banner"], .paused-for-git-banner');
@@ -74,6 +77,13 @@ export interface GitStatusBody {
   pending: boolean;
   markers: string[];
   decisions: { kind: string; time_ms: number; files: string[]; row: string; arrival: string | null }[];
+}
+
+/** The decisions of `status` that are `discarded`, and whether a `flipped` decision follows the last of them. */
+export function discardOutcome(status: GitStatusBody): { discarded: GitStatusBody['decisions']; flippedAfter: boolean } {
+  const discarded = status.decisions.filter((d) => d.kind === 'discarded');
+  const last = status.decisions.map((d) => d.kind).lastIndexOf('discarded');
+  return { discarded, flippedAfter: status.decisions.slice(last + 1).some((d) => d.kind === 'flipped') };
 }
 
 /** `GET /api/preview/git-status` on the hub at `baseUrl`. */

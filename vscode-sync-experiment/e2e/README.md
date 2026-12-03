@@ -97,12 +97,15 @@ tests tagged `@permanent`; set `GE14_ALL=1` to include the `@exploratory` ones (
 
 - `hub-demo.e2e.ts` (H1 to H8): a real `q2 preview --git track --ui editor --allow-edit` hub on the GE-13 fixture
   repository, a chromium guest on its editor, a headless mirror, and headless clones, through a commit, a switch, a
-  reset, and a switch back. H2e and H4 use a real VS Code window (editor-only and clone mode).
+  reset, and a switch back. The reset (H5) is a row 2 discard: the same document takes the committed text back and
+  nothing is retired. H2e and H2f use a real VS Code window to check that editor-only on a clone of the hub's
+  repository is refused; H4 uses one for clone mode.
 - `hubless-demo.e2e.ts` (L1 to L5): a real VS Code window runs **Share this folder** against the in-process test hub,
   `q2 preview --hub-url` shows the project in the browser, and second peers join as a clone and as a mirror.
 - `registry-crosscheck.e2e.ts`: reads the sidecar a real hub wrote through a raw `Repo` and decodes it with the
   TypeScript registry. `UPDATE_GOLDEN=1` rewrites `ts-packages/quarto-git-epochs/fixtures/golden/from-hub-run.bin` and
-  its manifest entry; the TypeScript and Rust golden tests decode that file.
+  its manifest entry (`entries` only: the registry has no `retired` list any more); the TypeScript and Rust golden
+  tests decode that file. Rebuild `q2` first (the chain below), because the test drives the built binary.
 
 What it needs, beyond the extension flows above: `target/debug/q2` built with the hub-client embed (run
 `cd hub-client && npm run build:wasm`, `cargo xtask build-q2-preview-spa`, `cargo xtask build-hub-client-embed`, then

@@ -2,7 +2,7 @@
 title: 'GS-26: Docs: the user guide, the extension README, the package README, and the PR summary'
 date: 2026-12-01
 description: Brings the user guide, the extension README, the shared package README (including the new exports), the Rust crate's line in AGENTS.md, and the PR summary in line with the per-file decision, words the discard notice's reliability (delivered with the edit, also after a reconnect within 24 hours, nothing for a fresh load) and every accepted gap a user can meet, documents the rejoin that editor-only folders need after the upgrade, and says the design is now implemented.
-status: todo
+status: done
 depends-on: [gs-25a, gs-25b, gs-25c]
 lane: A
 epic: ../2026-11-30-git-epochs-simplification.md
@@ -21,7 +21,7 @@ say in the commit message that both were applied.
 
 ## Checklist
 
-- [ ] `docs/guides/projects/sharing-git-projects.qmd`, the claims that stop being true. Re-read each line in the file
+- [x] `docs/guides/projects/sharing-git-projects.qmd`, the claims that stop being true. Re-read each line in the file
   as it stands before writing (the numbers are as of 2026-12-02), and write what the text should say, in usage terms:
   - **Lines 50 to 53** ("A checkout, pull, rebase, or reset starts a new version ... the editor shows the owner's new
     version"): split the bullet. A checkout, pull, or rebase that moves HEAD still starts a new version and shows the
@@ -59,7 +59,7 @@ say in the commit message that both were applied.
   - "Who sees what" (after line 101): an owner's `git stash`, `git restore`, `git checkout -- file`, or `reset --hard`
     removes everyone's uncommitted edits from the live document, with a notice, and `git stash pop` brings them back
     **unless a collaborator's edit was pending when the stash ran** (the stash-pop gap below).
-- [ ] The same guide, the dirty-buffer case: after git rewrites a file whose editor buffer has unsaved text (a stash, a
+- [x] The same guide, the dirty-buffer case: after git rewrites a file whose editor buffer has unsaved text (a stash, a
   restore, a checkout of the file), VS Code keeps the buffer and refuses its saves with "The content of the file is
   newer", and Quarto shows the revert notice (`NOTICE_REVERT_BUFFER`); the guide tells the user to revert the file
   (File > Revert File), and describes the experimental setting `quartoHub.git.autoRevertDiscardedBuffers` (off by
@@ -68,7 +68,7 @@ say in the commit message that both were applied.
   text, so the typing you reverted leaves the shared document too, as you asked, while collaborators' edits made in
   the meantime stay; **Overwrite** keeps your typing in the shared document exactly once. Write it as what the user sees,
   not as a merge rule.
-- [ ] The same guide, **the gaps the contract lists that a user can meet**, each in one or two sentences of usage
+- [x] The same guide, **the gaps the contract lists that a user can meet**, each in one or two sentences of usage
   guidance (the contract's [Accepted gaps](../../designs/git-epoch-registry-contract.md#accepted-gaps) is the source;
   write what the user sees and does, not why):
   - **Join.** A checkout, a cherry-pick, a revert, or a squash that lands on a version a collaborator's live document
@@ -129,23 +129,23 @@ say in the commit message that both were applied.
     `cherry-pick -n` merging as ordinary edits; a repository with the reflog disabled; the hub's ordinary sync reverting
     a remote edit that is not yet on disk when its checkpoint is lost (disk wins, with a logged warning); and the
     "paused for git" banner appearing briefly after a `git add`.
-- [ ] **The rejoin note (F-113; GS-21).** Editor-only mode now starts only in the folder the hub serves. State in the
+- [x] **The rejoin note (F-113; GS-21).** Editor-only mode now starts only in the folder the hub serves. State in the
   guide's extension section, in one or two lines: a folder that was joined in editor-only mode before this release, and
   is not the hub's own directory, is refused at the next start and offers clone mode or a mirror; the user rejoins the
   project from that folder to continue. The check compares the folder's repository identity with the hub's `repo` entry and the folder
   with the hub's project directory recorded at join, so a second clone of the same repository is refused too. Write it as what the user sees and does, in
   the same section as the editor-only restriction below.
-- [ ] The same guide, **a file that is detached with nothing shared yet** (decision BQ): when a checkout leaves a file
+- [x] The same guide, **a file that is detached with nothing shared yet** (decision BQ): when a checkout leaves a file
   whose text differs from the version you checked out, and no collaborator has shared a document for that version, the
   extension detaches the file and shows `NOTICE_DETACHED` once ("your checked-out version differs from the shared
   one"). The file keeps its disk text, nothing is shared for it, and the notice does not repeat at later checks while
   the file's version is unchanged. If a collaborator later shares that version, Quarto offers "Adopt shared version" in
   a notice; until you adopt it, your file stays as it is. Write it as what the user sees and does.
-- [ ] The guide's extension section (about lines 121 to 148, "The VS Code extension (experimental)") never mentions the
+- [x] The guide's extension section (about lines 121 to 148, "The VS Code extension (experimental)") never mentions the
   clone peer's notices: add the row 2 notice (`NOTICE_STOPPED_SYNCING`) and the detach notice at a stash pop. Its
   "Editor only" bullet (lines 127 to 128, "the directory a preview is already serving") adds that the mode is refused
   in any other checkout. Lines 146 to 148 (older builds) stay.
-- [ ] `vscode-sync-experiment/README.md`, "Known gaps" (lines 113 to 127): line 118 to 119 ("Editor-only mode pauses
+- [x] `vscode-sync-experiment/README.md`, "Known gaps" (lines 113 to 127): line 118 to 119 ("Editor-only mode pauses
   while git works, and edits typed during that pause can be set aside") stays for editor-only mode, and may stop being
   true for clone mode after GS-15 keeps keystrokes: recheck it against what GS-15 shipped. Lines 120 to 121 ("Files
   rewritten without a new commit (`git stash pop`, `git restore`) still look like edits") become: `git stash` and
@@ -156,11 +156,11 @@ say in the commit message that both were applied.
   "describes every command and setting"** (guide lines 135 to 137), so the README documents
   `quartoHub.git.autoRevertDiscardedBuffers` (off by default; what it does and that it discards unsaved text) and the
   revert instruction that `NOTICE_REVERT_BUFFER` shows.
-- [ ] `docs/guides/projects/preview.qmd` (line 239, the `--git track|ignore` row of the flags table: "git checkouts in
+- [x] `docs/guides/projects/preview.qmd` (line 239, the `--git track|ignore` row of the flags table: "git checkouts in
   the project directory switch versions instead of counting as edits"): it says nothing about discards. Change it to
   say that with `track` a checkout switches versions, a commit disturbs nobody, and an owner's reset or stash discards
   uncommitted edits with a notice, instead of counting as edits.
-- [ ] `ts-packages/quarto-git-epochs/README.md`, every stale statement, not only the ones the first inventory found.
+- [x] `ts-packages/quarto-git-epochs/README.md`, every stale statement, not only the ones the first inventory found.
   Re-read each line before writing it. Line 3 ("the classifier, arrival, startup rule, registry operations, the git
   probe, and the gate and quiescence controller") loses the classifier and the startup rule and gains the decision
   (`decide`); line 4 to 5 ("builds the same modules") says the Rust crate builds the same modules except `startup`
@@ -181,18 +181,18 @@ say in the commit message that both were applied.
   `package.json` `exports` before writing it. Lines 55 and 67 to 69 describe the swap module's retired
   handles (kept per path, at most 8), which stays true: **do not delete them**, and `DOC_SUPERSEDED` does not appear in
   the README.
-- [ ] `AGENTS.md` (the `quarto-git-epochs` bullet in the workspace structure, near line 276: "git epochs, Rust half:
+- [x] `AGENTS.md` (the `quarto-git-epochs` bullet in the workspace structure, near line 276: "git epochs, Rust half:
   classifier, arrival and startup rules, flat sidecar registry ...") is stale: no plan edits it, so change the clause
   to "the per-file decision, arrival cases, flat sidecar registry" (the Rust crate has no classifier and no startup
   module after GS-22). Keep the rest of the bullet. This is the one place a plan edits `AGENTS.md`.
-- [ ] `vscode-sync-experiment/e2e/README.md` (near lines 100 and 104 to 105) if GS-25b did not already change it, and the
+- [x] `vscode-sync-experiment/e2e/README.md` (near lines 100 and 104 to 105) if GS-25b did not already change it, and the
   contract's Fixtures sentence about `arrival-cases.json` sitting beside the old file (GS-24 renamed it), plus the status
   lines of the contract and the overview.
-- [ ] `claude-notes/plans/git-epochs/pr-summary.md`: the changed gaps and surface.
-- [ ] The contract and the overview: change their status lines to say the code now implements them; remove "until
+- [x] `claude-notes/plans/git-epochs/pr-summary.md`: the changed gaps and surface.
+- [x] The contract and the overview: change their status lines to say the code now implements them; remove "until
   that plan lands".
-- [ ] `cargo xtask build-agents-docs`, then `cargo build --bin q2`, and `q2 render --strict` on every note changed.
-- [ ] Gate: `q2 render --strict` clean (filter the `Q-12-13` lines), and `cargo xtask lint`.
+- [x] `cargo xtask build-agents-docs`, then `cargo build --bin q2`, and `q2 render --strict` on every note changed.
+- [x] Gate: `q2 render --strict` clean (filter the `Q-12-13` lines), and `cargo xtask lint`.
 
 ## Out of scope
 
@@ -200,7 +200,17 @@ Behavior changes.
 
 ## Notes from the run
 
-(Filled in when the plan runs.)
+- Guide: split the checkout and discard bullets, added the dirty-buffer, rejoin, detach, and notice sections, and
+  regrouped Known gaps under five headings. The other lines the plan listed were rewritten as stated.
+- `vscode-sync-experiment/e2e/README.md` already matched the per-file design (GS-25b), so it is unchanged.
+- The contract's Fixtures sentence now says GS-24 renamed `arrival-cases.json`; the contract and the overview say the code implements them.
+- `scripts/make-golden.mjs` is `ts-packages/quarto-git-epochs/scripts/make-golden.mjs`; the package README names it by that package-relative path.
+- The package README documents the discard module as `discarded` (`createDiscardAggregator`), checked against `src/index.ts`.
+- Decided: the "Other edge cases" gap bullet folds the contract's long tail into one bullet rather than one line each.
+- End to end: `cargo xtask build-agents-docs`, `cargo build --bin q2`, then `target/debug/q2 render --strict
+  docs/guides/projects/sharing-git-projects.qmd` (clean, 2 of 449 files) and `q2 docs llms
+  guides/projects/sharing-git-projects.md` (shows the new rejoin section). Output inspected. Other warnings in the docs
+  build (Q-13-4, Q-5-6) come from pages this plan did not touch.
 
 ## Clears
 

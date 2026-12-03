@@ -26,9 +26,9 @@ describe('observer (events and narration)', () => {
     expect(deriveEvents(b, a).map((e) => narrate(e))).toEqual(['Sync resumed.']);
   });
 
-  it('a discard reports the files whose edits were discarded', () => {
+  it('a discard reports the files whose uncommitted changes were discarded', () => {
     const [e] = deriveEvents(body(), body({ decisions: [dec('discarded', ['p.qmd'], { row: '2' })] }));
-    expect(narrate(e!)).toBe('The hub discarded the unsaved edits in p.qmd.');
+    expect(narrate(e!)).toBe('The hub discarded the uncommitted changes in p.qmd; the document keeps the committed text.');
   });
 
   it('only decisions after the previous body are new', () => {

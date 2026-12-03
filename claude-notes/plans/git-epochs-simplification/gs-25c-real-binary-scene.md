@@ -2,7 +2,7 @@
 title: 'GS-25c: One real-binary scene: a real hub, a clone peer, a browser, and an extension owner'
 date: 2026-12-01
 description: Adds the end-to-end scenarios that run a real q2 hub with --git track and a headless clone peer through the same stash and pop, restore, and switch -c, assert the pointer, the status route, and document and disk text for both, check that the real hub's discard reaches a browser as a change that carries the discard marker (the live samod-to-automerge-repo step that no spike ran), and check an extension owner's marker through a sync server with the GS-17a owner harness.
-status: todo
+status: done
 depends-on: [gs-11, gs-17b, gs-24]
 lane: C
 epic: ../2026-11-30-git-epochs-simplification.md
@@ -35,11 +35,11 @@ never to the real q2 hub, so it is not used for the real-hub cases.
 
 ## Checklist
 
-- [ ] **Rebuild before running.** The scene runs the built `q2` with its embedded bundles, and a plain `cargo build`
+- [x] **Rebuild before running.** The scene runs the built `q2` with its embedded bundles, and a plain `cargo build`
   leaves them stale (`AGENTS.md`). Run, in this order, `cd hub-client && npm run build:wasm`, `cargo xtask
   build-q2-preview-spa`, `cargo xtask build-hub-client-embed`, and `cargo build --bin q2` (GS-27 later rebuilds every
   embedded artifact), and record that in "Notes from the run".
-- [ ] **Where the scenarios live.** Each scenario below is a test in a new file,
+- [x] **Where the scenarios live.** Each scenario below is a test in a new file,
   `vscode-sync-experiment/e2e/tests/cross-client/real-binary.e2e.ts`, written like `hub-demo.e2e.ts` (a `Scene` per
   test in `beforeEach`, `scene.close()` in `afterEach`, `ensureWasm()` in `beforeAll`). The cross-client config
   (`playwright.cross-client.config.ts`) runs only tests whose title carries `@permanent`, unless `GE14_ALL=1`, so every
@@ -47,7 +47,7 @@ never to the real q2 hub, so it is not used for the real-hub cases.
   `pointerDocId(wsUrl, indexDocId, rel)` from `e2e/helpers/registry-dump.ts`, which [GS-23a](gs-23a-extension-cleanup.md)
   adds (this plan's closure holds it through GS-24 and GS-23b), because the registry dump reads the sidecar only and
   never the index's `files` map.
-- [ ] The first scenario: a real `q2` hub with
+- [x] The first scenario: a real `q2` hub with
   `--git track` and a headless clone peer take the same stash and pop, the same `git restore`, and the same `switch -c`
   on a file that was first made dirty and synced (`scene.trackingHub()`, `scene.clone(hub)`). Document and disk text alone pass under the old retire behavior (a
   stash and a pop end with identical text), so assert, after each step: **the pointer `files[path]` document id** (the
@@ -56,7 +56,7 @@ never to the real q2 hub, so it is not used for the real-hub cases.
   `flipped` after them; none for the pop, which is row 1); the **intermediate document text** after the discard
   (the deletion) as well as after the pop; and the document and disk text of both peers. The clone peer detaches at the
   stash and reattaches or shows its notice at the pop, as the contract says.
-- [ ] **A real hub's discard reaches a browser as a change (F-115).** With `scene.trackingHub()` and one browser guest
+- [x] **A real hub's discard reaches a browser as a change (F-115).** With `scene.trackingHub()` and one browser guest
   (`scene.guest(hub.handle.url, 'a.qmd')`, the editor embed, with `a.qmd` open **before** the discard, because a fresh
   load announces nothing, decision AY), make `a.qmd` dirty and let the hub sync it, run `git stash` in `hub.dir`, and
   assert: the status route shows a `discarded` decision at `row: "2"`; the document text in the editor shows the
@@ -66,7 +66,7 @@ never to the real q2 hub, so it is not used for the real-hub cases.
   In "Notes from the run", record that the marker arrived through samod sync, and what the guest's page saw (the new
   heads, the message `git:discarded`, a `time` in Unix seconds, not 0: design note risk P3b; GS-10 owns the Rust
   `with_time` check and this run confirms it from the JavaScript side).
-- [ ] **A second case: an extension owner's marker through a sync server (F-109, F-115).** An extension owner needs the
+- [x] **A second case: an extension owner's marker through a sync server (F-109, F-115).** An extension owner needs the
   GS-17a harness, because `HeadlessPeer` has no originate-and-own mode and `makeCloneEnv` builds a clone by default.
   Use `makeCloneEnv(await scene.standaloneHub(), files, { owner: true })` (GS-17a adds `EnvOptions.owner`, which sets
   the index `owner` and `meta.ownerId`). `makeCloneEnv` is a vitest-oriented helper in
@@ -81,7 +81,7 @@ never to the real q2 hub, so it is not used for the real-hub cases.
   samod step; the real-hub case above covers that. It does not show a browser: if a browser over `scene.previewOver(hub.url,
   env.pub.indexDocId)` shows `NOTICE_OWNER_DISCARDED_THIS_FILE` too, assert it; if `q2 preview --hub-url` cannot open a
   harness-published project, record that and keep the headless follower assertion.
-- [ ] Gate: run the leg after the rebuild and record what ran and what did not. Flag Windows for GS-28. The job that
+- [x] Gate: run the leg after the rebuild and record what ran and what did not. Flag Windows for GS-28. The job that
   runs the real-VS-Code scenes, `vscode-extension-e2e.yml`, is manual (`workflow_dispatch`) and `continue-on-error`, so
   this scene gates nothing automatically; say so in "Notes from the run".
 
@@ -94,7 +94,37 @@ GS-9's injected clock; this plan adds only the late-opener assertion above.
 
 ## Notes from the run
 
-(Filled in when the plan runs.)
+Invocation: `cd vscode-sync-experiment && NODE_OPTIONS=--conditions=source npx playwright test -c e2e/playwright.cross-client.config.ts real-binary`
+(the `npm run test:e2e:cross` path). Result: R1, R2, and R3 pass (about 1 minute). The output of each run was inspected.
+
+- **Rebuild.** `npm run build:wasm`, `cargo xtask build-q2-preview-spa`, `cargo xtask build-hub-client-embed`, and
+  `cargo build --bin q2` ran in that order. The first attempt failed at `cross-env: command not found` because the
+  worktree's `node_modules` was stale; `npm install` from the repo root fixed it (its `package-lock.json` change was reverted).
+- **Files.** `e2e/tests/cross-client/real-binary.e2e.ts` (R1 to R3) and a new helper `e2e/helpers/marker-dump.ts`
+  (`dumpMarker` and `docText`, raw-`Repo` reads like `registry-dump.ts`). The plan listed no new helper file; it was
+  added because `helpers/cross-client.ts` is to stay unchanged.
+- **R1 (real hub plus clone peer).** Asserts the pointer, the `discarded` decision at row 2 with no `flipped`, and both disks
+  after the deletion, for `git stash` and `git restore`; the pop is row 1 (no new `discarded`, same pointer, text back on both disks).
+  Before the `git restore` round the test waits for the popped text to reach the hub's document (`docText`); without that
+  wait the restore ran before the hub had synced the pop, the document already held the committed text, and no
+  decision fired. `git switch -c` with a dirty file does not rewrite the file, so the blob is unchanged: the test asserts no
+  `flipped`, the same pointer, and the dirty text kept. The plan expected a new document there; only a rewrite
+  (`switch -m`, row 6) makes one, which GS-25b and the unit layer cover.
+- **R2 (F-115, the live samod-to-automerge-repo step).** The marker arrived through samod sync: the editor guest, with
+  `a.qmd` open before the stash, showed `NOTICE_OWNER_DISCARDED_THIS_FILE` in the `swap-notice-region` aria-live
+  region (testid `discard-notice`), the deletion in the editor, and no second notice at the pop. A guest that opened after
+  showed none. A raw JavaScript peer read the change: message `git:discarded`, `time=1796338561` (Unix seconds, not 0, so the
+  Rust `with_time` check holds), one head. The design does not need the ephemeral-message fallback.
+- **R3 (extension owner).** `makeCloneEnv(..., { owner: true })` loads under Playwright (it imports no vitest). The follower sees
+  one change with message `git:discarded`, text `abc\n`, and the `discarded` line in `events.jsonl`. The harness stamps changes with
+  its manual clock (`time` about 1001), so `discardMarkers` is given that time as `nowMs`; with the real clock the marker would be
+  older than 24 hours. `discardMarkers` takes full-build documents, so the test reloads the slim document's bytes with
+  `@automerge/automerge`.
+- **Not done.** The optional browser over `scene.previewOver(hub.url, env.pub.indexDocId)` for the extension owner: not attempted
+  (the headless follower assertion stands). The `GE14_GIT=ignore` control run was not repeated.
+- **Gate.** `vscode-extension-e2e.yml` is manual (`workflow_dispatch`) and `continue-on-error`, so this scene gates nothing
+  automatically; `real-binary.e2e.ts` is picked up by the cross-client config's `@permanent` grep. Windows is for GS-28: it uses
+  `git` through `execFileSync` and temp directories only, but the hub binary and Playwright were not run there.
 
 ## Clears
 

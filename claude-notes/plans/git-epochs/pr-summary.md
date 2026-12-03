@@ -39,6 +39,7 @@ and a rewritten extension README. Both mark the feature experimental.
 | GE-18 | Docs, the design overview, this summary |
 | GE-18a | A commit no longer deletes the registry entry of an unchanged file (found by the GE-18 review; Rust, TypeScript, shared fixture) |
 | GE-19 | The demo and playground (`npm run demo -w quarto-hub-vscode`) |
+| Simplification epic (GS-1 to GS-26) | One per-file decision replaces the batch classifier and the retire step; a reset, stash, or restore is a discard with a notice; the extension and the shared package gain the baseline, the discard notice, the revert flow, and the `quartoHub.git.autoRevertDiscardedBuffers` setting; docs follow |
 
 ## Snapshot files
 
@@ -73,10 +74,12 @@ The full statement is in [ge-17-windows-run-c.md](ge-17-windows-run-c.md).
 
 The docs list them for users in plain language. In short: the hub restart gap, a stale pointer
 while the owner is offline, older extension builds overwriting a working tree on a flip, two tips
-after `git add -p`, `git stash pop` and `git restore` still looking like edits, `jj edit` under
-colocated jj, nested repositories and submodules, two sync agents on one directory, unknown
-retention on the public server, deleted files left on older mirror folders, arrival under colocated
-jj, and peers staying split after a `reset --hard` or `git stash`.
+when two peers commit different parts of one document, `git stash pop` after a stash with a collaborator's edit
+pending, a checkout that joins a live document, `jj edit` under colocated jj, nested repositories and
+submodules, two sync agents on one directory, unknown retention on the public server, and deleted files left on
+older mirror folders. The simplification epic removed two earlier gaps: `git restore` now discards with a notice,
+and a reset or stash no longer splits peers. Editor-only mode now starts only in the hub's own folder, so a folder
+joined that way by an earlier build must rejoin. The guide lists every gap a user can meet.
 
 ## Demos
 

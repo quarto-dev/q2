@@ -1,8 +1,8 @@
 # @quarto/quarto-git-epochs
 
-Git-aware logic shared by the preview clients and the VS Code extension: the classifier, arrival, startup rule,
-registry operations, the git probe, and the gate and quiescence controller. The Rust crate `quarto-git-epochs`
-builds the same modules and reads the same fixtures.
+Git-aware logic shared by the preview clients and the VS Code extension: the per-file decision, arrival, the
+startup inputs, registry operations, the git probe, and the gate and quiescence controller. The Rust crate
+`quarto-git-epochs` builds the same modules except `startup` and `baseline`, and reads the same fixtures.
 
 **Names come from the contract.** Module, function, field, and action names are those of
 `claude-notes/designs/git-epoch-registry-contract.md` and the rows in `fixtures/`. Renaming one is a change to
@@ -12,19 +12,20 @@ the contract and to the Rust twin, not to this package.
 
 | Module | Entry points | Notes |
 |---|---|---|
-| `classify` | `classify(input)` | Commit or checkout, from content first and reflog subjects as the tiebreaker (G2) |
-| `arrival` | `arrive(input)`, `normalizeText` | The five steps and the retire step, per file; text and binary; both write policies (G9, G14) |
-| `startup` | `startupDecision(input)` | The three startup cases and the per-file plan (G10) |
-| `registry` | `registryKey`, `canonical`, `nextGeneration`, `register`, `moveForward`, `retire`, `repair`, `entriesFor`, `caseCollisions`, `liveElsewhere`, `createSidecar`, `readIndexFields` | Flat sidecar over `@automerge/automerge` docs (G6, G7, G8, G11, G12) |
+| `decide` | `decide(input)`, `plainCommits(reflog)` | The per-file decision table: the row and its action for the owner or the clone role |
+| `arrival` | `arrive(input)`, `arrivalCase(input)`, `normalizeText` | The three arrival cases (create, attach, join), per file; text and binary; both write policies |
+| `startup` (TypeScript only) | `startupInputs(record, blobs, checks)` | The decision inputs for every file from a startup record; the Rust crate has no startup module (decision BA) |
+| `registry` | `registryKey`, `canonical`, `nextGeneration`, `register`, `relabel` (`moveForward`), `repairAttached`, `needsReevaluation`, `entriesFor`, `caseCollisions`, `liveElsewhere`, `createSidecar`, `readIndexFields` | Flat sidecar over `@automerge/automerge` docs (G6, G7, G8, G11, G12) |
 | `controller` | `createController(probe, options, clock)` | `check()` is synchronous; `tick()` is async; the clock is injected (G1, G32) |
 | `paths` | `toForwardSlashes`, `relativeProjectPath` | Windows-shaped paths on every platform |
 | `swap` | `createSwapCoordinator`, `NoticeAggregator` | Follower swap state machine and the batch notice (G26); see "Swap module" below |
-| `notices` | `formatNotice` and every notice text constant | The only place notice wording lives (G26) |
+| `notices` | `formatNotice` and every notice text constant, including `NOTICE_REVERT_BUFFER`, `NOTICE_STOPPED_SYNCING`, and the three `NOTICE_OWNER_DISCARDED` forms | The only place notice wording lives (G26) |
 | `moved` | `MovedMessage`, `movedNotice` | The moved presence message type and its text (G25) |
-| `vocabulary` | `EVENTS`, `SWAP_EVENTS`, `NUMBERS` | Equal to `fixtures/vocabulary.json` |
+| `discarded` | `DISCARD_CHANGE_MESSAGE` (`"git:discarded"`), `discardMarkers(doc, seen)`, `fresh(time, nowMs)`, `createDiscardAggregator` | The owner's discard marker: the change message, the new marked changes of a document, the 24 hour freshness test, and an aggregator keyed by document id and change hash with an injected clock and a 300 ms quiet interval |
+| `vocabulary` | `EVENTS`, `SWAP_EVENTS`, `NUMBERS`, `DISCARD_CHANGE_MESSAGE` | Equal to `fixtures/vocabulary.json` |
 | `probe-types` | `GitProbe`, `GitUnavailableError`, plain data types | Browser-safe; types only |
 | `probe` (node only) | `createGitProbe` | Import from `@quarto/quarto-git-epochs/probe` |
-| `baseline` (node only) | `baselineKey`, `diskEqSynced` | Import from `@quarto/quarto-git-epochs/baseline` |
+| `baseline` (node only) | `baselineKey`, `diskEqSynced` | Import from `@quarto/quarto-git-epochs/baseline`; no Rust twin, because the hub keeps its raw checkpoint hash |
 
 The package root is browser-safe: no `node:` import, no `vscode` import, no timer outside the injected clock.
 Call `probe.ready()` once before `cheapState()`: it resolves the marker and reflog paths with `--git-path`.
@@ -34,17 +35,20 @@ Call `probe.ready()` once before `cheapState()`: it resolves the marker and refl
 ```bash
 npm test -w @quarto/quarto-git-epochs                       # everything
 npm test -w @quarto/quarto-git-epochs -- scenarios          # real-repo scenario runs only
-SCENARIO_TRACE=1 npm test -w @quarto/quarto-git-epochs -- scenarios   # print each step's verdict
+SCENARIO_TRACE=1 npm test -w @quarto/quarto-git-epochs -- scenarios   # print each step's rows
 npm run typecheck -w @quarto/quarto-git-epochs
 npm run build -w @quarto/quarto-git-epochs
 ```
 
 Each module has a runner that loads its shared decision table from `fixtures/decision-tables/`. The scenario
-runner executes `fixtures/scenarios/*.json` with the real `git` in a temp directory and compares the classifier
-verdict after every step; the real colocated-jj test is skipped when `jj` is absent.
+runner executes `fixtures/scenarios/*.json` with the real `git` in a temp directory and compares the per-file `rows`,
+the document text, and the disk text after every step. A step may carry `expectFail` for a git command that fails by
+design, such as a stopped rebase (decision BR). The real colocated-jj test is skipped when `jj` is absent.
 
-The golden document this package writes is `fixtures/golden/ge05-registry-ops.bin`. To regenerate it, run the
-registry tests with `UPDATE_GOLDEN=1`; the Rust crate decodes it in the cross-implementation check.
+Three golden documents are regenerated by their own tests with `UPDATE_GOLDEN=1`: `ge05-registry-ops.bin` (the registry
+tests), `from-hub-run.bin` (`registry-crosscheck.e2e.ts`), and `from-rust-registry-ops.bin` (the Rust `golden.rs`). The
+rest come from `scripts/make-golden.mjs`, which keeps the other manifest entries. The Rust crate decodes them in the
+cross-implementation check.
 
 ## Swap module (`src/swap.ts`)
 

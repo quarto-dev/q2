@@ -26,6 +26,7 @@ on:
       - 'crates/quarto-preview/**'
       - 'crates/quarto-core/**'
       - 'crates/quarto-hub/**'
+      - 'crates/quarto-git-epochs/**'
       - 'crates/spa-manifest/**'
       - 'scripts/fetch-pandoc-wasm.mjs'
       - 'resources/pdfjs-viewer.json'

@@ -99,7 +99,9 @@ Git-aware behavior is described in
   - **Attach this folder** (git clone of the shared repository),
   - **Create a mirror folder**,
   - **Editor only** (the hub owns the files; offered when the hub's project
-    folder is the folder you have open, and confirmed first),
+    folder is the folder you have open, and confirmed first; refused in any
+    other folder, including a second clone of the hub's repository, where it
+    offers clone mode or a mirror instead),
   - **Rebind this folder to the new session** (the open folder is already bound).
 
   The mode is written to `.quarto-hub/project.json`, and the status bar shows it.
@@ -109,6 +111,11 @@ Git-aware behavior is described in
   ticket (default `q2` on `PATH`). It has machine scope, so a workspace
   `settings.json` cannot set it. On Windows use `q2.exe`; a `q2.cmd` also works.
 - Setting `quartoHub.userName` — the label shown next to your cursor.
+- Setting `quartoHub.git.autoRevertDiscardedBuffers` — experimental, off by
+  default. When git rewrites a file that has unsaved text in an editor, VS Code
+  refuses to save it. With this setting on, the extension reverts the file for
+  you, which discards the unsaved text. With it off, the extension shows a notice
+  and you choose **File** > **Revert File** yourself.
 
 ## Known gaps
 
@@ -116,11 +123,21 @@ Git-aware behavior is described in
   the project owner switches versions, and older web clients ignore a switch.
   Update every client before you rely on git-aware sharing.
 - Editor-only mode pauses while git works, and edits typed during that pause can
-  be set aside (the extension says so once per git operation).
-- Files rewritten without a new commit (`git stash pop`, `git restore`) still
-  look like edits.
-- Under a colocated jj repository, the extension pauses for jj but does not
-  re-attach files after a switch; non-colocated jj is not followed.
+  be set aside (the extension says so once per git operation). Clone mode keeps
+  keystrokes typed during a pause.
+- Editor-only mode starts only in the folder the hub serves. A folder joined in
+  editor-only mode by an earlier build, other than the hub's own directory, is
+  refused at the next start and offers clone mode or a mirror; rejoin the project
+  from that folder to continue.
+- `git stash` and `git restore` are discards: collaborators see a notice, and a
+  clone peer detaches the file and shows "files stopped syncing because you
+  discarded or stashed your changes". `git stash pop` is an ordinary edit.
+- When git rewrites a file that has unsaved text in an editor, VS Code refuses to
+  save ("The content of the file is newer") and the extension shows a notice that
+  tells you to revert the file (**File** > **Revert File**).
+- Under a colocated jj repository, the extension pauses for jj, and after
+  `jj new` a file with an unsynced edit moves to a new document once;
+  non-colocated jj is not followed.
 - Nested repositories and submodules are not followed.
 - Running a preview and the extension in a mode other than editor-only on the
   same directory syncs the files twice. The preview warns at startup.

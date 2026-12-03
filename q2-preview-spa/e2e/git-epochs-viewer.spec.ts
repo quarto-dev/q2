@@ -7,8 +7,9 @@
 
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import { FEATURE_A, MAIN_FILES } from './helpers/gitRepo';
-import { gitStatus, noticeLocator, pausedIndicator, previewBodyText } from './helpers/editor';
+import { discardNoticeLocator, discardOutcome, gitStatus, noticeLocator, pausedIndicator, previewBodyText } from './helpers/editor';
 import { expectDisk, readDisk, readDiskBytes, startGitHub, waitForDecision } from './helpers/gitScenario';
+import { indexPointers } from './helpers/indexPointers';
 import type { PreviewServerHandle } from './helpers/previewServer';
 
 let hub: PreviewServerHandle | undefined;
@@ -45,6 +46,7 @@ test.describe('git epochs, hub with viewer guests', () => {
     await expectDisk(hub, 'a.qmd', (t) => t === text);
     hub.repo!.commitAll('commit the disk edit');
     for (const g of [a, b]) await shows(g, 'Edited on disk, then committed.');
+    // Pins the relabel of row 3: the disk text was synced, then committed.
     const status = await waitForDecision(hub, ['moved-forward']);
     expect(status.tracking).toBe(true);
     for (const g of [a, b]) await expect(noticeLocator(g)).toHaveCount(0);
@@ -59,8 +61,9 @@ test.describe('git epochs, hub with viewer guests', () => {
       await expect(noticeLocator(g)).toHaveCount(0);
     }
     expect(await readDisk(hub, 'a.qmd')).toBe(FEATURE_A);
-    // Ordinary sync would also show the new text, so the swap itself is read from the status route.
-    await waitForDecision(hub, ['flipped']);
+    // The viewer hub is read-only (no `--allow-edit`): an arrival whose document does not exist creates one without
+    // registering it and records no decision (the arrival's read-only case), so nothing is flipped.
+    expect((await gitStatus(hub.url)).decisions.some((d) => d.kind === 'flipped')).toBe(false);
   });
 
   test('S4: git switch main back re-renders the main text', async ({ browser }) => {
@@ -126,15 +129,22 @@ test.describe('git epochs, hub with viewer guests', () => {
     await expect.poll(async () => (await readDiskBytes(hub!, 'img/logo.png')).equals(repo.logoMain), { timeout: 30_000 }).toBe(true);
   });
 
-  test('S10: git reset --hard after a dirty disk edit puts the HEAD content back', async ({ browser }) => {
+  // Row 2: the viewer is not a receiver of the discard marker (decision AR), so it shows the deletion and no notice.
+  test('S10: git reset --hard after a dirty disk edit keeps the document and puts the HEAD content back', async ({ browser }) => {
     hub = await startGitHub({ ui: 'viewer' });
     const [a] = await guestsOnA(browser, hub.url);
+    const pointerBefore = (await indexPointers(hub.url))['a.qmd'];
+    expect(pointerBefore).toBeTruthy();
     hub.repo!.writeFile('a.qmd', '---\ntitle: A\n---\n\nDIRTY-EDIT.\n');
     await shows(a, 'DIRTY-EDIT.');
     hub.repo!.resetHard();
     await shows(a, 'Version MAIN of a.');
     expect(await readDisk(hub, 'a.qmd')).toBe(MAIN_FILES['a.qmd']);
-    await waitForDecision(hub, ['reset', 'flipped', 'retired', 'seeded', 'switched']);
+    const { discarded, flippedAfter } = discardOutcome(await waitForDecision(hub, ['discarded']));
+    expect(discarded.every((d) => d.row === '2')).toBe(true);
+    expect(flippedAfter).toBe(false);
+    expect((await indexPointers(hub.url))['a.qmd']).toBe(pointerBefore);
+    await expect(discardNoticeLocator(a)).toHaveCount(0);
   });
 
   test('S12: control, --git ignore reports tracking false and shows no paused banner', async ({ browser }) => {

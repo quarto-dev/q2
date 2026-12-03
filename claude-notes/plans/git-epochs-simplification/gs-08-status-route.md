@@ -89,7 +89,7 @@ The remaining e2e and demo expectations (GS-25a and GS-25b).
 - `DecisionRecord` now has `row: String` and `arrival: Option<String>`; `step` and `discarded` are gone. A record whose
   decision had no row (forced re-evaluation) is labeled `"-"`. Disk-guard fallback to row 6 still overrides the label.
 - The observer narration lost its count: `retired` and `discarded` both say "The hub discarded the unsaved edits in
-  <files>." (the count no longer exists on the route).
+  `<files>`." (the count no longer exists on the route).
 - `ts-packages/preview-runtime/src/gitStatus.ts` reads only `tracking` and `paused`: no change needed.
 - Gate: clippy clean for quarto-hub and quarto-preview; `cargo nextest run -p quarto-hub -p quarto-preview` 995 passed,
   1 skipped; `npm run typecheck` green in `vscode-sync-experiment` and `q2-preview-spa`; demo `observer.test.ts` 6 passed.

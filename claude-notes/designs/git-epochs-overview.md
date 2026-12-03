@@ -4,10 +4,9 @@ date: 2026-11-26
 description: 'The mental model behind git-aware sync: one document per version of a file, one attachment and one reconcile per file, a per-file decision after each git operation, and the owner, follower, and clone peer roles, with links into the normative contract.'
 ---
 
-**Status, 2026-12-01.** This page describes the design that
-[the simplification epic](../plans/2026-11-30-git-epochs-simplification.md) is building, as a set of small plans.
-Until those plans land, the code still makes one commit-or-checkout verdict per batch and still retires documents;
-where this page and the code disagree, the code is out of date, not the page. The second git spike settled how the peers notice
+**Status, 2026-12-03.** The code now implements the design that
+[the simplification epic](../plans/2026-11-30-git-epochs-simplification.md) described, as a set of small plans: one
+per-file decision, no batch verdict, and no retired documents. The second git spike settled how the peers notice
 a `git restore` or `git checkout -- file`, which write no reflog entry: the gate also watches git's index file (see
 [the contract](git-epoch-registry-contract.md#discards-that-leave-no-reflog-entry)). The
 [contract](git-epoch-registry-contract.md) is normative, and

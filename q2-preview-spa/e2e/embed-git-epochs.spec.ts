@@ -13,8 +13,10 @@ import { test, expect, type Browser } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { FEATURE_A, MAIN_FILES, jjAvailable } from './helpers/gitRepo';
-import { editorText, gitStatus, noticeLocator, pausedIndicator, shownText, treeItem, typeInEditor } from './helpers/editor';
+import { NOTICE_OWNER_DISCARDED_THIS_FILE } from '@quarto/quarto-git-epochs';
+import { discardNoticeLocator, discardOutcome, editorText, gitStatus, noticeLocator, pausedIndicator, shownText, treeItem, typeInEditor } from './helpers/editor';
 import { expectDisk, openGuest, readDisk, readDiskBytes, startGitHub, waitForDecision, type Guest } from './helpers/gitScenario';
+import { indexPointers } from './helpers/indexPointers';
 import { isEmbedBuilt, startJoinGuest, type JoinGuestHandle, type PreviewServerHandle } from './helpers/previewServer';
 
 let hub: PreviewServerHandle | undefined;
@@ -148,29 +150,32 @@ test.describe('git epochs, hub with editor guests', () => {
     expect(after.decisions.length - before).toBeGreaterThanOrEqual(1);
   });
 
-  test('S6: jj new follows each flip from disk; arrival under jj seeds a doc and registers nothing', async ({ browser }) => {
+  test('S6: jj new follows each flip from disk; under jj every arrival seeds a doc and registers nothing', async ({ browser }) => {
     test.skip(!jjAvailable(), 'jj is not installed');
     const h = await start({ jjColocate: true });
     const [a, b] = await guestsOnA(browser, h.url);
-    // First arrival on `feature`: no doc is registered for its blobs, so G9 step 1 applies (jj has no effect on it).
+    // Under jj the working copy is never a registered commit, so the decision is row 5 and every arrival is `seeded`
+    // (a doc created from disk, nothing registered); `flipped` needs a registered doc and never appears.
     h.repo!.jjNew('feature');
     for (const g of [a, b]) {
       await expect(editorText(g.page)).toContainText('Version FEATURE of a.', { timeout: 30_000 });
       await expect(editorText(g.page)).not.toContainText(MARKERS);
     }
-    await waitForDecision(h, ['flipped']);
-    // Back to `main`, whose doc exists: without jj this attaches silently (step 3); under jj every such file takes the
-    // step 5 fallback, so the decision is `seeded` (a doc created from disk, nothing registered).
+    await waitForDecision(h, ['seeded']);
     h.repo!.jjNew('main');
     for (const g of [a, b]) {
       await expect(editorText(g.page)).toContainText('Version MAIN of a.', { timeout: 30_000 });
       await expect(editorText(g.page)).not.toContainText(MARKERS);
     }
-    const status = await waitForDecision(h, ['seeded']);
-    expect(status.decisions.some((d) => d.kind === 'seeded')).toBe(true);
+    await expect
+      .poll(async () => (await gitStatus(h.url)).decisions.filter((d) => d.kind === 'seeded').length, { timeout: 20_000 })
+      .toBeGreaterThanOrEqual(2);
+    const status = await gitStatus(h.url);
+    expect(status.decisions.every((d) => d.kind !== 'flipped' && (d.kind !== 'seeded' || d.row === '5'))).toBe(true);
     expect(await readDisk(h, 'a.qmd')).toBe(MAIN_FILES['a.qmd']);
   });
 
+  // S7 pins row 1 of the decision table: the disk text equals the shared doc, so a commit relabels and flips nothing.
   test('S7: save then commit inside the debounce is treated as a commit', async ({ browser }) => {
     const h = await start();
     const [a, b] = await guestsOnA(browser, h.url);
@@ -212,20 +217,59 @@ test.describe('git epochs, hub with editor guests', () => {
     expect((await readFile(path.join(h.projectDir, 'img', 'logo.png'))).equals(repo.logoMain)).toBe(true);
   });
 
-  test('S10: git reset --hard after a dirty edit moves guests to a doc equal to HEAD', async ({ browser }) => {
+  // Row 2 (the owner discards uncommitted changes): the pointer keeps its document, the decision is `discarded` with no
+  // `flipped` after it, and each guest that has the file open shows the single-file discard notice (decisions S, AX, AY).
+  const DISCARDS: [string, (repo: NonNullable<PreviewServerHandle['repo']>) => void][] = [
+    ['git stash', (repo) => void repo.git('stash')],
+    ['git reset --hard', (repo) => repo.resetHard()],
+    ['git restore a.qmd', (repo) => void repo.git('restore', 'a.qmd')],
+    ['git checkout -- a.qmd', (repo) => void repo.git('checkout', '--', 'a.qmd')],
+  ];
+  for (const [name, discard] of DISCARDS) {
+    test(`S10: ${name} after a dirty edit keeps the document, deletes the edit, and notifies once`, async ({ browser }) => {
+      test.setTimeout(120_000);
+      const h = await start();
+      const [a, b] = await guestsOnA(browser, h.url);
+      const pointerBefore = (await indexPointers(h.url))['a.qmd'];
+      expect(pointerBefore).toBeTruthy();
+      await typeInEditor(a.page, 'DIRTY-EDIT ');
+      await expectDisk(h, 'a.qmd', (t) => t.includes('DIRTY-EDIT'));
+      await expect(editorText(b.page)).toContainText('DIRTY-EDIT', { timeout: 20_000 });
+      discard(h.repo!);
+      for (const g of [a, b]) {
+        await expect(editorText(g.page)).not.toContainText('DIRTY-EDIT', { timeout: 30_000 });
+        await expect(editorText(g.page)).toContainText('Version MAIN of a.');
+        await expect(discardNoticeLocator(g.page)).toContainText(NOTICE_OWNER_DISCARDED_THIS_FILE, { timeout: 30_000 });
+      }
+      expect(await readDisk(h, 'a.qmd')).toBe(MAIN_FILES['a.qmd']);
+      const status = await waitForDecision(h, ['discarded']);
+      const { discarded, flippedAfter } = discardOutcome(status);
+      expect(discarded.every((d) => d.row === '2')).toBe(true);
+      expect(flippedAfter).toBe(false);
+      expect((await indexPointers(h.url))['a.qmd']).toBe(pointerBefore);
+      // One notice per guest after the burst settles, not one per change; a fresh load announces nothing (decision AY).
+      for (const g of [a, b]) await expect(discardNoticeLocator(g.page)).toHaveCount(1);
+      const late = await openGuest(browser, h.url, 'a.qmd');
+      guests.push(late);
+      await expect(editorText(late.page)).toContainText('Version MAIN of a.', { timeout: 30_000 });
+      await expect(discardNoticeLocator(late.page)).toHaveCount(0);
+    });
+  }
+
+  test('S10: a commit after a dirty edit keeps the document and is a relabel, with no discard notice', async ({ browser }) => {
     const h = await start();
     const [a, b] = await guestsOnA(browser, h.url);
-    await typeInEditor(a.page, 'DIRTY-EDIT ');
-    await expectDisk(h, 'a.qmd', (t) => t.includes('DIRTY-EDIT'));
-    h.repo!.resetHard();
+    const pointerBefore = (await indexPointers(h.url))['a.qmd'];
+    await typeInEditor(a.page, 'COMMITTED-EDIT ');
+    await expectDisk(h, 'a.qmd', (t) => t.includes('COMMITTED-EDIT'));
+    h.repo!.commitAll('commit the guest edit');
+    const status = await waitForDecision(h, ['moved-forward']);
+    expect(discardOutcome(status).discarded).toHaveLength(0);
+    expect((await indexPointers(h.url))['a.qmd']).toBe(pointerBefore);
     for (const g of [a, b]) {
-      await expect(editorText(g.page)).not.toContainText('DIRTY-EDIT', { timeout: 30_000 });
-      await expect(editorText(g.page)).toContainText('Version MAIN of a.');
+      await expect(editorText(g.page)).toContainText('COMMITTED-EDIT');
+      await expect(discardNoticeLocator(g.page)).toHaveCount(0);
     }
-    expect(await readDisk(h, 'a.qmd')).toBe(MAIN_FILES['a.qmd']);
-    await expect
-      .poll(async () => (await gitStatus(h.url)).decisions.some((d) => d.kind === 'discarded'), { timeout: 20_000 })
-      .toBe(true);
   });
 
   test('S11: without --allow-edit a switch follows and no browser edit reaches disk', async ({ browser }) => {

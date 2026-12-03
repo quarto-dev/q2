@@ -8,7 +8,7 @@ export const EDITS = {
   maurice:
     'Spectral analysis is a natural fit for fusion events: if anastomosis is driven by the humidity cycle, the periodogram of fusion times should concentrate its power at the driving frequency.',
   mauriceNeedle: 'concentrate its power at the driving frequency',
-  /** Maurice's unsaved idea, typed and then discarded by Myra's `git reset --hard`. */
+  /** Maurice's unsaved idea, typed and then discarded by Myra's `git reset --hard` (the same document takes the committed text back). */
   idea: 'An open question for the discussion: does the spectral peak survive when colonies of different ages are pooled into a single series?',
   ideaNeedle: 'colonies of different ages are pooled',
   /** Maurice's lost thought, retyped after the rebase in different words. */
