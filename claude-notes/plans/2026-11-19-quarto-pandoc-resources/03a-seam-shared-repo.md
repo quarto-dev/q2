@@ -3,17 +3,30 @@ title: '03a - Registry and profile seam, shared repo side'
 date: 2026-12-01
 description: 'Publishes every filter entry in a registry and adds one generic seam, a host profile found at a fixed path next to main.lua, through which a host composes the filter list, selects modes and supplies services; the shared-repo half, with the contract. Q1 runs unchanged without a profile.'
 status: draft
+id: "3a"
+depends-on: ["5", "1c"]
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
 **Repos changed:** `quarto-pandoc-resources` (CONTRACT.md, the schema, the loader, the registry and the repo CI)
 **Starts when done:** [05 declarative bundles](05-bundle-splitting.md) (the registry skeleton, decision 55), [01c identity job](01c-identity-job.md) (the repo identity job and the Q1 params blobs)
 **Blocks:** [03b](03b-seam-q2-side.md), [09](09-gates-and-first-push.md)
-**Done when:** profile discovery, the `register` facade and sealing, `assembly`, modes, services, the `required` set and its loader assertion, and the dump additions are in the shared repo with every repo-side test below green in the repo\'s CI; `CONTRACT.md`, the schema and the lock file exist with the direction-2 guards passing; the repo tip SHA is recorded here (decision 61).
+**Done when:** see [Done when](#done-when).
 
 **Terms in this header.** The `register` facade, sealing, `assembly`, modes and services are defined under "The contract"; the `required` set under "Required entries"; the *excluded table* and the ledger are plan 03b\'s ("Excluded entries" here gives the representation); the *dump* is the `QUARTO_HOST_DUMP` file plan 05 introduces; *direction-2 guards* are defined under "The contract"; the *lock file* records the schema and `api_version` the contract checks.
 
 The seam is split across two plans because it spans two repositories. This plan is the shared-repo half; [plan 03b](03b-seam-q2-side.md) pulls it into q2 and writes q2\'s profile, the excluded table, the ledger and the q2-side tests.
+
+## Depends on
+
+- [5](05-bundle-splitting.md): the registry skeleton, the loader schemas and the `QUARTO_HOST_DUMP` hook.
+- [1c](01c-identity-job.md): the repo identity job and the Q1 params blobs.
+
+## Done when
+
+profile discovery, the `register` facade and sealing, `assembly`, modes, services, the `required` set and its loader assertion, and the dump additions are in the shared repo with every repo-side test below green in the repo\'s CI; `CONTRACT.md`, the schema and the lock file exist with the direction-2 guards passing; the repo tip SHA is recorded here (decision 61).
+
+Dependents rely on: plan [3b](03b-seam-q2-side.md), the shared-repo loader, contract and profile discovery; plan [9](09-gates-and-first-push.md), the shared-repo seam with its recorded tip SHA.
 
 ## Decisions implemented
 
@@ -290,7 +303,7 @@ every Q1 Typst render with exit 97. That list is the only place in Q1 that enume
 harmless; a dummy partial failed; `typst-gather` and `copy-typst-partials.ts` tolerated it). So `CONTRACT.md` says: a new
 referenced Typst partial is a declared Q1 change. It goes on the declared-Q1-changes list, the repo file
 `scripts/ci/q1-declared-partials.txt` (one partial name per line; created empty by plan 01b; it is not the differential allow-list
-of plan 07a0), together with the one-line addition to Q1\'s partial list, and it does not land before Q1 carries that line. A repo
+of plan 07.1), together with the one-line addition to Q1\'s partial list, and it does not land before Q1 carries that line. A repo
 CI check (plan 01b) passes when every partial that the Typst templates reference is on Q1\'s list at the pinned commit or on the
 declared list, and fails, naming the partial, otherwise; `editorial-marks.typ` is the first entry of the declared list (plan 08c
 row 14). Once the pin moves to a Q1 commit that carries the line, the entry is deleted from the file.
@@ -373,7 +386,7 @@ The q2-side tests (identity, classification, shadowing, WASM gate, silent fallba
   the pinned commit on each run (decision 46; plan 01c has the job), element for element: name (a duplicate display name such as
   the second "manuscript filtering" is kept through a separate display name), order, `traverser`, `flags` and plural-versus-single
   shape. Table identity cannot be asserted, because plan 05 builds the default list through the registry and every entry is built
-  fresh. The output side of the claim (Q1\'s output on a corpus is unchanged) needs a Q1 binary, so plan 07a1 proves it. The
+  fresh. The output side of the claim (Q1\'s output on a corpus is unchanged) needs a Q1 binary, so plan 07.2 proves it. The
   default groups are transcribed from Q1 at the pinned commit, because a seam transcribed at v1.11.6 lacks `pre-citation-title`,
   `finalize-section-ids` and the `astpipeline-process-definition-lists` spec at Q1\'s head, and Q1 then loses them with no error
   (92 entries against 94; verified by dumping the list from Q1\'s own `main.lua` and from the seamed loader with a real Q1 params
@@ -414,7 +427,7 @@ The q2-side tests (identity, classification, shadowing, WASM gate, silent fallba
 - [ ] **Entry-point markers** stay present and in position in Q1\'s list; q2\'s empty entry points are handled as today. `CONTRACT.md` states that user filters (`filters:`, `_extensions`) are injected by file path at the marker names and never enter the registry, and that the marker names (`pre-quarto`) and the registry segments (`pre`, `post`, `shim`) are separate namespaces; one luaunit case injects a user filter named like a registry entry and asserts that nothing collides.
 - [ ] **Construction order (decision 106).** A luaunit test reads the seven table definitions in Q1\'s own `main.lua` at the pin, derives the
   construction order, and fails when it differs from the schema\'s `construction_order`; a mutation that swaps two definitions makes it fail.
-- [ ] **Marker pair.** Q1\'s `buildFilter` deletes everything from the first `-- [import]` to the last `-- [/import]`. A repo test derives the set of files `buildFilter` inlines (it does not list them) and fails unless each carries exactly one pair (decision 107; at Q1 `origin/main` that is `main.lua`, `quarto-init/quarto-init.lua`, `crossref/crossref.lua` and `normalize/normalize.lua`, and `qmd-reader.lua` carries none), and unless no seam text, comment or string contains either marker (decision 107). Plan 07a-1 repeats the count in Q1.
+- [ ] **Marker pair.** Q1\'s `buildFilter` deletes everything from the first `-- [import]` to the last `-- [/import]`. A repo test derives the set of files `buildFilter` inlines (it does not list them) and fails unless each carries exactly one pair (decision 107; at Q1 `origin/main` that is `main.lua`, `quarto-init/quarto-init.lua`, `crossref/crossref.lua` and `normalize/normalize.lua`, and `qmd-reader.lua` carries none), and unless no seam text, comment or string contains either marker (decision 107). Plan 07.2 repeats the count in Q1.
 - [ ] **Packaging.** The inlined bundle, built with Q1\'s own `buildFilter`, still compiles under the
   200-local limit (the `luac -p` bundle check) and the seam\'s locals are recorded before and after.
 ## Checklist

@@ -3,13 +3,25 @@ title: '02b - Staleness alarm and the scheduled pull check'
 date: 2026-12-01
 description: 'Lands on q2''s main, before the first public push, the scheduled workflow whose alarm part warns when q2''s pinned Quarto 1 commit is too far behind Quarto 1''s main or the repo''s own import workflow has gone quiet (Gate 6), and specifies the pull-and-test part that follows once the repo is public.'
 status: draft
+id: "2b"
+depends-on: ["0"]
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
 **Repos changed:** q2 (a scheduled workflow, one PR on `main`)
 **Starts when done:** [00](00-absorb-q1-head.md)
 **Blocks:** [02a](02a-q2-consumes-repo.md), [09](09-gates-and-first-push.md)
-**Done when:** the alarm workflow is on q2\'s `main` (its own PR, with the user\'s push permission), has run once successfully (`gh run list --workflow=pandoc-resources-pull-check.yml --branch main` shows the run, recorded in this plan under `## Recorded values` as run id and `main` SHA), and its file is byte-identical to the development branch\'s copy at the moment the alarm PR lands (decision 120). The pull-and-test part and the `import-dry-run` check follow once the repo is public; they are listed below under "After the first push" and are **not** part of Done when.
+**Done when:** see [Done when](#done-when).
+
+## Depends on
+
+- [0](00-absorb-q1-head.md): the rebased branch and the Q1 pin recorded in the README pins.
+
+## Done when
+
+the alarm workflow is on q2\'s `main` (its own PR, with the user\'s push permission), has run once successfully (`gh run list --workflow=pandoc-resources-pull-check.yml --branch main` shows the run, recorded in this plan under `## Recorded values` as run id and `main` SHA), and its file is byte-identical to the development branch\'s copy at the moment the alarm PR lands (decision 120). The pull-and-test part and the `import-dry-run` check follow once the repo is public; they are listed below under "After the first push" and are **not** part of Done when.
+
+Dependents rely on: plan [2a](02a-q2-consumes-repo.md), the alarm workflow merged to `main`, which this plan branches from; plan [9](09-gates-and-first-push.md), the staleness alarm run recorded on `main`.
 
 ## Decisions implemented
 

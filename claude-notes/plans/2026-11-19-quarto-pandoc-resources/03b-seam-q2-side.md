@@ -3,15 +3,29 @@ title: '03b - Registry and profile seam, q2 side'
 date: 2026-12-01
 description: 'Pulls the shared repo''s seam into q2 and writes q2''s host profile, the generated excluded table, the ledger schema and bootstrap, the classification and drift tests, and the WASM gate.'
 status: draft
+id: "3b"
+depends-on: ["3a", "2a", "4b"]
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
 **Repos changed:** q2 (`filter-host`, the `gen-excluded` xtask, tests, hub-client wasm tests)
 **Starts when done:** [03a seam, shared repo](03a-seam-shared-repo.md), [02a q2 consumes the repo](02a-q2-consumes-repo.md), [04b corpus](04b-corpus.md)
 **Blocks:** [06a](06a-census.md), [08a](08a-upstream-fixes.md), [08b](08b-seam-consumers.md), [08c](08c-q2-rust-rows.md), [09](09-gates-and-first-push.md)
-**Done when:** q2\'s profile resolves to today\'s chain element for element, the replay oracle shows identical output, the classification and drift tests and the WASM gate pass, the clippy, nextest and WASM-gate commands named in the checklist pass, and the Q1 differential re-run is recorded; record `git rev-parse HEAD` (q2) and the repo tip SHA here (decision 61).
+**Done when:** see [Done when](#done-when).
 
 This plan is the q2 half of the seam; [plan 03a](03a-seam-shared-repo.md) is the shared-repo half (the loader, the contract and the repo-side tests).
+
+## Depends on
+
+- [3a](03a-seam-shared-repo.md): the shared-repo loader, contract and profile discovery.
+- [2a](02a-q2-consumes-repo.md): q2 consuming the repo as a subtree.
+- [4b](04b-corpus.md): the corpus and identity driver that prove the profile changes no output.
+
+## Done when
+
+q2\'s profile resolves to today\'s chain element for element, the replay oracle shows identical output, the classification and drift tests and the WASM gate pass, the clippy, nextest and WASM-gate commands named in the checklist pass, and the Q1 differential re-run is recorded; record `git rev-parse HEAD` (q2) and the repo tip SHA here (decision 61).
+
+Dependents rely on: plan [6a](06a-census.md), the profile and ledger seam on the q2 side; plan [8a](08a-upstream-fixes.md), the q2-side registry and profile seam; plan [8b](08b-seam-consumers.md), the q2-side registry and profile seam; plan [8c](08c-q2-rust-rows.md), the q2-side registry and profile seam; plan [9](09-gates-and-first-push.md), the q2 seam with its recorded SHAs.
 
 ## Decisions implemented
 
@@ -269,7 +283,7 @@ yet (the state at the first push), every name reads as `kept` and the table is e
 - [ ] The shim\'s Rust tests against a loaded shim: after the shim moves to `filter-host`, run `cargo nextest run
   -p quarto-core -E 'binary(integration) & test(pandoc_shim::)'` with the profile loading the shim through the
   explicit-path helper (plan 02a runs these earlier, but on the carry\'s `import`, not the loader).
-- [ ] **Q1 differential (decision 40).** When this plan is done, re-run the 07a-0 differential (`scripts/q1-differential`: a real
+- [ ] **Q1 differential (decision 40).** When this plan is done, re-run the 07.1 differential (`scripts/q1-differential`: a real
   Q1 dev tree, before and after, typst, docx, latex, html, epub, pptx and gfm plus a book), widened to revealjs, JATS and one
   extension, and record the result in this plan; every difference is on the allow-list. About a minute per tree. It is the only
   check that can see construction-order and key-order dependence, which the replay corpus cannot. This plan changes no file in the

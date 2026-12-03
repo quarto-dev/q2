@@ -3,13 +3,27 @@ title: '02a - q2 consumes the shared repo'
 date: 2026-12-01
 description: 'Replaces q2''s vendored resources/pandoc-filters tree with a subtree of quarto-pandoc-resources, adds q2''s filter-host directory, keeps rendered output byte-identical to the plan 00 baseline, and updates the registry, lints, README, pins, the TeX template handling and the sync xtask.'
 status: draft
+id: "2a"
+depends-on: ["0", "1a", "2b"]
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
 **Repos changed:** q2
 **Starts when done:** [00](00-absorb-q1-head.md), [01a](01a-repo-seed.md), [02b](02b-staleness-alarm.md) (02b merges to `main` first and 02a branches from it)
 **Blocks:** [03b](03b-seam-q2-side.md), [04b](04b-corpus.md), [05](05-bundle-splitting.md), [09](09-gates-and-first-push.md)
-**Done when:** q2 takes the repo from a subtree synced by the xtask (`add` run from the local clone, using the unpushed `q2-carry` branch, a per-row stack, so output is byte-identical to the plan 00 baseline while q2\'s patches still exist); the byte-identity guard, the golden-stability and render-parity tests, the lints and the xtask tests pass unchanged; the checklist\'s gate commands are green and `git rev-parse HEAD` (q2) and `git -C ~/src/quarto-pandoc-resources rev-parse HEAD` are recorded in this plan as the commits the gates ran on (decision 61).
+**Done when:** see [Done when](#done-when).
+
+## Depends on
+
+- [0](00-absorb-q1-head.md): the baseline commit and regenerated artifacts to match byte for byte.
+- [1a](01a-repo-seed.md): the seeded repo and the `q2-carry` branch to add as a subtree.
+- [2b](02b-staleness-alarm.md): the alarm workflow merged to `main`, which this plan branches from.
+
+## Done when
+
+q2 takes the repo from a subtree synced by the xtask (`add` run from the local clone, using the unpushed `q2-carry` branch, a per-row stack, so output is byte-identical to the plan 00 baseline while q2\'s patches still exist); the byte-identity guard, the golden-stability and render-parity tests, the lints and the xtask tests pass unchanged; the checklist\'s gate commands are green and `git rev-parse HEAD` (q2) and `git -C ~/src/quarto-pandoc-resources rev-parse HEAD` are recorded in this plan as the commits the gates ran on (decision 61).
+
+Dependents rely on: plan [3b](03b-seam-q2-side.md), q2 consuming the repo as a subtree; plan [4b](04b-corpus.md), the subtree switch, after which the identity driver is re-run; plan [5](05-bundle-splitting.md), q2's tree added from the carry before this plan rewrites the carry; plan [9](09-gates-and-first-push.md), the q2 subtree consumption and its recorded SHAs.
 
 ## Decisions implemented
 

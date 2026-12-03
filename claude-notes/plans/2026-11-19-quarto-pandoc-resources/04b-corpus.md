@@ -3,13 +3,26 @@ title: '04b - Corpus, fixtures, mutation check and the recording-set manifest'
 date: 2026-12-01
 description: 'Builds the fixture corpus the identity and pruning oracles need (with gfm and odt), the reachability twins, the mutation check that shows the oracle is not blind, and the recording-set manifest whose hash is the corpus_id the pruning ledger carries.'
 status: draft
+id: "4b"
+depends-on: ["4a", "2a"]
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
 **Repos changed:** q2 (fixtures, recordings, Rust tests, the synthetic-fixture script)
 **Starts when done:** [04a](04a-replay-mode.md), [02a](02a-q2-consumes-repo.md)
 **Blocks:** [03b](03b-seam-q2-side.md), [06a](06a-census.md), [06b](06b-leave-one-out.md), [08a](08a-upstream-fixes.md), [09](09-gates-and-first-push.md)
-**Done when:** the corpus, comparison rules and mutation-check results are recorded in this plan; every must-keep filter fails when removed, including the `post-render-docx-fixups` mutation (disabling the `Image` handler\'s `image.caption` line in `docx.lua` fails the identity driver, which needs the `alt=` docx fixture; a green identity run before that fixture exists does not count, decision 102); every capture shows only added directories under `crates/quarto-core/tests/fixtures/pandoc-recordings/recordings` and carries plan 00\'s baseline share-tree id; the identity driver passes over the whole corpus (also re-run after plan 02a\'s switch); the recording-set manifest and its hash (`corpus_id`) are emitted. Record `git rev-parse HEAD` (q2) and the baseline share-tree id here (decision 61).
+**Done when:** see [Done when](#done-when).
+
+## Depends on
+
+- [4a](04a-replay-mode.md): the replay options and the identity driver `pandoc_replay_identity`.
+- [2a](02a-q2-consumes-repo.md): the subtree switch, after which the identity driver is re-run.
+
+## Done when
+
+the corpus, comparison rules and mutation-check results are recorded in this plan; every must-keep filter fails when removed, including the `post-render-docx-fixups` mutation (disabling the `Image` handler\'s `image.caption` line in `docx.lua` fails the identity driver, which needs the `alt=` docx fixture; a green identity run before that fixture exists does not count, decision 102); every capture shows only added directories under `crates/quarto-core/tests/fixtures/pandoc-recordings/recordings` and carries plan 00\'s baseline share-tree id; the identity driver passes over the whole corpus (also re-run after plan 02a\'s switch); the recording-set manifest and its hash (`corpus_id`) are emitted. Record `git rev-parse HEAD` (q2) and the baseline share-tree id here (decision 61).
+
+Dependents rely on: plan [3b](03b-seam-q2-side.md), the corpus and identity driver that prove the profile changes no output; plan [6a](06a-census.md), the corpus and `corpus-manifest.json`; plan [6b](06b-leave-one-out.md), the corpus for the real leave-one-out runs; plan [8a](08a-upstream-fixes.md), the corpus the oracle runs over; plan [9](09-gates-and-first-push.md), the corpus and its `corpus_id`.
 
 ## Decisions implemented
 
@@ -75,7 +88,7 @@ The baseline freeze of plan 04a applies: the fixtures this plan adds are capture
   and `crossref-preprocessTheorems` has no fixture yet. Plan 06b counts only q2-reachable fixtures as evidence for `kept`, so an
   entry that only a synthetic fixture exercises is q2-dead: removable, and listed as excluded with the reason "Rust pre-empts".
   The risk accepted: if Rust stops pre-empting a shape, a removed entry could regress silently; the checklist below adds a Rust
-  test per pre-empted shape to close it. Plan 07a1 proves the Q1-neutrality of the four unreachable entries with Q1\'s own
+  test per pre-empted shape to close it. Plan 07.2 proves the Q1-neutrality of the four unreachable entries with Q1\'s own
   pipeline, where Rust does not pre-empt them.
 
 ## Test specification (first)

@@ -3,17 +3,29 @@ title: '04a - Replay mode, trace payload and first captures'
 date: 2026-12-01
 description: 'Builds the identity proof the epic needs: replaying recorded native pandoc runs against the live share tree and staged templates (the share-tree and template swap, parameter override and stderr comparison), the request-manifest trace commit, and the Linux recapture of the baseline recordings.'
 status: draft
+id: "4a"
+depends-on: ["0"]
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
 **Repos changed:** q2 (the recording crate\'s replay options, the identity driver, the trace commit, the Linux recapture)
 **Starts when done:** [00](00-absorb-q1-head.md)
 **Blocks:** [04b](04b-corpus.md), [05](05-bundle-splitting.md), [06a](06a-census.md), [08a](08a-upstream-fixes.md), [09](09-gates-and-first-push.md)
-**Done when:** PR #1271 is an ancestor of the branch; the recording crate\'s replay takes `--share-dir`, `--template-dir`,
+**Done when:** see [Done when](#done-when).
+
+## Depends on
+
+- [0](00-absorb-q1-head.md): the baseline recordings and the baseline share-tree id.
+
+## Done when
+
+PR #1271 is an ancestor of the branch; the recording crate\'s replay takes `--share-dir`, `--template-dir`,
 `--param` and `--stderr-out`; the identity driver (`pandoc_replay_identity`) passes over the plan 00 baseline recordings (24 of
 24, byte-equal or normalized-equal, stderr included); the request-manifest trace commit is in; and the Linux recapture shows zero
 diff against the committed recordings (decision 68). Record `git rev-parse HEAD` (q2) and the baseline share-tree id in this plan
 (decision 61).
+
+Dependents rely on: plan [4b](04b-corpus.md), the replay options and the identity driver `pandoc_replay_identity`; plan [5](05-bundle-splitting.md), replay mode and the identity driver for the replay oracle; plan [6a](06a-census.md), replay mode to run the census over the recordings; plan [8a](08a-upstream-fixes.md), replay mode for the identity oracle; plan [9](09-gates-and-first-push.md), replay mode and its recorded Linux recapture.
 
 ## Decisions implemented
 

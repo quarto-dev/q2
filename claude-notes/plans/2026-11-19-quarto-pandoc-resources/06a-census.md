@@ -3,6 +3,8 @@ title: '06a - Census and interference screen'
 date: 2026-12-01
 description: 'Builds and runs the two measurements the pruning loop needs before it starts: a census of which registry entries run and change the document on the replay corpus, and a four-signal interference screen that lists where Lua filters redo or undo Rust''s earlier work.'
 status: draft
+id: "6a"
+depends-on: ["4a", "5", "3b", "4b", "10"]
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
@@ -12,11 +14,25 @@ on the real branches.
 **Starts when done:** [04a replay mode](04a-replay-mode.md), [05 bundle splitting](05-bundle-splitting.md),
 [03b registry and profile seam, q2 side](03b-seam-q2-side.md), [04b corpus](04b-corpus.md) (it writes `corpus-manifest.json`, decision 135), [10 final assembly](10-final-assembly.md) (decision 94)
 **Blocks:** [06b](06b-leave-one-out.md)
-**Done when:** the census has run over the committed recordings (and over every fixture that [04b](04b-corpus.md) added) and its
+**Done when:** see [Done when](#done-when).
+
+## Depends on
+
+- [4a](04a-replay-mode.md): replay mode to run the census over the recordings.
+- [5](05-bundle-splitting.md): the declarative registry for member-level screening.
+- [3b](03b-seam-q2-side.md): the profile and ledger seam on the q2 side.
+- [4b](04b-corpus.md): the corpus and `corpus-manifest.json`.
+- [10](10-final-assembly.md): the final assembly landed first, since pruning starts after it (decision 94).
+
+## Done when
+
+the census has run over the committed recordings (and over every fixture that [04b](04b-corpus.md) added) and its
 counts are recorded, the census wrapper passes its test specification, the four-signal interference screen has run at member level
 (58 members in the earlier registry) and its calibration results are recorded below, and the flagged-entry list is handed to the
 user\'s Tier 2 sessions. Evidence to record: the q2 commit SHA and the repo tip SHA the run used, the `corpus_id` of the recording
 set, and the census counts.
+
+Dependents rely on: plan [6b](06b-leave-one-out.md), the census counts and the flagged-entry list.
 
 ## Decisions implemented
 

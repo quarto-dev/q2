@@ -3,13 +3,40 @@ title: '09 - Gates and first push'
 date: 2026-12-01
 description: 'Holds the six gates that must pass before the shared repo is pushed publicly, the ordered list of the user''s permissions, the evidence each gate records, how the private staging rehearsal differs from the public repo, and the push and tag sequence.'
 status: draft
+id: "9"
+depends-on: ["0", "1a", "1b", "1c", "2a", "2b", "3a", "3b", "4a", "4b", "5", "7.1", "7.2", "8a", "8b", "8c"]
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
 **Repos changed:** quarto-pandoc-resources (public push, tag), q2 (the evidence directory); no code
-**Starts when done:** [00](00-absorb-q1-head.md), [01a](01a-repo-seed.md), [01b](01b-repo-machinery.md), [01c](01c-identity-job.md), [02a](02a-q2-consumes-repo.md), [02b](02b-staleness-alarm.md), [03a](03a-seam-shared-repo.md), [03b](03b-seam-q2-side.md), [04a](04a-replay-mode.md), [04b](04b-corpus.md), [05](05-bundle-splitting.md), [07a-0](07a0-null-seam-rehearsal.md), [07a-1](07a1-q1-proof-of-concept.md), [08a](08a-upstream-fixes.md), [08b](08b-seam-consumers.md), [08c](08c-q2-rust-rows.md)
+**Starts when done:** [00](00-absorb-q1-head.md), [01a](01a-repo-seed.md), [01b](01b-repo-machinery.md), [01c](01c-identity-job.md), [02a](02a-q2-consumes-repo.md), [02b](02b-staleness-alarm.md), [03a](03a-seam-shared-repo.md), [03b](03b-seam-q2-side.md), [04a](04a-replay-mode.md), [04b](04b-corpus.md), [05](05-bundle-splitting.md), [07.1](07.1-null-seam-rehearsal.md), [07.2](07.2-q1-proof-of-concept.md), [08a](08a-upstream-fixes.md), [08b](08b-seam-consumers.md), [08c](08c-q2-rust-rows.md)
 **Blocks:** [10](10-final-assembly.md)
-**Done when:** every gate below has its evidence recorded under `09-evidence/` with the commit it ran on, the user has given permissions 0 to 5 in the order below (with the sub-rows 2b and 3a), and the repo is public with `v0.1.0` tagged and six split tags published. Permissions 1 to 5 gate the push; permissions 6 and 7 (the q2 push and the Windows dispatch) follow in plan [10](10-final-assembly.md).
+**Done when:** see [Done when](#done-when).
+
+## Depends on
+
+- [0](00-absorb-q1-head.md): the baseline commit and recorded values.
+- [1a](01a-repo-seed.md): the seeded history and its SHAs for the first push.
+- [1b](01b-repo-machinery.md): the repo machinery and its recorded run ids.
+- [1c](01c-identity-job.md): the identity job run, which Gate 2 needs.
+- [2a](02a-q2-consumes-repo.md): the q2 subtree consumption and its recorded SHAs.
+- [2b](02b-staleness-alarm.md): the staleness alarm run recorded on `main`.
+- [3a](03a-seam-shared-repo.md): the shared-repo seam with its recorded tip SHA.
+- [3b](03b-seam-q2-side.md): the q2 seam with its recorded SHAs.
+- [4a](04a-replay-mode.md): replay mode and its recorded Linux recapture.
+- [4b](04b-corpus.md): the corpus and its `corpus_id`.
+- [5](05-bundle-splitting.md): the declarative bundles and recorded replay result.
+- [7.1](07.1-null-seam-rehearsal.md): the null-seam rehearsal result and Q1 blobs.
+- [7.2](07.2-q1-proof-of-concept.md): the Q1 proof of concept and its recorded split ids (Gate 4).
+- [8a](08a-upstream-fixes.md): the upstream fixes and their recorded SHAs.
+- [8b](08b-seam-consumers.md): the seam consumers and their recorded SHAs.
+- [8c](08c-q2-rust-rows.md): the q2 Rust rows and the end-state SHAs for Gate 5.
+
+## Done when
+
+every gate below has its evidence recorded under `09-evidence/` with the commit it ran on, the user has given permissions 0 to 5 in the order below (with the sub-rows 2b and 3a), and the repo is public with `v0.1.0` tagged and six split tags published. Permissions 1 to 5 gate the push; permissions 6 and 7 (the q2 push and the Windows dispatch) follow in plan [10](10-final-assembly.md).
+
+Dependents rely on: plan [10](10-final-assembly.md), the public push, tag and gate evidence directory.
 
 ## Decisions implemented
 
@@ -36,7 +63,7 @@ plan that produces the evidence, the command that records it, the file where it 
 ## Where the evidence lives
 
 All evidence is recorded in the directory `claude-notes/plans/2026-11-19-quarto-pandoc-resources/09-evidence/`, which plan [00](00-absorb-q1-head.md) creates (an empty `.gitkeep`) and into which plans
-[01b](01b-repo-machinery.md), [01c](01c-identity-job.md) and [07a-0](07a0-null-seam-rehearsal.md) also write:
+[01b](01b-repo-machinery.md), [01c](01c-identity-job.md) and [07.1](07.1-null-seam-rehearsal.md) also write:
 
 | File | What it holds | Written by |
 |---|---|---|
@@ -44,7 +71,7 @@ All evidence is recorded in the directory `claude-notes/plans/2026-11-19-quarto-
 | `gate2-logs.txt` | the exported logs (`gh run view -R <owner>/quarto-pandoc-resources --log`) of those runs | the Gate 2 run |
 | `pre-push.md` | the pre-push irreversibles check below | the Gate 2 run |
 | `gitleaks-<staging-sha>.txt` | the gitleaks output over the staged history | 01a |
-| `permissions.md` | one `## Row <#>` section per permission row 1 to 5 (row 0 is `gate6.md`): the command, its output, the SHA the row required and the SHA observed; the sections of rows 2 and 2b say "see `gate2-runs.json`" and add the push or administration commands run | the plan that runs the row (01a for row 1; 01b, 07a0 and 01c for row 2, and 01b for row 2b, each for its own pushes; 09 for rows 3a to 5) |
+| `permissions.md` | one `## Row <#>` section per permission row 1 to 5 (row 0 is `gate6.md`): the command, its output, the SHA the row required and the SHA observed; the sections of rows 2 and 2b say "see `gate2-runs.json`" and add the push or administration commands run | the plan that runs the row (01a for row 1; 01b, 07.1 and 01c for row 2, and 01b for row 2b, each for its own pushes; 09 for rows 3a to 5) |
 | `gate1.md`, `gate3.md`, `gate4.md`, `gate5.md`, `gate6.md` | one note per gate: the command, its output, and the SHA it ran on | the plan that produces the evidence, as named in each gate below |
 
 ## The gates
@@ -52,7 +79,7 @@ All evidence is recorded in the directory `claude-notes/plans/2026-11-19-quarto-
 All of these hold, and the user gives permission.
 
 1. Plan [00](00-absorb-q1-head.md)\'s baseline is recorded and the Q1 pin is frozen.
-2. Every plan the header lists is done, except 07a-1 (Gate 4) and 02b (Gate 6), each step\'s identity-oracle result is in its plan
+2. Every plan the header lists is done, except 07.2 (Gate 4) and 02b (Gate 6), each step\'s identity-oracle result is in its plan
    note, and the repo\'s CI is green **in the private staging repo** (Actions cannot run on an unpushed repo, so the repo is first
    created private, with the same name, on the user\'s personal GitHub account and receives the real history and all workflows;
    plan [01a](01a-repo-seed.md) creates it and [01b](01b-repo-machinery.md) rehearses in it). `scripts/check-history` passes there
@@ -60,11 +87,11 @@ All of these hold, and the user gives permission.
    view -R <owner>/quarto-pandoc-resources --log`), saved as `09-evidence/gate2-runs.json` and `09-evidence/gate2-logs.txt`, with the repo SHA. The log loop: `gh run
    list -R <owner>/quarto-pandoc-resources --json databaseId --jq '.[].databaseId' | xargs -I{} gh run view {} -R <owner>/quarto-pandoc-resources --log >> 09-evidence/gate2-logs.txt`.
 3. `CONTRACT.md`, its schema and its lock file exist and the contract tests pass in the repo\'s CI and in q2\'s local `cargo nextest run -p quarto-core`, because q2 has no CI run of its own before permission 6 (plans [03a](03a-seam-shared-repo.md), [03b](03b-seam-q2-side.md)).
-4. Plan [07a-1](07a1-q1-proof-of-concept.md)\'s local quarto-cli branch is green: byte-identical subtree adds at a seam-free repo
+4. Plan [07.2](07.2-q1-proof-of-concept.md)\'s local quarto-cli branch is green: byte-identical subtree adds at a seam-free repo
    commit, then the seams-only diff, luaunit, the bundle build with the 200-local check, and a smoke subset that
    includes html, revealjs, dashboard, JATS and asciidoc samples, with every Q1 output difference on the allow-list.
    Evidence (`09-evidence/gate4.md`): the report of `scripts/q1-differential`, whose first lines print the Deno, pandoc and
-   Q1 commit ids; the repo SHA 07a-1 ran on and the six split ids are recorded by hand, as plan 07a-1\'s Done-when says. `gate4.md` has these fields: the Q1 commit, the Deno, pandoc and `git-filter-repo` build ids, the repo SHA and the six split ids.
+   Q1 commit ids; the repo SHA 07.2 ran on and the six split ids are recorded by hand, as plan 07.2\'s Done-when says. `gate4.md` has these fields: the Q1 commit, the Deno, pandoc and `git-filter-repo` build ids, the repo SHA and the six split ids.
 5. The notices and line-ending checks pass, and `cargo xtask verify` (with the WASM leg) is green on the development
    branch. Evidence: `git rev-parse HEAD` (q2) and the repo tip SHA, recorded in `09-evidence/gate5.md` after the last item of plan
    [08c](08c-q2-rust-rows.md), together with `git rev-parse HEAD:resources/pandoc-resources` (the tree id), because plan 10 squashes the development branch's commits. Gate 5 also requires that the carry is gone (`git -C ~/src/quarto-pandoc-resources diff main q2-carry` prints nothing) and that the tree id equals the repo tip's tree (`git -C ~/src/quarto-pandoc-resources rev-parse '<repo tip>^{tree}'`); if either fails, stop and ask the user before row 3 (decision 150).
@@ -75,17 +102,17 @@ All of these hold, and the user gives permission.
    main` (the file plan 02b creates). A quarterly manual `import-from-q1 --dry-run` is on the user\'s calendar, independent of
    repository activity.
 
-The repo tip being pushed publicly must equal the SHA of Gates 2 and 4, or both re-run at the new tip (decision 61). The order is: 07a-1, then Gate 5, then the re-push to staging, then Gate 2 green at that SHA, then the pre-push check, then permission 3. A repo commit after 07a-1 re-runs 07a-1 and Gates 2, 4 and 5.
+The repo tip being pushed publicly must equal the SHA of Gates 2 and 4, or both re-run at the new tip (decision 61). The order is: 07.2, then Gate 5, then the re-push to staging, then Gate 2 green at that SHA, then the pre-push check, then permission 3. A repo commit after 07.2 re-runs 07.2 and Gates 2, 4 and 5.
 
 ## The user\'s permissions, in order
 
-Per the user\'s standing rule, approval for one outward action does not carry to the next. Each line below needs its own yes. Rows 0 to 2b are asked for, and given, in the plans that produce what they push or administer (row 0 in plan 02b, row 1 in 01a, row 2 in 01b, 07a-0 and 01c, row 2b in 01b), because those plans cannot finish without them; this plan records them and does not wait to ask (decision 103). Rows 3a to 5 are asked for here. Rows 1 to 5 gate the push; rows 6 and 7 are in plan [10](10-final-assembly.md).
+Per the user\'s standing rule, approval for one outward action does not carry to the next. Each line below needs its own yes. Rows 0 to 2b are asked for, and given, in the plans that produce what they push or administer (row 0 in plan 02b, row 1 in 01a, row 2 in 01b, 07.1 and 01c, row 2b in 01b), because those plans cannot finish without them; this plan records them and does not wait to ask (decision 103). Rows 3a to 5 are asked for here. Rows 1 to 5 gate the push; rows 6 and 7 are in plan [10](10-final-assembly.md).
 
 | # | Action | Command shape | The SHA it must equal | Evidence to record (in `09-evidence/permissions.md` under `## Row <#>`, unless a file is named) |
 |---|---|---|---|---|
 | 0 | Open the staleness-alarm PR on q2 `main`, merge it (the user merges) and dispatch the workflow once; this is Gate 6 and is independent of the other rows | `git push origin <topic>:feature/pandoc-resources-staleness-alarm` (no strand exists for plan work, so the branch carries no id), `gh pr create`, `gh workflow run pandoc-resources-pull-check.yml` | the merged `main` SHA | `gh run list --workflow=pandoc-resources-pull-check.yml --branch main --json databaseId,headSha,conclusion --limit 5`, in `09-evidence/gate6.md`: a run whose `conclusion` is `success` and whose `headSha` equals `main` at the moment of the run (record `git rev-parse origin/main` before dispatching, and watch the run with `gh run watch <databaseId>`); no run, or a red one: stop and ask the user |
 | 1 | Create the private staging repo and make the first push (at plan 01a time, before Gate 2) | `gh repo create <user>/quarto-pandoc-resources --private`, then `git push staging main:main refs/tags/q1/base` (the tag lets staging CI run `scripts/check-history`) | SEED-TIP for the tag and MAIN-TIP for `main` (later than SEED-TIP, because the repo-native files are committed after the base; both recorded in plan 01a) | `git ls-remote staging refs/heads/main refs/tags/q1/base` prints MAIN-TIP and SEED-TIP |
-| 2 | Re-push to staging at Gate 2, and after any later repo commit (this also covers the pushes of 01b\'s workflows, 07a-0\'s blobs and scripts, and 01c to staging before Gate 2) | `git push staging <branch>` | the Gate 2 SHA | `09-evidence/gate2-runs.json` |
+| 2 | Re-push to staging at Gate 2, and after any later repo commit (this also covers the pushes of 01b\'s workflows, 07.1\'s blobs and scripts, and 01c to staging before Gate 2) | `git push staging <branch>` | the Gate 2 SHA | `09-evidence/gate2-runs.json` |
 | 2b | Administer the staging repo: push and delete a throwaway tag, apply the tag ruleset and settings, dispatch workflows | the payload from `RELEASING.md` (decision 80) applied to staging first, `git push staging <tag>`, `gh workflow run -R <owner>/quarto-pandoc-resources` | the Gate 2 SHA | the ruleset read back (see the ruleset check below), and the run ids in `gate2-runs.json` (collect them with `gh run list -R <owner>/quarto-pandoc-resources --limit 200 --json databaseId,headSha,conclusion`, since `gh run list` shows 20 runs by default) |
 | 3a | Push the `q1/base` tag to the public repo before `main`, so the first public CI run of `scripts/check-history` finds it | `git push origin q1/base` | SEED-TIP (plan 01a) | `git ls-remote origin refs/tags/q1/base` equals SEED-TIP |
 | 3 | Push `main` to the public repo (it already exists and is empty; the epic does not create it) (only `main`; the publish job creates the split branches). The staging CI must already be green at the same SHA | `git push origin <rehearsed local branch>:main` (the rehearsed branch\'s commit objects, decision 71, not a repeat of the filter-repo command) | the Gates 2 and 4 SHA | `git ls-remote origin main` |
@@ -140,12 +167,12 @@ Run just before permission 3a, the first public push (`q1/base`; permission 3 pu
   recorded in plan [01a](01a-repo-seed.md) (`git rev-parse q1/base` equals SEED-TIP, the seeded tip recorded in plan 01a; `main` may be later, at MAIN-TIP);
 - the filter-repo command in the README equals the one run, and `git filter-repo --version` prints `a40bce548d2c` (the build id of the PyPI 2.47.0, plan 01b);
 - `scripts/check-history` passes;
-- gitleaks over the full history at the Gate 2 SHA reports clean, or the user rules each finding (plan 01a scanned only the seed; decision 132). A push-protection rejection stops the push, and the user chooses to bypass it or rewrite the history before any retry. State the cost of a rewrite first (decision 132): a rewrite changes every seeded commit id, so it invalidates Gates 2 and 4, the staging SHAs, the six split ids that plan [07a-1](07a1-q1-proof-of-concept.md) pulled, plan 07a-1's `Q1-DIFF.md` evidence, and the q2 pulls, and it re-runs plan 10; a bypass invalidates nothing. Neither is chosen without the user's own yes.
+- gitleaks over the full history at the Gate 2 SHA reports clean, or the user rules each finding (plan 01a scanned only the seed; decision 132). A push-protection rejection stops the push, and the user chooses to bypass it or rewrite the history before any retry. State the cost of a rewrite first (decision 132): a rewrite changes every seeded commit id, so it invalidates Gates 2 and 4, the staging SHAs, the six split ids that plan [07.2](07.2-q1-proof-of-concept.md) pulled, plan 07.2's `Q1-DIFF.md` evidence, and the q2 pulls, and it re-runs plan 10; a bypass invalidates nothing. Neither is chosen without the user's own yes.
 
 Then push `main` and verify with `git ls-remote` (permission 3). Apply the repository settings on the public repo before
 the first tag (Issues on, squash merging off, the tag ruleset, the aggregate required check) and check them with `gh api`;
 the private staging repo\'s settings do not carry over (permission 4). Once the public CI is green, tag `v0.1.0` and
-follow `RELEASING.md` (permission 5); check that the six split ids equal the ones plan [07a-1](07a1-q1-proof-of-concept.md)
+follow `RELEASING.md` (permission 5); check that the six split ids equal the ones plan [07.2](07.2-q1-proof-of-concept.md)
 pulled. Plan [10](10-final-assembly.md) starts after the tag exists: its step 2 re-adds the subtree from `v0.1.0` (decision 138). Keep the staging repo until the q2 PR merges (decision 71).
 
 ## Gate 2 inputs from other plans
@@ -166,7 +193,7 @@ Each gate is a check that can fail, so state the check before recording the evid
 - [ ] Gate 1: record plan 00\'s baseline and the pin sha in `09-evidence/gate1.md`.
 - [ ] Gate 2: record `09-evidence/gate2-runs.json` and `gate2-logs.txt` (decision 71) with the repo SHA; keep the staging repo until the q2 PR merges.
 - [ ] Gate 3: record the contract test results of both CIs with their commits.
-- [ ] Gate 4: record `09-evidence/gate4.md`: the 07a-1 report and, by hand, its repo SHA and the six split ids.
+- [ ] Gate 4: record `09-evidence/gate4.md`: the 07.2 report and, by hand, its repo SHA and the six split ids.
 - [ ] Gate 5 also checks the documents the epic leaves behind (decision 145): `grep -rniE '(decisions?|rulings?|plans?) [0-9]|claude-notes/|\bbd-[a-z0-9]{4,}' CONTRACT.md RELEASING.md README.md` in the repo, and the same grep over `dev-docs/pandoc-resources-pull.md`, `dev-docs/filter-host.md`, and the files `git diff --name-only <OLD-BASE> HEAD -- 'crates/**/*.rs' 'crates/**/*.lua' resources/pandoc-resources dev-docs` lists (new Rust and Lua sources, doc comments, test names and error messages in q2, excluding `claude-notes/`), finds nothing; record the empty output.
 - [ ] Gate 5: confirm the carry is gone and the tree ids agree (decision 150), and run `cargo xtask verify` (with the WASM leg) on the development branch and record `git rev-parse HEAD` (q2) and the repo tip SHA here, and the notices and line-ending check results.
 - [ ] Gate 6: record the successful `gh run list` line for the staleness alarm on `main`.

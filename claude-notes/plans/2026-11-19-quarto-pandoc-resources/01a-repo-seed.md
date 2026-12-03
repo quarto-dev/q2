@@ -3,17 +3,29 @@ title: '01a - Seed the quarto-pandoc-resources repo'
 date: 2026-12-01
 description: 'Seeds the empty repo from Quarto 1''s head with preserved, rewritten history and Quarto 1''s own resource trees at Quarto 1''s paths, adds the license, notices, README, pins, line-ending rules, the history checker and the split script, builds the q2-carry stack, and puts the seeded history in a private staging repo.'
 status: draft
+id: "1a"
+depends-on: ["0"]
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
 **Repos changed:** `quarto-dev/quarto-pandoc-resources` (first as a private staging repo on the user\'s personal account; the public push is plan 09), and nothing in q2
 **Starts when done:** [00](00-absorb-q1-head.md)
-**Blocks:** [01b](01b-repo-machinery.md), [02a](02a-q2-consumes-repo.md), [07a-0](07a0-null-seam-rehearsal.md), [09](09-gates-and-first-push.md)
-**Done when:** the seeded history is built from the frozen base and passes `scripts/check-history` in its seeded mode; the tree at the base commit is byte-identical to `git archive <base>` of the six paths; `LICENSE`, `NOTICE`, `README.md`, `PINS.toml`, `.gitattributes` and `.gitignore` are committed and their checks pass; `scripts/split-trees` passes its tests; the `q2-carry` tip tree equals q2\'s vendored tree after plan 00; the seeded history is in the private staging repo with gitleaks clean, or each finding ruled by the user; and the plan records, under a `## Recorded values` heading, SEED-TIP, MAIN-TIP and the exact `filter-repo` command (decision 61).
+**Blocks:** [01b](01b-repo-machinery.md), [02a](02a-q2-consumes-repo.md), [07.1](07.1-null-seam-rehearsal.md), [09](09-gates-and-first-push.md)
+**Done when:** see [Done when](#done-when).
 
 **Terms in this header.** The *frozen base* is the Q1 commit recorded in plan 00 (`cda410214`); `q2-carry` is the unpushed working
 branch that adds q2\'s patches on top of the pure Q1 base; *seeded mode* is `scripts/check-history`\'s mode for the rewritten seed
 history (checklist item "History hygiene"); *permission rows* are the user\'s push permissions, listed in plan 09 (decision 103).
+
+## Depends on
+
+- [0](00-absorb-q1-head.md): the frozen Q1 pin and the q2 vendored tree as plan 00 leaves it.
+
+## Done when
+
+the seeded history is built from the frozen base and passes `scripts/check-history` in its seeded mode; the tree at the base commit is byte-identical to `git archive <base>` of the six paths; `LICENSE`, `NOTICE`, `README.md`, `PINS.toml`, `.gitattributes` and `.gitignore` are committed and their checks pass; `scripts/split-trees` passes its tests; the `q2-carry` tip tree equals q2\'s vendored tree after plan 00; the seeded history is in the private staging repo with gitleaks clean, or each finding ruled by the user; and the plan records, under a `## Recorded values` heading, SEED-TIP, MAIN-TIP and the exact `filter-repo` command (decision 61).
+
+Dependents rely on: plan [1b](01b-repo-machinery.md), the seeded staging repo and the seeded mode of `scripts/check-history`; plan [2a](02a-q2-consumes-repo.md), the seeded repo and the `q2-carry` branch to add as a subtree; plan [7.1](07.1-null-seam-rehearsal.md), the seeded repo to rehearse against; plan [9](09-gates-and-first-push.md), the seeded history and its SHAs for the first push.
 
 ## Decisions implemented
 
@@ -33,7 +45,7 @@ The numbers refer to the epic's decision log. This plan states each rule once.
 
 The repo exists, is public, and is empty. This plan fills it (first in a private personal staging
 repo, then, in plan 09, in the public one) so that q2 (plan 02a) can consume it
-as one subtree and Quarto 1 (plan 07a1) can consume it as per-tree subtrees. The base is Quarto 1\'s
+as one subtree and Quarto 1 (plan 07.2) can consume it as per-tree subtrees. The base is Quarto 1\'s
 own bytes at the commit that plan 00 recorded, in Q1\'s own paths, with Q1\'s history. q2\'s patches do
 not land as patches on top: each becomes a change that is safe for Q1 as written, or an allow-listed
 Q1 change, and lands in plans 08a to 08c as its own commit (see [plan 08a](08a-upstream-fixes.md)).
@@ -51,7 +63,7 @@ import automation and rulesets are [plan 01b](01b-repo-machinery.md); the Q1 def
   directory in Q1, verified at v1.12.3: 221, 27, 8, 25 and 24 files) and `tests/unit-lua/`. The repo
   root also holds repo-level files: `README.md`, `LICENSE`, `NOTICE`, `CONTRACT.md`, `PINS.toml`,
   `scripts/`, `.github/` and its own `.gitattributes`. Mirroring is what lets Q1 take each tree as a
-  subtree at its existing prefix (plan 07a1).
+  subtree at its existing prefix (plan 07.2).
 - **History for all six paths** is kept (filter-repo on Q1\'s paths), including the Typst, LaTeX and
   Beamer partials.
 - **Reference copies stay.** `formats/pdf/pandoc/` holds 25 files and `formats/beamer/pandoc/` 24,
@@ -91,7 +103,7 @@ after each step `q2-carry` is rebased onto `main` with the rows that step replac
 (plan 04a) runs again on its tip. Plan 02a pulls the subtree from the tip of the stack, from a local path, until the
 stack is empty. Plans 05, 03a and 08a to 08c replace the carried patches step by step, with the
 oracle of plan 04a proving identical output. The first push to `main` happens only after the carry is
-gone and plan 07a1 is green: `main` holds the pure Q1 base plus the final commits. The public history
+gone and plan 07.2 is green: `main` holds the pure Q1 base plus the final commits. The public history
 therefore has no Q1-unsafe intermediate states.
 
 ## History hygiene
@@ -182,7 +194,7 @@ vendored directories (axe, pdfjs, Typst packages). Do not copy the stale "2020-2
 `COPYING.md` into `NOTICE`. **Per-tree subtrees never carry the repo\'s `LICENSE` or `NOTICE` to Q1**
 (verified in a scratch repo): for Q1 the trees\' compliance rests on Q1\'s own `COPYING.md`, `COPYRIGHT`
 and the in-file headers, as today; q2\'s single subtree does carry both. The gap is closed in the 07b
-conversation (the last section of [plan 07a1](07a1-q1-proof-of-concept.md)), by proposing that Q1 fill its `COPYRIGHT` exceptions from the repo\'s `NOTICE` (decision 50).
+conversation (the last section of [plan 07.2](07.2-q1-proof-of-concept.md)), by proposing that Q1 fill its `COPYRIGHT` exceptions from the repo\'s `NOTICE` (decision 50).
 
 ## Test specification (first)
 
@@ -223,7 +235,7 @@ pushed.
   matches `function(c)` and `kCopyright`, and flagged over 200 files in the vendored tree), which is why the pattern above needs a
   year after the marker; the twelve files are the nine third-party files plus `lunacolors.lua`, `tests/unit-lua/luaunit.lua` and
   the Lua-derived `lang-lua.js` and `prettify.js` (verified against the vendored tree; confirm the count at the pinned Q1 commit).
-- [ ] `scripts/split-trees --out <dir>`: phase 1 of the publish job (plan 01b), shared by CI and by 07a-0 step 1 (which needs split refs before any release exists). It asserts the pinned `git-filter-repo` by build id and names the branches it creates; landing step 4\'s "the six split ids equal the ones plan 07a-1 pulled" (the Gate 4 evidence) holds only if both sides split with the same build.
+- [ ] `scripts/split-trees --out <dir>`: phase 1 of the publish job (plan 01b), shared by CI and by 07.1 step 1 (which needs split refs before any release exists). It asserts the pinned `git-filter-repo` by build id and names the branches it creates; landing step 4\'s "the six split ids equal the ones plan 07.2 pulled" (the Gate 4 evidence) holds only if both sides split with the same build.
 - [ ] The README states the pins (the Q1 commit, the pandoc versions each consumer targets) and the
   update procedure, and links `CONTRACT.md`; this plan creates `CONTRACT.md` as a stub (a title, "this document is a stub", and a link to `RELEASING.md`, which plan 01b writes), so the link resolves from the first commit (decision 105).
 - [ ] **`PINS.toml`** at the repo root records the facts the repo owns: the Q1 commit and the pandoc
@@ -323,7 +335,7 @@ pushed.
   they would show files at paths that never existed in Q1 at those dates. The README states the loss and points to the
   `Quarto-CLI-Commit:` trailer, which finds the original commit in Q1 for blame.
 - **The Q1 NOTICE gap and the relicense line (decision 50).** The repo\'s `NOTICE` is complete; Q1\'s `COPYRIGHT` exceptions are
-  raised in the 07b conversation (plan 07a1, question 15); the README says nothing about the 2023-11-15 relicense.
+  raised in the 07b conversation (plan 07.2, question 15); the README says nothing about the 2023-11-15 relicense.
 
 Settled and written above or in plan 01b: owner-less reference rewrite and the Q1 trailer, no Q1 tags, `split/<release>/<tree>`
 refs, release cadence, hybrid import ownership, and the private staging rehearsal. The review date and the rule that would relax

@@ -3,17 +3,30 @@ title: '08c - q2 Rust rows (12 and 14) and the end of the patch work'
 date: 2026-12-01
 description: 'Lands the two patch rows that touch q2 Rust: the book-numbering revert with an epub appendix stamp as a post-merge pass, and the Typst editorial-marks partial with a host-set variable. Ends the patch work with the Q1 differential and the inputs to Gate 5.'
 status: draft
+id: "8c"
+depends-on: ["3b", "8b"]
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
 **Repos changed:** q2 (Rust in `crates/quarto-core`), `quarto-pandoc-resources` (the revert, the shared partial and the conditional include)
 **Starts when done:** [03b registry and profile seam, q2 side](03b-seam-q2-side.md), [08b seam consumers](08b-seam-consumers.md)
 
-**Blocks:** [07a-1](07a1-q1-proof-of-concept.md), [09](09-gates-and-first-push.md)
-**Done when:** rows 12 and 14 are landed and verified end to end through the `q2` binary, the Q1 differential below is
+**Blocks:** [07.2](07.2-q1-proof-of-concept.md), [09](09-gates-and-first-push.md)
+**Done when:** see [Done when](#done-when).
+
+## Depends on
+
+- [3b](03b-seam-q2-side.md): the q2-side registry and profile seam.
+- [8b](08b-seam-consumers.md): the seam consumers whose rows it builds on.
+
+## Done when
+
+rows 12 and 14 are landed and verified end to end through the `q2` binary, the Q1 differential below is
 re-run and recorded with every difference on the allow-list, and the end-state SHAs (`git rev-parse HEAD` for q2 and the
 repo tip SHA) are recorded in this plan as the inputs to Gate 5 (plan 09 runs `cargo xtask verify` with the WASM leg
 on them).
+
+Dependents rely on: plan [7.2](07.2-q1-proof-of-concept.md), the landed q2 Rust rows 12 and 14; plan [9](09-gates-and-first-push.md), the q2 Rust rows and the end-state SHAs for Gate 5.
 
 ## Decisions implemented
 
@@ -57,7 +70,7 @@ drops the patch and nothing is left to do here (catalog row 13 in plan 08a).
    book. It is filed as [quarto-cli#15408](https://github.com/quarto-dev/quarto-cli/issues/15408); see the epic\'s Q1 bug ledger.
    **Two stages:** (1) now, revert the patch and have q2 stamp `epub:type="appendix"` on appendix-chapter H1s for epub targets, so
    q2\'s epub output is unchanged; (2) when the one-line fix lands in the repo (a fix-class commit after the identity gate, on
-   plan 07a1\'s allow-list), q2 gets the mark from the shared Lua, because q2\'s merge already emits the divider typed
+   plan 07.2\'s allow-list), q2 gets the mark from the shared Lua, because q2\'s merge already emits the divider typed
    `"appendix"` and the positional flag flips on it (inferred; needs the book fixture), and the Rust stamp is dropped. Stage 1
    needs a q2 book fixture (typst and epub) with the Lua reverted; expect Typst and epub unchanged (not run).
 
@@ -91,7 +104,7 @@ drops the patch and nothing is left to do here (catalog row 13 in plan 08a).
    71-line body into `definitions.typ` behind `$if(editorial-marks)$` (verified byte-identical for Q1 and q2 when the closing
    `$endif$` follows the last `}` on the same line), was declined, to keep the partial separate. The two checks this row carried
    are answered: the glued guard emits zero bytes for Q1, and `typst-gather.toml` discovery and `tools/copy-typst-partials.ts`
-   tolerate the extra partial, so the `format-typst.ts` list is the only Q1 change (plan 07a1, step 7). One check remains: q2\'s
+   tolerate the extra partial, so the `format-typst.ts` list is the only Q1 change (plan 07.2, step 7). One check remains: q2\'s
    Typst output with `editorial-marks` set must equal today\'s carried form, which puts `$editorial-marks.typ()$` on its own line
    (`definitions.typ:259-260`); compare q2\'s Typst recordings and snapshots after the change (not run). The replay oracle runs
    it: with the guarded template swapped in and `--metadata editorial-marks=true` added (plan 04a), the 6 Typst recordings must
@@ -104,7 +117,7 @@ drops the patch and nothing is left to do here (catalog row 13 in plan 08a).
 ## Test specification (first)
 
 - [ ] **Neutral for Q1.** (Shared with plan 08a.) Q1\'s default list and its luaunit tests give identical results before
-  and after; the output side is proved in plan 07a1.
+  and after; the output side is proved in plan 07.2.
 - [ ] **Parity for q2.** q2\'s output for the docx, pptx, epub, typst, gfm, odt and TeX corpora is unchanged by each move, by the
   replay oracle in identity mode (plan 04a), and every golden passes. The recorded-request tests need care (verified by reading;
   the test names and lines are to be re-checked): row 14 rewrites a line of `definitions.typ`, and the typst recorded-request test
@@ -167,13 +180,13 @@ Per row, the seam (plan 03a\'s contract) and the test that fails before the move
   plan 03b on), q2 pulls with `--from <clone> --ref <carry tip>` (decision 128), and the golden is regenerated last. Render the
   edited notes with `q2 render --strict` after each tick, and write the row\'s repo `main` SHA and q2 SHA beside its tick, so a
   stopped session names its last green commit (decision 133).
-- [ ] **Q1 differential (decision 40).** When this plan is done, re-run the 07a-0 differential with `--q1-patch
+- [ ] **Q1 differential (decision 40).** When this plan is done, re-run the 07.1 differential with `--q1-patch
   format-typst-partials`, because the after tree fails every Typst render without it (`scripts/q1-differential`: a real Q1 dev
   tree, before and after, typst, docx, latex, html, epub, pptx and gfm plus a book), widened to revealjs, JATS and one extension,
   and record the result in this plan; every difference is on the allow-list. About a minute per tree. It is the only check that
   can see construction-order and key-order dependence, which the replay corpus cannot. The "after" tree is the repo\'s `main` tip at
   the end of this plan (never the `q2-carry` tip, which holds q2 patches that Q1 does not take); record its SHA here.
-- [ ] Reconcile PR 14913: record that Q1 gets the seams through plan 07a1; any upstream PR is the user\'s
+- [ ] Reconcile PR 14913: record that Q1 gets the seams through plan 07.2; any upstream PR is the user\'s
   to open from the finished design.
 - [ ] Record this plan\'s end state for Gate 5 by appending to `09-evidence/gate5.md`: `git rev-parse HEAD` (q2), the repo tip SHA and `git rev-parse HEAD:resources/pandoc-resources` (the verify run itself is plan 09\'s Gate 5 item).
 

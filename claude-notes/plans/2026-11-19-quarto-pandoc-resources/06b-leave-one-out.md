@@ -3,6 +3,8 @@ title: '06b - Leave-one-out loop and review queue (stub)'
 date: 2026-12-01
 description: 'Stub: an iterative, unattended spike that shrinks the list in q2''s host profile one entry or member at a time, recording each verdict and its evidence in a resumable ledger, and never accepting a behavior change on its own.'
 status: draft
+id: "6b"
+depends-on: ["6a", "4b"]
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
@@ -12,10 +14,21 @@ re-landed.
 **Starts when done:** [06a census](06a-census.md), [04b corpus](04b-corpus.md)
 **Blocks:** nothing
 **Terms in this header.** *Stage 6* is the combined-removal run in "Stages sketched"; *Mechanics* is the section of that name below and *Tier 2* is defined under "Tiers"; the *interference screen* is plan 06a\'s; `excluded-pending` is the fourth ledger state under "Rules for unattended running".
-**Done when:** every non-`required` registry name has a ledger row from a real corpus (the bootstrap rows are superseded; the `required` names keep theirs, because leave-one-out skips them), the
+**Done when:** see [Done when](#done-when).
+
+## Depends on
+
+- [6a](06a-census.md): the census counts and the flagged-entry list.
+- [4b](04b-corpus.md): the corpus for the real leave-one-out runs.
+
+## Done when
+
+every non-`required` registry name has a ledger row from a real corpus (the bootstrap rows are superseded; the `required` names keep theirs, because leave-one-out skips them), the
 combined-removal run (stage 6) passes the full gate set under "Mechanics", the review queue\'s diffs are in
 `06-pruning/review/`, and the keep-reasons write-up exists. Evidence to record: the q2 commit SHA, the repo tip
 SHA, the final `corpus_id` and `baseline_share_tree_id` (plan 00\'s BASELINE-RECORDING-ID), and the path of the generated `ledger.md`.
+
+Dependents rely on: nothing, since no plan depends on this one.
 
 ## Decisions implemented
 

@@ -3,15 +3,34 @@ title: '05 - Declarative bundles: members as registry entries'
 date: 2026-12-01
 description: 'Turns the combineFilters bundles in Quarto 1''s filter list into declarative lists of named members, so a host profile can drop one member without losing its siblings. A prerequisite of the profile seam in plan 03a.'
 status: draft
+id: "5"
+depends-on: ["1b", "2a", "4a", "7.1"]
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
 **Repos changed:** `quarto-pandoc-resources` (replay with `--share-dir`; no q2 pull, decision 82)
-**Starts when done:** [01b repo machinery](01b-repo-machinery.md) (the luaunit runner), [02a q2 consumes the repo](02a-q2-consumes-repo.md) (02a adds q2's tree from the carry before this plan rewrites the carry), [04a replay mode](04a-replay-mode.md), [07a-0 null-seam rehearsal](07a0-null-seam-rehearsal.md) (the plan-end differential re-run needs 07a-0\'s `scripts/q1-differential`)
+**Starts when done:** [01b repo machinery](01b-repo-machinery.md) (the luaunit runner), [02a q2 consumes the repo](02a-q2-consumes-repo.md) (02a adds q2's tree from the carry before this plan rewrites the carry), [04a replay mode](04a-replay-mode.md), [07.1 null-seam rehearsal](07.1-null-seam-rehearsal.md) (the plan-end differential re-run needs 07.1\'s `scripts/q1-differential`)
 **Blocks:** [03a](03a-seam-shared-repo.md), [06a](06a-census.md), [09](09-gates-and-first-push.md)
-**Done when:** the registry skeleton (with the schemas below and the `QUARTO_HOST_DUMP` hook), the declarative bundles and the named `normalize` steps are landed in the shared repo; the identity test and the replay oracle (plan 04a) show no change on the plan 00 baseline; the Q1 differential re-run is recorded. Record the repo tip SHA and the replay result here (decision 61).
+**Done when:** see [Done when](#done-when).
 
 **Terms in this header.** The *registry skeleton*, the `QUARTO_HOST_DUMP` hook and the schemas are defined under "Schemas the loader and its tests share"; the *named `normalize` steps* and the *declarative bundles* under "Decisions" and "Checklist"; the *identity test* under "Test specification"; *patch row N* is plan 08a\'s numbering of q2\'s patches.
+
+## Overview
+
+Turns the `combineFilters` bundles in Quarto 1's filter list into declarative lists of named members, so a host profile can drop one member without losing its siblings. The plan also lands the registry skeleton, its schemas and the `QUARTO_HOST_DUMP` hook that plan [03a](03a-seam-shared-repo.md) builds the profile on.
+
+## Depends on
+
+- [1b](01b-repo-machinery.md): the luaunit runner.
+- [2a](02a-q2-consumes-repo.md): q2's tree added from the carry before this plan rewrites the carry.
+- [4a](04a-replay-mode.md): replay mode and the identity driver for the replay oracle.
+- [7.1](07.1-null-seam-rehearsal.md): `scripts/q1-differential` for the plan-end differential re-run.
+
+## Done when
+
+the registry skeleton (with the schemas below and the `QUARTO_HOST_DUMP` hook), the declarative bundles and the named `normalize` steps are landed in the shared repo; the identity test and the replay oracle (plan 04a) show no change on the plan 00 baseline; the Q1 differential re-run is recorded. Record the repo tip SHA and the replay result here (decision 61).
+
+Dependents rely on: plan [3a](03a-seam-shared-repo.md), the registry skeleton, the loader schemas and the `QUARTO_HOST_DUMP` hook; plan [6a](06a-census.md), the declarative registry for member-level screening; plan [9](09-gates-and-first-push.md), the declarative bundles and recorded replay result.
 
 ## Decisions implemented
 
@@ -24,7 +43,7 @@ The numbers refer to the epic's decision log. This plan states each rule once.
 - 55: Plan 05 lands the registry skeleton; plan 03 adds the profile.
 - 56: A profile registers through a facade, into the shim only.
 - 61: Gate evidence is bound to commits.
-- 67: The Q1 params blobs are captured in 07a-0, not in plan 00.
+- 67: The Q1 params blobs are captured in 07.1, not in plan 00.
 - 75: A whole-bundle removal is one parent row with `members_removed`.
 - 82: How a repo commit reaches q2.
 - 100: Authors are normalized twice, as in Quarto 1: the Rust pass stays and the Lua author step stays.
@@ -152,7 +171,7 @@ in the tests depends on them.
 ## Schemas the loader and its tests share
 
 Plan 05 lands the registry and the dump hook first (decision 55), so it owns both schemas; plans 03a, 03b, 06a and 06b, plan 01c\'s
-identity job and plan 07a0\'s Q1-side dumper (`scripts/q1-dump-default-list`) refer here.
+identity job and plan 07.1\'s Q1-side dumper (`scripts/q1-dump-default-list`) refer here.
 
 **Spec.** `{ name, display_name?, make | (members, combine), plural?, flags?, traverser?, print_ast? }`; a member is
 `{ name, make }`.
@@ -187,7 +206,7 @@ identity job and plan 07a0\'s Q1-side dumper (`scripts/q1-dump-default-list`) re
 `list` has one element per top-level element of the resolved list, markers included, so it compares element for
 element with Q1\'s list (a bundle is one element carrying `members`, not flattened). Plan 05 writes `format`,
 `has_profile`, `registry` and `list`; plan 03a adds `modes`, `required`, `excluded` and the `origin = "profile"`
-rows. Plan 07a0\'s `scripts/q1-dump-default-list` emits the same `list` array from Q1\'s own `main.lua`. Classification and the ledger count only
+rows. Plan 07.1\'s `scripts/q1-dump-default-list` emits the same `list` array from Q1\'s own `main.lua`. Classification and the ledger count only
 `origin = "default"` names; a profile-made name (the shim) is checked only by "present in the resolved list". Plan 06a\'s
 trace wrapper reads `display_name` and `plural` from `list` to map runtime names (`name-j`).
 
@@ -198,7 +217,7 @@ trace wrapper reads `display_name` and `plural` from `list` to map runtime names
   replay oracle) and the same list element for element (name, order, `traverser`, `flags`, plural-versus-single shape, against
   Q1\'s default list generated from Q1\'s own `main.lua` at the pin, decision 46; table identity is not assertable, see
   "Decisions", the no-profile bullet). This is the plan\'s central test. The list comparison runs here as a local script step: dump
-  Q1\'s list with plan 07a0\'s `scripts/q1-dump-default-list`, dump the repo\'s list with the `QUARTO_HOST_DUMP` hook, and compare the
+  Q1\'s list with plan 07.1\'s `scripts/q1-dump-default-list`, dump the repo\'s list with the `QUARTO_HOST_DUMP` hook, and compare the
   two `list` arrays. Plan 01c later wires the same comparison into CI as the identity job.
 - [ ] **Member order and traversal.** A test with two members that handle the same node type shows the same
   interleaving before and after: it builds the bundle twice (Q1\'s `combineFilters{...}` literal and the rebuilt
@@ -249,7 +268,7 @@ trace wrapper reads `display_name` and `plural` from `list` to map runtime names
 - [ ] **Rebase the carry onto the landed seam and own its conflicts (decision 128).** After this plan lands on the repo's `main`, rebase `q2-carry` onto `main` with the rows this plan replaces dropped (this plan replaces no carry row, so none is dropped; it re-expresses rows 3, 5, 6 and 9; plan 01a, decision 128). This plan owns the resolution when the rebase conflicts: the carry rows that edit the `main.lua` default list (this plan replaces that list with the registry) and the carry row whose guard sits in the `resourcerefs.lua` Image handler (this plan splits that handler into the member `resource_refs_image`) are the expected conflicts. Resolve each by re-expressing the carried patch against the new registry or member, not by keeping the old hunk, run the replay oracle (plan 04a) on the carry tip, and record the carry tip SHA and each conflict with its resolution here. Plan 03a and later plans start from that carry tip.
 - [ ] Record the member names that plans 06a, 06b and 08a to 08c depend on, in the inventory table.
 - [ ] Split `normalize` into named steps (ruling above), the `normalize` steps test first.
-- [ ] **Q1 differential (decision 40).** When this plan is done, re-run the 07a-0 differential (`scripts/q1-differential`: a real
+- [ ] **Q1 differential (decision 40).** When this plan is done, re-run the 07.1 differential (`scripts/q1-differential`: a real
   Q1 dev tree, before and after, typst, docx, latex, html, epub, pptx and gfm plus a book), widened to revealjs, JATS and one
   extension, and record the result in this plan; every difference is on the allow-list. About a minute per tree. It is the only
   check that can see construction-order and key-order dependence, which the replay corpus cannot. The "after" tree is the repo\'s
@@ -270,8 +289,8 @@ trace wrapper reads `display_name` and `plural` from `list` to map runtime names
   list from the registry and the declarative bundles, not from Q1\'s literal tables. Otherwise the identity
   tests of plans 03a and 01c (resolved list equals Q1\'s list) compare Q1\'s tables with
   themselves and cannot fail, and with it no literal Q1 table exists to compare table identities against, so the
-  test would have to be against a fixture of names, order and shape, and the seam would first run in Q1 only at plan 07a1. The list is generated from Q1\'s own `main.lua` on each run, not checked in (above and plan 03a); the fixture alternative is the rejected one. The output side stays
-  plan 07a1\'s.
+  test would have to be against a fixture of names, order and shape, and the seam would first run in Q1 only at plan 07.2. The list is generated from Q1\'s own `main.lua` on each run, not checked in (above and plan 03a); the fixture alternative is the rejected one. The output side stays
+  plan 07.2\'s.
 - A profile may drop a member but not register a replacement for one: row 12 reverts, so no patch needs
   member replacement. Revisit only if one does.
 

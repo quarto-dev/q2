@@ -3,13 +3,25 @@ title: '10 - Final assembly and landing'
 date: 2026-12-01
 description: 'Turns the development branch into the assembled q2 branch: development with the subtree as scaffolding, the snapshot and squash, the subtree re-add from the tagged repo, rebases of the assembled branch, and the q2 PR.'
 status: draft
+id: "10"
+depends-on: ["9"]
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
 **Repos changed:** q2 (the assembled branch, the PR)
 **Starts when done:** [09](09-gates-and-first-push.md)
 **Blocks:** the q2 PR (the epic's last item), [06a](06a-census.md)
-**Done when:** the q2 PR is open as a merge from the assembled branch, `git rev-parse HEAD:resources/pandoc-resources` equals the step 2 value and `git -C <repo> rev-parse 'v0.1.0^{tree}'`, the replay oracle and `cargo xtask verify` (with the WASM leg) pass on the assembled tip, and the Windows result is recorded.
+**Done when:** see [Done when](#done-when).
+
+## Depends on
+
+- [9](09-gates-and-first-push.md): the public push, tag and gate evidence directory.
+
+## Done when
+
+the q2 PR is open as a merge from the assembled branch, `git rev-parse HEAD:resources/pandoc-resources` equals the step 2 value and `git -C <repo> rev-parse 'v0.1.0^{tree}'`, the replay oracle and `cargo xtask verify` (with the WASM leg) pass on the assembled tip, and the Windows result is recorded.
+
+Dependents rely on: plan [6a](06a-census.md), the final assembly landed first, since pruning starts after it (decision 94).
 
 ## Decisions implemented
 
@@ -65,7 +77,7 @@ same changes, squashed, with the subtree re-added at the tag. Plan 09 has alread
    subtree merge commit is the one accepted exception to the user\'s linear-history preference (decision 36; the julia-engine
    subtrees are the precedent).
 4. **Order of pushes.** The repo push, the ruleset and the `v0.1.0` tag are plan 09's permissions 3 to 5 and are done before this plan starts; step 2 re-adds from that tag. What remains here: confirm that `git ls-remote origin
-   'refs/tags/split/v0.1.0/*'` (run in the repo) still lists six tags whose ids equal the six split ids plan [07a-1](07a1-q1-proof-of-concept.md) pulled locally and the `manifest.json` release asset records (decision 72); check that `git rev-parse HEAD:resources/pandoc-resources` equals the step 2 value and `git -C <repo> rev-parse 'v0.1.0^{tree}'`; then push the assembled q2 branch (permission 6) and open the q2 PR as a merge. Once the PR is open, dispatch the Windows suite on it (`gh workflow run test-suite.yml --ref <branch> -f runners='["windows-latest"]'`) and record the result (decision 68). Nothing goes to
+   'refs/tags/split/v0.1.0/*'` (run in the repo) still lists six tags whose ids equal the six split ids plan [07.2](07.2-q1-proof-of-concept.md) pulled locally and the `manifest.json` release asset records (decision 72); check that `git rev-parse HEAD:resources/pandoc-resources` equals the step 2 value and `git -C <repo> rev-parse 'v0.1.0^{tree}'`; then push the assembled q2 branch (permission 6) and open the q2 PR as a merge. Once the PR is open, dispatch the Windows suite on it (`gh workflow run test-suite.yml --ref <branch> -f runners='["windows-latest"]'`) and record the result (decision 68). Nothing goes to
    quarto-cli. Between the epic's close and the q2 PR, the reachability-gap fixes continue on the same branch
    (decision 45), each with its declared output diff; where they sit relative to the final squash is settled when
    the epic closes. Each outward push in this step is one of the numbered permissions of plan [09](09-gates-and-first-push.md).

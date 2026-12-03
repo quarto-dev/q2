@@ -3,13 +3,25 @@ title: '00 - Absorb Quarto 1''s head into q2 (baseline refresh)'
 date: 2026-12-01
 description: 'Refreshes q2''s vendored filters, data directory and template partials from Quarto 1 v1.11.6 to Quarto 1''s head as its own reviewed step, recaptures the recordings, goldens and TeX baselines, and records the pin, so every later step is checked against a head baseline.'
 status: draft
+id: "0"
+depends-on: []
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
 **Repos changed:** q2 only (no subtree yet)
 **Starts when done:** nothing inside the epic. It starts only after the TeX epic is on `main` and this branch has been rebased onto it once (see the first checklist item).
 **Blocks:** [01a](01a-repo-seed.md), [02a](02a-q2-consumes-repo.md), [02b](02b-staleness-alarm.md), [04a](04a-replay-mode.md), [09](09-gates-and-first-push.md)
-**Done when:** the baseline commit and the regenerated-artifacts commit exist on the development branch (not pushed); every output change in the 24 recordings, the 53 TeX snapshots and the 62 smoke fixtures is attributed; the 40-character Q1 pin is recorded in the README pins, `resources/vendored.toml` and the two Rust constants; and the plan records, under a `## Recorded values` heading, OLD-BASE (`git merge-base HEAD origin/main`, taken after the rebase), the fetch date, the pin sha, the q2 commit SHAs it ran on (decision 61), BASELINE-SHARE-VERSION (`jq -r .share_tree_version crates/quarto-core/schemas/pandoc-request.golden.json`) and BASELINE-RECORDING-ID (the new `recordings/share/<id>`), the two share-tree digests plans 03b, 04b and 06b call the baseline.
+**Done when:** see [Done when](#done-when).
+
+## Depends on
+
+Nothing inside the epic. Plan 00 starts only after the TeX epic is on `main` and this branch has been rebased onto it once (see the first checklist item).
+
+## Done when
+
+the baseline commit and the regenerated-artifacts commit exist on the development branch (not pushed); every output change in the 24 recordings, the 53 TeX snapshots and the 62 smoke fixtures is attributed; the 40-character Q1 pin is recorded in the README pins, `resources/vendored.toml` and the two Rust constants; and the plan records, under a `## Recorded values` heading, OLD-BASE (`git merge-base HEAD origin/main`, taken after the rebase), the fetch date, the pin sha, the q2 commit SHAs it ran on (decision 61), BASELINE-SHARE-VERSION (`jq -r .share_tree_version crates/quarto-core/schemas/pandoc-request.golden.json`) and BASELINE-RECORDING-ID (the new `recordings/share/<id>`), the two share-tree digests plans 03b, 04b and 06b call the baseline.
+
+Dependents rely on: plan [1a](01a-repo-seed.md), the frozen Q1 pin and the q2 vendored tree as plan 00 leaves it; plan [2a](02a-q2-consumes-repo.md), the baseline commit and regenerated artifacts to match byte for byte; plan [2b](02b-staleness-alarm.md), the rebased branch and the Q1 pin recorded in the README pins; plan [4a](04a-replay-mode.md), the baseline recordings and the baseline share-tree id; plan [9](09-gates-and-first-push.md), the baseline commit and recorded values.
 
 ## Decisions implemented
 
@@ -18,7 +30,7 @@ The numbers refer to the epic's decision log. This plan states each rule once.
 - 7: Base: Q1\'s head.
 - 61: Gate evidence is bound to commits.
 - 66: The pin is recorded as a 40-character commit sha.
-- 67: The Q1 params blobs are captured in 07a-0, not in plan 00.
+- 67: The Q1 params blobs are captured in 07.1, not in plan 00.
 - 85: Prototype inputs are committed first.
 
 ## Overview
@@ -132,11 +144,11 @@ Effects on q2:
   the seven `ROUTE_N_GLOBAL_ARITY` rows against head\'s `crossref/format.lua` first, because
   `test_arity_table_is_pinned` goes red on any bump). Plan 02a then changes no format. The freeze begins: no further
   Q1 changes enter until the first push.
-- [ ] **The Q1 params blob is not captured here** (decision 67): it needs a Q1 dev tree, Deno and the dumper that plan 07a0 writes (`scripts/q1-dump-default-list`), none of which exist at this step. Plan 07a0 captures it at the frozen pin.
+- [ ] **The Q1 params blob is not captured here** (decision 67): it needs a Q1 dev tree, Deno and the dumper that plan 07.1 writes (`scripts/q1-dump-default-list`), none of which exist at this step. Plan 07.1 captures it at the frozen pin.
 
 ## Checklist
 
-- [ ] Create `claude-notes/plans/2026-11-19-quarto-pandoc-resources/09-evidence/` with an empty `.gitkeep` (plans 01b, 01c and 07a0 write into it before plan 09 starts; decision 85).
+- [ ] Create `claude-notes/plans/2026-11-19-quarto-pandoc-resources/09-evidence/` with an empty `.gitkeep` (plans 01b, 01c and 07.1 write into it before plan 09 starts; decision 85).
 - [ ] Copy the prototypes that later plans cite into `claude-notes/plans/2026-11-19-quarto-pandoc-resources/prototypes/` (decision
   85). Copy these files by exact path, never the scratch trees (the directories hold 1 to 5 GB each, with up to 15,000 `.qmd`
   files). `S` is `/private/tmp/claude-502/-Users-gordon-src-q2`; several scratch checkouts hold copies of the same script, and the

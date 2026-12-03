@@ -3,16 +3,29 @@ title: '08b - Seam-consumer rows (1 to 3, 5, 6, 7, 9)'
 date: 2026-12-01
 description: 'Turns the q2 patches that need a seam into extension points: the crossref_numbering mode, composition through the host profile''s assembly, and the inline_css service, with the shared repo leaving each point open and q2 filling it in.'
 status: draft
+id: "8b"
+depends-on: ["3b", "8a"]
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
 **Repos changed:** `quarto-pandoc-resources` (the seams: the mode, the lazy shortcode filter, the service default), q2 (the profile and `filter-host`)
 **Starts when done:** [03b registry and profile seam, q2 side](03b-seam-q2-side.md), [08a upstream fixes](08a-upstream-fixes.md)
-**Blocks:** [08c](08c-q2-rust-rows.md), [07a-1](07a1-q1-proof-of-concept.md), [09](09-gates-and-first-push.md)
-**Done when:** rows 1 to 3, 5, 6, 7 and 9 are landed (shared-repo commits plus q2\'s profile), each row\'s fail-first test
+**Blocks:** [08c](08c-q2-rust-rows.md), [07.2](07.2-q1-proof-of-concept.md), [09](09-gates-and-first-push.md)
+**Done when:** see [Done when](#done-when).
+
+## Depends on
+
+- [3b](03b-seam-q2-side.md): the q2-side registry and profile seam.
+- [8a](08a-upstream-fixes.md): the upstream fixes already landed in the shared repo.
+
+## Done when
+
+rows 1 to 3, 5, 6, 7 and 9 are landed (shared-repo commits plus q2\'s profile), each row\'s fail-first test
 has been seen to fail and then pass, the ledger rows for rows 5 and 9 are appended and the drift and classification tests
 pass, the identity oracle (plan 04a) is green, and `pandoc-request.golden.json` is regenerated in each commit that moved
 `share_tree_version`. Evidence to record: the repo tip SHA and the q2 SHA of the green run.
+
+Dependents rely on: plan [7.2](07.2-q1-proof-of-concept.md), the landed seam consumers, rows 1 to 3, 5, 6, 7 and 9; plan [8c](08c-q2-rust-rows.md), the seam consumers whose rows it builds on; plan [9](09-gates-and-first-push.md), the seam consumers and their recorded SHAs.
 
 ## Decisions implemented
 
@@ -76,7 +89,7 @@ profile may read Q1\'s `single-file-book` freely because Q1 never runs q2\'s pro
 
 - [ ] **Neutral for Q1.** (Shared with plan 08a.) For each patch moved into a seam, Q1\'s default list and its luaunit
   tests give identical results before and after, and the list resolved without a profile equals Q1\'s (plan 03a identity
-  test); the output side is proved in plan 07a1.
+  test); the output side is proved in plan 07.2.
 - [ ] **Parity for q2.** (Shared with plan 08a.) q2\'s output for the docx, pptx, epub, typst, gfm, odt and TeX corpora is
   unchanged by each move, by the replay oracle in identity mode (plan 04a), and every golden passes;
   `pandoc-request.golden.json` regenerates in each commit, because every filter byte change moves `share_tree_version`.
@@ -107,7 +120,7 @@ first for rows 1 to 3 is the `mode = off` assertion in the checklist below.)
   plan 03b\'s shim-placement and q2 identity tests pass.
 - [ ] Row 9, after plans 05 and 03b, in two commits: (i) drop the carry\'s row 9 commit (the `if param("single-file-book", false) then return el end` guard in the Image handler of `filters/quarto-init/resourcerefs.lua`, which plan 05 turns into the member `resource_refs_image`; the guard is carry-only, since the pin's Image handler has none, so `main` has nothing to revert) in the rebase, pull the carry tip and regenerate the golden in the same commit (the pull moves `share_tree_version`); plan 04b\'s single-file-book fixture then shows double anchoring (red on a q2 branch that has pulled it; with the guard present it cannot fail); (ii) a q2 commit that adds the conditional `resource_refs_image` omission to q2\'s profile in `filter-host` and regenerates the golden again, last (green).
 - [ ] Rows 5 and 9: append two ledger rows (`crates/quarto-core/filter-host/ledger.jsonl`; schema in plan 03b), as pre-loop exceptions to plan 06b\'s evidence-gated loop. Both carry `verdict = "removed"`, `side = "lua"` (so each derives `inert`), plan 04b\'s current `corpus_id` and plan 00\'s BASELINE-RECORDING-ID as `baseline_share_tree_id`, an `owner`, a `revisit` and a `reason`. Row 5: `entry = "pre-shortcodes-filter"`, `gate` the flag its `flags` field names in Q1\'s `main.lua`, `reach = "none"`, and `evidence` the path of the loader test of the row 5 item above (the entry never runs on any fixture, so no census line backs it; this is the pre-loop exception). Row 9: `entry = "init-metadata-resource-refs/resource_refs_image"`, `gate = { param = "single-file-book" }` and `when = { param = "single-file-book" }` (decision 29), `reach = "q2"`, and `evidence` plan 04b\'s single-file-book fixture and the replay test of the row 9 item above. Then regenerate `excluded` and run the drift and classification tests (the `inert` and `dropped` rule is in plan 03b, decision 74).
-- [ ] Row 7: write the service with the `juice` default, then q2\'s implementation, which reads `quarto.config.cli_path()` (as `astpipeline.lua` does today; `init.lua` fills it from the same `quarto-cli-path` blob key, so one accessor, not two); Rust keeps emitting the key. The default-runs-without-profile test can only assert a stubbed `pandoc.pipe` / `io` call path (the shared repo\'s CI has no `quarto` binary to run `juice.ts`); the real evidence is the 07a-0 and 07a-1 differentials with raw-HTML Typst documents.
+- [ ] Row 7: write the service with the `juice` default, then q2\'s implementation, which reads `quarto.config.cli_path()` (as `astpipeline.lua` does today; `init.lua` fills it from the same `quarto-cli-path` blob key, so one accessor, not two); Rust keeps emitting the key. The default-runs-without-profile test can only assert a stubbed `pandoc.pipe` / `io` call path (the shared repo\'s CI has no `quarto` binary to run `juice.ts`); the real evidence is the 07.1 and 07.2 differentials with raw-HTML Typst documents.
 - [ ] **Per-row gate for the rows of this plan.** Every row that edits Lua regenerates `pandoc-request.golden.json` in its own
   commit (`Q2_REGENERATE_GOLDEN=1 cargo nextest run -p quarto-core golden_file`) (each Lua byte change moves `share_tree_version`)
   and runs its luaunit tests the way plan 01b\'s luaunit item does (`pandoc lua` with

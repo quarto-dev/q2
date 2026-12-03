@@ -3,16 +3,31 @@ title: '08a - Patch catalog and the upstream-fix rows (4, 8, 10, 11)'
 date: 2026-12-01
 description: 'Holds the catalog of every q2 change to the Quarto 1 Lua filters and template partials, checks each against Quarto 1, and lands the four rows that need no seam: three plain upstream fixes and one declared, allow-listed Q1 change.'
 status: draft
+id: "8a"
+depends-on: ["1c", "3b", "4a", "4b"]
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
 **Repos changed:** `quarto-pandoc-resources` (plain fixes) and q2 (the subtree pull and the regenerated `pandoc-request.golden.json`, decisions 82 and 83)
 **Starts when done:** [01c identity job](01c-identity-job.md), [03b registry and profile seam, q2 side](03b-seam-q2-side.md), [04a replay mode](04a-replay-mode.md), [04b corpus](04b-corpus.md)
 **Blocks:** [08b](08b-seam-consumers.md), [09](09-gates-and-first-push.md)
-**Done when:** the catalog is re-verified against the tree at Q1\'s head (plan 00), rows 4, 8, 10 and 11 are landed in the
+**Done when:** see [Done when](#done-when).
+
+## Depends on
+
+- [1c](01c-identity-job.md): the repo identity job.
+- [3b](03b-seam-q2-side.md): the q2-side registry and profile seam.
+- [4a](04a-replay-mode.md): replay mode for the identity oracle.
+- [4b](04b-corpus.md): the corpus the oracle runs over.
+
+## Done when
+
+the catalog is re-verified against the tree at Q1\'s head (plan 00), rows 4, 8, 10 and 11 are landed in the
 shared repo as commits with their tests, `pandoc-request.golden.json` is regenerated in each commit that moved
-`share_tree_version`, row 11 is added to `scripts/q1-differential-allowlist.txt` (plan 07a0 creates it empty), and the identity oracle (plan 04a, replay in
+`share_tree_version`, row 11 is added to `scripts/q1-differential-allowlist.txt` (plan 07.1 creates it empty), and the identity oracle (plan 04a, replay in
 identity mode) is green. Evidence to record: the repo tip SHA and the q2 SHA the oracle ran on.
+
+Dependents rely on: plan [8b](08b-seam-consumers.md), the upstream fixes already landed in the shared repo; plan [9](09-gates-and-first-push.md), the upstream fixes and their recorded SHAs.
 
 ## Decisions implemented
 
@@ -31,7 +46,7 @@ The numbers refer to the epic's decision log. This plan states each rule once.
 
 Every q2 patch should become something that works unchanged in Quarto 1 and Quarto 2 (the user\'s direction). The seams land in
 the shared repo and Q1 takes them (epic decision 11), so a patch can land there only if it is safe for Q1 as written, or it is a
-declared, allow-listed Q1 change (plan 07a1). The shared repo defines open points; q2 fills them in through its profile. This is
+declared, allow-listed Q1 change (plan 07.2). The shared repo defines open points; q2 fills them in through its profile. This is
 dependency inversion: the shared code depends on an interface it owns, and each host supplies the implementation.
 
 Evidence is marked: verified means a reviewer read the diff against Q1 (`git archive` or a real Q1
@@ -73,7 +88,7 @@ noted. The last column is the settled disposition.
 | 8 | `modules/mediabag.lua`, `quarto-finalize/mediabag.lua`, `quarto-post/typst-brand-yaml.lua` (one hunk) | 21, 2, part of 8 | `typst_root_relative()`: rebase mediabag paths against param `typst-root-dir`; no-op when absent. | Yes | Plain upstream, with a luaunit test; stays an ordinary parameter |
 | 9 | `quarto-init/resourcerefs.lua` | 6 | Skip image re-anchoring when param `single-file-book` is set. | **No:** `single-file-book` is a Q1 parameter (`quarto-post/book.lua:27`, `quarto-finalize/book-cleanup.lua:6`, `quarto-pre/book-links.lua:5,25`) | `resourceRefs()` is split into `resource_refs_image` and `resource_refs_raw` (plan 05, decision 37); the profile omits `resource_refs_image` when `single-file-book` is set and lists `resource_refs_raw`; revert the patch |
 | 10 | `quarto-post/typst-brand-yaml.lua` (other hunk) | part of 8 | Accept a `brand` metadata value that is a plain string as well as Inlines (q2 serializes MetaString). | Yes: adds a case | Plain upstream fix in the shared filter (settled below) |
-| 11 | `quarto-post/typst.lua` | 47 | Per-occurrence citeproc replacements, so a `Cite` keeps its locator, prefix and suffix. | **No, at the byte level** (verified by experiment, see "Evidence"): 4 of 20 Q1 Typst documents differ, only in `\(` versus `(`; the PDF text is identical | **Lands unguarded.** The `.typ` text difference goes on plan 07a1\'s allow-list; no mode |
+| 11 | `quarto-post/typst.lua` | 47 | Per-occurrence citeproc replacements, so a `Cite` keeps its locator, prefix and suffix. | **No, at the byte level** (verified by experiment, see "Evidence"): 4 of 20 Q1 Typst documents differ, only in `\(` versus `(`; the PDF text is identical | **Lands unguarded.** The `.typ` text difference goes on plan 07.2\'s allow-list; no mode |
 | 12 | `quarto-pre/book-numbering.lua` | 109 | Reads the `quarto-book-item-*` Pandoc attributes instead of `currentFileMetadataState().file`; about 100 of the 109 lines are re-indentation. | **No** as written: Q1 never stamps those attributes | **Revert**, with a Rust epub appendix stamp as a stopgap (design 5, plan 08c); no seam |
 | 13 | `main.lua`, `quarto-post/docx.lua`: `post-render-docx-fixups` | 23, part of 56 | Backport of PR 15077. | Yes: upstream code. Verified: v1.11.7\'s `render_docx_fixups()` is byte-identical to the backport (only the `QUARTO-PATCH` comment lines differ) | **Gone at Q1\'s head** (plan 00 drops it) |
 | 14 | `formats/typst/pandoc/quarto/editorial-marks.typ` (new, 71 lines), `definitions.typ` (3 lines, `QUARTO2-PATCH (GH #1102)`) | new file, 3 | Appends a `$editorial-marks.typ()$` partial call to `definitions.typ`. | **No:** Q1 has neither the partial nor the call, and a missing partial is a hard pandoc error (exit code 97, verified) | **Shared partial plus a conditional include** (design 7, plan 08c) |
@@ -120,14 +135,14 @@ plan 08c carries 5 and 7. The profile and its fields are in [plan 03a](03a-seam-
    as it is, with no mode, as a fix-class commit with a test that pins the new `.typ` text, and Q1\'s Typst `.typ` text changes
    only for documents with margin citations under citeproc: the patched code runs only when `marginCitations()` and `cite_method()
    == 'citeproc'` (`typst.lua:47`); a `citeproc: true` document without `citation-location: margin` rendered identically, and with
-   margin citations only `\(` became `(` (verified). Plan 07a1\'s allow-list carries it ("margin citations with citeproc, Typst:
+   margin citations only `\(` became `(` (verified). Plan 07.2\'s allow-list carries it ("margin citations with citeproc, Typst:
    `\(` becomes `(` in `.typ` text; PDF unchanged"). The candidate mode `citation_rendering` is dropped.
 
 ## Test specification (first)
 
 - [ ] **Neutral for Q1.** For each patch moved into a seam, Q1\'s default list and its luaunit tests
   give identical results before and after, and the list resolved without a profile equals Q1\'s
-  (plan 03a identity test); the output side is proved in plan 07a1.
+  (plan 03a identity test); the output side is proved in plan 07.2.
 - [ ] **Parity for q2.** q2\'s output for the docx, pptx, epub, typst, gfm, odt and TeX corpora is
   unchanged by each move, by the replay oracle in identity mode (plan 04a), and every golden passes. Separately,
   `pandoc-request.golden.json` regenerates in plans 03b and 08a to 08c, in that order, because every filter byte change moves
@@ -156,7 +171,7 @@ The rows of plans 08b and 08c are in their own tables.
 - [ ] Re-verify the catalog against the tree after plan 00 (row 13 gone; check the other rows against
   Q1\'s head).
 - [ ] Rows 4 and 10: write the upstream fix and a luaunit test. Row 8: the parameter test.
-- [ ] Row 11: land the patch unguarded as a fix-class commit and add one entry to `scripts/q1-differential-allowlist.txt` (plan 07a0 creates it; the differential script exits non-zero for any difference not listed there). The entry is `<fixture-path>`, a tab, `*.typ`, a tab and the reason, where `<fixture-path>` is the typst margin-citation-with-citeproc document in the differential harness\'s fixture list (`scripts/q1-differential-fixtures.txt`, paths relative to the repo root; plan 07a0 defines it); if the document is not there, commit it under `scripts/ci/fixtures/` and list it in the same commit. The patch is already in the vendored tree, so a test of the patched text passes today; the test that fails first uses Q1\'s original `typst.lua` as the mutation. The harness is plan 04b\'s margin-citation-with-citeproc Typst fixture (luaunit cannot render Typst) or a repo-side golden of the `.typ` text. The row changes no Rust file, so no snapshot report applies, and q2\'s output is unchanged by definition; the Typst replay in identity mode is the q2 evidence.
+- [ ] Row 11: land the patch unguarded as a fix-class commit and add one entry to `scripts/q1-differential-allowlist.txt` (plan 07.1 creates it; the differential script exits non-zero for any difference not listed there). The entry is `<fixture-path>`, a tab, `*.typ`, a tab and the reason, where `<fixture-path>` is the typst margin-citation-with-citeproc document in the differential harness\'s fixture list (`scripts/q1-differential-fixtures.txt`, paths relative to the repo root; plan 07.1 defines it); if the document is not there, commit it under `scripts/ci/fixtures/` and list it in the same commit. The patch is already in the vendored tree, so a test of the patched text passes today; the test that fails first uses Q1\'s original `typst.lua` as the mutation. The harness is plan 04b\'s margin-citation-with-citeproc Typst fixture (luaunit cannot render Typst) or a repo-side golden of the `.typ` text. The row changes no Rust file, so no snapshot report applies, and q2\'s output is unchanged by definition; the Typst replay in identity mode is the q2 evidence.
 - [ ] **Per-row gate for the rows of this plan.** Every row that edits Lua runs the WASM gate (`cd hub-client && npm run build:wasm && npm run test:wasm`) after its q2 pull, because the Lua is embedded in the WASM build (decision 133), and regenerates `pandoc-request.golden.json` in its own commit (`Q2_REGENERATE_GOLDEN=1 cargo nextest run -p quarto-core golden_file`) (each Lua byte change moves `share_tree_version`) and runs its luaunit tests the way plan 01b\'s luaunit item does (`pandoc lua` with `LUA_PATH='tests/unit-lua/?.lua;filters/modules/?.lua;filters/?.lua;;'`; a fresh worker has no Q1 `quarto`; rows 4, 8 and 10). Each row lands on the repo\'s `main`; then `q2-carry` is rebased onto `main` with that row dropped (plan 01a; decision 93), this plan owning any conflict the rebase meets and resolving it as plan 05 does, by re-expressing the carried patch (decision 128), the identity oracle (plan 04a) runs on the carry tip (in q2, after the pull below, because the shim and the profile live in q2 from plan 03b on), q2 pulls with `--from <clone> --ref <carry tip>` (decision 128), and the golden is regenerated last. Render the edited notes with `q2 render --strict` after each tick, and write the row\'s repo `main` SHA and q2 SHA beside its tick, so a stopped session names its last green commit (decision 133). Row 11 carries no `QUARTO-PATCH` marker; step 0 is the diff against `git archive <pin> src/resources/filters` (the README gives the command).
 - [ ] Record this plan\'s end state: the repo tip SHA and the q2 SHA on which the identity oracle ran green (the
   evidence that plan 08b\'s start condition holds).
@@ -171,14 +186,14 @@ The rows of plans 08b and 08c are in their own tables.
   files, 1,266 without an engine marker): about 1126 of 1487 `smoke-all` documents carry no engine marker (`{r}`, `{python}`,
   `{julia}`, `engine:`). By declared format: typst 304, docx 22, pptx 6, epub 2, latex 64, pdf 87, beamer 6, gfm 13, revealjs 110.
   Many need extensions or brand files.
-- **Environment recipe that works** (verified; two variants, see plan 07a0\'s notes on the cache): Deno 2.9, typst 0.14.2 and a
+- **Environment recipe that works** (verified; two variants, see plan 07.1\'s notes on the cache): Deno 2.9, typst 0.14.2 and a
   built Q1 in dev mode. `QUARTO_SHARE_PATH` works only when it points at `<root>/src/resources` (the dev configuration derives
   `<root>/src`; a first try failed reading `.../src/import_map.json`). Build fake roots `root-base/src` and `root-patched/src` of
   symlinks to every `src/*` except a copied `resources`. The dev build used here was a worktree at v1.11.6 minus 36 commits plus
   two Typst commits; its `src/resources/filters` differs from v1.11.6 in two files only (`leveloneanalysis.lua` and
-  `dashboard.lua`). Plan 07a1 reuses this recipe. **Head variant** (verified; the dev tree above cannot test head\'s code by
+  `dashboard.lua`). Plan 07.2 reuses this recipe. **Head variant** (verified; the dev tree above cannot test head\'s code by
   overlaying only `resources`): archive `src configuration version.txt` of the Q1 head commit into a fake root and wire the dev
-  tree\'s wrapper, `deno_cache` and `tools` into it; the steps and environment variables are in plan 07a0, "What was verified
+  tree\'s wrapper, `deno_cache` and `tools` into it; the steps and environment variables are in plan 07.1, "What was verified
   about Q1\'s tool and the local proof".
 - **Method for every seam:** a before/after differential render in Q1 (`SOURCE_DATE_EPOCH` for docx
   and pptx; byte-compare `.typ`, `.tex` and zips; normalize epub). Docx and pptx also leak the absolute share

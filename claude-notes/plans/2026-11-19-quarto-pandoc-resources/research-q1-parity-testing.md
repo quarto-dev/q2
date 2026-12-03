@@ -7,7 +7,7 @@ status: draft  # Superseded by plan 07 (the fake-root recipe and its traps) for 
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
-**Used by:** [04a replay mode](04a-replay-mode.md), [04b corpus](04b-corpus.md), [07a-0](07a0-null-seam-rehearsal.md), [07a-1](07a1-q1-proof-of-concept.md),
+**Used by:** [04a replay mode](04a-replay-mode.md), [04b corpus](04b-corpus.md), [07.1](07.1-null-seam-rehearsal.md), [07.2](07.2-q1-proof-of-concept.md),
 [01a repo seed](01a-repo-seed.md) (CI scope)
 
 ## Why

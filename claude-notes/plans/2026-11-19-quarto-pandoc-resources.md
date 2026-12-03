@@ -171,11 +171,11 @@ not re-litigate them.
 15. **Order of work:** 00 absorb, 01 repo, 02 q2 consumes, 04 replay oracle, 05 declarative bundles, 03 registry and profile seam,
     08 patches, 07a Quarto 1 proof of concept, then the repo\'s first push (the user\'s permission), then the q2 final assembly.
     06 pruning starts after plan 10 and does not gate the push. A **null-seam rehearsal of 07a runs right after plan 01a** (plan
-    01c closes after it, decision 67; plan 07, "07a-0"). 07b (real adoption) is outside the epic. Plan 02 switches q2 to the
+    01c closes after it, decision 67; plan 07, "07.1"). 07b (real adoption) is outside the epic. Plan 02 switches q2 to the
     subtree while it still holds q2\'s current patches, through an unpushed `q2-carry` working branch (a per-row commit stack) in
     the new repo (plan 01); the carry disappears before the first push.
 16. **Baseline freeze rule:** every reference artifact (recordings and TeX baselines) is captured at the absorbed baseline, before
-    any refactor (the Q1 params blobs are captured in 07a-0 at the frozen pin, decision 67); the new gfm and odt fixtures and the
+    any refactor (the Q1 params blobs are captured in 07.1 at the frozen pin, decision 67); the new gfm and odt fixtures and the
     other fixtures plan 04 adds are captured against the tree whose share-tree id equals the baseline\'s (the carry-identical
     tree), and each such capture changes no baseline file.
 17. **Landing** (see below): development uses the subtree as scaffolding; the final history is a
@@ -250,7 +250,7 @@ not re-litigate them.
     `vMAJOR.MINOR.PATCH`, cut when content changes; the import is a hybrid (weekly dry-run with one rolling
     issue, a PR monthly or on demand); the review date for "Q1-safe" is 2027-06-30, or six months after the first public
     push if that is later (decision 11; plans 01, 02, 07).
-34. **A null-seam rehearsal of 07a runs right after plan 01a** (plan 07, "07a-0"), and 07a\'s smoke subset adds
+34. **A null-seam rehearsal of 07a runs right after plan 01a** (plan 07, "07.1"), and 07a\'s smoke subset adds
     html, revealjs, dashboard, JATS and asciidoc.
 35. **The assembly schema is named segments mirroring Q1\'s group tables** (`init`, `shim`, `normalize`,
     `pre`, `crossref`, `layout`, `post`, `finalize`), concatenated in Q1\'s order with the markers at fixed
@@ -284,8 +284,8 @@ not re-litigate them.
     only from the default branch and `PINS.toml` reaches `main` only with the first push. Rejected: relaxing Gate 6 to "wired",
     keeping `QUARTO_CLI_PIN` with a rolling issue open from day one, and a wiring-only gate. Plans 02b, 01.
 40. **The Q1 differential runs at the end of each of plans 05, 03b and 08c**, not only at 07a, widened to revealjs, JATS and one
-    extension; the harness is the one 07a-0 builds. The "08" differential is plan 08c\'s (08a and 08b carry none), and 08c starts
-    after 08b so that it cannot end before the Lua seams land. Rejected: a differential in 08b as well. Plans 05, 03b, 08c, 07a0.
+    extension; the harness is the one 07.1 builds. The "08" differential is plan 08c\'s (08a and 08b carry none), and 08c starts
+    after 08b so that it cannot end before the Lua seams land. Rejected: a differential in 08b as well. Plans 05, 03b, 08c, 07.1.
 41. **The rule 4 (`@handle`) rewrite stays as applied** (backslash added to the lookbehind; the `@reactive.Calc` and
     `@exm-boids` over-matches accepted). Plan 01.
 42. **The ledger bootstrap is written in plan 03**: one `kept` row per registry name, and the ledger schema gains `gate`, `owner`,
@@ -400,15 +400,15 @@ not re-litigate them.
     `QUARTO_CLI_PIN` and `ROUTE_N_ARITY_RECORDED_AGAINST_PIN` (amends plan 00\'s "commit and nearest tag"). Q1\'s head
     has no tag, and plan 02 compares the constant with `PINS.toml`\'s commit, so a sha in plan 00 means plan 02
     changes no format. Rejected: a tag now and a sha in plan 02 (two edits to the same tests). Plans 00, 02.
-67. **The Q1 params blobs are captured in 07a-0, not in plan 00.** Plan 00 is q2 only and has no Q1 dev tree, Deno 2.9.8 or dumper
-    to check a blob with; 07a-0 has all three. One blob per format (typst, html, docx, latex), path-valued keys scrubbed because
-    the files land in a public repo, checked in as `scripts/ci/q1-params-<format>.b64`. Plan 07a0 commits the four blobs and
+67. **The Q1 params blobs are captured in 07.1, not in plan 00.** Plan 00 is q2 only and has no Q1 dev tree, Deno 2.9.8 or dumper
+    to check a blob with; 07.1 has all three. One blob per format (typst, html, docx, latex), path-valued keys scrubbed because
+    the files land in a public repo, checked in as `scripts/ci/q1-params-<format>.b64`. Plan 07.1 commits the four blobs and
     `scripts/q1-differential` to the repo\'s `main`. Plan 01c writes the whole identity job (plan 05 owns the registry, the
     `QUARTO_HOST_DUMP` hook and a luaunit test of the hook, and does not edit `identity.sh` or the CI job). The job is red with
-    "no loader" until plans 05 and 03a land the loader, and it stays red until 07a-0 commits the blobs; it closes after 07a-0 and
+    "no loader" until plans 05 and 03a land the loader, and it stays red until 07.1 commits the blobs; it closes after 07.1 and
     before Gate 2, and Gate 2 needs plan 01c. Rejected: keeping the capture in plan 00 with the recipe spelled out, stub blobs in
-    plan 01 (Gate 2 would prove less), and moving the identity job into 07a-0 (Gate 2 would lose the check). Plans 00, 01c, 05,
-    07a0.
+    plan 01 (Gate 2 would prove less), and moving the identity job into 07.1 (Gate 2 would lose the check). Plans 00, 01c, 05,
+    07.1.
 68. **Windows and second-machine checks** (amends "Not verified"). Windows is now in CI on `main` as a manual
     `workflow_dispatch` of `test-suite.yml` with `runners` set to `["windows-latest"]`, so the subtree-checkout check
     runs on the q2 PR: after it opens, dispatch it on the assembled branch and record the result (Landing step 4; it
@@ -416,7 +416,7 @@ not re-litigate them.
     plan 00 through the new `--out-dir` option, and it requires zero diff for the 18 strict files plus normalized
     epub (plan 04). Rejected: accepting either as a residual risk. Plans 02, 04.
 
-69. **Folded into 67.** 07a-0 commits the four Q1 params blobs and `scripts/q1-differential` to the repo\'s `main`; the identity
+69. **Folded into 67.** 07.1 commits the four Q1 params blobs and `scripts/q1-differential` to the repo\'s `main`; the identity
     job closes after it.
 70. **The repo carries a recapture script and a guard against a stale blob.** `scripts/capture-q1-params <format>
     --q1-root` builds the fake root from a full `git archive` of the pin, captures, scrubs path-valued keys and
@@ -425,7 +425,7 @@ not re-litigate them.
     allowlist. Why: the import report\'s key diff names the `param()` reads but cannot tell whether the blob carries
     the value, and both sides of the identity check read the same blob, so a gated entry passed silently (Q1 PR 14170
     adds a TS-supplied param, which is this case). Rejected: the guard alone with the recipe left in prose, and
-    neither. Plans 07a0 (script), 01c (guard).
+    neither. Plans 07.1 (script), 01c (guard).
 71. **Staging stays until the q2 PR merges, and its evidence is exported.** The private staging repo is kept until the
     q2 PR merges. Gate 2\'s evidence is `gh run list --json databaseId,headSha,conclusion,workflowName` plus the
     exported logs (`gh run view --log`), as a file next to the plan, with the SHA (decision 61). A throwaway tag is
@@ -438,7 +438,7 @@ not re-litigate them.
     (release commit; per tree the split id and tree id); the release notes are a rendering of it;
     `scripts/verify-q1-subtrees` reads the asset. `commit-map` is already an asset. Why: release notes are human text,
     and an edit or template change would break a parser silently. Rejected: parsing the notes with a pinned template.
-    Plans 01b, 07a1, 10.
+    Plans 01b, 07.2, 10.
 73. **Row 12\'s epub appendix stamp is a post-merge epub-only pass** (amends plan 08\'s row 12 design).
     `fn stamp_epub_appendix(&mut Pandoc)` is called from `single_file_render.rs:454` when the target is epub;
     `merge_book_chapters` (`merge.rs:345`) and its callers keep their signature. Rejected: an `epub` parameter on
@@ -561,7 +561,7 @@ environment, failure message texts, `.gitattributes` lines, CI token split) are 
     `image.caption` line must fail the identity driver, which needs the `alt=` docx fixture. A green identity run before
     that fixture exists does not count. Plan 04b.
 103. **Permission rows 0 to 2b are given in the plans that produce them; plan 09 records them.** Row 0 in plan 02b,
-    row 1 in 01a, row 2 in 01b, 07a-0 and 01c, row 2b in 01b. Rows 3a to 5 are asked for in plan 09. Plan 09.
+    row 1 in 01a, row 2 in 01b, 07.1 and 01c, row 2b in 01b. Rows 3a to 5 are asked for in plan 09. Plan 09.
 104. **Plan 02b merges to `main` before plan 02a starts.** The two plans edit `pandoc_pin.rs`, `AGENTS.md` and the xtask
     registration; 02b owns the first edit and 02a rebases onto it. The graph changes: 02a starts after 00, 01a and 02b;
     02b blocks 02a and 09. The epic table, the lanes paragraph and both plan headers say so.
@@ -572,17 +572,17 @@ environment, failure message texts, `.gitattributes` lines, CI token split) are 
 107. **The marker-pair count is a repo test.** Every file Q1 inlines carries exactly one `-- [import]` / `-- [/import]` pair, and
     no seam text contains either marker; the test derives the inlined set, reading the files `buildFilter` inlines instead of
     listing them (today `main.lua`, `quarto-init.lua`, `crossref.lua` and `normalize/normalize.lua`, each with one pair, while
-    `qmd-reader.lua` has none); plan 07a-1 repeats the count in Q1. Plan 03a.
-108. **Plan 07a-1 checks that new luaunit files run in Q1.** The check matches `*.test.lua` only: `tests/unit-lua/luaunit.lua` is
-    the library, not a test, and is not flagged. Every `*.test.lua` is in `LUA_TESTS` or has its own `.test.ts`. Plan 07a-1
+    `qmd-reader.lua` has none); plan 07.2 repeats the count in Q1. Plan 03a.
+108. **Plan 07.2 checks that new luaunit files run in Q1.** The check matches `*.test.lua` only: `tests/unit-lua/luaunit.lua` is
+    the library, not a test, and is not flagged. Every `*.test.lua` is in `LUA_TESTS` or has its own `.test.ts`. Plan 07.2
     neither edits nor checks `tests/timing-for-ci.txt`, which Q1\'s `update-test-timing.yml` bot regenerates, so a new `.test.ts`
-    wrapper needs nothing there. Plan 07a-1.
+    wrapper needs nothing there. Plan 07.2.
 109. **The corpus manifest test has a per-format floor.** Each format has at least as many recordings as plan 04b built for it, so an
     accidentally smaller corpus fails instead of changing `corpus_id` silently. Plan 04b.
 
 110. **Folded into 108.** The luaunit check matches `*.test.lua` only.
 111. **Folded into 107.** The marker-pair test derives the inlined set.
-112. **Plan 01c pushes to staging under permission row 2.** Its staging run says so, as plan 07a-0 already does (decision 103). Plan 01c.
+112. **Plan 01c pushes to staging under permission row 2.** Its staging run says so, as plan 07.1 already does (decision 103). Plan 01c.
 113. **`CONTRACT.md` gets a Contributing section** with recipes for a new filter entry, a new `param()` key and a new format, each
     ending in a named command and the test that fails if the step is skipped. Plan 03a.
 114. **Rows 7 and 9 are outside decision 99.** Current q2 already carries both patches, so they change nothing against it. Plan 10.
@@ -590,12 +590,12 @@ environment, failure message texts, `.gitattributes` lines, CI token split) are 
 116. **A recapture is reviewed.** The runbook requires reading every changed `reference/` file and `pandoc-input.json` diff, with the
     capture `date` churn filtered out, and tracing each remaining change to a line of `git log <old>..<new>`; otherwise the replay
     oracle compares a tree with its own output. Plan 02a.
-117. **Plan 07a-0 rehearses the Q1 revert** in the scratch Q1 and records the procedure, and plan 01b\'s Q1 pull runbook states it
-    instead of "a rollback by hand". The rehearsal uses local manifests: plan 07a-0 builds two with `scripts/make-manifest` and
+117. **Plan 07.1 rehearses the Q1 revert** in the scratch Q1 and records the procedure, and plan 01b\'s Q1 pull runbook states it
+    instead of "a rollback by hand". The rehearsal uses local manifests: plan 07.1 builds two with `scripts/make-manifest` and
     passes them to `scripts/verify-q1-subtrees` by path. The rehearsal item waits for plan 01b\'s two script items, and plan
     01b\'s `RELEASING.md` rollback commands wait on the rehearsal result; the order is between items, so the plan graph does not
-    change. The rehearsal and the empty allow-list are part of plan 07a-0\'s Done-when. If the rehearsal leaves neither procedure
-    working, the worker stops and asks the user; a Q1 branch reset is the user\'s decision after the rehearsal. Plans 07a-0 and 01b.
+    change. The rehearsal and the empty allow-list are part of plan 07.1\'s Done-when. If the rehearsal leaves neither procedure
+    working, the worker stops and asks the user; a Q1 branch reset is the user\'s decision after the rehearsal. Plans 07.1 and 01b.
 118. **The `required` set stays in the shared repo\'s registry module**, not in a profile, the ledger or the entry tables; q2\'s profile
     cannot add or remove a name (as plan 03a states; decisions 25 and 48). Plan 03a.
 119. **Folded into 88.** The excluded table is the sibling file `modules/quarto-host-excluded.lua`.
@@ -637,15 +637,15 @@ environment, failure message texts, `.gitattributes` lines, CI token split) are 
     callers on `main` first, because they exist only in the carry, and its row 9 drops the carry\'s guard commit instead of
     reverting a repo commit. Plans 02a, 03a, 03b, 05, 08a, 08b and 08c.
 129. **`scripts/q1-differential` takes `--q1-patch <name>`.** The first patch is `format-typst-partials`, row 14\'s one-line
-    `format-typst.ts` addition; plan 08c\'s run uses it, and plan 07a-1 step 7 reuses it. Plans 07a-0, 07a-1 and 08c.
+    `format-typst.ts` addition; plan 08c\'s run uses it, and plan 07.2 step 7 reuses it. Plans 07.1, 07.2 and 08c.
 130. **The differential allow-list takes only row 11.** The `editorial-marks` entry is not needed (the glued guard gives identical
     Typst output) and quarto-cli#15408 (stage 2 of row 12) is outside this epic. The allow-list has one grammar: one entry per
-    line, `<fixture-path>`, a tab, `<output-file-or-glob>`, a tab and `<reason>`, and plan 07a-0 writes the parser in
-    `scripts/q1-differential`. Plans 07a-0 and 07a-1.
+    line, `<fixture-path>`, a tab, `<output-file-or-glob>`, a tab and `<reason>`, and plan 07.1 writes the parser in
+    `scripts/q1-differential`. Plans 07.1 and 07.2.
 131. **A nonzero Linux recapture diff makes the Linux capture the baseline** and reopens plan 00; the user decides. Plan 04a.
 132. **The pre-push check runs gitleaks at the Gate 2 SHA**, and a push-protection rejection stops the push until the user chooses
     bypass or rewrite. The first public push is row 3a (`q1/base`), not row 3. The stop states the cost of each choice first: a
-    rewrite changes every seeded commit id, so it invalidates Gates 2 and 4, the staging SHAs, the six split ids, plan 07a-1\'s
+    rewrite changes every seeded commit id, so it invalidates Gates 2 and 4, the staging SHAs, the six split ids, plan 07.2\'s
     evidence, the q2 pulls and plan 10, while a bypass invalidates nothing; neither is chosen without the user\'s own yes. Plan 09.
 133. **Checkpoints and gates in the seam rows.** Plans 08a, 08b and 08c write each row\'s repo `main` SHA and q2 SHA beside its
     tick, so a stopped session names its last green commit. Plan 08b splits into two sessions (rows 5 and 1 to 3, then rows 7 and
@@ -659,10 +659,10 @@ environment, failure message texts, `.gitattributes` lines, CI token split) are 
     the first push" items wait for the final q2 PR. Before v0.1.0 the registry version is the pulled commit SHA. The pull-day
     runbook says to update the two pin constants and re-check the arity rows when the Q1 commit moves. The aggregate required check
     ignores expected-red jobs. Plan 03a pushes to staging and records the run that turns the identity and Windows jobs green.
-137. **Plan 07a-0 and 07a-1 housekeeping.** The dumper item precedes the blobs; `scripts/pandoc-capture.sh` and the dumper join the
+137. **Plan 07.1 and 07.2 housekeeping.** The dumper item precedes the blobs; `scripts/pandoc-capture.sh` and the dumper join the
     commit and Done-when lists; the scratch Q1 root is named and kept outside the scratchpad directory; the path-leak grep runs on the
-    staged diff before the blob commit. `Q1-DIFF.md` is saved as `09-evidence/Q1-DIFF.md`, and 07a-1 verifies against a locally
-    built manifest. Plans 07a-0 and 07a-1.
+    staged diff before the blob commit. `Q1-DIFF.md` is saved as `09-evidence/Q1-DIFF.md`, and 07.2 verifies against a locally
+    built manifest. Plans 07.1 and 07.2.
 
 138. **The repo is pushed and tagged before the final assembly.** Plan 09 ends with the public repo and `v0.1.0` published; plan 10
     starts after that, and its step 2 re-adds the subtree once, from the `v0.1.0` tag under the release policy. Step 4 keeps only
@@ -674,7 +674,7 @@ environment, failure message texts, `.gitattributes` lines, CI token split) are 
 141. **Folded into 128.** The carry tip is the base for plans 03a, 03b and 05, as for 08a to 08c.
 142. **A red differential has a fixed triage.** Fix the seam first; a normalizer is a harness change that needs the user\'s
     approval; a wanted output change is never added to the allow-list by a worker, because widening it is a new ruling (decision
-    130). Plan 04a defines the expected-diff list the oracle reads, `expected-diffs.toml`, for fix-class commits. Plans 04a, 07a-0,
+    130). Plan 04a defines the expected-diff list the oracle reads, `expected-diffs.toml`, for fix-class commits. Plans 04a, 07.1,
     08a and 08c.
 143. **Folded into 132.** A push-protection rejection states the cost of a rewrite before the user chooses.
 144. **Plan 10 has a "Resuming after a pause" procedure.** On resuming, compare `origin/main` with the recorded `NEW`; when `main`
@@ -689,9 +689,9 @@ environment, failure message texts, `.gitattributes` lines, CI token split) are 
     plan file: it states the rule and the next command. Gate 5 greps for the citations. Plans 01a, 01b, 02a, 03a, 03b, 04b and 09.
 146. **Folded.** The smaller gaps went to the decisions they refine: (a) into 74, (b) into 133, (c) into 117, (d) into 57, (e)
     into 108 and (f) into 101.
-147. **Plan 07a-1 builds on the pin, `cda410214`, not on Q1\'s head.** The six subtrees are byte-identical between the pin and
+147. **Plan 07.2 builds on the pin, `cda410214`, not on Q1\'s head.** The six subtrees are byte-identical between the pin and
     `07cd4e352`, 29 commits later, and `format-typst.ts` differs only by a `deno_ral` import. Before the 07b PR the worker re-runs
-    `prepare-dist`, step 7 and `verify-q1-subtrees` against the head, because Q1\'s TypeScript is moving. Plans 07a-1 and 07b.
+    `prepare-dist`, step 7 and `verify-q1-subtrees` against the head, because Q1\'s TypeScript is moving. Plans 07.2 and 07b.
 
 148. **Plan 05 starts after plan 02a.** Plan 05 rewrites `q2-carry`, and plan 02a's `add` and identity check need the carry as plan 01a
     recorded it. Plan 05's "Starts when done" gains 02a, 02a's "Blocks" gains 05, and the epic table and the lanes paragraph agree.
@@ -715,13 +715,13 @@ environment, failure message texts, `.gitattributes` lines, CI token split) are 
 157. **Folded into 130.** The differential allow-list has one grammar.
 158. **Plan 05 starts after plan 01b.** Plan 05's luaunit tests need plan 01b's runner. Plan 05's "Starts when done" gains 01b, 01b's
     "Blocks" gains 05, and the epic table and the lanes paragraph agree. Plans 01b and 05.
-159. **Folded into 117.** Plan 07a-0\'s Done-when includes the revert rehearsal and the empty allow-list.
+159. **Folded into 117.** Plan 07.1\'s Done-when includes the revert rehearsal and the empty allow-list.
 160. **The lock file is `filters/modules/profile_contract.lock`** (JSON, `{api_version, schema_sha256}`). Plans 01b, 03a and 03b.
 161. **Plans cite Q1 by symbol where a line number drifts.** A cite names the symbol and gives lines "at the pin" and, where they
     differ, at `07cd4e352`; a line number of the carried tree from before plan 00 is re-derived after plan 00, with the entry's
     `name =` key as the stable reference. Corrected: `update-pandoc.ts` (`[latexOutdir]` at 294 and `[beamerOutdir]` at 305), the
-    `format-typst.ts`, `format-pdf.ts` and `filters.ts` cites, and plan 07a-0's claim that `cmd.ts` is byte-identical at the head.
-    Plans 01b, 03a, 05, 07a-0, 07a-1, 08b and 08c.
+    `format-typst.ts`, `format-pdf.ts` and `filters.ts` cites, and plan 07.1's claim that `cmd.ts` is byte-identical at the head.
+    Plans 01b, 03a, 05, 07.1, 07.2, 08b and 08c.
 162. **Smaller wording fixes.** Plan 02b passes the branch name `main` and records the SHA it resolved to. Plans 02b and the epic.
 163. **Folded into 128.** Plan 02a drops the carry\'s shim and probe rows.
 
@@ -867,7 +867,7 @@ Decisions, notes and research files written before 2026-12-01 say "plan 03", "pl
 | 04 replay oracle | [04a](2026-11-19-quarto-pandoc-resources/04a-replay-mode.md) (replay mode, trace, first captures), [04b](2026-11-19-quarto-pandoc-resources/04b-corpus.md) (corpus, mutation check, manifest); the interference method went to 06a |
 | 05 bundle splitting | [05](2026-11-19-quarto-pandoc-resources/05-bundle-splitting.md) |
 | 06 pruning loop | [06a](2026-11-19-quarto-pandoc-resources/06a-census.md), [06b](2026-11-19-quarto-pandoc-resources/06b-leave-one-out.md); the ledger schema is in 03b |
-| 07 Q1 adoption | [07a0](2026-11-19-quarto-pandoc-resources/07a0-null-seam-rehearsal.md) (07a-0), [07a1](2026-11-19-quarto-pandoc-resources/07a1-q1-proof-of-concept.md) (07a and 07b) |
+| 07 Q1 adoption | [07.1](2026-11-19-quarto-pandoc-resources/07.1-null-seam-rehearsal.md), [07.2](2026-11-19-quarto-pandoc-resources/07.2-q1-proof-of-concept.md) |
 | 08 patches | [08a](2026-11-19-quarto-pandoc-resources/08a-upstream-fixes.md) (rows 4, 8, 10, 11), [08b](2026-11-19-quarto-pandoc-resources/08b-seam-consumers.md) (rows 1-3, 5, 6, 7, 9), [08c](2026-11-19-quarto-pandoc-resources/08c-q2-rust-rows.md) (rows 12, 14) |
 | the epic\'s "Gates" and "Landing" | [09](2026-11-19-quarto-pandoc-resources/09-gates-and-first-push.md), [10](2026-11-19-quarto-pandoc-resources/10-final-assembly.md) |
 
@@ -885,10 +885,10 @@ q2 checkout and "repo" is `quarto-pandoc-resources`; paths without a prefix are 
 | Seed tips | `## Recorded values` heading of plan 01a | SEED-TIP (equal to `q1/base`) and MAIN-TIP (the tip of `main`, later than SEED-TIP) | 01a | 09 (rows 1 and 3a, the pre-push check) |
 | Declared Q1 partials | `scripts/ci/q1-declared-partials.txt` | one Typst partial name per line: partials the repo adds that Q1\'s `format-typst.ts` list at the pin lacks (decision 52); not the differential allow-list | 01b creates it empty; 08c row 14 adds `editorial-marks.typ` | the Typst-partial check (01b) |
 | Pins file | `PINS.toml` | `schema = 1`, the Q1 commit the six trees match (`commit`) and its `describe`, and the pandoc versions each consumer targets (`[pandoc] targets`) | 01a seeds it; `scripts/import-from-q1` (01b) moves `commit` and `describe`, not `pandoc.targets` | 01b (the pandoc-pin check and the CI pandoc version read `pandoc.targets`), 01c (identity check at the pinned commit), 02a (pull), 02b (the alarm, once the subtree lands) |
-| Release manifest | the `manifest.json` asset of each GitHub Release | schema-versioned JSON: release commit, `root_tree`, and per tree the split id and tree id | the publish job (01b) | `scripts/verify-q1-subtrees` (01b), q2 `pull` (02a), 07a-1 |
-| Q1 params blobs | `scripts/ci/q1-params-<format>.b64` (typst, html, docx, latex) | base64 `QUARTO_FILTER_PARAMS` captured from a real Q1 render, path-valued keys scrubbed | 07a-0 (with `scripts/capture-q1-params`) | 01c (identity job, stale-blob guard) |
-| Differential fixture list | `scripts/q1-differential-fixtures.txt` | one fixture path per line, relative to the repo root | 07a-0 creates it; 08a adds the row 11 document | `scripts/q1-differential` (07a-0), 07a-1 |
-| Differential allow-list | `scripts/q1-differential-allowlist.txt` | one entry per line: `<fixture-path>`, a tab, `<output-file-or-glob>`, a tab and `<reason>`; only row 11 (decision 130) | 07a-0 creates it empty; 08a adds row 11 | `scripts/q1-differential` (07a-0), 07a-1 |
+| Release manifest | the `manifest.json` asset of each GitHub Release | schema-versioned JSON: release commit, `root_tree`, and per tree the split id and tree id | the publish job (01b) | `scripts/verify-q1-subtrees` (01b), q2 `pull` (02a), 07.2 |
+| Q1 params blobs | `scripts/ci/q1-params-<format>.b64` (typst, html, docx, latex) | base64 `QUARTO_FILTER_PARAMS` captured from a real Q1 render, path-valued keys scrubbed | 07.1 (with `scripts/capture-q1-params`) | 01c (identity job, stale-blob guard) |
+| Differential fixture list | `scripts/q1-differential-fixtures.txt` | one fixture path per line, relative to the repo root | 07.1 creates it; 08a adds the row 11 document | `scripts/q1-differential` (07.1), 07.2 |
+| Differential allow-list | `scripts/q1-differential-allowlist.txt` | one entry per line: `<fixture-path>`, a tab, `<output-file-or-glob>`, a tab and `<reason>`; only row 11 (decision 130) | 07.1 creates it empty; 08a adds row 11 | `scripts/q1-differential` (07.1), 07.2 |
 | Corpus manifest | Q: `crates/quarto-core/tests/fixtures/pandoc-recordings/recordings/corpus-manifest.json` | an array of `{recording, fixture, format, class, share_tree}` sorted by `recording`; `class` is `q2-reachable` or `synthetic`; its sha256 is `corpus_id` | 04b | 03b (ledger schema), 06a, 06b (derives `reach`) |
 | Expected diffs | Q: `expected-diffs.toml` beside the recordings | one entry per `{recording, format, commit, reason}`, deleted when the baseline is re-recorded | 08a and 08c add entries (format defined in 04a) | the identity driver (04a) |
 | Census | `06-evidence/census.jsonl` beside plan 06a | JSONL `{entry, member, fixture, format, ran, changed_ast, changed_output}` (decision 126) | 06a | 06b (loop driver derives `reach`), 03b (checks ledger `fixture` when the file exists) |
@@ -917,40 +917,40 @@ never against the middle of another. The list is transitive: a plan may rely on 
 | Plan | Repo | Starts when done | Blocks |
 |---|---|---|---|
 | [00 Absorb Q1\'s head](2026-11-19-quarto-pandoc-resources/00-absorb-q1-head.md) | q2 | the TeX epic on main (external) | 01a, 02a, 02b, 04a, 09 |
-| [01a Repo seed](2026-11-19-quarto-pandoc-resources/01a-repo-seed.md) | repo (staging) | 00 | 01b, 02a, 07a-0, 09 |
+| [01a Repo seed](2026-11-19-quarto-pandoc-resources/01a-repo-seed.md) | repo (staging) | 00 | 01b, 02a, 07.1, 09 |
 | [01b Repo CI, publish, import](2026-11-19-quarto-pandoc-resources/01b-repo-machinery.md) | repo | 01a | 01c, 05, 09 |
-| [07a-0 Null-seam rehearsal, params blobs](2026-11-19-quarto-pandoc-resources/07a0-null-seam-rehearsal.md) | scratch quarto-cli, repo | 01a | 01c, 05, 09 |
-| [01c Identity job, params guard](2026-11-19-quarto-pandoc-resources/01c-identity-job.md) | repo | 01b, 07a-0 | 03a, 07a-1, 08a, 09 |
+| [07.1 Null-seam rehearsal, params blobs](2026-11-19-quarto-pandoc-resources/07.1-null-seam-rehearsal.md) | scratch quarto-cli, repo | 01a | 01c, 05, 09 |
+| [01c Identity job, params guard](2026-11-19-quarto-pandoc-resources/01c-identity-job.md) | repo | 01b, 07.1 | 03a, 07.2, 08a, 09 |
 | [02a q2 consumes the repo](2026-11-19-quarto-pandoc-resources/02a-q2-consumes-repo.md) | q2 | 00, 01a, 02b | 03b, 04b, 05, 09 |
 | [02b Staleness alarm](2026-11-19-quarto-pandoc-resources/02b-staleness-alarm.md) | q2 | 00 | 02a, 09 |
 | [04a Replay mode](2026-11-19-quarto-pandoc-resources/04a-replay-mode.md) | q2 | 00 | 04b, 05, 06a, 08a, 09 |
 | [04b Corpus](2026-11-19-quarto-pandoc-resources/04b-corpus.md) | q2 | 02a, 04a | 03b, 06a, 06b, 08a, 09 |
-| [05 Declarative bundles](2026-11-19-quarto-pandoc-resources/05-bundle-splitting.md) | repo | 01b, 02a, 04a, 07a-0 | 03a, 06a, 09 |
+| [05 Declarative bundles](2026-11-19-quarto-pandoc-resources/05-bundle-splitting.md) | repo | 01b, 02a, 04a, 07.1 | 03a, 06a, 09 |
 | [03a Seam, shared repo](2026-11-19-quarto-pandoc-resources/03a-seam-shared-repo.md) | repo | 01c, 05 | 03b, 09 |
 | [03b Seam, q2 side](2026-11-19-quarto-pandoc-resources/03b-seam-q2-side.md) | q2 | 02a, 03a, 04b | 06a, 08a, 08b, 08c, 09 |
 | [08a Catalog and upstream-fix rows](2026-11-19-quarto-pandoc-resources/08a-upstream-fixes.md) | repo, q2 (pull and golden) | 01c, 03b, 04a, 04b | 08b, 09 |
-| [08b Seam-consumer rows](2026-11-19-quarto-pandoc-resources/08b-seam-consumers.md) | repo, q2 profile | 03b, 08a | 07a-1, 08c, 09 |
-| [08c q2 Rust rows](2026-11-19-quarto-pandoc-resources/08c-q2-rust-rows.md) | q2 | 03b, 08b | 07a-1, 09 |
-| [07a-1 Q1 proof of concept](2026-11-19-quarto-pandoc-resources/07a1-q1-proof-of-concept.md) | local quarto-cli branch, never pushed | 01c, 08b, 08c | 09 |
+| [08b Seam-consumer rows](2026-11-19-quarto-pandoc-resources/08b-seam-consumers.md) | repo, q2 profile | 03b, 08a | 07.2, 08c, 09 |
+| [08c q2 Rust rows](2026-11-19-quarto-pandoc-resources/08c-q2-rust-rows.md) | q2 | 03b, 08b | 07.2, 09 |
+| [07.2 Q1 proof of concept](2026-11-19-quarto-pandoc-resources/07.2-q1-proof-of-concept.md) | local quarto-cli branch, never pushed | 01c, 08b, 08c | 09 |
 | [09 Gates and first push](2026-11-19-quarto-pandoc-resources/09-gates-and-first-push.md) | all (the user\'s permissions) | every plan above except 06a, 06b and 10 | 10 |
 | [10 Final assembly](2026-11-19-quarto-pandoc-resources/10-final-assembly.md) | q2 | 09 | the q2 PR, 06a |
 | [06a Census](2026-11-19-quarto-pandoc-resources/06a-census.md) | q2, repo (throwaway) | 03b, 04a, 04b, 05, 10 | 06b |
 | [06b Leave-one-out](2026-11-19-quarto-pandoc-resources/06b-leave-one-out.md) | q2, repo (throwaway) | 04b, 06a | none; it does not gate the push |
 
-Lanes that can run at once, as the graph allows: after 00, plans 01a, 04a and 02b; after 01a, plans 01b and 07a-0, and plan 02a
-once 02b has merged to `main` (decision 104); after 01b, 02a, 04a and 07a-0, plan 05. The shared-repo Lua chain 05, 03a, 08a, 08b
+Lanes that can run at once, as the graph allows: after 00, plans 01a, 04a and 02b; after 01a, plans 01b and 07.1, and plan 02a
+once 02b has merged to `main` (decision 104); after 01b, 02a, 04a and 07.1, plan 05. The shared-repo Lua chain 05, 03a, 08a, 08b
 edits the same files and stays serial, and so does the golden file: 03b, 08a, 08b and 08c each regenerate
 `pandoc-request.golden.json`, in that order (decisions 82 and 83). Each worker has its own checkout (decision 93). Outside the
-epic: 07b, the user\'s conversation with Quarto 1\'s maintainers (the last section of plan 07a-1).
+epic: 07b, the user\'s conversation with Quarto 1\'s maintainers (the last section of plan 07.2).
 
 - [ ] [00](2026-11-19-quarto-pandoc-resources/00-absorb-q1-head.md) done
 - [ ] [01a](2026-11-19-quarto-pandoc-resources/01a-repo-seed.md), [01b](2026-11-19-quarto-pandoc-resources/01b-repo-machinery.md), [01c](2026-11-19-quarto-pandoc-resources/01c-identity-job.md) done
 - [ ] [02a](2026-11-19-quarto-pandoc-resources/02a-q2-consumes-repo.md) and [02b](2026-11-19-quarto-pandoc-resources/02b-staleness-alarm.md) done
 - [ ] [04a](2026-11-19-quarto-pandoc-resources/04a-replay-mode.md) and [04b](2026-11-19-quarto-pandoc-resources/04b-corpus.md) done
-- [ ] [07a-0](2026-11-19-quarto-pandoc-resources/07a0-null-seam-rehearsal.md) and [05](2026-11-19-quarto-pandoc-resources/05-bundle-splitting.md) done
+- [ ] [07.1](2026-11-19-quarto-pandoc-resources/07.1-null-seam-rehearsal.md) and [05](2026-11-19-quarto-pandoc-resources/05-bundle-splitting.md) done
 - [ ] [03a](2026-11-19-quarto-pandoc-resources/03a-seam-shared-repo.md) and [03b](2026-11-19-quarto-pandoc-resources/03b-seam-q2-side.md) done
 - [ ] [08a](2026-11-19-quarto-pandoc-resources/08a-upstream-fixes.md), [08b](2026-11-19-quarto-pandoc-resources/08b-seam-consumers.md) and [08c](2026-11-19-quarto-pandoc-resources/08c-q2-rust-rows.md) done
-- [ ] [07a-1](2026-11-19-quarto-pandoc-resources/07a1-q1-proof-of-concept.md) done
+- [ ] [07.2](2026-11-19-quarto-pandoc-resources/07.2-q1-proof-of-concept.md) done
 - [ ] [09 Gates and first push](2026-11-19-quarto-pandoc-resources/09-gates-and-first-push.md) (the user\'s permissions)
 - [ ] [10 Final assembly](2026-11-19-quarto-pandoc-resources/10-final-assembly.md)
 - [ ] [06a](2026-11-19-quarto-pandoc-resources/06a-census.md) and [06b](2026-11-19-quarto-pandoc-resources/06b-leave-one-out.md) (a stub; needs the user\'s Tier 2 rulings; starts after plan 10 and does not gate the push, decision 94)
@@ -972,9 +972,9 @@ Research notes (evidence behind the plans):
 
 The six gates, their evidence, the order of the user\'s permissions and the Windows dispatch (decision 68) are plan
 [09](2026-11-19-quarto-pandoc-resources/09-gates-and-first-push.md). In short: Gate 1 (plan 00\'s baseline and the
-frozen pin), Gate 2 (every plan in plan 09\'s header done, except 07a-1 (Gate 4) and 02b (Gate 6), and the repo\'s CI green in the private staging repo, with
+frozen pin), Gate 2 (every plan in plan 09\'s header done, except 07.2 (Gate 4) and 02b (Gate 6), and the repo\'s CI green in the private staging repo, with
 the exported evidence of decision 71), Gate 3 (`CONTRACT.md`, its schema and lock file, and the contract tests in both
-CIs), Gate 4 (plan 07a-1\'s local quarto-cli branch green), Gate 5 (the notices and line-ending checks, and `cargo
+CIs), Gate 4 (plan 07.2\'s local quarto-cli branch green), Gate 5 (the notices and line-ending checks, and `cargo
 xtask verify` with the WASM leg on the development branch) and Gate 6 (q2\'s staleness alarm has run once on `main`).
 All of them hold and the user gives permission. Permissions 0 to 5 (the staleness-alarm PR, the staging push, the Gate 2 re-push and staging administration, the public push of `q1/base` and of `main`, the repo settings and the tag; decision 79) gate the push; permissions 6 and 7 (the q2 push and the Windows dispatch) follow in plan [10](2026-11-19-quarto-pandoc-resources/10-final-assembly.md).
 
@@ -1006,7 +1006,7 @@ These checks decide details of plans 03, 05 and 08 (scratch prototypes only; not
    restores the tree after Q1\'s julia-engine squash commit `8e79b8072`. Q1\'s `pull-git-subtree` took both bumped rows
    with exit 0 and no conflict, because it never checks that the last split is an ancestor and a squash pull applies
    only the tree difference. The beamer pull deleted 20 files from the Q1 root, so decision 38\'s guard protects
-   content, not only ids; plan 01b adds a tree assertion to the publish job, and plan 07a1 records the trap.
+   content, not only ids; plan 01b adds a tree assertion to the publish job, and plan 07.2 records the trap.
    (b) No Q1 commit after the base touches the six paths, so the spike replayed v1.11.6 to the base with the real
    `import-from-q1` on the rewritten v1.11.6 commit. `check-history` scoped to `q1/base` passes with the import branch
    on top. The import commits pass the message rules after the rewrite (all 16 raw messages fail them), and their
