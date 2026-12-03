@@ -8,9 +8,13 @@
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::str::FromStr;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use automerge::{Automerge, ROOT, ReadDoc, transaction::Transactable};
 use axum::{Json, Router, extract::State, response::IntoResponse, routing::get};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -23,10 +27,16 @@ use rsa::{
 use serde_json::{Value as JsonValue, json};
 use tokio::net::TcpListener;
 
+use quarto_git_epochs::registry::doc as regdoc;
+use quarto_git_epochs::registry::{self, Entry};
 use quarto_hub::auth::{self, AuthConfig};
 use quarto_hub::context::{HubConfig, HubContext, SharedContext};
+use quarto_hub::git_epochs::{GitTracking, now_ms};
 use quarto_hub::server::build_router_with_state;
 use quarto_hub::storage::StorageManager;
+use quarto_hub::sync::DiskWritePolicy;
+use samod::{DocHandle, DocumentId, Repo};
+use tempfile::TempDir;
 
 // ── tracing capture: in-process subscriber that retains every event ──
 
@@ -1003,4 +1013,248 @@ pub fn command_stdout(program: &str, args: &[&str]) -> String {
         String::from_utf8_lossy(&out.stderr)
     );
     String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+// ── git-epochs rig: a real in-process hub over a temporary git repository ──
+// Moved from `git_epochs.rs` (GS-5) so the scenario interpreter can share it.
+
+pub fn git(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .output()
+        .expect("git runs");
+    assert!(
+        out.status.success(),
+        "git {args:?} failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+pub struct Rig {
+    pub ctx: Arc<HubContext>,
+    pub dir: PathBuf,
+    pub data: PathBuf,
+    pub policy: DiskWritePolicy,
+    pub _project: TempDir,
+    pub _data: TempDir,
+}
+
+pub fn config(policy: DiskWritePolicy, tracking: GitTracking) -> HubConfig {
+    HubConfig {
+        port: 0,
+        sync_interval_secs: None,
+        watch_enabled: false,
+        register_root_ws: false,
+        disk_write_policy: policy,
+        git_tracking: tracking,
+        ..HubConfig::default()
+    }
+}
+
+impl Rig {
+    pub async fn new(policy: DiskWritePolicy, files: &[(&str, &[u8])]) -> Rig {
+        Self::build(policy, files, GitTracking::Track, true).await
+    }
+
+    pub async fn build(
+        policy: DiskWritePolicy,
+        files: &[(&str, &[u8])],
+        tracking: GitTracking,
+        commit: bool,
+    ) -> Rig {
+        let project = TempDir::new().unwrap();
+        let dir = project.path().canonicalize().unwrap();
+        git(&dir, &["init", "-q", "-b", "main"]);
+        git(&dir, &["config", "user.email", "t@example.com"]);
+        git(&dir, &["config", "user.name", "T"]);
+        git(&dir, &["config", "core.autocrlf", "false"]);
+        for (name, bytes) in files {
+            let p = dir.join(name);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, bytes).unwrap();
+        }
+        if commit {
+            git(&dir, &["add", "-A"]);
+            git(&dir, &["commit", "-q", "-m", "init"]);
+        }
+        Self::adopt_with(project, policy, tracking).await
+    }
+
+    /// Starts a hub over a repository that already exists (the scenario interpreter builds it with plain git
+    /// first: an unborn repository is off, and files get documents at startup, so the hub starts after the
+    /// first commit). `project` keeps the directory alive.
+    pub async fn adopt(project: TempDir, policy: DiskWritePolicy) -> Rig {
+        Self::adopt_with(project, policy, GitTracking::Track).await
+    }
+
+    async fn adopt_with(project: TempDir, policy: DiskWritePolicy, tracking: GitTracking) -> Rig {
+        let dir = project.path().canonicalize().unwrap();
+        let data = TempDir::new().unwrap();
+        let data_path = data.path().canonicalize().unwrap();
+        let rig = Rig {
+            ctx: Self::start(&dir, &data_path, policy, tracking).await,
+            dir,
+            data: data_path,
+            policy,
+            _project: project,
+            _data: data,
+        };
+        rig.ctx.sync_all().await;
+        rig
+    }
+
+    pub async fn start(
+        dir: &Path,
+        data: &Path,
+        policy: DiskWritePolicy,
+        tracking: GitTracking,
+    ) -> Arc<HubContext> {
+        let storage = StorageManager::new_with_data_dir(dir, data).unwrap();
+        Arc::new(
+            HubContext::new(storage, config(policy, tracking))
+                .await
+                .unwrap(),
+        )
+    }
+
+    /// Stops the hub and starts a new one over the same project and data directories.
+    pub async fn restart(&mut self) {
+        self.restart_with(GitTracking::Track).await;
+    }
+
+    pub async fn restart_with(&mut self, tracking: GitTracking) {
+        self.ctx.shutdown().await;
+        // The data directory is locked until the old context is dropped, so park a throwaway context in its
+        // place first.
+        let scratch = TempDir::new().unwrap();
+        let scratch_data = TempDir::new().unwrap();
+        let parked = Self::start(
+            scratch.path(),
+            scratch_data.path(),
+            self.policy,
+            GitTracking::Ignore,
+        )
+        .await;
+        drop(std::mem::replace(&mut self.ctx, parked));
+        self.ctx = Self::start(&self.dir, &self.data, self.policy, tracking).await;
+    }
+
+    pub fn git(&self, args: &[&str]) -> String {
+        git(&self.dir, args)
+    }
+
+    pub fn write(&self, rel: &str, content: &str) {
+        let p = self.dir.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, content).unwrap();
+    }
+
+    pub fn read(&self, rel: &str) -> String {
+        std::fs::read_to_string(self.dir.join(rel)).unwrap()
+    }
+
+    /// Two ticks a quiet window apart: the first sees the change, the second decides.
+    pub async fn settle(&self) {
+        let t = now_ms();
+        self.ctx.git_tick_at(t).await;
+        self.ctx.git_tick_at(t + 1_100).await;
+    }
+
+    pub fn doc_id(&self, rel: &str) -> String {
+        self.ctx
+            .index()
+            .get_file(rel)
+            .unwrap_or_else(|| panic!("{rel} not in index"))
+    }
+
+    pub async fn handle(&self, doc_id: &str) -> DocHandle {
+        find(self.ctx.repo(), doc_id).await
+    }
+
+    pub async fn text(&self, rel: &str) -> String {
+        text_of(&self.handle(&self.doc_id(rel)).await)
+    }
+
+    /// A browser-style edit: replaces the doc's text.
+    pub async fn edit_doc(&self, doc_id: &str, new_text: &str) {
+        let h = self.handle(doc_id).await;
+        h.with_document(|d| {
+            d.transact::<_, _, automerge::AutomergeError>(|tx| {
+                let (_, obj) = tx.get(ROOT, "text")?.unwrap();
+                tx.update_text(&obj, new_text)?;
+                Ok(())
+            })
+            .unwrap();
+        });
+    }
+
+    pub fn sidecar(&self) -> DocHandle {
+        self.ctx
+            .git_epochs()
+            .expect("tracking")
+            .sidecar_doc()
+            .expect("sidecar exists")
+    }
+
+    pub fn view(&self) -> registry::RegistryView {
+        self.sidecar().with_document(|d| regdoc::view_of(&*d))
+    }
+
+    pub fn entry_for(&self, rel: &str, blob: &str) -> Vec<Entry> {
+        self.view()
+            .entries
+            .into_iter()
+            .filter(|e| e.path == rel && e.blob == blob)
+            .collect()
+    }
+
+    pub fn index_changes_since(&self, heads: &[automerge::ChangeHash]) -> usize {
+        self.ctx
+            .index()
+            .handle()
+            .with_document(|d| d.get_changes(heads).len())
+    }
+
+    pub fn index_heads(&self) -> Vec<automerge::ChangeHash> {
+        self.ctx.index().handle().with_document(|d| d.get_heads())
+    }
+
+    pub fn blob_of(&self, rev: &str, rel: &str) -> String {
+        self.git(&["rev-parse", &format!("{rev}:{rel}")])
+    }
+}
+
+pub fn text_of(handle: &DocHandle) -> String {
+    handle.with_document(|doc| {
+        let (_, obj) = doc.get(ROOT, "text").unwrap().unwrap();
+        doc.text(&obj).unwrap()
+    })
+}
+
+pub async fn find(repo: &Repo, doc_id: &str) -> DocHandle {
+    let bare = doc_id.strip_prefix("automerge:").unwrap_or(doc_id);
+    repo.find(DocumentId::from_str(bare).unwrap())
+        .await
+        .unwrap()
+        .unwrap_or_else(|| panic!("doc {doc_id} not found"))
+}
+
+/// A doc id this hub can never fetch: the doc lives in another repo.
+pub async fn unreachable_doc_id(text: &str) -> String {
+    let other = Repo::build_tokio()
+        .with_storage(samod::storage::InMemoryStorage::new())
+        .load()
+        .await;
+    let mut doc = Automerge::new();
+    doc.transact::<_, _, automerge::AutomergeError>(|tx| {
+        let obj = tx.put_object(ROOT, "text", automerge::ObjType::Text)?;
+        tx.update_text(&obj, text)?;
+        Ok(())
+    })
+    .unwrap();
+    let h = other.create(doc).await.unwrap();
+    h.document_id().to_string()
 }

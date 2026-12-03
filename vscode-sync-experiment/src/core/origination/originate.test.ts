@@ -7,7 +7,7 @@ import type { TestHub } from '@quarto/quarto-sync-client/testing';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { cleanupGitTempDirs, git, put, repoWith } from '../clone/git-fixtures';
+import { cleanupGitTempDirs, commitAll, git, initRepo, put, repoWith } from '../clone/git-fixtures';
 import { RegistryClient } from '../clone/registry-client';
 import { readProjectMeta } from '../meta';
 import { findDoc, makeRepo, webSocketAdapter } from '../repo';
@@ -35,6 +35,24 @@ const input = async (dir: string, extra: Partial<OriginateInput> = {}): Promise<
   server: hub.url,
   identity,
   ...extra,
+});
+
+describe('buildOffline: participation attributes (GS-20a)', () => {
+  it('publishes a filter or ident file but writes no registry key for it', async () => {
+    const dir = initRepo();
+    git(dir, 'config', 'filter.fake.clean', 'cat');
+    git(dir, 'config', 'filter.fake.smudge', 'cat');
+    put(dir, '.gitattributes', 'filtered.qmd filter=fake\nident.qmd ident\n');
+    put(dir, 'plain.qmd', 'p\n');
+    put(dir, 'filtered.qmd', 'f\n');
+    put(dir, 'ident.qmd', 'i\n');
+    commitAll(dir);
+    const b = await buildOffline(await input(dir));
+    cleanup.push(() => b.repo.shutdown());
+    const idx = b.index.doc()!;
+    expect(Object.keys(idx.files).sort()).toEqual(['.gitattributes', 'filtered.qmd', 'ident.qmd', 'plain.qmd']);
+    expect(viewOf(b.sidecar!.doc()!).entries.map((e) => e.path).sort()).toEqual(['.gitattributes', 'plain.qmd']);
+  });
 });
 
 describe('buildOffline: the bootstrap content (spec 5)', () => {

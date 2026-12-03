@@ -19,6 +19,13 @@ export interface SwapStatusSnapshot {
   readonly notice: string | null;
   /** Counts the notices published so far; a UI keys on it so an identical notice is announced again. */
   readonly noticeSeq: number;
+  /**
+   * The owner's discard notice (GS-11), or null. A slot of its own: a swap flush and `dismissNotice` leave it alone,
+   * and it shows at once instead of waiting for the next swap batch.
+   */
+  readonly discardNotice: string | null;
+  /** Counts the discard notices shown; a UI keys on it so an identical notice is announced again. */
+  readonly discardSeq: number;
 }
 
 export interface SwapStatusStore {
@@ -29,6 +36,9 @@ export interface SwapStatusStore {
   /** Add a line to the notice of the batch in progress (for example the branches that stay). */
   appendToNextNotice(line: string): void;
   dismissNotice(): void;
+  /** Show the owner's discard notice now, in its own slot (GS-11). */
+  showDiscardNotice(text: string): void;
+  dismissDiscardNotice(): void;
   /** Forget everything: on disconnect, so one project's state never shows in the next. */
   reset(): void;
   getSnapshot(): SwapStatusSnapshot;
@@ -61,11 +71,13 @@ export function createSwapStatusStore(opts: SwapStatusOptions = {}): SwapStatusS
   let notice: string | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let noticeSeq = 0;
-  let snapshot: SwapStatusSnapshot = { pending, notice, noticeSeq };
+  let discardNotice: string | null = null;
+  let discardSeq = 0;
+  let snapshot: SwapStatusSnapshot = { pending, notice, noticeSeq, discardNotice, discardSeq };
   const listeners = new Set<() => void>();
 
   function publish(): void {
-    snapshot = { pending: [...pending], notice, noticeSeq };
+    snapshot = { pending: [...pending], notice, noticeSeq, discardNotice, discardSeq };
     for (const l of [...listeners]) l();
   }
 
@@ -117,8 +129,21 @@ export function createSwapStatusStore(opts: SwapStatusOptions = {}): SwapStatusS
       publish();
     },
 
+    showDiscardNotice(text) {
+      discardNotice = text;
+      discardSeq++;
+      publish();
+    },
+
+    dismissDiscardNotice() {
+      if (discardNotice === null) return;
+      discardNotice = null;
+      publish();
+    },
+
     reset() {
       cancelTimer();
+      discardNotice = null;
       aggregator = new NoticeAggregator();
       extraLines = [];
       pending = [];

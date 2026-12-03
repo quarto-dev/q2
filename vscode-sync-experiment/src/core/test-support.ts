@@ -75,6 +75,13 @@ export class FakeBufferHost implements BufferHost {
   readonly bindingEvents: string[] = [];
   private readonly opens: ((p: string) => void)[] = [];
   private readonly closes: ((p: string) => void)[] = [];
+  private readonly saves: ((p: string) => void)[] = [];
+  /** When set, `save` writes the buffer to the disk and fires this watcher's `change`, as a real save would. */
+  watcher?: FakeWatcher;
+  private readonly held = new Map<string, Promise<void>>();
+  private readonly holds = new Map<string, () => void>();
+  private readonly deferred = new Set<string>();
+  private readonly originals = new Map<string, () => Promise<void>>();
   getText(absPath: string): string | null {
     return this.texts.get(absPath) ?? null;
   }
@@ -90,17 +97,47 @@ export class FakeBufferHost implements BufferHost {
   onClose(cb: (p: string) => void): void {
     this.closes.push(cb);
   }
+  onSave(cb: (p: string) => void): void {
+    this.saves.push(cb);
+  }
+  /** The next `applyReplace` for `absPath` applies its text, then waits for `releaseApply` (the mirror lags the buffer). */
+  holdApply(absPath: string): void {
+    let release!: () => void;
+    this.held.set(absPath, new Promise<void>((r) => (release = r)));
+    this.holds.set(absPath, release);
+  }
+  async releaseApply(absPath: string): Promise<void> {
+    this.holds.get(absPath)?.();
+    this.holds.delete(absPath);
+    for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r));
+  }
+  /** Withhold the binding's `applyRemote` for `absPath`: a document change reaches neither the buffer nor the mirror. */
+  deferApply(absPath: string): void {
+    this.deferred.add(absPath);
+  }
+  async releaseDeferred(absPath: string): Promise<void> {
+    this.deferred.delete(absPath);
+    await this.originals.get(absPath)?.();
+  }
   bind(absPath: string, handle: DocHandle<TextDoc>, _identity?: unknown, hooks?: BindHooks): BufferBinding {
     const buffer = {
       getText: () => this.texts.get(absPath) ?? '',
       applyReplace: async (start: number, end: number, text: string) => {
         const cur = this.texts.get(absPath) ?? '';
         this.texts.set(absPath, cur.slice(0, start) + text + cur.slice(end));
+        const hold = this.held.get(absPath);
+        if (hold) {
+          this.held.delete(absPath);
+          await hold;
+        }
       },
     };
     const core = new TextBindingCore(handle, buffer);
     core.onLocalEditBatch = () => hooks?.onLocalEdit?.();
     core.suspended = hooks?.suspended ?? null;
+    const original = core.applyRemote.bind(core);
+    this.originals.set(absPath, original);
+    core.applyRemote = () => (this.deferred.has(absPath) ? Promise.resolve() : original());
     this.bindings.set(absPath, core);
     core.start();
     return {
@@ -115,16 +152,25 @@ export class FakeBufferHost implements BufferHost {
         core.inert = inert;
         if (!inert) void core.applyRemote();
       },
+      mirrorState: () => core.mirrorState(),
     };
   }
-  dispose(): void {}
+  dispose(): void {
+    this.opens.length = 0;
+    this.closes.length = 0;
+    this.saves.length = 0;
+  }
   /** The user opens a file in an editor. */
   open(absPath: string, text: string): void {
     this.texts.set(absPath, text);
     for (const cb of this.opens) cb(absPath);
   }
-  save(absPath: string): void {
+  /** A save: the buffer text reaches the disk, the watcher reports it, the buffer is clean, then the save event fires. */
+  async save(absPath: string): Promise<void> {
+    await fs.writeFile(absPath, this.texts.get(absPath) ?? '');
+    this.watcher?.fire('change', absPath);
     this.dirty.delete(absPath);
+    for (const cb of this.saves) cb(absPath);
   }
   close(absPath: string): void {
     this.texts.delete(absPath);
@@ -149,7 +195,10 @@ export interface FakeHost extends SyncHost {
 }
 
 export function makeFakeHost(): FakeHost {
-  return { log: new MemoryLog(), watcher: new FakeWatcher(), buffers: new FakeBufferHost(), notifier: new RecordingNotifier() };
+  const watcher = new FakeWatcher();
+  const buffers = new FakeBufferHost();
+  buffers.watcher = watcher;
+  return { log: new MemoryLog(), watcher, buffers, notifier: new RecordingNotifier() };
 }
 
 export async function tempDir(prefix = 'ge8-'): Promise<string> {

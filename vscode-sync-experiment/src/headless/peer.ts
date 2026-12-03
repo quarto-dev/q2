@@ -79,6 +79,7 @@ export class NoBuffers implements BufferHost {
   }
   onOpen(): void {}
   onClose(): void {}
+  onSave(): void {}
   bind(): BufferBinding | null {
     return null;
   }

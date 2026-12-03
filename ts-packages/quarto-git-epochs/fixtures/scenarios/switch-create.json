@@ -1,0 +1,122 @@
+{
+  "id": "switch-create",
+  "title": "A branch commit relabels the document away (row 3); switching back creates a new document from the blob (row 5)",
+  "peers": [
+    "hub"
+  ],
+  "steps": [
+    {
+      "git": [
+        "init",
+        "-b",
+        "main"
+      ]
+    },
+    {
+      "git": [
+        "config",
+        "user.email",
+        "t@example.com"
+      ]
+    },
+    {
+      "git": [
+        "config",
+        "user.name",
+        "T"
+      ]
+    },
+    {
+      "git": [
+        "config",
+        "core.autocrlf",
+        "false"
+      ]
+    },
+    {
+      "git": [
+        "config",
+        "commit.gpgsign",
+        "false"
+      ]
+    },
+    {
+      "write": {
+        "path": "a.qmd",
+        "content": "# A1\n"
+      }
+    },
+    {
+      "write": {
+        "path": "b.qmd",
+        "content": "# B\n"
+      }
+    },
+    {
+      "git": [
+        "add",
+        "-A"
+      ]
+    },
+    {
+      "git": [
+        "commit",
+        "-m",
+        "base"
+      ]
+    },
+    {
+      "sync": true
+    },
+    {
+      "git": [
+        "switch",
+        "-c",
+        "other"
+      ]
+    },
+    {
+      "write": {
+        "path": "a.qmd",
+        "content": "# A2\n"
+      }
+    },
+    {
+      "sync": true
+    },
+    {
+      "git": [
+        "commit",
+        "-am",
+        "other"
+      ],
+      "expect": {
+        "rows": {
+          "a.qmd": "3",
+          "b.qmd": "-"
+        }
+      }
+    },
+    {
+      "git": [
+        "switch",
+        "main"
+      ],
+      "expect": {
+        "rows": {
+          "a.qmd": "5",
+          "b.qmd": "-"
+        },
+        "doc": {
+          "a.qmd": "# A1\n"
+        },
+        "disk": {
+          "a.qmd": "# A1\n"
+        },
+        "pointer": {
+          "a.qmd": "flipped"
+        }
+      }
+    }
+  ]
+}

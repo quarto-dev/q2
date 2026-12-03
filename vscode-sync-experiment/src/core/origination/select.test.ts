@@ -9,6 +9,30 @@ afterEach(() => cleanupGitTempDirs());
 
 const paths = (s: { files: { path: string }[] }) => s.files.map((f) => f.path).sort();
 
+function filteredRepo(): string {
+  const dir = initRepo();
+  git(dir, 'config', 'filter.fake.clean', 'cat');
+  git(dir, 'config', 'filter.fake.smudge', 'cat');
+  put(dir, '.gitattributes', 'filtered.qmd filter=fake\nident.qmd ident\n');
+  put(dir, 'plain.qmd', 'p\n');
+  put(dir, 'filtered.qmd', 'f\n');
+  put(dir, 'ident.qmd', 'i\n');
+  commitAll(dir);
+  return dir;
+}
+
+describe('selectFiles, participation attributes (GS-20a)', () => {
+  it('publishes a filter or ident file but leaves its blob off, so it gets no registry key', async () => {
+    const dir = filteredRepo();
+    const s = await selectFiles(dir);
+    const byPath = Object.fromEntries(s.files.map((f) => [f.path, f]));
+    expect(Object.keys(byPath)).toEqual(['.gitattributes', 'filtered.qmd', 'ident.qmd', 'plain.qmd']);
+    expect(byPath['plain.qmd']!.blob).toBe(git(dir, 'rev-parse', 'HEAD:plain.qmd'));
+    expect(byPath['filtered.qmd']!.blob).toBeUndefined();
+    expect(byPath['ident.qmd']!.blob).toBeUndefined();
+  });
+});
+
 describe('selectFiles, a git clone', () => {
   it('publishes tracked files minus the ignore set, and never untracked ones', async () => {
     const dir = repoWith({

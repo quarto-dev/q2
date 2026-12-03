@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """epic-lanes: run an epic's plans with any number of worker agents and no orchestrator.
 
-Generalized from the TeX output epic's helper. The script is copied into the epic's
-directory (next to `epic.toml`); everything epic-specific comes from that config and from
-each plan file's front matter. State lives in git:
+Generalized from the TeX output epic's helper. The script is installed once per repository
+(in its scripts directory, such as `scripts/epic-lanes.py`) and run with `--dir <epic dir>`;
+everything epic-specific comes from the epic directory's `epic.toml` and from each plan
+file's front matter. (Older installs keep a copy next to `epic.toml`, where `--dir` is optional.) State lives in git:
 
 - a plan is DONE when its file on the integration branch says `status: done`;
 - a plan is CLAIMED when its branch `<branch_prefix><id>` exists (creating a branch is atomic,
@@ -66,6 +67,7 @@ import shutil
 import subprocess
 import sys
 import time
+import textwrap
 import tomllib
 
 VERSION = "1.1.0"
@@ -154,7 +156,8 @@ def load_config():
         with open(path, "rb") as f:
             raw = tomllib.load(f)
     except OSError:
-        raise Fail("no epic.toml in %s (copy the skill's template there)" % EPIC_DIR)
+        raise Fail("no epic.toml in %s: pass --dir <the epic directory> (the script may live elsewhere, such as "
+                   "scripts/), or copy the skill's template there" % EPIC_DIR)
     except tomllib.TOMLDecodeError as e:
         raise Fail("epic.toml: %s" % e)
     e = raw.get("epic", {})
@@ -164,7 +167,8 @@ def load_config():
     CFG.clear()
     CFG.update(
         name=e["name"], integration=e["integration_branch"], integration_ws=e["integration_workspace"],
-        prefix=e["branch_prefix"], protocol=e.get("protocol", "worker-protocol.md"),
+        prefix=e["branch_prefix"], protocol=e.get("protocol", "worker-protocol.md"), title=e.get("title", ""),
+        script=e.get("script", ""),
         views_dir=e.get("views_dir", "."), max_items=int(e.get("max_checklist_items", 40)),
         priority=e.get("priority", "level"), file_regex=e.get("plan_file_regex", DEFAULT_PLAN_FILE_REGEX),
         chain_ignore=list(e.get("chain_ignore", [])),
@@ -211,6 +215,12 @@ def load_notices(raw):
         out.append(dict(paths=_prefixes(n["paths"], "[[rebase_notices]] paths"),
                         **{"except": _prefixes(n.get("except", []), "[[rebase_notices]] except")}, message=n["message"]))
     return out
+
+
+def script_rel():
+    """The installed copy of this script, relative to the repository root (`[epic] script`; by default
+    `epic-lanes.py` in the epic directory, where older installs put it)."""
+    return CFG["script"].lstrip("./") if CFG["script"] else rel_path("epic-lanes.py")
 
 
 def lane_letters():
@@ -1206,8 +1216,11 @@ def dag_dot(st, note=""):
         counts["done"], len(st.plans), counts["ready"], busy, len(CFG["workers"]), "; " + note if note else "")
     out = ["digraph plans {",
            "  rankdir=LR; nodesep=0.12; ranksep=0.5; fontname=\"Helvetica\"; labelloc=t; labeljust=l;",
-           "  label=<<TABLE BORDER=\"0\" CELLSPACING=\"4\"><TR><TD ALIGN=\"LEFT\" COLSPAN=\"5\"><B>%s: plan DAG</B> "
-           "(columns = dependency depth; border = planned lane)</TD></TR>"
+           "  label=<<TABLE BORDER=\"0\" CELLSPACING=\"4\"><TR>"
+           # two cells, the first padded: Graphviz measures bold text narrower than a viewer draws it, and
+           # one run of text would pack the description against the title
+           "<TD ALIGN=\"LEFT\" COLSPAN=\"2\"><B>%s: plan DAG</B>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</TD>"
+           "<TD ALIGN=\"LEFT\" COLSPAN=\"3\">(columns = dependency depth; border = planned lane)</TD></TR>"
            "<TR><TD ALIGN=\"LEFT\" COLSPAN=\"5\">lanes: %s</TD></TR><TR>%s</TR>"
            "<TR><TD ALIGN=\"LEFT\" COLSPAN=\"5\">%s</TD></TR></TABLE>>;" % (esc(CFG["name"]), esc(legend), cells, esc(summary)),
            "  node [shape=box, style=\"filled,rounded\", fontname=\"Helvetica\", fontsize=11, penwidth=1.6, margin=\"0.06,0.03\"];",
@@ -1301,13 +1314,33 @@ def cmd_views(args):
 
 # ---- prompts, protocol, doctor ------------------------------------------------------
 
+def epic_title():
+    """The epic's name in prose: `title` from epic.toml, else the name with hyphens and underscores as spaces."""
+    return CFG["title"] or re.sub(r"[-_]+", " ", CFG["name"])
+
+
 def prompt_for(lane, ws):
-    path = workspace_path(ws)
-    proto = os.path.join(integration_worktree(), rel_path(CFG["protocol"]))
-    return ("You are lane %s in %s. A new session starts in the main repository, so your first step is to\n"
-            "`cd` there and work only there. Read\n%s\nand run one plan exactly as it says. Run unattended. "
-            "Stop only for a serious design problem or an implementation blocker, and end with the console handoff."
-            % (lane, path, proto))
+    """The paste-ready prompt for one worker, broken into short lines by hand. The protocol is named by
+    file, directory and worktree so that no line has to hold one long path."""
+    iw = integration_worktree()
+    proto = rel_path(CFG["protocol"])
+    pdir, pfile = os.path.split(proto)
+    return "\n".join([
+        "You are lane %s of the %s epic." % (lane, epic_title()),
+        "Your worktree is %s." % workspace_path(ws),
+        "",
+        "A new session starts in the main repository,",
+        "so first `cd` to your worktree and work only there.",
+        "",
+        "Read %s in the directory" % pfile,
+        pdir or ".",
+        "of the worktree %s" % iw,
+        "and run one plan exactly as it says.",
+        "",
+        "Run unattended. Stop only for a serious design problem",
+        "or an implementation blocker.",
+        "End with the console handoff.",
+    ])
 
 
 def cmd_prompts(args):
@@ -1318,7 +1351,8 @@ def cmd_prompts(args):
         print("--- lane %s (%s) ---" % (lane, ws))
         print(prompt_for(lane, ws))
         print()
-    print("If a previous agent's handoff names something for the next agent, paste it after the prompt.")
+    print(textwrap.fill("If a previous agent's handoff names something for the next agent, paste it after the "
+                        "prompt.", width=88))
     return 0
 
 
@@ -1333,11 +1367,12 @@ def cmd_protocol(args):
     if os.path.exists(out) and not args.force:
         raise Fail("%s exists; pass --force to overwrite" % out)
     iw = integration_worktree()
-    helper = os.path.join(iw, rel_path("epic-lanes.py"))
+    helper = os.path.join(iw, script_rel())
     workers = "\n".join("| Lane %s | `%s` (%s) |" % (CFG["lanes_by_ws"][w], w, workspace_path(w)) for w in CFG["workers"])
     sub = {
         "name": CFG["name"], "integration_branch": CFG["integration"], "integration_ws": CFG["integration_ws"],
         "integration_path": iw, "prefix": CFG["prefix"], "helper": helper, "epic_dir": epic_rel(),
+        "epic_dir_abs": os.path.join(iw, epic_rel()),
         "workers_table": workers or "| (none) | |", "branch_example": CFG["prefix"] + "3.2",
         "gate_lines": "\n".join("- `%s`" % c for c in CFG["gate_plan"]) or "- (none configured)",
         "group_gate_lines": "\n".join("- `%s`" % c for c in CFG["gate_block"]) or "- (none configured)",
@@ -1366,6 +1401,9 @@ def cmd_doctor(args):
             problems.append("the integration worktree %s has uncommitted changes" % iw)
     except Fail as e:
         problems.append(str(e))
+    if not git_ok("cat-file", "-e", "%s:%s" % (CFG["integration"], script_rel()), cwd=toplevel(EPIC_DIR)):
+        problems.append("the helper %s is not on %s: install it (and commit it) before starting workers"
+                        % (script_rel(), CFG["integration"]))
     by_name = {os.path.basename(w["path"]): w for w in worktrees()}
     for ws in CFG["workers"]:
         w = by_name.get(ws)

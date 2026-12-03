@@ -9,7 +9,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   return { ...real, rename: (from: string, to: string) => (hook.rename ?? real.rename)(from, to) };
 });
 import { tempDir } from '../test-support';
-import { RECORD_FILE, readRecord, removeRecord, writeRecord } from './record';
+import { RECORD_FILE, RecordQueue, readRecord, removeRecord, writeRecord } from './record';
 
 let dir: string;
 beforeEach(async () => {
@@ -18,22 +18,42 @@ beforeEach(async () => {
 afterEach(() => fs.rm(dir, { recursive: true, force: true }));
 
 describe('the persisted record (spec 9)', () => {
-  it('round-trips head, blobs, and the detached set', async () => {
+  it('round-trips version 2: clean, head, and files with UrlHeads, pending, and state', async () => {
     expect(await readRecord(dir)).toBeNull();
-    await writeRecord(dir, { head: 'h1', blobs: { 'a.qmd': 'b1' }, detached: ['z.qmd', 'a.qmd'] });
-    expect(await readRecord(dir)).toEqual({ version: 1, head: 'h1', blobs: { 'a.qmd': 'b1' }, detached: ['a.qmd', 'z.qmd'] });
-    await writeRecord(dir, { head: 'h2', blobs: {} });
-    expect((await readRecord(dir))?.head).toBe('h2');
+    const files = {
+      'z.qmd': { doc: 'd1', blob: 'b1', gen: 2, state: 'attached' as const, baseline: { key: 'k', heads: ['h1'] }, pending: { key: 'k2', heads: ['h2'] } },
+      'a.qmd': { doc: null, blob: 'b2', gen: null, state: 'detached' as const, baseline: null, pending: null },
+    };
+    await writeRecord(dir, { clean: false, head: 'h1', files });
+    const r = await readRecord(dir);
+    expect(r).toEqual({ version: 2, clean: false, head: 'h1', files });
+    expect(Object.keys(r!.files)).toEqual(['a.qmd', 'z.qmd']);
+    await writeRecord(dir, { clean: true, head: 'h2', files: {} });
+    expect(await readRecord(dir)).toMatchObject({ clean: true, head: 'h2' });
     expect((await fs.readdir(path.join(dir, '.quarto-hub'))).filter((n) => n.endsWith('.tmp'))).toEqual([]);
   });
 
-  it('treats a corrupt or foreign-version file as no record, and remove clears it', async () => {
+  it('treats a corrupt, version 1, or foreign-version file as no record, drops corrupt entries, and remove clears it', async () => {
+    const f = path.join(dir, '.quarto-hub', RECORD_FILE);
     await fs.mkdir(path.join(dir, '.quarto-hub'));
-    await fs.writeFile(path.join(dir, '.quarto-hub', RECORD_FILE), '{not json');
+    await fs.writeFile(f, '{not json');
     expect(await readRecord(dir)).toBeNull();
-    await fs.writeFile(path.join(dir, '.quarto-hub', RECORD_FILE), JSON.stringify({ version: 9, head: 'x', blobs: {} }));
+    await fs.writeFile(f, JSON.stringify({ version: 1, head: 'x', blobs: {}, detached: [] }));
     expect(await readRecord(dir)).toBeNull();
-    await writeRecord(dir, { head: 'h', blobs: {} });
+    await fs.writeFile(f, JSON.stringify({ version: 9, clean: true, head: 'x', files: {} }));
+    expect(await readRecord(dir)).toBeNull();
+    const good = { doc: 'd', blob: 'b', gen: 1, state: 'attached', baseline: null, pending: null };
+    await fs.writeFile(
+      f,
+      JSON.stringify({
+        version: 2,
+        clean: true,
+        head: 'x',
+        files: { 'ok.qmd': good, 'nodoc.qmd': { ...good, doc: undefined }, 'attached-null.qmd': { ...good, doc: null }, 'det.qmd': { ...good, doc: null, state: 'detached' } },
+      }),
+    );
+    expect(Object.keys((await readRecord(dir))!.files).sort()).toEqual(['det.qmd', 'ok.qmd']);
+    await writeRecord(dir, { clean: false, head: 'h', files: {} });
     await removeRecord(dir);
     expect(await readRecord(dir)).toBeNull();
   });
@@ -46,7 +66,7 @@ describe('the persisted record (spec 9)', () => {
       return real.rename(from, to);
     };
     try {
-      await writeRecord(dir, { head: 'h3', blobs: {} });
+      await writeRecord(dir, { clean: false, head: 'h3', files: {} });
     } finally {
       hook.rename = null;
     }
@@ -56,16 +76,60 @@ describe('the persisted record (spec 9)', () => {
   });
 
   it('gives up after repeated EPERM, leaves no temp file, and keeps the old record', async () => {
-    await writeRecord(dir, { head: 'old', blobs: {} });
+    await writeRecord(dir, { clean: false, head: 'old', files: {} });
     hook.rename = async () => {
       throw Object.assign(new Error('busy'), { code: 'EBUSY' });
     };
     try {
-      await expect(writeRecord(dir, { head: 'new', blobs: {} })).rejects.toMatchObject({ code: 'EBUSY' });
+      await expect(writeRecord(dir, { clean: false, head: 'new', files: {} })).rejects.toMatchObject({ code: 'EBUSY' });
     } finally {
       hook.rename = null;
     }
     expect((await readRecord(dir))?.head).toBe('old');
     expect((await fs.readdir(path.join(dir, '.quarto-hub'))).filter((n) => n.endsWith('.tmp'))).toEqual([]);
+  });
+});
+
+describe('RecordQueue', () => {
+  const snap = (head: () => string) => () => ({ clean: false, head: head(), files: {} });
+
+  it('leaves the later state on disk even when the first write is slow, and request() waits for a write that includes its state', async () => {
+    const real = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+    let state = 'first';
+    const q = new RecordQueue(dir, snap(() => state), () => {});
+    let n = 0;
+    hook.rename = async (from, to) => {
+      if (n++ === 0) await new Promise((r) => setTimeout(r, 80));
+      return real.rename(from, to);
+    };
+    try {
+      const p1 = q.request();
+      state = 'second';
+      const p2 = q.request();
+      await p2;
+      expect((await readRecord(dir))?.head).toBe('second');
+      await p1;
+      expect((await readRecord(dir))?.head).toBe('second');
+    } finally {
+      hook.rename = null;
+    }
+  });
+
+  it('coalesces requests that arrive while a write runs, and a null snapshot writes nothing', async () => {
+    const q = new RecordQueue(dir, snap(() => 'h'), () => {});
+    await Promise.all([q.request(), q.request(), q.request()]);
+    expect(q.writes).toBeLessThanOrEqual(2);
+    const none = new RecordQueue(dir, () => null, () => {});
+    await none.request();
+    expect(none.writes).toBe(0);
+  });
+
+  it('after kill() request() writes nothing', async () => {
+    const q = new RecordQueue(dir, snap(() => 'h'), () => {});
+    q.kill();
+    await q.request();
+    await q.flush();
+    expect(q.writes).toBe(0);
+    expect(await readRecord(dir)).toBeNull();
   });
 });

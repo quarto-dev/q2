@@ -2,7 +2,7 @@
 title: 'GS-20a: Participation attributes in the TypeScript probe and the extension (R1)'
 date: 2026-12-01
 description: 'The TypeScript twin of GS-19a. Adds a filterAttributes probe call and uses it in the clone peer, origination, and the headless publisher, so files with a filter, ident, or working-tree-encoding attribute do not participate, without treating a file that only gained such an attribute as removed from git.'
-status: todo
+status: done
 depends-on: []
 lane: C
 epic: ../2026-11-30-git-epochs-simplification.md
@@ -71,12 +71,12 @@ See each fail before the change.
 
 ## Checklist
 
-- [ ] `probe-types.ts` and `probe.ts`: add `filterAttributes(paths)`. One `git check-attr -z --stdin filter ident
+- [x] `probe-types.ts` and `probe.ts`: add `filterAttributes(paths)`. One `git check-attr -z --stdin filter ident
   working-tree-encoding` call for the whole list (`run(args, input)` already takes stdin; the input is the paths joined
   with NUL, the output is `path NUL attribute NUL value NUL` triplets), applying the rule above to each reported value.
   Paths are relative to the probe's `cwd`, as `lsTree` returns them. Return the set of paths for which any attribute is
   set.
-- [ ] `core/clone/clone-sync.ts`, `participating()` (near line 275, which feeds `this.blobs`): it changes from
+- [x] `core/clone/clone-sync.ts`, `participating()` (near line 275, which feeds `this.blobs`): it changes from
   `Promise<Record<string, string>>` to
   `Promise<{ blobs: Record<string, string>; tracked: Set<string> }>`. `tracked` is every tracked regular file that
   `isIgnored` does not exclude (the **unfiltered** tree); `blobs` is `tracked` minus the paths `filterAttributes`
@@ -85,15 +85,15 @@ See each fail before the change.
   `tracked`. A path that becomes marked leaves `blobs` without being removed: it stops being decided and syncs as an
   ordinary file. [GS-13a](gs-13a-clone-decide.md) rewrites `decide()` later and must keep removals computed from the
   unfiltered tree; this plan's removal-trap test is what protects that rule, and GS-13a must not delete it.
-- [ ] `core/origination/select.ts` (near line 103): after `probe.lsTree()`, call
+- [x] `core/origination/select.ts` (near line 103): after `probe.lsTree()`, call
   `probe.filterAttributes(tracked.map((t) => t.path))` and leave `blob` off the `PublishFile` of a marked file
   (`rels` already allows a missing `blob`, as for a plain folder). `originate.ts` near line 117 already registers only
   files that carry a `blob`.
-- [ ] `headless/publish-git.ts` (near lines 32 to 52): call `probe.filterAttributes` on the tracked paths and skip
+- [x] `headless/publish-git.ts` (near lines 32 to 52): call `probe.filterAttributes` on the tracked paths and skip
   `registry.register(...)` for a marked file; its document, its index entry, and its `docs[f.path]` entry stay.
-- [ ] `core/clone/attach.ts` near line 110 (`verifyIdentity`) keeps the unfiltered `lsTree()`: it compares tracked
+- [x] `core/clone/attach.ts` near line 110 (`verifyIdentity`) keeps the unfiltered `lsTree()`: it compares tracked
   blobs with the registry's, and a marked file only lowers the overlap slightly.
-- [ ] Gate: `npx vitest run` and `npm run typecheck` in `ts-packages/quarto-git-epochs` and `vscode-sync-experiment`.
+- [x] Gate: `npx vitest run` and `npm run typecheck` in `ts-packages/quarto-git-epochs` and `vscode-sync-experiment`.
   The fake filter uses `cat`; flag it for GS-28 (it needs a Unix `cat` on `PATH`).
 
 ## Out of scope
@@ -102,7 +102,18 @@ The gate triggers (GS-20b), the Rust probe (GS-19a), and the origination startup
 
 ## Notes from the run
 
-(Filled in when the plan runs.)
+- Tests first: the probe tests failed with `filterAttributes is not a function`; the select, originate, and publish
+  tests failed on the missing exclusion; the clone test failed with `a.qmd` detached; the removal trap went red with
+  filtering on and `removedNow` computed from the filtered tree, then green with `tracked`.
+- Decided: the clone test's fake filter uses a smudge that changes the content (`sed "s/^/S:/"`), because a `cat`
+  filter leaves disk equal to the blob and the file never detaches. It also needs another peer's canonical doc on the
+  new blob, as `detachedA` does. It needs Unix `sed` on `PATH` (Git for Windows provides it); the probe, select,
+  originate, and publish tests use `cat`. Flag both for GS-28.
+- Decided: `.gitattributes` is itself a tracked participating file, so the tests expect it in the sidecar.
+- `verifyIdentity` in `attach.ts` keeps the unfiltered `lsTree()`, as planned; no change.
+- Gate: `npx vitest run` and `npm run typecheck` pass in both packages (package: 425 passed, 4 skipped; extension:
+  503 passed, 1 skipped). One unrelated flake in `join.test.ts` (ENOTEMPTY on temp-dir teardown) passed on rerun.
+- No snapshot files changed.
 
 ## Clears
 

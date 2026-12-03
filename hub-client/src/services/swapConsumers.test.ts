@@ -9,12 +9,23 @@ const mocks = vi.hoisted(() => ({
   rebindCurrentFile: vi.fn(),
   handleDocSwapped: vi.fn<(path: string, oldDocId: string) => number>(() => 0),
   appendToNextNotice: vi.fn(),
+  showDiscardNotice: vi.fn(),
+  discardListeners: new Set<(t: string) => void>(),
+}));
+
+vi.mock('./discardNotice', () => ({
+  discardNotices: {
+    onOwnerDiscarded: (cb: (t: string) => void) => {
+      mocks.discardListeners.add(cb);
+      return () => mocks.discardListeners.delete(cb);
+    },
+  },
 }));
 
 vi.mock('./presenceService', () => ({ rebindCurrentFile: mocks.rebindCurrentFile }));
 vi.mock('./branchService', () => ({ handleDocSwapped: mocks.handleDocSwapped }));
 vi.mock('@quarto/preview-runtime', () => ({
-  swapStatus: { appendToNextNotice: mocks.appendToNextNotice },
+  swapStatus: { appendToNextNotice: mocks.appendToNextNotice, showDiscardNotice: mocks.showDiscardNotice },
 }));
 
 import { installSwapConsumers } from './swapConsumers';
@@ -64,6 +75,24 @@ describe('installSwapConsumers', () => {
 
   it('stops after uninstall', () => {
     uninstall();
+    emitFileReplaced(done());
+    expect(mocks.rebindCurrentFile).not.toHaveBeenCalled();
+    uninstall = installSwapConsumers();
+  });
+});
+
+describe('installSwapConsumers — discard notice (GS-11)', () => {
+  it('shows the owner-discard text in the discard slot', () => {
+    for (const l of [...mocks.discardListeners]) l('The project owner discarded uncommitted changes to this file.');
+    expect(mocks.showDiscardNotice).toHaveBeenCalledWith(
+      'The project owner discarded uncommitted changes to this file.',
+    );
+  });
+
+  it('the function it returns removes both the swap and the discard subscription', () => {
+    expect(mocks.discardListeners.size).toBe(1);
+    uninstall();
+    expect(mocks.discardListeners.size).toBe(0);
     emitFileReplaced(done());
     expect(mocks.rebindCurrentFile).not.toHaveBeenCalled();
     uninstall = installSwapConsumers();

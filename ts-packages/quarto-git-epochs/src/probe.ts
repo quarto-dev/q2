@@ -213,6 +213,19 @@ export function createGitProbe(opts: ProbeOptions): NodeGitProbe {
       return files;
     },
 
+    async filterAttributes(paths: string[]): Promise<Set<string>> {
+      const marked = new Set<string>();
+      if (paths.length === 0) return marked;
+      // Reads .gitattributes and runs no filter. Output: `path NUL attribute NUL value NUL` triplets.
+      const out = await ok(['check-attr', '-z', '--stdin', 'filter', 'ident', 'working-tree-encoding'], paths.join('\0') + '\0');
+      const f = out.split('\0');
+      for (let i = 0; i + 2 < f.length; i += 3) {
+        const value = f[i + 2]!;
+        if (value !== 'unspecified' && value !== 'unset') marked.add(toForwardSlashes(f[i]!));
+      }
+      return marked;
+    },
+
     async catBlobs(ids: string[]) {
       const result = new Map<string, Uint8Array>();
       for (let i = 0; i < ids.length; i += 500) {

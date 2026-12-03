@@ -64,6 +64,12 @@ export interface GitProbe {
   isShallow(): Promise<boolean>;
   /** Tracked regular files under the project prefix, at HEAD. */
   lsTree(): Promise<TrackedFile[]>;
+  /**
+   * The subset of `paths` (project-relative, `/` separated) that carries a filter, ident, or working-tree-encoding
+   * attribute: `git check-attr` printed a value other than `unspecified` or `unset`. Such a file does not participate
+   * (blobs are read without filters, so its disk content never equals its blob). One call for the whole list.
+   */
+  filterAttributes(paths: string[]): Promise<Set<string>>;
   /** Blob content by id through one `cat-file --batch` stream; missing ids are absent from the map. */
   catBlobs(ids: string[]): Promise<Map<string, Uint8Array>>;
   /** Reflog entries after the mark; null when there is no reflog. */

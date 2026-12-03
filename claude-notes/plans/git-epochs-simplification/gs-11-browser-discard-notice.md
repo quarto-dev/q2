@@ -2,7 +2,7 @@
 title: 'GS-11: hub-client reads the discard marker and shows the notice'
 date: 2026-12-01
 description: Makes hub-client (the editor, which q2 preview --ui editor also serves) read the git:discarded change message from the change events of the document it shows, announce NOTICE_OWNER_DISCARDED_THIS_FILE in the same aria-live region as the swap notices through a slot of its own in the swap status store, and follow a flip with a new seen. The read-only viewer is not a receiver.
-status: todo
+status: done
 depends-on: [gs-9]
 lane: C
 epic: ../2026-11-30-git-epochs-simplification.md
@@ -71,18 +71,18 @@ See them fail.
 
 ## Checklist
 
-- [ ] Re-grep and record in "Notes from the run" where `quarto-sync-client`, hub-client's `presenceService.ts` and
+- [x] Re-grep and record in "Notes from the run" where `quarto-sync-client`, hub-client's `presenceService.ts` and
   `executionChannel.ts`, and the preview SPA subscribe to change or ephemeral events today, and confirm that
   `getChangesMetaSince` and `getHeads` import in hub-client from `@automerge/automerge` (the sync client does the same at
   `client.ts` lines 19 and 20). The list above is as of 2026-12-02.
-- [ ] `ts-packages/preview-runtime/src/swapStatus.ts`: none of `handle`, `appendToNextNotice`, `dismissNotice`, and
+- [x] `ts-packages/preview-runtime/src/swapStatus.ts`: none of `handle`, `appendToNextNotice`, `dismissNotice`, and
   `reset` fits a discard (`appendToNextNotice` attaches to the next swap batch, so a discard line would linger until an
   unrelated swap, and the single `notice` string is replaced by every swap flush). Add a second slot:
   `showDiscardNotice(text: string): void` and `dismissDiscardNotice(): void` on `SwapStatusStore`, with
   `discardNotice: string | null` and `discardSeq: number` in `SwapStatusSnapshot` (the sequence number makes an
   identical notice announce again, as `noticeSeq` does). `reset()` clears it. The swap flush and `dismissNotice` leave it
   alone.
-- [ ] `hub-client/src/services/discardNotice.ts` (new). It exports
+- [x] `hub-client/src/services/discardNotice.ts` (new). It exports
   `createDiscardNoticeService(o?: { clock?: { setTimeout: typeof setTimeout; clearTimeout: typeof clearTimeout }; now?: () => number }): { bind(handle: DocHandle<unknown> | null, openDocumentId?: string): void; onOwnerDiscarded(cb: (text: string) => void): () => void; dispose(): void }`
   and a default instance with browser-safe clock wrappers (arrow functions around the globals). `bind` drops the
   previous handle's listener and clears the pending window, then, for a non-null handle, waits for `handle.whenReady()`
@@ -90,17 +90,17 @@ See them fail.
   has no heads to start from, and registering earlier would announce history that loads as a change). The aggregator
   is GS-9's `createDiscardAggregator`, and its `onBatch` formats the text with GS-9's `discardNotice(documentIds,
   openDocumentId)` and calls the subscribers.
-- [ ] hub-client `presenceService.ts`: call `discardNotices.bind(handle, handle.documentId)` where `currentHandle` is
+- [x] hub-client `presenceService.ts`: call `discardNotices.bind(handle, handle.documentId)` where `currentHandle` is
   set in `setCurrentFile` and `rebindCurrentFile`, and `bind(null)` where it is cleared (`cleanupPresence` near line 238, the null branches near lines 278 and 281, and
   `_resetForTesting` near line 693), so one function owns the subscription's lifetime. `installSwapConsumers` (`swapConsumers.ts`)
   subscribes `onOwnerDiscarded` and calls `swapStatus.showDiscardNotice(text)`. It returns one unsubscribe today (the
   `subscribeFileReplaced` return, near line 18), so it now returns a function that calls both: the swap subscription's
   and the `onOwnerDiscarded` one. A test asserts that calling it removes both.
-- [ ] `hub-client/src/components/SwapNotices.tsx` renders the discard slot inside the same `aria-live` region as the swap
+- [x] `hub-client/src/components/SwapNotices.tsx` renders the discard slot inside the same `aria-live` region as the swap
   notice (`data-testid="discard-notice"`, its own dismiss button), so assistive technology announces it the same way.
-- [ ] hub-client commits update `hub-client/changelog.md` in a second commit with the first commit's hash
+- [x] hub-client commits update `hub-client/changelog.md` in a second commit with the first commit's hash
   (`AGENTS.md`).
-- [ ] Gate: the package vitest suites (`ts-packages/preview-runtime`, `ts-packages/quarto-git-epochs`), `npm run
+- [x] Gate: the package vitest suites (`ts-packages/preview-runtime`, `ts-packages/quarto-git-epochs`), `npm run
   typecheck`, `npm run test:ci` and `npm run build:all` from `hub-client/`. A real hub's marker reaching the embedded
   editor is GS-25a's test; it needs the rebuild chain `cargo xtask build-hub-client-embed`, then `cargo build --bin q2`
   (`AGENTS.md`, "Verifying hub-client changes in `q2 preview --ui editor`").
@@ -113,7 +113,19 @@ handling.
 
 ## Notes from the run
 
-(Filled in when the plan runs.)
+**Re-grep (2026-12-03).** `quarto-sync-client` `client.ts` subscribes `change` at lines 840, 1014, 1339, and 1367 (every
+file document; not used here). hub-client `presenceService.ts` listens only for `ephemeral-message` (lines 472 and 478),
+and `executionChannel.ts` does the same (256 and 261). The preview SPA subscribes to neither and is not a receiver.
+hub-client imports `next as A` from `@automerge/automerge` (the `next` entry point has `getHeads`); GS-9's
+`discardMarkers` takes the stable `Doc` type, so `discardNotice.ts` casts the handle's doc.
+
+**Decided.** `bind` keeps the previous handle's aggregator only until the next `bind`; each `bind` disposes the old
+aggregator and creates a fresh one, which clears the pending window and the dedupe keys. A stale `ready` promise is
+ignored through a generation counter. The preview-runtime and quarto-git-epochs `dist/` outputs are gitignored build
+artifacts: hub-client resolves `@quarto/quarto-git-epochs` through `dist/`, so `npm run build` in that package was needed
+once in this worktree before the service tests could import GS-9's code.
+
+**End to end.** Not run through a real hub and browser: GS-25a owns that test. Covered by real-Automerge unit tests only.
 
 ## Clears
 

@@ -10,6 +10,7 @@ import { next as A } from '@automerge/automerge';
 import { getFileHandle } from '@quarto/preview-runtime';
 import { movedNotice, type MovedMessage } from '@quarto/quarto-git-epochs';
 import { getUserIdentity } from './userSettings';
+import { discardNotices } from './discardNotice';
 import type { UserSettings } from './storage/types';
 
 /**
@@ -236,6 +237,7 @@ export function cleanupPresence(): void {
   // Clear state
   state.currentFilePath = null;
   state.currentHandle = null;
+  discardNotices.bind(null);
   state.remotePresences.clear();
   state.localCursor = null;
   state.localSelection = null;
@@ -274,11 +276,14 @@ export function setCurrentFile(filePath: string | null): void {
     if (handle) {
       state.currentHandle = handle;
       startListening();
+      discardNotices.bind(handle, handle.documentId);
     } else {
       state.currentHandle = null;
+      discardNotices.bind(null);
     }
   } else {
     state.currentHandle = null;
+    discardNotices.bind(null);
   }
 
   // Notify subscribers
@@ -306,6 +311,7 @@ export function rebindCurrentFile(): void {
   state.remotePresences.clear();
   state.currentHandle = next;
   if (next) startListening();
+  discardNotices.bind(next, next?.documentId);
   notifySubscribers();
 }
 
@@ -691,6 +697,7 @@ export function _resetForTesting(): void {
   state.identity = null;
   state.currentFilePath = null;
   state.currentHandle = null;
+  discardNotices.bind(null);
   state.remotePresences = new Map();
   state.localCursor = null;
   state.localSelection = null;

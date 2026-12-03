@@ -79,6 +79,11 @@ export class Binding {
     void this.sync.applyRemote();
   }
 
+  /** The text and heads the binding believes the buffer and the document share. */
+  mirrorState() {
+    return this.sync.mirrorState();
+  }
+
   /** A detached file (GE-10, G27): no edits go out and none come in; the handle stays for the re-attach comparison. */
   setInert(inert: boolean): void {
     this.sync.inert = inert;

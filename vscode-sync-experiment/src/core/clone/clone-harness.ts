@@ -5,7 +5,7 @@
  */
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { Repo, type DocHandle } from '@automerge/automerge-repo/slim';
+import { Repo, type DocHandle, type StorageAdapterInterface } from '@automerge/automerge-repo/slim';
 import type { IndexDocument } from '@quarto/quarto-automerge-schema';
 import type { TestHub } from '@quarto/quarto-sync-client/testing';
 import { publishGit, type GitPublication } from '../../headless/publish-git';
@@ -33,6 +33,44 @@ export interface CloneEnv {
   /** Stop the extension and start a new one on the same folder (a window reload). */
   restart(): Promise<void>;
   stop(): Promise<void>;
+  /** A process kill (no persist, no clean flag, no `Repo.shutdown()`), then a new engine on the same folder. Flips the drop flag first. */
+  kill(): Promise<void>;
+  /** `Repo.flush()` of the current engine. */
+  flushStore(): Promise<void>;
+  /** The current engine's storage starts dropping saves and removes. */
+  dropStoreWrites(): void;
+  /** The current engine's storage saves wait until the returned function is called. */
+  holdStoreWrites(): () => void;
+}
+
+/** A storage wrapper that delegates everything, and can drop or hold saves and removes (the kill seam, decision BJ). */
+export class StoreGate {
+  dropping = false;
+  private held: Promise<void> | null = null;
+  hold(): () => void {
+    let release!: () => void;
+    this.held = new Promise<void>((r) => (release = r));
+    return () => {
+      release();
+      this.held = null;
+    };
+  }
+  wrap = (a: StorageAdapterInterface): StorageAdapterInterface => {
+    const gate = this;
+    return {
+      load: (k) => a.load(k),
+      loadRange: (k) => a.loadRange(k),
+      removeRange: (k) => a.removeRange(k),
+      save: async (k, d) => {
+        await gate.held;
+        if (!gate.dropping) await a.save(k, d);
+      },
+      remove: async (k) => {
+        await gate.held;
+        if (!gate.dropping) await a.remove(k);
+      },
+    };
+  };
 }
 
 export class OtherPeer {
@@ -64,6 +102,15 @@ export class OtherPeer {
     this.registry.register({ path: p, blob, doc: h.documentId, gen: this.registry.nextGeneration(p) });
     await this.flush();
     return h.documentId;
+  }
+  /** Register the doc the clone is attached to under `(p, blob)`, at the next generation (or `gen`). */
+  async registerCurrent(p: string, blob: string, docId: string, gen?: number): Promise<void> {
+    await this.registerExisting(p, blob, docId, gen ?? this.registry.nextGeneration(p));
+  }
+  /** Move a doc's registration forward from `(p, oldBlob)` to `(p, newBlob)`, as a peer that relabeled it would. */
+  relabel(p: string, oldBlob: string, newBlob: string, doc: string): Promise<void> {
+    this.registry.moveForward({ path: p, oldBlob, newBlob, doc });
+    return this.flush();
   }
   retire(p: string, blob: string, doc: string): Promise<void> {
     this.registry.retire({ path: p, blob, doc });
@@ -102,13 +149,15 @@ export interface EnvOptions {
   noStart?: boolean;
   /** Publish with no registry sidecar (a project whose first git-aware peer creates it). */
   noRegistry?: boolean;
+  /** A repository that already holds the files (built by the scenario interpreter): used instead of `repoWith(files)`. */
+  origin?: string;
   options?: SyncOptions;
   /** The owner hook (GE-12 supplies the real one). */
   pointer?: import('./pointer-writer').PointerWriter;
 }
 
 export async function makeCloneEnv(hub: TestHub, files: Record<string, string | Buffer>, opts: EnvOptions = {}): Promise<CloneEnv> {
-  const origin = repoWith(files);
+  const origin = opts.origin ?? repoWith(files);
   const pub = await publishGit(origin, hub.url, hub, { registry: !opts.noRegistry });
   const clone = cloneRepo(origin);
   await opts.prepare?.(clone, origin);
@@ -117,7 +166,8 @@ export async function makeCloneEnv(hub: TestHub, files: Record<string, string | 
   const meta = (await readProjectMeta(clone))!;
   const host = makeFakeHost();
   const clock = new ManualClock();
-  const sync = new ProjectSync(clone, meta, identity, host, { ...opts.options, clone: { clock, pointer: opts.pointer } });
+  let store = new StoreGate();
+  const sync = new ProjectSync(clone, meta, identity, host, { ...opts.options, storageWrap: store.wrap, clone: { clock, pointer: opts.pointer, ...opts.options?.clone } });
   const other = new OtherPeer(hub);
   await other.open(pub.indexDocId);
   if (!opts.noStart) await sync.start();
@@ -145,9 +195,23 @@ export async function makeCloneEnv(hub: TestHub, files: Record<string, string | 
     async restart() {
       await env.sync.dispose().catch(() => {});
       env.host.notifier.messages.length = 0;
-      env.sync = new ProjectSync(clone, (await readProjectMeta(clone))!, identity, host, { ...opts.options, clone: { clock, pointer: opts.pointer } });
+      store = new StoreGate();
+      env.sync = new ProjectSync(clone, (await readProjectMeta(clone))!, identity, host, { ...opts.options, storageWrap: store.wrap, clone: { clock, pointer: opts.pointer, ...opts.options?.clone } });
       await env.sync.start();
     },
+    async kill() {
+      store.dropping = true; // before abort(), so nothing the dying engine still saves reaches the disk
+      await env.sync.abort();
+      env.host.notifier.messages.length = 0;
+      store = new StoreGate();
+      env.sync = new ProjectSync(clone, (await readProjectMeta(clone))!, identity, host, { ...opts.options, storageWrap: store.wrap, clone: { clock, pointer: opts.pointer, ...opts.options?.clone } });
+      await env.sync.start();
+    },
+    flushStore: () => env.sync.flushStore(),
+    dropStoreWrites() {
+      store.dropping = true;
+    },
+    holdStoreWrites: () => store.hold(),
     async stop() {
       await env.sync.dispose().catch(() => {});
       await other.stop();

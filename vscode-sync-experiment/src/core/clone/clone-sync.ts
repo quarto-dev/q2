@@ -9,7 +9,8 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
-import type { DocHandle, Repo } from '@automerge/automerge-repo/slim';
+import type { DocHandle, Repo, UrlHeads } from '@automerge/automerge-repo/slim';
+import { baselineKey } from '@quarto/quarto-git-epochs/baseline';
 import { isBinaryDocument, isBinaryExtension, isTextDocument } from '@quarto/quarto-automerge-schema';
 import {
   ADOPT_CONFIRM,
@@ -36,11 +37,11 @@ import type { NodeGitProbe } from '@quarto/quarto-git-epochs/probe';
 import type { FileDoc } from '../create-folder';
 import type { GateClock } from '../editor-gate';
 import type { Notifier } from '../host';
-import { META_DIR } from '../ignore';
 import { type RepoIdentity, verifyIdentity } from './attach';
 import { CloneGate } from './gate';
 import { type PointerBatch, type PointerWriter, emptyBatch, isEmptyBatch } from './pointer-writer';
-import { readRecord, writeRecord } from './record';
+import { Attachments, type AttachHost } from './attachments';
+import { RecordQueue, readRecord } from './record';
 import { RegistryClient } from './registry-client';
 
 /** What a clone peer reads from the disk: the comparison key is CRLF-normalized text, or a byte hash. */
@@ -67,9 +68,17 @@ export interface CloneHost {
   /** Bring every open buffer up to its doc: edits that arrived while the gate was closed were dropped. */
   reconcileOpenBuffers(): void;
   /** Follow the owner's pointer for the untracked files (G14) after the tracked ones are attached. */
-  followPointer(untracked: (rel: string) => boolean): Promise<void>;
+  followPointer(untracked: (rel: string) => boolean, attach: (rel: string, handle: DocHandle<FileDoc>) => Promise<void>): Promise<void>;
   loadDoc(docId: string, signal: AbortSignal): Promise<DocHandle<FileDoc>>;
   logEvent(event: CloneEvent, rel: string, extra: { from?: string; to?: string; reason?: string }): Promise<void>;
+  /** The bound buffer's mirror (text and heads), or null when no buffer is bound to the file. */
+  mirrorOf(rel: string): { text: string; heads: UrlHeads } | null;
+  /** A buffer is open for the file (open, not merely bound). */
+  hasBuffer(rel: string): boolean;
+  /** The body is GS-13c-2a's: a dirty buffer met a rewrite. A no-op until then. */
+  markBufferStale(rel: string): void;
+  /** `CloneHost.writeDoc`: the intent write's disk write (the document to the file). */
+  writeDoc(rel: string, doc: FileDoc): Promise<void>;
   /** The detached or superseded set changed: refresh the status bar. */
   stateChanged?(): void;
 }
@@ -117,11 +126,13 @@ export class CloneSync {
   private head: string | null = null;
   /** Participating (tracked, non-ignored) files and their blob ids at the last decision. */
   private blobs: Record<string, string> = {};
-  private readonly detached = new Set<string>();
+  readonly attachments: Attachments;
+  private readonly records: RecordQueue;
+  /** The HEAD of the last completed decision (null: nothing decided yet, so no record is written). */
+  private decidedHead: string | null = null;
+  private clean = false;
   private readonly superseded = new Set<string>();
   /** Paths git removed: the doc is never written back over them (G13). */
-  private readonly removed = new Set<string>();
-  private readonly genOf = new Map<string, number>();
   /** Per-file doc content at the moment the gate went pending: the "last synced" side of the classifier. */
   private snapshot = new Map<string, string>();
   private ownWrites = new Set<string>();
@@ -137,6 +148,55 @@ export class CloneSync {
     private readonly o: CloneSyncOptions,
   ) {
     this.probe = o.probe;
+    this.records = new RecordQueue(
+      h.root,
+      () => (this.decidedHead === null ? null : { head: this.decidedHead, clean: this.clean, files: this.attachments.toRecord() }),
+      (l) => h.log(l),
+    );
+    const host: AttachHost = {
+      switchTo: (rel, handle, o) => h.switchTo(rel, handle, o),
+      readDisk: (rel) => h.readDisk(rel),
+      markBufferStale: (rel) => h.markBufferStale(rel),
+      hasBuffer: (rel) => h.hasBuffer(rel),
+      setInert: (rel, inert) => h.setInert(rel, inert),
+      isDeciding: () => this.deciding,
+      noteDiskRewritten: (rel) => {
+        const a = this.attachments.get(rel);
+        if (a) a.diskRewritten = true;
+      },
+    };
+    this.attachments = new Attachments(host, this.records, { writeDoc: (rel, doc) => h.writeDoc(rel, doc), noteDiskRewritten: (rel) => host.noteDiskRewritten(rel) });
+  }
+
+  /**
+   * The third observer of the baseline (GS-12b): a bound file at a save (no `o`) or at an unbind (`o` carries the
+   * disposed binding's mirror and document id). The baseline pairs the disk text with the mirror's heads only when the
+   * disk text equals the mirror's text; an unbind with a differing disk drops a baseline whose key is not the disk's
+   * (decision BI: when the key equals the disk's, the baseline stays).
+   */
+  async pairBound(rel: string, o?: { mirror: { text: string; heads: UrlHeads }; docId: string }): Promise<void> {
+    if (this.disposed) return;
+    const a = this.attachments.get(rel);
+    if (!a || a.state !== 'attached') return;
+    const mirror = o?.mirror ?? this.h.mirrorOf(rel);
+    const disk = await this.h.readDisk(rel);
+    // a version switch replaces the attachment (untrack, then attach): never write the old document's heads into the new one
+    if (this.disposed || this.attachments.get(rel) !== a || (o && a.doc !== o.docId)) return;
+    if (!disk || disk.kind !== 'text') {
+      if (o && a.baseline) await this.attachments.clearBaseline(rel);
+      return;
+    }
+    const k = baselineKey(Buffer.from(disk.text, 'utf8'), false);
+    if (mirror && disk.text === mirror.text) {
+      await this.attachments.setBaseline(rel, k, mirror.heads, disk.text);
+      return;
+    }
+    if (o && (!a.baseline || a.baseline.key !== k)) await this.attachments.clearBaseline(rel);
+  }
+
+  /** The record queue's completed-write count (a test measurement). */
+  recordWrites(): number {
+    return this.records.writes;
   }
 
   // --- queries ----------------------------------------------------------------------------------------------
@@ -145,17 +205,18 @@ export class CloneSync {
     return this.gate?.isClosed() ?? false;
   }
   isInert(rel: string): boolean {
-    return this.detached.has(rel);
+    return this.attachments.get(rel)?.state === 'detached';
   }
   /** True while the doc for `rel` may be written to disk (not detached, not held, not absent from HEAD). */
   mayWriteDisk(rel: string): boolean {
-    return !this.detached.has(rel) && !this.removed.has(rel) && !this.isClosed();
+    const st = this.attachments.get(rel)?.state;
+    return st !== 'detached' && st !== 'removed' && !this.isClosed();
   }
   isTracked(rel: string): boolean {
     return rel in this.blobs;
   }
   isRemoved(rel: string): boolean {
-    return this.removed.has(rel);
+    return this.attachments.get(rel)?.state === 'removed';
   }
   state(): CloneState {
     const attached: Record<string, string> = {};
@@ -165,7 +226,10 @@ export class CloneSync {
       gateClosed: this.isClosed(),
       gate: this.gate?.describe() ?? 'not started',
       attached,
-      detached: [...this.detached].sort(),
+      detached: this.attachments
+        .paths()
+        .filter((r) => this.attachments.get(r)!.state === 'detached')
+        .sort(),
       superseded: [...this.superseded].sort(),
     };
   }
@@ -224,9 +288,20 @@ export class CloneSync {
     this.o.registry.onSidecarSwitched = () => void this.onSidecarSwitched();
     this.unsubscribes.push(this.o.registry.onChange(() => void this.reevaluate()));
 
-    const tree = await this.participating();
+    const { blobs: tree } = await this.participating();
     const record = await readRecord(this.h.root);
-    const plan = startupDecision({ record, head: this.head, blobs: tree });
+    // Until GS-16 replaces the call: the old startup rule reads an adapter built from the version 2 record.
+    const old = record
+      ? {
+          head: record.head,
+          blobs: Object.fromEntries(Object.entries(record.files).flatMap(([p, e]) => (e.blob === null ? [] : [[p, e.blob]]))),
+          detached: Object.entries(record.files)
+            .filter(([, e]) => e.state === 'detached')
+            .map(([p]) => p),
+        }
+      : null;
+    this.decidedHead = record?.head ?? null;
+    const plan = startupDecision({ record: old, head: this.head, blobs: tree });
     this.blobs = tree;
     const batch = emptyBatch();
     const blobContent = await this.blobKeys(Object.keys(tree).filter((p) => plan.files[p] === 'arrive').map((p) => tree[p]!));
@@ -239,7 +314,15 @@ export class CloneSync {
         this.h.log(`clone startup failed for ${rel}, falling back to ordinary sync: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
-    await this.h.followPointer((rel) => !(rel in this.blobs));
+    await this.h.followPointer(
+      (rel) => !(rel in this.blobs),
+      async (rel, handle) => {
+        await this.attachments.attach(rel, handle, { blob: null, gen: null, write: false });
+        await this.h.mergeDiskIntoDoc(rel); // replaced in GS-12c
+        await this.attachments.pairIfEqual(rel);
+      },
+    );
+    this.decidedHead = this.head;
     await this.persist();
     await this.o.pointer.applyDecision(batch).catch((e) => this.h.log(`pointer writer failed: ${String(e)}`));
     await this.flushNotices();
@@ -262,20 +345,27 @@ export class CloneSync {
     if (!canon) return this.arriveFile(rel, blob, batch, blobs);
     const handle = await this.loadCanonical(canon.doc);
     if (!handle) return this.arriveFile(rel, blob, batch, blobs);
-    this.genOf.set(canon.doc, canon.gen);
-    await this.h.switchTo(rel, handle, { writeDisk: false });
+    await this.attachments.attach(rel, handle, { blob, gen: canon.gen, write: false, deferPersist: true });
     if (stayDetached) {
-      this.detach(rel);
+      await this.attachments.detach(rel);
       return;
     }
-    await this.h.mergeDiskIntoDoc(rel);
+    await this.h.mergeDiskIntoDoc(rel); // replaced in GS-12c
+    await this.attachments.pairIfEqual(rel);
   }
 
-  /** Tracked regular files under the project that the sync covers. */
-  private async participating(): Promise<Record<string, string>> {
-    const out: Record<string, string> = {};
-    for (const f of await this.probe.lsTree()) if (!this.o.isIgnored(f.path)) out[f.path] = f.blob;
-    return out;
+  /**
+   * Tracked regular files under the project that the sync covers. `tracked` is the unfiltered tree (minus ignored
+   * paths); `blobs` is `tracked` minus the files a filter, ident, or working-tree-encoding attribute excludes (R1),
+   * each with its HEAD blob. Removals come from `tracked`: a file that only gained an excluding attribute leaves
+   * `blobs` without being removed from git.
+   */
+  private async participating(): Promise<{ blobs: Record<string, string>; tracked: Set<string> }> {
+    const files = (await this.probe.lsTree()).filter((f) => !this.o.isIgnored(f.path));
+    const excluded = await this.probe.filterAttributes(files.map((f) => f.path));
+    const blobs: Record<string, string> = {};
+    for (const f of files) if (!excluded.has(f.path)) blobs[f.path] = f.blob;
+    return { blobs, tracked: new Set(files.map((f) => f.path)) };
   }
 
   private async loadCanonical(docId: string): Promise<DocHandle<FileDoc> | null> {
@@ -309,7 +399,7 @@ export class CloneSync {
     this.snapshot = new Map();
     const held: string[] = [];
     for (const rel of this.h.attachedPaths()) {
-      if (this.detached.has(rel)) continue;
+      if (this.isInert(rel)) continue;
       const key = docKey(this.h.handleOf(rel)?.doc());
       if (key === undefined) continue;
       this.snapshot.set(rel, key);
@@ -330,18 +420,21 @@ export class CloneSync {
     this.deciding = true;
     const batch = emptyBatch();
     try {
-      const tree = await this.participating();
+      const { blobs: tree, tracked } = await this.participating();
       const head = action.head;
       const jj = this.probe.isColocatedJj();
       const changed = new Set<string>(action.held);
       for (const rel of action.held) await this.h.logEvent('held', rel, { reason: 'disk differed from the synced content when git started' });
-      for (const [rel, blob] of Object.entries(tree)) if (this.blobs[rel] !== blob) changed.add(rel);
+      for (const [rel, blob] of Object.entries(tree)) {
+        const a = this.attachments.get(rel);
+        if (a?.blob !== blob || a.state === 'removed') changed.add(rel); // a dropped file keeps its old blob, so it is decided again (F-98)
+      }
       for (const rel of this.h.attachedPaths()) {
-        if (this.detached.has(rel) || !(rel in tree)) continue;
+        if (this.isInert(rel) || !(rel in tree)) continue;
         const disk = await this.h.readDisk(rel);
         if (disk && disk.key !== (this.snapshot.get(rel) ?? docKey(this.h.handleOf(rel)?.doc()))) changed.add(rel);
       }
-      const removedNow = Object.keys(this.blobs).filter((p) => !(p in tree));
+      const removedNow = Object.keys(this.blobs).filter((p) => !tracked.has(p));
       const raw = await this.blobKeys([...changed].filter((p) => p in tree).map((p) => tree[p]!));
 
       const diskOf = new Map<string, DiskContent | null>();
@@ -363,22 +456,24 @@ export class CloneSync {
       this.head = head;
       this.blobs = tree;
       for (const rel of removedNow) {
-        this.removed.add(rel);
+        await this.attachments.markRemoved(rel);
         batch.removals.push(rel);
       }
       for (const rel of changed) {
         if (!(rel in tree)) continue;
-        const wasRemoved = this.removed.delete(rel);
+        const wasRemoved = this.attachments.get(rel)?.state === 'removed';
         try {
           const handle = this.h.handleOf(rel);
-          const oldBlob = oldBlobs[rel];
+          const oldBlob = this.attachments.get(rel)?.blob ?? oldBlobs[rel];
           // A doc another peer already made canonical on the new blob wins (G7: lowest generation). Moving our own doc
           // forward onto the same blob would leave us attached to a non-canonical doc, cut off from the live edits; the
           // arrival rules join the canonical doc instead (step 3 when the contents match).
           const canonNew = canonical(this.o.registry.view(), rel, tree[rel]!);
           const otherCanonical = !!canonNew && !!handle && canonNew.doc !== handle.documentId;
-          if (verdict === 'commit' && handle && !this.detached.has(rel) && oldBlob !== undefined && !otherCanonical) {
+          if (verdict === 'commit' && handle && !this.isInert(rel) && !wasRemoved && oldBlob !== undefined && oldBlob !== null && !otherCanonical) {
             this.o.registry.moveForward({ path: rel, oldBlob, newBlob: tree[rel]!, doc: handle.documentId });
+            const moved = this.o.registry.view().entries.find((e) => e.path === rel && e.blob === tree[rel] && e.doc === handle.documentId);
+            await this.attachments.relabeled(rel, tree[rel]!, moved?.gen ?? this.attachments.get(rel)?.gen ?? null);
             await this.h.logEvent('moved-forward', rel, { to: handle.documentId });
           } else {
             await this.arriveFile(rel, tree[rel]!, batch, raw, diskOf.get(rel) ?? undefined);
@@ -392,6 +487,7 @@ export class CloneSync {
         }
       }
       this.snapshot.clear();
+      this.decidedHead = head;
       await this.persist();
       if (!isEmptyBatch(batch)) await this.o.pointer.applyDecision(batch).catch((e) => this.h.log(`pointer writer failed: ${String(e)}`));
       await this.flushNotices();
@@ -404,7 +500,7 @@ export class CloneSync {
 
   /** A re-attach skipped while the gate was closed gets another look once git is quiet. */
   private retryReattach(): void {
-    for (const rel of [...this.detached]) void this.maybeReattach(rel);
+    for (const rel of this.attachments.paths()) if (this.isInert(rel)) void this.maybeReattach(rel);
   }
 
   // --- arrival for one file (G9) ----------------------------------------------------------------------------------
@@ -477,9 +573,8 @@ export class CloneSync {
         const fresh = this.h.createDoc(rel, disk);
         const gen = reg.nextGeneration(rel);
         reg.register({ path: rel, blob, doc: fresh.documentId, gen });
-        this.genOf.set(fresh.documentId, gen);
-        await this.h.switchTo(rel, fresh, { writeDisk: false });
-        this.attachedClean(rel);
+        await this.attachments.attach(rel, fresh, { blob, gen, write: false });
+        this.superseded.delete(rel);
         batch.resets.push({ path: rel, retiredDocId: old.documentId, newDocId: fresh.documentId, discarded: out.discarded ?? 0 });
         await this.h.logEvent('retired', rel, { from: old.documentId, reason });
         await this.h.logEvent('reset', rel, { from: old.documentId, to: fresh.documentId, reason });
@@ -490,10 +585,9 @@ export class CloneSync {
         const fresh = this.h.createDoc(rel, disk);
         const gen = reg.nextGeneration(rel);
         reg.register({ path: rel, blob, doc: fresh.documentId, gen });
-        this.genOf.set(fresh.documentId, gen);
         const from = c.attachedHandle?.documentId;
-        await this.h.switchTo(rel, fresh, { writeDisk: false });
-        this.attachedClean(rel);
+        await this.attachments.attach(rel, fresh, { blob, gen, write: false });
+        this.superseded.delete(rel);
         batch.flips.push({ path: rel, docId: fresh.documentId });
         if (!c.canon && !from) batch.additions.push(rel);
         await this.h.logEvent('switched', rel, { from, to: fresh.documentId, reason });
@@ -503,9 +597,8 @@ export class CloneSync {
       case 'join-with-notice': {
         const doc = c.canonHandle!;
         const from = c.attachedHandle?.documentId;
-        this.genOf.set(doc.documentId, c.canon!.gen);
-        await this.h.switchTo(rel, doc, { writeDisk: out.action === 'join-with-notice' });
-        this.attachedClean(rel);
+        await this.attachments.attach(rel, doc, { blob, gen: c.canon!.gen, write: out.action === 'join-with-notice' });
+        this.superseded.delete(rel);
         if (out.action === 'join-with-notice') this.batchNotices.joined.add(rel);
         batch.flips.push({ path: rel, docId: doc.documentId });
         await this.h.logEvent('switched', rel, { from, to: doc.documentId, reason });
@@ -520,16 +613,15 @@ export class CloneSync {
             : this.h.createDoc(rel, { kind: 'text', text: (source.doc() as { text: string }).text, key: c.T ?? '' });
         const gen = reg.nextGeneration(rel);
         reg.register({ path: rel, blob, doc: forked.documentId, gen });
-        this.genOf.set(forked.documentId, gen);
-        await this.h.switchTo(rel, forked, { writeDisk: false });
-        this.attachedClean(rel);
+        await this.attachments.attach(rel, forked, { blob, gen, write: false });
+        this.superseded.delete(rel);
         batch.flips.push({ path: rel, docId: forked.documentId });
         await this.h.logEvent('switched', rel, { from: c.attachedHandle?.documentId, to: forked.documentId, reason });
         return;
       }
       case 'detach-and-ask': {
-        if (!c.attachedHandle && c.canonHandle) await this.h.switchTo(rel, c.canonHandle, { writeDisk: false });
-        this.detach(rel);
+        if (!c.attachedHandle && c.canonHandle) await this.attachments.attach(rel, c.canonHandle, { blob, gen: c.canon!.gen, write: false });
+        await this.detach(rel, blob);
         this.batchNotices.detached.add(rel);
         await this.h.logEvent('detached', rel, { to: c.canonHandle?.documentId, reason });
         return;
@@ -539,15 +631,18 @@ export class CloneSync {
     }
   }
 
+  /** `re-baseline` (arrival step 2a, removed by GS-13a): the file is attached again and no longer superseded. */
   private attachedClean(rel: string): void {
-    this.detached.delete(rel);
     this.superseded.delete(rel);
+    const a = this.attachments.get(rel);
+    if (a && a.state === 'detached') a.state = 'attached';
     this.h.setInert(rel, false);
   }
 
-  private detach(rel: string): void {
-    this.detached.add(rel);
-    this.h.setInert(rel, true);
+  /** Detach `rel`; a file with no attachment is recorded as decided at `blob` with nothing shared (decision BQ). */
+  private async detach(rel: string, blob: string): Promise<void> {
+    if (this.attachments.get(rel)) await this.attachments.detach(rel);
+    else await this.attachments.detachNoDoc(rel, blob);
   }
 
   // --- detached files: adopt, stay, re-attach, use my checkout ---------------------------------------------------------
@@ -566,21 +661,20 @@ export class CloneSync {
     if (!canon) return false;
     const handle = await this.loadCanonical(canon.doc);
     if (!handle) return false;
-    this.genOf.set(canon.doc, canon.gen);
-    await this.h.switchTo(rel, handle, { writeDisk: true });
-    this.attachedClean(rel);
+    await this.attachments.attach(rel, handle, { blob, gen: canon.gen, write: true });
+    this.superseded.delete(rel);
     await this.persist();
     await this.h.logEvent('reattached', rel, { to: handle.documentId, reason: 'adopted the shared version' });
     return true;
   }
 
   async stayDetached(rel: string): Promise<void> {
-    if (this.detached.has(rel)) await this.persist();
+    if (this.isInert(rel)) await this.persist();
   }
 
   /** The file's text equals the shared doc's again: attach without asking. */
   async maybeReattach(rel: string): Promise<void> {
-    if (!this.detached.has(rel) || this.isClosed() || this.deciding) return;
+    if (!this.isInert(rel) || this.isClosed() || this.deciding) return;
     const blob = this.blobs[rel];
     const disk = await this.h.readDisk(rel);
     if (blob === undefined || !disk) return;
@@ -588,9 +682,8 @@ export class CloneSync {
     if (!canon) return;
     const handle = await this.loadCanonical(canon.doc);
     if (!handle || docKey(handle.doc()) !== disk.key) return;
-    this.genOf.set(canon.doc, canon.gen);
-    await this.h.switchTo(rel, handle, { writeDisk: false });
-    this.attachedClean(rel);
+    await this.attachments.attach(rel, handle, { blob, gen: canon.gen, write: false });
+    this.superseded.delete(rel);
     await this.persist();
     await this.h.logEvent('reattached', rel, { to: handle.documentId, reason: 'contents became equal' });
   }
@@ -601,7 +694,7 @@ export class CloneSync {
     if (blob === undefined) return;
     const bytes = (await this.probe.catBlobs([blob])).get(blob);
     if (!bytes) return;
-    this.detach(rel);
+    await this.detach(rel, blob);
     await this.h.writeBytes(rel, bytes);
     await this.persist();
     await this.h.logEvent('detached', rel, { reason: 'use my checkout instead' });
@@ -613,8 +706,8 @@ export class CloneSync {
     for (const rel of this.h.attachedPaths()) {
       const h = this.h.handleOf(rel);
       const blob = this.blobs[rel];
-      if (h && blob !== undefined && !this.detached.has(rel)) {
-        this.o.registry.repair({ path: rel, doc: h.documentId, gen: this.genOf.get(h.documentId) ?? 0 }, blob);
+      if (h && blob !== undefined && !this.isInert(rel)) {
+        this.o.registry.repair({ path: rel, doc: h.documentId, gen: this.attachments.get(rel)?.gen ?? 0 }, blob);
       }
     }
     await this.reevaluate();
@@ -632,14 +725,14 @@ export class CloneSync {
     for (const rel of [...this.h.attachedPaths()]) {
       const handle = this.h.handleOf(rel);
       const blob = this.blobs[rel];
-      if (!handle || blob === undefined || this.detached.has(rel)) continue;
+      if (!handle || blob === undefined || this.isInert(rel)) continue;
       const view = this.o.registry.view();
       if (view.retired.some((r) => r.path === rel && r.doc === handle.documentId)) {
         this.superseded.add(rel);
         continue;
       }
       if (!view.entries.some((e) => e.path === rel && e.doc === handle.documentId)) {
-        this.o.registry.repair({ path: rel, doc: handle.documentId, gen: this.genOf.get(handle.documentId) ?? 0 }, blob);
+        this.o.registry.repair({ path: rel, doc: handle.documentId, gen: this.attachments.get(rel)?.gen ?? 0 }, blob);
         continue;
       }
       const canon = canonical(this.o.registry.view(), rel, blob);
@@ -675,17 +768,27 @@ export class CloneSync {
 
   async persist(): Promise<void> {
     this.h.stateChanged?.();
-    if (this.head === null) return;
-    await writeRecord(this.h.root, { head: this.head, blobs: this.blobs, detached: [...this.detached] }).catch((e) =>
-      this.h.log(`could not write ${META_DIR}/git-epochs.json: ${String(e)}`),
-    );
+    await this.records.request();
   }
 
+  /** The flush-then-flag order matters: a `clean: true` written before the flush would claim a clean shutdown while the store lacks the heads. */
   async dispose(): Promise<void> {
     this.disposed = true;
     this.gate?.dispose();
     this.unsubscribes.splice(0).forEach((u) => u());
     this.o.registry.dispose();
+    await this.h.repo.flush().catch(() => {});
+    this.clean = true;
     await this.persist();
+    await this.records.flush();
+  }
+
+  /** Test only: a process kill. No persist, no `clean: true`; the queue drops further writes. */
+  abort(): void {
+    this.disposed = true;
+    this.records.kill();
+    this.gate?.dispose();
+    this.unsubscribes.splice(0).forEach((u) => u());
+    this.o.registry.dispose();
   }
 }

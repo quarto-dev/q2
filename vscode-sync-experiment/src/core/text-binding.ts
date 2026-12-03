@@ -7,7 +7,7 @@
  * The editor side is a `BufferText`: VS Code implements it with a
  * `WorkspaceEdit`, tests with a string.
  */
-import { splice, type DocHandle } from '@automerge/automerge-repo/slim';
+import { splice, type DocHandle, type UrlHeads } from '@automerge/automerge-repo/slim';
 
 export type TextDoc = { text: string };
 
@@ -66,6 +66,8 @@ export class TextBindingCore {
    * be spliced into the doc.
    */
   private mirror: string;
+  /** The document heads at the moment `mirror` was read (captured in the same synchronous step as the text). */
+  private mirrorHeads: UrlHeads;
   /** Edits rejected by the mirror check (a diagnostic for tests and the log). */
   rejectedEdits = 0;
   /** Called for each accepted local edit batch, after it is spliced into the doc. */
@@ -83,6 +85,12 @@ export class TextBindingCore {
     private readonly buffer: BufferText,
   ) {
     this.mirror = handle.doc()?.text ?? '';
+    this.mirrorHeads = handle.heads();
+  }
+
+  /** The text and heads this binding believes the buffer and the document share. */
+  mirrorState(): { text: string; heads: UrlHeads } {
+    return { text: this.mirror, heads: this.mirrorHeads };
   }
 
   get applying(): boolean {
@@ -115,6 +123,7 @@ export class TextBindingCore {
       for (const c of changes) splice(doc, ['text'], c.rangeOffset, c.rangeLength, c.text);
     });
     this.mirror = this.handle.doc()?.text ?? expected;
+    this.mirrorHeads = this.handle.heads();
     this.onLocalEditBatch?.(changes);
   }
 
@@ -123,9 +132,11 @@ export class TextBindingCore {
     if (this.inert || this.suspended?.()) return; // never write the doc into a buffer that git is rewriting, or a detached one
     const target = this.handle.doc()?.text;
     if (target === undefined) return;
+    const targetHeads = this.handle.heads(); // same synchronous step as `target`
     const replace = computeReplace(this.buffer.getText(), target);
     if (!replace) {
       this.mirror = target; // our own edit echoing back, or nothing new
+      this.mirrorHeads = targetHeads;
       return;
     }
 
@@ -136,6 +147,7 @@ export class TextBindingCore {
       this.applyingRemote = false;
     }
     this.mirror = target;
+    this.mirrorHeads = targetHeads;
     this.afterApply?.();
     // A keystroke that landed mid-apply was dropped by the guard above; if the
     // two sides now disagree, run again so the buffer converges on the doc.

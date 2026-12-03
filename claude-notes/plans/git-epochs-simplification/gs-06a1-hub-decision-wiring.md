@@ -2,7 +2,7 @@
 title: 'GS-6a-1: Hub: the attachment map and the per-file decision in switch (V1b; rows 1, 2, 5, and 6; row 5 still arrives through the old function)'
 date: 2026-12-01
 description: Replaces the hub's last_tracked and generations with one per-file HubAttachment map whose blob is set per applied row (decision AU), makes switch call decide once per candidate file against the checkpoint so a pending remote edit plus an unsynced disk edit survives a branch creation, adds the test-only row log with the scenario interpreter's expect.rows assertion and the forget_checkpoint seam; rows 3 and 4 keep the existing relabel until GS-6b-1, the row 2 merge and the disk-event backstop wait for GS-6a-2, and the validity check of a present checkpoint waits for GS-6a-4.
-status: todo
+status: done
 depends-on: [gs-2, gs-5, gs-19a, gs-19b]
 lane: B
 epic: ../2026-11-30-git-epochs-simplification.md
@@ -176,10 +176,10 @@ test fails by assertion or panic.
 
 ## Checklist
 
-- [ ] Commit 1: the attachment map, as the tables above say; the existing suite (`cargo nextest run -p quarto-hub`) is
+- [x] Commit 1: the attachment map, as the tables above say; the existing suite (`cargo nextest run -p quarto-hub`) is
   green and unchanged.
-- [ ] Stubs and failing tests, as above; see them fail.
-- [ ] `switch` computes `blob_changed` (`attachment(path).is_none_or(|a| a.blob != blob)`), `disk_eq_synced`,
+- [x] Stubs and failing tests, as above; see them fail.
+- [x] `switch` computes `blob_changed` (`attachment(path).is_none_or(|a| a.blob != blob)`), `disk_eq_synced`,
   `disk_eq_blob`, and `plain_commits` per file and calls `decide`:
   - `disk_eq_synced`: false when the file has no checkpoint (`synced_hash` is `None`), where `blob_changed` becomes
     true and `plain_commits` false (decisions H, U, and AK), so a clean file takes row 5 and a dirty one row 6 and
@@ -191,10 +191,10 @@ test fails by assertion or panic.
   - `plain_commits`: `quarto_git_epochs::decide::plain_commits(reflog.as_deref())` (GS-2), false under jj.
   - the call: `decide(&DecideInput { peer: Peer::Hub, role: Role::Owner, policy: Some(policy), .. })`; a `None`
     result is a non-candidate (`-`). The candidate test is "blob changed or disk differs from the baseline".
-- [ ] `SwitchInput.held` and the `held` argument go; `switch` no longer reads `held` (the baseline comparison replaces
+- [x] `SwitchInput.held` and the `held` argument go; `switch` no longer reads `held` (the baseline comparison replaces
   the content rule's held set). `Decision.held` stays on the controller until GS-22 removes it. `SwitchInput.prev` goes
   too (the attachments replace it).
-- [ ] Apply the row, owner only (the hub is always the owner):
+- [x] Apply the row, owner only (the hub is always the owner):
   - **Row 1:** nothing (ordinary sync).
   - **Row 2:** record `discarded` (the event GS-1 added; no change message yet: GS-10). Nothing is merged here:
     GS-6a-2 merges inside the decision.
@@ -215,25 +215,25 @@ test fails by assertion or panic.
     checkpoint (`self.checkpoint`), flip, leave it unregistered, event `seeded`; then `attach(path, new_doc, blob,
     None)` (the blob is **HEAD's**, so the next decision sees `blobChanged` false and the unregistered document is
     not re-created, defect V2).
-- [ ] Restructure `switch` so the `ss_mutex` guard (near line 756, taken only in the non-commit branch today) is taken
+- [x] Restructure `switch` so the `ss_mutex` guard (near line 756, taken only in the non-commit branch today) is taken
   once before the per-candidate loop and covers every row, because GS-6a-2 syncs row 2 files and GS-6b-1 syncs row 3
   files under it. The batch `Commit` branch (near lines 725 to 738) disappears: rows 3 and 4 run inside the same loop.
   `switch` no longer calls `classify` (near line 704); the other `Peer::Hub` use, near line 902, builds the old arrival
   input and stays until GS-6a-3. The retire and `ReBaseline` branches of `arrive_one` become unreachable and stay until
   GS-22.
-- [ ] The decision record: `DecisionRecord` keeps its fields in this plan (the route shape is GS-8). The `records`
+- [x] The decision record: `DecisionRecord` keeps its fields in this plan (the route shape is GS-8). The `records`
   map is keyed `(event, row)`; `step` is `Some(row spelled "1" to "6")` and `discarded` is `None`, so
   `crates/quarto-preview/tests/integration/git_status.rs` (near lines 213 and 214, which assert that `step` is a string
   and `discarded` is present) stays green until GS-8 rewrites them. Only `Done.discarded` is removed here; `Done.step: &'static str` stays (the old arrival still fills it, and the record uses the row string instead) until GS-6a-3 makes it optional and GS-7 deletes it. The forced (re-evaluation) path keys its records by `Done.step`, which keeps the field read.
-- [ ] The row log and the interpreter's `expect.rows`, as above.
-- [ ] **Second cut line.** Inside commit 2, cut after the decision wiring, the row log with the interpreter's
+- [x] The row log and the interpreter's `expect.rows`, as above.
+- [x] **Second cut line.** Inside commit 2, cut after the decision wiring, the row log with the interpreter's
   `expect.rows` assertion, V1b, the row 2 tests, the no-checkpoint and dropped-file tests, and the moved removal test
   are green. The three scenario files (`switch-create.json` and the migrated `reset-hard.json` and
   `stash-and-pop.json`) and the update of the old retire tests are a second session on the same branch; do not merge
   between them, because the old retire tests stay red until they are rewritten.
-- [ ] Update the existing hub tests that asserted retire (near the reset-hard cases): they now expect the same doc and a
+- [x] Update the existing hub tests that asserted retire (near the reset-hard cases): they now expect the same doc and a
   `discarded` record.
-- [ ] Gate: `cargo clippy -p quarto-hub --all-targets -- -D warnings` and `cargo nextest run -p quarto-hub -p
+- [x] Gate: `cargo clippy -p quarto-hub --all-targets -- -D warnings` and `cargo nextest run -p quarto-hub -p
   quarto-preview` (preview is in the gate because it reads the route), plus the Windows cross-check from
   `.claude/rules/cross-platform.md`.
 
@@ -247,7 +247,40 @@ attachment's generation after a relabel (GS-6b-1); line endings and the absent-d
 
 ## Notes from the run
 
-(Filled in when the plan runs.)
+Two commits on `plan/gs-gs-6a1` (the helper named the branch `plan/gs-gs-6a1`): commit 1 is the attachment map with no
+behavior change (552 hub tests green), commit 2 is the decision wiring, the row log, the interpreter's `expect.rows`
+and the scenarios.
+
+**Decided (left open by the plan):**
+
+- `Done.doc` is `Option<String>` (not `String`): an `OrdinarySync` arrival attaches nothing, and `None` says so.
+- The `attachment(path)` read method of the plan's table is not added: nothing reads one entry (callers use the
+  `attachments()` snapshot), and an unused method fails `-D warnings`. `relabeled` is used by rows 3 and 4.
+- Startup attaches only index-listed tracked files (no entry for a tracked file with no document), so a file the
+  index does not list has `blobChanged` true at the first decision.
+- `RetireCreateFlip` (row 5 with an edited own canonical document) runs the join arm in place: it writes the document's
+  text to the disk, checkpoints, records `joined`, and flips nothing (the interim mapping GS-6a-3 replaces).
+- The "decided again" tests (dropped file, failed attach) trigger the second decision with `git switch -c third`
+  rather than a bare `git add`: with a reflog the controller reports `Some(vec![])` for an index-only change, and the
+  early return in `apply_decision` (kept here, GS-6a-2 replaces it) treats that as quiet, so no row is logged.
+- The jj commit test now syncs the edit before the commit (after a sleep past the G1 mtime skip): without a
+  checkpoint at the edit the decision is row 5 and jj seeds a fresh document, where the old classifier registered
+  the old one forward regardless.
+- Existing tests updated to rows: the dirty-file seeded record is step `6` (was `5`), the drifted-doc join is
+  step `5` (was `4`), and the jj row-5 fallback records `seeded` (was `flipped`). The old retire test
+  (`reset_hard_retires_the_edited_doc_and_flips_to_a_fresh_one`) is replaced by the row 2 test.
+- `ROW_GAPS` in `scenario.rs` skips the `expect.rows` of `stash-and-pop` step 10 (`git stash pop`), whose decision is
+  quiet for the same reason. GS-6a-2 removes the entry. The interpreter also accepts the per-path map form of
+  `expect.pointer` that the TypeScript runner uses.
+
+**Scenarios.** `switch-create.json` is new; `reset-hard.json` and `stash-and-pop.json` gain `peers: ["hub"]` and a
+`sync` after each dirty write. Their old `verdict` coverage is dropped until GS-22, and a scenario whose `peers` is
+only `["hub"]` is skipped by GS-4's TypeScript interpreter, which drops their TypeScript coverage until GS-13a adds
+`clone` to their `peers`.
+
+**End to end.** The hub integration tests drive a real `HubContext` over real git repositories; no browser or
+`q2` binary path is involved in this plan (the status route shape is unchanged: `step` is a row string and
+`discarded` is `None`). Not run through the `q2` binary.
 
 ## Clears
 

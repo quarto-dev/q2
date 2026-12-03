@@ -30,6 +30,7 @@ export async function publishGit(dir: string, serverUrl: string, hub?: HubLike, 
   const probe = createGitProbe({ cwd: dir });
   await probe.ready();
   const [tracked, roots, prefix] = await Promise.all([probe.lsTree(), probe.rootCommits(), probe.showPrefix()]);
+  const excluded = await probe.filterAttributes(tracked.map((f) => f.path)); // filter/ident files stay out of the registry (R1)
   const repo = new Repo({ network: [webSocketAdapter(serverUrl)] });
   const index = repo.create<IndexDocument>(createIndexDocumentContent());
   const registry = new RegistryClient(repo, index);
@@ -46,7 +47,7 @@ export async function publishGit(dir: string, serverUrl: string, hub?: HubLike, 
     handles.push(handle as DocHandle<unknown>);
     docs[f.path] = { docId: handle.documentId, blob: f.blob };
     index.change((d) => void (d.files[f.path] = handle.documentId));
-    if (withRegistry) registry.register({ path: f.path, blob: f.blob, doc: handle.documentId, gen: 0 });
+    if (withRegistry && !excluded.has(f.path)) registry.register({ path: f.path, blob: f.blob, doc: handle.documentId, gen: 0 });
   }
   index.change((d) => {
     (d as { repo?: unknown }).repo = { roots, prefix };

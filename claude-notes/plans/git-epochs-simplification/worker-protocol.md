@@ -22,13 +22,13 @@ Lanes are a plan, not a rule. A plan's `lane:` front matter says where it was sc
 The helper (run it with `cwd` in your worktree; always use the integration worktree's copy, which is the merged one):
 
 ```bash
-EPIC=/Users/gordon/src/q2/.worktrees/workspace-6/claude-notes/plans/git-epochs-simplification/epic-lanes.py
-python3 -I $EPIC next      # RESUME <id> | CLAIM <id> | STEAL <id> | NONE <why>
-python3 -I $EPIC status    # every plan: done, in-progress, orphaned, ready, blocked
-python3 -I $EPIC claim <id> [--resume]
-python3 -I $EPIC gate      # the gate commands for your plan
-python3 -I $EPIC land [--abort]
-python3 -I $EPIC check     # validates plans, dependencies, lane hints and chains
+EPIC="python3 -I /Users/gordon/src/q2/.worktrees/workspace-6/scripts/epic-lanes.py --dir /Users/gordon/src/q2/.worktrees/workspace-6/claude-notes/plans/git-epochs-simplification"
+$EPIC next      # RESUME <id> | CLAIM <id> | STEAL <id> | NONE <why>
+$EPIC status    # every plan: done, in-progress, orphaned, ready, blocked
+$EPIC claim <id> [--resume]
+$EPIC gate      # the gate commands for your plan
+$EPIC land [--abort]
+$EPIC check     # validates plans, dependencies, lane hints and chains
 ```
 
 **Always:** no pushes (the owner pushes); no subagents; no handoff or status files on disk; no `git stash` (the stash stack is shared by every worktree); commits go on your plan branch only; do not touch another lane's worktree or branch; the only write to the integration worktree is a successful `land`.
@@ -50,7 +50,7 @@ One session is one plan. At the **first compaction alert** at any point, stop wo
 ## Doing the plan
 
 - **Tests first**, as the plan's first phase says; run them and watch them fail for the expected reason before implementing. Work the checklist one item at a time and check items off in the plan file as you go.
-- **Gate** (each plan ends green). `python3 -I $EPIC gate` prints the commands for your plan:
+- **Gate** (each plan ends green). `$EPIC gate` prints the commands for your plan:
 
 - `cargo xtask lint`
 - `q2 render --strict <each claude-notes file the plan added or changed>`
@@ -76,6 +76,7 @@ One session is one plan. At the **first compaction alert** at any point, stop wo
 - **Never push, and never use bare `git stash`.** The owner pushes the integration branch `feature/git-epochs`. GS-28 (Windows CI) needs the owner's agreement to push before it can run; report `ASK:` and stop there.
 - **Expected red suites.** The browser and VS Code e2e suites go red from GS-6a-1 on and stay red until GS-25a to GS-25c rewrite them. That is not a failure of your plan.
 - **Normative documents.** `claude-notes/designs/git-epoch-registry-contract.md` is normative and the epic note `claude-notes/plans/2026-11-30-git-epochs-simplification.md` records the decisions (A to CB); read the parts your plan cites.
+
 
 ## Landing
 
@@ -131,13 +132,23 @@ Everything else is not a reason to stop: do not ask for confirmation to commit, 
 
 ## Starting a worker
 
-Each session begins in the main repository, so the prompt names the workspace. One-time setup, by the owner: put `feature/git-epochs` in workspace-6, leave every worker worktree clean on a detached HEAD or a parking branch, and run `python3 -I $EPIC doctor` and `check`. `python3 -I $EPIC prompts` prints the prompt for every configured worker; for lane A it is:
+Each session begins in the main repository, so the prompt names the workspace. One-time setup, by the owner: put `feature/git-epochs` in workspace-6, leave every worker worktree clean on a detached HEAD or a parking branch, and run `$EPIC doctor` and `check`. `$EPIC prompts` prints the prompt for every configured worker; for lane A it is:
 
 ```text
-You are lane A in /Users/gordon/src/q2/.worktrees/workspace-5. A new session starts in the main repository, so your first step is to
-`cd` there and work only there. Read
-/Users/gordon/src/q2/.worktrees/workspace-6/claude-notes/plans/git-epochs-simplification/worker-protocol.md
-and run one plan exactly as it says. Run unattended. Stop only for a serious design problem or an implementation blocker, and end with the console handoff.
+You are lane A of the gs epic.
+Your worktree is /Users/gordon/src/q2/.worktrees/workspace-5.
+
+A new session starts in the main repository,
+so first `cd` to your worktree and work only there.
+
+Read worker-protocol.md in the directory
+claude-notes/plans/git-epochs-simplification
+of the worktree /Users/gordon/src/q2/.worktrees/workspace-6
+and run one plan exactly as it says.
+
+Run unattended. Stop only for a serious design problem
+or an implementation blocker.
+End with the console handoff.
 ```
 
 If a previous agent's handoff names something for the next agent, paste it after the prompt.

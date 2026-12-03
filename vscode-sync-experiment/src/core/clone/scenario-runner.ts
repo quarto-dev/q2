@@ -1,0 +1,305 @@
+/**
+ * Test-only: the TypeScript interpreter for the shared JSON scenarios (GS-4). It plays a scenario's step list through the
+ * clone harness (`makeCloneEnv`), so it drives the glue (watcher events, the gate, the controller), and checks document
+ * text and disk text. A step kind maps to a handler through `registerStep`; a kind with no handler fails loudly, and the
+ * plan that adds the harness capability a step needs registers that step. Not part of the extension bundle.
+ */
+import * as fs from 'node:fs/promises';
+import * as path from 'node:path';
+import type { TestHub } from '@quarto/quarto-sync-client/testing';
+import { findDoc } from '../repo';
+import { sleep, waitFor } from '../test-support';
+import type { TextDoc } from '../text-binding';
+import { abs, makeCloneEnv, type CloneEnv } from './clone-harness';
+import { gitTempDir, git } from './git-fixtures';
+
+/** The shared scenario step lists. A relative path: the package's `exports` map does not expose the fixtures. */
+export const SCENARIOS_DIR = path.resolve(__dirname, '../../../../ts-packages/quarto-git-epochs/fixtures/scenarios');
+
+export interface ScenarioExpect {
+  /** Decision row per path (`'-'`: not a candidate). Read from `CloneState.lastRows` once GS-13a adds it. */
+  rows?: Record<string, string>;
+  /** Document text per path. */
+  doc?: Record<string, string>;
+  /** Disk text per path (`null`: the file is absent). */
+  disk?: Record<string, string | null>;
+  pointer?: 'same' | 'flipped';
+  verdict?: string;
+}
+
+/** A step is one kind key (`git`, `docEdit`, ...) beside the meta keys. */
+export type ScenarioStep = { peer?: 'hub' | 'clone' | 'owner'; expect?: ScenarioExpect; expectFail?: boolean } & Record<string, unknown>;
+
+export interface Scenario {
+  id: string;
+  title?: string;
+  peers?: string[];
+  steps: ScenarioStep[];
+}
+
+export interface StepContext {
+  /** The clone harness. `restart` replaces its engine in place, so read `ctx.env.sync` at call time. */
+  env: CloneEnv;
+  hub: TestHub;
+  scenario: Scenario;
+  /** The step's position, for messages. */
+  index: number;
+}
+
+export type StepHandler = (step: ScenarioStep, ctx: StepContext) => void | Promise<void>;
+
+const META_KEYS = new Set(['peer', 'expect', 'expectFail']);
+const handlers = new Map<string, StepHandler>();
+
+/** Registers the handler for a step kind. Registering a kind twice throws. */
+export function registerStep(kind: string, handler: StepHandler): void {
+  if (handlers.has(kind)) throw new Error(`step kind "${kind}" is already registered`);
+  handlers.set(kind, handler);
+}
+
+export const stepKind = (step: ScenarioStep): string => {
+  const kinds = Object.keys(step).filter((k) => !META_KEYS.has(k));
+  if (kinds.length !== 1) throw new Error(`a scenario step names exactly one kind, got [${kinds.join(', ')}]: ${JSON.stringify(step)}`);
+  return kinds[0]!;
+};
+
+export interface RunOptions {
+  /** How long an `expect.doc` / `expect.disk` entry may take to match, in real milliseconds. Default 10 000. */
+  expectTimeoutMs?: number;
+}
+
+const crlf = (t: string) => t.replace(/\r\n/g, '\n');
+const norm = (t: string | null | undefined) => (t == null ? t : crlf(t));
+const isString = (v: unknown): v is string => typeof v === 'string';
+
+async function readTree(root: string): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const walk = async (dir: string, rel: string): Promise<void> => {
+    for (const e of await fs.readdir(dir, { withFileTypes: true })) {
+      if (e.name === '.git' || e.name === '.quarto-hub') continue;
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) await walk(path.join(dir, e.name), r);
+      else if (e.isFile()) out.set(r, (await fs.readFile(path.join(dir, e.name))).toString('base64'));
+    }
+  };
+  await walk(root, '');
+  return out;
+}
+
+const fire = (env: CloneEnv, kind: 'change' | 'create' | 'delete', rel: string) => env.host.watcher.fire(kind, abs(env, rel));
+
+/** Advance the fake clock until the gate is closed, then run `then` (the V3 lost-event case: an event while closed). */
+async function whileClosed(env: CloneEnv, then: () => void): Promise<void> {
+  await waitFor(
+    async () => {
+      await env.clock.advance(300);
+      await sleep(20);
+      return env.sync.cloneState()?.gateClosed;
+    },
+    'the gate to close',
+    20_000,
+  );
+  then();
+}
+
+async function deliver(env: CloneEnv, when: unknown, fn: () => void): Promise<void> {
+  if (when === 'while-closed') await whileClosed(env, fn);
+  else fn();
+}
+
+// ---- the step handlers -------------------------------------------------------------------------------------------
+
+const arg = <T>(step: ScenarioStep, kind: string): T => step[kind] as T;
+const write = async (env: CloneEnv, rel: string, data: string | Buffer) => {
+  const p = abs(env, rel);
+  await fs.mkdir(path.dirname(p), { recursive: true });
+  await fs.writeFile(p, data);
+};
+
+// `write`, `writeBinary`, and `remove` change the working tree and fire no watcher event (F-97): a scenario that wants
+// one says `fsEvent`. That is the only way a scenario can create GS-14's lost-event case (V3).
+registerStep('write', async (step, { env }) => {
+  const a = arg<{ path: string; content: string }>(step, 'write');
+  await write(env, a.path, a.content);
+});
+registerStep('writeBinary', async (step, { env }) => {
+  const a = arg<{ path: string; hex: string }>(step, 'writeBinary');
+  await write(env, a.path, Buffer.from(a.hex, 'hex'));
+});
+registerStep('remove', async (step, { env }) => {
+  await fs.rm(abs(env, arg<string>(step, 'remove')), { force: true });
+});
+
+// A `git` step delivers no file event by itself (the harness watcher is a fake that fires only when told), so the
+// interpreter compares the working tree before and after and fires one event per file that differs. Without this a
+// scenario could not show a row 1 merge, and GS-14's lost-event case would pass for the wrong reason.
+registerStep('git', async (step, { env }) => {
+  const before = await readTree(env.clone);
+  let failed = false;
+  try {
+    git(env.clone, ...arg<string[]>(step, 'git'));
+  } catch (e) {
+    failed = true;
+    if (!step.expectFail) throw e;
+  }
+  if (step.expectFail && !failed) throw new Error(`git ${JSON.stringify(step.git)} was expected to fail`);
+  const after = await readTree(env.clone);
+  const events: ['change' | 'create' | 'delete', string][] = [];
+  for (const [rel, c] of after) {
+    if (!before.has(rel)) events.push(['create', rel]);
+    else if (before.get(rel) !== c) events.push(['change', rel]);
+  }
+  for (const rel of before.keys()) if (!after.has(rel)) events.push(['delete', rel]);
+  await deliver(env, step.when, () => events.forEach(([k, rel]) => fire(env, k, rel)));
+});
+
+registerStep('docEdit', async (step, { env }) => {
+  const a = arg<{ path: string; content: string }>(step, 'docEdit');
+  const id = env.sync.cloneState()?.attached[a.path];
+  if (!id) throw new Error(`docEdit: "${a.path}" has no attached document (docEdit is valid only after the peer has started)`);
+  await env.other.edit(id, a.content);
+});
+
+registerStep('fsEvent', async (step, { env }) => {
+  const a = arg<{ path: string; when?: string; kind?: 'change' | 'create' | 'delete' }>(step, 'fsEvent');
+  await deliver(env, a.when, () => fire(env, a.kind ?? 'change', a.path));
+});
+
+registerStep('sync', async (_step, { env }) => {
+  await env.settle();
+});
+
+const blobAt = (env: CloneEnv, rev: string, rel: string) => git(env.clone, 'rev-parse', `${rev}:${rel}`);
+
+registerStep('peerRegister', async (step, { env }) => {
+  const a = arg<{ path: string; at: string; doc: 'current' | 'new'; text?: string; gen?: number }>(step, 'peerRegister');
+  const blob = blobAt(env, a.at, a.path);
+  if (a.doc === 'new') await env.other.register(a.path, blob, a.text ?? '', a.gen);
+  else {
+    const id = env.sync.cloneState()?.attached[a.path];
+    if (!id) throw new Error(`peerRegister: "${a.path}" has no attached document`);
+    await env.other.registerCurrent(a.path, blob, id, a.gen);
+  }
+});
+
+registerStep('peerRelabel', async (step, { env }) => {
+  const a = arg<{ path: string; from: string; to: string }>(step, 'peerRelabel');
+  const id = env.sync.cloneState()?.attached[a.path];
+  if (!id) throw new Error(`peerRelabel: "${a.path}" has no attached document`);
+  await env.other.relabel(a.path, blobAt(env, a.from, a.path), blobAt(env, a.to, a.path), id);
+});
+
+registerStep('restart', async (_step, { env }) => {
+  await env.restart();
+});
+
+// ---- expectations ------------------------------------------------------------------------------------------------
+
+async function docText(env: CloneEnv, rel: string): Promise<string | null> {
+  const id = env.sync.cloneState()?.attached[rel];
+  if (!id) return null;
+  const h = await findDoc<TextDoc>(env.other.repo, id);
+  return h.doc()?.text ?? null;
+}
+
+async function settles(what: string, read: () => Promise<string | null | undefined>, want: string | null, timeoutMs: number): Promise<void> {
+  let last: string | null | undefined;
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    last = norm(await read());
+    if (last === norm(want)) return;
+    if (Date.now() > deadline) throw new Error(`${what}: expected ${JSON.stringify(want)}, last saw ${JSON.stringify(last)}`);
+    await sleep(50);
+  }
+}
+
+async function checkExpect(env: CloneEnv, step: ScenarioStep, idx: number, ctx: { before: Record<string, string>; timeoutMs: number }): Promise<void> {
+  const ex = step.expect;
+  if (!ex) return;
+  const at = `step ${idx} (${stepKind(step)})`;
+  for (const [p, want] of Object.entries(ex.doc ?? {})) await settles(`${at}: doc "${p}"`, () => docText(env, p), want, ctx.timeoutMs);
+  for (const [p, want] of Object.entries(ex.disk ?? {})) {
+    await settles(`${at}: disk "${p}"`, () => fs.readFile(abs(env, p), 'utf8').catch(() => null), want, ctx.timeoutMs);
+  }
+  // `rows` and `pointer` are decided state, not settling state: read once, after `sync`.
+  const state = env.sync.cloneState() as (ReturnType<CloneEnv['sync']['cloneState']> & { lastRows?: Record<string, number | '-'> }) | null;
+  if (ex.rows) {
+    // GS-13a adds `CloneState.lastRows`; its checklist owns flipping this on ("the TypeScript scenario interpreter reads
+    // `expect.rows` from `CloneState.lastRows`"). Until then `rows` is ignored.
+    if (state && state.lastRows) {
+      for (const [p, want] of Object.entries(ex.rows)) {
+        if (String(state.lastRows[p]) !== want) throw new Error(`${at}: row for "${p}" is ${String(state.lastRows[p])}, expected ${want}`);
+      }
+    }
+  }
+  if (ex.pointer) {
+    // GS-17a adds the owner harness (`CloneEnv.pointerOf(rel)`); until then the check is skipped.
+    const pointerOf = (env as CloneEnv & { pointerOf?: (rel: string) => string | undefined }).pointerOf;
+    if (pointerOf) {
+      for (const p of Object.keys(ctx.before)) {
+        const now = pointerOf(p);
+        const same = now === ctx.before[p];
+        if ((ex.pointer === 'same') !== same) throw new Error(`${at}: pointer for "${p}" expected ${ex.pointer}, was ${same ? 'same' : 'flipped'}`);
+      }
+    }
+  }
+}
+
+// ---- the interpreter ---------------------------------------------------------------------------------------------
+
+/** The setup ends at the first `git commit` (it builds the origin with plain git; the peer starts after it). */
+const isCommit = (s: ScenarioStep) => Array.isArray(s.git) && (s.git as string[])[0] === 'commit';
+
+export async function runScenario(hub: TestHub, scenario: Scenario, opts: RunOptions = {}): Promise<void> {
+  const steps = scenario.steps.filter((s) => s.peer !== 'hub');
+  const firstCommit = steps.findIndex(isCommit);
+  if (firstCommit < 0) throw new Error(`scenario "${scenario.id}" has no \`git commit\` to end its setup`);
+
+  // Setup: build the origin repository with plain git.
+  const origin = gitTempDir('gs4-origin-');
+  const cloneConfig: [string, string][] = [];
+  for (const s of steps.slice(0, firstCommit + 1)) {
+    const kind = stepKind(s);
+    if (kind === 'git') {
+      const g = s.git as string[];
+      git(origin, ...g);
+      if (g[0] === 'config' && g[1] === 'core.autocrlf') cloneConfig.push([g[1], g[2] ?? '']);
+    } else if (kind === 'write') {
+      const a = s.write as { path: string; content: string };
+      const p = path.join(origin, ...a.path.split('/'));
+      await fs.mkdir(path.dirname(p), { recursive: true });
+      await fs.writeFile(p, a.content);
+    } else if (kind === 'writeBinary') {
+      const a = s.writeBinary as { path: string; hex: string };
+      const p = path.join(origin, ...a.path.split('/'));
+      await fs.mkdir(path.dirname(p), { recursive: true });
+      await fs.writeFile(p, Buffer.from(a.hex, 'hex'));
+    } else if (kind === 'remove') {
+      await fs.rm(path.join(origin, ...(s.remove as string).split('/')), { force: true });
+    } else throw new Error(`setup step ${kind} is not allowed before the first commit`);
+  }
+
+  // `cloneRepo` forces core.autocrlf=false on the clone; a scenario's own value reaches it through `prepare`.
+  const env = await makeCloneEnv(hub, {}, {
+    origin,
+    prepare: (clone) => {
+      for (const [k, v] of cloneConfig) git(clone, 'config', k, v);
+    },
+  });
+  try {
+    await env.settle();
+    const timeoutMs = opts.expectTimeoutMs ?? 10_000;
+    for (let i = firstCommit + 1; i < steps.length; i++) {
+      const step = steps[i]!;
+      const kind = stepKind(step);
+      const h = handlers.get(kind);
+      if (!h) throw new Error(`scenario "${scenario.id}" step ${i}: scenario step kind "${kind}" has no registered handler`);
+      const before: Record<string, string> = {};
+      for (const [p, id] of Object.entries(env.sync.cloneState()?.attached ?? {})) before[p] = id;
+      await h(step, { env, hub, scenario, index: i });
+      await checkExpect(env, step, i, { before, timeoutMs });
+    }
+  } finally {
+    await env.stop();
+  }
+}

@@ -52,6 +52,24 @@ export default function SwapNotices({ store = swapStatus, onPeerMoved = defaultO
           </button>
         </div>
       )}
+      {snapshot.discardNotice !== null && (
+        <div
+          key={`discard-${snapshot.discardSeq}`}
+          className="update-available-toast swap-notice"
+          role="status"
+          data-testid="discard-notice"
+        >
+          <span>{snapshot.discardNotice}</span>
+          <button
+            type="button"
+            className="update-available-toast-dismiss"
+            aria-label={common.dismiss}
+            onClick={() => store.dismissDiscardNotice()}
+          >
+            ×
+          </button>
+        </div>
+      )}
       <Toast message={movedText ?? ''} visible={movedText !== null} onHide={hideMoved} duration={MOVED_TOAST_MS} />
     </div>
   );

@@ -23,7 +23,8 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { createHash } from 'node:crypto';
-import { updateText, type DocHandle, type Repo } from '@automerge/automerge-repo/slim';
+import { updateText, type DocHandle, type Repo, type StorageAdapterInterface } from '@automerge/automerge-repo/slim';
+import type { Attachment } from './clone/attachments';
 import {
   isBinaryDocument,
   isBinaryExtension,
@@ -56,6 +57,8 @@ const MODE_LABEL = { mirror: 'Quarto Hub: mirror', 'editor-only': 'Quarto Hub: e
 
 /** Knobs the tests (and later plans) turn; every one has a product default. */
 export interface SyncOptions {
+  /** Test only: wraps the project's storage adapter (the harness's kill seam: a wrapper that drops or holds saves). */
+  storageWrap?: (a: StorageAdapterInterface) => StorageAdapterInterface;
   /** How long a follower swap may wait for the new doc before it reports `unavailable` (G32: 5000). */
   swapTimeoutMs?: number;
   /** Timers for the swap coordinator; default: the real ones. */
@@ -68,7 +71,10 @@ export interface SyncOptions {
   /** Editor-only: how long to wait for the hub's flip after the gate reopens when `gate` is not given (G32: 10 000). */
   flipWaitMs?: number;
   /** Clone mode: the controller's clock and probe (default: real ones) and the owner hook (default: none). */
-  clone?: { clock?: GateClock; probe?: ControllerProbe; pointer?: PointerWriter };
+  clone?: { clock?: GateClock; probe?: ControllerProbe; pointer?: PointerWriter;
+    /** Test only: awaited at the start of the clone host's `readDisk`. */
+    beforeReadDisk?: (rel: string) => Promise<void>;
+  };
 }
 
 /** Editor-only start refused: the folder is not the hub's own checkout (GS-21). The notifier has already shown why. */
@@ -124,7 +130,7 @@ export class ProjectSync {
     // actually reflected, which is what lets Automerge merge them properly.
     // A freshly attached clone has no local store yet, so it starts online; its startup rule never merges disk into a
     // doc without the registry's answer anyway (G10).
-    this.repo = makeRepo(this.root, this.mode === 'clone' ? this.meta.syncServer : null);
+    this.repo = makeRepo(this.root, this.mode === 'clone' ? this.meta.syncServer : null, this.options.storageWrap);
     this.index = await findDoc<IndexDocument>(this.repo, this.meta.indexDocId);
     if (this.mode === 'editor-only') {
       const refusal = await this.verifyEditorOnlyFolder();
@@ -167,6 +173,7 @@ export class ProjectSync {
     const { watcher, buffers } = this.host;
     buffers.onOpen((p) => this.bind(p));
     buffers.onClose((p) => this.unbind(p));
+    buffers.onSave((p) => this.background('buffer save', () => this.onSave(p)));
     if (this.mode === 'clone') await this.startClone();
     if (this.writesDisk) {
       watcher.onChange((p) => this.background('disk change', () => this.onDiskChange(p)));
@@ -205,6 +212,36 @@ export class ProjectSync {
     for (const abs of [...this.bound.keys()]) this.unbind(abs);
     await this.repo.flush().catch(() => {});
     await this.repo.shutdown().catch(() => {});
+  }
+
+  /**
+   * Test only: a process kill. Stops everything without persisting, without `clean: true`, and without
+   * `Repo.shutdown()` (which would flush the store and hide a record whose heads the store lacks, decision BJ).
+   */
+  async abort(): Promise<void> {
+    this.clone?.abort();
+    this.cleanups.forEach((c) => c());
+    this.cleanups.length = 0;
+    this.repo.networkSubsystem.disconnect();
+    // The abandoned repo is not flushed or shut down.
+  }
+
+  /** Test only: completed record writes in clone mode. */
+  cloneRecordWrites(): number {
+    return this.clone?.recordWrites() ?? 0;
+  }
+
+  /** Test only: `Repo.flush()`. */
+  async flushStore(): Promise<void> {
+    await this.repo.flush();
+  }
+
+  /** Clone mode: a file's attachment without its handle. */
+  attachmentOf(rel: string): Omit<Attachment, 'handle'> | undefined {
+    const a = this.clone?.attachments.get(rel);
+    if (!a) return undefined;
+    const { handle: _handle, ...rest } = a;
+    return rest;
   }
 
   /** The index and every tracked file doc with their current heads (URL-encoded). */
@@ -269,11 +306,16 @@ export class ProjectSync {
         if (o.writeDisk && doc) await this.writeDoc(rel, doc);
       },
       setInert: (rel: string, inert: boolean) => this.bound.get(this.absOf(rel))?.setInert?.(inert),
+      mirrorOf: (rel: string) => this.bound.get(this.absOf(rel))?.mirrorState?.() ?? null,
+      hasBuffer: (rel: string) => this.host.buffers.getText(this.absOf(rel)) !== null,
+      markBufferStale: (_rel: string) => {}, // the body is GS-13c-2a's
+      writeDoc: (rel: string, doc: FileDoc) => this.writeDoc(rel, doc),
       createDoc: (rel: string, disk: DiskContent) =>
         disk.kind === 'binary'
           ? this.repo.create<FileDoc>({ content: disk.bytes, mimeType: inferMimeType(rel), hash: disk.key } as FileDoc)
-          : this.repo.create<FileDoc>({ text: this.host.buffers.getText(this.absOf(rel)) ?? disk.text } as FileDoc),
+          : this.repo.create<FileDoc>({ text: disk.text } as FileDoc), // the disk text, never a dirty buffer's: the typing reaches neither document
       readDisk: async (rel: string): Promise<DiskContent | null> => {
+        await this.options.clone?.beforeReadDisk?.(rel);
         const abs = this.absOf(rel);
         try {
           if (isBinaryExtension(rel)) {
@@ -294,12 +336,11 @@ export class ProjectSync {
       },
       mergeDiskIntoDoc: (rel: string) => this.mergeDiskIntoDoc(rel),
       reconcileOpenBuffers: () => this.bound.forEach((b) => b.reconcile?.()),
-      followPointer: async (untracked: (rel: string) => boolean) => {
+      followPointer: async (untracked: (rel: string) => boolean, attach: (rel: string, handle: DocHandle<FileDoc>) => Promise<void>) => {
         for (const [rel, docId] of Object.entries(this.index.doc()?.files ?? {})) {
           if (!untracked(rel) || this.handles.has(rel) || (await this.safePath(rel)) === null) continue;
           if (!(await fs.stat(this.absOf(rel)).then((s) => s.isFile(), () => false))) continue; // never create (G14)
-          this.track(rel, await findDoc<FileDoc>(this.repo, docId));
-          await this.mergeDiskIntoDoc(rel);
+          await attach(rel, await findDoc<FileDoc>(this.repo, docId)); // attach, the old merge, then pairIfEqual (CloneSync's closure)
         }
       },
       loadDoc: (docId: string, signal: AbortSignal) => this.loadDoc(docId, signal),
@@ -447,8 +488,24 @@ export class ProjectSync {
   }
 
   private unbind(abs: string): void {
-    this.bound.get(abs)?.dispose();
+    const binding = this.bound.get(abs);
+    const rel = this.relOf(abs);
+    // captured before dispose(): pairBound needs the mirror and the document the binding was on
+    const mirror = binding?.mirrorState?.();
+    const docId = rel ? this.handles.get(rel)?.documentId : undefined;
+    binding?.dispose();
     this.bound.delete(abs);
+    if (binding && rel && mirror && docId && this.clone) {
+      const clone = this.clone;
+      this.background('unbind pair', () => clone.pairBound(rel, { mirror, docId }));
+    }
+  }
+
+  /** A bound buffer was saved: pair the saved text with the mirror (clone mode). */
+  private async onSave(abs: string): Promise<void> {
+    const rel = this.relOf(abs);
+    if (!rel || !this.clone || !this.isBound(rel)) return;
+    await this.clone.pairBound(rel);
   }
 
   private isBound(rel: string): boolean {

@@ -374,6 +374,38 @@ describe('probe: skipWorktree', () => {
   });
 });
 
+describe('probe: filterAttributes (participation, R1)', () => {
+  it('marks filter, ident, and working-tree-encoding files; not unspecified or unset ones', async () => {
+    const dir = initRepo();
+    git(dir, 'config', 'filter.fake.clean', 'cat');
+    git(dir, 'config', 'filter.fake.smudge', 'cat');
+    put(
+      dir,
+      '.gitattributes',
+      ['filtered.qmd filter=fake', 'unset.qmd -filter', 'ident.qmd ident', 'wte.qmd working-tree-encoding=utf-16', 'eol.qmd eol=crlf'].join('\n') + '\n',
+    );
+    for (const f of ['plain.qmd', 'filtered.qmd', 'unset.qmd', 'ident.qmd', 'eol.qmd']) put(dir, f, 'x\n');
+    put(dir, 'wte.qmd', Buffer.from([0xff, 0xfe, 0x78, 0x00, 0x0a, 0x00]));
+    const p = createGitProbe({ cwd: dir });
+    const marked = await p.filterAttributes(['plain.qmd', 'filtered.qmd', 'unset.qmd', 'ident.qmd', 'wte.qmd', 'eol.qmd']);
+    expect([...marked].sort()).toEqual(['filtered.qmd', 'ident.qmd', 'wte.qmd']);
+  });
+
+  it('an empty path list returns an empty set and starts no subprocess', async () => {
+    const p = createGitProbe({ cwd: tempDir(), gitPath: join(tempDir(), 'no-such-git') });
+    expect((await p.filterAttributes([])).size).toBe(0);
+  });
+
+  it('reports paths relative to the project directory', async () => {
+    const dir = initRepo();
+    put(dir, '.gitattributes', '*.qmd ident\n');
+    put(dir, 'site/a.qmd', 'x\n');
+    put(dir, 'site/b.txt', 'x\n');
+    const p = createGitProbe({ cwd: join(dir, 'site') });
+    expect([...(await p.filterAttributes(['a.qmd', 'b.txt']))]).toEqual(['a.qmd']);
+  });
+});
+
 describe('probe: failure modes', () => {
   it('a missing git yields GitUnavailableError', async () => {
     const p = createGitProbe({ cwd: tempDir(), gitPath: join(tempDir(), 'no-such-git') });

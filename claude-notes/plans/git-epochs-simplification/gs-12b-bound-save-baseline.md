@@ -2,7 +2,7 @@
 title: 'GS-12b: Extension: pairBound, the baseline of a bound file at a save and at an unbind'
 date: 2026-12-01
 description: 'Adds the editor-side pieces the baseline needs for a bound buffer (BufferHost.onSave, heads in the text binding''s mirror, BufferBinding.mirrorState) and pairBound, which sets the baseline to the disk text and the mirror''s heads only when the two agree and, when a buffer unbinds, keeps the baseline if the disk equals the baseline''s key and drops it if the disk differs; its tests assert the baseline''s key and heads and nothing about merges.'
-status: todo
+status: done
 depends-on: [gs-12a]
 lane: A
 epic: ../2026-11-30-git-epochs-simplification.md
@@ -109,23 +109,23 @@ In `vscode-sync-experiment/src/core/clone/pair-bound.test.ts` with `makeCloneEnv
 
 ## Checklist
 
-- [ ] Write tests 1 to 6 and see them fail (they fail on the names that do not exist yet: `onSave`, `deferApply`,
+- [x] Write tests 1 to 6 and see them fail (they fail on the names that do not exist yet: `onSave`, `deferApply`,
   `holdApply`, `mirrorState`, and `beforeReadDisk`).
-- [ ] `host.ts`: add `BufferBinding.mirrorState?` and `BufferHost.onSave` as above (`host.ts` near lines 25 to 62 has no save
+- [x] `host.ts`: add `BufferBinding.mirrorState?` and `BufferHost.onSave` as above (`host.ts` near lines 25 to 62 has no save
   hook, only `isDirty`). `UrlHeads` comes from `@automerge/automerge-repo/slim`.
-- [ ] `text-binding.ts`: the mirror exposes its text and heads, and **the heads are captured in the same synchronous step
+- [x] `text-binding.ts`: the mirror exposes its text and heads, and **the heads are captured in the same synchronous step
   that reads the text**. `applyRemote` reads the text near line 126 and assigns the mirror after an `await` near line
   138, so capture `handle.heads()` in a local at line 126 beside `target`, and assign both where the mirror is
   assigned (near lines 128 and 138); also in the constructor (near line 85) and after the local `handle.change`
   (near line 117, where the mirror is assigned). Add `mirrorState()`.
-- [ ] `vscode-host.ts` and `binding.ts`: `VscodeBufferHost.onSave(cb)` registers `vscode.workspace.onDidSaveTextDocument((d) =>
+- [x] `vscode-host.ts` and `binding.ts`: `VscodeBufferHost.onSave(cb)` registers `vscode.workspace.onDidSaveTextDocument((d) =>
   d.uri.scheme === 'file' && !d.isDirty && cb(d.uri.fsPath))` in the same place as `onOpen` and `onClose` (near
   lines 56 to 61 of `vscode-host.ts`); typing can continue while a save runs, hence the `isDirty` test at the
   event, and `pairBound` repeats the text test. `Binding.mirrorState()` forwards to its `TextBindingCore`
   (`binding.ts` near line 78), and the returned `BufferBinding` includes it. `extension.ts` only constructs the host
   (near line 346), so wire the save in `project-sync.ts`, not in `extension.ts`.
-- [ ] `headless/peer.ts`: `NoBuffers` (near line 70) implements `BufferHost`, so add `onSave(): void {}` (F-105).
-- [ ] `test-support.ts`: **`FakeBufferHost.bind` returns `mirrorState`** in the `BufferBinding` literal it builds (near
+- [x] `headless/peer.ts`: `NoBuffers` (near line 70) implements `BufferHost`, so add `onSave(): void {}` (F-105).
+- [x] `test-support.ts`: **`FakeBufferHost.bind` returns `mirrorState`** in the `BufferBinding` literal it builds (near
   lines 106 to 118, beside `sendMoved`, `reconcile`, and `setInert`): `mirrorState: () => core.mirrorState()`. Without it
   `CloneHost.mirrorOf` returns `null` for every fake binding and tests 1 to 3 fail on the missing mirror instead of on
   the behavior. `FakeBufferHost.save(absPath)` writes the buffer text to the disk and fires the host's
@@ -139,21 +139,21 @@ In `vscode-sync-experiment/src/core/clone/pair-bound.test.ts` with `makeCloneEnv
   `text-binding.ts`, so an instance property takes effect) so a document change reaches neither the buffer nor the
   mirror; `releaseDeferred` clears the flag and awaits `core.applyRemote()`. Do not use `suspended` for this: a
   suspended binding also drops local keystrokes (`onLocalEdit` returns early, near line 98).
-- [ ] `project-sync.ts`: `SyncOptions.clone` (near line 69) gains `beforeReadDisk?: (rel: string) => Promise<void>`, awaited at
+- [x] `project-sync.ts`: `SyncOptions.clone` (near line 69) gains `beforeReadDisk?: (rel: string) => Promise<void>`, awaited at
   the top of the clone host's `readDisk` (inline in `cloneHost()`, near line 258), for test 5 only. The test reaches it
   through `makeCloneEnv`'s `options: { clone: { beforeReadDisk } }`, which GS-12a's first change (the `options.clone`
   spread) makes reach the engine.
-- [ ] `project-sync.ts`: `buffers.onSave((p) => this.background('buffer save', () => this.onSave(p)))` in `start()`
+- [x] `project-sync.ts`: `buffers.onSave((p) => this.background('buffer save', () => this.onSave(p)))` in `start()`
   beside `onOpen` and `onClose` (near line 150); `onSave(abs)` maps to `rel` and calls `clone.pairBound(rel)` when
   the file is bound. In `unbind` (near line 431), capture `bound.get(abs)?.mirrorState?.()` and the handle's
   document id **before** `dispose()`, and after it call `clone.pairBound(rel, { mirror, docId })` in the background.
   `CloneHost.mirrorOf(rel)` is `this.bound.get(this.absOf(rel))?.mirrorState?.() ?? null`.
-- [ ] `attachments.ts`: `clearBaseline(rel)` (sets `baseline = null`, `baselineText = undefined`, persists). A stale
+- [x] `attachments.ts`: `clearBaseline(rel)` (sets `baseline = null`, `baselineText = undefined`, persists). A stale
   baseline while the buffer stays bound is harmless to the text, because `reconcile` returns at once for a bound file
   (decision V; comment at the existing `isBound` early returns in `project-sync.ts` near lines 641 and 669), and the
   unbind case keeps it from going stale across a close. The splice and the re-pair are
   [GS-15](gs-15-keystrokes-during-pause.md)'s and [GS-13c-2b](gs-13c2b-repair-rebind.md)'s calls of `pairBound`.
-- [ ] Gate: the vitest suite in `vscode-sync-experiment` and its typecheck. The save event needs a real editor for a
+- [x] Gate: the vitest suite in `vscode-sync-experiment` and its typecheck. The save event needs a real editor for a
   full check: say in "Notes from the run" whether VS Code was available.
 
 ## Out of scope
@@ -163,7 +163,16 @@ splice (GS-15); the re-pair after leaving inert (GS-13c-2b); startup (GS-16).
 
 ## Notes from the run
 
-(Filled in when the plan runs.)
+- Tests 1 to 6 are in `vscode-sync-experiment/src/core/clone/pair-bound.test.ts`; they failed first on the missing
+  names (`deferApply`, `holdApply`, `onSave`, `mirrorState`, `beforeReadDisk`), then passed. Full vitest suite: 52 files,
+  505 passed, 1 skipped. `tsc --noEmit` clean for the extension, `e2e` and `demo` projects.
+- Decided: `pairBound` reads the mirror before the disk and pairs the captured mirror with the disk text, so a mirror
+  that moves during the read cannot mismatch key and heads. An unbind whose disk is missing drops the baseline.
+  `unbind` skips `pairBound` when the path no longer maps to a handle (the version-switch path calls `untrack`, which
+  deletes the handle first), so the swap is also covered before the post-read identity check.
+  `FakeBufferHost.save` is now async (it writes the file). Test 5 leaves the buffer unsaved so git can switch branches.
+- VS Code was not available: `VscodeBufferHost.onSave` (`onDidSaveTextDocument` with the `isDirty` test) is typechecked
+  but not exercised in a real editor.
 
 ## Clears
 

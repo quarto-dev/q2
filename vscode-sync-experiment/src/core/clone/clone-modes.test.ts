@@ -7,10 +7,14 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { ADOPT_CONFIRM } from '@quarto/quarto-git-epochs';
 import type { TestHub } from '@quarto/quarto-sync-client/testing';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { cleanupGitTempDirs, commitAll, put } from './git-fixtures';
 import { abs, editDisk, git, makeCloneEnv, readDisk, type CloneEnv } from './clone-harness';
-import { readRecord } from './record';
+import { Repo } from '@automerge/automerge-repo/slim';
+import { baselineKey } from '@quarto/quarto-git-epochs/baseline';
+import { createGitProbe } from '@quarto/quarto-git-epochs/probe';
+import { usableBaseline } from './baseline';
+import { readRecord, writeRecord } from './record';
 import { rebindFolder } from './rebind';
 import { findDoc } from '../repo';
 import { readProjectMeta } from '../meta';
@@ -42,6 +46,7 @@ const sideBranch = (clone: string) => {
 };
 const blobOf = (e: CloneEnv, rel: string, rev = 'HEAD') => git(e.clone, 'rev-parse', `${rev}:${rel}`);
 const docIdOf = (e: CloneEnv, rel: string) => e.sync.cloneState()!.attached[rel];
+const key = (t: string) => baselineKey(Buffer.from(t, 'utf8'), false);
 const events = async (e: CloneEnv) =>
   (await fs.readFile(path.join(e.clone, '.quarto-hub', 'events.jsonl'), 'utf8').catch(() => ''))
     .split('\n')
@@ -151,7 +156,7 @@ describe('startup rule (spec 9)', () => {
   it('a detached file stays detached across a restart', async () => {
     const e = await env({ 'a.qmd': 'A\n' }, sideBranch);
     await detachedA(e);
-    expect((await readRecord(e.clone))?.detached).toEqual(['a.qmd']);
+    expect((await readRecord(e.clone))?.files['a.qmd']?.state).toBe('detached');
     await e.restart();
     expect(e.sync.cloneState()!.detached).toEqual(['a.qmd']);
     expect(await readDisk(e, 'a.qmd')).toBe('my own edit\n');
@@ -399,5 +404,259 @@ describe('a doc live under one path only (G12)', () => {
     await e.other.edit(bDoc, 'B changed later\n');
     await sleep(300);
     expect(e.sync.docText('a.qmd')).toBe('A2\n'); // the fork diverges independently
+  });
+});
+
+/** GS-12a: every attach site leaves the lifecycle table's fields (test 7). */
+describe('the attach-blob lifecycle (GS-12a test 7)', () => {
+  const recordOf = async (e: CloneEnv, rel: string) => {
+    await e.flushStore();
+    await (e.sync as unknown as { clone: { records: { flush(): Promise<void> } } }).clone.records.flush();
+    return (await readRecord(e.clone))?.files[rel];
+  };
+  const consistent = (e: CloneEnv, rel: string) => expect(e.sync.attachmentOf(rel)?.doc).toBe(docIdOf(e, rel));
+
+  it('a startup attach: blob is HEAD\'s, gen is the registry\'s, the baseline is the disk', async () => {
+    const e = await env({ 'a.qmd': 'A\n' });
+    const entry = e.sync.registryView().entries.find((x) => x.path === 'a.qmd')!;
+    const a = e.sync.attachmentOf('a.qmd')!;
+    expect(a).toMatchObject({ doc: entry.doc, blob: blobOf(e, 'a.qmd'), gen: entry.gen, state: 'attached' });
+    expect(a.baseline?.key).toBe(key('A\n'));
+    expect(await recordOf(e, 'a.qmd')).toMatchObject({ doc: entry.doc, blob: blobOf(e, 'a.qmd'), state: 'attached' });
+    consistent(e, 'a.qmd');
+  });
+
+  it('Create (create-from-disk): blob = HEAD blob, gen = the registered one, baseline from the disk', async () => {
+    const e = await env({ 'a.qmd': 'A\n' }, (clone) => {
+      git(clone, 'switch', '-q', '-c', 'side');
+      put(clone, 'new.qmd', 'NEW\n');
+      commitAll(clone, 'add new');
+      git(clone, 'switch', '-q', 'main');
+    });
+    git(e.clone, 'switch', '-q', 'side');
+    await e.settle();
+    const entry = e.sync.registryView().entries.find((x) => x.path === 'new.qmd')!;
+    expect(e.sync.attachmentOf('new.qmd')).toMatchObject({ doc: entry.doc, blob: blobOf(e, 'new.qmd'), gen: entry.gen, state: 'attached' });
+    expect(e.sync.attachmentOf('new.qmd')!.baseline?.key).toBe(key('NEW\n'));
+    expect(await recordOf(e, 'new.qmd')).toMatchObject({ doc: entry.doc, gen: entry.gen });
+    consistent(e, 'new.qmd');
+  });
+
+  it('Join: the disk is written and the baseline is the written key', async () => {
+    const e = await env({ 'a.qmd': 'A\n' }, sideBranch);
+    const other = await e.other.register('a.qmd', blobOf(e, 'a.qmd', 'side'), 'A2 plus live\n');
+    await waitFor(() => e.sync.registryView().entries.some((x) => x.doc === other), 'registration');
+    git(e.clone, 'switch', '-q', 'side');
+    await e.settle(() => docIdOf(e, 'a.qmd') === other);
+    await waitFor(async () => (await readDisk(e, 'a.qmd')) === 'A2 plus live\n', 'the join write');
+    const a = e.sync.attachmentOf('a.qmd')!;
+    expect(a).toMatchObject({ doc: other, blob: blobOf(e, 'a.qmd'), state: 'attached', pending: null });
+    expect(a.baseline?.key).toBe(key('A2 plus live\n'));
+    consistent(e, 'a.qmd');
+  });
+
+  it('detach-and-ask: state detached, gen null, baseline null, blob kept; adopt then re-attaches with a written baseline', async () => {
+    const e = await env({ 'a.qmd': 'A\n' }, sideBranch);
+    const mine = docIdOf(e, 'a.qmd')!;
+    const oldBlob = blobOf(e, 'a.qmd', 'main');
+    const other = await detachedA(e);
+    // the file had a handle, so only `detach` runs: its own doc and the blob it had are kept
+    expect(e.sync.attachmentOf('a.qmd')).toMatchObject({ doc: mine, state: 'detached', gen: null, baseline: null, blob: oldBlob });
+    expect(await recordOf(e, 'a.qmd')).toMatchObject({ state: 'detached', gen: null });
+    consistent(e, 'a.qmd');
+    e.host.notifier.choices.push('Replace');
+    expect(await e.sync.adopt('a.qmd')).toBe(true);
+    const a = e.sync.attachmentOf('a.qmd')!;
+    expect(a).toMatchObject({ doc: other, state: 'attached', noticed: false });
+    expect(a.gen).not.toBeNull();
+    expect(a.baseline?.key).toBe(key('A2 shared\n'));
+  });
+
+  it('maybeReattach: contents became equal, attached again with a baseline', async () => {
+    const e = await env({ 'a.qmd': 'A\n' }, sideBranch);
+    const other = await detachedA(e);
+    await editDisk(e, 'a.qmd', 'A2 shared\n');
+    await waitFor(() => e.sync.cloneState()!.detached.length === 0, 're-attach');
+    expect(e.sync.attachmentOf('a.qmd')).toMatchObject({ doc: other, state: 'attached', blob: blobOf(e, 'a.qmd') });
+    expect(e.sync.attachmentOf('a.qmd')!.baseline?.key).toBe(key('A2 shared\n'));
+  });
+
+  it('a relabel after the owner commits: blob moves to the new blob and gen equals the registry\'s', async () => {
+    const e = await env({ 'a.qmd': 'A\n' });
+    const doc = docIdOf(e, 'a.qmd')!;
+    const before = e.sync.attachmentOf('a.qmd')!.baseline;
+    await fs.writeFile(abs(e, 'a.qmd'), 'A committed\n');
+    await e.settle(() => e.sync.cloneState() !== null);
+    commitAll(e.clone, 'edit a');
+    const newBlob = blobOf(e, 'a.qmd');
+    await e.settle(() => e.sync.attachmentOf('a.qmd')?.blob === newBlob);
+    const entry = e.sync.registryView().entries.find((x) => x.path === 'a.qmd' && x.blob === newBlob && x.doc === doc)!;
+    expect(entry).toBeTruthy();
+    expect(e.sync.attachmentOf('a.qmd')).toMatchObject({ doc, blob: newBlob, gen: entry.gen, state: 'attached' });
+    expect(before).not.toBeNull();
+  });
+
+  it('useMyCheckout detaches, and a removed file is marked removed', async () => {
+    const e = await env({ 'a.qmd': 'A\n', 'b.qmd': 'B\n' });
+    await e.sync.cloneState();
+    git(e.clone, 'rm', '-q', 'b.qmd');
+    commitAll(e.clone, 'remove b');
+    await e.settle();
+    expect(e.sync.attachmentOf('b.qmd')?.state).toBe('removed');
+    expect((await recordOf(e, 'b.qmd'))?.state).toBe('removed');
+  });
+});
+
+describe('GS-12a tests 8 to 13 and 15', () => {
+  it('test 15: options.clone.probe reaches the engine, in the first run and after restart', async () => {
+    let n = 0;
+    let real: ReturnType<typeof createGitProbe> | undefined;
+    const probe = new Proxy({} as ReturnType<typeof createGitProbe>, {
+      get: (_t, k) => {
+        if (k === 'headSha') return (...a: []) => (n++, real!.headSha(...a));
+        const v = (real as never as Record<string | symbol, unknown>)[k];
+        return typeof v === 'function' ? v.bind(real) : v;
+      },
+    });
+    const e = await makeCloneEnv(hub, { 'a.qmd': 'A\n' }, { prepare: (clone) => void (real = createGitProbe({ cwd: clone })), options: { clone: { probe } } });
+    envs.push(e);
+    expect(n).toBeGreaterThan(0);
+    const first = n;
+    await e.restart();
+    expect(n).toBeGreaterThan(first);
+  });
+
+  it('test 8: a participating file whose disk file is absent keeps its previous blob and is decided again', async () => {
+    const e = await env({ 'a.qmd': 'A\n', 'b.qmd': 'B\n' }, (clone) => {
+      git(clone, 'switch', '-q', '-c', 'side');
+      put(clone, 'a.qmd', 'A2\n');
+      put(clone, 'b.qmd', 'B2\n');
+      commitAll(clone, 'both');
+      git(clone, 'switch', '-q', 'main');
+    });
+    const oldBlob = blobOf(e, 'a.qmd');
+    // git rewrites both files; a.qmd's disk file vanishes before the decision reads it
+    git(e.clone, 'switch', '-q', 'side');
+    await fs.rm(abs(e, 'a.qmd'));
+    await e.settle();
+    expect(e.sync.attachmentOf('a.qmd')?.blob).toBe(oldBlob); // not recorded as decided
+    expect(e.sync.attachmentOf('b.qmd')?.blob).toBe(blobOf(e, 'b.qmd'));
+    expect((await readRecord(e.clone))?.head).toBe(git(e.clone, 'rev-parse', 'HEAD'));
+  });
+
+  it('test 9: createDoc takes the disk text, not a dirty buffer\'s, so the attachment has a baseline', async () => {
+    const e = await env({ 'a.qmd': 'A\n' }, sideBranch);
+    const a = abs(e, 'a.qmd');
+    e.host.buffers.open(a, 'A\n');
+    await waitFor(() => e.host.buffers.bindings.has(a), 'the binding');
+    e.host.buffers.type(a, 'typed, not saved\n');
+    git(e.clone, 'switch', '-q', 'side');
+    await e.settle();
+    expect(e.sync.docText('a.qmd')).toBe('A2\n');
+    expect(e.sync.attachmentOf('a.qmd')?.baseline).not.toBeNull();
+  });
+
+  it('test 10: after a kill the record holds the baseline the write recorded and clean is false; fabricated heads are unusable', async () => {
+    const e = await env({ 'a.qmd': 'A\n' });
+    const doc = docIdOf(e, 'a.qmd')!;
+    await e.other.edit(doc, 'A live\n');
+    await waitFor(async () => (await readDisk(e, 'a.qmd')) === 'A live\n', 'live edit on disk');
+    await e.flushStore();
+    const base = e.sync.attachmentOf('a.qmd')!.baseline;
+    await (e.sync as unknown as { clone: { records: { flush(): Promise<void> } } }).clone.records.flush();
+    const rec = (await readRecord(e.clone))!; // what a kill at this moment leaves behind: nothing more is written
+    expect(rec.clean).toBe(false);
+    expect(rec.files['a.qmd']!.baseline).toEqual({ key: base!.key, heads: [...base!.heads] });
+    await e.kill();
+    // a record whose heads exist in no document is unusable
+    const handle = (await findDoc<{ text: string }>(e.other.repo, doc)) as never;
+    const fake = { key: base!.key, heads: ['9'.repeat(64)] } as never;
+    expect(usableBaseline({ baseline: fake, handle } as never)).toBe(false);
+    await writeRecord(e.clone, { ...rec, files: { 'a.qmd': { ...rec.files['a.qmd']!, baseline: { key: base!.key, heads: ['9'.repeat(64)] } } } });
+    expect((await readRecord(e.clone))!.files['a.qmd']!.baseline!.heads).toEqual(['9'.repeat(64)]);
+  });
+
+  it('test 11: dispose flushes the store first and only then writes clean: true', async () => {
+    const e = await env({ 'a.qmd': 'A\n' });
+    expect((await readRecord(e.clone))?.clean).toBe(false);
+    const release = e.holdStoreWrites();
+    await e.other.edit(docIdOf(e, 'a.qmd')!, 'A held\n');
+    await waitFor(() => e.sync.docText('a.qmd') === 'A held\n', 'the edit');
+    const done = e.sync.dispose();
+    await sleep(400);
+    expect((await readRecord(e.clone))?.clean).toBe(false); // the flush has not finished
+    release();
+    await done;
+    expect((await readRecord(e.clone))?.clean).toBe(true);
+  });
+
+  it('test 12: a startup over many files makes a constant number of record writes', async () => {
+    const files: Record<string, string> = {};
+    for (let i = 0; i < 20; i++) files[`f${i}.qmd`] = `F${i}\n`;
+    const e = await env(files);
+    expect(e.sync.cloneRecordWrites()).toBeLessThanOrEqual(4);
+  });
+
+  it('test 13: kill() can beat the store (decision BJ) and abort() never calls Repo.shutdown()', async () => {
+    const e = await env({ 'a.qmd': 'A\n' });
+    const doc = docIdOf(e, 'a.qmd')!;
+    e.dropStoreWrites();
+    await e.other.edit(doc, 'lost\n');
+    await waitFor(() => e.sync.docText('a.qmd') === 'lost\n', 'the edit');
+    const shutdown = vi.spyOn(Repo.prototype, 'shutdown');
+    await e.kill();
+    expect(shutdown).not.toHaveBeenCalled();
+    shutdown.mockRestore();
+    expect((await readRecord(e.clone))?.clean).toBe(false);
+    // (b) flushed first: survives
+    await e.other.edit(doc, 'kept\n');
+    await waitFor(() => e.sync.docText('a.qmd') === 'kept\n', 'the edit');
+    await e.flushStore();
+    e.dropStoreWrites();
+    await e.kill();
+    const stored = await fs.readdir(path.join(e.clone, '.quarto-hub', 'automerge')).catch(() => []);
+    expect(stored.length).toBeGreaterThan(0);
+  });
+});
+
+describe('participation attributes (GS-20a, R1)', () => {
+  const fakeFilter = (clone: string) => {
+    // The smudge changes the checked-out content, so the file never equals its blob (the R1 symptom).
+    git(clone, 'config', 'filter.fake.clean', 'sed "s/^S://"');
+    git(clone, 'config', 'filter.fake.smudge', 'sed "s/^/S:/"');
+  };
+  /** A branch `side` where a.qmd changes and `.gitattributes` marks it filtered; main has neither. */
+  const filteredSide = (clone: string) => {
+    fakeFilter(clone);
+    git(clone, 'switch', '-q', '-c', 'side');
+    put(clone, '.gitattributes', '*.qmd filter=fake\n');
+    put(clone, 'a.qmd', 'A2\n');
+    commitAll(clone, 'filter and a2');
+    git(clone, 'switch', '-q', 'main');
+  };
+
+  it('a checkout across a version of a filtered file does not detach it, and it syncs as an ordinary file', async () => {
+    const e = await env({ 'a.qmd': 'A\n', 'b.qmd': 'B\n' }, filteredSide);
+    const other = await e.other.register('a.qmd', blobOf(e, 'a.qmd', 'side'), 'A2 shared\n');
+    await waitFor(() => e.sync.registryView().entries.some((x) => x.doc === other), 'registration');
+    git(e.clone, 'switch', '-q', 'side');
+    await e.settle();
+    expect(await readDisk(e, 'a.qmd')).toBe('S:A2\n'); // the smudge ran, so the disk differs from the blob
+    expect(e.sync.cloneState()!.detached).toEqual([]);
+    // Ordinary file: a disk edit reaches the document.
+    await editDisk(e, 'a.qmd', 'edited on disk\n');
+    await waitFor(() => e.sync.docText('a.qmd') === 'edited on disk\n', 'the disk edit reaching the doc');
+  });
+
+  it('the removal trap: a commit that adds the attribute marks no file removed and deletes no pointer entry', async () => {
+    const batches: import('./pointer-writer').PointerBatch[] = [];
+    const e = await makeCloneEnv(hub, { 'a.qmd': 'A\n', 'b.qmd': 'B\n' }, { prepare: fakeFilter, pointer: { applyDecision: async (b) => void batches.push(b) } });
+    envs.push(e);
+    put(e.clone, '.gitattributes', '*.qmd filter=fake\n');
+    commitAll(e.clone, 'add the attribute');
+    await e.settle();
+    expect(batches.flatMap((b) => b.removals)).toEqual([]);
+    expect(e.sync.attachmentOf('a.qmd')?.state).not.toBe('removed');
+    expect(e.sync.attachmentOf('b.qmd')?.state).not.toBe('removed');
   });
 });

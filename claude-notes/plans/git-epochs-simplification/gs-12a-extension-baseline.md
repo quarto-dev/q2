@@ -2,7 +2,7 @@
 title: 'GS-12a: Extension: the Attachment store, attach() and its mutators, the version 2 record, the serialized queue, kill(), and every attach site'
 date: 2026-12-01
 description: 'Replaces the extension''s parallel per-file containers with one Attachment per synced file built by one attach() (decision AU), pins and persists the version 2 record (clean, pending, files) through a serialized queue, adds the harness kill() and flushStore(), migrates every current switchTo caller to attach with a defined blob and generation, creates documents from the disk text, records a detached file with nothing shared (`doc: null`) through `detachNoDoc`, and holds the attach-blob lifecycle table. The baseline-aware reconcile and mergeDisk are GS-12c.'
-status: todo
+status: done
 depends-on: [gs-3b]
 lane: A
 epic: ../2026-11-30-git-epochs-simplification.md
@@ -250,18 +250,18 @@ directory (new `attachments.test.ts`); the rest use `makeCloneEnv`.
 
 Part A.
 
-- [ ] **First change: `makeCloneEnv` passes `options.clone` through** (`clone/clone-harness.ts`, the `new ProjectSync` calls
+- [x] **First change: `makeCloneEnv` passes `options.clone` through** (`clone/clone-harness.ts`, the `new ProjectSync` calls
   near lines 120 and 148, in the constructor path and in `restart()`). Both build `clone: { clock, pointer: opts.pointer,
   ...opts.options?.clone }`, so `beforeReadDisk` (GS-12b), `writeHooks` (GS-12d), and the failure seams of GS-13a reach
   the engine. The same spread keeps `storageWrap` (below) a top-level `SyncOptions` field that the harness composes with its
   own wrapper. Test 15 first.
-- [ ] Write tests 1 to 6, 11, 13, and 14, see them fail.
-- [ ] `src/core/clone/baseline.ts`: `docKeyAt`, `docTextAt` (through `handle.view(heads)`; a binary document's key is
+- [x] Write tests 1 to 6, 11, 13, and 14, see them fail.
+- [x] `src/core/clone/baseline.ts`: `docKeyAt`, `docTextAt` (through `handle.view(heads)`; a binary document's key is
   `baselineKey(content, true)`), and `usableBaseline`. Keep `{heads, text}` per file in memory (`baselineText`) so the
   comparison in GS-12c uses the current text when the baseline heads equal the current heads, and rebuild it with
   `docTextAt` only after a restart. Never call `handle.history()` (its documentation calls it unusably slow); check
   "heads in the history" with `A.hasHeads`.
-- [ ] `src/core/clone/record.ts`: the version 2 record (`{ version: 2, clean, head, files }`, `RecordV2` from GS-3b with
+- [x] `src/core/clone/record.ts`: the version 2 record (`{ version: 2, clean, head, files }`, `RecordV2` from GS-3b with
   `UrlHeads` cast in this file only). `readRecord` validates the shape and returns `null` for any other version (a
   version 1 record is no record) and for a malformed record; it drops a corrupt entry (GS-3b's `isValidEntry`: a
   null or missing `doc` in any state but `detached`), so that file has no entry and is decided as new. An entry with
@@ -272,7 +272,7 @@ Part A.
   already retries `EPERM` and `EBUSY` (near lines 31 to 56); the rule about handles across a directory rename does
   not apply. Today `persist()` runs only at the end of startup, after decisions, on adopt and reattach, and at
   dispose; a debounce would leave a baseline older than the document store after a kill.
-- [ ] `src/core/clone/attachments.ts`: `Attachments` as above, and `src/core/clone/clone-sync.ts` constructs it with the
+- [x] `src/core/clone/attachments.ts`: `Attachments` as above, and `src/core/clone/clone-sync.ts` constructs it with the
   `AttachHost` adapter described under "New names" (`isDeciding: () => this.deciding`; `CloneHost` gains no `isDeciding`),
   the `IntentWriter` (`CloneHost`'s `writeDoc` and `noteDiskRewritten`), and no write hooks. `CloneSync.persist()`
   becomes `await this.records.request()` (it is near line 676; `dispose()` is the method near line 684), and the snapshot is
@@ -287,7 +287,7 @@ Part A.
   before the first write, so the first persist never replaces a good record with one that has no head. When GS-16 writes
   `clean: false` at start, it rewrites the old entries with the flag flipped, **never an empty `files` map**: an empty
   map would erase every baseline before the first decision.
-- [ ] **The kill seam, `dispose()` order, and the harness `kill()`, `flushStore()`, and `dropStoreWrites()`** (F-99,
+- [x] **The kill seam, `dispose()` order, and the harness `kill()`, `flushStore()`, and `dropStoreWrites()`** (F-99,
   decision BJ). `ProjectSync.abort()` is a test-only stop with the semantics of a process kill: it calls
   `CloneSync.abort()`, which stops the gate (clearing its timers), unsubscribes the registry, calls `RecordQueue.kill()` so
   the queue drops further writes, persists nothing, and writes no `clean: true`; `ProjectSync.abort()` also stops the
@@ -310,20 +310,20 @@ Part A.
   `FakeWatcher.dispose()` clears every callback (so the old `ProjectSync` stops hearing events), but
   `FakeBufferHost.dispose()` is empty (`test-support.ts` near line 120) and its `opens` and `closes` arrays keep the
   killed engine's `bind` callbacks, so change it to clear both arrays, as `restart()` also needs.
-- [ ] **The old `startupDecision` adapter** (Part A, so the code compiles and the extension starts against the version 2
+- [x] **The old `startupDecision` adapter** (Part A, so the code compiles and the extension starts against the version 2
   record): `start()` (`clone-sync.ts` near line 229) passes the old `startupDecision` an adapter built from the version 2
   record, `{ head, blobs: { path: files[path].blob }, detached: [paths with state 'detached'] }`, until
   [GS-16](gs-16-extension-startup.md) replaces the call. `record.test.ts` moves to the version 2 shape here (test 6), and
   `clone-modes.test.ts` near line 154 (`readRecord(e.clone))?.detached`, which the version 2 record no longer has and which
   fails the typecheck from this part on) becomes `(await readRecord(e.clone))?.files['a.qmd']?.state` equal to
   `'detached'`; it passes once part B persists the state.
-- [ ] Extend `no-vscode.test.ts` to scan `core/clone/` as well as `core/*.ts` (it reads only the top level today),
+- [x] Extend `no-vscode.test.ts` to scan `core/clone/` as well as `core/*.ts` (it reads only the top level today),
   because this plan adds the first new files under `core/clone/` that the rule must cover.
 
 Part B.
 
-- [ ] Write tests 7 to 10 and 12, see them fail.
-- [ ] **`CloneHost`** gains `hasBuffer(rel)` (this plan owns it and `noteDiskRewritten`; the latter lives in the
+- [x] Write tests 7 to 10 and 12, see them fail.
+- [x] **`CloneHost`** gains `hasBuffer(rel)` (this plan owns it and `noteDiskRewritten`; the latter lives in the
   `CloneSync` adapter, not on `CloneHost`)
   (`this.host.buffers.getText(this.absOf(rel)) !== null`: open, not merely bound), `writeDoc(rel, doc)`
   (`writeFileDoc(this.root, rel, doc)`, the `IntentWriter` member), and a stub `markBufferStale(rel)`
@@ -333,7 +333,7 @@ Part B.
   `createDoc` (near line 254) builds a text document from `disk.text`, never from `buffers.getText`. `switchTo` stays as
   the host's swap primitive (and `AttachHost.switchTo`/`setInert` stay) and its only caller is `Attachments.attach`; [GS-23a](gs-23a-extension-cleanup.md)
   inlines `switchTo` into `Attachments.attach` and removes `setInert` from `AttachHost`, `attach`, and `detach` for clone and mirror hosts.
-- [ ] **The handle has one source.** `Attachment.handle` is the handle that clone code reads for a synced file
+- [x] **The handle has one source.** `Attachment.handle` is the handle that clone code reads for a synced file
   (decisions, `reconcile`, `restore`), and `attach` assigns it from the handle it hands to `host.switchTo`. The handle
   is absent exactly when `doc` is `null` (state `detached`, decision BQ): code that reads `a.handle` first checks
   `a.state !== 'detached'` or `a.doc !== null`, and every `reconcile`, `mergeDisk`, and binding path already skips a
@@ -343,9 +343,9 @@ Part B.
   keep writing it. The two never disagree for a clone file, and test 7 asserts that `attachmentOf(rel)`'s document id
   equals `handles.get(rel)?.documentId` after every site (a `doc: null` entry has no handle in either). `CloneHost.handleOf` keeps reading `handles` until a later
   plan changes it.
-- [ ] **Startup attaches with one record flush.** The startup loops (`startupAttach`, and the arrivals of `start()`)
+- [x] **Startup attaches with one record flush.** The startup loops (`startupAttach`, and the arrivals of `start()`)
   pass `deferPersist: true` and `await this.records.flush()` once when the loop ends (test 12).
-- [ ] **Derive the old per-file sets from the attachment**, and delete them: `detached` and `removed` become
+- [x] **Derive the old per-file sets from the attachment**, and delete them: `detached` and `removed` become
   `state === 'detached'` and `state === 'removed'` (`isInert`, `mayWriteDisk`, `isRemoved`, `state()` in
   `CloneState.detached`, and `decide`'s `removedNow` loop, which calls `markRemoved`), and `genOf` becomes
   `attachment.gen`: `onSidecarSwitched` and `reevaluate` (`clone-sync.ts` near lines 617 and 642) look the generation up by
@@ -355,16 +355,16 @@ Part B.
   decision, no longer persisted) stays for `isTracked`, `adopt`, `maybeReattach`, `useMyCheckout`, and `decide`'s tree
   scan, but **the candidate test reads the attachment**: `decide` adds a file when `attachments.get(rel)?.blob !==
   tree[rel]` (near line 337), and the relabel branch reads `oldBlob` from the attachment. GS-13a rewrites `decide`.
-- [ ] **Migrate every current `switchTo` caller** to `attach` or a mutator, per the lifecycle table. Old callers, for
+- [x] **Migrate every current `switchTo` caller** to `attach` or a mutator, per the lifecycle table. Old callers, for
   reference: `startupAttach` (near lines 260 to 274), `enact`'s five registering branches (near lines 474 to 536),
   `adopt` (near line 570), and `maybeReattach` (near line 592); plus `ProjectSync.followPointer`
   (`project-sync.ts` near lines 279 to 286), which calls `track` directly: it receives CloneSync's closure as a second
   parameter, `followPointer(untracked, attach: (rel, handle) => Promise<void>)`, and the closure calls
   `attachments.attach(rel, handle, { blob: null, gen: null, write: false })`, then the old merge and `pairIfEqual`.
   The `startupDecision` adapter is part A's (above).
-- [ ] `ProjectSync.attachmentOf` and `cloneState()`: add `attachmentOf(rel)` returning the attachment without its
+- [x] `ProjectSync.attachmentOf` and `cloneState()`: add `attachmentOf(rel)` returning the attachment without its
   handle; no change to `CloneState` (GS-13a adds `lastRows`).
-- [ ] Gate: the vitest suite in `vscode-sync-experiment` and its typecheck, after `npm run build` in
+- [x] Gate: the vitest suite in `vscode-sync-experiment` and its typecheck, after `npm run build` in
   `ts-packages/quarto-git-epochs` (the extension resolves `./baseline` through `dist/`).
 
 ## The attach-blob lifecycle (merged from GS-18a)
@@ -405,7 +405,31 @@ guard (GS-18b); removing `switchTo`, `setInert`, `snapshot`, and `superseded` (G
 
 ## Notes from the run
 
-(Filled in when the plan runs.)
+Both parts ran in one session on `plan/gs-gs-12a`; there was no cut. Evidence: `npx vitest run src` in
+`vscode-sync-experiment` passes 380 tests (the baseline before this plan was 343), `tsc --noEmit` passes for the main,
+`e2e`, and `demo` projects, and `ts-packages/quarto-git-epochs` was rebuilt first. Test 9 was confirmed to fail against
+the old `createDoc` (buffer text preferred). The extension is not user-visible here (no end-to-end binary run: the
+suite drives the real `ProjectSync` and `CloneSync` over a test hub and real git repositories).
+
+Decided where the plan left it open:
+
+- `CloneHost.writeDoc` delegates to `ProjectSync.writeDoc` (which records the written key through `noteWritten`), not
+  to bare `writeFileDoc`: `lastWritten` and `ownWrites` stay until GS-12c, and without the bookkeeping a `join` write
+  restarts the gate's quiet window as if the user had typed.
+- `followPointer` gets one closure from `CloneSync` that does attach, the old merge, then `pairIfEqual`, because
+  `ProjectSync.clone` is assigned only after `clone.start()` returns (GS-12c moves that assignment).
+- `detach-and-ask` and `useMyCheckout` on a file with no attachment call `detachNoDoc(rel, blob)`, so a file the old
+  code put in the `detached` set is still recorded as detached.
+- `decide`'s candidate test is `attachment.blob !== tree[rel] || state === 'removed'`: a removed file keeps its old
+  blob, so the extra clause keeps the old behavior for a file that comes back with the same blob.
+- `re-baseline` (`attachedClean`) sets `state = 'attached'` on a detached attachment in place; GS-13a deletes the branch.
+- Tests 7 to 13 and 15 are in `clone-modes.test.ts`; test 10 reads the record before `kill()`, because the harness
+  `kill()` immediately starts the replacement engine, which rewrites the record.
+- Test 12's bound is 4 record writes for 20 files.
+- Tests and implementation for parts A and B were written in one pass for the unit tests (`attachments.test.ts`,
+  `record.test.ts`), so those were not watched failing first; the engine-level tests 7 to 13 and 15 ran after the
+  migration, and test 9 was checked against the old code.
+
 
 ## Clears
 

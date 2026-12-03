@@ -59,6 +59,10 @@ export class VscodeBufferHost implements BufferHost {
   onClose(cb: (absPath: string) => void): void {
     this.disposables.push(vscode.workspace.onDidCloseTextDocument((d) => d.uri.scheme === 'file' && cb(d.uri.fsPath)));
   }
+  onSave(cb: (absPath: string) => void): void {
+    // typing can continue while a save runs, hence the isDirty test; pairBound repeats the text test
+    this.disposables.push(vscode.workspace.onDidSaveTextDocument((d) => d.uri.scheme === 'file' && !d.isDirty && cb(d.uri.fsPath)));
+  }
   bind(absPath: string, handle: DocHandle<TextDoc>, identity: Identity, hooks?: BindHooks): BufferBinding | null {
     const document = this.docOf(absPath);
     if (!document) return null;
@@ -68,6 +72,7 @@ export class VscodeBufferHost implements BufferHost {
       sendMoved: () => binding.sendMoved(),
       reconcile: () => binding.reconcile(),
       setInert: (inert) => binding.setInert(inert),
+      mirrorState: () => binding.mirrorState(),
     };
   }
   dispose(): void {

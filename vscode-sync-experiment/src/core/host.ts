@@ -8,7 +8,7 @@
  * the core's business. The text logic itself (diff, splice, echo guard,
  * convergence pass) is shared: `TextBindingCore`.
  */
-import type { DocHandle } from '@automerge/automerge-repo/slim';
+import type { DocHandle, UrlHeads } from '@automerge/automerge-repo/slim';
 import type { Identity } from './presence';
 import type { TextDoc } from './text-binding';
 
@@ -33,6 +33,8 @@ export interface BufferBinding {
   reconcile?(): void;
   /** A detached file (G27): drop local edits and skip remote changes, keeping the handle. */
   setInert?(inert: boolean): void;
+  /** The text and heads this binding believes the buffer and the document share (the mirror). */
+  mirrorState?(): { text: string; heads: UrlHeads };
 }
 
 /** What the sync core asks of a binding it asks the host to create. */
@@ -55,6 +57,8 @@ export interface BufferHost {
   openPaths(): string[];
   onOpen(cb: (absPath: string) => void): void;
   onClose(cb: (absPath: string) => void): void;
+  /** A buffer was saved and its disk write finished. Reported only for a clean buffer (`!document.isDirty`). */
+  onSave(cb: (absPath: string) => void): void;
   /**
    * Bind the open buffer to `handle` (two-way text sync, plus whatever the
    * host adds, such as cursors). Null when the host cannot bind it.

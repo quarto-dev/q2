@@ -90,4 +90,24 @@ describe('SwapNotices', () => {
     unmount();
     expect(off).toHaveBeenCalledTimes(1);
   });
+
+  it('renders the discard notice inside the same live region, with its own dismiss button (GS-11)', () => {
+    const { store } = setup();
+    expect(screen.queryByTestId('discard-notice')).toBeNull();
+    act(() => store.showDiscardNotice('The project owner discarded uncommitted changes to this file.'));
+    const el = screen.getByTestId('discard-notice');
+    expect(el.closest('[data-testid="swap-notice-region"]')).not.toBeNull();
+    expect(el.textContent).toContain('discarded uncommitted changes to this file');
+
+    act(() => {
+      store.handle({ path: 'a.qmd', phase: 'done', oldDocId: 'x', newDocId: 'y' });
+      vi.advanceTimersByTime(10);
+    });
+    expect(screen.getByTestId('swap-notice')).not.toBeNull();
+    expect(screen.getByTestId('discard-notice')).not.toBeNull();
+
+    fireEvent.click(el.querySelector('button')!);
+    expect(screen.queryByTestId('discard-notice')).toBeNull();
+    expect(screen.getByTestId('swap-notice')).not.toBeNull();
+  });
 });

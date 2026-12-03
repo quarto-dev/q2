@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { Repo } from '@automerge/automerge-repo/slim';
 import { readIndexFields, viewOf, type Sidecar } from '@quarto/quarto-git-epochs';
 import type { IndexDocument } from '@quarto/quarto-automerge-schema';
-import { cleanupGitTempDirs, git, repoWith, rootCommits } from '../core/clone/git-fixtures';
+import { cleanupGitTempDirs, commitAll, git, initRepo, put, repoWith, rootCommits } from '../core/clone/git-fixtures';
 import { findDoc, webSocketAdapter } from '../core/repo';
 import { startHub } from '../core/test-support';
 import { ensureWasm } from '../core/wasm';
@@ -34,6 +34,34 @@ describe('publishGit', () => {
         ['sub/a.qmd', git(dir, 'rev-parse', 'HEAD:sub/a.qmd'), 0],
       ]);
       expect(index.files['index.qmd']).toBe(entries[0]!.doc);
+    } finally {
+      await reader.shutdown().catch(() => {});
+      await pub.stop();
+    }
+  });
+});
+
+describe('publishGit, participation attributes (GS-20a)', () => {
+  it('a filter or ident file gets a document and an index entry but no sidecar key', async () => {
+    const dir = initRepo();
+    git(dir, 'config', 'filter.fake.clean', 'cat');
+    git(dir, 'config', 'filter.fake.smudge', 'cat');
+    put(dir, '.gitattributes', 'filtered.qmd filter=fake\nident.qmd ident\n');
+    put(dir, 'plain.qmd', 'p\n');
+    put(dir, 'filtered.qmd', 'f\n');
+    put(dir, 'ident.qmd', 'i\n');
+    commitAll(dir);
+    const pub = await publishGit(dir, hub.url, hub);
+    const reader = new Repo({ network: [webSocketAdapter(hub.url)] });
+    try {
+      const index = (await findDoc<IndexDocument>(reader, pub.indexDocId)).doc()!;
+      const f = readIndexFields(index);
+      const sidecar = (await findDoc<Sidecar>(reader, f.epochs!)).doc()!;
+      expect(viewOf(sidecar).entries.map((e) => e.path).sort()).toEqual(['.gitattributes', 'plain.qmd']);
+      for (const p of ['plain.qmd', 'filtered.qmd', 'ident.qmd']) {
+        expect(index.files[p]).toBeTruthy();
+        expect(pub.docs[p]).toBeDefined();
+      }
     } finally {
       await reader.shutdown().catch(() => {});
       await pub.stop();

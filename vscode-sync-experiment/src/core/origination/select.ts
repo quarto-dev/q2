@@ -101,7 +101,10 @@ export async function selectFiles(dir: string, opts: SelectOptions = {}): Promis
     await probe.ready();
     kind = 'git';
     const [tracked, r, p, h] = await Promise.all([probe.lsTree(), probe.rootCommits(), probe.showPrefix(), probe.headSha()]);
-    rels = tracked.map((t) => ({ path: toSlashPath(t.path), blob: t.blob }));
+    // A file with a filter, ident, or working-tree-encoding attribute is shared as an ordinary file: no blob, so no
+    // registry key (R1). `lsTree` still returns every tracked file.
+    const excluded = await probe.filterAttributes(tracked.map((t) => t.path));
+    rels = tracked.map((t) => ({ path: toSlashPath(t.path), ...(excluded.has(t.path) ? {} : { blob: t.blob }) }));
     roots = r;
     prefix = p;
     head = h;

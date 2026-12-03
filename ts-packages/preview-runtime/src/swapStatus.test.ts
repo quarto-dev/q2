@@ -161,3 +161,56 @@ describe('default timers in a browser', () => {
     expect(store.getSnapshot().notice).not.toBeNull();
   });
 });
+
+describe('discard notice slot (GS-11)', () => {
+  it('is independent of swap notices: a later swap flush does not replace the discard line', () => {
+    const { clock, advance } = fakeClock();
+    const store = createSwapStatusStore({ quietMs: 10, clock });
+    store.showDiscardNotice('The project owner discarded uncommitted changes to this file.');
+    store.handle({ path: 'a.qmd', phase: 'done', oldDocId: 'x', newDocId: 'y' });
+    advance(10);
+    const snap = store.getSnapshot();
+    expect(snap.notice).not.toBeNull();
+    expect(snap.discardNotice).toBe('The project owner discarded uncommitted changes to this file.');
+  });
+
+  it('shows at once, without waiting for a swap, and counts a sequence', () => {
+    const store = createSwapStatusStore();
+    expect(store.getSnapshot().discardNotice).toBeNull();
+    expect(store.getSnapshot().discardSeq).toBe(0);
+    store.showDiscardNotice('same');
+    expect(store.getSnapshot().discardSeq).toBe(1);
+    store.showDiscardNotice('same');
+    expect(store.getSnapshot().discardSeq).toBe(2);
+    expect(store.getSnapshot().discardNotice).toBe('same');
+  });
+
+  it('dismissing one slot leaves the other', () => {
+    const { clock, advance } = fakeClock();
+    const store = createSwapStatusStore({ quietMs: 10, clock });
+    store.showDiscardNotice('d');
+    store.handle({ path: 'a.qmd', phase: 'done', oldDocId: 'x', newDocId: 'y' });
+    advance(10);
+    store.dismissDiscardNotice();
+    expect(store.getSnapshot().discardNotice).toBeNull();
+    expect(store.getSnapshot().notice).not.toBeNull();
+    store.showDiscardNotice('d2');
+    store.dismissNotice();
+    expect(store.getSnapshot().notice).toBeNull();
+    expect(store.getSnapshot().discardNotice).toBe('d2');
+  });
+
+  it('notifies subscribers and reset() clears both', () => {
+    const { clock, advance } = fakeClock();
+    const store = createSwapStatusStore({ quietMs: 10, clock });
+    const listener = vi.fn();
+    store.subscribe(listener);
+    store.showDiscardNotice('d');
+    expect(listener).toHaveBeenCalledTimes(1);
+    store.handle({ path: 'a.qmd', phase: 'done', oldDocId: 'x', newDocId: 'y' });
+    advance(10);
+    store.reset();
+    expect(store.getSnapshot().discardNotice).toBeNull();
+    expect(store.getSnapshot().notice).toBeNull();
+  });
+});

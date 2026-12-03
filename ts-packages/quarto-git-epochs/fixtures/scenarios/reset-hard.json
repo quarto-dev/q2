@@ -1,6 +1,9 @@
 {
   "id": "reset-hard",
   "title": "reset --hard discards edits the doc holds",
+  "peers": [
+    "hub"
+  ],
   "steps": [
     {
       "git": [
@@ -54,6 +57,9 @@
         "path": "a.qmd",
         "content": "edited\n"
       }
+    },
+    {
+      "sync": true
     },
     {
       "git": [

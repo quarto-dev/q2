@@ -49,6 +49,11 @@ vi.mock('@quarto/preview-runtime', () => ({
   getFileHandle: vi.fn().mockReturnValue(null),
 }));
 
+vi.mock('./discardNotice', () => ({ discardNotices: { bind: vi.fn() } }));
+
+import { discardNotices } from './discardNotice';
+const mockBind = vi.mocked(discardNotices.bind);
+
 import { getFileHandle } from '@quarto/preview-runtime';
 const mockGetFileHandle = vi.mocked(getFileHandle);
 
@@ -1086,5 +1091,48 @@ describe('presenceService — swaps (GE-7)', () => {
     h.deliver(remote('someone-else'));
     h.deliver({ type: 'moved', peerId: 'tab-b-peer' });
     expect(getRemotePresences().map((p) => p.peerId)).toEqual(['someone-else']);
+  });
+});
+
+describe('presenceService — discard watcher (GS-11)', () => {
+  beforeEach(() => {
+    _resetForTesting();
+    mockGetFileHandle.mockReset();
+    mockBind.mockClear();
+  });
+  afterEach(() => cleanupPresence());
+
+  it('setCurrentFile binds the watcher to the shown handle, and a missing handle or file unbinds', async () => {
+    await initPresence();
+    const h = { ...createEmitterHandle('a'), documentId: 'doc-a' };
+    mockGetFileHandle.mockReturnValue(h as never);
+    setCurrentFile('index.qmd');
+    expect(mockBind).toHaveBeenLastCalledWith(h, 'doc-a');
+    setCurrentFile(null);
+    expect(mockBind).toHaveBeenLastCalledWith(null);
+    mockGetFileHandle.mockReturnValue(null);
+    setCurrentFile('other.qmd');
+    expect(mockBind).toHaveBeenLastCalledWith(null);
+  });
+
+  it('rebindCurrentFile moves the watcher to the new handle', async () => {
+    await initPresence();
+    const oldH = { ...createEmitterHandle('old'), documentId: 'doc-old' };
+    const newH = { ...createEmitterHandle('new'), documentId: 'doc-new' };
+    mockGetFileHandle.mockReturnValue(oldH as never);
+    setCurrentFile('index.qmd');
+    mockGetFileHandle.mockReturnValue(newH as never);
+    rebindCurrentFile();
+    expect(mockBind).toHaveBeenLastCalledWith(newH, 'doc-new');
+  });
+
+  it('cleanupPresence (a closed project) unbinds', async () => {
+    await initPresence();
+    const h = { ...createEmitterHandle('a'), documentId: 'doc-a' };
+    mockGetFileHandle.mockReturnValue(h as never);
+    setCurrentFile('index.qmd');
+    mockBind.mockClear();
+    cleanupPresence();
+    expect(mockBind).toHaveBeenCalledWith(null);
   });
 });

@@ -3,254 +3,22 @@
 //! Every test builds a real temporary git repository, a real `HubContext`, and real Automerge docs. The
 //! controller's clock is explicit (`git_tick_at`), so no test sleeps for the quiet window.
 
-use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::str::FromStr;
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use automerge::{Automerge, ROOT, ReadDoc, transaction::Transactable};
+use automerge::{Automerge, ROOT, transaction::Transactable};
 use quarto_git_epochs::registry::doc as regdoc;
-use quarto_git_epochs::registry::{self, Entry, RegistryOp};
-use quarto_hub::context::{HubConfig, HubContext};
+use quarto_git_epochs::registry::{self, RegistryOp};
 use quarto_hub::git_epochs::{GitTracking, blob_id, now_ms};
 use quarto_hub::index::{CaptureRef, CaptureState};
-use quarto_hub::storage::StorageManager;
 use quarto_hub::sync::{DiskWritePolicy, SyncResult};
-use samod::{DocHandle, DocumentId, Repo};
 use tempfile::TempDir;
 
+use super::support::{Rig, git, unreachable_doc_id};
+
 // ---------------------------------------------------------------- harness
-
-fn git(dir: &Path, args: &[&str]) -> String {
-    let out = Command::new("git")
-        .args(args)
-        .current_dir(dir)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .output()
-        .expect("git runs");
-    assert!(
-        out.status.success(),
-        "git {args:?} failed: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    String::from_utf8_lossy(&out.stdout).trim().to_string()
-}
-
-struct Rig {
-    ctx: Arc<HubContext>,
-    dir: PathBuf,
-    data: PathBuf,
-    policy: DiskWritePolicy,
-    _project: TempDir,
-    _data: TempDir,
-}
-
-fn config(policy: DiskWritePolicy, tracking: GitTracking) -> HubConfig {
-    HubConfig {
-        port: 0,
-        sync_interval_secs: None,
-        watch_enabled: false,
-        register_root_ws: false,
-        disk_write_policy: policy,
-        git_tracking: tracking,
-        ..HubConfig::default()
-    }
-}
-
-impl Rig {
-    async fn new(policy: DiskWritePolicy, files: &[(&str, &[u8])]) -> Rig {
-        Self::build(policy, files, GitTracking::Track, true).await
-    }
-
-    async fn build(
-        policy: DiskWritePolicy,
-        files: &[(&str, &[u8])],
-        tracking: GitTracking,
-        commit: bool,
-    ) -> Rig {
-        let project = TempDir::new().unwrap();
-        let dir = project.path().canonicalize().unwrap();
-        git(&dir, &["init", "-q", "-b", "main"]);
-        git(&dir, &["config", "user.email", "t@example.com"]);
-        git(&dir, &["config", "user.name", "T"]);
-        git(&dir, &["config", "core.autocrlf", "false"]);
-        for (name, bytes) in files {
-            let p = dir.join(name);
-            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
-            std::fs::write(p, bytes).unwrap();
-        }
-        if commit {
-            git(&dir, &["add", "-A"]);
-            git(&dir, &["commit", "-q", "-m", "init"]);
-        }
-        let data = TempDir::new().unwrap();
-        let data_path = data.path().canonicalize().unwrap();
-        let rig = Rig {
-            ctx: Self::start(&dir, &data_path, policy, tracking).await,
-            dir,
-            data: data_path,
-            policy,
-            _project: project,
-            _data: data,
-        };
-        rig.ctx.sync_all().await;
-        rig
-    }
-
-    async fn start(
-        dir: &Path,
-        data: &Path,
-        policy: DiskWritePolicy,
-        tracking: GitTracking,
-    ) -> Arc<HubContext> {
-        let storage = StorageManager::new_with_data_dir(dir, data).unwrap();
-        Arc::new(
-            HubContext::new(storage, config(policy, tracking))
-                .await
-                .unwrap(),
-        )
-    }
-
-    /// Stops the hub and starts a new one over the same project and data directories.
-    async fn restart(&mut self) {
-        self.restart_with(GitTracking::Track).await;
-    }
-
-    async fn restart_with(&mut self, tracking: GitTracking) {
-        self.ctx.shutdown().await;
-        // The data directory is locked until the old context is dropped, so park a throwaway context in its
-        // place first.
-        let scratch = TempDir::new().unwrap();
-        let scratch_data = TempDir::new().unwrap();
-        let parked = Self::start(
-            scratch.path(),
-            scratch_data.path(),
-            self.policy,
-            GitTracking::Ignore,
-        )
-        .await;
-        drop(std::mem::replace(&mut self.ctx, parked));
-        self.ctx = Self::start(&self.dir, &self.data, self.policy, tracking).await;
-    }
-
-    fn git(&self, args: &[&str]) -> String {
-        git(&self.dir, args)
-    }
-
-    fn write(&self, rel: &str, content: &str) {
-        let p = self.dir.join(rel);
-        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
-        std::fs::write(p, content).unwrap();
-    }
-
-    fn read(&self, rel: &str) -> String {
-        std::fs::read_to_string(self.dir.join(rel)).unwrap()
-    }
-
-    /// Two ticks a quiet window apart: the first sees the change, the second decides.
-    async fn settle(&self) {
-        let t = now_ms();
-        self.ctx.git_tick_at(t).await;
-        self.ctx.git_tick_at(t + 1_100).await;
-    }
-
-    fn doc_id(&self, rel: &str) -> String {
-        self.ctx
-            .index()
-            .get_file(rel)
-            .unwrap_or_else(|| panic!("{rel} not in index"))
-    }
-
-    async fn handle(&self, doc_id: &str) -> DocHandle {
-        find(self.ctx.repo(), doc_id).await
-    }
-
-    async fn text(&self, rel: &str) -> String {
-        text_of(&self.handle(&self.doc_id(rel)).await)
-    }
-
-    /// A browser-style edit: replaces the doc's text.
-    async fn edit_doc(&self, doc_id: &str, new_text: &str) {
-        let h = self.handle(doc_id).await;
-        h.with_document(|d| {
-            d.transact::<_, _, automerge::AutomergeError>(|tx| {
-                let (_, obj) = tx.get(ROOT, "text")?.unwrap();
-                tx.update_text(&obj, new_text)?;
-                Ok(())
-            })
-            .unwrap();
-        });
-    }
-
-    fn sidecar(&self) -> DocHandle {
-        self.ctx
-            .git_epochs()
-            .expect("tracking")
-            .sidecar_doc()
-            .expect("sidecar exists")
-    }
-
-    fn view(&self) -> registry::RegistryView {
-        self.sidecar().with_document(|d| regdoc::view_of(&*d))
-    }
-
-    fn entry_for(&self, rel: &str, blob: &str) -> Vec<Entry> {
-        self.view()
-            .entries
-            .into_iter()
-            .filter(|e| e.path == rel && e.blob == blob)
-            .collect()
-    }
-
-    fn index_changes_since(&self, heads: &[automerge::ChangeHash]) -> usize {
-        self.ctx
-            .index()
-            .handle()
-            .with_document(|d| d.get_changes(heads).len())
-    }
-
-    fn index_heads(&self) -> Vec<automerge::ChangeHash> {
-        self.ctx.index().handle().with_document(|d| d.get_heads())
-    }
-
-    fn blob_of(&self, rev: &str, rel: &str) -> String {
-        self.git(&["rev-parse", &format!("{rev}:{rel}")])
-    }
-}
-
-fn text_of(handle: &DocHandle) -> String {
-    handle.with_document(|doc| {
-        let (_, obj) = doc.get(ROOT, "text").unwrap().unwrap();
-        doc.text(&obj).unwrap()
-    })
-}
-
-async fn find(repo: &Repo, doc_id: &str) -> DocHandle {
-    let bare = doc_id.strip_prefix("automerge:").unwrap_or(doc_id);
-    repo.find(DocumentId::from_str(bare).unwrap())
-        .await
-        .unwrap()
-        .unwrap_or_else(|| panic!("doc {doc_id} not found"))
-}
-
-/// A doc id this hub can never fetch: the doc lives in another repo.
-async fn unreachable_doc_id(text: &str) -> String {
-    let other = Repo::build_tokio()
-        .with_storage(samod::storage::InMemoryStorage::new())
-        .load()
-        .await;
-    let mut doc = Automerge::new();
-    doc.transact::<_, _, automerge::AutomergeError>(|tx| {
-        let obj = tx.put_object(ROOT, "text", automerge::ObjType::Text)?;
-        tx.update_text(&obj, text)?;
-        Ok(())
-    })
-    .unwrap();
-    let h = other.create(doc).await.unwrap();
-    h.document_id().to_string()
-}
 
 const A: &str = "# A\n\nmain text\n";
 const B: &str = "# B\n\nmain b\n";
@@ -616,7 +384,7 @@ async fn writeback_joins_a_drifted_doc_and_writes_its_text_then_the_checkpoint()
     assert!(
         st.decisions
             .iter()
-            .any(|d| d.kind == "joined" && d.step.as_deref() == Some("4"))
+            .any(|d| d.kind == "joined" && d.step.as_deref() == Some("5"))
     );
 }
 
@@ -656,10 +424,14 @@ async fn colocated_jj_takes_the_step_5_fallback_and_registers_nothing_until_a_co
             .git_status()
             .decisions
             .iter()
-            .any(|d| d.kind == "flipped")
+            .any(|d| d.kind == "seeded" && d.step.as_deref() == Some("5")),
+        "row 5 under jj seeds from the disk"
     );
 
     rig.write("a.qmd", "# A\n\nedited after\n");
+    // The periodic pass leaves a just-written file for the next tick (G1); the edit must be synced before the
+    // commit, or the decision finds the disk ahead of the baseline (row 5, which jj seeds anew).
+    tokio::time::sleep(Duration::from_millis(700)).await;
     rig.ctx.sync_all().await;
     rig.git(&["commit", "-qam", "commit after"]);
     rig.settle().await;
@@ -711,7 +483,7 @@ async fn a_dirty_file_that_differs_from_doc_and_blob_gets_a_new_unregistered_doc
     assert!(
         st.decisions
             .iter()
-            .any(|d| d.kind == "seeded" && d.step.as_deref() == Some("5"))
+            .any(|d| d.kind == "seeded" && d.step.as_deref() == Some("6"))
     );
 
     // A commit-type decision registers it at max plus one.
@@ -726,68 +498,6 @@ async fn a_dirty_file_that_differs_from_doc_and_blob_gets_a_new_unregistered_doc
 }
 
 // ---------------------------------------------------------------- reset --hard and stash
-
-#[tokio::test]
-async fn reset_hard_retires_the_edited_doc_and_flips_to_a_fresh_one() {
-    for use_stash in [false, true] {
-        let rig = two_files(DiskWritePolicy::WriteBack).await;
-        let d = rig.doc_id("a.qmd");
-        let blob = rig.blob_of("HEAD", "a.qmd");
-        rig.edit_doc(&d, "# A\n\nbrowser edit\n").await;
-        rig.ctx.sync_all().await;
-        assert_eq!(rig.read("a.qmd"), "# A\n\nbrowser edit\n");
-
-        if use_stash {
-            rig.git(&["stash"]);
-        } else {
-            rig.git(&["reset", "--hard"]);
-        }
-        // Held between the trigger and the decision: ordinary sync writes nothing.
-        let held = rig.ctx.sync_all().await;
-        assert!(held.skipped > 0);
-        assert_eq!(rig.read("a.qmd"), A);
-        rig.settle().await;
-
-        let fresh = rig.doc_id("a.qmd");
-        assert_ne!(fresh, d, "stash={use_stash}");
-        assert_eq!(rig.text("a.qmd").await, A, "guests end on the HEAD text");
-        assert_eq!(
-            text_of(&rig.handle(&d).await),
-            "# A\n\nbrowser edit\n",
-            "dirty text stays"
-        );
-        let v = rig.view();
-        assert!(
-            v.retired
-                .iter()
-                .any(|e| e.path == "a.qmd" && e.blob == blob && e.doc == d)
-        );
-        let reg = rig.entry_for("a.qmd", &blob);
-        assert!(reg.iter().any(|e| e.doc == fresh && e.generation == 1));
-        let st = rig.ctx.git_status();
-        let rec = st
-            .decisions
-            .iter()
-            .find(|r| r.kind == "retired")
-            .expect("retired");
-        assert_eq!((rec.step.as_deref(), rec.discarded), (Some("2b"), Some(1)));
-
-        if use_stash {
-            rig.git(&["stash", "pop"]);
-            // The pop rewrites the index, which is a gate trigger (GS-19b): the gate decides quietly after
-            // the window, and only then does the ordinary sync run.
-            rig.settle().await;
-            // The periodic pass leaves a just-rewritten file for the next tick (G1).
-            tokio::time::sleep(Duration::from_millis(700)).await;
-            rig.ctx.sync_all().await;
-            assert_eq!(
-                rig.text("a.qmd").await,
-                "# A\n\nbrowser edit\n",
-                "an author edit in the new doc"
-            );
-        }
-    }
-}
 
 // ---------------------------------------------------------------- startup, tracking off
 
@@ -1361,5 +1071,394 @@ async fn an_index_rewrite_that_changes_no_file_decides_quietly() {
         rig.edit_doc(&ids.0, "# A\n\nlater edit\n").await;
         rig.ctx.sync_all().await;
         assert_eq!(rig.read("a.qmd"), "# A\n\nlater edit\n", "{how}");
+    }
+}
+
+// ---------------------------------------------------------------- GS-6a-1: the per-file decision
+
+/// The rows of the last logged decision, as `(path, row)` for the named paths.
+fn last_rows(rig: &Rig) -> Vec<(String, String)> {
+    rig.ctx
+        .git_epochs()
+        .unwrap()
+        .hooks
+        .rows
+        .lock()
+        .unwrap()
+        .last()
+        .cloned()
+        .unwrap_or_default()
+}
+
+fn row_of(rig: &Rig, path: &str) -> String {
+    last_rows(rig)
+        .into_iter()
+        .find(|(p, _)| p == path)
+        .map_or_else(|| "(no decision)".to_string(), |(_, r)| r)
+}
+
+/// V1b: a collaborator edit pending in the doc plus an unsynced disk edit, then `git switch -c`.
+#[tokio::test]
+async fn a_pending_remote_edit_and_an_unsynced_disk_edit_both_survive_a_branch_creation() {
+    let rig = two_files(DiskWritePolicy::WriteBack).await;
+    let doc = rig.doc_id("a.qmd");
+    rig.edit_doc(&doc, "# A collab\n\nmain text\n").await;
+    rig.write("a.qmd", "# A\n\nmain text\nuser edit\n");
+    rig.git(&["switch", "-q", "-c", "topic"]);
+    rig.settle().await;
+    assert_eq!(row_of(&rig, "a.qmd"), "1", "blob unchanged, disk edited");
+    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    rig.ctx.sync_all().await;
+    rig.ctx.sync_all().await;
+    let on_disk = rig.read("a.qmd");
+    let in_doc = rig.text("a.qmd").await;
+    for (what, t) in [("disk", &on_disk), ("doc", &in_doc)] {
+        assert!(
+            t.contains("collab"),
+            "{what} lost the collaborator edit: {t:?}"
+        );
+        assert!(t.contains("user edit"), "{what} lost the user edit: {t:?}");
+    }
+}
+
+/// V1b sub-case: only the collaborator edit is pending; disk equals the checkpoint.
+#[tokio::test]
+async fn a_pending_remote_edit_alone_reaches_disk_after_a_branch_creation() {
+    let rig = two_files(DiskWritePolicy::WriteBack).await;
+    let doc = rig.doc_id("a.qmd");
+    rig.edit_doc(&doc, "# A collab\n\nmain text\n").await;
+    rig.git(&["switch", "-q", "-c", "topic"]);
+    rig.settle().await;
+    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    rig.ctx.sync_all().await;
+    assert_eq!(rig.read("a.qmd"), "# A collab\n\nmain text\n");
+}
+
+/// The row log: a plain commit is row 3, an untouched file is `-`, an edited file with an unchanged blob is row 1.
+#[tokio::test]
+async fn the_row_log_records_a_row_per_participating_file_and_dash_for_non_candidates() {
+    let rig = two_files(DiskWritePolicy::WriteBack).await;
+    rig.write("a.qmd", "# A\n\ncommitted\n");
+    rig.ctx.sync_all().await;
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    rig.ctx.sync_all().await;
+    rig.git(&["commit", "-qam", "edit a"]);
+    rig.settle().await;
+    assert_eq!(row_of(&rig, "a.qmd"), "3");
+    assert_eq!(row_of(&rig, "b.qmd"), "-");
+    let n = rig
+        .ctx
+        .git_epochs()
+        .unwrap()
+        .hooks
+        .rows
+        .lock()
+        .unwrap()
+        .len();
+    // A decision with no candidate logs nothing and leaves the last group alone.
+    std::thread::sleep(Duration::from_millis(1_100));
+    rig.write("unrelated.txt", "x\n");
+    rig.git(&["add", "unrelated.txt"]);
+    rig.settle().await;
+    assert_eq!(
+        rig.ctx
+            .git_epochs()
+            .unwrap()
+            .hooks
+            .rows
+            .lock()
+            .unwrap()
+            .len(),
+        n
+    );
+    assert_eq!(row_of(&rig, "a.qmd"), "3");
+}
+
+/// Row 2 (`reset --hard` and `git stash`): the document stays, and a `discarded` decision is recorded.
+#[tokio::test]
+async fn reset_hard_and_stash_keep_the_owners_document_and_record_a_discard() {
+    for use_stash in [false, true] {
+        let rig = two_files(DiskWritePolicy::WriteBack).await;
+        let d = rig.doc_id("a.qmd");
+        rig.edit_doc(&d, "# A\n\nbrowser edit\n").await;
+        rig.ctx.sync_all().await;
+        assert_eq!(rig.read("a.qmd"), "# A\n\nbrowser edit\n");
+        if use_stash {
+            rig.git(&["stash"]);
+        } else {
+            rig.git(&["reset", "--hard"]);
+        }
+        rig.settle().await;
+        assert_eq!(row_of(&rig, "a.qmd"), "2", "stash={use_stash}");
+        assert_eq!(
+            rig.doc_id("a.qmd"),
+            d,
+            "the same document, stash={use_stash}"
+        );
+        let st = rig.ctx.git_status();
+        let rec = st
+            .decisions
+            .iter()
+            .find(|r| r.kind == "discarded")
+            .expect("a discarded record");
+        assert_eq!(rec.files, vec!["a.qmd".to_string()]);
+        assert!(!st.decisions.iter().any(|r| r.kind == "retired"));
+    }
+}
+
+/// A file that was never synced has no usable baseline (decision AK): row 5 when the disk equals the blob, row 6
+/// otherwise, and it gets a document either way.
+#[tokio::test]
+async fn a_file_with_no_checkpoint_is_row_5_or_row_6_and_gets_a_document() {
+    for (dirty, want_row) in [(false, "5"), (true, "6")] {
+        for policy in BOTH {
+            let rig = two_files(policy).await;
+            make_other_branch(&rig, "# A other\n\nmain text\n");
+            rig.settle().await;
+            let g = rig.ctx.git_epochs().unwrap();
+            g.hooks
+                .forget_checkpoint
+                .lock()
+                .unwrap()
+                .push("a.qmd".into());
+            rig.git(&["switch", "-q", "other"]);
+            if dirty {
+                rig.write("a.qmd", "# A other\n\nlocal change\n");
+            }
+            rig.settle().await;
+            assert_eq!(row_of(&rig, "a.qmd"), want_row, "dirty={dirty} {policy:?}");
+            let new_doc = rig.doc_id("a.qmd");
+            let text = if dirty {
+                "# A other\n\nlocal change\n"
+            } else {
+                "# A other\n\nmain text\n"
+            };
+            assert_eq!(rig.text("a.qmd").await, text, "dirty={dirty} {policy:?}");
+            let blob = rig.blob_of("other", "a.qmd");
+            let registered = rig
+                .entry_for("a.qmd", &blob)
+                .iter()
+                .any(|e| e.doc == new_doc);
+            if dirty {
+                assert!(!registered, "row 6 stays unregistered ({policy:?})");
+            }
+        }
+    }
+}
+
+/// A file the decision dropped (unreadable) keeps its old blob, so the next decision still sees the blob change
+/// and takes row 5, not row 2 (decision AU, F-91).
+#[tokio::test]
+async fn a_dropped_file_is_decided_again_as_row_5() {
+    let rig = two_files(DiskWritePolicy::WriteBack).await;
+    make_other_branch(&rig, "# A other\n\nmain text\n");
+    rig.settle().await;
+    let fail = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let f2 = fail.clone();
+    *rig.ctx
+        .git_epochs()
+        .unwrap()
+        .hooks
+        .fail_read
+        .lock()
+        .unwrap() = Some(Box::new(move |p| {
+        (f2.load(Ordering::SeqCst) && p == "a.qmd").then_some(std::io::ErrorKind::PermissionDenied)
+    }));
+    rig.git(&["switch", "-q", "other"]);
+    rig.settle().await;
+    // The dropped file is no candidate, so no decision logs a row for it.
+    assert_ne!(row_of(&rig, "a.qmd"), "5", "dropped");
+    fail.store(false, Ordering::SeqCst);
+    let groups = rig
+        .ctx
+        .git_epochs()
+        .unwrap()
+        .hooks
+        .rows
+        .lock()
+        .unwrap()
+        .len();
+    // A branch creation writes a reflog entry, so the decision is not quiet. (A bare `git add` is quiet until
+    // GS-6a-2 replaces the early return of `apply_decision`.)
+    rig.git(&["switch", "-q", "-c", "third"]);
+    rig.settle().await;
+    assert!(
+        rig.ctx
+            .git_epochs()
+            .unwrap()
+            .hooks
+            .rows
+            .lock()
+            .unwrap()
+            .len()
+            > groups,
+        "a decision ran"
+    );
+    assert_eq!(row_of(&rig, "a.qmd"), "5");
+    assert!(
+        !rig.ctx
+            .git_status()
+            .decisions
+            .iter()
+            .any(|d| d.kind == "discarded")
+    );
+}
+
+/// Decision BF (F-131): an ordinary sync between the failed decision and the repeated one must not merge git's text
+/// into the old document. The guard is GS-6a-2's.
+#[tokio::test]
+#[ignore = "GS-6a-2: decision BF guard"]
+async fn ordinary_sync_leaves_a_dropped_file_alone() {
+    let rig = two_files(DiskWritePolicy::WriteBack).await;
+    let d = rig.doc_id("a.qmd");
+    make_other_branch(&rig, "# A other\n\nmain text\n");
+    rig.settle().await;
+    *rig.ctx
+        .git_epochs()
+        .unwrap()
+        .hooks
+        .fail_read
+        .lock()
+        .unwrap() = Some(Box::new(|p| {
+        (p == "a.qmd").then_some(std::io::ErrorKind::PermissionDenied)
+    }));
+    rig.git(&["switch", "-q", "other"]);
+    rig.settle().await;
+    *rig.ctx
+        .git_epochs()
+        .unwrap()
+        .hooks
+        .fail_read
+        .lock()
+        .unwrap() = None;
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    rig.ctx.sync_all().await;
+    assert_eq!(
+        rig.text("a.qmd").await,
+        A,
+        "git's text was not merged into the old document"
+    );
+    assert_eq!(rig.doc_id("a.qmd"), d);
+}
+
+/// A failed attach (a canonical document exists) keeps the old blob, so the file is decided again.
+#[tokio::test]
+async fn a_failed_attach_leaves_the_attachment_so_the_file_is_decided_again() {
+    let rig = two_files(DiskWritePolicy::WriteBack).await;
+    make_other_branch(&rig, "# A other\n\nmain text\n");
+    rig.git(&["switch", "-q", "other"]);
+    rig.settle().await;
+    rig.git(&["switch", "-q", "main"]);
+    rig.settle().await;
+    let fail = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let f2 = fail.clone();
+    *rig.ctx
+        .git_epochs()
+        .unwrap()
+        .hooks
+        .fail_attach
+        .lock()
+        .unwrap() = Some(Box::new(move |p| f2.load(Ordering::SeqCst) && p == "a.qmd"));
+    rig.git(&["switch", "-q", "other"]);
+    rig.settle().await;
+    fail.store(false, Ordering::SeqCst);
+    let groups = rig
+        .ctx
+        .git_epochs()
+        .unwrap()
+        .hooks
+        .rows
+        .lock()
+        .unwrap()
+        .len();
+    // A branch creation writes a reflog entry, so the decision is not quiet. (A bare `git add` is quiet until
+    // GS-6a-2 replaces the early return of `apply_decision`.)
+    rig.git(&["switch", "-q", "-c", "third"]);
+    rig.settle().await;
+    assert!(
+        rig.ctx
+            .git_epochs()
+            .unwrap()
+            .hooks
+            .rows
+            .lock()
+            .unwrap()
+            .len()
+            > groups,
+        "a decision ran"
+    );
+    assert_eq!(
+        row_of(&rig, "a.qmd"),
+        "5",
+        "decided again after the failed attach"
+    );
+}
+
+/// Moved here from GS-19a (F-144): a file that gained a filter attribute keeps its attachment, so a later removal
+/// by git still unlists it.
+#[tokio::test]
+async fn a_file_that_gained_a_filter_attribute_and_is_later_removed_by_git_is_unlisted() {
+    let rig = two_files(DiskWritePolicy::WriteBack).await;
+    rig.git(&["config", "filter.fake.clean", "cat"]);
+    rig.git(&["config", "filter.fake.smudge", "cat"]);
+    let a = rig.doc_id("a.qmd");
+    rig.write(".gitattributes", "a.qmd filter=fake\n");
+    rig.git(&["add", ".gitattributes"]);
+    rig.git(&["commit", "-qm", "exclude a"]);
+    rig.settle().await;
+    assert_eq!(rig.ctx.index().get_file("a.qmd"), Some(a.clone()));
+    assert!(rig.ctx.index().has_file("b.qmd"));
+    rig.git(&["rm", "-q", "a.qmd"]);
+    rig.git(&["commit", "-qm", "remove a"]);
+    rig.settle().await;
+    assert_eq!(rig.ctx.index().get_file("a.qmd"), None);
+    assert!(rig.ctx.index().has_file("b.qmd"));
+    let blob = blob_id(A.as_bytes());
+    assert!(
+        rig.entry_for("a.qmd", &blob).iter().any(|e| e.doc == a),
+        "the registry keeps the doc"
+    );
+}
+
+/// Row 5 does not reach the retire arms (F-148). (a) the own canonical document equals the blob: same document.
+/// (b) the document was edited, so it differs from the disk git wrote: same document, the disk gets its text,
+/// a `joined` record and no `retired` record.
+#[tokio::test]
+async fn row_5_never_retires_and_a_canonical_own_document_stays_attached() {
+    for edited in [false, true] {
+        let rig = two_files(DiskWritePolicy::WriteBack).await;
+        make_other_branch(&rig, "# A other\n\nmain text\n");
+        let main_doc = rig.doc_id("a.qmd");
+        rig.git(&["switch", "-q", "other"]);
+        rig.settle().await;
+        let other_doc = rig.doc_id("a.qmd");
+        assert_ne!(other_doc, main_doc);
+        rig.git(&["switch", "-q", "main"]);
+        rig.settle().await;
+        assert_eq!(rig.doc_id("a.qmd"), main_doc, "back on the canonical doc");
+        if edited {
+            // Edit the document held for `other`'s blob, then switch back to it with git rewriting the disk.
+            rig.edit_doc(&other_doc, "# A other\n\nlive edit\n").await;
+            rig.git(&["switch", "-q", "other"]);
+            rig.settle().await;
+            assert_eq!(row_of(&rig, "a.qmd"), "5");
+            assert_eq!(rig.doc_id("a.qmd"), other_doc, "the same doc");
+            assert_eq!(rig.read("a.qmd"), "# A other\n\nlive edit\n");
+            let st = rig.ctx.git_status();
+            assert!(st.decisions.iter().any(|d| d.kind == "joined"));
+            assert!(!st.decisions.iter().any(|d| d.kind == "retired"));
+        } else {
+            rig.git(&["switch", "-q", "other"]);
+            rig.settle().await;
+            assert_eq!(row_of(&rig, "a.qmd"), "5");
+            assert_eq!(rig.doc_id("a.qmd"), other_doc);
+            assert!(
+                !rig.ctx
+                    .git_status()
+                    .decisions
+                    .iter()
+                    .any(|d| d.kind == "retired")
+            );
+        }
     }
 }

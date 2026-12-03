@@ -2,7 +2,7 @@
 title: 'GS-4: The TypeScript scenario interpreter over the clone harness'
 date: 2026-12-01
 description: 'Plays the shared JSON scenario step lists through the extension''s headless clone peer behind a step dispatcher (registerStep; an unregistered kind fails loudly) and checks document text and disk text, so each clone-side fix plan can add its scenario and register its steps; reads the decision rows from CloneState.lastRows once GS-13a adds it, and checks the owner pointer through the owner harness once GS-17a adds it.'
-status: todo
+status: done
 depends-on: [gs-1]
 lane: B
 epic: ../2026-11-30-git-epochs-simplification.md
@@ -32,19 +32,19 @@ plan adds its own.
 
 ## Tests first
 
-- [ ] A vitest file that loads every scenario that declares `clone` in `peers`, starting with
+- [x] A vitest file that loads every scenario that declares `clone` in `peers`, starting with
   `fixtures/scenarios/runner-smoke.json` (GS-1 added it, with `peers: ["hub", "clone"]`). Run it and see it fail
   because the interpreter is missing. The smoke scenario must be runnable in the order the interpreter needs (F-97):
   `git init`, `git config` (including `commit.gpgsign false`, which GS-1's scenarios carry so that a runner's global
   signing setting cannot fail a commit), `write`, `git add`, `git commit` (these build the origin), then `docEdit`,
   `sync`, and `expect`.
-- [ ] A dispatcher test: a scenario containing a step kind with no registered handler fails, and the error names the
+- [x] A dispatcher test: a scenario containing a step kind with no registered handler fails, and the error names the
   kind; a handler registered with `registerStep` runs for its kind; registering a kind twice throws. `docEdit` needs an attached document, so it cannot come before the peer starts. If GS-1's file has a
   different order, correct it here (one file, in the fixtures directory) and say so in "Notes from the run".
 
 ## Checklist
 
-- [ ] `vscode-sync-experiment/src/core/clone/scenario-runner.ts`:
+- [x] `vscode-sync-experiment/src/core/clone/scenario-runner.ts`:
 
   ```ts
   export async function runScenario(hub: TestHub, scenario: Scenario): Promise<void>;
@@ -122,12 +122,12 @@ plan adds its own.
   `core.autocrlf` therefore needs its value on the clone as well as the origin: the interpreter runs a `git config`
   step in the origin before the clone exists, and hands the clone's value to `makeCloneEnv` through its existing
   `prepare` hook (`prepare(clone, origin)`, which runs after `cloneRepo`), so an autocrlf scenario reaches the clone.
-- [ ] **Finding the scenario files.** The package's `exports` map has `.` and `./probe` (and `./baseline` once
+- [x] **Finding the scenario files.** The package's `exports` map has `.` and `./probe` (and `./baseline` once
   [GS-3a](gs-03a-ts-baseline-key.md) lands; GS-3a and this plan run in parallel, so this plan relies on neither), so
   the interpreter cannot import the fixtures by package name. Use a relative path from the test file to
   `ts-packages/quarto-git-epochs/fixtures/scenarios`, as `registry-crosscheck.e2e.ts` does for the goldens (near line
   22).
-- [ ] **`expect.rows`** (F-96). The clone does not expose its per-file decision row today. [GS-13a](gs-13a-clone-decide.md)
+- [x] **`expect.rows`** (F-96). The clone does not expose its per-file decision row today. [GS-13a](gs-13a-clone-decide.md)
   adds `lastRows: Record<string, number | '-'>` to `CloneState` (the rows of the latest decision, `'-'` for a file that
   was not a candidate), and the runner compares `String(state.lastRows[path])` with the step's `rows[path]`. **Until
   GS-13a lands the interpreter ignores `rows`**, and a comment names GS-13a. The flip is a checklist item of GS-13a, not
@@ -135,17 +135,17 @@ plan adds its own.
   it, because GS-13a adds `lastRows`; the comment in the interpreter names that item). `expect.doc` and `expect.disk` compare text
   after CRLF normalization, so a line-ending-only edit cannot be tested through a scenario (GS-14 uses a plain vitest
   test for it).
-- [ ] **`expect.pointer`** (F-109). The owner's pointer needs an extension owner: `makeCloneEnv` builds a clone
+- [x] **`expect.pointer`** (F-109). The owner's pointer needs an extension owner: `makeCloneEnv` builds a clone
   (`meta.ownerId` unset, no `owner` key in the index, `ownerPointerWriter()` returns the no-op writer), and
   `HeadlessOwner` is a document-level fake. [GS-17a](gs-17a-owner-column.md) builds the owner harness
   (`makeCloneEnv(hub, files, { owner: true })`, with `CloneEnv.pointerOf(rel)` reading the index's `files[rel]`). The runner checks
   `expect.pointer` (`"same"` or `"flipped"`, compared with the pointer's document id before the step) **only when
   `env.pointerOf` exists**; until then it skips the check, with a comment that names GS-17a. A scenario asks for an
   owner harness by listing `owner` in its `peers` (the contract and GS-1 allow the value).
-- [ ] The scenarios run on Windows unchanged (no shell): scenario `write` paths use `/`; convert with `path.join` for
+- [x] The scenarios run on Windows unchanged (no shell): scenario `write` paths use `/`; convert with `path.join` for
   the disk and keep `/` for document keys. `settle` uses real waits (`clone-harness.ts` near lines 132 to 143); note
   them for GS-28.
-- [ ] Gate: the vitest suite in `vscode-sync-experiment` and its typecheck.
+- [x] Gate: the vitest suite in `vscode-sync-experiment` and its typecheck.
 
 ## Out of scope
 
@@ -154,7 +154,28 @@ its own. The owner harness (GS-17a) and `lastRows` (GS-13a).
 
 ## Notes from the run
 
-(Filled in when the plan runs.)
+- **Smoke scenario order.** GS-1's `runner-smoke.json` already ran in the order the interpreter needs (`git init`,
+  config including `commit.gpgsign false`, `write`, `add`, `commit`, then `docEdit`, `sync`); no fixture change.
+- **Setup boundary.** The setup ends at the first `git commit` (steps tagged `peer: "hub"` are dropped first). It builds
+  the origin in a temp directory with plain git, `makeCloneEnv(hub, {}, { origin })` publishes and attaches, and the
+  interpreter settles once before the first post-setup step so `docEdit` finds an attached document. A setup
+  `git config core.autocrlf` is replayed on the clone through `prepare`.
+- **Added to the harness:** `EnvOptions.origin`, `OtherPeer.registerCurrent(p, blob, docId, gen?)` and
+  `OtherPeer.relabel(p, oldBlob, newBlob, doc)`.
+- **Registered kinds:** `git`, `write`, `writeBinary`, `remove`, `docEdit`, `fsEvent`, `sync`, `peerRegister`,
+  `peerRelabel`, `restart`. `kill` and the buffer steps are GS-13a's. `settle` as a step is not a kind (the plan's
+  `sync` is the settle step).
+- **Decided:** a `git` step and `fsEvent` accept an optional `when: "while-closed"`; `fsEvent` takes an optional `kind`
+  (default `change`). `peerRegister` passes the optional `gen` through. An `expect` mismatch names the path and the last
+  text seen; `runScenario` takes `{ expectTimeoutMs }` (default 10 000) so a test can shorten it.
+- **Skipped until later plans:** `expect.rows` (reads `CloneState.lastRows` only when it exists; GS-13a owns the flip)
+  and `expect.pointer` (only when `env.pointerOf` exists; GS-17a). Both are comments in `scenario-runner.ts`.
+- **For GS-28:** `settle` uses real waits (`sleep(20)` per fake-clock step, up to 20 s) and the runner's expectation
+  poll uses 50 ms real sleeps up to 10 s.
+- **End to end:** the smoke scenario runs through the real `ProjectSync`, a real hub, and real git repositories:
+  `cd vscode-sync-experiment && npx vitest run src/core/clone/scenario-runner.test.ts` plays `runner-smoke` (a document
+  edit lands on disk, a disk edit with an `fsEvent` lands in the document; both inspected through `expect`) and passes;
+  the dispatcher tests pass; the full vitest suite (52 files, 505 passed, 1 skipped) and `npm run typecheck` pass.
 
 ## Clears
 

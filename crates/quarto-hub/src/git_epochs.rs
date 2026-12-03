@@ -24,9 +24,12 @@ use automerge::{Automerge, ChangeHash, ROOT, ReadDoc, transaction::Transactable}
 use quarto_git_epochs::arrival::{
     ArrivalAction, ArrivalInput, Attached, Kind, Policy, arrive, normalize_text,
 };
-use quarto_git_epochs::classify::{ChangedFile, ClassifyInput, Peer, Verdict, classify};
+use quarto_git_epochs::classify::Peer;
 use quarto_git_epochs::controller::{
     Action, Controller, ControllerOptions, Decision, GateMode, GateReason,
+};
+use quarto_git_epochs::decide::{
+    DecideAction, DecideInput, DecideOutput, Role, Row, decide, plain_commits,
 };
 use quarto_git_epochs::numbers::{
     CLIENT_UNAVAILABLE_TIMEOUT_MS, CONTROLLER_TICK_PENDING_MS, MTIME_SKIP_MS,
@@ -105,6 +108,14 @@ pub struct GitTestHooks {
     /// The most canonical-doc fetches that were in flight together. A count, not a clock: it is 3 for three docs fetched
     /// concurrently and 1 if they were fetched one after another, whatever the load on the machine.
     pub attach_max_in_flight: AtomicUsize,
+    /// Test-only row log (decision rows of the per-file decision): one group per non-forced decision in which at
+    /// least one candidate ran. A group holds `(path, row)` for every participating file of that decision, the
+    /// row spelled as `Row::as_str` (`"1"` to `"6"`), and `-` for a file that was not a candidate (or that the
+    /// decision dropped). Never cleared by the hub.
+    pub rows: Mutex<Vec<Vec<(String, String)>>>,
+    /// Relative paths whose document loses its sync checkpoint at the start of the next `switch`, so a test can
+    /// build a file with no usable baseline. Drained when read.
+    pub forget_checkpoint: Mutex<Vec<String>>,
 }
 
 /// Counts one canonical-doc fetch as in flight until it is dropped.
@@ -124,6 +135,17 @@ impl Drop for InFlight<'_> {
     }
 }
 
+/// One synced file's attachment on the hub (decision AU). `blob` is the blob at which a row was last applied to
+/// this path; a file that a decision skips or fails to handle keeps its old value.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct HubAttachment {
+    /// The document the index lists for the path.
+    pub doc: String,
+    pub blob: String,
+    /// `Some`: this peer holds the registry key (path, blob, doc) at that generation.
+    pub generation: Option<i64>,
+}
+
 /// The hub's git state. Lives in an `Arc` inside [`HubContext`].
 pub struct GitEpochs {
     project_root: PathBuf,
@@ -135,9 +157,8 @@ pub struct GitEpochs {
     startup_pending: AtomicBool,
     sidecar: Mutex<Option<DocHandle>>,
     sidecar_heads: Mutex<Vec<ChangeHash>>,
-    /// path -> blob at the last decision (or startup).
-    last_tracked: Mutex<BTreeMap<String, String>>,
-    generations: Mutex<HashMap<String, i64>>,
+    /// path -> the attachment of each synced file (decision AU).
+    attachments: Mutex<BTreeMap<String, HubAttachment>>,
     decisions: Mutex<VecDeque<DecisionRecord>>,
     callback: Mutex<Option<OnFileChangedCallback>>,
     pub hooks: GitTestHooks,
@@ -265,8 +286,7 @@ impl GitEpochs {
             startup_pending: AtomicBool::new(false),
             sidecar: Mutex::new(None),
             sidecar_heads: Mutex::new(Vec::new()),
-            last_tracked: Mutex::new(BTreeMap::new()),
-            generations: Mutex::new(HashMap::new()),
+            attachments: Mutex::new(BTreeMap::new()),
             decisions: Mutex::new(VecDeque::new()),
             callback: Mutex::new(None),
             hooks: GitTestHooks::default(),
@@ -309,6 +329,37 @@ impl GitEpochs {
             markers: state.markers,
             decisions: self.decisions.lock().unwrap().iter().cloned().collect(),
         }
+    }
+
+    // ---------------------------------------------------------------- attachments (decision AU)
+
+    /// Replaces every field of the path's attachment at once.
+    pub(crate) fn attach(&self, path: &str, doc: &str, blob: &str, generation: Option<i64>) {
+        self.attachments.lock().unwrap().insert(
+            path.to_string(),
+            HubAttachment {
+                doc: doc.to_string(),
+                blob: blob.to_string(),
+                generation,
+            },
+        );
+    }
+
+    /// Sets `blob` and `generation` together; a no-op without an entry.
+    pub(crate) fn relabeled(&self, path: &str, blob: &str, generation: Option<i64>) {
+        if let Some(a) = self.attachments.lock().unwrap().get_mut(path) {
+            a.blob = blob.to_string();
+            a.generation = generation;
+        }
+    }
+
+    /// Removes the path's attachment.
+    pub(crate) fn forget(&self, path: &str) {
+        self.attachments.lock().unwrap().remove(path);
+    }
+
+    pub(crate) fn attachments(&self) -> BTreeMap<String, HubAttachment> {
+        self.attachments.lock().unwrap().clone()
     }
 
     fn event(&self, what: String) {
@@ -380,16 +431,24 @@ impl GitEpochs {
         let files = index.get_all_files();
         let view = sidecar_view(&sidecar);
         let mut ops = Vec::new();
-        let mut generations = self.generations.lock().unwrap();
+        let mut attached: BTreeMap<String, HubAttachment> = BTreeMap::new();
         for tf in &tracked {
             let Some(doc) = files.get(&tf.path) else {
                 continue;
             };
+            let mut att = HubAttachment {
+                doc: doc.clone(),
+                blob: tf.blob.clone(),
+                generation: None,
+            };
             let Ok(bytes) = std::fs::read(self.project_root.join(&tf.path)) else {
+                attached.insert(tf.path.clone(), att);
                 continue;
             };
             if !disk_is_blob(&bytes, &tf.blob) {
-                continue; // dirty: stays unregistered until a commit-type decision
+                // dirty: stays unregistered until a commit-type decision
+                attached.insert(tf.path.clone(), att);
+                continue;
             }
             let generation = registry::next_generation(&view, &tf.path);
             let entry = Entry {
@@ -399,20 +458,23 @@ impl GitEpochs {
                 generation,
             };
             let planned = registry::plan_register(&view, &entry);
-            if !planned.is_empty() {
-                generations.insert(doc.clone(), generation);
-            }
+            att.generation = if planned.is_empty() {
+                // Already registered: take the generation of the exact key.
+                view.entries
+                    .iter()
+                    .find(|e| e.path == tf.path && e.blob == tf.blob && &e.doc == doc)
+                    .map(|e| e.generation)
+            } else {
+                Some(generation)
+            };
+            attached.insert(tf.path.clone(), att);
             ops.extend(planned);
         }
-        drop(generations);
         if let Err(e) = sidecar_apply(&sidecar, &ops) {
             warn!(error = %e, "git epochs: failed to register startup entries");
         }
         self.remember_sidecar_heads(&sidecar);
-        *self.last_tracked.lock().unwrap() = tracked
-            .iter()
-            .map(|t| (t.path.clone(), t.blob.clone()))
-            .collect();
+        *self.attachments.lock().unwrap() = attached;
         info!(
             registered = ops.len(),
             "git epochs: startup registration done"
@@ -503,24 +565,23 @@ impl GitEpochs {
             .iter()
             .map(|t| (t.path.clone(), t.blob.clone()))
             .collect();
-        let prev = self.last_tracked.lock().unwrap().clone();
         // A decision with no reflog entry and no blob change is a lock or a marker without a rewrite
-        // (`git add`, a fetch): nothing to classify, and disk edits are the author's.
+        // (`git add`, a fetch): nothing to decide, and disk edits are the author's. (GS-6a-2 replaces this.)
         let quiet = match &d.reflog {
             Some(entries) => entries.is_empty(),
-            None => tracked == prev,
+            None => {
+                let attachments = self.attachments();
+                tracked
+                    .iter()
+                    .all(|(p, b)| attachments.get(p).is_some_and(|a| &a.blob == b))
+            }
         };
         if quiet && !d.jj {
-            if prev.is_empty() {
-                *self.last_tracked.lock().unwrap() = tracked;
-            }
             return;
         }
         let input = SwitchInput {
             tracked,
             tree_paths: d.tree_paths.iter().cloned().collect(),
-            prev,
-            held: d.held.iter().cloned().collect(),
             force: None,
             reflog: d.reflog.clone(),
             jj: d.jj,
@@ -539,7 +600,11 @@ impl GitEpochs {
             return;
         }
         let view = sidecar_view(&sidecar);
-        let tracked = self.last_tracked.lock().unwrap().clone();
+        let attachments = self.attachments();
+        let tracked: BTreeMap<String, String> = attachments
+            .iter()
+            .map(|(p, a)| (p.clone(), a.blob.clone()))
+            .collect();
         let files = ctx.index().get_all_files();
         let mut force = Vec::new();
         let mut repair_ops = Vec::new();
@@ -555,12 +620,10 @@ impl GitEpochs {
                 Some(canon) if &canon.doc != doc && !retired => force.push(path.clone()),
                 Some(_) => {}
                 None => {
-                    let generation = self
-                        .generations
-                        .lock()
-                        .unwrap()
-                        .get(doc)
-                        .copied()
+                    let generation = attachments
+                        .get(path)
+                        .filter(|a| &a.doc == doc)
+                        .and_then(|a| a.generation)
                         .unwrap_or_else(|| registry::next_generation(&view, path));
                     repair_ops.extend(registry::plan_repair(&view, path, doc, generation, blob));
                 }
@@ -572,10 +635,8 @@ impl GitEpochs {
         self.remember_sidecar_heads(&sidecar);
         if !force.is_empty() {
             let input = SwitchInput {
-                tracked: tracked.clone(),
+                tracked,
                 tree_paths: BTreeSet::new(),
-                prev: tracked,
-                held: BTreeSet::new(),
                 force: Some(force),
                 reflog: None,
                 jj: false,
@@ -587,7 +648,6 @@ impl GitEpochs {
     async fn switch(self: &Arc<Self>, ctx: &Arc<HubContext>, input: SwitchInput) {
         let Some(sidecar) = self.sidecar() else {
             warn!("git epochs: no sidecar; the decision falls back to ordinary sync");
-            *self.last_tracked.lock().unwrap() = input.tracked;
             return;
         };
         let Some(ss_mutex) = ctx.sync_state_mutex() else {
@@ -599,8 +659,6 @@ impl GitEpochs {
         let SwitchInput {
             tracked,
             tree_paths,
-            prev,
-            held,
             force,
             reflog,
             jj,
@@ -608,17 +666,33 @@ impl GitEpochs {
         let reeval = force.is_some();
         let index_files = index.get_all_files();
         let view = sidecar_view(&sidecar);
+        let attachments = self.attachments();
+        let arrival_policy = match policy {
+            DiskWritePolicy::ReadOnly => Policy::ReadOnly,
+            DiskWritePolicy::WriteBack => Policy::WriteBack,
+        };
 
-        // Checkpoint hashes, read once and briefly.
+        // Checkpoint hashes, read once and briefly. The test seam first drops the checkpoints of the listed paths.
         let snapshot: HashMap<String, String> = {
-            let ss = ss_mutex.lock().await;
+            let mut ss = ss_mutex.lock().await;
+            let forgotten = std::mem::take(&mut *self.hooks.forget_checkpoint.lock().unwrap());
+            for rel in forgotten {
+                if let Some(doc) = index_files.get(&rel) {
+                    ss.remove_checkpoint(doc);
+                }
+            }
             ss.all_checkpoints()
                 .iter()
                 .map(|(k, v)| (k.clone(), v.last_sync_content_hash.clone()))
                 .collect()
         };
 
-        // Candidates: files whose blob changed, or whose disk differs from the last synced content.
+        // One `decide` call per file against the checkpoint (the contract's table). A re-evaluation skips it.
+        let plain = !jj && plain_commits(reflog.as_deref());
+        let mut row_log: BTreeMap<String, String> = tracked
+            .keys()
+            .map(|p| (p.clone(), "-".to_string()))
+            .collect();
         let mut cands: Vec<Cand> = Vec::new();
         let paths: Vec<String> = match &force {
             Some(f) => f.clone(),
@@ -640,17 +714,39 @@ impl GitEpochs {
             };
             let disk_hash = hash_of(kind, &disk);
             let synced_hash = cur.as_ref().and_then(|d| snapshot.get(d)).cloned();
-            let differs = held.contains(&path)
-                || matches!((&cur, &synced_hash), (Some(_), Some(h)) if h != &disk_hash);
-            let blob_changed = prev.get(&path) != Some(blob);
-            if !reeval && !(blob_changed || differs) {
-                continue;
-            }
+            let decision = if reeval {
+                None
+            } else {
+                // No checkpoint means no usable baseline (decisions H, U, AK): the blob counts as changed and
+                // nothing is merged. GS-6b-2 swaps the raw hash equality for the line-ending variants
+                // (`quarto_git_epochs::baseline::disk_eq_synced`); GS-6a-4 adds the validity check.
+                let has_baseline = synced_hash.is_some();
+                let blob_changed =
+                    !has_baseline || attachments.get(&path).is_none_or(|a| &a.blob != blob);
+                let out = decide(&DecideInput {
+                    peer: Peer::Hub,
+                    role: Role::Owner,
+                    policy: Some(arrival_policy),
+                    blob_changed,
+                    plain_commits: plain && has_baseline,
+                    disk_eq_synced: synced_hash.as_ref() == Some(&disk_hash),
+                    disk_eq_blob: disk_is_blob(&disk, blob),
+                    jj,
+                    stay_detached: false,
+                });
+                if out.is_none() {
+                    continue;
+                }
+                out
+            };
             let relistable = registry::canonical(&view, &path, blob).is_some();
             let discoverable =
                 quarto_project_files::discovery::classify(Path::new(&path)).is_some();
             if cur.is_none() && !relistable && !discoverable {
                 continue;
+            }
+            if let Some(d) = &decision {
+                row_log.insert(path.clone(), d.row.as_str().to_string());
             }
             cands.push(Cand {
                 path,
@@ -659,19 +755,20 @@ impl GitEpochs {
                 kind,
                 disk,
                 disk_hash,
-                synced_hash,
+                decision,
                 blob_bytes: Vec::new(),
                 blob_found: false,
             });
         }
+        let had_candidates = !cands.is_empty();
 
-        // Files git removed: unlist, keep the doc in the registry (G13).
+        // Files git removed: unlist, keep the doc in the registry (G13). Only files with an attachment count.
         let mut removes: Vec<String> = if reeval {
             vec![]
         } else {
             index_files
                 .keys()
-                .filter(|p| prev.contains_key(*p) && !tree_paths.contains(*p))
+                .filter(|p| attachments.contains_key(*p) && !tree_paths.contains(*p))
                 .cloned()
                 .collect()
         };
@@ -697,69 +794,83 @@ impl GitEpochs {
                 Err(e) => {
                     warn!(error = %e, "git epochs: cannot read blobs; ordinary sync");
                     cands.clear();
+                    for v in row_log.values_mut() {
+                        *v = "-".to_string();
+                    }
                 }
             }
         }
 
-        let verdict = if reeval {
-            Verdict::Checkout
-        } else {
-            classify(&ClassifyInput {
-                peer: Peer::Hub,
-                reflog: reflog.clone(),
-                changed: cands
-                    .iter()
-                    .map(|c| ChangedFile {
-                        path: c.path.clone(),
-                        disk: c.disk_hash.clone(),
-                        synced: c.synced_hash.clone().unwrap_or_default(),
-                        blob: hash_of(c.kind, &c.blob_bytes),
-                    })
-                    .collect(),
-            })
-        };
-
         let mut reg_ops: Vec<RegistryOp> = Vec::new();
         let mut puts: Vec<(String, String)> = Vec::new();
         let mut stale: Vec<String> = Vec::new();
-        let mut records: BTreeMap<(String, Option<String>), (Vec<String>, Option<u32>)> =
-            BTreeMap::new();
+        let mut records: BTreeMap<(String, Option<String>), Vec<String>> = BTreeMap::new();
+        // The attachment each applied row sets, written after the index and registry writes (decision AU).
+        let mut applied: Vec<Applied> = Vec::new();
 
-        if verdict == Verdict::Commit {
-            // A commit moves the doc forward in the registry; no index entry changes (G8).
-            for c in &cands {
-                let Some(doc) = &c.cur else { continue };
-                let old = prev.get(&c.path).cloned().unwrap_or_default();
-                reg_ops.extend(registry::plan_move_forward(
-                    &view, &c.path, &old, &c.blob, doc,
-                ));
-                records
-                    .entry((EventKind::MovedForward.as_str().to_string(), None))
-                    .or_default()
-                    .0
-                    .push(c.path.clone());
-            }
-        } else {
-            // Which docs another path already lists, for the fork rule (G12).
-            let collisions = registry::case_collisions(&view);
-            // Fetch every canonical doc concurrently; the wait is one cap, not one per doc.
-            let wait = self.attach_timeout();
-            let want: BTreeSet<String> = cands
-                .iter()
-                .filter_map(|c| registry::canonical(&view, &c.path, &c.blob).map(|e| e.doc.clone()))
-                .collect();
-            let fetched: Vec<(String, Option<DocHandle>)> =
-                futures::future::join_all(want.iter().map(|id| async move {
-                    let _in_flight = InFlight::new(&self.hooks);
-                    (id.clone(), find_doc(repo, id, wait).await)
-                }))
-                .await;
-            let handles: HashMap<String, Option<DocHandle>> = fetched.into_iter().collect();
+        // Which docs another path already lists, for the fork rule (G12).
+        let collisions = registry::case_collisions(&view);
+        // Fetch every canonical doc the arrivals need concurrently; the wait is one cap, not one per doc.
+        let wait = self.attach_timeout();
+        let want: BTreeSet<String> = cands
+            .iter()
+            .filter(|c| c.arrives())
+            .filter_map(|c| registry::canonical(&view, &c.path, &c.blob).map(|e| e.doc.clone()))
+            .collect();
+        let fetched: Vec<(String, Option<DocHandle>)> =
+            futures::future::join_all(want.iter().map(|id| async move {
+                let _in_flight = InFlight::new(&self.hooks);
+                (id.clone(), find_doc(repo, id, wait).await)
+            }))
+            .await;
+        let handles: HashMap<String, Option<DocHandle>> = fetched.into_iter().collect();
 
-            let mut ss = ss_mutex.lock().await;
-            for c in &cands {
-                match self
-                    .arrive_one(
+        // One guard for every row: later plans sync row 2 and row 3 files under it.
+        let mut ss = ss_mutex.lock().await;
+        for c in &cands {
+            let row = c.decision.map(|d| d.row);
+            let done = match c.decision.map(|d| d.action) {
+                // Row 1: ordinary sync. Row 2 (`discarded`): the author's disk edits stay out of the doc; the merge
+                // inside the decision is GS-6a-2's.
+                Some(DecideAction::OrdinarySync) => {
+                    if row == Some(Row::R2) {
+                        records
+                            .entry((EventKind::Discarded.as_str().to_string(), Some("2".into())))
+                            .or_default()
+                            .push(c.path.clone());
+                    }
+                    continue;
+                }
+                // Rows 3 and 4: the existing relabel (the arrival at row 4 is GS-6b-1's).
+                Some(DecideAction::Relabel) => {
+                    let Some(doc) = &c.cur else { continue };
+                    let att = attachments.get(&c.path);
+                    let old = att.map(|a| a.blob.clone()).unwrap_or_default();
+                    reg_ops.extend(registry::plan_move_forward(
+                        &view, &c.path, &old, &c.blob, doc,
+                    ));
+                    records
+                        .entry((
+                            EventKind::MovedForward.as_str().to_string(),
+                            row.map(|r| r.as_str().to_string()),
+                        ))
+                        .or_default()
+                        .push(c.path.clone());
+                    applied.push(Applied {
+                        path: c.path.clone(),
+                        doc: doc.clone(),
+                        blob: c.blob.clone(),
+                        generation: att.and_then(|a| a.generation),
+                        relabel: att.is_some(),
+                    });
+                    continue;
+                }
+                Some(DecideAction::CreateFlipSeeded) => {
+                    self.seed_from_disk(repo, &mut ss, c, row.unwrap_or(Row::R6))
+                        .await
+                }
+                Some(DecideAction::Arrive) | None => {
+                    self.arrive_one(
                         repo,
                         &mut ss,
                         policy,
@@ -771,33 +882,49 @@ impl GitEpochs {
                         c,
                     )
                     .await
-                {
-                    Ok(Some(done)) => {
-                        reg_ops.extend(done.reg_ops);
-                        if let Some(doc) = done.flip {
-                            if index_files.get(&c.path) != Some(&doc) {
-                                puts.push((c.path.clone(), doc));
-                            }
-                            stale.push(c.path.clone());
-                        }
-                        if let Some(event) = done.event {
-                            let e = records
-                                .entry((event.as_str().to_string(), Some(done.step.to_string())))
-                                .or_default();
-                            e.0.push(c.path.clone());
-                            e.1 = e.1.or(done.discarded);
-                        }
+                }
+                Some(DecideAction::DetachNotice | DecideAction::DetachAsk) => {
+                    debug_assert!(false, "the hub is always the owner");
+                    continue;
+                }
+            };
+            match done {
+                Ok(Some(done)) => {
+                    reg_ops.extend(done.reg_ops);
+                    if let Some(doc) = &done.doc {
+                        applied.push(Applied {
+                            path: c.path.clone(),
+                            doc: doc.clone(),
+                            blob: c.blob.clone(),
+                            generation: done.generation,
+                            relabel: false,
+                        });
                     }
-                    Ok(None) => {}
-                    Err(e) => {
-                        warn!(path = %c.path, error = %e, "git epochs: switch failed for this file; ordinary sync");
+                    if let Some(doc) = done.flip {
+                        if index_files.get(&c.path) != Some(&doc) {
+                            puts.push((c.path.clone(), doc));
+                        }
+                        stale.push(c.path.clone());
+                    }
+                    if let Some(event) = done.event {
+                        let step =
+                            row.map_or_else(|| done.step.to_string(), |r| r.as_str().to_string());
+                        records
+                            .entry((event.as_str().to_string(), Some(step)))
+                            .or_default()
+                            .push(c.path.clone());
                     }
                 }
-            }
-            if let Err(e) = ss.save() {
-                warn!(error = %e, "git epochs: failed to save sync state");
+                Ok(None) => {}
+                Err(e) => {
+                    warn!(path = %c.path, error = %e, "git epochs: switch failed for this file; ordinary sync");
+                }
             }
         }
+        if let Err(e) = ss.save() {
+            warn!(error = %e, "git epochs: failed to save sync state");
+        }
+        drop(ss);
 
         // One index change per switch (G13).
         self.event("index".to_string());
@@ -811,6 +938,31 @@ impl GitEpochs {
         }
         self.remember_sidecar_heads(&sidecar);
 
+        // The attachments, per applied row only: a skipped or failed file keeps its old blob.
+        for a in applied {
+            if a.relabel {
+                self.relabeled(&a.path, &a.blob, a.generation);
+            } else {
+                self.attach(&a.path, &a.doc, &a.blob, a.generation);
+            }
+        }
+        if !reeval {
+            // A file git removed from the tree loses its attachment; one that merely stopped participating
+            // is still in the tree and keeps it.
+            for path in attachments.keys() {
+                if !tree_paths.contains(path) {
+                    self.forget(path);
+                }
+            }
+            if had_candidates {
+                self.hooks
+                    .rows
+                    .lock()
+                    .unwrap()
+                    .push(row_log.into_iter().collect());
+            }
+        }
+
         let cb = self.callback.lock().unwrap().clone();
         if let Some(cb) = cb {
             for (path, _) in &puts {
@@ -819,13 +971,13 @@ impl GitEpochs {
         }
 
         let now = now_ms();
-        for ((kind, step), (files, discarded)) in records {
+        for ((kind, step), files) in records {
             self.record(DecisionRecord {
                 kind,
                 time_ms: now,
                 files,
                 step,
-                discarded,
+                discarded: None,
             });
         }
         if !removes.is_empty() {
@@ -834,9 +986,29 @@ impl GitEpochs {
                 "git epochs: unlisted files git removed"
             );
         }
-        if !reeval {
-            *self.last_tracked.lock().unwrap() = tracked;
-        }
+    }
+
+    /// Row 6, and row 5 under jj: a new document from the disk, its checkpoint, the flip, unregistered (F-31). The
+    /// attachment keeps **HEAD's** blob, so the next decision sees `blobChanged` false and does not create the
+    /// document again (defect V2).
+    async fn seed_from_disk(
+        &self,
+        repo: &Repo,
+        ss: &mut SyncState,
+        c: &Cand,
+        row: Row,
+    ) -> Result<Option<Done>> {
+        let h = self.create_doc(repo, c).await?;
+        let doc_id = h.document_id().to_string();
+        self.checkpoint(ss, &h, c, &c.disk_hash);
+        Ok(Some(Done {
+            flip: Some(doc_id.clone()),
+            doc: Some(doc_id),
+            generation: None,
+            reg_ops: Vec::new(),
+            event: Some(EventKind::Seeded),
+            step: row.as_str(),
+        }))
     }
 
     fn read_disk(&self, rel: &str, abs: &Path) -> std::io::Result<Vec<u8>> {
@@ -881,11 +1053,6 @@ impl GitEpochs {
             (Some(cur), Some(e)) if cur == &e.doc => Attached::Canonical,
             (Some(_), _) => Attached::Other,
         };
-        let retired_by_other = c.cur.as_ref().is_some_and(|cur| {
-            view.retired
-                .iter()
-                .any(|e| e.path == c.path && &e.doc == cur)
-        });
         let doc_content = canon_handle.as_ref().and_then(|h| match c.kind {
             Kind::Text => doc_text(h).map(|t| normalize_text(&t)),
             Kind::Binary => doc_bytes(h).map(|b| compute_hash(&b)),
@@ -912,7 +1079,8 @@ impl GitEpochs {
             doc: doc_content.clone(),
             blob: blob_cmp.clone(),
             attached,
-            retired_by_other,
+            // The sidecar's `retired` map no longer influences a decision (GS-22 deletes the field).
+            retired_by_other: false,
             jj,
             canonical_unavailable: unavailable,
             live_under_other_path: live_elsewhere,
@@ -925,49 +1093,55 @@ impl GitEpochs {
         let abs = self.project_root.join(&c.path);
         let mut done = Done {
             flip: None,
+            doc: None,
+            generation: None,
             reg_ops: Vec::new(),
             event: out.event,
             step,
-            discarded: out.discarded,
         };
 
         match out.action {
             ArrivalAction::CreateFromDisk
             | ArrivalAction::WaitFiveSecondsThenCreate
-            | ArrivalAction::CreateFromDiskUnregistered
-            | ArrivalAction::RetireCreateFlip => {
-                if out.action == ArrivalAction::RetireCreateFlip
-                    && let Some(e) = &canon
-                {
-                    done.reg_ops
-                        .extend(registry::plan_retire(view, &c.path, &c.blob, &e.doc));
-                }
+            | ArrivalAction::CreateFromDiskUnregistered => {
                 let h = self.create_doc(repo, c).await?;
                 let doc_id = h.document_id().to_string();
                 self.checkpoint(ss, &h, c, &c.disk_hash);
                 let register =
                     out.action != ArrivalAction::CreateFromDiskUnregistered && !jj && disk_is_head;
                 if register {
-                    self.generations
-                        .lock()
-                        .unwrap()
-                        .insert(doc_id.clone(), generation);
+                    done.generation = Some(generation);
                     done.reg_ops.push(RegistryOp::Put {
                         key: registry::registry_key(&c.path, &c.blob, &doc_id)
                             .map_err(|e| Error::Sync(e.to_string()))?,
                         generation,
                     });
                 }
+                done.doc = Some(doc_id.clone());
                 done.flip = Some(doc_id);
             }
             ArrivalAction::AttachSilently => {
                 let h = canon_handle.ok_or_else(|| Error::Sync("canonical doc missing".into()))?;
                 self.checkpoint(ss, &h, c, &c.disk_hash);
+                done.doc = Some(h.document_id().to_string());
+                done.generation = canon.as_ref().map(|e| e.generation);
                 done.flip = Some(h.document_id().to_string());
+            }
+            // Interim mapping (GS-6a-3 replaces it, decision CA): row 5 never retires. The own canonical document
+            // holds live edits git did not write, so the hub joins it and writes its text to the disk.
+            ArrivalAction::RetireCreateFlip => {
+                let h = canon_handle.ok_or_else(|| Error::Sync("canonical doc missing".into()))?;
+                let hash = self.write_doc_to_disk(&h, c, &abs, policy)?;
+                self.checkpoint(ss, &h, c, &hash);
+                done.event = Some(EventKind::Joined);
+                done.doc = Some(h.document_id().to_string());
+                done.generation = canon.as_ref().map(|e| e.generation);
             }
             ArrivalAction::ReBaseline => {
                 let h = canon_handle.ok_or_else(|| Error::Sync("canonical doc missing".into()))?;
                 self.checkpoint(ss, &h, c, &c.disk_hash);
+                done.doc = Some(h.document_id().to_string());
+                done.generation = canon.as_ref().map(|e| e.generation);
             }
             ArrivalAction::JoinAndWarn | ArrivalAction::JoinWithNotice => {
                 let h = canon_handle.ok_or_else(|| Error::Sync("canonical doc missing".into()))?;
@@ -977,6 +1151,8 @@ impl GitEpochs {
                 );
                 let hash = self.write_doc_to_disk(&h, c, &abs, policy)?;
                 self.checkpoint(ss, &h, c, &hash);
+                done.doc = Some(h.document_id().to_string());
+                done.generation = canon.as_ref().map(|e| e.generation);
                 done.flip = Some(h.document_id().to_string());
             }
             ArrivalAction::ForkThenAttach | ArrivalAction::CreateFromContentNoHistory => {
@@ -1005,19 +1181,22 @@ impl GitEpochs {
                 let doc_id = h.document_id().to_string();
                 let hash = self.write_doc_to_disk(&h, c, &abs, policy)?;
                 self.checkpoint(ss, &h, c, &hash);
-                self.generations
-                    .lock()
-                    .unwrap()
-                    .insert(doc_id.clone(), generation);
+                done.generation = Some(generation);
                 done.reg_ops.push(RegistryOp::Put {
                     key: registry::registry_key(&c.path, &c.blob, &doc_id)
                         .map_err(|e| Error::Sync(e.to_string()))?,
                     generation,
                 });
+                done.doc = Some(doc_id.clone());
                 done.flip = Some(doc_id);
             }
-            ArrivalAction::OrdinarySync | ArrivalAction::StayLive | ArrivalAction::DetachAndAsk => {
+            ArrivalAction::OrdinarySync => {
                 done.event = None;
+            }
+            ArrivalAction::StayLive | ArrivalAction::DetachAndAsk => {
+                // The hub reaches these only for a jj or retired file, which row 5 no longer sends here.
+                debug_assert!(false, "unreachable arrival action {:?}", out.action);
+                return Err(Error::Sync("unexpected arrival action".into()));
             }
         }
         Ok(Some(done))
@@ -1098,12 +1277,18 @@ struct SwitchInput {
     /// removed it from this set, not when it merely stopped participating. Empty for a re-evaluation, which
     /// computes no removals.
     tree_paths: BTreeSet<String>,
-    prev: BTreeMap<String, String>,
-    held: BTreeSet<String>,
     /// Re-evaluation of these paths only (no removals, no classification).
     force: Option<Vec<String>>,
     reflog: Option<Vec<String>>,
     jj: bool,
+}
+
+impl Cand {
+    /// True when the file goes through arrival (a re-evaluation or row 5), so its canonical doc is fetched.
+    fn arrives(&self) -> bool {
+        self.decision
+            .is_none_or(|d| d.action == DecideAction::Arrive)
+    }
 }
 
 struct Cand {
@@ -1113,17 +1298,31 @@ struct Cand {
     kind: Kind,
     disk: Vec<u8>,
     disk_hash: String,
-    synced_hash: Option<String>,
+    /// The decision's output; `None` for a re-evaluation, which always arrives.
+    decision: Option<DecideOutput>,
     blob_bytes: Vec<u8>,
     blob_found: bool,
 }
 
 struct Done {
     flip: Option<String>,
+    /// The document attached to the path after this arrival (`None`: the attachment is left as it is).
+    doc: Option<String>,
+    /// The generation this peer holds for `(path, blob, doc)`; `None` for an unregistered document.
+    generation: Option<i64>,
     reg_ops: Vec<RegistryOp>,
     event: Option<EventKind>,
     step: &'static str,
-    discarded: Option<u32>,
+}
+
+/// The attachment an applied row sets.
+struct Applied {
+    path: String,
+    doc: String,
+    blob: String,
+    generation: Option<i64>,
+    /// Rows 3 and 4 relabel an existing attachment; GS-6b-1 passes the generation the relabel registered.
+    relabel: bool,
 }
 
 impl SyncGate for GitEpochs {

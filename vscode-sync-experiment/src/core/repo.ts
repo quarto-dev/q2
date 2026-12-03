@@ -1,5 +1,5 @@
 import * as path from 'node:path';
-import { Repo, type DocHandle } from '@automerge/automerge-repo/slim';
+import { Repo, type DocHandle, type StorageAdapterInterface } from '@automerge/automerge-repo/slim';
 import { BrowserWebSocketClientAdapter } from '@automerge/automerge-repo-network-websocket';
 import { NodeFSStorageAdapter } from '@automerge/automerge-repo-storage-nodefs';
 import { META_DIR } from './ignore';
@@ -10,9 +10,10 @@ export function webSocketAdapter(url: string): BrowserWebSocketClientAdapter {
 }
 
 /** The project's repo: storage under `.quarto-hub/automerge`, optionally online. */
-export function makeRepo(root: string, syncServer: string | null): Repo {
+export function makeRepo(root: string, syncServer: string | null, storageWrap?: (a: StorageAdapterInterface) => StorageAdapterInterface): Repo {
+  const storage = new NodeFSStorageAdapter(path.join(root, META_DIR, 'automerge'));
   return new Repo({
-    storage: new NodeFSStorageAdapter(path.join(root, META_DIR, 'automerge')),
+    storage: storageWrap ? storageWrap(storage) : storage,
     network: syncServer ? [webSocketAdapter(syncServer)] : [],
   });
 }

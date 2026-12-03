@@ -1,6 +1,9 @@
 {
   "id": "stash-and-pop",
   "title": "stash looks like reset --hard (a reflog entry); pop writes no reflog entry, so it is not seen and looks like an author edit",
+  "peers": [
+    "hub"
+  ],
   "steps": [
     {
       "git": [
@@ -54,6 +57,9 @@
         "path": "a.qmd",
         "content": "dirty\n"
       }
+    },
+    {
+      "sync": true
     },
     {
       "git": [
