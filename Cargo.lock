@@ -9949,7 +9949,7 @@ dependencies = [
 [[package]]
 name = "tinytex"
 version = "0.0.0"
-source = "git+https://github.com/posit-dev/tinytex-rs?tag=v0.2.0#673b993acd74bf7afb56f25b3ed290cf0ecd0575"
+source = "git+https://github.com/posit-dev/tinytex-rs?rev=28399a76ff259f78c903aab3a10929c1217c0cf8#28399a76ff259f78c903aab3a10929c1217c0cf8"
 dependencies = [
  "regex",
  "serde",
