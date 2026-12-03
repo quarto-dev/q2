@@ -12,6 +12,16 @@ on:
         required: false
         type: string
         default: ""
+      pk-repro:
+        description: "Windows only: after the tests, delete the bitmap-font cache and run pdflatex concurrently on a T1 document, cold then warm (the ecrm1000 race, run 47201891987)"
+        required: false
+        type: boolean
+        default: false
+      lua-repro:
+        description: "Windows only: run ONLY a short job that stresses concurrent lualatex runs, alone and beside pk-cache churn, to reproduce `module 'lualatexquotejobname.lua' not found` (runs 47138974063, 47269572324, 47425615558). Skips the test suite."
+        required: false
+        type: boolean
+        default: false
   push:
     branches:
       - main
@@ -66,7 +76,7 @@ jobs:
     runs-on: ${{ matrix.os }}
 
     name: Run test suite (${{ matrix.os }})
-    if: github.repository == 'quarto-dev/q2'
+    if: github.repository == 'quarto-dev/q2' && !inputs.lua-repro
     
     steps:
       - name: Checkout Repo
@@ -182,6 +192,16 @@ jobs:
           tinytex-version: ${{ env.TINYTEX_VERSION }}
           tinytex-repository: ${{ env.TINYTEX_REPOSITORY }}
           tectonic-version: ${{ env.TECTONIC_VERSION }}
+
+      # Plan 6.1's disk budget: what the TeX tooling adds to a 14 GB runner. Compare
+      # this line with the one printed after the tests ("Report disk use").
+      - name: Report disk use before the build (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          df -h /
+          du -sh "$HOME/.TinyTeX" "$HOME/.local/bin/tectonic" 2>&1 || true
+          du -sh "$HOME/.cache/Tectonic" 2>&1 || true
 
       # tree-sitter setup
       - name: Set up tree-sitter CLI (Linux)
@@ -462,6 +482,78 @@ jobs:
           # only on this step, so no other step writes to it.
           QUARTO_SKIP_LEDGER: ${{ runner.temp }}/skip-ledger.txt
 
+      - name: Report disk use after the tests (Linux)
+        if: always() && runner.os == 'Linux'
+        shell: bash
+        run: |
+          df -h /
+          du -sh "$HOME/.TinyTeX" target 2>&1 || true
+          du -sh "$HOME/.cache/Tectonic" "${TMPDIR:-/tmp}" 2>&1 || true
+
+      # Diagnostics for the Windows `Font ecrm1000 at 600 not found` failure in
+      # latex_pdf_tests (run 47201891987): are the generated bitmap fonts
+      # missing, partial, or empty, and can mktexpk run at all?
+      - name: Diagnose the TeX bitmap-font cache (Windows)
+        if: failure() && runner.os == 'Windows'
+        shell: bash
+        run: |
+          root="$(cygpath -u "$APPDATA")/TinyTeX"
+          echo "--- pk cache (size, mtime, path) ---"
+          find "$root/texmf-var/fonts/pk" -type f -printf '%s\t%TY-%Tm-%Td %TH:%TM:%TS\t%p\n' 2>&1 | sort -k3 | head -100
+          echo "--- empty pk files ---"
+          find "$root/texmf-var/fonts/pk" -type f -size 0 2>&1 | head
+          echo "--- tools ---"
+          for v in MKTEXPK TEXMFVAR TEXMFSYSVAR; do echo "$v=$(kpsewhich -var-value=$v)"; done
+          which mktexpk mf-nowin mf cm-super 2>&1 || true
+          find "$root/texmf-dist/fonts/type1/public/cm-super" -maxdepth 1 2>&1 | head -3 || true
+          tlmgr list --only-installed cm-super 2>&1 | head -5 || true
+          # Run 47269572324: lualatex failed with `module 'lualatexquotejobname.lua' not
+          # found` (the file ships in the tex-ini-files package). Is it on disk, in ls-R,
+          # and does kpathsea find it from here?
+          echo "--- lualatexquotejobname.lua ---"
+          find "$root/texmf-dist/tex/latex/tex-ini-files" -maxdepth 1 -name 'lualatexquotejobname.lua' 2>&1 | head -3
+          grep -c 'lualatexquotejobname.lua' "$root/texmf-dist/ls-R" 2>&1 || true
+          kpsewhich lualatexquotejobname.lua 2>&1 || echo "kpsewhich: not found"
+          kpsewhich -var-value=LUAINPUTS 2>&1 | head -3
+          ls -la "$root/texmf-dist/ls-R" "$root/texmf-var/ls-R" 2>&1 | head -4
+
+      # Opt-in (the pk-repro input). Decides whether concurrent first-time
+      # bitmap-font generation fails: run N pdflatex processes at once with the
+      # cache deleted (cold), then again with it populated (warm).
+      - name: Reproduce the bitmap-font race (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' && inputs.pk-repro }}
+        shell: bash
+        run: |
+          root="$(cygpath -u "$APPDATA")/TinyTeX"
+          work="$RUNNER_TEMP/pk-repro"
+          rm -rf "$work"; mkdir -p "$work"
+          run_round() {
+            round="$1"; n=6; pids=()
+            for i in $(seq 1 $n); do
+              d="$work/$round-$i"; mkdir -p "$d"
+              printf '%s\n' '\documentclass{article}' '\usepackage[T1]{fontenc}' '\begin{document}' 'The office offers fi, fl and ffi ligatures.' '\end{document}' > "$d/doc.tex"
+              # `set +e`: the step runs with `-e`, which ends this subshell on a pdflatex
+              # failure before `status` is written (run 47269572324 lost the exit code
+              # and the failure that way).
+              ( set +e; cd "$d"; pdflatex -interaction=nonstopmode -halt-on-error doc.tex > out.txt 2>&1; echo $? > status ) &
+              pids+=($!)
+            done
+            wait "${pids[@]}"
+            fails=0
+            for i in $(seq 1 $n); do
+              st=$(cat "$work/$round-$i/status" 2>/dev/null || echo missing)
+              echo "$round $i: exit $st"
+              if [ "$st" != 0 ]; then fails=$((fails+1)); tail -15 "$work/$round-$i/doc.log" 2>/dev/null || tail -15 "$work/$round-$i/out.txt"; fi
+            done
+            echo "== $round: $fails of $n failed"
+          }
+          echo "--- cold: pk cache deleted ---"
+          rm -rf "$root/texmf-var/fonts/pk"
+          run_round cold
+          echo "--- warm: cache as the cold round left it ---"
+          run_round warm
+          find "$root/texmf-var/fonts/pk" -type f -printf '%s\t%p\n' 2>&1 | head -50
+
       # `if: always()` so a skip is judged even when a test failed. A run that
       # skipped nothing wrote no ledger, which the check reads as empty.
       - name: Check the skip ledger
@@ -600,6 +692,71 @@ jobs:
   # Needs none of the matrix job's pandoc/typst/tree-sitter/node setup:
   # verified green on a fresh Windows checkout. A full Windows test leg is
   # deliberately out of scope here.
+  # Opt-in (the lua-repro input): a ten-minute job in place of the suite, to reproduce the
+  # intermittent `module 'lualatexquotejobname.lua' not found` failure of lualatex on Windows.
+  lua-repro:
+    runs-on: windows-latest
+    name: Reproduce the lualatex lookup failure (Windows)
+    if: github.repository == 'quarto-dev/q2' && inputs.lua-repro
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v6
+      - name: Set up TeX
+        uses: ./.github/actions/setup-tex
+        with:
+          tinytex-version: ${{ env.TINYTEX_VERSION }}
+          tinytex-repository: ${{ env.TINYTEX_REPOSITORY }}
+          tectonic-version: ${{ env.TECTONIC_VERSION }}
+      - name: Stress concurrent lualatex runs
+        shell: bash
+        run: |
+          root="$(cygpath -u "$APPDATA")/TinyTeX"
+          work="$RUNNER_TEMP/lua-repro"
+          rm -rf "$work"; mkdir -p "$work"
+          lsr() { ls -l --time-style=full-iso "$root/texmf-dist/ls-R" "$root/texmf-var/ls-R" 2>&1 | sed 's/^/    /'; }
+          echo "ls-R before:"; lsr
+          # One round: n concurrent lualatex runs on a trivial document. Each run logs
+          # every kpathsea lookup (TEXMFLOG) so a failure shows what was searched.
+          run_round() {
+            tag="$1"; n="$2"; pids=()
+            for i in $(seq 1 "$n"); do
+              d="$work/$tag-$i"; mkdir -p "$d"
+              printf '%s\n' '\documentclass{article}' '\begin{document}' 'Hello.' '\end{document}' > "$d/doc.tex"
+              ( set +e; cd "$d"; TEXMFLOG="$d/kpse.log" lualatex -interaction=nonstopmode -halt-on-error doc.tex > out.txt 2>&1; echo $? > status ) &
+              pids+=($!)
+            done
+            wait "${pids[@]}"
+            fails=0
+            for i in $(seq 1 "$n"); do
+              st=$(cat "$work/$tag-$i/status" 2>/dev/null || echo missing)
+              if [ "$st" != 0 ]; then
+                fails=$((fails+1))
+                echo "FAIL $tag-$i: exit $st"
+                grep -m3 -n "not found\|kpse" "$work/$tag-$i/out.txt" | head -5
+                echo "  kpse lookups of the module:"; grep -i "quotejobname" "$work/$tag-$i/kpse.log" 2>&1 | head -5
+                echo "  ls-R now:"; lsr
+              fi
+            done
+            echo "$tag: $fails of $n failed"
+            total_fails=$((total_fails+fails))
+          }
+          total_fails=0
+          echo "=== A: 300 rounds of 8 concurrent lualatex runs, no churn ==="
+          for r in $(seq 1 300); do run_round "a$r" 8; done
+          echo "=== B: 300 rounds beside pk-cache churn (cold pdflatex T1 runs, which rewrite ls-R) ==="
+          churn() {
+            while [ ! -e "$work/stop" ]; do
+              rm -rf "$root/texmf-var/fonts/pk"
+              d="$work/churn"; mkdir -p "$d"
+              printf '%s\n' '\documentclass{article}' '\usepackage[T1]{fontenc}' '\begin{document}' 'Roman \textbf{b} \textit{i} \textsc{c} \texttt{m}' '\end{document}' > "$d/doc.tex"
+              ( cd "$d" && pdflatex -interaction=nonstopmode doc.tex >/dev/null 2>&1 )
+            done
+          }
+          churn & churn_pid=$!
+          for r in $(seq 1 300); do run_round "b$r" 8; done
+          touch "$work/stop"; wait "$churn_pid" 2>/dev/null || true
+          echo "TOTAL failed runs: $total_fails"
+
   windows-clippy:
     name: Clippy (Windows)
     runs-on: windows-latest

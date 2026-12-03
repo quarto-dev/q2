@@ -145,7 +145,11 @@ pub fn skip_gate(gates: &[&str]) -> Option<(&'static str, String)> {
                 }
             }
             "jupyter" => {
-                if !command_ok("python3", &["-c", "import ipykernel, matplotlib, pandas"]) {
+                // A Windows venv (CI's `uv sync`) has `python.exe` but no `python3.exe`.
+                let probe = ["-c", "import ipykernel, matplotlib, pandas"];
+                if !(command_ok("python3", &probe)
+                    || (cfg!(windows) && command_ok("python", &probe)))
+                {
                     return Some((
                         "jupyter",
                         "jupyter gate: python3 with ipykernel, matplotlib and pandas not available"

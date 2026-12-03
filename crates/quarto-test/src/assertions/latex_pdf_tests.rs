@@ -60,13 +60,31 @@ fn compile(engine: &str, dir: &Path, source: &str, engine_dir: Option<&Path>) ->
             .args(["-interaction=nonstopmode", "-halt-on-error", "doc.tex"])
             .output()
             .unwrap_or_else(|e| panic!("could not run {engine}: {e}"));
+        // The console output cuts off at "see the transcript file", and the
+        // `mktexpk` diagnostics for a missing bitmap font are in `doc.log`
+        // (the Windows `Font ecrm1000 at 600 not found` failure in run 47201891987),
+        // so a failure carries stderr and the tail of the log too.
         assert!(
             out.status.success(),
-            "{engine} failed:\n{}",
-            String::from_utf8_lossy(&out.stdout)
+            "{engine} failed:\n{}\n--- stderr ---\n{}\n--- end of doc.log ---\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr),
+            log_tail(&dir.join("doc.log"), 60)
         );
     }
     dir.join("doc.pdf")
+}
+
+/// The last `n` lines of a TeX transcript, or a note when it cannot be read.
+fn log_tail(log: &Path, n: usize) -> String {
+    match std::fs::read(log) {
+        Ok(bytes) => {
+            let text = String::from_utf8_lossy(&bytes);
+            let lines: Vec<&str> = text.lines().collect();
+            lines[lines.len().saturating_sub(n)..].join("\n")
+        }
+        Err(e) => format!("(no transcript at {}: {e})", log.display()),
+    }
 }
 
 fn context_for(pdf: &Path) -> VerifyContext {

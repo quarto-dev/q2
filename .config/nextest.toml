@@ -62,6 +62,14 @@ julia-shared-transport = { max-threads = 1 }
 # needs the same isolation.
 tex-package-mutation = { max-threads = 1 }
 
+# Tests that run `tectonic`. Tectonic keeps one format cache per user and writes `texput.fmt` by
+# renaming a temporary file over it. On Windows that rename fails with "Access is denied" while
+# another tectonic process has the file open, so two tectonic tests running together make one fail
+# with `cannot write format file texput.fmt`. CI runs 47246776962, 47269572324 and 47425615558
+# each lost one of the two tests in `tex_engines.rs` this way. The group serializes them; unlike
+# the tex-package-mutation group it needs no exclusivity, because nothing else touches that cache.
+tectonic-shared-cache = { max-threads = 1 }
+
 [[profile.default.overrides]]
 filter = "package(quarto-preview) & binary(integration) & test(/^(staleness|eager_capture|boot|live_reexecute)::/)"
 test-group = "quarto-preview-fs-watcher"
@@ -98,6 +106,10 @@ retries = 2
 filter = "binary(integration) & test(/(^|::)tex_mutates_tree::/)"
 test-group = "tex-package-mutation"
 threads-required = "num-cpus"
+
+[[profile.default.overrides]]
+filter = "package(quarto) & binary(integration) & test(/^tex_engines::.*tectonic/)"
+test-group = "tectonic-shared-cache"
 
 # Windows: Jupyter and knitr tests that hang there (kernel or R start-up never completes) stall the
 # whole job until GitHub's six-hour limit, because nextest has no timeout by default. CI run
