@@ -5,12 +5,18 @@ description: 'Plan for sub-figures and sub-tables across the engines q2 runs. Th
 status: draft
 ---
 
-**Status: ready for review (Claude, 2026-12-02, revised 2026-12-03); not approved.** It replaces the 2026-11-09 draft
+**Status: revised after review 1 (2026-12-03); not approved.** Review:
+[the review note](../research/2026-12-03-subfloat-plan-review-1.md). It replaces the 2026-11-09 draft
 (`2026-11-09-subfloat-parity-draft.md`, deleted in the commit that added the first version of this file). It was written
-from a read of the code and of Quarto 1's Lua, TypeScript, R and git history at `external-sources/quarto-cli` `07cd4e352`,
-in a tree at `630fb671b`. Marks: (read) I read the code or the history, (relied) carried from an earlier document and not
-re-run, (guess) my inference. **Nothing here was rendered in the session that wrote it** (no build was available), so every
-rendered claim is (relied) until Phase 0 re-measures it.
+from a read of the code and of Quarto 1's Lua, TypeScript, R and git history at `external-sources/quarto-cli` `07cd4e352`
+(v1.12.3-30; q2 pins v1.11.6, see Phase 0), in a tree at `630fb671b`. Marks: (read) I read the code or the history,
+(read, sub-agent) a review sub-agent read it and I did not re-check it, (relied) carried from an earlier document and not
+re-run, (guess) my inference. **Nothing here was rendered in the sessions that wrote or reviewed it** (no build was
+available), so every rendered claim is (relied) until Phase 0 re-measures it.
+
+**What review 1 changed.** P4 was false for Typst and LaTeX and is restated; the table caption policy was wrong for labeled
+cells and is corrected; a third creator (markdown images in output divs) is named; D4 gains a second pass, a float-kind rule
+and a duplicate-id rule; `clear_matching_id` stays; five decisions were added to Phase 3.
 
 **Tracking surface: the strands, not this file.** Do not open a strand for work in this checklist.
 
@@ -54,10 +60,18 @@ than the ones Phase 1 puts in the first slice.
   `nextOutputSuffix` (`jupyter.ts`), where `N` counts display-data outputs. knitr writes them in the plot hook (`hooks.R`),
   counting plots.
 - **Tables: Lua writes them, for every engine.** Quarto 1's Jupyter writer labels no table output (`shouldLabelOutputContainer`,
-  `labels.ts`). The cell div keeps `tbl-cap` and `tbl-subcap` as attributes. `forward_cell_subcaps`
-  (`quarto-pre/parsefiguredivs.lua`) gives each table in a `cell-output-display` div its subcaption and the id `label-i`;
-  `table_captions` (`quarto-pre/table-captions.lua`) decides main caption, per-table captions and labels by the counts of
-  tables and captions, and edits Pandoc tables, raw HTML, raw LaTeX and paged HTML tables.
+  `labels.ts`). The cell div keeps `tbl-cap` and `tbl-subcap` as attributes. Two passes run in sequence:
+  - `forward_cell_subcaps` (normalize stage, `quarto-pre/parsefiguredivs.lua:813-870`) acts only on a **labeled** `.cell`
+    div. It gives each table (and each markdown-image figure) in a `cell-output-display` div its subcaption and the id
+    `label-i`, **stops once `index > nsubcaps`** (extra tables get no id and no caption), treats a non-list subcap value
+    (`true`) as an empty subcaption for *every* table, and clears the `*-subcap` attribute.
+  - `table_captions` (pre stage, `quarto-pre/table-captions.lua`) decides main caption, per-table captions and labels by
+    the counts of tables and captions for what is left (in practice an unlabeled cell, which gets an anonymous id), and edits
+    Pandoc tables, raw HTML, raw LaTeX and paged HTML tables.
+
+  Quarto 1's own flag code carries "FIXME: are we actually triggering this with FloatRefTargets?"
+  (`normalize/flags.lua:97`), so even the authors were unsure which pass acts on a labeled cell. (read; B's
+  line numbers re-read in review 1)
 
 ### Why Quarto 1 was hard (read; counts are from commit messages, so rough)
 
@@ -73,10 +87,13 @@ Carlos's concern is that the Quarto 1 implementation was complicated and took a 
 - **Spread.** About 160 lines that mention `parent_id`, `subref`, `subfloat` or `subcap` sit in about 20 Lua files, most of
   them in `parsefiguredivs.lua` (41) and `floatreftarget.lua` (37), plus engine code in `labels.ts`, `jupyter.ts` and `hooks.R`.
 - **Four mechanisms create the same structure, at different stages.** (1) The engine writes panel ids and nesting is
-  detected later. (2) `forward_cell_subcaps`, which runs before the extended-node parse. (3) A count-matching heuristic in
-  `parsefiguredivs.lua` for #10328 (2024): the `cell-output-display` divs become subfloats if their number equals the number
-  of subcaptions; its own comment calls it "the following heuristic". (4) `table_captions.lua`, at another stage, which
-  also rewrites raw HTML and LaTeX as strings.
+  detected later. (2) `forward_cell_subcaps`, in the normalize stage (`normalize/astpipeline.lua:335`), before
+  `parse_floatreftargets` (:357). It handles tables *and* markdown-image figures, applies only to a labeled cell, and clears
+  the `*-subcap` attribute once it has acted. (3) A count-matching heuristic in `parsefiguredivs.lua` for #10328 (2024): the
+  `cell-output-display` divs become subfloats if their number equals the number of subcaptions; its own comment calls it
+  "the following heuristic". (4) `table_captions.lua`, in the pre stage (`main.lua:348`), which sees only what (2) left:
+  in practice the unlabeled-cell path, and the raw HTML and LaTeX rewriting done as strings. (read; the stage lines re-read
+  in review 1)
 - **Numbering depends on visit order.** One global counter, `nextSubrefOrder`, is reset by whichever top-level float the
   walk reaches next. Format checks on `parent_id` are scattered through the render code.
 - **A usable oracle exists.** About 49 documents under `tests/docs` use `fig-subcap` or `tbl-subcap`, several named by the date
@@ -106,20 +123,27 @@ and one narrowed Jupyter rule.
 
 | Case | Quarto 1 | q2 presenter |
 |---|---|---|
-| Labeled multi-output cell, no `fig-subcap` | Jupyter and Julia label the cell and write `label-N` panel ids; knitr labels the cell only when `fig-cap` and `fig-subcap` are both set | No group (the `hooks.R` rule) |
-| Panel suffix counter | Jupyter and Julia: counts all display-data outputs. knitr: counts plots. | By position among plots and included graphics |
-| `fig-cap` as a list | Jupyter and Julia: each output gets its own caption, no group caption. knitr: not handled the same way. | First entry is the group caption |
-| One-plot group (label, `fig-cap`, `fig-subcap`) | knitr: label on the cell and `#label` on the image | knitr as Quarto 1; Jupyter and Julia: not a group |
+| Labeled multi-output cell, no `fig-subcap` | Jupyter and Julia label the cell when there is more than one display output and `fig-cap` is not a list (`labels.ts:84-88`) and write `label-N` panel ids. knitr labels the cell only when `fig-cap` and `fig-subcap` are both set, **but still writes `label-N` ids on the images** (`hooks.R:237-243`, before `label <- NULL` at :255-259), so each image is a separate figure | No group (the `hooks.R` group rule); image ids: not stated, Phase 0 measures |
+| `fig-subcap` without `fig-cap` | Jupyter and Julia: ignored (`labels.ts:136-177`) | Phase 0 measures |
+| Panel suffix counter | Jupyter and Julia: `nextOutputSuffix++` counts display-data outputs **including hidden ones** (it runs before the `quarto_output_display === false` skip, `jupyter.ts:1564, 1580-1582`) and follows the `quarto_output_order` sort. knitr: counts placeholder occurrences; one plot gives no suffix | By position among plots and included graphics |
+| `fig-cap` as a list | Jupyter and Julia: each output gets its own caption, no group caption; with more than one display output the cell is not labeled (`labels.ts:84-88`), so **every output gets the same bare `label` (duplicate ids**, `jupyter.ts:1580-1582`). knitr: `figure_cap` returns the `fig.subcap` vector if present, else the `fig.cap` vector (`hooks.R:1092-1103`) | First entry is the group caption |
+| One-plot group (label, `fig-cap`, `fig-subcap`) | knitr: label on the cell **and** `#label` on the image, so the id is duplicated (`hooks.R:255-259` with 237-243). Jupyter: the label goes to the image (`labels.ts:80-90`) | knitr as Quarto 1 (q2 keeps the nested same-id echo out with `clear_matching_id`); Jupyter and Julia: not a group |
 | knitr chunk with no resolved options | not applicable | no `figure_count`, takes the generic path |
 | Non-`fig-` label such as `foo` | Julia wrote `foo-1`, `foo-2` (pre-flip route) | only `foo` on the cell, no panel ids |
+| Unlabeled `fig-subcap` cell | No float: `forward_cell_subcaps` returns when `refType(div.identifier)` is nil (`parsefiguredivs.lua:818-821`); knitr appends the group caption as a plain paragraph (`hooks.R:255-257, 485`) | No group, no ids: the test `fig_subcap_without_a_label_has_no_group_and_no_ids` (read, sub-agent) |
 | Tables | Lua, same for every engine | gap on every engine |
 
-All rows are (read); the Quarto 1 side of the first three is from `labels.ts` and `jupyter.ts`, the q2 side from 7j's design rules.
-None has been compared by rendering both. Phase 0 does.
+All rows are (read) or (read, sub-agent); the Quarto 1 side is from `labels.ts`, `jupyter.ts` and `hooks.R`, the q2 side from
+7j's design rules. None has been compared by rendering both. Phase 0 does, and the choices the rows force are Phase 3
+decisions (Q1 in the review note).
 
 ### Why figures and tables have different creators
 
-The plan keeps two creators on purpose, because the two kinds of panel differ in what an engine output carries.
+The plan keeps two creators on purpose, because the two kinds of panel differ in what an engine output carries. A **third
+case** exists and is not owned by either: **markdown images inside a `cell-output-display` div** (a Jupyter `Markdown`
+output, a notebook embed, a hand-written div). Quarto 1's `forward_cell_subcaps` labels them through its figure branch
+(`Para` and `discoverFigure`, with the same `label-i` counter as tables). The presenter handles plots only and D3 handles
+tables only. Phase 3 decides whether this case is in the first slice; until then it renders as ungrouped figures.
 
 - **A figure output is one image.** The presenter can count plots, writes the image file itself, and has a natural place for the
   subcaption (the image's alt text). Panel N is output N.
@@ -128,16 +152,19 @@ The plan keeps two creators on purpose, because the two kinds of panel differ in
   cell and chooses among its cases by that count. A table's caption has no carrier in the output: it needs the table's own
   syntax (`: caption {#id}` under a pipe table, `<caption>`, `\caption`), which the presenter would have to edit into text it
   did not write.
-- **The caption rules differ** (read):
+- **The caption rules differ** (read; corrected in review 1). Tables split by whether the cell is labeled, because two
+  Quarto 1 passes handle them:
 
-  | Rule | Figures, q2 presenter | Figures, Quarto 1 Jupyter and Julia | Tables, Quarto 1 Lua |
-  |---|---|---|---|
-  | Fewer subcaptions than panels | recycled (the knitr rule) | not recycled: `outputCaptions.shift() \|\| null` leaves the rest uncaptioned | not recycled: the rest get an empty caption |
-  | More subcaptions than panels | extras ignored | extras ignored | extras ignored |
-  | `fig-subcap: true` or `tbl-subcap: true` | empty subcaptions | `[""]` | `[""]` |
+  | Rule | Figures, q2 presenter | Figures, Quarto 1 Jupyter and Julia | Figures, Quarto 1 knitr | Tables, labeled cell (`forward_cell_subcaps`) | Tables, unlabeled cell (`table_captions`) |
+  |---|---|---|---|---|---|
+  | Fewer subcaptions than panels | recycled (the knitr rule) | not recycled: `outputCaptions.shift() \|\| null` leaves the rest uncaptioned (`jupyter.ts:1702`) | recycled (relied) | **the extra tables get no id and no caption**: they are not panels (`parsefiguredivs.lua`, `index > nsubcaps`) | the rest get an empty caption and keep the id `label-i` (`table-captions.lua:109-114`) |
+  | More subcaptions than panels | extras ignored | extras ignored | extras ignored (relied) | extras ignored | extras ignored |
+  | `fig-subcap: true` or `tbl-subcap: true` | empty subcaptions | `[""]` (`labels.ts:157-158`); the first caption `"" \|\| null` is null | `fig.subcap: true` becomes `""` (`hooks.R:837-840`) | **every table** gets `label-i` and an empty subcaption (unbounded) | `[""]` (`table-captions.lua:158`) |
+  | Subcap list but no main caption | not stated | not stated | not stated | not stated | `noCaption()` main caption (`table-captions.lua`) |
 
-  A single shared caption-assignment routine would need a per-kind, and in Quarto 1 per-engine, policy. The plan states the
-  policies in one table (Phase 1) rather than hiding them in code.
+  The "Tables, labeled cell" column is the one q2's transform ports for a labeled cell; the unlabeled column applies only if
+  Phase 3 numbers unlabeled table cells (Q3). A single shared caption-assignment routine would need a per-kind, per-engine
+  and per-labeledness policy. The plan states the policies in one table (Phase 1) rather than hiding them in code.
 - Making figures in an AST transform instead would unify the creators but loses what only the presenter knows (plot versus
   included graphic versus widget; an `Image` in the AST is just an `Image`) and discards 7j's pinned markdown. Not now.
 
@@ -145,12 +172,19 @@ The plan keeps two creators on purpose, because the two kinds of panel differ in
 
 Principles, each answering a cause in "Why Quarto 1 was hard":
 
-- **P1. Few creators, one consumer.** Two creators (the presenter for figures, a normalization transform for tables) with
-  shared rules (D5), against Quarto 1's four. Exactly one place interprets the structure: the index (D4).
+- **P1. Few creators, one consumer in Rust.** Two creators (the presenter for figures, a normalization transform for tables;
+  a third for markdown-image panels if Phase 3 admits it) with shared rules (D5), against Quarto 1's four. Exactly one place
+  in Rust interprets the structure: the index (D4). The vendored Lua is a second consumer on some routes (P4).
 - **P2. Structure comes from nesting only.** The index uses no count-matching or other inference.
 - **P3. Numbering is a pure function of the float tree,** not a side effect of a walk, so visit order cannot matter.
-- **P4. Writers never derive parentage.** Parent and subfloat number are set once, in the Crossref phase. Writers and the
-  renderer read them from the node and nowhere else.
+- **P4. Within Rust, writers and the renderer never derive parentage.** Parent and subfloat number are set once, in the
+  Crossref phase, and Rust readers take them from the node and nowhere else. **This holds for HTML and, once the shim passes
+  `parent_id` (Phase 5), for the external-numbering formats (docx, pptx, odt, gfm, the slide family).** It does *not* hold
+  for Typst and LaTeX today: the vendored Lua runs `crossref_mark_subfloats` and `crossref_figures` after the shim, re-derives
+  parents by nesting from the same markup, and overwrites `order` (params.rs:355-366 lists the external formats; Typst is
+  excluded by a test). That is a second derivation of the same rule, from the same nesting, not an independent one. Whether
+  it stays is a Phase 3 decision (Q4); until then the corpus compares Rust and Lua numbers on those routes. (read, sub-agent;
+  external list, shim scope-out and `clear_matching_id` re-read in review 1)
 - **P5. The oracle comes first.** The Quarto 1 corpus and the pinned presenter output exist before any product code changes.
 
 **D1. One home for the group decision in the presenter.** A small value, `PanelGroup`, computed once per cell in
@@ -166,41 +200,77 @@ numbering, deliberately (see "Deliberate differences").
 
 **D3. Tables: the presenter forwards the Quarto 1 envelope; a Rust transform labels the tables.** The presenter keeps writing
 `::: {#tbl-x .cell tbl-cap=… tbl-subcap=…}` with one `.cell-output-display` div per output. A new normalization transform ports
-`forward_cell_subcaps` and `table_captions` for the direct route: it gives each table `label-i` and its subcaption, writes the
-group caption, and removes the two attributes. It runs before `FloatRefTargetSugarTransform`, in both pipelines. The pattern has
-a precedent: `transforms/cell_renderings.rs` ports `cell-renderings.lua` and is fed by an attribute the presenter forwards.
+the two Quarto 1 passes for the direct route, in their order: first the `forward_cell_subcaps` behavior for a labeled cell
+(each table gets `label-i` through `panel_id` and its subcaption, per the labeled-cell column of the policy table; extra tables
+stay unlabeled; the group caption is written; `tbl-subcap` is removed once it has acted), then, only if Phase 3 numbers
+unlabeled table cells, the `table_captions` unlabeled path. **Input:** the presenter writes the two attributes as strings,
+`tbl-subcap='["a","b"]'` and a markdown `tbl-cap` (`presenter/options.rs:1261`), so the transform parses a JSON list from a
+string and parses the caption as markdown, as Quarto 1's `extractTblCapAttrib` does. It runs before
+`FloatRefTargetSugarTransform`, in both pipelines. The pattern has a precedent: `transforms/cell_renderings.rs` ports
+`cell-renderings.lua` and is fed by an attribute the presenter forwards. A cheaper construction may exist (Phase 1 checks
+it): give each table its id and caption and let `maybe_wrap_bare_table_into_div` (`float_ref_target.rs:392`) and `convert_div`
+build the floats, so there is no second float-construction path.
 **First slice: Pandoc tables only.** Raw HTML, raw LaTeX and paged-HTML tables, which Quarto 1 handles by rewriting strings,
-are a later slice (Phase 7), so the port does not inherit that machinery. Whether Pandoc-written formats need the vendored Lua
-to keep running, or this transform applies to them too, is a Phase 1 question: the Lua passes act on the same attributes, so
-the two must not both run.
+are a later slice (Phase 7), so the port does not inherit that machinery.
+**Pandoc-written formats.** The Rust pipeline runs before Pandoc, so a transform that removes `tbl-cap` and `tbl-subcap` from
+the cell div leaves the Lua passes nothing to act on, and the transform owns the behavior on every format. The hazard is a
+case the transform skips (for example an unlabeled cell, if Phase 3 does not number it) that still carries the attributes into
+Lua, which then acts (anonymous id, `?(caption)`): HTML and Pandoc formats would diverge. The rule is therefore that the
+transform removes the attributes in *every* case it sees, whether or not it acts. Phase 1 traces whether a labeled cell
+reaches Lua as a custom node (so the Lua passes no-op) as a check (guess).
 
-**D4. The model, in Rust: one consumer.** The index computes subfloat structure and numbers in two steps.
-1. The walker records the float tree: for each indexed float, its identifier, its enclosing indexed floats, and its order in
-   the document. A float found inside another is a subfloat; `parent` is set at construction, to the outermost enclosing
-   float as in Quarto 1 unless Phase 1 shows otherwise.
-2. A pure function assigns numbers from that tree: top-level floats advance the per-type counter; each parent has its own
-   counter for its children, with an empty section path; a subfloat never advances the per-type counter. It is a separate
-   function from the walker, tested without the pipeline.
+**D4. The model, in Rust: one consumer.** The index computes subfloat structure and numbers in two steps, **and two passes
+over the AST**, because the walker today writes `plain_data.order` onto each node at visit time
+(`transforms/crossref_index.rs:476-486`), before any later number could exist.
+1. **Walk 1 records the float tree.** For each indexed target, a record: identifier, kind, its enclosing *float-kind*
+   `FloatRefTarget`, its document position, and a snapshot of the section path and `in_appendix`. Only a `FloatRefTarget` of a
+   float kind (figure, table, listing, and the like) can be a parent; a figure inside a theorem, a callout or an `sec`-type
+   target is **not** a subfloat (Quarto 1's `mark_subfloats` keys on `FloatRefTarget` only). `parent` is the outermost enclosing
+   float, as in Quarto 1 (`preprocess.lua:6-27`), unless Phase 1 shows otherwise.
+2. **A pure function assigns numbers** from the records, which it accepts in any order and sorts by document position: a
+   top-level float advances its per-type counter (shared with theorems, callouts, equations and the `sections` stack
+   exactly as today, so the function takes all indexed kinds, not only floats); each parent has its own counter for its
+   children, with an empty section path; a subfloat never advances the per-type counter. It is separate from the walker and
+   tested without the pipeline.
+3. **Walk 2 writes the results back**, keyed by identifier: `plain_data.order` (for a subfloat, `order.order` holds the
+   sub-index and `section` is empty, as the vendored Lua's `prependSubrefNumber` expects), `plain_data.parent_id` (the parent's
+   identifier; the key name the Lua reads, so the wire needs no rename), and `CrossrefEntry.parent`.
+4. **Duplicate ids.** `index_target` returns `None` for a duplicate before advancing the counter (:503-512). A duplicate
+   parent is dropped with its existing diagnostic and its children become top-level floats with their own diagnostic; the
+   rule is pinned by a test.
+5. **`clear_matching_id` stays** (`float_ref_target.rs:466-520`). It removes a same-id nested `FloatRefTarget` before indexing
+   (the one-plot knitr group writes `#label` on cell and image). Under nesting-only parentage the echo would be a subfloat of
+   itself; D4 does not make `clear_matching_id` unneeded, it depends on it. A regression test pins that a one-plot knitr
+   group stays one float.
 
-Resolution renders "Figure 2 (a)" from the parent's number and the subref label. `CrossrefRender` adds the `(a)` caption prefix
-and, for HTML, the taxonomy classes (`quarto-subfloat-<ref>`, `data-qf-subfloat`, `quarto-layout-cell-subref`). The doc comment
-of `CrossrefEntry.parent` and the design note state P4, so a later writer change does not re-derive parentage.
+Resolution renders "Figure 2 (a)" from the parent's number and the subref label (`subref-labels`, falling back to the global
+`labels`, default alpha; Phase 1 settles the fallback quirk). `CrossrefRender` adds the `(a)` caption prefix (not for LaTeX
+or AsciiDoc, as in `format.lua:57-58`) and, for HTML, the taxonomy classes (`quarto-subfloat-<ref>`, `data-qf-subfloat`,
+`quarto-layout-cell-subref`). The doc comment of `CrossrefEntry.parent` and the design note state P4, so a later writer
+change does not re-derive parentage. **Every reader of `order.order` must check `parent_id` first** (Phase 5 lists them).
 
 **D5. Shared rules between the two creators.**
 - **One id rule.** A single helper, `panel_id(label, index)`, returns `label-N`. The presenter and the table transform both call
-  it; no third copy of the rule exists. It lives in `quarto-core` where both can reach it (Phase 4 picks the module).
-- **One caption-policy table.** The three rows in "Why figures and tables have different creators" become a documented
-  table in the Phase 1 note and a named constant or enum in code (`recycle`, `leave empty`), so the difference between kinds is
-  data, not scattered conditionals.
+  it; no third copy of the rule exists. It lives in a new small module in `crates/quarto-core/src/crossref/` (next to
+  `target.rs` and `registry.rs`), so the presenter and the transforms do not import each other.
+- **One panel enumerator and classifier.** Quarto 1's drift came less from the id rule than from *which outputs count as
+  panels*: plots under a `tbl-` label (#10328), a plotly loader output counted as a phantom subfigure (#12842), hidden outputs
+  consuming a suffix. A shared id helper and a model-level conformance test do not catch that. The plan therefore names one
+  function that, given a cell's outputs, says which are panels of which kind and in what order; the presenter and the table
+  transform both call it. Phase 1 designs its signature from the corpus.
+- **One caption-policy table.** The rules in "Why figures and tables have different creators" become a documented table in
+  the Phase 1 note and a named constant or enum in code (`recycle`, `leave empty`, `no panel`), keyed by kind, engine and
+  labeledness, so the differences are data, not scattered conditionals.
 - **A conformance test.** A figure group and a table group with the same label, group caption, subcaptions and panel count
-  produce isomorphic index entries (ids, parents, orders, captions). This is the guard against the drift between creators that
-  Quarto 1 suffered; it runs in Phase 6 and in CI afterward.
+  produce isomorphic index entries (ids, parents, orders, captions). It guards the model after enumeration, not the
+  enumeration itself (the corpus guards that). It runs in Phase 6 and in CI afterward.
 
 ### Deliberate differences
 
 - **Later figures renumber.** After a figure group, every later figure's number drops by n, because the group is now one
-  figure. This matches Quarto 1 and is a visible change for existing documents that have groups on knitr, Julia or
-  Jupyter. It needs a docs note and a line in the PR, not a surprise in review.
+  figure. This matches Quarto 1 and reverses OPR-7j's D14, which accepted "n too high" as no worse than before. It is a
+  visible change for existing documents that have groups on knitr, Julia or Jupyter. **Whether a docs note is enough is a
+  Phase 3 decision (Q2), not settled here.**
 - Any difference the corpus shows that is not fixed is signed in the parity allowlist (Phase 8), never left silent.
 
 ## Phases
@@ -228,7 +298,22 @@ Gordon's. Phases 4 onward are written at the level the evidence supports now and
       labeled multi-output cell with no `fig-subcap`; a plot beside a markdown or HTML display output; an included graphic
       beside a plot; a one-plot group with a label, `fig-cap` and `fig-subcap`; a knitr chunk with no resolved options; a
       non-`fig-` label (`foo`); `fig-cap` as a list.
-- [ ] Add the caption-policy cases (fewer subcaps than panels, more, `true`), for figures on each engine and for tables.
+- [ ] **Name the oracle build.** The plan reads `07cd4e352` (v1.12.3-30); q2 pins v1.11.6 (`QUARTO_CLI_PIN`,
+      `pandoc_filters/mod.rs:31`), and only the crossref Lua is vendored (identical except a patch in `format.lua`); the
+      TypeScript and R halves are not. Say which Quarto 1 binary renders the corpus, and record any behavior that differs
+      between the two versions.
+- [ ] Add the corpus classes the review found in Quarto 1's own documents and history (each a small case): two `tbl-` groups in
+      one document (#7197); an unlabeled `layout-ncol` of captioned images that must stay ungrouped (#8785, #9414); `eval: false`
+      with subcaps (#7118); `tbl-` label on a cell with plots (#10328); a widget library with a loader output beside a plot
+      (#12842); hand-written `tbl-subcap='["Cars","Pressure"]'` with raw tables (#10324, second slice); id-less and bad-id panels
+      in a labeled group (`7cab45053`); a knitr 2x2 of `fig-cap` and `fig-subcap` presence with `layout` (6993); `subref-labels`
+      with a non-ASCII style (`unicode-subref-labels`); `layout-valign`; margin subfigures and subtables; markdown images in an
+      output div (the third creator); a notebook embed; an unlabeled `fig-subcap` and an unlabeled `tbl-subcap` cell; a figure
+      inside a theorem or callout (must not become a subfloat); a one-plot knitr group (the `clear_matching_id` case); a
+      trailing stderr or warning div after a group (the group caption is captured only from a trailing paragraph); formats
+      beyond HTML and Typst from `tests/docs/crossrefs/float` (docx, jats, asciidoc, revealjs).
+- [ ] Add the caption-policy cases (fewer subcaps than panels, more, `true`), for figures on each engine and for tables, **tables
+      split into labeled and unlabeled cells** (the policies differ), and Jupyter `fig-subcap` without `fig-cap`.
 - [ ] Add a later-figure case per engine (a figure after a group), since its number changes (see "Deliberate differences").
 - [ ] A runner that renders each case with Quarto 1 and q2 and compares structure and numbers (resolved reference text, caption
       prefixes, panel ids), not bytes. It skips cleanly when R, Python or Julia is absent. Re-render the "ran" rows of
@@ -243,11 +328,25 @@ Gordon's. Phases 4 onward are written at the level the evidence supports now and
 - [ ] **Read the 2023 and 2024 regression fixes** (the commits named in "Why Quarto 1 was hard", and the others from the same
       period that touch these files) and list, for each, what it taught: the case, why the original design missed it, and which
       corpus case or design rule in this plan covers it. A lesson with no covering case or rule becomes a Phase 0 case.
-- [ ] State the caption-policy table (D5) with a source line for every cell.
-- [ ] Settle: nearest versus outermost parent for a float nested two deep; how q2 reads the label-style options
-      (`fig-labels`, `subref-labels`) today; whether the Rust table transform applies to Pandoc-written formats or the
-      vendored Lua keeps handling them (the two must not both run); the exact slot of the transform; what Typst, LaTeX and
-      docx need; why `clear_matching_id` (`float_ref_target.rs`) exists and whether D4 makes it unneeded.
+- [ ] State the caption-policy table (D5) with a source line for every cell, starting from the corrected table in "Why
+      figures and tables have different creators".
+- [ ] Settle:
+  - nearest versus outermost parent for a float nested two deep (Quarto 1: outermost);
+  - how q2 reads the subref label option today (`subref-labels`, falling back to the global `labels`, default alpha: Quarto 1
+    uses *not* `fig-labels`) and whether to copy the `labels` fallback quirk (Q9);
+  - whether a labeled cell reaches the vendored Lua as a custom node, so the Lua table passes no-op (the (guess) in D3), and
+    that the transform removes the attributes in every case it sees;
+  - the slot of the transform: immediately before `FloatRefTargetSugarTransform` (`pipeline.rs:2701`, analysis pipeline
+    :1199-1207), Normalization phase. Review 1 read what runs before it (conditional content, reference-link and brace-diagram
+    diagnostics, callout, panel-tabset, sectionize, HTML columns, footnotes, example-embed, theorem and proof sugar) and found
+    none that touches `Div.cell` with `tbl-cap`; callout and panel-tabset can wrap a cell, so the transform recurses;
+  - the signature of the shared panel enumerator and classifier (D5) and the shape of the third creator;
+  - whether the `maybe_wrap_bare_table_into_div` construction (D3) replaces a second float path;
+  - what Typst, LaTeX and docx need: external routes need `parent_id` and the subfloat number through the shim; Typst and
+    LaTeX re-derive in Lua; Typst counts id-less `Figure`s as subfloats (`7cab45053`);
+  - deterministic anonymous ids for unlabeled table cells, if Phase 3 numbers them (Quarto 1 uses
+    `math.random`, `common/tables.lua:5`);
+  - `clear_matching_id` is **kept** (D4 item 5); Phase 1 only lists every shape of same-id echo it must cover.
 
 ### Phase 2: the baseline report (a note)
 
@@ -258,34 +357,91 @@ Gordon's. Phases 4 onward are written at the level the evidence supports now and
 
 ### Phase 3: decisions \[Gordon\]
 
+Earlier decisions (still open):
+
 - [ ] Accept or change D3 (table labeling as a transform, not in the presenter), including Pandoc tables only in the first
       slice.
 - [ ] Accept or change nesting as the only parent signal (D2, D4, P2).
-- [ ] Accept or change the two-creators arrangement with the shared rules and conformance test (D5).
+- [ ] Accept or change the arrangement of creators with the shared id rule, enumerator, policy table and conformance test (D5).
 - [ ] Decide whether the first slice is figures only or figures and tables, and which formats are in it. If tables ship
       later, record that as a named second slice, not an open end.
 
+Decisions raised by review 1 (options and consequences; none is chosen here; Phase 2's report supplies the measurements):
+
+- [ ] **Q1: who decides the engine-difference cases.** The cases: labeled multi-output cell without `fig-subcap`, the suffix
+      counter, `fig-cap` as a list, one-plot groups, recycling. Options:
+      (a) copy each engine's Quarto 1 rule exactly: closest to the oracle, engines stay different, the presenter keeps
+      per-engine branches, and duplicate-id outputs such as Jupyter's list case come along;
+      (b) one rule for every engine, with each difference signed in the allowlist: simpler presenter, visible divergence from
+      Quarto 1 on some engine;
+      (c) decide per case from the Phase 2 measurements: best parity on what users hit, most review effort.
+- [ ] **Q2: the later-figure renumbering.** Options: (a) docs note and a PR line, one numbering function (the plan's current
+      text); (b) a one-time diagnostic when a document has a group, costing a catalog code and docs page but no second mode;
+      (c) a default-off switch for the old numbering until the corpus passes, then flip: safe, but two modes in the pure
+      function and a split oracle; (d) an opt-in legacy flag, with the same cost and a permanent second mode.
+- [ ] **Q3: unlabeled groups.** Quarto 1 gives an unlabeled `fig-subcap` cell no float; an unlabeled `tbl-subcap` cell gets a
+      random anonymous id and counts in table numbering. Options: (a) match both (figures ungrouped, tables numbered, needing a
+      deterministic anonymous id scheme); (b) treat both as ungrouped (tables lose numbers Quarto 1 gives); (c) number both
+      anonymously (differs from Quarto 1 for figures); (d) any of these plus a warning.
+- [ ] **Q4: the Pandoc routes and P4.** Today the external-numbering formats render every panel top-level (the shim passes no
+      parent), and Typst and LaTeX derive parentage again in Lua. Options: (a) pass `parent_id` and the subfloat number through
+      the shim for the external formats, leave Typst and LaTeX to Lua, and test Rust against Lua on the corpus (smallest change;
+      two derivations of one rule); (b) additionally feed the Rust parent and number into Typst and LaTeX and stop Lua from
+      deriving them (single source, a vendored-filter patch to keep across upgrades); (c) leave the Pandoc routes for a later
+      slice and sign the difference (smallest now; docx and slides keep top-level panels).
+- [ ] **Markdown-image panels (the third creator).** Options: (a) first slice includes them, through the shared enumerator
+      (parity for Jupyter `Markdown` outputs and embeds; a third creator to keep in line); (b) named later slice, with such
+      cells rendering as ungrouped figures meanwhile; (c) leave to the presenter by emitting them as plots (not possible for
+      hand-written divs).
+
 ### Phase 4: D1 and the shared id rule, the presenter refactor (tests first)
 
-- [ ] Tests: the Phase 0 pin passes before and after; one unit test per group-rule row in "Where the engines differ"; one test
-      that `panel_id` produces `label-N` and that both the presenter and (later) the table transform call it.
+Phase 4 does not depend on Phase 3's decisions about D3 and D4; it can run in parallel with Phase 3 if that is wanted.
+Q1 (a, b or c) may change which rows the group-rule tests pin.
+
+- [ ] Tests. **These are characterization tests and pass before the change** (the TDD "fails first" rule does not apply to a
+      pure refactor; this is deliberate): the Phase 0 pin passes before and after; one unit test per group-rule row in "Where
+      the engines differ". The one test that fails first is that `panel_id` produces `label-N` and that the presenter calls it
+      (it does not compile before the helper exists); the table transform's call is tested in Phase 6.
 - [ ] Introduce `PanelGroup` in `presenter/options.rs` and route `label_on_cell`, `cell_caption`, `plot_image_id`, `cell_div_id`
-      through it. Add `panel_id` and make the presenter's panel ids go through it. No output change; one commit.
-      `cargo nextest run -p quarto-core presenter` and the 7j integration test pass unchanged.
+      through it. Add `panel_id` in a new module under `crates/quarto-core/src/crossref/` and make the presenter's panel ids go
+      through it. No output change; one commit. `cargo nextest run -p quarto-core presenter` and the 7j integration test pass
+      unchanged.
 
 ### Phase 5: D4, the model for figures (tests first)
 
 - [ ] Tests for the pure numbering function, with no pipeline: a parent and two children ("2", "2 (a)", "2 (b)"); two groups
-      and a later figure; a group nested two deep; chapter numbering; a duplicate panel id; and **order independence**: the
-      same float tree walked children-first and parent-first yields identical entries. All fail before the change.
+      and a later figure; a group nested two deep; chapter numbering and `in_appendix`; a figure inside a theorem or callout
+      (not a subfloat); a duplicate parent id (children become top-level, with a diagnostic); a one-plot knitr group (stays one
+      float, through `clear_matching_id`); and **order independence**: the same records handed to the function in
+      children-first, parent-first and shuffled order yield identical entries (the function sorts by the recorded document
+      position). All fail before the change.
 - [ ] Index tests through `CrossrefIndexTransform` for the same cases.
-- [ ] `CrossrefIndexTransform`: record the float tree, set `parent` at construction, call the numbering function; no per-type
-      counter advance for subfloats.
+- [ ] `CrossrefIndexTransform` (`transforms/crossref_index.rs`): walk 1 records the float tree, the pure function numbers it,
+      walk 2 writes `plain_data.order`, `plain_data.parent_id` and `CrossrefEntry.parent` (D4); no per-type counter advance for
+      subfloats. Update the FloatRefTarget schema (`quarto-pandoc-types/src/custom_node_schema.rs`, whose test wants each `order`
+      field non-required with a producer) and its TypeScript mirror (`schemaConformance.test.ts`); check the Lua wire keys in
+      `crates/quarto-core/src/pandoc_filters`.
+- [ ] **Every reader of `order.order` checks `parent_id` first**, each with a test: `render_float_ref_target`
+      (`crossref_render.rs:746-751`), `render_resolved_ref` (:1327-1370), `build_resolved_ref` (`crossref_resolve.rs:380-460`; it
+      takes only the entry today, so it needs the parent's entry, and `resolved_number` is composed only when a chapter seed
+      exists), `ProjectCrossrefIndex` (`crossref/project_index.rs:152-170`; `ProjectCrossrefEntry` has no parent) and
+      `cross_chapter_crossref_resolve.rs:190` (patches `order` only). Without these a book's `@fig-x-1` resolves to "Figure 1"
+      or to the wrong chapter. (read, sub-agent)
 - [ ] `CrossrefResolveTransform` (`build_resolved_ref`): the parent's number, ` (`, the subref label, `)`. Panel references
       `@fig-x-1` and `@fig-x-2` resolve with no warnings.
 - [ ] `CrossrefRender` for HTML: the `(a)` caption prefix and the taxonomy classes per
       [the taxonomy design](../designs/float-layout-class-taxonomy.md). It reads parent and subfloat number from the node only (P4).
-- [ ] Both pipelines (render and analysis) pick up the change; the LSP outline and hover numbers follow.
+- [ ] The preview renderer is **required**, not conditional: `data-qf-subfloat` needs the pampa HTML writer's figcaption classes
+      (`pampa/src/writers/html.rs`, `QfCaptionKvs::caption_classes`) *and* the duplicate in
+      `ts-packages/preview-renderer/src/q2-preview/blocks/Figure.tsx` (not under `hub-client/`), or `domParity.test.ts` fails.
+      Numbers and caption text need no `Figure.tsx` change (preview runs `crossref-render`). Rebuild the preview chain for the
+      `ts-packages` bundle (see AGENTS.md) and look at a nested `Figure` in a browser.
+- [ ] The shim for the external-numbering formats (Q4, option a or b): `quarto2-shim.lua` passes `parent_id` and `has_subfloats`
+      and the subfloat number, and handles subfloat refs (it scopes them out today at :465-467 and :546-561).
+- [ ] Both pipelines (render and analysis) pick up the change. The LSP is **unaffected**: outline and hover do not recurse
+      into nested floats (`quarto-lsp-core/src/analysis.rs:290-300`) and show the group's number; add one test that a nested
+      subfloat does not break them. (read, sub-agent)
 - [ ] End to end: `cargo run --bin q2 -- render` on a Jupyter, a knitr and a Julia fixture group; inspect the HTML for "Figure 2",
       "(a) First.", `@fig-x-1` as "Figure 2 (a)"; record the invocation and the snippet in the notes below. If `hub-client` is
       touched, rebuild the preview chain (`npm run build:wasm`, `cargo xtask build-q2-preview-spa`, `cargo build --bin q2`) and
@@ -297,19 +453,34 @@ Gordon's. Phases 4 onward are written at the level the evidence supports now and
       caption, one caption over several tables, several captions, one table, an empty subcap, `tbl-subcap: true`. Each also
       checks the caption-policy table.
 - [ ] The **conformance test** (D5): a figure group and a table group with the same label, captions and count give isomorphic
-      index entries. It fails before the transform exists.
-- [ ] The transform, in both pipelines, before `FloatRefTargetSugarTransform`; it uses `panel_id`, removes `tbl-cap` and
-      `tbl-subcap` from the cell div, and does not run where Phase 1 says the vendored Lua already acts. Order of delivery:
-      group caption first (cheapest, independent of numbering), then panel ids, then "(a)" through D4.
+      index entries. Run it after Phase 5: before that it is red for its figure half too, so it cannot show the table gap
+      alone. It fails before the transform exists.
+- [ ] Parse tests for the input: `tbl-subcap='["a","b"]'` as a JSON list in a string, an unparsable value, and `tbl-cap` as
+      markdown. Add a test that a labeled cell with fewer subcaps leaves the extra tables unlabeled, and one that
+      `tbl-subcap: true` labels every table with an empty subcaption (the labeled-cell column of the policy table).
+- [ ] The transform (new `crates/quarto-core/src/transforms/` file, registered in `transforms/mod.rs`), in both pipelines,
+      immediately before `FloatRefTargetSugarTransform`; it uses `panel_id` and the shared enumerator (D5), recurses into
+      wrapped cells, and removes `tbl-cap` and `tbl-subcap` in every case it sees (D3). It is a no-op in the analysis pipeline,
+      which has no engine output, and is registered there for parity. Order of delivery: group caption first (cheapest,
+      independent of numbering), then panel ids, then "(a)" through D4.
 - [ ] End to end through `q2 render` on all three engines: `@tbl-x`, `@tbl-x-1`, `@tbl-x-2` resolve, "Table 1 (a)".
 
 ### Phase 7: other writers, raw tables and consumers
 
-- [ ] Typst, then the other formats in the order the corpus shows demand; each with parity cases.
+- [ ] Typst, then the other formats in the order the corpus shows demand; each with parity cases. Per Q4: Typst numbers
+      through native counters plus `has_subfloats` (`4b185d0c9`), LaTeX has its own nested-table counter history
+      (`d0d9774bd`) and forwards `fig-pos` and `fig-env` from subfloat to parent (`44c36a21b`); each needs a case.
 - [ ] Raw HTML, raw LaTeX and paged-HTML tables (the second table slice), only as far as the corpus shows demand, each with a
       parity case; if a case is not ported, sign it in the allowlist.
-- [ ] `layout-ncol` and `layout-nrow` as far as the corpus requires.
-- [ ] hub-client: the preview renderer's `Figure.tsx` and the outline, if Phase 5 shows they need work.
+- [ ] `layout-ncol` and `layout-nrow` as far as the corpus requires (Q7). `transforms/layout_panel.rs` (Finalization, after
+      `crossref-render`, HTML and revealjs) already computes widths and wraps cells; its module doc (lines 58-63) says it does
+      not do subfloat identity. It can read the rendered Figure's `data-qf-subfloat` to add `quarto-layout-cell-subref` and
+      `data-ref-parent` (small); forwarding the computed width into the subfloat, as Quarto 1's `forward_widths_to_subfloats`
+      does (`customnodes/panellayout.lua:12-39`), is not implemented (medium). Update that doc line when either lands.
+- [ ] Margin columns (Q8): Quarto 1 skips margin handling when `float.parent_id` is set (`floatreftarget.lua:1066-1067`) and
+      leaves it to the parent. q2 has no guard, and the parent forwards `column-*` classes from its first panel image
+      (`crossref_render.rs:612-640`). Add a corpus case before deciding.
+- [ ] The preview renderer is in Phase 5, not here; this phase only revisits the outline if the corpus shows demand.
 
 ### Phase 8: gate and close
 
@@ -326,8 +497,12 @@ Gordon's. Phases 4 onward are written at the level the evidence supports now and
   likeliest). Parity then needs a stated choice per case.
 - The index change touches every document with a nested float, including hand-written subfigure layouts that q2 may number
   differently today. The Phase 0 corpus must include them.
-- The Pandoc-written formats may run the vendored Lua passes on the same attributes the D3 transform consumes. This is the
-  main integration risk for tables.
+- **Pandoc-written formats are the main integration risk.** The vendored Lua passes act on the attributes D3 consumes unless D3
+  removes them in every case; the external-numbering formats have no parent link at all until the shim passes one; Typst and
+  LaTeX re-derive parentage in Lua, so P4 does not hold there (Q4).
+- The index change must reach every reader of `order.order` (Phase 5 lists five); a missed reader prints a panel as its
+  parent's number, and book projects resolve `@fig-x-1` wrongly.
+- Quarto 1's own flag code is unsure which table pass acts on a labeled cell (`normalize/flags.lua:97`); Phase 1 traces it.
 - Two creators can still drift. The conformance test, the shared `panel_id` and the policy table are the controls; if Phase 6
   shows they are not enough, revisit the arrangement at the Phase 3 gate before the second table slice.
 - The splice stage writes the AST back as qmd; a "same bytes" claim holds for the presenter's markdown, not for the spliced
