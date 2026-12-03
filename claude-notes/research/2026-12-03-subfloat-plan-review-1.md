@@ -28,8 +28,9 @@ consistent with both code and Quarto 1. What changes:
    back onto nodes, and a rule that only float-kind `FloatRefTarget` nesting makes a subfloat. And `clear_matching_id` is
    not made unneeded by D4; it becomes load-bearing.
 
-Gordon's earlier decisions that this review puts back on the table: D14 of OPR-7j (Q2), and the arrangement of creators
-(Q1, Q4, third creator).
+Gordon's earlier decisions this review interacts with: OPR-7j's D14 (Q1 and Q2; D14 is not overturned: it deferred the
+later-figure fix to this plan, and its byte-identical exception covers only the `fig-subcap` group case), and the
+arrangement of creators (Q1, Q4, third creator).
 
 ## Triage
 
@@ -39,7 +40,7 @@ in the plan. "Phase 1" means a settle item.
 | # | Question | Class | Reason | Goes to |
 |---|---|---|---|---|
 | Q1 | Who decides the engine-difference cases | SDC | Each case changes public output per engine, and Quarto 1 itself is inconsistent across engines | Phase 3 decision. **Measured afterward** ([note](2026-12-03-subfloat-q1-measurements.md)): it splits into numbering (no choice), caption policy and the group gate (choices), and promotion (no choice); a labeled cell must never lose its label |
-| Q2 | Accept the later-figure renumbering | SDC | It reverses D14, and existing documents change numbers | Phase 3 decision (docs note, warning, switch) |
+| Q2 | Accept the later-figure renumbering | SDC | It follows through on D14, which named this plan as the fix; existing documents change numbers a second time | Phase 3 decision (docs note, warning, switch) |
 | Q3 | Unlabeled groups | SDC (small) | Quarto 1 numbers unlabeled `tbl-subcap` cells with random ids and gives unlabeled figure cells no float; a choice changes table numbering | Phase 3 decision; deterministic-id scheme is a Phase 1 item |
 | Q4 | Pandoc-written formats | SDC | It falsifies P4 and decides whether the shim, Lua or Rust owns parentage on each route | Phase 3 decision; the shim change is a Phase 5 item |
 | Q5 | Where the parent lives | ID | Key names are fixed by what the Lua reads (`parent_id`, `order`) | Phase 1 settle item, Phase 5 item |
@@ -179,3 +180,26 @@ I did not relay either report unchecked. For each I re-read the evidence for its
 
 They are in Phase 3 of the plan, each with options and consequences: engine-difference cases (Q1), later-figure renumbering
 (Q2), unlabeled groups (Q3), the Pandoc routes and P4 (Q4), the third creator, and the first slice.
+
+## Where this stands (end of the 2026-12-03 session)
+
+**Written and committed:** the revised plan, this review, the [Q1 measurements](2026-12-03-subfloat-q1-measurements.md) and the
+spike scripts. The plan now carries a "how this design answers it, and where it is still exposed" section, D1 as a
+per-engine policy table, the corrected caption-policy table, the promotion gap, and the Phase 3 decisions with their options.
+
+**Decided:** no design question. Gordon approved the bookkeeping (correcting how D14 is described, adding the exposure
+section, recording the open check on the label-losing cases) and chose to leave every design question open.
+
+**Established by evidence (no choice involved):** the numbering model (D4) is needed; a labeled cell must not lose its label;
+a panel image with an id and no alt text must be promoted to a float; `clear_matching_id` stays; five readers of
+`order.order` must check `parent_id`.
+
+**Discussed, not decided:** the Q1 standard and tiers, Q2 (how to announce the renumbering), Q3, Q4, the third creator, the
+first slice.
+
+**New scope fact (Gordon, 2026-12-03):** Typst and LaTeX are on the table for the first slice. LaTeX work is under way on
+`workspace-2`. Nobody has researched either format for this plan yet; the review's Typst and LaTeX statements come from
+reading the vendored Lua and the Quarto 1 history only.
+
+**Open checks:** whether the label-losing cases (j05, j06, j09) predate OPR-7j; why q2's plain knitr route differs from
+`hooks.R` in k02 and k03; the promotion rule's exact location; every claim marked "(read, sub-agent)" in the plan.

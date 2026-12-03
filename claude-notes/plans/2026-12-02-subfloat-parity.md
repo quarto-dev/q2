@@ -109,6 +109,40 @@ Carlos's concern is that the Quarto 1 implementation was complicated and took a 
 The history was searched by commit message, so it undercounts, and some mentions are incidental. I did not read the issues
 and did not measure how long any single bug took to fix.
 
+### How this design answers it, and where it is still exposed
+
+Each cause above has an answer in the design below (P1 to P5, D1 to D5). The right-hand column says what this plan does; the
+exposures follow the table. Both were revised after review 1 and the Q1 run, because some of the first draft's claims did not
+survive them.
+
+| Cause in Quarto 1 | What this plan does about it |
+|---|---|
+| Four mechanisms create the same structure, at different stages | Two creators in Rust, three if Phase 3 admits markdown-image panels, sharing one id rule, one panel enumerator and classifier, and one caption-policy table (D5). Exactly one place in Rust interprets the structure: the index (D4). |
+| A count-matching heuristic infers structure (#10328) | Structure comes from nesting only (P2). There is no count-matching in the index. |
+| Numbering depends on visit order | Numbering is a pure function of a recorded float tree, each parent with its own counter (P3, D4), with a test that hands the function the same records in any order. |
+| Writers re-derive parentage in many places | Parent and subfloat number are set once, in the Crossref phase, and Rust readers take them from the node (P4). This follows the repository's rule that format-specific presentation runs late. |
+| No oracle, so each regression was found by a user | Quarto 1 is the oracle from the start: Phase 0's corpus (seeded from Quarto 1's own regression documents), Phase 8's allowlist, and a runner whose first version already ran 17 cases. A regression like the 2023 and 2024 ones should show up as a failing case. |
+
+**Where the plan is still exposed.**
+
+- **More than one creator remains.** The presenter makes figure panels and a transform makes table panels, and a third case
+  (markdown images in output divs) has no owner yet. That is the same split that hurt Quarto 1, though far smaller. The
+  conformance test guards the model after panels are enumerated, not the enumeration; the shared enumerator and classifier
+  (D5) and the corpus guard that.
+- **Parentage is derived twice on some formats and not at all on others.** Typst and LaTeX run the vendored Lua, which
+  re-derives parents by nesting after the shim. The external-numbering formats (docx, pptx, odt, gfm, the slides) skip that
+  Lua and get no parent link today. P4 holds for HTML only until the Pandoc routes are decided (Q4).
+- **The Pandoc-written formats can double-process.** If the vendored Lua table passes and the Rust table transform both act on
+  `tbl-cap` and `tbl-subcap`, Quarto 1's ordering bugs come back. The rule that the transform removes both attributes in
+  every case it sees is the control; Phase 1 traces whether it is enough.
+- **Raw tables.** Porting `table_captions` faithfully brings back its string edits on raw HTML, raw LaTeX and paged HTML. They
+  are out of the first slice (Pandoc tables only) and named as a later slice (Phase 7).
+- **q2's own gaps, found by measuring, not by the design:** a labeled cell can lose its label, and a panel image with an id and
+  no alt text is never promoted to a float (see "q2 today"). They are fixed in Phase 4 and Phase 5; nothing in the model
+  design would have caught them.
+- **Typst and LaTeX may be in the first slice** (Gordon, 2026-12-03; LaTeX work is under way on `workspace-2`). That enlarges
+  the second and third exposures above and puts Phase 7's format work earlier. Phase 3 records the decision.
+
 ### q2 today
 
 | Fact | Mark |
@@ -307,9 +341,10 @@ change does not re-derive parentage. **Every reader of `order.order` must check 
 ### Deliberate differences
 
 - **Later figures renumber.** After a figure group, every later figure's number drops by n, because the group is now one
-  figure. This matches Quarto 1 and reverses OPR-7j's D14, which accepted "n too high" as no worse than before. It is a
-  visible change for existing documents that have groups on knitr, Julia or Jupyter. **Whether a docs note is enough is a
-  Phase 3 decision (Q2), not settled here.**
+  figure. This matches Quarto 1. It follows through on OPR-7j's D14, which accepted "n too high" as a temporary state, "no
+  worse than before", and named the parent link of this plan as the real fix; it does not reverse D14. It is still a visible
+  change for existing documents that have groups on knitr, Julia or Jupyter, and it moves their numbers a second time, in
+  the other direction. **Whether a docs note is enough is a Phase 3 decision (Q2), not settled here.**
 - Any difference the corpus shows that is not fixed is signed in the parity allowlist (Phase 8), never left silent.
 
 ## Phases
@@ -386,6 +421,8 @@ Gordon's. Phases 4 onward are written at the level the evidence supports now and
     diagnostics, callout, panel-tabset, sectionize, HTML columns, footnotes, example-embed, theorem and proof sugar) and found
     none that touches `Div.cell` with `tbl-cap`; callout and panel-tabset can wrap a cell, so the transform recurses;
   - the signature of the shared panel enumerator and classifier (D5) and the shape of the third creator;
+  - whether the label-losing Jupyter cases (j05, j06, j09) predate OPR-7j: render them at the pre-epic baseline commit
+    `7016d595a` or read the presenter history; the answer decides whether the fix falls under D14's byte-identical rule;
   - why q2's plain knitr route differs from `hooks.R` for a labeled multi-plot cell without `fig-subcap` (k02, k03): q2 wraps
     the images in a `#fig-g` output div and gives them empty alt text; `hooks.R` drops the cell label and gives each image
     its own `label-i` id with the caption as alt text. Trace the presenter path (`figure_id()` and `plot_image_attrs`) and say
@@ -417,8 +454,9 @@ Earlier decisions (still open):
       slice.
 - [ ] Accept or change nesting as the only parent signal (D2, D4, P2).
 - [ ] Accept or change the arrangement of creators with the shared id rule, enumerator, policy table and conformance test (D5).
-- [ ] Decide whether the first slice is figures only or figures and tables, and which formats are in it. If tables ship
-      later, record that as a named second slice, not an open end.
+- [ ] Decide whether the first slice is figures only or figures and tables, and which formats are in it. **Typst and LaTeX are
+      candidates for the first slice** (Gordon, 2026-12-03; LaTeX work is under way on `workspace-2`, so coordinate with it).
+      If tables ship later, record that as a named second slice, not an open end.
 
 Decisions raised by review 1 (options and consequences; none is chosen here; the 2026-12-03 run supplies the Q1 measurements,
 Phase 2 the rest):
@@ -442,7 +480,10 @@ Phase 2 the rest):
          last caption.
       **The standard.** Either "match each engine's Quarto 1" or "keep q2's current Jupyter output, plus the floor". OPR-7j's
       D14 chose the second for Jupyter (every other Jupyter output byte-identical); this plan's goal reads as the first.
-      D14 is Gordon's earlier decision, so choosing the first reverses it for the Tier 2 Jupyter cases.
+      D14 limited its exception to the `fig-subcap` group case, so choosing the first **extends that exception** to the Tier 2
+      Jupyter cases (j02, j03, j05, j06, j09); it does not undo D14. **Open check:** whether the label-losing cases (j05, j06,
+      j09) predate OPR-7j. If they do, fixing them is a bug fix and the byte-identical rule probably does not apply; if 7j
+      introduced them, it repairs a regression. The pre-epic baseline commit the 7j plan cites is `7016d595a`.
 - [ ] **Q2: the later-figure renumbering.** Options: (a) docs note and a PR line, one numbering function (the plan's current
       text); (b) a one-time diagnostic when a document has a group, costing a catalog code and docs page but no second mode;
       (c) a default-off switch for the old numbering until the corpus passes, then flip: safe, but two modes in the pure
