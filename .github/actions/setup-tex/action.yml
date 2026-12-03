@@ -240,6 +240,25 @@ runs:
           && test -f "$probe/probe.pdf" \
           || { echo "::error::context failed to compile a minimal document"; exit 1; }
 
+    # Run 47365115788 (pk-repro): six concurrent pdflatex runs on an empty bitmap-font
+    # cache failed three times, with `Font ecrm1000 at 600 not found` and `unexpected eof
+    # in pk file`, because each run generates the same pk file with mktexpk at once. A warm
+    # cache failed none of six. Generate the T1 pk fonts once, serially, so the parallel
+    # tests only read them.
+    - name: Pre-generate the T1 bitmap fonts (Windows)
+      if: runner.os == 'Windows'
+      shell: bash
+      run: |
+        set -euo pipefail
+        work="$(mktemp -d)"
+        cd "$work"
+        printf '%s\n' '\documentclass{article}' '\usepackage[T1]{fontenc}' '\begin{document}' \
+          'Roman \textbf{bold} \textit{italic} \textsl{slanted} \textsc{small caps} \texttt{mono}' \
+          '{\small small} {\large large} {\Large Large} {\footnotesize foot}' \
+          '\end{document}' > warm.tex
+        pdflatex -interaction=nonstopmode -halt-on-error warm.tex >/dev/null
+        echo "pk files: $(find "$(cygpath -u "$APPDATA")/TinyTeX/texmf-var/fonts/pk" -type f | wc -l)"
+
     - name: Save TinyTeX cache (fresh install only)
       if: steps.tinytex-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@v4
