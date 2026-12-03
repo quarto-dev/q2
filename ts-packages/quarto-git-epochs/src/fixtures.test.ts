@@ -519,6 +519,7 @@ function validateStepBody(f: string, kind: string, v: any) {
     case 'bufferType':
       str(v.path);
       str(v.text);
+      if (v.when !== undefined) expect(['now', 'while-closed'], f).toContain(v.when);
       break;
     default:
       // the remaining buffer steps

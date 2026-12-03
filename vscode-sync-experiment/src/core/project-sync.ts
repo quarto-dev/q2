@@ -41,7 +41,8 @@ import type { BufferBinding, SyncHost } from './host';
 import { META_DIR, isIgnoredPath } from './ignore';
 import { META_FILE, type ProjectMeta, type ProjectMode } from './meta';
 import type { Identity } from './presence';
-import { asString, movedNotice, readIndexFields, normalizeText, type ControllerProbe, type DecideOutput } from '@quarto/quarto-git-epochs';
+import { next as A } from '@automerge/automerge';
+import { asString, createDiscardAggregator, discardMarkers, discardNotice, movedNotice, readIndexFields, normalizeText, type ControllerProbe, type DecideOutput } from '@quarto/quarto-git-epochs';
 import type { NodeGitProbe } from '@quarto/quarto-git-epochs/probe';
 import { CloneRefusedError, CloneSync, docKey, type CloneEvent, type CloneState, type DiskContent } from './clone/clone-sync';
 import { NOOP_POINTER_WRITER, type PointerWriter } from './clone/pointer-writer';
@@ -62,8 +63,10 @@ export interface SyncOptions {
   storageWrap?: (a: StorageAdapterInterface) => StorageAdapterInterface;
   /** How long a follower swap may wait for the new doc before it reports `unavailable` (G32: 5000). */
   swapTimeoutMs?: number;
-  /** Timers for the swap coordinator; default: the real ones. */
+  /** Timers for the swap coordinator and the discard aggregator; default: the real ones. */
   clock?: Clock;
+  /** The wall clock for the discard marker's age cutoff (GS-17b); default: `Date.now`. Tests set it. */
+  now?: () => number;
   /**
    * Editor-only mode: the git gate's probe and clock. Default: a real git probe on the project
    * directory (no gate when it is not inside a git repository) and the real clock.
@@ -71,6 +74,8 @@ export interface SyncOptions {
   gate?: { probe: ControllerProbe; clock: GateClock; flipWaitMs?: number };
   /** Editor-only: how long to wait for the hub's flip after the gate reopens when `gate` is not given (G32: 10 000). */
   flipWaitMs?: number;
+  /** Clone mode, experimental (GS-13c-2c): revert a dirty buffer that git rewrote instead of only showing the notice. Default false. */
+  autoRevertDiscardedBuffers?: boolean;
   /** Clone mode: the controller's clock and probe (default: real ones) and the owner hook (default: none). */
   clone?: { clock?: GateClock; probe?: ControllerProbe; pointer?: PointerWriter;
     /** Test only: awaited at the start of the clone host's `readDisk`. */
@@ -120,6 +125,10 @@ export class ProjectSync {
   private readonly cleanups: (() => void)[] = [];
   /** Rejected keys already reported, so each index pass does not repeat the log lines. */
   private readonly reportedRejects = new Set<string>();
+  /** The discard-marker recipe (GS-17b): the heads each tracked doc had when last read, and the aggregate notice. */
+  private readonly discardSeen = new Map<string, A.Heads>();
+  private readonly discardDocs = new Map<string, string>(); // rel -> document id, for `discardWatched`
+  private readonly discards;
 
   constructor(
     readonly root: string,
@@ -129,6 +138,11 @@ export class ProjectSync {
     private readonly options: SyncOptions = {},
   ) {
     this.mode = meta.mode ?? 'mirror';
+    // Created here, not beside the follower: `track()` first runs in `start()`'s offline phase, before the follower exists.
+    this.discards = createDiscardAggregator({
+      onBatch: (b) => void this.host.notifier.info(discardNotice(b.documentIds)),
+      clock: this.options.clock ?? { setTimeout, clearTimeout },
+    });
   }
 
   private get writesDisk(): boolean {
@@ -227,6 +241,7 @@ export class ProjectSync {
     this.cleanups.length = 0;
     await Promise.all([...this.inFlight]);
     this.host.notifier.status(null); // clears the mode item
+    this.discards.dispose();
     for (const rel of [...this.handles.keys()]) this.untrack(rel);
     for (const abs of [...this.bound.keys()]) this.unbind(abs);
     await this.repo.flush().catch(() => {});
@@ -290,6 +305,7 @@ export class ProjectSync {
       rowOverride: this.options.clone?.rowOverride,
       isIgnored: (rel) => isIgnoredPath(rel, this.boundSubfolders),
       writeHooks: this.options.clone?.writeHooks,
+      autoRevertDiscardedBuffers: this.options.autoRevertDiscardedBuffers ?? false,
     });
     // assigned before start(): the inert hook, the bind-time rule, dispatchDocChange routing, and the restore see the clone during startup
     this.clone = clone;
@@ -336,7 +352,8 @@ export class ProjectSync {
       setInert: (rel: string, inert: boolean) => this.bound.get(this.absOf(rel))?.setInert?.(inert),
       mirrorOf: (rel: string) => this.bound.get(this.absOf(rel))?.mirrorState?.() ?? null,
       hasBuffer: (rel: string) => this.host.buffers.getText(this.absOf(rel)) !== null,
-      markBufferStale: (_rel: string) => {}, // the body is GS-13c-2a's
+      markBufferStale: (rel: string) => this.clone?.markBufferStale(rel),
+      isBufferDirty: (rel: string) => this.host.buffers.isDirty(this.absOf(rel)),
       writeDoc: (rel: string, doc: FileDoc) => writeFileDoc(this.root, rel, doc),
       isBound: (rel: string) => this.isBound(rel),
       createDoc: (rel: string, disk: DiskContent) =>
@@ -352,7 +369,12 @@ export class ProjectSync {
         if (abs === null) return;
         await fs.writeFile(abs, bytes);
       },
-      reconcileOpenBuffers: () => this.bound.forEach((b) => b.reconcile?.()),
+      reconcileOpenBuffers: () => void Promise.all([...this.bound.values()].map((b) => b.reconcile?.())),
+      spliceBuffer: async (rel: string) => void (await this.bound.get(this.absOf(rel))?.splice?.()),
+      resetBuffer: async (rel: string) => void (await this.bound.get(this.absOf(rel))?.reset?.()),
+      resetMirror: (rel: string) => this.bound.get(this.absOf(rel))?.resetMirror?.(),
+      bufferText: (rel: string) => this.host.buffers.getText(this.absOf(rel)),
+      revertBuffer: (rel: string) => this.host.buffers.revertBuffer(this.absOf(rel)),
       followPointer: async (untracked: (rel: string) => boolean, attach: (rel: string, handle: DocHandle<FileDoc>) => Promise<void>) => {
         for (const [rel, docId] of Object.entries(this.index.doc()?.files ?? {})) {
           if (!untracked(rel) || this.handles.has(rel) || (await this.safePath(rel)) === null) continue;
@@ -468,6 +490,9 @@ export class ProjectSync {
     return this.clone?.adopt(rel) ?? Promise.resolve(false);
   }
 
+  useMyCheckout(rel: string): Promise<void> {
+    return this.clone?.useMyCheckout(rel) ?? Promise.resolve();
+  }
   stayDetached(rel: string): Promise<void> {
     return this.clone?.stayDetached(rel) ?? Promise.resolve();
   }
@@ -488,8 +513,12 @@ export class ProjectSync {
   private track(rel: string, handle: DocHandle<FileDoc>): void {
     this.handles.set(rel, handle);
     const listener = () => this.background('doc change', () => this.dispatchDocChange(rel));
+    const discardListener = this.installDiscardRecipe(rel, handle);
     handle.on('change', listener);
-    this.fileListeners.set(rel, listener);
+    this.fileListeners.set(rel, () => {
+      handle.off('change', listener);
+      if (discardListener) handle.off('change', discardListener);
+    });
     // The file may already be open in an editor. For a file created in the
     // editor, the open event fires before the file watcher reports the new
     // file, so bind() ran when no handle existed for this path yet and did
@@ -498,10 +527,48 @@ export class ProjectSync {
     if (this.host.buffers.getText(this.absOf(rel)) !== null) this.bind(this.absOf(rel));
   }
 
+  /**
+   * The discard-marker receiver (GS-17b, decision AX): read the `git:discarded` change message on every change to a
+   * tracked doc. Off for the owner role, which sends the marker. A handle that is not ready has no heads to start
+   * from, so the recipe installs when it is; `untrack` before then cancels it. Returns the listener, or null while
+   * the install waits.
+   */
+  private installDiscardRecipe(rel: string, handle: DocHandle<FileDoc>): ((p: { doc?: A.Doc<unknown> }) => void) | null {
+    if (this.isOwner()) return null;
+    const listener = ({ doc }: { doc?: A.Doc<unknown> }) => {
+      if (!doc || this.handles.get(rel) !== handle) return;
+      const seen = this.discardSeen.get(rel);
+      if (!seen) return;
+      const r = discardMarkers(doc, seen, this.options.now?.());
+      this.discardSeen.set(rel, r.seen);
+      if (r.hashes.length === 0) return;
+      // A detached file's disk is not rewritten by the discard, so it is not counted (the attachment state, not
+      // GS-13c-2a's inert predicate: a stale buffer does not stop the rewrite).
+      const att = this.attachmentOf(rel);
+      if (att && att.state !== 'attached') return;
+      for (const h of r.hashes) this.discards.note(handle.documentId, h);
+    };
+    void handle.whenReady().then(() => {
+      if (this.handles.get(rel) !== handle) return;
+      const doc = handle.doc();
+      if (!doc) return;
+      this.discardSeen.set(rel, A.getHeads(doc));
+      this.discardDocs.set(rel, handle.documentId);
+      handle.on('change', listener);
+    });
+    return listener;
+  }
+
+  /** The document ids with a discard recipe installed (a test and debug check: no follower surface silently misses the marker). */
+  discardWatched(): string[] {
+    return [...this.discardDocs.values()];
+  }
+
   private untrack(rel: string): void {
     const handle = this.handles.get(rel);
-    const listener = this.fileListeners.get(rel);
-    if (handle && listener) handle.off('change', listener);
+    this.fileListeners.get(rel)?.();
+    this.discardSeen.delete(rel);
+    this.discardDocs.delete(rel);
     const att = this.mirror?.attachments.get(rel);
     if (att && handle && att.handle === handle) void this.mirror!.attachments.markRemoved(rel); // not when a swap has already attached the new doc
     this.handles.delete(rel);
@@ -552,7 +619,7 @@ export class ProjectSync {
     if (!process.env.QUARTO_HUB_DEBUG) return;
     const c = this.clone;
     const gate = c
-      ? ` closed=${c.isClosed()} inert=${rel ? c.isInert(rel) : '-'} removed=${rel ? c.isRemoved(rel) : '-'} gate=${c.state().gate}`
+      ? ` closed=${c.isClosed()} inert=${rel ? c.attachmentInert(rel) : '-'} removed=${rel ? c.isRemoved(rel) : '-'} gate=${c.state().gate}`
       : '';
     const line = `debug: disk ${kind} ${abs} rel=${rel ?? 'null'} bound=${rel ? this.isBound(rel) : '-'} tracked=${rel ? this.handles.has(rel) : '-'}${gate}`;
     this.log.appendLine(line);
@@ -564,16 +631,20 @@ export class ProjectSync {
     if (!rel || this.bound.has(abs)) return;
     const handle = this.handles.get(rel);
     if (!handle || !isTextDocument(handle.doc())) return;
+    this.clone?.bufferBound(rel); // decision BD: a dirty buffer on a file whose disk was rewritten is inert from birth
     const binding = this.host.buffers.bind(abs, handle as DocHandle<TextDoc>, this.identity, {
       // The Binding keeps the handle it was created with; the base doc id tells the follower
       // whether an edit landed in a doc that is being, or has been, replaced.
       onLocalEdit: () => this.follower?.noteLocalEdit(rel, handle.documentId),
       suspended: () => (this.gate?.isClosed() ?? false) || (this.clone?.isClosed() ?? false),
+      inert: () => this.clone?.attachmentInert(rel) ?? false,
+      onInertEdit: () => void this.clone?.leaveInertIfClean(rel),
       onMoved: (name) => this.host.notifier.status(movedNotice(name), 3000),
     });
     if (binding) {
       this.bound.set(abs, binding);
-      if (this.clone?.isInert(rel)) binding.setInert?.(true);
+      const clone = this.clone;
+      if (clone) this.background('auto-revert', () => clone.flushReverts()); // queued by bufferBound above; the binding exists now
     }
   }
 
@@ -595,6 +666,10 @@ export class ProjectSync {
   private async onSave(abs: string): Promise<void> {
     const rel = this.relOf(abs);
     if (!rel || !this.clone || !this.isBound(rel)) return;
+    if (this.attachmentOf(rel)?.bufferStale || this.clone.isLeaving(rel)) {
+      await this.clone.leaveInertIfClean(rel); // the Overwrite path
+      return;
+    }
     await this.clone.pairBound(rel);
   }
 
@@ -814,7 +889,7 @@ export class ProjectSync {
   private async dispatchDocChange(rel: string): Promise<void> {
     if (!this.writesDisk) return;
     if (this.clone) {
-      if (this.clone.isInert(rel)) return void this.clone.maybeReattach(rel);
+      if (this.clone.isDetached(rel)) return void this.clone.maybeReattach(rel);
       await this.clone.reconcile(rel);
       return;
     }
@@ -830,8 +905,11 @@ export class ProjectSync {
     if (rel) void this.clone?.noteFsEvent(rel);
     if (!rel) return;
     if (this.clone) {
-      if (this.clone.isInert(rel)) return void this.clone.maybeReattach(rel);
+      if (this.clone.isDetached(rel)) return void this.clone.maybeReattach(rel, { notify: true });
       if (this.clone.isRemoved(rel)) return;
+      await this.clone.leaveInertIfClean(rel); // a stale buffer the user reverted or saved is clean now (GS-13c-2b)
+      // a bound file's reconcile returns at once (decision V), so its disk event reaches the backstop here (GS-13b)
+      if (this.isBound(rel) && (await this.clone.backstopDiskEvent(rel))) return;
       await this.clone.reconcile(rel); // a closed gate defers the pass (git is working: this may be its rewrite, not an edit)
       return;
     }
@@ -881,7 +959,9 @@ export class ProjectSync {
     const rel = this.relOf(abs);
     if (rel) void this.clone?.noteFsEvent(rel);
     if (!rel) return;
-    if (this.clone && (this.clone.isClosed() || this.clone.isRemoved(rel) || this.clone.isInert(rel))) return; // git removed it (G13)
+    if (this.clone && (this.clone.isClosed() || this.clone.isRemoved(rel) || this.clone.isDetached(rel))) return; // git removed it (G13)
+    // a sparse checkout or `update-index --skip-worktree` took it off the disk: absent, not deleted (decision S, F-2)
+    if (this.clone && (await this.clone.isSkipWorktree(rel))) return;
     // A deleted directory arrives as one event for the directory itself.
     const gone = [...this.handles.keys()].filter((p) => p === rel || p.startsWith(`${rel}/`));
     const goneFolders = Object.keys(this.index.doc()?.folders ?? {}).filter((p) => p === rel || p.startsWith(`${rel}/`));

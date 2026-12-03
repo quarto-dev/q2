@@ -149,6 +149,9 @@ export class Reconciler {
     const { attachments, host } = this.d;
     const inapplicable: MergeResult = { outcome: 'inapplicable' };
     const a = attachments.get(rel);
+    // A bound buffer owns its file: the binding and the editor's autosave write it, so a bound file's pass returns at once.
+    // An external edit to a bound file with a dirty buffer therefore keeps the typed text (VS Code keeps a dirty buffer)
+    // and the external text reaches the document by neither this pass nor a decision's reconcile: the accepted case (GS-15).
     if (!a || a.state !== 'attached' || !a.handle || host.isBound(rel)) return inapplicable;
     if (!ungated && this.d.gateClosed()) {
       this.deferred.add(rel);

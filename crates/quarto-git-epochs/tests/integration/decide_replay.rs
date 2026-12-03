@@ -6,8 +6,7 @@
 use crate::support::{
     apply_file_step, content_key, fixtures_dir, read_key, run_git_step, temp_dir,
 };
-use quarto_git_epochs::arrival::Policy;
-use quarto_git_epochs::classify::Peer;
+use quarto_git_epochs::arrival::{Peer, Policy};
 use quarto_git_epochs::decide::{DecideInput, Role, decide, plain_commits};
 use quarto_git_epochs::probe::{
     ControllerProbe, GitProbe, ProbeOptions, ReflogMark, SubprocessProbe,

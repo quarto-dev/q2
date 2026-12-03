@@ -5,7 +5,7 @@
  */
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { Repo, type DocHandle, type StorageAdapterInterface } from '@automerge/automerge-repo/slim';
+import { Repo, splice, type DocHandle, type StorageAdapterInterface } from '@automerge/automerge-repo/slim';
 import type { IndexDocument } from '@quarto/quarto-automerge-schema';
 import type { TestHub } from '@quarto/quarto-sync-client/testing';
 import { publishGit, type GitPublication } from '../../headless/publish-git';
@@ -17,7 +17,8 @@ import { ManualClock, identity, makeFakeHost, sleep, waitFor, type FakeHost } fr
 import type { TextDoc } from '../text-binding';
 import { attachFolder } from './attach-flow';
 import { cloneRepo, git, repoWith } from './git-fixtures';
-import { asString, registryKey } from '@quarto/quarto-git-epochs';
+import { next as A } from '@automerge/automerge/slim';
+import { asString, createSidecar, registryKey, type Sidecar } from '@quarto/quarto-git-epochs';
 import { RegistryClient } from './registry-client';
 
 export interface CloneEnv {
@@ -33,10 +34,12 @@ export interface CloneEnv {
   ownerId?: string;
   /** The document id the index lists at `rel`, as the other peer sees it (poll it with `waitFor`). */
   pointerOf(rel: string): string | undefined;
+  /** A gate decision has completed since the engine started (the startup decision does not count; `lastRows` holds the startup rows until then). */
+  decided(): boolean;
   /** Advance the manual clock until the controller has decided on the current HEAD (or `condition` holds). */
   settle(condition?: () => boolean | Promise<boolean>): Promise<void>;
   /** Stop the extension and start a new one on the same folder (a window reload). */
-  restart(): Promise<void>;
+  restart(between?: () => void | Promise<void>): Promise<void>;
   stop(): Promise<void>;
   /** A process kill (no persist, no clean flag, no `Repo.shutdown()`), then a new engine on the same folder. Flips the drop flag first. */
   kill(): Promise<void>;
@@ -127,6 +130,16 @@ export class OtherPeer {
     sidecar.change((d) => void delete d.entries[registryKey(p, blob, doc)]);
     await this.flush();
   }
+  /** Point the index at a new, empty sidecar, as another peer's creation that won the race would. Returns its document id. */
+  async replaceSidecar(): Promise<string> {
+    const h = this.repo.import<Sidecar>(A.save(createSidecar()));
+    this.index.change((d) => void ((d as { epochs?: string }).epochs = h.documentId));
+    await this.flush();
+    this.registry.dispose();
+    this.registry = new RegistryClient(this.repo, this.index);
+    await this.registry.ensure();
+    return h.documentId;
+  }
   /** Make `ownerId` the index's `owner`, as the originating folder's `originate` does. */
   async setOwner(ownerId: string): Promise<void> {
     this.index.change((d) => void ((d as { owner?: string }).owner = ownerId));
@@ -140,6 +153,12 @@ export class OtherPeer {
   async edit(docId: string, text: string): Promise<void> {
     const h = await findDoc<TextDoc>(this.repo, docId);
     h.change((d) => void (d.text = text));
+    await this.flush();
+  }
+  /** A collaborator's keystrokes: insert `text` at the end of the document text, keeping the text object (unlike `edit`). */
+  async append(docId: string, text: string): Promise<void> {
+    const h = await findDoc<TextDoc>(this.repo, docId);
+    h.change((d) => splice(d, ['text'], d.text.length, 0, text));
     await this.flush();
   }
   async flush(): Promise<void> {
@@ -190,11 +209,12 @@ export async function makeCloneEnv(hub: TestHub, files: Record<string, string | 
     meta = { ...meta, ownerId };
     await writeProjectMeta(clone, meta);
   }
-  const host = makeFakeHost();
   const clock = new ManualClock();
+  const host = makeFakeHost(clock);
   let store = new StoreGate();
   const sync = new ProjectSync(clone, meta, identity, host, { ...opts.options, storageWrap: store.wrap, clone: { clock, pointer: opts.pointer, ...opts.options?.clone } });
   if (!opts.noStart) await sync.start();
+  let baseDecisions = sync.cloneState()?.decisions ?? 0;
   const env: CloneEnv = {
     origin,
     clone,
@@ -205,6 +225,7 @@ export async function makeCloneEnv(hub: TestHub, files: Record<string, string | 
     other,
     ownerId,
     pointerOf: (rel) => other.pointer(rel),
+    decided: () => (env.sync.cloneState()?.decisions ?? 0) > baseDecisions,
     async settle(condition) {
       const head = git(clone, 'rev-parse', 'HEAD');
       await waitFor(
@@ -218,12 +239,14 @@ export async function makeCloneEnv(hub: TestHub, files: Record<string, string | 
         20_000,
       );
     },
-    async restart() {
+    async restart(between) {
       await env.sync.dispose().catch(() => {});
+      await between?.();
       env.host.notifier.messages.length = 0;
       store = new StoreGate();
       env.sync = new ProjectSync(clone, (await readProjectMeta(clone))!, identity, host, { ...opts.options, storageWrap: store.wrap, clone: { clock, pointer: opts.pointer, ...opts.options?.clone } });
       await env.sync.start();
+      baseDecisions = env.sync.cloneState()?.decisions ?? 0;
     },
     async kill() {
       store.dropping = true; // before abort(), so nothing the dying engine still saves reaches the disk
@@ -232,6 +255,7 @@ export async function makeCloneEnv(hub: TestHub, files: Record<string, string | 
       store = new StoreGate();
       env.sync = new ProjectSync(clone, (await readProjectMeta(clone))!, identity, host, { ...opts.options, storageWrap: store.wrap, clone: { clock, pointer: opts.pointer, ...opts.options?.clone } });
       await env.sync.start();
+      baseDecisions = env.sync.cloneState()?.decisions ?? 0;
     },
     flushStore: () => env.sync.flushStore(),
     dropStoreWrites() {

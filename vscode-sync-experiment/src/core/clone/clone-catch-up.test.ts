@@ -39,7 +39,7 @@ async function waitDecided(e: CloneEnv) {
     await e.clock.advance(100);
     await sleep(20);
     const s = e.sync.cloneState()!;
-    return !s.gateClosed && 'b.qmd' in s.lastRows;
+    return !s.gateClosed && e.decided();
   }, 'the decision');
   await e.settle();
 }

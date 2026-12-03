@@ -1,9 +1,8 @@
 /**
- * F-1 repro for the clone peer: `git restore` and `git checkout -- file` on a synced dirty file. All three cases fail
- * today. `git restore` and `git checkout --` fail because no decision runs: the shared document ends as "A\n" (the
- * discard merged as an ordinary edit) and the file is not detached. `git stash` is the control for the gate and fails
- * for the old reason: it takes the retire path, not row 2 (GS-13a changes that). After GS-13a, GS-13b, and the index-mtime
- * trigger all three pass: the file detaches and the document keeps "A edited\n".
+ * F-1 for the clone peer (GS-13b): `git restore` and `git checkout -- file` on a synced dirty file detach it, and the
+ * shared document keeps the edit; `git stash` is the control. These run with the real index trigger of GS-20b, so they
+ * pin the end state; `backstop.test.ts` freezes the index stat and exercises the backstop itself. The sleeps are real
+ * time past the 500 ms mtime skip (the mtime comes from the file system); GS-28 runs this on Windows.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { TestHub } from '@quarto/quarto-sync-client/testing';

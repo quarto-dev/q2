@@ -153,12 +153,15 @@ describe('8. the clean flag', () => {
     return e;
   }
 
-  it('a clean record marks nothing suspect: the revert is a deletion', async () => {
+  it('a clean record marks nothing suspect: the revert to the commit is row 2 (GS-16), the file detaches and the document keeps the edit', async () => {
     const e = await reverted();
     await e.sync.dispose();
     await fs.writeFile(abs(e, 'a.qmd'), 'abc\n');
     await e.restart();
-    await waitFor(() => e.sync.docText('a.qmd') === 'abc\n', 'the deletion');
+    expect(att(e, 'a.qmd').suspect).toBe(false);
+    expect(e.sync.cloneState()!.lastRows['a.qmd']).toBe(2);
+    expect(e.sync.cloneState()!.detached).toEqual(['a.qmd']);
+    expect(e.sync.docText('a.qmd')).toBe('abc\nX\n');
   });
 
   it('a kill marks every restored attachment suspect: the look-back keeps the document and rewrites the disk', async () => {

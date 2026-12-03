@@ -17,3 +17,10 @@ it('declares the join and leave commands and their activation events', () => {
   expect(commands).toEqual(expect.arrayContaining(['quartoHub.joinSession', 'quartoHub.leaveSession']));
   expect(manifest.activationEvents).toEqual(expect.arrayContaining(['onCommand:quartoHub.joinSession', 'onCommand:quartoHub.leaveSession']));
 });
+
+it('declares the experimental auto-revert setting, off by default (GS-13c-2c)', () => {
+  const prop = manifest.contributes.configuration.properties['quartoHub.git.autoRevertDiscardedBuffers'];
+  expect(prop.type).toBe('boolean');
+  expect(prop.default).toBe(false);
+  expect(prop.markdownDescription ?? prop.description).toMatch(/experimental/i);
+});

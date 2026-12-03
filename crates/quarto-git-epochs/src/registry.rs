@@ -22,7 +22,6 @@ pub struct Entry {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RegistryView {
     pub entries: Vec<Entry>,
-    pub retired: Vec<Entry>,
 }
 
 /// A write to the sidecar. Applying a plan's ops is one Automerge change.
@@ -30,10 +29,8 @@ pub struct RegistryView {
 pub enum RegistryOp {
     /// Set a key of `entries`.
     Put { key: String, generation: i64 },
-    /// Remove a key of `entries` (only a move forward does this).
+    /// Remove a key of `entries` (only a relabel does this).
     Delete { key: String },
-    /// Add a key to the grow-only `retired` map.
-    Retire { key: String, generation: i64 },
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -77,18 +74,12 @@ fn key_of(e: &Entry) -> String {
     format!("{}{NUL}{}{NUL}{}", e.path, e.blob, e.doc)
 }
 
-fn is_retired(v: &RegistryView, path: &str, blob: &str, doc: &str) -> bool {
-    v.retired
-        .iter()
-        .any(|e| e.path == path && e.blob == blob && e.doc == doc)
-}
-
-/// Lowest `(generation, docId)` among the non-retired entries of `(path, blob)`; the doc id compares bytewise
+/// Lowest `(generation, docId)` among the entries of `(path, blob)`; the doc id compares bytewise
 /// on its string form (Rust `str` ordering, identical to the TypeScript comparison). `None` when there is none.
 pub fn canonical<'a>(v: &'a RegistryView, path: &str, blob: &str) -> Option<&'a Entry> {
     v.entries
         .iter()
-        .filter(|e| e.path == path && e.blob == blob && !is_retired(v, &e.path, &e.blob, &e.doc))
+        .filter(|e| e.path == path && e.blob == blob)
         .min_by(|a, b| {
             a.generation
                 .cmp(&b.generation)
@@ -127,54 +118,6 @@ pub fn plan_register(v: &RegistryView, e: &Entry) -> Vec<RegistryOp> {
         key,
         generation: e.generation,
     }]
-}
-
-/// Kept for the hub's existing commit path until GS-22: the ops of [`plan_relabel`].
-pub fn plan_move_forward(
-    v: &RegistryView,
-    path: &str,
-    old_blob: &str,
-    new_blob: &str,
-    doc: &str,
-) -> Vec<RegistryOp> {
-    plan_relabel(v, path, old_blob, new_blob, doc).ops
-}
-
-/// The `reset --hard` step: grow-only `retired`; the entry stays in `entries`. The retired value copies the
-/// entry's generation (0 when the entry is absent).
-pub fn plan_retire(v: &RegistryView, path: &str, blob: &str, doc: &str) -> Vec<RegistryOp> {
-    if is_retired(v, path, blob, doc) {
-        return vec![];
-    }
-    let key = format!("{path}{NUL}{blob}{NUL}{doc}");
-    let generation = has_entry(v, &key).unwrap_or(0);
-    vec![RegistryOp::Retire { key, generation }]
-}
-
-/// After a sidecar sync: an attached doc with no entry on any blob, and not retired, is registered again under
-/// its HEAD blob with its persisted generation. Never revives a retired entry, never re-registers a doc that
-/// moved forward.
-pub fn plan_repair(
-    v: &RegistryView,
-    path: &str,
-    doc: &str,
-    generation: i64,
-    head_blob: &str,
-) -> Vec<RegistryOp> {
-    let any_entry = v.entries.iter().any(|e| e.path == path && e.doc == doc);
-    let any_retired = v.retired.iter().any(|e| e.path == path && e.doc == doc);
-    if any_entry || any_retired {
-        return vec![];
-    }
-    plan_register(
-        v,
-        &Entry {
-            path: path.into(),
-            blob: head_blob.into(),
-            doc: doc.into(),
-            generation,
-        },
-    )
 }
 
 /// Paths whose lowercased form collides with another path's: they fall back to ordinary sync (G12).
@@ -282,7 +225,7 @@ pub fn plan_repair_attached(
     )
 }
 
-/// True only for `attached_doc` registered at `(path, blob)` that is not canonical there.
+/// True only for `attached_doc` registered at `(path, blob)` that lost the canonical tie.
 pub fn needs_reevaluation(v: &RegistryView, path: &str, attached_doc: &str, blob: &str) -> bool {
     let registered = v
         .entries

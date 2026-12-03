@@ -1,7 +1,7 @@
 //! The per-file decision (contract: "The decision"). Pure; no I/O.
 
+use crate::arrival::Peer;
 use crate::arrival::Policy;
-use crate::classify::Peer;
 use crate::vocabulary::EventKind;
 use serde::{Deserialize, Serialize};
 

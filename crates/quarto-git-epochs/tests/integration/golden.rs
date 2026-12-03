@@ -1,9 +1,9 @@
 //! The golden documents written by the TypeScript fixture generator decode to what the manifest says,
 //! and the operations of this crate reproduce the before/after documents.
 
-use crate::registry::{build, entry, sorted};
+use crate::registry::{entry, sorted};
 use crate::support::{fixtures_dir, read_fixture_json};
-use automerge::AutoCommit;
+use automerge::{AutoCommit, ObjType, ROOT, ReadDoc};
 use quarto_git_epochs::registry::{Entry, doc, registry_key};
 use std::path::PathBuf;
 
@@ -60,32 +60,42 @@ fn reads_the_logical_entries_of_every_sidecar_golden_document() {
             manifest_pairs(&expected["entries"]),
             "{file}"
         );
-        assert_eq!(
-            dump(doc::read_retired(&d)),
-            manifest_pairs(&expected["retired"]),
-            "{file}"
-        );
     }
     assert!(n >= 8, "found {n} sidecar documents");
 }
 
+/// A sidecar an earlier version wrote carries a `retired` map. Readers ignore it: the entries read as the
+/// manifest says, and the retired keys are not entries. GS-24 strips `retired` from the manifest and
+/// regenerates the goldens; this test then keeps its tolerance golden (`from-rust-registry-ops.bin`).
 #[test]
-fn move_forward_applied_to_the_before_doc_equals_the_after_doc() {
-    let mut d = load("move-forward-before.bin");
-    doc::move_forward(&mut d, "a.qmd", "b1", "b2", "docA");
+fn a_retired_map_in_an_older_sidecar_is_ignored() {
+    let manifest = read_fixture_json("golden/manifest.json");
+    let file = "from-rust-registry-ops.bin";
+    let d = load(file);
+    assert!(
+        matches!(
+            d.get(ROOT, "retired").unwrap().unwrap().0,
+            automerge::Value::Object(ObjType::Map)
+        ),
+        "{file} still holds a retired map"
+    );
+    assert!(
+        !manifest[file]["retired"].as_array().unwrap().is_empty(),
+        "{file} retires something"
+    );
     assert_eq!(
-        sorted(doc::read_entries(&d)),
-        sorted(doc::read_entries(&load("move-forward-after.bin")))
+        dump(doc::view_of(&d).entries),
+        manifest_pairs(&manifest[file]["entries"])
     );
 }
 
 #[test]
-fn retire_applied_equals_the_retire_doc() {
-    let mut d = build(&[entry("a.qmd", "b1", "docA", 0)], &[]);
-    doc::retire(&mut d, "a.qmd", "b1", "docA");
+fn relabel_applied_to_the_before_doc_equals_the_after_doc() {
+    let mut d = load("move-forward-before.bin");
+    doc::relabel(&mut d, "a.qmd", "b1", "b2", "docA");
     assert_eq!(
-        sorted(doc::read_retired(&d)),
-        sorted(doc::read_retired(&load("retire.bin")))
+        sorted(doc::read_entries(&d)),
+        sorted(doc::read_entries(&load("move-forward-after.bin")))
     );
 }
 
@@ -121,15 +131,16 @@ fn reads_the_epochs_pointer_in_both_the_text_and_the_scalar_form() {
 }
 
 /// The document this crate writes: generations stored as `int`, read by the TypeScript package (GE-14
-/// cross-checks it). `UPDATE_GOLDEN=1` rewrites the `.bin`; the manifest entry is added by hand with `jq`.
+/// cross-checks it). `UPDATE_GOLDEN=1` rewrites the `.bin`; the manifest entry is added by hand with `jq`. Do not
+/// regenerate it before GS-24: the committed file carries the `retired` map that
+/// `a_retired_map_in_an_older_sidecar_is_ignored` needs.
 #[test]
 fn the_doc_this_crate_writes_is_committed_and_decodes_to_what_the_operations_produce() {
     let file = "from-rust-registry-ops.bin";
     let mut d = doc::create_sidecar();
     doc::register(&mut d, &entry("a.qmd", "b1", "docA", 0));
     doc::register(&mut d, &entry("b.qmd", "c1", "docB", 0));
-    doc::move_forward(&mut d, "a.qmd", "b1", "b2", "docA");
-    doc::retire(&mut d, "b.qmd", "c1", "docB");
+    doc::relabel(&mut d, "a.qmd", "b1", "b2", "docA");
     let next = quarto_git_epochs::registry::next_generation(&doc::view_of(&d), "b.qmd");
     doc::register(&mut d, &entry("b.qmd", "c1", "docC", next));
     if std::env::var("UPDATE_GOLDEN").as_deref() == Ok("1") {
@@ -140,17 +151,9 @@ fn the_doc_this_crate_writes_is_committed_and_decodes_to_what_the_operations_pro
         dump(doc::read_entries(&on_disk)),
         dump(doc::read_entries(&d))
     );
-    assert_eq!(
-        dump(doc::read_retired(&on_disk)),
-        dump(doc::read_retired(&d))
-    );
     let manifest = read_fixture_json("golden/manifest.json");
     assert_eq!(
         dump(doc::read_entries(&on_disk)),
         manifest_pairs(&manifest[file]["entries"])
-    );
-    assert_eq!(
-        dump(doc::read_retired(&on_disk)),
-        manifest_pairs(&manifest[file]["retired"])
     );
 }

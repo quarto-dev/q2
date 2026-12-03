@@ -3,9 +3,9 @@
 //! `now_ms` the caller passes (milliseconds since the Unix epoch, comparable to marker mtimes); the only I/O is
 //! through the probe. See the contract, "Module map" and "Numbers".
 //!
-//! The decision carries the reflog subjects, the held paths, and the tracked files at HEAD. The verdict itself
-//! is the caller's to compute with [`crate::classify::classify`], because it needs disk and doc contents that
-//! the controller does not see; under colocated jj the caller applies the step 5 fallback (`Decision::jj`).
+//! The decision carries the reflog subjects and the tracked files at HEAD. The per-file row is the caller's to
+//! compute with [`crate::decide::decide`], because it needs disk and doc contents that the controller does not
+//! see; under colocated jj the caller applies the jj row (`Decision::jj`).
 
 use crate::numbers::{
     CONTROLLER_TICK_PENDING_MS, DECISION_CAP_MS, IDLE_TICK_MS, QUIET_WINDOW_MS, STALE_LOCK_MS,
@@ -17,8 +17,6 @@ use std::collections::BTreeSet;
 
 #[derive(Default)]
 pub struct ControllerOptions {
-    /// Paths whose disk content differs from their last synced content. Read once, when the gate goes pending.
-    pub disk_differs_from_synced: Option<Box<dyn Fn() -> Vec<String> + Send>>,
     /// True for a path the peer itself just wrote; such events do not restart the quiet window.
     pub is_own_write: Option<Box<dyn Fn(&str) -> bool + Send>>,
     /// One-line diagnostics (stale lock, git off). Default: `tracing::warn!`.
@@ -49,8 +47,6 @@ pub struct GateState {
     pub pending: bool,
     /// Names of the markers holding the gate.
     pub markers: Vec<String>,
-    /// Files held since the gate went pending (disk differed from the last synced content).
-    pub held: Vec<String>,
     pub reason: Option<GateReason>,
 }
 
@@ -59,14 +55,13 @@ pub struct Decision {
     pub head: Option<String>,
     /// Reflog subjects since the previous decision, or `None` when there is no reflog (the content rule alone).
     pub reflog: Option<Vec<String>>,
-    pub held: Vec<String>,
     /// True when the 30 s cap forced the decision.
     pub capped: bool,
     /// Tracked regular files under the project prefix at the new HEAD.
     pub tracked: Vec<TrackedFile>,
     /// Every regular-file path in the tree at the new HEAD, including files that do not participate.
     pub tree_paths: Vec<String>,
-    /// Colocated jj: the caller applies the step 5 fallback verdict to every changed file.
+    /// Colocated jj: the caller applies the jj row to every changed file.
     pub jj: bool,
 }
 
@@ -110,7 +105,6 @@ pub struct Controller<P: ControllerProbe> {
     pending: bool,
     pending_since: u64,
     quiet_since: u64,
-    held: Vec<String>,
     blocking_key: String,
     stale_logged: BTreeSet<String>,
     newly_stale: bool,
@@ -131,7 +125,6 @@ impl<P: ControllerProbe> Controller<P> {
             pending: false,
             pending_since: 0,
             quiet_since: 0,
-            held: Vec::new(),
             blocking_key: String::new(),
             stale_logged: BTreeSet::new(),
             newly_stale: false,
@@ -173,11 +166,6 @@ impl<P: ControllerProbe> Controller<P> {
         self.pending = true;
         self.pending_since = now;
         self.quiet_since = now;
-        self.held = self
-            .options
-            .disk_differs_from_synced
-            .as_ref()
-            .map_or_else(Vec::new, |f| f());
     }
 
     /// Reads the cheap state and updates pending, the quiet window, and the stale-lock bookkeeping.
@@ -224,7 +212,6 @@ impl<P: ControllerProbe> Controller<P> {
                 mode: GateMode::Off,
                 pending: false,
                 markers: vec![],
-                held: vec![],
                 reason: Some(reason),
             };
         }
@@ -233,7 +220,6 @@ impl<P: ControllerProbe> Controller<P> {
                 mode: GateMode::Off,
                 pending: false,
                 markers: vec![],
-                held: vec![],
                 reason: Some(GateReason::Unborn),
             };
         }
@@ -245,11 +231,6 @@ impl<P: ControllerProbe> Controller<P> {
             },
             pending: self.pending,
             markers: blocking,
-            held: if self.pending {
-                self.held.clone()
-            } else {
-                vec![]
-            },
             reason: None,
         }
     }
@@ -365,7 +346,6 @@ impl<P: ControllerProbe> Controller<P> {
         let decision = Decision {
             head: head.clone(),
             reflog: slice.as_ref().map(|s| s.subjects.clone()),
-            held: std::mem::take(&mut self.held),
             capped: capped && !quiet,
             tracked: listing.participating,
             tree_paths: listing.all_paths,

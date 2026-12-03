@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { deriveEvents, narrate, type StatusBody } from '../../src/observer';
 
 const body = (o: Partial<StatusBody> = {}): StatusBody => ({ tracking: true, paused: false, pending: false, markers: [], decisions: [], ...o });
-const dec = (kind: string, files: string[] = [], extra: Partial<StatusBody['decisions'][0]> = {}) => ({ kind, time_ms: 1, files, step: null, discarded: null, ...extra });
+const dec = (kind: string, files: string[] = [], extra: Partial<StatusBody['decisions'][0]> = {}) => ({ kind, time_ms: 1, files, row: '4', arrival: null, ...extra });
 
 describe('observer (events and narration)', () => {
   it('a first body with a decision yields that decision as an event; the same body again yields nothing', () => {
@@ -26,9 +26,9 @@ describe('observer (events and narration)', () => {
     expect(deriveEvents(b, a).map((e) => narrate(e))).toEqual(['Sync resumed.']);
   });
 
-  it('a retire reports the discarded edits', () => {
-    const [e] = deriveEvents(body(), body({ decisions: [dec('retired', ['p.qmd'], { discarded: 2 })] }));
-    expect(narrate(e!)).toBe('The hub retired p.qmd and discarded 2 unsaved edits.');
+  it('a discard reports the files whose edits were discarded', () => {
+    const [e] = deriveEvents(body(), body({ decisions: [dec('discarded', ['p.qmd'], { row: '2' })] }));
+    expect(narrate(e!)).toBe('The hub discarded the unsaved edits in p.qmd.');
   });
 
   it('only decisions after the previous body are new', () => {

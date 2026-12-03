@@ -210,8 +210,10 @@ async fn a_held_decision_is_pending_and_a_switch_is_listed_afterwards() {
             .any(|f| f == "index.qmd"),
         "{d}"
     );
-    assert!(d["step"].is_string(), "the G9 step is reported: {d}");
-    assert!(d.get("discarded").is_some(), "{d}");
+    assert!(d["row"].is_string(), "the decision row is reported: {d}");
+    assert!(d.get("arrival").is_some(), "{d}");
+    assert!(d.get("step").is_none(), "no step: {d}");
+    assert!(d.get("discarded").is_none(), "no discarded count: {d}");
 }
 
 #[tokio::test]

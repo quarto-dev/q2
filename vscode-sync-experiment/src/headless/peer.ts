@@ -83,6 +83,7 @@ export class NoBuffers implements BufferHost {
   bind(): BufferBinding | null {
     return null;
   }
+  async revertBuffer(): Promise<void> {}
   dispose(): void {}
 }
 

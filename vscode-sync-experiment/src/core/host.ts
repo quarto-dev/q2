@@ -30,7 +30,13 @@ export interface BufferBinding {
   /** Tell the others on this doc that this peer is leaving it because of a version switch (G25). */
   sendMoved?(): void;
   /** Bring the buffer to the doc's text now (used when a suspended binding resumes). */
-  reconcile?(): void;
+  reconcile?(): Promise<void>;
+  /** Splice the buffer's difference from the mirror into the document at the mirror's heads (the re-pair, GS-13c-2b). */
+  splice?(): Promise<void>;
+  /** Bring the buffer to the doc's text even while the gate is closed, and reset the mirror to it (the decision's step 5, GS-15). */
+  reset?(): Promise<void>;
+  /** Set the mirror to the document's current text and heads, leaving the buffer alone (an owner's row 2 merged the disk, GS-15). */
+  resetMirror?(): void;
   /** A detached file (G27): drop local edits and skip remote changes, keeping the handle. */
   setInert?(inert: boolean): void;
   /** The text and heads this binding believes the buffer and the document share (the mirror). */
@@ -43,6 +49,10 @@ export interface BindHooks {
   onLocalEdit?(): void;
   /** True while the binding must neither send local edits nor write the doc into the buffer (the editor-only gate). */
   suspended?(): boolean;
+  /** True while the binding must neither send local edits nor write the doc into the buffer: the file is detached or the buffer is stale (GS-13c-2a). */
+  inert?(): boolean;
+  /** A local edit event reached an inert binding (a revert of a stale buffer is one): the buffer may be clean now (GS-13c-2b). */
+  onInertEdit?(): void;
   /** A peer left this doc for a new version; `name` is that peer's presence name when known (G25). */
   onMoved?(name: string | undefined): void;
 }
@@ -64,6 +74,12 @@ export interface BufferHost {
    * host adds, such as cursors). Null when the host cannot bind it.
    */
   bind(absPath: string, handle: DocHandle<TextDoc>, identity: Identity, hooks?: BindHooks): BufferBinding | null;
+  /**
+   * Discard the buffer's unsaved text and reload it from the disk (the experimental `autoRevertDiscardedBuffers`
+   * setting, GS-13c-2c). A real host shows the editor first, because the revert command acts on the active editor.
+   * The revert's change event reaches the binding as an ordinary local edit.
+   */
+  revertBuffer(absPath: string): Promise<void>;
   dispose(): void;
 }
 

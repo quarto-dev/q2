@@ -50,6 +50,13 @@ export class VscodeBufferHost implements BufferHost {
   isDirty(absPath: string): boolean {
     return this.docOf(absPath)?.isDirty ?? false;
   }
+  async revertBuffer(absPath: string): Promise<void> {
+    const doc = this.docOf(absPath);
+    if (!doc) return;
+    // `workbench.action.files.revert` acts on the active editor, so the editor comes forward (and focus moves)
+    await vscode.window.showTextDocument(doc);
+    await vscode.commands.executeCommand('workbench.action.files.revert');
+  }
   openPaths(): string[] {
     return vscode.workspace.textDocuments.filter((d) => d.uri.scheme === 'file').map((d) => d.uri.fsPath);
   }
@@ -71,6 +78,7 @@ export class VscodeBufferHost implements BufferHost {
       dispose: () => binding.dispose(),
       sendMoved: () => binding.sendMoved(),
       reconcile: () => binding.reconcile(),
+      splice: () => binding.splice(),
       setInert: (inert) => binding.setInert(inert),
       mirrorState: () => binding.mirrorState(),
     };

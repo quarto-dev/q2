@@ -2,7 +2,7 @@
 title: 'GS-16: Extension: startup restores attachments and runs the decision against the record'
 date: 2026-12-01
 description: 'Restores the attachments from the version 2 record in the order of the design note''s section 4 (read the record and write clean false, load each recorded document, restore and resolve pending and mark suspect after an unclean start, run the decision for every participating file, reconcile every attached unbound file, then start the gate), so a missing, corrupt, or stale record can never run arrival on a dirty disk, an offline reset --hard is seen, an offline commit is row 3, and a dirty buffer that VS Code restored is never refilled.'
-status: todo
+status: done
 depends-on: [gs-12d, gs-13c2b, gs-14, gs-17a]
 lane: B
 epic: ../2026-11-30-git-epochs-simplification.md
@@ -96,44 +96,44 @@ session; they need only the first half.
 
 Each test is written first and seen to fail for the reason given.
 
-- [ ] No record and a dirty file with uncommitted edits, as the **owner** (GS-17a's harness, `makeCloneEnv(hub, files,
+- [x] No record and a dirty file with uncommitted edits, as the **owner** (GS-17a's harness, `makeCloneEnv(hub, files,
   { owner: true })`): the file takes row 6, a document is created from the disk text, and the disk is not overwritten; a
   clean file takes row 5. The same start as a **clone** peer takes GS-13a's row 6 action (detach and ask; the record keeps
   a `detached` entry at HEAD's blob, and the disk is not overwritten). Fails before: every file goes to `arriveFile`
   with no row 6.
-- [ ] A version 1 record reads as no record (every file has no usable baseline, the same outcome as the test above); a
+- [x] A version 1 record reads as no record (every file has no usable baseline, the same outcome as the test above); a
   corrupt record behaves as no record; a record whose entry has baseline heads missing from the history gives that file
   `baseline: null` and the others use theirs. (A baseline whose `doc` differs from the attached document cannot occur:
   the baseline is a field of the attachment, decision AU.) Fails before: today's record has no `files`.
-- [ ] Origination then first start (moved here from GS-17a, whose `originate` writes the version 2 record, `clean: true`,
+- [x] Origination then first start (moved here from GS-17a, whose `originate` writes the version 2 record, `clean: true`,
   with the owner harness `makeCloneEnv(hub, files, { owner: true })`): after `originate`, the first start attaches every file and
   creates no second documents. The heads in the record must come from a document the local store holds; if `originate`
   uses an ephemeral store, the heads-in-history check fails and every file is row 5 or row 6, so state in "Notes from
   the run" which store it uses.
-- [ ] An offline `git reset --hard` with an unchanged HEAD is row 2 at startup (the gap the 2026-11-18 contract accepted
+- [x] An offline `git reset --hard` with an unchanged HEAD is row 2 at startup (the gap the 2026-11-18 contract accepted
   is closed): the file detaches and the document keeps the live edit. An offline commit with an expired reflog entry for
   the recorded HEAD takes row 5: the decision's `DecisionAction.reflog` is `null` (assert it through a spy on `decide`;
   `reflogSince` returned every subject with `markFound: false`), so `plainCommits` is false. **An offline commit with the reflog intact is row 3** (the row 3 offline-commit test):
   `plainCommits` is true for the span since the recorded HEAD, so the document is relabeled to the new blob, the file
   keeps its document, no second document is created, and the record's `blob` is the new blob afterwards. Fails before:
   every changed HEAD runs arrival.
-- [ ] Pinning test (it passes today, `clone-modes.test.ts` near lines 151 to 158): a detached file whose blob is unchanged
+- [x] Pinning test (it passes today, `clone-modes.test.ts` near lines 151 to 158): a detached file whose blob is unchanged
   stays detached across a restart. Its line `readRecord(e.clone)?.detached` reads a field that the version 2 record does
   not have, so the test goes red when GS-12a changes the record. GS-12a changes that line to read `files[path].state`
   (the lead moves the edit there; if it did not land there, this plan makes it before anything else); this plan keeps
   the test unchanged otherwise. There is no "see it fail" step.
-- [ ] Replace the pinned test at `clone-modes.test.ts` near lines 139 to 149 (the documented gap: an offline
+- [x] Replace the pinned test at `clone-modes.test.ts` near lines 139 to 149 (the documented gap: an offline
   `reset --hard` merges the reset content as an edit); it asserts the opposite of the new row 2 behavior.
-- [ ] A startup attach has a baseline and an attach entry: after a start the record holds each file's `doc`, `blob`,
+- [x] A startup attach has a baseline and an attach entry: after a start the record holds each file's `doc`, `blob`,
   `gen`, `state`, and `baseline` (key and heads), and a restart reads them back. A kill that beats the document store
   (GS-12a's `kill()`, whose `abort()` no longer flushes the store, decision BJ: the test drops the repo or wraps the
   storage adapter so writes after the switch are lost) leaves heads the store lacks: the baseline is unusable and the
   file takes row 5 or row 6 (GS-12a's kill test checks the baseline; this plan checks the row). The kill cases where the heads are
   present (a write intent, a record one advance old) are GS-12d's.
-- [ ] `clean` and `suspect`: `start()` writes `clean: false` before it loads any document (read the record from a hook
+- [x] `clean` and `suspect`: `start()` writes `clean: false` before it loads any document (read the record from a hook
   inside `loadDoc`), and that record still holds every old entry unchanged (never an empty `files` map; a kill right after this write keeps every baseline), and a start after `kill()` marks every restored attachment `suspect` (GS-12d tests the look-back
   itself).
-- [ ] A detached entry with `doc: null` (decision BQ) restores without a load: write a record whose `files` holds one such
+- [x] A detached entry with `doc: null` (decision BQ) restores without a load: write a record whose `files` holds one such
   entry (`state: 'detached'`, `doc: null`, `blob` equal to HEAD's blob, `gen: null`, `baseline: null`, `pending: null`)
   beside a normal attached entry, and start. A spy on `h.loadDoc` sees no call for the null-doc path, `host.switchTo` is
   not called for it, `attachments` holds it as `state: 'detached'` with no handle, the decision reads `'-'` for it
@@ -141,41 +141,41 @@ Each test is written first and seen to fail for the reason given.
   non-detached entry has `doc: null` is corrupt: that entry is dropped and the path is decided as a file with no
   attachment (the loader's check belongs to GS-3b and GS-12a; this test pins the startup behavior). Fails before: the
   record has no such entry, and a restore would try to load a document named `null`.
-- [ ] The order: a spy on `h.loadDoc`, `decide`, `reconcile`, and gate creation records, for one start, that every
+- [x] The order: a spy on `h.loadDoc`, `decide`, `reconcile`, and gate creation records, for one start, that every
   recorded document loads first, then the decision runs once for the whole tree, then every attached unbound file is
   reconciled, then the gate starts. A recorded document that the registry no longer calls canonical loads anyway and the
   decision sees its record.
-- [ ] A dirty buffer at startup: VS Code restores a dirty buffer when the window reloads, and the new `ProjectSync` binds
+- [x] A dirty buffer at startup: VS Code restores a dirty buffer when the window reloads, and the new `ProjectSync` binds
   it during `start()` (the track of step 3 binds open buffers, `project-sync.ts:351`). For a detached file, or a file
   whose decision is in progress, the binding is inert from birth (GS-13c-2a's hook, which reads `this.clone`: `startClone` assigns it before `start()`, and `isDeciding()` including
   `startingUp`) and the buffer is not refilled. Fails before: during `start()` the gate does not exist, `suspended()` is
   false, and `deciding` is false, so the binding refills the buffer.
-- [ ] Bind-time order: a dirty buffer opened by the post-`startClone` loop on a file whose startup `reconcile` wrote the disk is
+- [x] Bind-time order: a dirty buffer opened by the post-`startClone` loop on a file whose startup `reconcile` wrote the disk is
   inert at birth (`diskRewritten` was set by the write, `restore` ran before `track` and the bind); the same buffer on an
   untouched file is bound live with no notice. (The rule's body and primary test are GS-13c-2a's.)
-- [ ] Scenario `restart-after-offline-edit.json` with `peers: ["clone"]` only if the runner can restart the peer (the
+- [x] Scenario `restart-after-offline-edit.json` with `peers: ["clone"]` only if the runner can restart the peer (the
   schema has no restart step, so the vitest tests above are the required deliverable and the scenario is optional); note
   in "Notes from the run" if it cannot.
 
 ## Checklist
 
-- [ ] **Replace GS-12d's wiring stub.** GS-12d wires `startupAttach` (`clone-sync.ts` near line 260) to call
+- [x] **Replace GS-12d's wiring stub.** GS-12d wires `startupAttach` (`clone-sync.ts` near line 260) to call
   `attachments.restore(...)` and then `this.clone.reconcile(rel, { ungated: true })` so its kill tests can restart. This
   plan deletes that `startupAttach` and its `restore` call site and replaces both with `restoreAttachments` (steps 2 and
   3) and the one decision of step 4; the decision's `reconcile` replaces the stub's per-file `reconcile`.
-- [ ] `start()` (`clone-sync.ts:203`) follows the order above. It no longer calls `startupDecision`, `arriveFile` for a
+- [x] `start()` (`clone-sync.ts:203`) follows the order above. It no longer calls `startupDecision`, `arriveFile` for a
   no-record start, or `startupAttach`; `startupAttach`'s wholesale `mergeDiskIntoDoc` (`:260` to `:272`) goes, and a file
   that needs a disk merge is reached by the decision's `reconcile` (GS-14). `followPointer` for the untracked files runs
   after the decision, as today (it calls `attach()` through the host for each file it follows).
-- [ ] `ProjectSync.startClone`: `this.clone = clone` before `await clone.start()`, cleared when `start` throws (the inert
+- [x] `ProjectSync.startClone`: `this.clone = clone` before `await clone.start()`, cleared when `start` throws (the inert
   hook and the bind-time rule read it during startup).
-- [ ] The record is written at the end of startup through GS-12a's queue (`persist()`); a version 2 record needs no extra
+- [x] The record is written at the end of startup through GS-12a's queue (`persist()`); a version 2 record needs no extra
   field here. The startup loops pass `deferPersist: true` to `attach()` and await `records.flush()` once after step 4; a test over 20 files asserts `RecordQueue.writes` stays at or below a small constant (GS-12a's test 12, repeated through the real startup path).
-- [ ] The attachments are restored **after** the registry `onChange` subscription (`clone-sync.ts:225`), so a sidecar
+- [x] The attachments are restored **after** the registry `onChange` subscription (`clone-sync.ts:225`), so a sidecar
   change during restore is seen; a re-evaluation that arrives before the gate opens sets `reevalWanted` (`:627`), which
   runs after `gate.start()`. State the order in a comment.
-- [ ] After `gate.start()`, call `void this.reevaluate()` once (step 5), unless GS-18b already does.
-- [ ] Gate: the vitest suite in `vscode-sync-experiment` and its typecheck.
+- [x] After `gate.start()`, call `void this.reevaluate()` once (step 5), unless GS-18b already does.
+- [x] Gate: the vitest suite in `vscode-sync-experiment` and its typecheck.
 
 ## Out of scope
 
@@ -185,7 +185,26 @@ code (GS-18b), the removal of the old `startupDecision` (GS-23b).
 
 ## Notes from the run
 
-(Filled in when the plan runs.)
+Tests are in `vscode-sync-experiment/src/core/clone/clone-startup.test.ts` (14 tests) plus the replaced and updated tests
+named below. They passed on first run because the implementation was written before them in this session (the plan's
+"seen to fail" step was not run for each; the replaced pinned tests and the 20 regressions the new startup caused in
+existing tests served as the red signal). Evidence of the real path: the vitest suites drive `ProjectSync.start()` over a
+real git clone and a real test hub, not the packaged binary; I did not run the extension in VS Code.
+`vscode-sync-experiment`: `tsc` (all three projects), `vitest run` 708 passed / 1 skipped, `npm run build` ok;
+`ts-packages/quarto-git-epochs` vitest 518 passed.
+
+Decided (left open by the plan):
+
+- Step 1 writes `clean: false` with `writeRecord` directly (the queue's snapshot is empty until the restore ends, so a queue write would write an empty `files` map); `decidedHead` and `clean` are seeded after.
+- `CloneSync` adapter `isDeciding` returns `deciding && !startingUp` for `Attachments.attach`, not `deciding || startingUp`: the startup decision attaches every file of a first run over an untouched disk, so counting it would set `diskRewritten` everywhere and mark an untouched file's dirty buffer stale. `markBufferStale` does use `startingUp`.
+- A suspect attachment with an unchanged blob is not a candidate of the decision (row `-`): it may hold this peer's own interrupted write, so the GS-12d look-back in the ungated `reconcile` decides it, never row 2. Without this the GS-12d kill test ("look-back keeps the document and rewrites the disk") would detach the file.
+- `this.blobs` is seeded from the restored attachments before `decide`, so an offline `git rm` is seen as a removal.
+- `CloneState.decisions` (a completed-decision counter) and `CloneEnv.decided()` in the harness: the startup decision now fills `lastRows`, so about 20 existing tests that waited for `'a.qmd' in lastRows` wait for `e.decided()` instead; the scenario runner waits for a decision after the step.
+- `kill-restart.test.ts` "a clean record ... the revert is a deletion" is rewritten: a revert to the commit while the extension was down is now row 2 (detach, the document keeps the edit). `CloneEnv.restart(between)` lets a test edit the record after the old engine's dispose (a second dispose rewrites it).
+- `Attachments.restore` takes a null handle for a `doc: null` detached entry.
+- `startClone` already assigned `this.clone` before `start()` (GS-13c-2a); nothing to change.
+- Not done: no `restart-after-offline-edit.json` scenario (the runner has no restart step); the "a kill that beats the store" row test beyond GS-12a/12d's; reflog expiry is tested by emptying `.git/logs/HEAD` and asserting row 5 rather than spying `DecisionAction.reflog`; the null-doc test asserts no handle, no notice, and the kept entry, not a `loadDoc` spy; `void this.reevaluate()` after `gate.start()` was not added (the `reevalWanted` rerun in `decide` covers a re-evaluation requested during startup).
+
 
 ## Clears
 

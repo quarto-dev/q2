@@ -133,16 +133,43 @@ pub fn sync_document(
     sync_state: &mut SyncState,
     policy: DiskWritePolicy,
 ) -> Result<SyncResult> {
-    sync_document_gated(doc_handle, file_path, sync_state, policy, &NoGate)
+    sync_document_gated(doc_handle, file_path, sync_state, policy, &NoGate, None)
+}
+
+/// Optional metadata for the change an ordinary sync commits (only the owner's row 2 merge sets it).
+#[derive(Clone, Debug, Default)]
+pub struct CommitInfo {
+    pub message: Option<String>,
+    /// Unix seconds.
+    pub time: Option<i64>,
+}
+
+/// The transaction options for a sync's commit: the defaults, plus the message and time when present.
+fn commit_options(commit: Option<&CommitInfo>) -> automerge::transaction::CommitOptions {
+    let mut opts = automerge::transaction::CommitOptions::default();
+    if let Some(c) = commit {
+        if let Some(m) = &c.message {
+            opts = opts.with_message(m.clone());
+        }
+        if let Some(t) = c.time {
+            opts = opts.with_time(t);
+        }
+    }
+    opts
 }
 
 /// [`sync_document`] behind a [`SyncGate`].
+///
+/// The read-then-write gap stays (decision BO): the file is read, the gate asked, and only then is the merge written,
+/// so a git rewrite between the read and the write can still be overwritten. It is accepted for the hub (git's write
+/// window is milliseconds; the 500 ms `skip_file` guard and the second gate check mitigate it).
 pub fn sync_document_gated(
     doc_handle: &DocHandle,
     file_path: &Path,
     sync_state: &mut SyncState,
     policy: DiskWritePolicy,
     gate: &dyn SyncGate,
+    commit: Option<&CommitInfo>,
 ) -> Result<SyncResult> {
     let doc_id = doc_handle.document_id().to_string();
 
@@ -231,10 +258,13 @@ pub fn sync_document_gated(
                 .1;
 
             forked
-                .transact::<_, _, automerge::AutomergeError>(|tx| {
-                    tx.update_text(&text_obj, &fs_content)?;
-                    Ok(())
-                })
+                .transact_with::<_, _, automerge::AutomergeError, _>(
+                    |_| commit_options(commit),
+                    |tx| {
+                        tx.update_text(&text_obj, &fs_content)?;
+                        Ok(())
+                    },
+                )
                 .map_err(|e| Error::Sync(format!("failed to update text in fork: {:?}", e)))?;
 
             // 5. Merge fork back into main document
@@ -374,7 +404,7 @@ pub fn sync_binary_document(
     sync_state: &mut SyncState,
     policy: DiskWritePolicy,
 ) -> Result<SyncResult> {
-    sync_binary_document_gated(doc_handle, file_path, sync_state, policy, &NoGate)
+    sync_binary_document_gated(doc_handle, file_path, sync_state, policy, &NoGate, None)
 }
 
 /// [`sync_binary_document`] behind a [`SyncGate`].
@@ -384,6 +414,7 @@ pub fn sync_binary_document_gated(
     sync_state: &mut SyncState,
     policy: DiskWritePolicy,
     gate: &dyn SyncGate,
+    commit: Option<&CommitInfo>,
 ) -> Result<SyncResult> {
     let doc_id = doc_handle.document_id().to_string();
 
@@ -462,12 +493,15 @@ pub fn sync_binary_document_gated(
 
             // Update document with filesystem content
             let mime_type = detect_mime_type(&fs_content, file_path.to_str());
-            doc.transact::<_, _, automerge::AutomergeError>(|tx| {
-                tx.put(ROOT, "content", fs_content.clone())?;
-                tx.put(ROOT, "mimeType", mime_type)?;
-                tx.put(ROOT, "hash", fs_hash.clone())?;
-                Ok(())
-            })
+            doc.transact_with::<_, _, automerge::AutomergeError, _>(
+                |_| commit_options(commit),
+                |tx| {
+                    tx.put(ROOT, "content", fs_content.clone())?;
+                    tx.put(ROOT, "mimeType", mime_type)?;
+                    tx.put(ROOT, "hash", fs_hash.clone())?;
+                    Ok(())
+                },
+            )
             .map_err(|e| Error::Sync(format!("failed to update binary document: {:?}", e)))?;
 
             (result_type, fs_content, fs_hash)
@@ -571,9 +605,9 @@ pub fn sync_document_auto_gated(
             .is_some_and(resource::is_binary_extension),
     };
     if binary {
-        sync_binary_document_gated(doc_handle, file_path, sync_state, policy, gate)
+        sync_binary_document_gated(doc_handle, file_path, sync_state, policy, gate, None)
     } else {
-        sync_document_gated(doc_handle, file_path, sync_state, policy, gate)
+        sync_document_gated(doc_handle, file_path, sync_state, policy, gate, None)
     }
 }
 
@@ -1506,13 +1540,11 @@ mod tests {
             };
             let view = RegistryView {
                 entries: vec![entry("Notes/A.qmd", "d1"), entry("notes/a.qmd", "d2")],
-                retired: vec![],
             };
             let flagged = registry::case_collisions(&view);
             assert!(flagged.contains("Notes/A.qmd") && flagged.contains("notes/a.qmd"));
             let unrelated = RegistryView {
                 entries: vec![entry("a.qmd", "d1"), entry("b.qmd", "d2")],
-                retired: vec![],
             };
             assert!(registry::case_collisions(&unrelated).is_empty());
         }

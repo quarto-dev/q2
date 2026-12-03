@@ -77,6 +77,11 @@
           "default": "",
           "description": "Display name shown next to your cursor in Quarto Hub. Empty picks a name from your machine's username."
         },
+        "quartoHub.git.autoRevertDiscardedBuffers": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "**Experimental.** When git rewrites a file whose editor buffer has unsaved changes, revert the buffer to the file on disk instead of only showing a notice. This discards the unsaved text and brings the editor to the front, so focus moves. Off by default."
+        },
         "quartoHub.q2Path": {
           "type": "string",
           "default": "q2",

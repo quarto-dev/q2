@@ -1,0 +1,142 @@
+{
+  "id": "stash-pop-after-collaborator-edit",
+  "title": "decision O: the document moved on after the stash, so the pop's text no longer equals it; the file stays detached and NOTICE_DETACHED shows once",
+  "peers": [
+    "clone"
+  ],
+  "steps": [
+    {
+      "git": [
+        "init",
+        "-b",
+        "main"
+      ]
+    },
+    {
+      "git": [
+        "config",
+        "user.email",
+        "t@example.com"
+      ]
+    },
+    {
+      "git": [
+        "config",
+        "user.name",
+        "T"
+      ]
+    },
+    {
+      "git": [
+        "config",
+        "core.autocrlf",
+        "false"
+      ]
+    },
+    {
+      "git": [
+        "config",
+        "commit.gpgsign",
+        "false"
+      ]
+    },
+    {
+      "write": {
+        "path": "a.qmd",
+        "content": "one\n"
+      }
+    },
+    {
+      "git": [
+        "add",
+        "a.qmd"
+      ]
+    },
+    {
+      "git": [
+        "commit",
+        "-m",
+        "base"
+      ]
+    },
+    {
+      "write": {
+        "path": "a.qmd",
+        "content": "dirty\n"
+      }
+    },
+    {
+      "write": {
+        "path": "a.qmd",
+        "content": "dirty\n"
+      }
+    },
+    {
+      "fsEvent": {
+        "path": "a.qmd",
+        "when": "now"
+      }
+    },
+    {
+      "sync": true,
+      "expect": {
+        "doc": {
+          "a.qmd": "dirty\n"
+        }
+      }
+    },
+    {
+      "git": [
+        "stash"
+      ],
+      "expect": {
+        "disk": {
+          "a.qmd": "one\n"
+        },
+        "doc": {
+          "a.qmd": "dirty\n"
+        },
+        "rows": {
+          "a.qmd": "2"
+        }
+      }
+    },
+    {
+      "docEdit": {
+        "path": "a.qmd",
+        "content": "dirty and a collaborator\n"
+      },
+      "expect": {
+        "doc": {
+          "a.qmd": "dirty and a collaborator\n"
+        },
+        "disk": {
+          "a.qmd": "one\n"
+        }
+      }
+    },
+    {
+      "git": [
+        "stash",
+        "pop"
+      ]
+    },
+    {
+      "fsEvent": {
+        "path": "a.qmd",
+        "when": "now"
+      }
+    },
+    {
+      "sync": true,
+      "expect": {
+        "doc": {
+          "a.qmd": "dirty and a collaborator\n"
+        },
+        "disk": {
+          "a.qmd": "dirty\n"
+        }
+      }
+    }
+  ]
+}

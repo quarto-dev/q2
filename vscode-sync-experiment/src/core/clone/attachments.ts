@@ -145,9 +145,25 @@ export class Attachments {
   async restore(
     rel: string,
     entry: RecordEntry,
-    handle: DocHandle<FileDoc>,
+    handle: DocHandle<FileDoc> | null,
     o: { diskKey: string | null; clean: boolean },
   ): Promise<void> {
+    if (!handle) {
+      // decision BQ: a detached entry with nothing shared to attach to: no load, no track, no binding, no baseline
+      this.map.set(rel, {
+        doc: null,
+        blob: entry.blob,
+        gen: null,
+        state: 'detached',
+        baseline: null,
+        pending: null,
+        bufferStale: false,
+        noticed: false,
+        suspect: false,
+        diskRewritten: false,
+      });
+      return;
+    }
     const att: Attachment = {
       doc: entry.doc,
       blob: entry.blob,

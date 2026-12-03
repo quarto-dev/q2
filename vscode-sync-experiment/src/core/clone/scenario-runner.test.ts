@@ -7,6 +7,7 @@ import * as path from 'node:path';
 import type { TestHub } from '@quarto/quarto-sync-client/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cleanupGitTempDirs } from './git-fixtures';
+import { abs } from './clone-harness';
 import { registerStep, runScenario, SCENARIOS_DIR, type Scenario } from './scenario-runner';
 import { startHub } from '../test-support';
 import { ensureWasm } from '../wasm';
@@ -65,6 +66,22 @@ describe('scenario interpreter', () => {
     });
     await runScenario(hub, setup([{ 'gs4-probe': { n: 1 } }]));
     expect(seen).toEqual({ n: 1 });
+  }, 60_000);
+
+  it('plays bufferRevert: type, revert, and the buffer, the document, and the disk agree', async () => {
+    let buffer: string | null = null;
+    registerStep('gs13c1-probe', (_step, ctx) => {
+      buffer = ctx.env.host.buffers.getText(abs(ctx.env, 'a.qmd'));
+    });
+    const s = setup([
+      { sync: true },
+      { bufferOpen: { path: 'a.qmd' } },
+      { bufferType: { path: 'a.qmd', text: 'typed\n' }, expect: { doc: { 'a.qmd': 'typed\n' } } },
+      { bufferRevert: { path: 'a.qmd' }, expect: { doc: { 'a.qmd': 'one\n' }, disk: { 'a.qmd': 'one\n' } } },
+      { 'gs13c1-probe': true },
+    ]);
+    await runScenario(hub, s);
+    expect(buffer).toBe('one\n');
   }, 60_000);
 
   it('throws when a kind is registered twice', () => {

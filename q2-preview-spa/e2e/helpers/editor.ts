@@ -73,7 +73,7 @@ export interface GitStatusBody {
   paused: boolean;
   pending: boolean;
   markers: string[];
-  decisions: { kind: string; time_ms: number; files: string[]; step: string | null; discarded: number | null }[];
+  decisions: { kind: string; time_ms: number; files: string[]; row: string; arrival: string | null }[];
 }
 
 /** `GET /api/preview/git-status` on the hub at `baseUrl`. */

@@ -74,6 +74,10 @@ export class TextBindingCore {
   onLocalEditBatch: ((changes: readonly TextChange[]) => void) | null = null;
   /** While true the binding is suspended (the editor-only gate): local edits are dropped and the doc is not written into the buffer. */
   suspended: (() => boolean) | null = null;
+  /** Derived inertness (GS-13c-2a): the file is detached or its buffer is stale. Asked at every edit, so a binding born for a dirty buffer is inert from `start()`. */
+  inertHook: (() => boolean) | null = null;
+  /** Called when a local edit event is dropped because the binding is inert: a revert of a stale buffer raises one (GS-13c-2b). */
+  onInertEdit: (() => void) | null = null;
   /**
    * A detached file (GE-10, G27): local edits are dropped and remote changes are not applied. The handle stays so the
    * file can be compared with the doc and re-attached.
@@ -86,6 +90,10 @@ export class TextBindingCore {
   ) {
     this.mirror = handle.doc()?.text ?? '';
     this.mirrorHeads = handle.heads();
+  }
+
+  private inertNow(): boolean {
+    return this.inert || (this.inertHook?.() ?? false);
   }
 
   /** The text and heads this binding believes the buffer and the document share. */
@@ -109,7 +117,11 @@ export class TextBindingCore {
   /** Local keystrokes -> Automerge splices. */
   onLocalEdit(changes: readonly TextChange[]): void {
     if (this.applyingRemote || changes.length === 0) return;
-    if (this.inert || this.suspended?.()) return; // dropped: the file is detached or the gate is closed
+    if (this.inertNow()) {
+      this.onInertEdit?.(); // dropped: the file is detached or its buffer is stale; a clean buffer may now be noticed
+      return;
+    }
+    if (this.suspended?.()) return; // dropped: the gate is closed
     const expected = applyChanges(this.mirror, changes);
     if (expected === null || expected !== this.buffer.getText()) {
       this.rejectedEdits++;
@@ -127,9 +139,45 @@ export class TextBindingCore {
     this.onLocalEditBatch?.(changes);
   }
 
+  /**
+   * The re-pair's first step (GS-13c-2b): splice the difference between the mirror's text and the buffer's text into
+   * the document at the mirror's heads, as for an ordinary local edit. Bypasses `suspended()`; does nothing while the
+   * binding is inert or applying a remote change. The mirror is not advanced: `applyRemote` does that.
+   */
+  async splice(): Promise<void> {
+    if (this.inertNow() || this.applyingRemote) return;
+    const replace = computeReplace(this.mirror, this.buffer.getText());
+    if (!replace) return;
+    this.handle.changeAt(this.mirrorHeads, (doc) => {
+      splice(doc, ['text'], replace.start, replace.end - replace.start, replace.text);
+    });
+  }
+
+  /**
+   * Set the mirror (text and heads) to the document's current state without touching the buffer (GS-15): an owner's
+   * row 2 merged the disk into the document, so the document's text is now the state the next re-pair splices against.
+   */
+  resetMirror(): void {
+    this.mirror = this.handle.doc()?.text ?? this.mirror;
+    this.mirrorHeads = this.handle.heads();
+  }
+
   /** Automerge changes -> buffer. One replace covering the changed span. */
-  async applyRemote(): Promise<void> {
-    if (this.inert || this.suspended?.()) return; // never write the doc into a buffer that git is rewriting, or a detached one
+  applyRemote(): Promise<void> {
+    return this.pull(false);
+  }
+
+  /**
+   * Bring the buffer to the document even while the gate is closed (GS-15, the decision's step 5): the decision runs
+   * inside the closed gate, and its splice has just put the buffer's typing into the document. Still does nothing for
+   * an inert binding.
+   */
+  resetToDoc(): Promise<void> {
+    return this.pull(true);
+  }
+
+  private async pull(ignoreSuspended: boolean): Promise<void> {
+    if (this.inertNow() || (!ignoreSuspended && this.suspended?.())) return; // never write the doc into a buffer that git is rewriting, or a detached one
     const target = this.handle.doc()?.text;
     if (target === undefined) return;
     const targetHeads = this.handle.heads(); // same synchronous step as `target`
@@ -151,6 +199,6 @@ export class TextBindingCore {
     this.afterApply?.();
     // A keystroke that landed mid-apply was dropped by the guard above; if the
     // two sides now disagree, run again so the buffer converges on the doc.
-    if (this.buffer.getText() !== (this.handle.doc()?.text ?? '')) void this.applyRemote();
+    if (this.buffer.getText() !== (this.handle.doc()?.text ?? '')) void this.pull(ignoreSuspended);
   }
 }

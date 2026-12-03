@@ -143,7 +143,7 @@ export function hubStory(d: Demo): Step[] {
       check: async () => {
         await shows(d, guest, EDITS.ideaNeedle, false);
         await shows(d, 'host', EDITS.ideaNeedle, false);
-        await until('the status reports the discarded edit', async () => (await gitStatus(d.hubHttp)).decisions.slice(decisions).some((x) => (x.discarded ?? 0) >= 1));
+        await until('the status reports the discarded edit', async () => (await gitStatus(d.hubHttp)).decisions.slice(decisions).some((x) => x.kind === 'discarded'));
       },
     },
     {

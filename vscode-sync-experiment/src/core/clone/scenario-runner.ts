@@ -204,8 +204,8 @@ registerStep('bufferOpen', async (step, { env }) => {
   await waitFor(() => env.host.buffers.bindings.has(p) || undefined, 'the binding', 3000).catch(() => {}); // a detached or untracked file has none
 });
 registerStep('bufferType', async (step, { env }) => {
-  const a = arg<{ path: string; text: string }>(step, 'bufferType');
-  env.host.buffers.type(abs(env, a.path), a.text);
+  const a = arg<{ path: string; text: string; when?: string }>(step, 'bufferType');
+  await deliver(env, a.when, () => env.host.buffers.type(abs(env, a.path), a.text)); // `while-closed`: typed during the pause (V4)
 });
 registerStep('bufferSave', async (step, { env }) => {
   await env.host.buffers.save(abs(env, arg<{ path: string }>(step, 'bufferSave').path));
@@ -213,6 +213,13 @@ registerStep('bufferSave', async (step, { env }) => {
 // a save over a disk file that changed since the buffer loaded is the same write: the buffer's text replaces the disk's
 registerStep('bufferOverwrite', async (step, { env }) => {
   await env.host.buffers.save(abs(env, arg<{ path: string }>(step, 'bufferOverwrite').path));
+});
+// git rewrote a clean buffer's file: VS Code reloads it (decision AA), so the buffer takes the disk text and the binding
+// hears one splice 1 to 4 ms after the watcher's event
+registerStep('bufferRevert', async (step, { env }) => {
+  const p = abs(env, arg<{ path: string }>(step, 'bufferRevert').path);
+  env.host.buffers.reloadClean(p, await fs.readFile(p, 'utf8'));
+  await env.clock.advance(4);
 });
 registerStep('bufferClose', async (step, { env }) => {
   env.host.buffers.close(abs(env, arg<{ path: string }>(step, 'bufferClose').path));
@@ -238,7 +245,7 @@ async function settles(what: string, read: () => Promise<string | null | undefin
   }
 }
 
-async function checkExpect(env: CloneEnv, step: ScenarioStep, idx: number, ctx: { before: Record<string, string>; timeoutMs: number }): Promise<void> {
+async function checkExpect(env: CloneEnv, step: ScenarioStep, idx: number, ctx: { before: Record<string, string>; decisions: number; timeoutMs: number }): Promise<void> {
   const ex = step.expect;
   if (!ex) return;
   const at = `step ${idx} (${stepKind(step)})`;
@@ -251,7 +258,7 @@ async function checkExpect(env: CloneEnv, step: ScenarioStep, idx: number, ctx: 
   if (ex.rows) {
     for (const [p, want] of Object.entries(ex.rows)) {
       const deadline = Date.now() + ctx.timeoutMs;
-      while (env.sync.cloneState()?.lastRows[p] === undefined) {
+      while (env.sync.cloneState()?.lastRows[p] === undefined || (env.sync.cloneState()?.decisions ?? 0) <= ctx.decisions) {
         if (Date.now() > deadline) throw new Error(`${at}: no decision reported a row for "${p}"`);
         await env.clock.advance(300);
         await sleep(20);
@@ -321,8 +328,9 @@ export async function runScenario(hub: TestHub, scenario: Scenario, opts: RunOpt
       if (!h) throw new Error(`scenario "${scenario.id}" step ${i}: scenario step kind "${kind}" has no registered handler`);
       const before: Record<string, string> = {};
       for (const [p, id] of Object.entries(env.sync.cloneState()?.attached ?? {})) before[p] = id;
+      const decisions = env.sync.cloneState()?.decisions ?? 0;
       await h(step, { env, hub, scenario, index: i });
-      await checkExpect(env, step, i, { before, timeoutMs });
+      await checkExpect(env, step, i, { before, decisions, timeoutMs });
     }
   } finally {
     await env.stop();

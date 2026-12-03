@@ -76,6 +76,11 @@ export class FakeBufferHost implements BufferHost {
   private readonly opens: ((p: string) => void)[] = [];
   private readonly closes: ((p: string) => void)[] = [];
   private readonly saves: ((p: string) => void)[] = [];
+  /** `revertBuffer` calls (GS-13c-2c): the absolute paths in order, and whether a binding existed at each call. */
+  readonly revertCalls: string[] = [];
+  readonly revertBound: boolean[] = [];
+  /** Delays `reloadClean`'s event (GS-13c-1); with no clock the event fires at once. */
+  constructor(private readonly clock?: { setTimeout: typeof setTimeout }) {}
   /** When set, `save` writes the buffer to the disk and fires this watcher's `change`, as a real save would. */
   watcher?: FakeWatcher;
   private readonly held = new Map<string, Promise<void>>();
@@ -135,6 +140,8 @@ export class FakeBufferHost implements BufferHost {
     const core = new TextBindingCore(handle, buffer);
     core.onLocalEditBatch = () => hooks?.onLocalEdit?.();
     core.suspended = hooks?.suspended ?? null;
+    core.inertHook = hooks?.inert ?? null;
+    core.onInertEdit = hooks?.onInertEdit ?? null;
     const original = core.applyRemote.bind(core);
     this.originals.set(absPath, original);
     core.applyRemote = () => (this.deferred.has(absPath) ? Promise.resolve() : original());
@@ -147,7 +154,10 @@ export class FakeBufferHost implements BufferHost {
         this.bindings.delete(absPath);
       },
       sendMoved: () => void this.bindingEvents.push(`moved:${absPath}`),
-      reconcile: () => void core.applyRemote(),
+      reconcile: () => core.applyRemote(),
+      splice: () => core.splice(),
+      reset: () => core.resetToDoc(),
+      resetMirror: () => core.resetMirror(),
       setInert: (inert: boolean) => {
         core.inert = inert;
         if (!inert) void core.applyRemote();
@@ -166,16 +176,46 @@ export class FakeBufferHost implements BufferHost {
     for (const cb of this.opens) cb(absPath);
   }
   /** A save: the buffer text reaches the disk, the watcher reports it, the buffer is clean, then the save event fires. */
-  async save(absPath: string): Promise<void> {
+  async save(absPath: string, o: { order?: 'watcher-first' | 'save-event-first' } = {}): Promise<void> {
     await fs.writeFile(absPath, this.texts.get(absPath) ?? '');
-    this.watcher?.fire('change', absPath);
     this.dirty.delete(absPath);
+    // the real order of the two events is unmeasured (GS-28 measures it), so a test can run either
+    if (o.order === 'save-event-first') {
+      for (const cb of this.saves) cb(absPath);
+      this.watcher?.fire('change', absPath);
+      return;
+    }
+    this.watcher?.fire('change', absPath);
     for (const cb of this.saves) cb(absPath);
   }
   close(absPath: string): void {
     this.texts.delete(absPath);
     this.dirty.delete(absPath);
     for (const cb of this.closes) cb(absPath);
+  }
+  /**
+   * VS Code reloads a clean buffer after git rewrote its file (decision AA): the text becomes `text`, the dirty flag
+   * clears, and the change reaches the binding as one splice 1 to 4 ms after the file watcher's event (2 ms here).
+   * The caller fires the watcher's event itself, then advances the clock.
+   */
+  reloadClean(absPath: string, text: string): void {
+    const cur = this.texts.get(absPath) ?? '';
+    const r = computeReplace(cur, text);
+    this.texts.set(absPath, text);
+    this.dirty.delete(absPath);
+    const report = () => {
+      if (r) this.bindings.get(absPath)?.onLocalEdit([{ rangeOffset: r.start, rangeLength: r.end - r.start, text: r.text }]);
+    };
+    if (this.clock) this.clock.setTimeout(report, 2);
+    else report();
+  }
+  /** A real revert: the editor shows the file's disk text, the dirty flag clears, and the change event follows (`reloadClean`). */
+  async revertBuffer(absPath: string): Promise<void> {
+    this.revertCalls.push(absPath);
+    this.revertBound.push(this.bindings.has(absPath));
+    if (!this.texts.has(absPath)) return;
+    const disk = await fs.readFile(absPath, 'utf8').catch(() => null);
+    if (disk !== null) this.reloadClean(absPath, disk);
   }
   /** The user types: replaces the whole buffer text, reported as one splice. */
   type(absPath: string, newText: string): void {
@@ -194,9 +234,9 @@ export interface FakeHost extends SyncHost {
   log: MemoryLog;
 }
 
-export function makeFakeHost(): FakeHost {
+export function makeFakeHost(clock?: { setTimeout: typeof setTimeout }): FakeHost {
   const watcher = new FakeWatcher();
-  const buffers = new FakeBufferHost();
+  const buffers = new FakeBufferHost(clock);
   buffers.watcher = watcher;
   return { log: new MemoryLog(), watcher, buffers, notifier: new RecordingNotifier() };
 }

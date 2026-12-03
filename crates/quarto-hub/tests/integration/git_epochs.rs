@@ -389,7 +389,7 @@ async fn writeback_joins_a_drifted_doc_and_writes_its_text_then_the_checkpoint()
     assert!(
         st.decisions
             .iter()
-            .any(|d| d.kind == "joined" && d.step.as_deref() == Some("5"))
+            .any(|d| d.kind == "joined" && d.row == "5")
     );
 }
 
@@ -429,7 +429,7 @@ async fn colocated_jj_takes_the_step_5_fallback_and_registers_nothing_until_a_co
             .git_status()
             .decisions
             .iter()
-            .any(|d| d.kind == "seeded" && d.step.as_deref() == Some("5")),
+            .any(|d| d.kind == "seeded" && d.row == "5"),
         "row 5 under jj seeds from the disk"
     );
 
@@ -488,7 +488,7 @@ async fn a_dirty_file_that_differs_from_doc_and_blob_gets_a_new_unregistered_doc
     assert!(
         st.decisions
             .iter()
-            .any(|d| d.kind == "seeded" && d.step.as_deref() == Some("6"))
+            .any(|d| d.kind == "seeded" && d.row == "6")
     );
 
     // A commit-type decision registers it at max plus one.
@@ -617,7 +617,7 @@ async fn a_doc_listed_under_another_path_is_forked_not_reused() {
 }
 
 #[tokio::test]
-async fn a_peer_registering_a_better_canonical_doc_re_attaches_and_a_retired_doc_stays() {
+async fn a_peer_registering_a_better_canonical_doc_re_attaches() {
     let rig = two_files(DiskWritePolicy::WriteBack).await;
     let d = rig.doc_id("a.qmd");
     let blob = rig.blob_of("HEAD", "a.qmd");
@@ -659,25 +659,6 @@ async fn a_peer_registering_a_better_canonical_doc_re_attaches_and_a_retired_doc
     });
     rig.settle().await;
     assert_eq!(rig.doc_id("a.qmd"), xid, "re-attached to the canonical doc");
-
-    // Another peer retires the attached doc: this hub stays in it.
-    let retire = vec![RegistryOp::Retire {
-        key: registry::registry_key("a.qmd", &blob, &xid).unwrap(),
-        generation: 0,
-    }];
-    rig.sidecar().with_document(|s| {
-        s.transact::<_, _, automerge::AutomergeError>(|tx| {
-            regdoc::apply_in(tx, &retire);
-            Ok(())
-        })
-        .unwrap();
-    });
-    rig.settle().await;
-    assert_eq!(
-        rig.doc_id("a.qmd"),
-        xid,
-        "a doc another peer retired is left attached"
-    );
 }
 
 // ---------------------------------------------------------------- failure, locks, status, paths
@@ -813,6 +794,12 @@ async fn the_status_accessor_reports_gate_state_and_keeps_twenty_decisions() {
     let st = rig.ctx.git_status();
     assert_eq!(st.decisions.len(), 20);
     assert!(st.decisions.iter().all(|d| d.kind == "moved-forward"));
+    // A commit's decision has a row and no arrival.
+    assert!(
+        st.decisions
+            .iter()
+            .all(|d| !d.row.is_empty() && d.arrival.is_none())
+    );
 }
 
 /// GE-18 review finding 1: committing `b.qmd` while `a.qmd` carries an unsynced disk edit makes `a.qmd` a
@@ -1207,7 +1194,6 @@ async fn reset_hard_and_stash_keep_the_owners_document_and_record_a_discard() {
             .find(|r| r.kind == "discarded")
             .expect("a discarded record");
         assert_eq!(rec.files, vec!["a.qmd".to_string()]);
-        assert!(!st.decisions.iter().any(|r| r.kind == "retired"));
     }
 }
 
@@ -1521,11 +1507,11 @@ async fn a_file_that_gained_a_filter_attribute_and_is_later_removed_by_git_is_un
     );
 }
 
-/// Row 5 does not reach the retire arms (F-148). (a) the own canonical document equals the blob: same document.
+/// Row 5 keeps the own document attached. (a) the own canonical document equals the blob: same document.
 /// (b) the document was edited, so it differs from the disk git wrote: same document, the disk gets its text,
-/// a `joined` record and no `retired` record.
+/// and a `joined` record.
 #[tokio::test]
-async fn row_5_never_retires_and_a_canonical_own_document_stays_attached() {
+async fn row_5_keeps_a_canonical_own_document_attached() {
     for edited in [false, true] {
         let rig = two_files(DiskWritePolicy::WriteBack).await;
         make_other_branch(&rig, "# A other\n\nmain text\n");
@@ -1547,19 +1533,11 @@ async fn row_5_never_retires_and_a_canonical_own_document_stays_attached() {
             assert_eq!(rig.read("a.qmd"), "# A other\n\nlive edit\n");
             let st = rig.ctx.git_status();
             assert!(st.decisions.iter().any(|d| d.kind == "joined"));
-            assert!(!st.decisions.iter().any(|d| d.kind == "retired"));
         } else {
             rig.git(&["switch", "-q", "other"]);
             rig.settle().await;
             assert_eq!(row_of(&rig, "a.qmd"), "5");
             assert_eq!(rig.doc_id("a.qmd"), other_doc);
-            assert!(
-                !rig.ctx
-                    .git_status()
-                    .decisions
-                    .iter()
-                    .any(|d| d.kind == "retired")
-            );
         }
     }
 }
@@ -2386,6 +2364,8 @@ async fn the_attachment_takes_the_generation_the_relabel_registered() {
     // Another document is already established at the blob the commit lands on (the squash case).
     let other = foreign_doc(rig.ctx.repo(), DocKind::Text, EDIT.as_bytes()).await;
     register(&rig, "a.qmd", &b1, &other.document_id().to_string(), 0);
+    // The hub processes the foreign change first (it concerns no attached blob yet); the commit then relabels.
+    rig.settle().await;
     commit_synced_edit(&rig).await;
     let g = rig.ctx.git_epochs().unwrap();
     let (doc, blob, generation) = g.attachment("a.qmd").unwrap();
@@ -2526,4 +2506,582 @@ async fn skip_worktree_and_sparse_checkout_keep_documents_and_pointers() {
     assert_eq!(rig.read("a.qmd"), A);
     assert_eq!(discards(&rig), 0, "a clean file returns without a discard");
     assert_eq!(requested(&rig), 0, "no decision for it");
+}
+
+// ---------------------------------------------------------------- GS-7: re-evaluation and repair read the attachment
+
+fn apply(rig: &Rig, ops: Vec<RegistryOp>) {
+    rig.sidecar().with_document(|d| {
+        d.transact::<_, _, automerge::AutomergeError>(|tx| {
+            regdoc::apply_in(tx, &ops);
+            Ok(())
+        })
+        .unwrap();
+    });
+}
+
+/// Another peer's relabel of `doc` at `path` from `from` to `to` (decision AD: one change).
+fn peer_relabel(rig: &Rig, path: &str, from: &str, to: &str, doc: &str, generation: i64) {
+    apply(
+        rig,
+        vec![
+            RegistryOp::Put {
+                key: registry::registry_key(path, to, doc).unwrap(),
+                generation,
+            },
+            RegistryOp::Delete {
+                key: registry::registry_key(path, from, doc).unwrap(),
+            },
+        ],
+    );
+}
+
+/// A foreign text document whose id sorts below `below` (the tie between two documents breaks on the id).
+async fn foreign_doc_below(rig: &Rig, below: &str, text: &str) -> String {
+    loop {
+        let h = foreign_doc(rig.ctx.repo(), DocKind::Text, text.as_bytes()).await;
+        let id = h.document_id().to_string();
+        if id.as_str() < below {
+            return id;
+        }
+    }
+}
+
+/// The decision records, as `(kind, row, files)`.
+fn record_list(rig: &Rig) -> Vec<(String, String, Vec<String>)> {
+    rig.ctx
+        .git_status()
+        .decisions
+        .into_iter()
+        .map(|d| (d.kind, d.row, d.files))
+        .collect()
+}
+
+/// V2 (ported from the repro patch, by hand): after a row 6 seeded document, an unrelated commit and an unrelated
+/// sidecar change must not re-seed and re-flip the dirty file. Fails before GS-7: `reevaluate` re-runs arrival for
+/// every attached document that is not canonical, and a row 6 document is never registered.
+#[tokio::test]
+async fn an_unrelated_sidecar_change_does_not_reseed_a_row_6_document() {
+    let main_text = "t1\n\nmid\n\nbottom\n";
+    let other_text = "T1\n\nmid\n\nbottom\n";
+    let rig = Rig::new(
+        DiskWritePolicy::WriteBack,
+        &[("a.qmd", main_text.as_bytes()), ("b.qmd", B.as_bytes())],
+    )
+    .await;
+    rig.git(&["switch", "-q", "-c", "other"]);
+    rig.write("a.qmd", other_text);
+    rig.git(&["commit", "-qam", "other"]);
+    rig.settle().await;
+    rig.git(&["switch", "-q", "main"]);
+    rig.settle().await;
+    rig.write("a.qmd", "t1\n\nmid\n\nbottom edited\n");
+    rig.git(&["switch", "-q", "-m", "other"]);
+    rig.settle().await;
+    rig.ctx.sync_all().await;
+    let mut ids = vec![rig.doc_id("a.qmd")];
+
+    // An unrelated commit of b.qmd while a.qmd stays dirty.
+    rig.write("b.qmd", "# B\n\nedited b\n");
+    rig.ctx.sync_all().await;
+    rig.git(&["add", "b.qmd"]);
+    rig.git(&["commit", "-qm", "edit b"]);
+    rig.settle().await;
+    rig.settle().await;
+    ids.push(rig.doc_id("a.qmd"));
+
+    // A peer changes the sidecar for the unrelated file, so `reevaluate` runs.
+    let b_blob = rig.blob_of("HEAD", "b.qmd");
+    let b_doc = rig.doc_id("b.qmd");
+    apply(
+        &rig,
+        vec![RegistryOp::Put {
+            key: registry::registry_key("b.qmd", &b_blob, &b_doc).unwrap(),
+            generation: 99,
+        }],
+    );
+    rig.settle().await;
+    rig.settle().await;
+    ids.push(rig.doc_id("a.qmd"));
+    let distinct: std::collections::BTreeSet<_> = ids.iter().collect();
+    assert_eq!(distinct.len(), 1, "a.qmd flipped; ids in order: {ids:?}");
+    let g = rig.ctx.git_epochs().unwrap();
+    assert_eq!(
+        g.attachment("a.qmd").unwrap().2,
+        None,
+        "a row 6 document stays unregistered"
+    );
+}
+
+/// RF4: another peer's relabel removes `(a.qmd, B0, D)` while the hub is attached to D at B0 and HEAD is still B0.
+/// The hub registers the key again. Two cases: a document the hub arrived at, and one it registered at startup.
+#[tokio::test]
+async fn a_peers_relabel_away_from_the_attached_blob_is_repaired() {
+    for startup in [false, true] {
+        let mut rig = two_files(DiskWritePolicy::WriteBack).await;
+        if startup {
+            // Startup finds the key present and plans nothing; the attachment still takes its generation.
+            rig.restart().await;
+        } else {
+            make_other_branch(&rig, "# A\n\nother\n");
+            rig.git(&["switch", "-q", "other"]);
+            rig.settle().await;
+        }
+        let g = rig.ctx.git_epochs().unwrap();
+        let (doc, b0, generation) = g.attachment("a.qmd").unwrap();
+        let generation = generation.expect("registered");
+        assert_eq!(b0, rig.blob_of("HEAD", "a.qmd"), "startup={startup}");
+        assert_eq!(rig.entry_for("a.qmd", &b0).len(), 1);
+
+        let b1 = blob_id(b"# A\n\nsome other blob\n");
+        peer_relabel(&rig, "a.qmd", &b0, &b1, &doc, generation);
+        assert!(rig.entry_for("a.qmd", &b0).is_empty());
+        rig.settle().await;
+        let again = rig.entry_for("a.qmd", &b0);
+        assert_eq!(again.len(), 1, "startup={startup}: registered again");
+        assert_eq!(again[0].doc, doc);
+        assert_eq!(
+            again[0].generation, generation,
+            "at the attachment's own generation"
+        );
+        assert_eq!(rig.doc_id("a.qmd"), doc, "no flip");
+    }
+}
+
+/// Decision P: the repair stops once the hub has moved on, and the hub's own relabel is not undone.
+#[tokio::test]
+async fn the_repair_stops_once_the_hub_has_moved_on() {
+    // (1) The hub's HEAD blob for the path is no longer the attached blob: the last decision skipped the file.
+    let rig = two_files(DiskWritePolicy::WriteBack).await;
+    let g = rig.ctx.git_epochs().unwrap();
+    let (doc, b0, generation) = g.attachment("a.qmd").unwrap();
+    *g.hooks.fail_read.lock().unwrap() = Some(Box::new(|p| {
+        (p == "a.qmd").then_some(std::io::ErrorKind::PermissionDenied)
+    }));
+    rig.write("a.qmd", EDIT);
+    rig.git(&["commit", "-qam", "edit a"]);
+    rig.settle().await;
+    *g.hooks.fail_read.lock().unwrap() = None;
+    assert_eq!(
+        g.attachment("a.qmd").unwrap().1,
+        b0,
+        "the skipped file keeps its blob"
+    );
+    let b1 = blob_id(EDIT.as_bytes());
+    peer_relabel(&rig, "a.qmd", &b0, &b1, &doc, generation.unwrap());
+    // A sidecar change reaches `reevaluate` with the gate open and no decision for the file.
+    rig.settle().await;
+    assert!(
+        rig.entry_for("a.qmd", &b0).is_empty(),
+        "the peer's relabel is not undone: {:?}",
+        rig.view().entries
+    );
+
+    // (2) The hub's own relabel at a commit does not re-add the key it removed.
+    let rig = two_files(DiskWritePolicy::WriteBack).await;
+    let b0 = rig.blob_of("HEAD", "a.qmd");
+    commit_synced_edit(&rig).await;
+    assert!(rig.entry_for("a.qmd", &b0).is_empty());
+    let b_blob = rig.blob_of("HEAD", "b.qmd");
+    let foreign = foreign_doc(rig.ctx.repo(), DocKind::Text, B.as_bytes()).await;
+    register(
+        &rig,
+        "b.qmd",
+        &b_blob,
+        &foreign.document_id().to_string(),
+        9,
+    );
+    rig.settle().await;
+    rig.settle().await;
+    assert!(
+        rig.entry_for("a.qmd", &b0).is_empty(),
+        "the key the hub removed stays removed"
+    );
+}
+
+/// The attachment's lifecycle (contract, registry operations): arrival sets the blob and the generation registered
+/// or joined; a relabel moves both; a row 6 document and a `ReadOnly` created document have no generation; a file
+/// git removed has no attachment.
+#[tokio::test]
+async fn the_attachment_follows_the_lifecycle_table() {
+    let rig = two_files(DiskWritePolicy::WriteBack).await;
+    let g = rig.ctx.git_epochs().unwrap();
+    let a0 = rig.blob_of("HEAD", "a.qmd");
+    // Startup: the registered document at its blob and generation.
+    let (d0, blob, gen0) = g.attachment("a.qmd").unwrap();
+    assert_eq!((blob, gen0), (a0.clone(), Some(0)));
+
+    // Arrival (Create): the blob arrived at, the generation registered.
+    make_other_branch(&rig, "# A\n\nother\n");
+    rig.git(&["switch", "-q", "other"]);
+    rig.settle().await;
+    let (d1, blob, gen1) = g.attachment("a.qmd").unwrap();
+    assert_ne!(d1, d0);
+    assert_eq!(blob, rig.blob_of("HEAD", "a.qmd"));
+    assert_eq!(gen1, Some(1));
+
+    // Arrival (Attach): the canonical document's generation.
+    rig.git(&["switch", "-q", "main"]);
+    rig.settle().await;
+    assert_eq!(
+        g.attachment("a.qmd"),
+        Some((d0.clone(), a0.clone(), Some(0)))
+    );
+
+    // A relabel moves both.
+    commit_synced_edit(&rig).await;
+    let (d, blob, generation) = g.attachment("a.qmd").unwrap();
+    assert_eq!((d, blob), (d0.clone(), blob_id(EDIT.as_bytes())));
+    assert_eq!(generation, Some(0));
+
+    // A row 6 document has no generation (the V2 setup: a dirty file carried across a checkout).
+    let six = Rig::new(
+        DiskWritePolicy::WriteBack,
+        &[("a.qmd", "t1\n\nmid\n\nbottom\n".as_bytes())],
+    )
+    .await;
+    six.git(&["switch", "-q", "-c", "other"]);
+    six.write("a.qmd", "T1\n\nmid\n\nbottom\n");
+    six.git(&["commit", "-qam", "other"]);
+    six.settle().await;
+    six.git(&["switch", "-q", "main"]);
+    six.settle().await;
+    six.write("a.qmd", "t1\n\nmid\n\nbottom edited\n");
+    six.git(&["switch", "-q", "-m", "other"]);
+    six.settle().await;
+    assert_eq!(
+        six.ctx.git_epochs().unwrap().attachment("a.qmd").unwrap().2,
+        None
+    );
+
+    // A file git removed has no attachment.
+    rig.git(&["rm", "-q", "-f", "b.qmd"]);
+    rig.git(&["commit", "-qm", "rm b"]);
+    rig.settle().await;
+    assert_eq!(g.attachment("b.qmd"), None);
+
+    // A `ReadOnly` created document has no generation.
+    let ro = two_files(DiskWritePolicy::ReadOnly).await;
+    make_other_branch(&ro, "# A\n\nother\n");
+    ro.git(&["switch", "-q", "other"]);
+    ro.settle().await;
+    let g = ro.ctx.git_epochs().unwrap();
+    assert_eq!(g.attachment("a.qmd").unwrap().2, None);
+}
+
+/// The race, the end state that does not depend on which document wins. Two creators for one version, the hub's
+/// file dirty after it registered: the hub's document text, its disk text, and its pointer are unchanged.
+#[tokio::test]
+async fn a_dirty_owner_keeps_its_document_and_text_whichever_document_wins() {
+    let rig = two_files(DiskWritePolicy::WriteBack).await;
+    let d = rig.doc_id("a.qmd");
+    let b0 = rig.blob_of("HEAD", "a.qmd");
+    let dirty = "# A\n\nmain text\n\nunsaved work\n";
+    rig.write("a.qmd", dirty);
+    rig.ctx.sync_all().await;
+    let before = record_list(&rig);
+    let foreign = foreign_doc(rig.ctx.repo(), DocKind::Text, A.as_bytes()).await;
+    let gen_hub = rig.entry_for("a.qmd", &b0)[0].generation;
+    register(
+        &rig,
+        "a.qmd",
+        &b0,
+        &foreign.document_id().to_string(),
+        gen_hub,
+    );
+    rig.settle().await;
+    assert_eq!(rig.doc_id("a.qmd"), d, "no flip");
+    assert_eq!(rig.read("a.qmd"), dirty);
+    assert_eq!(rig.text("a.qmd").await, dirty);
+    assert_eq!(record_list(&rig), before, "no flip is recorded");
+}
+
+/// The race, the part that depends on the winner: the foreign document sorts below the hub's.
+#[tokio::test]
+async fn a_dirty_owner_that_loses_the_tie_keeps_its_document_and_a_clean_file_attaches_to_the_winner()
+ {
+    // A dirty owner.
+    let rig = two_files(DiskWritePolicy::WriteBack).await;
+    let d = rig.doc_id("a.qmd");
+    let b0 = rig.blob_of("HEAD", "a.qmd");
+    let dirty = "# A\n\nmain text\n\nunsaved work\n";
+    rig.write("a.qmd", dirty);
+    rig.ctx.sync_all().await;
+    let before = record_list(&rig);
+    let winner = foreign_doc_below(&rig, &d, A).await;
+    let gen_hub = rig.entry_for("a.qmd", &b0)[0].generation;
+    register(&rig, "a.qmd", &b0, &winner, gen_hub);
+    let canon = registry::canonical(&rig.view(), "a.qmd", &b0)
+        .unwrap()
+        .doc
+        .clone();
+    assert_eq!(canon, winner, "the hub's document is no longer canonical");
+    rig.settle().await;
+    assert_eq!(rig.doc_id("a.qmd"), d, "the owner keeps its document");
+    assert_eq!(rig.read("a.qmd"), dirty);
+    assert_eq!(rig.text("a.qmd").await, dirty);
+    // A second and third foreign sidecar change re-run nothing (V2).
+    for gen_n in [5, 6] {
+        let other = foreign_doc(rig.ctx.repo(), DocKind::Text, B.as_bytes()).await;
+        let bb = rig.blob_of("HEAD", "b.qmd");
+        register(&rig, "b.qmd", &bb, &other.document_id().to_string(), gen_n);
+        rig.settle().await;
+        assert_eq!(rig.doc_id("a.qmd"), d, "gen {gen_n}");
+        assert_eq!(rig.text("a.qmd").await, dirty);
+    }
+    assert_eq!(record_list(&rig), before, "nothing was re-run");
+
+    // A clean file that loses a tie attaches to the winner through `arrival_case`.
+    let rig = two_files(DiskWritePolicy::WriteBack).await;
+    let d = rig.doc_id("a.qmd");
+    let b0 = rig.blob_of("HEAD", "a.qmd");
+    let winner = foreign_doc_below(&rig, &d, A).await;
+    let gen_hub = rig.entry_for("a.qmd", &b0)[0].generation;
+    register(&rig, "a.qmd", &b0, &winner, gen_hub);
+    rig.settle().await;
+    assert_eq!(
+        rig.doc_id("a.qmd"),
+        winner,
+        "the pointer flips to the winner"
+    );
+    assert_eq!(rig.read("a.qmd"), A, "equal text: the disk is unchanged");
+    let rec = record_list(&rig)
+        .into_iter()
+        .find(|(_, _, files)| files == &["a.qmd".to_string()])
+        .expect("a record for the re-evaluation");
+    assert_eq!(rec.1, "-", "a forced re-evaluation has no row: {rec:?}");
+    let full = rig
+        .ctx
+        .git_status()
+        .decisions
+        .into_iter()
+        .find(|d| d.files == ["a.qmd".to_string()])
+        .unwrap();
+    assert_eq!(full.arrival.as_deref(), Some("attach"), "{full:?}");
+    // The owner commits (row 3 relabels) and everything converges.
+    commit_synced_edit(&rig).await;
+    let b1 = blob_id(EDIT.as_bytes());
+    assert_eq!(rig.doc_id("a.qmd"), winner);
+    assert_eq!(rig.text("a.qmd").await, EDIT);
+    assert_eq!(rig.read("a.qmd"), EDIT);
+    assert!(rig.entry_for("a.qmd", &b1).iter().any(|e| e.doc == winner));
+}
+
+/// F-71: a foreign sidecar change that lands between a decision's view and its own sidecar write is still
+/// re-evaluated afterwards. Fails before GS-7: `remember_sidecar_heads` stored every current head.
+#[tokio::test]
+async fn a_foreign_change_during_a_decision_is_re_evaluated_afterwards() {
+    let rig = two_files(DiskWritePolicy::WriteBack).await;
+    let other_b = "# B\n\nother b\n";
+    rig.git(&["switch", "-q", "-c", "other"]);
+    rig.write("b.qmd", other_b);
+    rig.git(&["commit", "-qam", "other b"]);
+    rig.git(&["switch", "-q", "main"]);
+    let b1 = rig.blob_of("other", "b.qmd");
+    let winner = foreign_doc(rig.ctx.repo(), DocKind::Text, other_b.as_bytes()).await;
+    let winner_id = winner.document_id().to_string();
+    // The foreign peer registers a lower-generation document at b.qmd's new blob during the decision.
+    let sidecar = rig.sidecar();
+    let key = registry::registry_key("b.qmd", &b1, &winner_id).unwrap();
+    let fired = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    *rig.ctx
+        .git_epochs()
+        .unwrap()
+        .hooks
+        .before_arrival_write
+        .lock()
+        .unwrap() = Some(Box::new(move |p| {
+        if p == "b.qmd" && !fired.swap(true, Ordering::SeqCst) {
+            sidecar.with_document(|d| {
+                d.transact::<_, _, automerge::AutomergeError>(|tx| {
+                    regdoc::apply_in(
+                        tx,
+                        &[RegistryOp::Put {
+                            key: key.clone(),
+                            generation: 0,
+                        }],
+                    );
+                    Ok(())
+                })
+                .unwrap();
+            });
+        }
+    }));
+    rig.git(&["switch", "-q", "other"]);
+    rig.settle().await;
+    rig.settle().await;
+    assert_eq!(
+        rig.doc_id("b.qmd"),
+        winner_id,
+        "re-evaluated for the foreign change"
+    );
+    assert_eq!(rig.read("b.qmd"), other_b);
+}
+
+/// A sidecar change that lands while the gate is closed is neither repaired nor re-evaluated until it opens.
+#[tokio::test]
+async fn repair_waits_for_the_gate() {
+    let rig = two_files(DiskWritePolicy::WriteBack).await;
+    let g = rig.ctx.git_epochs().unwrap();
+    let (doc, b0, generation) = g.attachment("a.qmd").unwrap();
+    let lock = rig.dir.join(".git/index.lock");
+    std::fs::write(&lock, "").unwrap();
+    let b1 = blob_id(b"# A\n\nsome other blob\n");
+    peer_relabel(&rig, "a.qmd", &b0, &b1, &doc, generation.unwrap());
+    rig.settle().await;
+    assert!(
+        rig.entry_for("a.qmd", &b0).is_empty(),
+        "not repaired while the gate is closed"
+    );
+    std::fs::remove_file(&lock).unwrap();
+    rig.settle().await;
+    assert_eq!(
+        rig.entry_for("a.qmd", &b0).len(),
+        1,
+        "repaired once it opens"
+    );
+}
+
+// ---------------------------------------------------------------- GS-10: the discard change message
+
+/// `(message, time)` of every change a document gained since `heads`.
+async fn changes_since(
+    rig: &Rig,
+    doc: &str,
+    heads: &[automerge::ChangeHash],
+) -> Vec<(Option<String>, i64)> {
+    rig.handle(doc).await.with_document(|d| {
+        d.get_changes(heads)
+            .into_iter()
+            .map(|c| (c.message().map(String::from), c.timestamp()))
+            .collect()
+    })
+}
+
+fn unix_seconds() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64
+}
+
+/// The owner's row 2 merge commits with the constant message and a time in Unix seconds (decision AX), also after
+/// the document is saved and loaded.
+#[tokio::test]
+async fn the_row_2_merge_carries_the_discard_message_and_a_time() {
+    let rig = two_files(DiskWritePolicy::WriteBack).await;
+    let d = dirty_synced(&rig).await;
+    let before = rig.handle(&d).await.with_document(|d| d.get_heads());
+    rig.git(&["stash"]);
+    rig.settle().await;
+    assert_eq!(row_of(&rig, "a.qmd"), "2");
+    let changes = changes_since(&rig, &d, &before).await;
+    assert_eq!(changes.len(), 1, "{changes:?}");
+    assert_eq!(changes[0].0.as_deref(), Some("git:discarded"));
+    assert!((changes[0].1 - unix_seconds()).abs() <= 60, "{changes:?}");
+    // The message survives save and load.
+    let saved = rig.handle(&d).await.with_document(|d| d.save());
+    let loaded = Automerge::load(&saved).unwrap();
+    let from_load: Vec<_> = loaded
+        .get_changes(&before)
+        .into_iter()
+        .map(|c| (c.message().map(String::from), c.timestamp()))
+        .collect();
+    assert_eq!(from_load, changes);
+}
+
+/// The binary sync carries it too.
+#[tokio::test]
+async fn restoring_a_tracked_binary_carries_the_discard_message() {
+    let rig = Rig::new(
+        DiskWritePolicy::WriteBack,
+        &[("a.qmd", A.as_bytes()), ("logo.png", &[1, 2, 3, 4, 5])],
+    )
+    .await;
+    std::fs::write(rig.dir.join("logo.png"), [9, 9, 9]).unwrap();
+    past_the_mtime_skip().await;
+    rig.ctx.sync_all().await;
+    let d = rig.doc_id("logo.png");
+    let before = rig.handle(&d).await.with_document(|d| d.get_heads());
+    rig.git(&["restore", "logo.png"]);
+    past_the_mtime_skip().await;
+    rig.ctx.sync_all().await;
+    rig.settle().await;
+    assert_eq!(row_of(&rig, "logo.png"), "2");
+    let changes = changes_since(&rig, &d, &before).await;
+    assert_eq!(changes.len(), 1, "{changes:?}");
+    assert_eq!(changes[0].0.as_deref(), Some("git:discarded"));
+    assert!((changes[0].1 - unix_seconds()).abs() <= 60, "{changes:?}");
+}
+
+/// Nothing else carries it: a row 1 edit, a row 3 relabel's pre-sync, and a second sync after the discard.
+#[tokio::test]
+async fn no_other_change_carries_the_discard_message() {
+    // Row 1: an ordinary edit synced from disk.
+    let rig = two_files(DiskWritePolicy::WriteBack).await;
+    let d = rig.doc_id("a.qmd");
+    let before = rig.handle(&d).await.with_document(|d| d.get_heads());
+    rig.write("a.qmd", EDIT);
+    rig.ctx.sync_all().await;
+    let changes = changes_since(&rig, &d, &before).await;
+    assert!(!changes.is_empty());
+    assert!(changes.iter().all(|c| c.0.is_none()), "row 1: {changes:?}");
+
+    // Row 3: commit an unsynced edit; the pre-relabel sync merges it.
+    let rig = two_files(DiskWritePolicy::WriteBack).await;
+    let d = rig.doc_id("a.qmd");
+    let before = rig.handle(&d).await.with_document(|d| d.get_heads());
+    rig.write("a.qmd", EDIT);
+    rig.git(&["commit", "-qam", "edit a"]);
+    rig.settle().await;
+    assert_eq!(row_of(&rig, "a.qmd"), "3");
+    let changes = changes_since(&rig, &d, &before).await;
+    assert!(!changes.is_empty());
+    assert!(changes.iter().all(|c| c.0.is_none()), "row 3: {changes:?}");
+
+    // A second sync after a discard adds nothing.
+    let rig = two_files(DiskWritePolicy::WriteBack).await;
+    let d = dirty_synced(&rig).await;
+    rig.git(&["reset", "--hard"]);
+    rig.settle().await;
+    let after = rig.handle(&d).await.with_document(|d| d.get_heads());
+    past_the_mtime_skip().await;
+    rig.ctx.sync_all().await;
+    assert!(changes_since(&rig, &d, &after).await.is_empty());
+}
+
+/// The golden document: a Rust-saved document after a row 2 merge, read by a JavaScript test. `UPDATE_GOLDEN=1`
+/// rewrites the two files.
+#[tokio::test]
+async fn the_committed_row_2_golden_carries_the_message() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../ts-packages/quarto-git-epochs/fixtures/discard-marker");
+    let rig = two_files(DiskWritePolicy::WriteBack).await;
+    let d = dirty_synced(&rig).await;
+    let before = rig.handle(&d).await.with_document(|d| d.get_heads());
+    rig.git(&["reset", "--hard"]);
+    rig.settle().await;
+    let changes = changes_since(&rig, &d, &before).await;
+    assert_eq!(changes.len(), 1, "{changes:?}");
+    if std::env::var("UPDATE_GOLDEN").as_deref() == Ok("1") {
+        // A document holding just the one change: fork at the heads before the discard is not what JavaScript
+        // reads, so save the whole document and let the JavaScript test pick the last change.
+        std::fs::create_dir_all(&dir).unwrap();
+        let bytes = rig.handle(&d).await.with_document(|d| d.save());
+        std::fs::write(dir.join("hub-row2.bin"), bytes).unwrap();
+        std::fs::write(
+            dir.join("hub-row2.json"),
+            format!(
+                "{{ \"message\": \"git:discarded\", \"time\": {} }}\n",
+                changes[0].1
+            ),
+        )
+        .unwrap();
+    }
+    let on_disk = Automerge::load(&std::fs::read(dir.join("hub-row2.bin")).unwrap()).unwrap();
+    let json: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("hub-row2.json")).unwrap()).unwrap();
+    let last = on_disk.get_changes(&[]).into_iter().last().unwrap().clone();
+    assert_eq!(last.message(), Some("git:discarded"));
+    assert_eq!(Some(last.timestamp()), json["time"].as_i64());
 }

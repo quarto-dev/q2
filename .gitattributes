@@ -96,3 +96,4 @@ scripts/**/*.mjs text eol=lf
 # git-epochs golden Automerge documents are byte-compared fixtures (they contain NUL
 # bytes); never let a core.autocrlf checkout touch them.
 ts-packages/quarto-git-epochs/fixtures/golden/*.bin binary
+ts-packages/quarto-git-epochs/fixtures/discard-marker/*.bin binary

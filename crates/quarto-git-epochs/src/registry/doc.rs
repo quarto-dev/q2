@@ -1,22 +1,20 @@
 //! The sidecar document schema over `automerge::AutoCommit`, as the contract's "Sidecar doc" section says:
-//! `version` (int 1), `entries` and `retired` (flat maps, key to int generation), created once, in the
-//! change that creates the doc. A reader accepts both string forms (scalar and Text) for the index fields.
+//! `version` (int 1) and `entries` (a flat map, key to int generation), created once, in the change that
+//! creates the doc. A reader ignores a `retired` map in a sidecar an earlier version wrote. A reader accepts
+//! both string forms (scalar and Text) for the index fields.
 
 use super::{
-    Entry, RegistryOp, RegistryView, parse_key, plan_move_forward, plan_register, plan_repair,
-    plan_retire,
+    Entry, RegistryOp, RegistryView, parse_key, plan_register, plan_relabel, plan_repair_attached,
 };
 use automerge::transaction::Transactable;
 use automerge::{AutoCommit, ObjId, ObjType, ROOT, ReadDoc, ScalarValue, Value};
 
-/// A new sidecar; both maps are created in this one change, by this one writer.
+/// A new sidecar; the `entries` map is created in this one change, by this one writer.
 pub fn create_sidecar() -> AutoCommit {
     let mut d = AutoCommit::new();
     d.put(ROOT, "version", 1_i64).expect("put version");
     d.put_object(ROOT, "entries", ObjType::Map)
         .expect("create entries");
-    d.put_object(ROOT, "retired", ObjType::Map)
-        .expect("create retired");
     d.commit();
     d
 }
@@ -63,14 +61,9 @@ pub fn read_entries<D: ReadDoc>(d: &D) -> Vec<Entry> {
     read_map(d, "entries")
 }
 
-pub fn read_retired<D: ReadDoc>(d: &D) -> Vec<Entry> {
-    read_map(d, "retired")
-}
-
 pub fn view_of<D: ReadDoc>(d: &D) -> RegistryView {
     RegistryView {
         entries: read_entries(d),
-        retired: read_retired(d),
     }
 }
 
@@ -79,7 +72,6 @@ pub fn view_of<D: ReadDoc>(d: &D) -> RegistryView {
 /// `Automerge` and a transaction rather than an `AutoCommit`.
 pub fn apply_in<T: Transactable + ReadDoc>(d: &mut T, ops: &[RegistryOp]) {
     let entries = map_id(d, "entries").expect("sidecar has an entries map");
-    let retired = map_id(d, "retired").expect("sidecar has a retired map");
     for op in ops {
         match op {
             RegistryOp::Put { key, generation } => {
@@ -88,10 +80,6 @@ pub fn apply_in<T: Transactable + ReadDoc>(d: &mut T, ops: &[RegistryOp]) {
             }
             RegistryOp::Delete { key } => {
                 d.delete(&entries, key.as_str()).expect("delete entry");
-            }
-            RegistryOp::Retire { key, generation } => {
-                d.put(&retired, key.as_str(), *generation)
-                    .expect("put retired");
             }
         }
     }
@@ -113,24 +101,16 @@ pub fn register(d: &mut AutoCommit, e: &Entry) -> bool {
     apply(d, &ops)
 }
 
-pub fn move_forward(
-    d: &mut AutoCommit,
-    path: &str,
-    old_blob: &str,
-    new_blob: &str,
-    doc: &str,
-) -> bool {
-    let ops = plan_move_forward(&view_of(d), path, old_blob, new_blob, doc);
+/// Moves `doc`'s entry from `old_blob` to `new_blob` (the ops of [`plan_relabel`]).
+pub fn relabel(d: &mut AutoCommit, path: &str, old_blob: &str, new_blob: &str, doc: &str) -> bool {
+    let ops = plan_relabel(&view_of(d), path, old_blob, new_blob, doc).ops;
     apply(d, &ops)
 }
 
-pub fn retire(d: &mut AutoCommit, path: &str, blob: &str, doc: &str) -> bool {
-    let ops = plan_retire(&view_of(d), path, blob, doc);
-    apply(d, &ops)
-}
-
+/// Registers `doc` at `head_blob` again when its key is gone (the ops of [`plan_repair_attached`], with the
+/// attached blob equal to the current one).
 pub fn repair(d: &mut AutoCommit, path: &str, doc: &str, generation: i64, head_blob: &str) -> bool {
-    let ops = plan_repair(&view_of(d), path, doc, generation, head_blob);
+    let ops = plan_repair_attached(&view_of(d), path, head_blob, head_blob, doc, generation);
     apply(d, &ops)
 }
 

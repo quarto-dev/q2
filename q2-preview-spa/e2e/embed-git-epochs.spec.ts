@@ -224,7 +224,7 @@ test.describe('git epochs, hub with editor guests', () => {
     }
     expect(await readDisk(h, 'a.qmd')).toBe(MAIN_FILES['a.qmd']);
     await expect
-      .poll(async () => (await gitStatus(h.url)).decisions.some((d) => (d.discarded ?? 0) >= 1), { timeout: 20_000 })
+      .poll(async () => (await gitStatus(h.url)).decisions.some((d) => d.kind === 'discarded'), { timeout: 20_000 })
       .toBe(true);
   });
 

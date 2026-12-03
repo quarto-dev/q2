@@ -2,7 +2,7 @@
 title: 'GS-7: Hub: re-evaluation and repair read the attachment (V2, the relabel orphan, the race), and the migration of the re-evaluation path off the old arrive'
 date: 2026-12-01
 description: Rewrites the hub's reevaluate over the attachment map so it re-runs arrival only for a registered document that lost the canonical tie and only for a clean file, repairs a relabeled attach blob at the attachment's generation, never loses a foreign sidecar change that lands during its own decision (sidecar_apply returns its change hash, own changes are excluded from the seen test), pins the end state of a dirty-owner creation race, and leaves no caller of the old arrive function.
-status: todo
+status: done
 depends-on: [gs-6b2]
 lane: A
 epic: ../2026-11-30-git-epochs-simplification.md
@@ -76,8 +76,8 @@ repair-waits-for-the-gate tests) and **part 2** (the migration of the forced pat
 tests, and the deletion of `Done.step`). Part 1 leaves `switch(force)` on the old `arrive`, which GS-6a-3 kept, so the
 branch is green at the cut; do not merge between the parts. Report where it ended in "Notes from the run".
 
-- [ ] Tests first, as above; see the failing ones fail.
-- [ ] Own sidecar writes are excluded precisely (the F-71 fix). `sidecar_apply` (near line 218) returns the hash of the
+- [x] Tests first, as above; see the failing ones fail.
+- [x] Own sidecar writes are excluded precisely (the F-71 fix). `sidecar_apply` (near line 218) returns the hash of the
   change it made: `fn sidecar_apply(h: &DocHandle, ops: &[RegistryOp]) -> Result<Option<ChangeHash>>` (`None` for no ops;
   the transaction's `Success.hash`). `GitEpochs` replaces `sidecar_heads: Mutex<Vec<ChangeHash>>` (near line 137) with
   `sidecar_seen: Mutex<Vec<ChangeHash>>` (the heads of the view `reevaluate` last processed; at startup, the heads
@@ -92,7 +92,7 @@ branch is green at the cut; do not merge between the parts. Report where it ende
   returned by `get_changes(&seen)` as a non-own change, and `reevaluate` runs for it. After `reevaluate` advances
   `sidecar_seen`, it drops from `own_changes` every hash that `get_changes(&seen)` no longer returns. (A change the peer
   wrote depends on every foreign change already in the document, so heads alone cannot tell them apart.)
-- [ ] `reevaluate` reads the attachments. It takes `view = sidecar_view(&sidecar)` (in the same
+- [x] `reevaluate` reads the attachments. It takes `view = sidecar_view(&sidecar)` (in the same
   `with_document` call as the heads, above), the HEAD blobs from the `head_blobs` cache that
   [GS-6a-2](gs-06a2-hub-backstop-and-merge.md) added (`d.tracked` of the last decision, which is the contract's "the
   peer's current HEAD blob" because the gate is open; no new `ls_tree` and no `spawn_blocking`), and
@@ -107,7 +107,7 @@ branch is green at the cut; do not merge between the parts. Report where it ende
     with `generation` the attachment's own, so a repair never registers at a lower generation than the established
     one (GS-6b-1 keeps it current after a relabel).
   The peer's own sidecar writes never trigger it (the item above).
-- [ ] Migrate the re-evaluation path off the old `arrive` (review 2026-12-02, F-58). `reevaluate` builds a `force` list
+- [x] Migrate the re-evaluation path off the old `arrive` (review 2026-12-02, F-58). `reevaluate` builds a `force` list
   and runs `switch(force)`, which feeds every candidate to `arrive_one`. Change it so the re-evaluation path calls
   `arrival_case` through `arrive_one` for the clean files it selects, with GS-6a-3's disk guard applied here too, and
   sets the attachment through `attach` like any arrival. Delete the old-path branch of `arrive_one`'s flag and
@@ -119,10 +119,10 @@ branch is green at the cut; do not merge between the parts. Report where it ende
   today. Its records are keyed `(event, "-", case)`: a **forced re-evaluation record has `row: "-"` (the `step` field
   until [GS-8](gs-08-status-route.md) renames it, holding `Some("-")`) and the arrival `case` that `arrival_case`
   returned** (`create`, `attach`, or `join`: the `arrival` field of GS-8's route). GS-8 states the same record.
-- [ ] The hub has no "sidecar replaced" site: `ensure_sidecar` caches the first sidecar handle and never adopts a
+- [x] The hub has no "sidecar replaced" site: `ensure_sidecar` caches the first sidecar handle and never adopts a
   replacement (`git_epochs.rs` near lines 423 to 452), so the contract's fourth attach-blob clearing event does not
   exist here; say so in a comment at `HubAttachment`.
-- [ ] Gate: `cargo clippy -p quarto-hub --all-targets -- -D warnings` and `cargo nextest run -p quarto-hub`.
+- [x] Gate: `cargo clippy -p quarto-hub --all-targets -- -D warnings` and `cargo nextest run -p quarto-hub`.
 
 ## Out of scope
 
@@ -130,7 +130,37 @@ The extension's re-evaluation (GS-18b). Deleting `arrive`, `plan_retire`, and th
 
 ## Notes from the run
 
-(Filled in when the plan runs.)
+Both parts ran in one session (no merge between them). Gate: `cargo clippy -p quarto-hub -p quarto-git-epochs
+--all-targets -- -D warnings` and `cargo nextest run -p quarto-hub -p quarto-git-epochs` (712 passed, 0 failed);
+`cargo xtask lint` clean. The Windows cross-check could not run (`aws-lc-sys` does not cross-compile from macOS); the
+host clippy is clean and the change uses no platform API. The new tests were written first: 7 of them failed before the
+change (V2, RF4, the lifecycle table, the race tests, F-71, repair waits for the gate); the "repair stops" test pins
+behavior that already held.
+
+- **End to end.** Not run through the `hub` binary: re-evaluation has no CLI-visible output of its own (GS-8's status
+  route is the surface). The integration tests drive a real `HubContext` over a real temporary git repository and
+  real Automerge documents; I read their assertions, not a rendered output.
+- **Decided: the race scenario is a Rust test, not a shared JSON scenario.** The scenario files are shared with the
+  TypeScript runners (GS-4, GS-12), which this lane does not own, and nothing in this plan's file list covers them.
+  `a_dirty_owner_keeps_its_document_and_text_whichever_document_wins` pins the winner-independent end state.
+- **Decided: `needs_reevaluation` (Rust) now returns false for a retired attached document**, as the TypeScript
+  function already did (GS-3b). Without it the old test `a_peer_registering_a_better_canonical_doc_re_attaches_and_a_retired_doc_stays`
+  went red, because the hub's old `retired` check had been the only guard. GS-22 deletes the `retired` map and this
+  check with it. A unit test pins it in `registry_attach.rs`.
+- **Decided: a fork is not re-arrived.** `reevaluate` skips a document that lost the tie to a document the index lists
+  under another path. Arrival registers a fork at `max + 1`, so a fork always loses to its source; re-running arrival
+  would fork again on every foreign change. (Before this plan the own-write exclusion swallowed foreign changes, so the
+  loop never showed; the exclusion is now precise, and two fork tests went red until the skip.)
+- **Decided: `Done.step` stays**, narrowed to the one thing that still needs it: the disk guard's fall back to row 6
+  labels its `seeded` record `6`. The re-evaluation record is `(event, "-", case)`. GS-8 renames the field.
+- **Changed test: `the_attachment_takes_the_generation_the_relabel_registered`** now settles once after the foreign
+  registration, before the commit. It used to pass because `remember_sidecar_heads` swallowed that foreign change; the
+  hub now (correctly) re-evaluates it, and the hub's document, which lost the tie, would attach to the established one.
+  The test still pins what it says: the relabel registers `max + 1` and the attachment takes it.
+- **`arrive_one` lost its `reeval` flag.** After this plan nothing in `quarto-hub` reaches `arrive`, `ArrivalStep`, or
+  `Verdict`; GS-22 can delete them. The `RetireCreateFlip` and `ReBaseline` arms of `arrive_one` are gone (they
+  join `StayLive` and `DetachAndAsk` in the unreachable arm).
+- **Snapshots:** none.
 
 ## Clears
 

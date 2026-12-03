@@ -73,7 +73,7 @@ describe('V5: git switch -c with an unsaved buffer', () => {
     expect(await readDisk(e, 'a.qmd')).toBe('A\n');
     git(e.clone, 'switch', '-q', '-c', 'topic');
     // `switch -c` leaves HEAD's sha alone, so wait for the decision itself: it reports a row for every tree path
-    await e.settle(() => 'a.qmd' in rows(e));
+    await e.settle(() => e.decided());
     expect(docIdOf(e, 'a.qmd')).toBe(docA);
     expect(e.sync.registryView().retired).toEqual([]);
     expect(e.sync.docText('a.qmd')).toBe('A unsaved\n');
@@ -425,7 +425,7 @@ describe('createDoc builds from the disk text', () => {
     const p = abs(e, 'new.qmd');
     e.host.buffers.open(p, 'NEW\n');
     e.host.buffers.type(p, 'NEW typed, unsaved\n'); // before the quiet window ends
-    await e.settle(() => 'new.qmd' in rows(e) && e.sync.attachmentOf('new.qmd') !== undefined);
+    await e.settle(() => e.decided() && e.sync.attachmentOf('new.qmd') !== undefined);
     expect(e.sync.docText('new.qmd')).toBe('NEW\n');
     expect(await readDisk(e, 'new.qmd')).toBe('NEW\n');
   });

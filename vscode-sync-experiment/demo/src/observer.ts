@@ -7,8 +7,8 @@ export interface Decision {
   kind: string;
   time_ms: number;
   files: string[];
-  step: string | null;
-  discarded: number | null;
+  row: string;
+  arrival: string | null;
 }
 export interface StatusBody {
   tracking: boolean;
@@ -50,7 +50,8 @@ export function narrate(e: DemoEvent): string {
     case 'decision:switched':
       return `The hub switched branches: ${plural(files.length, 'file')} followed (${files.join(', ')}).`;
     case 'decision:retired':
-      return `The hub retired ${files.join(', ')} and discarded ${plural(d.discarded ?? 0, 'unsaved edit')}.`;
+    case 'decision:discarded':
+      return `The hub discarded the unsaved edits in ${files.join(', ')}.`;
     case 'decision:moved-forward':
       return `The hub moved forward without swapping (${files.join(', ')}).`;
     case 'decision:seeded':

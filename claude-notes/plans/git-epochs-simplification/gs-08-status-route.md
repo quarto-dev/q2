@@ -2,7 +2,7 @@
 title: 'GS-8: Status route shape: row and arrival instead of step and discarded count'
 date: 2026-12-01
 description: Changes the hub's decision record and the /api/preview/git-status route to report the decision row, an arrival case, and the discarded kind, and updates every reader of the route so the TypeScript typechecks stay green.
-status: todo
+status: done
 depends-on: [gs-6b2]
 lane: A
 epic: ../2026-11-30-git-epochs-simplification.md
@@ -48,18 +48,18 @@ old fields.
 
 ## Checklist
 
-- [ ] Tests first, as above; see them fail.
-- [ ] `DecisionRecord` and `GitStatus` in `crates/quarto-hub/src/git_epochs.rs` (near lines 64 and 77) carry
+- [x] Tests first, as above; see them fail.
+- [x] `DecisionRecord` and `GitStatus` in `crates/quarto-hub/src/git_epochs.rs` (near lines 64 and 77) carry
   `row: String` and `arrival: Option<String>`; remove `discarded` and `step`. The time field keeps its current name and
   format (it is `time_ms`, in milliseconds). A record's `row` and `arrival` tell a row 3 from a row 4 and a row 5 from a
   row 4 arrival, which the events alone cannot (both pairs record `moved-forward` and `flipped`). The decision ring
   holds one record per `(event, row, arrival)` group, so rows with no event (row 1, a non-candidate `-`) have no record
   there.
-- [ ] **The test-only row log stays.** [GS-6a-1](gs-06a1-hub-decision-wiring.md) added `GitTestHooks.rows` and the
+- [x] **The test-only row log stays.** [GS-6a-1](gs-06a1-hub-decision-wiring.md) added `GitTestHooks.rows` and the
   scenario interpreter's `expect.rows` assertion over it. The ring cannot carry that assertion: rows 1 and `-` produce no record, and recording one
   per file per decision would flood a 20-entry ring (every `git add` changes the index and decides every file). Keep
   the log and the interpreter as they are, and leave a comment on `GitTestHooks.rows` saying why.
-- [ ] Update every reader of the route so the types and the meaning survive. Re-grep before editing (the list below is
+- [x] Update every reader of the route so the types and the meaning survive. Re-grep before editing (the list below is
   as of 2026-12-02; put anything extra in "Notes from the run"):
   - `q2-preview-spa/e2e/helpers/editor.ts` (near line 76): the type loses `step` and `discarded` and gains `row` and
     `arrival`.
@@ -73,8 +73,8 @@ old fields.
     what the hub records at row 2 from GS-6a-1 on.
   Their remaining behavior assertions (the `retired` and `reset` events, the stories' captions) stay for GS-25a and
   GS-25b.
-- [ ] `ts-packages/preview-runtime/src/gitStatus.ts` reads only `tracking` and `paused`: confirm it needs no change.
-- [ ] Gate: `cargo clippy -p quarto-hub -p quarto-preview --all-targets -- -D warnings`,
+- [x] `ts-packages/preview-runtime/src/gitStatus.ts` reads only `tracking` and `paused`: confirm it needs no change.
+- [x] Gate: `cargo clippy -p quarto-hub -p quarto-preview --all-targets -- -D warnings`,
   `cargo nextest run -p quarto-hub -p quarto-preview`, and the typechecks of the TypeScript consumers:
   `npm run typecheck` in `vscode-sync-experiment` (it runs `tsc --noEmit`, then the same with `-p e2e` and `-p demo`,
   and `e2e` and `demo` import `q2-preview-spa/e2e/helpers/editor.ts`) and in `q2-preview-spa`, plus the demo's unit
@@ -86,7 +86,16 @@ The remaining e2e and demo expectations (GS-25a and GS-25b).
 
 ## Notes from the run
 
-(Filled in when the plan runs.)
+- `DecisionRecord` now has `row: String` and `arrival: Option<String>`; `step` and `discarded` are gone. A record whose
+  decision had no row (forced re-evaluation) is labeled `"-"`. Disk-guard fallback to row 6 still overrides the label.
+- The observer narration lost its count: `retired` and `discarded` both say "The hub discarded the unsaved edits in
+  <files>." (the count no longer exists on the route).
+- `ts-packages/preview-runtime/src/gitStatus.ts` reads only `tracking` and `paused`: no change needed.
+- Gate: clippy clean for quarto-hub and quarto-preview; `cargo nextest run -p quarto-hub -p quarto-preview` 995 passed,
+  1 skipped; `npm run typecheck` green in `vscode-sync-experiment` and `q2-preview-spa`; demo `observer.test.ts` 6 passed.
+- End to end: the route is exercised through the real HTTP server in `quarto-preview` `git_status` tests (a decision
+  JSON carries `row` and `arrival`, and no `step` or `discarded`); output inspected via assertions. No browser run.
+- Decided: `arrival` is carried from the record key's case; commit-verdict decisions with no row report `"-"`.
 
 ## Clears
 

@@ -66,16 +66,32 @@ describe('RegistryClient', () => {
     expect(a.sidecarId()).not.toBe(mine);
   });
 
-  it('repair re-registers a doc that vanished and never a retired one', async () => {
+  it('repairAttached registers the key only when it is gone, the blobs agree, and the key is not retired', async () => {
     const { repo, index } = await setup();
     const rc = new RegistryClient(repo, index);
     await rc.ensure();
-    rc.repair({ path: 'a.qmd', doc: 'd1', gen: 2 }, 'b1');
+    rc.repairAttached({ path: 'a.qmd', doc: 'd1', gen: 2, attachBlob: 'b1', headBlob: 'b1' });
     expect(rc.view().entries).toEqual([{ path: 'a.qmd', blob: 'b1', doc: 'd1', gen: 2 }]);
+    rc.repairAttached({ path: 'c.qmd', doc: 'd2', gen: 2, attachBlob: 'b1', headBlob: 'b2' }); // the peer moved on
+    expect(rc.view().entries.some((e) => e.doc === 'd2')).toBe(false);
     rc.retire({ path: 'b.qmd', blob: 'x', doc: 'd9' });
-    rc.repair({ path: 'b.qmd', doc: 'd9', gen: 1 }, 'x');
+    rc.repairAttached({ path: 'b.qmd', doc: 'd9', gen: 1, attachBlob: 'x', headBlob: 'x' });
     expect(rc.view().entries.some((e) => e.doc === 'd9')).toBe(false);
   });
-});
 
-export type { DocHandle };
+  it("the client's own sidecar writes fire no change listener; another writer's change fires one", async () => {
+    const { repo, index } = await setup();
+    const rc = new RegistryClient(repo, index);
+    const h = await rc.ensure();
+    let fired = 0;
+    rc.onChange(() => fired++);
+    rc.register({ path: 'a.qmd', blob: 'b1', doc: 'd1', gen: 0 });
+    rc.moveForward({ path: 'a.qmd', oldBlob: 'b1', newBlob: 'b2', doc: 'd1' });
+    rc.repairAttached({ path: 'z.qmd', doc: 'd3', gen: 0, attachBlob: 'b', headBlob: 'b' });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(fired).toBe(0);
+    h.change((d) => void (d.entries['foreign'] = 0 as never)); // not through the client
+    await new Promise((r) => setTimeout(r, 50));
+    expect(fired).toBe(1);
+  });
+});

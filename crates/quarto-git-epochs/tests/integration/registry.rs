@@ -3,8 +3,7 @@ use automerge::{ActorId, AutoCommit, ObjType, ROOT, ReadDoc, transaction::Transa
 use quarto_git_epochs::registry::doc;
 use quarto_git_epochs::registry::{
     Entry, RegistryOp, RegistryView, canonical, case_collisions, entries_for, live_elsewhere,
-    next_generation, parse_key, plan_move_forward, plan_register, plan_repair, plan_retire,
-    registry_key,
+    next_generation, parse_key, plan_register, plan_relabel, plan_repair_attached, registry_key,
 };
 
 pub fn entry(path: &str, blob: &str, d: &str, generation: i64) -> Entry {
@@ -25,18 +24,12 @@ pub fn sorted(mut es: Vec<Entry>) -> Vec<Entry> {
     es
 }
 
-/// A sidecar doc holding exactly these entries and retired entries.
-pub fn build(entries: &[Entry], retired: &[Entry]) -> AutoCommit {
+/// A sidecar doc holding exactly these entries.
+pub fn build(entries: &[Entry]) -> AutoCommit {
     let mut d = doc::create_sidecar();
     let mut ops = Vec::new();
     for e in entries {
         ops.push(RegistryOp::Put {
-            key: registry_key(&e.path, &e.blob, &e.doc).unwrap(),
-            generation: e.generation,
-        });
-    }
-    for e in retired {
-        ops.push(RegistryOp::Retire {
             key: registry_key(&e.path, &e.blob, &e.doc).unwrap(),
             generation: e.generation,
         });
@@ -64,13 +57,28 @@ fn entries_of(v: &serde_json::Value) -> Vec<Entry> {
     serde_json::from_value(v.clone()).unwrap()
 }
 
+/// A fixture row the crate no longer implements: the `retire` op, the `repair` op (the old `plan_repair`, which
+/// skipped a doc registered on any blob; `registry-attach.json` covers `plan_repair_attached`), and every row
+/// whose start state holds a `retired` entry (a retired entry no longer changes `canonical`, so the row's
+/// expectation is the old rule). GS-24 deletes these rows from the shared fixture and this skip with them.
+fn retired_era_row(r: &serde_json::Value) -> bool {
+    r["op"] == "retire"
+        || r["op"] == "repair"
+        || r["retired"].as_array().is_some_and(|a| !a.is_empty())
+}
+
 #[test]
 fn shared_fixture_rows() {
     let rows = rows();
     assert!(rows.len() >= 16);
-    for r in rows {
+    let mut skipped = 0;
+    for r in &rows {
+        if retired_era_row(r) {
+            skipped += 1;
+            continue;
+        }
         let id = r["id"].as_str().unwrap();
-        let base = build(&entries_of(&r["entries"]), &entries_of(&r["retired"]));
+        let base = build(&entries_of(&r["entries"]));
         let args = &r["args"];
         let expected = &r["expected"];
         let s = |k: &str| args[k].as_str().map(str::to_string);
@@ -91,7 +99,7 @@ fn shared_fixture_rows() {
             }
             "moveForward" => {
                 let mut d = base;
-                doc::move_forward(
+                doc::relabel(
                     &mut d,
                     &s("path").unwrap(),
                     &s("oldBlob").unwrap(),
@@ -161,44 +169,10 @@ fn shared_fixture_rows() {
                     }
                 }
             }
-            "retire" => {
-                let mut d = base;
-                doc::retire(
-                    &mut d,
-                    &s("path").unwrap(),
-                    &s("blob").unwrap(),
-                    &s("doc").unwrap(),
-                );
-                assert_eq!(
-                    sorted(doc::read_entries(&d)),
-                    sorted(entries_of(&expected["entries"])),
-                    "{id}"
-                );
-                assert_eq!(
-                    sorted(doc::read_retired(&d)),
-                    sorted(entries_of(&expected["retired"])),
-                    "{id}"
-                );
-            }
-            "repair" => {
-                let mut d = base;
-                let a = &args["attached"];
-                doc::repair(
-                    &mut d,
-                    a["path"].as_str().unwrap(),
-                    a["doc"].as_str().unwrap(),
-                    a["gen"].as_i64().unwrap(),
-                    args["headBlob"].as_str().unwrap(),
-                );
-                assert_eq!(
-                    sorted(doc::read_entries(&d)),
-                    sorted(entries_of(&expected["entries"])),
-                    "{id}"
-                );
-            }
             other => panic!("row {id}: unknown op {other}"),
         }
     }
+    assert!(skipped < rows.len() / 2, "skipped {skipped} rows");
 }
 
 #[test]
@@ -229,17 +203,17 @@ fn register_is_put_if_absent() {
 }
 
 #[test]
-fn move_forward_is_a_single_automerge_change() {
-    let mut d = build(&[entry("a", "b1", "d", 2)], &[]);
+fn relabel_is_a_single_automerge_change() {
+    let mut d = build(&[entry("a", "b1", "d", 2)]);
     let before = d.get_heads();
-    doc::move_forward(&mut d, "a", "b1", "b2", "d");
+    doc::relabel(&mut d, "a", "b1", "b2", "d");
     assert_eq!(d.get_changes(&before).len(), 1);
     let v = doc::view_of(&d);
     assert_eq!(v.entries, vec![entry("a", "b2", "d", 2)]);
     // The pure plan carries both halves.
-    let before_view = doc::view_of(&build(&[entry("a", "b1", "d", 2)], &[]));
+    let before_view = doc::view_of(&build(&[entry("a", "b1", "d", 2)]));
     assert_eq!(
-        plan_move_forward(&before_view, "a", "b1", "b2", "d").len(),
+        plan_relabel(&before_view, "a", "b1", "b2", "d").ops.len(),
         2
     );
 }
@@ -248,13 +222,13 @@ fn move_forward_is_a_single_automerge_change() {
 /// commit batch because its disk differed from the synced text) must keep its entry. Put(newKey) then
 /// Delete(oldKey) is Put(k) then Delete(k) when the keys are equal, and the entry vanishes.
 #[test]
-fn move_forward_onto_the_same_blob_keeps_the_entry() {
-    let mut d = build(&[entry("a", "b1", "d", 2)], &[]);
-    doc::move_forward(&mut d, "a", "b1", "b1", "d");
+fn relabel_onto_the_same_blob_keeps_the_entry() {
+    let mut d = build(&[entry("a", "b1", "d", 2)]);
+    doc::relabel(&mut d, "a", "b1", "b1", "d");
     assert_eq!(doc::view_of(&d).entries, vec![entry("a", "b1", "d", 2)]);
 
-    let view = doc::view_of(&build(&[entry("a", "b1", "d", 2)], &[]));
-    let ops = plan_move_forward(&view, "a", "b1", "b1", "d");
+    let view = doc::view_of(&build(&[entry("a", "b1", "d", 2)]));
+    let ops = plan_relabel(&view, "a", "b1", "b1", "d").ops;
     assert!(
         !ops.iter().any(|o| matches!(o, RegistryOp::Delete { .. })),
         "a same-blob move must not delete: {ops:?}"
@@ -262,48 +236,29 @@ fn move_forward_onto_the_same_blob_keeps_the_entry() {
 }
 
 #[test]
-fn retire_never_removes_and_canonical_then_skips() {
-    let mut d = build(&[entry("a", "b", "d", 0)], &[]);
-    doc::retire(&mut d, "a", "b", "d");
-    let v = doc::view_of(&d);
-    assert_eq!(v.entries.len(), 1);
-    assert!(canonical(&v, "a", "b").is_none());
-    assert!(
-        plan_retire(&v, "a", "b", "d").is_empty(),
-        "retiring twice changes nothing"
-    );
-}
-
-#[test]
 fn entries_for_returns_all_blobs_of_a_path() {
-    let d = build(
-        &[
-            entry("a", "1", "x", 0),
-            entry("a", "2", "y", 0),
-            entry("b", "1", "z", 0),
-        ],
-        &[],
-    );
+    let d = build(&[
+        entry("a", "1", "x", 0),
+        entry("a", "2", "y", 0),
+        entry("b", "1", "z", 0),
+    ]);
     assert_eq!(entries_for(&doc::view_of(&d), "a").len(), 2);
 }
 
 #[test]
 fn case_collisions_find_paths_equal_when_lowercased_and_only_those() {
-    let d = build(
-        &[
-            entry("A.qmd", "1", "x", 0),
-            entry("a.qmd", "1", "y", 0),
-            entry("c.qmd", "1", "z", 0),
-        ],
-        &[],
-    );
+    let d = build(&[
+        entry("A.qmd", "1", "x", 0),
+        entry("a.qmd", "1", "y", 0),
+        entry("c.qmd", "1", "z", 0),
+    ]);
     let got: Vec<String> = case_collisions(&doc::view_of(&d)).into_iter().collect();
     assert_eq!(got, vec!["A.qmd", "a.qmd"]);
 }
 
 #[test]
 fn live_elsewhere_reports_a_doc_registered_under_another_path() {
-    let d = build(&[entry("a", "1", "x", 0)], &[]);
+    let d = build(&[entry("a", "1", "x", 0)]);
     let v = doc::view_of(&d);
     assert!(live_elsewhere(&v, "x", "b"));
     assert!(!live_elsewhere(&v, "x", "a"));
@@ -311,35 +266,29 @@ fn live_elsewhere_reports_a_doc_registered_under_another_path() {
 
 #[test]
 fn canonical_breaks_ties_bytewise_on_the_doc_id() {
-    let d = build(
-        &[
-            entry("a", "1", "docB", 0),
-            entry("a", "1", "docA", 0),
-            entry("a", "1", "Zdoc", 0),
-        ],
-        &[],
-    );
+    let d = build(&[
+        entry("a", "1", "docB", 0),
+        entry("a", "1", "docA", 0),
+        entry("a", "1", "Zdoc", 0),
+    ]);
     assert_eq!(canonical(&doc::view_of(&d), "a", "1").unwrap().doc, "Zdoc");
 }
 
 #[test]
-fn repair_plan_registers_only_a_doc_with_no_entry_and_no_retirement() {
+fn repair_plan_registers_a_doc_whose_key_is_gone() {
     let v = RegistryView::default();
-    assert_eq!(plan_repair(&v, "a", "d", 1, "b1").len(), 1);
+    assert_eq!(plan_repair_attached(&v, "a", "b1", "b1", "d", 1).len(), 1);
 }
 
 #[test]
-fn the_sidecar_is_created_with_both_maps_in_its_first_change() {
+fn the_sidecar_is_created_with_its_entries_map_in_its_first_change() {
     let mut d = doc::create_sidecar();
     assert_eq!(d.get_changes(&[]).len(), 1);
     assert!(matches!(
         d.get(ROOT, "entries").unwrap().unwrap().0,
         automerge::Value::Object(ObjType::Map)
     ));
-    assert!(matches!(
-        d.get(ROOT, "retired").unwrap().unwrap().0,
-        automerge::Value::Object(ObjType::Map)
-    ));
+    assert!(d.get(ROOT, "retired").unwrap().is_none(), "no retired map");
     let v = d.get(ROOT, "version").unwrap().unwrap().0;
     assert_eq!(v.as_i64(), Some(1));
     // The doc has no other writes yet.

@@ -151,7 +151,7 @@ test('H5 @permanent: git reset --hard after a browser edit retires the doc: no r
   expect(await shownText(guest.page)).toContain('Version MAIN of a.');
   await expectFile(hub.dir, 'a.qmd', (t) => t === MAIN_FILES['a.qmd'], 'the hub disk is HEAD');
   await expect
-    .poll(async () => (await gitStatus(hub.handle.url)).decisions.some((d) => (d.discarded ?? 0) >= 1), {
+    .poll(async () => (await gitStatus(hub.handle.url)).decisions.some((d) => d.kind === 'discarded'), {
       timeout: 30_000,
       message: 'a decision reports the browser edit as discarded',
     })

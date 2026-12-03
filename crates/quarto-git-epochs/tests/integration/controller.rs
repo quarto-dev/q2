@@ -169,7 +169,6 @@ fn open() -> GateState {
         mode: GateMode::Open,
         pending: false,
         markers: vec![],
-        held: vec![],
         reason: None,
     }
 }
@@ -236,19 +235,6 @@ fn a_head_change_seen_by_a_tick_makes_the_gate_pending() {
 }
 
 #[test]
-fn holds_files_whose_disk_differs_frozen_at_pending_entry() {
-    let differing = Arc::new(Mutex::new(vec!["a.qmd".to_string(), "b.qmd".to_string()]));
-    let d = differing.clone();
-    let mut r = Rig::with(|o| {
-        o.disk_differs_from_synced = Some(Box::new(move || d.lock().unwrap().clone()))
-    });
-    r.probe.set_markers(vec![lock(r.now, 0)]);
-    assert_eq!(r.check().held, vec!["a.qmd", "b.qmd"]);
-    differing.lock().unwrap().push("c.qmd".into()); // git rewrote another file meanwhile
-    assert_eq!(r.check().held, vec!["a.qmd", "b.qmd"]);
-}
-
-#[test]
 fn decides_only_after_one_second_of_quiet() {
     let mut r = Rig::new();
     r.probe.append_reflog("checkout: moving from a to b");
@@ -266,7 +252,6 @@ fn decides_only_after_one_second_of_quiet() {
         d.reflog.as_deref(),
         Some(&["checkout: moving from a to b".to_string()][..])
     );
-    assert!(d.held.is_empty());
     assert!(!d.capped);
     assert!(!r.check().pending);
 }

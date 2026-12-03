@@ -5,7 +5,7 @@
  */
 import { mkdirSync } from 'node:fs';
 import * as fs from 'node:fs/promises';
-import { FILES_DETACHED, FILES_DETACHED_ACTIONS, FILES_JOINED_LIVE, FILES_JOINED_LIVE_ACTIONS, formatNotice } from '@quarto/quarto-git-epochs';
+import { FILES_DETACHED_ONE, FILES_DETACHED_ACTIONS, FILES_JOINED_LIVE, FILES_JOINED_LIVE_ACTIONS, formatNotice } from '@quarto/quarto-git-epochs';
 import type { TestHub } from '@quarto/quarto-sync-client/testing';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { cleanupGitTempDirs, commitAll, put } from './git-fixtures';
@@ -133,7 +133,7 @@ describe('arrival (spec 5)', () => {
     await fs.writeFile(abs(e, 'a.qmd'), 'my own edit\n'); // dirty: differs from the doc and from the blob
     await e.settle(() => e.sync.cloneState()!.detached.includes('a.qmd'));
     expect(await readDisk(e, 'a.qmd')).toBe('my own edit\n');
-    const msg = notices(e).find((m) => m.message === formatNotice(FILES_DETACHED, { n: 1 }))!;
+    const msg = notices(e).find((m) => m.message === FILES_DETACHED_ONE)!;
     expect(msg.actions).toEqual(FILES_DETACHED_ACTIONS);
     // A change to the shared doc does not touch the detached file.
     await e.other.edit(other, 'A2 shared again\n');

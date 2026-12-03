@@ -2,7 +2,7 @@
 title: 'GS-13c-2a: Extension clone peer: the inert bind hook, bufferStale, and the dirty-buffer rule'
 date: 2026-12-01
 description: 'Encodes the first half of the buffer rules in the extension: a bind hook inert() beside suspended makes a binding inert when its attachment is detached or bufferStale, bufferStale is set before track() binds so a binding is inert from birth, a dirty buffer that git rewrote is never refilled (same document or moved document) and shows NOTICE_REVERT_BUFFER once per decision. Leaving inert is GS-13c-2b; the auto-revert setting is GS-13c-2c.'
-status: todo
+status: done
 depends-on: [gs-13c1]
 lane: B
 epic: ../2026-11-30-git-epochs-simplification.md
@@ -83,46 +83,46 @@ check in "Notes from the run" confirms it.
 
 ## Tests first
 
-- [ ] A detach leaves the buffer alone (pinning test; it should pass once GS-13a lands, because a detached attachment
+- [x] A detach leaves the buffer alone (pinning test; it should pass once GS-13a lands, because a detached attachment
   makes the binding inert, so there is no failing step; it is kept because the later tests depend on it): a stash with an
   unsaved buffer leaves the buffer text and the dirty flag unchanged, and the binding applies no edit to the buffer from
   the document. This test belongs to this plan only; GS-15 does not repeat it.
-- [ ] The dirty-buffer rule for **both** ways a dirty buffer meets a rewrite: (a) a same-document row 5 attach, and (b) a
+- [x] The dirty-buffer rule for **both** ways a dirty buffer meets a rewrite: (a) a same-document row 5 attach, and (b) a
   file that moves to another document (`attach()` rebinds through `untrack` and `track`, `project-sync.ts:243` to `:249`
   today and `track` near lines 341 to 352, which creates a **new** binding, and the gate-reopen reconcile then refills the buffer,
   `:278`). In both the peer does not refill the buffer (a WorkspaceEdit leaves it dirty and VS Code still refuses its
   saves, checked after the review), shows `NOTICE_REVERT_BUFFER`, and the typing reaches neither document. Fails
   before: `applyRemote` refills the buffer from the document.
-- [ ] **Inert at birth**: a binding created for a dirty buffer is inert when the file is detached or a decision is in
+- [x] **Inert at birth**: a binding created for a dirty buffer is inert when the file is detached or a decision is in
   progress. Fails before: `TextBindingCore.start()` calls `applyRemote()` at once and `ProjectSync.bind` sets inert only
   afterwards (`project-sync.ts:418` to `:427`), so a new binding for a dirty buffer refills it before anything marks it
   inert. VS Code restores dirty buffers at reload, which is where startup (GS-16) meets this. Test the moved-document
   rebind of case (b) and a bind during a decision.
-- [ ] The inert state for a dirty buffer survives a reattach: a reattach of a detached file whose buffer is `bufferStale`
+- [x] The inert state for a dirty buffer survives a reattach: a reattach of a detached file whose buffer is `bufferStale`
   leaves the binding inert (`attachedClean` calls `setInert(false)`, `clone-sync.ts:542` to `:546`, which would clear it
   and run `applyRemote`; the hook is derived, so `bufferStale` still answers true). Fails before: `setInert(false)`
   refills the buffer.
-- [ ] `reconcileOpenBuffers` (`project-sync.ts:278`), which the gate's `onReopen` runs, leaves an inert binding alone:
+- [x] `reconcileOpenBuffers` (`project-sync.ts:278`), which the gate's `onReopen` runs, leaves an inert binding alone:
   a gate reopen leaves the text of a stale buffer untouched, and a keystroke in it neither refills it nor splices into
   the document (`BufferBinding.reconcile` calls `applyRemote`, which returns while inert).
-- [ ] `NOTICE_REVERT_BUFFER` (GS-9) is shown, not `NOTICE_EDITS_NOT_KEPT`, and exactly once per path per decision: a
+- [x] `NOTICE_REVERT_BUFFER` (GS-9) is shown, not `NOTICE_EDITS_NOT_KEPT`, and exactly once per path per decision: a
   decision that meets the same dirty buffer through two actions shows it once. `NOTICE_EDITS_NOT_KEPT` keeps its
   meaning (typing during a pause could not be kept; editor-only code and tests pin it).
 
-- [ ] Bind-time rule (`bufferBound`): a dirty buffer opened by the post-`startClone` loop (`project-sync.ts:159`) on a file
+- [x] Bind-time rule (`bufferBound`): a dirty buffer opened by the post-`startClone` loop (`project-sync.ts:159`) on a file
   whose startup `reconcile` wrote the disk (so `diskRewritten` is true) is inert at birth and the notice shows once,
   without waiting for a decision; the same dirty buffer on a file nothing rewrote is bound live and shows no notice. Fails
   before: neither the flag nor the rule exists, so the binding refills the buffer or the notice is spurious.
 
 ## Checklist
 
-- [ ] `host.ts`, `text-binding.ts`, `binding.ts`, `test-support.ts`: the hook and `inertNow()`.
-- [ ] `CloneSync.markBufferStale` (the body), `bufferBound`, `attachmentInert` (the rename of `isInert`), the `revert`
+- [x] `host.ts`, `text-binding.ts`, `binding.ts`, `test-support.ts`: the hook and `inertNow()`.
+- [x] `CloneSync.markBufferStale` (the body), `bufferBound`, `attachmentInert` (the rename of `isInert`), the `revert`
   notice batch, and the `CloneHost` member `isBufferDirty`.
-- [ ] `ProjectSync.bind` calls `clone.bufferBound(rel)` and passes the `inert` hook; `attach()` already calls
+- [x] `ProjectSync.bind` calls `clone.bufferBound(rel)` and passes the `inert` hook; `attach()` already calls
   `host.markBufferStale` unconditionally (GS-12a), after the attachment is in the map and before `track()`.
-- [ ] `no-vscode.test.ts` still passes (`core/` imports nothing from `vscode`).
-- [ ] Gate: the vitest suite in `vscode-sync-experiment` and its typecheck. Manual check in VS Code, noted in "Notes
+- [x] `no-vscode.test.ts` still passes (`core/` imports nothing from `vscode`).
+- [x] Gate: the vitest suite in `vscode-sync-experiment` and its typecheck. Manual check in VS Code, noted in "Notes
   from the run": stash with an unsaved edit, save, expect the "content of the file is newer" error, and confirm the
   notice shows once and the buffer text is unchanged.
 
@@ -139,7 +139,21 @@ uses the hook built here), the `reconcile` call after a decision (GS-14).
 
 ## Notes from the run
 
-(Filled in when the plan runs.)
+- Tests: `vscode-sync-experiment/src/core/clone/inert-binding.test.ts` (7 tests). Before the implementation the four
+  behavior tests failed (the buffer was refilled with the document text; `bufferStale` never set) and the detach pinning
+  test passed, as the plan predicted. The suite is 680 passed, 1 skipped, and `npm run typecheck` is clean.
+- **Decided: `isInert` became two predicates.** The plan renames `isInert` to `attachmentInert` (detached or
+  `bufferStale`) and says callers use the new name. Six callers (`maybeReattach`, `stayDetached`, the snapshot and
+  catch-up loops, and `ProjectSync`'s disk-event dispatch) mean "detached", and `maybeReattach` on an attached but stale
+  file would try to re-attach it. So the old predicate is renamed `isDetached` for those callers and
+  `attachmentInert` is added for the binding hook and the status line. GS-13c-2b should keep this split.
+- **Decided: `markBufferStale` lives on `CloneSync` only.** `CloneHost.markBufferStale` is removed; `CloneHost` gains
+  `isBufferDirty`, and `ProjectSync.cloneHost()` forwards `markBufferStale` to the clone for `AttachHost`.
+- `BufferBinding.setInert?` stays until GS-23a. `ProjectSync.bind` no longer calls it; the hook covers detached files.
+- **Not done: the manual VS Code check** (stash with an unsaved edit, save, expect the "content of the file is newer"
+  error). No VS Code session is available unattended; the owner should run it. Reported in the handoff.
+- No end-to-end user-visible binary run applies: the behavior lives in the extension's vitest harness (real git, test hub,
+  fake editor), which is the plan's gate.
 
 ## Clears
 

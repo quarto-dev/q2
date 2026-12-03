@@ -1,0 +1,106 @@
+{
+  "id": "typing-during-commit",
+  "title": "keystrokes typed while a commit holds the gate closed are kept: the buffer's difference is spliced into the document (V4)",
+  "peers": [
+    "clone"
+  ],
+  "steps": [
+    {
+      "git": [
+        "init",
+        "-b",
+        "main"
+      ]
+    },
+    {
+      "git": [
+        "config",
+        "user.email",
+        "t@example.com"
+      ]
+    },
+    {
+      "git": [
+        "config",
+        "user.name",
+        "T"
+      ]
+    },
+    {
+      "git": [
+        "config",
+        "core.autocrlf",
+        "false"
+      ]
+    },
+    {
+      "git": [
+        "config",
+        "commit.gpgsign",
+        "false"
+      ]
+    },
+    {
+      "write": {
+        "path": "a.qmd",
+        "content": "one\n"
+      }
+    },
+    {
+      "write": {
+        "path": "b.qmd",
+        "content": "bee\n"
+      }
+    },
+    {
+      "git": [
+        "add",
+        "a.qmd",
+        "b.qmd"
+      ]
+    },
+    {
+      "git": [
+        "commit",
+        "-m",
+        "base"
+      ]
+    },
+    {
+      "sync": true
+    },
+    {
+      "bufferOpen": {
+        "path": "a.qmd"
+      }
+    },
+    {
+      "write": {
+        "path": "b.qmd",
+        "content": "bee two\n"
+      }
+    },
+    {
+      "git": [
+        "commit",
+        "-am",
+        "b only"
+      ]
+    },
+    {
+      "bufferType": {
+        "path": "a.qmd",
+        "text": "one typed during the commit\n",
+        "when": "while-closed"
+      }
+    },
+    {
+      "sync": true,
+      "expect": {
+        "doc": {
+          "a.qmd": "one typed during the commit\n"
+        }
+      }
+    }
+  ]
+}

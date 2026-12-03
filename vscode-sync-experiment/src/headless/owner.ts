@@ -148,11 +148,11 @@ export class HeadlessOwner {
   }
 
   /** Edit the text of the doc currently listed at `path` (what a browser user typing does). */
-  editText(path: string, text: string): void {
+  editText(path: string, text: string, opts?: { message?: string; time?: number }): void {
     const docId = this.docIdOf(path);
     const handle = docId ? this.docs.get(docId) : undefined;
     if (!handle) throw new Error(`owner holds no doc for ${path}`);
-    handle.change((d) => void (d.text = text));
+    handle.change((d) => void (d.text = text), opts); // `time` is Unix seconds; `message` is the change message (GS-17b)
   }
 
   /** Wait until the hub holds every doc this owner holds, at its current heads. Presence is not delivery. */

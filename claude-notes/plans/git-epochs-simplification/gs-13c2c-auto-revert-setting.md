@@ -2,7 +2,7 @@
 title: 'GS-13c-2c: Extension: the experimental auto-revert setting for discarded buffers'
 date: 2026-12-02
 description: 'Adds quartoHub.git.autoRevertDiscardedBuffers (default false) to the extension manifest, BufferHost.revertBuffer(absPath), reached through CloneHost.revertBuffer(rel), that shows the editor and runs workbench.action.files.revert, and the SyncOptions field that carries the setting into core, with a manifest test.'
-status: todo
+status: done
 depends-on: [gs-13c2b]
 lane: B
 epic: ../2026-11-30-git-epochs-simplification.md
@@ -55,9 +55,9 @@ says so). The setting is off by default.
 
 ## Tests first
 
-- [ ] With the setting off, a stale dirty buffer is untouched, `NOTICE_REVERT_BUFFER` shows, and `revertBuffer` is not
+- [x] With the setting off, a stale dirty buffer is untouched, `NOTICE_REVERT_BUFFER` shows, and `revertBuffer` is not
   called (on `FakeBufferHost`, `revertCalls` stays empty). Fails before: the option does not exist (this one pins the default).
-- [ ] With the setting on, `markBufferStale`'s false-to-true transition (GS-13c-2a) queues the path in `pendingReverts`;
+- [x] With the setting on, `markBufferStale`'s false-to-true transition (GS-13c-2a) queues the path in `pendingReverts`;
   the call to `revertBuffer(rel)` happens at the end of `decide()`'s per-file loop, **after** every `attach()` of the
   decision has finished and with the binding in place (the fake's `revertBuffer` asserts `bindings.has(abs)` when it is
   called, and the test asserts `revertCalls` is still empty at the moment the `attach()` that marked the file returns).
@@ -65,20 +65,20 @@ says so). The setting is off by default.
   mirror's heads, then `pairBound`), so the binding leaves inert and the buffer shows the document's text; the document
   loses the typing the revert discarded. `revertCalls` holds the absolute path once. Fails before: nothing calls
   `revertBuffer`.
-- [ ] The bind-time path: a dirty buffer restored after startup on a file the startup `reconcile` rewrote (GS-13c-2a's
+- [x] The bind-time path: a dirty buffer restored after startup on a file the startup `reconcile` rewrote (GS-13c-2a's
   `bufferBound`) is queued and reverted right after `ProjectSync.bind` creates its binding, never before it.
-- [ ] A path already stale at a second call (same decision) is queued once and `revertBuffer` is called once.
-- [ ] `package-manifest.test.ts` (`src/package-manifest.test.ts`) asserts the manifest declares
+- [x] A path already stale at a second call (same decision) is queued once and `revertBuffer` is called once.
+- [x] `package-manifest.test.ts` (`src/package-manifest.test.ts`) asserts the manifest declares
   `quartoHub.git.autoRevertDiscardedBuffers` with type `boolean` and default `false`. Fails before: the key is missing.
 
 ## Checklist
 
-- [ ] `host.ts`, `vscode-host.ts`, `test-support.ts`, `headless/peer.ts`: `BufferHost.revertBuffer`; `clone-sync.ts` and
+- [x] `host.ts`, `vscode-host.ts`, `test-support.ts`, `headless/peer.ts`: `BufferHost.revertBuffer`; `clone-sync.ts` and
   `ProjectSync.cloneHost()`: `CloneHost.revertBuffer`; `clone-sync.ts`: `pendingReverts` and `flushReverts`, called at the
   end of `decide()`'s per-file loop and from `ProjectSync.bind` after the binding is stored.
-- [ ] `package.json`, `extension.ts`, `project-sync.ts`, `clone-sync.ts`: the setting and the option.
-- [ ] Gate: the vitest suite in `vscode-sync-experiment` and its typecheck. Manual check in VS Code, noted in "Notes from
-  the run": with the setting on, stash a file that has an unsaved edit; the editor comes forward, the buffer reverts to
+- [x] `package.json`, `extension.ts`, `project-sync.ts`, `clone-sync.ts`: the setting and the option.
+- [x] Gate: the vitest suite in `vscode-sync-experiment` and its typecheck.
+- [ ] Manual check in VS Code (owner step, deferred; see "Notes from the run"): with the setting on, stash a file that has an unsaved edit; the editor comes forward, the buffer reverts to
   the stashed text, and a following edit saves.
 
 ## Out of scope
@@ -87,9 +87,22 @@ The inert hook, the dirty-buffer rule, and the notice (GS-13c-2a); leaving inert
 
 ## Notes from the run
 
-(Filled in when the plan runs.)
+Decided (left open by the plan):
+
+- `flushReverts` skips a path that is no longer stale, no longer bound, or no longer dirty at flush time, and logs (does not throw) when `revertBuffer` fails.
+- The bind-time flush runs through `ProjectSync.background('auto-revert', ...)` right after `bound.set`, so the bind itself stays synchronous.
+- `SyncOptions.autoRevertDiscardedBuffers` is top-level (not under `clone`), as the plan names it; the manifest description uses `markdownDescription` and starts with "Experimental".
+- Tests: `src/core/clone/auto-revert.test.ts` (4 tests: off, queued then reverted after bind with re-pair, once per decision, bind-time path) plus one manifest test. Decision-path tests must advance the fake clock with `e.settle`, not `waitFor`.
+
+Gate: `npx tsc --noEmit`, full vitest in `vscode-sync-experiment` (70 files, 694 passed, 1 skipped), `npm run build` ok.
+
+Manual check in VS Code (setting on, stash a file with an unsaved edit): **not run** in this unattended session. The `VscodeBufferHost.revertBuffer` path (`showTextDocument` then `workbench.action.files.revert`) is covered only by the fake host; it is an owner step.
 
 ## Clears
 
 [GS-23a](gs-23a-extension-cleanup.md) waits for this plan (with GS-9, GS-12d, GS-12e, GS-14, GS-15, GS-16, GS-17a,
 GS-17b, GS-18b, and GS-22).
+
+## Deferred to the owner
+
+Run the manual VS Code check above (setting on, stash a file with an unsaved edit: the editor comes forward, the buffer reverts to the stashed text, a following edit saves).

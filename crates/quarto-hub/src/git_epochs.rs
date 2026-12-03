@@ -13,7 +13,7 @@
 //!
 //! With [`GitTracking::Ignore`] (the default) none of this runs.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -22,11 +22,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use automerge::{Automerge, ChangeHash, ROOT, ReadDoc, transaction::Transactable};
 use quarto_git_epochs::arrival::{
-    ArrivalAction, ArrivalCaseInput, ArrivalCaseKind, ArrivalInput, Attached, Kind, Policy,
-    arrival_case, arrive, normalize_text,
+    ArrivalAction, ArrivalCaseInput, ArrivalCaseKind, Attached, Kind, Peer, Policy, arrival_case,
+    normalize_text,
 };
 use quarto_git_epochs::baseline::disk_eq_synced;
-use quarto_git_epochs::classify::Peer;
 use quarto_git_epochs::controller::{
     Action, Controller, ControllerOptions, Decision, GateMode, GateReason,
 };
@@ -39,7 +38,7 @@ use quarto_git_epochs::numbers::{
 use quarto_git_epochs::probe::{ControllerProbe, GitProbe, ProbeOptions, SubprocessProbe};
 use quarto_git_epochs::registry::doc as regdoc;
 use quarto_git_epochs::registry::{self, Entry, RegistryOp, RegistryView};
-use quarto_git_epochs::vocabulary::EventKind;
+use quarto_git_epochs::vocabulary::{DISCARD_CHANGE_MESSAGE, EventKind};
 use quarto_util::to_forward_slashes;
 use samod::{DocHandle, DocumentId, Repo};
 use serde::Serialize;
@@ -53,7 +52,10 @@ use crate::resource::{
     self, compute_hash, create_binary_document, detect_mime_type, read_binary_content,
 };
 use crate::server::OnFileChangedCallback;
-use crate::sync::{DiskWritePolicy, SyncGate, SyncResult, sync_binary_document, sync_document};
+use crate::sync::{
+    CommitInfo, DiskWritePolicy, NoGate, SyncGate, SyncResult, sync_binary_document_gated,
+    sync_document_gated,
+};
 use crate::sync_state::{SyncState, sha256_hash};
 
 /// Whether the hub follows git (`--git track`, GE-4). Default: ignore.
@@ -67,14 +69,14 @@ pub enum GitTracking {
 /// One entry of the status route's decision list (G33): what the hub did, when, to which files.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct DecisionRecord {
-    /// A shared event name (`flipped`, `joined`, `seeded`, `retired`, `moved-forward`, ...).
+    /// A shared event name (`flipped`, `joined`, `seeded`, `moved-forward`, ...).
     pub kind: String,
     pub time_ms: u64,
     pub files: Vec<String>,
-    /// The G9 step (`"1"`, `"2b"`, ...); `None` for a commit-type decision.
-    pub step: Option<String>,
-    /// Edits a retire step set aside.
-    pub discarded: Option<u32>,
+    /// The decision row (`"1"` to `"6"`), or `"-"` for a forced re-evaluation, which runs no decision.
+    pub row: String,
+    /// The arrival case (`create`, `attach`, or `join`); `None` for a decision that did not arrive.
+    pub arrival: Option<String>,
 }
 
 /// What `GET /api/preview/git-status` reports (GE-4 serves it).
@@ -113,7 +115,9 @@ pub struct GitTestHooks {
     /// Test-only row log (decision rows of the per-file decision): one group per non-forced decision in which at
     /// least one candidate ran. A group holds `(path, row)` for every participating file of that decision, the
     /// row spelled as `Row::as_str` (`"1"` to `"6"`), and `-` for a file that was not a candidate (or that the
-    /// decision dropped). Never cleared by the hub.
+    /// decision dropped). Never cleared by the hub. It stays a test-only log (not the status route's decision ring)
+    /// because rows 1 and `-` produce no ring record, and recording one per file per decision would flood the
+    /// 20-entry ring (every `git add` changes the index and decides every file).
     pub rows: Mutex<Vec<Vec<(String, String)>>>,
     /// Relative paths whose document loses its sync checkpoint at the start of the next `switch`, so a test can
     /// build a file with no usable baseline. Drained when read.
@@ -151,6 +155,10 @@ impl Drop for InFlight<'_> {
 
 /// One synced file's attachment on the hub (decision AU). `blob` is the blob at which a row was last applied to
 /// this path; a file that a decision skips or fails to handle keeps its old value.
+///
+/// The contract's fourth event that clears an attach blob (the sidecar document is replaced) does not exist on the
+/// hub: `ensure_sidecar` caches the first sidecar handle and never adopts a replacement, so the blob only ever
+/// changes through a row or a relabel.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct HubAttachment {
     /// The document the index lists for the path.
@@ -170,7 +178,14 @@ pub struct GitEpochs {
     last_closed_ms: AtomicU64,
     startup_pending: AtomicBool,
     sidecar: Mutex<Option<DocHandle>>,
-    sidecar_heads: Mutex<Vec<ChangeHash>>,
+    /// The heads of the sidecar view `reevaluate` last processed (at startup, the heads read together with the
+    /// view). A change after these heads that is not in `own_changes` is a foreign change and triggers a
+    /// re-evaluation.
+    sidecar_seen: Mutex<Vec<ChangeHash>>,
+    /// Hashes of the sidecar changes this hub wrote itself and `reevaluate` has not yet moved past. An own write
+    /// never triggers a re-evaluation, but a foreign change that lands between a decision's view and its own write
+    /// does: heads alone cannot tell the two apart, because a peer's change depends on every change it has seen.
+    own_changes: Mutex<HashSet<ChangeHash>>,
     /// path -> the attachment of each synced file (decision AU).
     attachments: Mutex<BTreeMap<String, HubAttachment>>,
     /// path -> the blob HEAD had at the last decision (or startup). A cache for the stale-blob guard only: `decide`
@@ -257,16 +272,17 @@ fn sidecar_view(h: &DocHandle) -> RegistryView {
     h.with_document(|d| regdoc::view_of(&*d))
 }
 
-fn sidecar_apply(h: &DocHandle, ops: &[RegistryOp]) -> Result<()> {
+/// Applies `ops` as one change and returns that change's hash (`None` for no ops, or when nothing changed).
+fn sidecar_apply(h: &DocHandle, ops: &[RegistryOp]) -> Result<Option<ChangeHash>> {
     if ops.is_empty() {
-        return Ok(());
+        return Ok(None);
     }
     h.with_document(|d| {
         d.transact::<_, _, automerge::AutomergeError>(|tx| {
             regdoc::apply_in(tx, ops);
             Ok(())
         })
-        .map(|_| ())
+        .map(|success| success.hash)
         .map_err(|e| Error::Sync(format!("failed to update the sidecar: {e:?}")))
     })
 }
@@ -306,7 +322,8 @@ impl GitEpochs {
             last_closed_ms: AtomicU64::new(0),
             startup_pending: AtomicBool::new(false),
             sidecar: Mutex::new(None),
-            sidecar_heads: Mutex::new(Vec::new()),
+            sidecar_seen: Mutex::new(Vec::new()),
+            own_changes: Mutex::new(HashSet::new()),
             attachments: Mutex::new(BTreeMap::new()),
             head_blobs: Mutex::new(BTreeMap::new()),
             backstop_latch: Mutex::new(HashMap::new()),
@@ -414,8 +431,11 @@ impl GitEpochs {
         self.sidecar.lock().unwrap().clone()
     }
 
-    fn remember_sidecar_heads(&self, h: &DocHandle) {
-        *self.sidecar_heads.lock().unwrap() = h.with_document(|d| d.get_heads());
+    /// Records the hash of a sidecar change this hub just wrote, so `reevaluate` does not treat it as foreign.
+    fn note_own_sidecar_write(&self, hash: Option<ChangeHash>) {
+        if let Some(hash) = hash {
+            self.own_changes.lock().unwrap().insert(hash);
+        }
     }
 
     fn record(&self, rec: DecisionRecord) {
@@ -471,7 +491,8 @@ impl GitEpochs {
             return true;
         };
         let files = index.get_all_files();
-        let view = sidecar_view(&sidecar);
+        let (view, heads) = sidecar.with_document(|d| (regdoc::view_of(&*d), d.get_heads()));
+        *self.sidecar_seen.lock().unwrap() = heads;
         let mut ops = Vec::new();
         let mut attached: BTreeMap<String, HubAttachment> = BTreeMap::new();
         for tf in &tracked {
@@ -512,10 +533,10 @@ impl GitEpochs {
             attached.insert(tf.path.clone(), att);
             ops.extend(planned);
         }
-        if let Err(e) = sidecar_apply(&sidecar, &ops) {
-            warn!(error = %e, "git epochs: failed to register startup entries");
+        match sidecar_apply(&sidecar, &ops) {
+            Ok(hash) => self.note_own_sidecar_write(hash),
+            Err(e) => warn!(error = %e, "git epochs: failed to register startup entries"),
         }
-        self.remember_sidecar_heads(&sidecar);
         *self.attachments.lock().unwrap() = attached;
         info!(
             registered = ops.len(),
@@ -656,51 +677,75 @@ impl GitEpochs {
         self.switch(ctx, input).await;
     }
 
-    /// G7: after a sidecar change, an attached doc that is no longer canonical goes through arrival, and an
-    /// attached doc with no entry on any blob is registered again (the repair rule).
+    /// After a foreign sidecar change (decisions G, L, and P): an attached, registered document that lost the
+    /// canonical tie and whose file is clean goes through arrival, and an attached document whose key another peer
+    /// removed is registered again while the hub's HEAD blob for the path is still the attached blob. A document
+    /// with no generation (row 6, or created under `ReadOnly`) is left alone. The hub's own sidecar writes never
+    /// trigger it. `tick` calls this only while the gate is open, so a change that lands during a decision waits.
     async fn reevaluate(self: &Arc<Self>, ctx: &Arc<HubContext>) {
         let Some(sidecar) = self.sidecar() else {
             return;
         };
-        let now_heads = sidecar.with_document(|d| d.get_heads());
-        if *self.sidecar_heads.lock().unwrap() == now_heads {
+        // The heads, the view, and the foreign test in one call: `sidecar_seen` is set to **these** heads and never
+        // to the heads at the end of the work, so a change that lands meanwhile is seen next time.
+        let (heads, view, foreign) = sidecar.with_document(|d| {
+            let seen = self.sidecar_seen.lock().unwrap().clone();
+            let own = self.own_changes.lock().unwrap();
+            let foreign = d
+                .get_changes(&seen)
+                .iter()
+                .any(|c| !own.contains(&c.hash()));
+            (d.get_heads(), regdoc::view_of(&*d), foreign)
+        });
+        if !foreign {
+            self.advance_sidecar_seen(&sidecar, heads);
             return;
         }
-        let view = sidecar_view(&sidecar);
         let attachments = self.attachments();
-        let tracked: BTreeMap<String, String> = attachments
-            .iter()
-            .map(|(p, a)| (p.clone(), a.blob.clone()))
-            .collect();
+        let head_blobs = self.head_blobs.lock().unwrap().clone();
         let files = ctx.index().get_all_files();
-        let mut force = Vec::new();
+        let mut force: Vec<String> = Vec::new();
         let mut repair_ops = Vec::new();
-        for (path, doc) in &files {
-            let Some(blob) = tracked.get(path) else {
+        for (path, a) in &attachments {
+            // A row 6 document or an unregistered one is left alone (V2).
+            let Some(generation) = a.generation else {
                 continue;
             };
-            let retired = view
-                .retired
-                .iter()
-                .any(|e| &e.path == path && &e.doc == doc);
-            match registry::canonical(&view, path, blob) {
-                Some(canon) if &canon.doc != doc && !retired => force.push(path.clone()),
-                Some(_) => {}
-                None => {
-                    let generation = attachments
-                        .get(path)
-                        .filter(|a| &a.doc == doc)
-                        .and_then(|a| a.generation)
-                        .unwrap_or_else(|| registry::next_generation(&view, path));
-                    repair_ops.extend(registry::plan_repair(&view, path, doc, generation, blob));
+            // The last decision skipped or failed the file; the next decision handles it.
+            let Some(head_blob) = head_blobs.get(path).filter(|b| *b == &a.blob) else {
+                continue;
+            };
+            if registry::needs_reevaluation(&view, path, &a.doc, &a.blob) {
+                // A document that lost the tie to one live under another path is that document's fork
+                // (arrival registers a fork at `max + 1`, so it always loses). Arriving again would only fork
+                // again on every foreign change, so it stays.
+                let forked = registry::canonical(&view, path, &a.blob)
+                    .is_some_and(|c| files.iter().any(|(p, d)| d == &c.doc && p != path));
+                // Only a clean file arrives; a dirty owner keeps its document until the next decision.
+                let abs = self.project_root.join(path);
+                if !forked
+                    && self
+                        .read_disk(path, &abs)
+                        .is_ok_and(|b| disk_is_blob(&b, &a.blob))
+                {
+                    force.push(path.clone());
                 }
+                continue;
             }
+            repair_ops.extend(registry::plan_repair_attached(
+                &view, path, &a.blob, head_blob, &a.doc, generation,
+            ));
         }
-        if let Err(e) = sidecar_apply(&sidecar, &repair_ops) {
-            warn!(error = %e, "git epochs: repair failed");
+        match sidecar_apply(&sidecar, &repair_ops) {
+            Ok(hash) => self.note_own_sidecar_write(hash),
+            Err(e) => warn!(error = %e, "git epochs: repair failed"),
         }
-        self.remember_sidecar_heads(&sidecar);
+        self.advance_sidecar_seen(&sidecar, heads);
         if !force.is_empty() {
+            let tracked: BTreeMap<String, String> = force
+                .iter()
+                .filter_map(|p| attachments.get(p).map(|a| (p.clone(), a.blob.clone())))
+                .collect();
             let input = SwitchInput {
                 tracked,
                 tree_paths: BTreeSet::new(),
@@ -710,6 +755,19 @@ impl GitEpochs {
             };
             self.switch(ctx, input).await;
         }
+    }
+
+    /// Moves `sidecar_seen` to `heads` and forgets the own changes it has passed.
+    fn advance_sidecar_seen(&self, sidecar: &DocHandle, heads: Vec<ChangeHash>) {
+        sidecar.with_document(|d| {
+            let after: HashSet<ChangeHash> =
+                d.get_changes(&heads).iter().map(|c| c.hash()).collect();
+            self.own_changes
+                .lock()
+                .unwrap()
+                .retain(|h| after.contains(h));
+        });
+        *self.sidecar_seen.lock().unwrap() = heads;
     }
 
     async fn switch(self: &Arc<Self>, ctx: &Arc<HubContext>, input: SwitchInput) {
@@ -919,7 +977,7 @@ impl GitEpochs {
         let mut reg_ops: Vec<RegistryOp> = Vec::new();
         let mut puts: Vec<(String, String)> = Vec::new();
         let mut stale: Vec<String> = Vec::new();
-        let mut records: BTreeMap<(String, Option<String>, Option<&'static str>), Vec<String>> =
+        let mut records: BTreeMap<(String, String, Option<&'static str>), Vec<String>> =
             BTreeMap::new();
         // The attachment each applied row sets, written after the index and registry writes (decision AU).
         let mut applied: Vec<Applied> = Vec::new();
@@ -949,14 +1007,24 @@ impl GitEpochs {
                 // index lists, inside the decision and through the ungated sync, before the notice goes out.
                 Some(DecideAction::OrdinarySync) => {
                     if row == Some(Row::R2) {
+                        let discard = CommitInfo {
+                            message: Some(DISCARD_CHANGE_MESSAGE.to_string()),
+                            time: Some(
+                                std::time::SystemTime::now()
+                                    .duration_since(std::time::UNIX_EPOCH)
+                                    .map_or(0, |d| d.as_secs() as i64),
+                            ),
+                        };
                         let merged = match c.cur.as_ref().and_then(|d| cur_handles.get(d)) {
-                            Some(h) => match self.sync_in_decision(&mut ss, h, c, policy) {
-                                Ok(_) => true,
-                                Err(e) => {
-                                    warn!(path = %c.path, error = %e, "git epochs: the discard merge failed for this file; ordinary sync");
-                                    false
+                            Some(h) => {
+                                match self.sync_in_decision(&mut ss, h, c, policy, Some(&discard)) {
+                                    Ok(_) => true,
+                                    Err(e) => {
+                                        warn!(path = %c.path, error = %e, "git epochs: the discard merge failed for this file; ordinary sync");
+                                        false
+                                    }
                                 }
-                            },
+                            }
                             None => {
                                 warn!(path = %c.path, "git epochs: the file's document is unavailable; ordinary sync");
                                 false
@@ -966,7 +1034,7 @@ impl GitEpochs {
                             records
                                 .entry((
                                     EventKind::Discarded.as_str().to_string(),
-                                    Some("2".into()),
+                                    "2".to_string(),
                                     None,
                                 ))
                                 .or_default()
@@ -982,7 +1050,7 @@ impl GitEpochs {
                     // the document before the registry key moves. Row 4's disk equals the checkpoint.
                     if row == Some(Row::R3) {
                         let merged = match cur_handles.get(doc) {
-                            Some(h) => match self.sync_in_decision(&mut ss, h, c, policy) {
+                            Some(h) => match self.sync_in_decision(&mut ss, h, c, policy, None) {
                                 Ok(_) => true,
                                 Err(e) => {
                                     warn!(path = %c.path, error = %e, "git epochs: the pre-relabel merge failed for this file; ordinary sync");
@@ -1005,7 +1073,7 @@ impl GitEpochs {
                     records
                         .entry((
                             EventKind::MovedForward.as_str().to_string(),
-                            row.map(|r| r.as_str().to_string()),
+                            row.map_or_else(|| "-".to_string(), |r| r.as_str().to_string()),
                             None,
                         ))
                         .or_default()
@@ -1033,7 +1101,6 @@ impl GitEpochs {
                         &collisions,
                         &index_files,
                         &handles,
-                        reeval,
                         c,
                     )
                     .await
@@ -1062,12 +1129,13 @@ impl GitEpochs {
                         stale.push(c.path.clone());
                     }
                     if let Some(event) = done.event {
-                        // A step the arrival itself named (the re-evaluation path, or the disk guard's row 6) wins
-                        // over the decision's row.
+                        // The disk guard's row 6 wins over the decision's row; a re-evaluation has no row and is
+                        // labeled `-`.
                         let step = done
                             .step
                             .map(str::to_string)
-                            .or_else(|| row.map(|r| r.as_str().to_string()));
+                            .or_else(|| row.map(|r| r.as_str().to_string()))
+                            .unwrap_or_else(|| "-".to_string());
                         records
                             .entry((event.as_str().to_string(), step, done.case.map(case_name)))
                             .or_default()
@@ -1092,10 +1160,10 @@ impl GitEpochs {
         }
         // Registry changes follow the pointer.
         self.event("registry".to_string());
-        if let Err(e) = sidecar_apply(&sidecar, &reg_ops) {
-            warn!(error = %e, "git epochs: failed to update the registry");
+        match sidecar_apply(&sidecar, &reg_ops) {
+            Ok(hash) => self.note_own_sidecar_write(hash),
+            Err(e) => warn!(error = %e, "git epochs: failed to update the registry"),
         }
-        self.remember_sidecar_heads(&sidecar);
 
         // The attachments, per applied row only: a skipped or failed file keeps its old blob.
         for a in applied {
@@ -1130,13 +1198,13 @@ impl GitEpochs {
         }
 
         let now = now_ms();
-        for ((kind, step, _case), files) in records {
+        for ((kind, row, case), files) in records {
             self.record(DecisionRecord {
                 kind,
                 time_ms: now,
                 files,
-                step,
-                discarded: None,
+                row,
+                arrival: case.map(str::to_string),
             });
         }
         if !removes.is_empty() {
@@ -1192,7 +1260,6 @@ impl GitEpochs {
         collisions: &BTreeSet<String>,
         index_files: &HashMap<String, String>,
         handles: &HashMap<String, Option<DocHandle>>,
-        reeval: bool,
         c: &Cand,
     ) -> Result<Option<Done>> {
         let canon = registry::canonical(view, &c.path, &c.blob).cloned();
@@ -1234,47 +1301,25 @@ impl GitEpochs {
             DiskWritePolicy::WriteBack => Policy::WriteBack,
         });
         let case_collision = collisions.contains(&c.path);
-        // The decision path goes through `arrival_case`, which assumes the disk equals the blob (row 5). The
-        // re-evaluation path keeps the old `arrive` until GS-7 migrates it: it can run on a disk that differs
-        // from the blob (a document that lost a tie while its owner's file is dirty), where `arrival_case`
-        // could write the canonical text over uncommitted work.
-        let (action, event, step, case) = if reeval {
-            let out = arrive(&ArrivalInput {
-                peer: Peer::Hub,
-                policy: arrival_policy,
-                kind: c.kind,
-                disk: disk_cmp.clone(),
-                doc: doc_content.clone(),
-                blob: blob_cmp.clone(),
-                attached,
-                // The sidecar's `retired` map no longer influences a decision (GS-22 deletes the field).
-                retired_by_other: false,
-                jj,
-                canonical_unavailable: unavailable,
-                live_under_other_path: live_elsewhere,
-                fork_syncs: Some(true),
-                case_collision,
-            });
-            (out.action, out.event, Some(out.step.as_str()), None)
-        } else {
-            let out = arrival_case(&ArrivalCaseInput {
-                peer: Peer::Hub,
-                role: Role::Owner,
-                policy: arrival_policy,
-                kind: c.kind,
-                disk: disk_cmp.clone(),
-                doc: doc_content.clone(),
-                attached,
-                canonical_unavailable: unavailable,
-                live_under_other_path: live_elsewhere,
-                fork_syncs: Some(true),
-                case_collision,
-            });
-            (out.action, out.event, None, Some(out.case))
-        };
+        // Arrival goes through `arrival_case`, which assumes the disk equals the blob (row 5). The disk guard below
+        // covers an edit made after the caller measured the disk, for a decision and a re-evaluation alike.
+        let out = arrival_case(&ArrivalCaseInput {
+            peer: Peer::Hub,
+            role: Role::Owner,
+            policy: arrival_policy,
+            kind: c.kind,
+            disk: disk_cmp.clone(),
+            doc: doc_content.clone(),
+            attached,
+            canonical_unavailable: unavailable,
+            live_under_other_path: live_elsewhere,
+            fork_syncs: Some(true),
+            case_collision,
+        });
+        let (action, event, case) = (out.action, out.event, Some(out.case));
         let generation = registry::next_generation(view, &c.path);
         let mut guarded: Option<Cand> = None;
-        if !reeval && action != ArrivalAction::OrdinarySync {
+        if action != ArrivalAction::OrdinarySync {
             // The disk guard (decision AQ): an edit made after the decision measured the disk must not be
             // overwritten, nor become the baseline of a document it is not in. Re-read under the caller's
             // `ss_mutex` guard, so the checkpoint written afterward matches what was read.
@@ -1304,7 +1349,7 @@ impl GitEpochs {
             generation: None,
             reg_ops: Vec::new(),
             event,
-            step,
+            step: None,
             case,
         };
 
@@ -1334,22 +1379,6 @@ impl GitEpochs {
                 done.doc = Some(h.document_id().to_string());
                 done.generation = canon.as_ref().map(|e| e.generation);
                 done.flip = Some(h.document_id().to_string());
-            }
-            // Interim mapping (GS-6a-3 replaces it, decision CA): row 5 never retires. The own canonical document
-            // holds live edits git did not write, so the hub joins it and writes its text to the disk.
-            ArrivalAction::RetireCreateFlip => {
-                let h = canon_handle.ok_or_else(|| Error::Sync("canonical doc missing".into()))?;
-                let hash = self.write_doc_to_disk(&h, c, &abs, policy)?;
-                self.checkpoint(ss, &h, c, &hash);
-                done.event = Some(EventKind::Joined);
-                done.doc = Some(h.document_id().to_string());
-                done.generation = canon.as_ref().map(|e| e.generation);
-            }
-            ArrivalAction::ReBaseline => {
-                let h = canon_handle.ok_or_else(|| Error::Sync("canonical doc missing".into()))?;
-                self.checkpoint(ss, &h, c, &c.disk_hash);
-                done.doc = Some(h.document_id().to_string());
-                done.generation = canon.as_ref().map(|e| e.generation);
             }
             ArrivalAction::JoinAndWarn | ArrivalAction::JoinWithNotice => {
                 let h = canon_handle.ok_or_else(|| Error::Sync("canonical doc missing".into()))?;
@@ -1401,8 +1430,8 @@ impl GitEpochs {
             ArrivalAction::OrdinarySync => {
                 done.event = None;
             }
-            ArrivalAction::StayLive | ArrivalAction::DetachAndAsk => {
-                // The hub reaches these only for a jj or retired file, which row 5 no longer sends here.
+            ArrivalAction::DetachAndAsk => {
+                // `arrival_case` never returns this: the hub is always the owner.
                 debug_assert!(false, "unreachable arrival action {:?}", action);
                 return Err(Error::Sync("unexpected arrival action".into()));
             }
@@ -1418,11 +1447,12 @@ impl GitEpochs {
         h: &DocHandle,
         c: &Cand,
         policy: DiskWritePolicy,
+        commit: Option<&CommitInfo>,
     ) -> Result<SyncResult> {
         let abs = self.project_root.join(&c.path);
         let result = match c.kind {
-            Kind::Text => sync_document(h, &abs, ss, policy),
-            Kind::Binary => sync_binary_document(h, &abs, ss, policy),
+            Kind::Text => sync_document_gated(h, &abs, ss, policy, &NoGate, commit),
+            Kind::Binary => sync_binary_document_gated(h, &abs, ss, policy, &NoGate, commit),
         };
         self.event(format!("sync:{}", c.path));
         result
@@ -1547,8 +1577,8 @@ struct Done {
     generation: Option<i64>,
     reg_ops: Vec<RegistryOp>,
     event: Option<EventKind>,
-    /// The G9 step: `Some` on the re-evaluation path (until GS-7 migrates it) and when the disk guard fell back to
-    /// row 6; `None` when the decision's row is the label.
+    /// The row that labels the record when the disk guard fell back to row 6; `None` when the decision's row (or `-`
+    /// for a re-evaluation) is the label.
     step: Option<&'static str>,
     /// The arrival case (decision path only); GS-8's status route reads it.
     case: Option<ArrivalCaseKind>,

@@ -2,7 +2,7 @@
 title: 'GS-18b: Extension: re-evaluation and repair (V2, the relabel orphan, the repair guard)'
 date: 2026-12-01
 description: Gives the extension's reevaluate the same rule as the hub's, re-running arrival only for a registered document that lost the tie, repairs a relabeled key from the attachment (gen not null, key gone, blob equal to HEAD's), covers the replaced-sidecar case, and defers both repair and re-evaluation while the gate is closed or a decision is in progress. Absorbs the repair guard tests of the deleted GS-18a.
-status: todo
+status: done
 depends-on: [gs-13c1, gs-16, gs-17a]
 lane: B
 epic: ../2026-11-30-git-epochs-simplification.md
@@ -119,30 +119,30 @@ from GS-17a. Each fails today for the reason given.
 
 ## Checklist
 
-- [ ] `OtherPeer.replaceSidecar(): Promise<string>` in `clone-harness.ts`: `const h = this.repo.import<Sidecar>(A.save(createSidecar()))`
+- [x] `OtherPeer.replaceSidecar(): Promise<string>` in `clone-harness.ts`: `const h = this.repo.import<Sidecar>(A.save(createSidecar()))`
   (`createSidecar` from `@quarto/quarto-git-epochs`, so the test does not spell the sidecar's maps), set the index's
   `epochs` key to `h.documentId` with `this.index.change`, `await this.flush()`, rebuild `this.registry` on the new
   sidecar, and return the document id.
-- [ ] `RegistryClient.repairAttached(a: { path: string; doc: string; gen: number; attachBlob: string; headBlob: string }): void`
+- [x] `RegistryClient.repairAttached(a: { path: string; doc: string; gen: number; attachBlob: string; headBlob: string }): void`
   (`registry-client.ts`): `const plan = repairAttached(this.view(), { path: a.path, attachBlob: a.attachBlob, currentBlob: a.headBlob, doc: a.doc, generation: a.gen }); if (plan) this.register(plan);`
   where `repairAttached` is GS-3b's pure function (`registry.ts`, object form `repairAttached(view, { path, attachBlob, currentBlob, doc, generation })`; it returns the planned `Entry` or `null` and plans
   nothing unless the key is gone and `attachBlob` equals `currentBlob`). It replaces `RegistryClient.repair(attached,
   headBlob)` (near line 166), which has no caller afterward and is deleted here; the old pure `repair` in `registry.ts`
   stays until GS-23b (there is no rename step: `repairAttached` is the final name).
-- [ ] `RegistryClient.onSidecarChange` (near lines 28 and 110) fires for local and remote changes, so "the peer's own
+- [x] `RegistryClient.onSidecarChange` (near lines 28 and 110) fires for local and remote changes, so "the peer's own
   sidecar writes never trigger re-evaluation" needs a mechanism. Test first: `register`, `moveForward`, and
   `repairAttached` fire no change listener of this client, and a change by `OtherPeer` fires one. Implement with a
   `private localWrites = 0` counter incremented around each `this.h.update(...)`, with the listener returning while it
   is above zero. If the test shows that automerge-repo delivers the event after `update` returns, replace the counter
   by tagging: after each write record `this.ownHeads = JSON.stringify(this.h.heads())`, and have the listener skip an
   event whose current heads equal `ownHeads`.
-- [ ] `reevaluate()` (`clone-sync.ts` near line 624): for each attached file with `a.state === 'attached'` (read from
+- [x] `reevaluate()` (`clone-sync.ts` near line 624): for each attached file with `a.state === 'attached'` (read from
   the attachment store, `this.attachments`), call `needsReevaluation(view, { path: rel, attachedDoc: a.doc, blob: a.blob })` (GS-3b: registered
   and lost the tie); when true, run arrival for the file as today (`arriveFile`). Otherwise call
   `this.o.registry.repairAttached(...)` when `a.gen !== null` and `this.blobs[rel] === a.blob`, passing `a.gen` as
   `gen`. Remove the `view.retired` branch and the `superseded.add` (GS-23a deletes the set), and every `a.gen ?? 0` read that
   GS-12a left in `reevaluate` and `onSidecarSwitched` (the `gen !== null` guard replaces the fallback).
-- [ ] **A detached entry with `doc: null` watches the registry** (decision BQ). `reevaluate()` also visits each attachment
+- [x] **A detached entry with `doc: null` watches the registry** (decision BQ). `reevaluate()` also visits each attachment
   with `a.state === 'detached'` and `a.doc === null`: when the registry now holds the key `(path, a.blob)` (some document
   is registered at that blob; use the view's canonical lookup, which GS-3b exposes), it shows the ordinary detach notice
   once per session with the "Adopt shared version" action of GS-13c-1 (the entry's `noticed` flag is already true from
@@ -151,21 +151,21 @@ from GS-17a. Each fails today for the reason given.
   the user has not adopted), and it changes nothing else: the entry keeps `doc: null` until the user adopts, which goes through
   `attach(rel, canonical, { blob, gen, write })` like any other detached file. The same pass runs when the gate is open
   (test 3's deferral applies).
-- [ ] `onSidecarSwitched` (near line 612) no longer loops `repair` itself: it calls `reevaluate()`, which repairs
+- [x] `onSidecarSwitched` (near line 612) no longer loops `repair` itself: it calls `reevaluate()`, which repairs
   and re-evaluates together. Both entry points defer while `deciding` is true or the gate is closed: they set
   `reevalWanted` and return, and the decision's `finally` and the gate's reopen run the deferred work once.
   The decision's `finally` near line 401 also calls `reevaluate` when `reevalWanted` is set, but it runs inside
   `CloneGate.runTick` while the gate still reports closed, so `reevaluate` re-defers there; the gate's reopen is the
   call that works.
-- [ ] **Wire `CloneGate`'s `onReopen` to `reevaluate`** (`clone-sync.ts` near line 254, where `start()` builds the gate:
+- [x] **Wire `CloneGate`'s `onReopen` to `reevaluate`** (`clone-sync.ts` near line 254, where `start()` builds the gate:
   `onReopen: () => this.h.reconcileOpenBuffers()` today). Make it `onReopen: () => { this.h.reconcileOpenBuffers(); if
   (this.reevalWanted) void this.reevaluate(); }`. `CloneGate.observeReopen` (`gate.ts` near line 68) calls it once per
   closed episode with the gate open and no decision running, so `reevaluate`'s guard (`this.deciding || this.isClosed()`,
   near line 626) passes. Tests 3 and 11 pin it.
-- [ ] The persisted-entry check of the deleted GS-18a is gone: an attachment's `doc`, `blob`, and `gen` are fields of one
+- [x] The persisted-entry check of the deleted GS-18a is gone: an attachment's `doc`, `blob`, and `gen` are fields of one
   record, so a baseline or registration for a document the file is not attached to cannot occur. Note it in "Notes
   from the run" and keep the restart variants of test 7 as the proof.
-- [ ] Gate: the vitest suite in `vscode-sync-experiment` and its typecheck.
+- [x] Gate: the vitest suite in `vscode-sync-experiment` and its typecheck.
 
 ## Out of scope
 
@@ -174,7 +174,29 @@ The hub side (GS-7), the attachment fields and their lifecycle sites (GS-12a), a
 
 ## Notes from the run
 
-(Filled in when the plan runs.)
+Ran as one session (part 1 and part 2, two commits).
+
+- **Done:** `RegistryClient.repairAttached` (the old `repair` deleted) and the `localWrites` counter (the test showed
+  automerge-repo emits `change` synchronously inside `update`, so the counter suffices; no heads tagging); `reevaluate`
+  reads the attachment, runs arrival only on `needsReevaluation`, repairs only for `gen !== null` and `a.blob === HEAD`;
+  `onSidecarSwitched` just calls `reevaluate`; the `retired` branch and every `a.gen ?? 0` are gone; `onReopen` runs a
+  deferred `reevaluate`; a detached `doc: null` entry offers the adopt notice once per session (`adoptOffered`);
+  `OtherPeer.replaceSidecar()`.
+- **The persisted-entry check of the deleted GS-18a** is gone by construction: `doc`, `blob`, `gen` live in one
+  attachment record. The restart variant of test 7 (`the repair survives a restart`) is the proof.
+- **Decided:** test 7's "flip to another document" and "dirty loser detaches" bullets have no dedicated test: repair
+  reads `a.doc` from the one record, and the dirty-loser path is arrival's, covered by GS-13c. Test 5's "moved on" arm is
+  covered by the commit test (new HEAD blob; the old key is never re-added). Test 11 cannot isolate `onReopen` from a
+  decision: removing `index.lock` also triggers a decision in this harness, so it asserts that nothing runs while closed
+  and a pass runs after the reopen.
+- **`reset-mixed-clone.json`** (1 scenario added) passes on the old rule too, because the old rule's trigger (own
+  sidecar writes) is not reachable in this harness ordering; it is kept as a regression guard.
+- **Updated tests:** the superseded test (test 9) and the "relabels its own doc at max+1" test in `clone-modes.test.ts`:
+  the relabeled doc now loses the tie and the clean file joins the canonical doc through re-evaluation, as its title said
+  GS-18b would do.
+- **Pre-existing red:** two tests in `keystrokes-during-pause.test.ts` (GS-15) fail identically on the integration tip
+  without this plan's changes (checked by reverting `clone-sync.ts` and `registry-client.ts`).
+- Snapshots: none.
 
 ## Clears
 

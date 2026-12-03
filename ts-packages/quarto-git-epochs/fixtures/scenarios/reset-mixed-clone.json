@@ -1,0 +1,114 @@
+{
+  "id": "reset-mixed-clone",
+  "title": "reset --mixed on a clone peer whose relabeled document loses the tie to another peer's document keeps the disk and the document (row 4, no arrival)",
+  "peers": [
+    "clone"
+  ],
+  "steps": [
+    {
+      "git": [
+        "init",
+        "-b",
+        "main"
+      ]
+    },
+    {
+      "git": [
+        "config",
+        "user.email",
+        "t@example.com"
+      ]
+    },
+    {
+      "git": [
+        "config",
+        "user.name",
+        "T"
+      ]
+    },
+    {
+      "git": [
+        "config",
+        "core.autocrlf",
+        "false"
+      ]
+    },
+    {
+      "git": [
+        "config",
+        "commit.gpgsign",
+        "false"
+      ]
+    },
+    {
+      "write": {
+        "path": "a.qmd",
+        "content": "one\n"
+      }
+    },
+    {
+      "git": [
+        "add",
+        "a.qmd"
+      ]
+    },
+    {
+      "git": [
+        "commit",
+        "-m",
+        "base"
+      ]
+    },
+    {
+      "write": {
+        "path": "a.qmd",
+        "content": "two\n"
+      }
+    },
+    {
+      "sync": true
+    },
+    {
+      "git": [
+        "add",
+        "a.qmd"
+      ]
+    },
+    {
+      "git": [
+        "commit",
+        "-m",
+        "two"
+      ]
+    },
+    {
+      "sync": true
+    },
+    {
+      "peerRegister": {
+        "path": "a.qmd",
+        "at": "HEAD~1",
+        "doc": "new",
+        "text": "one\n"
+      }
+    },
+    {
+      "git": [
+        "reset",
+        "--mixed",
+        "HEAD~1"
+      ]
+    },
+    {
+      "sync": true,
+      "expect": {
+        "doc": {
+          "a.qmd": "two\n"
+        },
+        "disk": {
+          "a.qmd": "two\n"
+        }
+      }
+    }
+  ]
+}

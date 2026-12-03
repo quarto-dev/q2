@@ -347,7 +347,11 @@ async function startProject(root: string, context: vscode.ExtensionContext): Pro
     // QUARTO_HUB_TEST_* are test-only seams for the Playwright tests (GE-9): shorter waits.
     const flipWaitMs = Number(process.env.QUARTO_HUB_TEST_FLIP_WAIT_MS) || undefined;
     const swapTimeoutMs = Number(process.env.QUARTO_HUB_TEST_SWAP_TIMEOUT_MS) || undefined;
-    const sync = new ProjectSync(root, meta, getIdentity(context), host, { flipWaitMs, swapTimeoutMs });
+    const sync = new ProjectSync(root, meta, getIdentity(context), host, {
+      flipWaitMs,
+      swapTimeoutMs,
+      autoRevertDiscardedBuffers: vscode.workspace.getConfiguration('quartoHub.git').get<boolean>('autoRevertDiscardedBuffers', false),
+    });
     projects.set(root, sync);
     await sync.start();
   } catch (err) {

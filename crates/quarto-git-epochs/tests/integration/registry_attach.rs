@@ -22,7 +22,6 @@ fn apply(v: &RegistryView, ops: &[RegistryOp]) -> Vec<Entry> {
                 let p = parse_key(key).unwrap();
                 entries.retain(|e| !(e.path == p.path && e.blob == p.blob && e.doc == p.doc));
             }
-            RegistryOp::Retire { .. } => panic!("unexpected retire"),
         }
     }
     entries.sort_by(|a, b| (&a.path, &a.blob, &a.doc).cmp(&(&b.path, &b.blob, &b.doc)));
@@ -37,10 +36,7 @@ fn every_fixture_row() {
     for r in rows {
         let id = r["id"].as_str().unwrap();
         let entries: Vec<Entry> = serde_json::from_value(r["entries"].clone()).unwrap();
-        let v = RegistryView {
-            entries,
-            retired: vec![],
-        };
+        let v = RegistryView { entries };
         let a = &r["args"];
         let s = |k: &str| a[k].as_str().unwrap().to_string();
         let expected = &r["expected"];

@@ -89,6 +89,8 @@ describe('notice constants', () => {
       EDITOR_ONLY_NO_FLIP: 'The project owner has not switched versions yet. Keep waiting?',
       FILES_DETACHED:
         '{n} files are detached: your checked-out version differs from the shared one. Your edits to them no longer reach the project.',
+      FILES_DETACHED_ONE:
+        '1 file is detached: your checked-out version differs from the shared one. Your edits to it no longer reach the project.',
       FILES_JOINED_LIVE:
         '{n} files joined live edits from collaborators that are not committed to git.',
       ADOPT_CONFIRM: 'This file has uncommitted changes. Replace it with the shared version?',
@@ -115,6 +117,8 @@ describe('notice constants', () => {
       NOTICE_OWNER_DISCARDED_THIS_FILE: 'The project owner discarded uncommitted changes to this file.',
       NOTICE_STOPPED_SYNCING:
         '{n} files stopped syncing because you discarded or stashed your changes. They can resume when their text matches the shared version again.',
+      NOTICE_STOPPED_SYNCING_ONE:
+        '1 file stopped syncing because you discarded or stashed your changes. It can resume when its text matches the shared version again.',
       NOTICE_REVERT_BUFFER:
         "Git replaced {path} while it had unsaved changes, and VS Code will not save over it. Use the File menu's Revert File to keep syncing.",
     });

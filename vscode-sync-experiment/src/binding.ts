@@ -54,6 +54,8 @@ export class Binding {
     this.sync.afterApply = () => this.render();
     this.sync.onLocalEditBatch = () => hooks.onLocalEdit?.();
     this.sync.suspended = hooks.suspended ?? null;
+    this.sync.inertHook = hooks.inert ?? null;
+    this.sync.onInertEdit = hooks.onInertEdit ?? null;
     bindings.set(document.uri.toString(), this);
     this.sync.start(); // the buffer may lag the doc at bind time
   }
@@ -75,8 +77,23 @@ export class Binding {
   }
 
   /** Bring the buffer to the doc's text now. */
-  reconcile(): void {
-    void this.sync.applyRemote();
+  reconcile(): Promise<void> {
+    return this.sync.applyRemote();
+  }
+
+  /** The decision's step 5: the buffer follows the document even while the gate is closed (GS-15). */
+  reset(): Promise<void> {
+    return this.sync.resetToDoc();
+  }
+
+  /** The mirror takes the document's current state; the buffer is untouched (GS-15). */
+  resetMirror(): void {
+    this.sync.resetMirror();
+  }
+
+  /** The re-pair's splice (GS-13c-2b). */
+  splice(): Promise<void> {
+    return this.sync.splice();
   }
 
   /** The text and heads the binding believes the buffer and the document share. */

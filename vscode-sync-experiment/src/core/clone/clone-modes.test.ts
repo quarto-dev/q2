@@ -141,7 +141,7 @@ describe('startup rule (spec 9)', () => {
     expect((await readRecord(e.clone))?.head).toBe(git(e.clone, 'rev-parse', 'HEAD'));
   });
 
-  it('the documented gap: an offline reset --hard with an unchanged HEAD merges the reset content as an edit', async () => {
+  it('an offline reset --hard with an unchanged HEAD is row 2 (GS-16 closes the documented gap): the file detaches and the document keeps the live edit', async () => {
     const e = await env({ 'a.qmd': 'A\n' });
     const doc = docIdOf(e, 'a.qmd')!;
     await e.other.edit(doc, 'A live\n');
@@ -149,8 +149,9 @@ describe('startup rule (spec 9)', () => {
     await e.sync.dispose();
     git(e.clone, 'reset', '-q', '--hard');
     await e.restart();
-    expect(docIdOf(e, 'a.qmd')).toBe(doc);
-    expect(e.sync.docText('a.qmd')).toBe('A\n'); // pinned: the live edit is overwritten, as the contract says
+    expect(e.sync.cloneState()!.lastRows['a.qmd']).toBe(2);
+    expect(e.sync.cloneState()!.detached).toEqual(['a.qmd']);
+    expect(e.sync.docText('a.qmd')).toBe('A live\n');
   });
 
   it('a detached file stays detached across a restart', async () => {
@@ -260,13 +261,13 @@ describe('the registry races and retirement (specs 11, 13)', () => {
     }
   });
 
-  it('a file attached to a doc another peer retired stays attached and live, and is listed as superseded', async () => {
+  it('a file attached to a doc another peer retired stays attached and live; re-evaluation no longer lists it as superseded (GS-18b)', async () => {
     const e = await env({ 'a.qmd': 'A\n' });
     const doc = docIdOf(e, 'a.qmd')!;
     await e.other.retire('a.qmd', blobOf(e, 'a.qmd'), doc);
-    await waitFor(() => e.sync.cloneState()!.superseded.includes('a.qmd'), 'superseded');
+    await sleep(600);
+    expect(e.sync.cloneState()!.superseded).toEqual([]);
     expect(docIdOf(e, 'a.qmd')).toBe(doc);
-    expect(e.host.notifier.statuses.filter(Boolean).pop()).toContain('1 superseded');
     await e.other.edit(doc, 'still live\n');
     await waitFor(async () => (await readDisk(e, 'a.qmd')) === 'still live\n', 'live edit still arrives');
   });
@@ -301,7 +302,7 @@ describe('the late reload (spec 12)', () => {
 });
 
 describe('a commit whose new blob already has a canonical doc', () => {
-  it('relabels its own doc at max+1 and does not displace the canonical doc (row 3; joining it is GS-18b\'s re-evaluation)', async () => {
+  it("relabels its own doc at max+1, does not displace the canonical doc, and joins it through re-evaluation (row 3, GS-18b)", async () => {
     const e = await env({ 'a.qmd': 'A\n' });
     const mine = docIdOf(e, 'a.qmd')!;
     await editDisk(e, 'a.qmd', 'A committed\n');
@@ -310,11 +311,15 @@ describe('a commit whose new blob already has a canonical doc', () => {
     // The hub owner committed the same content first: its doc is registered on the new blob with the lowest generation.
     const hubs = await e.other.register('a.qmd', blobOf(e, 'a.qmd'), 'A committed\n', -1);
     await waitFor(() => e.sync.registryView().entries.some((x) => x.doc === hubs), 'registration');
-    await e.settle(() => e.sync.registryView().entries.some((x) => x.doc === mine && x.blob === blobOf(e, 'a.qmd')) || docIdOf(e, 'a.qmd') === hubs);
-    await waitFor(() => e.sync.attachmentOf('a.qmd')?.blob === blobOf(e, 'a.qmd'), 'the relabel');
-    const entry = e.sync.registryView().entries.find((x) => x.doc === mine && x.blob === blobOf(e, 'a.qmd'))!;
-    expect(entry.gen).toBeGreaterThan(-1); // the established doc keeps the lowest generation
-    expect(e.sync.attachmentOf('a.qmd')).toMatchObject({ doc: mine, gen: entry.gen });
+    await e.settle();
+    const blob = blobOf(e, 'a.qmd');
+    // the established doc keeps its own entry above the canonical one; the canonical doc is never displaced
+    await waitFor(() => e.sync.registryView().entries.some((x) => x.doc === mine && x.blob === blob), 'the relabeled entry');
+    expect(e.sync.registryView().entries.find((x) => x.doc === mine && x.blob === blob)!.gen).toBeGreaterThan(-1);
+    expect(e.sync.registryView().entries.find((x) => x.doc === hubs)!.gen).toBe(-1);
+    // the relabeled doc lost the tie, so the clean file joins the canonical doc
+    await waitFor(() => docIdOf(e, 'a.qmd') === hubs, 'joined the canonical doc');
+    expect(await readDisk(e, 'a.qmd')).toBe('A committed\n');
   });
 });
 

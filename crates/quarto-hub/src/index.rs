@@ -1194,7 +1194,7 @@ mod tests {
 
     // ---- Flat registry concurrency (Gate 0 item 6, Rust side) ---------------
     //
-    // The sidecar's `entries` and `retired` maps are flat (key = path NUL blob
+    // The sidecar's `entries` map is flat (key = path NUL blob
     // NUL docId). These are the same checks the TypeScript package runs, here
     // against the Rust automerge crate with two actors.
 
@@ -1207,7 +1207,6 @@ mod tests {
         d.transact::<_, _, automerge::AutomergeError>(|tx| {
             tx.put(ROOT, "version", 1_i64)?;
             tx.put_object(ROOT, "entries", ObjType::Map)?;
-            tx.put_object(ROOT, "retired", ObjType::Map)?;
             Ok(())
         })
         .unwrap();
@@ -1301,12 +1300,12 @@ mod tests {
     }
 
     #[test]
-    fn retired_entry_survives_a_concurrent_delete_and_nul_keys_and_ints_round_trip() {
+    fn nul_keys_and_ints_round_trip_through_a_concurrent_put_and_delete() {
         let mut base = sidecar();
         let k = key("p", "b", "d");
         put_entry(&mut base, "entries", &k, 0);
         let (mut a, mut b) = two_actors(&base);
-        put_entry(&mut a, "retired", &k, 5);
+        put_entry(&mut a, "entries", &k, 5);
         b.transact::<_, _, automerge::AutomergeError>(|tx| {
             let m = tx.get(ROOT, "entries")?.unwrap().1;
             tx.delete(&m, &k)?;
@@ -1314,11 +1313,11 @@ mod tests {
         })
         .unwrap();
         a.merge(&mut b).unwrap();
-        // Save and load: the NUL byte in the key and the integer both survive.
+        // Save and load: the NUL byte in the key and the integer both survive, and the put wins the delete.
         let loaded = Automerge::load(&a.save()).unwrap();
-        assert_eq!(keys_of(&loaded, "retired"), vec![k.clone()]);
-        let retired = map_of(&loaded, "retired");
-        let (v, _) = loaded.get(&retired, &k).unwrap().unwrap();
+        assert_eq!(keys_of(&loaded, "entries"), vec![k.clone()]);
+        let entries = map_of(&loaded, "entries");
+        let (v, _) = loaded.get(&entries, &k).unwrap().unwrap();
         assert!(matches!(
             v,
             automerge::Value::Scalar(ref s) if matches!(s.as_ref(), automerge::ScalarValue::Int(5))

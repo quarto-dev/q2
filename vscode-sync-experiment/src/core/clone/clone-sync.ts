@@ -6,6 +6,7 @@
  * Decisions implemented: G9 (arrival), G10 (startup), G13 (removals), G14 (tracked and untracked files), G19 and G21
  * (identity re-verified at startup), G27 (detached files are inert).
  */
+import { diskIsBlob } from './blob-id';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
@@ -15,6 +16,10 @@ import { isBinaryDocument, isBinaryExtension, isTextDocument } from '@quarto/qua
 import {
   ADOPT_CONFIRM,
   FILES_DETACHED,
+  FILES_DETACHED_ONE,
+  NOTICE_REVERT_BUFFER,
+  NOTICE_STOPPED_SYNCING,
+  NOTICE_STOPPED_SYNCING_ONE,
   DISCARD_CHANGE_MESSAGE,
   FILES_DETACHED_ACTIONS,
   FILES_JOINED_LIVE,
@@ -23,13 +28,13 @@ import {
   arrive,
   arrivalCase,
   canonical,
+  needsReevaluation,
   caseCollisions,
   decide as decideRow,
   plainCommits,
   formatNotice,
   liveElsewhere,
   normalizeText,
-  startupDecision,
   type ArrivalCaseOutput,
   type ArrivalOutput,
   type ControllerProbe,
@@ -46,9 +51,9 @@ import { type RepoIdentity, verifyIdentity } from './attach';
 import { CloneGate } from './gate';
 import { type PointerBatch, type PointerWriter, emptyBatch, isEmptyBatch } from './pointer-writer';
 import { Attachments, isOwnWrite, type AttachHost, type Attachment, type WriteHooks } from './attachments';
-import { diskBaselineKey } from './baseline';
+import { diskBaselineKey, docTextAt } from './baseline';
 import { CLONE_MODE, Reconciler, type MergeResult, type ReconcileHost } from './reconcile';
-import { RecordQueue, readRecord } from './record';
+import { RecordQueue, readRecord, writeRecord } from './record';
 import { RegistryClient } from './registry-client';
 
 /** What a clone peer reads from the disk: the comparison key is CRLF-normalized text, or a byte hash. */
@@ -74,6 +79,16 @@ export interface CloneHost {
   isBound(rel: string): boolean;
   /** Bring every open buffer up to its doc: edits that arrived while the gate was closed were dropped. */
   reconcileOpenBuffers(): void;
+  /** The re-pair's splice (GS-13c-2b): the buffer's difference from the binding's mirror, into the document at the mirror's heads. */
+  spliceBuffer(rel: string): Promise<void>;
+  /** Bring the buffer to the document's text and reset the binding's mirror to it, even while the gate is closed (awaited). */
+  resetBuffer(rel: string): Promise<void>;
+  /** Set the binding's mirror to the document's current text and heads, leaving the buffer alone (an owner's row 2 merged the disk). */
+  resetMirror(rel: string): void;
+  /** The open buffer's text, or null when no buffer is open. */
+  bufferText(rel: string): string | null;
+  /** Show the editor and revert the buffer to the disk, discarding its unsaved text (GS-13c-2c; the experimental setting). */
+  revertBuffer(rel: string): Promise<void>;
   /** Follow the owner's pointer for the untracked files (G14) after the tracked ones are attached. */
   followPointer(untracked: (rel: string) => boolean, attach: (rel: string, handle: DocHandle<FileDoc>) => Promise<void>): Promise<void>;
   loadDoc(docId: string, signal: AbortSignal): Promise<DocHandle<FileDoc>>;
@@ -82,8 +97,8 @@ export interface CloneHost {
   mirrorOf(rel: string): { text: string; heads: UrlHeads } | null;
   /** A buffer is open for the file (open, not merely bound). */
   hasBuffer(rel: string): boolean;
-  /** The body is GS-13c-2a's: a dirty buffer met a rewrite. A no-op until then. */
-  markBufferStale(rel: string): void;
+  /** A buffer is open and has unsaved changes. */
+  isBufferDirty(rel: string): boolean;
   /** `CloneHost.writeDoc`: the intent write's disk write (the document to the file). */
   writeDoc(rel: string, doc: FileDoc): Promise<void>;
   /** The detached or superseded set changed: refresh the status bar. */
@@ -102,6 +117,8 @@ export interface CloneSyncOptions {
   writeHooks?: WriteHooks;
   /** Which column of the decision table this peer runs. GS-17a derives it; until then it is always `'clone'`. */
   role?: 'owner' | 'clone';
+  /** The experimental setting (GS-13c-2c): revert a stale dirty buffer instead of only showing `NOTICE_REVERT_BUFFER`. Default false. */
+  autoRevertDiscardedBuffers?: boolean;
   /** Test seam: awaited once per arriving file, after the case is chosen and before the disk guard re-reads the file. */
   beforeArrival?: (rel: string) => void | Promise<void>;
   /** Test seam: awaited before each attach; a throw makes that attach fail before it changes anything. */
@@ -152,6 +169,8 @@ export interface CloneState {
   superseded: string[];
   /** Per path, the row the latest decision returned (1 to 6), or '-' for a path that was not a candidate. */
   lastRows: Record<string, DecisionRowNumber | '-'>;
+  /** Decisions completed since this engine started, the startup decision included (`lastRows` holds the latest one's rows). */
+  decisions: number;
 }
 
 export class CloneSync {
@@ -174,15 +193,27 @@ export class CloneSync {
   /** The path whose file event is being reported to the gate and is this peer's own write (derived, not remembered). */
   private ownEvent: string | null = null;
   private readonly reconciler: Reconciler;
-  /** Decisions requested by the stale-blob guard; GS-13b replaces the stub with the real request path and latch. */
+  /** Every per-file decision request that got through the latch, in order (a test measurement). */
   readonly decisionRequests: string[] = [];
+  /** The per-file latch (GS-13b), the twin of the hub's `backstop_latch`: paths with a request outstanding until the next decision. */
+  private readonly requestLatch = new Set<string>();
   private lastRows: Record<string, DecisionRowNumber | '-'> = {};
+  private decisionCount = 0;
   /** The paths the latest decision's per-file loop could not act on (decision BF). */
   private dropped = new Set<string>();
   private reevalWanted = false;
+  /** Paths whose detached `doc: null` entry already offered the shared version this session (GS-18b, decision BQ). */
+  private readonly adoptOffered = new Set<string>();
   private deciding = false;
+  /** True from the first step of the startup until its decision ends: bindings made meanwhile see a decision in progress. */
+  private startingUp = false;
   private disposed = false;
-  private batchNotices = { detached: new Set<string>(), joined: new Set<string>() };
+  private batchNotices = { detached: new Set<string>(), joined: new Set<string>(), stopped: new Set<string>(), revert: new Set<string>() };
+  /**
+   * The detached paths that have seen a disk event since they detached (GS-13c-1). The reattach test runs only for
+   * these, so it never runs for the rewrite that caused the detach (finding F-101). Not persisted.
+   */
+  private readonly eventSinceDetach = new Set<string>();
   private readonly unsubscribes: (() => void)[] = [];
 
   constructor(
@@ -198,10 +229,12 @@ export class CloneSync {
     const host: AttachHost = {
       switchTo: (rel, handle, o) => h.switchTo(rel, handle, o),
       readDisk: (rel) => h.readDisk(rel),
-      markBufferStale: (rel) => h.markBufferStale(rel),
+      markBufferStale: (rel) => this.markBufferStale(rel),
       hasBuffer: (rel) => h.hasBuffer(rel),
       setInert: (rel, inert) => h.setInert(rel, inert),
-      isDeciding: () => this.deciding,
+      // `attach` marks the disk rewritten while a decision runs (git may have rewritten it). The startup decision attaches
+      // every file of a first run over an untouched disk, so it does not count: only a write marks a file rewritten there.
+      isDeciding: () => this.deciding && !this.startingUp,
       noteDiskRewritten: (rel) => {
         const a = this.attachments.get(rel);
         if (a) a.diskRewritten = true;
@@ -212,15 +245,12 @@ export class CloneSync {
       readDisk: (rel) => h.readDisk(rel),
       writeDoc: (rel, doc) => h.writeDoc(rel, doc),
       isBound: (rel) => h.isBound(rel),
-      backstop: () => false, // GS-13b supplies the body
+      backstop: (rel, disk) => this.backstop(rel, disk),
       staleBlob: (rel) => {
         const a = this.attachments.get(rel);
         return !!a && a.blob !== null && rel in this.blobs && a.blob !== this.blobs[rel];
       },
-      requestDecision: (rel) => {
-        this.decisionRequests.push(rel); // GS-13b: the real request path and its per-file latch
-        h.log(`clone: a decision is wanted for ${rel} (its attachment's blob is not HEAD's)`);
-      },
+      requestDecision: (rel) => this.requestDecision(rel),
       noteDiskRewritten: (rel) => host.noteDiskRewritten(rel),
     };
     this.attachments = new Attachments(host, this.records, rhost, o.writeHooks);
@@ -232,6 +262,61 @@ export class CloneSync {
       now: () => Math.floor(this.o.clock.now() / 1000),
       mode: CLONE_MODE,
     });
+  }
+
+  /**
+   * Ask for a decision (decision S). Closes the gate; the decision runs after the quiet window. With a `rel`, the
+   * request is latched per file: a second request for the same path is a no-op until the next decision, which clears
+   * the latch at its start. The backstop and the stale-blob guard of decision BF both come through here.
+   */
+  requestDecision(rel?: string): void {
+    if (!this.gate) return;
+    if (rel !== undefined) {
+      if (this.requestLatch.has(rel)) return;
+      this.requestLatch.add(rel);
+      this.decisionRequests.push(rel);
+      this.h.log(`clone: a decision is requested for ${rel}`);
+    }
+    this.gate.requestDecision();
+  }
+
+  /**
+   * The disk-event backstop (decision S, contract "Discards that leave no reflog entry"), synchronous. True when the
+   * disk of an attached file is HEAD's blob while the baseline holds something else: a `git restore` or
+   * `git checkout -- file` that no index stat caught. A decision is then requested (once per file) and the caller
+   * skips the merge. A bound file also needs the disk text to differ from its mirror's text: a save of the blob's text
+   * (the user typed back to HEAD) writes the mirror's text and must not look like a restore.
+   */
+  backstop(rel: string, disk: DiskContent): boolean {
+    if (this.disposed || !this.gate || this.deciding || this.isClosed()) return false;
+    const a = this.attachments.get(rel);
+    if (!a || a.state !== 'attached' || a.blob === null || !a.baseline) return false;
+    if (this.blobs[rel] !== a.blob) return false; // a stale blob is BF's guard, not the backstop's
+    const bytes = disk.kind === 'text' ? Buffer.from(disk.text, 'utf8') : disk.bytes;
+    if (!diskIsBlob(bytes, a.blob)) return false;
+    const differs = disk.kind === 'text' ? disk.text !== (a.baselineText ?? (a.handle ? docTextAt(a.handle, a.baseline.heads) : undefined)) : diskBaselineKey(disk) !== a.baseline.key;
+    if (!differs) return false;
+    if (disk.kind === 'text') {
+      const mirror = this.h.mirrorOf(rel);
+      if (mirror && disk.text === mirror.text) return false;
+    }
+    this.requestDecision(rel);
+    return true;
+  }
+
+  /** The disk event of a bound file: `reconcile` returns at once for it (decision V), so the backstop runs here. */
+  async backstopDiskEvent(rel: string): Promise<boolean> {
+    const disk = await this.h.readDisk(rel).catch(() => null);
+    return !!disk && this.backstop(rel, disk);
+  }
+
+  /** True for a path marked skip-worktree (sparse checkout): a missing file there is not a deletion. */
+  async isSkipWorktree(rel: string): Promise<boolean> {
+    try {
+      return (await this.probe.skipWorktree([rel])).has(rel);
+    } catch {
+      return false;
+    }
   }
 
   reconcile(rel: string, o?: { ungated?: boolean }): Promise<MergeResult> {
@@ -286,8 +371,14 @@ export class CloneSync {
   isClosed(): boolean {
     return this.gate?.isClosed() ?? false;
   }
-  isInert(rel: string): boolean {
+  /** The file is detached (the attachment's state). Not the binding's inertness: see `attachmentInert`. */
+  isDetached(rel: string): boolean {
     return this.attachments.get(rel)?.state === 'detached';
+  }
+  /** The binding for `rel` must neither send edits nor receive the document: detached, or its buffer is stale (GS-13c-2a). */
+  attachmentInert(rel: string): boolean {
+    const a = this.attachments.get(rel);
+    return !!a && (a.state === 'detached' || a.bufferStale);
   }
   /** True while the doc for `rel` may be written to disk (not detached, not held, not absent from HEAD). */
   mayWriteDisk(rel: string): boolean {
@@ -315,6 +406,7 @@ export class CloneSync {
         .sort(),
       superseded: [...this.superseded].sort(),
       lastRows: { ...this.lastRows },
+      decisions: this.decisionCount,
     };
   }
   registryView(): RegistryView {
@@ -333,6 +425,7 @@ export class CloneSync {
   async noteFsEvent(rel: string): Promise<void> {
     if (!this.gate) return;
     const a = this.attachments.get(rel);
+    if (a?.state === 'detached') this.eventSinceDetach.add(rel); // before any await: the reattach test at the reopen reads it
     if (a && (a.baseline || a.pending)) {
       // the hub's rule (context.rs): an event whose disk is the baseline's or the pending write's key is this peer's own write
       const disk = await this.h.readDisk(rel).catch(() => null);
@@ -372,44 +465,46 @@ export class CloneSync {
     this.o.registry.onSidecarSwitched = () => void this.onSidecarSwitched();
     this.unsubscribes.push(this.o.registry.onChange(() => void this.reevaluate()));
 
-    const { blobs: tree } = await this.participating();
+    // Restore order (design note section 4): the registry subscription above exists before any attachment is restored, so a
+    // sidecar change during the restore is seen; a re-evaluation that arrives before the gate opens sets `reevalWanted`.
     const record = await readRecord(this.h.root);
     this.startRecord = record;
-    // Until GS-16 replaces the call: the old startup rule reads an adapter built from the version 2 record.
-    const old = record
-      ? {
-          head: record.head,
-          blobs: Object.fromEntries(Object.entries(record.files).flatMap(([p, e]) => (e.blob === null ? [] : [[p, e.blob]]))),
-          detached: Object.entries(record.files)
-            .filter(([, e]) => e.state === 'detached')
-            .map(([p]) => p),
-        }
-      : null;
-    this.decidedHead = record?.head ?? null;
-    const plan = startupDecision({ record: old, head: this.head, blobs: tree });
-    this.blobs = tree;
-    const batch = emptyBatch();
-    const blobContent = await this.blobKeys(Object.keys(tree).filter((p) => plan.files[p] === 'arrive').map((p) => tree[p]!));
-    for (const [rel, blob] of Object.entries(tree)) {
-      try {
-        const step = plan.files[rel];
-        if (step === 'arrive') await this.arriveFile(rel, blob, batch, blobContent);
-        else await this.startupAttach(rel, blob, step === 'stay-detached', batch, blobContent);
-      } catch (err) {
-        this.h.log(`clone startup failed for ${rel}, falling back to ordinary sync: ${err instanceof Error ? err.message : String(err)}`);
+    this.startingUp = true;
+    try {
+      // 1. write clean: false with every old entry unchanged (the queue's snapshot is empty until the restore ends)
+      if (record) {
+        await writeRecord(this.h.root, { head: record.head, clean: false, files: record.files }).catch((e) => this.h.log(`could not write the record: ${String(e)}`));
+        this.decidedHead = record.head;
+        this.clean = false;
       }
+      // 2 and 3. load each recorded document, restore the attachment
+      if (record) await this.restoreAttachments(record);
+      this.blobs = Object.fromEntries(
+        this.attachments.paths().flatMap((p) => {
+          const b = this.attachments.get(p)!.blob;
+          return b === null ? [] : [[p, b]];
+        }),
+      );
+      // 4. the decision for every participating file, always; it ends with the ungated reconcile of every attached unbound file
+      let reflog: string[] | null = null;
+      if (record && record.head !== this.head) {
+        const slice = await probe.reflogSince({ sha: record.head }).catch(() => null);
+        reflog = slice && slice.markFound ? slice.subjects : null;
+      }
+      await this.decide({ type: 'decision', head: this.head, reflog, held: [], capped: false });
+      await this.h.followPointer(
+        (rel) => !(rel in this.blobs),
+        async (rel, handle) => {
+          await this.attachFile(rel, handle, { blob: null, gen: null, write: false, deferPersist: true });
+          await this.reconciler.reconcile(rel);
+        },
+      );
+    } finally {
+      this.startingUp = false;
     }
-    await this.h.followPointer(
-      (rel) => !(rel in this.blobs),
-      async (rel, handle) => {
-        await this.attachFile(rel, handle, { blob: null, gen: null, write: false });
-        await this.reconciler.reconcile(rel);
-      },
-    );
     this.decidedHead = this.head;
     await this.persist();
-    await this.o.pointer.applyDecision(batch).catch((e) => this.h.log(`pointer writer failed: ${String(e)}`));
-    await this.flushNotices();
+    await this.records.flush();
 
     this.gate = new CloneGate({
       probe: this.o.controllerProbe ?? probe,
@@ -419,40 +514,31 @@ export class CloneSync {
       isOwnWrite: (p) => this.ownEvent === p,
       onDecision: (a) => this.decide(a),
       onReopen: () => {
-        this.h.reconcileOpenBuffers();
+        this.retryReattach();
+        void this.leaveInertForAll().then(() => this.h.reconcileOpenBuffers());
         void this.reconciler.drainDeferred();
+        if (this.reevalWanted) void this.reevaluate(); // the repair and re-evaluation deferred while the gate was closed
       },
     });
     await this.gate.start();
   }
 
-  /** Reconcile (or stay detached) a file whose blob is unchanged since the record. */
-  private async startupAttach(rel: string, blob: string, stayDetached: boolean, batch: PointerBatch, blobs: Map<string, string>): Promise<void> {
-    const canon = this.o.registry.canonical(rel, blob);
-    if (!canon) return this.arriveFile(rel, blob, batch, blobs);
-    const handle = await this.loadCanonical(canon.doc);
-    if (!handle) return this.arriveFile(rel, blob, batch, blobs);
-    const entry = this.startRecord?.files[rel];
-    if (entry && entry.doc === handle.documentId) {
-      // GS-12d: the record's attachment for this very document: restore it (baseline, write intent, suspect), do not re-seed it
-      const disk = await this.h.readDisk(rel).catch(() => null);
-      await this.attachments.restore(rel, { ...entry, blob, gen: canon.gen }, handle, {
-        diskKey: disk ? diskBaselineKey(disk) : null,
-        clean: this.startRecord!.clean,
-      });
-      if (stayDetached) {
-        await this.attachments.detach(rel);
-        return;
+  /** Steps 2 and 3 of the startup: load each recorded document and restore its attachment (baseline check, `pending`, `suspect`). */
+  private async restoreAttachments(record: NonNullable<typeof this.startRecord>): Promise<void> {
+    for (const [rel, entry] of Object.entries(record.files)) {
+      try {
+        if (entry.doc === null) {
+          await this.attachments.restore(rel, entry, null, { diskKey: null, clean: record.clean });
+          continue;
+        }
+        const handle = await this.loadCanonical(entry.doc);
+        if (!handle) continue; // rule H: a document that does not load leaves no attachment
+        const disk = await this.h.readDisk(rel).catch(() => null);
+        await this.attachments.restore(rel, entry, handle, { diskKey: disk ? diskBaselineKey(disk) : null, clean: record.clean });
+      } catch (err) {
+        this.h.log(`clone startup: could not restore ${rel}: ${err instanceof Error ? err.message : String(err)}`);
       }
-      await this.reconciler.reconcile(rel, { ungated: true });
-      return;
     }
-    await this.attachFile(rel, handle, { blob, gen: canon.gen, write: false, deferPersist: true });
-    if (stayDetached) {
-      await this.attachments.detach(rel);
-      return;
-    }
-    await this.reconciler.reconcile(rel);
   }
 
   /**
@@ -501,7 +587,7 @@ export class CloneSync {
     this.snapshot = new Map();
     const held: string[] = [];
     for (const rel of this.h.attachedPaths()) {
-      if (this.isInert(rel)) continue;
+      if (this.isDetached(rel)) continue;
       const key = docKey(this.h.handleOf(rel)?.doc());
       if (key === undefined) continue;
       this.snapshot.set(rel, key);
@@ -524,7 +610,9 @@ export class CloneSync {
    */
   private async decide(action: DecisionAction): Promise<void> {
     if (this.disposed) return;
+    await this.leaveInertForAll();
     this.deciding = true;
+    this.requestLatch.clear(); // a request made from here on asks for the next decision
     const batch = emptyBatch();
     try {
       this.dropped = new Set();
@@ -545,6 +633,9 @@ export class CloneSync {
         const blobChanged = !a || a.blob !== blob || a.state === 'removed';
         const stayDetached = a?.state === 'detached' && !blobChanged;
         if (stayDetached) continue;
+        // a suspect file (an unclean start) may hold this peer's own interrupted write, so its disk is not read as git's:
+        // the plain reconcile's look-back decides it (GS-12d), never row 2
+        if (a?.suspect && a.state === 'attached' && !blobChanged) continue;
         let disk: DiskContent | null;
         try {
           disk = await this.h.readDisk(rel);
@@ -554,7 +645,8 @@ export class CloneSync {
         }
         if (!disk) continue; // absent: skipped, the attachment untouched, so a blob that changed meanwhile is seen when it returns
         // a detached or removed file whose blob changed has no usable baseline: it is decided as row 5 or 6, never 3 or 4
-        const usable = !!a && a.state === 'attached' && !blobChanged && a.baseline !== null;
+        // (a changed blob does not make the baseline unusable: rows 3 and 4 are exactly a changed blob with a baseline; GS-15)
+        const usable = !!a && a.state === 'attached' && a.baseline !== null;
         const diskEqSynced = usable && diskBaselineKey(disk) === a!.baseline!.key;
         if (!blobChanged && diskEqSynced) continue;
         probes.push({ rel, blob, a, blobChanged, stayDetached, disk, diskEqSynced });
@@ -617,7 +709,10 @@ export class CloneSync {
           this.dropFile(p.rel, 'its action failed, falling back to ordinary sync', err);
         }
       }
+      await this.keepTyping(rows, role);
+      await this.flushReverts(); // every attach of this decision is done, so the stale buffers are bound and inert
       this.lastRows = rows;
+      this.decisionCount++;
       this.snapshot.clear();
       this.decidedHead = head;
       await this.reconcileAll(this.lastDropped());
@@ -628,7 +723,33 @@ export class CloneSync {
       this.deciding = false;
     }
     if (this.reevalWanted) void this.reevaluate();
-    this.retryReattach();
+  }
+
+  /**
+   * Step 5 of "After a decision" (GS-15, V4): keystrokes typed while the gate was closed were dropped by the binding, so
+   * the buffer differs from the mirror. For each bound text file in that state, splice the difference into the document
+   * at the mirror's heads, bring the buffer to the document (awaited, so the mirror equals the document), and pair the
+   * baseline. Rows 1, 3, 4, and `-` (a file that is not a candidate) are treated alike. Skipped: a clone's row 2 (the
+   * file detached), row 5 (the file moved or was reset by the arrival; a clean buffer's reload is kept out of the
+   * document, a dirty one is stale), row 6, and a stale or detached file (its binding is inert).
+   */
+  private async keepTyping(rows: Record<string, DecisionRowNumber | '-'>, role: 'owner' | 'clone'): Promise<void> {
+    for (const rel of this.attachments.paths()) {
+      const a = this.attachments.get(rel);
+      if (!a || a.state !== 'attached' || a.bufferStale || this.dropped.has(rel) || !this.h.isBound(rel)) continue;
+      const row = rows[rel] ?? '-';
+      if (row === 5 || row === 6 || (row === 2 && role === 'clone')) continue;
+      const buffer = this.h.bufferText(rel);
+      const mirror = this.h.mirrorOf(rel);
+      if (buffer === null || !mirror || buffer === mirror.text) continue;
+      try {
+        await this.h.spliceBuffer(rel);
+        await this.h.resetBuffer(rel);
+        await this.pairBound(rel);
+      } catch (err) {
+        this.h.log(`clone decision: ${rel}: keeping the typing failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
   }
 
   /**
@@ -677,6 +798,7 @@ export class CloneSync {
         return this.arrivePath(rel, c);
       case 'detach-notice':
         await this.detachFile(rel);
+        this.batchNotices.stopped.add(rel);
         await this.h.logEvent('detached', rel, { reason: 'the file went back to the commit while it had local changes' });
         return;
       case 'detach-ask':
@@ -689,13 +811,21 @@ export class CloneSync {
   /**
    * Row 2 for the owner (R2, decision AX): the disk went back to the commit, so the deletion merges into the same
    * document as an ordinary edit at the baseline, carrying the `git:discarded` change message. Followers announce it;
-   * there is no ephemeral message. A bound buffer owns its file (GS-15 covers that case).
+   * there is no ephemeral message.
+   *
+   * A bound file takes the same merge, at the **baseline's** heads (never the mirror's, which includes unsaved typing):
+   * `reconcile` returns at once for a bound file, so the decision calls `mergeDisk` itself (GS-15, decisions AC, AJ).
+   * The mirror then takes the document's state, and a dirty buffer, which git rewrote under the user, is stale (the
+   * dirty-buffer rule); a clean buffer follows the document when the gate reopens.
    */
   private async discardRow(rel: string): Promise<void> {
-    if (this.h.isBound(rel)) return;
+    const bound = this.h.isBound(rel);
     const r = await this.mergeDisk(rel, { message: DISCARD_CHANGE_MESSAGE });
     if (r.outcome === 'merged') await this.h.logEvent('discarded', rel, { reason: 'the file went back to the commit' });
     else if (r.outcome === 'no-baseline') this.h.log(`clone decision: ${rel}: discard has no baseline; left for the next decision`);
+    if (!bound) return;
+    if (r.outcome === 'merged') this.h.resetMirror(rel);
+    if (this.h.isBufferDirty(rel)) this.markBufferStale(rel);
   }
 
   /**
@@ -833,9 +963,15 @@ export class CloneSync {
     }
   }
 
-  /** A re-attach skipped while the gate was closed gets another look once git is quiet. */
+  /**
+   * The gate reopened (once per closed episode, no decision running): a detached file that saw a disk event since it
+   * detached gets its reattach test now. The event itself was dropped while the gate was closed.
+   */
   private retryReattach(): void {
-    for (const rel of this.attachments.paths()) if (this.isInert(rel)) void this.maybeReattach(rel);
+    for (const rel of [...this.eventSinceDetach]) {
+      if (this.isDetached(rel)) void this.maybeReattach(rel, { notify: true });
+      else this.eventSinceDetach.delete(rel);
+    }
   }
 
   // --- arrival for one file (G9) ----------------------------------------------------------------------------------
@@ -959,6 +1095,8 @@ export class CloneSync {
         if (!c.attachedHandle && c.canonHandle) await this.attachFile(rel, c.canonHandle, { blob, gen: c.canon!.gen, write: false });
         await this.detach(rel, blob);
         this.batchNotices.detached.add(rel);
+        const detachedAtArrival = this.attachments.get(rel);
+        if (detachedAtArrival) detachedAtArrival.noticed = true; // the batch shows NOTICE_DETACHED now
         await this.h.logEvent('detached', rel, { to: c.canonHandle?.documentId, reason });
         return;
       }
@@ -974,11 +1112,13 @@ export class CloneSync {
     a: { blob: string | null; gen: number | null; write: boolean; deferPersist?: boolean },
   ): Promise<void> {
     await this.o.beforeAttach?.(rel);
-    await this.attachments.attach(rel, handle, a);
+    // the startup writes the record once, after its decision (GS-12a's test 12)
+    await this.attachments.attach(rel, handle, this.startingUp ? { ...a, deferPersist: true } : a);
   }
 
-  /** `CloneSync.detachFile`: every detach goes through here (GS-13c-1 clears its `eventSinceDetach` set in this one place). */
+  /** `CloneSync.detachFile`: every detach goes through here; a new detach has seen no disk event (`eventSinceDetach`). */
   async detachFile(rel: string): Promise<void> {
+    this.eventSinceDetach.delete(rel);
     await this.attachments.detach(rel);
   }
 
@@ -992,6 +1132,7 @@ export class CloneSync {
 
   /** Detach `rel`; a file with no attachment is recorded as decided at `blob` with nothing shared (decision BQ). */
   private async detach(rel: string, blob: string): Promise<void> {
+    this.eventSinceDetach.delete(rel);
     if (this.attachments.get(rel)) await this.attachments.detach(rel);
     else await this.attachments.detachNoDoc(rel, blob);
   }
@@ -1020,19 +1161,35 @@ export class CloneSync {
   }
 
   async stayDetached(rel: string): Promise<void> {
-    if (this.isInert(rel)) await this.persist();
+    if (!this.isDetached(rel)) return;
+    const a = this.attachments.get(rel);
+    if (a) a.noticed = true; // the choice ends the notices
+    await this.persist();
   }
 
-  /** The file's text equals the shared doc's again: attach without asking. */
-  async maybeReattach(rel: string): Promise<void> {
-    if (!this.isInert(rel) || this.isClosed() || this.deciding) return;
+  /**
+   * The file's text equals the shared doc's again: attach without asking (`attach()` sets the baseline, the state, and
+   * `noticed = false`). A failed test shows `NOTICE_DETACHED` once, when `notify` says a disk event asked for it and
+   * the file has not shown a notice since it detached (decision O).
+   */
+  async maybeReattach(rel: string, o: { notify?: boolean } = {}): Promise<void> {
+    if (!this.isDetached(rel) || this.isClosed() || this.deciding) return;
     const blob = this.blobs[rel];
     const disk = await this.h.readDisk(rel);
     if (blob === undefined || !disk) return;
     const canon = this.o.registry.canonical(rel, blob);
     if (!canon) return;
     const handle = await this.loadCanonical(canon.doc);
-    if (!handle || docKey(handle.doc()) !== disk.key) return;
+    if (!handle || docKey(handle.doc()) !== disk.key) {
+      const a = this.attachments.get(rel);
+      if (o.notify && a && a.state === 'detached' && !a.noticed) {
+        this.batchNotices.detached.add(rel);
+        a.noticed = true;
+        await this.flushNotices();
+      }
+      return;
+    }
+    this.eventSinceDetach.delete(rel);
     await this.attachFile(rel, handle, { blob, gen: canon.gen, write: false });
     this.superseded.delete(rel);
     await this.persist();
@@ -1046,6 +1203,8 @@ export class CloneSync {
     const bytes = (await this.probe.catBlobs([blob])).get(blob);
     if (!bytes) return;
     await this.detach(rel, blob);
+    const a = this.attachments.get(rel);
+    if (a) a.noticed = true;
     await this.h.writeBytes(rel, bytes);
     await this.persist();
     await this.h.logEvent('detached', rel, { reason: 'use my checkout instead' });
@@ -1053,18 +1212,17 @@ export class CloneSync {
 
   // --- the registry changed (G7) --------------------------------------------------------------------------------------
 
+  /** The index key resolved to another sidecar: the same pass as any sidecar change (repair and re-evaluation together). */
   private async onSidecarSwitched(): Promise<void> {
-    for (const rel of this.h.attachedPaths()) {
-      const h = this.h.handleOf(rel);
-      const blob = this.blobs[rel];
-      if (h && blob !== undefined && !this.isInert(rel)) {
-        this.o.registry.repair({ path: rel, doc: h.documentId, gen: this.attachments.get(rel)?.gen ?? 0 }, blob);
-      }
-    }
     await this.reevaluate();
   }
 
-  /** After a sidecar change: repair, then re-evaluate every attached file against its canonical doc. */
+  /**
+   * After a sidecar change (GS-18b; contract "Re-evaluation" and "Registry operations"). Reads the attachment only. A
+   * registered document that lost the canonical tie runs arrival; any other attached file with a generation is repaired
+   * when its key is gone and its blob is still HEAD's. A file with `gen === null` (an owner's row 6 document) is never
+   * registered. Defers while a decision runs or the gate is closed; the gate's reopen runs the deferred pass.
+   */
   async reevaluate(): Promise<void> {
     if (this.disposed) return;
     if (this.deciding || this.isClosed()) {
@@ -1073,40 +1231,149 @@ export class CloneSync {
     }
     this.reevalWanted = false;
     const batch = emptyBatch();
-    for (const rel of [...this.h.attachedPaths()]) {
-      const handle = this.h.handleOf(rel);
-      const blob = this.blobs[rel];
-      if (!handle || blob === undefined || this.isInert(rel)) continue;
-      const view = this.o.registry.view();
-      if (view.retired.some((r) => r.path === rel && r.doc === handle.documentId)) {
-        this.superseded.add(rel);
+    for (const rel of this.attachments.paths()) {
+      const a = this.attachments.get(rel);
+      if (!a || a.state !== 'attached' || a.doc === null || a.blob === null) continue;
+      if (needsReevaluation(this.o.registry.view(), { path: rel, attachedDoc: a.doc, blob: a.blob })) {
+        try {
+          await this.arriveFile(rel, a.blob, batch, new Map());
+        } catch (err) {
+          this.h.log(`clone re-evaluation failed for ${rel}: ${err instanceof Error ? err.message : String(err)}`);
+        }
         continue;
       }
-      if (!view.entries.some((e) => e.path === rel && e.doc === handle.documentId)) {
-        this.o.registry.repair({ path: rel, doc: handle.documentId, gen: this.attachments.get(rel)?.gen ?? 0 }, blob);
-        continue;
+      const head = this.blobs[rel];
+      if (a.gen !== null && head !== undefined && head === a.blob) {
+        this.o.registry.repairAttached({ path: rel, doc: a.doc, gen: a.gen, attachBlob: a.blob, headBlob: head });
       }
-      const canon = canonical(this.o.registry.view(), rel, blob);
-      if (!canon || canon.doc === handle.documentId) continue;
-      try {
-        await this.arriveFile(rel, blob, batch, new Map());
-      } catch (err) {
-        this.h.log(`clone re-evaluation failed for ${rel}: ${err instanceof Error ? err.message : String(err)}`);
-      }
+    }
+    // A detached entry with no document (decision BQ) watches the registry: once some document is registered at its
+    // blob, the ordinary detach notice offers to adopt it, once per session. The entry itself does not change.
+    for (const rel of this.attachments.paths()) {
+      const a = this.attachments.get(rel);
+      if (!a || a.state !== 'detached' || a.doc !== null || a.blob === null || this.adoptOffered.has(rel)) continue;
+      if (!this.o.registry.canonical(rel, a.blob)) continue;
+      this.adoptOffered.add(rel);
+      this.batchNotices.detached.add(rel);
     }
     if (!isEmptyBatch(batch)) await this.o.pointer.applyDecision(batch).catch(() => {});
     await this.persist();
     await this.flushNotices();
   }
 
+  /**
+   * A dirty buffer met a rewrite (decision AC): the buffer goes inert and `NOTICE_REVERT_BUFFER` shows once per
+   * decision. Stale when the buffer is dirty and the file is detached or a decision is in progress. Only the
+   * false-to-true transition adds the path to the notice batch.
+   */
+  /**
+   * Leaving inert and the re-pair (GS-13c-2b; decisions AJ, BG, AU, AV). Does nothing unless the file is attached, its
+   * buffer is stale, and the host reports the buffer clean (a clean buffer equals the disk, so its text is the user's
+   * truth). Then: clear `bufferStale`, splice the buffer's difference from the mirror into the document at the mirror's
+   * heads, bring the buffer to the document, and pair the baseline. It never merges the disk at a baseline. A call
+   * during a run makes one rerun.
+   */
+  async leaveInertIfClean(rel: string): Promise<void> {
+    if (this.disposed) return;
+    if (this.leaving.has(rel)) {
+      this.leaveAgain.add(rel);
+      return;
+    }
+    this.leaving.add(rel);
+    try {
+      do {
+        this.leaveAgain.delete(rel);
+        const a = this.attachments.get(rel);
+        if (!a || a.state !== 'attached' || !a.bufferStale || this.h.isBufferDirty(rel)) continue;
+        a.bufferStale = false;
+        await this.h.spliceBuffer(rel);
+        await this.h.resetBuffer(rel);
+        await this.pairBound(rel);
+      } while (this.leaveAgain.has(rel) && !this.disposed);
+    } finally {
+      this.leaving.delete(rel);
+      this.leaveAgain.delete(rel);
+    }
+  }
+
+  /** `leaveInertIfClean` for every stale path (a gate reopen, the start of a decision). */
+  async leaveInertForAll(): Promise<void> {
+    for (const rel of this.attachments.paths()) if (this.attachments.get(rel)?.bufferStale) await this.leaveInertIfClean(rel);
+  }
+  /** A re-pair is running for `rel`: a save event must queue behind it, not pair against a mirror it has not reset yet. */
+  isLeaving(rel: string): boolean {
+    return this.leaving.has(rel);
+  }
+  private readonly leaving = new Set<string>();
+  private readonly leaveAgain = new Set<string>();
+
+  markBufferStale(rel: string): void {
+    const a = this.attachments.get(rel);
+    if (!a || a.bufferStale || !this.h.isBufferDirty(rel)) return;
+    if (a.state !== 'detached' && !this.deciding && !this.startingUp) return;
+    a.bufferStale = true;
+    this.batchNotices.revert.add(rel);
+    this.queueRevert(rel);
+  }
+
+  /** The stale paths waiting for `flushReverts` (GS-13c-2c). Queued, never reverted inside `markBufferStale`: no binding exists yet there. */
+  private readonly pendingReverts = new Set<string>();
+  private queueRevert(rel: string): void {
+    if (this.o.autoRevertDiscardedBuffers) this.pendingReverts.add(rel);
+  }
+
+  /**
+   * Revert the queued stale buffers, one at a time (each call shows an editor). Called once a binding exists: at the end
+   * of a decision's per-file loop and right after `ProjectSync.bind` stores a binding. The revert's change event reaches
+   * the inert binding, and `leaveInertIfClean` (GS-13c-2b) re-pairs. A path that is no longer stale or dirty is skipped.
+   */
+  async flushReverts(): Promise<void> {
+    if (this.pendingReverts.size === 0) return;
+    const paths = [...this.pendingReverts];
+    this.pendingReverts.clear();
+    for (const rel of paths) {
+      if (this.disposed) return;
+      const a = this.attachments.get(rel);
+      if (!a?.bufferStale || !this.h.isBound(rel) || !this.h.isBufferDirty(rel)) continue;
+      try {
+        await this.h.revertBuffer(rel);
+      } catch (err) {
+        this.h.log(`auto-revert of ${rel} failed: ${String(err)}`);
+      }
+    }
+  }
+
+  /**
+   * A buffer is about to be bound (decision BD): stale when the file's disk was rewritten with no buffer bound and the
+   * buffer is dirty. Clears `diskRewritten`; never clears `bufferStale`.
+   */
+  bufferBound(rel: string): void {
+    const a = this.attachments.get(rel);
+    if (!a) return;
+    const stale = a.diskRewritten && this.h.isBufferDirty(rel);
+    a.diskRewritten = false;
+    if (stale && !a.bufferStale) {
+      a.bufferStale = true;
+      this.batchNotices.revert.add(rel);
+      this.queueRevert(rel);
+      void this.flushNotices();
+    }
+  }
+
   // --- notices and the record ------------------------------------------------------------------------------------------
 
   /** One message per kind per batch. The choice is handled when it arrives; the gate never waits for the user. */
   private async flushNotices(): Promise<void> {
-    const { detached, joined } = this.batchNotices;
-    this.batchNotices = { detached: new Set(), joined: new Set() };
+    const { detached, joined, stopped, revert } = this.batchNotices;
+    this.batchNotices = { detached: new Set(), joined: new Set(), stopped: new Set(), revert: new Set() };
+    if (revert.size > 0) void this.h.notifier.warn(NOTICE_REVERT_BUFFER);
+    if (stopped.size > 0) {
+      const text = stopped.size === 1 ? NOTICE_STOPPED_SYNCING_ONE : formatNotice(NOTICE_STOPPED_SYNCING, { n: stopped.size });
+      void this.h.notifier.warn(text);
+    }
     if (detached.size > 0) {
-      void this.h.notifier.warn(formatNotice(FILES_DETACHED, { n: detached.size }), ...FILES_DETACHED_ACTIONS).then(async (choice) => {
+      const text = detached.size === 1 ? FILES_DETACHED_ONE : formatNotice(FILES_DETACHED, { n: detached.size });
+      void this.h.notifier.warn(text, ...FILES_DETACHED_ACTIONS).then(async (choice) => {
         if (choice === FILES_DETACHED_ACTIONS[0]) for (const rel of detached) await this.adopt(rel);
       });
     }

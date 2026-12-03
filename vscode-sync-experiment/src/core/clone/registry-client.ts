@@ -11,7 +11,7 @@ import {
   relabel,
   nextGeneration,
   register,
-  repair,
+  repairAttached,
   retire,
   viewOf,
   type Entry,
@@ -30,7 +30,12 @@ export class RegistryClient {
   /** One-line diagnostics (the extension's output channel). */
   log: (line: string) => void = () => {};
   private changeListeners = new Set<() => void>();
-  private readonly onSidecarChange = () => this.changeListeners.forEach((cb) => cb());
+  /** Above zero while this client writes its own sidecar change: its own writes never trigger re-evaluation. */
+  private localWrites = 0;
+  private readonly onSidecarChange = () => {
+    if (this.localWrites > 0) return;
+    this.changeListeners.forEach((cb) => cb());
+  };
   /** Called when the index key resolved to a sidecar other than the one this client held: re-register attached docs. */
   onSidecarSwitched: ((newSidecarId: string, previousId: string | null) => void) | null = null;
 
@@ -152,13 +157,13 @@ export class RegistryClient {
   }
 
   register(e: Entry): void {
-    this.h.update((d) => register(d, e));
+    this.write((d) => register(d, e));
   }
 
   /** The relabel (decision AD): returns the generation it registered, for the caller's `relabeled`. */
   moveForward(a: { path: string; oldBlob: string; newBlob: string; doc: string }): number {
     let gen = 0;
-    this.h.update((d) => {
+    this.write((d) => {
       const r = relabel(d, a);
       gen = r.registeredGen;
       return r.doc;
@@ -167,10 +172,21 @@ export class RegistryClient {
   }
 
   retire(a: { path: string; blob: string; doc: string }): void {
-    this.h.update((d) => retire(d, a));
+    this.write((d) => retire(d, a));
   }
 
-  repair(attached: { path: string; doc: string; gen: number }, headBlob: string): void {
-    this.h.update((d) => repair(d, attached, headBlob));
+  /** Registers the attachment's key again when the repair rule says so (GS-3b `repairAttached`); a no-op otherwise. */
+  repairAttached(a: { path: string; doc: string; gen: number; attachBlob: string; headBlob: string }): void {
+    const plan = repairAttached(this.view(), { path: a.path, attachBlob: a.attachBlob, currentBlob: a.headBlob, doc: a.doc, generation: a.gen });
+    if (plan) this.register(plan);
+  }
+
+  private write(fn: (d: import('@automerge/automerge/slim').next.Doc<Sidecar>) => import('@automerge/automerge/slim').next.Doc<Sidecar>): void {
+    this.localWrites++;
+    try {
+      this.h.update(fn);
+    } finally {
+      this.localWrites--;
+    }
   }
 }

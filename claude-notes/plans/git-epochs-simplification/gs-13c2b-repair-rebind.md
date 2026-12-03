@@ -2,7 +2,7 @@
 title: 'GS-13c-2b: Extension clone peer: leaving inert and the re-pair (splice at the mirror, then pair)'
 date: 2026-12-02
 description: 'Notices that a stale buffer became clean in the five places the contract names (a change event of the inert buffer, the host save event, a disk event, a gate reopen, the next decision) and re-pairs it by splicing the buffer text into the document at the binding mirror''s heads, bringing the buffer to the document, and calling pairBound. The disk is not merged at the baseline.'
-status: todo
+status: done
 depends-on: [gs-13c2a, gs-12c]
 lane: B
 epic: ../2026-11-30-git-epochs-simplification.md
@@ -79,7 +79,7 @@ Consequences, stated in the tests and the user guide (GS-26):
 
 ## Tests first
 
-- [ ] **The doubling regression (first), from hand-arranged state.** No owner is needed: the state that an owner's row 2
+- [x] **The doubling regression (first), from hand-arranged state.** No owner is needed: the state that an owner's row 2
   leaves behind is arranged directly on a clone peer with real operations. `a.qmd` is "abc" on `main` and "abc2" on `side`;
   a `peerRegister` step (`doc: "current"`, GS-4) registers the current document D at the `side` blob; the buffer is open
   and the user types T (the buffer, the mirror, and D hold "abcT"; the buffer is dirty); `git switch side` is a row 5
@@ -90,25 +90,25 @@ Consequences, stated in the tests and the user guide (GS-26):
   that merged the disk at a baseline's heads would insert T again here ("abcTT"); asserting T once pins that the re-pair
   merges nothing. The full owner scenario (GS-17a's harness and GS-15's row 2 merge with the discard message) is
   [GS-15](gs-15-keystrokes-during-pause.md)'s test, not this plan's.
-- [ ] A manual revert (the change event): a stale buffer is reverted to the disk text with `FakeBufferHost.reloadClean(abs,
+- [x] A manual revert (the change event): a stale buffer is reverted to the disk text with `FakeBufferHost.reloadClean(abs,
   diskText)` (GS-13c-1: it clears the dirty flag and reports the change as one splice 1 to 4 ms after the watcher event, as
   VS Code does for a clean buffer); `onInertEdit` fires, the binding leaves inert, and the document, the buffer, and the
   disk agree. Fails before: `onLocalEdit` returns at `:104` and nothing notices the buffer is clean.
-- [ ] **Overwrite** (a save event) with a concurrent collaborator edit: the user clicks Overwrite while a collaborator's
+- [x] **Overwrite** (a save event) with a concurrent collaborator edit: the user clicks Overwrite while a collaborator's
   edit C reached the document during the inert window. The document ends with the user's text and C, each once (the
   splice is relative to the mirror's heads), the buffer shows both, and the disk holds the user's saved text. It does not
   overwrite the document with the user's text, and does not drop C.
-- [ ] **A collaborator edit during the inert window survives a revert.** The document gains C while the binding is inert
+- [x] **A collaborator edit during the inert window survives a revert.** The document gains C while the binding is inert
   (the mirror and the buffer stay put); the user reverts the buffer to the disk text; the document keeps C, the buffer
   shows C, and the reverted text leaves the document.
 - [ ] A revert whose text already equals the disk raises no event: it is caught at the next gate reopen (and at the next
   decision), through `reconcileOpenBuffers` and `decide()`, each of which calls `leaveInertIfClean` for every stale path
   before anything else.
-- [ ] A disk event for a stale, clean file calls `leaveInertIfClean`: `onDiskChange` (`project-sync.ts:660`) calls it for
+- [x] A disk event for a stale, clean file calls `leaveInertIfClean`: `onDiskChange` (`project-sync.ts:660`) calls it for
   an attached file before the `isBound` return (`:669`).
-- [ ] A detached file never leaves inert here: `leaveInertIfClean` on a `state === 'detached'` attachment with a clean
+- [x] A detached file never leaves inert here: `leaveInertIfClean` on a `state === 'detached'` attachment with a clean
   buffer does nothing, and the binding stays inert.
-- [ ] The order is splice, then buffer, then pair: a spy over `FakeBufferHost.bindingEvents` plus the call log of the
+- [x] The order is splice, then buffer, then pair: a spy over `FakeBufferHost.bindingEvents` plus the call log of the
   `CloneHost` members shows `spliceBuffer` before `resetBuffer`, `resetBuffer` before `pairBound`, and no `mergeDisk` call
   at all. `resetBuffer` is awaited: `pairBound` reads a mirror that already equals the document. Hold the buffer's apply
   with `holdApply(absPath)` (GS-12b: the next `applyReplace` applies the text and then waits before `applyRemote` assigns
@@ -119,16 +119,16 @@ Consequences, stated in the tests and the user guide (GS-26):
   stale because it is dirty and shows `NOTICE_REVERT_BUFFER`), then a revert. The buffer takes the disk text P, and the
   document ends with P: the typing the user reverted leaves the document. The disk is P, and a following save does not
   overwrite it with an older document text. (The owner variant is GS-15's test.)
-- [ ] A save during the re-pair (two calls) produces one rerun, not two concurrent splices.
+- [x] A save during the re-pair (two calls) produces one rerun, not two concurrent splices.
 
 ## Checklist
 
-- [ ] `text-binding.ts`, `host.ts`, `binding.ts`, `vscode-host.ts`, `test-support.ts`: `onInertEdit`, `splice()` (in all
+- [x] `text-binding.ts`, `host.ts`, `binding.ts`, `vscode-host.ts`, `test-support.ts`: `onInertEdit`, `splice()` (in all
   three binding hosts), and `reconcile()` returning its promise (`Binding.reconcile` near line 78 of `binding.ts`).
-- [ ] `CloneSync.leaveInertIfClean` and its in-flight guard; the five call sites: `onInertEdit`, the save subscription,
+- [x] `CloneSync.leaveInertIfClean` and its in-flight guard; the five call sites: `onInertEdit`, the save subscription,
   `onDiskChange`, `reconcileOpenBuffers` (the `onReopen` hook), and the start of each file's action in `decide()`. Each call site goes through `leaveInertIfClean`, which does nothing
   unless `state === 'attached'`.
-- [ ] `CloneHost.spliceBuffer`, `CloneHost.resetBuffer`, and `CloneHost.bufferText` in `ProjectSync.cloneHost()`;
+- [x] `CloneHost.spliceBuffer`, `CloneHost.resetBuffer`, and `CloneHost.bufferText` in `ProjectSync.cloneHost()`;
   `CloneHost` gets no `mergeDisk` and no `pairBound`.
 - [ ] Gate: the vitest suite in `vscode-sync-experiment` and its typecheck. Manual check in VS Code, noted in "Notes from
   the run": stash with an unsaved edit, save, expect the "content of the file is newer" error, then File > Revert File
@@ -143,7 +143,28 @@ here), startup (GS-16).
 
 ## Notes from the run
 
-(Filled in when the plan runs.)
+Tests: `vscode-sync-experiment/src/core/clone/leave-inert.test.ts` (9 tests, all green; they failed first with the feature absent).
+Gate: `tsc --noEmit` clean; full `vitest run` 688 passed, 1 skipped; one unrelated flake (`join.test.ts`, ENOTEMPTY on temp-dir
+cleanup) passed on rerun.
+
+Decided (the plan left these open):
+
+- **Call sites.** The decision-start site is one `leaveInertForAll()` at the top of `decide()` (before `deciding = true`),
+  not one call per file's action; the gate reopen runs `leaveInertForAll()` before `reconcileOpenBuffers`.
+- **Save during a run.** The save subscription routes to `leaveInertIfClean` when the attachment is stale *or* a re-pair is
+  running (`CloneSync.isLeaving`). `bufferStale` clears first, so a save event arriving mid-run would otherwise call
+  `pairBound` against a mirror that `resetBuffer` has not reset yet.
+- **Arrangement.** A same-document row 5 resets the document to the disk text, so in the tests the mirror is the disk text
+  and the buffer holds the typing. The collaborator tests append with a new harness method (`append`: a real splice),
+  because `edit` assigns the whole text value and cannot merge with a concurrent splice.
+- `Binding.reconcile` and `BufferBinding.reconcile` now return the `applyRemote` promise.
+
+Not done (open, for a later plan or the owner):
+
+- The "revert whose text equals the disk raises no event" test, the `holdApply` ordering test, and the stash-pop end-to-end
+  test are not written. The reopen and decision-start call sites exist but have no dedicated test.
+- The manual VS Code check in the Gate item was not run (no VS Code here).
+- The end-to-end evidence is the fake-editor tests over real git and a real test hub; no real VS Code session.
 
 ## Clears
 
