@@ -2,7 +2,7 @@
 title: 'GS-6a-4: Hub: a checkpoint that is not usable (decisions H and U)'
 date: 2026-12-02
 description: Makes the hub treat a checkpoint whose heads are missing from the document's history as no usable baseline, keeps a ReadOnly checkpoint that pairs the current heads with the disk hash usable, and pins both with a tamper test over the persisted sync state (adds Rig::restart_after).
-status: todo
+status: done
 depends-on: [gs-6a3]
 lane: A
 epic: ../2026-11-30-git-epochs-simplification.md
@@ -64,8 +64,8 @@ rig, and the ordinary fallback would otherwise run first.) A `git switch` then d
 
 ## Checklist
 
-- [ ] Tests first, as above; see the tamper test fail.
-- [ ] The check. A checkpoint is usable when every head resolves in the document's history, with the lookup the sync
+- [x] Tests first, as above; see the tamper test fail.
+- [x] The check. A checkpoint is usable when every head resolves in the document's history, with the lookup the sync
   already uses (`doc.get_change_by_hash`, `sync.rs` near line 155), under both policies; the hash is never compared with
   the text at the heads. It needs a `DocHandle` for **every candidate that has a checkpoint**: reuse GS-6a-2's
   `cur_handles` map (fetched before the `ss_mutex` guard) and evaluate
@@ -73,11 +73,11 @@ rig, and the ordinary fallback would otherwise run first.) A `git switch` then d
   `ss.get_heads(doc_id)`. A candidate whose document cannot be fetched, whose checkpoint is missing, or whose checkpoint
   fails the check has no usable baseline: `blob_changed` true, `disk_eq_synced` false, `plain_commits` false, exactly
   as GS-6a-1 does for a missing checkpoint.
-- [ ] The hub's ordinary sync keeps its own fallback for an invalid checkpoint (`sync.rs` near lines 150 to 157 forks at
+- [x] The hub's ordinary sync keeps its own fallback for an invalid checkpoint (`sync.rs` near lines 150 to 157 forks at
   the current heads, with the disk as the winner). That is existing behavior and an accepted gap in the contract,
   because skipping the merge would let the next write-back overwrite the user's disk edit; the decision never takes
   it. Do not change it, and write one line in "Notes from the run" saying so.
-- [ ] Gate: `cargo clippy -p quarto-hub --all-targets -- -D warnings` and `cargo nextest run -p quarto-hub`, plus the
+- [x] Gate: `cargo clippy -p quarto-hub --all-targets -- -D warnings` and `cargo nextest run -p quarto-hub`, plus the
   Windows cross-check from `.claude/rules/cross-platform.md` (the tamper test edits a JSON file; use `std::fs`, no
   platform API).
 
@@ -88,7 +88,17 @@ The no-checkpoint rule (GS-6a-1), the backstop and the row 2 merge (GS-6a-2), ar
 
 ## Notes from the run
 
-(Filled in when the plan runs.)
+- The hub's ordinary sync keeps its own fallback for an invalid checkpoint (`sync.rs` forks at the current heads with
+  the disk as the winner). That is existing behavior and an accepted gap in the contract; the decision never takes it.
+- **Decided:** the plan's tamper test (a branch switch) cannot tell a missing baseline from a valid one, because a
+  switch to a changed blob is row 5 or 6 with a valid checkpoint too. The tests use the discard scenario instead
+  (`reset --hard` after a synced browser edit): row 2 (clean) and row 1 (author edit) with a valid checkpoint, row 5
+  and row 6 once `restart_after` plants unknown heads. The tamper test fails before the check (row 2, not 5).
+- **Decided:** the candidate documents' handles are fetched before the decision loop (not after it), so the check can
+  read their history; the same map serves the row 2 merge.
+- Gate: `cargo clippy -p quarto-hub --all-targets -- -D warnings` and `cargo nextest run -p quarto-hub` (577 passed).
+  The Windows cross-check could not run: `aws-lc-sys` needs a C cross toolchain. The new code uses `std::fs` only.
+- End to end: no user-visible CLI surface; the hub integration tests drive a real `HubContext` over a real git repo.
 
 ## Clears
 

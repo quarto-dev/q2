@@ -301,7 +301,7 @@ describe('the late reload (spec 12)', () => {
 });
 
 describe('a commit whose new blob already has a canonical doc', () => {
-  it('joins that doc instead of moving its own, non-canonical doc forward', async () => {
+  it('relabels its own doc at max+1 and does not displace the canonical doc (row 3; joining it is GS-18b\'s re-evaluation)', async () => {
     const e = await env({ 'a.qmd': 'A\n' });
     const mine = docIdOf(e, 'a.qmd')!;
     await editDisk(e, 'a.qmd', 'A committed\n');
@@ -311,7 +311,10 @@ describe('a commit whose new blob already has a canonical doc', () => {
     const hubs = await e.other.register('a.qmd', blobOf(e, 'a.qmd'), 'A committed\n', -1);
     await waitFor(() => e.sync.registryView().entries.some((x) => x.doc === hubs), 'registration');
     await e.settle(() => e.sync.registryView().entries.some((x) => x.doc === mine && x.blob === blobOf(e, 'a.qmd')) || docIdOf(e, 'a.qmd') === hubs);
-    await waitFor(() => docIdOf(e, 'a.qmd') === hubs, 'the clone joining the canonical doc');
+    await waitFor(() => e.sync.attachmentOf('a.qmd')?.blob === blobOf(e, 'a.qmd'), 'the relabel');
+    const entry = e.sync.registryView().entries.find((x) => x.doc === mine && x.blob === blobOf(e, 'a.qmd'))!;
+    expect(entry.gen).toBeGreaterThan(-1); // the established doc keeps the lowest generation
+    expect(e.sync.attachmentOf('a.qmd')).toMatchObject({ doc: mine, gen: entry.gen });
   });
 });
 
@@ -350,20 +353,20 @@ describe('the moved message and the event log (specs 14, events)', () => {
   });
 
   it('each decision writes its event to events.jsonl', async () => {
-    const e = await env({ 'a.qmd': 'A\n' }, sideBranch);
+    const e = await env({ 'a.qmd': 'A\n', 'b.qmd': 'B\n' }, sideBranch);
     const doc = docIdOf(e, 'a.qmd')!;
     await e.other.edit(doc, 'A live\n');
     await waitFor(async () => (await readDisk(e, 'a.qmd')) === 'A live\n', 'live edit on disk');
     git(e.clone, 'reset', '-q', '--hard');
-    await e.settle(() => docIdOf(e, 'a.qmd') !== doc);
-    await waitFor(async () => (await events(e)).some((x) => x.event === 'reset'), 'the reset event');
-    expect((await events(e)).map((x) => x.event)).toEqual(expect.arrayContaining(['held', 'retired', 'reset']));
+    await e.settle(() => e.sync.attachmentOf('a.qmd')?.state === 'detached');
+    await waitFor(async () => (await events(e)).some((x) => x.event === 'detached'), 'the detached event'); // a clone's reset --hard is row 2: a detach
+    expect((await events(e)).map((x) => x.event)).toContain('detached');
     // The reset's git work (slower on Windows) can still hold the gate shut; a disk edit made then is dropped.
     await e.settle(() => e.sync.cloneState()!.gateClosed === false);
-    await editDisk(e, 'a.qmd', 'A committed\n');
-    await waitFor(() => e.sync.docText('a.qmd') === 'A committed\n', 'edit reaching the doc');
+    await editDisk(e, 'b.qmd', 'B committed\n'); // a.qmd is detached and inert, so the commit half uses b.qmd
+    await waitFor(() => e.sync.docText('b.qmd') === 'B committed\n', 'edit reaching the doc');
     commitAll(e.clone, 'c');
-    await e.settle(() => e.sync.registryView().entries.some((x) => x.blob === blobOf(e, 'a.qmd')));
+    await e.settle(() => e.sync.registryView().entries.some((x) => x.blob === blobOf(e, 'b.qmd')));
     await waitFor(async () => (await events(e)).some((x) => x.event === 'moved-forward'), 'the moved-forward event');
   });
 });
@@ -460,8 +463,9 @@ describe('the attach-blob lifecycle (GS-12a test 7)', () => {
     const mine = docIdOf(e, 'a.qmd')!;
     const oldBlob = blobOf(e, 'a.qmd', 'main');
     const other = await detachedA(e);
-    // the file had a handle, so only `detach` runs: its own doc and the blob it had are kept
-    expect(e.sync.attachmentOf('a.qmd')).toMatchObject({ doc: mine, state: 'detached', gen: null, baseline: null, blob: oldBlob });
+    // the file had a handle, so its own doc is kept; row 6 moves the blob to HEAD's with gen null (GS-13a)
+    expect(oldBlob).not.toBe(blobOf(e, 'a.qmd'));
+    expect(e.sync.attachmentOf('a.qmd')).toMatchObject({ doc: mine, state: 'detached', gen: null, baseline: null, blob: blobOf(e, 'a.qmd') });
     expect(await recordOf(e, 'a.qmd')).toMatchObject({ state: 'detached', gen: null });
     consistent(e, 'a.qmd');
     e.host.notifier.choices.push('Replace');

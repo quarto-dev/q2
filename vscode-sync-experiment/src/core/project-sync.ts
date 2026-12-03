@@ -23,14 +23,14 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { createHash } from 'node:crypto';
-import { updateText, type DocHandle, type Repo, type StorageAdapterInterface } from '@automerge/automerge-repo/slim';
-import type { Attachment } from './clone/attachments';
+import type { DocHandle, Repo, StorageAdapterInterface } from '@automerge/automerge-repo/slim';
+import { Attachments, type Attachment, type AttachHost, type IntentWriter } from './clone/attachments';
+import { MIRROR_MODE, Reconciler, type ReconcileHost } from './clone/reconcile';
+import { NO_RECORDS } from './clone/record';
 import {
-  isBinaryDocument,
   isBinaryExtension,
   isTextDocument,
   inferMimeType,
-  type BinaryDocumentContent,
   type IndexDocument,
 } from '@quarto/quarto-automerge-schema';
 import { writeFileDoc, type FileDoc } from './create-folder';
@@ -41,7 +41,8 @@ import type { BufferBinding, SyncHost } from './host';
 import { META_DIR, isIgnoredPath } from './ignore';
 import { META_FILE, type ProjectMeta, type ProjectMode } from './meta';
 import type { Identity } from './presence';
-import { asString, movedNotice, readIndexFields, normalizeText, type ControllerProbe } from '@quarto/quarto-git-epochs';
+import { asString, movedNotice, readIndexFields, normalizeText, type ControllerProbe, type DecideOutput } from '@quarto/quarto-git-epochs';
+import type { NodeGitProbe } from '@quarto/quarto-git-epochs/probe';
 import { CloneRefusedError, CloneSync, docKey, type CloneEvent, type CloneState, type DiskContent } from './clone/clone-sync';
 import { NOOP_POINTER_WRITER, type PointerWriter } from './clone/pointer-writer';
 import { OwnerPointerWriter } from './origination/owner-writer';
@@ -74,6 +75,16 @@ export interface SyncOptions {
   clone?: { clock?: GateClock; probe?: ControllerProbe; pointer?: PointerWriter;
     /** Test only: awaited at the start of the clone host's `readDisk`. */
     beforeReadDisk?: (rel: string) => Promise<void>;
+    /** Test only (GS-12d): awaited around the intent write's disk write. */
+    writeHooks?: import('./clone/attachments').WriteHooks;
+    /** Test only: awaited once per arriving file, after the case is chosen and before the disk guard re-reads the file. */
+    beforeArrival?: (rel: string) => void | Promise<void>;
+    /** Test only: awaited before each attach (a throw makes that attach fail before it changes anything). */
+    beforeAttach?: (rel: string) => void | Promise<void>;
+    /** Test only: wraps the real git probe (the clone and, unless `probe` is set, its gate), to make any call fail or lie. */
+    gitProbe?: (real: NodeGitProbe) => NodeGitProbe;
+    /** Test only: replaces a decision's computed outcome just before it is applied. */
+    rowOverride?: (rel: string, computed: DecideOutput | null) => DecideOutput | null;
   };
 }
 
@@ -88,6 +99,11 @@ export class EditorOnlyRefusedError extends Error {
 export class ProjectSync {
   readonly mode: ProjectMode;
   private clone: CloneSync | null = null;
+  /** Mirror mode (GS-12e): the same store and reconcile rule as the clone, with no baselines, no record, and no gate. */
+  private mirror: { attachments: Attachments; reconciler: Reconciler } | null = null;
+  private mirrorHostObj: (AttachHost & ReconcileHost & IntentWriter) | null = null;
+  /** The clone's startup has finished: `syncIndex` must not run before it (it would write shared docs over files the startup has yet to decide, since `isTracked` is empty until then). */
+  private cloneReady = false;
   /** The content key last written to each path by this engine (the clone gate ignores the file's own event). */
   private follower!: Follower;
   private gate: EditorGate | null = null;
@@ -140,10 +156,13 @@ export class ProjectSync {
         throw new EditorOnlyRefusedError(refusal);
       }
     }
+    if (this.mode === 'mirror') this.mirror = this.makeMirror();
     if (this.mode !== 'clone') {
       for (const [rel, docId] of Object.entries(this.index.doc()?.files ?? {})) {
         if ((await this.safePath(rel)) === null) continue;
-        this.track(rel, await findDoc<FileDoc>(this.repo, docId));
+        const handle = await findDoc<FileDoc>(this.repo, docId);
+        if (this.mirror) await this.attachMirror(rel, handle, { write: false });
+        else this.track(rel, handle);
       }
       if (this.writesDisk) await this.reconcileDisk();
     }
@@ -176,7 +195,7 @@ export class ProjectSync {
     buffers.onSave((p) => this.background('buffer save', () => this.onSave(p)));
     if (this.mode === 'clone') await this.startClone();
     if (this.writesDisk) {
-      watcher.onChange((p) => this.background('disk change', () => this.onDiskChange(p)));
+      watcher.onChange((p) => this.background('disk change', () => this.dispatchDiskChange(p)));
       watcher.onCreate((p) => this.background('disk create', () => this.onDiskCreate(p)));
       watcher.onDelete((p) => this.background('disk delete', () => this.onDiskDelete(p)));
     }
@@ -236,9 +255,9 @@ export class ProjectSync {
     await this.repo.flush();
   }
 
-  /** Clone mode: a file's attachment without its handle. */
+  /** A file's attachment without its handle (clone or mirror mode). */
   attachmentOf(rel: string): Omit<Attachment, 'handle'> | undefined {
-    const a = this.clone?.attachments.get(rel);
+    const a = (this.clone?.attachments ?? this.mirror?.attachments)?.get(rel);
     if (!a) return undefined;
     const { handle: _handle, ...rest } = a;
     return rest;
@@ -253,27 +272,36 @@ export class ProjectSync {
 
   private async startClone(): Promise<void> {
     const { createGitProbe } = await import('@quarto/quarto-git-epochs/probe');
-    const probe = createGitProbe({ cwd: this.root });
+    const real = createGitProbe({ cwd: this.root });
+    const probe = this.options.clone?.gitProbe?.(real) ?? real;
     await excludeMetaDir(this.root).catch(() => false);
     const registry = new RegistryClient(this.repo, this.index);
     registry.log = (line) => this.log.appendLine(line);
     const clone = new CloneSync(this.cloneHost(), {
       identity: this.meta.repo,
+      role: this.isOwner() ? 'owner' : 'clone',
       probe,
       controllerProbe: this.options.clone?.probe,
       clock: this.options.clone?.clock ?? { now: () => Date.now(), setTimeout, clearTimeout },
       registry,
       pointer: this.options.clone?.pointer ?? this.ownerPointerWriter(),
+      beforeArrival: this.options.clone?.beforeArrival,
+      beforeAttach: this.options.clone?.beforeAttach,
+      rowOverride: this.options.clone?.rowOverride,
       isIgnored: (rel) => isIgnoredPath(rel, this.boundSubfolders),
+      writeHooks: this.options.clone?.writeHooks,
     });
+    // assigned before start(): the inert hook, the bind-time rule, dispatchDocChange routing, and the restore see the clone during startup
+    this.clone = clone;
     try {
       await clone.start();
     } catch (err) {
+      this.clone = null;
       await clone.dispose().catch(() => {});
       if (err instanceof CloneRefusedError) this.host.notifier.error(err.message);
       throw err;
     }
-    this.clone = clone;
+    this.cloneReady = true;
     this.updateStatus();
   }
 
@@ -282,9 +310,14 @@ export class ProjectSync {
    * hub-owned project has no `owner` key, and a second clone with the same user id has a different folder id.
    */
   private ownerPointerWriter(): PointerWriter {
-    const owner = (this.index.doc() as { owner?: unknown } | undefined)?.owner;
-    if (!this.meta.ownerId || owner == null || asString(owner) !== this.meta.ownerId) return NOOP_POINTER_WRITER;
+    if (!this.isOwner()) return NOOP_POINTER_WRITER;
     return new OwnerPointerWriter({ repo: this.repo, index: this.index, log: (l) => this.log.appendLine(l) });
+  }
+
+  /** This folder originated the project: its `ownerId` equals the index's `owner` key (GS-17a). */
+  private isOwner(): boolean {
+    const owner = (this.index.doc() as { owner?: unknown } | undefined)?.owner;
+    return !!this.meta.ownerId && owner != null && asString(owner) === this.meta.ownerId;
   }
 
   private cloneHost() {
@@ -296,45 +329,29 @@ export class ProjectSync {
       handleOf: (rel: string) => this.handles.get(rel),
       attachedPaths: () => [...this.handles.keys()],
       switchTo: async (rel: string, handle: DocHandle<FileDoc>, o: { writeDisk: boolean }) => {
-        const old = this.handles.get(rel);
-        if (old?.documentId !== handle.documentId) {
-          this.bound.get(this.absOf(rel))?.sendMoved?.(); // the moved message goes out on the old doc first (G25)
-          this.untrack(rel);
-          this.track(rel, handle);
-        }
+        await this.switchTrack(rel, handle);
         const doc = handle.doc();
-        if (o.writeDisk && doc) await this.writeDoc(rel, doc);
+        if (o.writeDisk && doc) await writeFileDoc(this.root, rel, doc);
       },
       setInert: (rel: string, inert: boolean) => this.bound.get(this.absOf(rel))?.setInert?.(inert),
       mirrorOf: (rel: string) => this.bound.get(this.absOf(rel))?.mirrorState?.() ?? null,
       hasBuffer: (rel: string) => this.host.buffers.getText(this.absOf(rel)) !== null,
       markBufferStale: (_rel: string) => {}, // the body is GS-13c-2a's
-      writeDoc: (rel: string, doc: FileDoc) => this.writeDoc(rel, doc),
+      writeDoc: (rel: string, doc: FileDoc) => writeFileDoc(this.root, rel, doc),
+      isBound: (rel: string) => this.isBound(rel),
       createDoc: (rel: string, disk: DiskContent) =>
         disk.kind === 'binary'
           ? this.repo.create<FileDoc>({ content: disk.bytes, mimeType: inferMimeType(rel), hash: disk.key } as FileDoc)
           : this.repo.create<FileDoc>({ text: disk.text } as FileDoc), // the disk text, never a dirty buffer's: the typing reaches neither document
       readDisk: async (rel: string): Promise<DiskContent | null> => {
         await this.options.clone?.beforeReadDisk?.(rel);
-        const abs = this.absOf(rel);
-        try {
-          if (isBinaryExtension(rel)) {
-            const bytes = new Uint8Array(await fs.readFile(abs));
-            return { kind: 'binary', bytes, key: createHash('sha256').update(bytes).digest('hex') };
-          }
-          const text = await fs.readFile(abs, 'utf8');
-          return { kind: 'text', text, key: normalizeText(text) };
-        } catch {
-          return null;
-        }
+        return this.readDiskContent(rel);
       },
       writeBytes: async (rel: string, bytes: Uint8Array) => {
         const abs = await this.safePath(rel);
         if (abs === null) return;
-        this.clone?.noteWritten(rel, isBinaryExtension(rel) ? createHash('sha256').update(bytes).digest('hex') : normalizeText(Buffer.from(bytes).toString('utf8')));
         await fs.writeFile(abs, bytes);
       },
-      mergeDiskIntoDoc: (rel: string) => this.mergeDiskIntoDoc(rel),
       reconcileOpenBuffers: () => this.bound.forEach((b) => b.reconcile?.()),
       followPointer: async (untracked: (rel: string) => boolean, attach: (rel: string, handle: DocHandle<FileDoc>) => Promise<void>) => {
         for (const [rel, docId] of Object.entries(this.index.doc()?.files ?? {})) {
@@ -350,6 +367,72 @@ export class ProjectSync {
     };
   }
 
+  /** The track path both modes share: untrack the old handle (sending `moved` first, G25) and track the new one, when the document differs. */
+  private async switchTrack(rel: string, handle: DocHandle<FileDoc>): Promise<void> {
+    const old = this.handles.get(rel);
+    if (old?.documentId !== handle.documentId) {
+      this.bound.get(this.absOf(rel))?.sendMoved?.();
+      this.untrack(rel);
+      this.track(rel, handle);
+    }
+  }
+
+  /** The text or bytes of a file as the store compares them; null when it cannot be read. */
+  private async readDiskContent(rel: string): Promise<DiskContent | null> {
+    const abs = this.absOf(rel);
+    try {
+      if (isBinaryExtension(rel)) {
+        const bytes = new Uint8Array(await fs.readFile(abs));
+        return { kind: 'binary', bytes, key: createHash('sha256').update(bytes).digest('hex') };
+      }
+      const text = await fs.readFile(abs, 'utf8');
+      return { kind: 'text', text, key: normalizeText(text) };
+    } catch {
+      return null;
+    }
+  }
+
+  // --- mirror mode (GS-12e) -------------------------------------------------------
+
+  /**
+   * The one object that is a mirror's `AttachHost`, `ReconcileHost`, and `IntentWriter`. A mirror never goes inert, has
+   * no gate, no git, and no decision to request, so those members are constants.
+   */
+  private mirrorHost(): AttachHost & ReconcileHost & IntentWriter {
+    return (this.mirrorHostObj ??= {
+      switchTo: async (rel, handle, _o) => this.switchTrack(rel, handle),
+      readDisk: (rel) => this.readDiskContent(rel),
+      markBufferStale: () => {},
+      noteDiskRewritten: () => {},
+      isDeciding: () => false,
+      hasBuffer: (rel) => this.host.buffers.getText(this.absOf(rel)) !== null,
+      writeDoc: (rel, doc) => writeFileDoc(this.root, rel, doc),
+      isBound: (rel) => this.isBound(rel),
+      backstop: () => false,
+      staleBlob: () => false,
+      requestDecision: () => {},
+      setInert: () => {},
+    });
+  }
+
+  private makeMirror(): { attachments: Attachments; reconciler: Reconciler } {
+    const host = this.mirrorHost();
+    const attachments = new Attachments(host, NO_RECORDS, host, undefined, { baselines: false });
+    const reconciler = new Reconciler({
+      attachments,
+      host,
+      gateClosed: () => false,
+      log: (l) => this.log.appendLine(l),
+      mode: MIRROR_MODE,
+    });
+    return { attachments, reconciler };
+  }
+
+  /** Attach a document to `rel` in a mirror: the store's `attach` tracks the handle (through `switchTo`) and, with `write`, writes it. */
+  private attachMirror(rel: string, handle: DocHandle<FileDoc>, o: { write: boolean }): Promise<void> {
+    return this.mirror!.attachments.attach(rel, handle, { blob: null, gen: null, write: o.write });
+  }
+
   /** The persistent status bar item: the mode, plus the clone's detached and superseded counts. */
   private updateStatus(): void {
     const st = this.clone?.state();
@@ -362,6 +445,11 @@ export class ProjectSync {
   /** Clone mode: HEAD, the gate, the attached docs, and the detached and superseded files. Null in other modes. */
   cloneState(): CloneState | null {
     return this.clone?.state() ?? null;
+  }
+
+  /** Clone mode: the paths the latest decision could not act on (GS-14's `reconcileAll` takes them as its input). */
+  lastDropped(): ReadonlySet<string> {
+    return this.clone?.lastDropped() ?? new Set();
   }
 
   /** Clone mode: the registry as this peer sees it. */
@@ -399,7 +487,7 @@ export class ProjectSync {
 
   private track(rel: string, handle: DocHandle<FileDoc>): void {
     this.handles.set(rel, handle);
-    const listener = () => this.background('doc change', () => this.onDocChange(rel));
+    const listener = () => this.background('doc change', () => this.dispatchDocChange(rel));
     handle.on('change', listener);
     this.fileListeners.set(rel, listener);
     // The file may already be open in an editor. For a file created in the
@@ -414,6 +502,8 @@ export class ProjectSync {
     const handle = this.handles.get(rel);
     const listener = this.fileListeners.get(rel);
     if (handle && listener) handle.off('change', listener);
+    const att = this.mirror?.attachments.get(rel);
+    if (att && handle && att.handle === handle) void this.mirror!.attachments.markRemoved(rel); // not when a swap has already attached the new doc
     this.handles.delete(rel);
     this.fileListeners.delete(rel);
     // A binding to this handle is stale once the path no longer maps to it.
@@ -497,7 +587,7 @@ export class ProjectSync {
     this.bound.delete(abs);
     if (binding && rel && mirror && docId && this.clone) {
       const clone = this.clone;
-      this.background('unbind pair', () => clone.pairBound(rel, { mirror, docId }));
+      this.background('unbind pair', () => clone.afterUnbind(rel, mirror, docId));
     }
   }
 
@@ -540,36 +630,11 @@ export class ProjectSync {
         await this.logEvent('deleted', rel, 'local');
         continue;
       }
-      await this.mergeDiskIntoDoc(rel);
+      // not `reconcile`: a bound buffer must not defer the startup merge, and no document change is written back here
+      const result = await this.mirror!.reconciler.mergeDisk(rel, { noBaseline: 'merge-at-current' });
+      if (result.outcome === 'merged' || result.outcome === 'merged-at-current') await this.logEvent('edited-offline', rel, 'local');
     }
     for (const rel of onDisk) if (!this.handles.has(rel)) await this.createFromDisk(rel);
-  }
-
-  /** Fold what changed on disk while offline into the attached doc, as changes on top of its last-synced state. */
-  private async mergeDiskIntoDoc(rel: string): Promise<void> {
-    const handle = this.handles.get(rel);
-    const doc = handle?.doc();
-    if (!handle) return;
-    if (isTextDocument(doc)) {
-      const diskText = await fs.readFile(this.absOf(rel), 'utf8');
-      if (diskText !== doc.text) {
-        (handle as DocHandle<TextDoc>).change((d) => updateText(d, ['text'], diskText));
-        await this.logEvent('edited-offline', rel, 'local');
-      }
-    } else if (isBinaryDocument(doc)) {
-      // Local wins for binaries too: a differing file on disk replaces the
-      // hub copy wholesale (no character merge is meaningful for bytes).
-      const content = new Uint8Array(await fs.readFile(this.absOf(rel)));
-      const hash = createHash('sha256').update(content).digest('hex');
-      if (hash !== doc.hash) {
-        (handle as DocHandle<BinaryDocumentContent>).change((d) => {
-          d.content = content;
-          d.hash = hash;
-          d.mimeType = inferMimeType(rel);
-        });
-        await this.logEvent('edited-offline', rel, 'local');
-      }
-    }
   }
 
   // --- hub -> disk -------------------------------------------------------------
@@ -585,7 +650,7 @@ export class ProjectSync {
   private async syncIndex(): Promise<void> {
     const files = this.index.doc()?.files ?? {};
     const clone = this.clone;
-    if (this.mode === 'clone' && !clone) return; // the clone's startup has not finished: it reads the index itself
+    if (this.mode === 'clone' && (!clone || !this.cloneReady)) return; // the clone's startup has not finished: it reads the index itself
     for (const rel of [...this.handles.keys()]) {
       if (clone?.isTracked(rel)) continue; // a tracked file ignores the pointer and its removals (G14, G13)
       if (!(rel in files)) {
@@ -607,9 +672,12 @@ export class ProjectSync {
       }
       const handle = await findDoc<FileDoc>(this.repo, docId);
       if (this.handles.has(rel)) continue; // another pass got here first
-      this.track(rel, handle);
-      const doc = handle.doc();
-      if (doc && this.writesDisk) await this.writeDoc(rel, doc);
+      if (this.mirror) await this.attachMirror(rel, handle, { write: true });
+      else {
+        this.track(rel, handle);
+        const doc = handle.doc();
+        if (doc && this.writesDisk) await writeFileDoc(this.root, rel, doc); // clone: the pointer's new entry
+      }
       await this.logEvent('created', rel, 'hub');
     }
     if (clone) return; // git owns the folders of a clone
@@ -727,61 +795,48 @@ export class ProjectSync {
    * goes out on the old doc before the old Binding is disposed (G25).
    */
   private async rebind(rel: string, newHandle: DocHandle<FileDoc>, oldHandle: DocHandle<FileDoc> | undefined): Promise<void> {
-    const abs = this.absOf(rel);
-    this.bound.get(abs)?.sendMoved?.();
-    this.untrack(rel); // disposes the old Binding
-    this.track(rel, newHandle); // binds an open buffer to the new doc
-    const doc = newHandle.doc();
-    if (doc && this.writesDisk) await this.writeDoc(rel, doc);
+    if (this.mirror) {
+      await this.attachMirror(rel, newHandle, { write: true }); // `switchTo` sends moved, disposes the old Binding, and binds the new doc
+    } else {
+      await this.switchTrack(rel, newHandle);
+      const doc = newHandle.doc();
+      if (doc && this.writesDisk) await writeFileDoc(this.root, rel, doc);
+    }
     await this.logEvent('flipped', rel, 'hub', { from: oldHandle?.documentId, to: newHandle.documentId });
   }
 
-  // PINNED by project-sync.test.ts, gated by GE-10: a doc change rewrites a
-  // file that is missing on disk.
-  private async onDocChange(rel: string): Promise<void> {
-    if (!this.writesDisk) return; // editor-only: the hub owns the disk
+  /**
+   * A document changed. A clone writes it only through its reconcile (attached, unbound, gate open, present at HEAD:
+   * G13, G27). A mirror writes it through the same store's intent write: `writeOnly`, because a mirror has no baseline
+   * and merging the disk here would revert the change that just arrived. Editor-only owns no disk. A missing file is
+   * rewritten (pinned by project-sync.test.ts, "rewrites a file that is missing on disk when its doc changes").
+   */
+  private async dispatchDocChange(rel: string): Promise<void> {
+    if (!this.writesDisk) return;
     if (this.clone) {
-      // A clone writes a doc to disk only while the file is attached, not held, and present at HEAD (G13, G27).
-      if (!this.clone.mayWriteDisk(rel)) {
-        if (this.clone.isInert(rel)) void this.clone.maybeReattach(rel);
-        return;
-      }
+      if (this.clone.isInert(rel)) return void this.clone.maybeReattach(rel);
+      await this.clone.reconcile(rel);
+      return;
     }
-    if (this.isBound(rel)) return; // the binding + autosave own this file
-    const doc = this.handles.get(rel)?.doc();
-    if (!doc) return;
-    if (isTextDocument(doc)) {
-      const current = await fs.readFile(this.absOf(rel), 'utf8').catch(() => null);
-      if (current === doc.text) return;
-    }
-    await this.writeDoc(rel, doc);
-  }
-
-  /** Write a doc to disk, remembering the content so the clone gate recognizes the file's own event. */
-  private async writeDoc(rel: string, doc: FileDoc): Promise<void> {
-    const key = docKey(doc);
-    if (key !== undefined) this.clone?.noteWritten(rel, key);
-    await writeFileDoc(this.root, rel, doc);
+    if (this.isBound(rel) || !this.mirror) return; // the binding + autosave own a bound file
+    await this.mirror.reconciler.reconcile(rel, { writeOnly: true });
   }
 
   // --- disk -> hub ------------------------------------------------------------
 
-  private async onDiskChange(abs: string): Promise<void> {
+  private async dispatchDiskChange(abs: string): Promise<void> {
     const rel = this.relOf(abs);
     this.debugDisk('change', abs, rel);
     if (rel) void this.clone?.noteFsEvent(rel);
     if (!rel) return;
     if (this.clone) {
       if (this.clone.isInert(rel)) return void this.clone.maybeReattach(rel);
-      if (this.clone.isClosed() || this.clone.isRemoved(rel)) return; // git is working: this is its rewrite, not an edit
+      if (this.clone.isRemoved(rel)) return;
+      await this.clone.reconcile(rel); // a closed gate defers the pass (git is working: this may be its rewrite, not an edit)
+      return;
     }
-    if (this.isBound(rel)) return;
-    const handle = this.handles.get(rel);
-    const doc = handle?.doc();
-    if (!handle || !isTextDocument(doc)) return;
-    const diskText = await fs.readFile(abs, 'utf8').catch(() => null);
-    if (diskText === null || diskText === doc.text) return; // our own write echoing back
-    (handle as DocHandle<TextDoc>).change((d) => updateText(d, ['text'], diskText));
+    if (this.isBound(rel) || !this.mirror) return;
+    await this.mirror.reconciler.reconcile(rel); // binary files too (decision BS): the last writer wins
   }
 
   private async onDiskCreate(abs: string): Promise<void> {
@@ -817,7 +872,7 @@ export class ProjectSync {
       const open = this.host.buffers.getText(abs);
       handle = this.repo.create<FileDoc>({ text: open ?? (await fs.readFile(abs, 'utf8')) } as FileDoc);
     }
-    this.track(rel, handle);
+    await this.attachMirror(rel, handle, { write: false }); // createFromDisk runs in a mirror only
     this.index.change((d) => void (d.files[rel] = handle.documentId));
     await this.logEvent('created', rel, 'local');
   }

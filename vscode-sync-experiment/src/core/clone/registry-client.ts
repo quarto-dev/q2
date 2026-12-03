@@ -8,7 +8,7 @@ import type { IndexDocument } from '@quarto/quarto-automerge-schema';
 import {
   asString,
   canonical,
-  moveForward,
+  relabel,
   nextGeneration,
   register,
   repair,
@@ -155,8 +155,15 @@ export class RegistryClient {
     this.h.update((d) => register(d, e));
   }
 
-  moveForward(a: { path: string; oldBlob: string; newBlob: string; doc: string }): void {
-    this.h.update((d) => moveForward(d, a));
+  /** The relabel (decision AD): returns the generation it registered, for the caller's `relabeled`. */
+  moveForward(a: { path: string; oldBlob: string; newBlob: string; doc: string }): number {
+    let gen = 0;
+    this.h.update((d) => {
+      const r = relabel(d, a);
+      gen = r.registeredGen;
+      return r.doc;
+    });
+    return gen;
   }
 
   retire(a: { path: string; blob: string; doc: string }): void {

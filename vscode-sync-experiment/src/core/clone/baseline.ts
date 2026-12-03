@@ -9,6 +9,7 @@ import { isBinaryDocument, isTextDocument } from '@quarto/quarto-automerge-schem
 import { baselineKey } from '@quarto/quarto-git-epochs/baseline';
 import type { FileDoc } from '../create-folder';
 import type { Attachment } from './attachments';
+import type { DiskContent } from './clone-sync';
 
 /** The baseline key of a document value: text keyed as CRLF-normalized text, binary by its bytes. Null for an invalid document. */
 export function docValueKey(doc: FileDoc | undefined): string | null {
@@ -16,6 +17,11 @@ export function docValueKey(doc: FileDoc | undefined): string | null {
   if (isTextDocument(doc)) return baselineKey(Buffer.from(doc.text, 'utf8'), false);
   if (isBinaryDocument(doc)) return baselineKey(doc.content, true);
   return null;
+}
+
+/** The baseline key of what a peer read from the disk: CRLF-normalized text, or a byte hash for a binary. */
+export function diskBaselineKey(d: DiskContent): string {
+  return d.kind === 'text' ? baselineKey(Buffer.from(d.text, 'utf8'), false) : baselineKey(d.bytes, true);
 }
 
 /** True when `heads` are all in the document's history. */

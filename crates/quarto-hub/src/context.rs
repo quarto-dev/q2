@@ -769,6 +769,9 @@ impl HubContext {
             };
         }
         let mut sync_state = sync_state_mutex.lock().await;
+        if let Some(g) = self.git_epochs() {
+            g.drain_forgotten_checkpoints(&mut sync_state, &self.index.get_all_files());
+        }
         sync_all_documents_gated(
             &self.repo,
             &self.index,

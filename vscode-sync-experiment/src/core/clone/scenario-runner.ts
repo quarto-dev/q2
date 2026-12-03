@@ -17,13 +17,14 @@ import { gitTempDir, git } from './git-fixtures';
 export const SCENARIOS_DIR = path.resolve(__dirname, '../../../../ts-packages/quarto-git-epochs/fixtures/scenarios');
 
 export interface ScenarioExpect {
-  /** Decision row per path (`'-'`: not a candidate). Read from `CloneState.lastRows` once GS-13a adds it. */
+  /** Decision row per path (`'-'`: not a candidate), compared with `CloneState.lastRows` (GS-13a). */
   rows?: Record<string, string>;
   /** Document text per path. */
   doc?: Record<string, string>;
   /** Disk text per path (`null`: the file is absent). */
   disk?: Record<string, string | null>;
-  pointer?: 'same' | 'flipped';
+  /** Per path: whether the owner's pointer kept or changed the document it had before the step. Checked only when the harness has an owner. */
+  pointer?: Record<string, 'same' | 'flipped'>;
   verdict?: string;
 }
 
@@ -193,6 +194,30 @@ registerStep('restart', async (_step, { env }) => {
   await env.restart();
 });
 
+// The extension-only steps (decision BT). `bufferRevert` is GS-13c-1's, because it needs `reloadClean`.
+registerStep('kill', async (_step, { env }) => {
+  await env.kill();
+});
+registerStep('bufferOpen', async (step, { env }) => {
+  const p = abs(env, arg<{ path: string }>(step, 'bufferOpen').path);
+  env.host.buffers.open(p, await fs.readFile(p, 'utf8'));
+  await waitFor(() => env.host.buffers.bindings.has(p) || undefined, 'the binding', 3000).catch(() => {}); // a detached or untracked file has none
+});
+registerStep('bufferType', async (step, { env }) => {
+  const a = arg<{ path: string; text: string }>(step, 'bufferType');
+  env.host.buffers.type(abs(env, a.path), a.text);
+});
+registerStep('bufferSave', async (step, { env }) => {
+  await env.host.buffers.save(abs(env, arg<{ path: string }>(step, 'bufferSave').path));
+});
+// a save over a disk file that changed since the buffer loaded is the same write: the buffer's text replaces the disk's
+registerStep('bufferOverwrite', async (step, { env }) => {
+  await env.host.buffers.save(abs(env, arg<{ path: string }>(step, 'bufferOverwrite').path));
+});
+registerStep('bufferClose', async (step, { env }) => {
+  env.host.buffers.close(abs(env, arg<{ path: string }>(step, 'bufferClose').path));
+});
+
 // ---- expectations ------------------------------------------------------------------------------------------------
 
 async function docText(env: CloneEnv, rel: string): Promise<string | null> {
@@ -221,26 +246,25 @@ async function checkExpect(env: CloneEnv, step: ScenarioStep, idx: number, ctx: 
   for (const [p, want] of Object.entries(ex.disk ?? {})) {
     await settles(`${at}: disk "${p}"`, () => fs.readFile(abs(env, p), 'utf8').catch(() => null), want, ctx.timeoutMs);
   }
-  // `rows` and `pointer` are decided state, not settling state: read once, after `sync`.
-  const state = env.sync.cloneState() as (ReturnType<CloneEnv['sync']['cloneState']> & { lastRows?: Record<string, number | '-'> }) | null;
+  // `rows` is the latest decision's state: a `git switch -c` leaves HEAD's sha alone, so `sync` can return before the
+  // decision runs. Drive the clock until the decision has reported the path, then compare.
   if (ex.rows) {
-    // GS-13a adds `CloneState.lastRows`; its checklist owns flipping this on ("the TypeScript scenario interpreter reads
-    // `expect.rows` from `CloneState.lastRows`"). Until then `rows` is ignored.
-    if (state && state.lastRows) {
-      for (const [p, want] of Object.entries(ex.rows)) {
-        if (String(state.lastRows[p]) !== want) throw new Error(`${at}: row for "${p}" is ${String(state.lastRows[p])}, expected ${want}`);
+    for (const [p, want] of Object.entries(ex.rows)) {
+      const deadline = Date.now() + ctx.timeoutMs;
+      while (env.sync.cloneState()?.lastRows[p] === undefined) {
+        if (Date.now() > deadline) throw new Error(`${at}: no decision reported a row for "${p}"`);
+        await env.clock.advance(300);
+        await sleep(20);
       }
+      const got = String(env.sync.cloneState()!.lastRows[p]);
+      if (got !== want) throw new Error(`${at}: row for "${p}" is ${got}, expected ${want}`);
     }
   }
-  if (ex.pointer) {
-    // GS-17a adds the owner harness (`CloneEnv.pointerOf(rel)`); until then the check is skipped.
-    const pointerOf = (env as CloneEnv & { pointerOf?: (rel: string) => string | undefined }).pointerOf;
-    if (pointerOf) {
-      for (const p of Object.keys(ctx.before)) {
-        const now = pointerOf(p);
-        const same = now === ctx.before[p];
-        if ((ex.pointer === 'same') !== same) throw new Error(`${at}: pointer for "${p}" expected ${ex.pointer}, was ${same ? 'same' : 'flipped'}`);
-      }
+
+  if (ex.pointer && env.ownerId) {
+    for (const [p, want] of Object.entries(ex.pointer)) {
+      const same = env.pointerOf(p) === ctx.before[p];
+      if ((want === 'same') !== same) throw new Error(`${at}: pointer for "${p}" expected ${want}, was ${same ? 'same' : 'flipped'}`);
     }
   }
 }
@@ -282,6 +306,7 @@ export async function runScenario(hub: TestHub, scenario: Scenario, opts: RunOpt
   // `cloneRepo` forces core.autocrlf=false on the clone; a scenario's own value reaches it through `prepare`.
   const env = await makeCloneEnv(hub, {}, {
     origin,
+    owner: !!scenario.peers?.includes('owner'),
     prepare: (clone) => {
       for (const [k, v] of cloneConfig) git(clone, 'config', k, v);
     },

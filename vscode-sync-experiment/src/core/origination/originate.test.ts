@@ -13,6 +13,10 @@ import { readProjectMeta } from '../meta';
 import { findDoc, makeRepo, webSocketAdapter } from '../repo';
 import { identity, startHub, tempDir, waitFor } from '../test-support';
 import { ensureWasm } from '../wasm';
+import { baselineKey } from '@quarto/quarto-git-epochs/baseline';
+import { NodeFSStorageAdapter } from '@automerge/automerge-repo-storage-nodefs';
+import { readRecord, RECORD_FILE } from '../clone/record';
+import { META_DIR } from '../ignore';
 import { buildOffline, originate, type OriginateInput } from './originate';
 import { selectFiles } from './select';
 import { waitForServerHeads } from './wait-heads';
@@ -54,6 +58,79 @@ describe('buildOffline: participation attributes (GS-20a)', () => {
     expect(viewOf(b.sidecar!.doc()!).entries.map((e) => e.path).sort()).toEqual(['.gitattributes', 'plain.qmd']);
   });
 });
+
+describe('buildOffline: the version 2 startup record (GS-17a)', () => {
+  it('records head, clean, and one attached entry per file with its HEAD blob, generation 0, and baseline, after the repo flush', async () => {
+    const dir = repoWith({ 'index.qmd': 'hi\n', 'a.qmd': 'a\n', 'logo.png': Buffer.from([1, 2, 3]) });
+    put(dir, 'a.qmd', 'dirty a\n');
+    const log: string[] = [];
+    const recordPath = path.join(dir, META_DIR, RECORD_FILE);
+    const savedBeforeRecord = new Set<string>();
+    const b = await buildOffline(
+      await input(dir, {
+        makeRepo: (d) =>
+          new Repo({
+            storage: wrapSaves(new NodeFSStorageAdapter(path.join(d, META_DIR, 'automerge')), async (k) => {
+              log.push(k.join('/'));
+              if (!(await fs.stat(recordPath).then(() => true, () => false))) savedBeforeRecord.add(k[0]!);
+            }),
+          }),
+      }),
+    );
+    cleanup.push(() => b.repo.shutdown());
+    const rec = (await readRecord(dir))!;
+    expect(rec.head).toBe(git(dir, 'rev-parse', 'HEAD'));
+    expect(rec.clean).toBe(true);
+    expect(Object.keys(rec.files).sort()).toEqual(['a.qmd', 'index.qmd', 'logo.png']);
+    const idx = b.index.doc()!;
+    for (const [rel, text] of [['index.qmd', 'hi\n'], ['a.qmd', 'dirty a\n']] as const) {
+      const e = rec.files[rel]!;
+      const h = await findDoc<{ text: string }>(b.repo, idx.files[rel]!);
+      expect(e).toMatchObject({ doc: idx.files[rel], blob: git(dir, 'rev-parse', `HEAD:${rel}`), gen: 0, state: 'attached' });
+      expect(e.baseline!.key).toBe(baselineKey(Buffer.from(text), false));
+      expect(e.baseline!.heads).toEqual(h.heads());
+      expect(savedBeforeRecord.has(h.documentId)).toBe(true); // decision BJ: the store held the doc before the record named it
+    }
+    expect(rec.files['logo.png']!.baseline!.key).toBe(baselineKey(Buffer.from([1, 2, 3]), true));
+  });
+
+  it('a filtered file has blob null and gen null but still a baseline', async () => {
+    const dir = initRepo();
+    git(dir, 'config', 'filter.fake.clean', 'cat');
+    git(dir, 'config', 'filter.fake.smudge', 'cat');
+    put(dir, '.gitattributes', 'filtered.qmd filter=fake\n');
+    put(dir, 'filtered.qmd', 'f\n');
+    put(dir, 'plain.qmd', 'p\n');
+    commitAll(dir);
+    const b = await buildOffline(await input(dir));
+    cleanup.push(() => b.repo.shutdown());
+    const rec = (await readRecord(dir))!;
+    expect(rec.files['filtered.qmd']).toMatchObject({ blob: null, gen: null, state: 'attached' });
+    expect(rec.files['filtered.qmd']!.baseline!.key).toBe(baselineKey(Buffer.from('f\n'), false));
+    expect(rec.files['plain.qmd']!.gen).toBe(0);
+  });
+
+  it('a plain folder (mirror mode) writes no record', async () => {
+    const dir = await tempDir('ge17a-plain-');
+    put(dir, 'a.qmd', 'a\n');
+    const b = await buildOffline(await input(dir));
+    cleanup.push(() => b.repo.shutdown());
+    expect(await readRecord(dir)).toBeNull();
+  });
+});
+
+function wrapSaves(a: NodeFSStorageAdapter, onSave: (k: string[]) => Promise<void>): import('@automerge/automerge-repo/slim').StorageAdapterInterface {
+  return {
+    load: (k) => a.load(k),
+    loadRange: (k) => a.loadRange(k),
+    removeRange: (k) => a.removeRange(k),
+    remove: (k) => a.remove(k),
+    save: async (k, d) => {
+      await a.save(k, d);
+      await onSave(k);
+    },
+  };
+}
 
 describe('buildOffline: the bootstrap content (spec 5)', () => {
   it('a git project: version 4 index with epochs, owner, repo, identity, one doc per file, and HEAD-blob entries at generation 0', async () => {

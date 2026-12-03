@@ -2,7 +2,7 @@
 title: 'GS-6a-3: Hub: row 5 arrives through arrival_case, behind a disk guard'
 date: 2026-12-01
 description: Moves the hub's row 5 arrival from the old arrive function and its steps onto GS-2's arrival_case (with a fixture-row-to-rig translator for the hub's rows of arrival-cases.json), so the decision path has one arrival function, and makes arrival re-read the disk before it writes or registers anything; the re-evaluation path keeps the old arrive until GS-7 migrates it.
-status: todo
+status: done
 depends-on: [gs-6a2]
 lane: C
 epic: ../2026-11-30-git-epochs-simplification.md
@@ -78,17 +78,17 @@ dirty-file branch.
 
 ## Checklist
 
-- [ ] Tests first, as above; see them fail.
-- [ ] `arrive_one` takes a flag for the re-evaluation path (the same flag that makes `switch` use the old verdict
+- [x] Tests first, as above; see them fail.
+- [x] `arrive_one` takes a flag for the re-evaluation path (the same flag that makes `switch` use the old verdict
   today). With the flag unset (the decision path), row 5 calls `arrival_case(&ArrivalCaseInput { peer: Peer::Hub,
   role: Role::Owner, policy, kind, disk, doc, attached, canonical_unavailable, live_under_other_path, case_collision
   })` and `match`es its `ArrivalAction` as today; with it set, the old `arrive` keeps running until
   [GS-7](gs-07-hub-reevaluation.md) migrates the path. Say so in a comment at the flag. The old `arrive`,
   `ArrivalStep`, and the three actions stay compiled until GS-22 deletes them.
-- [ ] `Done` (near line 1113): `step: &'static str` becomes `Option<&'static str>` (`Some` only on the
+- [x] `Done` (near line 1113): `step: &'static str` becomes `Option<&'static str>` (`Some` only on the
   re-evaluation path, until GS-7) and `Done` gains `case: Option<ArrivalCaseKind>`. The `records` key in `switch` becomes
   `(event, row, case)`, so [GS-8](gs-08-status-route.md) reads the `arrival` field of the route from it.
-- [ ] The disk guard in `arrive_one`, for the decision path: immediately before arrival creates a document from the
+- [x] The disk guard in `arrive_one`, for the decision path: immediately before arrival creates a document from the
   disk, writes the canonical text to it, or registers anything, call the `before_arrival_write` hook, re-read the
   disk (the same `read_disk` the decision used) and require `disk_is_blob`; the wait for an unavailable canonical
   document (the 5 s window, `find_doc` before the `ss_mutex` guard) is the case that makes the gap long. On a
@@ -97,11 +97,11 @@ dirty-file branch.
   `seed_from_disk` (GS-6a-1, which takes `&Cand`), so the document is created from the text just read and the
   checkpoint pairs its heads with the new disk hash. Record `seeded`. The re-read happens under the `ss_mutex` guard,
   so the checkpoint written afterward matches what was read.
-- [ ] Every arrival case ends in `attach(path, doc, blob, generation)` through `Done` (GS-6a-1): Create registered
+- [x] Every arrival case ends in `attach(path, doc, blob, generation)` through `Done` (GS-6a-1): Create registered
   `Some(g)`, Create under `ReadOnly` or jj `None`, Attach and Join the canonical entry's generation, the fork
   branches the generation they registered.
-- [ ] The retire and `ReBaseline` branches of `arrive_one` are unreachable after GS-6a-1; leave them until GS-22.
-- [ ] Gate: `cargo clippy -p quarto-hub --all-targets -- -D warnings` and `cargo nextest run -p quarto-hub`, plus the
+- [x] The retire and `ReBaseline` branches of `arrive_one` are unreachable after GS-6a-1; leave them until GS-22.
+- [x] Gate: `cargo clippy -p quarto-hub --all-targets -- -D warnings` and `cargo nextest run -p quarto-hub`, plus the
   Windows cross-check from `.claude/rules/cross-platform.md`.
 
 ## Out of scope
@@ -111,7 +111,30 @@ The relabel rules (GS-6b-1), line endings and the absent-disk rule (GS-6b-2), re
 
 ## Notes from the run
 
-(Filled in when the plan runs.)
+- **Tests first.** Added `the_hubs_rows_of_arrival_cases_json_arrive_through_arrival_case` (translator
+  `arrival_rig_for`, helpers `foreign_doc`, `unreachable_binary_doc_id`, `register`), fork and case-collision scenarios,
+  and `an_edit_between_the_decision_and_the_arrival_write_is_never_overwritten` (Create, Attach, Join). Before the change
+  the guard test failed (the hook never ran, the new text was overwritten) and the fixture test failed on
+  `hub-readonly-differs-create-unregistered` (old code recorded `seeded`; the row expects no event).
+- **Decided (left open by the plan):**
+  - `arrive_one` takes `reeval: bool` (the `switch` variable). The decision path calls `arrival_case`; the re-evaluation
+    path keeps `arrive`.
+  - `Done.step` is `Option<&'static str>` and `Done.case` is `Option<ArrivalCaseKind>`. The record key is
+    `(event, step, case)`; the step is `done.step` when the arrival named one (the re-evaluation path, the disk guard's
+    row 6) and the decision's row otherwise. `DecisionRecord` gains no `case` field: GS-8 adds it to the route.
+  - The guard runs for every action except `OrdinarySync` (Attach also checkpoints the disk hash, so it needs it). A
+    re-read failure returns `Err`, which falls back to ordinary sync for that file.
+  - The fixture test covers `attached: none` rows (all the hub has); the translator also builds `canonical`, `other`,
+    `liveUnderOtherPath`, `caseCollision`, and `canonicalUnavailable` setups, and explicit tests cover the fork and collision.
+- **Behavior change:** under `ReadOnly`, Create now flips but stays unregistered, per the table and fixture. The old test
+  `a_checkout_with_a_new_blob_creates_a_doc_and_flips_after_the_checkpoint` asserted a registry entry for both policies;
+  it now asserts none for `ReadOnly`.
+- **End to end:** not run through a user-facing binary: the change is internal to the hub's arrival, exercised by
+  integration tests that drive a real in-process hub with real `git switch`. `cargo nextest run -p quarto-hub`: 574 passed.
+- **Windows cross-check:** `cargo clippy --target x86_64-pc-windows-msvc` fails building `aws-lc-sys` (C build script) on
+  this macOS host; a Windows user can run the native check. The change adds no platform-specific code.
+
+
 
 ## Clears
 

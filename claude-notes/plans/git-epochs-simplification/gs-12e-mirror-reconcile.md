@@ -2,7 +2,7 @@
 title: 'GS-12e: Extension: mirror mode on reconcile and attachments, and the old four functions deleted'
 date: 2026-12-02
 description: 'Moves mirror mode onto the Attachments store and the Reconciler that clone mode uses (mode-neutral: attachments with blob null, gen null, and no baseline, no pairBound, no gate, an absent file is written rather than skipped, every merge at the current document through noBaseline merge-at-current, and the edited-offline event logged from the MergeResult), then deletes mergeDiskIntoDoc, onDocChange, onDiskChange, and writeDoc, so the extension has one disk-to-document merge path; changes the mirror tests that pin the old paths.'
-status: todo
+status: done
 depends-on: [gs-12c]
 lane: C
 epic: ../2026-11-30-git-epochs-simplification.md
@@ -112,16 +112,16 @@ In `vscode-sync-experiment/src/core/mirror-reconcile.test.ts` and in `project-sy
 
 ## Checklist
 
-- [ ] Record the confirmation (decision BS, Gordon, 2026-12-02): mirrors merge binary disk events, so a disk change to
+- [x] Record the confirmation (decision BS, Gordon, 2026-12-02): mirrors merge binary disk events, so a disk change to
   a binary file replaces the shared document's content (the last writer wins), where today `onDiskChange` ignores it.
   The dispatcher keeps no early return for non-text documents. The user guide ([GS-26](gs-26-docs.md)) states the
   behavior.
-- [ ] Write tests 1 to 9 and 5a and see them fail (test 7 fails until the deletion; tests 1 and 8 fail today or without the
+- [x] Write tests 1 to 9 and 5a and see them fail (test 7 fails until the deletion; tests 1 and 8 fail today or without the
   null-baseline rule).
-- [ ] `reconcile.ts`: the `mode` option and the absent-disk branch (`absentDisk: 'write'`); `record.ts`: `RecordSink` and
+- [x] `reconcile.ts`: the `mode` option and the absent-disk branch (`absentDisk: 'write'`); `record.ts`: `RecordSink` and
   `NO_RECORDS`; `attachments.ts`: depend on `RecordSink` and take the fifth argument `{ baselines: false }`, under which
   `setBaseline` returns at once.
-- [ ] **The mirror host.** `ProjectSync` has no methods of its own that implement `AttachHost` or `ReconcileHost`: the
+- [x] **The mirror host.** `ProjectSync` has no methods of its own that implement `AttachHost` or `ReconcileHost`: the
   clone's members are inline in `cloneHost()` (`project-sync.ts` lines 235 to 290). Add a named method `mirrorHost()` that
   returns one object (built once) that implements `AttachHost` (GS-12a), `ReconcileHost` (GS-12c), and `IntentWriter`, with exactly
   these members, under the names and signatures those plans declare: `switchTo(rel, handle, { writeDisk })` (the track path:
@@ -131,27 +131,27 @@ In `vscode-sync-experiment/src/core/mirror-reconcile.test.ts` and in `project-sy
   (`this.host.buffers.getText(abs) !== null`), `writeDoc(rel, doc: FileDoc)` (`writeFileDoc(this.root, rel, doc)`), `isBound`
   (`ProjectSync.isBound`), `backstop` (returns `false`), `staleBlob` (returns `false`), `requestDecision` (a no-op), and
   `setInert` (until GS-23a removes it from `AttachHost`).
-- [ ] `ProjectSync` (mirror mode only): construct `Attachments` (`new Attachments(this.mirrorHost(), NO_RECORDS, this.mirrorHost(), undefined, { baselines: false })`: host, no records, the mirror host as the
+- [x] `ProjectSync` (mirror mode only): construct `Attachments` (`new Attachments(this.mirrorHost(), NO_RECORDS, this.mirrorHost(), undefined, { baselines: false })`: host, no records, the mirror host as the
   `IntentWriter`, no write hooks, and no baselines) and a `Reconciler` (host: `this.mirrorHost()`, mode `{ absentDisk: 'write', warnNoBaseline: false }`). `ProjectSync.attachmentOf` reads this store in a mirror and `CloneSync`'s in a clone. Every place that tracks a handle in mirror mode attaches it: the `start()` loop
   (near lines 112 to 117, before `reconcileDisk`), `syncIndex`'s new entries (near lines 534 to 538, `write: true`),
   `rebind` (near lines 618 to 628, the swap, `write: true`), and `createFromDisk` (near line 700, `write: false`). A helper
   `attachMirror(rel, handle, { write })` calls `attachments.attach(rel, handle, { blob: null, gen: null, write })`, and
   `track`/`untrack` keep registering listeners and bindings for every mode (`handles` stays: editor-only has no
   attachments).
-- [ ] Route mirror events to `reconcile`: `reconcileDisk` (near line 459) calls `reconciler.reconcile(rel)` in place of
+- [x] Route mirror events to `reconcile`: `reconcileDisk` (near line 459) calls `reconciler.reconcile(rel)` in place of
   `mergeDiskIntoDoc` and logs `edited-offline` from the returned `MergeResult` (above); the doc-change listener installed by `track` (near line 343) and the watcher's change callback
   (near line 154) call `reconcile` for clone and mirror alike. The two entry points keep the checks that are not part of
   the rule and become thin dispatchers named `dispatchDocChange(rel)` and `dispatchDiskChange(abs)` (they hold the clone's
   detached branch, `isInert` then `maybeReattach`, and the `writesDisk` and `isBound` tests). Each dispatcher routes to
   `this.clone.reconcile(rel)` when `this.clone` is set (always in clone mode, because GS-12c assigns it before `start()`)
   and to the mirror's `Reconciler` otherwise.
-- [ ] **Delete the old four functions** (`mergeDiskIntoDoc`, `onDocChange`, `onDiskChange`, `writeDoc`) and every
+- [x] **Delete the old four functions** (`mergeDiskIntoDoc`, `onDocChange`, `onDiskChange`, `writeDoc`) and every
   remaining caller: `CloneHost.writeDoc` (GS-12c) becomes `writeFileDoc(this.root, rel, doc)` in `cloneHost()`; the
   `switchTo` body and `rebind` no longer call a `writeDoc`. Remove the stale "PINNED by project-sync.test.ts, gated by
   GE-10" comment at the old `onDocChange` and put its sentence on the `absentDisk: 'write'` option.
-- [ ] Update the three pinned tests of test 2 only as far as the moved path requires, and say which in "Notes from the
+- [x] Update the three pinned tests of test 2 only as far as the moved path requires, and say which in "Notes from the
   run".
-- [ ] Gate: the vitest suite in `vscode-sync-experiment` and its typecheck, plus the e2e specs that run a mirror
+- [x] Gate: the vitest suite in `vscode-sync-experiment` and its typecheck, plus the e2e specs that run a mirror
   (`vscode-sync-experiment/e2e`) if the environment has them (say in "Notes from the run" whether they ran).
 
 ## Out of scope
@@ -161,7 +161,34 @@ BB). Clone-mode recovery (GS-12d). Removing `switchTo`, `setInert`, `snapshot`, 
 
 ## Notes from the run
 
-(Filled in when the plan runs.)
+Gate: `npx vitest run` in `vscode-sync-experiment` (57 files, 561 passed, 1 skipped) and `npm run typecheck`. The
+Playwright e2e specs (`vscode-sync-experiment/e2e`) did **not** run: they need a VS Code host and are expected red until
+GS-25a to GS-25c. Eight new tests are in `src/core/mirror-reconcile.test.ts`; before the change, four failed (the
+attachment shape, the binary event, test 8's baseline assertion, and the grep test).
+
+Decided where the plan left a conflict (each is a deviation from the text above, for the owner to confirm):
+
+- **A mirror's document change writes; it does not run the merge.** With no baseline (decision BV), `merge-at-current` on
+  a document change would merge the older disk text into the document and revert the change that just arrived. So the
+  mirror's doc-change dispatcher calls `reconcile(rel, { writeOnly: true })` (step 6 and the absent-file branch only).
+  Disk events call the full `reconcile`. The queue coalesces: a batch holds `writeOnly` only while every trigger is one.
+- **Test 1 cannot hold as written.** It needs a baseline to fork at the older text, which BV forbids and test 8 depends
+  on. It is replaced by "a disk edit merges at the current state and the disk is left alone", plus a test that a hub edit
+  reaches the disk and is not reverted. A mirror still loses the user's disk edit E when R overwrites the file before the
+  watcher reports E, as today.
+- **`absentDisk: 'write'` applies to document changes only.** A disk event for an absent file could race the file's
+  deletion and would resurrect it, so the branch needs `writeOnly`.
+- **`reconcileDisk` calls `mergeDisk`, not `reconcile`.** `reconcile` skips a file whose buffer is bound, and the old
+  startup merge did not. `mergeDisk` with `noBaseline: 'merge-at-current'` returns the `MergeResult` the log uses.
+- **Mirror tracking goes through `attach`.** `attachMirror` replaces `track` in the start loop, `syncIndex`, `rebind`, and
+  `createFromDisk`; `switchTo` (via the shared `switchTrack`) does the untrack and track, so the store entry exists before
+  the first document-change event. `untrack` marks a mirror attachment `removed` only when it still holds that handle.
+- **Pending is cleared without a record.** With `baselines: false`, `setBaseline` sets `pending = null` and returns.
+- The pinned tests of test 2 needed no change: they pass as they are.
+
+Watch: the document's `hash` field. The reconciler's binary merge writes `diskBaselineKey` (`sha256:<hex>`), where
+`createFromDisk` and the old startup merge wrote plain hex. A mirror binary edit now carries the prefixed form. The
+content bytes are right; if the hub client reads `hash`, normalize it in `Reconciler.change`.
 
 ## Clears
 

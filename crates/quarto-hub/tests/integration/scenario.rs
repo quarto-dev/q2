@@ -387,18 +387,25 @@ pub async fn run(scenario: &Value) -> Outcome {
     }
     let rig = Rig::adopt(project, DiskWritePolicy::WriteBack).await;
 
+    let mut before: BTreeMap<String, String> = BTreeMap::new();
     for (i, step) in steps.iter().enumerate().skip(first_commit + 1) {
         let at = format!("{id} step {i} ({})", step_kind(step));
-        let before: BTreeMap<String, String> =
-            rig.ctx.index().get_all_files().into_iter().collect();
-        rig.ctx
-            .git_epochs()
-            .expect("tracking")
-            .hooks
-            .rows
-            .lock()
-            .unwrap()
-            .clear();
+        // A `sync` step compares pointers with the state before the step ahead of it, for the reason below.
+        if step_kind(step) != "sync" || i == first_commit + 1 {
+            before = rig.ctx.index().get_all_files().into_iter().collect();
+        }
+        // A `sync` step keeps the row log of the step before it: the hub decides at the settle that follows a git
+        // step, where the extension decides at its next sync, and the scenario puts `rows` on that sync.
+        if step_kind(step) != "sync" {
+            rig.ctx
+                .git_epochs()
+                .expect("tracking")
+                .hooks
+                .rows
+                .lock()
+                .unwrap()
+                .clear();
+        }
         play(&rig, step, &at).await;
         rig.settle().await;
         check(&rig, step, &before, &at).await;
@@ -407,12 +414,6 @@ pub async fn run(scenario: &Value) -> Outcome {
 }
 
 // ------------------------------------------------------------------------------------------ tests
-
-/// Scenarios that expect behavior later plans deliver, each with its enabling plan.
-const SKIP_LIST: &[(&str, &str)] = &[(
-    "blob-changed-while-skipped.json",
-    "GS-6a-1 and GS-6b-2 (it expects `pointer: flipped` and a row 5; GS-6b-2 removes this entry)",
-)];
 
 fn hub_scenarios() -> Vec<(String, Value)> {
     load_all()
@@ -428,17 +429,8 @@ async fn every_hub_scenario_runs() {
         all.iter().any(|(n, _)| n == "runner-smoke.json"),
         "the smoke scenario is a hub scenario"
     );
-    for (name, why) in SKIP_LIST {
-        assert!(
-            all.iter().any(|(n, _)| n == name),
-            "the skip list names {name} ({why}), which is not a hub scenario"
-        );
-    }
     let (mut ran, mut skipped) = (Vec::new(), 0);
     for (name, s) in &all {
-        if SKIP_LIST.iter().any(|(n, _)| n == name) {
-            continue;
-        }
         match run(s).await {
             Outcome::Ran => ran.push(name.clone()),
             Outcome::Skipped(reason) => {
@@ -458,14 +450,13 @@ async fn every_hub_scenario_runs() {
 fn extension_only_scenario_count() -> usize {
     hub_scenarios()
         .iter()
-        .filter(|(name, s)| {
-            !SKIP_LIST.iter().any(|(n, _)| n == name)
-                && s["steps"].as_array().unwrap().iter().any(|st| {
-                    matches!(st["peer"].as_str(), None | Some("hub"))
-                        && EXTENSION_ONLY_STEPS
-                            .iter()
-                            .any(|k| st.as_object().unwrap().contains_key(*k))
-                })
+        .filter(|(_, s)| {
+            s["steps"].as_array().unwrap().iter().any(|st| {
+                matches!(st["peer"].as_str(), None | Some("hub"))
+                    && EXTENSION_ONLY_STEPS
+                        .iter()
+                        .any(|k| st.as_object().unwrap().contains_key(*k))
+            })
         })
         .count()
 }
@@ -474,7 +465,7 @@ fn extension_only_scenario_count() -> usize {
 fn the_skipped_count_equals_the_scenario_files_with_an_extension_only_step() {
     let by_reason = hub_scenarios()
         .iter()
-        .filter(|(name, s)| !SKIP_LIST.iter().any(|(n, _)| n == name) && skip_reason(s).is_some())
+        .filter(|(_, s)| skip_reason(s).is_some())
         .count();
     assert_eq!(by_reason, extension_only_scenario_count());
 }

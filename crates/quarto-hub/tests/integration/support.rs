@@ -1126,6 +1126,16 @@ impl Rig {
     }
 
     pub async fn restart_with(&mut self, tracking: GitTracking) {
+        self.restart_inner(tracking, |_| {}).await;
+    }
+
+    /// Like `restart`, but runs `edit` on the data directory after the old hub has stopped and before the new one
+    /// starts, so a test can plant persisted state (`sync-state.json`) the new hub reads at startup.
+    pub async fn restart_after(&mut self, edit: impl FnOnce(&Path)) {
+        self.restart_inner(GitTracking::Track, edit).await;
+    }
+
+    async fn restart_inner(&mut self, tracking: GitTracking, edit: impl FnOnce(&Path)) {
         self.ctx.shutdown().await;
         // The data directory is locked until the old context is dropped, so park a throwaway context in its
         // place first.
@@ -1139,6 +1149,7 @@ impl Rig {
         )
         .await;
         drop(std::mem::replace(&mut self.ctx, parked));
+        edit(&self.data);
         self.ctx = Self::start(&self.dir, &self.data, self.policy, tracking).await;
     }
 
@@ -1257,4 +1268,43 @@ pub async fn unreachable_doc_id(text: &str) -> String {
     .unwrap();
     let h = other.create(doc).await.unwrap();
     h.document_id().to_string()
+}
+
+/// A binary doc id this hub can never fetch (the twin of [`unreachable_doc_id`]).
+pub async fn unreachable_binary_doc_id(bytes: &[u8]) -> String {
+    let other = Repo::build_tokio()
+        .with_storage(samod::storage::InMemoryStorage::new())
+        .load()
+        .await;
+    let doc =
+        quarto_hub::resource::create_binary_document(bytes, "application/octet-stream").unwrap();
+    other.create(doc).await.unwrap().document_id().to_string()
+}
+
+/// Which kind of document `foreign_doc` builds.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum DocKind {
+    Text,
+    Binary,
+}
+
+/// A document in `repo` that no index entry lists, holding `content` (a text document, or a binary one).
+pub async fn foreign_doc(repo: &Repo, kind: DocKind, content: &[u8]) -> DocHandle {
+    let doc = match kind {
+        DocKind::Text => {
+            let mut doc = Automerge::new();
+            doc.transact::<_, _, automerge::AutomergeError>(|tx| {
+                let obj = tx.put_object(ROOT, "text", automerge::ObjType::Text)?;
+                tx.update_text(&obj, String::from_utf8_lossy(content))?;
+                Ok(())
+            })
+            .unwrap();
+            doc
+        }
+        DocKind::Binary => {
+            quarto_hub::resource::create_binary_document(content, "application/octet-stream")
+                .unwrap()
+        }
+    };
+    repo.create(doc).await.unwrap()
 }

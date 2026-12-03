@@ -22,13 +22,13 @@ Lanes are a plan, not a rule. A plan's `lane:` front matter says where it was sc
 The helper (run it with `cwd` in your worktree; always use the integration worktree's copy, which is the merged one):
 
 ```bash
-EPIC="python3 -I /Users/gordon/src/q2/.worktrees/workspace-6/scripts/epic-lanes.py --dir /Users/gordon/src/q2/.worktrees/workspace-6/claude-notes/plans/git-epochs-simplification"
-$EPIC next      # RESUME <id> | CLAIM <id> | STEAL <id> | NONE <why>
-$EPIC status    # every plan: done, in-progress, orphaned, ready, blocked
-$EPIC claim <id> [--resume]
-$EPIC gate      # the gate commands for your plan
-$EPIC land [--abort]
-$EPIC check     # validates plans, dependencies, lane hints and chains
+epic() { python3 -I /Users/gordon/src/q2/.worktrees/workspace-6/scripts/epic-lanes.py --dir /Users/gordon/src/q2/.worktrees/workspace-6/claude-notes/plans/git-epochs-simplification "$@"; }   # a function, not a variable: zsh does not word-split $VAR
+epic next      # RESUME <id> | CLAIM <id> | STEAL <id> | NONE <why>
+epic status    # every plan: done, in-progress, orphaned, ready, blocked
+epic claim <id> [--resume]
+epic gate      # the gate commands for your plan
+epic land [--abort]
+epic check     # validates plans, dependencies, lane hints and chains
 ```
 
 **Always:** no pushes (the owner pushes); no subagents; no handoff or status files on disk; no `git stash` (the stash stack is shared by every worktree); commits go on your plan branch only; do not touch another lane's worktree or branch; the only write to the integration worktree is a successful `land`.
@@ -50,7 +50,7 @@ One session is one plan. At the **first compaction alert** at any point, stop wo
 ## Doing the plan
 
 - **Tests first**, as the plan's first phase says; run them and watch them fail for the expected reason before implementing. Work the checklist one item at a time and check items off in the plan file as you go.
-- **Gate** (each plan ends green). `$EPIC gate` prints the commands for your plan:
+- **Gate** (each plan ends green). `epic gate` prints the commands for your plan:
 
 - `cargo xtask lint`
 - `q2 render --strict <each claude-notes file the plan added or changed>`
@@ -132,7 +132,7 @@ Everything else is not a reason to stop: do not ask for confirmation to commit, 
 
 ## Starting a worker
 
-Each session begins in the main repository, so the prompt names the workspace. One-time setup, by the owner: put `feature/git-epochs` in workspace-6, leave every worker worktree clean on a detached HEAD or a parking branch, and run `$EPIC doctor` and `check`. `$EPIC prompts` prints the prompt for every configured worker; for lane A it is:
+Each session begins in the main repository, so the prompt names the workspace. One-time setup, by the owner: put `feature/git-epochs` in workspace-6, leave every worker worktree clean on a detached HEAD or a parking branch, and run `epic doctor` and `check`. `epic prompts` prints the prompt for every configured worker; for lane A it is:
 
 ```text
 You are lane A of the gs epic.

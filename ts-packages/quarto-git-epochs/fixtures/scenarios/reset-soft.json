@@ -1,0 +1,97 @@
+{
+  "id": "reset-soft",
+  "title": "reset --soft relabels the file (row 4) and keeps its document",
+  "peers": [
+    "hub"
+  ],
+  "steps": [
+    {
+      "git": [
+        "init",
+        "-b",
+        "main"
+      ]
+    },
+    {
+      "git": [
+        "config",
+        "user.email",
+        "t@example.com"
+      ]
+    },
+    {
+      "git": [
+        "config",
+        "user.name",
+        "T"
+      ]
+    },
+    {
+      "git": [
+        "config",
+        "core.autocrlf",
+        "false"
+      ]
+    },
+    {
+      "write": {
+        "path": "a.qmd",
+        "content": "one\n"
+      }
+    },
+    {
+      "git": [
+        "add",
+        "a.qmd"
+      ]
+    },
+    {
+      "git": [
+        "commit",
+        "-m",
+        "base"
+      ]
+    },
+    {
+      "write": {
+        "path": "a.qmd",
+        "content": "two\n"
+      }
+    },
+    {
+      "sync": true
+    },
+    {
+      "git": [
+        "add",
+        "a.qmd"
+      ]
+    },
+    {
+      "git": [
+        "commit",
+        "-m",
+        "two"
+      ],
+      "expect": {
+        "verdict": "commit",
+        "rows": {
+          "a.qmd": "3"
+        }
+      }
+    },
+    {
+      "git": [
+        "reset",
+        "--soft",
+        "HEAD~1"
+      ],
+      "expect": {
+        "verdict": "checkout",
+        "rows": {
+          "a.qmd": "4"
+        }
+      }
+    }
+  ]
+}

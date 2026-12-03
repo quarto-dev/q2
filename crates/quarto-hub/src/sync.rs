@@ -69,6 +69,18 @@ pub trait SyncGate: Sync {
         false
     }
 
+    /// Called right after `closed_after_read` returned false, with the bytes just read (for text,
+    /// `fs_content.as_bytes()`) and the checkpoint's content hash if one exists. Returning `true` skips the
+    /// file with no change to the doc or the disk. The hub uses it for the disk-event backstop.
+    fn backstop_after_read(
+        &self,
+        _path: &Path,
+        _disk: &[u8],
+        _checkpoint_hash: Option<&str>,
+    ) -> bool {
+        false
+    }
+
     /// Whether the periodic pass leaves `path` for the next tick (recently
     /// modified right after a git operation, G1).
     fn skip_file(&self, _path: &Path) -> bool {
@@ -142,7 +154,13 @@ pub fn sync_document_gated(
             e
         ))
     })?;
-    if gate.closed_after_read(file_path) {
+    if gate.closed_after_read(file_path)
+        || gate.backstop_after_read(
+            file_path,
+            fs_content.as_bytes(),
+            sync_state.get_content_hash(&doc_id),
+        )
+    {
         return Ok(SyncResult::Skipped);
     }
 
@@ -377,7 +395,9 @@ pub fn sync_binary_document_gated(
             e
         ))
     })?;
-    if gate.closed_after_read(file_path) {
+    if gate.closed_after_read(file_path)
+        || gate.backstop_after_read(file_path, &fs_content, sync_state.get_content_hash(&doc_id))
+    {
         return Ok(SyncResult::Skipped);
     }
     let fs_hash = compute_hash(&fs_content);

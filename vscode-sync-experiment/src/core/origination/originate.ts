@@ -15,7 +15,9 @@ import * as path from 'node:path';
 import * as A from '@automerge/automerge';
 import type { DocHandle, Repo } from '@automerge/automerge-repo/slim';
 import { createIndexDocumentContent, inferMimeType, setIdentity, type IndexDocument } from '@quarto/quarto-automerge-schema';
-import { registryKey, type Sidecar } from '@quarto/quarto-git-epochs';
+import { registryKey, type RecordEntry, type Sidecar } from '@quarto/quarto-git-epochs';
+import { baselineKey } from '@quarto/quarto-git-epochs/baseline';
+import { writeRecord } from '../clone/record';
 import { excludeMetaDir } from '../git-exclude';
 import { DEFAULT_SYNC_SERVER, writeProjectMeta, type ProjectMeta } from '../meta';
 import type { Identity } from '../presence';
@@ -34,6 +36,8 @@ export interface OriginateInput {
   identity: Identity;
   /** Default: a fresh random id. */
   ownerId?: string;
+  /** Test seam: the offline `Repo` over the folder's storage (default `makeRepo(dir, null)`). */
+  makeRepo?: (dir: string) => Repo;
 }
 
 export interface Built {
@@ -82,7 +86,7 @@ export async function buildOffline(input: OriginateInput): Promise<Built> {
   const published = selection.files.map((f) => f.path);
   await fs.mkdir(path.join(dir, META_DIR), { recursive: true });
   if (git) await excludeMetaDir(dir).catch(() => false);
-  const repo = makeRepo(dir, null);
+  const repo = input.makeRepo ? input.makeRepo(dir) : makeRepo(dir, null);
   const index = repo.create<IndexDocument>(createIndexDocumentContent());
 
   // 1. Bind first: from here on an interrupted publish is a bound folder whose local storage holds the project.
@@ -104,6 +108,7 @@ export async function buildOffline(input: OriginateInput): Promise<Built> {
   const handles: DocHandle<unknown>[] = [index as DocHandle<unknown>];
   const files: Record<string, string> = {};
   const entries: Record<string, number> = {};
+  const recordFiles: Record<string, RecordEntry> = {};
   for (const f of selection.files) {
     const bytes = await fs.readFile(path.join(dir, f.path));
     const handle = f.binary
@@ -111,6 +116,15 @@ export async function buildOffline(input: OriginateInput): Promise<Built> {
       : repo.create<unknown>({ text: bytes.toString('utf8') });
     handles.push(handle as DocHandle<unknown>);
     files[f.path] = handle.documentId;
+    // the extension keeps a baseline for every file it syncs (decision AE): the document was created from these bytes
+    recordFiles[f.path] = {
+      doc: handle.documentId,
+      blob: f.blob ?? null,
+      gen: f.blob ? 0 : null,
+      state: 'attached',
+      baseline: { key: baselineKey(new Uint8Array(bytes), f.binary), heads: handle.heads() },
+      pending: null,
+    };
     if (git && f.blob) entries[registryKey(f.path, f.blob, handle.documentId)] = int(0); // the HEAD blob, even when the file is dirty
   }
   let sidecar: DocHandle<Sidecar> | null = null;
@@ -132,6 +146,9 @@ export async function buildOffline(input: OriginateInput): Promise<Built> {
     }
   });
   await repo.flush();
+  // The first start restores from this record (GS-16). It is written after the flush so the heads it names are in the
+  // store (decision BJ). A kill between the two leaves a bound folder with no record: the accepted gap.
+  if (git && selection.head) await writeRecord(dir, { head: selection.head, clean: true, files: recordFiles });
   return { repo, index, sidecar, handles, meta };
 }
 

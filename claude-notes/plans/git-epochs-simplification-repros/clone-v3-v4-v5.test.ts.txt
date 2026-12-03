@@ -1,4 +1,4 @@
-/** Repro tests for suspected clone-mode defects V3, V4, V5. Each should FAIL if the defect is real. */
+/** Repro tests for suspected clone-mode defects V3, V4 (V5 moved, GS-13a). Each should FAIL if the defect is real. */
 import * as fs from 'node:fs/promises';
 import type { TestHub } from '@quarto/quarto-sync-client/testing';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -75,22 +75,4 @@ describe('V4: typing during the commit quiet window', () => {
   });
 });
 
-describe('V5: git switch -c with an unsaved buffer', () => {
-  it('keeps the file on the same doc and retires nothing', async () => {
-    const e = await env({ 'a.qmd': 'A\n' });
-    const a = abs(e, 'a.qmd');
-    const docA = docIdOf(e, 'a.qmd');
-    e.host.buffers.open(a, 'A\n');
-    await waitFor(() => e.host.buffers.bindings.has(a), 'the binding');
-    e.host.buffers.type(a, 'A unsaved\n'); // autosave off: doc has it, disk does not
-    await waitFor(() => e.sync.docText('a.qmd') === 'A unsaved\n', 'edit in doc');
-    expect(await readDisk(e, 'a.qmd')).toBe('A\n');
-    git(e.clone, 'switch', '-q', '-c', 'topic');
-    await e.settle();
-    dump(e);
-    const newDoc = docIdOf(e, 'a.qmd');
-    console.log('V5 new doc', newDoc, 'text', JSON.stringify(e.sync.docText('a.qmd')), 'retired', JSON.stringify(e.sync.registryView().retired));
-    expect(newDoc).toBe(docA);
-    expect(e.sync.registryView().retired).toEqual([]);
-  });
-});
+// V5 moved to vscode-sync-experiment/src/core/clone/clone-decide.test.ts (GS-13a).

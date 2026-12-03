@@ -7,12 +7,12 @@
  */
 import type { DocHandle, UrlHeads } from '@automerge/automerge-repo/slim';
 import { isTextDocument } from '@quarto/quarto-automerge-schema';
-import { baselineKey } from '@quarto/quarto-git-epochs/baseline';
 import type { RecordEntry } from '@quarto/quarto-git-epochs';
 import type { FileDoc } from '../create-folder';
-import { docKeyAt, docValueKey, hasHeads } from './baseline';
+import { diskBaselineKey, docKeyAt, docValueKey, hasHeads } from './baseline';
+import { resolvePending } from './recovery';
 import type { DiskContent } from './clone-sync';
-import type { RecordQueue } from './record';
+import type { RecordSink } from './record';
 
 export type Heads = UrlHeads;
 export interface Pair {
@@ -64,7 +64,12 @@ export interface WriteHooks {
   afterDiskWrite?(rel: string): Promise<void>;
 }
 
-const diskKey = (d: DiskContent): string => (d.kind === 'text' ? baselineKey(Buffer.from(d.text, 'utf8'), false) : baselineKey(d.bytes, true));
+const diskKey = diskBaselineKey;
+
+/** The disk event is this peer's own write: its key is the baseline's or the pending write's. Derived, nothing remembered. */
+export function isOwnWrite(a: Attachment, key: string): boolean {
+  return key === a.baseline?.key || key === a.pending?.key;
+}
 const docText = (doc: FileDoc | undefined): string | undefined => (doc && isTextDocument(doc) ? doc.text : undefined);
 
 export class Attachments {
@@ -72,9 +77,11 @@ export class Attachments {
 
   constructor(
     private readonly host: AttachHost,
-    private readonly records: RecordQueue,
+    private readonly records: RecordSink,
     private readonly writer: IntentWriter,
     private readonly writeHooks?: WriteHooks,
+    /** `baselines: false` (a mirror, decision BV): `setBaseline` records nothing and `baseline` stays null. Default true. */
+    private readonly o: { baselines: boolean } = { baselines: true },
   ) {}
 
   get(rel: string): Attachment | undefined {
@@ -118,34 +125,91 @@ export class Attachments {
     if (a.write) await this.writeWithIntent(rel, handle);
     // (5)
     const disk = await this.host.readDisk(rel);
-    if (disk && diskKey(disk) === docValueKey(handle.doc())) this.applyBaseline(att, diskKey(disk), handle.heads(), docText(handle.doc()));
+    if (this.o.baselines && disk && diskKey(disk) === docValueKey(handle.doc())) this.applyBaseline(att, diskKey(disk), handle.heads(), docText(handle.doc()));
     else att.baseline = null;
     // (6)
     att.state = 'attached';
     att.noticed = false;
+    att.suspect = false; // an attach seeds a fresh baseline from the disk
     this.host.setInert(rel, false);
     if (a.deferPersist) void this.records.request();
     else await this.persist();
   }
 
   /**
-   * The one implementation of the intent write: persist `pending = (key(doc text), heads)` (awaited), write the
-   * document, mark the disk rewritten when no buffer is open, then `setBaseline`. GS-12c owns the final body.
+   * Rebuild an attachment from a version 2 record entry (GS-12d, decisions AP and BJ). Runs in `attach()`'s order: the
+   * attachment is in the map first, then `host.switchTo` (the track path, which also binds an open buffer). The
+   * baseline is checked before use (a failed check sets it to null), `pending` is resolved against the disk by
+   * `resolvePending`, and `suspect` is `!clean` or the resolution's. Persists nothing: the startup persists once.
    */
-  async writeWithIntent(rel: string, handle: DocHandle<FileDoc>): Promise<void> {
+  async restore(
+    rel: string,
+    entry: RecordEntry,
+    handle: DocHandle<FileDoc>,
+    o: { diskKey: string | null; clean: boolean },
+  ): Promise<void> {
+    const att: Attachment = {
+      doc: entry.doc,
+      blob: entry.blob,
+      gen: entry.gen,
+      state: entry.state,
+      baseline: null,
+      pending: null,
+      handle,
+      bufferStale: false,
+      noticed: false,
+      suspect: false,
+      diskRewritten: false,
+    };
+    this.map.set(rel, att);
+    await this.host.switchTo(rel, handle, { writeDisk: false });
+    const usable = (p: Pair): boolean => docKeyAt(handle, p.heads) === p.key;
+    const asPair = (p: { key: string; heads: string[] }): Pair => ({ key: p.key, heads: p.heads as unknown as UrlHeads });
+    const fromEntry = entry.baseline ? asPair(entry.baseline) : null;
+    const baseline = fromEntry && usable(fromEntry) ? fromEntry : null;
+    const resolved = resolvePending(
+      { baseline, pending: entry.pending ? asPair(entry.pending) : null },
+      o.diskKey,
+      usable,
+    );
+    att.baseline = resolved.baseline;
+    att.suspect = !o.clean || resolved.suspect;
+    this.host.setInert(rel, entry.state !== 'attached');
+  }
+
+  /**
+   * The one implementation of the intent write (decision AV): persist `pending = (key(doc text), heads)` (awaited), run
+   * the test hook, re-check (decision BO: `recheck` returns false when the gate closed or the disk changed, so the
+   * write is dropped), write the document, mark the disk rewritten when no buffer is open, then `setBaseline`. The two
+   * hook calls sit outside the try, so a hook that never resolves (a kill) or throws leaves `pending` persisted.
+   * Returns false when the re-check dropped the write. A write that throws clears `pending` (persisted) and rethrows.
+   */
+  async writeWithIntent(rel: string, handle: DocHandle<FileDoc>, o?: { recheck?: () => Promise<boolean> }): Promise<boolean> {
     const att = this.map.get(rel);
     if (!att) throw new Error(`writeWithIntent: no attachment for ${rel}`);
     const doc = handle.doc();
     const key = docValueKey(doc);
-    if (!doc || key === null) return;
+    if (!doc || key === null) return true;
     const heads = handle.heads();
     att.pending = { key, heads };
     await this.persist();
     await this.writeHooks?.beforeDiskWrite?.(rel);
-    await this.writer.writeDoc(rel, doc);
-    await this.writeHooks?.afterDiskWrite?.(rel);
+    if (o?.recheck && !(await o.recheck())) {
+      att.pending = null;
+      await this.persist();
+      return false;
+    }
+    try {
+      await this.writer.writeDoc(rel, doc);
+    } catch (err) {
+      att.pending = null;
+      await this.persist();
+      throw err;
+    }
     if (!this.host.hasBuffer(rel)) this.writer.noteDiskRewritten(rel);
+    await this.writeHooks?.afterDiskWrite?.(rel);
     await this.setBaseline(rel, key, heads, docText(doc));
+    return true;
   }
 
   async detach(rel: string): Promise<void> {
@@ -154,6 +218,7 @@ export class Attachments {
     a.state = 'detached';
     a.gen = null;
     a.baseline = null;
+    a.suspect = false;
     this.host.setInert(rel, true);
     await this.persist();
   }
@@ -207,6 +272,10 @@ export class Attachments {
   async setBaseline(rel: string, key: string, heads: UrlHeads, rawText?: string): Promise<void> {
     const a = this.map.get(rel);
     if (!a) return;
+    if (!this.o.baselines) {
+      a.pending = null; // the write completed; a mirror keeps no baseline
+      return;
+    }
     if (a.pending === null && a.baseline && a.baseline.key === key && JSON.stringify(a.baseline.heads) === JSON.stringify(heads)) return;
     this.applyBaseline(a, key, heads, rawText);
     await this.persist();

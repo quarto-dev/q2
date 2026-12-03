@@ -64,7 +64,21 @@ export async function removeRecord(root: string): Promise<void> {
  * the write runs, so an older write can never overwrite a newer one; requests that arrive while a write runs
  * coalesce into one rerun. A null snapshot (no decided head yet) writes nothing.
  */
-export class RecordQueue {
+/** What `Attachments` persists through: the clone's `RecordQueue`, or `NO_RECORDS` for a mirror (GS-12e). */
+export interface RecordSink {
+  request(): Promise<void>;
+  flush(): Promise<void>;
+  kill(): void;
+}
+
+/** A mirror writes no record: every request resolves at once and nothing reaches the disk. */
+export const NO_RECORDS: RecordSink = {
+  request: () => Promise.resolve(),
+  flush: () => Promise.resolve(),
+  kill: () => {},
+};
+
+export class RecordQueue implements RecordSink {
   private current: Promise<void> = Promise.resolve();
   private queued: Promise<void> | null = null;
   private killed = false;

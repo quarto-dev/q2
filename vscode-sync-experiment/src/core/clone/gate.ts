@@ -10,7 +10,10 @@ export interface CloneGateOptions {
   probe: ControllerProbe;
   clock: GateClock;
   log(line: string): void;
-  /** Paths whose disk content differs from their last synced content; read once when the gate goes pending. */
+  /**
+   * The old `held` concept: no decision reads the result since GS-13a; dead until GS-23a and GS-23b remove it.
+   * Paths whose disk content differs from their last synced content; read once when the gate goes pending.
+   */
   diskDiffersFromSynced(): string[];
   /** True for a path the extension itself just wrote: its file event does not restart the quiet window. */
   isOwnWrite(path: string): boolean;

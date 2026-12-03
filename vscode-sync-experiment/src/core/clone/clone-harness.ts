@@ -9,14 +9,15 @@ import { Repo, type DocHandle, type StorageAdapterInterface } from '@automerge/a
 import type { IndexDocument } from '@quarto/quarto-automerge-schema';
 import type { TestHub } from '@quarto/quarto-sync-client/testing';
 import { publishGit, type GitPublication } from '../../headless/publish-git';
-import { readProjectMeta } from '../meta';
+import { readProjectMeta, writeProjectMeta } from '../meta';
+import { randomUUID } from 'node:crypto';
 import { ProjectSync, type SyncOptions } from '../project-sync';
 import { findDoc, webSocketAdapter } from '../repo';
 import { ManualClock, identity, makeFakeHost, sleep, waitFor, type FakeHost } from '../test-support';
 import type { TextDoc } from '../text-binding';
 import { attachFolder } from './attach-flow';
 import { cloneRepo, git, repoWith } from './git-fixtures';
-import { registryKey } from '@quarto/quarto-git-epochs';
+import { asString, registryKey } from '@quarto/quarto-git-epochs';
 import { RegistryClient } from './registry-client';
 
 export interface CloneEnv {
@@ -28,6 +29,10 @@ export interface CloneEnv {
   sync: ProjectSync;
   /** A second client: registers docs under blobs, edits docs. */
   other: OtherPeer;
+  /** The owner's folder id when the env was made with `owner: true`. */
+  ownerId?: string;
+  /** The document id the index lists at `rel`, as the other peer sees it (poll it with `waitFor`). */
+  pointerOf(rel: string): string | undefined;
   /** Advance the manual clock until the controller has decided on the current HEAD (or `condition` holds). */
   settle(condition?: () => boolean | Promise<boolean>): Promise<void>;
   /** Stop the extension and start a new one on the same folder (a window reload). */
@@ -122,6 +127,16 @@ export class OtherPeer {
     sidecar.change((d) => void delete d.entries[registryKey(p, blob, doc)]);
     await this.flush();
   }
+  /** Make `ownerId` the index's `owner`, as the originating folder's `originate` does. */
+  async setOwner(ownerId: string): Promise<void> {
+    this.index.change((d) => void ((d as { owner?: string }).owner = ownerId));
+    await this.flush();
+  }
+  /** The document id the index lists at `path`, as this peer sees it (undefined when absent). */
+  pointer(p: string): string | undefined {
+    const v = this.index.doc()?.files[p];
+    return v == null ? undefined : asString(v);
+  }
   async edit(docId: string, text: string): Promise<void> {
     const h = await findDoc<TextDoc>(this.repo, docId);
     h.change((d) => void (d.text = text));
@@ -152,6 +167,8 @@ export interface EnvOptions {
   /** A repository that already holds the files (built by the scenario interpreter): used instead of `repoWith(files)`. */
   origin?: string;
   options?: SyncOptions;
+  /** Make the clone folder the project's owner: its `ProjectSync` gets the owner column and the real pointer writer. */
+  owner?: boolean;
   /** The owner hook (GE-12 supplies the real one). */
   pointer?: import('./pointer-writer').PointerWriter;
 }
@@ -163,13 +180,20 @@ export async function makeCloneEnv(hub: TestHub, files: Record<string, string | 
   await opts.prepare?.(clone, origin);
   const attached = await attachFolder({ dir: clone, serverUrl: hub.url, indexDocId: pub.indexDocId });
   if (!attached.ok) throw new Error(`attach refused: ${attached.message}`);
-  const meta = (await readProjectMeta(clone))!;
+  let meta = (await readProjectMeta(clone))!;
+  let ownerId: string | undefined;
+  const other = new OtherPeer(hub);
+  await other.open(pub.indexDocId);
+  if (opts.owner) {
+    ownerId = 'owner-' + randomUUID();
+    await other.setOwner(ownerId);
+    meta = { ...meta, ownerId };
+    await writeProjectMeta(clone, meta);
+  }
   const host = makeFakeHost();
   const clock = new ManualClock();
   let store = new StoreGate();
   const sync = new ProjectSync(clone, meta, identity, host, { ...opts.options, storageWrap: store.wrap, clone: { clock, pointer: opts.pointer, ...opts.options?.clone } });
-  const other = new OtherPeer(hub);
-  await other.open(pub.indexDocId);
   if (!opts.noStart) await sync.start();
   const env: CloneEnv = {
     origin,
@@ -179,6 +203,8 @@ export async function makeCloneEnv(hub: TestHub, files: Record<string, string | 
     clock,
     sync,
     other,
+    ownerId,
+    pointerOf: (rel) => other.pointer(rel),
     async settle(condition) {
       const head = git(clone, 'rev-parse', 'HEAD');
       await waitFor(

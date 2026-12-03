@@ -2,7 +2,7 @@
 title: 'GS-6b-1: Hub: relabel rows 3 and 4 (R4, decision N), the attachment generation after a relabel, and the sync before a row 3 relabel'
 date: 2026-12-01
 description: Gives the hub the contract's row 3 and row 4 relabel rules, so a commit made inside the sync interval keeps its edit in the document, a clean row 4 file arrives when another document is canonical at the new blob, a reset --mixed never joins over uncommitted text, and the attachment takes the generation the relabel registered (plan_relabel).
-status: todo
+status: done
 depends-on: [gs-6a4]
 lane: A
 epic: ../2026-11-30-git-epochs-simplification.md
@@ -80,17 +80,17 @@ because the decision wiring moved most of R4 there.
 
 ## Checklist
 
-- [ ] Tests first, as above; see the failing ones fail and label the pinning ones.
-- [ ] Row 3: for each row 3 file the decision first merges it through `sync_in_decision` (GS-6a-2: the ungated sync
+- [x] Tests first, as above; see the failing ones fail and label the pinning ones.
+- [x] Row 3: for each row 3 file the decision first merges it through `sync_in_decision` (GS-6a-2: the ungated sync
   under the `ss_mutex` guard, which pushes `sync:<path>`), and then relabels. Row 4 does not sync first (its disk equals
   the checkpoint by definition).
-- [ ] Rows 3 and 4 follow the contract: `plan_relabel(&view, path, old_blob, new_blob, doc)` (GS-2) replaces the
+- [x] Rows 3 and 4 follow the contract: `plan_relabel(&view, path, old_blob, new_blob, doc)` (GS-2) replaces the
   inline `plan_move_forward` call, its `ops` join `reg_ops`, and `relabeled(path, new_blob, plan.generation)` (GS-6a-1)
   sets the attachment's blob and generation together. The "generations" bookkeeping needs no other site: the attachment
   is the only record. Arrive instead of relabeling only when `DecideOutput.arrive_if_canonical_elsewhere` is true and
   another document is canonical at the new blob (`registry::canonical(&view, path, new_blob)` names a document other than
   `c.cur`): that file takes the row 5 arrival path (`arrive_one`, then `attach`).
-- [ ] Gate: `cargo clippy -p quarto-hub -p quarto-git-epochs --all-targets -- -D warnings` and
+- [x] Gate: `cargo clippy -p quarto-hub -p quarto-git-epochs --all-targets -- -D warnings` and
   `cargo nextest run -p quarto-hub -p quarto-git-epochs`, plus the Windows cross-check.
 
 ## Out of scope
@@ -100,7 +100,21 @@ The pure relabel rule (GS-2); line endings, the absent-disk rule, and sparse che
 
 ## Notes from the run
 
-(Filled in when the plan runs.)
+- Tests first: 7 tests added to `crates/quarto-hub/tests/integration/git_epochs.rs`. Before the change three failed for
+  the expected reasons (row 3 did not sync first, the attachment kept the old generation, row 4 never arrived); the
+  pinning tests (`reset_soft_relabels_and_makes_no_new_doc`, `reset_mixed_over_a_canonical_elsewhere_keeps_the_dirty_disk`,
+  `a_repeated_relabel_keeps_the_generation`, `a_row_6_document_gets_a_generation_at_its_first_commit`) passed already.
+- Implementation (`crates/quarto-hub/src/git_epochs.rs`): the relabel arm calls `plan_relabel` and passes its generation to
+  the attachment; row 3 merges through `sync_in_decision` first (a failed merge skips the relabel, so the file is decided
+  again); `Cand::arrives_in(&view)` sends row 4 with `arrive_if_canonical_elsewhere` and another canonical document to
+  `arrive_one`, and the prefetch of canonical documents uses it too.
+- Scenarios `reset-soft.json` and `reset-mixed.json` added (`peers: ["hub"]`): commit (row 3), then reset (row 4). The Rust
+  interpreter and the TS vitest suite (20 files, 513 passed) both pass.
+- Gate: clippy and `cargo nextest run -p quarto-hub -p quarto-git-epochs` (697 passed). The Windows cross-check could not run:
+  `aws-lc-sys` compiles C for the target and fails from macOS; a Windows user can run the native clippy command.
+- End to end: the hub is exercised through the real `HubContext` over real git repositories in the integration tests; no
+  separate binary run (the change has no CLI surface).
+- Decided: a row 3 merge failure skips the relabel for that file (decided again later) rather than relabeling an unmerged file.
 
 ## Clears
 

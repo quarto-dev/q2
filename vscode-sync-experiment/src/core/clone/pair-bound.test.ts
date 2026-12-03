@@ -103,25 +103,28 @@ describe('pairBound: unbind', () => {
     expect(heads(att(e, 'a.qmd'))).toBe(h1);
   });
 
-  it('4a. the disk differs from the baseline: the baseline becomes null (decision BI)', async () => {
+  it('4a. the disk differs from the baseline: pairBound drops the baseline (decision BI), and the unbind\'s reconcile falls back to the current state', async () => {
     const e = await env({ 'a.qmd': 'A\n' });
     const a = await openBound(e, 'a.qmd', 'A\n');
     e.host.buffers.type(a, 'A typed\n');
     await editDisk(e, 'a.qmd', 'other\n');
     e.host.buffers.close(a);
-    await waitFor(() => att(e, 'a.qmd').baseline === null, 'the baseline to be dropped');
+    // GS-12c: the baseline is null after pairBound, then the ordinary reconcile merges the disk at the current state (with a warning) and pairs it
+    await waitFor(() => att(e, 'a.qmd').baseline?.key === key('other\n'), 'the fallback merge to pair the disk');
     expect(await readDisk(e, 'a.qmd')).toBe('other\n');
+    expect(e.sync.docText('a.qmd')).toBe('other\n');
   });
 
-  it('4b. the disk equals the baseline: the baseline is kept (decision BI)', async () => {
+  it('4b. the disk equals the baseline (a "Don\'t Save" close): the baseline is kept (decision BI) and the unbind\'s reconcile writes the document to the disk', async () => {
     const e = await env({ 'a.qmd': 'A\n' });
     const a = await openBound(e, 'a.qmd', 'A\n');
     const before = { key: att(e, 'a.qmd').baseline!.key, heads: heads(att(e, 'a.qmd')) };
+    expect(before.key).toBe(key('A\n'));
     e.host.buffers.type(a, 'A typed\n'); // never saved
     e.host.buffers.close(a);
-    await sleep(300);
-    expect(att(e, 'a.qmd').baseline!.key).toBe(before.key);
-    expect(heads(att(e, 'a.qmd'))).toBe(before.heads);
+    // pairBound keeps the baseline (disk equals it); the reconcile then writes the document (the typing is in it), so no text is deleted
+    await waitFor(() => att(e, 'a.qmd').baseline?.key === key('A typed\n'), 'the reconcile to write the document');
+    expect(await readDisk(e, 'a.qmd')).toBe('A typed\n');
     expect(usableBaseline(att(e, 'a.qmd'))).toBe(true);
   });
 

@@ -1203,9 +1203,22 @@ def dot_quote(x):
     return '"%s"' % str(x).replace('"', '\\"')
 
 
+def closeout_sources(st, limit=3):
+    """The plans a closeout plan is drawn as waiting on: the final plans, those that no other non-closeout plan
+    depends on. Every plan reaches a final plan, so their edges stand for `depends-on: all`, and the picture
+    needs one to three arrows instead of one per plan. With more than `limit` final plans, the deepest
+    (highest dependency level) are drawn, so the dropped ones sit earlier in the chain."""
+    real = [p for p in st.plans if not st.plans[p]["closeout"]]
+    depended = {d for p in real for d in st.deps[p]}
+    final = [p for p in real if p not in depended]
+    deepest = sorted(final, key=lambda p: (-st.lvl[p], natural(p)))[:limit]
+    return sorted(deepest, key=natural)
+
+
 def dag_dot(st, note=""):
     """The plan DAG as Graphviz DOT: left to right, columns are dependency depth, fill is state,
-    border is the planned lane. A closeout plan (`depends-on: all`) draws no edges."""
+    border is the planned lane. A closeout plan (`depends-on: all`) does not draw its edge from every plan:
+    it draws a dashed edge from each of the few final plans (`closeout_sources`), which stand for the rest."""
     kinds = {pid: st.kind(pid) for pid in st.plans}
     counts = {k: sum(1 for x in kinds.values() if x == k) for k in KINDS}
     legend = ", ".join("%s=%s" % (l, w) for l, w in zip(lane_letters(), CFG["workers"])) or "no workers configured"
@@ -1238,6 +1251,10 @@ def dag_dot(st, note=""):
         for d in sorted(st.deps[pid], key=natural):
             if d in st.plans:
                 out.append("  %s -> %s;" % (dot_quote(d), dot_quote(pid)))
+    for pid in sorted(st.deps, key=natural):
+        if st.plans[pid]["closeout"]:
+            for d in closeout_sources(st):
+                out.append("  %s -> %s [style=dashed];" % (dot_quote(d), dot_quote(pid)))
     out.append("}")
     return "\n".join(out) + "\n"
 

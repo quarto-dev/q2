@@ -60,17 +60,17 @@ describe('arrival (spec 5)', () => {
     expect(await readDisk(e, 'new.qmd')).toBe('NEW\n');
   });
 
-  it('step 2: attached, S equals B and T differs (after the clone\'s own reset --hard): retire, create from disk, generation max+1', async () => {
+  it("a clone's own reset --hard after live edits is row 2: the file detaches, nothing is retired or created, the disk keeps the blob", async () => {
     const e = await env({ 'a.qmd': 'A\n' });
     const old = docIdOf(e, 'a.qmd')!;
     await e.other.edit(old, 'A with live edits\n');
     await waitFor(async () => (await readDisk(e, 'a.qmd')) === 'A with live edits\n', 'the live edit on disk');
     git(e.clone, 'reset', '-q', '--hard');
-    await e.settle(() => docIdOf(e, 'a.qmd') !== old);
+    await e.settle(() => e.sync.attachmentOf('a.qmd')?.state === 'detached');
     const view = e.sync.registryView();
-    const fresh = view.entries.find((x) => x.path === 'a.qmd' && x.doc === docIdOf(e, 'a.qmd'))!;
-    expect(view.retired.map((r) => r.doc)).toContain(old);
-    expect(fresh.gen).toBe(1);
+    expect(view.retired).toEqual([]);
+    expect(view.entries.filter((x) => x.path === 'a.qmd').map((x) => x.doc)).toEqual([old]);
+    expect(e.sync.attachmentOf('a.qmd')).toMatchObject({ doc: old, state: 'detached', gen: null });
     expect(await readDisk(e, 'a.qmd')).toBe('A\n');
   });
 

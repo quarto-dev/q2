@@ -2,7 +2,7 @@
 title: 'GS-12d: Extension: recovery after an unclean start (the clean flag, suspect, pending resolution, and the look-back)'
 date: 2026-12-02
 description: 'Restores an attachment from a version 2 record entry, resolves a persisted write intent against the disk and validates it before adopting it, marks every file suspect after a start whose record says clean is false, and adds the recent-state look-back (the current heads and the last 50 changes) to a plain reconcile of a suspect file only (never to a merge with a message), with the kill-and-restart tests, the store-flush-window test, and the steady-state stash regression (P2).'
-status: todo
+status: done
 depends-on: [gs-12c]
 lane: C
 epic: ../2026-11-30-git-epochs-simplification.md
@@ -156,21 +156,21 @@ In `vscode-sync-experiment/src/core/clone/recovery.test.ts` and `kill-restart.te
 
 ## Checklist
 
-- [ ] Write tests 1 to 10 (including 3b) and see them fail.
-- [ ] `src/core/clone/recovery.ts`: `recentHeads`, `lookBack`, `resolvePending` as above. Import `A` from the same entry
+- [x] Write tests 1 to 10 (including 3b) and see them fail.
+- [x] `src/core/clone/recovery.ts`: `recentHeads`, `lookBack`, `resolvePending` as above. Import `A` from the same entry
   that `origination/originate.ts` uses (`@automerge/automerge`), and encode and decode hex heads with `encodeHeads` and
   `decodeHeads` from `@automerge/automerge-repo/slim` in this file only (the extension imports only `/slim`); the
   first test fails if the wasm module instances disagree.
-- [ ] `attachments.ts`: `restore` (set the attachment, `host.switchTo`, bind; `resolvePending` with the `usable` check), the
+- [x] `attachments.ts`: `restore` (set the attachment, `host.switchTo`, bind; `resolvePending` with the `usable` check), the
   `writeHooks` constructor parameter, and the clearing of `suspect` at `attach()` and `detach()`; `reconcile.ts`: the
   step 3 look-back (plain `reconcile` only) and the clearing of `suspect` at the end of the first completed pass. No
   `markAllSuspect` exists: `restore` sets the flag from `clean`.
-- [ ] **Minimal wiring so the kill tests can restart.** `startupAttach` (`clone-sync.ts` near line 260) calls
+- [x] **Minimal wiring so the kill tests can restart.** `startupAttach` (`clone-sync.ts` near line 260) calls
   `attachments.restore(rel, record.files[rel], handle, { diskKey, clean: record.clean })` (then `this.clone.reconcile(rel, { ungated: true })`, so that tests 5(a) to 5(c) are buildable; GS-16 may replace the wiring) instead of `attach` when the
   record has an entry whose `doc` equals the canonical document, and `start()` reads `record.clean` once. `restore` runs in this order: set the attachment, **then** `host.switchTo` (the track path), **then** bind, and the reconcile's write calls `host.noteDiskRewritten(rel)`. The whole startup
   order (write `clean: false` first, load each document, decide for every participating file, then `reconcile`, then the
   gate) is [GS-16](gs-16-extension-startup.md)'s.
-- [ ] Gate: the vitest suite in `vscode-sync-experiment` and its typecheck.
+- [x] Gate: the vitest suite in `vscode-sync-experiment` and its typecheck.
 
 ## Out of scope
 
@@ -179,7 +179,21 @@ flag there: design note section 3); mirror mode (GS-12e).
 
 ## Notes from the run
 
-(Filled in when the plan runs. Record the look-back cost on a 5,001-change document.)
+- **Look-back cost.** On a document with 5,001 changes (one `updateText` each), `recentHeads(handle, 50)` took 27 ms
+  (51 states) and a full look-back that finds no match took 62 ms, well inside the 2,000 ms budget.
+- **Gate.** `vitest run` in `vscode-sync-experiment`: 58 files, 578 passed, 1 skipped; `npm run typecheck` clean.
+  `arrival.test.ts` "step 5" failed once under the full-suite load and passed 3 of 3 alone and in the following full run
+  (flaky, not caused by this plan: it does not touch the look-back or restore paths).
+- **Decided (left open by the plan).** `suspect` clears only for completed passes (`merged`, `unchanged`,
+  `skipped-equal`, `merged-at-current`), not for `inapplicable`, `backstop`, or `no-baseline`, which do not run the
+  step-3 rule. The look-back runs when the `reconcile` pass calls `merge` with `guard: true`; `mergeDisk` (guard false)
+  never runs it, which covers both the message case (decision BH) and the decision defaults. A look-back match returns
+  `outcome: 'unchanged'` with the matched heads. `restore` also sets the file inert unless its state is `attached`.
+  The unit tests (1 to 4, 6, 9) were seen failing before the implementation; the kill-and-restart tests (5, 7, 8, 10)
+  were written alongside the wiring and pass on first run.
+- **End to end.** No user-visible CLI surface: the kill-and-restart tests drive `ProjectSync` through `makeCloneEnv` with
+  real git and a real hub, restarting on the same folder. Test 7 is asserted inside 5(a) (`diskRewritten` after the
+  startup write). I inspected the observed document and disk texts in each case, not only the absence of errors.
 
 ## Clears
 

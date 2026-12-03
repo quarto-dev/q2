@@ -1,0 +1,95 @@
+{
+  "id": "switch-create-clone",
+  "title": "git switch -c with an unsaved buffer on a clone peer: the shared document is not retired, the buffer keeps its text, no notice (V5)",
+  "peers": [
+    "clone"
+  ],
+  "steps": [
+    {
+      "git": [
+        "init",
+        "-b",
+        "main"
+      ]
+    },
+    {
+      "git": [
+        "config",
+        "user.email",
+        "t@example.com"
+      ]
+    },
+    {
+      "git": [
+        "config",
+        "user.name",
+        "T"
+      ]
+    },
+    {
+      "git": [
+        "config",
+        "core.autocrlf",
+        "false"
+      ]
+    },
+    {
+      "git": [
+        "config",
+        "commit.gpgsign",
+        "false"
+      ]
+    },
+    {
+      "write": {
+        "path": "a.qmd",
+        "content": "one\n"
+      }
+    },
+    {
+      "git": [
+        "add",
+        "a.qmd"
+      ]
+    },
+    {
+      "git": [
+        "commit",
+        "-m",
+        "base"
+      ]
+    },
+    {
+      "bufferOpen": {
+        "path": "a.qmd"
+      }
+    },
+    {
+      "bufferType": {
+        "path": "a.qmd",
+        "text": "one\ntyped\n"
+      }
+    },
+    {
+      "git": [
+        "switch",
+        "-c",
+        "topic"
+      ]
+    },
+    {
+      "sync": true,
+      "expect": {
+        "rows": {
+          "a.qmd": "-"
+        },
+        "doc": {
+          "a.qmd": "one\ntyped\n"
+        },
+        "disk": {
+          "a.qmd": "one\n"
+        }
+      }
+    }
+  ]
+}

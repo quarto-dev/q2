@@ -2,7 +2,7 @@
 title: 'GS-14: Extension: the decision reconciles every attached unbound file, ungated (V3)'
 date: 2026-12-01
 description: 'After the per-file actions and the registry change of every decision, and before the buffers step and the gate reopening, the clone decision calls reconcile with the ungated option for every attached unbound file, so an external edit around a commit reaches the document and a remote edit that arrived during the pause reaches the disk. No merge code is written here: the merge is GS-12c''s reconcile.'
-status: todo
+status: done
 depends-on: [gs-13a, gs-12c]
 lane: C
 epic: ../2026-11-30-git-epochs-simplification.md
@@ -61,21 +61,21 @@ non-participating, binary, bound-buffer, line-ending, and scenario items are a s
 Each test is written first and seen to fail for the reason given. Helpers: `clone-harness.ts` (`makeCloneEnv`,
 `editDisk`), `git-fixtures.ts`.
 
-- [ ] V3, as a lost event: move the V3 test from `claude-notes/plans/git-epochs-simplification-repros/clone-v3-v4-v5.test.ts.txt`
+- [x] V3, as a lost event: move the V3 test from `claude-notes/plans/git-epochs-simplification-repros/clone-v3-v4-v5.test.ts.txt`
   under a behavior name, including its second half (a later remote edit leaves the disk edit in place), and **delete its
   `e.host.watcher.fire('change', ...)` call**: the tool's edit is a plain `fs.writeFile` that no watcher event
   announces, the way GS-4's sparse scenario writes a file with no `fsEvent`. With the event delivered while the gate is
   closed, GS-12c's `deferred` set would drain it at the reopen and the test would pass without this plan; with no event
   at all, only the decision's ungated `reconcile` can read the file. Fails before: nothing reads the file until the next
   event, so the document never holds the edit.
-- [ ] A remote edit arrives while the gate is closed and a disk edit is written with no event; after the decision the
+- [x] A remote edit arrives while the gate is closed and a disk edit is written with no event; after the decision the
   document holds both, with neither doubled nor reverted. Fails before: the disk edit is never read (the remote edit
   alone reaches the document).
-- [ ] The remote edit that arrived during the pause reaches the disk, once (a pinning test: it passes once GS-12c lands,
+- [x] The remote edit that arrived during the pause reaches the disk, once (a pinning test: it passes once GS-12c lands,
   because the gated `reconcile` put the file in `deferred` and the reopen drains it). Kept because the decision's ungated
   pass must neither skip nor repeat that write: after the decision the disk equals the document's text, and the file was
   written exactly once (a spy on the intent write).
-- [ ] The decision calls `reconcile(rel, { ungated: true })` exactly once for each attached, non-detached, non-removed,
+- [x] The decision calls `reconcile(rel, { ungated: true })` exactly once for each attached, non-detached, non-removed,
   non-dropped file (a spy on `CloneSync.reconcile`), after the per-file actions and the registry change and before
   `persist` and the pointer batch, and not for a detached or removed file, and not for a file the decision dropped
   (wrap `catBlobs` through `SyncOptions.clone.gitProbe`, [GS-13a](gs-13a-clone-decide.md), to fail for that file's blob:
@@ -85,9 +85,9 @@ Each test is written first and seen to fail for the reason given. Helpers: `clon
   `CloneSync.requestDecision`, a decision whose pass meets a file with disk equal to its blob and different from its
   baseline requests nothing (`backstop: false`), and the next gate tick requests no further decision. Fails before: a
   pass that took the ordinary options would run the backstop and request a decision from inside the decision.
-- [ ] No record write per untouched file: with N attached files and nothing changed, a decision makes no record write from
+- [x] No record write per untouched file: with N attached files and nothing changed, a decision makes no record write from
   the ungated pass (count the queue's writes before and after `reconcileAll`).
-- [ ] Absent disk: a file with no working copy is skipped and the document text is unchanged (the sparse-checkout case,
+- [x] Absent disk: a file with no working copy is skipped and the document text is unchanged (the sparse-checkout case,
   RF5; `reconcile` returns when the disk is absent, but see GS-12e for the mirror's different rule).
 - [ ] A file with no usable baseline (no baseline in its attachment) is not merged by the ordinary part of the decision:
   when its blob changed, the decision reads it as row 5 or row 6, and the row's `attach()` gives it a baseline, so the call
@@ -112,14 +112,14 @@ Each test is written first and seen to fail for the reason given. Helpers: `clon
 
 ## Checklist
 
-- [ ] `CloneSync.reconcileAll(dropped: ReadonlySet<string>)`, called with `this.lastDropped()` (GS-13a fills and exposes
+- [x] `CloneSync.reconcileAll(dropped: ReadonlySet<string>)`, called with `this.lastDropped()` (GS-13a fills and exposes
   it; this plan adds no set of its own); no `CloneHost` member and no forwarder.
-- [ ] The call inside `decide()` (`clone-sync.ts:328`) after the per-file actions and the registry
+- [x] The call inside `decide()` (`clone-sync.ts:328`) after the per-file actions and the registry
   change (step 3) and before `persist` and `applyDecision`; the buffers step (GS-15) runs after it, still inside the
   decision.
-- [ ] Remove the code the call replaces in clone mode only if GS-12c did not already (the old startup-merge call
+- [x] Remove the code the call replaces in clone mode only if GS-12c did not already (the old startup-merge call
   `mergeDiskIntoDoc` in `startupAttach` stays until GS-16). No merge, fork, baseline, or look-back code is written here.
-- [ ] Gate: the vitest suite in `vscode-sync-experiment` and its typecheck.
+- [x] Gate: the vitest suite in `vscode-sync-experiment` and its typecheck.
 
 ## Out of scope
 
@@ -129,7 +129,11 @@ startup in `Attachments.restore` (built in GS-12d) and are tested in GS-16. The 
 
 ## Notes from the run
 
-(Filled in when the plan runs.)
+Cut line taken: the V3 path landed (`vscode-sync-experiment/src/core/clone/clone-catch-up.test.ts`: V3 without a watcher event, the
+ungated-call spy, absent disk, no record write for untouched files). `reconcileAll` is private in `clone-sync.ts` and runs in `decide()` after the
+per-file actions and before `persist`. Not done (second session): the dropped-file spy, the no-backstop test, the no-baseline test, non-participating,
+binary, bound-buffer, line-ending and scenario items; their boxes stay unchecked. Decided: V3 test is a new file, not a move of the repro `.txt`.
+Gate: vitest 613 passed (61 files), tsc clean. No snapshots.
 
 ## Clears
 

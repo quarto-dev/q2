@@ -4,7 +4,7 @@
  * follower does and counts its changes.
  */
 import * as A from '@automerge/automerge';
-import { Repo, type DocHandle } from '@automerge/automerge-repo/slim';
+import { Repo, decodeHeads, type DocHandle } from '@automerge/automerge-repo/slim';
 import type { IndexDocument } from '@quarto/quarto-automerge-schema';
 import { asString, viewOf, type Sidecar } from '@quarto/quarto-git-epochs';
 import type { TestHub } from '@quarto/quarto-sync-client/testing';
@@ -188,19 +188,23 @@ describe('the owner folder (spec 7)', () => {
     expect(Array.from(doc.content)).toEqual([9, 9, 9, 9]);
   });
 
-  it('reset --hard after a browser edit makes a new doc from disk, retires the old entry, and re-points in one change', async () => {
+  // GS-17a (R2): the owner's `reset --hard` over a synced, unbound, dirty file is row 2. The deletion merges into the
+  // same document as an ordinary edit carrying `git:discarded`; the pointer does not change and nothing is retired.
+  // The row 6 flip is covered by owner-column.test.ts.
+  it('reset --hard after a browser edit merges the deletion into the same doc with the discard marker (R2)', async () => {
     const e = await ownerEnv({ 'a.qmd': 'A\n' });
     const old = e.files()['a.qmd']!;
     const oldHandle = await findDoc<{ text: string }>(e.reader, old);
     oldHandle.change((d) => void (d.text = 'A with a browser edit\n'));
     await waitFor(async () => (await fs.readFile(path.join(e.dir, 'a.qmd'), 'utf8')) === 'A with a browser edit\n', 'the browser edit on the owner disk');
-    const c0 = e.changes();
+    const before = oldHandle.heads();
     git(e.dir, 'reset', '-q', '--hard');
-    await e.settle(() => e.files()['a.qmd'] !== old);
-    expect(e.changes()).toBe(c0 + 1);
+    await e.settle(() => oldHandle.doc()?.text === 'A\n');
+    expect(e.files()['a.qmd']).toBe(old);
+    const metas = A.getChangesMetaSince(oldHandle.doc() as never, decodeHeads(before) as never);
+    expect(metas.map((m) => m.message)).toEqual(['git:discarded']);
     const view = viewOf((await findDoc<Sidecar>(e.reader, asString(e.readerIndex.doc()!.epochs))).doc()!);
-    expect(view.retired.map((r) => r.doc)).toContain(old);
-    expect((await findDoc<{ text: string }>(e.reader, e.files()['a.qmd']!)).doc()!.text).toBe('A\n');
+    expect(view.retired).toEqual([]);
   });
 
   it('a second clone with the same user id but its own folder writes nothing to files', async () => {

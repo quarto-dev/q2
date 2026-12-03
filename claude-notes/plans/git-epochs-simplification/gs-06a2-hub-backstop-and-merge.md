@@ -2,7 +2,7 @@
 title: 'GS-6a-2: Hub: the row 2 merge inside the decision, the replaced early return, and the disk-event backstop (F-1)'
 date: 2026-12-01
 description: Makes the hub merge each row 2 discard inside the decision through an ungated sync, runs a decision for every candidate even when the reflog is empty, and adds the disk-event backstop (a default-bodied SyncGate method, a per-file latch, and a hub request_decision wrapper), so git restore reaches row 2 without looping; also logs the missing-reflog line at startup.
-status: todo
+status: done
 depends-on: [gs-6a1, gs-19b]
 lane: C
 epic: ../2026-11-30-git-epochs-simplification.md
@@ -100,12 +100,12 @@ reach otherwise because the rig creates the sidecar at startup). `fail_read` and
 row 2 merge, its tests, and the missing-reflog line) and leave the backstop (the `SyncGate` method, the latch, the
 wrapper, and the F-1, backstop, no-loop, and first-sync tests) for a second session.
 
-- [ ] Tests first, as above; see them fail.
-- [ ] **Row 2 documents are fetched.** `switch` fetches the current document (`c.cur`, near line 628) of every candidate
+- [x] Tests first, as above; see them fail.
+- [x] **Row 2 documents are fetched.** `switch` fetches the current document (`c.cur`, near line 628) of every candidate
   with `find_doc(repo, id, wait)` before taking the `ss_mutex` guard, into `cur_handles: HashMap<String, DocHandle>`
   (the existing `handles` map, near lines 740 to 754, holds only canonical documents for arrival candidates, so row 2
   documents are not in it). [GS-6a-4](gs-06a4-hub-no-usable-baseline.md) reuses `cur_handles` for its heads check.
-- [ ] **The sync helper.** A private `GitEpochs::sync_in_decision(&self, ss: &mut SyncState, h: &DocHandle, c: &Cand,
+- [x] **The sync helper.** A private `GitEpochs::sync_in_decision(&self, ss: &mut SyncState, h: &DocHandle, c: &Cand,
   policy: DiskWritePolicy) -> Result<SyncResult>`: `sync_document(h, &abs, ss, policy)` for `Kind::Text` and
   `sync_binary_document(h, &abs, ss, policy)` for `Kind::Binary` (the ungated entry points, `sync.rs` near lines 118
   and 353, which pass `&NoGate`: the decision holds `deciding`, so a gate-passing call would return `Skipped` through
@@ -117,11 +117,11 @@ wrapper, and the F-1, backstop, no-loop, and first-sync tests) for a second sess
   be another one. The sync advances the checkpoint to the merged heads and the disk hash, the decision records the
   event, and the change message that marks the discard is [GS-10](gs-10-hub-discard-message.md)'s (it edits this
   helper's call).
-- [ ] **Replace the early return** for a decision with no reflog entry and no blob change (`apply_decision`, near line
+- [x] **Replace the early return** for a decision with no reflog entry and no blob change (`apply_decision`, near line
   507; GS-6a-1 computed it from the attachments): a decision runs `decide` for every candidate even when the reflog is
   empty and no blob changed (rows 1 and 2 apply). The index-triggered `git restore` produces exactly that decision.
   `switch` keeps the removal computation from GS-19a and the attachments' `forget` calls from GS-6a-1.
-- [ ] **The backstop, the `SyncGate` change (F-85).** The trait (`crates/quarto-hub/src/sync.rs:60`) gains one
+- [x] **The backstop, the `SyncGate` change (F-85).** The trait (`crates/quarto-hub/src/sync.rs:60`) gains one
   default-bodied method beside `closed_after_read` (line 68), which is **kept unchanged**:
 
   ```rust
@@ -138,7 +138,7 @@ wrapper, and the F-1, backstop, no-loop, and first-sync tests) for a second sess
   <bytes>, sync_state.get_content_hash(&doc_id)) { return Ok(SyncResult::Skipped); }`. `NoGate` and every other
   implementer inherit the default. The contract says the backstop runs "in `closed_after_read`"; it runs in this
   sibling, at the same position, so no existing implementer's signature changes.
-- [ ] **The backstop, the hub implementation** in `impl SyncGate for GitEpochs` (`git_epochs.rs` near line 1121). It
+- [x] **The backstop, the hub implementation** in `impl SyncGate for GitEpochs` (`git_epochs.rs` near line 1121). It
   **asks `gate_closed()` first** (`deciding` is part of it): while a decision is in progress or the gate is already
   closed it returns "skip" without requesting anything, so one event never schedules a second, empty decision. Then
   the test: the file has an attachment, the checkpoint exists, `disk_is_blob(disk, &attachment.blob)` (the attachment's
@@ -149,7 +149,7 @@ wrapper, and the F-1, backstop, no-loop, and first-sync tests) for a second sess
   (skip the merge). When the latch already holds the same checkpoint (a decision ran and left the file unmerged), it
   returns `false` and the ordinary merge proceeds. A new checkpoint hash replaces the latch entry the next time the
   backstop fires. The latch is `backstop_latch: Mutex<HashMap<String, String>>` on `GitEpochs`.
-- [ ] **The stale-blob guard, in the same hook (decision BF).** A file with an attachment whose `blob` differs from
+- [x] **The stale-blob guard, in the same hook (decision BF).** A file with an attachment whose `blob` differs from
   HEAD's blob must not be merged or written by ordinary sync, because git's rewrite would merge into the old document
   as an author edit and the next decision would read it as row 4. The hub keeps no tree set of its own, so the guard
   reads a small cache, `head_blobs: Mutex<BTreeMap<String, String>>` on `GitEpochs`: the tree the last decision read
@@ -161,30 +161,30 @@ wrapper, and the F-1, backstop, no-loop, and first-sync tests) for a second sess
   the checkpoint hash), so the request fires once per HEAD blob and later ticks return `true` without requesting; the
   file is decided at the next trigger (an index change or the 5 s tick) and is never merged meanwhile. The decision's
   own syncs (`sync_in_decision`) use `NoGate`, so they are not blocked.
-- [ ] **The hub wrapper:** `pub(crate) fn request_decision(&self)` on `GitEpochs`, calling
+- [x] **The hub wrapper:** `pub(crate) fn request_decision(&self)` on `GitEpochs`, calling
   `self.controller.lock().unwrap().request_decision(now_ms())` (GS-19b's method).
-- [ ] **The read-then-write gap is pre-existing and accepted (decision BO, F-137).** `sync_document_gated` reads the
+- [x] **The read-then-write gap is pre-existing and accepted (decision BO, F-137).** `sync_document_gated` reads the
   file, asks `closed_after_read`, then merges and writes; git can rewrite the file between the read and the write. The
   extension's `reconcile` closes the same gap with a re-check (GS-12c); the hub does not, and this plan adds no code
   for it. The mitigation stays as it is: git's write window is milliseconds, `skip_file` (500 ms mtime guard) leaves a
   freshly rewritten file for the next tick, and the second gate check after the read remains. Say so in "Notes from the
   run".
-- [ ] **Locks.** The backstop takes the controller mutex (through `gate_closed`, which takes only that mutex and atomics,
+- [x] **Locks.** The backstop takes the controller mutex (through `gate_closed`, which takes only that mutex and atomics,
   near lines 293 to 301), then the `attachments` mutex, then the latch mutex, and **never nests two of them**, and it
   never takes `ss_mutex`, because its callers hold it and `switch` takes it with `.await`; there is no lock inversion.
   The stale-blob guard adds the `head_blobs` mutex to the same rule: it is taken alone, after the attachment read.
   Write down in "Notes from the run" that a gate closed by the backstop may wait about 5 s plus the 1 s quiet window
   for its decision.
-- [ ] **The missing-reflog startup line.** In `GitEpochs::startup` (near line 358), when
+- [x] **The missing-reflog startup line.** In `GitEpochs::startup` (near line 358), when
   `self.probe.cheap_state().reflog` is `None`, log one `info!` line that the repository keeps no reflog, so a plain
   commit is detected only at the next trigger and relabeled as a rewrite. (`ControllerProbe::cheap_state` makes no
   subprocess call.)
-- [ ] **Line endings in the interim.** Until [GS-6b-2](gs-06b2-hub-line-endings-absent-disk.md) folds them, the
+- [x] **Line endings in the interim.** Until [GS-6b-2](gs-06b2-hub-line-endings-absent-disk.md) folds them, the
   comparison of the disk with the checkpoint is a raw hash comparison, so a rewrite that changes only line endings under
   `core.autocrlf=true` can request a decision and record `discarded` spuriously. This plan keeps the variants out (they
   are GS-6b-2's, with their own test), its tests set `core.autocrlf=false` (the rig already does, and scenario files keep
   the explicit step), and the gap is closed when GS-6b-2 lands. Record that in "Notes from the run".
-- [ ] Gate: `cargo clippy -p quarto-hub --all-targets -- -D warnings` and `cargo nextest run -p quarto-hub`, plus the
+- [x] Gate: `cargo clippy -p quarto-hub --all-targets -- -D warnings` and `cargo nextest run -p quarto-hub`, plus the
   Windows cross-check. The tests that wait past the 500 ms mtime skip use real sleeps; keep them as short as the
   existing ones and note them for GS-28.
 
@@ -195,7 +195,18 @@ re-evaluation (GS-7), deleting the old code (GS-22).
 
 ## Notes from the run
 
-(Filled in when the plan runs.)
+- **Decided (left open by the plan).** `cur_handles` holds the documents of every candidate that has a `cur`, not only row 2 files (GS-6a-4 reuses it). A row 2 merge that fails (document unavailable, sync error) logs a warning, writes no `discarded` record, and leaves the file to the ordinary sync; the latch then lets the ordinary merge proceed. The `sync:<path>` event is logged after the merge call whether or not it succeeded.
+- **Decided.** `backstop_after_read` returns `true` (skip) whenever `gate_closed()` is true, without requesting. The latch key for the stale-blob guard is `stale:<head blob>`; `request_once` returns false when the latch already holds the key, so the ordinary merge proceeds for the checkpoint case and the guard path returns `true` regardless.
+- **Decided.** The `head_blobs` cache is filled at startup (`ls_tree`) and replaced by `d.tracked` at the start of `apply_decision`; a re-evaluation does not touch it.
+- **Observed.** With the `fail_attach` and `missing_blob` seams the row 2 decision still merges the file, because a row 2 file never reaches `arrive_one`; those cases of the no-loop test pass through the merge, not the latch. The latch is exercised by `no_sidecar`, `fail_read` and `fail_cat_blobs`. With `fail_read` the discard is first seen after the hook is removed (the ordinary sync's read fails too), so that case removes the hook before the collaborator edit.
+- **Observed.** `git restore logo.png` on a binary file did not need the backstop (the controller's index trigger already requested the decision), so the binary test asserts the `discarded` count and the merged bytes, not `decisions_requested`.
+- **Read-then-write gap (decision BO, F-137).** Pre-existing and accepted: `sync_document_gated` reads, asks the gate, then merges and writes, and git can rewrite the file in between. The hub adds no re-check (the extension's `reconcile` has one, GS-12c). The 500 ms mtime guard of `skip_file` and the second gate check cover it in practice.
+- **Locks.** The backstop takes the controller mutex (through `gate_closed`), then `attachments`, then `head_blobs`, then `backstop_latch`, one at a time and never nested, and never `ss_mutex`. A gate closed by the backstop can wait about 5 s plus the 1 s quiet window for its decision.
+- **Line endings in the interim.** The backstop compares the disk with the checkpoint by raw hash, so a rewrite that only changes line endings under `core.autocrlf=true` can request a decision and record `discarded` spuriously until GS-6b-2 lands. The tests use `core.autocrlf=false`.
+- **Real sleeps (for GS-28).** The new tests sleep 1.5 s before an ordinary sync that follows a write or decision (`past_the_mtime_skip`) and 20 ms in the ten-tick loops.
+- **Windows cross-check.** `cargo clippy -p quarto-hub --all-targets --target x86_64-pc-windows-msvc` cannot run on this machine: `aws-lc-sys` compiles C for the target and fails here. The host clippy is clean; a Windows user should run the native check.
+- **Test change.** The ignored `ordinary_sync_leaves_a_dropped_file_alone` is un-ignored and now passes; the full two-cause version is `a_stale_blob_file_is_not_merged_by_ordinary_sync`. The F-1 patch was ported by hand into `a_discard_by_restore_or_checkout_reaches_row_2_and_merges_the_deletion`. (The old end-of-file F-1 test of GS-6a-1 was never added, so nothing was replaced.)
+- **End to end.** Hub-level integration tests drive a real `HubContext` over a real git repository (`git restore`, `git checkout --`, `git stash`, `reset --hard`, plain overwrite), through `sync_all` and the controller ticks. I did not run `q2 preview` or a browser; no user-visible CLI surface changed.
 
 ## Clears
 

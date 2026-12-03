@@ -2,7 +2,7 @@
 title: 'GS-6b-2: Hub: line endings, the absent-disk rule, and the sparse-checkout round trip'
 date: 2026-12-01
 description: Folds line endings in the hub's baseline comparison and in disk_is_blob (swapping in GS-2's disk_eq_synced), keeps an absent working copy from being read as an edit or a deletion, pins that a blob that changes while the file is absent gives row 5 on its return, and pins the skip-worktree and sparse-checkout behavior.
-status: todo
+status: done
 depends-on: [gs-6b1, gs-19b]
 lane: A
 epic: ../2026-11-30-git-epochs-simplification.md
@@ -71,20 +71,20 @@ All in `crates/quarto-hub/tests/integration/git_epochs.rs`.
 
 ## Checklist
 
-- [ ] Tests first, as above; see the failing ones fail and label the pinning ones.
-- [ ] Enable and run `fixtures/scenarios/blob-changed-while-skipped.json` (GS-1) in the hub interpreter: remove its entry
+- [x] Tests first, as above; see the failing ones fail and label the pinning ones.
+- [x] Enable and run `fixtures/scenarios/blob-changed-while-skipped.json` (GS-1) in the hub interpreter: remove its entry
   from GS-5's skip list. It is the scenario form of the "blob that changes while the file is absent" pinning test above and
   expects a flipped pointer and row 5 at the returning file's decision.
-- [ ] Swap the hub's comparison to `quarto_git_epochs::baseline::disk_eq_synced(&disk, kind, &checkpoint_hash)`
+- [x] Swap the hub's comparison to `quarto_git_epochs::baseline::disk_eq_synced(&disk, kind, &checkpoint_hash)`
   (GS-2: the text as read, with CRLF folded to LF, and with LF expanded to CRLF; binary by hash) in both places that
   GS-6a-1 and GS-6a-2 left on a raw hash comparison: the per-candidate `disk_eq_synced` in `switch`, and the
   differs-from-the-checkpoint test of the backstop in `impl SyncGate for GitEpochs`. Remove the comments that name this
   plan.
-- [ ] `disk_is_blob` tries the disk text as read, with CRLF folded to LF, and with LF expanded to CRLF, each against the
+- [x] `disk_is_blob` tries the disk text as read, with CRLF folded to LF, and with LF expanded to CRLF, each against the
   blob id (`blob_id`), so both directions compare equal.
-- [ ] The candidate selection skips a file whose working copy is absent (its row is `-` and its attachment is
+- [x] The candidate selection skips a file whose working copy is absent (its row is `-` and its attachment is
   untouched), and the read failure keeps the "ordinary sync" fallback.
-- [ ] Gate: `cargo clippy -p quarto-hub --all-targets -- -D warnings` and `cargo nextest run -p quarto-hub`, plus the
+- [x] Gate: `cargo clippy -p quarto-hub --all-targets -- -D warnings` and `cargo nextest run -p quarto-hub`, plus the
   Windows cross-check. Flag the `autocrlf=true` test and the sparse-checkout tests for GS-28.
 
 ## Out of scope
@@ -94,7 +94,25 @@ deleting the old code (GS-22).
 
 ## Notes from the run
 
-(Filled in when the plan runs.)
+- **Failing first.** `a_crlf_rewrite_of_a_clean_file_is_not_a_discard` (a decision was requested for an unedited
+  file), `a_line_ending_only_edit_is_an_ordinary_edit_never_a_discard` (the CRLF disk matched the blob but not the
+  raw checkpoint hash, so the backstop recorded a `discarded` row), and the `disk_is_blob` unit test (LF disk,
+  CRLF blob) failed before the fix and pass after it. Pinning tests, passing from the start: the absent working copy,
+  the blob that changes while the file is absent (row 5 on return), and the skip-worktree and sparse-checkout round
+  trip.
+- **Recipe change.** `git checkout-index -f -u -- a.qmd` leaves an up-to-date file alone (git 2.55), so the CRLF
+  test removes the file first; the rewrite then comes from the index with CRLF endings.
+- **Where line endings fold.** Nothing in the hub folds line endings except `disk_eq_synced` (the decision and the
+  backstop) and `disk_is_blob`; the ordinary sync still compares the raw hash (decision W).
+- **Absent disk.** The candidate loop already `continue`s on a read failure, so no code change was needed there.
+- **`skip_worktree`.** The hub does not call the probe's `skip_worktree`; GS-13b's twin does.
+- **Scenario runner.** `blob-changed-while-skipped.json` is enabled and its `SKIP_LIST` is gone. The hub decides at
+  the settle after a git step, where the scenario puts `rows` and `pointer` on the next `sync`, so a `sync` step now
+  keeps the row log and the pointer baseline of the step before it.
+- **For GS-28.** The `autocrlf=true` test and the sparse-checkout tests need a Windows run. The Windows clippy
+  cross-check does not build here: `aws-lc-sys` fails to compile for `x86_64-pc-windows-msvc` from macOS.
+- **End to end.** There is no CLI surface: the tests drive a real hub over a real git repository (`Rig`), and the
+  decisions, rows and disk contents were asserted, not inferred.
 
 ## Clears
 

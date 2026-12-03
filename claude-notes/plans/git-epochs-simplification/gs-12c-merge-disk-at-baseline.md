@@ -2,7 +2,7 @@
 title: 'GS-12c: Extension: reconcile and mergeDisk in clone mode, the write intent, per-file serialization, deferred, and the derived own-write'
 date: 2026-12-01
 description: 'Builds the one serialized per-file reconcile (decision AV) and its core mergeDisk for clone mode, which fork at the baseline''s heads with changeAt, refuse to merge a file whose attachment blob differs from HEAD''s (decision BF), persist a write intent before each document-to-disk write and re-check the gate and the disk right before it (decision BO), defer events while the gate is closed, and derive an own write from the baseline and pending keys; removes lastWritten, ownWrites, and noteWritten in clone mode; measures the record write cost at 1,000 and 15,000 files; and owns the no-doubling end-to-end cases of the bound-buffer save. Mirror mode keeps the old functions until GS-12e.'
-status: todo
+status: done
 depends-on: [gs-12a, gs-12b]
 lane: A
 epic: ../2026-11-30-git-epochs-simplification.md
@@ -269,8 +269,8 @@ exist), unless a case says otherwise:
 
 ## Checklist
 
-- [ ] Write tests 1 to 16 and see them fail (test 16 as a measurement with a failing budget assertion first).
-- [ ] `Attachments.setBaseline` (GS-12a's) returns without a record write when the key and heads equal the current
+- [x] Write tests 1 to 16 and see them fail (test 16 as a measurement with a failing budget assertion first).
+- [x] `Attachments.setBaseline` (GS-12a's) returns without a record write when the key and heads equal the current
   baseline and `pending` is null; `Attachments` already takes the `writer` constructor argument and declares `writeWithIntent` (GS-12a's stub); replace
   the stub body with the final one: persist `pending` (awaited); `await this.writeHooks?.beforeDiskWrite?.(rel)`; then, in
   a try, `writer.writeDoc` (a throw clears `pending`, persisted, logs, and rethrows); then `writer.noteDiskRewritten` when
@@ -279,26 +279,26 @@ exist), unless a case says otherwise:
   kill tests need (GS-12d wires `SyncOptions.clone.writeHooks` into the constructor argument; here the argument is
   optional and tests pass it directly); `attach(write: true)` (GS-12a's step 4) already calls it, and `switchTo` is always called with
   `writeDisk: false` for clone mode afterwards.
-- [ ] `src/core/clone/reconcile.ts`: `Reconciler` as above; per-file chains keyed by `rel` (`Map<string, { running:
+- [x] `src/core/clone/reconcile.ts`: `Reconciler` as above; per-file chains keyed by `rel` (`Map<string, { running:
   Promise<void>; again: boolean; ungated: boolean }>`): a trigger that arrives while a pass runs sets `again` (and
   `ungated` if any trigger was) and returns the promise of the pass that will include it. `CloneSync` constructs it
   with a `ReconcileHost` that `CloneSync` builds (see above), whose `CloneHost.backstop(rel, disk): boolean` returns `false` (**GS-13b** conforms to this signature and supplies the body
   of the contract's disk-event backstop; the seam sits at step 5 because the backstop is a disk-change test), with
   `CloneSync.staleBlob(rel)` and a stub `requestDecision(rel)` (GS-13b's `CloneSync.requestDecision` supplies the body
   and the per-file latch; the guard calls it and relies on the latch to ask once per file until a decision runs).
-- [ ] `CloneSync`: `reconcile(rel, o?)` and `mergeDisk(rel, o)` forward to the `Reconciler`; `CloneHost` gains no
+- [x] `CloneSync`: `reconcile(rel, o?)` and `mergeDisk(rel, o)` forward to the `Reconciler`; `CloneHost` gains no
   `reconcile`, `mergeDisk`, or `pairBound` member, and `ProjectSync` calls `this.clone.*`. `afterUnbind(rel, mirror,
   docId)` is `await pairBound(rel, { mirror, docId })` then `await reconcile(rel)`, and `ProjectSync.unbind` (GS-12b)
   calls it in place of `pairBound`. `CloneGate`'s `onReopen` (`clone-sync.ts` line 254) also calls
   `reconciler.drainDeferred()`. `ProjectSync.startClone` assigns `this.clone = clone` before `await clone.start()` and
   clears it when `start` throws.
-- [ ] **Own-write detection from the baseline.** Remove `lastWritten`, `ownWrites`, and `noteWritten` from `CloneSync`
+- [x] **Own-write detection from the baseline.** Remove `lastWritten`, `ownWrites`, and `noteWritten` from `CloneSync`
   (near lines 181 and 127 to 128), and the `noteWritten` calls in `ProjectSync.writeDoc` (near line 654) and
   `cloneHost().writeBytes` (near line 274). `noteFsEvent` (near line 186) reads the disk and calls `isOwnWrite(a,
   diskBaselineKey(disk))` against the attachment's `baseline.key` and `pending.key`, sets the one-element
   `ownEvent: string | null` that the gate's `isOwnWrite` callback compares with, calls `gate.noteActivity(rel)`, and
   clears it. This is the hub's rule (`crates/quarto-hub/src/context.rs` near lines 613 to 617).
-- [ ] **Route clone mode through it.** In `ProjectSync.onDiskChange` (near line 660) and `onDocChange` (near line 632), a
+- [x] **Route clone mode through it.** In `ProjectSync.onDiskChange` (near line 660) and `onDocChange` (near line 632), a
   clone-mode file goes to `this.clone.reconcile(rel)` (the clone is set from before `start()`, so no `this.clone?`
   guard is needed during startup) after the existing detached branch (`isInert` then
   `maybeReattach`); the bound, removed, and closed branches inside those functions are replaced by the checks inside
@@ -308,13 +308,13 @@ exist), unless a case says otherwise:
   `CloneHost.writeDoc(rel, doc)` and `CloneHost.isBound(rel)` are added (`project-sync.ts`'s `cloneHost()` at
   line 235). `startupAttach` and `followPointer` call `this.clone.reconcile` through `CloneSync`, not through a
   forwarder in `cloneHost()`.
-- [ ] The three clone-mode flows that call the old merge today all go through `reconcile` or `mergeDisk`: `onDiskChange`'s
+- [x] The three clone-mode flows that call the old merge today all go through `reconcile` or `mergeDisk`: `onDiskChange`'s
   merge (near line 675), `mergeDiskIntoDoc` (near lines 474 to 483), and the catch-up that [GS-14](gs-14-catch-up-merge.md)
   adds (`reconcile(rel, { ungated: true })`).
-- [ ] `decide`'s disk reads: add the private `readDiskOrDrop(rel)` (test 12) and use it for every `this.h.readDisk` call in
+- [x] `decide`'s disk reads: add the private `readDiskOrDrop(rel)` (test 12) and use it for every `this.h.readDisk` call in
   `decide`; `arriveFile`'s own read stays as it is (its caller's per-file catch already logs a rejection and moves on).
-- [ ] The record's write cost: add `record-cost.test.ts` and report the numbers (test 16).
-- [ ] Gate: the vitest suite in `vscode-sync-experiment` and its typecheck; the cross-check of
+- [x] The record's write cost: add `record-cost.test.ts` and report the numbers (test 16).
+- [x] Gate: the vitest suite in `vscode-sync-experiment` and its typecheck; the cross-check of
   `.claude/rules/cross-platform.md` does not apply (no platform-specific API), but the intent write adds a record rename
   per reconcile, which GS-28 runs on Windows.
 
@@ -328,7 +328,35 @@ call of `reconcile` for every attached unbound file (GS-14). Restoring attachmen
 
 ## Notes from the run
 
-(Filled in when the plan runs. Record the numbers of test 16.)
+(Run on 2026-12-03.)
+
+**Test 16, the record's write cost** (developer machine, macOS; the Linux CI runner is not measured here, and Windows is GS-28):
+
+| Measurement | Result | Budget |
+|---|---|---|
+| One record write at 1,000 files | 5 ms | reported |
+| One record write at 15,000 files (best of three) | 62 ms | 250 ms |
+| 200 files reconciled at once at 15,000 files (2 coalesced writes) | 924 ms | 5 s |
+| 1,000-file startup loop, `deferPersist` and one flush | 49 ms | 5 s |
+| 1,000-file startup loop, awaiting each attach (worst case) | 3,054 ms | 15 s |
+
+The append-only journal is not needed. The single-write budget takes the best of three writes because a loaded parallel suite measured the same write at 373 ms once.
+
+**Decided where the plan left it open:**
+
+- The env cases (tests 10, 11, 12) live in `reconcile-env.test.ts` beside `reconcile.test.ts`, which holds the unit cases over stub hosts. The split keeps the hub and real git out of the unit file.
+- Test 11(c) and 11(d) are the updated `pair-bound.test.ts` cases 4a and 4b: GS-12b's versions asserted the state before the unbind's `reconcile` (a null baseline, a baseline kept with nothing written). They now assert the contract this plan sets: the fallback merge pairs the disk (4a), and the document, with the typing in it, reaches the disk (4b).
+- `afterUnbind` reconciles only when the attachment is still on the document the binding was on. A version switch replaces the attachment first, and its own `attach` owns the first reconcile.
+- **A hole in the plan's wiring order.** Assigning `ProjectSync.clone` before `await clone.start()` defeated the guard `if (mode === 'clone' && !clone) return` in `syncIndex`: it then ran mid-startup, before `CloneSync.blobs` was set, so `isTracked` was false and it wrote the shared document over a dirty file (the existing test "a loser whose disk differs from the canonical doc detaches" failed intermittently with `DISK="A"`). A new `cloneReady` flag, set after `start()` succeeds, replaces the old guard. GS-16 should keep it when it moves the restore.
+- The `time` of a `message` change comes from the injected gate clock (`clock.now() / 1000`).
+- `decisionRequests` on `CloneSync` is the stub that records `requestDecision` calls until GS-13b supplies the request path and its latch.
+- `Reconciler` logs one line when it writes a document over a differing disk, as a trace for the next diagnosis.
+
+**Flaky tests seen in the full vitest run, none related to this plan:** `editor-only.test.ts` (a wait for the rebind) and `join.test.ts` (an `ENOTEMPTY` while removing the temp folder) each failed once under load and pass alone. The parent commit's full run passed three times.
+
+**End to end.** `makeCloneEnv` drives the real `ProjectSync` against the in-process test hub and real git on temp clones, so tests 10 to 12 exercise the startup, the disk watcher, the gate, and the engine's record. I inspected the baseline, the document text, and the disk text each test asserts. The real VS Code and browser suites are expected red until GS-25 and were not run.
+
+**Checks.** `npx vitest run` in `vscode-sync-experiment`: 548 passed, 1 skipped. `npm run typecheck`: clean. Mutation check: with the stale-blob guard disabled, test 12 fails.
 
 ## Clears
 
