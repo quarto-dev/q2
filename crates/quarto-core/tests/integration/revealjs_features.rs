@@ -1135,3 +1135,63 @@ fn html_tabset_is_still_bootstrap() {
     assert!(html.contains("class=\"nav nav-tabs\""));
     assert!(!html.contains("panel-tabset-tabby") && !html.contains("tabby"));
 }
+
+// ---------------------------------------------------------------------------
+// code-line-numbers: on by default in a deck
+// ---------------------------------------------------------------------------
+
+/// The number of code blocks the writer marked as numbered.
+fn numbered_block_count(html: &str) -> usize {
+    html.matches("<pre class=\"sourceCode numberSource").count()
+}
+
+const LINE_NUMBER_BLOCKS: &str = "## S\n\n```python\na = 1\n```\n\n\
+     ```{.python code-line-numbers=\"false\"}\nb = 2\n```\n\n\
+     ```{.python code-line-numbers=\"1\"}\nc = 3\n```\n\n\
+     ```\nno language\n```\n";
+
+/// Quarto 1's revealjs format defaults `code-line-numbers` to `true`, so a
+/// deck numbers a source block that asks for nothing. A block's own `false`
+/// and a block with no language stay unnumbered.
+#[test]
+fn deck_numbers_source_blocks_by_default() {
+    let html = render_revealjs(&format!(
+        "---\nformat: revealjs\n---\n\n{LINE_NUMBER_BLOCKS}"
+    ));
+    assert_eq!(numbered_block_count(&html), 2, "{html}");
+    assert!(html.contains("<pre><code>no language"), "{html}");
+}
+
+/// `code-line-numbers: false` in the document turns the default off; a block
+/// with a line spec is still numbered, because Reveal highlights from it.
+#[test]
+fn deck_code_line_numbers_false_turns_the_default_off() {
+    let html = render_revealjs(&format!(
+        "---\nformat:\n  revealjs:\n    code-line-numbers: false\n---\n\n{LINE_NUMBER_BLOCKS}"
+    ));
+    assert_eq!(numbered_block_count(&html), 1, "{html}");
+    assert!(html.contains("data-code-line-numbers=\"1\""), "{html}");
+}
+
+/// The default belongs to decks only: the same blocks in `format: html`
+/// number just the one that asks for it.
+#[test]
+fn html_does_not_number_source_blocks_by_default() {
+    let html = render_as(
+        &format!("---\nformat: html\n---\n\n{LINE_NUMBER_BLOCKS}"),
+        "html",
+    );
+    assert_eq!(numbered_block_count(&html), 1, "{html}");
+}
+
+/// An annotated block in a deck has numbered lines by default, and the
+/// number gutter supplies its left inset, as in Quarto 1.
+#[test]
+fn deck_annotated_code_has_no_left_padding() {
+    let css = rendered_quarto_reveal_css();
+    let rule_start = css
+        .find(".reveal pre.code-annotation-code code {")
+        .expect("the annotated code rule");
+    let rule = &css[rule_start..rule_start + css[rule_start..].find('}').expect("rule end")];
+    assert!(rule.contains("padding-left: 0;"), "{rule}");
+}

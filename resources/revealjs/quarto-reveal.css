@@ -196,10 +196,11 @@ code.sourceCode .code-annotation-anchor {
   padding-top: 0;
   padding-bottom: 0;
 }
-/* Quarto 1 also sets `padding-left: 0` here, because its decks number an
-   annotated block's lines; q2 does not, so the code keeps its padding. */
+/* `padding-left: 0` as in Quarto 1: a deck numbers an annotated block's
+   lines by default, and the number gutter supplies the left inset. */
 .reveal pre.code-annotation-code code {
   z-index: 3;
+  padding-left: 0;
 }
 .reveal dl.code-annotation-container-grid {
   margin-left: 0.1em;
