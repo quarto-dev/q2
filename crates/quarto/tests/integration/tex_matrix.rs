@@ -155,6 +155,46 @@ fn tool_available(gate: &str, present: bool, what: &str) -> bool {
     false
 }
 
+/// What a biblatex test does about `biber`.
+#[derive(Debug, PartialEq, Eq)]
+enum BiberGate {
+    Run,
+    /// A platform whose `biber` is known not to start: ledger the skip and never fail.
+    KnownBrokenSkip,
+    /// `biber` is missing or broken: skip, but fail under `QUARTO_REQUIRE_TEX=1`.
+    RequiredSkip,
+}
+
+/// The decision over whether `biber --version` ran and whether this is macOS.
+///
+/// TeX Live's macOS `biber` 2.24 (r81398) is built for macOS 27, so it aborts at startup on
+/// the macos-26 runner (`dyld: Symbol not found: _dup3`), and the SourceForge build fails the
+/// same way (plk/biber#581). No fixed binary exists, so CI cannot satisfy this gate on macOS.
+/// TODO: drop the macOS arm when plk/biber#581 is fixed and TeX Live ships the fix.
+fn biber_gate(runs: bool, macos: bool) -> BiberGate {
+    match (runs, macos) {
+        (true, _) => BiberGate::Run,
+        (false, true) => BiberGate::KnownBrokenSkip,
+        (false, false) => BiberGate::RequiredSkip,
+    }
+}
+
+/// Whether a biblatex test can run: `biber` must start. Skips are ledgered (see [`biber_gate`]).
+fn biber_usable(engine_dir: Option<&Path>) -> bool {
+    let runs = tool_runs(engine_dir, "biber", &["--version"]);
+    match biber_gate(runs, cfg!(target_os = "macos")) {
+        BiberGate::Run => true,
+        BiberGate::KnownBrokenSkip => {
+            quarto_test::skip_allowed(
+                "biber-broken-macos",
+                "`biber --version` fails on macOS (plk/biber#581)",
+            );
+            false
+        }
+        BiberGate::RequiredSkip => tool_available("biber", false, "a working `biber`"),
+    }
+}
+
 /// A copy of one fixture topic directory of `quarto-core` in a temporary directory, so a run
 /// never leaves a file in the source tree.
 fn fixture(topic: &str) -> (TempDir, PathBuf) {
@@ -231,11 +271,7 @@ fn natbib_and_citeproc_bibliographies_print_the_references() {
 fn biblatex_bibliography_prints_the_references() {
     let Some(engine_dir) = engine() else { return };
     // `biber` in the TinyTeX 2025 of the development machine prints `usage: lipo` and cannot run.
-    if !tool_available(
-        "biber",
-        tool_runs(engine_dir.as_deref(), "biber", &["--version"]),
-        "a working `biber`",
-    ) {
+    if !biber_usable(engine_dir.as_deref()) {
         return;
     }
     let (_tmp, _dir, t) = build_fixture("bibliography", "biblatex.qmd", engine_dir.as_deref());
@@ -245,13 +281,13 @@ fn biblatex_bibliography_prints_the_references() {
 #[test]
 fn margin_citations_build_under_each_cite_method() {
     let Some(engine_dir) = engine() else { return };
-    let biber = tool_runs(engine_dir.as_deref(), "biber", &["--version"]);
+    let mut biber = None;
     for (doc, needs_biber) in [
         ("margin-natbib.qmd", false),
         ("margin-citeproc.qmd", false),
         ("margin-biblatex.qmd", true),
     ] {
-        if needs_biber && !tool_available("biber", biber, "a working `biber`") {
+        if needs_biber && !*biber.get_or_insert_with(|| biber_usable(engine_dir.as_deref())) {
             continue;
         }
         let (_tmp, _dir, t) = build_fixture("fixup-bibliography", doc, engine_dir.as_deref());
@@ -812,5 +848,27 @@ mod tex_mutates_tree {
         };
         let (_tmp, dir, _t) = build_in_sandbox(&sb, "babel", "babel.qmd");
         assert!(has(&dir, "babel.pdf"));
+    }
+}
+
+mod biber_gate_tests {
+    use super::{BiberGate, biber_gate};
+
+    #[test]
+    fn a_biber_that_runs_is_used_on_every_platform() {
+        assert_eq!(biber_gate(true, true), BiberGate::Run);
+        assert_eq!(biber_gate(true, false), BiberGate::Run);
+    }
+
+    #[test]
+    fn a_biber_that_fails_on_macos_is_a_ledgered_skip_that_never_fails() {
+        // TeX Live's macOS biber 2.24 (r81398) is built for macOS 27 and does not start on
+        // the macos-26 runner (plk/biber#581), and no fixed binary exists yet.
+        assert_eq!(biber_gate(false, true), BiberGate::KnownBrokenSkip);
+    }
+
+    #[test]
+    fn a_biber_that_fails_elsewhere_is_a_skip_that_fails_under_require_tex() {
+        assert_eq!(biber_gate(false, false), BiberGate::RequiredSkip);
     }
 }

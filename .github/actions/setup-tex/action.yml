@@ -211,6 +211,16 @@ runs:
               echo "::endgroup::"
               continue
             fi
+            if [ "$tool" = biber ] && [ "$RUNNER_OS" = "macOS" ]; then
+              # TeX Live's macOS biber 2.24 (r81398) is built for macOS 27 and aborts on the
+              # macos-26 runner with `dyld: Symbol not found: _dup3`; the SourceForge build
+              # fails the same way (plk/biber#581). No fixed binary exists, so the biblatex
+              # tests ledger a `biber-broken-macos` skip (allowed in skip-ledger-allowlist.txt).
+              # TODO: delete this branch, the allowlist line, and the test's macOS arm when
+              # plk/biber#581 is fixed and TeX Live ships the fix.
+              echo "::warning::biber --version failed on macOS (plk/biber#581); biblatex tests will skip"
+              continue
+            fi
             echo "::error::$tool --version failed"; exit 1; }
         done
         command -v makeindex >/dev/null || { echo "::error::makeindex missing"; exit 1; }
