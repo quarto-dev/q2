@@ -629,7 +629,7 @@ fn typst_template_files(
 
     let template_dir = temp_root.join("pandoc-typst-template");
     let mut entries: BTreeMap<String, Vec<u8>> = BTreeMap::new();
-    collect(&crate::pandoc_filters::TYPST_TEMPLATE_DIR, &mut entries);
+    collect(crate::pandoc_filters::TYPST_TEMPLATE_DIR, &mut entries);
     let vendored_template = template_dir.join("template.typ");
 
     // pandoc-hybrid-typst Phase 1's "Pandoc-defaults forwarding

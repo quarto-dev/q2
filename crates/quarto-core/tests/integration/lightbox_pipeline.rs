@@ -21,8 +21,8 @@ use quarto_core::render_to_file::RenderToFileOptions;
 use quarto_system_runtime::{NativeRuntime, SystemRuntime};
 
 /// The shipped files must be byte-identical to the resources.
-const GLIGHTBOX_JS: &[u8] = include_bytes!("../../../../resources/js/glightbox/glightbox.min.js");
-const GLIGHTBOX_CSS: &[u8] = include_bytes!("../../../../resources/js/glightbox/glightbox.min.css");
+const GLIGHTBOX_JS: &[u8] = quarto_resources::JS_GLIGHTBOX_GLIGHTBOX_MIN_JS.as_bytes();
+const GLIGHTBOX_CSS: &[u8] = quarto_resources::JS_GLIGHTBOX_GLIGHTBOX_MIN_CSS.as_bytes();
 
 /// A real 1×1 PNG, so the resource copier sees a valid image.
 const PNG: &[u8] = &[

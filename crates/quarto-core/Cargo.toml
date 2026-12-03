@@ -67,6 +67,7 @@ time = { version = "0.3", features = ["formatting", "parsing", "macros"] }
 # loading, rayon) stay off, which keeps it buildable for wasm32.
 css-inline = { version = "0.21", default-features = false }
 quarto-util.workspace = true
+quarto-resources.workspace = true
 quarto-system-runtime.workspace = true
 quarto-pandoc-types.workspace = true
 quarto-source-map.workspace = true
@@ -274,6 +275,10 @@ pdf-extract = { git = "https://github.com/gordonwoodhull/pdf-extract", rev = "b1
 wasm-bindgen-test = "0.3"
 # C stdlib shims for tree-sitter on wasm32 (see dev-docs/wasm.md).
 wasm-c-shim = { path = "../wasm-c-shim" }
+
+[build-dependencies]
+# Copies the embedded JS bundles into OUT_DIR (see build.rs).
+quarto-build-support.workspace = true
 
 [lints]
 workspace = true

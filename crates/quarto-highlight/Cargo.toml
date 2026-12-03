@@ -8,6 +8,7 @@ repository.workspace = true
 description = "Syntax highlighting for Quarto 2 code blocks via tree-sitter"
 
 [dependencies]
+quarto-resources.workspace = true
 tree-sitter.workspace = true
 tree-sitter-highlight.workspace = true
 serde.workspace = true

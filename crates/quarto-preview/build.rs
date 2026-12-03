@@ -46,6 +46,16 @@ fn main() {
     let workspace_root = manifest_dir.join("..").join("..");
     let real_dist = workspace_root.join("q2-preview-spa").join("dist");
 
+    // Embedded by `gz_skip_extensions` in src/lib.rs from the OUT_DIR
+    // copy: a file embedded from outside the package would tie the
+    // crate's build to the checkout's location (bd-brei3r4s).
+    quarto_build_support::embed_file(
+        &workspace_root
+            .join("scripts")
+            .join("gzip-skip-extensions.txt"),
+        "gzip-skip-extensions.txt",
+    );
+
     let viewer_is_real = real_dist.join("index.html").is_file();
     let embed_dir = if viewer_is_real {
         real_dist.clone()

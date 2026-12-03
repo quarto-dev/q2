@@ -43,12 +43,10 @@ use crate::transform::{AstTransform, TransformPhase};
 use super::link_external::{ExternalIcon, external_icon};
 
 /// Vendored Bootstrap Icons CSS. See `resources/bootstrap-icons/README.md`.
-const BOOTSTRAP_ICONS_CSS: &[u8] =
-    include_bytes!("../../../../resources/bootstrap-icons/bootstrap-icons.css");
+const BOOTSTRAP_ICONS_CSS: &[u8] = quarto_resources::BOOTSTRAP_ICONS_BOOTSTRAP_ICONS_CSS.as_bytes();
 
 /// Vendored Bootstrap Icons WOFF font, referenced by the CSS.
-const BOOTSTRAP_ICONS_WOFF: &[u8] =
-    include_bytes!("../../../../resources/bootstrap-icons/bootstrap-icons.woff");
+const BOOTSTRAP_ICONS_WOFF: &[u8] = quarto_resources::BOOTSTRAP_ICONS_BOOTSTRAP_ICONS_WOFF;
 
 /// Project-scope artifact-relative paths the resolver maps to
 /// `_site/site_libs/bootstrap/...`.

@@ -38,7 +38,7 @@ pub fn typst_asset_entries() -> &'static [TypstAssetEntry] {
     static ENTRIES: OnceLock<Vec<TypstAssetEntry>> = OnceLock::new();
     ENTRIES.get_or_init(|| {
         let mut entries = Vec::new();
-        collect(&TYPST_PACKAGES_DIR, &mut entries);
+        collect(TYPST_PACKAGES_DIR, &mut entries);
         entries.retain(|e| e.rel_path != "README.md");
         entries.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
         entries.dedup_by(|a, b| a.rel_path == b.rel_path);

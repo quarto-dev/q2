@@ -37,8 +37,7 @@ use crate::stage::{
 use crate::trace_event;
 
 /// The grouped-tabset sync module, embedded at compile time.
-pub(crate) const TABSETS_JS: &[u8] =
-    include_bytes!("../../../../../resources/js/tabsets/tabsets.js");
+pub(crate) const TABSETS_JS: &[u8] = quarto_resources::JS_TABSETS_TABSETS_JS.as_bytes();
 
 /// Filename used for the on-disk JS asset and as the leaf of the
 /// artifact path.

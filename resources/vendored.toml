@@ -1160,6 +1160,9 @@ paths = [
   "resources/ast-reconciliation-examples",
   "resources/attribution",
   "resources/extension-build",
+  # The quarto-resources crate, whose package root is this directory.
+  "resources/Cargo.toml",
+  "resources/src",
 ]
 policy = "native"
 notes = "extension-build/ROLLUP-LICENSE.md holds third-party notices for the ts-bundle, which npm's lockfile manages."

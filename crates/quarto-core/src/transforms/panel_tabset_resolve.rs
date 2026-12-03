@@ -88,8 +88,8 @@ use crate::transform::{AstTransform, TransformPhase};
 
 /// The vendored Tabby and Quarto's init script for it. Provenance:
 /// `resources/js/README.md` § `tabby/`.
-const TABBY_JS: &[u8] = include_bytes!("../../../../resources/js/tabby/tabby.js");
-const TABBY_INIT_JS: &[u8] = include_bytes!("../../../../resources/js/tabby/tabby-init.js");
+const TABBY_JS: &[u8] = quarto_resources::JS_TABBY_TABBY_JS.as_bytes();
+const TABBY_INIT_JS: &[u8] = quarto_resources::JS_TABBY_TABBY_INIT_JS.as_bytes();
 
 /// Artifact keys. The `js:revealjs:` prefix is what the deck scaffold
 /// collects (`ApplyTemplateStage`, reveal branch). Scripts load in sorted-key

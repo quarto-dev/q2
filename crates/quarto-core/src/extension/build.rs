@@ -107,8 +107,7 @@ pub fn resolve_build_config(
 /// The shipped `resources/extension-build/esbuild.json` template (repo root),
 /// embedded at compile time. The release tarball is single-member (just the
 /// `q2` binary), so there is no adjacent `resources/` directory to probe.
-const SHIPPED_ESBUILD_JSON: &str =
-    include_str!("../../../../resources/extension-build/esbuild.json");
+const SHIPPED_ESBUILD_JSON: &str = quarto_resources::EXTENSION_BUILD_ESBUILD_JSON;
 
 /// The on-disk shape of an `esbuild.json`.
 #[derive(Debug, Deserialize)]
@@ -347,10 +346,8 @@ pub fn strip_verbatim_prefix(path: &Path) -> PathBuf {
 /// The bundler driver, built from `ts-packages/quarto-ts-bundle` by
 /// `cargo xtask build-ts-bundle` (committed; CI checks it is fresh). One
 /// self-contained ESM file, piped to `node -`: nothing to extract or cache.
-static BUNDLER_DRIVER: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../ts-packages/quarto-ts-bundle/dist/ts-bundle.mjs"
-));
+/// Embedded from the copy the crate's `build.rs` makes in `OUT_DIR`.
+static BUNDLER_DRIVER: &str = include_str!(concat!(env!("OUT_DIR"), "/ts-bundle.mjs"));
 
 /// What `BUNDLER_DRIVER` needs to know, passed as JSON in this variable
 /// (an environment variable has no quoting or length trouble that argv has

@@ -26,21 +26,19 @@ use quarto_pandoc_types::ConfigValue;
 use crate::artifact::{Artifact, ArtifactScope, ArtifactStore};
 
 /// Vendored reveal.js 6 assets (see `resources/revealjs/README.md`).
-const REVEAL_RESET_CSS: &str = include_str!("../../../../resources/revealjs/reset.css");
-const REVEAL_CSS: &str = include_str!("../../../../resources/revealjs/reveal.css");
-const REVEAL_JS: &str = include_str!("../../../../resources/revealjs/reveal.js");
-const THEME_WHITE_CSS: &str = include_str!("../../../../resources/revealjs/theme/white.css");
+const REVEAL_RESET_CSS: &str = quarto_resources::REVEALJS_RESET_CSS;
+const REVEAL_CSS: &str = quarto_resources::REVEALJS_REVEAL_CSS;
+const REVEAL_JS: &str = quarto_resources::REVEALJS_REVEAL_JS;
+const THEME_WHITE_CSS: &str = quarto_resources::REVEALJS_THEME_WHITE_CSS;
 /// Quarto's reveal layer (columns, …) — shared with the preview, which imports
 /// the same file. Keep render/preview in sync by editing only the one file.
-const QUARTO_REVEAL_CSS: &str = include_str!("../../../../resources/revealjs/quarto-reveal.css");
+const QUARTO_REVEAL_CSS: &str = quarto_resources::REVEALJS_QUARTO_REVEAL_CSS;
 /// Quarto 1's line-highlight reveal plugin (`code-line-numbers="1,3"` and
 /// stepped `"|1|2-3"`), vendored unchanged; see `resources/revealjs/README.md`.
-const LINE_HIGHLIGHT_JS: &str =
-    include_str!("../../../../resources/revealjs/plugins/line-highlight/line-highlight.js");
-const CODE_ANNOTATIONS_JS: &str =
-    include_str!("../../../../resources/js/code-annotations/code-annotations.js");
+const LINE_HIGHLIGHT_JS: &str = quarto_resources::REVEALJS_PLUGINS_LINE_HIGHLIGHT_LINE_HIGHLIGHT_JS;
+const CODE_ANNOTATIONS_JS: &str = quarto_resources::JS_CODE_ANNOTATIONS_CODE_ANNOTATIONS_JS;
 const LINE_HIGHLIGHT_CSS: &str =
-    include_str!("../../../../resources/revealjs/plugins/line-highlight/line-highlight.css");
+    quarto_resources::REVEALJS_PLUGINS_LINE_HIGHLIGHT_LINE_HIGHLIGHT_CSS;
 
 /// Default reveal theme when `theme:` is absent. The reveal theme *resolver*
 /// (`crate::revealjs::theme`) defaults to this; `white` aliases to it.

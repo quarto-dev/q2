@@ -4386,6 +4386,7 @@ dependencies = [
  "quarto-analysis",
  "quarto-ast-reconcile",
  "quarto-brand",
+ "quarto-build-support",
  "quarto-citeproc",
  "quarto-config",
  "quarto-csl",
@@ -4397,6 +4398,7 @@ dependencies = [
  "quarto-node-discovery",
  "quarto-pandoc-types",
  "quarto-project-files",
+ "quarto-resources",
  "quarto-sass",
  "quarto-source-map",
  "quarto-system-runtime",
@@ -4490,6 +4492,7 @@ dependencies = [
  "once_cell",
  "quarto-highlight-encoding",
  "quarto-pandoc-types",
+ "quarto-resources",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -4627,6 +4630,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "quarto-resources"
+version = "2.0.50"
+dependencies = [
+ "include_dir",
+]
+
+[[package]]
 name = "quarto-sass"
 version = "2.0.50"
 dependencies = [
@@ -4634,6 +4644,7 @@ dependencies = [
  "once_cell",
  "quarto-brand",
  "quarto-pandoc-types",
+ "quarto-resources",
  "quarto-source-map",
  "quarto-system-runtime",
  "quarto-util",
@@ -4685,7 +4696,6 @@ name = "quarto-trace"
 version = "2.0.50"
 dependencies = [
  "flate2",
- "quarto-build-support",
  "serde",
  "serde_json",
  "sha2 0.11.0",
@@ -7343,6 +7353,7 @@ dependencies = [
  "quarto-lsp-core",
  "quarto-pandoc-types",
  "quarto-project-create",
+ "quarto-resources",
  "quarto-sass",
  "quarto-source-map",
  "quarto-system-runtime",

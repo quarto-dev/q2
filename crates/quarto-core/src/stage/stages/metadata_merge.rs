@@ -493,7 +493,6 @@ fn activate_trace_from_metadata(
             let render = quarto_trace::RenderInfo {
                 input_path: Some(doc_path.display().to_string()),
                 format_target: Some(ctx.format.target_format.clone()),
-                git_hash: Some(quarto_trace::BUILD_GIT_HASH.to_string()),
                 ..Default::default()
             };
 

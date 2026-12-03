@@ -6,7 +6,7 @@ use quarto_core::pandoc_filters::PANDOC_PIN;
 use serde_json::Value;
 use std::path::Path;
 
-const CONSTANTS: &str = include_str!("../../../../resources/pandoc-wasm.json");
+const CONSTANTS: &str = quarto_resources::PANDOC_WASM_JSON;
 
 fn constants() -> Value {
     serde_json::from_str(CONSTANTS).expect("resources/pandoc-wasm.json must be valid JSON")

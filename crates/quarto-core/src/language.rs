@@ -14,7 +14,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use include_dir::{Dir, include_dir};
+use include_dir::Dir;
 use pampa::utils::diagnostic_collector::DiagnosticCollector;
 use quarto_config::InterpretationContext;
 use quarto_pandoc_types::config_value::{ConfigMapEntry, ConfigValue, ConfigValueKind};
@@ -23,7 +23,7 @@ use yaml_rust2::Yaml;
 
 /// Embedded copies of `resources/language/_language*.yml` (see the README in
 /// that directory for provenance and the update procedure).
-static LANGUAGE_DIR: Dir = include_dir!("$CARGO_MANIFEST_DIR/../../resources/language");
+static LANGUAGE_DIR: &Dir = &quarto_resources::LANGUAGE_DIR;
 
 /// Name of the base (English-defaults) term file. This file is also the
 /// authoritative catalog of known term keys.

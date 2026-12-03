@@ -1099,7 +1099,7 @@ static GZ_CACHE: OnceLock<Mutex<HashMap<(PreviewUi, String), Bytes>>> = OnceLock
 fn gz_skip_extensions() -> &'static HashSet<&'static str> {
     static SKIP: OnceLock<HashSet<&'static str>> = OnceLock::new();
     SKIP.get_or_init(|| {
-        include_str!("../../../scripts/gzip-skip-extensions.txt")
+        include_str!(concat!(env!("OUT_DIR"), "/gzip-skip-extensions.txt"))
             .lines()
             .map(str::trim)
             .filter(|line| !line.is_empty() && !line.starts_with('#'))
@@ -1709,7 +1709,7 @@ mod tests {
             precompress_src.contains("gzip-skip-extensions.txt"),
             "precompress-dist.mjs must read the shared skip-set file"
         );
-        let skip_file = include_str!("../../../scripts/gzip-skip-extensions.txt");
+        let skip_file = include_str!(concat!(env!("OUT_DIR"), "/gzip-skip-extensions.txt"));
         let mut skipped_count = 0;
         for ext in skip_file
             .lines()

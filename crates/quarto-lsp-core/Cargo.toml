@@ -38,6 +38,7 @@ quarto-highlight = { workspace = true }
 pollster = { workspace = true }
 
 [dev-dependencies]
+quarto-resources.workspace = true
 insta.workspace = true
 tempfile = "3"
 tokio = { workspace = true, features = ["macros", "rt"] }
