@@ -337,3 +337,56 @@ fn crossref_title_and_prefix_options_reach_html_output() {
         "default term leaked: {text}"
     );
 }
+
+// ── Callout crossref names follow `lang` (GH #1473) ───────────────────────
+
+const NL_CALLOUT_QMD: &str = "---\nlang: nl\n---\n\n::: {#nte-a .callout-note}\n## Titel\nTekst.\n:::\n\nZie @nte-a.\n";
+
+fn render_nl_callout(format: &str) -> std::path::PathBuf {
+    use quarto_core::render_to_file::{RenderToFileOptions, render_document_to_file};
+
+    let project_dir = tempfile::tempdir().expect("temp project dir").keep();
+    let input_path = project_dir.join("callout.qmd");
+    std::fs::write(&input_path, NL_CALLOUT_QMD).expect("write fixture");
+
+    let runtime: Arc<dyn quarto_system_runtime::SystemRuntime> =
+        Arc::new(quarto_system_runtime::NativeRuntime::new());
+    let project =
+        ProjectContext::discover(&input_path, runtime.as_ref()).expect("project discovery");
+    render_document_to_file(
+        &input_path,
+        format,
+        &RenderToFileOptions::default(),
+        Some(&project),
+        runtime.clone(),
+        None,
+        None,
+        None,
+    )
+    .unwrap_or_else(|e| panic!("{format} render must succeed: {e}"))
+    .output_path
+}
+
+#[test]
+fn callout_crossref_name_is_localized_in_html() {
+    let out = render_nl_callout("html");
+    let html = std::fs::read_to_string(&out).expect("read rendered HTML");
+    let text = crate::html_text::display_text(&html).replace("&nbsp;", "\u{a0}");
+
+    assert!(text.contains("Opmerking\u{a0}1: Titel"), "title: {text}");
+    assert!(text.contains("Zie Opmerking\u{a0}1"), "reference: {text}");
+    assert!(!text.contains("Note"), "English name leaked: {text}");
+}
+
+#[test]
+fn callout_crossref_name_is_localized_in_docx() {
+    let out = render_nl_callout("docx");
+    let file = std::fs::File::open(&out).expect("open docx");
+    let mut zip = zip::ZipArchive::new(file).expect("docx is a zip");
+    let mut xml = String::new();
+    std::io::Read::read_to_string(&mut zip.by_name("word/document.xml").unwrap(), &mut xml)
+        .unwrap();
+
+    assert!(xml.contains("Opmerking"), "localized name missing: {xml}");
+    assert!(!xml.contains(">Note"), "English name leaked: {xml}");
+}
