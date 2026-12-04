@@ -12,6 +12,11 @@ on:
         required: false
         type: string
         default: ""
+      pk-repro:
+        description: "Windows only: after the tests, delete the bitmap-font cache and run pdflatex concurrently on a T1 document, cold then warm (the ecrm1000 race, run 47201891987)"
+        required: false
+        type: boolean
+        default: false
   push:
     branches:
       - main
@@ -461,6 +466,58 @@ jobs:
           # runs each test with its crate directory as the working directory. Set
           # only on this step, so no other step writes to it.
           QUARTO_SKIP_LEDGER: ${{ runner.temp }}/skip-ledger.txt
+
+      # Diagnostics for the Windows `Font ecrm1000 at 600 not found` failure in
+      # latex_pdf_tests (run 47201891987): are the generated bitmap fonts
+      # missing, partial, or empty, and can mktexpk run at all?
+      - name: Diagnose the TeX bitmap-font cache (Windows)
+        if: failure() && runner.os == 'Windows'
+        shell: bash
+        run: |
+          root="$(cygpath -u "$APPDATA")/TinyTeX"
+          echo "--- pk cache (size, mtime, path) ---"
+          find "$root/texmf-var/fonts/pk" -type f -printf '%s\t%TY-%Tm-%Td %TH:%TM:%TS\t%p\n' 2>&1 | sort -k3 | head -100
+          echo "--- empty pk files ---"
+          find "$root/texmf-var/fonts/pk" -type f -size 0 2>&1 | head
+          echo "--- tools ---"
+          for v in MKTEXPK TEXMFVAR TEXMFSYSVAR; do echo "$v=$(kpsewhich -var-value=$v)"; done
+          which mktexpk mf-nowin mf cm-super 2>&1 || true
+          find "$root/texmf-dist/fonts/type1/public/cm-super" -maxdepth 1 2>&1 | head -3 || true
+          tlmgr list --only-installed cm-super 2>&1 | head -5 || true
+
+      # Opt-in (the pk-repro input). Decides whether concurrent first-time
+      # bitmap-font generation fails: run N pdflatex processes at once with the
+      # cache deleted (cold), then again with it populated (warm).
+      - name: Reproduce the bitmap-font race (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' && inputs.pk-repro }}
+        shell: bash
+        run: |
+          root="$(cygpath -u "$APPDATA")/TinyTeX"
+          work="$RUNNER_TEMP/pk-repro"
+          rm -rf "$work"; mkdir -p "$work"
+          run_round() {
+            round="$1"; n=6; pids=()
+            for i in $(seq 1 $n); do
+              d="$work/$round-$i"; mkdir -p "$d"
+              printf '%s\n' '\documentclass{article}' '\usepackage[T1]{fontenc}' '\begin{document}' 'The office offers fi, fl and ffi ligatures.' '\end{document}' > "$d/doc.tex"
+              ( cd "$d" && pdflatex -interaction=nonstopmode -halt-on-error doc.tex > out.txt 2>&1; echo $? > status ) &
+              pids+=($!)
+            done
+            wait "${pids[@]}"
+            fails=0
+            for i in $(seq 1 $n); do
+              st=$(cat "$work/$round-$i/status")
+              echo "$round $i: exit $st"
+              if [ "$st" != 0 ]; then fails=$((fails+1)); tail -15 "$work/$round-$i/doc.log"; fi
+            done
+            echo "== $round: $fails of $n failed"
+          }
+          echo "--- cold: pk cache deleted ---"
+          rm -rf "$root/texmf-var/fonts/pk"
+          run_round cold
+          echo "--- warm: cache as the cold round left it ---"
+          run_round warm
+          find "$root/texmf-var/fonts/pk" -type f -printf '%s\t%p\n' 2>&1 | head -50
 
       # `if: always()` so a skip is judged even when a test failed. A run that
       # skipped nothing wrote no ledger, which the check reads as empty.
