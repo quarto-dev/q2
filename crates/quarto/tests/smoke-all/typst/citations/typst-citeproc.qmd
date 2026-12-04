@@ -12,12 +12,13 @@ _quarto:
       - ['<refs>', '<ref-Cronbach_1951>']
       - ['\#bibliography\([^)]*\)']
       ensurePdfRegexMatches:
-      # Q1's fixture expects the locator without "p." here; Q2 (like pandoc's
-      # citeproc) keeps it, as the no-citeproc fixture also asserts.
+      # Citeproc reads "p. 42" as a page locator and the style prints it as
+      # "42", as Q1's fixture expects. Typst's own citation code keeps "p.",
+      # which the no-citeproc fixture asserts.
       # Pandoc collapses the same-author cluster to "(Cronbach 1951a, 1951b)";
       # Q2's citeproc repeats the author ("; Cronbach 1951b"), so accept both
       # (see bd-citeproc-cluster-collapse-kns8uggw).
-      - ['\(Cronbach 1951a[,;] (Cronbach )?1951b\)', '\(Cronbach 1951a, p\. 42\)']
+      - ['\(Cronbach 1951a[,;] (Cronbach )?1951b\)', '\(Cronbach 1951a, 42\)']
       - []
       noErrors: default
 ---
