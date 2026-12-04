@@ -14,6 +14,12 @@ name: VS Code Extension E2E
 # packages, and this file) and whether to gate it. `cargo xtask verify --e2e` runs both scripts locally (step 15).
 on:
   workflow_dispatch:
+    inputs:
+      runners:
+        description: 'JSON array of runner labels. Add "windows-latest" to run on Windows; the default is Linux only.'
+        required: false
+        type: string
+        default: '["ubuntu-latest"]'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -21,7 +27,16 @@ concurrency:
 
 jobs:
   vscode-e2e:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    # Windows runs bash too, so the run: blocks below stay POSIX. Other runners
+    # keep GitHub's default shell (`bash -e {0}`) unchanged.
+    defaults:
+      run:
+        shell: ${{ contains(matrix.os, 'windows') && 'bash' || 'bash -e {0}' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.runners || '["ubuntu-latest"]') }}
     name: VS Code extension E2E
     if: github.repository == 'quarto-dev/q2'
     timeout-minutes: 90
@@ -53,12 +68,21 @@ jobs:
           VERSION=$(awk '/^name = "wasm-bindgen"$/{getline; gsub(/version = |"/, ""); print; exit}' Cargo.lock)
           cargo install -f wasm-bindgen-cli --version "$VERSION"
 
-      - name: Set up tree-sitter CLI
+      - name: Set up tree-sitter CLI (Linux)
+        if: runner.os == 'Linux'
         run: |
           curl -LO https://github.com/tree-sitter/tree-sitter/releases/download/v0.25.8/tree-sitter-linux-x86.gz
           gunzip tree-sitter-linux-x86.gz
           chmod +x tree-sitter-linux-x86
           sudo mv tree-sitter-linux-x86 /usr/local/bin/tree-sitter
+
+      - name: Set up tree-sitter CLI (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          curl -fsSL -o ts.gz https://github.com/tree-sitter/tree-sitter/releases/download/v0.25.8/tree-sitter-windows-x64.gz
+          mkdir -p "$RUNNER_TEMP/tree-sitter"
+          gunzip -c ts.gz > "$RUNNER_TEMP/tree-sitter/tree-sitter.exe"
+          echo "$RUNNER_TEMP/tree-sitter" >> "$GITHUB_PATH"
 
       - name: Set up Node.js
         uses: actions/setup-node@v6
@@ -102,7 +126,7 @@ jobs:
       # cache key reads it from there so a bump invalidates the cache.
       - name: Read the pinned VS Code version
         id: vscode
-        run: echo "version=$(grep -oP "\?\? '\K[0-9.]+" vscode-sync-experiment/e2e/helpers/launch.ts)" >> "$GITHUB_OUTPUT"
+        run: echo "version=$(sed -nE "s/.*\?\? '([0-9.]+)'.*/\1/p" vscode-sync-experiment/e2e/helpers/launch.ts | head -n 1)" >> "$GITHUB_OUTPUT"
 
       - name: Cache VS Code
         uses: actions/cache@v4
@@ -112,6 +136,7 @@ jobs:
 
       # Electron needs a display and a few shared libraries on a bare runner.
       - name: Install Electron runtime libraries
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y xvfb libgbm1 libasound2t64 libgtk-3-0 libnss3
@@ -120,17 +145,27 @@ jobs:
         run: npx playwright install --with-deps chromium
         working-directory: vscode-sync-experiment
 
-      - name: Run the extension flows
+      - name: Run the extension flows (Linux, virtual display)
+        if: runner.os == 'Linux'
         run: xvfb-run --auto-servernum npm run test:e2e -w quarto-hub-vscode
 
-      - name: Run the cross-client scenarios (permanent subset)
+      - name: Run the extension flows
+        if: runner.os != 'Linux'
+        run: npm run test:e2e -w quarto-hub-vscode
+
+      - name: Run the cross-client scenarios (permanent subset, Linux, virtual display)
+        if: runner.os == 'Linux'
         run: xvfb-run --auto-servernum npm run test:e2e:cross -w quarto-hub-vscode
+
+      - name: Run the cross-client scenarios (permanent subset)
+        if: runner.os != 'Linux'
+        run: npm run test:e2e:cross -w quarto-hub-vscode
 
       - name: Upload Playwright results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: vscode-e2e-results
+          name: vscode-e2e-results-${{ matrix.os }}
           path: vscode-sync-experiment/test-results
           retention-days: 7
           if-no-files-found: ignore

@@ -29,7 +29,7 @@ runs covered ([epic, Windows](../2026-11-30-git-epochs-simplification.md#windows
   files on the ref, and only `main`'s have the `runners` input; the rebase must keep the branch's own additions to
   `ts-test-suite.yml`, the git-epochs, share-url, and VS Code extension test steps). Gordon agrees to push the branch.
   Never push silently, and check the remote tip afterward (`git ls-remote origin <branch>` prints your `HEAD`).
-- [ ] **A `runners` input for the VS Code extension job.** `vscode-extension-e2e.yml` exists only on this branch and
+- [x] **A `runners` input for the VS Code extension job.** `vscode-extension-e2e.yml` exists only on this branch and
   is Linux-only. Add the same `runners` input the other workflows have (default `["ubuntu-latest"]`), and make its
   Linux-only steps conditional on `runner.os`: the virtual display, the apt installs, the `tree-sitter-linux-x86`
   download and `sudo mv` step (near lines 56 to 61), the `grep -oP` version read, and `xvfb-run` in both run steps
@@ -110,7 +110,13 @@ Fixing what the run finds: that is the inserted fix plan.
 
 ## Notes from the run
 
-(Filled in when the plan runs.)
+Prepared by the agent (2026-12-03), no run yet: `vscode-extension-e2e.yml` now has the `runners` input, an `os` matrix, Git Bash on
+Windows, `runner.os`-conditional Linux-only steps (apt libraries, `xvfb-run` split into Linux and non-Linux steps, the Linux tree-sitter
+install) and the Windows tree-sitter step ported from `q2-preview-spa-e2e.yml`. Decided: the `grep -oP` version read became a portable
+`sed -nE` (checked locally against the `?? 'x.y.z'` pattern); the results artifact name carries `matrix.os` so two legs do not collide.
+The workflow YAML parses; the Windows leg is untried, so expect to fix the first run.
+
+Remaining items need the owner: squash and rebase the epic branch onto `origin/main`, agree to a push, then dispatch the runs.
 
 ## Clears
 
