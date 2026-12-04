@@ -294,6 +294,7 @@ function ConnectPage() {
           <div className="cn-split">
             <SplitFrame
               ref={splitFrame}
+              className="cn-panes"
               left={fullscreen === true ? null : <ProjectDocument />}
               right={
                 <ProjectPreview

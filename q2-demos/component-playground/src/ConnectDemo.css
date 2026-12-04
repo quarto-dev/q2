@@ -180,18 +180,29 @@ div.cn-bar {
   flex-wrap: wrap;
 }
 
-/* The split, with a strip of the card showing to the right of the preview. */
+/* The split, with a strip of the card showing on either side of it. */
 .cn-split {
   flex: 1;
   min-height: 0;
   display: flex;
-  padding-right: 4px;
+  padding: 0 7px;
+}
+
+/* The editor and preview, rounded as one. SplitFrame clips its content,
+   so the radius reaches both panes. */
+.cn-panes {
+  border-radius: 8px;
 }
 
 /* The version-history bar sits on the card, not on a strip of its own. */
 .cn-card .replay-drawer {
   border-top: none;
   background: var(--cn-card-bg);
+}
+
+/* Nor does the sync status in it get a rule down its side. */
+.cn-card .replay-drawer .sync-status-badge {
+  border-inline-end: none;
 }
 
 /* The editor is disabled while a past version is on show. */
@@ -206,7 +217,11 @@ div.cn-bar {
 }
 
 .cn-fullscreen .cn-split {
-  padding-right: 0;
+  padding: 0;
+}
+
+.cn-fullscreen .cn-panes {
+  border-radius: 0;
 }
 
 /* Floats over the preview, so it needs a backing of its own. */
@@ -219,13 +234,6 @@ div.cn-bar {
   border: 1px solid #e5e7eb;
   border-radius: 6px;
   background: #ffffff;
-}
-
-/* Monaco's line-number gutter takes the card's color. Monaco paints it
-   from its own theme, not a hub-client token, so this one rule has to
-   name a Monaco class. */
-.cn-card .monaco-editor .margin {
-  background: var(--cn-card-bg);
 }
 
 /* Comments, taken out of the preview and listed beside it. */
