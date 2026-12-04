@@ -54,6 +54,11 @@ const DEMOS: Record<string, Demo> = {
     description: 'The same parts laid out as a Posit Connect page: the host\'s top bar and sidebar sections around a card holding the document and preview.',
     icon: <span className="dg-glyph">◧</span>,
   },
+  desktop: {
+    title: 'Embedded editor, desktop',
+    description: 'The same parts as a desktop environment: folder windows the host draws from the project\'s file list, an editor window per file, and a preview window that follows whichever editor is in front.',
+    icon: <span className="dg-glyph">❐</span>,
+  },
 };
 
 export default function DemoGallery() {

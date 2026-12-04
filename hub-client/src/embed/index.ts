@@ -14,6 +14,7 @@ import '../ui.css';
 // The project, and the parts bound to it.
 export { ProjectProvider, useProject, type ProjectContextValue, type ProjectProviderProps } from './ProjectProvider';
 export {
+  ProjectConnectionStatus,
   ProjectDocument,
   ProjectFileToolbar,
   ProjectFileTree,

@@ -14,6 +14,7 @@
  *   ProjectPreview    — the rendered preview of the open file
  *   ProjectOutline    — the open file's outline; a click moves the editor
  *   ProjectSyncStatus — the sync indicator and its dialog
+ *   ProjectConnectionStatus — that dialog's contents, to place anywhere
  *   ProjectSettings   — the preference toggles of the editor's Settings tab
  *   ProjectHistory    — the version-history bar: replay, scrub, restore
  */
@@ -27,6 +28,7 @@ import {
 import type { RenderComment } from '@quarto/preview-renderer/types/diagnostic';
 import { isBinaryExtension } from '@quarto/preview-renderer/types/project';
 import DocumentEditor, { type DocumentEditorProps } from '../components/DocumentEditor';
+import { ConnectionStatusPanel } from '../components/ConnectionStatusDialog';
 import FileSidebarToolbar, { type FileSidebarToolbarProps } from '../components/FileSidebarToolbar';
 import FileTree, { type FileTreeProps } from '../components/FileTree';
 // The toolbar's styles; `FileTree` loads them too, but the toolbar may be used without it.
@@ -360,4 +362,14 @@ export function ProjectHistory({ statusSlot }: { statusSlot?: ReactNode }) {
 export function ProjectSyncStatus({ scope = 'project' }: { scope?: 'project' | 'document' }) {
   const { currentFile } = useProject();
   return <SyncStatusBadge scope={scope} currentFilePath={currentFile?.path ?? null} />;
+}
+
+/**
+ * What the sync indicator's dialog shows — connection state, sync times
+ * for the project and the open file, recent remote changes, the
+ * connection log — without the dialog, for a host with its own chrome.
+ */
+export function ProjectConnectionStatus() {
+  const { currentFile } = useProject();
+  return <ConnectionStatusPanel currentFilePath={currentFile?.path ?? null} />;
 }
