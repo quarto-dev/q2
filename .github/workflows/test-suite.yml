@@ -188,6 +188,16 @@ jobs:
           tinytex-repository: ${{ env.TINYTEX_REPOSITORY }}
           tectonic-version: ${{ env.TECTONIC_VERSION }}
 
+      # Plan 6.1's disk budget: what the TeX tooling adds to a 14 GB runner. Compare
+      # this line with the one printed after the tests ("Report disk use").
+      - name: Report disk use before the build (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          df -h /
+          du -sh "$HOME/.TinyTeX" "$HOME/.local/bin/tectonic" 2>&1 || true
+          du -sh "$HOME/.cache/Tectonic" 2>&1 || true
+
       # tree-sitter setup
       - name: Set up tree-sitter CLI (Linux)
         if: runner.os == 'Linux'
@@ -466,6 +476,14 @@ jobs:
           # runs each test with its crate directory as the working directory. Set
           # only on this step, so no other step writes to it.
           QUARTO_SKIP_LEDGER: ${{ runner.temp }}/skip-ledger.txt
+
+      - name: Report disk use after the tests (Linux)
+        if: always() && runner.os == 'Linux'
+        shell: bash
+        run: |
+          df -h /
+          du -sh "$HOME/.TinyTeX" target 2>&1 || true
+          du -sh "$HOME/.cache/Tectonic" "${TMPDIR:-/tmp}" 2>&1 || true
 
       # Diagnostics for the Windows `Font ecrm1000 at 600 not found` failure in
       # latex_pdf_tests (run 47201891987): are the generated bitmap fonts
