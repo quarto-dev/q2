@@ -156,6 +156,21 @@ trigger needs a push with Gordon's agreement. Gordon decides.
   unexamined; neither touches epic code. No Windows full-suite baseline exists (Windows is not in CI), so "not ours" rests on file ownership,
   not on a comparison.
 
+### Manual VS Code items, automated where VS Code allows
+
+- **Save event versus file watcher: automated** (`vscode-sync-experiment/e2e/tests/event-order.e2e.ts`, with a test-only logging extension in
+  `e2e/fixtures/event-trace`, loaded beside the extension under test; no production code changes). It types in a file, saves it, and records
+  which event VS Code fires first, ten times clean and ten times right after a `git checkout --` of the file. **macOS, VS Code 1.101.2
+  (2026-12-04): the save event fires first in 10 of 10 clean saves and 10 of 10 saves after a git rewrite; the watcher follows 86 to 146 ms
+  later.** `FakeBufferHost.save` defaults to `watcher-first`, so on macOS the default differs from the real order. Windows is not measured:
+  the test is in the plain e2e set, so `vscode-extension-e2e.yml` runs it once that workflow can be dispatched. Whether to change the
+  contract's buffer rule and the fake's default is Gordon's decision (it touches the epic's contract), so no fix plan is inserted yet.
+- **Hot-exit revert notice: not automated yet.** A test that types into a bound file, quits, rewrites the disk, relaunches on the same user-data
+  dir and reads the toast needs VS Code to write a hot-exit backup. Under Playwright it writes none: `Backups/` stays empty with
+  `files.hotExit` `onExit` and `app.close()`, and with `onExitAndWindowClose` and VS Code's own "Close Window" command (the window closes).
+  Not diagnosed further; the draft test is not committed. Separately, the existing `N5` scene's soft check shows `NOTICE_REVERT_BUFFER` did not
+  show for a dirty buffer on macOS (recorded in its comment, 2026-12-03).
+
 Not shown by the runners: a person's feel of the keystroke splice, and Dev Drive and antivirus timing.
 
 

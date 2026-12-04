@@ -32,6 +32,10 @@ export interface LaunchOptions {
   env?: Record<string, string>;
   /** Extra user settings (machine-scoped ones such as `quartoHub.q2Path` belong here). */
   settings?: Record<string, unknown>;
+  /** More extensions to load from source beside the one under test (a test-only helper extension). */
+  extraExtensionPaths?: string[];
+  /** Reuse this user-data dir (a relaunch that must see the first run's hot-exit backups); `close()` then leaves it alone. */
+  userDataDir?: string;
 }
 
 export interface RunningVscode {
@@ -51,7 +55,8 @@ export async function launchVscode(options: LaunchOptions): Promise<RunningVscod
   const executablePath = await vscodeExecutable();
   // Short paths: macOS limits unix socket paths to about 100 characters.
   const base = process.platform === 'win32' ? os.tmpdir() : '/tmp';
-  const userDataDir = await fs.mkdtemp(path.join(base, 'qhv-ud-'));
+  const reusedUserData = options.userDataDir !== undefined;
+  const userDataDir = options.userDataDir ?? (await fs.mkdtemp(path.join(base, 'qhv-ud-')));
   const extensionsDir = await fs.mkdtemp(path.join(base, 'qhv-ex-'));
   await fs.mkdir(path.join(userDataDir, 'User'), { recursive: true });
   await fs.writeFile(
@@ -80,6 +85,7 @@ export async function launchVscode(options: LaunchOptions): Promise<RunningVscod
     executablePath,
     args: [
       `--extensionDevelopmentPath=${extensionRoot}`,
+      ...(options.extraExtensionPaths ?? []).map((p) => `--extensionDevelopmentPath=${p}`),
       `--user-data-dir=${userDataDir}`,
       `--extensions-dir=${extensionsDir}`,
       '--disable-workspace-trust',
@@ -103,7 +109,7 @@ export async function launchVscode(options: LaunchOptions): Promise<RunningVscod
     userDataDir,
     async close() {
       await app.close().catch(() => {});
-      await fs.rm(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
+      if (!reusedUserData) await fs.rm(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
       await fs.rm(extensionsDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
     },
   };

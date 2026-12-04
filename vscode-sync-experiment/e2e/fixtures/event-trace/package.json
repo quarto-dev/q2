@@ -1,0 +1,9 @@
+{
+  "name": "event-trace",
+  "displayName": "Event trace (test only)",
+  "version": "0.0.0",
+  "publisher": "quarto-hub-e2e",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "./extension.cjs",
+  "activationEvents": ["onStartupFinished"]
+}
