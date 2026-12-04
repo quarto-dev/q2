@@ -1176,6 +1176,116 @@ fn builtin_darkness(themes: &[ThemeSpec], fallback: bool) -> bool {
     if saw_builtin { any_dark } else { fallback }
 }
 
+/// The syntax-highlight request of a reveal.js deck.
+///
+/// A deck has one theme, and whether that theme is dark is known only
+/// once its SCSS compiles (a user `.scss` theme can set any
+/// background). So a deck carries a palette for each case and the
+/// compiled bundle picks one from the slide background, as Quarto 1's
+/// deck theme does for its own dark-or-light choices.
+///
+/// With no `syntax-highlighting:` / `highlight-style:` key a deck gets
+/// Quarto 1's default, the adaptive `arrow` pair. The HTML path keeps
+/// q2's own `default` palette; this type is used by decks only.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RevealHighlightStyle {
+    /// Palette for a deck whose background is light.
+    pub light: HighlightStyle,
+    /// Palette for a deck whose background is dark.
+    pub dark: HighlightStyle,
+    /// Whether the palette's canvas color becomes the code block
+    /// background. Quarto 1 does this for a single-variant palette
+    /// named as a scalar (`highlight-style: monokai`) and not for an
+    /// adaptive name or a `{light:, dark:}` map.
+    pub canvas: bool,
+}
+
+/// Quarto 1's default highlight style, for decks.
+const REVEAL_DEFAULT_HIGHLIGHT: &str = "arrow";
+
+impl Default for RevealHighlightStyle {
+    fn default() -> Self {
+        Self::from_name(REVEAL_DEFAULT_HIGHLIGHT)
+    }
+}
+
+impl RevealHighlightStyle {
+    /// The request for a scalar style name: an adaptive name resolves
+    /// to its light and dark halves, any other name serves both.
+    pub fn from_name(name: &str) -> Self {
+        Self::from_scalar(name, None)
+    }
+
+    fn from_scalar(name: &str, location: Option<SourceInfo>) -> Self {
+        let light = resolve_adaptive_highlight(name, false);
+        let dark = resolve_adaptive_highlight(name, true);
+        let canvas = light == dark;
+        Self {
+            light: HighlightStyle {
+                name: light,
+                location: location.clone(),
+            },
+            dark: HighlightStyle {
+                name: dark,
+                location,
+            },
+            canvas,
+        }
+    }
+
+    /// Read a deck's request from its merged metadata. The key
+    /// precedence and value shapes are those of the HTML path
+    /// (`syntax-highlighting:` first, then `highlight-style:`; a scalar
+    /// or a `{light:, dark:}` map). A missing half of a map keeps the
+    /// default palette for that half.
+    pub fn from_config_value(config: &ConfigValue) -> Result<Self, SassError> {
+        let Some((key, value)) = ["syntax-highlighting", "highlight-style"]
+            .into_iter()
+            .find_map(|key| config.get(key).map(|value| (key, value)))
+        else {
+            return Ok(Self::default());
+        };
+        if value.is_null() {
+            return Ok(Self::default());
+        }
+
+        let half = |value: &ConfigValue, dark: bool| -> Result<HighlightStyle, SassError> {
+            let Some(name) = config_value_as_text(value) else {
+                return Err(SassError::InvalidThemeConfig {
+                    message: format!("`{key}:` entries must be strings"),
+                    location: Some(value.source_info.clone()),
+                });
+            };
+            Ok(HighlightStyle {
+                name: resolve_adaptive_highlight(&name, dark),
+                location: Some(value.source_info.clone()),
+            })
+        };
+
+        if let Some(pair) = light_dark_pair(value) {
+            let mut style = Self::default();
+            if let Some(light_value) = pair.light {
+                style.light = half(light_value, false)?;
+            }
+            if let Some((dark_value, _key_source)) = pair.dark {
+                style.dark = half(dark_value, true)?;
+            }
+            return Ok(style);
+        }
+
+        let Some(name) = config_value_as_text(value) else {
+            return Err(SassError::InvalidThemeConfig {
+                message: format!(
+                    "`{key}:` must be a string or a map with only \
+                     `light:`/`dark:` keys"
+                ),
+                location: Some(value.source_info.clone()),
+            });
+        };
+        Ok(Self::from_scalar(&name, Some(value.source_info.clone())))
+    }
+}
+
 /// Parse the `syntax-highlighting:` key — or its deprecated alias
 /// `highlight-style:`, consulted only when the former is absent, as in
 /// the Typst filter's `declared_style` (GH #1035) — (scalar or
@@ -2505,6 +2615,58 @@ mod tests {
         ]);
         let cfg = ThemeConfig::from_config_value(&config_with_theme_value(both_none)).unwrap();
         assert!(!cfg.ships_bootstrap());
+    }
+
+    // === deck (revealjs) highlight-style tests ===
+
+    fn reveal_names(config: &ConfigValue) -> (String, String, bool) {
+        let style = RevealHighlightStyle::from_config_value(config).unwrap();
+        (style.light.name, style.dark.name, style.canvas)
+    }
+
+    #[test]
+    fn test_reveal_highlight_defaults_to_the_arrow_pair() {
+        // Quarto 1 colors a deck with `arrow`, light or dark by the deck
+        // theme, when the document names no style.
+        let config = map_value(vec![map_entry("theme", scalar_value("dark"))]);
+        assert_eq!(
+            reveal_names(&config),
+            ("arrow-light".to_string(), "arrow-dark".to_string(), false)
+        );
+        assert_eq!(RevealHighlightStyle::default().light.name, "arrow-light");
+    }
+
+    #[test]
+    fn test_reveal_highlight_scalar_adaptive_and_single() {
+        let adaptive = map_value(vec![map_entry("highlight-style", scalar_value("github"))]);
+        assert_eq!(
+            reveal_names(&adaptive),
+            ("github-light".to_string(), "github-dark".to_string(), false)
+        );
+        // A single-variant palette colors both kinds of deck, and only
+        // then does its canvas color reach the code block (as in Quarto 1).
+        let single = map_value(vec![map_entry("highlight-style", scalar_value("monokai"))]);
+        assert_eq!(
+            reveal_names(&single),
+            ("monokai".to_string(), "monokai".to_string(), true)
+        );
+    }
+
+    #[test]
+    fn test_reveal_highlight_map_and_key_precedence() {
+        let pair = map_value(vec![map_entry(
+            "highlight-style",
+            map_value(vec![map_entry("dark", scalar_value("monokai"))]),
+        )]);
+        assert_eq!(
+            reveal_names(&pair),
+            ("arrow-light".to_string(), "monokai".to_string(), false)
+        );
+        let both = map_value(vec![
+            map_entry("highlight-style", scalar_value("tango")),
+            map_entry("syntax-highlighting", scalar_value("github")),
+        ]);
+        assert_eq!(reveal_names(&both).0, "github-light");
     }
 
     // === highlight-style tests (bd-0pic6 phase B) ===

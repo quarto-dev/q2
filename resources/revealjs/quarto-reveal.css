@@ -110,13 +110,16 @@
 .reveal pre.numberSource {
   margin-left: 0;
 }
+/* The deck theme sets `--quarto-hl-line-number-color` from the highlight
+   palette; grey is the fallback for a palette that sets none. */
 .reveal pre.numberSource code > span > a:first-child::before {
-  color: #aaaaaa;
+  color: var(--quarto-hl-line-number-color, #aaaaaa);
 }
 
 /* Code annotations. Ported from Quarto 1's reveal theme
    (`quarto-rules` + `revealjs/quarto.scss`), with a fallback for
-   `--quarto-hl-co-color`, which q2's highlight themes do not define yet. */
+   `--quarto-hl-co-color` for q2's own `default` palette, which does not
+   define it. */
 .reveal .code-annotation-container-hidden {
   display: none;
 }
@@ -208,7 +211,7 @@ code.sourceCode .code-annotation-anchor {
 .reveal dl.code-annotation-container-grid dt {
   margin-top: 0.65rem;
   font-family: SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-  border: solid #222 1px;
+  border: solid var(--r-main-color, #222) 1px;
   border-radius: 50%;
   height: 1.3em;
   width: 1.3em;
