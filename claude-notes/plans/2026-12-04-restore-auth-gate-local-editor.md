@@ -260,7 +260,7 @@ Phase 0 baseline, 2026-12-04:
 **Verify and commit:**
 
 - [x] Run the focused Vitest and auth E2E tests and `npm run typecheck -w hub-client`.
-- [ ] At the clean boundary, complete the pre-commit review, run the required workspace tests, commit, and add the mandatory `hub-client/changelog.md` hash follow-up commit. Do not push without approval.
+- [x] At the clean boundary, complete the pre-commit review, run the required workspace tests, commit, and add the mandatory `hub-client/changelog.md` hash follow-up commit. Do not push without approval.
 
 ### Phase 2 — Prove IndexedDB durability, health, and reclamation
 

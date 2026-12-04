@@ -23,6 +23,10 @@ WASM rebuild is needed for a changelog-only edit.
 
 -->
 
+### 2026-12-04
+
+- [`e6836edf2`](https://github.com/quarto-dev/q2/commits/e6836edf2): Hubs with authentication configured now require sign-in before opening projects or sync connections, while signed-out invite links preserve their destination without exposing the document ID in the URL
+
 ### 2026-11-24
 
 - [`d1ef77b2e`](https://github.com/quarto-dev/q2/commits/d1ef77b2e): The preview now renders code folding (`code-fold`, `code-summary`), line numbers (`code-line-numbers`, `.number-lines`) and code annotations; clicking an annotation number highlights its lines
