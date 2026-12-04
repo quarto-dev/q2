@@ -25,16 +25,16 @@ WASM rebuild is needed for a changelog-only edit.
 
 ### 2026-12-03
 
-- [`596be5e2a`](https://github.com/quarto-dev/q2/commits/596be5e2a): The editor now shows a dismissible notice when the project owner discards uncommitted changes to the open file
+- [`577c255cf`](https://github.com/quarto-dev/q2/commits/577c255cf): The editor now shows a dismissible notice when the project owner discards uncommitted changes to the open file
 
 ### 2026-11-24
 
 - [`d1ef77b2e`](https://github.com/quarto-dev/q2/commits/d1ef77b2e): The preview now renders code folding (`code-fold`, `code-summary`), line numbers (`code-line-numbers`, `.number-lines`) and code annotations; clicking an annotation number highlights its lines
-- [`dccc7d14e`](https://github.com/quarto-dev/q2/commits/dccc7d14e): A preview link can name the person with `?as=Name` (and `?color=`), so cursors show that name instead of a random one
+- [`0d9484b3e`](https://github.com/quarto-dev/q2/commits/0d9484b3e): A preview link can name the person with `?as=Name` (and `?color=`), so cursors show that name instead of a random one
 
 ### 2026-11-19
 
-- [`346f3ed3b`](https://github.com/quarto-dev/q2/commits/346f3ed3b): A file the project owner replaces shows a notice and freezes while it swaps, and a banner appears while the owner is mid-operation
+- [`c966e8e6d`](https://github.com/quarto-dev/q2/commits/c966e8e6d): A file the project owner replaces shows a notice and freezes while it swaps, and a banner appears while the owner is mid-operation
 
 ### 2026-11-17
 
