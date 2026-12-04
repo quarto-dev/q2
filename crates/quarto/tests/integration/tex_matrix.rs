@@ -570,6 +570,21 @@ fn a_remote_image_is_fetched_and_the_pdf_builds() {
     let out = render(&dir, engine_dir.as_deref(), &["remote.qmd"]);
     assert!(out.status.success(), "{}", text(&out));
     assert!(pdf_text(&dir.join("remote.pdf")).contains("RemoteCaption"));
+    // The fetch went through the vendored Lua's mediabag (D43), so the PNG is on disk beside the
+    // document, and the `.tex` never reached the compile with the URL: the Lua filter's `FORMAT`
+    // gate (`quarto.doc.is_format("pdf")`) saw the plain writer name.
+    let mediabag = dir.join("remote_files").join("mediabag");
+    let fetched: Vec<_> = std::fs::read_dir(&mediabag)
+        .unwrap_or_else(|e| panic!("no {}: {e}; {:?}", mediabag.display(), entries_in(&dir)))
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name())
+        .collect();
+    assert!(
+        fetched
+            .iter()
+            .any(|n| n.to_string_lossy().ends_with(".png")),
+        "{fetched:?}"
+    );
 }
 
 fn network_open() -> bool {
