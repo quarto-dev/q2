@@ -4,7 +4,7 @@
  * document and preview. Same parts as EmbedDemo; only the layout differs.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ProjectDocument,
   ProjectFileToolbar,
@@ -25,6 +25,7 @@ import {
   type SplitFrameHandle,
 } from 'hub-client/src/embed';
 import { CommentsShowIcon, GearIcon, PanelLeftIcon, PeopleIcon, PrintIcon } from 'hub-client/src/components/icons';
+import Toast from 'hub-client/src/components/Toast';
 import { FILE_PATH, INDEX_DOC_ID, SYNC_SERVER_URL } from './hubProject';
 import './ConnectDemo.css';
 
@@ -219,6 +220,12 @@ function ConnectPage() {
   const [fullscreen, setFullscreen] = useState(false);
   const [format, setFormat] = useState<string | null>(null);
   const [printing, setPrinting] = useState(false);
+  const [copied, setCopied] = useState(false);
+  // Stable, so a re-render does not restart the toast's timer.
+  const hideCopied = useCallback(() => setCopied(false), []);
+  const copyShareLink = () => {
+    void navigator.clipboard.writeText('hello :)').then(() => setCopied(true));
+  };
   const printPath = format !== null && PRINTABLE_FORMATS.includes(format) ? currentFile?.path : undefined;
 
   // The printable version opens in a new tab; the browser's Print takes it from there.
@@ -248,7 +255,8 @@ function ConnectPage() {
             <details open>
               <summary>Files <ProjectSyncStatus scope="project" /></summary>
               <ProjectFileToolbar />
-              <ProjectFileTree />
+              {/* Passing `onCopyLink` adds "Copy share link" to a file's right-click menu. */}
+              <ProjectFileTree onCopyLink={copyShareLink} />
             </details>
             <details open>
               <summary>Outlines</summary>
@@ -334,6 +342,7 @@ function ConnectPage() {
           </footer>}
         </main>
       </div>
+      <Toast message="Copied" visible={copied} onHide={hideCopied} />
     </div>
   );
 }

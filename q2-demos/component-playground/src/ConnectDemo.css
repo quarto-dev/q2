@@ -28,7 +28,10 @@
   text-decoration: none;
 }
 
-.cn-page button,
+/* Not hub-client's menu items (a file's right-click menu opens inside the
+   page): they keep their own layout and size. `:where` keeps these rules
+   as weak as they were. */
+.cn-page button:where(:not([role='menuitem'])),
 .cn-page select {
   border: none;
   background: none;
@@ -42,7 +45,7 @@
   field-sizing: content;
 }
 
-.cn-page button {
+.cn-page button:where(:not([role='menuitem'])) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
