@@ -254,6 +254,11 @@ div.cn-bar {
   border-radius: 10px;
 }
 
+/* The thread of the block whose icon is hovered in the preview: outlined as its block is when the thread is hovered. */
+.cn-thread.cn-active {
+  outline: 2px solid #e0a800;
+}
+
 .cn-page .cn-gutter button {
   display: block;
   width: 100%;

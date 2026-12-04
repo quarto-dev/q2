@@ -40,9 +40,15 @@ import './ConnectDemo.css';
 // built-in chrome adds one: the block's source node gets one more comment
 // span and is committed as a node edit (`usePreviewEdit`), which the
 // preview writes back to the file. The host never touches the source text.
+//
+// A block with no comment yet shows a "+" beside it while hovered. Clicking
+// it posts the block's id to the host, which opens an empty thread for it
+// in the gutter.
 const HOVER_COMMENT = 'cn-hover-comment';
 const COMMENT_BLOCKS = 'cn-comment-blocks';
 const ADD_COMMENT = 'cn-add-comment';
+const NEW_THREAD = 'cn-new-thread';
+const HOVER_THREAD = 'cn-hover-thread';
 
 /** A commented block as the preview reports it: its comments' texts, and an id to address it by. */
 interface CommentBlock {
@@ -75,10 +81,19 @@ let nextId = 0;
 const blocks = new Map();
 const postBlocks = () => window.parent.postMessage({ type: '${COMMENT_BLOCKS}', blocks: [...blocks.values()] }, '*');
 
-// Sits unseen ahead of a commented block. It reports the block's comments
-// to the host, outlines the block and scrolls it to the top of the
-// preview while one of them is hovered there, and adds the comment the
-// host sends for it.
+// The "+" ahead of a block with no comments: in the margin beside the
+// block, and seen only while the block (or the "+") is hovered.
+document.head.append(Object.assign(document.createElement('style'), {
+  textContent:
+    '.cn-plus { position: absolute; margin-left: -24px; width: 22px; height: 22px; padding: 0;' +
+    ' border: 1px solid #c9d1d9; border-radius: 50%; background: #ffffff; cursor: pointer; opacity: 0; }' +
+    ' .cn-plus:hover, .cn-plus:focus-visible, .cn-plus:has(+ :hover), li:hover > .cn-plus { opacity: 1; }',
+}));
+
+// Sits ahead of a block that can hold comments. It reports the block's
+// comments to the host, outlines the block and scrolls it near the top of
+// the preview while one of them is hovered there, and adds the comment the
+// host sends for it. It is also the button beside the block (see its end).
 // A Plain has no element of its own, so the outline falls back to the
 // parent (the list item).
 const Marker = ({ node, texts }) => {
@@ -101,7 +116,9 @@ const Marker = ({ node, texts }) => {
     edit.commitSubtreeEdit(JSON.stringify(resolved.sourceEntry), modified, COMMENT_EDIT);
   };
 
+  // Only commented blocks are reported: the host matches them to the file's comments.
   React.useEffect(() => {
+    if (texts.length === 0) return;
     blocks.set(ref, { id, texts });
     postBlocks();
     return () => {
@@ -116,18 +133,46 @@ const Marker = ({ node, texts }) => {
       const block = ref.current.nextElementSibling ?? ref.current.parentElement;
       const hovered = texts.includes(event.data.text);
       block.style.outline = hovered ? '2px solid #e0a800' : '';
+      // A little short of the top, so the block is not flush against the edge.
+      block.style.scrollMarginTop = '48px';
       if (hovered) block.scrollIntoView({ block: 'start', behavior: 'smooth' });
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
   });
-  return <span ref={ref} hidden />;
+  // The button beside the block. With no comments it is a "+", seen on
+  // hover, that asks the host for a new thread. With comments it is an
+  // icon that is always seen: hovering it has the host highlight the
+  // block's thread, and clicking it puts the cursor in that thread's box.
+  const post = (type, block) => window.parent.postMessage({ type, id: block }, '*');
+  const stop = (event) => event.stopPropagation();
+  return (
+    <button
+      ref={ref}
+      className="cn-plus"
+      style={texts.length > 0 ? { opacity: 1 } : undefined}
+      aria-label="Add a comment"
+      onMouseEnter={() => post('${HOVER_THREAD}', id)}
+      onMouseLeave={() => post('${HOVER_THREAD}', null)}
+      // The preview opens its block editor when the pointer is released (or
+      // Enter pressed) anywhere in a block, and the button is inside one (a
+      // list item, a section): keep its pointer and keys to itself.
+      onPointerDown={stop}
+      onPointerUp={stop}
+      onPointerMove={stop}
+      onKeyDown={stop}
+      onClick={() => post('${NEW_THREAD}', id)}
+    >
+      {texts.length > 0 ? '💬' : '+'}
+    </button>
+  );
 };
 
 export const Block = ({ node, ...rest }) => {
-  const inlines = inlineSlot(node) ?? [];
+  const inlines = inlineSlot(node);
+  // Not a block that holds comments in its own text (a code block, a list).
+  if (inlines === null) return <B node={node} {...rest} />;
   const comments = inlines.filter(isComment);
-  if (comments.length === 0) return <B node={node} {...rest} />;
   const text = inlines.filter((inline) => isComment(inline) === false);
   const shown = node.t === 'Header' ? { ...node, c: [node.c[0], node.c[1], text] } : { ...node, c: text };
   return (
@@ -182,7 +227,7 @@ function groupByBlock(comments: RenderComment[], blocks: CommentBlock[]): Thread
 }
 
 /** The box that ends a thread: Enter adds what was typed as its next comment. */
-function ReplyBox({ onAdd }: { onAdd: (text: string) => void }) {
+function ReplyBox({ onAdd, autoFocus }: { onAdd: (text: string) => void; autoFocus?: boolean }) {
   return (
     <form
       onSubmit={(event) => {
@@ -194,7 +239,7 @@ function ReplyBox({ onAdd }: { onAdd: (text: string) => void }) {
         input.value = '';
       }}
     >
-      <input name="reply" aria-label="Add a comment" placeholder="Add a comment…" autoComplete="off" />
+      <input name="reply" aria-label="Add a comment" placeholder="Add a comment…" autoComplete="off" autoFocus={autoFocus} />
     </form>
   );
 }
@@ -203,9 +248,25 @@ function ConnectPage() {
   const { project, currentFile, editor, error } = useProject();
   const [comments, setComments] = useState<RenderComment[]>([]);
   const [commentBlocks, setCommentBlocks] = useState<CommentBlock[]>([]);
+  // The block a new thread is being typed for (its "+" was clicked in the preview), if any.
+  const [draft, setDraft] = useState<number | null>(null);
+  // The block whose icon is hovered in the preview, if any: its thread is highlighted.
+  const [hoveredBlock, setHoveredBlock] = useState<number | null>(null);
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (event.data?.type === COMMENT_BLOCKS) setCommentBlocks(event.data.blocks);
+      if (event.data?.type === HOVER_THREAD) {
+        setHoveredBlock(event.data.id);
+        document.querySelector(`.cn-thread[data-block="${event.data.id}"]`)?.scrollIntoView({ block: 'nearest' });
+      }
+      if (event.data?.type === NEW_THREAD) {
+        // The thread is in the gutter, so the gutter has to be showing.
+        setGutter(true);
+        // A block that has a thread gets the cursor in its reply box; any other, a new thread.
+        const reply = document.querySelector<HTMLInputElement>(`.cn-thread[data-block="${event.data.id}"] input`);
+        if (reply === null) setDraft(event.data.id);
+        else reply.focus();
+      }
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
@@ -318,11 +379,27 @@ function ConnectPage() {
             {gutter === true && fullscreen === false && (
               <aside className="cn-gutter">
                 <small>Comments</small>
+                {/* A new thread: gone once its comment is added, or the box is left. */}
+                {draft !== null && (
+                  <div key={draft} className="cn-thread" onBlur={() => setDraft(null)}>
+                    <ReplyBox
+                      autoFocus
+                      onAdd={(text) => {
+                        addComment(draft, text);
+                        setDraft(null);
+                      }}
+                    />
+                  </div>
+                )}
                 {groupByBlock(comments, commentBlocks).map(({ blockId, comments: thread }, i) => (
                   <div
                     key={i}
-                    className="cn-thread"
-                    onMouseEnter={() => hoverComment(thread[0].text.trim())}
+                    data-block={blockId ?? undefined}
+                    className={blockId !== null && blockId === hoveredBlock ? 'cn-thread cn-active' : 'cn-thread'}
+                    // Not while a new thread is being typed: the preview would scroll away from its block.
+                    onMouseEnter={() => {
+                      if (draft === null) hoverComment(thread[0].text.trim());
+                    }}
                     onMouseLeave={() => hoverComment(null)}
                   >
                     {thread.map((comment, j) => (
