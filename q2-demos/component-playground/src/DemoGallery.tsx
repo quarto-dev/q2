@@ -49,11 +49,6 @@ const DEMOS: Record<string, Demo> = {
     description: 'An editor a host builds from hub-client parts: its own header and layout around the file tree, document, preview and outline, which find each other through one ProjectProvider.',
     icon: <span className="dg-glyph">▣</span>,
   },
-  embed2: {
-    title: 'Embedded editor, lava theme',
-    description: 'The same embedded editor, restyled by the host: one extra stylesheet overrides hub-client\'s theme tokens, in light and dark, without targeting a hub-client class.',
-    icon: <span className="dg-glyph">▲</span>,
-  },
   embed3: {
     title: 'Embedded editor, Connect layout',
     description: 'The same parts laid out as a Posit Connect page: the host\'s top bar and sidebar sections around a card holding the document and preview.',
