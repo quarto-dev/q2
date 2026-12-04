@@ -13,15 +13,13 @@ _quarto:
       # verapdf validation not available on Windows CI
       not_os: windows
     pdf:
-      expect-fail: "D2: verapdf validation is deferred (Quarto 1 prints the validation warning only with verapdf installed)"
       noErrors: default
       ensureLatexFileRegexMatches:
-        - ['\\DocumentMetadata\{', 'pdfstandard=\{ua-2\}', 'tagging=on']
+        -
+          - '\\DocumentMetadata\{'
+          - 'pdfstandard=\{ua-2\}'
+          - 'tagging=on'
         - []
-      printsMessage:
-        # verapdf correctly catches missing document title
-        level: WARN
-        regex: "PDF validation failed for ua-2"
     typst:
       # Typst correctly errors at compile time for missing title
       shouldError: default

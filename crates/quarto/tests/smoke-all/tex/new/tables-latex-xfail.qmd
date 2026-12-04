@@ -1,0 +1,26 @@
+---
+title: Tables
+format: latex
+_quarto:
+  tests:
+    latex:
+      expect-fail: "plan 4.2: Table~\\ref cross-reference prefix"
+      ensureFileRegexMatches:
+        -
+          - 'Table~\\ref\{tbl-align\} and Table~\\ref\{tbl-widths\}'
+        - []
+---
+
+| Left | Center | Right |
+|:-----|:------:|------:|
+| a    | b      | c     |
+
+: Aligned table {#tbl-align}
+
+| A | B |
+|---|---|
+| 1 | 2 |
+
+: Widths {#tbl-widths tbl-colwidths="[30,70]"}
+
+See @tbl-align and @tbl-widths.

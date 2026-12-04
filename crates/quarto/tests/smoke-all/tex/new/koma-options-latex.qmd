@@ -1,0 +1,21 @@
+---
+title: KOMA-Script options
+format: latex
+lang: de
+classoption: [DIV=14]
+fig-cap-location: top
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\documentclass\[\s*ngerman,\s*letterpaper,\s*DIV=14\]\{scrartcl\}'
+          - '\\KOMAoption\{captions\}\{tableheading,figureheading\}'
+        -
+          - 'DIV=11'
+          - 'numbers=noendperiod'
+---
+
+KOMA_BODY.
+
+![Figure](img/elephant.jpg){#fig-a}

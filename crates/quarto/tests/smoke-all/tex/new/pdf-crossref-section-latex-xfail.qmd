@@ -1,0 +1,18 @@
+---
+title: Section reference number in the PDF
+format:
+  pdf:
+    keep-tex: true
+number-sections: true
+_quarto:
+  tests:
+    pdf:
+      expect-fail: "plan 3.6: bd-7sv0izmz: a section reference is written hyperref[id]{Section~} with no number, so the PDF reads 'REFSEC Section ,'"
+      ensurePdfRegexMatches:
+        - ['REFSEC Section 1\b']
+        - ['Section\s*[,.]']
+---
+
+# Target {#sec-target}
+
+REFSEC @sec-target.

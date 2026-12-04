@@ -1,0 +1,19 @@
+---
+title: Code filename
+format: latex
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\newfloat\{codelisting\}'
+          - '\\begin\{codelisting\}\s*\\caption\{\\texttt\{script\.py\}\}'
+          - '\\begin\{Shaded\}[\s\S]*\\end\{codelisting\}'
+        -
+          - 'tcolorbox\}\[[^\]]*codelisting'
+          - 'filename='
+---
+
+``` {.python filename="script.py"}
+def f(): return 1
+```

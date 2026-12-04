@@ -1,0 +1,26 @@
+---
+lang: en
+format:
+  pdf:
+    pdf-standard: ua-2
+    keep-tex: true
+  typst:
+    pdf-standard: ua-1
+    keep-typ: true
+_quarto:
+  tests:
+    run:
+      # verapdf validation not available on Windows CI
+      not_os: windows
+    pdf:
+      noErrors: default
+      expect-fail: "D2: verapdf validation is deferred (Quarto 1 prints the validation warning only with verapdf installed)"
+      printsMessage:
+        # verapdf correctly catches missing document title
+        level: WARN
+        regex: "PDF validation failed for ua-2"
+---
+
+# Content without document title
+
+PDF/UA requires a document title in the metadata. This document has no `title:`

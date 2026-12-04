@@ -1,0 +1,21 @@
+---
+_quarto:
+  render-project: true
+  tests:
+    latex:
+      expect-fail: "plan 3.6: bd-lpqbea8c: a book project cannot render to latex (Q-5-33); Quarto 1 writes one book .tex"
+      ensureFileRegexMatches:
+        -
+          - '\\chapter\{First chapter\}'
+          - '\\chapter\{Second chapter\}'
+          - '\\part\{Part One\}'
+          - '\\appendix'
+          - '\\chapter\{Extra\}'
+          - '\\section\{Sub\}'
+        -
+          - '\\section\{First chapter\}'
+---
+
+# Preface {.unnumbered}
+
+PREFACE_TEXT

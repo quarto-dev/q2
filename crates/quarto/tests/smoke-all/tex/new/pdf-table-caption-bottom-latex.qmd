@@ -1,0 +1,21 @@
+---
+title: Table caption at the bottom, in the PDF
+format:
+  pdf:
+    keep-tex: true
+tbl-cap-location: bottom
+_quarto:
+  tests:
+    pdf:
+      noErrors: default
+      ensurePdfTextPositions:
+        - - subject: {text: TCAPBOT, role: Decoration}
+            relation: below
+            object: {text: CELLBOT, role: Decoration}
+---
+
+| Head | Value |
+|------|-------|
+| CELLBOT | 1 |
+
+: TCAPBOT caption {#tbl-bot}

@@ -1,0 +1,18 @@
+---
+title: Callout title and body order in the PDF
+format:
+  pdf:
+    keep-tex: true
+_quarto:
+  tests:
+    pdf:
+      noErrors: default
+      ensurePdfTextPositions:
+        - - subject: {text: CALLTITLE, role: Decoration}
+            relation: above
+            object: {text: CALLBODY, role: Decoration}
+---
+
+::: {.callout-note title="CALLTITLE"}
+CALLBODY text inside the callout.
+:::

@@ -50,7 +50,10 @@ fn strip_allowed(text: &str) -> String {
     out.join("\n")
 }
 
-/// `(path, feature, has_difference)` for each `[[fixture]]` of the manifest.
+/// `(path, feature, has_difference)` for each ported `[[fixture]]` of the
+/// manifest. An entry with `split-of` is an expected-failure twin written by
+/// the LaTeX test audit (plan 3.2), not a ported document: it has no corpus
+/// copy and is skipped here (`check_manifest_dir` checks its `split-of`).
 fn manifest_entries() -> Vec<(String, String, bool)> {
     let text = std::fs::read_to_string(q1_dir().join("manifest.toml")).unwrap();
     let value = |block: &str, key: &str| -> Option<String> {
@@ -61,6 +64,7 @@ fn manifest_entries() -> Vec<(String, String, bool)> {
     };
     text.split("[[fixture]]")
         .skip(1)
+        .filter(|block| value(block, "split-of").is_none())
         .map(|block| {
             (
                 value(block, "path").expect("fixture has a path"),
@@ -76,8 +80,8 @@ fn ported_documents_equal_their_corpus_copies() {
     let entries = manifest_entries();
     assert_eq!(
         entries.len(),
-        62,
-        "plan 4.6 ports 51 documents and plan 7.5 adds 11"
+        85,
+        "plan 4.6 ports 51 documents, plan 7.5 adds 11, and the LaTeX test audit plan 3.3 adds 23"
     );
     let mut problems = Vec::new();
     for (path, feature, has_difference) in entries {

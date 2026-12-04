@@ -1,0 +1,95 @@
+{
+ "note": "Plan 3.6: owner of each expect-fail document. Keys name the fix plans (see plan-files). Paths are relative to crates/quarto/tests/smoke-all/. Check with scripts/fix_plan_ownership.py.",
+ "plan-files": {
+  "crossref-form": "claude-notes/plans/2026-12-05-latex-fix-crossref-form.md",
+  "book-projects": "claude-notes/plans/2026-12-05-latex-fix-book-projects.md",
+  "float-table-options": "claude-notes/plans/2026-12-05-latex-fix-float-table-options.md",
+  "margin-citations": "claude-notes/plans/2026-12-05-latex-fix-margin-citations.md",
+  "code-highlighting": "claude-notes/plans/2026-12-05-latex-fix-code-highlighting.md",
+  "metadata-includes-brand": "claude-notes/plans/2026-12-05-latex-fix-metadata-includes-brand.md",
+  "format-modifiers": "claude-notes/plans/2026-12-05-latex-fix-format-modifiers.md",
+  "pdf-standard": "claude-notes/plans/2026-12-05-latex-fix-pdf-standard-accessibility.md",
+  "images-svg": "claude-notes/plans/2026-12-05-latex-fix-images-svg.md"
+ },
+ "owners": {
+  "book-projects": [
+   "tex/book/chapters-parts/index.qmd",
+   "tex/book/crossref-bib/index.qmd",
+   "tex/book/pdf-book/index.qmd"
+  ],
+  "format-modifiers": [
+   "tex/q1/2025/12/09/13775-beamer-variants.qmd",
+   "tex/q1/2025/12/09/13775-latex-variants.qmd"
+  ],
+  "pdf-standard": [
+   "tex/q1/pdf-standard/caption-not-alt-ua-xfail.qmd",
+   "tex/q1/pdf-standard/latex-ua1-filtered-xfail.qmd",
+   "tex/q1/pdf-standard/latex-unsupported-warning-xfail.qmd",
+   "tex/q1/pdf-standard/ua-image-alt-text-xfail.qmd",
+   "tex/q1/pdf-standard/ua-math-with-alt-xfail.qmd",
+   "tex/q1/pdf-standard/ua-missing-title-xfail.qmd"
+  ],
+  "images-svg": [
+   "tex/new/images-latex-xfail.qmd",
+   "tex/new/ported/svg-with-rsvg-with-pdf-xfail/index.qmd",
+   "tex/new/ported/svg-without-rsvg-no-pdf-xfail/index.qmd"
+  ],
+  "code-highlighting": [
+   "tex/new/code-blocks-latex.qmd",
+   "tex/new/code-listings-package-latex-xfail.qmd",
+   "tex/new/ported/highlight-vimdark-pdf.qmd",
+   "tex/new/syntax-highlighting-none-key-latex-xfail.qmd",
+   "tex/new/syntax-highlighting-none-latex-xfail.qmd",
+   "tex/q1/2026/02/03/syntax-highlighting-none-code-annotations-xfail.qmd",
+   "tex/q1/latex/syntax-highlighting/idiomatic.qmd"
+  ],
+  "metadata-includes-brand": [
+   "tex/new/brand/brand-latex-xfail.qmd",
+   "tex/new/includes-latex-xfail.qmd",
+   "tex/new/pdf-metadata-latex-xfail.qmd",
+   "tex/new/title-block-latex-xfail.qmd"
+  ],
+  "margin-citations": [
+   "tex/new/citation-margin-latex-xfail.qmd",
+   "tex/new/footnotes-latex-xfail.qmd",
+   "tex/new/pdf-citation-margin-latex-xfail.qmd",
+   "tex/q1/article-layout/tables/compute-table-margin.qmd"
+  ],
+  "float-table-options": [
+   "tex/new/fig-env-front-matter-latex-xfail.qmd",
+   "tex/new/fig-pos-front-matter-latex-xfail.qmd",
+   "tex/new/knitr-figure-latex-xfail.qmd",
+   "tex/q1/2023/03/01/issue-4568-xfail.qmd",
+   "tex/q1/2023/11/21/7655-xfail.qmd",
+   "tex/q1/2023/12/19/7045.qmd",
+   "tex/q1/2026/06/30/14575-xfail.qmd",
+   "tex/q1/latex/table-captions-bottom-xfail.qmd"
+  ],
+  "crossref-form": [
+   "tex/new/callout-crossref-latex-xfail.qmd",
+   "tex/new/hyperlinks-latex-xfail.qmd",
+   "tex/new/lang-babel-latex-xfail.qmd",
+   "tex/new/math-latex-xfail.qmd",
+   "tex/new/pdf-crossref-section-latex-xfail.qmd",
+   "tex/new/pdf-theorem-ref-number-latex-xfail.qmd",
+   "tex/new/ported/figure-div-xfail.qmd",
+   "tex/new/subfigures-latex-xfail.qmd",
+   "tex/new/tables-latex-xfail.qmd",
+   "tex/new/theorems-latex-xfail.qmd",
+   "tex/new/toc-lists-latex-xfail.qmd",
+   "tex/q1/2023/11/02/7262-xfail.qmd",
+   "tex/q1/2024/09/26/issue-10894-3-xfail.qmd",
+   "tex/q1/2025/03/31/383-xfail.qmd",
+   "tex/q1/2026/02/04/issue-13992-figure-xfail.qmd",
+   "tex/q1/2026/02/04/issue-13992-listing-xfail.qmd",
+   "tex/q1/crossrefs/float/latex/latex-float-1-xfail.qmd",
+   "tex/q1/crossrefs/float/latex/latex-float-2-xfail.qmd",
+   "tex/q1/crossrefs/float/latex/latex-float-3-xfail.qmd",
+   "tex/q1/crossrefs/float/latex/latex-float-4.qmd",
+   "tex/q1/crossrefs/float/latex/latex-float-5.qmd",
+   "tex/q1/crossrefs/float/latex/latex-raw-table-env-1.qmd",
+   "tex/q1/crossrefs/float/latex/latex-raw-table-env-2.qmd",
+   "tex/new/pdf-text-latex-xfail.qmd"
+  ]
+ }
+}

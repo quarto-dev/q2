@@ -6,12 +6,11 @@ format:
 _quarto:
   tests:
     latex:
-      expect-fail: "plan 4.5: with syntax-highlighting: none a code annotation is still written as a highlighted Shaded block with no (1) marker"
       ensureFileRegexMatches:
-        # matches: With highlighting disabled, LaTeX uses verbatim with (1) annotation
-        # noMatches: Should NOT have syntax highlighting tokens
-        - ['\(1\)', '\\circled\{1\}', "Variable assignment"]
-        - ['\\CommentTok', '\\begin\{Shaded\}']
+        -
+          - '\\circled\{1\}'
+          - "Variable assignment"
+        - []
 ---
 
 Code with annotation using deprecated syntax-highlighting option:

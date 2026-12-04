@@ -1,0 +1,154 @@
+{
+"group": "code-callouts",
+"features": [
+{
+"deepwiki_no": 5,
+"name": "Callouts (note/warning/important/tip/caution; appearance variants; crossref-able callouts)",
+"coverage": "strong",
+"q2_status": "implemented-and-verified for rendering, appearance variants and callout ids/counters; callout reference text known-missing via expect-fail (hyperref[id]{Note~1} instead of Note~\\ref{id})",
+"tests": [
+{"path":"tex/new/callouts-latex.qmd","run_status":"pass","exercises":true,"measures":"strong","assessment":"Uses all five callout types, custom title, collapse, appearance=simple with icon=false. Asserts tcolorbox [enhanced jigsaw, a per-type title with the Font Awesome icon and colour, colframe for important, body text and end, with a must-not for HTML class=callout. The collapse=true tip and the simple/icon=false variant are only checked through their titles or colframe, so a missing collapse or leftover icon would go unnoticed."},
+{"path":"tex/new/callout-variants-latex.qmd","run_status":"pass","exercises":true,"measures":"strong","assessment":"Covers appearance=minimal (counter \\newcounter{quartocalloutnteno}, \\quartocalloutnte{nte-minimal}) and appearance=simple (minipage icon column, colframe tip) with must-nots for HTML callout classes. Would fail if either variant fell back to default; does not assert the minimal form omits the title bar."},
+{"path":"tex/new/callout-crossref-latex.qmd","run_status":"pass","exercises":true,"measures":"adequate","assessment":"Asserts the \\quartocalloutnte{nte-ref} anchor and that the reference does not stay unresolved (?@nte-ref, ?quarto-cite). It does not check what the reference itself renders to, so a wrong label (hyperref form) passes; that gap is held by the twin."},
+{"path":"tex/new/callout-crossref-latex-xfail.qmd","run_status":"expected-fail","exercises":true,"measures":"strong","assessment":"Asserts Note~\\ref{nte-ref}, the Q1 form. The reason names bd-7sv0izmz precisely and is a real q2 difference. Pairing with the passing twin is the right split."},
+{"path":"tex/new/pdf-callouts-latex.qmd","run_status":"pass","exercises":true,"measures":"adequate","assessment":"After compile, the .tex has tcolorbox and the note and warning colours, and the PDF text has 'Note NOTE_BODY' and 'Heads up WARNING_BODY'. Confirms the callouts compile with title preceding body; tcolorbox could be loaded for other reasons (but the quarto-callout colours make it specific)."},
+{"path":"tex/new/pdf-callout-order-latex.qmd","run_status":"pass","exercises":true,"measures":"strong","assessment":"PDF position check: the title sits above the body. Would fail on a title/body layout inversion that no .tex regex sees."},
+{"path":"tex/q1/2023/03/07/callout-footnote.qmd","run_status":"pass","exercises":true,"measures":"adequate","assessment":"Callout with an inline footnote: asserts \\footnotemark{} and no \\footnote{. Measures footnote hoisting out of the tcolorbox, not callout rendering itself."},
+{"path":"tex/q1/2026/02/04/issue-13992-nested-callout.qmd","run_status":"pass","exercises":true,"measures":"weak","assessment":"The pdf assertions are 'Nested callout visible', 'tcolorbox', 'quarto-callout-note' as three independent loose patterns. They pass if the body text appears anywhere and the preamble defines the callout colour (the preamble defines it whenever any callout exists), so a missing wrapper box around the text would still pass. Its real aim is conditional visibility, so this is fine as a regression test."}
+],
+"expect_fail_assessment": "callout-crossref-latex-xfail is legitimate: Q1 emits Note~\\ref{nte-ref}, q2 emits \\hyperref[nte-ref]{Note~1}, tracked as bd-7sv0izmz. The passing twin stays live for the other assertions.",
+"q1_candidates": [
+{"path":"tests/docs/smoke-all/2023/10/24/7334.qmd","formats":["html","pdf"],"portable":true,"note":"Table inside callout-tip: asserts tcolorbox[...colframe=quarto-callout-tip-color-frame, longtable with caption/label inside tcolorbox, and Table~\\ref{tbl-table1}. Not in tex/q1 (needs knitr + tidyverse; could be rewritten with a static table). Would verify tables nested in callouts and cross-references into callouts."}
+],
+"new_test_spec": null,
+"notes": "Gaps not tested anywhere: callout-appearance default with a title-less callout (Q1 uses the type name), icon=false on the default appearance, collapse behavior (Q1 LaTeX ignores collapse; no test asserts that it is ignored), callout with a caption-bearing float (@tbl/@fig) inside, and every one of the five types' colours in the preamble. Callout crossrefs to numbered types other than note (Warning~, Tip~) are untested."
+},
+{
+"deepwiki_no": 12,
+"name": "Landscape pages (pdflscape)",
+"coverage": "adequate",
+"q2_status": "implemented-and-verified (presence of pdflscape and the landscape environment)",
+"tests": [
+{"path":"tex/q1/landscape/landscape.qmd","run_status":"pass","exercises":true,"measures":"adequate","assessment":"Ported Q1 test: asserts \\usepackage{pdflscape}, \\begin{landscape} and \\end{landscape} on the latex format (also declares docx and typst). Checks presence only, not that the landscape section wraps the right content or that the surrounding text stays outside."},
+{"path":"tex/new/pdf-landscape-latex.qmd","run_status":"pass","exercises":true,"measures":"adequate","assessment":"Compiles and asserts the same three .tex markers, plus that all three paragraphs survive in the PDF. It would pass if the environment wrapped the wrong block or was empty, since the order is not asserted; the orientation check (pdf-landscape-page-latex) was dropped as non-portable between the two harnesses."}
+],
+"expect_fail_assessment": "No expect-fail. The dropped pdf-landscape-page-latex was legitimately removed (opposite leftOf results on a /Rotate 90 page), but leaves page rotation unmeasured.",
+"q1_candidates": [
+{"path":"tests/docs/smoke-all/landscape/landscape.qmd","formats":["docx","typst","latex"],"portable":true,"note":"Already ported as tex/q1/landscape/landscape.qmd."}
+],
+"new_test_spec": "Tighten with one regex over the structure: '\\\\begin\\{landscape\\}\\s*LANDSCAPE_TEXT here\\.\\s*\\\\end\\{landscape\\}' (must) and a must-not '\\\\begin\\{landscape\\}[\\s\\S]*PORTRAIT_(TEXT|AGAIN)[\\s\\S]*\\\\end\\{landscape\\}'. Optionally a PDF check that LANDSCAPE_TEXT is on a page with /Rotate 90 if a portable predicate is found.",
+"notes": "Q1's landscape.lua only injects pdflscape when a .landscape div is present; no test confirms pdflscape is absent from a document without one (must-not on a plain document would be cheap)."
+},
+{
+"deepwiki_no": 13,
+"name": "Code annotations (circled numbers)",
+"coverage": "strong",
+"q2_status": "implemented-and-verified for the default, line-numbers and two-digit cases; syntax-highlighting: none combination known-missing via expect-fail",
+"tests": [
+{"path":"tex/new/code-annotations-latex.qmd","run_status":"pass","exercises":true,"measures":"strong","assessment":"11 annotations: asserts the \\circled macro definition, \\NormalTok{\\circled{9}}/{10} adjacent in the code, the \\item[\\circled{n}] list entries for 9 to 11, with must-nots for raw <10>/<11> comments and doubled circled markers. Catches the two-digit bug and an un-removed marker."},
+{"path":"tex/q1/2023/01/03/code-annote-latex.qmd","run_status":"pass","exercises":true,"measures":"adequate","assessment":"Ported Q1 test with code-annotations and line numbers on typescript and julia blocks (julia is executable); asserts \\item[\\circled{1}], \\NormalTok{\\circled{1}} and the same for 11. Only presence of the two markers per number is checked and the julia block may not be executed in q2 (the document leaves it as a plain block), which is fine for the .tex."},
+{"path":"tex/q1/2023/11/14/7568.qmd","run_status":"pass","exercises":true,"measures":"strong","assessment":"Annotation next to ordinary comments (#mutate, // return, // let greeting): asserts the comment text is kept (\\CommentTok{...}) while \\circled{1..3} replace only the annotation markers, and the document compiles."},
+{"path":"tex/q1/2024/01/10/8206.qmd","run_status":"pass","exercises":true,"measures":"adequate","assessment":"Rust with line numbers: asserts \\item[\\circled{1}] and \\NormalTok{\\circled{1}} for numbers 1 and 2. Presence only."},
+{"path":"tex/q1/2026/02/03/syntax-highlighting-none-code-annotations.qmd","run_status":"pass","exercises":true,"measures":"weak","assessment":"With syntax-highlighting: none it asserts only \\circled{1} and 'Variable assignment'. It passes while a highlighted Shaded block with CommentTok is emitted, which is the known gap; the strict assertions live in the xfail twin."},
+{"path":"tex/q1/2026/02/03/syntax-highlighting-none-code-annotations-xfail.qmd","run_status":"expected-fail","exercises":true,"measures":"strong","assessment":"Asserts a (1) marker and the absence of CommentTok and Shaded. The same gap is tracked with syntax-highlighting-none-key-latex-xfail."}
+],
+"expect_fail_assessment": "Legitimate: with syntax-highlighting: none q2 still emits Shaded and no (1) marker (a real Q1 difference; the reason matches the twin assertions). The paired passing document is weak by design and only holds what already works.",
+"q1_candidates": [
+{"path":"tests/docs/smoke-all/2023/07/24/code-annotation-false.qmd","formats":["html","latex","pdf"],"portable":true,"note":"code-annotations: false: latex asserts \\textless{}1\\textgreater{} kept and no \\circled. Not ported to tex/q1; covers the opt-out path."},
+{"path":"tests/docs/smoke-all/code-annotations/code-annotations-none.qmd","formats":["html","latex"],"portable":true,"note":"code-annotations: none: latex asserts the marker is kept as a comment (\\CommentTok{// \\textless{}1\\textgreater{}}) and no \\circled. Not ported; covers the none option."}
+],
+"new_test_spec": null,
+"notes": "Not covered: the code-annotations: hover/select values (Q1 treats them as default in LaTeX), annotation inside a labelled/captioned code cell, and an annotated block with a filename. Two portable Q1 tests (code-annotation-false, code-annotations-none) are missing."
+},
+{
+"deepwiki_no": 14,
+"name": "Code filename (filename attr -> codelisting caption)",
+"coverage": "strong",
+"q2_status": "implemented-and-verified (filename caption in codelisting float)",
+"tests": [
+{"path":"tex/new/code-filename-latex.qmd","run_status":"pass","exercises":true,"measures":"strong","assessment":"Asserts \\newfloat{codelisting}, \\begin{codelisting}\\caption{\\texttt{script.py}} and a Shaded block before \\end{codelisting}, with must-nots for a tcolorbox/filename= form. Matches Q1's DecoratedCodeBlock output; would fail if the filename were dropped."},
+{"path":"tex/new/code-blocks-latex.qmd","run_status":"expected-fail","exercises":true,"measures":"adequate","assessment":"One of many assertions is the filename codelisting caption; but the document fails as a whole and so this assertion is not live on its own. See notes."}
+],
+"expect_fail_assessment": "code-blocks-latex's expect-fail reason lists two causes: 'highlight-style github is not resolved' and 'the codelisting caption float is missing'. The second is stale or suspicious, because code-filename-latex passes the same \\begin{codelisting}\\caption{\\texttt{script.py}} assertion. The document may be failing only on the highlight-style part (or on another assertion); the reason is worth re-checking, and the filename assertion could be split out so it stays live.",
+"q1_candidates": [],
+"new_test_spec": null,
+"notes": "Not covered: a filename combined with a cell label (lst- crossref), a filename with underscores or special characters in the caption escape (script_name.py -> \\texttt{script\\_name.py}), and filename on a non-highlighted (verbatim) block. No Q1 smoke-all LaTeX test on filename was found."
+},
+{
+"deepwiki_no": 18,
+"name": "Code block border/background (code-block-border-left, code-block-bg)",
+"coverage": "adequate",
+"q2_status": "implemented-and-verified for code-block-border-left with a colour and code-block-bg: true; code-block-bg with an explicit colour unverified",
+"tests": [
+{"path":"tex/new/code-border-left-latex.qmd","run_status":"pass","exercises":true,"measures":"strong","assessment":"Asserts \\definecolor{shadecolor}{HTML}{31BAE9}, the \\renewenvironment{Shaded}{\\begin{tcolorbox}[borderline west={3pt}{0pt}{shadecolor} and 'frame hidden', with a must-not for the raw key name. Matches Q1's meta.lua output for the colour case."},
+{"path":"tex/q1/2026/02/11/issue-14017.qmd","run_status":"pass","exercises":true,"measures":"adequate","assessment":"code-block-bg: true compiles and the .tex contains the exact option string 'boxrule=0pt, breakable, enhanced, frame hidden, interior hidden, sharp corners'. Pins the Q1 string for the boolean case; the option set is exact but says nothing about a colour value or the shadecolor definition."}
+],
+"expect_fail_assessment": "No expect-fail for these.",
+"q1_candidates": [],
+"new_test_spec": "code-block-bg colour: front matter 'code-block-bg: \"#F0F0F0\"' plus a python block, format latex. Must match: '\\\\definecolor\\{shadecolor\\}\\{HTML\\}\\{F0F0F0\\}', '\\\\usepackage\\[skins,breakable\\]\\{tcolorbox\\}', '\\\\renewenvironment\\{Shaded\\}\\{\\\\begin\\{tcolorbox\\}\\[[^\\]]*colback=shadecolor'. Must-not: 'code-block-bg', 'borderline west'. Also a code-block-border-left: false document: must-not 'borderline west' and 'tcolorbox\\]\\{skins' (cheap guard that the false value turns it off).",
+"notes": "Q1 meta.lua also applies the border by default when the highlight style is adaptive and neither key is set; no test asserts either way for the default (must-not borderline west on a plain document, or the opposite for an adaptive style)."
+},
+{
+"deepwiki_no": 19,
+"name": "ANSI colors in code output",
+"coverage": "adequate",
+"q2_status": "implemented-and-verified for basic foreground colours (no escape sequences left)",
+"tests": [
+{"path":"tex/new/ansi-colors-latex.qmd","run_status":"pass","exercises":true,"measures":"adequate","assessment":"Input is a code block containing ESC[31mredESC[0m. Asserts \\begin{Highlighting} followed by \\textcolor{black}{}\\textcolor{QuartoInternalColor1}{red} and a \\definecolor{QuartoInternalColor1}{rgb}, with must-nots for the raw \\x1b and [31m. Strong for the single red case; bold, background, 256-colour/truecolour and bright colours (Q1's lunacolors/latex.lua tables) are not exercised, and the block is a plain fenced block rather than a cell-output block (Q1 only does this for cell output; the test is silent about that distinction)."}
+],
+"expect_fail_assessment": "No expect-fail. Note that the plain-fence input may be handled differently from Q1, which converts ANSI only in cell-output blocks; a passing result here does not prove cell-output blocks are handled.",
+"q1_candidates": [],
+"new_test_spec": "Variants: (1) a .cell-output-stdout block with ESC[1;32mbold greenESC[0m and ESC[38;5;208morangeESC[0m: must match '\\\\textcolor\\{QuartoInternalColor\\d+\\}\\{bold green\\}', two \\definecolor{QuartoInternalColorN}, and for the 256-colour value a distinct colour; must-not '\\x1b', '\\[1;32m', '38;5'. (2) a pdf: noErrors variant to ensure the colour macros compile. Derived from latex.lua lines ~500-560 (dark_ansi_fg_colors, bright_ansi_fg_colors, emit_quarto_ansi_color).",
+"notes": "No Q1 smoke-all test asserts ANSI-to-LaTeX output (the only grep hit, 8580-b, is unrelated). The q2 test is therefore the only coverage and has a single input."
+},
+{
+"deepwiki_no": null,
+"name": "Syntax highlighting (highlight-style, listings package, syntax-highlighting: idiomatic/none)",
+"coverage": "adequate",
+"q2_status": "implemented-and-verified for the default skylighting/Shaded path and the github style; idiomatic (listings), vim-dark shadecolor, and syntax-highlighting/highlight-style: none known-missing via expect-fail",
+"tests": [
+{"path":"tex/new/syntax-highlighting-latex.qmd","run_status":"pass","exercises":true,"measures":"strong","assessment":"Asserts the Highlighting verbatim environment, Shaded environment and KeywordTok/ControlFlowTok tokens on Python, with a must-not for lstlisting. Would fail if highlighting were dropped or listings were used."},
+{"path":"tex/new/ported/highlight-github-pdf.qmd","run_status":"pass","exercises":true,"measures":"adequate","assessment":"syntax-highlighting: github: asserts the empty \\newenvironment{Shaded}{}{} and a Shaded block, no tcolorbox/shadecolor. It pins one stylistic outcome and does not assert any github token colours, so a different style would pass if its Shaded is also empty."},
+{"path":"tex/new/ported/highlight-vimdark-pdf.qmd","run_status":"expected-fail","exercises":true,"measures":"strong","assessment":"Asserts \\definecolor{shadecolor}{RGB}{0,0,0} for vim-dark, the dark-background case."},
+{"path":"tex/new/code-listings-package-latex.qmd","run_status":"pass","exercises":true,"measures":"weak","assessment":"syntax-highlighting: idiomatic but it asserts only \\newfloat{codelisting}, which is emitted for any captioned listing. It passes whether or not the listings package is used, which is exactly the gap that the twin and q1 idiomatic test record."},
+{"path":"tex/new/code-listings-package-latex-xfail.qmd","run_status":"expected-fail","exercises":true,"measures":"strong","assessment":"Asserts \\usepackage{listings}, \\begin{lstlisting}[language=Python], a codelisting with label, Listing~\\ref, and the absence of Shaded/fancyvrb. Good Q1 shape; the reason bundles three things (idiomatic selection, codelisting caption, Listing~\\ref), and the last is the same bd-7sv0izmz cross-reference form."},
+{"path":"tex/q1/latex/syntax-highlighting/idiomatic.qmd","run_status":"expected-fail","exercises":true,"measures":"strong","assessment":"Ported Q1 test: pdf with idiomatic asserts \\begin{lstlisting} and \\usepackage{listings} and no fancyvrb/Shaded. Legitimate gap."},
+{"path":"tex/q1/2026/02/04/issue-13992-listing.qmd","run_status":"pass","exercises":true,"measures":"adequate","assessment":"A listing inside a conditional visibility div: asserts the body text, the lst-cond label and \\begin{codelisting}. Covers the listing float, not the highlighting."},
+{"path":"tex/q1/2026/02/04/issue-13992-listing-xfail.qmd","run_status":"expected-fail","exercises":true,"measures":"strong","assessment":"Asserts Listing~\\ref{lst-cond}; the reason (bd-7sv0izmz hyperref form) is legitimate."},
+{"path":"tex/q1/crossrefs/float/latex/latex-listings-1.qmd","run_status":"pass","exercises":true,"measures":"weak","assessment":"The only assertion is the regex [Shaded], a character class matching any single letter among S,h,a,d,e: it matches virtually any .tex (for example 'documentclass'). It would pass with no listing at all. Port is faithful to the original; the original has the same bug."},
+{"path":"tex/new/code-blocks-latex.qmd","run_status":"expected-fail","exercises":true,"measures":"strong","assessment":"Broad assertion of Shaded/Highlighting/KeywordTok/verbatim and a must-not for lstlisting; see the filename entry for the stale-reason concern."},
+{"path":"tex/new/syntax-highlighting-none-key-latex-xfail.qmd","run_status":"expected-fail","exercises":true,"measures":"strong","assessment":"syntax-highlighting: none: asserts plain verbatim and no KeywordTok/Shaded. Legitimate: q2 ignores the key."},
+{"path":"tex/new/syntax-highlighting-none-latex-xfail.qmd","run_status":"expected-fail","exercises":true,"measures":"strong","assessment":"highlight-style: none: the same assertions; the failure is a Q-11-1 deprecation warning from pandoc failing the no-warnings check, not a missing behavior. The reason names the cause precisely and may be a harness/warning policy matter rather than a rendering defect."}
+],
+"expect_fail_assessment": "All reasons are specific and credible. Suspicious points: (a) code-blocks-latex mentions a missing codelisting float that code-filename-latex shows is working; (b) code-listings-package-latex-xfail bundles three gaps, so one fix will not turn it green without the others; (c) syntax-highlighting-none-latex-xfail failing on a deprecation warning means the document's own assertions are unverified, since the warning gate may fire first.",
+"q1_candidates": [
+{"path":"tests/docs/smoke-all/2026/02/03/syntax-highlighting-none-code-annotations.qmd","formats":["latex"],"portable":true,"note":"Already ported (with xfail twin)."}
+],
+"new_test_spec": "A listing-package document that is not the xfail: 'syntax-highlighting: idiomatic' with an uncaptioned python block; must: '\\\\usepackage\\{listings\\}', '\\\\begin\\{lstlisting\\}\\[language=Python\\]'; must-not: '\\\\begin\\{Shaded\\}', 'KeywordTok'. Replace the weak passing twin by a document asserting something idiomatic-specific, or turn it into a control that the captioned listing still defines \\newfloat{codelisting} and not 'lstlisting' under the default style.",
+"notes": "Style-specific colour output (token colour definitions per highlight-style, e.g. github vs. default vs. a custom .theme file) is untested beyond the shadecolor and Shaded shape. A custom highlight-style .theme path has no test."
+},
+{
+"deepwiki_no": null,
+"name": "Executable code cell output (echo/eval/output/include options, cell output rendering in LaTeX)",
+"coverage": "strong",
+"q2_status": "implemented-and-verified for jupyter and knitr echo/eval/output/include options and cell-output verbatim rendering",
+"tests": [
+{"path":"tex/new/cell-options-latex.qmd","run_status":"pass","exercises":true,"measures":"strong","assessment":"Requires jupyter. Four cells with default, echo:false, eval:false, output:false. The inputs use sentinel strings built so the source of hidden output never appears in a shown code line (replace CODE with OUT), so each must-not (ECHOFALSECODE, EVALFALSEOUT, OUTPUTFALSEOUT) is a true test of suppression, plus must-matches for the shown output verbatim. Hard to pass with a broken implementation."},
+{"path":"tex/new/knitr-cell-options-latex.qmd","run_status":"pass","exercises":true,"measures":"strong","assessment":"Same design on knitr, plus include:false (INCLUDEFALSE must-not) and the [1] output prefix. Strong. Skipped (not failed) when knitr is missing through run.requires, so the result depends on the environment."},
+{"path":"tex/new/cell-output-latex.qmd","run_status":"pass","exercises":true,"measures":"strong","assessment":"A pre-rendered .cell markdown with .cell-code and .cell-output-stdout (no engine): asserts the code in a Shaded/Highlighting block and the output in a verbatim block, with must-nots for cell-output/cell-code/class= div leakage. Confirms the AST-to-LaTeX path independent of any engine."}
+],
+"expect_fail_assessment": "None expected-fail. Gaps are untested rather than failing.",
+"q1_candidates": [],
+"new_test_spec": "Missing: cell outputs other than stdout (stderr via .cell-output-stderr, error output, display_data with a text/plain fallback), warning/message options (warning: false, message: false), #| results: asis and #| output: asis raw LaTeX passthrough, and #| code-fold/code-summary (Q1 LaTeX ignores fold). Spec for stderr/warning: a jupyter cell that prints to stderr; must match '\\\\begin\\{verbatim\\}\\s*STDERR_TEXT'; with #| warning: false the same text is a must-not. Spec for results: asis: a cell printing '\\\\textbf{ASIS_MARK}' with #| output: asis; must match '\\\\textbf\\{ASIS_MARK\\}' not wrapped in verbatim (must-not '\\\\begin\\{verbatim\\}\\s*\\\\textbf').",
+"notes": "Cell options on figures (fig-cap, layout) are covered by the figure group, not here. The q1 manifest lists several tests that use echo:false for tables/figures, but they exercise tables rather than cell output."
+}
+],
+"cross_cutting": [
+"Several passing documents assert only presence, with no ordering or containment (landscape, callout-crossref, code-border-left only presence of markers); a regex that ties the marker to its content (for example landscape wrapping the right paragraph) would catch misplacement.",
+"The pattern of a passing document plus an -xfail twin works well for callout crossrefs, syntax-highlighting none and annotations; it is applied inconsistently for the listings package, where the passing twin (code-listings-package-latex) asserts only \\newfloat{codelisting} and tests nothing about the listings package.",
+"The ported latex-listings-1 test uses [Shaded] as a bracketed pattern (a character class) and matches nearly any .tex; the harness gives no warning about such patterns. A lint for single-bracket-group regexes in ensureFileRegexMatches would catch it.",
+"Several q2-specific differences (the noErrors substitution for noErrorsOrWarnings because q2 prints LaTeX warnings on success) quietly weaken compile checks in ported documents; it is a known, documented difference but means warnings from callouts or code blocks are not gated.",
+"Q1 tests that assert absence (code-annotation-false, code-annotations-none) have not been ported and are the only coverage of the opt-out values of code-annotations.",
+"Several expect-fail reasons bundle multiple causes (code-blocks-latex, code-listings-package-latex-xfail); when one cause is fixed the reason becomes stale without the test turning green. Splitting by cause, as was done for callout-crossref, keeps each reason accurate."
+]
+}

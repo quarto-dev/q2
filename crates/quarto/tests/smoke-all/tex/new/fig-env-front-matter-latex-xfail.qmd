@@ -1,0 +1,15 @@
+---
+title: Float environment from the front matter
+format: latex
+fig-env: figure*
+_quarto:
+  tests:
+    latex:
+      expect-fail: "plan 3.6: a document-level fig-env is ignored; the figure keeps \\begin{figure} (the same gap as issue-4568-xfail)"
+      ensureFileRegexMatches:
+        -
+          - '\\begin\{figure\*\}'
+          - '\\end\{figure\*\}'
+---
+
+![Starred figure](img/elephant.jpg){#fig-env}

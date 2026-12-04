@@ -271,11 +271,19 @@ fn run_test_file_inner(
         // is a small one-time cost per test file compared with rendering.
         let requested_format = specs.first().map(|spec| spec.format.as_str());
         if let Err(error) = cache.render_once(project_root, requested_format) {
-            return Ok(TestResult::Fail(vec![FailureDetail {
+            let failure = FailureDetail {
                 format: requested_format.unwrap_or("project").to_string(),
                 assertion: "render-project".to_string(),
                 message: error.to_string(),
-            }]));
+            };
+            // A project that cannot render is the failure an `expect-fail`
+            // tag on the requested format's spec expects (a book project with
+            // a format that has no book support, Q-5-33).
+            if let Some(spec) = specs.first().filter(|spec| spec.expect_fail.is_some()) {
+                let outcome = judge_spec(spec, vec![failure]);
+                return Ok(combine_outcomes(vec![(spec.format.clone(), outcome)]));
+            }
+            return Ok(TestResult::Fail(vec![failure]));
         }
     }
 
@@ -1004,6 +1012,38 @@ Content here.
         let content = "Just some content without frontmatter.";
         let metadata = extract_yaml_metadata(content).unwrap();
         assert!(metadata.as_mapping().unwrap().is_empty());
+    }
+
+    /// A project that cannot render at all (a book with a format that has no
+    /// book support, Q-5-33) is an expected failure when the requested format's
+    /// spec carries `expect-fail`, and a failure without it.
+    #[test]
+    fn failed_project_render_honors_expect_fail() {
+        let run = |tag: &str| {
+            let temp = tempfile::tempdir().unwrap();
+            let root = temp.path();
+            fs::write(
+                root.join("_quarto.yml"),
+                "quarto-required: \"^2\"\nproject:\n  type: book\nbook:\n  title: T\n  chapters: [index.qmd]\nformat: latex\n",
+            )
+            .unwrap();
+            let index = root.join("index.qmd");
+            fs::write(
+                &index,
+                format!("---\n_quarto:\n  render-project: true\n  tests:\n    latex:\n{tag}      ensureFileRegexMatches:\n        - [\"Index\"]\n---\n\n# Index\n"),
+            )
+            .unwrap();
+            let mut cache = ProjectRenderCache::default();
+            run_test_file_with_project_cache(&index, Some(root), &mut cache).unwrap()
+        };
+        assert!(matches!(
+            run(""),
+            TestResult::Fail(ref f) if f[0].assertion == "render-project"
+        ));
+        assert!(matches!(
+            run("      expect-fail: \"plan 3.6: book-latex\"\n"),
+            TestResult::ExpectedFailure { .. }
+        ));
     }
 
     #[test]

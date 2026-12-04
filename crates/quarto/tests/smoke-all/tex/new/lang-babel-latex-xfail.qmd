@@ -1,0 +1,20 @@
+---
+title: Language
+lang: de
+format: latex
+_quarto:
+  tests:
+    latex:
+      expect-fail: "plan 4.2: localized cross-reference prefix (Abbildung~\\ref) and contentsname"
+      ensureFileRegexMatches:
+        -
+          - '\\renewcommand\*\\contentsname\{Inhaltsverzeichnis\}'
+          - 'Siehe Abbildung~\\ref\{fig-a\}'
+        - []
+---
+
+# Einleitung
+
+Siehe @fig-a.
+
+![Eine Abbildung](img/elephant.jpg){#fig-a}

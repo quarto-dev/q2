@@ -1,0 +1,1233 @@
+{
+ "schema": 1,
+ "note": "Unsorted input to the hierarchy pass. `also_under` is limited to a few real cross-listings.",
+ "n": 54,
+ "features": [
+  {
+   "id": "callouts-note-warning-important-tip-caution-appearance-variants-crossref-able-callouts",
+   "name": "Callouts (note/warning/important/tip/caution; appearance variants; crossref-able callouts)",
+   "sources": [
+    "tex-review:code-callouts:deepwiki#5"
+   ],
+   "tests": [
+    "tex/new/callouts-latex.qmd",
+    "tex/new/callout-variants-latex.qmd",
+    "tex/new/callout-crossref-latex.qmd",
+    "tex/new/callout-crossref-latex-xfail.qmd",
+    "tex/new/pdf-callouts-latex.qmd",
+    "tex/new/pdf-callout-order-latex.qmd",
+    "tex/q1/2023/03/07/callout-footnote.qmd",
+    "tex/q1/2026/02/04/issue-13992-nested-callout.qmd"
+   ],
+   "q1_candidates": [
+    "tests/docs/smoke-all/2023/10/24/7334.qmd"
+   ],
+   "coverage": "strong",
+   "q2_status": "implemented-and-verified for rendering, appearance variants and callout ids/counters; callout reference text known-missing via expect-fail (hyperref[id]{Note~1} instead of Note~\\ref{id})",
+   "notes": "Gaps not tested anywhere: callout-appearance default with a title-less callout (Q1 uses the type name), icon=false on the default appearance, collapse behavior (Q1 LaTeX ignores collapse; no test asserts that it is ignored), callout with a caption-bearing float (@tbl/@fig) inside, and every one of the five types' colours in the preamble. Callout crossrefs to numbered types other than note (Warning~, Tip~) are untested.",
+   "review_group": "code-callouts",
+   "deepwiki_no": 5,
+   "format": "latex"
+  },
+  {
+   "id": "landscape-pages-pdflscape",
+   "name": "Landscape pages (pdflscape)",
+   "sources": [
+    "tex-review:code-callouts:deepwiki#12"
+   ],
+   "tests": [
+    "tex/q1/landscape/landscape.qmd",
+    "tex/new/pdf-landscape-latex.qmd"
+   ],
+   "q1_candidates": [
+    "tests/docs/smoke-all/landscape/landscape.qmd"
+   ],
+   "coverage": "adequate",
+   "q2_status": "implemented-and-verified (presence of pdflscape and the landscape environment)",
+   "new_test_spec": "Tighten with one regex over the structure: '\\\\begin\\{landscape\\}\\s*LANDSCAPE_TEXT here\\.\\s*\\\\end\\{landscape\\}' (must) and a must-not '\\\\begin\\{landscape\\}[\\s\\S]*PORTRAIT_(TEXT|AGAIN)[\\s\\S]*\\\\end\\{landscape\\}'. Optionally a PDF check that LANDSCAPE_TEXT is on a page with /Rotate 90 if a portable predicate is found.",
+   "notes": "Q1's landscape.lua only injects pdflscape when a .landscape div is present; no test confirms pdflscape is absent from a document without one (must-not on a plain document would be cheap).",
+   "review_group": "code-callouts",
+   "deepwiki_no": 12,
+   "format": "latex"
+  },
+  {
+   "id": "code-annotations-circled-numbers",
+   "name": "Code annotations (circled numbers)",
+   "sources": [
+    "tex-review:code-callouts:deepwiki#13"
+   ],
+   "tests": [
+    "tex/new/code-annotations-latex.qmd",
+    "tex/q1/2023/01/03/code-annote-latex.qmd",
+    "tex/q1/2023/11/14/7568.qmd",
+    "tex/q1/2024/01/10/8206.qmd",
+    "tex/q1/2026/02/03/syntax-highlighting-none-code-annotations.qmd",
+    "tex/q1/2026/02/03/syntax-highlighting-none-code-annotations-xfail.qmd"
+   ],
+   "q1_candidates": [
+    "tests/docs/smoke-all/2023/07/24/code-annotation-false.qmd",
+    "tests/docs/smoke-all/code-annotations/code-annotations-none.qmd"
+   ],
+   "coverage": "strong",
+   "q2_status": "implemented-and-verified for the default, line-numbers and two-digit cases; syntax-highlighting: none combination known-missing via expect-fail",
+   "notes": "Not covered: the code-annotations: hover/select values (Q1 treats them as default in LaTeX), annotation inside a labelled/captioned code cell, and an annotated block with a filename. Two portable Q1 tests (code-annotation-false, code-annotations-none) are missing.",
+   "review_group": "code-callouts",
+   "deepwiki_no": 13,
+   "format": "latex"
+  },
+  {
+   "id": "code-filename-filename-attr-codelisting-caption",
+   "name": "Code filename (filename attr -> codelisting caption)",
+   "sources": [
+    "tex-review:code-callouts:deepwiki#14"
+   ],
+   "tests": [
+    "tex/new/code-filename-latex.qmd",
+    "tex/new/code-blocks-latex.qmd"
+   ],
+   "q1_candidates": [],
+   "coverage": "strong",
+   "q2_status": "implemented-and-verified (filename caption in codelisting float)",
+   "notes": "Not covered: a filename combined with a cell label (lst- crossref), a filename with underscores or special characters in the caption escape (script_name.py -> \\texttt{script\\_name.py}), and filename on a non-highlighted (verbatim) block. No Q1 smoke-all LaTeX test on filename was found.",
+   "review_group": "code-callouts",
+   "deepwiki_no": 14,
+   "format": "latex"
+  },
+  {
+   "id": "code-block-border-background-code-block-border-left-code-block-bg",
+   "name": "Code block border/background (code-block-border-left, code-block-bg)",
+   "sources": [
+    "tex-review:code-callouts:deepwiki#18"
+   ],
+   "tests": [
+    "tex/new/code-border-left-latex.qmd",
+    "tex/q1/2026/02/11/issue-14017.qmd"
+   ],
+   "q1_candidates": [],
+   "coverage": "adequate",
+   "q2_status": "implemented-and-verified for code-block-border-left with a colour and code-block-bg: true; code-block-bg with an explicit colour unverified",
+   "new_test_spec": "code-block-bg colour: front matter 'code-block-bg: \"#F0F0F0\"' plus a python block, format latex. Must match: '\\\\definecolor\\{shadecolor\\}\\{HTML\\}\\{F0F0F0\\}', '\\\\usepackage\\[skins,breakable\\]\\{tcolorbox\\}', '\\\\renewenvironment\\{Shaded\\}\\{\\\\begin\\{tcolorbox\\}\\[[^\\]]*colback=shadecolor'. Must-not: 'code-block-bg', 'borderline west'. Also a code-block-border-left: false document: must-not 'borderline west' and 'tcolorbox\\]\\{skins' (cheap guard that the false value turns it off).",
+   "notes": "Q1 meta.lua also applies the border by default when the highlight style is adaptive and neither key is set; no test asserts either way for the default (must-not borderline west on a plain document, or the opposite for an adaptive style).",
+   "review_group": "code-callouts",
+   "deepwiki_no": 18,
+   "format": "latex"
+  },
+  {
+   "id": "ansi-colors-in-code-output",
+   "name": "ANSI colors in code output",
+   "sources": [
+    "tex-review:code-callouts:deepwiki#19"
+   ],
+   "tests": [
+    "tex/new/ansi-colors-latex.qmd"
+   ],
+   "q1_candidates": [],
+   "coverage": "adequate",
+   "q2_status": "implemented-and-verified for basic foreground colours (no escape sequences left)",
+   "new_test_spec": "Variants: (1) a .cell-output-stdout block with ESC[1;32mbold greenESC[0m and ESC[38;5;208morangeESC[0m: must match '\\\\textcolor\\{QuartoInternalColor\\d+\\}\\{bold green\\}', two \\definecolor{QuartoInternalColorN}, and for the 256-colour value a distinct colour; must-not '\\x1b', '\\[1;32m', '38;5'. (2) a pdf: noErrors variant to ensure the colour macros compile. Derived from latex.lua lines ~500-560 (dark_ansi_fg_colors, bright_ansi_fg_colors, emit_quarto_ansi_color).",
+   "notes": "No Q1 smoke-all test asserts ANSI-to-LaTeX output (the only grep hit, 8580-b, is unrelated). The q2 test is therefore the only coverage and has a single input.",
+   "review_group": "code-callouts",
+   "deepwiki_no": 19,
+   "format": "latex"
+  },
+  {
+   "id": "executable-code-cell-output-echo-eval-output-include-options-cell-output-rendering-in-latex",
+   "name": "Executable code cell output (echo/eval/output/include options, cell output rendering in LaTeX)",
+   "sources": [
+    "tex-review:code-callouts:extra"
+   ],
+   "tests": [
+    "tex/new/cell-options-latex.qmd",
+    "tex/new/knitr-cell-options-latex.qmd",
+    "tex/new/cell-output-latex.qmd"
+   ],
+   "q1_candidates": [],
+   "coverage": "strong",
+   "q2_status": "implemented-and-verified for jupyter and knitr echo/eval/output/include options and cell-output verbatim rendering",
+   "new_test_spec": "Missing: cell outputs other than stdout (stderr via .cell-output-stderr, error output, display_data with a text/plain fallback), warning/message options (warning: false, message: false), #| results: asis and #| output: asis raw LaTeX passthrough, and #| code-fold/code-summary (Q1 LaTeX ignores fold). Spec for stderr/warning: a jupyter cell that prints to stderr; must match '\\\\begin\\{verbatim\\}\\s*STDERR_TEXT'; with #| warning: false the same text is a must-not. Spec for results: asis: a cell printing '\\\\textbf{ASIS_MARK}' with #| output: asis; must match '\\\\textbf\\{ASIS_MARK\\}' not wrapped in verbatim (must-not '\\\\begin\\{verbatim\\}\\s*\\\\textbf').",
+   "notes": "Cell options on figures (fig-cap, layout) are covered by the figure group, not here. The q1 manifest lists several tests that use echo:false for tables/figures, but they exercise tables rather than cell output.",
+   "review_group": "code-callouts",
+   "format": "latex"
+  },
+  {
+   "id": "syntax-highlighting-highlight-style-listings-package-syntax-highlighting-idiomatic-none",
+   "name": "Syntax highlighting (highlight-style, listings package, syntax-highlighting: idiomatic/none)",
+   "sources": [
+    "tex-review:code-callouts:extra"
+   ],
+   "tests": [
+    "tex/new/syntax-highlighting-latex.qmd",
+    "tex/new/ported/highlight-github-pdf.qmd",
+    "tex/new/ported/highlight-vimdark-pdf.qmd",
+    "tex/new/code-listings-package-latex.qmd",
+    "tex/new/code-listings-package-latex-xfail.qmd",
+    "tex/q1/latex/syntax-highlighting/idiomatic.qmd",
+    "tex/q1/2026/02/04/issue-13992-listing.qmd",
+    "tex/q1/2026/02/04/issue-13992-listing-xfail.qmd",
+    "tex/q1/crossrefs/float/latex/latex-listings-1.qmd",
+    "tex/new/code-blocks-latex.qmd",
+    "tex/new/syntax-highlighting-none-key-latex-xfail.qmd",
+    "tex/new/syntax-highlighting-none-latex-xfail.qmd"
+   ],
+   "q1_candidates": [
+    "tests/docs/smoke-all/2026/02/03/syntax-highlighting-none-code-annotations.qmd"
+   ],
+   "coverage": "adequate",
+   "q2_status": "implemented-and-verified for the default skylighting/Shaded path and the github style; idiomatic (listings), vim-dark shadecolor, and syntax-highlighting/highlight-style: none known-missing via expect-fail",
+   "new_test_spec": "A listing-package document that is not the xfail: 'syntax-highlighting: idiomatic' with an uncaptioned python block; must: '\\\\usepackage\\{listings\\}', '\\\\begin\\{lstlisting\\}\\[language=Python\\]'; must-not: '\\\\begin\\{Shaded\\}', 'KeywordTok'. Replace the weak passing twin by a document asserting something idiomatic-specific, or turn it into a control that the captioned listing still defines \\newfloat{codelisting} and not 'lstlisting' under the default style.",
+   "notes": "Style-specific colour output (token colour definitions per highlight-style, e.g. github vs. default vs. a custom .theme file) is untested beyond the shadecolor and Shaded shape. A custom highlight-style .theme path has no test.",
+   "review_group": "code-callouts",
+   "format": "latex"
+  },
+  {
+   "id": "section-numbering-number-sections-number-depth",
+   "name": "Section numbering (number-sections, number-depth)",
+   "sources": [
+    "tex-review:document-level:deepwiki#16"
+   ],
+   "tests": [
+    "tex/new/section-numbering-latex.qmd",
+    "tex/new/section-numbering-off-latex.qmd",
+    "tex/new/pdf-section-numbers-latex.qmd",
+    "tex/q1/2023/09/22/beamer-numsec.qmd",
+    "tex/new/pdf-text-latex.qmd",
+    "tex/new/headings-latex.qmd"
+   ],
+   "q1_candidates": [
+    "tests/docs/smoke-all/2022/11/01/3126.qmd"
+   ],
+   "coverage": "strong",
+   "q2_status": "implemented-and-verified (secnumdepth on/off/depth in .tex, numbers and depth in PDF text)",
+   "notes": "Gaps: number-sections without number-depth (Q1 template defaults secnumdepth to 5) and number-offset are unasserted. Depth is verified only at 2. Unnumbered-heading behavior under numbering (.unnumbered) is covered in toc-lists-latex.",
+   "review_group": "document-level",
+   "deepwiki_no": 16,
+   "format": "latex"
+  },
+  {
+   "id": "heading-level-auto-shift-shift-heading-level-by-1-when-number-sections-and-no-h1",
+   "name": "Heading level auto-shift (shift-heading-level-by -1 when number-sections and no H1)",
+   "sources": [
+    "tex-review:document-level:deepwiki#17"
+   ],
+   "tests": [
+    "tex/q1/2026/10/05/issue-14982-level-two.qmd",
+    "tex/q1/2026/10/05/issue-14982.qmd",
+    "tex/new/pdf-heading-shift-latex.qmd"
+   ],
+   "q1_candidates": [
+    "tests/docs/smoke-all/2025/01/10/issue-11835-b.qmd",
+    "tests/docs/smoke-all/2022/11/01/3126.qmd"
+   ],
+   "coverage": "adequate",
+   "q2_status": "implemented-and-verified for the shift-applies path; the no-shift conditions are unverified",
+   "new_test_spec": "Conditions in format-pdf.ts (v1.11.9 lines ~298-313) that suppress the shift are untested. (a) No shift without number-sections: doc `format: latex`, only '## Alpha'; must '\\\\subsection\\{Alpha\\}'; must-not '\\\\section\\{Alpha\\}'. (b) A user value wins: number-sections: true, shift-heading-level-by: 0, '## Alpha'; must '\\\\subsection\\{Alpha\\}'; must-not '\\\\section\\{Alpha\\}'. (c) top-level-division: chapter or section disables auto-shift (same shape).",
+   "notes": "The positive path has a strong .tex test (level-two). The PDF-level test is the only one in the 'new' set and is weak (see above). Shift under lang/other classes not tested.",
+   "review_group": "document-level",
+   "deepwiki_no": 17,
+   "format": "latex"
+  },
+  {
+   "id": "pdf-standard-conformance-pdf-standard-pdf-a-pdf-ua-pdf-x-pdf-version",
+   "name": "PDF standard conformance (pdf-standard: PDF/A, PDF/UA, PDF/X; pdf-version)",
+   "sources": [
+    "tex-review:document-level:deepwiki#24"
+   ],
+   "tests": [
+    "tex/q1/pdf-standard/latex-pdfa1b.qmd",
+    "tex/q1/pdf-standard/latex-pdfa3b.qmd",
+    "tex/q1/pdf-standard/pdfa-2b.qmd",
+    "tex/q1/pdf-standard/latex-pdfa-accessible.qmd",
+    "tex/q1/pdf-standard/latex-pdfversion.qmd",
+    "tex/q1/pdf-standard/pdfversion-numeric.qmd",
+    "tex/q1/pdf-standard/latex-combined.qmd",
+    "tex/q1/pdf-standard/latex-multi-standard.qmd",
+    "tex/q1/pdf-standard/latex-ua1-filtered.qmd",
+    "tex/q1/pdf-standard/latex-ua1-filtered-xfail.qmd",
+    "tex/q1/pdf-standard/latex-unsupported-warning.qmd",
+    "tex/q1/pdf-standard/latex-unsupported-warning-xfail.qmd",
+    "tex/q1/pdf-standard/ua-compliant.qmd",
+    "tex/q1/pdf-standard/ua-missing-title.qmd",
+    "tex/q1/pdf-standard/ua-missing-title-xfail.qmd",
+    "tex/q1/pdf-standard/ua-missing-alt.qmd",
+    "tex/q1/pdf-standard/ua-figure-missing-alt.qmd",
+    "tex/q1/pdf-standard/ua2-unlabeled-figure-caption.qmd",
+    "tex/q1/pdf-standard/ua-image-alt-text.qmd",
+    "tex/q1/pdf-standard/ua-image-alt-text-xfail.qmd",
+    "tex/q1/pdf-standard/caption-not-alt-ua.qmd",
+    "tex/q1/pdf-standard/caption-not-alt-ua-xfail.qmd",
+    "tex/q1/pdf-standard/ua-math-test.qmd",
+    "tex/q1/pdf-standard/ua-math-with-alt.qmd",
+    "tex/q1/pdf-standard/ua-math-with-alt-xfail.qmd"
+   ],
+   "q1_candidates": [
+    "tests/docs/smoke-all/pdf-standard/alt-test.qmd",
+    "tests/docs/render/pdf-standard-env.qmd"
+   ],
+   "coverage": "strong",
+   "q2_status": "implemented-and-verified for \\DocumentMetadata{pdfversion, pdfstandard, tagging}; message wording, alt-text handling and verapdf validation known-missing via expect-fail",
+   "new_test_spec": "Untested Q1 behaviors: (1) PDF/X standards (x-4, x-4p ...): doc with pdf-standard: x-4; must '\\\\DocumentMetadata\\{', 'pdfstandard=\\{x-4\\}'; must-not 'tagging=on'. (2) lang forwarded into the map: lang: en plus pdf-standard: a-2b; must 'lang=en' and 'xmp=true'. (3) a-2u / a-3u / a-4 variants for version inference. (4) Unsupported-only standard (a-1a): must-not '\\\\DocumentMetadata'. (5) KOMA guard: pdf-standard set with default scrartcl; must 'komascript_documentmetadata_test'.",
+   "notes": "DeepWiki's 'pdf-version' is not a separate key in Quarto 1 v1.11.9: the version is a pdf-standard entry (1.4-1.7, 2.0). Tests treat it that way. Because .tex regexes don't need a TeX run, most of this coverage is cheap and robust. Several passing documents carry a verapdf 'not_os: windows' run guard but q2 does not run verapdf, so the validation assertions are untestable here.",
+   "review_group": "document-level",
+   "deepwiki_no": 24,
+   "format": "latex"
+  },
+  {
+   "id": "koma-script-document-class-defaults-scrartcl-div-11-numbers-noendperiod-komaoption",
+   "name": "KOMA-Script document class defaults (scrartcl, DIV=11, numbers=noendperiod, KOMAoption)",
+   "sources": [
+    "tex-review:document-level:deepwiki#25"
+   ],
+   "tests": [
+    "tex/new/koma-defaults-latex.qmd",
+    "tex/new/koma-options-latex.qmd",
+    "tex/new/koma-article-latex.qmd",
+    "tex/new/class-geometry-latex.qmd"
+   ],
+   "q1_candidates": [],
+   "coverage": "strong",
+   "q2_status": "implemented-and-verified",
+   "new_test_spec": "Gap: tbl-cap-location: bottom must switch to tablesignature (nothing in tex/ asserts 'tablesignature'). Doc: `format: latex`, `tbl-cap-location: bottom`, one captioned table. must '\\\\KOMAoption\\{captions\\}\\{tablesignature\\}'; must-not 'tableheading'. Also untested: a custom template or template-partials turns KOMA off (usingCustomTemplates), and documentclass scrreprt/scrbook keeps KOMA.",
+   "notes": "The three new/koma documents were written for the epic (no Q1 smoke tests exist for this). Regexes pin option order exactly, which is brittle but faithful to Q1 output.",
+   "review_group": "document-level",
+   "deepwiki_no": 25,
+   "format": "latex"
+  },
+  {
+   "id": "brand-yaml-integration-for-latex",
+   "name": "Brand YAML integration for LaTeX",
+   "sources": [
+    "tex-review:document-level:deepwiki#26"
+   ],
+   "tests": [
+    "tex/new/brand/brand-latex-xfail.qmd"
+   ],
+   "q1_candidates": [
+    "tests/docs/smoke-all/brand/**",
+    "tests/docs/smoke-all/2025/12/09/13775-brand-typst-citeproc.qmd"
+   ],
+   "coverage": "weak",
+   "q2_status": "known-missing via expect-fail (brand shortcode unknown to q2, Q-16-3); the brand: key under latex has no passing test",
+   "new_test_spec": "Q1 v1.11.9 has no brand-specific LaTeX color/font output that I could find (typst-brand-yaml.lua is typst-only; format-pdf.ts has no brand code), so the only portable behavior is the shortcode. Add a passing guard: `format: latex`, `brand: _brand.yml`, body 'Plain text.' ; must '\\\\documentclass', 'Plain text\\.'; must-not 'Q-16', '\\{\\{<'. It proves the brand: key does not break a LaTeX render. Add `{{< brand logo ... >}}` only if q2 intends to support it.",
+   "notes": "Could not confirm DeepWiki's 'colors via metaInjectLatex' claim in v1.11.9: meta.lua's metaInjectLatex calls (lines 11, 36, 42) mention no brand. Treat as unverified.",
+   "review_group": "document-level",
+   "deepwiki_no": 26,
+   "format": "latex"
+  },
+  {
+   "id": "book-projects-tex-book-chapters-parts-appendix-one-bibliography-cross-chapter-refs",
+   "name": "Book projects (tex/book: chapters, parts, appendix, one bibliography, cross-chapter refs)",
+   "sources": [
+    "tex-review:document-level:extra"
+   ],
+   "tests": [
+    "tex/book/chapters-parts/index.qmd",
+    "tex/book/crossref-bib/index.qmd",
+    "tex/book/pdf-book/index.qmd",
+    "tex/book/chapters-parts/chapter1.qmd",
+    "tex/book/crossref-bib/chapter2.qmd"
+   ],
+   "q1_candidates": [
+    "tests/docs/smoke-all/book/**"
+   ],
+   "coverage": "weak",
+   "q2_status": "known-missing via expect-fail (Q-5-33: a book project cannot render to latex or pdf; bd-lpqbea8c deferred by D2/D3)",
+   "notes": "Once books render, add a passing single-chapter project and check that 'sec-' refs get 'Chapter~\\ref' (the crossref-bib text already pins 'Chapter~\\ref{sec-one}').",
+   "review_group": "document-level",
+   "format": "latex"
+  },
+  {
+   "id": "conditional-content-content-visible-hidden-when-format-and-raw-latex",
+   "name": "Conditional content (content-visible/hidden when-format) and raw LaTeX",
+   "sources": [
+    "tex-review:document-level:extra"
+   ],
+   "tests": [
+    "tex/q1/conditional-content/when-format.qmd",
+    "tex/new/headings-latex.qmd",
+    "tex/q1/latex/empty-latex-div.qmd",
+    "tex/q1/crossrefs/float/latex/latex-raw-table-env-no-tbl-label.qmd"
+   ],
+   "q1_candidates": [],
+   "coverage": "strong",
+   "q2_status": "implemented-and-verified",
+   "notes": "The when-format run `format: latex` does not assert that when-format=\"pdf\" content is shown there (Q1 test only checks PDF text in the pdf spec).",
+   "review_group": "document-level",
+   "format": "latex"
+  },
+  {
+   "id": "document-class-and-geometry-documentclass-classoption-papersize-geometry-fontsize-linestretch",
+   "name": "Document class and geometry (documentclass, classoption, papersize, geometry, fontsize, linestretch)",
+   "sources": [
+    "tex-review:document-level:extra"
+   ],
+   "tests": [
+    "tex/new/class-geometry-latex.qmd",
+    "tex/q1/landscape/landscape.qmd",
+    "tex/new/pdf-landscape-latex.qmd"
+   ],
+   "q1_candidates": [],
+   "coverage": "adequate",
+   "q2_status": "implemented-and-verified",
+   "notes": "Not covered: geometry given as a map, documentclass: book/report, fontsize defaults, margin options (margin-left etc.).",
+   "review_group": "document-level",
+   "format": "latex"
+  },
+  {
+   "id": "fonts-and-pdf-engines-pdf-engine-mainfont-tectonic-xelatex-lualatex",
+   "name": "Fonts and PDF engines (pdf-engine, mainfont, tectonic, xelatex, lualatex)",
+   "sources": [
+    "tex-review:document-level:extra"
+   ],
+   "tests": [
+    "tex/new/pdf-engines-fonts-latex.qmd",
+    "tex/q1/2026/06/01/14553.qmd",
+    "tex/new/pdf-margin-position-xelatex-latex.qmd",
+    "tex/new/pdf-margin-position-lualatex-latex.qmd"
+   ],
+   "q1_candidates": [
+    "tests/docs/smoke-all/2023/09/19/issue-6907.qmd",
+    "tests/docs/smoke-all/2025/03/27/12299.qmd"
+   ],
+   "coverage": "weak",
+   "q2_status": "implemented-and-verified for lualatex fonts and fallback; xelatex only incidentally; tectonic and pdflatex defaults unverified",
+   "new_test_spec": "xelatex fonts: `format: {pdf: {pdf-engine: xelatex, keep-tex: true}}`, mainfont: Latin Modern Roman. must '\\\\usepackage\\{fontspec\\}' (Q1 fonts.latex), '\\\\setmainfont\\[\\]\\{Latin Modern Roman\\}'; must-not 'unicode-math\\}' only if q2 differs. pdflatex default: no mainfont: must '\\\\usepackage\\[T1\\]\\{fontenc\\}' and 'lmodern'; must-not 'fontspec'. tectonic: pdf-engine: tectonic with run requires: [tectonic]; noErrors and a PDF text check.",
+   "notes": "No test mentions tectonic. The pdflatex default path (the most common) is not directly asserted.",
+   "review_group": "document-level",
+   "format": "latex"
+  },
+  {
+   "id": "hyperlinks-colorlinks-linkcolor-urlcolor-href-url-internal-links",
+   "name": "Hyperlinks (colorlinks, linkcolor, urlcolor, \\href/\\url, internal links)",
+   "sources": [
+    "tex-review:document-level:extra"
+   ],
+   "tests": [
+    "tex/new/hyperlinks-latex.qmd",
+    "tex/new/hyperlinks-latex-xfail.qmd"
+   ],
+   "q1_candidates": [],
+   "coverage": "strong",
+   "q2_status": "implemented-and-verified; Section~\\ref prefix known-missing via expect-fail (plan 4.2)",
+   "notes": "Not covered: hidelinks (colorlinks false), links to other documents, footnote URLs in captions.",
+   "review_group": "document-level",
+   "format": "latex"
+  },
+  {
+   "id": "images-and-svg-width-height-fig-alt-svg-conversion-with-rsvg-convert-includesvg",
+   "name": "Images and SVG (width/height, fig-alt, SVG conversion with rsvg-convert, includesvg)",
+   "sources": [
+    "tex-review:document-level:extra"
+   ],
+   "tests": [
+    "tex/new/images-latex.qmd",
+    "tex/new/images-latex-xfail.qmd",
+    "tex/new/ported/svg-with-rsvg/index.qmd",
+    "tex/new/ported/svg-with-rsvg-with-pdf/index.qmd",
+    "tex/new/ported/svg-with-rsvg-with-pdf-xfail/index.qmd",
+    "tex/new/ported/svg-without-rsvg-no-pdf/index.qmd",
+    "tex/new/ported/svg-without-rsvg-no-pdf-xfail/index.qmd",
+    "tex/q1/2024/02/14/8733.qmd",
+    "tex/q1/2024/06/21/10091.qmd",
+    "tex/new/fig-align-latex.qmd"
+   ],
+   "q1_candidates": [],
+   "coverage": "adequate",
+   "q2_status": "implemented-and-verified for includegraphics sizing and SVG handling; fig-alt as alt= known-missing; SVG-conversion INFO/WARN messages known-missing",
+   "notes": "Two of these were ported from tests/smoke/render/render-pdf-svg-conversion.test.ts rather than smoke-all.",
+   "review_group": "document-level",
+   "format": "latex"
+  },
+  {
+   "id": "includes-include-in-header-include-before-body-include-after-body-header-includes",
+   "name": "Includes (include-in-header, include-before-body, include-after-body, header-includes)",
+   "sources": [
+    "tex-review:document-level:extra"
+   ],
+   "tests": [
+    "tex/new/includes-latex.qmd",
+    "tex/new/includes-latex-xfail.qmd",
+    "tex/new/pdf-index-latex.qmd",
+    "tex/q1/2026/07/30/14741.qmd"
+   ],
+   "q1_candidates": [],
+   "coverage": "adequate",
+   "q2_status": "include-in-header implemented-and-verified; include-before-body/after-body known-missing via expect-fail (plan 3.2, no owner plan)",
+   "notes": "Not covered: include-in-header with a file: path (relative resolution), multiple entries order, header-includes vs include-in-header precedence.",
+   "review_group": "document-level",
+   "format": "latex"
+  },
+  {
+   "id": "index-makeidx-index-printindex",
+   "name": "Index (makeidx, \\index, \\printindex)",
+   "sources": [
+    "tex-review:document-level:extra"
+   ],
+   "tests": [
+    "tex/new/pdf-index-latex.qmd"
+   ],
+   "q1_candidates": [],
+   "coverage": "adequate",
+   "q2_status": "implemented-and-verified for raw-LaTeX index; no q2-specific index feature exists to test",
+   "notes": "Q1 has no smoke-all index test; this is a q2-authored guard that the toolchain produces the .ind file.",
+   "review_group": "document-level",
+   "format": "latex"
+  },
+  {
+   "id": "language-and-babel-lang-babel-options-localized-labels",
+   "name": "Language and babel (lang, babel options, localized labels)",
+   "sources": [
+    "tex-review:document-level:extra"
+   ],
+   "tests": [
+    "tex/new/lang-babel-latex.qmd",
+    "tex/new/lang-babel-latex-xfail.qmd",
+    "tex/new/koma-options-latex.qmd"
+   ],
+   "q1_candidates": [
+    "tests/docs/smoke-all/2024/08/30/10291/latex-hyphen-lang-es.qmd"
+   ],
+   "coverage": "adequate",
+   "q2_status": "implemented-and-verified for ngerman/babel/figurename; localized contentsname and cross-reference prefix known-missing via expect-fail (plan 4.2)",
+   "new_test_spec": "Only German is tested. Spanish/French: lang: es-MX should give 'spanish' babel option and 'mexican' if available; assert '\\\\usepackage\\[[^]]*\\]\\{babel\\}' with the 'spanish' option and a localized figurename. Also check a language lacking a babel mapping falls back without an error.",
+   "notes": "babel shorthands=off is asserted exactly; a different Q1 version could differ but it matches v1.11.9 babel-lang.tex.",
+   "review_group": "document-level",
+   "format": "latex"
+  },
+  {
+   "id": "lists-and-block-quotes",
+   "name": "Lists and block quotes",
+   "sources": [
+    "tex-review:document-level:extra"
+   ],
+   "tests": [
+    "tex/new/lists-quotes-latex.qmd"
+   ],
+   "q1_candidates": [],
+   "coverage": "strong",
+   "q2_status": "implemented-and-verified",
+   "notes": "No must-not list. Nested ordered lists and loose lists are not covered.",
+   "review_group": "document-level",
+   "format": "latex"
+  },
+  {
+   "id": "math-inline-display-equation-labels-equation-cross-references",
+   "name": "Math (inline, display, equation labels, equation cross-references)",
+   "sources": [
+    "tex-review:document-level:extra"
+   ],
+   "tests": [
+    "tex/new/math-latex.qmd",
+    "tex/new/math-latex-xfail.qmd",
+    "tex/q1/2025/03/31/383.qmd",
+    "tex/q1/2025/03/31/383-xfail.qmd",
+    "tex/q1/crossrefs/equations/equations-alt.qmd",
+    "tex/new/pdf-crossref-numbers-latex.qmd"
+   ],
+   "q1_candidates": [],
+   "coverage": "adequate",
+   "q2_status": "implemented-and-verified for markup; Equation~\\ref prefix known-missing via expect-fail (plan 4.2)",
+   "notes": "Not covered: aligned/multi-line environments, \\tag, unicode-math under lualatex.",
+   "review_group": "document-level",
+   "format": "latex"
+  },
+  {
+   "id": "table-of-contents-toc-options-list-of-figures-and-tables-toc-toc-depth-toc-title-lof-lot",
+   "name": "Table of contents, toc options, list of figures and tables (toc, toc-depth, toc-title, lof, lot)",
+   "sources": [
+    "tex-review:document-level:extra"
+   ],
+   "tests": [
+    "tex/new/toc-lists-latex.qmd",
+    "tex/new/toc-lists-latex-xfail.qmd",
+    "tex/new/pdf-toc-lof-latex.qmd",
+    "tex/new/pdf-text-latex.qmd"
+   ],
+   "q1_candidates": [
+    "tests/docs/smoke-all/2023/09/19/issue-6907.qmd",
+    "tests/docs/smoke-all/2024/01/08/8174.qmd"
+   ],
+   "coverage": "strong",
+   "q2_status": "implemented-and-verified",
+   "notes": "Not covered: toc-location, lof-title/lot-title, toc: false suppressing \\tableofcontents, colorlinks on TOC.",
+   "review_group": "document-level",
+   "format": "latex"
+  },
+  {
+   "id": "tables-longtable-alignment-column-widths-colspan-rowspan-captions-raw-table-envs",
+   "name": "Tables (longtable, alignment, column widths, colspan, rowspan, captions, raw table envs)",
+   "sources": [
+    "tex-review:document-level:extra"
+   ],
+   "tests": [
+    "tex/new/tables-latex.qmd",
+    "tex/new/tables-latex-xfail.qmd",
+    "tex/q1/2023/11/21/7655.qmd",
+    "tex/q1/2023/11/21/7655-xfail.qmd",
+    "tex/q1/2026/06/30/14575.qmd",
+    "tex/q1/2026/06/30/14575-xfail.qmd",
+    "tex/q1/2026/07/30/14741.qmd",
+    "tex/q1/2026/07/30/14741-raw-latex.qmd",
+    "tex/q1/latex/table-captions-bottom.qmd",
+    "tex/q1/latex/table-captions-bottom-xfail.qmd",
+    "tex/new/pdf-table-caption-top-latex.qmd",
+    "tex/new/pdf-table-caption-bottom-latex.qmd",
+    "tex/q1/article-layout/tables/compute-table-margin.qmd"
+   ],
+   "q1_candidates": [
+    "tests/docs/smoke-all/crossrefs/float/latex/latex-raw-table-env-1.qmd"
+   ],
+   "coverage": "adequate",
+   "q2_status": "implemented-and-verified for alignment, widths, captions and bottom captions; multiline longtable columns and div-float bottom captions known-missing; colspan/rowspan untested",
+   "new_test_spec": "colspan/rowspan: a grid table with a cell spanning two columns and two rows (Pandoc grid table syntax). Q1/Pandoc LaTeX writes \\multicolumn{2}{l}{...} and \\multirow{2}{*}{...} (the latter needs \\usepackage{multirow}). Spec: must '\\\\multicolumn\\{2\\}\\{[lcr]\\}', '\\\\multirow\\{2\\}', '\\\\usepackage\\{multirow\\}'; must-not 'colspan', 'rowspan'.",
+   "notes": "Pandoc spans are not covered in q2/tex at all (grep for multicolumn/multirow only finds raw LaTeX inputs).",
+   "review_group": "document-level",
+   "format": "latex"
+  },
+  {
+   "id": "title-block-title-subtitle-author-date-abstract-and-pdf-metadata-pdftitle-pdfauthor-subject-keywords",
+   "name": "Title block (title, subtitle, author, date, abstract) and PDF metadata (pdftitle, pdfauthor, subject, keywords)",
+   "sources": [
+    "tex-review:document-level:extra"
+   ],
+   "tests": [
+    "tex/new/title-block-latex.qmd",
+    "tex/new/title-block-latex-xfail.qmd",
+    "tex/new/pdf-metadata-latex.qmd",
+    "tex/new/pdf-metadata-latex-xfail.qmd",
+    "tex/new/pdf-metadata-special-latex.qmd",
+    "tex/new/pdf-text-latex.qmd",
+    "tex/new/pdf-text-latex-xfail.qmd",
+    "tex/q1/2024/02/08/latex-escape.qmd"
+   ],
+   "q1_candidates": [],
+   "coverage": "adequate",
+   "q2_status": "implemented-and-verified for title/subtitle/date/abstract and pdftitle/subject/keywords; author handling known-missing for plain-string author lists (bd-xq04dzru)",
+   "notes": "Not covered: author affiliations/orcid, date: today, title-block-style, missing title, multiple abstracts, `thanks`. Note that the same author data passes in map form and fails in string form, so tests should cover both shapes.",
+   "review_group": "document-level",
+   "format": "latex"
+  },
+  {
+   "id": "cross-refs-floats-figures-tables-listings",
+   "name": "Cross-refs: floats/figures/tables/listings",
+   "sources": [
+    "tex-review:floats:deepwiki#1"
+   ],
+   "tests": [
+    "tex/new/pdf-crossref-numbers-latex.qmd",
+    "tex/new/ported/figure-div.qmd",
+    "tex/new/ported/figure-div-xfail.qmd",
+    "tex/new/tables-latex.qmd",
+    "tex/new/tables-latex-xfail.qmd",
+    "tex/new/toc-lists-latex.qmd",
+    "tex/new/toc-lists-latex-xfail.qmd",
+    "tex/q1/crossrefs/float/latex/latex-float-1.qmd",
+    "tex/q1/crossrefs/float/latex/latex-float-2.qmd",
+    "tex/q1/crossrefs/float/latex/latex-float-3.qmd",
+    "tex/q1/crossrefs/float/latex/latex-float-4.qmd",
+    "tex/q1/crossrefs/float/latex/latex-float-5.qmd",
+    "tex/q1/crossrefs/float/latex/latex-raw-table-env-1.qmd",
+    "tex/q1/crossrefs/float/latex/latex-raw-table-env-2.qmd",
+    "tex/q1/crossrefs/float/latex/latex-raw-table-env-no-tbl-label.qmd",
+    "tex/q1/crossrefs/float/latex/latex-fig-title.qmd",
+    "tex/q1/2026/02/04/issue-13992-figure.qmd",
+    "tex/q1/2026/02/04/issue-13992-listing.qmd",
+    "tex/q1/2026/02/04/issue-13992-table.qmd",
+    "tex/q1/crossrefs/float/latex/latex-listings-1.qmd",
+    "tex/new/code-listings-package-latex.qmd",
+    "tex/new/callout-crossref-latex.qmd",
+    "tex/new/callout-crossref-latex-xfail.qmd",
+    "tex/new/pdf-crossref-section-latex-xfail.qmd",
+    "tex/q1/2026/02/04/issue-13992-figure-xfail.qmd",
+    "tex/q1/2023/11/02/7262-xfail.qmd"
+   ],
+   "q1_candidates": [
+    "tests/docs/smoke-all/crossrefs/float/latex/latex-subfloat-1.qmd",
+    "tests/docs/smoke-all/crossrefs/float/latex/latex-float-numbering-1.qmd"
+   ],
+   "coverage": "adequate",
+   "q2_status": "implemented-and-verified for labels, captions, float environments and PDF reference numbers; known-missing (expect-fail) for the Quarto 1 reference form Name~\\ref{id}, which q2 writes as hyperref[id]{Name~N} (bd-7sv0izmz)",
+   "new_test_spec": "Two figures and two tables with refs, format: pdf, keep-tex; ensurePdfRegexMatches 'REFFIG2 Figure 2', 'REFTBL2 Table 2' (catches longtable counter double-stepping) and must-not 'Table 3'. Also a latex test: a float whose caption carries the label must sit inside begin{figure}...end{figure}, regex 'begin\\{figure\\}[\\s\\S]*?label\\{fig-foo\\}[\\s\\S]*?end\\{figure\\}', to replace the label-only assertions of latex-float-2/3.",
+   "notes": "Float labels and environments are well covered; the Quarto 1 reference form is held entirely by xfail twins, so no passing test pins the current hyperref form either (a change from hyperref to ref would flip many xfails at once, which is the desired signal). Listings coverage is thinner than figures or tables.",
+   "review_group": "floats",
+   "deepwiki_no": 1,
+   "format": "latex"
+  },
+  {
+   "id": "equation-cross-refs",
+   "name": "Equation cross-refs",
+   "sources": [
+    "tex-review:floats:deepwiki#2"
+   ],
+   "tests": [
+    "tex/new/math-latex.qmd",
+    "tex/new/math-latex-xfail.qmd",
+    "tex/q1/crossrefs/equations/equations-alt.qmd",
+    "tex/q1/2025/03/31/383.qmd",
+    "tex/q1/2025/03/31/383-xfail.qmd",
+    "tex/new/pdf-crossref-numbers-latex.qmd"
+   ],
+   "q1_candidates": [],
+   "coverage": "strong",
+   "q2_status": "implemented-and-verified (equation env with phantomsection+label; PDF shows 'Equation 1'); the Equation~\\ref form is known-missing via expect-fail",
+   "notes": "Untested: unnumbered display math, multi-line align environments with ids, and equations inside numbered sections.",
+   "review_group": "floats",
+   "deepwiki_no": 2,
+   "format": "latex"
+  },
+  {
+   "id": "theorems-thm-lem-cor-prp-cnj-def-exm-exr-alg",
+   "name": "Theorems (thm, lem, cor, prp, cnj, def, exm, exr, alg)",
+   "sources": [
+    "tex-review:floats:deepwiki#3"
+   ],
+   "tests": [
+    "tex/new/theorems-latex.qmd",
+    "tex/new/theorems-latex-xfail.qmd",
+    "tex/new/pdf-theorem-ref-number-latex-xfail.qmd"
+   ],
+   "q1_candidates": [
+    "tests/docs/smoke-all/crossrefs/theorem/theorem-1.qmd",
+    "tests/docs/smoke-all/crossrefs/theorem/theorem-2.qmd",
+    "tests/docs/smoke-all/2026/02/04/issue-13992-theorem.qmd"
+   ],
+   "coverage": "adequate",
+   "q2_status": "implemented-and-verified for theorem and lemma; the other seven types are unverified; cross-reference form and per-section numbering are known-missing via expect-fail (the latter a visible PDF defect)",
+   "new_test_spec": "One document with a div for each remaining type (cor, prp, cnj, def, exm, exr, alg); must-match newtheorem for corollary, proposition, conjecture, definition, example, exercise (and the algorithm env), theoremstyle{definition} before the definition-style ones, and begin{corollary} etc. in the body; compile with noErrors so an undeclared environment fails. Add one untitled theorem asserting begin{theorem}[] is not emitted with an empty title if q2 differs from Quarto 1 (theorem-2).",
+   "notes": "Only theorem and lemma are pinned. Definition-style theorems use a different theoremstyle in Quarto 1 and are the most likely place for a silent difference.",
+   "review_group": "floats",
+   "deepwiki_no": 3,
+   "format": "latex"
+  },
+  {
+   "id": "proofs-remarks-solutions",
+   "name": "Proofs, remarks, solutions",
+   "sources": [
+    "tex-review:floats:deepwiki#4"
+   ],
+   "tests": [
+    "tex/q1/crossrefs/theorem/proof-rendering.qmd"
+   ],
+   "q1_candidates": [
+    "tests/docs/smoke-all/2023/10/18/7265.qmd",
+    "tests/docs/smoke-all/2023/10/04/6077.qmd",
+    "tests/docs/smoke-all/2026/02/04/issue-13992-proof.qmd"
+   ],
+   "coverage": "adequate",
+   "q2_status": "implemented-and-verified for proof and remark (compiles); solution and cross-referenceable remark/solution are unknown (no test)",
+   "new_test_spec": "Port 7265 as-is. Add a cross-referenceable remark (#rem-a) and solution (#sol-a) with a reference to each; must-match newtheorem*{remark}/newtheorem*{solution} (or refremark/refsolution when a label is present), '\\begin{refremark}' for the labelled one, and a compiled PDF text check 'Remark 1'.",
+   "notes": "Solution is entirely untested; the solution environment has a list-start quirk (leavevmode) that Quarto 1 tests.",
+   "review_group": "floats",
+   "deepwiki_no": 4,
+   "format": "latex"
+  },
+  {
+   "id": "caption-location-cap-location-fig-cap-loc-tbl-cap-loc-margin-to-sidecaption",
+   "name": "Caption location (cap-location, fig-cap-loc, tbl-cap-loc; margin to sidecaption)",
+   "sources": [
+    "tex-review:floats:deepwiki#9"
+   ],
+   "tests": [
+    "tex/new/caption-location-latex.qmd",
+    "tex/new/caption-location-bottom-latex.qmd",
+    "tex/new/pdf-table-caption-bottom-latex.qmd",
+    "tex/new/pdf-table-caption-top-latex.qmd",
+    "tex/q1/latex/table-captions-bottom.qmd",
+    "tex/q1/latex/table-captions-bottom-xfail.qmd",
+    "tex/q1/2026/06/30/14575.qmd",
+    "tex/q1/2026/06/30/14575-xfail.qmd",
+    "tex/new/pdf-margin-figure-latex.qmd",
+    "tex/new/koma-options-latex.qmd"
+   ],
+   "q1_candidates": [
+    "tests/docs/smoke-all/crossrefs/float/latex/latex-lst-cap-location-1.qmd",
+    "tests/docs/smoke-all/2024/01/05/8066.qmd"
+   ],
+   "coverage": "adequate",
+   "q2_status": "implemented-and-verified for figure top/bottom and table top/bottom (PDF-positional); table bottom on longtable and div-float tables is partly known-missing via expect-fail; margin sidecaption, listing location and per-element overrides are unverified in smoke-all",
+   "new_test_spec": "Document with fig-cap-location: margin (or cap-location: margin) and a figure; must-match 'figure\\*' and 'sidecaption' and 'usepackage\\{sidenotes\\}'; must-not match a plain caption after the image. Second document: lst-cap-location: bottom listing, caption must follow the code (regex 'end\\{Shaded\\}[\\s\\S]*?caption' or the codelisting equivalent) and not precede it.",
+   "notes": "The margin-to-sidecaption half of the feature has only a golden test in quarto-core (fixup-margin/side-caption), nothing in smoke-all.",
+   "review_group": "floats",
+   "deepwiki_no": 9,
+   "format": "latex"
+  },
+  {
+   "id": "panel-layouts-grids-subcaptions",
+   "name": "Panel layouts (grids, subcaptions)",
+   "sources": [
+    "tex-review:floats:deepwiki#10"
+   ],
+   "tests": [
+    "tex/new/subfigures-latex.qmd",
+    "tex/new/subfigures-latex-xfail.qmd",
+    "tex/q1/2023/09/19/issue-2492-b.qmd",
+    "tex/q1/2023/11/02/7262.qmd",
+    "tex/q1/2023/11/02/7262-xfail.qmd",
+    "tex/q1/2023/12/19/7045.qmd"
+   ],
+   "q1_candidates": [
+    "tests/docs/smoke-all/2024/10/23/issue-10001.qmd",
+    "tests/docs/smoke-all/2024/07/18/10324.qmd",
+    "tests/docs/smoke-all/2024/01/19/8354.qmd",
+    "tests/docs/smoke-all/2025/11/08/9109.qmd"
+   ],
+   "coverage": "adequate",
+   "q2_status": "implemented-and-verified for markdown image panels and a knitr figure+table cell; fig-pos on layout cells known-missing via expect-fail; row layouts and subtables unverified",
+   "new_test_spec": "Markdown-only: ::: {#fig-p layout=[[1,1],[1]]} with three images; must-match two rows of minipages (a 0.50 and a 1.00 linewidth block) with begin{minipage}[t]{0.50\\linewidth}, a subcaption for each, and one caption for the whole panel; must-not match a figure env around each panel member. Add layout-valign: bottom/center to assert [b]/[c].",
+   "notes": "Only equal-column layouts are exercised in markdown; subtable panels and row layouts have no q2 test.",
+   "review_group": "floats",
+   "deepwiki_no": 10,
+   "format": "latex"
+  },
+  {
+   "id": "figure-alignment-fig-align",
+   "name": "Figure alignment (fig-align)",
+   "sources": [
+    "tex-review:floats:deepwiki#20"
+   ],
+   "tests": [
+    "tex/new/fig-align-latex.qmd",
+    "tex/q1/2024/02/14/8733.qmd",
+    "tex/q1/2024/06/21/10091.qmd"
+   ],
+   "q1_candidates": [
+    "tests/docs/smoke-all/2024/02/23/8785.qmd"
+   ],
+   "coverage": "strong",
+   "q2_status": "implemented-and-verified for left, center and right on a float figure; non-float images unverified",
+   "new_test_spec": "Non-float images (no id) with fig-align=left/center/right and the layout-align variant on a panel; Quarto 1's post filter wraps center in begin{center}...end{center} and puts hfill after the image for left. Regexes: 'begin\\{center\\}[\\s\\S]*?includegraphics[\\s\\S]*?end\\{center\\}', 'includegraphics[^\\n]*\\n?\\\\hfill', 'hfill\\n?[^\\n]*includegraphics'.",
+   "notes": "Float alignment is strong; the non-float form (a different code path in Quarto 1) is only touched by the weak 10091 test.",
+   "review_group": "floats",
+   "deepwiki_no": 20,
+   "format": "latex"
+  },
+  {
+   "id": "figure-caption-footnote-extraction",
+   "name": "Figure caption footnote extraction",
+   "sources": [
+    "tex-review:floats:deepwiki#21"
+   ],
+   "tests": [
+    "tex/new/caption-footnote-latex.qmd",
+    "tex/q1/2023/03/07/callout-footnote.qmd"
+   ],
+   "q1_candidates": [
+    "tests/docs/smoke-all/2023/09/19/issue-6907.qmd"
+   ],
+   "coverage": "strong",
+   "q2_status": "implemented-and-verified for one footnote in a figure caption; multi-footnote counter offset unverified",
+   "new_test_spec": "A figure caption with two footnotes. Quarto 1 (processElementCaptionFootnotes) emits 'addtocounter{footnote}{-1}' before the first footnotetext and 'addtocounter{footnote}{1}' between them. Must-match: 'addtocounter\\{footnote\\}\\{-1\\}\\\\footnotetext\\{ONE\\}\\\\addtocounter\\{footnote\\}\\{1\\}\\\\footnotetext\\{TWO\\}'; and a PDF text check that the superscripts read 1 and 2. Also a footnote in a table caption (Quarto 1 only rewrites begin{figure}).",
+   "notes": "The golden test in quarto-core (fixup-margin caption-footnote) covers the same single-note case.",
+   "review_group": "floats",
+   "deepwiki_no": 21,
+   "format": "latex"
+  },
+  {
+   "id": "longtable-counter-fix",
+   "name": "Longtable counter fix",
+   "sources": [
+    "tex-review:floats:deepwiki#22"
+   ],
+   "tests": [
+    "tex/q1/2026/07/30/14741.qmd",
+    "tex/q1/2026/07/30/14741-raw-latex.qmd",
+    "tex/q1/crossrefs/float/latex/latex-longtable-fixup-no-cap-no-crossref.qmd",
+    "tex/new/pdf-crossref-numbers-latex.qmd"
+   ],
+   "q1_candidates": [],
+   "coverage": "none",
+   "q2_status": "unknown for the counter (no multi-table PDF number check); the related Pandoc 3.8 LTcaptype brace-group removal is implemented-and-verified",
+   "new_test_spec": "Two or three markdown pipe tables with ids and captions in sequence, one captionless table between them (so a LTcaptype/counter leak would show), format: pdf. ensurePdfRegexMatches: 'REFA Table 1', 'REFB Table 2', 'REFC Table 3'; must-not 'Table 4' and 'Table ??'. Note: in Quarto 1 v1.11.9 the latex.lua comment still describes a decrement hack, but no addtocounter code remains (only footnote counters in format-pdf.ts); the mechanism is now Pandoc's LTcaptype handling.",
+   "notes": "DeepWiki item is stale for v1.11.9: the post-processor decrement no longer exists. The remaining risk (double-counted table numbers) is only observable in compiled output, and no test checks a second table number.",
+   "review_group": "floats",
+   "deepwiki_no": 22,
+   "format": "latex"
+  },
+  {
+   "id": "side-by-side-table-sidenote-handling",
+   "name": "Side-by-side table sidenote handling",
+   "sources": [
+    "tex-review:floats:deepwiki#23"
+   ],
+   "tests": [
+    "tex/new/footnotes-latex.qmd",
+    "tex/new/footnotes-latex-xfail.qmd",
+    "tex/new/pdf-sidenote-latex.qmd",
+    "tex/q1/article-layout/tables/compute-table-margin.qmd"
+   ],
+   "q1_candidates": [
+    "tests/docs/smoke-all/2023/03/03/article-layout/table-endnotes-4324.qmd"
+   ],
+   "coverage": "none",
+   "q2_status": "unknown in smoke-all; a quarto-core golden test pins q2 to Pandoc's footnotemark/footnotetext route for table notes (no sidenote reaches table environments), which may differ from Quarto 1 under reference-location: margin",
+   "new_test_spec": "reference-location: margin; a pipe table with one inline note in a cell, one reference-style note in a cell, and a caption. Quarto 1 output: sidenotemark{} in the cell and sidenotetext{...} after end{longtable}. must-match 'sidenotemark\\{\\}' and 'end\\{longtable\\}\\s*\\\\sidenotetext\\{'; must-not '\\footnotemark' and '\\sidenote\\{\\\\footnotesize'. If q2 intentionally keeps footnotemark, record the difference in the manifest and assert that instead.",
+   "notes": "Only a unit-level golden test in quarto-core pins current behavior. The smoke-all tier says nothing, so a regression to bottom-of-page footnotes inside a margin-notes document would not be seen.",
+   "review_group": "floats",
+   "deepwiki_no": 23,
+   "format": "latex"
+  },
+  {
+   "id": "cross-reference-prefix-form-figure-ref-as-a-whole",
+   "name": "Cross-reference prefix form (Figure~\\ref{...}) as a whole",
+   "sources": [
+    "tex-review:floats:extra"
+   ],
+   "tests": [
+    "tex/new/ported/figure-div-xfail.qmd (and the other -xfail twins listed under feature 1)"
+   ],
+   "q1_candidates": [],
+   "coverage": "strong",
+   "q2_status": "known-missing via expect-fail (hyperref[id]{Name~N} instead of Name~\\ref{id}; bd-7sv0izmz), with PDF-level reference numbers implemented-and-verified",
+   "notes": "Quarto 1 writes the prefix literally and the number through \\ref (refs.lua), and custom categories use a hyperref command. A q2 hyperref form with a precomputed number also explains the theorem-per-section mismatch (see feature 3). No test pins the form q2 currently writes.",
+   "review_group": "floats",
+   "format": "latex"
+  },
+  {
+   "id": "custom-float-types-and-cross-reference-option-overrides-crossref-custom-fig-prefix-fig-title-fig-labels",
+   "name": "Custom float types and cross-reference option overrides (crossref: custom, fig-prefix, fig-title, fig-labels)",
+   "sources": [
+    "tex-review:floats:extra"
+   ],
+   "tests": [
+    "tex/q1/crossrefs/float/latex/latex-fig-title.qmd"
+   ],
+   "q1_candidates": [
+    "tests/docs/smoke-all/2024/01/08/8174.qmd",
+    "tests/docs/smoke-all/crossrefs/float/latex/latex-custom-categories.qmd",
+    "tests/docs/smoke-all/crossrefs/float/latex/latex-float-options-1.qmd",
+    "tests/docs/smoke-all/crossrefs/float/latex/latex-float-numbering-1.qmd"
+   ],
+   "coverage": "weak",
+   "q2_status": "implemented-unverified for custom floats; fig-title verified for the caption name only",
+   "new_test_spec": "crossref: custom with key dia, reference-prefix Diagram, latex-env diagram, plus a figure div #dia-1 and a reference. Must-match 'usepackage\\{float\\}', 'newfloat\\{diagram\\}\\{h\\}', 'floatname\\{diagram\\}\\{Diagram\\}', 'begin\\{diagram\\}', 'label\\{dia-1\\}', 'listofdiagrams' (when latex-list-of-file-extension is given); must-not 'begin\\{figure\\}' around the diagram. Second doc: crossref fig-prefix: F. and title-delim, assert the caption label text and the reference text in the PDF.",
+   "notes": "Missed by DeepWiki; Quarto 1 has dedicated code (custom.lua) and tests, and q2 has no document at all for custom floats.",
+   "review_group": "floats",
+   "format": "latex"
+  },
+  {
+   "id": "unresolved-cross-reference-output",
+   "name": "Unresolved cross-reference output",
+   "sources": [
+    "tex-review:floats:extra"
+   ],
+   "tests": [
+    "tex/q1/crossrefs/float/latex/latex-float-5.qmd"
+   ],
+   "q1_candidates": [],
+   "coverage": "weak",
+   "q2_status": "unknown",
+   "new_test_spec": "Unresolved @fig-nope in a document: must-match '\\?\\\\textbf\\{@fig-nope\\}|\\?@fig-nope' (whatever Quarto 1 emits), must-not 'ref\\{fig-nope\\}'; and a printsMessage for the unresolved-reference warning.",
+   "notes": "Missed by DeepWiki.",
+   "review_group": "floats",
+   "format": "latex"
+  },
+  {
+   "id": "fig-pos-and-fig-env",
+   "name": "fig-pos and fig-env",
+   "sources": [
+    "tex-review:floats:extra"
+   ],
+   "tests": [
+    "tex/new/fig-pos-element-latex.qmd",
+    "tex/new/fig-pos-front-matter-latex-xfail.qmd",
+    "tex/new/fig-env-front-matter-latex-xfail.qmd",
+    "tex/new/knitr-figure-latex.qmd",
+    "tex/new/knitr-figure-latex-xfail.qmd",
+    "tex/q1/2023/03/01/issue-4568.qmd",
+    "tex/q1/2023/03/01/issue-4568-xfail.qmd",
+    "tex/q1/2023/12/19/7045.qmd"
+   ],
+   "q1_candidates": [
+    "tests/docs/smoke-all/2023/09/19/issue-6907.qmd"
+   ],
+   "coverage": "adequate",
+   "q2_status": "implemented-and-verified at the figure level; known-missing via expect-fail when set in front matter or by a knitr cell, and on layout cells",
+   "notes": "Same defect in four documents; fixing front-matter inheritance should flip several xfails at once. fig-pos: FALSE (Quarto 1 removes the position) is untested; tbl-pos is untested (see next entries).",
+   "review_group": "floats",
+   "format": "latex"
+  },
+  {
+   "id": "tbl-colwidths",
+   "name": "tbl-colwidths",
+   "sources": [
+    "tex-review:floats:extra"
+   ],
+   "tests": [
+    "tex/new/tables-latex.qmd",
+    "tex/q1/2023/11/21/7655-xfail.qmd",
+    "tex/q1/2023/11/21/7655.qmd",
+    "tex/q1/article-layout/tables/compute-table-margin.qmd"
+   ],
+   "q1_candidates": [
+    "tests/docs/smoke-all/2024/03/27/9200.qmd"
+   ],
+   "coverage": "adequate",
+   "q2_status": "implemented-and-verified for a markdown table with explicit widths; known-missing via expect-fail for knitr multiline-column tables, margin tables and the p{} spec with minipage headers",
+   "notes": "Missed by DeepWiki.",
+   "review_group": "floats",
+   "format": "latex"
+  },
+  {
+   "id": "tbl-pos-and-table-float-environment-options",
+   "name": "tbl-pos and table float environment options",
+   "sources": [
+    "tex-review:floats:extra"
+   ],
+   "tests": [],
+   "q1_candidates": [
+    "tests/docs/smoke-all/2024/10/23/issue-10001.qmd"
+   ],
+   "coverage": "none",
+   "q2_status": "unknown (no test)",
+   "new_test_spec": "Port 10001; add a single table with tbl-pos=t (longtable has no position, so Quarto 1 uses table float only for subtables) and a table with fig-pos: FALSE equivalent. Regexes: 'begin\\{table\\}\\[H\\]', 'end\\{table\\}'; must-not 'tbl-pos'.",
+   "notes": "Missed by DeepWiki.",
+   "review_group": "floats",
+   "format": "latex"
+  },
+  {
+   "id": "margin-content-column-margin-aside",
+   "name": "Margin content (.column-margin, .aside)",
+   "sources": [
+    "tex-review:margin-citations-layout:deepwiki#6"
+   ],
+   "tests": [
+    "tex/new/margin-latex.qmd",
+    "tex/new/pdf-margin-div-latex.qmd",
+    "tex/new/ported/captionless-margin-image.qmd",
+    "tex/q1/2023/09/27/7041-d.qmd",
+    "tex/q1/2023/09/27/7041-e.qmd",
+    "tex/q1/2024/05/06/9593.qmd",
+    "tex/q1/2023/03/17/4867.qmd",
+    "tex/q1/crossrefs/float/latex/latex-margin-figure.qmd"
+   ],
+   "q1_candidates": [
+    "tests/docs/smoke-all/2024/05/06/9582.qmd"
+   ],
+   "coverage": "strong",
+   "q2_status": "implemented-and-verified (.column-margin div, margin figure, captionless margin image; .aside alias unverified)",
+   "new_test_spec": "Gap: the .aside alias for LaTeX (Quarto 1 treats aside as column-margin in latex.lua isMarginEnv). Input: a div with class aside holding ASIDE_TEXT and an image with class aside and a caption. Must: marginnote{begin{footnotesize}\\s*ASIDE_TEXT; begin{marginfigure}; usepackage{marginnote}. Must-not: the literal word aside in the .tex; begin{figure}.",
+   "notes": "Overall strong for .column-margin; the one unverified variant is .aside. Also no test for shift/alignment attributes (Typst-only in Quarto 1) or for offset on a text-only div beyond 7041-d/e.",
+   "review_group": "margin-citations-layout",
+   "deepwiki_no": 6,
+   "format": "latex"
+  },
+  {
+   "id": "full-width-and-wide-content-column-screen-column-page-inset-body-outset",
+   "name": "Full-width and wide content (column-screen, column-page, *-inset, body-outset)",
+   "sources": [
+    "tex-review:margin-citations-layout:deepwiki#7"
+   ],
+   "tests": [
+    "tex/new/wide-columns-latex.qmd",
+    "tex/new/pdf-column-page-latex.qmd",
+    "tex/new/pdf-column-screen-latex.qmd",
+    "tex/q1/2023/03/17/4867.qmd"
+   ],
+   "q1_candidates": [
+    "tests/docs/smoke-all/article-layout/tables/plain-table-full.qmd",
+    "tests/docs/smoke-all/2025/03/21/issue-12344.qmd"
+   ],
+   "coverage": "adequate",
+   "q2_status": "implemented-and-verified for column-page/column-screen on a figure and on a text div; table*, -left variants, inset/outset unverified",
+   "new_test_spec": "Add table* and the non-wide variants. Input: a captioned markdown table with {.column-page-right} (tbl label), a figure with {.column-page-left}, a figure with {.column-body-outset}, and a figure with {.column-screen-inset}. Must: begin{table*}[\\s\\S]*end{table*}; begin{figure*} exactly once (for the screen/page-right figure only). Must-not: the column- class names; begin{figure*} around the -left figure (isStarEnv excludes -left); a marginfigure. In Quarto 1 latex.lua, isStarEnv matches ^column-screen and ^column-page except names ending in -left, so body-outset and the *-inset names give plain figure/table in LaTeX; a test should pin that they do not error and emit a normal figure.",
+   "notes": "In Quarto 1 the *-inset and body-outset classes have no LaTeX effect (only the Typst writer maps them), so absence of LaTeX tests for them is acceptable, but a pin that they leave no stray class text is cheap. Wide column on a plain text div becomes figure* in Quarto 1 (latexOtherEnv); the PDF tests do not check that markup.",
+   "review_group": "margin-citations-layout",
+   "deepwiki_no": 7,
+   "format": "latex"
+  },
+  {
+   "id": "margin-figures-and-margin-tables",
+   "name": "Margin figures and margin tables",
+   "sources": [
+    "tex-review:margin-citations-layout:deepwiki#8"
+   ],
+   "tests": [
+    "tex/new/margin-latex.qmd",
+    "tex/new/pdf-margin-figure-latex.qmd",
+    "tex/new/pdf-margin-table-latex.qmd",
+    "tex/q1/article-layout/tables/compute-table-margin.qmd",
+    "tex/q1/2023/09/27/7041-d.qmd"
+   ],
+   "q1_candidates": [
+    "tests/docs/smoke-all/article-layout/tables/tufte.qmd"
+   ],
+   "coverage": "adequate",
+   "q2_status": "figures implemented-and-verified; margin tables with caption known-missing (margintable not emitted) via expect-fail; uncaptioned table in a margin div positioned correctly in the PDF",
+   "new_test_spec": "Split compute-table-margin into a markdown-only twin without knitr, so the margintable gap is testable everywhere and independent of the hyperref cross-reference gap. Input: a pipe table with caption {#tbl-m .column-margin}. Must: begin{margintable}; begin{longtable}; caption{label{tbl-m}; end{longtable}[\\s\\S]*end{margintable}. Must-not: marginnote{ around the table (Quarto 1 skips marginnote when a table is present, quarto-post/latex.lua line 252).",
+   "notes": "Uncaptioned margin tables pass; captioned margin tables are the gap. No test combines a margin figure with a citation or a footnote in its caption (the fixtures directory has caption-footnote.qmd, not inspected).",
+   "review_group": "margin-citations-layout",
+   "deepwiki_no": 8,
+   "format": "latex"
+  },
+  {
+   "id": "margin-citations-citation-location-margin-citeproc-biblatex-natbib",
+   "name": "Margin citations (citation-location: margin; citeproc/biblatex/natbib)",
+   "sources": [
+    "tex-review:margin-citations-layout:deepwiki#11"
+   ],
+   "tests": [
+    "tex/q1/article-layout/margin-citations/citation-margin-natbib.qmd",
+    "tex/q1/article-layout/margin-citations/citation-margin-biblatex.qmd",
+    "tex/q1/article-layout/margin-citations/citation-margin-citeproc.qmd",
+    "tex/new/citation-margin-latex-xfail.qmd",
+    "tex/new/pdf-citation-margin-latex-xfail.qmd",
+    "tex/new/pdf-margin-position-latex.qmd",
+    "tex/q1/2024/05/06/9593.qmd"
+   ],
+   "q1_candidates": [
+    "tests/docs/smoke-all/article-layout/margin-citations/citation-margin-citeproc.qmd"
+   ],
+   "coverage": "adequate",
+   "q2_status": "natbib and biblatex implemented-unverified at the margin level (cite commands present, margin wrapper not asserted); citeproc margin known-missing via expect-fail twins",
+   "new_test_spec": "Strengthen the natbib/biblatex ports without new inputs: add must-match 'marginpar\\{\\\\begin\\{footnotesize\\}' and 'usepackage\\{marginnote\\}' and, for natbib, 'usepackage\\{bibentry\\}' and 'nobibliography\\*', for biblatex 'usepackage\\{biblatex\\}'; add must-not for a trailing 'begin{CSLReferences}' (citeproc) and for the printed bibliography heading. Add a case of a citation inside a figure caption and inside a table caption (Quarto 1 cites.lua handles both: citePlaceholderInlineWithProtection / marginCitePlaceholderWithProtection) expecting protect marginnote in the caption.",
+   "notes": "Fixtures at crates/quarto-core/tests/fixtures/tex/fixup-bibliography/{margin-natbib,margin-biblatex,margin-citeproc}*.qmd exist (plan 4.3); I did not inspect their assertions.",
+   "review_group": "margin-citations-layout",
+   "deepwiki_no": 11,
+   "format": "latex"
+  },
+  {
+   "id": "panel-tabsets",
+   "name": "Panel tabsets",
+   "sources": [
+    "tex-review:margin-citations-layout:deepwiki#15"
+   ],
+   "tests": [
+    "tex/new/panel-tabset-latex.qmd",
+    "tex/new/pdf-tabset-latex.qmd"
+   ],
+   "q1_candidates": [
+    "tests/docs/smoke-all/2026/02/04/issue-13992-nested-tabset.qmd"
+   ],
+   "coverage": "strong",
+   "q2_status": "implemented-and-verified (flattened to headings at the source level)",
+   "notes": "Minor gaps: tabset containing a code cell or a figure, nested tabsets, and the empty-tabset warning.",
+   "review_group": "margin-citations-layout",
+   "deepwiki_no": 15,
+   "format": "latex"
+  },
+  {
+   "id": "reference-location-margin-footnotes-become-sidenotes",
+   "name": "reference-location: margin (footnotes become sidenotes)",
+   "sources": [
+    "tex-review:margin-citations-layout:deepwiki#6b"
+   ],
+   "tests": [
+    "tex/new/margin-latex.qmd",
+    "tex/new/pdf-sidenote-latex.qmd",
+    "tex/new/footnotes-latex.qmd",
+    "tex/new/footnotes-latex-xfail.qmd",
+    "tex/q1/2023/11/13/7534.qmd"
+   ],
+   "q1_candidates": [
+    "tests/docs/smoke-all/2023/03/03/article-layout/table-endnotes-4324.qmd"
+   ],
+   "coverage": "strong",
+   "q2_status": "implemented-and-verified for plain footnotes; table-cell footnote known-missing via expect-fail twin",
+   "notes": "Good control/positive pair. Gap: sidenotes inside a table or a figure caption under margin mode (Quarto 1 has special caption-footnote handling; fixtures exist at crates/quarto-core/tests/fixtures/tex/fixup-margin/{table-footnote-float,caption-footnote}.qmd but I did not inspect their assertions).",
+   "review_group": "margin-citations-layout",
+   "deepwiki_no": "6b",
+   "format": "latex"
+  },
+  {
+   "id": "beamer-output",
+   "name": "Beamer output",
+   "sources": [
+    "tex-review:margin-citations-layout:extra"
+   ],
+   "tests": [
+    "tex/new/beamer-frames-latex.qmd",
+    "tex/q1/2023/09/22/beamer-numsec.qmd",
+    "tex/q1/2026/07/22/beamer-logooptions.qmd",
+    "tex/q1/conditional-content/when-format.qmd",
+    "tex/q1/2025/12/09/13775-beamer-variants.qmd"
+   ],
+   "q1_candidates": [
+    "tests/docs/smoke-all/2023/05/15/5536-codefilename-beamer.qmd",
+    "tests/docs/smoke-all/2023/11/09/3650.qmd",
+    "tests/docs/smoke-all/2025/05/19/issue-12775.qmd"
+   ],
+   "coverage": "adequate",
+   "q2_status": "frames, sections, columns, notes, titlepage, number-sections, logooptions and when-format implemented-and-verified; format-variant syntax known-missing via expect-fail; themes, incremental lists, slide-level, aspectratio and column valign not tested",
+   "new_test_spec": "Beamer options not covered: incremental lists, slide-level, theme, aspectratio, .nonincremental/.notes and pause. Input: format: beamer with incremental: true, slide-level: 2, theme: metropolis, aspectratio: 169, a bullet list, and '. . .'. Must: 'documentclass\\[[^\\]]*aspectratio=169[^\\]]*\\]\\{beamer\\}'; 'usetheme\\{metropolis\\}'; 'begin\\{itemize\\}\\[<\\+->\\]'; 'pause'. Must-not: 'documentclass.*\\{article\\}'.",
+   "notes": "Only 4 passing beamer documents; beamer is untested in the book and PDF-standard tiers. The ported when-format document tests the generic conditional content mechanism, not Beamer-specific output.",
+   "review_group": "margin-citations-layout",
+   "format": "latex"
+  },
+  {
+   "id": "bibliography-placement-refs-div-and-refs-suppress-options",
+   "name": "Bibliography placement (#refs div) and refs/suppress options",
+   "sources": [
+    "tex-review:margin-citations-layout:extra"
+   ],
+   "tests": [
+    "tex/q1/citations/citeproc-refs-position.qmd",
+    "tex/q1/citations/natbib-refs-position.qmd",
+    "tex/q1/citations/biblatex-refs-position.qmd",
+    "tex/book/crossref-bib/index.qmd",
+    "tex/book/pdf-book/index.qmd"
+   ],
+   "q1_candidates": [
+    "tests/docs/smoke-all/2023/12/04/7784 (refs.bib present)"
+   ],
+   "coverage": "strong",
+   "q2_status": "implemented-and-verified for the three cite methods; refs-location is not a Quarto 1 option, no test applies",
+   "new_test_spec": "No Quarto 1 key named refs-location exists in v1.11.9 (git grep finds nothing). Untested neighbours: suppress-bibliography under citeproc (must-not begin{CSLReferences} and no References heading), and a document with no refs div (the bibliography should be appended at the end). Spec: bibliography: refs.bib, suppress-bibliography: true, cite [@smith2020]; must: smith-style author-year in text; must-not: CSLReferences, 'phantomsection.*label\\{refs\\}'.",
+   "notes": "The placement trio is the best-measured citation area.",
+   "review_group": "margin-citations-layout",
+   "format": "latex"
+  },
+  {
+   "id": "citations-with-citeproc-in-latex-pdf-default-cite-method",
+   "name": "Citations with citeproc in LaTeX/PDF (default cite-method)",
+   "sources": [
+    "tex-review:margin-citations-layout:extra"
+   ],
+   "tests": [
+    "tex/new/pdf-citations-latex.qmd",
+    "tex/q1/citations/citeproc-refs-position.qmd"
+   ],
+   "q1_candidates": [],
+   "coverage": "adequate",
+   "q2_status": "implemented-and-verified in the PDF; .tex shape checked loosely",
+   "new_test_spec": "Untested options (each needs a small doc with refs.bib): csl (a numeric style such as ieee.csl; must: bracketed numeric citations in the PDF), nocite (must: uncited entry in bibliography), suppress-bibliography (must-not: begin{CSLReferences}), link-citations: true (must: hyperlink{ref-smith2020} in the .tex), citation with locator and prefix ([see @smith2020, p. 4]; must: 'see Smith 2020, p. 4' in PDF), and lang-specific CSL punctuation. Quarto 1 has no dedicated smoke tests for these in LaTeX.",
+   "notes": "Fixtures exist at crates/quarto-core/tests/fixtures/tex/bibliography/{citeproc,table-citation}.qmd (not inspected).",
+   "review_group": "margin-citations-layout",
+   "format": "latex"
+  },
+  {
+   "id": "biblatex-cite-method-biblatex",
+   "name": "biblatex (cite-method: biblatex)",
+   "sources": [
+    "tex-review:margin-citations-layout:extra"
+   ],
+   "tests": [
+    "tex/q1/citations/biblatex-refs-position.qmd",
+    "tex/q1/article-layout/margin-citations/citation-margin-biblatex.qmd"
+   ],
+   "q1_candidates": [],
+   "coverage": "adequate",
+   "q2_status": "implemented-and-verified for #refs placement and compile; cite command forms and options unverified",
+   "new_test_spec": "Input: cite-method: biblatex, biblatexoptions: [style=authoryear], bibliography: refs.bib. Must: 'usepackage\\[[^\\]]*style=authoryear[^\\]]*\\]\\{biblatex\\}'; 'addbibresource\\{refs\\.bib\\}'; 'textcite\\{smith2020\\}'; 'autocite\\{smith2020\\}'; 'printbibliography'. Must-not: 'CSLReferences'. Verify the exact macros against a Quarto 1 render of the same document (not done here).",
+   "notes": "The PDF leg needs biber on the machine; whether it runs here is not recorded in docs.json.",
+   "review_group": "margin-citations-layout",
+   "format": "latex"
+  },
+  {
+   "id": "natbib-cite-method-natbib",
+   "name": "natbib (cite-method: natbib)",
+   "sources": [
+    "tex-review:margin-citations-layout:extra"
+   ],
+   "tests": [
+    "tex/q1/citations/natbib-refs-position.qmd",
+    "tex/q1/article-layout/margin-citations/citation-margin-natbib.qmd"
+   ],
+   "q1_candidates": [],
+   "coverage": "adequate",
+   "q2_status": "implemented-and-verified for #refs placement and compile; cite command forms and package options unverified",
+   "new_test_spec": "Input: cite-method: natbib, natbiboptions: [numbers], biblio-style: plainnat, bibliography: refs.bib, body 'Narrative @smith2020 and parenthetical [@smith2020]'. Must: 'usepackage\\[numbers\\]\\{natbib\\}' (or the Pandoc template's option form); 'citet\\{smith2020\\}'; 'citep\\{smith2020\\}'; 'bibliographystyle\\{plainnat\\}'; 'bibliography\\{refs\\.bib\\}'. Must-not: 'begin\\{CSLReferences\\}'; 'citeproc'. These come from the Pandoc latex template and Pandoc natbib writer that Quarto 1 uses unchanged.",
+   "notes": "Use of cite-method is exercised only through the two ports above.",
+   "review_group": "margin-citations-layout",
+   "format": "latex"
+  }
+ ]
+}

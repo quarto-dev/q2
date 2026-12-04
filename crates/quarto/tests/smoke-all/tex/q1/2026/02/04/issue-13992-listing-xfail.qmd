@@ -1,0 +1,22 @@
+---
+title: "Conditional visibility with listing (#13992)"
+keep-tex: true
+keep-typ: true
+_quarto:
+  tests:
+    pdf:
+      expect-fail: "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)"
+      ensureLatexFileRegexMatches:
+        -
+          - 'Listing~\\ref\{lst-cond\}'
+        - []
+---
+
+See @lst-cond for conditional listing.
+
+::: {#lst-cond .content-visible unless-format="html"}
+```python
+# Listing content visible
+print("hello")
+```
+:::

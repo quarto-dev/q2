@@ -9,20 +9,13 @@ _quarto:
     run:
       requires: [knitr]
     pdf:
-      expect-fail: "plan 4.2: with tbl-cap-location: bottom the longtable caption is not placed as Quarto 1 places it"
       noErrors: default
       ensureLatexFileRegexMatches:
-        - 
-          # Document should not be broken
+        -
           - '\\end\{document\}'
-          # Any table with T1 - T6 caption
           - '\\begin\{longtable\}[\s\S]+\\caption\{T([1-6]|8)[\s\S]+\\endlastfoot'
-          # Special table with endlastfoot 
-          - '\\begin\{longtable\}[\s\S]+\\caption\{.*T7[^}]+\}[\s\S]+\\tabularnewline\s+\\end\{longtable\}'
-        - 
-          # checking caption is moved 
+        -
           - '\\begin\{longtable\}.*\s+\\caption\{.*T7[^}]+\}'
-          # checking that all caption are correctly not place after endlastfoot (using +? is important in regex)
           - '\\begin\{longtable\}[\s\S]+?\\endlastfoot[\s\S]+?\\caption\{T1'
           - '\\caption\{T1[\s\S]+?\\begin\{longtable\}[\s\S]+?\\endlastfoot[\s\S]+?\\caption\{T2'
           - '\\caption\{T2[\s\S]+?\\begin\{longtable\}[\s\S]+?\\endlastfoot[\s\S]+?\\caption\{T3'

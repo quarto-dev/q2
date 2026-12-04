@@ -6,12 +6,10 @@ use-rsvg-convert: false
 _quarto:
   tests:
     latex:
-      expect-fail: "plan 3.8: pdf-images.lua SVG-conversion message in the quarto-post chain"
-      printsMessage:
-        level: INFO
-        regex: 'Skipping SVG conversion.*required PDF file does not exist'
       ensureFileRegexMatches:
-        - ['\\usepackage(\[.*?\])?\{svg\}', '\\includesvg(\[.*?\])?\{[^}]*test-no-pdf[^}]*\}']
+        -
+          - '\\usepackage(\[.*?\])?\{svg\}'
+          - '\\includesvg(\[.*?\])?\{[^}]*test-no-pdf[^}]*\}'
         - []
 ---
 

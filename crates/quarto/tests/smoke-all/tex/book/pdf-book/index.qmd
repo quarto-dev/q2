@@ -1,0 +1,20 @@
+---
+_quarto:
+  render-project: true
+  tests:
+    pdf:
+      expect-fail: "plan 3.6: bd-lpqbea8c: a book project cannot render to pdf (Q-5-33); Quarto 1 builds one book PDF"
+      ensurePdfRegexMatches:
+        -
+          - 'Part One'
+          - '1\s+First chapter'
+          - '2\s+Second chapter'
+          - 'A\s+Extra'
+          - 'CHAPTWO_TEXT sees Chapter 1'
+        -
+          - 'Chapter\s*\?\?'
+---
+
+# Preface {.unnumbered}
+
+PREFACE_TEXT

@@ -6,12 +6,20 @@
 # document's own `_quarto.tests` (checked by `tex_smoke_layout`). `difference`
 # is one sentence per deliberate departure from Quarto 1 (listed on plan 10.3's page).
 # Owners are provisional where a spec is tagged: the tag names the plan.
+# Quarto 1 confirmation (LaTeX test audit plan 3.5, rerun on v1.11.9, the latest stable release,
+# on 2026-12-05; TinyTeX with TeX Live 2026, lualatex): every document of plans 3.2 and 3.3 passes
+# except `2023/11/13/7534.qmd`, which carries the q2 block-footnote edit below (its Quarto 1 original
+# passes). The ported text is v1.11.6's; none of these files differs in v1.11.9. Quarto 1 v1.11.6
+# could not compile the `pdf-standard` documents on TeX Live 2026 (KOMA-Script 3.49.3 rejects
+# `\DocumentMetadata`, quarto-cli #15143, fixed by #15154 in v1.11.7). Quirk: the message check of
+# `pdf-standard/caption-not-alt-ua-xfail.qmd` passes on Quarto 1 only when the file name is at most
+# 18 characters (the same content as `cna-s.qmd` passes; as `caption-not-alt-ua-xf.qmd` it fails), so
+# a Quarto 1 run of that twin must use a short copy.
+
 [[fixture]]
 path = "2023/01/03/code-annote-latex.qmd"
 feature = "code-annotations"
-requires = ["julia"]
-expect-fail = { "latex" = "plan 9.8: the Julia engine run fails here (QuartoNotebookRunner: startpath must be non-empty)" }
-plan = "9.8"
+difference = "the `tests.run.requires: [julia]` gate and the stale `expect-fail` (plan 9.8) are removed: the harness gate only knows markdown, knitr and jupyter, so it skipped the document on every machine. The assertions check annotation markup, which holds whether or not the `{julia}` cell executes; the Julia engine runs the cell whenever `julia` is on PATH (juliaup 1.12.7 here)"
 
 [[fixture]]
 path = "2023/03/07/callout-footnote.qmd"
@@ -41,8 +49,16 @@ path = "2023/11/02/7262.qmd"
 feature = "other"
 gates = ["compile", "r-knitr"]
 requires = ["knitr"]
+difference = "the assertions that fail on q2 moved to 2023/11/02/7262-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.2); the regex lists are re-flowed one item per line"
+
+[[fixture]]
+path = "2023/11/02/7262-xfail.qmd"
+feature = "other"
+gates = ["compile", "r-knitr"]
+requires = ["knitr"]
 expect-fail = { "pdf" = "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)" }
 plan = "4.2"
+split-of = "2023/11/02/7262.qmd"
 
 [[fixture]]
 path = "2023/11/14/7568.qmd"
@@ -75,8 +91,14 @@ plan = "4.2"
 [[fixture]]
 path = "2024/09/26/issue-10894-3.qmd"
 feature = "callouts"
+difference = "the assertions that fail on q2 moved to 2024/09/26/issue-10894-3-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.2); the regex lists are re-flowed one item per line"
+
+[[fixture]]
+path = "2024/09/26/issue-10894-3-xfail.qmd"
+feature = "callouts"
 expect-fail = { "latex" = "plan 4.2: a custom crossref-tip-prefix and the language callout title are not applied, and the reference is hyperref (bd-7sv0izmz)" }
 plan = "4.2"
+split-of = "2024/09/26/issue-10894-3.qmd"
 
 [[fixture]]
 path = "2025/11/10/13661.qmd"
@@ -107,24 +129,42 @@ plan = "2.2"
 [[fixture]]
 path = "2026/02/03/syntax-highlighting-none-code-annotations.qmd"
 feature = "code-annotations"
+difference = "the assertions that fail on q2 moved to 2026/02/03/syntax-highlighting-none-code-annotations-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.2); the regex lists are re-flowed one item per line"
+
+[[fixture]]
+path = "2026/02/03/syntax-highlighting-none-code-annotations-xfail.qmd"
+feature = "code-annotations"
 expect-fail = { "latex" = "plan 4.5: with syntax-highlighting: none a code annotation is still written as a highlighted Shaded block with no (1) marker" }
 plan = "4.5"
+split-of = "2026/02/03/syntax-highlighting-none-code-annotations.qmd"
 
 [[fixture]]
 path = "2026/02/04/issue-13992-figure.qmd"
 feature = "floats-crossrefs"
 gates = ["compile"]
+difference = "the html, typst and native specs are cut (q2 warns about the unresolved `@fig-cond` there; see the strand named in plan 4.6) and a bare brace is escaped; the assertions that fail on q2 moved to 2026/02/04/issue-13992-figure-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.2); the regex lists are re-flowed one item per line"
+
+[[fixture]]
+path = "2026/02/04/issue-13992-figure-xfail.qmd"
+feature = "floats-crossrefs"
+gates = ["compile"]
 expect-fail = { "pdf" = "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)" }
 plan = "4.2"
-difference = "the html, typst and native specs are cut (q2 warns about the unresolved `@fig-cond` there; see the strand named in plan 4.6) and a bare brace is escaped"
+split-of = "2026/02/04/issue-13992-figure.qmd"
 
 [[fixture]]
 path = "2026/02/04/issue-13992-listing.qmd"
 feature = "listings-highlighting"
 gates = ["compile"]
+difference = "the html, typst and native specs are cut (q2 warns about the unresolved `@lst-cond` there) and a bare brace is escaped; the assertions that fail on q2 moved to 2026/02/04/issue-13992-listing-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.2); the regex lists are re-flowed one item per line"
+
+[[fixture]]
+path = "2026/02/04/issue-13992-listing-xfail.qmd"
+feature = "listings-highlighting"
+gates = ["compile"]
 expect-fail = { "pdf" = "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)" }
 plan = "4.2"
-difference = "the html, typst and native specs are cut (q2 warns about the unresolved `@lst-cond` there) and a bare brace is escaped"
+split-of = "2026/02/04/issue-13992-listing.qmd"
 
 [[fixture]]
 path = "2026/02/04/issue-13992-nested-callout.qmd"
@@ -241,22 +281,38 @@ difference = "support file added: `img/surus.jpg` (see issue-2492-b.qmd)"
 [[fixture]]
 path = "crossrefs/float/latex/latex-float-1.qmd"
 feature = "floats-crossrefs"
+difference = "the assertions that fail on q2 moved to crossrefs/float/latex/latex-float-1-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.2); the regex lists are re-flowed one item per line"
+
+[[fixture]]
+path = "crossrefs/float/latex/latex-float-1-xfail.qmd"
+feature = "floats-crossrefs"
 expect-fail = { "latex" = "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)" }
 plan = "4.2"
+split-of = "crossrefs/float/latex/latex-float-1.qmd"
 
 [[fixture]]
 path = "crossrefs/float/latex/latex-float-2.qmd"
 feature = "floats-crossrefs"
+difference = "support file added: `img/surus.jpg` (see issue-2492-b.qmd); the assertions that fail on q2 moved to crossrefs/float/latex/latex-float-2-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.2); the regex lists are re-flowed one item per line"
+
+[[fixture]]
+path = "crossrefs/float/latex/latex-float-2-xfail.qmd"
+feature = "floats-crossrefs"
 expect-fail = { "latex" = "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)" }
 plan = "4.2"
-difference = "support file added: `img/surus.jpg` (see issue-2492-b.qmd)"
+split-of = "crossrefs/float/latex/latex-float-2.qmd"
 
 [[fixture]]
 path = "crossrefs/float/latex/latex-float-3.qmd"
 feature = "floats-crossrefs"
+difference = "support file added: `img/surus.jpg` (see issue-2492-b.qmd); the assertions that fail on q2 moved to crossrefs/float/latex/latex-float-3-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.2); the regex lists are re-flowed one item per line"
+
+[[fixture]]
+path = "crossrefs/float/latex/latex-float-3-xfail.qmd"
+feature = "floats-crossrefs"
 expect-fail = { "latex" = "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)" }
 plan = "4.2"
-difference = "support file added: `img/surus.jpg` (see issue-2492-b.qmd)"
+split-of = "crossrefs/float/latex/latex-float-3.qmd"
 
 [[fixture]]
 path = "crossrefs/float/latex/latex-float-4.qmd"
@@ -337,10 +393,20 @@ path = "latex/table-captions-bottom.qmd"
 feature = "tables"
 gates = ["compile", "r-knitr"]
 requires = ["knitr"]
+
+# Plan 7.5: the PDF-text tier (3 margin-citation and 8 pdf-standard documents), landed as they are.
+difference = "the assertions that fail on q2 moved to latex/table-captions-bottom-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.2); the regex lists are re-flowed one item per line"
+
+[[fixture]]
+path = "latex/table-captions-bottom-xfail.qmd"
+feature = "tables"
+gates = ["compile", "r-knitr"]
+requires = ["knitr"]
 expect-fail = { "pdf" = "plan 4.2: with tbl-cap-location: bottom the longtable caption is not placed as Quarto 1 places it" }
 plan = "4.2"
 
 # Plan 7.5: the PDF-text tier (3 margin-citation and 8 pdf-standard documents), landed as they are.
+split-of = "latex/table-captions-bottom.qmd"
 
 [[fixture]]
 path = "article-layout/margin-citations/citation-margin-biblatex.qmd"
@@ -364,8 +430,15 @@ plan = "4.4"
 path = "pdf-standard/caption-not-alt-ua.qmd"
 feature = "pdf-standard"
 gates = ["compile", "rsvg-convert"]
+difference = "the assertions that fail on q2 moved to pdf-standard/caption-not-alt-ua-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.2); the regex lists are re-flowed one item per line"
+
+[[fixture]]
+path = "pdf-standard/caption-not-alt-ua-xfail.qmd"
+feature = "pdf-standard"
+gates = ["compile", "rsvg-convert"]
 expect-fail = { "pdf" = "plan 3.6: bd-k78yb2wa: a figure caption is written as alt= on includegraphics (Quarto 1 suppresses caption-as-alt for LaTeX floats), so tagpdf never warns about missing alt text" }
 plan = "3.6"
+split-of = "pdf-standard/caption-not-alt-ua.qmd"
 
 [[fixture]]
 path = "pdf-standard/latex-combined.qmd"
@@ -407,5 +480,220 @@ plan = "3.6"
 path = "pdf-standard/ua-missing-title.qmd"
 feature = "pdf-standard"
 gates = ["compile"]
+difference = "the assertions that fail on q2 moved to pdf-standard/ua-missing-title-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.2); the regex lists are re-flowed one item per line"
+
+[[fixture]]
+path = "pdf-standard/ua-missing-title-xfail.qmd"
+feature = "pdf-standard"
+gates = ["compile"]
 expect-fail = { "pdf" = "D2: verapdf validation is deferred (Quarto 1 prints the validation warning only with verapdf installed)" }
 plan = "3.6"
+split-of = "pdf-standard/ua-missing-title.qmd"
+
+[[fixture]]
+path = "pdf-standard/latex-pdfa-accessible.qmd"
+feature = "pdf-standard"
+gates = ["compile"]
+# LaTeX test audit plan 3.3: a Quarto 1 document the epic had not ported.
+
+[[fixture]]
+path = "pdf-standard/latex-pdfa3b.qmd"
+feature = "pdf-standard"
+gates = ["compile"]
+# LaTeX test audit plan 3.3: a Quarto 1 document the epic had not ported.
+
+[[fixture]]
+path = "pdf-standard/latex-ua1-filtered.qmd"
+feature = "pdf-standard"
+gates = ["compile"]
+# LaTeX test audit plan 3.3: a Quarto 1 document the epic had not ported.
+difference = "the assertions that fail on q2 moved to pdf-standard/latex-ua1-filtered-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.3); the regex lists are re-flowed one item per line"
+
+[[fixture]]
+path = "pdf-standard/latex-unsupported-warning.qmd"
+feature = "pdf-standard"
+gates = ["compile"]
+# LaTeX test audit plan 3.3: a Quarto 1 document the epic had not ported.
+difference = "the assertions that fail on q2 moved to pdf-standard/latex-unsupported-warning-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.3); the regex lists are re-flowed one item per line"
+
+[[fixture]]
+path = "pdf-standard/pdfversion-numeric.qmd"
+feature = "pdf-standard"
+gates = ["compile"]
+# LaTeX test audit plan 3.3: a Quarto 1 document the epic had not ported.
+
+[[fixture]]
+path = "pdf-standard/ua-figure-missing-alt.qmd"
+feature = "pdf-standard"
+gates = ["compile"]
+# LaTeX test audit plan 3.3: a Quarto 1 document the epic had not ported.
+
+[[fixture]]
+path = "pdf-standard/ua-image-alt-text.qmd"
+feature = "pdf-standard"
+gates = ["compile"]
+# LaTeX test audit plan 3.3: a Quarto 1 document the epic had not ported.
+difference = "the assertions that fail on q2 moved to pdf-standard/ua-image-alt-text-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.3); the regex lists are re-flowed one item per line"
+
+[[fixture]]
+path = "pdf-standard/ua-math-test.qmd"
+feature = "pdf-standard"
+gates = ["compile"]
+# LaTeX test audit plan 3.3: a Quarto 1 document the epic had not ported.
+
+[[fixture]]
+path = "pdf-standard/ua-math-with-alt.qmd"
+feature = "pdf-standard"
+gates = ["compile"]
+# LaTeX test audit plan 3.3: a Quarto 1 document the epic had not ported.
+difference = "the assertions that fail on q2 moved to pdf-standard/ua-math-with-alt-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.3); the regex lists are re-flowed one item per line"
+
+[[fixture]]
+path = "pdf-standard/ua-missing-alt.qmd"
+feature = "pdf-standard"
+gates = ["compile"]
+# LaTeX test audit plan 3.3: a Quarto 1 document the epic had not ported.
+
+[[fixture]]
+path = "pdf-standard/ua2-unlabeled-figure-caption.qmd"
+feature = "pdf-standard"
+gates = ["compile"]
+# LaTeX test audit plan 3.3: a Quarto 1 document the epic had not ported.
+
+[[fixture]]
+path = "2024/02/14/8733.qmd"
+feature = "images"
+# LaTeX test audit plan 3.3: a Quarto 1 document the epic had not ported.
+difference = "support file added: `test_image_r.jpg` (a copy of `elephant.jpg`; Quarto 1 does not ship it, and q2 warns about a missing image, Q-5-6)"
+
+[[fixture]]
+path = "2024/06/21/10091.qmd"
+feature = "images"
+# LaTeX test audit plan 3.3: a Quarto 1 document the epic had not ported.
+difference = "support file added: `dummy.png` (a copy of `surus.png`; Quarto 1 does not ship it, and q2 warns about a missing image, Q-5-6)"
+
+[[fixture]]
+path = "2023/03/01/issue-4568.qmd"
+feature = "floats-crossrefs"
+gates = ["r-knitr"]
+requires = ["knitr"]
+# LaTeX test audit plan 3.3: a Quarto 1 document the epic had not ported.
+difference = "a `tests.run.requires: [knitr]` block is added so the document skips without R; and the assertions that fail on q2 moved to 2023/03/01/issue-4568-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.3); the regex lists are re-flowed one item per line"
+
+[[fixture]]
+path = "2023/12/19/7045.qmd"
+feature = "floats-crossrefs"
+gates = ["jupyter"]
+requires = ["jupyter"]
+expect-fail = { latex = "plan 3.6: the outer \\begin{figure} of a layout-ncol cell has no [t] although the cell sets fig-pos: t; the subfigures are \\begin{figure}[H]" }
+plan = "3.6"
+# LaTeX test audit plan 3.3: a Quarto 1 document the epic had not ported.
+difference = "a `tests.run.requires: [jupyter]` block is added so the document skips without Jupyter"
+
+[[fixture]]
+path = "2023/09/27/7041-d.qmd"
+feature = "margin-sidenotes"
+# LaTeX test audit plan 3.3: a Quarto 1 document the epic had not ported.
+
+[[fixture]]
+path = "2023/11/13/7534.qmd"
+feature = "footnotes"
+# LaTeX test audit plan 3.3: a Quarto 1 document the epic had not ported.
+difference = "the indented footnote continuation becomes a block footnote (`::: ^note`), because qmd has no indented code blocks (Q-2-59)"
+
+[[fixture]]
+path = "2023/03/17/4867.qmd"
+feature = "margin-sidenotes"
+# LaTeX test audit plan 3.3: a Quarto 1 document the epic had not ported.
+difference = "the unclosed quote in `when-format=\"HTML}` is closed (`\"HTML\"}`); qmd rejects the original with a parse error"
+
+[[fixture]]
+path = "2026/10/05/issue-14982-level-two.qmd"
+feature = "headings-raw-content-visibility"
+gates = ["compile"]
+# LaTeX test audit plan 3.3: a Quarto 1 document the epic had not ported.
+
+[[fixture]]
+path = "2026/06/30/14575.qmd"
+feature = "tables"
+gates = ["compile"]
+# LaTeX test audit plan 3.3: a Quarto 1 document the epic had not ported.
+difference = "the assertions that fail on q2 moved to 2026/06/30/14575-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.3); the regex lists are re-flowed one item per line"
+
+[[fixture]]
+path = "crossrefs/float/latex/latex-raw-table-env-1.qmd"
+feature = "floats-crossrefs"
+gates = ["compile"]
+expect-fail = { "pdf" = "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz); the unresolved crossref warning also fails the implicit no-warnings check" }
+# LaTeX test audit plan 3.3: a Quarto 1 document the epic had not ported.
+
+[[fixture]]
+path = "2025/03/31/383.qmd"
+feature = "math"
+# LaTeX test audit plan 3.3: a Quarto 1 document the epic had not ported.
+difference = "the assertions that fail on q2 moved to 2025/03/31/383-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.3); the regex lists are re-flowed one item per line"
+
+[[fixture]]
+path = "2023/11/21/7655.qmd"
+feature = "tables"
+gates = ["compile", "r-knitr"]
+requires = ["knitr"]
+# LaTeX test audit plan 3.3: a Quarto 1 document the epic had not ported.
+difference = "a `tests.run.requires: [knitr]` block is added so the document skips without R; and the assertions that fail on q2 moved to 2023/11/21/7655-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.3); the regex lists are re-flowed one item per line"
+
+[[fixture]]
+path = "2023/03/01/issue-4568-xfail.qmd"
+feature = "floats-crossrefs"
+gates = ["r-knitr"]
+requires = ["knitr"]
+expect-fail = { "latex" = "plan 3.6: fig-env and fig-pos are not applied to a figure (the .tex has no \\begin{figure*}[htb])" }
+split-of = "2023/03/01/issue-4568.qmd"
+
+[[fixture]]
+path = "2023/11/21/7655-xfail.qmd"
+feature = "tables"
+gates = ["compile", "r-knitr"]
+requires = ["knitr"]
+expect-fail = { "pdf" = "plan 3.6: a longtable with multiline column widths is written without the p{} column spec and without minipage headers" }
+split-of = "2023/11/21/7655.qmd"
+
+[[fixture]]
+path = "2026/06/30/14575-xfail.qmd"
+feature = "tables"
+gates = ["compile"]
+expect-fail = { "pdf" = "plan 3.6: a div float with a tbl-cap attribute is not given its bottom caption in the longtable foot (Quarto issue 14575, cases 4-6)" }
+split-of = "2026/06/30/14575.qmd"
+
+[[fixture]]
+path = "2025/03/31/383-xfail.qmd"
+feature = "math"
+expect-fail = { "html" = "plan 3.6: the HTML math is not written with the equation tag (`x + z \\tag{1}`) the Lua filter's edit and numbering should produce", "latex" = "plan 4.2: bd-7sv0izmz: an equation reference is not written Equation~\\ref{eq-x}" }
+split-of = "2025/03/31/383.qmd"
+
+[[fixture]]
+path = "pdf-standard/latex-ua1-filtered-xfail.qmd"
+feature = "pdf-standard"
+gates = ["compile"]
+expect-fail = { "pdf" = "plan 3.6: the unsupported-standard warning is worded 'LaTeX does not support PDF standard(s) ua-1; they were ignored.', not \"PDF standard 'ua-1' is not supported by LaTeX\" (Quarto 1)" }
+split-of = "pdf-standard/latex-ua1-filtered.qmd"
+
+[[fixture]]
+path = "pdf-standard/latex-unsupported-warning-xfail.qmd"
+feature = "pdf-standard"
+gates = ["compile"]
+expect-fail = { "pdf" = "plan 3.6: the unsupported-standard warning is worded 'LaTeX does not support PDF standard(s) a-1a; they were ignored.', not \"PDF standard 'a-1a' is not supported by LaTeX\" (Quarto 1)" }
+split-of = "pdf-standard/latex-unsupported-warning.qmd"
+
+[[fixture]]
+path = "pdf-standard/ua-image-alt-text-xfail.qmd"
+feature = "pdf-standard"
+gates = ["compile"]
+expect-fail = { "pdf" = "plan 3.6: a figure with fig-alt is not written with an alt= option on includegraphics" }
+split-of = "pdf-standard/ua-image-alt-text.qmd"
+
+[[fixture]]
+path = "pdf-standard/ua-math-with-alt-xfail.qmd"
+feature = "pdf-standard"
+gates = ["compile"]
+expect-fail = { "typst" = "plan 3.6: Typst output: an equation with alt= is written without alt text, so typst fails with \"PDF/UA-1 error: missing alt text\" (Typst, not LaTeX)" }
+split-of = "pdf-standard/ua-math-with-alt.qmd"

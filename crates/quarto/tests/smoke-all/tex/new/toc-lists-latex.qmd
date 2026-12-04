@@ -10,7 +10,6 @@ number-sections: true
 _quarto:
   tests:
     latex:
-      expect-fail: "plan 4.2: Section, Figure and Table cross-reference prefixes"
       ensureFileRegexMatches:
         -
           - '\\renewcommand\*\\contentsname\{Contents\}'
@@ -22,7 +21,6 @@ _quarto:
           - '\\subsection\{Background\}'
           - '\\subsection\*\{Unnumbered\}\\label\{unnumbered\}'
           - '\\addcontentsline\{toc\}\{subsection\}\{Unnumbered\}'
-          - 'Section~\\ref\{sec-intro\}, Figure~\\ref\{fig-elephant\}, and\s+Table~\\ref\{tbl-one\}'
         -
           - '\\subsubsection'
 ---

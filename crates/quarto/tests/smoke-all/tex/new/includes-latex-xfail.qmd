@@ -1,0 +1,24 @@
+---
+title: Includes
+format:
+  latex:
+    include-in-header:
+      - text: !str |
+          \usepackage{INHEADER_PKG}
+    include-before-body:
+      - text: !str |
+          \INBEFORE_MARK
+    include-after-body:
+      - text: !str |
+          \INAFTER_MARK
+_quarto:
+  tests:
+    latex:
+      expect-fail: "plan 3.2: include-before-body and include-after-body are not forwarded for latex (recorded in 3.2 Details; no open plan owns it)"
+      ensureFileRegexMatches:
+        -
+          - '\\begin\{document\}\s+\\maketitle\s+\\INBEFORE_MARK\s+Body\.\s+\\INAFTER_MARK\s+\\end\{document\}'
+        - []
+---
+
+Body.

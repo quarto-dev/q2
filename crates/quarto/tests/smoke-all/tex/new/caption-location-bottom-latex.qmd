@@ -1,0 +1,14 @@
+---
+title: Figure caption at the bottom
+format: latex
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\]\{img/elephant\.jpg\}\}\s*\}\s*\\caption\{\\label\{fig-bottom\}Bottom caption\}\s*\\end\{figure\}'
+        -
+          - '\\begin\{figure\}\s*\\caption'
+---
+
+![Bottom caption](img/elephant.jpg){#fig-bottom}

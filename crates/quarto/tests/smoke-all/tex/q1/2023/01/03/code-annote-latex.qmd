@@ -6,10 +6,7 @@ format:
 code-line-numbers: true
 _quarto:
   tests: 
-    run:
-      requires: [julia]
     latex:
-      expect-fail: "plan 9.8: the Julia engine run fails here (QuartoNotebookRunner: startpath must be non-empty)"
       ensureFileRegexMatches:
         - 
           - '\\item\[\\circled\{1\}\]'

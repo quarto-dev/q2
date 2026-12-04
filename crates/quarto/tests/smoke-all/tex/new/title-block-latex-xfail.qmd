@@ -1,0 +1,20 @@
+---
+title: "TITLE_TEXT"
+subtitle: "SUBTITLE_TEXT"
+author:
+  - name: Ada Lovelace
+  - name: Charles Babbage
+date: 2024-05-01
+abstract: ABSTRACT_TEXT of the document.
+format: latex
+_quarto:
+  tests:
+    latex:
+      expect-fail: "plan 3.3: \\author with \\and and pdfauthor from author maps"
+      ensureFileRegexMatches:
+        -
+          - 'pdfauthor=\{Ada Lovelace; Charles Babbage\}'
+        - []
+---
+
+Body.

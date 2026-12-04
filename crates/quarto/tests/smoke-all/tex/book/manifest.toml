@@ -1,0 +1,68 @@
+# Book projects with a TeX-family format (plan 3.8 of the LaTeX test audit).
+# q2 rejects them whole (Q-5-33; bd-lpqbea8c, deferred by D2 and D3 of the TeX
+# epic), so each project's index carries an `expect-fail` tag. The assertions
+# are derived from what Quarto 1 writes for a book (\chapter, \part, \appendix,
+# one bibliography) and were measured on Quarto 1 v1.11.9, the latest stable release (LaTeX test audit plan 3.5,
+# 2026-12-05, TinyTeX with TeX Live 2026, lualatex): `pdf-book` passes there as written; for the
+# two `latex` books Quarto 1 writes `_book/book-latex/Test-Book.tex`, not the `_book/Test-Book.tex`
+# its smoke-all verifier reads, so its run reports a missing file and every regex was checked
+# against the kept `.tex` by hand (all hold).
+
+[[fixture]]
+path = "chapters-parts/index.qmd"
+feature = "book projects (latex)"
+expect-fail = { latex = "plan 3.6: bd-lpqbea8c: a book project cannot render to latex (Q-5-33); Quarto 1 writes one book .tex" }
+plan = "3.6"
+
+[[fixture]]
+path = "crossref-bib/index.qmd"
+feature = "book projects (latex)"
+expect-fail = { latex = "plan 3.6: bd-lpqbea8c: a book project cannot render to latex (Q-5-33); the cross-chapter reference and the single bibliography are untestable" }
+plan = "3.6"
+
+[[fixture]]
+path = "pdf-book/index.qmd"
+feature = "book projects (pdf)"
+gates = ["compile"]
+expect-fail = { pdf = "plan 3.6: bd-lpqbea8c: a book project cannot render to pdf (Q-5-33); Quarto 1 builds one book PDF" }
+plan = "3.6"
+
+
+[[fixture]]
+path = "chapters-parts/chapter1.qmd"
+feature = "book projects (latex)"
+
+[[fixture]]
+path = "chapters-parts/chapter2.qmd"
+feature = "book projects (latex)"
+
+[[fixture]]
+path = "chapters-parts/appendix.qmd"
+feature = "book projects (latex)"
+
+[[fixture]]
+path = "crossref-bib/chapter1.qmd"
+feature = "book projects (latex)"
+
+[[fixture]]
+path = "crossref-bib/chapter2.qmd"
+feature = "book projects (latex)"
+
+[[fixture]]
+path = "crossref-bib/appendix.qmd"
+feature = "book projects (latex)"
+
+[[fixture]]
+path = "pdf-book/chapter1.qmd"
+feature = "book projects (pdf)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-book/chapter2.qmd"
+feature = "book projects (pdf)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-book/appendix.qmd"
+feature = "book projects (pdf)"
+gates = ["compile"]
