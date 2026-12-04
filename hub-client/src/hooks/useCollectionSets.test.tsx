@@ -58,6 +58,52 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+describe('useCollectionSets lifecycle', () => {
+  it('does not initialize while disabled', () => {
+    renderHook(() => useCollectionSets(false));
+
+    expect(projectSetStorage.getCollectionPointers).not.toHaveBeenCalled();
+  });
+
+  it('does not connect collections when a pending pointer read completes after disable', async () => {
+    let resolvePointers!: (value: typeof ROOT[]) => void;
+    vi.mocked(projectSetStorage.getCollectionPointers).mockReturnValue(
+      new Promise((resolve) => { resolvePointers = resolve; }),
+    );
+    const { rerender } = renderHook(
+      ({ enabled }) => useCollectionSets(enabled),
+      { initialProps: { enabled: true } },
+    );
+    expect(projectSetStorage.getCollectionPointers).toHaveBeenCalledTimes(1);
+
+    rerender({ enabled: false });
+    resolvePointers([ROOT]);
+    await act(async () => { await Promise.resolve(); });
+
+    expect(projectSetService.connectCollections).not.toHaveBeenCalled();
+  });
+
+  it('ignores a collection connection that completes after disable', async () => {
+    let resolveConnect!: (value: { connected: typeof rootSnapshot[]; failed: [] }) => void;
+    vi.mocked(projectSetService.connectCollections).mockReturnValue(
+      new Promise((resolve) => { resolveConnect = resolve; }),
+    );
+    const { result, rerender } = renderHook(
+      ({ enabled }) => useCollectionSets(enabled),
+      { initialProps: { enabled: true } },
+    );
+    await waitFor(() => expect(projectSetService.connectCollections).toHaveBeenCalledTimes(1));
+
+    rerender({ enabled: false });
+    vi.mocked(projectSetService.listCollections).mockClear();
+    resolveConnect({ connected: [rootSnapshot], failed: [] });
+    await act(async () => { await Promise.resolve(); });
+
+    expect(result.current[0].status).toBe('connecting');
+    expect(projectSetService.listCollections).not.toHaveBeenCalled();
+  });
+});
+
 describe('useCollectionSets.retry', () => {
   it('re-reads the pointers and connects after a failed root connect', async () => {
     vi.mocked(projectSetService.connectCollections)

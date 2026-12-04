@@ -269,6 +269,14 @@ describe('LoginScreen', () => {
     expect(mock.lastLoginUri).toBe(window.location.origin + '/subpath/auth/callback');
   });
 
+  it('never renders the legacy offline workspace action', () => {
+    const legacyProps = { onContinueOffline: vi.fn() } as unknown as Parameters<typeof LoginScreen>[0];
+    render(withProvider(<LoginScreen {...legacyProps} />));
+
+    expect(screen.queryByTestId('continue-offline')).toBeNull();
+    expect(screen.queryByText(/continue offline/i)).toBeNull();
+  });
+
   it('leaves the status slot empty in the default state, rather than echoing the button', () => {
     const { container } = render(withProvider(<LoginScreen />));
     // The provider's button already says "Continue with Google"; a
