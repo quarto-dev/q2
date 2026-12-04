@@ -77,6 +77,18 @@ describe('TextBindingCore', () => {
     expect(buffer.text).toBe('new text');
   });
 
+  it('GS-28a: a buffer that lagged at birth and was never pulled is not typing, so splice() leaves the doc alone', async () => {
+    const h = makeHandle('A\nR\n');
+    const buf = new FakeBuffer('A\n'); // the disk text a buffer opened with, before the doc's latest edit reached it
+    const core = new TextBindingCore(h, buf);
+    core.suspended = () => true; // the gate is closed: the bind-time pull is skipped
+    core.start();
+    await core.splice();
+    expect(h.doc()!.text).toBe('A\nR\n');
+    await core.resetToDoc();
+    expect(buf.text).toBe('A\nR\n');
+  });
+
   it('splices local edits into the doc, several changes in descending offset order', () => {
     const handle = makeHandle('0123456789');
     const buffer = new FakeBuffer('0123456789');

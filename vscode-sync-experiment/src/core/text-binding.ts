@@ -68,6 +68,16 @@ export class TextBindingCore {
   private mirror: string;
   /** The document heads at the moment `mirror` was read (captured in the same synchronous step as the text). */
   private mirrorHeads: UrlHeads;
+  /**
+   * True from `start()`, when a clean buffer's text differed from the document's, until the buffer is next brought to the
+   * document (GS-28a). Such a buffer lags: it was opened on disk text older than the document (a collaborator's edit
+   * arrived while the gate was closed, so the disk write waited) and the bind-time pull was skipped. The buffer differs
+   * from the mirror, but nobody typed. `splice()` must not carry that difference into the document: it would delete
+   * the document's newer text.
+   */
+  private lagging = false;
+  /** True while the buffer holds unsaved text: a dirty buffer that differs from the document differs because of the user's typing, not because it lags. */
+  isBufferDirty: (() => boolean) | null = null;
   /** Edits rejected by the mirror check (a diagnostic for tests and the log). */
   rejectedEdits = 0;
   /** Called for each accepted local edit batch, after it is spliced into the doc. */
@@ -101,6 +111,7 @@ export class TextBindingCore {
   }
 
   start(): void {
+    this.lagging = this.buffer.getText() !== this.mirror && !(this.isBufferDirty?.() ?? false);
     this.handle.on('change', this.onChange);
     void this.applyRemote(); // the buffer may lag the doc at bind time
   }
@@ -129,6 +140,7 @@ export class TextBindingCore {
     this.handle.change((doc) => {
       for (const c of changes) splice(doc, ['text'], c.rangeOffset, c.rangeLength, c.text);
     });
+    this.lagging = false; // an accepted edit means the buffer was the mirror before it
     this.mirror = this.handle.doc()?.text ?? expected;
     this.mirrorHeads = this.handle.heads();
     this.onLocalEditBatch?.(changes);
@@ -140,7 +152,7 @@ export class TextBindingCore {
    * binding is inert or applying a remote change. The mirror is not advanced: `applyRemote` does that.
    */
   async splice(): Promise<void> {
-    if (this.inertNow() || this.applyingRemote) return;
+    if (this.inertNow() || this.applyingRemote || this.lagging) return;
     const replace = computeReplace(this.mirror, this.buffer.getText());
     if (!replace) return;
     this.handle.changeAt(this.mirrorHeads, (doc) => {
@@ -178,6 +190,7 @@ export class TextBindingCore {
     const targetHeads = this.handle.heads(); // same synchronous step as `target`
     const replace = computeReplace(this.buffer.getText(), target);
     if (!replace) {
+      this.lagging = false;
       this.mirror = target; // our own edit echoing back, or nothing new
       this.mirrorHeads = targetHeads;
       return;
@@ -189,6 +202,7 @@ export class TextBindingCore {
     } finally {
       this.applyingRemote = false;
     }
+    this.lagging = false;
     this.mirror = target;
     this.mirrorHeads = targetHeads;
     this.afterApply?.();

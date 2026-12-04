@@ -142,6 +142,7 @@ export class FakeBufferHost implements BufferHost {
     core.suspended = hooks?.suspended ?? null;
     core.inertHook = hooks?.inert ?? null;
     core.onInertEdit = hooks?.onInertEdit ?? null;
+    core.isBufferDirty = () => this.dirty.has(absPath);
     const original = core.applyRemote.bind(core);
     this.originals.set(absPath, original);
     core.applyRemote = () => (this.deferred.has(absPath) ? Promise.resolve() : original());

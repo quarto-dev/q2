@@ -249,3 +249,22 @@ describe('who sets the discard message', () => {
     expect(await discardChanges(o, 'a.qmd')).toBe(0);
   });
 });
+
+describe('GS-28a: a buffer that opens on stale disk text while the gate is closed', () => {
+  it('a remote edit arrived, then the buffer opens: the lag is not typing, and the document keeps the remote edit', async () => {
+    const e = await env({ 'a.qmd': 'A\n', 'b.qmd': 'B\n' });
+    await waitFor(() => e.sync.attachmentOf('a.qmd')?.state === 'attached', 'the file to attach');
+    await commitB(e);
+    // the collaborator's edit reaches the document; the closed gate keeps it off the disk
+    await e.other.append(docIdOf(e, 'a.qmd'), 'R\n');
+    await waitFor(() => e.sync.docText('a.qmd') === 'A\nR\n', 'the remote edit in the document');
+    // the buffer opens with the disk text, which lacks the remote edit; the binding is born suspended and cannot pull
+    const a = abs(e, 'a.qmd');
+    e.host.buffers.open(a, 'A\n');
+    await waitFor(() => e.host.buffers.bindings.has(a), 'the binding');
+    await e.settle();
+    await sleep(200);
+    expect(e.sync.docText('a.qmd')).toBe('A\nR\n');
+    await waitFor(() => e.host.buffers.getText(a) === 'A\nR\n', 'the buffer takes the remote edit');
+  });
+});

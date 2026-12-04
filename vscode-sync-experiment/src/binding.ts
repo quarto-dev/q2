@@ -56,6 +56,7 @@ export class Binding {
     this.sync.suspended = hooks.suspended ?? null;
     this.sync.inertHook = hooks.inert ?? null;
     this.sync.onInertEdit = hooks.onInertEdit ?? null;
+    this.sync.isBufferDirty = () => document.isDirty;
     bindings.set(document.uri.toString(), this);
     this.sync.start(); // the buffer may lag the doc at bind time
   }
