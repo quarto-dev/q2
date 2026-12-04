@@ -8,7 +8,7 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { FILES_DETACHED, FILES_JOINED_LIVE, formatNotice } from '@quarto/quarto-git-epochs';
+import { FILES_DETACHED_ONE, FILES_JOINED_LIVE, formatNotice } from '@quarto/quarto-git-epochs';
 import type { TestHub } from '@quarto/quarto-sync-client/testing';
 import { OtherPeer } from '../../src/core/clone/clone-harness';
 import { cleanupGitTempDirs, cloneRepo, commitAll, git, put, repoWith } from '../../src/core/clone/git-fixtures';
@@ -121,7 +121,7 @@ test('a dirty file detaches, "Adopt" asks first and then takes the doc', async (
   await expect(statusBar(page)).toContainText('Quarto Hub: clone', { timeout: 60_000 });
   git(w.clone, 'switch', '-q', 'side');
   await fs.writeFile(path.join(w.clone, 'a.qmd'), 'my own edit\n'); // inside the quiet window
-  await expect(toasts(page)).toContainText(formatNotice(FILES_DETACHED, { n: 1 }), { timeout: 30_000 });
+  await expect(toasts(page)).toContainText(formatNotice(FILES_DETACHED_ONE, {}), { timeout: 30_000 });
   await expect(statusBar(page)).toContainText('1 detached');
   expect(await readText(path.join(w.clone, 'a.qmd'))).toBe('my own edit\n');
   await toasts(page).getByRole('button', { name: 'Adopt shared version' }).click();

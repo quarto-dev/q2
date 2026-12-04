@@ -223,6 +223,15 @@ trigger needs a push with Gordon's agreement. Gordon decides.
   later.** `FakeBufferHost.save` defaults to `watcher-first`, so on macOS the default differs from the real order. Windows is not measured:
   the test is in the plain e2e set, so `vscode-extension-e2e.yml` runs it once that workflow can be dispatched. Whether to change the
   contract's buffer rule and the fake's default is Gordon's decision (it touches the epic's contract), so no fix plan is inserted yet.
+  **Windows, VS Code 1.101.2 (2026-12-04, VS Code Extension E2E run 47417052554, `windows-latest`): the save event fires first in 10 of 10 clean
+  saves and 10 of 10 saves after a git rewrite; the watcher follows by 60 to 187 ms (median 131 clean, 174 after a rewrite).** Both platforms
+  agree, so the evidence favors save-event-first as the fake's default, with the other order kept as an explicit option. Still Gordon's decision.
+- **VS Code Extension E2E, run 47417052554 (Windows): the "Run the extension flows" step failed on one test of 20; the cross-client step did not
+  run** (the job stops at the first failing step; not yet measured on Windows). The failure, `clone-mode.e2e.ts:116` ("a dirty file detaches,
+  Adopt asks first"), is a stale test, not a product bug and not Windows: the toast showed `FILES_DETACHED_ONE` ("1 file is detached ... Your edits
+  to it ..."), and the test expected `formatNotice(FILES_DETACHED, { n: 1 })`, the plural text. The product has a singular template for one file.
+  Fixed in the test (it now expects `FILES_DETACHED_ONE`); the test passes on macOS. The other 19 e2e tests passed on Windows, including
+  the event-order test.
 - **Hot-exit revert notice: not automated yet.** A test that types into a bound file, quits, rewrites the disk, relaunches on the same user-data
   dir and reads the toast needs VS Code to write a hot-exit backup. Under Playwright it writes none: `Backups/` stays empty with
   `files.hotExit` `onExit` and `app.close()`, and with `onExitAndWindowClose` and VS Code's own "Close Window" command (the window closes).
