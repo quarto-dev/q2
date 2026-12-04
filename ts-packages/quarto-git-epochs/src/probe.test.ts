@@ -395,6 +395,24 @@ describe('probe: skipWorktree', () => {
     lap('skipWorktree(600 paths, 2 chunks)');
     // stderr, not console: a reporter may hide the console output of a passing test.
     process.stderr.write(`[probe 600-file steps, ms] ${steps.map(([k, v]) => `${k}=${v}`).join('; ')}\n`);
+    // The cause of a slow `git add` is unconfirmed (a per-object fsync? antivirus?). Time the same add with fsync off, in a second repo, and
+    // log the git version and the fsync settings, so the next Windows run says whether fsync is the cost. Measurement only: nothing asserts on it.
+    const twin = initRepo();
+    for (let i = 0; i < 600; i++) put(twin, `f${i}.qmd`, `${i}\n`);
+    const t0 = performance.now();
+    git(twin, '-c', 'core.fsync=none', 'add', '-A');
+    const noFsync = Math.round(performance.now() - t0);
+    const cfg = (k: string) => {
+      try {
+        return git(twin, 'config', '--show-origin', '--get', k) || '(empty)';
+      } catch {
+        return '(unset)';
+      }
+    };
+    process.stderr.write(
+      `[probe git add timing] ${git(twin, '--version')}; git add -A of 600 files with core.fsync=none: ${noFsync} ms (default settings: ${steps[2]?.[1]} ms); ` +
+        `core.fsync=${cfg('core.fsync')}; core.fsyncObjectFiles=${cfg('core.fsyncObjectFiles')}; core.fsyncMethod=${cfg('core.fsyncMethod')}\n`,
+    );
   });
 });
 

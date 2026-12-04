@@ -182,7 +182,18 @@ trigger needs a push with Gordon's agreement. Gordon decides.
     slow machine produces. It needs its own fix plan and Gordon's attention before GS-29.
   - Noise, not failures: `AttachConsole failed` from `node-pty` (test teardown) and `ELOOP`/`ENOENT` from automerge storage during teardown.
 - **hub-client `test:wasm`: 7 failures** (smoke-all and capture fixtures, 13 to 3728 ms), the same family as run 1; not triaged.
-- The filtered Test Suite (run 47269527813) was still running when this was written.
+- **Filtered Test Suite, run 47269527813: failure, no hang.** 313 s, 1243 tests run: 1232 passed (3 slow, 1 leaky), 11 failed, every one in run 1's
+  list and none in epic code: `quarto-hub` `storage::tests::test_storage_manager_{,standalone_}prevents_double_lock` (`storage.rs` untouched by
+  the epic); `quarto-preview` `book_downloads::a_chapters_recorded_plot_reaches_the_book` and `render_scripts_boot::pre_render_scripts_run_once_at_boot`
+  (CRLF); `quarto` `commands::preview_static::tests::a_session_reports_ready_and_render_events_and_stops` (a `\\?\` verbatim path against a plain one),
+  `lsp_preview` (4, `missing or non-file textDocument.uri`) and `preview_static_e2e` (2). **`quarto-git-epochs`: 89 passed, 0 failed.** The leaky
+  test is `quarto-preview` `import_route::tests::a_wall_clock_timeout_kills_pandoc_and_is_reported`, a test of killing a child.
+  **The epic's `large_tree` tests are slow, not wrong:** `the_generated_tree_has_the_expected_size_and_two_branches` 161 s,
+  `preparing_a_shared_repo_for_a_read_only_check_takes_no_lock` 159 s, `the_gate_closes_for_real_markers_during_a_switch_and_releases_after`
+  177 s (4000 files and 1200 differing: about 30 ms per object written). Same slow git object write as the 600-file probe test (about 15 ms).
+  Two independent measurements, one mechanism not yet identified. The TS probe test now also times `git add -A` of 600 files with
+  `core.fsync=none` and logs the git version and the fsync settings; the next TS run says whether fsync is the cost. Nothing is changed
+  in the fixtures until that is known.
 
 ### Manual VS Code items, automated where VS Code allows
 
