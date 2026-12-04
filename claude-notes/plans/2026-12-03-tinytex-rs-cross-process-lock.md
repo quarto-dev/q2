@@ -54,51 +54,51 @@ These failed in the same run and have other causes (tracked in `2026-12-01-tex-c
 
 ### Phase 1: tests first, in `tinytex-rs`
 
-- [ ] Branch off `origin/main` (commit `673b993`, tag `v0.2.0`), for example `feature/cross-process-lock`.
-- [ ] Add integration tests in `tests/integration/tlmgr_lock.rs` (or a sibling file) that run the lock across processes. The portable way: the test re-executes its own binary (`std::env::current_exe()`, selected by an environment variable) as a child that takes the lock through the public `Tlmgr` API with an `Exec` that logs `start` and `end` lines to a shared file around a short sleep. The parent starts N children and asserts that no two `start`/`end` intervals overlap.
-- [ ] A killed holder releases the lock: start a child that takes the lock and sleeps, kill it, then check that a second process acquires the lock within a short bound.
-- [ ] A waiter that is interrupted (`Exec::interrupted` turns true) returns `Interrupted` instead of waiting forever.
-- [ ] The recheck under the lock works across processes: two processes both ask to install the same package; the second finds it installed and runs no second `tlmgr install`.
-- [ ] A distribution whose root is read-only (the lock file cannot be created) still works, in-process only, and the test says so.
-- [ ] Run the new tests; confirm they fail for the right reason (overlapping intervals), then continue.
+- [x] Branch off `origin/main` (commit `673b993`, tag `v0.2.0`), for example `feature/cross-process-lock`.
+- [x] Add integration tests in `tests/integration/tlmgr_lock.rs` (or a sibling file) that run the lock across processes. The portable way: the test re-executes its own binary (`std::env::current_exe()`, selected by an environment variable) as a child that takes the lock through the public `Tlmgr` API with an `Exec` that logs `start` and `end` lines to a shared file around a short sleep. The parent starts N children and asserts that no two `start`/`end` intervals overlap.
+- [x] A killed holder releases the lock: start a child that takes the lock and sleeps, kill it, then check that a second process acquires the lock within a short bound.
+- [x] A waiter that is interrupted (`Exec::interrupted` turns true) returns `Interrupted` instead of waiting forever.
+- [x] The recheck under the lock works across processes: two processes both ask to install the same package; the second finds it installed and runs no second `tlmgr install`.
+- [x] A distribution whose root is read-only (the lock file cannot be created) still works, in-process only, and the test says so.
+- [x] Run the new tests; confirm they fail for the right reason (overlapping intervals), then continue.
 
 ### Phase 2: the lock, in `tinytex-rs`
 
-- [ ] Implement the file lock behind `InstallGuard` (`src/lock.rs`); see Design. No API signature changes.
-- [ ] `cargo clippy --all-targets -- -D warnings` and `cargo nextest run` in the crate; also `cargo clippy --all-targets --target x86_64-pc-windows-msvc -- -D warnings` (type-check only; q2's cross-platform rules apply here too).
-- [ ] The acceptance experiment (below): 8 of 8 recorded with the lock, where the old code recorded 1 of 8.
-- [ ] Update `docs/design.md` (the paragraph that says "a cross-process advisory file lock can replace it later", and decision D26) and the module comment in `src/lock.rs`. Add a `CHANGELOG.md` entry for 0.2.1: under Fixed, concurrent processes no longer lose each other's `tlmgr` installs.
-- [ ] Add a note to strand `bd-sgmdpjrw` with the measurements above; close it when v0.2.1 is in q2.
+- [x] Implement the file lock behind `InstallGuard` (`src/lock.rs`); see Design. No API signature changes.
+- [x] `cargo clippy --all-targets -- -D warnings` and `cargo nextest run` in the crate; also `cargo clippy --all-targets --target x86_64-pc-windows-msvc -- -D warnings` (type-check only; q2's cross-platform rules apply here too).
+- [x] The acceptance experiment (below): 8 of 8 recorded with the lock, where the old code recorded 1 of 8.
+- [x] Update `docs/design.md` (the paragraph that says "a cross-process advisory file lock can replace it later", and decision D26) and the module comment in `src/lock.rs`. Add a `CHANGELOG.md` entry for 0.2.1: under Fixed, concurrent processes no longer lose each other's `tlmgr` installs.
+- [x] Add a note to strand `bd-sgmdpjrw` with the measurements above; close it when v0.2.1 is in q2.
 
 ### Phase 3: try it in q2 CI before tagging
 
 A published tag must not move, so test an untagged commit first.
 
-- [ ] Ask Gordon, then push the `tinytex-rs` branch to `posit-dev/tinytex-rs`. A git dependency can only name a commit reachable from a pushed ref.
-- [ ] In q2 `Cargo.toml` (line 105, `tinytex = { git = ..., tag = "v0.2.0" }`), temporarily use `rev = "<sha of the pushed commit>"` in place of `tag`. Refresh `Cargo.lock` (`cargo update -p tinytex`).
-- [ ] Run the tests that use the crate: `cargo nextest run -p quarto-core -p quarto-test -p xtask` filtered to the TeX tests, plus `cargo xtask lint` and `cargo clippy -p quarto-core -p quarto-test -p xtask --all-targets -- -D warnings`.
-- [ ] Ask Gordon, push, confirm `git ls-remote` equals `git rev-parse HEAD`, and dispatch one filtered three-runner run (the recipe is under Details).
-- [ ] Read the result: the macOS leg must show no `First directive needs to be 'name'` and no `tlmgr` exit 25. If the file was bad at copy time rather than damaged by a race, that error will remain; see the sandbox check below. The Windows leg must still build (a held handle at the tree root must not break a Windows install).
+- [x] Ask Gordon, then push the `tinytex-rs` branch to `posit-dev/tinytex-rs`. A git dependency can only name a commit reachable from a pushed ref.
+- [x] In q2 `Cargo.toml` (line 105, `tinytex = { git = ..., tag = "v0.2.0" }`), temporarily use `rev = "<sha of the pushed commit>"` in place of `tag`. Refresh `Cargo.lock` (`cargo update -p tinytex`).
+- [x] Run the tests that use the crate: `cargo nextest run -p quarto-core -p quarto-test -p xtask` filtered to the TeX tests, plus `cargo xtask lint` and `cargo clippy -p quarto-core -p quarto-test -p xtask --all-targets -- -D warnings`.
+- [x] Ask Gordon, push, confirm `git ls-remote` equals `git rev-parse HEAD`, and dispatch one filtered three-runner run (the recipe is under Details).
+- [x] Read the result: the macOS leg must show no `First directive needs to be 'name'` and no `tlmgr` exit 25. If the file was bad at copy time rather than damaged by a race, that error will remain; see the sandbox check below. The Windows leg must still build (a held handle at the tree root must not break a Windows install).
 
 ### Phase 4: release `tinytex-rs` v0.2.1
 
-- [ ] Follow the repository's release convention (v0.2.0 was cut after a changelog-only commit that split 0.1.0 from 0.2.0 in `CHANGELOG.md`; read `git log v0.1.0..v0.2.0` and `docs/` for anything else the tag needs). Set the CHANGELOG heading to `0.2.1`.
-- [ ] Ask Gordon, merge the branch to `main` (or open a PR if that is how this repository takes changes), and push.
-- [ ] Ask Gordon, then create and push the annotated tag `v0.2.1` on the merged commit. Check `git ls-remote --tags origin v0.2.1`.
+- [x] Follow the repository's release convention (v0.2.0 was cut after a changelog-only commit that split 0.1.0 from 0.2.0 in `CHANGELOG.md`; read `git log v0.1.0..v0.2.0` and `docs/` for anything else the tag needs). Set the CHANGELOG heading to `0.2.1`.
+- [x] Ask Gordon, merge the branch to `main` (or open a PR if that is how this repository takes changes), and push.
+- [x] Ask Gordon, then create and push the annotated tag `v0.2.1` on the merged commit. Check `git ls-remote --tags origin v0.2.1`.
 
 ### Phase 5: pull v0.2.1 into q2
 
-- [ ] In q2 `Cargo.toml`, set `tinytex = { git = "https://github.com/posit-dev/tinytex-rs", tag = "v0.2.1" }`. Refresh `Cargo.lock`; the resolved commit must equal the tag's commit.
-- [ ] Re-run the Phase 3 test, lint, and clippy commands.
-- [ ] Ask Gordon, push, confirm the remote tip, and dispatch one filtered three-runner run.
+- [x] In q2 `Cargo.toml`, set `tinytex = { git = "https://github.com/posit-dev/tinytex-rs", tag = "v0.2.1" }`. Refresh `Cargo.lock`; the resolved commit must equal the tag's commit.
+- [x] Re-run the Phase 3 test, lint, and clippy commands.
+- [x] Ask Gordon, push, confirm the remote tip, and dispatch one filtered three-runner run.
 - [ ] If the three legs are green apart from the failures listed under "What this plan does not fix", record the results (see Phase 6).
 
 ### Phase 6: record
 
 - [ ] Add a section to `2026-12-01-tex-ci-run-46798416876-fixes.md` for runs 46901919129, 46944549649, 46978845889, 46992675139, 47104865586, 47138974063, and the final run, and tick its remaining Verification items.
 - [ ] Record the results in the testing plan's Phase 8 and the run-order session log, both under `claude-notes/plans/2026-11-18-tex-output-epic/` (the run-order file is `2026-11-30-tinytex-plans-run-order.md`). Tick the robustness plan's Phase 8 only if ubuntu, macOS, and Windows are all green.
-- [ ] `q2 render --strict` each edited note, then commit.
-- [ ] Close `bd-sgmdpjrw` with `braid close`.
+- [x] `q2 render --strict` each edited note, then commit.
+- [x] Close `bd-sgmdpjrw` with `braid close`.
 
 ## Details
 
@@ -152,3 +152,14 @@ gh workflow run test-suite.yml --ref feature/tex-output \
 - `tinytex-rs`: `origin/main` is `673b993`, which is tag `v0.2.0`; nothing has landed since.
 - q2 pins it at `Cargo.toml:105` by `tag = "v0.2.0"`; `Cargo.lock` resolves that to `673b993acd74bf7afb56f25b3ed290cf0ecd0575`.
 - The last CI run (47138974063, on `9251c6ac4`) was red on all three legs; its causes are listed above and in the overview.
+
+## Results (2026-12-04)
+
+Phases 1 to 4 are done, and Phase 5 is done except its last item. Phase 6 is recorded except the run on the tag.
+
+- **What landed.** `tinytex-rs` PR 9, rebase-merged to `main` (tip `13aefc0`; the commits were `f248511` tests, `eed3f3d` lock, `13aefc0` docs and changelog, a rebase of `7489a52`, `8e28a15`, `28399a7`; the tree equals the tested `28399a7`). Tag `v0.2.1` (annotated) on `13aefc0`. q2 pins `tag = "v0.2.1"` (`839450026`, pushed), with only the `tinytex` line of `Cargo.lock` changed (`cargo update -p tinytex` also reshuffled two unrelated `syn` entries, so the lock was edited by hand and checked with `cargo metadata --locked`).
+- **The acceptance experiment, corrected.** The old code recorded 3 of 8, not 1 of 8, in the disposable copy, and two installs exited 1; with the lock, 8 of 8 recorded and `texlive.tlpdb` parsed (348 records). The 1 of 8 in the overview was the 2026-12-03 measurement.
+- **Phase 3 read.** Run 47201891987 (`41032c762`, rev `28399a7`): macOS 787 of 787, no `First directive needs to be 'name'`, no `tlmgr` exit 25. Ubuntu passed. Windows built with the lock file at the tree root, and failed one unrelated test (see the fixes plan).
+- **Windows runtime.** `tinytex-rs` CI `windows-latest` ran all 440 tests, including the five cross-process tests, green. The q2 filter does not include them, so q2 CI never exercised the lock on Windows.
+- **Not done in this plan.** The three-runner run on the tag pin (47246776962) is unread, so Phase 5's last item and Phase 6's first item stay open for whoever reads it. Robustness Phase 8 is not ticked: Windows is red because of `ecrm1000`, a different failure. The `tex_matrix` Windows failures, the `biber` skip, and the other out-of-scope items are unchanged.
+
