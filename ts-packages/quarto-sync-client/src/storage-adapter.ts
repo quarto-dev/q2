@@ -16,6 +16,7 @@
 import {
   StorageAdapter,
   type Chunk,
+  type Repo,
   type StorageAdapterInterface,
   type StorageKey,
 } from '@automerge/automerge-repo';
@@ -66,6 +67,31 @@ export class MemoryStorageAdapter extends StorageAdapter implements StorageAdapt
     for (const k of this.data.keys()) {
       if (k.startsWith(prefix)) this.data.delete(k);
     }
+  }
+}
+
+function repoRevision(repo: Pick<Repo, 'handles'>): string {
+  return Object.entries(repo.handles)
+    .map(([documentId, handle]) => `${documentId}:${handle.heads().join(',')}`)
+    .sort()
+    .join('|');
+}
+
+export async function flushRepoWithStorage(
+  repo: Pick<Repo, 'flush' | 'handles'>,
+  storageAdapter?: StorageAdapterInterface | null,
+  waitForStableHeads = false,
+): Promise<void> {
+  const adapter = storageAdapter as
+    | (StorageAdapterInterface & { whenIdle?: () => Promise<void> })
+    | null
+    | undefined;
+  while (true) {
+    const before = waitForStableHeads ? repoRevision(repo) : '';
+    await adapter?.whenIdle?.();
+    await repo.flush();
+    await adapter?.whenIdle?.();
+    if (!waitForStableHeads || before === repoRevision(repo)) return;
   }
 }
 

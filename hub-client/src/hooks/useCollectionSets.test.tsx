@@ -21,6 +21,7 @@ vi.mock('../services/projectSetService', () => ({
   connectCollections: vi.fn(),
   connectCollection: vi.fn(),
   createCollection: vi.fn(),
+  flush: vi.fn(async () => {}),
   listCollections: vi.fn(() => []),
   listProjects: vi.fn(() => []),
   renameCollection: vi.fn(),
@@ -34,10 +35,15 @@ vi.mock('../services/projectSetReconciler', () => ({
   reconcileIntoConnectedProjectSet: vi.fn(async () => 0),
   importProjectsAndReconcile: vi.fn(),
 }));
+vi.mock('../services/localDurability', () => ({
+  isLocalEditor: vi.fn(() => false),
+  reportLocalFlush: vi.fn(async (barrier: () => Promise<void>) => barrier()),
+}));
 
 import { useCollectionSets } from './useCollectionSets';
 import * as projectSetStorage from '../services/projectSetStorage';
 import * as projectSetService from '../services/projectSetService';
+import { isLocalEditor } from '../services/localDurability';
 
 const ROOT = { projectSetDocId: 'automerge:root', syncServer: 'ws://hub/ws' };
 const rootSnapshot = {
@@ -101,6 +107,31 @@ describe('useCollectionSets lifecycle', () => {
 
     expect(result.current[0].status).toBe('connecting');
     expect(projectSetService.listCollections).not.toHaveBeenCalled();
+  });
+});
+
+describe('useCollectionSets local durability', () => {
+  it('flushes a new collection and its pointer before resolving', async () => {
+    vi.mocked(isLocalEditor).mockReturnValue(true);
+    vi.mocked(projectSetService.connectCollections).mockResolvedValue({
+      connected: [rootSnapshot],
+      failed: [],
+    });
+    vi.mocked(projectSetService.createCollection).mockResolvedValue('automerge:team');
+    const { result } = renderHook(() => useCollectionSets());
+    await waitFor(() => expect(result.current[0].status).toBe('connected'));
+
+    await act(async () => {
+      await result.current[1].createCollection('Team');
+    });
+
+    expect(projectSetStorage.addCollectionPointer).toHaveBeenCalledWith({
+      projectSetDocId: 'automerge:team',
+      syncServer: ROOT.syncServer,
+    });
+    expect(projectSetService.flush).toHaveBeenCalledOnce();
+    expect(vi.mocked(projectSetStorage.addCollectionPointer).mock.invocationCallOrder[0])
+      .toBeLessThan(vi.mocked(projectSetService.flush).mock.invocationCallOrder[0]!);
   });
 });
 

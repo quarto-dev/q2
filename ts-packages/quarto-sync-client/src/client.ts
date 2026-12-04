@@ -10,6 +10,7 @@ import { Repo, DocHandle, updateText, splice, generateAutomergeUrl, parseAutomer
 import type {
   DocumentId,
   StorageId,
+  StorageAdapterInterface,
   DocHandleChangePayload,
 } from '@automerge/automerge-repo';
 import {
@@ -24,7 +25,7 @@ import type { NetworkAdapter } from '@automerge/automerge-repo/slim';
 
 import { StoppableWebSocketClientAdapter } from './StoppableWebSocketClientAdapter.js';
 
-import { buildStorageAdapter } from './storage-adapter.js';
+import { buildStorageAdapter, flushRepoWithStorage } from './storage-adapter.js';
 
 import type {
   IndexDocument,
@@ -270,6 +271,7 @@ export interface ConnectionInfo {
  */
 interface SyncClientState {
   repo: Repo | null;
+  storageAdapter: StorageAdapterInterface | null;
   wsAdapter: NetworkAdapter | null;
   /**
    * The unwrapped websocket adapter (wsAdapter may be a debug-tap
@@ -505,6 +507,7 @@ function defaultFileFilter(path: string): boolean {
 export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: ASTOptions) {
   const state: SyncClientState = {
     repo: null,
+    storageAdapter: null,
     wsAdapter: null,
     rawWsAdapter: null,
     indexHandle: null,
@@ -1607,6 +1610,7 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
       // or from a peer once one is there), as automerge-repo works.
       if (options.repo) {
         state.repo = options.repo;
+        state.storageAdapter = null;
       } else {
         if (options.network !== 'none') {
           const rawAdapter =
@@ -1619,10 +1623,12 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
           state.rawWsAdapter = rawAdapter;
           state.wsAdapter = wrapAdapter(rawAdapter);
         }
+        const storageAdapter = options.storageAdapter ?? buildStorageAdapter(options.storage);
         state.repo = new Repo({
           network: state.wsAdapter ? [state.wsAdapter] : [],
-          storage: options.storageAdapter ?? buildStorageAdapter(options.storage),
+          storage: storageAdapter,
         });
+        state.storageAdapter = storageAdapter;
       }
       state.authorId = authorId ?? null;
       state.findDocRetry = { ...DEFAULT_FIND_DOC_RETRY, ...options.findDocRetry };
@@ -1877,6 +1883,11 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
     });
   }
 
+  async function flush(): Promise<void> {
+    if (!state.repo) return;
+    await flushRepoWithStorage(state.repo, state.storageAdapter);
+  }
+
   async function teardown(
     options?: DisconnectOptions,
     operationGeneration = generation,
@@ -1892,6 +1903,9 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
             report.undelivered.map((u) => u.path ?? `<index ${u.docId}>`).join(', '),
         );
       }
+    }
+    if (options?.flush && state.repo) {
+      await flushRepoWithStorage(state.repo, state.storageAdapter, true);
     }
     if (generation !== operationGeneration) return report;
 
@@ -1922,6 +1936,7 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
     state.rawWsAdapter = null;
 
     state.repo = null;
+    state.storageAdapter = null;
     state.indexHandle = null;
     state.authorId = null;
     state.connectedPeers = new Set();
@@ -2240,6 +2255,34 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
     state.fileHandles.delete(path);
     // Deleting a dangling entry is the self-service repair for
     // bd-vm5e5u10 — only the index is edited, no document fetch needed.
+    state.unavailableFiles.delete(path);
+    state.binaryFiles.delete(path);
+    astCache.delete(path);
+    callbacks.onFileRemoved(path);
+  }
+
+  function deleteFileAndCapture(rawPath: string, expectedFileId: string): void {
+    if (!state.indexHandle) {
+      throw new Error('Not connected');
+    }
+    const path = normalizeProjectPath(rawPath);
+    const currentFileId = state.indexHandle.doc()?.files[path];
+    if (currentFileId === undefined || String(currentFileId) !== expectedFileId) {
+      throw new Error(`${path} changed before deletion`);
+    }
+
+    const indexHandle = state.indexHandle;
+    indexHandle.change(doc => {
+      if (doc.files[path] === undefined || String(doc.files[path]) !== expectedFileId) {
+        throw new Error(`${path} changed before deletion`);
+      }
+      delete doc.files[path];
+      if (doc.captures) delete doc.captures[path];
+    });
+
+    const handle = state.fileHandles.get(path);
+    if (handle) detachFileChangeHandler(handle.documentId);
+    state.fileHandles.delete(path);
     state.unavailableFiles.delete(path);
     state.binaryFiles.delete(path);
     astCache.delete(path);
@@ -2603,10 +2646,12 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
         state.rawWsAdapter = rawAdapter;
         state.wsAdapter = wrapAdapter(rawAdapter);
       }
+      const storageAdapter = options.storageAdapter ?? buildStorageAdapter(options.storage);
       state.repo = new Repo({
         network: state.wsAdapter ? [state.wsAdapter] : [],
-        storage: buildStorageAdapter(options.storage),
+        storage: storageAdapter,
       });
+      state.storageAdapter = storageAdapter;
       state.findDocRetry = { ...DEFAULT_FIND_DOC_RETRY, ...options.findDocRetry };
       state.recoveryBackoff = resolveRecoveryBackoff(options.recoveryBackoff);
       trackPeers(state.repo);
@@ -2738,6 +2783,10 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
 
       callbacks.onConnectionChange?.(currentlyOnline);
 
+      if (localOnly) {
+        await flush();
+        assertGeneration(operationGeneration);
+      }
       return { indexDocId, files: createdFiles };
     } catch (err) {
       if (generation !== operationGeneration) throw operationCancelled();
@@ -2796,6 +2845,7 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
   return {
     connect,
     disconnect,
+    flush,
     awaitDelivery,
     isFileBinary,
     getFileContent,
@@ -2810,6 +2860,7 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
     createBinaryFile,
     updateBinaryFileContent,
     deleteFile,
+    deleteFileAndCapture,
     renameFile,
     createFolder,
     deleteFolder,

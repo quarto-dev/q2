@@ -17,13 +17,14 @@
  */
 
 import { Repo } from '@automerge/automerge-repo';
-import type { DocHandle, DocumentId } from '@automerge/automerge-repo';
+import type { DocHandle, DocumentId, StorageAdapterInterface } from '@automerge/automerge-repo';
 import { from as automergeFrom, save as automergeSerialize } from '@automerge/automerge';
 import { BrowserWebSocketClientAdapter } from '@automerge/automerge-repo-network-websocket';
 import { repoStorageAdapter } from './ephemeralStorage';
 import { resolveSyncServerUrl } from '../utils/routing';
 import { fetchAuthMe } from './authService';
 import { CollectionConnectError } from './collectionConnectError';
+import { flushRepoWithStorage } from '@quarto/quarto-sync-client';
 
 import type {
   ProjectSetDocument,
@@ -79,6 +80,7 @@ interface CollectionConnection {
 
 interface ServerConnection {
   repo: Repo;
+  storageAdapter: StorageAdapterInterface;
   wsAdapter: BrowserWebSocketClientAdapter;
   /** Resolved ws(s) URL the adapter connects to. */
   url: string;
@@ -338,14 +340,16 @@ function acquireServer(syncServerUrl: string): ServerConnection {
   let server = servers.get(resolved);
   if (!server) {
     const wsAdapter = new BrowserWebSocketClientAdapter(resolved);
+    const storageAdapter = repoStorageAdapter();
     const repo = new Repo({
       network: [wsAdapter],
       // Ephemeral storage mode (q2 preview embed build) keeps the
       // document cache in memory — see ephemeralStorage.ts.
-      storage: repoStorageAdapter(),
+      storage: storageAdapter,
     });
     const conn: ServerConnection = {
       repo,
+      storageAdapter,
       wsAdapter,
       url: resolved,
       refCount: 0,
@@ -676,6 +680,16 @@ async function teardown(): Promise<void> {
     server.wsAdapter?.disconnect();
   }
   servers.clear();
+}
+
+export async function flush(waitForStableHeads = false): Promise<void> {
+  const results = await Promise.allSettled(
+    [...servers.values()].map((server) =>
+      flushRepoWithStorage(server.repo, server.storageAdapter, waitForStableHeads),
+    ),
+  );
+  const failure = results.find((result) => result.status === 'rejected');
+  if (failure) throw failure.reason;
 }
 
 /**

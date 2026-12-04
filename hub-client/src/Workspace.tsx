@@ -65,8 +65,15 @@ import type { Route, ShareRoute, LinkProjectSetRoute, JoinCollectionRoute } from
 import { resolveSyncServerUrl, DEFAULT_SYNC_SERVER, parseHashRoute, hubPath, clearPreAuthHash } from './utils/routing';
 import { isEphemeralStorage } from './services/ephemeralStorage';
 import { probeHealth, startEphemeralServerWatchdog } from './services/ephemeralServerWatchdog';
-import { disconnect as disconnectProjectSet } from './services/projectSetService';
+import { disconnect as disconnectProjectSet, flush as flushProjectSets } from './services/projectSetService';
 import { fetchPreviewSessionConfig } from './services/previewConfig';
+import {
+  disconnectProjectForRuntime,
+  flushLocalSave,
+  isLocalEditor,
+  reportLocalFlush,
+} from './services/localDurability';
+import { persistenceReporter } from './services/indexedDbPersistence';
 import type { StorageKind } from '@quarto/quarto-sync-client';
 import './App.css';
 
@@ -111,6 +118,7 @@ async function connectAndLoadContents(
   // just accumulate in IndexedDB.
   const storage: StorageKind = isEphemeralStorage() ? 'memory' : 'indexeddb';
   const network = 'websocket';
+  if (isLocalEditor()) await disconnectProjectForRuntime();
   const files = await connect(resolveSyncServerUrl(syncServer), indexDocId, authorId, screenName, color, { storage, network });
   const contents = new Map<string, string>();
   for (const file of files) {
@@ -179,6 +187,7 @@ function Workspace({
   // stay in the sync client; the counter tells the image viewer to re-read.
   const [binaryFileVersions, setBinaryFileVersions] = useState<Map<string, number>>(new Map());
   const [showSaveToast, setShowSaveToast] = useState(false);
+  const saveRequestGenerationRef = useRef(0);
   const [screenName, setScreenName] = useState<string | undefined>();
   const [cursorColor, setCursorColor] = useState<string | undefined>();
   // Local user id → stable Automerge author when auth is disabled (local-prod).
@@ -213,6 +222,17 @@ function Workspace({
 
   const teardownWorkspace = useCallback(async () => {
     operationGenerationRef.current += 1;
+    if (isLocalEditor()) {
+      await disconnectProjectForRuntime();
+      await reportLocalFlush(() => flushProjectSets(true));
+      await disconnectProjectSet();
+      setProject(null);
+      setFiles([]);
+      setFileContents(new Map());
+      setBinaryFileVersions(new Map());
+      setConnectionError(null);
+      return;
+    }
     try {
       await disconnect();
     } finally {
@@ -326,7 +346,9 @@ function Workspace({
       resolveSyncServerUrl,
       getProjectChoices,
       createProject: wasmCreateProject,
-      createNewProject: (opts) => {
+      createNewProject: async (opts) => {
+        if (!operationIsCurrent(generation)) throw workspaceOperationCancelled();
+        if (isLocalEditor()) await disconnectProjectForRuntime();
         if (!operationIsCurrent(generation)) throw workspaceOperationCancelled();
         return createNewProject(
           { ...opts, storage: isEphemeralStorage() ? 'memory' : 'indexeddb' },
@@ -354,6 +376,8 @@ function Workspace({
       throw error;
     });
     if (result) {
+      if (isLocalEditor()) await reportLocalFlush(flushProjectSets);
+      if (!operationIsCurrent(generation)) return;
       console.log(
         `[seedExamples] seeded ${result.seeded.length} example project(s)` +
           (result.failed.length > 0 ? `, ${result.failed.length} failed` : ''),
@@ -679,7 +703,8 @@ function Workspace({
       if (!operationIsCurrent(generation)) return;
       if (route.type === 'project-selector') {
         // Navigating back to project selector
-        await disconnect();
+        if (isLocalEditor()) await disconnectProjectForRuntime();
+        else await disconnect();
         if (!operationIsCurrent(generation)) return;
         setProject(null);
         setFiles([]);
@@ -847,19 +872,38 @@ function Workspace({
     loadFromUrl();
   }, [active, route, navigateToProjectSelector, navigateToProject, navigateToFile, connectToSharedProject, screenName, localAuthorId, signedIn, operationIsCurrent]);
 
+  const handleSaveRequest = useCallback(async () => {
+    if (!isLocalEditor()) {
+      setShowSaveToast(true);
+      return;
+    }
+    const requestGeneration = ++saveRequestGenerationRef.current;
+    setShowSaveToast(false);
+    try {
+      const unchanged = await flushLocalSave();
+      if (requestGeneration === saveRequestGenerationRef.current && unchanged) {
+        setShowSaveToast(true);
+      }
+    } catch (error) {
+      if (requestGeneration === saveRequestGenerationRef.current) {
+        setConnectionError(error instanceof Error ? error.message : String(error));
+      }
+    }
+  }, []);
+
   // Intercept Ctrl+S / Cmd+S to prevent browser save dialog
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 's') {
         e.preventDefault();
-        setShowSaveToast(true);
+        void handleSaveRequest();
       }
     };
 
     // Listen for save events from preview iframe
     const handleMessage = (e: MessageEvent) => {
       if (e.data?.type === 'hub-client-save') {
-        setShowSaveToast(true);
+        void handleSaveRequest();
       }
     };
 
@@ -869,7 +913,7 @@ function Workspace({
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('message', handleMessage);
     };
-  }, []);
+  }, [handleSaveRequest]);
 
   // Set up sync handlers
   useEffect(() => {
@@ -911,6 +955,7 @@ function Workspace({
         setConnectionError,
       }),
       onError: (error) => {
+        if (isLocalEditor()) persistenceReporter.report({ operation: 'save', error });
         setConnectionError(error.message);
       },
     });
@@ -955,7 +1000,16 @@ function Workspace({
 
   const handleDisconnect = useCallback(async () => {
     operationGenerationRef.current += 1;
-    await disconnect();
+    try {
+      if (isLocalEditor()) await disconnectProjectForRuntime();
+      else await disconnect();
+    } catch (error) {
+      if (!isLocalEditor()) throw error;
+      if (activeRef.current) {
+        setConnectionError(error instanceof Error ? error.message : String(error));
+      }
+      return;
+    }
     if (!activeRef.current) return;
     setProject(null);
     setFiles([]);
@@ -997,6 +1051,8 @@ function Workspace({
       // Resolve only the runtime connection value (the WS adapter needs an
       // absolute ws(s):// URL); the portable `syncServer` is what we store
       // and share below, so it stays origin-independent under a subpath.
+      if (isLocalEditor()) await disconnectProjectForRuntime();
+      if (!operationIsCurrent(generation)) return;
       const result = await createNewProject({
         syncServer: resolveSyncServerUrl(syncServer),
         files,
@@ -1016,16 +1072,23 @@ function Workspace({
 
       // Also add to the synced project set
       if (projectSetStateRef.current.status === 'connected') {
-        try {
-          projectSetActions.addProject({
-            indexDocId: result.indexDocId,
-            syncServer,
-            description: title,
-          });
-        } catch {
-          // Non-fatal
+        const entry = {
+          indexDocId: result.indexDocId,
+          syncServer,
+          description: title,
+        };
+        if (isLocalEditor()) {
+          projectSetActions.addProject(entry);
+        } else {
+          try {
+            projectSetActions.addProject(entry);
+          } catch {
+            // Non-fatal
+          }
         }
       }
+      if (isLocalEditor()) await reportLocalFlush(flushProjectSets);
+      if (!operationIsCurrent(generation)) return;
 
       // Set up the project state
       setProject(projectEntry);
@@ -1046,6 +1109,7 @@ function Workspace({
       if (operationIsCurrent(generation)) {
         setConnectionError(err instanceof Error ? err.message : String(err));
       }
+      if (isLocalEditor()) throw err;
     }
   }, [navigateToProject, resolveAuthorId, screenName, cursorColor, operationIsCurrent]);
 

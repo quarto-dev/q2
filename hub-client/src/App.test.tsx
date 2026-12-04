@@ -8,10 +8,11 @@
  */
 
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
-import { render, act, waitFor, cleanup } from '@testing-library/react';
+import { render, act, waitFor, cleanup, fireEvent } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import type { AuthState } from './services/authService';
 import type { ProjectEntry } from '@quarto/preview-renderer/types/project';
+import { persistenceReporter } from './services/indexedDbPersistence';
 
 const mocks = vi.hoisted(() => {
   const identity = {
@@ -48,17 +49,27 @@ const mocks = vi.hoisted(() => {
     identity,
     collectionStatus: 'connected',
     syncHandlers: { current: null as Record<string, (arg: never) => void> | null },
-    editorProps: { current: null as { isOnline?: boolean } | null },
+    editorProps: { current: null as { isOnline?: boolean; onDisconnect?: () => Promise<void> } | null },
     homeProps: {
       current: null as {
         error?: string | null;
         onSelectProject: (p: ProjectEntry) => Promise<void>;
+        onProjectCreated: (
+          files: Array<{ path: string; content_type: 'text'; content: string }>,
+          title: string,
+          projectType: string,
+          syncServer: string,
+        ) => Promise<void>;
       } | null,
     },
     loginProps: { current: null as { onContinueOffline?: () => void } | null },
     inviteProps: { current: null as { signedIn: boolean } | null },
     connect: vi.fn(),
+    createNewProject: vi.fn(),
+    projectFlush: vi.fn(),
+    projectInventory: vi.fn(),
     projectDisconnect: vi.fn(),
+    collectionFlush: vi.fn(),
     collectionDisconnect: vi.fn(),
     collectionSets: vi.fn(),
     useAuth: vi.fn(),
@@ -68,6 +79,7 @@ const mocks = vi.hoisted(() => {
     updateUserName: vi.fn(),
     resolveAuthorId: vi.fn(),
     projectStorageGet: vi.fn(),
+    projectStorageAdd: vi.fn(),
     seedExampleProjects: vi.fn(),
     collectionSetsActions,
   };
@@ -80,21 +92,25 @@ vi.mock('@quarto/preview-runtime', () => ({
     mocks.syncHandlers.current = handlers;
   },
   getFileContent: (path: string) => mocks.getFileContent(path),
+  getDocInventory: () => mocks.projectInventory(),
+  flush: () => mocks.projectFlush(),
   applyEditorOperations: vi.fn(),
-  createNewProject: vi.fn(),
+  createNewProject: (...args: unknown[]) => mocks.createNewProject(...args),
   getProjectChoices: vi.fn(async () => []),
   createProject: vi.fn(),
 }));
 
 vi.mock('./services/projectStorage', () => ({
-  addProject: vi.fn(),
+  addProject: (...args: unknown[]) => mocks.projectStorageAdd(...args),
   listProjects: vi.fn(async () => []),
   getProject: (id: string) => mocks.projectStorageGet(id),
   getProjectByIndexDocId: vi.fn(),
 }));
 
 vi.mock('./services/projectSetService', () => ({
+  flush: (...args: unknown[]) => mocks.collectionFlush(...args),
   disconnect: (...args: unknown[]) => mocks.collectionDisconnect(...args),
+  listCollections: vi.fn(() => []),
 }));
 
 vi.mock('./services/seedExamples', () => ({
@@ -160,7 +176,7 @@ vi.mock('./auth/AuthProvider', () => ({
 }));
 
 vi.mock('./components/Editor', () => ({
-  default: (props: { isOnline?: boolean }) => {
+  default: (props: { isOnline?: boolean; onDisconnect?: () => Promise<void> }) => {
     mocks.editorProps.current = props;
     return <div data-testid="editor-stub" />;
   },
@@ -170,6 +186,12 @@ vi.mock('./components/ProjectsHome', () => ({
   default: (props: {
     error?: string | null;
     onSelectProject: (p: ProjectEntry) => Promise<void>;
+    onProjectCreated: (
+      files: Array<{ path: string; content_type: 'text'; content: string }>,
+      title: string,
+      projectType: string,
+      syncServer: string,
+    ) => Promise<void>;
   }) => {
     mocks.homeProps.current = props;
     return <div data-testid="projects-home-stub">{props.error ?? ''}</div>;
@@ -237,14 +259,17 @@ function expectNoWorkspace() {
 }
 
 let App: typeof import('./App').default;
+let Workspace: typeof import('./Workspace').default;
 
 beforeAll(async () => {
   vi.stubEnv('VITE_GOOGLE_CLIENT_ID', 'test-client-id');
   App = (await import('./App')).default;
+  Workspace = (await import('./Workspace')).default;
 });
 
 beforeEach(() => {
   vi.clearAllMocks();
+  persistenceReporter.clear();
   vi.stubEnv('VITE_GOOGLE_CLIENT_ID', 'test-client-id');
   window.location.hash = '';
   mocks.auth.auth = null;
@@ -258,7 +283,11 @@ beforeEach(() => {
   mocks.loginProps.current = null;
   mocks.inviteProps.current = null;
   mocks.connect.mockResolvedValue([]);
+  mocks.createNewProject.mockResolvedValue({ indexDocId: 'new-index', files: [] });
+  mocks.projectFlush.mockResolvedValue(undefined);
+  mocks.projectInventory.mockReturnValue([]);
   mocks.projectDisconnect.mockResolvedValue(undefined);
+  mocks.collectionFlush.mockResolvedValue(undefined);
   mocks.collectionDisconnect.mockResolvedValue(undefined);
   mocks.getUserIdentity.mockImplementation(async () => ({ ...mocks.identity }));
   mocks.updateUserName.mockImplementation(async (name: string) => {
@@ -267,6 +296,7 @@ beforeEach(() => {
     return { ...mocks.identity };
   });
   mocks.resolveAuthorId.mockResolvedValue('author-1');
+  mocks.projectStorageAdd.mockResolvedValue(ENTRY);
   mocks.seedExampleProjects.mockResolvedValue(null);
   mocks.previewSession.mockReturnValue(null);
 });
@@ -572,5 +602,182 @@ describe('sync handler registration', () => {
         expect.objectContaining({ fileCount: 1, topFiles: ['a.qmd'] }),
       ),
     );
+  });
+});
+
+function renderLocalWorkspace(onTeardown?: (teardown: () => Promise<void>) => void) {
+  vi.stubEnv('VITE_LOCAL_EDITOR', '1');
+  vi.stubEnv('VITE_PREVIEW_EMBED', '');
+  return render(
+    <Workspace
+      session={{ kind: 'unauthenticated', auth: null }}
+      pendingShare={null}
+      onPendingShareChange={vi.fn()}
+      onTeardown={onTeardown}
+    />,
+  );
+}
+
+const scaffold = [{ path: 'index.qmd', content_type: 'text' as const, content: '# Durable' }];
+
+describe('local workspace durability completion', () => {
+  it('does not finish creation until metadata and the project-set barrier finish', async () => {
+    const completion = deferred<void>();
+    mocks.collectionFlush.mockReturnValue(completion.promise);
+    const view = renderLocalWorkspace();
+    await waitFor(() => expect(mocks.homeProps.current).toBeTruthy());
+    let settled = false;
+    let creating!: Promise<void>;
+
+    act(() => {
+      creating = mocks.homeProps.current!.onProjectCreated(
+        scaffold,
+        'Durable project',
+        'default',
+        'local://browser',
+      ).then(() => {
+        settled = true;
+      });
+    });
+    await waitFor(() => expect(mocks.collectionFlush).toHaveBeenCalledOnce());
+
+    expect(mocks.projectStorageAdd).toHaveBeenCalledWith(
+      'new-index',
+      'local://browser',
+      'Durable project',
+    );
+    expect(settled).toBe(false);
+    expect(view.queryByTestId('editor-stub')).toBeNull();
+
+    await act(async () => completion.resolve());
+    await creating;
+    expect(view.getByTestId('editor-stub')).toBeTruthy();
+  });
+
+  it('waits for the metadata commit before starting the project-set barrier', async () => {
+    const metadata = deferred<ProjectEntry>();
+    mocks.projectStorageAdd.mockReturnValue(metadata.promise);
+    renderLocalWorkspace();
+    await waitFor(() => expect(mocks.homeProps.current).toBeTruthy());
+    let creating!: Promise<void>;
+
+    act(() => {
+      creating = mocks.homeProps.current!.onProjectCreated(
+        scaffold,
+        'Durable project',
+        'default',
+        'local://browser',
+      );
+    });
+    await waitFor(() => expect(mocks.createNewProject).toHaveBeenCalledOnce());
+    expect(mocks.collectionFlush).not.toHaveBeenCalled();
+
+    await act(async () => metadata.resolve(ENTRY));
+    await waitFor(() => expect(mocks.collectionFlush).toHaveBeenCalledOnce());
+    await creating;
+  });
+
+  it('rejects a failed creation barrier without opening the project', async () => {
+    const failure = new Error('project-set flush failed');
+    mocks.collectionFlush.mockRejectedValue(failure);
+    const view = renderLocalWorkspace();
+    await waitFor(() => expect(mocks.homeProps.current).toBeTruthy());
+    let creating!: Promise<void>;
+
+    act(() => {
+      creating = mocks.homeProps.current!.onProjectCreated(
+        scaffold,
+        'Durable project',
+        'default',
+        'local://browser',
+      );
+    });
+
+    await expect(creating).rejects.toBe(failure);
+    expect(view.queryByTestId('editor-stub')).toBeNull();
+    expect(window.location.hash).not.toContain('/p/');
+  });
+
+  it('flushes collections before workspace teardown and does not tear down after a failure', async () => {
+    let teardown!: () => Promise<void>;
+    const completion = deferred<void>();
+    const failure = new Error('collection flush failed');
+    mocks.collectionFlush.mockReturnValue(completion.promise);
+    renderLocalWorkspace((callback) => {
+      teardown = callback;
+    });
+    await waitFor(() => expect(teardown).toBeTruthy());
+
+    const tearingDown = teardown();
+    const rejection = tearingDown.catch((error: unknown) => error);
+    await waitFor(() => expect(mocks.collectionFlush).toHaveBeenCalledOnce());
+    expect(mocks.projectDisconnect).toHaveBeenCalledWith({ flush: true });
+    expect(mocks.collectionFlush).toHaveBeenCalledWith(true);
+    expect(mocks.collectionDisconnect).not.toHaveBeenCalled();
+
+    await act(async () => completion.reject(failure));
+    expect(await rejection).toBe(failure);
+    expect(mocks.collectionDisconnect).not.toHaveBeenCalled();
+  });
+
+  it('keeps Ctrl+S dirty when heads change during the local flush', async () => {
+    const completion = deferred<void>();
+    mocks.projectFlush.mockReturnValue(completion.promise);
+    let heads = ['head-a'];
+    mocks.projectInventory.mockImplementation(() => [{
+      docId: 'index-1',
+      role: 'index',
+      path: null,
+      handleState: 'ready',
+      heads,
+      unavailableMarker: false,
+    }]);
+    const view = renderLocalWorkspace();
+    await waitFor(() => expect(mocks.homeProps.current).toBeTruthy());
+
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+    expect(view.queryByText('Auto-saved')).toBeNull();
+    await waitFor(() => expect(mocks.projectFlush).toHaveBeenCalledOnce());
+    heads = ['head-b'];
+    await act(async () => completion.resolve());
+    await act(async () => Promise.resolve());
+
+    expect(view.queryByText('Auto-saved')).toBeNull();
+  });
+
+  it('shows preview save completion only after an unchanged local flush', async () => {
+    const completion = deferred<void>();
+    mocks.projectFlush.mockReturnValue(completion.promise);
+    const view = renderLocalWorkspace();
+    await waitFor(() => expect(mocks.homeProps.current).toBeTruthy());
+
+    fireEvent(window, new MessageEvent('message', { data: { type: 'hub-client-save' } }));
+    expect(view.queryByText('Auto-saved')).toBeNull();
+    await waitFor(() => expect(mocks.projectFlush).toHaveBeenCalledOnce());
+    await act(async () => completion.resolve());
+
+    await waitFor(() => expect(view.getByText('Auto-saved')).toBeTruthy());
+  });
+
+  it('uses a flushing disconnect and keeps the project open when it fails', async () => {
+    const view = renderLocalWorkspace();
+    await waitFor(() => expect(mocks.homeProps.current).toBeTruthy());
+    await act(async () => {
+      await mocks.homeProps.current!.onProjectCreated(
+        scaffold,
+        'Durable project',
+        'default',
+        'local://browser',
+      );
+    });
+    await waitFor(() => expect(mocks.editorProps.current?.onDisconnect).toBeTruthy());
+    mocks.projectDisconnect.mockRejectedValueOnce(new Error('disconnect flush failed'));
+
+    await act(async () => {
+      await mocks.editorProps.current!.onDisconnect!();
+    });
+
+    expect(mocks.projectDisconnect).toHaveBeenLastCalledWith({ flush: true });
+    expect(view.getByTestId('editor-stub')).toBeTruthy();
   });
 });

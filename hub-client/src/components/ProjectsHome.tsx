@@ -82,7 +82,9 @@ import SignInStatus from './auth/SignInStatus';
 import { sortProjectItems, sortOrderLabel, type SortOrder } from '../utils/projectSort';
 import { buildProjectListExport, parseProjectListImport } from '../services/projectListExport';
 import type { Face } from '../utils/facepile';
-import type { CollectionSnapshot } from '../services/projectSetService';
+import { flush as flushProjectSets, type CollectionSnapshot } from '../services/projectSetService';
+import { disconnectProjectForRuntime, isLocalEditor, reportLocalFlush } from '../services/localDurability';
+import { reclaimClosedLocalProject } from '../services/localReclamationRuntime';
 import './ProjectsHome.css';
 
 interface Props {
@@ -91,7 +93,7 @@ interface Props {
   /** Re-attempt a failed project open; renders a "Try again" recovery
    *  action on the connection error banner. */
   onRetry?: () => void;
-  onProjectCreated?: (files: ProjectFile[], title: string, projectType: string, syncServer: string) => void;
+  onProjectCreated?: (files: ProjectFile[], title: string, projectType: string, syncServer: string) => void | Promise<void>;
   onSignOut?: () => void;
   authEmail?: string;
   authPicture?: string | null;
@@ -408,8 +410,47 @@ export default function ProjectsHome({
     title: string;
     body: string;
     confirmLabel: string;
-    action: () => void;
+    action: () => void | Promise<void>;
   }>(null);
+  const [confirmPending, setConfirmPending] = useState(false);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
+  const confirmPendingRef = useRef(false);
+  const openConfirmation = useCallback((confirmation: NonNullable<typeof confirmState>) => {
+    confirmPendingRef.current = false;
+    setConfirmPending(false);
+    setConfirmError(null);
+    setConfirmState(confirmation);
+  }, []);
+  const closeConfirmation = useCallback(() => {
+    if (confirmPendingRef.current) return;
+    setConfirmError(null);
+    setConfirmState(null);
+  }, []);
+  const runConfirmation = useCallback(() => {
+    if (!confirmState || confirmPendingRef.current) return;
+    confirmPendingRef.current = true;
+    setConfirmPending(true);
+    setConfirmError(null);
+    const succeed = () => {
+      confirmPendingRef.current = false;
+      setConfirmPending(false);
+      setConfirmState(null);
+    };
+    const fail = (error: unknown) => {
+      confirmPendingRef.current = false;
+      setConfirmPending(false);
+      setConfirmError(error instanceof Error ? error.message : String(error));
+    };
+    let result: void | Promise<void>;
+    try {
+      result = confirmState.action();
+    } catch (error) {
+      fail(error);
+      return;
+    }
+    if (result && typeof result.then === 'function') void result.then(succeed, fail);
+    else succeed();
+  }, [confirmState]);
   const [collectionPages, setCollectionPages] = useState<Record<string, number>>({});
   // Drag-and-drop between collections and the unshelved list. dropTarget is a
   // collection id or 'unshelved'.
@@ -497,31 +538,49 @@ export default function ProjectsHome({
     return m;
   }, [items]);
 
+  const pendingAssignmentInFlight = useRef(false);
+
   // Apply any pending "add to collection on create" once the new entry appears.
   useEffect(() => {
     const raw = localStorage.getItem(PENDING_ASSIGNMENT_KEY);
-    if (!raw) return;
+    if (!raw || pendingAssignmentInFlight.current) return;
+    let pending: { title: string; collectionId: string; ts: number };
     try {
-      const pending: { title: string; collectionId: string; ts: number } = JSON.parse(raw);
-      if (Date.now() - pending.ts > 24 * 3600 * 1000) {
-        localStorage.removeItem(PENDING_ASSIGNMENT_KEY);
-        return;
-      }
-      const match = items.find(
-        (e) => e.description === pending.title && new Date(e.addedAt).getTime() >= pending.ts - 60_000,
-      );
-      if (match) {
+      pending = JSON.parse(raw);
+    } catch {
+      localStorage.removeItem(PENDING_ASSIGNMENT_KEY);
+      return;
+    }
+    if (Date.now() - pending.ts > 24 * 3600 * 1000) {
+      localStorage.removeItem(PENDING_ASSIGNMENT_KEY);
+      return;
+    }
+    const match = items.find(
+      (e) => e.description === pending.title && new Date(e.addedAt).getTime() >= pending.ts - 60_000,
+    );
+    if (!match) return;
+
+    pendingAssignmentInFlight.current = true;
+    void (async () => {
+      try {
         onAddProjectToCollection?.(pending.collectionId, {
           indexDocId: match.indexDocId,
           syncServer: match.syncServer,
           description: match.description,
         });
-        localStorage.removeItem(PENDING_ASSIGNMENT_KEY);
+        if (isLocalEditor()) await reportLocalFlush(flushProjectSets);
+        if (localStorage.getItem(PENDING_ASSIGNMENT_KEY) === raw) {
+          localStorage.removeItem(PENDING_ASSIGNMENT_KEY);
+        }
+      } catch (error) {
+        setLoadError(error instanceof Error ? error.message : String(error));
+      } finally {
+        pendingAssignmentInFlight.current = false;
+        const next = localStorage.getItem(PENDING_ASSIGNMENT_KEY);
+        if (next !== null && next !== raw) setLoadAttempt((attempt) => attempt + 1);
       }
-    } catch {
-      localStorage.removeItem(PENDING_ASSIGNMENT_KEY);
-    }
-  }, [items, onAddProjectToCollection]);
+    })();
+  }, [items, onAddProjectToCollection, loadAttempt]);
 
   // ---- global listeners ----
 
@@ -798,16 +857,16 @@ export default function ProjectsHome({
         setFormError('Nothing to duplicate — the project has no readable files.');
         return;
       }
-      await disconnect();
+      await disconnectProjectForRuntime();
       if (duplicateCollectionId) {
         setPendingCollectionAssignment(title, duplicateCollectionId);
       }
+      await onProjectCreated?.(projectFiles, title, 'duplicate', item.syncServer);
       setDuplicateFor(null);
-      onProjectCreated?.(projectFiles, title, 'duplicate', item.syncServer);
     } catch (err) {
       console.error('Duplicate failed:', err);
       setFormError(err instanceof Error ? `Duplicate failed: ${err.message}` : 'Duplicate failed.');
-      try { await disconnect(); } catch { /* connection already down */ }
+      try { await disconnectProjectForRuntime(); } catch { /* connection already down */ }
     } finally {
       setDuplicatingId(null);
     }
@@ -815,7 +874,16 @@ export default function ProjectsHome({
 
   const handleRemove = useCallback((item: ProjectItem) => {
     closeAllMenus();
-    setConfirmState({
+    if (isLocalEditor()) {
+      openConfirmation({
+        title: `Delete "${item.description}" from this browser?`,
+        body: 'This permanently deletes the project and its files from this browser. This is irreversible without a ZIP backup.',
+        confirmLabel: 'Delete from this browser',
+        action: () => reclaimClosedLocalProject(item.indexDocId).then(() => {}),
+      });
+      return;
+    }
+    openConfirmation({
       title: `Remove "${item.description}" from this device?`,
       body: "This doesn't delete the project for others — anyone who has it keeps it.",
       confirmLabel: 'Remove',
@@ -824,7 +892,7 @@ export default function ProjectsHome({
         onRemoveProjectFromSet?.(item.indexDocId);
       },
     });
-  }, [moveProject, onRemoveProjectFromSet, closeAllMenus]);
+  }, [moveProject, onRemoveProjectFromSet, closeAllMenus, openConfirmation]);
 
   const copyToClipboard = useCallback(async (text: string, label: string) => {
     try {
@@ -900,7 +968,7 @@ export default function ProjectsHome({
       if (newCollectionId) {
         setPendingCollectionAssignment(newTitle.trim(), newCollectionId);
       }
-      onProjectCreated?.(result.files, newTitle.trim(), newDialogChoice.id, newServer.trim());
+      await onProjectCreated?.(result.files, newTitle.trim(), newDialogChoice.id, newServer.trim());
       setNewDialogChoice(null);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Failed to create project');
@@ -967,7 +1035,7 @@ export default function ProjectsHome({
         setFormError('The archive contains no usable files');
         return;
       }
-      onProjectCreated?.(files, importTitle.trim(), 'imported', DEFAULT_SYNC_SERVER);
+      await onProjectCreated?.(files, importTitle.trim(), 'imported', DEFAULT_SYNC_SERVER);
       setAddDialogOpen(false);
       setImportFile(null);
       setImportTitle('');
@@ -1247,10 +1315,10 @@ export default function ProjectsHome({
       <MenuDivider />
       <MenuItem
         danger
-        subtext="Doesn't delete the project for others"
+        subtext={isLocalEditor() ? 'Irreversible without a ZIP backup' : "Doesn't delete the project for others"}
         onSelect={() => handleRemove(item)}
       >
-        Remove from this device
+        {isLocalEditor() ? 'Delete from this browser' : 'Remove from this device'}
       </MenuItem>
     </Menu>
   );
@@ -1683,11 +1751,11 @@ export default function ProjectsHome({
                 subtext="Removes it from your view only"
                 onSelect={() => {
                   closeAllMenus();
-                  setConfirmState({
+                  openConfirmation({
                     title: `Leave "${collection.name}"?`,
                     body: "Removes it from your view only — anyone else subscribed keeps it, and projects you've opened stay in your list.",
                     confirmLabel: 'Leave collection',
-                    action: () => { onUnsubscribeCollection?.(collection.id); },
+                    action: () => onUnsubscribeCollection?.(collection.id),
                   });
                 }}
               >
@@ -2141,20 +2209,23 @@ export default function ProjectsHome({
       {confirmState && (
         <ModalDialog
           title={confirmState.title}
-          onClose={() => setConfirmState(null)}
+          onClose={closeConfirmation}
           className="qh-form-dialog"
+          dialogProps={{ 'aria-busy': confirmPending }}
         >
           <div className="dialog-content">
             <p className="qh-dialog-hint">{confirmState.body}</p>
+            {confirmError && <div className="qh-error inline" role="alert">{confirmError}</div>}
           </div>
           <div className="dialog-actions">
-            <button type="button" className="qh-btn outline" onClick={() => setConfirmState(null)} autoFocus>
+            <button type="button" className="qh-btn outline" onClick={closeConfirmation} disabled={confirmPending} autoFocus>
               Cancel
             </button>
             <button
               type="button"
               className="qh-btn danger"
-              onClick={() => { confirmState.action(); setConfirmState(null); }}
+              onClick={runConfirmation}
+              disabled={confirmPending}
             >
               {confirmState.confirmLabel}
             </button>

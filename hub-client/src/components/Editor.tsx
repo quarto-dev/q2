@@ -83,6 +83,8 @@ import { fileSidebar, dialogs } from '../strings';
 import { getAncestorPaths } from '../utils/fileTree';
 import { sanitizeFilename } from '../services/resourceService';
 import { processAssetFiles } from './fileUpload/processAssetFiles';
+import { isLocalEditor } from '../services/localDurability';
+import { reclaimOpenLocalFile } from '../services/localReclamationRuntime';
 
 interface Props {
   project: ProjectEntry;
@@ -1099,9 +1101,10 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
   }, [stableEditorDragOver, stableEditorDragLeave, stableEditorDrop]);
 
   // Handle deleting a file
-  const handleDeleteFile = useCallback((file: FileEntry) => {
+  const handleDeleteFile = useCallback(async (file: FileEntry) => {
     try {
-      deleteFile(file.path);
+      if (isLocalEditor()) await reclaimOpenLocalFile(file.path);
+      else deleteFile(file.path);
       // If we deleted the current file, select another one
       if (currentFile?.path === file.path) {
         const remaining = files.filter(f => f.path !== file.path);
