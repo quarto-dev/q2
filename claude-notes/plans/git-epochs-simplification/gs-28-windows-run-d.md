@@ -26,9 +26,14 @@ runs covered ([epic, Windows](../2026-11-30-git-epochs-simplification.md#windows
 ## Checklist
 
 - [ ] **Prerequisites.** The epic branch is squashed and rebased onto `origin/main` (a dispatched run uses the workflow
-  files on the ref, and only `main`'s have the `runners` input; the rebase must keep the branch's own additions to
-  `ts-test-suite.yml`, the git-epochs, share-url, and VS Code extension test steps). Gordon agrees to push the branch.
+  files on the ref; the `runners` input of the four main workflows is already on the branch, so the rebase is for a
+  clean pull request, not for the input; keep the branch's own additions to `ts-test-suite.yml`, the git-epochs,
+  share-url, and VS Code extension test steps). Gordon agrees to push the branch.
   Never push silently, and check the remote tip afterward (`git ls-remote origin <branch>` prints your `HEAD`).
+  - [x] Squash done 2026-12-03: 85 commits after the first epic became 9 (`git log --oneline 0defbb16b..feature/git-epochs`);
+    the pre-squash history is `history/plan/gs-gs-28` (`29ef3d6cf`).
+  - [ ] Rebase onto `origin/main` (see "Rebase handoff" below).
+  - [ ] Push: Gordon's agreement, and a forced push (`origin/feature/git-epochs` is the pre-squash history).
 - [x] **A `runners` input for the VS Code extension job.** `vscode-extension-e2e.yml` exists only on this branch and
   is Linux-only. Add the same `runners` input the other workflows have (default `["ubuntu-latest"]`), and make its
   Linux-only steps conditional on `runner.os`: the virtual display, the apt installs, the `tree-sitter-linux-x86`
@@ -116,7 +121,42 @@ install) and the Windows tree-sitter step ported from `q2-preview-spa-e2e.yml`. 
 `sed -nE` (checked locally against the `?? 'x.y.z'` pattern); the results artifact name carries `matrix.os` so two legs do not collide.
 The workflow YAML parses; the Windows leg is untried, so expect to fix the first run.
 
-Remaining items need the owner: squash and rebase the epic branch onto `origin/main`, agree to a push, then dispatch the runs.
+Remaining items need the owner (the squash is done, see the Prerequisites item): squash and rebase the epic branch onto `origin/main`, agree to a push, then dispatch the runs.
+
+## Rebase handoff
+
+State on 2026-12-03: `feature/git-epochs` (workspace-6) is at `e63f70033`, the squashed epic. Branch `plan/gs-gs-28`
+(workspace-9, checked out) is three commits above it: the gs-28 workflow commit, a hub-client changelog fix, and this note. Both
+branches are based on `d6cd30750` (main on Dec 1). `origin/main` is 9 commits ahead (`b15f18b37`); the branch and main
+both changed `Cargo.lock`, `crates/quarto-preview/src/lib.rs`, `crates/quarto/src/main.rs`, and
+`crates/quarto/tests/integration/main.rs`. No workflow file changed on main.
+
+Evaluation: a trial `git rebase origin/main` of all 22 commits (the first epic's 11 plus these) ran clean in a
+throwaway worktree, with no conflicts, and `git merge-tree` of the branch with main is clean. Expect no conflict, but
+the build is untested on the rebased tree.
+
+Steps for the rebase agent (work in workspace-9 on `plan/gs-gs-28`; no pushes, no stash):
+
+1. `git status` is clean and `git log --oneline -3` shows the note, the changelog fix, and the gs-28 workflow commit. Snapshot first:
+   `git branch history/plan/gs-gs-28-pre-rebase`.
+2. `git rebase origin/main`. A conflict is unexpected: resolve it by keeping both sides, and
+   after `Cargo.lock` run `cargo metadata --locked >/dev/null` (or `cargo update -w` only if it refuses).
+3. Verify the changelog entry in `hub-client/changelog.md` still names the rebased hash of the commit
+   "Hold each file's attachment in the extension and the hub, and add scenario interpreters" (the squash fix pointed it
+   at `596be5e2a`, and a rebase changes every hash). Update it in the last commit, and the first epic's entries too if
+   they name rebased hashes (`git log --oneline origin/main..HEAD` shows the new ones).
+4. Gate on the rebased tree: `cargo xtask lint`, `cargo build --workspace`, then
+   `cargo clippy -p quarto-git-epochs -p quarto-hub -p quarto-preview -p quarto --all-targets -- -D warnings` and
+   `cargo nextest run -p quarto-git-epochs -p quarto-hub`. Recommend `cargo xtask verify --skip-hub-build` to Gordon.
+5. Move the integration branch to the rebased squash: in workspace-6 (clean) run
+   `git reset --hard <rebased tip of the "E2E suites, demo, and docs" commit>`, which is `HEAD~3` on `plan/gs-gs-28`.
+   Gordon authorized this kind of reset on 2026-12-03; confirm again for a new one.
+6. Re-render `q2 render --strict` on any notes you changed. Do not push.
+
+Restarting the plan: the plan branch is `plan/gs-gs-28` (the helper doubled the prefix), so `epic next` in
+workspace-9 prints `RESUME gs-28`. A worker in any other worktree runs `epic claim gs-28 --resume`
+once the branch is not checked out in workspace-9. The remaining checklist is the push (Gordon's decision) and the
+Windows runs; this plan stays `status: todo` until they finish.
 
 ## Clears
 
