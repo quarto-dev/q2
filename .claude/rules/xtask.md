@@ -46,3 +46,7 @@ these versions in CI workflows or documentation — always use `cargo xtask dev-
 4. Add match arm in `main()`
 5. Optionally add a shortcut alias in `.cargo/config.toml`
 6. Update the doc comment at the top of `main.rs`
+
+## Adding a lint rule
+
+Add the rule as a module in `crates/xtask/src/lint/` with a `check(path: &Path, content: &str) -> Result<Vec<Violation>>` function, call it from `lint/mod.rs::check_file()`, document it in the module's doc comment, and include unit tests.
