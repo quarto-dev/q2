@@ -364,6 +364,11 @@ section.has-dark-background {
 
 // --- code blocks: bordered, full-width, scrollable ---------------------------
 .reveal div.sourceCode {
+  // Pandoc's reveal template, which Quarto 1 renders through, resets the
+  // generic `div.sourceCode { margin: 1em 0 }` for decks. Without the reset
+  // every code block sits 1em lower and 1em further from what follows.
+  margin: 0;
+  overflow: auto;
   border: $border-width solid $code-block-border-color;
   border-radius: $border-radius;
 }
@@ -396,9 +401,61 @@ section.has-dark-background {
   }
 }
 
+// Filename header above a code block. Quarto 1 compiles its shared
+// `_quarto-rules-code-filename.scss` into the deck theme; these are the same
+// rules as in `bootstrap/_bootstrap-rules.scss`. Without them the header has
+// no bar and the code below it sits 5 units higher than in Quarto 1.
+.code-with-filename .code-with-filename-file {
+  margin-bottom: 0;
+  padding-bottom: 2px;
+  padding-top: 2px;
+  padding-left: 0.7em;
+  border: $border-width solid $table-border-color;
+  border-radius: $border-radius;
+  border-bottom: 0;
+  border-bottom-left-radius: 0%;
+  border-bottom-right-radius: 0%;
+  background-color: rgba(219, 219, 219, 0.8);
+}
+
+.code-with-filename div.sourceCode,
+.reveal .code-with-filename div.sourceCode {
+  margin-top: 0;
+  border-top-left-radius: 0%;
+  border-top-right-radius: 0%;
+}
+
+.code-with-filename .code-with-filename-file pre {
+  margin-bottom: 0;
+}
+
+.quarto-dark .code-with-filename .code-with-filename-file {
+  background-color: #555;
+}
+
+.code-with-filename .code-with-filename-file strong {
+  font-weight: 400;
+}
+
 // The code-with-filename header uses its own background (not the pre's).
 .reveal .code-with-filename .code-with-filename-file pre {
   background-color: unset;
+}
+
+// `<details>` spacing and summary colour, from Quarto 1's shared
+// `_quarto-rules.scss`. A folded cell relies on the bottom margin now that
+// `div.sourceCode` has none of its own in a deck.
+details {
+  margin-bottom: 1em;
+}
+details[show] {
+  margin-bottom: 0;
+}
+details > summary {
+  color: $text-muted;
+}
+details > summary > p:only-child {
+  display: inline;
 }
 
 .reveal code {
