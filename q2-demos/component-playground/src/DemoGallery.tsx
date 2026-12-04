@@ -8,6 +8,7 @@
  */
 
 import type { ReactNode } from 'react';
+import HubProjectWidget from './HubProjectWidget';
 import RadioTower from './RadioTower';
 import { QuartoFolderIcon } from 'hub-client/src/components/icons';
 import './DemoGallery.css';
@@ -65,6 +66,7 @@ export default function DemoGallery() {
   return (
     <div className="dg-page">
       <h1>Demos</h1>
+      <HubProjectWidget />
       <ul className="dg-list">
         {Object.entries(DEMOS).map(([id, { title, description, icon }]) => (
           <li key={id}>

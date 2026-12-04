@@ -15,3 +15,20 @@
 .dg-list a { font-weight: 600; color: #1f2937; }
 .dg-list p { margin: 4px 0 0; font-size: 14px; color: #6b7280; }
 .dg-glyph { display: block; text-align: center; font-size: 40px; color: #9ca3af; }
+
+.dg-project { max-width: 640px; margin: 0 auto 24px; padding: 16px; box-sizing: border-box; background: #f3f4f6; border: 1px solid #d1d5db; border-radius: 8px; }
+.dg-project-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 12px; }
+.dg-project h2 { margin: 0; font-size: 16px; color: #1f2937; }
+.dg-project-note { font-size: 13px; color: #6b7280; }
+.dg-project-row { display: flex; gap: 8px; }
+.dg-project-id { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid #9ca3af; border-radius: 6px; background: #ffffff; color: #1f2937; font: 13px ui-monospace, 'Source Code Pro', monospace; }
+.dg-project button { padding: 6px 12px; border: 1px solid #9ca3af; border-radius: 6px; background: #ffffff; color: #1f2937; font: inherit; font-size: 13px; cursor: pointer; }
+.dg-project button:hover:not(:disabled) { background: #e5e7eb; }
+.dg-project button:disabled { color: #9ca3af; border-color: #d1d5db; cursor: default; }
+.dg-project-status { display: flex; align-items: baseline; gap: 8px; margin: 12px 0 0; font-size: 14px; color: #374151; }
+.dg-project-error { margin: 8px 0 0; font-size: 14px; color: #b91c1c; }
+.dg-project-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.dg-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #9ca3af; }
+.dg-dot-found { background: #16a34a; }
+.dg-dot-missing, .dg-dot-error { background: #dc2626; }
+.dg-dot-unreachable { background: #d97706; }
