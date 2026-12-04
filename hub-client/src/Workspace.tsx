@@ -349,6 +349,9 @@ function Workspace({
         projectSetActions.addProjectToCollection(collectionDocId, entry);
       },
       log: (message, detail) => console.warn(`[seedExamples] ${message}`, detail),
+    }).catch((error: unknown) => {
+      if (error instanceof Error && error.name === 'AbortError') return null;
+      throw error;
     });
     if (result) {
       console.log(
@@ -673,6 +676,7 @@ function Workspace({
     // Handle route change (browser back/forward)
     const handleRouteChange = async () => {
       const generation = operationGenerationRef.current;
+      if (!operationIsCurrent(generation)) return;
       if (route.type === 'project-selector') {
         // Navigating back to project selector
         await disconnect();

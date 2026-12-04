@@ -478,6 +478,7 @@ async function findCollectionDoc(
   server: ServerConnection,
   docId: DocumentId,
   tuning: Required<ConnectCollectionTuning>,
+  operationGeneration: number,
 ): Promise<DocHandle<ProjectSetDocument>> {
   let firstError: unknown;
   try {
@@ -487,12 +488,14 @@ async function findCollectionDoc(
   } catch (err) {
     firstError = err;
   }
+  assertGeneration(operationGeneration);
   if (!isRetriableFindError(firstError)) {
     throw new CollectionConnectError('unknown', docId, firstError);
   }
 
   if (server.connectedPeers === 0) {
     const connected = await server.whenConnected(tuning.connectWaitMs);
+    assertGeneration(operationGeneration);
     if (!connected) {
       onConnectionChange?.(false);
       throw await classifyDisconnected(docId, firstError);
@@ -545,7 +548,7 @@ async function connectCollectionAtGeneration(
   const server = acquireServer(pointer.syncServer);
   try {
     const docId = pointer.projectSetDocId as DocumentId;
-    const handle = await findCollectionDoc(server, docId, resolvedTuning);
+    const handle = await findCollectionDoc(server, docId, resolvedTuning, operationGeneration);
     assertGeneration(operationGeneration);
 
     // Report connection state in the background: cache hits resolve

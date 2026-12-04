@@ -29,16 +29,19 @@ vi.mock('../utils/routing', () => ({ resolveSyncServerUrl: vi.fn((url: string) =
 vi.mock('./authService', () => ({ fetchAuthMe: vi.fn() }));
 
 import { Repo } from '@automerge/automerge-repo';
+import { fetchAuthMe } from './authService';
 import * as projectSetService from './projectSetService';
 
 const DOC: ProjectSetDocument = { projects: {}, version: 1 };
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((res) => {
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
     resolve = res;
+    reject = rej;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 function createHandle(docId: string) {
@@ -58,6 +61,7 @@ let findImpl: () => Promise<ReturnType<typeof createHandle>>;
 beforeEach(() => {
   vi.clearAllMocks();
   vi.useFakeTimers();
+  Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
   harness.adapters.length = 0;
   harness.repos.length = 0;
   findImpl = () => Promise.resolve(createHandle('collection-1'));
@@ -109,6 +113,44 @@ describe('project set disconnect races', () => {
     expect(projectSetService.getProjectSetDebugSnapshot().servers).toEqual([]);
     expect(Repo).toHaveBeenCalledOnce();
     expect(harness.adapters).toHaveLength(1);
+  });
+
+  it('stops retry and auth classification when a canceled first lookup fails', async () => {
+    const found = deferred<ReturnType<typeof createHandle>>();
+    findImpl = () => found.promise;
+    const pending = projectSetService.connectCollection({
+      projectSetDocId: 'collection-1',
+      syncServer: 'ws://hub',
+    });
+    const rejection = expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    await vi.waitFor(() => expect(harness.repos[0]?.find).toHaveBeenCalledOnce());
+
+    await projectSetService.disconnect();
+    found.reject(new Error('Document collection-1 is unavailable'));
+    await vi.runAllTimersAsync();
+    await rejection;
+
+    expect(harness.repos[0].find).toHaveBeenCalledOnce();
+    expect(fetchAuthMe).not.toHaveBeenCalled();
+  });
+
+  it('stops auth classification when canceled while waiting for a peer', async () => {
+    findImpl = () => Promise.reject(new Error('Document collection-1 is unavailable'));
+    const pending = projectSetService.connectCollection({
+      projectSetDocId: 'collection-1',
+      syncServer: 'ws://hub',
+    });
+    const rejection = expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    await vi.waitFor(() =>
+      expect(harness.repos[0]?.networkSubsystem.on).toHaveBeenCalledTimes(3),
+    );
+
+    await projectSetService.disconnect();
+    await vi.runAllTimersAsync();
+    await rejection;
+
+    expect(harness.repos[0].find).toHaveBeenCalledOnce();
+    expect(fetchAuthMe).not.toHaveBeenCalled();
   });
 
   it('invalidates root connect initialization before it can recreate a repo or transport', async () => {

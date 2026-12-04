@@ -44,7 +44,6 @@ export default function AuthenticatedHubGate({
   const teardownRef = useRef<(() => Promise<void>) | null>(null);
   const teardownPromiseRef = useRef<Promise<void> | null>(null);
   const [teardownPending, setTeardownPending] = useState(false);
-  const [teardownComplete, setTeardownComplete] = useState(false);
 
   const registerTeardown = useCallback((teardown: () => Promise<void>) => {
     teardownRef.current = teardown;
@@ -56,14 +55,10 @@ export default function AuthenticatedHubGate({
   }, [auth, authLoading]);
 
   useLayoutEffect(() => {
-    if (auth) {
-      if (teardownComplete && !teardownPromiseRef.current) setTeardownComplete(false);
-      return;
-    }
     if (
+      auth ||
       authLoading ||
       !workspaceAuthRef.current ||
-      teardownComplete ||
       teardownPromiseRef.current
     ) {
       return;
@@ -78,10 +73,9 @@ export default function AuthenticatedHubGate({
     void operation.finally(() => {
       teardownPromiseRef.current = null;
       setTeardownPending(false);
-      setTeardownComplete(true);
       if (!latestAuthRef.current) workspaceAuthRef.current = null;
     });
-  }, [auth, authLoading, teardownComplete]);
+  }, [auth, authLoading]);
 
   useLayoutEffect(() => {
     if (!auth && !authLoading && pendingShare) {
@@ -104,9 +98,7 @@ export default function AuthenticatedHubGate({
     return reason;
   });
 
-  const workspaceAuth = authLoading
-    ? null
-    : auth ?? (teardownComplete ? null : workspaceAuthRef.current);
+  const workspaceAuth = authLoading ? null : auth ?? workspaceAuthRef.current;
   const session = useMemo<WorkspaceSession | null>(
     () =>
       workspaceAuth
@@ -178,7 +170,7 @@ export default function AuthenticatedHubGate({
       {session ? (
         <Workspace
           session={session}
-          active={!!auth && !authLoading && !sessionLost && !teardownPending}
+          active={!!auth && !authLoading && !teardownPending}
           pendingShare={pendingShare}
           onPendingShareChange={onPendingShareChange}
           onTeardown={registerTeardown}
