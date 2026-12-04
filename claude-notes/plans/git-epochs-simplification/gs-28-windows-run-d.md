@@ -156,6 +156,29 @@ trigger needs a push with Gordon's agreement. Gordon decides.
   unexamined; neither touches epic code. No Windows full-suite baseline exists (Windows is not in CI), so "not ours" rests on file ownership,
   not on a comparison.
 
+### Windows run 2 (dispatched 2026-12-04 from `0a5133efa`)
+
+- **TS Test Suite, run 47269531725: failure.** `quarto-git-epochs` passed (both probe tests, no timeout). The per-step line for the 600-file test:
+  `initRepo=105; write 600 files=205; git add -A=8875; git commit=67; skipWorktree([])=1; sparse-checkout set=104; skipWorktree(600 paths)=67` (ms).
+  Every step that exercises the probe is fast. The time is `git add -A` of 600 loose objects in the test's own setup: 8.9 s against 0.28 s on a Mac,
+  about 15 ms an object, which fits a per-object fsync or antivirus scan on the runner. It is not a hang (the step finishes and nothing is near a
+  timeout) and it is not probe code. The cause on the runner is not yet confirmed.
+- **VS Code extension step (`vscode-sync-experiment`, vitest): 3 failures, not all Windows.**
+  - `keystrokes-during-pause.test.ts`: "a clean row 1 reload is spliced into the document..." (timed out at 15 s waiting for the document to
+    take `A side`) and "a dirty buffer under a row 5 keeps its typing out of both documents..." (`bufferStale` false). **Both also fail on a
+    Mac, deterministically** (`npx vitest run src/core/clone/keystrokes-during-pause.test.ts`, 2 failed, 9 passed), with
+    `GIT_CONFIG_GLOBAL=/dev/null` too, so they are not Windows effects and not the local git configuration. With the new harness diagnostic
+    the second shows: `lastRows` `a.qmd`=5, the attachment still `attached` with baseline text `A`, `bufferStale` false, no notice, empty log of
+    errors. The first test expects row 1 after `git checkout side -- a.qmd` but the controller decides row 5. Cause not found yet. Main's
+    `7845c0ca2` (sync-client change classification) was ruled out by reading it: a metadata-only swap with the same semantics. These tests may
+    not have been run since the rebase onto `b15f18b37` (the rebase evidence is Rust only).
+  - `generated.test.ts` seed 18: `f1.qmd: model document tokens [T2,T4,T5,T7], extension document tokens [T2,T4,T5]` at step 26, after 98 s
+    (several 15 s waits in a row); it passes on a Mac, so it is unexplained: a real Windows divergence or a stuck gate. The shrunk scenario is in
+    the run log (`write f0`, `fsEvent`, `git commit -m m -- f0.qmd f1.qmd`, `docEdit f1 T7`, `bufferOpen f1`, `sync`).
+  - Noise, not failures: `AttachConsole failed` from `node-pty` (test teardown) and `ELOOP`/`ENOENT` from automerge storage during teardown.
+- **hub-client `test:wasm`: 7 failures** (smoke-all and capture fixtures, 13 to 3728 ms), the same family as run 1; not triaged.
+- The filtered Test Suite (run 47269527813) was still running when this was written.
+
 ### Manual VS Code items, automated where VS Code allows
 
 - **Save event versus file watcher: automated** (`vscode-sync-experiment/e2e/tests/event-order.e2e.ts`, with a test-only logging extension in

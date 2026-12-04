@@ -3,6 +3,7 @@
  * a `ProjectSync` on fakes with a manual clock for the gate, and a second client that registers docs the way another
  * peer on another branch would. Not part of the extension bundle.
  */
+import * as fsSync from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { Repo, splice, type DocHandle, type StorageAdapterInterface } from '@automerge/automerge-repo/slim';
@@ -11,6 +12,7 @@ import type { TestHub } from '@quarto/quarto-sync-client/testing';
 import { publishGit, type GitPublication } from '../../headless/publish-git';
 import { readProjectMeta, writeProjectMeta } from '../meta';
 import { randomUUID } from 'node:crypto';
+import { onTestFailed } from 'vitest';
 import { ProjectSync, type SyncOptions } from '../project-sync';
 import { findDoc, webSocketAdapter } from '../repo';
 import { ManualClock, identity, makeFakeHost, sleep, waitFor, type FakeHost } from '../test-support';
@@ -264,6 +266,27 @@ export async function makeCloneEnv(hub: TestHub, files: Record<string, string | 
       await pub.stop();
     },
   };
+  // A timeout in these tests says only that something did not happen. On a failure, print what the controller, the log and git
+  // saw, so a stuck gate, a lost event and slow git can be told apart from the CI log (found on windows-latest, run 47269531725).
+  onTestFailed(() => {
+    const out: Record<string, unknown> = {};
+    const grab = (k: string, f: () => unknown) => {
+      try {
+        out[k] = f();
+      } catch (e) {
+        out[k] = `threw ${(e as Error).message}`;
+      }
+    };
+    grab('cloneState', () => env.sync.cloneState());
+    grab('git HEAD', () => git(clone, 'rev-parse', 'HEAD'));
+    grab('git status', () => git(clone, 'status', '--short', '--branch'));
+    grab('index.lock present', () => fsSync.existsSync(path.join(clone, '.git', 'index.lock')));
+    grab('fake clock now (ms)', () => (env.clock as unknown as { now?: () => number }).now?.());
+    grab('attachment a.qmd', () => env.sync.attachmentOf('a.qmd'));
+    grab('notices shown', () => env.host.notifier.messages.map((m) => m.message.slice(0, 60)));
+    grab('log tail', () => (host.log as unknown as { lines?: string[] }).lines?.slice(-40));
+    process.stderr.write(`[clone env diag] ${JSON.stringify(out, null, 1)}\n`);
+  });
   return env;
 }
 
