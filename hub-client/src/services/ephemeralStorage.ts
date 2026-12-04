@@ -13,6 +13,8 @@
 import { IndexedDBStorageAdapter } from '@automerge/automerge-repo-storage-indexeddb';
 import type { StorageAdapterInterface } from '@automerge/automerge-repo';
 import { MemoryStorageAdapter } from '@quarto/quarto-sync-client';
+import { resolveEditorRuntime } from './editorRuntime';
+import { createIndexedDbPersistenceAdapter } from './indexedDbPersistence';
 
 /**
  * True when this build serves an ephemeral per-session preview hub.
@@ -30,6 +32,9 @@ export function isEphemeralStorage(): boolean {
  * across sessions because the origin never recurs.
  */
 export function repoStorageAdapter(): StorageAdapterInterface {
+  if (resolveEditorRuntime().kind === 'local-editor') {
+    return createIndexedDbPersistenceAdapter();
+  }
   return isEphemeralStorage()
     ? new MemoryStorageAdapter()
     : new IndexedDBStorageAdapter();

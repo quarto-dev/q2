@@ -266,26 +266,28 @@ Phase 0 baseline, 2026-12-04:
 
 **Write first and confirm failing:**
 
-- [ ] Add `services/indexedDbPersistence.test.ts` covering the tracking/reporting decorator around the real `IndexedDBStorageAdapter`: binary project/collection round trips, range operations, fresh-adapter reload, `whenIdle()` across queued/debounced writes, load/save/remove failures, unavailable IndexedDB, and quota exceptions. Exercise malformed Automerge bytes through a real `Repo`, not only adapter rejection, and prove local mode never selects the environment-based memory fallback.
-- [ ] Extend the existing hub-database migration and consumer tests to cover the real IndexedDB path for projects, pointer arrays, identity, index ordering and `getKey()`, transactional deletion and `tx.done`, tombstone reconciliation, reopen, schema upgrade, and failed operations; leave the ephemeral memory facade unchanged.
-- [ ] Extend sync-client creation/open option tests to prove the decorated caller-supplied IndexedDB adapter is used with the same precedence as `connect`, and `network: 'none'` constructs no WebSocket adapter for both creation and opening.
-- [ ] Add durability tests for `whenIdle()` → `Repo.flush()` → `whenIdle()`, `projectSetService.flush()`, and `disconnect({ flush: true })`. Prove awaited create/import/save/disconnect preserves all reported-saved changes on immediate reload/reopen, edits arriving during the barrier remain dirty, and flush failures reject and reach the persistence reporter. Timer advancement and arbitrary waits are prohibited as substitutes.
-- [ ] Extend `branchService.test.ts` for the `quarto-hub` `branchMetadata`/`branchDocuments` stores: schema upgrade without clearing records, binary round trips, metadata ordering, preload plus synchronous reads, tracked write-through and `tx.done`, reload, corruption/quota/security failures, deletion, unchanged hub/preview localStorage behavior, and no cross-mode/origin migration.
-- [ ] Add local file-deletion and “Delete from this browser” tests covering shared IDs, the post-flush reference recheck, branch/capture reclamation, recoverable orphaned bytes after reclamation failure, and the unchanged hub removal semantics.
-- [ ] Add controls proving normal hub IndexedDB and ephemeral-preview memory selections are unchanged outside local mode.
+- [x] Add `services/indexedDbPersistence.test.ts` covering the tracking/reporting decorator around the real `IndexedDBStorageAdapter`: binary project/collection round trips, range operations, fresh-adapter reload, `whenIdle()` across queued/debounced writes, load/save/remove failures, unavailable IndexedDB, and quota exceptions. Exercise malformed Automerge bytes through a real `Repo`, not only adapter rejection, and prove local mode never selects the environment-based memory fallback.
+- [x] Extend the existing hub-database migration and consumer tests to cover the real IndexedDB path for projects, pointer arrays, identity, index ordering and `getKey()`, transactional deletion and `tx.done`, tombstone reconciliation, reopen, schema upgrade, and failed operations; leave the ephemeral memory facade unchanged.
+- [x] Extend sync-client creation/open option tests to prove the decorated caller-supplied IndexedDB adapter is used with the same precedence as `connect`, and `network: 'none'` constructs no WebSocket adapter for both creation and opening.
+- [x] Add durability tests for `whenIdle()` → `Repo.flush()` → `whenIdle()`, `projectSetService.flush()`, and `disconnect({ flush: true })`. Prove awaited create/import/save/disconnect preserves all reported-saved changes on immediate reload/reopen, edits arriving during the barrier remain dirty, and flush failures reject and reach the persistence reporter. Timer advancement and arbitrary waits are prohibited as substitutes.
+- [x] Extend `branchService.test.ts` for the `quarto-hub` `branchMetadata`/`branchDocuments` stores: schema upgrade without clearing records, binary round trips, metadata ordering, preload plus synchronous reads, tracked write-through and `tx.done`, reload, corruption/quota/security failures, deletion, unchanged hub/preview localStorage behavior, and no cross-mode/origin migration.
+- [x] Add local file-deletion and “Delete from this browser” tests covering shared IDs, the post-flush reference recheck, branch/capture reclamation, recoverable orphaned bytes after reclamation failure, and the unchanged hub removal semantics.
+- [x] Add controls proving normal hub IndexedDB and ephemeral-preview memory selections are unchanged outside local mode.
+- [x] Add review-driven regressions for late project/collection/branch edits during disconnect, superseded VFS cleanup, cross-project branch selection, sticky save failures, and branch metadata/reclamation integrity.
 
 **Implement:**
 
-- [ ] Add the tracking/reporting decorator and its `whenIdle()`, the shared persistence reporter, and `CreateProjectOptions.storageAdapter` parity for creation/opening; do not add another project-storage engine.
-- [ ] Keep the existing real `getDb()`/`quarto-hub` migration path for local metadata and add its branch stores, preload cache, and tracked write-through queue behind `branchService`.
-- [ ] Expose the ordered sync-client/project-set flush barriers and local-only flushing disconnect; await them and metadata/branch `tx.done` at every defined durability boundary.
-- [ ] Implement the reference-safe reclamation service and local “Delete from this browser” flow.
-- [ ] Make all storage errors fail loudly; add no memory fallback, cross-origin data migration, or silent empty-state recovery.
+- [x] Add the tracking/reporting decorator and its `whenIdle()`, the shared persistence reporter, and `CreateProjectOptions.storageAdapter` parity for creation/opening; do not add another project-storage engine.
+- [x] Keep the existing real `getDb()`/`quarto-hub` migration path for local metadata and add its branch stores, preload cache, and tracked write-through queue behind `branchService`.
+- [x] Expose the ordered sync-client/project-set flush barriers and local-only flushing disconnect; await them and metadata/branch `tx.done` at every defined durability boundary.
+- [x] Implement the reference-safe reclamation service and local “Delete from this browser” flow.
+- [x] Make all storage errors fail loudly; add no memory fallback, cross-origin data migration, or silent empty-state recovery.
+- [x] Make local teardown flush to stable heads, scope branch selection by document ID, and fail closed without clearing persistence failures or committing later inconsistent branch writes.
 
 **Verify and commit:**
 
-- [ ] Run the focused hub-client and `@quarto/quarto-sync-client` suites and TypeScript builds.
-- [ ] Commit at a clean boundary with the required changelog follow-up; do not push.
+- [x] Run the focused hub-client and `@quarto/quarto-sync-client` suites and TypeScript builds.
+- [x] Commit at a clean boundary with the required changelog follow-up; do not push.
 
 ### Phase 3 — Build the hosted-local workspace and enable conversion
 

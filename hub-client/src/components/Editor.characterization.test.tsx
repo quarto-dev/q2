@@ -38,6 +38,9 @@ const h = vi.hoisted(() => ({
   prefs: {} as Record<string, unknown>,
   /** Monaco marker write spy (the fake monaco instance forwards here). */
   setModelMarkers: vi.fn(),
+  deleteFile: vi.fn(),
+  reclaimOpenLocalFile: vi.fn(),
+  localEditor: false,
 }));
 
 // ---- module mocks ----------------------------------------------------------
@@ -108,7 +111,7 @@ vi.mock('@monaco-editor/react', async () => {
 vi.mock('@quarto/preview-runtime', () => ({
   createFile: vi.fn(),
   createBinaryFile: vi.fn(),
-  deleteFile: vi.fn(),
+  deleteFile: h.deleteFile,
   renameFile: vi.fn(),
   createFolder: vi.fn(),
   deleteFolder: vi.fn(),
@@ -226,6 +229,14 @@ vi.mock('../services/branchService', () => ({
   deleteBranch: vi.fn(),
 }));
 
+vi.mock('../services/localDurability', () => ({
+  isLocalEditor: () => h.localEditor,
+}));
+
+vi.mock('../services/localReclamationRuntime', () => ({
+  reclaimOpenLocalFile: h.reclaimOpenLocalFile,
+}));
+
 // Capture PreviewRouter props so tests can drive Editor the way the preview
 // does (diagnostics, wasm status) without the WASM render pipeline.
 vi.mock('./render/PreviewRouter', async () => {
@@ -314,6 +325,10 @@ beforeEach(() => {
   h.branches.activeBranchId = null;
   h.prefs = {};
   h.setModelMarkers.mockClear();
+  h.deleteFile.mockReset();
+  h.reclaimOpenLocalFile.mockReset();
+  h.reclaimOpenLocalFile.mockResolvedValue({ reclaimedDocumentIds: [] });
+  h.localEditor = false;
 });
 
 afterEach(cleanup);
@@ -501,5 +516,57 @@ describe('Editor compare-with-main', () => {
 
     await waitFor(() => expect(screen.queryByTestId('diff-editor')).toBeNull());
     expect(screen.getByTestId('monaco-editor')).toBeDefined();
+  });
+});
+
+describe('Editor file deletion', () => {
+  async function deleteCurrentFile() {
+    const confirmation = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    fireEvent.contextMenu(screen.getByRole('treeitem', { name: /index.qmd/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    confirmation.mockRestore();
+  }
+
+  it('awaits local reclamation before selecting another current file', async () => {
+    h.localEditor = true;
+    let finish!: (value: { reclaimedDocumentIds: string[] }) => void;
+    h.reclaimOpenLocalFile.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    renderEditor({ files: [indexQmd, otherQmd] });
+
+    await deleteCurrentFile();
+
+    expect(h.reclaimOpenLocalFile).toHaveBeenCalledWith('index.qmd');
+    expect(h.deleteFile).not.toHaveBeenCalled();
+    expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-index.qmd');
+
+    await act(async () => finish({ reclaimedDocumentIds: ['doc-index'] }));
+    await waitFor(() => {
+      expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-other.qmd');
+    });
+  });
+
+  it('keeps the current file selected and reports local reclamation failure', async () => {
+    h.localEditor = true;
+    const failure = new Error('reclamation failed');
+    h.reclaimOpenLocalFile.mockRejectedValue(failure);
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    renderEditor({ files: [indexQmd, otherQmd] });
+
+    await deleteCurrentFile();
+
+    await waitFor(() => expect(consoleError).toHaveBeenCalledWith('Failed to delete file:', failure));
+    expect(h.deleteFile).not.toHaveBeenCalled();
+    expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-index.qmd');
+    consoleError.mockRestore();
+  });
+
+  it('retains synchronous ordinary hub deletion', async () => {
+    renderEditor({ files: [indexQmd, otherQmd] });
+
+    await deleteCurrentFile();
+
+    expect(h.deleteFile).toHaveBeenCalledWith('index.qmd');
+    expect(h.reclaimOpenLocalFile).not.toHaveBeenCalled();
+    expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-other.qmd');
   });
 });

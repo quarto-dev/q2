@@ -29,6 +29,7 @@ import type { CollectionPointerEntry } from '../services/storage/types';
 import * as projectSetService from '../services/projectSetService';
 import type { CollectionSnapshot } from '../services/projectSetService';
 import * as projectStorage from '../services/projectStorage';
+import { isLocalEditor, reportLocalFlush } from '../services/localDurability';
 import {
   reconcileIntoConnectedProjectSet,
   importProjectsAndReconcile,
@@ -501,6 +502,8 @@ export function useCollectionSets(enabled = true): [CollectionSetsState, Collect
     const docId = await projectSetService.createCollection(server, name);
     if (!operationIsCurrent(generation)) throw collectionOperationCancelled();
     await addCollectionPointer({ projectSetDocId: docId, syncServer: server });
+    if (!operationIsCurrent(generation)) throw collectionOperationCancelled();
+    if (isLocalEditor()) await reportLocalFlush(() => projectSetService.flush());
     if (!operationIsCurrent(generation)) throw collectionOperationCancelled();
     refresh();
     return docId;

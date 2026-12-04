@@ -16,6 +16,7 @@ import {
   getBinaryDocById,
   getFileContent,
   getRepo,
+  getSyncClient,
   getDocInventory,
   applyEditorOperations,
   isFileBinary,
@@ -77,6 +78,10 @@ describe('automergeSync', () => {
     it('getRepo is null and getDocInventory is empty', () => {
       expect(getRepo()).toBeNull();
       expect(getDocInventory()).toEqual([]);
+    });
+
+    it('getSyncClient is null', () => {
+      expect(getSyncClient()).toBeNull();
     });
   });
 
@@ -143,6 +148,11 @@ describe('automergeSync', () => {
       // Same object identity as the client's own repo — delegation, not
       // a reconstruction.
       expect(getRepo()).toBe(mockClient.getRepo());
+    });
+
+    it('getSyncClient returns the active client without reconstructing it', async () => {
+      await mockClient.connect('ws://test', 'automerge:test');
+      expect(getSyncClient()).toBe(mockClient);
     });
 
     it('getDocInventory delegates to the live client', async () => {
