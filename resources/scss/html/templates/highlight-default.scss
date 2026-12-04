@@ -9,7 +9,9 @@
 .hl-keyword-function,
 .hl-keyword-storage,
 .hl-keyword-conditional,
-.hl-keyword-repeat {
+.hl-keyword-repeat,
+.hl-conditional, // tree-sitter-r's bare names for if/else and loops
+.hl-repeat {
   color: #859900; // solarized green
   font-weight: 600;
 }
