@@ -1,7 +1,7 @@
 /**
  * useFileActions — everything the file tree and its toolbar can do to the
- * project in `ProjectProvider`: create, upload, drop, move, rename and
- * delete files and folders, with the dialogs those need.
+ * project in `ProjectProvider`: create, upload, drop, move, rename,
+ * delete and search files and folders, with the dialogs those need.
  *
  * PROTOTYPE. Lifted from `Editor.tsx`, which still has its own copy. Left
  * out: document import (pandoc) on drop, and inserting a dropped image
@@ -12,7 +12,7 @@
  * whoever takes the actions renders the dialogs.
  */
 
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   createBinaryFile,
   createFile,
@@ -27,9 +27,12 @@ import NewAssetDialog from '../components/NewAssetDialog';
 import NewFileDialog from '../components/NewFileDialog';
 import NewFolderDialog from '../components/NewFolderDialog';
 import PlaceFileDialog, { type PlaceFileRequest } from '../components/PlaceFileDialog';
+import SearchFilesDialog from '../components/SearchFilesDialog';
 import type { FileSidebarProps } from '../components/FileSidebar';
 import { processAssetFiles } from '../components/fileUpload/processAssetFiles';
 import { processFileForUpload, sanitizeFilename } from '../services/resourceService';
+import type { MatchRange } from '../services/search';
+import { useProjectSearch } from '../services/search/useProjectSearch';
 import { dialogs as dialogStrings, fileSidebar } from '../strings';
 import type { DroppedEntries } from '../utils/droppedEntries';
 import { getAncestorPaths } from '../utils/fileTree';
@@ -49,6 +52,7 @@ export type FileActions = Required<Pick<
   | 'onDropFiles'
   | 'onDeleteFile'
   | 'onRenameFile'
+  | 'onOpenSearch'
 >>;
 
 /** Sanitize each segment of a dropped relative path, keeping its folders. */
@@ -57,7 +61,7 @@ function sanitizeRelativePath(rel: string): string {
 }
 
 export function useFileActions(): { actions: FileActions; dialogs: ReactNode } {
-  const { files, folders, currentFile, openFile } = useProject();
+  const { files, folders, fileContents, currentFile, openFile, editor } = useProject();
   const currentPath = currentFile?.path ?? null;
 
   // Dialog state. Null (or an empty queue) means closed.
@@ -66,6 +70,42 @@ export function useFileActions(): { actions: FileActions; dialogs: ReactNode } {
   const [assetUpload, setAssetUpload] = useState<{ files: File[]; destination: string } | null>(null);
   // Moves and conflicting drops line up; the head is shown.
   const [placeQueue, setPlaceQueue] = useState<PlaceFileRequest[]>([]);
+  const [searchOpen, setSearchOpen] = useState(false);
+
+  const searchFiles = useProjectSearch(files, fileContents);
+
+  const selectMatch = useCallback((target: NonNullable<typeof editor>, match: MatchRange) => {
+    // Two frames: Monaco resets scroll when it takes a new document, which
+    // would undo a reveal issued sooner.
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const model = target.getModel();
+        if (model === null) return;
+        const start = model.getPositionAt(match.index);
+        const end = model.getPositionAt(match.index + match.length);
+        const range = {
+          startLineNumber: start.lineNumber,
+          startColumn: start.column,
+          endLineNumber: end.lineNumber,
+          endColumn: end.column,
+        };
+        target.setSelection(range);
+        target.revealRangeInCenter(range, 1 /* ScrollType.Immediate */);
+        target.focus();
+      })
+    );
+  }, []);
+
+  // A search result in another file: the match is selected once that
+  // file's editor mounts (`previousEditor` is the one it replaces).
+  const pendingMatchRef = useRef<{ path: string; match: MatchRange; previousEditor: typeof editor } | null>(null);
+  useEffect(() => {
+    const pending = pendingMatchRef.current;
+    if (pending === null || editor === null) return;
+    if (pending.path !== currentPath || editor === pending.previousEditor) return;
+    pendingMatchRef.current = null;
+    selectMatch(editor, pending.match);
+  }, [editor, currentPath, selectMatch]);
 
   const existingPaths = useMemo(() => files.map((file) => file.path), [files]);
   // Explicitly created folders plus those implied by file paths.
@@ -193,6 +233,7 @@ export function useFileActions(): { actions: FileActions; dialogs: ReactNode } {
       }
     },
     onRenameFile: rename,
+    onOpenSearch: () => setSearchOpen(true),
   }), [allFolders, currentPath, existingPaths, files, rename, uploadAsset]);
 
   const dialogs = (
@@ -233,6 +274,20 @@ export function useFileActions(): { actions: FileActions; dialogs: ReactNode } {
           onUploadAsset={uploadAsset}
         />
       )}
+      <SearchFilesDialog
+        isOpen={searchOpen}
+        files={files}
+        searchFiles={searchFiles}
+        fileContents={fileContents}
+        onClose={() => setSearchOpen(false)}
+        onSelectFile={(file, match) => {
+          const alreadyOpen = currentPath === file.path;
+          openFile(file.path);
+          if (match === null) return;
+          if (alreadyOpen && editor !== null) selectMatch(editor, match);
+          else pendingMatchRef.current = { path: file.path, match, previousEditor: editor };
+        }}
+      />
       <PlaceFileDialog
         request={placeQueue[0] ?? null}
         folders={allFolders}

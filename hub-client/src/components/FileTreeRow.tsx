@@ -65,7 +65,7 @@ export default function FileTreeRow({
   // Binary files that the app cannot show (images can) are dimmed.
   const isBinary = type === 'file' && isBinaryExtension(path) && !isImageExtension(path);
   const classes = [
-    type === 'folder' ? 'folder-header' : 'file-item qh-row-hover',
+    type === 'folder' ? 'folder-header qh-row-hover' : 'file-item qh-row-hover',
     active ? 'active' : '',
     isBinary ? 'binary' : '',
     className,

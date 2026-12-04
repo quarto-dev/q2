@@ -122,8 +122,9 @@ interface NavItem {
 
 /** dataTransfer type for sidebar-originated drags (read by Editor.tsx too). */
 const HUB_FILE_TYPE = 'application/x-hub-file';
-/** Height of a folder row, for stacking sticky folder headers by depth. */
-const FOLDER_ROW_HEIGHT_PX = 24;
+/** Height of a tree row (files and folders alike; set in FileTreeRow.css),
+ * for stacking sticky folder headers by depth. */
+const FILE_TREE_ROW_HEIGHT_PX = 32;
 /**
  * Top z-index for pinned folder headers, one below the section header
  * row (`--z-sticky`, 10). Deeper folders get lower values so a nested
@@ -890,7 +891,7 @@ export default function FileTree({
           // section header + toolbar; a bare tree: nothing). Nested folder
           // headers stack under their ancestors.
           style={{
-            top: `calc(var(--file-tree-sticky-offset, 0px) + ${depth * FOLDER_ROW_HEIGHT_PX}px)`,
+            top: `calc(var(--file-tree-sticky-offset, 0px) + ${depth * FILE_TREE_ROW_HEIGHT_PX}px)`,
             zIndex: Math.max(1, FOLDER_HEADER_Z_TOP - depth),
           }}
           onClick={() => {

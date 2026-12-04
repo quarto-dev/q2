@@ -8,7 +8,7 @@
  * components are exported too (`./index`) for a host that wants to do the
  * wiring itself.
  *
- *   ProjectFileToolbar — the New file / New folder / Add asset buttons
+ *   ProjectFileToolbar — the New file / New folder / Add asset / Search buttons
  *   ProjectFileTree   — the file tree and every file action it offers
  *   ProjectDocument   — the Monaco editor on the open file
  *   ProjectPreview    — the rendered preview of the open file
@@ -46,7 +46,7 @@ import { useFileActions } from './useFileActions';
 const noop = () => {};
 
 /**
- * The New file / New folder / Add asset buttons. Independent of
+ * The New file / New folder / Add asset / Search buttons. Independent of
  * `ProjectFileTree`: place it anywhere, or leave it out.
  */
 export function ProjectFileToolbar(props: Partial<FileSidebarToolbarProps>) {
@@ -59,6 +59,7 @@ export function ProjectFileToolbar(props: Partial<FileSidebarToolbarProps>) {
         onNewFile={actions.onNewFile}
         onNewFolder={actions.onNewFolder}
         onUploadFiles={actions.onUploadFiles}
+        onOpenSearch={actions.onOpenSearch}
         {...props}
       />
       {dialogs}
@@ -77,8 +78,8 @@ export function ProjectFileToolbar(props: Partial<FileSidebarToolbarProps>) {
 export function ProjectFileTree(props: Partial<FileTreeProps>) {
   const { files, folders, currentFile, openFile } = useProject();
   const { actions, dialogs } = useFileActions();
-  // `onNewFile` is the toolbar's; the tree has no use for it.
-  const { onNewFile: _onNewFile, ...treeActions } = actions;
+  // `onNewFile` and `onOpenSearch` are the toolbar's; the tree has no use for them.
+  const { onNewFile: _onNewFile, onOpenSearch: _onOpenSearch, ...treeActions } = actions;
   return (
     <>
       <FileTree
