@@ -145,8 +145,6 @@ export const download = {
 export const syncStatus = {
   /** Prefix when disconnected (browser offline / socket down / no peer). */
   savingLocally: 'Offline',
-  /** Reason shown beside "Offline" when the user is signed out. */
-  notSignedIn: 'not signed in',
   syncedAgo: (ago: string) => `synced ${ago}`,
   neverSynced: 'not synced',
   synced: 'Synced',
@@ -252,13 +250,6 @@ export const landing = {
     'Share a link and your team can collaborate on the same project in real time.',
   inviteOnly: 'quarto-hub.com is experimental and currently available by invite only.',
   learnMore: 'Learn more about Quarto Hub',
-  /**
-   * The way past the sign-in button: "or, <continue offline…>." Only the
-   * middle part is the control (and is set in italics); the lead and the
-   * period are plain text around it.
-   */
-  continueOfflineLead: 'or,',
-  continueOffline: 'continue offline, without collaboration, without signing in',
 } as const;
 
 /**
@@ -546,8 +537,6 @@ export const replay = {
 
 // Sign-in status line + button (projects-home top bar, connection status dialog).
 export const signInStatus = {
-  signedOut: 'Not signed in',
-  localOnly: 'changes stay on this device',
   signedInAs: (email: string) => `Signed in as ${email}`,
   signOut: 'Sign out',
   sessionExpired: 'Your session expired — sign in again to resume syncing.',

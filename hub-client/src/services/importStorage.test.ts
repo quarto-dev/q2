@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { commitImport, type ImportStorageDeps } from './importStorage';
 import type { ImportDiagnostic, ImportOutcome } from '../pandoc/importService';
 
@@ -147,5 +147,38 @@ describe('commitImport', () => {
     expect(cleanup.origin === 'host' && cleanup.message).toContain('a_media/2.png');
     expect(index.has('a_media/1.png')).toBe(false);
     expect(index.has('a_media/2.png')).toBe(true);
+  });
+
+  it('does not report success until the persistence barrier resolves', async () => {
+    const { deps, index } = fakeSync();
+    let finish!: () => void;
+    const barrier = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    let settled = false;
+
+    const committing = commitImport(outcome([], []), 'a.qmd', {
+      ...deps,
+      flush: () => barrier,
+    }).then((result) => {
+      settled = true;
+      return result;
+    });
+    await vi.waitFor(() => expect(index.has('a.qmd')).toBe(true));
+    await Promise.resolve();
+
+    expect(settled).toBe(false);
+    finish();
+    await expect(committing).resolves.toMatchObject({ ok: true });
+  });
+
+  it('rejects when the persistence barrier fails', async () => {
+    const { deps } = fakeSync();
+    const failure = new Error('IndexedDB flush failed');
+
+    await expect(commitImport(outcome([], []), 'a.qmd', {
+      ...deps,
+      flush: () => Promise.reject(failure),
+    })).rejects.toBe(failure);
   });
 });

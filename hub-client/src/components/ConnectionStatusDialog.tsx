@@ -276,12 +276,7 @@ export function ConnectionStatusPanel({ currentFilePath }: { currentFilePath?: s
 
   // Sign-in status + button, only when auth is configured.
   if (signInStatus !== null) {
-    // Signed out: the whole row sits on a light yellow panel.
-    rows.unshift([
-      s.account,
-      <SignInStatus layout="stacked" />,
-      signInStatus.email === null ? 'warning' : undefined,
-    ]);
+    rows.unshift([s.account, <SignInStatus layout="stacked" />]);
   }
 
   const statDefs: Array<[string, keyof DocSyncActivity]> = [

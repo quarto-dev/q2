@@ -5,8 +5,8 @@
  * "main" branch). A branch is `A.clone` of that doc at fork time: a plain
  * `@automerge/automerge` document that is deliberately NEVER registered with
  * an automerge-repo `Repo`. No repo, no network adapter — a branch cannot
- * reach the sync server. Branch docs are persisted to localStorage
- * (`A.save` → base64) so they survive reloads on this browser only.
+ * reach the sync server. Hub and preview branches use localStorage; the
+ * hosted local editor preloads IndexedDB records into this synchronous facade.
  *
  * "Merge to main" is a true CRDT merge: `handle.update(d => A.merge(d,
  * branchDoc))` on the file's synced DocHandle. Because the branch shares
@@ -21,7 +21,16 @@
  */
 
 import { next as A } from '@automerge/automerge';
+import type { IDBPDatabase, IDBPTransaction } from 'idb';
 import { getFileHandle, getAuthorId, type EditorContentChange } from '@quarto/preview-runtime';
+import { resolveEditorRuntime } from './editorRuntime';
+import { persistenceReporter, type PersistenceOperation } from './indexedDbPersistence';
+import { getDb } from './storage/db';
+import {
+  STORES,
+  type BranchDocumentKey,
+  type BranchMetadataRecord,
+} from './storage/types';
 
 export interface BranchMeta {
   id: string;
@@ -73,8 +82,13 @@ const DOC_KEY_PREFIX = 'qh-branch-doc:';
 
 /** In-memory branch docs, keyed `${docId}:${branchId}`. */
 let branchDocs = new Map<string, A.Doc<FileDocShape>>();
-/** Active branch id per file path; absent/null means main. */
-let activeByPath = new Map<string, string | null>();
+/** Active branch selection per path, valid only for its file document ID. */
+let activeByPath = new Map<string, { docId: string; branchId: string }>();
+let localBranchMetadata = new Map<string, BranchMeta[]>();
+let initialization: Promise<void> | null = null;
+let writeTail = Promise.resolve();
+const pendingWrites = new Set<Promise<void>>();
+let writeFailures: unknown[] = [];
 let listeners = new Set<() => void>();
 
 /**
@@ -82,6 +96,7 @@ let listeners = new Set<() => void>();
  * state change funnels through `notify()`, which bumps it.
  */
 let version = 0;
+let persistenceRevision = 0;
 
 /**
  * Everything a component reads about one path's branches at render time,
@@ -119,6 +134,62 @@ function memKey(docId: string, branchId: string): string {
   return `${docId}:${branchId}`;
 }
 
+function usesIndexedDb(): boolean {
+  return resolveEditorRuntime().kind === 'local-editor';
+}
+
+function enqueueWrite(
+  operation: PersistenceOperation,
+  write: (db: IDBPDatabase) => Promise<void>,
+): void {
+  const result = writeTail.then(async () => write(await getDb()));
+  writeTail = result;
+  let tracked: Promise<void>;
+  tracked = result
+    .catch((error: unknown) => {
+      writeFailures.push(error);
+      persistenceReporter.report({ operation, error });
+    })
+    .finally(() => {
+      pendingWrites.delete(tracked);
+    });
+  pendingWrites.add(tracked);
+}
+
+function metadataValue(docId: string, branches: BranchMeta[]): BranchMetadataRecord {
+  return { docId, branches: [...branches] };
+}
+
+function putMetadata(
+  tx: IDBPTransaction<unknown, string[], 'readwrite'>,
+  docId: string,
+  branches: BranchMeta[],
+): Promise<unknown> {
+  if (branches.length === 0) {
+    return tx.objectStore(STORES.BRANCH_METADATA).delete(docId);
+  }
+  return tx.objectStore(STORES.BRANCH_METADATA).put(metadataValue(docId, branches));
+}
+
+function persistCreatedBranch(
+  docId: string,
+  branchId: string,
+  branches: BranchMeta[],
+  bytes: Uint8Array,
+): void {
+  persistenceRevision += 1;
+  enqueueWrite('save', async (db) => {
+    const tx = db.transaction([STORES.BRANCH_METADATA, STORES.BRANCH_DOCUMENTS], 'readwrite');
+    void tx.done.catch(() => {});
+    const key: BranchDocumentKey = [docId, branchId];
+    await Promise.all([
+      putMetadata(tx, docId, branches),
+      tx.objectStore(STORES.BRANCH_DOCUMENTS).put(bytes, key),
+    ]);
+    await tx.done;
+  });
+}
+
 function notify(): void {
   version++;
   for (const listener of listeners) listener();
@@ -141,6 +212,7 @@ function base64ToBytes(b64: string): Uint8Array {
 }
 
 function readIndex(docId: string): BranchMeta[] {
+  if (usesIndexedDb()) return [...(localBranchMetadata.get(docId) ?? [])];
   try {
     const raw = localStorage.getItem(indexKey(docId));
     if (!raw) return [];
@@ -162,6 +234,17 @@ function writeIndex(docId: string, branches: BranchMeta[]): void {
 function persistDoc(docId: string, branchId: string): void {
   const doc = branchDocs.get(memKey(docId, branchId));
   if (!doc) return;
+  if (usesIndexedDb()) {
+    persistenceRevision += 1;
+    const bytes = A.save(doc);
+    enqueueWrite('save', async (db) => {
+      const tx = db.transaction(STORES.BRANCH_DOCUMENTS, 'readwrite');
+      void tx.done.catch(() => {});
+      await tx.objectStore(STORES.BRANCH_DOCUMENTS).put(bytes, [docId, branchId]);
+      await tx.done;
+    });
+    return;
+  }
   try {
     localStorage.setItem(docKey(docId, branchId), bytesToBase64(A.save(doc)));
   } catch (err) {
@@ -173,7 +256,7 @@ function persistDoc(docId: string, branchId: string): void {
 
 function loadDoc(docId: string, branchId: string): A.Doc<FileDocShape> | null {
   const cached = branchDocs.get(memKey(docId, branchId));
-  if (cached) return cached;
+  if (cached || usesIndexedDb()) return cached ?? null;
   const raw = localStorage.getItem(docKey(docId, branchId));
   if (!raw) return null;
   try {
@@ -201,7 +284,92 @@ function generateBranchId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+function isMetadataRecord(value: unknown): value is BranchMetadataRecord {
+  if (!value || typeof value !== 'object') return false;
+  const record = value as Partial<BranchMetadataRecord>;
+  return typeof record.docId === 'string' && Array.isArray(record.branches) &&
+    record.branches.every((branch) =>
+      branch && typeof branch.id === 'string' && typeof branch.name === 'string' &&
+      typeof branch.createdAt === 'number'
+    );
+}
+
+function persistedBytes(value: unknown): Uint8Array | null {
+  if (!ArrayBuffer.isView(value) ||
+      Object.prototype.toString.call(value) !== '[object Uint8Array]') return null;
+  return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+}
+
+async function preloadLocalBranches(): Promise<void> {
+  try {
+    const db = await getDb();
+    const tx = db.transaction([STORES.BRANCH_METADATA, STORES.BRANCH_DOCUMENTS], 'readonly');
+    void tx.done.catch(() => {});
+    const [records, keys, documents] = await Promise.all([
+      tx.objectStore(STORES.BRANCH_METADATA).getAll(),
+      tx.objectStore(STORES.BRANCH_DOCUMENTS).getAllKeys(),
+      tx.objectStore(STORES.BRANCH_DOCUMENTS).getAll(),
+    ]);
+    await tx.done;
+
+    const metadata = new Map<string, BranchMeta[]>();
+    for (const record of records) {
+      if (!isMetadataRecord(record)) throw new TypeError('Invalid branch metadata record');
+      metadata.set(record.docId, [...record.branches]);
+    }
+    if (keys.length !== documents.length) {
+      throw new TypeError('Branch document keys and values are inconsistent');
+    }
+    const documentsByKey = new Map<string, A.Doc<FileDocShape>>();
+    for (let index = 0; index < keys.length; index++) {
+      const key = keys[index];
+      const bytes = persistedBytes(documents[index]);
+      if (!Array.isArray(key) || key.length !== 2 ||
+          typeof key[0] !== 'string' || typeof key[1] !== 'string' || !bytes) {
+        throw new TypeError('Invalid branch document record');
+      }
+      const doc = A.clone(A.load<FileDocShape>(bytes), authorCloneOpts());
+      documentsByKey.set(memKey(key[0], key[1]), doc);
+    }
+    for (const [docId, branches] of metadata) {
+      for (const branch of branches) {
+        if (!documentsByKey.has(memKey(docId, branch.id))) {
+          throw new TypeError(`Missing branch document: ${docId}:${branch.id}`);
+        }
+      }
+    }
+    localBranchMetadata = metadata;
+    branchDocs = documentsByKey;
+  } catch (error) {
+    persistenceReporter.report({ operation: 'load', error });
+    throw error;
+  }
+}
+
 // ── Public API ──────────────────────────────────────────────────────────
+
+export async function initializeBranchService(): Promise<void> {
+  if (!usesIndexedDb()) return;
+  if (!initialization) {
+    initialization = preloadLocalBranches().catch((error: unknown) => {
+      initialization = null;
+      throw error;
+    });
+  }
+  await initialization;
+}
+
+export async function whenIdle(): Promise<void> {
+  while (pendingWrites.size > 0) {
+    await Promise.all([...pendingWrites]);
+  }
+  if (writeFailures.length === 0) return;
+  throw new AggregateError([...writeFailures], 'IndexedDB branch persistence operations failed');
+}
+
+export function getPersistenceRevision(): number {
+  return persistenceRevision;
+}
 
 export function getBranches(path: string): BranchMeta[] {
   const docId = resolveDocId(path);
@@ -209,7 +377,8 @@ export function getBranches(path: string): BranchMeta[] {
 }
 
 export function getActiveBranchId(path: string): string | null {
-  return activeByPath.get(path) ?? null;
+  const active = activeByPath.get(path);
+  return active && resolveDocId(path) === active.docId ? active.branchId : null;
 }
 
 /**
@@ -226,18 +395,21 @@ export function getBranchSnapshot(path: string): BranchSnapshot {
   }
   const snapshot: BranchSnapshot = {
     branches: docId ? readIndex(docId) : [],
-    activeBranchId: activeByPath.get(path) ?? null,
+    activeBranchId: getActiveBranchId(path),
   };
   snapshotCache.set(path, { version, docId, snapshot });
   return snapshot;
 }
 
 export function setActiveBranch(path: string, branchId: string | null): void {
-  if (branchId !== null) {
-    const docId = resolveDocId(path);
-    if (!docId || loadDoc(docId, branchId) === null) return; // unknown branch
+  if (branchId === null) {
+    activeByPath.delete(path);
+    notify();
+    return;
   }
-  activeByPath.set(path, branchId);
+  const docId = resolveDocId(path);
+  if (!docId || loadDoc(docId, branchId) === null) return; // unknown branch
+  activeByPath.set(path, { docId, branchId });
   notify();
 }
 
@@ -277,10 +449,16 @@ export function createBranch(path: string, name?: string): BranchMeta | null {
   // which is exactly what makes the eventual A.merge back into main clean.
   // The current author rides along so branch edits merge back attributed.
   const branchDoc = A.clone(sourceDoc, authorCloneOpts());
+  const nextBranches = [...branches, meta];
   branchDocs.set(memKey(docId, meta.id), branchDoc);
-  writeIndex(docId, [...branches, meta]);
-  persistDoc(docId, meta.id);
-  activeByPath.set(path, meta.id);
+  if (usesIndexedDb()) {
+    localBranchMetadata.set(docId, nextBranches);
+    persistCreatedBranch(docId, meta.id, nextBranches, A.save(branchDoc));
+  } else {
+    writeIndex(docId, nextBranches);
+    persistDoc(docId, meta.id);
+  }
+  activeByPath.set(path, { docId, branchId: meta.id });
   notify();
   return meta;
 }
@@ -348,11 +526,58 @@ export function mergeBranchToMain(path: string, branchId: string): boolean {
 export function deleteBranch(path: string, branchId: string): void {
   const docId = resolveDocId(path);
   if (!docId) return;
-  writeIndex(docId, readIndex(docId).filter((b) => b.id !== branchId));
-  localStorage.removeItem(docKey(docId, branchId));
+  const branches = readIndex(docId).filter((branch) => branch.id !== branchId);
+  if (usesIndexedDb()) {
+    persistenceRevision += 1;
+    if (branches.length === 0) localBranchMetadata.delete(docId);
+    else localBranchMetadata.set(docId, branches);
+    enqueueWrite('remove', async (db) => {
+      const tx = db.transaction([STORES.BRANCH_METADATA, STORES.BRANCH_DOCUMENTS], 'readwrite');
+      void tx.done.catch(() => {});
+      await Promise.all([
+        putMetadata(tx, docId, branches),
+        tx.objectStore(STORES.BRANCH_DOCUMENTS).delete([docId, branchId]),
+      ]);
+      await tx.done;
+    });
+  } else {
+    writeIndex(docId, branches);
+    localStorage.removeItem(docKey(docId, branchId));
+  }
   branchDocs.delete(memKey(docId, branchId));
   if (getActiveBranchId(path) === branchId) {
-    activeByPath.set(path, null);
+    activeByPath.delete(path);
+  }
+  notify();
+}
+
+export function deleteBranchesForDocument(docId: string): void {
+  const branches = readIndex(docId);
+  if (usesIndexedDb()) {
+    persistenceRevision += 1;
+    localBranchMetadata.delete(docId);
+    enqueueWrite('remove', async (db) => {
+      const tx = db.transaction([STORES.BRANCH_METADATA, STORES.BRANCH_DOCUMENTS], 'readwrite');
+      void tx.done.catch(() => {});
+      await tx.objectStore(STORES.BRANCH_METADATA).delete(docId);
+      const documentStore = tx.objectStore(STORES.BRANCH_DOCUMENTS);
+      let cursor = await documentStore.openCursor();
+      while (cursor) {
+        const key = cursor.key;
+        if (Array.isArray(key) && key[0] === docId) await cursor.delete();
+        cursor = await cursor.continue();
+      }
+      await tx.done;
+    });
+  } else {
+    writeIndex(docId, []);
+    for (const branch of branches) localStorage.removeItem(docKey(docId, branch.id));
+  }
+  for (const key of [...branchDocs.keys()]) {
+    if (key.startsWith(`${docId}:`)) branchDocs.delete(key);
+  }
+  for (const [path, active] of activeByPath) {
+    if (active.docId === docId) activeByPath.delete(path);
   }
   notify();
 }
@@ -370,8 +595,14 @@ export function subscribe(listener: () => void): () => void {
 export function _resetForTesting(opts?: { keepStorage?: boolean }): void {
   branchDocs = new Map();
   activeByPath = new Map();
+  localBranchMetadata = new Map();
+  initialization = null;
+  writeTail = Promise.resolve();
+  pendingWrites.clear();
+  writeFailures = [];
   listeners = new Set();
   version = 0;
+  persistenceRevision = 0;
   snapshotCache.clear();
   handleGetter = defaultHandleGetter;
   authorGetter = defaultAuthorGetter;

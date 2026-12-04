@@ -35,7 +35,7 @@ describe('v5 migration: pointer → collections', () => {
   });
 
   it('registers v5 as a transform-only migration', () => {
-    expect(CURRENT_SCHEMA_VERSION).toBe(5);
+    expect(CURRENT_SCHEMA_VERSION).toBe(6);
     const v5 = migrations.find((m) => m.version === 5);
     expect(v5).toBeDefined();
     expect(typeof v5!.transform).toBe('function');

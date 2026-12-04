@@ -31,7 +31,6 @@ import { getFileHandle, getIndexHandle, getConnectionInfo } from '@quarto/previe
 import ConnectionStatusDialog from './ConnectionStatusDialog';
 import { useNow } from '../hooks/useNow';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
-import { useSignInStatus } from './auth/SignInStatus';
 import { syncStatus as s } from '../strings';
 import './SyncStatusBadge.css';
 
@@ -87,11 +86,6 @@ export default function SyncStatusBadge({
   const now = useNow(1000);
   const online = useOnlineStatus();
   const [showDialog, setShowDialog] = useState(false);
-  // Signed out (auth configured, no session): sync is gated off, so
-  // "Offline" gets its reason spelled out.
-  const signInStatus = useSignInStatus();
-  const signedOut = signInStatus !== null && signInStatus.email === null;
-
   // Resolve the watched doc on every tick; handles appear as the
   // project loads / files open.
   let docId: string | null = null;
@@ -145,14 +139,12 @@ export default function SyncStatusBadge({
   let full: string;
   /** Verbose text after the emphasized "Offline" (disconnected only). */
   let offlineRest: string | null = null;
-  /** "Offline", plus the reason when signed out. */
-  let offlineLabel: string = s.savingLocally;
+  const offlineLabel: string = s.savingLocally;
   if (!connected) {
     dotClass = 'yellow';
     const ago = lastSyncedAt ? agoText(now - lastSyncedAt) : s.neverSynced;
     detail = ago;
     offlineRest = lastSyncedAt ? s.syncedAgo(ago) : s.neverSynced;
-    offlineLabel = signedOut ? `${s.savingLocally} · ${s.notSignedIn}` : s.savingLocally;
     full = `${offlineLabel} — ${offlineRest}`;
   } else if (inMemory && now - inMemory < SYNCING_WINDOW_MS) {
     // Green only for sync activity observed *this session* — the

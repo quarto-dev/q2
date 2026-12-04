@@ -23,6 +23,12 @@ WASM rebuild is needed for a changelog-only edit.
 
 -->
 
+### 2026-12-04
+
+- [`bad8ce5d2`](https://github.com/quarto-dev/q2/commits/bad8ce5d2): Browser-local editing now flushes project, collection, and branch writes to IndexedDB at save and close boundaries, and safely reclaims deleted local data without removing shared documents
+- [`fe39a6761`](https://github.com/quarto-dev/q2/commits/fe39a6761): Signing out now stops pending project, collection, and example-seeding work without duplicate disconnects or follow-up authentication probes
+- [`e6836edf2`](https://github.com/quarto-dev/q2/commits/e6836edf2): Hubs with authentication configured now require sign-in before opening projects or sync connections, while signed-out invite links preserve their destination without exposing the document ID in the URL
+
 ### 2026-11-24
 
 - [`d1ef77b2e`](https://github.com/quarto-dev/q2/commits/d1ef77b2e): The preview now renders code folding (`code-fold`, `code-summary`), line numbers (`code-line-numbers`, `.number-lines`) and code annotations; clicking an annotation number highlights its lines
