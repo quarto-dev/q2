@@ -382,3 +382,60 @@ fn render_document_to_file_source_override_replaces_the_disk_copy() {
         "the override must not write back to the input file"
     );
 }
+
+/// Render a docx with a fenced python block and return the
+/// `KeywordTok` character style from `word/styles.xml`.
+fn docx_keyword_token_style(extra_yaml: &str) -> String {
+    use std::io::Read;
+    let temp = TempDir::new().unwrap();
+    let project_dir = temp.path().canonicalize().unwrap();
+    let input_path = project_dir.join("hl.qmd");
+    write(
+        &input_path,
+        &format!(
+            "---\ntitle: HL\n{extra_yaml}---\n\n```python\ndef f():\n    return 1\n```\n"
+        ),
+    );
+    let runtime: Arc<dyn SystemRuntime> = Arc::new(NativeRuntime::new());
+    let result = render_document_to_file(
+        &input_path,
+        "docx",
+        &RenderToFileOptions::default(),
+        None,
+        runtime,
+        None,
+        None,
+        None,
+    )
+    .expect("docx render should succeed");
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(&result.output_path).unwrap()).unwrap();
+    let mut styles = String::new();
+    zip.by_name("word/styles.xml")
+        .unwrap()
+        .read_to_string(&mut styles)
+        .unwrap();
+    let start = styles
+        .find("w:styleId=\"KeywordTok\"")
+        .expect("docx styles must define KeywordTok");
+    let end = styles[start..].find("</w:style>").unwrap() + start;
+    styles[start..end].to_string()
+}
+
+/// bd-dik819zp: Quarto 1's current key `syntax-highlighting` reaches
+/// pandoc for a docx render (zenburn's keyword color is `f0dfaf`), and
+/// without a key pandoc's default style is used.
+#[test]
+fn docx_honors_syntax_highlighting_key() {
+    let zenburn = docx_keyword_token_style("syntax-highlighting: zenburn\n");
+    assert!(
+        zenburn.to_lowercase().contains("f0dfaf"),
+        "zenburn keyword color expected: {zenburn}"
+    );
+    let default = docx_keyword_token_style("");
+    assert!(
+        !default.to_lowercase().contains("f0dfaf"),
+        "default style must not be zenburn: {default}"
+    );
+    let legacy = docx_keyword_token_style("highlight-style: zenburn\n");
+    assert_eq!(legacy, zenburn, "the deprecated alias must stay equivalent");
+}
