@@ -300,67 +300,7 @@ Step 5 is a recommendation, not a gate. This is a monorepo, so changes in one cr
 
 ### `hub-client/` - Quarto Hub web client
 
-A React/TypeScript web application for collaborative editing of Quarto projects. Uses Automerge for real-time sync and the WASM build of `wasm-qmd-parser` for live preview rendering.
-
-**Key directories:**
-- `src/components/` - React components (Editor, FileSidebar, tabs, etc.)
-- `src/services/` - Services for Automerge sync, presence, storage
-- `src/hooks/` - React hooks for presence, scroll sync, etc.
-
-**Development:**
-
-This project uses npm workspaces. Always run `npm install` from the **repo root**, not from hub-client:
-
-```bash
-# From repo root - install all workspace dependencies
-npm install
-
-# Run dev server (from hub-client directory)
-cd hub-client
-npm run dev        # Start dev server with HMR
-npm run dev:fresh  # Clear cache and start fresh
-npm run build      # Production build
-
-# Local production mode (mirrors production setup)
-npm run local-prod # Run hub + static server with proxy (requires built client)
-```
-
-**Important:** Never run `npm install` from hub-client directly - dependencies are hoisted to the root `node_modules/`.
-
-**Node version is pinned** (`.nvmrc` + `engines.node`, currently Node 24, same as CI). `npm install`/`npm ci` refuse other majors (`engine-strict` in `.npmrc`) and `cargo xtask verify` checks the Node on `PATH` before anything else. Use a version manager (fnm/mise/nvm) so `.nvmrc` selects it — do not rely on Homebrew's `node`, which `brew upgrade` relinks to the newest major. Setup and rationale: `claude-notes/instructions/node-version.md`.
-
-**Local production mode:**
-
-`npm run local-prod` runs a setup that mirrors the production deployment:
-- Starts the `hub` binary (port 3001) with `--allow-insecure-auth` for local dev
-- Serves the built hub-client (port 8080) with a Node.js proxy that forwards `/auth` and `/ws` to the hub
-- Uses the same cache headers as production (`/assets/` immutable, `/` no-cache)
-
-This helps catch reverse proxy configuration issues, WebSocket routing problems, and cache header behavior early. Before running:
-1. Build the hub binary: `cargo build --bin hub` (or `--release`)
-2. Build the client with local sync server: `cd hub-client && npm run build:local-prod`
-
-Open `http://127.0.0.1:8080` in your browser. Data is stored in `.local-prod-data/` (gitignored). Ctrl-C shuts down both processes gracefully.
-
-**Important:** Use `npm run build:local-prod` instead of `npm run build:all` for local-prod mode. This sets `VITE_DEFAULT_SYNC_SERVER=ws://127.0.0.1:8080/ws` so the client connects to your local hub instead of the public `wss://sync.automerge.org`.
-
-**Local production with nginx:**
-
-For testing the actual nginx configuration and headers:
-```bash
-# Prerequisites: local nginx installation (brew install nginx)
-cd hub-client
-npm run local-prod:nginx
-```
-
-This runs your local nginx with the hub binary on the host. Useful for validating nginx configs, gzip compression, security headers before deploying.
-
-**Differences from production:**
-- HTTP instead of HTTPS (no TLS)
-- No OIDC authentication (uses `--allow-insecure-auth`)
-- `local-prod`: Node.js proxy instead of nginx (faster, recommended for daily dev)
-- `local-prod:nginx`: local nginx + hub on host (production has both but with TLS)
-- Single-machine setup (production uses separate EC2 + EBS + S3)
+A React/TypeScript web application for collaborative editing of Quarto projects, using Automerge for real-time sync and the WASM render engine for live preview. The repo uses npm workspaces: always run `npm install` from the **repo root**, never from `hub-client/`, with the Node major pinned in `.nvmrc`. Commits that touch `hub-client/` must also add a `hub-client/changelog.md` entry. The two-commit workflow for that, the dev server and local production mode are in [hub-client/AGENTS.md](hub-client/AGENTS.md).
 
 ## Architecture Notes
 
@@ -391,30 +331,6 @@ The single transform pipeline (`build_transform_pipeline` in `crates/quarto-core
 
 Config-authored paths (`_quarto.yml`, `_metadata.yml`, front matter) resolve **relative to the file that declared them**; a leading `/` means the project root, never the filesystem root. Historically, each consumer chose its own base directory ad hoc, so the same defect recurs key by key (`css:` was fixed while `include-in-header:` in the same YAML block stayed broken — GH #455 vs PR #524). **Before scoping any path-resolution bug or fix, read the normative contract `claude-notes/designs/path-resolution-model.md`** and check the sibling keys in its consumption-site inventory; a consumer must never `join` a config string onto a base it picked itself. Deliberate scope-outs must be filed as strands linked to bd-oejuizi9 before merging. When auditing, enumerate *consumers* (file reads / joins), not implementations of the convention — grepping for leading-`/` handlers cannot find the sites that fail to handle it.
 
-## hub-client Commit Instructions
-
-**IMPORTANT**: When making commits that include changes to `hub-client/`, you MUST also update `hub-client/changelog.md`.
-
-**Two-commit workflow** (required because the changelog entry needs the commit hash):
-1. **First commit**: Make your hub-client changes and commit them
-2. **Second commit**: Update `hub-client/changelog.md` with the hash from step 1
-
-Entries are grouped by date under level-three headers. Add your entry under today's date header (create it if needed):
-```
-### YYYY-MM-DD
-
-- [`<short-hash>`](https://github.com/quarto-dev/q2/commits/<short-hash>): One-sentence description
-```
-
-Example:
-```
-### 2026-01-10
-
-- [`e6f742c`](https://github.com/quarto-dev/q2/commits/e6f742c): Refactor navigation to VS Code-style collapsible sidebar
-```
-
-The changelog is rendered in the About section of the hub-client UI.
-
 ## Testing instructions
 
 - **CRITICAL**: Use `cargo nextest run` instead of `cargo test`.
@@ -438,131 +354,18 @@ Tests passing is **necessary but not sufficient** to declare a feature complete.
 
 If you cannot test a feature end-to-end (e.g. no access to a browser for a hub-client change), **say so explicitly** rather than claiming success based on unit tests alone. "Tests pass, I did not verify the real render path" is a valid and honest status update.
 
-## Verifying Rust changes in `q2 preview`
+## The `q2` binary embeds prebuilt artifacts
 
-`q2 preview` embeds the SPA bundle at `q2-preview-spa/dist/` into the
-binary via `include_dir!`. The SPA loads the WASM at
-`hub-client/wasm-quarto-hub-client/wasm_quarto_hub_client_bg.wasm`,
-which is a build artifact of the `wasm-quarto-hub-client` crate (which
-in turn depends on `quarto-core`, `pampa`, etc.).
+`cargo build --bin q2` re-embeds whatever was built last; it does not rebuild these bundles, so after a change the binary can silently run old code while every test passes. Before verifying a change through one of these commands, refresh the artifact, then run `cargo build --bin q2` and restart any running preview:
 
-A plain `cargo build --bin q2` does NOT rebuild the WASM, and the
-preview will silently run pre-change code. Tests will all pass; the
-render path will look correct; the preview iframe will not.
+| You changed | Verifying via | Refresh with |
+|---|---|---|
+| Rust code that flows into the render WASM (`quarto-core`, `pampa`, ...) | `q2 preview`, `q2 mcp` | `cd hub-client && npm run build:wasm`, then `cargo xtask build-q2-preview-spa` (plus `cargo xtask build-hub-mcp-bundle` for `q2 mcp`) |
+| `hub-client/src` or the `ts-packages` it bundles | `q2 preview --ui editor` | `cargo xtask build-hub-client-embed` |
+| `quarto-hub-mcp`, `quarto-sync-client`, `quarto-automerge-schema` | `q2 mcp` | `cargo xtask build-hub-mcp-bundle` |
+| anything under `docs/` | `q2 docs llms` / `q2 docs serve` / `q2 agents-info` | `cargo xtask build-agents-docs` (renders with `q2`, so it runs *after* a Rust build) |
 
-To pick up Rust changes in `q2 preview`, run the full chain:
-
-```bash
-cd hub-client && npm run build:wasm   # rebuild WASM from current Rust
-cargo xtask build-q2-preview-spa      # bundle WASM into q2-preview-spa/dist/
-cargo build --bin q2                  # re-embed dist/ via include_dir!
-```
-
-Note: the ~36 MB `wasm_quarto_hub_client_bg-*.wasm` is no longer part
-of the preview's embedded archive itself — `quarto-preview`'s build.rs
-strips it and the server reads the bytes from the `quarto-wasm-embed`
-crate, which embeds the SPA dist's copy (so the chain above still
-refreshes it; `q2 mcp` draws from the same crate). The served bytes,
-hashed URL, and gzip behavior are unchanged.
-
-`cargo xtask verify` (without `--skip-hub-build`) runs steps 1 and 2
-as part of the hub-build leg; after it finishes you still need step 3
-manually if you want the next `q2 preview` invocation to be fresh.
-
-For the deeper context (which crate produces which artifact, why the
-chain doesn't auto-fire, how to diagnose stale-WASM symptoms) see
-`claude-notes/instructions/preview-spa-rebuild.md`.
-
-## Verifying hub-client changes in `q2 preview --ui editor`
-
-Same trap, third artifact: `--ui editor` serves the bundle at
-`hub-client/dist-preview-embed/` (not the viewer SPA in
-`q2-preview-spa/dist/`), embedded by `quarto-preview`'s build.rs. A plain
-`cargo build --bin q2` embeds whatever was built last, so the editor
-silently runs old hub-client code (a stale bundle once showed a
-`format: pdf` project as HTML). After changing `hub-client/src` or the
-`ts-packages` it bundles, run:
-
-```bash
-cargo xtask build-hub-client-embed    # rebuild dist-preview-embed/ and stamp it
-cargo build --bin q2                  # re-embed via include_dir!
-```
-
-The xtask writes `dist-preview-embed/build-info.json`, a fingerprint of
-the bundle's sources (`quarto_build_support::embed_stamp`). The build
-script compares it with the sources and `q2 preview --ui editor` prints a
-warning at startup when the bundle is stale or unstamped. The render WASM
-is not covered: it is shared with the viewer SPA (see the previous
-section). Restart any running preview after rebuilding, since it serves
-the bundle embedded in the old binary.
-
-## Verifying TypeScript changes in `q2 mcp`
-
-Same trap, different artifact: `q2 mcp` embeds the esbuild bundle at
-`ts-packages/quarto-hub-mcp/dist-bundle/` via `include_dir!` and runs
-it with ambient Node. A plain `cargo build --bin q2` re-embeds
-whatever bundle was last built — after changing `quarto-hub-mcp`,
-`quarto-sync-client`, or `quarto-automerge-schema`, run:
-
-```bash
-cargo xtask build-hub-mcp-bundle      # rebuild dist-bundle/ from TS sources
-cargo build --bin q2                  # re-embed via include_dir!
-```
-
-One file is NOT re-embedded from the bundle: when `build-info.json`
-carries `wasmSha256` (every fresh bundle does), the launcher strips
-`wasm_quarto_hub_client_bg.wasm` from its embed and extracts the
-`quarto-wasm-embed` crate's copy instead — the q2 binary carries the
-render WASM exactly once. After changing Rust code that flows into
-the WASM, rebuild BOTH payloads (`cargo xtask build-hub-mcp-bundle`
-for the bundle's glue + sha stamp, `cargo xtask build-q2-preview-spa`
-for the shared embed source) before `cargo build --bin q2`; a
-generation mismatch prints a stderr warning at `q2 mcp` launch naming
-both commands.
-
-`cargo xtask build-all` includes the bundle step (ordered before the
-Rust build). Diagnose staleness with `q2 mcp --launcher-info`, which
-prints the embedded bundle's git commit, dirty flag, and build time.
-Fresh clones build fine without the bundle (a placeholder is embedded,
-with a cargo warning); `q2 mcp` then fails at runtime pointing at the
-xtask. Design: `claude-notes/plans/2026-06-11-q2-mcp-hub-auth.md`
-(bd-81cfshmw).
-
-## Refreshing the embedded docs for `q2 docs llms` / `q2 docs serve`
-
-The same trap once more, with one twist. `q2 docs llms` (aliased as `q2
-agents-info`) serves the docs site's llms.txt mirror — the index, the
-per-page `.md` companions, and `llms-full.txt` — and `q2 docs serve`
-(aliased as `q2 docs open`) serves the whole rendered HTML site offline.
-Both read one embed: `agents-docs-dist/` (the rendered site plus the llms
-ledger), archived as a tar.zst by `crates/quarto/build.rs` and stored
-llms-first so `docs llms` decodes only its prefix. After changing
-anything under `docs/`, the embed is stale until you run:
-
-```bash
-cargo xtask build-agents-docs        # render docs/, stage agents-docs-dist/
-cargo build --bin q2                 # re-embed (build.rs re-archives)
-```
-
-The twist: staging *renders the docs with `q2` itself*, so unlike every
-other embed artifact this step runs **after** a Rust build, not before.
-`cargo xtask build-all` reflects that — its docs step comes last and
-ends with its own `cargo build --bin q2` (skip it with
-`--skip-agents-docs`). Staging also fails if the site loads a remote
-subresource (a CDN script, stylesheet, iframe, …): the embedded docs
-must work offline. The allowlist lives in
-`crates/xtask/src/docs_offline_check.rs`.
-
-Diagnose staleness with `q2 docs llms --embed-info`, which prints the
-source commit, a `(dirty)` marker, and the page count. Fresh clones
-build fine without the staged tree (a placeholder is embedded, with a
-cargo warning); `q2 docs llms` and `q2 docs serve` then fail at runtime
-pointing at the xtask. `agents-docs-dist/` is generated and gitignored —
-never commit it. The release workflow stages it once in `web-payloads`
-and fails any leg whose binary reports a placeholder or a foreign
-commit. Design: `claude-notes/plans/2026-08-24-agents-info-command.md`
-(bd-hwop1zii), `claude-notes/plans/2026-10-26-q2-docs-serve.md`
-(bd-x248xpyh).
+The details, staleness diagnostics (`q2 mcp --launcher-info`, `q2 docs llms --embed-info`) and design links are in the `refresh-q2-embeds` skill (`.claude/skills/refresh-q2-embeds/SKILL.md`).
 
 ## Build Commands
 

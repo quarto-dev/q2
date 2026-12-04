@@ -140,7 +140,7 @@ pub fn run(args: &[String]) -> Result<i32> {
         bail!(
             "this q2 binary was built without the hub MCP bundle.\n\
              Run `cargo xtask build-hub-mcp-bundle`, then rebuild the q2 binary\n\
-             (`cargo build --bin q2`). See AGENTS.md § hub MCP bundle."
+             (`cargo build --bin q2`). See the refresh-q2-embeds skill in .claude/skills/."
         );
     }
 

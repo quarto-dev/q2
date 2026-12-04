@@ -101,6 +101,6 @@ silently serve a **stale** WASM image — tests pass, the render path looks
 correct, but the preview iframe runs pre-change code. To refresh, run the full
 chain (steps 1→2→3). `cargo xtask verify` (without `--skip-hub-build`) runs
 steps 1–2; step 3 is still manual.
-→ `CLAUDE.md` ("Verifying Rust changes in `q2 preview`"),
+→ the `refresh-q2-embeds` skill (`.claude/skills/refresh-q2-embeds/SKILL.md`),
 `claude-notes/instructions/preview-spa-rebuild.md`. Documented incident:
 2026-05-20 stale-WASM preview.

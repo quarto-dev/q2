@@ -53,7 +53,7 @@ fn skip_file(name: &str) -> bool {
 ///
 /// The render WASM is deliberately *not* an input: it is deduplicated
 /// against the viewer SPA's copy and has its own staleness trap
-/// (`AGENTS.md`, "Verifying Rust changes in `q2 preview`").
+/// (the `refresh-q2-embeds` skill, `.claude/skills/refresh-q2-embeds/SKILL.md`).
 pub fn editor_bundle_inputs(root: &Path) -> Vec<PathBuf> {
     [
         "hub-client/src",

@@ -22,7 +22,7 @@ All of them succeed, the preview command starts, the page loads, the
 document renders — but the iframe is executing **pre-change WASM**.
 Tests pass, end-to-end of `q2 render` looks right, and yet the preview
 silently shows old behavior. This is exactly the situation
-"End-to-end verification before declaring success" in `CLAUDE.md`
+"End-to-end verification before declaring success" in `AGENTS.md`
 warns about — verifying through the binary a user runs is necessary,
 and for preview the *real* user binary loads a sub-bundle that your
 build didn't refresh.

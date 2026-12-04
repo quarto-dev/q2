@@ -24,8 +24,8 @@ the checks.
   driven by their own scripts (`npm run build:sandboxed`).
 - **Push only with explicit user approval** (GIT PUSH POLICY in AGENTS.md).
   Merging the PR is always a human decision.
-- **hub-client changes require the changelog two-commit workflow** (AGENTS.md,
-  "hub-client Commit Instructions"). A regenerated committed bundle under
+- **hub-client changes require the changelog two-commit workflow** (`hub-client/AGENTS.md`,
+  "Commits: the changelog"). A regenerated committed bundle under
   `hub-client/` counts.
 
 ## Workflow
