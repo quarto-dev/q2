@@ -195,6 +195,25 @@ trigger needs a push with Gordon's agreement. Gordon decides.
   `core.fsync=none` and logs the git version and the fsync settings; the next TS run says whether fsync is the cost. Nothing is changed
   in the fixtures until that is known.
 
+### Windows run 3 (dispatched 2026-12-04 from `7f645779e`)
+
+- **TS Test Suite, run 47365057011, job "Workspace TS suites": failure, one test.** Everything else passed: `quarto-git-epochs`, all other workspace
+  suites, and in the extension step 766 of 768 tests (1 todo). The two `keystrokes-during-pause` tests that failed in run 2 now pass on
+  Windows (11 of 11 in the file, 36 s), so the `decisionCount` fix holds there. The hub-client `test:wasm` step did not run, because the job
+  stops at the first failing step.
+- **`git add -A` is not an fsync problem.** The 600-file test printed `git add -A (600 loose objects)=3955` ms and, in a twin repo with
+  `core.fsync=none`, 3412 ms. Git 2.56.1.windows.1 has no fsync settings in the runner's config. Turning fsync off saves 14%, so the run 2
+  guess (per-object fsync) is refuted. The remaining cost, about 6 ms an object, is per-file filesystem work (likely Defender or NTFS
+  metadata); run 2's 8875 ms on the same step shows how much the runner varies. No test fixture changes: `core.fsync=none` in fixtures
+  would buy 14% and is not worth the divergence from real use. The probe's own steps stayed fast (`sparse-checkout set`=80,
+  `skipWorktree` of 600 paths=62).
+- **`generated.test.ts` seed 18 fails again on Windows, same violation as run 2** (103 s, step 26): `f1.qmd: model document tokens [T2,T4,T5,T7],
+  extension document tokens [T2,T4,T5]`. Shrunk scenario: write `f0.qmd` T6, fs change event, `git commit -- f0.qmd f1.qmd`, `docEdit f1.qmd`
+  T7, `bufferOpen f1.qmd`, `sync`. This is not slowness: it is deterministic on Windows (twice in two runs) and reproduces on a Mac under CPU
+  load, and the 103 s is the shrinker re-running the scenario. Token T7 is lost when a buffer opens while a collaborator's edit is arriving. That is
+  a possible lost-update race in epic code, not a test artifact, so it needs a fix plan after gs-28 (decision for Gordon, see handoff). No
+  timeout was changed.
+
 ### Manual VS Code items, automated where VS Code allows
 
 - **Save event versus file watcher: automated** (`vscode-sync-experiment/e2e/tests/event-order.e2e.ts`, with a test-only logging extension in
