@@ -18,6 +18,14 @@ import { existsSync, readFileSync } from 'fs'
 const hubClient = path.resolve(__dirname, '../../hub-client')
 const repoRoot = path.resolve(__dirname, '../..')
 
+/**
+ * The q2-visual-editor checkout (embed4), by default a sibling of this
+ * repo. Build its host package there first:
+ * `npm run build -w quarto-rich-editor-dist`. Override with VISUAL_EDITOR_DIR.
+ */
+const visualEditor = process.env.VISUAL_EDITOR_DIR || path.resolve(repoRoot, '../q2-visual-editor')
+const richEditorDist = path.resolve(visualEditor, 'packages/quarto-rich-editor-dist/dist')
+
 /** `framework/attribution.tsx` in @quarto/preview-renderer imports this virtual module. */
 function attributionViewerCssPlugin(): Plugin {
   const VIRTUAL_ID = 'virtual:quarto-attribution-viewer-css'
@@ -41,7 +49,7 @@ function attributionViewerCssPlugin(): Plugin {
  * pages hub-client's preview components load in iframes by relative URL
  * (which is why all pages sit side by side at the root).
  */
-const PAGES = ['index', 'simple-auth', 'monaco', 'preview', 'project', 'canvas', 'embed', 'embed2', 'embed3','q2-preview', 'q2-debug']
+const PAGES = ['index', 'simple-auth', 'monaco', 'preview', 'project', 'canvas', 'embed', 'embed2', 'embed3', 'embed4', 'q2-preview', 'q2-debug']
 
 /** The hub the demos sign in to and sync with. Override with VITE_HUB_SERVER. */
 const hubTarget = process.env.VITE_HUB_SERVER || 'http://localhost:3000'
@@ -74,7 +82,14 @@ export default defineConfig({
       'wasm-quarto-hub-client': path.resolve(hubClient, 'wasm-quarto-hub-client/wasm_quarto_hub_client.js'),
       // The WASM module imports its JS bridge by this root-absolute path.
       '/src/wasm-js-bridge': path.resolve(repoRoot, 'ts-packages/wasm-js-bridge/src'),
+      // embed4: the visual editor's built host package, from its own checkout.
+      'quarto-rich-editor-dist/react': path.resolve(richEditorDist, 'react.js'),
+      'quarto-rich-editor-dist/style.css': path.resolve(richEditorDist, 'style.css'),
+      'quarto-rich-editor-dist': path.resolve(richEditorDist, 'index.js'),
     },
+    // The visual editor's package sits outside this repo, where a bare
+    // `react` would resolve to that checkout's copy: a second React.
+    dedupe: ['react', 'react-dom'],
   },
   optimizeDeps: {
     // Same exclusions as hub-client: these locate their .wasm relative to
@@ -96,7 +111,7 @@ export default defineConfig({
     host: '127.0.0.1',
     fs: {
       // Sources and WASM are served from across the repo.
-      allow: [repoRoot],
+      allow: [repoRoot, visualEditor],
     },
     proxy: {
       // The demos treat this page's origin as the hub. The Host header is

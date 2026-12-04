@@ -59,6 +59,11 @@ const DEMOS: Record<string, Demo> = {
     description: 'The same parts laid out as a Posit Connect page: the host\'s top bar and sidebar sections around a card holding the document and preview.',
     icon: <span className="dg-glyph">◧</span>,
   },
+  embed4: {
+    title: 'Embedded editor, visual editor',
+    description: 'The embedded editor with Quarto Rich Editor (q2-visual-editor) where the preview was: Monaco and the visual editor edit the same project file.',
+    icon: <span className="dg-glyph">✦</span>,
+  },
 };
 
 export default function DemoGallery() {

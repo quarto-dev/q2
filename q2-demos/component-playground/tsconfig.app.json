@@ -15,6 +15,10 @@
     "moduleDetection": "force",
     "noEmit": true,
     "jsx": "react-jsx",
+    "paths": {
+      "quarto-rich-editor-dist": ["../../../q2-visual-editor/packages/quarto-rich-editor-dist/dist/index.d.ts"],
+      "quarto-rich-editor-dist/react": ["../../../q2-visual-editor/packages/quarto-rich-editor-dist/dist/react.d.ts"]
+    },
 
     /* Linting */
     "strict": true,
