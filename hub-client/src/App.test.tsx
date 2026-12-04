@@ -68,6 +68,7 @@ const mocks = vi.hoisted(() => {
     updateUserName: vi.fn(),
     resolveAuthorId: vi.fn(),
     projectStorageGet: vi.fn(),
+    seedExampleProjects: vi.fn(),
     collectionSetsActions,
   };
 });
@@ -97,7 +98,7 @@ vi.mock('./services/projectSetService', () => ({
 }));
 
 vi.mock('./services/seedExamples', () => ({
-  seedExampleProjects: vi.fn(async () => null),
+  seedExampleProjects: (...args: unknown[]) => mocks.seedExampleProjects(...args),
 }));
 
 vi.mock('./services/debugApi', () => ({ installDebugApi: vi.fn(() => undefined) }));
@@ -266,6 +267,7 @@ beforeEach(() => {
     return { ...mocks.identity };
   });
   mocks.resolveAuthorId.mockResolvedValue('author-1');
+  mocks.seedExampleProjects.mockResolvedValue(null);
   mocks.previewSession.mockReturnValue(null);
 });
 
@@ -386,6 +388,65 @@ describe('authentication gate', () => {
     expect(view.queryByTestId('editor-stub')).toBeNull();
     expect(view.queryByTestId('login-screen-stub')).toBeNull();
 
+    collectionTeardown.resolve();
+    await waitFor(() => expect(view.getByTestId('login-screen-stub')).toBeTruthy());
+  });
+
+  it('consumes example seeding cancellation after session loss', async () => {
+    mocks.auth.loading = false;
+    mocks.auth.auth = ADA;
+    mocks.collectionStatus = 'needs-setup';
+    const seeding = deferred<null>();
+    mocks.seedExampleProjects.mockReturnValue(seeding.promise);
+    const view = render(<App />);
+    await waitFor(() =>
+      expect(mocks.collectionSetsActions.createProjectSet).toHaveBeenCalledTimes(1),
+    );
+
+    mocks.collectionStatus = 'connected';
+    view.rerender(<App />);
+    await waitFor(() => expect(mocks.seedExampleProjects).toHaveBeenCalledTimes(1));
+
+    mocks.auth.auth = null;
+    view.rerender(<App />);
+    await waitFor(() => expect(view.getByTestId('login-screen-stub')).toBeTruthy());
+
+    const cancelled = new Error('Workspace operation was cancelled');
+    cancelled.name = 'AbortError';
+    await act(async () => {
+      seeding.reject(cancelled);
+      await Promise.resolve();
+    });
+
+    expect(view.getByTestId('login-screen-stub')).toBeTruthy();
+  });
+
+  it('ignores route changes while workspace teardown is pending', async () => {
+    mocks.auth.loading = false;
+    mocks.auth.auth = ADA;
+    mocks.connect.mockResolvedValue([{ path: 'a.qmd', docId: 'file-doc-1' }]);
+    mocks.getFileContent.mockReturnValue('# Hello');
+    const collectionTeardown = deferred<void>();
+    mocks.collectionDisconnect.mockReturnValue(collectionTeardown.promise);
+    const view = render(<App />);
+    await waitFor(() => expect(mocks.homeProps.current).toBeTruthy());
+    await act(async () => {
+      await mocks.homeProps.current!.onSelectProject(ENTRY);
+    });
+    await waitFor(() => expect(view.getByTestId('editor-stub')).toBeTruthy());
+
+    mocks.auth.auth = null;
+    view.rerender(<App />);
+    await waitFor(() => expect(mocks.collectionDisconnect).toHaveBeenCalledTimes(1));
+    expect(mocks.projectDisconnect).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      window.location.hash = '#/';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+      await Promise.resolve();
+    });
+
+    expect(mocks.projectDisconnect).toHaveBeenCalledTimes(1);
     collectionTeardown.resolve();
     await waitFor(() => expect(view.getByTestId('login-screen-stub')).toBeTruthy());
   });
