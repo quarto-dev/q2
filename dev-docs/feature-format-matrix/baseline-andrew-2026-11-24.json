@@ -1,0 +1,61 @@
+{
+ "source": "/Users/gordon/Downloads/q2-feature-matrix-guide.md (data block of checklist-2026-11-24.qmd)",
+ "date": "2026-11-24",
+ "q2_commit": "0c33dcd75",
+ "reference": "Quarto 1.9.38",
+ "legend": {
+  "D": "done",
+  "P": "partial",
+  "N": "not yet",
+  "-": "not applicable",
+  "L": "planned for 2.1 (excluded from percent)"
+ },
+ "formats": [
+  "HTML",
+  "Dashboard",
+  "RevealJS",
+  "Typst",
+  "PDF(LaTeX)",
+  "Beamer",
+  "Docx",
+  "Pptx",
+  "GFM"
+ ],
+ "rows": {
+  "Basic document rendering": "DDDDNNDDD",
+  "Executable code cells": "DDDDNNDDP",
+  "Code annotation, folding, line numbers": "DDPDNNPPN",
+  "Syntax highlighting": "DDDDNNPP-",
+  "Callouts": "DDDDNNDDP",
+  "Cross-refs: figures, tables, listings": "DDDDNNDDP",
+  "Cross-refs: theorems, equations": "DDDDNNDDP",
+  "Math": "DDDDNNDDP",
+  "Mermaid diagrams": "DDDNNNPPN",
+  "Graphviz (dot) diagrams": "DDDNNNNNN",
+  "Citations and bibliography": "DDDDNNDDP",
+  "Layout: columns, tabsets, margins": "PDDDNNPP-",
+  "Title block and metadata labels": "DDDDNNDDP",
+  "Table of contents": "D-DDNNDDP",
+  "Shortcodes": "DDDDNNDDD",
+  "Conditional content": "DDDDNNDDP",
+  "Raw blocks, raw HTML tables": "DDDDNNPPP",
+  "CSS, themes, brand.yml": "DDDDNNPP-",
+  "Lua / JSON filters, extensions": "DDDDNNDDP",
+  "Images, alt text, lightbox": "DDDDNNDPD",
+  "Website projects": "DDD------",
+  "Book projects": "P--DN-N--",
+  "Manuscript projects": "L--LL-L--",
+  "Includes, metadata, project config": "DDDDNNDDD"
+ },
+ "percent": {
+  "HTML": 96,
+  "Dashboard": 100,
+  "RevealJS": 98,
+  "Typst": 91,
+  "PDF(LaTeX)": 0,
+  "Beamer": 0,
+  "Docx": 77,
+  "Pptx": 79,
+  "GFM": 53
+ }
+}

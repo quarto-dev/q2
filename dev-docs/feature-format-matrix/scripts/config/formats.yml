@@ -1,0 +1,12 @@
+# Andrew's chart columns -> the q2 `--to` value used to render a probe.
+# `pdf` (LaTeX) and `beamer` are listed even where q2 cannot render them yet:
+# the dry run is expected to fail there, which is the "empty column" result.
+- {col: HTML,       to: html}
+- {col: Dashboard,  to: dashboard}
+- {col: RevealJS,   to: revealjs}
+- {col: Typst,      to: typst}
+- {col: PDF (LaTeX), to: pdf}
+- {col: Beamer,     to: beamer}
+- {col: Docx,       to: docx}
+- {col: Pptx,       to: pptx}
+- {col: GFM,        to: gfm}

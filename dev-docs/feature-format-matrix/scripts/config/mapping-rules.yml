@@ -1,0 +1,17 @@
+# Deterministic path-prefix rules: Q1 probe path -> taxonomy row id.
+# Anything no rule matches goes to the LLM (mapping.llm.json), reviewed once and committed.
+- {prefix: callout/,                 row: callouts}
+- {prefix: code-cells/,              row: code-annotation}
+- {prefix: conditional-content/,     row: conditional}
+- {prefix: crossref/block/,          row: xref-thm-eq}
+- {prefix: crossref/float/,          row: xref-floats}
+- {prefix: css-properties/,          row: css-brand}
+- {prefix: image/,                   row: images}
+- {prefix: layout/,                  row: layout}
+- {prefix: math/,                    row: math}
+- {prefix: mermaid/,                 row: mermaid}
+- {prefix: raw-blocks/,              row: raw}
+- {prefix: raw-html/,                row: raw}
+- {prefix: shortcodes/,              row: shortcodes}
+- {prefix: title-blocks/,            row: title-block}
+- {prefix: format/typst/toc-indent,    row: toc}

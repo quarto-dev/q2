@@ -1,0 +1,2646 @@
+{
+ "schema": 1,
+ "meta": {
+  "updated": "demo",
+  "q2_version": "DEMO DATA",
+  "test_tree": "synthetic: random levels, to try the UI",
+  "formats": [
+   {
+    "id": "html",
+    "label": "HTML"
+   },
+   {
+    "id": "dashboard",
+    "label": "Dashboard"
+   },
+   {
+    "id": "revealjs",
+    "label": "RevealJS"
+   },
+   {
+    "id": "typst",
+    "label": "Typst"
+   },
+   {
+    "id": "pdf",
+    "label": "PDF (LaTeX)"
+   },
+   {
+    "id": "beamer",
+    "label": "Beamer"
+   },
+   {
+    "id": "docx",
+    "label": "Docx"
+   },
+   {
+    "id": "pptx",
+    "label": "Pptx"
+   },
+   {
+    "id": "gfm",
+    "label": "GFM"
+   }
+  ],
+  "levels": {
+   "D": "done and tested",
+   "P": "partial",
+   "N": "not yet",
+   "-": "not applicable"
+  }
+ },
+ "features": [
+  {
+   "id": "callouts",
+   "label": "Callouts",
+   "children": [
+    {
+     "id": "callouts/types",
+     "label": "Types",
+     "children": [
+      {
+       "id": "c/note",
+       "label": "note",
+       "cells": {
+        "html": {
+         "level": "D",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "dashboard": {
+         "level": "P",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "revealjs": {
+         "level": "D",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "typst": {
+         "level": "D",
+         "basis": "human",
+         "note": "demo"
+        },
+        "pdf": {
+         "level": "N",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "beamer": {
+         "level": "P",
+         "basis": "human",
+         "note": "demo"
+        },
+        "docx": {
+         "level": "D",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "pptx": {
+         "level": "N",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "gfm": {
+         "level": "D",
+         "basis": "scripted",
+         "note": "demo"
+        }
+       }
+      },
+      {
+       "id": "c/warning",
+       "label": "warning",
+       "cells": {
+        "html": {
+         "level": "P",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "dashboard": {
+         "level": "P",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "revealjs": {
+         "level": "D",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "typst": {
+         "level": "P",
+         "basis": "human",
+         "note": "demo"
+        },
+        "pdf": {
+         "level": "N",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "beamer": {
+         "level": "D",
+         "basis": "human",
+         "note": "demo"
+        },
+        "docx": {
+         "level": "D",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "pptx": {
+         "level": "P",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "gfm": {
+         "level": "D",
+         "basis": "llm",
+         "note": "demo"
+        }
+       }
+      },
+      {
+       "id": "c/tip",
+       "label": "tip",
+       "cells": {
+        "html": {
+         "level": "D",
+         "basis": "human",
+         "note": "demo"
+        },
+        "dashboard": {
+         "level": "P",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "revealjs": {
+         "level": "N",
+         "basis": "human",
+         "note": "demo"
+        },
+        "typst": {
+         "level": "P",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "pdf": {
+         "level": "N",
+         "basis": "human",
+         "note": "demo"
+        },
+        "beamer": {
+         "level": "P",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "docx": {
+         "level": "P",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "pptx": {
+         "level": "P",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "gfm": {
+         "level": "P",
+         "basis": "scripted",
+         "note": "demo"
+        }
+       }
+      },
+      {
+       "id": "c/caution",
+       "label": "caution",
+       "cells": {
+        "html": {
+         "level": "D",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "dashboard": {
+         "level": "P",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "revealjs": {
+         "level": "D",
+         "basis": "human",
+         "note": "demo"
+        },
+        "typst": {
+         "level": "D",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "pdf": {
+         "level": "D",
+         "basis": "human",
+         "note": "demo"
+        },
+        "beamer": {
+         "level": "P",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "docx": {
+         "level": "N",
+         "basis": "human",
+         "note": "demo"
+        },
+        "pptx": {
+         "level": "P",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "gfm": {
+         "level": "D",
+         "basis": "llm",
+         "note": "demo"
+        }
+       }
+      },
+      {
+       "id": "c/important",
+       "label": "important",
+       "cells": {
+        "html": {
+         "level": "D",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "dashboard": {
+         "level": "P",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "revealjs": {
+         "level": "N",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "typst": {
+         "level": "P",
+         "basis": "human",
+         "note": "demo"
+        },
+        "pdf": {
+         "level": "D",
+         "basis": "human",
+         "note": "demo"
+        },
+        "beamer": {
+         "level": "N",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "docx": {
+         "level": "D",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "pptx": {
+         "level": "D",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "gfm": {
+         "level": "D",
+         "basis": "human",
+         "note": "demo"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "id": "callouts/appearance",
+     "label": "Appearance",
+     "children": [
+      {
+       "id": "c/default",
+       "label": "default",
+       "cells": {
+        "html": {
+         "level": "D",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "dashboard": {
+         "level": "P",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "revealjs": {
+         "level": "D",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "typst": {
+         "level": "D",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "pdf": {
+         "level": "N",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "beamer": {
+         "level": "N",
+         "basis": "human",
+         "note": "demo"
+        },
+        "docx": {
+         "level": "P",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "pptx": {
+         "level": "D",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "gfm": {
+         "level": "N",
+         "basis": "llm",
+         "note": "demo"
+        }
+       }
+      },
+      {
+       "id": "c/simple",
+       "label": "simple",
+       "cells": {
+        "html": {
+         "level": "D",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "dashboard": {
+         "level": "D",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "revealjs": {
+         "level": "D",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "typst": {
+         "level": "D",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "pdf": {
+         "level": "D",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "beamer": {
+         "level": "N",
+         "basis": "human",
+         "note": "demo"
+        },
+        "docx": {
+         "level": "D",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "pptx": {
+         "level": "P",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "gfm": {
+         "level": "D",
+         "basis": "scripted",
+         "note": "demo"
+        }
+       }
+      },
+      {
+       "id": "c/minimal",
+       "label": "minimal",
+       "cells": {
+        "html": {
+         "level": "D",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "dashboard": {
+         "level": "D",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "revealjs": {
+         "level": "P",
+         "basis": "human",
+         "note": "demo"
+        },
+        "typst": {
+         "level": "D",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "pdf": {
+         "level": "P",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "beamer": {
+         "level": "P",
+         "basis": "human",
+         "note": "demo"
+        },
+        "docx": {
+         "level": "D",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "pptx": {
+         "level": "N",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "gfm": {
+         "level": "P",
+         "basis": "scripted",
+         "note": "demo"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "id": "callouts/behavior",
+     "label": "Behavior",
+     "children": [
+      {
+       "id": "c/collapse",
+       "label": "collapse",
+       "cells": {
+        "html": {
+         "level": "D",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "dashboard": {
+         "level": "D",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "revealjs": {
+         "level": "D",
+         "basis": "human",
+         "note": "demo"
+        },
+        "typst": {
+         "level": "N",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "pdf": {
+         "level": "P",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "beamer": {
+         "level": "D",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "docx": {
+         "level": "D",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "pptx": {
+         "level": "N",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "gfm": {
+         "level": "N",
+         "basis": "scripted",
+         "note": "demo"
+        }
+       }
+      },
+      {
+       "id": "c/icon",
+       "label": "icon on/off",
+       "cells": {
+        "html": {
+         "level": "D",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "dashboard": {
+         "level": "D",
+         "basis": "human",
+         "note": "demo"
+        },
+        "revealjs": {
+         "level": "D",
+         "basis": "human",
+         "note": "demo"
+        },
+        "typst": {
+         "level": "P",
+         "basis": "human",
+         "note": "demo"
+        },
+        "pdf": {
+         "level": "N",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "beamer": {
+         "level": "N",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "docx": {
+         "level": "D",
+         "basis": "human",
+         "note": "demo"
+        },
+        "pptx": {
+         "level": "N",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "gfm": {
+         "level": "P",
+         "basis": "human",
+         "note": "demo"
+        }
+       }
+      },
+      {
+       "id": "callouts/behavior/titles",
+       "label": "Titles",
+       "children": [
+        {
+         "id": "c/title-attr",
+         "label": "title attribute",
+         "cells": {
+          "html": {
+           "level": "D",
+           "basis": "human",
+           "note": "demo"
+          },
+          "dashboard": {
+           "level": "D",
+           "basis": "llm",
+           "note": "demo"
+          },
+          "revealjs": {
+           "level": "D",
+           "basis": "human",
+           "note": "demo"
+          },
+          "typst": {
+           "level": "P",
+           "basis": "llm",
+           "note": "demo"
+          },
+          "pdf": {
+           "level": "P",
+           "basis": "llm",
+           "note": "demo"
+          },
+          "beamer": {
+           "level": "N",
+           "basis": "scripted",
+           "note": "demo"
+          },
+          "docx": {
+           "level": "N",
+           "basis": "llm",
+           "note": "demo"
+          },
+          "pptx": {
+           "level": "N",
+           "basis": "human",
+           "note": "demo"
+          },
+          "gfm": {
+           "level": "D",
+           "basis": "llm",
+           "note": "demo"
+          }
+         }
+        },
+        {
+         "id": "c/no-title",
+         "label": "no title",
+         "cells": {
+          "html": {
+           "level": "P",
+           "basis": "scripted",
+           "note": "demo"
+          },
+          "dashboard": {
+           "level": "P",
+           "basis": "llm",
+           "note": "demo"
+          },
+          "revealjs": {
+           "level": "P",
+           "basis": "scripted",
+           "note": "demo"
+          },
+          "typst": {
+           "level": "N",
+           "basis": "human",
+           "note": "demo"
+          },
+          "pdf": {
+           "level": "N",
+           "basis": "human",
+           "note": "demo"
+          },
+          "beamer": {
+           "level": "N",
+           "basis": "llm",
+           "note": "demo"
+          },
+          "docx": {
+           "level": "N",
+           "basis": "scripted",
+           "note": "demo"
+          },
+          "pptx": {
+           "level": "N",
+           "basis": "scripted",
+           "note": "demo"
+          },
+          "gfm": {
+           "level": "N",
+           "basis": "scripted",
+           "note": "demo"
+          }
+         }
+        },
+        {
+         "id": "c/title-md",
+         "label": "markdown in title",
+         "cells": {
+          "html": {
+           "level": "D",
+           "basis": "llm",
+           "note": "demo"
+          },
+          "dashboard": {
+           "level": "D",
+           "basis": "llm",
+           "note": "demo"
+          },
+          "revealjs": {
+           "level": "N",
+           "basis": "human",
+           "note": "demo"
+          },
+          "typst": {
+           "level": "D",
+           "basis": "scripted",
+           "note": "demo"
+          },
+          "pdf": {
+           "level": "D",
+           "basis": "human",
+           "note": "demo"
+          },
+          "beamer": {
+           "level": "P",
+           "basis": "human",
+           "note": "demo"
+          },
+          "docx": {
+           "level": "N",
+           "basis": "llm",
+           "note": "demo"
+          },
+          "pptx": {
+           "level": "N",
+           "basis": "llm",
+           "note": "demo"
+          },
+          "gfm": {
+           "level": "D",
+           "basis": "scripted",
+           "note": "demo"
+          }
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "c/crossref",
+     "label": "crossref-able callouts",
+     "cells": {
+      "html": {
+       "level": "D",
+       "basis": "scripted",
+       "note": "demo"
+      },
+      "dashboard": {
+       "level": "D",
+       "basis": "llm",
+       "note": "demo"
+      },
+      "revealjs": {
+       "level": "P",
+       "basis": "scripted",
+       "note": "demo"
+      },
+      "typst": {
+       "level": "D",
+       "basis": "scripted",
+       "note": "demo"
+      },
+      "pdf": {
+       "level": "N",
+       "basis": "human",
+       "note": "demo"
+      },
+      "beamer": {
+       "level": "N",
+       "basis": "llm",
+       "note": "demo"
+      },
+      "docx": {
+       "level": "N",
+       "basis": "scripted",
+       "note": "demo"
+      },
+      "pptx": {
+       "level": "D",
+       "basis": "human",
+       "note": "demo"
+      },
+      "gfm": {
+       "level": "P",
+       "basis": "scripted",
+       "note": "demo"
+      }
+     }
+    }
+   ],
+   "baselines": {
+    "2026-11-24": {
+     "html": "D",
+     "dashboard": "D",
+     "revealjs": "D",
+     "typst": "D",
+     "pdf": "D",
+     "beamer": "D",
+     "docx": "D",
+     "pptx": "D",
+     "gfm": "D"
+    }
+   }
+  },
+  {
+   "id": "xref",
+   "label": "Cross-refs: figures, tables, listings",
+   "children": [
+    {
+     "id": "xref/floats",
+     "label": "Floats",
+     "children": [
+      {
+       "id": "xref/floats/figures",
+       "label": "Figures",
+       "children": [
+        {
+         "id": "x/fig-basic",
+         "label": "basic figure",
+         "cells": {
+          "html": {
+           "level": "D",
+           "basis": "llm",
+           "note": "demo"
+          },
+          "dashboard": {
+           "level": "D",
+           "basis": "llm",
+           "note": "demo"
+          },
+          "revealjs": {
+           "level": "N",
+           "basis": "llm",
+           "note": "demo"
+          },
+          "typst": {
+           "level": "D",
+           "basis": "scripted",
+           "note": "demo"
+          },
+          "pdf": {
+           "level": "N",
+           "basis": "llm",
+           "note": "demo"
+          },
+          "beamer": {
+           "level": "N",
+           "basis": "llm",
+           "note": "demo"
+          },
+          "docx": {
+           "level": "D",
+           "basis": "human",
+           "note": "demo"
+          },
+          "pptx": {
+           "level": "N",
+           "basis": "scripted",
+           "note": "demo"
+          },
+          "gfm": {
+           "level": "N",
+           "basis": "scripted",
+           "note": "demo"
+          }
+         }
+        },
+        {
+         "id": "x/fig-align",
+         "label": "fig-align",
+         "cells": {
+          "html": {
+           "level": "D",
+           "basis": "llm",
+           "note": "demo"
+          },
+          "dashboard": {
+           "level": "D",
+           "basis": "human",
+           "note": "demo"
+          },
+          "revealjs": {
+           "level": "D",
+           "basis": "scripted",
+           "note": "demo"
+          },
+          "typst": {
+           "level": "D",
+           "basis": "scripted",
+           "note": "demo"
+          },
+          "pdf": {
+           "level": "P",
+           "basis": "llm",
+           "note": "demo"
+          },
+          "beamer": {
+           "level": "P",
+           "basis": "scripted",
+           "note": "demo"
+          },
+          "docx": {
+           "level": "P",
+           "basis": "scripted",
+           "note": "demo"
+          },
+          "pptx": {
+           "level": "P",
+           "basis": "scripted",
+           "note": "demo"
+          },
+          "gfm": {
+           "level": "P",
+           "basis": "llm",
+           "note": "demo"
+          }
+         }
+        },
+        {
+         "id": "xref/floats/figures/sub",
+         "label": "Subfigures",
+         "children": [
+          {
+           "id": "x/sub-layout",
+           "label": "layout-ncol",
+           "cells": {
+            "html": {
+             "level": "D",
+             "basis": "human",
+             "note": "demo"
+            },
+            "dashboard": {
+             "level": "D",
+             "basis": "scripted",
+             "note": "demo"
+            },
+            "revealjs": {
+             "level": "D",
+             "basis": "llm",
+             "note": "demo"
+            },
+            "typst": {
+             "level": "P",
+             "basis": "llm",
+             "note": "demo"
+            },
+            "pdf": {
+             "level": "D",
+             "basis": "scripted",
+             "note": "demo"
+            },
+            "beamer": {
+             "level": "N",
+             "basis": "human",
+             "note": "demo"
+            },
+            "docx": {
+             "level": "D",
+             "basis": "scripted",
+             "note": "demo"
+            },
+            "pptx": {
+             "level": "P",
+             "basis": "llm",
+             "note": "demo"
+            },
+            "gfm": {
+             "level": "P",
+             "basis": "llm",
+             "note": "demo"
+            }
+           }
+          },
+          {
+           "id": "x/sub-number",
+           "label": "numbering (a), (b)",
+           "cells": {
+            "html": {
+             "level": "D",
+             "basis": "human",
+             "note": "demo"
+            },
+            "dashboard": {
+             "level": "D",
+             "basis": "human",
+             "note": "demo"
+            },
+            "revealjs": {
+             "level": "P",
+             "basis": "human",
+             "note": "demo"
+            },
+            "typst": {
+             "level": "P",
+             "basis": "llm",
+             "note": "demo"
+            },
+            "pdf": {
+             "level": "D",
+             "basis": "human",
+             "note": "demo"
+            },
+            "beamer": {
+             "level": "N",
+             "basis": "human",
+             "note": "demo"
+            },
+            "docx": {
+             "level": "D",
+             "basis": "llm",
+             "note": "demo"
+            },
+            "pptx": {
+             "level": "D",
+             "basis": "scripted",
+             "note": "demo"
+            },
+            "gfm": {
+             "level": "N",
+             "basis": "human",
+             "note": "demo"
+            }
+           }
+          },
+          {
+           "id": "x/sub-caption",
+           "label": "subcaptions",
+           "cells": {
+            "html": {
+             "level": "D",
+             "basis": "llm",
+             "note": "demo"
+            },
+            "dashboard": {
+             "level": "D",
+             "basis": "llm",
+             "note": "demo"
+            },
+            "revealjs": {
+             "level": "P",
+             "basis": "scripted",
+             "note": "demo"
+            },
+            "typst": {
+             "level": "D",
+             "basis": "human",
+             "note": "demo"
+            },
+            "pdf": {
+             "level": "N",
+             "basis": "scripted",
+             "note": "demo"
+            },
+            "beamer": {
+             "level": "P",
+             "basis": "llm",
+             "note": "demo"
+            },
+            "docx": {
+             "level": "D",
+             "basis": "llm",
+             "note": "demo"
+            },
+            "pptx": {
+             "level": "N",
+             "basis": "human",
+             "note": "demo"
+            },
+            "gfm": {
+             "level": "D",
+             "basis": "scripted",
+             "note": "demo"
+            }
+           }
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "xref/floats/tables",
+       "label": "Tables",
+       "children": [
+        {
+         "id": "x/tbl-basic",
+         "label": "basic table",
+         "cells": {
+          "html": {
+           "level": "P",
+           "basis": "scripted",
+           "note": "demo"
+          },
+          "dashboard": {
+           "level": "D",
+           "basis": "human",
+           "note": "demo"
+          },
+          "revealjs": {
+           "level": "N",
+           "basis": "human",
+           "note": "demo"
+          },
+          "typst": {
+           "level": "D",
+           "basis": "scripted",
+           "note": "demo"
+          },
+          "pdf": {
+           "level": "N",
+           "basis": "scripted",
+           "note": "demo"
+          },
+          "beamer": {
+           "level": "P",
+           "basis": "llm",
+           "note": "demo"
+          },
+          "docx": {
+           "level": "P",
+           "basis": "human",
+           "note": "demo"
+          },
+          "pptx": {
+           "level": "D",
+           "basis": "human",
+           "note": "demo"
+          },
+          "gfm": {
+           "level": "P",
+           "basis": "human",
+           "note": "demo"
+          }
+         }
+        },
+        {
+         "id": "x/tbl-colwidths",
+         "label": "tbl-colwidths",
+         "cells": {
+          "html": {
+           "level": "D",
+           "basis": "human",
+           "note": "demo"
+          },
+          "dashboard": {
+           "level": "D",
+           "basis": "llm",
+           "note": "demo"
+          },
+          "revealjs": {
+           "level": "P",
+           "basis": "llm",
+           "note": "demo"
+          },
+          "typst": {
+           "level": "D",
+           "basis": "human",
+           "note": "demo"
+          },
+          "pdf": {
+           "level": "P",
+           "basis": "human",
+           "note": "demo"
+          },
+          "beamer": {
+           "level": "N",
+           "basis": "llm",
+           "note": "demo"
+          },
+          "docx": {
+           "level": "N",
+           "basis": "llm",
+           "note": "demo"
+          },
+          "pptx": {
+           "level": "P",
+           "basis": "llm",
+           "note": "demo"
+          },
+          "gfm": {
+           "level": "D",
+           "basis": "llm",
+           "note": "demo"
+          }
+         }
+        },
+        {
+         "id": "x/tbl-cap",
+         "label": "caption location",
+         "cells": {
+          "html": {
+           "level": "D",
+           "basis": "llm",
+           "note": "demo"
+          },
+          "dashboard": {
+           "level": "D",
+           "basis": "human",
+           "note": "demo"
+          },
+          "revealjs": {
+           "level": "D",
+           "basis": "human",
+           "note": "demo"
+          },
+          "typst": {
+           "level": "P",
+           "basis": "llm",
+           "note": "demo"
+          },
+          "pdf": {
+           "level": "P",
+           "basis": "llm",
+           "note": "demo"
+          },
+          "beamer": {
+           "level": "N",
+           "basis": "scripted",
+           "note": "demo"
+          },
+          "docx": {
+           "level": "P",
+           "basis": "llm",
+           "note": "demo"
+          },
+          "pptx": {
+           "level": "N",
+           "basis": "human",
+           "note": "demo"
+          },
+          "gfm": {
+           "level": "N",
+           "basis": "human",
+           "note": "demo"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "id": "xref/floats/listings",
+       "label": "Listings",
+       "children": [
+        {
+         "id": "x/lst-basic",
+         "label": "code listing",
+         "cells": {
+          "html": {
+           "level": "D",
+           "basis": "scripted",
+           "note": "demo"
+          },
+          "dashboard": {
+           "level": "P",
+           "basis": "llm",
+           "note": "demo"
+          },
+          "revealjs": {
+           "level": "D",
+           "basis": "llm",
+           "note": "demo"
+          },
+          "typst": {
+           "level": "N",
+           "basis": "scripted",
+           "note": "demo"
+          },
+          "pdf": {
+           "level": "D",
+           "basis": "scripted",
+           "note": "demo"
+          },
+          "beamer": {
+           "level": "D",
+           "basis": "scripted",
+           "note": "demo"
+          },
+          "docx": {
+           "level": "N",
+           "basis": "scripted",
+           "note": "demo"
+          },
+          "pptx": {
+           "level": "D",
+           "basis": "human",
+           "note": "demo"
+          },
+          "gfm": {
+           "level": "N",
+           "basis": "human",
+           "note": "demo"
+          }
+         }
+        },
+        {
+         "id": "x/lst-exec",
+         "label": "executable listing",
+         "cells": {
+          "html": {
+           "level": "D",
+           "basis": "human",
+           "note": "demo"
+          },
+          "dashboard": {
+           "level": "D",
+           "basis": "human",
+           "note": "demo"
+          },
+          "revealjs": {
+           "level": "D",
+           "basis": "scripted",
+           "note": "demo"
+          },
+          "typst": {
+           "level": "D",
+           "basis": "llm",
+           "note": "demo"
+          },
+          "pdf": {
+           "level": "D",
+           "basis": "llm",
+           "note": "demo"
+          },
+          "beamer": {
+           "level": "D",
+           "basis": "human",
+           "note": "demo"
+          },
+          "docx": {
+           "level": "D",
+           "basis": "human",
+           "note": "demo"
+          },
+          "pptx": {
+           "level": "N",
+           "basis": "human",
+           "note": "demo"
+          },
+          "gfm": {
+           "level": "D",
+           "basis": "llm",
+           "note": "demo"
+          }
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "xref/prefix",
+     "label": "Reference text",
+     "children": [
+      {
+       "id": "x/prefix-default",
+       "label": "default prefixes",
+       "cells": {
+        "html": {
+         "level": "P",
+         "basis": "human",
+         "note": "demo"
+        },
+        "dashboard": {
+         "level": "P",
+         "basis": "human",
+         "note": "demo"
+        },
+        "revealjs": {
+         "level": "D",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "typst": {
+         "level": "P",
+         "basis": "human",
+         "note": "demo"
+        },
+        "pdf": {
+         "level": "D",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "beamer": {
+         "level": "P",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "docx": {
+         "level": "D",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "pptx": {
+         "level": "D",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "gfm": {
+         "level": "N",
+         "basis": "llm",
+         "note": "demo"
+        }
+       }
+      },
+      {
+       "id": "x/prefix-custom",
+       "label": "custom prefixes",
+       "cells": {
+        "html": {
+         "level": "D",
+         "basis": "human",
+         "note": "demo"
+        },
+        "dashboard": {
+         "level": "P",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "revealjs": {
+         "level": "D",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "typst": {
+         "level": "D",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "pdf": {
+         "level": "P",
+         "basis": "human",
+         "note": "demo"
+        },
+        "beamer": {
+         "level": "D",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "docx": {
+         "level": "D",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "pptx": {
+         "level": "N",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "gfm": {
+         "level": "D",
+         "basis": "human",
+         "note": "demo"
+        }
+       }
+      },
+      {
+       "id": "x/prefix-i18n",
+       "label": "localized prefixes",
+       "cells": {
+        "html": {
+         "level": "D",
+         "basis": "human",
+         "note": "demo"
+        },
+        "dashboard": {
+         "level": "D",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "revealjs": {
+         "level": "N",
+         "basis": "human",
+         "note": "demo"
+        },
+        "typst": {
+         "level": "N",
+         "basis": "human",
+         "note": "demo"
+        },
+        "pdf": {
+         "level": "N",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "beamer": {
+         "level": "P",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "docx": {
+         "level": "N",
+         "basis": "human",
+         "note": "demo"
+        },
+        "pptx": {
+         "level": "D",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "gfm": {
+         "level": "N",
+         "basis": "llm",
+         "note": "demo"
+        }
+       }
+      }
+     ]
+    }
+   ],
+   "baselines": {
+    "2026-11-24": {
+     "html": "D",
+     "dashboard": "D",
+     "revealjs": "D",
+     "typst": "D",
+     "pdf": "D",
+     "beamer": "D",
+     "docx": "D",
+     "pptx": "D",
+     "gfm": "D"
+    }
+   }
+  },
+  {
+   "id": "layout",
+   "label": "Layout: columns, tabsets, margins",
+   "children": [
+    {
+     "id": "layout/columns",
+     "label": "Columns",
+     "children": [
+      {
+       "id": "l/page",
+       "label": "column-page",
+       "cells": {
+        "html": {
+         "level": "D",
+         "basis": "human",
+         "note": "demo"
+        },
+        "dashboard": {
+         "level": "P",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "revealjs": {
+         "level": "P",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "typst": {
+         "level": "P",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "pdf": {
+         "level": "P",
+         "basis": "human",
+         "note": "demo"
+        },
+        "beamer": {
+         "level": "N",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "docx": {
+         "level": "P",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "pptx": {
+         "level": "N",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "gfm": {
+         "level": "N",
+         "basis": "llm",
+         "note": "demo"
+        }
+       }
+      },
+      {
+       "id": "l/screen",
+       "label": "column-screen",
+       "cells": {
+        "html": {
+         "level": "P",
+         "basis": "human",
+         "note": "demo"
+        },
+        "dashboard": {
+         "level": "N",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "revealjs": {
+         "level": "P",
+         "basis": "human",
+         "note": "demo"
+        },
+        "typst": {
+         "level": "D",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "pdf": {
+         "level": "N",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "beamer": {
+         "level": "N",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "docx": {
+         "level": "P",
+         "basis": "human",
+         "note": "demo"
+        },
+        "pptx": {
+         "level": "N",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "gfm": {
+         "level": "D",
+         "basis": "scripted",
+         "note": "demo"
+        }
+       }
+      },
+      {
+       "id": "l/inset",
+       "label": "-inset variants",
+       "cells": {
+        "html": {
+         "level": "D",
+         "basis": "human",
+         "note": "demo"
+        },
+        "dashboard": {
+         "level": "N",
+         "basis": "human",
+         "note": "demo"
+        },
+        "revealjs": {
+         "level": "D",
+         "basis": "human",
+         "note": "demo"
+        },
+        "typst": {
+         "level": "N",
+         "basis": "human",
+         "note": "demo"
+        },
+        "pdf": {
+         "level": "N",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "beamer": {
+         "level": "N",
+         "basis": "human",
+         "note": "demo"
+        },
+        "docx": {
+         "level": "D",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "pptx": {
+         "level": "N",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "gfm": {
+         "level": "D",
+         "basis": "human",
+         "note": "demo"
+        }
+       }
+      },
+      {
+       "id": "l/outset",
+       "label": "body-outset",
+       "cells": {
+        "html": {
+         "level": "D",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "dashboard": {
+         "level": "D",
+         "basis": "human",
+         "note": "demo"
+        },
+        "revealjs": {
+         "level": "P",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "typst": {
+         "level": "N",
+         "basis": "human",
+         "note": "demo"
+        },
+        "pdf": {
+         "level": "N",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "beamer": {
+         "level": "P",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "docx": {
+         "level": "N",
+         "basis": "human",
+         "note": "demo"
+        },
+        "pptx": {
+         "level": "N",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "gfm": {
+         "level": "N",
+         "basis": "llm",
+         "note": "demo"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "id": "layout/margin",
+     "label": "Margin",
+     "children": [
+      {
+       "id": "l/margin-text",
+       "label": "margin text",
+       "cells": {
+        "html": {
+         "level": "D",
+         "basis": "human",
+         "note": "demo"
+        },
+        "dashboard": {
+         "level": "P",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "revealjs": {
+         "level": "D",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "typst": {
+         "level": "D",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "pdf": {
+         "level": "N",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "beamer": {
+         "level": "P",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "docx": {
+         "level": "N",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "pptx": {
+         "level": "D",
+         "basis": "human",
+         "note": "demo"
+        },
+        "gfm": {
+         "level": "D",
+         "basis": "llm",
+         "note": "demo"
+        }
+       }
+      },
+      {
+       "id": "l/margin-fig",
+       "label": "margin figures",
+       "cells": {
+        "html": {
+         "level": "D",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "dashboard": {
+         "level": "D",
+         "basis": "human",
+         "note": "demo"
+        },
+        "revealjs": {
+         "level": "D",
+         "basis": "human",
+         "note": "demo"
+        },
+        "typst": {
+         "level": "D",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "pdf": {
+         "level": "D",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "beamer": {
+         "level": "N",
+         "basis": "human",
+         "note": "demo"
+        },
+        "docx": {
+         "level": "D",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "pptx": {
+         "level": "N",
+         "basis": "human",
+         "note": "demo"
+        },
+        "gfm": {
+         "level": "P",
+         "basis": "scripted",
+         "note": "demo"
+        }
+       }
+      },
+      {
+       "id": "l/margin-tbl",
+       "label": "margin tables",
+       "cells": {
+        "html": {
+         "level": "D",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "dashboard": {
+         "level": "D",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "revealjs": {
+         "level": "D",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "typst": {
+         "level": "D",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "pdf": {
+         "level": "D",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "beamer": {
+         "level": "P",
+         "basis": "human",
+         "note": "demo"
+        },
+        "docx": {
+         "level": "P",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "pptx": {
+         "level": "N",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "gfm": {
+         "level": "N",
+         "basis": "scripted",
+         "note": "demo"
+        }
+       }
+      },
+      {
+       "id": "layout/margin/refs",
+       "label": "Margin references",
+       "children": [
+        {
+         "id": "l/ref-fn",
+         "label": "footnotes as sidenotes",
+         "cells": {
+          "html": {
+           "level": "P",
+           "basis": "human",
+           "note": "demo"
+          },
+          "dashboard": {
+           "level": "D",
+           "basis": "scripted",
+           "note": "demo"
+          },
+          "revealjs": {
+           "level": "P",
+           "basis": "llm",
+           "note": "demo"
+          },
+          "typst": {
+           "level": "D",
+           "basis": "llm",
+           "note": "demo"
+          },
+          "pdf": {
+           "level": "N",
+           "basis": "human",
+           "note": "demo"
+          },
+          "beamer": {
+           "level": "N",
+           "basis": "human",
+           "note": "demo"
+          },
+          "docx": {
+           "level": "N",
+           "basis": "scripted",
+           "note": "demo"
+          },
+          "pptx": {
+           "level": "D",
+           "basis": "scripted",
+           "note": "demo"
+          },
+          "gfm": {
+           "level": "D",
+           "basis": "scripted",
+           "note": "demo"
+          }
+         }
+        },
+        {
+         "id": "l/ref-cite",
+         "label": "citations in margin",
+         "cells": {
+          "html": {
+           "level": "P",
+           "basis": "human",
+           "note": "demo"
+          },
+          "dashboard": {
+           "level": "N",
+           "basis": "scripted",
+           "note": "demo"
+          },
+          "revealjs": {
+           "level": "P",
+           "basis": "llm",
+           "note": "demo"
+          },
+          "typst": {
+           "level": "P",
+           "basis": "human",
+           "note": "demo"
+          },
+          "pdf": {
+           "level": "N",
+           "basis": "llm",
+           "note": "demo"
+          },
+          "beamer": {
+           "level": "P",
+           "basis": "scripted",
+           "note": "demo"
+          },
+          "docx": {
+           "level": "N",
+           "basis": "llm",
+           "note": "demo"
+          },
+          "pptx": {
+           "level": "P",
+           "basis": "human",
+           "note": "demo"
+          },
+          "gfm": {
+           "level": "P",
+           "basis": "llm",
+           "note": "demo"
+          }
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "layout/tabsets",
+     "label": "Tabsets",
+     "children": [
+      {
+       "id": "l/tabset-basic",
+       "label": "panel-tabset",
+       "cells": {
+        "html": {
+         "level": "D",
+         "basis": "human",
+         "note": "demo"
+        },
+        "dashboard": {
+         "level": "D",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "revealjs": {
+         "level": "P",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "typst": {
+         "level": "D",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "pdf": {
+         "level": "D",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "beamer": {
+         "level": "N",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "docx": {
+         "level": "N",
+         "basis": "human",
+         "note": "demo"
+        },
+        "pptx": {
+         "level": "D",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "gfm": {
+         "level": "P",
+         "basis": "scripted",
+         "note": "demo"
+        }
+       }
+      },
+      {
+       "id": "l/tabset-group",
+       "label": "grouped tabsets",
+       "cells": {
+        "html": {
+         "level": "P",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "dashboard": {
+         "level": "N",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "revealjs": {
+         "level": "N",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "typst": {
+         "level": "D",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "pdf": {
+         "level": "D",
+         "basis": "human",
+         "note": "demo"
+        },
+        "beamer": {
+         "level": "N",
+         "basis": "human",
+         "note": "demo"
+        },
+        "docx": {
+         "level": "D",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "pptx": {
+         "level": "N",
+         "basis": "human",
+         "note": "demo"
+        },
+        "gfm": {
+         "level": "N",
+         "basis": "scripted",
+         "note": "demo"
+        }
+       }
+      }
+     ],
+     "na": [
+      "pdf",
+      "beamer",
+      "docx",
+      "pptx",
+      "gfm"
+     ]
+    },
+    {
+     "id": "l/panels",
+     "label": "layout panels",
+     "cells": {
+      "html": {
+       "level": "D",
+       "basis": "llm",
+       "note": "demo"
+      },
+      "dashboard": {
+       "level": "P",
+       "basis": "llm",
+       "note": "demo"
+      },
+      "revealjs": {
+       "level": "D",
+       "basis": "llm",
+       "note": "demo"
+      },
+      "typst": {
+       "level": "P",
+       "basis": "llm",
+       "note": "demo"
+      },
+      "pdf": {
+       "level": "D",
+       "basis": "human",
+       "note": "demo"
+      },
+      "beamer": {
+       "level": "N",
+       "basis": "scripted",
+       "note": "demo"
+      },
+      "docx": {
+       "level": "D",
+       "basis": "llm",
+       "note": "demo"
+      },
+      "pptx": {
+       "level": "P",
+       "basis": "scripted",
+       "note": "demo"
+      },
+      "gfm": {
+       "level": "N",
+       "basis": "llm",
+       "note": "demo"
+      }
+     }
+    }
+   ],
+   "baselines": {
+    "2026-11-24": {
+     "html": "D",
+     "dashboard": "D",
+     "revealjs": "D",
+     "typst": "D",
+     "pdf": "D",
+     "beamer": "D",
+     "docx": "D",
+     "pptx": "D",
+     "gfm": "D"
+    }
+   }
+  },
+  {
+   "id": "toc",
+   "label": "Table of contents",
+   "children": [
+    {
+     "id": "t/toc",
+     "label": "toc",
+     "cells": {
+      "html": {
+       "level": "D",
+       "basis": "human",
+       "note": "demo"
+      },
+      "dashboard": {
+       "level": "D",
+       "basis": "scripted",
+       "note": "demo"
+      },
+      "revealjs": {
+       "level": "P",
+       "basis": "scripted",
+       "note": "demo"
+      },
+      "typst": {
+       "level": "P",
+       "basis": "human",
+       "note": "demo"
+      },
+      "pdf": {
+       "level": "D",
+       "basis": "human",
+       "note": "demo"
+      },
+      "beamer": {
+       "level": "D",
+       "basis": "llm",
+       "note": "demo"
+      },
+      "docx": {
+       "level": "D",
+       "basis": "human",
+       "note": "demo"
+      },
+      "pptx": {
+       "level": "D",
+       "basis": "scripted",
+       "note": "demo"
+      },
+      "gfm": {
+       "level": "D",
+       "basis": "human",
+       "note": "demo"
+      }
+     }
+    },
+    {
+     "id": "t/depth",
+     "label": "toc-depth",
+     "cells": {
+      "html": {
+       "level": "D",
+       "basis": "llm",
+       "note": "demo"
+      },
+      "dashboard": {
+       "level": "P",
+       "basis": "human",
+       "note": "demo"
+      },
+      "revealjs": {
+       "level": "P",
+       "basis": "scripted",
+       "note": "demo"
+      },
+      "typst": {
+       "level": "P",
+       "basis": "human",
+       "note": "demo"
+      },
+      "pdf": {
+       "level": "N",
+       "basis": "human",
+       "note": "demo"
+      },
+      "beamer": {
+       "level": "N",
+       "basis": "llm",
+       "note": "demo"
+      },
+      "docx": {
+       "level": "D",
+       "basis": "llm",
+       "note": "demo"
+      },
+      "pptx": {
+       "level": "N",
+       "basis": "scripted",
+       "note": "demo"
+      },
+      "gfm": {
+       "level": "P",
+       "basis": "llm",
+       "note": "demo"
+      }
+     }
+    },
+    {
+     "id": "t/title",
+     "label": "toc-title",
+     "cells": {
+      "html": {
+       "level": "D",
+       "basis": "scripted",
+       "note": "demo"
+      },
+      "dashboard": {
+       "level": "D",
+       "basis": "scripted",
+       "note": "demo"
+      },
+      "revealjs": {
+       "level": "D",
+       "basis": "human",
+       "note": "demo"
+      },
+      "typst": {
+       "level": "D",
+       "basis": "scripted",
+       "note": "demo"
+      },
+      "pdf": {
+       "level": "D",
+       "basis": "human",
+       "note": "demo"
+      },
+      "beamer": {
+       "level": "P",
+       "basis": "scripted",
+       "note": "demo"
+      },
+      "docx": {
+       "level": "P",
+       "basis": "llm",
+       "note": "demo"
+      },
+      "pptx": {
+       "level": "N",
+       "basis": "scripted",
+       "note": "demo"
+      },
+      "gfm": {
+       "level": "N",
+       "basis": "scripted",
+       "note": "demo"
+      }
+     }
+    },
+    {
+     "id": "toc/lists",
+     "label": "Lists",
+     "children": [
+      {
+       "id": "t/lof",
+       "label": "list of figures",
+       "cells": {
+        "html": {
+         "level": "D",
+         "basis": "human",
+         "note": "demo"
+        },
+        "dashboard": {
+         "level": "D",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "revealjs": {
+         "level": "D",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "typst": {
+         "level": "D",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "pdf": {
+         "level": "D",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "beamer": {
+         "level": "N",
+         "basis": "human",
+         "note": "demo"
+        },
+        "docx": {
+         "level": "P",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "pptx": {
+         "level": "N",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "gfm": {
+         "level": "N",
+         "basis": "scripted",
+         "note": "demo"
+        }
+       }
+      },
+      {
+       "id": "t/lot",
+       "label": "list of tables",
+       "cells": {
+        "html": {
+         "level": "D",
+         "basis": "human",
+         "note": "demo"
+        },
+        "dashboard": {
+         "level": "P",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "revealjs": {
+         "level": "D",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "typst": {
+         "level": "P",
+         "basis": "llm",
+         "note": "demo"
+        },
+        "pdf": {
+         "level": "N",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "beamer": {
+         "level": "P",
+         "basis": "human",
+         "note": "demo"
+        },
+        "docx": {
+         "level": "N",
+         "basis": "scripted",
+         "note": "demo"
+        },
+        "pptx": {
+         "level": "D",
+         "basis": "human",
+         "note": "demo"
+        },
+        "gfm": {
+         "level": "N",
+         "basis": "scripted",
+         "note": "demo"
+        }
+       }
+      }
+     ]
+    }
+   ],
+   "na": [
+    "dashboard"
+   ],
+   "baselines": {
+    "2026-11-24": {
+     "html": "D",
+     "dashboard": "D",
+     "revealjs": "D",
+     "typst": "D",
+     "pdf": "D",
+     "beamer": "D",
+     "docx": "D",
+     "pptx": "D",
+     "gfm": "D"
+    }
+   }
+  },
+  {
+   "id": "math",
+   "label": "Math",
+   "children": [
+    {
+     "id": "m/inline",
+     "label": "inline",
+     "cells": {
+      "html": {
+       "level": "D",
+       "basis": "scripted",
+       "note": "demo"
+      },
+      "dashboard": {
+       "level": "N",
+       "basis": "human",
+       "note": "demo"
+      },
+      "revealjs": {
+       "level": "D",
+       "basis": "llm",
+       "note": "demo"
+      },
+      "typst": {
+       "level": "D",
+       "basis": "human",
+       "note": "demo"
+      },
+      "pdf": {
+       "level": "N",
+       "basis": "human",
+       "note": "demo"
+      },
+      "beamer": {
+       "level": "P",
+       "basis": "scripted",
+       "note": "demo"
+      },
+      "docx": {
+       "level": "P",
+       "basis": "human",
+       "note": "demo"
+      },
+      "pptx": {
+       "level": "D",
+       "basis": "scripted",
+       "note": "demo"
+      },
+      "gfm": {
+       "level": "D",
+       "basis": "llm",
+       "note": "demo"
+      }
+     }
+    },
+    {
+     "id": "m/display",
+     "label": "display",
+     "cells": {
+      "html": {
+       "level": "P",
+       "basis": "scripted",
+       "note": "demo"
+      },
+      "dashboard": {
+       "level": "N",
+       "basis": "human",
+       "note": "demo"
+      },
+      "revealjs": {
+       "level": "D",
+       "basis": "llm",
+       "note": "demo"
+      },
+      "typst": {
+       "level": "P",
+       "basis": "scripted",
+       "note": "demo"
+      },
+      "pdf": {
+       "level": "N",
+       "basis": "scripted",
+       "note": "demo"
+      },
+      "beamer": {
+       "level": "N",
+       "basis": "human",
+       "note": "demo"
+      },
+      "docx": {
+       "level": "D",
+       "basis": "scripted",
+       "note": "demo"
+      },
+      "pptx": {
+       "level": "D",
+       "basis": "llm",
+       "note": "demo"
+      },
+      "gfm": {
+       "level": "P",
+       "basis": "llm",
+       "note": "demo"
+      }
+     }
+    },
+    {
+     "id": "m/labels",
+     "label": "equation labels",
+     "cells": {
+      "html": {
+       "level": "D",
+       "basis": "human",
+       "note": "demo"
+      },
+      "dashboard": {
+       "level": "D",
+       "basis": "scripted",
+       "note": "demo"
+      },
+      "revealjs": {
+       "level": "D",
+       "basis": "human",
+       "note": "demo"
+      },
+      "typst": {
+       "level": "D",
+       "basis": "human",
+       "note": "demo"
+      },
+      "pdf": {
+       "level": "P",
+       "basis": "llm",
+       "note": "demo"
+      },
+      "beamer": {
+       "level": "N",
+       "basis": "human",
+       "note": "demo"
+      },
+      "docx": {
+       "level": "P",
+       "basis": "human",
+       "note": "demo"
+      },
+      "pptx": {
+       "level": "P",
+       "basis": "scripted",
+       "note": "demo"
+      },
+      "gfm": {
+       "level": "D",
+       "basis": "human",
+       "note": "demo"
+      }
+     }
+    }
+   ],
+   "baselines": {
+    "2026-11-24": {
+     "html": "D",
+     "dashboard": "D",
+     "revealjs": "D",
+     "typst": "D",
+     "pdf": "D",
+     "beamer": "D",
+     "docx": "D",
+     "pptx": "D",
+     "gfm": "D"
+    }
+   }
+  }
+ ]
+}

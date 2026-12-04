@@ -1,0 +1,5 @@
+[project]
+name = "feature-format-matrix"
+version = "0.0.0"
+requires-python = ">=3.10"
+dependencies = ["jupyter", "ipykernel", "pyyaml"]

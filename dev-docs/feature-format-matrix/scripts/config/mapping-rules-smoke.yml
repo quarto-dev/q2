@@ -1,0 +1,36 @@
+# Deterministic path-prefix rules: q2 smoke-all path (relative to tests/smoke-all/) -> row id.
+# First match wins. Unmatched docs go to the LLM (mapping-smoke.llm.json).
+- {prefix: callouts/,                 row: callouts}
+- {prefix: mermaid/,                  row: mermaid}
+- {prefix: graphviz/,                 row: graphviz}
+- {prefix: citations/,                row: citations}
+- {prefix: typst/citations/,          row: citations}
+- {prefix: typst/theorem/,            row: xref-thm-eq}
+- {prefix: typst/margin-layout/,      row: layout}
+- {prefix: typst/columns/,            row: layout}
+- {prefix: typst/orange-book-margin/, row: layout}
+- {prefix: typst/marginalia-only-project/, row: layout}
+- {prefix: typst/inline-references-book-margin/, row: layout}
+- {prefix: typst/brand-yaml/,         row: css-brand}
+- {prefix: typst/css-property-processing/, row: css-brand}
+- {prefix: typst/syntax-highlighting/, row: syntax-highlight}
+- {prefix: typst/orange-book,         row: book}
+- {prefix: typst/override-orange-book/, row: book}
+- {prefix: typst/toc-tables/,         row: toc}
+- {prefix: toc,                       row: toc}
+- {prefix: title-block/,              row: title-block}
+- {prefix: includes/,                 row: includes-config}
+- {prefix: metadata/,                 row: includes-config}
+- {prefix: extensions/,               row: filters-ext}
+- {prefix: filters/,                  row: filters-ext}
+- {prefix: highlighting/,             row: syntax-highlight}
+- {prefix: themes/,                   row: css-brand}
+- {prefix: navigation/,               row: website}
+- {prefix: drafts-website/,           row: website}
+- {prefix: link-external-website/,    row: website}
+- {prefix: lightbox/,                 row: images}
+- {prefix: layout/,                   row: layout}
+- {prefix: markdown/,                 row: basic-rendering}
+- {prefix: jupyter/,                  row: exec-cells}
+- {prefix: dashboard/,                row: basic-rendering}
+- {prefix: revealjs/,                 row: basic-rendering}

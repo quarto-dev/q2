@@ -1,0 +1,27 @@
+# FFRM feature hierarchy. Dry run: only Andrew's 23 rows (level 1). The Opus
+# hierarchy pass adds children under each row; ids are stable path strings.
+# `na` lists formats where the row does not apply (cells are excluded from %).
+rows:
+  - {id: basic-rendering,  label: Basic document rendering}
+  - {id: exec-cells,       label: Executable code cells}
+  - {id: code-annotation,  label: "Code annotation, folding, line numbers"}
+  - {id: syntax-highlight, label: Syntax highlighting, na: [GFM]}
+  - {id: callouts,         label: Callouts}
+  - {id: xref-floats,      label: "Cross-refs: figures, tables, listings"}
+  - {id: xref-thm-eq,      label: "Cross-refs: theorems, equations"}
+  - {id: math,             label: Math}
+  - {id: mermaid,          label: Mermaid diagrams}
+  - {id: graphviz,         label: Graphviz (dot) diagrams}
+  - {id: citations,        label: Citations and bibliography}
+  - {id: layout,           label: "Layout: columns, tabsets, margins", na: [GFM]}
+  - {id: title-block,      label: Title block and metadata labels}
+  - {id: toc,              label: Table of contents, na: [Dashboard]}
+  - {id: shortcodes,       label: Shortcodes}
+  - {id: conditional,      label: Conditional content}
+  - {id: raw,              label: "Raw blocks, raw HTML tables"}
+  - {id: css-brand,        label: "CSS, themes, brand.yml", na: [GFM]}
+  - {id: filters-ext,      label: "Lua / JSON filters, extensions"}
+  - {id: images,           label: "Images, alt text, lightbox"}
+  - {id: website,          label: Website projects, na: [Typst, PDF (LaTeX), Beamer, Docx, Pptx, GFM]}
+  - {id: book,             label: Book projects, na: [Dashboard, RevealJS, Beamer, Pptx, GFM]}
+  - {id: includes-config,  label: "Includes, metadata, project config"}

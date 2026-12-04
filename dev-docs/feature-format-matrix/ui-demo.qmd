@@ -1,0 +1,21 @@
+---
+title: "UI demo: a multi-level hierarchy"
+engine: jupyter
+format:
+  html:
+    page-layout: full
+---
+
+Synthetic data (random levels) in [`demo/features-demo.json`](demo/features-demo.json): 67 features
+nested up to five levels, with not-applicable formats at depth. It exists to check the chart's
+expand and collapse behavior, roll-up and percent row. Use it as the regression fixture for page
+changes (plan 5.3): view it with `q2 preview --static`.
+
+```{python}
+#| echo: false
+from IPython.display import HTML, display
+import ffrm
+
+data = ffrm.load("demo/features-demo.json")
+display(HTML(ffrm.table_html(data)))
+```

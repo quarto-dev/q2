@@ -1,0 +1,55 @@
+# Pot feature (matched by DeepWiki number, or by name prefix for extras) -> top-level row id.
+# One primary parent per feature; cross-listings are a hierarchy-pass decision.
+by_number:
+  "1": xref-floats
+  "2": xref-thm-eq
+  "3": xref-thm-eq
+  "4": xref-thm-eq
+  "5": callouts
+  "6": layout
+  "6b": layout
+  "7": layout
+  "8": layout
+  "9": xref-floats
+  "10": layout
+  "11": citations
+  "12": layout
+  "13": code-annotation
+  "14": syntax-highlight
+  "15": layout
+  "16": toc
+  "17": toc
+  "18": syntax-highlight
+  "19": exec-cells
+  "20": layout
+  "21": xref-floats
+  "22": xref-floats
+  "23": xref-floats
+  "24": title-block
+  "25": css-brand
+  "26": css-brand
+by_name_prefix:
+  "Beamer": basic-rendering
+  "Bibliography": citations
+  "Conditional content": conditional
+  "Document class": css-brand
+  "EXTRA: cross-reference prefix": xref-floats
+  "EXTRA: fig-pos": xref-floats
+  "EXTRA: raw LaTeX table": raw
+  "EXTRA: tbl-colwidths": basic-rendering
+  "Executable code cell": exec-cells
+  "Fonts and PDF": css-brand
+  "Hyperlinks": basic-rendering
+  "Images": images
+  "Includes": includes-config
+  "Index": basic-rendering
+  "Language and babel": basic-rendering
+  "List of figures": toc
+  "Lists, definition": basic-rendering
+  "Math": math
+  "PDF metadata": title-block
+  "SVG images": images
+  "Syntax highlighting": syntax-highlight
+  "Table of contents": toc
+  "Tables": basic-rendering
+  "Title block": title-block

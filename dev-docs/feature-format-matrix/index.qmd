@@ -1,0 +1,68 @@
+---
+title: "Features × Formats"
+subtitle: "Quarto 2 progress against Quarto 1"
+engine: jupyter
+format:
+  html:
+    page-layout: full
+---
+
+This page is a view of [`features.json`](features.json). The file holds the
+feature hierarchy and, for each feature and output format, a level: done and
+tested, partial, not yet, or not applicable. An LLM (or a person) updates the file;
+this page only displays it. The top-level rows are the ones in Andrew's
+November 10 chart, and each expands into finer features, to any depth.
+
+```{python}
+#| echo: false
+import json, pathlib
+from IPython.display import HTML, display
+import ffrm
+
+data = ffrm.load("features.json")
+m = data["meta"]
+display(HTML(f"<p><small>q2 <code>{m['q2_version']}</code> · {m['test_tree']} · updated {m['updated']}</small></p>"))
+display(HTML(ffrm.table_html(data)))
+```
+
+## Against the November 10 chart
+
+Each top-level row carries Andrew's levels from his chart of
+[2026-11-10](baseline-andrew-2026-11-10.json) and from his later snapshot of
+[2026-11-24](baseline-andrew-2026-11-24.json) (`main` at `0c33dcd75`, with a new Manuscript
+projects row and the code `L`, planned for 2.1). The tables list the top-level cells where
+today's roll-up differs from each baseline.
+
+```{python}
+#| echo: false
+display(HTML(ffrm.compare_html(data)))
+```
+
+## How the data is made
+
+Each leaf cell has a `basis`: `scripted` (probe renders and smoke documents,
+`scripts/seed_features.py`), `llm` (an audit, with a `note` that says what it read)
+or `human`. A parent without its own `cells` is rolled up from its children
+(`ffrm.py` documents the rule). Hover a cell to see its basis.
+
+To refresh the mechanical evidence from inside this document, render it with
+`FFRM_REFRESH=1`; the cell below then renders every Quarto 1 probe under every
+format with the `q2` on `PATH` and re-inventories the smoke documents into
+`evidence/`. It does not touch `features.json`.
+
+```{python}
+#| echo: false
+import os, subprocess, sys
+if os.environ.get("FFRM_REFRESH"):
+    here = pathlib.Path("scripts")
+    q1 = os.environ.get("Q1_PROBES", str(pathlib.Path.home() / "src/quarto-cli/dev-docs/feature-format-matrix/qmd-files"))
+    smoke = os.environ.get("Q2_SMOKE_ALL", str(pathlib.Path("../../crates/quarto/tests/smoke-all").resolve()))
+    ev = pathlib.Path("evidence"); ev.mkdir(exist_ok=True)
+    work = pathlib.Path(os.environ.get("TMPDIR", "/tmp")) / "ffrm-probe-work"
+    for cmd in ([sys.executable, here / "probe_render.py", q1, work, ev / "probe-render.json"],
+                [sys.executable, here / "smoke_inventory.py", smoke, ev / "smoke-inventory.json"]):
+        r = subprocess.run([str(c) for c in cmd], capture_output=True, text=True)
+        print(r.stdout.strip() or r.stderr.strip())
+else:
+    print("evidence refresh skipped (set FFRM_REFRESH=1 to run it)")
+```

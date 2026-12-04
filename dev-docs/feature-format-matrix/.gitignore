@@ -1,0 +1,6 @@
+.venv/
+.quarto/
+*.html
+*_files/
+evidence/
+__pycache__/
