@@ -32,7 +32,7 @@ runs covered ([epic, Windows](../2026-11-30-git-epochs-simplification.md#windows
   Never push silently, and check the remote tip afterward (`git ls-remote origin <branch>` prints your `HEAD`).
   - [x] Squash done 2026-12-03: 85 commits after the first epic became 9 (`git log --oneline 0defbb16b..feature/git-epochs`);
     the pre-squash history is `history/plan/gs-gs-28` (`29ef3d6cf`).
-  - [ ] Rebase onto `origin/main` (see "Rebase handoff" below).
+  - [x] Rebase onto `origin/main` (see "Rebase handoff" below). Done 2026-12-03 onto `b15f18b37`: no conflicts; the build, lint, clippy, and 691 nextest tests are green.
   - [ ] Push: Gordon's agreement, and a forced push (`origin/feature/git-epochs` is the pre-squash history).
 - [x] **A `runners` input for the VS Code extension job.** `vscode-extension-e2e.yml` exists only on this branch and
   is Linux-only. Add the same `runners` input the other workflows have (default `["ubuntu-latest"]`), and make its
