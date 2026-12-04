@@ -14,6 +14,7 @@
  *   ProjectPreview    — the rendered preview of the open file
  *   ProjectOutline    — the open file's outline; a click moves the editor
  *   ProjectSyncStatus — the sync indicator and its dialog
+ *   ProjectSettings   — the preference toggles of the editor's Settings tab
  */
 
 import { useCallback, useEffect, useRef } from 'react';
@@ -32,8 +33,10 @@ import '../components/FileSidebar.css';
 import OutlinePanel from '../components/OutlinePanel';
 import SyncStatusBadge from '../components/SyncStatusBadge';
 import PreviewRouter from '../components/render/PreviewRouter';
+import SettingsTab from '../components/tabs/SettingsTab';
 import { useTheme } from '../components/ThemeContext';
 import { useIntelligence } from '../hooks/useIntelligence';
+import { usePreference } from '../hooks/usePreference';
 import { useProject } from './ProjectProvider';
 import { useFileActions } from './useFileActions';
 
@@ -130,6 +133,12 @@ export interface ProjectPreviewProps {
   onCommentsChange?: (comments: RenderComment[]) => void;
   /** Color the text by who wrote it. Default: false. */
   authors?: boolean;
+  /**
+   * The open file's preview format (`q2-preview`, `q2-slides`, …; null for
+   * one the React preview does not render), on every render. It is what
+   * `openPrintableDocument` wants. Pass a stable function.
+   */
+  onFormatChange?: (format: string | null) => void;
 }
 
 /**
@@ -138,9 +147,18 @@ export interface ProjectPreviewProps {
  *
  * Whether blocks can be edited in the preview is not a prop: the preview
  * reads the persisted `previewEditing` preference itself, so a host
- * switches it with `usePreference('previewEditing')`.
+ * switches it with `usePreference('previewEditing')`. Scroll sync follows
+ * the `scrollSyncEnabled` preference the same way (`ProjectSettings`
+ * has its toggle).
  */
-export function ProjectPreview({ commentsMode = 'show', authors = false, renderComponents, onCommentsChange }: ProjectPreviewProps) {
+export function ProjectPreview({
+  commentsMode = 'show',
+  authors = false,
+  renderComponents,
+  onCommentsChange,
+  onFormatChange,
+}: ProjectPreviewProps) {
+  const [scrollSync] = usePreference('scrollSyncEnabled');
   const { project, currentFile, files, fileContents, identities, captures, content, editor, openFile, internals } =
     useProject();
   const editorHasFocusRef = useRef(false);
@@ -170,7 +188,7 @@ export function ProjectPreview({ commentsMode = 'show', authors = false, renderC
       currentFile={currentFile}
       files={files}
       fileContents={fileContents}
-      scrollSyncEnabled={editor !== null}
+      scrollSyncEnabled={editor !== null && scrollSync}
       editorRef={internals.editorRef}
       editorReady={editor !== null}
       editorHasFocusRef={editorHasFocusRef}
@@ -184,6 +202,7 @@ export function ProjectPreview({ commentsMode = 'show', authors = false, renderC
       commentsMode={commentsMode}
       renderComponents={renderComponents}
       onCommentsChange={onCommentsChange}
+      onFormatChange={onFormatChange}
     />
   );
 }
@@ -214,6 +233,15 @@ export function ProjectOutline() {
       }}
     />
   );
+}
+
+/**
+ * The preference toggles of the editor's Settings tab. They are persisted
+ * preferences, so the parts that read them follow at once.
+ */
+export function ProjectSettings() {
+  const [scrollSync, setScrollSync] = usePreference('scrollSyncEnabled');
+  return <SettingsTab scrollSyncEnabled={scrollSync} onScrollSyncChange={setScrollSync} />;
 }
 
 /** The sync indicator; clicking it opens the connection status dialog. */

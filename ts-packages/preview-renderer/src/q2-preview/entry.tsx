@@ -105,6 +105,15 @@ import {
 import { Block, Inline, previewRegistry, usePreviewEdit } from '.';
 import { renderSlot } from './utils';
 import { PreviewTitleBlock } from './custom/PreviewTitleBlock';
+import { COMMENT_EDIT, sameCommentableKind } from './custom/CommentBlock';
+import {
+    appendCommentToBlock,
+    commentLineBreaksAllowed,
+    commentTextToInlines,
+    inlineSlot,
+    isComment,
+    makeCommentSpan,
+} from '../utils/commentEdits';
 import {
     buildCustomRegistry,
     type ComponentExports,
@@ -155,6 +164,17 @@ import { PreviewRoot } from './PreviewRoot';
     AttributionLookupContext,
     useCurrentActor,
     CurrentActorContext,
+    // Comment editing, as the built-in comment chrome does it: a render
+    // component that replaces the chrome (a host's own comment gutter) adds
+    // a comment with these and `usePreviewEdit().commitSubtreeEdit`.
+    isComment,
+    inlineSlot,
+    commentLineBreaksAllowed,
+    commentTextToInlines,
+    makeCommentSpan,
+    appendCommentToBlock,
+    sameCommentableKind,
+    COMMENT_EDIT,
 };
 
 let root: ReturnType<typeof createRoot> | null = null;

@@ -19,12 +19,15 @@ export {
   ProjectFileTree,
   ProjectOutline,
   ProjectPreview,
+  ProjectSettings,
   ProjectSyncStatus,
   type CommentsMode,
   type ProjectPreviewProps,
 } from './parts';
 export type { RenderComment } from '@quarto/preview-renderer/types/diagnostic';
 export { useFileActions, type FileActions } from './useFileActions';
+// Opens a standalone, paginated render of a file in a new tab, for the browser's Print.
+export { openPrintableDocument } from '../services/printableDocument';
 export {
   useProjectConnection,
   type HostIdentity,

@@ -12,10 +12,12 @@ import {
   ProjectOutline,
   ProjectPreview,
   ProjectProvider,
+  ProjectSettings,
   ProjectSyncStatus,
   SplitFrame,
   ThemeProvider,
   ViewToggleControl,
+  openPrintableDocument,
   usePreference,
   useProject,
   type RenderComment,
@@ -31,30 +33,74 @@ import './ConnectDemo.css';
 // the hovered comment's text here so its block can be outlined. Only the
 // preview knows which comments share a block, so it posts that back. It
 // runs inside the preview iframe, so it is source text, not an import.
+//
+// A comment typed in the gutter is posted here too, and added the way the
+// built-in chrome adds one: the block's source node gets one more comment
+// span and is committed as a node edit (`usePreviewEdit`), which the
+// preview writes back to the file. The host never touches the source text.
 const HOVER_COMMENT = 'cn-hover-comment';
 const COMMENT_BLOCKS = 'cn-comment-blocks';
+const ADD_COMMENT = 'cn-add-comment';
+
+/** A commented block as the preview reports it: its comments' texts, and an id to address it by. */
+interface CommentBlock {
+  id: number;
+  texts: string[];
+}
 
 const RENDER_COMPONENTS = {
   comments: `
 const React = window.React;
-const { Block: B, Inline, inlinesToPlainText } = window.__Q2_PREVIEW_RENDERER__;
+const {
+  Block: B,
+  Inline,
+  inlinesToPlainText,
+  usePreviewEdit,
+  // The built-in chrome's own comment helpers.
+  isComment,
+  inlineSlot,
+  commentLineBreaksAllowed,
+  commentTextToInlines,
+  makeCommentSpan,
+  appendCommentToBlock,
+  sameCommentableKind,
+  COMMENT_EDIT,
+} = window.__Q2_PREVIEW_RENDERER__;
 export { Inline };
 
-const isComment = (inline) => inline.t === 'Span' && inline.c[0][1].includes('quarto-edit-comment');
-
-// Every commented block's comment texts, posted to the host whole on each change.
+// Every commented block's id and comment texts, posted to the host whole on each change.
+let nextId = 0;
 const blocks = new Map();
 const postBlocks = () => window.parent.postMessage({ type: '${COMMENT_BLOCKS}', blocks: [...blocks.values()] }, '*');
 
 // Sits unseen ahead of a commented block. It reports the block's comments
-// to the host, and outlines the block and scrolls it to the top of the
-// preview while one of them is hovered there.
+// to the host, outlines the block and scrolls it to the top of the
+// preview while one of them is hovered there, and adds the comment the
+// host sends for it.
 // A Plain has no element of its own, so the outline falls back to the
 // parent (the list item).
-const Marker = ({ texts }) => {
+const Marker = ({ node, texts }) => {
   const ref = React.useRef(null);
+  const [id] = React.useState(() => ++nextId);
+  const edit = usePreviewEdit();
+
+  // The block's source node, with one more comment at its end, committed
+  // as a comment-only edit (those apply in Viewer mode too). The same
+  // steps and refusals as the built-in chrome: no table cells (Opaque),
+  // and no block whose source is another kind of node (a figure caption).
+  const addComment = (text) => {
+    const resolved = edit.resolveSource(node);
+    if (resolved === null || resolved.sourceNode === undefined) return;
+    if (resolved.reachabilityClass === 'Opaque' || sameCommentableKind(node, resolved.sourceNode) === false) return;
+    const inlines = commentTextToInlines(text, { allowLineBreaks: commentLineBreaksAllowed(resolved.sourceNode) });
+    if (inlines.length === 0) return;
+    const modified = appendCommentToBlock(resolved.sourceNode, makeCommentSpan(inlines));
+    if (modified === null) return;
+    edit.commitSubtreeEdit(JSON.stringify(resolved.sourceEntry), modified, COMMENT_EDIT);
+  };
+
   React.useEffect(() => {
-    blocks.set(ref, texts);
+    blocks.set(ref, { id, texts });
     postBlocks();
     return () => {
       blocks.delete(ref);
@@ -63,6 +109,7 @@ const Marker = ({ texts }) => {
   }, [JSON.stringify(texts)]);
   React.useEffect(() => {
     const onMessage = (event) => {
+      if (event.data?.type === '${ADD_COMMENT}' && event.data.id === id) addComment(event.data.text);
       if (event.data?.type !== '${HOVER_COMMENT}') return;
       const block = ref.current.nextElementSibling ?? ref.current.parentElement;
       const hovered = texts.includes(event.data.text);
@@ -75,16 +122,15 @@ const Marker = ({ texts }) => {
   return <span ref={ref} hidden />;
 };
 
-// A Para's or Plain's inlines are its 'c'; a Header's are 'c[2]'.
 export const Block = ({ node, ...rest }) => {
-  const inlines = node.t === 'Para' || node.t === 'Plain' ? node.c : node.t === 'Header' ? node.c[2] : [];
+  const inlines = inlineSlot(node) ?? [];
   const comments = inlines.filter(isComment);
   if (comments.length === 0) return <B node={node} {...rest} />;
   const text = inlines.filter((inline) => isComment(inline) === false);
   const shown = node.t === 'Header' ? { ...node, c: [node.c[0], node.c[1], text] } : { ...node, c: text };
   return (
     <>
-      <Marker texts={comments.map((comment) => inlinesToPlainText(comment.c[1]).trim())} />
+      <Marker node={node} texts={comments.map((comment) => inlinesToPlainText(comment.c[1]).trim())} />
       <B node={shown} {...rest} />
     </>
   );
@@ -92,34 +138,69 @@ export const Block = ({ node, ...rest }) => {
 `,
 };
 
+function postToPreview(message: object) {
+  document.querySelector<HTMLIFrameElement>('.cn-split iframe')?.contentWindow?.postMessage(message, '*');
+}
+
 /** Tell the preview which comment is hovered in the gutter (null: none). */
 function hoverComment(text: string | null) {
-  document
-    .querySelector<HTMLIFrameElement>('.cn-split iframe')
-    ?.contentWindow?.postMessage({ type: HOVER_COMMENT, text }, '*');
+  postToPreview({ type: HOVER_COMMENT, text });
+}
+
+/** Have the preview add a comment to the end of a block's thread. */
+function addComment(blockId: number, text: string) {
+  postToPreview({ type: ADD_COMMENT, id: blockId, text });
+}
+
+/** The preview formats that have a printable version, as in hub-client's own top bar. */
+const PRINTABLE_FORMATS = ['q2-preview', 'q2-slides', 'revealjs', 'q2-dashboard'];
+
+/** The comments of one block; `blockId` is null for a comment no block claims. */
+interface Thread {
+  blockId: number | null;
+  comments: RenderComment[];
 }
 
 /**
- * Split the file's comments (in document order) into one group per block.
- * `blocks` is each commented block's comment texts as the preview reported
- * them; a comment no block claims is a group of its own.
+ * Split the file's comments (in document order) into one thread per block.
+ * `blocks` is each commented block as the preview reported it; a comment
+ * no block claims is a thread of its own.
  */
-function groupByBlock(comments: RenderComment[], blocks: string[][]): RenderComment[][] {
+function groupByBlock(comments: RenderComment[], blocks: CommentBlock[]): Thread[] {
   const unused = [...blocks];
-  const groups: RenderComment[][] = [];
-  for (let i = 0; i < comments.length; ) {
-    const at = unused.findIndex((texts) => texts.every((text, j) => comments[i + j]?.text.trim() === text));
-    const size = at === -1 ? 1 : unused.splice(at, 1)[0].length;
-    groups.push(comments.slice(i, i + size));
+  const threads: Thread[] = [];
+  for (let i = 0; i < comments.length;) {
+    const at = unused.findIndex((block) => block.texts.every((text, j) => comments[i + j]?.text.trim() === text));
+    const block = at === -1 ? null : unused.splice(at, 1)[0];
+    const size = block === null ? 1 : block.texts.length;
+    threads.push({ blockId: block === null ? null : block.id, comments: comments.slice(i, i + size) });
     i += size;
   }
-  return groups;
+  return threads;
+}
+
+/** The box that ends a thread: Enter adds what was typed as its next comment. */
+function ReplyBox({ onAdd }: { onAdd: (text: string) => void }) {
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        const input = event.currentTarget.elements.namedItem('reply') as HTMLInputElement;
+        const text = input.value.trim();
+        if (text === '') return;
+        onAdd(text);
+        input.value = '';
+      }}
+    >
+      <input name="reply" aria-label="Add a comment" placeholder="Add a comment…" autoComplete="off" />
+    </form>
+  );
 }
 
 function ConnectPage() {
   const { project, currentFile, editor, error } = useProject();
   const [comments, setComments] = useState<RenderComment[]>([]);
-  const [commentBlocks, setCommentBlocks] = useState<string[][]>([]);
+  const [commentBlocks, setCommentBlocks] = useState<CommentBlock[]>([]);
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (event.data?.type === COMMENT_BLOCKS) setCommentBlocks(event.data.blocks);
@@ -133,19 +214,35 @@ function ConnectPage() {
   const [authors, setAuthors] = useState(false);
   const [gutter, setGutter] = useState(true);
   const [previewEditing, setPreviewEditing] = usePreference('previewEditing');
+  // Fullscreen: the preview alone fills the page, as in hub-client.
+  const [fullscreen, setFullscreen] = useState(false);
+  const [format, setFormat] = useState<string | null>(null);
+  const [printing, setPrinting] = useState(false);
+  const printPath = format !== null && PRINTABLE_FORMATS.includes(format) ? currentFile?.path : undefined;
+
+  // The printable version opens in a new tab; the browser's Print takes it from there.
+  const print = () => {
+    if (printPath === undefined) return;
+    setPrinting(true);
+    openPrintableDocument(printPath, format)
+      .catch((err: unknown) => window.alert(err instanceof Error ? err.message : String(err)))
+      .finally(() => setPrinting(false));
+  };
 
   return (
-    <div className="cn-page">
-      <header className="cn-top">
+    <div className={fullscreen === true ? 'cn-page cn-fullscreen' : 'cn-page'}>
+      {fullscreen === true && (
+        <button className="cn-exit" onClick={() => setFullscreen(false)}><span>⛶</span>Exit fullscreen</button>
+      )}
+      {fullscreen === false && <header className="cn-top">
         <a href="index.html">‹ CONTENT</a>
         <span className="cn-title">{project?.description ?? 'Opening…'}</span>
-        {/* Stand-ins for the host's own actions. */}
-        {Array.from({ length: 7 }, (_, i) => <button key={i}><span>●</span>Button</button>)}
+        <button><span>●</span>Button</button>
         <button><GearIcon />Settings</button>
         <button><span>●</span>My Name</button>
-      </header>
+      </header>}
       <div className="cn-body">
-        {sidebar === true && (
+        {sidebar === true && fullscreen === false && (
           <aside className="cn-side">
             <details open>
               <summary>Files <ProjectSyncStatus scope="project" /></summary>
@@ -158,11 +255,12 @@ function ConnectPage() {
             </details>
             <details>
               <summary>Settings</summary>
+              <ProjectSettings />
             </details>
           </aside>
         )}
         <main className="cn-card">
-          <div className="cn-bar">
+          {fullscreen === false && <div className="cn-bar">
             <div className="cn-lead">
               <button aria-label="Toggle sidebar" onClick={() => setSidebar(sidebar === false)}><PanelLeftIcon /></button>
               <div>
@@ -186,42 +284,53 @@ function ConnectPage() {
               <button aria-pressed={gutter} onClick={() => setGutter(gutter === false)}>
                 <CommentsShowIcon />Comments
               </button>
-              <button><PrintIcon />Print</button>
-              <button><span>⛶</span>Fullscreen</button>
+              <button disabled={printPath === undefined || printing === true} onClick={print}>
+                <PrintIcon />{printing === true ? 'Preparing…' : 'Print'}
+              </button>
+              <button onClick={() => setFullscreen(true)}><span>⛶</span>Fullscreen</button>
             </div>
-          </div>
+          </div>}
           <div className="cn-split">
             <SplitFrame
               ref={splitFrame}
-              left={<ProjectDocument />}
-              right={<ProjectPreview renderComponents={RENDER_COMPONENTS} onCommentsChange={setComments} authors={authors} />}
+              left={fullscreen === true ? null : <ProjectDocument />}
+              right={
+                <ProjectPreview
+                  renderComponents={RENDER_COMPONENTS}
+                  onCommentsChange={setComments}
+                  onFormatChange={setFormat}
+                  authors={authors}
+                />
+              }
               onFractionChange={setSplit}
               dividerLabel="Resize editor and preview panes"
             />
-            {gutter === true && (
+            {gutter === true && fullscreen === false && (
               <aside className="cn-gutter">
                 <small>Comments</small>
-                {groupByBlock(comments, commentBlocks).map((group, i) => (
+                {groupByBlock(comments, commentBlocks).map(({ blockId, comments: thread }, i) => (
                   <div
                     key={i}
                     className="cn-thread"
-                    onMouseEnter={() => hoverComment(group[0].text.trim())}
+                    onMouseEnter={() => hoverComment(thread[0].text.trim())}
                     onMouseLeave={() => hoverComment(null)}
                   >
-                    {group.map((comment, j) => (
+                    {thread.map((comment, j) => (
                       <button key={j} onClick={() => editor?.revealLineInCenter(comment.start_line ?? 1)}>
                         {comment.text}
                       </button>
                     ))}
+                    {/* Only a thread the preview has claimed: it is the preview that adds the comment. */}
+                    {blockId !== null && <ReplyBox onAdd={(text) => addComment(blockId, text)} />}
                   </div>
                 ))}
               </aside>
             )}
           </div>
-          <footer className="cn-bar">
+          {fullscreen === false && <footer className="cn-bar">
             <small>› Version history</small>
             <ProjectSyncStatus scope="document" />
-          </footer>
+          </footer>}
         </main>
       </div>
     </div>
