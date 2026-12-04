@@ -21,7 +21,6 @@ import type { DocHandle, DocumentId } from '@automerge/automerge-repo';
 import { from as automergeFrom, save as automergeSerialize } from '@automerge/automerge';
 import { BrowserWebSocketClientAdapter } from '@automerge/automerge-repo-network-websocket';
 import { repoStorageAdapter } from './ephemeralStorage';
-import { isSyncAllowed, onSyncAllowedChange } from './syncGate';
 import { resolveSyncServerUrl } from '../utils/routing';
 import { fetchAuthMe } from './authService';
 import { CollectionConnectError } from './collectionConnectError';
@@ -80,11 +79,7 @@ interface CollectionConnection {
 
 interface ServerConnection {
   repo: Repo;
-  /**
-   * The live WebSocket adapter, or null while the sync gate is closed
-   * (optional auth: signed out). Attached/detached by `applySyncGate`.
-   */
-  wsAdapter: BrowserWebSocketClientAdapter | null;
+  wsAdapter: BrowserWebSocketClientAdapter;
   /** Resolved ws(s) URL the adapter connects to. */
   url: string;
   /** Number of collection connections using this server. */
@@ -141,6 +136,17 @@ const connections = new Map<string, CollectionConnection>();
 let onProjectsChange: ProjectsChangeHandler | null = null;
 let onCollectionsChange: CollectionsChangeHandler | null = null;
 let onConnectionChange: ConnectionChangeHandler | null = null;
+let generation = 0;
+
+function operationCancelled(): Error {
+  const error = new Error('Project set operation was cancelled');
+  error.name = 'AbortError';
+  return error;
+}
+
+function assertGeneration(expected: number): void {
+  if (generation !== expected) throw operationCancelled();
+}
 
 // ============================================================================
 // Debug snapshot (quartoDebug.am, bd-q93tkglb)
@@ -331,12 +337,9 @@ function acquireServer(syncServerUrl: string): ServerConnection {
   const resolved = resolveSyncServerUrl(syncServerUrl);
   let server = servers.get(resolved);
   if (!server) {
-    // Sync gate (optional auth): while signed out, the repo runs on its
-    // storage adapter alone; the WebSocket adapter is attached once the
-    // gate opens (see the onSyncAllowedChange subscription below).
-    const wsAdapter = isSyncAllowed() ? new BrowserWebSocketClientAdapter(resolved) : null;
+    const wsAdapter = new BrowserWebSocketClientAdapter(resolved);
     const repo = new Repo({
-      network: wsAdapter ? [wsAdapter] : [],
+      network: [wsAdapter],
       // Ephemeral storage mode (q2 preview embed build) keeps the
       // document cache in memory — see ephemeralStorage.ts.
       storage: repoStorageAdapter(),
@@ -377,42 +380,16 @@ function acquireServer(syncServerUrl: string): ServerConnection {
   return server;
 }
 
-function releaseServer(syncServerUrl: string): void {
+function releaseServer(syncServerUrl: string, expected?: ServerConnection): void {
   const resolved = resolveSyncServerUrl(syncServerUrl);
   const server = servers.get(resolved);
-  if (!server) return;
+  if (!server || (expected && server !== expected)) return;
   server.refCount--;
   if (server.refCount <= 0) {
     server.wsAdapter?.disconnect();
     servers.delete(resolved);
   }
 }
-
-/**
- * Attach or detach every server's WebSocket adapter to match the sync
- * gate. Opening the gate (sign-in) adds a fresh adapter to each existing
- * repo, so collections opened from cache while signed out start syncing
- * without a reconnect; closing it (sign-out) tears the adapters down so
- * nothing keeps retrying an upgrade the hub would reject.
- */
-function applySyncGate(allowed: boolean): void {
-  for (const server of servers.values()) {
-    if (allowed && !server.wsAdapter) {
-      const wsAdapter = new BrowserWebSocketClientAdapter(server.url);
-      server.wsAdapter = wsAdapter;
-      server.repo.networkSubsystem.addNetworkAdapter(wsAdapter);
-    } else if (!allowed && server.wsAdapter) {
-      const wsAdapter = server.wsAdapter;
-      server.wsAdapter = null;
-      wsAdapter.disconnect();
-      server.repo.networkSubsystem.removeNetworkAdapter(wsAdapter);
-      server.connectedPeers = 0;
-      onConnectionChange?.(false);
-    }
-  }
-}
-
-onSyncAllowedChange(applySyncGate);
 
 // ============================================================================
 // Connection Management
@@ -552,6 +529,15 @@ export async function connectCollection(
   pointer: CollectionPointerEntry,
   tuning?: ConnectCollectionTuning,
 ): Promise<CollectionSnapshot> {
+  return connectCollectionAtGeneration(pointer, tuning, generation);
+}
+
+async function connectCollectionAtGeneration(
+  pointer: CollectionPointerEntry,
+  tuning: ConnectCollectionTuning | undefined,
+  operationGeneration: number,
+): Promise<CollectionSnapshot> {
+  assertGeneration(operationGeneration);
   const existing = connections.get(pointer.projectSetDocId);
   if (existing) return snapshotOf(existing);
 
@@ -560,12 +546,15 @@ export async function connectCollection(
   try {
     const docId = pointer.projectSetDocId as DocumentId;
     const handle = await findCollectionDoc(server, docId, resolvedTuning);
+    assertGeneration(operationGeneration);
 
     // Report connection state in the background: cache hits resolve
     // before the websocket has finished connecting.
     void server
       .whenConnected(resolvedTuning.connectWaitMs)
-      .then((online) => onConnectionChange?.(online));
+      .then((online) => {
+        if (generation === operationGeneration) onConnectionChange?.(online);
+      });
 
     const onChange = () => notifyChange();
     handle.on('change', onChange);
@@ -578,7 +567,8 @@ export async function connectCollection(
     connections.set(conn.docId, conn);
     return snapshotOf(conn);
   } catch (err) {
-    releaseServer(pointer.syncServer);
+    releaseServer(pointer.syncServer, server);
+    if (generation !== operationGeneration) throw operationCancelled();
     throw err;
   }
 }
@@ -591,15 +581,18 @@ export async function connectCollection(
 export async function connectCollections(
   pointers: CollectionPointerEntry[],
 ): Promise<{ connected: CollectionSnapshot[]; failed: Array<{ pointer: CollectionPointerEntry; error: string }> }> {
+  const operationGeneration = generation;
   const connected: CollectionSnapshot[] = [];
   const failed: Array<{ pointer: CollectionPointerEntry; error: string }> = [];
   for (const pointer of pointers) {
     try {
-      connected.push(await connectCollection(pointer));
+      connected.push(await connectCollectionAtGeneration(pointer, undefined, operationGeneration));
     } catch (err) {
+      if (generation !== operationGeneration) throw operationCancelled();
       failed.push({ pointer, error: err instanceof Error ? err.message : String(err) });
     }
   }
+  assertGeneration(operationGeneration);
   notifyChange();
   return { connected, failed };
 }
@@ -618,11 +611,22 @@ export async function createCollection(
   syncServerUrl: string,
   name?: string,
 ): Promise<string> {
+  return createCollectionAtGeneration(syncServerUrl, name, generation);
+}
+
+async function createCollectionAtGeneration(
+  syncServerUrl: string,
+  name: string | undefined,
+  operationGeneration: number,
+): Promise<string> {
+  assertGeneration(operationGeneration);
   const server = acquireServer(syncServerUrl);
   // Report connection state in the background, as connectCollection does.
   void server
     .whenConnected(DEFAULT_CONNECT_TUNING.connectWaitMs)
-    .then((online) => onConnectionChange?.(online));
+    .then((online) => {
+      if (generation === operationGeneration) onConnectionChange?.(online);
+    });
 
   const initial = {
     projects: {},
@@ -660,10 +664,7 @@ export function disconnectCollection(collectionDocId: string): void {
   notifyChange();
 }
 
-/**
- * Disconnect everything (all collections, all servers).
- */
-export async function disconnect(): Promise<void> {
+async function teardown(): Promise<void> {
   for (const conn of connections.values()) {
     conn.cleanup();
   }
@@ -672,6 +673,14 @@ export async function disconnect(): Promise<void> {
     server.wsAdapter?.disconnect();
   }
   servers.clear();
+}
+
+/**
+ * Disconnect everything (all collections, all servers).
+ */
+export async function disconnect(): Promise<void> {
+  generation++;
+  await teardown();
 }
 
 /**
@@ -821,8 +830,14 @@ export async function connect(
   syncServerUrl: string,
   projectSetDocId: string,
 ): Promise<ProjectSetEntry[]> {
-  await disconnect();
-  const snapshot = await connectCollection({ projectSetDocId, syncServer: syncServerUrl });
+  const operationGeneration = ++generation;
+  await teardown();
+  assertGeneration(operationGeneration);
+  const snapshot = await connectCollectionAtGeneration(
+    { projectSetDocId, syncServer: syncServerUrl },
+    undefined,
+    operationGeneration,
+  );
   return snapshot.entries;
 }
 
@@ -832,8 +847,10 @@ export async function connect(
  * @returns The document ID of the newly created ProjectSetDocument.
  */
 export async function createProjectSet(syncServerUrl: string): Promise<string> {
-  await disconnect();
-  return createCollection(syncServerUrl);
+  const operationGeneration = ++generation;
+  await teardown();
+  assertGeneration(operationGeneration);
+  return createCollectionAtGeneration(syncServerUrl, undefined, operationGeneration);
 }
 
 /**
@@ -981,6 +998,7 @@ export function exportProjects(): ProjectSetEntry[] {
  * @internal For testing only.
  */
 export function _resetForTesting(): void {
+  generation++;
   for (const conn of connections.values()) conn.cleanup();
   connections.clear();
   servers.clear();

@@ -1782,8 +1782,7 @@ export default function ProjectsHome({
               </Menu>
             )}
           </div>
-          {/* Optional auth (prototype): sign-in status + button. Renders
-              nothing when auth is off. */}
+          {/* Sign-in status + button. Renders nothing when auth is off. */}
           <SignInStatus className="qh-auth" />
           <div className="qh-menu-anchor qh-avatar-anchor">
             <button
