@@ -43,6 +43,7 @@ const sideBranch = (changes: Record<string, string>) => (clone: string) => {
 const docIdOf = (e: CloneEnv, rel: string) => e.sync.cloneState()!.attached[rel]!;
 const att = (e: CloneEnv, rel: string) => e.sync.attachmentOf(rel)!;
 const key = (t: string) => baselineKey(Buffer.from(t, 'utf8'), false);
+const decisionCount = (e: CloneEnv) => e.sync.cloneState()!.decisions;
 const revertNotices = (e: CloneEnv) => e.host.notifier.messages.filter((m) => m.message === NOTICE_REVERT_BUFFER).length;
 const events = async (e: CloneEnv) =>
   (await fs.readFile(path.join(e.clone, '.quarto-hub', 'events.jsonl'), 'utf8').catch(() => ''))
@@ -65,6 +66,9 @@ async function openBound(e: CloneEnv, rel: string, text: string) {
   const a = abs(e, rel);
   e.host.buffers.open(a, text);
   await waitFor(() => e.host.buffers.bindings.has(a), 'the binding');
+  // A binding exists before the startup decision has attached the file. A test that then rewrites the work tree makes that first
+  // decision see the rewritten disk against the old blob (row 5, no attachment), not the row the test names. Wait for the attach.
+  await waitFor(() => e.sync.attachmentOf(rel)?.state === 'attached', 'the file to attach');
   return a;
 }
 /** Commit b.qmd only, then wait until the gate is closed. */
@@ -100,10 +104,13 @@ describe('V4: typing during the commit quiet window', () => {
   it('a clean row 1 reload is spliced into the document and the baseline advances, so a commit and reset --soft is row 4', async () => {
     const e = await env({ 'a.qmd': 'A\n' }, { prepare: sideBranch({ 'a.qmd': 'A side\n' }) });
     const a = await openBound(e, 'a.qmd', 'A\n');
+    // `lastRows` already holds a.qmd from the startup arrival, so wait for a decision made after the checkout: `settle` advances the
+    // fake clock through the quiet window only while its condition is false.
+    const before = decisionCount(e);
     git(e.clone, 'checkout', 'side', '--', 'a.qmd');
     e.host.watcher.fire('change', a);
     e.host.buffers.reloadClean(a, 'A side\n');
-    await e.settle(() => 'a.qmd' in (e.sync.cloneState()!.lastRows ?? {}));
+    await e.settle(() => decisionCount(e) > before);
     await waitFor(() => e.sync.docText('a.qmd') === 'A side\n', 'the reload in the document');
     await waitFor(() => att(e, 'a.qmd').baseline?.key === key('A side\n'), 'the baseline advanced');
     expect(att(e, 'a.qmd').baseline!.key).toBe(key('A side\n'));
@@ -118,10 +125,11 @@ describe('V4: typing during the commit quiet window', () => {
   it('a dirty buffer under a row 5 keeps its typing out of both documents, one notice per decision', async () => {
     const e = await env({ 'a.qmd': 'A\n' }, { prepare: sideBranch({ 'a.qmd': 'A side\n' }) });
     const a = await openBound(e, 'a.qmd', 'A\n');
+    const before = decisionCount(e);
     git(e.clone, 'switch', '-q', 'side');
     await closeGate(e);
     e.host.buffers.type(a, 'A typed\n');
-    await e.settle(() => 'a.qmd' in (e.sync.cloneState()!.lastRows ?? {}));
+    await e.settle(() => decisionCount(e) > before);
     await sleep(200);
     expect(e.host.buffers.getText(a)).toBe('A typed\n');
     expect(e.sync.docText('a.qmd')).not.toContain('typed');

@@ -164,17 +164,22 @@ trigger needs a push with Gordon's agreement. Gordon decides.
   about 15 ms an object, which fits a per-object fsync or antivirus scan on the runner. It is not a hang (the step finishes and nothing is near a
   timeout) and it is not probe code. The cause on the runner is not yet confirmed.
 - **VS Code extension step (`vscode-sync-experiment`, vitest): 3 failures, not all Windows.**
-  - `keystrokes-during-pause.test.ts`: "a clean row 1 reload is spliced into the document..." (timed out at 15 s waiting for the document to
-    take `A side`) and "a dirty buffer under a row 5 keeps its typing out of both documents..." (`bufferStale` false). **Both also fail on a
-    Mac, deterministically** (`npx vitest run src/core/clone/keystrokes-during-pause.test.ts`, 2 failed, 9 passed), with
-    `GIT_CONFIG_GLOBAL=/dev/null` too, so they are not Windows effects and not the local git configuration. With the new harness diagnostic
-    the second shows: `lastRows` `a.qmd`=5, the attachment still `attached` with baseline text `A`, `bufferStale` false, no notice, empty log of
-    errors. The first test expects row 1 after `git checkout side -- a.qmd` but the controller decides row 5. Cause not found yet. Main's
-    `7845c0ca2` (sync-client change classification) was ruled out by reading it: a metadata-only swap with the same semantics. These tests may
-    not have been run since the rebase onto `b15f18b37` (the rebase evidence is Rust only).
-  - `generated.test.ts` seed 18: `f1.qmd: model document tokens [T2,T4,T5,T7], extension document tokens [T2,T4,T5]` at step 26, after 98 s
-    (several 15 s waits in a row); it passes on a Mac, so it is unexplained: a real Windows divergence or a stuck gate. The shrunk scenario is in
-    the run log (`write f0`, `fsEvent`, `git commit -m m -- f0.qmd f1.qmd`, `docEdit f1 T7`, `bufferOpen f1`, `sync`).
+  - `keystrokes-during-pause.test.ts` (2 failures): **fixed, test-side, root cause found.** Both also failed on a Mac, deterministically, so
+    they were never Windows effects. The startup arrival of `a.qmd` is the first decision and sets `lastRows['a.qmd']`, so the tests' wait
+    `settle(() => 'a.qmd' in lastRows)` was already true when called. `settle` advances the fake clock through the 1 s quiet window only
+    while its condition is false, so the decision for the test's `git checkout`/`git switch` never ran, and the document never took `A side`
+    (a 15 s wait in the first test; `bufferStale` false in the second). They passed for the author only when the startup arrival was slow
+    enough that `lastRows` was still empty. Fix: both wait for a decision count above the count taken before the git action
+    (`decisionCount`), and `openBound` waits for the attachment. 11 of 11 pass, three runs in a row; the whole `src/core/clone` directory passes
+    otherwise. The rebase did not cause these.
+  - `generated.test.ts` seed 18: **not Windows-specific and not fixed.** It reproduces on a Mac under CPU load (one busy loop per core: it
+    failed every run, at 165 to 172 s; it passes alone, and failed in one of two full-directory runs) with the same violation as on Windows
+    (`token T7 was lost`, then `f1.qmd` document tokens differ, at step 26; the scenario ends `docEdit f1.qmd T7`, `bufferOpen f1.qmd`, `sync`).
+    Ruled out: a late edit that `quiesce`'s three equal snapshots (75 ms) miss. A `quiesce` that waits up to 8 s of real time for the
+    model's settled state, tried and reverted, failed identically. An earlier one-off run that added 3 s of real time and 9 s of fake time
+    after each `quiesce` passed under heavier load; that is unexplained and may be luck. What is left: a lost-update race when a buffer
+    opens (`bufferOpen`) while a collaborator's edit is arriving, which would be an epic defect (data loss), or an ordering that only a
+    slow machine produces. It needs its own fix plan and Gordon's attention before GS-29.
   - Noise, not failures: `AttachConsole failed` from `node-pty` (test teardown) and `ELOOP`/`ENOENT` from automerge storage during teardown.
 - **hub-client `test:wasm`: 7 failures** (smoke-all and capture fixtures, 13 to 3728 ms), the same family as run 1; not triaged.
 - The filtered Test Suite (run 47269527813) was still running when this was written.
