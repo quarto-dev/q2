@@ -1195,3 +1195,31 @@ fn deck_annotated_code_has_no_left_padding() {
     let rule = &css[rule_start..rule_start + css[rule_start..].find('}').expect("rule end")];
     assert!(rule.contains("padding-left: 0;"), "{rule}");
 }
+
+// ---------------------------------------------------------------------------
+// code block spacing in a deck
+// ---------------------------------------------------------------------------
+
+/// Quarto 1 renders a deck through Pandoc's reveal template, which resets
+/// the generic `div.sourceCode { margin: 1em 0 }`, and it compiles its shared
+/// `details` and filename rules into the deck theme. With all three a code
+/// block, a fold and a filename bar sit where Quarto 1 puts them.
+#[test]
+fn code_block_spacing_rules_ship_with_the_theme() {
+    let (_, themes) = render_revealjs_with_linked(
+        "---\nformat: revealjs\n---\n\n## S\n\n```python\na = 1\n```\n",
+        "theme-",
+    );
+    assert_eq!(themes.len(), 1, "one theme stylesheet");
+    let css = compact(&themes[0]);
+    for rule in [
+        ".revealdiv.sourceCode{margin:0;overflow:auto;border:1pxsolid#bbb;border-radius:4px}",
+        "details{margin-bottom:1em}",
+        "details[show]{margin-bottom:0}",
+        "details>summary{color:",
+        ".code-with-filename.code-with-filename-file{margin-bottom:0;padding-bottom:2px;padding-top:2px;padding-left:.7em;border:1pxsolid#bbb;",
+        ".code-with-filenamediv.sourceCode,.reveal.code-with-filenamediv.sourceCode{margin-top:0;",
+    ] {
+        assert!(css.contains(rule), "missing `{rule}` in the theme");
+    }
+}
