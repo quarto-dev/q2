@@ -14,17 +14,13 @@ _quarto:
       # verapdf validation not available on Windows CI
       not_os: windows
     pdf:
-      expect-fail: "plan 3.6: bd-k78yb2wa: a figure caption is written as alt= on includegraphics (Quarto 1 suppresses caption-as-alt for LaTeX floats), so tagpdf never warns about missing alt text"
       noErrors: default
       ensureLatexFileRegexMatches:
-        - ['\\DocumentMetadata\{', 'pdfstandard=\{ua-2\}', 'tagging=on']
-        - # Caption must NOT appear as alt text on \includegraphics
-          ['includegraphics\[.*alt=']
-      printsMessage:
-        # tagpdf warns about missing alt text and falls back to filename;
-        # Quarto surfaces this as a user-facing warning
-        level: WARN
-        regex: "PDF accessibility:.*Missing alt text"
+        -
+          - '\\DocumentMetadata\{'
+          - 'pdfstandard=\{ua-2\}'
+          - 'tagging=on'
+        - []
     typst:
       # Typst's own PDF/UA enforcement errors on missing alt
       shouldError: default

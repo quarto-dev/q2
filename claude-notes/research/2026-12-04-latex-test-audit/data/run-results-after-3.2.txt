@@ -1,0 +1,183 @@
+Running 124 smoke-all tests...
+
+  ✓ tex/layout/placeholder.qmd
+  ✓ tex/new/beamer-frames-latex.qmd
+  ✓ tex/new/callouts-latex.qmd
+  ✓ tex/new/class-geometry-latex.qmd
+  ~ tex/new/code-blocks-latex.qmd [latex] expected failure: plan 4.5: highlight-style github is not resolved for pandoc (syntax-highlighting works) and the codelisting caption float is missing
+  ~ tex/new/code-listings-package-latex-xfail.qmd [latex] expected failure: plan 4.2: codelisting float, Listing~\ref and the listings package
+  ✓ tex/new/code-listings-package-latex.qmd
+  ~ tex/new/footnotes-latex-xfail.qmd [latex] expected failure: plan 4.4: no open plan owns it; Pandoc 3.13 writes a table-cell note as footnotemark plus footnotetext after the table; the spec expects an inline footnote
+  ✓ tex/new/footnotes-latex.qmd
+  ✓ tex/new/headings-latex.qmd
+  ~ tex/new/hyperlinks-latex-xfail.qmd [latex] expected failure: plan 4.2: Section~\ref cross-reference prefix
+  ✓ tex/new/hyperlinks-latex.qmd
+  ~ tex/new/images-latex-xfail.qmd [latex] expected failure: plan 4.2: includegraphics width, height, keepaspectratio and alt options
+  ✓ tex/new/images-latex.qmd
+  ~ tex/new/includes-latex-xfail.qmd [latex] expected failure: plan 3.2: include-before-body and include-after-body are not forwarded for latex (recorded in 3.2 Details; no open plan owns it)
+  ✓ tex/new/includes-latex.qmd
+  ~ tex/new/lang-babel-latex-xfail.qmd [latex] expected failure: plan 4.2: localized cross-reference prefix (Abbildung~\ref) and contentsname
+  ✓ tex/new/lang-babel-latex.qmd
+  ✓ tex/new/lists-quotes-latex.qmd
+  ✓ tex/new/margin-latex.qmd
+  ~ tex/new/math-latex-xfail.qmd [latex] expected failure: plan 4.2: Equation~\ref cross-reference prefix
+  ✓ tex/new/math-latex.qmd
+  ✓ tex/new/pdf-callouts-latex.qmd
+  ✓ tex/new/pdf-citations-latex.qmd
+  ✓ tex/new/pdf-engines-fonts-latex.qmd
+  ✓ tex/new/pdf-index-latex.qmd
+  ✓ tex/new/pdf-landscape-latex.qmd
+  ~ tex/new/pdf-metadata-latex-xfail.qmd [pdf] expected failure: plan 3.3: bd-xq04dzru: the .tex has pdfauthor={Ada LovelaceCharles Babbage} (no separator) and an empty \author{}; Quarto 1 writes 'Ada Lovelace; Charles Babbage'
+  ✓ tex/new/pdf-metadata-latex.qmd
+  ✓ tex/new/pdf-positions-latex.qmd
+  ✓ tex/new/pdf-tagged-positions-latex.qmd
+  ~ tex/new/pdf-text-latex-xfail.qmd [pdf] expected failure: plan 3.3: bd-xq04dzru: \author{} is empty so the PDF has no author line; plan 4.2: bd-7sv0izmz: a section reference is written hyperref[id]{Section~} with no number, so the text reads 'See Section , Figure 1'
+  ✓ tex/new/pdf-text-latex.qmd
+  ✓ tex/new/ported/captionless-margin-image.qmd
+  ~ tex/new/ported/figure-div-xfail.qmd [latex] expected failure: plan 4.2: Figure~\ref for a figure div
+  ✓ tex/new/ported/figure-div.qmd
+  ✓ tex/new/ported/highlight-github-pdf.qmd
+  ~ tex/new/ported/highlight-vimdark-pdf.qmd [latex] expected failure: plan 3.3: shadecolor definition for the vimdark style
+  ✓ tex/new/ported/svg-with-rsvg/index.qmd
+  ✓ tex/new/ported/svg-with-rsvg-with-pdf/index.qmd
+  ~ tex/new/ported/svg-with-rsvg-with-pdf-xfail/index.qmd [pdf] expected failure: plan 3.8: pdf-images.lua SVG-conversion message in the quarto-post chain (a WARN, the spec expects INFO)
+  ✓ tex/new/ported/svg-without-rsvg-no-pdf/index.qmd
+  ~ tex/new/ported/svg-without-rsvg-no-pdf-xfail/index.qmd [latex] expected failure: plan 3.8: pdf-images.lua SVG-conversion message in the quarto-post chain
+  ~ tex/new/subfigures-latex-xfail.qmd [latex] expected failure: plan 4.2: Figure~\ref for subfigure groups
+  ✓ tex/new/subfigures-latex.qmd
+  ~ tex/new/tables-latex-xfail.qmd [latex] expected failure: plan 4.2: Table~\ref cross-reference prefix
+  ✓ tex/new/tables-latex.qmd
+  ~ tex/new/title-block-latex-xfail.qmd [latex] expected failure: plan 3.3: \author with \and and pdfauthor from author maps
+  ✓ tex/new/title-block-latex.qmd
+  ~ tex/new/toc-lists-latex-xfail.qmd [latex] expected failure: plan 4.2: Section, Figure and Table cross-reference prefixes
+  ✓ tex/new/toc-lists-latex.qmd
+  ⊘ tex/q1/2023/01/03/code-annote-latex.qmd (skipped: tests.run.requires: 'julia' runtime not available on this machine)
+  ✓ tex/q1/2023/03/07/callout-footnote.qmd
+  ✓ tex/q1/2023/09/19/issue-2492-b.qmd
+  ✓ tex/q1/2023/09/22/beamer-numsec.qmd
+  ✓ tex/q1/2023/09/27/7041-e.qmd
+
+
+processing file: 7262-xfail.rmarkdown
+output file: 7262-xfail.knit.md
+
+  TRY 1 SLOW [> 60.000s] (───────) quarto::integration smoke_all::smoke_all
+test smoke_all::smoke_all has been running for over 60 seconds
+  ~ tex/q1/2023/11/02/7262-xfail.qmd [pdf] expected failure: plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)
+
+
+processing file: 7262.rmarkdown
+output file: 7262.knit.md
+
+  ✓ tex/q1/2023/11/02/7262.qmd
+  ✓ tex/q1/2023/11/14/7568.qmd
+  ✓ tex/q1/2024/01/10/8206.qmd
+  ✓ tex/q1/2024/02/08/latex-escape.qmd
+  ✓ tex/q1/2024/05/06/9593.qmd
+  ✓ tex/q1/2024/06/10/9243-b.qmd
+  ~ tex/q1/2024/09/26/issue-10894-3-xfail.qmd [latex] expected failure: plan 4.2: a custom crossref-tip-prefix and the language callout title are not applied, and the reference is hyperref (bd-7sv0izmz)
+  ✓ tex/q1/2024/09/26/issue-10894-3.qmd
+  ⊘ tex/q1/2025/11/10/13661.qmd (skipped: q2 does not run {mermaid} cells (Q-2-58); see the manifest difference)
+  ⊘ tex/q1/2025/11/12/issue-13667.qmd (skipped: tests.run.requires: 'jupyter' runtime not available on this machine)
+  ~ tex/q1/2025/12/09/13775-beamer-variants.qmd [beamer] expected failure: plan 2.2: variant: -smart in the format map is not applied
+  ~ tex/q1/2025/12/09/13775-beamer-variants.qmd [beamer-smart] expected failure: plan 2.2: a format string with an extension modifier is an unknown format
+  ~ tex/q1/2025/12/09/13775-beamer-variants.qmd [beamer+without] expected failure: plan 2.2: a format string with an extension modifier is an unknown format
+  ~ tex/q1/2025/12/09/13775-latex-variants.qmd [latex] expected failure: plan 2.2: variant: -smart in the format map is not applied
+  ~ tex/q1/2025/12/09/13775-latex-variants.qmd [latex-smart] expected failure: plan 2.2: a format string with an extension modifier is an unknown format
+  ~ tex/q1/2025/12/09/13775-latex-variants.qmd [latex+without] expected failure: plan 2.2: a format string with an extension modifier is an unknown format
+  ~ tex/q1/2026/02/03/syntax-highlighting-none-code-annotations-xfail.qmd [latex] expected failure: plan 4.5: with syntax-highlighting: none a code annotation is still written as a highlighted Shaded block with no (1) marker
+  ✓ tex/q1/2026/02/03/syntax-highlighting-none-code-annotations.qmd
+  ~ tex/q1/2026/02/04/issue-13992-figure-xfail.qmd [pdf] expected failure: plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)
+  ✓ tex/q1/2026/02/04/issue-13992-figure.qmd
+  ~ tex/q1/2026/02/04/issue-13992-listing-xfail.qmd [pdf] expected failure: plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)
+  ✓ tex/q1/2026/02/04/issue-13992-listing.qmd
+Discovering imports in tests/smoke-all/tex/q1/2026/02/04/issue-13992-nested-callout.typ...
+Skipping @preview/fontawesome:0.5.0 (cached)
+  ✓ tex/q1/2026/02/04/issue-13992-nested-callout.qmd
+  ✓ tex/q1/2026/02/04/issue-13992-table.qmd
+  ✓ tex/q1/2026/02/11/issue-14017.qmd
+  ⊘ tex/q1/2026/02/12/mermaid-multi-diagram.qmd (skipped: headless Chrome hangs for minutes; see the corpus README)
+  ✓ tex/q1/2026/06/01/14553.qmd
+  ✓ tex/q1/2026/07/22/beamer-logooptions.qmd
+  ✓ tex/q1/2026/07/30/14741-raw-latex.qmd
+  ✓ tex/q1/2026/07/30/14741.qmd
+Discovering imports in tests/smoke-all/tex/q1/2026/10/05/issue-14982.typ...
+  ✓ tex/q1/2026/10/05/issue-14982.qmd
+  ✓ tex/q1/article-layout/margin-citations/citation-margin-biblatex.qmd
+  ✓ tex/q1/article-layout/margin-citations/citation-margin-citeproc.qmd
+  ✓ tex/q1/article-layout/margin-citations/citation-margin-natbib.qmd
+
+
+processing file: compute-table-margin.rmarkdown
+output file: compute-table-margin.knit.md
+
+  ~ tex/q1/article-layout/tables/compute-table-margin.qmd [pdf] expected failure: plan 4.4: a table in the margin is not wrapped in margintable, and the cross reference is hyperref (bd-7sv0izmz)
+  TRY 1 SLOW [>120.000s] (───────) quarto::integration smoke_all::smoke_all
+  ✓ tex/q1/citations/biblatex-refs-position.qmd
+Div ("refs",["references","csl-bib-body","hanging-indent"],[]) [Div ("ref-Lovelace1842",["csl-entry"],[]) [Plain [Str "Lovelace",Str ", ",Str "Augusta Ada",Str ". ",Str "1842",Str ". ",Span ("",[],[]) [Str "\8220",Str "Sketch of the Analytical Engine Invented by ",Span ("",["nocase"],[]) [Str "Charles"],Str " ",Span ("",["nocase"],[]) [Str "Babbage,"],Str " by ",Span ("",["nocase"],[]) [Str "LF"],Str " ",Span ("",["nocase"],[]) [Str "Menabrea,"],Str " Officer of the Military Engineers, with Notes Upon the Memoir by the Translator",Str "\8221"],Str ". ",Emph [Str "Taylor\212\199\214s Scientific Memoirs"],Str " ",Str "3",Str ": ",Str "666\8211\&731",Str "."]]]
+Div ("refs",["references","csl-bib-body","hanging-indent"],[]) [Div ("ref-Lovelace1842",["csl-entry"],[]) [Plain [Str "Lovelace",Str ", ",Str "Augusta Ada",Str ". ",Str "1842",Str ". ",Span ("",[],[]) [Str "\8220",Str "Sketch of the Analytical Engine Invented by ",Span ("",["nocase"],[]) [Str "Charles"],Str " ",Span ("",["nocase"],[]) [Str "Babbage,"],Str " by ",Span ("",["nocase"],[]) [Str "LF"],Str " ",Span ("",["nocase"],[]) [Str "Menabrea,"],Str " Officer of the Military Engineers, with Notes Upon the Memoir by the Translator",Str "\8221"],Str ". ",Emph [Str "Taylor\212\199\214s Scientific Memoirs"],Str " ",Str "3",Str ": ",Str "666\8211\&731",Str "."]]]
+  ✓ tex/q1/citations/citeproc-refs-position.qmd
+  ✓ tex/q1/citations/natbib-refs-position.qmd
+  ✓ tex/q1/conditional-content/when-format.qmd
+  ✓ tex/q1/crossrefs/equations/equations-alt.qmd
+  ✓ tex/q1/crossrefs/float/empty-figure-content.qmd
+  ✓ tex/q1/crossrefs/float/latex/latex-fig-title.qmd
+  ~ tex/q1/crossrefs/float/latex/latex-float-1-xfail.qmd [latex] expected failure: plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)
+  ✓ tex/q1/crossrefs/float/latex/latex-float-1.qmd
+  ~ tex/q1/crossrefs/float/latex/latex-float-2-xfail.qmd [latex] expected failure: plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)
+  ✓ tex/q1/crossrefs/float/latex/latex-float-2.qmd
+  ~ tex/q1/crossrefs/float/latex/latex-float-3-xfail.qmd [latex] expected failure: plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)
+  ✓ tex/q1/crossrefs/float/latex/latex-float-3.qmd
+  ~ tex/q1/crossrefs/float/latex/latex-float-4.qmd [latex] expected failure: plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)
+  ~ tex/q1/crossrefs/float/latex/latex-float-5.qmd [latex] expected failure: plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)
+  ✓ tex/q1/crossrefs/float/latex/latex-listings-1.qmd
+
+
+processing file: latex-longtable-fixup-no-cap-no-crossref.rmarkdown
+output file: latex-longtable-fixup-no-cap-no-crossref.knit.md
+
+  ✓ tex/q1/crossrefs/float/latex/latex-longtable-fixup-no-cap-no-crossref.qmd
+  ⊘ tex/q1/crossrefs/float/latex/latex-margin-figure.qmd (skipped: tests.run.requires: 'jupyter' runtime not available on this machine)
+  ~ tex/q1/crossrefs/float/latex/latex-raw-table-env-2.qmd [pdf] expected failure: plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)
+  ✓ tex/q1/crossrefs/float/latex/latex-raw-table-env-no-tbl-label.qmd
+  ✓ tex/q1/crossrefs/theorem/proof-rendering.qmd
+  ✓ tex/q1/landscape/landscape.qmd
+  ✓ tex/q1/latex/empty-latex-div.qmd
+  ~ tex/q1/latex/syntax-highlighting/idiomatic.qmd [pdf] expected failure: plan 3.3: syntax-highlighting: idiomatic does not select the listings package
+
+
+processing file: table-captions-bottom-xfail.rmarkdown
+output file: table-captions-bottom-xfail.knit.md
+
+  ~ tex/q1/latex/table-captions-bottom-xfail.qmd [pdf] expected failure: plan 4.2: with tbl-cap-location: bottom the longtable caption is not placed as Quarto 1 places it
+
+
+processing file: table-captions-bottom.rmarkdown
+output file: table-captions-bottom.knit.md
+
+  ✓ tex/q1/latex/table-captions-bottom.qmd
+  ~ tex/q1/pdf-standard/caption-not-alt-ua-xfail.qmd [pdf] expected failure: plan 3.6: bd-k78yb2wa: a figure caption is written as alt= on includegraphics (Quarto 1 suppresses caption-as-alt for LaTeX floats), so tagpdf never warns about missing alt text
+Discovering imports in tests/smoke-all/tex/q1/pdf-standard/caption-not-alt-ua.typ...
+  ✓ tex/q1/pdf-standard/caption-not-alt-ua.qmd
+  ✓ tex/q1/pdf-standard/latex-combined.qmd
+  TRY 1 SLOW [>180.000s] (───────) quarto::integration smoke_all::smoke_all
+  ✓ tex/q1/pdf-standard/latex-multi-standard.qmd
+Discovering imports in tests/smoke-all/tex/q1/pdf-standard/latex-pdfa1b.typ...
+  ✓ tex/q1/pdf-standard/latex-pdfa1b.qmd
+  ✓ tex/q1/pdf-standard/latex-pdfversion.qmd
+Discovering imports in tests/smoke-all/tex/q1/pdf-standard/pdfa-2b.typ...
+  ✓ tex/q1/pdf-standard/pdfa-2b.qmd
+Discovering imports in tests/smoke-all/tex/q1/pdf-standard/ua-compliant.typ...
+  ✓ tex/q1/pdf-standard/ua-compliant.qmd
+  ~ tex/q1/pdf-standard/ua-missing-title-xfail.qmd [pdf] expected failure: D2: verapdf validation is deferred (Quarto 1 prints the validation warning only with verapdf installed)
+Discovering imports in tests/smoke-all/tex/q1/pdf-standard/ua-missing-title.typ...
+  ✓ tex/q1/pdf-standard/ua-missing-title.qmd
+
+Results: 83 passed, 5 skipped, 36 expected failures, 0 failed
+test smoke_all::smoke_all ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 727 filtered out; finished in 210.29s
+
+        PASS [ 210.317s] (1/1) quarto::integration smoke_all::smoke_all
+────────────
+     Summary [ 210.319s] 1 test run: 1 passed (1 slow), 727 skipped

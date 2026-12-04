@@ -1,0 +1,19 @@
+---
+title: Syntax highlighting
+format: latex
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\DefineVerbatimEnvironment\{Highlighting\}\{Verbatim\}'
+          - '\\newenvironment\{Shaded\}'
+          - '\\KeywordTok\{def\}'
+          - '\\ControlFlowTok\{return\}'
+        -
+          - 'lstlisting'
+---
+
+```python
+def f(): return 1
+```

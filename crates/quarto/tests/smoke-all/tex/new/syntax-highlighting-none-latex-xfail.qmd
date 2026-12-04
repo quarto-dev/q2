@@ -1,0 +1,19 @@
+---
+title: No syntax highlighting
+format: latex
+highlight-style: none
+_quarto:
+  tests:
+    latex:
+      expect-fail: "plan 3.6: highlight-style: none turns highlighting off but pandoc warns Q-11-1 (deprecated --highlight-style), failing the no-warnings check"
+      ensureFileRegexMatches:
+        -
+          - '\\begin\{verbatim\}\s*def f\(\): return 1\s*\\end\{verbatim\}'
+        -
+          - 'KeywordTok'
+          - 'Shaded'
+---
+
+```python
+def f(): return 1
+```

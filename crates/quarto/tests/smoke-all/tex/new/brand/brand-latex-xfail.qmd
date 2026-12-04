@@ -1,0 +1,17 @@
+---
+title: Brand shortcode
+format: latex
+brand: _brand.yml
+_quarto:
+  tests:
+    latex:
+      expect-fail: "plan 3.6: the brand shortcode is unknown to q2 (Q-16-3); Quarto 1 resolves {{< brand color ... >}} in every format"
+      ensureFileRegexMatches:
+        -
+          - 'PRIMARYIS \\#aa3322'
+          - 'MINEIS \\#aa3322'
+        -
+          - '\?brand'
+---
+
+PRIMARYIS {{< brand color primary >}} and MINEIS {{< brand color mine >}}.

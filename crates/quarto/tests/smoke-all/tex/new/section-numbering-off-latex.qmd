@@ -1,0 +1,17 @@
+---
+title: No section numbering
+format: latex
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\setcounter\{secnumdepth\}\{-\\maxdimen\}'
+          - '\\section\{One\}'
+        -
+          - 'secnumdepth\}\{[0-9]'
+---
+
+# One
+
+## Two

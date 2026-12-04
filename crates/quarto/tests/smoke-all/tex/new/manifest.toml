@@ -1,5 +1,11 @@
-# The 34 documents written for features Quarto 1 barely tests (plan 6.12).
-# All pass under Quarto 1 v1.11.6. `expect-fail` and `requires` below must equal
+# The 34 documents written for features Quarto 1 barely tests (plan 6.12), plus the
+# `-xfail` twins of the LaTeX test audit (plan 3.2 of that epic): a document that
+# bundled live assertions with failing ones keeps the live ones, and its twin
+# (`split-of`) carries the failing ones under the `expect-fail` tag.
+# Every document here passes under Quarto 1 v1.11.9, the latest stable release (LaTeX test audit
+# plan 3.5, run 2026-12-05: Quarto 1's `run-tests.sh` from a v1.11.9 checkout, TinyTeX with TeX Live 2026, LuaTeX
+# 1.24.0, pdf-engine lualatex (Quarto 1's default), pandoc 3.10, no q2 filters; an `-xfail` twin
+# passes there, so its tag is a q2 gap and not a bad spec). `expect-fail` and `requires` below must equal
 # the document's own `_quarto.tests` (checked by `tex_smoke_layout`).
 #
 # Differences from the corpus originals (qmd is not Pandoc markdown; each
@@ -39,14 +45,24 @@ plan = "4.5"
 [[fixture]]
 path = "code-listings-package-latex.qmd"
 feature = "listings package"
+
+[[fixture]]
+path = "code-listings-package-latex-xfail.qmd"
+feature = "listings package"
 expect-fail = { latex = "plan 4.2: codelisting float, Listing~\\ref and the listings package" }
 plan = "4.2"
+split-of = "code-listings-package-latex.qmd"
 
 [[fixture]]
 path = "footnotes-latex.qmd"
 feature = "footnotes"
+
+[[fixture]]
+path = "footnotes-latex-xfail.qmd"
+feature = "footnotes"
 expect-fail = { latex = "plan 4.4: no open plan owns it; Pandoc 3.13 writes a table-cell note as footnotemark plus footnotetext after the table; the spec expects an inline footnote" }
 plan = "4.4"
+split-of = "footnotes-latex.qmd"
 
 [[fixture]]
 path = "headings-latex.qmd"
@@ -55,26 +71,46 @@ feature = "headings"
 [[fixture]]
 path = "hyperlinks-latex.qmd"
 feature = "hyperlinks"
+
+[[fixture]]
+path = "hyperlinks-latex-xfail.qmd"
+feature = "hyperlinks"
 expect-fail = { latex = "plan 4.2: Section~\\ref cross-reference prefix" }
 plan = "4.2"
+split-of = "hyperlinks-latex.qmd"
 
 [[fixture]]
 path = "images-latex.qmd"
 feature = "images"
+
+[[fixture]]
+path = "images-latex-xfail.qmd"
+feature = "images"
 expect-fail = { latex = "plan 4.2: includegraphics width, height, keepaspectratio and alt options" }
 plan = "4.2"
+split-of = "images-latex.qmd"
 
 [[fixture]]
 path = "includes-latex.qmd"
 feature = "include files"
+
+[[fixture]]
+path = "includes-latex-xfail.qmd"
+feature = "include files"
 expect-fail = { latex = "plan 3.2: include-before-body and include-after-body are not forwarded for latex (recorded in 3.2 Details; no open plan owns it)" }
 plan = "3.2"
+split-of = "includes-latex.qmd"
 
 [[fixture]]
 path = "lang-babel-latex.qmd"
 feature = "language and babel"
+
+[[fixture]]
+path = "lang-babel-latex-xfail.qmd"
+feature = "language and babel"
 expect-fail = { latex = "plan 4.2: localized cross-reference prefix (Abbildung~\\ref) and contentsname" }
 plan = "4.2"
+split-of = "lang-babel-latex.qmd"
 
 [[fixture]]
 path = "lists-quotes-latex.qmd"
@@ -88,8 +124,13 @@ plan = "4.4"
 [[fixture]]
 path = "math-latex.qmd"
 feature = "math"
+
+[[fixture]]
+path = "math-latex-xfail.qmd"
+feature = "math"
 expect-fail = { latex = "plan 4.2: Equation~\\ref cross-reference prefix" }
 plan = "4.2"
+split-of = "math-latex.qmd"
 
 [[fixture]]
 path = "pdf-callouts-latex.qmd"
@@ -125,8 +166,14 @@ plan = "6.5b"
 path = "pdf-metadata-latex.qmd"
 feature = "PDF metadata"
 gates = ["compile"]
+
+[[fixture]]
+path = "pdf-metadata-latex-xfail.qmd"
+feature = "PDF metadata"
+gates = ["compile"]
 expect-fail = { pdf = "plan 3.3: bd-xq04dzru: the .tex has pdfauthor={Ada LovelaceCharles Babbage} (no separator) and an empty \\author{}; Quarto 1 writes 'Ada Lovelace; Charles Babbage'" }
 plan = "7.5"
+split-of = "pdf-metadata-latex.qmd"
 
 [[fixture]]
 path = "pdf-positions-latex.qmd"
@@ -144,8 +191,14 @@ plan = "6.5b"
 path = "pdf-text-latex.qmd"
 feature = "PDF text"
 gates = ["compile"]
+
+[[fixture]]
+path = "pdf-text-latex-xfail.qmd"
+feature = "PDF text"
+gates = ["compile"]
 expect-fail = { pdf = "plan 3.3: bd-xq04dzru: \\author{} is empty so the PDF has no author line; plan 4.2: bd-7sv0izmz: a section reference is written hyperref[id]{Section~} with no number, so the text reads 'See Section , Figure 1'" }
 plan = "7.5"
+split-of = "pdf-text-latex.qmd"
 
 [[fixture]]
 path = "ported/captionless-margin-image.qmd"
@@ -154,8 +207,13 @@ feature = "captionless margin image"
 [[fixture]]
 path = "ported/figure-div.qmd"
 feature = "figure div"
+
+[[fixture]]
+path = "ported/figure-div-xfail.qmd"
+feature = "figure div"
 expect-fail = { latex = "plan 4.2: Figure~\\ref for a figure div" }
 plan = "4.2"
+split-of = "ported/figure-div.qmd"
 
 [[fixture]]
 path = "ported/highlight-github-pdf.qmd"
@@ -172,8 +230,15 @@ path = "ported/svg-with-rsvg-with-pdf/index.qmd"
 feature = "SVG with rsvg-convert and a PDF"
 gates = ["compile", "rsvg-convert"]
 requires = ["rsvg-convert"]
+
+[[fixture]]
+path = "ported/svg-with-rsvg-with-pdf-xfail/index.qmd"
+feature = "SVG with rsvg-convert and a PDF"
+gates = ["compile", "rsvg-convert"]
+requires = ["rsvg-convert"]
 expect-fail = { pdf = "plan 3.8: pdf-images.lua SVG-conversion message in the quarto-post chain (a WARN, the spec expects INFO)" }
 plan = "3.8"
+split-of = "ported/svg-with-rsvg-with-pdf/index.qmd"
 
 [[fixture]]
 path = "ported/svg-with-rsvg/index.qmd"
@@ -185,29 +250,330 @@ plan = "6.5b"
 [[fixture]]
 path = "ported/svg-without-rsvg-no-pdf/index.qmd"
 feature = "SVG without rsvg-convert"
+
+[[fixture]]
+path = "ported/svg-without-rsvg-no-pdf-xfail/index.qmd"
+feature = "SVG without rsvg-convert"
 expect-fail = { latex = "plan 3.8: pdf-images.lua SVG-conversion message in the quarto-post chain" }
 plan = "3.8"
+split-of = "ported/svg-without-rsvg-no-pdf/index.qmd"
 
 [[fixture]]
 path = "subfigures-latex.qmd"
 feature = "subfigures"
+
+[[fixture]]
+path = "subfigures-latex-xfail.qmd"
+feature = "subfigures"
 expect-fail = { latex = "plan 4.2: Figure~\\ref for subfigure groups" }
 plan = "4.2"
+split-of = "subfigures-latex.qmd"
 
 [[fixture]]
 path = "tables-latex.qmd"
 feature = "tables"
+
+[[fixture]]
+path = "tables-latex-xfail.qmd"
+feature = "tables"
 expect-fail = { latex = "plan 4.2: Table~\\ref cross-reference prefix" }
 plan = "4.2"
+split-of = "tables-latex.qmd"
 
 [[fixture]]
 path = "title-block-latex.qmd"
 feature = "title block"
+
+[[fixture]]
+path = "title-block-latex-xfail.qmd"
+feature = "title block"
 expect-fail = { latex = "plan 3.3: \\author with \\and and pdfauthor from author maps" }
 plan = "3.3"
+split-of = "title-block-latex.qmd"
 
 [[fixture]]
 path = "toc-lists-latex.qmd"
 feature = "toc and lists of floats"
+
+[[fixture]]
+path = "toc-lists-latex-xfail.qmd"
+feature = "toc and lists of floats"
 expect-fail = { latex = "plan 4.2: Section, Figure and Table cross-reference prefixes" }
 plan = "4.2"
+split-of = "toc-lists-latex.qmd"
+
+# Plan 3.4 (LaTeX test audit): new documents for untested and weak features.
+
+[[fixture]]
+path = "theorems-latex.qmd"
+feature = "theorems"
+
+[[fixture]]
+path = "theorems-latex-xfail.qmd"
+feature = "theorems"
+expect-fail = { latex = "plan 3.6: a theorem cross-reference is written \\hyperref[thm-line]{Theorem~1}, not Theorem~\\ref{thm-line} (the same prefix gap as bd-7sv0izmz)" }
+plan = "3.6"
+split-of = "theorems-latex.qmd"
+
+[[fixture]]
+path = "fig-align-latex.qmd"
+feature = "fig-align"
+
+[[fixture]]
+path = "caption-footnote-latex.qmd"
+feature = "figure caption footnote"
+
+[[fixture]]
+path = "wide-columns-latex.qmd"
+feature = "wide columns"
+
+[[fixture]]
+path = "panel-tabset-latex.qmd"
+feature = "panel tabsets"
+
+[[fixture]]
+path = "ansi-colors-latex.qmd"
+feature = "ANSI colors"
+
+[[fixture]]
+path = "koma-defaults-latex.qmd"
+feature = "KOMA-Script defaults"
+
+[[fixture]]
+path = "koma-options-latex.qmd"
+feature = "KOMA-Script defaults"
+
+[[fixture]]
+path = "koma-article-latex.qmd"
+feature = "KOMA-Script defaults"
+
+[[fixture]]
+path = "section-numbering-latex.qmd"
+feature = "section numbering"
+
+[[fixture]]
+path = "section-numbering-off-latex.qmd"
+feature = "section numbering"
+
+[[fixture]]
+path = "callout-variants-latex.qmd"
+feature = "callouts"
+
+[[fixture]]
+path = "callout-crossref-latex.qmd"
+feature = "callouts"
+
+[[fixture]]
+path = "callout-crossref-latex-xfail.qmd"
+feature = "callouts"
+expect-fail = { latex = "plan 4.2: bd-7sv0izmz: a callout reference is written \\hyperref[nte-ref]{Note~1}; Quarto 1 writes Note~\\ref{nte-ref}" }
+plan = "4.2"
+split-of = "callout-crossref-latex.qmd"
+
+[[fixture]]
+path = "code-annotations-latex.qmd"
+feature = "code annotations"
+
+[[fixture]]
+path = "code-border-left-latex.qmd"
+feature = "code blocks"
+
+[[fixture]]
+path = "code-filename-latex.qmd"
+feature = "code blocks"
+
+[[fixture]]
+path = "syntax-highlighting-latex.qmd"
+feature = "syntax highlighting"
+
+[[fixture]]
+path = "syntax-highlighting-none-latex-xfail.qmd"
+feature = "syntax highlighting"
+expect-fail = { latex = "plan 3.6: highlight-style: none turns highlighting off but pandoc warns Q-11-1 (deprecated --highlight-style), failing the no-warnings check" }
+plan = "3.6"
+
+[[fixture]]
+path = "syntax-highlighting-none-key-latex-xfail.qmd"
+feature = "syntax highlighting"
+expect-fail = { latex = "plan 3.6: syntax-highlighting: none is ignored: the code block is still written in the Shaded environment with KeywordTok colors, not a plain verbatim block" }
+plan = "3.6"
+
+[[fixture]]
+path = "caption-location-latex.qmd"
+feature = "caption location"
+
+[[fixture]]
+path = "caption-location-bottom-latex.qmd"
+feature = "caption location"
+
+[[fixture]]
+path = "fig-pos-element-latex.qmd"
+feature = "fig-pos and fig-env"
+
+[[fixture]]
+path = "cell-output-latex.qmd"
+feature = "executable cell output"
+
+[[fixture]]
+path = "brand/brand-latex-xfail.qmd"
+feature = "brand"
+expect-fail = { latex = "plan 3.6: the brand shortcode is unknown to q2 (Q-16-3); Quarto 1 resolves {{< brand color ... >}} in every format" }
+plan = "3.6"
+
+[[fixture]]
+path = "fig-pos-front-matter-latex-xfail.qmd"
+feature = "fig-pos and fig-env"
+expect-fail = { latex = "plan 3.6: a document-level fig-pos is ignored; the figure keeps a bare \\begin{figure} (the same gap as issue-4568-xfail)" }
+plan = "3.6"
+
+[[fixture]]
+path = "fig-env-front-matter-latex-xfail.qmd"
+feature = "fig-pos and fig-env"
+expect-fail = { latex = "plan 3.6: a document-level fig-env is ignored; the figure keeps \\begin{figure} (the same gap as issue-4568-xfail)" }
+plan = "3.6"
+
+[[fixture]]
+path = "citation-margin-latex-xfail.qmd"
+feature = "margin citations"
+expect-fail = { latex = "plan 3.6: citation-location: margin is not supported with citeproc (Q-28-9 warning) and the citation stays inline; no \\marginpar holds the citation" }
+plan = "3.6"
+
+[[fixture]]
+path = "cell-options-latex.qmd"
+feature = "executable cell output"
+gates = ["jupyter"]
+requires = ["jupyter"]
+
+[[fixture]]
+path = "knitr-cell-options-latex.qmd"
+feature = "executable cell output"
+gates = ["r-knitr"]
+requires = ["knitr"]
+
+[[fixture]]
+path = "knitr-figure-latex.qmd"
+feature = "fig-pos and fig-env"
+gates = ["r-knitr"]
+requires = ["knitr"]
+
+[[fixture]]
+path = "knitr-figure-latex-xfail.qmd"
+feature = "fig-pos and fig-env"
+gates = ["r-knitr"]
+requires = ["knitr"]
+expect-fail = { latex = "plan 3.6: a knitr cell with fig-pos: t writes a bare \\begin{figure}, without [t] (the same gap as 7045)" }
+plan = "3.6"
+split-of = "knitr-figure-latex.qmd"
+
+[[fixture]]
+path = "pdf-citation-margin-latex-xfail.qmd"
+feature = "margin citations (PDF)"
+gates = ["compile"]
+expect-fail = { pdf = "plan 3.6: citation-location: margin is ignored (Q-28-9 warning) so the PDF has no margin text" }
+plan = "3.6"
+
+[[fixture]]
+path = "pdf-margin-position-latex.qmd"
+feature = "margin content (PDF)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-table-caption-top-latex.qmd"
+feature = "pdf-table-caption-top (PDF)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-table-caption-bottom-latex.qmd"
+feature = "pdf-table-caption-bottom (PDF)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-section-numbers-latex.qmd"
+feature = "pdf-section-numbers (PDF)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-toc-lof-latex.qmd"
+feature = "pdf-toc-lof (PDF)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-callout-order-latex.qmd"
+feature = "pdf-callout-order (PDF)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-margin-div-latex.qmd"
+feature = "pdf-margin-div (PDF)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-sidenote-latex.qmd"
+feature = "sidenotes (PDF)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-column-page-latex.qmd"
+feature = "pdf-column-page (PDF)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-crossref-numbers-latex.qmd"
+feature = "pdf-crossref-numbers (PDF)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-crossref-section-latex-xfail.qmd"
+feature = "cross-reference numbers (PDF)"
+gates = ["compile"]
+expect-fail = { pdf = "plan 3.6: bd-7sv0izmz: a section reference is written hyperref[id]{Section~} with no number, so the PDF reads 'REFSEC Section ,'" }
+plan = "3.6"
+split-of = "pdf-crossref-numbers-latex.qmd"
+
+[[fixture]]
+path = "pdf-theorem-ref-number-latex-xfail.qmd"
+feature = "cross-reference numbers (PDF)"
+gates = ["compile"]
+expect-fail = { pdf = "plan 3.6: with number-sections the theorem prints as 'Theorem 1.1' but the reference to it reads 'Theorem 1' (q2 writes the number itself, LaTeX counts per section); Quarto 1 prints 'Theorem 1.1' at the theorem and in the reference (measured in plan 3.5)" }
+plan = "3.6"
+split-of = "pdf-crossref-numbers-latex.qmd"
+
+[[fixture]]
+path = "pdf-margin-figure-latex.qmd"
+feature = "pdf-margin-figure (PDF)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-margin-table-latex.qmd"
+feature = "pdf-margin-table (PDF)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-tabset-latex.qmd"
+feature = "pdf-tabset (PDF)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-heading-shift-latex.qmd"
+feature = "pdf-heading-shift (PDF)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-column-screen-latex.qmd"
+feature = "pdf-column-screen (PDF)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-metadata-special-latex.qmd"
+feature = "pdf-metadata-special (PDF)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-margin-position-xelatex-latex.qmd"
+feature = "margin content (PDF, xelatex)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-margin-position-lualatex-latex.qmd"
+feature = "margin content (PDF, lualatex)"
+gates = ["compile"]

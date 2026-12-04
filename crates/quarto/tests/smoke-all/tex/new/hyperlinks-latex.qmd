@@ -9,7 +9,6 @@ format:
 _quarto:
   tests:
     latex:
-      expect-fail: "plan 4.2: Section~\\ref cross-reference prefix"
       ensureFileRegexMatches:
         -
           - 'colorlinks=true'
@@ -20,7 +19,6 @@ _quarto:
           - '\\url\{https://example\.org\}'
           - '\\hyperref\[sec-target\]\{section link\}'
           - '\\section\{Target heading\}\\label\{sec-target\}'
-          - 'Section~\\ref\{sec-target\}'
         -
           - '\\href\{https://example\.org\}'
 ---

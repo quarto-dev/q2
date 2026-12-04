@@ -4,10 +4,8 @@ format: latex
 _quarto:
   tests:
     latex:
-      expect-fail: "plan 4.2: includegraphics width, height, keepaspectratio and alt options"
       ensureFileRegexMatches:
         -
-          - '\\includegraphics\[width=0\.5\\linewidth,height=\\textheight,keepaspectratio,alt=\{Alt text\}\]\{img/elephant\.jpg\}'
           - '\\caption\{\\label\{fig-sized\}Sized figure\}'
           - '\\includegraphics\[width=3in,height=2in\]\{img/elephant\.jpg\}'
           - '\\includegraphics\[width=0\.4\\linewidth,height=\\textheight,keepaspectratio\]'

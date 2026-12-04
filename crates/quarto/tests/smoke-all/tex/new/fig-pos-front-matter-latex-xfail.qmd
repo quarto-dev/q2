@@ -1,0 +1,14 @@
+---
+title: Float position from the front matter
+format: latex
+fig-pos: htb
+_quarto:
+  tests:
+    latex:
+      expect-fail: "plan 3.6: a document-level fig-pos is ignored; the figure keeps a bare \\begin{figure} (the same gap as issue-4568-xfail)"
+      ensureFileRegexMatches:
+        -
+          - '\\begin\{figure\}\[htb\]'
+---
+
+![Positioned figure](img/elephant.jpg){#fig-pos}

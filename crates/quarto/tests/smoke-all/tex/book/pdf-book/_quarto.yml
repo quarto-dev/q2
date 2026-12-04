@@ -1,0 +1,17 @@
+project:
+  type: book
+book:
+  title: "Test Book"
+  author: "Test Author"
+  chapters:
+    - index.qmd
+    - part: "Part One"
+      chapters:
+        - chapter1.qmd
+        - chapter2.qmd
+  appendices:
+    - appendix.qmd
+bibliography: refs.bib
+format:
+  pdf:
+    keep-tex: true

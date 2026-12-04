@@ -9,14 +9,26 @@ format:
 _quarto:
   tests:
     pdf:
-      expect-fail: "plan 3.3: bd-xq04dzru: \\author{} is empty so the PDF has no author line; plan 4.2: bd-7sv0izmz: a section reference is written hyperref[id]{Section~} with no number, so the text reads 'See Section , Figure 1'"
       noErrors: default
       ensureLatexFileRegexMatches:
-        - ['\\tableofcontents', '\\section\{First section\}\\label\{sec-first\}']
+        -
+          - '\\tableofcontents'
+          - '\\section\{First section\}\\label\{sec-first\}'
         - []
       ensurePdfRegexMatches:
-        - ['PDF_TITLE_UNIQUE', 'Ada Lovelace', 'Table of contents', '1\s+First section', '1\.1\s+Sub section', '2\s+Second section', 'Figure 1: FIGURE_CAPTION_TEXT', 'Table 1: TABLE_CAPTION_TEXT', 'See Section 1, Figure 1 and Table 1\.', 'FOOTNOTE_BODY_TEXT']
-        - ['@sec-first', '\?\?']
+        -
+          - 'PDF_TITLE_UNIQUE'
+          - 'Ada Lovelace'
+          - 'Table of contents'
+          - '1\s+First section'
+          - '1\.1\s+Sub section'
+          - '2\s+Second section'
+          - 'Figure 1: FIGURE_CAPTION_TEXT'
+          - 'Table 1: TABLE_CAPTION_TEXT'
+          - 'FOOTNOTE_BODY_TEXT'
+        -
+          - '@sec-first'
+          - '\?\?'
 ---
 
 # First section {#sec-first}

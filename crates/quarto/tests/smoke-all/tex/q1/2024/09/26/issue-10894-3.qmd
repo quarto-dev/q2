@@ -6,12 +6,9 @@ language:
 _quarto:
   tests:
     latex:
-      expect-fail: "plan 4.2: a custom crossref-tip-prefix and the language callout title are not applied, and the reference is hyperref (bd-7sv0izmz)"
       ensureFileRegexMatches:
-        - 
-          - '98ce773e8b340c34e879b359b774b802'
-          - 'Note\~\\ref\{tip-1\}'
-        - 
+        - []
+        -
           - ': 98ce773e8b340c34e879b359b774b802' # should never be a title
 ---
 

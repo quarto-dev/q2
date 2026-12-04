@@ -1,0 +1,24 @@
+---
+format: 
+  html: default
+  latex: default
+_quarto:
+  tests:
+    html:
+      ensureHtmlElements:
+        - ['a.quarto-xref[href~="#eq-x"]']
+        - []
+      ensureFileRegexMatches:
+        - []
+        - ['x \+ y']
+    latex:
+      ensureFileRegexMatches:
+        - ['\\label\{eq-x\}\{x \+ z\}']
+        - ['x + y']
+filters:
+  - eq.lua
+---
+
+$$x + y$$ {#eq-x}
+
+See @eq-x. 

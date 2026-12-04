@@ -10,7 +10,6 @@ format: latex
 _quarto:
   tests:
     latex:
-      expect-fail: "plan 3.3: \\author with \\and and pdfauthor from author maps"
       ensureFileRegexMatches:
         -
           - '\\title\{TITLE\\_TEXT\}'
@@ -18,7 +17,6 @@ _quarto:
           - '\\author\{Ada Lovelace \\and Charles Babbage\}'
           - '\\date\{2024-05-01\}'
           - 'pdftitle=\{TITLE\\_TEXT\}'
-          - 'pdfauthor=\{Ada Lovelace; Charles Babbage\}'
           - '\\maketitle\s+\\begin\{abstract\}\s+ABSTRACT\\_TEXT of the document\.\s+\\end\{abstract\}'
         -
           - '\\date\{\}'

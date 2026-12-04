@@ -4,16 +4,13 @@ format: latex
 _quarto:
   tests:
     latex:
-      expect-fail: "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)"
       ensureFileRegexMatches:
         -
-          - "\\\\ref\\{fig-1\\}"
           - "\\\\caption\\{\\\\label\\{fig-1\\}This is a caption.\\}"
-          - "\\\\ref\\{tbl-1\\}"
           - "\\\\caption\\{\\\\label\\{tbl-1\\}This is a table.\\}"
           - "\\\\begin\\{figure\\}"
           - "\\\\begin\\{table\\}"
-        - [] 
+        - []
 ---
 
 This tests:

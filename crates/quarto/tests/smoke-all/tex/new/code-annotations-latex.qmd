@@ -1,0 +1,41 @@
+---
+title: Code annotations
+format: latex
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\newcommand\*\\circled\[1\]'
+          - '\\NormalTok\{\\circled\{9\}\}\s*\n[^\n]*\\NormalTok\{\\circled\{10\}\}'
+          - '\\item\[\\circled\{9\}\]\s*nine\s*\\item\[\\circled\{10\}\]\s*ten\s*\\item\[\\circled\{11\}\]\s*eleven'
+        -
+          - '<1[01]>'
+          - '\\circled\{1[01]\}\s*\\circled\{1[01]\}'
+---
+
+```{.python}
+a = 1 # <1>
+b = 2 # <2>
+c = 3 # <3>
+d = 4 # <4>
+e = 5 # <5>
+f = 6 # <6>
+g = 7 # <7>
+h = 8 # <8>
+i = 9 # <9>
+j = 10 # <10>
+k = 11 # <11>
+```
+
+1. one
+2. two
+3. three
+4. four
+5. five
+6. six
+7. seven
+8. eight
+9. nine
+10. ten
+11. eleven

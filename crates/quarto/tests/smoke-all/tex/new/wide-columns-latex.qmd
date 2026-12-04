@@ -1,0 +1,19 @@
+---
+title: Wide columns
+format: latex
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\begin\{figure\*\}'
+          - '\\caption\{\\label\{fig-page\}Page right figure\}'
+          - '\\end\{figure\*\}'
+        -
+          - 'column-page'
+          - 'column-screen'
+---
+
+![Page right figure](img/elephant.jpg){#fig-page .column-page-right}
+
+An ordinary paragraph.

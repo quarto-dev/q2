@@ -1,0 +1,27 @@
+---
+title: Margin citations in the PDF
+format:
+  pdf:
+    keep-tex: true
+bibliography: pdf-citation-margin.bib
+citation-location: margin
+_quarto:
+  tests:
+    pdf:
+      expect-fail: "plan 3.6: citation-location: margin is ignored (Q-28-9 warning) so the PDF has no margin text"
+      ensurePdfRegexMatches:
+        -
+          - 'Marginalia'
+      ensurePdfTextPositions:
+        - - subject:
+              text: Marginalia
+              role: Decoration
+            relation: rightOf
+            object:
+              text: CITE_MARKER
+              role: Decoration
+            byMin: 5
+            byMax: 150
+---
+
+CITE_MARKER opens a paragraph that is long enough to fill the line, so that the text block reaches its right edge before the sentence ends, and the citation follows [@marginalia2020] at the end of it.

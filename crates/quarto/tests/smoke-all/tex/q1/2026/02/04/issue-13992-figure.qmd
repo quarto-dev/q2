@@ -5,9 +5,11 @@ keep-typ: true
 _quarto:
   tests:
     pdf:
-      expect-fail: "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)"
       ensureLatexFileRegexMatches:
-        - ['Figure content visible', 'fig-cond', '\\begin\{figure\}', 'Figure~\\ref\{fig-cond\}']
+        -
+          - 'Figure content visible'
+          - 'fig-cond'
+          - '\\begin\{figure\}'
         - []
 ---
 

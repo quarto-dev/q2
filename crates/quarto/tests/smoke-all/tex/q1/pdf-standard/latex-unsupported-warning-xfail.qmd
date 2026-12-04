@@ -1,0 +1,18 @@
+---
+title: "LaTeX unsupported standard warning"
+format: pdf
+pdf-standard: a-1a
+keep-tex: true
+_quarto:
+  tests:
+    pdf:
+      noErrors: default
+      expect-fail: "plan 3.6: the unsupported-standard warning is worded 'LaTeX does not support PDF standard(s) a-1a; they were ignored.', not \"PDF standard 'a-1a' is not supported by LaTeX\" (Quarto 1)"
+      printsMessage:
+        level: WARN
+        regex: "PDF standard 'a-1a' is not supported by LaTeX"
+---
+
+# Test Document
+
+This tests that PDF/A-1a (Typst-only) produces a warning with LaTeX.

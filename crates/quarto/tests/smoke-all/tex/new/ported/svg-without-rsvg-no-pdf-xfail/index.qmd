@@ -1,0 +1,15 @@
+---
+title: "SVG without rsvg-convert and no pre-converted PDF"
+# Ported from tests/smoke/render/render-pdf-svg-conversion.test.ts (test 3; format latex, no TeX run)
+format: latex
+use-rsvg-convert: false
+_quarto:
+  tests:
+    latex:
+      expect-fail: "plan 3.8: pdf-images.lua SVG-conversion message in the quarto-post chain"
+      printsMessage:
+        level: INFO
+        regex: 'Skipping SVG conversion.*required PDF file does not exist'
+---
+
+![Test SVG image without pre-converted PDF](test-no-pdf.svg)

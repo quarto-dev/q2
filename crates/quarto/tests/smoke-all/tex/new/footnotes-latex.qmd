@@ -4,15 +4,12 @@ format: latex
 _quarto:
   tests:
     latex:
-      expect-fail: "plan 4.4: no open plan owns it; Pandoc 3.13 writes a table-cell note as footnotemark plus footnotetext after the table; the spec expects an inline footnote"
       ensureFileRegexMatches:
         -
           - 'A sentence with a footnote\.\\footnote\{FOOTNOTE\\_TEXT for the first note\.\}'
           - 'inline note\.\\footnote\{INLINE\\_NOTE\\_TEXT here\.\}'
-          - 'cell with note\.\\footnote\{TABLE\\_NOTE\\_TEXT\} \\\\'
           - '\\usepackage\{footnotehyper\}|footnotehyper\.sty'
         -
-          - '\\footnotetext'
           - '\\sidenote'
 ---
 

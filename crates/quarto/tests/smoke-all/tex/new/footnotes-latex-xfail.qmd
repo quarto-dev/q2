@@ -1,0 +1,23 @@
+---
+title: Footnotes
+format: latex
+_quarto:
+  tests:
+    latex:
+      expect-fail: "plan 4.4: no open plan owns it; Pandoc 3.13 writes a table-cell note as footnotemark plus footnotetext after the table; the spec expects an inline footnote"
+      ensureFileRegexMatches:
+        -
+          - 'cell with note\.\\footnote\{TABLE\\_NOTE\\_TEXT\} \\\\'
+        -
+          - '\\footnotetext'
+---
+
+A sentence with a footnote.[^1] Another with an inline note.^[INLINE_NOTE_TEXT here.]
+
+[^1]: FOOTNOTE_TEXT for the first note.
+
+| Column |
+|--------|
+| cell with note.^[TABLE_NOTE_TEXT] |
+
+: Table with a note {#tbl-note}

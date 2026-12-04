@@ -1,0 +1,18 @@
+---
+title: "Tom & Jerry: 100% #1"
+author: "Ada Lovelace"
+keywords: [one, two]
+format:
+  pdf:
+    keep-tex: true
+_quarto:
+  tests:
+    pdf:
+      noErrors: default
+      ensurePdfMetadata:
+        title: "Tom & Jerry: 100% #1"
+        author: Ada Lovelace
+        keywords: [one, two]
+---
+
+Body.

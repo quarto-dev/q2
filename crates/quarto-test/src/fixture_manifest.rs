@@ -64,6 +64,11 @@ pub struct ManifestEntry {
     pub expect_fail: BTreeMap<String, String>,
     /// The tools the document's `tests.run.requires` names.
     pub requires: Vec<String>,
+    /// `split-of = "<path>"`: this document is the expected-failure twin of
+    /// another entry, split off by the LaTeX test audit (plan 3.2) so that the
+    /// original keeps only live assertions. The twin carries the failing ones
+    /// under its own `expect-fail` tag.
+    pub split_of: Option<String>,
 }
 
 /// Parse the text of a manifest. Structural problems come back as messages.
@@ -121,11 +126,20 @@ pub fn parse_manifest(text: &str) -> Result<Vec<ManifestEntry>, String> {
                 requires.push(name.to_string());
             }
         }
+        let split_of = match table.get("split-of") {
+            None => None,
+            Some(v) => Some(
+                v.as_str()
+                    .ok_or_else(|| format!("`split-of` of {path} must be a string"))?
+                    .to_string(),
+            ),
+        };
         entries.push(ManifestEntry {
             path,
             gates,
             expect_fail,
             requires,
+            split_of,
         });
     }
     Ok(entries)
@@ -184,6 +198,22 @@ pub fn check_manifest_dir(dir: &Path) -> Vec<String> {
                 dir.display(),
                 entry.path
             ));
+        }
+        if let Some(original) = &entry.split_of {
+            if !entries.iter().any(|e| &e.path == original) {
+                problems.push(format!(
+                    "{}: {} split-of `{original}` is not listed",
+                    dir.display(),
+                    entry.path
+                ));
+            }
+            if entry.expect_fail.is_empty() {
+                problems.push(format!(
+                    "{}: {} is a split twin without an expect-fail tag of its own",
+                    dir.display(),
+                    entry.path
+                ));
+            }
         }
         for gate in &entry.gates {
             if !KNOWN_GATES.contains(&gate.as_str()) {
@@ -377,6 +407,35 @@ mod tests {
         assert!(p.contains("listed twice"), "{p}");
         assert!(p.contains("gone.qmd does not exist"), "{p}");
         assert!(p.contains("unknown gate `wifi`"), "{p}");
+    }
+
+    #[test]
+    fn split_twin_must_name_a_listed_original_and_carry_its_own_tag() {
+        let t = tempfile::tempdir().unwrap();
+        write(t.path(), "a.qmd", "x");
+        write(t.path(), "a-xfail.qmd", "x");
+        write(
+            t.path(),
+            MANIFEST_NAME,
+            "[[fixture]]\npath = \"a.qmd\"\n[[fixture]]\npath = \"a-xfail.qmd\"\nsplit-of = \"a.qmd\"\nexpect-fail = { latex = \"plan 4.2: x\" }\n",
+        );
+        assert_eq!(check_manifest_dir(t.path()), Vec::<String>::new());
+        let entries = load_manifest(t.path()).unwrap();
+        assert_eq!(entries[0].split_of, None);
+        assert_eq!(entries[1].split_of.as_deref(), Some("a.qmd"));
+
+        // A twin of an unlisted original, and a twin with no tag of its own.
+        write(
+            t.path(),
+            MANIFEST_NAME,
+            "[[fixture]]\npath = \"a.qmd\"\n[[fixture]]\npath = \"a-xfail.qmd\"\nsplit-of = \"nope.qmd\"\n",
+        );
+        let p = check_manifest_dir(t.path()).join("\n");
+        assert!(p.contains("split-of `nope.qmd` is not listed"), "{p}");
+        assert!(
+            p.contains("a-xfail.qmd is a split twin without an expect-fail"),
+            "{p}"
+        );
     }
 
     #[test]

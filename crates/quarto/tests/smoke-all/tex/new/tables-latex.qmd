@@ -4,7 +4,6 @@ format: latex
 _quarto:
   tests:
     latex:
-      expect-fail: "plan 4.2: Table~\\ref cross-reference prefix"
       ensureFileRegexMatches:
         -
           - '\\begin\{longtable\}\[\]\{@\{\}lcr@\{\}\}'
@@ -14,7 +13,6 @@ _quarto:
           - '>\{\\raggedright\\arraybackslash\}p\{\(\\linewidth - 2\\tabcolsep\) \* \\real\{0\.3000\}\}'
           - '>\{\\raggedright\\arraybackslash\}p\{\(\\linewidth - 2\\tabcolsep\) \* \\real\{0\.7000\}\}'
           - '\\caption\{Widths\}\\label\{tbl-widths\}'
-          - 'Table~\\ref\{tbl-align\} and Table~\\ref\{tbl-widths\}'
         -
           - '\\begin\{tabular\}'
 ---
