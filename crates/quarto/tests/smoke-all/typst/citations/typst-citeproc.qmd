@@ -9,16 +9,15 @@ _quarto:
   tests:
     typst:
       ensureTypstFileRegexMatches:
-      - ['<refs>', '<ref-Cronbach_1951>']
+      - ['<refs>', '<ref-Cronbach_1951>', 'Structure of Tests\.”']
       - ['\#bibliography\([^)]*\)']
       ensurePdfRegexMatches:
-      # Citeproc reads "p. 42" as a page locator and the style prints it as
-      # "42", as Q1's fixture expects. Typst's own citation code keeps "p.",
-      # which the no-citeproc fixture asserts.
-      # Pandoc collapses the same-author cluster to "(Cronbach 1951a, 1951b)";
-      # Q2's citeproc repeats the author ("; Cronbach 1951b"), so accept both
-      # (see bd-citeproc-cluster-collapse-kns8uggw).
-      - ['\(Cronbach 1951a[,;] (Cronbach )?1951b\)', '\(Cronbach 1951a, 42\)']
+      # All three match pandoc --citeproc: the same-author cluster collapses,
+      # "p. 42" is read as a page locator and printed as "42" (as Q1's fixture
+      # expects), and the period sits inside the closing quote in the
+      # bibliography. Typst's own citation code keeps "p.", which the
+      # no-citeproc fixture asserts.
+      - ['\(Cronbach 1951a, 1951b\)', '\(Cronbach 1951a, 42\)']
       - []
       noErrors: default
 ---
