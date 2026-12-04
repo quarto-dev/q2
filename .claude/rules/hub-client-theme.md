@@ -1,3 +1,9 @@
+---
+paths:
+  - "hub-client/**/*.css"
+  - "hub-client/src/**/*.tsx"
+---
+
 # hub-client theming
 
 ## Avoid transparency in theme colors

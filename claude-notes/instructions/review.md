@@ -7,7 +7,7 @@
 - **Plan-driven execution the user has already approved** (a plan document with phases, user said "go ahead"): **commit-and-continue at clean phase boundaries.** A phase boundary is clean when the checklist passes and the full workspace test suite is green. Report the commit in the running summary; do not stop to ask. (Policy set 2026-08-10, project-profiles session.)
 - **Anything else** (ad-hoc changes, work outside an approved plan, a phase that ended dirty — failing tests, skipped items, surprising snapshot diffs): report and **wait for approval before committing**.
 
-Pushing always requires explicit approval regardless of mode (see CLAUDE.md).
+Pushing always requires explicit approval regardless of mode (see AGENTS.md).
 
 ## Determinism
 
@@ -50,8 +50,7 @@ cargo llvm-cov --package <crate-name> --html
 # Coverage for specific test
 cargo llvm-cov --package <crate-name> --html -- <test-name>
 
-# Open the HTML report
-open target/llvm-cov/html/index.html
+# Open the HTML report: target/llvm-cov/html/index.html
 ```
 
 ### Coverage Guidelines
@@ -70,7 +69,7 @@ When adding tests, prioritize:
 
 ## Code Quality
 
-- [ ] No TODO comments without beads issue IDs
+- [ ] No TODO comments without braid strand ids
 - [ ] `cargo fmt` has been run on changed files
 - [ ] `cargo clippy` passes (or warnings explained)
 - [ ] No over-engineering: only changes directly requested or clearly necessary

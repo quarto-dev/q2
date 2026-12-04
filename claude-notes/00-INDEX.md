@@ -2,7 +2,7 @@
 
 <!-- quarto-error-code-audit-ignore-file -->
 
-This directory contains notes about the Kyoto project - exploring a Rust port of Quarto CLI.
+This directory contains notes about Quarto 2 (q2), the Rust implementation of Quarto. Much of the material at this top level is historical (from when the project was the "Kyoto" exploration); current conventions live in `AGENTS.md` and `instructions/`.
 
 We track work in `braid` instead of Markdown. Run `braid --help` to see how. Keep using markdown files to provide information to the user, but use `braid` to track your own work, project dependencies, etc.
 

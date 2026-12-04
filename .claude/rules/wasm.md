@@ -1,3 +1,9 @@
+---
+paths:
+  - "crates/**/*.rs"
+  - "crates/**/Cargo.toml"
+---
+
 # WASM Code Rules
 
 ## Never add `test` to wasm32 cfg guards

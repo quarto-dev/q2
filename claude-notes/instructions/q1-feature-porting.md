@@ -108,7 +108,7 @@ known-bad behavior as a passing assertion.
 
 ## Phase D — Implement, one gap at a time
 
-Strict TDD loop per gap (non-negotiable, per CLAUDE.md): failing test →
+Strict TDD loop per gap (non-negotiable, per AGENTS.md): failing test →
 verify the failure is the expected one → fix → test green → full
 `cargo nextest run --workspace` (monorepo: your pampa change breaks
 quarto-core consumers; the meta-structuring change here broke video's

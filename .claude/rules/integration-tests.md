@@ -1,3 +1,9 @@
+---
+paths:
+  - "crates/*/tests/**"
+  - "crates/*/Cargo.toml"
+---
+
 # Integration test layout
 
 All integration tests in this workspace live in

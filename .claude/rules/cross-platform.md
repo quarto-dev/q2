@@ -1,3 +1,9 @@
+---
+paths:
+  - "crates/**/*.rs"
+  - "crates/**/Cargo.toml"
+---
+
 # Cross-Platform Compatibility
 
 This codebase runs on Windows, macOS, and Linux. All code must compile and pass tests on all three platforms.
