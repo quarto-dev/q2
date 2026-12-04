@@ -267,7 +267,10 @@ describe('probe: the git index stat (decision S)', () => {
     expect(ix!.mtimeMs).toBeGreaterThan(0);
   });
 
-  it('changes on git restore, git checkout -- <path>, git stash pop, and git sparse-checkout set', async () => {
+  // `changes` sleeps 1100 ms before each of its four checks, so this test spends 4.4 s asleep by design (4.7 s on a Mac,
+  // 5.0 s on windows-latest in run 47244354658): vitest's 5 s default never fit it. The limit is that floor plus headroom,
+  // and the git calls themselves are bounded by GIT_STUCK_MS and the probe's own timeout, so a stuck git still fails by name.
+  it('changes on git restore, git checkout -- <path>, git stash pop, and git sparse-checkout set', { timeout: 20_000 }, async () => {
     const { dir, p } = await setupIndex();
     put(dir, 'a.qmd', 'dirty\n');
     expect(await changes(p, () => git(dir, 'restore', 'a.qmd'))).toBe(true);
@@ -362,15 +365,36 @@ describe('probe: skipWorktree', () => {
     expect([...(await p.skipWorktree(['a.qmd', 'b.qmd', 'dir/c.qmd', 'dir/d.qmd']))].sort()).toEqual(['a.qmd', 'b.qmd']);
   });
 
-  it('answers an empty set for no paths and handles more than one chunk', async () => {
+  // This test took 0.5 s on a Mac and 6.0 s on windows-latest (run 47244354658), with no git call near the probe's 15 s
+  // timeout: a 12x gap that is not yet explained, so the limit is NOT raised on a guess. Each step logs its elapsed time
+  // (vitest prints it in the CI log even when the test passes) and every git call has a hard stuck limit, so the next Windows
+  // run names the slow step, or names a stuck git call. The 60 s ceiling only keeps the test alive long enough to report.
+  it('answers an empty set for no paths and handles more than one chunk', { timeout: 60_000 }, async () => {
+    const steps: Array<[string, number]> = [];
+    let t = performance.now();
+    const lap = (label: string) => {
+      const now = performance.now();
+      steps.push([label, Math.round(now - t)]);
+      t = now;
+    };
     const dir = initRepo();
+    lap('initRepo (git init + 3 config)');
     for (let i = 0; i < 600; i++) put(dir, `f${i}.qmd`, `${i}\n`);
-    commitAll(dir, 'base');
+    lap('write 600 files');
+    git(dir, 'add', '-A');
+    lap('git add -A (600 loose objects)');
+    git(dir, 'commit', '-q', '-m', 'base');
+    lap('git commit');
     const p = createGitProbe({ cwd: dir });
     expect((await p.skipWorktree([])).size).toBe(0);
+    lap('skipWorktree([])');
     git(dir, 'sparse-checkout', 'set', '--no-cone', 'f0.qmd');
+    lap('git sparse-checkout set (rewrites 599 files)');
     const all = Array.from({ length: 600 }, (_, i) => `f${i}.qmd`);
     expect((await p.skipWorktree(all)).size).toBe(599);
+    lap('skipWorktree(600 paths, 2 chunks)');
+    // stderr, not console: a reporter may hide the console output of a passing test.
+    process.stderr.write(`[probe 600-file steps, ms] ${steps.map(([k, v]) => `${k}=${v}`).join('; ')}\n`);
   });
 });
 

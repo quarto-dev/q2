@@ -16,8 +16,11 @@ export function cleanupTempDirs(): void {
   for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true });
 }
 
+/** A git call that has not finished after this long is stuck, not slow: fail it by name (ETIMEDOUT) instead of at the test's limit. */
+export const GIT_STUCK_MS = 60_000;
+
 export function git(cwd: string, ...args: string[]): string {
-  return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: GIT_STUCK_MS }).trim();
 }
 
 export function initRepo(opts: { autocrlf?: boolean } = {}): string {

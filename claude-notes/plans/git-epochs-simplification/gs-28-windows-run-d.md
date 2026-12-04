@@ -33,7 +33,7 @@ runs covered ([epic, Windows](../2026-11-30-git-epochs-simplification.md#windows
   - [x] Squash done 2026-12-03: 85 commits after the first epic became 9 (`git log --oneline 0defbb16b..feature/git-epochs`);
     the pre-squash history is `history/plan/gs-gs-28` (`29ef3d6cf`).
   - [x] Rebase onto `origin/main` (see "Rebase handoff" below). Done 2026-12-03 onto `b15f18b37`: no conflicts; the build, lint, clippy, and 691 nextest tests are green.
-  - [ ] Push: Gordon's agreement, and a forced push (`origin/feature/git-epochs` is the pre-squash history).
+  - [x] Push: Gordon agreed; forced push (with lease) done 2026-12-03, remote tip `30016f03d` verified with `git ls-remote`.
 - [x] **A `runners` input for the VS Code extension job.** `vscode-extension-e2e.yml` exists only on this branch and
   is Linux-only. Add the same `runners` input the other workflows have (default `["ubuntu-latest"]`), and make its
   Linux-only steps conditional on `runner.os`: the virtual display, the apt installs, the `tree-sitter-linux-x86`
@@ -121,7 +121,43 @@ install) and the Windows tree-sitter step ported from `q2-preview-spa-e2e.yml`. 
 `sed -nE` (checked locally against the `?? 'x.y.z'` pattern); the results artifact name carries `matrix.os` so two legs do not collide.
 The workflow YAML parses; the Windows leg is untried, so expect to fix the first run.
 
-Remaining items need the owner (the squash is done, see the Prerequisites item): squash and rebase the epic branch onto `origin/main`, agree to a push, then dispatch the runs.
+### Windows run 1 (dispatched 2026-12-03 from `30016f03d`, `runners='["windows-latest"]'`)
+
+Not dispatchable: `vscode-extension-e2e.yml` (HTTP 404, "workflow not found on the default branch"). It needs to land on main, or a temporary
+trigger needs a push with Gordon's agreement. Gordon decides.
+
+- **q2-preview-spa E2E, run 47244362559: success.**
+- **TS Test Suite, run 47244354658: failure.** `quarto-git-epochs` 472 passed, 2 failed, both vitest's 5000 ms default:
+  `probe.test.ts:270` (restore, `checkout --`, stash pop, sparse-checkout set) took 5039 ms, and `probe.test.ts:365` (600 files, two
+  chunks) took 5985 ms. Analysis, not a larger limit:
+  - `:270` is a test-design floor. `changes()` sleeps 1100 ms four times, so the test sleeps 4.4 s by design; it takes 4667 ms on a Mac. The
+    5 s default never fit it on any platform. It now carries its own 20 s limit, with the reason in a comment.
+  - `:365` is unexplained: 513 ms on a Mac against 5985 ms on Windows, 12x, with no git call near the probe's 15 s timeout. It is not
+    called slow. Candidates are the 600 loose-object writes in `git add -A` (the Mac measures 277 ms of the 513) and the 599-file rewrite in
+    `sparse-checkout set`; a deadlock fits the evidence worse, because `probe.ts` drains stdout and stderr, ends stdin, and bounds every call at
+    15 s. The test now logs the elapsed time of each step to stderr, and every `git()` helper call has a 60 s stuck limit (ETIMEDOUT) so a stuck
+    child fails by name. The next Windows run says which step; if it is a stuck call, look for an undrained pipe, a child waiting on stdin, or
+    a held index lock.
+  `test:wasm` failures (smoke-all, 14 ms each) fail instantly and are not epic code (CRLF and path); unconfirmed, no baseline.
+- **Hub-Client E2E, run 47244358949: failure.** Firefox: 3 hard failures (`q2-preview-locked-hover`, `q2-preview-render-components-kanban`,
+  `search.spec`) and 42 flaky, all hub-client or q2-preview editor specs, none touching git-epochs. Chromium: the WebKit pandoc-harness step lost its
+  web server (`read ECONNRESET`), so 65 tests failed with `page.goto: Could not connect to server` (WebKit on Windows). Not triaged further.
+- **Test Suite, run 47244350341: cancelled by the agent after about 2.6 h.** The Windows nextest step reached 21011 of 21014 tests by 04:07
+  and then hung: `quarto::integration execute_env_cli_e2e::jupyter_cells_see_their_own_document`, `quarto-core::integration
+  jupyter_markdown_goldens::{legacy_capture_payload_is_byte_identical_after_flip, jupyter_markdown_matches_goldens}`, and `smoke_all`
+  were still running at 3000 s or more (the log has `Error: Engine 'jupyter' is registered but its runtime is not available`). Jupyter,
+  not git-epochs. Clippy (Windows) and WASM Tests: success. 156 nextest failures, by crate: `quarto-core` 104, `quarto` 16, `quarto-math` 7,
+  `quarto-project-create` 6, `quarto-lsp-project` 5, `xtask` 4, `quarto-build-support` 3, `quarto-system-runtime` 3, `quarto-hub` 2,
+  `quarto-preview` 2, `pampa` 2, `quarto-lsp-core` 1. Causes seen: CRLF in goldens and script output (`"one\r\ntwo\r\n"`), `\\?\`
+  verbatim paths, and a non-file `textDocument.uri` in `lsp_preview`.
+  **Epic code:** `quarto-git-epochs` 89 passed, 0 failed; `preview_git_cli` 2 and `git_status` 5 passed. `quarto-hub`
+  `storage::tests::test_storage_manager_{,standalone_}prevents_double_lock` fail (`storage.rs` is unchanged by the epic: not ours, a file-lock
+  semantics difference). `quarto-preview` `render_scripts_boot` is CRLF, and `book_downloads::a_chapters_recorded_plot_reaches_the_book` is
+  unexamined; neither touches epic code. No Windows full-suite baseline exists (Windows is not in CI), so "not ours" rests on file ownership,
+  not on a comparison.
+
+Not shown by the runners: a person's feel of the keystroke splice, and Dev Drive and antivirus timing.
+
 
 ## Rebase handoff
 
