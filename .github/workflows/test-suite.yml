@@ -502,6 +502,15 @@ jobs:
           which mktexpk mf-nowin mf cm-super 2>&1 || true
           find "$root/texmf-dist/fonts/type1/public/cm-super" -maxdepth 1 2>&1 | head -3 || true
           tlmgr list --only-installed cm-super 2>&1 | head -5 || true
+          # Run 47269572324: lualatex failed with `module 'lualatexquotejobname.lua' not
+          # found` (the file ships in the tex-ini-files package). Is it on disk, in ls-R,
+          # and does kpathsea find it from here?
+          echo "--- lualatexquotejobname.lua ---"
+          find "$root/texmf-dist/tex/latex/tex-ini-files" -maxdepth 1 -name 'lualatexquotejobname.lua' 2>&1 | head -3
+          grep -c 'lualatexquotejobname.lua' "$root/texmf-dist/ls-R" 2>&1 || true
+          kpsewhich lualatexquotejobname.lua 2>&1 || echo "kpsewhich: not found"
+          kpsewhich -var-value=LUAINPUTS 2>&1 | head -3
+          ls -la "$root/texmf-dist/ls-R" "$root/texmf-var/ls-R" 2>&1 | head -4
 
       # Opt-in (the pk-repro input). Decides whether concurrent first-time
       # bitmap-font generation fails: run N pdflatex processes at once with the
@@ -518,15 +527,18 @@ jobs:
             for i in $(seq 1 $n); do
               d="$work/$round-$i"; mkdir -p "$d"
               printf '%s\n' '\documentclass{article}' '\usepackage[T1]{fontenc}' '\begin{document}' 'The office offers fi, fl and ffi ligatures.' '\end{document}' > "$d/doc.tex"
-              ( cd "$d" && pdflatex -interaction=nonstopmode -halt-on-error doc.tex > out.txt 2>&1; echo $? > status ) &
+              # `set +e`: the step runs with `-e`, which ends this subshell on a pdflatex
+              # failure before `status` is written (run 47269572324 lost the exit code
+              # and the failure that way).
+              ( set +e; cd "$d"; pdflatex -interaction=nonstopmode -halt-on-error doc.tex > out.txt 2>&1; echo $? > status ) &
               pids+=($!)
             done
             wait "${pids[@]}"
             fails=0
             for i in $(seq 1 $n); do
-              st=$(cat "$work/$round-$i/status")
+              st=$(cat "$work/$round-$i/status" 2>/dev/null || echo missing)
               echo "$round $i: exit $st"
-              if [ "$st" != 0 ]; then fails=$((fails+1)); tail -15 "$work/$round-$i/doc.log"; fi
+              if [ "$st" != 0 ]; then fails=$((fails+1)); tail -15 "$work/$round-$i/doc.log" 2>/dev/null || tail -15 "$work/$round-$i/out.txt"; fi
             done
             echo "== $round: $fails of $n failed"
           }
