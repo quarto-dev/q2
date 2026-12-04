@@ -25,7 +25,7 @@ WASM rebuild is needed for a changelog-only edit.
 
 ### 2026-12-03
 
-- [`8a43430bd`](https://github.com/quarto-dev/q2/commits/8a43430bd): The editor now shows a dismissible notice when the project owner discards uncommitted changes to the open file
+- [`596be5e2a`](https://github.com/quarto-dev/q2/commits/596be5e2a): The editor now shows a dismissible notice when the project owner discards uncommitted changes to the open file
 
 ### 2026-11-24
 
