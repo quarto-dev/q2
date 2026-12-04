@@ -9,6 +9,7 @@ import {
   ProjectDocument,
   ProjectFileToolbar,
   ProjectFileTree,
+  ProjectHistory,
   ProjectOutline,
   ProjectPreview,
   ProjectProvider,
@@ -327,9 +328,8 @@ function ConnectPage() {
               </aside>
             )}
           </div>
-          {fullscreen === false && <footer className="cn-bar">
-            <small>› Version history</small>
-            <ProjectSyncStatus scope="document" />
+          {fullscreen === false && <footer>
+            <ProjectHistory statusSlot={<ProjectSyncStatus scope="document" />} />
           </footer>}
         </main>
       </div>

@@ -154,10 +154,6 @@
   font-size: 9px;
 }
 
-.cn-bar>small {
-  flex: 1;
-}
-
 /* The top bar: two equal columns around the layout buttons, which keeps
    them at the bar's center whatever the sides hold. `minmax(0, …)` lets a
    side go narrower than its content; flex sides would not, and a narrow
@@ -190,6 +186,17 @@ div.cn-bar {
   min-height: 0;
   display: flex;
   padding-right: 4px;
+}
+
+/* The version-history bar sits on the card, not on a strip of its own. */
+.cn-card .replay-drawer {
+  border-top: none;
+  background: var(--cn-card-bg);
+}
+
+/* The editor is disabled while a past version is on show. */
+.cn-card .project-document--replaying {
+  opacity: 0.6;
 }
 
 /* Fullscreen: the card loses its frame and the preview fills the page. */
