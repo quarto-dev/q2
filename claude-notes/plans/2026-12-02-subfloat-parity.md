@@ -12,7 +12,7 @@ panels, Typst, LaTeX and docx). **Decided by Gordon (2026-12-03): the parity tar
 (`QUARTO_CLI_PIN`, `crates/quarto-core/src/pandoc_filters/mod.rs`). Read pin source through `git show v1.11.6:<file>`; render with the
 closest binary (1.11.9 in Positron, or the dev build) and record any behavior that differs from the pin. Review 2 checked that every
 Quarto 1 commit this plan cites is an ancestor of the pin and that nothing relevant changed between the pin and `07cd4e352`, which
-the "Evidence" reads below used: only line numbers moved. No design question is decided; Phase 3 stays open. It replaces the 2026-11-09 draft
+the "Evidence" reads below used: only line numbers moved. No design question is decided; Phase 3 stays open. **GitHub #1309 (a user report of hand-written subfigures numbered as separate figures, with no HTML layout) is solved by this plan** (Gordon, 2026-12-04); it is the real-user evidence for Phase 3 R1. It replaces the 2026-11-09 draft
 (`2026-11-09-subfloat-parity-draft.md`, deleted in the commit that added the first version of this file). It was written
 from a read of the code and of Quarto 1's Lua, TypeScript, R and git history at `external-sources/quarto-cli` `07cd4e352`
 (v1.12.3-30; q2 pins v1.11.6, see Phase 0), in a tree at `630fb671b`. Marks: (read) I read the code or the history,
@@ -38,6 +38,7 @@ and a duplicate-id rule; `clear_matching_id` stays; five decisions were added to
 | `bd-gbaykhth` | The Jupyter family had no panel synthesis for `fig-subcap` and `tbl-subcap`. Figures are done by OPR-7j; tables are not. |
 | `bd-au5gts6e` | knitr numbers the panels of a multi-plot `fig-subcap` cell as separate figures. Probably the same root cause as the missing parent link (guess; Phase 2 confirms). |
 | `bd-lnb5x22l` | Lightbox galleries for subfigures. Follow-on; blocked by `bd-plcqhfcn`. |
+| GitHub [#1309](https://github.com/quarto-dev/q2/issues/1309) | "Subfigures are numbered as separate figures, and `layout-ncol` has no effect in HTML" (open, filed 2026-11-24 by a user on Windows with q2 0.47.0). Three parts: numbering ("(a)" and "(b)" under the parent, in references), no HTML layout panel, docx subfigure widths. **This plan solves it** (Gordon, 2026-12-04): numbering by D4 and promotion, layout and docx widths by Phase 7 (Phase 3 N-5). Cite it in every PR and close it when all three parts land. |
 
 **Related:** [OPR-7j](2026-11-10-opr-7j-group-caption-and-panel-ids.md) (done: group caption and panel ids for every engine),
 [the float layout class taxonomy](../designs/float-layout-class-taxonomy.md) (the HTML classes, designed, not implemented),
@@ -532,7 +533,7 @@ Questions raised after review 1 (options and consequences in [review 2](../resea
 does *not* count an unlabeled `tbl-subcap` cell in table numbering (ran, 2026-12-04); it keeps an anonymous id on the cell and prints
 the captions as literal `A {#tbl-anonymous-N-1}` text. Options (a) and (c) of Q3 therefore number something Quarto 1 does not.
 
-- [ ] **R1: hand-written subfigures and subtables** (`::: {#fig-x layout-ncol=2}` holding images with ids). q2 numbers their
+- [ ] **R1: hand-written subfigures and subtables** (`::: {#fig-x layout-ncol=2}` holding images with ids; GitHub #1309 is a user report of exactly this, using the q2 Figures guide example). q2 numbers their
       panels as separate figures today, so D4 renumbers them like cell groups and Q2's reach is every document that uses the
       documented panel syntax, not only groups on three engines (about 52 of Quarto 1's own test documents and 15 of q2's contain the
       shape; a heuristic). Options: (a) in the first slice, in the same change as cell groups (the model is the same); (b) a named
@@ -544,7 +545,7 @@ the captions as literal `A {#tbl-anonymous-N-1}` text. Options (a) and (c) of Q3
       Lua filters, and adds a qmd versus Pandoc difference for `migrating-markdown.qmd`); (c) a new normalization step before the sugar
       transform (the same as (a) with more plumbing). Either way it runs before `CrossrefIndexTransform`, makes silent duplicate ids
       visible (Q-15-1) and must keep `clear_matching_id` working.
-- [ ] **R3: the user-filter API surface.** Quarto 1 exposes float fields only incidentally (none documented); q2 HTML user filters
+- [ ] **R3: the user-filter API surface** (review 2, after discussion: React reads `plain_data` too, so the keys are written regardless; the open part is only the shape and whether to promise Lua exposure). Quarto 1 exposes float fields only incidentally (none documented); q2 HTML user filters
       never see a float node. Options: (a) promise nothing and write only what the model needs (`parent_id`, subfloat `order` in
       `plain_data`); (b) promise Quarto 1's observable shape (`parent_id` a string, absent on top-level floats; `order` as
       `{section = nil, order = n}` for a subfloat; no earlier than the Crossref phase) for when custom nodes reach user Lua.
@@ -560,12 +561,12 @@ the captions as literal `A {#tbl-anonymous-N-1}` text. Options (a) and (c) of Q3
       `order.order`, so a panel would print as a chapter-level number. Detail, not a decision unless Gordon disagrees: add `parent`
       and the subref label with `#[serde(default)]`, compose from the parent's seeded number (Phase 5). The document profile carries
       no crossref data and needs no version bump.
-- [ ] **N-1** hand-written panels in the first slice (same as R1). **N-2** promotion as a standalone fix, with a release note line for
-      the duplicate ids it exposes. **N-3** the knitr `fig-cap` wrapper (`crossref/codeblock_shorthand.rs`): pass `fig-cap` to knitr
-      for multi-plot cells as `hooks.R` expects (fixes k03's empty float), or reproduce its result in the presenter. **N-4** the
+- [ ] **N-1** hand-written panels in the first slice (same as R1). **N-2** promotion as a standalone fix (Gordon, 2026-12-04: it is fixed as part of this plan; no strand), with a release note line for
+      the duplicate ids it exposes. **N-3** the knitr `fig-cap` wrapper (`crossref/codeblock_shorthand.rs`, a pre-engine pass that turns a cell with a crossref `label` and `fig-cap` into `Div#fig-x` with the caption as its trailing paragraph and removes both options from the cell, before plot counts exist): pass `fig-cap` to knitr
+      for multi-plot cells as `hooks.R` expects (fixes k03's empty float), or reproduce its result in the presenter. **Gordon prefers a presenter change (2026-12-04); open snag, see review 2: the presenter runs after the engine but cannot remove the wrapper Div or recover the consumed `fig-cap`, so a presenter-only fix needs one of the options listed there.** **N-4** the
       order of subfloats in three-deep nesting: Quarto 1's HTML numbers the deepest first, Typst numbers in document order; D4's
-      "sort by document position" gives the Typst order. **N-5** layout of hand-written panels: q2 lays out cells, not a float div
-      with `layout-ncol`, so numbering and layout are separate slices. **N-6** the Rust numbering function and Typst's counters can
+      "sort by document position" gives the Typst order. **N-5** layout of hand-written panels (GitHub #1309's second and third parts, with docx subfigure widths): q2 lays out cells, not a float div
+      with `layout-ncol`, so numbering and layout are separate slices; this plan owns both, in that order. **N-6** the Rust numbering function and Typst's counters can
       drift silently, so test the function against Typst's printed numbers and that a new `parent_id` wire key leaves Typst output
       unchanged. **N-7** a LaTeX table group must never nest a `longtable` in a subtable (fatal in Quarto 1); a Phase 6 case when
       workspace-2's output can run.
@@ -625,7 +626,11 @@ Q1 (a, b or c) may change which rows the group-rule tests pin.
 - [ ] The preview renderer is **required**, not conditional: `data-qf-subfloat` needs the pampa HTML writer's figcaption classes
       (`pampa/src/writers/html.rs`, `QfCaptionKvs::caption_classes`) *and* the duplicate in
       `ts-packages/preview-renderer/src/q2-preview/blocks/Figure.tsx` (not under `hub-client/`), or `domParity.test.ts` fails.
-      Numbers and caption text need no `Figure.tsx` change (preview runs `crossref-render`). Rebuild the preview chain for the
+      **Correction (review 2):** the preview does *not* run `crossref-render` (it is in `Q2_PREVIEW_TRANSFORM_EXCLUDED`,
+      `pipeline.rs`), and React draws `FloatRefTarget` itself: `ts-packages/preview-renderer/src/q2-preview/custom/FloatRefTarget.tsx`
+      reads `plain_data.order.order` and composes "Figure N" from it. So that component needs real changes: read `parent_id` and the
+      sub-index, print "(a)" in place of "Figure N", and show the label without re-implementing the letter style in TypeScript,
+      which is why Rust writes the finished label into `plain_data` (the Phase 5 pre-resolution Gordon agreed to on 2026-12-04). Rebuild the preview chain for the
       `ts-packages` bundle (see AGENTS.md) and look at a nested `Figure` in a browser.
 - [ ] The shim for the external-numbering formats (Q4, option a or b): `quarto2-shim.lua` passes `parent_id` and `has_subfloats`
       and the subfloat number, and handles subfloat refs (it scopes them out today at :465-467 and :546-561).
@@ -662,7 +667,7 @@ Q1 (a, b or c) may change which rows the group-rule tests pin.
       (`d0d9774bd`) and forwards `fig-pos` and `fig-env` from subfloat to parent (`44c36a21b`); each needs a case.
 - [ ] Raw HTML, raw LaTeX and paged-HTML tables (the second table slice), only as far as the corpus shows demand, each with a
       parity case; if a case is not ported, sign it in the allowlist.
-- [ ] `layout-ncol` and `layout-nrow` as far as the corpus requires (Q7). `transforms/layout_panel.rs` (Finalization, after
+- [ ] `layout-ncol`, `layout-nrow` and `layout` on a float div, and docx subfigure widths: GitHub #1309's second and third parts, so required, not "as far as the corpus requires" (Q7, N-5). `transforms/layout_panel.rs` (Finalization, after
       `crossref-render`, HTML and revealjs) already computes widths and wraps cells; its module doc (lines 58-63) says it does
       not do subfloat identity. It can read the rendered Figure's `data-qf-subfloat` to add `quarto-layout-cell-subref` and
       `data-ref-parent` (small); forwarding the computed width into the subfloat, as Quarto 1's `forward_widths_to_subfloats`
@@ -680,6 +685,7 @@ Q1 (a, b or c) may change which rows the group-rule tests pin.
 - [ ] `q2 render --strict` on every changed note; `cargo clippy -p quarto-core --all-targets -- -D warnings` and
       `cargo nextest run -p quarto-core`; recommend `cargo xtask verify` before the push.
 - [ ] Reconcile this checklist against what landed, then follow up the lightbox strand (`bd-lnb5x22l`).
+- [ ] Cite GitHub #1309 in each PR of this epic; close it (or split what remains) once numbering, HTML layout and docx widths are all verified against its repro (the q2 Figures guide example).
 
 ## Risks and open items
 

@@ -26,7 +26,8 @@ Seven findings. The first four change what the plan thinks the problem is.
    "Figure 1" and "Figure 2", the group "Figure 3", the later figure 4. A `tbl-` div does the same (group "Table 3"). The same
    div without `layout-ncol` fails identically, so layout is not the cause. q2's own `docs/guides/authoring/figures.qmd` documents this exact
    form and its "(a) Surus" result. So Q2's blast radius is not "groups on knitr, Jupyter and Julia"; it is every document that uses
-   the documented Quarto 1 panel syntax. A rough scan found nested id'd divs in 52 of Quarto 1's own `tests/docs` files (61 divs: 46
+   the documented Quarto 1 panel syntax. A user has already reported it: GitHub
+   [#1309](https://github.com/quarto-dev/q2/issues/1309) (open since 2026-11-24, using the Figures guide example), which this epic solves. A rough scan found nested id'd divs in 52 of Quarto 1's own `tests/docs` files (61 divs: 46
    figure, 15 table; `scan.py`, a heuristic) against 45 files that use `fig-subcap` or `tbl-subcap`, and in 15 files of q2's own
    repository (docs, the Typst smoke tests `orange-book` and `margin-layout`, Pandoc goldens).
 2. **q2 does not lay out `layout-ncol` on a float div either.** (ran) In the same document q2's HTML has the panels stacked inside
@@ -150,7 +151,7 @@ measurement of notebooks with markdown image outputs and `fig-subcap`.
 
 ### B.1 Hand-written subfigures
 
-Measured; see finding 1 and the table below. **Recommend** adding them to Phase 3 as part of Q2's scope statement (they are why Q2's
+Measured; see finding 1 and the table below. GitHub #1309 is a user report of exactly this case, so it is not hypothetical. **Recommend** adding them to Phase 3 as part of Q2's scope statement (they are why Q2's
 answer is "a note", not "a switch") and to Phase 0 as the primary case class. Quarto 1 and q2 compared (HTML unless noted):
 
 | Case | Quarto 1 | q2 0.47.0 |
@@ -411,6 +412,49 @@ Not done: LaTeX compiled or run in q2 (no TeX, and 0.47.0 emits no LaTeX); Julia
 pin binary (1.11.9 and the dev build stand in); the three-deep and id-less-image cases on docx; whether the `subfigures-latex` smoke test
 fails today; a count of how many real user documents are affected (the scan is a heuristic over test documents).
 
+## After discussion (2026-12-04, later the same day)
+
+Recorded here so the note does not contradict what Gordon said. None of it is a design decision except where it says "Gordon".
+
+- **GitHub #1309 is solved by this epic** (Gordon). It reports hand-written subfigures numbered as separate figures, no HTML layout
+  panel for `layout-ncol`, and docx subfigure image widths (5.56 in against Quarto 1's 3.25 in). I missed it in the first pass;
+  the plan now cites it in its tracking table, R1, N-5, the Phase 7 layout item and Phase 8 (cite it in every PR; close it when the
+  three parts land). Its second and third parts are Phase 7 items that the plan had labeled "as far as the corpus requires"; they are
+  required. A triage comment on the issue (2026-11-25) already notes it holds three problems.
+- **Promotion is fixed as part of the plan** (Gordon); no strand. Where it lives is still R2.
+- **Correction to the preview item.** I wrote that numbers need no `Figure.tsx` change because the preview runs `crossref-render`. That
+  is false (read): `crossref-render` is in `Q2_PREVIEW_TRANSFORM_EXCLUDED`, and React draws `FloatRefTarget` from `plain_data`
+  (`custom/FloatRefTarget.tsx` composes "Figure N" from `plain_data.order.order`). The preview therefore needs real changes, and
+  the keys `parent_id` and the sub-index go in `plain_data` whatever happens to Lua exposure. That changes R3's recommendation: write
+  the keys (forced), fix their shape now so a later Lua exposure inherits it, and treat Lua exposure itself as a separate plan (pampa's
+  Lua engine tags custom nodes just `Custom`, so a `FloatRefTarget` handler warns Q-11-7; exposing them needs dispatch, accessors,
+  write-back and a position story). Rust writing the finished label ("(a)", "Figure 2") into `plain_data` keeps the letter style out of
+  TypeScript. Gordon agreed on 2026-12-04 to pre-resolve in Phase 5.
+- **"External format" defined.** The formats where q2 sets `crossref-numbering: external`: docx, pptx, odt, gfm and the four Pandoc
+  HTML slide formats (S5, DZSlides, Slidy, Slideous) (read, `pandoc_filters/params.rs`). Typst and LaTeX are excluded on purpose.
+- **N-3: Gordon prefers a presenter change.** I explained the "shorthand" and found that a presenter-only fix has a snag.
+  - *What it is* (read, `crossref/codeblock_shorthand.rs`): a pass that runs **before the engine**. A code cell whose `label` is a
+    crossref and has no `<reftype>-subcap` is rewritten into `Div#fig-x` holding the cell, with the `fig-cap` as the div's trailing
+    paragraph. The pass removes `label` and `fig-cap` from the cell. A cell with `fig-subcap` is left alone, so the presenter sees its
+    options and writes the group itself (the OPR-7j pattern). For knitr, `label_reinject.rs` puts the `label:` line back; nothing
+    puts `fig-cap` back.
+  - *The snag.* The shorthand runs before any plot exists, so it cannot know a cell has two plots; `fig-subcap` is its only proxy
+    for "multi-panel". k02 and k03 have no `fig-subcap`, so they are wrapped and the presenter never sees `fig-cap`. And the
+    presenter writes the cell's markdown only; it cannot remove the wrapper Div or its caption paragraph, which sit outside the cell.
+  - *Options.* **(P1)** the presenter owns every labeled figure cell: the shorthand stops wrapping executable `fig-` cells (as it
+    already does for unlabeled executable cells and for `fig-subcap` cells), and the presenter writes the float: one plot as an image
+    with the label and the caption as alt text (the reader then makes the figure, which is `hooks.R`'s single-plot behavior), several as
+    `hooks.R` does. It fixes k02 and k03 and matches Quarto 1's architecture, but it changes the dominant path (every labeled figure
+    cell, every engine, Jupyter included, against D14's byte-identical rule) and the presenter must also take over what the wrapper
+    carries (`wrapper_column_classes`, `wrapper_cap_location_attribute`). **(P2)** keep the wrapper and also leave `fig-cap` in the body:
+    the presenter could write per-image ids and alt text, but the wrapper would still wrap them, so no change in structure; not a real fix.
+    **(P3)** keep the wrapper and accept the result: with promotion and D4, k02 becomes a group "Figure 1: Cap" with two panels, which
+    is the shape Quarto 1's Jupyter gives for j02, so knitr and Jupyter would agree with each other and differ from Quarto 1's knitr
+    (two separate figures); k03's empty extra float is a separate bug to trace (I did not trace it).
+  - *My recommendation, revised.* My earlier "change the shorthand" understated the difficulty; neither route is small. With a
+    presenter preference, P1 is the presenter-owned route, but I would size it as its own slice, with the dominant-path byte-identical
+    risk stated, and do P3 plus the k03 fix first. Gordon decides whether P1 is in this plan's first slice, a later slice, or not at all.
+
 ## Plan edits made with this note
 
 - Status, pin and oracle: the plan reads `v1.11.6`; Phase 0's oracle item records the decision and the pin-to-`07cd4e352` check.
@@ -422,3 +466,4 @@ fails today; a count of how many real user documents are affected (the scan is a
   there; Q3's premise corrected.
 - Phase 5: the project-index item and the readers list.
 - Risks and "Notes from the run".
+- After the discussion section: GitHub #1309 cited (tracking table, status, R1, N-5, Phase 7, Phase 8), the preview-renderer correction, R3 and N-3 notes.
