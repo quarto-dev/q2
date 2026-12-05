@@ -6,6 +6,7 @@
  */
 import { canStep, initialState, path, settle, step as modelStep, type ModelEvent, type ModelState } from '@quarto/quarto-git-epochs/model';
 import type { Scenario, ScenarioStep } from '../scenario-runner';
+import type { SaveOrder } from '../../test-support';
 
 export interface GenerateOptions {
   /** Which files the events touch (the model always has two). Default 1. */
@@ -101,7 +102,7 @@ function realizable(w: Walk, e: ModelEvent, files: number): boolean {
 const dirtyPaths = (m: ModelState) => m.files.map((_, f) => f).filter((f) => dirty(m, f)).map(path);
 
 /** The steps that carry out `e` on the model state `m` (before the event), and the token it adds, if any. */
-function stepsFor(w: Walk, e: ModelEvent): ScenarioStep[] {
+function stepsFor(w: Walk, e: ModelEvent, order: SaveOrder): ScenarioStep[] {
   const p = 'f' in e ? path(e.f) : '';
   const tok = `T${w.m.nextToken}`;
   switch (e.t) {
@@ -114,10 +115,10 @@ function stepsFor(w: Walk, e: ModelEvent): ScenarioStep[] {
     case 'restore': return [git('checkout', 'HEAD', '--', p)];
     case 'bufOpen': return [{ bufferOpen: { path: p } }];
     case 'bufType': return [{ bufferType: { path: p, append: tok } }];
-    case 'bufSave': return [{ bufferSave: { path: p } }];
+    case 'bufSave': return [{ bufferSave: { path: p, order } }];
     case 'bufClose': return [{ bufferClose: { path: p } }];
     case 'revert': return [{ bufferRevert: { path: p } }];
-    case 'overwrite': return [{ bufferOverwrite: { path: p } }];
+    case 'overwrite': return [{ bufferOverwrite: { path: p, order } }];
     case 'peerRegister': return [{ peerRegister: { path: p, at: 'HEAD', doc: 'new', text: w.m.files[e.f]!.head.t.join('\n') + '\n' } }];
     case 'commit': return [git('commit', '-m', 'm', '--', ...dirtyPaths(w.m))];
     case 'switch': return [git('switch', w.branch === 'main' ? 'alt' : 'main')];
@@ -174,6 +175,9 @@ export function generate(seed: number, o: GenerateOptions = {}): Scenario {
   const files = o.files ?? 1;
   const length = o.length ?? 12;
   const rnd = prng(seed);
+  // The save order comes from its own stream so that choosing it never moves the events the main stream picks (GS-28c).
+  const orderRnd = prng(seed ^ 0x5a5a5a5a);
+  const nextOrder = (): SaveOrder => (orderRnd() < 0.5 ? 'save-event-first' : 'watcher-first');
   const w: Walk = { m: initialModel(!!o.owner), branch: 'main', stashV: {}, pending: false };
   const steps = setupSteps();
   const body: ScenarioStep[] = [];
@@ -192,7 +196,7 @@ export function generate(seed: number, o: GenerateOptions = {}): Scenario {
       w.m = settle(w.m);
       w.pending = false;
     }
-    body.push(...stepsFor(w, e));
+    body.push(...stepsFor(w, e, e.t === 'bufSave' || e.t === 'overwrite' ? nextOrder() : 'save-event-first'));
     if (e.t === 'stash') for (let f = 0; f < 2; f++) if (dirty(w.m, f)) w.stashV[f] = w.m.files[f]!.head.v;
     if (e.t === 'switch') w.branch = w.branch === 'main' ? 'alt' : 'main';
     for (const me of e.t === 'kill' || e.t === 'restart' ? ([{ t: 'kill' }, { t: 'restart' }] as ModelEvent[]) : [e]) w.m = modelStep(w.m, me);

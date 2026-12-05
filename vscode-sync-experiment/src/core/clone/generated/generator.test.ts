@@ -1,4 +1,5 @@
 /** GS-18c: the generator is deterministic, valid, settles between decisions, and maps every step to a model event. */
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { generate, NO_MODEL_EVENT, SETUP_LENGTH, toModelEvents } from './generate';
 import { stepKind } from '../scenario-runner';
@@ -24,6 +25,30 @@ describe('generate', () => {
       for (const st of sc.steps) expect(KINDS, `seed ${s}`).toContain(stepKind(st));
       expect(sc.steps.slice(0, SETUP_LENGTH).every((st) => ['git', 'write'].includes(stepKind(st)))).toBe(true);
     }
+  });
+
+  it('gives every save step an order, and the seeds together use both (GS-28c)', () => {
+    const orders = new Set<string>();
+    for (const s of all) {
+      for (const st of generate(s, { files: 2, length: 24 }).steps.slice(SETUP_LENGTH)) {
+        const k = stepKind(st);
+        if (k !== 'bufferSave' && k !== 'bufferOverwrite') continue;
+        const o = (st as Record<string, { order?: string }>)[k]!.order;
+        expect(['watcher-first', 'save-event-first'], `seed ${s}`).toContain(o);
+        orders.add(o!);
+      }
+    }
+    expect([...orders].sort()).toEqual(['save-event-first', 'watcher-first']);
+  });
+
+  it('choosing the order leaves the fixed seeds as they were, apart from the order field', () => {
+    // sha256 of the fixed seeds' steps before GS-28c (seed 18 has no save step, so its order cannot hide GS-28a's defect)
+    const h = createHash('sha256');
+    for (const s of seeds.seeds) {
+      const steps = generate(s, { length: seeds.length, files: s % 2 === 0 ? 2 : 1 }).steps;
+      h.update(JSON.stringify(steps, (k, v) => (k === 'order' ? undefined : v)));
+    }
+    expect(h.digest('hex')).toBe('b7cc08083911f563e1f170ab1673a3766f712e91f19c392b3d211ba0ad06692e');
   });
 
   it('puts a settle or an ordinary sync between two decisions', () => {

@@ -12,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cleanupGitTempDirs } from '../git-fixtures';
 import { startHub } from '../../test-support';
 import { ensureWasm } from '../../wasm';
-import type { Scenario } from '../scenario-runner';
+import { stepKind, type Scenario } from '../scenario-runner';
 import { generate, type GenerateOptions } from './generate';
 import { killSweep } from './kills';
 import { runGenerated, type RunResult } from './run';
@@ -44,16 +44,24 @@ async function runAndShrink(seed: number): Promise<{ r: RunResult; sc: Scenario;
   return { r, sc, shrunk };
 }
 
-const report = (seed: number, r: RunResult, shrunk?: Scenario) =>
-  `seed ${seed}: ${r.status} ${JSON.stringify(r.violations)} at step ${r.at}` + (shrunk ? `\nshrunk scenario:\n${JSON.stringify(shrunk.steps.slice(shrunk.setup ?? 0))}` : '');
+/** The save order of each save step, in step order: part of the repro, since the invariants must hold in both (GS-28c). */
+const saveOrders = (sc: Scenario) =>
+  sc.steps.flatMap((st, i) => {
+    const k = stepKind(st);
+    return k === 'bufferSave' || k === 'bufferOverwrite' ? [`${i}:${(st as Record<string, { order?: string }>)[k]!.order ?? 'default'}`] : [];
+  });
+const report = (seed: number, r: RunResult, shrunk?: Scenario, sc?: Scenario) =>
+  `seed ${seed}: ${r.status} ${JSON.stringify(r.violations)} at step ${r.at}` +
+  (sc ? `\nsave orders (step:order): ${saveOrders(sc).join(' ') || 'no save steps'}` : '') +
+  (shrunk ? `\nshrunk scenario (its save steps carry their order):\n${JSON.stringify(shrunk.steps.slice(shrunk.setup ?? 0))}` : '');
 
 const perSequenceMs = 60_000;
 
 describe('the fixed seed list', () => {
   for (const seed of seedList.seeds) {
     it(`seed ${seed} keeps every invariant and conforms to the model`, async () => {
-      const { r, shrunk } = await runAndShrink(seed);
-      expect(r.status, report(seed, r, shrunk)).toBe('ok');
+      const { r, sc, shrunk } = await runAndShrink(seed);
+      expect(r.status, report(seed, r, shrunk, sc)).toBe('ok');
       expect(r.settles).toBeGreaterThan(0);
     }, perSequenceMs * 3);
   }
@@ -66,10 +74,10 @@ if (sweep) {
   describe(`sweep ${from}..${to}`, () => {
     for (let seed = from!; seed <= to!; seed++) {
       it(`seed ${seed}`, async () => {
-        const { r, shrunk } = await runAndShrink(seed);
+        const { r, sc, shrunk } = await runAndShrink(seed);
         if (process.env.GE18C_LOG) appendFileSync(process.env.GE18C_LOG, `${seed} ${r.status} ${JSON.stringify(r.violations).slice(0, 200)}\n`);
         if (r.status === 'invalid') return; // real git refused a step the model allowed; reported, not a failure
-        expect(r.status, report(seed, r, shrunk)).toBe('ok');
+        expect(r.status, report(seed, r, shrunk, sc)).toBe('ok');
       }, perSequenceMs * 10);
     }
   });

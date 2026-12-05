@@ -8,7 +8,7 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import type { TestHub } from '@quarto/quarto-sync-client/testing';
 import { findDoc } from '../repo';
-import { sleep, waitFor } from '../test-support';
+import { sleep, waitFor, type SaveOrder } from '../test-support';
 import type { TextDoc } from '../text-binding';
 import { abs, makeCloneEnv, type CloneEnv } from './clone-harness';
 import { gitTempDir, git } from './git-fixtures';
@@ -222,11 +222,13 @@ registerStep('bufferType', async (step, { env }) => {
   await deliver(env, a.when, () => env.host.buffers.type(p, text)); // `while-closed`: typed during the pause (V4)
 });
 registerStep('bufferSave', async (step, { env }) => {
-  await env.host.buffers.save(abs(env, arg<{ path: string }>(step, 'bufferSave').path));
+  const a = arg<{ path: string; order?: SaveOrder }>(step, 'bufferSave');
+  await env.host.buffers.save(abs(env, a.path), { order: a.order }); // no order: the host's default, save event first (GS-28c)
 });
 // a save over a disk file that changed since the buffer loaded is the same write: the buffer's text replaces the disk's
 registerStep('bufferOverwrite', async (step, { env }) => {
-  await env.host.buffers.save(abs(env, arg<{ path: string }>(step, 'bufferOverwrite').path));
+  const a = arg<{ path: string; order?: SaveOrder }>(step, 'bufferOverwrite');
+  await env.host.buffers.save(abs(env, a.path), { order: a.order });
 });
 // git rewrote a clean buffer's file: VS Code reloads it (decision AA), so the buffer takes the disk text and the binding
 // hears one splice 1 to 4 ms after the watcher's event

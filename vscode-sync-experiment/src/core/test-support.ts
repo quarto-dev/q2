@@ -66,6 +66,9 @@ export class FakeWatcher implements FileWatcher {
 }
 
 /** Open buffers held in memory; "typing" goes through the bound TextBindingCore. */
+/** Which of a save's two events the fake host fires first. */
+export type SaveOrder = 'watcher-first' | 'save-event-first';
+
 export class FakeBufferHost implements BufferHost {
   readonly texts = new Map<string, string>();
   readonly bindings = new Map<string, TextBindingCore>();
@@ -172,18 +175,22 @@ export class FakeBufferHost implements BufferHost {
     this.texts.set(absPath, text);
     for (const cb of this.opens) cb(absPath);
   }
-  /** A save: the buffer text reaches the disk, the watcher reports it, the buffer is clean, then the save event fires. */
-  async save(absPath: string, o: { order?: 'watcher-first' | 'save-event-first' } = {}): Promise<void> {
+  /**
+   * A save: the buffer text reaches the disk, the buffer is clean, and two events follow: the save event and the file
+   * watcher's report. VS Code 1.101.2 fires the save event first on macOS and on Windows (GS-28 measured 20 of 20 on
+   * each; the watcher follows by 59 to 187 ms), so `save-event-first` is the default. `watcher-first` stays an explicit
+   * option: the contract's rules hold in both orders, and the generated scenarios choose one per save step (GS-28c).
+   */
+  async save(absPath: string, o: { order?: SaveOrder } = {}): Promise<void> {
     await fs.writeFile(absPath, this.texts.get(absPath) ?? '');
     this.dirty.delete(absPath);
-    // the real order of the two events is unmeasured (GS-28 measures it), so a test can run either
-    if (o.order === 'save-event-first') {
-      for (const cb of this.saves) cb(absPath);
+    if (o.order === 'watcher-first') {
       this.watcher?.fire('change', absPath);
+      for (const cb of this.saves) cb(absPath);
       return;
     }
-    this.watcher?.fire('change', absPath);
     for (const cb of this.saves) cb(absPath);
+    this.watcher?.fire('change', absPath);
   }
   close(absPath: string): void {
     this.texts.delete(absPath);

@@ -9,24 +9,24 @@
 <polygon fill="white" stroke="none" points="-4,4 -4,-674.09 1948,-674.09 1948,4 -4,4"/>
 <text text-anchor="start" x="14" y="-647.79" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="14.00">gs: plan DAG</text>
 <text text-anchor="start" x="100.25" y="-647.79" font-family="Helvetica,sans-Serif" font-size="14.00">      </text>
-<text text-anchor="start" x="195.8" y="-646.79" font-family="Helvetica,sans-Serif" font-size="14.00">(columns = dependency depth; border = planned lane)</text>
+<text text-anchor="start" x="195.5" y="-646.79" font-family="Helvetica,sans-Serif" font-size="14.00">(columns = dependency depth; border = planned lane)</text>
 <text text-anchor="start" x="14" y="-623.79" font-family="Helvetica,sans-Serif" font-size="14.00">lanes: A=workspace&#45;5, B=workspace&#45;7, C=workspace&#45;9</text>
-<polygon fill="#c8e6c9" stroke="none" points="12,-593.09 12,-616.09 83.9,-616.09 83.9,-593.09 12,-593.09"/>
-<polygon fill="none" stroke="black" points="12,-593.09 12,-616.09 83.9,-616.09 83.9,-593.09 12,-593.09"/>
-<text text-anchor="start" x="19.07" y="-598.79" font-family="Helvetica,sans-Serif" font-size="14.00">done (52)</text>
-<polygon fill="#ffe082" stroke="none" points="87.9,-593.09 87.9,-616.09 189.8,-616.09 189.8,-593.09 87.9,-593.09"/>
-<polygon fill="none" stroke="black" points="87.9,-593.09 87.9,-616.09 189.8,-616.09 189.8,-593.09 87.9,-593.09"/>
-<text text-anchor="start" x="94.98" y="-598.79" font-family="Helvetica,sans-Serif" font-size="14.00">in&#45;progress (0)</text>
-<polygon fill="#ffccbc" stroke="none" points="193.8,-593.09 193.8,-616.09 318.62,-616.09 318.62,-593.09 193.8,-593.09"/>
-<polygon fill="none" stroke="black" points="193.8,-593.09 193.8,-616.09 318.62,-616.09 318.62,-593.09 193.8,-593.09"/>
-<text text-anchor="start" x="217.58" y="-598.79" font-family="Helvetica,sans-Serif" font-size="14.00">orphaned (0)</text>
-<polygon fill="#bbdefb" stroke="none" points="322.62,-593.09 322.62,-616.09 424.18,-616.09 424.18,-593.09 322.62,-593.09"/>
-<polygon fill="none" stroke="black" points="322.62,-593.09 322.62,-616.09 424.18,-616.09 424.18,-593.09 322.62,-593.09"/>
-<text text-anchor="start" x="346.4" y="-598.79" font-family="Helvetica,sans-Serif" font-size="14.00">ready (2)</text>
-<polygon fill="#eeeeee" stroke="none" points="428.18,-593.09 428.18,-616.09 542.5,-616.09 542.5,-593.09 428.18,-593.09"/>
-<polygon fill="none" stroke="black" points="428.18,-593.09 428.18,-616.09 542.5,-616.09 542.5,-593.09 428.18,-593.09"/>
-<text text-anchor="start" x="451.97" y="-598.79" font-family="Helvetica,sans-Serif" font-size="14.00">blocked (1)</text>
-<text text-anchor="start" x="14" y="-573.79" font-family="Helvetica,sans-Serif" font-size="14.00">52 of 55 plans done; 2 ready, 0 in progress, 3 worker(s); as of the landing of plan gs&#45;28a</text>
+<polygon fill="#c8e6c9" stroke="none" points="12,-593.09 12,-616.09 83.75,-616.09 83.75,-593.09 12,-593.09"/>
+<polygon fill="none" stroke="black" points="12,-593.09 12,-616.09 83.75,-616.09 83.75,-593.09 12,-593.09"/>
+<text text-anchor="start" x="19" y="-598.79" font-family="Helvetica,sans-Serif" font-size="14.00">done (53)</text>
+<polygon fill="#ffe082" stroke="none" points="87.75,-593.09 87.75,-616.09 189.5,-616.09 189.5,-593.09 87.75,-593.09"/>
+<polygon fill="none" stroke="black" points="87.75,-593.09 87.75,-616.09 189.5,-616.09 189.5,-593.09 87.75,-593.09"/>
+<text text-anchor="start" x="94.75" y="-598.79" font-family="Helvetica,sans-Serif" font-size="14.00">in&#45;progress (1)</text>
+<polygon fill="#ffccbc" stroke="none" points="193.5,-593.09 193.5,-616.09 318.17,-616.09 318.17,-593.09 193.5,-593.09"/>
+<polygon fill="none" stroke="black" points="193.5,-593.09 193.5,-616.09 318.17,-616.09 318.17,-593.09 193.5,-593.09"/>
+<text text-anchor="start" x="217.21" y="-598.79" font-family="Helvetica,sans-Serif" font-size="14.00">orphaned (0)</text>
+<polygon fill="#bbdefb" stroke="none" points="322.17,-593.09 322.17,-616.09 423.58,-616.09 423.58,-593.09 322.17,-593.09"/>
+<polygon fill="none" stroke="black" points="322.17,-593.09 322.17,-616.09 423.58,-616.09 423.58,-593.09 322.17,-593.09"/>
+<text text-anchor="start" x="345.88" y="-598.79" font-family="Helvetica,sans-Serif" font-size="14.00">ready (0)</text>
+<polygon fill="#eeeeee" stroke="none" points="427.58,-593.09 427.58,-616.09 541.75,-616.09 541.75,-593.09 427.58,-593.09"/>
+<polygon fill="none" stroke="black" points="427.58,-593.09 427.58,-616.09 541.75,-616.09 541.75,-593.09 427.58,-593.09"/>
+<text text-anchor="start" x="451.29" y="-598.79" font-family="Helvetica,sans-Serif" font-size="14.00">blocked (1)</text>
+<text text-anchor="start" x="14" y="-573.79" font-family="Helvetica,sans-Serif" font-size="14.00">53 of 55 plans done; 0 ready, 1 in progress, 3 worker(s); as of the landing of plan gs&#45;28c</text>
 <!-- gs&#45;1 -->
 <g id="node1" class="node">
 <title>gs&#45;1</title>
@@ -930,8 +930,9 @@
 <!-- gs&#45;28b -->
 <g id="node53" class="node">
 <title>gs&#45;28b</title>
-<path fill="#bbdefb" stroke="#2e7d32" stroke-width="1.6" d="M1842,-215.09C1842,-215.09 1812,-215.09 1812,-215.09 1806,-215.09 1800,-209.09 1800,-203.09 1800,-203.09 1800,-191.09 1800,-191.09 1800,-185.09 1806,-179.09 1812,-179.09 1812,-179.09 1842,-179.09 1842,-179.09 1848,-179.09 1854,-185.09 1854,-191.09 1854,-191.09 1854,-203.09 1854,-203.09 1854,-209.09 1848,-215.09 1842,-215.09"/>
-<text text-anchor="middle" x="1827" y="-192.64" font-family="Helvetica,sans-Serif" font-size="11.00">gs&#45;28b</text>
+<path fill="#ffe082" stroke="#2e7d32" stroke-width="1.6" d="M1842,-215.09C1842,-215.09 1812,-215.09 1812,-215.09 1806,-215.09 1800,-209.09 1800,-203.09 1800,-203.09 1800,-191.09 1800,-191.09 1800,-185.09 1806,-179.09 1812,-179.09 1812,-179.09 1842,-179.09 1842,-179.09 1848,-179.09 1854,-185.09 1854,-191.09 1854,-191.09 1854,-203.09 1854,-203.09 1854,-209.09 1848,-215.09 1842,-215.09"/>
+<text text-anchor="middle" x="1827" y="-198.64" font-family="Helvetica,sans-Serif" font-size="11.00">gs&#45;28b</text>
+<text text-anchor="middle" x="1827" y="-186.64" font-family="Helvetica,sans-Serif" font-size="11.00">w9</text>
 </g>
 <!-- gs&#45;28&#45;&gt;gs&#45;28b -->
 <g id="edge99" class="edge">
@@ -942,7 +943,7 @@
 <!-- gs&#45;28c -->
 <g id="node54" class="node">
 <title>gs&#45;28c</title>
-<path fill="#bbdefb" stroke="#2e7d32" stroke-width="1.6" d="M1842,-170.09C1842,-170.09 1812,-170.09 1812,-170.09 1806,-170.09 1800,-164.09 1800,-158.09 1800,-158.09 1800,-146.09 1800,-146.09 1800,-140.09 1806,-134.09 1812,-134.09 1812,-134.09 1842,-134.09 1842,-134.09 1848,-134.09 1854,-140.09 1854,-146.09 1854,-146.09 1854,-158.09 1854,-158.09 1854,-164.09 1848,-170.09 1842,-170.09"/>
+<path fill="#c8e6c9" stroke="#2e7d32" stroke-width="1.6" d="M1842,-170.09C1842,-170.09 1812,-170.09 1812,-170.09 1806,-170.09 1800,-164.09 1800,-158.09 1800,-158.09 1800,-146.09 1800,-146.09 1800,-140.09 1806,-134.09 1812,-134.09 1812,-134.09 1842,-134.09 1842,-134.09 1848,-134.09 1854,-140.09 1854,-146.09 1854,-146.09 1854,-158.09 1854,-158.09 1854,-164.09 1848,-170.09 1842,-170.09"/>
 <text text-anchor="middle" x="1827" y="-147.64" font-family="Helvetica,sans-Serif" font-size="11.00">gs&#45;28c</text>
 </g>
 <!-- gs&#45;28&#45;&gt;gs&#45;28c -->
