@@ -501,6 +501,12 @@ export class Demo {
     await page.keyboard.press('Enter');
   }
 
+  /** Run File: Revert File in an editor window: its buffer reloads from the file on disk. */
+  async revertFile(who: 'host' | 'guest'): Promise<void> {
+    await this.paletteCommand(this.editorPage(who), 'File: Revert File');
+    await this.pause(1500);
+  }
+
   /** Answer the open input box by pasting `text` (a value copied from elsewhere), then accept it. */
   private async pasteInput(page: Page, text: string): Promise<void> {
     await page.locator('.quick-input-widget input.input').waitFor({ state: 'visible' });

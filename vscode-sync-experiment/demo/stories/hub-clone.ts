@@ -132,8 +132,11 @@ export function hubCloneStory(d: Demo): Step[] {
     },
     {
       id: 'maurice-replies',
-      caption: 'Maurice answers from his clone. Her words reached him, and now his reach her: they have converged.',
+      caption: 'Maurice answers from his clone. His pull replaced the file under his unsaved buffer, so he reverts it, and then his words reach her: they have converged.',
       action: async () => {
+        // The pull rewrote the file while his buffer held Myra's unsaved live words, so VS Code will not save over it
+        // and the clone shows "Git replaced ... Use the File menu's Revert File to keep syncing". He does what it says.
+        await d.revertFile('guest');
         await d.typeAfter('guest', EDITS.myra, EDITS.mauriceReply);
       },
       check: async () => {
