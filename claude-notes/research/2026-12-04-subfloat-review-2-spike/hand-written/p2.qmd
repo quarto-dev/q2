@@ -1,0 +1,13 @@
+---
+title: p2
+---
+
+![Cap only](a.png)
+
+![](a.png){#fig-bare}
+
+![Linked](a.png){#fig-l}
+
+[![Cap link](a.png){#fig-lk}](https://example.com)
+
+See @fig-l, @fig-lk.

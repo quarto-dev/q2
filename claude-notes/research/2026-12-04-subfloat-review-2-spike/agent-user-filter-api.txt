@@ -1,0 +1,94 @@
+# User-filter surface for float nodes (Q1 v1.11.6 vs q2)
+
+Sources and artifacts under /private/tmp/claude-502/s/119755859786/scratchpad/a2/t/ (dump.lua, dump2.lua, fig.qmd, w.lua, w.qmd, out.txt).
+
+## dump.lua (prints to stderr; STAGE env + `at:` set per run)
+```lua
+local stage = os.getenv("STAGE") or "?"
+local function dump(float, label)
+  local function f(k) local v = float[k]; if v == nil then return "nil" end
+    if type(v)=="table" or type(v)=="userdata" then
+      local ok,s = pcall(function() return pandoc.utils.stringify(v) end)
+      if k=="order" then return string.format("{section=%s, order=%s}", tostring(v.section and #v.section or v.section), tostring(v.order)) end
+      return "<"..type(v)..":"..(ok and s or "?")..">" end
+    return tostring(v) end
+  io.stderr:write(string.format("[%s] %s id=%s t=%s parent_id=%s order=%s has_subfloats=%s is_subfloat=%s subfloat=%s type=%s\n  caption_long=%s caption_short=%s classes=%s attr=%s\n",
+    stage, label, f("identifier"), f("t"), f("parent_id"), f("order"), f("has_subfloats"), f("is_subfloat"), f("subfloat"), f("type"), f("caption_long"), f("caption_short"), f("classes"), f("attr")))
+end
+return {
+  { FloatRefTarget = function(fl) dump(fl, "FloatRefTarget") end },
+  { Div = function(d) if d.identifier ~= "" then io.stderr:write(string.format("[%s] Div id=%s classes=%s custom=%s\n", stage, d.identifier, table.concat(d.classes,","), tostring(d.attributes.__quarto_custom_type))) end end },
+}
+```
+## fig.qmd
+```
+---
+title: t
+format: html
+filters:
+  - at: STAGE        # replaced by sed with each entry point
+    path: dump.lua
+---
+
+::: {#fig-group}
+
+![Cap A](a.png){#fig-a}
+
+![Cap B](a.png){#fig-b}
+
+Group caption
+:::
+
+![Solo](a.png){#fig-solo}
+```
+## w.lua (write test, at: post-quarto)
+```lua
+return {{ FloatRefTarget = function(fl)
+  if fl.identifier=="fig-b" then fl.order = {section=nil, order=5} ; fl.caption_long = pandoc.Plain{pandoc.Str("EDITED")}; return fl end end }}
+```
+
+## Q1 results (ran, `quarto render --to html`, dev build)
+- pre-ast: only plain Div fig-group (no FloatRefTarget yet).
+- post-ast and pre-quarto: FloatRefTarget for fig-a, fig-b, fig-group, fig-solo; parent_id=nil, order=nil, has_subfloats=nil for ALL (including the subfigures). type="Figure".
+- post-quarto and pre-render: fig-a parent_id=fig-group order={section=nil,order=1}; fig-b order {nil,2}; fig-group has_subfloats=true, order={section=<list>,order=1}; fig-solo order {section, 2}. (section list nonempty: length 7 printed, i.e. clone of crossref.index.section.)
+- post-render, pre-finalize, post-finalize: nodes are already rendered to plain Divs (classes quarto-float,quarto-figure...), no FloatRefTarget.
+- Fields never present: is_subfloat, subfloat, attr (constructor deletes attr, moves to identifier/classes/attributes), caption_short nil unless supplied.
+- Write test (ran): at post-quarto setting fl.order={order=5} and caption_long changed the rendered subfloat label to "(e) EDITED"; the xref @fig-b still rendered "Figure 1 (b)" (index already built).
+
+## Q1 code (read)
+- Handler: customnodes/floatreftarget.lua:73-105 (`_quarto.ast.add_handler`, ast_name FloatRefTarget, kind Block, slots = content, caption_long, caption_short at :94; constructor :96-106 folds attr into identifier/classes/attributes). Other fields are free-form keys on the custom_data table (proxy, ast/customnodes.lua create_proxy_metatable ~:380-395; `quarto.FloatRefTarget{...}` constructor registered at customnodes.lua ~:445-457).
+- parent_id/has_subfloats set in crossref/preprocess.lua:6-26 (crossref_mark_subfloats; filter "crossref-preprocess-floats", main.lua:673). order set in crossref/figures.lua:26-37 (subfloat: nextSubrefOrder() -> {section=nil, order=n}, index.lua:84-88; top-level: indexNextOrder -> {section=clone, order=n}, index.lua:48-58). Tables same in crossref/tables.lua:142.
+- Readers of parent_id/order in renderers: floatreftarget.lua:217-221, 323, 368, 493, 644, 756, 839; layout/html.lua:33-58; layout/lightbox.lua:262-278; layout/columns-preprocess.lua:7; panellayout.lua:119.
+- Filter list order main.lua:711-725: pre-ast, init+normalize, post-ast, pre-quarto, quarto_pre_filters, crossref filters (only if enable-crossref), post-quarto, pre-render, layout + post filters, post-render, pre-finalize, finalize, post-finalize. Entry point enum: src/resources/schema/definitions.yml:30-39.
+- Public vs incidental: NO user-facing documentation of FloatRefTarget fields exists in the clone. Only news/changelog-1.4.md:329 (introduces nodes), changelog-1.5/1.6 bug-fix mentions. Smoke tests that touch it: tests/docs/smoke-all/2024/01/24/8417_test_ast.lua (uses quarto._quarto.ast.walk on Divs only), 2024/05/15/topanel.lua (quarto.Tab/Tabset; no floats), 2024/09/30/10931-2.qmd and pdf-standard/caption-not-alt-ua.qmd (floats created by label only). No test in the tree reads or writes parent_id/order from a user filter. So everything above is incidental (implementation exposure), not documented contract. `quarto.FloatRefTarget{}` constructor and `quarto.doc.crossref.categories` (main.lua:218-220, a comment says "Expose crossref categories to extensions") are the only deliberate-looking APIs.
+
+## q2 today
+- (read) custom_node_schema.rs loads resources/custom-node-schema.json; FloatRefTarget: slots content/caption_long (Blocks), caption_short (Inlines); plain_data = ref_type, kind, identifier (required), order (optional, shape {"section":[int],"order":int}). No parent_id.
+- (read) crossref_index.rs:476-487 writes plain_data.order = {section, order} in CrossrefIndexTransform (build_transform_pipeline step 8a; pipeline.rs:2338-2341). Index docs say subfloats deferred (header lines 33-35).
+- (read) pipeline.rs:509-511 and :1110-1117: UserFiltersStage::pre runs BEFORE AstTransformsStage (so before FloatRefTargetSugar and CrossrefIndex); UserFiltersStage::post runs AFTER it (after CrossrefRender, which turns floats into rendered Figures/Divs; pipeline.rs:2381, :2680-2692).
+- (ran) HTML: for every `at:` (pre-ast, post-ast, pre-quarto => pre; post-quarto, pre-render, post-render => post), the only output is a Div for fig-group (pre: plain Div, classes empty; post: rendered Div classes quarto-float,quarto-figure,quarto-figure-center,anchored). The FloatRefTarget handler NEVER fires and each run warns Q-11-7 "defines a handler 'FloatRefTarget' ... not an element type Quarto knows about, so it will never run" (pampa/src/lua/filter.rs:607-668). pampa tags custom nodes "Custom" (filter.rs:1125) with plain_data Null in its tests; no Lua userdata exposes plain_data in pampa (grep).
+- (ran) Typst (pandoc-hybrid; Q1's main.lua + resources/pandoc-filters/filters/quarto2-shim.lua run by pandoc): post-ast, pre-quarto => only Div fig-group (FloatRefTarget handler silent; Q-11-7 did not appear in my dump2 run output, not checked). post-quarto => FloatRefTarget nodes identical to Q1: fig-a parent_id=fig-group order {nil,1}; fig-b {nil,2}; fig-group has_subfloats=true, order {section,1}; fig-solo {section,2}. This is because Q1's own crossref filters run in main.lua after the shim (main.lua:735-743) and recompute parent_id/order; the shim only seeds order from q2 (quarto2-shim.lua:174-185, assign_order; route_float_ref_target :296-322 builds quarto.FloatRefTarget{attr,type,content,caption_long,caption_short} and never passes parent_id). Q1's crossref overwrites it at post-quarto (figures.lua:35).
+- HTML (the native path) user filters have no way to see or write floats or order at all today.
+
+## Table: field -> Q1 exposure -> q2 today -> after parent_id + subfloat order
+| field | Q1 (documented? stage populated) | q2 today | after change |
+|---|---|---|---|
+| identifier | not documented; present from post-ast (ran) | plain_data.identifier + node.attr id; invisible to HTML user filters (handler never fires) | same; still invisible to HTML filters |
+| type (Figure/Table...) | undocumented; post-ast (ran) | plain_data.ref_type/kind (kind localized); shim maps to category name for Typst | unchanged |
+| content/caption_long/caption_short | slots; post-ast (ran); writable (ran, caption edit rendered) | slots in schema; invisible to HTML user filters | unchanged |
+| attr | NOT a field (nil; split into identifier/classes/attributes, floatreftarget.lua:97-104) (ran) | node.attr on CustomNode, not exposed to Lua | unchanged |
+| parent_id | undocumented; nil until post-quarto (crossref_mark_subfloats), set for subfloats only (ran) | absent from plain_data/schema; hybrid targets get it only via Q1's recompute at post-quarto | new key in plain_data; visible to Lua only if q2 exposes custom nodes to user filters (it does not for HTML); hybrid: shim could forward, but Q1 recomputes anyway |
+| has_subfloats | undocumented; set on parent at post-quarto (ran) | absent | not requested; q2 would need it for parity of the Q1 field |
+| order | undocumented; nil before post-quarto, then {section,order}; subfloat {section=nil,order=n}; writable, affects subfloat label only (ran) | plain_data.order {section:[int], order:int}, top-level floats only, written by CrossrefIndexTransform after user pre-filters; schema-optional | subfloats get {section:[], order:n} (section empty list vs Q1 nil: both falsy-ish only in Q1; Lua would see an empty table in q2 wire/shim assign_order passing section=[] vs nil) |
+| is_subfloat / subfloat | do not exist (ran: nil) | absent | no change needed |
+| `Float` node | no such node in v1.11.6 (grep: only FloatRefTarget) | n/a | n/a |
+| quarto.FloatRefTarget{} constructor | exists (customnodes.lua:~445) | n/a for HTML; shim uses it in hybrid | n/a |
+
+## Observations (no design choice)
+Q1 exposes parent_id and order only incidentally and only after crossref (post-quarto/pre-render); user filters at pre-ast..pre-quarto see them nil. q2 user filters never see a FloatRefTarget node on HTML today (pre filters see Divs before sugaring; post filters see rendered Divs), so adding parent_id and subfloat order to plain_data changes nothing observable to HTML user filters and breaks no documented Q1 behavior (none is documented). On pandoc-hybrid targets users already get Q1's full values at post-quarto because Q1's crossref recomputes them; the shim's seeded order is overwritten. One shape difference to note if exposed later: Q1 subfloat order.section is nil, q2 would send an empty list.
+
+## Could not determine
+- Why the Typst hybrid path shows only a Div at post-ast/pre-quarto while Q1 shows FloatRefTarget there (shim splice position / wire form not traced); and whether Q-11-7 is emitted on the hybrid pass 1 (output was suppressed in my dump2 run).
+- Whether Q1's public website docs (quarto.org, not in the clone) describe FloatRefTarget fields; clone has none.
+- Whether q2 intends to expose Custom nodes to user Lua in HTML (pampa has a "Custom" tag only; no field accessors found, not exhaustively audited).
+- Whether `section` printed length 7 is meaningful (clone of Q1's section counter list); not investigated.

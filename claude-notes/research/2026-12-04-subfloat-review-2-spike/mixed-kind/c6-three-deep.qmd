@@ -1,0 +1,21 @@
+---
+title: c6 three deep
+---
+
+::: {#fig-l1}
+
+::: {#fig-l2}
+
+![Level three](a.png){#fig-l3}
+
+Level two caption
+:::
+
+![Sibling at level two](a.png){#fig-l2b}
+
+Level one caption
+:::
+
+![Plain fig](a.png){#fig-plain}
+
+See @fig-l1, @fig-l2, @fig-l3, @fig-l2b, @fig-plain.

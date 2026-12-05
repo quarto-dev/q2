@@ -1,0 +1,16 @@
+---
+title: h1
+---
+
+::: {#fig-x}
+
+![Left](p.png){#fig-x-a}
+
+![Right](p.png){#fig-x-b}
+
+Group caption
+:::
+
+![After](p.png){#fig-after}
+
+Refs: @fig-x, @fig-x-a, @fig-x-b, @fig-after.

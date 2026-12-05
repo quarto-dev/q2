@@ -1,0 +1,30 @@
+---
+title: c5 custom float containing figure
+crossref:
+  custom:
+    - kind: float
+      reference-prefix: Chart
+      key: cht
+      latex-env: chart
+      latex-list-of-file-extension: lop
+      latex-list-of-description: Chart
+---
+
+::: {#cht-outer}
+
+![Inner image A](a.png){#fig-a}
+
+![Inner image B](a.png){#fig-b}
+
+Outer chart caption
+:::
+
+![Plain fig](a.png){#fig-plain}
+
+::: {#cht-solo}
+solo content
+
+Solo chart caption
+:::
+
+See @cht-outer, @fig-a, @fig-b, @fig-plain, @cht-solo.

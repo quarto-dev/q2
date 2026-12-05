@@ -1,0 +1,19 @@
+---
+title: h5
+---
+
+::: {layout-ncol=2}
+![Cap A](a.png){#fig-a}
+
+![Cap B](b.png){#fig-b}
+:::
+
+::: {#fig-y layout="[[1,1]]"}
+![Cap A](a.png){#fig-y-a}
+
+![Cap B](b.png){#fig-y-b}
+
+Y caption.
+:::
+
+See @fig-a, @fig-b, @fig-y, @fig-y-a.

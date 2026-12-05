@@ -1,0 +1,18 @@
+---
+title: c3 listing inside figure
+---
+
+::: {#fig-outer}
+
+```{.python #lst-code lst-cap="Inner listing"}
+print(1)
+```
+
+![Inner image](a.png){#fig-img}
+
+Outer figure caption
+:::
+
+![Plain fig](a.png){#fig-plain}
+
+See @fig-outer, @lst-code, @fig-img, @fig-plain.

@@ -1,0 +1,25 @@
+---
+title: c7 image without id
+---
+
+::: {#fig-outer}
+
+![Captioned no id](a.png)
+
+![Uncaptioned no id](a.png)
+
+![With id](a.png){#fig-b}
+
+Outer caption
+:::
+
+::: {#fig-outer2}
+
+![Only a noid image](a.png)
+
+Outer2 caption
+:::
+
+![Plain fig](a.png){#fig-plain}
+
+See @fig-outer, @fig-b, @fig-outer2, @fig-plain.

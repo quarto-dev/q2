@@ -1,0 +1,22 @@
+---
+title: t1
+engine: knitr
+---
+
+```{r}
+#| label: tbl-g
+#| tbl-cap: "Group"
+#| tbl-subcap: ["A", "B"]
+#| echo: false
+knitr::kable(data.frame(x=1:2))
+knitr::kable(data.frame(y=3:4))
+```
+
+```{r}
+#| label: tbl-after
+#| tbl-cap: "After"
+#| echo: false
+knitr::kable(data.frame(z=1))
+```
+
+Refs: @tbl-g, @tbl-g-1, @tbl-g-2, @tbl-after.

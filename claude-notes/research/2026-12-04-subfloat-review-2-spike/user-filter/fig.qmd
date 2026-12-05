@@ -1,0 +1,18 @@
+---
+title: t
+format: html
+filters:
+  - at: STAGE
+    path: dump.lua
+---
+
+::: {#fig-group}
+
+![Cap A](a.png){#fig-a}
+
+![Cap B](a.png){#fig-b}
+
+Group caption
+:::
+
+![Solo](a.png){#fig-solo}

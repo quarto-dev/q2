@@ -1,0 +1,32 @@
+---
+title: h2
+---
+
+::: {#tbl-x}
+
+::: {#tbl-x-a}
+| x |
+|---|
+| 1 |
+
+Left
+:::
+
+::: {#tbl-x-b}
+| y |
+|---|
+| 2 |
+
+Right
+:::
+
+Group caption
+:::
+
+| z |
+|---|
+| 3 |
+
+: After {#tbl-after}
+
+Refs: @tbl-x, @tbl-x-a, @tbl-x-b, @tbl-after.

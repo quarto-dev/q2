@@ -5,8 +5,14 @@ description: 'Plan for sub-figures and sub-tables across the engines q2 runs. Th
 status: draft
 ---
 
-**Status: revised after review 1 (2026-12-03); not approved.** Review:
-[the review note](../research/2026-12-03-subfloat-plan-review-1.md). It replaces the 2026-11-09 draft
+**Status: revised after review 2 (2026-12-04); not approved.** Reviews:
+[review 1](../research/2026-12-03-subfloat-plan-review-1.md) and
+[review 2](../research/2026-12-04-subfloat-plan-review-2.md) (recommendations for every open question, hand-written
+panels, Typst, LaTeX and docx). **Decided by Gordon (2026-12-03): the parity target is q2's pin, `v1.11.6`**
+(`QUARTO_CLI_PIN`, `crates/quarto-core/src/pandoc_filters/mod.rs`). Read pin source through `git show v1.11.6:<file>`; render with the
+closest binary (1.11.9 in Positron, or the dev build) and record any behavior that differs from the pin. Review 2 checked that every
+Quarto 1 commit this plan cites is an ancestor of the pin and that nothing relevant changed between the pin and `07cd4e352`, which
+the "Evidence" reads below used: only line numbers moved. No design question is decided; Phase 3 stays open. It replaces the 2026-11-09 draft
 (`2026-11-09-subfloat-parity-draft.md`, deleted in the commit that added the first version of this file). It was written
 from a read of the code and of Quarto 1's Lua, TypeScript, R and git history at `external-sources/quarto-cli` `07cd4e352`
 (v1.12.3-30; q2 pins v1.11.6, see Phase 0), in a tree at `630fb671b`. Marks: (read) I read the code or the history,
@@ -131,7 +137,8 @@ survive them.
   (D5) and the corpus guard that.
 - **Parentage is derived twice on some formats and not at all on others.** Typst and LaTeX run the vendored Lua, which
   re-derives parents by nesting after the shim. The external-numbering formats (docx, pptx, odt, gfm, the slides) skip that
-  Lua and get no parent link today. P4 holds for HTML only until the Pandoc routes are decided (Q4).
+  Lua and get no parent link today. P4 holds for HTML only until the Pandoc routes are decided (Q4). Review 2 measured Typst:
+  Rust numbers never reach it (its counters number everything), so for Typst the second derivation is the only one.
 - **The Pandoc-written formats can double-process.** If the vendored Lua table passes and the Rust table transform both act on
   `tbl-cap` and `tbl-subcap`, Quarto 1's ordering bugs come back. The rule that the transform removes both attributes in
   every case it sees is the control; Phase 1 traces whether it is enough.
@@ -158,6 +165,11 @@ survive them.
 | **A labeled cell that the presenter decides is not a group loses its label.** Jupyter cells with `fig-subcap` and one plot and one HTML output (j05), `fig-subcap` without `fig-cap` (j06), or one plot with `fig-cap` and `fig-subcap` (j09): no `fig-g` is defined anywhere, every reference to it is unresolved. Quarto 1 numbers all three. | ran, 2026-12-03 |
 | **A panel image with a `fig-` id and no alt text is never promoted to a float.** `fig-subcap: true` on Jupyter (j08): the presenter writes `fig-g-1` and `fig-g-2` on the images, they stay bare images, panel references are unresolved. The same happens for knitr panels without a caption (k02). | ran, 2026-12-03 (effect and AST); promotion rule (read, sub-agent) |
 | An unlabeled `fig-subcap` cell is identical in q2 and Quarto 1 (panels as unnumbered captions, the group caption dropped). | ran, 2026-12-03 (j10, k05) |
+| **Hand-written subfigures and subtables, the form Quarto 1 documents and `docs/guides/authoring/figures.qmd` shows** (`::: {#fig-x}` holding captioned images with ids, with or without `layout-ncol`): q2 numbers the panels as separate figures and the group last (panels 1 and 2, group 3, later figure 4; Quarto 1: "Figure 1", "1 (a)", "1 (b)", later 2). `tbl-` divs the same. The panels are not laid out (no `quarto-layout-row`). Same defect as cell groups, so Q2's reach is every document that uses the panel syntax. | ran, 2026-12-04 (h1 to h5) |
+| An image with a `fig-` id and no alt text is not promoted anywhere, in or out of a cell (`![](a.png){#fig-bare}` is unresolved; Quarto 1: "Figure 1"). A linked figure `[![c](a.png){#fig-l}](url)` is not promoted either. The rule is `implicit_figure` (`pampa/src/pandoc/desugar.rs:131`, empty alt returns `None`), Pandoc's rule; Quarto 1 promotes in a Lua `Para` handler (`parsefiguredivs.lua:617`). | ran and read, 2026-12-04 (p1, p2) |
+| **Typst already matches Quarto 1 for figure groups** (knitr, stored notebook, hand-written) and for hand-written table groups: the vendored Lua re-derives parents and Typst's counters number everything; the Rust `order` is never read. Typst's gap is a knitr `tbl-subcap` group (empty caption, no panels). docx has the cell-group and hand-written defect of HTML. q2 0.47.0 emits no LaTeX. | ran (h1) and ran, sub-agent, 2026-12-04 |
+| Unlabeled `tbl-subcap` cell: Quarto 1 keeps a `tbl-anonymous-N` id on the cell, prints the captions as the literal text `A {#tbl-anonymous-N-1}`, and does **not** advance the table counter; q2 prints no subcaptions. (Corrects Q3's premise: the group does not count in Quarto 1.) | ran, 2026-12-04 (u2) |
+| The label-losing Jupyter cases (j05, j06, j09) predate OPR-7j: before 7j `label_on_cell` required `figure_count`, set only by knitr. The knitr difference (k02, k03) comes from `crossref/codeblock_shorthand.rs`, which removes `label` and `fig-cap` from the cell and wraps it in `Div#fig-g`. | read (label gate); read, sub-agent (rest), 2026-12-04 |
 
 ### Where the engines differ
 
@@ -298,8 +310,11 @@ over the AST**, because the walker today writes `plain_data.order` onto each nod
 1. **Walk 1 records the float tree.** For each indexed target, a record: identifier, kind, its enclosing *float-kind*
    `FloatRefTarget`, its document position, and a snapshot of the section path and `in_appendix`. Only a `FloatRefTarget` of a
    float kind (figure, table, listing, and the like) can be a parent; a figure inside a theorem, a callout or an `sec`-type
-   target is **not** a subfloat (Quarto 1's `mark_subfloats` keys on `FloatRefTarget` only). `parent` is the outermost enclosing
-   float, as in Quarto 1 (`preprocess.lua:6-27`), unless Phase 1 shows otherwise.
+   target is **not** a subfloat (Quarto 1's `mark_subfloats` keys on `FloatRefTarget` only; it checks neither kind nor id, so a
+   table or listing inside a figure is a subfloat too, ran 2026-12-04; Phase 3 R4). `parent` is the outermost enclosing
+   float, as in Quarto 1 (`preprocess.lua:6-27`; ran: three deep gives every descendant the outermost id). The record's document
+   position is the node's start, so a three-deep chain numbers in document order, which is Typst's rule; Quarto 1's HTML numbers the
+   deepest first (Phase 3 N-4).
 2. **A pure function assigns numbers** from the records, which it accepts in any order and sorts by document position: a
    top-level float advances its per-type counter (shared with theorems, callouts, equations and the `sections` stack
    exactly as today, so the function takes all indexed kinds, not only floats); each parent has its own counter for its
@@ -372,12 +387,19 @@ Gordon's. Phases 4 onward are written at the level the evidence supports now and
       labeled multi-output cell with no `fig-subcap`; a plot beside a markdown or HTML display output; an included graphic
       beside a plot; a one-plot group with a label, `fig-cap` and `fig-subcap`; a knitr chunk with no resolved options; a
       non-`fig-` label (`foo`); `fig-cap` as a list.
-- [ ] **Name the oracle build.** The plan reads `07cd4e352` (v1.12.3-30); q2 pins v1.11.6 (`QUARTO_CLI_PIN`,
-      `pandoc_filters/mod.rs:31`), and only the crossref Lua is vendored (identical except a patch in `format.lua`); the
-      TypeScript and R halves are not. **The 2026-12-03 run used the Quarto 1.11.9 bundled in Positron**, the closest
-      release on the maintainer's machine; the dev build on `PATH` (`~/src/quarto-cli`) failed on an unpopulated Deno cache
-      (`./configure.sh` there probably fixes it). Phase 0 keeps 1.11.9 as the corpus oracle unless it differs from the pin in
-      a case that matters, and records any behavior that differs between the versions.
+- [x] **Name the oracle build.** Decided by Gordon, 2026-12-03: the target is the pin, `v1.11.6` (`QUARTO_CLI_PIN`,
+      `pandoc_filters/mod.rs:31`); only the crossref Lua is vendored (identical except a patch in `format.lua`). Render
+      with the closest available binary: the dev build on `PATH` (99.9.9, `356c17c1b`; its Deno cache was populated on
+      2026-12-03 and it runs) or the 1.11.9 in Positron; the two agreed on every case compared in review 2. Read the pin's
+      source with `git -C external-sources/quarto-cli show v1.11.6:<file>`. Record any behavior that differs from the pin
+      in the corpus. Review 2 found no subfloat-relevant change between the pin and `07cd4e352`.
+- [ ] **Add the review 2 case classes**, each in both tools: hand-written subfigure and subtable divs (with and without
+      `layout-ncol`, captions with and without alt text, `layout="[[1,1]]"`; the five `h*` documents in
+      `2026-12-04-subfloat-review-2-spike/hand-written/`); promotion outside a cell (`![](a.png){#fig-x}`, a linked figure, an
+      id-less captioned image that must stay unnumbered); an unlabeled `tbl-subcap` cell; the eight mixed-kind cases
+      (`mixed-kind/c1` to `c8`: pinned behavior, not a standard); Typst, docx and (once workspace-2 lands) LaTeX `.tex` for a
+      figure group, a table group, a hand-written group and a later figure (`typst-latex-docx/`); a three-deep nesting
+      (order rule, N-4); a book chapter with a panel reference (the project index).
 - [ ] **Turn the spike scripts into the runner.** `claude-notes/research/2026-12-03-subfloat-q1-spike/` holds a fixture
       generator (11 notebooks, 6 knitr documents), a render loop and a structural comparer, which already did this job once.
       Grow it into the Phase 0 runner (more cases, tables, Typst) rather than starting over; the comparer reads ids, captions
@@ -421,9 +443,11 @@ Gordon's. Phases 4 onward are written at the level the evidence supports now and
     diagnostics, callout, panel-tabset, sectionize, HTML columns, footnotes, example-embed, theorem and proof sugar) and found
     none that touches `Div.cell` with `tbl-cap`; callout and panel-tabset can wrap a cell, so the transform recurses;
   - the signature of the shared panel enumerator and classifier (D5) and the shape of the third creator;
-  - whether the label-losing Jupyter cases (j05, j06, j09) predate OPR-7j: render them at the pre-epic baseline commit
+  - (answered in review 2: **yes, they predate 7j**; all three carry `fig-subcap`, so a fix confined to `fig-subcap` cells stays
+    inside D14's stated exception; Gordon decides whether D14 is meant to cover it) whether the label-losing Jupyter cases (j05, j06, j09) predate OPR-7j: render them at the pre-epic baseline commit
     `7016d595a` or read the presenter history; the answer decides whether the fix falls under D14's byte-identical rule;
-  - why q2's plain knitr route differs from `hooks.R` for a labeled multi-plot cell without `fig-subcap` (k02, k03): q2 wraps
+  - (answered in review 2, read by a sub-agent: `crossref/codeblock_shorthand.rs` strips `label` and `fig-cap`, knitr gets only the
+    label back; no statement says it is deliberate; Phase 3 N-3) why q2's plain knitr route differs from `hooks.R` for a labeled multi-plot cell without `fig-subcap` (k02, k03): q2 wraps
     the images in a `#fig-g` output div and gives them empty alt text; `hooks.R` drops the cell label and gives each image
     its own `label-i` id with the caption as alt text. Trace the presenter path (`figure_id()` and `plot_image_attrs`) and say
     whether the difference is deliberate;
@@ -503,6 +527,49 @@ Phase 2 the rest):
       cells rendering as ungrouped figures meanwhile; (c) leave to the presenter by emitting them as plots (not possible for
       hand-written divs).
 
+Questions raised after review 1 (options and consequences in [review 2](../research/2026-12-04-subfloat-plan-review-2.md);
+**no option is chosen here**, and a recommendation there is input, not a decision). **Q3's premise needs a correction:** Quarto 1
+does *not* count an unlabeled `tbl-subcap` cell in table numbering (ran, 2026-12-04); it keeps an anonymous id on the cell and prints
+the captions as literal `A {#tbl-anonymous-N-1}` text. Options (a) and (c) of Q3 therefore number something Quarto 1 does not.
+
+- [ ] **R1: hand-written subfigures and subtables** (`::: {#fig-x layout-ncol=2}` holding images with ids). q2 numbers their
+      panels as separate figures today, so D4 renumbers them like cell groups and Q2's reach is every document that uses the
+      documented panel syntax, not only groups on three engines (about 52 of Quarto 1's own test documents and 15 of q2's contain the
+      shape; a heuristic). Options: (a) in the first slice, in the same change as cell groups (the model is the same); (b) a named
+      second slice (cell groups first, hand-written panels keep today's numbers meanwhile, which is wrong against the docs).
+- [ ] **R2: where promotion lives** (an image with a crossref id and no alt text becomes a float; also linked figures). Options:
+      (a) `FloatRefTargetSugarTransform`, an arm for a `Paragraph` holding one `Image` or one linked `Image` with a registered id
+      prefix (matches Quarto 1's layer; no other consumer changes; no new documented qmd difference); (b) the reader's
+      `implicit_figure` (one place, but it changes what pampa emits for every consumer, the qmd writer and its round trips, user
+      Lua filters, and adds a qmd versus Pandoc difference for `migrating-markdown.qmd`); (c) a new normalization step before the sugar
+      transform (the same as (a) with more plumbing). Either way it runs before `CrossrefIndexTransform`, makes silent duplicate ids
+      visible (Q-15-1) and must keep `clear_matching_id` working.
+- [ ] **R3: the user-filter API surface.** Quarto 1 exposes float fields only incidentally (none documented); q2 HTML user filters
+      never see a float node. Options: (a) promise nothing and write only what the model needs (`parent_id`, subfloat `order` in
+      `plain_data`); (b) promise Quarto 1's observable shape (`parent_id` a string, absent on top-level floats; `order` as
+      `{section = nil, order = n}` for a subfloat; no earlier than the Crossref phase) for when custom nodes reach user Lua.
+- [ ] **R4: mixed-kind nesting** (a table, listing or custom float inside a figure, and so on). Quarto 1 marks any nested float as a
+      subfloat of the outermost, whatever the kinds, and prints "Table 1 (a)" inside Figure 1, which can collide with a real Table 1;
+      Typst keeps the inner table's own counter. Options: (a) match Quarto 1's HTML rule (any float kind; theorems, callouts and `sec` are
+      not floats) and sign the Typst difference; (b) same-kind nesting only (the Typst behavior; an inference, which P2 rules out).
+- [ ] **R5: the shape of the floor fix.** When the presenter decides "not a group", what a labeled cell's label attaches to.
+      Options: (a) a group anyway with one panel when label, `fig-cap` and `fig-subcap` are present, and a group when `fig-subcap`
+      has two or more plots (so the gate changes only cells with `fig-subcap`); (b) the label on the single image, caption the
+      subcaption, group caption dropped (Quarto 1's j09); (c) a warning and no float (contradicts the floor).
+- [ ] **R6: cross-chapter and project entries.** `ProjectCrossrefEntry` has no parent and composes a chapter-seeded number from
+      `order.order`, so a panel would print as a chapter-level number. Detail, not a decision unless Gordon disagrees: add `parent`
+      and the subref label with `#[serde(default)]`, compose from the parent's seeded number (Phase 5). The document profile carries
+      no crossref data and needs no version bump.
+- [ ] **N-1** hand-written panels in the first slice (same as R1). **N-2** promotion as a standalone fix, with a release note line for
+      the duplicate ids it exposes. **N-3** the knitr `fig-cap` wrapper (`crossref/codeblock_shorthand.rs`): pass `fig-cap` to knitr
+      for multi-plot cells as `hooks.R` expects (fixes k03's empty float), or reproduce its result in the presenter. **N-4** the
+      order of subfloats in three-deep nesting: Quarto 1's HTML numbers the deepest first, Typst numbers in document order; D4's
+      "sort by document position" gives the Typst order. **N-5** layout of hand-written panels: q2 lays out cells, not a float div
+      with `layout-ncol`, so numbering and layout are separate slices. **N-6** the Rust numbering function and Typst's counters can
+      drift silently, so test the function against Typst's printed numbers and that a new `parent_id` wire key leaves Typst output
+      unchanged. **N-7** a LaTeX table group must never nest a `longtable` in a subtable (fatal in Quarto 1); a Phase 6 case when
+      workspace-2's output can run.
+
 ### Phase 4: D1 and the shared id rule, the presenter refactor (tests first)
 
 Phase 4 does not depend on Phase 3's decisions about D3 and D4; it can run in parallel with Phase 3 if that is wanted.
@@ -546,7 +613,10 @@ Q1 (a, b or c) may change which rows the group-rule tests pin.
       (`crossref_render.rs:746-751`), `render_resolved_ref` (:1327-1370), `build_resolved_ref` (`crossref_resolve.rs:380-460`; it
       takes only the entry today, so it needs the parent's entry, and `resolved_number` is composed only when a chapter seed
       exists), `ProjectCrossrefIndex` (`crossref/project_index.rs:152-170`; `ProjectCrossrefEntry` has no parent) and
-      `cross_chapter_crossref_resolve.rs:190` (patches `order` only). Without these a book's `@fig-x-1` resolves to "Figure 1"
+      `cross_chapter_crossref_resolve.rs:190` (patches `order` only; `crossref_resolve.rs:455` composes the seeded number too). The project
+      index composes `format_crossref_number(entry.order.order, seed)` (`project_index.rs:159`), so it also needs `parent` and the subref
+      label (`#[serde(default)]`, Phase 3 R6). Review 2 re-found these readers; the other `order` readers (equations, theorems, callouts,
+      the LSP outline detail) are not floats. Without these a book's `@fig-x-1` resolves to "Figure 1"
       or to the wrong chapter. (read, sub-agent)
 - [ ] `CrossrefResolveTransform` (`build_resolved_ref`): the parent's number, ` (`, the subref label, `)`. Panel references
       `@fig-x-1` and `@fig-x-2` resolve with no warnings.
@@ -627,11 +697,14 @@ Q1 (a, b or c) may change which rows the group-rule tests pin.
   shows they are not enough, revisit the arrangement at the Phase 3 gate before the second table slice.
 - The splice stage writes the AST back as qmd; a "same bytes" claim holds for the presenter's markdown, not for the spliced
   AST (7j design rule 5).
-- Not verified: Typst, LaTeX and docx output for subfloats; the hub-client preview renderer's handling of a nested `Figure`
+- Measured in review 2 (ran, mostly sub-agent): Typst matches Quarto 1 for figure groups and hand-written groups and lacks table groups;
+  docx has the HTML defect; q2 0.47.0 cannot emit LaTeX, and no TeX is installed to compile Quarto 1's `.tex`. Still not verified:
+  LaTeX output in q2 (waits for workspace-2), Julia, a live Jupyter route; the hub-client preview renderer's handling of a nested `Figure`
   (7j finding 14 says it renders generically; not seen in a browser).
 - The history counts in "Why Quarto 1 was hard" come from commit-message searches and undercount.
 - The size of Phases 5 to 7 cannot be estimated until Phase 1 says how the work divides.
 
 ## Notes from the run
 
-(Not started.)
+Review 2 (2026-12-04) only: measurements, recommendations and the plan edits above; no product code. See
+[the review note](../research/2026-12-04-subfloat-plan-review-2.md).

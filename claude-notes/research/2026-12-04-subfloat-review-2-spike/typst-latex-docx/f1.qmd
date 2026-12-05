@@ -1,0 +1,22 @@
+---
+title: f1
+engine: knitr
+---
+
+```{r}
+#| label: fig-g
+#| fig-cap: "Group"
+#| fig-subcap: ["A", "B"]
+#| echo: false
+plot(1:3)
+plot(3:1)
+```
+
+```{r}
+#| label: fig-after
+#| fig-cap: "After"
+#| echo: false
+plot(1:3)
+```
+
+Refs: @fig-g, @fig-g-1, @fig-g-2, @fig-after.

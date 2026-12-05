@@ -1,0 +1,15 @@
+---
+title: h2
+---
+
+::: {#fig-x}
+![Cap A](a.png){#fig-x-a}
+
+![Cap B](b.png){#fig-x-b}
+
+Group caption.
+:::
+
+![Later](a.png){#fig-after}
+
+See @fig-x, @fig-x-a, @fig-x-b, @fig-after.

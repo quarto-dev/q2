@@ -1,0 +1,21 @@
+---
+title: h4
+---
+
+::: {#tbl-x layout-ncol=2}
+| a | b |
+|---|---|
+| 1 | 2 |
+
+: Tab A {#tbl-x-a}
+
+| c | d |
+|---|---|
+| 3 | 4 |
+
+: Tab B {#tbl-x-b}
+
+Group table caption.
+:::
+
+See @tbl-x, @tbl-x-a, @tbl-x-b.

@@ -1,0 +1,17 @@
+---
+format: html
+filters:
+  - at: post-quarto
+    path: w.lua
+---
+
+::: {#fig-group}
+
+![Cap A](a.png){#fig-a}
+
+![Cap B](a.png){#fig-b}
+
+Group caption
+:::
+
+See @fig-b.

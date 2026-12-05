@@ -1,0 +1,119 @@
+# Subfloat parity: Typst, LaTeX, docx findings
+
+Tools: Quarto 1 = Positron-bundled 1.11.9 (not the 1.11.6 pin; source citations below are v1.11.6). q2 = 0.47.0. All renders ran in
+`/private/tmp/claude-502/s/119755859786/scratchpad/a3/{q1,q2}/{typst,latex,docx}/`. Typst `.typ` kept with `-M keep-typ:true`; Typst PDF text via
+`pdftotext -layout`; docx via `dx.py` (paragraph text of word/document.xml). No LaTeX install, so LaTeX numbers below are .tex only (not compiled).
+q2 0.47.0 cannot emit LaTeX: `--to latex` -> "Error: Unknown format: latex"; `--to pdf` -> "Format 'pdf' is not yet supported"; `--to beamer` unknown.
+format.rs:252 says "`Pdf` is deliberately absent: the latex/beamer epic owns it".
+
+## Fixtures (sources inline; files in fx/)
+
+f1.qmd (knitr figure group):
+```
+---
+title: f1
+engine: knitr
+---
+
+```{r}
+#| label: fig-g
+#| fig-cap: "Group"
+#| fig-subcap: ["A", "B"]
+#| echo: false
+plot(1:3)
+plot(3:1)
+```
+
+```{r}
+#| label: fig-after
+#| fig-cap: "After"
+#| echo: false
+plot(1:3)
+```
+
+Refs: @fig-g, @fig-g-1, @fig-g-2, @fig-after.
+```
+t1.qmd (knitr table group): same shape with `label: tbl-g`, `tbl-cap: "Group"`, `tbl-subcap: ["A","B"]`, cell body
+`knitr::kable(data.frame(x=1:2))` and `knitr::kable(data.frame(y=3:4))`; later cell `tbl-after`, `tbl-cap: "After"`, `knitr::kable(data.frame(z=1))`;
+refs `@tbl-g, @tbl-g-1, @tbl-g-2, @tbl-after`.
+
+h1.qmd (hand-written figure div):
+```
+::: {#fig-x}
+
+![Left](p.png){#fig-x-a}
+
+![Right](p.png){#fig-x-b}
+
+Group caption
+:::
+
+![After](p.png){#fig-after}
+
+Refs: @fig-x, @fig-x-a, @fig-x-b, @fig-after.
+```
+h2.qmd (hand-written table div): `::: {#tbl-x}` containing `::: {#tbl-x-a}` (1-col pipe table x/1, then paragraph "Left") and `::: {#tbl-x-b}`
+(table y/2, "Right"), closing paragraph "Group caption"; then a pipe table z/3 with `: After {#tbl-after}`; refs `@tbl-x @tbl-x-a @tbl-x-b @tbl-after`.
+
+n1.ipynb = copy of the spike's j01_group.ipynb (stored notebook, label fig-g, fig-cap "Group", fig-subcap ["A","B"], 2 PNG display_data; then
+cell fig-after "After"); made by `make_fixtures.py` (copy of spike script, unedited) -> `fx/`. p.png is a 1x1 PNG.
+dx.py: docx text dumper (in this directory).
+
+## Results
+
+### Typst (PDF text, ran)
+| case | Q1 | q2 |
+|---|---|---|
+| f1 knitr fig group | panels "(a) A", "(b) B"; "Figure 1: Group"; "Figure 2: After"; refs "Figure 1, Figure 1a, Figure 1b, Figure 2" | identical text |
+| n1 notebook fig group | same as Q1 f1 | identical |
+| h1 hand div figs | "(a) Left","(b) Right","Figure 1: Group caption","Figure 2: After"; refs 1, 1a, 1b, 2 | identical |
+| h2 hand div tables | "Table 1: Group caption", "(a) Left", "(b) Right", "Table 2: After"; refs Table 1, 1a, 1b, 2 | identical |
+| t1 knitr table group | "Table 1: Group", "(a) A", "(b) B", "Table 2: After"; refs 1, 1a, 1b, 2 | "Table 1" (caption EMPTY, no subcaptions, both tables in one figure), "Table 2: After"; refs "Table 1, tbl-g-1, tbl-g-2, Table 2" (plain-text unresolved) |
+
+Typst markup, Q1 and q2 alike (h1/h2/f1): `#quarto_super(kind: "quarto-float-fig", caption: [Group caption], label: <fig-x>, position: bottom,
+supplement: "Figure", subcapnumbering: "(a)", [ #figure([#box(image(..))], caption: figure.caption(position: bottom, [Left]), kind: "quarto-float-fig",
+supplement: "Figure")<fig-x-a> #figure(... [Right] ...)<fig-x-b> ])`, then ordinary `#figure(...)<fig-after>`; refs `#ref(<fig-x-a>, supplement: [Figure])`.
+Differences only in whitespace/`#block[...]` wrapping (Q1 f1 wraps panel 2 only; q2 wraps both). q2 t1 emits a plain `#figure([#block[#table]#block[#table]],
+caption: figure.caption(separator: "", [#block[]]), kind: "quarto-float-tbl")<tbl-g>`: no `quarto_super`.
+
+### docx (ran)
+| case | Q1 | q2 |
+|---|---|---|
+| f1 / n1 fig group | "(a) A", "(b) B", "Figure 1: Group", "Figure 2: After"; refs "Figure 1, Figure 1 (a), Figure 1 (b), Figure 2" | "Figure 1: A", "Figure 2: B", "Figure 3: Group", "Figure 4: After"; refs "Figure 3, Figure 1, Figure 2, Figure 4" |
+| h1 hand figs | "(a) Left","(b) Right","Figure 1: Group caption","Figure 2: After"; refs 1, 1 (a), 1 (b), 2 | "Figure 1: Left","Figure 2: Right","Figure 3: Group caption","Figure 4: After"; refs 3, 1, 2, 4 |
+| h2 hand tables | "Table 1: Group caption", "(a) Left", "(b) Right", "Table 2: After"; refs Table 1, 1 (a), 1 (b), 2 | "Table 3: Group caption", "Table 1: Left", "Table 2: Right", "Table 4: After"; refs 3, 1, 2, 4 |
+| t1 knitr tables | "Table 1: Group","(a) A","(b) B","Table 2: After"; refs 1, 1 (a), 1 (b), 2 | "Table 1" (no caption text, no subcaptions), "Table 2: After"; refs "Table 1, tbl-g-1, tbl-g-2, Table 2" |
+Q1 docx bookmarks: only `tbl-g-2` bookmark seen in t1 (not investigated). Panel caption style ImageCaption (Q1) vs BodyText/FirstParagraph (q2).
+
+### LaTeX (Q1 .tex only, ran; q2 cannot, so no q2 column)
+f1/h1 (figures): `\begin{figure} \centering{ \centering{\pandocbounded{\includegraphics..}} \subcaption{\label{fig-g-1}A} \centering{...}
+\subcaption{\label{fig-g-2}B} } \caption{\label{fig-g}Group} \end{figure}%`; later `\begin{figure}...\caption{\label{fig-after}After}`.
+Refs: `Figure~\ref{fig-g}, Figure~\ref{fig-g-1}, ...` (numbers come from LaTeX; Lua adds no "(a)": `prependSubrefNumber` skips LaTeX, format.lua:55-56).
+Preamble: `\@ifpackageloaded{subcaption}{}{\usepackage{subcaption}}` (f1.tex:150), not `\subfloat`/subfig.
+t1/h2 (tables): `\begin{table} \caption{\label{tbl-g}Group} \centering{ \subcaption{\label{tbl-g-1}A} \centering{\begin{tabular}{r}..\end{tabular}} \subcaption{\label{tbl-g-2}B} ... } \end{table}%`
+(the subtables are `tabular`, not longtable); the later single table is a bare `longtable` with `\caption{\label{tbl-after}After}`.
+Expected rendered numbers (inference from subcaption package semantics, NOT compiled): "Figure 1 (a)"-style panel labels "(a)", refs "1a".
+
+## Why Quarto 1 does this (read, v1.11.6)
+
+- Common: `crossref_mark_subfloats` (crossref/preprocess.lua:6-27) sets `float.has_subfloats = true` (:12), `subfloat.parent_id` (:17) on any nested FloatRefTarget.
+  Panel number via `nextSubrefOrder` (crossref/figures.lua:28-32,35). Ref to a panel: parent number + " (" + subref + ")" (crossref/refs.lua:104-110) for non-Typst/LaTeX writers.
+- docx/odt: renderer `customnodes/floatreftarget.lua:665-` calls `decorate_caption_with_crossref` (:187-224): with `parent_id` prepends "(a)" via `prependSubrefNumber` (:217-221; format.lua:55-64), else "Figure N: ". docx needs `.order` for panels, and q2 runs docx with `crossref-numbering: external`, which skips the crossref filter group (main.lua:748-768), so no `parent_id`/`has_subfloats`, and each panel is top-level.
+- Typst: renderer at floatreftarget.lua:1002-1176. `float.has_subfloats` -> `quarto_super(...)` (:1158-1170) else `make_typst_figure`. Panel numbering lives in the template: `quarto_super` in formats/typst/pandoc/quarto/definitions.typ:66-110 (counter `quartosubfloatcounter`, technique adapted from tingerrr/subpar; decrements the figure counter after each panel; caption "(a) " from `subcapnumbering`). Commit 4b185d0c9 (2024-05-20, "typst - reimplement subfloat counters", merged by 5ddabfd34/PR #9690) added `has_subfloats`, `quarto_super`, deleted the old `#show ref` hack that parsed a `45127368-...%(parent)` supplement (Q1's old way to put "1a" in refs; native Typst `#ref` now yields "Figure 1a"). Commit 7cab45053 (2024-06-21) makes `layout/typst.lua:320-328` treat any remaining `Figure` in the layout (panel with no/bad id) as a subfloat (test typst-subfig-badid.qmd). Margin handling skipped for `parent_id` (floatreftarget.lua:1044-1045); there is a margin+subfloat `quarto_super` path (:1059-1072). FIXME at :1140-1146: custom numbering "doesn't work yet".
+- LaTeX: renderer at floatreftarget.lua:307-:650. With `parent_id` it forces `caption_cmd_name = "subcaption"` (:323-328; side captions fail, "unimplemented"), converts content tables to `tabular` via `latexTabular` (:368-381) because nested longtables "give latex fits"; longtable in a subtable is `fatal` (:493-500); a subfloat returns bare content with no environment (:644-648), the parent supplies `figure`/`table` (the `begin{figure}` comes from `quarto.LatexEnvironment`). The hand-built layout path (layout/latex.lua:318-361, `\subcaption{\label{..}...}`) serves panel layouts. Commit d0d9774bd (2023-10-18) adds a topdown `FloatRefTarget -> nil,false` guard to quarto-post/latex.lua so the longtable fixup does not wrap tables inside nested subfloats (title "do not decrement counter"; the diff is only that guard). Commit 44c36a21b (2023-12-19, issue 7045) adds `handle_subfloatreftargets` (normalize-3 in normalize/astpipeline.lua, defined in quarto-pre/parsefiguredivs.lua) which moves a subfloat's `fig-pos` attribute to the parent (note: `fig-pos` only; the commit title says "fig-pos and fig-env" but the diff handles `fig-pos` only; I did not see `fig-env` in the diff).
+- Package: this render shows `subcaption` (Dec 2020 history in the plan says it flipped; v1.11.6 uses `\subcaption`).
+
+## q2 side (read)
+
+- Pipeline: for Typst and docx q2 runs Rust stages, then the cut to Pandoc + vendored Lua (pipeline.rs:856-916; TypstCompileStage appended :907-916). Rust wire nodes (FloatRefTarget, CrossrefResolvedRef, ...) enter Lua via `quarto2-shim.lua`: `route_float_ref_target` (:299-320) builds a Q1 FloatRefTarget from `wire.slots` + `assign_order(tbl, wire.data.order)` (Rust `CrossrefIndex` order, :187-190, :318). No `parent_id` passed (`CrossrefResolvedRef` doc comment :465: "`plain_data` carries no `parent`").
+- docx/pptx/odt/gfm/slides: params.rs:355-366 sets `crossref-numbering: external` -> main.lua:767-769 skips `quarto_crossref_filters` (mark_subfloats, crossref_figures, resolveRefs) -> Rust numbers are the only numbers; no parent_id; panels render top-level; `Refs: 3, 1, 2, 4` is Rust index numbering.
+- Typst: no `crossref-numbering` (params.rs:726-739 test `test_typst_profile_omits_crossref_numbering`; the doc comment explains LaTeX/Typst would be rejected by main.lua:750-765, and resolveRefs is needed to emit `#ref`). So the full vendored crossref group runs after the shim: `crossref_mark_subfloats` derives `parent_id`/`has_subfloats` by nesting (main.lua:696), `crossref_figures` calls `indexNextOrder`/`nextSubrefOrder` (figures.lua:26-37) and overwrites the `order` the shim set. But the Typst renderer never reads `.order` (grep of frt.lua: `order` only at :218-221, :272-275, which are the HTML/docx caption decorators and the full_caption_prefix helper), and numbering is by native Typst counters (`quarto_super`). Refs: `route_crossref_resolved_ref` emits `#ref(<id>, supplement: [Figure])` for Typst (shim :536-549) without using `data.order`. So Rust CrossrefIndex numbers do NOT feed Typst's numbers; Typst's numbers come from the Typst compiler; Rust's contribution is existence/prefix. q2 Typst equals Q1 on figure groups and hand-built table groups because the same Lua and template run.
+- q2's Typst t1 failure is upstream of Typst: the Rust side makes the `tbl-g` wire node with no panels (tbl-subcap not implemented), so Lua sees no nested floats (consistent with the plan's Phase 6).
+- LaTeX: no q2 route exists in 0.47.0 (format.rs:252, 644, 1636 mention it as owned by a latex/beamer epic). When added it would presumably take the Typst-like route (crossref group runs; guard main.lua:750-765 forbids external numbering), not verified.
+
+## Not determined
+- Compiled LaTeX numbers (no TeX). Whether `fig-env` is forwarded (diff shows only `fig-pos`).
+- Whether Q1 1.11.6 differs from 1.11.9 in any of the above (renders used 1.11.9; source read at v1.11.6).
+- Why Q1 docx t1 has a bookmark on `tbl-g-2` only.
+- q2 LaTeX behavior (cannot run; `workspace-2` work not in this binary).
+- Whether q2's quirk of Typst refs "Figure 1a" differs from the HTML-style "Figure 1 (a)" is intended; Q1 Typst does the same (ran).

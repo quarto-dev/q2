@@ -1,0 +1,21 @@
+---
+title: c4 non-float wrapping figure
+---
+
+::: {#thm-wrap}
+## Wrapper theorem
+
+![Inner A](a.png){#fig-a}
+
+![Inner B](a.png){#fig-b}
+:::
+
+::: {#nte-wrap .callout-note}
+## Wrapper callout
+
+![Inner C](a.png){#fig-c}
+:::
+
+![Plain fig](a.png){#fig-plain}
+
+See @thm-wrap, @fig-a, @fig-b, @fig-c, @fig-plain.

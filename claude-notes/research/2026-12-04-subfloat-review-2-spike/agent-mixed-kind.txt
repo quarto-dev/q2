@@ -1,0 +1,262 @@
+# Q1 mixed-kind float nesting: findings
+
+Pin: v1.11.6 filters. Dev build 356c17c1b: `git diff v1.11.6 356c17c1b -- src/resources/filters/crossref src/resources/filters/quarto-pre/parsefiguredivs.lua` is empty (read). Positron 1.11.9 output was identical to dev for all 8 cases in HTML, typst PDF text and docx text (ran). No differences found.
+
+## Source reading (v1.11.6, src/resources/filters/)
+
+- Float parsing is kind-agnostic about nesting. `parse_float_div` (quarto-pre/parsefiguredivs.lua:194-429) builds a FloatRefTarget for any div whose category.kind == "float" (:206), then `construct` (:134-162) runs the same filter over the content (:135), so nested figure divs, `Figure` nodes with ids (:433-475), captioned `Table`s with `tbl-` labels (:478-509) and `Para[Image]` (:564-) all become FloatRefTargets inside the outer one. Non-float categories (theorem, callout) return nil at :206-207 and are never FloatRefTargets.
+- `crossref_mark_subfloats` (crossref/preprocess.lua:5-28): topdown; for each FloatRefTarget it deep-walks its content and sets `has_subfloats`, `crossref.subfloats[id].parent_id` and `subfloat.parent_id = float.identifier` on EVERY nested FloatRefTarget, whatever kind (no check of kind). It returns `float, false` (:25) so inner floats are not revisited as parents: a 3-deep chain is flattened, all descendants get the OUTERMOST id as parent_id. Images inside get `ref-parent` (:17-19).
+- Numbering `crossref_figures` (crossref/figures.lua:11-36): if `parent_id`, order = `nextSubrefOrder()` (index.lua:75-79, one global counter); else `indexNextOrder(kind)` (index.lua:43-54), which resets the subref counter to 1. The counter is per document position, not per kind, and the index entry records `parent` (:34).
+- `@ref` resolution (crossref/refs.lua:99-109): when `entry.parent ~= nil`, text = prefix of the CITED label's kind + number of the PARENT (via the parent's own type) + " (" + letter + ")". So the prefix kind comes from the inner label, the number from the outer.
+- Caption decoration (customnodes/floatreftarget.lua:194-199): subfloat gets `(a)` prepended, no kind prefix. `float_title_prefix` only for non-subfloats (:201-208).
+- Latex (floatreftarget.lua:289-294): `parent_id` makes the caption command `subcaption`. Typst (:1058-1069 and layout/typst.lua:320-333): `quarto_super` emitted if `has_subfloats` (or any leftover `Figure`, typst.lua:322-327); inner floats are emitted as ordinary `#figure(kind: ..., supplement: ...)`, so Typst numbers them with its own counters.
+- Images without an id: pandoc 3 makes `Figure` nodes. `Figure` handler returns nil when `refType(fig.identifier)` is nil (parsefiguredivs.lua:434-437), so no FloatRefTarget. The `Para[Image]` autoRefLabel branch (:564-573) is not reached in these renders.
+
+## Results (all ran with dev `quarto`; "nested" = nested in the outer float)
+
+Counters shown as caption / `@ref` text.
+
+| # | Case | HTML | docx | typst PDF | LaTeX (.tex only) |
+|---|---|---|---|---|---|
+| 1 | tbl inside fig, plus img inside same fig | outer "Figure 1: ..."; inner table "(a)", inner img "(b)"; `@tbl-inner` = "Table 1 (a)" (Table prefix, FIGURE number); `@fig-img` = "Figure 1 (b)"; next plain fig = "Figure 2" | same as HTML | captions (a)(b); `@tbl-inner` = "Table 1" (Typst's own tbl counter, no letter); `@fig-img` = "Figure 1b" | `\subcaption` for both; refs `Table~\ref{tbl-inner}`; numbering not verifiable |
+| 2 | fig inside tbl-div (with a table) | outer "Table 1"; fig "(a)", table "(b)"; `@fig-img` = "Figure 1 (a)"; `@tbl-inner` = "Table 1 (b)"; next table = "Table 2" | same | `@fig-img` "Figure 1"; `@tbl-inner` "Table 1b"; next table "Table 2" | outer `table` env, `\subcaption` both |
+| 3 | `lst-` listing inside fig | listing "(a)", img "(b)"; `@lst-code` = "Listing 1 (a)" | same | `@lst-code` = "Listing 1" | `\subcaption` for listing inside `figure` |
+| 4 | theorem `thm-` wrapping 2 figs; `.callout-note` with `nte-` wrapping fig | not subfloats: "Figure 1", "Figure 2", "Figure 3" (callout), plain "Figure 4"; theorem "Theorem 1" | same | same numbering | plain `figure` envs inside theorem and callout |
+| 5 | custom float `cht-` containing 2 figs | outer "Chart 1"; figs "(a)" "(b)"; `@fig-a` = "Figure 1 (a)" (Figure prefix + CHART number); plain fig after = "Figure 1" (collides in text with the ref); sole cht = "Chart 2" | same | refs "Figure 1" x3 for `@fig-a`, `@fig-b` and `@fig-plain` (ambiguous); `quarto_super(kind: "quarto-float-cht")` | `chart` env + `\subcaption` |
+| 6 | fig in fig in fig (l1>l2>l3, plus sibling l2b in l1) | one "Figure 1: Level one"; l3 "(a)", l2 "(b)", l2b "(c)" (post-order, flat); `@fig-l2` "Figure 1 (b)", `@fig-l3` "Figure 1 (a)" | same | `quarto_super` for l1 only; l2 is a plain `#figure` containing a `#figure`; numbered in pre-order: l2 "1a", l3 "1b", l2b "1c" (captions render l3 "(b)", l2 "(a)") | nested `\subcaption` without nesting env; order l3,l2,l2b (inferred only) |
+| 7 | image without id inside fig div (alt text present) | the id-less `Figure`s are NOT subfloats: rendered as plain `<figure>` with unnumbered caption; only `fig-b` gets "(a)"; `@fig-b` "Figure 1 (a)"; outer "Figure 1" | id-less images unnumbered; `fig-b` "(a)" | id-less images ARE counted: "(a)" "(b)" "(c)" and `@fig-b` = "Figure 1c"; outer2 containing only an id-less image emits an inner `#figure` and gets odd numbers ("Figure 3" inner, "Figure 2" outer2, plain "Figure 4") | not examined beyond .tex |
+| 8 | `tbl-` div with two `tbl-` tables | outer "Table 1"; "(a)" "(b)"; `@tbl-first` "Table 1 (a)"; next "Table 2" | same | `@tbl-first` "Table 1a" | outer `table` env, `\subcaption` |
+
+parent_id is set (read: preprocess.lua:15) on inner floats of cases 1, 2, 3, 5, 6 (all three levels point at the outermost), 7 (`fig-b`, and the HTML index shows `entries[fig-b].parent = fig-outer`), 8. Not set on case 4 (theorem/callout are not FloatRefTargets). parent_id is set purely by lexical containment of a FloatRefTarget in a FloatRefTarget; kinds do not matter (read).
+
+## Not determined
+- LaTeX numbering (no LaTeX installed): only the .tex was read. Case 6 numbering order and whether nested `\subcaption` compiles are unknown.
+- docx rendering was checked from document.xml text only (no Word render).
+- Dev build did not differ from 1.11.6 on these cases (ran); I did not diff the unrelated filters (theorems.lua, etc.).
+- Cases where the outer float has no caption, `fig-subcap` attribute / `cell-output-display` subcells (parsefiguredivs.lua:402-423) were not tested.
+- Typst `quarto_super` internals (typst-template resources) were not read; behavior inferred from PDF text.
+
+## Observation for a float-kind rule
+Q1's rule is purely structural: any labelled float (any kind, including custom and listings) lexically inside any other float becomes a subfloat of the OUTERMOST float, numbered `(a)`... in one flat post-order counter; the ref text pairs the inner label's kind prefix with the outer's number ("Table 1 (a)" inside Figure 1), which is ambiguous with a real Table 1. Non-float cross-ref targets (theorem, callout) do not nest. Id-less images never become floats (in HTML/docx). Typst and LaTeX do not follow the HTML numbering for mixed kinds.
+
+## Source files (copy these into the repo)
+Images: any 4x4 PNG as `a.png`.
+
+### c1-tbl-in-fig.qmd
+```qmd
+---
+title: c1 table inside figure
+---
+
+::: {#fig-outer}
+
+| a | b |
+|---|---|
+| 1 | 2 |
+
+: Inner table {#tbl-inner}
+
+![Inner image](a.png){#fig-img}
+
+Outer figure caption
+:::
+
+![Plain fig](a.png){#fig-plain}
+
+See @fig-outer, @tbl-inner, @fig-img, @fig-plain.
+```
+
+### c2-fig-in-tbl.qmd
+```qmd
+---
+title: c2 figure inside table
+---
+
+::: {#tbl-outer}
+
+![Inner image](a.png){#fig-img}
+
+| a | b |
+|---|---|
+| 1 | 2 |
+
+: Inner table {#tbl-inner}
+
+Outer table caption
+:::
+
+| a | b |
+|---|---|
+| 1 | 2 |
+
+: Plain table {#tbl-plain}
+
+See @tbl-outer, @fig-img, @tbl-inner, @tbl-plain.
+```
+
+### c3-lst-in-fig.qmd
+```qmd
+---
+title: c3 listing inside figure
+---
+
+::: {#fig-outer}
+
+```{.python #lst-code lst-cap="Inner listing"}
+print(1)
+```
+
+![Inner image](a.png){#fig-img}
+
+Outer figure caption
+:::
+
+![Plain fig](a.png){#fig-plain}
+
+See @fig-outer, @lst-code, @fig-img, @fig-plain.
+```
+
+### c4-thm-callout-wrap.qmd
+```qmd
+---
+title: c4 non-float wrapping figure
+---
+
+::: {#thm-wrap}
+## Wrapper theorem
+
+![Inner A](a.png){#fig-a}
+
+![Inner B](a.png){#fig-b}
+:::
+
+::: {#nte-wrap .callout-note}
+## Wrapper callout
+
+![Inner C](a.png){#fig-c}
+:::
+
+![Plain fig](a.png){#fig-plain}
+
+See @thm-wrap, @fig-a, @fig-b, @fig-c, @fig-plain.
+```
+
+### c5-custom.qmd
+```qmd
+---
+title: c5 custom float containing figure
+crossref:
+  custom:
+    - kind: float
+      reference-prefix: Chart
+      key: cht
+      latex-env: chart
+      latex-list-of-file-extension: lop
+      latex-list-of-description: Chart
+---
+
+::: {#cht-outer}
+
+![Inner image A](a.png){#fig-a}
+
+![Inner image B](a.png){#fig-b}
+
+Outer chart caption
+:::
+
+![Plain fig](a.png){#fig-plain}
+
+::: {#cht-solo}
+solo content
+
+Solo chart caption
+:::
+
+See @cht-outer, @fig-a, @fig-b, @fig-plain, @cht-solo.
+```
+
+### c6-three-deep.qmd
+```qmd
+---
+title: c6 three deep
+---
+
+::: {#fig-l1}
+
+::: {#fig-l2}
+
+![Level three](a.png){#fig-l3}
+
+Level two caption
+:::
+
+![Sibling at level two](a.png){#fig-l2b}
+
+Level one caption
+:::
+
+![Plain fig](a.png){#fig-plain}
+
+See @fig-l1, @fig-l2, @fig-l3, @fig-l2b, @fig-plain.
+```
+
+### c7-noid-image.qmd
+```qmd
+---
+title: c7 image without id
+---
+
+::: {#fig-outer}
+
+![Captioned no id](a.png)
+
+![Uncaptioned no id](a.png)
+
+![With id](a.png){#fig-b}
+
+Outer caption
+:::
+
+::: {#fig-outer2}
+
+![Only a noid image](a.png)
+
+Outer2 caption
+:::
+
+![Plain fig](a.png){#fig-plain}
+
+See @fig-outer, @fig-b, @fig-outer2, @fig-plain.
+```
+
+### c8-tbl-two-tables.qmd
+```qmd
+---
+title: c8 tbl div with two tables
+---
+
+::: {#tbl-outer}
+
+| a | b |
+|---|---|
+| 1 | 2 |
+
+: First {#tbl-first}
+
+| c | d |
+|---|---|
+| 3 | 4 |
+
+: Second {#tbl-second}
+
+Outer table caption
+:::
+
+| a | b |
+|---|---|
+| 1 | 2 |
+
+: Plain table {#tbl-plain}
+
+See @tbl-outer, @tbl-first, @tbl-second, @tbl-plain.
+```

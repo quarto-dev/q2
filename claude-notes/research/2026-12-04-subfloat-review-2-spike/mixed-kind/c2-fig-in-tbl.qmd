@@ -1,0 +1,24 @@
+---
+title: c2 figure inside table
+---
+
+::: {#tbl-outer}
+
+![Inner image](a.png){#fig-img}
+
+| a | b |
+|---|---|
+| 1 | 2 |
+
+: Inner table {#tbl-inner}
+
+Outer table caption
+:::
+
+| a | b |
+|---|---|
+| 1 | 2 |
+
+: Plain table {#tbl-plain}
+
+See @tbl-outer, @fig-img, @tbl-inner, @tbl-plain.

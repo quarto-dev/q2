@@ -1,0 +1,28 @@
+---
+title: c8 tbl div with two tables
+---
+
+::: {#tbl-outer}
+
+| a | b |
+|---|---|
+| 1 | 2 |
+
+: First {#tbl-first}
+
+| c | d |
+|---|---|
+| 3 | 4 |
+
+: Second {#tbl-second}
+
+Outer table caption
+:::
+
+| a | b |
+|---|---|
+| 1 | 2 |
+
+: Plain table {#tbl-plain}
+
+See @tbl-outer, @tbl-first, @tbl-second, @tbl-plain.

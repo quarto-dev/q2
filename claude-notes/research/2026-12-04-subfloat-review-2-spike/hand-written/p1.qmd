@@ -1,0 +1,11 @@
+---
+title: p1
+---
+
+![](a.png){#fig-bare}
+
+![Has alt](a.png){#fig-alt}
+
+![](a.png)
+
+See @fig-bare, @fig-alt.

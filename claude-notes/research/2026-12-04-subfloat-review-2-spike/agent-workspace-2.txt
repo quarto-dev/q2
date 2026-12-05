@@ -1,0 +1,6 @@
+# tex-output vs subfloats: findings (all read-only; worktree workspace-2, branch feature/tex-output, HEAD b12b87e1b, 2026-12-04)
+See the returned summary; key facts:
+- LaTeX writer = Pandoc subprocess + vendored Q1 Lua (crossref internal, no external key); no Rust float writer.
+- No changes on branch to crossref_*.rs, float_ref_target.rs, quarto2-shim, desugar, vendored Lua filters, build_transform_pipeline.
+- Changes: pipeline.rs (stage list only), pandoc_filters/{params,format_defaults,bundle,mod,tex_params}.rs, presenter/*, tex_fixup/*.
+- subfigures-latex smoke doc is expect-fail "plan 4.2: Figure~\ref for subfigure groups" (unowned, bd-7sv0izmz).
