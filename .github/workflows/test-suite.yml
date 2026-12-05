@@ -414,6 +414,8 @@ jobs:
           # node_available_for_tests() gates) into a hard failure if the
           # "Set up Node" step above regresses.
           QUARTO_CI: "1"
+          # gs-28b: kernel lifecycle trace on stderr (remove with the fix).
+          QUARTO_JUPYTER_TRACE: ${{ runner.os == 'Windows' && '1' || '' }}
 
       - name: Windows process snapshots
         if: always() && runner.os == 'Windows'

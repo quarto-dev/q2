@@ -105,13 +105,18 @@ impl KernelSession {
         let msg_id = message.header.msg_id.clone();
 
         // Send the request
+        jtrace!("execute_request {} sending", msg_id);
         self.shell_socket
             .send(message)
             .await
             .map_err(|e| JupyterError::SendError(e.to_string()))?;
+        jtrace!("execute_request {} sent", msg_id);
 
         // Collect outputs
         let result = timeout(exec_timeout, self.collect_outputs(&msg_id)).await;
+        if result.is_err() {
+            jtrace!("execute {} timed out after {:?}", msg_id, exec_timeout);
+        }
 
         match result {
             Ok(outputs) => outputs,
@@ -134,6 +139,12 @@ impl KernelSession {
                 .await
                 .map_err(|e| JupyterError::ReceiveError(e.to_string()))?;
 
+            jtrace!(
+                "iopub {:?} parent={:?} (want {})",
+                message.header.msg_type,
+                message.parent_header.as_ref().map(|h| h.msg_id.as_str()),
+                request_id
+            );
             // Only process messages that are responses to our request
             let is_our_message = message
                 .parent_header

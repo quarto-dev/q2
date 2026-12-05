@@ -38,6 +38,20 @@
 //! This engine is only available in native builds (not WASM).
 //! It requires a Jupyter kernel to be installed (e.g., `ipykernel` for Python).
 
+/// gs-28b diagnostic: with `QUARTO_JUPYTER_TRACE=1`, print timestamped kernel
+/// lifecycle events to stderr. Remove with the fix for the Windows hang.
+macro_rules! jtrace {
+    ($($arg:tt)*) => {
+        if std::env::var_os("QUARTO_JUPYTER_TRACE").is_some() {
+            let ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() % 1_000_000)
+                .unwrap_or(0);
+            eprintln!("[jtrace {} pid={}] {}", ms, std::process::id(), format!($($arg)*));
+        }
+    };
+}
+
 mod daemon;
 mod error;
 mod execute;

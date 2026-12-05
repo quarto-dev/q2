@@ -132,10 +132,12 @@ impl KernelSession {
         let msg_id = message.header.msg_id.clone();
 
         // Send the request
+        jtrace!("kernel_info_request {} sending", msg_id);
         self.shell_socket
             .send(message)
             .await
             .map_err(|e| JupyterError::SendError(e.to_string()))?;
+        jtrace!("kernel_info_request {} sent", msg_id);
 
         // Wait for the reply with timeout
         let result = timeout(ready_timeout, self.wait_for_kernel_info_reply(&msg_id)).await;
@@ -174,6 +176,7 @@ impl KernelSession {
                 continue;
             }
 
+            jtrace!("ready wait: no iopub message in 100 ms, treating kernel as ready");
             // Now try to read from shell socket
             // The reply comes on the shell socket, but we need a way to read it
             // Unfortunately, runtimelib's ClientShellConnection only has send()
