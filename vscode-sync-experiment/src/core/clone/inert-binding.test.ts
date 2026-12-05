@@ -4,7 +4,7 @@
  * `NOTICE_REVERT_BUFFER` once per decision. Real git in temp repositories, fakes for the editor.
  */
 import * as fs from 'node:fs/promises';
-import { NOTICE_REVERT_BUFFER } from '@quarto/quarto-git-epochs';
+import { formatNotice, NOTICE_REVERT_BUFFER } from '@quarto/quarto-git-epochs';
 import type { TestHub } from '@quarto/quarto-sync-client/testing';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { cleanupGitTempDirs, commitAll, put } from './git-fixtures';
@@ -37,7 +37,7 @@ const sideBranch = (changes: Record<string, string>) => (clone: string) => {
 const blobOf = (e: CloneEnv, rel: string, rev = 'HEAD') => git(e.clone, 'rev-parse', `${rev}:${rel}`);
 const docIdOf = (e: CloneEnv, rel: string) => e.sync.cloneState()!.attached[rel];
 const att = (e: CloneEnv, rel: string) => e.sync.attachmentOf(rel)!;
-const revertNotices = (e: CloneEnv) => e.host.notifier.messages.filter((m) => m.message === NOTICE_REVERT_BUFFER).length;
+const revertNotices = (e: CloneEnv) => e.host.notifier.messages.filter((m) => m.message === formatNotice(NOTICE_REVERT_BUFFER, { path: 'a.qmd' })).length;
 
 /** A bound buffer on a.qmd holding unsaved typing (the doc has it too, the disk does not). */
 async function dirtyBuffer(e: CloneEnv, typed = 'A typed\n') {

@@ -3,7 +3,7 @@
  * through `BufferHost.revertBuffer` after its binding exists (the revert's change event re-pairs, GS-13c-2b); with it
  * off, only `NOTICE_REVERT_BUFFER` shows. Real git in temp repositories, fakes for the editor.
  */
-import { NOTICE_REVERT_BUFFER } from '@quarto/quarto-git-epochs';
+import { formatNotice, NOTICE_REVERT_BUFFER } from '@quarto/quarto-git-epochs';
 import type { TestHub } from '@quarto/quarto-sync-client/testing';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { cleanupGitTempDirs, commitAll, put } from './git-fixtures';
@@ -34,7 +34,7 @@ const sideBranch = (changes: Record<string, string>) => (clone: string) => {
   git(clone, 'switch', '-q', 'main');
 };
 const att = (e: CloneEnv, rel: string) => e.sync.attachmentOf(rel)!;
-const revertNotices = (e: CloneEnv) => e.host.notifier.messages.filter((m) => m.message === NOTICE_REVERT_BUFFER).length;
+const revertNotices = (e: CloneEnv) => e.host.notifier.messages.filter((m) => m.message === formatNotice(NOTICE_REVERT_BUFFER, { path: 'a.qmd' })).length;
 const cloneOf = (e: CloneEnv) => (e.sync as unknown as { clone: { markBufferStale(rel: string): void } }).clone;
 
 async function dirtyBuffer(e: CloneEnv, typed = 'A typed\n') {

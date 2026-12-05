@@ -1302,7 +1302,7 @@ export class CloneSync {
   private async flushNotices(): Promise<void> {
     const { detached, joined, stopped, revert } = this.batchNotices;
     this.batchNotices = { detached: new Set(), joined: new Set(), stopped: new Set(), revert: new Set() };
-    if (revert.size > 0) void this.h.notifier.warn(NOTICE_REVERT_BUFFER);
+    if (revert.size > 0) void this.h.notifier.warn(formatNotice(NOTICE_REVERT_BUFFER, { path: [...revert].join(', ') }));
     if (stopped.size > 0) {
       const text = stopped.size === 1 ? NOTICE_STOPPED_SYNCING_ONE : formatNotice(NOTICE_STOPPED_SYNCING, { n: stopped.size });
       void this.h.notifier.warn(text);

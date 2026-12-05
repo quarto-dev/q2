@@ -7,7 +7,7 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { next as A } from '@automerge/automerge/slim';
-import { DISCARD_CHANGE_MESSAGE, NOTICE_REVERT_BUFFER } from '@quarto/quarto-git-epochs';
+import { DISCARD_CHANGE_MESSAGE, formatNotice, NOTICE_REVERT_BUFFER } from '@quarto/quarto-git-epochs';
 import { baselineKey } from '@quarto/quarto-git-epochs/baseline';
 import type { TestHub } from '@quarto/quarto-sync-client/testing';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -44,7 +44,7 @@ const docIdOf = (e: CloneEnv, rel: string) => e.sync.cloneState()!.attached[rel]
 const att = (e: CloneEnv, rel: string) => e.sync.attachmentOf(rel)!;
 const key = (t: string) => baselineKey(Buffer.from(t, 'utf8'), false);
 const decisionCount = (e: CloneEnv) => e.sync.cloneState()!.decisions;
-const revertNotices = (e: CloneEnv) => e.host.notifier.messages.filter((m) => m.message === NOTICE_REVERT_BUFFER).length;
+const revertNotices = (e: CloneEnv) => e.host.notifier.messages.filter((m) => m.message === formatNotice(NOTICE_REVERT_BUFFER, { path: 'a.qmd' })).length;
 const events = async (e: CloneEnv) =>
   (await fs.readFile(path.join(e.clone, '.quarto-hub', 'events.jsonl'), 'utf8').catch(() => ''))
     .split('\n')

@@ -124,7 +124,7 @@ test('N5 @exploratory: a dirty buffer that git replaced cannot be saved until Fi
   // Decision AC says `NOTICE_REVERT_BUFFER` shows too, once per decision, for a dirty buffer. Measured 2026-12-03 on
   // macOS: it did not show here (see the plan's "Notes from the run"), so this is a soft check that reports the gap
   // and lets the revert flow below still run.
-  expect.soft(await toastText(page), 'NOTICE_REVERT_BUFFER shows for the dirty buffer').toContain('Git replaced');
+  expect.soft(await toastText(page), 'NOTICE_REVERT_BUFFER shows for the dirty buffer').toContain('Git replaced a.qmd while it had unsaved changes');
   // The save of the dirty buffer is refused (spike 3): VS Code shows its own error.
   await save();
   await expect.poll(() => toastText(page), { timeout: 30_000, message: 'the refused-save error' }).toMatch(/Failed to save/i);
