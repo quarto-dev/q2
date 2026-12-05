@@ -41,6 +41,20 @@ All on `windows-latest`, dispatched from `feature/git-epochs` at `3f7704c2e`; a 
 
 Candidate cause (not verified): the virtualenv `python.exe` launcher spawns the real interpreter, so killing it orphans the kernel with inherited pipes. Evidence needed: a process listing and handle owners while the run hangs.
 
+### Run 47534633381 (plan branch, process snapshots every 2 minutes)
+
+The owner agreed to the push. The run used `test(jupyter) | test(smoke_all)` and the 10-minute cap. It ended after 836 s of tests: 337 run, 331 passed (1 flaky), 6 failed.
+
+- **The cap works.** `jupyter_inline_expressions::jupyter_inline_html_value` hung on try 1, was terminated at 10 minutes, and passed on try 2 (flaky). `smoke_all` hung on tries 1 and 2 (each stopped by the cap or its test) and failed on try 3 after 244 s.
+- **The orphan hypothesis is wrong.** During the hang the test process (`integration-...exe --exact jupyter_inline_expressions::jupyter_inline_html_value`) and its kernel were both alive. The kernel was the venv `python.exe` launcher (pid 560) with the real interpreter as its child (pid 2428). The test was waiting on a live kernel that did not answer. Nothing was orphaned.
+- The kernel stayed alive and silent from the first snapshot to the kill, about 10 minutes. Other kernel tests that started at the same time finished.
+- The six failures (`presenter_goldens`, `jupyter_markdown_matches_goldens`, `stored_records_present_to_the_goldens`, `legacy_capture_payload_is_byte_identical_after_flip`, `record_splice_matches_legacy_splice_on_the_jupyter_fixtures`, `smoke_all`) are separate Windows problems, not the hang.
+
+## Next steps
+
+- [ ] Capture where the hung test waits: run with `RUST_LOG`/tracing on the kernel connect, shell reply, and heartbeat paths in `crates/quarto-core/src/engine/jupyter/`, and print the test's stderr (`--nocapture` is already set). The next run needs this evidence, not another process listing.
+- [ ] Check the kernel side: whether the silent kernel received the connection file and bound its ports (a port clash between concurrent kernels is a candidate, since the port-conflict test already sees 2 kernels where it expects 3).
+
 ## Deferred to the owner
 
-- Push the plan branch, with the owner's agreement, so a Windows run can (1) confirm the 10-minute cap turns the hang into a failure, and (2) run a diagnostic step that lists processes while a `test(jupyter)` run hangs. Then fix the cause from that evidence.
+- Approve another push when the tracing change is ready, so a Windows run can capture where the hung test waits. Then fix the cause from that evidence.
