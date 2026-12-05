@@ -137,6 +137,9 @@ export function hubCloneStory(d: Demo): Step[] {
         // The pull rewrote the file while his buffer held Myra's unsaved live words, so VS Code will not save over it
         // and the clone shows "Git replaced ... Use the File menu's Revert File to keep syncing". He does what it says.
         await d.revertFile('guest');
+        // The revert reloads his buffer from git, without her words. The clone then rejoins the shared text and her
+        // words come back a few seconds later: wait for them before he types, or he would type into the stale buffer.
+        await shows(d, 'guest', EDITS.myraNeedle);
         await d.typeAfter('guest', EDITS.myra, EDITS.mauriceReply);
       },
       check: async () => {
