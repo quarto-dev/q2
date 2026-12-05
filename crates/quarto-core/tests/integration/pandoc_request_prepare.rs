@@ -210,8 +210,8 @@ fn relative_highlight_theme_resolves_against_the_document_directory() {
     let i = request
         .argv
         .iter()
-        .position(|a| a == "--highlight-style")
-        .expect("--highlight-style forwarded");
+        .position(|a| a == "--syntax-highlighting")
+        .expect("--syntax-highlighting forwarded");
     assert_eq!(request.argv[i + 1], "/nonexistent/proj/my.theme");
 
     // A built-in style name stays verbatim.
@@ -220,7 +220,7 @@ fn relative_highlight_theme_resolves_against_the_document_directory() {
     let i = request
         .argv
         .iter()
-        .position(|a| a == "--highlight-style")
+        .position(|a| a == "--syntax-highlighting")
         .unwrap();
     assert_eq!(request.argv[i + 1], "tango");
 }

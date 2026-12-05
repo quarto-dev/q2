@@ -163,6 +163,7 @@ pub const PANDOC_DEFAULTS_ALLOW_LIST: &[&str] = &[
     "reference-doc",
     "template",
     "highlight-style",
+    "syntax-highlighting",
     "toc",
     "toc-depth",
     "reference-location",
@@ -198,6 +199,20 @@ fn missing_pandoc_path_error(key: &str, declared: &str, entry: &ConfigValue) -> 
             "Check the path in the `{key}` entry, or add the missing file."
         ))
         .build()
+}
+
+/// The declared highlight style: `syntax-highlighting` first, then the
+/// deprecated `highlight-style`; a `{light, dark}` object resolves to its
+/// light entry (dark if only that is given).
+fn declared_highlight_value(meta: &ConfigValue) -> Option<&ConfigValue> {
+    let value = meta
+        .get("syntax-highlighting")
+        .or_else(|| meta.get("highlight-style"))?;
+    if value.get("light").is_some() || value.get("dark").is_some() {
+        value.get("light").or_else(|| value.get("dark"))
+    } else {
+        Some(value)
+    }
 }
 
 /// Build the pandoc CLI args for the allow-listed keys present in `meta`
@@ -277,11 +292,18 @@ pub fn build_forwarded_args(
 
     // Typst's highlighting is owned by `typst_highlight`, which also
     // honors `syntax-highlighting:` and generates the definitions block.
+    //
+    // Selection mirrors `typst_highlight::declared_style` and quarto-sass:
+    // `syntax-highlighting` (Quarto 1's current key) wins over its
+    // deprecated alias `highlight-style`; a `{light, dark}` object uses
+    // the light entry (these formats have a single output, no light/dark
+    // switching), falling back to dark. `none`/`idiomatic`/style names
+    // pass to pandoc's `--syntax-highlighting` (pandoc >= 3.8) verbatim.
     if base_format != FormatIdentifier::Typst
-        && let Some(value) = meta.get("highlight-style")
+        && let Some(value) = declared_highlight_value(meta)
         && let Some(v) = value.as_plain_text()
     {
-        args.push(PandocArg::text("--highlight-style"));
+        args.push(PandocArg::text("--syntax-highlighting"));
         // A theme file (`.theme`/`.xml`) is a path: pandoc would resolve a
         // relative one against its cwd, which differs between native and
         // wasm, so resolve it against the file that declared it
@@ -525,7 +547,7 @@ mod tests {
     }
 
     /// Typst's highlighting is owned by `typst_highlight`; the generic
-    /// `--highlight-style` forwarding must not also fire for it (a second,
+    /// `--syntax-highlighting` forwarding must not also fire for it (a second,
     /// deprecated flag would fight the generated definitions), while other
     /// formats keep forwarding it.
     #[test]
@@ -535,10 +557,141 @@ mod tests {
             |id| build_forwarded_args("pandoc-write", &test_ctx(), &no_files, &meta, id).unwrap();
         let has_flag = |args: &[PandocArg]| {
             args.iter()
-                .any(|a| a.to_string_lossy() == "--highlight-style")
+                .any(|a| a.to_string_lossy() == "--syntax-highlighting")
         };
         assert!(has_flag(&args_for(FormatIdentifier::Docx)));
         assert!(!has_flag(&args_for(FormatIdentifier::Typst)));
+    }
+
+    fn highlight_args(meta: &ConfigValue, id: FormatIdentifier) -> Vec<String> {
+        build_forwarded_args("pandoc-write", &test_ctx(), &no_files, meta, id)
+            .unwrap()
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    /// The flag pair (`--syntax-highlighting <value>`) in `args`, if any.
+    fn highlight_pair(args: &[String]) -> Option<String> {
+        let i = args.iter().position(|a| a == "--syntax-highlighting")?;
+        Some(args[i + 1].clone())
+    }
+
+    fn map_value(entries: &[(&str, ConfigValue)]) -> ConfigValue {
+        use quarto_pandoc_types::ConfigMapEntry;
+        ConfigValue::new_map(
+            entries
+                .iter()
+                .map(|(k, v)| ConfigMapEntry {
+                    key: k.to_string(),
+                    key_source: SourceInfo::for_test(),
+                    value: v.clone(),
+                })
+                .collect(),
+            SourceInfo::for_test(),
+        )
+    }
+
+    /// Quarto 1's current key `syntax-highlighting` must be forwarded.
+    #[test]
+    fn test_syntax_highlighting_alone_is_forwarded() {
+        let args = highlight_args(
+            &scalar_meta(&[("syntax-highlighting", "zenburn")]),
+            FormatIdentifier::Docx,
+        );
+        assert_eq!(highlight_pair(&args).as_deref(), Some("zenburn"));
+        assert!(!args.contains(&"--highlight-style".to_string()));
+    }
+
+    /// `syntax-highlighting` wins over its deprecated alias (as in
+    /// `typst_highlight::declared_style` and quarto-sass), and exactly one
+    /// flag is emitted.
+    #[test]
+    fn test_syntax_highlighting_wins_over_highlight_style() {
+        let args = highlight_args(
+            &scalar_meta(&[
+                ("highlight-style", "tango"),
+                ("syntax-highlighting", "zenburn"),
+            ]),
+            FormatIdentifier::Docx,
+        );
+        assert_eq!(highlight_pair(&args).as_deref(), Some("zenburn"));
+        assert_eq!(
+            args.iter().filter(|a| a.contains("highlight")).count(),
+            1,
+            "{args:?}"
+        );
+        assert!(!args.contains(&"tango".to_string()));
+    }
+
+    /// The deprecated alias alone still works.
+    #[test]
+    fn test_highlight_style_alone_still_forwarded() {
+        let args = highlight_args(
+            &scalar_meta(&[("highlight-style", "tango")]),
+            FormatIdentifier::Docx,
+        );
+        assert_eq!(highlight_pair(&args).as_deref(), Some("tango"));
+    }
+
+    /// `none` and `idiomatic` pass through verbatim to pandoc's flag.
+    #[test]
+    fn test_syntax_highlighting_none_and_idiomatic_pass_through() {
+        for style in ["none", "idiomatic"] {
+            let args = highlight_args(
+                &scalar_meta(&[("syntax-highlighting", style)]),
+                FormatIdentifier::Docx,
+            );
+            assert_eq!(highlight_pair(&args).as_deref(), Some(style));
+        }
+    }
+
+    /// A `.theme` path is resolved against the declaring file's directory,
+    /// never passed relative.
+    #[test]
+    fn test_syntax_highlighting_theme_path_is_resolved() {
+        let args = highlight_args(
+            &scalar_meta(&[("syntax-highlighting", "my.theme")]),
+            FormatIdentifier::Docx,
+        );
+        let v = highlight_pair(&args).expect("flag present");
+        assert!(
+            v.replace('\\', "/").ends_with("/doc/dir/my.theme"),
+            "theme path must be resolved against the document dir: {v}"
+        );
+    }
+
+    /// A `{light, dark}` object forwards the light theme (docx is a single
+    /// output); only `dark` falls back to dark.
+    #[test]
+    fn test_syntax_highlighting_light_dark_uses_light() {
+        let s = |v: &str| ConfigValue::new_string(v, SourceInfo::for_test());
+        let both = map_value(&[(
+            "syntax-highlighting",
+            map_value(&[("light", s("tango")), ("dark", s("zenburn"))]),
+        )]);
+        assert_eq!(
+            highlight_pair(&highlight_args(&both, FormatIdentifier::Docx)).as_deref(),
+            Some("tango")
+        );
+        let dark_only = map_value(&[(
+            "highlight-style",
+            map_value(&[("dark", s("zenburn"))]),
+        )]);
+        assert_eq!(
+            highlight_pair(&highlight_args(&dark_only, FormatIdentifier::Docx)).as_deref(),
+            Some("zenburn")
+        );
+    }
+
+    /// Typst owns its highlighting: neither key is forwarded generically.
+    #[test]
+    fn test_syntax_highlighting_forwarding_is_typst_skipped() {
+        let args = highlight_args(
+            &scalar_meta(&[("syntax-highlighting", "zenburn")]),
+            FormatIdentifier::Typst,
+        );
+        assert!(highlight_pair(&args).is_none(), "{args:?}");
     }
 
     /// Phase 1 wrinkle 2: typst's `template` is owned by its dedicated
@@ -660,7 +813,7 @@ mod tests {
             .map(|s| s.to_string_lossy().into_owned())
             .collect();
 
-        assert!(joined.contains(&"--highlight-style".to_string()));
+        assert!(joined.contains(&"--syntax-highlighting".to_string()));
         assert!(joined.contains(&"pygments".to_string()));
         assert!(joined.contains(&"--toc".to_string()));
         assert!(joined.contains(&"--toc-depth".to_string()));
