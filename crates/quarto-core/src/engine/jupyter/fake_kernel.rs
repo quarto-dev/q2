@@ -73,6 +73,12 @@ pub(crate) const EXIT_ENV: &str = "QUARTO_FAKE_KERNEL_EXIT";
 /// a port, later ones serve (bd-e87d5tmn).
 pub(crate) const FAIL_FIRST_ENV: &str = "QUARTO_FAKE_KERNEL_FAIL_FIRST";
 
+/// When set to a byte count, the kernel process writes that many bytes to both
+/// stdout and stderr before it serves, like a kernel that echoes its output to
+/// the terminal (ipykernel does). A parent that never reads the pipes leaves
+/// the kernel blocked in that write once the pipe buffer is full (gs-28b).
+pub(crate) const NOISE_ENV: &str = "QUARTO_FAKE_KERNEL_NOISE";
+
 /// What a [`FAIL_FIRST_ENV`] kernel writes to stderr, as ipykernel does when
 /// a port it was handed is taken.
 pub(crate) const PORT_CONFLICT_STDERR: &str =
@@ -309,6 +315,16 @@ mod tests {
         if fail_first == Some(true) {
             eprintln!("{PORT_CONFLICT_STDERR}");
             std::process::exit(1);
+        }
+        if let Ok(n) = std::env::var(NOISE_ENV) {
+            use std::io::Write;
+            let n: usize = n.parse().expect("noise byte count");
+            let chunk = vec![b'x'; 1024];
+            for _ in 0..n.div_ceil(1024) {
+                let _ = std::io::stdout().write_all(&chunk);
+                let _ = std::io::stderr().write_all(&chunk);
+            }
+            let _ = std::io::stdout().flush();
         }
         run_kernel_process(
             std::env::var(SCRIPT_ENV).ok(),
@@ -635,6 +651,37 @@ mod tests {
             other => panic!("unexpected error {other:?}"),
         }
         assert_eq!(daemon.session_count(), 0);
+    }
+
+    /// gs-28b: a kernel writes to its stdout and stderr (ipykernel echoes its
+    /// output there). The daemon pipes both, so a parent that never reads them
+    /// leaves the kernel blocked once the pipe buffer fills (4 KiB on Windows,
+    /// 64 KiB on Linux), and the cell never finishes. 1 MiB fills either.
+    #[tokio::test]
+    async fn test_kernel_that_writes_a_lot_to_its_terminal_still_serves() {
+        let home = FakeKernelHome::new();
+        let kernel = home.install("fake-noisy", "python", &echo_script());
+        let mut env = kernel.env.clone();
+        env.push((NOISE_ENV.to_string(), (1 << 20).to_string()));
+        let cwd = std::env::current_dir().unwrap();
+        let daemon = JupyterDaemon::new();
+
+        let mut lease = tokio::time::timeout(
+            Duration::from_secs(20),
+            daemon.acquire(&kernel.name, &cwd, &cwd.join("a.qmd"), &env),
+        )
+        .await
+        .expect("a noisy kernel must still start")
+        .expect("fake kernel starts");
+        let r = tokio::time::timeout(Duration::from_secs(20), lease.execute("1 + 1"))
+            .await
+            .expect("a noisy kernel must still answer")
+            .unwrap();
+        assert!(matches!(
+            r.outputs.as_slice(),
+            [CellOutput::ExecuteResult { .. }]
+        ));
+        daemon.shutdown_lease(lease).await.unwrap();
     }
 
     /// Environment for a kernel whose first `failures` starts lose a port,

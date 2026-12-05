@@ -303,6 +303,7 @@ impl KernelSession {
         {
             tracing::warn!("Failed to remove connection file: {}", e);
         }
+        let _ = std::fs::remove_file(super::daemon::kernel_stderr_path(&self.connection_file));
     }
 
     /// Whether the kernel process has exited (best-effort; errors from
@@ -339,6 +340,7 @@ impl Drop for KernelSession {
         if self.connection_file.exists() {
             let _ = std::fs::remove_file(&self.connection_file);
         }
+        let _ = std::fs::remove_file(super::daemon::kernel_stderr_path(&self.connection_file));
     }
 }
 

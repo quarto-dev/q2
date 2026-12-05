@@ -52,7 +52,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -400,6 +400,14 @@ impl JupyterDaemon {
         // 5. Spawn kernel process
         let mut spec = kernel.spec.clone();
         expand_resource_dir(&mut spec);
+        // The kernel's stdout is discarded and its stderr goes to a file next to
+        // the connection file. Pipes nobody reads fill (4 KiB on Windows, 64 KiB
+        // on Linux), and ipykernel echoes its output to the terminal, so a
+        // piped kernel eventually blocks in a write and never finishes the
+        // cell (gs-28b). The file keeps what a kernel that dies at startup says.
+        let stderr_file = kernel_stderr_path(&connection_file);
+        let stderr_stdio = std::fs::File::create(&stderr_file)
+            .map_or_else(|_| std::process::Stdio::null(), std::process::Stdio::from);
         let mut process = spec
             .command(&connection_file, None, None)
             .map_err(|e| JupyterError::ProcessSpawnError {
@@ -408,8 +416,8 @@ impl JupyterDaemon {
             })?
             .current_dir(&key.working_dir)
             .envs(extra_env.iter().map(|(k, v)| (k, v)))
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(stderr_stdio)
             .stdin(std::process::Stdio::piped())
             .kill_on_drop(true)
             .spawn()
@@ -460,6 +468,7 @@ impl JupyterDaemon {
                     }
                     Err(e) => {
                         let _ = std::fs::remove_file(&connection_file);
+                        let _ = std::fs::remove_file(kernel_stderr_path(&connection_file));
                         let message = if is_connect_timeout(&e) {
                             format!(
                                 "{e}; the kernel was still running after {}s but had \
@@ -477,7 +486,7 @@ impl JupyterDaemon {
                 },
                 status = process.wait() => {
                     let _ = std::fs::remove_file(&connection_file);
-                    return Err(exited_during_startup(&key.kernel_name, status, &mut process).await);
+                    return Err(exited_during_startup(&key.kernel_name, status, &connection_file).await);
                 }
             }
         };
@@ -712,25 +721,29 @@ impl Drop for KernelScope {
 async fn exited_during_startup(
     kernel: &str,
     status: std::io::Result<std::process::ExitStatus>,
-    process: &mut tokio::process::Child,
+    connection_file: &Path,
 ) -> JupyterError {
-    use tokio::io::AsyncReadExt;
-    let mut stderr = String::new();
-    if let Some(mut pipe) = process.stderr.take() {
-        let mut bytes = Vec::new();
-        let _ = tokio::time::timeout(
-            std::time::Duration::from_secs(2),
-            pipe.read_to_end(&mut bytes),
-        )
-        .await;
-        stderr = String::from_utf8_lossy(&bytes).into_owned();
-    }
+    let stderr = read_kernel_stderr_tail(connection_file);
     tracing::error!(kernel, ?status, %stderr, "kernel exited while starting");
     JupyterError::ExitedDuringStartup {
         kernel: kernel.to_string(),
         code: status.ok().and_then(|s| s.code()),
         stderr,
     }
+}
+
+/// Where a kernel's stderr goes: beside its connection file.
+pub(crate) fn kernel_stderr_path(connection_file: &Path) -> PathBuf {
+    connection_file.with_extension("stderr")
+}
+
+/// The last 16 KiB of a kernel's stderr file, which is then deleted.
+fn read_kernel_stderr_tail(connection_file: &Path) -> String {
+    const TAIL: usize = 16 * 1024;
+    let path = kernel_stderr_path(connection_file);
+    let bytes = std::fs::read(&path).unwrap_or_default();
+    let _ = std::fs::remove_file(&path);
+    String::from_utf8_lossy(&bytes[bytes.len().saturating_sub(TAIL)..]).into_owned()
 }
 
 /// Expand `{resource_dir}` in a kernelspec's `argv`.
