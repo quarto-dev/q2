@@ -469,31 +469,67 @@ struct FloatState {
     chapter_seed: Option<crate::render::ChapterSeed>,
 }
 
-/// Compose a crossref *display* number from the flat per-type counter and
-/// the per-file chapter seed (book-projects P4).
+/// `crossref.chapters` from document metadata (default off).
+pub(crate) fn crossref_chapters(meta: &quarto_pandoc_types::ConfigValue) -> bool {
+    meta.get("crossref")
+        .and_then(|c| c.get("chapters"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+}
+
+/// Read the entry's [`Order`] back from a node's `plain_data.order`
+/// (written by `CrossrefIndexTransform`); `None` when the node was never
+/// indexed (for example a duplicate id).
+pub(crate) fn plain_order(plain_data: &serde_json::Value) -> Option<crate::crossref::index::Order> {
+    let order = plain_data.get("order")?;
+    let n = u32::try_from(order.get("order")?.as_u64()?).ok()?;
+    let section = order
+        .get("section")
+        .and_then(|v| v.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_u64().and_then(|n| u32::try_from(n).ok()))
+                .collect()
+        })
+        .unwrap_or_default();
+    Some(crate::crossref::index::Order { section, order: n })
+}
+
+/// Compose a crossref *display* number from an entry's [`Order`].
 ///
-/// `None` → today's exact bare `"{order}"` (non-book renders, byte-for-byte);
-/// `Some(seed)` → `"{chapter}.{order}"`, with the chapter component a letter
-/// when the seed is an appendix seed — the same letter conversion the
-/// `@sec-` presentation path uses
-/// ([`format_chapter_index`], Q1's `formatChapterIndex`).
+/// Without chapter numbering (`chapters` off and no seed) this is the bare
+/// per-type counter. With it, the number is `{chapter}.{order}`, where the
+/// chapter is the *live* chapter, `order.section[0]`: each numbered level-1
+/// heading advances it and (in `CrossrefIndexTransform`) restarts the
+/// counters, as Quarto 1 does (`crossref/format.lua`, `sections.lua`).
 ///
-/// This is the display-side half of chapter-local numbering: the counter
-/// (`order.order`) keeps counting flat across the whole chapter file; only
-/// the *presented* number is chapter-scoped. Matches Q1, where the Lua
-/// `order` counter is flat and `file.bookItemNumber` supplies the chapter
-/// prefix at display time.
+/// A [`ChapterSeed`](crate::render::ChapterSeed) implies chapters mode and
+/// supplies the chapter number for the part of a chapter file that precedes
+/// its first numbered heading: the index starts a non-lifted chapter `n` at
+/// `sections = [n - 1]`, so `section[0] == n - 1` means "before the
+/// chapter's own heading" and prints `n`. `section[0] == 0` is Quarto 1's
+/// "no chapter" (`format.lua:144-145`): bare order without a seed, the
+/// seed's chapter with one. An appendix seed prints chapter letters.
 pub(crate) fn format_crossref_number(
-    order: u32,
+    order: &crate::crossref::index::Order,
+    chapters: bool,
     chapter_seed: Option<&crate::render::ChapterSeed>,
 ) -> String {
-    match chapter_seed {
-        None => order.to_string(),
-        Some(seed) => format!(
-            "{}.{order}",
-            format_chapter_index(seed.chapter_number, seed.is_appendix)
-        ),
+    if !chapters && chapter_seed.is_none() {
+        return order.order.to_string();
     }
+    let live = order.section.first().copied().unwrap_or(0);
+    let chapter = match chapter_seed {
+        Some(seed) if live == 0 || live + 1 == seed.chapter_number => seed.chapter_number,
+        _ if live == 0 => return order.order.to_string(),
+        _ => live,
+    };
+    let appendix = chapter_seed.is_some_and(|s| s.is_appendix);
+    format!(
+        "{}.{}",
+        format_chapter_index(chapter, appendix),
+        order.order
+    )
 }
 
 /// Collect every element id in the document (block and inline attrs).
@@ -741,12 +777,7 @@ fn render_float_ref_target(node: CustomNode, fs: &mut FloatState) -> Block {
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_string();
-    let number = node
-        .plain_data
-        .get("order")
-        .and_then(|v| v.get("order"))
-        .and_then(|v| v.as_u64())
-        .map(|n| n as u32);
+    let number = plain_order(&node.plain_data);
 
     let source_info = node.source_info.clone();
 
@@ -769,7 +800,9 @@ fn render_float_ref_target(node: CustomNode, fs: &mut FloatState) -> Block {
     let numbered_caption = prefix_caption(
         caption_long.clone(),
         &kind,
-        number.map(|n| format_crossref_number(n, fs.chapter_seed.as_ref())),
+        number
+            .as_ref()
+            .map(|o| format_crossref_number(o, fs.chapters, fs.chapter_seed.as_ref())),
     );
 
     // Only genuine float kinds get the Q1 float DOM. FloatRefTarget nodes
@@ -846,7 +879,10 @@ fn render_float_ref_target(node: CustomNode, fs: &mut FloatState) -> Block {
         // every other float caption (the sugar transform's slot contract),
         // so the writer emits bare inlines inside <figcaption>.
         let final_caption = if is_uncaptioned {
-            let label = match number {
+            let label = match number
+                .as_ref()
+                .map(|o| format_crossref_number(o, fs.chapters, fs.chapter_seed.as_ref()))
+            {
                 // `\u{a0}` between kind and number, matching Q1's
                 // titlePrefix (`nbspString()` before the number).
                 Some(n) => format!("{kind}\u{a0}{n}"),
@@ -999,12 +1035,7 @@ fn render_theorem(node: CustomNode, fs: &FloatState) -> Block {
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_string();
-    let number = node
-        .plain_data
-        .get("order")
-        .and_then(|v| v.get("order"))
-        .and_then(|v| v.as_u64())
-        .map(|n| n as u32);
+    let number = plain_order(&node.plain_data);
 
     let source_info = node.source_info.clone();
     let mut attr = node.attr;
@@ -1031,7 +1062,9 @@ fn render_theorem(node: CustomNode, fs: &FloatState) -> Block {
 
     let label = theorem_label_inlines(
         &kind,
-        number.map(|n| format_crossref_number(n, fs.chapter_seed.as_ref())),
+        number
+            .as_ref()
+            .map(|o| format_crossref_number(o, fs.chapters, fs.chapter_seed.as_ref())),
         title.as_deref(),
         source_info.clone(),
     );
@@ -1286,19 +1319,14 @@ fn render_proof(node: CustomNode, terms: Option<&LanguageTerms>) -> Block {
 /// The Span wrapper carries the id for anchor linking from `@eq-xxx`
 /// references.
 fn render_equation(node: CustomNode, fs: &FloatState) -> Inline {
-    let number = node
-        .plain_data
-        .get("order")
-        .and_then(|v| v.get("order"))
-        .and_then(|v| v.as_u64())
-        .map(|n| n as u32);
+    let number = plain_order(&node.plain_data);
 
     let source_info = node.source_info.clone();
     let mut attr = node.attr.clone();
-    if let Some(n) = number {
+    if let Some(order) = &number {
         attr.2.insert(
             EQ_NUMBER_ATTR.to_string(),
-            format_crossref_number(n, fs.chapter_seed.as_ref()),
+            format_crossref_number(order, fs.chapters, fs.chapter_seed.as_ref()),
         );
     }
 
@@ -1355,12 +1383,7 @@ fn render_resolved_ref(node: CustomNode, terms: Option<&LanguageTerms>, fs: &Flo
         .get("resolved")
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
-    let number = node
-        .plain_data
-        .get("order")
-        .and_then(|v| v.get("order"))
-        .and_then(|v| v.as_u64())
-        .map(|n| n as u32);
+    let number = plain_order(&node.plain_data);
     // Cross-chapter patch (book-projects P5): `resolved_number` was already
     // composed at aggregation time from the *owning* chapter's raw order +
     // seed; `format_crossref_number` here would wrongly apply the
@@ -1396,7 +1419,9 @@ fn render_resolved_ref(node: CustomNode, terms: Option<&LanguageTerms>, fs: &Flo
         } else if let Some(num) = resolved_number {
             (kind, Some(num))
         } else {
-            let num = number.map(|n| format_crossref_number(n, fs.chapter_seed.as_ref()));
+            let num = number
+                .as_ref()
+                .map(|o| format_crossref_number(o, fs.chapters, fs.chapter_seed.as_ref()));
             (kind, num)
         };
         // `@Fig-a`: capitalize the prefix's first letter (Q1 format.lua's
@@ -1753,6 +1778,21 @@ mod tests {
         Block::Header(Box::new(quarto_pandoc_types::block::Header {
             level,
             attr: attr_id(id),
+            content: vec![str_inline(text)],
+            source_info: si(),
+            attr_source: AttrSourceInfo::empty(),
+        }))
+    }
+
+    fn header_with_class(level: usize, id: &str, class: &str, text: &str) -> Block {
+        Block::Header(Box::new(quarto_pandoc_types::block::Header {
+            level,
+            attr: (
+                id.to_string(),
+                vec![class.to_string()],
+                LinkedHashMap::new(),
+            )
+                .into(),
             content: vec![str_inline(text)],
             source_info: si(),
             attr_source: AttrSourceInfo::empty(),
@@ -3171,6 +3211,187 @@ mod tests {
             panic!()
         };
         assert_eq!(ref_link_text(&rp.content, 1), "Figure\u{a0}C.1");
+    }
+
+    // ── Plan 1.1: live chapter display + per-chapter reset ──────────
+
+    /// The caption prefix text (`"Figure\u{a0}2.1: "`) of a rendered float.
+    fn caption_prefix(block: &Block) -> String {
+        let (_outer, f) = float_shape(block);
+        let long = f.caption.long.as_ref().unwrap();
+        let Block::Plain(p) = &long[0] else { panic!() };
+        let Inline::Str(s) = &p.content[0] else {
+            panic!()
+        };
+        s.text.clone()
+    }
+
+    fn ref_paragraph(id: &str) -> Block {
+        Block::Paragraph(Paragraph {
+            content: vec![str_inline("see "), cite(id)],
+            source_info: si(),
+        })
+    }
+
+    #[tokio::test]
+    async fn seeded_chapter_second_h1_advances_chapter_and_restarts_counters() {
+        // (a) A second numbered H1 inside a chapter-2 file is chapter 3:
+        // its first figure is 3.1, and the reference agrees.
+        let ast = run_full_opts(
+            vec![
+                header(1, "sec-two", "Two"),
+                fig_div("fig-a", "a"),
+                fig_div("fig-a2", "a2"),
+                header(1, "sec-three", "Three"),
+                fig_div("fig-b", "b"),
+                ref_paragraph("fig-b"),
+            ],
+            number_sections_meta(),
+            Some(crate::render::ChapterSeed {
+                chapter_number: 2,
+                is_appendix: false,
+            }),
+        )
+        .await;
+        assert_eq!(caption_prefix(&ast.blocks[1]), "Figure\u{a0}2.1: ");
+        assert_eq!(caption_prefix(&ast.blocks[2]), "Figure\u{a0}2.2: ");
+        assert_eq!(caption_prefix(&ast.blocks[4]), "Figure\u{a0}3.1: ");
+        let Block::Paragraph(p) = &ast.blocks[5] else {
+            panic!()
+        };
+        assert_eq!(ref_link_text(&p.content, 1), "Figure\u{a0}3.1");
+    }
+
+    #[tokio::test]
+    async fn seeded_float_before_first_heading_uses_seed_chapter_number() {
+        // (c) The index starts a non-lifted chapter n at sections = [n-1];
+        // a float before the chapter's H1 must show n, not n-1.
+        for n in [1u32, 2, 4] {
+            let ast = run_full_opts(
+                vec![fig_div("fig-pre", "pre"), ref_paragraph("fig-pre")],
+                quarto_pandoc_types::ConfigValue::default(),
+                Some(crate::render::ChapterSeed {
+                    chapter_number: n,
+                    is_appendix: false,
+                }),
+            )
+            .await;
+            assert_eq!(
+                caption_prefix(&ast.blocks[0]),
+                format!("Figure\u{a0}{n}.1: ")
+            );
+            let Block::Paragraph(p) = &ast.blocks[1] else {
+                panic!()
+            };
+            assert_eq!(ref_link_text(&p.content, 1), format!("Figure\u{a0}{n}.1"));
+        }
+    }
+
+    #[tokio::test]
+    async fn seeded_unnumbered_h1_then_h2_falls_back_to_seed_chapter() {
+        // (c) `section[0] == 0` is Quarto 1's "no chapter" case; with a
+        // seed the chapter number is the seed's, never `0.1`.
+        let ast = run_full_opts(
+            vec![
+                header_with_class(1, "sec-u", "unnumbered", "U"),
+                header(2, "sec-s", "S"),
+                fig_div("fig-x", "x"),
+            ],
+            quarto_pandoc_types::ConfigValue::default(),
+            Some(crate::render::ChapterSeed {
+                chapter_number: 1,
+                is_appendix: false,
+            }),
+        )
+        .await;
+        let text = caption_prefix(&ast.blocks[2]);
+        assert!(!text.contains("0."), "got {text:?}");
+        assert_eq!(text, "Figure\u{a0}1.1: ");
+    }
+
+    #[tokio::test]
+    async fn seeded_appendix_second_h1_shows_next_letter() {
+        // (d) Appendix seed 1 = A; its second H1 is B.
+        let ast = run_full_opts(
+            vec![
+                header(1, "sec-a", "A"),
+                fig_div("fig-a", "a"),
+                header(1, "sec-b", "B"),
+                fig_div("fig-b", "b"),
+            ],
+            quarto_pandoc_types::ConfigValue::default(),
+            Some(crate::render::ChapterSeed {
+                chapter_number: 1,
+                is_appendix: true,
+            }),
+        )
+        .await;
+        assert_eq!(caption_prefix(&ast.blocks[1]), "Figure\u{a0}A.1: ");
+        assert_eq!(caption_prefix(&ast.blocks[3]), "Figure\u{a0}B.1: ");
+    }
+
+    #[tokio::test]
+    async fn seeded_sec_reference_after_second_h1_is_unchanged() {
+        // (e) `sec` references compose from the section path, not the
+        // per-type counter, and are unaffected by the reset.
+        let ast = run_full_opts(
+            vec![
+                header(1, "sec-two", "Two"),
+                header(1, "sec-three", "Three"),
+                header(2, "sec-sub", "Sub"),
+                ref_paragraph("sec-sub"),
+            ],
+            number_sections_meta(),
+            Some(crate::render::ChapterSeed {
+                chapter_number: 2,
+                is_appendix: false,
+            }),
+        )
+        .await;
+        let Block::Paragraph(p) = &ast.blocks[3] else {
+            panic!()
+        };
+        assert_eq!(ref_link_text(&p.content, 1), "Section\u{a0}3.1");
+    }
+
+    #[tokio::test]
+    async fn chapters_mode_single_document_shows_live_chapter() {
+        // D15: no seed, `crossref.chapters: true`.
+        let ast = run_full_opts(
+            vec![
+                header(1, "sec-one", "One"),
+                fig_div("fig-a", "a"),
+                header(1, "sec-two", "Two"),
+                fig_div("fig-b", "b"),
+                ref_paragraph("fig-b"),
+            ],
+            meta_with_chapters(true),
+            None,
+        )
+        .await;
+        assert_eq!(caption_prefix(&ast.blocks[1]), "Figure\u{a0}1.1: ");
+        assert_eq!(caption_prefix(&ast.blocks[3]), "Figure\u{a0}2.1: ");
+        let Block::Paragraph(p) = &ast.blocks[4] else {
+            panic!()
+        };
+        assert_eq!(ref_link_text(&p.content, 1), "Figure\u{a0}2.1");
+    }
+
+    #[tokio::test]
+    async fn non_chapters_single_document_keeps_bare_numbers() {
+        let ast = run_full_opts(
+            vec![
+                header(1, "sec-one", "One"),
+                fig_div("fig-a", "a"),
+                header(1, "sec-two", "Two"),
+                fig_div("fig-b", "b"),
+            ],
+            quarto_pandoc_types::ConfigValue::default(),
+            None,
+        )
+        .await;
+        assert_eq!(caption_prefix(&ast.blocks[1]), "Figure\u{a0}1: ");
+        assert_eq!(caption_prefix(&ast.blocks[3]), "Figure\u{a0}2: ");
     }
 
     #[tokio::test]

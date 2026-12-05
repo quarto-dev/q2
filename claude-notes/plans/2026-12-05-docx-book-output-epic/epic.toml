@@ -1,0 +1,46 @@
+# epic-lanes configuration for the docx book output epic. Dependencies live in each plan's front matter.
+
+[epic]
+name = "docx-book"
+title = "docx book output"
+integration_branch = "plan/docx-book-output"
+integration_workspace = "workspace-7"
+branch_prefix = "plan/docx-book-"
+script = "scripts/epic-lanes.py"
+
+[[workers]]
+workspace = "workspace-3"
+
+[[workers]]
+workspace = "workspace-4"
+
+[chains]
+# 1.1, 1.2, and 1.3 all edit crossref_index.rs (1.1 and 1.2 also crossref_render.rs; 1.1 and 1.3 also crossref_resolve.rs).
+crossref-index = ["1.1", "1.2", "1.3"]
+# 3.3, 4.2, and 3.2 can each edit project/book/single_file_render.rs (3.2 only if a fix needs it).
+single-file-render = ["3.3", "4.2", "3.2"]
+# Each of these adds a line to hub-client/changelog.md that embeds the plan's commit hash.
+changelog = ["1.1", "1.2", "1.3", "3.3", "4.3"]
+
+[gates]
+plan = [
+  "cargo clippy -p <each crate you touched> --all-targets -- -D warnings",
+  "cargo nextest run -p <each crate you touched>   # plus the plan's own named tests",
+  "q2 render --strict <each claude-notes file you changed>   # one call, only if you changed notes",
+]
+block = [
+  "cargo nextest run -p quarto-core -p quarto -p quarto-preview   # the crates downstream of the block's edits",
+  "cd hub-client && npm run build:all && npm run test:ci   # blocks 3 and 4, which touch hub-client",
+]
+
+[classify]
+ignore = ["docs/"]
+graph = "cargo"
+couples = [["web", "crate:*"]]
+
+[classify.groups]
+web = ["hub-client/", "ts-packages/"]
+
+[[rebase_notices]]
+paths = ["hub-client/changelog.md"]
+message = "Correct the commit hashes in hub-client/changelog.md (they name the plan's commits before the rebase), commit, and land again."

@@ -44,6 +44,7 @@ pub mod capture_splice_seam;
 pub mod child_runner;
 pub mod conditional_content_pandoc;
 pub mod config_path_consumers;
+pub mod crossref_chapter_counter_reset;
 pub mod crossref_custom_passthrough;
 pub mod crossref_external_mode_matrix;
 pub mod crossref_fixtures;

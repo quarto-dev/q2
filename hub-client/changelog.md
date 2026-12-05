@@ -23,6 +23,11 @@ WASM rebuild is needed for a changelog-only edit.
 
 -->
 
+### 2026-12-06
+
+- [`2b4674df0`](https://github.com/quarto-dev/q2/commits/2b4674df0): Documents with `crossref: {chapters: true}` now show the chapter number on floats and references in native HTML (Figure 2.1 rather than Figure 3)
+- [`2b4674df0`](https://github.com/quarto-dev/q2/commits/2b4674df0): Floats and sections restart numbering at each numbered level-1 heading in chapters mode, for docx and EPUB as well as HTML
+
 ### 2026-11-24
 
 - [`d1ef77b2e`](https://github.com/quarto-dev/q2/commits/d1ef77b2e): The preview now renders code folding (`code-fold`, `code-summary`), line numbers (`code-line-numbers`, `.number-lines`) and code annotations; clicking an annotation number highlights its lines

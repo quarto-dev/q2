@@ -156,7 +156,7 @@ fn aggregate_impl(
             } else {
                 // `None` seed (unnumbered chapter) composes flat, matching
                 // the chapter's own display path.
-                format_crossref_number(entry.order.order, inv.chapter_seed.as_ref())
+                format_crossref_number(&entry.order, false, inv.chapter_seed.as_ref())
             };
             index.entries.insert(
                 identifier.clone(),
