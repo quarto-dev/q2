@@ -251,6 +251,7 @@ pub mod synth_extension_subtree_e2e;
 pub mod table_bootstrap_classes_preview;
 pub mod tabset_pipeline;
 pub mod theme_light_dark;
+pub mod theorem_heading_title;
 pub mod title_block_pipeline;
 pub mod toc_js_pipeline;
 pub mod toc_location;

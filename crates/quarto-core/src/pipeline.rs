@@ -2620,6 +2620,30 @@ pub fn build_transform_pipeline(
     // templates are not implemented. Read-only; self-gates to non-reveal
     // HTML in website/book projects, Quarto 1's scope for about pages.
     pipeline.push(Box::new(AboutPageDiagnosticsTransform::new()));
+    // Example-iframe embeds (bd-z1smhvuo / bd-t3cert81). Sugars
+    // `Div.embed-example-iframe[file=…]` into a `CustomNode("ExampleEmbed")`.
+    // Runs *before* the theorem/float sugar so a `#demo-…` example div is
+    // consumed here and never claimed as a generic float (`demo` is a
+    // registered ref-type, so `FloatRefTargetSugarTransform` would otherwise
+    // grab it). When the id is `demo-…` the node carries the crossref triple,
+    // so the CROSSREF PHASE below numbers it; the matching render step runs in
+    // the Finalization Phase, after `CrossrefRenderTransform`. See
+    // `claude-notes/plans/2026-06-09-crossreferenceable-examples.md`.
+    pipeline.push(Box::new(ExampleEmbedTransform::new()));
+    // TheoremSugarTransform / ProofSugarTransform run before
+    // FloatRefTargetSugarTransform so `Div(#thm-foo .theorem)` and
+    // `Div(.proof)` become Theorem / Proof custom nodes first; the
+    // float-target classifier only sees plain `Div` blocks.
+    //
+    // They also run before slide construction and SectionizeTransform
+    // (GH #1474): a heading that opens a theorem or proof Div is its
+    // title, and the sugar can only take it while it is still a `Header`.
+    // Sectionize would wrap it, and the rest of the Div, in a section Div
+    // first. Callouts and panel-tabsets sit before sectionize for the same
+    // reason. The example embed goes with them to keep its order before the
+    // theorem sugar.
+    pipeline.push(Box::new(TheoremSugarTransform::new()));
+    pipeline.push(Box::new(ProofSugarTransform::new()));
     // Slide construction for `format: revealjs` replaces the generic
     // title-block + sectionize pair: reveal needs an exactly-two-level slide
     // tree built from `slide-level` (Pandoc keeps reveal slide-construction
@@ -2682,22 +2706,9 @@ pub fn build_transform_pipeline(
         // numbered (bd-w0c6d38k). It is spliced in after `CrossrefRenderTransform`
         // via `reveal_finalization_transforms` below.
     }
-    // Example-iframe embeds (bd-z1smhvuo / bd-t3cert81). Sugars
-    // `Div.embed-example-iframe[file=…]` into a `CustomNode("ExampleEmbed")`.
-    // Runs *before* the theorem/float sugar so a `#demo-…` example div is
-    // consumed here and never claimed as a generic float (`demo` is a
-    // registered ref-type, so `FloatRefTargetSugarTransform` would otherwise
-    // grab it). When the id is `demo-…` the node carries the crossref triple,
-    // so the CROSSREF PHASE below numbers it; the matching render step runs in
-    // the Finalization Phase, after `CrossrefRenderTransform`. See
-    // `claude-notes/plans/2026-06-09-crossreferenceable-examples.md`.
-    pipeline.push(Box::new(ExampleEmbedTransform::new()));
-    // TheoremSugarTransform / ProofSugarTransform run before
-    // FloatRefTargetSugarTransform so `Div(#thm-foo .theorem)` and
-    // `Div(.proof)` become Theorem / Proof custom nodes first; the
-    // float-target classifier only sees plain `Div` blocks.
-    pipeline.push(Box::new(TheoremSugarTransform::new()));
-    pipeline.push(Box::new(ProofSugarTransform::new()));
+    // Example embeds and theorem/proof sugar run earlier, before slide
+    // construction / sectionize (see above), so the float sugar below still
+    // sees plain Divs only.
     pipeline.push(Box::new(FloatRefTargetSugarTransform::new()));
     pipeline.push(Box::new(EquationLabelTransform::new()));
     // Canonical alt text (bd-ykjwiqcc, GH #877): fold `fig-alt` / `alt`
@@ -7355,15 +7366,15 @@ mod tests {
                 "format-css",
                 "draft-alert",
                 "about-page-diagnostics",
+                "example-embed",
+                "theorem-sugar",
+                "proof-sugar",
                 "book-cover-image",
                 "title-block",
                 "sectionize",
                 "html-columns",
                 "footnotes",
                 "footnotes-resolve",
-                "example-embed",
-                "theorem-sugar",
-                "proof-sugar",
                 "float-ref-target-sugar",
                 "equation-label",
                 "image-alt-normalize",
@@ -7465,6 +7476,9 @@ mod tests {
                 "format-css",
                 "draft-alert",
                 "about-page-diagnostics",
+                "example-embed",
+                "theorem-sugar",
+                "proof-sugar",
                 "reveal-columns",
                 "reveal-absolute",
                 "reveal-slides",
@@ -7472,9 +7486,6 @@ mod tests {
                 "footnotes",
                 "footnotes-resolve",
                 "reveal-footnotes",
-                "example-embed",
-                "theorem-sugar",
-                "proof-sugar",
                 "float-ref-target-sugar",
                 "equation-label",
                 "image-alt-normalize",
@@ -7655,10 +7666,10 @@ mod tests {
                 "metadata-normalize",
                 "authors-normalize",
                 "code-block-generate",
-                "footnotes",
                 "example-embed",
                 "theorem-sugar",
                 "proof-sugar",
+                "footnotes",
                 "float-ref-target-sugar",
                 "equation-label",
                 "image-alt-normalize",
@@ -7859,14 +7870,14 @@ mod tests {
                 "format-css",
                 "draft-alert",
                 "about-page-diagnostics",
+                "example-embed",
+                "theorem-sugar",
+                "proof-sugar",
                 "book-cover-image",
                 "sectionize",
                 "html-columns",
                 "footnotes",
                 "footnotes-resolve",
-                "example-embed",
-                "theorem-sugar",
-                "proof-sugar",
                 "float-ref-target-sugar",
                 "equation-label",
                 "image-alt-normalize",
