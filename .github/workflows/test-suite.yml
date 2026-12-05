@@ -17,6 +17,11 @@ on:
         required: false
         type: boolean
         default: false
+      lua-repro:
+        description: "Windows only: run ONLY a short job that stresses concurrent lualatex runs, alone and beside pk-cache churn, to reproduce `module 'lualatexquotejobname.lua' not found` (runs 47138974063, 47269572324, 47425615558). Skips the test suite."
+        required: false
+        type: boolean
+        default: false
   push:
     branches:
       - main
@@ -71,7 +76,7 @@ jobs:
     runs-on: ${{ matrix.os }}
 
     name: Run test suite (${{ matrix.os }})
-    if: github.repository == 'quarto-dev/q2'
+    if: github.repository == 'quarto-dev/q2' && !inputs.lua-repro
     
     steps:
       - name: Checkout Repo
@@ -687,6 +692,71 @@ jobs:
   # Needs none of the matrix job's pandoc/typst/tree-sitter/node setup:
   # verified green on a fresh Windows checkout. A full Windows test leg is
   # deliberately out of scope here.
+  # Opt-in (the lua-repro input): a ten-minute job in place of the suite, to reproduce the
+  # intermittent `module 'lualatexquotejobname.lua' not found` failure of lualatex on Windows.
+  lua-repro:
+    runs-on: windows-latest
+    name: Reproduce the lualatex lookup failure (Windows)
+    if: github.repository == 'quarto-dev/q2' && inputs.lua-repro
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v6
+      - name: Set up TeX
+        uses: ./.github/actions/setup-tex
+        with:
+          tinytex-version: ${{ env.TINYTEX_VERSION }}
+          tinytex-repository: ${{ env.TINYTEX_REPOSITORY }}
+          tectonic-version: ${{ env.TECTONIC_VERSION }}
+      - name: Stress concurrent lualatex runs
+        shell: bash
+        run: |
+          root="$(cygpath -u "$APPDATA")/TinyTeX"
+          work="$RUNNER_TEMP/lua-repro"
+          rm -rf "$work"; mkdir -p "$work"
+          lsr() { ls -l --time-style=full-iso "$root/texmf-dist/ls-R" "$root/texmf-var/ls-R" 2>&1 | sed 's/^/    /'; }
+          echo "ls-R before:"; lsr
+          # One round: n concurrent lualatex runs on a trivial document. Each run logs
+          # every kpathsea lookup (TEXMFLOG) so a failure shows what was searched.
+          run_round() {
+            tag="$1"; n="$2"; pids=()
+            for i in $(seq 1 "$n"); do
+              d="$work/$tag-$i"; mkdir -p "$d"
+              printf '%s\n' '\documentclass{article}' '\begin{document}' 'Hello.' '\end{document}' > "$d/doc.tex"
+              ( set +e; cd "$d"; TEXMFLOG="$d/kpse.log" lualatex -interaction=nonstopmode -halt-on-error doc.tex > out.txt 2>&1; echo $? > status ) &
+              pids+=($!)
+            done
+            wait "${pids[@]}"
+            fails=0
+            for i in $(seq 1 "$n"); do
+              st=$(cat "$work/$tag-$i/status" 2>/dev/null || echo missing)
+              if [ "$st" != 0 ]; then
+                fails=$((fails+1))
+                echo "FAIL $tag-$i: exit $st"
+                grep -m3 -n "not found\|kpse" "$work/$tag-$i/out.txt" | head -5
+                echo "  kpse lookups of the module:"; grep -i "quotejobname" "$work/$tag-$i/kpse.log" 2>&1 | head -5
+                echo "  ls-R now:"; lsr
+              fi
+            done
+            echo "$tag: $fails of $n failed"
+            total_fails=$((total_fails+fails))
+          }
+          total_fails=0
+          echo "=== A: 25 rounds of 8 concurrent lualatex runs, no churn ==="
+          for r in $(seq 1 25); do run_round "a$r" 8; done
+          echo "=== B: the same beside pk-cache churn (cold pdflatex T1 runs, which rewrite ls-R) ==="
+          churn() {
+            while [ ! -e "$work/stop" ]; do
+              rm -rf "$root/texmf-var/fonts/pk"
+              d="$work/churn"; mkdir -p "$d"
+              printf '%s\n' '\documentclass{article}' '\usepackage[T1]{fontenc}' '\begin{document}' 'Roman \textbf{b} \textit{i} \textsc{c} \texttt{m}' '\end{document}' > "$d/doc.tex"
+              ( cd "$d" && pdflatex -interaction=nonstopmode doc.tex >/dev/null 2>&1 )
+            done
+          }
+          churn & churn_pid=$!
+          for r in $(seq 1 25); do run_round "b$r" 8; done
+          touch "$work/stop"; wait "$churn_pid" 2>/dev/null || true
+          echo "TOTAL failed runs: $total_fails"
+
   windows-clippy:
     name: Clippy (Windows)
     runs-on: windows-latest
