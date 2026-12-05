@@ -741,9 +741,9 @@ jobs:
             total_fails=$((total_fails+fails))
           }
           total_fails=0
-          echo "=== A: 25 rounds of 8 concurrent lualatex runs, no churn ==="
-          for r in $(seq 1 25); do run_round "a$r" 8; done
-          echo "=== B: the same beside pk-cache churn (cold pdflatex T1 runs, which rewrite ls-R) ==="
+          echo "=== A: 300 rounds of 8 concurrent lualatex runs, no churn ==="
+          for r in $(seq 1 300); do run_round "a$r" 8; done
+          echo "=== B: 300 rounds beside pk-cache churn (cold pdflatex T1 runs, which rewrite ls-R) ==="
           churn() {
             while [ ! -e "$work/stop" ]; do
               rm -rf "$root/texmf-var/fonts/pk"
@@ -753,7 +753,7 @@ jobs:
             done
           }
           churn & churn_pid=$!
-          for r in $(seq 1 25); do run_round "b$r" 8; done
+          for r in $(seq 1 300); do run_round "b$r" 8; done
           touch "$work/stop"; wait "$churn_pid" 2>/dev/null || true
           echo "TOTAL failed runs: $total_fails"
 
