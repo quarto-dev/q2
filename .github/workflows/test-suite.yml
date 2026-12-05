@@ -392,9 +392,19 @@ jobs:
       # `--tests` (not `--all-targets`) excludes benches — `quarto-yaml` declares
       # `harness = false` benches that nextest can't enumerate as tests.
       # See claude-notes/2026-04-28-ci-disk-space-and-profile-ci.md.
+      # gs-28b: a Windows run snapshots the process tree every 2 minutes, so a
+      # hung Jupyter test leaves its parent/child chain in the "Windows process
+      # snapshots" step below. Remove with the fix for gs-28b.
       - name: Test Rust code
         shell: bash
-        run: cargo nextest run --tests --cargo-profile ci ${NO_FAIL_FAST} ${FILTER:+-E "$FILTER"}
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            ( while true; do
+                sleep 120
+                { echo "=== $(date -u +%H:%M:%S)"; powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { \$_.Name -match 'python|nextest|quarto|q2|integration|jupyter|deps' -or \$_.CommandLine -match 'ipykernel' } | Sort-Object ProcessId | ForEach-Object { '{0} ppid={1} {2} {3}' -f \$_.ProcessId, \$_.ParentProcessId, \$_.Name, \$_.CommandLine }"; } >> "$RUNNER_TEMP/proc-snapshots.txt" 2>&1
+              done ) &
+          fi
+          cargo nextest run --tests --cargo-profile ci ${NO_FAIL_FAST} ${FILTER:+-E "$FILTER"}
         env:
           FILTER: ${{ inputs.filter }}
           # A Windows run is for surveying: report every failure, not the first few.
@@ -404,6 +414,11 @@ jobs:
           # node_available_for_tests() gates) into a hard failure if the
           # "Set up Node" step above regresses.
           QUARTO_CI: "1"
+
+      - name: Windows process snapshots
+        if: always() && runner.os == 'Windows'
+        shell: bash
+        run: cat "$RUNNER_TEMP/proc-snapshots.txt" || true
 
       # The engine test gates return normally when a runtime is missing, so
       # their pass/skip totals cannot prove provisioning. Exercise both engines
