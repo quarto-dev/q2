@@ -31,13 +31,28 @@ pub struct TexFilterParamsContributor {
     /// other LaTeX output, where Pandoc's `--number-sections` numbers the headings). The base
     /// blob pins both to inert defaults for the external-crossref profiles.
     pub section_numbering: Option<(bool, i64)>,
+    /// Document-level `fig-pos` and `fig-env`, forwarded only when truthy (Quarto 1's
+    /// `filters.ts:573-584`; `quarto-pre/figures.lua:5-23` copies them onto each float, and
+    /// `fig-pos: false` sends nothing).
+    pub fig_pos: Option<String>,
+    pub fig_env: Option<String>,
 }
 
 impl TexFilterParamsContributor {
     /// Read the contributor's inputs from the document's merged metadata.
     pub fn from_meta(meta: &ConfigValue) -> Self {
         let text = |key: &str| meta.get(key).and_then(|v| v.as_plain_text());
+        // A key is "truthy" as in JS: `false` and the empty string send nothing.
+        let truthy = |key: &str| {
+            let v = meta.get(key)?;
+            if v.as_bool() == Some(false) {
+                return None;
+            }
+            v.as_plain_text().filter(|s| !s.is_empty())
+        };
         Self {
+            fig_pos: truthy("fig-pos"),
+            fig_env: truthy("fig-env"),
             pdf_engine: text("pdf-engine"),
             reference_location: text("reference-location").filter(|v| v == "margin"),
             citation_location: text("citation-location"),
@@ -91,6 +106,12 @@ impl FilterParamsContributor for TexFilterParamsContributor {
         if let Some((on, depth)) = self.section_numbering {
             blob.insert("number-sections".to_string(), Value::Bool(on));
             blob.insert("number-depth".to_string(), Value::from(depth));
+        }
+        if let Some(pos) = &self.fig_pos {
+            blob.insert("fig-pos".to_string(), Value::String(pos.clone()));
+        }
+        if let Some(env) = &self.fig_env {
+            blob.insert("fig-env".to_string(), Value::String(env.clone()));
         }
         if let Some(method) = &self.cite_method {
             blob.insert("cite-method".to_string(), Value::String(method.clone()));
@@ -205,5 +226,16 @@ mod tests {
             blob_for("highlight-style: none\n")["text-highlighting"],
             Value::Bool(false)
         );
+    }
+
+    #[test]
+    fn fig_pos_and_fig_env_reach_the_blob_only_when_truthy() {
+        let blob = blob_for("fig-pos: htb\nfig-env: figure*\n");
+        assert_eq!(blob["fig-pos"], Value::String("htb".into()));
+        assert_eq!(blob["fig-env"], Value::String("figure*".into()));
+        let blob = blob_for("fig-pos: false\n");
+        assert!(!blob.contains_key("fig-pos"));
+        assert!(!blob.contains_key("fig-env"));
+        assert!(!blob_for("title: T\n").contains_key("fig-pos"));
     }
 }

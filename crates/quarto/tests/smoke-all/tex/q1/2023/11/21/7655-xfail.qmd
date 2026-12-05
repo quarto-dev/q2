@@ -7,7 +7,6 @@ _quarto:
     run:
       requires: [knitr]
     pdf:
-      expect-fail: "plan 3.6: a longtable with multiline column widths is written without the p{} column spec and without minipage headers"
       ensureLatexFileRegexMatches:
         -
           # Verify longtable with multiline column specifications

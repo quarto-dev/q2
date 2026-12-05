@@ -391,8 +391,9 @@ impl CellOptions {
     }
 
     /// Say whether the document or its format sets `fig-pos` (plan 9.2): that value counts as
-    /// set, so the LaTeX `fig-pos='H'` default does not apply. The writer applies the value
-    /// itself, so no attribute is written for it here. Quarto 1's `defaultFigPos` (hooks.R) and
+    /// set, so the LaTeX `fig-pos='H'` default does not apply. No attribute is written for it
+    /// here: `TexFilterParamsContributor` forwards the value in the filter-params blob and
+    /// Quarto 1's `quarto-pre/figures.lua` copies it onto each float. Quarto 1's `defaultFigPos` (hooks.R) and
     /// Jupyter's `figPos` check the same two places.
     pub fn with_document_fig_pos(mut self, set: bool) -> Self {
         self.document_fig_pos = set;

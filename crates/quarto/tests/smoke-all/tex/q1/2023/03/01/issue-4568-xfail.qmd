@@ -8,7 +8,6 @@ _quarto:
     run:
       requires: [knitr]
     latex:
-      expect-fail: "plan 3.6: fig-env and fig-pos are not applied to a figure (the .tex has no \\begin{figure*}[htb])"
       ensureFileRegexMatches:
         - ["\\\\begin\\{figure\\*\\}\\[htb\\]"]
         - []
