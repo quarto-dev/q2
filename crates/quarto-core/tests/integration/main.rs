@@ -49,6 +49,7 @@ pub mod crossref_external_mode_matrix;
 pub mod crossref_fixtures;
 pub mod crossref_number_parity;
 pub mod crossref_numbering_matrix;
+pub mod crossref_sec_ref_docx;
 pub mod custom_node_schema_conformance;
 pub mod custom_project_type;
 pub mod dashboard_format;

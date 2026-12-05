@@ -84,6 +84,26 @@ impl FilterParamsContributor for BookSingleFileContributor {
     }
 }
 
+/// The `crossref-max-heading` filter param (GH #1475): the document's
+/// `CrossrefIndex::max_heading`, i.e. Quarto 1's `crossref.maxHeading`.
+///
+/// Q2-only key. `quarto2-shim.lua` copies it into `crossref.maxHeading`
+/// before it resolves `CrossrefResolvedRef` nodes, because Q1's own
+/// `sectionNumber` (`crossref/format.lua`) prints a `sec` number's top
+/// component only when `maxHeading == 1`, and Q1 lowers `maxHeading` to
+/// the shallowest heading level in `normalize/flags.lua`, which runs
+/// after the shim. Without it, an H1-led document's `@sec-` refs drop
+/// their first component ("Section 1.1" for section 2.1.1).
+pub struct CrossrefMaxHeadingContributor {
+    pub max_heading: u32,
+}
+
+impl FilterParamsContributor for CrossrefMaxHeadingContributor {
+    fn contribute(&self, blob: &mut Map<String, Value>) {
+        blob.insert("crossref-max-heading".to_string(), json!(self.max_heading));
+    }
+}
+
 /// One `Position::Post` user filter forwarded into `main.lua`'s own
 /// entry-point mechanism (book-projects P2b), paired with the exact Q1
 /// entry-point name TS Quarto's `at:` declared for it.
