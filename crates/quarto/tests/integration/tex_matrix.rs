@@ -721,7 +721,12 @@ fn subfolder_bibliography_project(dir: &Path, project: bool) {
 
 fn assert_subfolder_bibliography_builds(dir: &Path, engine_dir: Option<&Path>) {
     let out = render(dir, engine_dir, &["sub/doc.qmd"]);
-    assert!(out.status.success(), "{}", text(&out));
+    // The log sits beside the document, in `sub/`; CI run 47477558811 lost it on macOS.
+    assert!(
+        out.status.success(),
+        "{}",
+        text_and_logs(&out, &dir.join("sub"))
+    );
     let pdf = [dir.join("sub/doc.pdf"), dir.join("_site/sub/doc.pdf")]
         .into_iter()
         .find(|p| p.exists())
