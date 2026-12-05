@@ -143,6 +143,8 @@ impl AstTransform for CrossrefIndexTransform {
             // per-file seeds the whole file shares it.
             appendix: ctx.chapter_seed.as_ref().is_some_and(|s| s.is_appendix),
             section_ids: Vec::new(),
+            // A chapter seed implies chapters mode (see `format_crossref_number`).
+            chapters: chapters || ctx.chapter_seed.is_some(),
             number_sections,
             number_depth,
             unnumbered_book_page: ctx.project.book_render_items.as_ref().is_some_and(|items| {
@@ -219,6 +221,10 @@ struct Walker<'a> {
     /// onto its section div and empties the header's own id, so
     /// `visit_header` recovers its target id from here when it has none.
     section_ids: Vec<String>,
+    /// `crossref.chapters` from document metadata. In chapters mode every
+    /// numbered level-1 heading starts a chapter and restarts the per-type
+    /// counters (Q1: `sections.lua` -> `indexNextChapter`).
+    chapters: bool,
     /// `number-sections` document metadata (default off) — gates the
     /// visible `number` kv stash, independent of `sec`-target registration.
     number_sections: bool,
@@ -389,6 +395,14 @@ impl<'a> Walker<'a> {
         });
         if unnumbered {
             return;
+        }
+        // sections.lua:32-37: a numbered level-1 heading in chapters mode
+        // calls `indexNextChapter` before its own `sec` entry is indexed.
+        // The Rust counters pre-increment, so zero is Q1's reset to one.
+        if self.chapters && header.level == 1 {
+            for counter in self.index.next_order.values_mut() {
+                *counter = 0;
+            }
         }
         // Book-projects P0 / sections.lua: stash the visible section number
         // as a `number` kv (the HTML writer emits it as `data-number` for
@@ -1514,5 +1528,93 @@ mod tests {
         .await;
         assert_eq!(idx.get("eq-a").unwrap().order.section, vec![1]);
         assert_eq!(idx.get("eq-b").unwrap().order.section, vec![1, 1]);
+    }
+    // ── Plan 1.1: per-chapter counter reset (chapters mode) ─────────
+
+    fn tbl_div(id: &str) -> Block {
+        Block::Div(Box::new(Div {
+            attr: attr_id(id),
+            content: vec![Block::Paragraph(Paragraph {
+                content: vec![],
+                source_info: si(),
+            })],
+            source_info: si(),
+            attr_source: AttrSourceInfo::empty(),
+        }))
+    }
+
+    fn two_chapter_blocks() -> Vec<Block> {
+        vec![
+            header(1, "sec-one", "One"),
+            fig_div("fig-a", "a"),
+            tbl_div("tbl-a"),
+            fig_div("fig-a2", "a2"),
+            header(1, "sec-two", "Two"),
+            fig_div("fig-b", "b"),
+            tbl_div("tbl-b"),
+            header(2, "sec-two-sub", "Sub"),
+        ]
+    }
+
+    #[tokio::test]
+    async fn chapters_mode_resets_counters_at_each_h1() {
+        let (_a, idx, _d) = run_with_meta(two_chapter_blocks(), chapters_meta(true)).await;
+        let o = |id: &str| {
+            let e = idx.get(id).unwrap();
+            (e.order.section.clone(), e.order.order)
+        };
+        assert_eq!(o("fig-a"), (vec![1], 1));
+        assert_eq!(o("fig-a2"), (vec![1], 2));
+        assert_eq!(o("fig-b"), (vec![2], 1));
+        assert_eq!(o("tbl-a"), (vec![1], 1));
+        assert_eq!(o("tbl-b"), (vec![2], 1));
+        // `sec` counters reset too (Q1 resets nextOrder for every type).
+        assert_eq!(o("sec-one").1, 1);
+        assert_eq!(o("sec-two").1, 1, "sec order restarts at the new chapter");
+        assert_eq!(o("sec-two-sub"), (vec![2, 1], 2));
+    }
+
+    #[tokio::test]
+    async fn without_chapters_mode_counters_run_on() {
+        let (_a, idx, _d) = run(two_chapter_blocks()).await;
+        assert_eq!(idx.get("fig-b").unwrap().order.order, 3);
+        assert_eq!(idx.get("tbl-b").unwrap().order.order, 2);
+        let (_a, idx, _d) = run_with_meta(two_chapter_blocks(), chapters_meta(false)).await;
+        assert_eq!(idx.get("fig-b").unwrap().order.order, 3);
+    }
+
+    #[tokio::test]
+    async fn unnumbered_h1_does_not_reset_in_chapters_mode() {
+        let (_a, idx, _d) = run_with_meta(
+            vec![
+                header(1, "sec-one", "One"),
+                fig_div("fig-a", "a"),
+                header_with_class(1, "sec-u", "unnumbered", "U"),
+                fig_div("fig-after", "after"),
+            ],
+            chapters_meta(true),
+        )
+        .await;
+        let e = idx.get("fig-after").unwrap();
+        assert_eq!(e.order.section, vec![1], "continues the previous chapter");
+        assert_eq!(e.order.order, 2, "counter is not reset");
+    }
+
+    #[tokio::test]
+    async fn leading_unnumbered_h1_then_h2_has_chapter_zero() {
+        // Q1 prints `Figure 1` (not `0.1`) for this shape; the display
+        // layer keys on `section[0] == 0`, so the index must record it.
+        let (_a, idx, _d) = run_with_meta(
+            vec![
+                header_with_class(1, "sec-u", "unnumbered", "U"),
+                header(2, "sec-s", "S"),
+                fig_div("fig-x", "x"),
+            ],
+            chapters_meta(true),
+        )
+        .await;
+        let e = idx.get("fig-x").unwrap();
+        assert_eq!(e.order.section, vec![0, 1]);
+        assert_eq!(e.order.order, 1);
     }
 }

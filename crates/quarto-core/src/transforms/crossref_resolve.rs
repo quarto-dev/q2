@@ -452,7 +452,7 @@ fn build_resolved_ref(
         {
             data.insert(
                 "resolved_number".into(),
-                json!(format_crossref_number(e.order.order, Some(seed))),
+                json!(format_crossref_number(&e.order, true, Some(seed))),
             );
         }
     }
