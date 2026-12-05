@@ -80,3 +80,18 @@ test-group = "julia-shared-transport"
 [[profile.default.overrides]]
 filter = "(package(quarto-core) | package(quarto)) & (test(/jupyter/) | test(smoke_all::smoke_all))"
 retries = 2
+
+# Windows only (gs-28b): a Jupyter kernel test can hang there for hours when
+# several kernel tests run at once (Windows run 5 of the git-epochs epic: a
+# test that passes alone in 3.5 s was still running after 20 minutes, and
+# the full suite never finished). The cause is not established; see
+# `claude-notes/plans/git-epochs-simplification/gs-28b-jupyter-hang-windows.md`
+# and `claude-notes/instructions/windows-dev.md`. Until it is, terminate such a
+# test after 10 minutes (5 periods of 120 s) so it fails and the suite still
+# reports every other result. This is a safety net, not a fix: a test that
+# is killed here is a real failure to investigate, and the cap does not apply
+# on Linux or macOS, where these tests finish in seconds.
+[[profile.default.overrides]]
+platform = "cfg(windows)"
+filter = "(package(quarto-core) | package(quarto)) & (test(/jupyter/) | test(smoke_all::smoke_all))"
+slow-timeout = { period = "120s", terminate-after = 5 }

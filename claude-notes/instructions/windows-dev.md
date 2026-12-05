@@ -69,3 +69,24 @@ Run it for every crate you touch when your change uses `std::os::unix` /
 `std::os::windows`, adds `#[cfg(...)]` gates, or touches test helpers. The full
 rules and patterns are in `.claude/rules/cross-platform.md`; failure history:
 bd-j0pgiips, bd-lhi82470, bd-5tdzaf3t.
+
+### Jupyter kernel tests can hang on Windows (gs-28b)
+
+On a full Windows `test-suite.yml` run, nextest reached all but a few of about 21,000 tests and then waited
+for hours on Jupyter tests (`execute_env_cli_e2e::jupyter_cells_see_their_own_document`,
+`jupyter_markdown_goldens::*`, `jupyter_inline_expressions::*`, `smoke_all`). What the runs showed:
+
+- Alone, on the same runner, `jupyter_cells_see_their_own_document` passes in 3.5 s (run 47474011221).
+- A Jupyter engine smoke render through the `q2` binary passes in about 2 s.
+- With the filter `test(jupyter) | test(smoke_all)` (337 tests), the same tests were still running after
+  more than 20 minutes (run 47479504884). Tests that start kernels one at a time finish in 5 to 7 s.
+  So the hang needs several kernel tests in flight, and it is not a missing runtime.
+
+The cause is **not established**. One candidate that fits: the virtualenv's `python.exe` on Windows is a
+launcher that starts the real interpreter as a child, so killing the launcher can leave the kernel running with
+inherited pipe handles, and a caller that waits for the pipe to close then waits forever. Check this first
+with a process listing taken while the run hangs.
+
+Until it is understood, `.config/nextest.toml` terminates these tests on Windows after 10 minutes, so
+a hang becomes a failure and the run still finishes. A test killed by that cap is a real failure.
+Cold Windows builds take 30 to 35 minutes, so a filtered run takes about 35 minutes before the first test starts.
