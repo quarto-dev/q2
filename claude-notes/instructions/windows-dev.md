@@ -82,10 +82,10 @@ for hours on Jupyter tests (`execute_env_cli_e2e::jupyter_cells_see_their_own_do
   more than 20 minutes (run 47479504884). Tests that start kernels one at a time finish in 5 to 7 s.
   So the hang needs several kernel tests in flight, and it is not a missing runtime.
 
-The cause is **not established**. One candidate that fits: the virtualenv's `python.exe` on Windows is a
-launcher that starts the real interpreter as a child, so killing the launcher can leave the kernel running with
-inherited pipe handles, and a caller that waits for the pipe to close then waits forever. Check this first
-with a process listing taken while the run hangs.
+The cause is **not established**. A run with process snapshots (run 47534633381) ruled out one candidate: during a hang the
+test process and its kernel (the virtualenv `python.exe` launcher plus the real interpreter as its child) were both alive, so
+the test was waiting on a live kernel that did not answer, and nothing was orphaned. The next step is tracing of the
+kernel connect, reply, and heartbeat paths.
 
 Until it is understood, `.config/nextest.toml` terminates these tests on Windows after 10 minutes, so
 a hang becomes a failure and the run still finishes. A test killed by that cap is a real failure.
