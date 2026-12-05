@@ -654,7 +654,6 @@ path = "2023/11/21/7655-xfail.qmd"
 feature = "tables"
 gates = ["compile", "r-knitr"]
 requires = ["knitr"]
-expect-fail = { "pdf" = "plan 3.6: a longtable with multiline column widths is written without the p{} column spec and without minipage headers" }
 split-of = "2023/11/21/7655.qmd"
 
 [[fixture]]
