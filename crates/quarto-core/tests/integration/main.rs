@@ -18,6 +18,7 @@ pub mod book_appendix_letter_parity;
 pub mod book_chapter_images;
 pub mod book_citations;
 pub mod book_cross_chapter_links;
+pub mod book_docx;
 pub mod book_download;
 pub mod book_epub;
 pub mod book_multifile_bibliography;

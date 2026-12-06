@@ -775,6 +775,51 @@ async fn a_book_request_reaches_the_book_seam_with_every_capture() {
     assert!(preview_out_is_empty(&root));
 }
 
+/// Plan 4.1: a docx request with `book` scope on a chapter reaches the whole-book seam and
+/// carries no `Q-5-42` notice (before plan 3.1 it rendered the chapter with that notice).
+#[tokio::test]
+async fn a_docx_book_request_reaches_the_book_seam_without_a_notice() {
+    struct Recorder(Mutex<Option<(String, PathBuf)>>);
+    impl BookDownload for Arc<Recorder> {
+        fn render(
+            &self,
+            req: BookDownloadRequest,
+        ) -> Result<BookDownloadOutput, BookDownloadError> {
+            *self.0.lock().unwrap() = Some((req.format.clone(), req.path.clone()));
+            let file = req.request_dir.join("book.docx");
+            std::fs::write(&file, b"PK-book").unwrap();
+            Ok(BookDownloadOutput {
+                file,
+                chapters: 2,
+                unexecuted_cells: 0,
+                diagnostics: Vec::new(),
+            })
+        }
+    }
+    let (project, ctx) = build_ctx(BOOK).await;
+    let fake = install(FakeSeam::default());
+    let recorder = Arc::new(Recorder(Mutex::new(None)));
+    set_book_download(Some(Arc::new(recorder.clone())));
+
+    let response = render_handler(
+        State(ctx),
+        render_req("one.qmd", "docx", None, scope_metadata("book")),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(!codes(&response).contains("Q-5-42"), "{}", codes(&response));
+    assert_eq!(body_bytes(response).await, b"PK-book");
+    let (format, path) = recorder
+        .0
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("the book seam ran");
+    assert_eq!(format, "docx");
+    assert_eq!(path, root_of(&project).join("one.qmd"));
+    assert!(fake.calls.lock().unwrap().is_empty(), "no chapter render");
+}
+
 #[tokio::test]
 async fn an_explicit_scope_for_a_page_format_is_ignored_with_a_notice() {
     let (_project, ctx) = build_ctx(BOOK).await;
@@ -1065,7 +1110,7 @@ fn the_captures_pre_gate_reads_the_requests_book_scope() {
     let chapter = serde_json::json!({ "book-scope": "chapter" });
     let book = serde_json::json!({ "book-scope": "book" });
     let other = serde_json::json!({ "title": "T" });
-    for key in ["typst-pdf", "typst", "epub"] {
+    for key in ["typst-pdf", "typst", "epub", "docx"] {
         // The PDF pane's explicit chapter does not load every capture ...
         assert!(!may_render_book(key, Some(&chapter)), "{key} chapter");
         // ... an explicit book does, and so does a request with no
@@ -1076,7 +1121,7 @@ fn the_captures_pre_gate_reads_the_requests_book_scope() {
         assert!(may_render_book(key, None), "{key} none");
     }
     // A format with no whole-book output never loads them.
-    for key in ["docx", "pptx", "odt"] {
+    for key in ["pptx", "odt"] {
         assert!(!may_render_book(key, None), "{key}");
         assert!(!may_render_book(key, Some(&book)), "{key}");
     }

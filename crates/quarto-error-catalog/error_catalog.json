@@ -1752,7 +1752,7 @@
   "Q-5-33": {
     "subsystem": "project",
     "title": "Format Not Supported by Book Projects",
-    "message_template": "Book projects render only to formats with book support (`html`, `typst`, and `epub` in this version). Rendering a book to any other format would produce disconnected per-chapter files with no book structure, so it is rejected instead.",
+    "message_template": "Book projects render only to formats with book support (`html`, `typst`, `epub`, and `docx` in this version). Other formats, such as `pptx`, are rejected.",
     "docs_url": "https://quarto.org/docs/errors/project/Q-5-33",
     "since_version": "99.9.9"
   },
@@ -1815,7 +1815,7 @@
   "Q-5-42": {
     "subsystem": "project",
     "title": "Book Scope Does Not Apply to This Format",
-    "message_template": "`book-scope: book` was requested for this render, but the format has no whole-book output (`html`, `docx`, `pptx`), so each page is rendered on its own. A whole-book output exists for `typst`, `pdf` and `epub`.",
+    "message_template": "`book-scope: book` was requested for this render, but the format has no whole-book output (`html`, `pptx`), so each page is rendered on its own. A whole-book output exists for `typst`, `pdf`, `epub` and `docx`.",
     "docs_url": "https://quarto.org/docs/errors/project/Q-5-42",
     "since_version": "99.9.9"
   },

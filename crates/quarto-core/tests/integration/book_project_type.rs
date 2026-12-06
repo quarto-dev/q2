@@ -402,8 +402,8 @@ book:
     assert!(project_dir.join("_book/404.html").is_file());
 }
 
-/// `is_supported_format` is the general rule: html/typst/epub
-/// supported; docx/pptx/revealjs/pdf/gfm rejected.
+/// `is_supported_format` is the general rule: html/typst/epub/docx
+/// supported; pptx/revealjs/pdf/gfm rejected.
 #[test]
 fn supported_format_matrix() {
     use quarto_core::project::book::is_supported_format;
@@ -411,7 +411,7 @@ fn supported_format_matrix() {
         ("html", true),
         ("typst", true),
         ("epub", true),
-        ("docx", false),
+        ("docx", true),
         ("pptx", false),
         ("pdf", false),
         ("revealjs", false),

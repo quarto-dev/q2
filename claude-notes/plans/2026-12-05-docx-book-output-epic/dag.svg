@@ -10,20 +10,20 @@
 <text text-anchor="start" x="14" y="-225.52" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="14.00">docx&#45;book: plan DAG</text>
 <polygon fill="#c8e6c9" stroke="none" points="12,-193.82 12,-216.82 91.95,-216.82 91.95,-193.82 12,-193.82"/>
 <polygon fill="none" stroke="black" points="12,-193.82 12,-216.82 91.95,-216.82 91.95,-193.82 12,-193.82"/>
-<text text-anchor="start" x="26.85" y="-199.52" font-family="Helvetica,sans-Serif" font-size="14.00">done (6)</text>
+<text text-anchor="start" x="26.85" y="-199.52" font-family="Helvetica,sans-Serif" font-size="14.00">done (9)</text>
 <polygon fill="#ffe082" stroke="none" points="95.95,-193.82 95.95,-216.82 213.4,-216.82 213.4,-193.82 95.95,-193.82"/>
 <polygon fill="none" stroke="black" points="95.95,-193.82 95.95,-216.82 213.4,-216.82 213.4,-193.82 95.95,-193.82"/>
-<text text-anchor="start" x="110.8" y="-199.52" font-family="Helvetica,sans-Serif" font-size="14.00">in&#45;progress (0)</text>
+<text text-anchor="start" x="110.8" y="-199.52" font-family="Helvetica,sans-Serif" font-size="14.00">in&#45;progress (1)</text>
 <polygon fill="#ffccbc" stroke="none" points="217.4,-193.82 217.4,-216.82 324.35,-216.82 324.35,-193.82 217.4,-193.82"/>
 <polygon fill="none" stroke="black" points="217.4,-193.82 217.4,-216.82 324.35,-216.82 324.35,-193.82 217.4,-193.82"/>
 <text text-anchor="start" x="232.25" y="-199.52" font-family="Helvetica,sans-Serif" font-size="14.00">orphaned (0)</text>
 <polygon fill="#bbdefb" stroke="none" points="328.35,-193.82 328.35,-216.82 412.05,-216.82 412.05,-193.82 328.35,-193.82"/>
 <polygon fill="none" stroke="black" points="328.35,-193.82 328.35,-216.82 412.05,-216.82 412.05,-193.82 328.35,-193.82"/>
-<text text-anchor="start" x="343.2" y="-199.52" font-family="Helvetica,sans-Serif" font-size="14.00">ready (1)</text>
+<text text-anchor="start" x="343.2" y="-199.52" font-family="Helvetica,sans-Serif" font-size="14.00">ready (0)</text>
 <polygon fill="#eeeeee" stroke="none" points="416.05,-193.82 416.05,-216.82 512.5,-216.82 512.5,-193.82 416.05,-193.82"/>
 <polygon fill="none" stroke="black" points="416.05,-193.82 416.05,-216.82 512.5,-216.82 512.5,-193.82 416.05,-193.82"/>
-<text text-anchor="start" x="430.9" y="-199.52" font-family="Helvetica,sans-Serif" font-size="14.00">blocked (8)</text>
-<text text-anchor="start" x="14" y="-174.52" font-family="Helvetica,sans-Serif" font-size="14.00">6 of 15 plans done; 1 ready, 0 in progress, 2 worker(s); as of the landing of plan 2.2</text>
+<text text-anchor="start" x="430.9" y="-199.52" font-family="Helvetica,sans-Serif" font-size="14.00">blocked (5)</text>
+<text text-anchor="start" x="14" y="-174.52" font-family="Helvetica,sans-Serif" font-size="14.00">9 of 15 plans done; 0 ready, 1 in progress, 2 worker(s); as of the landing of plan 4.1</text>
 <!-- 1.1 -->
 <g id="node1" class="node">
 <title>1.1</title>
@@ -81,7 +81,7 @@
 <!-- 3.1 -->
 <g id="node7" class="node">
 <title>3.1</title>
-<path fill="#bbdefb" stroke="#555555" d="M312,-94.82C312,-94.82 282,-94.82 282,-94.82 276,-94.82 270,-88.82 270,-82.82 270,-82.82 270,-70.82 270,-70.82 270,-64.82 276,-58.82 282,-58.82 282,-58.82 312,-58.82 312,-58.82 318,-58.82 324,-64.82 324,-70.82 324,-70.82 324,-82.82 324,-82.82 324,-88.82 318,-94.82 312,-94.82"/>
+<path fill="#c8e6c9" stroke="#555555" d="M312,-94.82C312,-94.82 282,-94.82 282,-94.82 276,-94.82 270,-88.82 270,-82.82 270,-82.82 270,-70.82 270,-70.82 270,-64.82 276,-58.82 282,-58.82 282,-58.82 312,-58.82 312,-58.82 318,-58.82 324,-64.82 324,-70.82 324,-70.82 324,-82.82 324,-82.82 324,-88.82 318,-94.82 312,-94.82"/>
 <text text-anchor="middle" x="297" y="-72.37" font-family="Helvetica,sans-Serif" font-size="11.00">3.1</text>
 </g>
 <!-- 2.2&#45;&gt;3.1 -->
@@ -117,7 +117,7 @@
 <!-- 3.3 -->
 <g id="node9" class="node">
 <title>3.3</title>
-<path fill="#eeeeee" stroke="#555555" d="M402,-139.82C402,-139.82 372,-139.82 372,-139.82 366,-139.82 360,-133.82 360,-127.82 360,-127.82 360,-115.82 360,-115.82 360,-109.82 366,-103.82 372,-103.82 372,-103.82 402,-103.82 402,-103.82 408,-103.82 414,-109.82 414,-115.82 414,-115.82 414,-127.82 414,-127.82 414,-133.82 408,-139.82 402,-139.82"/>
+<path fill="#c8e6c9" stroke="#555555" d="M402,-139.82C402,-139.82 372,-139.82 372,-139.82 366,-139.82 360,-133.82 360,-127.82 360,-127.82 360,-115.82 360,-115.82 360,-109.82 366,-103.82 372,-103.82 372,-103.82 402,-103.82 402,-103.82 408,-103.82 414,-109.82 414,-115.82 414,-115.82 414,-127.82 414,-127.82 414,-133.82 408,-139.82 402,-139.82"/>
 <text text-anchor="middle" x="387" y="-117.37" font-family="Helvetica,sans-Serif" font-size="11.00">3.3</text>
 </g>
 <!-- 3.1&#45;&gt;3.3 -->
@@ -129,7 +129,7 @@
 <!-- 4.1 -->
 <g id="node10" class="node">
 <title>4.1</title>
-<path fill="#eeeeee" stroke="#555555" d="M402,-94.82C402,-94.82 372,-94.82 372,-94.82 366,-94.82 360,-88.82 360,-82.82 360,-82.82 360,-70.82 360,-70.82 360,-64.82 366,-58.82 372,-58.82 372,-58.82 402,-58.82 402,-58.82 408,-58.82 414,-64.82 414,-70.82 414,-70.82 414,-82.82 414,-82.82 414,-88.82 408,-94.82 402,-94.82"/>
+<path fill="#c8e6c9" stroke="#555555" d="M402,-94.82C402,-94.82 372,-94.82 372,-94.82 366,-94.82 360,-88.82 360,-82.82 360,-82.82 360,-70.82 360,-70.82 360,-64.82 366,-58.82 372,-58.82 372,-58.82 402,-58.82 402,-58.82 408,-58.82 414,-64.82 414,-70.82 414,-70.82 414,-82.82 414,-82.82 414,-88.82 408,-94.82 402,-94.82"/>
 <text text-anchor="middle" x="387" y="-72.37" font-family="Helvetica,sans-Serif" font-size="11.00">4.1</text>
 </g>
 <!-- 3.1&#45;&gt;4.1 -->
@@ -141,8 +141,9 @@
 <!-- 4.2 -->
 <g id="node11" class="node">
 <title>4.2</title>
-<path fill="#eeeeee" stroke="#555555" d="M402,-49.82C402,-49.82 372,-49.82 372,-49.82 366,-49.82 360,-43.82 360,-37.82 360,-37.82 360,-25.82 360,-25.82 360,-19.82 366,-13.82 372,-13.82 372,-13.82 402,-13.82 402,-13.82 408,-13.82 414,-19.82 414,-25.82 414,-25.82 414,-37.82 414,-37.82 414,-43.82 408,-49.82 402,-49.82"/>
-<text text-anchor="middle" x="387" y="-27.37" font-family="Helvetica,sans-Serif" font-size="11.00">4.2</text>
+<path fill="#ffe082" stroke="#555555" d="M402,-49.82C402,-49.82 372,-49.82 372,-49.82 366,-49.82 360,-43.82 360,-37.82 360,-37.82 360,-25.82 360,-25.82 360,-19.82 366,-13.82 372,-13.82 372,-13.82 402,-13.82 402,-13.82 408,-13.82 414,-19.82 414,-25.82 414,-25.82 414,-37.82 414,-37.82 414,-43.82 408,-49.82 402,-49.82"/>
+<text text-anchor="middle" x="387" y="-33.37" font-family="Helvetica,sans-Serif" font-size="11.00">4.2</text>
+<text text-anchor="middle" x="387" y="-21.37" font-family="Helvetica,sans-Serif" font-size="11.00">w3</text>
 </g>
 <!-- 3.1&#45;&gt;4.2 -->
 <g id="edge11" class="edge">

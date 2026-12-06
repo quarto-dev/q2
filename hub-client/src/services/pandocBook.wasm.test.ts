@@ -280,6 +280,13 @@ describe('whole-book request (R9)', () => {
     expect(out.diagnostics.filter((d) => d.code === 'Q-5-42')).toHaveLength(1);
   });
 
+  it("book-scope 'book' for docx yields the whole book with no Q-5-42", async () => {
+    smallBook();
+    const out = await render('one.qmd', 'docx', { metadata: { 'book-scope': 'book' } });
+    expect(out.stats.book).toEqual({ scope: 'book', chapters: 3 });
+    expect(out.diagnostics.some((d) => d.code === 'Q-5-42')).toBe(false);
+  });
+
   it('a pptx request sends no book-scope and gets no scope diagnostic', async () => {
     smallBook();
     const out = await render('one.qmd', 'pptx');
