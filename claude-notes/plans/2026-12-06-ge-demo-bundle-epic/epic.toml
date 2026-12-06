@@ -1,0 +1,44 @@
+# epic-lanes configuration. It lives in the epic's plan directory (the helper is scripts/epic-lanes.py) and is
+# committed with the plans. Dependencies are NOT here: they are each plan's front matter.
+
+[epic]
+name = "ge-demo-bundle"                    # names the land lock and titles the views
+short = "demo-bundle"                      # generated files: demo-bundle-dag.svg, demo-bundle-status.md, demo-bundle-worker-protocol.md
+title = "git-epochs demo bundle"
+integration_branch = "feature/git-epochs"  # the long-lived branch every plan lands on
+integration_workspace = "workspace-6"      # the worktree that has it checked out; nobody edits there
+branch_prefix = "plan/ge-demo-bundle-"     # plan branches are <prefix><plan id>
+script = "scripts/epic-lanes.py"
+protocol = "demo-bundle-worker-protocol.md"
+
+# Worker A is workspace-4; more lanes will be assigned as workspaces become available.
+[[workers]]
+workspace = "workspace-4"
+
+[chains]
+# Hot-file chains (see the index's "Hot files"): plans 1.1, 1.2, 1.3 and 3.3 all edit demo/src/demo.ts, and 1.1 and 1.3
+# also edit demo/README.md. 1.2 after 1.1 and 3.3 after 1.3 are already dependencies; the chain orders the rest.
+demo-ts = ["1.3", "1.1", "1.2", "3.3"]
+
+[gates]
+plan = [
+  # Each plan's own checklist names its package-specific gate (vitest, typecheck and build for vscode-sync-experiment;
+  # clippy -D warnings and nextest for crates/xtask). Run that gate, then these:
+  "cargo xtask lint",
+  "q2 render --strict <each claude-notes file the plan added or changed>",
+]
+block = []
+
+[classify]
+ignore = ["docs/"]
+graph = "cargo"
+couples = [
+  ["ext", "ts"],
+  ["web", "ts"],
+  ["ext", "crate:quarto-hub"],             # the demo runs start the real hub binary
+]
+
+[classify.groups]
+ext = ["vscode-sync-experiment/", "editors/vscode/"]
+ts = ["ts-packages/"]
+web = ["hub-client/", "q2-preview-spa/"]

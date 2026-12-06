@@ -230,7 +230,7 @@ export class Demo {
   }
 
   private async setup(): Promise<void> {
-    const advice = missingToolAdvice((t) => this.which(t));
+    const advice = missingToolAdvice((t) => this.which(t), Q2_BINARY);
     if (advice.length) throw new Error(`The demo needs more tools:\n- ${advice.join('\n- ')}`);
     for (const dir of [this.root, this.logs, this.journal, path.join(this.root, 'data')]) mkdirSync(dir, { recursive: true });
     for (const f of ['rproject.toml', 'rv.lock']) copyFileSync(path.join(assets, f), path.join(this.root, f));

@@ -15,7 +15,8 @@ macOS only (nothing promises other platforms).
 - **R**, **rv**, and **uv**. The launcher checks for them and prints the exact install advice when one is missing:
   `brew install --cask r`, the rv install script from <https://a2-ai.github.io/rv-docs/>, and `brew install uv`. It runs
   `rv sync` and `uv sync` itself, and keeps `rv/library` and `.venv` across resets.
-- **`q2` on `PATH`**, built from this checkout (`cargo build --bin q2`, then put `target/debug` on `PATH`).
+- **`q2`**: the demo uses `target/debug/q2` (`cargo build --bin q2`) or the file named by `Q2_BINARY`, and puts that
+  binary's directory on `PATH` itself, so `q2` does not need to be on your `PATH`.
 - **Node 24** (`.nvmrc`) and `npm install` from the repository root.
 - **VS Code**, downloaded by the existing VS Code end-to-end tests into `vscode-sync-experiment/.vscode-test`. Run
   `npm run test:e2e -w quarto-hub-vscode` once, or copy the cache from another worktree.
