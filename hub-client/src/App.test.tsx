@@ -9,6 +9,7 @@
 
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { render, act, waitFor, cleanup, fireEvent } from '@testing-library/react';
+import { StrictMode } from 'react';
 import type { ReactNode } from 'react';
 import type { AuthState } from './services/authService';
 import type { ProjectEntry } from '@quarto/preview-renderer/types/project';
@@ -570,6 +571,45 @@ describe('authentication gate', () => {
     expect(mocks.getUserIdentity).toHaveBeenCalledTimes(2);
     expect(mocks.updateUserName).toHaveBeenCalledWith('Returning User');
     expect(mocks.updateUserName).not.toHaveBeenCalledWith('Ada Lovelace');
+  });
+});
+
+describe('preview share routes', () => {
+  it('does not disconnect an ephemeral share while scrubbing its boot URL', async () => {
+    vi.stubEnv('VITE_GOOGLE_CLIENT_ID', '');
+    window.location.hash =
+      '#/share/doc-1?server=%2Fws&file=index.qmd&name=Preview&ephemeral=true';
+    const pendingConnect = deferred<[]>();
+    mocks.connect.mockReturnValue(pendingConnect.promise);
+
+    const view = render(
+      <StrictMode>
+        <App />
+      </StrictMode>,
+    );
+    await waitFor(() => expect(mocks.connect).toHaveBeenCalledTimes(1));
+
+    expect(window.location.hash).toBe('#/');
+    expect(view.queryByTestId('invite-landing-stub')).toBeNull();
+    expect(mocks.projectDisconnect).not.toHaveBeenCalled();
+
+    await act(async () => {
+      pendingConnect.resolve([]);
+      await pendingConnect.promise;
+    });
+    await waitFor(() => expect(view.getByTestId('editor-stub')).toBeTruthy());
+    expect(window.location.hash).toBe('#/p/p1/file/index.qmd');
+    expect(mocks.connect).toHaveBeenCalledTimes(1);
+    expect(mocks.projectDisconnect).not.toHaveBeenCalled();
+
+    await act(async () => {
+      window.location.hash = '#/';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(mocks.projectDisconnect).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(view.getByTestId('projects-home-stub')).toBeTruthy());
+    expect(view.queryByTestId('editor-stub')).toBeNull();
   });
 });
 

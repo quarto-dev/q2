@@ -444,6 +444,7 @@ function Workspace({
 
   // Track if we've done the initial URL-based navigation
   const initialLoadRef = useRef(false);
+  const skipShareScrubDisconnectRef = useRef(false);
 
   // Choose between the collections-based projects home and the classic modal
   // selector. Persisted so the choice survives reloads.
@@ -697,6 +698,15 @@ function Workspace({
       return;
     }
 
+    if (
+      skipShareScrubDisconnectRef.current &&
+      prevRoute.type === 'share' &&
+      route.type === 'project-selector'
+    ) {
+      skipShareScrubDisconnectRef.current = false;
+      return;
+    }
+
     // Handle route change (browser back/forward)
     const handleRouteChange = async () => {
       const generation = operationGenerationRef.current;
@@ -791,6 +801,7 @@ function Workspace({
       if (route.type === 'share') {
         // SECURITY: Immediately clear the URL to prevent indexDocId from appearing
         // in browser history, bookmarks, or being accidentally shared.
+        skipShareScrubDisconnectRef.current = true;
         navigateToProjectSelector({ replace: true });
 
         const shareRoute = route as ShareRoute;
