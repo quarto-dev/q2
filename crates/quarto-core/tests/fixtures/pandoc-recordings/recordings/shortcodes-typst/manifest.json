@@ -11,8 +11,8 @@
   },
   {
     "path": "env.json",
-    "size": 18076,
-    "sha256": "8fb896ff346af207430507edff992256586cb3b0dad53605f27c0b2624681b50"
+    "size": 18113,
+    "sha256": "b793f824e2ff2e407788711d82258575589404c87306126fa0bb142fce90b281"
   },
   {
     "path": "fs/__q2_doc__/shortcodes.qmd",
@@ -26,8 +26,8 @@
   },
   {
     "path": "fs/__q2_tmp__/pandoc-input.json",
-    "size": 24431,
-    "sha256": "fa61ee36bab46a3af842984a6206377db12f7dfcbd6fb84c5ae9ef4c6f0818f5"
+    "size": 24430,
+    "sha256": "75fef174c1d1df3f7bdab31c4e1bb1e42f44854494f4db75e8d3972c481e0af3"
   },
   {
     "path": "fs/__q2_tmp__/pandoc-typst-template/biblio.typ",
@@ -77,7 +77,7 @@
   {
     "path": "meta.json",
     "size": 185,
-    "sha256": "720b9c297f7fb7e40d95b78da5d0012cf488d31b865445f0cf4a07db4b91cc9f"
+    "sha256": "990cc7917b306315eca81670100531536b48b4c025254f5fcff8f001077b6cb2"
   },
   {
     "path": "reference/shortcodes.typ",

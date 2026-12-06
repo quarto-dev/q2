@@ -40,7 +40,7 @@
           "required": false,
           "when": "crossref-index assigns an order iff `ref_type` is present (the crossref-eligible-id guard above matched) and the id is not a duplicate — crossref_index.rs:256-259 early-returns without `ref_type`, and :262-270 skips duplicates",
           "producer": "crossref-index (post-construction)",
-          "shape": "{\"section\": [int], \"order\": int}"
+          "shape": "{\"section\": [int], \"order\": int, \"chapter\"?: string}; chapter (plan 2.2) is the chapter component of the display number in a chapters-mode merged book"
         }
       }
     },
@@ -87,7 +87,7 @@
           "required": false,
           "when": "crossref-index assigns an order iff the identifier is non-empty and not a duplicate id — crossref_index.rs:252-254 early-returns on an empty identifier, and :262-270 skips duplicates",
           "producer": "crossref-index (post-construction)",
-          "shape": "{\"section\": [int], \"order\": int}"
+          "shape": "{\"section\": [int], \"order\": int, \"chapter\"?: string}; chapter (plan 2.2) is the chapter component of the display number in a chapters-mode merged book"
         }
       }
     },
@@ -111,7 +111,7 @@
           "required": false,
           "when": "crossref-index assigns an order iff the identifier is non-empty and not a duplicate id — crossref_index.rs:252-254 early-returns on an empty identifier, and :262-270 skips duplicates",
           "producer": "crossref-index (post-construction)",
-          "shape": "{\"section\": [int], \"order\": int}"
+          "shape": "{\"section\": [int], \"order\": int, \"chapter\"?: string}; chapter (plan 2.2) is the chapter component of the display number in a chapters-mode merged book"
         }
       }
     },
@@ -149,7 +149,7 @@
           "required": false,
           "when": "crossref-index assigns an order iff the identifier is non-empty and not a duplicate id — crossref_index.rs:252-254 early-returns on an empty identifier, and :262-270 skips duplicates",
           "producer": "crossref-index (post-construction)",
-          "shape": "{\"section\": [int], \"order\": int}"
+          "shape": "{\"section\": [int], \"order\": int, \"chapter\"?: string}; chapter (plan 2.2) is the chapter component of the display number in a chapters-mode merged book"
         }
       }
     },
@@ -185,7 +185,7 @@
           "required": false,
           "when": "crossref-resolve inserts an order iff a matching CrossrefEntry was found for the identifier (crossref_resolve.rs:314-319); absent when the reference didn't resolve to a registered id",
           "producer": "crossref-resolve (post-construction)",
-          "shape": "{\"section\": [int], \"order\": int}"
+          "shape": "{\"section\": [int], \"order\": int, \"chapter\"?: string}; chapter (plan 2.2) is the chapter component of the display number in a chapters-mode merged book"
         },
         "in_appendix": {
           "required": false,

@@ -348,6 +348,7 @@ fn classify_cite(
         entry_kind_override,
         chapter_seed,
         index.map_or(7, |idx| idx.max_heading),
+        index.and_then(|idx| idx.appendix_start),
         cite,
     ))
 }
@@ -388,6 +389,7 @@ fn build_resolved_ref(
     entry: Option<&crate::crossref::CrossrefEntry>,
     chapter_seed: Option<&ChapterSeed>,
     max_heading: u32,
+    appendix_start: Option<u32>,
     original: &Cite,
 ) -> CustomNode {
     use hashlink::LinkedHashMap;
@@ -440,14 +442,22 @@ fn build_resolved_ref(
         ),
     );
     if let Some(e) = entry {
-        data.insert(
-            "order".into(),
-            json!({ "section": e.order.section, "order": e.order.order }),
-        );
+        let mut order = json!({ "section": e.order.section, "order": e.order.order });
+        if let Some(chapter) = &e.chapter {
+            // Plan 2.2 (D13): the chapter component the Lua shim composes
+            // with `order` (absent outside a chapters-mode merged book).
+            order["chapter"] = json!(chapter);
+        }
+        data.insert("order".into(), order);
         // The render side needs the per-file appendix flag for `sec`
         // presentation (letter-formatted numbers, "Appendix" prefix) —
         // book-projects P0.
         data.insert("in_appendix".into(), json!(e.in_appendix));
+        if let Some(start) = appendix_start {
+            // A merged book's appendix letters are offset by the first
+            // appendix chapter's sequential count (plan 2.1).
+            data.insert("appendix_start".into(), json!(start));
+        }
         // `sec` references always carry the number Rust composed (plan
         // 1.3, D13): the docx shim cannot recompute it, because Q1's
         // `sectionNumber` depends on `crossref.maxHeading`, which is not
@@ -463,7 +473,8 @@ fn build_resolved_ref(
                 json!(format_section_number(
                     &e.order.section,
                     max_heading,
-                    e.in_appendix
+                    e.in_appendix,
+                    appendix_start
                 )),
             );
         } else if let Some(seed) = chapter_seed {
@@ -567,6 +578,7 @@ mod tests {
                 },
                 caption: None,
                 in_appendix: false,
+                chapter: None,
                 source_info: si(),
             });
         }
@@ -637,6 +649,7 @@ mod tests {
             },
             caption: None,
             in_appendix: true,
+            chapter: None,
             source_info: si(),
         });
         let mut inline = make_cite("sec-app");
@@ -831,6 +844,7 @@ mod tests {
                 },
                 caption: None,
                 in_appendix: *in_appendix,
+                chapter: None,
                 source_info: si(),
             });
         }
@@ -876,6 +890,34 @@ mod tests {
         resolve(&mut sub, &reg, Some(&idx));
         assert_eq!(plain_data(&top)["resolved_number"], "A");
         assert_eq!(plain_data(&sub)["resolved_number"], "A.1");
+    }
+
+    #[test]
+    fn sec_resolved_number_offsets_appendix_letter_by_appendix_start() {
+        // A merged book keeps counting chapters sequentially, so the first
+        // appendix chapter is `section[0] == 5` and must read `A`; a second
+        // appendix chapter reads `B` (plan 2.1).
+        let reg = RefTypeRegistry::builtin();
+        let mut idx = make_sec_index(&[
+            ("sec-top", vec![5], true),
+            ("sec-sub", vec![5, 1], true),
+            ("sec-next", vec![6], true),
+            ("sec-main", vec![4, 2], false),
+        ]);
+        idx.max_heading = 1;
+        idx.appendix_start = Some(5);
+        let num = |id: &str| {
+            let mut inline = make_cite(id);
+            resolve(&mut inline, &reg, Some(&idx));
+            plain_data(&inline)["resolved_number"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        assert_eq!(num("sec-top"), "A");
+        assert_eq!(num("sec-sub"), "A.1");
+        assert_eq!(num("sec-next"), "B");
+        assert_eq!(num("sec-main"), "4.2");
     }
 
     #[test]

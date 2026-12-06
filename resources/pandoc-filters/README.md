@@ -187,7 +187,13 @@ The following files and modifications are *not* from `v1.11.6` and should be pre
 - `resources/pandoc-filters/filters/crossref/format.lua` — patched (P3
   Task 6, upstream PR quarto-dev/quarto-cli#14913). One site marked
   `QUARTO-PATCH`: `refNumberOption` guards against `crossref.startAppendix`
-  being nil.
+  being nil. Plan 2.2 of the docx book epic adds a `QUARTO2-PATCH` in
+  `formatNumberOption`: when `order.chapter` is present (Rust's chapter
+  component for a merged book: the chapter number or the appendix letter),
+  it replaces the `section[1]`, `maxHeading`, and `startAppendix` logic and
+  is composed as `chapter.order` (also in the list-style branch), so the
+  label styles keep working. Without `order.chapter` (single documents,
+  EPUB's Lua-computed orders) the Q1 logic runs unchanged.
 - `resources/pandoc-filters/filters/layout/ipynb.lua` — comment-only
   addition (P3 Task 6, upstream PR quarto-dev/quarto-cli#14913, not
   marked `QUARTO-PATCH` since no logic changed). Explains why the two
