@@ -22,6 +22,8 @@ const USAGE = `usage: npm run demo -w quarto-hub-vscode -- [options]
   --timeout <seconds>    end the run this long after the first editor window is up, whatever the story is doing
                          (teardown as usual, exit code 0): a quick boot-look-quit cycle for repeating a run
   --screen <n>           monitor to place windows on (default 0)
+  --display <WxH>        simulate a display of this full size (for example 1440x900) instead of reading the screen;
+                         below 1440x900 the demo warns and still runs
   --seed <n>             seed of the typing tempo (default 1); one seed repeats a recorded run
   --root <dir>           demo root directory
 `;
