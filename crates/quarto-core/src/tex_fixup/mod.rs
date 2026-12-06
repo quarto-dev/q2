@@ -75,9 +75,9 @@ pub fn no_op() -> Box<dyn LineProcessor> {
 }
 
 /// The citeproc margin-citation index of Quarto 1 (`renderedCites`): filled by pass 1's
-/// index-and-suppress processor, read by pass 2's placement processor. Plan 4.3 owns both ends
-/// and registers them as no-ops (D42), so it stays empty.
-pub type RenderedCites = Rc<RefCell<BTreeMap<String, String>>>;
+/// index-and-suppress processor, read by pass 2's placement processor. Each entry is the lines of one
+/// `\bibitem` (plan 3.1 filled the slots; they were no-ops under D42).
+pub type RenderedCites = Rc<RefCell<BTreeMap<String, Vec<String>>>>;
 
 /// The registration slots, named by what Quarto 1's processor does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

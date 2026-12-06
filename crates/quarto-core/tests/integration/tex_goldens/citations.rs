@@ -31,12 +31,11 @@ fn has_code(diagnostics: &[quarto_error_reporting::DiagnosticMessage], code: &st
 
 #[test]
 fn citeproc_resolves_the_text_and_needs_no_bibliography_tool() {
-    let (tex, diagnostics) = render("citeproc", "document", "");
+    let (tex, _) = render("citeproc", "document", "");
     assert!(tex.contains("(Knuth 1984)"), "{tex}");
     // The citeproc preamble defines `\citep` itself; only a call with an argument is natbib's.
     assert!(!tex.contains("\\citep{"), "{tex}");
     assert!(!tex.contains(PLACEHOLDER), "{tex}");
-    assert!(!has_code(&diagnostics, "Q-28-9"));
 }
 
 #[test]
@@ -50,20 +49,21 @@ fn natbib_writes_citep_and_biblatex_writes_autocite() {
 #[test]
 fn natbib_and_biblatex_margin_citations_take_the_margin_path() {
     for method in ["natbib", "biblatex"] {
-        let (tex, diagnostics) = render(method, "margin", "");
+        let (tex, _) = render(method, "margin", "");
         assert!(tex.contains(PLACEHOLDER), "{method}:\n{tex}");
-        assert!(!has_code(&diagnostics, "Q-28-9"), "{method}");
     }
 }
 
-/// D42: citeproc with margin citations falls back to ordinary resolved citations and says so.
+/// Plan 3.1 (D42 reversed): citeproc with margin citations keeps the inline citation, as Quarto 1
+/// does, and writes the margin placeholder (this topic checks the writer's text before the fixup,
+/// which `fixup_bibliography` covers). No diagnostic is reported.
 #[test]
-fn citeproc_margin_citations_fall_back_with_a_diagnostic() {
+fn citeproc_margin_citations_keep_the_inline_citation_and_write_the_placeholder() {
     let (tex, diagnostics) = render("citeproc", "margin", "");
     assert!(tex.contains("(Knuth 1984)"), "{tex}");
-    assert!(!tex.contains(PLACEHOLDER), "{tex}");
-    assert!(!tex.contains("\\marginpar"), "{tex}");
-    assert!(has_code(&diagnostics, "Q-28-9"), "{diagnostics:?}");
+    assert!(tex.contains("\\marginpar"), "{tex}");
+    assert!(tex.contains(PLACEHOLDER), "{tex}");
+    assert!(!has_code(&diagnostics, "Q-28-9"), "{diagnostics:?}");
 }
 
 /// The `typst` citation checks (Q-21-5 and the unknown-key check) do not run for the TeX family.

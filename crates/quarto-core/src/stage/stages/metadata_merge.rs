@@ -36,6 +36,24 @@ use crate::stage::{
 use crate::stage::{JsonTraceObserver, SummaryTraceObserver};
 use crate::trace_event;
 
+/// The `format:` key a layer flattens on: the full `target_format` when it carries variants or
+/// modifiers and the layer declares that exact key, otherwise `base_format`.
+fn format_key_for_layer<'a>(
+    config: &ConfigValue,
+    base_format: &'a str,
+    target_format: &'a str,
+) -> &'a str {
+    let desc = crate::extension::discover::parse_format_descriptor(target_format);
+    if desc.extension_name.is_none()
+        && !desc.suffix.is_empty()
+        && config.get_path(&["format", target_format]).is_some()
+    {
+        target_format
+    } else {
+        base_format
+    }
+}
+
 /// Flatten one collected layer for `base_format`, rewrite its marked
 /// paths into pivot form and mark path-shaped format values.
 ///
@@ -46,10 +64,16 @@ use crate::trace_event;
 fn prepare_layer(
     layer: &MetadataLayer,
     base_format: &str,
+    target_format: &str,
     project_dir: &Path,
     runtime: &dyn SystemRuntime,
 ) -> (ConfigValue, Vec<quarto_error_reporting::DiagnosticMessage>) {
     use crate::project::format_paths::mark_format_path_values;
+
+    // A format name with variants or modifiers (`latex+without`, `latex-smart`) is its own
+    // entry in a `format:` map, as in Quarto 1: the `latex` entry's settings do not apply to
+    // it. When the layer has no entry under the full name, flatten on the base as before.
+    let base_format = format_key_for_layer(&layer.config, base_format, target_format);
 
     match layer.kind {
         // Extension metadata fills gaps below the project; its `!path`
@@ -112,7 +136,7 @@ fn site_html_theme(
     let html = crate::format::FormatIdentifier::Html.as_str();
     let prepared: Vec<ConfigValue> = collected
         .iter()
-        .map(|layer| prepare_layer(layer, html, project_dir, runtime).0)
+        .map(|layer| prepare_layer(layer, html, html, project_dir, runtime).0)
         .collect();
     let merged = MergedConfig::new(prepared.iter().collect())
         .materialize()
@@ -308,8 +332,13 @@ impl PipelineStage for MetadataMergeStage {
         let prepared: Vec<(LayerKind, ConfigValue)> = collected
             .iter()
             .map(|layer| {
-                let (config, diagnostics) =
-                    prepare_layer(layer, base_format, &ctx.project.dir, ctx.runtime.as_ref());
+                let (config, diagnostics) = prepare_layer(
+                    layer,
+                    base_format,
+                    target_format,
+                    &ctx.project.dir,
+                    ctx.runtime.as_ref(),
+                );
                 css_diagnostics.extend(diagnostics);
                 (layer.kind, config)
             })
@@ -2352,6 +2381,22 @@ mod tests {
         assert!(layer.is_none());
     }
 
+    // === plan 3.5: a format name with variants or modifiers is its own `format:` key ===
+
+    #[test]
+    fn a_variant_key_flattens_on_its_own_entry_when_declared() {
+        let cfg =
+            quarto_pandoc_types::ConfigValue::from_path(&["format", "latex+without"], "default");
+        assert_eq!(
+            format_key_for_layer(&cfg, "latex", "latex+without"),
+            "latex+without"
+        );
+        // No entry under the full name: fall back to the base, as before.
+        assert_eq!(format_key_for_layer(&cfg, "latex", "latex-smart"), "latex");
+        assert_eq!(format_key_for_layer(&cfg, "latex", "latex"), "latex");
+        assert_eq!(format_key_for_layer(&cfg, "html", "acm-html"), "html");
+    }
+
     // === extension `contributes.metadata` layers (bd-ad7i1pc6 Phase 5) ===
 
     /// The contribution layers as the stage merges them: flattened for
@@ -2363,7 +2408,9 @@ mod tests {
     ) -> Vec<ConfigValue> {
         extension_contribution_layers(extensions)
             .iter()
-            .map(|layer| prepare_layer(layer, base_format, project_root, &MockRuntime).0)
+            .map(|layer| {
+                prepare_layer(layer, base_format, base_format, project_root, &MockRuntime).0
+            })
             .collect()
     }
 

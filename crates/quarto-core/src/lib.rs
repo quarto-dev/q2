@@ -77,6 +77,7 @@ pub mod metadata_layers;
 pub mod output_ext;
 pub mod output_sink;
 pub mod overlay_runtime;
+pub mod pandoc_extensions;
 pub mod pandoc_filters;
 pub mod pandoc_request;
 pub mod pandoc_target;

@@ -254,9 +254,21 @@ pub fn find_extension<'a>(name: &str, extensions: &'a [Extension]) -> Option<&'a
 /// - "html" -> (None, "html")
 /// - "acm-html" -> (Some("acm"), "html")
 /// - "my-journal-pdf" -> (Some("my-journal"), "pdf")
+///
+/// Quarto 1's grammar (`parseFormatString`, `pandoc-formats.ts`) also lets a name carry
+/// `+`/`-` tokens after the base: `latex-smart`, `pdf+smart-raw_html`, `latex+without`. A
+/// token naming a Pandoc extension is a **variant** and goes to Pandoc with the writer; any
+/// other token is a **modifier** (`+without`, `+draft`) that only distinguishes the format.
+/// This descriptor is the one parse of that grammar.
 pub struct FormatDescriptor {
     pub extension_name: Option<String>,
     pub base_format: String,
+    /// The Pandoc-extension tokens in order, signed and concatenated (`+smart-raw_html`).
+    pub variants: String,
+    /// The other tokens in order, signed and concatenated (`+without`).
+    pub modifiers: String,
+    /// Every token as written after the base (`+smart+draft`); empty when there are none.
+    pub suffix: String,
 }
 
 const KNOWN_BASE_FORMATS: &[&str] = &[
@@ -337,24 +349,114 @@ const KNOWN_BASE_FORMATS: &[&str] = &[
 ];
 
 pub fn parse_format_descriptor(format: &str) -> FormatDescriptor {
-    // Try splitting on the last hyphen where the suffix is a known base format
-    if let Some(pos) = format.rfind('-') {
-        let suffix = &format[pos + 1..];
-        if KNOWN_BASE_FORMATS.contains(&suffix) {
-            let prefix = &format[..pos];
-            if !prefix.is_empty() {
-                return FormatDescriptor {
-                    extension_name: Some(prefix.to_string()),
-                    base_format: suffix.to_string(),
-                };
-            }
+    // Quarto 1 tries the whole string first: a built-in base followed by `+`/`-` tokens.
+    let first_end = format.find(['+', '-']).unwrap_or(format.len());
+    let first = &format[..first_end];
+    // Unless the string ends in a known base after a `-` (`revealjs-html` is the extension
+    // `revealjs` of `html`, the reading the extension-style parse below gives it).
+    let ends_in_base = format
+        .rsplit_once('-')
+        .is_some_and(|(_, last)| KNOWN_BASE_FORMATS.contains(&last));
+    if KNOWN_BASE_FORMATS.contains(&first)
+        && !ends_in_base
+        && let Some(desc) = with_tokens(None, first, &format[first_end..])
+    {
+        return desc;
+    }
+
+    // Otherwise the base is the known element after the last `-` of the part before any
+    // `+`, and the prefix is the extension name (`acm-pdf+smart`).
+    let head_end = format.find('+').unwrap_or(format.len());
+    let (head, tail) = format.split_at(head_end);
+    if let Some(pos) = head.rfind('-') {
+        let suffix = &head[pos + 1..];
+        let prefix = &head[..pos];
+        if KNOWN_BASE_FORMATS.contains(&suffix)
+            && !prefix.is_empty()
+            && let Some(desc) = with_tokens(Some(prefix.to_string()), suffix, tail)
+        {
+            return desc;
         }
     }
 
     FormatDescriptor {
         extension_name: None,
         base_format: format.to_string(),
+        variants: String::new(),
+        modifiers: String::new(),
+        suffix: String::new(),
     }
+}
+
+/// Merge Pandoc variant strings the way Quarto 1's `mergePandocVariant` does: parse each
+/// into signed extensions in order and let a later sign override an earlier one for the same
+/// extension (`+smart` then `-smart` gives `-smart`). Tokens that are not signed extension
+/// names are ignored.
+pub fn merge_variants(parts: &[&str]) -> String {
+    let mut merged: Vec<(String, char)> = Vec::new();
+    for part in parts {
+        let mut rest = *part;
+        while let Some(sign) = rest.chars().next().filter(|c| matches!(c, '+' | '-')) {
+            let body = &rest[1..];
+            let end = body.find(['+', '-']).unwrap_or(body.len());
+            let name = &body[..end];
+            if !name.is_empty() {
+                match merged.iter_mut().find(|(n, _)| n == name) {
+                    Some(entry) => entry.1 = sign,
+                    None => merged.push((name.to_string(), sign)),
+                }
+            }
+            rest = &body[end..];
+        }
+    }
+    merged.iter().map(|(n, s)| format!("{s}{n}")).collect()
+}
+
+/// `format` without its variant and modifier tokens (`latex-smart` and `latex+without` give
+/// `latex`). A name with an extension prefix (`acm-pdf+smart`) or no parsed tokens comes back
+/// unchanged: callers that classify a format by its bare name use this, and they never
+/// treated an extension-style name as its base.
+pub fn without_format_tokens(format: &str) -> &str {
+    let desc = parse_format_descriptor(format);
+    if desc.extension_name.is_none() && !desc.suffix.is_empty() {
+        &format[..format.len() - desc.suffix.len()]
+    } else {
+        format
+    }
+}
+
+/// Split `tokens` (`+smart-raw_html+without`) into Pandoc variants and modifiers.
+/// `None` when a token has no name (`html-`, `html+`): the string is not a format name.
+fn with_tokens(
+    extension_name: Option<String>,
+    base: &str,
+    tokens: &str,
+) -> Option<FormatDescriptor> {
+    let mut variants = String::new();
+    let mut modifiers = String::new();
+    let mut rest = tokens;
+    while let Some(sign) = rest.chars().next().filter(|c| matches!(c, '+' | '-')) {
+        let body = &rest[1..];
+        let end = body.find(['+', '-']).unwrap_or(body.len());
+        let name = &body[..end];
+        let token = &rest[..1 + end];
+        if crate::pandoc_extensions::is_pandoc_extension(name) {
+            variants.push(sign);
+            variants.push_str(name);
+        } else if name.is_empty() {
+            return None;
+        } else {
+            modifiers.push_str(token);
+        }
+        rest = &body[end..];
+    }
+    Some(FormatDescriptor {
+        extension_name,
+        base_format: base.to_string(),
+        variants,
+        modifiers,
+        suffix: tokens.to_string(),
+    })
 }
 
 /// The bundled extension Q1 auto-loads for a Typst **book** target with no
@@ -1007,6 +1109,92 @@ contributes:
         let desc = parse_format_descriptor("unknown");
         assert!(desc.extension_name.is_none());
         assert_eq!(desc.base_format, "unknown");
+    }
+
+    /// Plan 3.5: Quarto 1's grammar `base[+|-token]*` (`parseFormatString`). A token that is a
+    /// Pandoc extension is a variant (passed to Pandoc); any other token is a modifier (not).
+    #[test]
+    fn parse_variants_and_modifiers() {
+        // (input, base, extension, variants, modifiers, suffix)
+        for (input, base, ext, variants, modifiers, suffix) in [
+            ("latex", "latex", None, "", "", ""),
+            ("latex-smart", "latex", None, "-smart", "", "-smart"),
+            ("latex+smart", "latex", None, "+smart", "", "+smart"),
+            ("latex+without", "latex", None, "", "+without", "+without"),
+            ("beamer-smart", "beamer", None, "-smart", "", "-smart"),
+            ("pdf+smart", "pdf", None, "+smart", "", "+smart"),
+            ("html+smart", "html", None, "+smart", "", "+smart"),
+            (
+                "pdf+smart+draft-raw_html",
+                "pdf",
+                None,
+                "+smart-raw_html",
+                "+draft",
+                "+smart+draft-raw_html",
+            ),
+            ("gfm-raw_html", "gfm", None, "-raw_html", "", "-raw_html"),
+            // A token that is not a Pandoc extension is a modifier, as in Quarto 1.
+            ("html-md", "html", None, "", "-md", "-md"),
+            (
+                "markdown-strict",
+                "markdown",
+                None,
+                "",
+                "-strict",
+                "-strict",
+            ),
+            // Extension-style names keep their meaning, with or without a suffix.
+            ("acm-pdf", "pdf", Some("acm"), "", "", ""),
+            ("acm-pdf+smart", "pdf", Some("acm"), "+smart", "", "+smart"),
+            ("my-journal-pdf", "pdf", Some("my-journal"), "", "", ""),
+            ("acm-html", "html", Some("acm"), "", "", ""),
+            // Ends in a known base: an extension of that base, not a modifier of the first.
+            ("revealjs-html", "html", Some("revealjs"), "", "", ""),
+        ] {
+            let d = parse_format_descriptor(input);
+            assert_eq!(d.base_format, base, "base of {input}");
+            assert_eq!(d.extension_name.as_deref(), ext, "extension of {input}");
+            assert_eq!(d.variants, variants, "variants of {input}");
+            assert_eq!(d.modifiers, modifiers, "modifiers of {input}");
+            assert_eq!(d.suffix, suffix, "suffix of {input}");
+        }
+    }
+
+    #[test]
+    fn merge_variants_lets_later_signs_win() {
+        assert_eq!(merge_variants(&["", ""]), "");
+        assert_eq!(merge_variants(&["-smart", ""]), "-smart");
+        assert_eq!(merge_variants(&["", "-smart"]), "-smart");
+        assert_eq!(merge_variants(&["+smart+emoji", "-smart"]), "-smart+emoji");
+        assert_eq!(merge_variants(&["-smart", "+smart"]), "+smart");
+    }
+
+    #[test]
+    fn without_format_tokens_strips_only_plain_names() {
+        assert_eq!(without_format_tokens("latex-smart"), "latex");
+        assert_eq!(without_format_tokens("latex+without"), "latex");
+        assert_eq!(without_format_tokens("pdf+smart-raw_html"), "pdf");
+        assert_eq!(without_format_tokens("acm-pdf+smart"), "acm-pdf+smart");
+        assert_eq!(without_format_tokens("acm-pdf"), "acm-pdf");
+        assert_eq!(without_format_tokens("q2-slides"), "q2-slides");
+    }
+
+    #[test]
+    fn parse_leaves_pseudo_and_unknown_names_whole() {
+        for input in [
+            "q2-slides",
+            "q2-preview",
+            "foo-bar",
+            "acm-latex-nonsense",
+            "html-",
+            "html+",
+            "-html",
+        ] {
+            let d = parse_format_descriptor(input);
+            assert_eq!(d.base_format, input, "{input}");
+            assert!(d.extension_name.is_none(), "{input}");
+            assert_eq!(d.suffix, "", "{input}");
+        }
     }
 
     #[test]

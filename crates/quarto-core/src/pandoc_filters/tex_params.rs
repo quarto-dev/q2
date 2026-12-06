@@ -16,7 +16,7 @@ pub struct TexFilterParamsContributor {
     /// are Pandoc's own.
     pub reference_location: Option<String>,
     pub citation_location: Option<String>,
-    /// `text-highlighting`: true unless `highlight-style` is `none` (`layout.ts:37-38`); Lua
+    /// `text-highlighting`: true unless the resolved highlighting is `none` (`syntax-highlighting:`, then `highlight-style:`) (`layout.ts:37-38`); Lua
     /// reads it with `param('text-highlighting', false)`.
     pub text_highlighting: bool,
     /// `code-annotations` as written: a string (`none`, `hover`, ...) or `false`
@@ -56,7 +56,10 @@ impl TexFilterParamsContributor {
             pdf_engine: text("pdf-engine"),
             reference_location: text("reference-location").filter(|v| v == "margin"),
             citation_location: text("citation-location"),
-            text_highlighting: text("highlight-style").as_deref() != Some("none"),
+            text_highlighting: !matches!(
+                super::typst_highlight::highlight_choice(meta, false),
+                super::typst_highlight::HighlightChoice::None
+            ),
             cite_method: text("cite-method"),
             section_numbering: None,
             code_annotations: meta.get("code-annotations").and_then(|v| {
@@ -137,6 +140,22 @@ mod tests {
         let mut blob = Map::new();
         TexFilterParamsContributor::from_meta(&meta).contribute(&mut blob);
         blob
+    }
+
+    /// Plan 3.3: `text-highlighting` follows the one resolver, so `syntax-highlighting` wins
+    /// over `highlight-style`, a `{light, dark}` pair is read, and only `none` turns it off.
+    #[test]
+    fn text_highlighting_follows_the_resolved_choice() {
+        let on = |yaml: &str| blob_for(yaml)["text-highlighting"] == Value::Bool(true);
+        assert!(on("title: T\n"));
+        assert!(on("highlight-style: github\n"));
+        assert!(on("syntax-highlighting: idiomatic\n"));
+        assert!(!on("syntax-highlighting: none\n"));
+        assert!(!on("highlight-style: none\n"));
+        assert!(on("syntax-highlighting: github\nhighlight-style: none\n"));
+        assert!(!on("syntax-highlighting: none\nhighlight-style: github\n"));
+        assert!(!on("syntax-highlighting: {light: none, dark: none}\n"));
+        assert!(on("syntax-highlighting: {light: github, dark: github}\n"));
     }
 
     /// Plan 7.2: only the beamer contributor carries the section numbering.

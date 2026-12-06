@@ -132,7 +132,6 @@ On Windows, a deadline kill (the preview deadline) stops the child process only,
 
 The following are not supported:
 
-- Margin citations with citeproc in LaTeX output. They render as ordinary citations and print a diagnostic. `citation-location: margin` works with `cite-method: natbib` and `cite-method: biblatex`.
 - Format extensions, such as journal templates.
 - Validation of PDF standards with `verapdf`. Requesting a standard with `pdf-standard` is supported.
 - TeX PDF preview in the `--hub-url` mirror and in the browser-only host.

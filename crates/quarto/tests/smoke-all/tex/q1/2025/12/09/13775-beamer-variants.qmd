@@ -12,9 +12,10 @@ format:
     # this is is needed to not triggered pdf recipe
     output-ext: tex
 _quarto:
+  # Quarto 1 also asserts an INFO message `to: <format>` per spec. That line is Quarto 1's
+  # echo of the Pandoc defaults file, which q2 omits on purpose (plan 3.5), so it is dropped.
   tests:
     beamer:
-      expect-fail: "plan 2.2: variant: -smart in the format map is not applied"
       ensureFileRegexMatches:
         - []
         - 
@@ -22,11 +23,7 @@ _quarto:
           - 'linkcolor=\{blue\}'
           - "``marks''"
           - "`here'"
-      printsMessage:
-        level: INFO
-        regex: "to: beamer-smart\n" 
     beamer-smart:
-      expect-fail: "plan 2.2: a format string with an extension modifier is an unknown format"
       ensureFileRegexMatches:
         - []
         - 
@@ -35,20 +32,13 @@ _quarto:
           # setting extensions to format works
           - "``marks''"
           - "`here'"
-      printsMessage:
-        level: INFO
-        regex: "to: beamer-smart\n"  
     beamer+without:
-      expect-fail: "plan 2.2: a format string with an extension modifier is an unknown format"
       ensureFileRegexMatches:
         - 
           - "``marks''"
           - "`here'"
         - 
           - 'linkcolor=\{blue\}'
-      printsMessage:
-        level: INFO
-        regex: "to: beamer\n"
 ---
 
 ## Quarto

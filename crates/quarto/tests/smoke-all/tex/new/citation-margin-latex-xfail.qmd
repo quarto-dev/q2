@@ -6,11 +6,14 @@ citation-location: margin
 _quarto:
   tests:
     latex:
-      expect-fail: "plan 3.6: citation-location: margin is not supported with citeproc (Q-28-9 warning) and the citation stays inline; no \\marginpar holds the citation"
       ensureFileRegexMatches:
         -
           - '\\usepackage\{marginnote\}'
           - '\\marginpar\{[\s\S]*?Smith[\s\S]*?\}'
+        -
+          - '\{\?quarto-cite:'
+          - '\\label\{refs\}'
+          - '\\begin\{CSLReferences\}\{1\}\{1\}'
 ---
 
 CITE_MARKER [@smith2020] ends the sentence.

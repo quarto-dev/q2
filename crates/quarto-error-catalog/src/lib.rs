@@ -188,7 +188,6 @@ mod tests {
             ("Q-28-6", "LaTeX Compilation Failed"),
             ("Q-28-7", "LaTeX Package Installation Failed"),
             ("Q-28-8", "Bibliography or Index Failed"),
-            ("Q-28-9", "Margin Citations Not Supported With Citeproc"),
             ("Q-28-10", "TeX Compile Stopped"),
             ("Q-28-11", "TeX Package Repository Failed"),
             ("Q-28-12", "No Permission to Change the TeX Installation"),

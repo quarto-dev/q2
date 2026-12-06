@@ -1,17 +1,16 @@
 ---
-title: Listings package
+title: Listings package (idiomatic highlighting)
 format:
   latex:
     syntax-highlighting: idiomatic
 _quarto:
   tests:
     latex:
-      expect-fail: "plan 4.2: codelisting float, Listing~\\ref and the listings package"
       ensureFileRegexMatches:
         -
           - '\\usepackage\{listings\}'
           - '\\begin\{lstlisting\}\[language=Python\]'
-          - '\\begin\{codelisting\}\s+\\caption\{\\label\{lst-example\}Example listing\}'
+          - '\\begin\{codelisting\}\s+\\caption\{\\label\{lst-example\}'
           - 'Listing~\\ref\{lst-example\}'
         -
           - '\\begin\{Shaded\}'

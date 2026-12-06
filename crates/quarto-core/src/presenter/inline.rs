@@ -50,7 +50,7 @@ impl InlineTarget {
     /// or `typst`. Extensions (`html+smart`) are ignored. A format that is none of
     /// the three classes (docx, typst, ...) gets no flags.
     pub fn from_format(format: &str) -> Self {
-        let base = format.split('+').next().unwrap_or(format);
+        let base = crate::extension::discover::without_format_tokens(format);
         const HTML: &[&str] = &[
             "html",
             "html4",
@@ -436,6 +436,10 @@ mod tests {
         assert!(InlineTarget::from_format("revealjs").to_html);
         assert!(InlineTarget::from_format("html+smart").to_html);
         assert!(InlineTarget::from_format("pdf").to_latex);
+        // Plan 3.5: a `-` variant and a `+` modifier classify like the base.
+        assert!(InlineTarget::from_format("latex-smart").to_latex);
+        assert!(InlineTarget::from_format("latex+without").to_latex);
+        assert!(InlineTarget::from_format("beamer-smart").to_latex);
         assert!(InlineTarget::from_format("gfm").to_markdown);
         assert_eq!(InlineTarget::from_format("typst"), OTHER);
         assert_eq!(InlineTarget::from_format("docx"), OTHER);

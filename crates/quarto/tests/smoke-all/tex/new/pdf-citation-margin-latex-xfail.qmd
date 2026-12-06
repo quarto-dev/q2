@@ -8,7 +8,6 @@ citation-location: margin
 _quarto:
   tests:
     pdf:
-      expect-fail: "plan 3.6: citation-location: margin is ignored (Q-28-9 warning) so the PDF has no margin text"
       ensurePdfRegexMatches:
         -
           - 'Marginalia'

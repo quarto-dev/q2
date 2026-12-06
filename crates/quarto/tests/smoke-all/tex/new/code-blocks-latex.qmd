@@ -5,7 +5,6 @@ highlight-style: github
 _quarto:
   tests:
     latex:
-      expect-fail: "plan 4.5: highlight-style github is not resolved for pandoc (syntax-highlighting works) and the codelisting caption float is missing"
       ensureFileRegexMatches:
         -
           - 'Inline \\texttt\{code\\_span\} here'

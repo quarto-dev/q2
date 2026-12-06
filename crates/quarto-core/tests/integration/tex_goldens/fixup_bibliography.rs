@@ -179,12 +179,12 @@ fn biblatex_margin_with_a_refs_div_still_prints_the_bibliography() {
     assert_tex_snapshot(TOPIC, "margin-biblatex-refs", &tex);
 }
 
-// ---- Citeproc (D42) ----
+// ---- Citeproc (plan 3.1, D42 reversed) ----
 
-/// Citeproc margin citations are not supported in version one: the document keeps ordinary
-/// resolved citations, no placeholder reaches the text, and plan 3.7's diagnostic fires.
+/// Citeproc margin citations keep the inline citation, move the bibliography entry into a margin
+/// `\marginpar`, and leave no placeholder or body bibliography, and report nothing.
 #[test]
-fn citeproc_margin_citations_keep_ordinary_citations_and_the_diagnostic() {
+fn citeproc_margin_citations_place_the_entry_in_the_margin() {
     let temp = tempfile::TempDir::new().unwrap();
     copy_dir(&fixtures_dir().join(TOPIC), temp.path());
     let (tex, diagnostics) =
@@ -192,11 +192,19 @@ fn citeproc_margin_citations_keep_ordinary_citations_and_the_diagnostic() {
             .unwrap_or_else(|e| panic!("{e}"));
     assert_no_markers(&tex);
     assert!(tex.contains("Knuth"), "citations are resolved:\n{tex}");
+    assert!(tex.contains("\\marginpar"), "{tex}");
+    // The body bibliography is gone; each entry sits in its margin `CSLReferences` block.
+    assert!(!tex.contains("\\label{refs}"), "{tex}");
+    assert!(!tex.contains("\\begin{CSLReferences}{1}{1}"), "{tex}");
+    assert!(
+        tex.contains("\\marginpar{\\begin{footnotesize}\n\\begin{CSLReferences}{2}{0}"),
+        "{tex}"
+    );
     assert!(
         diagnostics
             .iter()
-            .any(|d| d.code.as_deref() == Some("Q-28-9")),
-        "tex code 9 expected, got {diagnostics:?}"
+            .all(|d| d.code.as_deref() != Some("Q-28-9")),
+        "{diagnostics:?}"
     );
     assert_tex_snapshot(TOPIC, "margin-citeproc", &tex);
 }

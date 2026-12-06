@@ -10,7 +10,6 @@ syntax-highlighting: vim-dark
 _quarto:
   tests:
     latex:
-      expect-fail: "plan 3.3: shadecolor definition for the vimdark style"
       ensureFileRegexMatches:
         - ['\\definecolor\{shadecolor\}\{RGB\}\{0,0,0\}']
         - []

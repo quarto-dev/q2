@@ -147,20 +147,16 @@ fn citeproc_defaults(ctx: &StageContext) -> Option<crate::filter_resolve::Citepr
     }
 }
 
-/// `Q-28-9`: `citation-location: margin` with q2's citeproc on a TeX-family format (D42).
-fn margin_citeproc_diagnostic() -> quarto_error_reporting::DiagnosticMessage {
-    quarto_error_reporting::DiagnosticMessageBuilder::warning(
-        "Margin citations are not supported with citeproc",
-    )
-    .with_code("Q-28-9")
-    .problem(
-        "`citation-location: margin` cannot be combined with citeproc for LaTeX output, so the \
-         citations are written in the text.",
-    )
-    .add_hint(
-        "Set `cite-method: natbib` or `cite-method: biblatex` to put citations in the margin.",
-    )
-    .build()
+/// Whether q2's citeproc must keep the resolved `Cite` nodes: `citation-location: margin` on a
+/// LaTeX-written TeX target (`cites.lua` runs when `isLatexOutput()` and margin citations are on).
+fn keeps_cites_for_margin(
+    format: &crate::format::Format,
+    meta: &quarto_pandoc_types::ConfigValue,
+) -> bool {
+    matches!(
+        format.pandoc_target,
+        Some(PandocTarget::Tex(tex)) if tex.dispatch.writer != crate::tex_dispatch::TexWriter::Context
+    ) && crate::filter_resolve::margin_citations(meta)
 }
 
 fn is_pandoc_hybrid(format: &crate::format::Format) -> bool {
@@ -370,21 +366,6 @@ impl PipelineStage for UserFiltersStage {
             }
         }
 
-        // D42: q2's citeproc resolves the citations into ordinary text before any margin handler
-        // sees a `Cite`, so a TeX-family citeproc document cannot put its citations in the margin.
-        // Say so once, on the post pass.
-        if hybrid_post
-            && matches!(ctx.format.pandoc_target, Some(PandocTarget::Tex(_)))
-            && crate::filter_resolve::margin_citations(&doc.ast.meta)
-            && resolved
-                .pre
-                .iter()
-                .chain(resolved.post.iter())
-                .any(|f| *f == pampa::unified_filter::FilterSpec::Citeproc)
-        {
-            ctx.diagnostics.push(margin_citeproc_diagnostic());
-        }
-
         if filters.is_empty() {
             return Ok(PipelineData::DocumentAst(doc));
         }
@@ -448,7 +429,7 @@ impl PipelineStage for UserFiltersStage {
         // The lmd dialect and the project's module roots, for the filters'
         // `require` (bd-76ogq4ew), plus this document's place in the
         // project for quarto.project / quarto.doc.input_file (GH #939, #940).
-        let lua_options = crate::lmd::lua_options_for_document(
+        let mut lua_options = crate::lmd::lua_options_for_document(
             &ctx.project,
             ctx.runtime.as_ref(),
             &ctx.document,
@@ -456,6 +437,11 @@ impl PipelineStage for UserFiltersStage {
             Some(ctx.env_snapshot.clone()),
             ctx.format.base_format(),
         );
+        // Plan 3.1 (D42 reversed): in margin mode on the TeX family, q2's citeproc keeps each
+        // resolved `Cite` node, so the vendored `layout/cites.lua` can mark it with a margin
+        // placeholder and Pandoc's LaTeX writer prints the rendered citation inline, as Quarto 1
+        // does. ConTeXt is excluded: `cites.lua` does nothing there.
+        lua_options.keep_resolved_cites = keeps_cites_for_margin(&ctx.format, &doc.ast.meta);
 
         // The Lua filter future is !Send (mlua::Lua is !Send), but this
         // pipeline stage runs under #[async_trait] which requires Send on native.
@@ -1288,8 +1274,8 @@ mod tests {
         }
     }
 
-    /// Plan 3.7: on the TeX family, margin citations keep q2's citeproc at both suppression
-    /// sites (the shorthand and an explicit post-position entry) and report `Q-28-9`.
+    /// Plan 3.7 / 3.1: on the TeX family, margin citations keep q2's citeproc at both sites
+    /// (the shorthand and an explicit post-position entry); the old `Q-28-9` is retired.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn margin_citations_still_run_citeproc_on_latex() {
         let margin = || ("citation-location", cv_str("margin"));

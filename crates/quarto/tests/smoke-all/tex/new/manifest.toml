@@ -94,9 +94,6 @@ feature = "include files"
 [[fixture]]
 path = "includes-latex-xfail.qmd"
 feature = "include files"
-expect-fail = { latex = "plan 3.2: include-before-body and include-after-body are not forwarded for latex (recorded in 3.2 Details; no open plan owns it)" }
-plan = "3.2"
-split-of = "includes-latex.qmd"
 
 [[fixture]]
 path = "lang-babel-latex.qmd"
@@ -169,9 +166,6 @@ gates = ["compile"]
 path = "pdf-metadata-latex-xfail.qmd"
 feature = "PDF metadata"
 gates = ["compile"]
-expect-fail = { pdf = "plan 3.3: bd-xq04dzru: the .tex has pdfauthor={Ada LovelaceCharles Babbage} (no separator) and an empty \\author{}; Quarto 1 writes 'Ada Lovelace; Charles Babbage'" }
-plan = "7.5"
-split-of = "pdf-metadata-latex.qmd"
 
 [[fixture]]
 path = "pdf-positions-latex.qmd"
@@ -273,9 +267,6 @@ feature = "title block"
 [[fixture]]
 path = "title-block-latex-xfail.qmd"
 feature = "title block"
-expect-fail = { latex = "plan 3.3: \\author with \\and and pdfauthor from author maps" }
-plan = "3.3"
-split-of = "title-block-latex.qmd"
 
 [[fixture]]
 path = "toc-lists-latex.qmd"
@@ -412,8 +403,6 @@ plan = "3.6"
 [[fixture]]
 path = "citation-margin-latex-xfail.qmd"
 feature = "margin citations"
-expect-fail = { latex = "plan 3.6: citation-location: margin is not supported with citeproc (Q-28-9 warning) and the citation stays inline; no \\marginpar holds the citation" }
-plan = "3.6"
 
 [[fixture]]
 path = "cell-options-latex.qmd"
@@ -446,8 +435,6 @@ split-of = "knitr-figure-latex.qmd"
 path = "pdf-citation-margin-latex-xfail.qmd"
 feature = "margin citations (PDF)"
 gates = ["compile"]
-expect-fail = { pdf = "plan 3.6: citation-location: margin is ignored (Q-28-9 warning) so the PDF has no margin text" }
-plan = "3.6"
 
 [[fixture]]
 path = "pdf-margin-position-latex.qmd"
@@ -548,3 +535,23 @@ gates = ["compile"]
 path = "pdf-margin-position-lualatex-latex.qmd"
 feature = "margin content (PDF, lualatex)"
 gates = ["compile"]
+
+[[fixture]]
+path = "includes-file-latex.qmd"
+feature = "include files"
+
+[[fixture]]
+path = "author-strings-latex.qmd"
+feature = "title block"
+
+[[fixture]]
+path = "author-single-latex.qmd"
+feature = "title block"
+
+[[fixture]]
+path = "author-maps-beamer.qmd"
+feature = "title block"
+
+[[fixture]]
+path = "author-single-beamer.qmd"
+feature = "title block"

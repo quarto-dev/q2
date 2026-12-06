@@ -12,7 +12,7 @@ use super::tex_koma::{
 use super::tex_template::stage_template;
 use crate::pandoc_filters::params::FilterParamsContributor;
 use crate::pandoc_filters::tex_params::TexFilterParamsContributor;
-use crate::pandoc_request::RequestFile;
+use crate::pandoc_request::{PandocArg, RequestFile};
 use crate::stage::{DocumentAst, PipelineError};
 use crate::tex_dispatch::{DEFAULT_PDF_ENGINE, TexDispatch, TexWriter};
 use quarto_pandoc_types::{Block, ConfigValue, RawBlock};
@@ -85,11 +85,14 @@ pub fn tex_safe_filename(name: &str) -> String {
 /// Quarto 1 appends to the intermediate stem so that two renders of one source do not overwrite
 /// each other (`output-tex.ts:55-69`). An extension-style spelling (`acm-pdf`) has none.
 fn format_variants(target_format: &str) -> &str {
-    ["pdf", "latex", "beamer", "context"]
-        .iter()
-        .find_map(|base| target_format.strip_prefix(base))
-        .filter(|rest| rest.starts_with(['+', '-']))
-        .unwrap_or("")
+    let desc = crate::extension::discover::parse_format_descriptor(target_format);
+    if desc.extension_name.is_none()
+        && ["pdf", "latex", "beamer", "context"].contains(&desc.base_format.as_str())
+    {
+        &target_format[target_format.len() - desc.suffix.len()..]
+    } else {
+        ""
+    }
 }
 
 /// The stem of the intermediate `.tex`: the source's stem plus the format's variants, made safe.
@@ -234,6 +237,12 @@ pub(super) fn prepare_ast(
             &ctx.includes.header_includes,
             "context",
         );
+        fold_body_includes(
+            &mut doc.ast.meta,
+            &ctx.includes.include_before,
+            &ctx.includes.include_after,
+            "context",
+        );
         return prep;
     }
     if writer == TexWriter::Latex {
@@ -249,6 +258,12 @@ pub(super) fn prepare_ast(
         &mut doc.ast.meta,
         default_includes,
         &ctx.includes.header_includes,
+        "latex",
+    );
+    fold_body_includes(
+        &mut doc.ast.meta,
+        &ctx.includes.include_before,
+        &ctx.includes.include_after,
         "latex",
     );
     prep
@@ -302,6 +317,55 @@ fn fold_header_includes(
     );
 }
 
+/// Put the body includes in the metadata's `include-before` and `include-after`, which Pandoc's
+/// LaTeX, beamer and ConTeXt templates print after the title block and before `\end{document}`.
+///
+/// The text comes from `rendered.includes.{before-body,after-body}`, where `IncludeResolveStage`
+/// already read each file (or took each `text:`), so it is content and not a path: nothing is
+/// resolved here. The engine's includes go first, then the document's. The authored
+/// `include-before` and `include-after` values are replaced by the folded list (the inline fold
+/// stage already moved them into the slots), so they print once. Pandoc drops the template
+/// variables for `--include-before-body` the same way it drops `--include-in-header`, so these
+/// travel as metadata raw blocks, like [`fold_header_includes`].
+fn fold_body_includes(
+    meta: &mut ConfigValue,
+    engine_before: &[String],
+    engine_after: &[String],
+    raw_format: &str,
+) {
+    for (key, slot, engine) in [
+        ("include-before", "before-body", engine_before),
+        ("include-after", "after-body", engine_after),
+    ] {
+        let mut texts: Vec<String> = engine.to_vec();
+        if let Some(items) = meta
+            .get_path(&["rendered", "includes", slot])
+            .and_then(|v| v.as_array())
+        {
+            texts.extend(items.iter().filter_map(|v| v.as_plain_text()));
+        }
+        texts.retain(|t| !t.trim().is_empty());
+        meta.remove(key);
+        if texts.is_empty() {
+            continue;
+        }
+        let items = texts
+            .into_iter()
+            .map(|text| {
+                ConfigValue::new_blocks(
+                    vec![Block::RawBlock(Box::new(RawBlock {
+                        format: raw_format.to_string(),
+                        text,
+                        source_info: generated(),
+                    }))],
+                    generated(),
+                )
+            })
+            .collect();
+        meta.insert_path(&[key], ConfigValue::new_array(items, generated()));
+    }
+}
+
 /// The TeX params contributor: the keys Lua reads that the blob does not copy from metadata.
 pub(super) fn param_contributor(
     doc: &DocumentAst,
@@ -313,6 +377,57 @@ pub(super) fn param_contributor(
     } else {
         contributor
     }))
+}
+
+/// The `--syntax-highlighting` argument for the TeX family (plan 3.3), and the theme file it names.
+///
+/// Quarto 1 resolves `syntax-highlighting:` (alias `highlight-style:`) to `none`, `idiomatic`, or
+/// a theme file; with neither set the style is `arrow` (`pandoc.ts:1810-1882`). Pandoc 3.13
+/// rejects `--highlight-style=github`, so a palette always travels as a staged theme file, the
+/// light member of an adaptive pair (Quarto 1's default `text-highlighting-mode`). The shared
+/// selection is [`highlight_choice`]; the deprecated `--highlight-style` is never emitted here.
+fn highlight_args_and_files(
+    cx: &PrepareCx<'_>,
+    doc: &DocumentAst,
+) -> Result<(Vec<PandocArg>, Vec<RequestFile>), PipelineError> {
+    use crate::pandoc_filters::typst_highlight::{
+        HighlightChoice, flag, highlight_choice, load_theme_json,
+    };
+    let err = |e: String| PipelineError::stage_error(cx.stage_name, e);
+    let flag_arg = |v: &str| PandocArg::text(flag(v).to_string_lossy());
+    let (style, declared) = match highlight_choice(&doc.ast.meta, false) {
+        HighlightChoice::None => return Ok((vec![flag_arg("none")], Vec::new())),
+        HighlightChoice::Idiomatic => return Ok((vec![flag_arg("idiomatic")], Vec::new())),
+        HighlightChoice::Theme { declared, style } => (style, declared),
+    };
+    let path_ctx = cx.path_ctx(doc);
+    let (file_name, json) = if style.ends_with(".xml") {
+        // A KDE XML theme: staged under its own extension, which Pandoc dispatches on.
+        let path = declared
+            .and_then(|v| crate::config_paths::resolve_config_path(v, &path_ctx))
+            .and_then(|r| r.file())
+            .unwrap_or_else(|| path_ctx.document_dir.join(&style));
+        let text = cx.ctx.runtime.file_read_string(&path).map_err(|e| {
+            err(format!(
+                "cannot read highlight theme `{}`: {e}",
+                path.display()
+            ))
+        })?;
+        ("q2-highlight.xml", text)
+    } else {
+        let json = load_theme_json(&path_ctx, declared, &style, false, cx.ctx.runtime.as_ref())
+            .map_err(|e| err(e.to_string()))?;
+        ("q2-highlight.theme", json)
+    };
+    let theme_path = cx.temp_root.join("pandoc-highlight").join(file_name);
+    let request_path = cx.request_path(&theme_path)?;
+    Ok((
+        vec![flag_arg(&request_path)],
+        vec![RequestFile {
+            path: request_path,
+            bytes: json.into_bytes(),
+        }],
+    ))
 }
 
 /// The staged template: the beamer tree for the `beamer` writer, the pdf tree otherwise.
@@ -329,10 +444,15 @@ pub(super) fn extra_args_and_files(
     doc: &DocumentAst,
     writer: TexWriter,
 ) -> Result<ExtraArgs, PipelineError> {
+    let (highlight_args, highlight_files) = highlight_args_and_files(cx, doc)?;
     if writer == TexWriter::Context {
         // No template tree (plan 7.3): Pandoc's built-in ConTeXt template applies, or the
         // document's own `template` through the generic `--template` forward.
-        return Ok(ExtraArgs::default());
+        return Ok(ExtraArgs {
+            before_invocation: highlight_args,
+            template: None,
+            files: highlight_files,
+        });
     }
     let (vendored, dir_name) = if writer == TexWriter::Beamer {
         (
@@ -355,7 +475,7 @@ pub(super) fn extra_args_and_files(
         &doc.ast.meta,
         cx.ctx.runtime.as_ref(),
     )?;
-    let mut files = Vec::new();
+    let mut files = highlight_files;
     for (path, bytes) in staged.files {
         files.push(RequestFile {
             path: cx.request_path(&path)?,
@@ -363,7 +483,7 @@ pub(super) fn extra_args_and_files(
         });
     }
     Ok(ExtraArgs {
-        before_invocation: Vec::new(),
+        before_invocation: highlight_args,
         template: Some(staged.template),
         files,
     })
@@ -465,6 +585,60 @@ mod tests {
         assert_eq!(meta.get("colorlinks").and_then(|v| v.as_bool()), Some(true));
     }
 
+    fn raw_texts(meta: &ConfigValue, key: &str) -> Vec<String> {
+        meta.get(key)
+            .and_then(|v| v.as_array())
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|v| match &v.value {
+                        quarto_pandoc_types::ConfigValueKind::PandocBlocks(blocks) => {
+                            match blocks.first() {
+                                Some(Block::RawBlock(raw)) => Some(raw.text.clone()),
+                                _ => None,
+                            }
+                        }
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Plan 3.4: the resolved before-body and after-body slots reach the Pandoc `include-before`
+    /// and `include-after` variables, verbatim and in order, with the engine's first.
+    #[test]
+    fn body_includes_fold_into_include_before_and_after() {
+        let mut meta = meta_from_yaml(
+            "title: T\ninclude-before: authored\ninclude-after: authored\nrendered:\n  includes:\n    before-body:\n      - !str |\n        \\BEFORE_ONE 50% done\n      - !str |\n        \\BEFORE_TWO\n    after-body:\n      - !str |\n        \\AFTER_ONE\n",
+        );
+        fold_body_includes(
+            &mut meta,
+            &["\\ENGINE_BEFORE".to_string()],
+            &["\\ENGINE_AFTER".to_string()],
+            "latex",
+        );
+        let before = raw_texts(&meta, "include-before");
+        assert_eq!(before.len(), 3, "{before:?}");
+        assert_eq!(before[0], "\\ENGINE_BEFORE");
+        assert!(before[1].contains("\\BEFORE_ONE 50% done"), "{before:?}");
+        assert!(before[2].contains("\\BEFORE_TWO"), "{before:?}");
+        let after = raw_texts(&meta, "include-after");
+        assert_eq!(after.len(), 2, "{after:?}");
+        assert_eq!(after[0], "\\ENGINE_AFTER");
+        assert!(after[1].contains("\\AFTER_ONE"), "{after:?}");
+    }
+
+    /// The authored `include-before` / `include-after` values are replaced, so nothing prints
+    /// twice, and with no includes the keys are gone.
+    #[test]
+    fn body_includes_replace_the_authored_keys() {
+        let mut meta = meta_from_yaml("include-before: authored\ninclude-after: authored\n");
+        fold_body_includes(&mut meta, &[], &[], "latex");
+        assert!(meta.get("include-before").is_none());
+        assert!(meta.get("include-after").is_none());
+    }
+
     /// `defaults.ts:92-98`: `number-depth` becomes the `secnumdepth` template variable.
     #[test]
     fn number_depth_becomes_secnumdepth() {
@@ -549,6 +723,10 @@ mod tests {
         // Plan 7.2: a beamer variant appears in the stem as a pdf variant does.
         assert_eq!(tex_stem(input, "beamer+smart"), "my-doc+smart");
         assert_eq!(tex_stem(input, "beamer"), "my-doc");
+        // Plan 3.5: a `-` variant and a `+` modifier reach the stem, from the one parse.
+        assert_eq!(tex_stem(input, "latex-smart"), "my-doc-smart");
+        assert_eq!(tex_stem(input, "latex+without"), "my-doc+without");
+        assert_eq!(tex_stem(input, "beamer+without"), "my-doc+without");
         assert_eq!(tex_stem(input, "acm-pdf"), "my-doc");
         assert_eq!(tex_stem(input, "pdfx"), "my-doc");
     }

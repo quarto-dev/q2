@@ -11,7 +11,10 @@ format:
 _quarto:
   tests:
     pdf:
-      expect-fail: "plan 3.3: bd-xq04dzru: the .tex has pdfauthor={Ada LovelaceCharles Babbage} (no separator) and an empty \\author{}; Quarto 1 writes 'Ada Lovelace; Charles Babbage'"
+      ensurePdfMetadata:
+        title: Metadata title
+        author: "Ada Lovelace; Charles Babbage"
+        keywords: [alpha, beta]
       ensureLatexFileRegexMatches:
         -
           - 'pdfauthor=\{Ada Lovelace; Charles Babbage\}'

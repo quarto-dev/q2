@@ -75,13 +75,7 @@ Paths are relative to `crates/quarto/tests/smoke-all/tex/`. The current tag name
 | `new/footnotes-latex-xfail.qmd` | [margin-citations](2026-12-05-latex-fix-plans-epic/03.1-margin-citeproc.md) | the expectation changes to Pandoc's form | plan 4.4 |
 | `new/pdf-citation-margin-latex-xfail.qmd` | [margin-citations](2026-12-05-latex-fix-plans-epic/03.1-margin-citeproc.md) | | plan 3.6 |
 | `q1/article-layout/tables/compute-table-margin.qmd` | [margin-citations](2026-12-05-latex-fix-plans-epic/03.1-margin-citeproc.md) | the cross-reference plan | plan 4.4 |
-| `new/code-blocks-latex.qmd` | [code-highlighting](2026-12-05-latex-fix-plans-epic/03.3-code-highlighting.md) | split first | plan 4.5 |
-| `new/code-listings-package-latex-xfail.qmd` | [code-highlighting](2026-12-05-latex-fix-plans-epic/03.3-code-highlighting.md) | the cross-reference plan (`Listing~\ref`); split first | plan 4.2 |
-| `new/ported/highlight-vimdark-pdf.qmd` | [code-highlighting](2026-12-05-latex-fix-plans-epic/03.3-code-highlighting.md) | | plan 3.3 |
-| `new/syntax-highlighting-none-key-latex-xfail.qmd` | [code-highlighting](2026-12-05-latex-fix-plans-epic/03.3-code-highlighting.md) | | plan 3.6 |
-| `new/syntax-highlighting-none-latex-xfail.qmd` | [code-highlighting](2026-12-05-latex-fix-plans-epic/03.3-code-highlighting.md) | | plan 3.6 |
-| `q1/2026/02/03/syntax-highlighting-none-code-annotations-xfail.qmd` | [code-highlighting](2026-12-05-latex-fix-plans-epic/03.3-code-highlighting.md) | | plan 4.5 |
-| `q1/latex/syntax-highlighting/idiomatic.qmd` | [code-highlighting](2026-12-05-latex-fix-plans-epic/03.3-code-highlighting.md) | | plan 3.3 |
+| `new/code-listings-package-latex-caption-xfail.qmd` | [float-caption-and-subfloat](2026-12-05-latex-fix-plans-epic/02.2-float-caption-and-subfloat.md) | `lst-cap` on a div float; split from the listings document by 3.3 | plan 2.2 |
 | `new/brand/brand-latex-xfail.qmd` | strand `bd-qnylgu69` | | plan 3.6 |
 | `new/includes-latex-xfail.qmd` | [metadata-includes](2026-12-05-latex-fix-plans-epic/03.4-metadata-includes.md) | | plan 3.2 |
 | `new/pdf-metadata-latex-xfail.qmd` | [metadata-includes](2026-12-05-latex-fix-plans-epic/03.4-metadata-includes.md) | | plan 3.3 |

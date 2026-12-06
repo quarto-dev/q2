@@ -6,7 +6,6 @@ syntax-highlighting: idiomatic
 _quarto:
   tests:
     pdf:
-      expect-fail: "plan 3.3: syntax-highlighting: idiomatic does not select the listings package"
       ensureLatexFileRegexMatches:
         # idiomatic = LaTeX listings package
         - ["\\\\begin\\{lstlisting\\}", "\\\\usepackage\\{listings\\}"]

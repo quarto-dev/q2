@@ -2645,13 +2645,6 @@
     "docs_url": "https://quarto.org/docs/errors/tex/Q-28-8",
     "since_version": "99.9.9"
   },
-  "Q-28-9": {
-    "subsystem": "tex",
-    "title": "Margin Citations Not Supported With Citeproc",
-    "message_template": "`citation-location: margin` cannot be combined with citeproc for LaTeX output, so the citations are written in the text.",
-    "docs_url": "https://quarto.org/docs/errors/tex/Q-28-9",
-    "since_version": "99.9.9"
-  },
   "Q-28-10": {
     "subsystem": "tex",
     "title": "TeX Compile Stopped",

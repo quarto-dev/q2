@@ -216,15 +216,21 @@ expression: normalize_paths(text)
 \maketitle
 
 
-As Knuth wrote (Knuth 1984), the book is well known. See also
-Knuth (1984).
-
-\protect\phantomsection\label{refs}
-\begin{CSLReferences}{1}{1}
+As Knuth wrote
+(Knuth 1984)\marginpar{\begin{footnotesize}
+\begin{CSLReferences}{2}{0}
 \bibitem[\citeproctext]{ref-knuth84}
 Knuth, Donald E. 1984. \emph{The {TeX}Book}. Addison-Wesley.
-
 \end{CSLReferences}
+\vspace{2mm}\par\end{footnotesize}},
+the book is well known. See also
+Knuth (1984)\marginpar{\begin{footnotesize}
+\begin{CSLReferences}{2}{0}
+\bibitem[\citeproctext]{ref-knuth84}
+Knuth, Donald E. 1984. \emph{The {TeX}Book}. Addison-Wesley.
+\end{CSLReferences}
+\vspace{2mm}\par\end{footnotesize}}.
+
 
 
 

@@ -6,7 +6,6 @@ format:
 _quarto:
   tests:
     latex:
-      expect-fail: "plan 4.5: with syntax-highlighting: none a code annotation is still written as a highlighted Shaded block with no (1) marker"
       ensureFileRegexMatches:
         -
           - '\(1\)'
