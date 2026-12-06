@@ -58,6 +58,17 @@ vi.mock('../services/localReclamationRuntime', () => ({
   reclaimClosedLocalProject: mocks.reclaimClosedLocalProject,
 }));
 
+vi.mock('../services/repositoryPolicy', () => ({
+  defaultRepositorySyncServer: () => mocks.localEditor ? 'local://browser' : 'ws://sync.example',
+  repositoryConnectionPolicy: (syncServer: string) => ({
+    syncServer,
+    resolvedSyncServer: syncServer,
+    storage: 'indexeddb',
+    network: 'websocket',
+    storageAdapter: undefined,
+  }),
+}));
+
 const rootSet: CollectionSnapshot = {
   docId: 'automerge:root',
   syncServer: 'ws://sync.example',

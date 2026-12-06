@@ -327,6 +327,13 @@ export const importDoc = {
   reportSucceeded: 'The document was imported.',
   reportSucceededWithNotes: 'The document was imported. Notes from the import:',
   reportFailed: 'The document could not be imported, so nothing was added to the project.',
+  rescueWarning:
+    'The document was converted, but browser storage failed. It is not saved and will be lost if you leave or reload this tab. Download the project ZIP or a document copy before continuing.',
+  rescueHeadline: 'The converted files are available only in this tab.',
+  rescueProjectZip: 'Download project ZIP',
+  rescueQmd: 'Download QMD',
+  rescueOriginal: 'Download original document',
+  rescueZipFailed: (cause: string) => `The project ZIP could not be prepared: ${cause} Download the QMD and original document instead.`,
   groupErrors: (n: number) => (n === 1 ? '1 error' : `${n} errors`),
   groupWarnings: (n: number) => (n === 1 ? '1 warning' : `${n} warnings`),
   groupInfo: (n: number) => (n === 1 ? '1 note' : `${n} notes`),

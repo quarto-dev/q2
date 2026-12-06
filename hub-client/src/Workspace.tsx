@@ -29,6 +29,7 @@ import Editor from './components/Editor';
 import { notifications } from './strings';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import LoadingIndicator from './components/Loading';
+import LocalPersistenceStatus from './components/LocalPersistenceStatus';
 import SkipLink from './components/SkipLink';
 import Toast from './components/Toast';
 import { ViewModeProvider } from './components/ViewModeContext';
@@ -64,6 +65,8 @@ import { createConnectionChangeHandler } from './services/connectionHandlers';
 import type { Route, ShareRoute, LinkProjectSetRoute, JoinCollectionRoute } from './utils/routing';
 import { resolveSyncServerUrl, DEFAULT_SYNC_SERVER, parseHashRoute, hubPath, clearPreAuthHash } from './utils/routing';
 import { isEphemeralStorage } from './services/ephemeralStorage';
+import { repositoryConnectionPolicy } from './services/repositoryPolicy';
+import { resolveEditorRuntime } from './services/editorRuntime';
 import { probeHealth, startEphemeralServerWatchdog } from './services/ephemeralServerWatchdog';
 import { disconnect as disconnectProjectSet, flush as flushProjectSets } from './services/projectSetService';
 import { fetchPreviewSessionConfig } from './services/previewConfig';
@@ -74,7 +77,7 @@ import {
   reportLocalFlush,
 } from './services/localDurability';
 import { persistenceReporter } from './services/indexedDbPersistence';
-import type { StorageKind } from '@quarto/quarto-sync-client';
+import { initializeBranchService } from './services/branchService';
 import './App.css';
 
 /**
@@ -116,10 +119,13 @@ async function connectAndLoadContents(
   // keeps the automerge document cache in memory — each preview session
   // is a fresh origin, so a persisted cache could never hit and would
   // just accumulate in IndexedDB.
-  const storage: StorageKind = isEphemeralStorage() ? 'memory' : 'indexeddb';
-  const network = 'websocket';
+  const policy = repositoryConnectionPolicy(syncServer);
   if (isLocalEditor()) await disconnectProjectForRuntime();
-  const files = await connect(resolveSyncServerUrl(syncServer), indexDocId, authorId, screenName, color, { storage, network });
+  const files = await connect(policy.resolvedSyncServer, indexDocId, authorId, screenName, color, {
+    storage: policy.storage,
+    network: policy.network,
+    storageAdapter: policy.storageAdapter,
+  });
   const contents = new Map<string, string>();
   for (const file of files) {
     const content = getFileContent(file.path);
@@ -166,6 +172,8 @@ function Workspace({
   const logout = session.kind === 'authenticated' ? session.logout : noop;
   const expireSession = session.kind === 'authenticated' ? session.expireSession : noop;
   const applyAuth = session.kind === 'authenticated' ? session.applyAuth : noop;
+  const runtime = resolveEditorRuntime();
+  const localEditor = runtime.kind === 'local-editor';
   const activeRef = useRef(active);
   const operationGenerationRef = useRef(0);
   useLayoutEffect(() => {
@@ -187,8 +195,12 @@ function Workspace({
   // stay in the sync client; the counter tells the image viewer to re-read.
   const [binaryFileVersions, setBinaryFileVersions] = useState<Map<string, number>>(new Map());
   const [showSaveToast, setShowSaveToast] = useState(false);
+  const [localSaving, setLocalSaving] = useState(false);
   const saveRequestGenerationRef = useRef(0);
   const [screenName, setScreenName] = useState<string | undefined>();
+  const [identityError, setIdentityError] = useState<string | null>(null);
+  const [branchError, setBranchError] = useState<string | null>(null);
+  const [branchesReady, setBranchesReady] = useState(() => !localEditor);
   const [cursorColor, setCursorColor] = useState<string | undefined>();
   // Local user id → stable Automerge author when auth is disabled (local-prod).
   const [localAuthorId, setLocalAuthorId] = useState<string | undefined>();
@@ -206,7 +218,7 @@ function Workspace({
   // a way to ask one to run a document. Beacons come from a connected
   // `q2 provide-hub` (Phase 4).
   const { executors: liveExecutors, requestExecution } = useExecutionChannel(
-    active && isOnline,
+    active && runtime.serverApis.execution && isOnline,
     project?.indexDocId ?? null,
   );
 
@@ -216,7 +228,7 @@ function Workspace({
   // Past the token's exp, useAuth's expiry timer logs out on the first 401
   // (preempting this probe's two-strike); the probe governs earlier drops.
   useAuthProbe({
-    enabled: active && signedIn && !!project && !isOnline,
+    enabled: active && runtime.serverApis.auth && signedIn && !!project && !isOnline,
     onAuthRejected: expireSession,
   });
 
@@ -257,20 +269,20 @@ function Workspace({
   // WebSocket handshakes in Firefox (bd-ug0doz5q). Stop retrying once
   // /health says it is gone; reload if it comes back.
   useEffect(() => {
-    if (!active || !isEphemeralStorage()) return;
+    if (!active || !runtime.serverApis.health || !isEphemeralStorage()) return;
     return startEphemeralServerWatchdog({
       checkHealth: probeHealth,
       teardown: teardownWorkspace,
       onServerBack: () => window.location.reload(),
     });
-  }, [active, teardownWorkspace]);
+  }, [active, runtime.serverApis.health, teardownWorkspace]);
 
   // While sync is online, keep the sliding session alive: WS traffic
   // never slides the server-side idle window (validate-once at
   // upgrade), so a periodic /auth/me is the keep-alive — and its
   // response carries the slid expiry back into useAuth's schedules.
   useSessionKeepAlive({
-    enabled: active && signedIn && isOnline,
+    enabled: active && runtime.serverApis.auth && signedIn && isOnline,
     onAuthState: applyAuth,
     onAuthRejected: expireSession,
   });
@@ -297,8 +309,10 @@ function Workspace({
   // `resolveAuthorIdRequest` for the three-valued contract; callers abandon
   // the open only on `null` (auth failure), proceed on `string`/`undefined`.
   const resolveAuthorId = useCallback(
-    (indexDocId: string) => resolveAuthorIdRequest(indexDocId, signedIn, expireSession, localAuthorId),
-    [signedIn, expireSession, localAuthorId],
+    async (indexDocId: string) => localEditor
+      ? (localAuthorId ?? null)
+      : resolveAuthorIdRequest(indexDocId, signedIn, expireSession, localAuthorId),
+    [localEditor, signedIn, expireSession, localAuthorId],
   );
 
   // Capture the ephemeral-hub flag from the boot URL (once, before the
@@ -350,8 +364,15 @@ function Workspace({
         if (!operationIsCurrent(generation)) throw workspaceOperationCancelled();
         if (isLocalEditor()) await disconnectProjectForRuntime();
         if (!operationIsCurrent(generation)) throw workspaceOperationCancelled();
+        const policy = repositoryConnectionPolicy(opts.syncServer);
         return createNewProject(
-          { ...opts, storage: isEphemeralStorage() ? 'memory' : 'indexeddb' },
+          {
+            ...opts,
+            syncServer: policy.resolvedSyncServer,
+            storage: policy.storage,
+            network: policy.network,
+            storageAdapter: policy.storageAdapter,
+          },
           undefined,
           screenName,
           cursorColor,
@@ -395,7 +416,7 @@ function Workspace({
     // (and add connect load that stalls CI). A future e2e test for seeding
     // itself should opt in explicitly rather than un-gate this.
     onFreshRoot:
-      bootIsInvite || ephemeralHub || import.meta.env.VITE_E2E === '1'
+      bootIsInvite || ephemeralHub || localEditor || import.meta.env.VITE_E2E === '1'
         ? undefined
         : seedExamples,
   });
@@ -406,25 +427,52 @@ function Workspace({
   // endpoint), which never shows the banner. Unlike the boot-URL flag
   // above this survives reloads and works for --join guests, whose
   // proxy splices every connection through to the host.
-  const previewSession = usePreviewSession();
+  const previewSession = usePreviewSession(runtime.serverApis.preview);
+
+  useEffect(() => {
+    if (!active || !localEditor) return;
+    const generation = operationGenerationRef.current;
+    let cancelled = false;
+    void initializeBranchService().then(() => {
+      if (!cancelled && operationIsCurrent(generation)) {
+        setBranchError(null);
+        setBranchesReady(true);
+      }
+    }).catch((error: unknown) => {
+      if (!cancelled && operationIsCurrent(generation)) {
+        setBranchError(error instanceof Error ? error.message : String(error));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [active, localEditor, operationIsCurrent]);
 
   useEffect(() => {
     if (!active) return;
     const generation = operationGenerationRef.current;
-    getUserIdentity().then(async (settings) => {
-      if (!operationIsCurrent(generation)) return;
-      setLocalAuthorId(authorIdFromUserId(settings.userId));
-      if (auth?.name && settings.createdAt === settings.updatedAt) {
-        const updated = await updateUserName(auth.name);
+    void (async () => {
+      try {
+        const settings = await getUserIdentity();
         if (!operationIsCurrent(generation)) return;
-        setScreenName(updated.userName);
-        setCursorColor(updated.userColor);
-      } else {
-        setScreenName(settings.userName);
-        setCursorColor(settings.userColor);
+        setIdentityError(null);
+        setLocalAuthorId(authorIdFromUserId(settings.userId));
+        if (auth?.name && settings.createdAt === settings.updatedAt) {
+          const updated = await updateUserName(auth.name);
+          if (!operationIsCurrent(generation)) return;
+          setScreenName(updated.userName);
+          setCursorColor(updated.userColor);
+        } else {
+          setScreenName(settings.userName);
+          setCursorColor(settings.userColor);
+        }
+      } catch (error) {
+        if (!operationIsCurrent(generation)) return;
+        if (localEditor) persistenceReporter.report({ operation: 'load', error });
+        setIdentityError(error instanceof Error ? error.message : String(error));
       }
-    });
-  }, [active, auth, operationIsCurrent]);
+    })();
+  }, [active, auth, operationIsCurrent, localEditor]);
 
 
   const [inviteJoinState, setInviteJoinState] = useState<'idle' | 'joining'>('idle');
@@ -449,7 +497,9 @@ function Workspace({
   // Choose between the collections-based projects home and the classic modal
   // selector. Persisted so the choice survives reloads.
   const [uiVariant, setUiVariant] = useState<'collections' | 'classic'>(() =>
-    localStorage.getItem('qh-ui-variant') === 'classic' ? 'classic' : 'collections',
+    !localEditor && localStorage.getItem('qh-ui-variant') === 'classic'
+      ? 'classic'
+      : 'collections',
   );
   const switchUiVariant = useCallback((variant: 'collections' | 'classic') => {
     localStorage.setItem('qh-ui-variant', variant);
@@ -463,6 +513,12 @@ function Workspace({
     navigateToProject,
     navigateToFile,
   } = useRouting();
+
+  const unsupportedLocalRoute = localEditor &&
+    route.type !== 'project-selector' && route.type !== 'project' && route.type !== 'file';
+  useEffect(() => {
+    if (unsupportedLocalRoute) navigateToProjectSelector({ replace: true });
+  }, [unsupportedLocalRoute, navigateToProjectSelector]);
 
   // Find-or-create the local project entry for a shared document, then
   // connect and open the file. Shared by the invite landing's CTA
@@ -656,6 +712,7 @@ function Workspace({
   }, [project, files, route, navigateToFile]);
 
   useEffect(() => {
+    if (import.meta.env.VITE_LOCAL_EDITOR === '1' || localEditor) return;
     const enabled =
       import.meta.env.DEV ||
       (typeof localStorage !== 'undefined' &&
@@ -676,7 +733,7 @@ function Workspace({
         navigateToFileRef.current(p.id, path);
       },
     });
-  }, []);
+  }, [localEditor]);
 
   // Handle browser back/forward navigation
   // We use a separate effect instead of the onRouteChange callback to avoid
@@ -710,7 +767,7 @@ function Workspace({
     // Handle route change (browser back/forward)
     const handleRouteChange = async () => {
       const generation = operationGenerationRef.current;
-      if (!operationIsCurrent(generation)) return;
+      if (!operationIsCurrent(generation) || unsupportedLocalRoute) return;
       if (route.type === 'project-selector') {
         // Navigating back to project selector
         if (isLocalEditor()) await disconnectProjectForRuntime();
@@ -754,11 +811,11 @@ function Workspace({
     };
 
     handleRouteChange();
-  }, [route, project, navigateToProjectSelector, operationIsCurrent]);
+  }, [route, project, navigateToProjectSelector, operationIsCurrent, unsupportedLocalRoute]);
 
   // Handle initial URL-based navigation
   useEffect(() => {
-    if (!active || initialLoadRef.current) return;
+    if (!active || initialLoadRef.current || unsupportedLocalRoute) return;
     // Connect only once the local identity has loaded. `resolveAuthorId` and the screen name
     // are read from this render; before the async `getUserIdentity()` lands they are undefined,
     // and a connection opened without them stamps no author on its edits and registers no
@@ -881,7 +938,7 @@ function Workspace({
     };
 
     loadFromUrl();
-  }, [active, route, navigateToProjectSelector, navigateToProject, navigateToFile, connectToSharedProject, screenName, localAuthorId, signedIn, operationIsCurrent]);
+  }, [active, route, navigateToProjectSelector, navigateToProject, navigateToFile, connectToSharedProject, screenName, localAuthorId, signedIn, operationIsCurrent, unsupportedLocalRoute]);
 
   const handleSaveRequest = useCallback(async () => {
     if (!isLocalEditor()) {
@@ -890,6 +947,7 @@ function Workspace({
     }
     const requestGeneration = ++saveRequestGenerationRef.current;
     setShowSaveToast(false);
+    setLocalSaving(true);
     try {
       const unchanged = await flushLocalSave();
       if (requestGeneration === saveRequestGenerationRef.current && unchanged) {
@@ -899,6 +957,8 @@ function Workspace({
       if (requestGeneration === saveRequestGenerationRef.current) {
         setConnectionError(error instanceof Error ? error.message : String(error));
       }
+    } finally {
+      if (requestGeneration === saveRequestGenerationRef.current) setLocalSaving(false);
     }
   }, []);
 
@@ -1059,24 +1119,22 @@ function Workspace({
       // called after the index doc is created (to derive the HMAC author
       // ID from the indexDocId) but before any file docs are written.
       //
-      // Resolve only the runtime connection value (the WS adapter needs an
-      // absolute ws(s):// URL); the portable `syncServer` is what we store
-      // and share below, so it stays origin-independent under a subpath.
       if (isLocalEditor()) await disconnectProjectForRuntime();
       if (!operationIsCurrent(generation)) return;
+      const policy = repositoryConnectionPolicy(syncServer);
       const result = await createNewProject({
-        syncServer: resolveSyncServerUrl(syncServer),
+        syncServer: policy.resolvedSyncServer,
         files,
-        // Ephemeral storage mode (bd-sw4xy1vw): no IndexedDB cache.
-        storage: isEphemeralStorage() ? 'memory' : 'indexeddb',
-        network: 'websocket',
+        storage: policy.storage,
+        network: policy.network,
+        storageAdapter: policy.storageAdapter,
       }, undefined, screenName, cursorColor, resolveAuthorId);
       if (!operationIsCurrent(generation)) return;
 
       // Store the project in IndexedDB
       const projectEntry = await projectStorage.addProject(
         result.indexDocId,
-        syncServer,
+        policy.syncServer,
         title
       );
       if (!operationIsCurrent(generation)) return;
@@ -1085,7 +1143,7 @@ function Workspace({
       if (projectSetStateRef.current.status === 'connected') {
         const entry = {
           indexDocId: result.indexDocId,
-          syncServer,
+          syncServer: policy.syncServer,
           description: title,
         };
         if (isLocalEditor()) {
@@ -1147,9 +1205,22 @@ function Workspace({
     ? { email: session.auth.email, onSignOut: logout }
     : null;
 
+  const storageError = identityError ?? branchError;
+  if (storageError) {
+    return (
+      <main className="project-selector local-storage-error" role="alert">
+        <h1>Could not open browser storage</h1>
+        <p>{storageError}. Check browser storage permissions and available space, then reload.</p>
+        <button className="qh-btn primary" onClick={() => window.location.reload()}>
+          Reload
+        </button>
+      </main>
+    );
+  }
+
   // Gate on screen name being loaded (fast IndexedDB read).
   // Prevents connects from firing before the identity can be written.
-  if (screenName === undefined) {
+  if (screenName === undefined || (localEditor && !branchesReady)) {
     return (
       <div className="project-selector" style={{ alignItems: 'center', justifyContent: 'center' }}>
         <LoadingIndicator />
@@ -1160,7 +1231,7 @@ function Workspace({
   // Dev harness: render components in isolation for visual testing.
   // Only reachable in development builds and VITE_E2E=1 test builds; in
   // production the DevRoute type is never parsed (see routing.ts).
-  if (route.type === 'dev') {
+  if (!localEditor && route.type === 'dev') {
     return <DevHarnessLazy page={route.page} />;
   }
 
@@ -1169,7 +1240,7 @@ function Workspace({
   // personal root (creating or silently migrating) so the invitee only
   // ever sees the invite card, never onboarding prompts. The CTA stays
   // disabled until the root is connected (was "Connecting…" previously).
-  if (route.type === 'join-collection') {
+  if (!localEditor && route.type === 'join-collection') {
     return (
       <InviteLanding
         kind="collection"
@@ -1187,7 +1258,7 @@ function Workspace({
 
   // Document invite landing: shown until the CTA connects and opens the
   // editor (share routes no longer auto-connect on load).
-  if (pendingShare && !project) {
+  if (!localEditor && pendingShare && !project) {
     const incomplete =
       !pendingShare.syncServer || !pendingShare.filePath || !pendingShare.name;
     return (
@@ -1233,6 +1304,7 @@ function Workspace({
   return (
     <SignInStatusProvider value={signInStatus}>
       <SkipLink />
+      {localEditor && <LocalPersistenceStatus saving={localSaving} showStorageNotice={!project} />}
       {!project ? (
         uiVariant === 'collections' ? (
           <ProjectsHome

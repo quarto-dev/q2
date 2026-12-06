@@ -172,13 +172,15 @@ describe('commitImport', () => {
     await expect(committing).resolves.toMatchObject({ ok: true });
   });
 
-  it('rejects when the persistence barrier fails', async () => {
-    const { deps } = fakeSync();
+  it('rejects when the persistence barrier fails without rolling back the rescuable in-memory document', async () => {
+    const { deps, index, calls } = fakeSync();
     const failure = new Error('IndexedDB flush failed');
 
     await expect(commitImport(outcome([], []), 'a.qmd', {
       ...deps,
       flush: () => Promise.reject(failure),
     })).rejects.toBe(failure);
+    expect(index.has('a.qmd')).toBe(true);
+    expect(calls).toEqual(['qmd:a.qmd']);
   });
 });

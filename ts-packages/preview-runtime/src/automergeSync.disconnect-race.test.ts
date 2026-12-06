@@ -18,6 +18,7 @@ vi.mock('./wasmRenderer', () => ({
   vfsRemoveFile: vi.fn(),
   vfsClear: vi.fn(),
   initWasm: vi.fn(),
+  isWasmReady: vi.fn(() => true),
 }));
 
 import {

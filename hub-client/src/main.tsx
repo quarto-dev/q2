@@ -25,6 +25,7 @@ if (isEphemeralStorage()) {
 
 const runtime = resolveEditorRuntime();
 const authenticatedHub = runtime.kind === 'hub-authenticated';
+const localEditor = runtime.kind === 'local-editor';
 
 // Pre-auth hash preservation for the Google OAuth redirect flow.
 // On first visit: save the hash (e.g., #/share/...) before React clears it.
@@ -40,7 +41,7 @@ if (authenticatedHub) {
 // not help: it blocks React mount but the browser's `load` event (which
 // playwright `goto` waits for) fires before module top-level awaits
 // resolve, so a naive `window.__quartoTest` access can still race.
-if (import.meta.env.VITE_E2E === '1') {
+if (!localEditor && import.meta.env.VITE_E2E === '1') {
   (window as Window & { __quartoTestReady?: Promise<unknown> }).__quartoTestReady =
     import('./test-hooks');
 }

@@ -27,7 +27,6 @@ import {
   importProjectFromZip,
   exportProjectAsZip,
   connect,
-  disconnect,
   getFileContent,
   getBinaryFileContent,
   isFileBinary,
@@ -36,12 +35,14 @@ import {
   type ProjectFile,
 } from '@quarto/preview-runtime';
 import {
-  DEFAULT_SYNC_SERVER,
   buildProjectSetLinkUrl,
   buildShareableUrl,
   buildFullUrl,
-  resolveSyncServerUrl,
 } from '../utils/routing';
+import {
+  defaultRepositorySyncServer,
+  repositoryConnectionPolicy,
+} from '../services/repositoryPolicy';
 import ShareDialog from './ShareDialog';
 import { FilePlusIcon, ForkIcon, PeekIcon, PeopleIcon, SortIcon } from './icons';
 import { Menu, MenuItem, MenuDivider, MenuLabel, MenuSubmenu } from './Menu';
@@ -151,6 +152,22 @@ interface ProjectItem {
   addedAt: string;
   lastAccessed: string;
   summary?: ProjectSetEntrySummary;
+}
+
+function connectHomeProject(item: ProjectItem) {
+  const policy = repositoryConnectionPolicy(item.syncServer);
+  return connect(
+    policy.resolvedSyncServer,
+    item.indexDocId,
+    undefined,
+    undefined,
+    undefined,
+    {
+      storage: policy.storage,
+      network: policy.network,
+      storageAdapter: policy.storageAdapter,
+    },
+  );
 }
 
 const COLOR_PALETTE = [
@@ -287,6 +304,7 @@ export default function ProjectsHome({
   onMoveProjectBetweenCollections,
   onSwitchToClassicUi,
 }: Props) {
+  const localEditor = isLocalEditor();
   const projectSetConnecting = projectSetStatus === 'loading' || projectSetStatus === 'connecting';
   const useProjectSet = !!projectSetEntries || projectSetConnecting;
 
@@ -339,7 +357,7 @@ export default function ProjectsHome({
   // ＋ New dialog state
   const [newTitle, setNewTitle] = useState('');
   const [newCollectionId, setNewCollectionId] = useState<string>('');
-  const [newServer, setNewServer] = useState(DEFAULT_SYNC_SERVER);
+  const [newServer, setNewServer] = useState(defaultRepositorySyncServer());
   const [showServerField, setShowServerField] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
   const [projectChoices, setProjectChoices] = useState<ProjectChoice[]>([]);
@@ -348,7 +366,7 @@ export default function ProjectsHome({
   // Connect / Import dialog state
   const [addTab, setAddTab] = useState<'connect' | 'import'>('connect');
   const [connectInput, setConnectInput] = useState('');
-  const [connectServer, setConnectServer] = useState(DEFAULT_SYNC_SERVER);
+  const [connectServer, setConnectServer] = useState(defaultRepositorySyncServer());
   const [showConnectServer, setShowConnectServer] = useState(false);
   const [connectName, setConnectName] = useState('');
   const [importFile, setImportFile] = useState<File | null>(null);
@@ -464,7 +482,7 @@ export default function ProjectsHome({
   // and one-menu-at-a-time behavior applies.
   const [collectionSorts, setCollectionSorts] = useState<Record<string, SortOrder>>({});
 
-  const projectSetLinkUrl = projectSetDocId && projectSetSyncServer
+  const projectSetLinkUrl = !localEditor && projectSetDocId && projectSetSyncServer
     ? buildProjectSetLinkUrl(projectSetDocId, projectSetSyncServer)
     : undefined;
 
@@ -699,7 +717,7 @@ export default function ProjectsHome({
     const from = collectionOf(indexDocId);
     const othersCount = from ? otherPeopleOn(from) : 0;
     const suppressed = localStorage.getItem(MOVE_WARNING_KEY) === '1';
-    if (from && from.id !== target && othersCount > 0 && !suppressed) {
+    if (!localEditor && from && from.id !== target && othersCount > 0 && !suppressed) {
       const item = byId.get(indexDocId) ?? byId.get(indexDocId.replace(/^automerge:/, '')) ?? byId.get(`automerge:${indexDocId}`);
       setMoveWarnChecked(false);
       setPendingMove({
@@ -713,7 +731,7 @@ export default function ProjectsHome({
       return;
     }
     moveProject(indexDocId, target);
-  }, [collectionOf, otherPeopleOn, byId, moveProject, closeAllMenus]);
+  }, [collectionOf, otherPeopleOn, byId, moveProject, closeAllMenus, localEditor]);
 
   const handleDragStart = useCallback((item: ProjectItem) => (e: React.DragEvent) => {
     e.dataTransfer.setData(DRAG_TYPE, item.indexDocId);
@@ -767,12 +785,16 @@ export default function ProjectsHome({
     // Ensure a local IDB entry exists (URL routing uses local ids)
     let localProject = await projectStorage.getProjectByIndexDocId(item.indexDocId);
     if (!localProject) {
-      localProject = await projectStorage.addProject(item.indexDocId, item.syncServer, item.description);
+      localProject = await projectStorage.addProject(
+        item.indexDocId,
+        localEditor ? defaultRepositorySyncServer() : item.syncServer,
+        item.description,
+      );
     }
     await projectStorage.touchProject(localProject.id);
     onTouchProject?.(item.indexDocId);
     onSelectProject(localProject);
-  }, [onSelectProject, onTouchProject]);
+  }, [onSelectProject, onTouchProject, localEditor]);
 
   // Which project is currently being exported as a ZIP (background connect)
   const [exportingId, setExportingId] = useState<string | null>(null);
@@ -788,7 +810,7 @@ export default function ProjectsHome({
     setExportingId(item.indexDocId);
     setFormError(null);
     try {
-      await connect(resolveSyncServerUrl(item.syncServer), item.indexDocId);
+      await connectHomeProject(item);
       const bytes = exportProjectAsZip(item.description);
       const blob = new Blob([bytes as BlobPart], { type: 'application/zip' });
       const url = URL.createObjectURL(blob);
@@ -801,7 +823,7 @@ export default function ProjectsHome({
       console.error('ZIP export failed:', err);
       setFormError(err instanceof Error ? `Export failed: ${err.message}` : 'Export failed.');
     } finally {
-      try { await disconnect(); } catch { /* connection already down */ }
+      try { await disconnectProjectForRuntime(); } catch { /* connection already down */ }
       setExportingId(null);
       closeAllMenus();
     }
@@ -838,7 +860,7 @@ export default function ProjectsHome({
     setDuplicatingId(item.indexDocId);
     setFormError(null);
     try {
-      const files = await connect(resolveSyncServerUrl(item.syncServer), item.indexDocId);
+      const files = await connectHomeProject(item);
       const projectFiles: ProjectFile[] = [];
       for (const f of files) {
         if (isFileBinary(f.path)) {
@@ -861,7 +883,12 @@ export default function ProjectsHome({
       if (duplicateCollectionId) {
         setPendingCollectionAssignment(title, duplicateCollectionId);
       }
-      await onProjectCreated?.(projectFiles, title, 'duplicate', item.syncServer);
+      await onProjectCreated?.(
+        projectFiles,
+        title,
+        'duplicate',
+        localEditor ? defaultRepositorySyncServer() : item.syncServer,
+      );
       setDuplicateFor(null);
     } catch (err) {
       console.error('Duplicate failed:', err);
@@ -870,7 +897,7 @@ export default function ProjectsHome({
     } finally {
       setDuplicatingId(null);
     }
-  }, [duplicateFor, duplicateName, duplicateCollectionId, duplicatingId, exportingId, onProjectCreated]);
+  }, [duplicateFor, duplicateName, duplicateCollectionId, duplicatingId, exportingId, onProjectCreated, localEditor]);
 
   const handleRemove = useCallback((item: ProjectItem) => {
     closeAllMenus();
@@ -985,7 +1012,7 @@ export default function ProjectsHome({
       setFormError('Paste a share link or a project ID');
       return;
     }
-    const server = parsed.server ?? (showConnectServer ? connectServer.trim() : DEFAULT_SYNC_SERVER);
+    const server = parsed.server ?? (showConnectServer ? connectServer.trim() : defaultRepositorySyncServer());
     if (!server) {
       setFormError('Sync server is required');
       return;
@@ -1035,7 +1062,7 @@ export default function ProjectsHome({
         setFormError('The archive contains no usable files');
         return;
       }
-      await onProjectCreated?.(files, importTitle.trim(), 'imported', DEFAULT_SYNC_SERVER);
+      await onProjectCreated?.(files, importTitle.trim(), 'imported', defaultRepositorySyncServer());
       setAddDialogOpen(false);
       setImportFile(null);
       setImportTitle('');
@@ -1100,7 +1127,7 @@ export default function ProjectsHome({
           // subscribed; membership arrives with sync, so nothing is written.
           let joined = 0;
           let failedCollections = 0;
-          if (onSubscribeCollection) {
+          if (!localEditor && onSubscribeCollection) {
             const have = new Set((collectionsProp ?? []).map((c) => c.docId));
             for (const c of parsed.collections) {
               if (c.isRoot || have.has(c.projectSetDocId)) continue;
@@ -1135,7 +1162,7 @@ export default function ProjectsHome({
       }
     };
     input.click();
-  }, [onImportProjects, onSubscribeCollection, collectionsProp]);
+  }, [onImportProjects, onSubscribeCollection, collectionsProp, localEditor]);
 
   // ---- derived view data ----
 
@@ -1222,7 +1249,7 @@ export default function ProjectsHome({
         <main
           className="qh-main qh-skeleton-page"
           role="status"
-          aria-label={projectSetConnecting ? 'Connecting to project set…' : 'Loading projects…'}
+          aria-label={projectSetConnecting && !localEditor ? 'Connecting to project set…' : 'Loading projects…'}
         >
           <div className="qh-skeleton qh-skeleton-heading" aria-hidden="true" />
           <div className="qh-card-grid" aria-hidden="true">
@@ -1289,22 +1316,24 @@ export default function ProjectsHome({
       >
         Duplicate
       </MenuItem>
-      <MenuItem keepOpen onSelect={() => void shareProject(item)}>
-        {copied === item.indexDocId + ':share'
-          ? 'Link copied!'
-          : copied === item.indexDocId + ':share:failed'
-            ? 'Copy failed — try again'
-            : sharingId === item.indexDocId
-              ? 'Preparing link…'
-              : 'Share link…'}
-      </MenuItem>
-      <MenuItem
-        keepOpen
-        hint={<span className="mono">{shortId(item.indexDocId)}</span>}
-        onSelect={() => copyToClipboard(item.indexDocId.replace(/^automerge:/, ''), item.indexDocId + ':id')}
-      >
-        {copied === item.indexDocId + ':id' ? 'ID copied!' : 'Copy project ID'}
-      </MenuItem>
+      {!localEditor && <>
+        <MenuItem keepOpen onSelect={() => void shareProject(item)}>
+          {copied === item.indexDocId + ':share'
+            ? 'Link copied!'
+            : copied === item.indexDocId + ':share:failed'
+              ? 'Copy failed — try again'
+              : sharingId === item.indexDocId
+                ? 'Preparing link…'
+                : 'Share link…'}
+        </MenuItem>
+        <MenuItem
+          keepOpen
+          hint={<span className="mono">{shortId(item.indexDocId)}</span>}
+          onSelect={() => copyToClipboard(item.indexDocId.replace(/^automerge:/, ''), item.indexDocId + ':id')}
+        >
+          {copied === item.indexDocId + ':id' ? 'ID copied!' : 'Copy project ID'}
+        </MenuItem>
+      </>}
       <MenuItem
         disabled={!!exportingId}
         onSelect={() => handleDownloadZip(item)}
@@ -1315,10 +1344,10 @@ export default function ProjectsHome({
       <MenuDivider />
       <MenuItem
         danger
-        subtext={isLocalEditor() ? 'Irreversible without a ZIP backup' : "Doesn't delete the project for others"}
+        subtext={localEditor ? 'Irreversible without a ZIP backup' : "Doesn't delete the project for others"}
         onSelect={() => handleRemove(item)}
       >
-        {isLocalEditor() ? 'Delete from this browser' : 'Remove from this device'}
+        {localEditor ? 'Delete from this browser' : 'Remove from this device'}
       </MenuItem>
     </Menu>
   );
@@ -1338,7 +1367,7 @@ export default function ProjectsHome({
     if (peekRefreshing || exportingId || duplicatingId) return null;
     setPeekRefreshing(true);
     try {
-      const files = await connect(resolveSyncServerUrl(item.syncServer), item.indexDocId);
+      const files = await connectHomeProject(item);
       const summary: ProjectSetEntrySummary = {
         fileCount: files.length,
         topFiles: files.slice(0, 5).map((f) => f.path),
@@ -1351,7 +1380,7 @@ export default function ProjectsHome({
       console.error('Peek refresh failed:', err);
       return null;
     } finally {
-      try { await disconnect(); } catch { /* connection already down */ }
+      try { await disconnectProjectForRuntime(); } catch { /* connection already down */ }
       setPeekRefreshing(false);
     }
   };
@@ -1410,7 +1439,7 @@ export default function ProjectsHome({
             <div className="qh-peek-header">
               {s.fileCount} {s.fileCount === 1 ? 'FILE' : 'FILES'} · AS OF {formatOpened(s.asOf).toUpperCase()}
             </div>
-            {s.contributors.length > 0 && (
+            {!localEditor && s.contributors.length > 0 && (
               <div className="qh-peek-people">
                 {renderFacepile(
                   s.contributors.map((c) => ({ name: c.name, color: c.color, initials: initialsFor(c.name) })),
@@ -1441,7 +1470,9 @@ export default function ProjectsHome({
           </>
         )}
         <div className="qh-peek-row">
-          <span className="mono">{serverHost(item.syncServer)} · {shortId(item.indexDocId)}</span>
+          <span className="mono">
+            {localEditor ? shortId(item.indexDocId) : `${serverHost(item.syncServer)} · ${shortId(item.indexDocId)}`}
+          </span>
         </div>
         <div className="qh-peek-divider" />
         <div className="qh-peek-actions">
@@ -1587,7 +1618,7 @@ export default function ProjectsHome({
             {item.summary ? `${item.summary.fileCount} ${item.summary.fileCount === 1 ? 'file' : 'files'} · ` : ''}
             opened {formatOpened(item.lastAccessed)}
           </span>
-          {renderFacepile(contributorsFor(item), 'sm')}
+          {!localEditor && renderFacepile(contributorsFor(item), 'sm')}
         </span>
       </button>
       <span className="qh-card-actions">
@@ -1654,7 +1685,7 @@ export default function ProjectsHome({
         <div className="qh-collection-header qh-menu-anchor">
           <span className="qh-collection-name">{collection.name}</span>
           <span className="qh-collection-count">{collectionItems.length}</span>
-          {(() => {
+          {!localEditor && (() => {
             const people = peopleOn(collection);
             const hasOthers = people.length > 1;
             return (
@@ -1725,18 +1756,18 @@ export default function ProjectsHome({
               ⋯
             </button>
           </Tooltip>
-          {membersFor === collection.id && renderMembersPopover(collection)}
+          {!localEditor && membersFor === collection.id && renderMembersPopover(collection)}
           {openMenu === menuKey && (
             <Menu className="qh-menu-right" onClose={() => closeAllMenus()} ignoreOutsideSelector=".qh-menu-anchor, .qh-peek" aria-label={`Actions for ${collection.name}`}>
               {/* keepOpen: the activation must not reach the Menu root's
                   closer — its onClose (closeAllMenus) also resets membersFor,
                   which would cancel the popover in the same React batch it
                   was requested. The onSelect closes the menu itself. */}
-              <MenuItem keepOpen onSelect={() => { setOpenMenu(null); setMembersFor(collection.id); }}>
+              {!localEditor && <MenuItem keepOpen onSelect={() => { setOpenMenu(null); setMembersFor(collection.id); }}>
                 People &amp; invite…
-              </MenuItem>
+              </MenuItem>}
               <MenuItem
-                subtext="Renames it for everyone subscribed"
+                subtext={localEditor ? 'Renames this collection' : 'Renames it for everyone subscribed'}
                 onSelect={() => {
                   setRenameCollectionTarget(collection);
                   setRenameCollectionValue(collection.name);
@@ -1745,22 +1776,24 @@ export default function ProjectsHome({
               >
                 Rename collection…
               </MenuItem>
-              <MenuDivider />
-              <MenuItem
-                danger
-                subtext="Removes it from your view only"
-                onSelect={() => {
-                  closeAllMenus();
-                  openConfirmation({
-                    title: `Leave "${collection.name}"?`,
-                    body: "Removes it from your view only — anyone else subscribed keeps it, and projects you've opened stay in your list.",
-                    confirmLabel: 'Leave collection',
-                    action: () => onUnsubscribeCollection?.(collection.id),
-                  });
-                }}
-              >
-                Leave collection
-              </MenuItem>
+              {!localEditor && <>
+                <MenuDivider />
+                <MenuItem
+                  danger
+                  subtext="Removes it from your view only"
+                  onSelect={() => {
+                    closeAllMenus();
+                    openConfirmation({
+                      title: `Leave "${collection.name}"?`,
+                      body: "Removes it from your view only — anyone else subscribed keeps it, and projects you've opened stay in your list.",
+                      confirmLabel: 'Leave collection',
+                      action: () => onUnsubscribeCollection?.(collection.id),
+                    });
+                  }}
+                >
+                  Leave collection
+                </MenuItem>
+              </>}
             </Menu>
           )}
         </div>
@@ -1828,8 +1861,8 @@ export default function ProjectsHome({
         </div>
         <div className="qh-flex-spacer" />
         <div className="qh-header-actions">
-          <button className="qh-btn outline" onClick={() => { setAddDialogOpen(true); setAddTab('connect'); setFormError(null); }}>
-            Connect / Import ▾
+          <button className="qh-btn outline" onClick={() => { setAddDialogOpen(true); setAddTab(localEditor ? 'import' : 'connect'); setFormError(null); }}>
+            {localEditor ? 'Import from ZIP' : 'Connect / Import ▾'}
           </button>
           <div className="qh-menu-anchor qh-new-anchor">
             <button className="qh-btn primary" onClick={() => setNewMenuOpen((v) => !v)}>
@@ -1851,7 +1884,7 @@ export default function ProjectsHome({
             )}
           </div>
           {/* Sign-in status + button. Renders nothing when auth is off. */}
-          <SignInStatus className="qh-auth" />
+          {!localEditor && <SignInStatus className="qh-auth" />}
           <div className="qh-menu-anchor qh-avatar-anchor">
             <button
               className="qh-avatar"
@@ -1932,7 +1965,7 @@ export default function ProjectsHome({
                     {colorScheme === 'auto' ? 'Auto' : colorScheme === 'dark' ? 'Dark' : 'Light'} ▾
                   </span>
                 </button>
-                {onSwitchToClassicUi && (
+                {!localEditor && onSwitchToClassicUi && (
                   <>
                     <div className="qh-menu-divider" />
                     <button className="qh-menu-item" onClick={onSwitchToClassicUi}>
@@ -1973,11 +2006,11 @@ export default function ProjectsHome({
           <div className="qh-empty-state">
             <div className="qh-empty-icon" aria-hidden="true"><FilePlusIcon size={24} /></div>
             <h2>No projects yet</h2>
-            <p>Create your first Quarto project, or connect to one a collaborator shared.</p>
+            <p>{localEditor ? 'Create your first Quarto project, or import one from a ZIP archive.' : 'Create your first Quarto project, or connect to one a collaborator shared.'}</p>
             <div className="qh-empty-actions">
               <button className="qh-btn primary" onClick={() => setNewMenuOpen(true)}>＋ New project</button>
-              <button className="qh-btn outline" onClick={() => { setAddDialogOpen(true); setAddTab('connect'); }}>
-                Connect / Import
+              <button className="qh-btn outline" onClick={() => { setAddDialogOpen(true); setAddTab(localEditor ? 'import' : 'connect'); }}>
+                {localEditor ? 'Import from ZIP' : 'Connect / Import'}
               </button>
             </div>
           </div>
@@ -2187,7 +2220,7 @@ export default function ProjectsHome({
             }}
           >
             <div className="dialog-content">
-              <p className="qh-dialog-hint">Renames it for everyone subscribed to it.</p>
+              <p className="qh-dialog-hint">{localEditor ? 'Renames this collection.' : 'Renames it for everyone subscribed to it.'}</p>
               <label className="qh-field-label" htmlFor="qh-rename-collection">Name</label>
               <input
                 id="qh-rename-collection"
@@ -2336,7 +2369,7 @@ export default function ProjectsHome({
                   <option key={s.id} value={s.id}>{s.name}</option>
                 ))}
               </select>
-              {showServerField ? (
+              {!localEditor && (showServerField ? (
                 <>
                   <label className="qh-field-label" htmlFor="qh-new-server">Sync server</label>
                   <input
@@ -2351,7 +2384,7 @@ export default function ProjectsHome({
                   Syncs to {serverHost(newServer)}{' '}
                   <button type="button" className="qh-link" onClick={() => setShowServerField(true)}>Change…</button>
                 </div>
-              )}
+              ))}
             </div>
             <div className="dialog-actions">
               <button type="button" className="qh-btn outline" onClick={() => setNewDialogChoice(null)}>Cancel</button>
@@ -2372,12 +2405,12 @@ export default function ProjectsHome({
         >
           <div className="dialog-content">
             <div className="qh-tabs">
-              <button
+              {!localEditor && <button
                 className={`qh-tab ${addTab === 'connect' ? 'active' : ''}`}
                 onClick={() => { setAddTab('connect'); setFormError(null); }}
               >
                 Connect by link or ID
-              </button>
+              </button>}
               <button
                 className={`qh-tab ${addTab === 'import' ? 'active' : ''}`}
                 onClick={() => { setAddTab('import'); setFormError(null); }}
@@ -2386,7 +2419,7 @@ export default function ProjectsHome({
               </button>
             </div>
             {formError && <div className="qh-error inline">{formError}</div>}
-            {addTab === 'connect' ? (
+            {addTab === 'connect' && !localEditor ? (
               <form onSubmit={handleConnect}>
                 <label className="qh-field-label" htmlFor="qh-connect-input">Paste a share link or project ID</label>
                 <input
@@ -2465,7 +2498,7 @@ export default function ProjectsHome({
       )}
 
       {/* Mounted only while open, so every open is a fresh dialog (bd-cp9wzu6o) */}
-      {showLinkDialog && (
+      {showLinkDialog && !localEditor && (
         <ShareDialog
           isOpen
           shareableUrl={projectSetLinkUrl}

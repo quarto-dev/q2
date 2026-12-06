@@ -302,27 +302,44 @@ Phase 0 baseline, 2026-12-04:
 
 **Write first and confirm failing:**
 
-- [ ] Add runtime-mode tests: local selection requires the dedicated build flag; local/preview flags are incompatible; a query parameter cannot bypass the production auth gate; local mode mounts no auth providers or pre-auth hash handling and disables ephemeral-watchdog behavior.
-- [ ] Add workspace tests proving local create/open/root operations use the existing IndexedDB adapter + `network: 'none'`, the local sentinel, stable local authors, and no auth/preview/health/server calls. Cover example seeding, import, duplicate, ZIP export, peek refresh, and collection repositories so no direct connection bypasses the policy or selects memory storage.
-- [ ] Add route/component tests proving local home uses `ProjectsHome`, `#/p/...` editor routes work, unsupported routes redirect to `#/`, and sharing, presence, executor, subscription, native-service, debug-server, connection, and classic-UI controls are disabled. Pre-set `localStorage.quartoDebug=1` and prove no debug API installs. Editing, ZIP, document-import, Download As, comments/branches, and PDF controls remain available.
-- [ ] Add preview-routing tests for default/`html`, `q2-preview`, `revealjs`, `q2-dashboard`, and `q2-slides` through `Q2SandboxedPreviewIframe`; prove `q2-debug`, `q2-html-render`, and resolver-class-`preview` formats show the unsupported-format pane and never mount `MorphIframe` or same-origin `Q2PreviewIframe`.
-- [ ] Extend import/download/PDF runner-selection tests to prove hosted-local always uses the existing browser WASM path and never constructs native runners, including when Pandoc is lazy-loaded or a conversion fails; assert that no second conversion-policy source is introduced.
-- [ ] Add lock tests for non-blocking acquisition, immediate second-tab refusal, pending-request cancellation, release on unmount, rejected requests, unsupported Web Locks, and StrictMode remounts.
-- [ ] Add bootstrap failure tests proving corrupt/unavailable storage produces actionable UI rather than an identity-loading spinner, plus persistence-status tests for successful flushed writes and sticky quota/security errors, including rescuing an in-memory imported/converted document.
-- [ ] Add sandbox messaging tests for expected source and origin, a parent origin that cannot be rebound, and rejection of wrong-origin or navigated-frame renderer/VFS messages.
+- [x] Add runtime-mode tests: local selection requires the dedicated build flag; local/preview flags are incompatible; a query parameter cannot bypass the production auth gate; local mode mounts no auth providers or pre-auth hash handling and disables ephemeral-watchdog behavior.
+- [x] Add workspace tests proving local create/open/root operations use the existing IndexedDB adapter + `network: 'none'`, the local sentinel, stable local authors, and no auth/preview/health/server calls. Cover example seeding, import, duplicate, ZIP export, peek refresh, and collection repositories so no direct connection bypasses the policy or selects memory storage.
+- [x] Add route/component tests proving local home uses `ProjectsHome`, `#/p/...` editor routes work, unsupported routes redirect to `#/`, and sharing, presence, executor, subscription, native-service, debug-server, connection, and classic-UI controls are disabled. Pre-set `localStorage.quartoDebug=1` and prove no debug API installs. Editing, ZIP, document-import, Download As, comments/branches, and PDF controls remain available.
+- [x] Add preview-routing tests for default/`html`, `q2-preview`, `revealjs`, `q2-dashboard`, and `q2-slides` through `Q2SandboxedPreviewIframe`; prove `q2-debug`, `q2-html-render`, and resolver-class-`preview` formats show the unsupported-format pane and never mount `MorphIframe` or same-origin `Q2PreviewIframe`.
+- [x] Extend import/download/PDF runner-selection tests to prove hosted-local always uses the existing browser WASM path and never constructs native runners, including when Pandoc is lazy-loaded or a conversion fails; assert that no second conversion-policy source is introduced.
+- [x] Add lock tests for non-blocking acquisition, immediate second-tab refusal, pending-request cancellation, release on unmount, rejected requests, unsupported Web Locks, and StrictMode remounts.
+- [x] Add bootstrap failure tests proving corrupt/unavailable storage produces actionable UI rather than an identity-loading spinner, plus persistence-status tests for successful flushed writes and sticky quota/security errors, including rescuing an in-memory imported/converted document.
+- [x] Add sandbox messaging tests for expected source and origin, a parent origin that cannot be rebound, and rejection of wrong-origin or navigated-frame renderer/VFS messages.
 
 **Implement:**
 
-- [ ] Wire the runtime/repository capabilities, local root/projects, existing IndexedDB adapter/metadata database, `quarto-hub` branch stores, and lock into the shared workspace and root entry point.
-- [ ] Route every foreground and background repository operation through the same policy; gate every server-oriented hook, legacy migration, collaboration route, and HTTP error-classification path.
-- [ ] Keep import, download, and PDF preview on the existing `isPreviewEmbed()` browser conversion path; enable their existing controls and diagnostics without adding a parallel conversion selector.
-- [ ] Route only the supported preview list through the separate-origin sandbox, render the unsupported-format pane for full-DOM/extension formats, add source/origin validation and parent-origin pinning, and hide unsupported server/collaboration controls and the classic-UI switch.
-- [ ] Add local persistence, storage-quota, conversion-cache, and unexecuted-cell explanations and error/rescue UI.
+- [x] Wire the runtime/repository capabilities, local root/projects, existing IndexedDB adapter/metadata database, `quarto-hub` branch stores, and lock into the shared workspace and root entry point.
+- [x] Route every foreground and background repository operation through the same policy; gate every server-oriented hook, legacy migration, collaboration route, and HTTP error-classification path.
+- [x] Keep import, download, and PDF preview on the existing `isPreviewEmbed()` browser conversion path; enable their existing controls and diagnostics without adding a parallel conversion selector.
+- [x] Route only the supported preview list through the separate-origin sandbox, render the unsupported-format pane for full-DOM/extension formats, add source/origin validation and parent-origin pinning, and hide unsupported server/collaboration controls and the classic-UI switch.
+- [x] Add local persistence, storage-quota, conversion-cache, and unexecuted-cell explanations and error/rescue UI.
 
 **Verify and commit:**
 
-- [ ] Run focused Vitest, the existing browser import/download/PDF suites, `npm run test:ci -w hub-client`, and sync-client tests/builds.
-- [ ] Commit at a clean boundary with the required changelog follow-up; do not push.
+- [x] Run focused Vitest, the existing browser import/download/PDF suites, `npm run test:ci -w hub-client`, and sync-client tests/builds.
+- [x] Commit at a clean boundary with the required changelog follow-up; do not push.
+
+Phase 3 verification, 2026-12-06:
+
+- `npm run test:ci -w hub-client` passed 2,024 unit, 258 integration, and 509 real-WASM tests. The sync-client suite passed 229 tests and its build; the preview-runtime suite passed 104 tests and its build. Twenty Chromium import/download tests and two PDF-viewer tests passed. `npm run build:all -w hub-client`, including the service-worker precache check, also passed.
+- `cargo fmt --check`, workspace Clippy with warnings denied, `cargo xtask lint`, and the hub-client CSS lint passed. The full Rust workspace suite passed all 20,952 tests using the official Pandoc 3.13 package unpacked into the scratch directory; the system Pandoc 3.12.1 had caused five environment-related book-test failures before that rerun. Changed-file ESLint reported no errors and three existing `Workspace.tsx` dependency warnings. The repository-wide `npm run lint -w hub-client` remains red on its pre-existing baseline of 190 errors, including untouched files.
+- The real static-editor smoke used these commands and a Vite static server on `127.0.0.1:5180`, with no q2 binary, hub, or application API:
+
+  ```bash
+  VITE_LOCAL_EDITOR=1 VITE_PREVIEW_EMBED=0 VITE_EPHEMERAL_STORAGE=0 \
+    VITE_GOOGLE_CLIENT_ID= VITE_E2E= VITE_DISABLE_PWA=1 VITE_PANDOC_WASM=1 \
+    VITE_DEFAULT_SYNC_SERVER=local://browser \
+    VITE_Q2_SANDBOXED_PREVIEW_URL=q2-sandboxed-preview/index.html \
+    npm run build -w hub-client
+  node "\$PA_SCRATCH_DIR/local-editor-smoke.mjs"
+  ```
+
+  The browser created and edited a project, rendered `# Local smoke` and `Persistent browser text.`, completed the save barrier, and showed the same inspected Monaco and preview content after an immediate reload. IndexedDB contained `automerge`, `quarto-cache`, and `quarto-hub`, with `local://browser` in the hub records. A second tab was refused. There were no `/auth`, `/api`, `/health`, or `/ws` requests, no WebSockets, and no page errors. The screenshot was inspected. The smoke exposed and led to fixes for the Web Locks `signal` + `ifAvailable` incompatibility and VFS clearing before WASM initialization. It used the development same-origin sandbox fallback; the production two-origin artifact and network checks remain Phase 4 work.
 
 ### Phase 4 — Produce the static artifact and prove it without q2
 

@@ -29,7 +29,7 @@ import {
 } from '@quarto/quarto-sync-client';
 import type { Repo } from '@automerge/automerge-repo';
 
-import { vfsAddFile, vfsAddBinaryFile, vfsRemoveFile, vfsClear, initWasm, type ProjectFile } from './wasmRenderer';
+import { vfsAddFile, vfsAddBinaryFile, vfsRemoveFile, vfsClear, initWasm, isWasmReady, type ProjectFile } from './wasmRenderer';
 
 // Re-export types for use in other components
 export type { ConnectOptions, Patch, EditorContentChange, FileEntry, ActorIdentity, CaptureRef, CreateBinaryFileResult, CreateFileIfAbsentResult, CreateProjectOptions, CreateProjectResult, DisconnectOptions, SyncDiagnostics, DocInventoryEntry };
@@ -182,12 +182,12 @@ export async function connect(syncServerUrl: string, indexDocId: string, authorI
  */
 export async function disconnect(options?: DisconnectOptions): Promise<void> {
   const operationGeneration = ++generation;
-  if (!options?.flush) vfsClear();
+  if (!options?.flush && isWasmReady()) vfsClear();
   if (client) {
     if (options === undefined) await client.disconnect();
     else await client.disconnect(options);
   }
-  if (options?.flush && generation === operationGeneration) vfsClear();
+  if (options?.flush && generation === operationGeneration && isWasmReady()) vfsClear();
 }
 
 export async function flush(): Promise<void> {

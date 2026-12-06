@@ -20,7 +20,11 @@ import { Repo } from '@automerge/automerge-repo';
 import type { DocHandle, DocumentId, StorageAdapterInterface } from '@automerge/automerge-repo';
 import { from as automergeFrom, save as automergeSerialize } from '@automerge/automerge';
 import { BrowserWebSocketClientAdapter } from '@automerge/automerge-repo-network-websocket';
-import { repoStorageAdapter } from './ephemeralStorage';
+import {
+  LOCAL_EDITOR_SYNC_SERVER,
+  repositoryConnectionPolicy,
+} from './repositoryPolicy';
+import { resolveEditorRuntime } from './editorRuntime';
 import { resolveSyncServerUrl } from '../utils/routing';
 import { fetchAuthMe } from './authService';
 import { CollectionConnectError } from './collectionConnectError';
@@ -76,13 +80,15 @@ interface CollectionConnection {
   syncServer: string;
   handle: DocHandle<ProjectSetDocument>;
   cleanup: () => void;
+  server?: ServerConnection;
 }
 
 interface ServerConnection {
   repo: Repo;
   storageAdapter: StorageAdapterInterface;
-  wsAdapter: BrowserWebSocketClientAdapter;
-  /** Resolved ws(s) URL the adapter connects to. */
+  wsAdapter?: BrowserWebSocketClientAdapter;
+  syncServer: string;
+  network: 'websocket' | 'none';
   url: string;
   /** Number of collection connections using this server. */
   refCount: number;
@@ -336,25 +342,31 @@ function notifyChange(): void {
  * of connection order.
  */
 function acquireServer(syncServerUrl: string): ServerConnection {
-  const resolved = resolveSyncServerUrl(syncServerUrl);
+  const resolved = resolveEditorRuntime().kind === 'local-editor'
+    ? LOCAL_EDITOR_SYNC_SERVER
+    : resolveSyncServerUrl(syncServerUrl);
   let server = servers.get(resolved);
   if (!server) {
-    const wsAdapter = new BrowserWebSocketClientAdapter(resolved);
-    const storageAdapter = repoStorageAdapter();
+    const policy = repositoryConnectionPolicy(syncServerUrl);
+    const storageAdapter = policy.storageAdapter;
+    const wsAdapter = policy.network === 'websocket'
+      ? new BrowserWebSocketClientAdapter(policy.resolvedSyncServer)
+      : undefined;
     const repo = new Repo({
-      network: [wsAdapter],
-      // Ephemeral storage mode (q2 preview embed build) keeps the
-      // document cache in memory — see ephemeralStorage.ts.
+      network: wsAdapter ? [wsAdapter] : [],
       storage: storageAdapter,
     });
     const conn: ServerConnection = {
       repo,
       storageAdapter,
       wsAdapter,
-      url: resolved,
+      syncServer: policy.syncServer,
+      network: policy.network,
+      url: policy.resolvedSyncServer,
       refCount: 0,
       connectedPeers: 0,
       whenConnected(timeoutMs: number): Promise<boolean> {
+        if (conn.network === 'none') return Promise.resolve(false);
         if (conn.connectedPeers > 0) return Promise.resolve(true);
         return new Promise((resolve) => {
           let timer: ReturnType<typeof setTimeout>;
@@ -384,14 +396,12 @@ function acquireServer(syncServerUrl: string): ServerConnection {
   return server;
 }
 
-function releaseServer(syncServerUrl: string, expected?: ServerConnection): void {
-  const resolved = resolveSyncServerUrl(syncServerUrl);
-  const server = servers.get(resolved);
-  if (!server || (expected && server !== expected)) return;
+function releaseServer(server?: ServerConnection): void {
+  if (!server || servers.get(server.url) !== server) return;
   server.refCount--;
   if (server.refCount <= 0) {
     server.wsAdapter?.disconnect();
-    servers.delete(resolved);
+    servers.delete(server.url);
   }
 }
 
@@ -493,7 +503,7 @@ async function findCollectionDoc(
     firstError = err;
   }
   assertGeneration(operationGeneration);
-  if (!isRetriableFindError(firstError)) {
+  if (server.network === 'none' || !isRetriableFindError(firstError)) {
     throw new CollectionConnectError('unknown', docId, firstError);
   }
 
@@ -555,26 +565,27 @@ async function connectCollectionAtGeneration(
     const handle = await findCollectionDoc(server, docId, resolvedTuning, operationGeneration);
     assertGeneration(operationGeneration);
 
-    // Report connection state in the background: cache hits resolve
-    // before the websocket has finished connecting.
-    void server
-      .whenConnected(resolvedTuning.connectWaitMs)
-      .then((online) => {
-        if (generation === operationGeneration) onConnectionChange?.(online);
-      });
+    if (server.network === 'websocket') {
+      void server
+        .whenConnected(resolvedTuning.connectWaitMs)
+        .then((online) => {
+          if (generation === operationGeneration) onConnectionChange?.(online);
+        });
+    }
 
     const onChange = () => notifyChange();
     handle.on('change', onChange);
     const conn: CollectionConnection = {
       docId: pointer.projectSetDocId,
-      syncServer: pointer.syncServer,
+      syncServer: server.syncServer,
       handle,
       cleanup: () => handle.off('change', onChange),
+      server,
     };
     connections.set(conn.docId, conn);
     return snapshotOf(conn);
   } catch (err) {
-    releaseServer(pointer.syncServer, server);
+    releaseServer(server);
     if (generation !== operationGeneration) throw operationCancelled();
     throw err;
   }
@@ -628,12 +639,13 @@ async function createCollectionAtGeneration(
 ): Promise<string> {
   assertGeneration(operationGeneration);
   const server = acquireServer(syncServerUrl);
-  // Report connection state in the background, as connectCollection does.
-  void server
-    .whenConnected(DEFAULT_CONNECT_TUNING.connectWaitMs)
-    .then((online) => {
-      if (generation === operationGeneration) onConnectionChange?.(online);
-    });
+  if (server.network === 'websocket') {
+    void server
+      .whenConnected(DEFAULT_CONNECT_TUNING.connectWaitMs)
+      .then((online) => {
+        if (generation === operationGeneration) onConnectionChange?.(online);
+      });
+  }
 
   const initial = {
     projects: {},
@@ -650,9 +662,10 @@ async function createCollectionAtGeneration(
   handle.on('change', onChange);
   const conn: CollectionConnection = {
     docId: handle.documentId,
-    syncServer: syncServerUrl,
+    syncServer: server.syncServer,
     handle,
     cleanup: () => handle.off('change', onChange),
+    server,
   };
   connections.set(conn.docId, conn);
   notifyChange();
@@ -667,7 +680,7 @@ export function disconnectCollection(collectionDocId: string): void {
   if (!conn) return;
   conn.cleanup();
   connections.delete(collectionDocId);
-  releaseServer(conn.syncServer);
+  releaseServer(conn.server);
   notifyChange();
 }
 

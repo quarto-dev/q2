@@ -12,6 +12,8 @@
  * every await has a timeout so a lost message can't leak a listener.
  */
 
+import { parentMessageChannel } from './parentMessageChannel';
+
 interface UrlResponseMessage {
     type: 'url_response';
     id: string;
@@ -30,7 +32,7 @@ const requestVFS = (id: string, path: string): Promise<UrlResponseMessage> =>
         const handleMessage = (event: MessageEvent) => {
             // Only the embedding window may answer VFS requests — a forged
             // url_response would inject attacker bytes as document assets.
-            if (event.source !== window.parent) return;
+            if (!parentMessageChannel.accepts(event)) return;
             const data = event.data as UrlResponseMessage | undefined;
             if (data?.type === 'url_response' && data.id === id) {
                 window.removeEventListener('message', handleMessage);
@@ -43,7 +45,7 @@ const requestVFS = (id: string, path: string): Promise<UrlResponseMessage> =>
             reject(new Error(`VFS request timed out: ${path}`));
         }, REQUEST_TIMEOUT_MS);
         window.addEventListener('message', handleMessage);
-        window.parent.postMessage({ type: 'url', id, path }, '*');
+        parentMessageChannel.post({ type: 'url', id, path });
     });
 
 export const init = async () => {

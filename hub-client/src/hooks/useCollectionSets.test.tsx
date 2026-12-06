@@ -43,7 +43,10 @@ vi.mock('../services/localDurability', () => ({
 import { useCollectionSets } from './useCollectionSets';
 import * as projectSetStorage from '../services/projectSetStorage';
 import * as projectSetService from '../services/projectSetService';
+import * as projectStorage from '../services/projectStorage';
+import { importProjectsAndReconcile, reconcileIntoConnectedProjectSet } from '../services/projectSetReconciler';
 import { isLocalEditor } from '../services/localDurability';
+import { LOCAL_EDITOR_SYNC_SERVER } from '../services/repositoryPolicy';
 
 const ROOT = { projectSetDocId: 'automerge:root', syncServer: 'ws://hub/ws' };
 const rootSnapshot = {
@@ -62,6 +65,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.unstubAllEnvs();
+  localStorage.clear();
 });
 
 describe('useCollectionSets lifecycle', () => {
@@ -132,6 +137,126 @@ describe('useCollectionSets local durability', () => {
     expect(projectSetService.flush).toHaveBeenCalledOnce();
     expect(vi.mocked(projectSetStorage.addCollectionPointer).mock.invocationCallOrder[0])
       .toBeLessThan(vi.mocked(projectSetService.flush).mock.invocationCallOrder[0]!);
+  });
+});
+
+describe('useCollectionSets local workspace policy', () => {
+  beforeEach(() => {
+    vi.stubEnv('VITE_LOCAL_EDITOR', '1');
+    vi.stubEnv('VITE_PREVIEW_EMBED', '0');
+    vi.mocked(isLocalEditor).mockReturnValue(true);
+    vi.mocked(projectSetService.connectCollections).mockResolvedValue({
+      connected: [{ ...rootSnapshot, syncServer: LOCAL_EDITOR_SYNC_SERVER }],
+      failed: [],
+    });
+    vi.mocked(projectSetService.listCollections).mockReturnValue([
+      { ...rootSnapshot, syncServer: LOCAL_EDITOR_SYNC_SERVER },
+    ]);
+    vi.mocked(projectSetService.createCollection).mockResolvedValue('automerge:new-root');
+  });
+
+  it('treats a browser with legacy project rows as fresh without reading or migrating them', async () => {
+    vi.mocked(projectSetStorage.getCollectionPointers).mockResolvedValue([]);
+
+    const { result } = renderHook(() => useCollectionSets());
+
+    await waitFor(() => expect(result.current[0].status).toBe('needs-setup'));
+    expect(projectStorage.listProjects).not.toHaveBeenCalled();
+    expect(result.current[0].legacyProjects).toEqual([]);
+  });
+
+  it('skips share reconciliation and legacy collection migration, and retains the local sentinel', async () => {
+    localStorage.setItem('qh-collections-v1', JSON.stringify([
+      { id: 'legacy', name: 'Legacy', projectIds: ['automerge:old'] },
+    ]));
+
+    const { result } = renderHook(() => useCollectionSets());
+
+    await waitFor(() => expect(result.current[0].status).toBe('connected'));
+    expect(reconcileIntoConnectedProjectSet).not.toHaveBeenCalled();
+    expect(projectSetService.createCollection).not.toHaveBeenCalled();
+    expect(localStorage.getItem('qh-collections-v1')).not.toBeNull();
+    expect(result.current[1].getSyncServer()).toBe(LOCAL_EDITOR_SYNC_SERVER);
+  });
+
+  it('records a newly created local root under the sentinel without localStorage migration', async () => {
+    vi.mocked(projectSetStorage.getCollectionPointers).mockResolvedValue([]);
+    localStorage.setItem('qh-collections-v1', JSON.stringify([]));
+    const { result } = renderHook(() => useCollectionSets());
+    await waitFor(() => expect(result.current[0].status).toBe('needs-setup'));
+
+    await act(async () => {
+      await result.current[1].createProjectSet('wss://remote.example');
+    });
+
+    expect(projectSetService.createCollection).toHaveBeenCalledWith(
+      LOCAL_EDITOR_SYNC_SERVER,
+      'My projects',
+    );
+    expect(projectSetStorage.addCollectionPointer).toHaveBeenCalledWith({
+      projectSetDocId: 'automerge:new-root',
+      syncServer: LOCAL_EDITOR_SYNC_SERVER,
+    });
+    expect(projectSetStorage.setProjectSetPointer).toHaveBeenCalledWith(
+      'automerge:new-root',
+      LOCAL_EDITOR_SYNC_SERVER,
+    );
+    expect(localStorage.getItem('qh-collections-v1')).not.toBeNull();
+  });
+
+  it('never imports legacy project rows through the migration action in local mode', async () => {
+    vi.mocked(projectSetStorage.getCollectionPointers).mockResolvedValue([]);
+    const { result } = renderHook(() => useCollectionSets());
+    await waitFor(() => expect(result.current[0].status).toBe('needs-setup'));
+
+    await act(async () => {
+      await result.current[1].migrateProjects('wss://remote.example');
+    });
+
+    expect(projectStorage.listProjects).not.toHaveBeenCalled();
+    expect(projectSetService.addProjectsBulk).not.toHaveBeenCalled();
+    expect(projectSetStorage.addCollectionPointer).toHaveBeenCalledWith({
+      projectSetDocId: 'automerge:new-root',
+      syncServer: LOCAL_EDITOR_SYNC_SERVER,
+    });
+  });
+
+  it('rewrites imported project and collection pointers to the local sentinel', async () => {
+    vi.mocked(importProjectsAndReconcile).mockResolvedValue({
+      imported: 1,
+      reconciled: 1,
+      connected: true,
+    });
+    const { result } = renderHook(() => useCollectionSets());
+    await waitFor(() => expect(result.current[0].status).toBe('connected'));
+    const imported = JSON.stringify({
+      schemaVersion: 5,
+      projects: [{
+        id: 'p1',
+        indexDocId: 'automerge:p1',
+        syncServer: 'wss://remote.example',
+        description: 'Imported',
+        createdAt: '2026-12-01T00:00:00.000Z',
+        lastAccessed: '2026-12-01T00:00:00.000Z',
+      }],
+      collections: [{
+        projectSetDocId: 'automerge:team',
+        syncServer: 'wss://remote.example',
+        name: 'Team',
+      }],
+    });
+
+    await act(async () => {
+      await result.current[1].importProjects(imported);
+    });
+
+    const json = vi.mocked(importProjectsAndReconcile).mock.calls[0][0];
+    const sanitized = JSON.parse(json) as {
+      projects: Array<{ syncServer: string }>;
+      collections: Array<{ syncServer: string }>;
+    };
+    expect(sanitized.projects[0].syncServer).toBe(LOCAL_EDITOR_SYNC_SERVER);
+    expect(sanitized.collections[0].syncServer).toBe(LOCAL_EDITOR_SYNC_SERVER);
   });
 });
 

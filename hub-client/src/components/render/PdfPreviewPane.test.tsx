@@ -80,6 +80,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.unstubAllEnvs();
 });
 
 describe('PdfPreviewPane in the preview embed', () => {
@@ -92,6 +93,27 @@ describe('PdfPreviewPane in the preview embed', () => {
     expect(nativeCreated).toBe(1);
     expect(controllerOptions).toEqual([]);
     expect(starts).toEqual([{ path: '/p/doc.qmd', projectKey: undefined, content: '# typed', metadata: { 'book-scope': 'chapter' } }]);
+  });
+});
+
+describe('PdfPreviewPane in the hosted local editor', () => {
+  it('uses the browser controller for startup and conversion failure, never the native controller', async () => {
+    vi.stubEnv('VITE_LOCAL_EDITOR', '1');
+    vi.stubEnv('VITE_PREVIEW_EMBED', '0');
+    embedFlag = false;
+    render(<PdfPreviewPane path="/p/doc.qmd" content="# typed" />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(nativeCreated).toBe(0);
+    expect(controllerOptions).toEqual([{ warm: true }]);
+    expect(starts).toEqual([{ path: '/p/doc.qmd', projectKey: undefined }]);
+
+    setStatus({ phase: 'failed', clickId: 1, format: FORMAT, state: 'typst-error', diagnostics: [], notices: [], message: 'browser conversion failed' });
+    expect(screen.getByTestId('pdf-preview-error').textContent).toContain('browser conversion failed');
+    expect(nativeCreated).toBe(0);
+    expect(controllerOptions).toEqual([{ warm: true }]);
   });
 });
 

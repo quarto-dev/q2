@@ -39,6 +39,11 @@ import { render } from '@testing-library/react';
 const capturedAstIframeProps: any[] = [];
 const capturedPreviewIframeProps: any[] = [];
 const capturedSandboxedIframeProps: any[] = [];
+const runtime = vi.hoisted(() => ({ kind: 'hub-unauthenticated' }));
+
+vi.mock('../../services/editorRuntime', () => ({
+  resolveEditorRuntime: () => ({ kind: runtime.kind }),
+}));
 
 vi.mock('./q2-debug/Q2DebugIframe', () => ({
   Q2DebugIframe: (props: any) => {
@@ -75,6 +80,10 @@ vi.mock('./ReactAstSlideRenderer', () => ({
 
 // Imported after vi.mock so the mocks are in place.
 import ReactRenderer from './ReactRenderer';
+
+beforeEach(() => {
+  runtime.kind = 'hub-unauthenticated';
+});
 
 function astWithRenderComponents(paths: string[]): string {
   return JSON.stringify({
@@ -334,6 +343,38 @@ describe('ReactRenderer format routing', () => {
     // Positive sentinel: the slide path was actually taken.
     expect(queryByTestId('slide-sentinel')).not.toBeNull();
   });
+});
+
+describe('ReactRenderer hosted-local format routing', () => {
+  beforeEach(() => {
+    runtime.kind = 'local-editor';
+    capturedAstIframeProps.length = 0;
+    capturedPreviewIframeProps.length = 0;
+    capturedSandboxedIframeProps.length = 0;
+  });
+
+  it.each(['q2-preview', 'revealjs', 'q2-dashboard', 'q2-slides'])(
+    'routes %s through Q2SandboxedPreviewIframe only',
+    (format) => {
+      const { queryByTestId } = mountForRouting(format);
+      expect(capturedSandboxedIframeProps.length).toBeGreaterThan(0);
+      expect(capturedPreviewIframeProps).toHaveLength(0);
+      expect(capturedAstIframeProps).toHaveLength(0);
+      expect(queryByTestId('slide-sentinel')).toBeNull();
+    },
+  );
+
+  it.each(['q2-debug', 'q2-html-render', 'acm-html'])(
+    'shows the unsupported-format pane for %s without an active iframe',
+    (format) => {
+      const { queryByTestId } = mountForRouting(format);
+      expect(queryByTestId('unsupported-format-pane')).not.toBeNull();
+      expect(capturedSandboxedIframeProps).toHaveLength(0);
+      expect(capturedPreviewIframeProps).toHaveLength(0);
+      expect(capturedAstIframeProps).toHaveLength(0);
+      expect(queryByTestId('slide-sentinel')).toBeNull();
+    },
+  );
 });
 
 describe('ReactRenderer render-components gate (Plan 2A item 13)', () => {

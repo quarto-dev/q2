@@ -19,6 +19,7 @@ import {
   getSyncClient,
   getDocInventory,
   applyEditorOperations,
+  disconnect,
   isFileBinary,
   setImmediateFileChangeCallback,
   importProjectFromZip,
@@ -27,6 +28,7 @@ import {
   _getCallbacksForTesting,
 } from './automergeSync';
 import { createMockSyncClient, type MockSyncClient } from './test-utils/mockSyncClient';
+import { isWasmReady, vfsClear } from './wasmRenderer';
 
 // Mock the wasmRenderer module to avoid WASM initialization
 vi.mock('./wasmRenderer', () => ({
@@ -35,6 +37,7 @@ vi.mock('./wasmRenderer', () => ({
   vfsRemoveFile: vi.fn(),
   vfsClear: vi.fn(),
   initWasm: vi.fn().mockResolvedValue(undefined),
+  isWasmReady: vi.fn(() => true),
 }));
 
 describe('automergeSync', () => {
@@ -82,6 +85,15 @@ describe('automergeSync', () => {
 
     it('getSyncClient is null', () => {
       expect(getSyncClient()).toBeNull();
+    });
+
+    it('disconnects without touching the VFS before WASM initializes', async () => {
+      vi.mocked(isWasmReady).mockReturnValue(false);
+
+      await disconnect();
+      await disconnect({ flush: true });
+
+      expect(vfsClear).not.toHaveBeenCalled();
     });
   });
 

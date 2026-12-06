@@ -67,6 +67,8 @@ const mocks = vi.hoisted(() => {
     inviteProps: { current: null as { signedIn: boolean } | null },
     connect: vi.fn(),
     createNewProject: vi.fn(),
+    storageAdapter: vi.fn(),
+    branchInitialize: vi.fn(),
     projectFlush: vi.fn(),
     projectInventory: vi.fn(),
     projectDisconnect: vi.fn(),
@@ -75,6 +77,9 @@ const mocks = vi.hoisted(() => {
     collectionSets: vi.fn(),
     useAuth: vi.fn(),
     previewSession: vi.fn(),
+    executionChannel: vi.fn(),
+    startWatchdog: vi.fn(),
+    debugInstall: vi.fn(),
     getFileContent: vi.fn(),
     getUserIdentity: vi.fn(),
     updateUserName: vi.fn(),
@@ -108,6 +113,16 @@ vi.mock('./services/projectStorage', () => ({
   getProjectByIndexDocId: vi.fn(),
 }));
 
+vi.mock('./services/ephemeralStorage', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./services/ephemeralStorage')>()),
+  repoStorageAdapter: () => mocks.storageAdapter(),
+}));
+
+vi.mock('./services/branchService', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./services/branchService')>()),
+  initializeBranchService: () => mocks.branchInitialize(),
+}));
+
 vi.mock('./services/projectSetService', () => ({
   flush: (...args: unknown[]) => mocks.collectionFlush(...args),
   disconnect: (...args: unknown[]) => mocks.collectionDisconnect(...args),
@@ -118,7 +133,11 @@ vi.mock('./services/seedExamples', () => ({
   seedExampleProjects: (...args: unknown[]) => mocks.seedExampleProjects(...args),
 }));
 
-vi.mock('./services/debugApi', () => ({ installDebugApi: vi.fn(() => undefined) }));
+vi.mock('./services/debugApi', () => ({ installDebugApi: (...args: unknown[]) => mocks.debugInstall(...args) }));
+vi.mock('./services/ephemeralServerWatchdog', () => ({
+  probeHealth: vi.fn(),
+  startEphemeralServerWatchdog: (...args: unknown[]) => mocks.startWatchdog(...args),
+}));
 
 vi.mock('./services/userSettings', () => ({
   getUserIdentity: () => mocks.getUserIdentity(),
@@ -164,10 +183,19 @@ vi.mock('./hooks/useAuth', () => ({
 vi.mock('./hooks/useAuthProbe', () => ({ useAuthProbe: vi.fn() }));
 vi.mock('./hooks/useSessionKeepAlive', () => ({ useSessionKeepAlive: vi.fn() }));
 vi.mock('./hooks/useExecutionChannel', () => ({
-  useExecutionChannel: () => ({ executors: [], requestExecution: vi.fn() }),
+  useExecutionChannel: (...args: unknown[]) => {
+    mocks.executionChannel(...args);
+    return { executors: [], requestExecution: vi.fn() };
+  },
 }));
 vi.mock('./hooks/usePreviewSession', () => ({
-  usePreviewSession: () => mocks.previewSession(),
+  usePreviewSession: (enabled?: boolean) => mocks.previewSession(enabled),
+}));
+
+vi.mock('./components/LocalWorkspaceGate', () => ({
+  default: ({ children }: { children: ReactNode }) => (
+    <div data-testid="local-workspace-gate-stub">{children}</div>
+  ),
 }));
 
 vi.mock('./auth/AuthProvider', () => ({
@@ -285,6 +313,8 @@ beforeEach(() => {
   mocks.inviteProps.current = null;
   mocks.connect.mockResolvedValue([]);
   mocks.createNewProject.mockResolvedValue({ indexDocId: 'new-index', files: [] });
+  mocks.storageAdapter.mockImplementation(() => ({ id: Symbol('storage-adapter') }));
+  mocks.branchInitialize.mockResolvedValue(undefined);
   mocks.projectFlush.mockResolvedValue(undefined);
   mocks.projectInventory.mockReturnValue([]);
   mocks.projectDisconnect.mockResolvedValue(undefined);
@@ -304,6 +334,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  localStorage.removeItem('quartoDebug');
+  localStorage.removeItem('qh-ui-variant');
   vi.unstubAllEnvs();
 });
 
@@ -395,6 +427,22 @@ describe('authentication gate', () => {
     expect(view.queryByTestId('login-screen-stub')).toBeNull();
     expect(mocks.collectionSets).toHaveBeenCalled();
     expect(mocks.useAuth).not.toHaveBeenCalled();
+  });
+
+  it('mounts the hosted-local workspace inside its lock without authentication', async () => {
+    vi.stubEnv('VITE_LOCAL_EDITOR', '1');
+    vi.stubEnv('VITE_PREVIEW_EMBED', '0');
+    vi.stubEnv('VITE_GOOGLE_CLIENT_ID', '');
+    mocks.auth.loading = false;
+    const view = render(<App />);
+
+    await waitFor(() => expect(view.getByTestId('projects-home-stub')).toBeTruthy());
+    expect(view.getByTestId('local-workspace-gate-stub')).toBeTruthy();
+    expect(view.queryByTestId('login-screen-stub')).toBeNull();
+    expect(mocks.useAuth).not.toHaveBeenCalled();
+    expect(mocks.previewSession).toHaveBeenCalledWith(false);
+    expect(mocks.executionChannel).toHaveBeenCalledWith(false, null);
+    expect(mocks.startWatchdog).not.toHaveBeenCalled();
   });
 
   it('disconnects an open project and collections before showing the login gate', async () => {
@@ -659,6 +707,147 @@ function renderLocalWorkspace(onTeardown?: (teardown: () => Promise<void>) => vo
 }
 
 const scaffold = [{ path: 'index.qmd', content_type: 'text' as const, content: '# Durable' }];
+
+describe('hosted-local workspace policy', () => {
+  it('creates projects with the local sentinel, fresh IndexedDB adapter, and no network', async () => {
+    vi.stubEnv('VITE_EPHEMERAL_STORAGE', '1');
+    renderLocalWorkspace();
+    await waitFor(() => expect(mocks.homeProps.current).toBeTruthy());
+
+    await act(async () => {
+      await mocks.homeProps.current!.onProjectCreated(
+        scaffold,
+        'Local project',
+        'default',
+        'wss://remote.example',
+      );
+    });
+
+    expect(mocks.createNewProject).toHaveBeenCalledOnce();
+    const options = mocks.createNewProject.mock.calls[0][0] as Record<string, unknown>;
+    expect(options).toMatchObject({
+      syncServer: 'local://browser',
+      storage: 'indexeddb',
+      network: 'none',
+      storageAdapter: mocks.storageAdapter.mock.results[0].value,
+    });
+    expect(mocks.projectStorageAdd).toHaveBeenCalledWith(
+      'new-index',
+      'local://browser',
+      'Local project',
+    );
+  });
+
+  it('opens remote-looking metadata with stable local authorship and no server resolution', async () => {
+    renderLocalWorkspace();
+    await waitFor(() => expect(mocks.homeProps.current).toBeTruthy());
+
+    await act(async () => {
+      await mocks.homeProps.current!.onSelectProject(ENTRY);
+    });
+
+    expect(mocks.resolveAuthorId).not.toHaveBeenCalled();
+    expect(mocks.connect).toHaveBeenCalledOnce();
+    const args = mocks.connect.mock.calls[0];
+    expect(args[0]).toBe('local://browser');
+    expect(args[2]).toBe('author-user-1');
+    expect(args[5]).toMatchObject({
+      storage: 'indexeddb',
+      network: 'none',
+      storageAdapter: mocks.storageAdapter.mock.results[0].value,
+    });
+  });
+
+  it('forces ProjectsHome, redirects collaboration routes, and never installs debug APIs', async () => {
+    localStorage.setItem('qh-ui-variant', 'classic');
+    localStorage.setItem('quartoDebug', '1');
+    window.location.hash = '#/join-collection/collection-1?name=Team&from=Grace';
+    const view = renderLocalWorkspace();
+
+    await waitFor(() => expect(view.getByTestId('projects-home-stub')).toBeTruthy());
+    await waitFor(() => expect(window.location.hash).toBe('#/'));
+    expect(view.queryByTestId('project-selector-stub')).toBeNull();
+    expect(view.queryByTestId('invite-landing-stub')).toBeNull();
+    expect(mocks.debugInstall).not.toHaveBeenCalled();
+  });
+
+  it('shows an actionable storage error instead of an identity-loading spinner', async () => {
+    mocks.getUserIdentity.mockRejectedValue(new Error('IndexedDB is unavailable'));
+    const view = renderLocalWorkspace();
+
+    await waitFor(() => expect(view.getByRole('alert')).toBeTruthy());
+    expect(view.getByRole('alert').textContent).toMatch(/IndexedDB|browser storage/i);
+    expect(view.getByRole('button', { name: /reload/i })).toBeTruthy();
+    expect(view.queryByTestId('projects-home-stub')).toBeNull();
+  });
+
+  it('preloads local branch records before mounting the workspace', async () => {
+    const preload = deferred<void>();
+    mocks.branchInitialize.mockReturnValue(preload.promise);
+    const view = renderLocalWorkspace();
+
+    await waitFor(() => expect(mocks.branchInitialize).toHaveBeenCalledOnce());
+    expect(view.queryByTestId('projects-home-stub')).toBeNull();
+    await act(async () => preload.resolve());
+    await waitFor(() => expect(view.getByTestId('projects-home-stub')).toBeTruthy());
+  });
+
+  it('surfaces corrupt local branch storage instead of mounting the editor', async () => {
+    mocks.branchInitialize.mockRejectedValue(new Error('Branch store is corrupt'));
+    const view = renderLocalWorkspace();
+
+    await waitFor(() => expect(view.getByRole('alert').textContent).toMatch(/Branch store is corrupt/i));
+    expect(view.queryByTestId('projects-home-stub')).toBeNull();
+    expect(mocks.connect).not.toHaveBeenCalled();
+  });
+
+  it('does not clear a branch preload failure when identity loading finishes later', async () => {
+    const identity = deferred<typeof mocks.identity>();
+    mocks.getUserIdentity.mockReturnValue(identity.promise);
+    mocks.branchInitialize.mockRejectedValue(new Error('Branch store is corrupt'));
+    const view = renderLocalWorkspace();
+    await waitFor(() => expect(view.getByRole('alert').textContent).toMatch(/Branch store is corrupt/i));
+
+    await act(async () => identity.resolve({ ...mocks.identity }));
+
+    expect(view.getByRole('alert').textContent).toMatch(/Branch store is corrupt/i);
+    expect(view.queryByTestId('projects-home-stub')).toBeNull();
+  });
+
+  it('shows browser persistence status and keeps save failures sticky', async () => {
+    const view = renderLocalWorkspace();
+    await waitFor(() => expect(view.getByText('Stored in this browser')).toBeTruthy());
+
+    act(() => {
+      persistenceReporter.report({ operation: 'save', error: new Error('Quota exceeded') });
+    });
+    await waitFor(() => expect(view.getByRole('alert').textContent).toMatch(/may not survive reload/i));
+
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+    await waitFor(() => expect(mocks.projectFlush).toHaveBeenCalled());
+    expect(view.getByRole('alert').textContent).toMatch(/may not survive reload/i);
+  });
+
+  it('shows the storage explanation only on the project selector', async () => {
+    const view = renderLocalWorkspace();
+    await waitFor(() => expect(mocks.homeProps.current).toBeTruthy());
+    expect(view.getByText('Stored in this browser')).toBeTruthy();
+
+    await act(async () => {
+      await mocks.homeProps.current!.onSelectProject(ENTRY);
+    });
+    await waitFor(() => expect(view.getByTestId('editor-stub')).toBeTruthy());
+
+    expect(view.queryByText('Stored in this browser')).toBeNull();
+    expect(view.queryByText('Keep a ZIP backup of projects you cannot afford to lose.')).toBeNull();
+
+    act(() => {
+      persistenceReporter.report({ operation: 'save', error: new Error('Quota exceeded') });
+    });
+    await waitFor(() => expect(view.getByRole('alert').textContent).toMatch(/may not survive reload/i));
+    expect(view.queryByText('Stored in this browser')).toBeNull();
+  });
+});
 
 describe('local workspace durability completion', () => {
   it('does not finish creation until metadata and the project-set barrier finish', async () => {

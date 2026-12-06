@@ -30,11 +30,13 @@ import * as projectSetService from '../services/projectSetService';
 import type { CollectionSnapshot } from '../services/projectSetService';
 import * as projectStorage from '../services/projectStorage';
 import { isLocalEditor, reportLocalFlush } from '../services/localDurability';
+import { defaultRepositorySyncServer, LOCAL_EDITOR_SYNC_SERVER } from '../services/repositoryPolicy';
 import {
   reconcileIntoConnectedProjectSet,
   importProjectsAndReconcile,
   type ImportReconcileResult,
 } from '../services/projectSetReconciler';
+import { parseProjectListImport, PROJECT_LIST_EXPORT_VERSION } from '../services/projectListExport';
 import type { ProjectEntry } from '@quarto/preview-renderer/types/project';
 
 // ============================================================================
@@ -176,7 +178,23 @@ async function migrateLocalCollections(
 // Hook
 // ============================================================================
 
+function localProjectListImport(json: string): string {
+  const parsed = parseProjectListImport(json);
+  return JSON.stringify({
+    schemaVersion: PROJECT_LIST_EXPORT_VERSION,
+    projects: parsed.projects.map((project) => ({
+      ...project,
+      syncServer: LOCAL_EDITOR_SYNC_SERVER,
+    })),
+    collections: parsed.collections.map((collection) => ({
+      ...collection,
+      syncServer: LOCAL_EDITOR_SYNC_SERVER,
+    })),
+  });
+}
+
 export function useCollectionSets(enabled = true): [CollectionSetsState, CollectionSetsActions] {
+  const localEditor = isLocalEditor();
   const [status, setStatus] = useState<CollectionsStatus>('loading');
   const [collections, setCollections] = useState<CollectionSnapshot[]>([]);
   const [unreachable, setUnreachable] = useState<CollectionSetsState['unreachable']>([]);
@@ -212,7 +230,7 @@ export function useCollectionSets(enabled = true): [CollectionSetsState, Collect
 
   // Reconcile share-route IDB writes into the root set once connected
   useEffect(() => {
-    if (!enabled || status !== 'connected') return;
+    if (!enabled || localEditor || status !== 'connected') return;
     const generation = generationRef.current;
     let cancelled = false;
     (async () => {
@@ -228,7 +246,7 @@ export function useCollectionSets(enabled = true): [CollectionSetsState, Collect
       }
     })();
     return () => { cancelled = true; };
-  }, [enabled, status, operationIsCurrent]);
+  }, [enabled, status, operationIsCurrent, localEditor]);
 
   /** Connect everything from the pointer array; run local migration. */
   const connectAll = useCallback(async (pointers: CollectionPointerEntry[]) => {
@@ -246,28 +264,29 @@ export function useCollectionSets(enabled = true): [CollectionSetsState, Collect
     }
     setUnreachable(failed);
 
-    // Name the root when it has none (pre-collections document)
     const root = connected[0];
+    if (root) syncServerRef.current = root.syncServer;
     if (root && !root.name) {
       projectSetService.renameCollection(root.docId, DEFAULT_ROOT_NAME);
     }
 
-    // One-time legacy localStorage collections migration
-    try {
-      await migrateLocalCollections(
-        pointers[0].syncServer,
-        () => operationIsCurrent(generation),
-      );
-    } catch (err) {
-      if (operationIsCurrent(generation)) {
-        console.error('[collections] local migration failed (will retry next load):', err);
+    if (!localEditor) {
+      try {
+        await migrateLocalCollections(
+          pointers[0].syncServer,
+          () => operationIsCurrent(generation),
+        );
+      } catch (err) {
+        if (operationIsCurrent(generation)) {
+          console.error('[collections] local migration failed (will retry next load):', err);
+        }
       }
     }
 
     if (!operationIsCurrent(generation)) return;
     setCollections(projectSetService.listCollections());
     setStatus('connected');
-  }, [operationIsCurrent]);
+  }, [operationIsCurrent, localEditor]);
 
   /** Read the pointers and enter the state machine: connect when there
    * is something to connect to, otherwise report which setup is needed. */
@@ -278,6 +297,11 @@ export function useCollectionSets(enabled = true): [CollectionSetsState, Collect
       if (!operationIsCurrent(generation)) return;
       if (pointers.length > 0) {
         await connectAll(pointers);
+        return;
+      }
+      if (localEditor) {
+        setLegacyProjects([]);
+        setStatus('needs-setup');
         return;
       }
       const legacy = await projectStorage.listProjects();
@@ -293,7 +317,7 @@ export function useCollectionSets(enabled = true): [CollectionSetsState, Collect
       setError(err instanceof Error ? err.message : String(err));
       setStatus('error');
     }
-  }, [connectAll, operationIsCurrent]);
+  }, [connectAll, operationIsCurrent, localEditor]);
 
   // Initialize on mount
   useEffect(() => {
@@ -322,23 +346,27 @@ export function useCollectionSets(enabled = true): [CollectionSetsState, Collect
     generation: number,
   ): Promise<boolean> => {
     if (!operationIsCurrent(generation)) return false;
-    await addCollectionPointer({ projectSetDocId: docId, syncServer });
+    const rootServer = localEditor ? defaultRepositorySyncServer() : syncServer;
+    await addCollectionPointer({ projectSetDocId: docId, syncServer: rootServer });
     if (!operationIsCurrent(generation)) return false;
-    await setProjectSetPointer(docId, syncServer);
+    await setProjectSetPointer(docId, rootServer);
     if (!operationIsCurrent(generation)) return false;
-    syncServerRef.current = syncServer;
+    syncServerRef.current = rootServer;
     return true;
-  }, [operationIsCurrent]);
+  }, [operationIsCurrent, localEditor]);
 
   const createProjectSet = useCallback(async (syncServer: string) => {
     const generation = generationRef.current;
     if (!operationIsCurrent(generation)) return;
     setStatus('connecting');
     setError(null);
+    const server = localEditor ? defaultRepositorySyncServer() : syncServer;
     try {
-      const docId = await projectSetService.createCollection(syncServer, DEFAULT_ROOT_NAME);
-      if (!await establishRoot(docId, syncServer, generation)) return;
-      await migrateLocalCollections(syncServer, () => operationIsCurrent(generation));
+      const docId = await projectSetService.createCollection(server, DEFAULT_ROOT_NAME);
+      if (!await establishRoot(docId, server, generation)) return;
+      if (!localEditor) {
+        await migrateLocalCollections(server, () => operationIsCurrent(generation));
+      }
       if (!operationIsCurrent(generation)) return;
       setCollections(projectSetService.listCollections());
       setStatus('connected');
@@ -347,17 +375,20 @@ export function useCollectionSets(enabled = true): [CollectionSetsState, Collect
       setError(err instanceof Error ? err.message : String(err));
       setStatus('error');
     }
-  }, [establishRoot, operationIsCurrent]);
+  }, [establishRoot, operationIsCurrent, localEditor]);
 
   const linkProjectSet = useCallback(async (projectSetDocId: string, syncServer: string) => {
     const generation = generationRef.current;
     if (!operationIsCurrent(generation)) return;
     setStatus('connecting');
     setError(null);
+    const server = localEditor ? defaultRepositorySyncServer() : syncServer;
     try {
-      await projectSetService.connectCollection({ projectSetDocId, syncServer });
-      if (!await establishRoot(projectSetDocId, syncServer, generation)) return;
-      await migrateLocalCollections(syncServer, () => operationIsCurrent(generation));
+      await projectSetService.connectCollection({ projectSetDocId, syncServer: server });
+      if (!await establishRoot(projectSetDocId, server, generation)) return;
+      if (!localEditor) {
+        await migrateLocalCollections(server, () => operationIsCurrent(generation));
+      }
       if (!operationIsCurrent(generation)) return;
       setCollections(projectSetService.listCollections());
       setStatus('connected');
@@ -366,70 +397,80 @@ export function useCollectionSets(enabled = true): [CollectionSetsState, Collect
       setError(err instanceof Error ? err.message : String(err));
       setStatus('error');
     }
-  }, [establishRoot, operationIsCurrent]);
+  }, [establishRoot, operationIsCurrent, localEditor]);
 
   const migrateProjects = useCallback(async (syncServer: string) => {
     const generation = generationRef.current;
     if (!operationIsCurrent(generation)) return;
     setStatus('connecting');
     setError(null);
+    const server = localEditor ? defaultRepositorySyncServer() : syncServer;
     try {
-      const docId = await projectSetService.createCollection(syncServer, DEFAULT_ROOT_NAME);
+      const docId = await projectSetService.createCollection(server, DEFAULT_ROOT_NAME);
       if (!operationIsCurrent(generation)) return;
-      const legacy = await projectStorage.listProjects();
-      if (!operationIsCurrent(generation)) return;
-      if (legacy.length > 0) {
-        const added = projectSetService.addProjectsBulk(
-          legacy.map((p) => ({
-            indexDocId: p.indexDocId,
-            syncServer: p.syncServer,
-            description: p.description,
-            lastAccessed: p.lastAccessed,
-          })),
-          docId,
-        );
-        console.log(`Migrated ${added} project(s) to the root collection`);
+      if (!localEditor) {
+        const legacy = await projectStorage.listProjects();
+        if (!operationIsCurrent(generation)) return;
+        if (legacy.length > 0) {
+          const added = projectSetService.addProjectsBulk(
+            legacy.map((p) => ({
+              indexDocId: p.indexDocId,
+              syncServer: p.syncServer,
+              description: p.description,
+              lastAccessed: p.lastAccessed,
+            })),
+            docId,
+          );
+          console.log(`Migrated ${added} project(s) to the root collection`);
+        }
       }
-      if (!await establishRoot(docId, syncServer, generation)) return;
-      await migrateLocalCollections(syncServer, () => operationIsCurrent(generation));
+      if (!await establishRoot(docId, server, generation)) return;
+      if (!localEditor) {
+        await migrateLocalCollections(server, () => operationIsCurrent(generation));
+      }
       if (!operationIsCurrent(generation)) return;
       setCollections(projectSetService.listCollections());
       setLegacyProjects([]);
       setStatus('connected');
     } catch (err) {
       if (!operationIsCurrent(generation)) return;
-      setError(
-        'Could not reach sync server — your projects are safe, migration will retry automatically. ' +
-        (err instanceof Error ? err.message : String(err)),
-      );
-      setStatus('needs-migration');
+      const detail = err instanceof Error ? err.message : String(err);
+      setError(localEditor
+        ? detail
+        : 'Could not reach sync server — your projects are safe, migration will retry automatically. ' + detail);
+      setStatus(localEditor ? 'error' : 'needs-migration');
     }
-  }, [establishRoot, operationIsCurrent]);
+  }, [establishRoot, operationIsCurrent, localEditor]);
 
   const mergeIntoProjectSet = useCallback(async (projectSetDocId: string, syncServer: string) => {
     const generation = generationRef.current;
     if (!operationIsCurrent(generation)) return;
     setStatus('connecting');
     setError(null);
+    const server = localEditor ? defaultRepositorySyncServer() : syncServer;
     try {
-      await projectSetService.connectCollection({ projectSetDocId, syncServer });
+      await projectSetService.connectCollection({ projectSetDocId, syncServer: server });
       if (!operationIsCurrent(generation)) return;
-      const legacy = await projectStorage.listProjects();
-      if (!operationIsCurrent(generation)) return;
-      if (legacy.length > 0) {
-        const added = projectSetService.addProjectsBulk(
-          legacy.map((p) => ({
-            indexDocId: p.indexDocId,
-            syncServer: p.syncServer,
-            description: p.description,
-            lastAccessed: p.lastAccessed,
-          })),
-          projectSetDocId,
-        );
-        console.log(`Merged ${added} project(s) into the root collection`);
+      if (!localEditor) {
+        const legacy = await projectStorage.listProjects();
+        if (!operationIsCurrent(generation)) return;
+        if (legacy.length > 0) {
+          const added = projectSetService.addProjectsBulk(
+            legacy.map((p) => ({
+              indexDocId: p.indexDocId,
+              syncServer: p.syncServer,
+              description: p.description,
+              lastAccessed: p.lastAccessed,
+            })),
+            projectSetDocId,
+          );
+          console.log(`Merged ${added} project(s) into the root collection`);
+        }
       }
-      if (!await establishRoot(projectSetDocId, syncServer, generation)) return;
-      await migrateLocalCollections(syncServer, () => operationIsCurrent(generation));
+      if (!await establishRoot(projectSetDocId, server, generation)) return;
+      if (!localEditor) {
+        await migrateLocalCollections(server, () => operationIsCurrent(generation));
+      }
       if (!operationIsCurrent(generation)) return;
       setCollections(projectSetService.listCollections());
       setLegacyProjects([]);
@@ -437,9 +478,9 @@ export function useCollectionSets(enabled = true): [CollectionSetsState, Collect
     } catch (err) {
       if (!operationIsCurrent(generation)) return;
       setError(err instanceof Error ? err.message : String(err));
-      setStatus('needs-migration');
+      setStatus(localEditor ? 'error' : 'needs-migration');
     }
-  }, [establishRoot, operationIsCurrent]);
+  }, [establishRoot, operationIsCurrent, localEditor]);
 
   // ---- root-set compat operations ----
 
@@ -482,12 +523,12 @@ export function useCollectionSets(enabled = true): [CollectionSetsState, Collect
   }, []);
 
   const importProjects = useCallback(async (json: string): Promise<ImportReconcileResult> => {
-    const result = await importProjectsAndReconcile(json);
+    const result = await importProjectsAndReconcile(localEditor ? localProjectListImport(json) : json);
     if (result.reconciled > 0) {
       refresh();
     }
     return result;
-  }, [refresh]);
+  }, [refresh, localEditor]);
 
   const getProjectSetDocId = useCallback(() => projectSetService.getProjectSetDocId(), []);
   const getSyncServer = useCallback(() => syncServerRef.current, []);
@@ -503,11 +544,11 @@ export function useCollectionSets(enabled = true): [CollectionSetsState, Collect
     if (!operationIsCurrent(generation)) throw collectionOperationCancelled();
     await addCollectionPointer({ projectSetDocId: docId, syncServer: server });
     if (!operationIsCurrent(generation)) throw collectionOperationCancelled();
-    if (isLocalEditor()) await reportLocalFlush(() => projectSetService.flush());
+    if (localEditor) await reportLocalFlush(() => projectSetService.flush());
     if (!operationIsCurrent(generation)) throw collectionOperationCancelled();
     refresh();
     return docId;
-  }, [refresh, operationIsCurrent]);
+  }, [refresh, operationIsCurrent, localEditor]);
 
   const subscribeCollection = useCallback(async (projectSetDocId: string, syncServer: string) => {
     const generation = generationRef.current;

@@ -168,6 +168,7 @@ function selectDefaultFile(files: FileEntry[]): FileEntry | null {
 }
 
 export default function Editor({ project, files, folders, fileContents, binaryFileVersions, onDisconnect, onContentOperations, route, onNavigateToFile, identities, captures, executorsOnline, onRequestExecution, isOnline, sessionEphemeral, banner, userName }: Props) {
+  const localEditor = isLocalEditor();
   // View mode for pane sizing
   const { viewMode } = useViewMode();
 
@@ -1240,12 +1241,12 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
             <ProjectTopBar
               projectName={project.description}
               onChooseNewProject={onDisconnect}
-              onShare={handleShare}
+              onShare={localEditor ? undefined : handleShare}
             />
             <SidebarTabs
               disabled={replayState.isActive}
               headerExtras={(id) =>
-                id === 'files' ? (
+                id === 'files' && !localEditor ? (
                   <SyncStatusBadge
                     scope="project"
                     currentFilePath={currentFile?.path ?? null}
@@ -1274,8 +1275,8 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
                         onMoveFolder={handleMoveFolder}
                         onDeleteFile={handleDeleteFile}
                         onRenameFile={handleRenameFile}
-                        onOpenInNewTab={handleOpenInNewTab}
-                        onCopyLink={handleCopyLink}
+                        onOpenInNewTab={localEditor ? undefined : handleOpenInNewTab}
+                        onCopyLink={localEditor ? undefined : handleCopyLink}
                         onOpenSearch={() => setShowSearchDialog(true)}
                         importDocument={
                           importEnabled
@@ -1300,6 +1301,7 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
                     <ProjectTab
                       project={project}
                       onExportZip={exportProjectAsZip}
+                      showSyncServer={!localEditor}
                     />
                   );
                 case 'status':
@@ -1310,6 +1312,7 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
                       userCount={userCount}
                       remoteUsers={remoteUsers}
                       isOnline={isOnline}
+                      showCollaborators={!localEditor}
                     />
                   );
                 case 'settings':
@@ -1361,10 +1364,10 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
           </div>
         )}
 
-        {!isFullscreenPreview && sessionEphemeral && <EphemeralSessionBanner />}
+        {!isFullscreenPreview && !localEditor && sessionEphemeral && <EphemeralSessionBanner />}
 
         {/* Invite welcome banner (bd-fxdcxbpq) or other host-provided chrome. */}
-        {!isFullscreenPreview && banner}
+        {!isFullscreenPreview && !localEditor && banner}
 
         {!isFullscreenPreview && unlocatedErrors.length > 0 && (
           <div className="diagnostics-banner">
@@ -1467,10 +1470,10 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
                 replayActiveRef={replayActiveRef}
                 replayIsActive={replayState.isActive}
                 activeBranchId={activeBranchId}
-                presenceEnabled={activeBranchId === null}
+                presenceEnabled={!localEditor && activeBranchId === null}
                 wasmStatus={wasmStatus}
                 onContentChange={setContent}
-                onPresenceChange={setRemoteUsers}
+                onPresenceChange={localEditor ? undefined : setRemoteUsers}
                 onMount={handleEditorMount}
               />
               )}
@@ -1530,7 +1533,7 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
           )}
           {/* Hidden in fullscreen: the execution status strip would read
               as a stray dark bar above the presented document. */}
-          {!isFullscreenPreview && (
+          {!isFullscreenPreview && !localEditor && (
             <PreviewStatusBar
               path={currentFile?.path ?? null}
               executorsOnline={!!executorsOnline}
@@ -1605,11 +1608,13 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
               previewUnavailable || (currentFormat !== 'q2-debug' && currentFormat !== 'q2-preview')
             }
             statusSlot={
-              <SyncStatusBadge
-                scope="document"
-                currentFilePath={currentFile?.path ?? null}
-                verbose
-              />
+              localEditor ? null : (
+                <SyncStatusBadge
+                  scope="document"
+                  currentFilePath={currentFile?.path ?? null}
+                  verbose
+                />
+              )
             }
           />
         </div>
@@ -1686,7 +1691,7 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
       )}
 
       {/* Share project dialog — mounted only while open (bd-cp9wzu6o) */}
-      {showShareDialog && (
+      {showShareDialog && !localEditor && (
         <ShareDialog
           isOpen
           shareableUrl={shareableUrl}

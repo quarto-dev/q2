@@ -9,6 +9,7 @@ vi.mock('./wasmRenderer', () => ({
   vfsRemoveFile: vi.fn(),
   vfsClear: vi.fn(),
   initWasm: vi.fn().mockResolvedValue(undefined),
+  isWasmReady: vi.fn(() => true),
 }));
 
 function clientStub() {

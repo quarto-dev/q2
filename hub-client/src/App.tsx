@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import AuthenticatedHubGate from './components/auth/AuthenticatedHubGate';
+import LocalWorkspaceGate from './components/LocalWorkspaceGate';
 import Workspace from './Workspace';
 import type { WorkspaceSession } from './Workspace';
 import { resolveEditorRuntime } from './services/editorRuntime';
@@ -18,11 +19,10 @@ function capturePendingShare(): ShareRoute | null {
 
 function App() {
   const runtime = resolveEditorRuntime();
-  const [pendingShare, setPendingShare] = useState<ShareRoute | null>(capturePendingShare);
+  const [pendingShare, setPendingShare] = useState<ShareRoute | null>(() =>
+    runtime.kind === 'local-editor' ? null : capturePendingShare(),
+  );
 
-  if (runtime.kind === 'local-editor') {
-    throw new Error('The hosted local editor runtime is not available in this build');
-  }
   if (runtime.kind === 'hub-authenticated') {
     return (
       <AuthenticatedHubGate
@@ -31,12 +31,18 @@ function App() {
       />
     );
   }
-  return (
+
+  const workspace = (
     <Workspace
       session={UNAUTHENTICATED_WORKSPACE_SESSION}
       pendingShare={pendingShare}
       onPendingShareChange={setPendingShare}
     />
+  );
+  return runtime.kind === 'local-editor' ? (
+    <LocalWorkspaceGate>{workspace}</LocalWorkspaceGate>
+  ) : (
+    workspace
   );
 }
 

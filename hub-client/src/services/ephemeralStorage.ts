@@ -22,7 +22,10 @@ import { createIndexedDbPersistenceAdapter } from './indexedDbPersistence';
  * resetting the module graph.
  */
 export function isEphemeralStorage(): boolean {
-  return import.meta.env.VITE_EPHEMERAL_STORAGE === '1';
+  return (
+    resolveEditorRuntime().kind !== 'local-editor' &&
+    import.meta.env.VITE_EPHEMERAL_STORAGE === '1'
+  );
 }
 
 /**
