@@ -186,7 +186,11 @@ end
 -- into one place instead of three copies that must be kept identical.
 local function assign_order(tbl, order_data)
   if order_data ~= nil then
-    tbl.order = { order = order_data.order, section = order_data.section }
+    -- `chapter` is the chapter component Rust composed for a merged book
+    -- (plan 2.2, D13); vendored `crossref/format.lua` composes it with
+    -- `order`. nil outside a chapters-mode merged book.
+    tbl.order = { order = order_data.order, section = order_data.section,
+                  chapter = order_data.chapter }
   end
 end
 

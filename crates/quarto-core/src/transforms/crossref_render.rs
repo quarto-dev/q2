@@ -323,7 +323,11 @@ fn inject_header_number(h: &mut Header, terms: Option<&LanguageTerms>, fs: &Floa
         source_info: source_info.clone(),
         attr_source: AttrSourceInfo::empty(),
     }));
-    let mut prefix = if h.level == 1 && fs.chapter_seed.as_ref().is_some_and(|s| s.is_appendix) {
+    // The appendix state is per heading: a seeded standalone chapter has it
+    // on its seed, a merged book on the heading's own stamp (plan 2.1).
+    let appendix = fs.chapter_seed.as_ref().is_some_and(|s| s.is_appendix)
+        || h.attr.2.contains_key("quarto-book-item-appendix");
+    let mut prefix = if h.level == 1 && appendix {
         super::docx_heading_numbers::appendix_prefix(&fs.meta, terms, number_span, &source_info)
     } else {
         vec![number_span, Inline::Space(Space { source_info })]
@@ -514,7 +518,7 @@ pub(crate) fn format_crossref_number(
     let appendix = chapter_seed.is_some_and(|s| s.is_appendix);
     format!(
         "{}.{}",
-        format_chapter_index(chapter, appendix),
+        format_chapter_index(chapter, appendix, None),
         order.order
     )
 }
@@ -1540,7 +1544,12 @@ fn sec_ref_text(
     } else {
         kind.to_string()
     };
-    let num = format_section_number(&section, fs.max_heading, in_appendix);
+    let appendix_start = node
+        .plain_data
+        .get("appendix_start")
+        .and_then(|v| v.as_u64())
+        .and_then(|n| u32::try_from(n).ok());
+    let num = format_section_number(&section, fs.max_heading, in_appendix, appendix_start);
     (kind, (!num.is_empty()).then_some(num))
 }
 
@@ -2584,6 +2593,7 @@ mod tests {
             order: crate::crossref::index::Order { section, order },
             caption: None,
             in_appendix,
+            chapter: None,
             source_info: si(),
         }
     }

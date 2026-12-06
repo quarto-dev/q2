@@ -152,6 +152,9 @@ fn aggregate_impl(
                     &entry.order.section,
                     inv.index.max_heading,
                     entry.in_appendix,
+                    // Standalone chapters are seeded: `section[0]` is
+                    // already appendix-local, so there is no offset.
+                    None,
                 )
             } else {
                 // `None` seed (unnumbered chapter) composes flat, matching
@@ -231,6 +234,7 @@ mod tests {
             order: Order { section, order },
             caption,
             in_appendix: false,
+            chapter: None,
             source_info: SourceInfo::original(FileId(0), 0, 0),
         }
     }
