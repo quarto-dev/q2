@@ -332,8 +332,11 @@ fn run_cmd(root: &Path, program: &str, args: &[&str]) -> Result<()> {
 
 fn preflight(root: &Path) -> Result<()> {
     let advice = "run `npm install` from the repository root (Node 24, `.nvmrc`), then `cargo xtask dev-setup`";
-    if !root.join("node_modules").is_dir() {
-        bail!("node_modules is missing: {advice}");
+    // A stale install can have `node_modules` yet lack a tool the build runs.
+    for tool in ["cross-env", "vite", "tsc"] {
+        if !root.join("node_modules/.bin").join(tool).exists() {
+            bail!("node_modules is missing or stale (no `{tool}`): {advice}");
+        }
     }
     let ok = nested_command("wasm-bindgen")
         .arg("--version")
