@@ -23,6 +23,10 @@ WASM rebuild is needed for a changelog-only edit.
 
 -->
 
+### 2026-12-06
+
+- [`c171e63c9`](https://github.com/quarto-dev/q2/commits/c171e63c9): Browser-local projects now use fewer IndexedDB reads and transactions when saving, loading branches, and deleting data
+
 ### 2026-12-04
 
 - [`bad8ce5d2`](https://github.com/quarto-dev/q2/commits/bad8ce5d2): Browser-local editing now flushes project, collection, and branch writes to IndexedDB at save and close boundaries, and safely reclaims deleted local data without removing shared documents
