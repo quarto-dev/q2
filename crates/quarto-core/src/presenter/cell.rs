@@ -445,9 +445,14 @@ pub(crate) fn is_included_graphic(o: &CellOutput) -> bool {
     matches!(o, CellOutput::DisplayData { metadata, .. } if included_graphic(metadata).is_some())
 }
 
+/// Whether `o` shows a plot. `application/pdf` counts: a TeX target's kernel (matplotlib's PDF
+/// backend) shows each figure as PDF only, and without it the plot count of such a cell is 0 and
+/// a labeled `fig-subcap` cell is not a group (GH #7045).
 pub(crate) fn is_plot_output(o: &CellOutput) -> bool {
     matches!(o, CellOutput::DisplayData { data, .. }
-        if ["image/svg+xml", "image/png", "image/jpeg"].iter().any(|m| data.contains_key(*m)))
+        if ["image/svg+xml", "image/png", "image/jpeg", "application/pdf"]
+            .iter()
+            .any(|m| data.contains_key(*m)))
 }
 
 /// The `.cell` div around `body`, or `body` alone when `results = "asis"` needs no div.
@@ -2740,6 +2745,30 @@ mod option_tests {
             "{md}"
         );
         assert!(md.trim_end().ends_with("\nA group\n:::"), "{md}");
+    }
+
+    #[test]
+    fn a_jupyter_cell_with_label_caption_subcaps_and_layout_is_a_group() {
+        // GH #7045 (bd-5xu1nkxf): the options as a Jupyter cell's `#|` lines resolve them.
+        let yaml = "label: fig-charts\nfig-pos: t\nfig-cap: Charts\nfig-subcap:\n  - First\n  - Second\nlayout-ncol: 2\n";
+        let parsed = quarto_yaml::parse(yaml).expect("test YAML parses");
+        let o = CellOptions::from_config(Some(&crate::cell_options::options_to_config(parsed).0))
+            .with_target(crate::presenter::inline::InlineTarget::from_format("latex"));
+        // A TeX target's kernel (matplotlib's PDF backend) shows each figure as `application/pdf`
+        // only; the plot count must see them or the cell is not a group.
+        let pdf = || {
+            let mut data = std::collections::HashMap::new();
+            data.insert("application/pdf".to_string(), serde_json::json!(PNG));
+            CellOutput::DisplayData {
+                data,
+                metadata: Default::default(),
+            }
+        };
+        let md = render_figs(&o, vec![pdf(), pdf()]);
+        assert!(md.contains("::: {#fig-charts .cell"), "{md}");
+        assert!(md.contains("){#fig-charts-1"), "{md}");
+        assert!(md.contains("){#fig-charts-2"), "{md}");
+        assert!(md.trim_end().ends_with("\nCharts\n:::"), "{md}");
     }
 
     #[test]

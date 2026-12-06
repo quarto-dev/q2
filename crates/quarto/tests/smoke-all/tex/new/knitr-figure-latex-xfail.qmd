@@ -6,7 +6,6 @@ _quarto:
     run:
       requires: [knitr]
     latex:
-      expect-fail: "plan 3.6: a knitr cell with fig-pos: t writes a bare \\begin{figure}, without [t] (the same gap as 7045)"
       ensureFileRegexMatches:
         -
           - '\\begin\{figure\}\[t\]'

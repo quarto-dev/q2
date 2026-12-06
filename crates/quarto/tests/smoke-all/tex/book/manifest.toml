@@ -64,3 +64,20 @@ gates = ["compile"]
 path = "pdf-book/appendix.qmd"
 feature = "book projects (pdf)"
 gates = ["compile"]
+
+[[fixture]]
+path = "chapter-prefix/index.qmd"
+feature = "book projects (latex)"
+plan = "4.2"
+
+[[fixture]]
+path = "chapter-prefix/chapter1.qmd"
+feature = "book projects (latex)"
+
+[[fixture]]
+path = "chapter-prefix/chapter2.qmd"
+feature = "book projects (latex)"
+
+[[fixture]]
+path = "chapter-prefix/appendix.qmd"
+feature = "book projects (latex)"

@@ -9,7 +9,6 @@ _quarto:
     run:
       requires: [knitr]
     pdf:
-      expect-fail: "plan 4.2: with tbl-cap-location: bottom the longtable caption is not placed as Quarto 1 places it"
       ensureLatexFileRegexMatches:
         -
           - '\\begin\{longtable\}[\s\S]+\\caption\{.*T7[^}]+\}[\s\S]+\\tabularnewline\s+\\end\{longtable\}'

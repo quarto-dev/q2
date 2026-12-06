@@ -67,7 +67,8 @@ pub struct ManifestEntry {
     /// `split-of = "<path>"`: this document is the expected-failure twin of
     /// another entry, split off by the LaTeX test audit (plan 3.2) so that the
     /// original keeps only live assertions. The twin carries the failing ones
-    /// under its own `expect-fail` tag.
+    /// under its own `expect-fail` tag until a fix removes the tag; a fixed
+    /// twin stays as a live document with an empty `expect-fail` (plan 5.2).
     pub split_of: Option<String>,
 }
 
@@ -199,21 +200,14 @@ pub fn check_manifest_dir(dir: &Path) -> Vec<String> {
                 entry.path
             ));
         }
-        if let Some(original) = &entry.split_of {
-            if !entries.iter().any(|e| &e.path == original) {
-                problems.push(format!(
-                    "{}: {} split-of `{original}` is not listed",
-                    dir.display(),
-                    entry.path
-                ));
-            }
-            if entry.expect_fail.is_empty() {
-                problems.push(format!(
-                    "{}: {} is a split twin without an expect-fail tag of its own",
-                    dir.display(),
-                    entry.path
-                ));
-            }
+        if let Some(original) = &entry.split_of
+            && !entries.iter().any(|e| &e.path == original)
+        {
+            problems.push(format!(
+                "{}: {} split-of `{original}` is not listed",
+                dir.display(),
+                entry.path
+            ));
         }
         for gate in &entry.gates {
             if !KNOWN_GATES.contains(&gate.as_str()) {
@@ -410,7 +404,7 @@ mod tests {
     }
 
     #[test]
-    fn split_twin_must_name_a_listed_original_and_carry_its_own_tag() {
+    fn split_twin_must_name_a_listed_original() {
         let t = tempfile::tempdir().unwrap();
         write(t.path(), "a.qmd", "x");
         write(t.path(), "a-xfail.qmd", "x");
@@ -424,7 +418,7 @@ mod tests {
         assert_eq!(entries[0].split_of, None);
         assert_eq!(entries[1].split_of.as_deref(), Some("a.qmd"));
 
-        // A twin of an unlisted original, and a twin with no tag of its own.
+        // A twin of an unlisted original is reported; a twin with no tag is fine (its fix landed).
         write(
             t.path(),
             MANIFEST_NAME,
@@ -432,10 +426,7 @@ mod tests {
         );
         let p = check_manifest_dir(t.path()).join("\n");
         assert!(p.contains("split-of `nope.qmd` is not listed"), "{p}");
-        assert!(
-            p.contains("a-xfail.qmd is a split twin without an expect-fail"),
-            "{p}"
-        );
+        assert!(!p.contains("without an expect-fail"), "{p}");
     }
 
     #[test]

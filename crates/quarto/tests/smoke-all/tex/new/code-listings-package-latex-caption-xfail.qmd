@@ -6,7 +6,6 @@ format:
 _quarto:
   tests:
     latex:
-      expect-fail: "plan 2.2: a div float's lst-cap caption text is dropped (\\caption{\\label{lst-example}} is empty)"
       ensureFileRegexMatches:
         -
           - '\\begin\{codelisting\}\s+\\caption\{\\label\{lst-example\}Example listing\}'

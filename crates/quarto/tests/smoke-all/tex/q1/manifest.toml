@@ -87,9 +87,6 @@ difference = "the assertions that fail on q2 moved to 2024/09/26/issue-10894-3-x
 [[fixture]]
 path = "2024/09/26/issue-10894-3-xfail.qmd"
 feature = "callouts"
-expect-fail = { "latex" = "plan 4.2: a custom `crossref-tip-prefix` and the language `callout-tip-title` are not applied to the callout title (it reads `Tip`); the cross-reference form is fixed by plan 1.2, so this is a callout-title gap" }
-plan = "4.2"
-split-of = "2024/09/26/issue-10894-3.qmd"
 
 [[fixture]]
 path = "2025/11/10/13661.qmd"
@@ -108,25 +105,21 @@ plan = "9.6"
 path = "2025/12/09/13775-beamer-variants.qmd"
 feature = "beamer"
 gates = ["compile"]
-expect-fail = { "beamer" = "plan 2.2: variant: -smart in the format map is not applied", "beamer-smart" = "plan 2.2: a format string with an extension modifier is an unknown format", "beamer+without" = "plan 2.2: a format string with an extension modifier is an unknown format" }
-plan = "2.2"
+difference = "plan 3.5 landed the variant and modifier grammar and dropped the INFO `to: <format>` assertions: that line is Quarto 1 echoing the Pandoc defaults file, which q2 omits on purpose"
 
 [[fixture]]
 path = "2025/12/09/13775-latex-variants.qmd"
 feature = "metadata-keys"
-expect-fail = { "latex" = "plan 2.2: variant: -smart in the format map is not applied", "latex-smart" = "plan 2.2: a format string with an extension modifier is an unknown format", "latex+without" = "plan 2.2: a format string with an extension modifier is an unknown format" }
-plan = "2.2"
+difference = "plan 3.5 landed the variant and modifier grammar and dropped the INFO `to: <format>` assertions: that line is Quarto 1 echoing the Pandoc defaults file, which q2 omits on purpose"
 
 [[fixture]]
 path = "2026/02/03/syntax-highlighting-none-code-annotations.qmd"
 feature = "code-annotations"
-difference = "the assertions that fail on q2 moved to 2026/02/03/syntax-highlighting-none-code-annotations-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.2); the regex lists are re-flowed one item per line"
+difference = "the assertions that fail on q2 moved to 2026/02/03/syntax-highlighting-none-code-annotations-no-shaded.qmd so the passing ones stay live (LaTeX test audit plan 3.2); the regex lists are re-flowed one item per line"
 
 [[fixture]]
-path = "2026/02/03/syntax-highlighting-none-code-annotations-xfail.qmd"
+path = "2026/02/03/syntax-highlighting-none-code-annotations-no-shaded.qmd"
 feature = "code-annotations"
-expect-fail = { "latex" = "plan 4.5: with syntax-highlighting: none a code annotation is still written as a highlighted Shaded block with no (1) marker" }
-plan = "4.5"
 split-of = "2026/02/03/syntax-highlighting-none-code-annotations.qmd"
 
 [[fixture]]
@@ -206,7 +199,6 @@ path = "article-layout/tables/compute-table-margin.qmd"
 feature = "tables"
 gates = ["compile", "r-knitr"]
 requires = ["knitr"]
-expect-fail = { "pdf" = "plan 4.4: a table in the margin is not wrapped in margintable, and the cross reference is hyperref (bd-7sv0izmz)" }
 plan = "4.4"
 
 [[fixture]]
@@ -276,9 +268,8 @@ difference = "support file added: `img/surus.jpg` (see issue-2492-b.qmd)"
 [[fixture]]
 path = "crossrefs/float/latex/latex-float-5.qmd"
 feature = "floats-crossrefs"
-expect-fail = { "latex" = "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)" }
-plan = "4.2"
-difference = "support file added: `img/thinker.jpg` (see issue-2492-b.qmd)"
+plan = "5.2"
+difference = "support file added: `img/thinker.jpg` (see issue-2492-b.qmd); plan 5.2 adds the positive assertion for the bold `?@fig-elephant1` marker"
 
 [[fixture]]
 path = "crossrefs/float/latex/latex-listings-1.qmd"
@@ -335,7 +326,6 @@ plan = "3.2"
 path = "latex/syntax-highlighting/idiomatic.qmd"
 feature = "listings-highlighting"
 gates = ["compile"]
-expect-fail = { "pdf" = "plan 3.3: syntax-highlighting: idiomatic does not select the listings package" }
 plan = "3.3"
 
 [[fixture]]
@@ -352,7 +342,6 @@ path = "latex/table-captions-bottom-xfail.qmd"
 feature = "tables"
 gates = ["compile", "r-knitr"]
 requires = ["knitr"]
-expect-fail = { "pdf" = "plan 4.2: with tbl-cap-location: bottom the longtable caption is not placed as Quarto 1 places it" }
 plan = "4.2"
 
 # Plan 7.5: the PDF-text tier (3 margin-citation and 8 pdf-standard documents), landed as they are.
@@ -386,7 +375,7 @@ difference = "the assertions that fail on q2 moved to pdf-standard/caption-not-a
 path = "pdf-standard/caption-not-alt-ua-xfail.qmd"
 feature = "pdf-standard"
 gates = ["compile", "rsvg-convert"]
-expect-fail = { "pdf" = "plan 3.6: q2 does not report the missing alt text: tinytex-rs v0.2.1 cannot parse tagpdf warning wrapped after Using (fix: tinytex-rs 9af1dba on fix/tagpdf-using-wrap, awaiting push, tag and pin bump)" }
+expect-fail = { "pdf" = "bd-qrsrzux3: q2 does not report the missing alt text: tinytex-rs v0.2.1 cannot parse tagpdf warning wrapped after Using (fix: tinytex-rs 9af1dba on fix/tagpdf-using-wrap, awaiting push, tag and pin bump)" }
 plan = "3.6"
 split-of = "pdf-standard/caption-not-alt-ua.qmd"
 
@@ -425,6 +414,7 @@ path = "pdf-standard/ua-compliant.qmd"
 feature = "pdf-standard"
 gates = ["compile"]
 plan = "3.6"
+requires = ["verapdf"]
 
 [[fixture]]
 path = "pdf-standard/ua-missing-title.qmd"
@@ -484,6 +474,7 @@ feature = "pdf-standard"
 gates = ["compile"]
 # LaTeX test audit plan 3.3: a Quarto 1 document the epic had not ported.
 difference = "the assertions that fail on q2 moved to pdf-standard/ua-image-alt-text-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.3); the regex lists are re-flowed one item per line"
+requires = ["verapdf"]
 
 [[fixture]]
 path = "pdf-standard/ua-math-test.qmd"
@@ -535,8 +526,7 @@ path = "2023/12/19/7045.qmd"
 feature = "floats-crossrefs"
 gates = ["jupyter"]
 requires = ["jupyter"]
-expect-fail = { latex = "plan 3.6: the outer \\begin{figure} of a layout-ncol cell has no [t] although the cell sets fig-pos: t; the subfigures are \\begin{figure}[H]" }
-plan = "3.6"
+plan = "2.2"
 # LaTeX test audit plan 3.3: a Quarto 1 document the epic had not ported.
 difference = "a `tests.run.requires: [jupyter]` block is added so the document skips without Jupyter"
 
@@ -595,7 +585,6 @@ path = "2023/03/01/issue-4568-xfail.qmd"
 feature = "floats-crossrefs"
 gates = ["r-knitr"]
 requires = ["knitr"]
-expect-fail = { "latex" = "plan 3.6: fig-env and fig-pos are not applied to a figure (the .tex has no \\begin{figure*}[htb])" }
 split-of = "2023/03/01/issue-4568.qmd"
 
 [[fixture]]
@@ -609,13 +598,12 @@ split-of = "2023/11/21/7655.qmd"
 path = "2026/06/30/14575-xfail.qmd"
 feature = "tables"
 gates = ["compile"]
-expect-fail = { "pdf" = "plan 3.6: a div float with a tbl-cap attribute is not given its bottom caption in the longtable foot (Quarto issue 14575, cases 4-6)" }
 split-of = "2026/06/30/14575.qmd"
 
 [[fixture]]
 path = "2025/03/31/383-xfail.qmd"
 feature = "math"
-expect-fail = { "html" = "plan 3.6: the HTML math is not written with the equation tag (`x + z \tag{1}`) the Lua filter's edit and numbering should produce" }
+expect-fail = { "html" = "bd-bg9ig140: the HTML math is not written with the equation tag (`x + z \\tag{1}`) the Lua filter's edit and numbering should produce" }
 split-of = "2025/03/31/383.qmd"
 
 [[fixture]]

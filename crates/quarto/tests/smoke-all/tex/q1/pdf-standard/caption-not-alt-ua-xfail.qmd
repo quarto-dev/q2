@@ -15,7 +15,7 @@ _quarto:
       not_os: windows
     pdf:
       noErrors: default
-      expect-fail: "plan 3.6: q2 does not report the missing alt text: tinytex-rs v0.2.1 cannot parse tagpdf warning wrapped after Using (fix: tinytex-rs 9af1dba on fix/tagpdf-using-wrap, awaiting push, tag and pin bump)"
+      expect-fail: "bd-qrsrzux3: q2 does not report the missing alt text: tinytex-rs v0.2.1 cannot parse tagpdf warning wrapped after Using (fix: tinytex-rs 9af1dba on fix/tagpdf-using-wrap, awaiting push, tag and pin bump)"
       ensureLatexFileRegexMatches:
         - []
         -

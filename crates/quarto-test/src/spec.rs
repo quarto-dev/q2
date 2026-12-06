@@ -348,22 +348,29 @@ fn parse_format_spec(format: &str, value: &Value, metadata: &Value) -> Result<Te
 }
 
 /// An `expect-fail` reason names what makes the spec pass: `plan <id>: ...`
-/// (the plan that fixes it) or `D<n>: ...` (a deliberate, standing deferral).
+/// (the plan that fixes it), `bd-<id>: ...` (the braid strand that owns the
+/// gap once no plan does; plan 5.2) or `D<n>: ...` (a deliberate, standing
+/// deferral).
 fn validate_expect_fail_reason(reason: &str) -> Result<()> {
     let names_a_plan = reason.strip_prefix("plan ").is_some_and(|rest| {
         rest.split_once(':').is_some_and(|(id, _)| {
             !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '.')
         })
     });
+    let names_a_strand = reason.strip_prefix("bd-").is_some_and(|rest| {
+        rest.split_once(':').is_some_and(|(id, _)| {
+            !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        })
+    });
     let names_a_decision = reason.strip_prefix('D').is_some_and(|rest| {
         rest.split_once(':')
             .is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
     });
-    if names_a_plan || names_a_decision {
+    if names_a_plan || names_a_strand || names_a_decision {
         Ok(())
     } else {
         anyhow::bail!(
-            "expect-fail reason must start with 'plan <id>:' or 'D<n>:' (got: {reason:?})"
+            "expect-fail reason must start with 'plan <id>:', 'bd-<id>:' or 'D<n>:' (got: {reason:?})"
         )
     }
 }
@@ -1197,6 +1204,8 @@ _quarto:
       noErrors: default
     pdf:
       expect-fail: "D2: verapdf is deferred"
+    context:
+      expect-fail: "bd-qnylgu69: the brand shortcode"
 "#;
         let specs = specs_of(yaml).unwrap();
         assert_eq!(
@@ -1208,8 +1217,18 @@ _quarto:
             specs[2].expect_fail.as_deref(),
             Some("D2: verapdf is deferred")
         );
+        assert_eq!(
+            specs[3].expect_fail.as_deref(),
+            Some("bd-qnylgu69: the brand shortcode")
+        );
 
-        for bad in ["\"later\"", "\"plan : x\"", "\"Dx: y\"", "true"] {
+        for bad in [
+            "\"later\"",
+            "\"plan : x\"",
+            "\"Dx: y\"",
+            "\"bd-: z\"",
+            "true",
+        ] {
             let yaml = format!("_quarto:\n  tests:\n    latex:\n      expect-fail: {bad}\n");
             assert!(specs_of(&yaml).is_err(), "{bad} must be rejected");
         }

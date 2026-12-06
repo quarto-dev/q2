@@ -1,0 +1,23 @@
+---
+title: "fig-cap on a lone-image div is the caption"
+# Plan 2.2 (LaTeX fix plans epic). The lone image paragraph is the content, not
+# the caption; `fig-cap` is the caption (Q1 `refCaptionFromDiv`, more than one child).
+_quarto:
+  tests:
+    html:
+      ensureHtmlElements:
+        - - 'div#fig-y.quarto-float figure > div > p > img'
+          - 'figcaption#fig-y-caption'
+          - 'a.quarto-xref[href="#fig-y"]'
+        - - 'figcaption img'
+          - '[data-fig-cap]'
+      ensureFileRegexMatches:
+        - - 'Fig caption'
+        - []
+---
+
+::: {#fig-y fig-cap="Fig caption"}
+![](chunky.png)
+:::
+
+See @fig-y.
