@@ -10,10 +10,10 @@
 <text text-anchor="start" x="14" y="-212.7" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="14.00">ge&#45;demo&#45;bundle: plan DAG</text>
 <polygon fill="#c8e6c9" stroke="none" points="12,-181 12,-204 91.95,-204 91.95,-181 12,-181"/>
 <polygon fill="none" stroke="black" points="12,-181 12,-204 91.95,-204 91.95,-181 12,-181"/>
-<text text-anchor="start" x="26.85" y="-186.7" font-family="Helvetica,sans-Serif" font-size="14.00">done (5)</text>
+<text text-anchor="start" x="26.85" y="-186.7" font-family="Helvetica,sans-Serif" font-size="14.00">done (6)</text>
 <polygon fill="#ffe082" stroke="none" points="95.95,-181 95.95,-204 213.4,-204 213.4,-181 95.95,-181"/>
 <polygon fill="none" stroke="black" points="95.95,-181 95.95,-204 213.4,-204 213.4,-181 95.95,-181"/>
-<text text-anchor="start" x="110.8" y="-186.7" font-family="Helvetica,sans-Serif" font-size="14.00">in&#45;progress (1)</text>
+<text text-anchor="start" x="110.8" y="-186.7" font-family="Helvetica,sans-Serif" font-size="14.00">in&#45;progress (0)</text>
 <polygon fill="#ffccbc" stroke="none" points="217.4,-181 217.4,-204 324.35,-204 324.35,-181 217.4,-181"/>
 <polygon fill="none" stroke="black" points="217.4,-181 217.4,-204 324.35,-204 324.35,-181 217.4,-181"/>
 <text text-anchor="start" x="232.25" y="-186.7" font-family="Helvetica,sans-Serif" font-size="14.00">orphaned (0)</text>
@@ -23,7 +23,7 @@
 <polygon fill="#eeeeee" stroke="none" points="416.05,-181 416.05,-204 512.5,-204 512.5,-181 416.05,-181"/>
 <polygon fill="none" stroke="black" points="416.05,-181 416.05,-204 512.5,-204 512.5,-181 416.05,-181"/>
 <text text-anchor="start" x="430.9" y="-186.7" font-family="Helvetica,sans-Serif" font-size="14.00">blocked (9)</text>
-<text text-anchor="start" x="14" y="-161.7" font-family="Helvetica,sans-Serif" font-size="14.00">5 of 17 plans done; 2 ready, 1 in progress, 1 worker(s); as of the landing of plan 1.1</text>
+<text text-anchor="start" x="14" y="-161.7" font-family="Helvetica,sans-Serif" font-size="14.00">6 of 17 plans done; 2 ready, 0 in progress, 1 worker(s); as of the landing of plan 2.3</text>
 <!-- 1.1 -->
 <g id="node1" class="node">
 <title>1.1</title>
@@ -123,9 +123,8 @@
 <!-- 2.3 -->
 <g id="node7" class="node">
 <title>2.3</title>
-<path fill="#ffe082" stroke="#555555" d="M222,-36C222,-36 192,-36 192,-36 186,-36 180,-30 180,-24 180,-24 180,-12 180,-12 180,-6 186,0 192,0 192,0 222,0 222,0 228,0 234,-6 234,-12 234,-12 234,-24 234,-24 234,-30 228,-36 222,-36"/>
-<text text-anchor="middle" x="207" y="-19.55" font-family="Helvetica,sans-Serif" font-size="11.00">2.3</text>
-<text text-anchor="middle" x="207" y="-7.55" font-family="Helvetica,sans-Serif" font-size="11.00">w1</text>
+<path fill="#c8e6c9" stroke="#555555" d="M222,-36C222,-36 192,-36 192,-36 186,-36 180,-30 180,-24 180,-24 180,-12 180,-12 180,-6 186,0 192,0 192,0 222,0 222,0 228,0 234,-6 234,-12 234,-12 234,-24 234,-24 234,-30 228,-36 222,-36"/>
+<text text-anchor="middle" x="207" y="-13.55" font-family="Helvetica,sans-Serif" font-size="11.00">2.3</text>
 </g>
 <!-- 2.1&#45;&gt;2.3 -->
 <g id="edge3" class="edge">

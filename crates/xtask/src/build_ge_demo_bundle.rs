@@ -18,6 +18,9 @@ use crate::util::nested_command;
 
 const EXT_DIR: &str = "vscode-sync-experiment";
 const EDITOR_HELPER: &str = "q2-preview-spa/e2e/helpers/editor.ts";
+const RELEASE_NOTES_TEMPLATE: &str = "vscode-sync-experiment/demo/bundle/RELEASE-NOTES.template.md";
+const RELEASE_NOTES_TEXT: &str =
+    include_str!("../../../vscode-sync-experiment/demo/bundle/RELEASE-NOTES.template.md");
 /// Root files staged as they are. The root `package.json` is generated from the
 /// closure (`root_manifest`); the lockfile is the repository's, pruned in place.
 const ROOT_FILES: [&str; 3] = [".nvmrc", ".npmrc", "package-lock.json"];
@@ -40,6 +43,8 @@ const IMPORT_ENTRIES: [&str; 4] = [
 pub struct Options {
     pub skip_build: bool,
     pub out: Option<PathBuf>,
+    /// Optional minisign secret key for a demo signature.
+    pub sign_key: Option<PathBuf>,
 }
 
 /// Everything the manifest records. The clock and the file list are injected.
@@ -115,6 +120,9 @@ pub fn stage_plan(
             continue;
         }
         let r = rel.to_string_lossy().replace('\\', "/");
+        if r == RELEASE_NOTES_TEMPLATE {
+            continue; // input to the xtask, not part of the bundle
+        }
         let keep = r.starts_with(&format!("{EXT_DIR}/"))
             || closure_dirs.iter().any(|d| r.starts_with(&format!("{d}/")))
             || ROOT_FILES.contains(&r.as_str())
@@ -434,6 +442,100 @@ fn sha256_hex(bytes: &[u8]) -> String {
         .collect()
 }
 
+/// The `<bundle>.tar.gz.sha256` content: `"{hex}  {file_name}\n"` (two spaces,
+/// the text-mode form that `shasum -a 256 -c` accepts).
+pub fn sha256_line(tarball_bytes: &[u8], file_name: &str) -> String {
+    format!("{}  {file_name}\n", sha256_hex(tarball_bytes))
+}
+
+/// Fill the release-notes template from the manifest. The tag is the literal
+/// text `<tag>`; the public key appears only when `key` is given.
+pub fn release_notes(manifest: &Value, key: Option<&str>) -> String {
+    let get = |k: &str| match &manifest[k] {
+        Value::String(s) => s.clone(),
+        other => other.to_string(),
+    };
+    let commit = get("commit");
+    let dirty_note = if manifest["dirty"] == Value::Bool(true) {
+        "The working tree had uncommitted changes when this bundle was built."
+    } else {
+        ""
+    };
+    let public_key = key.unwrap_or("<public key>");
+    RELEASE_NOTES_TEXT
+        .replace("{{bundle}}", &bundle_name(&commit))
+        .replace("{{commit}}", &commit)
+        .replace("{{built_at}}", &get("builtAt"))
+        .replace("{{vscode_version}}", &get("vscodeVersion"))
+        .replace("{{node_major}}", &get("nodeMajor"))
+        .replace("{{dirty_note}}", dirty_note)
+        .replace("{{public_key}}", public_key)
+}
+
+/// The signing invocation: `minisign -Sm <tarball> -s <key>`. The key is
+/// always passed explicitly; minisign prompts for its password.
+pub fn sign_command(key: &Path, tarball: &Path) -> (&'static str, Vec<String>) {
+    (
+        "minisign",
+        vec![
+            "-Sm".into(),
+            tarball.to_string_lossy().into_owned(),
+            "-s".into(),
+            key.to_string_lossy().into_owned(),
+        ],
+    )
+}
+
+/// `<path>` with its suffix replaced by `.pub`.
+pub fn public_key_path(secret_key: &Path) -> PathBuf {
+    secret_key.with_extension("pub")
+}
+
+/// A minisign public-key file is a comment line, then the key.
+pub fn parse_public_key(pubfile: &str) -> Result<String> {
+    pubfile
+        .lines()
+        .nth(1)
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty())
+        .context("the public key file has no key on its second line")
+}
+
+/// Sign with minisign when given a key; returns the public key. Without a key
+/// it says why it skipped and returns `None`.
+pub fn sign_tarball(key: Option<&Path>, tarball: &Path) -> Result<Option<String>> {
+    let Some(key) = key else {
+        println!("- not signed: pass --sign-key <demo.key> to sign with a demo minisign key");
+        return Ok(None);
+    };
+    let (prog, args) = sign_command(key, tarball);
+    let status = std::process::Command::new(prog)
+        .args(&args)
+        .status()
+        .with_context(|| format!("running {prog} (is minisign installed?)"))?;
+    if !status.success() {
+        bail!("{prog} failed ({status})");
+    }
+    let pub_path = public_key_path(key);
+    let public = parse_public_key(
+        &std::fs::read_to_string(&pub_path)
+            .with_context(|| format!("reading {}", pub_path.display()))?,
+    )?;
+    Ok(Some(public))
+}
+
+/// The commands the owner runs to publish, with the tag left as a placeholder.
+pub fn publish_commands(name: &str, signed: bool) -> String {
+    let sig = if signed {
+        format!(" {name}.tar.gz.minisig")
+    } else {
+        String::new()
+    };
+    format!(
+        "gh release create <tag> --prerelease --notes-file RELEASE-NOTES.md {name}.tar.gz {name}.tar.gz.sha256{sig} --repo quarto-dev/q2"
+    )
+}
+
 fn git(root: &Path, args: &[&str]) -> Result<String> {
     let out = nested_command("git")
         .args(args)
@@ -699,6 +801,26 @@ pub fn run(opts: Options) -> Result<()> {
     let tgz = out_dir.join(format!("{name}.tar.gz"));
     write_tarball(&bundle_root, &name, &tgz, &mode_of)?;
     println!("✓ {}", tgz.display());
+
+    let tgz_name = format!("{name}.tar.gz");
+    let sha = out_dir.join(format!("{tgz_name}.sha256"));
+    std::fs::write(&sha, sha256_line(&std::fs::read(&tgz)?, &tgz_name))?;
+    println!("✓ {}", sha.display());
+
+    let public_key = sign_tarball(opts.sign_key.as_deref(), &tgz)?;
+    if public_key.is_some() {
+        println!("✓ {}.minisig", tgz.display());
+    }
+
+    let notes = out_dir.join("RELEASE-NOTES.md");
+    std::fs::write(&notes, release_notes(&m, public_key.as_deref()))?;
+    println!("✓ {}", notes.display());
+
+    println!(
+        "\nTo publish (owner step; run from {}):\n  {}",
+        out_dir.display(),
+        publish_commands(&name, public_key.is_some())
+    );
     Ok(())
 }
 
@@ -710,6 +832,107 @@ mod tests {
 
     fn p(s: &str) -> PathBuf {
         PathBuf::from(s)
+    }
+
+    fn sample_manifest() -> Value {
+        manifest(&ManifestInput {
+            commit: "0123456789abcdef0123456789abcdef01234567".into(),
+            dirty: false,
+            built_at: "2026-12-06T10:00:00Z".into(),
+            built: true,
+            vscode_version: "1.101.2".into(),
+            node_major: 24,
+            files: vec![],
+        })
+    }
+
+    #[test]
+    fn sha256_line_is_the_text_mode_form() {
+        // sha256("abc")
+        assert_eq!(
+            sha256_line(b"abc", "x.tar.gz"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  x.tar.gz\n"
+        );
+    }
+
+    #[test]
+    fn release_notes_fill_every_placeholder() {
+        let m = sample_manifest();
+        for key in [None, Some("RWQexamplepublickey")] {
+            let n = release_notes(&m, key);
+            assert!(!n.contains("{{"), "unfilled placeholder: {n}");
+            assert!(n.contains("0123456789abcdef0123456789abcdef01234567"));
+            assert!(n.contains("2026-12-06T10:00:00Z"));
+            assert!(n.contains("Apple Silicon"));
+            assert!(n.contains("shasum -a 256 -c"));
+            assert!(n.contains("xattr -dr com.apple.quarantine"));
+            assert!(n.contains("minisign -G"));
+            assert!(n.contains("minisign -Vm"));
+            assert!(n.contains("<tag>"), "the tag stays a literal placeholder");
+        }
+    }
+
+    #[test]
+    fn release_notes_carry_the_public_key_only_when_given() {
+        let m = sample_manifest();
+        let with = release_notes(&m, Some("RWQexamplepublickey"));
+        assert!(with.contains("-P RWQexamplepublickey"));
+        let without = release_notes(&m, None);
+        assert!(!without.contains("RWQ"));
+        assert!(without.contains("-P <public key>"));
+    }
+
+    #[test]
+    fn sign_command_uses_the_explicit_key() {
+        let (prog, args) = sign_command(Path::new("/k/demo.key"), Path::new("/o/b.tar.gz"));
+        assert_eq!(prog, "minisign");
+        assert_eq!(args, ["-Sm", "/o/b.tar.gz", "-s", "/k/demo.key"]);
+    }
+
+    #[test]
+    fn public_key_path_swaps_the_suffix() {
+        assert_eq!(
+            public_key_path(Path::new("/k/demo.key")),
+            PathBuf::from("/k/demo.pub")
+        );
+    }
+
+    #[test]
+    fn parse_public_key_reads_the_second_line() {
+        let pubfile = "untrusted comment: minisign public key 1234\nRWQabc123\n";
+        assert_eq!(parse_public_key(pubfile).unwrap(), "RWQabc123");
+        assert!(parse_public_key("only one line\n").is_err());
+    }
+
+    #[test]
+    fn omitting_the_sign_key_skips_signing_without_failing() {
+        let outcome = sign_tarball(None, Path::new("/o/b.tar.gz")).unwrap();
+        assert!(outcome.is_none());
+    }
+
+    #[test]
+    fn publish_commands_leave_the_tag_as_a_placeholder() {
+        let c = publish_commands("b", true);
+        assert!(c.contains("gh release create <tag> --prerelease"));
+        assert!(c.contains("--notes-file RELEASE-NOTES.md"));
+        assert!(c.contains("b.tar.gz.sha256"));
+        assert!(c.contains("b.tar.gz.minisig"));
+        assert!(!publish_commands("b", false).contains("minisig"));
+    }
+
+    #[test]
+    fn the_release_notes_template_is_never_staged() {
+        let tracked = vec![
+            p("vscode-sync-experiment/demo/bundle/RELEASE-NOTES.template.md"),
+            p("vscode-sync-experiment/demo/bundle/README.md"),
+        ];
+        let d = dests(&stage_plan(
+            Path::new("/repo"),
+            &tracked,
+            &closure_dirs(&[]),
+        ));
+        assert!(!d.iter().any(|x| x.contains("RELEASE-NOTES")), "{d:?}");
+        assert!(d.iter().any(|x| x.ends_with("demo/bundle/README.md")));
     }
 
     fn dests(plan: &[(PathBuf, PathBuf)]) -> Vec<String> {
