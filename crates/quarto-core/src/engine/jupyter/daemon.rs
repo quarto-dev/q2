@@ -426,12 +426,6 @@ impl JupyterDaemon {
                 message: e.to_string(),
             })?;
 
-        jtrace!(
-            "spawned kernel {} pid={:?} conn={}",
-            key.kernel_name,
-            process.id(),
-            connection_file.display()
-        );
         // 6. Create ZeroMQ socket connections
         let session_id = Uuid::new_v4().to_string();
 
@@ -491,7 +485,6 @@ impl JupyterDaemon {
             }
         };
 
-        jtrace!("shell connected after {:?}", connect_started.elapsed());
         let iopub_socket =
             runtimelib::create_client_iopub_connection(&connection_info, "", &session_id)
                 .await
@@ -500,7 +493,6 @@ impl JupyterDaemon {
                     message: e.to_string(),
                 })?;
 
-        jtrace!("iopub connected after {:?}", connect_started.elapsed());
         // 7. Create session
         let mut session = KernelSession {
             kernel,
@@ -518,7 +510,6 @@ impl JupyterDaemon {
         //    session yet, so no lock is held while waiting.
         match session.wait_for_ready().await {
             Ok(info) => {
-                jtrace!("wait_for_ready returned ok");
                 tracing::info!(
                     kernel = %key.kernel_name,
                     language = %info.language,
