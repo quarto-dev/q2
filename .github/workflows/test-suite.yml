@@ -399,9 +399,10 @@ jobs:
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then
+            uv pip install py-spy || echo "py-spy unavailable"
             ( while true; do
                 sleep 120
-                { echo "=== $(date -u +%H:%M:%S)"; powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { \$_.Name -match 'python|nextest|quarto|q2|integration|jupyter|deps' -or \$_.CommandLine -match 'ipykernel' } | Sort-Object ProcessId | ForEach-Object { '{0} ppid={1} {2} {3}' -f \$_.ProcessId, \$_.ParentProcessId, \$_.Name, \$_.CommandLine }"; } >> "$RUNNER_TEMP/proc-snapshots.txt" 2>&1
+                { echo "=== $(date -u +%H:%M:%S)"; powershell -NoProfile -File .github/scripts/windows-kernel-snapshot.ps1; } >> "$RUNNER_TEMP/proc-snapshots.txt" 2>&1
               done ) &
           fi
           cargo nextest run --tests --cargo-profile ci ${NO_FAIL_FAST} ${FILTER:+-E "$FILTER"}
@@ -420,7 +421,12 @@ jobs:
       - name: Windows process snapshots
         if: always() && runner.os == 'Windows'
         shell: bash
-        run: cat "$RUNNER_TEMP/proc-snapshots.txt" || true
+        run: |
+          cat "$RUNNER_TEMP/proc-snapshots.txt" || true
+          # Kernels the cap killed leave their stderr files behind.
+          for f in "$APPDATA"/jupyter/runtime/*.stderr; do
+            [ -s "$f" ] && { echo "--- $f"; tail -c 4000 "$f"; }
+          done || true
 
       # The engine test gates return normally when a runtime is missing, so
       # their pass/skip totals cannot prove provisioning. Exercise both engines
