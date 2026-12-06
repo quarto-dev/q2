@@ -782,13 +782,13 @@ async fn an_explicit_scope_for_a_page_format_is_ignored_with_a_notice() {
 
     let response = render_handler(
         State(ctx.clone()),
-        render_req("one.qmd", "docx", None, scope_metadata("book")),
+        render_req("one.qmd", "pptx", None, scope_metadata("book")),
     )
     .await;
     assert_eq!(response.status(), StatusCode::OK);
     assert!(codes(&response).contains("Q-5-42"), "{}", codes(&response));
 
-    let response = render_handler(State(ctx), render_req("one.qmd", "docx", None, None)).await;
+    let response = render_handler(State(ctx), render_req("one.qmd", "pptx", None, None)).await;
     assert_eq!(response.status(), StatusCode::OK);
     assert!(
         !codes(&response).contains("Q-5-42"),

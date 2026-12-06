@@ -58,6 +58,8 @@ pub mod dashboard_preview;
 pub mod dashboard_website;
 pub mod docs_examples;
 pub mod document_profile_pipeline;
+pub mod docx_heading_numbers;
+pub mod docx_sec_refs;
 pub mod echo_engine_e2e;
 pub mod editorial_marks_ooxml;
 pub mod editorial_marks_ooxml_pipeline;

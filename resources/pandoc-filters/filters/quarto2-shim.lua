@@ -556,13 +556,20 @@ local function route_crossref_resolved_ref(node, wire)
   -- order -- synthesized here since the shim never looks the label up in
   -- Q1's own `crossref.index.entries` (Q2's `plain_data.order` is already
   -- the resolved value).
-  local entry = {
-    order = data.order,
-    parent = nil,
-    caption = pandoc.Blocks({}),
-    appendix = false,
-  }
-  ref:extend(refNumberOption(data.ref_type, entry))
+  if data.ref_type == "sec" and data.resolved_number ~= nil then
+    -- Rust composed the section number (`format_section_number`); Q1's
+    -- `sectionNumber` would drop the top component here because
+    -- `crossref.maxHeading` is still 7 when the shim runs (plan 1.3).
+    ref:insert(pandoc.Str(data.resolved_number))
+  else
+    local entry = {
+      order = data.order,
+      parent = nil,
+      caption = pandoc.Blocks({}),
+      appendix = false,
+    }
+    ref:extend(refNumberOption(data.ref_type, entry))
+  end
 
   -- `wire.slots.suffix` (`[@fig-foo, p. 12]`'s ", p. 12") is deliberately
   -- never read: Q1's own `resolveRefs` has no handling for `cite.suffix`

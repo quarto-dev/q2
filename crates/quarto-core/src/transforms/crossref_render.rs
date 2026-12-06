@@ -95,6 +95,7 @@ impl AstTransform for CrossrefRenderTransform {
             .unwrap_or(false);
         let max_heading = ctx.crossref_index.as_ref().map_or(7, |i| i.max_heading);
         let mut fs = FloatState {
+            meta: ast.meta.clone(),
             html_float_dom: ctx.format.identifier.is_html_based(),
             used_ids: collect_document_ids(&ast.blocks),
             chapters,
@@ -300,9 +301,9 @@ fn render_block(block: &mut Block, terms: Option<&LanguageTerms>, fs: &mut Float
 /// `number-sections`/`number-depth`) gets that number prepended as
 /// `Span(Str(number), class="header-section-number")` + Space — inert
 /// wherever the kv wasn't stashed. A level-1 heading in an appendix
-/// chapter gets Q1's "Appendix A —" shape instead of a bare number
-/// (`appendix-title`/`appendix-delim` crossref options; hardcoded English
-/// defaults, no crossref-option indirection per the plan).
+/// chapter gets Q1's "Appendix A —" shape instead of a bare number; the
+/// wording (`crossref.appendix-title`/`appendix-delim`, else the `apx`
+/// term, else English) is built by `docx_heading_numbers::appendix_prefix`.
 fn inject_header_number(h: &mut Header, terms: Option<&LanguageTerms>, fs: &FloatState) {
     let Some(number) = h.attr.2.get("number").cloned() else {
         return;
@@ -323,24 +324,7 @@ fn inject_header_number(h: &mut Header, terms: Option<&LanguageTerms>, fs: &Floa
         attr_source: AttrSourceInfo::empty(),
     }));
     let mut prefix = if h.level == 1 && fs.chapter_seed.as_ref().is_some_and(|s| s.is_appendix) {
-        let title = terms
-            .and_then(|t| t.crossref_prefix("apx"))
-            .map_or_else(|| "Appendix".to_string(), str::to_string);
-        vec![
-            Inline::Str(Str {
-                text: title,
-                source_info: source_info.clone(),
-            }),
-            Inline::Space(Space {
-                source_info: source_info.clone(),
-            }),
-            number_span,
-            Inline::Str(Str {
-                text: " —".to_string(),
-                source_info: source_info.clone(),
-            }),
-            Inline::Space(Space { source_info }),
-        ]
+        super::docx_heading_numbers::appendix_prefix(&fs.meta, terms, number_span, &source_info)
     } else {
         vec![number_span, Inline::Space(Space { source_info })]
     };
@@ -446,6 +430,9 @@ fn render_inline(inline: &mut Inline, terms: Option<&LanguageTerms>, fs: &mut Fl
 
 /// Traversal state for float rendering (bd-hcp8m3ve).
 struct FloatState {
+    /// The document metadata, for the appendix wording options
+    /// (`crossref.appendix-title`/`appendix-delim`).
+    meta: quarto_pandoc_types::ConfigValue,
     /// HTML-family output → emit the Q1-verbatim float DOM shape
     /// (see `claude-notes/designs/float-layout-class-taxonomy.md`).
     html_float_dom: bool,
@@ -1664,6 +1651,7 @@ mod tests {
     /// renderers (`render_equation` etc.) — no seed, non-chapter config.
     fn float_state_for_tests() -> FloatState {
         FloatState {
+            meta: quarto_pandoc_types::ConfigValue::default(),
             html_float_dom: true,
             used_ids: Default::default(),
             chapters: false,
