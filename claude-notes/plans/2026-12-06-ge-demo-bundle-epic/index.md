@@ -10,8 +10,9 @@ and the architecture; each plan below holds its own checklist (tests first), sco
 dependency is a whole completed plan.
 
 Hot files. Plans 1.1, 1.2 and 1.3 all edit `vscode-sync-experiment/demo/src/demo.ts`, and 1.1 and 1.3 also edit
-`demo/README.md`: run 1.3 first (the smallest), then 1.1, then 1.2 (which depends on 1.1 anyway). Plans 2.1, 2.2 and
-2.3 all edit `crates/xtask/src/build_ge_demo_bundle.rs`: run them in that order. Plans 3.1, 3.2 and 3.3 all edit
+`demo/README.md`: run 1.3 first (the smallest), then 1.1, then 1.2 (which depends on 1.1 anyway). Plan 3.3 edits `demo.ts`
+again (two fixes for a reused run directory), and it depends on 1.2 and 1.3 so that it comes last. Plans 2.1, 2.2 and 2.3 all edit
+`crates/xtask/src/build_ge_demo_bundle.rs`: run them in that order. Plans 3.1, 3.2 and 3.3 all edit
 `vscode-sync-experiment/demo/bundle/run-demo.sh` and its test harness; their dependencies already order them. Plans 4.1
 and 4.2 both edit the acceptance note, and again their dependency orders them. Plan 2.1 creates the stub script and
 README that blocks 3 and 4 replace.
@@ -31,7 +32,7 @@ README that blocks 3 and 4 replace.
 |---|---|---|
 | [2.1](02.1-bundle-thin-slice.md) | The bundle, thin slice | nothing. |
 | [2.2](02.2-pruned-install.md) | A pruned tree that installs | [2.1](02.1-bundle-thin-slice.md). |
-| [2.3](02.3-checksum-signature-release-notes.md) | Checksum, signature, and release notes | [2.1](02.1-bundle-thin-slice.md). |
+| [2.3](02.3-checksum-signature-release-notes.md) | Checksum and release notes | [2.1](02.1-bundle-thin-slice.md). |
 
 ## Block 3: run-demo.sh
 
@@ -39,15 +40,15 @@ README that blocks 3 and 4 replace.
 |---|---|---|
 | [3.1](03.1-check-mode.md) | run-demo.sh --check | [1.1](01.1-layout-scales-with-display.md), [2.1](02.1-bundle-thin-slice.md). |
 | [3.2](03.2-bootstrap.md) | run-demo.sh --bootstrap | [2.2](02.2-pruned-install.md), [3.1](03.1-check-mode.md). |
-| [3.3](03.3-launcher.md) | run-demo.sh runs the stories and the playground | [1.3](01.3-q2-binary-preflight.md), [1.4](01.4-network-dependency-spike.md), [3.2](03.2-bootstrap.md). |
+| [3.3](03.3-launcher.md) | run-demo.sh runs the stories and the playground | [1.2](01.2-content-adapts-to-small-windows.md), [1.3](01.3-q2-binary-preflight.md), [3.2](03.2-bootstrap.md). |
 
 ## Block 4: verification and handoff
 
 | Plan | Title | Depends on |
 |---|---|---|
-| [4.1](04.1-clean-account-run.md) | Run the bundle on a clean macOS account | [2.3](02.3-checksum-signature-release-notes.md), [3.3](03.3-launcher.md). |
-| [4.2](04.2-small-display-run.md) | Run on a reduced display | [1.2](01.2-content-adapts-to-small-windows.md), [4.1](04.1-clean-account-run.md). |
-| [4.3](04.3-closeout.md) | Colleague README, paced run, and closeout | [4.2](04.2-small-display-run.md). |
+| [4.1](04.1-clean-account-run.md) | Run the bundle on a second macOS account | [2.3](02.3-checksum-signature-release-notes.md), [3.3](03.3-launcher.md). |
+| [4.2](04.2-small-display-run.md) | Run on a reduced display | [4.1](04.1-clean-account-run.md). |
+| [4.3](04.3-closeout.md) | Colleague README, paced run, and closeout | [1.4](01.4-network-dependency-spike.md), [4.2](04.2-small-display-run.md). |
 
 ## Block 5: stretch, Docker and Xvfb (outlines)
 

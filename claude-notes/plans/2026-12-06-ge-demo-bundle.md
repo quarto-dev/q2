@@ -31,18 +31,18 @@ Settled with Gordon on 2026-12-06. Plans cite these labels.
 |---|---|
 | D1 | **Script launch.** A colleague runs `./run-demo.sh [--fast] [--headless] [--presets ...] ...`. There is no `.app` wrapper; one can be added later. |
 | D2 | **Bootstrap asks first, and there is a check-only mode.** `./run-demo.sh --check` changes nothing and reports what is present and what is missing, with the fix command. `./run-demo.sh --bootstrap` installs missing prerequisites and asks before each one. The script is bash, because Node may not be installed when it first runs. When stdin is not a terminal it never installs and falls back to `--check`; a `--yes` flag skips the prompts. |
-| D3 | **Delivery.** A GitHub release asset (a pre-release or draft on `quarto-dev/q2`), with a sha256 and the repository's minisign signature. The bundle is not signed or notarized, so the README documents the quarantine workaround. Gordon creates the release (a push-class action). |
+| D3 | **Delivery.** A GitHub release asset (a pre-release or draft on `quarto-dev/q2`), with a sha256 only, for the sake of development (revised 2026-12-06; the repository's CI signing key is not used). The release notes carry optional directions for signing with a separate demo key. The bundle is not signed or notarized, so the README documents the quarantine workaround. Gordon creates the release (a push-class action). |
 | D4 | **Targets.** Apple Silicon only, at the tip of `feature/git-epochs`. The manifest records the commit. A new tag is named when the release is cut, not now. |
 | D5 | **Release-profile `q2`.** The bundle carries `target/release/q2` (the debug build is 260 MB). The demo already honors `Q2_BINARY`. |
 | D6 | **A pruned source tree, installed on first run.** The bundle holds the demo, the extension `dist`, the `ts-packages` it imports, and the journal fixture. The bootstrap runs `npm ci` for that subset and fetches chromium and VS Code. |
 | D7 | **Homebrew is assumed.** The bootstrap uses `brew` for Node 24, `uv` and R, and the rv install script. If `brew` is missing, it stops with instructions and does not install Homebrew. |
 | D8 | **All state under the unpacked directory.** The VS Code cache (`.vscode-test`), the chromium install (`PLAYWRIGHT_BROWSERS_PATH`), `node_modules`, and any rv library or Python environment live inside the bundle directory. Deleting the directory removes them. Scratch runs stay under `/tmp/ge19-demo-*`. |
 | D9 | **The bundle is built locally by `cargo xtask build-ge-demo-bundle`**, run by Gordon on his Mac. It stages the tree and writes the tarball, a sha256 and a manifest. No CI is involved. |
-| D10 | **The demo adapts to the display.** Window rectangles keep today's proportions (two equal columns, editor and terminal split 3:1) and scale with the display. The floor is 1440 by 900 (a 13-inch MacBook's scaled size). Below it the demo warns and still scales the same way. Above any size it just scales up. A `--display WxH` option simulates a display size. |
+| D10 | **The demo adapts to the display.** Window rectangles keep today's proportions (two equal columns, editor and terminal split 3:1) and scale with the display. The floor is 1440 by 900 of the full display (a 13-inch MacBook's scaled size), not of the visible frame, which the menu bar and Dock make shorter. Below it the demo warns and still scales the same way. Above any size it just scales up. A `--display WxH` option simulates a display size. |
 | D11 | **The network spike is report-only.** It records what the stories contact and download, and the result is documented. A fallback for a hard dependency is a separate item, outside this epic. |
 | D12 | **Push only at the end.** The next agent pushes the epic's branch when every plan has landed, then runs CI in the background. The one exception is a block 5 step that needs CI (for an x86 check under `xvfb-run`). The epic branch merges into `feature/git-epochs` as one change at the end. |
 | D13 | **Block 5 (Docker and Xvfb) is an outline.** Titles and one-line goals only. Details are written after the bundle teaches what is hard. Development uses colima (below). |
-| D14 | **Acceptance.** All of: (1) all three stories pass with `--fast` from the unpacked bundle; (2) the same on a fresh macOS user account with no repository checkout; (3) the same on a reduced display; (4) one paced `demo:all` run. |
+| D14 | **Acceptance.** All of: (1) all three stories pass with `--fast` from the unpacked bundle; (2) the same in a second macOS user account on Gordon's Mac, with no repository checkout (Homebrew and the Command Line Tools are shared with the first account); (3) the same on a reduced display, tested in that second account; (4) one paced `demo:all` run. The agent gives Gordon condensed copy-paste directions for the second account when plans 4.1 and 4.2 come up. |
 
 ## What the demo needs (facts, verified by reading)
 
@@ -79,8 +79,8 @@ ge-demo-<commit>/
   repo/node_modules/  repo/vscode-sync-experiment/.vscode-test/  browsers/  rv, venv state
 ```
 
-`cargo xtask build-ge-demo-bundle` produces `ge-demo-<commit>-darwin-arm64.tar.gz`, its `.sha256`, and a minisign
-signature.
+`cargo xtask build-ge-demo-bundle` produces `ge-demo-<commit>-darwin-arm64.tar.gz`, and its `.sha256`. It signs with minisign
+only when given a demo key.
 
 ## Stretch: block 5, Docker and Xvfb
 
@@ -106,7 +106,7 @@ could cover that through a `workflow_dispatch` run (the one allowed use of CI be
 
 ## Human-only steps
 
-- Create the clean macOS user account and reduce the display for the small-display run (plans 4.1 and 4.2).
+- Create the second macOS user account on this Mac, run the condensed directions there, and reduce its display for the small-display run (plans 4.1 and 4.2).
 - Create the release on GitHub, upload the assets, and name the tag (plan 2.3 writes the commands; plan 4.3 lists the
   owner steps).
 - Push the epic's branch at the end, and run CI in the background (D12).
