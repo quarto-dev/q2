@@ -4,7 +4,6 @@ format: latex
 _quarto:
   tests:
     latex:
-      expect-fail: "plan 3.6: a theorem cross-reference is written \\hyperref[thm-line]{Theorem~1}, not Theorem~\\ref{thm-line} (the same prefix gap as bd-7sv0izmz)"
       ensureFileRegexMatches:
         -
           - 'Theorem~\\ref\{thm-line\}'

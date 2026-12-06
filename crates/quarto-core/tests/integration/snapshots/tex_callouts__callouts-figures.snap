@@ -214,7 +214,7 @@ callout}]{fig.png}}
 
 \begin{tcolorbox}[enhanced jigsaw, arc=.35mm, bottomrule=.15mm, bottomtitle=1mm, breakable, colback=white, colbacktitle=quarto-callout-warning-color!10!white, colframe=quarto-callout-warning-color-frame, coltitle=black, left=2mm, leftrule=.75mm, opacityback=0, opacitybacktitle=0.6, rightrule=.15mm, title=\textcolor{quarto-callout-warning-color}{\faExclamationTriangle}\hspace{0.5em}{A warning}, titlerule=0mm, toprule=.15mm, toptitle=1mm]
 
-See \hyperref[fig-in-callout]{Figure~1}.
+See Figure~\ref{fig-in-callout}.
 
 \end{tcolorbox}
 

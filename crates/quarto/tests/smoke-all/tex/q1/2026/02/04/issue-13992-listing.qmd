@@ -1,15 +1,15 @@
 ---
-title: "Conditional visibility with listing (#13992)"
+title: Conditional visibility with listing (#13992)
 keep-tex: true
 keep-typ: true
 _quarto:
   tests:
     pdf:
       ensureLatexFileRegexMatches:
-        -
-          - 'Listing content visible'
-          - 'lst-cond'
-          - '\\begin\{codelisting\}'
+        - - Listing content visible
+          - lst-cond
+          - \\begin\{codelisting\}
+          - Listing~\\ref\{lst-cond\}
         - []
 ---
 

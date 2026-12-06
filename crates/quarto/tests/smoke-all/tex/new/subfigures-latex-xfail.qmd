@@ -4,7 +4,6 @@ format: latex
 _quarto:
   tests:
     latex:
-      expect-fail: "plan 4.2: Figure~\\ref for subfigure groups"
       ensureFileRegexMatches:
         -
           - 'Figure~\\ref\{fig-pair\}, Figure~\\ref\{fig-first\} and\s+Figure~\\ref\{fig-second\}'

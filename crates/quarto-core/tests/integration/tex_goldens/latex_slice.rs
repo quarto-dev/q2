@@ -62,7 +62,7 @@ fn markers_present_in_the_raw_tex() {
     for shaped in [
         "\\begin{tcolorbox}",
         "\\label{fig-one}",
-        "\\hyperref[fig-one]{Figure~1}",
+        "Figure~\\ref{fig-one}",
         "\\marginnote{",
         "\\sidecaption{",
         "\\label{tbl-one}",

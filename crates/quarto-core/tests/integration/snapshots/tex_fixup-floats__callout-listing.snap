@@ -264,7 +264,7 @@ callout}]{fig.png}}
 
 \end{tcolorbox}
 
-See \hyperref[lst-code]{Listing~1} and \hyperref[fig-in]{Figure~1}.
+See Listing~\ref{lst-code} and Figure~\ref{fig-in}.
 
 
 

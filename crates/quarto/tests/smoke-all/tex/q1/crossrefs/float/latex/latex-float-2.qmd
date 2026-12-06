@@ -5,9 +5,10 @@ _quarto:
   tests:
     latex:
       ensureFileRegexMatches:
-        -
-          - "\\\\label\\{fig-foo\\}"
-          - "\\\\label\\{tbl-foo\\}"
+        - - \\label\{fig-foo\}
+          - \\label\{tbl-foo\}
+          - \\ref\{fig-foo\}
+          - \\ref\{tbl-foo\}
         - []
 ---
 

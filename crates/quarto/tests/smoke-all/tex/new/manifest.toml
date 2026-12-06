@@ -75,9 +75,6 @@ feature = "hyperlinks"
 [[fixture]]
 path = "hyperlinks-latex-xfail.qmd"
 feature = "hyperlinks"
-expect-fail = { latex = "plan 4.2: Section~\\ref cross-reference prefix" }
-plan = "4.2"
-split-of = "hyperlinks-latex.qmd"
 
 [[fixture]]
 path = "images-latex.qmd"
@@ -106,9 +103,13 @@ path = "lang-babel-latex.qmd"
 feature = "language and babel"
 
 [[fixture]]
+path = "lang-babel-xref-latex.qmd"
+feature = "language and babel"
+
+[[fixture]]
 path = "lang-babel-latex-xfail.qmd"
 feature = "language and babel"
-expect-fail = { latex = "plan 4.2: localized cross-reference prefix (Abbildung~\\ref) and contentsname" }
+expect-fail = { latex = "plan 5.2: the table-of-contents title is not localized: the preamble keeps `Table of contents` where Quarto 1 writes `Inhaltsverzeichnis` (the localized cross-reference prefix is split into lang-babel-xref-latex.qmd and passes)" }
 plan = "4.2"
 split-of = "lang-babel-latex.qmd"
 
@@ -128,9 +129,6 @@ feature = "math"
 [[fixture]]
 path = "math-latex-xfail.qmd"
 feature = "math"
-expect-fail = { latex = "plan 4.2: Equation~\\ref cross-reference prefix" }
-plan = "4.2"
-split-of = "math-latex.qmd"
 
 [[fixture]]
 path = "pdf-callouts-latex.qmd"
@@ -196,9 +194,6 @@ gates = ["compile"]
 path = "pdf-text-latex-xfail.qmd"
 feature = "PDF text"
 gates = ["compile"]
-expect-fail = { pdf = "plan 3.3: bd-xq04dzru: \\author{} is empty so the PDF has no author line; plan 4.2: bd-7sv0izmz: a section reference is written hyperref[id]{Section~} with no number, so the text reads 'See Section , Figure 1'" }
-plan = "7.5"
-split-of = "pdf-text-latex.qmd"
 
 [[fixture]]
 path = "ported/captionless-margin-image.qmd"
@@ -211,9 +206,6 @@ feature = "figure div"
 [[fixture]]
 path = "ported/figure-div-xfail.qmd"
 feature = "figure div"
-expect-fail = { latex = "plan 4.2: Figure~\\ref for a figure div" }
-plan = "4.2"
-split-of = "ported/figure-div.qmd"
 
 [[fixture]]
 path = "ported/highlight-github-pdf.qmd"
@@ -265,9 +257,6 @@ feature = "subfigures"
 [[fixture]]
 path = "subfigures-latex-xfail.qmd"
 feature = "subfigures"
-expect-fail = { latex = "plan 4.2: Figure~\\ref for subfigure groups" }
-plan = "4.2"
-split-of = "subfigures-latex.qmd"
 
 [[fixture]]
 path = "tables-latex.qmd"
@@ -276,9 +265,6 @@ feature = "tables"
 [[fixture]]
 path = "tables-latex-xfail.qmd"
 feature = "tables"
-expect-fail = { latex = "plan 4.2: Table~\\ref cross-reference prefix" }
-plan = "4.2"
-split-of = "tables-latex.qmd"
 
 [[fixture]]
 path = "title-block-latex.qmd"
@@ -298,9 +284,6 @@ feature = "toc and lists of floats"
 [[fixture]]
 path = "toc-lists-latex-xfail.qmd"
 feature = "toc and lists of floats"
-expect-fail = { latex = "plan 4.2: Section, Figure and Table cross-reference prefixes" }
-plan = "4.2"
-split-of = "toc-lists-latex.qmd"
 
 # Plan 3.4 (LaTeX test audit): new documents for untested and weak features.
 
@@ -311,9 +294,6 @@ feature = "theorems"
 [[fixture]]
 path = "theorems-latex-xfail.qmd"
 feature = "theorems"
-expect-fail = { latex = "plan 3.6: a theorem cross-reference is written \\hyperref[thm-line]{Theorem~1}, not Theorem~\\ref{thm-line} (the same prefix gap as bd-7sv0izmz)" }
-plan = "3.6"
-split-of = "theorems-latex.qmd"
 
 [[fixture]]
 path = "fig-align-latex.qmd"
@@ -366,9 +346,6 @@ feature = "callouts"
 [[fixture]]
 path = "callout-crossref-latex-xfail.qmd"
 feature = "callouts"
-expect-fail = { latex = "plan 4.2: bd-7sv0izmz: a callout reference is written \\hyperref[nte-ref]{Note~1}; Quarto 1 writes Note~\\ref{nte-ref}" }
-plan = "4.2"
-split-of = "callout-crossref-latex.qmd"
 
 [[fixture]]
 path = "code-annotations-latex.qmd"
@@ -526,17 +503,11 @@ gates = ["compile"]
 path = "pdf-crossref-section-latex-xfail.qmd"
 feature = "cross-reference numbers (PDF)"
 gates = ["compile"]
-expect-fail = { pdf = "plan 3.6: bd-7sv0izmz: a section reference is written hyperref[id]{Section~} with no number, so the PDF reads 'REFSEC Section ,'" }
-plan = "3.6"
-split-of = "pdf-crossref-numbers-latex.qmd"
 
 [[fixture]]
 path = "pdf-theorem-ref-number-latex-xfail.qmd"
 feature = "cross-reference numbers (PDF)"
 gates = ["compile"]
-expect-fail = { pdf = "plan 3.6: with number-sections the theorem prints as 'Theorem 1.1' but the reference to it reads 'Theorem 1' (q2 writes the number itself, LaTeX counts per section); Quarto 1 prints 'Theorem 1.1' at the theorem and in the reference (measured in plan 3.5)" }
-plan = "3.6"
-split-of = "pdf-crossref-numbers-latex.qmd"
 
 [[fixture]]
 path = "pdf-margin-figure-latex.qmd"

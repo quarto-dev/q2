@@ -494,10 +494,26 @@ local function route_crossref_resolved_ref(node, wire)
     if has_cite_prefix or data.cite_mode == "suppress_author" then
       ref_classes:insert("ref-noprefix")
     end
+    -- QUARTO2-PATCH: LaTeX output writes `refs.lua:127-130`'s bold `?@id`
+    -- (Quarto 1 adds a `warn` here; q2's own unresolved-crossref warning is
+    -- the only one, so the shim deliberately does not).
+    if _quarto.format.isLatexOutput() then
+      return pandoc.Inlines({pandoc.Strong({pandoc.Str("?@" .. data.identifier)})})
+    end
     return pandoc.Span(stringToInlines(data.identifier), pandoc.Attr("", ref_classes))
   end
 
   local ref = pandoc.List({})
+
+  -- QUARTO2-PATCH: `refs.lua:51-53`. A category with `custom_ref_command`
+  -- writes `\<command>{label}` and nothing else for LaTeX output.
+  if _quarto.format.isLatexOutput() then
+    local category = crossref.categories.by_ref_type[data.ref_type]
+    if category ~= nil and category.custom_ref_command ~= nil then
+      return pandoc.Inlines({pandoc.RawInline("latex",
+        "\\" .. category.custom_ref_command .. "{" .. data.identifier .. "}")})
+    end
+  end
 
   -- Inlined `add_ref_prefix` (`refs.lua:13-19`): append `nbspString()`
   -- unless the category opts out or the target is Typst.
@@ -551,6 +567,15 @@ local function route_crossref_resolved_ref(node, wire)
   if _quarto.format.isTypstOutput() then
     ref:insert(1, pandoc.RawInline("typst", "#ref(<" .. data.identifier .. ">, supplement: ["))
     ref:insert(pandoc.RawInline("typst", "])"))
+    return ref
+  end
+
+  -- QUARTO2-PATCH: LaTeX half, `refs.lua:72-86`. LaTeX prints the number
+  -- from its own counter, so the reference is the prefix half plus a raw
+  -- `\ref{id}`; no number is baked and no `Link` is built (Pandoc's LaTeX
+  -- writer would turn that into `\hyperref[id]{Name~N}` with q2's number).
+  if _quarto.format.isLatexOutput() then
+    ref:insert(pandoc.RawInline("latex", "\\ref{" .. data.identifier .. "}"))
     return ref
   end
 

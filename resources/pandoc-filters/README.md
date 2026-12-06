@@ -197,6 +197,14 @@ The following files and modifications are *not* from `v1.11.6` and should be pre
   (CrossrefResolvedRef, Equation — no Q1 constructor; the shim calls Q1's
   render functions directly). The `routes` R/N classification is derived
   from `route_handlers`'s keys, not hand-maintained as a second table.
+  LaTeX cross-references (plan 1.2 of the LaTeX fix plans, `QUARTO2-PATCH`
+  in `route_crossref_resolved_ref`): for `_quarto.format.isLatexOutput()`
+  (`latex`, `pdf`, `beamer`) a resolved reference is the prefix half plus a
+  raw `\ref{id}` (`refs.lua:51-86`), honoring `custom_ref_command` first,
+  with no baked number and no `Link`. An unresolved reference is the bold
+  `?@id` (`refs.lua:127-130`). Unlike Quarto 1, the shim does **not** call
+  `warn("Unable to resolve crossref ...")` there: q2's own unresolved-crossref
+  warning is the only one (a Lua `warn` would add an unlocated `Q-11-1`).
 - `resources/pandoc-filters/filters/quarto2-shim-probe.lua` — new (ours, P5
   Task 1). A test-only observer `-L` filter appended after `main.lua` by the
   harness's `run_main_lua_capturing_ast`, capturing the post-filter AST for

@@ -7,7 +7,6 @@ number-sections: true
 _quarto:
   tests:
     pdf:
-      expect-fail: "plan 3.6: with number-sections the theorem prints as 'Theorem 1.1' but the reference to it reads 'Theorem 1' (q2 writes the number itself, LaTeX counts per section); Quarto 1 prints 'Theorem 1.1' at the theorem and in the reference (measured in plan 3.5)"
       ensurePdfRegexMatches:
         - ['Theorem 1\.1 \(A theorem\)', 'REFTHM Theorem 1\.1']
         - []

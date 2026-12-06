@@ -193,7 +193,7 @@ a & b \\
 1 & 2 \\
 \end{longtable}
 
-See \hyperref[tbl-one]{Table~1}.
+See Table~\ref{tbl-one}.
 
 
 

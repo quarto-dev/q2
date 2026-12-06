@@ -1,15 +1,15 @@
 ---
-title: "Conditional visibility with figure (#13992)"
+title: Conditional visibility with figure (#13992)
 keep-tex: true
 keep-typ: true
 _quarto:
   tests:
     pdf:
       ensureLatexFileRegexMatches:
-        -
-          - 'Figure content visible'
-          - 'fig-cond'
-          - '\\begin\{figure\}'
+        - - Figure content visible
+          - fig-cond
+          - \\begin\{figure\}
+          - Figure~\\ref\{fig-cond\}
         - []
 ---
 

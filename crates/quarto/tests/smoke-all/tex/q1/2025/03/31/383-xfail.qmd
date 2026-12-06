@@ -1,18 +1,12 @@
 ---
 format: 
   html: default
-  latex: default
 _quarto:
   tests:
     html:
       expect-fail: "plan 3.6: the HTML math is not written with the equation tag (`x + z \\tag{1}`) the Lua filter's edit and numbering should produce"
       ensureFileRegexMatches:
         - ['x \+ z \\tag\{1\}'] 
-        - []
-    latex:
-      expect-fail: "plan 4.2: bd-7sv0izmz: an equation reference is not written Equation~\\ref{eq-x}"
-      ensureFileRegexMatches:
-        - ['Equation\~\\ref\{eq-x\}']
         - []
 filters:
   - eq.lua

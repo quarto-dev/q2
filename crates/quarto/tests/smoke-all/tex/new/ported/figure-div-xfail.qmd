@@ -6,7 +6,6 @@ format:
 _quarto:
   tests:
     latex:
-      expect-fail: "plan 4.2: Figure~\\ref for a figure div"
       ensureFileRegexMatches:
         -
           - 'See Figure~\\ref\{fig-foo\} for more\.'

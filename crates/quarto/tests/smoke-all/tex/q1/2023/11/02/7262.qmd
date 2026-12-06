@@ -5,18 +5,19 @@ keep-tex: true
 _quarto:
   tests:
     run:
-      requires: [knitr]
+      requires:
+        - knitr
     pdf:
       ensureLatexFileRegexMatches:
-        -
-          - '\\begin\{figure\}[\s\S]*\\begin\{minipage\}'
-          - '\\begin\{minipage\}\[b\]\{0\.50\\linewidth\}'
-          - '\\begin\{minipage\}\[b\][\s\S]*\\begin\{figure\}\[H\][\s\S]*\\caption\{\\label\{fig-example\}Figure caption\}'
-          - '\\begin\{minipage\}\[b\]\{0\.50\\linewidth\}[\s\S]*\\begin\{longtable\}'
-          - '\\caption\{\\label\{tbl-example\}Table caption\}'
-          - '\\end\{minipage\}%[\s\S]*\\end\{figure\}%'
-        -
-          - '\\begin\{table\}[\s\S]*\\begin\{longtable\}'
+        - - \\begin\{figure\}[\s\S]*\\begin\{minipage\}
+          - \\begin\{minipage\}\[b\]\{0\.50\\linewidth\}
+          - \\begin\{minipage\}\[b\][\s\S]*\\begin\{figure\}\[H\][\s\S]*\\caption\{\\label\{fig-example\}Figure caption\}
+          - \\begin\{minipage\}\[b\]\{0\.50\\linewidth\}[\s\S]*\\begin\{longtable\}
+          - \\caption\{\\label\{tbl-example\}Table caption\}
+          - \\end\{minipage\}%[\s\S]*\\end\{figure\}%
+          - Figure~\\ref\{fig-example\}
+          - Table~\\ref\{tbl-example\}
+        - - \\begin\{table\}[\s\S]*\\begin\{longtable\}
 execute:
   echo: false
 ---

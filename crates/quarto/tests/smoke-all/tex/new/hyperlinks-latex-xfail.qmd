@@ -9,7 +9,6 @@ format:
 _quarto:
   tests:
     latex:
-      expect-fail: "plan 4.2: Section~\\ref cross-reference prefix"
       ensureFileRegexMatches:
         -
           - 'Section~\\ref\{sec-target\}'

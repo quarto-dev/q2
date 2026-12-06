@@ -5,7 +5,6 @@ keep-tex: true
 _quarto:
   tests:
     pdf:
-      expect-fail: "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)"
       ensureLatexFileRegexMatches:
         - ['\n\\begin\{table\}\n', 'See Table~\\ref\{tbl-mod\}']
         - ['\[htbp\]']
