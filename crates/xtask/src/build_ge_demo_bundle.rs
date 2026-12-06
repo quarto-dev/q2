@@ -11,14 +11,22 @@ use anyhow::{Context, Result, bail};
 use regex::Regex;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
 use crate::util::nested_command;
 
 const EXT_DIR: &str = "vscode-sync-experiment";
 const EDITOR_HELPER: &str = "q2-preview-spa/e2e/helpers/editor.ts";
-const ROOT_FILES: [&str; 4] = [".nvmrc", ".npmrc", "package.json", "package-lock.json"];
+/// Root files staged as they are. The root `package.json` is generated from the
+/// closure (`root_manifest`); the lockfile is the repository's, pruned in place.
+const ROOT_FILES: [&str; 3] = [".nvmrc", ".npmrc", "package-lock.json"];
+/// The demo package whose workspace closure the bundle holds.
+const DEMO_PACKAGE: &str = "quarto-hub-vscode";
+/// Closure roots the extension does not declare: `e2e/helpers/hub` and
+/// `src/core/test-support.ts` import `@quarto/quarto-sync-client/testing`
+/// (plan 2.2, D6). `quarto_specifiers_in_the_demo_resolve_to_the_closure` guards the list.
+const EXTRA_ROOTS: &[&str] = &["@quarto/quarto-sync-client"];
 /// Entry points of the relative-import walk, relative to `repo/`. The `.mjs`
 /// launchers reach their `.ts` file through `join(here, 'src', ...)`, not an
 /// import, so the `.ts` files are listed too.
@@ -94,7 +102,13 @@ fn has_excluded_component(rel: &Path) -> bool {
 /// (source, destination relative to the bundle root) for every staged entry.
 /// `tracked` is the `git ls-files` list, so untracked junk cannot be staged.
 /// The gitignored extension `dist` is an explicit allowlist entry (a directory).
-pub fn stage_plan(repo_root: &Path, tracked: &[PathBuf]) -> Vec<(PathBuf, PathBuf)> {
+/// `closure_dirs` are the repo-relative directories of the closure packages;
+/// a `ts-packages` file is staged only inside one of them.
+pub fn stage_plan(
+    repo_root: &Path,
+    tracked: &[PathBuf],
+    closure_dirs: &BTreeSet<String>,
+) -> Vec<(PathBuf, PathBuf)> {
     let mut out = Vec::new();
     for rel in tracked {
         if has_excluded_component(rel) {
@@ -102,7 +116,7 @@ pub fn stage_plan(repo_root: &Path, tracked: &[PathBuf]) -> Vec<(PathBuf, PathBu
         }
         let r = rel.to_string_lossy().replace('\\', "/");
         let keep = r.starts_with(&format!("{EXT_DIR}/"))
-            || r.starts_with("ts-packages/")
+            || closure_dirs.iter().any(|d| r.starts_with(&format!("{d}/")))
             || ROOT_FILES.contains(&r.as_str())
             || r == EDITOR_HELPER;
         if keep {
@@ -113,6 +127,129 @@ pub fn stage_plan(repo_root: &Path, tracked: &[PathBuf]) -> Vec<(PathBuf, PathBu
         repo_root.join(EXT_DIR).join("dist"),
         Path::new("repo").join(EXT_DIR).join("dist"),
     ));
+    out
+}
+
+/// Directories of the workspace packages named by the root `package.json`'s
+/// `workspaces` (entries are `dir` or `dir/*`), as name -> repo-relative dir.
+fn workspace_packages(root: &Path) -> Result<BTreeMap<String, String>> {
+    let top: Value = serde_json::from_str(&std::fs::read_to_string(root.join("package.json"))?)?;
+    let mut dirs = Vec::new();
+    for w in top["workspaces"].as_array().into_iter().flatten() {
+        let w = w.as_str().context("non-string workspace entry")?;
+        if let Some(parent) = w.strip_suffix("/*") {
+            let Ok(rd) = std::fs::read_dir(root.join(parent)) else {
+                continue;
+            };
+            for e in rd {
+                let e = e?;
+                if e.path().join("package.json").is_file() {
+                    dirs.push(format!("{parent}/{}", e.file_name().to_string_lossy()));
+                }
+            }
+        } else {
+            dirs.push(w.to_string());
+        }
+    }
+    let mut out = BTreeMap::new();
+    for d in dirs {
+        let Ok(text) = std::fs::read_to_string(root.join(&d).join("package.json")) else {
+            continue;
+        };
+        let v: Value = serde_json::from_str(&text).with_context(|| format!("{d}/package.json"))?;
+        if let Some(name) = v["name"].as_str() {
+            out.insert(name.to_string(), d);
+        }
+    }
+    Ok(out)
+}
+
+/// The workspace packages `seed` needs, as name -> repo-relative directory:
+/// `seed`, `extra_roots`, and everything they reach through `dependencies`,
+/// `devDependencies` and `optionalDependencies` entries that name a workspace
+/// package. Registry dependencies are ignored; cycles terminate.
+pub fn workspace_closure(
+    root: &Path,
+    seed: &str,
+    extra_roots: &[&str],
+) -> Result<BTreeMap<String, String>> {
+    let all = workspace_packages(root)?;
+    let mut out: BTreeMap<String, String> = BTreeMap::new();
+    let mut queue: Vec<String> = std::iter::once(seed)
+        .chain(extra_roots.iter().copied())
+        .map(String::from)
+        .collect();
+    while let Some(name) = queue.pop() {
+        if out.contains_key(&name) {
+            continue;
+        }
+        let dir = all
+            .get(&name)
+            .with_context(|| format!("`{name}` is not a workspace package"))?;
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(
+            root.join(dir).join("package.json"),
+        )?)?;
+        for key in ["dependencies", "devDependencies", "optionalDependencies"] {
+            for dep in v[key].as_object().into_iter().flat_map(|m| m.keys()) {
+                if all.contains_key(dep) {
+                    queue.push(dep.clone());
+                }
+            }
+        }
+        out.insert(name, dir.clone());
+    }
+    Ok(out)
+}
+
+/// The `@quarto/<pkg>` packages that `texts` import (bare specifiers, with or
+/// without a subpath, static or dynamic) and `have` lacks, sorted.
+pub fn missing_quarto_packages(texts: &[String], have: &BTreeSet<String>) -> Vec<String> {
+    let re = Regex::new(r#"['"](@quarto/[^/'"]+)(?:/[^'"]*)?['"]"#).expect("static regex");
+    let mut missing = BTreeSet::new();
+    for t in texts {
+        for c in re.captures_iter(t) {
+            if !have.contains(&c[1]) {
+                missing.insert(c[1].to_string());
+            }
+        }
+    }
+    missing.into_iter().collect()
+}
+
+/// The staged root `package.json`: exactly the closure as workspaces, and the
+/// repository's `engines` (the staged `.npmrc` makes it binding).
+pub fn root_manifest(closure: &BTreeMap<String, String>, engines: &Value) -> Value {
+    let workspaces: BTreeSet<&String> = closure.values().collect();
+    json!({
+        "name": "ge-demo-bundle",
+        "private": true,
+        "workspaces": workspaces,
+        "engines": engines,
+    })
+}
+
+/// Packages of `pruned_lock` whose locked version differs from `root_lock`, or
+/// that `root_lock` lacks (so pruning re-resolved something). Empty for a pure subset.
+pub fn lock_diff(root_lock: &Value, pruned_lock: &Value) -> Vec<String> {
+    let mut out = Vec::new();
+    let root_pkgs = &root_lock["packages"];
+    for (path, entry) in pruned_lock["packages"].as_object().into_iter().flatten() {
+        if path.is_empty() {
+            continue;
+        }
+        match root_pkgs.get(path) {
+            None => out.push(format!("{path}: not in the root lockfile")),
+            Some(r) => {
+                // Workspace links and link targets carry no version.
+                if r["version"] != entry["version"] {
+                    out.push(format!(
+                        "{path}: root {} vs pruned {}",
+                        r["version"], entry["version"]
+                    ));
+                }
+            }
+        }
+    }
     out
 }
 
@@ -348,6 +485,67 @@ fn preflight(root: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The demo's terminal server looks for the `node-pty` prebuild (and its
+/// `spawn-helper`) under `prebuilds/<platform>-<arch>/`. The root install the
+/// build already has must carry the darwin-arm64 one.
+fn check_node_pty_prebuild(root: &Path) -> Result<()> {
+    let dir = root.join("node_modules/node-pty/prebuilds/darwin-arm64");
+    for f in ["pty.node", "spawn-helper"] {
+        if !dir.join(f).is_file() {
+            bail!(
+                "{} is missing (reinstall with `npm install`)",
+                dir.join(f).display()
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Write the closure-only root `package.json` into the staged `repo/`, then prune
+/// the copied lockfile to it with `npm install --package-lock-only` (which keeps
+/// the tested versions and ignores `~/.npmrc` through an explicit registry; needs
+/// the network). Fails if pruning changed or added a locked package.
+fn write_root_manifest_and_lock(
+    root: &Path,
+    stage_repo: &Path,
+    closure: &BTreeMap<String, String>,
+) -> Result<()> {
+    let top: Value = serde_json::from_str(&std::fs::read_to_string(root.join("package.json"))?)?;
+    let m = root_manifest(closure, &top["engines"]);
+    std::fs::write(
+        stage_repo.join("package.json"),
+        serde_json::to_string_pretty(&m)? + "\n",
+    )?;
+    let root_lock: Value =
+        serde_json::from_str(&std::fs::read_to_string(root.join("package-lock.json"))?)?;
+    step(
+        "npm install --package-lock-only (prune the lockfile)",
+        || {
+            run_cmd(
+                stage_repo,
+                "npm",
+                &[
+                    "install",
+                    "--package-lock-only",
+                    "--ignore-scripts",
+                    "--registry=https://registry.npmjs.org/",
+                ],
+            )
+        },
+    )?;
+    let pruned: Value = serde_json::from_str(&std::fs::read_to_string(
+        stage_repo.join("package-lock.json"),
+    )?)?;
+    let diff = lock_diff(&root_lock, &pruned);
+    if !diff.is_empty() {
+        bail!(
+            "pruning the lockfile changed locked packages:\n  {}",
+            diff.join("\n  ")
+        );
+    }
+    Ok(())
+}
+
 #[cfg(unix)]
 fn make_executable(p: &Path) -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
@@ -419,7 +617,6 @@ pub fn run(opts: Options) -> Result<()> {
             EDITOR_HELPER,
             ".nvmrc",
             ".npmrc",
-            "package.json",
             "package-lock.json",
         ],
     )?;
@@ -439,7 +636,11 @@ pub fn run(opts: Options) -> Result<()> {
     }
     std::fs::create_dir_all(bundle_root.join("bin"))?;
 
-    copy_stage(&stage_plan(&root, &tracked), &bundle_root)?;
+    let closure = workspace_closure(&root, DEMO_PACKAGE, EXTRA_ROOTS)?;
+    let closure_dirs: BTreeSet<String> = closure.values().cloned().collect();
+    copy_stage(&stage_plan(&root, &tracked, &closure_dirs), &bundle_root)?;
+    check_node_pty_prebuild(&root)?;
+    write_root_manifest_and_lock(&root, &bundle_root.join("repo"), &closure)?;
     std::fs::copy(&q2, bundle_root.join("bin/q2")).context("copying target/release/q2")?;
     make_executable(&bundle_root.join("bin/q2"))?;
     let bundle_src = root.join(EXT_DIR).join("demo/bundle");
@@ -451,10 +652,22 @@ pub fn run(opts: Options) -> Result<()> {
 
     // Every relative import the demo can reach must be staged.
     let repo_dir = bundle_root.join("repo");
-    reachable_imports(&IMPORT_ENTRIES, |p| {
+    let reached = reachable_imports(&IMPORT_ENTRIES, |p| {
         std::fs::read_to_string(repo_dir.join(p)).ok()
     })
     .context("the staged tree is missing a file the demo imports")?;
+    let texts: Vec<String> = reached
+        .iter()
+        .filter_map(|p| std::fs::read_to_string(repo_dir.join(p)).ok())
+        .collect();
+    let have: BTreeSet<String> = closure.keys().cloned().collect();
+    let missing = missing_quarto_packages(&texts, &have);
+    if !missing.is_empty() {
+        bail!(
+            "the demo imports workspace packages outside the closure: {}",
+            missing.join(", ")
+        );
+    }
 
     let mut files = Vec::new();
     for e in walkdir::WalkDir::new(&bundle_root).sort_by_file_name() {
@@ -492,7 +705,7 @@ pub fn run(opts: Options) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeMap, BTreeSet};
     use std::path::{Path, PathBuf};
 
     fn p(s: &str) -> PathBuf {
@@ -530,14 +743,17 @@ mod tests {
             p("target/release/q2"),
             p("crates/pampa/src/lib.rs"),
         ];
-        let d = dests(&stage_plan(root, &tracked));
+        let d = dests(&stage_plan(
+            root,
+            &tracked,
+            &closure_dirs(&["ts-packages/quarto-sync-client"]),
+        ));
         for want in [
             "vscode-sync-experiment/demo/src/cli.ts",
             "vscode-sync-experiment/src/extension.ts",
             "ts-packages/quarto-sync-client/src/client.ts",
             ".nvmrc",
             ".npmrc",
-            "package.json",
             "package-lock.json",
             "q2-preview-spa/e2e/helpers/editor.ts",
             "vscode-sync-experiment/dist",
@@ -546,6 +762,7 @@ mod tests {
         }
         for banned in [
             "rust-toolchain.toml",
+            "package.json", // generated from the closure, never staged
             "q2-preview-spa/package.json",
             "q2-preview-spa/e2e/helpers/gitRepo.ts",
             "crates/pampa/src/lib.rs",
@@ -565,7 +782,11 @@ mod tests {
             p("ts-packages/a/node_modules/z.js"),
             p("ts-packages/a/src/a.ts"),
         ];
-        let d = dests(&stage_plan(Path::new("/repo"), &tracked));
+        let d = dests(&stage_plan(
+            Path::new("/repo"),
+            &tracked,
+            &closure_dirs(&["ts-packages/a"]),
+        ));
         assert!(!d.iter().any(|x| x.contains("node_modules")));
         assert!(!d.iter().any(|x| x.contains(".vscode-test")));
         assert!(d.iter().any(|x| x == "ts-packages/a/src/a.ts"));
@@ -627,7 +848,7 @@ mod tests {
         w(".nvmrc", "24\n");
         let tracked = vec![p("vscode-sync-experiment/demo/src/cli.ts"), p(".nvmrc")];
         let out = tempfile::tempdir().unwrap();
-        let plan = stage_plan(repo.path(), &tracked);
+        let plan = stage_plan(repo.path(), &tracked, &closure_dirs(&[]));
         copy_stage(&plan, out.path()).unwrap();
         assert!(
             out.path()
@@ -749,5 +970,230 @@ mod tests {
     fn reachable_imports_fails_on_escape() {
         static FILES: &[(&str, &str)] = &[("a.ts", "import x from '../../outside';")];
         assert!(reachable_imports(&["a.ts"], reader(FILES)).is_err());
+    }
+    fn closure_dirs(dirs: &[&str]) -> BTreeSet<String> {
+        dirs.iter().map(|s| s.to_string()).collect()
+    }
+
+    fn repo_root() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .to_path_buf()
+    }
+
+    /// A fake workspace: (dir, package.json body).
+    fn fake_workspace(pkgs: &[(&str, &str)]) -> tempfile::TempDir {
+        let t = tempfile::tempdir().unwrap();
+        let dirs: Vec<String> = pkgs.iter().map(|(d, _)| format!("\"{d}\"")).collect();
+        std::fs::write(
+            t.path().join("package.json"),
+            format!(
+                r#"{{"name":"root","workspaces":[{}],"engines":{{"node":"^24.0.0"}}}}"#,
+                dirs.join(",")
+            ),
+        )
+        .unwrap();
+        for (d, body) in pkgs {
+            std::fs::create_dir_all(t.path().join(d)).unwrap();
+            std::fs::write(t.path().join(d).join("package.json"), body).unwrap();
+        }
+        t
+    }
+
+    #[test]
+    fn workspace_closure_follows_workspace_dependencies_transitively() {
+        let t = fake_workspace(&[
+            (
+                "ext",
+                r#"{"name":"ext","dependencies":{"@q/a":"*","left-pad":"1"},"devDependencies":{"@q/dev":"*"},"optionalDependencies":{"@q/opt":"*"}}"#,
+            ),
+            ("pkgs/a", r#"{"name":"@q/a","dependencies":{"@q/b":"*"}}"#),
+            ("pkgs/b", r#"{"name":"@q/b"}"#),
+            ("pkgs/dev", r#"{"name":"@q/dev"}"#),
+            ("pkgs/opt", r#"{"name":"@q/opt"}"#),
+            (
+                "pkgs/extra",
+                r#"{"name":"@q/extra","dependencies":{"@q/b":"*"}}"#,
+            ),
+            ("pkgs/other", r#"{"name":"@q/other"}"#),
+        ]);
+        let got = workspace_closure(t.path(), "ext", &["@q/extra"]).unwrap();
+        let names: Vec<&str> = got.keys().map(String::as_str).collect();
+        assert_eq!(
+            names,
+            ["@q/a", "@q/b", "@q/dev", "@q/extra", "@q/opt", "ext"]
+        );
+        assert_eq!(got["@q/a"], "pkgs/a");
+        assert!(!got.contains_key("@q/other"));
+        assert!(!got.contains_key("left-pad"));
+    }
+
+    #[test]
+    fn workspace_closure_survives_a_cycle() {
+        let t = fake_workspace(&[
+            ("a", r#"{"name":"a","dependencies":{"b":"*"}}"#),
+            ("b", r#"{"name":"b","dependencies":{"a":"*"}}"#),
+        ]);
+        let got = workspace_closure(t.path(), "a", &[]).unwrap();
+        assert_eq!(got.len(), 2);
+    }
+
+    #[test]
+    fn workspace_closure_fails_on_an_unknown_seed() {
+        let t = fake_workspace(&[("a", r#"{"name":"a"}"#)]);
+        assert!(workspace_closure(t.path(), "nope", &[]).is_err());
+    }
+
+    #[test]
+    fn workspace_closure_of_the_real_repo_has_the_demo_packages() {
+        let got = workspace_closure(&repo_root(), "quarto-hub-vscode", EXTRA_ROOTS).unwrap();
+        let names: BTreeSet<&str> = got.keys().map(String::as_str).collect();
+        let want: BTreeSet<&str> = [
+            "quarto-hub-vscode",
+            "@quarto/quarto-automerge-schema",
+            "@quarto/quarto-git-epochs",
+            "@quarto/share-url",
+            "@quarto/quarto-sync-client",
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(names, want);
+    }
+
+    #[test]
+    fn quarto_specifiers_in_the_demo_resolve_to_the_closure() {
+        // Every @quarto/* specifier in the files reachable from the demo entry
+        // points must be a closure package. The extension does not declare
+        // @quarto/quarto-sync-client, so the closure from its declared
+        // dependencies alone must fail this check.
+        let root = repo_root();
+        let read = |p: &Path| std::fs::read_to_string(root.join(p)).ok();
+        let reached = reachable_imports(&IMPORT_ENTRIES, read).unwrap();
+        let texts: Vec<String> = reached
+            .iter()
+            .filter_map(|p| std::fs::read_to_string(root.join(p)).ok())
+            .collect();
+        let full = workspace_closure(&root, "quarto-hub-vscode", EXTRA_ROOTS).unwrap();
+        assert_eq!(
+            missing_quarto_packages(&texts, &full.keys().cloned().collect()),
+            Vec::<String>::new()
+        );
+        let declared_only = workspace_closure(&root, "quarto-hub-vscode", &[]).unwrap();
+        let missing = missing_quarto_packages(&texts, &declared_only.keys().cloned().collect());
+        assert_eq!(missing, vec!["@quarto/quarto-sync-client".to_string()]);
+    }
+
+    #[test]
+    fn missing_quarto_packages_reads_subpaths_and_dynamic_imports() {
+        let texts = vec![
+            "import a from '@quarto/x/probe';\nawait import('@quarto/y');\nimport z from 'zod';"
+                .to_string(),
+        ];
+        let have: BTreeSet<String> = ["@quarto/x".to_string()].into();
+        assert_eq!(
+            missing_quarto_packages(&texts, &have),
+            vec!["@quarto/y".to_string()]
+        );
+    }
+
+    #[test]
+    fn root_manifest_lists_exactly_the_closure_and_keeps_engines() {
+        let closure: BTreeMap<String, String> = [
+            (
+                "quarto-hub-vscode".to_string(),
+                "vscode-sync-experiment".to_string(),
+            ),
+            (
+                "@quarto/share-url".to_string(),
+                "ts-packages/quarto-share-url".to_string(),
+            ),
+        ]
+        .into();
+        let engines = json!({"node": "^24.0.0"});
+        let v = root_manifest(&closure, &engines);
+        assert_eq!(
+            v["workspaces"],
+            json!(["ts-packages/quarto-share-url", "vscode-sync-experiment"])
+        );
+        assert_eq!(v["engines"]["node"], "^24.0.0");
+        assert!(v.get("dependencies").is_none());
+        assert!(!v.to_string().contains("hub-client"));
+        assert!(!v.to_string().contains("quarto-hub-mcp"));
+    }
+
+    #[test]
+    fn the_real_npmrc_and_extension_manifest_support_the_staged_root() {
+        let root = repo_root();
+        let npmrc = std::fs::read_to_string(root.join(".npmrc")).unwrap();
+        assert!(npmrc.contains("engine-strict=true"));
+        let ext: Value = serde_json::from_str(
+            &std::fs::read_to_string(root.join("vscode-sync-experiment/package.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(ext["name"], "quarto-hub-vscode");
+        assert!(ext["scripts"]["demo"].is_string());
+        assert!(ext["scripts"]["demo:all"].is_string());
+    }
+
+    #[test]
+    fn stage_plan_stages_only_the_closure_packages() {
+        let tracked = vec![
+            p("ts-packages/quarto-sync-client/src/client.ts"),
+            p("ts-packages/quarto-hub-mcp/src/index.ts"),
+            p("ts-packages/README.md"),
+            p("vscode-sync-experiment/demo/bundle/fetch-vscode.mjs"),
+        ];
+        let d = dests(&stage_plan(
+            Path::new("/repo"),
+            &tracked,
+            &closure_dirs(&["ts-packages/quarto-sync-client"]),
+        ));
+        assert!(
+            d.iter()
+                .any(|x| x == "ts-packages/quarto-sync-client/src/client.ts")
+        );
+        assert!(!d.iter().any(|x| x.contains("quarto-hub-mcp")));
+        assert!(!d.iter().any(|x| x == "ts-packages/README.md"));
+        assert!(
+            d.iter()
+                .any(|x| x == "vscode-sync-experiment/demo/bundle/fetch-vscode.mjs")
+        );
+    }
+
+    #[test]
+    fn the_fetch_vscode_helper_exists_and_uses_vscode_executable() {
+        let f = repo_root().join("vscode-sync-experiment/demo/bundle/fetch-vscode.mjs");
+        let text = std::fs::read_to_string(&f).unwrap();
+        assert!(text.contains("vscodeExecutable"));
+        assert!(text.contains("e2e/helpers/launch.ts"));
+        assert!(text.contains("--conditions=source"));
+    }
+
+    #[test]
+    fn lock_diff_lists_changed_and_new_packages_and_is_empty_for_a_subset() {
+        let root = json!({"packages": {
+            "": {"name": "root"},
+            "node_modules/a": {"version": "1.0.0"},
+            "node_modules/b": {"version": "2.0.0"},
+            "node_modules/c": {"version": "3.0.0"},
+        }});
+        let subset = json!({"packages": {
+            "": {"name": "pruned"},
+            "node_modules/a": {"version": "1.0.0"},
+            "node_modules/c": {"version": "3.0.0"},
+        }});
+        assert!(lock_diff(&root, &subset).is_empty());
+        let drifted = json!({"packages": {
+            "node_modules/a": {"version": "1.0.1"},
+            "node_modules/d": {"version": "9.0.0"},
+            "node_modules/c": {"version": "3.0.0"},
+        }});
+        let d = lock_diff(&root, &drifted);
+        assert_eq!(d.len(), 2, "{d:?}");
+        assert!(d.iter().any(|x| x.contains("node_modules/a")));
+        assert!(d.iter().any(|x| x.contains("node_modules/d")));
     }
 }
