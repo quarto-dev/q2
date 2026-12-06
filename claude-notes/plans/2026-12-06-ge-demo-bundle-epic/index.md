@@ -9,6 +9,8 @@ The plans of the [git-epochs demo bundle epic](../2026-12-06-ge-demo-bundle.md).
 and the architecture; each plan below holds its own checklist (tests first), scope, details, and acceptance. Every
 dependency is a whole completed plan.
 
+Status vocabulary (each plan's `status` front matter): `draft` (not started), `in-progress`, `done`. Plan 4.3 sets them when it reconciles the epic; block 5 stays `draft`.
+
 Hot files. Plans 1.1, 1.2 and 1.3 all edit `vscode-sync-experiment/demo/src/demo.ts`, and 1.1 and 1.3 also edit
 `demo/README.md`: run 1.3 first (the smallest), then 1.1, then 1.2 (which depends on 1.1 anyway). Plan 3.3 edits `demo.ts`
 again (two fixes for a reused run directory), and it depends on 1.2 and 1.3 so that it comes last. Plans 2.1, 2.2 and 2.3 all edit
