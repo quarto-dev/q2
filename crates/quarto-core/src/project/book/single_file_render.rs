@@ -478,12 +478,29 @@ pub(crate) async fn render_book_core<S, T>(
     );
     if matches!(
         format.identifier,
-        FormatIdentifier::Typst | FormatIdentifier::Pdf
+        FormatIdentifier::Typst | FormatIdentifier::Pdf | FormatIdentifier::Latex
     ) {
         merged.meta.insert_path(
             &["top-level-division"],
             ConfigValue::new_string("chapter", generated_source_info()),
         );
+    }
+    // Q1's `book.ts` `formatExtras` `latex` branch (`:247-258`): the TeX book
+    // is a report (`scrreprt`) on letter paper. These are *defaults* (Q1
+    // merges them under the document's own metadata), so a `documentclass`
+    // or `papersize` the author set wins.
+    if matches!(
+        format.identifier,
+        FormatIdentifier::Pdf | FormatIdentifier::Latex
+    ) {
+        for (key, value) in [("documentclass", "scrreprt"), ("papersize", "letter")] {
+            if merged.meta.get(key).is_none() {
+                merged.meta.insert_path(
+                    &[key],
+                    ConfigValue::new_string(value, generated_source_info()),
+                );
+            }
+        }
     }
     // "orange-book generates its own" (Q1's `book.ts` `formatExtras`) —
     // Typst-only; EPUB's own toc default is untouched.
@@ -828,8 +845,20 @@ pub(crate) async fn render_book_single_file_with(
             // extension is the format's (P10-D2: the book download sets it).
             let synthetic_input = project.dir.join(format!("{stem}.qmd"));
             let options = crate::render_to_file::RenderToFileOptions::default();
-            let effective_options =
+            let mut effective_options =
                 apply_project_output_dir_to_options(&options, project, &synthetic_input);
+            // Quarto 1's `latex` book format has its own output directory,
+            // `book-latex` (`format-pdf.ts:110-112`, joined onto the project
+            // output directory by `projectFormatOutputDir`): the merged `.tex`
+            // and the images it names sit together there. Only a default
+            // location is redirected; an explicit output path or directory
+            // (`apply_project_output_dir_to_options` keeps those) wins.
+            if format.identifier == FormatIdentifier::Latex
+                && options.output_path.is_none()
+                && options.output_dir.is_none()
+            {
+                effective_options.output_dir = Some(project.output_dir.join(BOOK_LATEX_DIR));
+            }
             let (output_path, output_dir, output_stem) = determine_output_paths_with_ext(
                 &synthetic_input,
                 &format.target_format,
@@ -849,8 +878,17 @@ pub(crate) async fn render_book_single_file_with(
                 &output_stem,
                 runtime.as_ref(),
             )?;
+            // A `latex` book is its own site root: the `.tex` and the resources it names
+            // live in `book-latex/`, so `/img.png` is `img.png` there (not `../img.png`).
+            let site_root = if format.identifier == FormatIdentifier::Latex
+                && effective_options.output_dir.is_some()
+            {
+                output_dir.clone()
+            } else {
+                project.output_dir.clone()
+            };
             let resolver = ResourceResolverContext::website(
-                &project.output_dir,
+                &site_root,
                 &output_path,
                 project_type.lib_dir(),
                 &output_stem,
@@ -897,6 +935,10 @@ pub(crate) async fn render_book_single_file_with(
         BookCoreOutcome::Cancelled => Ok(BookFileOutcome::Cancelled),
     }
 }
+
+/// Output directory of a `latex` book under the project output directory (Quarto 1's
+/// `formatOutputDirectory` for the `latex` format).
+const BOOK_LATEX_DIR: &str = "book-latex";
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {

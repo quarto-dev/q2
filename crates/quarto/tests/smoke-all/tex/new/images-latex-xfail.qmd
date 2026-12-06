@@ -4,10 +4,11 @@ format: latex
 _quarto:
   tests:
     latex:
-      expect-fail: "plan 4.2: includegraphics width, height, keepaspectratio and alt options"
+      # Pandoc 3.12.1+ wraps figure alt text at 72 columns, so the alt text may
+      # span a line break; whitespace-tolerant on purpose (plan 5.1).
       ensureFileRegexMatches:
         -
-          - '\\includegraphics\[width=0\.5\\linewidth,height=\\textheight,keepaspectratio,alt=\{Alt text\}\]\{img/elephant\.jpg\}'
+          - '\\includegraphics\[width=0\.5\\linewidth,height=\\textheight,keepaspectratio,alt=\{Alt\s+text\}\]\{img/elephant\.jpg\}'
         - []
 ---
 

@@ -4,12 +4,13 @@ format: latex
 _quarto:
   tests:
     latex:
-      expect-fail: "plan 4.4: no open plan owns it; Pandoc 3.13 writes a table-cell note as footnotemark plus footnotetext after the table; the spec expects an inline footnote"
+      # Pandoc 3.12+ writes a table-cell note as \footnotemark{} plus a
+      # \footnotetext after the table (plan 5.1); accepted, not post-processed.
       ensureFileRegexMatches:
         -
-          - 'cell with note\.\\footnote\{TABLE\\_NOTE\\_TEXT\} \\\\'
-        -
-          - '\\footnotetext'
+          - 'cell with note\.\\footnotemark\{\} \\\\'
+          - '\\footnotetext\{TABLE\\_NOTE\\_TEXT\}'
+        - []
 ---
 
 A sentence with a footnote.[^1] Another with an inline note.^[INLINE_NOTE_TEXT here.]

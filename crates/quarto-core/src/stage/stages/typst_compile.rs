@@ -196,14 +196,7 @@ impl PipelineStage for TypstCompileStage {
         let (pdf_standards, rejected_standards) =
             normalize_pdf_standards(&string_array(rendered.metadata.get("pdf-standard")));
         if !rejected_standards.is_empty() {
-            ctx.add_diagnostics(vec![
-                DiagnosticMessageBuilder::warning("Unsupported PDF standard")
-                    .problem(format!(
-                        "typst does not support PDF standard(s) {}; they were ignored.",
-                        rejected_standards.join(", ")
-                    ))
-                    .build(),
-            ]);
+            ctx.add_diagnostics(rejected_standards.iter().map(unsupported_standard_warning));
         }
 
         // The path context and the brand resolver borrow `ctx` and
@@ -571,6 +564,14 @@ fn normalize_pdf_standards(raw: &[String]) -> (Vec<String>, Vec<String>) {
     (accepted, rejected)
 }
 
+/// One warning per rejected standard, in the user's spelling, worded as Quarto 1 does.
+fn unsupported_standard_warning(s: &String) -> quarto_error_reporting::DiagnosticMessage {
+    DiagnosticMessageBuilder::warning(format!(
+        "PDF standard '{s}' is not supported by Typst and will be ignored"
+    ))
+    .build()
+}
+
 /// The `Q-21-3` error for a nonzero-exit `typst compile` — mirrors
 /// `pandoc_filters::diagnostics::nonzero_exit_error`'s shape.
 fn nonzero_exit_error(stage_name: &str, status_desc: &str, stderr: &str) -> PipelineError {
@@ -670,6 +671,16 @@ mod tests {
         ]);
         assert_eq!(accepted, vec!["a-2b", "a-3u", "2.0"]);
         assert_eq!(rejected, vec!["not-a-standard"]);
+    }
+
+    #[test]
+    fn test_unsupported_standard_warning_is_per_standard_in_users_spelling() {
+        let w = unsupported_standard_warning(&"PDF/A-1a".to_string());
+        assert_eq!(
+            w.title,
+            "PDF standard 'PDF/A-1a' is not supported by Typst and will be ignored"
+        );
+        assert!(w.code.is_none());
     }
 
     #[test]

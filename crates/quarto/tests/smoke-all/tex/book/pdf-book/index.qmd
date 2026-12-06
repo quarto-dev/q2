@@ -3,7 +3,6 @@ _quarto:
   render-project: true
   tests:
     pdf:
-      expect-fail: "plan 3.6: bd-lpqbea8c: a book project cannot render to pdf (Q-5-33); Quarto 1 builds one book PDF"
       ensurePdfRegexMatches:
         -
           - 'Part One'

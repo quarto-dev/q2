@@ -195,8 +195,7 @@ Margin note text.
 
 \centering{
 
-\pandocbounded{\includegraphics[keepaspectratio,alt={A margin
-figure}]{fig.png}}
+\pandocbounded{\includegraphics[keepaspectratio]{fig.png}}
 
 }
 

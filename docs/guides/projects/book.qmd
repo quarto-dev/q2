@@ -156,12 +156,17 @@ Which format you render to changes how chapters combine:
   to update fields), and `toc: false` leaves it out. Chapters follow
   one another without page breaks unless your reference document's
   heading styles add them.
-- **PPTX and the TeX family** (`pdf`, `latex`, `beamer`, `context`)
-  are not supported book targets. Each fails for the whole book with a clear
+- **LaTeX and PDF** merge every chapter into one document, as Quarto 1
+  does. `q2 render mybook --to latex` writes one `.tex` file to
+  `_book/book-latex/`, with the images it uses beside it, and
+  `q2 render mybook --to pdf` compiles the book and writes `_book/<title>.pdf`.
+  Chapters are `\chapter`, parts are `\part`, and appendices follow
+  `\appendix`.
+- **PPTX, Beamer, and ConTeXt** are not supported book targets. Each
+  fails for the whole book with a clear
   [`Q-5-33`](../../errors/project/Q-5-33.qmd) diagnostic naming the problem
   rather than silently rendering chapters as unrelated documents. A chapter
-  or a named file still renders as a standalone document. Book PDF output
-  through LaTeX isn't implemented yet; use `format: typst` for a book PDF.
+  or a named file still renders as a standalone document.
 
 ## Rendering one chapter
 
@@ -174,15 +179,15 @@ named (`q2 render`) produces the whole book, in the project's `format:`
 
 Naming several files renders each one on its own, in the format its own
 front matter gives it, else the project's: `q2 render one.qmd two.qmd`
-makes two outputs, and naming every chapter of a typst or EPUB book does
-not merge them (use `-M book-scope:book` for one book). Naming every
+makes two outputs, and naming every chapter of a typst, EPUB, DOCX, LaTeX, or PDF
+book does not merge them (use `-M book-scope:book` for one book). Naming every
 chapter of an HTML book still renders the whole book, so cross-chapter
 references resolve. Quarto 1 renders one HTML book there and does not
 write a separate page per chapter.
 
 To render the whole book from a chapter, ask for it with the
-`book-scope` metadata key. Typst, EPUB and DOCX put the book in one file, so
-the book is what you get (DOCX behaves the same way):
+`book-scope` metadata key. Typst, EPUB, DOCX, LaTeX, and PDF put the book in one file, so
+the book is what you get:
 
 ```bash
 q2 render intro.qmd --to typst                        # intro.pdf: this chapter alone

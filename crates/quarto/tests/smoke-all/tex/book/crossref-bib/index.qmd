@@ -3,7 +3,6 @@ _quarto:
   render-project: true
   tests:
     latex:
-      expect-fail: "plan 3.6: bd-lpqbea8c: a book project cannot render to latex (Q-5-33); the cross-chapter reference and the single bibliography are untestable"
       ensureFileRegexMatches:
         -
           - '\\ref\{sec-one\}'

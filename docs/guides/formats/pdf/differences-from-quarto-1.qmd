@@ -70,10 +70,6 @@ Quarto 2 extracts one block of the log for each line that starts with `!`, with 
 
 A successful build prints LaTeX warnings. The set is the union of the warnings that the R package `tinytex` reports and the kinds that Quarto 1 reports (hyphenation, accessibility and the maximum number of runs). A success with warnings also prints a hint to set `latex-clean: false` so that the log stays available. As in Quarto 1, a successful build removes the log.
 
-### Book projects {#book-projects}
-
-A book project with a TeX-family format is rejected for the whole-book scope with error [`Q-5-33`](../../../errors/project/Q-5-33.qmd), as for `docx`. A single chapter renders on its own. Quarto 1 supports PDF books.
-
 ### One TeX build at a time {#one-build-at-a-time}
 
 Within one Quarto process, TeX builds run one at a time, including the renders of a project that otherwise run in parallel. Parallel builds would race when they install packages into one distribution and write files into one directory.

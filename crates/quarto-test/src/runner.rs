@@ -455,13 +455,27 @@ fn required_engine_unavailable(requires: &[String]) -> Option<String> {
     for name in requires {
         // A tool name (plan 6.12): looked up on `PATH` like the engines'
         // runtimes are, through the TeX gate's probe.
-        if name == "rsvg-convert" {
-            if let TexGate::Skip { reason } = crate::tex_gate::tex_gate_status(&[Tool::RsvgConvert])
-            {
+        let tool = match name.as_str() {
+            "rsvg-convert" => Some(Tool::RsvgConvert),
+            "verapdf" => Some(Tool::Verapdf),
+            _ => None,
+        };
+        if let Some(tool) = tool {
+            if let TexGate::Skip { reason } = crate::tex_gate::tex_gate_status(&[tool]) {
                 return Some(format!("tests.run.requires: '{name}': {reason}"));
             }
             continue;
         }
+        // Harness divergences from Quarto 1 (plan 5.1), recorded, not changed:
+        // - Julia is a bundled extension engine the default registry lacks, so
+        //   `requires: [julia]` skips everywhere; no document needs it today.
+        // - `ensurePdfTextPositions` boxes a whole text line where Quarto 1
+        //   boxes words (measured 22 pt vs 103.2 pt right of the line on the
+        //   margin-citation document, so its `byMax` is 150).
+        // - A `/Rotate 90` page (pdflscape) gives opposite `leftOf` results
+        //   on the two harnesses; a portable check must read the rotation.
+        // - `printsMessage` compares the level exactly on both harnesses; q2
+        //   keeps the Lua filter's WARN where Quarto 1's tests expect INFO.
         let available = registry.get(name).is_some_and(|e| e.is_available());
         if !available {
             return Some(format!(
@@ -1015,7 +1029,7 @@ Content here.
     }
 
     /// A project that cannot render at all (a book with a format that has no
-    /// book support, Q-5-33) is an expected failure when the requested format's
+    /// book support, Q-5-33; docx, since plan 4.1 gave latex book support) is an expected failure when the requested format's
     /// spec carries `expect-fail`, and a failure without it.
     #[test]
     fn failed_project_render_honors_expect_fail() {
@@ -1024,13 +1038,13 @@ Content here.
             let root = temp.path();
             fs::write(
                 root.join("_quarto.yml"),
-                "quarto-required: \"^2\"\nproject:\n  type: book\nbook:\n  title: T\n  chapters: [index.qmd]\nformat: latex\n",
+                "quarto-required: \"^2\"\nproject:\n  type: book\nbook:\n  title: T\n  chapters: [index.qmd]\nformat: docx\n",
             )
             .unwrap();
             let index = root.join("index.qmd");
             fs::write(
                 &index,
-                format!("---\n_quarto:\n  render-project: true\n  tests:\n    latex:\n{tag}      ensureFileRegexMatches:\n        - [\"Index\"]\n---\n\n# Index\n"),
+                format!("---\n_quarto:\n  render-project: true\n  tests:\n    docx:\n{tag}      ensureFileRegexMatches:\n        - [\"Index\"]\n---\n\n# Index\n"),
             )
             .unwrap();
             let mut cache = ProjectRenderCache::default();
