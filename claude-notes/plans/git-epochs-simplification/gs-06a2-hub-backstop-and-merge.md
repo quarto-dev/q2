@@ -45,7 +45,7 @@ path it returns true for, `switch` leaves `blob_found` false, the path near line
 AtomicBool` (`switch` behaves as if `self.sidecar()` were `None`, the path near lines 586 to 590, which no test can
 reach otherwise because the rig creates the sidecar at startup). `fail_read` and `fail_attach` already exist.
 
-- **F-1 (decision S).** Port `git-epochs-simplification-repros/hub-f1-restore.patch` by hand (the patch appends at the
+- **F-1 (decision S).** Port `git-epochs-simplification-repros/hub-f1-restore.patch` (deleted at the closeout; in git history) by hand (the patch appends at the
   end of the file and will not apply after GS-6a-1 appended its tests; do not run `git apply`) and rename the test to
   describe behavior. It runs `git stash` (the control), `git restore a.qmd`, and `git checkout -- a.qmd` on a synced
   dirty file and asserts that a decision was recorded (it sleeps 1.5 s before each `sync_all`, as above). The restore cases fail today ("no decision ran"). Extend it to

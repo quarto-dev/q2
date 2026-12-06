@@ -62,3 +62,7 @@ reload then reaches the document at the next pull. No test shows a loss, but it 
 
 - Rerun the filtered Windows suite after the push: `gh workflow run ts-test-suite.yml --ref feature/git-epochs -f runners='["windows-latest"]'`
   (the plan's last Work item; it needs a push).
+
+## Clears
+
+[GS-29](gs-29-closeout.md) waits for this plan (its `depends-on` is every plan).

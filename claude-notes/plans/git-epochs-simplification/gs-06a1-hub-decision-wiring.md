@@ -93,7 +93,7 @@ All in `crates/quarto-hub/tests/integration/git_epochs.rs` (the interpreter modu
 `todo!()` stubs first for the functions the new tests call, so the crate's single `integration` binary compiles and each
 test fails by assertion or panic.
 
-- **V1b.** Port `git-epochs-simplification-repros/hub-v1b.patch` by hand (both tests; the second is a guard that
+- **V1b.** Port `git-epochs-simplification-repros/hub-v1b.patch` (deleted at the closeout; in git history) by hand (both tests; the second is a guard that
   passes today). The patch appends at the end of the file with three lines of context, so it applies cleanly only to
   the file as it stood when it was written; earlier plans append their own tests, so do not run `git apply`. Rename the
   tests to describe behavior. The first fails with the collaborator's or the user's edit missing. (Take only

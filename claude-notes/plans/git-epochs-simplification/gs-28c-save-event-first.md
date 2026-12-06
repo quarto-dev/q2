@@ -40,3 +40,7 @@ changes. Order becomes a scenario dimension.
 - **Contract.** The buffer-rule sentence at the backstop paragraph now states the measured order (save event first, 20 of 20 on macOS and Windows) and that the rule holds in both; no rule changed.
 - **Gate.** `npm run typecheck` ok; full `vitest run` 774 passed, 1 failed: `keystrokes-during-pause` "merges the disk at the baseline..." (expected 1 revert notice, got 0). It never calls `save`, passed 12 of 12 on three isolated reruns, and the full run was under heavy machine load, so it is load flakiness and not the order. `cargo xtask lint` ok. `q2 render --strict` of the contract and this plan: no error on either file (six Q-12-13 listing errors are other pages' listing items in the partial render).
 - **End to end.** This plan changes test support only; there is no user-visible feature. The generated scenarios ran through the real clone harness (`generated.test.ts`, fixed seeds, passes with the new default and per-step orders).
+
+## Clears
+
+[GS-29](gs-29-closeout.md) waits for this plan (its `depends-on` is every plan).

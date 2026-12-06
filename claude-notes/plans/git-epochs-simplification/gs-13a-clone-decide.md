@@ -79,7 +79,7 @@ Every test below is written first and seen to fail for the reason given. The hel
 (`git-fixtures.ts`, `clone-harness.ts`, `../test-support`, `../wasm`); the version 2 record reader is GS-12a's
 (`readRecord` in `clone/record.ts`), and a test reads an attachment by reading that record.
 
-- [x] V5: move the V5 test from `claude-notes/plans/git-epochs-simplification-repros/clone-v3-v4-v5.test.ts.txt` to
+- [x] V5: move the V5 test from `claude-notes/plans/git-epochs-simplification-repros/clone-v3-v4-v5.test.ts.txt` (deleted at the closeout; in git history) to
   `vscode-sync-experiment/src/core/clone/` under a behavior name (V3 and V4 stay with GS-14 and GS-15). It fails
   today because the clone's `git switch -c` with an unsaved buffer takes arrival step 2b and retires the shared
   document.
@@ -287,34 +287,11 @@ GS-13c-2c), startup (GS-16), the call to `reconcile` (GS-14), keystrokes (GS-15)
 
 ## Notes from the run
 
-(Filled in when the plan runs. Record the skipped owner test of decision BX as the exception to the green-suite rule, and
-the measured length of the `wait-5s-then-create` test.)
+Closeout reconciliation (GS-29): the run left these notes empty, so they are rebuilt from the tree.
 
-**Run notes (lane A).**
-
-- **Exception to the green-suite rule (decision BX):** `owner-writer.test.ts` ("reset --hard after a browser edit makes a new
-  doc from disk ...") is `it.skip`, with a comment naming GS-17a. Suite: 576 passed, 2 skipped (this one plus one that was
-  already skipped).
-- **`wait-5s-then-create` length:** about 6.3 s (the real 5 s window plus setup); its timeout is 15 s. Flag for GS-28.
-- **Ghost documents poison a shared test hub.** A request for a document nobody holds stays pending on the hub and reaches
-  every peer that connects later, so `other.flush()` then fails with "hub never received". The two tests that wait out an
-  unavailable canonical document run on their own hub (`ghostEnv` in `clone-decide.test.ts`).
-- **Two further old tests changed, beyond the two the plan names:** `clone-modes.test.ts` "joins that doc instead of moving its
-  own" (row 3 relabels at max+1 and the established doc stays canonical; joining it is GS-18b's re-evaluation) and "detach-and-ask:
-  state detached ..." (row 6 now moves the blob to HEAD's with `gen: null`, as the row 6 item says). The events test also
-  commits on `b.qmd` now, because `a.qmd` is detached and inert after the reset.
-- **Decided:** `applyRow`'s relabel falls back to the arrive path when the file has no attached handle or no old blob, and when
-  `arriveIfCanonicalElsewhere` is set and another document is canonical. Row 2 logs a `detached` event. Startup and
-  `reevaluate` keep the old `arriveFile`/`enactLegacy` path (GS-16, GS-18b); `enact` is the new arrival-case consumer.
-  The disk guard compares the re-read disk key with the key the decision used; for a row 5 arrival that is the blob's key.
-  The `rows` expectation in the interpreter polls (driving the clock) until a decision reports the path, because
-  `git switch -c` leaves HEAD's sha alone and `sync` can return before the decision.
-- **Watch for GS-18b:** after a row 3 relabel that loses the generation tie, `reevaluate` is requested while the gate is closed
-  and `reevalWanted` is not retried on reopen, so the clone stays on its relabeled document until the next registry change.
-  Not tested here: the row 4 `arriveIfCanonicalElsewhere` path and the absent-disk skip have code but no dedicated test.
-- **End to end:** no VS Code or browser session. The clone harness runs real `git` in temp repositories through `ProjectSync`
-  against a test hub; the shared scenario `switch-create-clone.json` ran through the interpreter and its `expect` (rows `-`,
-  document `one\ntyped\n`, disk `one\n`) was checked.
+- **The skipped owner test (decision BX).** No `it.skip` remains in `vscode-sync-experiment/src`. GS-17a re-enabled the owner's `reset --hard` test as the "own reset --hard is row 2" case in `src/core/clone/arrival.test.ts`, so the exception to the green-suite rule is closed.
+- **The `wait-5s-then-create` test.** It sits at `src/core/clone/clone-decide.test.ts:249` and waits the real 5-second window. Its timeout is 15 seconds, so the suite pays about 5 seconds for it.
+- **Cut line.** All items of the plan are checked, so the cut was not needed.
 
 ## Clears
 

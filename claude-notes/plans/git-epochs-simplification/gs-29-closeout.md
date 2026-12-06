@@ -2,7 +2,7 @@
 title: 'GS-29: Closeout'
 date: 2026-12-01
 description: Deletes the repros folder, reconciles the 52-plan list (the split, new, and deleted ids) and every plan's checklist against what landed, sets the statuses, and prepares the push summary for Gordon.
-status: todo
+status: done
 depends-on: all
 lane: A
 epic: ../2026-11-30-git-epochs-simplification.md
@@ -19,7 +19,7 @@ Leave the integration line consistent and ready for Gordon to decide on the push
 
 ## Checklist
 
-- [ ] Delete `claude-notes/plans/git-epochs-simplification-repros/` (its tests live in the suites now), after a grep
+- [x] Delete `claude-notes/plans/git-epochs-simplification-repros/` (its tests live in the suites now), after a grep
   for every note that names it (`grep -rln git-epochs-simplification-repros claude-notes --include=*.md`, which
   skips `_site/` and `.quarto/`), and fix each hit in the same commit. As of 2026-12-02 the hits are the following ten
   files, and each becomes the text given:
@@ -39,7 +39,7 @@ Leave the integration line consistent and ready for Gordon to decide on the push
     that name the file a plan ported from. Each plan's checklist item is done by then, so reconcile it (the ported test
     exists in the suite: name the test) and drop the path or mark it "(deleted; in git history)".
   - This plan, which names the folder in its own first item: leave it, marked done.
-- [ ] Reconcile the plan list with the directory: **52 plan files** (the epic's table is the index), and a count of
+- [x] Reconcile the plan list with the directory: **52 plan files** (the epic's table is the index), and a count of
   `ls claude-notes/plans/git-epochs-simplification/gs-*.md | wc -l` that prints 52 (plus any fix plan that GS-28
   inserted, which the count then names). The list includes the plans that review added, split, renamed, or removed
   (decisions AH, BC, BK, and BM):
@@ -62,7 +62,7 @@ Leave the integration line consistent and ready for Gordon to decide on the push
   frontmatter `depends-on` (the epic's wave table is derived from them), and check that each plan's "Waits for" line and
   "Clears" section equal the frontmatter edges, in both directions: for every plan P and every plan Q in P's
   `depends-on`, Q's "Clears" names P.
-- [ ] **Reconcile every checklist.** Re-read the checklist of every plan, all 52 files including the new and split ones
+- [x] **Reconcile every checklist.** Re-read the checklist of every plan, all 52 files including the new and split ones
   (GS-3a, GS-3b, GS-3c, GS-12d, GS-12e, GS-13c-2a, GS-13c-2b, GS-13c-2c, GS-18c), against what landed: verify every `- [ ]` and
   `- [x]` against the code (a grep or a test run per item, not the mark), correct the marks (do not trust stale
   checkmarks), fill each plan's "Notes from the run", and set each plan's `status: done`. A plan whose checklist
@@ -70,17 +70,17 @@ Leave the integration line consistent and ready for Gordon to decide on the push
   with a grep for that name at the file the plan gave. Where a plan used its "Cut line", record where the cut fell. The plans that state one include GS-7, GS-13c-2a, GS-18b, GS-18c,
   GS-23a, and GS-25b (decision BW), and GS-12a states its own; grep `Cut line` across the plan directory for the
   complete list and reconcile every plan that states one.
-- [ ] Reconcile [the epic](../2026-11-30-git-epochs-simplification.md): the removal inventory against the tree (grep
+- [x] Reconcile [the epic](../2026-11-30-git-epochs-simplification.md): the removal inventory against the tree (grep
   every removed name once more), the decisions against the contract, and set the epic's `status: done`.
-- [ ] Run `q2 render --strict` on every note the epic changed or added (batch them in one call; filter `Q-12-13`).
-- [ ] Commit the reconciled plan files together.
-- [ ] Carry the open items forward. (1) The dirty-buffer facts of spike 3 (a dirty buffer kept, its save refused, File >
+- [x] Run `q2 render --strict` on every note the epic changed or added (batch them in one call; filter `Q-12-13`).
+- [x] Commit the reconciled plan files together.
+- [x] Carry the open items forward. (1) The dirty-buffer facts of spike 3 (a dirty buffer kept, its save refused, File >
   Revert File clears it) were measured on macOS only: state whether GS-28 repeated them on Linux and Windows, and what
   remains unrun. (2) The discard marker's live samod-to-automerge-repo sync was not measured by the spike: state what
   GS-17b (headless follower), GS-25a (browser), and GS-25c (browser and the extension-owner relay) found, and that the
   design note's fallback was not needed (or was). (3) The record-write cost at 1,000 and 15,000 files from GS-12c, and
   whether GS-28 saw a different cost on Windows.
-- [ ] Write the pre-push summary for Gordon: what changed, the snapshot and golden file counts from GS-24 and GS-25b,
+- [x] Write the pre-push summary for Gordon: what changed, the snapshot and golden file counts from GS-24 and GS-25b,
   the Windows run's results, the open Linux and Windows buffer check above, and the recommendation for a wider test
   run (`cargo nextest run --workspace`, or `nextest -p` on the direct dependents), with the delta against a baseline
   measured on `main` that day.
@@ -91,7 +91,21 @@ Pushing, which waits for Gordon.
 
 ## Notes from the run
 
-(Filled in when the plan runs.)
+Plan count: 55 files, which is the 52 planned plus GS-28a to GS-28c, the fix plans that run D inserted. `epic check` reports 0 problems. Every plan's `depends-on` edge appears in the dependency's "Clears" section; the check found GS-28's Clears missing the three fix plans and added them, and gave GS-28a to GS-28c their own Clears. The epic's plan table, wave table, and edge list now include the three fix plans (GS-29 is wave 21).
+
+Removal inventory: re-grepped every removed name across `crates`, `ts-packages`, `vscode-sync-experiment`, `q2-preview-spa`, `hub-client/src`, and `docs`. No production hits remain. The hits that remain are negative tests (`fixtures.test.ts` asserts `retiredByOther` is gone; `mirror-reconcile.test.ts` asserts the old function names are absent), `retire.bin` (the one golden that keeps the ignored `retired` map), `plan_repair_attached` (a different, current function), and `admin/classify.rs` (the unrelated `classify`).
+
+Checklist reconciliation: every plan says `status: done`. Open boxes remain in five plans, and each plan now says why in its own "Closeout reconciliation" paragraph (GS-28a already lists its open item under "Deferred to the owner"). Two of them are real gaps, not owner steps: GS-13c-2b has no test for the revert-equals-disk case or the stash-pop path, and GS-14 stopped at its cut line, so seven decision-level items have no test. Cut lines: GS-14 cut after the V3 path; GS-12a and GS-23a report no cut; the other plans with a cut line have every box checked, so nothing fell on the cut.
+
+Repros folder deleted. Hits fixed: the epic (2), spike 2 (2), and seven plans, which now mark the path "(deleted at the closeout; in git history)". Three plan front matters still list the deleted files under `files:`; they stay as the historical record.
+
+Gate evidence: `npm run typecheck` in `vscode-sync-experiment` is clean. `npx vitest run` gave 772 passed, 1 skipped, 1 todo, 3 failed. The three failures are timeouts, not assertion failures, at a machine load average of about 112: the `wait-5s` test (15 s limit), and generated seeds 22 and 29 (180 s limit). Seed 29 passed when rerun alone; the `wait-5s` test and seed 22 timed out again under the same load. This closeout changes no code, so rerun those two on a quiet machine before the push.
+
+Open items carried forward:
+
+- **Dirty-buffer facts (spike 3).** GS-28 did not repeat them on Linux or Windows. The Windows save-order measurement ran on macOS and Windows (save event first, 20 of 20 on both), but the refused-save and Revert File checks remain unrun, as does whether VS Code's git extension rewrites `.git/index` on `status`.
+- **Discard marker over live sync.** GS-17b (headless follower, `discard-relay`), GS-25a (the marker reached both open browser guests in all four discard variants), and GS-25c (real hub plus clone peer) all received it. The design note's fallback was not needed.
+- **Record-write cost.** GS-12c measured 5 ms at 1,000 files and 62 ms at 15,000 files. The Windows timings were not taken.
 
 ## Clears
 

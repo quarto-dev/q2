@@ -290,6 +290,8 @@ workspace-9 prints `RESUME gs-28`. A worker in any other worktree runs `epic cla
 once the branch is not checked out in workspace-9. The remaining checklist is the push (Gordon's decision) and the
 Windows runs; this plan stays `status: todo` until they finish.
 
+**Closeout reconciliation (GS-29).** The unchecked boxes are owner steps or measurements that did not run, and they appear in the GS-29 handoff. They cover the write-intent checks on Windows with the record-write timings, Run C's remaining parts, the two spike 3 facts on Linux and Windows, the hot-exit revert notice, and the plan pointers.
+
 ## Clears
 
-GS-29 can start (`depends-on` of GS-29 is every plan).
+[GS-28a](gs-28a-seed-18-lost-update.md), [GS-28b](gs-28b-jupyter-hang-windows.md), and [GS-28c](gs-28c-save-event-first.md) can start (the fix plans this run inserted). GS-29 waits for all three (`depends-on` of GS-29 is every plan).

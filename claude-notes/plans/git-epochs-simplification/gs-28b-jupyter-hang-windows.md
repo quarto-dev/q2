@@ -57,3 +57,7 @@ All used `test(jupyter) | test(smoke_all)` and the 10-minute cap. The trace was 
 The cause is not established. The findings are on strand `bd-teame0rv` (comment `c-fvo5oua4`, plus a final comment for the ipykernel 6.30.1 run). Leads for whoever continues: the simultaneous hangs (a shared resource such as ports chosen for several kernels started at once; compare `bd-leshm0xt`), and the kernel's silence after `execute_input` with idle threads.
 
 To reproduce, dispatch `test-suite.yml` on `windows-latest` with `filter='test(jupyter) | test(smoke_all)'`. Expect about 35 minutes of build before the first test starts.
+
+## Clears
+
+[GS-29](gs-29-closeout.md) waits for this plan (its `depends-on` is every plan).

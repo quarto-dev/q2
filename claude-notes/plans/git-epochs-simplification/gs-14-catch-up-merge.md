@@ -61,7 +61,7 @@ non-participating, binary, bound-buffer, line-ending, and scenario items are a s
 Each test is written first and seen to fail for the reason given. Helpers: `clone-harness.ts` (`makeCloneEnv`,
 `editDisk`), `git-fixtures.ts`.
 
-- [x] V3, as a lost event: move the V3 test from `claude-notes/plans/git-epochs-simplification-repros/clone-v3-v4-v5.test.ts.txt`
+- [x] V3, as a lost event: move the V3 test from `claude-notes/plans/git-epochs-simplification-repros/clone-v3-v4-v5.test.ts.txt` (deleted at the closeout; in git history)
   under a behavior name, including its second half (a later remote edit leaves the disk edit in place), and **delete its
   `e.host.watcher.fire('change', ...)` call**: the tool's edit is a plain `fs.writeFile` that no watcher event
   announces, the way GS-4's sparse scenario writes a file with no `fsEvent`. With the event delivered while the gate is
@@ -134,6 +134,8 @@ ungated-call spy, absent disk, no record write for untouched files). `reconcileA
 per-file actions and before `persist`. Not done (second session): the dropped-file spy, the no-backstop test, the no-baseline test, non-participating,
 binary, bound-buffer, line-ending and scenario items; their boxes stay unchecked. Decided: V3 test is a new file, not a move of the repro `.txt`.
 Gate: vitest 613 passed (61 files), tsc clean. No snapshots.
+
+**Closeout reconciliation (GS-29).** The cut fell after the V3 path, and the second session never ran. The seven unchecked items therefore have no decision-level test. `reconcile.test.ts` covers four of their subjects at the `reconcile` level: sections 4 (raw line-ending comparison), 5 (binary document), 6 (no baseline), and 9 (the backstop runs only for an ordinary reconcile). No test drives them through `decide()` and `reconcileAll`, and the scenario `external-edit-around-commit.json` does not exist. The dropped-file spy, the non-participating file, the bound-buffer skip, and the scenario remain open.
 
 ## Clears
 

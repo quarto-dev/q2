@@ -561,7 +561,7 @@ against the contract.
   mechanism table wherever a platform differs. Record the runner git versions. Delete the throwaway branch.
 - [x] Confirm F-1 in the hub with a failing test, the way the earlier repros were made: a synced dirty `a.qmd`, then
   `git restore a.qmd`; the document and the decision record show that no decision ran and the discard merged as an
-  ordinary edit. Save the test as `git-epochs-simplification-repros/hub-f1-restore.patch`
+  ordinary edit. Save the test as `git-epochs-simplification-repros/hub-f1-restore.patch` (deleted at the closeout; in git history)
   (`git diff` against `crates/quarto-hub/tests/integration/git_epochs.rs`, checked with `git apply --check`).
   GS-6a takes it. If it is not quick, record why and skip it.
 - [x] The same for a clone peer: a bound or unbound synced file, `git restore`, and an assertion that the shared
@@ -749,7 +749,7 @@ file on disk, except the user's own `rm`.
 - Under `autocrlf=true`, a restore, a stash, and a switch give the same rows as on LF repositories, and `git status`
   is clean. The folded comparison needs no `eol` attribute exclusion.
 
-**F-1 reproduced in both peers.** `git-epochs-simplification-repros/hub-f1-restore.patch` (checked with
+**F-1 reproduced in both peers.** `git-epochs-simplification-repros/hub-f1-restore.patch` (deleted at the closeout; in git history) (checked with
 `git apply --check`) makes the hub test fail with "no decision ran" for `git restore` and `git checkout -- file`, while
 the `git stash` control records a decision. `f1-restore.test.ts.txt` makes the clone-peer vitest fail: after the restore the shared
 document holds the discard (`A\n` instead of `A edited\n`) and the file is not detached. (The control `git stash` also

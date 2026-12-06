@@ -51,7 +51,7 @@ and no ephemeral message.
 
 ## Tests first
 
-- [x] V4: move the V4 test from `claude-notes/plans/git-epochs-simplification-repros/clone-v3-v4-v5.test.ts.txt` under a
+- [x] V4: move the V4 test from `claude-notes/plans/git-epochs-simplification-repros/clone-v3-v4-v5.test.ts.txt` (deleted at the closeout; in git history) under a
   behavior name. The file is not a candidate (row `-`), so this also pins that `-` is treated like row 1. Fails before: the keystrokes typed while the gate is closed are dropped.
 - [x] A remote edit arrives during the pause; the splice forks at the mirror's heads and the document holds the typing
   and the remote edit.
@@ -142,7 +142,7 @@ and `resetBuffer` primitives, and the moved-document case (GS-13c-2a, GS-13c-2b)
   `resetMirror` when the outcome is `merged`, then `markBufferStale` when the buffer is dirty.
 - Tests: `vscode-sync-experiment/src/core/clone/keystrokes-during-pause.test.ts` (11 tests); scenario
   `typing-during-commit.json` (`bufferType` takes an optional `when: "while-closed"`, like `fsEvent`). The V4 repro left
-  `claude-notes/plans/git-epochs-simplification-repros/clone-v3-v4-v5.test.ts.txt`.
+  `claude-notes/plans/git-epochs-simplification-repros/clone-v3-v4-v5.test.ts.txt` (deleted at the closeout; in git history).
 
 **Decided (the plan left these open).**
 

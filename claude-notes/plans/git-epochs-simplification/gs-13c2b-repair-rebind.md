@@ -166,6 +166,8 @@ Not done (open, for a later plan or the owner):
 - The manual VS Code check in the Gate item was not run (no VS Code here).
 - The end-to-end evidence is the fake-editor tests over real git and a real test hub; no real VS Code session.
 
+**Closeout reconciliation (GS-29).** Three boxes stay unchecked because the work was not done, and the plan is `done` with them open. The two tests are missing from `leave-inert.test.ts`: the revert whose text already equals the disk, and the stash-pop end to end. The VS Code manual check (stash, save, refused, Revert File, Overwrite) is an owner step. The vitest and typecheck part of the gate passed at the closeout.
+
 ## Clears
 
 [GS-13c-2c](gs-13c2c-auto-revert-setting.md), [GS-15](gs-15-keystrokes-during-pause.md), and

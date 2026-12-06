@@ -2,7 +2,7 @@
 title: 'Epic: simplify git-epochs sync and fix the defects found after the epic'
 date: 2026-11-30
 description: 'Replaces the batch commit-or-checkout verdict with a per-file decision measured against the last-synced content, removes the retire step, and fixes five reproduced defects (three of them data loss) plus the defects found by reading and by five reviews. After the sixth review the extension keeps one Attachment per file, one reconcile, a write intent, and announces an owner discard with an Automerge change message; 52 plans with a dependency graph, tests first, a reference model and generated scenarios that guard the state machine, and a second git spike that settles how row 2 is detected.'
-status: draft  # rewritten 2026-12-01 from Fable's 2026-11-30 draft after a bug hunt; decisions A to M closed with Gordon 2026-12-01; split into plans 2026-12-01; second review (five agents) the same day closed N to R; the second git spike (2026-12-01) closed decision S (F-1 to F-3: index-mtime trigger, `SQUASH_MSG`, skip-worktree check); a review of F-4 to F-16 and F-20 closed decisions T to Z the same day; the third git spike (2026-12-01, macOS) closed F-10 and the delivery half of F-11 (decisions AA and AB); a fourth review by fresh readers (2026-12-02, five agents) closed AN to AT (F-58 to F-82), so every plan can start; a fifth review (2026-12-02: three builders and a simplifier, then a redesign approved by Gordon) closed AU to BC (F-83 on): one Attachment per file, one reconcile, the write intent, the discard marker on the change, mirror mode on reconcile, and 50 plans; a sixth review (2026-12-02: a builder, an adversary, and an auditor, then three verifiers) closed BF to BS (F-125 to F-143): the stale-blob guard, the buffer splice at re-pair, the detached-file rule, the write-time re-check, a detached entry with no document, and two model-based test plans, so 52 plans; a seventh review (2026-12-02: four builders, then two verifiers and the lead) asked whether each plan can be implemented in one session against today's code and closed BT to CB (F-144 to F-194): replayable generated scenarios, a three-way model, null-baseline mirrors, cut lines for six plans, and one skipped owner test
+status: done  # rewritten 2026-12-01 from Fable's 2026-11-30 draft after a bug hunt; decisions A to M closed with Gordon 2026-12-01; split into plans 2026-12-01; second review (five agents) the same day closed N to R; the second git spike (2026-12-01) closed decision S (F-1 to F-3: index-mtime trigger, `SQUASH_MSG`, skip-worktree check); a review of F-4 to F-16 and F-20 closed decisions T to Z the same day; the third git spike (2026-12-01, macOS) closed F-10 and the delivery half of F-11 (decisions AA and AB); a fourth review by fresh readers (2026-12-02, five agents) closed AN to AT (F-58 to F-82), so every plan can start; a fifth review (2026-12-02: three builders and a simplifier, then a redesign approved by Gordon) closed AU to BC (F-83 on): one Attachment per file, one reconcile, the write intent, the discard marker on the change, mirror mode on reconcile, and 50 plans; a sixth review (2026-12-02: a builder, an adversary, and an auditor, then three verifiers) closed BF to BS (F-125 to F-143): the stale-blob guard, the buffer splice at re-pair, the detached-file rule, the write-time re-check, a detached entry with no document, and two model-based test plans, so 52 plans; a seventh review (2026-12-02: four builders, then two verifiers and the lead) asked whether each plan can be implemented in one session against today's code and closed BT to CB (F-144 to F-194): replayable generated scenarios, a three-way model, null-baseline mirrors, cut lines for six plans, and one skipped owner test
 ---
 
 **Branch:** the integration line is `feature/git-epochs` (worktree `workspace-6`), not pushed. Each plan works on a
@@ -11,8 +11,7 @@ topic branch `gs/<n>-<slug>` cut from it and lands by rebase and fast-forward, a
 **Follows:** [the git epochs epic](2026-11-18-git-epochs-epic.md) (all plans done, plus GE-18a) and
 [the registry contract](../designs/git-epoch-registry-contract.md), which this epic amends and which is normative.
 Read [the overview](../designs/git-epochs-overview.md) first.
-**Plans:** the directory [git-epochs-simplification/](git-epochs-simplification/) holds one file per plan, 52 in all
-after the sixth review: GS-1 to GS-29, with GS-3 split into GS-3a and GS-3b (and GS-3c added), GS-6 into GS-6a-1 to GS-6a-4, GS-6b-1 and
+**Plans:** the directory [git-epochs-simplification/](git-epochs-simplification/) holds one file per plan: 52 after the sixth review, and 55 at the closeout (GS-28a to GS-28c, the fix plans that run D inserted): GS-1 to GS-29, with GS-3 split into GS-3a and GS-3b (and GS-3c added), GS-6 into GS-6a-1 to GS-6a-4, GS-6b-1 and
 GS-6b-2, GS-12 into GS-12a to GS-12e, GS-13 into GS-13a, GS-13b, GS-13c-1, and GS-13c-2a to GS-13c-2c, GS-17, GS-19, GS-20,
 and GS-23 into two each, GS-25 into three, and GS-18 reduced to GS-18b (GS-18a is merged into GS-12a and GS-18b), plus GS-18c; they are listed
 [below](#plans-and-dependencies).
@@ -47,9 +46,7 @@ holds the resolution; GS-19b and GS-20b build the gate's new triggers, and GS-6a
 a clean and a dirty buffer when git rewrites its file (F-10, decision AA) and whether a hub's ephemeral message
 reaches a JavaScript peer, in what shape, in what order, and to whom (F-11, decision AB). [The contract](../designs/git-epoch-registry-contract.md#after-a-decision)
 holds the measured rules. Linux and Windows did not run.
-**Reproductions:** [git-epochs-simplification-repros/](git-epochs-simplification-repros/) holds the failing tests
-written on 2026-12-01. Plans GS-6a-1, GS-6a-2, GS-7, GS-13a, GS-13b, GS-14, and GS-15 each take their tests from it. `hub-f1-restore.patch` and
-`f1-restore.test.ts.txt` (F-1, from the second spike) go to GS-6a-2 and GS-13b.
+**Reproductions:** The failing tests written on 2026-12-01 now live in the suites: GS-6a-1, GS-6a-2, GS-7, GS-13a, GS-13b, GS-14, and GS-15 ported them. The closeout (GS-29) deleted the original files, which remain in git history at the commit before the deletion (`git log --diff-filter=D -- claude-notes/plans/git-epochs-simplification-repros`).
 **No braid strand:** this is plan work on an unpushed epic.
 
 ## Overview
@@ -169,7 +166,7 @@ All settled with Gordon on 2026-12-01.
 
 ## Defects
 
-Five are reproduced by failing tests (in [the repros folder](git-epochs-simplification-repros/); the hub patches
+Five are reproduced by failing tests (in the repros folder, deleted at the closeout and kept in git history; the hub patches
 apply to `crates/quarto-hub/tests/integration/git_epochs.rs`, and the clone tests are a vitest file for
 `vscode-sync-experiment/src/core/clone/`, saved with a `.txt` suffix so nothing runs it in place). Four are from
 reading the code and are not tested yet. Both hub patches applied cleanly to the tip on 2026-12-01.
@@ -551,9 +548,12 @@ behavior, and stay red until GS-25a to GS-25c rewrite them. Nothing is pushed in
 | [GS-26](git-epochs-simplification/gs-26-docs.md) | User guide, extension README, package README, and the PR summary | GS-25a, GS-25b, GS-25c |
 | [GS-27](git-epochs-simplification/gs-27-verification.md) | Rebuild the embedded artifacts, run lint, and exercise the real binary end to end | GS-26 |
 | [GS-28](git-epochs-simplification/gs-28-windows-run-d.md) | Windows run D, in CI on windows-latest: the invalidated items and the new ones | GS-27 |
-| [GS-29](git-epochs-simplification/gs-29-closeout.md) | Closeout: delete the repros, reconcile every checklist, set statuses | GS-28 (and, through it, every plan) |
+| [GS-28a](git-epochs-simplification/gs-28a-seed-18-lost-update.md) | Seed 18: a token lost when a buffer opens during an incoming edit | GS-28 |
+| [GS-28b](git-epochs-simplification/gs-28b-jupyter-hang-windows.md) | Windows nextest hangs in the Jupyter tests | GS-28 |
+| [GS-28c](git-epochs-simplification/gs-28c-save-event-first.md) | Make save-event-first the fake host default, and vary the order in the generator | GS-28 |
+| [GS-29](git-epochs-simplification/gs-29-closeout.md) | Closeout: delete the repros, reconcile every checklist, set statuses | GS-28a, GS-28b, GS-28c (and, through them, every plan) |
 
-If run D finds a defect, a fix plan is inserted after GS-28, as GE-16a was; fix plans cannot be listed in advance.
+Run D found three defects and inserted GS-28a, GS-28b, and GS-28c after GS-28, as GE-16a was.
 
 **The spike gates.** [The second git spike](2026-12-01-git-epochs-spike-2.md) ran, and decision S settled F-1 to F-3: the
 gate closes on a change to git's index file as well as the reflog and the markers, a disk-event test backs it up,
@@ -588,9 +588,10 @@ is the place to repeat the VS Code leg's save-conflict check there.
 | 17 | GS-26 |
 | 18 | GS-27 |
 | 19 | GS-28 |
-| 20 | GS-29 |
+| 20 | GS-28a, GS-28b, GS-28c |
+| 21 | GS-29 |
 
-The critical path is GS-1, GS-3a, GS-3b, GS-12a, GS-12b, GS-13a, GS-13b, GS-13c-1, GS-13c-2a, GS-13c-2b, GS-16, GS-18b, GS-18c, GS-23a, GS-23b, GS-24, GS-25a, GS-26, GS-27, GS-28, GS-29 (21 plans, waves 0 to 20). The redesign of the fifth review (decisions AU to BC) added GS-12d and GS-12e, split GS-3 and GS-13c-2, merged GS-18a away, and removed the GS-9 edges of GS-10 and GS-17a. The sixth review added GS-3c (wave 3) and GS-18c (wave 12) and the edges GS-3b to GS-3c, GS-3c and GS-18b to GS-18c, GS-18c to GS-23a, and GS-11 to GS-25b; the cleanup and the tail moved one wave later, and the critical path gained GS-18c. The seventh review removed the edge GS-3c to GS-12c (decision BU) and added GS-15 to GS-18c (the generator types into bound buffers during a pause, which GS-15 makes lossless); no wave moves, because GS-12c still waits for GS-12b and GS-15 is two waves before GS-18c. The plans in the same wave still run in parallel. Three lanes suit the epic: the hub and the Rust crate (GS-2, GS-5, GS-6a-1 to GS-6a-4, GS-6b-1, GS-6b-2, GS-7, GS-8, GS-10, GS-19a, GS-19b, GS-22), the extension (GS-3a to GS-3c, GS-4, GS-12a to GS-12e, GS-13a to GS-18c, GS-20a, GS-20b, GS-21), and the shared and browser plans (GS-9, GS-11), which then join whichever lane is free for GS-23a onward.
+The critical path is GS-1, GS-3a, GS-3b, GS-12a, GS-12b, GS-13a, GS-13b, GS-13c-1, GS-13c-2a, GS-13c-2b, GS-16, GS-18b, GS-18c, GS-23a, GS-23b, GS-24, GS-25a, GS-26, GS-27, GS-28, GS-28a, GS-29 (22 plans, waves 0 to 21). The redesign of the fifth review (decisions AU to BC) added GS-12d and GS-12e, split GS-3 and GS-13c-2, merged GS-18a away, and removed the GS-9 edges of GS-10 and GS-17a. The sixth review added GS-3c (wave 3) and GS-18c (wave 12) and the edges GS-3b to GS-3c, GS-3c and GS-18b to GS-18c, GS-18c to GS-23a, and GS-11 to GS-25b; the cleanup and the tail moved one wave later, and the critical path gained GS-18c. The seventh review removed the edge GS-3c to GS-12c (decision BU) and added GS-15 to GS-18c (the generator types into bound buffers during a pause, which GS-15 makes lossless); no wave moves, because GS-12c still waits for GS-12b and GS-15 is two waves before GS-18c. The plans in the same wave still run in parallel. Three lanes suit the epic: the hub and the Rust crate (GS-2, GS-5, GS-6a-1 to GS-6a-4, GS-6b-1, GS-6b-2, GS-7, GS-8, GS-10, GS-19a, GS-19b, GS-22), the extension (GS-3a to GS-3c, GS-4, GS-12a to GS-12e, GS-13a to GS-18c, GS-20a, GS-20b, GS-21), and the shared and browser plans (GS-9, GS-11), which then join whichever lane is free for GS-23a onward.
 
 The edges, for tools:
 
@@ -645,7 +646,10 @@ GS-25b  -> GS-26
 GS-25c  -> GS-26
 GS-26   -> GS-27
 GS-27   -> GS-28
-GS-28   -> GS-29
+GS-28   -> GS-28a, GS-28b, GS-28c
+GS-28a  -> GS-29
+GS-28b  -> GS-29
+GS-28c  -> GS-29
 ```
 
 **Shared files.** Plans that can run at the same time touch the same files, and they resolve conflicts when they rebase; shared files are not dependencies. The known overlaps: `crates/quarto-hub/src/git_epochs.rs` (the chain GS-6a-1 to GS-6b-2, then GS-7, GS-8, GS-10, GS-19a, GS-22) and the hub's test file `crates/quarto-hub/tests/integration/git_epochs.rs` (GS-5 moves `Rig` out of it first); `crates/quarto-hub/src/sync.rs` (GS-6a-2, GS-10); `crates/quarto-git-epochs/src/` (GS-2, GS-19a, GS-19b, GS-22), where GS-19a and GS-19b run in parallel and both edit `probe.rs` and `controller.rs`; `vscode-sync-experiment/src/core/clone/clone-sync.ts` and `project-sync.ts` (GS-12a to GS-12e, GS-13a to GS-18b, GS-20a, GS-23a); `vscode-sync-experiment/src/core/clone/record.ts` (GS-12a, GS-12d, GS-16, GS-17a); the reference model and scenario generator, which add files beside the pure core and the scenario files (GS-3c, GS-18c); `vscode-sync-experiment/src/core/text-binding.ts` (GS-12b, GS-13c-2a, GS-13c-2b, GS-15); `ts-packages/quarto-git-epochs/src/` (GS-3a, GS-3b, GS-3c, GS-9, GS-20a, GS-20b, GS-23b); and the shared fixtures and scenario files (GS-1, GS-4 to GS-7, GS-13a to GS-15, GS-18c, GS-24). GS-14 and GS-15 share the reconcile and splice paths, and GS-8 and GS-10 share the hub's decision recording; decision Z chains each pair with an edge. GS-6a-1 to GS-6b-2 are one chain on the same hub files, so they never rebase against each other.

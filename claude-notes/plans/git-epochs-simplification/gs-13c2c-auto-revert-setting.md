@@ -98,6 +98,8 @@ Gate: `npx tsc --noEmit`, full vitest in `vscode-sync-experiment` (70 files, 694
 
 Manual check in VS Code (setting on, stash a file with an unsaved edit): **not run** in this unattended session. The `VscodeBufferHost.revertBuffer` path (`showTextDocument` then `workbench.action.files.revert`) is covered only by the fake host; it is an owner step.
 
+**Closeout reconciliation (GS-29).** The manual VS Code check stays unchecked: it is an owner step, listed in the GS-29 handoff.
+
 ## Clears
 
 [GS-23a](gs-23a-extension-cleanup.md) waits for this plan (with GS-9, GS-12d, GS-12e, GS-14, GS-15, GS-16, GS-17a,

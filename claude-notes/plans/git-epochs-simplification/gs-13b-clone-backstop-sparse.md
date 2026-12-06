@@ -65,7 +65,7 @@ own-write echo check" ordering item is gone. The stale-blob guard of decision BF
 
 ## Tests first
 
-- [x] F-1 (decision S): move `git-epochs-simplification-repros/f1-restore.test.ts.txt` to
+- [x] F-1 (decision S): move `git-epochs-simplification-repros/f1-restore.test.ts.txt` (deleted at the closeout; in git history) to
   `vscode-sync-experiment/src/core/clone/` under a behavior name. For `git restore` and `git checkout -- file` on a
   synced dirty file the file detaches and the shared document keeps the edit; `git stash` is the control and passes
   once GS-13a lands. With GS-20b's index trigger in place the restore cases already detach through the gate, so these

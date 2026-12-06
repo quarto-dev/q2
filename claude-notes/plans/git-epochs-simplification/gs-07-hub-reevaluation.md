@@ -29,7 +29,7 @@ so this plan also migrates that path: after it, no caller of the old `arrive` re
 
 All in `crates/quarto-hub/tests/integration/git_epochs.rs`.
 
-- **V2.** Port **only the V2 test** from `git-epochs-simplification-repros/hub-v1-v2.patch` by hand (the patch also holds
+- **V2.** Port **only the V2 test** from `git-epochs-simplification-repros/hub-v1-v2.patch` (deleted at the closeout; in git history) by hand (the patch also holds
   the V1 test, which does not reproduce; leave it out; the patch appends at the end of the file and will not apply
   after earlier plans appended their tests, so do not run `git apply`). The repeat flips today because `reevaluate`
   re-seeds a row 6 document. Rename it.
