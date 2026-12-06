@@ -5,7 +5,6 @@ syntax-highlighting: none
 _quarto:
   tests:
     latex:
-      expect-fail: "plan 3.6: syntax-highlighting: none is ignored: the code block is still written in the Shaded environment with KeywordTok colors, not a plain verbatim block"
       ensureFileRegexMatches:
         -
           - '\\begin\{verbatim\}\s*def f\(\): return 1\s*\\end\{verbatim\}'

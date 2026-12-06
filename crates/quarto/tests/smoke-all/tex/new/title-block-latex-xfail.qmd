@@ -10,7 +10,6 @@ format: latex
 _quarto:
   tests:
     latex:
-      expect-fail: "plan 3.3: \\author with \\and and pdfauthor from author maps"
       ensureFileRegexMatches:
         -
           - 'pdfauthor=\{Ada Lovelace; Charles Babbage\}'

@@ -68,6 +68,15 @@ use crate::stage::{
 /// when the observer opts in via `wants_pandoc_invocation`.
 pub const PANDOC_INVOCATION_KIND: &str = "PandocInvocation";
 
+/// The Pandoc extension string for the writer: the `variant:` key of the format map merged
+/// with the variants spelled in the format name (the name wins), so `latex-smart` and
+/// `variant: -smart` both yield `-smart`.
+fn writer_variants(target_format: &str, meta: &quarto_pandoc_types::ConfigValue) -> String {
+    let desc = crate::extension::discover::parse_format_descriptor(target_format);
+    let key = meta.get("variant").and_then(|v| v.as_plain_text());
+    crate::extension::discover::merge_variants(&[key.as_deref().unwrap_or(""), &desc.variants])
+}
+
 /// The aux payload for [`PANDOC_INVOCATION_KIND`]: what a replay of the
 /// vendored Lua filter stage needs from one pandoc run.
 ///
@@ -1218,6 +1227,10 @@ impl PandocWriteStage {
             target,
             citeproc_resolved,
         ));
+        // Quarto 1 appends the format's variants (`latex-smart`, `pdf+smart`) and its
+        // `variant:` key to the writer (`output.ts`, `formats.ts`); modifiers (`+without`)
+        // are not Pandoc extensions and never reach Pandoc.
+        to_format.push_str(&writer_variants(&ctx.format.target_format, &doc.ast.meta));
 
         // bd-yjf99rzx: a citation that reaches Typst as `@key` with a key
         // defined only in front-matter `references:` fails `typst compile`

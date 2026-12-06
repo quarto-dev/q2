@@ -1,0 +1,14 @@
+---
+title: Author shapes
+author: Solo Person
+format: latex
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - 'pdfauthor=\{Solo Person\}'
+        - []
+---
+
+Body.

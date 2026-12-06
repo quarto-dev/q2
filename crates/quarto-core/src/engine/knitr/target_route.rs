@@ -31,7 +31,7 @@ pub enum TargetRoute {
 
 /// Route `format` (a format identifier such as `html`, `pdf` or `typst+smart`).
 pub fn route_for_target(format: &str) -> TargetRoute {
-    let base = format.split('+').next().unwrap_or(format);
+    let base = crate::extension::discover::without_format_tokens(format);
     if STRUCTURED_TARGETS.contains(&base) {
         TargetRoute::Structured
     } else {
@@ -111,6 +111,10 @@ mod tests {
             "beamer",
             "pdf",
             "pdf+smart",
+            // Plan 3.5: `-` variants and `+` modifiers route like the base.
+            "latex-smart",
+            "latex+without",
+            "beamer-smart",
             "context",
         ] {
             assert_eq!(route_for_target(f), TargetRoute::Structured, "{f}");

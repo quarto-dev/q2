@@ -48,8 +48,8 @@ This directory contains Lua filters from Quarto 1 that are used with Pandoc to p
   pinned" entries below.
 
 - `latex-template/` - the 23-file latex template tree, vendored
-  from `src/resources/formats/pdf/pandoc/` at the same pin, with one q2-only
-  patch to `template.tex` (see "Ours vs. pinned"):
+  from `src/resources/formats/pdf/pandoc/` at the same pin, with q2-only
+  patches to `template.tex` and `hypersetup.latex` (see "Ours vs. pinned"):
   `template.tex`, 15 Quarto-division `.tex` partials (`babel-lang`,
   `before-bib`, `biblio`, `biblio-config`, `citations`, `doc-class`,
   `graphics`, `after-body`, `before-body`, `pandoc`, `tables`, `tightlist`,
@@ -65,11 +65,12 @@ This directory contains Lua filters from Quarto 1 that are used with Pandoc to p
   line per file, kept outside the embedded directory) is checked by the
   `latex_template_manifest` test. The seven `.latex` partials also track
   Pandoc's own template at `PANDOC_PIN`, so refresh them on a pandoc bump
-  (`dev-docs/pandoc-wasm-bump.md`), then rewrite the manifest. One q2-only
-  patch: `template.tex` (see "Ours vs. pinned").
+  (`dev-docs/pandoc-wasm-bump.md`), then rewrite the manifest. Q2-only
+  patches: `template.tex` and `hypersetup.latex` (see "Ours vs. pinned").
 
 - `beamer-template/` - the 22-file beamer template tree, vendored
-  **unmodified** from `src/resources/formats/beamer/pandoc/` at the same pin:
+  from `src/resources/formats/beamer/pandoc/` at the same pin, with one q2-only
+  patch to `hypersetup.latex` (see "Ours vs. pinned"):
   `template.tex` plus the same partials as `latex-template/` minus
   `document-metadata` (15 Quarto-division `.tex` partials and 6 `.latex`
   partials: `after-header-includes`, `common`, `font-settings`, `fonts`,
@@ -326,6 +327,22 @@ The following files and modifications are *not* from `v1.11.6` and should be pre
   with "\DocumentMetadata not supported!". Drop on a re-vendor to a tag that
   contains #15154 (upstream #15234 proposes a cleaner route for standards that
   need no tagging). The `latex-template.sha256` manifest carries the patched hash.
+- `resources/pandoc-filters/latex-template/hypersetup.latex` — patched (ours, plan 3.4 of the
+  LaTeX fix plans). The `pdfauthor` line joins the list: `pdfauthor={$for(author-meta)$$author-meta$$sep$; $endfor$}`.
+  q2's `AuthorsNormalizeTransform` always sets `author-meta` as a list of plain names (for the HTML
+  template), so Pandoc's own `; `-joined string never applies and the stock line printed the names
+  with no separator. Quarto 1 gives the template a string, and writes `Ada Lovelace; Charles Babbage`.
+  This partial now differs from both pins (the seven `.latex` partials otherwise track Pandoc's
+  template at `PANDOC_PIN`). Drop on a re-vendor to a tag whose partial joins the list, or if
+  `author-meta` becomes a string. The `latex-template.sha256` manifest carries the patched hash.
+- `resources/pandoc-filters/beamer-template/hypersetup.latex` — patched (ours, plan 3.4 of the
+  LaTeX fix plans). The `pdfauthor` line joins the list: `pdfauthor={$for(author-meta)$$author-meta$$sep$; $endfor$}`.
+  q2's `AuthorsNormalizeTransform` always sets `author-meta` as a list of plain names (for the HTML
+  template), so Pandoc's own `; `-joined string never applies and the stock line printed the names
+  with no separator. Quarto 1 gives the template a string, and writes `Ada Lovelace; Charles Babbage`.
+  This partial now differs from both pins (the seven `.latex` partials otherwise track Pandoc's
+  template at `PANDOC_PIN`). Drop on a re-vendor to a tag whose partial joins the list, or if
+  `author-meta` becomes a string. The `beamer-template.sha256` manifest carries the patched hash.
 
 Upstreamed and no longer ours: `modules/typst_css.lua`'s generic-font-family
 resolution (bd-hkf3r8i1) shipped in quarto-cli 1.11.6 (742f015bc) and is now

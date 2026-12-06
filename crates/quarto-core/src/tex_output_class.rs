@@ -24,7 +24,7 @@ pub enum TexOutputClass {
 /// Classify `format` (a format identifier such as `pdf` or `pdf+smart`; only `+` extensions
 /// are stripped, as the callers always did). `None` for every other format.
 pub fn classify(format: &str) -> Option<TexOutputClass> {
-    match format.split('+').next().unwrap_or(format) {
+    match crate::extension::discover::without_format_tokens(format) {
         "pdf" | "latex" | "beamer" => Some(TexOutputClass::Latex),
         "context" => Some(TexOutputClass::Context),
         _ => None,
@@ -52,8 +52,13 @@ mod tests {
             ("texinfo", None),
             ("html", None),
             ("typst", None),
-            // q2 splits on `+` only; knitr and Q1 also accept `-` (pinned, not changed here).
-            ("pdf-smart", None),
+            // Plan 3.5 (flipped: `pdf-smart` used to be `None`): the one format-name parse
+            // reads `-` variants and `+` modifiers, as Quarto 1 does.
+            ("pdf-smart", Some(Latex)),
+            ("latex-smart", Some(Latex)),
+            ("latex+without", Some(Latex)),
+            ("beamer-smart", Some(Latex)),
+            ("context+draft", Some(Context)),
             ("acm-pdf", None),
         ] {
             assert_eq!(classify(f), want, "{f}");

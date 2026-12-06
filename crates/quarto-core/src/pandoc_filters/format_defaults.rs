@@ -291,7 +291,11 @@ pub fn build_forwarded_args(
 
     // Typst's highlighting is owned by `typst_highlight`, which also
     // honors `syntax-highlighting:` and generates the definitions block.
+    // The TeX family resolves highlighting in `pandoc_target::tex` (plan 3.3).
     if allows(PandocTarget::forwards_highlight_style)
+        && !target
+            .as_ref()
+            .is_some_and(PandocTarget::resolves_tex_highlighting)
         && let Some(value) = meta.get("highlight-style")
         && let Some(v) = value.as_plain_text()
     {
@@ -573,6 +577,15 @@ mod tests {
         };
         assert!(has_flag(&args_for(FormatIdentifier::Docx)));
         assert!(!has_flag(&args_for(FormatIdentifier::Typst)));
+        // The TeX family resolves highlighting itself (plan 3.3): no deprecated flag.
+        for id in [
+            FormatIdentifier::Latex,
+            FormatIdentifier::Pdf,
+            FormatIdentifier::Beamer,
+            FormatIdentifier::Context,
+        ] {
+            assert!(!has_flag(&args_for(id)), "{id:?}");
+        }
     }
 
     /// Phase 1 wrinkle 2: typst's `template` is owned by its dedicated

@@ -681,7 +681,9 @@ pub fn lua_format_for(target_format: &str) -> &str {
         "q2-slides" => "revealjs",
         "dashboard" => "html",
         other if parse_format_descriptor(other).base_format == "dashboard" => "html",
-        other => other,
+        // Pandoc sets `FORMAT` to the bare writer name: `latex-smart` and `latex+without`
+        // are `latex`, so `isLatexOutput()` stays true in the vendored filters.
+        other => crate::extension::discover::without_format_tokens(other),
     }
 }
 
@@ -2138,11 +2140,44 @@ mod tests {
         }
     }
 
-    /// `pdf+smart` keeps its pre-plan behavior: `from_format_string` does not strip `+`
-    /// extensions (callers such as `tex_output_class` split on `+` themselves).
+    /// Plan 3.5 (flipped: this test used to assert `pdf+smart` is an error): a format name may
+    /// carry Pandoc variants and modifiers, as in Quarto 1. `target_format` keeps the full name.
     #[test]
-    fn test_pdf_with_pandoc_extension_is_unchanged() {
-        assert!(Format::from_format_string("pdf+smart").is_err());
+    fn test_format_name_with_variants_and_modifiers_resolves() {
+        for (name, id) in [
+            ("pdf+smart", FormatIdentifier::Pdf),
+            ("latex-smart", FormatIdentifier::Latex),
+            ("latex+without", FormatIdentifier::Latex),
+            ("beamer-smart", FormatIdentifier::Beamer),
+            ("html+smart", FormatIdentifier::Html),
+            ("html-smart", FormatIdentifier::Html),
+        ] {
+            let f = Format::from_format_string(name).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(f.identifier, id, "{name}");
+            assert_eq!(f.target_format, name);
+            assert_eq!(f.extension_name, None, "{name}");
+        }
+    }
+
+    /// Plan 3.5: Pandoc sets `FORMAT` to the bare writer name, and the pipeline profile follows
+    /// the base format, so a variant or modifier changes neither.
+    #[test]
+    fn test_variants_do_not_change_lua_format_or_profile() {
+        for name in ["latex-smart", "latex+without", "latex+smart"] {
+            assert_eq!(lua_format_for(name), "latex", "{name}");
+            assert_eq!(
+                PipelineProfile::from_format(name),
+                PipelineProfile::Pandoc("latex".to_string()),
+                "{name}"
+            );
+        }
+        assert_eq!(lua_format_for("acm-pdf"), "acm-pdf");
+        assert!(is_revealjs_target("revealjs-smart"));
+        assert!(is_revealjs_target("demo-revealjs+smart"));
+        assert_eq!(
+            PipelineProfile::from_format("html+smart"),
+            PipelineProfile::HtmlRender
+        );
     }
 
     /// For every Pandoc-routed format without a dedicated writer arm, the

@@ -1,6 +1,6 @@
 //! Plan 4.3's slots: the refs-div placement for natbib and biblatex and the margin-citation
-//! processors (`format-pdf.ts:941-1018`). The citeproc ones (D42) stay registered no-ops for
-//! good.
+//! processors (`format-pdf.ts:941-1018`). The citeproc ones (D42, reversed by plan 3.1) index Pandoc's
+//! bibliography block and place each entry in the margin.
 //!
 //! **Why text passes.** `quarto-post/bibliography.lua` emits the `%bib-loc-124C8010` marker for
 //! a `{#refs}` div, and `layout/cites.lua` emits `{?quarto-cite:key}` placeholders for margin
@@ -8,7 +8,9 @@
 //! lines the processors move or suppress. The last two react to writer output no AST transform
 //! sees, so the whole family stays a faithful text port (D21).
 
-use super::{FixupError, LineProcessor, RenderedCites, no_op};
+use std::rc::Rc;
+
+use super::{FixupError, LineProcessor, RenderedCites};
 
 /// The marker `quarto-post/bibliography.lua` emits for a `{#refs}` div.
 const BIB_PLACEHOLDER: &str = "%bib-loc-124C8010";
@@ -132,10 +134,10 @@ impl LineProcessor for SuppressNatbib {
     }
 }
 
-/// `kQuartoCiteRegex`, `/{\?quarto-cite:(.*?)}/g`, replaced by `\<command>{key}`: the key runs
-/// to the first `}` and cannot span a line terminator. The key is copied, never read as a
-/// replacement pattern.
-fn rewrite_cites(line: &str, command: &str) -> String {
+/// `kQuartoCiteRegex`, `/{\?quarto-cite:(.*?)}/g`, with each match replaced by `replace(key)`:
+/// the key runs to the first `}` and cannot span a line terminator. The key is passed on as
+/// text, never read as a replacement pattern.
+fn replace_cites(line: &str, mut replace: impl FnMut(&str) -> String) -> String {
     const OPEN: &str = "{?quarto-cite:";
     let mut out = String::with_capacity(line.len());
     let mut rest = line;
@@ -148,11 +150,7 @@ fn rewrite_cites(line: &str, command: &str) -> String {
         match key {
             Some(key) => {
                 out.push_str(&rest[..at]);
-                out.push('\\');
-                out.push_str(command);
-                out.push('{');
-                out.push_str(key);
-                out.push('}');
+                out.push_str(&replace(key));
                 rest = &after[key.len() + 1..];
             }
             None => {
@@ -164,6 +162,11 @@ fn rewrite_cites(line: &str, command: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+/// A cite placeholder replaced by `\<command>{key}`.
+fn rewrite_cites(line: &str, command: &str) -> String {
+    replace_cites(line, |key| format!("\\{command}{{{key}}}"))
 }
 
 /// `bibLatexCiteLineProcessor`: `{?quarto-cite:key}` becomes `\fullcite{key}`.
@@ -190,20 +193,216 @@ impl LineProcessor for CiteRewriter {
     }
 }
 
-/// `indexAndSuppressPandocBibliography`: a no-op for good (D42, citeproc margin citations are
-/// not supported in version one).
-pub fn index_and_suppress_citeproc_bibliography(_cites: &RenderedCites) -> Box<dyn LineProcessor> {
-    no_op()
+/// `indexAndSuppressPandocBibliography` (`format-pdf.ts:1102-1129`): reads the `\bibitem`
+/// entries out of Pandoc's citeproc bibliography block (`\phantomsection\label{refs}` to
+/// `\end{CSLReferences}`), removes the block, and stores each entry's lines by key in
+/// `cites` for [`place_citeproc_bibliography`] (D42, reversed by plan 3.1).
+pub fn index_and_suppress_citeproc_bibliography(cites: &RenderedCites) -> Box<dyn LineProcessor> {
+    Box::new(IndexAndSuppress {
+        cites: Rc::clone(cites),
+        reading: false,
+        current: None,
+    })
 }
 
-/// `cleanReferencesChapter`: a no-op for good (D42).
+struct IndexAndSuppress {
+    cites: RenderedCites,
+    reading: bool,
+    current: Option<String>,
+}
+
+/// `/^(\\protect)?\\phantomsection\\label{refs}$/`.
+fn is_refs_start(line: &str) -> bool {
+    line.strip_prefix("\\protect")
+        .unwrap_or(line)
+        .eq("\\phantomsection\\label{refs}")
+}
+
+/// `/\\bibitem\[\\citeproctext\]{ref\-(.*?)}/`, searched anywhere in the line: the key
+/// after `ref-`, up to the first `}`. A match needs a non-empty key.
+fn bibitem_key(line: &str) -> Option<&str> {
+    const OPEN: &str = "\\bibitem[\\citeproctext]{ref-";
+    let mut from = 0;
+    while let Some(at) = line[from..].find(OPEN) {
+        let after = &line[from + at + OPEN.len()..];
+        if let Some(end) = after.find('}') {
+            let key = &after[..end];
+            if !key.is_empty() && !key.contains(is_line_terminator) {
+                return Some(key);
+            }
+        }
+        from += at + 1;
+    }
+    None
+}
+
+impl LineProcessor for IndexAndSuppress {
+    fn process(&mut self, line: &str) -> Result<Option<String>, FixupError> {
+        if !self.reading && is_refs_start(line) {
+            self.reading = true;
+            return Ok(None);
+        }
+        if self.reading && line == "\\end{CSLReferences}" {
+            self.reading = false;
+            return Ok(None);
+        }
+        if !self.reading {
+            return Ok(Some(line.to_string()));
+        }
+        if let Some(key) = bibitem_key(line) {
+            self.current = Some(key.to_string());
+            self.cites
+                .borrow_mut()
+                .insert(key.to_string(), vec![line.to_string()]);
+        } else if line.is_empty() {
+            self.current = None;
+        } else if let Some(key) = &self.current
+            && let Some(entry) = self.cites.borrow_mut().get_mut(key)
+        {
+            entry.push(line.to_string());
+        }
+        Ok(None)
+    }
+}
+
+/// `cleanReferencesChapter` (`format-pdf.ts:1078-1100`): a book's references chapter heading
+/// (`\chapter{Name}\label{references...}`) is eaten, with the `\addcontentsline` and
+/// `\markboth` lines that name it afterwards.
 pub fn clean_references_chapter() -> Box<dyn LineProcessor> {
-    no_op()
+    Box::new(CleanReferencesChapter { name: None })
 }
 
-/// `placePandocBibliographyEntries`: a no-op for good (D42).
-pub fn place_citeproc_bibliography(_cites: &RenderedCites) -> Box<dyn LineProcessor> {
-    no_op()
+struct CleanReferencesChapter {
+    name: Option<String>,
+}
+
+/// `/^\\chapter\*?{(.*?)}\\label{references.*?}$/`: the lazy group takes the shortest name
+/// for which the rest of the line matches.
+fn references_chapter_name(line: &str) -> Option<&str> {
+    let rest = line.strip_prefix("\\chapter")?;
+    let rest = rest.strip_prefix('*').unwrap_or(rest);
+    let rest = rest.strip_prefix('{')?;
+    if !line.ends_with('}') || line.contains(is_line_terminator) {
+        return None;
+    }
+    let mut from = 0;
+    while let Some(at) = rest[from..].find("}\\label{references") {
+        let name_end = from + at;
+        let tail = &rest[name_end + "}\\label{references".len()..];
+        if tail.ends_with('}') {
+            return Some(&rest[..name_end]);
+        }
+        from = name_end + 1;
+    }
+    None
+}
+
+impl LineProcessor for CleanReferencesChapter {
+    fn process(&mut self, line: &str) -> Result<Option<String>, FixupError> {
+        if let Some(name) = references_chapter_name(line) {
+            self.name = Some(name.to_string());
+            return Ok(None);
+        }
+        if let Some(name) = &self.name {
+            // The name was a regular expression in Quarto 1; here it is literal text, which is
+            // what a chapter title means.
+            if line.contains(&format!("\\addcontentsline{{toc}}{{chapter}}{{{name}}}"))
+                || line.contains(&format!("\\markboth{{{name}}}{{{name}}}"))
+            {
+                return Ok(None);
+            }
+        }
+        Ok(Some(line.to_string()))
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PlaceState {
+    Scanning,
+    InFigure,
+    InSidecaption,
+}
+
+/// `placePandocBibliographyEntries` (`format-pdf.ts:1136-1203`): replaces each
+/// `{?quarto-cite:key}` placeholder with a small `CSLReferences` block holding that entry. In a
+/// sidecaption the block cannot sit inside the caption, so it is held and written after the
+/// figure ends. A key with no entry becomes the bare key text.
+pub fn place_citeproc_bibliography(cites: &RenderedCites) -> Box<dyn LineProcessor> {
+    Box::new(PlaceBibliography {
+        cites: Rc::clone(cites),
+        state: PlaceState::Scanning,
+        pending: Vec::new(),
+    })
+}
+
+struct PlaceBibliography {
+    cites: RenderedCites,
+    state: PlaceState,
+    pending: Vec<String>,
+}
+
+/// `/^\\begin{figure}\[.*?\]$/`.
+fn is_begin_figure(line: &str) -> bool {
+    line.strip_prefix("\\begin{figure}[")
+        .is_some_and(|r| r.ends_with(']') && !r.contains(is_line_terminator))
+}
+
+/// `/^\\end{figure}\%?$/`.
+fn is_end_figure(line: &str) -> bool {
+    line == "\\end{figure}" || line == "\\end{figure}%"
+}
+
+impl LineProcessor for PlaceBibliography {
+    fn process(&mut self, line: &str) -> Result<Option<String>, FixupError> {
+        match self.state {
+            PlaceState::Scanning => {
+                if is_begin_figure(line) {
+                    self.state = PlaceState::InFigure;
+                }
+            }
+            PlaceState::InFigure => {
+                if line.starts_with("\\sidecaption{") {
+                    self.state = PlaceState::InSidecaption;
+                } else if is_end_figure(line) {
+                    self.state = PlaceState::Scanning;
+                }
+            }
+            PlaceState::InSidecaption => {
+                if is_end_figure(line) {
+                    self.state = PlaceState::Scanning;
+                }
+            }
+        }
+
+        if self.state == PlaceState::Scanning && !self.pending.is_empty() {
+            let mut parts = vec![
+                line.to_string(),
+                "\n\\begin{CSLReferences}{2}{0}".to_string(),
+            ];
+            parts.append(&mut self.pending);
+            parts.push("\\end{CSLReferences}\n".to_string());
+            return Ok(Some(parts.join("\n")));
+        }
+
+        let cites = self.cites.borrow();
+        let state = self.state;
+        let pending = &mut self.pending;
+        Ok(Some(replace_cites(line, |key| match cites.get(key) {
+            Some(entry) if state == PlaceState::InSidecaption && !entry.is_empty() => {
+                pending.push(entry[0].clone());
+                let mut parts = vec![String::new()];
+                parts.extend(entry[1..].iter().cloned());
+                parts.join("\n")
+            }
+            Some(entry) => {
+                let mut parts = vec!["\n\\begin{CSLReferences}{2}{0}".to_string()];
+                parts.extend(entry.iter().cloned());
+                parts.push("\\end{CSLReferences}\n".to_string());
+                parts.join("\n")
+            }
+            None => key.to_string(),
+        })))
+    }
 }
 
 #[cfg(test)]
@@ -414,19 +613,149 @@ mod tests {
         );
     }
 
-    // ---- the citeproc no-ops (D42) ----
+    // ---- the citeproc margin-citation slots (plan 3.1) ----
+
+    /// The shape of Pandoc's (and q2's) citeproc bibliography block in LaTeX output.
+    const CITEPROC_TEX: &str = "\
+Body text{?quarto-cite:b}.
+\\protect\\phantomsection\\label{refs}
+\\begin{CSLReferences}{1}{1}
+\\bibitem[\\citeproctext]{ref-a}
+Anonymous. 1738. \\emph{A}.
+
+\\bibitem[\\citeproctext]{ref-b}
+Borges. 1941. \\emph{B}.
+Second line.
+
+\\end{CSLReferences}
+After.
+";
+
+    fn index(text: &str) -> (String, RenderedCites) {
+        let cites = RenderedCites::default();
+        let out = run(index_and_suppress_citeproc_bibliography(&cites), text);
+        (out, cites)
+    }
 
     #[test]
-    fn citeproc_processors_stay_no_ops() {
-        let cites = RenderedCites::default();
-        let text = format!("{MARK}\n\\printbibliography\n{{?quarto-cite:a}}\n");
-        for p in [
-            index_and_suppress_citeproc_bibliography(&cites),
-            clean_references_chapter(),
-            place_citeproc_bibliography(&cites),
-        ] {
-            assert_eq!(run(p, &text), text);
-        }
+    fn index_removes_the_bibliography_and_stores_entries_by_key() {
+        let (out, cites) = index(CITEPROC_TEX);
+        assert_eq!(out, "Body text{?quarto-cite:b}.\nAfter.\n");
+        let cites = cites.borrow();
+        assert_eq!(
+            cites["a"],
+            vec![
+                "\\bibitem[\\citeproctext]{ref-a}".to_string(),
+                "Anonymous. 1738. \\emph{A}.".to_string()
+            ]
+        );
+        assert_eq!(
+            cites["b"],
+            vec![
+                "\\bibitem[\\citeproctext]{ref-b}".to_string(),
+                "Borges. 1941. \\emph{B}.".to_string(),
+                "Second line.".to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn index_accepts_the_refs_start_without_protect() {
+        let text = "\\phantomsection\\label{refs}\n\\bibitem[\\citeproctext]{ref-k}\ntext\n\\end{CSLReferences}\nx\n";
+        let (out, cites) = index(text);
+        assert_eq!(out, "x\n");
+        assert!(cites.borrow().contains_key("k"));
+    }
+
+    #[test]
+    fn index_leaves_text_without_a_bibliography_alone() {
+        let text = "a\n\\end{CSLReferences}\nb\n";
+        let (out, cites) = index(text);
+        assert_eq!(out, text);
         assert!(cites.borrow().is_empty());
+    }
+
+    #[test]
+    fn clean_references_chapter_eats_the_heading_and_its_toc_and_mark_lines() {
+        let text = "\\chapter*{References}\\label{references}\n\\addcontentsline{toc}{chapter}{References}\n\\markboth{References}{References}\nkeep\n\\chapter{Other}\\label{other}\n";
+        assert_eq!(
+            run(clean_references_chapter(), text),
+            "keep\n\\chapter{Other}\\label{other}\n"
+        );
+    }
+
+    #[test]
+    fn clean_references_chapter_leaves_other_lines_before_a_heading() {
+        let text = "\\addcontentsline{toc}{chapter}{References}\n";
+        assert_eq!(run(clean_references_chapter(), text), text);
+    }
+
+    fn placed(text: &str, entries: &[(&str, &[&str])]) -> String {
+        let cites = RenderedCites::default();
+        for (k, lines) in entries {
+            cites
+                .borrow_mut()
+                .insert(k.to_string(), lines.iter().map(|l| l.to_string()).collect());
+        }
+        run(place_citeproc_bibliography(&cites), text)
+    }
+
+    const ENTRY: &[&str] = &["\\bibitem[\\citeproctext]{ref-a}", "Anonymous. 1738."];
+
+    #[test]
+    fn place_replaces_a_placeholder_with_a_csl_references_block() {
+        assert_eq!(
+            placed("x{?quarto-cite:a}y\n", &[("a", ENTRY)]),
+            "x\n\\begin{CSLReferences}{2}{0}\n\\bibitem[\\citeproctext]{ref-a}\nAnonymous. 1738.\n\\end{CSLReferences}\ny\n"
+        );
+    }
+
+    #[test]
+    fn place_turns_a_missing_key_into_the_bare_key_text() {
+        assert_eq!(placed("x{?quarto-cite:nope}y\n", &[]), "xnopey\n");
+    }
+
+    #[test]
+    fn place_inside_a_figure_replaces_in_line() {
+        let text = "\\begin{figure}[htbp]\n{?quarto-cite:a}\n\\end{figure}\n";
+        let out = placed(text, &[("a", ENTRY)]);
+        assert!(
+            out.contains("\\begin{CSLReferences}{2}{0}\n\\bibitem"),
+            "{out}"
+        );
+        assert!(out.ends_with("\\end{figure}\n"), "{out}");
+    }
+
+    #[test]
+    fn place_in_a_sidecaption_holds_the_first_line_until_the_figure_ends() {
+        let text =
+            "\\begin{figure}[htbp]\n\\sidecaption{Cap {?quarto-cite:a}}\n\\end{figure}\nnext\n";
+        let out = placed(text, &[("a", ENTRY)]);
+        // In the caption only the entry's later lines remain (the held first line is the
+        // `\bibitem`), and the block follows the figure's end line.
+        assert_eq!(
+            out,
+            "\\begin{figure}[htbp]\n\\sidecaption{Cap \nAnonymous. 1738.}\n\\end{figure}\n\n\\begin{CSLReferences}{2}{0}\n\\bibitem[\\citeproctext]{ref-a}\n\\end{CSLReferences}\n\nnext\n"
+        );
+    }
+
+    #[test]
+    fn place_state_returns_to_scanning_after_a_figure() {
+        let text = "\\begin{figure}[h]\n\\end{figure}%\n{?quarto-cite:a}\n";
+        let out = placed(text, &[("a", ENTRY)]);
+        assert!(out.ends_with("\\end{CSLReferences}\n\n"), "{out}");
+    }
+
+    #[test]
+    fn index_then_place_round_trips_a_citeproc_document() {
+        let cites = RenderedCites::default();
+        let after = run(
+            index_and_suppress_citeproc_bibliography(&cites),
+            CITEPROC_TEX,
+        );
+        let out = run(place_citeproc_bibliography(&cites), &after);
+        assert!(!out.contains("quarto-cite"), "{out}");
+        assert!(out.contains("Borges. 1941."), "{out}");
+        assert!(!out.contains("phantomsection"), "{out}");
     }
 }

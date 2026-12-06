@@ -216,7 +216,7 @@ impl FigureNaming {
 
     /// Name the figure directory `figure-<format>`; a `+extension` suffix is ignored.
     pub fn set_format(&mut self, format: &str) {
-        self.format = format.split('+').next().unwrap_or(format).to_string();
+        self.format = crate::extension::discover::without_format_tokens(format).to_string();
     }
 
     pub fn begin_cell(&mut self) {

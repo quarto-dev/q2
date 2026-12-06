@@ -112,6 +112,14 @@ impl PandocTarget {
         !matches!(self, Self::Typst)
     }
 
+    /// Whether the target resolves highlighting itself (plan 3.3): the TeX family stages a
+    /// theme file and passes `--syntax-highlighting=`, so the generic `--highlight-style`
+    /// forward must not also run. Deliberately separate from [`Self::forwards_highlight_style`],
+    /// which docx and the other generic targets still share.
+    pub fn resolves_tex_highlighting(&self) -> bool {
+        matches!(self, Self::Tex(_))
+    }
+
     /// Whether `toc`/`toc-depth` are forwarded as CLI flags. Typst reads them
     /// through [`Self::toc_defaults_yaml`] instead, past the CLI's 1-6 cap.
     pub fn forwards_toc(&self) -> bool {

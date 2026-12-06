@@ -88,7 +88,9 @@ fn pass_2_has_the_longtable_sidenote_slot_and_the_citeproc_slot_only_with_entrie
         slots(&pass2_processors(&flags, &cites)),
         vec![LongtableSidenote]
     );
-    cites.borrow_mut().insert("key".into(), "entry".into());
+    cites
+        .borrow_mut()
+        .insert("key".into(), vec!["entry".into()]);
     assert_eq!(
         slots(&pass2_processors(&flags, &cites)),
         vec![LongtableSidenote, PlaceCiteprocBibliography]
@@ -233,7 +235,7 @@ fn processor_state_is_per_pass() {
     // two lists hold different slots, and every call builds fresh ones.
     let flags = FixupFlags::default();
     let cites: RenderedCites = Rc::default();
-    cites.borrow_mut().insert("k".into(), "v".into());
+    cites.borrow_mut().insert("k".into(), vec!["v".into()]);
     let one = slots(&pass1_processors(&flags, &cites));
     let two = slots(&pass2_processors(&flags, &cites));
     assert!(one.iter().all(|s| !two.contains(s)), "{one:?} vs {two:?}");

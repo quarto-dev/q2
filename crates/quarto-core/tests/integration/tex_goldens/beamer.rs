@@ -109,20 +109,18 @@ fn code_filename_renders() {
     assert!(tex.contains("matplotlib"), "{tex}");
 }
 
-/// `beamer+without` and `beamer-smart` parse (the variant grammar is plan-owned by strand
-/// `bd-n5hjadpr`; this records how far it goes today).
+/// `beamer+smart`, `beamer-smart` and `beamer+without` resolve to the beamer writer (plan 3.5
+/// owns the variant grammar, strand `bd-n5hjadpr`: it tracks the same defect and is not closed
+/// here).
 #[test]
 fn variant_format_strings_resolve_to_the_beamer_writer() {
     use quarto_core::early::EarlySettings;
     use quarto_core::format::{Format, FormatIdentifier};
-    for key in ["beamer", "beamer+smart", "beamer-smart"] {
-        match Format::resolve(key, &EarlySettings::default()) {
-            Ok(f) => {
-                assert_eq!(f.identifier, FormatIdentifier::Beamer, "{key}");
-                assert_eq!(f.pandoc_writer_name(), "beamer", "{key}");
-            }
-            Err(e) => eprintln!("variant `{key}` does not parse yet (bd-n5hjadpr): {e}"),
-        }
+    for key in ["beamer", "beamer+smart", "beamer-smart", "beamer+without"] {
+        let f = Format::resolve(key, &EarlySettings::default())
+            .unwrap_or_else(|e| panic!("`{key}` must resolve: {e}"));
+        assert_eq!(f.identifier, FormatIdentifier::Beamer, "{key}");
+        assert_eq!(f.pandoc_writer_name(), "beamer", "{key}");
     }
 }
 
