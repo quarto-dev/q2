@@ -4,7 +4,6 @@ format: latex
 _quarto:
   tests:
     latex:
-      expect-fail: "plan 4.2: Table~\\ref cross-reference prefix"
       ensureFileRegexMatches:
         -
           - 'Table~\\ref\{tbl-align\} and Table~\\ref\{tbl-widths\}'

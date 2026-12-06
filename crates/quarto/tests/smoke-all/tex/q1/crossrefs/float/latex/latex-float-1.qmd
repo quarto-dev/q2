@@ -5,11 +5,12 @@ _quarto:
   tests:
     latex:
       ensureFileRegexMatches:
-        -
-          - "\\\\caption\\{\\\\label\\{fig-1\\}This is a caption.\\}"
-          - "\\\\caption\\{\\\\label\\{tbl-1\\}This is a table.\\}"
-          - "\\\\begin\\{figure\\}"
-          - "\\\\begin\\{table\\}"
+        - - \\caption\{\\label\{fig-1\}This is a caption.\}
+          - \\caption\{\\label\{tbl-1\}This is a table.\}
+          - \\begin\{figure\}
+          - \\begin\{table\}
+          - \\ref\{fig-1\}
+          - \\ref\{tbl-1\}
         - []
 ---
 

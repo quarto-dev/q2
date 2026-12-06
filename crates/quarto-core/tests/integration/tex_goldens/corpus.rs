@@ -211,8 +211,8 @@ const DOCS: &[Doc] = &[
         has: &[
             "\\begin{figure}",
             "\\begin{longtable}",
-            "\\hyperref[fig-one]",
-            "\\hyperref[tbl-one]",
+            "Figure~\\ref{fig-one}",
+            "Table~\\ref{tbl-one}",
         ],
         lacks: &[],
     },

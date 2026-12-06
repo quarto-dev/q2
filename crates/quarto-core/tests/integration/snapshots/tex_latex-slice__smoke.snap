@@ -299,7 +299,7 @@ caption}]{fig.png}}
 
 \end{figure}%
 
-See \hyperref[fig-one]{Figure~1}.
+See Figure~\ref{fig-one}.
 
 \begin{figure}
 

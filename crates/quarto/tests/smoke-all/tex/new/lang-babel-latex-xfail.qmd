@@ -5,11 +5,10 @@ format: latex
 _quarto:
   tests:
     latex:
-      expect-fail: "plan 4.2: localized cross-reference prefix (Abbildung~\\ref) and contentsname"
+      expect-fail: "plan 5.2: the table-of-contents title is not localized: the preamble keeps `Table of contents` where Quarto 1 writes `Inhaltsverzeichnis` (the localized cross-reference prefix is split into lang-babel-xref-latex.qmd and passes)"
       ensureFileRegexMatches:
         -
           - '\\renewcommand\*\\contentsname\{Inhaltsverzeichnis\}'
-          - 'Siehe Abbildung~\\ref\{fig-a\}'
         - []
 ---
 

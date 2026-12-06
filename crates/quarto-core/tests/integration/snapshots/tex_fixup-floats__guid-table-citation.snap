@@ -202,7 +202,7 @@ The TeXbook &
 
 Text beside the table.
 
-See \hyperref[tbl-cite]{Table~1}.
+See Table~\ref{tbl-cite}.
 
 
 \bibliography{refs.bib}

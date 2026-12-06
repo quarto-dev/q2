@@ -9,7 +9,6 @@ format:
 _quarto:
   tests:
     pdf:
-      expect-fail: "plan 3.3: bd-xq04dzru: \\author{} is empty so the PDF has no author line; plan 4.2: bd-7sv0izmz: a section reference is written hyperref[id]{Section~} with no number, so the text reads 'See Section , Figure 1'"
       ensurePdfRegexMatches:
         -
           - 'See Section 1, Figure 1 and Table 1\.'

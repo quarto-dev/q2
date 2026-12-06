@@ -249,7 +249,7 @@ a & b \\
 \end{Highlighting}
 \end{Shaded}
 
-See \hyperref[fig-one]{Figure~1} and \hyperref[tbl-one]{Table~1}.
+See Figure~\ref{fig-one} and Table~\ref{tbl-one}.
 
 
 

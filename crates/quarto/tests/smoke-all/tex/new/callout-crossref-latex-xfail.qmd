@@ -4,7 +4,6 @@ format: latex
 _quarto:
   tests:
     latex:
-      expect-fail: "plan 4.2: bd-7sv0izmz: a callout reference is written \\hyperref[nte-ref]{Note~1}; Quarto 1 writes Note~\\ref{nte-ref}"
       ensureFileRegexMatches:
         -
           - 'Note~\\ref\{nte-ref\}'

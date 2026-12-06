@@ -49,16 +49,7 @@ path = "2023/11/02/7262.qmd"
 feature = "other"
 gates = ["compile", "r-knitr"]
 requires = ["knitr"]
-difference = "the assertions that fail on q2 moved to 2023/11/02/7262-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.2); the regex lists are re-flowed one item per line"
-
-[[fixture]]
-path = "2023/11/02/7262-xfail.qmd"
-feature = "other"
-gates = ["compile", "r-knitr"]
-requires = ["knitr"]
-expect-fail = { "pdf" = "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)" }
-plan = "4.2"
-split-of = "2023/11/02/7262.qmd"
+difference = "the assertions that failed on q2 were merged back from 2023/11/02/7262-xfail.qmd by plan 1.2 of the LaTeX fix plans, once they passed; the regex lists are re-flowed one item per line"
 
 [[fixture]]
 path = "2023/11/14/7568.qmd"
@@ -96,7 +87,7 @@ difference = "the assertions that fail on q2 moved to 2024/09/26/issue-10894-3-x
 [[fixture]]
 path = "2024/09/26/issue-10894-3-xfail.qmd"
 feature = "callouts"
-expect-fail = { "latex" = "plan 4.2: a custom crossref-tip-prefix and the language callout title are not applied, and the reference is hyperref (bd-7sv0izmz)" }
+expect-fail = { "latex" = "plan 4.2: a custom `crossref-tip-prefix` and the language `callout-tip-title` are not applied to the callout title (it reads `Tip`); the cross-reference form is fixed by plan 1.2, so this is a callout-title gap" }
 plan = "4.2"
 split-of = "2024/09/26/issue-10894-3.qmd"
 
@@ -142,29 +133,13 @@ split-of = "2026/02/03/syntax-highlighting-none-code-annotations.qmd"
 path = "2026/02/04/issue-13992-figure.qmd"
 feature = "floats-crossrefs"
 gates = ["compile"]
-difference = "the html, typst and native specs are cut (q2 warns about the unresolved `@fig-cond` there; see the strand named in plan 4.6) and a bare brace is escaped; the assertions that fail on q2 moved to 2026/02/04/issue-13992-figure-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.2); the regex lists are re-flowed one item per line"
-
-[[fixture]]
-path = "2026/02/04/issue-13992-figure-xfail.qmd"
-feature = "floats-crossrefs"
-gates = ["compile"]
-expect-fail = { "pdf" = "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)" }
-plan = "4.2"
-split-of = "2026/02/04/issue-13992-figure.qmd"
+difference = "the html, typst and native specs are cut (q2 warns about the unresolved `@fig-cond` there; see the strand named in plan 4.6) and a bare brace is escaped; the assertions that failed on q2 were merged back from 2026/02/04/issue-13992-figure-xfail.qmd by plan 1.2 of the LaTeX fix plans, once they passed; the regex lists are re-flowed one item per line"
 
 [[fixture]]
 path = "2026/02/04/issue-13992-listing.qmd"
 feature = "listings-highlighting"
 gates = ["compile"]
-difference = "the html, typst and native specs are cut (q2 warns about the unresolved `@lst-cond` there) and a bare brace is escaped; the assertions that fail on q2 moved to 2026/02/04/issue-13992-listing-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.2); the regex lists are re-flowed one item per line"
-
-[[fixture]]
-path = "2026/02/04/issue-13992-listing-xfail.qmd"
-feature = "listings-highlighting"
-gates = ["compile"]
-expect-fail = { "pdf" = "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)" }
-plan = "4.2"
-split-of = "2026/02/04/issue-13992-listing.qmd"
+difference = "the html, typst and native specs are cut (q2 warns about the unresolved `@lst-cond` there) and a bare brace is escaped; the assertions that failed on q2 were merged back from 2026/02/04/issue-13992-listing-xfail.qmd by plan 1.2 of the LaTeX fix plans, once they passed; the regex lists are re-flowed one item per line"
 
 [[fixture]]
 path = "2026/02/04/issue-13992-nested-callout.qmd"
@@ -281,44 +256,21 @@ difference = "support file added: `img/surus.jpg` (see issue-2492-b.qmd)"
 [[fixture]]
 path = "crossrefs/float/latex/latex-float-1.qmd"
 feature = "floats-crossrefs"
-difference = "the assertions that fail on q2 moved to crossrefs/float/latex/latex-float-1-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.2); the regex lists are re-flowed one item per line"
-
-[[fixture]]
-path = "crossrefs/float/latex/latex-float-1-xfail.qmd"
-feature = "floats-crossrefs"
-expect-fail = { "latex" = "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)" }
-plan = "4.2"
-split-of = "crossrefs/float/latex/latex-float-1.qmd"
+difference = "the assertions that failed on q2 were merged back from crossrefs/float/latex/latex-float-1-xfail.qmd by plan 1.2 of the LaTeX fix plans, once they passed; the regex lists are re-flowed one item per line"
 
 [[fixture]]
 path = "crossrefs/float/latex/latex-float-2.qmd"
 feature = "floats-crossrefs"
-difference = "support file added: `img/surus.jpg` (see issue-2492-b.qmd); the assertions that fail on q2 moved to crossrefs/float/latex/latex-float-2-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.2); the regex lists are re-flowed one item per line"
-
-[[fixture]]
-path = "crossrefs/float/latex/latex-float-2-xfail.qmd"
-feature = "floats-crossrefs"
-expect-fail = { "latex" = "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)" }
-plan = "4.2"
-split-of = "crossrefs/float/latex/latex-float-2.qmd"
+difference = "support file added: `img/surus.jpg` (see issue-2492-b.qmd); the assertions that failed on q2 were merged back from crossrefs/float/latex/latex-float-2-xfail.qmd by plan 1.2 of the LaTeX fix plans, once they passed; the regex lists are re-flowed one item per line"
 
 [[fixture]]
 path = "crossrefs/float/latex/latex-float-3.qmd"
 feature = "floats-crossrefs"
-difference = "support file added: `img/surus.jpg` (see issue-2492-b.qmd); the assertions that fail on q2 moved to crossrefs/float/latex/latex-float-3-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.2); the regex lists are re-flowed one item per line"
-
-[[fixture]]
-path = "crossrefs/float/latex/latex-float-3-xfail.qmd"
-feature = "floats-crossrefs"
-expect-fail = { "latex" = "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)" }
-plan = "4.2"
-split-of = "crossrefs/float/latex/latex-float-3.qmd"
+difference = "support file added: `img/surus.jpg` (see issue-2492-b.qmd); the assertions that failed on q2 were merged back from crossrefs/float/latex/latex-float-3-xfail.qmd by plan 1.2 of the LaTeX fix plans, once they passed; the regex lists are re-flowed one item per line"
 
 [[fixture]]
 path = "crossrefs/float/latex/latex-float-4.qmd"
 feature = "floats-crossrefs"
-expect-fail = { "latex" = "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)" }
-plan = "4.2"
 difference = "support file added: `img/surus.jpg` (see issue-2492-b.qmd)"
 
 [[fixture]]
@@ -353,8 +305,6 @@ difference = "the regex is rewritten without the JavaScript-only escape `\\m` (R
 path = "crossrefs/float/latex/latex-raw-table-env-2.qmd"
 feature = "floats-crossrefs"
 gates = ["compile"]
-expect-fail = { "pdf" = "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)" }
-plan = "4.2"
 
 [[fixture]]
 path = "crossrefs/float/latex/latex-raw-table-env-no-tbl-label.qmd"
@@ -624,7 +574,6 @@ difference = "the assertions that fail on q2 moved to 2026/06/30/14575-xfail.qmd
 path = "crossrefs/float/latex/latex-raw-table-env-1.qmd"
 feature = "floats-crossrefs"
 gates = ["compile"]
-expect-fail = { "pdf" = "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz); the unresolved crossref warning also fails the implicit no-warnings check" }
 # LaTeX test audit plan 3.3: a Quarto 1 document the epic had not ported.
 
 [[fixture]]
@@ -666,7 +615,7 @@ split-of = "2026/06/30/14575.qmd"
 [[fixture]]
 path = "2025/03/31/383-xfail.qmd"
 feature = "math"
-expect-fail = { "html" = "plan 3.6: the HTML math is not written with the equation tag (`x + z \\tag{1}`) the Lua filter's edit and numbering should produce", "latex" = "plan 4.2: bd-7sv0izmz: an equation reference is not written Equation~\\ref{eq-x}" }
+expect-fail = { "html" = "plan 3.6: the HTML math is not written with the equation tag (`x + z \tag{1}`) the Lua filter's edit and numbering should produce" }
 split-of = "2025/03/31/383.qmd"
 
 [[fixture]]

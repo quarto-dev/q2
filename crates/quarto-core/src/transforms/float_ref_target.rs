@@ -84,9 +84,9 @@
 use pampa::pandoc::meta::parse_config_string_as_markdown;
 use quarto_error_reporting::DiagnosticMessage;
 use quarto_pandoc_types::attr::{Attr, AttrSourceInfo};
-use quarto_pandoc_types::block::{Block, Blocks, CodeBlock, Div, Figure, Plain};
+use quarto_pandoc_types::block::{Block, Blocks, CodeBlock, Div, Figure, Paragraph, Plain};
 use quarto_pandoc_types::custom::{CustomNode, Slot};
-use quarto_pandoc_types::inline::{Inline, Inlines, Str};
+use quarto_pandoc_types::inline::{Image, Inline, Inlines, Link, Str};
 use quarto_pandoc_types::pandoc::Pandoc;
 use serde_json::json;
 
@@ -128,7 +128,8 @@ impl AstTransform for FloatRefTargetSugarTransform {
         let Some(registry) = ctx.ref_type_registry.as_ref() else {
             return Ok(());
         };
-        transform_blocks(&mut ast.blocks, registry, &mut ctx.diagnostics);
+        let tex = crate::tex_dispatch::is_tex_family(ctx.format.identifier);
+        transform_blocks(&mut ast.blocks, registry, tex, &mut ctx.diagnostics);
         Ok(())
     }
 }
@@ -137,10 +138,11 @@ impl AstTransform for FloatRefTargetSugarTransform {
 fn transform_blocks(
     blocks: &mut Vec<Block>,
     reg: &RefTypeRegistry,
+    tex: bool,
     diagnostics: &mut Vec<DiagnosticMessage>,
 ) {
     for block in blocks.iter_mut() {
-        transform_block(block, reg, diagnostics);
+        transform_block(block, reg, tex, diagnostics);
     }
 }
 
@@ -150,6 +152,7 @@ fn transform_blocks(
 fn transform_block(
     block: &mut Block,
     reg: &RefTypeRegistry,
+    tex: bool,
     diagnostics: &mut Vec<DiagnosticMessage>,
 ) {
     // Desugar the bare-table caption form into the canonical float Div first,
@@ -159,33 +162,33 @@ fn transform_block(
 
     // Recurse into children first.
     match block {
-        Block::BlockQuote(bq) => transform_blocks(&mut bq.content, reg, diagnostics),
+        Block::BlockQuote(bq) => transform_blocks(&mut bq.content, reg, tex, diagnostics),
         Block::OrderedList(ol) => {
             for item in &mut ol.content {
-                transform_blocks(item, reg, diagnostics);
+                transform_blocks(item, reg, tex, diagnostics);
             }
         }
         Block::BulletList(bl) => {
             for item in &mut bl.content {
-                transform_blocks(item, reg, diagnostics);
+                transform_blocks(item, reg, tex, diagnostics);
             }
         }
         Block::DefinitionList(dl) => {
             for (_term, defs) in &mut dl.content {
                 for def in defs {
-                    transform_blocks(def, reg, diagnostics);
+                    transform_blocks(def, reg, tex, diagnostics);
                 }
             }
         }
-        Block::Figure(fig) => transform_blocks(&mut fig.content, reg, diagnostics),
-        Block::Div(div) => transform_blocks(&mut div.content, reg, diagnostics),
+        Block::Figure(fig) => transform_blocks(&mut fig.content, reg, tex, diagnostics),
+        Block::Div(div) => transform_blocks(&mut div.content, reg, tex, diagnostics),
         Block::Custom(custom) => {
             // Crossref targets can nest inside other custom nodes
             // (e.g. a figure inside a callout). Recurse through slots.
             for (_name, slot) in &mut custom.slots {
                 match slot {
-                    Slot::Block(b) => transform_block(b, reg, diagnostics),
-                    Slot::Blocks(bs) => transform_blocks(bs, reg, diagnostics),
+                    Slot::Block(b) => transform_block(b, reg, tex, diagnostics),
+                    Slot::Blocks(bs) => transform_blocks(bs, reg, tex, diagnostics),
                     _ => {}
                 }
             }
@@ -245,6 +248,10 @@ fn transform_block(
                 diagnostics,
             )
         }),
+        Block::Paragraph(p) => classify_linked_image(p, reg).map(|def| {
+            convert_linked_image(std::mem::take(&mut p.content), p.source_info.clone(), def)
+        }),
+        Block::RawBlock(raw) if tex => convert_raw_latex_table(raw, reg, diagnostics),
         _ => None,
     };
 
@@ -623,6 +630,261 @@ fn clear_block(block: &mut Block, identifier: &str) {
     }
 }
 
+/// Build the canonical `FloatRefTarget` node from already-split parts.
+///
+/// The single construction tail shared by [`convert_div`],
+/// [`convert_figure`], [`convert_linked_image`] and the raw-table arm, so
+/// the shapes cannot drift apart (plan 1.1). The identifier is `attr.0`;
+/// it is scrubbed from `content` ([`clear_matching_id`]) and the caption
+/// is canonicalized ([`canonicalize_caption`]) here. Empty captions leave
+/// no slot.
+fn build_float_node(
+    def: &crate::crossref::RefTypeDef,
+    attr: Attr,
+    source_info: quarto_source_map::SourceInfo,
+    mut content: Blocks,
+    caption_long: Blocks,
+    caption_short: Option<Inlines>,
+) -> CustomNode {
+    let identifier = attr.0.clone();
+    clear_matching_id(&mut content, &identifier);
+
+    let mut node = CustomNode::new(FLOAT_REF_TARGET, attr, source_info);
+    node.plain_data = json!({
+        "ref_type":   def.ref_type,
+        "kind":       def.kind,
+        "identifier": identifier,
+    });
+    node.slots.insert("content".into(), Slot::Blocks(content));
+    if !caption_long.is_empty() {
+        node.slots.insert(
+            "caption_long".into(),
+            Slot::Blocks(canonicalize_caption(caption_long)),
+        );
+    }
+    if let Some(short) = caption_short
+        && !short.is_empty()
+    {
+        node.slots
+            .insert("caption_short".into(), Slot::Inlines(short));
+    }
+    node
+}
+
+/// The `Link` and `Image` of a paragraph that holds nothing but a link
+/// around a single image: `Para[Link[Image]]` (Q1 `discoverLinkedFigure`).
+fn linked_image_parts(p: &Paragraph) -> Option<(&Link, &Image)> {
+    let [Inline::Link(link)] = p.content.as_slice() else {
+        return None;
+    };
+    let [Inline::Image(image)] = link.content.as_slice() else {
+        return None;
+    };
+    Some((link, image))
+}
+
+/// Classify `Para[Link[Image]]`: a float iff the image has an id that is a
+/// registered crossref target. Not gated by format and independent of the
+/// caption, as in Q1 (`parsefiguredivs.lua:643-673`).
+fn classify_linked_image<'r>(
+    p: &Paragraph,
+    reg: &'r RefTypeRegistry,
+) -> Option<&'r crate::crossref::RefTypeDef> {
+    let (_, image) = linked_image_parts(p)?;
+    if image.attr.0.is_empty() {
+        return None;
+    }
+    reg.classify_cite_id(&image.attr.0)
+}
+
+/// Convert a classified `Para[Link[Image]]` into a float. The link stays
+/// around the image (as `Plain` content); the image's alt text becomes the
+/// caption and stays as alt text; the image's and link's classes and
+/// attributes merge onto the float, the link's last (Q1 `merge_attrs`),
+/// except the image geometry keys, which stay on the image as for the
+/// `Figure` arm.
+fn convert_linked_image(
+    content: Inlines,
+    source_info: quarto_source_map::SourceInfo,
+    def: &crate::crossref::RefTypeDef,
+) -> CustomNode {
+    let [Inline::Link(link)] = content.as_slice() else {
+        unreachable!("classify_linked_image matched Para[Link[Image]]");
+    };
+    let [Inline::Image(image)] = link.content.as_slice() else {
+        unreachable!("classify_linked_image matched Para[Link[Image]]");
+    };
+    let mut attr = empty_attr();
+    attr.0 = image.attr.0.clone();
+    for from in [&image.attr, &link.attr] {
+        for class in &from.1 {
+            if !attr.1.contains(class) {
+                attr.1.push(class.clone());
+            }
+        }
+        for (key, value) in from.2.iter() {
+            if !IMAGE_ATTRS_NOT_MERGED_TO_FLOAT.contains(&key.as_str()) {
+                attr.2.insert(key.clone(), value.clone());
+            }
+        }
+    }
+    let caption_long = if image.content.is_empty() {
+        Vec::new()
+    } else {
+        vec![Block::Plain(Plain {
+            content: image.content.clone(),
+            source_info: source_info.clone(),
+        })]
+    };
+    let body = vec![Block::Plain(Plain {
+        content,
+        source_info: source_info.clone(),
+    })];
+    build_float_node(def, attr, source_info, body, caption_long, None)
+}
+
+/// Find the first `\command{arg}` (Quarto 1's `(\\command{([^}]+)})`)
+/// in `text`: returns the byte range of the whole command and its
+/// argument. The argument is matched with balanced braces (Q1's pattern
+/// stops at the first `}`, which truncates a caption holding `\textbf{x}`).
+fn find_latex_command<'t>(
+    text: &'t str,
+    command: &str,
+) -> Option<(std::ops::Range<usize>, &'t str)> {
+    let open = format!("\\{command}{{");
+    let start = text.find(&open)?;
+    let arg_start = start + open.len();
+    let mut depth = 1usize;
+    for (i, c) in text[arg_start..].char_indices() {
+        match c {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    let arg_end = arg_start + i;
+                    return (arg_end > arg_start)
+                        .then(|| (start..arg_end + 1, &text[arg_start..arg_end]));
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Find Quarto 1's `({#([^}]+)})` attribute identifier in `text`.
+fn find_attr_identifier(text: &str) -> Option<(std::ops::Range<usize>, &str)> {
+    let start = text.find("{#")?;
+    let end = start + text[start..].find('}')?;
+    (end > start + 2).then(|| (start..end + 1, &text[start + 2..end]))
+}
+
+/// `true` if `text` holds a `\begin{env}` ... `\end{env}` pair, in order.
+fn has_latex_env(text: &str, env: &str) -> bool {
+    match text.find(&format!("\\begin{{{env}}}")) {
+        Some(b) => text[b..].contains(&format!("\\end{{{env}}}")),
+        None => false,
+    }
+}
+
+/// Strip a `\begin{table}[pos]` ... `\end{table}` wrapper, returning the
+/// body (Q1 `latexTableEnvPatterns`: the pattern with a position first, so
+/// `[htbp]` disappears with the environment).
+fn strip_latex_table_env(text: &str) -> Option<&str> {
+    let begin = text.find("\\begin{table}")?;
+    let after_begin = begin + "\\begin{table}".len();
+    let body_start = match text[after_begin..].strip_prefix('[') {
+        Some(rest) => match rest.find(']') {
+            Some(close) => after_begin + 1 + close + 1,
+            None => after_begin,
+        },
+        None => after_begin,
+    };
+    let end = body_start + text[body_start..].rfind("\\end{table}")?;
+    Some(&text[body_start..end])
+}
+
+/// Q1's `parsefiguredivs.lua` `RawBlock` handler (`:727-806`), LaTeX
+/// output only: a raw LaTeX block holding a `\label` (or `{#id}`), a
+/// `\caption` and a `tabular` or `longtable` becomes a Table float whose
+/// content is the raw table body (label, caption and any `table`
+/// environment removed; the writer re-emits its own) and whose caption is
+/// raw LaTeX. A label that is not a `tbl-` id warns and leaves the block
+/// alone.
+fn convert_raw_latex_table(
+    raw: &quarto_pandoc_types::block::RawBlock,
+    reg: &RefTypeRegistry,
+    diagnostics: &mut Vec<DiagnosticMessage>,
+) -> Option<CustomNode> {
+    if !matches!(raw.format.as_str(), "latex" | "tex") {
+        return None;
+    }
+    let text = raw.text.as_str();
+    let has_id =
+        find_latex_command(text, "label").is_some() || find_attr_identifier(text).is_some();
+    if !has_id || find_latex_command(text, "caption").is_none() {
+        return None;
+    }
+    if !has_latex_env(text, "longtable") && !has_latex_env(text, "tabular") {
+        return None;
+    }
+
+    let mut rest = text.to_string();
+    let identifier = if let Some((range, id)) = find_latex_command(&rest, "label") {
+        let id = id.to_string();
+        rest.replace_range(range, "");
+        id
+    } else {
+        let (range, id) = find_attr_identifier(&rest)?;
+        let id = id.to_string();
+        rest.replace_range(range, "");
+        id
+    };
+
+    // Q1 `refType`: the prefix before the first `-` must be `tbl`.
+    let def = reg
+        .classify_cite_id(&identifier)
+        .filter(|def| def.ref_type == "tbl");
+    let Some(def) = def else {
+        diagnostics.push(DiagnosticMessage::warning(format!(
+            "Raw LaTeX table found with non-tbl label: {identifier}\nWon't be able to cross-reference this table using Quarto's native crossref system."
+        )));
+        return None;
+    };
+
+    let (range, caption) = find_latex_command(&rest, "caption")?;
+    let caption = caption.to_string();
+    rest.replace_range(range, "");
+    let body = match strip_latex_table_env(&rest) {
+        Some(inner) => inner.to_string(),
+        None => rest,
+    };
+
+    let source_info = raw.source_info.clone();
+    let mut attr = empty_attr();
+    attr.0 = identifier;
+    let caption_block = Block::RawBlock(Box::new(quarto_pandoc_types::block::RawBlock {
+        format: "latex".to_string(),
+        text: caption,
+        source_info: source_info.clone(),
+    }));
+    let content = vec![Block::RawBlock(Box::new(
+        quarto_pandoc_types::block::RawBlock {
+            format: raw.format.clone(),
+            text: body,
+            source_info: source_info.clone(),
+        },
+    ))];
+    Some(build_float_node(
+        def,
+        attr,
+        source_info,
+        content,
+        vec![caption_block],
+        None,
+    ))
+}
+
 /// Convert a `Div` that we already know is a crossref target into a
 /// FloatRefTarget custom node.
 ///
@@ -644,11 +906,10 @@ fn clear_block(block: &mut Block, identifier: &str) {
 fn convert_div(div: Div, def: &crate::crossref::RefTypeDef) -> CustomNode {
     let source_info = div.source_info.clone();
     let attr = div.attr.clone();
-    let identifier = attr.0.clone();
 
     let mut content_blocks = div.content;
 
-    let (mut content, caption_long, caption_short) = match content_blocks.as_slice() {
+    let (content, caption_long, caption_short) = match content_blocks.as_slice() {
         [Block::Figure(_)] => {
             // Flatten Div > Figure. Move Figure's content/caption up.
             let Block::Figure(fig) = content_blocks.remove(0) else {
@@ -698,28 +959,7 @@ fn convert_div(div: Div, def: &crate::crossref::RefTypeDef) -> CustomNode {
             (content_blocks, long, None)
         }
     };
-    clear_matching_id(&mut content, &identifier);
-
-    let mut node = CustomNode::new(FLOAT_REF_TARGET, attr, source_info);
-    node.plain_data = json!({
-        "ref_type":   def.ref_type,
-        "kind":       def.kind,
-        "identifier": identifier,
-    });
-    node.slots.insert("content".into(), Slot::Blocks(content));
-    if !caption_long.is_empty() {
-        node.slots.insert(
-            "caption_long".into(),
-            Slot::Blocks(canonicalize_caption(caption_long)),
-        );
-    }
-    if let Some(short) = caption_short
-        && !short.is_empty()
-    {
-        node.slots
-            .insert("caption_short".into(), Slot::Inlines(short));
-    }
-    node
+    build_float_node(def, attr, source_info, content, caption_long, caption_short)
 }
 
 /// Attribute keys that stay on the inner `Image` rather than being copied up
@@ -768,34 +1008,12 @@ fn merge_image_attrs_into_figure_attr(attr: &mut Attr, content: &Blocks) {
 fn convert_figure(fig: Figure, def: &crate::crossref::RefTypeDef) -> CustomNode {
     let source_info = fig.source_info.clone();
     let mut attr = fig.attr.clone();
-    let identifier = attr.0.clone();
 
-    let mut content: Blocks = fig.content;
+    let content: Blocks = fig.content;
     merge_image_attrs_into_figure_attr(&mut attr, &content);
-    clear_matching_id(&mut content, &identifier);
     let caption_long = fig.caption.long.unwrap_or_default();
     let caption_short = fig.caption.short;
-
-    let mut node = CustomNode::new(FLOAT_REF_TARGET, attr, source_info);
-    node.plain_data = json!({
-        "ref_type":   def.ref_type,
-        "kind":       def.kind,
-        "identifier": identifier,
-    });
-    node.slots.insert("content".into(), Slot::Blocks(content));
-    if !caption_long.is_empty() {
-        node.slots.insert(
-            "caption_long".into(),
-            Slot::Blocks(canonicalize_caption(caption_long)),
-        );
-    }
-    if let Some(short) = caption_short
-        && !short.is_empty()
-    {
-        node.slots
-            .insert("caption_short".into(), Slot::Inlines(short));
-    }
-    node
+    build_float_node(def, attr, source_info, content, caption_long, caption_short)
 }
 
 #[cfg(test)]
@@ -864,10 +1082,20 @@ mod tests {
     }
 
     fn run_transform(blocks: Vec<Block>, reg: &RefTypeRegistry) -> Vec<Block> {
+        run_transform_for(blocks, reg, false).0
+    }
+
+    /// Run the transform for a TeX-family (`tex = true`) or other output,
+    /// returning the blocks and the diagnostics it emitted.
+    fn run_transform_for(
+        blocks: Vec<Block>,
+        reg: &RefTypeRegistry,
+        tex: bool,
+    ) -> (Vec<Block>, Vec<DiagnosticMessage>) {
         let mut blocks = blocks;
         let mut diagnostics = Vec::new();
-        transform_blocks(&mut blocks, reg, &mut diagnostics);
-        blocks
+        transform_blocks(&mut blocks, reg, tex, &mut diagnostics);
+        (blocks, diagnostics)
     }
 
     #[test]
@@ -1434,5 +1662,437 @@ mod tests {
             "a #fig-* code block must not sugar, got {:?}",
             out[0]
         );
+    }
+
+    // ----- Plan 1.1: linked-image and raw-table classifier arms -----
+
+    use quarto_pandoc_types::block::RawBlock;
+    use quarto_pandoc_types::inline::Link;
+
+    /// `[![caption](img.png){id .classes key=val}](https://example.com){link_attr}`
+    /// as the paragraph the parser produces.
+    fn linked_image_para(
+        image_id: &str,
+        caption: &str,
+        image_classes: Vec<&str>,
+        image_attrs: Vec<(&str, &str)>,
+        link_classes: Vec<&str>,
+        link_attrs: Vec<(&str, &str)>,
+    ) -> Block {
+        fn attr_of(id: &str, classes: Vec<&str>, kvs: Vec<(&str, &str)>) -> Attr {
+            let mut map = LinkedHashMap::new();
+            for (k, v) in kvs {
+                map.insert(k.to_string(), v.to_string());
+            }
+            (
+                id.to_string(),
+                classes.into_iter().map(String::from).collect(),
+                map,
+            )
+                .into()
+        }
+        let alt = if caption.is_empty() {
+            Vec::new()
+        } else {
+            vec![str_inline(caption)]
+        };
+        let image = Inline::Image(Box::new(Image {
+            attr: attr_of(image_id, image_classes, image_attrs),
+            content: alt,
+            target: ("img.png".to_string(), String::new()),
+            source_info: si(),
+            attr_source: AttrSourceInfo::empty(),
+            target_source: TargetSourceInfo::empty(),
+        }));
+        Block::Paragraph(Paragraph {
+            content: vec![Inline::Link(Box::new(Link {
+                attr: attr_of("", link_classes, link_attrs),
+                content: vec![image],
+                target: ("https://example.com".to_string(), String::new()),
+                source_info: si(),
+                attr_source: AttrSourceInfo::empty(),
+                target_source: TargetSourceInfo::empty(),
+            }))],
+            source_info: si(),
+        })
+    }
+
+    fn simple_linked_image(id: &str, caption: &str) -> Block {
+        linked_image_para(id, caption, vec![], vec![], vec![], vec![])
+    }
+
+    fn slot_blocks<'a>(node: &'a CustomNode, name: &str) -> &'a Blocks {
+        match node.slots.get(name) {
+            Some(Slot::Blocks(bs)) => bs,
+            other => panic!("slot {name} is not Blocks: {other:?}"),
+        }
+    }
+
+    fn float_node(block: &Block) -> &CustomNode {
+        match block {
+            Block::Custom(c) if c.type_name == FLOAT_REF_TARGET => c,
+            other => panic!("expected FloatRefTarget, got {other:?}"),
+        }
+    }
+
+    /// The `Image` inside the float's `Plain[Link[Image]]` content.
+    fn linked_image_of(node: &CustomNode) -> (&Link, &Image) {
+        let [Block::Plain(plain)] = slot_blocks(node, "content").as_slice() else {
+            panic!("content is not a single Plain");
+        };
+        let [Inline::Link(link)] = plain.content.as_slice() else {
+            panic!("content is not a single Link");
+        };
+        let [Inline::Image(image)] = link.content.as_slice() else {
+            panic!("link does not hold a single Image");
+        };
+        (link, image)
+    }
+
+    #[test]
+    fn linked_image_with_id_and_caption_becomes_figure_float() {
+        let reg = RefTypeRegistry::builtin();
+        let out = run_transform(vec![simple_linked_image("fig-foo", "A caption")], &reg);
+        assert_eq!(out.len(), 1);
+        let view = crossref_target_view(&out[0]).expect("linked image is a float target");
+        assert_eq!(view.identifier, "fig-foo");
+        assert_eq!(view.ref_type, "fig");
+        assert_eq!(view.kind, "Figure");
+        let node = float_node(&out[0]);
+        assert_plain_caption(node, "A caption");
+        // The link stays around the image, and the id moved to the float.
+        let (link, image) = linked_image_of(node);
+        assert_eq!(link.target.0, "https://example.com");
+        assert_eq!(image.attr.0, "", "image id is cleared");
+        assert_eq!(node.attr.0, "fig-foo");
+    }
+
+    #[test]
+    fn linked_image_keeps_its_caption_as_alt_text() {
+        let reg = RefTypeRegistry::builtin();
+        let out = run_transform(vec![simple_linked_image("fig-foo", "A caption")], &reg);
+        let (_, image) = linked_image_of(float_node(&out[0]));
+        assert!(
+            matches!(image.content.as_slice(), [Inline::Str(s)] if s.text == "A caption"),
+            "alt text: {:?}",
+            image.content
+        );
+    }
+
+    #[test]
+    fn linked_image_with_id_and_empty_caption_still_becomes_float() {
+        // Q1 (`parsefiguredivs.lua:643-673`) requires a caption only for
+        // the id-less branch.
+        let reg = RefTypeRegistry::builtin();
+        let out = run_transform(vec![simple_linked_image("fig-foo", "")], &reg);
+        crossref_target_view(&out[0]).expect("id-bearing linked image is a float");
+        let node = float_node(&out[0]);
+        assert!(
+            !node.slots.contains_key("caption_long"),
+            "empty caption leaves no caption slot"
+        );
+    }
+
+    #[test]
+    fn linked_image_without_id_is_untouched_whatever_its_caption() {
+        let reg = RefTypeRegistry::builtin();
+        for caption in ["A caption", ""] {
+            let block = simple_linked_image("", caption);
+            let out = run_transform(vec![block.clone()], &reg);
+            assert_eq!(out, vec![block], "caption {caption:?}");
+        }
+    }
+
+    #[test]
+    fn linked_image_with_unregistered_id_is_untouched() {
+        let reg = RefTypeRegistry::builtin();
+        for id in ["zzz-foo", "plain", "fig"] {
+            let block = simple_linked_image(id, "A caption");
+            let out = run_transform(vec![block.clone()], &reg);
+            assert_eq!(out, vec![block], "id {id:?}");
+        }
+    }
+
+    #[test]
+    fn linked_image_with_tbl_id_is_a_table_kind_float() {
+        let reg = RefTypeRegistry::builtin();
+        let out = run_transform(vec![simple_linked_image("tbl-foo", "A table")], &reg);
+        let view = crossref_target_view(&out[0]).expect("float target");
+        assert_eq!(view.ref_type, "tbl");
+        assert_eq!(view.kind, "Table");
+    }
+
+    #[test]
+    fn linked_image_merges_image_and_link_attributes_onto_float() {
+        let reg = RefTypeRegistry::builtin();
+        let block = linked_image_para(
+            "fig-foo",
+            "cap",
+            vec!["from-image"],
+            vec![("fig-pos", "h"), ("width", "50%"), ("shared", "image")],
+            vec!["from-link"],
+            vec![("cap-location", "top"), ("shared", "link")],
+        );
+        let out = run_transform(vec![block], &reg);
+        let node = float_node(&out[0]);
+        assert!(node.attr.1.contains(&"from-image".to_string()));
+        assert!(node.attr.1.contains(&"from-link".to_string()));
+        assert_eq!(node.attr.2.get("fig-pos").map(String::as_str), Some("h"));
+        assert_eq!(
+            node.attr.2.get("cap-location").map(String::as_str),
+            Some("top")
+        );
+        // The link's attributes are merged last, as in Q1's `merge_attrs`.
+        assert_eq!(node.attr.2.get("shared").map(String::as_str), Some("link"));
+        // Geometry stays on the image, as for the Figure arm.
+        assert!(!node.attr.2.contains_key("width"));
+        let (_, image) = linked_image_of(node);
+        assert_eq!(image.attr.2.get("width").map(String::as_str), Some("50%"));
+    }
+
+    #[test]
+    fn paragraph_with_text_around_a_linked_image_is_untouched() {
+        let reg = RefTypeRegistry::builtin();
+        let Block::Paragraph(mut p) = simple_linked_image("fig-foo", "cap") else {
+            unreachable!()
+        };
+        p.content.insert(0, str_inline("See: "));
+        let block = Block::Paragraph(p);
+        let out = run_transform(vec![block.clone()], &reg);
+        assert_eq!(out, vec![block]);
+    }
+
+    #[test]
+    fn linked_image_float_is_found_inside_a_blockquote() {
+        let reg = RefTypeRegistry::builtin();
+        let bq = Block::BlockQuote(quarto_pandoc_types::block::BlockQuote {
+            content: vec![simple_linked_image("fig-foo", "cap")],
+            source_info: si(),
+        });
+        let out = run_transform(vec![bq], &reg);
+        let Block::BlockQuote(bq) = &out[0] else {
+            panic!("blockquote stays");
+        };
+        crossref_target_view(&bq.content[0]).expect("nested linked image is a float");
+    }
+
+    fn raw_latex(text: &str) -> Block {
+        Block::RawBlock(Box::new(RawBlock {
+            format: "latex".to_string(),
+            text: text.to_string(),
+            source_info: si(),
+        }))
+    }
+
+    const RAW_TABULAR: &str = "\\begin{tabular}{lc}\n a & b\\\\\n\\end{tabular}";
+
+    fn raw_text(block: &Block) -> &str {
+        match block {
+            Block::RawBlock(r) => &r.text,
+            other => panic!("expected RawBlock, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn raw_latex_table_with_label_and_caption_becomes_table_float() {
+        let reg = RefTypeRegistry::builtin();
+        let raw = raw_latex(&format!(
+            "\\begin{{table}}\n\\caption{{My caption}}\\label{{tbl-mod}}\n{RAW_TABULAR}\n\\end{{table}}"
+        ));
+        let (out, diags) = run_transform_for(vec![raw], &reg, true);
+        assert!(diags.is_empty(), "no diagnostics: {diags:?}");
+        let view = crossref_target_view(&out[0]).expect("raw table is a float target");
+        assert_eq!(view.identifier, "tbl-mod");
+        assert_eq!(view.ref_type, "tbl");
+        assert_eq!(view.kind, "Table");
+        let node = float_node(&out[0]);
+        // The caption is raw LaTeX.
+        let [Block::RawBlock(cap)] = slot_blocks(node, "caption_long").as_slice() else {
+            panic!("caption is not a single RawBlock");
+        };
+        assert_eq!(cap.format, "latex");
+        assert_eq!(cap.text, "My caption");
+        // The content is the tabular, with label, caption and the table
+        // environment gone.
+        let [content] = slot_blocks(node, "content").as_slice() else {
+            panic!("content is not a single block");
+        };
+        let text = raw_text(content);
+        assert!(text.contains("\\begin{tabular}"), "content: {text}");
+        assert!(!text.contains("\\label"), "content: {text}");
+        assert!(!text.contains("\\caption"), "content: {text}");
+        assert!(!text.contains("\\begin{table}"), "content: {text}");
+        assert!(!text.contains("\\end{table}"), "content: {text}");
+    }
+
+    #[test]
+    fn raw_latex_table_label_inside_caption_is_found() {
+        // `latex-raw-table-env-1`: `\caption{\label{tbl-mod} no title}`.
+        let reg = RefTypeRegistry::builtin();
+        let raw = raw_latex(&format!(
+            "\\begin{{table}}\n   \\caption{{\\label{{tbl-mod}} no title}}\n   \\centering\n   {RAW_TABULAR}\n\\end{{table}}"
+        ));
+        let (out, diags) = run_transform_for(vec![raw], &reg, true);
+        assert!(diags.is_empty(), "no diagnostics: {diags:?}");
+        let node = float_node(&out[0]);
+        assert_eq!(node.attr.0, "tbl-mod");
+        let [Block::RawBlock(cap)] = slot_blocks(node, "caption_long").as_slice() else {
+            panic!("caption is not a single RawBlock");
+        };
+        assert_eq!(cap.text.trim(), "no title");
+    }
+
+    #[test]
+    fn raw_latex_table_drops_position_option_with_the_environment() {
+        // `latex-raw-table-env-2`: `\begin{table}[htbp]` must disappear.
+        let reg = RefTypeRegistry::builtin();
+        let raw = raw_latex(&format!(
+            "\\begin{{table}}[htbp]\n\\caption{{\\label{{tbl-mod}} no title}}\n{RAW_TABULAR}\n\\end{{table}}"
+        ));
+        let (out, _) = run_transform_for(vec![raw], &reg, true);
+        let node = float_node(&out[0]);
+        let [content] = slot_blocks(node, "content").as_slice() else {
+            panic!("content is not a single block");
+        };
+        let text = raw_text(content);
+        assert!(!text.contains("htbp"), "content: {text}");
+        assert!(text.contains("\\begin{tabular}"), "content: {text}");
+    }
+
+    #[test]
+    fn raw_latex_longtable_with_attr_identifier_converts() {
+        let reg = RefTypeRegistry::builtin();
+        let raw =
+            raw_latex("\\caption{Long}{#tbl-long}\n\\begin{longtable}{l}\na\\\\\n\\end{longtable}");
+        let (out, _) = run_transform_for(vec![raw], &reg, true);
+        let node = float_node(&out[0]);
+        assert_eq!(node.attr.0, "tbl-long");
+        let [content] = slot_blocks(node, "content").as_slice() else {
+            panic!("content is not a single block");
+        };
+        let text = raw_text(content);
+        assert!(text.contains("\\begin{longtable}"), "content: {text}");
+        assert!(!text.contains("{#tbl-long}"), "content: {text}");
+    }
+
+    #[test]
+    fn raw_latex_table_with_non_tbl_label_warns_and_is_skipped() {
+        let reg = RefTypeRegistry::builtin();
+        let raw = raw_latex(&format!(
+            "\\caption{{Cap}}\\label{{tab:foo}}\n{RAW_TABULAR}"
+        ));
+        let (out, diags) = run_transform_for(vec![raw.clone()], &reg, true);
+        assert_eq!(out, vec![raw], "block is left alone");
+        assert_eq!(diags.len(), 1, "one warning: {diags:?}");
+        assert!(
+            diags[0].title.contains("non-tbl label"),
+            "warning: {:?}",
+            diags[0]
+        );
+    }
+
+    #[test]
+    fn raw_latex_table_missing_pieces_is_untouched() {
+        let reg = RefTypeRegistry::builtin();
+        let cases = [
+            // no caption
+            format!("\\label{{tbl-a}}\n{RAW_TABULAR}"),
+            // no label or attr id
+            format!("\\caption{{Cap}}\n{RAW_TABULAR}"),
+            // no tabular or longtable
+            "\\caption{Cap}\\label{tbl-a}\nplain".to_string(),
+        ];
+        for text in cases {
+            let raw = raw_latex(&text);
+            let (out, diags) = run_transform_for(vec![raw.clone()], &reg, true);
+            assert_eq!(out, vec![raw], "text {text:?}");
+            assert!(diags.is_empty(), "text {text:?}: {diags:?}");
+        }
+    }
+
+    #[test]
+    fn raw_latex_table_arm_is_gated_to_tex_output() {
+        let reg = RefTypeRegistry::builtin();
+        let raw = raw_latex(&format!(
+            "\\caption{{Cap}}\\label{{tbl-mod}}\n{RAW_TABULAR}"
+        ));
+        let (out, diags) = run_transform_for(vec![raw.clone()], &reg, false);
+        assert_eq!(out, vec![raw]);
+        assert!(diags.is_empty());
+    }
+
+    #[test]
+    fn non_latex_raw_block_is_untouched_in_tex_output() {
+        let reg = RefTypeRegistry::builtin();
+        let raw = Block::RawBlock(Box::new(RawBlock {
+            format: "html".to_string(),
+            text: format!("\\caption{{Cap}}\\label{{tbl-mod}}\n{RAW_TABULAR}"),
+            source_info: si(),
+        }));
+        let (out, _) = run_transform_for(vec![raw.clone()], &reg, true);
+        assert_eq!(out, vec![raw]);
+    }
+
+    #[test]
+    fn shared_builder_gives_equal_nodes_for_figure_div_and_linked_image() {
+        // The same id, caption and attributes through the three shapes give
+        // equal nodes except for `content`.
+        let reg = RefTypeRegistry::builtin();
+        let attrs = |id: &str| -> Attr {
+            let mut m = LinkedHashMap::new();
+            m.insert("fig-pos".to_string(), "h".to_string());
+            (id.to_string(), vec!["extra".to_string()], m).into()
+        };
+        let caption_inlines = vec![str_inline("Same caption")];
+
+        let figure = Block::Figure(Box::new(Figure {
+            attr: attrs("fig-same"),
+            caption: Caption {
+                short: None,
+                long: Some(vec![Block::Plain(Plain {
+                    content: caption_inlines.clone(),
+                    source_info: si(),
+                })]),
+                source_info: si(),
+            },
+            content: vec![image_figure_content(vec![], vec![])],
+            source_info: si(),
+            attr_source: AttrSourceInfo::empty(),
+        }));
+        let div = Block::Div(Box::new(Div {
+            attr: attrs("fig-same"),
+            content: vec![
+                image_figure_content(vec![], vec![]),
+                Block::Paragraph(Paragraph {
+                    content: caption_inlines,
+                    source_info: si(),
+                }),
+            ],
+            source_info: si(),
+            attr_source: AttrSourceInfo::empty(),
+        }));
+        let linked = linked_image_para(
+            "fig-same",
+            "Same caption",
+            vec!["extra"],
+            vec![("fig-pos", "h")],
+            vec![],
+            vec![],
+        );
+
+        let out = run_transform(vec![figure, div, linked], &reg);
+        let nodes: Vec<&CustomNode> = out.iter().map(float_node).collect();
+        for n in &nodes[1..] {
+            assert_eq!(n.attr, nodes[0].attr);
+            assert_eq!(n.plain_data, nodes[0].plain_data);
+            assert_eq!(
+                n.slots.get("caption_long"),
+                nodes[0].slots.get("caption_long")
+            );
+            assert_eq!(
+                n.slots.get("caption_short"),
+                nodes[0].slots.get("caption_short")
+            );
+        }
     }
 }
