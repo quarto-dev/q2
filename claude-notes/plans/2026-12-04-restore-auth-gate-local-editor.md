@@ -284,6 +284,15 @@ Phase 0 baseline, 2026-12-04:
 - [x] Make all storage errors fail loudly; add no memory fallback, cross-origin data migration, or silent empty-state recovery.
 - [x] Make local teardown flush to stable heads, scope branch selection by document ID, and fail closed without clearing persistence failures or committing later inconsistent branch writes.
 
+**Efficiency follow-up, 2026-12-06:**
+
+- [x] Add failing reclamation tests for one full storage enumeration per graph pass, preserving the independent late-reference recheck and linear reclaimed-file membership checks.
+- [x] Add failing bulk branch-cleanup tests for one transaction and document-bounded cursors, preserving unrelated branches and partial-reclamation behavior.
+- [x] Add a failing branch-preload test requiring a single key/value cursor rather than parallel full-store arrays.
+- [x] Add failing local-save tests proving independent barriers start together and all run when one rejects, while disconnect retains its stable-head ordering.
+- [x] Implement the four optimizations and run their focused suites.
+- [x] Run hub-client TypeScript and production-build verification.
+
 **Verify and commit:**
 
 - [x] Run the focused hub-client and `@quarto/quarto-sync-client` suites and TypeScript builds.

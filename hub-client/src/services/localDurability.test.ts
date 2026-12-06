@@ -132,6 +132,50 @@ describe('local durability reporting', () => {
     await expect(flushLocalProject(reporter)).rejects.toBe(failure);
     expect(reporter.getSnapshot()).toEqual({ operation: 'flush', error: failure });
   });
+
+  it('starts every independent save barrier before waiting for any of them', async () => {
+    let finishProject!: () => void;
+    let finishCollections!: () => void;
+    let finishBranches!: () => void;
+    mocks.flush.mockReturnValue(new Promise<void>((resolve) => { finishProject = resolve; }));
+    mocks.collectionFlush.mockReturnValue(new Promise<void>((resolve) => { finishCollections = resolve; }));
+    mocks.branchIdle.mockReturnValue(new Promise<void>((resolve) => { finishBranches = resolve; }));
+
+    const flushing = flushLocalProject();
+    const started = [
+      mocks.flush.mock.calls.length,
+      mocks.collectionFlush.mock.calls.length,
+      mocks.branchIdle.mock.calls.length,
+    ];
+    finishProject();
+    finishCollections();
+    finishBranches();
+    await flushing;
+
+    expect(started).toEqual([1, 1, 1]);
+  });
+
+  it('runs the other save barriers when the project barrier rejects', async () => {
+    const reporter = new PersistenceReporter();
+    const failure = new Error('project flush failed');
+    let finishCollections!: () => void;
+    let finishBranches!: () => void;
+    mocks.flush.mockRejectedValue(failure);
+    mocks.collectionFlush.mockReturnValue(new Promise<void>((resolve) => { finishCollections = resolve; }));
+    mocks.branchIdle.mockReturnValue(new Promise<void>((resolve) => { finishBranches = resolve; }));
+
+    const flushing = flushLocalProject(reporter);
+    const started = [
+      mocks.flush.mock.calls.length,
+      mocks.collectionFlush.mock.calls.length,
+      mocks.branchIdle.mock.calls.length,
+    ];
+    finishCollections();
+    finishBranches();
+
+    await expect(flushing).rejects.toBe(failure);
+    expect(started).toEqual([1, 1, 1]);
+  });
 });
 
 describe('local save revision guard', () => {

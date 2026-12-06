@@ -229,6 +229,21 @@ describe('local file reclamation', () => {
     expect(project.reporter.getSnapshot()).toBeNull();
   });
 
+  it('uses one full storage enumeration for each durable graph pass', async () => {
+    const project = await createProject(['main.qmd', 'keep.qmd']);
+    createCapture(project.client, 'main.qmd');
+    const loadRange = vi.spyOn(project.storageAdapter, 'loadRange');
+
+    await reclaimLocalFile({
+      client: project.client,
+      storageAdapter: project.storageAdapter,
+      path: 'main.qmd',
+      reporter: project.reporter,
+    });
+
+    expect(loadRange.mock.calls.map(([key]) => key)).toEqual([[], []]);
+  });
+
   it('preserves file IDs shared with non-open indexes and captures shared only by sidecars', async () => {
     const project = await createProject(['main.qmd', 'other.qmd']);
     const index = project.client.getIndexHandle()!;
@@ -295,7 +310,7 @@ describe('local file reclamation', () => {
     let injected = false;
     vi.spyOn(project.storageAdapter, 'loadRange').mockImplementation(async (key) => {
       const chunks = await originalLoadRange(key);
-      if (!injected && key[0] === otherIndexId && key[1] === 'incremental') {
+      if (!injected && key.length === 0) {
         injected = true;
         const storage = rawAdapter();
         const repo = new Repo({ network: [], storage });
@@ -560,6 +575,49 @@ describe('local project reclamation', () => {
       syncServer: 'local://browser',
     }]);
     expect(await storedBranchKeys(fileId)).toEqual([]);
+  });
+
+  it('cleans reclaimed branch records in one transaction with bounded cursors', async () => {
+    const project = await createProject(['one.qmd', 'two.qmd']);
+    const files = project.client.getIndexHandle()!.doc()!.files;
+    const fileIds = [files['one.qmd']!, files['two.qmd']!];
+    const retainedDocId = 'retained-document';
+    for (const documentId of [...fileIds, retainedDocId]) await seedBranches(documentId);
+    const db = await getDb();
+    let branchWriteTransactions = 0;
+    const transaction = db.transaction.bind(db);
+    vi.spyOn(db, 'transaction').mockImplementation((storeNames, mode, options) => {
+      if (mode === 'readwrite' && Array.isArray(storeNames) &&
+          storeNames.includes(STORES.BRANCH_METADATA) &&
+          storeNames.includes(STORES.BRANCH_DOCUMENTS)) {
+        branchWriteTransactions += 1;
+      }
+      return transaction(storeNames, mode, options);
+    });
+    const branchCursorRanges: unknown[] = [];
+    const openCursor = IDBObjectStore.prototype.openCursor;
+    vi.spyOn(IDBObjectStore.prototype, 'openCursor').mockImplementation(function (
+      this: IDBObjectStore,
+      ...args: Parameters<IDBObjectStore['openCursor']>
+    ) {
+      if (this.name === STORES.BRANCH_DOCUMENTS) branchCursorRanges.push(args[0]);
+      return Reflect.apply(openCursor, this, args) as ReturnType<IDBObjectStore['openCursor']>;
+    });
+
+    await reclaimLocalProject({
+      client: project.client,
+      indexDocId: project.created.indexDocId,
+      storageAdapter: project.storageAdapter,
+      reporter: project.reporter,
+    });
+
+    expect(branchWriteTransactions).toBe(1);
+    expect(branchCursorRanges.every((range) => range instanceof IDBKeyRange)).toBe(true);
+    const ranges = branchCursorRanges as IDBKeyRange[];
+    expect(ranges.map((range) => (range.lower as string[])[0]).sort()).toEqual([...fileIds].sort());
+    expect(ranges.map((range) => (range.upper as string[])[0]).sort()).toEqual([...fileIds].sort());
+    for (const documentId of fileIds) expect(await storedBranchKeys(documentId)).toEqual([]);
+    expect(await storedBranchKeys(retainedDocId)).toHaveLength(1);
   });
 
   it('reclaims a closed project from its durable index snapshot', async () => {

@@ -92,6 +92,11 @@ function mergeChunks(chunks: Uint8Array[]): Uint8Array {
   return merged;
 }
 
+function decodeStoredDocument(chunks: Uint8Array[]): A.Doc<unknown> | null {
+  if (chunks.length === 0) return null;
+  return A.loadIncremental(A.init(), mergeChunks(chunks));
+}
+
 async function loadStoredDocument(
   storageAdapter: TrackedStorageAdapter,
   documentId: string,
@@ -111,8 +116,7 @@ async function loadStoredDocument(
       chunks.push(chunk.data);
     }
   }
-  if (chunks.length === 0) return null;
-  return A.loadIncremental(A.init(), mergeChunks(chunks));
+  return decodeStoredDocument(chunks);
 }
 
 function collectIndexReferences(doc: IndexDocument, referencedIds: Set<string>): void {
@@ -187,25 +191,33 @@ function classifyStoredDocument(
   throw new Error(`Malformed stored Automerge document: ${documentId}`);
 }
 
-async function storedDocumentIds(storageAdapter: TrackedStorageAdapter): Promise<string[]> {
-  const chunks = await storageAdapter.loadRange([]);
-  const documentIds = new Set<string>();
-  for (const chunk of chunks) {
+async function readDurableGraph(storageAdapter: TrackedStorageAdapter): Promise<DurableGraph> {
+  const graph: DurableGraph = { referencesBySource: new Map(), documentKinds: new Map() };
+  const chunksByDocument = new Map<string, {
+    snapshot: Uint8Array[];
+    incremental: Uint8Array[];
+  }>();
+  for (const chunk of await storageAdapter.loadRange([])) {
     const documentId: unknown = chunk.key[0];
     if (documentId === 'storage-adapter-id') continue;
     if (typeof documentId !== 'string' || !isValidDocumentId(documentId)) {
       throw new Error(`Malformed stored Automerge document ID: ${String(documentId)}`);
     }
-    documentIds.add(documentId);
+    let chunks = chunksByDocument.get(documentId);
+    if (!chunks) {
+      chunks = { snapshot: [], incremental: [] };
+      chunksByDocument.set(documentId, chunks);
+    }
+    const kind = chunk.key[1];
+    if (kind !== 'snapshot' && kind !== 'incremental') continue;
+    if (!(chunk.data instanceof Uint8Array)) {
+      throw new Error(`Malformed stored Automerge chunk: ${documentId}`);
+    }
+    chunks[kind].push(chunk.data);
   }
-  return [...documentIds].sort();
-}
-
-async function readDurableGraph(storageAdapter: TrackedStorageAdapter): Promise<DurableGraph> {
-  const graph: DurableGraph = { referencesBySource: new Map(), documentKinds: new Map() };
-  const storedIds = await storedDocumentIds(storageAdapter);
-  for (const documentId of storedIds) {
-    const doc = await loadStoredDocument(storageAdapter, documentId);
+  for (const documentId of [...chunksByDocument.keys()].sort()) {
+    const chunks = chunksByDocument.get(documentId)!;
+    const doc = decodeStoredDocument([...chunks.snapshot, ...chunks.incremental]);
     if (!doc) throw new Error(`Stored Automerge document is unavailable: ${documentId}`);
     classifyStoredDocument(documentId, doc, graph);
   }
@@ -280,12 +292,11 @@ async function reclaimClosure(
   }
 
   setStage('remove');
+  const reclaimedIds = new Set(reclaimable);
   const reclaimedFiles = [...snapshot.fileIds].filter((documentId) =>
-    reclaimable.includes(documentId));
+    reclaimedIds.has(documentId));
   if (reclaimedFiles.length > 0) {
-    for (const documentId of reclaimedFiles) {
-      branchService.deleteBranchesForDocument(documentId);
-    }
+    branchService.deleteBranchesForDocuments(reclaimedFiles);
     await branchService.whenIdle();
   }
   return reclaimable;

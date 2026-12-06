@@ -305,31 +305,26 @@ async function preloadLocalBranches(): Promise<void> {
     const db = await getDb();
     const tx = db.transaction([STORES.BRANCH_METADATA, STORES.BRANCH_DOCUMENTS], 'readonly');
     void tx.done.catch(() => {});
-    const [records, keys, documents] = await Promise.all([
-      tx.objectStore(STORES.BRANCH_METADATA).getAll(),
-      tx.objectStore(STORES.BRANCH_DOCUMENTS).getAllKeys(),
-      tx.objectStore(STORES.BRANCH_DOCUMENTS).getAll(),
-    ]);
-    await tx.done;
-
-    const metadata = new Map<string, BranchMeta[]>();
-    for (const record of records) {
-      if (!isMetadataRecord(record)) throw new TypeError('Invalid branch metadata record');
-      metadata.set(record.docId, [...record.branches]);
-    }
-    if (keys.length !== documents.length) {
-      throw new TypeError('Branch document keys and values are inconsistent');
-    }
+    const records = await tx.objectStore(STORES.BRANCH_METADATA).getAll();
     const documentsByKey = new Map<string, A.Doc<FileDocShape>>();
-    for (let index = 0; index < keys.length; index++) {
-      const key = keys[index];
-      const bytes = persistedBytes(documents[index]);
+    let cursor = await tx.objectStore(STORES.BRANCH_DOCUMENTS).openCursor();
+    while (cursor) {
+      const key = cursor.key;
+      const bytes = persistedBytes(cursor.value);
       if (!Array.isArray(key) || key.length !== 2 ||
           typeof key[0] !== 'string' || typeof key[1] !== 'string' || !bytes) {
         throw new TypeError('Invalid branch document record');
       }
       const doc = A.clone(A.load<FileDocShape>(bytes), authorCloneOpts());
       documentsByKey.set(memKey(key[0], key[1]), doc);
+      cursor = await cursor.continue();
+    }
+    await tx.done;
+
+    const metadata = new Map<string, BranchMeta[]>();
+    for (const record of records) {
+      if (!isMetadataRecord(record)) throw new TypeError('Invalid branch metadata record');
+      metadata.set(record.docId, [...record.branches]);
     }
     for (const [docId, branches] of metadata) {
       for (const branch of branches) {
@@ -551,35 +546,46 @@ export function deleteBranch(path: string, branchId: string): void {
   notify();
 }
 
-export function deleteBranchesForDocument(docId: string): void {
-  const branches = readIndex(docId);
+export function deleteBranchesForDocuments(documentIds: readonly string[]): void {
+  const ids = new Set(documentIds);
+  if (ids.size === 0) return;
   if (usesIndexedDb()) {
-    persistenceRevision += 1;
-    localBranchMetadata.delete(docId);
+    persistenceRevision += ids.size;
+    for (const docId of ids) localBranchMetadata.delete(docId);
     enqueueWrite('remove', async (db) => {
       const tx = db.transaction([STORES.BRANCH_METADATA, STORES.BRANCH_DOCUMENTS], 'readwrite');
       void tx.done.catch(() => {});
-      await tx.objectStore(STORES.BRANCH_METADATA).delete(docId);
+      const metadataStore = tx.objectStore(STORES.BRANCH_METADATA);
       const documentStore = tx.objectStore(STORES.BRANCH_DOCUMENTS);
-      let cursor = await documentStore.openCursor();
-      while (cursor) {
-        const key = cursor.key;
-        if (Array.isArray(key) && key[0] === docId) await cursor.delete();
-        cursor = await cursor.continue();
+      for (const docId of ids) {
+        await metadataStore.delete(docId);
+        const range = IDBKeyRange.bound([docId], [docId, []]);
+        let cursor = await documentStore.openCursor(range);
+        while (cursor) {
+          await cursor.delete();
+          cursor = await cursor.continue();
+        }
       }
       await tx.done;
     });
   } else {
-    writeIndex(docId, []);
-    for (const branch of branches) localStorage.removeItem(docKey(docId, branch.id));
+    for (const docId of ids) {
+      const branches = readIndex(docId);
+      writeIndex(docId, []);
+      for (const branch of branches) localStorage.removeItem(docKey(docId, branch.id));
+    }
   }
   for (const key of [...branchDocs.keys()]) {
-    if (key.startsWith(`${docId}:`)) branchDocs.delete(key);
+    if (ids.has(key.slice(0, key.indexOf(':')))) branchDocs.delete(key);
   }
   for (const [path, active] of activeByPath) {
-    if (active.docId === docId) activeByPath.delete(path);
+    if (ids.has(active.docId)) activeByPath.delete(path);
   }
   notify();
+}
+
+export function deleteBranchesForDocument(docId: string): void {
+  deleteBranchesForDocuments([docId]);
 }
 
 export function subscribe(listener: () => void): () => void {

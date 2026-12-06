@@ -28,9 +28,13 @@ export async function flushLocalProject(
 ): Promise<void> {
   if (!isLocalEditor()) return;
   await reportLocalFlush(async () => {
-    await flush();
-    await flushProjectSets();
-    await whenBranchWritesIdle();
+    const results = await Promise.allSettled([
+      flush(),
+      flushProjectSets(),
+      whenBranchWritesIdle(),
+    ]);
+    const failure = results.find((result) => result.status === 'rejected');
+    if (failure) throw failure.reason;
   }, reporter);
 }
 

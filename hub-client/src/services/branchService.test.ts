@@ -456,9 +456,13 @@ describe('branchService', () => {
         [handle.documentId, second.id],
       );
       await tx.done;
+      const getAllKeys = vi.spyOn(IDBObjectStore.prototype, 'getAllKeys');
+      const openCursor = vi.spyOn(IDBObjectStore.prototype, 'openCursor');
 
       await initializeBranchService();
 
+      expect(getAllKeys).not.toHaveBeenCalled();
+      expect(openCursor).toHaveBeenCalledOnce();
       expect(getBranches(PATH)).toEqual([first, second]);
       expect(getBranchText(PATH, first.id)).toBe('first');
       expect(getBranchText(PATH, second.id)).toBe('second');
