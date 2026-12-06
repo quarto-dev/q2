@@ -1752,7 +1752,7 @@
   "Q-5-33": {
     "subsystem": "project",
     "title": "Format Not Supported by Book Projects",
-    "message_template": "Book projects render only to formats with book support (`html`, `typst`, `epub`, and `docx` in this version). Other formats, such as `pptx`, are rejected.",
+    "message_template": "Book projects render only to formats with book support (`html`, `typst`, `epub`, `docx`, `latex`, and `pdf` in this version). Rendering a book to any other format would produce disconnected per-chapter files with no book structure, so it is rejected instead.",
     "docs_url": "https://quarto.org/docs/errors/project/Q-5-33",
     "since_version": "99.9.9"
   },

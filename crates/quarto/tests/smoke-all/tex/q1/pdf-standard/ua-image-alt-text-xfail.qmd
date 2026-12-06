@@ -14,10 +14,10 @@ _quarto:
       # verapdf validation not available on Windows CI
       not_os: windows
     pdf:
-      expect-fail: "plan 3.6: a figure with fig-alt is not written with an alt= option on includegraphics"
+      noErrors: default
       ensureLatexFileRegexMatches:
-        - ['includegraphics\[.*alt=']
-        - []
+        - ['includegraphics\[.*alt=', 'alt=\{A\s+Penrose\s+tiling\s+pattern\}']
+        - ['alt=\{Test\s+image\s+description']
 ---
 
 # Test Document

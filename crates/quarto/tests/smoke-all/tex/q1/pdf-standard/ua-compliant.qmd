@@ -10,6 +10,8 @@ format:
     keep-typ: true
 _quarto:
   tests:
+    run:
+      requires: [verapdf]
     pdf:
       noErrors: default
       ensureLatexFileRegexMatches:

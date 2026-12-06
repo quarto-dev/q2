@@ -170,14 +170,16 @@ pub fn apply(meta: &mut ConfigValue, env: Option<&str>) -> Vec<DiagnosticMessage
     if n.rejected.is_empty() {
         return Vec::new();
     }
-    vec![
-        DiagnosticMessageBuilder::warning("Unsupported PDF standard")
-            .problem(format!(
-                "LaTeX does not support PDF standard(s) {}; they were ignored.",
-                n.rejected.join(", ")
+    // One diagnostic per rejected standard, in the user's spelling, worded as Quarto 1 does.
+    n.rejected
+        .iter()
+        .map(|s| {
+            DiagnosticMessageBuilder::warning(format!(
+                "PDF standard '{s}' is not supported by LaTeX and will be ignored"
             ))
-            .build(),
-    ]
+            .build()
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -394,16 +396,21 @@ mod tests {
     }
 
     #[test]
-    fn the_warning_names_the_unsupported_standards_and_says_ignored() {
+    fn the_warning_is_one_diagnostic_per_unsupported_standard() {
         let mut meta = meta_from_yaml("pdf-standard: [a-2b, a-1a, bogus]\n");
         let warnings = apply(&mut meta, None);
-        assert_eq!(warnings.len(), 1);
-        let w = &warnings[0];
-        assert_eq!(w.title, "Unsupported PDF standard");
-        assert!(w.code.is_none(), "an uncoded warning, like typst's");
-        let text = format!("{w:?}");
-        assert!(text.contains("a-1a, bogus"), "{text}");
-        assert!(text.contains("ignored"), "{text}");
+        let titles: Vec<&str> = warnings.iter().map(|w| w.title.as_str()).collect();
+        assert_eq!(
+            titles,
+            [
+                "PDF standard 'a-1a' is not supported by LaTeX and will be ignored",
+                "PDF standard 'bogus' is not supported by LaTeX and will be ignored",
+            ]
+        );
+        assert!(
+            warnings.iter().all(|w| w.code.is_none()),
+            "uncoded warnings, like typst's"
+        );
     }
 
     #[test]

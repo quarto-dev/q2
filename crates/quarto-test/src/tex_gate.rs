@@ -51,6 +51,8 @@ pub enum Tool {
     /// `context`, the ConTeXt launcher (plan 6.2). Installed into the same
     /// TinyTeX tree as the engines, so it is probed there too.
     Context,
+    /// `verapdf`, the PDF/UA validator (plan 5.1). Looked up on `PATH` only.
+    Verapdf,
 }
 
 impl Tool {
@@ -60,6 +62,7 @@ impl Tool {
             Tool::RsvgConvert => "rsvg-convert",
             Tool::Tectonic => "tectonic",
             Tool::Context => "context",
+            Tool::Verapdf => "verapdf",
         }
     }
 
@@ -627,6 +630,22 @@ mod tests {
             ..empty_env()
         };
         gate_in(&[Tool::TexEngine, Tool::Tectonic], &env, true);
+    }
+
+    /// Plan 5.1: `verapdf` is a `PATH`-only tool, like `rsvg-convert`.
+    #[test]
+    fn verapdf_is_a_path_only_tool() {
+        let tmp = tempfile::tempdir().unwrap();
+        let env = ProbeEnv {
+            path_dirs: vec![tmp.path().to_path_buf()],
+            ..empty_env()
+        };
+        assert_eq!(probe_tool(Tool::Verapdf, &env), None);
+        let err = evaluate(&[Tool::Verapdf], &env).unwrap_err();
+        assert!(err[0].contains("verapdf"), "{err:?}");
+        touch(tmp.path(), "verapdf");
+        assert_eq!(probe_tool(Tool::Verapdf, &env), Some(Found::OnPath));
+        assert_eq!(evaluate(&[Tool::Verapdf], &env), Ok(None));
     }
 
     #[test]

@@ -181,8 +181,7 @@ expression: normalize_paths(text)
 
 \centering{
 
-\pandocbounded{\includegraphics[keepaspectratio,alt={Figure caption with
-a note.}]{fig.png}}
+\pandocbounded{\includegraphics[keepaspectratio]{fig.png}}
 
 }
 

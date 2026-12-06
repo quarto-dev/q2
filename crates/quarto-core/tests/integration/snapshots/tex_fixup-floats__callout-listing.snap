@@ -255,8 +255,7 @@ expression: normalize_paths(text)
 
 \centering{
 
-\pandocbounded{\includegraphics[keepaspectratio,alt={A figure inside a
-callout}]{fig.png}}
+\pandocbounded{\includegraphics[keepaspectratio]{fig.png}}
 
 }
 

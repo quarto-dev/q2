@@ -292,8 +292,7 @@ Callout body text.
 
 \centering{
 
-\pandocbounded{\includegraphics[keepaspectratio,alt={A figure
-caption}]{fig.png}}
+\pandocbounded{\includegraphics[keepaspectratio]{fig.png}}
 
 }
 
@@ -309,8 +308,7 @@ See Figure~\ref{fig-one}.
 
 \centering{
 
-\pandocbounded{\includegraphics[keepaspectratio,alt={A margin
-caption}]{fig.png}}
+\pandocbounded{\includegraphics[keepaspectratio]{fig.png}}
 
 }
 

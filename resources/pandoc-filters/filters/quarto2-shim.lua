@@ -312,10 +312,26 @@ local function route_float_ref_target(node, wire)
     error("unknown float ref type '" .. tostring(wire.data.ref_type) .. "'")
   end
   local kind = category.name
+  local content = wire.slots.content
+  -- QUARTO2-PATCH (plan 3.6): Quarto 1 clears an image's caption when it builds a
+  -- figure float (`parsefiguredivs.lua:508`), so the LaTeX writer cannot fall back to
+  -- the caption as `alt=`. q2's wire node keeps it. Clear a caption that is the float's
+  -- own caption; a differing one is an explicit alt and stays.
+  if wire.data.ref_type == "fig" and _quarto.format.isLatexOutput() then
+    local float_caption = pandoc.utils.stringify(wire.slots.caption_long or {})
+    content = _quarto.ast.walk(quarto.utils.as_blocks(content), {
+      Image = function(img)
+        if #img.caption > 0 and pandoc.utils.stringify(img.caption) == float_caption then
+          img.caption = pandoc.Inlines{}
+          return img
+        end
+      end
+    })
+  end
   local scaffold, tbl = quarto.FloatRefTarget{
     attr = attr,
     type = kind,
-    content = wire.slots.content,
+    content = content,
     caption_long = wire.slots.caption_long,
     caption_short = wire.slots.caption_short,
   }
@@ -620,8 +636,9 @@ end
 -- `renderEquation(eq, label, alt, order)` (`crossref/equations.lua:99-144`)
 -- rather than reimplementing the format-specific `RawInline` injection.
 -- `alt` is a Typst-only accessibility parameter
--- (`equations.lua:100-101,120-125`), out of scope for docx/pptx and always
--- `nil` here.
+-- (`equations.lua:100-101,120-125`); `renderEquation` ignores it for other
+-- formats. QUARTO2-PATCH (plan 3.6): it is the span's `alt` attribute, as in
+-- Quarto 1's `equations.lua:55-65`.
 --
 -- `order` is Q2's already-computed order, but **not always present**
 -- (measured correction, post-review: the module comment here previously
@@ -643,10 +660,15 @@ end
 local function route_equation(node, wire)
   local eq = wire.slots.content[1]
   local label = wire.data.identifier
+  local alt = node.attr and node.attr.attributes["alt"] or nil
   if wire.data.order == nil then
-    return pandoc.Span(eq, pandoc.Attr(label))
+    local attr = pandoc.Attr(label)
+    if alt ~= nil then
+      attr.attributes["alt"] = alt
+    end
+    return pandoc.Span(eq, attr)
   end
-  return renderEquation(eq, label, nil, wire.data.order)
+  return renderEquation(eq, label, alt, wire.data.order)
 end
 
 -- Per-type route bodies. Task 1 wired all seven recognized types to the

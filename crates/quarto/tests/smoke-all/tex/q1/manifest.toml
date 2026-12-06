@@ -386,7 +386,7 @@ difference = "the assertions that fail on q2 moved to pdf-standard/caption-not-a
 path = "pdf-standard/caption-not-alt-ua-xfail.qmd"
 feature = "pdf-standard"
 gates = ["compile", "rsvg-convert"]
-expect-fail = { "pdf" = "plan 3.6: bd-k78yb2wa: a figure caption is written as alt= on includegraphics (Quarto 1 suppresses caption-as-alt for LaTeX floats), so tagpdf never warns about missing alt text" }
+expect-fail = { "pdf" = "plan 3.6: q2 does not report the missing alt text: tinytex-rs v0.2.1 cannot parse tagpdf warning wrapped after Using (fix: tinytex-rs 9af1dba on fix/tagpdf-using-wrap, awaiting push, tag and pin bump)" }
 plan = "3.6"
 split-of = "pdf-standard/caption-not-alt-ua.qmd"
 
@@ -436,7 +436,7 @@ difference = "the assertions that fail on q2 moved to pdf-standard/ua-missing-ti
 path = "pdf-standard/ua-missing-title-xfail.qmd"
 feature = "pdf-standard"
 gates = ["compile"]
-expect-fail = { "pdf" = "D2: verapdf validation is deferred (Quarto 1 prints the validation warning only with verapdf installed)" }
+expect-fail = { "pdf" = "D2: deferred, not planned (bd-ejvwhtiz); q2 does not run veraPDF, which Quarto 1 uses to print the validation warning" }
 plan = "3.6"
 split-of = "pdf-standard/ua-missing-title.qmd"
 
@@ -622,26 +622,22 @@ split-of = "2025/03/31/383.qmd"
 path = "pdf-standard/latex-ua1-filtered-xfail.qmd"
 feature = "pdf-standard"
 gates = ["compile"]
-expect-fail = { "pdf" = "plan 3.6: the unsupported-standard warning is worded 'LaTeX does not support PDF standard(s) ua-1; they were ignored.', not \"PDF standard 'ua-1' is not supported by LaTeX\" (Quarto 1)" }
 split-of = "pdf-standard/latex-ua1-filtered.qmd"
 
 [[fixture]]
 path = "pdf-standard/latex-unsupported-warning-xfail.qmd"
 feature = "pdf-standard"
 gates = ["compile"]
-expect-fail = { "pdf" = "plan 3.6: the unsupported-standard warning is worded 'LaTeX does not support PDF standard(s) a-1a; they were ignored.', not \"PDF standard 'a-1a' is not supported by LaTeX\" (Quarto 1)" }
 split-of = "pdf-standard/latex-unsupported-warning.qmd"
 
 [[fixture]]
 path = "pdf-standard/ua-image-alt-text-xfail.qmd"
 feature = "pdf-standard"
 gates = ["compile"]
-expect-fail = { "pdf" = "plan 3.6: a figure with fig-alt is not written with an alt= option on includegraphics" }
 split-of = "pdf-standard/ua-image-alt-text.qmd"
 
 [[fixture]]
 path = "pdf-standard/ua-math-with-alt-xfail.qmd"
 feature = "pdf-standard"
 gates = ["compile"]
-expect-fail = { "typst" = "plan 3.6: Typst output: an equation with alt= is written without alt text, so typst fails with \"PDF/UA-1 error: missing alt text\" (Typst, not LaTeX)" }
 split-of = "pdf-standard/ua-math-with-alt.qmd"

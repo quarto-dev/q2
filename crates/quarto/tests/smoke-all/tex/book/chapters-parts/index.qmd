@@ -3,7 +3,6 @@ _quarto:
   render-project: true
   tests:
     latex:
-      expect-fail: "plan 3.6: bd-lpqbea8c: a book project cannot render to latex (Q-5-33); Quarto 1 writes one book .tex"
       ensureFileRegexMatches:
         -
           - '\\chapter\{First chapter\}'

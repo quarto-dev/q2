@@ -14,7 +14,7 @@ _quarto:
       not_os: windows
     pdf:
       noErrors: default
-      expect-fail: "D2: verapdf validation is deferred (Quarto 1 prints the validation warning only with verapdf installed)"
+      expect-fail: "D2: deferred, not planned (bd-ejvwhtiz); q2 does not run veraPDF, which Quarto 1 uses to print the validation warning"
       printsMessage:
         # verapdf correctly catches missing document title
         level: WARN
