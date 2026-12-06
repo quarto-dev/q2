@@ -493,6 +493,16 @@ pub(crate) async fn render_book_core<S, T>(
             ConfigValue::new_bool(false, generated_source_info()),
         );
     }
+    // Quarto 1 defaults `toc: true` for every book format but EPUB
+    // (`book.ts:217`), so a docx book carries a Word table-of-contents field.
+    // A `toc` the user set at any layer (already merged into the first
+    // chapter's metadata) wins.
+    if format.identifier == FormatIdentifier::Docx && merged.meta.get("toc").is_none() {
+        merged.meta.insert_path(
+            &["toc"],
+            ConfigValue::new_bool(true, generated_source_info()),
+        );
+    }
 
     // Deferred citeproc (Decision 1, revised — see the note at the
     // Crossref-phase split below): the actual `apply_citeproc_filter` call

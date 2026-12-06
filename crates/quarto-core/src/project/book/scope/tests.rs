@@ -314,3 +314,14 @@ fn a_project_that_is_not_a_book_is_no_book_and_silent() {
         assert!(got.membership.is_none(), "{fmt}");
     }
 }
+
+// ── format_consolidates_book ─────────────────────────────────────────────
+
+/// docx consolidates a book into one file; pptx and odt do not.
+#[test]
+fn docx_consolidates_and_pptx_odt_do_not() {
+    assert!(format_consolidates_book(&format("docx")));
+    assert!(!format_consolidates_book(&format("pptx")));
+    assert!(!format_consolidates_book(&format("odt")));
+    assert!(!format_consolidates_book(&format("html")));
+}
