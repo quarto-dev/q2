@@ -17,27 +17,28 @@ Plan front matter (all keys optional except `id`):
   id: "3.6"                 stable plan id (quote it: YAML reads 3.10 as 3.1)
   depends-on: ["3.2", "3.4"]   or `all` (a closeout plan), or []
   files: [path, ...]        files the plan edits (feeds hot-file chain proposals)
-  lane: B                   planned lane (a hint for colors and `next`; never enforced)
   size: 2                   relative effort, default 1 (feeds `schedule`)
   group: "3"                group for the end-of-group gate, default the id up to its first dot
   gate: [cmd, ...]          extra gate commands for this plan
   status: done              set in the plan's last commit; the only thing `land` requires
 
-Subcommands (run from a worker worktree unless noted; the worker's lane comes from its
-directory name via `[[workers]]` in epic.toml, or `--lane`):
+Subcommands (run from a worker worktree unless noted). Plans are not assigned to workers: every
+worker takes the lowest-level ready plan. `[[workers]]` in epic.toml only names the worktrees, for
+`prompts`, `doctor`, the capacity estimate and the picture:
 
   intake [--apply]       (setup) check plans for ids, dependencies, files and size; --apply
                          writes missing `id`, `depends-on` and `files` front matter
   chains                 (setup) propose hot-file chains from the plans' `files`
-  schedule [--workers N] [--apply]
-                         (setup) simulate the plans on N workers: lane hints, critical path,
-                         idle windows, what one more worker would buy; --apply writes `lane:`
+  observed               compare each started plan's `files:` with what its commits changed
+  schedule [--workers N]
+                         (setup) simulate the plans on N workers: critical path, idle windows,
+                         what one more worker would buy
   protocol [--force]     (setup) render worker-protocol.md from the template and epic.toml
   doctor                 (setup) verify the integration and worker worktrees
   prompts                print the paste-ready prompt for each worker workspace
-  check                  validate plans, dependencies, lane hints and chains
-  status [--lane L]      every plan: done, in progress, orphaned, ready or blocked
-  next                   what this worktree should do now: RESUME, CLAIM, STEAL or NONE
+  check                  validate plans, dependencies and chains
+  status                 every plan: done, in progress, orphaned, ready or blocked
+  next                   what this worktree should do now: RESUME, CLAIM or NONE
   gate [ID]              the gate commands for a plan (and the end-of-group gate)
   claim ID [--resume]    create the plan branch from the integration tip and switch to it
   land                   land the plan branch on the integration branch in one call, optimistic
@@ -48,7 +49,7 @@ directory name via `[[workers]]` in epic.toml, or `--lane`):
                          fast-forwards; otherwise it rebases and exits 6 so the agent reruns the
                          gate and lands again. The lock is held only inside this one call.
   land --abort           abandon a rebase left by a conflict (exit 5)
-  views [--out DIR]      redraw dag.svg and status.md (what `land` commits)
+  views [--out DIR]      redraw the dag drawing and status page (<short>-dag.svg, <short>-status.md; what `land` commits)
 
 Exit codes: 0 ok; 1 error or invalid state; 2 nothing to do or not claimable; 3 busy (claimed
 elsewhere, or the land lock stayed held past the wait); 4 rebase in progress; 5 rebase conflict;
@@ -70,13 +71,12 @@ import time
 import textwrap
 import tomllib
 
-VERSION = "1.1.0"
+VERSION = "1.3.0"
 LEASE_SECONDS = 5 * 60
 LOCK_WAIT_SECONDS = int(os.environ.get("EPIC_LANES_LOCK_WAIT", "120"))
 AMBIGUOUS_WORDS = 30
 DEFAULT_PLAN_FILE_REGEX = r"^(\d+(?:\.\d+)*[a-z]?)[-_.].*\.md$"
 NON_PLAN_FILES = {"index.md", "status.md", "README.md"}
-LANE_PALETTE = ["#1565c0", "#c62828", "#2e7d32", "#6a1b9a", "#ef6c00", "#00838f", "#ad1457", "#4e342e"]
 STATE_FILL = {"done": "#c8e6c9", "in-progress": "#ffe082", "orphaned": "#ffccbc",
               "ready": "#bbdefb", "blocked": "#eeeeee"}
 KINDS = ("done", "in-progress", "orphaned", "ready", "blocked")
@@ -167,8 +167,11 @@ def load_config():
     CFG.clear()
     CFG.update(
         name=e["name"], integration=e["integration_branch"], integration_ws=e["integration_workspace"],
-        prefix=e["branch_prefix"], protocol=e.get("protocol", "worker-protocol.md"), title=e.get("title", ""),
-        script=e.get("script", ""),
+        prefix=e["branch_prefix"], protocol=e.get("protocol", ("%s-" % e["short"] if e.get("short") else "") + "worker-protocol.md"),
+        title=e.get("title", ""), script=e.get("script", ""),
+        short=e.get("short", ""),
+        dag_name=("%s-" % e["short"] if e.get("short") else "") + "dag.svg",
+        status_name=("%s-" % e["short"] if e.get("short") else "") + "status.md",
         views_dir=e.get("views_dir", "."), max_items=int(e.get("max_checklist_items", 40)),
         priority=e.get("priority", "level"), file_regex=e.get("plan_file_regex", DEFAULT_PLAN_FILE_REGEX),
         chain_ignore=list(e.get("chain_ignore", [])),
@@ -221,10 +224,6 @@ def script_rel():
     """The installed copy of this script, relative to the repository root (`[epic] script`; by default
     `epic-lanes.py` in the epic directory, where older installs put it)."""
     return CFG["script"].lstrip("./") if CFG["script"] else rel_path("epic-lanes.py")
-
-
-def lane_letters():
-    return [CFG["lanes_by_ws"][w] for w in CFG["workers"]]
 
 
 # ---- front matter and plans ---------------------------------------------------
@@ -329,7 +328,7 @@ def read_blobs(ref, paths):
 def md_files(ref):
     r = epic_rel()
     names = git("ls-tree", "-r", "--name-only", "--full-name", ref, "--", r, cwd=toplevel()).splitlines()
-    skip = NON_PLAN_FILES | {CFG["protocol"]}
+    skip = NON_PLAN_FILES | {CFG["protocol"], CFG["status_name"]}
     res = []
     for n in names:
         d, b = os.path.split(n)
@@ -355,7 +354,6 @@ def read_plans(ref):
             id=pid, path=n, title=str(fm.get("title", pid)), status=str(fm.get("status", "")).split()[0] if fm.get("status") else "",
             deps=[str(x) for x in dep] if isinstance(dep, list) else dep,
             files=[str(x) for x in fm.get("files", [])] if isinstance(fm.get("files", []), list) else [],
-            lane=(str(fm["lane"]).upper() if fm.get("lane") else None),
             size=max(1, int(fm["size"])) if str(fm.get("size", "")).isdigit() else 1,
             group=str(fm["group"]) if fm.get("group") else (pid.split(".")[0] if "." in pid else ""),
             gate=[str(x) for x in fm.get("gate", [])] if isinstance(fm.get("gate", []), list) else [],
@@ -400,7 +398,6 @@ class State:
         branches = git("for-each-ref", "--format=%(refname:short)", "refs/heads/" + ns).split()
         self.claimed = {b[len(CFG["prefix"]):] for b in branches if b.startswith(CFG["prefix"])}
         self.done = {p for p, v in self.plans.items() if v["status"] == "done"}
-        self.lane = {p: v["lane"] for p, v in self.plans.items() if v["lane"]}
         self._tail = None
 
     def chain_blockers(self, pid):
@@ -452,12 +449,6 @@ class State:
             t = self.tail()
             return sorted(ids, key=lambda p: (-t[p], self.lvl[p], natural(p)))
         return sorted(ids, key=lambda p: (self.lvl[p], natural(p)))
-
-
-def lane_of_here(args):
-    if args.lane:
-        return args.lane.upper()
-    return CFG["lanes_by_ws"].get(os.path.basename(toplevel()))
 
 
 def integration_worktree():
@@ -620,6 +611,54 @@ def cmd_intake(args):
     return 1 if problems else 0
 
 
+def observed_files(st, pid):
+    """The files outside the epic directory that a plan's own commits changed. A plan's commits are the ones
+    that touch its plan file (the protocol updates the checklist in each); a commit that also touches another
+    plan file or epic.toml is an epic-wide edit, not the plan's work, and is skipped."""
+    path = st.plans[pid]["path"]
+    k = st.kind(pid)
+    if k == "done":
+        rng = [st.ref]
+    elif k in ("in-progress", "orphaned"):
+        rng = ["%s..%s%s" % (st.ref, CFG["prefix"], pid)]
+    else:
+        return None
+    epic_rel = rel_path("")
+    others = {v["path"] for q, v in st.plans.items() if q != pid} | {rel_path("epic.toml")}
+    found = set()
+    for sha in git("log", "--format=%H", *rng, "--", path).split():
+        names = set(git("show", "--name-only", "--format=", sha).split())
+        if names & others:
+            continue
+        found |= {n for n in names if not n.startswith(epic_rel.rstrip("/") + "/") and n != path}
+    return found
+
+
+def cmd_observed(args):
+    st = State(args.ref)
+    ignore = lambda f: os.path.basename(f) in CFG["chain_ignore"] or f in CFG["chain_ignore"]
+    under, total, thin = 0, 0, []
+    for pid in sorted(st.plans, key=natural):
+        seen = observed_files(st, pid)
+        if seen is None:
+            continue
+        total += 1
+        declared = set(st.plans[pid]["files"])
+        missing = sorted(f for f in seen - declared if not ignore(f))
+        unused = sorted(declared - seen)
+        if not declared:
+            thin.append(pid)
+        if missing:
+            under += 1
+        print("%-5s changed %d file(s); undeclared: %s; declared but untouched: %s" % (
+            pid, len(seen), ", ".join(missing[:6]) + (" ..." if len(missing) > 6 else "") if missing else "none",
+            ", ".join(unused[:4]) + (" ..." if len(unused) > 4 else "") if unused else "none"))
+    print("%d started plan(s); %d changed files they did not declare (%d declared nothing)" % (total, under, len(thin)))
+    if under:
+        print("Add the undeclared files to those plans' `files:` so `chains` sees them for the plans still to run.")
+    return 0
+
+
 def reachable(preds):
     """{p: set of all transitive predecessors}."""
     memo = {}
@@ -723,7 +762,6 @@ def cmd_schedule(args):
         path.append(cur)
         nxts = [s for s in succ.get(cur, ()) if s in tail and tail[s] == tail[cur] - st.plans[cur]["size"]]
         cur = sorted(nxts, key=natural)[0] if nxts else None
-    letters = [chr(ord("A") + i) for i in range(n)]
     print("%d plans left (%d units of work), %d worker(s)" % (len(pending), work, n))
     print("critical path: %d units: %s" % (cp, " -> ".join(path)))
     print("lower bound %d; simulated finish %d; utilization %d%%"
@@ -744,20 +782,6 @@ def cmd_schedule(args):
             print("  t=%d..%d: %d of %d busy (%s)" % (a, b, len(running), n, ", ".join(sorted(running, key=natural)) or "none"))
     else:
         print("no idle windows: every worker is busy throughout")
-    per = {}
-    for p in pending:
-        per.setdefault(letters[wk[p]], []).append(p)
-    for lt in letters:
-        print("lane %s: %s" % (lt, " ".join(sorted(per.get(lt, []), key=lambda p: (start[p], natural(p))))))
-    if args.apply:
-        top = toplevel()
-        for p in pending:
-            f = os.path.join(top, st.plans[p]["path"])
-            with open(f) as fh:
-                text = fh.read()
-            with open(f, "w") as fh:
-                fh.write(set_front(text, "lane", letters[wk[p]]))
-        print("WROTE `lane:` into %d plan files (commit them in the integration worktree)" % len(pending))
     return 0
 
 
@@ -770,8 +794,6 @@ def cmd_check(args):
         for d in v["deps"]:
             if d not in st.plans:
                 problems.append("%s depends on unknown plan %s" % (pid, d))
-        if v["lane"] and v["lane"] not in lane_letters() and lane_letters():
-            problems.append("plan %s has lane %s but the workers are %s" % (pid, v["lane"], ", ".join(lane_letters())))
     ids = [v["id"] for v in st.plans.values()]
     if len(set(ids)) != len(ids):
         problems.append("duplicate plan ids")
@@ -798,9 +820,7 @@ def cmd_check(args):
         visit(k, [])
     for p in problems:
         print("PROBLEM:", p)
-    unhinted = [p for p, v in st.plans.items() if not v["lane"]]
-    print("%d plans, %d lane hint(s) (%d plans unhinted), %d chains, %d problems"
-          % (len(st.plans), len(set(st.lane.values())), len(unhinted), len(st.chains), len(problems)))
+    print("%d plans, %d chains, %d problems" % (len(st.plans), len(st.chains), len(problems)))
     return 1 if problems else 0
 
 
@@ -814,9 +834,7 @@ def cmd_status(args):
         elif k == "blocked":
             d, c = st.blockers(pid)
             extra = " waiting on %s" % ", ".join(d + [x + "(hot file)" for x in c if x not in d])
-        if args.lane and st.lane.get(pid) != args.lane.upper():
-            continue
-        print("%-5s lane %s  level %-2d %-11s%s" % (pid, st.lane.get(pid, "-"), st.lvl[pid], k, extra))
+        print("%-5s level %-2d %-11s%s" % (pid, st.lvl[pid], k, extra))
     return 0
 
 
@@ -827,18 +845,13 @@ def cmd_next(args):
         pid = cur[len(CFG["prefix"]):]
         print("RESUME %s (the current branch %s is an unfinished plan)" % (pid, cur))
         return 0
-    lane = lane_of_here(args)
     orphans = st.order([p for p in st.claimed if p in st.plans and st.kind(p) == "orphaned"])
     if orphans:
         print("RESUME %s (orphaned branch %s%s: its agent ended; continue it)" % (orphans[0], CFG["prefix"], orphans[0]))
         return 0
     ready = st.order([p for p in st.plans if st.kind(p) == "ready"])
-    own = [p for p in ready if st.lane.get(p) in (None, lane)] if lane else ready
-    if own:
-        print("CLAIM %s (%s, level %d)" % (own[0], ("lane %s" % lane) if lane else "no lane", st.lvl[own[0]]))
-        return 0
     if ready:
-        print("STEAL %s (lane %s has no ready plan; this one belongs to lane %s)" % (ready[0], lane, st.lane.get(ready[0])))
+        print("CLAIM %s (level %d)" % (ready[0], st.lvl[ready[0]]))
         return 0
     waiting = sorted([p for p in st.plans if st.kind(p) == "in-progress"], key=natural)
     if all(st.kind(p) == "done" for p in st.plans):
@@ -1078,7 +1091,7 @@ def view_files():
     base = CFG["views_dir"]
     d = rel_path("") if base in (".", "") else rel_path(base)
     d = d.rstrip("/")
-    return [(d + "/" if d else "") + "dag.svg", (d + "/" if d else "") + "status.md"]
+    return [(d + "/" if d else "") + CFG["dag_name"], (d + "/" if d else "") + CFG["status_name"]]
 
 
 def unview(top, mb):
@@ -1105,6 +1118,12 @@ def refresh_views(top, pid):
         git("commit", "--amend", "--no-edit", "-q", cwd=top)
         return True
     return False
+
+
+def park_branch(top):
+    """`parking/<name>` for a worktree directory named workspace-N (clean-workspace's convention), else None."""
+    name = os.path.basename(top.rstrip("/"))
+    return "parking/" + name if re.fullmatch(r"workspace-\d+", name) else None
 
 
 def cmd_land(args):
@@ -1174,11 +1193,16 @@ def cmd_land(args):
         if p.returncode != 0:
             raise Fail("could not fast-forward %s (it moved outside `land`?): %s" % (integ, (p.stderr or p.stdout).strip()))
         sha = git("rev-parse", "--short", integ, cwd=top).strip()
-        git("switch", "--detach", integ, cwd=top)
+        park = park_branch(top)
+        if park:   # park on a branch, so tools that refuse a detached HEAD can still reclaim this worktree
+            git("switch", "-C", park, "--no-track", integ, cwd=top)
+        else:      # fallback: the directory is not named workspace-N
+            git("switch", "--detach", integ, cwd=top)
         git("branch", "-d", br, cwd=top)
     finally:
         release_lock()
-    print("LANDED %s at %s%s; this worktree is now detached at the integration tip" % (pid, sha, note))
+    print("LANDED %s at %s%s; this worktree is now %s at the integration tip"
+          % (pid, sha, note, ("parked on " + park) if park else "detached"))
     return 0
 
 
@@ -1187,15 +1211,6 @@ def cmd_land(args):
 def short_ws(name):
     m = re.search(r"(\d+)$", name)
     return ("w" + m.group(1)) if m else name[:4]
-
-
-def lane_color(lane):
-    letters = lane_letters() or [chr(ord("A") + i) for i in range(8)]
-    if lane in letters:
-        return LANE_PALETTE[letters.index(lane) % len(LANE_PALETTE)]
-    if lane and len(lane) == 1 and "A" <= lane <= "H":
-        return LANE_PALETTE[ord(lane) - ord("A")]
-    return "#000000"
 
 
 def dot_quote(x):
@@ -1216,12 +1231,11 @@ def closeout_sources(st, limit=3):
 
 
 def dag_dot(st, note=""):
-    """The plan DAG as Graphviz DOT: left to right, columns are dependency depth, fill is state,
-    border is the planned lane. A closeout plan (`depends-on: all`) does not draw its edge from every plan:
+    """The plan DAG as Graphviz DOT: left to right, columns are dependency depth, fill is state.
+    A closeout plan (`depends-on: all`) does not draw its edge from every plan:
     it draws a dashed edge from each of the few final plans (`closeout_sources`), which stand for the rest."""
     kinds = {pid: st.kind(pid) for pid in st.plans}
     counts = {k: sum(1 for x in kinds.values() if x == k) for k in KINDS}
-    legend = ", ".join("%s=%s" % (l, w) for l, w in zip(lane_letters(), CFG["workers"])) or "no workers configured"
     busy = counts["in-progress"] + counts["orphaned"]
     esc = lambda t: str(t).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     cells = "".join('<TD BGCOLOR="%s" BORDER="1" CELLPADDING="3">%s (%d)</TD>' % (STATE_FILL[k], k, counts[k]) for k in KINDS)
@@ -1230,21 +1244,17 @@ def dag_dot(st, note=""):
     out = ["digraph plans {",
            "  rankdir=LR; nodesep=0.12; ranksep=0.5; fontname=\"Helvetica\"; labelloc=t; labeljust=l;",
            "  label=<<TABLE BORDER=\"0\" CELLSPACING=\"4\"><TR>"
-           # two cells, the first padded: Graphviz measures bold text narrower than a viewer draws it, and
-           # one run of text would pack the description against the title
-           "<TD ALIGN=\"LEFT\" COLSPAN=\"2\"><B>%s: plan DAG</B>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</TD>"
-           "<TD ALIGN=\"LEFT\" COLSPAN=\"3\">(columns = dependency depth; border = planned lane)</TD></TR>"
-           "<TR><TD ALIGN=\"LEFT\" COLSPAN=\"5\">lanes: %s</TD></TR><TR>%s</TR>"
-           "<TR><TD ALIGN=\"LEFT\" COLSPAN=\"5\">%s</TD></TR></TABLE>>;" % (esc(CFG["name"]), esc(legend), cells, esc(summary)),
-           "  node [shape=box, style=\"filled,rounded\", fontname=\"Helvetica\", fontsize=11, penwidth=1.6, margin=\"0.06,0.03\"];",
+           "<TD ALIGN=\"LEFT\" COLSPAN=\"5\"><B>%s: plan DAG</B></TD></TR><TR>%s</TR>"
+           "<TR><TD ALIGN=\"LEFT\" COLSPAN=\"5\">%s</TD></TR></TABLE>>;" % (esc(CFG["name"]), cells, esc(summary)),
+           "  node [shape=box, style=\"filled,rounded\", fontname=\"Helvetica\", fontsize=11, penwidth=1, color=\"#555555\", margin=\"0.06,0.03\"];",
            "  edge [color=\"#999999\", penwidth=0.6, arrowsize=0.5];"]
     for pid in sorted(st.plans, key=natural):
         label = pid
         if kinds[pid] in ("in-progress", "orphaned"):
             w = st.checked_out.get(CFG["prefix"] + pid)
             label += "\\n" + (short_ws(os.path.basename(w)) if w else "orphan")
-        out.append("  %s [label=%s, fillcolor=%s, color=%s];" % (
-            dot_quote(pid), dot_quote(label), dot_quote(STATE_FILL[kinds[pid]]), dot_quote(lane_color(st.lane.get(pid)))))
+        out.append("  %s [label=%s, fillcolor=%s];" % (
+            dot_quote(pid), dot_quote(label), dot_quote(STATE_FILL[kinds[pid]])))
     for pid in sorted(st.deps, key=natural):
         if st.plans[pid]["closeout"]:
             continue
@@ -1265,7 +1275,7 @@ def dag_svg(st, note=""):
     try:
         p = subprocess.run(["dot", "-Tsvg"], input=dag_dot(st, note), capture_output=True, text=True)
     except FileNotFoundError:
-        raise Fail("Graphviz `dot` is not on PATH (needed to draw dag.svg; brew install graphviz)")
+        raise Fail("Graphviz `dot` is not on PATH (needed to draw %s; brew install graphviz)" % CFG["dag_name"])
     if p.returncode != 0:
         raise Fail("dot failed: %s" % p.stderr.strip())
     return re.sub(r"<!-- Generated by graphviz[^>]*-->\n", "", p.stdout)
@@ -1278,7 +1288,7 @@ def status_md(st, note=""):
          "Generated by `epic-lanes.py views` and committed by `land`; do not edit%s." % (" (" + note + ")" if note else ""),
          "", "%d of %d plans done: %s." % (counts["done"], len(st.plans),
                                             ", ".join("%d %s" % (counts[k], k) for k in KINDS[1:])), "",
-         "![](dag.svg)", "", "| Plan | Title | Lane | Level | State | Waiting on |", "|---|---|---|---|---|---|"]
+         "![](%s)" % CFG["dag_name"], "", "| Plan | Title | Level | State | Waiting on |", "|---|---|---|---|---|"]
     for pid in sorted(st.plans, key=natural):
         k = st.kind(pid)
         wait = ""
@@ -1288,7 +1298,7 @@ def status_md(st, note=""):
         elif k == "in-progress":
             wait = "in " + os.path.basename(st.checked_out[CFG["prefix"] + pid])
         title = st.plans[pid]["title"].replace("|", "\\|").replace("$", "\\$")
-        L.append("| %s | %s | %s | %d | %s | %s |" % (pid, title, st.lane.get(pid, "-"), st.lvl[pid], k, wait))
+        L.append("| %s | %s | %d | %s | %s |" % (pid, title, st.lvl[pid], k, wait))
     L += ["", "```text", "# graph (plan -> plans it unblocks)"]
     succ = {}
     for p, ds in st.deps.items():
@@ -1302,16 +1312,16 @@ def status_md(st, note=""):
 
 
 def write_views(st, outdir, note=""):
-    """Write status.md and dag.svg. A missing or failing `dot` leaves dag.svg as it was and returns False
+    """Write the status page and the dag drawing (CFG names). A missing or failing `dot` leaves the drawing as it was and returns False
     (the views are a convenience: they never fail a landing)."""
     os.makedirs(outdir, exist_ok=True)
-    texts = [("status.md", status_md(st, note))]
+    texts = [(CFG["status_name"], status_md(st, note))]
     ok = True
     try:
-        texts.append(("dag.svg", dag_svg(st, note)))
+        texts.append((CFG["dag_name"], dag_svg(st, note)))
     except Fail as e:
         ok = False
-        print("note: dag.svg not redrawn: %s" % e, file=sys.stderr)
+        print("note: %s not redrawn: %s" % (CFG["dag_name"], e), file=sys.stderr)
     for name, text in texts:
         tmp = os.path.join(outdir, name + ".tmp%d" % os.getpid())
         with open(tmp, "w") as f:
@@ -1323,9 +1333,9 @@ def write_views(st, outdir, note=""):
 def cmd_views(args):
     out = args.out or os.path.join(toplevel(), os.path.dirname(view_files()[0]) or ".")
     if not write_views(State(args.ref), out):
-        print("WROTE status.md in %s (dag.svg was not drawn)" % out)
+        print("WROTE %s in %s (%s was not drawn)" % (CFG["status_name"], out, CFG["dag_name"]))
         return 1
-    print("WROTE dag.svg and status.md in %s" % out)
+    print("WROTE %s and %s in %s" % (CFG["dag_name"], CFG["status_name"], out))
     return 0
 
 
@@ -1390,6 +1400,7 @@ def cmd_protocol(args):
         "name": CFG["name"], "integration_branch": CFG["integration"], "integration_ws": CFG["integration_ws"],
         "integration_path": iw, "prefix": CFG["prefix"], "helper": helper, "epic_dir": epic_rel(),
         "epic_dir_abs": os.path.join(iw, epic_rel()),
+        "dag_name": CFG["dag_name"], "status_name": CFG["status_name"],
         "workers_table": workers or "| (none) | |", "branch_example": CFG["prefix"] + "3.2",
         "gate_lines": "\n".join("- `%s`" % c for c in CFG["gate_plan"]) or "- (none configured)",
         "group_gate_lines": "\n".join("- `%s`" % c for c in CFG["gate_block"]) or "- (none configured)",
@@ -1429,12 +1440,15 @@ def cmd_doctor(args):
             continue
         if not clean(w["path"]):
             problems.append("%s has uncommitted changes to tracked files" % ws)
-        if w.get("branch", "").startswith(CFG["prefix"]):
+        if not w.get("branch"):
+            problems.append("%s is on a detached HEAD: park it (git switch -C parking/%s --no-track %s)"
+                            % (ws, ws, CFG["integration"]))
+        elif w["branch"].startswith(CFG["prefix"]):
             problems.append("%s is on a plan branch (%s): finish or park it" % (ws, w["branch"]))
         if w.get("branch") == CFG["integration"]:
             problems.append("%s has the integration branch checked out" % ws)
     if shutil.which("dot") is None:
-        problems.append("Graphviz `dot` is not on PATH: dag.svg cannot be drawn (brew install graphviz)")
+        problems.append("Graphviz `dot` is not on PATH: %s cannot be drawn (brew install graphviz)" % CFG["dag_name"])
     for p in problems:
         print("PROBLEM:", p)
     c = CFG["classify"]
@@ -1451,17 +1465,15 @@ def main(argv=None):
     global EPIC_DIR
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dir", help="the epic directory holding epic.toml (default: this script's directory)")
-    ap.add_argument("--lane", help="A, B, ... (default: from the worktree directory name)")
     ap.add_argument("--ref", default=None, help="read plans at this ref (default: the integration branch)")
     ap.add_argument("--version", action="version", version=VERSION)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for n in ("check", "status", "next", "chains", "prompts", "doctor"):
+    for n in ("check", "status", "next", "chains", "observed", "prompts", "doctor"):
         sub.add_parser(n)
     it = sub.add_parser("intake")
     it.add_argument("--apply", action="store_true")
     sc = sub.add_parser("schedule")
     sc.add_argument("--workers", type=int)
-    sc.add_argument("--apply", action="store_true")
     pr = sub.add_parser("protocol")
     pr.add_argument("--force", action="store_true")
     g = sub.add_parser("gate")
@@ -1479,7 +1491,7 @@ def main(argv=None):
     try:
         load_config()
         return {"check": cmd_check, "status": cmd_status, "next": cmd_next, "claim": cmd_claim, "land": cmd_land,
-                "views": cmd_views, "intake": cmd_intake, "chains": cmd_chains, "schedule": cmd_schedule,
+                "views": cmd_views, "intake": cmd_intake, "chains": cmd_chains, "observed": cmd_observed, "schedule": cmd_schedule,
                 "protocol": cmd_protocol, "prompts": cmd_prompts, "doctor": cmd_doctor,
                 "gate": cmd_gate}[args.cmd](args)
     except Fail as e:
