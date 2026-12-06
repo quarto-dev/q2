@@ -2,7 +2,7 @@
 title: 'LaTeX fix plans: overview and ownership'
 date: 2026-12-05
 description: 'The nine fix plans and one follow-up plan written by plan 3.6 of the LaTeX test audit and revised after the first, second and third plan reviews, with the owner of every expected-failure document, the shared gate, the order to run them in, and the decisions made.'
-status: open  # plans only; nothing is fixed
+status: done  # closed out by plan 5.2 on 2026-12-06
 ---
 
 Written by plan [3.6](2026-12-04-latex-test-audit-epic/03.6-fix-plans.md) of the [LaTeX test audit epic](2026-12-04-latex-test-audit-epic.md), and revised on 2026-12-05 after the [first review](../research/2026-12-05-latex-fix-plan-review.md) again after the [second review](../research/2026-12-05-latex-fix-plan-review-2.md), and on 2026-12-06 after the [third review](../research/2026-12-06-latex-fix-plan-review-3.md), whose findings and decisions every plan now carries. On 2026-12-05 the tex tier had 221 documents: 149 pass, 61 expected failures, 11 skipped, 0 failed. Every one of the 61 tagged documents has exactly one owner. The audit made no fix, opened no strand for the plans, and pushed nothing.
@@ -30,75 +30,22 @@ The ten fix plans below were cut finer on 2026-12-06 so that every dependency ru
 
 Order: the cross-reference plan first (it changes six golden snapshots, builds the `RawBlock` and linked-image classifier arms, extracts the shared float helper, changes some HTML output, and touches the most documents). Then the float plan (it rebases `convert_div` onto the helper, puts the subfloat copy in it, and ports the kable fixups into the `RawBlock` arm last). The pdf-standard plan has no dependency beyond avoiding a textual conflict in the shim and the shim README; it can run in parallel and rebase. The book plan needs the cross-reference plan only for its chapter-reference fixtures. The margin and code plans finish their dependent assertions after the cross-reference plan, and the code plan regenerates three goldens that the cross-reference plan also changes, so land them in that order. The float and code plans both add keys to `TexFilterParamsContributor`: land one and rebase the other. The harness plan owns two code items (the `Verapdf` tool and `latex-float-5`'s `noErrors`) and one assertion that waits for the cross-reference plan. The docx books epic merges to main first and edits `crossref_index.rs`; rebase on it before touching that file.
 
-## Owner of every expected-failure document
+## Closeout: the tier after every plan landed
 
-Paths are relative to `crates/quarto/tests/smoke-all/tex/`. The current tag names a TeX-epic plan or this audit's plan 3.6; retag in the commit that fixes the document. The machine-readable form is `claude-notes/research/2026-12-04-latex-test-audit/data/fix-plan-ownership.json`, checked by `python3 -I scripts/fix_plan_ownership.py` in that directory (it fails when a tagged document has no owner or two). The "Also needs" column names a second fix that must land before the document passes, so a green run of its owner does not mean it passes.
+Plan [5.2](2026-12-05-latex-fix-plans-epic/05.2-closeout.md) reran the tex tier on 2026-12-06 after all 16 other plans landed: 226 documents, 201 pass, 7 expected failures, 18 skipped, 0 failed. The 2026-12-05 baseline was 221 documents: 149 pass, 61 expected failures, 11 skipped, 0 failed. The delta against that baseline: expected failures fall by 54 (61 to 7), passes rise by 52 (149 to 201), documents rise by 5 (the fix plans split twins and added documents, and removed the `-xfail` twins that passed). Skips rise by 7: 3 are support files of the new `book/chapter-prefix` project (no test specifications), and 4 are documents that need Jupyter (`cell-options-latex`, `issue-13667`, `latex-margin-figure`, and `7045`), because this machine has no Jupyter. The three that passed on the baseline machine are skipped here, not broken; run them on a machine with Jupyter. Some passing documents keep an `-xfail` suffix in their file names; renaming them is churn that the closeout does not do.
 
-| Document | Owner | Also needs | Tag now |
-|---|---|---|---|
-| `new/callout-crossref-latex-xfail.qmd` | [crossref-form](2026-12-05-latex-fix-plans-epic/01.2-xref-latex-ref-form.md) | | plan 4.2 |
-| `new/hyperlinks-latex-xfail.qmd` | [crossref-form](2026-12-05-latex-fix-plans-epic/01.2-xref-latex-ref-form.md) | | plan 4.2 |
-| `new/lang-babel-latex-xfail.qmd` | [crossref-form](2026-12-05-latex-fix-plans-epic/01.2-xref-latex-ref-form.md) | the language prefix (inside the plan) | plan 4.2 |
-| `new/math-latex-xfail.qmd` | [crossref-form](2026-12-05-latex-fix-plans-epic/01.2-xref-latex-ref-form.md) | | plan 4.2 |
-| `new/pdf-crossref-section-latex-xfail.qmd` | [crossref-form](2026-12-05-latex-fix-plans-epic/01.2-xref-latex-ref-form.md) | | plan 3.6 |
-| `new/pdf-theorem-ref-number-latex-xfail.qmd` | [crossref-form](2026-12-05-latex-fix-plans-epic/01.2-xref-latex-ref-form.md) | | plan 3.6 |
-| `new/ported/figure-div-xfail.qmd` | [crossref-form](2026-12-05-latex-fix-plans-epic/01.2-xref-latex-ref-form.md) | | plan 4.2 |
-| `new/subfigures-latex-xfail.qmd` | [crossref-form](2026-12-05-latex-fix-plans-epic/01.2-xref-latex-ref-form.md) | | plan 4.2 |
-| `new/tables-latex-xfail.qmd` | [crossref-form](2026-12-05-latex-fix-plans-epic/01.2-xref-latex-ref-form.md) | | plan 4.2 |
-| `new/theorems-latex-xfail.qmd` | [crossref-form](2026-12-05-latex-fix-plans-epic/01.2-xref-latex-ref-form.md) | | plan 3.6 |
-| `new/toc-lists-latex-xfail.qmd` | [crossref-form](2026-12-05-latex-fix-plans-epic/01.2-xref-latex-ref-form.md) | | plan 4.2 |
-| `q1/2023/11/02/7262-xfail.qmd` | [crossref-form](2026-12-05-latex-fix-plans-epic/01.2-xref-latex-ref-form.md) | | plan 4.2 |
-| `q1/2024/09/26/issue-10894-3-xfail.qmd` | [crossref-form](2026-12-05-latex-fix-plans-epic/01.2-xref-latex-ref-form.md) | the callout title and `crossref-tip-prefix` (inside the plan) | plan 4.2 |
-| `q1/2025/03/31/383-xfail.qmd` | [crossref-form](2026-12-05-latex-fix-plans-epic/01.2-xref-latex-ref-form.md) (LaTeX twin) | split first; the HTML twin needs its own owner | plan 3.6 |
-| `q1/2026/02/04/issue-13992-figure-xfail.qmd` | [crossref-form](2026-12-05-latex-fix-plans-epic/01.2-xref-latex-ref-form.md) | | plan 4.2 |
-| `q1/2026/02/04/issue-13992-listing-xfail.qmd` | [crossref-form](2026-12-05-latex-fix-plans-epic/01.2-xref-latex-ref-form.md) | | plan 4.2 |
-| `q1/crossrefs/float/latex/latex-float-1-xfail.qmd` | [crossref-form](2026-12-05-latex-fix-plans-epic/01.2-xref-latex-ref-form.md) | | plan 4.2 |
-| `q1/crossrefs/float/latex/latex-float-2-xfail.qmd` | [crossref-form](2026-12-05-latex-fix-plans-epic/01.2-xref-latex-ref-form.md) | | plan 4.2 |
-| `q1/crossrefs/float/latex/latex-float-3-xfail.qmd` | [crossref-form](2026-12-05-latex-fix-plans-epic/01.2-xref-latex-ref-form.md) | | plan 4.2 |
-| `q1/crossrefs/float/latex/latex-float-4.qmd` | [crossref-form](2026-12-05-latex-fix-plans-epic/01.2-xref-latex-ref-form.md) | the classifier (inside the plan) | plan 4.2 |
-| `q1/crossrefs/float/latex/latex-raw-table-env-1.qmd` | [crossref-form](2026-12-05-latex-fix-plans-epic/01.2-xref-latex-ref-form.md) | the classifier (inside the plan) | plan 4.2 |
-| `q1/crossrefs/float/latex/latex-raw-table-env-2.qmd` | [crossref-form](2026-12-05-latex-fix-plans-epic/01.2-xref-latex-ref-form.md) | the classifier (inside the plan) | plan 4.2 |
-| `new/pdf-text-latex-xfail.qmd` | [crossref-form](2026-12-05-latex-fix-plans-epic/01.2-xref-latex-ref-form.md) | | plan 3.3 |
-| `q1/crossrefs/float/latex/latex-float-5.qmd` | [audit-harness](2026-12-05-latex-fix-plans-epic/05.1-harness-and-test-only-fixes.md) | the cross-reference plan, for the positive bold-marker assertion only | plan 4.2 |
-| `book/chapters-parts/index.qmd` | [book-projects](2026-12-05-latex-fix-plans-epic/04.1-book-latex-pdf-render.md) | the cross-reference plan | plan 3.6 |
-| `book/crossref-bib/index.qmd` | [book-projects](2026-12-05-latex-fix-plans-epic/04.1-book-latex-pdf-render.md) | the cross-reference plan | plan 3.6 |
-| `book/pdf-book/index.qmd` | [book-projects](2026-12-05-latex-fix-plans-epic/04.1-book-latex-pdf-render.md) | the cross-reference plan | plan 3.6 |
-| `new/fig-env-front-matter-latex-xfail.qmd` | [float-table-options](2026-12-05-latex-fix-plans-epic/02.2-float-caption-and-subfloat.md) | | plan 3.6 |
-| `new/fig-pos-front-matter-latex-xfail.qmd` | [float-table-options](2026-12-05-latex-fix-plans-epic/02.2-float-caption-and-subfloat.md) | | plan 3.6 |
-| `new/knitr-figure-latex-xfail.qmd` | [float-table-options](2026-12-05-latex-fix-plans-epic/02.2-float-caption-and-subfloat.md) (cell-level `fig-pos`) | | plan 3.6 |
-| `q1/2023/03/01/issue-4568-xfail.qmd` | [float-table-options](2026-12-05-latex-fix-plans-epic/02.2-float-caption-and-subfloat.md) | | plan 3.6 |
-| `q1/2023/11/21/7655-xfail.qmd` | [float-table-options](2026-12-05-latex-fix-plans-epic/02.2-float-caption-and-subfloat.md) | | plan 3.6 |
-| `q1/2023/12/19/7045.qmd` | [float-table-options](2026-12-05-latex-fix-plans-epic/02.2-float-caption-and-subfloat.md) | split first | plan 3.6 |
-| `q1/2026/06/30/14575-xfail.qmd` | [float-table-options](2026-12-05-latex-fix-plans-epic/02.2-float-caption-and-subfloat.md) | | plan 3.6 |
-| `q1/latex/table-captions-bottom-xfail.qmd` | [float-table-options](2026-12-05-latex-fix-plans-epic/02.2-float-caption-and-subfloat.md) | the cross-reference plan (the `RawBlock` classifier and `@tbl-` references) | plan 4.2 |
-| `new/citation-margin-latex-xfail.qmd` | [margin-citations](2026-12-05-latex-fix-plans-epic/03.1-margin-citeproc.md) | | plan 3.6 |
-| `new/footnotes-latex-xfail.qmd` | [margin-citations](2026-12-05-latex-fix-plans-epic/03.1-margin-citeproc.md) | the expectation changes to Pandoc's form | plan 4.4 |
-| `new/pdf-citation-margin-latex-xfail.qmd` | [margin-citations](2026-12-05-latex-fix-plans-epic/03.1-margin-citeproc.md) | | plan 3.6 |
-| `q1/article-layout/tables/compute-table-margin.qmd` | [margin-citations](2026-12-05-latex-fix-plans-epic/03.1-margin-citeproc.md) | the cross-reference plan | plan 4.4 |
-| `new/code-listings-package-latex-caption-xfail.qmd` | [float-caption-and-subfloat](2026-12-05-latex-fix-plans-epic/02.2-float-caption-and-subfloat.md) | `lst-cap` on a div float; split from the listings document by 3.3 | plan 2.2 |
-| `new/brand/brand-latex-xfail.qmd` | strand `bd-qnylgu69` | | plan 3.6 |
-| `new/includes-latex-xfail.qmd` | [metadata-includes](2026-12-05-latex-fix-plans-epic/03.4-metadata-includes.md) | | plan 3.2 |
-| `new/pdf-metadata-latex-xfail.qmd` | [metadata-includes](2026-12-05-latex-fix-plans-epic/03.4-metadata-includes.md) | | plan 3.3 |
-| `new/title-block-latex-xfail.qmd` | [metadata-includes](2026-12-05-latex-fix-plans-epic/03.4-metadata-includes.md) | | plan 3.3 |
-| `q1/2025/12/09/13775-beamer-variants.qmd` | [format-modifiers](2026-12-05-latex-fix-plans-epic/03.5-format-modifiers.md) | | plan 2.2 |
-| `q1/2025/12/09/13775-latex-variants.qmd` | [format-modifiers](2026-12-05-latex-fix-plans-epic/03.5-format-modifiers.md) | | plan 2.2 |
-| `q1/pdf-standard/caption-not-alt-ua-xfail.qmd` | [pdf-standard](2026-12-05-latex-fix-plans-epic/03.6-pdf-standard-accessibility.md) | | plan 3.6 |
-| `q1/pdf-standard/latex-ua1-filtered-xfail.qmd` | [pdf-standard](2026-12-05-latex-fix-plans-epic/03.6-pdf-standard-accessibility.md) | | plan 3.6 |
-| `q1/pdf-standard/latex-unsupported-warning-xfail.qmd` | [pdf-standard](2026-12-05-latex-fix-plans-epic/03.6-pdf-standard-accessibility.md) | | plan 3.6 |
-| `q1/pdf-standard/ua-image-alt-text-xfail.qmd` | [pdf-standard](2026-12-05-latex-fix-plans-epic/03.6-pdf-standard-accessibility.md) | a stronger assertion first | plan 3.6 |
-| `q1/pdf-standard/ua-math-with-alt-xfail.qmd` | [pdf-standard](2026-12-05-latex-fix-plans-epic/03.6-pdf-standard-accessibility.md) | | plan 3.6 |
-| `q1/pdf-standard/ua-missing-title-xfail.qmd` | strand `bd-ejvwhtiz` (veraPDF, deferred) | veraPDF; retag as deferred | D2 |
-| `new/images-latex-xfail.qmd` | [images-svg](2026-12-05-latex-fix-plans-epic/05.1-harness-and-test-only-fixes.md) | a whitespace-tolerant regex | plan 4.2 |
-| `new/ported/svg-with-rsvg-with-pdf-xfail/index.qmd` | [images-svg](2026-12-05-latex-fix-plans-epic/05.1-harness-and-test-only-fixes.md) | `level: WARN` and `noErrors: default` in the document | plan 3.8 |
-| `new/ported/svg-without-rsvg-no-pdf-xfail/index.qmd` | [images-svg](2026-12-05-latex-fix-plans-epic/05.1-harness-and-test-only-fixes.md) | `level: WARN` and `noErrors: default` in the document | plan 3.8 |
+Every tag that remains names a braid strand. Paths are relative to `crates/quarto/tests/smoke-all/tex/`. The machine-readable form is `claude-notes/research/2026-12-04-latex-test-audit/data/fix-plan-ownership.json`.
 
-Counts by owner: crossref-form 23, float-table-options 8, code-highlighting 7, pdf-standard 5, margin-citations 4, book-projects 3, metadata-includes 3, images-svg 3, format-modifiers 2, audit-harness 1, `bd-qnylgu69` 1, `bd-ejvwhtiz` 1. Total 61.
-
-Documents that need a second fix before they pass have an entry in the "Also needs" column. Three groups:
-
-- **A second fix in another plan:** `compute-table-margin`, `code-listings-package-latex-xfail`, `table-captions-bottom-xfail`, and the three book fixtures all wait for the cross-reference plan.
-- **A second fix inside the owning plan:** `lang-babel-latex-xfail`, `issue-10894-3-xfail`, `latex-float-4`, and `latex-raw-table-env-1` and `-2` (the cross-reference plan's own classifier and language prefix).
-- **A split first:** `383-xfail`, `7045`, and `code-blocks-latex` mix live and failing assertions, or a LaTeX and an HTML spec, in one document.
+| Document | Owner |
+|---|---|
+| `new/brand/brand-latex-xfail.qmd` | `bd-qnylgu69` (brand shortcode) |
+| `new/lang-babel-latex-xfail.qmd` | `bd-tmedsrt6` (table-of-contents title is not localized) |
+| `new/ported/svg-without-rsvg-no-pdf-xfail/index.qmd` | `bd-llaur1zv` (pdf-images.lua warning needs the document directory as cwd) |
+| `q1/2024/09/26/issue-10894-3-xfail.qmd` | `bd-dttay6dq` (callout title prefix and localization) |
+| `q1/2025/03/31/383-xfail.qmd` (html) | `bd-bg9ig140` (HTML equation tag) |
+| `q1/pdf-standard/caption-not-alt-ua-xfail.qmd` | `bd-qrsrzux3` (missing-alt report; waits for a tinytex-rs release) |
+| `q1/pdf-standard/ua-missing-title-xfail.qmd` | `bd-ejvwhtiz` (veraPDF validation, deferred) |
+| `q1/2023/12/19/7045.qmd` (needs Jupyter, skipped here) | `bd-5xu1nkxf` (Jupyter cell `fig-pos`) |
 
 ## Shared gate
 
@@ -164,13 +111,15 @@ No reviewer in the second or third review had a TeX engine on the default path, 
 
 ## Strands outside the plans
 
-- `bd-qnylgu69`: the brand shortcode (a requirement, out of scope for the LaTeX audit).
-- `bd-2s4876wu`: heading ids repeat across the chapters of a merged book (a bug for every merged format).
-- `bd-jzgzhwn1`: a fallback for margin citations, `pampa -F citeproc`. No longer needed after the 2026-12-06 decision; close with the epic.
-- `bd-fkz10nx8`: resolve every id in a multi-id crossref citation, not only the first (out of scope for the epic; stays open).
-- `bd-n2icoc8k`: resolve crossref ids on images inside links in HTML output (the cross-reference plan's arm fixes it; close with the epic).
-- `bd-ac7yd9vu`: read `tbl-cap` and `fig-cap` as the caption of a float div (the float plan's fix covers the table half; close with the epic).
-- `bd-ejvwhtiz`: veraPDF validation (deferred; owns `ua-missing-title-xfail`).
+Closed by plan 5.2: `bd-n2icoc8k` (linked-image ids, `ee8298bd3`), `bd-ac7yd9vu` (`tbl-cap` and `fig-cap` on float divs, `bb4d3aa4f`), and `bd-jzgzhwn1` (margin-citation fallback, no longer needed after `326b34a6b`).
+
+Still open:
+
+- `bd-qnylgu69`: the brand shortcode.
+- `bd-2s4876wu`: heading ids repeat across the chapters of a merged book.
+- `bd-fkz10nx8`: resolve every id in a multi-id crossref citation.
+- `bd-ejvwhtiz`: veraPDF validation (deferred).
+- Opened by plan 5.2 for the tags no plan owned: `bd-tmedsrt6`, `bd-dttay6dq`, `bd-bg9ig140`, `bd-qrsrzux3`, `bd-5xu1nkxf`.
 
 ## Corrections found while reading the generated `.tex` and in the review
 

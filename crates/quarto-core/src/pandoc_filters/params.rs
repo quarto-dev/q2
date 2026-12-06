@@ -198,6 +198,8 @@ impl<'a> FilterParamsBuilder<'a> {
                 self.language,
             );
         }
+        // After the registry family: a key already in the blob keeps its value.
+        insert_language_filter_params(&mut blob, self.language);
         insert_numbering_params(&mut blob);
         insert_crossref_numbering_mode(&mut blob, self.format);
         insert_top_level_literals(&mut blob, &self.results_file, self.typst_binary);
@@ -294,6 +296,31 @@ fn insert_language(blob: &mut Map<String, Value>, language: &LanguageTerms) {
         obj.insert(key.to_string(), json!(entry.value));
     }
     blob.insert("language".to_string(), Value::Object(obj));
+}
+
+/// Top-level language terms for the vendored Lua's `param(key, default)`.
+///
+/// Mirrors Quarto 1's `languageFilterParams` (`filters.ts:466-495`, v1.12.3):
+/// `toc-title-document`, `code-summary`, and every term whose key starts
+/// with `callout-`, `crossref-`, or `environment-` go to the **top level** of
+/// the blob (the whole table also stays under `language`). Without them every
+/// such lookup returns its English default, so `lang: de` and `language:`
+/// overrides never reach the LaTeX `\contentsname` or the callout titles.
+///
+/// A key already in the blob is skipped, so the ref-type registry's
+/// `crossref-<type>-title` and `-prefix` values keep priority; call this
+/// after [`super::crossref_params::insert_crossref_title_prefix_family`].
+fn insert_language_filter_params(blob: &mut Map<String, Value>, language: &LanguageTerms) {
+    for (key, entry) in language.iter() {
+        let wanted = key == "toc-title-document"
+            || key == "code-summary"
+            || key.starts_with("callout-")
+            || key.starts_with("crossref-")
+            || key.starts_with("environment-");
+        if wanted && !blob.contains_key(key) {
+            blob.insert(key.to_string(), json!(entry.value));
+        }
+    }
 }
 
 /// `number-sections`, `number-offset`, `number-depth` — required for API
@@ -618,6 +645,62 @@ mod tests {
         );
         assert!(lang_obj.contains_key("source-notebooks-prefix"));
         assert!(lang_obj.contains_key("title-block-author-single"));
+    }
+
+    /// Plan 6.1: Quarto 1's `languageFilterParams` puts the localized
+    /// `toc-title-document`, `code-summary`, and every `callout-*`,
+    /// `crossref-*`, and `environment-*` term at the **top level** of the
+    /// blob, where the vendored Lua's `param("<key>", default)` reads them.
+    /// A `language:` override must reach those keys.
+    ///
+    /// Revert hunk: removing the `insert_language_filter_params` call makes
+    /// every assertion RED (the keys are only under `language`).
+    #[test]
+    fn test_language_terms_are_top_level_filter_params() {
+        use crate::language::{StructuredTermLayer, TermEntry};
+        use quarto_source_map::SourceInfo;
+
+        let mut layer = StructuredTermLayer::default();
+        layer.terms.insert(
+            "callout-tip-title".to_string(),
+            TermEntry {
+                value: "Custom tip".to_string(),
+                source: SourceInfo::for_test(),
+            },
+        );
+        let language = resolve_language("de", &[layer]);
+        let format = Format::pdf();
+        let project = fixture_project(true);
+        let registry = RefTypeRegistry::builtin();
+        let blob = fixture_builder(&format, &project, &registry, &language).build();
+
+        assert_eq!(blob["toc-title-document"], "Inhaltsverzeichnis");
+        assert_eq!(blob["callout-tip-title"], "Custom tip");
+        assert!(blob["environment-proof-title"].is_string());
+        assert!(blob["code-summary"].is_string());
+    }
+
+    /// Plan 6.1 negative control: the ref-type registry keeps priority, so
+    /// the `crossref-<type>-title` and `-prefix` values are exactly what
+    /// `insert_crossref_title_prefix_family` writes on its own.
+    #[test]
+    fn test_registry_family_keeps_priority_over_language_terms() {
+        let language = fixture_language();
+        let format = Format::pdf();
+        let project = fixture_project(true);
+        let registry = RefTypeRegistry::builtin();
+        let blob = fixture_builder(&format, &project, &registry, &language).build();
+
+        let mut expected = Map::new();
+        super::super::crossref_params::insert_crossref_title_prefix_family(
+            &mut expected,
+            &registry,
+            &language,
+        );
+        assert!(!expected.is_empty());
+        for (key, value) in &expected {
+            assert_eq!(&blob[key.as_str()], value, "{key} changed");
+        }
     }
 
     /// T4.8: keys deferred to P7 or later are not stubbed out early.

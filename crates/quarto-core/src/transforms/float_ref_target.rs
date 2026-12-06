@@ -160,6 +160,31 @@ fn transform_block(
     // `::: {#tbl-…}` authoring form (bd-4ly7ne01).
     maybe_wrap_bare_table_into_div(block, reg);
 
+    // Q1 `kable_raw_latex_fixups`: a `tbl-` cell holding a raw kable
+    // longtable hands its label and caption to a Table float built from the
+    // raw text. It runs before the recursion so the generic raw-table arm
+    // never sees (and warns about) kable's `tab:` label.
+    if tex
+        && let Block::Div(div) = block
+        && let Some(def) = classify_div(&div.attr, reg).filter(|def| def.ref_type == "tbl")
+    {
+        let id = div.attr.0.clone();
+        let mut matches = 0usize;
+        kable_raw_latex_fixups(&mut div.content, def, &mut matches);
+        if matches == 1 {
+            // The lifted float is the target; the div must not repeat its
+            // identifier (LaTeX rejects duplicate labels).
+            div.attr.0.clear();
+            // The engine's cell div repeats the id (pre-engine sugaring
+            // wraps it in the `tbl-` div); it must not become a second
+            // float around the lifted one.
+            strip_div_ids(&mut div.content, &id);
+        } else if matches > 1 {
+            // Several tables become subfloats and may need unique ids.
+            rename_kable_duplicates(&mut div.content, &id);
+        }
+    }
+
     // Recurse into children first.
     match block {
         Block::BlockQuote(bq) => transform_blocks(&mut bq.content, reg, tex, diagnostics),
@@ -211,6 +236,7 @@ fn transform_block(
                     },
                 ),
                 def,
+                diagnostics,
             )
         }),
         Block::Figure(fig) => classify_fig(&fig.attr, reg).map(|def| {
@@ -335,18 +361,7 @@ fn convert_codeblock(
     inner.attr.0 = String::new();
     inner.attr.2.remove("lst-cap");
 
-    let inlines = match parse_config_string_as_markdown(&caption_value, &source_info, diagnostics) {
-        quarto_pandoc_types::ConfigValueKind::PandocInlines(inlines) => inlines,
-        quarto_pandoc_types::ConfigValueKind::PandocBlocks(blocks) => blocks
-            .into_iter()
-            .find_map(|b| match b {
-                Block::Paragraph(p) => Some(p.content),
-                Block::Plain(p) => Some(p.content),
-                _ => None,
-            })
-            .unwrap_or_else(|| literal_caption_inlines(&caption_value, &source_info)),
-        _ => literal_caption_inlines(&caption_value, &source_info),
-    };
+    let inlines = caption_inlines_from_markdown(&caption_value, &source_info, diagnostics);
 
     let mut node = CustomNode::new(FLOAT_REF_TARGET, attr, source_info);
     node.plain_data = json!({
@@ -646,7 +661,9 @@ fn build_float_node(
     caption_long: Blocks,
     caption_short: Option<Inlines>,
 ) -> CustomNode {
+    let mut attr = attr;
     let identifier = attr.0.clone();
+    hoist_subfloat_options(&mut attr, &mut content);
     clear_matching_id(&mut content, &identifier);
 
     let mut node = CustomNode::new(FLOAT_REF_TARGET, attr, source_info);
@@ -669,6 +686,123 @@ fn build_float_node(
             .insert("caption_short".into(), Slot::Inlines(short));
     }
     node
+}
+
+/// Float options that a subfloat hands to its parent.
+const SUBFLOAT_HOISTED_OPTIONS: &[&str] = &["fig-pos", "fig-env"];
+
+/// Move `fig-pos` and `fig-env` from every subfloat below this float to the
+/// float itself, overwriting its own value and removing the attribute from
+/// the subfloat. Mirrors Q1's `parsefiguredivs.lua:152-179` (`construct`),
+/// which pulls from every nested `FloatRefTarget` (`_quarto.ast.walk`), not
+/// only direct children. Nested floats are already `FloatRefTarget` nodes:
+/// `transform_block` recurses into content before it classifies the
+/// enclosing node.
+///
+/// Q1 also turns an engine chunk's own identified image
+/// (`![](x.png){#fig-plot fig-pos="t"}` inside the `#fig-plot` div) into a
+/// nested float, whose options are then pulled the same way. q2 builds no
+/// float for that image (its id repeats the parent's and is scrubbed by
+/// [`clear_matching_id`]), so the options are read off the image directly.
+/// This must run before the scrub, which removes the id that identifies it.
+fn hoist_subfloat_options(attr: &mut Attr, content: &mut Blocks) {
+    let identifier = attr.0.clone();
+    for block in content.iter_mut() {
+        hoist_from_block(attr, block, &identifier);
+    }
+}
+
+fn pull_options(from: &mut Attr, into: &mut Attr) {
+    for key in SUBFLOAT_HOISTED_OPTIONS {
+        if let Some(value) = from.2.remove(*key) {
+            into.2.insert((*key).to_string(), value);
+        }
+    }
+}
+
+fn hoist_from_block(attr: &mut Attr, block: &mut Block, identifier: &str) {
+    match block {
+        Block::Custom(child) => {
+            if child.type_name == FLOAT_REF_TARGET {
+                pull_options(&mut child.attr, attr);
+            }
+            for (_name, slot) in &mut child.slots {
+                match slot {
+                    Slot::Block(b) => hoist_from_block(attr, b, identifier),
+                    Slot::Blocks(bs) => {
+                        for b in bs {
+                            hoist_from_block(attr, b, identifier);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Block::Div(d) => {
+            for b in &mut d.content {
+                hoist_from_block(attr, b, identifier);
+            }
+        }
+        Block::BlockQuote(bq) => {
+            for b in &mut bq.content {
+                hoist_from_block(attr, b, identifier);
+            }
+        }
+        Block::Figure(fig) => {
+            for b in &mut fig.content {
+                hoist_from_block(attr, b, identifier);
+            }
+        }
+        Block::Paragraph(Paragraph { content, .. }) | Block::Plain(Plain { content, .. }) => {
+            if let [Inline::Image(image)] = content.as_mut_slice()
+                && !identifier.is_empty()
+                && image.attr.0 == identifier
+            {
+                pull_options(&mut image.attr, attr);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Read the `<ref>-cap` attribute (`tbl-cap`, `fig-cap`, `lst-cap`) off a
+/// float div's `Attr`, removing it so it is not emitted as `data-<ref>-cap`.
+/// The text is markdown, as in Q1 (`string_to_quarto_ast_inlines`).
+/// Returns the caption as a single `Plain`, or `None` when absent or empty.
+fn take_cap_attribute(
+    attr: &mut Attr,
+    ref_type: &str,
+    source_info: &quarto_source_map::SourceInfo,
+    diagnostics: &mut Vec<DiagnosticMessage>,
+) -> Option<Blocks> {
+    let text = attr.2.remove(&format!("{ref_type}-cap"))?;
+    if text.trim().is_empty() {
+        return None;
+    }
+    Some(vec![Block::Plain(Plain {
+        content: caption_inlines_from_markdown(&text, source_info, diagnostics),
+        source_info: source_info.clone(),
+    })])
+}
+
+/// Parse caption text as markdown into inlines (literal text on failure).
+fn caption_inlines_from_markdown(
+    text: &str,
+    source_info: &quarto_source_map::SourceInfo,
+    diagnostics: &mut Vec<DiagnosticMessage>,
+) -> Inlines {
+    match parse_config_string_as_markdown(text, source_info, diagnostics) {
+        quarto_pandoc_types::ConfigValueKind::PandocInlines(inlines) => inlines,
+        quarto_pandoc_types::ConfigValueKind::PandocBlocks(blocks) => blocks
+            .into_iter()
+            .find_map(|b| match b {
+                Block::Paragraph(p) => Some(p.content),
+                Block::Plain(p) => Some(p.content),
+                _ => None,
+            })
+            .unwrap_or_else(|| literal_caption_inlines(text, source_info)),
+        _ => literal_caption_inlines(text, source_info),
+    }
 }
 
 /// The `Link` and `Image` of a paragraph that holds nothing but a link
@@ -804,6 +938,107 @@ fn strip_latex_table_env(text: &str) -> Option<&str> {
     Some(&text[body_start..end])
 }
 
+/// Q1's `kable_raw_latex_fixups` (`parsefiguredivs.lua:81-127`): walk
+/// `blocks` and turn each raw LaTeX `longtable` that holds a `\label` or a
+/// `\caption` into a Table float. Both commands are lifted out of the raw
+/// text; kable's `tab:` label prefix is dropped. Counts the floats built.
+fn kable_raw_latex_fixups(
+    blocks: &mut Blocks,
+    def: &crate::crossref::RefTypeDef,
+    matches: &mut usize,
+) {
+    for block in blocks.iter_mut() {
+        match block {
+            Block::RawBlock(raw)
+                if matches!(raw.format.as_str(), "latex" | "tex")
+                    && has_latex_env(&raw.text, "longtable") =>
+            {
+                let mut text = raw.text.clone();
+                let label = find_latex_command(&text, "label").map(|(r, id)| (r, id.to_string()));
+                if let Some((range, _)) = &label {
+                    text.replace_range(range.clone(), "");
+                }
+                let caption = find_latex_command(&text, "caption").map(|(r, c)| (r, c.to_string()));
+                if let Some((range, _)) = &caption {
+                    text.replace_range(range.clone(), "");
+                }
+                if label.is_none() && caption.is_none() {
+                    continue;
+                }
+                let identifier = label
+                    .map(|(_, id)| id.strip_prefix("tab:").unwrap_or(&id).to_string())
+                    .unwrap_or_default();
+                let source_info = raw.source_info.clone();
+                let mut attr = empty_attr();
+                attr.0 = identifier;
+                let caption_blocks = caption
+                    .map(|(_, c)| {
+                        vec![Block::RawBlock(Box::new(
+                            quarto_pandoc_types::block::RawBlock {
+                                format: "latex".to_string(),
+                                text: c,
+                                source_info: source_info.clone(),
+                            },
+                        ))]
+                    })
+                    .unwrap_or_default();
+                let content = vec![Block::RawBlock(Box::new(
+                    quarto_pandoc_types::block::RawBlock {
+                        format: raw.format.clone(),
+                        text,
+                        source_info: source_info.clone(),
+                    },
+                ))];
+                let node = build_float_node(def, attr, source_info, content, caption_blocks, None);
+                *matches += 1;
+                *block = Block::Custom(Box::new(node));
+            }
+            Block::Div(d) => kable_raw_latex_fixups(&mut d.content, def, matches),
+            Block::BlockQuote(bq) => kable_raw_latex_fixups(&mut bq.content, def, matches),
+            _ => {}
+        }
+    }
+}
+
+/// Clear `identifier` from every nested `Div` (not from float nodes).
+fn strip_div_ids(blocks: &mut Blocks, identifier: &str) {
+    for block in blocks.iter_mut() {
+        match block {
+            Block::Div(d) => {
+                if d.attr.0 == identifier {
+                    d.attr.0.clear();
+                }
+                strip_div_ids(&mut d.content, identifier);
+            }
+            Block::BlockQuote(bq) => strip_div_ids(&mut bq.content, identifier),
+            _ => {}
+        }
+    }
+}
+
+/// Q1's counter pass after several kable fixups: a lifted float whose id
+/// equals the cell's gets `-<n>` appended.
+fn rename_kable_duplicates(blocks: &mut Blocks, identifier: &str) {
+    fn walk(blocks: &mut Blocks, identifier: &str, counter: &mut usize) {
+        for block in blocks.iter_mut() {
+            match block {
+                Block::Custom(c) if c.type_name == FLOAT_REF_TARGET => {
+                    *counter += 1;
+                    if c.attr.0 == identifier {
+                        let new_id = format!("{identifier}-{counter}");
+                        c.attr.0 = new_id.clone();
+                        c.plain_data["identifier"] = json!(new_id);
+                    }
+                }
+                Block::Div(d) => walk(&mut d.content, identifier, counter),
+                Block::BlockQuote(bq) => walk(&mut bq.content, identifier, counter),
+                _ => {}
+            }
+        }
+    }
+    walk(blocks, identifier, &mut 0);
+}
+
 /// Q1's `parsefiguredivs.lua` `RawBlock` handler (`:727-806`), LaTeX
 /// output only: a raw LaTeX block holding a `\label` (or `{#id}`), a
 /// `\caption` and a `tabular` or `longtable` becomes a Table float whose
@@ -903,9 +1138,13 @@ fn convert_raw_latex_table(
 /// `content` of this identifier wherever it recurs — see that function's
 /// doc comment for why an engine-executed chunk can hand back its own
 /// label buried inside the content it's about to become.
-fn convert_div(div: Div, def: &crate::crossref::RefTypeDef) -> CustomNode {
+fn convert_div(
+    div: Div,
+    def: &crate::crossref::RefTypeDef,
+    diagnostics: &mut Vec<DiagnosticMessage>,
+) -> CustomNode {
     let source_info = div.source_info.clone();
-    let attr = div.attr.clone();
+    let mut attr = div.attr.clone();
 
     let mut content_blocks = div.content;
 
@@ -942,8 +1181,15 @@ fn convert_div(div: Div, def: &crate::crossref::RefTypeDef) -> CustomNode {
             let Block::Table(mut table) = content_blocks.remove(0) else {
                 unreachable!()
             };
-            let caption_long = table.caption.long.clone().unwrap_or_default();
-            let caption_short = table.caption.short.clone();
+            let mut caption_long = table.caption.long.clone().unwrap_or_default();
+            let mut caption_short = table.caption.short.clone();
+            // `<ref>-cap` outranks the table's own caption (Q1 order).
+            if let Some(cap) =
+                take_cap_attribute(&mut attr, &def.ref_type, &source_info, diagnostics)
+            {
+                caption_long = cap;
+                caption_short = None;
+            }
             table.caption.long = None;
             table.caption.short = None;
             (vec![Block::Table(table)], caption_long, caption_short)
@@ -952,12 +1198,27 @@ fn convert_div(div: Div, def: &crate::crossref::RefTypeDef) -> CustomNode {
             // General case: last Paragraph becomes caption (Q1's
             // `refCaptionFromDiv`). It is canonicalized to Plain when the
             // slot is filled below.
+            // Only when the div has more than one child (`common/refs.lua`
+            // `refCaptionFromDiv`); a lone paragraph is the content.
             let long = match content_blocks.last() {
-                Some(Block::Paragraph(_)) => vec![content_blocks.pop().unwrap()],
+                Some(Block::Paragraph(_)) if content_blocks.len() > 1 => {
+                    vec![content_blocks.pop().unwrap()]
+                }
                 _ => Vec::new(),
             };
             (content_blocks, long, None)
         }
+    };
+    // Fall back to `<ref>-cap` when nothing else gave a caption; strip the
+    // key either way so it is not emitted as `data-<ref>-cap`.
+    let cap_attr = take_cap_attribute(&mut attr, &def.ref_type, &source_info, diagnostics);
+    let (caption_long, caption_short) = if caption_long.is_empty() {
+        match cap_attr {
+            Some(cap) => (cap, None),
+            None => (caption_long, caption_short),
+        }
+    } else {
+        (caption_long, caption_short)
     };
     build_float_node(def, attr, source_info, content, caption_long, caption_short)
 }
@@ -1975,6 +2236,114 @@ mod tests {
         assert!(!text.contains("{#tbl-long}"), "content: {text}");
     }
 
+    const KABLE_LONGTABLE: &str = "\\begin{longtable}[t]{r|r}\n\n\\hline\nspeed & dist\\\\\n\\hline\n\n\n\\caption{\\label{tab:tbl-cars}T7 HELLO CARS}\\\\\n\n\\end{longtable}";
+
+    fn tbl_cell_div(id: &str, content: Vec<Block>) -> Block {
+        Block::Div(Box::new(Div {
+            attr: (
+                id.to_string(),
+                vec!["cell".to_string()],
+                LinkedHashMap::new(),
+            )
+                .into(),
+            content,
+            source_info: si(),
+            attr_source: AttrSourceInfo::empty(),
+        }))
+    }
+
+    /// Collect every float node in `blocks`, depth-first.
+    fn collect_floats(blocks: &[Block], out: &mut Vec<CustomNode>) {
+        for b in blocks {
+            match b {
+                Block::Custom(c) if c.type_name == FLOAT_REF_TARGET => out.push((**c).clone()),
+                Block::Div(d) => collect_floats(&d.content, out),
+                _ => {}
+            }
+        }
+    }
+
+    #[test]
+    fn kable_longtable_in_tbl_cell_keeps_caption_and_strips_tab_prefix() {
+        // Q1 `kable_raw_latex_fixups` (`parsefiguredivs.lua:81-127`).
+        let reg = RefTypeRegistry::builtin();
+        let cell = tbl_cell_div("tbl-cars", vec![raw_latex(KABLE_LONGTABLE)]);
+        let (out, diags) = run_transform_for(vec![cell], &reg, true);
+        assert!(diags.is_empty(), "no diagnostics: {diags:?}");
+        let mut floats = Vec::new();
+        collect_floats(&out, &mut floats);
+        assert_eq!(
+            floats.len(),
+            1,
+            "exactly one float (no duplicate id): {out:?}"
+        );
+        let node = &floats[0];
+        assert_eq!(node.plain_data["identifier"], "tbl-cars");
+        let [Block::RawBlock(cap)] = slot_blocks(node, "caption_long").as_slice() else {
+            panic!("caption is not a single RawBlock");
+        };
+        assert_eq!(cap.text, "T7 HELLO CARS");
+        let [content] = slot_blocks(node, "content").as_slice() else {
+            panic!("content is not a single block");
+        };
+        let text = raw_text(content);
+        assert!(text.contains("\\begin{longtable}"), "content: {text}");
+        assert!(
+            !text.contains("\\caption") && !text.contains("\\label"),
+            "content: {text}"
+        );
+    }
+
+    #[test]
+    fn kable_float_replaces_the_outer_cell_float() {
+        // Q1 `skip_outer_reftarget`: the div keeps no identifier.
+        let reg = RefTypeRegistry::builtin();
+        let cell = tbl_cell_div("tbl-cars", vec![raw_latex(KABLE_LONGTABLE)]);
+        let (out, _) = run_transform_for(vec![cell], &reg, true);
+        let Block::Div(d) = &out[0] else {
+            panic!("outer stays a Div: {out:?}");
+        };
+        assert_eq!(d.attr.0, "", "outer identifier is stripped");
+    }
+
+    #[test]
+    fn kable_float_survives_the_sugared_wrapper_around_the_engine_cell() {
+        // Pre-engine sugaring wraps a `#| label: tbl-x` cell in a `tbl-x`
+        // div, so the same id sits on two nested divs.
+        let reg = RefTypeRegistry::builtin();
+        let output = Block::Div(Box::new(Div {
+            attr: (
+                String::new(),
+                vec!["cell-output-display".to_string()],
+                LinkedHashMap::new(),
+            )
+                .into(),
+            content: vec![raw_latex(KABLE_LONGTABLE)],
+            source_info: si(),
+            attr_source: AttrSourceInfo::empty(),
+        }));
+        let wrapped = tbl_cell_div("tbl-cars", vec![tbl_cell_div("tbl-cars", vec![output])]);
+        let (out, diags) = run_transform_for(vec![wrapped], &reg, true);
+        assert!(diags.is_empty(), "no diagnostics: {diags:?}");
+        let mut floats = Vec::new();
+        collect_floats(&out, &mut floats);
+        assert_eq!(floats.len(), 1, "one float only: {out:?}");
+        let [Block::RawBlock(cap)] = slot_blocks(&floats[0], "caption_long").as_slice() else {
+            panic!("caption missing");
+        };
+        assert_eq!(cap.text, "T7 HELLO CARS");
+    }
+
+    #[test]
+    fn kable_fixup_is_limited_to_tbl_cells_and_tex_output() {
+        let reg = RefTypeRegistry::builtin();
+        let cell = tbl_cell_div("tbl-cars", vec![raw_latex(KABLE_LONGTABLE)]);
+        let (out, _) = run_transform_for(vec![cell], &reg, false);
+        let Block::Custom(_) = &out[0] else {
+            panic!("non-tex output keeps the ordinary cell float: {out:?}");
+        };
+    }
+
     #[test]
     fn raw_latex_table_with_non_tbl_label_warns_and_is_skipped() {
         let reg = RefTypeRegistry::builtin();
@@ -2094,5 +2463,254 @@ mod tests {
                 nodes[0].slots.get("caption_short")
             );
         }
+    }
+
+    // ---- plan 2.2: `<ref>-cap` attribute and the subfloat option copy ----
+
+    fn empty_table() -> Block {
+        use quarto_pandoc_types::table::{Table, TableBody, TableFoot, TableHead};
+        let a = || -> Attr { (String::new(), Vec::new(), LinkedHashMap::new()).into() };
+        Block::Table(Box::new(Table {
+            attr: a(),
+            caption: Caption {
+                short: None,
+                long: None,
+                source_info: si(),
+            },
+            colspec: vec![],
+            head: TableHead {
+                attr: a(),
+                rows: vec![],
+                source_info: si(),
+                attr_source: AttrSourceInfo::empty(),
+            },
+            bodies: vec![TableBody {
+                attr: a(),
+                rowhead_columns: 0,
+                head: vec![],
+                body: vec![],
+                source_info: si(),
+                attr_source: AttrSourceInfo::empty(),
+            }],
+            foot: TableFoot {
+                attr: a(),
+                rows: vec![],
+                source_info: si(),
+                attr_source: AttrSourceInfo::empty(),
+            },
+            source_info: si(),
+            attr_source: AttrSourceInfo::empty(),
+        }))
+    }
+
+    fn div_with(id: &str, classes: &[&str], attrs: &[(&str, &str)], content: Vec<Block>) -> Block {
+        let mut map = LinkedHashMap::new();
+        for (k, v) in attrs {
+            map.insert(k.to_string(), v.to_string());
+        }
+        Block::Div(Box::new(Div {
+            attr: (
+                id.to_string(),
+                classes.iter().map(|c| c.to_string()).collect(),
+                map,
+            )
+                .into(),
+            content,
+            source_info: si(),
+            attr_source: AttrSourceInfo::empty(),
+        }))
+    }
+
+    fn image_para() -> Block {
+        Block::Paragraph(Paragraph {
+            content: vec![Inline::Image(Box::new(Image {
+                attr: (String::new(), Vec::new(), LinkedHashMap::new()).into(),
+                content: vec![],
+                target: ("img.png".to_string(), String::new()),
+                source_info: si(),
+                attr_source: AttrSourceInfo::empty(),
+                target_source: TargetSourceInfo::empty(),
+            }))],
+            source_info: si(),
+        })
+    }
+
+    #[test]
+    fn tbl_cap_attribute_is_the_caption_of_a_lone_table_div() {
+        let reg = RefTypeRegistry::builtin();
+        let div = div_with(
+            "tbl-c",
+            &[],
+            &[("tbl-cap", "My caption")],
+            vec![empty_table()],
+        );
+        let out = run_transform(vec![div], &reg);
+        let node = float_node(&out[0]);
+        assert_plain_caption(node, "My");
+        assert!(
+            !node.attr.2.contains_key("tbl-cap"),
+            "tbl-cap must be consumed so it is not emitted as data-tbl-cap: {:?}",
+            node.attr.2
+        );
+    }
+
+    #[test]
+    fn tbl_cap_on_a_cell_div_is_read() {
+        let reg = RefTypeRegistry::builtin();
+        let inner = div_with("", &["cell-output-display"], &[], vec![empty_table()]);
+        let div = div_with(
+            "tbl-c6",
+            &["cell"],
+            &[("tbl-cap", "CAP6 caption")],
+            vec![inner],
+        );
+        let out = run_transform(vec![div], &reg);
+        let node = float_node(&out[0]);
+        assert_plain_caption(node, "CAP6");
+        assert!(!node.attr.2.contains_key("tbl-cap"));
+    }
+
+    #[test]
+    fn tbl_cap_text_is_parsed_as_markdown() {
+        let reg = RefTypeRegistry::builtin();
+        let div = div_with(
+            "tbl-c",
+            &[],
+            &[("tbl-cap", "a *word*")],
+            vec![empty_table()],
+        );
+        let out = run_transform(vec![div], &reg);
+        let node = float_node(&out[0]);
+        let cap = format!("{:?}", slot_blocks(node, "caption_long"));
+        assert!(cap.contains("Emph"), "expected an Emph inline: {cap}");
+    }
+
+    #[test]
+    fn fig_cap_with_a_lone_image_paragraph_keeps_the_paragraph_as_content() {
+        let reg = RefTypeRegistry::builtin();
+        let div = div_with(
+            "fig-y",
+            &[],
+            &[("fig-cap", "Fig caption")],
+            vec![image_para()],
+        );
+        let out = run_transform(vec![div], &reg);
+        let node = float_node(&out[0]);
+        assert_eq!(slot_blocks(node, "content").len(), 1, "image stays content");
+        assert_plain_caption(node, "Fig");
+        assert!(!node.attr.2.contains_key("fig-cap"));
+    }
+
+    #[test]
+    fn single_paragraph_div_without_cap_attribute_has_content_and_no_caption() {
+        // Quarto 1's `refCaptionFromDiv` takes the last paragraph only when
+        // the div has more than one child.
+        let reg = RefTypeRegistry::builtin();
+        let div = div_with("fig-z", &[], &[], vec![image_para()]);
+        let out = run_transform(vec![div], &reg);
+        let node = float_node(&out[0]);
+        assert_eq!(slot_blocks(node, "content").len(), 1);
+        assert!(node.slots.get("caption_long").is_none());
+    }
+
+    #[test]
+    fn last_paragraph_is_still_the_caption_when_the_div_has_several_blocks() {
+        let reg = RefTypeRegistry::builtin();
+        let div = div_with("fig-w", &[], &[], vec![image_para(), para("Trailing")]);
+        let out = run_transform(vec![div], &reg);
+        let node = float_node(&out[0]);
+        assert_eq!(slot_blocks(node, "content").len(), 1);
+        assert_plain_caption(node, "Trailing");
+    }
+
+    #[test]
+    fn trailing_paragraph_wins_over_the_cap_attribute() {
+        let reg = RefTypeRegistry::builtin();
+        let div = div_with(
+            "fig-v",
+            &[],
+            &[("fig-cap", "Attr")],
+            vec![image_para(), para("Trailing")],
+        );
+        let out = run_transform(vec![div], &reg);
+        assert_plain_caption(float_node(&out[0]), "Trailing");
+    }
+
+    #[test]
+    fn subfloat_fig_pos_overwrites_the_parents_and_leaves_the_subfloat() {
+        let reg = RefTypeRegistry::builtin();
+        let sub = |id: &str| {
+            div_with(
+                id,
+                &[],
+                &[("fig-pos", "t")],
+                vec![image_para(), para("sub")],
+            )
+        };
+        let div = div_with(
+            "fig-outer",
+            &[],
+            &[("fig-pos", "b")],
+            vec![sub("fig-a"), sub("fig-b"), para("Outer caption")],
+        );
+        let out = run_transform(vec![div], &reg);
+        let node = float_node(&out[0]);
+        assert_eq!(
+            node.attr.2.get("fig-pos").map(String::as_str),
+            Some("t"),
+            "the subfloat value overwrites the parent's own"
+        );
+        for b in slot_blocks(node, "content") {
+            if let Block::Custom(c) = b {
+                assert!(
+                    !c.attr.2.contains_key("fig-pos"),
+                    "fig-pos is removed from the subfloat"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn subfloat_fig_env_reaches_the_parent_too() {
+        let reg = RefTypeRegistry::builtin();
+        let sub = div_with(
+            "fig-a",
+            &[],
+            &[("fig-env", "figure*")],
+            vec![image_para(), para("s")],
+        );
+        let div = div_with("fig-outer", &[], &[], vec![sub, para("Outer")]);
+        let out = run_transform(vec![div], &reg);
+        let node = float_node(&out[0]);
+        assert_eq!(
+            node.attr.2.get("fig-env").map(String::as_str),
+            Some("figure*")
+        );
+    }
+
+    #[test]
+    fn engine_cell_image_with_the_floats_own_id_hands_fig_pos_to_the_float() {
+        // knitr shape: `::: {#fig-plot}` > `.cell` > `.cell-output-display` >
+        // `![](x.pdf){#fig-plot fig-pos="t"}`, then the caption paragraph.
+        let reg = RefTypeRegistry::builtin();
+        let mut attrs = LinkedHashMap::new();
+        attrs.insert("fig-pos".to_string(), "t".to_string());
+        let img = Block::Paragraph(Paragraph {
+            content: vec![Inline::Image(Box::new(Image {
+                attr: ("fig-plot".to_string(), Vec::new(), attrs).into(),
+                content: vec![],
+                target: ("x.pdf".to_string(), String::new()),
+                source_info: si(),
+                attr_source: AttrSourceInfo::empty(),
+                target_source: TargetSourceInfo::empty(),
+            }))],
+            source_info: si(),
+        });
+        let display = div_with("", &["cell-output-display"], &[], vec![img]);
+        let cell = div_with("", &["cell"], &[], vec![display]);
+        let div = div_with("fig-plot", &[], &[], vec![cell, para("Simple plot")]);
+        let out = run_transform(vec![div], &reg);
+        let node = float_node(&out[0]);
+        assert_eq!(node.attr.2.get("fig-pos").map(String::as_str), Some("t"));
     }
 }

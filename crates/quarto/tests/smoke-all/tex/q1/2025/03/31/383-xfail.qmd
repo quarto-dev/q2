@@ -4,7 +4,7 @@ format:
 _quarto:
   tests:
     html:
-      expect-fail: "plan 3.6: the HTML math is not written with the equation tag (`x + z \\tag{1}`) the Lua filter's edit and numbering should produce"
+      expect-fail: "bd-bg9ig140: the HTML math is not written with the equation tag (`x + z \\tag{1}`) the Lua filter's edit and numbering should produce"
       ensureFileRegexMatches:
         - ['x \+ z \\tag\{1\}'] 
         - []

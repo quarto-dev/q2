@@ -9,7 +9,6 @@ _quarto:
     run:
       requires: [knitr]
     pdf:
-      expect-fail: "plan 4.4: a table in the margin is not wrapped in margintable, and the cross reference is hyperref (bd-7sv0izmz)"
       ensureLatexFileRegexMatches:
         -
           # Verify margintable environment wraps the table

@@ -5,10 +5,10 @@ _quarto:
     run:
       requires: [jupyter]
     latex:
-      expect-fail: "plan 3.6: the outer \\begin{figure} of a layout-ncol cell has no [t] although the cell sets fig-pos: t; the subfigures are \\begin{figure}[H]"
       ensureFileRegexMatches:
         -
           - "\\\\begin\\{figure\\}\\[t\\]"
+          - "\\\\caption\\{\\\\label\\{fig-charts\\}Charts\\}"
         - []
 ---
 

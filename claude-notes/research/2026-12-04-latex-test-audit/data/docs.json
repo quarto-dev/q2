@@ -1,5 +1,45 @@
 [
  {
+  "path": "tex/book/chapter-prefix/appendix.qmd",
+  "feature": "book projects (latex)",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "skipped",
+  "expected_failures": [],
+  "skip": "no test specifications found"
+ },
+ {
+  "path": "tex/book/chapter-prefix/chapter1.qmd",
+  "feature": "book projects (latex)",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "skipped",
+  "expected_failures": [],
+  "skip": "no test specifications found"
+ },
+ {
+  "path": "tex/book/chapter-prefix/chapter2.qmd",
+  "feature": "book projects (latex)",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "skipped",
+  "expected_failures": [],
+  "skip": "no test specifications found"
+ },
+ {
+  "path": "tex/book/chapter-prefix/index.qmd",
+  "feature": "book projects (latex)",
+  "plan": "4.2",
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
   "path": "tex/book/chapters-parts/appendix.qmd",
   "feature": "book projects (latex)",
   "plan": null,
@@ -35,13 +75,8 @@
   "plan": "3.6",
   "gates": null,
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "latex",
-    "reason": "plan 3.6: bd-lpqbea8c: a book project cannot render to latex (Q-5-33); Quarto 1 writes one book .tex"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -80,13 +115,8 @@
   "plan": "3.6",
   "gates": null,
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "latex",
-    "reason": "plan 3.6: bd-lpqbea8c: a book project cannot render to latex (Q-5-33); the cross-chapter reference and the single bibliography are untestable"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -133,13 +163,8 @@
    "compile"
   ],
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "pdf",
-    "reason": "plan 3.6: bd-lpqbea8c: a book project cannot render to pdf (Q-5-33); Quarto 1 builds one book PDF"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -155,6 +180,46 @@
  {
   "path": "tex/new/ansi-colors-latex.qmd",
   "feature": "ANSI colors",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/author-maps-beamer.qmd",
+  "feature": "title block",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/author-single-beamer.qmd",
+  "feature": "title block",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/author-single-latex.qmd",
+  "feature": "title block",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/author-strings-latex.qmd",
+  "feature": "title block",
   "plan": null,
   "gates": null,
   "difference": null,
@@ -192,16 +257,11 @@
  {
   "path": "tex/new/callout-crossref-latex-xfail.qmd",
   "feature": "callouts",
-  "plan": "4.2",
+  "plan": null,
   "gates": null,
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "latex",
-    "reason": "plan 4.2: bd-7sv0izmz: a callout reference is written \\hyperref[nte-ref]{Note~1}; Quarto 1 writes Note~\\ref{nte-ref}"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -272,9 +332,9 @@
    "jupyter"
   ],
   "difference": null,
-  "status": "pass",
+  "status": "skipped",
   "expected_failures": [],
-  "skip": null
+  "skip": "tests.run.requires: 'jupyter' runtime not available on this machine"
  },
  {
   "path": "tex/new/cell-output-latex.qmd",
@@ -289,16 +349,11 @@
  {
   "path": "tex/new/citation-margin-latex-xfail.qmd",
   "feature": "margin citations",
-  "plan": "3.6",
+  "plan": null,
   "gates": null,
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "latex",
-    "reason": "plan 3.6: citation-location: margin is not supported with citeproc (Q-28-9 warning) and the citation stays inline; no \\marginpar holds the citation"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -327,13 +382,8 @@
   "plan": "4.5",
   "gates": null,
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "latex",
-    "reason": "plan 4.5: highlight-style github is not resolved for pandoc (syntax-highlighting works) and the codelisting caption float is missing"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -357,18 +407,23 @@
   "skip": null
  },
  {
-  "path": "tex/new/code-listings-package-latex-xfail.qmd",
-  "feature": "listings package",
-  "plan": "4.2",
+  "path": "tex/new/code-listings-package-idiomatic-latex.qmd",
+  "feature": null,
+  "plan": null,
   "gates": null,
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "latex",
-    "reason": "plan 4.2: codelisting float, Listing~\\ref and the listings package"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/code-listings-package-latex-caption-xfail.qmd",
+  "feature": null,
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -392,18 +447,13 @@
   "skip": null
  },
  {
-  "path": "tex/new/fig-env-front-matter-latex-xfail.qmd",
-  "feature": "fig-pos and fig-env",
-  "plan": "3.6",
+  "path": "tex/new/fig-env-front-matter-latex.qmd",
+  "feature": null,
+  "plan": null,
   "gates": null,
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "latex",
-    "reason": "plan 3.6: a document-level fig-env is ignored; the figure keeps \\begin{figure} (the same gap as issue-4568-xfail)"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -417,18 +467,13 @@
   "skip": null
  },
  {
-  "path": "tex/new/fig-pos-front-matter-latex-xfail.qmd",
-  "feature": "fig-pos and fig-env",
-  "plan": "3.6",
+  "path": "tex/new/fig-pos-front-matter-latex.qmd",
+  "feature": null,
+  "plan": null,
   "gates": null,
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "latex",
-    "reason": "plan 3.6: a document-level fig-pos is ignored; the figure keeps a bare \\begin{figure} (the same gap as issue-4568-xfail)"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -437,13 +482,8 @@
   "plan": "4.4",
   "gates": null,
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "latex",
-    "reason": "plan 4.4: no open plan owns it; Pandoc 3.13 writes a table-cell note as footnotemark plus footnotetext after the table; the spec expects an inline footnote"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -469,16 +509,11 @@
  {
   "path": "tex/new/hyperlinks-latex-xfail.qmd",
   "feature": "hyperlinks",
-  "plan": "4.2",
+  "plan": null,
   "gates": null,
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "latex",
-    "reason": "plan 4.2: Section~\\ref cross-reference prefix"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -497,13 +532,8 @@
   "plan": "4.2",
   "gates": null,
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "latex",
-    "reason": "plan 4.2: includegraphics width, height, keepaspectratio and alt options"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -517,18 +547,23 @@
   "skip": null
  },
  {
-  "path": "tex/new/includes-latex-xfail.qmd",
+  "path": "tex/new/includes-file-latex.qmd",
   "feature": "include files",
-  "plan": "3.2",
+  "plan": null,
   "gates": null,
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "latex",
-    "reason": "plan 3.2: include-before-body and include-after-body are not forwarded for latex (recorded in 3.2 Details; no open plan owns it)"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/includes-latex-xfail.qmd",
+  "feature": "include files",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -556,18 +591,13 @@
  {
   "path": "tex/new/knitr-figure-latex-xfail.qmd",
   "feature": "fig-pos and fig-env",
-  "plan": "3.6",
+  "plan": null,
   "gates": [
    "r-knitr"
   ],
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "latex",
-    "reason": "plan 3.6: a knitr cell with fig-pos: t writes a bare \\begin{figure}, without [t] (the same gap as 7045)"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -615,20 +645,25 @@
  {
   "path": "tex/new/lang-babel-latex-xfail.qmd",
   "feature": "language and babel",
-  "plan": "4.2",
+  "plan": null,
   "gates": null,
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "latex",
-    "reason": "plan 4.2: localized cross-reference prefix (Abbildung~\\ref) and contentsname"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
   "path": "tex/new/lang-babel-latex.qmd",
+  "feature": "language and babel",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/lang-babel-xref-latex.qmd",
   "feature": "language and babel",
   "plan": null,
   "gates": null,
@@ -660,16 +695,11 @@
  {
   "path": "tex/new/math-latex-xfail.qmd",
   "feature": "math",
-  "plan": "4.2",
+  "plan": null,
   "gates": null,
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "latex",
-    "reason": "plan 4.2: Equation~\\ref cross-reference prefix"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -719,18 +749,13 @@
  {
   "path": "tex/new/pdf-citation-margin-latex-xfail.qmd",
   "feature": "margin citations (PDF)",
-  "plan": "3.6",
+  "plan": null,
   "gates": [
    "compile"
   ],
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "pdf",
-    "reason": "plan 3.6: citation-location: margin is ignored (Q-28-9 warning) so the PDF has no margin text"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -784,18 +809,13 @@
  {
   "path": "tex/new/pdf-crossref-section-latex-xfail.qmd",
   "feature": "cross-reference numbers (PDF)",
-  "plan": "3.6",
+  "plan": null,
   "gates": [
    "compile"
   ],
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "pdf",
-    "reason": "plan 3.6: bd-7sv0izmz: a section reference is written hyperref[id]{Section~} with no number, so the PDF reads 'REFSEC Section ,'"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -921,18 +941,13 @@
  {
   "path": "tex/new/pdf-metadata-latex-xfail.qmd",
   "feature": "PDF metadata",
-  "plan": "7.5",
+  "plan": null,
   "gates": [
    "compile"
   ],
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "pdf",
-    "reason": "plan 3.3: bd-xq04dzru: the .tex has pdfauthor={Ada LovelaceCharles Babbage} (no separator) and an empty \\author{}; Quarto 1 writes 'Ada Lovelace; Charles Babbage'"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -1046,18 +1061,13 @@
  {
   "path": "tex/new/pdf-text-latex-xfail.qmd",
   "feature": "PDF text",
-  "plan": "7.5",
+  "plan": null,
   "gates": [
    "compile"
   ],
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "pdf",
-    "reason": "plan 3.3: bd-xq04dzru: \\author{} is empty so the PDF has no author line; plan 4.2: bd-7sv0izmz: a section reference is written hyperref[id]{Section~} with no number, so the text reads 'See Section , Figure 1'"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -1075,18 +1085,13 @@
  {
   "path": "tex/new/pdf-theorem-ref-number-latex-xfail.qmd",
   "feature": "cross-reference numbers (PDF)",
-  "plan": "3.6",
+  "plan": null,
   "gates": [
    "compile"
   ],
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "pdf",
-    "reason": "plan 3.6: with number-sections the theorem prints as 'Theorem 1.1' but the reference to it reads 'Theorem 1' (q2 writes the number itself, LaTeX counts per section); Quarto 1 prints 'Theorem 1.1' at the theorem and in the reference (measured in plan 3.5)"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -1114,16 +1119,11 @@
  {
   "path": "tex/new/ported/figure-div-xfail.qmd",
   "feature": "figure div",
-  "plan": "4.2",
+  "plan": null,
   "gates": null,
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "latex",
-    "reason": "plan 4.2: Figure~\\ref for a figure div"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -1152,13 +1152,8 @@
   "plan": "3.3",
   "gates": null,
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "latex",
-    "reason": "plan 3.3: shadecolor definition for the vimdark style"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -1170,13 +1165,8 @@
    "rsvg-convert"
   ],
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "pdf",
-    "reason": "plan 3.8: pdf-images.lua SVG-conversion message in the quarto-post chain (a WARN, the spec expects INFO)"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -1215,7 +1205,7 @@
   "expected_failures": [
    {
     "spec": "latex",
-    "reason": "plan 3.8: pdf-images.lua SVG-conversion message in the quarto-post chain"
+    "reason": "D3: bd-llaur1zv, the pdf-images.lua warning is printed only when the process cwd is the document directory; the harness runs from the crate directory"
    }
   ],
   "skip": null
@@ -1253,16 +1243,11 @@
  {
   "path": "tex/new/subfigures-latex-xfail.qmd",
   "feature": "subfigures",
-  "plan": "4.2",
+  "plan": null,
   "gates": null,
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "latex",
-    "reason": "plan 4.2: Figure~\\ref for subfigure groups"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -1286,48 +1271,33 @@
   "skip": null
  },
  {
-  "path": "tex/new/syntax-highlighting-none-key-latex-xfail.qmd",
-  "feature": "syntax highlighting",
-  "plan": "3.6",
+  "path": "tex/new/syntax-highlighting-none-key-latex.qmd",
+  "feature": null,
+  "plan": null,
   "gates": null,
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "latex",
-    "reason": "plan 3.6: syntax-highlighting: none is ignored: the code block is still written in the Shaded environment with KeywordTok colors, not a plain verbatim block"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
-  "path": "tex/new/syntax-highlighting-none-latex-xfail.qmd",
-  "feature": "syntax highlighting",
-  "plan": "3.6",
+  "path": "tex/new/syntax-highlighting-none-latex.qmd",
+  "feature": null,
+  "plan": null,
   "gates": null,
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "latex",
-    "reason": "plan 3.6: highlight-style: none turns highlighting off but pandoc warns Q-11-1 (deprecated --highlight-style), failing the no-warnings check; syntax-highlighting: none is ignored (the Shaded environment is still written)"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
   "path": "tex/new/tables-latex-xfail.qmd",
   "feature": "tables",
-  "plan": "4.2",
+  "plan": null,
   "gates": null,
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "latex",
-    "reason": "plan 4.2: Table~\\ref cross-reference prefix"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -1343,16 +1313,11 @@
  {
   "path": "tex/new/theorems-latex-xfail.qmd",
   "feature": "theorems",
-  "plan": "3.6",
+  "plan": null,
   "gates": null,
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "latex",
-    "reason": "plan 3.6: a theorem cross-reference is written \\hyperref[thm-line]{Theorem~1}, not Theorem~\\ref{thm-line} (the same prefix gap as bd-7sv0izmz)"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -1368,16 +1333,11 @@
  {
   "path": "tex/new/title-block-latex-xfail.qmd",
   "feature": "title block",
-  "plan": "3.3",
+  "plan": null,
   "gates": null,
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "latex",
-    "reason": "plan 3.3: \\author with \\and and pdfauthor from author maps"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -1393,16 +1353,11 @@
  {
   "path": "tex/new/toc-lists-latex-xfail.qmd",
   "feature": "toc and lists of floats",
-  "plan": "4.2",
+  "plan": null,
   "gates": null,
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "latex",
-    "reason": "plan 4.2: Section, Figure and Table cross-reference prefixes"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -1443,13 +1398,8 @@
    "r-knitr"
   ],
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "latex",
-    "reason": "plan 3.6: fig-env and fig-pos are not applied to a figure (the .tex has no \\begin{figure*}[htb])"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -1527,24 +1477,6 @@
   "skip": null
  },
  {
-  "path": "tex/q1/2023/11/02/7262-xfail.qmd",
-  "feature": "other",
-  "plan": "4.2",
-  "gates": [
-   "compile",
-   "r-knitr"
-  ],
-  "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "pdf",
-    "reason": "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)"
-   }
-  ],
-  "skip": null
- },
- {
   "path": "tex/q1/2023/11/02/7262.qmd",
   "feature": "other",
   "plan": null,
@@ -1552,7 +1484,7 @@
    "compile",
    "r-knitr"
   ],
-  "difference": "the assertions that fail on q2 moved to 2023/11/02/7262-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.2); the regex lists are re-flowed one item per line",
+  "difference": "the assertions that failed on q2 were merged back from 2023/11/02/7262-xfail.qmd by plan 1.2 of the LaTeX fix plans, once they passed; the regex lists are re-flowed one item per line",
   "status": "pass",
   "expected_failures": [],
   "skip": null
@@ -1586,13 +1518,8 @@
    "r-knitr"
   ],
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "pdf",
-    "reason": "plan 3.6: a longtable with multiline column widths is written without the p{} column spec and without minipage headers"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -1611,19 +1538,14 @@
  {
   "path": "tex/q1/2023/12/19/7045.qmd",
   "feature": "floats-crossrefs",
-  "plan": "3.6",
+  "plan": "2.2",
   "gates": [
    "jupyter"
   ],
   "difference": "a `tests.run.requires: [jupyter]` block is added so the document skips without Jupyter",
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "latex",
-    "reason": "plan 3.6: the outer \\begin{figure} of a layout-ncol cell has no [t] although the cell sets fig-pos: t; the subfigures are \\begin{figure}[H]"
-   }
-  ],
-  "skip": null
+  "status": "skipped",
+  "expected_failures": [],
+  "skip": "tests.run.requires: 'jupyter' runtime not available on this machine"
  },
  {
   "path": "tex/q1/2024/01/10/8206.qmd",
@@ -1688,16 +1610,11 @@
  {
   "path": "tex/q1/2024/09/26/issue-10894-3-xfail.qmd",
   "feature": "callouts",
-  "plan": "4.2",
+  "plan": null,
   "gates": null,
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "latex",
-    "reason": "plan 4.2: a custom crossref-tip-prefix and the language callout title are not applied, and the reference is hyperref (bd-7sv0izmz)"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -1721,10 +1638,6 @@
    {
     "spec": "html",
     "reason": "plan 3.6: the HTML math is not written with the equation tag (`x + z \\tag{1}`) the Lua filter's edit and numbering should produce"
-   },
-   {
-    "spec": "latex",
-    "reason": "plan 4.2: bd-7sv0izmz: an equation reference is not written Equation~\\ref{eq-x}"
    }
   ],
   "skip": null
@@ -1758,9 +1671,9 @@
    "jupyter"
   ],
   "difference": null,
-  "status": "pass",
+  "status": "skipped",
   "expected_failures": [],
-  "skip": null
+  "skip": "tests.run.requires: 'jupyter' runtime not available on this machine"
  },
  {
   "path": "tex/q1/2025/12/09/13775-beamer-variants.qmd",
@@ -1770,13 +1683,8 @@
    "compile"
   ],
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "beamer",
-    "reason": "plan 2.2: variant: -smart in the format map is not applied"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -1785,28 +1693,18 @@
   "plan": "2.2",
   "gates": null,
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "latex",
-    "reason": "plan 2.2: variant: -smart in the format map is not applied"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
-  "path": "tex/q1/2026/02/03/syntax-highlighting-none-code-annotations-xfail.qmd",
-  "feature": "code-annotations",
-  "plan": "4.5",
+  "path": "tex/q1/2026/02/03/syntax-highlighting-none-code-annotations-no-shaded.qmd",
+  "feature": null,
+  "plan": null,
   "gates": null,
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "latex",
-    "reason": "plan 4.5: with syntax-highlighting: none a code annotation is still written as a highlighted Shaded block with no (1) marker"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -1820,49 +1718,15 @@
   "skip": null
  },
  {
-  "path": "tex/q1/2026/02/04/issue-13992-figure-xfail.qmd",
-  "feature": "floats-crossrefs",
-  "plan": "4.2",
-  "gates": [
-   "compile"
-  ],
-  "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "pdf",
-    "reason": "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)"
-   }
-  ],
-  "skip": null
- },
- {
   "path": "tex/q1/2026/02/04/issue-13992-figure.qmd",
   "feature": "floats-crossrefs",
   "plan": null,
   "gates": [
    "compile"
   ],
-  "difference": "the html, typst and native specs are cut (q2 warns about the unresolved `@fig-cond` there; see the strand named in plan 4.6) and a bare brace is escaped; the assertions that fail on q2 moved to 2026/02/04/issue-13992-figure-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.2); the regex lists are re-flowed one item per line",
+  "difference": "the html, typst and native specs are cut (q2 warns about the unresolved `@fig-cond` there; see the strand named in plan 4.6) and a bare brace is escaped; the assertions that failed on q2 were merged back from 2026/02/04/issue-13992-figure-xfail.qmd by plan 1.2 of the LaTeX fix plans, once they passed; the regex lists are re-flowed one item per line",
   "status": "pass",
   "expected_failures": [],
-  "skip": null
- },
- {
-  "path": "tex/q1/2026/02/04/issue-13992-listing-xfail.qmd",
-  "feature": "listings-highlighting",
-  "plan": "4.2",
-  "gates": [
-   "compile"
-  ],
-  "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "pdf",
-    "reason": "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)"
-   }
-  ],
   "skip": null
  },
  {
@@ -1872,7 +1736,7 @@
   "gates": [
    "compile"
   ],
-  "difference": "the html, typst and native specs are cut (q2 warns about the unresolved `@lst-cond` there) and a bare brace is escaped; the assertions that fail on q2 moved to 2026/02/04/issue-13992-listing-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.2); the regex lists are re-flowed one item per line",
+  "difference": "the html, typst and native specs are cut (q2 warns about the unresolved `@lst-cond` there) and a bare brace is escaped; the assertions that failed on q2 were merged back from 2026/02/04/issue-13992-listing-xfail.qmd by plan 1.2 of the LaTeX fix plans, once they passed; the regex lists are re-flowed one item per line",
   "status": "pass",
   "expected_failures": [],
   "skip": null
@@ -1945,13 +1809,8 @@
    "compile"
   ],
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "pdf",
-    "reason": "plan 3.6: a div float with a tbl-cap attribute is not given its bottom caption in the longtable foot (Quarto issue 14575, cases 4-6)"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -2071,13 +1930,8 @@
    "r-knitr"
   ],
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "pdf",
-    "reason": "plan 4.4: a table in the margin is not wrapped in margintable, and the cross reference is hyperref (bd-7sv0izmz)"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -2161,43 +2015,13 @@
   "skip": null
  },
  {
-  "path": "tex/q1/crossrefs/float/latex/latex-float-1-xfail.qmd",
-  "feature": "floats-crossrefs",
-  "plan": "4.2",
-  "gates": null,
-  "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "latex",
-    "reason": "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)"
-   }
-  ],
-  "skip": null
- },
- {
   "path": "tex/q1/crossrefs/float/latex/latex-float-1.qmd",
   "feature": "floats-crossrefs",
   "plan": null,
   "gates": null,
-  "difference": "the assertions that fail on q2 moved to crossrefs/float/latex/latex-float-1-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.2); the regex lists are re-flowed one item per line",
+  "difference": "the assertions that failed on q2 were merged back from crossrefs/float/latex/latex-float-1-xfail.qmd by plan 1.2 of the LaTeX fix plans, once they passed; the regex lists are re-flowed one item per line",
   "status": "pass",
   "expected_failures": [],
-  "skip": null
- },
- {
-  "path": "tex/q1/crossrefs/float/latex/latex-float-2-xfail.qmd",
-  "feature": "floats-crossrefs",
-  "plan": "4.2",
-  "gates": null,
-  "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "latex",
-    "reason": "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)"
-   }
-  ],
   "skip": null
  },
  {
@@ -2205,24 +2029,9 @@
   "feature": "floats-crossrefs",
   "plan": null,
   "gates": null,
-  "difference": "support file added: `img/surus.jpg` (see issue-2492-b.qmd); the assertions that fail on q2 moved to crossrefs/float/latex/latex-float-2-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.2); the regex lists are re-flowed one item per line",
+  "difference": "support file added: `img/surus.jpg` (see issue-2492-b.qmd); the assertions that failed on q2 were merged back from crossrefs/float/latex/latex-float-2-xfail.qmd by plan 1.2 of the LaTeX fix plans, once they passed; the regex lists are re-flowed one item per line",
   "status": "pass",
   "expected_failures": [],
-  "skip": null
- },
- {
-  "path": "tex/q1/crossrefs/float/latex/latex-float-3-xfail.qmd",
-  "feature": "floats-crossrefs",
-  "plan": "4.2",
-  "gates": null,
-  "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "latex",
-    "reason": "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)"
-   }
-  ],
   "skip": null
  },
  {
@@ -2230,7 +2039,7 @@
   "feature": "floats-crossrefs",
   "plan": null,
   "gates": null,
-  "difference": "support file added: `img/surus.jpg` (see issue-2492-b.qmd); the assertions that fail on q2 moved to crossrefs/float/latex/latex-float-3-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.2); the regex lists are re-flowed one item per line",
+  "difference": "support file added: `img/surus.jpg` (see issue-2492-b.qmd); the assertions that failed on q2 were merged back from crossrefs/float/latex/latex-float-3-xfail.qmd by plan 1.2 of the LaTeX fix plans, once they passed; the regex lists are re-flowed one item per line",
   "status": "pass",
   "expected_failures": [],
   "skip": null
@@ -2238,31 +2047,21 @@
  {
   "path": "tex/q1/crossrefs/float/latex/latex-float-4.qmd",
   "feature": "floats-crossrefs",
-  "plan": "4.2",
+  "plan": null,
   "gates": null,
   "difference": "support file added: `img/surus.jpg` (see issue-2492-b.qmd)",
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "latex",
-    "reason": "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
   "path": "tex/q1/crossrefs/float/latex/latex-float-5.qmd",
   "feature": "floats-crossrefs",
-  "plan": "4.2",
+  "plan": "5.2",
   "gates": null,
-  "difference": "support file added: `img/thinker.jpg` (see issue-2492-b.qmd)",
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "latex",
-    "reason": "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)"
-   }
-  ],
+  "difference": "support file added: `img/thinker.jpg` (see issue-2492-b.qmd); plan 5.2 adds the positive assertion for the bold `?@fig-elephant1` marker",
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -2296,9 +2095,9 @@
    "jupyter"
   ],
   "difference": "the regex is rewritten without the JavaScript-only escape `\\m` (Rust regex rejects it) and escapes its braces",
-  "status": "pass",
+  "status": "skipped",
   "expected_failures": [],
-  "skip": null
+  "skip": "tests.run.requires: 'jupyter' runtime not available on this machine"
  },
  {
   "path": "tex/q1/crossrefs/float/latex/latex-raw-table-env-1.qmd",
@@ -2308,30 +2107,20 @@
    "compile"
   ],
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "pdf",
-    "reason": "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz); the unresolved crossref warning also fails the implicit no-warnings check"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
   "path": "tex/q1/crossrefs/float/latex/latex-raw-table-env-2.qmd",
   "feature": "floats-crossrefs",
-  "plan": "4.2",
+  "plan": null,
   "gates": [
    "compile"
   ],
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "pdf",
-    "reason": "plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -2388,13 +2177,8 @@
    "compile"
   ],
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "pdf",
-    "reason": "plan 3.3: syntax-highlighting: idiomatic does not select the listings package"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -2406,13 +2190,8 @@
    "r-knitr"
   ],
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "pdf",
-    "reason": "plan 4.2: with tbl-cap-location: bottom the longtable caption is not placed as Quarto 1 places it"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -2441,7 +2220,7 @@
   "expected_failures": [
    {
     "spec": "pdf",
-    "reason": "plan 3.6: bd-k78yb2wa: a figure caption is written as alt= on includegraphics (Quarto 1 suppresses caption-as-alt for LaTeX floats), so tagpdf never warns about missing alt text"
+    "reason": "plan 3.6: q2 does not report the missing alt text: tinytex-rs v0.2.1 cannot parse tagpdf warning wrapped after Using (fix: tinytex-rs 9af1dba on fix/tagpdf-using-wrap, awaiting push, tag and pin bump)"
    }
   ],
   "skip": null
@@ -2539,13 +2318,8 @@
    "compile"
   ],
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "pdf",
-    "reason": "plan 3.6: the unsupported-standard warning is worded 'LaTeX does not support PDF standard(s) ua-1; they were ignored.', not \"PDF standard 'ua-1' is not supported by LaTeX\" (Quarto 1)"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -2568,13 +2342,8 @@
    "compile"
   ],
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "pdf",
-    "reason": "plan 3.6: the unsupported-standard warning is worded 'LaTeX does not support PDF standard(s) a-1a; they were ignored.', not \"PDF standard 'a-1a' is not supported by LaTeX\" (Quarto 1)"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -2645,13 +2414,8 @@
    "compile"
   ],
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "pdf",
-    "reason": "plan 3.6: a figure with fig-alt is not written with an alt= option on includegraphics"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -2686,13 +2450,8 @@
    "compile"
   ],
   "difference": null,
-  "status": "expected-fail",
-  "expected_failures": [
-   {
-    "spec": "typst",
-    "reason": "plan 3.6: Typst output: an equation with alt= is written without alt text, so typst fails with \"PDF/UA-1 error: missing alt text\" (Typst, not LaTeX)"
-   }
-  ],
+  "status": "pass",
+  "expected_failures": [],
   "skip": null
  },
  {
@@ -2731,7 +2490,7 @@
   "expected_failures": [
    {
     "spec": "pdf",
-    "reason": "D2: verapdf validation is deferred (Quarto 1 prints the validation warning only with verapdf installed)"
+    "reason": "D2: deferred, not planned (bd-ejvwhtiz); q2 does not run veraPDF, which Quarto 1 uses to print the validation warning"
    }
   ],
   "skip": null

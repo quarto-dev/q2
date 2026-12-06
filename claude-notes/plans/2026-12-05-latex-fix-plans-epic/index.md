@@ -50,3 +50,12 @@ Plans that share hot files, in the order they should land: 1.1, 2.2, and 2.4 edi
 |---|---|---|
 | [5.1](05.1-harness-and-test-only-fixes.md) | Harness and test-only fixes | nothing. |
 | [5.2](05.2-closeout.md) | Closeout | all plans. |
+
+## Block 6: Strands left after the closeout
+
+Added 2026-12-06 after [5.2](05.2-closeout.md) landed. Neither plan depends on 5.2 (a plan that depended on a `depends-on: all` closeout would be a cycle), and the two touch different files, so they run in parallel. Each is **discovered from** 5.2 instead: the closeout found the gap, recorded it as a strand, and a plan then closed it. That is an informational edge, recorded in each plan's "Discovered from" section and in the table below; `epic.toml` does not read it. Neither plan depends on the other, so 6.2 is discovered from 5.2, not from 6.1.
+
+| Plan | Title | Depends on | Discovered from |
+|---|---|---|---|
+| [6.1](06.1-language-filter-params.md) | Language terms as top-level filter params (`bd-tmedsrt6`, `bd-dttay6dq`) | nothing. | [5.2](05.2-closeout.md) |
+| [6.2](06.2-jupyter-cell-float-options.md) | Jupyter cell float options (`bd-5xu1nkxf`) | nothing. | [5.2](05.2-closeout.md) |

@@ -7,7 +7,6 @@ keep-tex: true
 _quarto:
   tests:
     pdf:
-      expect-fail: "plan 3.6: a div float with a tbl-cap attribute is not given its bottom caption in the longtable foot (Quarto issue 14575, cases 4-6)"
       ensureLatexFileRegexMatches:
         -
           - '\\caption\{[\s\S]{0,60}CAP4 caption[\s\S]{0,60}\\tabularnewline\s*\\endlastfoot'

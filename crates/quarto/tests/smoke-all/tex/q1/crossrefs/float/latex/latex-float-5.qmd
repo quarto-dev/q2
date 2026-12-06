@@ -6,7 +6,8 @@ _quarto:
     latex:
       noErrors: default
       ensureFileRegexMatches:
-        - []
+        - 
+          - "\\\\textbf\\{\\?@fig-elephant1\\}"
         - 
           - "\\\\ref\\{fig-elephant1\\}"
           - "\\\\label\\{tbl-elephant1\\}"
