@@ -564,6 +564,10 @@ enum Command {
         /// Output directory (default `target/ge-demo-bundle`).
         #[arg(long)]
         out: Option<std::path::PathBuf>,
+        /// Sign the tarball with this minisign secret key (a demo key, never
+        /// the release key); the public key is read from the `.pub` beside it.
+        #[arg(long)]
+        sign_key: Option<std::path::PathBuf>,
     },
 
     /// Rebuild the vendored React ES modules under `resources/js/react/`
@@ -782,9 +786,15 @@ fn main() -> Result<()> {
         Command::BuildQ2PreviewSpa {} => build_q2_preview_spa::run(),
         Command::BuildHubClientEmbed {} => build_hub_client_embed::run(),
         Command::BuildHubMcpBundle {} => build_hub_mcp_bundle::run(),
-        Command::BuildGeDemoBundle { skip_build, out } => {
-            build_ge_demo_bundle::run(build_ge_demo_bundle::Options { skip_build, out })
-        }
+        Command::BuildGeDemoBundle {
+            skip_build,
+            out,
+            sign_key,
+        } => build_ge_demo_bundle::run(build_ge_demo_bundle::Options {
+            skip_build,
+            out,
+            sign_key,
+        }),
         Command::VendorReact {} => vendor_react::run(),
         Command::Vendored {
             action: VendoredAction::Outdated { json, id, group },
