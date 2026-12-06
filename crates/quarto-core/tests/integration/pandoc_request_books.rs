@@ -746,10 +746,10 @@ fn chapter_scope_on_a_page_outside_the_book_is_that_page_with_the_info_notice() 
 }
 
 #[test]
-fn an_explicit_book_for_docx_and_pptx_is_ignored_with_a_warning() {
+fn an_explicit_book_for_pptx_is_ignored_with_a_warning() {
     let (_g, root) = scratch();
     small_book(&root);
-    for format in ["docx", "pptx"] {
+    for format in ["pptx"] {
         for scope in [BookScope::Book, BookScope::Chapter] {
             let out = render(&root.join("one.qmd"), format, Some(scope));
             // Only a request for the book cannot be honoured; `chapter` is

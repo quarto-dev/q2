@@ -92,7 +92,7 @@
                 ],
                 [
                   "data-custom-data",
-                  "{\"cite_mode\":\"author_in_text\",\"identifier\":\"sec-one\",\"in_appendix\":false,\"kind\":\"Section\",\"kind_source\":\"builtin\",\"label_upper\":false,\"order\":{\"order\":1,\"section\":[3]},\"ref_type\":\"sec\",\"resolved\":true}"
+                  "{\"cite_mode\":\"author_in_text\",\"identifier\":\"sec-one\",\"in_appendix\":false,\"kind\":\"Section\",\"kind_source\":\"builtin\",\"label_upper\":false,\"order\":{\"order\":1,\"section\":[3]},\"ref_type\":\"sec\",\"resolved\":true,\"resolved_number\":\"3\"}"
                 ]
               ]
             ],
@@ -819,7 +819,7 @@
                 ],
                 [
                   "data-custom-data",
-                  "{\"cite_mode\":\"author_in_text\",\"identifier\":\"sec-one\",\"in_appendix\":false,\"kind\":\"Section\",\"kind_source\":\"builtin\",\"label_upper\":false,\"order\":{\"order\":1,\"section\":[3]},\"ref_type\":\"sec\",\"resolved\":true}"
+                  "{\"cite_mode\":\"author_in_text\",\"identifier\":\"sec-one\",\"in_appendix\":false,\"kind\":\"Section\",\"kind_source\":\"builtin\",\"label_upper\":false,\"order\":{\"order\":1,\"section\":[3]},\"ref_type\":\"sec\",\"resolved\":true,\"resolved_number\":\"3\"}"
                 ]
               ]
             ],

@@ -140,7 +140,7 @@ fn book_output_dir_is_book_not_site() {
     assert!(project_dir.join("_book").is_dir());
 }
 
-/// Book to an unsupported format (docx) errors with Q-5-33 via the
+/// Book to an unsupported format (pptx) errors with Q-5-33 via the
 /// general `is_supported_format` mechanism — P3's docx/pptx
 /// diagnostic is one instance of this rule, not a special case.
 /// Also asserts teardown parity: `shutdown_all()` ran exactly once
@@ -157,18 +157,18 @@ fn unsupported_format_errors_q_5_33_and_still_shuts_down_once() {
 
     let options = RenderToFileOptions::default();
     let project_type = project_type_for(&project);
-    let format = Format::from_format_string("docx").unwrap();
+    let format = Format::from_format_string("pptx").unwrap();
     let mut pipeline = ProjectPipeline::new(
         &mut project,
         project_type,
         format,
-        "docx",
+        "pptx",
         &options,
         runtime,
     );
     let result = pollster::block_on(pipeline.run_with_book_support());
     match result {
-        Ok(_) => panic!("book to docx must be rejected"),
+        Ok(_) => panic!("book to pptx must be rejected"),
         Err(e) => {
             let msg = format!("{e}");
             assert!(

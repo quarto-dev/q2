@@ -210,7 +210,7 @@ describe('whole-book request (R9)', () => {
     }
   });
 
-  it("book-scope 'chapter' is the page alone; docx and pptx stay chapter-only without a warning", async () => {
+  it("book-scope 'chapter' is the page alone; pptx stays chapter-only without a warning", async () => {
     smallBook();
     const alone = await render('one.qmd', 'typst', { metadata: { 'book-scope': 'chapter' } });
     expect(alone.stats.book).toEqual({ scope: 'chapter', chapters: 3 });
@@ -219,7 +219,7 @@ describe('whole-book request (R9)', () => {
     // Nothing chosen: the target is the active page, so it is the chapter too.
     const nothing = await render('one.qmd', 'typst');
     expect(nothing.stats.book).toEqual({ scope: 'chapter', chapters: 3 });
-    for (const format of ['docx', 'pptx']) {
+    for (const format of ['pptx']) {
       const out = await render('one.qmd', format);
       expect(out.stats.book).toEqual({ scope: 'chapter', chapters: 3 });
       expect(plainText(out)).not.toContain('Second');
@@ -273,16 +273,16 @@ describe('whole-book request (R9)', () => {
     expect(out.diagnostics.some((d) => d.code === 'Q-5-41')).toBe(false);
   });
 
-  it("book-scope 'book' for docx cannot be honoured: the chapter alone, with the Q-5-42 warning", async () => {
+  it("book-scope 'book' for pptx cannot be honoured: the chapter alone, with the Q-5-42 warning", async () => {
     smallBook();
-    const out = await render('one.qmd', 'docx', { metadata: { 'book-scope': 'book' } });
+    const out = await render('one.qmd', 'pptx', { metadata: { 'book-scope': 'book' } });
     expect(out.stats.book).toEqual({ scope: 'chapter', chapters: 3 });
     expect(out.diagnostics.filter((d) => d.code === 'Q-5-42')).toHaveLength(1);
   });
 
-  it('a docx request sends no book-scope and gets no scope diagnostic', async () => {
+  it('a pptx request sends no book-scope and gets no scope diagnostic', async () => {
     smallBook();
-    const out = await render('one.qmd', 'docx');
+    const out = await render('one.qmd', 'pptx');
     expect(out.diagnostics.some((d) => d.code === 'Q-5-41' || d.code === 'Q-5-42')).toBe(false);
   });
 

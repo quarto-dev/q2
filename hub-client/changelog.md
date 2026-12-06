@@ -25,6 +25,8 @@ WASM rebuild is needed for a changelog-only edit.
 
 ### 2026-12-06
 
+- [`d64cd7579`](https://github.com/quarto-dev/q2/commits/d64cd7579): Section references (`@sec-`) in docx now read `Section 1.1`, with or without `number-sections`, instead of an empty or wrong number
+- [`928428fde`](https://github.com/quarto-dev/q2/commits/928428fde): Docx headings now carry their section numbers (`1.`, `1.1`, `Appendix A —`) when `number-sections` is on, and `crossref.appendix-title`/`appendix-delim` set the appendix wording in docx and HTML
 - [`2b4674df0`](https://github.com/quarto-dev/q2/commits/2b4674df0): Documents with `crossref: {chapters: true}` now show the chapter number on floats and references in native HTML (Figure 2.1 rather than Figure 3)
 - [`2b4674df0`](https://github.com/quarto-dev/q2/commits/2b4674df0): Floats and sections restart numbering at each numbered level-1 heading in chapters mode, for docx and EPUB as well as HTML
 

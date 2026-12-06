@@ -139,6 +139,7 @@ impl AstTransform for CrossrefIndexTransform {
             // unconditional — there is no live Lua filter chain that
             // resolves `@sec-` for any other format.
             html: ctx.format.identifier.is_html_based(),
+            docx: ctx.format.identifier == crate::format::FormatIdentifier::Docx,
             // Q1 marks every entry with the per-file appendix state; with
             // per-file seeds the whole file shares it.
             appendix: ctx.chapter_seed.as_ref().is_some_and(|s| s.is_appendix),
@@ -213,6 +214,9 @@ struct Walker<'a> {
     /// Native-HTML-family render. Only gates the visible `number` kv stash
     /// (see `visit_header`); `sec`-target registration runs regardless.
     html: bool,
+    /// Docx stamps the same `number` kv; `DocxHeadingNumbersTransform`
+    /// turns it into heading text.
+    docx: bool,
     /// Per-file appendix state from the chapter seed (Q1's
     /// `currentFileMetadataState().appendix`).
     appendix: bool,
@@ -412,7 +416,7 @@ impl<'a> Walker<'a> {
         // of whether it's also an `@sec-` target. HTML-only: non-HTML
         // writers (Typst, pandoc-hybrid docx/pptx/etc.) do their own native
         // heading numbering and never consume this kv.
-        if self.html
+        if (self.html || self.docx)
             && self.number_sections
             && (header.level as u32) <= self.number_depth
             && !self.unnumbered_book_page
@@ -421,6 +425,12 @@ impl<'a> Walker<'a> {
                 "number".to_string(),
                 format_section_number(&self.index.sections, self.index.max_heading, self.appendix),
             );
+            if self.docx && self.appendix {
+                header.attr.2.insert(
+                    super::docx_heading_numbers::APPENDIX_ATTR.to_string(),
+                    "true".to_string(),
+                );
+            }
         }
         // Register `sec`-classifying ids as crossref targets — this, not
         // `number-sections`, is what makes `@sec-` refs resolve (Q1

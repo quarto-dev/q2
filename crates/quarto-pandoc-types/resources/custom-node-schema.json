@@ -195,7 +195,7 @@
         },
         "resolved_number": {
           "required": false,
-          "when": "present for a resolved reference under a book ChapterSeed (local, non-sec resolution) or a cross-chapter resolution from the project-wide registry; absent for an unresolved reference, a resolved sec-type reference (already chapter-scoped via its raw order), and any non-book resolution",
+          "when": "present for every resolved sec-type reference (formatted from the section path with the index's max_heading and the entry's appendix flag, with or without a chapter seed), for a resolved non-sec reference under a book ChapterSeed, and for a cross-chapter resolution from the project-wide registry; absent for an unresolved reference and for a non-sec reference without a chapter seed",
           "producer": "crossref-resolve (local, book-seeded) or cross-chapter-crossref-resolve (cross-chapter)",
           "shape": "string"
         },

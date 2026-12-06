@@ -1,8 +1,8 @@
 /*
- * book_docx_diagnostic_e2e.rs
+ * book_pptx_diagnostic_e2e.rs
  * Copyright (c) 2026 Posit, PBC
  *
- * book-projects P3: `q2 render <book> --to docx` must fail with the
+ * book-projects P3: `q2 render <book> --to pptx` must fail with the
  * explicit Q-5-33 unsupported-format diagnostic — naming the unsupported
  * combination — not a silent per-chapter render, a panic, or a success
  * exit. Library-level equivalent: quarto-core's `book_project_type.rs::
@@ -31,24 +31,24 @@ fn canonical(p: &Path) -> PathBuf {
 fn write_book_fixture(project_dir: &Path) {
     write_file(
         &project_dir.join("_quarto.yml"),
-        "project:\n  type: book\n\nbook:\n  title: \"Docx Probe\"\n  chapters:\n    - index.qmd\n    - ch1.qmd\n",
+        "project:\n  type: book\n\nbook:\n  title: \"Pptx Probe\"\n  chapters:\n    - index.qmd\n    - ch1.qmd\n",
     );
     write_file(&project_dir.join("index.qmd"), "# Home\n\nWelcome.\n");
     write_file(&project_dir.join("ch1.qmd"), "# One\n\nChapter one.\n");
 }
 
-/// A book project targeting docx exits non-zero with the Q-5-33
-/// diagnostic naming the unsupported combination — no `.docx` output is
+/// A book project targeting pptx exits non-zero with the Q-5-33
+/// diagnostic naming the unsupported combination — no `.pptx` output is
 /// produced and the failure is a diagnostic, not a panic.
 #[test]
-fn e2e_book_to_docx_fails_with_q_5_33_diagnostic() {
+fn e2e_book_to_pptx_fails_with_q_5_33_diagnostic() {
     let temp = TempDir::new().unwrap();
     let project_dir = canonical(temp.path());
     write_book_fixture(&project_dir);
 
     let output = Command::new(Q2_BIN)
         .current_dir(&project_dir)
-        .args(["render", ".", "--to", "docx"])
+        .args(["render", ".", "--to", "pptx"])
         .output()
         .expect("spawn q2 binary");
 
@@ -58,7 +58,7 @@ fn e2e_book_to_docx_fails_with_q_5_33_diagnostic() {
 
     assert!(
         !output.status.success(),
-        "rendering a book to docx must fail, got success. stdout:\n{stdout}\nstderr:\n{stderr}"
+        "rendering a book to pptx must fail, got success. stdout:\n{stdout}\nstderr:\n{stderr}"
     );
     assert!(
         !combined.contains("panicked"),
@@ -69,18 +69,18 @@ fn e2e_book_to_docx_fails_with_q_5_33_diagnostic() {
         "diagnostic must carry the Q-5-33 code:\n{combined}"
     );
     assert!(
-        combined.contains("`docx`"),
+        combined.contains("`pptx`"),
         "diagnostic must name the unsupported target format:\n{combined}"
     );
 
-    let docx_files: Vec<_> = std::fs::read_dir(&project_dir)
+    let pptx_files: Vec<_> = std::fs::read_dir(&project_dir)
         .unwrap()
         .filter_map(|e| e.ok())
         .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| n.ends_with(".docx"))
+        .filter(|n| n.ends_with(".pptx"))
         .collect();
     assert!(
-        docx_files.is_empty(),
-        "no docx output may be produced for an unsupported book target: {docx_files:?}"
+        pptx_files.is_empty(),
+        "no pptx output may be produced for an unsupported book target: {pptx_files:?}"
     );
 }
