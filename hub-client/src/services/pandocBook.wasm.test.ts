@@ -31,6 +31,7 @@ interface Envelope {
     resource_refs: RequestFile[];
     job_id: string;
     argv: string[];
+    writer: string;
   };
 }
 
@@ -285,6 +286,15 @@ describe('whole-book request (R9)', () => {
     const out = await render('one.qmd', 'docx', { metadata: { 'book-scope': 'book' } });
     expect(out.stats.book).toEqual({ scope: 'book', chapters: 3 });
     expect(out.diagnostics.some((d) => d.code === 'Q-5-42')).toBe(false);
+  });
+
+  it('a whole-book docx request carries every chapter and names the docx writer (plan 4.2)', async () => {
+    smallBook();
+    const out = await render('one.qmd', 'docx', { metadata: { 'book-scope': 'book' } });
+    expect(out.error).toBeUndefined();
+    expect(out.request?.writer).toBe('docx');
+    const text = plainText(out);
+    for (const chapter of ['Hello', 'First', 'Second']) expect(text).toContain(chapter);
   });
 
   it('a pptx request sends no book-scope and gets no scope diagnostic', async () => {
