@@ -44,4 +44,10 @@ describe('parseLauncherArgs: the launcher command line', () => {
   it('recognizes --help', () => {
     expect(parseLauncherArgs(['--help']).help).toBe(true);
   });
+
+  it('--display WxH parses into options.display; a malformed value throws the parseDisplay message', () => {
+    expect(parseLauncherArgs(['--display', '1440x900']).options.display).toEqual({ width: 1440, height: 900 });
+    expect(parseLauncherArgs([]).options.display).toBeUndefined();
+    expect(() => parseLauncherArgs(['--display', 'big'])).toThrow(/--display .*WxH/);
+  });
 });

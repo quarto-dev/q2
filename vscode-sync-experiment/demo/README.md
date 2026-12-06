@@ -75,7 +75,8 @@ as Myra (or Maurice, in the presets that have his terminal). With `--play` it ru
 | `--linger <ms>` | With `--exit`: how long to leave the windows up before ending (default 5000). `--fast` never lingers. |
 | `--timeout <seconds>` | End the run this many seconds after the first editor window (browser or VS Code) is created, whatever the story is doing: it records a `timeout` event, tears down as usual, and exits 0. Setup time before the window does not count. Use it to repeat a short boot-and-look cycle; a story cut off this way logs a failed step, so judge such runs by what the check you care about recorded, not by the story's result. |
 | `--seed <n>` | Seed of the typing tempo (default 1). One seed gives the same rhythm every run. |
-| `--screen <n>` | The monitor to place windows on (default 0, the main one). |
+| `--screen <n>` | The monitor to place windows on (default 0, the main one). An index past the last screen is an error. |
+| `--display <WxH>` | Simulate a display of this full size (for example `1440x900`) instead of reading the screen. Windows fill its visible frame, which is the display less a 30-point menu bar; the Dock is not subtracted, so the visible height is slightly overstated compared with a real screen. A display below 1440 by 900, real or simulated, prints a warning and still runs; `demo:all` warns once per story. A larger display scales everything up. Each run's rectangles are in the `layout` event of `logs/events.jsonl`. |
 | `--root <dir>` | The demo root (default a fresh temporary directory). |
 
 To run several stories one after another with no Ctrl-C, use `demo:all`. It plays each story in its own launcher process
@@ -95,7 +96,7 @@ npm run demo:all -w quarto-hub-vscode -- --presets vscode-share,hub-browser   # 
 | `--keep-going` | Play the remaining stories after one fails. By default the first failure stops the list. |
 | `--root <dir>` | A parent directory: each story gets `<dir>/<preset>`. |
 
-Every other option (`--fast`, `--headless`, `--dwell`, `--linger`, `--seed`, `--screen`, and so on) goes to each launcher run. Ctrl-C stops
+Every other option (`--fast`, `--headless`, `--dwell`, `--linger`, `--seed`, `--screen`, `--display`, and so on) goes to each launcher run. Ctrl-C stops
 the story that is running and the rest of the list. The exit code is 0 when every story passed, and 1 otherwise.
 
 The typed commands and the editor text appear the way a person types them (`demo/src/typing.ts`, seeded by `--seed`):

@@ -2,6 +2,7 @@
 import { parseArgs } from 'node:util';
 import type { DemoOptions, Preset } from './demo';
 import type { Where } from './captions';
+import { parseDisplay } from './layout';
 
 export const PRESET_NAMES: readonly Preset[] = ['hub-browser', 'hub-vscode-host', 'hub-vscode-clone', 'vscode-share'];
 
@@ -41,6 +42,7 @@ export function parseLauncherArgs(argv: string[]): LauncherArgs {
       linger: { type: 'string' },
       timeout: { type: 'string' },
       screen: { type: 'string' },
+      display: { type: 'string' },
       seed: { type: 'string' },
       root: { type: 'string' },
       help: { type: 'boolean' },
@@ -70,6 +72,7 @@ export function parseLauncherArgs(argv: string[]): LauncherArgs {
       captions: (v.captions as Where) ?? 'inline',
       narration: (v.narration as Where) ?? 'strip',
       screen: v.screen ? Number(v.screen) : 0,
+      display: v.display !== undefined ? parseDisplay(v.display) : undefined,
       seed: v.seed ? Number(v.seed) : 1,
       root: v.root,
       typedHub: play,

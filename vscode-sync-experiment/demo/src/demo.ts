@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { routeMessage, StripBuffer, type Where } from './captions';
 import { buildJournal, gitEnv } from './journal';
-import { computeLayout, type Layout, type Rect } from './layout';
+import { computeLayout, displayScale, displayWarning, fallbackScreen, layoutEventDetails, parseScreenJson, viewportFor, visibleFrameFor, type DisplaySize, type Layout, type Rect, type ScreenInfo } from './layout';
 import { checkInvariants, stablePointerTexts, type Snapshot } from './invariants';
 import { deriveEvents, narrate, type DemoEvent, type StatusBody } from './observer';
 import { missingToolAdvice, setupCommands } from './setup';
@@ -78,6 +78,8 @@ export interface DemoOptions {
   root?: string;
   /** The monitor to place windows on (index into NSScreen.screens; default 0, the main one). */
   screen: number;
+  /** Simulate a display of this full size (`--display WxH`) instead of reading the real screen. */
+  display?: DisplaySize;
   /** Observer poll period. */
   pollMs: number;
   /** Seed of the human typing tempo (default 1), so a recorded run repeats. */
@@ -131,13 +133,16 @@ export const PY_PAPER = 'morel-2026-fusion-spectra.qmd';
 
 const stripAnsi = (s: string) => s.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '').replace(/\x1b\][^\x07]*\x07/g, '');
 
-export function screenFrame(index: number): Rect {
-  const js = `ObjC.import('AppKit'); const ss=$.NSScreen.screens; const p=ss.objectAtIndex(0).frame; const s=ss.objectAtIndex(${index}); const f=s.frame; const v=s.visibleFrame; JSON.stringify({left:v.origin.x, top:(p.size.height-(v.origin.y+v.size.height)), width:v.size.width, height:v.size.height})`;
+export function screenFrame(index: number, override?: DisplaySize): ScreenInfo {
+  if (override) return { frame: visibleFrameFor(override), display: override, count: 1, fallback: false };
+  const js = `ObjC.import('AppKit'); const ss=$.NSScreen.screens; const p=ss.objectAtIndex(0).frame; const s=ss.objectAtIndex(${index}); const f=s.frame; const v=s.visibleFrame; JSON.stringify({count:ss.count, frame:{left:v.origin.x, top:(p.size.height-(v.origin.y+v.size.height)), width:v.size.width, height:v.size.height}, display:{width:f.size.width, height:f.size.height}})`;
+  let stdout: string;
   try {
-    return JSON.parse(execFileSync('osascript', ['-l', 'JavaScript', '-e', js], { encoding: 'utf8' }).trim()) as Rect;
+    stdout = execFileSync('osascript', ['-l', 'JavaScript', '-e', js], { encoding: 'utf8' });
   } catch {
-    return { left: 0, top: 30, width: 1920, height: 1250 };
+    return fallbackScreen();
   }
+  return parseScreenJson(stdout, index);
 }
 
 export class Demo {
@@ -626,7 +631,7 @@ export class Demo {
   async openGuestBrowser(url: string, file = R_PAPER): Promise<void> {
     this.computeLayout();
     if (!this.guestEditor) {
-      const guest = await this.window();
+      const guest = await this.window(this.layout.guestEditor);
       await this.place(guest, this.layout.guestEditor);
       this.guestEditor = guest;
       this.markEditorUp();
@@ -675,9 +680,9 @@ export class Demo {
     return this.o.headless ?? false;
   }
 
-  private async window(): Promise<{ context: BrowserContext; page: Page }> {
-    this.browser ??= await chromium.launch({ headless: this.headless, args: this.headless ? [] : ['--window-size=960,600'] });
-    const context = await this.browser.newContext({ viewport: this.headless ? { width: 960, height: 938 } : null });
+  private async window(rect: Rect): Promise<{ context: BrowserContext; page: Page }> {
+    this.browser ??= await chromium.launch({ headless: this.headless, args: this.headless ? [] : [`--window-size=${rect.width},${rect.height}`] });
+    const context = await this.browser.newContext({ viewport: this.headless ? viewportFor(rect) : null });
     const page = await context.newPage();
     // Before any navigation: a bad first render must leave its console and network behind.
     this.pageLogs.set(page, new PageLog(page));
@@ -692,20 +697,39 @@ export class Demo {
     await cdp.detach().catch(() => {});
   }
 
+  /** Looked up once per run: the display cannot change under a story, and the warning prints once. */
+  private screenInfo?: ScreenInfo;
+  private layoutRecorded = false;
+
   computeLayout(): Layout {
-    this.layout = computeLayout(screenFrame(this.o.screen), { guestTerminal: this.hasGuestTerminal });
+    if (!this.screenInfo) {
+      this.screenInfo = screenFrame(this.o.screen, this.o.display);
+      if (this.screenInfo.fallback) console.warn('warning: could not read the screen size (osascript failed); assuming a 1920 by 1250 visible frame');
+      const w = displayWarning(this.screenInfo.display);
+      if (w) console.warn(`warning: ${w}`);
+    }
+    this.layout = computeLayout(this.screenInfo.frame, { guestTerminal: this.hasGuestTerminal });
     return this.layout;
+  }
+
+  /** Record the geometry of the run once, when the host terminal opens. */
+  private recordLayout(): void {
+    if (this.layoutRecorded || !this.screenInfo) return;
+    this.layoutRecorded = true;
+    const d = layoutEventDetails(this.screenInfo, this.o.screen, this.layout, displayScale(this.screenInfo.frame));
+    this.record('layout', 'layout', `display ${d.display.width}x${d.display.height}, scale ${d.scale.toFixed(2)}`, d);
   }
 
   /** Open the host terminal window (the page the driver and a person type into). */
   async openHostTerminal(): Promise<void> {
     this.computeLayout();
+    this.recordLayout();
     await this.openTerminalWindow(this.hostTerminal, this.layout.hostTerminal);
     if (this.guestTerminal) await this.openTerminalWindow(this.guestTerminal, this.layout.guestTerminal);
   }
 
   private async openTerminalWindow(term: TerminalServer, rect: Rect | undefined): Promise<void> {
-    const w = await this.window();
+    const w = await this.window(rect ?? this.layout.hostTerminal);
     if (this.headless) {
       await w.page.goto(term.pageUrl);
     } else {
@@ -738,7 +762,7 @@ export class Demo {
   /** Open the two editors on the hub: browsers, or VS Code windows (an editor-only host, a clone guest). */
   async openEditors(): Promise<void> {
     if (this.kinds.host === 'browser') {
-      const host = await this.window();
+      const host = await this.window(this.layout.hostEditor);
       await this.place(host, this.layout.hostEditor);
       this.hostEditor = host;
       this.markEditorUp();
@@ -754,7 +778,7 @@ export class Demo {
         this.say('narration', 'Myra shares the hub URL with Maurice. He opens it in his browser and joins.');
         await new Promise((r) => setTimeout(r, 3500));
       }
-      const guest = await this.window();
+      const guest = await this.window(this.layout.guestEditor);
       await this.place(guest, this.layout.guestEditor);
       this.guestEditor = guest;
       this.markEditorUp();
