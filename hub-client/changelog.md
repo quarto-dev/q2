@@ -25,6 +25,7 @@ WASM rebuild is needed for a changelog-only edit.
 
 ### 2026-12-06
 
+- [`30fac33f1`](https://github.com/quarto-dev/q2/commits/30fac33f1): Preview editor sessions now open shared projects instead of cancelling the connection while removing the document ID from the URL
 - [`c171e63c9`](https://github.com/quarto-dev/q2/commits/c171e63c9): Browser-local projects now use fewer IndexedDB reads and transactions when saving, loading branches, and deleting data
 
 ### 2026-12-04
