@@ -35,6 +35,7 @@ mod braid_snapshot;
 mod build_agents_docs;
 mod build_all;
 mod build_engine_host_bundle;
+mod build_ge_demo_bundle;
 mod build_hub_client_embed;
 mod build_hub_mcp_bundle;
 mod build_q2_preview_spa;
@@ -551,6 +552,20 @@ enum Command {
     /// quarto-hub-mcp / quarto-sync-client / quarto-automerge-schema.
     BuildHubMcpBundle {},
 
+    /// Build the git-epochs demo bundle (macOS arm64 tarball).
+    ///
+    /// Builds the editor embed, the release `q2` and the extension, stages
+    /// the demo tree, writes `MANIFEST.json` and a `.tar.gz`.
+    BuildGeDemoBundle {
+        /// Stage from existing artifacts (`target/release/q2`, the
+        /// extension `dist`); the manifest records `"built": false`.
+        #[arg(long)]
+        skip_build: bool,
+        /// Output directory (default `target/ge-demo-bundle`).
+        #[arg(long)]
+        out: Option<std::path::PathBuf>,
+    },
+
     /// Rebuild the vendored React ES modules under `resources/js/react/`
     /// from the workspace `node_modules` (bd-react-components-a8flgldm).
     /// Runs `build.mjs` then `check.mjs` (jsdom smoke). The files are
@@ -767,6 +782,9 @@ fn main() -> Result<()> {
         Command::BuildQ2PreviewSpa {} => build_q2_preview_spa::run(),
         Command::BuildHubClientEmbed {} => build_hub_client_embed::run(),
         Command::BuildHubMcpBundle {} => build_hub_mcp_bundle::run(),
+        Command::BuildGeDemoBundle { skip_build, out } => {
+            build_ge_demo_bundle::run(build_ge_demo_bundle::Options { skip_build, out })
+        }
         Command::VendorReact {} => vendor_react::run(),
         Command::Vendored {
             action: VendoredAction::Outdated { json, id, group },
