@@ -24,15 +24,15 @@ use quarto_core::pipeline::render_qmd_to_preview_ast_with_capture;
 use quarto_core::project::drafts::RenderAudience;
 use quarto_core::project::render_scripts::RenderHost;
 use quarto_core::{
-    render_qmd_to_html, BinaryDependencies, DocumentInfo, Format, HtmlRenderConfig, ProjectConfig,
-    ProjectContext, QuartoError, RenderContext, RenderOptions, ResourceResolverContext,
+    BinaryDependencies, DocumentInfo, Format, HtmlRenderConfig, ProjectConfig, ProjectContext,
+    QuartoError, RenderContext, RenderOptions, ResourceResolverContext, render_qmd_to_html,
 };
 use quarto_error_reporting::{
-    diagnostic_to_json, with_source_file, DiagnosticMessage, JsonDiagnostic, JsonPass1Failure,
+    DiagnosticMessage, JsonDiagnostic, JsonPass1Failure, diagnostic_to_json, with_source_file,
 };
 use quarto_pandoc_types::ConfigValue;
 use quarto_sass::{
-    compile_theme_css, ThemeConfig, ThemeContext, BOOTSTRAP_RESOURCES, RESOURCE_PATH_PREFIX,
+    BOOTSTRAP_RESOURCES, RESOURCE_PATH_PREFIX, ThemeConfig, ThemeContext, compile_theme_css,
 };
 use quarto_source_map::SourceContext;
 use quarto_system_runtime::{SystemRuntime, WasmRuntime};
@@ -1718,10 +1718,10 @@ fn pandoc_request_envelope(
 /// `request`. A document inside a `_quarto.yml` project renders as the
 /// project's active page (R7): the request carries that page alone, with the
 /// project's metadata and `format:` layers applied. For a book chapter
-/// requested as typst, pdf or epub with `options.metadata` `{ 'book-scope': 'book' }` the request
+/// requested as typst, pdf, epub or docx with `options.metadata` `{ 'book-scope': 'book' }` the request
 /// is the whole book (R9); with `'chapter'` or no `book-scope` (the active page
 /// is the target, so it defaults to the chapter) it is the chapter alone, as
-/// docx and pptx always are. A page that is not a chapter is delivered alone
+/// pptx always is. A page that is not a chapter is delivered alone
 /// with the `Q-5-41` notice (`stats.book.scope` `'none'`), or, for `'book'`,
 /// the `Q-5-48` warning. `stats.book` is `{ scope: 'book' | 'chapter' | 'none', chapters }`
 /// in a book project, else `null`.
@@ -2754,7 +2754,7 @@ async fn render_project_active_page_to_response(
     // entry that created it (FR12); this function never wraps.
     runtime_arc: Arc<dyn SystemRuntime>,
 ) -> String {
-    use quarto_core::project::orchestrator::{project_type_for, ProjectPipeline, RenderMode};
+    use quarto_core::project::orchestrator::{ProjectPipeline, RenderMode, project_type_for};
     use quarto_core::project::pass2_renderer::{
         Pass2Payload, RenderToHtmlRenderer, RenderToPreviewAstRenderer,
     };
@@ -2979,7 +2979,7 @@ async fn render_project_active_page_to_response(
         .filter(|_| capture_untransformed_ast)
         .and_then(|_| {
             use pampa::wasm_entry_points::qmd_to_pandoc;
-            use pampa::writers::json::{write_with_config, JsonConfig};
+            use pampa::writers::json::{JsonConfig, write_with_config};
             let (ast, context) = qmd_to_pandoc(content).ok()?;
             let ast_ctx = pampa::pandoc::ASTContext {
                 filenames: vec![source_name.to_string()],
@@ -3154,8 +3154,8 @@ pub fn get_builtin_template(name: &str) -> String {
 // with quarto-doctemplate (pure Rust — no JS bridge involved).
 
 use quarto_project_create::{
-    choices_for, choices_grouped_by_path, create_project_from_choice, CreateFromChoiceOptions,
-    ScaffoldedFile, Surface,
+    CreateFromChoiceOptions, ScaffoldedFile, Surface, choices_for, choices_grouped_by_path,
+    create_project_from_choice,
 };
 
 /// A project choice for JSON serialization.
@@ -3361,8 +3361,8 @@ pub fn create_project(choice_id: &str, title: &str) -> String {
 // native and WASM targets.
 
 use quarto_lsp_core::{
-    analyze_document, get_semantic_tokens, Document, DocumentAnalysisJson, SemanticToken,
-    QMD_TOKEN_LEGEND,
+    Document, DocumentAnalysisJson, QMD_TOKEN_LEGEND, SemanticToken, analyze_document,
+    get_semantic_tokens,
 };
 
 /// Response for LSP analyze_document().
@@ -4097,7 +4097,7 @@ impl std::io::Write for JsStringSink {
 #[wasm_bindgen]
 pub fn parse_qmd_content(content: &str) -> JsValue {
     use pampa::wasm_entry_points::qmd_to_pandoc;
-    use pampa::writers::json::{write_with_config, JsonConfig};
+    use pampa::writers::json::{JsonConfig, write_with_config};
 
     match qmd_to_pandoc(content.as_bytes()) {
         Ok((pandoc, context)) => {

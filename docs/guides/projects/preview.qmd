@@ -97,11 +97,11 @@ your machine:
 - **Typst documents** (`format: typst` or `format: pdf`) show the PDF
   in the preview pane and re-render it as you type. A render that
   fails keeps the last good PDF on screen under an error banner.
-- **Books.** On a chapter of a book project, the Typst source, PDF and
-  EPUB entries come in pairs: **Download book as** renders the whole
+- **Books.** On a chapter of a book project, the Word, Typst source, PDF
+  and EPUB entries come in pairs: **Download book as** renders the whole
   book into one file named for the book (`My-Book.pdf`), and **This
-  chapter only** renders just the page you are on. (Word, OpenDocument
-  and PowerPoint have no whole-book output, so they always download the
+  chapter only** renders just the page you are on. (OpenDocument and
+  PowerPoint have no whole-book output, so they always download the
   page.) A page that is not listed in the book's `chapters` downloads on
   its own, with a notice (`Q-5-41`) saying why it is not the book.
 - **Import** reads docx, odt, rtf, epub and pptx files into a new

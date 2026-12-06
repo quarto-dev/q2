@@ -74,6 +74,7 @@ pub mod engine_registry_build;
 pub mod engine_resolution_corpus;
 pub mod engine_stage_driver;
 pub mod engine_visibility;
+pub mod epub_numbering_external;
 pub mod equation_numbering_pipeline;
 pub mod execute_dir;
 pub mod execution_policy;
