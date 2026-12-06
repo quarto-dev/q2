@@ -179,7 +179,7 @@ export interface StartOptions {
   content?: string;
   /**
    * The request's runtime-layer metadata. Its `book-scope` is sent only for formats that consolidate a book
-   * (typst, pdf, epub): `'book'` is the whole book ("Download book as"), `'chapter'` the page alone ("This chapter
+   * (docx, typst, pdf, epub): `'book'` is the whole book ("Download book as"), `'chapter'` the page alone ("This chapter
    * only"). Absent: the user did not choose (and the deps' default, if any, applies). A `'book'` for a page that is
    * not a chapter comes back as the page alone plus the `Q-5-41` notice. The controller reads the `book-scope` only
    * to decide which captures to fetch; Rust decides the scope.

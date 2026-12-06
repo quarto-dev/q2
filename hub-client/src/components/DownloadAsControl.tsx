@@ -99,8 +99,8 @@ export function DiagnosticList({ diagnostics }: { diagnostics: ListedDiagnostic[
   );
 }
 
-/** Formats that are a whole book when the document is a chapter; docx and pptx always download the active chapter. */
-const BOOK_FORMATS: readonly string[] = ['typst', TYPST_PDF_KEY, 'epub'];
+/** Formats that are a whole book when the document is a chapter; pptx always downloads the active chapter. */
+const BOOK_FORMATS: readonly string[] = ['docx', 'typst', TYPST_PDF_KEY, 'epub'];
 
 export default function DownloadAsControl({ formats, status, disabledReason, onSelect, book, onOpen, onCancel, onDismiss }: DownloadAsControlProps) {
   const [open, setOpen] = useState(false);
@@ -150,9 +150,10 @@ export default function DownloadAsControl({ formats, status, disabledReason, onS
                 </MenuItem>
               </Fragment>
             ) : (
-              // The plain entry of a format that consolidates a book means "this page", so it says so; the
-              // other formats have no whole-book output and send no `book-scope`.
-              <MenuItem key={f.key} onSelect={() => (BOOK_FORMATS.includes(f.key) ? onSelect(f, bookScopeMetadata('chapter')) : onSelect(f))}>
+              // The plain entry of a format that consolidates a book means "this page", so it says so, but only
+              // inside a book project: a standalone document sends no `book-scope` (the resolver would answer
+              // `chapter` with a Q-5-46 notice). The other formats have no whole-book output and send none.
+              <MenuItem key={f.key} onSelect={() => (book && BOOK_FORMATS.includes(f.key) ? onSelect(f, bookScopeMetadata('chapter')) : onSelect(f))}>
                 {f.label}
               </MenuItem>
             ),

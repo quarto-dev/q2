@@ -48,7 +48,7 @@ describe('download controller in the preview embed', () => {
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toMatch(/\/api\/preview\/render$/);
     expect(init.method).toBe('POST');
-    // No scope for docx (it has no whole-book output); no attribution without an editor history to read.
+    // No scope: this start() passed no metadata (the menu sends `book-scope` only from a book project); no attribution without an editor history to read.
     expect(JSON.parse(init.body as string)).toEqual({ path: 'doc.qmd', format: 'docx', content: '# edited but unsaved' });
     // (The Blob comes from Node's Response, not jsdom's Blob class, so check it by shape.)
     expect(save).toHaveBeenCalledTimes(1);

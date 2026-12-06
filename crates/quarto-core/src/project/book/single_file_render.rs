@@ -1440,6 +1440,23 @@ Some chapter text.\n";
         }
     }
 
+    /// docx (plan 4.2, characterization): a whole-book request mounts every
+    /// chapter's images and names the writer `docx`. `render_book_core` has no
+    /// format gate of its own, so this passes before docx joins
+    /// `format_consolidates_book`.
+    #[test]
+    fn docx_request_mounts_images_and_names_the_writer() {
+        let (_guard, root) = scratch_root();
+        images_book(&root, "");
+        let (request, _) =
+            request_via_core(&root, "docx", crate::pandoc_request::RequestPost::None);
+        assert_eq!(request.writer, "docx");
+        let got = mounted(&request, &root);
+        for expected in ["sub/local.png", "top.png", "img/a.png", "part.png"] {
+            assert!(got.iter().any(|g| g == expected), "{expected} in {got:?}");
+        }
+    }
+
     /// Margin citations leave `bibliography`/`csl` in the metadata for typst
     /// to read at compile time, so the pdf request carries the files, and the
     /// plain `typst` request needs none.
