@@ -1,7 +1,7 @@
 ---
 title: 'Epic: a macOS bundle of the git-epochs demo and playground'
 date: 2026-12-06
-description: 'Ship the git-epochs demo and playground from feature/git-epochs as a downloadable macOS bundle that colleagues can check, bootstrap, and run, with a display-adaptive layout, and outline a Docker and Xvfb stretch.'
+description: 'Ship the git-epochs demo and playground from feature/git-epochs as a downloadable macOS bundle that colleagues can check, bootstrap, and run, with a display-adaptive layout, and as an arm64 Docker image they watch and play in a browser tab.'
 status: draft
 ---
 
@@ -16,8 +16,11 @@ source checkout, a nightly Rust build with a WASM leg, Node 24, R, rv, uv, Playw
 it places windows for a 1920 by 1250 screen. This epic produces a macOS bundle that a colleague unpacks and starts with
 one script. The script checks the machine, offers to install what is missing (asking first), and runs the three stories
 (`hub-vscode-clone`, `hub-browser`, `vscode-share`) and the playground. The epic also makes the demo adapt to the
-display it runs on, and it outlines a Docker and Xvfb stretch that is detailed only after the bundle teaches us what is
-hard.
+display it runs on. Some colleagues will not want to run a downloaded bundle on their own Mac, so the epic also
+packages the demo as an arm64 Linux container image that runs the stories on a virtual display (Xvfb) and shows that
+display in a browser tab (noVNC), with the playground usable through the tab (block 5). Block 5 was an outline until
+the bundle was built; the macOS blocks went through without a hitch, with one behavior change (plan 1.5), and the
+2026-12-07 review rewrote block 5 in detail with what they taught.
 
 The bundle carries the tip of `feature/git-epochs` (`d04779997` when this epic was written; it is pushed, and the
 branch is unmerged). The older tag `git-epochs-demo-2026-11-25` is not used: Gordon asked to distribute the latest
@@ -40,9 +43,15 @@ Settled with Gordon on 2026-12-06. Plans cite these labels.
 | D9 | **The bundle is built locally by `cargo xtask build-ge-demo-bundle`**, run by Gordon on his Mac. It stages the tree and writes the tarball, a sha256 and a manifest. No CI is involved. |
 | D10 | **The demo adapts to the display.** Window rectangles keep today's proportions (two equal columns, editor and terminal split 3:1) and scale with the display. The floor is 1440 by 900 of the full display (a 13-inch MacBook's scaled size), not of the visible frame, which the menu bar and Dock make shorter. Below it the demo warns and still scales the same way. Above any size it just scales up. A `--display WxH` option simulates a display size. |
 | D11 | **The network spike is report-only.** It records what the stories contact and download, and the result is documented. A fallback for a hard dependency is a separate item, outside this epic. |
-| D12 | **Push only at the end.** The next agent pushes the epic's branch when every plan has landed and Gordon approves the push (with the explicit refspec, verified by `git ls-remote`), then runs CI in the background. The one exception is a block 5 step that needs CI (for an x86 check under `xvfb-run`). The epic branch merges into `feature/git-epochs` as one change at the end. |
-| D13 | **Block 5 (Docker and Xvfb) is an outline.** Titles and one-line goals only. Details are written after the bundle teaches what is hard. Development uses colima (below). |
+| D12 | **Push only at the end.** The next agent pushes the epic's branch when every plan has landed and Gordon approves the push (with the explicit refspec, verified by `git ls-remote`), then runs CI in the background. No step needs CI before then: the one exception D12 once allowed, an x86 check under `xvfb-run`, went away when D17 made block 5 arm64 only (revised 2026-12-07). The epic branch merges into `feature/git-epochs` as one change at the end. |
+| D13 | **Block 5 (Docker and Xvfb) is planned in detail** (revised 2026-12-07; it was an outline until the bundle taught what is hard, and the review that rewrote it used those lessons). Development uses colima (below). Decisions D15 to D20 govern it. |
 | D14 | **Acceptance.** All of: (1) all three stories pass with `--fast` from the unpacked bundle; (2) the same in a second macOS user account on Gordon's Mac, with no repository checkout (Homebrew and the Command Line Tools are shared with the first account); (3) the same on a reduced display, tested in that second account; (4) one paced `demo:all` run. The agent gives Gordon condensed copy-paste directions for the second account when plans 4.1 and 4.2 come up. |
+| D15 | **The container's job: watch and play** (2026-12-07). One command starts a container; one browser tab shows the container's whole virtual screen as a picture, with all the demo's windows (terminals, browser editors, VS Code) laid out by the demo's own layout code. The tab carries mouse and keyboard back, so a colleague can watch the paced stories and use the playground. The windows are not tabs of the viewer's browser: they are separate Chromium and Electron windows on the virtual screen. |
+| D16 | **Distribution: a `docker save` tarball** (2026-12-07). `cargo xtask build-ge-demo-image --save` writes `ge-demo-<commit>-linux-arm64.image.tar.gz` and its sha256, and the tarball is attached to the same GitHub release as the macOS bundle (D3: Gordon uploads). The Dockerfile is committed so anyone can rebuild. No registry. GitHub caps a release asset at 2 GiB, so the xtask fails early above 1.9 GiB; `--split` is the fallback. |
+| D17 | **arm64 only; colima on macOS** (2026-12-07). The image is `linux/arm64`, matching D4 and the colima VM. Only colima on macOS is tested. The README names the open-source options for other hosts, Docker Engine or Podman on Linux and Docker Engine in WSL2 or Podman Desktop on Windows, and says that they are untested and that Docker Desktop is proprietary and licensed. Intel and x86_64 hosts are not supported (emulating arm64 is too slow for Electron); an x86 image, and the x86 CI run that D12 once allowed, are deferred. |
+| D18 | **A window manager, and a localhost-only viewer** (2026-12-07). The image runs openbox on the virtual screen, so the playground has title bars, focus, and movable windows. The noVNC port is published only as `-p 127.0.0.1:6080:6080` and x11vnc listens on loopback inside the container, with no password; the desktop has a shell, so the port must never be published on another interface. A remote or shared host would need a password and TLS, which is outside this epic. |
+| D19 | **Block 5 may fix small Linux-only problems** (2026-12-07). Plans 5.2, 5.3 and 5.4 may fix a problem the Linux runs expose when the fix is Linux-only, behind a `process.platform` check or a pure helper that takes the platform, about 30 changed lines or fewer in one source file plus its test, with the failing test written first and no change to macOS behavior. Anything larger, and any change to the Rust workspace or hub-client, is recorded and brought to Gordon before work continues. Plan 1.5 is the precedent for why: a second environment found a bug in all three stories. |
+| D20 | **Block 5 acceptance.** All of: (G1) all three stories pass `--fast` in the container; (G2) the same from an image freshly loaded from the saved tarball (the image removed and the builder cache pruned first); (G3) one paced run watched through the noVNC tab in Gordon's own browser and judged legible; (G4) the playground starts and accepts input in a terminal, a browser editor, and VS Code. G1 and G2 are the agent's; G3 and G4 are Gordon's. |
 
 ## What the demo needs (facts, verified by reading)
 
@@ -83,15 +92,58 @@ ge-demo-<commit>/
 `cargo xtask build-ge-demo-bundle` produces `ge-demo-<commit>-darwin-arm64.tar.gz`, and its `.sha256`. It signs with minisign
 only when given a demo key.
 
-## Stretch: block 5, Docker and Xvfb
+## Block 5: the Docker image
 
-Outline only (D13). The audience is colleagues on Apple Silicon Macs, so an arm64 Linux image matches them. Gordon's
-colima VM (aarch64, Virtualization.Framework) can build and run it, and no real Linux machine is needed, but the VM is
-configured for 2 CPUs and 2 GiB, which is too small for a nightly Rust build with the WASM leg: resize it (for example
-`colima stop && colima start --cpu 6 --memory 12`) before block 5. Electron under Xvfb in a container usually needs
-`--no-sandbox` and a larger `--shm-size`. Colima cannot prove x86_64 behavior. The existing manual workflow
-`.github/workflows/vscode-extension-e2e.yml` already runs the extension flows under `xvfb-run` on `ubuntu-latest` and
-could cover that through a `workflow_dispatch` run (the one allowed use of CI before the final push, D12).
+For colleagues who would rather run a container than a downloaded bundle (D15). The audience is on Apple Silicon Macs,
+so an arm64 Linux image matches them (D17), and Gordon's colima VM (aarch64, Virtualization.Framework) builds and runs
+it natively. The VM is configured for 2 CPUs and 2 GiB, which cannot build this workspace: resize it, for example
+`colima stop && colima start --cpu 6 --memory 12 --disk 80`, before plans 5.0 and 5.1.
+
+```text
+host (macOS, colima)                     container ge-demo:<commit> (ubuntu 24.04, arm64, user demo)
+  docker run --rm --init --shm-size=2g     tini (PID 1)
+    -p 127.0.0.1:6080:6080 ...             entrypoint.sh
+                                             Xvfb :99  ($DISPLAY_SIZE, default chosen in plan 5.4)
+  browser tab                                openbox
+    http://127.0.0.1:6080/vnc.html  <------  websockify + noVNC (0.0.0.0:6080 in the container)
+                                             x11vnc (loopback only, no password)
+                                             node demo launcher  --display $DISPLAY_SIZE
+                                               VS Code (Electron), chromium windows, terminals
+                                             /opt/ge-demo/repo, bin/q2, browsers/, cache/, state/
+```
+
+How the work divides. Plan 5.0 is a report-only pre-study: in scratch containers, with no `q2`, it answers the questions
+that reading cannot settle (apt versions, noVNC's URL parameters and viewer detection, VS Code and Chromium on arm64 under
+Xvfb, `node-pty`, `rv sync`, the clipboard, screen-size legibility) and leaves a candidate package list. Plan 5.1 builds the Linux `q2` (release, with the editor embed) in a builder container, because
+the stories start `q2 preview --git track` hubs and the macOS binary cannot run there. Plan 5.2 is the spike: it runs
+the stories under Xvfb in a scratch container with that binary, starting from 5.0's note, fixes small Linux-only problems (D19), and records the
+exact package list. Plan 5.3 turns the list into the Dockerfile and entrypoint and adds `cargo xtask
+build-ge-demo-image`, which reuses the bundle's staging so the image and the bundle hold the same pruned tree. Plan 5.4
+adds the viewer (x11vnc and noVNC), the wait for a viewer before a paced run, the playground, and the default screen
+size. Plan 5.5 writes the tarball, checksum, notes and README section, and runs the acceptance gate (D20).
+
+What the macOS blocks taught that block 5 uses:
+
+- **A second environment finds latent bugs.** Plan 1.5: all three stories failed on a second account, from a wheel
+  gesture that scrolled 1.26 panes on macOS Chromium. Linux Chromium and Electron are a third environment, so D19 allows
+  small fixes in block 5 instead of treating the spike as report-only.
+- **Everything baked in removes the first-run network.** The bundle's first run downloads about 706 MB and the VS Code
+  download ignores `HTTPS_PROXY` (plan 1.4). The image bakes the packages, browsers and VS Code in at build time, so the
+  only run-time network is the iroh relays that `--share` stories contact.
+- **Same-root reruns were flaky** (plan 1.4), so containers run with `--rm` and fresh state; only logs leave, through an
+  optional `/out` mount.
+- **The staging code must be shared.** The bundle's build hardcodes darwin (the name, the `node-pty` darwin prebuild
+  check). Plan 5.3 refactors it by target so the image cannot drift from the bundle.
+- **Linux-specific facts found by reading** (plan 5.2 checks each): `node-pty` has no Linux prebuilds and compiles from
+  source; the journal wants R 4.3 and a source-only CRAN URL, so `rv sync` may compile packages; `screenFrame` reads the
+  display through `osascript` (the entrypoint passes `--display` instead); VS Code windows are placed through
+  `BrowserWindow.setBounds` and browser windows through CDP `Browser.setWindowBounds`.
+- **Mac keyboards.** A Command key press arrives as the Super key in a Linux desktop; the colleague must use Control.
+  The viewer page and the README say so.
+
+The existing manual workflow `.github/workflows/vscode-extension-e2e.yml` already runs the extension flows under
+`xvfb-run` on x86 `ubuntu-latest`. It does not run the demo stories and it is x86, so it is not evidence for the arm64
+image; an x86 image or CI run is deferred (D17).
 
 ## Risks
 
@@ -104,6 +156,17 @@ could cover that through a `workflow_dispatch` run (the one allowed use of CI be
   at real windows.
 - **Gatekeeper.** An unsigned bundle downloaded with a browser is quarantined; the README documents `xattr -dr
   com.apple.quarantine <dir>`.
+- **Image size against the release limit (block 5).** The image holds R, Chromium, VS Code and a Python environment. A
+  gzipped `docker save` could approach GitHub's 2 GiB limit per release asset; plan 5.3 records the size, and plan 5.5
+  fails early above 1.9 GiB, with `--split` as the fallback.
+- **Software rendering and timing (block 5).** The container has no GPU, so VS Code and Chromium render in software.
+  Paced timeouts were calibrated on macOS; plan 5.2 measures one paced run and records any step that times out.
+- **R packages on Linux (block 5).** The journal's source-only CRAN URL may make `rv sync` compile packages. That cost
+  belongs to image build time, never run time; plan 5.2 measures it.
+- **A localhost-only viewer is a security boundary (block 5).** The desktop has a shell. The README's run command
+  binds the port to `127.0.0.1` (D18), and a remote host would need a password and TLS.
+- **Untested runtimes (block 5).** Only colima on macOS is tested (D17); the README's list for Linux and Windows is a
+  recommendation.
 
 ## Human-only steps
 
@@ -111,10 +174,14 @@ could cover that through a `workflow_dispatch` run (the one allowed use of CI be
 - Create the release on GitHub, upload the assets, and name the tag (plan 2.3 writes the commands; plan 4.3 lists the
   owner steps).
 - Approve the push of the epic's branch at the end (the agent pushes and runs CI in the background, D12).
-- Resize the colima VM before block 5.
+- Resize the colima VM before plans 5.0 and 5.1: `colima stop && colima start --cpu 6 --memory 12 --disk 80`.
+- Block 5 acceptance (D20): watch one paced run through the noVNC tab, use the playground, choose the default screen
+  size (plans 5.4 and 5.5), and upload the image tarball to the release (plan 5.5 prints the commands).
 
 ## Out of scope
 
-- A `.app` wrapper, signing and notarization, Intel Macs, Windows, and Linux outside block 5.
+- A `.app` wrapper, signing and notarization, Intel Macs, and Windows. Linux is in scope only as the container's guest
+  (block 5).
+- An x86_64 image or an x86 CI run, a registry or published image, and a viewer password or TLS (D16, D17, D18).
 - Changes to what git epochs does. The demo's stories and the product behavior stay as on `feature/git-epochs`.
 - An offline fallback for first-run downloads (D11).

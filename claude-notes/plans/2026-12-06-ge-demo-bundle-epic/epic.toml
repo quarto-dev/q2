@@ -18,7 +18,8 @@ workspace = "workspace-4"
 [chains]
 # Hot-file chains (see the index's "Hot files"): plans 1.1, 1.2, 1.3 and 3.3 all edit demo/src/demo.ts, and 1.1 and 1.3
 # also edit demo/README.md. 1.2 after 1.1 and 3.3 after 1.3 are already dependencies; the chain orders the rest.
-demo-ts = ["1.3", "1.1", "1.2", "3.3", "1.5"]
+# Plan 5.2 (small Linux-only fixes, D19) edits demo.ts too and has no dependency on the earlier plans, so it joins the chain.
+demo-ts = ["1.3", "1.1", "1.2", "3.3", "1.5", "5.2"]
 
 [gates]
 plan = [
