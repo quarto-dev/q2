@@ -59,9 +59,6 @@ RUN rv sync && uv sync && cd / && rm -rf /tmp/warm
 # The staged tree. npm ci compiles node-pty (its install script falls back to node-gyp rebuild on Linux).
 COPY --chown=demo:demo repo /opt/ge-demo/repo
 WORKDIR /opt/ge-demo/repo
-USER root
-RUN npx --no-install playwright --version >/dev/null 2>&1 || true
-USER demo
 RUN npm_config_cache=/tmp/npm-cache npm ci --no-audit --no-fund && rm -rf /tmp/npm-cache
 USER root
 RUN npx playwright install-deps chromium && rm -rf /var/lib/apt/lists/*
