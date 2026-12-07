@@ -6,8 +6,12 @@
 //! Plan 5.3 of `claude-notes/plans/2026-12-06-ge-demo-bundle-epic/`.
 
 use anyhow::{Context, Result, bail};
+use flate2::{Compression, write::GzEncoder};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 
 use crate::build_ge_demo_bundle::{
     Target, build_extension, git, run_cmd, stage, step, write_manifest,
@@ -21,6 +25,10 @@ pub struct Options {
     pub allow_stale_q2: bool,
     /// Where the staged tree goes (default `target/ge-demo-image`).
     pub out: Option<PathBuf>,
+    /// After the build, write `docker save | gzip`, its `.sha256` and `IMAGE-NOTES.md` into the out directory.
+    pub save: bool,
+    /// The registry path for the printed push commands (default `ghcr.io/quarto-dev/git-epochs-demo`).
+    pub registry: Option<String>,
 }
 
 /// `ge-demo:<short commit>`, with `-dirty` when the staged tree had uncommitted changes.
@@ -86,6 +94,135 @@ pub fn check_docker_server(version_output: &str) -> Result<()> {
     );
 }
 
+/// GitHub's limit per release asset is 2 GiB; fail early below it so the surprise comes before the upload.
+pub const ASSET_LIMIT_BYTES: u64 = 1900 * 1024 * 1024;
+
+const DEFAULT_REGISTRY: &str = "ghcr.io/quarto-dev/git-epochs-demo";
+
+const IMAGE_NOTES_TEXT: &str =
+    include_str!("../../../vscode-sync-experiment/demo/image/IMAGE-NOTES.template.md");
+
+/// `ge-demo-<short commit>-linux-arm64.image.tar.gz`.
+pub fn image_tarball_name(manifest: &Value) -> String {
+    let commit = manifest["commit"].as_str().unwrap_or("unknown");
+    format!(
+        "{}.image.tar.gz",
+        crate::build_ge_demo_bundle::bundle_name_for(commit, Target::Linux)
+    )
+}
+
+/// The `.sha256` content for a file on disk, hashed in chunks (the tarball is too big to read into memory).
+/// Same two-space form as `build_ge_demo_bundle::sha256_line`.
+pub fn sha256_file_line(path: &Path, file_name: &str) -> Result<String> {
+    let mut f = std::fs::File::open(path).with_context(|| format!("opening {}", path.display()))?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    let hex: String = hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    Ok(format!("{hex}  {file_name}\n"))
+}
+
+/// Fail, naming the options, when the compressed tarball exceeds the release-asset limit.
+pub fn check_tarball_size(bytes: u64) -> Result<()> {
+    if bytes <= ASSET_LIMIT_BYTES {
+        return Ok(());
+    }
+    bail!(
+        "the compressed image is {:.2} GiB, above the 1.9 GiB limit for a release asset (GitHub allows 2 GiB); \
+         shrink the image, or publish it through the registry route instead",
+        bytes as f64 / (1024.0 * 1024.0 * 1024.0)
+    )
+}
+
+/// `ghcr.io/quarto-dev/git-epochs-demo:<short commit>` (with `-dirty` as `image_tag` adds it);
+/// `registry` replaces the path for a fork.
+pub fn registry_ref(manifest: &Value, registry: Option<&str>) -> String {
+    let tag = image_tag(manifest);
+    let version = tag.split_once(':').map_or("unknown", |(_, v)| v);
+    format!("{}:{version}", registry.unwrap_or(DEFAULT_REGISTRY))
+}
+
+/// The commands the owner runs to publish to the registry. The xtask only prints them.
+pub fn registry_commands(local_tag: &str, reference: &str) -> String {
+    format!(
+        "# Sign in once with a token that has the write:packages scope (and SSO authorization if the org requires it)\n\
+         docker login ghcr.io\n\
+         docker tag {local_tag} {reference}\n\
+         docker push {reference}\n"
+    )
+}
+
+/// The commands the owner runs to attach the tarball to the release that carries the macOS bundle.
+pub fn publish_commands(tarball_name: &str, image_out: &Path, bundle_out: &Path) -> String {
+    let tarball = image_out.join(tarball_name).display().to_string();
+    let sha = image_out
+        .join(format!("{tarball_name}.sha256"))
+        .display()
+        .to_string();
+    let release = bundle_out.join("RELEASE-NOTES.md").display().to_string();
+    let notes = image_out.join("IMAGE-NOTES.md").display().to_string();
+    let combined = image_out.join("COMBINED-NOTES.md").display().to_string();
+    format!(
+        "shasum -a 256 -c {sha}\n\
+         gh release upload <tag> {tarball} {sha} --repo quarto-dev/q2\n\
+         cat {release} {notes} > {combined}\n\
+         gh release edit <tag> --notes-file {combined}\n"
+    )
+}
+
+/// Fill the image-notes template from the manifest. The tag is the literal text `<tag>`.
+pub fn image_notes(manifest: &Value, registry: Option<&str>) -> String {
+    let get = |k: &str| match &manifest[k] {
+        Value::String(s) => s.clone(),
+        other => other.to_string(),
+    };
+    let dirty_note = if manifest["dirty"] == Value::Bool(true) {
+        "The working tree had uncommitted changes when this image was built."
+    } else {
+        ""
+    };
+    let tarball = image_tarball_name(manifest);
+    IMAGE_NOTES_TEXT
+        .replace("{{commit}}", &get("commit"))
+        .replace("{{built_at}}", &get("builtAt"))
+        .replace("{{vscode_version}}", &get("vscodeVersion"))
+        .replace("{{node_major}}", &get("nodeMajor"))
+        .replace("{{dirty_note}}", dirty_note)
+        .replace("{{tarball}}", &tarball)
+        .replace("{{image_tag}}", &image_tag(manifest))
+        .replace("{{ref}}", &registry_ref(manifest, registry))
+}
+
+/// `docker save <tag>` piped through gzip into `dest`; returns the compressed size.
+fn save_image(tag: &str, dest: &Path) -> Result<u64> {
+    let mut child = nested_command("docker")
+        .args(["save", tag])
+        .stdout(Stdio::piped())
+        .spawn()
+        .context("failed to run docker save")?;
+    let mut stdout = child.stdout.take().context("no stdout from docker save")?;
+    let file =
+        std::fs::File::create(dest).with_context(|| format!("creating {}", dest.display()))?;
+    let mut gz = GzEncoder::new(std::io::BufWriter::new(file), Compression::default());
+    std::io::copy(&mut stdout, &mut gz)?;
+    gz.finish()?.flush()?;
+    let status = child.wait()?;
+    if !status.success() {
+        bail!("docker save {tag} failed ({status})");
+    }
+    Ok(std::fs::metadata(dest)?.len())
+}
+
 pub fn run(opts: Options) -> Result<()> {
     let root = crate::verify::find_project_root()?;
     let docker_version = nested_command("docker")
@@ -145,6 +282,33 @@ pub fn run(opts: Options) -> Result<()> {
         run_cmd(&root, "docker", &arg_refs)
     })?;
     println!("✓ {tag}");
+
+    let registry = opts.registry.as_deref();
+    if opts.save {
+        let name = image_tarball_name(&m);
+        let tarball = out_dir.join(&name);
+        step(
+            &format!("docker save {tag} | gzip > {}", tarball.display()),
+            || {
+                let size = save_image(&tag, &tarball)?;
+                println!(
+                    "  compressed size: {:.2} GiB",
+                    size as f64 / (1024.0 * 1024.0 * 1024.0)
+                );
+                check_tarball_size(size)
+            },
+        )?;
+        std::fs::write(
+            out_dir.join(format!("{name}.sha256")),
+            sha256_file_line(&tarball, &name)?,
+        )?;
+        std::fs::write(out_dir.join("IMAGE-NOTES.md"), image_notes(&m, registry))?;
+        println!("\nTo publish the tarball (run by the owner; nothing here runs them):");
+        let bundle_out = root.join("target/ge-demo-bundle");
+        print!("{}", publish_commands(&name, &out_dir, &bundle_out));
+    }
+    println!("\nTo publish to the registry (run by the owner):");
+    print!("{}", registry_commands(&tag, &registry_ref(&m, registry)));
     Ok(())
 }
 
@@ -279,5 +443,153 @@ mod tests {
             .to_string();
         assert!(e.contains("linux/arm64"), "{e}");
         assert!(check_docker_server("").is_err());
+    }
+
+    // ---- plan 5.5: tarball, checksum, notes, registry route ----
+
+    #[test]
+    fn the_tarball_name_carries_the_commit_and_platform() {
+        let m = bundle::manifest_for(&input(false), bundle::Target::Linux);
+        assert_eq!(
+            image_tarball_name(&m),
+            "ge-demo-012345678-linux-arm64.image.tar.gz"
+        );
+    }
+
+    #[test]
+    fn the_streaming_hash_matches_the_in_memory_sha256_line() {
+        let dir = std::env::temp_dir().join(format!("ge-img-hash-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("t.bin");
+        let bytes: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
+        std::fs::write(&file, &bytes).unwrap();
+        let streamed = sha256_file_line(&file, "t.bin").unwrap();
+        assert_eq!(streamed, bundle::sha256_line(&bytes, "t.bin"));
+        // The two-space form `shasum -a 256 -c` accepts.
+        assert!(streamed.contains("  t.bin\n"), "{streamed}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_size_check_names_the_options_above_the_limit_and_passes_below() {
+        assert!(check_tarball_size(ASSET_LIMIT_BYTES).is_ok());
+        let e = check_tarball_size(ASSET_LIMIT_BYTES + 1)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("1.9 GiB"), "{e}");
+        assert!(e.contains("shrink") && e.contains("registry"), "{e}");
+    }
+
+    #[test]
+    fn the_registry_ref_is_the_short_commit_under_the_default_path() {
+        let m = bundle::manifest_for(&input(false), bundle::Target::Linux);
+        assert_eq!(
+            registry_ref(&m, None),
+            "ghcr.io/quarto-dev/git-epochs-demo:012345678"
+        );
+        let d = bundle::manifest_for(&input(true), bundle::Target::Linux);
+        assert_eq!(
+            registry_ref(&d, None),
+            "ghcr.io/quarto-dev/git-epochs-demo:012345678-dirty"
+        );
+        assert_eq!(
+            registry_ref(&m, Some("ghcr.io/someone/git-epochs-demo")),
+            "ghcr.io/someone/git-epochs-demo:012345678"
+        );
+    }
+
+    #[test]
+    fn the_registry_commands_tag_log_in_and_push_and_nothing_runs_them() {
+        let text = registry_commands(
+            "ge-demo:012345678",
+            "ghcr.io/quarto-dev/git-epochs-demo:012345678",
+        );
+        assert!(text.contains("docker login ghcr.io"), "{text}");
+        assert!(text.contains("write:packages"), "{text}");
+        assert!(
+            text.contains(
+                "docker tag ge-demo:012345678 ghcr.io/quarto-dev/git-epochs-demo:012345678\n"
+            ),
+            "{text}"
+        );
+        assert!(
+            text.contains("docker push ghcr.io/quarto-dev/git-epochs-demo:012345678"),
+            "{text}"
+        );
+        // The module prints these commands; it never runs `docker push` itself.
+        let source = include_str!("build_ge_demo_image.rs");
+        let runs_push = source
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .any(|l| l.contains("\"push\"") && !l.contains("assert"));
+        assert!(!runs_push, "the xtask must not run docker push");
+    }
+
+    #[test]
+    fn the_image_notes_are_filled_and_state_the_essentials() {
+        let m = bundle::manifest_for(&input(false), bundle::Target::Linux);
+        let notes = image_notes(&m, None);
+        assert!(!notes.contains("{{"), "unfilled placeholder: {notes}");
+        assert!(notes.contains(COMMIT), "{notes}");
+        assert!(notes.contains("arm64 hosts only"), "{notes}");
+        assert!(
+            notes.contains("shasum -a 256 -c ge-demo-012345678-linux-arm64.image.tar.gz.sha256"),
+            "{notes}"
+        );
+        assert!(
+            notes.contains("docker load < ge-demo-012345678-linux-arm64.image.tar.gz"),
+            "{notes}"
+        );
+        assert!(
+            notes.contains("docker run --rm --init --shm-size=2g -p 127.0.0.1:6080:6080 ge-demo:012345678 stories"),
+            "{notes}"
+        );
+        assert!(notes.contains("Control, not Command"), "{notes}");
+        let r = "ghcr.io/quarto-dev/git-epochs-demo:012345678";
+        assert!(notes.contains(&format!("docker pull {r}")), "{notes}");
+        assert!(notes.contains(&format!("{r} stories")), "{notes}");
+    }
+
+    #[test]
+    fn the_dirty_note_appears_only_for_a_dirty_tree() {
+        let clean = image_notes(
+            &bundle::manifest_for(&input(false), bundle::Target::Linux),
+            None,
+        );
+        assert!(!clean.contains("uncommitted"), "{clean}");
+        let dirty = image_notes(
+            &bundle::manifest_for(&input(true), bundle::Target::Linux),
+            None,
+        );
+        assert!(dirty.contains("uncommitted"), "{dirty}");
+    }
+
+    #[test]
+    fn the_publish_commands_use_the_tag_placeholder_and_joined_paths() {
+        let image_out = Path::new("/o/image");
+        let bundle_out = Path::new("/o/bundle");
+        let text = publish_commands("t.image.tar.gz", image_out, bundle_out);
+        let tarball = image_out.join("t.image.tar.gz").display().to_string();
+        let sha = image_out
+            .join("t.image.tar.gz.sha256")
+            .display()
+            .to_string();
+        assert!(
+            text.contains(&format!(
+                "gh release upload <tag> {tarball} {sha} --repo quarto-dev/q2"
+            )),
+            "{text}"
+        );
+        let combined = image_out.join("COMBINED-NOTES.md").display().to_string();
+        let release = bundle_out.join("RELEASE-NOTES.md").display().to_string();
+        let image_notes_path = image_out.join("IMAGE-NOTES.md").display().to_string();
+        assert!(
+            text.contains(&format!("cat {release} {image_notes_path} > {combined}")),
+            "{text}"
+        );
+        assert!(
+            text.contains(&format!("gh release edit <tag> --notes-file {combined}")),
+            "{text}"
+        );
     }
 }

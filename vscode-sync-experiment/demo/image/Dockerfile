@@ -8,6 +8,9 @@
 # change per commit (the staged tree, then q2), so a rebuild after a demo change repeats only the last few.
 FROM ubuntu:24.04
 
+# Links a GHCR package to the repository (its permissions and README).
+LABEL org.opencontainers.image.source="https://github.com/quarto-dev/q2"
+
 ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
 
 # Display and window manager (D18), the shell and tools the demo calls, the native build of node-pty (it has no arm64

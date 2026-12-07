@@ -589,6 +589,14 @@ enum Command {
         /// Where the staged tree goes (default `target/ge-demo-image`).
         #[arg(long)]
         out: Option<std::path::PathBuf>,
+        /// After the build, write the gzipped `docker save` tarball, its
+        /// `.sha256` and `IMAGE-NOTES.md` into the out directory.
+        #[arg(long)]
+        save: bool,
+        /// Registry path for the printed push commands
+        /// (default `ghcr.io/quarto-dev/git-epochs-demo`).
+        #[arg(long)]
+        registry: Option<String>,
     },
 
     /// Rebuild the vendored React ES modules under `resources/js/react/`
@@ -820,10 +828,14 @@ fn main() -> Result<()> {
             skip_q2_build,
             allow_stale_q2,
             out,
+            save,
+            registry,
         } => build_ge_demo_image::run(build_ge_demo_image::Options {
             skip_q2_build,
             allow_stale_q2,
             out,
+            save,
+            registry,
         }),
         Command::VendorReact {} => vendor_react::run(),
         Command::Vendored {
