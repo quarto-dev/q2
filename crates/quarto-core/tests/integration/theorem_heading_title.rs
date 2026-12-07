@@ -92,7 +92,10 @@ number-sections: true
         "{label}: the leading headings must not become sections:
 {heading}"
     );
-    assert_eq!(heading, named, "{label}: heading form differs from name= form");
+    assert_eq!(
+        heading, named,
+        "{label}: heading form differs from name= form"
+    );
 }
 
 #[test]
