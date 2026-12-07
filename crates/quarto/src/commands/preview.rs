@@ -278,6 +278,8 @@ async fn run(args: PreviewArgs) -> Result<()> {
                 Ok(quarto_hub::upstream::UpstreamConfig {
                     url: url.clone(),
                     index_doc_id: parse_project_ref(project)?,
+                    token_source: None,
+                    record: Default::default(),
                 })
             },
         )

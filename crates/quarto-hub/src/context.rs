@@ -392,7 +392,8 @@ impl HubContext {
             // an error, not an empty project.
             crate::upstream::connect_upstream(&repo, upstream, &share_policy).await?;
             let index = crate::upstream::load_upstream_index(&repo, &upstream.index_doc_id).await?;
-            info!(index_doc_id = %index.document_id(), "Loaded upstream project index");
+            // Not the id: it is a bearer token to the upstream.
+            info!("Loaded upstream project index");
             crate::upstream::prefetch_files(&repo, &index);
             index
         } else {

@@ -42,13 +42,6 @@ async-trait.workspace = true
 # quarto-preview/re_execute.rs: engine execution must not block the reactor).
 pollster = { workspace = true }
 
-# Our own websocket dial with an Authorization: Bearer header. We construct the
-# transport ourselves (producing raw bytes for samod's Transport), so the
-# tungstenite version is independent of samod's beyond the byte boundary — but
-# we match 0.27 to avoid a duplicate in the tree.
-tokio-tungstenite = { version = "0.27.0", features = ["native-tls"] }
-tungstenite = { version = "0.27.0" }
-
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "io-util", "time"] }
 futures = "0.3"
 url = "2.5"
