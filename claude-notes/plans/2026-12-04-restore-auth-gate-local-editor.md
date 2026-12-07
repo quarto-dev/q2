@@ -377,7 +377,7 @@ Run the full matrix in Chromium. Run smoke plus DOCX import, DOCX/PDF export, PD
 
 - [x] Run `npm run build:editor-profiles -w hub-client`, `npm run test:e2e:local-editor -w hub-client`, `cargo nextest run -p quarto-preview --test integration editor_ui`, the ordinary full build, and all focused regression suites. Do not invoke the two profile builds separately in this verification leg.
 - [x] Record in the implementation report that the tests served only static files from two origins, that no q2 binary or application backend was launched, and the measured storage-performance results.
-- [ ] Commit at a clean boundary with the required changelog follow-up; do not push.
+- [x] Commit at a clean boundary with the required changelog follow-up; do not push.
 
 Phase 4 verification, 2026-12-07:
 

@@ -23,6 +23,10 @@ WASM rebuild is needed for a changelog-only edit.
 
 -->
 
+### 2026-12-07
+
+- [`49f30175e`](https://github.com/quarto-dev/q2/commits/49f30175e): The browser-local editor can now be built as a standalone static site with bundled document conversion, PDF preview, persistent browser projects, and cross-origin preview isolation
+
 ### 2026-12-06
 
 - [`b7c08ae2f`](https://github.com/quarto-dev/q2/commits/b7c08ae2f): Browser-local projects now support safe create/edit/reload workflows with sandboxed previews, browser conversion, single-tab locking, and rescue downloads when persistence fails
