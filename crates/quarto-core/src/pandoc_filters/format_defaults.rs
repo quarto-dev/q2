@@ -674,10 +674,7 @@ mod tests {
             highlight_pair(&highlight_args(&both, FormatIdentifier::Docx)).as_deref(),
             Some("tango")
         );
-        let dark_only = map_value(&[(
-            "highlight-style",
-            map_value(&[("dark", s("zenburn"))]),
-        )]);
+        let dark_only = map_value(&[("highlight-style", map_value(&[("dark", s("zenburn"))]))]);
         assert_eq!(
             highlight_pair(&highlight_args(&dark_only, FormatIdentifier::Docx)).as_deref(),
             Some("zenburn")

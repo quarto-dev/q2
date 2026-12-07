@@ -392,9 +392,7 @@ fn docx_keyword_token_style(extra_yaml: &str) -> String {
     let input_path = project_dir.join("hl.qmd");
     write(
         &input_path,
-        &format!(
-            "---\ntitle: HL\n{extra_yaml}---\n\n```python\ndef f():\n    return 1\n```\n"
-        ),
+        &format!("---\ntitle: HL\n{extra_yaml}---\n\n```python\ndef f():\n    return 1\n```\n"),
     );
     let runtime: Arc<dyn SystemRuntime> = Arc::new(NativeRuntime::new());
     let result = render_document_to_file(
