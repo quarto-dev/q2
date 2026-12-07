@@ -133,7 +133,7 @@ function previewFontFamilies(runner: NonNullable<ChainRunners['typst']>) {
 /**
  * The browser-side dependencies shared by the download controller and the PDF preview's. `defaults` is
  * the metadata every request carries: `bookScopeMetadata('chapter')` is the page alone, `'book'` the whole
- * book for typst, pdf and epub (R9); `undefined` sends none (the user did not choose; the active page is the
+ * book for docx, typst, pdf and epub (R9); `undefined` sends none (the user did not choose; the active page is the
  * target, so Rust treats it as the chapter). A click that carries its own metadata (the menu's "Download book
  * as" and "This chapter only") is merged over it through `buildRequest`'s sixth argument.
  */
@@ -228,7 +228,7 @@ export function getDownloadController(): DownloadController {
         })
       : new DownloadController({
           // No default metadata: the menu sends a `book-scope` explicitly for the formats that consolidate a book
-          // ('book' for "Download book as", 'chapter' for the rest), and none for docx, odt, pptx, html.
+          // ('book' for "Download book as", 'chapter' for the rest), and none for odt, pptx, html.
           ...wasmDeps(undefined),
           save: saveBlob,
           onPdf: (pdf, info) => pdfListeners.forEach((l) => l(pdf, info)),

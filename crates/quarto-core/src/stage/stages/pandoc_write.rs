@@ -901,6 +901,9 @@ impl PandocWriteStage {
         // is computed from the same fully resolved `Block` list, not
         // from `DocumentProfile.outline` (see the two functions' doc
         // comments for why).
+        if ctx.format.identifier == FormatIdentifier::Docx {
+            insert_docx_toc_title(&mut doc.ast.meta);
+        }
         let shift_heading_level_by = if is_typst {
             insert_typst_section_numbering(&mut doc.ast.meta);
             shift_heading_level_by_for(&doc.ast.blocks, &doc.ast.meta)
@@ -1898,6 +1901,30 @@ fn resolve_user_template_path(
 /// `shift_heading_level_by_for` — it's safe to compute from any snapshot
 /// of the resolved metadata, including right here at the wire-format
 /// cut.
+/// Quarto 1 sets `toc-title` from the `toc-title-document` language term for
+/// every non-AST format (`command/render/pandoc.ts:511-513`), so a docx table
+/// of contents reads `Table of contents` (localized), not Pandoc's
+/// `Table of Contents`. A user's `toc-title` wins; nothing is set when the
+/// table of contents is off. Done in metadata rather than as a
+/// `--metadata` argument so the docx argv stays the recorded one.
+fn insert_docx_toc_title(meta: &mut quarto_pandoc_types::ConfigValue) {
+    if meta.get("toc").and_then(|v| v.as_bool()) != Some(true) || meta.get("toc-title").is_some() {
+        return;
+    }
+    let Some(term) = LanguageTerms::from_meta(meta)
+        .and_then(|t| t.get("toc-title-document").map(str::to_string))
+    else {
+        return;
+    };
+    meta.insert_path(
+        &["toc-title"],
+        quarto_pandoc_types::ConfigValue::new_string(
+            term,
+            quarto_source_map::SourceInfo::generated(quarto_source_map::By::programmatic_config()),
+        ),
+    );
+}
+
 fn insert_typst_section_numbering(meta: &mut quarto_pandoc_types::ConfigValue) {
     if meta.get("number-sections").and_then(|v| v.as_bool()) == Some(true) {
         meta.insert_path(

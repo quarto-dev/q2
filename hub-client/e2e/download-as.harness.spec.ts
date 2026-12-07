@@ -49,15 +49,16 @@ test('disabled: aria-disabled, described by text, and the explanation is visible
   await expect(page.getByTestId('neither-pane')).toContainText('latex');
 });
 
-test('a book chapter\'s menu: "Download book as" and "This chapter only" per format, docx keeps one entry', async ({ page }) => {
+test('a book chapter\'s menu: "Download book as" and "This chapter only" per format, docx and epub both offer the book', async ({ page }) => {
   await bootHarness(page, 'download-as-book', '.top-bars', 'light');
   await page.locator(BUTTON).click();
   const items = page.getByRole('menuitem');
-  await expect(items).toHaveCount(3);
-  await expect(items.nth(0)).toHaveText('Word');
-  await expect(items.nth(1)).toHaveText('Download book as EPUB (.epub)');
-  await expect(items.nth(2)).toContainText('This chapter only');
-  await items.nth(1).click();
+  await expect(items).toHaveCount(4);
+  await expect(items.nth(0)).toHaveText('Download book as Word');
+  await expect(items.nth(1)).toContainText('This chapter only');
+  await expect(items.nth(2)).toHaveText('Download book as EPUB (.epub)');
+  await expect(items.nth(3)).toContainText('This chapter only');
+  await page.getByRole('menuitem', { name: 'Download book as EPUB (.epub)' }).click();
   await expect(page.getByRole('status', { name: 'Download status' })).toHaveText('Book downloaded (3 chapters)');
 });
 

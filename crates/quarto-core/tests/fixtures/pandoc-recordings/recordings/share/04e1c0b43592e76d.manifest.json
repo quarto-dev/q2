@@ -206,8 +206,8 @@
   },
   {
     "path": "filters/crossref/format.lua",
-    "size": 8088,
-    "sha256": "7220ab63d168e658327db6fbea1a0ff821cfd9edc1076323086ee27bbe543eb4"
+    "size": 8684,
+    "sha256": "879ca9d2d4a1e0933ce85f3a2fb310baaa50580e06af16fd36504f9020a1d392"
   },
   {
     "path": "filters/crossref/index.lua",
@@ -1091,8 +1091,8 @@
   },
   {
     "path": "filters/quarto2-shim.lua",
-    "size": 36927,
-    "sha256": "cdc9b7be5ffb6a181c428c170ed032aa0f22ca3675dcf82259bdd496af9dcd10"
+    "size": 37527,
+    "sha256": "e8bed9d75117295d9187526599ef86c5900a6e1227ec7ab877ad3f0a141c8704"
   },
   {
     "path": "filters/rmarkdown/pagebreak.lua",

@@ -530,7 +530,7 @@ fn contains_file(dir: &Path, name: &str) -> bool {
 
 #[test]
 fn a_whole_book_render_in_an_unsupported_format_is_refused_and_a_chapter_is_not() {
-    let f = book("format: docx\n", PLAIN);
+    let f = book("format: pptx\n", PLAIN);
     let out = q2(&f.dir, &[]);
     assert!(!out.status.success(), "{}", text(&out));
     assert!(text(&out).contains("Q-5-33"), "{}", text(&out));
@@ -540,14 +540,14 @@ fn a_whole_book_render_in_an_unsupported_format_is_refused_and_a_chapter_is_not(
     if pandoc_available() {
         let out = q2(&f.dir, &["one.qmd"]);
         assert!(out.status.success(), "{}", text(&out));
-        assert_eq!(outputs(&f.dir), ["one.docx"], "{}", text(&out));
+        assert_eq!(outputs(&f.dir), ["one.pptx"], "{}", text(&out));
     }
 }
 
 #[test]
-fn to_docx_on_a_whole_book_names_to_and_on_a_chapter_renders_the_chapter() {
+fn to_pptx_on_a_whole_book_names_to_and_on_a_chapter_renders_the_chapter() {
     let f = book("format:\n  typst:\n    output-ext: typ\n", PLAIN);
-    let out = q2(&f.dir, &["--to", "docx"]);
+    let out = q2(&f.dir, &["--to", "pptx"]);
     assert!(!out.status.success(), "{}", text(&out));
     assert!(text(&out).contains("Q-5-33"), "{}", text(&out));
     assert!(text(&out).contains("--to"), "{}", text(&out));
@@ -558,9 +558,9 @@ fn to_docx_on_a_whole_book_names_to_and_on_a_chapter_renders_the_chapter() {
     );
 
     if pandoc_available() {
-        let out = q2(&f.dir, &["one.qmd", "--to", "docx"]);
+        let out = q2(&f.dir, &["one.qmd", "--to", "pptx"]);
         assert!(out.status.success(), "{}", text(&out));
-        assert_eq!(outputs(&f.dir), ["one.docx"], "{}", text(&out));
+        assert_eq!(outputs(&f.dir), ["one.pptx"], "{}", text(&out));
     }
 }
 

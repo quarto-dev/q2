@@ -288,7 +288,12 @@ fn reroot(request: &mut PandocRequest, new_root: &Path) {
 
 /// Run `request` in real pandoc (writing `files` at their absolute paths
 /// first) and return the produced output file's text.
-fn replay_in_pandoc(mut request: PandocRequest, scratch_root: &Path) -> String {
+fn replay_in_pandoc(request: PandocRequest, scratch_root: &Path) -> String {
+    String::from_utf8(replay_bytes(request, scratch_root)).expect("text output")
+}
+
+/// As [`replay_in_pandoc`], for a binary output such as a docx zip.
+fn replay_bytes(mut request: PandocRequest, scratch_root: &Path) -> Vec<u8> {
     reroot(&mut request, &scratch_root.join("share"));
     let runtime = NativeRuntime::new();
     let pandoc = runtime
@@ -297,7 +302,7 @@ fn replay_in_pandoc(mut request: PandocRequest, scratch_root: &Path) -> String {
     PandocWriteStage::new()
         .execute(&request, &pandoc)
         .expect("pandoc runs the request");
-    std::fs::read_to_string(&request.output_path).expect("pandoc wrote the output")
+    std::fs::read(&request.output_path).expect("pandoc wrote the output")
 }
 
 /// What native `q2 render` writes for the book: the kept `.typ`.
@@ -332,6 +337,82 @@ fn comparable(text: &str, roots: &[&Path]) -> String {
         out = out.replace(&root.to_string_lossy().replace('\\', "/"), "<ROOT>");
     }
     out.replace(&constants().share_root, "<SHARE>")
+}
+
+/// What native `q2 render` writes for the docx book: the output zip's bytes.
+fn native_docx(root: &Path) -> Vec<u8> {
+    let runtime: Arc<dyn SystemRuntime> = Arc::new(NativeRuntime::new());
+    let mut project = ProjectContext::discover(root, runtime.as_ref()).unwrap();
+    let project_type = project_type_for(&project);
+    let format = Format::from_format_string("docx").unwrap();
+    let options = RenderToFileOptions {
+        execution_policy: ExecutionPolicy::None,
+        ..Default::default()
+    };
+    let mut pipeline = ProjectPipeline::new(
+        &mut project,
+        project_type,
+        format,
+        "docx",
+        &options,
+        runtime,
+    );
+    let summary = pollster::block_on(pipeline.run_with_book_support()).expect("native render");
+    assert_eq!(summary.outputs.len(), 1, "{summary:?}");
+    std::fs::read(&summary.outputs[0].output_path).expect("native docx")
+}
+
+/// Plan 4.2: the whole-book docx request, replayed in real pandoc, equals the
+/// native docx in text and media (compared through `side_from_zip`, which
+/// ignores zip timestamps, relationship ids and bookmark ids).
+#[test]
+fn whole_book_docx_request_equals_native() {
+    use super::opr_parity_zip::{ZipKind, side_from_zip};
+    let (_g, root) = scratch();
+    parity_book(&root);
+    unsafe { std::env::set_var("SOURCE_DATE_EPOCH", "1700000000") };
+
+    let native = native_docx(&root);
+
+    let out = render(&root.join("one.qmd"), "docx", Some(BookScope::Book));
+    assert_eq!(
+        out.book.as_ref().expect("a book outcome").scope,
+        ResolvedBookScope::Book
+    );
+    let from_request = replay_bytes(request_of(out), &root);
+
+    let a = side_from_zip(&native, ZipKind::Docx).expect("native docx reads");
+    let b = side_from_zip(&from_request, ZipKind::Docx).expect("request docx reads");
+    assert_eq!(a.figures, b.figures, "media lists differ");
+    assert!(!a.figures.is_empty(), "not vacuous: media are present");
+    if a.text != b.text {
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR"));
+        std::fs::write(dir.join("r9-native-docx.txt"), &a.text).unwrap();
+        std::fs::write(dir.join("r9-request-docx.txt"), &b.text).unwrap();
+        panic!("request docx differs from native; see target/tmp/r9-native-docx.txt");
+    }
+    for expected in ["Preface", "Title Only Chapter", "Appendix Alpha"] {
+        assert!(a.text.contains(expected), "native docx lacks {expected}");
+    }
+}
+
+/// Plan 4.2: an explicit scope decides a docx request; an absent scope is the
+/// chapter (the active page).
+#[test]
+fn docx_request_scope_book_chapter_and_absent() {
+    let (_g, root) = scratch();
+    small_book(&root);
+    for (scope, expected, whole) in [
+        (Some(BookScope::Book), ResolvedBookScope::Book, true),
+        (Some(BookScope::Chapter), ResolvedBookScope::Chapter, false),
+        (None, ResolvedBookScope::Chapter, false),
+    ] {
+        let out = render(&root.join("one.qmd"), "docx", scope);
+        assert_eq!(out.book.as_ref().unwrap().scope, expected, "{scope:?}");
+        let text = plain_text(&request_of(out));
+        assert_eq!(text.contains("Second chapter"), whole, "{scope:?}");
+        assert!(text.contains("First chapter"), "{scope:?}");
+    }
 }
 
 #[test]
@@ -631,7 +712,7 @@ fn chapter_scope_is_the_active_chapter_alone() {
 }
 
 #[test]
-fn docx_and_pptx_on_a_chapter_stay_chapter_only_without_a_warning() {
+fn docx_and_pptx_without_a_scope_stay_chapter_only_without_a_warning() {
     let (_g, root) = scratch();
     small_book(&root);
     for format in ["docx", "pptx"] {
@@ -746,10 +827,10 @@ fn chapter_scope_on_a_page_outside_the_book_is_that_page_with_the_info_notice() 
 }
 
 #[test]
-fn an_explicit_book_for_docx_and_pptx_is_ignored_with_a_warning() {
+fn an_explicit_book_for_pptx_is_ignored_with_a_warning() {
     let (_g, root) = scratch();
     small_book(&root);
-    for format in ["docx", "pptx"] {
+    for format in ["pptx"] {
         for scope in [BookScope::Book, BookScope::Chapter] {
             let out = render(&root.join("one.qmd"), format, Some(scope));
             // Only a request for the book cannot be honoured; `chapter` is
