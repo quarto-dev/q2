@@ -7,10 +7,9 @@
 # Under 3.2 an empty array expands as ${arr[@]+"${arr[@]}"}. A check_* function that finds something missing returns
 # non-zero, so call it as `check_x || rc=$?`.
 #
-# Plan 3.1 of claude-notes/plans/2026-12-06-ge-demo-bundle-epic/ wrote the skeleton and --check; plan 3.2 adds
-# --bootstrap and plan 3.3 the launcher.
+# Plan 3.1 of claude-notes/plans/2026-12-06-ge-demo-bundle-epic/ wrote the skeleton and --check; plan 3.2 added
+# --bootstrap; plan 3.3 adds the launcher.
 
-# shellcheck disable=SC2034  # NODE_BIN_DIR and ASSUME_YES are read by the --bootstrap and launcher plans (3.2, 3.3)
 set -euo pipefail
 
 # The floor below which the demo warns that the display is small. Equal to MIN_DISPLAY in demo/src/layout.ts
@@ -38,8 +37,8 @@ Usage: ./run-demo.sh [--check | --bootstrap [--yes] | --cleanup | --help]
 
   --check       Report each prerequisite, the display size and the command that fixes anything missing.
                 Changes nothing on this machine.
-  --bootstrap   Install what is missing (plan 3.2).
-  --yes         With --bootstrap: do not ask before each install.
+  --bootstrap   Install what is missing, asking before each step. Homebrew itself is never installed for you.
+  --yes         With --bootstrap: do not ask before each install (required when stdin is not a terminal).
   --cleanup     Remove the demo's temporary state (plan 3.3).
   --help        Show this help.
 USAGE
@@ -301,6 +300,149 @@ do_check() {
   fi
 }
 
+# ---- bootstrap ----
+
+RV_INSTALL_URL=https://a2-ai.github.io/rv-docs/install.sh
+
+# Everything the demo downloads or caches lives inside the bundle (D8). Plan 3.3 exports the same variables at run time.
+export_cache_env() {
+  export PLAYWRIGHT_BROWSERS_PATH="$BROWSERS_DIR"
+  export UV_CACHE_DIR="$BUNDLE_ROOT/cache/uv"
+  export RV_CACHE_DIR="$BUNDLE_ROOT/cache/rv"
+}
+
+# Put the accepted Node (PATH or the keg-only formula) first, so npm, npx and the VS Code downloader find it.
+use_node_path() {
+  QUIET=1 check_node || true
+  if [ -n "$NODE_BIN_DIR" ]; then
+    PATH="$NODE_BIN_DIR:$PATH"
+    export PATH
+  fi
+}
+
+OFFERED=0
+DECLINED=0
+FAILED=0
+
+# ask: prints the prompt and reads one answer. End-of-file (Ctrl-D) counts as no, and since the input has ended, as no
+# for every later prompt too.
+EOF_SEEN=0
+ask() {
+  local ans=n
+  if [ "$EOF_SEEN" = 1 ]; then
+    echo "Run it? [y/N] n (input ended)"
+    return 1
+  fi
+  if [ "$ASSUME_YES" = 1 ]; then
+    echo "Running it without asking (--yes)."
+    return 0
+  fi
+  printf 'Run it? [y/N] '
+  read -r ans || { echo; ans=n; EOF_SEEN=1; }
+  case "$ans" in
+    y | Y | yes | YES | Yes) return 0 ;;
+  esac
+  return 1
+}
+
+# offer <check function> <title> <network note> <command to show> <runner function>
+offer() {
+  local rc=0
+  QUIET=1 "$1" || rc=$?
+  [ "$rc" = 1 ] || return 0
+  OFFERED=$((OFFERED + 1))
+  echo
+  echo "== $2"
+  echo "   command: $4"
+  echo "   network: $3"
+  if ask; then
+    if "$5"; then
+      echo "   done"
+    else
+      FAILED=$((FAILED + 1))
+      echo "   FAILED: $4" >&2
+    fi
+  else
+    DECLINED=$((DECLINED + 1))
+    echo "   skipped"
+  fi
+}
+
+run_brew_node() {
+  "$BREW_BIN" install "node@$NODE_MAJOR"
+  use_node_path
+}
+run_brew_uv() { "$BREW_BIN" install uv; }
+run_brew_r() { "$BREW_BIN" install --cask r; }
+run_rv() { curl -sSL "$RV_INSTALL_URL" | /bin/bash; }
+run_npm_ci() {
+  use_node_path
+  (cd "$REPO_DIR" && npm ci --no-audit --no-fund)
+}
+run_chromium() {
+  use_node_path
+  (cd "$REPO_DIR" && npx playwright install chromium)
+}
+# The demo's own downloader, so the cache path and version have one source of truth (plan 2.2's fetch-vscode.mjs).
+run_vscode() {
+  use_node_path
+  (cd "$REPO_DIR" && QUARTO_HUB_E2E_VSCODE_VERSION="$VSCODE_VERSION" node "$EXT_DIR/demo/bundle/fetch-vscode.mjs")
+}
+
+do_bootstrap() {
+  read_manifest
+  setup_path
+  export_cache_env
+  if [ "$ASSUME_YES" != 1 ] && [ ! -t 0 ]; then
+    echo "run-demo.sh: stdin is not a terminal, so --bootstrap cannot ask before installing." >&2
+    echo "Falling back to --check; run --bootstrap in a terminal, or add --yes to install without asking." >&2
+    echo
+    check_brew >/dev/null 2>&1 || true
+    do_check || true
+    return 2
+  fi
+
+  check_brew >/dev/null 2>&1 || true
+  if [ -z "$BREW_BIN" ]; then
+    local need=0 fn
+    for fn in check_node check_uv check_r; do
+      QUIET=1 "$fn" || need=1
+    done
+    if [ "$need" = 1 ]; then
+      echo "Homebrew is not installed, and Node, uv and R come from it. run-demo.sh never installs Homebrew."
+      echo "Install it yourself, then run ./run-demo.sh --bootstrap again:"
+      # shellcheck disable=SC2016  # the command is printed, not run
+      echo '  /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"'
+      echo "(see https://brew.sh)"
+      return 1
+    fi
+  fi
+
+  use_node_path
+  echo "Nothing is installed without your yes. HTTPS_PROXY and HTTP_PROXY, if set, are passed to every step."
+  echo "Downloads and caches stay inside $BUNDLE_ROOT; only the Homebrew installs and the rv script touch the rest of this Mac."
+
+  offer check_node "Node $NODE_MAJOR (Homebrew)" "yes, about 60 MB" "brew install node@$NODE_MAJOR" run_brew_node
+  offer check_uv "uv (Homebrew)" "yes, about 20 MB" "brew install uv" run_brew_uv
+  offer check_r "R (Homebrew cask)" "yes, about 100 MB; the package installer may ask for an administrator password" \
+    "brew install --cask r" run_brew_r
+  offer check_rv "rv (installer script, piped to bash; installs into ~/.local/bin)" "yes, a few MB" \
+    "curl -sSL $RV_INSTALL_URL | /bin/bash" run_rv
+  offer check_npm_install "npm packages for the demo" "yes, a few hundred MB" "npm ci --no-audit --no-fund (in repo/)" run_npm_ci
+  offer check_chromium "Chromium for the demo's browser" "yes, about 150 MB, into $BROWSERS_DIR" \
+    "PLAYWRIGHT_BROWSERS_PATH=$BROWSERS_DIR npx playwright install chromium" run_chromium
+  offer check_vscode "VS Code $VSCODE_VERSION for the demo" "yes, about 130 MB, into the bundle's .vscode-test cache" \
+    "node demo/bundle/fetch-vscode.mjs (the demo's own downloader)" run_vscode
+
+  echo
+  if [ "$OFFERED" = 0 ]; then
+    echo "Nothing to install."
+  fi
+  echo "Checking again:"
+  echo
+  do_check
+}
+
 # ---- main ----
 
 ACTION=""
@@ -331,6 +473,11 @@ case "$ACTION" in
     # check_node reads BREW_BIN, so Homebrew is looked up first; do_check runs it again for its report.
     check_brew >/dev/null 2>&1 || true
     do_check
+    ;;
+  bootstrap)
+    rc=0
+    do_bootstrap || rc=$?
+    exit "$rc"
     ;;
   *)
     echo "run-demo.sh: ${ACTION:-running the demo} is not implemented yet." >&2

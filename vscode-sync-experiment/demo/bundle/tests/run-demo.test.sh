@@ -90,6 +90,7 @@ run_script() {
       ${STUB_GIT_FAIL:+STUB_GIT_FAIL="$STUB_GIT_FAIL"} ${STUB_NODE_VER:+STUB_NODE_VER="$STUB_NODE_VER"} \
       ${STUB_SCREENS:+STUB_SCREENS="$STUB_SCREENS"} \
       ${QUARTO_HUB_E2E_VSCODE_VERSION:+QUARTO_HUB_E2E_VSCODE_VERSION="$QUARTO_HUB_E2E_VSCODE_VERSION"} \
+      ${HTTPS_PROXY:+HTTPS_PROXY="$HTTPS_PROXY"} ${HTTP_PROXY:+HTTP_PROXY="$HTTP_PROXY"} \
       /bin/bash "$T/bundle/run-demo.sh" "$@" </dev/null
   ) >"$out" 2>&1 &
   pid=$!
@@ -103,7 +104,80 @@ run_script() {
 }
 
 # Per-case knobs travel as exported variables; clear them between cases.
-reset_knobs() { unset STUB_ARCH STUB_SYSCTL STUB_GIT_FAIL STUB_NODE_VER STUB_SCREENS QUARTO_HUB_E2E_VSCODE_VERSION; }
+reset_knobs() { unset STUB_ARCH STUB_SYSCTL STUB_GIT_FAIL STUB_NODE_VER STUB_SCREENS QUARTO_HUB_E2E_VSCODE_VERSION HTTPS_PROXY HTTP_PROXY; }
+
+# run_tty <answers> <script args...>: runs the script under a pseudo-terminal (`script`), so that `[ -t 0 ]` is true for
+# real. <answers> is a printf format ('y\ny\n'; '\004' is Ctrl-D). The first answer is delayed by a second, because
+# `script` loses input that arrives before the child has set up the terminal; a final delay keeps the feeder open until
+# the script ends. The same watchdog as run_script guards against a surplus prompt.
+run_tty() {
+  local answers="$1" out="$T/out.txt" pid wd
+  shift
+  (
+    cd "$T/bundle" || exit 99
+    (
+      sleep 1
+      # shellcheck disable=SC2059  # the answers are a printf format on purpose (\n, \004)
+      printf "$answers"
+      sleep 2
+    ) | env -i PATH="$T/stubs:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$T/home" TMPDIR="${TMPDIR:-/tmp}" \
+      GE_DEMO_BREW_DIRS="$T/brewdir" \
+      ${STUB_SCREENS:+STUB_SCREENS="$STUB_SCREENS"} \
+      ${QUARTO_HUB_E2E_VSCODE_VERSION:+QUARTO_HUB_E2E_VSCODE_VERSION="$QUARTO_HUB_E2E_VSCODE_VERSION"} \
+      ${HTTPS_PROXY:+HTTPS_PROXY="$HTTPS_PROXY"} ${HTTP_PROXY:+HTTP_PROXY="$HTTP_PROXY"} \
+      /usr/bin/script -q /dev/null /bin/bash "$T/bundle/run-demo.sh" "$@"
+  ) >"$out" 2>&1 &
+  pid=$!
+  (
+    sleep 60
+    kill "$pid" 2>/dev/null
+  ) &
+  wd=$!
+  wait "$pid"
+  RC=$?
+  kill "$wd" 2>/dev/null
+  wait "$wd" 2>/dev/null
+  OUT=$(tr -d '\r' <"$out")
+}
+
+# Stateful stubs for --bootstrap, one effect each, so that "a second run offers nothing" can pass. Every command logs
+# its arguments to calls.log and the cache-relevant environment to env.log. Call after new_case.
+bootstrap_stubs() {
+  local envlog='printf "%s PW=%s UV=%s RV=%s HTTPS=%s HTTP=%s NODE=%s\n" "$(basename "$0")" "${PLAYWRIGHT_BROWSERS_PATH:-}" "${UV_CACHE_DIR:-}" "${RV_CACHE_DIR:-}" "${HTTPS_PROXY:-}" "${HTTP_PROXY:-}" "$(command -v node)" >>"'"$T"'/env.log"'
+  : >"$T/env.log"
+  rm -f "$T/stubs/node" "$T/stubs/uv" "$T/stubs/R" "$T/stubs/rv"
+  rm -rf "$T/bundle/repo/node_modules" "$T/bundle/browsers" "$T/bundle/repo/vscode-sync-experiment/.vscode-test"
+  # The node that `brew install node@24` creates: answers --version, and for the VS Code downloader creates the
+  # Electron path that check_vscode accepts, for the version in QUARTO_HUB_E2E_VSCODE_VERSION.
+  stub "$T" node-template 'case "${1:-}" in
+  --version) echo v24.2.0 ;;
+  *fetch-vscode.mjs)
+    echo "node fetch-vscode.mjs" >>"'"$T"'/calls.log"
+    echo "VSCODE=${QUARTO_HUB_E2E_VSCODE_VERSION:-}" >>"'"$T"'/env.log"
+    d="'"$T"'/bundle/repo/vscode-sync-experiment/.vscode-test/vscode-darwin-arm64-${QUARTO_HUB_E2E_VSCODE_VERSION:-1.101.2}/Visual Studio Code.app/Contents/MacOS"
+    mkdir -p "$d"; : >"$d/Electron"; chmod +x "$d/Electron"; echo "$d/Electron" ;;
+esac'
+  stub "$T/brewdir" brew 'if [ "${1:-}" = --prefix ]; then echo "'"$T"'/brewprefix"; exit 0; fi
+echo "brew $*" >>"'"$T"'/calls.log"
+'"$envlog"'
+case "$*" in
+  "install node@24") cp "'"$T"'/node-template" "'"$T"'/brewprefix/bin/node" ;;
+  "install uv") printf "#!/bin/bash\necho uv 0.7.2\n" >"'"$T"'/stubs/uv"; chmod +x "'"$T"'/stubs/uv" ;;
+  "install --cask r") printf "#!/bin/bash\necho R version 4.5.0\n" >"'"$T"'/stubs/R"; chmod +x "'"$T"'/stubs/R" ;;
+esac'
+  # The rv installer is piped to a shell; this one creates a fake rv in HOME/.local/bin.
+  stub "$T/stubs" curl 'echo "curl $*" >>"'"$T"'/calls.log"
+'"$envlog"'
+echo "mkdir -p \"\$HOME/.local/bin\"; printf \"#!/bin/bash\\necho rv 0.12.0\\n\" >\"\$HOME/.local/bin/rv\"; chmod +x \"\$HOME/.local/bin/rv\""'
+  stub "$T/stubs" npm 'echo "npm $*" >>"'"$T"'/calls.log"
+'"$envlog"'
+echo "$PWD" >"'"$T"'/npm.cwd"
+mkdir -p node_modules && echo "{}" >node_modules/.package-lock.json'
+  stub "$T/stubs" npx 'echo "npx $*" >>"'"$T"'/calls.log"
+'"$envlog"'
+d="$PLAYWRIGHT_BROWSERS_PATH/chromium-1234"
+mkdir -p "$d/chrome-mac-arm64"; : >"$d/chrome-mac-arm64/Chromium"; : >"$d/INSTALLATION_COMPLETE"'
+}
 
 check_case() { # check_case <name> <expected rc> <fix-command regex or ''>; the caller has already broken the bundle
   run_script --check
@@ -300,6 +374,120 @@ run_script --check
 expect_rc 0
 expect_no_out 'Intel|unsupported|not supported'
 reset_knobs
+
+# ---- --bootstrap ----
+FULL_CALLS='brew install node@24
+brew install uv
+brew install --cask r
+curl -sSL https://a2-ha.invalid
+npm ci --no-audit --no-fund
+npx playwright install chromium
+node fetch-vscode.mjs'
+FULL_CALLS=$(printf '%s\n' "$FULL_CALLS" | sed 's|https://a2-ha.invalid|https://a2-ai.github.io/rv-docs/install.sh|')
+
+new_case "bootstrap: n to every prompt"
+bootstrap_stubs
+run_tty 'n\nn\nn\nn\nn\nn\nn\n' --bootstrap
+expect_rc 1
+expect_true "no install command ran" "[ ! -s '$T/calls.log' ]"
+expect_out '\[y/N\]'
+
+new_case "bootstrap: y runs each documented command in order"
+bootstrap_stubs
+run_tty 'y\ny\ny\ny\ny\ny\ny\n' --bootstrap
+expect_rc 0
+expect_true "commands in order" "[ \"\$(cat '$T/calls.log')\" = \"\$FULL_CALLS\" ]"
+expect_no_out 'MISSING'
+expect_out 'brew install node@24'
+expect_out 'administrator'
+expect_out 'rv-docs/install\.sh'
+
+new_case "bootstrap: --yes answers every prompt"
+bootstrap_stubs
+run_script --bootstrap --yes
+expect_rc 0
+expect_true "commands in order" "[ \"\$(cat '$T/calls.log')\" = \"\$FULL_CALLS\" ]"
+expect_no_out '\[y/N\]'
+
+new_case "bootstrap: end-of-file counts as no"
+bootstrap_stubs
+run_tty '\004' --bootstrap
+expect_rc 1
+expect_true "no install command ran" "[ ! -s '$T/calls.log' ]"
+
+new_case "bootstrap: not a terminal refuses and falls back to --check"
+bootstrap_stubs
+run_script --bootstrap
+expect_rc 2
+expect_out '--check'
+expect_out 'MISSING'
+expect_true "no install command ran" "[ ! -s '$T/calls.log' ]"
+
+new_case "bootstrap: missing Homebrew stops with instructions"
+bootstrap_stubs
+rm "$T/brewdir/brew"
+run_script --bootstrap --yes
+expect_rc 1
+expect_out 'Homebrew'
+expect_out 'install\.sh'
+expect_true "nothing installed" "[ ! -s '$T/calls.log' ]"
+
+new_case "bootstrap: nothing missing offers nothing"
+run_tty '\004' --bootstrap
+expect_rc 0
+expect_no_out '\[y/N\]'
+expect_out 'nothing to install|Nothing to install'
+
+new_case "bootstrap: a second run offers nothing"
+bootstrap_stubs
+run_script --bootstrap --yes
+expect_rc 0
+: >"$T/calls.log"
+run_tty '\004' --bootstrap
+expect_rc 0
+expect_no_out '\[y/N\]'
+expect_true "no install command ran" "[ ! -s '$T/calls.log' ]"
+
+new_case "bootstrap: keg-only node@24 is used by full path"
+bootstrap_stubs
+cp "$T/node-template" "$T/brewprefix/bin/node"
+run_script --bootstrap --yes
+expect_rc 0
+expect_true "node was not reinstalled" "! grep -q 'node@24' '$T/calls.log'"
+expect_true "npm saw the keg node" "grep -q '^npm .*NODE=$T/brewprefix/bin/node' '$T/env.log' || grep -q '^npm .*NODE=.*brewprefix/bin/node' '$T/env.log'"
+
+new_case "bootstrap: caches live inside the bundle"
+bootstrap_stubs
+run_script --bootstrap --yes
+BP=$(cd "$T/bundle" && pwd -P)
+expect_true "chromium installed under bundle/browsers" "grep -q '^npx PW=$BP/browsers ' '$T/env.log'"
+expect_true "UV_CACHE_DIR in bundle" "grep -q 'UV=$BP/cache/uv' '$T/env.log'"
+expect_true "RV_CACHE_DIR in bundle" "grep -q 'RV=$BP/cache/rv' '$T/env.log'"
+expect_true "npm ci ran in repo/" "[ \"\$(cat '$T/npm.cwd')\" = '$BP/repo' ]"
+
+new_case "bootstrap: proxy variables reach every step"
+bootstrap_stubs
+export HTTPS_PROXY=http://proxy.invalid:3128 HTTP_PROXY=http://proxy.invalid:3128
+run_script --bootstrap --yes
+expect_true "every logged step saw the proxy" "[ \"\$(grep -c 'HTTPS=http://proxy.invalid:3128 HTTP=http://proxy.invalid:3128' '$T/env.log')\" -ge 6 ]"
+expect_out 'HTTPS_PROXY'
+reset_knobs
+
+new_case "bootstrap: VS Code download uses the manifest version"
+bootstrap_stubs
+printf '{"vscodeVersion":"1.99.0","nodeMajor":24,"arch":"arm64"}\n' >"$T/bundle/MANIFEST.json"
+run_script --bootstrap --yes
+expect_rc 0
+expect_true "downloader got 1.99.0" "grep -q '^VSCODE=1.99.0$' '$T/env.log'"
+
+new_case "bootstrap: QUARTO_HUB_E2E_VSCODE_VERSION wins, as in --check"
+bootstrap_stubs
+export QUARTO_HUB_E2E_VSCODE_VERSION=9.9.9
+run_script --bootstrap --yes
+expect_rc 0
+expect_true "downloader got 9.9.9" "grep -q '^VSCODE=9.9.9$' '$T/env.log'"
+reset_knobs
+
 
 echo
 echo "run-demo.test.sh: $PASS passed, $FAIL failed"
