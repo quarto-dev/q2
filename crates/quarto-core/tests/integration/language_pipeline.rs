@@ -340,7 +340,8 @@ fn crossref_title_and_prefix_options_reach_html_output() {
 
 // ── Callout crossref names follow `lang` (GH #1473) ───────────────────────
 
-const NL_CALLOUT_QMD: &str = "---\nlang: nl\n---\n\n::: {#nte-a .callout-note}\n## Titel\nTekst.\n:::\n\nZie @nte-a.\n";
+const NL_CALLOUT_QMD: &str =
+    "---\nlang: nl\n---\n\n::: {#nte-a .callout-note}\n## Titel\nTekst.\n:::\n\nZie @nte-a.\n";
 
 fn render_nl_callout(format: &str) -> std::path::PathBuf {
     use quarto_core::render_to_file::{RenderToFileOptions, render_document_to_file};
