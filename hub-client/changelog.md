@@ -40,6 +40,7 @@ WASM rebuild is needed for a changelog-only edit.
 - [`bad8ce5d2`](https://github.com/quarto-dev/q2/commits/bad8ce5d2): Browser-local editing now flushes project, collection, and branch writes to IndexedDB at save and close boundaries, and safely reclaims deleted local data without removing shared documents
 - [`fe39a6761`](https://github.com/quarto-dev/q2/commits/fe39a6761): Signing out now stops pending project, collection, and example-seeding work without duplicate disconnects or follow-up authentication probes
 - [`e6836edf2`](https://github.com/quarto-dev/q2/commits/e6836edf2): Hubs with authentication configured now require sign-in before opening projects or sync connections, while signed-out invite links preserve their destination without exposing the document ID in the URL
+- [`09fb5d388`](https://github.com/quarto-dev/q2/commits/09fb5d388): With `crossref: {chapters: true}`, figure and section numbers restart at each chapter (Figure 2.1 rather than Figure 3), and a chapter page's Download menu offers `Download book as Word`, which saves the whole book as one .docx numbered the same way
 
 ### 2026-11-24
 

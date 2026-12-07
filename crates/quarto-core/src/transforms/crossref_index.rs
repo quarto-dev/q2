@@ -139,10 +139,15 @@ impl AstTransform for CrossrefIndexTransform {
             // unconditional — there is no live Lua filter chain that
             // resolves `@sec-` for any other format.
             html: ctx.format.identifier.is_html_based(),
+            docx: ctx.format.identifier == crate::format::FormatIdentifier::Docx,
             // Q1 marks every entry with the per-file appendix state; with
             // per-file seeds the whole file shares it.
             appendix: ctx.chapter_seed.as_ref().is_some_and(|s| s.is_appendix),
+            seeded: ctx.chapter_seed.is_some(),
+            book: None,
             section_ids: Vec::new(),
+            // A chapter seed implies chapters mode (see `format_crossref_number`).
+            chapters: chapters || ctx.chapter_seed.is_some(),
             number_sections,
             number_depth,
             unnumbered_book_page: ctx.project.book_render_items.as_ref().is_some_and(|items| {
@@ -211,14 +216,30 @@ struct Walker<'a> {
     /// Native-HTML-family render. Only gates the visible `number` kv stash
     /// (see `visit_header`); `sec`-target registration runs regardless.
     html: bool,
+    /// Docx stamps the same `number` kv; `DocxHeadingNumbersTransform`
+    /// turns it into heading text.
+    docx: bool,
     /// Per-file appendix state from the chapter seed (Q1's
     /// `currentFileMetadataState().appendix`).
     appendix: bool,
+    /// A chapter seed is present (standalone book chapter): its display
+    /// numbers come from the seed, so entries carry no chapter component.
+    seeded: bool,
+    /// Chapter, appendix and numbered state of the merged-book heading seen
+    /// last (plan 2.1), read from its `quarto-book-item-*` attributes. A
+    /// heading the merge did not stamp (inside a list, figure or callout)
+    /// inherits it positionally. `None` outside a merged book, where the
+    /// seed (`appendix`) and the `unnumbered` class decide as before.
+    book: Option<BookItemState>,
     /// Ids of enclosing `Div.section` wrappers, innermost last.
     /// `SectionizeTransform` (Normalization phase) moves each header's id
     /// onto its section div and empties the header's own id, so
     /// `visit_header` recovers its target id from here when it has none.
     section_ids: Vec<String>,
+    /// `crossref.chapters` from document metadata. In chapters mode every
+    /// numbered level-1 heading starts a chapter and restarts the per-type
+    /// counters (Q1: `sections.lua` -> `indexNextChapter`).
+    chapters: bool,
     /// `number-sections` document metadata (default off) — gates the
     /// visible `number` kv stash, independent of `sec`-target registration.
     number_sections: bool,
@@ -232,7 +253,42 @@ struct Walker<'a> {
     unnumbered_book_page: bool,
 }
 
+/// The state `project::book::merge` stamps on every heading of a merged
+/// book, the AST form of Quarto 1's `currentFileMetadataState()`.
+#[derive(Debug, Clone, Copy)]
+struct BookItemState {
+    /// The item has a chapter number. A stamped heading without one (a home
+    /// page, a part, the appendix divider, an unnumbered chapter) is
+    /// unnumbered at every level and advances no counter.
+    numbered: bool,
+    /// The item is an appendix chapter.
+    appendix: bool,
+}
+
+impl BookItemState {
+    /// The state a heading's own attributes declare; `None` for a heading
+    /// the merge did not stamp.
+    fn of_header(header: &Header) -> Option<Self> {
+        let kv = &header.attr.2;
+        kv.contains_key("quarto-book-item-type").then(|| Self {
+            numbered: kv.contains_key("quarto-book-item-number"),
+            appendix: kv.contains_key("quarto-book-item-appendix"),
+        })
+    }
+}
+
 impl<'a> Walker<'a> {
+    /// Whether the heading or float being visited is in an appendix chapter
+    /// whose letter is known. In a merged book an appendix chapter that
+    /// comes before the first numbered one (an unnumbered appendix first)
+    /// has no letter to continue from, so it counts as main matter.
+    fn in_appendix(&self) -> bool {
+        match self.book {
+            Some(state) => state.appendix && self.index.appendix_start.is_some(),
+            None => self.appendix,
+        }
+    }
+
     fn visit_blocks(&mut self, blocks: &mut Blocks) {
         for block in blocks.iter_mut() {
             self.visit_block(block);
@@ -359,9 +415,22 @@ impl<'a> Walker<'a> {
         // Port of sections.lua's Header handler, in its exact order:
         // index the heading unconditionally, THEN early-return on
         // `.unnumbered` before any counter or registration logic.
-        let unnumbered = header.attr.1.iter().any(|c| c == "unnumbered");
+        if let Some(state) = BookItemState::of_header(header) {
+            self.book = Some(state);
+        }
+        let unnumbered = header.attr.1.iter().any(|c| c == "unnumbered")
+            || self.book.is_some_and(|b| !b.numbered);
         if !unnumbered {
             advance_sections(&mut self.index.sections, header.level);
+            // The merge restarts appendix numbering at 1 while `section[0]`
+            // keeps counting chapters: remember where the appendix began so
+            // letters can be computed from it (D11).
+            if header.level == 1
+                && self.index.appendix_start.is_none()
+                && self.book.is_some_and(|b| b.appendix)
+            {
+                self.index.appendix_start = self.index.sections.first().copied();
+            }
         }
         // Record the heading; needed for cross-file book fixup in future
         // phases, and cheap to collect here. Numbered headings get their
@@ -390,6 +459,14 @@ impl<'a> Walker<'a> {
         if unnumbered {
             return;
         }
+        // sections.lua:32-37: a numbered level-1 heading in chapters mode
+        // calls `indexNextChapter` before its own `sec` entry is indexed.
+        // The Rust counters pre-increment, so zero is Q1's reset to one.
+        if self.chapters && header.level == 1 {
+            for counter in self.index.next_order.values_mut() {
+                *counter = 0;
+            }
+        }
         // Book-projects P0 / sections.lua: stash the visible section number
         // as a `number` kv (the HTML writer emits it as `data-number` for
         // free) — gated only on `number-sections`/`number-depth`, and
@@ -398,15 +475,26 @@ impl<'a> Walker<'a> {
         // of whether it's also an `@sec-` target. HTML-only: non-HTML
         // writers (Typst, pandoc-hybrid docx/pptx/etc.) do their own native
         // heading numbering and never consume this kv.
-        if self.html
+        if (self.html || self.docx)
             && self.number_sections
             && (header.level as u32) <= self.number_depth
             && !self.unnumbered_book_page
         {
             header.attr.2.insert(
                 "number".to_string(),
-                format_section_number(&self.index.sections, self.index.max_heading, self.appendix),
+                format_section_number(
+                    &self.index.sections,
+                    self.index.max_heading,
+                    self.in_appendix(),
+                    self.index.appendix_start,
+                ),
             );
+            if self.docx && self.in_appendix() {
+                header.attr.2.insert(
+                    super::docx_heading_numbers::APPENDIX_ATTR.to_string(),
+                    "true".to_string(),
+                );
+            }
         }
         // Register `sec`-classifying ids as crossref targets — this, not
         // `number-sections`, is what makes `@sec-` refs resolve (Q1
@@ -475,14 +563,26 @@ impl<'a> Walker<'a> {
         // Write the order back into the node so renderers don't need to
         // round-trip through the index. `plain_data.order` is an object
         // `{ "section": [...], "order": n }` — same shape as `Order` itself.
+        //
+        // Plan 2.2 (D13): in a chapters-mode merged book the object also
+        // carries `chapter`, the chapter component of the display number
+        // (`"2"` or an appendix letter), which the vendored Lua composes as
+        // `chapter.order`. The key is absent otherwise, so a single
+        // document's wire shape is unchanged.
+        let chapter = self
+            .index
+            .entries
+            .get(&node.attr.0)
+            .and_then(|e| e.chapter.clone());
         if let Some(obj) = node.plain_data.as_object_mut() {
-            obj.insert(
-                "order".into(),
-                json!({
-                    "section": order.section,
-                    "order": order.order,
-                }),
-            );
+            let mut value = json!({
+                "section": order.section,
+                "order": order.order,
+            });
+            if let Some(chapter) = chapter {
+                value["chapter"] = json!(chapter);
+            }
+            obj.insert("order".into(), value);
         }
     }
 
@@ -523,13 +623,37 @@ impl<'a> Walker<'a> {
             order: order_num,
         };
 
+        // The chapter component of the display number (plan 2.1): the live
+        // chapter as text, or its appendix letter. A seeded standalone
+        // chapter takes it from the seed instead.
+        // Only a merged book (headings stamped with `quarto-book-item-*`)
+        // has chapter state the Lua counters cannot see; a single document
+        // keeps Q1's own Lua logic, `chapters-alpha` included.
+        let chapter = if self.chapters && !self.seeded && self.book.is_some() {
+            self.index
+                .sections
+                .first()
+                .copied()
+                .filter(|&n| n > 0)
+                .map(|n| {
+                    crate::crossref::format_chapter_index(
+                        n,
+                        self.in_appendix(),
+                        self.index.appendix_start,
+                    )
+                })
+        } else {
+            None
+        };
+
         let entry = CrossrefEntry {
             identifier: identifier.clone(),
             ref_type,
             parent: None, // subfloats deferred
             order: order.clone(),
             caption,
-            in_appendix: self.appendix,
+            in_appendix: self.in_appendix(),
+            chapter,
             source_info: source_info.clone(),
         };
         self.index.insert(entry);
@@ -1514,5 +1638,705 @@ mod tests {
         .await;
         assert_eq!(idx.get("eq-a").unwrap().order.section, vec![1]);
         assert_eq!(idx.get("eq-b").unwrap().order.section, vec![1, 1]);
+    }
+    // ── Plan 1.1: per-chapter counter reset (chapters mode) ─────────
+
+    fn tbl_div(id: &str) -> Block {
+        Block::Div(Box::new(Div {
+            attr: attr_id(id),
+            content: vec![Block::Paragraph(Paragraph {
+                content: vec![],
+                source_info: si(),
+            })],
+            source_info: si(),
+            attr_source: AttrSourceInfo::empty(),
+        }))
+    }
+
+    fn two_chapter_blocks() -> Vec<Block> {
+        vec![
+            header(1, "sec-one", "One"),
+            fig_div("fig-a", "a"),
+            tbl_div("tbl-a"),
+            fig_div("fig-a2", "a2"),
+            header(1, "sec-two", "Two"),
+            fig_div("fig-b", "b"),
+            tbl_div("tbl-b"),
+            header(2, "sec-two-sub", "Sub"),
+        ]
+    }
+
+    #[tokio::test]
+    async fn chapters_mode_resets_counters_at_each_h1() {
+        let (_a, idx, _d) = run_with_meta(two_chapter_blocks(), chapters_meta(true)).await;
+        let o = |id: &str| {
+            let e = idx.get(id).unwrap();
+            (e.order.section.clone(), e.order.order)
+        };
+        assert_eq!(o("fig-a"), (vec![1], 1));
+        assert_eq!(o("fig-a2"), (vec![1], 2));
+        assert_eq!(o("fig-b"), (vec![2], 1));
+        assert_eq!(o("tbl-a"), (vec![1], 1));
+        assert_eq!(o("tbl-b"), (vec![2], 1));
+        // `sec` counters reset too (Q1 resets nextOrder for every type).
+        assert_eq!(o("sec-one").1, 1);
+        assert_eq!(o("sec-two").1, 1, "sec order restarts at the new chapter");
+        assert_eq!(o("sec-two-sub"), (vec![2, 1], 2));
+    }
+
+    #[tokio::test]
+    async fn without_chapters_mode_counters_run_on() {
+        let (_a, idx, _d) = run(two_chapter_blocks()).await;
+        assert_eq!(idx.get("fig-b").unwrap().order.order, 3);
+        assert_eq!(idx.get("tbl-b").unwrap().order.order, 2);
+        let (_a, idx, _d) = run_with_meta(two_chapter_blocks(), chapters_meta(false)).await;
+        assert_eq!(idx.get("fig-b").unwrap().order.order, 3);
+    }
+
+    #[tokio::test]
+    async fn unnumbered_h1_does_not_reset_in_chapters_mode() {
+        let (_a, idx, _d) = run_with_meta(
+            vec![
+                header(1, "sec-one", "One"),
+                fig_div("fig-a", "a"),
+                header_with_class(1, "sec-u", "unnumbered", "U"),
+                fig_div("fig-after", "after"),
+            ],
+            chapters_meta(true),
+        )
+        .await;
+        let e = idx.get("fig-after").unwrap();
+        assert_eq!(e.order.section, vec![1], "continues the previous chapter");
+        assert_eq!(e.order.order, 2, "counter is not reset");
+    }
+
+    #[tokio::test]
+    async fn leading_unnumbered_h1_then_h2_has_chapter_zero() {
+        // Q1 prints `Figure 1` (not `0.1`) for this shape; the display
+        // layer keys on `section[0] == 0`, so the index must record it.
+        let (_a, idx, _d) = run_with_meta(
+            vec![
+                header_with_class(1, "sec-u", "unnumbered", "U"),
+                header(2, "sec-s", "S"),
+                fig_div("fig-x", "x"),
+            ],
+            chapters_meta(true),
+        )
+        .await;
+        let e = idx.get("fig-x").unwrap();
+        assert_eq!(e.order.section, vec![0, 1]);
+        assert_eq!(e.order.order, 1);
+    }
+
+    // ── Plan 2.1: merged-book numbering from `quarto-book-item-*` ────
+    //
+    // A merged book document carries each chapter's kind, number and
+    // appendix state on its headings (`project::book::merge`). The index
+    // reads them in place of Quarto 1's `currentFileMetadataState()`.
+
+    use crate::project::book::merge::merge_book_chapters;
+    use crate::project::book::render_item::{BookRenderItem, BookRenderItemKind};
+
+    /// One merged-book item and the blocks of its chapter body. The
+    /// body's first header becomes the chapter heading, as in the merge.
+    struct Item {
+        kind: BookRenderItemKind,
+        file: Option<&'static str>,
+        number: Option<u32>,
+        text: Option<&'static str>,
+        blocks: Vec<Block>,
+    }
+
+    fn home(blocks: Vec<Block>) -> Item {
+        Item {
+            kind: BookRenderItemKind::Index,
+            file: Some("index.qmd"),
+            number: None,
+            text: None,
+            blocks,
+        }
+    }
+
+    fn chapter(file: &'static str, number: Option<u32>, blocks: Vec<Block>) -> Item {
+        Item {
+            kind: BookRenderItemKind::Chapter,
+            file: Some(file),
+            number,
+            text: None,
+            blocks,
+        }
+    }
+
+    fn part(title: &'static str) -> Item {
+        Item {
+            kind: BookRenderItemKind::Part,
+            file: None,
+            number: None,
+            text: Some(title),
+            blocks: vec![],
+        }
+    }
+
+    fn appendix_divider() -> Item {
+        Item {
+            kind: BookRenderItemKind::Appendix,
+            file: None,
+            number: None,
+            text: Some("Appendices {.unnumbered}"),
+            blocks: vec![],
+        }
+    }
+
+    fn appendix(file: &'static str, number: Option<u32>, blocks: Vec<Block>) -> Item {
+        Item {
+            kind: BookRenderItemKind::Appendix,
+            file: Some(file),
+            number,
+            text: None,
+            blocks,
+        }
+    }
+
+    fn merged(items: Vec<Item>) -> Vec<Block> {
+        let chapters = items
+            .into_iter()
+            .map(|i| {
+                let item = BookRenderItem {
+                    kind: i.kind,
+                    depth: 0,
+                    text: i.text.map(str::to_string),
+                    file: i.file.map(std::path::PathBuf::from),
+                    number: i.number,
+                    heading_title: None,
+                };
+                let pandoc = Pandoc {
+                    meta: quarto_pandoc_types::ConfigValue::default(),
+                    blocks: i.blocks,
+                };
+                (item, pandoc)
+            })
+            .collect();
+        merge_book_chapters(chapters, quarto_pandoc_types::ConfigValue::default(), None).blocks
+    }
+
+    /// Book defaults (`number-sections` and `crossref.chapters` on), as
+    /// `apply_format_defaults` seeds them for a book project.
+    fn book_meta() -> quarto_pandoc_types::ConfigValue {
+        let mut meta = quarto_pandoc_types::ConfigValue::default();
+        crate::project::book::config::apply_format_defaults(&mut meta);
+        meta
+    }
+
+    async fn run_book(
+        items: Vec<Item>,
+        meta: quarto_pandoc_types::ConfigValue,
+    ) -> (Pandoc, CrossrefIndex) {
+        let (ast, idx, _d) =
+            run_with_format_and_meta(merged(items), crate::format::Format::html(), meta).await;
+        (ast, idx)
+    }
+
+    fn find_header<'a>(blocks: &'a [Block], id: &str) -> Option<&'a Header> {
+        for b in blocks {
+            match b {
+                Block::Header(h) if h.attr.0 == id => return Some(h),
+                Block::Div(d) => {
+                    if let Some(h) = find_header(&d.content, id) {
+                        return Some(h);
+                    }
+                }
+                Block::BulletList(bl) => {
+                    for item in &bl.content {
+                        if let Some(h) = find_header(item, id) {
+                            return Some(h);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+
+    /// The visible number stamped on the heading with `id`.
+    fn heading_number(ast: &Pandoc, id: &str) -> Option<String> {
+        find_header(&ast.blocks, id)
+            .unwrap_or_else(|| panic!("no heading #{id}"))
+            .attr
+            .2
+            .get("number")
+            .cloned()
+    }
+
+    fn chapter_of(idx: &CrossrefIndex, id: &str) -> Option<String> {
+        idx.get(id)
+            .unwrap_or_else(|| panic!("no entry {id}"))
+            .chapter
+            .clone()
+    }
+
+    fn section_of(idx: &CrossrefIndex, id: &str) -> (Vec<u32>, u32) {
+        let e = idx.get(id).unwrap_or_else(|| panic!("no entry {id}"));
+        (e.order.section.clone(), e.order.order)
+    }
+
+    /// Home page, a part, three chapters (the second with an extra
+    /// top-level heading), the appendix divider and two appendix chapters.
+    fn full_book() -> Vec<Item> {
+        vec![
+            home(vec![
+                header(1, "sec-home", "Home"),
+                fig_div("fig-home", "h"),
+            ]),
+            part("Part I"),
+            chapter(
+                "one.qmd",
+                Some(1),
+                vec![
+                    header(1, "sec-one", "One"),
+                    fig_div("fig-one", "1"),
+                    header(2, "sec-one-sub", "Sub"),
+                    fig_div("fig-one-sub", "1b"),
+                ],
+            ),
+            chapter(
+                "two.qmd",
+                Some(2),
+                vec![
+                    header(1, "sec-two", "Two"),
+                    fig_div("fig-two", "2"),
+                    header(1, "sec-extra", "Extra top-level"),
+                    fig_div("fig-extra", "e"),
+                ],
+            ),
+            chapter(
+                "three.qmd",
+                Some(3),
+                vec![header(1, "sec-three", "Three"), fig_div("fig-three", "3")],
+            ),
+            appendix_divider(),
+            appendix(
+                "a1.qmd",
+                Some(1),
+                vec![
+                    header(1, "sec-app1", "App One"),
+                    fig_div("fig-app1", "a1"),
+                    header(2, "sec-app1-sub", "App sub"),
+                ],
+            ),
+            appendix(
+                "a2.qmd",
+                Some(2),
+                vec![header(1, "sec-app2", "App Two"), fig_div("fig-app2", "a2")],
+            ),
+        ]
+    }
+
+    /// A crossref-eligible custom node (`FloatRefTarget`, `Theorem`,
+    /// `Equation`, `Callout` all carry this plain_data triple).
+    fn target_node(id: &str, ref_type: &str, kind: &str) -> Block {
+        let mut node = CustomNode::new(kind, attr_id(id), si());
+        node.plain_data = serde_json::json!({
+            "ref_type": ref_type,
+            "kind": kind,
+            "identifier": id,
+        });
+        node.slots.insert("content".into(), Slot::Blocks(vec![]));
+        Block::Custom(Box::new(node))
+    }
+
+    fn find_target<'a>(blocks: &'a [Block], id: &str) -> Option<&'a CustomNode> {
+        for b in blocks {
+            match b {
+                Block::Custom(n) if n.attr.0 == id => return Some(n),
+                Block::Div(d) => {
+                    if let Some(n) = find_target(&d.content, id) {
+                        return Some(n);
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+
+    fn wire_order(ast: &Pandoc, id: &str) -> serde_json::Value {
+        find_target(&ast.blocks, id)
+            .unwrap_or_else(|| panic!("no target #{id}"))
+            .plain_data
+            .get("order")
+            .unwrap_or_else(|| panic!("no order on #{id}"))
+            .clone()
+    }
+
+    /// Plan 2.2: the chapter component rides inside `plain_data.order` for
+    /// every target kind, so the Lua shim can compose `chapter.order`.
+    #[tokio::test]
+    async fn merged_book_wire_order_carries_chapter_component() {
+        let items = vec![
+            home(vec![
+                header(1, "sec-home", "Home"),
+                target_node("fig-home", "fig", "FloatRefTarget"),
+            ]),
+            part("Part I"),
+            chapter(
+                "one.qmd",
+                Some(1),
+                vec![
+                    header(1, "sec-one", "One"),
+                    target_node("fig-one", "fig", "FloatRefTarget"),
+                    target_node("thm-one", "thm", "Theorem"),
+                    target_node("eq-one", "eq", "Equation"),
+                    target_node("nte-one", "nte", "Callout"),
+                ],
+            ),
+            appendix_divider(),
+            appendix(
+                "a1.qmd",
+                Some(1),
+                vec![
+                    header(1, "sec-app1", "App One"),
+                    target_node("fig-app1", "fig", "FloatRefTarget"),
+                    target_node("thm-app1", "thm", "Theorem"),
+                    target_node("eq-app1", "eq", "Equation"),
+                    target_node("nte-app1", "nte", "Callout"),
+                ],
+            ),
+        ];
+        let (ast, _idx) = run_book(items, book_meta()).await;
+        // Before any numbered chapter: no component, and the key is absent
+        // (the exact-shape assertions on single documents rely on that).
+        let home = wire_order(&ast, "fig-home");
+        assert!(home.get("chapter").is_none(), "{home}");
+        for id in ["fig-one", "thm-one", "eq-one", "nte-one"] {
+            assert_eq!(wire_order(&ast, id)["chapter"], "1", "{id}");
+        }
+        for id in ["fig-app1", "thm-app1", "eq-app1", "nte-app1"] {
+            assert_eq!(wire_order(&ast, id)["chapter"], "A", "{id}");
+        }
+    }
+
+    #[tokio::test]
+    async fn single_document_wire_order_has_no_chapter_key() {
+        let (ast, _idx, _d) = run(vec![target_node("fig-a", "fig", "FloatRefTarget")]).await;
+        let order = wire_order(&ast, "fig-a");
+        assert_eq!(order, serde_json::json!({"section": [], "order": 1}));
+    }
+
+    #[tokio::test]
+    async fn merged_book_counts_chapters_sequentially_and_resets_counters() {
+        let (ast, idx) = run_book(full_book(), book_meta()).await;
+        assert_eq!(section_of(&idx, "fig-one"), (vec![1], 1));
+        assert_eq!(chapter_of(&idx, "fig-one").as_deref(), Some("1"));
+        assert_eq!(section_of(&idx, "fig-one-sub"), (vec![1, 1], 2));
+        assert_eq!(section_of(&idx, "fig-two"), (vec![2], 1));
+        // A second numbered H1 advances the chapter and resets the
+        // counters (Quarto 1 oracle: `Extra top-level` is the next chapter
+        // and `Three` the one after).
+        assert_eq!(section_of(&idx, "fig-extra"), (vec![3], 1));
+        assert_eq!(section_of(&idx, "fig-three"), (vec![4], 1));
+        assert_eq!(chapter_of(&idx, "fig-three").as_deref(), Some("4"));
+        assert_eq!(heading_number(&ast, "sec-one").as_deref(), Some("1"));
+        assert_eq!(heading_number(&ast, "sec-one-sub").as_deref(), Some("1.1"));
+        assert_eq!(heading_number(&ast, "sec-extra").as_deref(), Some("3"));
+        assert_eq!(heading_number(&ast, "sec-three").as_deref(), Some("4"));
+    }
+
+    #[tokio::test]
+    async fn merged_book_appendix_letters_restart_at_a() {
+        // The merge restarts appendix numbering at 1 while the index keeps
+        // counting chapters sequentially (D11): the first appendix chapter
+        // is the fifth heading counted here, so a plain count would say E.
+        let (ast, idx) = run_book(full_book(), book_meta()).await;
+        assert_eq!(idx.appendix_start, Some(5));
+        assert_eq!(section_of(&idx, "fig-app1"), (vec![5], 1));
+        assert_eq!(chapter_of(&idx, "fig-app1").as_deref(), Some("A"));
+        assert!(idx.get("fig-app1").unwrap().in_appendix);
+        assert_eq!(chapter_of(&idx, "fig-app2").as_deref(), Some("B"));
+        assert!(!idx.get("fig-three").unwrap().in_appendix);
+        assert_eq!(heading_number(&ast, "sec-app1").as_deref(), Some("A"));
+        assert_eq!(heading_number(&ast, "sec-app1-sub").as_deref(), Some("A.1"));
+        assert_eq!(heading_number(&ast, "sec-app2").as_deref(), Some("B"));
+        assert!(idx.get("sec-app1").unwrap().in_appendix);
+    }
+
+    #[tokio::test]
+    async fn merged_book_unnumbered_items_do_not_count() {
+        let (ast, idx) = run_book(full_book(), book_meta()).await;
+        // The home page (type `index`, no number), the part heading and
+        // the appendix divider take no number and advance nothing.
+        assert_eq!(heading_number(&ast, "sec-home"), None);
+        assert!(idx.get("sec-home").is_none(), "unnumbered: no sec target");
+        // A float in the home page before any numbered chapter has no
+        // chapter component (Quarto 1: `Figure 1`), and the first numbered
+        // chapter's float is `1.1`.
+        assert_eq!(chapter_of(&idx, "fig-home"), None);
+        assert_eq!(section_of(&idx, "fig-home").1, 1);
+        assert_eq!(section_of(&idx, "fig-one"), (vec![1], 1));
+        // The unnumbered home page does not stop `@sec-one` reading
+        // chapter 1.
+        assert_eq!(idx.get("sec-one").unwrap().order.section, vec![1]);
+    }
+
+    #[tokio::test]
+    async fn merged_book_unnumbered_chapter_continues_previous_chapter() {
+        let (ast, idx) = run_book(
+            vec![
+                chapter(
+                    "one.qmd",
+                    Some(1),
+                    vec![header(1, "sec-one", "One"), fig_div("fig-one", "1")],
+                ),
+                chapter(
+                    "pre.qmd",
+                    None,
+                    vec![
+                        header(1, "sec-un", "Unnumbered"),
+                        fig_div("fig-un", "u"),
+                        header(2, "sec-un-sub", "Sub of unnumbered"),
+                        fig_div("fig-un2", "u2"),
+                    ],
+                ),
+                chapter(
+                    "two.qmd",
+                    Some(2),
+                    vec![header(1, "sec-two", "Two"), fig_div("fig-two", "2")],
+                ),
+            ],
+            book_meta(),
+        )
+        .await;
+        // Every heading of the unnumbered chapter, at any level, is bare
+        // and advances nothing; its floats continue chapter 1's counter.
+        assert_eq!(heading_number(&ast, "sec-un"), None);
+        assert_eq!(heading_number(&ast, "sec-un-sub"), None);
+        assert_eq!(section_of(&idx, "fig-un"), (vec![1], 2));
+        assert_eq!(chapter_of(&idx, "fig-un").as_deref(), Some("1"));
+        assert_eq!(section_of(&idx, "fig-un2"), (vec![1], 3));
+        assert_eq!(heading_number(&ast, "sec-two").as_deref(), Some("2"));
+        assert_eq!(section_of(&idx, "fig-two"), (vec![2], 1));
+    }
+
+    #[tokio::test]
+    async fn merged_book_unstamped_nested_heading_inherits_position() {
+        // `stamp_headers` recurses only through Div and BlockQuote, so a
+        // heading inside a list carries no `quarto-book-item-*`: it takes
+        // the state of the last stamped heading before it.
+        let nested = |id: &str, level: usize| {
+            Block::BulletList(quarto_pandoc_types::block::BulletList {
+                content: vec![vec![header(level, id, "Nested")]],
+                source_info: si(),
+            })
+        };
+        let (ast, idx) = run_book(
+            vec![
+                chapter(
+                    "one.qmd",
+                    Some(1),
+                    vec![header(1, "sec-one", "One"), nested("sec-nested-one", 2)],
+                ),
+                chapter(
+                    "pre.qmd",
+                    None,
+                    vec![header(1, "sec-un", "Un"), nested("sec-nested-un", 2)],
+                ),
+                appendix_divider(),
+                appendix(
+                    "a1.qmd",
+                    Some(1),
+                    vec![header(1, "sec-app", "App"), nested("sec-nested-app", 2)],
+                ),
+            ],
+            book_meta(),
+        )
+        .await;
+        assert_eq!(
+            heading_number(&ast, "sec-nested-one").as_deref(),
+            Some("1.1")
+        );
+        assert_eq!(heading_number(&ast, "sec-nested-un"), None);
+        assert_eq!(
+            heading_number(&ast, "sec-nested-app").as_deref(),
+            Some("A.1")
+        );
+        assert!(idx.get("sec-nested-app").unwrap().in_appendix);
+    }
+
+    #[tokio::test]
+    async fn merged_book_second_appendix_h1_and_unnumbered_appendix() {
+        // Decided (owner, 2026-12-05): one sequential letter for headings,
+        // floats and references. Quarto 1 gives the heading letters of the
+        // right-hand column below different values (it mixes two counters,
+        // quarto-dev/quarto-cli#15473); floats and references agree.
+        //
+        //   item                    heading  float
+        //   App One                 A        A.1
+        //   second H1 of App One    B        B.1
+        //   unnumbered appendix     -        B.2
+        //   App Two                 C        C.1
+        //   App Three               D        D.1
+        let (ast, idx) = run_book(
+            vec![
+                chapter("one.qmd", Some(1), vec![header(1, "sec-one", "One")]),
+                appendix_divider(),
+                appendix(
+                    "a1.qmd",
+                    Some(1),
+                    vec![
+                        header(1, "sec-a1", "App One"),
+                        fig_div("fig-a1", "a1"),
+                        header(1, "sec-a1b", "Second H1"),
+                        fig_div("fig-a1b", "a1b"),
+                        header(2, "sec-a1b-sub", "Sub of second"),
+                    ],
+                ),
+                appendix(
+                    "un.qmd",
+                    None,
+                    vec![
+                        header(1, "sec-aun", "Unnumbered app"),
+                        fig_div("fig-aun", "au"),
+                    ],
+                ),
+                appendix(
+                    "a2.qmd",
+                    Some(2),
+                    vec![header(1, "sec-a2", "App Two"), fig_div("fig-a2", "a2")],
+                ),
+                appendix(
+                    "a3.qmd",
+                    Some(3),
+                    vec![header(1, "sec-a3", "App Three"), fig_div("fig-a3", "a3")],
+                ),
+            ],
+            book_meta(),
+        )
+        .await;
+        let h = |id: &str| heading_number(&ast, id);
+        assert_eq!(h("sec-a1").as_deref(), Some("A"));
+        assert_eq!(h("sec-a1b").as_deref(), Some("B"));
+        // Quarto 1 prints `A.1` here (same defect) but `Section B.1` for
+        // the reference; q2 agrees with the reference.
+        assert_eq!(h("sec-a1b-sub").as_deref(), Some("B.1"));
+        assert_eq!(h("sec-aun"), None);
+        assert_eq!(h("sec-a2").as_deref(), Some("C"));
+        assert_eq!(h("sec-a3").as_deref(), Some("D"));
+        let float = |id: &str| (chapter_of(&idx, id).unwrap(), section_of(&idx, id).1);
+        assert_eq!(float("fig-a1"), ("A".to_string(), 1));
+        assert_eq!(float("fig-a1b"), ("B".to_string(), 1));
+        assert_eq!(float("fig-aun"), ("B".to_string(), 2));
+        assert_eq!(float("fig-a2"), ("C".to_string(), 1));
+        assert_eq!(float("fig-a3"), ("D".to_string(), 1));
+    }
+
+    #[tokio::test]
+    async fn merged_book_unnumbered_appendix_between_numbered_ones() {
+        let (ast, idx) = run_book(
+            vec![
+                chapter("one.qmd", Some(1), vec![header(1, "sec-one", "One")]),
+                appendix_divider(),
+                appendix("a1.qmd", Some(1), vec![header(1, "sec-a1", "A1")]),
+                appendix("un.qmd", None, vec![header(1, "sec-aun", "AU")]),
+                appendix("a2.qmd", Some(2), vec![header(1, "sec-a2", "A2")]),
+            ],
+            book_meta(),
+        )
+        .await;
+        assert_eq!(heading_number(&ast, "sec-aun"), None);
+        assert_eq!(heading_number(&ast, "sec-a2").as_deref(), Some("B"));
+        assert!(idx.get("sec-a2").unwrap().in_appendix);
+    }
+
+    #[tokio::test]
+    async fn merged_book_chapters_false_keeps_headings_without_chapter_component() {
+        let mut meta = book_meta();
+        meta.insert_path(
+            &["crossref", "chapters"],
+            quarto_pandoc_types::ConfigValue::new_bool(false, si()),
+        );
+        let (ast, idx) = run_book(full_book(), meta).await;
+        assert_eq!(heading_number(&ast, "sec-one").as_deref(), Some("1"));
+        assert_eq!(heading_number(&ast, "sec-app1").as_deref(), Some("A"));
+        assert_eq!(heading_number(&ast, "sec-app1-sub").as_deref(), Some("A.1"));
+        assert_eq!(chapter_of(&idx, "fig-two"), None);
+        // Without chapters mode the counters run on across the book.
+        assert!(section_of(&idx, "fig-two").1 > 1);
+    }
+
+    #[tokio::test]
+    async fn merged_book_number_sections_false_leaves_headings_bare() {
+        let mut meta = book_meta();
+        meta.insert_path(
+            &["number-sections"],
+            quarto_pandoc_types::ConfigValue::new_bool(false, si()),
+        );
+        let (ast, idx) = run_book(full_book(), meta).await;
+        assert_eq!(heading_number(&ast, "sec-one"), None);
+        assert_eq!(heading_number(&ast, "sec-app1"), None);
+        // The chapter components are unchanged.
+        assert_eq!(chapter_of(&idx, "fig-two").as_deref(), Some("2"));
+        assert_eq!(chapter_of(&idx, "fig-app1").as_deref(), Some("A"));
+    }
+
+    #[tokio::test]
+    async fn merged_book_references_and_numbered_index_count_as_chapters() {
+        let (_ast, idx) = run_book(
+            vec![
+                Item {
+                    kind: BookRenderItemKind::Index,
+                    file: Some("index.qmd"),
+                    number: Some(1),
+                    text: None,
+                    blocks: vec![header(1, "sec-home", "Home"), fig_div("fig-home", "h")],
+                },
+                chapter(
+                    "two.qmd",
+                    Some(2),
+                    vec![header(1, "sec-two", "Two"), fig_div("fig-two", "2")],
+                ),
+                Item {
+                    kind: BookRenderItemKind::References,
+                    file: Some("references.qmd"),
+                    number: Some(3),
+                    text: None,
+                    blocks: vec![
+                        header(1, "sec-refs", "References"),
+                        fig_div("fig-refs", "r"),
+                    ],
+                },
+            ],
+            book_meta(),
+        )
+        .await;
+        assert_eq!(chapter_of(&idx, "fig-home").as_deref(), Some("1"));
+        assert_eq!(chapter_of(&idx, "fig-two").as_deref(), Some("2"));
+        assert_eq!(chapter_of(&idx, "fig-refs").as_deref(), Some("3"));
+    }
+
+    #[test]
+    fn book_defaults_turn_chapters_on_without_a_crossref_key() {
+        // The book default supplies `crossref.chapters`, so a book needs no
+        // key of its own.
+        let meta = book_meta();
+        assert_eq!(
+            meta.get_path(&["crossref", "chapters"])
+                .and_then(|v| v.as_bool()),
+            Some(true)
+        );
+    }
+
+    #[tokio::test]
+    async fn first_chapter_front_matter_decides_numbering_for_the_whole_book() {
+        // The merged metadata is the first chapter's (Quarto 1 and q2
+        // alike), so `number-sections: false` there applies book-wide, and
+        // another chapter's own front matter never reaches the index.
+        let mut meta = book_meta();
+        meta.insert_path(
+            &["number-sections"],
+            quarto_pandoc_types::ConfigValue::new_bool(false, si()),
+        );
+        let (ast, _idx) = run_book(full_book(), meta).await;
+        assert_eq!(heading_number(&ast, "sec-two"), None);
+        assert_eq!(heading_number(&ast, "sec-three"), None);
     }
 }

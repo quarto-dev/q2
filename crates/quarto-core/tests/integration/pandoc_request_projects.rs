@@ -378,11 +378,11 @@ fn a_book_chapter_renders_alone_as_the_active_page() {
 
 #[test]
 fn a_book_chapter_downloads_as_docx_and_pptx_without_native_rejection_or_warning() {
-    // Native refuses docx/pptx for a book (Q-5-33: no single-file book
-    // merge). For these formats, which have no single-file book, a chapter
-    // download is the active page alone, like the html preview: allowed,
-    // silently (decided with Gordon). This is the settled behavior, unlike
-    // the typst case above, which is interim.
+    // A chapter download of docx or pptx is the active page alone, like the
+    // html preview: allowed, silently (decided with Gordon). pptx has no
+    // single-file book (native refuses it with Q-5-33); docx consolidates a
+    // book, but a chapter-level download still renders the page alone. This
+    // is the settled behavior, unlike the typst case above, which is interim.
     let (_guard, root) = scratch();
     book_project(&root);
     let doc = root.join("one.qmd");

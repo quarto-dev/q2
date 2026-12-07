@@ -205,3 +205,38 @@ attribute key with colon (GH #1027)
             (key_value_specifier
               (key_value_key)
               (key_value_value))))))))
+================================================================================
+attribute key-value, naked value starting with a minus (GH #1462)
+================================================================================
+[]{k=-1}
+
+--------------------------------------------------------------------------------
+
+(document
+  (section
+    (pandoc_paragraph
+      (pandoc_span
+        (attribute_specifier
+          (commonmark_specifier
+            (key_value_specifier
+              (key_value_key)
+              (key_value_value))))))))
+================================================================================
+attribute key-value, naked value starting with a dot or underscore (GH #1462)
+================================================================================
+[]{k=.5 j=_x}
+
+--------------------------------------------------------------------------------
+
+(document
+  (section
+    (pandoc_paragraph
+      (pandoc_span
+        (attribute_specifier
+          (commonmark_specifier
+            (key_value_specifier
+              (key_value_key)
+              (key_value_value))
+            (key_value_specifier
+              (key_value_key)
+              (key_value_value))))))))

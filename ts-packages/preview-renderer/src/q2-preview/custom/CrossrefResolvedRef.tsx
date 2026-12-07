@@ -47,8 +47,8 @@ import { QUARTO_XREF } from '../quartoClasses';
  *    (both unused in render — see the P2 wire-schema plan),
  *    optional `order: { section, order }`.
  *  - book-projects P8: optional `resolved_number` (a pre-composed display
- *    string, e.g. `"2.1"` — written by `crossref_resolve.rs` for a local,
- *    book-seeded resolution, or by `cross_chapter_crossref_resolve.rs` for
+ *    string, e.g. `"2.1"` — written by `crossref_resolve.rs` for every
+ *    resolved `sec` reference and for a local, book-seeded resolution, or by `cross_chapter_crossref_resolve.rs` for
  *    a cross-chapter one; preferred over `order.order` for display when
  *    present, since it's chapter-scoped and `order.order` is not),
  *    optional `target_href` (cross-chapter only; unused here — hub-client

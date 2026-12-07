@@ -184,6 +184,33 @@ fn snippet(s: impl AsRef<str>) -> String {
     }
 }
 
+/// Plan 1.3: a `sec` reference in a non-book preview carries
+/// `resolved_number` (floats still do not; the next test pins that).
+#[test]
+fn non_book_preview_sec_reference_carries_resolved_number() {
+    let temp = TempDir::new().unwrap();
+    let project_dir = canonical(temp.path());
+    write(
+        &project_dir.join("_quarto.yml"),
+        "project:\n  type: default\n",
+    );
+    write(
+        &project_dir.join("doc.qmd"),
+        "---\ntitle: Doc\n---\n\n# One {#sec-one}\n\n# Two {#sec-two}\n\nSee @sec-two.\n",
+    );
+    let active = canonical(&project_dir.join("doc.qmd"));
+    let output = render_active_page_preview(&active);
+    let json = ast_json(&output);
+    let at = json
+        .find("resolved_number")
+        .unwrap_or_else(|| panic!("no resolved_number; got:\n{}", snippet(json)));
+    let tail: String = json[at..].chars().take(40).collect();
+    assert!(
+        tail.contains('2'),
+        "a sec reference to the second H1 must carry resolved_number 2; got: {tail}"
+    );
+}
+
 /// Tests-first checklist: previewing a chapter in a non-book project is
 /// byte-for-byte unaffected — no chapter seed, no `resolved_number`, no
 /// `owning_chapter_path`. `cross_chapter_crossref_registry` staying

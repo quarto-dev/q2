@@ -787,7 +787,7 @@ epub_entries:
 <body epub:type="bodymatter">
 <section id="preface" class="level1" data-quarto-book-item-type="index" data-quarto-book-item-depth="0" data-quarto-book-item-number="1" data-quarto-book-item-file="index.qmd">
 <h1 data-quarto-book-item-type="index" data-quarto-book-item-depth="0" data-quarto-book-item-number="1" data-quarto-book-item-file="index.qmd">Preface</h1>
-<p>Welcome. See <a href="ch002.xhtml#sec-one" class="quarto-xref">Chapter 3</a> and <a href="ch003.xhtml#sec-two">chapter two</a>.</p>
+<p>Welcome. See <a href="ch002.xhtml#sec-one" class="quarto-xref">Chapter 2</a> and <a href="ch003.xhtml#sec-two">chapter two</a>.</p>
 <div>
 
 </div>
@@ -1507,7 +1507,7 @@ Figure 2.1: Figure caption with <img src="../media/file1.png" alt="icon" />.
 <figcaption>up</figcaption>
 </figure>
 </div>
-<p>Back to <a href="ch002.xhtml#sec-one" class="quarto-xref">Chapter 3</a> and <a href="ch002.xhtml#sec-one">chapter one</a>.</p>
+<p>Back to <a href="ch002.xhtml#sec-one" class="quarto-xref">Chapter 2</a> and <a href="ch002.xhtml#sec-one">chapter one</a>.</p>
 <div>
 
 </div>
