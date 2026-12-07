@@ -7,7 +7,7 @@ import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { chromium, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { routeMessage, StripBuffer, type Where } from './captions';
 import { buildJournal, gitEnv } from './journal';
 import { computeLayout, displayScale, displayWarning, fallbackScreen, layoutEventDetails, parseScreenJson, viewportFor, visibleFrameFor, type DisplaySize, type Layout, type Rect, type ScreenInfo } from './layout';
@@ -17,7 +17,7 @@ import { resetRunState } from './run-state';
 import { missingToolAdvice, setupCommands } from './setup';
 import { startTerminalServer, type TerminalServer } from './terminal-server';
 import { terminalAssets, terminalPageHtml, STRIP_LINES } from './terminal-page';
-import { PERSON, vscodeSettings } from './content-scale';
+import { isCompact, PERSON, vscodeSettings } from './content-scale';
 import { launchVscode, type RunningVscode } from '../../e2e/helpers/launch';
 import { ensureWasm } from '../../e2e/helpers/hub';
 import { bindFolder, deriveWsUrl } from '../../src/core/join';
@@ -685,6 +685,23 @@ export class Demo {
     return this.screenInfo ? displayScale(this.screenInfo.frame) : 1;
   }
 
+  /** True on a small display, where a browser editor shows the markup or the preview, not both. */
+  get compact(): boolean {
+    return isCompact(this.contentScale());
+  }
+
+  /**
+   * Switch a browser editor between the markup, the split and the preview, through hub-client's view toggle. A no-op
+   * unless the display is compact (a wide window already shows both) and the side is a browser.
+   */
+  async showView(who: 'host' | 'guest', view: 'markup' | 'split' | 'preview'): Promise<void> {
+    if (!this.compact || this.kinds[who] !== 'browser') return;
+    const button = this.editorPage(who).getByRole('button', { name: `${view[0]!.toUpperCase()}${view.slice(1)} view`, exact: true });
+    if ((await button.getAttribute('aria-pressed')) === 'true') return;
+    await button.click();
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
+  }
+
   computeLayout(): Layout {
     if (!this.screenInfo) {
       this.screenInfo = screenFrame(this.o.screen, this.o.display);
@@ -1005,19 +1022,65 @@ export class Demo {
     };
     // The text may only just have synced: give it a moment before concluding it is far off screen.
     for (let i = 0; i < 10 && (await rows.count()) === 0; i++) await new Promise((r) => setTimeout(r, 200));
-    if ((await rows.count()) === 0) {
+    const findRendered = async () => {
+      if ((await rows.count()) > 0) return;
       // Not rendered, so far from the view: start from the top and go down, a pane at a time, until it is drawn.
       await this.scrollTop(who);
       const step = Math.max(160, Math.round(((await pane.boundingBox())?.height ?? 600) * 0.8));
       for (let i = 0; i < 40 && (await rows.count()) === 0; i++) await wheel(step);
-      if ((await rows.count()) === 0) throw new Error(`${who} editor: no row holding ${JSON.stringify(needle)} after scrolling`);
-    }
+      if ((await rows.count()) === 0) {
+        await page.screenshot({ path: path.join(this.logs, `scroll-failed-${who}-${Date.now()}.png`) }).catch(() => {});
+        throw new Error(`${who} editor: no row holding ${JSON.stringify(needle)} after scrolling`);
+      }
+    };
+    await findRendered();
     // Drawn, but perhaps only in Monaco's overscan or at the bottom edge: move it only if it is not comfortably in view.
+    // A row can be virtualized away between the count and the measure (a small window scrolls a lot), so measure with a
+    // short timeout and find it again rather than waiting on a row that is gone.
     for (let i = 0; i < 8; i++) {
-      const delta = scrollDelta(await rows.first().boundingBox(), (await pane.boundingBox()) ?? { y: 0, height: 0 });
+      const box = await rows.first().boundingBox({ timeout: 1500 }).catch(() => null);
+      if (!box) {
+        await findRendered();
+        continue;
+      }
+      const delta = scrollDelta(box, (await pane.boundingBox()) ?? { y: 0, height: 0 });
       if (delta === 0) return;
       await wheel(delta);
     }
+  }
+
+  /**
+   * Scroll an editor, from the top and a pane at a time, until the text it shows satisfies `found`; stays where it stops.
+   * `scrollToRow` needs a row that holds the whole needle, which a narrow pane breaks (a phrase wraps over several rows),
+   * and an anchor the caller may not have. Monaco renders only the rows in view, so a small window needs this where a
+   * big one does not. Returns whether the text was found.
+   */
+  async scrollUntilShown(who: 'host' | 'guest', found: (text: string) => boolean): Promise<boolean> {
+    const page = this.editorPage(who);
+    const vs = this.kinds[who] === 'vscode';
+    const lines = page.locator(vs ? '.editor-instance .view-lines' : '.monaco-editor .view-lines').first();
+    const pane = page.locator(vs ? '.editor-instance .monaco-editor' : '.monaco-editor').first();
+    const read = async () => (await this.shown(who)).replace(/\s+/g, ' ');
+    if (found(await read())) return true;
+    await this.scrollTop(who);
+    await new Promise((r) => setTimeout(r, 600)); // Monaco redraws after the jump: a read now would be the old view
+    this.record('demo', 'scroll', `${who}: scanning from the top, which shows: ${(await read()).slice(0, 100)}`, { who });
+    const step = Math.max(160, Math.round(((await pane.boundingBox())?.height ?? 600) * 0.8));
+    let before = '';
+    for (let i = 0; i < 40; i++) {
+      const now = await read();
+      if (found(now)) return true;
+      if (now === before) break; // the wheel moved nothing: this is the bottom of the document
+      before = now;
+      await lines.hover();
+      for (const dy of wheelBursts(step)) {
+        await page.mouse.wheel(0, dy);
+        await new Promise((r) => setTimeout(r, 12));
+      }
+      await new Promise((r) => setTimeout(r, 400)); // Monaco animates wheel scrolling
+    }
+    this.record('demo', 'scroll', `${who}: scanned down the document without finding the text`, { who });
+    return false;
   }
 
   /** The number of swap notices an editor shows (always 0 for VS Code, which shows notifications, not this banner). */
@@ -1032,6 +1095,7 @@ export class Demo {
     try {
       await openProject(page, this.named(this.hubUrl, page === this.guestEditor?.page ? 'guest' : 'host'));
       await openFile(page, file);
+      await this.showView(page === this.guestEditor?.page ? 'guest' : 'host', 'markup');
     } catch (e) {
       await page.screenshot({ path: path.join(this.logs, `open-failed-${Date.now()}.png`) }).catch(() => {});
       throw e;

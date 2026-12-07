@@ -32,21 +32,38 @@ export async function showsNear(d: Demo, who: 'host' | 'guest', anchor: string, 
 /** Wait for an editor to show (or stop showing) `needle`. Monaco renders only the visible lines: needles are near the top. */
 export async function shows(d: Demo, who: 'host' | 'guest', needle: string | RegExp, present = true): Promise<void> {
   let last = '';
-  await until(
-    `${who} editor ${present ? 'shows' : 'does not show'} ${needle}`,
-    async () => {
-      // Monaco wraps long lines, so a phrase can be split across rendered lines: compare with whitespace collapsed.
-      last = (await d.shown(who)).replace(/\s+/g, ' ');
-      return (typeof needle === 'string' ? last.includes(needle) : needle.test(last)) === present;
-    },
-    T,
-  ).catch(async (e) => {
+  const test = (text: string) => (typeof needle === 'string' ? text.includes(needle) : needle.test(text));
+  const poll = (timeout: number) =>
+    until(
+      `${who} editor ${present ? 'shows' : 'does not show'} ${needle}`,
+      async () => {
+        // Monaco wraps long lines, so a phrase can be split across rendered lines: compare with whitespace collapsed.
+        last = (await d.shown(who)).replace(/\s+/g, ' ');
+        return test(last) === present;
+      },
+      timeout,
+    );
+  try {
+    const scans = present && typeof needle === 'string';
+    if (scans) {
+      // Monaco renders only the rows in view, and a small window shows few of them: give the text a moment to arrive,
+      // then scroll down the paper until it is drawn rather than failing on a needle that is merely below the fold. The
+      // text may arrive after one scan has passed it (a branch switch lands late), so scan again until the deadline.
+      const deadline = Date.now() + T;
+      for (;;) {
+        const seen = await poll(2_000).then(() => true, () => false);
+        if (seen || (await d.scrollUntilShown(who, test))) break;
+        if (Date.now() > deadline) break;
+      }
+    }
+    await poll(scans ? 5_000 : T);
+  } catch (e) {
     // Keep the evidence: a screenshot of the window and the whole text read from it.
     const page = d.kinds[who] === 'vscode' ? d.vscode[who]?.page : (who === 'host' ? d.hostEditor : d.guestEditor)?.page;
     await page?.screenshot({ path: path.join(d.logs, `fail-${who}.png`) }).catch(() => {});
     writeFileSync(path.join(d.logs, `fail-${who}.txt`), last);
     throw new Error(`${(e as Error).message}\nthe ${who} editor showed: ${last.slice(0, 300)}`);
-  });
+  }
 }
 
 export function hubStory(d: Demo): Step[] {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { stripFontPx, terminalFontPx, terminalRows, vscodeSettings, vscodeZoomLevel } from '../../src/content-scale';
+import { isCompact, stripFontPx, terminalFontPx, terminalRows, vscodeSettings, vscodeZoomLevel } from '../../src/content-scale';
 import { computeLayout, displayScale, visibleFrameFor } from '../../src/layout';
 import { STRIP_LINES } from '../../src/terminal-page';
 
@@ -53,5 +53,12 @@ describe('content scale (plan 1.2)', () => {
     expect(s['quartoHub.userName']).toBe('Myra');
     expect(vscodeSettings('guest', 1)['quartoHub.userName']).toBe('Maurice');
     expect((vscodeSettings('host', 0.7) as Record<string, unknown>)['window.zoomLevel']).toBeLessThan(0);
+  });
+
+  it('1440 by 900 is compact, 1920 by 1280 and 1680 by 1050 are not', () => {
+    const scale = (w: number, h: number) => displayScale(visibleFrameFor({ width: w, height: h }));
+    expect(isCompact(scale(1440, 900))).toBe(true);
+    expect(isCompact(scale(1920, 1280))).toBe(false);
+    expect(isCompact(scale(1680, 1050))).toBe(false);
   });
 });

@@ -73,6 +73,7 @@ export function vscodeShareStory(d: Demo): Step[] {
       id: 'provide-compute',
       caption: 'Nothing here runs R yet. Myra runs q2 provide-hub on the shared project, reviews the document it will run, and accepts: the chart appears in Maurice\'s preview.',
       action: async () => {
+        await d.showView('guest', 'preview'); // the chart is in the preview: on a small display it takes the whole window
         // Maurice scrolls to the code chunk first: the chart will appear right there, nothing there to see yet.
         await d.guestEditor!.page.frameLocator('iframe').locator('h2', { hasText: 'Results' }).first().evaluate((e) => e.scrollIntoView({ block: 'start' }));
         await d.pause(1500);
@@ -93,7 +94,10 @@ export function vscodeShareStory(d: Demo): Step[] {
     {
       id: 'maurice-types',
       caption: 'Maurice types in the browser: the edit appears in her editor.',
-      action: () => d.typeUnder('guest', 'Introduction', EDITS.tip),
+      action: async () => {
+        await d.showView('guest', 'markup'); // back to the markup he types into (a no-op on a wide display)
+        await d.typeUnder('guest', 'Introduction', EDITS.tip);
+      },
       check: async () => {
         await shows(d, 'guest', EDITS.tipNeedle);
         await shows(d, 'host', EDITS.tipNeedle);

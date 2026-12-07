@@ -17,6 +17,15 @@ const STRIP_FONT_FLOOR = 10;
 const TERM_PADDING = 8;
 const STRIP_PADDING = 7;
 
+/**
+ * Below this display scale (about 1500 by 940 and smaller) a half-width browser window is too narrow for editor and
+ * preview side by side, so the demo shows one at a time (`Demo.showView`).
+ */
+export const COMPACT_SCALE = 0.75;
+
+/** True when the display is small enough that the browser editors show only one pane at a time. */
+export const isCompact = (scale: number): boolean => scale < COMPACT_SCALE;
+
 /** xterm font size in px. */
 export function terminalFontPx(scale: number): number {
   return Math.max(TERMINAL_FONT_FLOOR, Math.round(TERMINAL_FONT * scale));
