@@ -24,7 +24,7 @@
 //! - `build-hub-mcp-bundle`: Build the self-contained hub MCP server bundle
 //! - `build-engine-host-bundle`: Build the committed engine-host-node.mjs bundle
 //! - `build-ts-bundle`: Build the committed ts-bundle.mjs driver for `q2 call build-ts-extension`
-//! - `build-ge-demo-image`: Build the git-epochs demo Docker image (linux/arm64)
+//! - `build-ge-demo-image`: Build the git-epochs demo Docker image (linux/arm64 or linux/amd64)
 //! - `vendor-react`: Rebuild the vendored React ES modules under `resources/js/react/`
 //! - `vendored outdated`: Ask each vendored asset's upstream (per `resources/vendored.toml`) what is newer
 //! - `build-agents-docs`: Stage the rendered docs site for `q2 docs llms` and `q2 docs serve`
@@ -572,21 +572,28 @@ enum Command {
         sign_key: Option<std::path::PathBuf>,
     },
 
-    /// Build the git-epochs demo Docker image (linux/arm64).
+    /// Build the git-epochs demo Docker image (linux/arm64 or linux/amd64).
     ///
     /// Stages the same pruned tree as `build-ge-demo-bundle`, adds the Linux
     /// `q2` from `demo/image/build-q2.sh`, writes `MANIFEST.json` and runs
-    /// `docker build`. The image is tagged `ge-demo:<short commit>`.
+    /// `docker build`. The image is tagged `ge-demo:<short commit>` (arm64) or
+    /// `ge-demo:<short commit>-amd64`. The Docker server must be the
+    /// architecture you build, natively.
     BuildGeDemoImage {
+        /// The image's architecture, `arm64` or `x64`. Defaults to the host's,
+        /// so an Apple Silicon Mac builds arm64 and an x86_64 machine x64.
+        #[arg(long, value_parser = clap::value_parser!(build_ge_demo_bundle::Arch))]
+        arch: Option<build_ge_demo_bundle::Arch>,
         /// Do not run `build-q2.sh`: fail with its command when
-        /// `target/linux-arm64/q2` is missing or built from another commit.
+        /// `target/linux-<arch>/q2` is missing or built from another commit.
         #[arg(long)]
         skip_q2_build: bool,
-        /// Use `target/linux-arm64/q2` even when it was built from another
+        /// Use `target/linux-<arch>/q2` even when it was built from another
         /// commit (the manifest records `q2Commit`); for quick iteration.
         #[arg(long)]
         allow_stale_q2: bool,
-        /// Where the staged tree goes (default `target/ge-demo-image`).
+        /// Where the staged tree goes (default `target/ge-demo-image`, or
+        /// `target/ge-demo-image-x64` for x64).
         #[arg(long)]
         out: Option<std::path::PathBuf>,
         /// After the build, write the gzipped `docker save` tarball, its
@@ -825,12 +832,14 @@ fn main() -> Result<()> {
             sign_key,
         }),
         Command::BuildGeDemoImage {
+            arch,
             skip_q2_build,
             allow_stale_q2,
             out,
             save,
             registry,
         } => build_ge_demo_image::run(build_ge_demo_image::Options {
+            arch: build_ge_demo_bundle::resolve_arch(arch, std::env::consts::ARCH)?,
             skip_q2_build,
             allow_stale_q2,
             out,

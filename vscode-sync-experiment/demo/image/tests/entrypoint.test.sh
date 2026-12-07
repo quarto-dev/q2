@@ -66,8 +66,9 @@ new_case() {
   stub "$T/stubs" websockify 'echo "websockify $*" >>"'"$T"'/calls.log"; echo $$ >"'"$T"'/websockify.pid"; exec sleep 30'
   stub "$T/stubs" ss 'echo "ss $*" >>"'"$T"'/calls.log"; [ -f "'"$T"'/viewer" ] && echo "ESTAB 0 0 127.0.0.1:5900 127.0.0.1:41234"; exit 0'
   # The launcher stub: logs its command line, DISPLAY and Q2_BINARY, then behaves per STUB_NPM.
-  # It first waits (up to 3 s) for the viewer stubs to have logged, because the entrypoint kills them as soon as it exits.
-  stub "$T/stubs" npm 'i=0; while [ $i -lt 30 ] && { ! grep -q "^x11vnc" "'"$T"'/calls.log" || ! grep -q "^websockify" "'"$T"'/calls.log"; }; do sleep 0.1; i=$((i + 1)); done
+  # It first waits (up to 3 s) for the openbox and viewer stubs to have logged, because the entrypoint kills them as
+  # soon as it exits (on a fast Linux machine the entrypoint can finish before a stub's bash has started: plan 6.3).
+  stub "$T/stubs" npm 'i=0; while [ $i -lt 30 ] && { ! grep -q "^openbox" "'"$T"'/calls.log" || ! grep -q "^x11vnc" "'"$T"'/calls.log" || ! grep -q "^websockify" "'"$T"'/calls.log"; }; do sleep 0.1; i=$((i + 1)); done
 echo "npm $*" >>"'"$T"'/calls.log"
 echo "env DISPLAY=${DISPLAY:-unset} Q2_BINARY=${Q2_BINARY:-unset} SHELL=${SHELL:-unset}" >>"'"$T"'/calls.log"
 case "${STUB_NPM:-exit0}" in
@@ -80,6 +81,13 @@ case "${STUB_NPM:-exit0}" in
     : >"'"$T"'/hung"
     while :; do sleep 0.2; done ;;
 esac'
+}
+
+# The `shell` command's zsh: it waits (up to 3 s) for the openbox stub to have logged before it logs and exits, because
+# the entrypoint kills its children as soon as zsh returns (plan 6.3: on a fast Linux machine that beat the stub).
+stub_zsh() {
+  stub "$T/stubs" zsh 'i=0; while [ $i -lt 30 ] && ! grep -q "^openbox" "'"$T"'/calls.log"; do sleep 0.1; i=$((i + 1)); done
+echo "zsh $*" >>"'"$T"'/calls.log"'
 }
 
 # The viewer wait is off by default (WAIT_ENV=0) so the older cases need no viewer; the viewer cases set WAIT_ENV.
@@ -124,7 +132,7 @@ run_ep play ../x
 expect_rc 2
 
 new_case "shell runs zsh after the display is up"
-stub "$T/stubs" zsh 'echo "zsh $*" >>"'"$T"'/calls.log"'
+stub_zsh
 run_ep shell
 expect_rc 0
 expect_call '^zsh'
@@ -185,7 +193,7 @@ expect_out 'http://127\.0\.0\.1:6080/vnc\.html\?autoconnect=true&resize=scale&re
 expect_out 'use Control, not Command'
 
 new_case "the viewer URL is printed for play and shell too"
-stub "$T/stubs" zsh 'echo "zsh $*" >>"'"$T"'/calls.log"'
+stub_zsh
 run_ep shell
 expect_out 'vnc\.html'
 

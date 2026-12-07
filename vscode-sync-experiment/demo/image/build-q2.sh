@@ -1,40 +1,79 @@
 #!/bin/bash
-# Build a release q2 (with the hub-client editor embed) for linux-arm64 inside a builder container on colima
-# (plan 5.1 of the demo bundle epic). Output: target/linux-arm64/q2 and target/linux-arm64/q2.build-info.json.
+# Build a release q2 (with the hub-client editor embed) for linux-arm64 or linux-x64 inside a builder container
+# (plan 5.1 of the demo bundle epic; --arch is plan 6.3). Output: target/linux-<arch>/q2 and
+# target/linux-<arch>/q2.build-info.json.
 #
-# Usage: demo/image/build-q2.sh [--help]
+# Usage: demo/image/build-q2.sh [--arch arm64|x64] [--help]
 #
 # Environment: DOCKER_HOST and DOCKER_CONFIG are passed through to docker (on a Mac with colima, set DOCKER_HOST to
 # the colima socket).
 set -euo pipefail
 
-if [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; then
-  cat <<'USAGE'
-Usage: build-q2.sh [--help]
+USAGE_TEXT='Usage: build-q2.sh [--arch arm64|x64] [--help]
 
-Builds a release q2 for linux-arm64 in a builder container and copies it to target/linux-arm64/q2, with
-target/linux-arm64/q2.build-info.json beside it. The Docker server must be an arm64 VM with at least 6 CPUs and
-10 GiB of memory (colima start --cpu 6 --memory 12 --disk 80). The source is mounted read-only; the cargo registry and
-the target directories are named volumes, so a rebuild is incremental.
-USAGE
-  exit 0
+Builds a release q2 for linux-arm64 or linux-x64 in a builder container and copies it to target/linux-<arch>/q2, with
+target/linux-<arch>/q2.build-info.json beside it. --arch defaults to the architecture of the machine that runs this
+script. The Docker server must be that architecture, natively (arm64 is aarch64, x64 is x86_64), with at least 6 CPUs
+and 10 GiB of memory. The source is mounted read-only; the cargo registry and the target directories are named volumes,
+so a rebuild is incremental.'
+
+ARCH_FLAG=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --help | -h)
+      echo "$USAGE_TEXT"
+      exit 0
+      ;;
+    --arch)
+      [ $# -ge 2 ] || { echo "error: --arch needs a value: arm64 or x64" >&2; exit 2; }
+      ARCH_FLAG="$2"
+      shift 2
+      ;;
+    *)
+      echo "error: unknown argument: $1" >&2
+      echo "$USAGE_TEXT" >&2
+      exit 2
+      ;;
+  esac
+done
+
+if [ -z "$ARCH_FLAG" ]; then
+  # The default is the host that runs the script. macOS prints arm64, Linux aarch64.
+  case "$(uname -m)" in
+    arm64 | aarch64) ARCH_FLAG=arm64 ;;
+    x86_64 | amd64) ARCH_FLAG=x64 ;;
+    *)
+      echo "error: cannot pick an architecture for host $(uname -m); pass --arch arm64 or --arch x64" >&2
+      exit 2
+      ;;
+  esac
 fi
+case "$ARCH_FLAG" in
+  arm64) WANT=aarch64 DIR=linux-arm64 ;;
+  x64) WANT=x86_64 DIR=linux-x64 ;;
+  *)
+    echo "error: --arch must be arm64 or x64, not $ARCH_FLAG" >&2
+    exit 2
+    ;;
+esac
 
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 ROOT=$(git -C "$HERE" rev-parse --show-toplevel)
-OUT="$ROOT/target/linux-arm64"
+OUT="$ROOT/target/$DIR"
 IMAGE=ge-demo-q2-builder
 
 RESIZE='colima stop && colima start --cpu 6 --memory 12 --disk 80'
 read -r NCPU MEM ARCH < <(docker info --format '{{.NCPU}} {{.MemTotal}} {{.Architecture}}')
-if [ "$ARCH" != aarch64 ]; then
-  echo "error: the Docker server is $ARCH, not aarch64 (arm64). This build must run natively on an arm64 VM:" >&2
-  echo "emulation is far too slow for a Rust build. Start colima with its default arm64 VM." >&2
+if [ "$ARCH" != "$WANT" ]; then
+  echo "error: --arch $ARCH_FLAG needs a Docker server of $WANT, but the server is $ARCH. This build must run natively:" >&2
+  echo "emulation is far too slow for a Rust build. Use a $WANT machine or VM (macOS: colima's default VM is arm64;" >&2
+  echo "Windows: Docker Engine in WSL2), or pass --arch for the server you have." >&2
   exit 1
 fi
 if [ "$NCPU" -lt 6 ] || [ "$MEM" -lt $((10 * 1024 * 1024 * 1024)) ]; then
   echo "error: the Docker VM has $NCPU CPUs and $((MEM / 1024 / 1024 / 1024)) GiB; the build needs at least 6 CPUs and 10 GiB. Resize it:" >&2
   echo "  $RESIZE" >&2
+  echo "  (WSL2: set processors=6 and memory=12GB under [wsl2] in %UserProfile%\\.wslconfig, then run wsl --shutdown.)" >&2
   exit 1
 fi
 
