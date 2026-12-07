@@ -77,6 +77,15 @@ import {
 } from '@quarto/preview-renderer/q2-preview';
 import { renderSlot } from '@quarto/preview-renderer/q2-preview/utils';
 import { PreviewTitleBlock } from '@quarto/preview-renderer/q2-preview/custom/PreviewTitleBlock';
+import { COMMENT_EDIT, sameCommentableKind } from '@quarto/preview-renderer/q2-preview/custom/CommentBlock';
+import {
+    appendCommentToBlock,
+    commentLineBreaksAllowed,
+    commentTextToInlines,
+    inlineSlot,
+    isComment,
+    makeCommentSpan,
+} from '@quarto/preview-renderer/utils/commentEdits';
 import {
     buildCustomRegistry,
     type ComponentExports,
@@ -115,6 +124,17 @@ const THEME_CSS_VFS_DIR = '.quarto/project-artifacts';
     AttributionLookupContext,
     useCurrentActor,
     CurrentActorContext,
+    // Comment editing, as the built-in comment chrome does it: a render
+    // component that replaces the chrome (a host's own comment gutter) adds
+    // a comment with these and `usePreviewEdit().commitSubtreeEdit`.
+    isComment,
+    inlineSlot,
+    commentLineBreaksAllowed,
+    commentTextToInlines,
+    makeCommentSpan,
+    appendCommentToBlock,
+    sameCommentableKind,
+    COMMENT_EDIT,
 };
 
 let root: ReturnType<typeof createRoot> | null = null;

@@ -50,3 +50,7 @@
   background: var(--sidebar-drag-bg);
   color: var(--editor-text);
 }
+
+.folder-picker-menu .folder-header.active .folder-name {
+  color: var(--editor-text);
+}
