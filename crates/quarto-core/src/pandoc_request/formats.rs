@@ -103,7 +103,7 @@ pub const PANDOC_FORMATS: &[PandocFormatInfo] = &[
     // the `.typ` to a PDF (H8).
     PandocFormatInfo {
         key: TYPST_PDF_KEY,
-        label: "PDF (.pdf)",
+        label: "PDF via Typst (.pdf)",
         extension: "pdf",
         mime: "application/pdf",
         available: true,
@@ -126,7 +126,7 @@ pub const PANDOC_FORMATS: &[PandocFormatInfo] = &[
     // it: pandoc.wasm has no TeX, so the browser path refuses it (`available: false`).
     PandocFormatInfo {
         key: LATEX_PDF_KEY,
-        label: "PDF (.pdf)",
+        label: "PDF via LaTeX (.pdf)",
         extension: "pdf",
         mime: "application/pdf",
         available: false,
@@ -494,7 +494,7 @@ mod tests {
         let row = pandoc_format("latex-pdf").expect("row");
         assert_eq!(
             (row.label, row.extension, row.mime),
-            ("PDF (.pdf)", "pdf", "application/pdf")
+            ("PDF via LaTeX (.pdf)", "pdf", "application/pdf")
         );
         assert!(row.native_only && !row.available && !row.hidden);
         // The existing rows are unchanged: available, and none native-only.
