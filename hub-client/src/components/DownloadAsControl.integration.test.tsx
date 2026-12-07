@@ -31,11 +31,12 @@ describe('DownloadAsControl: book chapters (R9)', () => {
   const open = () => fireEvent.click(screen.getByRole('button', { name: 'Download as' }));
   const items = () => screen.getAllByRole('menuitem').map((i) => i.textContent);
 
-  it('a chapter gets "Download book as" plus "This chapter only" for typst, pdf and epub; docx and pptx keep one entry', () => {
+  it('a chapter gets "Download book as" plus "This chapter only" for docx, typst, pdf and epub; pptx keeps one entry', () => {
     setup({ formats: [DOCX, PPTX, EPUB, TYPST2, PDF2], book: { chapter: true } });
     open();
     expect(items()).toEqual([
-      'Word',
+      'Download book as Word',
+      'This chapter onlyWord',
       'PowerPoint (.pptx)',
       'Download book as EPUB (.epub)',
       'This chapter onlyEPUB (.epub)',
@@ -47,26 +48,48 @@ describe('DownloadAsControl: book chapters (R9)', () => {
   });
 
   it('selecting passes the book-scope metadata: book for the book, chapter for this chapter only; ordinary entries pass the format alone', () => {
-    const { onSelect } = setup({ formats: [DOCX, EPUB], book: { chapter: true } });
+    const { onSelect } = setup({ formats: [DOCX, EPUB, PPTX], book: { chapter: true } });
     open();
     fireEvent.click(screen.getByRole('menuitem', { name: /Download book as EPUB/ }));
     expect(onSelect).toHaveBeenLastCalledWith(EPUB, { 'book-scope': 'book' });
     open();
-    fireEvent.click(screen.getByRole('menuitem', { name: /This chapter only/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /This chapter only\s*EPUB/ }));
     expect(onSelect).toHaveBeenLastCalledWith(EPUB, { 'book-scope': 'chapter' });
     open();
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Word' }));
-    expect(onSelect).toHaveBeenLastCalledWith(DOCX);
+    fireEvent.click(screen.getByRole('menuitem', { name: /Download book as Word/ }));
+    expect(onSelect).toHaveBeenLastCalledWith(DOCX, { 'book-scope': 'book' });
+    open();
+    fireEvent.click(screen.getByRole('menuitem', { name: /This chapter only\s*Word/ }));
+    expect(onSelect).toHaveBeenLastCalledWith(DOCX, { 'book-scope': 'chapter' });
+    open();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'PowerPoint (.pptx)' }));
+    expect(onSelect).toHaveBeenLastCalledWith(PPTX);
   });
 
-  it('the plain entry of a format that consolidates a book (a page that is not a chapter) sends chapter; docx sends nothing', () => {
-    const { onSelect } = setup({ formats: [DOCX, EPUB], book: { chapter: false } });
+  it('the plain entry of a book format on a page in a book that is not a chapter sends chapter; pptx sends nothing', () => {
+    const { onSelect } = setup({ formats: [DOCX, EPUB, PPTX], book: { chapter: false } });
+    open();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Word' }));
+    expect(onSelect).toHaveBeenLastCalledWith(DOCX, { 'book-scope': 'chapter' });
     open();
     fireEvent.click(screen.getByRole('menuitem', { name: 'EPUB (.epub)' }));
     expect(onSelect).toHaveBeenLastCalledWith(EPUB, { 'book-scope': 'chapter' });
     open();
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Word' }));
-    expect(onSelect).toHaveBeenLastCalledWith(DOCX);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'PowerPoint (.pptx)' }));
+    expect(onSelect).toHaveBeenLastCalledWith(PPTX);
+  });
+
+  it('a document outside any book sends no book-scope from the plain entry of any format (no Q-5-46 notice)', () => {
+    for (const book of [null, undefined]) {
+      const { onSelect } = setup({ formats: [DOCX, EPUB, TYPST2, PDF2], book });
+      open();
+      for (const f of [DOCX, EPUB, TYPST2, PDF2]) {
+        fireEvent.click(screen.getByRole('menuitem', { name: f.label }));
+        expect(onSelect).toHaveBeenLastCalledWith(f);
+        open();
+      }
+      cleanup();
+    }
   });
 
   it('a page that is not a chapter, and a document outside a book, get the ordinary entries with no mention of the book', () => {

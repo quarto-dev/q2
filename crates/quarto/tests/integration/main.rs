@@ -4,7 +4,7 @@
 pub mod add;
 pub mod archive_server;
 pub mod attribution_cli_e2e;
-pub mod book_docx_diagnostic_e2e;
+pub mod book_pptx_diagnostic_e2e;
 pub mod book_scope_cli_e2e;
 pub mod bootstrap_sh;
 pub mod brand_font_weight;

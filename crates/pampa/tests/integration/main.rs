@@ -74,6 +74,7 @@ pub mod test_ansi_writer;
 pub mod test_apostrophe_after_closer;
 pub mod test_apostrophe_after_word;
 pub mod test_attr_key_colon;
+pub mod test_attr_naked_value_leading_punct;
 pub mod test_attr_source_parsing;
 pub mod test_attr_source_structure;
 pub mod test_attr_unquoted_comma_value;

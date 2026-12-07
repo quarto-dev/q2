@@ -186,7 +186,11 @@ end
 -- into one place instead of three copies that must be kept identical.
 local function assign_order(tbl, order_data)
   if order_data ~= nil then
-    tbl.order = { order = order_data.order, section = order_data.section }
+    -- `chapter` is the chapter component Rust composed for a merged book
+    -- (plan 2.2, D13); vendored `crossref/format.lua` composes it with
+    -- `order`. nil outside a chapters-mode merged book.
+    tbl.order = { order = order_data.order, section = order_data.section,
+                  chapter = order_data.chapter }
   end
 end
 
@@ -556,13 +560,20 @@ local function route_crossref_resolved_ref(node, wire)
   -- order -- synthesized here since the shim never looks the label up in
   -- Q1's own `crossref.index.entries` (Q2's `plain_data.order` is already
   -- the resolved value).
-  local entry = {
-    order = data.order,
-    parent = nil,
-    caption = pandoc.Blocks({}),
-    appendix = false,
-  }
-  ref:extend(refNumberOption(data.ref_type, entry))
+  if data.ref_type == "sec" and data.resolved_number ~= nil then
+    -- Rust composed the section number (`format_section_number`); Q1's
+    -- `sectionNumber` would drop the top component here because
+    -- `crossref.maxHeading` is still 7 when the shim runs (plan 1.3).
+    ref:insert(pandoc.Str(data.resolved_number))
+  else
+    local entry = {
+      order = data.order,
+      parent = nil,
+      caption = pandoc.Blocks({}),
+      appendix = false,
+    }
+    ref:extend(refNumberOption(data.ref_type, entry))
+  end
 
   -- `wire.slots.suffix` (`[@fig-foo, p. 12]`'s ", p. 12") is deliberately
   -- never read: Q1's own `resolveRefs` has no handling for `cite.suffix`

@@ -5,10 +5,10 @@
  * Plan 3 of the `q2 preview` hub-parity epic, reworked by the format-resolution
  * epic (F3b): `book-scope` is ordinary metadata, `-M book-scope:...`. A named
  * file renders alone by default; no file renders the whole book to a format
- * that consolidates it (typst, epub); `book` asks for the whole book from a
+ * that consolidates it (typst, epub, docx); `book` asks for the whole book from a
  * named file; a page outside the book is delivered standalone with a notice
- * (an info, or a warning for an explicit `book`); an explicit `book` for html,
- * docx and pptx warns that it cannot be honoured.
+ * (an info, or a warning for an explicit `book`); an explicit `book` for html and
+ * pptx warns that it cannot be honoured.
  *
  * Whole-book and chapter checks use epub (pandoc only, no network). Typst
  * chapter-alone uses `output-ext: typ`, which skips the typst compile.
