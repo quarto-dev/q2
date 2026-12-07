@@ -187,27 +187,33 @@ set -m
 
 # shellcheck disable=SC2329  # invoked through the trap
 on_term() {
-  # Teardown happens in the launcher on SIGINT only.
-  [ -n "$CHILD_PID" ] && kill -INT "$CHILD_PID" 2>/dev/null
+  # Teardown happens in the launcher on SIGINT only. Signal the child's whole process group (set -m made it the group
+  # leader), as a terminal Ctrl-C does: npm and sh -c forward a signal to their direct child only, so INT sent to npm
+  # alone never reached the launcher (docker stop took the full 10 s and exited 137).
+  [ -n "$CHILD_PID" ] && { kill -INT -- "-$CHILD_PID" 2>/dev/null || kill -INT "$CHILD_PID" 2>/dev/null; }
 }
 trap on_term TERM INT
 
+rc=0
 case "$CMD" in
   stories)
     npm run demo:all -w quarto-hub-vscode -- --root "$STATE_DIR" --display "$SIZE" "$@" &
+    CHILD_PID=$!
     ;;
   play)
     npm run demo -w quarto-hub-vscode -- --preset "$PRESET" --root "$STATE_DIR/$PRESET" --display "$SIZE" "$@" &
+    CHILD_PID=$!
     ;;
   shell)
-    zsh &
+    # In the foreground: a background shell on a terminal is stopped by SIGTTIN/SIGTTOU (exit 149 or 150) under set -m.
+    zsh || rc=$?
     ;;
 esac
-CHILD_PID=$!
-rc=0
-wait "$CHILD_PID" || rc=$?
-# The first wait returns early when a trap fired; this one collects the child once it has stopped.
-wait "$CHILD_PID" 2>/dev/null || rc=$?
+if [ -n "$CHILD_PID" ]; then
+  wait "$CHILD_PID" || rc=$?
+  # The first wait returns early when a trap fired; this one collects the child once it has stopped.
+  wait "$CHILD_PID" 2>/dev/null || rc=$?
+fi
 trap - TERM INT
 set +m
 copy_logs
