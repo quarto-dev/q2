@@ -411,15 +411,16 @@ Phase 4 verification, 2026-12-07:
 
 **Document and report:**
 
-- [ ] Update `hub-client/OFFLINE.md` to distinguish static/PWA asset caching, backend-free local editing, uncached converter requirements, and the current pdf.js/cross-origin-sandbox offline limitations.
-- [ ] Complete all `hub-client/changelog.md` entries using the required two-commit hash workflow.
-- [ ] Record the local release-candidate artifact, source and sandbox revisions, exact test invocations, output evidence, and storage-performance results in the implementation report. State explicitly that the public repository, hostname, deployment, and production release are not part of the completed implementation.
+- [x] Update `hub-client/OFFLINE.md` to distinguish static/PWA asset caching, backend-free local editing, uncached converter requirements, and the current pdf.js/cross-origin-sandbox offline limitations.
+- [x] Complete all `hub-client/changelog.md` entries using the required two-commit hash workflow.
+- [x] Record the local release-candidate artifact, source and sandbox revisions, exact test invocations, output evidence, and storage-performance results in the implementation report. State explicitly that the public repository, hostname, deployment, and production release are not part of the completed implementation.
 
 **Review follow-up, 2026-12-07:**
 
 - [x] Make `cargo xtask verify --e2e` start the loopback static servers instead of selecting deployed mode.
 - [x] Flush merged main before deleting a local branch and retain the branch when that flush fails.
 - [x] Flush a newly created local root before publishing its collection pointers.
+- [x] Keep the auto-save toast's visible duration stable across parent renders so continuous updates cannot strand a stale “Auto-saved” label.
 
 Review follow-up verification:
 
@@ -435,6 +436,7 @@ Review follow-up verification:
 
   All 5 tests passed in 18.2 seconds, including immediate reload after branch merge, browser-process restart, schema migration, static-artifact upgrade, and static-server restart. The new merge test passed alone in 3.7 seconds with the same loopback environment used by `cargo xtask verify --e2e`.
 - The complete static-artifact matrix subsequently passed all 28 tests in 5.6 minutes across Chromium, Firefox, and Playwright WebKit. Its storage smoke recorded 100 save transactions at mean 2,298.0 ms, p50 2,311.3 ms, p95 2,346.3 ms, and max 2,546.2 ms; explicit 100-document reopen took 468.2 ms, and the browser-capped quota case saved successfully at 242,311,529 / 268,435,456 bytes.
+- The toast regression test failed before the fix and passed afterward with the related 42 tests, TypeScript typecheck, and ESLint. After rebuilding `dist-local-editor`, `Q2_LOCAL_EDITOR_SANDBOX_URL=http://127.0.0.1:5181/ npm run test:e2e:local-editor -w hub-client -- --project=chromium e2e-local-editor/performance.chromium.spec.ts` passed both scenarios in 4.0 minutes. The 100 save transactions had mean 2,298.3 ms, p50 2,324.5 ms, p95 2,350.2 ms, and max 2,369.4 ms; explicit 100-document reopen took 467.4 ms, and the browser-capped quota case saved successfully at 242,311,816 / 268,435,456 bytes. Four import/edit long tasks had mean 226.3 ms and max 389 ms; one reopen long task took 132 ms. The 5 MiB binary and all 100 QMD files round-tripped with exact content checks.
 
 **Required final implementation verification:**
 
@@ -449,11 +451,21 @@ cargo nextest run -p quarto-preview --test integration editor_ui
 cargo xtask verify --e2e
 ```
 
-- [ ] Run the reusable smoke specification against the locally served static release candidate in real desktop Safari 18.4+ on macOS: create/edit/render, import DOCX, export DOCX and PDF, round-trip ZIP, await the reported save boundary, and verify immediate reload persistence.
-- [ ] Inspect the local two-origin network log, downloaded files, and response MIME types. Do not represent these local checks as evidence of public DNS, HTTPS, GitHub Pages caching, or production WASM compression.
-- [ ] Exercise the ordinary authenticated hub, auth-disabled local-prod, and normal `q2 preview --ui editor` controls as regression checks.
-- [ ] Review all diffs and any snapshots explicitly. Report snapshot counts and surprising changes if any arise.
-- [ ] Claim only that the implementation release candidate is complete and locally verified. Do not claim public availability or production verification, and do not push without explicit user approval.
+Phase 5 verification, 2026-12-07:
+
+- `cargo xtask verify --e2e` passed the lint/build legs, all 20,956 Rust tests, 2,064 hub-client unit tests, 258 integration tests, 509 real-WASM tests, and all 206 ordinary-hub Chromium/Firefox Playwright tests. The ordinary-hub controls included the application/server smoke and branch fork/edit/switch/merge workflow. The authenticated-gate, sync-client, preview-embed, and native-preview focused checks also passed.
+- The comprehensive leg stopped in the separate preview-SPA suite after 146 passes and two Firefox 159 drag-selection whitespace failures. Both reproduce in isolation, the branch does not modify that code, and the defect is tracked separately as `bd-am4miqer`. The local-editor build/E2E leg that follows the preview-SPA suite was therefore run separately, with the results recorded above.
+- The real native-editor control used `cargo xtask build-hub-client-embed && cargo build --bin q2 && node /tmp/pa-502/6c28c0a7-f827-4c5e-bf91-2c5e101475fe/native-preview-smoke.mjs`. The script launched `target/debug/q2 preview --ui editor --no-browser`, edited and rendered a document, and exported a 10,717-byte DOCX whose `word/document.xml` contained the edited marker. It observed `POST /api/preview/render` and verified that the source file remained unchanged without `--allow-edit`. The command completed successfully.
+- `cargo run --bin q2 -- render --strict claude-notes` rendered all 1,941 files successfully after the documentation updates.
+- Real desktop Safari 27.2 on macOS 27.2.1 passed the complete local smoke using `node /tmp/pa-502/6c28c0a7-f827-4c5e-bf91-2c5e101475fe/safari-local-editor-smoke.mjs` against the logged static servers. The browser created, edited, rendered, saved, and immediately reloaded a project with its content intact; imported and rendered DOCX plus media; exported a 12,142-byte DOCX with the expected `word/document.xml`; generated and viewed an 11,248-byte PDF 1.7 document in pdf.js; and round-tripped a 580-byte ZIP containing the edited QMD, `_quarto.yml`, and byte-identical PNG. The final projects-home screenshot was inspected, and the DOCX, PDF signature, and ZIP entries were independently reopened after the run.
+- The Safari network log contained 1,509 responses, all successful and exclusively from `http://127.0.0.1:5180` and `http://127.0.0.1:5181`, with no `/auth`, `/api`, `/health`, or `/ws` requests and no WebSocket upgrade. HEAD inspection returned `application/wasm` for the renderer and Automerge WASM, `application/gzip` for Pandoc, Typst, and its fonts, `text/html; charset=utf-8` for the editor, sandbox, and pdf.js viewer, and `application/javascript; charset=utf-8` for pdf.js and the sandbox script. These are loopback static-server results only: public DNS, HTTPS, GitHub Pages caching, and production WASM compression remain unverified post-deployment work.
+- The tested `dist-local-editor/q2-source.json` recorded q2 and sandbox revision `4ee2278dc3de697569dc619c3d8e75dc4ac3b8a6`, build time `2026-12-07T15:59:26.351Z`, and sandbox URL `http://127.0.0.1:5181/`; the artifact was built from that revision plus the reviewed working-tree toast fix. The implementation report does not claim that `quarto-dev/q2-try`, `try.quarto.org`, deployment, public documentation, or a production release has been provisioned or completed.
+
+- [x] Run the reusable smoke specification against the locally served static release candidate in real desktop Safari 18.4+ on macOS: create/edit/render, import DOCX, export DOCX and PDF, round-trip ZIP, await the reported save boundary, and verify immediate reload persistence.
+- [x] Inspect the local two-origin network log, downloaded files, and response MIME types. Do not represent these local checks as evidence of public DNS, HTTPS, GitHub Pages caching, or production WASM compression.
+- [x] Exercise the ordinary authenticated hub, auth-disabled local-prod, and normal `q2 preview --ui editor` controls as regression checks.
+- [x] Review all diffs and any snapshots explicitly. Report snapshot counts and surprising changes if any arise. No snapshots changed.
+- [x] Claim only that the implementation release candidate is complete and locally verified. Do not claim public availability or production verification, and do not push without explicit user approval.
 
 ## Post-plan follow-up — provision, deploy, and publish
 

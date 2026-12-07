@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import './notifications.css';
 
 interface ToastProps {
@@ -9,12 +9,16 @@ interface ToastProps {
 }
 
 export default function Toast({ message, visible, onHide, duration = 2000 }: ToastProps) {
+  const onHideRef = useRef(onHide);
+  useEffect(() => {
+    onHideRef.current = onHide;
+  }, [onHide]);
   useEffect(() => {
     if (visible) {
-      const timer = setTimeout(onHide, duration);
+      const timer = setTimeout(() => onHideRef.current(), duration);
       return () => clearTimeout(timer);
     }
-  }, [visible, onHide, duration]);
+  }, [visible, duration]);
 
   if (!visible) return null;
 
