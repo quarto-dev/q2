@@ -1028,6 +1028,16 @@ export class Demo {
       await this.scrollTop(who);
       const step = Math.max(160, Math.round(((await pane.boundingBox())?.height ?? 600) * 0.8));
       for (let i = 0; i < 40 && (await rows.count()) === 0; i++) await wheel(step);
+      if (vs && (await rows.count()) === 0) {
+        // VS Code's wheel scan can overshoot in a small window: let the find widget reveal the match instead.
+        const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
+        await lines.click();
+        await page.keyboard.press(`${mod}+f`);
+        await page.keyboard.type(needle);
+        await page.keyboard.press('Enter');
+        await page.keyboard.press('Escape');
+        await new Promise((r) => setTimeout(r, 600));
+      }
       if ((await rows.count()) === 0) {
         await page.screenshot({ path: path.join(this.logs, `scroll-failed-${who}-${Date.now()}.png`) }).catch(() => {});
         throw new Error(`${who} editor: no row holding ${JSON.stringify(needle)} after scrolling`);
