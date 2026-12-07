@@ -17,6 +17,7 @@ import { resetRunState } from './run-state';
 import { missingToolAdvice, setupCommands } from './setup';
 import { startTerminalServer, type TerminalServer } from './terminal-server';
 import { terminalAssets, terminalPageHtml, STRIP_LINES } from './terminal-page';
+import { PERSON, vscodeSettings } from './content-scale';
 import { launchVscode, type RunningVscode } from '../../e2e/helpers/launch';
 import { ensureWasm } from '../../e2e/helpers/hub';
 import { bindFolder, deriveWsUrl } from '../../src/core/join';
@@ -102,32 +103,7 @@ export const defaultOptions = (over: Partial<DemoOptions> = {}): DemoOptions => 
   ...over,
 });
 
-/**
- * VS Code's own default for auto save is off, and the demo keeps it. With `files.autoSave: afterDelay` (the e2e helper's
- * default) an editor-only window on the hub's own folder wrote the old text of the open paper over the hub's disk after a
- * flip (found in GE-19; see the plan's notes), so `git switch` back was refused as a dirty tree.
- */
-/**
- * User settings of every VS Code window the demo opens. Completion is off because the demo types at a human pace: VS Code
- * offers word completions while it is typed into, and Enter accepts an open suggestion instead of inserting a newline, so
- * at each hard wrap the newline and the space were lost (`the secondanswered`). Word wrap is on because the journal's own
- * lines are about 118 columns, wider than a half-screen editor, and would otherwise run off the pane.
- */
-const VSCODE_SETTINGS = {
-  'files.autoSave': 'off',
-  'editor.acceptSuggestionOnEnter': 'off',
-  'editor.quickSuggestions': { other: false, comments: false, strings: false },
-  'editor.suggestOnTriggerCharacters': false,
-  'editor.wordBasedSuggestions': 'off',
-  'editor.inlineSuggest.enabled': false,
-  'editor.wordWrap': 'on',
-};
-
-/** Who sits at each side in every preset: cursors and the status show these names, never a random or machine name. */
-const PERSON = { host: 'Myra', guest: 'Maurice' } as const;
-
-/** VS Code's user settings for one side's window: the shared ones, and `quartoHub.userName` for the cursor label. */
-export const vscodeSettings = (who: 'host' | 'guest') => ({ ...VSCODE_SETTINGS, 'quartoHub.userName': PERSON[who] });
+export { vscodeSettings };
 
 export const R_PAPER = 'celia-2026-tip-extension-lmm.qmd';
 export const PY_PAPER = 'morel-2026-fusion-spectra.qmd';
@@ -252,7 +228,7 @@ export class Demo {
     this.hostTerminal = await startTerminalServer({
       cwd: this.journal,
       env: this.env(),
-      pageHtml: (ws) => terminalPageHtml(ws, 'Myra — terminal'),
+      pageHtml: (ws) => terminalPageHtml(ws, 'Myra — terminal', this.contentScale()),
       assets: terminalAssets(),
     });
     this.hostTerminal.onCommand((line) => {
@@ -270,7 +246,7 @@ export class Demo {
       this.guestTerminal = await startTerminalServer({
         cwd: this.guestDir,
         env: this.env(),
-        pageHtml: (ws) => terminalPageHtml(ws, 'Maurice — terminal'),
+        pageHtml: (ws) => terminalPageHtml(ws, 'Maurice — terminal', this.contentScale()),
         assets: terminalAssets(),
       });
       this.guestTerminal.onCommand((line) => {
@@ -529,7 +505,7 @@ export class Demo {
     await ensureWasm();
     // Already open when the story starts (play); launched here for the fast runs and the tests.
     if (!this.vscode.host) {
-      const v = await launchVscode({ workspace: this.journal, env: { QUARTO_HUB_TEST_SYNC_SERVER: this.qhubWs }, settings: vscodeSettings('host') });
+      const v = await launchVscode({ workspace: this.journal, env: { QUARTO_HUB_TEST_SYNC_SERVER: this.qhubWs }, settings: vscodeSettings('host', this.contentScale()) });
       this.vscode.host = v;
       this.markEditorUp();
       this.computeLayout();
@@ -704,6 +680,11 @@ export class Demo {
   private screenInfo?: ScreenInfo;
   private layoutRecorded = false;
 
+  /** The display scale the content sizes follow; 1 until the screen has been read. */
+  contentScale(): number {
+    return this.screenInfo ? displayScale(this.screenInfo.frame) : 1;
+  }
+
   computeLayout(): Layout {
     if (!this.screenInfo) {
       this.screenInfo = screenFrame(this.o.screen, this.o.display);
@@ -807,7 +788,7 @@ export class Demo {
     await ensureWasm();
     const viaQhub = this.o.preset === 'vscode-share';
     // In `vscode-share` the window is the originator: it shares through the standalone hub, whose address it is launched with.
-    const v = await launchVscode({ workspace: this.journal, env: viaQhub ? { QUARTO_HUB_TEST_SYNC_SERVER: this.qhubWs } : undefined, settings: vscodeSettings('host') });
+    const v = await launchVscode({ workspace: this.journal, env: viaQhub ? { QUARTO_HUB_TEST_SYNC_SERVER: this.qhubWs } : undefined, settings: vscodeSettings('host', this.contentScale()) });
     this.vscode.host = v;
     this.markEditorUp();
     await this.placeVscode(v, this.layout.hostEditor);
@@ -837,7 +818,7 @@ export class Demo {
       return;
     }
     await bindFolder({ root: this.journal, indexDocId: this.projectId, syncServer: this.wsUrl, mode: 'editor-only', hubRoot: this.journal }); // the hub runs in the journal (GS-21)
-    const v = await launchVscode({ workspace: this.journal, settings: vscodeSettings('host') });
+    const v = await launchVscode({ workspace: this.journal, settings: vscodeSettings('host', this.contentScale()) });
     this.vscode.host = v;
     this.markEditorUp();
     await this.placeVscode(v, this.layout.hostEditor);
@@ -850,7 +831,7 @@ export class Demo {
     await ensureWasm();
     // Maurice opens his own clone, not yet attached to anything, and joins Myra's session the way a user would:
     // Join Session from the palette, the ticket she sent him, and the default offer (attach this folder).
-    const v = await launchVscode({ workspace: this.guestDir, settings: { ...vscodeSettings('guest'), 'quartoHub.q2Path': Q2_BINARY } });
+    const v = await launchVscode({ workspace: this.guestDir, settings: { ...vscodeSettings('guest', this.contentScale()), 'quartoHub.q2Path': Q2_BINARY } });
     this.vscode.guest = v;
     this.markEditorUp();
     await this.placeVscode(v, this.layout.guestEditor);
