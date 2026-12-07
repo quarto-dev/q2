@@ -345,39 +345,67 @@ Phase 3 verification, 2026-12-06:
 
 **Write first and confirm failing:**
 
-- [ ] Add build-profile tests for `scripts/build-hub-client-profiles.mjs`: standalone profiles run prerequisites; `build:editor-profiles` runs WASM/sandbox/`tsc -b` once and the required Pandoc fetch once; ordinary `build`/`build:all` stay unchanged; only sanitized runtime flags, HTML entries, output directories, and profile asset/post-processing differ. Prove only `cargo xtask build-hub-client-embed` writes the preview stamp and direct npm preview output intentionally omits it.
-- [ ] Add an artifact-contract test requiring `dist-local-editor/` to contain the app, renderer WASM, workers, Pandoc/Typst assets, fonts, pdf.js, and PWA files, with only `index.html` and `pdfjs/web/viewer.html` as HTML applications. Require the local sentinel, `.nojekyll`, `CNAME`, and complete `q2-source.json` metadata, and the absence of external sync/OIDC/E2E/native-preview configuration, debug HTML/chunks, and production same-origin sandbox fallback. Keep the reciprocal `dist-preview-embed` contract: native runners, memory storage, no PWA, and no Pandoc/Typst/pdf.js payload bloat.
-- [ ] Add `playwright.local-editor.config.ts` and a static-only test server helper serving the freshly built editor at `http://127.0.0.1:5180/` and sandbox at `http://127.0.0.1:5181/`. The harness must not launch q2, a hub, a storage manager, or any application API, and must not use the deployed public sandbox.
-- [ ] Add `test:e2e:local-editor` as a Playwright-only command against the prebuilt artifact. Wire `build:editor-profiles` followed by that command into the build-only `.github/workflows/build-local-editor.yml` and `cargo xtask verify --e2e` in the same commit. Test the 90-day artifact retention and absence of any deployment job or credential reference.
-- [ ] Add a reusable post-deploy smoke specification parameterized by editor and sandbox URLs, and confirm it passes against the local two-origin harness. Do not add a test that stays red merely because `try.quarto.org` is not yet provisioned.
+- [x] Add build-profile tests for `scripts/build-hub-client-profiles.mjs`: standalone profiles run prerequisites; `build:editor-profiles` runs WASM/sandbox/`tsc -b` once and the required Pandoc fetch once; ordinary `build`/`build:all` stay unchanged; only sanitized runtime flags, HTML entries, output directories, and profile asset/post-processing differ. Prove only `cargo xtask build-hub-client-embed` writes the preview stamp and direct npm preview output intentionally omits it.
+- [x] Add an artifact-contract test requiring `dist-local-editor/` to contain the app, renderer WASM, workers, Pandoc/Typst assets, fonts, pdf.js, and PWA files, with only `index.html` and `pdfjs/web/viewer.html` as HTML applications. Require the local sentinel, `.nojekyll`, `CNAME`, and complete `q2-source.json` metadata, and the absence of external sync/OIDC/E2E/native-preview configuration, debug HTML/chunks, and production same-origin sandbox fallback. Keep the reciprocal `dist-preview-embed` contract: native runners, memory storage, no PWA, and no Pandoc/Typst/pdf.js payload bloat.
+- [x] Add `playwright.local-editor.config.ts` and a static-only test server helper serving the freshly built editor at `http://127.0.0.1:5180/` and sandbox at `http://127.0.0.1:5181/`. The harness must not launch q2, a hub, a storage manager, or any application API, and must not use the deployed public sandbox.
+- [x] Add `test:e2e:local-editor` as a Playwright-only command against the prebuilt artifact. Wire `build:editor-profiles` followed by that command into the build-only `.github/workflows/build-local-editor.yml` and `cargo xtask verify --e2e` in the same commit. Test the 90-day artifact retention and absence of any deployment job or credential reference.
+- [x] Add a reusable post-deploy smoke specification parameterized by editor and sandbox URLs, and confirm it passes against the local two-origin harness. Do not add a test that stays red merely because `try.quarto.org` is not yet provisioned.
 
 **Implement:**
 
-- [ ] Add `scripts/build-hub-client-profiles.mjs`, `build:local-editor`, aggregate `build:editor-profiles`, static-artifact checks, and the local-editor Playwright project. Migrate `build:preview-embed` to the helper without forking or changing its output contract.
-- [ ] Build with the dedicated sanitized runtime flags and full conversion assets; omit auth-capable debug entries and the production sandbox fallback. Include `.nojekyll`, `CNAME`, and `q2-source.json`. Do not modify the q2 CLI or `quarto-preview`.
-- [ ] Add `.github/workflows/build-local-editor.yml` with build, static-artifact checks, two-origin E2E, and 90-day artifact upload only. Do not provision a deployment secret or add a deployment job.
+- [x] Add `scripts/build-hub-client-profiles.mjs`, `build:local-editor`, aggregate `build:editor-profiles`, static-artifact checks, and the local-editor Playwright project. Migrate `build:preview-embed` to the helper without forking or changing its output contract.
+- [x] Build with the dedicated sanitized runtime flags and full conversion assets; omit auth-capable debug entries and the production sandbox fallback. Include `.nojekyll`, `CNAME`, and `q2-source.json`. Do not modify the q2 CLI or `quarto-preview`.
+- [x] Add `.github/workflows/build-local-editor.yml` with build, static-artifact checks, two-origin E2E, and 90-day artifact upload only. Do not provision a deployment secret or add a deployment job.
 
 **Required real-browser coverage:**
 
 Run the full matrix in Chromium. Run smoke plus DOCX import, DOCX/PDF export, PDF viewing, and persistence tests in Firefox and Playwright WebKit. Phase 5 runs the same local static-artifact smoke in real desktop Safari 18.4+ because Playwright WebKit is not Safari; the post-plan follow-up repeats it at the public URL. Browser feature failures retain the actionable converter/bootstrap errors; no mobile support is claimed.
 
-- [ ] Open the static site in a fresh browser with no login screen, create a project, edit in Monaco, await the reported save boundary, reload immediately, and inspect the rendered preview.
-- [ ] Import a ZIP containing `_quarto.yml` and `index.qmd`, then export and inspect the ZIP after an edit.
-- [ ] Import each supported format—DOCX, ODT, RTF, EPUB, and PPTX—and inspect the resulting QMD/media and rendered output. Reuse checked-in conversion fixtures and add only missing coverage.
-- [ ] Export DOCX, ODT, PPTX, EPUB, Typst source, and PDF; inspect signatures and internal/text content rather than merely checking that a download event occurred. Exercise EPUB whole-book and chapter-only exports to cover both choices. Open the generated PDF in the existing viewer.
-- [ ] Cover conversion warnings, cancellation, an unsupported/corrupt input, an offline uncached converter failure, and the documented cached/uncached preview and pdf.js boundaries.
-- [ ] Assert that durable project/collection Automerge documents and project, pointer, identity, branch-metadata, and branch-document records occupy the expected Automerge database and `quarto-hub` stores. Verify persistence across immediate post-save reload, page close/reopen, browser-context restart, static-server restart at the same origin, a simulated static-artifact upgrade, and an IndexedDB schema migration. Delete files/projects and verify that unreferenced documents and records are reclaimed after reload.
-- [ ] Assert no `/auth`, `/api`, `/health`, or `/ws` requests and no WebSocket. Permit only the documented editor/sandbox/Google-Fonts/Typst/user-content requests; the baseline fixture must require no Typst package or remote-image fetch.
-- [ ] Assert the configured sandbox is the freshly built cross-origin artifact, wrong-origin/navigated-frame messages are rejected, no collaboration/native-only controls appear, a pre-set `localStorage.quartoDebug=1` installs no debug API, and direct navigation to every omitted HTML entry cannot mount an application.
-- [ ] Open a second tab and verify immediate lock refusal and first-tab integrity.
-- [ ] Simulate a quota failure during import/editing and branch writes and verify the sticky warning plus still-working ZIP/document rescue.
-- [ ] Run a Chromium IndexedDB performance smoke with 100 edit/compaction cycles, a 5 MiB binary round trip, a 100-document reopen, and a browser-capped quota filled to 90%. Record transaction costs, main-thread long tasks, and reopen timings without imposing a timing gate.
+- [x] Open the static site in a fresh browser with no login screen, create a project, edit in Monaco, await the reported save boundary, reload immediately, and inspect the rendered preview.
+- [x] Import a ZIP containing `_quarto.yml` and `index.qmd`, then export and inspect the ZIP after an edit.
+- [x] Import each supported format—DOCX, ODT, RTF, EPUB, and PPTX—and inspect the resulting QMD/media and rendered output. Reuse checked-in conversion fixtures and add only missing coverage.
+- [x] Export DOCX, ODT, PPTX, EPUB, Typst source, and PDF; inspect signatures and internal/text content rather than merely checking that a download event occurred. Exercise EPUB whole-book and chapter-only exports to cover both choices. Open the generated PDF in the existing viewer.
+- [x] Cover conversion warnings, cancellation, an unsupported/corrupt input, an offline uncached converter failure, and the documented cached/uncached preview and pdf.js boundaries.
+- [x] Assert that durable project/collection Automerge documents and project, pointer, identity, branch-metadata, and branch-document records occupy the expected Automerge database and `quarto-hub` stores. Verify persistence across immediate post-save reload, page close/reopen, browser-context restart, static-server restart at the same origin, a simulated static-artifact upgrade, and an IndexedDB schema migration. Delete files/projects and verify that unreferenced documents and records are reclaimed after reload.
+- [x] Assert no `/auth`, `/api`, `/health`, or `/ws` requests and no WebSocket. Permit only the documented editor/sandbox/Google-Fonts/Typst/user-content requests; the baseline fixture must require no Typst package or remote-image fetch.
+- [x] Assert the configured sandbox is the freshly built cross-origin artifact, wrong-origin/navigated-frame messages are rejected, no collaboration/native-only controls appear, a pre-set `localStorage.quartoDebug=1` installs no debug API, and direct navigation to every omitted HTML entry cannot mount an application.
+- [x] Open a second tab and verify immediate lock refusal and first-tab integrity.
+- [x] Simulate a quota failure during import/editing and branch writes and verify the sticky warning plus still-working ZIP/document rescue.
+- [x] Run a Chromium IndexedDB performance smoke with 100 edit/compaction cycles, a 5 MiB binary round trip, a 100-document reopen, and a browser-capped quota filled to 90%. Record transaction costs, main-thread long tasks, and reopen timings without imposing a timing gate.
 
 **Verify and commit:**
 
-- [ ] Run `npm run build:editor-profiles -w hub-client`, `npm run test:e2e:local-editor -w hub-client`, `cargo nextest run -p quarto-preview --test integration editor_ui`, the ordinary full build, and all focused regression suites. Do not invoke the two profile builds separately in this verification leg.
-- [ ] Record in the implementation report that the tests served only static files from two origins, that no q2 binary or application backend was launched, and the measured storage-performance results.
+- [x] Run `npm run build:editor-profiles -w hub-client`, `npm run test:e2e:local-editor -w hub-client`, `cargo nextest run -p quarto-preview --test integration editor_ui`, the ordinary full build, and all focused regression suites. Do not invoke the two profile builds separately in this verification leg.
+- [x] Record in the implementation report that the tests served only static files from two origins, that no q2 binary or application backend was launched, and the measured storage-performance results.
 - [ ] Commit at a clean boundary with the required changelog follow-up; do not push.
+
+Phase 4 verification, 2026-12-07:
+
+- The final verification used these commands, with the official Pandoc 3.13 package supplying the workspace-suite binary:
+
+  ```bash
+  Q2_LOCAL_EDITOR_SANDBOX_URL=http://127.0.0.1:5181/ npm run build:editor-profiles -w hub-client
+  npm run test:e2e:local-editor -w hub-client
+  cargo nextest run -p quarto-preview --test integration editor_ui
+  npm run build:all -w hub-client
+  npm run test:ci -w hub-client
+  PATH="/tmp/pa-502/d986c5b3-503a-41b1-9438-f3c36e2de733/pandoc-3.13/pandoc.pkg/Payload/usr/local/bin:$PATH" cargo nextest run --workspace
+  ```
+
+  Both profile artifact contracts and both ordinary/local service-worker precache checks passed. The static browser matrix passed all 27 tests, the native-preview regression passed all 3 tests, hub-client passed 2,057 unit, 258 integration, and 509 real-WASM tests, and the Rust workspace passed all 20,956 tests (201 skipped).
+- Playwright launched only the static file server for the editor at `http://127.0.0.1:5180/` and the freshly built sandbox at `http://127.0.0.1:5181/`. It did not launch q2, a hub, a storage manager, or an application API. The automatic audit found no `/auth`, `/api`, `/health`, or `/ws` requests, no WebSocket, and no undocumented request origins; the baseline required neither a Typst package nor a remote image. Browser output, conversion contents, and download signatures were inspected by the tests.
+- The tested `dist-local-editor/q2-source.json` records q2 and sandbox revision `acfa0d7589d84c05576f7394c4180f7877045144`, build time `2026-12-07T12:11:09.529Z`, and sandbox URL `http://127.0.0.1:5181/`; the phase changes were built from the working tree on top of that revision.
+- Storage performance from the final full matrix, with no timing gate:
+
+  | Measurement | Observed result |
+  |---|---|
+  | 100 save transactions | mean 2,298.9 ms; p50 2,325.8 ms; p95 2,343.9 ms; max 2,354.0 ms |
+  | Explicit 100-document reopen | 452.4 ms |
+  | Main-thread long tasks | four during import/editing (mean 219.5 ms; p95/max 375 ms); one during reopen (129 ms) |
+  | 100-document and 5 MiB ZIP round trip | all 100 QMD files present; binary SHA-256 matched exactly |
+  | Browser-capped quota | 242,310,763 / 268,435,456 bytes (90.26%); save completed in 27.5 ms |
+
+- `cargo fmt --check`, xtask Clippy with warnings denied, `cargo xtask lint`, the hub-client CSS lint, and `cargo run --bin q2 -- render --strict claude-notes` passed. Changed-file ESLint found no new issues; the existing `ProjectSelector.tsx` effect error, three `Workspace.tsx` dependency warnings, and the service worker's required `declare var self` remain unchanged. No snapshot files changed.
 
 ### Phase 5 — Verify and document the implementation release candidate
 

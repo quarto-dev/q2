@@ -509,13 +509,17 @@ function Workspace({
   // URL-based routing
   const {
     route,
+    hash,
     navigateToProjectSelector,
     navigateToProject,
     navigateToFile,
   } = useRouting();
 
-  const unsupportedLocalRoute = localEditor &&
-    route.type !== 'project-selector' && route.type !== 'project' && route.type !== 'file';
+  const supportedLocalRoute =
+    (route.type === 'project-selector' && ['', '#', '#/'].includes(hash)) ||
+    route.type === 'project' ||
+    route.type === 'file';
+  const unsupportedLocalRoute = localEditor && !supportedLocalRoute;
   useEffect(() => {
     if (unsupportedLocalRoute) navigateToProjectSelector({ replace: true });
   }, [unsupportedLocalRoute, navigateToProjectSelector]);

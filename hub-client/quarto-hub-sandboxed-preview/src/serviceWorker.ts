@@ -47,7 +47,11 @@ const pending = new Map<string, (msg: VfsResponseMessage) => void>();
 // to — the old implementation registered (and could leak) one listener
 // per request.
 self.addEventListener('message', (event: ExtendableMessageEvent) => {
-    const data = event.data as VfsResponseMessage | undefined;
+    const data = event.data as VfsResponseMessage | { type: 'claim' } | undefined;
+    if (data?.type === 'claim') {
+        event.waitUntil(self.clients.claim());
+        return;
+    }
     if (!data || data.type !== 'response' || typeof data.id !== 'string') return;
     const resolve = pending.get(data.id);
     if (resolve) {

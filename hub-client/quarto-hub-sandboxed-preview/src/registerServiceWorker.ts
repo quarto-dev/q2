@@ -50,14 +50,25 @@ const requestVFS = (id: string, path: string): Promise<UrlResponseMessage> =>
 
 export const init = async () => {
     if ('serviceWorker' in navigator && navigator.serviceWorker.controller === null) {
+        let onControllerChange: (() => void) | undefined;
+        const controllerChange = new Promise<void>((resolve) => {
+            onControllerChange = resolve;
+            navigator.serviceWorker.addEventListener('controllerchange', onControllerChange, { once: true });
+        });
         try {
-            const registration = await navigator.serviceWorker.register('serviceWorker.js');
-            // wait for page to be claimed so that the controller is working
-            await new Promise((resolve) => {
-                navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true });
-            });
+            await navigator.serviceWorker.register('serviceWorker.js');
+            const registration = await navigator.serviceWorker.ready;
+            if (navigator.serviceWorker.controller === null) {
+                registration.active?.postMessage({ type: 'claim' });
+                await controllerChange;
+            } else if (onControllerChange) {
+                navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
+            }
             console.log('ServiceWorker registration successful with scope: ', registration.scope);
         } catch (err) {
+            if (onControllerChange) {
+                navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
+            }
             console.log('ServiceWorker registration failed: ', err);
         };
     }

@@ -771,6 +771,27 @@ describe('hosted-local workspace policy', () => {
     expect(mocks.debugInstall).not.toHaveBeenCalled();
   });
 
+  it.each(['#/classic', '#/debug'])('redirects unknown local route %s to the projects home', async (hash) => {
+    window.location.hash = hash;
+    const view = renderLocalWorkspace();
+
+    await waitFor(() => expect(view.getByTestId('projects-home-stub')).toBeTruthy());
+    await waitFor(() => expect(window.location.hash).toBe('#/'));
+  });
+
+  it('redirects an unknown local hash that parses to the same home route', async () => {
+    window.location.hash = '#/';
+    const view = renderLocalWorkspace();
+    await waitFor(() => expect(view.getByTestId('projects-home-stub')).toBeTruthy());
+
+    act(() => {
+      window.location.hash = '#/classic';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+
+    await waitFor(() => expect(window.location.hash).toBe('#/'));
+  });
+
   it('shows an actionable storage error instead of an identity-loading spinner', async () => {
     mocks.getUserIdentity.mockRejectedValue(new Error('IndexedDB is unavailable'));
     const view = renderLocalWorkspace();
