@@ -5,6 +5,7 @@
  */
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { stripFontPx, terminalFontPx } from './content-scale';
 
 const require = createRequire(import.meta.url);
 
@@ -20,7 +21,7 @@ export function terminalAssets(): Record<string, { file: string; type: string }>
 
 export const STRIP_LINES = 3;
 
-export function terminalPageHtml(wsUrl: string, title: string): string {
+export function terminalPageHtml(wsUrl: string, title: string, scale = 1): string {
   const token = new URL(wsUrl).searchParams.get('token')!;
   return `<!doctype html>
 <html><head><meta charset="utf-8"><title>${title}</title>
@@ -29,7 +30,7 @@ export function terminalPageHtml(wsUrl: string, title: string): string {
   html, body { margin: 0; height: 100%; background: #1e1e1e; overflow: hidden; }
   #wrap { display: flex; flex-direction: column; height: 100%; }
   #term { flex: 1; min-height: 0; padding: 4px 6px; }
-  #strip { border-top: 1px solid #555; padding: 3px 8px; height: ${STRIP_LINES * 1.35}em; font: 12px/1.35 Menlo, monospace; color: #ccc; overflow: hidden; white-space: pre-wrap; display: none; }
+  #strip { border-top: 1px solid #555; padding: 3px 8px; height: ${STRIP_LINES * 1.35}em; font: ${stripFontPx(scale)}px/1.35 Menlo, monospace; color: #ccc; overflow: hidden; white-space: pre-wrap; display: none; }
   #strip .dim { opacity: .8; font-style: italic; }
   #strip .red { color: #ff6b6b; font-style: italic; }
 </style></head>
@@ -37,7 +38,7 @@ export function terminalPageHtml(wsUrl: string, title: string): string {
 <script src="/xterm.js?token=${token}"></script>
 <script src="/addon-fit.js?token=${token}"></script>
 <script>
-  const term = new Terminal({ fontFamily: 'Menlo, monospace', fontSize: 14, cursorBlink: false, cursorStyle: 'block', cursorInactiveStyle: 'outline', convertEol: false, theme: { background: '#1e1e1e' } });
+  const term = new Terminal({ fontFamily: 'Menlo, monospace', fontSize: ${terminalFontPx(scale)}, cursorBlink: false, cursorStyle: 'block', cursorInactiveStyle: 'outline', convertEol: false, theme: { background: '#1e1e1e' } });
   const fit = new FitAddon.FitAddon();
   term.loadAddon(fit);
   term.open(document.getElementById('term'));

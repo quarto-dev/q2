@@ -28,6 +28,7 @@ that blocks 3 and 4 replace, and plan 2.2 creates `demo/bundle/fetch-vscode.mjs`
 | [1.2](01.2-content-adapts-to-small-windows.md) | Content adapts to small windows | [1.1](01.1-layout-scales-with-display.md). |
 | [1.3](01.3-q2-binary-preflight.md) | The q2 preflight names the real problem | nothing. |
 | [1.4](01.4-network-dependency-spike.md) | Network dependency spike | nothing. |
+| [1.5](01.5-browser-editor-scroll.md) | Browser editors find the row on a second account | [1.2](01.2-content-adapts-to-small-windows.md), [4.2](04.2-small-display-run.md). |
 
 ## Block 2: the bundle build
 

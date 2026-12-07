@@ -7,7 +7,7 @@ import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { chromium, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { routeMessage, StripBuffer, type Where } from './captions';
 import { buildJournal, gitEnv } from './journal';
 import { computeLayout, displayScale, displayWarning, fallbackScreen, layoutEventDetails, parseScreenJson, viewportFor, visibleFrameFor, type DisplaySize, type Layout, type Rect, type ScreenInfo } from './layout';
@@ -17,6 +17,7 @@ import { resetRunState } from './run-state';
 import { missingToolAdvice, setupCommands } from './setup';
 import { startTerminalServer, type TerminalServer } from './terminal-server';
 import { terminalAssets, terminalPageHtml, STRIP_LINES } from './terminal-page';
+import { isCompact, PERSON, vscodeSettings } from './content-scale';
 import { launchVscode, type RunningVscode } from '../../e2e/helpers/launch';
 import { ensureWasm } from '../../e2e/helpers/hub';
 import { bindFolder, deriveWsUrl } from '../../src/core/join';
@@ -24,7 +25,7 @@ import { activeEditorText, openFile as openVscodeFile } from '../../e2e/helpers/
 import net from 'node:net';
 import { createTypist, type PasteMode, type Typist } from './typing';
 import { connectDocReader, type DocReader } from './doc-reader';
-import { scrollDelta, wheelBursts } from './scroll';
+import { formatScrollFailure, scanStep, scrollDelta, wheelBursts } from './scroll';
 import { collectPreviewFacts, frameHead, PageLog } from './preview-probe';
 import { judgePreviewStyle } from './preview-style';
 
@@ -102,32 +103,7 @@ export const defaultOptions = (over: Partial<DemoOptions> = {}): DemoOptions => 
   ...over,
 });
 
-/**
- * VS Code's own default for auto save is off, and the demo keeps it. With `files.autoSave: afterDelay` (the e2e helper's
- * default) an editor-only window on the hub's own folder wrote the old text of the open paper over the hub's disk after a
- * flip (found in GE-19; see the plan's notes), so `git switch` back was refused as a dirty tree.
- */
-/**
- * User settings of every VS Code window the demo opens. Completion is off because the demo types at a human pace: VS Code
- * offers word completions while it is typed into, and Enter accepts an open suggestion instead of inserting a newline, so
- * at each hard wrap the newline and the space were lost (`the secondanswered`). Word wrap is on because the journal's own
- * lines are about 118 columns, wider than a half-screen editor, and would otherwise run off the pane.
- */
-const VSCODE_SETTINGS = {
-  'files.autoSave': 'off',
-  'editor.acceptSuggestionOnEnter': 'off',
-  'editor.quickSuggestions': { other: false, comments: false, strings: false },
-  'editor.suggestOnTriggerCharacters': false,
-  'editor.wordBasedSuggestions': 'off',
-  'editor.inlineSuggest.enabled': false,
-  'editor.wordWrap': 'on',
-};
-
-/** Who sits at each side in every preset: cursors and the status show these names, never a random or machine name. */
-const PERSON = { host: 'Myra', guest: 'Maurice' } as const;
-
-/** VS Code's user settings for one side's window: the shared ones, and `quartoHub.userName` for the cursor label. */
-export const vscodeSettings = (who: 'host' | 'guest') => ({ ...VSCODE_SETTINGS, 'quartoHub.userName': PERSON[who] });
+export { vscodeSettings };
 
 export const R_PAPER = 'celia-2026-tip-extension-lmm.qmd';
 export const PY_PAPER = 'morel-2026-fusion-spectra.qmd';
@@ -252,7 +228,7 @@ export class Demo {
     this.hostTerminal = await startTerminalServer({
       cwd: this.journal,
       env: this.env(),
-      pageHtml: (ws) => terminalPageHtml(ws, 'Myra — terminal'),
+      pageHtml: (ws) => terminalPageHtml(ws, 'Myra — terminal', this.contentScale()),
       assets: terminalAssets(),
     });
     this.hostTerminal.onCommand((line) => {
@@ -270,7 +246,7 @@ export class Demo {
       this.guestTerminal = await startTerminalServer({
         cwd: this.guestDir,
         env: this.env(),
-        pageHtml: (ws) => terminalPageHtml(ws, 'Maurice — terminal'),
+        pageHtml: (ws) => terminalPageHtml(ws, 'Maurice — terminal', this.contentScale()),
         assets: terminalAssets(),
       });
       this.guestTerminal.onCommand((line) => {
@@ -529,7 +505,7 @@ export class Demo {
     await ensureWasm();
     // Already open when the story starts (play); launched here for the fast runs and the tests.
     if (!this.vscode.host) {
-      const v = await launchVscode({ workspace: this.journal, env: { QUARTO_HUB_TEST_SYNC_SERVER: this.qhubWs }, settings: vscodeSettings('host') });
+      const v = await launchVscode({ workspace: this.journal, env: { QUARTO_HUB_TEST_SYNC_SERVER: this.qhubWs }, settings: vscodeSettings('host', this.contentScale()) });
       this.vscode.host = v;
       this.markEditorUp();
       this.computeLayout();
@@ -704,6 +680,28 @@ export class Demo {
   private screenInfo?: ScreenInfo;
   private layoutRecorded = false;
 
+  /** The display scale the content sizes follow; 1 until the screen has been read. */
+  contentScale(): number {
+    return this.screenInfo ? displayScale(this.screenInfo.frame) : 1;
+  }
+
+  /** True on a small display, where a browser editor shows the markup or the preview, not both. */
+  get compact(): boolean {
+    return isCompact(this.contentScale());
+  }
+
+  /**
+   * Switch a browser editor between the markup, the split and the preview, through hub-client's view toggle. A no-op
+   * unless the display is compact (a wide window already shows both) and the side is a browser.
+   */
+  async showView(who: 'host' | 'guest', view: 'markup' | 'split' | 'preview'): Promise<void> {
+    if (!this.compact || this.kinds[who] !== 'browser') return;
+    const button = this.editorPage(who).getByRole('button', { name: `${view[0]!.toUpperCase()}${view.slice(1)} view`, exact: true });
+    if ((await button.getAttribute('aria-pressed')) === 'true') return;
+    await button.click();
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
+  }
+
   computeLayout(): Layout {
     if (!this.screenInfo) {
       this.screenInfo = screenFrame(this.o.screen, this.o.display);
@@ -807,7 +805,7 @@ export class Demo {
     await ensureWasm();
     const viaQhub = this.o.preset === 'vscode-share';
     // In `vscode-share` the window is the originator: it shares through the standalone hub, whose address it is launched with.
-    const v = await launchVscode({ workspace: this.journal, env: viaQhub ? { QUARTO_HUB_TEST_SYNC_SERVER: this.qhubWs } : undefined, settings: vscodeSettings('host') });
+    const v = await launchVscode({ workspace: this.journal, env: viaQhub ? { QUARTO_HUB_TEST_SYNC_SERVER: this.qhubWs } : undefined, settings: vscodeSettings('host', this.contentScale()) });
     this.vscode.host = v;
     this.markEditorUp();
     await this.placeVscode(v, this.layout.hostEditor);
@@ -837,7 +835,7 @@ export class Demo {
       return;
     }
     await bindFolder({ root: this.journal, indexDocId: this.projectId, syncServer: this.wsUrl, mode: 'editor-only', hubRoot: this.journal }); // the hub runs in the journal (GS-21)
-    const v = await launchVscode({ workspace: this.journal, settings: vscodeSettings('host') });
+    const v = await launchVscode({ workspace: this.journal, settings: vscodeSettings('host', this.contentScale()) });
     this.vscode.host = v;
     this.markEditorUp();
     await this.placeVscode(v, this.layout.hostEditor);
@@ -850,7 +848,7 @@ export class Demo {
     await ensureWasm();
     // Maurice opens his own clone, not yet attached to anything, and joins Myra's session the way a user would:
     // Join Session from the palette, the ticket she sent him, and the default offer (attach this folder).
-    const v = await launchVscode({ workspace: this.guestDir, settings: { ...vscodeSettings('guest'), 'quartoHub.q2Path': Q2_BINARY } });
+    const v = await launchVscode({ workspace: this.guestDir, settings: { ...vscodeSettings('guest', this.contentScale()), 'quartoHub.q2Path': Q2_BINARY } });
     this.vscode.guest = v;
     this.markEditorUp();
     await this.placeVscode(v, this.layout.guestEditor);
@@ -1012,31 +1010,133 @@ export class Demo {
     const lines = page.locator(vs ? '.editor-instance .view-lines' : '.monaco-editor .view-lines').first();
     // The visible pane, not `.view-lines` (whose box can span the whole content).
     const pane = page.locator(vs ? '.editor-instance .monaco-editor' : '.monaco-editor').first();
+    // The editor's scroll offset: how far the content box sits above the visible pane (`.view-lines` moves with the scroll).
+    const offsetNow = async (): Promise<number> => {
+      const [l, p] = await Promise.all([lines.boundingBox({ timeout: 1000 }).catch(() => null), pane.boundingBox({ timeout: 1000 }).catch(() => null)]);
+      return l && p ? Math.round(p.y - l.y) : 0;
+    };
+    const offsets: number[] = [];
+    let ratio = 1; // how far one gesture really scrolled per pixel requested (see `scanStep`)
     const wheel = async (dy: number) => {
       await lines.hover();
+      const before = await offsetNow();
       // One gesture: a burst of small events, as a hand on a wheel makes it (see `wheelBursts`).
       for (const step of wheelBursts(dy)) {
         await page.mouse.wheel(0, step);
         await new Promise((r) => setTimeout(r, 12));
       }
-      this.record('demo', 'scroll', `${who} scrolled ${dy > 0 ? 'down' : 'up'} to ${JSON.stringify(needle)}`, { who, dy });
       await new Promise((r) => setTimeout(r, 400)); // Monaco animates wheel scrolling
+      const after = await offsetNow();
+      offsets.push(after);
+      if (Math.abs(dy) >= 100 && after !== before) ratio = Math.max(1, Math.abs(after - before) / Math.abs(dy));
+      this.record('demo', 'scroll', `${who} scrolled ${dy > 0 ? 'down' : 'up'} to ${JSON.stringify(needle)}`, { who, dy, offsetBefore: before, offsetAfter: after, ratio });
+    };
+    // Rows are replaced when the owner's checked-out version changes: wait until the rendered text stops changing.
+    const settle = async () => {
+      const text = () => page.locator(vs ? '.editor-instance .view-line' : '.monaco-editor .view-line').allInnerTexts().then((t) => t.join('\n')).catch(() => '');
+      let last = await text();
+      let since = Date.now();
+      const start = since;
+      while (Date.now() - since < 300 && Date.now() - start < 3000) {
+        await new Promise((r) => setTimeout(r, 60));
+        const now = await text();
+        if (now !== last) {
+          last = now;
+          since = Date.now();
+        }
+      }
     };
     // The text may only just have synced: give it a moment before concluding it is far off screen.
     for (let i = 0; i < 10 && (await rows.count()) === 0; i++) await new Promise((r) => setTimeout(r, 200));
-    if ((await rows.count()) === 0) {
+    if ((await rows.count()) === 0) await settle();
+    const findRendered = async () => {
+      if ((await rows.count()) > 0) return;
       // Not rendered, so far from the view: start from the top and go down, a pane at a time, until it is drawn.
       await this.scrollTop(who);
-      const step = Math.max(160, Math.round(((await pane.boundingBox())?.height ?? 600) * 0.8));
-      for (let i = 0; i < 40 && (await rows.count()) === 0; i++) await wheel(step);
-      if ((await rows.count()) === 0) throw new Error(`${who} editor: no row holding ${JSON.stringify(needle)} after scrolling`);
-    }
+      const paneHeight = (await pane.boundingBox())?.height ?? 600;
+      for (let i = 0; i < 40 && (await rows.count()) === 0; i++) await wheel(Math.max(160, scanStep(paneHeight, ratio)));
+      if ((await rows.count()) === 0) {
+        // The wheel scan can step over the row (VS Code in a small window, a browser editor after a replacement): let the
+        // find widget reveal the match instead.
+        const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
+        await lines.click();
+        await page.keyboard.press(`${mod}+f`);
+        await page.keyboard.type(needle);
+        await page.keyboard.press('Enter');
+        await page.keyboard.press('Escape');
+        await new Promise((r) => setTimeout(r, 600));
+      }
+      if ((await rows.count()) === 0) {
+        const stamp = Date.now();
+        await page.screenshot({ path: path.join(this.logs, `scroll-failed-${who}-${stamp}.png`) }).catch(() => {});
+        const report = formatScrollFailure({
+          who,
+          needle,
+          rows: await page.locator(vs ? '.editor-instance .view-line' : '.monaco-editor .view-line').allInnerTexts().catch(() => []),
+          pane: await pane.boundingBox().catch(() => null),
+          offsets,
+        });
+        writeFileSync(path.join(this.logs, `scroll-failed-${who}-${stamp}.txt`), report + '\n');
+        throw new Error(`${who} editor: no row holding ${JSON.stringify(needle)} after scrolling\n${report}`);
+      }
+    };
+    await findRendered();
     // Drawn, but perhaps only in Monaco's overscan or at the bottom edge: move it only if it is not comfortably in view.
+    // A row can be virtualized away between the count and the measure (a small window scrolls a lot), so measure with a
+    // short timeout and find it again rather than waiting on a row that is gone.
     for (let i = 0; i < 8; i++) {
-      const delta = scrollDelta(await rows.first().boundingBox(), (await pane.boundingBox()) ?? { y: 0, height: 0 });
+      const box = await rows.first().boundingBox({ timeout: 1500 }).catch(() => null);
+      if (!box) {
+        await findRendered();
+        continue;
+      }
+      const delta = scrollDelta(box, (await pane.boundingBox()) ?? { y: 0, height: 0 });
       if (delta === 0) return;
       await wheel(delta);
     }
+  }
+
+  /**
+   * Scroll an editor, from the top and a pane at a time, until the text it shows satisfies `found`; stays where it stops.
+   * `scrollToRow` needs a row that holds the whole needle, which a narrow pane breaks (a phrase wraps over several rows),
+   * and an anchor the caller may not have. Monaco renders only the rows in view, so a small window needs this where a
+   * big one does not. Returns whether the text was found.
+   */
+  async scrollUntilShown(who: 'host' | 'guest', found: (text: string) => boolean): Promise<boolean> {
+    const page = this.editorPage(who);
+    const vs = this.kinds[who] === 'vscode';
+    const lines = page.locator(vs ? '.editor-instance .view-lines' : '.monaco-editor .view-lines').first();
+    const pane = page.locator(vs ? '.editor-instance .monaco-editor' : '.monaco-editor').first();
+    const read = async () => (await this.shown(who)).replace(/\s+/g, ' ');
+    if (found(await read())) return true;
+    await this.scrollTop(who);
+    await new Promise((r) => setTimeout(r, 600)); // Monaco redraws after the jump: a read now would be the old view
+    this.record('demo', 'scroll', `${who}: scanning from the top, which shows: ${(await read()).slice(0, 100)}`, { who });
+    const paneHeight = (await pane.boundingBox())?.height ?? 600;
+    const offsetNow = async (): Promise<number> => {
+      const [l, p] = await Promise.all([lines.boundingBox({ timeout: 1000 }).catch(() => null), pane.boundingBox({ timeout: 1000 }).catch(() => null)]);
+      return l && p ? Math.round(p.y - l.y) : 0;
+    };
+    let ratio = 1; // how far one gesture really scrolled per pixel requested (see `scanStep`)
+    let before = '';
+    for (let i = 0; i < 40; i++) {
+      const now = await read();
+      if (found(now)) return true;
+      if (now === before) break; // the wheel moved nothing: this is the bottom of the document
+      before = now;
+      const step = Math.max(160, scanStep(paneHeight, ratio));
+      await lines.hover();
+      const offsetBefore = await offsetNow();
+      for (const dy of wheelBursts(step)) {
+        await page.mouse.wheel(0, dy);
+        await new Promise((r) => setTimeout(r, 12));
+      }
+      await new Promise((r) => setTimeout(r, 400)); // Monaco animates wheel scrolling
+      const moved = Math.abs((await offsetNow()) - offsetBefore);
+      if (moved > 0) ratio = Math.max(1, moved / step);
+    }
+    this.record('demo', 'scroll', `${who}: scanned down the document without finding the text`, { who });
+    return false;
   }
 
   /** The number of swap notices an editor shows (always 0 for VS Code, which shows notifications, not this banner). */
@@ -1051,6 +1151,7 @@ export class Demo {
     try {
       await openProject(page, this.named(this.hubUrl, page === this.guestEditor?.page ? 'guest' : 'host'));
       await openFile(page, file);
+      await this.showView(page === this.guestEditor?.page ? 'guest' : 'host', 'markup');
     } catch (e) {
       await page.screenshot({ path: path.join(this.logs, `open-failed-${Date.now()}.png`) }).catch(() => {});
       throw e;
