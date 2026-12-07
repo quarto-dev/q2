@@ -22,10 +22,36 @@ export async function openProject(page: Page, url: string, file = 'index.qmd'): 
   await expect(treeItem(page, file)).toBeVisible({ timeout: 90_000 });
 }
 
+/**
+ * Make the file tree clickable. Below hub-client's 900px breakpoint the sidebar is an off-canvas drawer, and its rows are
+ * inert until the header's sidebar toggle opens it (a half-width window on a 1440-point display is 720 wide). Wide
+ * windows show the tree already, so the toggle reads `aria-expanded="true"` and nothing is clicked.
+ */
+export async function revealTree(page: Page): Promise<boolean> {
+  const toggle = page.getByRole('button', { name: 'Toggle sidebar' });
+  if ((await toggle.count()) > 0 && (await toggle.first().getAttribute('aria-expanded')) === 'false') {
+    await toggle.first().click();
+    await expect(toggle.first()).toHaveAttribute('aria-expanded', 'true');
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Close the sidebar again after `revealTree` opened it: the drawer is a modal overlay that covers the editor and the
+ * toggle, and Escape is how it closes (`useSidebarDrawer`).
+ */
+async function hideTree(page: Page): Promise<void> {
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Toggle sidebar' }).first()).toHaveAttribute('aria-expanded', 'false');
+}
+
 /** Open a file in the editor by its tree row and wait for the editor to mount. */
 export async function openFile(page: Page, name: string): Promise<void> {
+  const opened = await revealTree(page);
   await treeItem(page, name).click();
   await expect(page.locator('.monaco-editor').first()).toBeVisible({ timeout: 30_000 });
+  if (opened) await hideTree(page);
 }
 
 /** Put the caret at the end of the document and type `text` (Monaco takes real key events). */
