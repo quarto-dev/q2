@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { scrollDelta, wheelBursts } from '../../src/scroll';
+import { formatScrollFailure, scanStep, scrollDelta, wheelBursts } from '../../src/scroll';
 
 // A pane 800 px tall starting at y = 100, rows 20 px high.
 const pane = { y: 100, height: 800 };
@@ -62,5 +62,58 @@ describe('wheelBursts: a long scroll as one quick burst of small wheel events', 
 
   it('is empty for no distance', () => {
     expect(wheelBursts(0)).toEqual([]);
+  });
+});
+
+describe('scanStep: the distance of one scan gesture, never more than one pane', () => {
+  it('uses 0.8 of the pane when the gesture scrolls what was asked', () => {
+    expect(scanStep(700, 1)).toBe(560);
+  });
+
+  it('shrinks the request when one gesture scrolls farther than asked, so the real distance stays within a pane', () => {
+    for (const ratio of [1, 1.5, 3, 10]) {
+      const step = scanStep(700, ratio);
+      expect(step * ratio).toBeLessThanOrEqual(700);
+      expect(step).toBeGreaterThan(0);
+    }
+  });
+
+  it('never exceeds the pane height whatever the gesture scrolls, and keeps a minimum of 1', () => {
+    for (const ratio of [0, -2, Number.NaN, 0.01, 1000]) {
+      const step = scanStep(700, ratio);
+      expect(step).toBeGreaterThanOrEqual(1);
+      if (ratio > 0.01 && ratio <= 700) expect(step * ratio).toBeLessThanOrEqual(700);
+    }
+    expect(scanStep(0, 1)).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe('formatScrollFailure: what the editor showed when a scan found no row', () => {
+  const report = formatScrollFailure({
+    who: 'host',
+    needle: 'humidity.',
+    rows: ['Abstract', 'We study the effect of '.padEnd(200, 'x'), 'References'],
+    pane: { y: 10, height: 700 },
+    offsets: [0, 559, 1118],
+  });
+
+  it('names the needle, the editor and the pane box', () => {
+    expect(report).toContain('"humidity."');
+    expect(report).toContain('host');
+    expect(report).toContain('700');
+  });
+
+  it('counts the rendered rows and shows the first and last 80 characters of them', () => {
+    expect(report).toContain('rows rendered: 3');
+    expect(report).toContain('Abstract');
+    expect(report).toContain('References');
+    expect(report).not.toContain('x'.repeat(100));
+  });
+
+  it('lists the scroll offsets, and copes with no rows and no pane', () => {
+    expect(report).toContain('0, 559, 1118');
+    const empty = formatScrollFailure({ who: 'guest', needle: 'n', rows: [], pane: null, offsets: [] });
+    expect(empty).toContain('rows rendered: 0');
+    expect(empty).toContain('pane: unknown');
   });
 });

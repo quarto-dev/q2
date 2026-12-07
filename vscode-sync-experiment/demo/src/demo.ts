@@ -25,7 +25,7 @@ import { activeEditorText, openFile as openVscodeFile } from '../../e2e/helpers/
 import net from 'node:net';
 import { createTypist, type PasteMode, type Typist } from './typing';
 import { connectDocReader, type DocReader } from './doc-reader';
-import { scrollDelta, wheelBursts } from './scroll';
+import { formatScrollFailure, scanStep, scrollDelta, wheelBursts } from './scroll';
 import { collectPreviewFacts, frameHead, PageLog } from './preview-probe';
 import { judgePreviewStyle } from './preview-style';
 
@@ -1010,26 +1010,54 @@ export class Demo {
     const lines = page.locator(vs ? '.editor-instance .view-lines' : '.monaco-editor .view-lines').first();
     // The visible pane, not `.view-lines` (whose box can span the whole content).
     const pane = page.locator(vs ? '.editor-instance .monaco-editor' : '.monaco-editor').first();
+    // The editor's scroll offset: how far the content box sits above the visible pane (`.view-lines` moves with the scroll).
+    const offsetNow = async (): Promise<number> => {
+      const [l, p] = await Promise.all([lines.boundingBox({ timeout: 1000 }).catch(() => null), pane.boundingBox({ timeout: 1000 }).catch(() => null)]);
+      return l && p ? Math.round(p.y - l.y) : 0;
+    };
+    const offsets: number[] = [];
+    let ratio = 1; // how far one gesture really scrolled per pixel requested (see `scanStep`)
     const wheel = async (dy: number) => {
       await lines.hover();
+      const before = await offsetNow();
       // One gesture: a burst of small events, as a hand on a wheel makes it (see `wheelBursts`).
       for (const step of wheelBursts(dy)) {
         await page.mouse.wheel(0, step);
         await new Promise((r) => setTimeout(r, 12));
       }
-      this.record('demo', 'scroll', `${who} scrolled ${dy > 0 ? 'down' : 'up'} to ${JSON.stringify(needle)}`, { who, dy });
       await new Promise((r) => setTimeout(r, 400)); // Monaco animates wheel scrolling
+      const after = await offsetNow();
+      offsets.push(after);
+      if (Math.abs(dy) >= 100 && after !== before) ratio = Math.max(1, Math.abs(after - before) / Math.abs(dy));
+      this.record('demo', 'scroll', `${who} scrolled ${dy > 0 ? 'down' : 'up'} to ${JSON.stringify(needle)}`, { who, dy, offsetBefore: before, offsetAfter: after, ratio });
+    };
+    // Rows are replaced when the owner's checked-out version changes: wait until the rendered text stops changing.
+    const settle = async () => {
+      const text = () => page.locator(vs ? '.editor-instance .view-line' : '.monaco-editor .view-line').allInnerTexts().then((t) => t.join('\n')).catch(() => '');
+      let last = await text();
+      let since = Date.now();
+      const start = since;
+      while (Date.now() - since < 300 && Date.now() - start < 3000) {
+        await new Promise((r) => setTimeout(r, 60));
+        const now = await text();
+        if (now !== last) {
+          last = now;
+          since = Date.now();
+        }
+      }
     };
     // The text may only just have synced: give it a moment before concluding it is far off screen.
     for (let i = 0; i < 10 && (await rows.count()) === 0; i++) await new Promise((r) => setTimeout(r, 200));
+    if ((await rows.count()) === 0) await settle();
     const findRendered = async () => {
       if ((await rows.count()) > 0) return;
       // Not rendered, so far from the view: start from the top and go down, a pane at a time, until it is drawn.
       await this.scrollTop(who);
-      const step = Math.max(160, Math.round(((await pane.boundingBox())?.height ?? 600) * 0.8));
-      for (let i = 0; i < 40 && (await rows.count()) === 0; i++) await wheel(step);
-      if (vs && (await rows.count()) === 0) {
-        // VS Code's wheel scan can overshoot in a small window: let the find widget reveal the match instead.
+      const paneHeight = (await pane.boundingBox())?.height ?? 600;
+      for (let i = 0; i < 40 && (await rows.count()) === 0; i++) await wheel(Math.max(160, scanStep(paneHeight, ratio)));
+      if ((await rows.count()) === 0) {
+        // The wheel scan can step over the row (VS Code in a small window, a browser editor after a replacement): let the
+        // find widget reveal the match instead.
         const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
         await lines.click();
         await page.keyboard.press(`${mod}+f`);
@@ -1039,8 +1067,17 @@ export class Demo {
         await new Promise((r) => setTimeout(r, 600));
       }
       if ((await rows.count()) === 0) {
-        await page.screenshot({ path: path.join(this.logs, `scroll-failed-${who}-${Date.now()}.png`) }).catch(() => {});
-        throw new Error(`${who} editor: no row holding ${JSON.stringify(needle)} after scrolling`);
+        const stamp = Date.now();
+        await page.screenshot({ path: path.join(this.logs, `scroll-failed-${who}-${stamp}.png`) }).catch(() => {});
+        const report = formatScrollFailure({
+          who,
+          needle,
+          rows: await page.locator(vs ? '.editor-instance .view-line' : '.monaco-editor .view-line').allInnerTexts().catch(() => []),
+          pane: await pane.boundingBox().catch(() => null),
+          offsets,
+        });
+        writeFileSync(path.join(this.logs, `scroll-failed-${who}-${stamp}.txt`), report + '\n');
+        throw new Error(`${who} editor: no row holding ${JSON.stringify(needle)} after scrolling\n${report}`);
       }
     };
     await findRendered();
@@ -1075,19 +1112,28 @@ export class Demo {
     await this.scrollTop(who);
     await new Promise((r) => setTimeout(r, 600)); // Monaco redraws after the jump: a read now would be the old view
     this.record('demo', 'scroll', `${who}: scanning from the top, which shows: ${(await read()).slice(0, 100)}`, { who });
-    const step = Math.max(160, Math.round(((await pane.boundingBox())?.height ?? 600) * 0.8));
+    const paneHeight = (await pane.boundingBox())?.height ?? 600;
+    const offsetNow = async (): Promise<number> => {
+      const [l, p] = await Promise.all([lines.boundingBox({ timeout: 1000 }).catch(() => null), pane.boundingBox({ timeout: 1000 }).catch(() => null)]);
+      return l && p ? Math.round(p.y - l.y) : 0;
+    };
+    let ratio = 1; // how far one gesture really scrolled per pixel requested (see `scanStep`)
     let before = '';
     for (let i = 0; i < 40; i++) {
       const now = await read();
       if (found(now)) return true;
       if (now === before) break; // the wheel moved nothing: this is the bottom of the document
       before = now;
+      const step = Math.max(160, scanStep(paneHeight, ratio));
       await lines.hover();
+      const offsetBefore = await offsetNow();
       for (const dy of wheelBursts(step)) {
         await page.mouse.wheel(0, dy);
         await new Promise((r) => setTimeout(r, 12));
       }
       await new Promise((r) => setTimeout(r, 400)); // Monaco animates wheel scrolling
+      const moved = Math.abs((await offsetNow()) - offsetBefore);
+      if (moved > 0) ratio = Math.max(1, moved / step);
     }
     this.record('demo', 'scroll', `${who}: scanned down the document without finding the text`, { who });
     return false;

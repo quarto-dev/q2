@@ -42,3 +42,41 @@ export function wheelBursts(distance: number): number[] {
   }
   return out;
 }
+
+/**
+ * The distance to request for one scan gesture. `ratio` is how far one gesture actually scrolled the editor per pixel
+ * requested, measured from the editor's scroll offset (1 when unmeasured). A browser Monaco can scroll several times what
+ * was asked, which steps the scan over the row it is looking for; clamping the real distance to one pane means
+ * consecutive views always overlap or touch.
+ */
+export function scanStep(paneHeight: number, ratio: number): number {
+  const r = Number.isFinite(ratio) && ratio > 0 ? Math.max(ratio, 1) : 1;
+  const pane = Math.max(1, paneHeight);
+  const asked = Math.floor((pane * 0.8) / r);
+  return Math.max(1, Math.min(asked, Math.floor(pane / r)));
+}
+
+export interface ScrollFailure {
+  who: string;
+  needle: string;
+  /** The text of each row the editor had rendered when the scan gave up. */
+  rows: string[];
+  pane: Box | null;
+  /** The editor's scroll offset after each scan gesture. */
+  offsets: number[];
+}
+
+const EDGE = 80;
+
+/** A report of what the editor showed when a scan found no row, so the next failure explains itself. */
+export function formatScrollFailure(f: ScrollFailure): string {
+  const joined = f.rows.join(' | ');
+  const shown = joined.length <= EDGE * 2 ? joined : `${joined.slice(0, EDGE)} … ${joined.slice(-EDGE)}`;
+  return [
+    `scan for ${JSON.stringify(f.needle)} in the ${f.who} editor found no row`,
+    `pane: ${f.pane ? `y=${f.pane.y}, height=${f.pane.height}` : 'unknown'}`,
+    `rows rendered: ${f.rows.length}`,
+    `rows (first and last ${EDGE} characters): ${shown}`,
+    `scroll offsets after each gesture: ${f.offsets.join(', ') || 'none'}`,
+  ].join('\n');
+}

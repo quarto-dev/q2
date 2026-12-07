@@ -142,7 +142,14 @@ Not yet run. Gordon runs the condensed steps on the second account and pastes th
 
 ### Findings
 
-None yet.
+Browser-editor scroll scan (plan 1.5). Plan 4.2's second-account run failed all three default stories with
+`no row holding "humidity." after scrolling`. Measured on this machine, one wheel gesture of 514 points scrolled the
+browser Monaco by 650 points (a ratio of about 1.26), more than one pane. A scan that asks for 0.8 of the pane therefore
+steps over rows, and the narrow pane (many wrapped rows) makes that likelier. The fix clamps the real distance of a
+gesture to one pane (`scanStep`, with the ratio measured per gesture), gives browser editors the Cmd/Ctrl+F fallback,
+waits for the editor to settle after a document replacement, and writes `scroll-failed-<who>-<time>.txt` on a failure.
+The same step-over also broke `scrollUntilShown` in `hub-vscode-clone` at 1440 by 900 (`maurice-replies`); it uses the
+same clamp now. The second-account confirmation is the owner's step (plan 1.5, Deferred to the owner).
 
 ## Small-display run (plan 4.2)
 
