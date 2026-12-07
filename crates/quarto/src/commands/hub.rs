@@ -14,6 +14,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
+use quarto_hub::connect;
 use quarto_hub::dialer::{CommandTokenSource, StaticTokenSource, TokenSource};
 use quarto_hub::storage::StoredUpstream;
 use quarto_hub::upstream::{UpstreamConfig, UpstreamRecord};
@@ -61,6 +62,10 @@ pub struct UpstreamArgs {
     pub url: Option<String>,
     /// `--upstream-index`: the project's index id or share URL.
     pub index: Option<String>,
+    /// `--connect`: a Posit Connect server.
+    pub connect: Option<String>,
+    /// `--content`: the Connect content's GUID, or a URL holding it.
+    pub content: Option<String>,
     /// `--token-command`, unsplit.
     pub token_command: Option<String>,
     /// `--token`, or `$Q2_HUB_UPSTREAM_TOKEN` when an upstream applies.
@@ -71,7 +76,7 @@ impl UpstreamArgs {
     /// Whether these options ask for a new upstream, as opposed to resuming
     /// the recorded one.
     fn names_upstream(&self) -> bool {
-        self.url.is_some()
+        self.url.is_some() || self.connect.is_some()
     }
 }
 
@@ -122,6 +127,25 @@ fn resolve_upstream(
     if token_command.is_some() {
         record.token_command = token_command;
     }
+    let token_source = choose_token_source(args, &record, env_token)?;
+
+    Ok(Some(UpstreamConfig {
+        url,
+        index_doc_id,
+        token_source,
+        record,
+    }))
+}
+
+/// Where the upstream's tokens come from, in order: `--token`, a token
+/// command (given or recorded), `$Q2_HUB_UPSTREAM_TOKEN`, then `posit
+/// connect token` for a Connect server. None for an unauthenticated
+/// upstream.
+fn choose_token_source(
+    args: &UpstreamArgs,
+    record: &UpstreamRecord,
+    env_token: Option<String>,
+) -> Result<Option<Arc<dyn TokenSource>>> {
     let token = args.token.clone().or_else(|| {
         // The environment token yields to a token command, given or recorded.
         if record.token_command.is_some() {
@@ -130,21 +154,67 @@ fn resolve_upstream(
             env_token.filter(|t| !t.trim().is_empty())
         }
     });
-    let token_source: Option<Arc<dyn TokenSource>> = match (token, &record.token_command) {
+    if let Some(token) = token {
         // A fixed token cannot change, so its first refusal is final.
-        (Some(token), _) => Some(Arc::new(StaticTokenSource::strict(token.trim()))),
-        (None, Some(command)) => Some(Arc::new(
+        return Ok(Some(Arc::new(StaticTokenSource::strict(token.trim()))));
+    }
+    if let Some(command) = &record.token_command {
+        return Ok(Some(Arc::new(
             CommandTokenSource::new(command.clone()).map_err(|e| anyhow::anyhow!(e))?,
-        )),
-        (None, None) => None,
-    };
+        )));
+    }
+    if let Some(server) = &record.connect_server {
+        let server = parse_connect_server(server)?;
+        return Ok(Some(Arc::new(connect::posit_token_source(&server))));
+    }
+    Ok(None)
+}
 
-    Ok(Some(UpstreamConfig {
-        url,
-        index_doc_id,
-        token_source,
+/// A `--connect` value as a URL: http(s), no query or fragment.
+fn parse_connect_server(server: &str) -> Result<url::Url> {
+    let url = url::Url::parse(server.trim())
+        .with_context(|| format!("--connect expects a Connect server URL, got `{server}`"))?;
+    if !matches!(url.scheme(), "http" | "https") {
+        anyhow::bail!("--connect expects an http:// or https:// URL, got `{server}`");
+    }
+    let mut url = url;
+    url.set_query(None);
+    url.set_fragment(None);
+    Ok(url)
+}
+
+/// The upstream for `--connect <server> --content <guid>`: check the caller
+/// may sync the content and look its project up on Connect
+/// ([`connect::open_content`]).
+async fn resolve_connect(
+    args: &UpstreamArgs,
+    server: &str,
+    env_token: Option<String>,
+) -> Result<UpstreamConfig> {
+    let server = parse_connect_server(server)?;
+    let content = args.content.as_deref().context("--connect needs --content")?;
+    let guid = connect::find_guid(content)
+        .with_context(|| format!("--content expects a content GUID or a URL holding one, got `{content}`"))?
+        .to_string();
+    let record = UpstreamRecord {
+        token_command: args
+            .token_command
+            .as_deref()
+            .map(split_command)
+            .transpose()?,
+        connect_server: Some(server.as_str().trim_end_matches('/').to_string()),
+        connect_content_guid: Some(guid.clone()),
+    };
+    let token_source =
+        choose_token_source(args, &record, env_token)?.expect("a Connect server has a token source");
+    info!(server = %server, content = %guid, "Looking up the Quarto Hub project on Connect");
+    let project = connect::open_content(&server, &guid, token_source.as_ref()).await?;
+    Ok(UpstreamConfig {
+        url: project.sync_url,
+        index_doc_id: project.index_doc_id,
+        token_source: Some(token_source),
         record,
-    }))
+    })
 }
 
 /// Split a `--token-command` value into a program and its arguments, the
@@ -258,14 +328,13 @@ async fn run_hub(args: HubArgs) -> Result<()> {
 
     // The upstream: from the command line, else recorded in hub.json
     // (project mode only; clap rejects the options with --no-project).
-    let upstream = if project_root.is_some() {
-        resolve_upstream(
-            &args.upstream,
-            storage.upstream(),
-            std::env::var(TOKEN_ENV).ok(),
-        )?
-    } else {
+    let env_token = std::env::var(TOKEN_ENV).ok();
+    let upstream = if project_root.is_none() {
         None
+    } else if let Some(server) = &args.upstream.connect {
+        Some(resolve_connect(&args.upstream, server, env_token).await?)
+    } else {
+        resolve_upstream(&args.upstream, storage.upstream(), env_token)?
     };
     if let Some(upstream) = &upstream {
         info!(
@@ -401,7 +470,7 @@ mod tests {
             url: Some("wss://hub.example.com/ws".to_string()),
             index: Some(format!("https://x.example.com/#/share/{ID}?file=a.qmd")),
             token_command: Some("posit connect token --server 'https://c.example.com'".into()),
-            token: None,
+            ..UpstreamArgs::default()
         };
         let got = resolve_upstream(&args, None, None).unwrap().unwrap();
         assert_eq!(got.url, "wss://hub.example.com/ws");
@@ -493,5 +562,45 @@ mod tests {
     fn unbalanced_quotes_in_the_token_command_are_an_error() {
         assert!(split_command("posit 'connect").is_err());
         assert!(split_command("   ").is_err());
+    }
+
+    #[test]
+    fn a_recorded_connect_upstream_resumes_with_posit_tokens() {
+        let rec = recorded(UpstreamRecord {
+            connect_server: Some("https://c.example.com".to_string()),
+            connect_content_guid: Some("0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0".to_string()),
+            ..UpstreamRecord::default()
+        });
+        let got = resolve_upstream(&UpstreamArgs::default(), Some(&rec), None)
+            .unwrap()
+            .unwrap();
+        assert!(got.token_source.is_some());
+        assert_eq!(got.record, rec.record);
+    }
+
+    #[tokio::test]
+    async fn the_environment_token_wins_over_posit_for_connect() {
+        let record = UpstreamRecord {
+            connect_server: Some("https://c.example.com".to_string()),
+            ..UpstreamRecord::default()
+        };
+        let source =
+            choose_token_source(&UpstreamArgs::default(), &record, Some("api-key".into()))
+                .unwrap()
+                .unwrap();
+        assert_eq!(source.fresh_bearer().await.unwrap(), "api-key");
+    }
+
+    #[test]
+    fn connect_servers_must_be_http() {
+        assert!(parse_connect_server("https://c.example.com/").is_ok());
+        assert!(parse_connect_server("wss://c.example.com/").is_err());
+        assert!(parse_connect_server("c.example.com").is_err());
+        assert_eq!(
+            parse_connect_server("https://c.example.com/rsc/?x=1#/apps")
+                .unwrap()
+                .as_str(),
+            "https://c.example.com/rsc/"
+        );
     }
 }

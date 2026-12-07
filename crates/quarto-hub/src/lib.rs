@@ -8,6 +8,7 @@
 
 pub mod admin;
 pub mod auth;
+pub mod connect;
 pub mod context;
 pub mod dialer;
 /// File discovery moved to `quarto-project-files` (bd-n0uth2zt) so the

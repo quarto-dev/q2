@@ -872,6 +872,24 @@ enum Commands {
         #[arg(long, value_name = "ID_OR_SHARE_URL", requires = "upstream")]
         upstream_index: Option<String>,
 
+        /// Sync the project directory with a Quarto Hub project on this Posit
+        /// Connect server (its https:// address). Needs --content. Tokens
+        /// come from `posit connect token` (sign in first with `posit connect
+        /// login`) unless --token or --token-command is given. Only the
+        /// content's owner and Collaborators may sync.
+        #[arg(
+            long,
+            value_name = "URL",
+            requires = "content",
+            conflicts_with_all = ["no_project", "peers", "upstream"]
+        )]
+        connect: Option<String>,
+
+        /// The Connect content whose Quarto Hub project to sync: its GUID, or
+        /// a Connect URL containing it. Requires --connect.
+        #[arg(long, value_name = "GUID_OR_URL", requires = "connect")]
+        content: Option<String>,
+
         /// A command printing a bearer token for the upstream, run for every
         /// connection attempt, e.g. 'posit connect token'. Arguments are split
         /// like a POSIX shell's. Exit status 4 means "sign in again" and stops
@@ -2210,6 +2228,8 @@ fn run() -> Result<()> {
             peers,
             upstream,
             upstream_index,
+            connect,
+            content,
             token_command,
             token,
             sync_interval,
@@ -2236,6 +2256,8 @@ fn run() -> Result<()> {
             upstream: commands::hub::UpstreamArgs {
                 url: upstream,
                 index: upstream_index,
+                connect,
+                content,
                 token_command,
                 token,
             },

@@ -293,14 +293,22 @@ the code.
 
 ### Phase 3: the Connect form
 
-- \[ \] Resolve the content: `open-content` (JSON route if connect-satellites
-  adds one, else the `HX-Redirect` parse), including the owner's
-  sync-choice answer and the no-access answer.
-- \[ \] Add `--connect` and `--content`, building the sync URL and the
-  `posit connect token` command.
-- \[ \] Unit-test the response parsing against recorded responses. The
-  satellite's `fakeconnect` (connect-satellites) may help for an
-  integration test.
+- \[x\] Resolve the content (`quarto-hub/src/connect.rs`): the
+  `HX-Redirect` parse, the owner's sync-choice answer (an error sending
+  them to the browser once; the CLI never posts `action=sync` or `keep`),
+  and the no-access answer. No JSON route was asked for yet.
+- \[x\] Check the caller's role first (`GET /__api__/v1/content/{guid}`)
+  and refuse Reviewers and viewers; see "Connect: decisions".
+- \[x\] Add `--connect` and `--content`, building the sync URL and the
+  `posit connect token` command. `--content` also takes a Connect URL
+  holding the GUID. `--token`, `$Q2_HUB_UPSTREAM_TOKEN` (for an API key)
+  and `--token-command` override posit-cli.
+- \[x\] Test the response handling against an in-process fake built from
+  the satellite's handler (`quarto-hub/tests/integration/connect_content.rs`).
+  `fakeconnect` accepts only `Authorization: Key` and cookie logins, so it
+  cannot stand in for the bearer path without changing connect-satellites.
+- \[x\] End to end through the binary against a stdlib fake Connect in
+  front of a real `q2 hub` upstream (see "Verification").
 
 ### Phase 4: manual end-to-end test on a real Connect
 
@@ -371,6 +379,29 @@ Deletion is not synced in either direction, as before this work:
   remains is added back to the index by the reconciliation, as a new
   document. So a deletion in the browser is undone by a running local hub.
 
+## Connect: decisions
+
+From connect-satellites `quartohub/quartohub/app.py` (`POST
+/open-content`), `sync.py` (`DocumentGate`) and `projects.py`, read on
+2026-12-07 at e9f6ed7:
+
+- `open-content` answers a 200 with `hx-redirect:
+  {mount}/editor/index.html#/share/<docId>?server={mount}/sync/ws&file=&name=&content_guid=`.
+  The CLI takes the sync URL from `server=`, resolved against the Connect
+  server as the browser does, and falls back to
+  `<server>/__sat__/quartohub/sync/ws`.
+- Its other answers carry `qh-partial: 1`: the owner's sync choice (200,
+  no redirect), the request-access dialog (403), and refusals (401, 403,
+  409, 503) with a heading and a message. The CLI quotes their text.
+- **`DocumentGate` does not separate reading from writing.** Anyone who
+  may open the project (`OPEN_ROLES`: owner, editor, reviewer) may write
+  its documents through sync. So the CLI looks up the caller's `app_role`
+  first and syncs only for `owner` and `editor` (Collaborator). It does
+  so before `open-content`, so a refused caller gets no grant. This is a
+  client-side policy; the server would accept a Reviewer's edits.
+- A 401 on either request runs the token command again with `--refresh`;
+  a second 401 is "sign in again".
+
 ## Verification
 
 Phase 2, end to end with the real binary (2026-12-07):
@@ -398,6 +429,28 @@ Observed, by reading the files:
   differs from the upstream copy", recorded nothing, and left
   `up/index.qmd` untouched.
 
+Phase 3, end to end with the real binary and a fake Connect
+(`fake_connect.py`, a stdlib HTTP server answering the content lookup and
+`open-content` with a share link whose `server=` is a real `q2 hub`):
+
+```sh
+q2 hub --project local --connect http://127.0.0.1:3202 \
+  --content 0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0 --token-command 'echo good'
+```
+
+- `local/` got the upstream's `index.qmd` and `_quarto.yml`; `hub.json`
+  records `connect_server`, `connect_content_guid` and the token command;
+  a local edit reached the upstream's disk.
+- The fake saw one content lookup and one `open-content`.
+- `--token bad` failed at once: "the server refused the token; supply a
+  valid one and restart".
+- With the fake answering `app_role: reviewer`, the CLI refused ("you have
+  Reviewer access … needs Collaborator access") and never called
+  `open-content`.
+
+Not verified: a real Connect with the quartohub satellite and posit-cli
+(Phase 4).
+
 ## Follow-ups
 
 - A plain `q2 hub` (no upstream) does not add files created on disk while
@@ -406,6 +459,11 @@ Observed, by reading the files:
 - Deletion sync, both directions (see "First attach: decisions").
 - The sync code logs file document ids at `debug` and `warn`. They are
   bearer tokens to an upstream like Connect.
+- Ask connect-satellites for a JSON `open-content` answer, and for
+  `DocumentGate` to refuse writes from callers who may only review.
+- The local listener: `q2 hub` with an upstream still serves
+  `127.0.0.1:3000` without authentication, unchanged. Undecided (see "The
+  local listener").
 - Windows: `quarto-hub` cannot be cross-checked from macOS (`ring` builds C
   for the target). The `CommandTokenSource` tests have `cmd /C` variants
   that need a native Windows run.

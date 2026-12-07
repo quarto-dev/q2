@@ -36,6 +36,11 @@ pub enum Error {
     #[error("{0}")]
     AttachRefused(String),
 
+    /// Finding a project on Posit Connect failed (see `connect`). The
+    /// message says why and what to do.
+    #[error("{0}")]
+    Connect(String),
+
     #[error("Automerge error: {0}")]
     Automerge(String),
 
