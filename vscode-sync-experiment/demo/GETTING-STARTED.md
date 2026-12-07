@@ -12,19 +12,20 @@ You can run the demo in two ways. Both run the same stories and the same playgro
 
 |  | macOS bundle | Docker image |
 |---|---|---|
-| Who it is for | Anyone with an Apple Silicon Mac who wants native windows | Anyone who prefers a container, or who has an arm64 Linux machine |
-| What you need | An Apple Silicon Mac, Homebrew, and about 2 GB of disk | An arm64 host, a container runtime, and a VM or machine with 4 CPUs and 6 GiB of memory |
+| Who it is for | Anyone with an Apple Silicon Mac who wants native windows | Anyone who prefers a container, or who runs Linux or Windows |
+| What you need | An Apple Silicon Mac, Homebrew, and about 2 GB of disk | An arm64 or x86_64 host (an Apple Silicon Mac, Linux, or Windows with WSL2), a container runtime, and a VM or machine with 4 CPUs and 6 GiB of memory |
 | What you see | Real windows on your screen | One browser tab that shows a virtual desktop |
-| What it cannot do | Run on Intel Macs, Linux, or Windows | Run on Intel or x86_64 hosts |
+| What it cannot do | Run on Intel Macs, Linux, or Windows | Run under emulation: each architecture has its own image, and it runs only on that architecture |
 | What it installs | Node, uv, and R through Homebrew, then packages and VS Code into the bundle's directory | Nothing: the image already holds everything |
 
 ## Choose a way to run it
 
 - Choose the **macOS bundle** if you have an Apple Silicon Mac and want to see the demo in its real windows, for example to
   record your screen. The bundle needs your screen and keyboard while a story runs.
-- Choose the **Docker image** if you want to keep the demo off your machine's package managers, if you run Linux on arm64,
-  or if you want to watch from a browser tab while you do other work. The Docker image shows the desktop inside the tab, so
-  you press Control, not Command, for shortcuts.
+- Choose the **Docker image** if you want to keep the demo off your machine's package managers, if you run Linux or
+  Windows (on Windows, through WSL2), or if you want to watch from a browser tab while you do other work. Pick the image
+  that matches your processor: arm64 for Apple Silicon and arm64 Linux, x86_64 for Intel and AMD machines. The Docker
+  image shows the desktop inside the tab, so you press Control, not Command, for shortcuts.
 
 ## Next step
 

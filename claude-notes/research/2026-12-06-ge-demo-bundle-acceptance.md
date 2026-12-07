@@ -332,3 +332,84 @@ Paste back: what you saw, and anything that failed.
 | G2 | `stories --fast` after `docker load` | three `pass` lines, exit 0 | three `pass` lines, `total 2m45s`, exit 0; load took 25 s | 167 s | pass | |
 | G3 | paced run in Gordon's browser | legible | owner step, not run | | | |
 | G4 | playground in terminal, browser editor, VS Code | accepts input | owner step, not run | | | |
+
+## Docker image on x86_64 (plan 6.3)
+
+Plan: [6.3 x86_64 image on a Windows machine](../plans/2026-12-06-ge-demo-bundle-wishlist/6.3-x86-image-on-windows.md).
+The columns are those of the plan 5.5 table above. The agent's part ran on an x86_64 Windows machine, inside WSL2
+(Ubuntu), with Docker Engine in the distribution, so the server is natively `linux/amd64` and nothing is emulated.
+
+### The gate
+
+Stated before the run:
+
+- **X1.** All three stories pass `--fast` in the x86_64 container built here, with no invariant failures.
+- **X2.** The same from an image freshly loaded from the saved tarball: the image removed first, the builder cache
+  pruned.
+- **X3.** The viewer URL answers with the printed command, and `docker stop` ends the container in under a second.
+- **X4.** The arm64 path still works: `cargo xtask build-ge-demo-image --arch arm64` fails on this amd64 server with a
+  message that names both architectures, and every arm64 unit test passes.
+- **X5.** A paced run and the playground in a browser on the Windows machine, judged legible and responsive without
+  emulation.
+
+X1 to X4 run unattended in WSL2. X5 needs a person and a browser, so Gordon runs it.
+
+### Commands
+
+```sh
+cargo xtask build-ge-demo-image --arch x64 --save
+cd target/ge-demo-image-x64 && sha256sum -c ge-demo-<commit>-linux-x64.image.tar.gz.sha256
+docker image rm ge-demo:<commit>-amd64 && docker builder prune -f
+docker load < ge-demo-<commit>-linux-x64.image.tar.gz
+mkdir -p out && docker run --rm --init --shm-size=2g -v "$PWD/out:/out" ge-demo:<commit>-amd64 stories --fast
+grep -c invariant out/*/logs/events.jsonl
+cargo xtask build-ge-demo-image --arch arm64
+```
+
+### Condensed version for Gordon (X5)
+
+Run these in the WSL2 shell, then open the URL in the Windows browser.
+
+````text
+1. Paced run:
+```
+docker run --rm --init --shm-size=2g -p 127.0.0.1:6080:6080 ge-demo:<commit>-amd64 stories --presets hub-browser
+```
+Open http://127.0.0.1:6080/vnc.html?autoconnect=true&resize=scale&reconnect=true
+Expect: a countdown, then captions and windows you can follow, with no lag. Note anything illegible.
+Stop with Ctrl-C.
+2. Playground, terminal and browser editor:
+```
+docker run --rm --init --shm-size=2g -p 127.0.0.1:6080:6080 ge-demo:<commit>-amd64 play hub-browser
+```
+Open the same URL. Click the terminal, type `ls`, press Enter. Click the browser editor and type a few characters.
+Use Control, not Command. Stop with Ctrl-C.
+3. Playground, VS Code:
+```
+docker run --rm --init --shm-size=2g -p 127.0.0.1:6080:6080 ge-demo:<commit>-amd64 play hub-vscode-host
+```
+Open the URL. Click into VS Code and type a few characters. Stop with Ctrl-C.
+Paste back: what you saw, how responsive it felt, and anything that failed.
+````
+
+### Results
+
+Run on 2026-12-07 in WSL2 (Ubuntu 24.04.1, Docker Engine 29.10.1, `linux/amd64`), image `ge-demo:70f4abfed-amd64`.
+The arm64 baseline from plan 5.5 is a tarball of 1.29 GiB and `stories --fast` in 2m45s.
+
+| step | command | expected | actual | duration | pass/fail | owner plan if fail |
+|---|---|---|---|---|---|---|
+| X1 | `stories --fast` in the built image | three `pass` lines, exit 0 | three `pass` lines (`hub-vscode-clone 2m41s`, `hub-browser 1m00s`, `vscode-share 45s`), exit 0; an earlier identical run: 1m56s, 55s, 50s | 4m25s (earlier 3m41s) | pass | |
+| invariants (X1) | `grep -c invariant out/*/logs/events.jsonl` | `0` | 0, 0, 0 | | pass | |
+| tarball size | `ls -l` | below 1.9 GiB | 1,384,996,060 bytes (1.29 GiB) | | pass | |
+| checksum | `sha256sum -c` and `shasum -a 256 -c` | `OK` | `OK` for both | | pass | |
+| X2 | `stories --fast` after `docker image rm`, `docker builder prune -f` and `docker load` | three `pass` lines, exit 0 | three `pass` lines (1m59s, 54s, 45s), exit 0; load took 29 s | 3m38s | pass | |
+| invariants (X2) | `grep -c invariant out/*/logs/events.jsonl` | `0` | 0, 0, 0 | | pass | |
+| X3 | the printed run command, then `curl` of the viewer URL and `docker stop` | HTTP 200; stop in under 1 s | HTTP 200 after 1.2 s from WSL and in 12 ms from Windows `curl.exe`; `docker stop` 0.69 s; no container left | | pass | |
+| X4 | `cargo xtask build-ge-demo-image --arch arm64` on this amd64 server | fails, naming both architectures | exit 1: `--arch arm64 needs a Docker server of linux/arm64, but the server is linux/amd64 ...`; 343 of 343 xtask tests pass | | pass | |
+| X5 | paced run and playground in the Windows browser | legible, responsive | owner step, not run | | | |
+
+Against the arm64 baseline the total differs by a factor of 1.3 to 1.6, not more than two. `hub-vscode-clone` alone took
+about twice as long (1m56s to 2m41s against about 1m); it is recorded, not diagnosed. On native Linux and WSL2 the copy of
+the logs to a bind-mounted `/out` needs `chmod a+rwx out` first (the container's user has ID 1001); without it the
+stories still pass and `out` stays empty. The Docker guide says so.

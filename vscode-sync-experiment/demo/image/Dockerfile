@@ -1,6 +1,10 @@
-# The git-epochs demo image (plan 5.3 of the demo bundle epic): linux/arm64, every prerequisite baked in, so a container
-# needs no package downloads. Build it with `cargo xtask build-ge-demo-image`, which stages the build context (the same
-# pruned tree as the macOS bundle, `bin/q2` and `MANIFEST.json`); do not run `docker build` on the repository.
+# The git-epochs demo image (plan 5.3 of the demo bundle epic): linux/arm64 or linux/amd64, every prerequisite baked in,
+# so a container needs no package downloads. Build it with `cargo xtask build-ge-demo-image [--arch arm64|x64]`, which
+# stages the build context (the same pruned tree as the macOS bundle, `bin/q2` and `MANIFEST.json`); do not run
+# `docker build` on the repository.
+#
+# Every download that differs by architecture derives its name from `dpkg --print-architecture` (arm64 or amd64) inside
+# its own RUN. It never uses TARGETARCH: the legacy builder does not set it (plan 5.3). The xtask tests lint this file.
 #
 #   docker run --rm --init --shm-size=2g -v "$PWD/out:/out" ge-demo:<commit> stories --fast
 #
@@ -13,8 +17,8 @@ LABEL org.opencontainers.image.source="https://github.com/quarto-dev/q2"
 
 ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
 
-# Display and window manager (D18), the shell and tools the demo calls, the native build of node-pty (it has no arm64
-# prebuild), R with the rmarkdown the journal's rproject.toml does not list (5.2 note), iproute2 for 5.4's `ss`, and 5.4's viewer (x11vnc, noVNC, websockify; xterm for the smoke test), and the
+# Display and window manager (D18), the shell and tools the demo calls, the native build of node-pty (its install script
+# compiles it when no prebuild fits), R with the rmarkdown the journal's rproject.toml does not list (5.2 note), iproute2 for 5.4's `ss`, and 5.4's viewer (x11vnc, noVNC, websockify; xterm for the smoke test), and the
 # libraries of VS Code's Electron. Chromium's own libraries come from `playwright install-deps` below.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
@@ -28,17 +32,29 @@ RUN apt-get update \
 # Node: the major pinned in .nvmrc, latest patch release, first on PATH (5.4's novnc pulls apt's Node 18 as /usr/bin/node).
 COPY repo/.nvmrc /tmp/.nvmrc
 RUN set -eu; \
+    case "$(dpkg --print-architecture)" in \
+      arm64) node_arch=arm64 ;; \
+      amd64) node_arch=x64 ;; \
+      *) echo "unsupported architecture: $(dpkg --print-architecture)" >&2; exit 1 ;; \
+    esac; \
     major=$(tr -d 'v \n' </tmp/.nvmrc | cut -d. -f1); \
     base="https://nodejs.org/dist/latest-v${major}.x"; \
-    file=$(curl -fsSL "$base/SHASUMS256.txt" | awk '/linux-arm64\.tar\.xz$/ { print $2 }'); \
+    file=$(curl -fsSL "$base/SHASUMS256.txt" | awk -v suffix="linux-${node_arch}.tar.xz" '$2 ~ suffix "$" { print $2 }'); \
+    test -n "$file"; \
     curl -fsSL "$base/$file" | tar -xJ -C /opt; \
     mv "/opt/${file%.tar.xz}" /opt/node; \
     rm /tmp/.nvmrc
 ENV PATH=/opt/node/bin:$PATH
 
 # uv and rv, pinned (the versions the 5.2 spike ran).
-RUN curl -LsSf https://astral.sh/uv/0.13.13/install.sh | UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh \
- && curl -fsSL https://github.com/A2-ai/rv/releases/download/v0.23.3/rv-v0.23.3-aarch64-unknown-linux-gnu.tar.gz \
+RUN set -eu; \
+    case "$(dpkg --print-architecture)" in \
+      arm64) rv_arch=aarch64 ;; \
+      amd64) rv_arch=x86_64 ;; \
+      *) echo "unsupported architecture: $(dpkg --print-architecture)" >&2; exit 1 ;; \
+    esac; \
+    curl -LsSf https://astral.sh/uv/0.13.13/install.sh | UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh; \
+    curl -fsSL "https://github.com/A2-ai/rv/releases/download/v0.23.3/rv-v0.23.3-${rv_arch}-unknown-linux-gnu.tar.gz" \
       | tar -xz -C /usr/local/bin
 
 # The non-root user the demo runs as, and the directories it writes to.

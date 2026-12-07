@@ -77,18 +77,103 @@ pub fn manifest(m: &ManifestInput) -> Value {
     })
 }
 
+/// The CPU architecture of a Linux image (plan 6.3). One value carries every name that depends on it: the Docker
+/// platform, the answer `docker version` must give, the artifact suffix, the directory of the Linux `q2`, and the
+/// registry tag suffix.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Arch {
+    Arm64,
+    X64,
+}
+
+impl Arch {
+    /// The value of `--arch`.
+    pub fn flag(self) -> &'static str {
+        match self {
+            Arch::Arm64 => "arm64",
+            Arch::X64 => "x64",
+        }
+    }
+
+    /// `docker build --platform`.
+    pub fn docker_platform(self) -> &'static str {
+        match self {
+            Arch::Arm64 => "linux/arm64",
+            Arch::X64 => "linux/amd64",
+        }
+    }
+
+    /// What `docker version --format '{{.Server.Os}}/{{.Server.Arch}}'` prints on a native server.
+    pub fn docker_server_answer(self) -> &'static str {
+        self.docker_platform()
+    }
+
+    /// The artifact and manifest `platform` suffix.
+    pub fn suffix(self) -> &'static str {
+        match self {
+            Arch::Arm64 => "linux-arm64",
+            Arch::X64 => "linux-x64",
+        }
+    }
+
+    /// Where `build-q2.sh --arch` writes the Linux `q2`, relative to the repository root.
+    pub fn q2_dir(self) -> &'static str {
+        match self {
+            Arch::Arm64 => "target/linux-arm64",
+            Arch::X64 => "target/linux-x64",
+        }
+    }
+
+    /// The suffix of this architecture's registry tag (`<commit>-arm64`, `<commit>-amd64`): Docker's own names.
+    pub fn registry_suffix(self) -> &'static str {
+        match self {
+            Arch::Arm64 => "arm64",
+            Arch::X64 => "amd64",
+        }
+    }
+}
+
+impl std::str::FromStr for Arch {
+    type Err = String;
+
+    fn from_str(s: &str) -> std::result::Result<Self, String> {
+        match s {
+            "arm64" => Ok(Arch::Arm64),
+            "x64" => Ok(Arch::X64),
+            other => Err(format!(
+                "`{other}` is not an architecture; use arm64 or x64"
+            )),
+        }
+    }
+}
+
+/// The architecture to build: an explicit `--arch` always wins, and otherwise the host's, so an arm64 Mac still
+/// builds arm64 and an x86_64 machine builds x64. `host` is `std::env::consts::ARCH`.
+pub fn resolve_arch(explicit: Option<Arch>, host: &str) -> Result<Arch> {
+    if let Some(arch) = explicit {
+        return Ok(arch);
+    }
+    match host {
+        "aarch64" => Ok(Arch::Arm64),
+        "x86_64" => Ok(Arch::X64),
+        other => {
+            bail!("cannot pick an architecture for host `{other}`; pass --arch arm64 or --arch x64")
+        }
+    }
+}
+
 /// Which platform's demo tree is staged.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
     Darwin,
-    Linux,
+    Linux(Arch),
 }
 
 impl Target {
     pub fn suffix(self) -> &'static str {
         match self {
             Target::Darwin => "darwin-arm64",
-            Target::Linux => "linux-arm64",
+            Target::Linux(arch) => arch.suffix(),
         }
     }
 
@@ -100,15 +185,17 @@ impl Target {
 
     /// The Docker image's files (`demo/image/`) are for Linux only.
     fn stages_image_files(self) -> bool {
-        self == Target::Linux
+        matches!(self, Target::Linux(_))
     }
 }
 
-/// The manifest for a target. The `platform` key is emitted for Linux only, so the macOS manifest is unchanged.
+/// The manifest for a target. The `platform` key is emitted for Linux only, so the macOS manifest is unchanged;
+/// on Linux `arch` follows the architecture too.
 pub fn manifest_for(m: &ManifestInput, target: Target) -> Value {
     let mut v = manifest(m);
-    if target == Target::Linux {
-        v["platform"] = Value::String("linux-arm64".into());
+    if let Target::Linux(arch) = target {
+        v["platform"] = Value::String(arch.suffix().into());
+        v["arch"] = Value::String(arch.flag().into());
     }
     v
 }
@@ -1151,6 +1238,78 @@ mod tests {
             bundle_name("0123456789abcdef0123456789abcdef01234567"),
             "ge-demo-012345678-darwin-arm64"
         );
+    }
+
+    // ---- plan 6.3: the Linux architecture ----
+
+    const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
+
+    #[test]
+    fn arch_names_the_docker_platform_the_server_answer_the_suffix_and_the_q2_dir() {
+        assert_eq!(Arch::Arm64.docker_platform(), "linux/arm64");
+        assert_eq!(Arch::X64.docker_platform(), "linux/amd64");
+        assert_eq!(Arch::Arm64.docker_server_answer(), "linux/arm64");
+        assert_eq!(Arch::X64.docker_server_answer(), "linux/amd64");
+        assert_eq!(Arch::Arm64.suffix(), "linux-arm64");
+        assert_eq!(Arch::X64.suffix(), "linux-x64");
+        assert_eq!(Arch::Arm64.q2_dir(), "target/linux-arm64");
+        assert_eq!(Arch::X64.q2_dir(), "target/linux-x64");
+        assert_eq!(Arch::Arm64.registry_suffix(), "arm64");
+        assert_eq!(Arch::X64.registry_suffix(), "amd64");
+        assert_eq!(Arch::Arm64.flag(), "arm64");
+        assert_eq!(Arch::X64.flag(), "x64");
+    }
+
+    #[test]
+    fn arch_parses_the_two_flag_values_and_rejects_others_naming_both() {
+        assert_eq!("arm64".parse::<Arch>().unwrap(), Arch::Arm64);
+        assert_eq!("x64".parse::<Arch>().unwrap(), Arch::X64);
+        let e = "amd64".parse::<Arch>().unwrap_err();
+        assert!(e.contains("arm64") && e.contains("x64"), "{e}");
+    }
+
+    #[test]
+    fn the_default_arch_is_the_hosts_and_an_explicit_one_wins() {
+        assert_eq!(resolve_arch(None, "aarch64").unwrap(), Arch::Arm64);
+        assert_eq!(resolve_arch(None, "x86_64").unwrap(), Arch::X64);
+        assert_eq!(
+            resolve_arch(Some(Arch::Arm64), "x86_64").unwrap(),
+            Arch::Arm64
+        );
+        assert_eq!(resolve_arch(Some(Arch::X64), "aarch64").unwrap(), Arch::X64);
+        let e = resolve_arch(None, "riscv64").unwrap_err().to_string();
+        assert!(e.contains("--arch") && e.contains("riscv64"), "{e}");
+    }
+
+    #[test]
+    fn the_linux_target_carries_its_arch_and_the_arm64_names_are_unchanged() {
+        assert_eq!(Target::Linux(Arch::Arm64).suffix(), "linux-arm64");
+        assert_eq!(Target::Linux(Arch::X64).suffix(), "linux-x64");
+        assert_eq!(
+            bundle_name_for(COMMIT, Target::Linux(Arch::Arm64)),
+            "ge-demo-012345678-linux-arm64"
+        );
+        assert_eq!(
+            bundle_name_for(COMMIT, Target::Linux(Arch::X64)),
+            "ge-demo-012345678-linux-x64"
+        );
+        assert!(Target::Linux(Arch::X64).stages_image_files());
+        assert!(!Target::Linux(Arch::X64).checks_node_pty_prebuild());
+        assert!(!Target::Darwin.stages_image_files());
+    }
+
+    #[test]
+    fn the_linux_manifest_platform_and_arch_follow_the_arch() {
+        let arm = manifest_for(&input(false, true), Target::Linux(Arch::Arm64));
+        assert_eq!(arm["platform"], "linux-arm64");
+        assert_eq!(arm["arch"], "arm64");
+        let x64 = manifest_for(&input(false, true), Target::Linux(Arch::X64));
+        assert_eq!(x64["platform"], "linux-x64");
+        assert_eq!(x64["arch"], "x64");
+        // The macOS manifest is untouched.
+        let darwin = manifest_for(&input(false, true), Target::Darwin);
+        assert!(darwin.get("platform").is_none(), "{darwin}");
+        assert_eq!(darwin["arch"], "arm64");
     }
 
     #[test]

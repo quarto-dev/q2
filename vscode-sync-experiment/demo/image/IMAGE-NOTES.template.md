@@ -1,9 +1,10 @@
-## Docker image (arm64 hosts only)
+## Docker image ({{arch_label}} hosts only)
 
 Image of commit `{{commit}}` ({{built_at}}), VS Code {{vscode_version}}, Node {{node_major}}.
 {{dirty_note}}
 
-The image runs on **arm64 hosts only** (Apple Silicon Macs, arm64 Linux). Intel and x86_64 hosts are not supported.
+This image runs on **{{arch_label}} hosts only** ({{arch_hosts}}). Emulating one architecture on the other is too
+slow, so each has its own image: {{other_label}} hosts use the {{other_label}} image from the same release.
 The demo's windows appear in one browser tab.
 
 Download `{{tarball}}` and its `.sha256` from the release `<tag>`, or pull the image from the registry (see below).

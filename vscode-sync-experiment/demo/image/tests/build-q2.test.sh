@@ -7,7 +7,8 @@
 #
 #   bash demo/image/tests/build-q2.test.sh
 
-# shellcheck disable=SC2016  # the stub bodies are single-quoted on purpose: they expand when the stub runs
+# shellcheck disable=SC2016,SC2034  # SC2016: the stub bodies are single-quoted on purpose, they expand when the stub runs.
+# SC2034: INFO and COMMIT are read inside the eval'd strings of expect_true, which shellcheck cannot see.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 IMAGE_DIR=$(cd "$HERE/.." && pwd -P)
@@ -78,6 +79,8 @@ case "${1:-}" in
     ;;
 esac
 exit 0'
+  # uname: the host the script runs on (the default for --arch). macOS prints arm64, Linux aarch64.
+  stub "$T/stubs" uname 'echo "${STUB_HOST:-arm64}"'
 }
 
 run_script() { # run_script [args...]
@@ -145,6 +148,75 @@ echo change >"$T/repo/rust-toolchain.toml"
 run_script
 expect_rc 0
 expect_true "modified tracked file is dirty" 'grep -q "\"dirty\": true" "$T/repo/target/linux-arm64/q2.build-info.json"'
+
+# ---- plan 6.3: --arch ----
+
+new_case "help names the flag"
+run_script --help
+expect_rc 0
+expect_out '--arch'
+expect_out 'x64'
+
+new_case "x64 on an x86_64 server"
+STUB_ARCH=x86_64 run_script --arch x64
+expect_rc 0
+expect_true "binary copied to target/linux-x64" '[ -f "$T/repo/target/linux-x64/q2" ]'
+expect_true "build info beside it" '[ -f "$T/repo/target/linux-x64/q2.build-info.json" ]'
+expect_true "nothing written under linux-arm64" '[ ! -e "$T/repo/target/linux-arm64" ]'
+expect_true "the build ran" 'calls_have "docker build"'
+expect_true "the builder ran" 'calls_have "docker run"'
+COMMIT=$(git -C "$T/repo" rev-parse HEAD)
+expect_true "x64 build info has the commit" 'grep -q "\"commit\": \"$COMMIT\"" "$T/repo/target/linux-x64/q2.build-info.json"'
+
+new_case "x64 on an arm64 server is a mismatch naming both"
+STUB_ARCH=aarch64 run_script --arch x64
+expect_rc 1
+expect_out 'x86_64'
+expect_out 'aarch64'
+expect_out 'emulat|native'
+expect_true "no build ran" '! calls_have "docker (build|run)"'
+
+new_case "arm64 on an x86_64 server is a mismatch naming both"
+STUB_ARCH=x86_64 run_script --arch arm64
+expect_rc 1
+expect_out 'x86_64'
+expect_out 'aarch64'
+expect_out 'emulat|native'
+expect_true "no build ran" '! calls_have "docker (build|run)"'
+
+new_case "explicit arm64 on an arm64 server still writes linux-arm64"
+run_script --arch arm64
+expect_rc 0
+expect_true "binary copied to target/linux-arm64" '[ -f "$T/repo/target/linux-arm64/q2" ]'
+
+new_case "the default is the host: an x86_64 host and server build x64"
+STUB_HOST=x86_64 STUB_ARCH=x86_64 run_script
+expect_rc 0
+expect_true "binary copied to target/linux-x64" '[ -f "$T/repo/target/linux-x64/q2" ]'
+
+new_case "the default is the host: a Linux arm64 host reports aarch64"
+STUB_HOST=aarch64 run_script
+expect_rc 0
+expect_true "binary copied to target/linux-arm64" '[ -f "$T/repo/target/linux-arm64/q2" ]'
+
+new_case "the default is the host: an x86_64 host with an arm64 server is a mismatch"
+STUB_HOST=x86_64 STUB_ARCH=aarch64 run_script
+expect_rc 1
+expect_out 'x86_64'
+expect_true "no build ran" '! calls_have "docker (build|run)"'
+
+new_case "an unknown --arch value"
+run_script --arch amd64
+expect_rc 2
+expect_out 'arm64'
+expect_out 'x64'
+expect_true "no docker call" '! calls_have "docker"'
+
+new_case "a small VM gets the WSL2 hint as well as the colima one"
+STUB_NCPU=2 STUB_ARCH=x86_64 run_script --arch x64
+expect_rc 1
+expect_out '\.wslconfig'
+expect_out 'colima start --cpu 6 --memory 12 --disk 80'
 
 echo "build-q2.test.sh: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]
