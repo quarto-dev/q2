@@ -31,6 +31,8 @@
   position: sticky;
   top: var(--sidebar-section-header-height, 0px);
   z-index: var(--z-sticky);
+  /* Opaque, so the rows scrolling underneath don't show through. */
+  background: var(--sidebar-bg);
   height: var(--sidebar-files-toolbar-height);
   box-sizing: border-box;
   display: flex;
@@ -124,7 +126,8 @@
 /* Calmer hover than the shared .qh-row-hover gray (too loud in light
    mode): the border color mixed most of the way back into the sidebar
    surface. */
-.file-item.qh-row-hover:hover {
+.file-item.qh-row-hover:hover,
+.file-list .folder-header.qh-row-hover:hover {
   background: color-mix(in srgb, var(--sidebar-border) 35%, var(--sidebar-bg));
 }
 
@@ -140,23 +143,23 @@
   /* Container for a folder and its children */
 }
 
-/* Expanded folder headers pin to the top of the scrolling list (the
-   inline `top` stacks nested ones under their ancestors). Opaque
-   background so rows scrolling underneath don't show through. */
-.file-list .folder-header {
-  /* Fixed height so nested headers stack at exact multiples (see the
-     inline `top` in FileSidebar.tsx). */
-  height: 24px;
-  box-sizing: border-box;
-}
-
-/* Only *open* folders pin. Collapsed headers stay static and
+/* Open folders' headers pin to the top of the scrolling list (the inline
+   `top` stacks nested ones under their ancestors), with an opaque
+   background so rows scrolling underneath don't show through.
+   Only *open* folders pin. Collapsed headers stay static and
    unpositioned, so they scroll beneath a pinned one instead of painting
    over it. The z-index is set inline, decreasing with depth (see
    FOLDER_HEADER_Z_TOP in FileSidebar.tsx). */
 .file-list .tree-folder.expanded>.folder-header {
   position: sticky;
   background: var(--sidebar-bg);
+}
+
+/* Same hover as any other row; restated because the opaque background
+   above outranks the shared hover rule. Not while it is a drop target:
+   that tint (below) must win. */
+.file-list .tree-folder.expanded:not(.drop-target)>.folder-header.qh-row-hover:hover {
+  background: color-mix(in srgb, var(--sidebar-border) 35%, var(--sidebar-bg));
 }
 
 /* Drag-to-move destination: a rounded outline around the whole hovered
@@ -186,6 +189,10 @@
   background: var(--sidebar-drag-bg);
   color: var(--editor-text);
   border-radius: var(--radius-md) var(--radius-md) 0 0;
+}
+
+.file-list .tree-folder.drop-target>.folder-header .folder-name {
+  color: var(--editor-text);
 }
 
 .file-list.drop-target {

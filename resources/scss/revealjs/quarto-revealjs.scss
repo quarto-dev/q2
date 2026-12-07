@@ -433,6 +433,17 @@ section.has-dark-background {
   background-color: #555;
 }
 
+// Quarto 1 marks a dark deck with `body.quarto-dark`, which the rule above
+// needs. q2 does not write that class, so apply the same test the theme
+// itself uses for its dark-or-light choices.
+@if (
+  quarto-color.blackness($background-color) > $code-block-theme-dark-threshhold
+) {
+  .code-with-filename .code-with-filename-file {
+    background-color: #555;
+  }
+}
+
 .code-with-filename .code-with-filename-file strong {
   font-weight: 400;
 }

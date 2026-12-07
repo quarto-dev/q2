@@ -14,17 +14,23 @@ import '../ui.css';
 // The project, and the parts bound to it.
 export { ProjectProvider, useProject, type ProjectContextValue, type ProjectProviderProps } from './ProjectProvider';
 export {
+  ProjectConnectionStatus,
   ProjectDocument,
   ProjectFileToolbar,
   ProjectFileTree,
+  ProjectHistory,
   ProjectOutline,
   ProjectPreview,
+  ProjectSettings,
   ProjectSyncStatus,
   type CommentsMode,
   type ProjectPreviewProps,
 } from './parts';
+export type { ReplayControls, ReplayState } from '../hooks/useReplayMode';
 export type { RenderComment } from '@quarto/preview-renderer/types/diagnostic';
 export { useFileActions, type FileActions } from './useFileActions';
+// Opens a standalone, paginated render of a file in a new tab, for the browser's Print.
+export { openPrintableDocument } from '../services/printableDocument';
 export {
   useProjectConnection,
   type HostIdentity,

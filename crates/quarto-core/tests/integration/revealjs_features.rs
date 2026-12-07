@@ -80,6 +80,69 @@ fn rendered_quarto_reveal_css() -> String {
     read(&css_path)
 }
 
+/// Render a deck from `contents` and return the compiled theme stylesheet it
+/// links (`revealjs/theme-<fingerprint>.css`), lowercased and without spaces.
+fn rendered_reveal_theme_css(contents: &str) -> String {
+    let temp = tempfile::TempDir::new().unwrap();
+    let qmd_path = temp.path().join("talk.qmd");
+    write_file(&qmd_path, contents);
+    let options = RenderToFileOptions {
+        quiet: true,
+        ..Default::default()
+    };
+    let runtime: Arc<dyn SystemRuntime> = Arc::new(NativeRuntime::new());
+    let result =
+        render_to_file(&qmd_path, "revealjs", &options, runtime).expect("revealjs render failed");
+    let html = read(&result.output_path);
+    let name_start = html
+        .find("revealjs/theme-")
+        .expect("the deck links its compiled theme");
+    let href_start = html[..name_start].rfind('"').expect("href opening quote") + 1;
+    let href_end = href_start + html[href_start..].find('"').expect("href closing quote");
+    let css_path = result
+        .output_path
+        .parent()
+        .expect("output dir")
+        .join(&html[href_start..href_end]);
+    compact(&read(&css_path)).to_lowercase()
+}
+
+/// A deck's code takes Quarto 1's default palette, `arrow`: its light half
+/// on a light deck theme and its dark half on a dark one. Before, every deck
+/// got q2's own palette (solarized colors) and ignored `highlight-style`.
+#[test]
+fn deck_code_colors_default_to_arrow_for_the_deck_theme() {
+    let deck = |front: &str| {
+        format!("---\nformat: revealjs\n{front}---\n\n## S\n\n```python\nx = 1\n```\n")
+    };
+
+    let light = rendered_reveal_theme_css(&deck(""));
+    assert!(light.contains(".hl-constant-numeric{color:#ad0000}"));
+    assert!(light.contains("--quarto-hl-fu-color:#4758ab"));
+    assert!(!light.contains("#859900"), "q2's own palette must not ship");
+
+    let dark = rendered_reveal_theme_css(&deck("theme: dark\n"));
+    assert!(dark.contains(".hl-constant-numeric{color:#d4d0ab}"));
+    assert!(dark.contains("--quarto-hl-fu-color:#ffa07a"));
+    assert!(!dark.contains("#ad0000"));
+}
+
+/// `highlight-style` (and `syntax-highlighting`) reach a deck.
+#[test]
+fn deck_honors_highlight_style() {
+    let css = rendered_reveal_theme_css(
+        "---\nformat: revealjs\nhighlight-style: github\n---\n\n## S\n\n```python\nx = 1\n```\n",
+    );
+    assert!(css.contains("--quarto-hl-fu-color:#6f42c1"));
+    assert!(!css.contains("--quarto-hl-fu-color:#4758ab"));
+
+    let css = rendered_reveal_theme_css(
+        "---\nformat:\n  revealjs:\n    theme: dark\n    syntax-highlighting: monokai\n---\n\n## S\n\n```python\nx = 1\n```\n",
+    );
+    assert!(css.contains("--quarto-hl-fu-color:#a6e22e"));
+    assert!(css.contains("background-color:#2e3440"));
+}
+
 /// Whitespace-insensitive containment.
 fn compact(s: &str) -> String {
     s.chars().filter(|c| !c.is_whitespace()).collect()
