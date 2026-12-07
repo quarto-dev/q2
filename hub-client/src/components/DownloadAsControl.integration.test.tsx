@@ -23,7 +23,7 @@ function setup(props: Partial<React.ComponentProps<typeof DownloadAsControl>> = 
 
 const mk = (key: string, label: string, extension: string): DownloadFormat => ({ key, label, extension, mime: 'x/y' });
 const EPUB = mk('epub', 'EPUB (.epub)', 'epub');
-const PDF2 = mk('typst-pdf', 'PDF (.pdf)', 'pdf');
+const PDF2 = mk('typst-pdf', 'PDF via Typst (.pdf)', 'pdf');
 const TYPST2 = mk('typst', 'Typst source (.typ)', 'typ');
 const PPTX = mk('pptx', 'PowerPoint (.pptx)', 'pptx');
 
@@ -42,8 +42,8 @@ describe('DownloadAsControl: book chapters (R9)', () => {
       'This chapter onlyEPUB (.epub)',
       'Download book as Typst source (.typ)',
       'This chapter onlyTypst source (.typ)',
-      'Download book as PDF (.pdf)',
-      'This chapter onlyPDF (.pdf)',
+      'Download book as PDF via Typst (.pdf)',
+      'This chapter onlyPDF via Typst (.pdf)',
     ]);
   });
 

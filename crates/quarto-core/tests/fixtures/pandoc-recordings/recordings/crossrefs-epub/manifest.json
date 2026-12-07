@@ -6,8 +6,8 @@
   },
   {
     "path": "capture/all-docx.epub",
-    "size": 159769,
-    "sha256": "65544a656d5e02d789a765d4e3ccd021bb9fa7ccfdd4ffb873ae687e2f758936"
+    "size": 159768,
+    "sha256": "a71cdea8703205bd9ba5559149ec7850f82fe15416401483ea59d1d7da1800c6"
   },
   {
     "path": "env.json",
@@ -52,6 +52,6 @@
   {
     "path": "reference/all-docx.epub",
     "size": 159770,
-    "sha256": "23e587363b0efe2ffaab7490a30d51abb6ac44f230324b70895b7c51d0cd7ec3"
+    "sha256": "18acd98206e061382208df816dacd363832c6bc271ef138d38faccacff2a4671"
   }
 ]

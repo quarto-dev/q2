@@ -281,11 +281,16 @@ function parseFormatSpec(
           // Filesystem assertions are no-ops in browser
           break;
         case 'ensureTypstFileRegexMatches':
+        case 'ensureLatexFileRegexMatches':
         case 'ensurePdfRegexMatches':
         case 'ensurePdfTextPositions':
         case 'ensurePdfMetadata':
-          // Typst/PDF-only assertions — no-ops in the browser E2E runner,
+          // Typst/LaTeX/PDF-only assertions — no-ops in the browser E2E runner,
           // which (like the WASM unit runner) only exercises HTML.
+          break;
+        case 'expect-fail':
+          // Rust-runner tag: this format's spec is known not to pass yet. The browser runner checks HTML
+          // only, so there is nothing to invert; recognize the key so the spec parses.
           break;
         case 'dom-parity':
           // Opt-in flag for the preview <-> render DOM parity runner
