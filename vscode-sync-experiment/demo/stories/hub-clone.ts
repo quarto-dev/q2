@@ -94,6 +94,20 @@ export function hubCloneStory(d: Demo): Step[] {
       },
     },
     {
+      id: 'clone-revert',
+      caption: "Maurice's editor did not follow the checkout, so he reverts the file to get it back in sync with the feature branch.",
+      who: 'guest',
+      action: async () => {
+        // His buffer still holds the main text he typed, and VS Code has unlinked it from the file that the switch
+        // rewrote. Revert File reloads it from disk (the feature text) and relinks it; without this, the buffer is
+        // saved over the checkout later and his clone shows changes that were never his.
+        await d.revertFile('guest');
+      },
+      check: async () => {
+        await shows(d, 'guest', '0.9 *');
+      },
+    },
+    {
       id: 'clone-main',
       caption: 'Maurice goes back to main first, in his terminal.',
       command: 'git switch main',
@@ -132,13 +146,10 @@ export function hubCloneStory(d: Demo): Step[] {
     },
     {
       id: 'maurice-replies',
-      caption: 'Maurice answers from his clone. His pull replaced the file under his unsaved buffer, so he reverts it, and then his words reach her: they have converged.',
+      caption: 'Maurice answers from his clone. His editor is in sync with the pull, so his words reach her: they have converged.',
       action: async () => {
-        // The pull rewrote the file while his buffer held Myra's unsaved live words, so VS Code will not save over it
-        // and the clone shows "Git replaced ... Use the File menu's Revert File to keep syncing". He does what it says.
-        await d.revertFile('guest');
-        // The revert reloads his buffer from git, without her words. The clone then rejoins the shared text and her
-        // words come back a few seconds later: wait for them before he types, or he would type into the stale buffer.
+        // His editor was relinked by the revert after the branch switch (clone-revert), so the pull updates his buffer
+        // in place and Myra's words are already in it: no second revert. Check that they are there before he types.
         await shows(d, 'guest', EDITS.myraNeedle);
         await d.typeAfter('guest', EDITS.myra, EDITS.mauriceReply);
       },

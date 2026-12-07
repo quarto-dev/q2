@@ -107,6 +107,14 @@ at once after a pause, and a command the story says was copied is pasted whole. 
 command) a key lands next to the right one; the typist keeps going for a letter or two, notices, backspaces, and
 retypes. `--fast` turns all of this off, and `--headless` is separate: it only hides the browser windows.
 
+## Running from the bundle
+
+Colleagues without a checkout run the demo from a prebuilt macOS bundle (`ge-demo-<commit>-darwin-arm64.tar.gz`) with
+`./run-demo.sh`. Its instructions are in [`bundle/README.md`](bundle/README.md): download and verify, `--check`,
+`--bootstrap`, `stories`, `play`, resetting, and troubleshooting. Build a bundle from a checkout with
+`cargo xtask build-ge-demo-bundle` (add `--skip-build` to reuse the existing release `q2`); the command prints the
+release steps.
+
 ## Free play and reset
 
 Type any `git` command in the host terminal; the hub follows and the observer narrates what it did. Invariant checks run
