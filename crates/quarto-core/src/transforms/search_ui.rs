@@ -42,9 +42,9 @@ use crate::render::RenderContext;
 use crate::transform::{AstTransform, TransformPhase};
 
 #[cfg(not(target_arch = "wasm32"))]
-const AUTOCOMPLETE_JS: &[u8] = include_bytes!("../../../../resources/search/autocomplete.umd.js");
+const AUTOCOMPLETE_JS: &[u8] = quarto_resources::SEARCH_AUTOCOMPLETE_UMD_JS.as_bytes();
 #[cfg(not(target_arch = "wasm32"))]
-const QUARTO_SEARCH_JS: &[u8] = include_bytes!("../../../../resources/search/quarto-search.js");
+const QUARTO_SEARCH_JS: &[u8] = quarto_resources::SEARCH_QUARTO_SEARCH_JS.as_bytes();
 
 #[cfg(not(target_arch = "wasm32"))]
 const AUTOCOMPLETE_KEY: &str = "js:search:autocomplete.umd.js";
@@ -56,14 +56,13 @@ const QUARTO_SEARCH_KEY: &str = "js:search:quarto-search.js";
 const QUARTO_SEARCH_REL_PATH: &str = "quarto-search/quarto-search.js";
 #[cfg(not(target_arch = "wasm32"))]
 const ALGOLIA_PRESET_JS: &[u8] =
-    include_bytes!("../../../../resources/search/autocomplete-preset-algolia.umd.js");
+    quarto_resources::SEARCH_AUTOCOMPLETE_PRESET_ALGOLIA_UMD_JS.as_bytes();
 #[cfg(not(target_arch = "wasm32"))]
 const ALGOLIA_PRESET_KEY: &str = "js:search:z-autocomplete-preset-algolia.umd.js";
 #[cfg(not(target_arch = "wasm32"))]
 const ALGOLIA_PRESET_REL_PATH: &str = "quarto-search/autocomplete-preset-algolia.umd.js";
 #[cfg(not(target_arch = "wasm32"))]
-const ALGOLIA_LOGO_SVG: &[u8] =
-    include_bytes!("../../../../resources/search/search-by-algolia.svg");
+const ALGOLIA_LOGO_SVG: &[u8] = quarto_resources::SEARCH_SEARCH_BY_ALGOLIA_SVG.as_bytes();
 /// Not a `js:`/`css:` key: flushed as a file, never linked from the head.
 #[cfg(not(target_arch = "wasm32"))]
 const ALGOLIA_LOGO_KEY: &str = "search:search-by-algolia.svg";

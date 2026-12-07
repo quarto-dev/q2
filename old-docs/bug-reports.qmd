@@ -54,7 +54,6 @@ A trace contains:
 - The pipeline stages that ran and their order.
 - An AST snapshot at each stage boundary.
 - Stage timings (so we can spot regressions).
-- The git hash of the `quarto` build that produced the trace.
 - The path to your input document and your output document.
 
 A trace does **not** contain:

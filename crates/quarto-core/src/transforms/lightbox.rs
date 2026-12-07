@@ -97,8 +97,8 @@ use crate::transforms::append_with_sentinel;
 
 /// The vendored GLightbox 3.1.0. Version contract: `resources/js/README.md`
 /// § `glightbox/`.
-const GLIGHTBOX_JS: &[u8] = include_bytes!("../../../../resources/js/glightbox/glightbox.min.js");
-const GLIGHTBOX_CSS: &[u8] = include_bytes!("../../../../resources/js/glightbox/glightbox.min.css");
+const GLIGHTBOX_JS: &[u8] = quarto_resources::JS_GLIGHTBOX_GLIGHTBOX_MIN_JS.as_bytes();
+const GLIGHTBOX_CSS: &[u8] = quarto_resources::JS_GLIGHTBOX_GLIGHTBOX_MIN_CSS.as_bytes();
 
 const JS_KEY: &str = "js:glightbox";
 const CSS_KEY: &str = "css:glightbox";

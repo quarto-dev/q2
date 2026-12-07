@@ -91,7 +91,7 @@ use crate::transforms::append_with_sentinel;
 
 /// The vendored AnchorJS 5.0.0. Version contract: `resources/js/README.md`
 /// § `anchor/`.
-const ANCHOR_JS: &[u8] = include_bytes!("../../../../resources/js/anchor/anchor.min.js");
+const ANCHOR_JS: &[u8] = quarto_resources::JS_ANCHOR_ANCHOR_MIN_JS.as_bytes();
 
 /// Artifact key. The `js:` prefix is deliberate: `ApplyTemplateStage`
 /// collects it and emits the `<script src>` in the head, which runs before

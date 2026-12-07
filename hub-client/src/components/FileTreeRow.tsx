@@ -1,6 +1,6 @@
 /**
  * FileTreeRow — one row of a file tree: a file (type icon + name) or a
- * folder (chevron + folder icon + name), indented by depth.
+ * folder (chevron + folder icon, open when expanded, + name), indented by depth.
  *
  * Purely presentational. The sidebar's tree and the New-file dialog's
  * folder picker both render their rows through this component so the two
@@ -10,7 +10,7 @@
 
 import type { HTMLAttributes, ReactNode } from 'react';
 import { isBinaryExtension, isImageExtension } from '@quarto/preview-renderer/types/project';
-import { FolderIcon } from './icons';
+import { FolderIcon, FolderOpenIcon } from './icons';
 import { getFileIcon, treeRowIndent } from './fileTreeRowHelpers';
 import './FileTreeRow.css';
 
@@ -21,7 +21,7 @@ export interface FileTreeRowProps extends HTMLAttributes<HTMLDivElement> {
   /** Full path; for files it selects the icon. */
   path: string;
   depth: number;
-  /** Folders only: chevron direction. */
+  /** Folders only: chevron direction and open/closed folder icon. */
   expanded?: boolean;
   /**
    * Folders only. `toggle` (default) draws the chevron; `spacer` reserves
@@ -65,7 +65,7 @@ export default function FileTreeRow({
   // Binary files that the app cannot show (images can) are dimmed.
   const isBinary = type === 'file' && isBinaryExtension(path) && !isImageExtension(path);
   const classes = [
-    type === 'folder' ? 'folder-header' : 'file-item qh-row-hover',
+    type === 'folder' ? 'folder-header qh-row-hover' : 'file-item qh-row-hover',
     active ? 'active' : '',
     isBinary ? 'binary' : '',
     className,
@@ -96,7 +96,9 @@ export default function FileTreeRow({
             </span>
           )}
           {chevron === 'spacer' && <span className="folder-chevron" aria-hidden="true" />}
-          <span className="folder-icon"><FolderIcon size={16} /></span>
+          <span className="folder-icon">
+            {expanded ? <FolderOpenIcon size={16} /> : <FolderIcon size={16} />}
+          </span>
         </>
       ) : (
         getFileIcon(path)

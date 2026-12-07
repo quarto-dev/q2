@@ -68,8 +68,7 @@ use crate::transforms::{CopyMode, resolve_default_copy_mode};
 /// Source: a copy of `clipboard/clipboard.min.js` from the Quarto 1
 /// distribution (currently v2.x). Update both this file and the Q1
 /// reference together if the upstream library ever changes shape.
-pub(crate) const CLIPBOARD_JS: &[u8] =
-    include_bytes!("../../../../../resources/js/clipboard/clipboard.min.js");
+pub(crate) const CLIPBOARD_JS: &[u8] = quarto_resources::JS_CLIPBOARD_CLIPBOARD_MIN_JS.as_bytes();
 
 /// Init handler that wires `ClipboardJS` to every `.code-copy-button`
 /// and shows the "Copied!" Bootstrap-Tooltip on success.
@@ -79,7 +78,7 @@ pub(crate) const CLIPBOARD_JS: &[u8] =
 /// separate file so the script loads from the artifact pipeline like
 /// every other JS asset.
 pub(crate) const CODE_COPY_INIT_JS: &[u8] =
-    include_bytes!("../../../../../resources/js/clipboard/code-copy-init.js");
+    quarto_resources::JS_CLIPBOARD_CODE_COPY_INIT_JS.as_bytes();
 
 /// Filename used for the on-disk JS asset and as the leaf of the
 /// artifact path.
@@ -88,7 +87,7 @@ pub(crate) const CODE_COPY_INIT_JS: &[u8] =
 /// one that ships the code-block scripts; it does not depend on
 /// clipboard.js. Source: `resources/js/code-annotations/`.
 pub(crate) const CODE_ANNOTATIONS_JS: &[u8] =
-    include_bytes!("../../../../../resources/js/code-annotations/code-annotations.js");
+    quarto_resources::JS_CODE_ANNOTATIONS_CODE_ANNOTATIONS_JS.as_bytes();
 
 const CODE_ANNOTATIONS_FILENAME: &str = "code-annotations.js";
 const CODE_ANNOTATIONS_KEY: &str = "js:code-annotations";

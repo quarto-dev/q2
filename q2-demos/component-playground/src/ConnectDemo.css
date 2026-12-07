@@ -3,8 +3,8 @@
 :root {
   --sidebar-bg: #ffffff;
   --sidebar-section-bg: #ffffff;
-  --sidebar-border: #e5e7eb;
-  --cn-card-bg: #e3e8ee;
+  --sidebar-border: #e8edf2;
+  --cn-card-bg: #e8edf2;
 }
 
 .cn-page {
@@ -28,7 +28,10 @@
   text-decoration: none;
 }
 
-.cn-page button,
+/* Not hub-client's menu items (a file's right-click menu opens inside the
+   page): they keep their own layout and size. `:where` keeps these rules
+   as weak as they were. */
+.cn-page button:where(:not([role='menuitem'])),
 .cn-page select {
   border: none;
   background: none;
@@ -42,7 +45,7 @@
   field-sizing: content;
 }
 
-.cn-page :is(button, label) {
+.cn-page button:where(:not([role='menuitem'])) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -55,6 +58,11 @@
 
 .cn-page button[aria-pressed='true'] {
   font-weight: 700;
+}
+
+.cn-page button:disabled {
+  color: #9ca3af;
+  cursor: default;
 }
 
 .cn-top {
@@ -84,7 +92,9 @@
 }
 
 /* Flex, not a float for the badge: a float would hang below the summary
-   and narrow the toolbar under it. Flex drops the marker, so draw one. */
+   and narrow the toolbar under it. Flex drops the marker, so draw one: a
+   chevron made of two borders, since a glyph ('⌄') sits wherever its font
+   puts it, which is not the middle of the line. */
 .cn-side summary {
   display: flex;
   align-items: center;
@@ -99,11 +109,24 @@
 }
 
 .cn-side summary::before {
-  content: '›';
+  content: '';
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  /* Pointing right. The chevron is the half of the rotated box toward
+     its point, so each translate pulls it back to the box's center. */
+  transform: translateX(-2px) rotate(-45deg);
 }
 
 .cn-side details[open]>summary::before {
-  content: '⌄';
+  transform: translateY(-2px) rotate(45deg);
+}
+
+/* The settings toggles are sized for hub-client's wider sidebar. */
+.cn-side .settings-tab {
+  padding: 8px;
 }
 
 .cn-side summary>* {
@@ -134,10 +157,6 @@
   font-size: 9px;
 }
 
-.cn-bar > small {
-  flex: 1;
-}
-
 /* The top bar: two equal columns around the layout buttons, which keeps
    them at the bar's center whatever the sides hold. `minmax(0, …)` lets a
    side go narrower than its content; flex sides would not, and a narrow
@@ -164,19 +183,60 @@ div.cn-bar {
   flex-wrap: wrap;
 }
 
-/* The split, with a strip of the card showing to the right of the preview. */
+/* The split, with a strip of the card showing on either side of it. */
 .cn-split {
   flex: 1;
   min-height: 0;
   display: flex;
-  padding-right: 4px;
+  padding: 0 7px;
 }
 
-/* Monaco's line-number gutter takes the card's color. Monaco paints it
-   from its own theme, not a hub-client token, so this one rule has to
-   name a Monaco class. */
-.cn-card .monaco-editor .margin {
+/* The editor and preview, rounded as one. SplitFrame clips its content,
+   so the radius reaches both panes. */
+.cn-panes {
+  border-radius: 8px;
+}
+
+/* The version-history bar sits on the card, not on a strip of its own. */
+.cn-card .replay-drawer {
+  border-top: none;
   background: var(--cn-card-bg);
+}
+
+/* Nor does the sync status in it get a rule down its side. */
+.cn-card .replay-drawer .sync-status-badge {
+  border-inline-end: none;
+}
+
+/* The editor is disabled while a past version is on show. */
+.cn-card .project-document--replaying {
+  opacity: 0.6;
+}
+
+/* Fullscreen: the card loses its frame and the preview fills the page. */
+.cn-fullscreen .cn-card {
+  margin: 0;
+  border-radius: 0;
+}
+
+.cn-fullscreen .cn-split {
+  padding: 0;
+}
+
+.cn-fullscreen .cn-panes {
+  border-radius: 0;
+}
+
+/* Floats over the preview, so it needs a backing of its own. */
+.cn-page .cn-exit {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  z-index: 10;
+  padding: 6px 10px;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  background: #ffffff;
 }
 
 /* Comments, taken out of the preview and listed beside it. */
@@ -190,8 +250,13 @@ div.cn-bar {
 /* One note per block; its comments stack inside it. */
 .cn-thread {
   margin-top: 8px;
-  border-left: 3px solid #e0a800;
-  background: #fff8e1;
+  background: white;
+  border-radius: 10px;
+}
+
+/* The thread of the block whose icon is hovered in the preview: outlined as its block is when the thread is hovered. */
+.cn-thread.cn-active {
+  outline: 2px solid #e0a800;
 }
 
 .cn-page .cn-gutter button {
@@ -202,6 +267,25 @@ div.cn-bar {
   text-align: left;
 }
 
-.cn-page .cn-gutter button+button {
-  border-top: 1px solid #f0e2b0;
+.cn-page .cn-gutter button+button,
+.cn-gutter input {
+  border-top: 1px solid #e8edf2;
+}
+
+/* The reply box: part of the note until it is typed in. */
+.cn-gutter input {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px;
+  border-width: 1px 0 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: inherit;
+}
+
+.cn-gutter input:focus {
+  outline: none;
+  background: #ffffff;
 }

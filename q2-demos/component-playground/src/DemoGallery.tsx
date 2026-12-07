@@ -8,6 +8,7 @@
  */
 
 import type { ReactNode } from 'react';
+import HubProjectWidget from './HubProjectWidget';
 import RadioTower from './RadioTower';
 import { QuartoFolderIcon } from 'hub-client/src/components/icons';
 import './DemoGallery.css';
@@ -49,15 +50,15 @@ const DEMOS: Record<string, Demo> = {
     description: 'An editor a host builds from hub-client parts: its own header and layout around the file tree, document, preview and outline, which find each other through one ProjectProvider.',
     icon: <span className="dg-glyph">▣</span>,
   },
-  embed2: {
-    title: 'Embedded editor, lava theme',
-    description: 'The same embedded editor, restyled by the host: one extra stylesheet overrides hub-client\'s theme tokens, in light and dark, without targeting a hub-client class.',
-    icon: <span className="dg-glyph">▲</span>,
-  },
   embed3: {
     title: 'Embedded editor, Connect layout',
     description: 'The same parts laid out as a Posit Connect page: the host\'s top bar and sidebar sections around a card holding the document and preview.',
     icon: <span className="dg-glyph">◧</span>,
+  },
+  desktop: {
+    title: 'Embedded editor, desktop',
+    description: 'The same parts as a desktop environment: folder windows the host draws from the project\'s file list, an editor window per file, and a preview window that follows whichever editor is in front.',
+    icon: <span className="dg-glyph">❐</span>,
   },
 };
 
@@ -65,6 +66,7 @@ export default function DemoGallery() {
   return (
     <div className="dg-page">
       <h1>Demos</h1>
+      <HubProjectWidget />
       <ul className="dg-list">
         {Object.entries(DEMOS).map(([id, { title, description, icon }]) => (
           <li key={id}>

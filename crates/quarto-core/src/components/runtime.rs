@@ -54,14 +54,13 @@ pub const HEAD_SENTINEL: &str = "<!-- quarto-components -->";
 pub const MANIFEST_ID: &str = "quarto-components-manifest";
 
 /// The client runtime, embedded.
-const RUNTIME_JS: &str =
-    include_str!("../../../../resources/js/quarto-components/quarto-components.js");
+const RUNTIME_JS: &str = quarto_resources::JS_QUARTO_COMPONENTS_QUARTO_COMPONENTS_JS;
 
 /// Versions the vendored React files were built from
 /// (`resources/js/react/build-info.json`); pinned by
 /// `vendored_react_matches_build_info`.
 #[cfg(test)]
-const REACT_BUILD_INFO: &str = include_str!("../../../../resources/js/react/build-info.json");
+const REACT_BUILD_INFO: &str = quarto_resources::JS_REACT_BUILD_INFO_JSON;
 
 /// One vendored ES module: its bare import specifier, its artifact key
 /// and lib-dir path, and its bytes.
@@ -77,25 +76,25 @@ const REACT_MODULES: &[VendoredModule] = &[
         specifier: "react",
         key: "components:react:react",
         path: "quarto-react/react.js",
-        source: include_str!("../../../../resources/js/react/react.js"),
+        source: quarto_resources::JS_REACT_REACT_JS,
     },
     VendoredModule {
         specifier: "react/jsx-runtime",
         key: "components:react:jsx-runtime",
         path: "quarto-react/react-jsx-runtime.js",
-        source: include_str!("../../../../resources/js/react/react-jsx-runtime.js"),
+        source: quarto_resources::JS_REACT_REACT_JSX_RUNTIME_JS,
     },
     VendoredModule {
         specifier: "react-dom",
         key: "components:react:react-dom",
         path: "quarto-react/react-dom.js",
-        source: include_str!("../../../../resources/js/react/react-dom.js"),
+        source: quarto_resources::JS_REACT_REACT_DOM_JS,
     },
     VendoredModule {
         specifier: "react-dom/client",
         key: "components:react:react-dom-client",
         path: "quarto-react/react-dom-client.js",
-        source: include_str!("../../../../resources/js/react/react-dom-client.js"),
+        source: quarto_resources::JS_REACT_REACT_DOM_CLIENT_JS,
     },
 ];
 

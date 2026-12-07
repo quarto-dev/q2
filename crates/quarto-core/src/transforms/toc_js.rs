@@ -78,7 +78,7 @@ pub const TOC_COMPONENT_KEY: &str = "toc-component";
 /// The q2 port of the TOC subset of Q1's quarto.js. Version contract:
 /// `resources/js/README.md` § `quarto-toc/`.
 #[cfg(not(target_arch = "wasm32"))]
-const QUARTO_TOC_JS: &[u8] = include_bytes!("../../../../resources/js/quarto-toc/quarto-toc.js");
+const QUARTO_TOC_JS: &[u8] = quarto_resources::JS_QUARTO_TOC_QUARTO_TOC_JS.as_bytes();
 
 /// Artifact key. Sorts after `js:quarto-nav:*` and before `js:tabsets`;
 /// the script binds at `DOMContentLoaded`, so order is not load-bearing.

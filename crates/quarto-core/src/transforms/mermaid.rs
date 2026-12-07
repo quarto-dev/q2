@@ -107,7 +107,7 @@ pub const MERMAID_VERSION: &str = "12.2.0";
 /// See the module docs and `resources/mermaid/README.md`: this is the
 /// **self-contained** `dist/mermaid.min.js`, deliberately not the
 /// chunk-loading ESM build.
-const MERMAID_JS: &str = include_str!("../../../../resources/mermaid/mermaid.min.js");
+const MERMAID_JS: &str = quarto_resources::MERMAID_MERMAID_MIN_JS;
 
 /// Destination path for the runtime, relative to the project lib dir —
 /// so `_site/site_libs/mermaid/mermaid.min.js` for a website, and the

@@ -1,7 +1,5 @@
 //! Vendored Quarto 1 pandoc filters embedded at compile time.
 
-use include_dir::include_dir;
-
 // Native-only: `bundle` materializes the embedded trees to disk via
 // `tempfile` (not available on wasm32-unknown-unknown, no real filesystem),
 // and `harness` shells out to a real `pandoc` subprocess via
@@ -31,29 +29,25 @@ pub mod version;
 pub const QUARTO_CLI_PIN: &str = "v1.11.6";
 pub const PANDOC_PIN: &str = "3.13";
 
-pub static FILTERS_DIR: include_dir::Dir =
-    include_dir!("$CARGO_MANIFEST_DIR/../../resources/pandoc-filters/filters");
-pub static DATADIR_DIR: include_dir::Dir =
-    include_dir!("$CARGO_MANIFEST_DIR/../../resources/pandoc-filters/pandoc/datadir");
+pub static FILTERS_DIR: &include_dir::Dir = &quarto_resources::PANDOC_FILTERS_FILTERS_DIR;
+pub static DATADIR_DIR: &include_dir::Dir = &quarto_resources::PANDOC_FILTERS_PANDOC_DATADIR_DIR;
 
 /// Static per-format `--include-in-header` resources (currently just the
 /// epub follow-on's two CSS files), vendored from Q1's
 /// `src/resources/formats/` per the External Sources Policy.
-pub static FORMATS_DIR: include_dir::Dir =
-    include_dir!("$CARGO_MANIFEST_DIR/../../resources/formats");
+pub static FORMATS_DIR: &include_dir::Dir = &quarto_resources::FORMATS_DIR;
 /// The 5 docx callout-icon PNGs (P7 Task 4), vendored from
 /// `src/resources/formats/docx/` (v1.11.3; unchanged through v1.11.6) — outside P4's traced
 /// `src/resources/filters/` vendoring closure, so extracted into the share
 /// tree separately by [`bundle::extract_share_tree`].
-pub static FORMATS_DOCX_DIR: include_dir::Dir =
-    include_dir!("$CARGO_MANIFEST_DIR/../../resources/formats/docx");
+pub static FORMATS_DOCX_DIR: &include_dir::Dir = &quarto_resources::FORMATS_DOCX_DIR;
 /// The 8 vendored typst doctemplate partials (pandoc-hybrid-typst Phase 1
 /// template vendoring), flat — Pandoc's `$partial.typ()$` inclusion syntax
 /// resolves relative to the main template's own directory, so all 8 must
 /// stay siblings. See `typst_brand`/`typst_params` for the filter-param
 /// side of typst support; this is the template-text side.
-pub static TYPST_TEMPLATE_DIR: include_dir::Dir =
-    include_dir!("$CARGO_MANIFEST_DIR/../../resources/pandoc-filters/typst-template");
+pub static TYPST_TEMPLATE_DIR: &include_dir::Dir =
+    &quarto_resources::PANDOC_FILTERS_TYPST_TEMPLATE_DIR;
 
 /// The vendored typst packages (fontawesome/marginalia/octique/orange-book/
 /// showybox/theorion) + embedded Font Awesome fonts (pandoc-hybrid-typst
@@ -62,5 +56,4 @@ pub static TYPST_TEMPLATE_DIR: include_dir::Dir =
 /// `TypstCompileStage` — `resources/typst-packages/packages/preview/<name>/
 /// <version>/` and `resources/typst-packages/fonts/`. See
 /// `resources/typst-packages/README.md`.
-pub static TYPST_PACKAGES_DIR: include_dir::Dir =
-    include_dir!("$CARGO_MANIFEST_DIR/../../resources/typst-packages");
+pub static TYPST_PACKAGES_DIR: &include_dir::Dir = &quarto_resources::TYPST_PACKAGES_DIR;

@@ -1,9 +1,11 @@
 [workspace]
 members = [
     "crates/*",
+    # Package root is resources/ itself; see resources/src/lib.rs.
+    "resources",
     "crates/experiments/reconcile-viewer",
 ]
-default-members = ["crates/*", "crates/experiments/reconcile-viewer"]
+default-members = ["crates/*", "resources", "crates/experiments/reconcile-viewer"]
 # Excluded crates require special build toolchains or targets:
 # - WASM crates: build with wasm-pack or --target wasm32-unknown-unknown
 # - pampa/fuzz: requires nightly Rust + libfuzzer-sys (Linux/macOS only), run via `cargo fuzz`
@@ -26,7 +28,7 @@ exclude = [
 resolver = "2"
 
 [workspace.package]
-version = "2.0.49"
+version = "2.0.50"
 authors = ["Posit Software, PBC"]
 homepage = "https://github.com/posit-dev/quarto-markdown-syntax"
 keywords = ["parser"]
@@ -141,6 +143,9 @@ path = "./crates/quarto-util"
 
 [workspace.dependencies.spa-manifest]
 path = "./crates/spa-manifest"
+
+[workspace.dependencies.quarto-resources]
+path = "./resources"
 
 [workspace.dependencies.quarto-build-support]
 path = "./crates/quarto-build-support"

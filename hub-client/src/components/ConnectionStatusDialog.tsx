@@ -210,10 +210,12 @@ function RemoteChangeSection({
   );
 }
 
-export default function ConnectionStatusDialog({
-  currentFilePath,
-  onClose,
-}: ConnectionStatusDialogProps) {
+/**
+ * The dialog's body by itself: connection state, per-document sync
+ * times, the last remote changes and the connection log. For a host that
+ * shows it somewhere other than a modal.
+ */
+export function ConnectionStatusPanel({ currentFilePath }: { currentFilePath?: string | null }) {
   // 1s clock for the relative-time cells; browser connectivity as a real
   // subscription rather than the old poll-navigator.onLine-every-tick.
   const now = useNow(1000);
@@ -298,52 +300,58 @@ export default function ConnectionStatusDialog({
   };
 
   return (
-    <ModalDialog title={s.title} className="connection-status-dialog wide" onClose={onClose}>
-      <div className="dialog-content">
-        <dl className="connection-status-list">
-          {rows.map(([label, value, rowClass]) => (
-            <div
-              className={rowClass === undefined ? 'connection-status-row' : `connection-status-row ${rowClass}`}
-              key={label}
-            >
-              <dt>{label}</dt>
-              <dd>{value}</dd>
-            </div>
-          ))}
-        </dl>
-        <table className="connection-status-table">
-          <thead>
-            <tr>
-              <th />
-              <th>{s.project}</th>
-              <th>{fileLabel}</th>
+    <div className="dialog-content">
+      <dl className="connection-status-list">
+        {rows.map(([label, value, rowClass]) => (
+          <div
+            className={rowClass === undefined ? 'connection-status-row' : `connection-status-row ${rowClass}`}
+            key={label}
+          >
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <table className="connection-status-table">
+        <thead>
+          <tr>
+            <th />
+            <th>{s.project}</th>
+            <th>{fileLabel}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {statDefs.map(([label, key]) => (
+            <tr key={key}>
+              <th>{label}</th>
+              <td>{statCell(indexStats, key)}</td>
+              <td>{statCell(fileStats, key)}</td>
             </tr>
-          </thead>
-          <tbody>
-            {statDefs.map(([label, key]) => (
-              <tr key={key}>
-                <th>{label}</th>
-                <td>{statCell(indexStats, key)}</td>
-                <td>{statCell(fileStats, key)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <RemoteChangeSection title={fileLabel} change={fileChange} now={now} />
-        <RemoteChangeSection title={s.project} change={indexChange} now={now} />
-        <div className="connection-status-diff">
-          <div className="connection-status-diff-header">{s.connectionLog}</div>
-          <ul className="connection-status-patches">
-            {connLog.length === 0 && <li>{s.never}</li>}
-            {connLog.slice(0, 12).map((e, i) => (
-              <li key={i}>
-                {new Date(e.at).toLocaleTimeString()} · {e.kind}
-                {e.detail ? ` · ${e.detail}` : ''}
-              </li>
-            ))}
-          </ul>
-        </div>
+          ))}
+        </tbody>
+      </table>
+      <RemoteChangeSection title={fileLabel} change={fileChange} now={now} />
+      <RemoteChangeSection title={s.project} change={indexChange} now={now} />
+      <div className="connection-status-diff">
+        <div className="connection-status-diff-header">{s.connectionLog}</div>
+        <ul className="connection-status-patches">
+          {connLog.length === 0 && <li>{s.never}</li>}
+          {connLog.slice(0, 12).map((e, i) => (
+            <li key={i}>
+              {new Date(e.at).toLocaleTimeString()} · {e.kind}
+              {e.detail ? ` · ${e.detail}` : ''}
+            </li>
+          ))}
+        </ul>
       </div>
+    </div>
+  );
+}
+
+export default function ConnectionStatusDialog({ currentFilePath, onClose }: ConnectionStatusDialogProps) {
+  return (
+    <ModalDialog title={dialogs.connectionStatus.title} className="connection-status-dialog wide" onClose={onClose}>
+      <ConnectionStatusPanel currentFilePath={currentFilePath} />
     </ModalDialog>
   );
 }

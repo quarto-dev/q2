@@ -2,11 +2,18 @@
    the folder picker). Sidebar-only states (selection, drop targets, the
    calmer hover tint) stay in FileSidebar.css. */
 
-.file-item {
+/* Files and folders share one row: same height, padding, type and hover.
+   A folder differs only by the chevron ahead of its icon. The height is
+   fixed (and mirrored by FILE_TREE_ROW_HEIGHT_PX in FileTree.tsx) so
+   pinned folder headers stack at exact multiples. */
+.file-item,
+.folder-header {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 12px;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0 12px;
   cursor: pointer;
   border-start-start-radius: var(--radius-md);
   border-end-start-radius: var(--radius-md);
@@ -33,25 +40,11 @@
   color: var(--editor-warning);
 }
 
-.file-name {
+.file-name,
+.folder-name {
   font-family: var(--font-mono);
   font-size: 13px;
   color: var(--editor-text-dim);
-}
-
-.folder-header {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 12px;
-  color: var(--editor-text-muted);
-  font-size: 12px;
-  cursor: pointer;
-  transition: background-color var(--duration-fast) var(--ease-out);
-}
-
-.folder-header:hover {
-  background: var(--sidebar-border);
 }
 
 .folder-chevron {
@@ -65,10 +58,6 @@
 .folder-icon {
   display: inline-flex;
   align-items: center;
-  color: var(--editor-text-dim);
+  color: var(--editor-text-muted);
   flex-shrink: 0;
-}
-
-.folder-name {
-  font-weight: 500;
 }

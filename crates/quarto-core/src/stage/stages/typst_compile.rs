@@ -963,9 +963,9 @@ mod tests {
         let re = regex::Regex::new(r"@preview/[a-z0-9-]+:[0-9]+\.[0-9]+\.[0-9]+").unwrap();
         // import -> one place it was found, for the failure message.
         let mut imports = std::collections::BTreeMap::new();
-        collect_preview_imports_from_dir(&crate::pandoc_filters::FILTERS_DIR, &re, &mut imports);
+        collect_preview_imports_from_dir(crate::pandoc_filters::FILTERS_DIR, &re, &mut imports);
         collect_preview_imports_from_dir(
-            &crate::pandoc_filters::TYPST_TEMPLATE_DIR,
+            crate::pandoc_filters::TYPST_TEMPLATE_DIR,
             &re,
             &mut imports,
         );

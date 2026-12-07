@@ -19,8 +19,11 @@ fn main() {
     let workspace_root = manifest_dir.join("..").join("..");
     let real_dist = workspace_root.join("trace-viewer").join("dist");
 
+    // Embed a copy under OUT_DIR, not the dist itself: a file embedded
+    // from outside the package ties the crate's build to the checkout's
+    // location (bd-brei3r4s). `embed_dir` also watches `real_dist`.
     let embed_dir = if real_dist.join("index.html").is_file() {
-        real_dist.clone()
+        quarto_build_support::embed_dir(&real_dist, "trace-viewer-dist")
     } else {
         make_placeholder_dist()
     };

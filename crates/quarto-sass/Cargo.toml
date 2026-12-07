@@ -21,6 +21,7 @@ include_dir.workspace = true
 quarto-system-runtime.workspace = true
 # Shared path helpers (to_forward_slashes for virtual-resource key normalization)
 quarto-util.workspace = true
+quarto-resources.workspace = true
 # ConfigValue for theme config extraction
 quarto-pandoc-types.workspace = true
 # SourceInfo for source-mapped diagnostics

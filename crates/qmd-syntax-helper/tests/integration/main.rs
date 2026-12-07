@@ -5,6 +5,7 @@ pub mod apostrophe_quotes_test;
 pub mod attr_provenance_splice_test;
 pub mod attribute_ordering_test;
 pub mod bracket_analysis_test;
+pub mod definition_lists_test;
 pub mod grid_tables_test;
 pub mod literal_brackets_test;
 pub mod parse_masking_test;

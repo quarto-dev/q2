@@ -889,10 +889,7 @@ mod tests {
         // of the structural `highlight.scss` so `highlight-style:`
         // can swap it. Every shipped palette styles the same class
         // vocabulary, so checking the default one suffices.
-        const SCSS: &str = include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../resources/scss/html/templates/highlight-default.scss"
-        ));
+        const SCSS: &str = quarto_resources::SCSS_HTML_TEMPLATES_HIGHLIGHT_DEFAULT_SCSS;
 
         // CSS roots: the first hyphen-segment after `.hl-` in each selector.
         let mut css_roots: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
