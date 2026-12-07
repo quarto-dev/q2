@@ -257,6 +257,19 @@ fn decides_only_after_one_second_of_quiet() {
 }
 
 #[test]
+fn the_quiet_window_is_configurable() {
+    let mut r = Rig::with(|o| o.quiet_window_ms = Some(200));
+    r.probe.append_reflog("checkout: moving from a to b");
+    r.probe.set_head("h2");
+    r.check();
+    r.tick();
+    r.advance(199);
+    assert!(r.tick().actions.is_empty());
+    r.advance(1);
+    assert_eq!(r.tick().actions.len(), 1);
+}
+
+#[test]
 fn a_further_reflog_change_restarts_the_quiet_window() {
     let mut r = Rig::new();
     r.probe.append_reflog("checkout: moving from a to b");
