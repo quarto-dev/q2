@@ -31,7 +31,7 @@ if (foo === "bar") {
 
 From https://github.com/quarto-dev/quarto-cli/issues/7175
 
-```{julia}
+```julia
 line1 = "a" # <1>
 line2 = "b" # <2>
 line3 = "c" # <3>

@@ -19,7 +19,7 @@
 [[fixture]]
 path = "2023/01/03/code-annote-latex.qmd"
 feature = "code-annotations"
-difference = "the `tests.run.requires: [julia]` gate and the stale `expect-fail` (plan 9.8) are removed: the harness gate only knows markdown, knitr and jupyter, so it skipped the document on every machine. The assertions check annotation markup, which holds whether or not the `{julia}` cell executes; the Julia engine runs the cell whenever `julia` is on PATH (juliaup 1.12.7 here)"
+difference = "the `tests.run.requires: [julia]` gate and the stale `expect-fail` (plan 9.8) are removed, and the `{julia}` cell is now a static `julia` block: the harness gate only knows markdown, knitr and jupyter, so it skipped the document on every machine, and with the gate gone a machine without `julia` failed with Q-18-3 (CI). The assertions check annotation markup, which does not depend on executing the cell"
 
 [[fixture]]
 path = "2023/03/07/callout-footnote.qmd"
