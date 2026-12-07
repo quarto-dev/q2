@@ -108,7 +108,7 @@ export const download = {
   /** A whole-book render, before each chapter (`index` is 1-based). */
   renderingChapter: (index: number, total: number, file: string) => `Rendering chapter ${index} of ${total}: ${file}`,
   bookDone: (chapters: number) => (chapters === 1 ? 'Book downloaded (1 chapter)' : `Book downloaded (${chapters} chapters)`),
-  /** Menu entries for a document that is a chapter of a book project (typst, pdf and epub). */
+  /** Menu entries for a document that is a chapter of a book project (docx, typst, pdf and epub). */
   downloadBookAs: (label: string) => `Download book as ${label}`,
   thisChapterOnly: 'This chapter only',
   captureFetchFailed: (n: number) =>

@@ -391,7 +391,7 @@ async fn render_project_request(
 /// cross-document links, the project's `format:` layers and its metadata all
 /// resolve as they do natively), then pass 2 renders only the active page,
 /// with a renderer that builds the request instead of writing a file. For a
-/// book chapter whose format consolidates (typst, pdf, epub) and whose scope
+/// book chapter whose format consolidates (docx, typst, pdf, epub) and whose scope
 /// is not `Chapter`, the whole book is rendered instead.
 async fn render_project_request_resolved(
     path: &Path,

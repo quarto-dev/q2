@@ -671,10 +671,10 @@ fn a_project_of_many_pdf_documents_builds_them_all() {
     }
 }
 
-/// A book project with `format: pdf`: the whole-book render fails with `Q-5-33`, a chapter
-/// renders as a standalone PDF.
+/// A book project with `format: pdf` renders as one PDF holding every chapter, and a chapter
+/// still builds alone. (`pptx` covers the whole-book refusal, `Q-5-33`.)
 #[test]
-fn a_book_with_pdf_fails_as_a_whole_and_a_chapter_builds_alone() {
+fn a_book_with_pdf_builds_as_a_whole_and_a_chapter_builds_alone() {
     let Some(engine_dir) = engine() else { return };
     let tmp = TempDir::new().unwrap();
     let dir = canonical(tmp.path());
@@ -689,8 +689,18 @@ fn a_book_with_pdf_fails_as_a_whole_and_a_chapter_builds_alone() {
     );
 
     let whole = render(&dir, engine_dir.as_deref(), &[]);
-    assert!(!whole.status.success(), "{}", text(&whole));
-    assert!(text(&whole).contains("Q-5-33"), "{}", text(&whole));
+    assert!(whole.status.success(), "{}", text(&whole));
+    assert!(!text(&whole).contains("Q-5-33"), "{}", text(&whole));
+    let book_pdf = std::fs::read_dir(dir.join("_book"))
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .find(|p| p.extension().is_some_and(|x| x == "pdf"))
+        .unwrap_or_else(|| panic!("no book PDF: {:?}\n{}", entries_in(&dir), text(&whole)));
+    let book_text = pdf_text(&book_pdf);
+    assert!(book_text.contains("BookIndexMarker"), "{book_text}");
+    assert!(book_text.contains("BookChapterMarker"), "{book_text}");
 
     let one = render(&dir, engine_dir.as_deref(), &["chapter.qmd", "--to", "pdf"]);
     assert!(one.status.success(), "{}", text(&one));
