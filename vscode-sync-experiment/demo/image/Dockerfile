@@ -51,10 +51,10 @@ ENV SHELL=/bin/zsh \
 # The journal's packages, installed once into the caches from the lock files alone. The demo runs `rv sync` and
 # `uv sync` again in every new state directory; with these caches that needs no download.
 USER demo
-WORKDIR /tmp/warm
-COPY --chown=demo:demo repo/vscode-sync-experiment/demo/journal/rproject.toml repo/vscode-sync-experiment/demo/journal/rv.lock ./
-COPY --chown=demo:demo repo/vscode-sync-experiment/demo/journal/pyproject.toml repo/vscode-sync-experiment/demo/journal/uv.lock ./
-RUN rv sync && uv sync && cd / && rm -rf /tmp/warm
+RUN mkdir /tmp/warm
+COPY --chown=demo:demo repo/vscode-sync-experiment/demo/journal/rproject.toml repo/vscode-sync-experiment/demo/journal/rv.lock /tmp/warm/
+COPY --chown=demo:demo repo/vscode-sync-experiment/demo/journal/pyproject.toml repo/vscode-sync-experiment/demo/journal/uv.lock /tmp/warm/
+RUN cd /tmp/warm && rv sync && uv sync && cd / && rm -rf /tmp/warm
 
 # The staged tree. npm ci compiles node-pty (its install script falls back to node-gyp rebuild on Linux).
 COPY --chown=demo:demo repo /opt/ge-demo/repo
