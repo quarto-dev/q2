@@ -97,7 +97,7 @@ only when given a demo key.
 For colleagues who would rather run a container than a downloaded bundle (D15). The audience is on Apple Silicon Macs,
 so an arm64 Linux image matches them (D17), and Gordon's colima VM (aarch64, Virtualization.Framework) builds and runs
 it natively. The VM is configured for 2 CPUs and 2 GiB, which cannot build this workspace: resize it, for example
-`colima stop && colima start --cpu 6 --memory 12 --disk 80`, before plan 5.1.
+`colima stop && colima start --cpu 6 --memory 12 --disk 80`, before plans 5.0 and 5.1.
 
 ```text
 host (macOS, colima)                     container ge-demo:<commit> (ubuntu 24.04, arm64, user demo)
@@ -112,9 +112,11 @@ host (macOS, colima)                     container ge-demo:<commit> (ubuntu 24.0
                                              /opt/ge-demo/repo, bin/q2, browsers/, cache/, state/
 ```
 
-How the work divides. Plan 5.1 builds the Linux `q2` (release, with the editor embed) in a builder container, because
+How the work divides. Plan 5.0 is a report-only pre-study: in scratch containers, with no `q2`, it answers the questions
+that reading cannot settle (apt versions, noVNC's URL parameters and viewer detection, VS Code and Chromium on arm64 under
+Xvfb, `node-pty`, `rv sync`, the clipboard, screen-size legibility) and leaves a candidate package list. Plan 5.1 builds the Linux `q2` (release, with the editor embed) in a builder container, because
 the stories start `q2 preview --git track` hubs and the macOS binary cannot run there. Plan 5.2 is the spike: it runs
-the stories under Xvfb in a scratch container with that binary, fixes small Linux-only problems (D19), and records the
+the stories under Xvfb in a scratch container with that binary, starting from 5.0's note, fixes small Linux-only problems (D19), and records the
 exact package list. Plan 5.3 turns the list into the Dockerfile and entrypoint and adds `cargo xtask
 build-ge-demo-image`, which reuses the bundle's staging so the image and the bundle hold the same pruned tree. Plan 5.4
 adds the viewer (x11vnc and noVNC), the wait for a viewer before a paced run, the playground, and the default screen
@@ -172,7 +174,7 @@ image; an x86 image or CI run is deferred (D17).
 - Create the release on GitHub, upload the assets, and name the tag (plan 2.3 writes the commands; plan 4.3 lists the
   owner steps).
 - Approve the push of the epic's branch at the end (the agent pushes and runs CI in the background, D12).
-- Resize the colima VM before plan 5.1: `colima stop && colima start --cpu 6 --memory 12 --disk 80`.
+- Resize the colima VM before plans 5.0 and 5.1: `colima stop && colima start --cpu 6 --memory 12 --disk 80`.
 - Block 5 acceptance (D20): watch one paced run through the noVNC tab, use the playground, choose the default screen
   size (plans 5.4 and 5.5), and upload the image tarball to the release (plan 5.5 prints the commands).
 

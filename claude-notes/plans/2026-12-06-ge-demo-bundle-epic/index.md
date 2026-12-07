@@ -20,7 +20,7 @@ edit `crates/xtask/src/build_ge_demo_bundle.rs`, and their dependencies order th
 and 4.2 both edit the acceptance note, and their dependency orders them. Plan 2.1 creates the stub script and README
 that blocks 3 and 4 replace, and plan 2.2 creates `demo/bundle/fetch-vscode.mjs`, which plan 3.2 runs.
 
-Block 5 hot files. Plan 5.2 edits `demo/src/demo.ts` (and `layout.ts`, `terminal-server.ts`, `e2e/helpers/launch.ts`) for
+Block 5 hot files. Plan 5.0 edits only its research note. Plan 5.2 edits `demo/src/demo.ts` (and `layout.ts`, `terminal-server.ts`, `e2e/helpers/launch.ts`) for
 small Linux-only fixes (D19), so `epic.toml` puts it last in the `demo-ts` chain; plans 5.3 and 5.4 may make small
 fixes in `demo.ts` too, and their dependencies order them after 5.2. Plans 5.3 and 5.5 both edit
 `crates/xtask/src/build_ge_demo_image.rs`, and plans 5.3 and 5.4 both edit `demo/image/entrypoint.sh`, its test
@@ -67,13 +67,15 @@ unchanged.
 
 | Plan | Title | Depends on |
 |---|---|---|
+| [5.0](05.0-docker-prestudy.md) | Docker pre-study | nothing. |
 | [5.1](05.1-linux-q2-build.md) | Linux q2 build | nothing. |
-| [5.2](05.2-xvfb-spike.md) | Xvfb spike | [5.1](05.1-linux-q2-build.md). |
+| [5.2](05.2-xvfb-spike.md) | Xvfb spike | [5.0](05.0-docker-prestudy.md), [5.1](05.1-linux-q2-build.md). |
 | [5.3](05.3-linux-image.md) | Linux image | [5.2](05.2-xvfb-spike.md). |
 | [5.4](05.4-novnc-view.md) | noVNC view | [5.3](05.3-linux-image.md). |
 | [5.5](05.5-image-tarball-docs.md) | Image tarball, documentation, and acceptance | [4.3](04.3-closeout.md), [5.4](05.4-novnc-view.md). |
 
 Block 5 starts as soon as the colima VM is resized, without waiting for plan 4.3 (the Docker work needs the finished
 demo code, which plan 1.5 delivered, not 4.3's README). Only plan 5.5 waits for 4.3, because both write the bundle
-README. The chain is linear on purpose: the spike (5.2) needs the Linux `q2` that 5.1 builds, because the stories start
-real hubs.
+README. Plans 5.0 and 5.1 start together: 5.0 answers, in scratch containers, the questions that need no `q2` (apt
+versions, noVNC, VS Code and Chromium on arm64 under Xvfb, `node-pty`, `rv sync`), and 5.1 starts the slow Linux build. The
+spike (5.2) needs both, the note and the binary, because the stories start real hubs. After 5.2 the chain is linear.
