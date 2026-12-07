@@ -8,6 +8,8 @@ name: VS Code Extension E2E
 #      VS Code window originating a project, `q2 preview --hub-url`, second peers). They need the `q2` binary built
 #      with the hub-client embed, so this job builds what q2-preview-spa-e2e.yml's `embed` leg builds.
 #
+# The `ge-demo-bundle` job (input `build-bundle`) builds the git-epochs demo bundle instead of running the tests.
+#
 # Manual only (`continue-on-error: true`, like its model) until the permanent subset has passed on several manual runs
 # under the virtual display. Then Gordon decides whether to add path triggers (the extension, `crates/quarto*`,
 # `crates/quarto-hub`, `ts-packages/quarto-sync-client`, `ts-packages/preview-runtime`, the schema and git-epochs
@@ -20,6 +22,16 @@ on:
         required: false
         type: string
         default: '["ubuntu-latest"]'
+      build-bundle:
+        description: 'Build the git-epochs demo bundle (macOS arm64) and upload it as an artifact INSTEAD of running the e2e tests. Download it with `gh run download <run-id> -n ge-demo-bundle`.'
+        required: false
+        type: boolean
+        default: false
+      bundle-retention-days:
+        description: 'With build-bundle: days to keep the artifact (1 to 90).'
+        required: false
+        type: string
+        default: '30'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -38,7 +50,7 @@ jobs:
       matrix:
         os: ${{ fromJSON(inputs.runners || '["ubuntu-latest"]') }}
     name: VS Code extension E2E
-    if: github.repository == 'quarto-dev/q2'
+    if: github.repository == 'quarto-dev/q2' && !inputs.build-bundle
     timeout-minutes: 90
     continue-on-error: true
     steps:
@@ -169,3 +181,87 @@ jobs:
           path: vscode-sync-experiment/test-results
           retention-days: 7
           if-no-files-found: ignore
+
+  # Manual, optional: the demo bundle as a workflow artifact, not a release (vscode-sync-experiment/demo/bundle/README.md).
+  # It lives in this workflow because a manually dispatched workflow must already exist on the default branch.
+  ge-demo-bundle:
+    name: Build the git-epochs demo bundle (macOS arm64)
+    runs-on: macos-latest
+    if: github.repository == 'quarto-dev/q2' && inputs.build-bundle
+    timeout-minutes: 90
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v6
+
+      - name: Set up Rust nightly
+        uses: dtolnay/rust-toolchain@nightly
+        with:
+          targets: wasm32-unknown-unknown
+          components: rust-src
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+
+      - name: Install wasm-pack
+        uses: taiki-e/install-action@wasm-pack
+
+      - name: Install wasm-bindgen-cli
+        run: |
+          VERSION=$(awk '/^name = "wasm-bindgen"$/{getline; gsub(/version = |"/, ""); print; exit}' Cargo.lock)
+          cargo install -f wasm-bindgen-cli --version "$VERSION"
+
+      # hub-client/scripts/build-wasm.js compiles C for wasm32 with Homebrew's LLVM; Apple clang cannot target it.
+      - name: Install LLVM (wasm32 C compiler)
+        run: brew install llvm
+
+      - name: Set up tree-sitter CLI
+        run: |
+          curl -fsSL -o ts.gz https://github.com/tree-sitter/tree-sitter/releases/download/v0.25.8/tree-sitter-macos-arm64.gz
+          gunzip ts.gz
+          chmod +x ts
+          sudo mv ts /usr/local/bin/tree-sitter
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Install binaryen (wasm-opt)
+        run: npm install -g binaryen@132.0.0
+
+      - name: Build the workspace packages
+        run: npm run build --if-present -w ts-packages/quarto-sync-client -w ts-packages/quarto-automerge-schema -w ts-packages/quarto-git-epochs -w ts-packages/quarto-share-url
+
+      # The release q2 embeds the WASM and both SPA dists at compile time, so build the WASM and the trace viewer
+      # first; the xtask then builds the preview SPA, the hub-client embed, release q2, and the extension.
+      - name: Build WASM
+        run: npm run build:wasm
+        working-directory: hub-client
+
+      - name: Build trace-viewer
+        run: npm run build
+        working-directory: trace-viewer
+
+      - name: Build the bundle
+        run: cargo xtask build-ge-demo-bundle --out "$RUNNER_TEMP/ge-demo-bundle"
+
+      - name: Show what was built
+        run: |
+          ls -l "$RUNNER_TEMP/ge-demo-bundle"
+          cat "$RUNNER_TEMP/ge-demo-bundle"/*.tar.gz.sha256
+
+      - name: Upload the bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: ge-demo-bundle
+          path: |
+            ${{ runner.temp }}/ge-demo-bundle/*.tar.gz
+            ${{ runner.temp }}/ge-demo-bundle/*.tar.gz.sha256
+            ${{ runner.temp }}/ge-demo-bundle/RELEASE-NOTES.md
+          retention-days: ${{ inputs.bundle-retention-days }}
+          if-no-files-found: error
