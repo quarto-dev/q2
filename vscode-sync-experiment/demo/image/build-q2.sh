@@ -57,10 +57,10 @@ rm -f "$OUT/q2" "$OUT/rustc-version.txt"
 # crate's own target/ are separate named volumes, never bind mounts: virtiofs is slow for them. The build needs
 # network, because hub-client's build scripts run npm install.
 # Cargo jobs are capped: the WASM leg compiles tree-sitter's parser.c with clang, and six parallel jobs in a 12 GiB VM
-# got clang OOM-killed (SIGKILL). GE_DEMO_CARGO_JOBS overrides the cap (default 3).
+# got clang OOM-killed (SIGKILL). GE_DEMO_CARGO_JOBS overrides the cap (default 2; 3 was OOM-killed once).
 # shellcheck disable=SC2016  # the chain is a script for the container's shell
 CHAIN='set -euo pipefail
-export CARGO_BUILD_JOBS='"${GE_DEMO_CARGO_JOBS:-3}"'
+export CARGO_BUILD_JOBS='"${GE_DEMO_CARGO_JOBS:-2}"'
 rsync -a --delete \
   --exclude=/target --exclude=node_modules --exclude=/crates/wasm-quarto-hub-client/target \
   --exclude=/.git --exclude=/.worktrees --exclude=/external-sources \
