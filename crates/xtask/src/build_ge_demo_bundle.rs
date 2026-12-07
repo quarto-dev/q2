@@ -77,9 +77,49 @@ pub fn manifest(m: &ManifestInput) -> Value {
     })
 }
 
-pub fn bundle_name(commit: &str) -> String {
+/// Which platform's demo tree is staged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    Darwin,
+    Linux,
+}
+
+impl Target {
+    pub fn suffix(self) -> &'static str {
+        match self {
+            Target::Darwin => "darwin-arm64",
+            Target::Linux => "linux-arm64",
+        }
+    }
+
+    /// `node-pty` ships a darwin-arm64 prebuild the bundle must carry; on Linux it has none and is built inside the
+    /// image by `npm ci`, so there is nothing to check at staging time.
+    pub fn checks_node_pty_prebuild(self) -> bool {
+        self == Target::Darwin
+    }
+
+    /// The Docker image's files (`demo/image/`) are for Linux only.
+    fn stages_image_files(self) -> bool {
+        self == Target::Linux
+    }
+}
+
+/// The manifest for a target. The `platform` key is emitted for Linux only, so the macOS manifest is unchanged.
+pub fn manifest_for(m: &ManifestInput, target: Target) -> Value {
+    let mut v = manifest(m);
+    if target == Target::Linux {
+        v["platform"] = Value::String("linux-arm64".into());
+    }
+    v
+}
+
+pub fn bundle_name_for(commit: &str, target: Target) -> String {
     let short: String = commit.chars().take(9).collect();
-    format!("ge-demo-{short}-darwin-arm64")
+    format!("ge-demo-{short}-{}", target.suffix())
+}
+
+pub fn bundle_name(commit: &str) -> String {
+    bundle_name_for(commit, Target::Darwin)
 }
 
 /// Read the default `VSCODE_VERSION` from the text of `e2e/helpers/launch.ts`.
@@ -109,10 +149,21 @@ fn has_excluded_component(rel: &Path) -> bool {
 /// The gitignored extension `dist` is an explicit allowlist entry (a directory).
 /// `closure_dirs` are the repo-relative directories of the closure packages;
 /// a `ts-packages` file is staged only inside one of them.
+#[cfg(test)]
 pub fn stage_plan(
     repo_root: &Path,
     tracked: &[PathBuf],
     closure_dirs: &BTreeSet<String>,
+) -> Vec<(PathBuf, PathBuf)> {
+    stage_plan_for(repo_root, tracked, closure_dirs, Target::Darwin)
+}
+
+/// `stage_plan` for a target: `demo/image/` is staged for Linux and never for darwin.
+pub fn stage_plan_for(
+    repo_root: &Path,
+    tracked: &[PathBuf],
+    closure_dirs: &BTreeSet<String>,
+    target: Target,
 ) -> Vec<(PathBuf, PathBuf)> {
     let mut out = Vec::new();
     for rel in tracked {
@@ -122,6 +173,9 @@ pub fn stage_plan(
         let r = rel.to_string_lossy().replace('\\', "/");
         if r == RELEASE_NOTES_TEMPLATE {
             continue; // input to the xtask, not part of the bundle
+        }
+        if !target.stages_image_files() && r.starts_with(&format!("{EXT_DIR}/demo/image/")) {
+            continue;
         }
         let keep = r.starts_with(&format!("{EXT_DIR}/"))
             || closure_dirs.iter().any(|d| r.starts_with(&format!("{d}/")))
@@ -536,7 +590,7 @@ pub fn publish_commands(name: &str, signed: bool) -> String {
     )
 }
 
-fn git(root: &Path, args: &[&str]) -> Result<String> {
+pub fn git(root: &Path, args: &[&str]) -> Result<String> {
     let out = nested_command("git")
         .args(args)
         .current_dir(root)
@@ -552,12 +606,12 @@ fn git(root: &Path, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-fn step(name: &str, f: impl FnOnce() -> Result<()>) -> Result<()> {
+pub fn step(name: &str, f: impl FnOnce() -> Result<()>) -> Result<()> {
     println!("━━━ {name} ━━━");
     f().with_context(|| format!("build step `{name}` failed"))
 }
 
-fn run_cmd(root: &Path, program: &str, args: &[&str]) -> Result<()> {
+pub fn run_cmd(root: &Path, program: &str, args: &[&str]) -> Result<()> {
     let status = nested_command(program)
         .args(args)
         .current_dir(root)
@@ -669,32 +723,39 @@ fn mode_of(rel: &Path) -> u32 {
     }
 }
 
-pub fn run(opts: Options) -> Result<()> {
-    let root = crate::verify::find_project_root()?;
-    let ext_dist = root.join(EXT_DIR).join("dist");
-    let q2 = root.join("target/release/q2");
+/// What staging found out about the tree, for the manifest.
+pub struct Staged {
+    pub bundle_root: PathBuf,
+    pub commit: String,
+    pub dirty: bool,
+    pub vscode_version: String,
+    pub node_major: u32,
+}
 
-    if opts.skip_build {
-        if !q2.is_file() {
-            bail!("--skip-build: {} is missing", q2.display());
-        }
-        if !ext_dist.is_dir() {
-            bail!("--skip-build: {} is missing", ext_dist.display());
-        }
-    } else {
-        preflight(&root)?;
-        step("build-hub-client-embed", crate::build_hub_client_embed::run)?;
-        step("build-q2-preview-spa", crate::build_q2_preview_spa::run)?;
-        step("cargo build --release --bin q2", || {
-            run_cmd(&root, "cargo", &["build", "--release", "--bin", "q2"])
-        })?;
-        step("npm run build -w quarto-hub-vscode", || {
-            run_cmd(&root, "npm", &["run", "build", "-w", "quarto-hub-vscode"])
-        })?;
-    }
+/// The build step of the macOS bundle: the editor embed, the release `q2` and the extension `dist`.
+fn build_darwin(root: &Path) -> Result<()> {
+    preflight(root)?;
+    step("build-hub-client-embed", crate::build_hub_client_embed::run)?;
+    step("build-q2-preview-spa", crate::build_q2_preview_spa::run)?;
+    step("cargo build --release --bin q2", || {
+        run_cmd(root, "cargo", &["build", "--release", "--bin", "q2"])
+    })?;
+    build_extension(root)
+}
 
-    let commit = git(&root, &["rev-parse", "HEAD"])?.trim().to_string();
-    let dirty = !git(&root, &["status", "--porcelain", "--untracked-files=no"])?
+/// Build the extension's `dist` (shared by the macOS bundle and the image).
+pub fn build_extension(root: &Path) -> Result<()> {
+    step("npm run build -w quarto-hub-vscode", || {
+        run_cmd(root, "npm", &["run", "build", "-w", "quarto-hub-vscode"])
+    })
+}
+
+/// The stage step, shared by the macOS bundle and the Linux image: the pruned tree under `repo/`, the root manifest and
+/// lockfile, `bin/q2`, and the check that every import the demo can reach is staged. The caller adds what is specific to
+/// its target and then writes the manifest (`write_manifest`).
+pub fn stage(root: &Path, out_dir: &Path, target: Target, q2: &Path) -> Result<Staged> {
+    let commit = git(root, &["rev-parse", "HEAD"])?.trim().to_string();
+    let dirty = !git(root, &["status", "--porcelain", "--untracked-files=no"])?
         .trim()
         .is_empty();
     let launch_ts = std::fs::read_to_string(root.join(EXT_DIR).join("e2e/helpers/launch.ts"))?;
@@ -709,7 +770,7 @@ pub fn run(opts: Options) -> Result<()> {
         .context("could not read the Node major from .nvmrc")?;
 
     let tracked_raw = git(
-        &root,
+        root,
         &[
             "ls-files",
             "-z",
@@ -728,29 +789,26 @@ pub fn run(opts: Options) -> Result<()> {
         .map(PathBuf::from)
         .collect();
 
-    let name = bundle_name(&commit);
-    let out_dir = opts
-        .out
-        .unwrap_or_else(|| root.join("target/ge-demo-bundle"));
+    let name = bundle_name_for(&commit, target);
     let bundle_root = out_dir.join(&name);
     if bundle_root.exists() {
         std::fs::remove_dir_all(&bundle_root)?;
     }
     std::fs::create_dir_all(bundle_root.join("bin"))?;
 
-    let closure = workspace_closure(&root, DEMO_PACKAGE, EXTRA_ROOTS)?;
+    let closure = workspace_closure(root, DEMO_PACKAGE, EXTRA_ROOTS)?;
     let closure_dirs: BTreeSet<String> = closure.values().cloned().collect();
-    copy_stage(&stage_plan(&root, &tracked, &closure_dirs), &bundle_root)?;
-    check_node_pty_prebuild(&root)?;
-    write_root_manifest_and_lock(&root, &bundle_root.join("repo"), &closure)?;
-    std::fs::copy(&q2, bundle_root.join("bin/q2")).context("copying target/release/q2")?;
-    make_executable(&bundle_root.join("bin/q2"))?;
-    let bundle_src = root.join(EXT_DIR).join("demo/bundle");
-    for f in ["run-demo.sh", "README.md"] {
-        std::fs::copy(bundle_src.join(f), bundle_root.join(f))
-            .with_context(|| format!("copying demo/bundle/{f}"))?;
+    copy_stage(
+        &stage_plan_for(root, &tracked, &closure_dirs, target),
+        &bundle_root,
+    )?;
+    if target.checks_node_pty_prebuild() {
+        check_node_pty_prebuild(root)?;
     }
-    make_executable(&bundle_root.join("run-demo.sh"))?;
+    write_root_manifest_and_lock(root, &bundle_root.join("repo"), &closure)?;
+    std::fs::copy(q2, bundle_root.join("bin/q2"))
+        .with_context(|| format!("copying {}", q2.display()))?;
+    make_executable(&bundle_root.join("bin/q2"))?;
 
     // Every relative import the demo can reach must be staged.
     let repo_dir = bundle_root.join("repo");
@@ -770,12 +828,22 @@ pub fn run(opts: Options) -> Result<()> {
             missing.join(", ")
         );
     }
+    Ok(Staged {
+        bundle_root,
+        commit,
+        dirty,
+        vscode_version,
+        node_major,
+    })
+}
 
+/// Hash every staged file, write `MANIFEST.json` and return it.
+pub fn write_manifest(staged: &Staged, built: bool, target: Target) -> Result<Value> {
     let mut files = Vec::new();
-    for e in walkdir::WalkDir::new(&bundle_root).sort_by_file_name() {
+    for e in walkdir::WalkDir::new(&staged.bundle_root).sort_by_file_name() {
         let e = e?;
         if e.file_type().is_file() {
-            let rel = e.path().strip_prefix(&bundle_root)?;
+            let rel = e.path().strip_prefix(&staged.bundle_root)?;
             files.push((
                 rel.to_string_lossy().replace('\\', "/"),
                 sha256_hex(&std::fs::read(e.path())?),
@@ -784,19 +852,54 @@ pub fn run(opts: Options) -> Result<()> {
     }
     let built_at =
         time::OffsetDateTime::now_utc().format(&time::format_description::well_known::Rfc3339)?;
-    let m = manifest(&ManifestInput {
-        commit,
-        dirty,
-        built_at,
-        built: !opts.skip_build,
-        vscode_version,
-        node_major,
-        files,
-    });
+    let m = manifest_for(
+        &ManifestInput {
+            commit: staged.commit.clone(),
+            dirty: staged.dirty,
+            built_at,
+            built,
+            vscode_version: staged.vscode_version.clone(),
+            node_major: staged.node_major,
+            files,
+        },
+        target,
+    );
     std::fs::write(
-        bundle_root.join("MANIFEST.json"),
+        staged.bundle_root.join("MANIFEST.json"),
         serde_json::to_string_pretty(&m)? + "\n",
     )?;
+    Ok(m)
+}
+
+pub fn run(opts: Options) -> Result<()> {
+    let root = crate::verify::find_project_root()?;
+    let ext_dist = root.join(EXT_DIR).join("dist");
+    let q2 = root.join("target/release/q2");
+
+    if opts.skip_build {
+        if !q2.is_file() {
+            bail!("--skip-build: {} is missing", q2.display());
+        }
+        if !ext_dist.is_dir() {
+            bail!("--skip-build: {} is missing", ext_dist.display());
+        }
+    } else {
+        build_darwin(&root)?;
+    }
+
+    let out_dir = opts
+        .out
+        .unwrap_or_else(|| root.join("target/ge-demo-bundle"));
+    let staged = stage(&root, &out_dir, Target::Darwin, &q2)?;
+    let bundle_root = staged.bundle_root.clone();
+    let name = bundle_name_for(&staged.commit, Target::Darwin);
+    let bundle_src = root.join(EXT_DIR).join("demo/bundle");
+    for f in ["run-demo.sh", "README.md"] {
+        std::fs::copy(bundle_src.join(f), bundle_root.join(f))
+            .with_context(|| format!("copying demo/bundle/{f}"))?;
+    }
+    make_executable(&bundle_root.join("run-demo.sh"))?;
+    let m = write_manifest(&staged, !opts.skip_build, Target::Darwin)?;
 
     let tgz = out_dir.join(format!("{name}.tar.gz"));
     write_tarball(&bundle_root, &name, &tgz, &mode_of)?;
