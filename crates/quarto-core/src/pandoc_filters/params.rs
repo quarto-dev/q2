@@ -294,6 +294,20 @@ fn insert_language(blob: &mut Map<String, Value>, language: &LanguageTerms) {
         obj.insert(key.to_string(), json!(entry.value));
     }
     blob.insert("language".to_string(), Value::Object(obj));
+
+    // Q1 (`filters.ts`) also lifts the theorem-environment titles to top
+    // level; `envTitle()` in `crossref/format.lua` reads them with
+    // `param("environment-<type>-title", <English default>)`, so without
+    // them proofs/remarks/solutions ignore `lang`.
+    for key in [
+        "environment-proof-title",
+        "environment-remark-title",
+        "environment-solution-title",
+    ] {
+        if let Some(value) = language.get(key) {
+            blob.insert(key.to_string(), json!(value));
+        }
+    }
 }
 
 /// `number-sections`, `number-offset`, `number-depth` — required for API
@@ -578,6 +592,24 @@ mod tests {
         );
         assert!(lang_obj.contains_key("source-notebooks-prefix"));
         assert!(lang_obj.contains_key("title-block-author-single"));
+    }
+
+    /// The `environment-*-title` terms are top-level params (read by
+    /// `envTitle()`), resolved for the document language.
+    ///
+    /// Revert hunk: removing the top-level loop in `insert_language`
+    /// makes the `blob[...]` lookups return null.
+    #[test]
+    fn test_environment_titles_are_top_level_and_localized() {
+        let format = Format::docx();
+        let project = fixture_project(true);
+        let registry = RefTypeRegistry::builtin();
+        let language = resolve_language("nl", &[]);
+        let blob = fixture_builder(&format, &project, &registry, &language).build();
+
+        assert_eq!(blob["environment-proof-title"], "Bewijs");
+        assert_eq!(blob["environment-remark-title"], "Opmerking");
+        assert_eq!(blob["environment-solution-title"], "Oplossing");
     }
 
     /// T4.8: keys deferred to P7 or later are not stubbed out early.
