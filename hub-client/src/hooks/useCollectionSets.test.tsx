@@ -179,7 +179,7 @@ describe('useCollectionSets local workspace policy', () => {
     expect(result.current[1].getSyncServer()).toBe(LOCAL_EDITOR_SYNC_SERVER);
   });
 
-  it('records a newly created local root under the sentinel without localStorage migration', async () => {
+  it('flushes a newly created local root before publishing its pointers', async () => {
     vi.mocked(projectSetStorage.getCollectionPointers).mockResolvedValue([]);
     localStorage.setItem('qh-collections-v1', JSON.stringify([]));
     const { result } = renderHook(() => useCollectionSets());
@@ -192,6 +192,16 @@ describe('useCollectionSets local workspace policy', () => {
     expect(projectSetService.createCollection).toHaveBeenCalledWith(
       LOCAL_EDITOR_SYNC_SERVER,
       'My projects',
+    );
+    expect(projectSetService.flush).toHaveBeenCalledOnce();
+    const flushOrder = vi.mocked(projectSetService.flush).mock.invocationCallOrder[0]!;
+    expect(vi.mocked(projectSetService.createCollection).mock.invocationCallOrder[0]!)
+      .toBeLessThan(flushOrder);
+    expect(flushOrder).toBeLessThan(
+      vi.mocked(projectSetStorage.addCollectionPointer).mock.invocationCallOrder[0]!,
+    );
+    expect(flushOrder).toBeLessThan(
+      vi.mocked(projectSetStorage.setProjectSetPointer).mock.invocationCallOrder[0]!,
     );
     expect(projectSetStorage.addCollectionPointer).toHaveBeenCalledWith({
       projectSetDocId: 'automerge:new-root',

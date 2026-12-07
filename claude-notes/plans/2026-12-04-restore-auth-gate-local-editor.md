@@ -415,6 +415,27 @@ Phase 4 verification, 2026-12-07:
 - [ ] Complete all `hub-client/changelog.md` entries using the required two-commit hash workflow.
 - [ ] Record the local release-candidate artifact, source and sandbox revisions, exact test invocations, output evidence, and storage-performance results in the implementation report. State explicitly that the public repository, hostname, deployment, and production release are not part of the completed implementation.
 
+**Review follow-up, 2026-12-07:**
+
+- [x] Make `cargo xtask verify --e2e` start the loopback static servers instead of selecting deployed mode.
+- [x] Flush merged main before deleting a local branch and retain the branch when that flush fails.
+- [x] Flush a newly created local root before publishing its collection pointers.
+
+Review follow-up verification:
+
+- The xtask assertion, three focused Vitest cases, and the browser merge repro all failed before implementation. The browser repro reloaded to pre-merge main text without the branch, confirming the original data-loss mechanism. A further test confirmed that edits made during the first flush also required a second merge/flush pass.
+- After the fixes, 54 focused durability tests, 2,064 hub-client unit tests, 258 integration tests, 509 real-WASM tests, and 285 xtask tests passed. Both profile artifact contracts and the ordinary TypeScript typecheck passed.
+- The real static-artifact verification used only Playwright's editor and sandbox servers, with no q2 binary, hub, or application API:
+
+  ```bash
+  Q2_LOCAL_EDITOR_SANDBOX_URL=http://127.0.0.1:5181/ \
+    npm run test:e2e:local-editor -w hub-client -- \
+    --project=chromium e2e-local-editor/durability.chromium.spec.ts
+  ```
+
+  All 5 tests passed in 18.2 seconds, including immediate reload after branch merge, browser-process restart, schema migration, static-artifact upgrade, and static-server restart. The new merge test passed alone in 3.7 seconds with the same loopback environment used by `cargo xtask verify --e2e`.
+- The complete static-artifact matrix subsequently passed all 28 tests in 5.6 minutes across Chromium, Firefox, and Playwright WebKit. Its storage smoke recorded 100 save transactions at mean 2,298.0 ms, p50 2,311.3 ms, p95 2,346.3 ms, and max 2,546.2 ms; explicit 100-document reopen took 468.2 ms, and the browser-capped quota case saved successfully at 242,311,529 / 268,435,456 bytes.
+
 **Required final implementation verification:**
 
 Run `cargo xtask verify --e2e` as the single comprehensive Rust/workspace, ordinary hub build/test, and local-editor build/E2E leg; do not repeat its constituent commands. Keep the preview-embed leg separate because the comprehensive command does not build that artifact.

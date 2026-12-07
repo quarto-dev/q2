@@ -66,10 +66,8 @@ const CLAUDE_NOTES_RENDER_ARGS: [&str; 3] = ["render", "--strict", "claude-notes
 const LOCAL_EDITOR_BUILD_ARGS: [&str; 2] = ["run", "build:editor-profiles"];
 const LOCAL_EDITOR_E2E_ARGS: [&str; 2] = ["run", "test:e2e:local-editor"];
 const LOCAL_EDITOR_SANDBOX_URL: &str = "http://127.0.0.1:5181/";
-const LOCAL_EDITOR_HARNESS_ENV: [(&str, &str); 2] = [
-    ("Q2_LOCAL_EDITOR_URL", "http://127.0.0.1:5180/"),
-    ("Q2_LOCAL_EDITOR_SANDBOX_URL", LOCAL_EDITOR_SANDBOX_URL),
-];
+const LOCAL_EDITOR_HARNESS_ENV: [(&str, &str); 1] =
+    [("Q2_LOCAL_EDITOR_SANDBOX_URL", LOCAL_EDITOR_SANDBOX_URL)];
 
 /// Configuration for the verify command.
 #[derive(Default)]
@@ -1086,13 +1084,15 @@ mod tests {
     }
 
     #[test]
-    fn local_editor_e2e_pins_the_loopback_harness() {
+    fn local_editor_e2e_lets_the_loopback_harness_start_its_servers() {
         assert_eq!(
-            LOCAL_EDITOR_HARNESS_ENV,
-            [
-                ("Q2_LOCAL_EDITOR_URL", "http://127.0.0.1:5180/"),
-                ("Q2_LOCAL_EDITOR_SANDBOX_URL", LOCAL_EDITOR_SANDBOX_URL),
-            ]
+            LOCAL_EDITOR_HARNESS_ENV.as_slice(),
+            &[("Q2_LOCAL_EDITOR_SANDBOX_URL", LOCAL_EDITOR_SANDBOX_URL)]
+        );
+        assert!(
+            !LOCAL_EDITOR_HARNESS_ENV
+                .iter()
+                .any(|(key, _)| *key == "Q2_LOCAL_EDITOR_URL")
         );
     }
 

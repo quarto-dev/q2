@@ -41,6 +41,12 @@ import {
 import { persistenceReporter } from './indexedDbPersistence';
 import { getDb, resetDbPromise } from './storage/db';
 import { STORES } from './storage/types';
+import { flush } from '@quarto/preview-runtime';
+
+vi.mock('@quarto/preview-runtime', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@quarto/preview-runtime')>();
+  return { ...actual, flush: vi.fn() };
+});
 
 vi.mock('./storage/db', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./storage/db')>();
@@ -148,6 +154,7 @@ describe('branchService', () => {
     });
     resetDbPromise();
     persistenceReporter.clear();
+    vi.mocked(flush).mockReset().mockResolvedValue(undefined);
     vi.stubEnv('VITE_LOCAL_EDITOR', '');
     vi.stubEnv('VITE_PREVIEW_EMBED', '');
     vi.stubEnv('VITE_EPHEMERAL_STORAGE', '');
@@ -234,7 +241,7 @@ describe('branchService', () => {
     expect(getBranchText(PATH, restored[0].id)).toBe('howdy world');
   });
 
-  it('mergeBranchToMain merges concurrent branch and main edits (CRDT merge)', () => {
+  it('mergeBranchToMain merges concurrent branch and main edits (CRDT merge)', async () => {
     const meta = createBranch(PATH)!;
     // Branch edit at the end...
     applyBranchEdits(PATH, meta.id, [{ rangeOffset: 11, rangeLength: 0, text: '!' }]);
@@ -243,8 +250,9 @@ describe('branchService', () => {
       A.splice(d, ['text'], 0, 0, '# ');
     });
 
-    const ok = mergeBranchToMain(PATH, meta.id);
+    const ok = await mergeBranchToMain(PATH, meta.id);
     expect(ok).toBe(true);
+    expect(flush).not.toHaveBeenCalled();
     expect((handle.doc() as TextDoc).text).toBe('# hello world!');
     // Merged branch is deleted and main becomes active again.
     expect(getBranches(PATH)).toHaveLength(0);
@@ -310,7 +318,7 @@ describe('branchService', () => {
   // an unrelated random actor.
 
   describe('author attribution', () => {
-    it('stamps the author on branch edits, which merge back attributed', () => {
+    it('stamps the author on branch edits, which merge back attributed', async () => {
       _setAuthorGetterForTesting(() => TEST_AUTHOR);
       const meta = createBranch(PATH)!;
       // Two edits: the first is the clone-actor's seq-1 change (author
@@ -319,7 +327,7 @@ describe('branchService', () => {
       applyBranchEdits(PATH, meta.id, [{ rangeOffset: 11, rangeLength: 0, text: '!' }]);
       applyBranchEdits(PATH, meta.id, [{ rangeOffset: 12, rangeLength: 0, text: '?' }]);
 
-      expect(mergeBranchToMain(PATH, meta.id)).toBe(true);
+      expect(await mergeBranchToMain(PATH, meta.id)).toBe(true);
 
       const doc = handle.doc() as A.Doc<TextDoc>;
       const keys = resolveAttributionKeys(doc);
@@ -334,7 +342,7 @@ describe('branchService', () => {
       expect(keys.filter((k) => k !== TEST_AUTHOR)).toHaveLength(1);
     });
 
-    it('applies the author on the load path after a simulated reload', () => {
+    it('applies the author on the load path after a simulated reload', async () => {
       _setAuthorGetterForTesting(() => TEST_AUTHOR);
       const meta = createBranch(PATH, 'kept')!;
       applyBranchEdits(PATH, meta.id, [{ rangeOffset: 11, rangeLength: 0, text: '!' }]);
@@ -347,18 +355,18 @@ describe('branchService', () => {
       _setAuthorGetterForTesting(() => TEST_AUTHOR);
 
       applyBranchEdits(PATH, meta.id, [{ rangeOffset: 12, rangeLength: 0, text: '?' }]);
-      expect(mergeBranchToMain(PATH, meta.id)).toBe(true);
+      expect(await mergeBranchToMain(PATH, meta.id)).toBe(true);
 
       const keys = resolveAttributionKeys(handle.doc() as A.Doc<TextDoc>);
       expect(keys.filter((k) => k === TEST_AUTHOR)).toHaveLength(2);
     });
 
-    it('stays authorless when there is no author (D8)', () => {
+    it('stays authorless when there is no author (D8)', async () => {
       // Default getter: no connected sync client → null → no author.
       const meta = createBranch(PATH)!;
       applyBranchEdits(PATH, meta.id, [{ rangeOffset: 11, rangeLength: 0, text: '!' }]);
 
-      expect(mergeBranchToMain(PATH, meta.id)).toBe(true);
+      expect(await mergeBranchToMain(PATH, meta.id)).toBe(true);
 
       const doc = handle.doc() as A.Doc<TextDoc>;
       for (const bytes of A.getAllChanges(doc)) {
@@ -679,10 +687,70 @@ describe('branchService', () => {
       await reloadLocalBranches(TEST_AUTHOR);
 
       applyBranchEdits(PATH, meta.id, [{ rangeOffset: 12, rangeLength: 0, text: '?' }]);
-      expect(mergeBranchToMain(PATH, meta.id)).toBe(true);
+      expect(await mergeBranchToMain(PATH, meta.id)).toBe(true);
 
       const keys = resolveAttributionKeys(handle.doc() as A.Doc<TextDoc>);
       expect(keys.filter((key) => key === TEST_AUTHOR)).toHaveLength(2);
+    });
+
+    it('flushes merged main before deleting the durable branch', async () => {
+      await initializeBranchService();
+      const meta = createBranch(PATH, 'Durable merge')!;
+      applyBranchEdits(PATH, meta.id, [{ rangeOffset: 6, rangeLength: 5, text: 'branch' }]);
+      await whenIdle();
+      let finishFlush!: () => void;
+      vi.mocked(flush).mockImplementation(() => new Promise<void>((resolve) => {
+        finishFlush = resolve;
+      }));
+
+      const merging = mergeBranchToMain(PATH, meta.id);
+
+      expect(flush).toHaveBeenCalledOnce();
+      expect(getBranchText(PATH, meta.id)).toBe('hello branch');
+      const db = await getDb();
+      expect(await db.get(STORES.BRANCH_DOCUMENTS, [handle.documentId, meta.id])).toBeDefined();
+      finishFlush();
+      await expect(merging).resolves.toBe(true);
+      await whenIdle();
+      expect(getBranches(PATH)).toEqual([]);
+      expect(await db.get(STORES.BRANCH_DOCUMENTS, [handle.documentId, meta.id])).toBeUndefined();
+    });
+
+    it('merges branch edits made while the main flush is pending', async () => {
+      await initializeBranchService();
+      const meta = createBranch(PATH, 'Concurrent merge')!;
+      applyBranchEdits(PATH, meta.id, [{ rangeOffset: 6, rangeLength: 5, text: 'branch' }]);
+      await whenIdle();
+      let finishFirstFlush!: () => void;
+      vi.mocked(flush)
+        .mockImplementationOnce(() => new Promise<void>((resolve) => {
+          finishFirstFlush = resolve;
+        }))
+        .mockResolvedValue(undefined);
+
+      const merging = mergeBranchToMain(PATH, meta.id);
+      applyBranchEdits(PATH, meta.id, [{ rangeOffset: 12, rangeLength: 0, text: '!' }]);
+      finishFirstFlush();
+      await expect(merging).resolves.toBe(true);
+
+      expect(flush).toHaveBeenCalledTimes(2);
+      expect((handle.doc() as TextDoc).text).toBe('hello branch!');
+    });
+
+    it('retains the durable branch when flushing merged main fails', async () => {
+      await initializeBranchService();
+      const meta = createBranch(PATH, 'Retained merge')!;
+      applyBranchEdits(PATH, meta.id, [{ rangeOffset: 6, rangeLength: 5, text: 'branch' }]);
+      await whenIdle();
+      const failure = new Error('main flush failed');
+      vi.mocked(flush).mockRejectedValue(failure);
+
+      await expect(mergeBranchToMain(PATH, meta.id)).resolves.toBe(false);
+
+      expect(getBranchText(PATH, meta.id)).toBe('hello branch');
+      const db = await getDb();
+      expect(await db.get(STORES.BRANCH_DOCUMENTS, [handle.documentId, meta.id])).toBeDefined();
+      expect(persistenceReporter.getSnapshot()).toEqual({ operation: 'flush', error: failure });
     });
   });
 

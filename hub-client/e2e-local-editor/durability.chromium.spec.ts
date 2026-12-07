@@ -106,6 +106,22 @@ test('project, collection, identity, and branch bytes survive page and browser-p
   }
 });
 
+test('branch merge survives an immediate reload', async ({ page }) => {
+  test.setTimeout(180_000);
+  await createBranchProject(page);
+  const branchChip = page.locator('.branch-bar .branch-chip', { hasText: 'my-idea' });
+
+  await page.getByRole('button', { name: 'Merge to main', exact: true }).click();
+  await expect(branchChip).toHaveCount(0);
+  await page.reload();
+
+  await expect(page.locator('.monaco-editor .view-lines').first()).toContainText(
+    'Branch browser text.',
+    { timeout: 60_000 },
+  );
+  await expect(page.locator('.branch-bar .branch-chip', { hasText: 'main' })).toHaveClass(/active/);
+});
+
 test('the production artifact migrates a v4 metadata database without losing projects', async ({
   page,
 }) => {

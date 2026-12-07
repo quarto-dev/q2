@@ -363,6 +363,7 @@ export function useCollectionSets(enabled = true): [CollectionSetsState, Collect
     const server = localEditor ? defaultRepositorySyncServer() : syncServer;
     try {
       const docId = await projectSetService.createCollection(server, DEFAULT_ROOT_NAME);
+      if (localEditor) await reportLocalFlush(() => projectSetService.flush());
       if (!await establishRoot(docId, server, generation)) return;
       if (!localEditor) {
         await migrateLocalCollections(server, () => operationIsCurrent(generation));

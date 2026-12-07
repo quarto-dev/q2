@@ -22,7 +22,7 @@
 
 import { next as A } from '@automerge/automerge';
 import type { IDBPDatabase, IDBPTransaction } from 'idb';
-import { getFileHandle, getAuthorId, type EditorContentChange } from '@quarto/preview-runtime';
+import { flush, getFileHandle, getAuthorId, type EditorContentChange } from '@quarto/preview-runtime';
 import { resolveEditorRuntime } from './editorRuntime';
 import { persistenceReporter, type PersistenceOperation } from './indexedDbPersistence';
 import { getDb } from './storage/db';
@@ -144,8 +144,7 @@ function enqueueWrite(
 ): void {
   const result = writeTail.then(async () => write(await getDb()));
   writeTail = result;
-  let tracked: Promise<void>;
-  tracked = result
+  const tracked: Promise<void> = result
     .catch((error: unknown) => {
       writeFailures.push(error);
       persistenceReporter.report({ operation, error });
@@ -502,16 +501,43 @@ export function applyBranchEdits(path: string, branchId: string, changes: Editor
  * branch and return to main. The `handle.update` fires the sync client's
  * normal change path, so peers, VFS, and the editor all pick up the result.
  */
-export function mergeBranchToMain(path: string, branchId: string): boolean {
+export async function mergeBranchToMain(path: string, branchId: string): Promise<boolean> {
   const handle = handleGetter(path);
-  if (!handle) return false;
-  const branchDoc = loadDoc(handle.documentId, branchId);
-  if (!branchDoc) return false;
+  if (!handle || !loadDoc(handle.documentId, branchId)) return false;
+  const mergeLatestBranch = () => {
+    const branchDoc = loadDoc(handle.documentId, branchId);
+    if (!branchDoc) return null;
+    handle.update((mainDoc) => A.merge(mainDoc, branchDoc));
+    return A.getHeads(branchDoc);
+  };
+
+  if (!usesIndexedDb()) {
+    try {
+      if (!mergeLatestBranch()) return false;
+    } catch (err) {
+      console.error('branchService: merge failed', err);
+      return false;
+    }
+    deleteBranch(path, branchId);
+    return true;
+  }
 
   try {
-    handle.update((mainDoc) => A.merge(mainDoc, branchDoc));
+    while (true) {
+      const mergedHeads = mergeLatestBranch();
+      if (!mergedHeads) return false;
+      await flush();
+      const latestBranch = loadDoc(handle.documentId, branchId);
+      if (!latestBranch) break;
+      const latestHeads = A.getHeads(latestBranch);
+      if (
+        mergedHeads.length === latestHeads.length &&
+        mergedHeads.every((head, index) => head === latestHeads[index])
+      ) break;
+    }
   } catch (err) {
-    console.error('branchService: merge failed', err);
+    persistenceReporter.report({ operation: 'flush', error: err });
+    console.error('branchService: merge flush failed', err);
     return false;
   }
   deleteBranch(path, branchId);
