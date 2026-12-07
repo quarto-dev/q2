@@ -18,3 +18,4 @@ pub mod uds_client;
 pub mod uds_server;
 pub mod upstream_auth;
 pub mod upstream_mirror;
+pub mod upstream_project;

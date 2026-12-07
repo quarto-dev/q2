@@ -854,6 +854,37 @@ enum Commands {
         #[arg(long = "peer", value_name = "URL")]
         peers: Vec<String>,
 
+        /// Keep the project directory in sync with a project on another hub:
+        /// the hub's ws:// or wss:// sync URL. Needs --upstream-index. An
+        /// empty directory gets a copy of the project; a directory with files
+        /// must match the project the first time. Recorded in hub.json, so a
+        /// later `q2 hub` in the directory resumes the sync.
+        #[arg(
+            long,
+            value_name = "URL",
+            requires = "upstream_index",
+            conflicts_with_all = ["no_project", "peers"]
+        )]
+        upstream: Option<String>,
+
+        /// The upstream project: its index document id, or a share URL
+        /// (…/#/share/<id>?…). Requires --upstream.
+        #[arg(long, value_name = "ID_OR_SHARE_URL", requires = "upstream")]
+        upstream_index: Option<String>,
+
+        /// A command printing a bearer token for the upstream, run for every
+        /// connection attempt, e.g. 'posit connect token'. Arguments are split
+        /// like a POSIX shell's. Exit status 4 means "sign in again" and stops
+        /// the sync. Recorded in hub.json (the command, never a token).
+        #[arg(long, value_name = "COMMAND", conflicts_with = "no_project")]
+        token_command: Option<String>,
+
+        /// A bearer token for the upstream (also read from
+        /// $Q2_HUB_UPSTREAM_TOKEN). Never recorded. A refused token stops
+        /// the sync.
+        #[arg(long, value_name = "TOKEN", conflicts_with_all = ["no_project", "token_command"])]
+        token: Option<String>,
+
         /// Listen exclusively on a unix domain socket instead of
         /// TCP+WebSocket; no TCP listener is bound. With no value, uses
         /// the convention path (<project>/.quarto/hub/hub.sock in project
@@ -2177,6 +2208,10 @@ fn run() -> Result<()> {
             port,
             host,
             peers,
+            upstream,
+            upstream_index,
+            token_command,
+            token,
             sync_interval,
             no_watch,
             watch_debounce,
@@ -2198,6 +2233,12 @@ fn run() -> Result<()> {
             port,
             host,
             peers,
+            upstream: commands::hub::UpstreamArgs {
+                url: upstream,
+                index: upstream_index,
+                token_command,
+                token,
+            },
             sync_interval,
             no_watch,
             watch_debounce,

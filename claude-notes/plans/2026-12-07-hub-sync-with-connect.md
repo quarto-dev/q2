@@ -278,14 +278,18 @@ the code.
 
 ### Phase 2: `q2 hub` with an upstream (project mode)
 
-- \[ \] Tests for the first-attach table above, against an in-process
-  upstream. Settle the rule for each row first (see "First attach").
-- \[ \] Add the `--upstream`, `--upstream-index`, `--token-command` and
+- \[x\] Tests for the first-attach table above, against an in-process
+  upstream (`quarto-hub/tests/integration/upstream_project.rs`). The rules
+  are in "First attach: decisions" below.
+- \[x\] Add the `--upstream`, `--upstream-index`, `--token-command` and
   `--token` options to `q2 hub`, persist the upstream in `hub.json`, and add
   the mutual exclusions.
-- \[ \] Test a round trip: a file edited on disk reaches the upstream, an
+- \[x\] Test a round trip: a file edited on disk reaches the upstream, an
   upstream edit is written to disk, and a file created on either side
   appears on the other.
+- \[x\] Add files created on disk while the hub runs to the index (found
+  while testing the round trip; see the decisions below).
+- \[x\] End to end with two `q2 hub` processes (see "Verification").
 
 ### Phase 3: the Connect form
 
@@ -325,6 +329,86 @@ clients enabled, and posit-cli 0.3.0 or later.
 - \[ \] `--token` with a Connect API key in place of OAuth
   (`Authorization: Key` is the alternative if `Bearer` with a key ever
   fails).
+
+## First attach: decisions
+
+What the code did before this work, for a directory with no record of
+the upstream: `reconcile_files_with_index` adds every local project file
+the upstream index lacks, so it is uploaded, and `sync_all_documents`
+treats a file present on both sides with no sync checkpoint as changed on
+disk, so `update_text` replaces the upstream text with the local text. No
+merge. That is the failure the table warns about, so:
+
+- `upstream::check_attach` runs after the upstream index loads and before
+  any reconciliation or sync.
+- `hub.json` records the upstream (`upstream`: URL, index id, token command,
+  Connect server and content), written only after the first sync succeeds,
+  so a refused or failed attach is checked again next time.
+- Recorded with this index id: resume. Recorded with another: refuse,
+  naming the recorded URL.
+- Never recorded: allowed when the directory has no project files (clone),
+  when the upstream index is empty (push), or when every local project
+  file is in the upstream with identical content (upstream-only files are
+  then cloned). Otherwise refuse, listing up to ten files. There is no
+  override flag; clone into an empty directory instead.
+- Only project files count, as `ProjectFiles::discover` classifies them:
+  hidden directories (`.git/`), `_site/`, `node_modules/` and so on are
+  skipped, and only known extensions are synced, so `.env` and the like are
+  never uploaded.
+- `DiskWritePolicy::WriteBack` is right for this mode; no new value.
+- A running `q2 hub` only synced files already in the index: a file
+  created on disk reached the index only at the next start. With an
+  upstream, `HubContext::sync_file` now adds a new project file (the
+  watcher reports sources) and `sync_all` (the periodic sync) runs the
+  reconciliation first, for images, `_quarto.yml` and the like. A plain
+  `q2 hub` still has the gap; see "Follow-ups".
+
+Deletion is not synced in either direction, as before this work:
+
+- A file deleted locally (it has a sync checkpoint) is skipped and stays
+  in the upstream index.
+- A file deleted upstream (removed from the index) whose local copy
+  remains is added back to the index by the reconciliation, as a new
+  document. So a deletion in the browser is undone by a running local hub.
+
+## Verification
+
+Phase 2, end to end with the real binary (2026-12-07):
+
+```sh
+q2 hub --project up --port 3101 --sync-interval 2
+q2 hub --project local --port 3102 --sync-interval 2 \
+  --upstream ws://127.0.0.1:3101/ws --upstream-index <id from up/.quarto/hub/hub.json> \
+  --token-command 'echo dummy-token'
+```
+
+Observed, by reading the files:
+
+- `local/` did not exist; it was created and holds `_quarto.yml` and
+  `index.qmd` with the upstream content. `local/.quarto/hub/hub.json` has
+  `upstream.url`, `upstream.index_document_id` and
+  `upstream.token_command: ["echo", "dummy-token"]`. The index id does
+  not appear in the log.
+- Editing `local/index.qmd` and creating `local/agent.qmd` reached `up/`;
+  an edit to `up/index.qmd` reached `local/index.qmd`.
+- After stopping the local hub, a file created offline reached `up/` when
+  `q2 hub --project local` restarted with no upstream options.
+- `q2 hub --project other --upstream … --upstream-index …` with a
+  different `other/index.qmd` exited with "refusing to sync … index.qmd:
+  differs from the upstream copy", recorded nothing, and left
+  `up/index.qmd` untouched.
+
+## Follow-ups
+
+- A plain `q2 hub` (no upstream) does not add files created on disk while
+  it runs, nor deleted ones. Same fix as the upstream mode, but it changes
+  `q2 hub` and `q2 preview` behaviour, so it is left for its own change.
+- Deletion sync, both directions (see "First attach: decisions").
+- The sync code logs file document ids at `debug` and `warn`. They are
+  bearer tokens to an upstream like Connect.
+- Windows: `quarto-hub` cannot be cross-checked from macOS (`ring` builds C
+  for the target). The `CommandTokenSource` tests have `cmd /C` variants
+  that need a native Windows run.
 
 ## Out of scope
 

@@ -30,6 +30,7 @@
 //! `claude-notes/plans/2026-12-07-hub-sync-with-connect.md`.
 
 use std::collections::HashSet;
+use std::path::Path;
 use std::str::FromStr;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
@@ -43,8 +44,11 @@ use serde::{Deserialize, Serialize};
 use tracing::{error, info, warn};
 
 use crate::dialer::{BearerDialer, BearerFuture, TokenSource, TransportError};
+use crate::discovery::ProjectFiles;
 use crate::error::{Error, Result};
 use crate::index::IndexDocument;
+use crate::resource::{DocumentType, detect_document_type, read_binary_content};
+use crate::storage::StoredUpstream;
 
 /// How long to wait for the first upstream handshake before giving up.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -362,4 +366,127 @@ pub fn prefetch_files(repo: &Repo, index: &IndexDocument) {
             }
         });
     }
+}
+
+/// How many problem files [`check_attach`] lists before summarizing.
+const ATTACH_PROBLEMS_SHOWN: usize = 10;
+
+/// Decide whether the project directory `root` may sync with `upstream`,
+/// whose index is `index`, before any file is synced either way.
+///
+/// - Attached before to this project (`recorded` has its index id):
+///   resume, an ordinary two-way sync.
+/// - Attached before to another project: refuse.
+/// - Never attached: allowed when the directory has no project files (a
+///   clone), when the upstream project has none (a push), or when every
+///   local project file is in the upstream project with the same content.
+///   Otherwise refuse, listing the files. Syncing would replace the
+///   project's copies with the local ones, or upload files nobody chose to
+///   share, which is the failure this exists to prevent.
+///
+/// Only project files count ([`ProjectFiles::discover`]: hidden
+/// directories such as `.git/`, `_site/` and `node_modules/` are skipped).
+pub async fn check_attach(
+    repo: &Repo,
+    index: &IndexDocument,
+    upstream: &UpstreamConfig,
+    recorded: Option<&StoredUpstream>,
+    files: &ProjectFiles,
+    root: &Path,
+) -> Result<()> {
+    let wanted = upstream
+        .index_doc_id
+        .strip_prefix("automerge:")
+        .unwrap_or(&upstream.index_doc_id);
+    if let Some(recorded) = recorded {
+        if recorded.index_document_id == wanted {
+            return Ok(());
+        }
+        return Err(Error::AttachRefused(format!(
+            "{} already syncs with a different upstream project ({}). Use another \
+             directory, or remove the `upstream` entry from its .quarto/hub/hub.json \
+             to attach it to this one",
+            root.display(),
+            recorded.url
+        )));
+    }
+
+    let upstream_files = index.get_all_files();
+    let local: Vec<(&std::path::PathBuf, bool)> = files
+        .text_files()
+        .map(|p| (p, false))
+        .chain(files.binary_files.iter().map(|p| (p, true)))
+        .collect();
+    if upstream_files.is_empty() || local.is_empty() {
+        return Ok(());
+    }
+
+    let mut problems = Vec::new();
+    for (path, binary) in local {
+        let key = quarto_util::to_forward_slashes(path);
+        let Some(doc_id) = upstream_files.get(&key) else {
+            problems.push(format!("{key}: not in the upstream project"));
+            continue;
+        };
+        match document_matches_file(repo, doc_id, &root.join(path), binary).await {
+            Ok(true) => {}
+            Ok(false) => problems.push(format!("{key}: differs from the upstream copy")),
+            Err(why) => problems.push(format!("{key}: {why}")),
+        }
+    }
+    if problems.is_empty() {
+        return Ok(());
+    }
+    problems.sort();
+    let mut list = problems
+        .iter()
+        .take(ATTACH_PROBLEMS_SHOWN)
+        .map(|p| format!("\n  {p}"))
+        .collect::<String>();
+    if problems.len() > ATTACH_PROBLEMS_SHOWN {
+        list.push_str(&format!(
+            "\n  and {} more",
+            problems.len() - ATTACH_PROBLEMS_SHOWN
+        ));
+    }
+    Err(Error::AttachRefused(format!(
+        "refusing to sync {} with the upstream project: it has never synced with it, \
+         and its files do not match the project's:{list}\n\
+         Syncing would replace the project's files with these. Sync into an empty \
+         directory instead, or move these files out of the way and try again",
+        root.display()
+    )))
+}
+
+/// Whether the upstream document `doc_id` holds exactly the content of the
+/// file at `path`. `Err` says why they could not be compared.
+async fn document_matches_file(
+    repo: &Repo,
+    doc_id: &str,
+    path: &Path,
+    binary: bool,
+) -> std::result::Result<bool, String> {
+    let bare = doc_id.strip_prefix("automerge:").unwrap_or(doc_id);
+    let id = DocumentId::from_str(bare).map_err(|_| "invalid document id in the index")?;
+    let handle = match repo.find(id).await {
+        Ok(Some(handle)) => handle,
+        Ok(None) => return Err("could not be fetched from the upstream".to_string()),
+        Err(_) => return Err("the hub stopped".to_string()),
+    };
+    let disk = std::fs::read(path).map_err(|e| format!("could not be read: {e}"))?;
+    Ok(handle.with_document(|doc| {
+        use automerge::ReadDoc;
+        match detect_document_type(doc) {
+            DocumentType::Text if !binary => doc
+                .get(automerge::ROOT, "text")
+                .ok()
+                .flatten()
+                .and_then(|(_, obj)| doc.text(&obj).ok())
+                .is_some_and(|text| text.as_bytes() == disk.as_slice()),
+            DocumentType::Binary if binary => {
+                read_binary_content(doc).is_some_and(|content| content == disk)
+            }
+            _ => false,
+        }
+    }))
 }
