@@ -44,8 +44,8 @@ use crate::pandoc_filters::bundle::extract_share_tree;
 use crate::pandoc_filters::diagnostics::classify_pandoc_completion;
 use crate::pandoc_filters::format_defaults::build_forwarded_args;
 use crate::pandoc_filters::params::{
-    BookSingleFileContributor, DocxCalloutIconsContributor, EntryPointFilter, FilterParamsBuilder,
-    QuartoFilterEntryPointsContributor,
+    BookSingleFileContributor, CrossrefMaxHeadingContributor, DocxCalloutIconsContributor,
+    EntryPointFilter, FilterParamsBuilder, QuartoFilterEntryPointsContributor,
 };
 use crate::pandoc_filters::params_codec::{decode_params_blob, encode_params_blob};
 #[cfg(not(target_arch = "wasm32"))]
@@ -1030,6 +1030,16 @@ impl PandocWriteStage {
             == Some(true)
         {
             builder = builder.with_contributor(Box::new(BookSingleFileContributor));
+        }
+
+        // GH #1475: hand the shim Q2's own `crossref.maxHeading`, so the
+        // `@sec-` numbers it formats with Q1's `sectionNumber` keep their
+        // top component exactly as Q2's HTML leg does (see the
+        // contributor's docs for why Q1's own value is not ready yet).
+        if let Some(index) = ctx.crossref_index.as_ref() {
+            builder = builder.with_contributor(Box::new(CrossrefMaxHeadingContributor {
+                max_heading: index.max_heading,
+            }));
         }
 
         // book-projects P2b: `Position::Post` user filters are forwarded

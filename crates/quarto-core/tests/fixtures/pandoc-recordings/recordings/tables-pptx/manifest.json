@@ -11,8 +11,8 @@
   },
   {
     "path": "env.json",
-    "size": 9060,
-    "sha256": "78529deac0e38ae855a19ff88801d373e5f4a2d9d244789969b5437b9f1f4828"
+    "size": 9108,
+    "sha256": "3427abc8298084a630c6b5e77389f886325d07b88586787a115252c707000982"
   },
   {
     "path": "fs/__q2_doc__/tables.qmd",
@@ -26,13 +26,13 @@
   },
   {
     "path": "fs/__q2_tmp__/pandoc-input.json",
-    "size": 28405,
-    "sha256": "c43cfe8f323a69e11d678ab9e8565af8a464a3d2775ebf8593a872a1917660a5"
+    "size": 28407,
+    "sha256": "071cb673bb8073af4908893628a03ac7fe59c77181198e014bb9e3e7c5d740aa"
   },
   {
     "path": "meta.json",
     "size": 176,
-    "sha256": "53058a58400e97e0c52fc7e13003742810b8449187313764d0581a2267b8beb0"
+    "sha256": "796f04f3fb718d4a6e787d9021f661f5daf9f35d942a3ca8ce30fd8e8bc4da22"
   },
   {
     "path": "reference/tables.pptx",
