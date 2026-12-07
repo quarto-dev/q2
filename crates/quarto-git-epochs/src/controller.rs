@@ -23,6 +23,8 @@ pub struct ControllerOptions {
     pub log: Option<Box<dyn Fn(&str) + Send>>,
     /// Tick interval while nothing is pending. Default [`IDLE_TICK_MS`].
     pub idle_tick_ms: Option<u64>,
+    /// How long the repository must be quiet before a decision. Default [`QUIET_WINDOW_MS`].
+    pub quiet_window_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -328,8 +330,9 @@ impl<P: ControllerProbe> Controller<P> {
         if !self.pending {
             return none(self.idle());
         }
-        let quiet =
-            blocking.is_empty() && now_ms.saturating_sub(self.quiet_since) >= QUIET_WINDOW_MS;
+        let quiet = blocking.is_empty()
+            && now_ms.saturating_sub(self.quiet_since)
+                >= self.options.quiet_window_ms.unwrap_or(QUIET_WINDOW_MS);
         let capped =
             blocking.is_empty() && now_ms.saturating_sub(self.pending_since) >= DECISION_CAP_MS;
         if self.newly_stale || !(quiet || capped) {

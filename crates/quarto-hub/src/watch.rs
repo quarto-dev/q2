@@ -180,6 +180,13 @@ impl FileWatcher {
             });
         let event_allowed = allowed.clone();
 
+        // The last state (modification time and length, or `None` for absent) surfaced for each path. `notify` reports
+        // reads as events on Linux (`IN_OPEN`), and the debouncer cannot tell them from writes, so an event is
+        // surfaced only when the path's state differs from the last surfaced one. Without this, the hub's own sync
+        // reads would each cause the next event, forever.
+        let mut surfaced: std::collections::HashMap<PathBuf, Option<(std::time::SystemTime, u64)>> =
+            std::collections::HashMap::new();
+
         // Create a debounced watcher
         let mut debouncer = new_debouncer(
             Duration::from_millis(config.debounce_ms),
@@ -198,6 +205,13 @@ impl FileWatcher {
                                 continue;
                             }
                             if filter.accepts(&event.path) {
+                                let state = std::fs::metadata(&event.path)
+                                    .ok()
+                                    .and_then(|m| m.modified().ok().map(|t| (t, m.len())));
+                                if surfaced.get(&event.path) == Some(&state) {
+                                    continue; // a read, or a write that changed nothing
+                                }
+                                surfaced.insert(event.path.clone(), state);
                                 debug!(path = %event.path.display(), "File change detected");
                                 if event_tx.send(WatchEvent::Modified(event.path)).is_err() {
                                     // Receiver dropped, watcher should stop
@@ -478,6 +492,50 @@ mod tests {
             }
             Ok(None) => panic!("Watcher stopped unexpectedly"),
             Err(_) => panic!("Timeout waiting for file change event"),
+        }
+    }
+
+    /// Reading a watched file must not surface an event. On Linux, `notify` reports `IN_OPEN` for a read, and the hub's
+    /// own sync reads every file it is told about, so each event used to cause the next: a loop of about 28 events a
+    /// second that kept the git-epochs gate from ever seeing a quiet window (plan 5.2 of the demo bundle epic). The
+    /// first read of a file the watcher has not yet surfaced may still produce one event (nothing is known about it);
+    /// the second must not.
+    #[tokio::test]
+    async fn test_watcher_ignores_reads_of_an_unchanged_file() {
+        let temp = TempDir::new().unwrap();
+        let temp_path = temp.path().canonicalize().unwrap();
+        let qmd_path = temp_path.join("test.qmd");
+        std::fs::write(&qmd_path, "content").unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+
+        let mut watcher = FileWatcher::new(
+            &temp_path,
+            WatchConfig {
+                debounce_ms: 100,
+                filter: WatchFilter::SourcesOnly,
+                single_file: None,
+                single_file_deps: Vec::new(),
+            },
+        )
+        .unwrap();
+
+        // First read: an event is allowed. Drain it.
+        let _ = std::fs::read(&qmd_path).unwrap();
+        let _ = tokio::time::timeout(Duration::from_millis(600), watcher.recv()).await;
+
+        // Second read of the same, unchanged file: no event.
+        let _ = std::fs::read(&qmd_path).unwrap();
+        let event = tokio::time::timeout(Duration::from_millis(600), watcher.recv()).await;
+        assert!(
+            event.is_err(),
+            "a read of an unchanged file surfaced {event:?}"
+        );
+
+        // A real change still surfaces.
+        std::fs::write(&qmd_path, "changed content").unwrap();
+        match tokio::time::timeout(Duration::from_secs(2), watcher.recv()).await {
+            Ok(Some(WatchEvent::Modified(path))) => assert_eq!(path, qmd_path),
+            other => panic!("expected the change to surface, got {other:?}"),
         }
     }
 
