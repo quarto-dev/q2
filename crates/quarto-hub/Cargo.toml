@@ -85,7 +85,7 @@ quarto-project-files.workspace = true
 
 # Filesystem watching for continuous sync
 notify = "8"
-notify-debouncer-mini = "0.7"
+notify-debouncer-full = "0.7"
 
 # Cryptographic hashing for content checksums
 sha2 = "0.11"
