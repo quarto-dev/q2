@@ -33,9 +33,16 @@ ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo PATH=/usr/local/ca
 RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain "${RUST_CHANNEL}" \
       -c rust-src -c rustfmt -c clippy -t wasm32-unknown-unknown
 
-# The version hub-client/scripts/build-wasm.js checks against crates/wasm-quarto-hub-client/Cargo.lock.
-RUN cargo install --locked wasm-bindgen-cli --version "${WASM_BINDGEN_VERSION}" \
+# The version hub-client/scripts/build-wasm.js checks against crates/wasm-quarto-hub-client/Cargo.lock. Installed without
+# --locked, as the workflow and `cargo xtask dev-setup` do: a --locked build resolves older transitive dependencies
+# (walrus), and that CLI emitted a module wasm-opt rejects ("call param types must match", externref vs i32), where the
+# unlocked CLI on the same input did not.
+RUN cargo install wasm-bindgen-cli --version "${WASM_BINDGEN_VERSION}" \
  && rm -rf /usr/local/cargo/registry /usr/local/cargo/git
 
 # wasm-opt, as the workflow does.
 RUN npm install -g binaryen@132.0.0
+
+# cmake: wasmtime-c-api's build script spawns it (ubuntu-latest ships it; this image does not). A late layer, so the
+# toolchain layers above stay cached.
+RUN apt-get update && apt-get install -y --no-install-recommends cmake && rm -rf /var/lib/apt/lists/*
