@@ -143,3 +143,123 @@ Not yet run. Gordon runs the condensed steps on the second account and pastes th
 ### Findings
 
 None yet.
+
+## Small-display run (plan 4.2)
+
+Plan: [4.2 small-display run](../plans/2026-12-06-ge-demo-bundle-epic/04.2-small-display-run.md), acceptance gate 3 of
+D14. The question: do the scaled layout and content of block 1 work on a real small display, not only through
+`--display`?
+
+### Bundle under test
+
+The bundle must include plan 1.2 (the scaled fonts and VS Code zoom). Plan 4.1's bundle predates it, so rebuild before
+the run. When only demo sources changed since plan 4.1's bundle, `cargo xtask build-ge-demo-bundle --skip-build` re-stages
+it, because the demo sources are staged from source. Otherwise build it fully. Record the commit from `MANIFEST.json` in
+the results below.
+
+Commit under test: not yet recorded (the owner rebuilds before the run).
+
+### Display sizes
+
+| Size | Why | Expected warning |
+|---|---|---|
+| 1440 by 900 | The floor (D10): the smallest display the demo is designed for. | None. |
+| 1280 by 800 | One size below the floor. | One sentence naming both sizes, once per story. |
+
+The visible frame excludes the menu bar and the Dock, so compare window rectangles against the visible frame in the
+`layout` event, not against the full screen. A real 1440 by 900 display must print no warning although its visible frame
+is shorter than 900.
+
+Reduce the display with System Settings, Displays, a scaled resolution, or a display-mirroring tool, and restore it
+afterward. Only the owner can do this; the agent cannot change the display or see its windows.
+
+### Commands per size
+
+Run these from the bundle directory, in this order, at each size:
+
+1. `./run-demo.sh --check`: its `Display` line shows the size and the warning below the floor.
+2. `./run-demo.sh stories --fast`: all stories, every window shown, no captions.
+3. `./run-demo.sh play hub-browser`: the playground; Ctrl-C to quit.
+4. At 1440 by 900 only, a paced story: `./run-demo.sh stories --presets hub-browser`. `--fast` shows no captions and fills
+   no strip, and the font scale affects that text most.
+
+Two extra runs on the normal display compare simulation with reality:
+
+5. `./run-demo.sh stories --fast --display 1440x900`, compared with step 2 on the real 1440 by 900 display.
+6. `./run-demo.sh stories --fast --screen 1`, only when the Mac has one monitor, to confirm the clear out-of-range
+   error from plan 1.1.
+
+Between runs, the files `state/<preset>/logs/events.jsonl` hold the `layout` event of the latest run per preset (plan 3.3
+truncates them per run), so copy or read them before the next run:
+
+```bash
+grep '"layout"' state/*/logs/events.jsonl
+```
+
+Take screenshots once the windows are placed, with `screencapture -x ~/Desktop/<size>-<run>.png`.
+
+### What to look at
+
+- Every window lies inside the visible frame, and none overlaps another.
+- The terminal text and the strip text are legible.
+- VS Code text is legible (zoom level -1 or -2 at these sizes).
+- On a compact display (scale below 0.75) the browser editors open in markup view and the file tree is a drawer; the
+  story still completes.
+
+### Pass criteria
+
+- Each run exits 0 and prints a `pass` line per story, and `grep -c invariant state/*/logs/events.jsonl` prints `0`.
+- At 1440 by 900: no warning, and a verdict of "legible" for every story and the playground.
+- At 1280 by 800: the warning appears, the run still completes, and the verdict records how legible it is.
+- The real 1440 by 900 display and `--display 1440x900` produce the same rectangles, or the difference is recorded.
+
+### Condensed version for the second account
+
+Gordon copies this to the second account, with the bundle from plan 4.1 re-staged. It is shown in the conversation as
+well. 
+````text
+1. At 1440x900 (System Settings, Displays), in Terminal:
+```
+cd ~/Desktop/<bundle> && ./run-demo.sh --check
+```
+Expect: Display 1440x900, no warning.
+2. Stories; in a second tab, screencapture -x ~/Desktop/1440-stories.png mid-run:
+```
+./run-demo.sh stories --fast; grep '"layout"' state/*/logs/events.jsonl
+```
+Expect: three pass lines, one layout event per story.
+3. Paced story (screenshot mid-story), then the playground (Ctrl-C quits):
+```
+./run-demo.sh stories --presets hub-browser; ./run-demo.sh play hub-browser
+```
+Expect: captions and strip text legible; playground opens.
+4. Set 1280x800; repeat steps 1 to 3 (screenshots 1280-*):
+Expect: a warning naming both sizes; stories still pass.
+5. Restore the display, then compare with the simulation (and --screen 1 if one monitor):
+```
+./run-demo.sh stories --fast --display 1440x900; grep '"layout"' state/*/logs/events.jsonl
+```
+Expect: the same rectangles as step 2; --screen 1 gives a clear error.
+Pass: no warning at 1440x900, warning at 1280x800, all legible, grep -c invariant state/*/logs/events.jsonl is 0.
+Send back: Display line, warning text, layout lines, screenshot files, a verdict per story.
+````
+
+### Results
+
+Not yet run. The columns are those of the plan 4.1 table plus the four small-display columns. Rows are every size
+crossed with three runs.
+
+| step | command | expected | actual (paste, or the path of a saved file) | duration | pass/fail | owner plan if fail | warning text | layout rectangles | screenshot paths | verdict |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1440x900 stories | `./run-demo.sh stories --fast` | three `pass` lines, no warning | | | | | | | | |
+| 1440x900 playground | `./run-demo.sh play hub-browser` | playground opens | | | | | | | | |
+| 1440x900 paced | `./run-demo.sh stories --presets hub-browser` | captions and strip legible | | | | | | | | |
+| 1280x800 stories | `./run-demo.sh stories --fast` | three `pass` lines, warning | | | | | | | | |
+| 1280x800 playground | `./run-demo.sh play hub-browser` | playground opens, warning | | | | | | | | |
+| 1280x800 paced | `./run-demo.sh stories --presets hub-browser` | completes, warning | | | | | | | | |
+| simulation vs real | `--display 1440x900` on the normal display | same rectangles as the real 1440x900 | | | | | | | | |
+| single monitor | `--screen 1` | clear out-of-range error | | | | | | | | |
+
+### Small-display findings
+
+None yet.
