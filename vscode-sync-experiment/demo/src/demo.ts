@@ -13,6 +13,7 @@ import { buildJournal, gitEnv } from './journal';
 import { computeLayout, displayScale, displayWarning, fallbackScreen, layoutEventDetails, parseScreenJson, viewportFor, visibleFrameFor, type DisplaySize, type Layout, type Rect, type ScreenInfo } from './layout';
 import { checkInvariants, stablePointerTexts, type Snapshot } from './invariants';
 import { deriveEvents, narrate, type DemoEvent, type StatusBody } from './observer';
+import { resetRunState } from './run-state';
 import { missingToolAdvice, setupCommands } from './setup';
 import { startTerminalServer, type TerminalServer } from './terminal-server';
 import { terminalAssets, terminalPageHtml, STRIP_LINES } from './terminal-page';
@@ -238,6 +239,8 @@ export class Demo {
     const advice = missingToolAdvice((t) => this.which(t), Q2_BINARY);
     if (advice.length) throw new Error(`The demo needs more tools:\n- ${advice.join('\n- ')}`);
     for (const dir of [this.root, this.logs, this.journal, path.join(this.root, 'data')]) mkdirSync(dir, { recursive: true });
+    // A reused --root (the bundle's stable <bundle>/state/<preset>) must not carry the last run's hub data or event log.
+    resetRunState(this.root);
     for (const f of ['rproject.toml', 'rv.lock']) copyFileSync(path.join(assets, f), path.join(this.root, f));
     this.writeJournal();
     for (const c of setupCommands({ root: this.root, journal: this.journal })) {
