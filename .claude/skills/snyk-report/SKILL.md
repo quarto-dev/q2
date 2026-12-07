@@ -28,15 +28,25 @@ skipped manifest looks like one the platform would scan, say so to the user.
 1. Read the bot comment for the expected counts:
    `gh api repos/quarto-dev/q2/issues/<PR>/comments --jq '.[] | select(.user.login=="posit-snyk-bot") | .body'`
    The `refs=` in its links is the head commit that was scanned.
-2. From the repo root run `python3 .claude/skills/snyk-report/snyk_diff.py <PR>`.
+2. From the repo root run
+   `python3 .claude/skills/snyk-report/snyk_diff.py <PR> --publish`.
    It scans head and base in throwaway `.worktrees/snyk-<PR>-{head,base}`
    (removed afterwards; `--keep` retains them), takes minutes, and writes
-   `claude-notes/snyk/pr-<PR>.md`.
+   `claude-notes/snyk/pr-<PR>.md`. Drop `--publish` if the user wants the
+   report kept local.
 3. Compare "new issues" with the bot's counts. If they disagree, say so and
    investigate before reporting; do not present the local result as the
-   platform's.
-4. Show the user the report. Do not post it or push it: the user chooses
-   whether it becomes a PR comment or a committed doc (GIT PUSH POLICY).
+   platform's. Run without `--publish` first when you expect a mismatch, then
+   publish once you've explained it.
+4. `--publish` decides where the report goes, from the `gh` user's access:
+   - **WRITE/MAINTAIN/ADMIN on the repo and the PR is not from a fork:** commits
+     `claude-notes/snyk/pr-<PR>.md` to the PR's branch and pushes it, then
+     checks the remote tip matches (a new commit re-triggers CI and Snyk).
+   - **Otherwise** (read-only access, or a fork PR): posts the report as a PR
+     comment.
+   - **A push that fails** (e.g. branch protection) falls back to the comment.
+   Tell the user which happened. This push is the one the user has
+   pre-authorized for this skill; it does not extend to any other push.
 
 ## Known limits
 
