@@ -270,3 +270,65 @@ crossed with three runs.
 ### Small-display findings
 
 None yet.
+
+## Docker image acceptance (plan 5.5, block 5 gate D20)
+
+Plan: [5.5 image tarball, documentation, and acceptance](../plans/2026-12-06-ge-demo-bundle-epic/05.5-image-tarball-docs.md).
+
+### The gate
+
+Stated before the run:
+
+- **G1.** All three stories pass `--fast` in the container.
+- **G2.** The same from an image freshly loaded from the saved tarball: the image removed first, the builder cache pruned.
+- **G3.** One paced run is watchable through the noVNC tab in Gordon's own browser, and judged legible.
+- **G4.** The playground starts and accepts input in a terminal, a browser editor, and VS Code.
+
+G1 and G2 run unattended on the maintainer's Mac. G3 and G4 need a person and a browser, so Gordon runs them.
+
+### Commands
+
+```sh
+cargo xtask build-ge-demo-image --save
+cd target/ge-demo-image && shasum -a 256 -c ge-demo-<commit>-linux-arm64.image.tar.gz.sha256
+docker image rm ge-demo:<commit> && docker builder prune -f
+docker load < ge-demo-<commit>-linux-arm64.image.tar.gz
+mkdir -p out && docker run --rm --init --shm-size=2g -v "$PWD/out:/out" ge-demo:<commit> stories --fast
+grep -c invariant out/*/logs/events.jsonl
+```
+
+### Condensed version for Gordon (G3 and G4)
+
+````text
+1. Paced run:
+```
+docker run --rm --init --shm-size=2g -p 127.0.0.1:6080:6080 ge-demo:<commit> stories --presets hub-browser
+```
+Open http://127.0.0.1:6080/vnc.html?autoconnect=true&resize=scale&reconnect=true
+Expect: a countdown, then captions and windows you can follow. Note anything illegible.
+Stop with Ctrl-C.
+2. Playground, terminal and browser editor:
+```
+docker run --rm --init --shm-size=2g -p 127.0.0.1:6080:6080 ge-demo:<commit> play hub-browser
+```
+Open the same URL. Click the terminal, type `ls`, press Enter. Click the browser editor and type a few characters.
+Use Control, not Command. Stop with Ctrl-C.
+3. Playground, VS Code:
+```
+docker run --rm --init --shm-size=2g -p 127.0.0.1:6080:6080 ge-demo:<commit> play hub-vscode-host
+```
+Open the URL. Click into VS Code and type a few characters. Stop with Ctrl-C.
+Paste back: what you saw, and anything that failed.
+````
+
+### Results
+
+| step | command | expected | actual | duration | pass/fail | owner plan if fail |
+|---|---|---|---|---|---|---|
+| G1 | `stories --fast` in the built image | three `pass` lines, exit 0 | | | | |
+| invariants | `grep -c invariant out/*/logs/events.jsonl` | `0` | | | | |
+| tarball size | `ls -l` | below 1.9 GiB | | | | |
+| checksum | `shasum -a 256 -c` | `OK` | | | | |
+| G2 | `stories --fast` after `docker load` | three `pass` lines, exit 0 | | | | |
+| G3 | paced run in Gordon's browser | legible | owner step, not run | | | |
+| G4 | playground in terminal, browser editor, VS Code | accepts input | owner step, not run | | | |
