@@ -6,7 +6,9 @@
 # runs. The demo's launcher turns only SIGINT into teardown, so SIGTERM (docker stop) is forwarded as INT.
 #
 # Test seams: GE_DEMO_HOME (default /opt/ge-demo), X11_SOCKET_DIR (default /tmp/.X11-unix), OUT_DIR (default /out) and
-# GE_DEMO_XVFB_WAIT (seconds to wait for the X socket, default 30).
+# GE_DEMO_XVFB_WAIT (seconds to wait for the X socket, default 30), and for the viewer (plan 5.4) NOVNC_PORT (default 6080),
+# VNC_PORT (default 5900), NOVNC_WEB (default /usr/share/novnc), GE_DEMO_WAIT (0 skips the wait for a viewer),
+# GE_DEMO_VIEWER_TIMEOUT (seconds, default 300), GE_DEMO_COUNTDOWN (seconds, default 5) and GE_DEMO_POLL (default 1).
 
 set -u
 
@@ -18,6 +20,14 @@ DISPLAY_NUM=99
 REPO_DIR="$HOME_DIR/repo"
 STATE_DIR="$HOME_DIR/state"
 SIZE=${DISPLAY_SIZE-1920x1200}
+NOVNC_PORT=${NOVNC_PORT:-6080}
+VNC_PORT=${VNC_PORT:-5900}
+NOVNC_WEB=${NOVNC_WEB:-/usr/share/novnc}
+WAIT_FOR_VIEWER=${GE_DEMO_WAIT:-1}
+VIEWER_TIMEOUT=${GE_DEMO_VIEWER_TIMEOUT:-300}
+COUNTDOWN=${GE_DEMO_COUNTDOWN:-5}
+POLL=${GE_DEMO_POLL:-1}
+VIEWER_URL="http://127.0.0.1:$NOVNC_PORT/vnc.html?autoconnect=true&resize=scale&reconnect=true"
 
 usage() {
   cat <<'USAGE'
@@ -30,6 +40,11 @@ Usage: docker run --rm --init --shm-size=2g [-v "$PWD/out:/out"] <image> <comman
                       hub-vscode-host, hub-vscode-clone, vscode-share. It holds until the container stops.
   shell               Start the display and the window manager, then a zsh shell.
   --help              Show this help.
+
+Open the printed viewer address in a browser to watch and use the desktop. Publish the viewer port to localhost only:
+  docker run --rm --init --shm-size=2g -p 127.0.0.1:6080:6080 <image> ...
+The desktop is Linux: press Control, not Command, for copy, paste and the editors' shortcuts. A paced stories run waits up
+to 300 seconds for a viewer; --fast and GE_DEMO_WAIT=0 do not wait.
 
 Environment: DISPLAY_SIZE (WxH, both at least 800; default 1920x1200) sets the virtual display and is passed to the demo
 as --display. If /out is a mounted directory, each state/*/logs is copied there when the demo ends.
@@ -84,6 +99,8 @@ fi
 
 XVFB_PID=""
 OPENBOX_PID=""
+X11VNC_PID=""
+WEBSOCKIFY_PID=""
 CHILD_PID=""
 
 copy_logs() {
@@ -98,6 +115,8 @@ copy_logs() {
 }
 
 cleanup() {
+  [ -n "$WEBSOCKIFY_PID" ] && kill "$WEBSOCKIFY_PID" 2>/dev/null
+  [ -n "$X11VNC_PID" ] && kill "$X11VNC_PID" 2>/dev/null
   [ -n "$OPENBOX_PID" ] && kill "$OPENBOX_PID" 2>/dev/null
   [ -n "$XVFB_PID" ] && kill "$XVFB_PID" 2>/dev/null
   return 0
@@ -118,6 +137,45 @@ done
 export DISPLAY=":$DISPLAY_NUM"
 openbox &
 OPENBOX_PID=$!
+
+# The viewer (plan 5.4): x11vnc shares the X screen on the container's loopback only (-localhost), with no password; the
+# desktop has a terminal, so the port must never leave localhost: publish it as -p 127.0.0.1:6080:6080. websockify serves
+# noVNC's web client on all container interfaces (the host's publish rule decides who can reach it) and relays to x11vnc.
+x11vnc -display ":$DISPLAY_NUM" -rfbport "$VNC_PORT" -localhost -shared -forever -nopw -quiet &
+X11VNC_PID=$!
+websockify --web "$NOVNC_WEB" "0.0.0.0:$NOVNC_PORT" "127.0.0.1:$VNC_PORT" >/dev/null 2>&1 &
+WEBSOCKIFY_PID=$!
+echo "viewer: $VIEWER_URL"
+echo "        (the desktop is Linux: use Control, not Command, for copy, paste and shortcuts)"
+
+# A paced story run that starts before anyone watches is missed, so wait for a connection on the VNC port. websockify
+# connects to x11vnc only when a browser's WebSocket opens, so an HTTP request for vnc.html does not count.
+paced=0
+if [ "$CMD" = stories ] && [ "$WAIT_FOR_VIEWER" != 0 ]; then
+  paced=1
+  for a in "$@"; do [ "$a" = --fast ] && paced=0; done
+fi
+if [ "$paced" = 1 ]; then
+  echo "waiting for a viewer at $VIEWER_URL ..."
+  waited=0
+  limit=$((VIEWER_TIMEOUT * 10))
+  until [ -n "$(ss -Htn state established "( sport = :$VNC_PORT )" 2>/dev/null)" ]; do
+    if [ "$waited" -ge "$limit" ]; then
+      echo "entrypoint.sh: no viewer connected within ${VIEWER_TIMEOUT}s; not starting the demo (use --fast or GE_DEMO_WAIT=0 to run without one)" >&2
+      cleanup
+      exit 1
+    fi
+    sleep "$POLL"
+    # POLL may be fractional; count in tenths of a second.
+    waited=$((waited + $(awk -v p="$POLL" 'BEGIN { printf "%d", p * 10 + 0.5 }')))
+  done
+  n=$COUNTDOWN
+  while [ "$n" -gt 0 ]; do
+    echo "viewer connected; starting in $n ..."
+    sleep 1
+    n=$((n - 1))
+  done
+fi
 
 export Q2_BINARY="$HOME_DIR/bin/q2"
 export SHELL=/bin/zsh

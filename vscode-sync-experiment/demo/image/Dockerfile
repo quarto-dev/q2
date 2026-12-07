@@ -11,11 +11,11 @@ FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
 
 # Display and window manager (D18), the shell and tools the demo calls, the native build of node-pty (it has no arm64
-# prebuild), R with the rmarkdown the journal's rproject.toml does not list (5.2 note), iproute2 for 5.4's `ss`, and the
+# prebuild), R with the rmarkdown the journal's rproject.toml does not list (5.2 note), iproute2 for 5.4's `ss`, and 5.4's viewer (x11vnc, noVNC, websockify; xterm for the smoke test), and the
 # libraries of VS Code's Electron. Chromium's own libraries come from `playwright install-deps` below.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      xvfb xauth openbox \
+      xvfb xauth openbox x11vnc novnc websockify xterm \
       zsh lsof procps git curl ca-certificates iproute2 xz-utils \
       python3 make g++ \
       r-base-core r-cran-rmarkdown \
