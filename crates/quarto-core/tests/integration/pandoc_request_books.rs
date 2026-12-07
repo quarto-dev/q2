@@ -344,7 +344,7 @@ fn native_docx(root: &Path) -> Vec<u8> {
     let runtime: Arc<dyn SystemRuntime> = Arc::new(NativeRuntime::new());
     let mut project = ProjectContext::discover(root, runtime.as_ref()).unwrap();
     let project_type = project_type_for(&project);
-    let format = Format::from_format_string("docx").unwrap();
+    let format = Format::resolve("docx", &quarto_core::early::EarlySettings::default()).unwrap();
     let options = RenderToFileOptions {
         execution_policy: ExecutionPolicy::None,
         ..Default::default()
