@@ -32,7 +32,12 @@ bad() {
 }
 expect_rc() { if [ "$RC" = "$1" ]; then ok; else bad "expected exit $1, got $RC"; fi; }
 expect_out() { if printf '%s\n' "$OUT" | grep -Eq -- "$1"; then ok; else bad "output lacks /$1/"; fi; }
-expect_call() { if grep -Eq -- "$1" "$T/calls.log"; then ok; else bad "calls lack /$1/"; fi; }
+# Background stubs (x11vnc, websockify) log from their own processes, possibly after the entrypoint has exited: retry briefly.
+expect_call() {
+  local i=0
+  while ! grep -Eq -- "$1" "$T/calls.log" && [ $i -lt 20 ]; do sleep 0.1; i=$((i + 1)); done
+  if grep -Eq -- "$1" "$T/calls.log"; then ok; else bad "calls lack /$1/"; fi
+}
 expect_no_call() { if grep -Eq -- "$1" "$T/calls.log"; then bad "calls have /$1/"; else ok; fi; }
 expect_true() { if eval "$2"; then ok; else bad "$1"; fi; }
 
@@ -42,6 +47,7 @@ stub() { # stub <dir> <name> <body>
 }
 
 new_case() {
+  [ -n "${TRACE_CASES:-}" ] && echo "case: $1" >&2
   CASE="$1"
   OUT=""
   RC=0
@@ -54,8 +60,15 @@ new_case() {
   stub "$T/stubs" Xvfb 'echo "Xvfb $*" >>"'"$T"'/calls.log"; : >"'"$T"'/x11/X${1#:}"; exec sleep 30'
   stub "$T/stubs" openbox 'echo "openbox DISPLAY=${DISPLAY:-unset}" >>"'"$T"'/calls.log"; exec sleep 30'
   stub "$T/stubs" node 'echo "node $*" >>"'"$T"'/calls.log"'
+  # The viewer: x11vnc and websockify log their arguments and stay up; ss reports one established connection on the VNC
+  # port while the file $T/viewer exists (the real command prints one row per connection, with -H and no header).
+  stub "$T/stubs" x11vnc 'echo "x11vnc $*" >>"'"$T"'/calls.log"; echo $$ >"'"$T"'/x11vnc.pid"; exec sleep 30'
+  stub "$T/stubs" websockify 'echo "websockify $*" >>"'"$T"'/calls.log"; echo $$ >"'"$T"'/websockify.pid"; exec sleep 30'
+  stub "$T/stubs" ss 'echo "ss $*" >>"'"$T"'/calls.log"; [ -f "'"$T"'/viewer" ] && echo "ESTAB 0 0 127.0.0.1:5900 127.0.0.1:41234"; exit 0'
   # The launcher stub: logs its command line, DISPLAY and Q2_BINARY, then behaves per STUB_NPM.
-  stub "$T/stubs" npm 'echo "npm $*" >>"'"$T"'/calls.log"
+  # It first waits (up to 3 s) for the viewer stubs to have logged, because the entrypoint kills them as soon as it exits.
+  stub "$T/stubs" npm 'i=0; while [ $i -lt 30 ] && { ! grep -q "^x11vnc" "'"$T"'/calls.log" || ! grep -q "^websockify" "'"$T"'/calls.log"; }; do sleep 0.1; i=$((i + 1)); done
+echo "npm $*" >>"'"$T"'/calls.log"
 echo "env DISPLAY=${DISPLAY:-unset} Q2_BINARY=${Q2_BINARY:-unset} SHELL=${SHELL:-unset}" >>"'"$T"'/calls.log"
 case "${STUB_NPM:-exit0}" in
   exit0) exit 0 ;;
@@ -69,9 +82,11 @@ case "${STUB_NPM:-exit0}" in
 esac'
 }
 
+# The viewer wait is off by default (WAIT_ENV=0) so the older cases need no viewer; the viewer cases set WAIT_ENV.
 run_ep() { # run_ep <args...>
   OUT=$(PATH="$T/stubs:$PATH" X11_SOCKET_DIR="$T/x11" GE_DEMO_HOME="$T/home" OUT_DIR="$T/out" \
-    GE_DEMO_XVFB_WAIT=5 /bin/bash "$SCRIPT_SRC" "$@" 2>&1)
+    GE_DEMO_XVFB_WAIT=5 GE_DEMO_WAIT="${WAIT_ENV-0}" GE_DEMO_VIEWER_TIMEOUT="${TIMEOUT_ENV-300}" GE_DEMO_COUNTDOWN="${COUNTDOWN_ENV-0}" \
+    GE_DEMO_POLL=0.1 /bin/bash "$SCRIPT_SRC" "$@" 2>&1)
   RC=$?
 }
 
@@ -147,13 +162,92 @@ for bad_size in 1920 axb 799x900 1000x799 1920x1200x24 ' 1920x1200' 1920X1200; d
   expect_no_call '^Xvfb'
 done
 
+# ---- viewer (plan 5.4) ----
+
+new_case "x11vnc shares the display on loopback only, with no password"
+run_ep stories --fast
+expect_rc 0
+expect_call '^x11vnc -display :99 -rfbport 5900 -localhost -shared -forever -nopw'
+expect_no_call '^x11vnc .*-listen'
+
+new_case "websockify serves noVNC on 6080 toward x11vnc"
+run_ep stories --fast
+expect_call '^websockify .*--web /usr/share/novnc .*0\.0\.0\.0:6080 127\.0\.0\.1:5900'
+
+new_case "NOVNC_PORT overrides the web port and the printed URL"
+NOVNC_PORT=7000 run_ep stories --fast
+expect_call '^websockify .*0\.0\.0\.0:7000 127\.0\.0\.1:5900'
+expect_out 'http://127\.0\.0\.1:7000/vnc\.html\?autoconnect=true&resize=scale&reconnect=true'
+
+new_case "the exact viewer URL is printed before the demo starts"
+run_ep stories --fast
+expect_out 'http://127\.0\.0\.1:6080/vnc\.html\?autoconnect=true&resize=scale&reconnect=true'
+expect_out 'use Control, not Command'
+
+new_case "the viewer URL is printed for play and shell too"
+stub "$T/stubs" zsh 'echo "zsh $*" >>"'"$T"'/calls.log"'
+run_ep shell
+expect_out 'vnc\.html'
+
+new_case "a paced stories run waits for a viewer, then counts down and starts"
+touch "$T/pending"
+( sleep 1; touch "$T/viewer" ) &
+WAIT_ENV=1 COUNTDOWN_ENV=2 run_ep stories
+wait
+expect_rc 0
+expect_out 'waiting for a viewer at http://127\.0\.0\.1:6080/vnc\.html'
+expect_out 'starting in 2'
+expect_out 'starting in 1'
+expect_call '^ss -Htn state established'
+expect_call 'sport = :5900'
+expect_call '^npm run demo:all'
+
+new_case "the wait ends the moment a viewer is already connected"
+touch "$T/viewer"
+WAIT_ENV=1 run_ep stories
+expect_rc 0
+expect_call '^npm run demo:all'
+
+new_case "no viewer in time: the demo does not start, exit is non-zero"
+WAIT_ENV=1 TIMEOUT_ENV=1 run_ep stories
+expect_true "exit is non-zero (got $RC)" '[ "$RC" -ne 0 ]'
+expect_out 'no viewer connected'
+expect_no_call '^npm'
+
+new_case "stories --fast does not wait"
+WAIT_ENV=1 TIMEOUT_ENV=1 run_ep stories --fast
+expect_rc 0
+expect_call '^npm run demo:all'
+expect_no_call '^ss '
+
+new_case "play does not wait"
+WAIT_ENV=1 TIMEOUT_ENV=1 run_ep play hub-browser
+expect_rc 0
+expect_no_call '^ss '
+
+new_case "GE_DEMO_WAIT=0 does not wait"
+WAIT_ENV=0 TIMEOUT_ENV=1 run_ep stories
+expect_rc 0
+expect_no_call '^ss '
+
+new_case "the viewer processes stop with the demo"
+run_ep stories --fast
+sleep 0.3
+expect_true "x11vnc stopped" '! kill -0 "$(cat "$T/x11vnc.pid")" 2>/dev/null'
+expect_true "websockify stopped" '! kill -0 "$(cat "$T/websockify.pid")" 2>/dev/null'
+
 # ---- environment and order ----
 
 new_case "environment and start order"
 run_ep stories --fast
 expect_call 'env DISPLAY=:99 Q2_BINARY='"$T"'/home/bin/q2 SHELL=/bin/zsh'
-order=$(grep -nE '^(Xvfb|openbox|npm) ' "$T/calls.log" | sed -E 's/^[0-9]+:([A-Za-z]+) .*/\1/' | tr '\n' ' ')
-expect_true "order was: $order" '[ "$order" = "Xvfb openbox npm " ]'
+order=$(grep -nE '^(Xvfb|openbox|x11vnc|websockify|npm) ' "$T/calls.log" | sed -E 's/^[0-9]+:([A-Za-z0-9]+) .*/\1/' | tr '\n' ' ')
+# The stubs log from separate processes, so only the first line is ordered: Xvfb comes up before anything else starts.
+case "$order" in
+  "Xvfb "*) ok ;;
+  *) bad "order was: $order" ;;
+esac
+for name in openbox x11vnc websockify npm; do expect_call "^$name "; done
 expect_out 'commit 0123456789ab'
 
 new_case "the demo's exit code is the container's"
@@ -167,13 +261,13 @@ run_ep stories --fast
 expect_true "events.jsonl copied" '[ -f "$T/out/hub-browser/logs/events.jsonl" ]'
 
 new_case "no /out directory is fine"
-OUT=$(PATH="$T/stubs:$PATH" X11_SOCKET_DIR="$T/x11" GE_DEMO_HOME="$T/home" OUT_DIR="$T/nonexistent" GE_DEMO_XVFB_WAIT=5 /bin/bash "$SCRIPT_SRC" stories 2>&1)
+OUT=$(PATH="$T/stubs:$PATH" X11_SOCKET_DIR="$T/x11" GE_DEMO_HOME="$T/home" OUT_DIR="$T/nonexistent" GE_DEMO_WAIT=0 GE_DEMO_XVFB_WAIT=5 /bin/bash "$SCRIPT_SRC" stories 2>&1)
 RC=$?
 expect_rc 0
 
 new_case "Xvfb that never makes its socket stops with a message"
 stub "$T/stubs" Xvfb 'echo "Xvfb $*" >>"'"$T"'/calls.log"; exec sleep 30'
-OUT=$(PATH="$T/stubs:$PATH" X11_SOCKET_DIR="$T/x11" GE_DEMO_HOME="$T/home" OUT_DIR="$T/out" GE_DEMO_XVFB_WAIT=1 /bin/bash "$SCRIPT_SRC" stories 2>&1)
+OUT=$(PATH="$T/stubs:$PATH" X11_SOCKET_DIR="$T/x11" GE_DEMO_HOME="$T/home" OUT_DIR="$T/out" GE_DEMO_WAIT=0 GE_DEMO_XVFB_WAIT=1 /bin/bash "$SCRIPT_SRC" stories 2>&1)
 RC=$?
 expect_rc 1
 expect_out 'Xvfb'
@@ -190,7 +284,7 @@ else
   (
     # Job control, so that the background entrypoint does not start with SIGINT ignored (a plain `&` ignores it).
     set -m
-    PATH="$T/stubs:$PATH" X11_SOCKET_DIR="$T/x11" GE_DEMO_HOME="$T/home" OUT_DIR="$T/out" GE_DEMO_XVFB_WAIT=5 STUB_NPM=hang \
+    PATH="$T/stubs:$PATH" X11_SOCKET_DIR="$T/x11" GE_DEMO_HOME="$T/home" OUT_DIR="$T/out" GE_DEMO_XVFB_WAIT=5 GE_DEMO_WAIT=0 STUB_NPM=hang \
       /bin/bash "$SCRIPT_SRC" stories >"$T/ep.out" 2>&1 &
     echo $! >"$T/ep.pid"
     wait $!
