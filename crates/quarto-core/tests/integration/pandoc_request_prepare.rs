@@ -717,8 +717,10 @@ fn golden_request() -> PandocRequest {
     request
 }
 
-/// Regenerate with `Q2_REGENERATE_GOLDEN=1 cargo nextest run -p quarto-core
-/// golden_file`. Without it the golden must agree with a fresh `prepare()` on
+/// Regenerate with `TINYTEX_DIR=/nonexistent Q2_REGENERATE_GOLDEN=1 cargo nextest run
+/// -p quarto-core golden_file`. The `TINYTEX_DIR` keeps the machine's own TinyTeX path (the
+/// `TinyTexBinDir` filter param) out of the file: the wasm build, which the hub-client test compares
+/// it with, has none. Without it the golden must agree with a fresh `prepare()` on
 /// everything except the AST-derived bytes (an unrelated pampa JSON change
 /// must not break this test).
 #[test]
