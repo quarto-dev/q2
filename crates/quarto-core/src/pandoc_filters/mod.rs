@@ -58,8 +58,8 @@ pub static TYPST_TEMPLATE_DIR: &include_dir::Dir =
 /// siblings. Checked against `resources/pandoc-filters/latex-template.sha256`
 /// by the `latex_template_manifest` test. Not yet wired into a render
 /// (plan 3.4 stages them).
-pub static LATEX_TEMPLATE_DIR: include_dir::Dir =
-    include_dir!("$CARGO_MANIFEST_DIR/../../resources/pandoc-filters/latex-template");
+pub static LATEX_TEMPLATE_DIR: &include_dir::Dir =
+    &quarto_resources::PANDOC_FILTERS_LATEX_TEMPLATE_DIR;
 
 /// The 22 vendored Quarto 1 beamer template files (`template.tex` plus the
 /// same partials as the pdf tree, minus `document-metadata`), flat, from
@@ -67,8 +67,8 @@ pub static LATEX_TEMPLATE_DIR: include_dir::Dir =
 /// mechanism as [`LATEX_TEMPLATE_DIR`]. Checked against
 /// `resources/pandoc-filters/beamer-template.sha256` by the
 /// `beamer_template_manifest` test. Not yet wired into a render (plan 7.2).
-pub static BEAMER_TEMPLATE_DIR: include_dir::Dir =
-    include_dir!("$CARGO_MANIFEST_DIR/../../resources/pandoc-filters/beamer-template");
+pub static BEAMER_TEMPLATE_DIR: &include_dir::Dir =
+    &quarto_resources::PANDOC_FILTERS_BEAMER_TEMPLATE_DIR;
 
 /// The vendored typst packages (fontawesome/marginalia/octique/orange-book/
 /// showybox/theorion) + embedded Font Awesome fonts (pandoc-hybrid-typst

@@ -1628,7 +1628,7 @@ Some chapter text.\n";
         let items =
             crate::project::book::book_render_items(root, &book, "Appendices", runtime.as_ref())
                 .unwrap();
-        let format = Format::from_format_string("docx").unwrap();
+        let format = Format::resolve("docx", &crate::early::EarlySettings::default()).unwrap();
         let result = pollster::block_on(render_book_single_file(
             &project,
             &items,
