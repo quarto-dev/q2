@@ -129,14 +129,14 @@ pub fn run(opts: Options) -> Result<()> {
     let staged = stage(&root, &out_dir, Target::Linux, &q2)?;
     let mut m = write_manifest(&staged, true, Target::Linux)?;
     let info: Value = serde_json::from_str(&std::fs::read_to_string(&info_path)?)?;
-    if let Some(c) = info["commit"].as_str() {
-        if c != staged.commit {
-            m["q2Commit"] = Value::String(c.to_string());
-            std::fs::write(
-                staged.bundle_root.join("MANIFEST.json"),
-                serde_json::to_string_pretty(&m)? + "\n",
-            )?;
-        }
+    if let Some(c) = info["commit"].as_str()
+        && c != staged.commit
+    {
+        m["q2Commit"] = Value::String(c.to_string());
+        std::fs::write(
+            staged.bundle_root.join("MANIFEST.json"),
+            serde_json::to_string_pretty(&m)? + "\n",
+        )?;
     }
     let tag = image_tag(&m);
     let args = docker_build_args(&tag, &staged.bundle_root);
