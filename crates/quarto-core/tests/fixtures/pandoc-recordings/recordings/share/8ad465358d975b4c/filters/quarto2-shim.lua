@@ -676,6 +676,30 @@ quarto2_shim = {
 }
 
 quarto_pandoc_shim_filters = {
+  -- GH #1475: adopt Q2's own `crossref.maxHeading` before any wire node is
+  -- converted. `route_crossref_resolved_ref` formats `sec` numbers with
+  -- Q1's `sectionNumber` (`crossref/format.lua`), which prints the top
+  -- component only when `maxHeading == 1`. Q1 starts it at 7 (1 under
+  -- `chapters`, `crossref/options.lua`) and lowers it to the shallowest
+  -- heading level in `normalize/flags.lua` -- a `quarto_pre_filters` pass
+  -- that runs *after* this group, so without this an H1-led document's
+  -- `@sec-two-a` rendered as "Section 1" instead of "Section 2.1". Q2
+  -- supplies the value it numbered with (`CrossrefIndex::max_heading`) as
+  -- the `crossref-max-heading` param; when absent, Q1's value stands.
+  -- `compute_flags` later takes the min with the real headings, which is
+  -- the same value, so nothing downstream changes.
+  { name = "quarto2-crossref-max-heading",
+    traverser = 'jog',
+    filter = {
+      Pandoc = function(doc)
+        local max_heading = param("crossref-max-heading", nil)
+        if max_heading ~= nil then
+          crossref.maxHeading = max_heading
+        end
+        return nil
+      end,
+    },
+  },
   { name = "quarto2-wire-shim",
     filter = {
       Div = convert_if_wire_node,

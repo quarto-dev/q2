@@ -1091,8 +1091,8 @@
   },
   {
     "path": "filters/quarto2-shim.lua",
-    "size": 36927,
-    "sha256": "cdc9b7be5ffb6a181c428c170ed032aa0f22ca3675dcf82259bdd496af9dcd10"
+    "size": 38088,
+    "sha256": "507356cf0dae81842d6a77c27df25df874f08dd00a8fe55f4b290d6fe1f4e381"
   },
   {
     "path": "filters/rmarkdown/pagebreak.lua",

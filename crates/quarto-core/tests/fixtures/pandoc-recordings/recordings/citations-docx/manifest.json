@@ -11,8 +11,8 @@
   },
   {
     "path": "env.json",
-    "size": 9468,
-    "sha256": "cba9fef640c08f98deda2c0b14b44f54823dd1aa8a1d6c5bb8e753a07dffe88a"
+    "size": 9492,
+    "sha256": "27cf5af07445e85b0f40c80f64e423762b37dc3225625bb1325fce7412ae5ca9"
   },
   {
     "path": "fs/__q2_doc__/citations.qmd",
@@ -31,13 +31,13 @@
   },
   {
     "path": "fs/__q2_tmp__/pandoc-input.json",
-    "size": 26685,
-    "sha256": "c14445a0f7d77a39e4c94e6bd6b7174cff79b2ea729f578e9b6ce5c0a683f435"
+    "size": 26687,
+    "sha256": "45c6083e69b74ee8fa51919b1149949083b1c59fa87995ca6b0d2964198660b7"
   },
   {
     "path": "meta.json",
     "size": 185,
-    "sha256": "88f8e4ed5baf14b935433d769fce73d902f96694b1b31a4c1e7515b05ced9c97"
+    "sha256": "ba17e27a4662c756b05cd3c191355a352b8d9687a11da1ea35e30ef1f3460acc"
   },
   {
     "path": "reference/citations.docx",
