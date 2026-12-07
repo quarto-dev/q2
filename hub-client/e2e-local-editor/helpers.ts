@@ -53,15 +53,16 @@ export async function openTextFile(page: Page, name: string) {
   return monaco;
 }
 
+export function selectAllShortcut(browserName: string) {
+  return browserName === 'webkit' ? 'Meta+A' : 'Control+A';
+}
+
 export async function replaceActiveDocument(page: Page, text: string) {
   const monaco = page.getByRole('textbox', { name: 'Editor content', exact: true }).first();
   await page.locator('.monaco-editor .view-lines').first().click();
   await expect(monaco).toBeFocused();
-  const selectAll =
-    page.context().browser()?.browserType().name() === 'webkit' && process.platform === 'darwin'
-      ? 'Meta+A'
-      : 'Control+A';
-  await page.keyboard.press(selectAll);
+  const browserName = page.context().browser()?.browserType().name() ?? '';
+  await page.keyboard.press(selectAllShortcut(browserName));
   await expect(page.locator('.monaco-editor .selected-text').first()).toBeVisible();
   await page.keyboard.type(text);
   const viewLines = page.locator('.monaco-editor .view-lines').first();
