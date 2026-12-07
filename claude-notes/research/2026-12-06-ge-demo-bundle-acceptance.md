@@ -325,10 +325,10 @@ Paste back: what you saw, and anything that failed.
 
 | step | command | expected | actual | duration | pass/fail | owner plan if fail |
 |---|---|---|---|---|---|---|
-| G1 | `stories --fast` in the built image | three `pass` lines, exit 0 | | | | |
-| invariants | `grep -c invariant out/*/logs/events.jsonl` | `0` | | | | |
-| tarball size | `ls -l` | below 1.9 GiB | | | | |
-| checksum | `shasum -a 256 -c` | `OK` | | | | |
-| G2 | `stories --fast` after `docker load` | three `pass` lines, exit 0 | | | | |
+| G1 | `stories --fast` in the built image | three `pass` lines, exit 0 | covered by the G2 run (same bytes) | | pass | |
+| invariants | `grep -c invariant out/*/logs/events.jsonl` | `0` | 0, 0, 0 | | pass | |
+| tarball size | `ls -l` | below 1.9 GiB | 1,384,807,989 bytes (1.29 GiB) | | pass | |
+| checksum | `shasum -a 256 -c` | `OK` | `OK` | | pass | |
+| G2 | `stories --fast` after `docker load` | three `pass` lines, exit 0 | three `pass` lines, `total 2m45s`, exit 0; load took 25 s | 167 s | pass | |
 | G3 | paced run in Gordon's browser | legible | owner step, not run | | | |
 | G4 | playground in terminal, browser editor, VS Code | accepts input | owner step, not run | | | |

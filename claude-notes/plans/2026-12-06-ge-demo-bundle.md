@@ -182,6 +182,6 @@ image; an x86 image or CI run is deferred (D17).
 
 - A `.app` wrapper, signing and notarization, Intel Macs, and Windows. Linux is in scope only as the container's guest
   (block 5).
-- An x86_64 image or an x86 CI run, a registry or published image, and a viewer password or TLS (D16, D17, D18).
+- An x86_64 image or an x86 CI run (deferred: D17; a native x86 build would be the way, since emulating arm64 is the problem D17 names), publishing the image (the registry route exists as printed commands, `ghcr.io/quarto-dev/git-epochs-demo`, and the push is the owner's), and a viewer password or TLS (D16, D17, D18).
 - Changes to what git epochs does. The demo's stories and the product behavior stay as on `feature/git-epochs`.
 - An offline fallback for first-run downloads (D11).
