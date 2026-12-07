@@ -421,6 +421,7 @@ Phase 4 verification, 2026-12-07:
 - [x] Flush merged main before deleting a local branch and retain the branch when that flush fails.
 - [x] Flush a newly created local root before publishing its collection pointers.
 - [x] Keep the auto-save toast's visible duration stable across parent renders so continuous updates cannot strand a stale “Auto-saved” label.
+- [x] Limit local-editor pull-request CI to build/E2E validation, reserve release artifacts for main and manual runs, cancel superseded PR runs, and exclude unrelated root build inputs.
 
 Review follow-up verification:
 

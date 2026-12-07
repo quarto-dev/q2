@@ -13,11 +13,14 @@ const workflowPath = path.resolve(
 const workflowText = readFileSync(workflowPath, 'utf8');
 const workflow = parse(workflowText) as {
   on: {
+    workflow_dispatch: Record<string, never>;
     push: { branches: string[]; paths: string[] };
     pull_request: { paths: string[] };
   };
+  concurrency: { group: string; 'cancel-in-progress': boolean };
   jobs: Record<string, { steps: Array<Record<string, unknown>> }>;
 };
+const nonPullRequest = "github.event_name != 'pull_request'";
 
 describe('local-editor CI contract', () => {
   it('keeps the test command Playwright-only against the prebuilt artifact', () => {
@@ -26,25 +29,41 @@ describe('local-editor CI contract', () => {
     );
   });
 
-  it('builds on main and pull requests for every source and build input', () => {
+  it('builds on main and relevant pull requests, with manual full runs', () => {
+    expect(workflow.on.workflow_dispatch).toEqual({});
     expect(workflow.on.push.branches).toEqual(['main']);
     const requiredPaths = [
       'hub-client/**',
       'ts-packages/**',
       'crates/**',
       'resources/**',
-      'scripts/**',
+      'scripts/build-hub-client-profiles.mjs',
+      'scripts/check-hub-client-artifact.mjs',
+      'scripts/check-sw-precache.mjs',
+      'scripts/fetch-pandoc-wasm.mjs',
+      'scripts/precompress-dist.mjs',
+      'scripts/prune-embed-dist.mjs',
+      'scripts/static-file-server.mjs',
       'package.json',
       'package-lock.json',
       'Cargo.toml',
-      'Cargo.lock',
       'rust-toolchain.toml',
       '.cargo/**',
       '.github/workflows/build-local-editor.yml',
     ];
     for (const trigger of [workflow.on.push, workflow.on.pull_request]) {
       for (const required of requiredPaths) expect(trigger.paths).toContain(required);
+      expect(trigger.paths).not.toContain('scripts/**');
+      expect(trigger.paths).not.toContain('Cargo.lock');
     }
+  });
+
+  it('cancels superseded pull request runs without cancelling main runs', () => {
+    expect(workflow.concurrency).toEqual({
+      group:
+        "${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.event.pull_request.number || github.ref }}",
+      'cancel-in-progress': true,
+    });
   });
 
   it('uses Node 24 and npm ci, builds both profiles, then runs only static E2E', () => {
@@ -60,24 +79,29 @@ describe('local-editor CI contract', () => {
     expect(build?.env).toMatchObject({
       Q2_LOCAL_EDITOR_SANDBOX_URL: 'http://127.0.0.1:5181/',
     });
-    const buildIndex = steps.indexOf(build!);
-    const testIndex = steps.findIndex(
+    expect(build?.if).toBeUndefined();
+    const testStep = steps.find(
       (step) =>
         step.run === 'npm run test:e2e:local-editor' &&
         step['working-directory'] === 'hub-client',
     );
-    expect(testIndex).toBeGreaterThan(buildIndex);
+    expect(steps.indexOf(testStep!)).toBeGreaterThan(steps.indexOf(build!));
+    expect(testStep?.if).toBeUndefined();
   });
 
-  it('retains tested and production artifacts for 90 days, including hidden Pages files', () => {
-    const productionBuild = workflow.jobs.build.steps.find(
-      (step) => step.run === 'npm run build:local-editor',
+  it('builds and retains release artifacts only for main and manual runs', () => {
+    const steps = workflow.jobs.build.steps;
+    const preserveTested = steps.find((step) =>
+      String(step.run).includes('dist-local-editor-e2e'),
     );
+    expect(preserveTested?.if).toBe(nonPullRequest);
+    const productionBuild = steps.find((step) => step.run === 'npm run build:local-editor');
     expect(productionBuild).toMatchObject({
+      if: nonPullRequest,
       'working-directory': 'hub-client',
       env: { Q2_LOCAL_EDITOR_SANDBOX_URL: 'https://quarto-dev.github.io/q2-sandbox/' },
     });
-    const uploads = workflow.jobs.build.steps.filter((step) =>
+    const uploads = steps.filter((step) =>
       String(step.uses).startsWith('actions/upload-artifact@'),
     );
     expect(uploads.map((upload) => upload.with?.path)).toEqual([
@@ -85,6 +109,7 @@ describe('local-editor CI contract', () => {
       'hub-client/dist-local-editor/',
     ]);
     for (const upload of uploads) {
+      expect(upload.if).toBe(nonPullRequest);
       expect(upload.with).toMatchObject({
         'retention-days': 90,
         'include-hidden-files': true,

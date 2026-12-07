@@ -1,6 +1,7 @@
 name: Build local editor
 
 on:
+  workflow_dispatch: {}
   push:
     branches: [main]
     paths:
@@ -8,11 +9,16 @@ on:
       - 'ts-packages/**'
       - 'crates/**'
       - 'resources/**'
-      - 'scripts/**'
+      - 'scripts/build-hub-client-profiles.mjs'
+      - 'scripts/check-hub-client-artifact.mjs'
+      - 'scripts/check-sw-precache.mjs'
+      - 'scripts/fetch-pandoc-wasm.mjs'
+      - 'scripts/precompress-dist.mjs'
+      - 'scripts/prune-embed-dist.mjs'
+      - 'scripts/static-file-server.mjs'
       - 'package.json'
       - 'package-lock.json'
       - 'Cargo.toml'
-      - 'Cargo.lock'
       - 'rust-toolchain.toml'
       - '.cargo/**'
       - '.github/workflows/build-local-editor.yml'
@@ -22,14 +28,23 @@ on:
       - 'ts-packages/**'
       - 'crates/**'
       - 'resources/**'
-      - 'scripts/**'
+      - 'scripts/build-hub-client-profiles.mjs'
+      - 'scripts/check-hub-client-artifact.mjs'
+      - 'scripts/check-sw-precache.mjs'
+      - 'scripts/fetch-pandoc-wasm.mjs'
+      - 'scripts/precompress-dist.mjs'
+      - 'scripts/prune-embed-dist.mjs'
+      - 'scripts/static-file-server.mjs'
       - 'package.json'
       - 'package-lock.json'
       - 'Cargo.toml'
-      - 'Cargo.lock'
       - 'rust-toolchain.toml'
       - '.cargo/**'
       - '.github/workflows/build-local-editor.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -112,16 +127,19 @@ jobs:
         working-directory: hub-client
 
       - name: Preserve tested local-editor artifact
+        if: github.event_name != 'pull_request'
         run: cp -R dist-local-editor dist-local-editor-e2e
         working-directory: hub-client
 
       - name: Build production release candidate
+        if: github.event_name != 'pull_request'
         run: npm run build:local-editor
         working-directory: hub-client
         env:
           Q2_LOCAL_EDITOR_SANDBOX_URL: 'https://quarto-dev.github.io/q2-sandbox/'
 
       - name: Retain tested local-editor artifact
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v7
         with:
           name: dist-local-editor-e2e-${{ github.sha }}
@@ -131,6 +149,7 @@ jobs:
           if-no-files-found: error
 
       - name: Retain production release candidate
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v7
         with:
           name: dist-local-editor-${{ github.sha }}
