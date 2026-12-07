@@ -1029,8 +1029,8 @@ Content here.
     }
 
     /// A project that cannot render at all (a book with a format that has no
-    /// book support, Q-5-33; docx, since plan 4.1 gave latex book support) is an expected failure when the requested format's
-    /// spec carries `expect-fail`, and a failure without it.
+    /// book support, Q-5-33: pptx, since docx and the TeX formats consolidate a book now) is an expected
+    /// failure when the requested format's spec carries `expect-fail`, and a failure without it.
     #[test]
     fn failed_project_render_honors_expect_fail() {
         let run = |tag: &str| {
@@ -1038,13 +1038,13 @@ Content here.
             let root = temp.path();
             fs::write(
                 root.join("_quarto.yml"),
-                "quarto-required: \"^2\"\nproject:\n  type: book\nbook:\n  title: T\n  chapters: [index.qmd]\nformat: docx\n",
+                "quarto-required: \"^2\"\nproject:\n  type: book\nbook:\n  title: T\n  chapters: [index.qmd]\nformat: pptx\n",
             )
             .unwrap();
             let index = root.join("index.qmd");
             fs::write(
                 &index,
-                format!("---\n_quarto:\n  render-project: true\n  tests:\n    docx:\n{tag}      ensureFileRegexMatches:\n        - [\"Index\"]\n---\n\n# Index\n"),
+                format!("---\n_quarto:\n  render-project: true\n  tests:\n    pptx:\n{tag}      ensureFileRegexMatches:\n        - [\"Index\"]\n---\n\n# Index\n"),
             )
             .unwrap();
             let mut cache = ProjectRenderCache::default();

@@ -87,6 +87,7 @@ difference = "the assertions that fail on q2 moved to 2024/09/26/issue-10894-3-x
 [[fixture]]
 path = "2024/09/26/issue-10894-3-xfail.qmd"
 feature = "callouts"
+split-of = "2024/09/26/issue-10894-3.qmd"
 
 [[fixture]]
 path = "2025/11/10/13661.qmd"
