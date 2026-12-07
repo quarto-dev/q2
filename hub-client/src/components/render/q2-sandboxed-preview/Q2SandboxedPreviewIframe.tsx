@@ -154,6 +154,7 @@ export function Q2SandboxedPreviewIframe({
       // postMessage the parent, and a forged SET_AST would otherwise
       // reach the document state. `event.source` cannot be spoofed.
       if (event.source !== iframeRef.current?.contentWindow) return;
+      if (event.origin !== sandboxTargetOrigin()) return;
       if (event.data.type === 'IFRAME_READY') {
         lastSentThemeFingerprintRef.current = undefined;
         lastSentSlideRef.current = undefined;

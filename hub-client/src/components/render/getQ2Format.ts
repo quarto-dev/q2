@@ -1,5 +1,6 @@
 import type { ResolvePandocFormatsResponse } from '@quarto/preview-runtime';
 import { TYPST_PDF_KEY } from '../../pandoc/formatKeys';
+import { resolveEditorRuntime } from '../../services/editorRuntime';
 
 /**
  * What `PreviewRouter` mounts for a document (pandoc-host H5, design D8.4/D8.7). An enum so a
@@ -19,6 +20,7 @@ export type PreviewMode =
   | { mode: 'dom' }
   | { mode: 'download'; formatKey: string }
   | { mode: 'pdf'; formatKey: typeof TYPST_PDF_KEY }
+  | { mode: 'unsupported'; formatKey: string }
   | { mode: 'neither'; formatKey: string };
 
 export type FormatClassResolver = (path: string) => ResolvePandocFormatsResponse | null;
@@ -61,18 +63,31 @@ export function isSlidesFormat(format: string | null): boolean {
   return format === 'revealjs' || format === 'q2-slides';
 }
 
+const LOCAL_PREVIEW_KEYS = new Set(['html', 'q2-preview', 'revealjs', 'q2-dashboard', 'q2-slides']);
+const LOCAL_REACT_FORMATS = new Set(['q2-preview', 'revealjs', 'q2-dashboard', 'q2-slides']);
+
 export function classifyPreviewMode(path: string | undefined, deps: ClassifyDeps): PreviewMode {
-  if (!path) return { mode: 'dom' };
+  const localEditor = resolveEditorRuntime().kind === 'local-editor';
+  const unsupported = (formatKey: string): PreviewMode => ({ mode: 'unsupported', formatKey });
+  if (!path) return localEditor ? unsupported('unknown') : { mode: 'dom' };
   const resolved = deps.resolve(path);
-  if (!resolved || !resolved.success) return { mode: 'dom' };
-  if (resolved.key === 'q2-html-render') return { mode: 'dom' };
-  if (resolved.pseudoFormat) return { mode: 'react', format: resolved.pseudoFormat };
+  if (!resolved || !resolved.success) return localEditor ? unsupported('unknown') : { mode: 'dom' };
+  if (resolved.key === 'q2-html-render') return localEditor ? unsupported(resolved.key) : { mode: 'dom' };
+  if (resolved.pseudoFormat) {
+    if (localEditor) {
+      return LOCAL_PREVIEW_KEYS.has(resolved.key) && LOCAL_REACT_FORMATS.has(resolved.pseudoFormat)
+        ? { mode: 'react', format: resolved.pseudoFormat }
+        : unsupported(resolved.key);
+    }
+    return { mode: 'react', format: resolved.pseudoFormat };
+  }
   switch (resolved.class) {
     case 'preview':
-      return { mode: 'dom' };
+      return localEditor ? unsupported(resolved.key) : { mode: 'dom' };
     case 'download':
       if (resolved.key === TYPST_PDF_KEY && deps.canDownload(TYPST_PDF_KEY) && deps.canPreviewPdf?.()) return { mode: 'pdf', formatKey: TYPST_PDF_KEY };
-      return deps.canDownload(resolved.key) ? { mode: 'download', formatKey: resolved.key } : { mode: 'dom' };
+      if (deps.canDownload(resolved.key)) return { mode: 'download', formatKey: resolved.key };
+      return localEditor ? unsupported(resolved.key) : { mode: 'dom' };
     case 'neither':
       return { mode: 'neither', formatKey: resolved.key };
   }

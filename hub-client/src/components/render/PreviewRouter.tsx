@@ -9,11 +9,12 @@ import Preview from './Preview';
 import ReactPreview from './ReactPreview';
 import { FallbackView, NonQmdPlaceholderView } from '@quarto/preview-renderer/overlays/PreviewStaticInfoViews';
 import { classifyPreviewMode, type PreviewMode } from './getQ2Format';
-import { DownloadOnlyView, NeitherView } from './DownloadOnlyViews';
+import { DownloadOnlyView, NeitherView, UnsupportedFormatView } from './DownloadOnlyViews';
 import PdfPreviewPane from './PdfPreviewPane';
 import { formatByKey, menuFormats, pdfPreviewAvailable, withOutputExt } from '../../pandoc/downloadService';
 import { useDownloadAs } from '../../pandoc/useDownloadAs';
 import { perfNow, perfSegment } from '../../utils/perfCounters';
+import { resolveEditorRuntime } from '../../services/editorRuntime';
 
 interface PreviewRouterProps {
   content: string;
@@ -107,6 +108,7 @@ interface PreviewRouterProps {
  * the Edit / Authors pills and the printable-document affordance on it.
  */
 export default function PreviewRouter(props: PreviewRouterProps) {
+  const localEditor = resolveEditorRuntime().kind === 'local-editor';
   const [previewMode, setPreviewMode] = useState<PreviewMode>({ mode: 'dom' });
   const reactFormat = previewMode.mode === 'react' ? previewMode.format : null;
   const [checkedPath, setCheckedPath] = useState<string | undefined>(undefined);
@@ -207,8 +209,12 @@ export default function PreviewRouter(props: PreviewRouterProps) {
           <PdfPreviewPane path={props.currentFile?.path ?? null} content={props.content} projectKey={props.projectKey} captureDocId={captures?.[props.currentFile?.path ?? '']?.captureDocId} />
         ) : previewMode.mode === 'neither' ? (
           <NeitherView formatKey={previewMode.formatKey} />
+        ) : previewMode.mode === 'unsupported' ? (
+          <UnsupportedFormatView formatKey={previewMode.formatKey} />
         ) : reactFormat ? (
           <ReactPreview {...commonProps} onContentRewrite={onContentRewrite} fileContents={fileContents} format={reactFormat} identities={identities} captures={captures} attributionOn={attributionOn} attributionHeads={attributionHeads} attributionBranchId={attributionBranchId} commentsMode={commentsMode} renderComponents={renderComponents} onCommentsChange={onCommentsChange} onAttributionGeneratingChange={onAttributionGeneratingChange} onRegisterReplayScroll={onRegisterReplayScroll} />
+        ) : localEditor ? (
+          <UnsupportedFormatView formatKey="unknown" />
         ) : (
           // Phase 9 Decision 6: pass `fileContents` so any sibling
           // edit (including `_quarto.yml`) triggers a re-render via

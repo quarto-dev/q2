@@ -25,6 +25,21 @@ WASM rebuild is needed for a changelog-only edit.
 
 ### 2026-12-07
 
+- [`dafa41cc2`](https://github.com/quarto-dev/q2/commits/dafa41cc2): Auto-save notifications now disappear on schedule even while other interface updates continue
+- [`52d0c7f32`](https://github.com/quarto-dev/q2/commits/52d0c7f32): Browser-local branch merges and new project creation now wait for IndexedDB saves, preventing lost changes on immediate reloads
+- [`49f30175e`](https://github.com/quarto-dev/q2/commits/49f30175e): The browser-local editor can now be built as a standalone static site with bundled document conversion, PDF preview, persistent browser projects, and cross-origin preview isolation
+
+### 2026-12-06
+
+- [`b7c08ae2f`](https://github.com/quarto-dev/q2/commits/b7c08ae2f): Browser-local projects now support safe create/edit/reload workflows with sandboxed previews, browser conversion, single-tab locking, and rescue downloads when persistence fails
+- [`30fac33f1`](https://github.com/quarto-dev/q2/commits/30fac33f1): Preview editor sessions now open shared projects instead of cancelling the connection while removing the document ID from the URL
+- [`c171e63c9`](https://github.com/quarto-dev/q2/commits/c171e63c9): Browser-local projects now use fewer IndexedDB reads and transactions when saving, loading branches, and deleting data
+
+### 2026-12-04
+
+- [`bad8ce5d2`](https://github.com/quarto-dev/q2/commits/bad8ce5d2): Browser-local editing now flushes project, collection, and branch writes to IndexedDB at save and close boundaries, and safely reclaims deleted local data without removing shared documents
+- [`fe39a6761`](https://github.com/quarto-dev/q2/commits/fe39a6761): Signing out now stops pending project, collection, and example-seeding work without duplicate disconnects or follow-up authentication probes
+- [`e6836edf2`](https://github.com/quarto-dev/q2/commits/e6836edf2): Hubs with authentication configured now require sign-in before opening projects or sync connections, while signed-out invite links preserve their destination without exposing the document ID in the URL
 - [`09fb5d388`](https://github.com/quarto-dev/q2/commits/09fb5d388): With `crossref: {chapters: true}`, figure and section numbers restart at each chapter (Figure 2.1 rather than Figure 3), and a chapter page's Download menu offers `Download book as Word`, which saves the whole book as one .docx numbered the same way
 
 ### 2026-11-24

@@ -322,7 +322,7 @@ enum Command {
         #[arg(long)]
         skip_feature_sets: bool,
 
-        /// Include hub-client e2e tests (slower, requires browser).
+        /// Include hub-client and static local-editor e2e tests (slower, requires browsers).
         #[arg(long)]
         e2e: bool,
 

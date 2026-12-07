@@ -89,9 +89,23 @@ const pandocFlag = resolvePandocFlag({
 });
 if (pandocFlag.warning) console.warn(`[pandoc] ${pandocFlag.warning}`);
 
+const htmlInputs = {
+  main: path.resolve(__dirname, 'index.html'),
+  debug: path.resolve(__dirname, 'debug.html'),
+  'q2-debug': path.resolve(__dirname, 'q2-debug.html'),
+  'q2-preview': path.resolve(__dirname, 'q2-preview.html'),
+};
+const selectedHtmlEntries = process.env.QUARTO_HTML_ENTRIES?.split(',');
+const rollupHtmlInputs = selectedHtmlEntries
+  ? Object.fromEntries(
+      Object.entries(htmlInputs).filter(([name]) => selectedHtmlEntries.includes(name)),
+    )
+  : htmlInputs;
+
 // https://vite.dev/config/
 export default defineConfig({
   base: './',
+  envDir: process.env.QUARTO_BUILD_PROFILE ? false : undefined,
   plugins: [
     react(),
     wasm(),
@@ -158,7 +172,20 @@ export default defineConfig({
         // correct and keeps them out of the atomic install.
         // The pdf.js viewer (public/pdfjs/, ~10 MB incl. html/css/svg) is fetched on the first
         // PDF view; `scripts/check-sw-precache.mjs` fails the build if any of it lands here.
-        globIgnores: ['**/*.worker-*.js', '**/sass.default-*.js', 'pdfjs/**'],
+        globIgnores: [
+          '**/*.worker-*.js',
+          '**/sass.default-*.js',
+          'pdfjs/**',
+          ...(process.env.QUARTO_BUILD_PROFILE === 'local-editor'
+            ? [
+                'debug.html',
+                'q2-debug.html',
+                'q2-preview.html',
+                'q2-raw.html',
+                'q2-sandboxed-preview/**',
+              ]
+            : []),
+        ],
         // The viewer is loaded in an iframe, which is a navigation request: without this the
         // SPA fallback answers it with index.html and the viewer never starts (Chrome only;
         // it is not precached, so nothing else would serve it from the SW).
@@ -277,21 +304,16 @@ export default defineConfig({
   build: {
     target: 'esnext',
     rollupOptions: {
-      input: {
-        main: path.resolve(__dirname, 'index.html'),
-        debug: path.resolve(__dirname, 'debug.html'),
-        // q2-debug.html and q2-preview.html live at the hub-client root,
-        // not under public/. When they were in public/, the build emitted
-        // both a transformed copy (at dist/public/q2-{debug,preview}.html)
-        // and an untransformed copy of the source file (at
-        // dist/q2-{debug,preview}.html, referencing the dev-only
-        // `<script src="/src/...">` path). The iframes' `src="/q2-*.html"`
-        // hit the wrong one under `vite preview`, leaving the iframe blank
-        // and breaking the q2-debug + q2-preview E2E suite. Same fix as
-        // PR #172 applied to ast-renderer.html on main.
-        'q2-debug': path.resolve(__dirname, 'q2-debug.html'),
-        'q2-preview': path.resolve(__dirname, 'q2-preview.html'),
-      },
+      // q2-debug.html and q2-preview.html live at the hub-client root,
+      // not under public/. When they were in public/, the build emitted
+      // both a transformed copy (at dist/public/q2-{debug,preview}.html)
+      // and an untransformed copy of the source file (at
+      // dist/q2-{debug,preview}.html, referencing the dev-only
+      // `<script src="/src/...">` path). The iframes' `src="/q2-*.html"`
+      // hit the wrong one under `vite preview`, leaving the iframe blank
+      // and breaking the q2-debug + q2-preview E2E suite. Same fix as
+      // PR #172 applied to ast-renderer.html on main.
+      input: rollupHtmlInputs,
     },
   },
   server: {

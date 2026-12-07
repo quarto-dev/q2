@@ -5,7 +5,13 @@
  * the project-aware resolver, format-resolution F6).
  */
 
-import { describe, it, expect } from 'vitest';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
+
+const runtime = vi.hoisted(() => ({ kind: 'hub-unauthenticated' }));
+vi.mock('../../services/editorRuntime', () => ({
+  resolveEditorRuntime: () => ({ kind: runtime.kind }),
+}));
+
 import { classifyPreviewMode } from './getQ2Format';
 
 type Cls = 'preview' | 'download' | 'neither';
@@ -22,6 +28,10 @@ const resolved = (key: string, cls: Cls, pseudoFormat: string | null = null) => 
 const deps = (r: ReturnType<typeof resolved> | (() => null), canDownload = true) => ({ resolve: r, canDownload: () => canDownload });
 
 describe('classifyPreviewMode', () => {
+  beforeEach(() => {
+    runtime.kind = 'hub-unauthenticated';
+  });
+
   it('mounts the React preview for the resolver pseudoFormat (html → q2-preview, revealjs, q2-*)', () => {
     expect(classifyPreviewMode('a.qmd', deps(resolved('html', 'preview', 'q2-preview')))).toEqual({ mode: 'react', format: 'q2-preview' });
     expect(classifyPreviewMode('a.qmd', deps(resolved('revealjs', 'preview', 'revealjs')))).toEqual({ mode: 'react', format: 'revealjs' });
@@ -68,5 +78,46 @@ describe('classifyPreviewMode', () => {
     expect(classifyPreviewMode('a.qmd', deps(() => ({ success: false as const, error: 'no' })))).toEqual({ mode: 'dom' });
     expect(classifyPreviewMode('a.qmd', deps(resolved('acm-html', 'preview')))).toEqual({ mode: 'dom' });
     expect(classifyPreviewMode(undefined, deps(resolved('docx', 'download')))).toEqual({ mode: 'dom' });
+  });
+});
+
+describe('classifyPreviewMode in the hosted local editor', () => {
+  beforeEach(() => {
+    runtime.kind = 'local-editor';
+  });
+
+  it.each([
+    ['html', 'q2-preview'],
+    ['q2-preview', 'q2-preview'],
+    ['revealjs', 'revealjs'],
+    ['q2-dashboard', 'q2-dashboard'],
+    ['q2-slides', 'q2-slides'],
+  ])('keeps the supported %s preview in the React sandbox path', (key, pseudoFormat) => {
+    expect(classifyPreviewMode('a.qmd', deps(resolved(key, 'preview', pseudoFormat)))).toEqual({
+      mode: 'react',
+      format: pseudoFormat,
+    });
+  });
+
+  it.each([
+    ['q2-debug', 'q2-debug'],
+    ['q2-html-render', null],
+    ['acm-html', null],
+  ])('rejects the full-DOM or extension preview for %s', (key, pseudoFormat) => {
+    expect(classifyPreviewMode('a.qmd', deps(resolved(key, 'preview', pseudoFormat)))).toEqual({
+      mode: 'unsupported',
+      formatKey: key,
+    });
+  });
+
+  it('never falls back to the full-DOM renderer when resolution fails', () => {
+    expect(classifyPreviewMode('a.qmd', deps(() => null))).toEqual({
+      mode: 'unsupported',
+      formatKey: 'unknown',
+    });
+    expect(classifyPreviewMode('a.qmd', deps(resolved('docx', 'download'), false))).toEqual({
+      mode: 'unsupported',
+      formatKey: 'docx',
+    });
   });
 });

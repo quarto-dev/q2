@@ -26,13 +26,14 @@
 //!     including the q2-mcp bundle smoke test)
 //! 13. Build q2-preview-spa placeholder
 //! 14. q2-preview-spa Playwright E2E (only when --e2e is set)
+//! 15. Build both editor profiles and run static local-editor E2E (only --e2e)
 
 use anyhow::{Context, Result, bail};
 
 use crate::lint;
 use crate::test;
 
-const TOTAL_STEPS: u32 = 14;
+const TOTAL_STEPS: u32 = 15;
 
 /// The hub-client CSS lint, exactly as CI's `Lint hub-client CSS` step in
 /// `.github/workflows/ts-test-suite.yml` runs it (from the repo root, via the
@@ -61,6 +62,12 @@ const PYTHON: &str = if cfg!(windows) { "python" } else { "python3" };
 /// `.github/workflows/test-suite.yml`. Kept as a constant so a test can hold
 /// the two in sync (bd-zn87vwi8).
 const CLAUDE_NOTES_RENDER_ARGS: [&str; 3] = ["render", "--strict", "claude-notes"];
+
+const LOCAL_EDITOR_BUILD_ARGS: [&str; 2] = ["run", "build:editor-profiles"];
+const LOCAL_EDITOR_E2E_ARGS: [&str; 2] = ["run", "test:e2e:local-editor"];
+const LOCAL_EDITOR_SANDBOX_URL: &str = "http://127.0.0.1:5181/";
+const LOCAL_EDITOR_HARNESS_ENV: [(&str, &str); 1] =
+    [("Q2_LOCAL_EDITOR_SANDBOX_URL", LOCAL_EDITOR_SANDBOX_URL)];
 
 /// Configuration for the verify command.
 #[derive(Default)]
@@ -129,7 +136,8 @@ fn runs_feature_set_check(config: &VerifyConfig) -> bool {
 /// something to protect. Must list every step that shells out to `npm` or
 /// `node`; a step missing here can run under a mismatched Node unannounced.
 fn needs_node(config: &VerifyConfig) -> bool {
-    runs_css_lint(config)
+    config.include_e2e
+        || runs_css_lint(config)
         || !(config.skip_ts_packages_build
             && config.skip_hub_build
             && config.skip_hub_tests
@@ -921,6 +929,35 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
         );
     }
 
+    if config.include_e2e {
+        println!(
+            "\n━━━ Step 15/{}: Building editor profiles and running static local-editor E2E ━━━\n",
+            TOTAL_STEPS
+        );
+        run_command_with_env(
+            "npm",
+            &LOCAL_EDITOR_BUILD_ARGS,
+            &hub_client_dir,
+            None,
+            &[("Q2_LOCAL_EDITOR_SANDBOX_URL", LOCAL_EDITOR_SANDBOX_URL)],
+            "editor profile build failed",
+        )?;
+        run_command_with_env(
+            "npm",
+            &LOCAL_EDITOR_E2E_ARGS,
+            &hub_client_dir,
+            None,
+            &LOCAL_EDITOR_HARNESS_ENV,
+            "static local-editor Playwright E2E failed",
+        )?;
+        println!("✓ Static local-editor E2E complete");
+    } else {
+        println!(
+            "\n━━━ Step 15/{}: Skipping static local-editor E2E (--e2e not set) ━━━\n",
+            TOTAL_STEPS
+        );
+    }
+
     println!("\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
     println!("✓ All verification steps passed!");
     println!("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n");
@@ -959,13 +996,24 @@ fn run_command(
     rustflags: Option<&str>,
     error_msg: &str,
 ) -> Result<()> {
+    run_command_with_env(program, args, dir, rustflags, &[], error_msg)
+}
+
+fn run_command_with_env(
+    program: &str,
+    args: &[&str],
+    dir: &std::path::Path,
+    rustflags: Option<&str>,
+    env: &[(&str, &str)],
+    error_msg: &str,
+) -> Result<()> {
     // `nested_command` strips the outer `cargo xtask`'s package env vars so a
     // child cargo doesn't spuriously rebuild q2's TLS-stack closure (an
     // inherited CARGO_MANIFEST_DIR flips the `ring` build script dirty;
     // bd-awchm8w7), and on Windows runs `.cmd` shims like npm through `cmd /C`
     // so they resolve at all.
     let mut cmd = crate::util::nested_command(program);
-    cmd.args(args).current_dir(dir);
+    cmd.args(args).current_dir(dir).envs(env.iter().copied());
 
     if let Some(flags) = rustflags {
         cmd.env("RUSTFLAGS", flags);
@@ -1000,6 +1048,60 @@ mod tests {
             skip_css_lint: true,
             ..VerifyConfig::default()
         }
+    }
+
+    #[test]
+    fn local_editor_commands_match_ci_workflow() {
+        let workflow = include_str!("../../../.github/workflows/build-local-editor.yml");
+        let build = format!("run: npm {}", LOCAL_EDITOR_BUILD_ARGS.join(" "));
+        let e2e = format!("run: npm {}", LOCAL_EDITOR_E2E_ARGS.join(" "));
+        assert!(
+            workflow.contains(&build),
+            "build-local-editor.yml has no `{build}` step"
+        );
+        assert!(
+            workflow.contains(&e2e),
+            "build-local-editor.yml has no `{e2e}` step"
+        );
+        assert!(workflow.contains(LOCAL_EDITOR_SANDBOX_URL));
+    }
+
+    #[test]
+    fn local_editor_commands_run_inside_the_hub_client_workspace() {
+        assert_eq!(
+            LOCAL_EDITOR_BUILD_ARGS.as_slice(),
+            &["run", "build:editor-profiles"]
+        );
+        assert_eq!(
+            LOCAL_EDITOR_E2E_ARGS.as_slice(),
+            &["run", "test:e2e:local-editor"]
+        );
+        let workflow = include_str!("../../../.github/workflows/build-local-editor.yml");
+        assert!(
+            workflow.matches("working-directory: hub-client").count() >= 2,
+            "CI must use the same hub-client working directory as verify"
+        );
+    }
+
+    #[test]
+    fn local_editor_e2e_lets_the_loopback_harness_start_its_servers() {
+        assert_eq!(
+            LOCAL_EDITOR_HARNESS_ENV.as_slice(),
+            &[("Q2_LOCAL_EDITOR_SANDBOX_URL", LOCAL_EDITOR_SANDBOX_URL)]
+        );
+        assert!(
+            !LOCAL_EDITOR_HARNESS_ENV
+                .iter()
+                .any(|(key, _)| *key == "Q2_LOCAL_EDITOR_URL")
+        );
+    }
+
+    #[test]
+    fn local_editor_e2e_requires_node_even_when_other_npm_steps_are_skipped() {
+        assert!(needs_node(&VerifyConfig {
+            include_e2e: true,
+            ..all_npm_steps_skipped()
+        }));
     }
 
     #[test]

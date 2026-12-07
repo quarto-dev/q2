@@ -16,17 +16,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ModalDialog from './ModalDialog';
 import FolderPicker from './FolderPicker';
-import { DiagnosticList } from './DownloadAsControl';
+import DownloadAsControl, { DiagnosticList } from './DownloadAsControl';
 import { validateProjectPath } from './fileUpload';
 import { download, importDoc } from '../strings';
 import { getImportService, type ImportDiagnostic, type ImportOutcome, type ImportProgress } from '../pandoc/importService';
 import type { LoadProgress } from '../pandoc/pandocLoader';
 import type { UiState } from '../pandoc/pandocRunner';
 import { loadText } from '../pandoc/downloadText';
+import { useDownloadAs } from '../pandoc/useDownloadAs';
+import { saveBlob } from '../pandoc/saveBlob';
 import type { CommitResult } from '../services/importStorage';
 import { joinPath } from '../utils/uniquePath';
 import { isTaken, mediaDirFor, proposeImportName } from '../utils/importNames';
 import { groupDiagnostics } from '../utils/importReport';
+import { createImportRescueZip } from './importRescue';
 import './NewFileDialog.css';
 import './DownloadAsControl.css';
 import './ImportDialog.css';
@@ -68,7 +71,13 @@ type Phase =
   | { kind: 'form' }
   | { kind: 'importing'; stage: ImportProgress; load?: LoadProgress }
   | { kind: 'writing' }
-  | { kind: 'report'; ok: boolean; diagnostics: ImportDiagnostic[]; uiState?: UiState };
+  | { kind: 'report'; ok: boolean; diagnostics: ImportDiagnostic[]; uiState?: UiState }
+  | {
+      kind: 'rescue';
+      outcome: Extract<ImportOutcome, { ok: true }>;
+      qmdPath: string;
+      diagnostics: ImportDiagnostic[];
+    };
 
 function ImportForm({ request, folders, existingPaths, onClose, commit }: ImportDialogProps) {
   const { file } = request;
@@ -160,13 +169,16 @@ function ImportForm({ request, folders, existingPaths, onClose, commit }: Import
       result = await commit(outcome, newPath);
     } catch (err) {
       console.error('[import] storing the import failed:', err);
-      result = {
-        ok: false,
+      finish({
+        kind: 'rescue',
+        outcome,
+        qmdPath: newPath,
         diagnostics: [
           { origin: 'host', kind: 'error', code: 'import-write-failed', message: err instanceof Error ? err.message : String(err), path: newPath },
           ...outcome.diagnostics,
         ],
-      };
+      });
+      return;
     }
     if (!alive.current) return;
     if (result.ok && result.diagnostics.length === 0) {
@@ -192,7 +204,7 @@ function ImportForm({ request, folders, existingPaths, onClose, commit }: Import
   // ModalDialog sends Escape, the close button and a backdrop click here. While the writes run it does nothing.
   const handleClose = useCallback(() => {
     if (phase.kind === 'importing') cancel();
-    else if (phase.kind !== 'writing') onClose();
+    else if (phase.kind !== 'writing' && phase.kind !== 'rescue') onClose();
   }, [phase.kind, cancel, onClose]);
 
   return (
@@ -283,7 +295,73 @@ function ImportForm({ request, folders, existingPaths, onClose, commit }: Import
           </div>
         </>
       )}
+
+      {phase.kind === 'rescue' && (
+        <ImportRescue file={file} outcome={phase.outcome} qmdPath={phase.qmdPath} diagnostics={phase.diagnostics} />
+      )}
     </ModalDialog>
+  );
+}
+
+function ImportRescue({
+  file,
+  outcome,
+  qmdPath,
+  diagnostics,
+}: {
+  file: File;
+  outcome: Extract<ImportOutcome, { ok: true }>;
+  qmdPath: string;
+  diagnostics: ImportDiagnostic[];
+}) {
+  const downloadAs = useDownloadAs(qmdPath, outcome.qmd, true);
+  const [zipError, setZipError] = useState<string | null>(null);
+
+  const downloadZip = () => {
+    try {
+      const bytes = createImportRescueZip(outcome, qmdPath);
+      saveBlob(new Blob([bytes as BlobPart], { type: 'application/zip' }), 'project-rescue.zip');
+      setZipError(null);
+    } catch (error) {
+      setZipError(importDoc.rescueZipFailed(error instanceof Error ? error.message : String(error)));
+    }
+  };
+
+  return (
+    <>
+      <div className="dialog-content import-rescue">
+        <p className="import-rescue-warning" role="alert">
+          {importDoc.rescueWarning}
+        </p>
+        <ImportReport ok={false} diagnostics={diagnostics} headline={importDoc.rescueHeadline} />
+        {zipError && <p className="import-rescue-zip-error">{zipError}</p>}
+      </div>
+      <div className="dialog-actions import-rescue-actions">
+        <button className="qh-btn primary" onClick={downloadZip} autoFocus>
+          {importDoc.rescueProjectZip}
+        </button>
+        <button
+          className="qh-btn outline"
+          onClick={() => saveBlob(new Blob([outcome.qmd], { type: 'text/markdown;charset=utf-8' }), qmdPath.split('/').pop() ?? 'document.qmd')}
+        >
+          {importDoc.rescueQmd}
+        </button>
+        <button className="qh-btn outline" onClick={() => saveBlob(file, file.name)}>
+          {importDoc.rescueOriginal}
+        </button>
+        {downloadAs.formats.length > 0 && (
+          <DownloadAsControl
+            formats={downloadAs.formats}
+            status={downloadAs.status}
+            onSelect={downloadAs.start}
+            book={downloadAs.book}
+            onOpen={downloadAs.refreshBook}
+            onCancel={downloadAs.cancel}
+            onDismiss={downloadAs.dismiss}
+          />
+        )}
+      </div>
+    </>
   );
 }
 
@@ -302,19 +380,21 @@ function liveText(phase: Phase): string {
       return importDoc.writing;
     case 'report':
       return phase.ok ? (phase.diagnostics.length ? importDoc.reportSucceededWithNotes : importDoc.reportSucceeded) : importDoc.reportFailed;
+    case 'rescue':
+      return importDoc.rescueWarning;
     default:
       return '';
   }
 }
 
 /** The import report: diagnostics grouped by kind, the failure (if any) first. */
-export function ImportReport({ ok, diagnostics, uiState }: { ok: boolean; diagnostics: ImportDiagnostic[]; uiState?: UiState }) {
+export function ImportReport({ ok, diagnostics, uiState, headline }: { ok: boolean; diagnostics: ImportDiagnostic[]; uiState?: UiState; headline?: string }) {
   const groups = groupDiagnostics(diagnostics);
   // A loader or worker failure (offline, blocked worker, …) reads the same as in Download as.
   const uiText = uiState ? download.failed[uiState] : '';
   return (
     <div className="import-report" data-testid="import-report">
-      <p className="import-report-headline">{ok ? importDoc.reportSucceededWithNotes : importDoc.reportFailed}</p>
+      <p className="import-report-headline">{headline ?? (ok ? importDoc.reportSucceededWithNotes : importDoc.reportFailed)}</p>
       {uiText && <p className="import-report-failure">{uiText}</p>}
       {groups.errors.length > 0 && (
         <section className="import-report-group">
