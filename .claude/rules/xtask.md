@@ -29,6 +29,7 @@ paths:
 | `cargo xtask pandoc-check` | — | Check local pandoc against pampa's 4 version-gated oracle tests; print-only, reports the ceiling to bump on green |
 | `cargo xtask ts-test` | — | Regenerate, build, and test a tree-sitter grammar with a per-checkout compiled-grammar cache (use instead of bare `tree-sitter test`) |
 | `cargo xtask verify` | — | Full project verification (build + tests for Rust and hub-client) |
+| `cargo xtask build-ge-demo-image` | — | Build the git-epochs demo Docker image (`ge-demo:<commit>`, linux/arm64) from the shared bundle staging and the Linux `q2` |
 | `cargo xtask vendor-react` | — | Rebuild the vendored React ES modules under `resources/js/react/` after a `react`/`react-dom` bump |
 | `cargo xtask vendored outdated` | — | Query the upstream of every `track` asset in `resources/vendored.toml` and report what moved (network; `--json`, `--id`, `--group`) |
 

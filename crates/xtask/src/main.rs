@@ -24,6 +24,7 @@
 //! - `build-hub-mcp-bundle`: Build the self-contained hub MCP server bundle
 //! - `build-engine-host-bundle`: Build the committed engine-host-node.mjs bundle
 //! - `build-ts-bundle`: Build the committed ts-bundle.mjs driver for `q2 call build-ts-extension`
+//! - `build-ge-demo-image`: Build the git-epochs demo Docker image (linux/arm64)
 //! - `vendor-react`: Rebuild the vendored React ES modules under `resources/js/react/`
 //! - `vendored outdated`: Ask each vendored asset's upstream (per `resources/vendored.toml`) what is newer
 //! - `build-agents-docs`: Stage the rendered docs site for `q2 docs llms` and `q2 docs serve`
@@ -36,6 +37,7 @@ mod build_agents_docs;
 mod build_all;
 mod build_engine_host_bundle;
 mod build_ge_demo_bundle;
+mod build_ge_demo_image;
 mod build_hub_client_embed;
 mod build_hub_mcp_bundle;
 mod build_q2_preview_spa;
@@ -570,6 +572,25 @@ enum Command {
         sign_key: Option<std::path::PathBuf>,
     },
 
+    /// Build the git-epochs demo Docker image (linux/arm64).
+    ///
+    /// Stages the same pruned tree as `build-ge-demo-bundle`, adds the Linux
+    /// `q2` from `demo/image/build-q2.sh`, writes `MANIFEST.json` and runs
+    /// `docker build`. The image is tagged `ge-demo:<short commit>`.
+    BuildGeDemoImage {
+        /// Do not run `build-q2.sh`: fail with its command when
+        /// `target/linux-arm64/q2` is missing or built from another commit.
+        #[arg(long)]
+        skip_q2_build: bool,
+        /// Use `target/linux-arm64/q2` even when it was built from another
+        /// commit (the manifest records `q2Commit`); for quick iteration.
+        #[arg(long)]
+        allow_stale_q2: bool,
+        /// Where the staged tree goes (default `target/ge-demo-image`).
+        #[arg(long)]
+        out: Option<std::path::PathBuf>,
+    },
+
     /// Rebuild the vendored React ES modules under `resources/js/react/`
     /// from the workspace `node_modules` (bd-react-components-a8flgldm).
     /// Runs `build.mjs` then `check.mjs` (jsdom smoke). The files are
@@ -794,6 +815,15 @@ fn main() -> Result<()> {
             skip_build,
             out,
             sign_key,
+        }),
+        Command::BuildGeDemoImage {
+            skip_q2_build,
+            allow_stale_q2,
+            out,
+        } => build_ge_demo_image::run(build_ge_demo_image::Options {
+            skip_q2_build,
+            allow_stale_q2,
+            out,
         }),
         Command::VendorReact {} => vendor_react::run(),
         Command::Vendored {
