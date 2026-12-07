@@ -8,7 +8,7 @@
 # non-zero, so call it as `check_x || rc=$?`.
 #
 # Plan 3.1 of claude-notes/plans/2026-12-06-ge-demo-bundle-epic/ wrote the skeleton and --check; plan 3.2 added
-# --bootstrap; plan 3.3 adds the launcher.
+# --bootstrap; plan 3.3 added the launcher (the default action, stories, play, --cleanup).
 
 set -euo pipefail
 
@@ -33,14 +33,24 @@ BREW_BIN=""
 
 usage() {
   cat <<'USAGE'
-Usage: ./run-demo.sh [--check | --bootstrap [--yes] | --cleanup | --help]
+Usage: ./run-demo.sh [demo options...]
+       ./run-demo.sh stories [demo options...]
+       ./run-demo.sh play <preset> [demo options...]
+       ./run-demo.sh --check | --bootstrap [--yes] | --cleanup | --help
 
-  --check       Report each prerequisite, the display size and the command that fixes anything missing.
-                Changes nothing on this machine.
-  --bootstrap   Install what is missing, asking before each step. Homebrew itself is never installed for you.
-  --yes         With --bootstrap: do not ask before each install (required when stdin is not a terminal).
-  --cleanup     Remove the demo's temporary state (plan 3.3).
-  --help        Show this help.
+  (no arguments)   Check the prerequisites, then play every story from this bundle, one after another.
+  stories          The same, with demo options: --fast, --presets a,b, --keep-going, --dwell <ms>, --seed <n>,
+                   --screen <n>, --display <WxH>. A leading option such as --fast is forwarded as if stories were typed.
+  play <preset>    Start one preset for free play (the playground) instead of the scripted story. Presets:
+                   hub-browser, hub-vscode-host, hub-vscode-clone, vscode-share.
+  --check          Report each prerequisite, the display size and the command that fixes anything missing.
+                   Changes nothing on this machine.
+  --bootstrap      Install what is missing, asking before each step. Homebrew itself is never installed for you.
+  --yes            With --bootstrap: do not ask before each install (required when stdin is not a terminal).
+  --cleanup        List demo processes left running from this bundle and, after a yes, stop them.
+  --help           Show this help.
+
+State, caches and browsers stay inside this bundle (state/<preset>, cache/, browsers/). One run at a time.
 USAGE
 }
 
@@ -304,7 +314,7 @@ do_check() {
 
 RV_INSTALL_URL=https://a2-ai.github.io/rv-docs/install.sh
 
-# Everything the demo downloads or caches lives inside the bundle (D8). Plan 3.3 exports the same variables at run time.
+# Everything the demo downloads or caches lives inside the bundle (D8). The launcher exports the same variables at run time.
 export_cache_env() {
   export PLAYWRIGHT_BROWSERS_PATH="$BROWSERS_DIR"
   export UV_CACHE_DIR="$BUNDLE_ROOT/cache/uv"
@@ -443,8 +453,110 @@ do_bootstrap() {
   do_check
 }
 
+# ---- launcher ----
+
+STATE_DIR="$BUNDLE_ROOT/state"
+LOCK_FILE="$STATE_DIR/.lock"
+HAVE_LOCK=0
+
+release_lock() {
+  if [ "$HAVE_LOCK" = 1 ] && [ "$(cat "$LOCK_FILE" 2>/dev/null)" = "$$" ]; then
+    rm -f "$LOCK_FILE"
+  fi
+  HAVE_LOCK=0
+}
+
+# One run at a time: two runs share the state directory and VS Code's state. The demo's ports are random, so the lock is
+# a pid file rather than a listener check. A lock that names a dead pid is stale and is replaced.
+acquire_lock() {
+  local other
+  mkdir -p "$STATE_DIR"
+  if [ -f "$LOCK_FILE" ]; then
+    other=$(cat "$LOCK_FILE" 2>/dev/null || true)
+    case "$other" in
+      '' | *[!0-9]*) ;;
+      *)
+        if kill -0 "$other" 2>/dev/null; then
+          die "another run (pid $other) is already running from this bundle (lock: $LOCK_FILE). Stop it first, or run ./run-demo.sh --cleanup."
+        fi
+        ;;
+    esac
+  fi
+  echo "$$" >"$LOCK_FILE"
+  HAVE_LOCK=1
+  trap release_lock EXIT
+}
+
+# Run the checks quietly; on a failure, show the full report and the way to fix it, and do not start the demo.
+preflight() {
+  read_manifest
+  setup_path
+  check_brew >/dev/null 2>&1 || true
+  if ! QUIET=1 do_check >/dev/null; then
+    do_check || true
+    echo "Run ./run-demo.sh --bootstrap to install what is missing." >&2
+    return 1
+  fi
+  use_node_path
+}
+
+# run_demo <npm script> <args...>: the demo child, under caffeinate (the VS Code window is always headed, and a locked
+# screen or display sleep breaks every story). In bash a trap does not run while a foreground child runs, so the child
+# starts in the background and the script waits; a signal is forwarded as itself so that the demo tears down its windows
+# and processes (demo/launch.mjs).
+run_demo() {
+  local script=$1 pid rc=0
+  shift
+  export_cache_env
+  export Q2_BINARY="$BUNDLE_ROOT/bin/q2"
+  acquire_lock
+  cd "$REPO_DIR"
+  caffeinate -dimsu npm run "$script" -w quarto-hub-vscode -- "$@" &
+  pid=$!
+  trap 'kill -INT "$pid" 2>/dev/null' INT
+  trap 'kill -TERM "$pid" 2>/dev/null' TERM
+  trap 'kill -HUP "$pid" 2>/dev/null' HUP
+  wait "$pid" || rc=$?
+  trap - INT TERM HUP
+  # The first wait returns early when a trap fired; this one collects the child once it has stopped.
+  wait "$pid" 2>/dev/null || rc=$?
+  local f
+  for f in "$STATE_DIR"/*/logs/events.jsonl; do
+    [ -f "$f" ] && echo "event log: $f"
+  done
+  return "$rc"
+}
+
+do_cleanup() {
+  local lines pids="" line pid
+  lines=$(pgrep -fl "$BUNDLE_ROOT" 2>/dev/null || true)
+  while IFS= read -r line; do
+    pid=${line%% *}
+    case "$pid" in
+      '' | *[!0-9]*) continue ;;
+    esac
+    # This script's own command line names the bundle too.
+    [ "$pid" = "$$" ] && continue
+    echo "  $line"
+    pids="$pids $pid"
+  done <<<"$lines"
+  if [ -z "$pids" ]; then
+    echo "No orphaned demo processes from $BUNDLE_ROOT."
+    return 0
+  fi
+  echo "These processes run from $BUNDLE_ROOT."
+  if ask; then
+    # shellcheck disable=SC2086  # the pids are a word list on purpose
+    env kill -TERM $pids || true
+    echo "Sent TERM to:$pids"
+  else
+    echo "Left them running."
+  fi
+}
+
 # ---- main ----
 
+# Script flags come first. Any other leading option is a demo option and is forwarded as if `stories` had been typed.
 ACTION=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -457,16 +569,26 @@ while [ $# -gt 0 ]; do
       exit 0
       ;;
     -*)
-      echo "run-demo.sh: unknown flag: $1" >&2
-      usage >&2
-      exit 2
+      if [ -n "$ACTION" ]; then
+        echo "run-demo.sh: unknown flag: $1" >&2
+        usage >&2
+        exit 2
+      fi
+      ACTION=stories
+      break
       ;;
-    *) break ;;
+    stories | play)
+      [ -z "$ACTION" ] || die "$1 cannot be combined with --$ACTION."
+      ACTION=$1
+      shift
+      break
+      ;;
+    *) die "unknown command: $1 (see ./run-demo.sh --help)" ;;
   esac
   shift
 done
 
-case "$ACTION" in
+case "${ACTION:-stories}" in
   check)
     read_manifest
     setup_path
@@ -479,8 +601,23 @@ case "$ACTION" in
     do_bootstrap || rc=$?
     exit "$rc"
     ;;
-  *)
-    echo "run-demo.sh: ${ACTION:-running the demo} is not implemented yet." >&2
-    exit 2
+  cleanup)
+    do_cleanup
+    ;;
+  stories)
+    preflight || exit 1
+    rc=0
+    run_demo demo:all --root "$STATE_DIR" "$@" || rc=$?
+    exit "$rc"
+    ;;
+  play)
+    [ $# -gt 0 ] && [ "${1#-}" = "$1" ] || die "play needs a preset: ./run-demo.sh play <preset> [demo options...]"
+    PRESET=$1
+    shift
+    case "$PRESET" in */*) die "bad preset name: $PRESET" ;; esac
+    preflight || exit 1
+    rc=0
+    run_demo demo --preset "$PRESET" --root "$STATE_DIR/$PRESET" "$@" || rc=$?
+    exit "$rc"
     ;;
 esac

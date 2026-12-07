@@ -214,8 +214,8 @@ new_case "check runs no install command"
 run_script --check
 expect_true "calls.log is empty" "[ ! -s '$T/calls.log' ]"
 
-new_case "unknown flag"
-run_script --frobnicate
+new_case "unknown flag after a script flag is an error"
+run_script --check --frobnicate
 expect_rc 2
 expect_out 'unknown|Unknown'
 
@@ -224,11 +224,6 @@ run_script --help
 expect_rc 0
 expect_out '--check'
 expect_out '--bootstrap'
-
-new_case "default action not implemented"
-run_script
-expect_rc 2
-expect_out 'not implemented'
 
 # ---- one prerequisite missing at a time ----
 new_case "homebrew missing"
@@ -487,6 +482,191 @@ run_script --bootstrap --yes
 expect_rc 0
 expect_true "downloader got 9.9.9" "grep -q '^VSCODE=9.9.9$' '$T/env.log'"
 reset_knobs
+
+
+# ---- the launcher (plan 3.3) ----
+# Stubs for the demo child: npm logs its arguments and environment and writes an event log; caffeinate logs and then runs
+# the command it wraps. $T/npm.rc is the exit status npm returns.
+launch_stubs() {
+  stub "$T/stubs" npm 'echo "npm $*" >>"'"$T"'/calls.log"
+printf "Q2=%s PW=%s UV=%s RV=%s HTTPS=%s PATH1=%s CWD=%s LOCK=%s\n" "${Q2_BINARY:-}" "${PLAYWRIGHT_BROWSERS_PATH:-}" "${UV_CACHE_DIR:-}" "${RV_CACHE_DIR:-}" "${HTTPS_PROXY:-}" "${PATH%%:*}" "$PWD" "$([ -f "'"$T"'/bundle/state/.lock" ] && echo yes || echo no)" >>"'"$T"'/env.log"
+mkdir -p "'"$T"'/bundle/state/hub-browser/logs"; echo "{}" >"'"$T"'/bundle/state/hub-browser/logs/events.jsonl"
+echo "demo summary: 1 passed"
+exit "$(cat "'"$T"'/npm.rc" 2>/dev/null || echo 0)"'
+  stub "$T/stubs" caffeinate 'echo "caffeinate $*" >>"'"$T"'/calls.log"
+shift
+exec "$@"'
+  : >"$T/env.log"
+}
+
+new_case "launch: no arguments runs every story from the bundle"
+launch_stubs
+run_script
+BP=$(cd "$T/bundle" && pwd -P)
+expect_rc 0
+expect_true "npm ran demo:all with --root" "grep -qx 'npm run demo:all -w quarto-hub-vscode -- --root $BP/state' '$T/calls.log'"
+expect_true "demo child runs under caffeinate -dimsu" "grep -qx 'caffeinate -dimsu npm run demo:all -w quarto-hub-vscode -- --root $BP/state' '$T/calls.log'"
+expect_true "environment points into the bundle" "grep -q 'Q2=$BP/bin/q2 PW=$BP/browsers UV=$BP/cache/uv RV=$BP/cache/rv' '$T/env.log'"
+expect_true "npm ran in the repo" "grep -q 'CWD=$BP/repo ' '$T/env.log'"
+expect_no_out 'Homebrew'
+expect_out 'demo summary: 1 passed'
+expect_out 'state/hub-browser/logs/events.jsonl'
+expect_true "lock was held during the run" "grep -q 'LOCK=yes' '$T/env.log'"
+expect_true "lock is gone afterward" "[ ! -e '$T/bundle/state/.lock' ]"
+
+new_case "launch: PATH leads with the keg-only node"
+launch_stubs
+rm "$T/stubs/node"
+stub "$T/brewprefix/bin" node 'echo v24.2.0'
+run_script
+expect_rc 0
+expect_true "PATH leads with NODE_BIN_DIR" "grep -q 'PATH1=$T/brewprefix/bin ' '$T/env.log'"
+
+new_case "launch: stories forwards its options"
+launch_stubs
+run_script stories --fast --presets a,b
+BP=$(cd "$T/bundle" && pwd -P)
+expect_rc 0
+expect_true "options forwarded after --root" "grep -qx 'npm run demo:all -w quarto-hub-vscode -- --root $BP/state --fast --presets a,b' '$T/calls.log'"
+
+new_case "launch: a leading demo option is forwarded as if stories were typed"
+launch_stubs
+run_script --fast --presets a,b
+BP=$(cd "$T/bundle" && pwd -P)
+expect_rc 0
+expect_true "options forwarded after --root" "grep -qx 'npm run demo:all -w quarto-hub-vscode -- --root $BP/state --fast --presets a,b' '$T/calls.log'"
+
+new_case "launch: play runs one preset in the playground"
+launch_stubs
+run_script play hub-vscode-clone --seed 3
+BP=$(cd "$T/bundle" && pwd -P)
+expect_rc 0
+expect_true "npm run demo without --play" "grep -qx 'npm run demo -w quarto-hub-vscode -- --preset hub-vscode-clone --root $BP/state/hub-vscode-clone --seed 3' '$T/calls.log'"
+expect_true "no --play" "! grep -q -- '--play' '$T/calls.log'"
+
+new_case "launch: play needs a preset"
+launch_stubs
+run_script play
+expect_rc 2
+expect_out 'preset'
+expect_true "demo did not start" "! grep -q '^npm ' '$T/calls.log'"
+
+new_case "launch: an unknown preset is passed through"
+launch_stubs
+run_script play nonsense
+expect_rc 0
+expect_true "preset forwarded" "grep -q -- '--preset nonsense' '$T/calls.log'"
+
+new_case "launch: a failing check prints the bootstrap hint and does not start the demo"
+launch_stubs
+rm "$T/stubs/R"
+run_script
+expect_rc 1
+expect_out 'MISSING'
+expect_out '--bootstrap'
+expect_true "demo did not start" "! grep -q '^npm ' '$T/calls.log'"
+expect_true "no lock left" "[ ! -e '$T/bundle/state/.lock' ]"
+
+new_case "launch: the demo's exit status is the script's"
+launch_stubs
+echo 7 >"$T/npm.rc"
+run_script
+expect_rc 7
+
+new_case "launch: a lock naming a live pid refuses a second run"
+launch_stubs
+mkdir -p "$T/bundle/state"
+sleep 60 &
+LIVE=$!
+echo "$LIVE" >"$T/bundle/state/.lock"
+run_script
+kill "$LIVE" 2>/dev/null
+wait "$LIVE" 2>/dev/null
+expect_rc 2
+expect_out 'already running|lock'
+expect_out "$LIVE"
+expect_true "demo did not start" "! grep -q '^npm ' '$T/calls.log'"
+expect_true "the other run's lock is untouched" "[ \"\$(cat '$T/bundle/state/.lock')\" = '$LIVE' ]"
+
+new_case "launch: a lock naming a dead pid is replaced"
+launch_stubs
+mkdir -p "$T/bundle/state"
+true &
+DEAD=$!
+wait "$DEAD" 2>/dev/null
+echo "$DEAD" >"$T/bundle/state/.lock"
+run_script
+expect_rc 0
+expect_true "demo ran" "grep -q '^npm run demo:all' '$T/calls.log'"
+expect_true "lock removed on exit" "[ ! -e '$T/bundle/state/.lock' ]"
+
+new_case "launch: HTTPS_PROXY reaches the child"
+launch_stubs
+export HTTPS_PROXY=http://proxy.invalid:3128
+run_script
+expect_rc 0
+expect_true "child saw the proxy" "grep -q 'HTTPS=http://proxy.invalid:3128' '$T/env.log'"
+reset_knobs
+
+new_case "launch: --help prints the grammar and starts nothing"
+launch_stubs
+run_script --help
+expect_rc 0
+expect_out 'stories'
+expect_out 'play <preset>'
+expect_true "nothing ran" "[ ! -s '$T/calls.log' ]"
+
+new_case "launch: SIGTERM reaches the demo child and removes the lock"
+launch_stubs
+cat >"$T/stubs/npm" <<EOF
+#!/bin/bash
+trap 'echo "got TERM" >>"$T/sig.log"; exit 143' TERM
+echo started >>"$T/sig.log"
+while :; do sleep 0.2; done
+EOF
+chmod +x "$T/stubs/npm"
+: >"$T/sig.log"
+(
+  cd "$T/bundle" || exit 99
+  exec env -i PATH="$T/stubs:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$T/home" TMPDIR="${TMPDIR:-/tmp}" GE_DEMO_BREW_DIRS="$T/brewdir" \
+    /bin/bash "$T/bundle/run-demo.sh" </dev/null
+) >"$T/out.txt" 2>&1 &
+SPID=$!
+for _ in $(seq 1 50); do grep -q started "$T/sig.log" && break; sleep 0.2; done
+kill -TERM "$SPID"
+for _ in $(seq 1 50); do kill -0 "$SPID" 2>/dev/null || break; sleep 0.2; done
+kill -0 "$SPID" 2>/dev/null && kill -KILL "$SPID" 2>/dev/null
+wait "$SPID" 2>/dev/null
+RC=$?
+OUT=$(cat "$T/out.txt")
+expect_true "child got TERM" "grep -q 'got TERM' '$T/sig.log'"
+expect_true "lock removed" "[ ! -e '$T/bundle/state/.lock' ]"
+
+new_case "cleanup: n kills nothing"
+launch_stubs
+stub "$T/stubs" pgrep 'printf "111 /x/bundle/bin/q2 preview\n222 Electron --user-data-dir=%s/chromium\n" "'"$T"'/bundle"'
+stub "$T/stubs" kill 'echo "kill $*" >>"'"$T"'/kill.log"'
+: >"$T/kill.log"
+run_tty 'n\n' --cleanup
+expect_out '111'
+expect_out '222'
+expect_true "nothing killed" "[ ! -s '$T/kill.log' ]"
+
+new_case "cleanup: y kills both"
+launch_stubs
+stub "$T/stubs" pgrep 'printf "111 /x/bundle/bin/q2 preview\n222 Electron --user-data-dir=%s/chromium\n" "'"$T"'/bundle"'
+stub "$T/stubs" kill 'echo "kill $*" >>"'"$T"'/kill.log"'
+: >"$T/kill.log"
+run_tty 'y\n' --cleanup
+expect_rc 0
+expect_true "both pids killed" "grep -q '111' '$T/kill.log' && grep -q '222' '$T/kill.log'"
+
+new_case "cleanup: nothing orphaned"
+launch_stubs
+stub "$T/stubs" pgrep 'exit 1'
+run_tty '\004' --cleanup
+expect_rc 0
+expect_out 'No orphaned|no orphaned|Nothing'
 
 
 echo
