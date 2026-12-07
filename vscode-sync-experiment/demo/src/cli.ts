@@ -1,7 +1,8 @@
 /** The launcher (`npm run demo -w quarto-hub-vscode -- --preset hub-browser [options]`). */
 import { createInterface } from 'node:readline';
 import { Demo, defaultOptions } from './demo';
-import { runStory, StoryFailure, type DriverEnv } from './driver';
+import { runStory, StoryFailure, type DriverEnv, type StoryResult } from './driver';
+import { createHandoff } from './handoff';
 import { storyFor } from '../stories';
 import { endPlan } from './ending';
 import { parseLauncherArgs } from './launcher-args';
@@ -18,6 +19,8 @@ const USAGE = `usage: npm run demo -w quarto-hub-vscode -- [options]
   --headless             do not show the browser windows (unattended runs; the tests always use it)
   --exit                 end the run when the story ends instead of staying up for free play (exit code 0, or 1 if a
                          step failed), so stories can run one after another without Ctrl-C
+While a paced story plays without --exit, Ctrl-] in the host terminal (click it first) leaves the story at the end of the current step and
+keeps every window for free play.
   --linger <ms>          with --exit: how long to leave the windows up first (default 5000)
   --timeout <seconds>    end the run this long after the first editor window is up, whatever the story is doing
                          (teardown as usual, exit code 0): a quick boot-look-quit cycle for repeating a run
@@ -28,9 +31,19 @@ const USAGE = `usage: npm run demo -w quarto-hub-vscode -- [options]
   --root <dir>           demo root directory
 `;
 
-export async function playStory(d: Demo): Promise<void> {
+/** `handoff`: honor Ctrl-] in the host terminal (plan 6.1). The launcher turns it off with `--exit` and `--fast`, which end the run by themselves. */
+export async function playStory(d: Demo, o: { handoff?: boolean } = {}): Promise<StoryResult> {
+  const handoff = o.handoff && !d.o.fast ? createHandoff() : undefined;
   const keyWaiters: (() => void)[] = [];
-  d.hostTerminal.onInput(() => keyWaiters.splice(0).forEach((f) => f()));
+  d.hostTerminal.onInput((data) => {
+    if (handoff) return handoff.onInput(data);
+    keyWaiters.splice(0).forEach((f) => f());
+  });
+  if (handoff) {
+    const hint = 'Click this terminal and press Ctrl-] to leave the story and keep the windows';
+    console.log(hint);
+    d.say('narration', hint);
+  }
   const env: DriverEnv = {
     caption: (t) => d.say('caption', t),
     type: (c, who) => d.type(c, who),
@@ -40,10 +53,26 @@ export async function playStory(d: Demo): Promise<void> {
       d.say('warning', `FAILED ${t}`);
     },
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
-    waitKey: () => new Promise<void>((r) => keyWaiters.push(r)),
+    waitKey: () => (handoff ? handoff.waitKey() : new Promise<void>((r) => keyWaiters.push(r))),
+    handoff,
     log: (e) => d.record('story', e.result, e.id, e),
   };
-  await runStory(storyFor(d), env, { pace: d.o.pace, dwellMs: d.o.dwellMs, fast: d.o.fast });
+  try {
+    const result = await runStory(storyFor(d), env, { pace: d.o.pace, dwellMs: d.o.dwellMs, fast: d.o.fast });
+    if (result.handedOff) {
+      d.record('story', 'handoff', result.handoffAfter ?? 'start');
+      d.clearStrip(); // the hint no longer applies
+      d.say('narration', result.handoffAfter ? `You left the story after ${result.handoffAfter}. The windows are yours.` : 'You left the story before the first step. The windows are yours.');
+    } else if (handoff) d.clearStrip();
+    return result;
+  } finally {
+    handoff?.end(); // Ctrl-] is ordinary input again once the story is over
+  }
+}
+
+function handoff_message(r: StoryResult): string {
+  if (!r.handedOff) return 'story finished';
+  return r.handoffAfter ? `story left after step ${r.handoffAfter}; the windows stay up for free play` : 'story left before the first step; the windows stay up for free play';
 }
 
 async function main() {
@@ -78,9 +107,9 @@ async function main() {
     }
     console.log(`demo root: ${d.root}\nevent log: ${d.logs}/events.jsonl\nhub: ${d.hubUrl || '(started by the story)'}`);
     if (play) {
-      await playStory(d);
+      const result = await playStory(d, { handoff: !a.exit });
       await d.recordFinalState();
-      console.log('story finished');
+      console.log(handoff_message(result));
     }
     const end = endPlan({ play, fast: !!a.options.fast, exit: a.exit, linger: a.linger });
     if (end.lingerMs > 0) {

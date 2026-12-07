@@ -66,7 +66,7 @@ as Myra (or Maurice, in the presets that have his terminal). With `--play` it ru
 
 | Option | Meaning |
 |---|---|
-| `--play` | Run the scripted story instead of free play. |
+| `--play` | Run the scripted story instead of free play. When the story ends, the windows stay up for free play (unless you pass `--exit`). While a paced story plays, click the host terminal and press Ctrl-] to leave the story at the end of the current step; every window stays open for free play. Ctrl-] does nothing with `--exit` or `--fast`. |
 | `--pace auto\|key` | `auto` waits a dwell after each beat; `key` waits for a key press in the host terminal. Default `auto`. |
 | `--dwell <ms>` | The dwell of `auto` (default 2500). |
 | `--captions inline\|strip\|both\|off` | Where the story's narration captions go (default `inline`, in italics in the terminal). |

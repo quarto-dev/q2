@@ -35,7 +35,7 @@ usage() {
   cat <<'USAGE'
 Usage: ./run-demo.sh [demo options...]
        ./run-demo.sh stories [demo options...]
-       ./run-demo.sh play <preset> [demo options...]
+       ./run-demo.sh play <preset> [--story] [demo options...]
        ./run-demo.sh --check | --bootstrap [--yes] | --cleanup | --help
 
   (no arguments)   Check the prerequisites, then play every story from this bundle, one after another.
@@ -43,6 +43,9 @@ Usage: ./run-demo.sh [demo options...]
                    --screen <n>, --display <WxH>. A leading option such as --fast is forwarded as if stories were typed.
   play <preset>    Start one preset for free play (the playground) instead of the scripted story. Presets:
                    hub-browser, hub-vscode-host, hub-vscode-clone, vscode-share.
+  play <preset> --story
+                   Play the preset's story first, then keep the windows for free play. Click the host terminal, then press
+                   Ctrl-] to leave the story early and keep the windows as they are. Not with --fast.
   --check          Report each prerequisite, the display size and the command that fixes anything missing.
                    Changes nothing on this machine.
   --bootstrap      Install what is missing, asking before each step. Homebrew itself is never installed for you.
@@ -615,6 +618,24 @@ case "${ACTION:-stories}" in
     PRESET=$1
     shift
     case "$PRESET" in */*) die "bad preset name: $PRESET" ;; esac
+    # --story is the friendlier spelling of the launcher's --play (the story, then free play). --fast ends the run after
+    # the story, so there is no free play to hand over to.
+    story=0
+    has_fast=0
+    rest=()
+    for a in "$@"; do
+      case "$a" in
+        --story) story=1 ;;
+        *)
+          [ "$a" = --fast ] && has_fast=1
+          rest+=("$a")
+          ;;
+      esac
+    done
+    if [ "$story" = 1 ]; then
+      [ "$has_fast" = 0 ] || die "--story and --fast cannot be combined: --fast ends the run after the story, so there is no free play to hand over to."
+      set -- --play ${rest[@]+"${rest[@]}"}
+    fi
     preflight || exit 1
     rc=0
     run_demo demo --preset "$PRESET" --root "$STATE_DIR/$PRESET" "$@" || rc=$?

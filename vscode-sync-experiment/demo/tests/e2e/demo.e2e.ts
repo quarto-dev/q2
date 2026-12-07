@@ -3,6 +3,7 @@
  * (`Demo`): a real hub, a real shell in a PTY, the xterm.js page, real git, and the real R and Python engines.
  */
 import { test, expect } from '@playwright/test';
+import WebSocket from 'ws';
 import { editorText, noticeLocator } from '../../../../q2-preview-spa/e2e/helpers/editor';
 import { StoryFailure } from '../../src/driver';
 import { storyFor } from '../../stories';
@@ -166,4 +167,31 @@ test('E7b: layout: the VS Code windows report the bounds the layout computed (he
   const hb = await h.vscode.host!.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.getBounds());
   const hr = h.layout.hostEditor;
   expect(hb).toEqual({ x: hr.left, y: hr.top, width: hr.width, height: hr.height });
+});
+
+test('E9: Ctrl-] in the host terminal leaves a paced story at a step boundary; the windows stay and the terminal takes input (plan 6.1)', async () => {
+  const d = await startDemo({ preset: 'hub-browser', typedHub: true, dwellMs: 3000 });
+  // A viewer's terminal page: a WebSocket client that sends keystrokes as xterm.js does (Ctrl-] is 0x1d).
+  const ws = new WebSocket(d.hostTerminal.url);
+  await new Promise<void>((r, j) => (ws.once('open', () => r()), ws.once('error', j)));
+  const story = playStory(d, { handoff: true });
+  await expect.poll(() => storyLog(d).length, { timeout: 120_000 }).toBeGreaterThan(0);
+  ws.send(JSON.stringify({ type: 'input', data: '\x1d' }));
+  const result = await story;
+  const done = storyLog(d).filter((e) => e.kind === 'pass' || e.kind === 'fail');
+  expect(result.handedOff).toBe(true);
+  expect(storyLog(d).at(-1)).toMatchObject({ kind: 'handoff', summary: result.handoffAfter });
+  expect(result.handoffAfter).toBe(done.at(-1)!.summary);
+  expect(done.length).toBeLessThan(storyFor(d).length);
+  expect(d.events.filter((e) => e.kind === 'fail')).toEqual([]);
+  // The strip no longer offers the key (the story is over) and says where the story was left.
+  const strip = d.strip.lines().join('\n');
+  expect(strip).not.toContain('Ctrl-]');
+  expect(strip).toContain(`left the story after ${result.handoffAfter}`);
+  // The key was consumed, not typed into the shell, and the terminal and the open windows still work.
+  expect(d.hostTerminal.output()).not.toContain('\x1d');
+  ws.send(JSON.stringify({ type: 'input', data: 'echo handoff-ok-$((6*7))\r' }));
+  await expect.poll(() => d.hostTerminal.output(), { timeout: 10_000 }).toContain('handoff-ok-42');
+  expect(d.hostEditor!.page.isClosed()).toBe(false);
+  ws.close();
 });

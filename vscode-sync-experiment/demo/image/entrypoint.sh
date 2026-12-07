@@ -38,13 +38,17 @@ Usage: docker run --rm --init --shm-size=2g [-v "$PWD/out:/out"] <image> <comman
   play <preset> [options]
                       Start one preset for free play instead of the scripted story. Presets: hub-browser,
                       hub-vscode-host, hub-vscode-clone, vscode-share. It holds until the container stops.
+  play <preset> --story [options]
+                      Play the preset's story first, then keep the windows for free play. Click the host terminal, then press
+                      Ctrl-] to leave the story early and keep the windows as they are. --story cannot be combined
+                      with --fast. Other options (--pace key, --dwell <ms>, --seed <n>) are forwarded.
   shell               Start the display and the window manager, then a zsh shell.
   --help              Show this help.
 
 Open the printed viewer address in a browser to watch and use the desktop. Publish the viewer port to localhost only:
   docker run --rm --init --shm-size=2g -p 127.0.0.1:6080:6080 <image> ...
-The desktop is Linux: press Control, not Command, for copy, paste and the editors' shortcuts. A paced stories run waits up
-to 300 seconds for a viewer; --fast and GE_DEMO_WAIT=0 do not wait.
+The desktop is Linux: press Control, not Command, for copy, paste and the editors' shortcuts. A paced stories run, and play --story,
+wait up to 300 seconds for a viewer; --fast and GE_DEMO_WAIT=0 do not wait.
 
 Environment: DISPLAY_SIZE (WxH, both at least 800; default 1920x1200) sets the virtual display and is passed to the demo
 as --display. If /out is a mounted directory, each state/*/logs is copied there when the demo ends.
@@ -58,6 +62,7 @@ die() {
 
 # The command is parsed before anything starts, so a typo costs no display.
 CMD=stories
+STORY=0
 case "${1:-}" in
   --help | -h)
     usage
@@ -73,6 +78,23 @@ case "${1:-}" in
     shift
     case "$PRESET" in */* | .*) die "bad preset name: $PRESET" ;; esac
     CMD=play
+    # --story is the friendlier spelling of the launcher's --play (the story, then free play): take it out of the
+    # arguments and put --play in front of the rest. --fast ends the run after the story, so there is nothing to hold.
+    has_fast=0
+    rest=()
+    for a in "$@"; do
+      case "$a" in
+        --story) STORY=1 ;;
+        *)
+          [ "$a" = --fast ] && has_fast=1
+          rest+=("$a")
+          ;;
+      esac
+    done
+    if [ "$STORY" = 1 ]; then
+      [ "$has_fast" = 0 ] || die "--story and --fast cannot be combined: --fast ends the run after the story, so there is no free play to hand over to"
+      set -- --play ${rest[@]+"${rest[@]}"}
+    fi
     ;;
   shell)
     shift
@@ -148,10 +170,10 @@ WEBSOCKIFY_PID=$!
 echo "viewer: $VIEWER_URL"
 echo "        (the desktop is Linux: use Control, not Command, for copy, paste and shortcuts)"
 
-# A paced story run that starts before anyone watches is missed, so wait for a connection on the VNC port. websockify
+# A paced story run (stories, or play --story) that starts before anyone watches is missed, so wait for a connection on the VNC port. websockify
 # connects to x11vnc only when a browser's WebSocket opens, so an HTTP request for vnc.html does not count.
 paced=0
-if [ "$CMD" = stories ] && [ "$WAIT_FOR_VIEWER" != 0 ]; then
+if { [ "$CMD" = stories ] || [ "$STORY" = 1 ]; } && [ "$WAIT_FOR_VIEWER" != 0 ]; then
   paced=1
   for a in "$@"; do [ "$a" = --fast ] && paced=0; done
 fi

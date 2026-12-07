@@ -76,6 +76,7 @@ The commands:
 | `IMAGE stories --fast` | The same checks with no pacing, captions, or typing delay, and no wait for a viewer. |
 | `IMAGE stories --presets hub-browser` | Only the presets you name, comma separated. |
 | `IMAGE play hub-browser` | **Playground**: start one preset and type in its terminal yourself. Also `hub-vscode-host`, `hub-vscode-clone`, and `vscode-share`. It runs until you stop the container. |
+| `IMAGE play hub-browser --story` | **Story, then playground**: play the preset's story, then keep the windows for you to use. Like a paced `stories` run, it waits for a viewer first. To leave the story early, click the terminal window (the keys go to the window you clicked last), then press Ctrl-]: the story stops at the end of the current step, and the windows stay as they are. If your browser captures the key, turn on **Ctrl** in the noVNC toolbar and press `]`. Not with `--fast`. |
 | `IMAGE shell` | The desktop and a shell. Add `-t` to `docker run`. |
 
 Add `-e DISPLAY_SIZE=WxH` before `IMAGE` to change the virtual display. The default is **1920x1200**, which scales to fit

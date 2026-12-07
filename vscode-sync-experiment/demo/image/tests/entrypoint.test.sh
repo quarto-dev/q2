@@ -121,6 +121,47 @@ expect_rc 0
 expect_call 'npm run demo -w quarto-hub-vscode -- --preset hub-vscode-host --root '"$T"'/home/state/hub-vscode-host --display 1920x1200'
 expect_no_call '--play'
 
+new_case "play --story maps to the story with free play after it"
+run_ep play hub-browser --story
+expect_rc 0
+expect_call 'npm run demo -w quarto-hub-vscode -- --preset hub-browser --root '"$T"'/home/state/hub-browser --display 1920x1200 --play$'
+expect_no_call '--story'
+expect_no_call '--exit'
+expect_no_call '--fast'
+
+new_case "play --story keeps other forwarded options in order"
+run_ep play hub-vscode-host --story --pace key
+expect_rc 0
+expect_call '--display 1920x1200 --play --pace key$'
+
+new_case "play --story --fast is rejected before anything starts"
+run_ep play hub-browser --story --fast
+expect_rc 2
+expect_out '--story and --fast'
+expect_no_call '^Xvfb'
+expect_no_call '^npm'
+
+new_case "play --fast --story is rejected too"
+run_ep play hub-browser --fast --story
+expect_rc 2
+expect_no_call '^Xvfb'
+
+new_case "play without --story is unchanged"
+run_ep play hub-browser --pace key
+expect_rc 0
+expect_call 'npm run demo -w quarto-hub-vscode -- --preset hub-browser --root '"$T"'/home/state/hub-browser --display 1920x1200 --pace key$'
+expect_no_call '--play'
+
+new_case "stories does not treat --story specially"
+run_ep stories --story
+expect_rc 0
+expect_call 'demo:all .* --story$'
+
+new_case "help mentions play --story and the handoff key"
+run_ep --help
+expect_out 'play <preset> .*--story|--story'
+expect_out 'Ctrl-]'
+
 new_case "play needs a preset"
 run_ep play
 expect_rc 2
@@ -226,6 +267,28 @@ new_case "stories --fast does not wait"
 WAIT_ENV=1 TIMEOUT_ENV=1 run_ep stories --fast
 expect_rc 0
 expect_call '^npm run demo:all'
+expect_no_call '^ss '
+
+new_case "play --story waits for a viewer, then counts down and starts"
+touch "$T/pending"
+( sleep 1; touch "$T/viewer" ) &
+WAIT_ENV=1 COUNTDOWN_ENV=2 run_ep play hub-browser --story
+wait
+expect_rc 0
+expect_out 'waiting for a viewer at http://127\.0\.0\.1:6080/vnc\.html'
+expect_out 'starting in 2'
+expect_call '^ss -Htn state established'
+expect_call '^npm run demo -w quarto-hub-vscode .* --play$'
+
+new_case "play --story with no viewer in time does not start"
+WAIT_ENV=1 TIMEOUT_ENV=1 run_ep play hub-browser --story
+expect_true "exit is non-zero (got $RC)" '[ "$RC" -ne 0 ]'
+expect_out 'no viewer connected'
+expect_no_call '^npm'
+
+new_case "play --story with GE_DEMO_WAIT=0 does not wait"
+WAIT_ENV=0 TIMEOUT_ENV=1 run_ep play hub-browser --story
+expect_rc 0
 expect_no_call '^ss '
 
 new_case "play does not wait"

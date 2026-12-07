@@ -129,6 +129,7 @@ The stories play in this order:
 | `./run-demo.sh stories --fast` | Runs the same checks with no pacing, captions, or typing delay (a few minutes). |
 | `./run-demo.sh stories --presets hub-browser` | Plays only the presets you name, separated by commas. |
 | `./run-demo.sh play hub-browser` | **Playground.** Starts one preset and leaves you to type in its terminal. The presets are `hub-browser`, `hub-vscode-host`, `hub-vscode-clone`, and `vscode-share`. Ctrl-C ends it. |
+| `./run-demo.sh play hub-browser --story` | **Story, then playground.** Plays the preset's story, then leaves the windows open for you to type in. To leave the story early, click the terminal window, then press Ctrl-]: the story stops at the end of the current step, and the windows stay as they are. Not with `--fast`. Ctrl-C ends it. |
 | `--screen N` (with `stories` or `play`) | Puts the windows on monitor `N` (default 0, the main one). An index past the last monitor is an error. |
 | `--display WxH` | Pretends the display has that size, so you can see how the layout scales. |
 | `--cleanup` | Lists demo processes that a run from this bundle left behind and, after you answer yes, stops them. |

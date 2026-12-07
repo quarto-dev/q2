@@ -22,6 +22,9 @@ Open <http://127.0.0.1:6080/vnc.html?autoconnect=true&resize=scale&reconnect=tru
 
 Inside the desktop, press Control, not Command, for copy, paste, and the editors' shortcuts.
 
+To keep the windows after a story, replace `stories` with `play hub-browser --story`. Click the terminal window, then press Ctrl-],
+to leave the story early.
+
 ### Pulling from GHCR
 
 The image is also published as `{{ref}}`. While the package is private, sign in first with a token that has the

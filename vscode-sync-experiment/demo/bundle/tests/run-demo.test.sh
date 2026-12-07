@@ -544,6 +544,46 @@ expect_rc 0
 expect_true "npm run demo without --play" "grep -qx 'npm run demo -w quarto-hub-vscode -- --preset hub-vscode-clone --root $BP/state/hub-vscode-clone --seed 3' '$T/calls.log'"
 expect_true "no --play" "! grep -q -- '--play' '$T/calls.log'"
 
+new_case "launch: play --story runs the story, then free play"
+launch_stubs
+run_script play hub-browser --story
+BP=$(cd "$T/bundle" && pwd -P)
+expect_rc 0
+expect_true "story becomes --play, in front of the other options" "grep -qx 'npm run demo -w quarto-hub-vscode -- --preset hub-browser --root $BP/state/hub-browser --play' '$T/calls.log'"
+expect_true "no --story, --exit or --fast" "! grep -qE -- '--(story|exit|fast)' '$T/calls.log'"
+
+new_case "launch: play --story keeps the other options"
+launch_stubs
+run_script play hub-vscode-host --story --pace key --seed 3
+BP=$(cd "$T/bundle" && pwd -P)
+expect_rc 0
+expect_true "options after --play" "grep -qx 'npm run demo -w quarto-hub-vscode -- --preset hub-vscode-host --root $BP/state/hub-vscode-host --play --pace key --seed 3' '$T/calls.log'"
+
+new_case "launch: play --story --fast is rejected and starts nothing"
+launch_stubs
+run_script play hub-browser --story --fast
+expect_rc 2
+expect_out '--story and --fast'
+expect_true "demo did not start" "! grep -q '^npm ' '$T/calls.log'"
+
+new_case "launch: play --fast --story is rejected too"
+launch_stubs
+run_script play hub-browser --fast --story
+expect_rc 2
+expect_true "demo did not start" "! grep -q '^npm ' '$T/calls.log'"
+
+new_case "launch: plain play with --fast is unchanged"
+launch_stubs
+run_script play hub-browser --fast
+expect_rc 0
+expect_true "--fast forwarded" "grep -q -- '--preset hub-browser .*--fast' '$T/calls.log'"
+
+new_case "launch: stories does not treat --story specially"
+launch_stubs
+run_script stories --story
+expect_rc 0
+expect_true "forwarded as typed" "grep -q 'demo:all .*--story' '$T/calls.log'"
+
 new_case "launch: play needs a preset"
 launch_stubs
 run_script play
@@ -614,6 +654,8 @@ run_script --help
 expect_rc 0
 expect_out 'stories'
 expect_out 'play <preset>'
+expect_out 'play <preset> --story'
+expect_out 'Ctrl-]'
 expect_true "nothing ran" "[ ! -s '$T/calls.log' ]"
 
 new_case "launch: SIGTERM reaches the demo child and removes the lock"

@@ -127,3 +127,31 @@ describe('terminal server (DM2)', () => {
     c.ws.close();
   });
 });
+
+describe('terminal server input interception (plan 6.1)', () => {
+  it('passes the page\'s keystrokes to onInput, and a handler that returns true keeps them from the shell', async () => {
+    const { s } = await start({ shell: '/bin/cat' });
+    const seen: string[] = [];
+    s.onInput((data) => {
+      seen.push(data);
+      return data === '\x1d';
+    });
+    const c = await connect(s.url);
+    c.ws.send(JSON.stringify({ type: 'input', data: 'ab' }));
+    c.ws.send(JSON.stringify({ type: 'input', data: '\x1d' }));
+    c.ws.send(JSON.stringify({ type: 'input', data: 'cd\r' }));
+    await until(() => c.out().includes('cd'));
+    expect(seen).toEqual(['ab', '\x1d', 'cd\r']);
+    expect(c.out()).not.toContain('\x1d');
+    expect(s.output()).not.toContain('\x1d');
+  });
+
+  it('the demo\'s own typing never reaches onInput', async () => {
+    const { s } = await start({ shell: '/bin/cat' });
+    const seen: string[] = [];
+    s.onInput((data) => void seen.push(data));
+    await s.type('hello', { charDelayMs: 0 });
+    s.write('\x1d');
+    expect(seen).toEqual([]);
+  });
+});

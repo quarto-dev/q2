@@ -53,8 +53,11 @@ export interface TerminalServer {
   onCommand(cb: (line: string) => void): void;
   /** Everything the PTY has printed so far (bounded), for checks and for late-connecting pages. */
   output(): string;
-  /** Called for every keystroke message a page sends (not for `type`/`write`): the key pacing of the driver. */
-  onInput(cb: () => void): void;
+  /**
+   * Called with the data of every keystroke message a page sends (not for `type`/`write`): the key pacing of the driver
+   * and the handoff key. A callback that returns true consumes the data: it is not written to the PTY.
+   */
+  onInput(cb: (data: string) => boolean | void): void;
   /** Show text on the terminal display without sending it to the PTY. */
   display(data: string): void;
   strip(lines: string[]): void;
@@ -103,7 +106,7 @@ export async function startTerminalServer(o: TerminalServerOptions): Promise<Ter
     for (const c of clients) c.send(msg);
   });
 
-  const inputs: (() => void)[] = [];
+  const inputs: ((data: string) => boolean | void)[] = [];
   let lastStrip: string[] | undefined;
   let lineBuf = '';
   const feed = (data: string) => {
@@ -152,9 +155,13 @@ export async function startTerminalServer(o: TerminalServerOptions): Promise<Ter
           return;
         }
         if (m.type === 'input' && typeof m.data === 'string') {
-          inputs.forEach((cb) => cb());
-          feed(m.data);
-          term.write(m.data);
+          const data = m.data;
+          // Every callback sees the data (no short-circuit); one that consumes it keeps it from the shell.
+          const consumed = inputs.map((cb) => cb(data)).some((r) => r === true);
+          if (!consumed) {
+            feed(data);
+            term.write(data);
+          }
         } else if (m.type === 'resize' && m.cols && m.rows) term.resize(m.cols, m.rows);
       });
     });
