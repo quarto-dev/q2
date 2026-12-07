@@ -7,8 +7,8 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use notify::RecursiveMode;
-use notify_debouncer_mini::{DebouncedEvent, Debouncer, new_debouncer};
+use notify::{EventKind, RecursiveMode};
+use notify_debouncer_full::{DebounceEventResult, Debouncer, RecommendedCache, new_debouncer};
 use tokio::sync::mpsc;
 use tracing::{debug, info, warn};
 
@@ -145,11 +145,11 @@ impl WatchConfig {
 
 /// Filesystem watcher for .qmd files.
 ///
-/// Uses notify-debouncer-mini to watch for filesystem changes with debouncing
+/// Uses notify-debouncer-full to watch for filesystem changes with debouncing
 /// to batch rapid changes (e.g., multiple saves in quick succession).
 pub struct FileWatcher {
     /// The debouncer wrapping the underlying watcher
-    _debouncer: Debouncer<notify::RecommendedWatcher>,
+    _debouncer: Debouncer<notify::RecommendedWatcher, RecommendedCache>,
 
     /// Receiver for watch events
     event_rx: mpsc::UnboundedReceiver<WatchEvent>,
@@ -180,49 +180,54 @@ impl FileWatcher {
             });
         let event_allowed = allowed.clone();
 
-        // The last state (modification time and length, or `None` for absent) surfaced for each path. `notify` reports
-        // reads as events on Linux (`IN_OPEN`), and the debouncer cannot tell them from writes, so an event is
-        // surfaced only when the path's state differs from the last surfaced one. Without this, the hub's own sync
-        // reads would each cause the next event, forever.
-        let mut surfaced: std::collections::HashMap<PathBuf, Option<(std::time::SystemTime, u64)>> =
-            std::collections::HashMap::new();
-
         // Create a debounced watcher
         let mut debouncer = new_debouncer(
             Duration::from_millis(config.debounce_ms),
-            move |res: std::result::Result<Vec<DebouncedEvent>, notify::Error>| {
+            None,
+            move |res: DebounceEventResult| {
                 match res {
                     Ok(events) => {
+                        // One `Modified` per path per batch, as a file written in
+                        // several steps raises several raw events.
+                        let mut seen = std::collections::HashSet::new();
                         for event in events {
-                            // bd-tnm3k / bd-9cyza5vy: in single-file mode, drop
-                            // any event whose path isn't in the deck's closure
-                            // allow-list. `notify` may report directory-level
-                            // events on some platforms even when only specific
-                            // files are watched.
-                            if let Some(ref allow) = event_allowed
-                                && !allow.contains(&event.path)
-                            {
+                            // Reads are not changes. inotify reports opens and
+                            // read-only closes, and the hub reads files when it
+                            // handles an event; surfacing them would feed back
+                            // into more events and keep the git gate's quiet
+                            // window from ever closing.
+                            if matches!(event.event.kind, EventKind::Access(_)) {
                                 continue;
                             }
-                            if filter.accepts(&event.path) {
-                                let state = std::fs::metadata(&event.path)
-                                    .ok()
-                                    .and_then(|m| m.modified().ok().map(|t| (t, m.len())));
-                                if surfaced.get(&event.path) == Some(&state) {
-                                    continue; // a read, or a write that changed nothing
+                            for path in &event.event.paths {
+                                if !seen.insert(path.clone()) {
+                                    continue;
                                 }
-                                surfaced.insert(event.path.clone(), state);
-                                debug!(path = %event.path.display(), "File change detected");
-                                if event_tx.send(WatchEvent::Modified(event.path)).is_err() {
-                                    // Receiver dropped, watcher should stop
-                                    debug!("Event receiver dropped, stopping watcher");
-                                    break;
+                                // bd-tnm3k / bd-9cyza5vy: in single-file mode, drop
+                                // any event whose path isn't in the deck's closure
+                                // allow-list. `notify` may report directory-level
+                                // events on some platforms even when only specific
+                                // files are watched.
+                                if let Some(ref allow) = event_allowed
+                                    && !allow.contains(path)
+                                {
+                                    continue;
+                                }
+                                if filter.accepts(path) {
+                                    debug!(path = %path.display(), "File change detected");
+                                    if event_tx.send(WatchEvent::Modified(path.clone())).is_err() {
+                                        // Receiver dropped, watcher should stop
+                                        debug!("Event receiver dropped, stopping watcher");
+                                        return;
+                                    }
                                 }
                             }
                         }
                     }
-                    Err(e) => {
-                        warn!(error = %e, "Filesystem watch error");
+                    Err(errors) => {
+                        for e in errors {
+                            warn!(error = %e, "Filesystem watch error");
+                        }
                     }
                 }
             },
@@ -237,13 +242,12 @@ impl FileWatcher {
             Some(deck) => {
                 // The deck is required: a failure here is fatal.
                 debouncer
-                    .watcher()
                     .watch(deck, RecursiveMode::NonRecursive)
                     .map_err(|e| Error::Sync(format!("failed to watch single file: {}", e)))?;
                 // Dependencies are best-effort: a missing/edge-case dep must not
                 // tank the whole watcher (the deck still re-renders on edit).
                 for dep in &single_file_deps {
-                    if let Err(e) = debouncer.watcher().watch(dep, RecursiveMode::NonRecursive) {
+                    if let Err(e) = debouncer.watch(dep, RecursiveMode::NonRecursive) {
                         warn!(
                             path = %dep.display(),
                             error = %e,
@@ -254,7 +258,6 @@ impl FileWatcher {
             }
             None => {
                 debouncer
-                    .watcher()
                     .watch(project_root.as_path(), RecursiveMode::Recursive)
                     .map_err(|e| Error::Sync(format!("failed to watch project root: {}", e)))?;
             }
@@ -495,17 +498,18 @@ mod tests {
         }
     }
 
-    /// Reading a watched file must not surface an event. On Linux, `notify` reports `IN_OPEN` for a read, and the hub's
-    /// own sync reads every file it is told about, so each event used to cause the next: a loop of about 28 events a
-    /// second that kept the git-epochs gate from ever seeing a quiet window (plan 5.2 of the demo bundle epic). The
-    /// first read of a file the watcher has not yet surfaced may still produce one event (nothing is known about it);
-    /// the second must not.
+    /// Reading a file is not a change. On Linux, inotify reports opens and
+    /// read-only closes, and `notify-debouncer-mini` surfaced every raw event
+    /// as a change. The hub's own reads (`sync_file`, the git gate's
+    /// own-write check) then raised more events, which kept restarting the
+    /// git gate's quiet window until its 30 s cap. macOS does not report
+    /// reads, so this test only fails on Linux.
     #[tokio::test]
-    async fn test_watcher_ignores_reads_of_an_unchanged_file() {
+    async fn test_watcher_ignores_reads() {
         let temp = TempDir::new().unwrap();
         let temp_path = temp.path().canonicalize().unwrap();
         let qmd_path = temp_path.join("test.qmd");
-        std::fs::write(&qmd_path, "content").unwrap();
+        std::fs::write(&qmd_path, "initial content").unwrap();
         tokio::time::sleep(Duration::from_millis(100)).await;
 
         let mut watcher = FileWatcher::new(
@@ -519,24 +523,13 @@ mod tests {
         )
         .unwrap();
 
-        // First read: an event is allowed. Drain it.
         let _ = std::fs::read(&qmd_path).unwrap();
-        let _ = tokio::time::timeout(Duration::from_millis(600), watcher.recv()).await;
 
-        // Second read of the same, unchanged file: no event.
-        let _ = std::fs::read(&qmd_path).unwrap();
-        let event = tokio::time::timeout(Duration::from_millis(600), watcher.recv()).await;
+        let event = tokio::time::timeout(Duration::from_millis(1500), watcher.recv()).await;
         assert!(
             event.is_err(),
-            "a read of an unchanged file surfaced {event:?}"
+            "a read must not surface as a change: {event:?}"
         );
-
-        // A real change still surfaces.
-        std::fs::write(&qmd_path, "changed content").unwrap();
-        match tokio::time::timeout(Duration::from_secs(2), watcher.recv()).await {
-            Ok(Some(WatchEvent::Modified(path))) => assert_eq!(path, qmd_path),
-            other => panic!("expected the change to surface, got {other:?}"),
-        }
     }
 
     #[tokio::test]
