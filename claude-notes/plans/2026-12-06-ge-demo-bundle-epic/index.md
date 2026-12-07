@@ -10,7 +10,7 @@ and the architecture; each plan below holds its own checklist (tests first), sco
 dependency is a whole completed plan.
 
 Status vocabulary (each plan's `status` front matter): `draft` (not started), `in-progress`, `done`. Plan 4.3 sets
-them when it reconciles blocks 1 to 4; block 5 plans stay `draft` until they run, and plan 5.5 reconciles block 5.
+them when it reconciles blocks 1 to 4; plan 5.5 reconciled block 5, and plans 5.0 to 5.5 are `done`.
 
 Hot files. Plans 1.1, 1.2, 1.3 and 3.3 all edit `vscode-sync-experiment/demo/src/demo.ts`, and 1.1 and 1.3 also edit
 `demo/README.md`. Of these only 1.2 after 1.1 is a dependency; the others are ordered by `/epic-lanes chains`
@@ -64,6 +64,8 @@ unchanged.
 | [4.3](04.3-closeout.md) | Colleague README, paced run, and closeout | [1.4](01.4-network-dependency-spike.md), [4.2](04.2-small-display-run.md). |
 
 ## Block 5: the Docker image
+
+Built and accepted except for two owner steps. An arm64 image `ge-demo:<commit>` builds with `cargo xtask build-ge-demo-image --save`, saves to a 1.29 GiB tarball with a checksum and release notes, and passes all three stories from a freshly loaded image (G1 and G2). Gordon still runs G3 and G4 (a paced run and the playground in his browser) and the uploads, and pushes the registry image `ghcr.io/quarto-dev/git-epochs-demo` himself; the xtask prints those commands. An x86 image stays deferred (D17).
 
 | Plan | Title | Depends on |
 |---|---|---|

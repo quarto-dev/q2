@@ -1,12 +1,11 @@
-# git-epochs demo bundle
+# Run the git epochs demo from the macOS bundle
 
-A scripted demonstration of git epochs (and a playground you can drive by hand) that runs from one downloaded
-directory. It opens real windows on your Mac: browsers, VS Code, and a terminal. It starts a real hub and real
-`q2 preview` processes. Two fictional journal authors, Myra and Maurice, edit one paper together; you watch edits,
-commits, branch switches, a reset, and a rebase with a conflict.
+This guide covers the macOS bundle. [Getting started](../GETTING-STARTED.md) explains what the demo shows and how the
+bundle differs from the Docker image.
 
-The bundle holds a release `q2` (`bin/q2`), the demo sources (`repo/`), and `run-demo.sh`. Everything the demo
-downloads or writes stays inside this directory.
+The bundle opens real windows on your Mac: browsers, VS Code, and a terminal. It starts a real hub and real
+`q2 preview` processes. It holds a release `q2` (`bin/q2`), the demo sources (`repo/`), and `run-demo.sh`. Everything
+the demo downloads or writes stays inside this directory.
 
 ## Requirements
 

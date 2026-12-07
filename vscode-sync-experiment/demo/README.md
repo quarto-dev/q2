@@ -1,5 +1,7 @@
 # The git-epochs demo and playground
 
+Colleagues who want to run the demo, not develop it, start with [Getting started](GETTING-STARTED.md).
+
 A scripted, repeatable demonstration of git epochs for a screen recording, and a playground you can drive by hand. It
 opens real windows (browsers, VS Code) on one monitor, runs a real hub and real `q2 preview` processes, and watches
 what happens. Plan: `claude-notes/plans/git-epochs/ge-19-demo.md`.
