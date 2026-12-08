@@ -79,15 +79,6 @@ jobs:
       - name: Checkout Repo
         uses: actions/checkout@v6
 
-      # Fix mtimes for build caching
-      - name: Restore file modification times
-        shell: bash
-        run: |
-          git ls-files | while read file; do
-            time=$(git log -1 --format='@%ct' -- "$file" 2>/dev/null || echo '@0')
-            [ "$time" != "@0" ] && touch -d "$time" "$file" 2>/dev/null || true
-          done
-
       # Rust toolchain for WASM build. Use the named `@nightly` ref
       # (not `@master`, which hard-errors without an explicit `toolchain:`
       # input) — it installs the nightly toolchain; cargo then reads the
