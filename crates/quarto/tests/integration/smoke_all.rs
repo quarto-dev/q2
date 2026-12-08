@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use quarto_core::project::ProjectContext;
 use quarto_system_runtime::NativeRuntime;
-use quarto_test::{ProjectRenderCache, TestResult, run_test_file_with_project_cache};
+use quarto_test::{ProjectRenderCache, TestResult, run_test_file_with_project_cache_retrying};
 use walkdir::WalkDir;
 
 /// The wall clock as `HH:MM:SS` UTC. `nextest` shows a test's captured output only when it ends, so
@@ -99,6 +99,8 @@ fn smoke_all() {
     let mut passed = 0;
     let mut skipped = 0;
     let mut expected_failures = 0;
+    // Documents that passed only on a retry: reported, never absorbed (the way nextest shows FLAKY).
+    let mut flaky: Vec<(String, String)> = Vec::new();
     let mut failures: Vec<(String, String)> = Vec::new();
 
     for path in &test_files {
@@ -119,7 +121,23 @@ fn smoke_all() {
             .iter()
             .find_map(|(root, files)| files.contains(path).then_some(root.as_path()));
         let started = std::time::Instant::now();
-        let result = run_test_file_with_project_cache(path, project_root, &mut project_cache);
+        let (result, retried) =
+            run_test_file_with_project_cache_retrying(path, project_root, &mut project_cache);
+        if let Some(retried) = &retried {
+            let outcome = if retried.recovered {
+                "passed on retry"
+            } else {
+                "failed again on retry"
+            };
+            eprintln!(
+                "  ↻ {rel_path}: {outcome} after {}\n{}",
+                retried.reason.label(),
+                retried.first_failure
+            );
+            if retried.recovered {
+                flaky.push((rel_path.clone(), retried.reason.label().to_string()));
+            }
+        }
         // Where a fixture's time went, and when it ended, so a failure can be set beside the
         // other tests' timestamps (a TeX failure caused by a neighbor shows up this way).
         let stamp = format!("[{} {:.1}s]", utc_clock(), started.elapsed().as_secs_f32());
@@ -179,12 +197,16 @@ fn smoke_all() {
 
     eprintln!();
     eprintln!(
-        "Results: {} passed, {} skipped, {} expected failures, {} failed",
+        "Results: {} passed, {} skipped, {} expected failures, {} failed, {} flaky (passed on retry)",
         passed,
         skipped,
         expected_failures,
-        failures.len()
+        failures.len(),
+        flaky.len()
     );
+    for (path, reason) in &flaky {
+        eprintln!("  FLAKY {path}: {reason}");
+    }
 
     if !failures.is_empty() {
         eprintln!("\nFailures:");
