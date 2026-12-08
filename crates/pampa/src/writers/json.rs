@@ -1768,6 +1768,26 @@ fn write_blocks(blocks: &[Block], ctx: &mut JsonWriterContext) -> Value {
     )
 }
 
+/// The JSON of `pandoc`'s blocks, as [`write_pandoc`] writes them, under
+/// `blocks`, and nothing else. The HTML writer reads only the blocks to
+/// find where each node came from, and the rest of the document (each
+/// file's line breaks, the source pool) costs more the longer the source
+/// is. The metadata is written first, though it's left out, so that the
+/// blocks' pool ids are the ones [`write_pandoc`] gives them.
+pub(crate) fn write_pandoc_blocks(
+    pandoc: &Pandoc,
+    ast_context: &ASTContext,
+    config: &JsonConfig,
+) -> Result<Value, Vec<DiagnosticMessage>> {
+    let mut ctx = JsonWriterContext::new(ast_context, config);
+    write_config_value_as_meta(&pandoc.meta, &mut ctx);
+    let blocks = write_blocks(&pandoc.blocks, &mut ctx);
+    if !ctx.errors.is_empty() {
+        return Err(ctx.errors);
+    }
+    Ok(json!({ "blocks": blocks }))
+}
+
 /// Generate JSON representation of a Pandoc document.
 ///
 /// This function is used internally by the HTML writer to build the source map.
@@ -5641,6 +5661,23 @@ mod tests {
     // and an empty `MetaMap` is deliberately the correct value (pandoc's
     // `ReaderOptions` defaults apply). Do not remove it as "dead" or
     // "always empty": removing it reintroduces the crash.
+
+    #[test]
+    fn test_write_pandoc_blocks_matches_write_pandoc() {
+        // The HTML writer's source map reads only the blocks, so they must
+        // be what `write_pandoc` writes, pool ids and locations included.
+        let (pandoc, context) = parse_qmd_to_pandoc(
+            "---\ntitle: A title\nauthor: Someone\n---\n\nSome *text*.\n\n- an item\n",
+        );
+        let config = JsonConfig {
+            include_inline_locations: true,
+            ..JsonConfig::default()
+        };
+        let whole = write_pandoc(&pandoc, &context, &config).unwrap();
+        let blocks = write_pandoc_blocks(&pandoc, &context, &config).unwrap();
+        assert_eq!(blocks["blocks"], whole["blocks"]);
+        assert_eq!(blocks.as_object().unwrap().len(), 1);
+    }
 
     fn parse_qmd_to_pandoc(input: &str) -> (Pandoc, ASTContext) {
         let (pandoc, context, _warnings) = crate::readers::qmd::read(

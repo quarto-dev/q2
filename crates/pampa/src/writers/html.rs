@@ -2332,7 +2332,7 @@ pub fn write_with_source_tracking<W: Write>(
         ..JsonConfig::default()
     };
 
-    match json::write_pandoc(pandoc, ast_context, &json_config) {
+    match json::write_pandoc_blocks(pandoc, ast_context, &json_config) {
         Ok(json_value) => {
             // Build source map by walking AST and JSON in parallel
             let source_map = build_source_map(pandoc, &json_value);
@@ -2421,7 +2421,7 @@ fn write_with_source_tracking_and_config<W: Write>(
         include_inline_locations: true,
         ..JsonConfig::default()
     };
-    match json::write_pandoc(pandoc, ast_context, &json_config) {
+    match json::write_pandoc_blocks(pandoc, ast_context, &json_config) {
         Ok(json_value) => {
             let source_map = build_source_map(pandoc, &json_value);
             ctx.set_source_map(source_map);
