@@ -99,14 +99,17 @@ the image's were not tested that way.
 - **Stop** with Ctrl-C in the terminal that runs the container, or with `docker stop` from another terminal. Stopping
   takes under a second, and `--rm` removes the container.
 - **Reset** by starting a new container: `--rm` discards all state, so every run starts clean.
-- To get the logs out, mount a directory at `/out`:
+- To get the logs out, mount a directory at `/out`. On Linux and WSL2, the container runs as a user (ID 1001) that
+  cannot write to a directory you own, so make `out` writable first. colima on macOS did not need this.
 
   ```sh
   mkdir -p out
+  chmod a+rwx out    # Linux and WSL2 only
   docker run --rm --init --shm-size=2g -v "$PWD/out:/out" IMAGE stories --fast
   ```
 
-  When the demo ends, each preset's logs are copied to `out/<preset>/logs/`.
+  When the demo ends, each preset's logs are copied to `out/<preset>/logs/`. Without the `chmod` on Linux or WSL2, the
+  stories still pass, but the copy fails with `Permission denied` and `out` stays empty.
 
 ## Cautions
 

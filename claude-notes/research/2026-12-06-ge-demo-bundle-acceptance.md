@@ -394,4 +394,22 @@ Paste back: what you saw, how responsive it felt, and anything that failed.
 
 ### Results
 
-Filled in below after the run.
+Run on 2026-12-07 in WSL2 (Ubuntu 24.04.1, Docker Engine 29.10.1, `linux/amd64`), image `ge-demo:70f4abfed-amd64`.
+The arm64 baseline from plan 5.5 is a tarball of 1.29 GiB and `stories --fast` in 2m45s.
+
+| step | command | expected | actual | duration | pass/fail | owner plan if fail |
+|---|---|---|---|---|---|---|
+| X1 | `stories --fast` in the built image | three `pass` lines, exit 0 | three `pass` lines (`hub-vscode-clone 2m41s`, `hub-browser 1m00s`, `vscode-share 45s`), exit 0; an earlier identical run: 1m56s, 55s, 50s | 4m25s (earlier 3m41s) | pass | |
+| invariants (X1) | `grep -c invariant out/*/logs/events.jsonl` | `0` | 0, 0, 0 | | pass | |
+| tarball size | `ls -l` | below 1.9 GiB | 1,384,996,060 bytes (1.29 GiB) | | pass | |
+| checksum | `sha256sum -c` and `shasum -a 256 -c` | `OK` | `OK` for both | | pass | |
+| X2 | `stories --fast` after `docker image rm`, `docker builder prune -f` and `docker load` | three `pass` lines, exit 0 | three `pass` lines (1m59s, 54s, 45s), exit 0; load took 29 s | 3m38s | pass | |
+| invariants (X2) | `grep -c invariant out/*/logs/events.jsonl` | `0` | 0, 0, 0 | | pass | |
+| X3 | the printed run command, then `curl` of the viewer URL and `docker stop` | HTTP 200; stop in under 1 s | HTTP 200 after 1.2 s from WSL and in 12 ms from Windows `curl.exe`; `docker stop` 0.69 s; no container left | | pass | |
+| X4 | `cargo xtask build-ge-demo-image --arch arm64` on this amd64 server | fails, naming both architectures | exit 1: `--arch arm64 needs a Docker server of linux/arm64, but the server is linux/amd64 ...`; 343 of 343 xtask tests pass | | pass | |
+| X5 | paced run and playground in the Windows browser | legible, responsive | owner step, not run | | | |
+
+Against the arm64 baseline the total differs by a factor of 1.3 to 1.6, not more than two. `hub-vscode-clone` alone took
+about twice as long (1m56s to 2m41s against about 1m); it is recorded, not diagnosed. On native Linux and WSL2 the copy of
+the logs to a bind-mounted `/out` needs `chmod a+rwx out` first (the container's user has ID 1001); without it the
+stories still pass and `out` stays empty. The Docker guide says so.
