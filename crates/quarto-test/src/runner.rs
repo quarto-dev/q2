@@ -533,6 +533,40 @@ struct RenderOutput {
     messages: Vec<LogMessage>,
 }
 
+/// Copy the output and the TeX leftovers of a failed render into `dest/<label>/`, so a CI run can
+/// upload them: the working files are deleted right after the assertions, and a post-mortem has
+/// otherwise only the message. `label` is a fixture path and format; characters that are unsafe in
+/// a file name become `_`. Best effort: a failed copy is not a second failure.
+fn preserve_failed_output(output: &RenderOutput, dest: &Path, label: &str) {
+    let name: String = label
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '.' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let dir = dest.join(name);
+    if fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    let mut candidates = vec![output.output_path.clone()];
+    candidates.extend(
+        TEX_LEFTOVER_EXTENSIONS
+            .iter()
+            .map(|ext| output.output_path.with_extension(ext)),
+    );
+    for file in candidates {
+        if let Some(file_name) = file.file_name()
+            && file.is_file()
+        {
+            let _ = fs::copy(&file, dir.join(file_name));
+        }
+    }
+}
+
 /// Remove rendered outputs and adjacent resource directories.
 fn remove_render_output(output: &RenderOutput) {
     let _ = fs::remove_file(&output.output_path);
@@ -645,6 +679,22 @@ fn run_format_tests(
     // Whole-project outputs are retained until every sibling assertion has
     // run; the cache removes them once the smoke-all pass completes.
     if project_output.is_none() && std::env::var("QUARTO_TEST_KEEP_OUTPUTS").is_err() {
+        // CI sets this to a directory it uploads on failure.
+        if let Some(dest) = std::env::var_os("QUARTO_TEST_FAILED_OUTPUT_DIR")
+            && (!failures.is_empty() || render_output.error.is_some())
+        {
+            // The last three components name the fixture without the machine's directory.
+            let short: PathBuf = input_path
+                .components()
+                .rev()
+                .take(3)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect();
+            let label = format!("{} [{}]", short.display(), spec.format);
+            preserve_failed_output(&render_output, Path::new(&dest), &label);
+        }
         remove_render_output(&render_output);
     }
 
@@ -1444,5 +1494,26 @@ Content here.
             assert!(!dir.path().join(gone).exists(), "{gone} must be removed");
         }
         assert!(dir.path().join("d.qmd").exists(), "the source must stay");
+    }
+
+    #[test]
+    fn a_failed_render_leaves_its_tex_and_log_in_the_failure_dir() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let dest = tempfile::TempDir::new().unwrap();
+        for name in ["d.pdf", "d.tex", "d.log", "d.aux", "d.qmd"] {
+            fs::write(dir.path().join(name), name).unwrap();
+        }
+        let output = RenderOutput {
+            output_path: dir.path().join("d.pdf"),
+            error: Some("boom".into()),
+            messages: vec![],
+        };
+        preserve_failed_output(&output, dest.path(), "tex/new/d.qmd [pdf]");
+        let kept = dest.path().join("tex_new_d.qmd__pdf_");
+        for name in ["d.pdf", "d.tex", "d.log", "d.aux"] {
+            assert_eq!(fs::read_to_string(kept.join(name)).unwrap(), name);
+        }
+        assert!(!kept.join("d.qmd").exists(), "the source is not an output");
+        assert!(dir.path().join("d.tex").exists(), "copying removes nothing");
     }
 }
