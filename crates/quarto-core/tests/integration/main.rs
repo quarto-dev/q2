@@ -38,6 +38,7 @@ pub mod bootstrap_js_pipeline;
 pub mod brand_fonts;
 pub mod brand_render;
 pub mod breadcrumbs_pipeline;
+pub mod callout_options;
 pub mod capture_compat_matrix;
 pub mod capture_payload_seam;
 pub mod capture_splice_engines;

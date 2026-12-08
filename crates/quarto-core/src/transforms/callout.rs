@@ -39,7 +39,7 @@
 use quarto_error_reporting::{DiagnosticMessage, DiagnosticMessageBuilder};
 use quarto_pandoc_types::attr::{Attr, AttrSourceInfo};
 use quarto_pandoc_types::block::{Block, Div};
-use quarto_pandoc_types::config_value::ConfigValueKind;
+use quarto_pandoc_types::config_value::{ConfigValue, ConfigValueKind};
 use quarto_pandoc_types::custom::{CustomNode, Slot};
 use quarto_pandoc_types::inline::Inline;
 use quarto_pandoc_types::pandoc::Pandoc;
@@ -85,10 +85,34 @@ impl AstTransform for CalloutTransform {
 
     async fn transform(&self, ast: &mut Pandoc, ctx: &mut RenderContext) -> Result<()> {
         let registry = ctx.ref_type_registry.as_ref();
+        let options = CalloutOptions::from_meta(&ast.meta);
         let mut diagnostics: Vec<DiagnosticMessage> = Vec::new();
-        transform_blocks(&mut ast.blocks, registry, &mut diagnostics);
+        transform_blocks(&mut ast.blocks, registry, &options, &mut diagnostics);
         ctx.diagnostics.extend(diagnostics);
         Ok(())
+    }
+}
+
+/// The `callout-appearance` and `callout-icon` options, which apply to
+/// every callout that doesn't set its own `appearance=` / `icon=`
+/// attribute. Q1 reads them with `option(...)` in the callout
+/// constructor, so they come from the merged metadata: the document
+/// over the project, and `format: html:` over the top level.
+struct CalloutOptions {
+    appearance: Option<String>,
+    icon: bool,
+}
+
+impl CalloutOptions {
+    fn from_meta(meta: &ConfigValue) -> Self {
+        Self {
+            appearance: meta
+                .get("callout-appearance")
+                .and_then(|v| v.as_plain_text()),
+            // Only a YAML `false` turns the icon off. Q1 treats any other
+            // value, the string `"false"` included, as true.
+            icon: meta.get("callout-icon").and_then(|v| v.as_bool()) != Some(false),
+        }
     }
 }
 
@@ -96,10 +120,11 @@ impl AstTransform for CalloutTransform {
 fn transform_blocks(
     blocks: &mut Vec<Block>,
     registry: Option<&RefTypeRegistry>,
+    options: &CalloutOptions,
     diagnostics: &mut Vec<DiagnosticMessage>,
 ) {
     for block in blocks.iter_mut() {
-        transform_block(block, registry, diagnostics);
+        transform_block(block, registry, options, diagnostics);
     }
 }
 
@@ -107,40 +132,42 @@ fn transform_blocks(
 fn transform_block(
     block: &mut Block,
     registry: Option<&RefTypeRegistry>,
+    options: &CalloutOptions,
     diagnostics: &mut Vec<DiagnosticMessage>,
 ) {
     // First, recursively transform any nested blocks
     match block {
         Block::BlockQuote(bq) => {
-            transform_blocks(&mut bq.content, registry, diagnostics);
+            transform_blocks(&mut bq.content, registry, options, diagnostics);
         }
         Block::OrderedList(ol) => {
             for item in &mut ol.content {
-                transform_blocks(item, registry, diagnostics);
+                transform_blocks(item, registry, options, diagnostics);
             }
         }
         Block::BulletList(bl) => {
             for item in &mut bl.content {
-                transform_blocks(item, registry, diagnostics);
+                transform_blocks(item, registry, options, diagnostics);
             }
         }
         Block::DefinitionList(dl) => {
             for (_term, defs) in &mut dl.content {
                 for def in defs {
-                    transform_blocks(def, registry, diagnostics);
+                    transform_blocks(def, registry, options, diagnostics);
                 }
             }
         }
         Block::Figure(fig) => {
-            transform_blocks(&mut fig.content, registry, diagnostics);
+            transform_blocks(&mut fig.content, registry, options, diagnostics);
         }
         Block::Div(div) => {
             // First transform nested content
-            transform_blocks(&mut div.content, registry, diagnostics);
+            transform_blocks(&mut div.content, registry, options, diagnostics);
 
             // Then check if this div is a callout and convert it
             if let Some(callout_type) = extract_callout_type(&div.attr) {
-                let custom = convert_div_to_callout(div, &callout_type, registry, diagnostics);
+                let custom =
+                    convert_div_to_callout(div, &callout_type, registry, options, diagnostics);
                 *block = Block::Custom(Box::new(custom));
             }
         }
@@ -149,20 +176,20 @@ fn transform_block(
             for body in &mut table.bodies {
                 for row in &mut body.body {
                     for cell in &mut row.cells {
-                        transform_blocks(&mut cell.content, registry, diagnostics);
+                        transform_blocks(&mut cell.content, registry, options, diagnostics);
                     }
                 }
             }
             // Transform table head
             for row in &mut table.head.rows {
                 for cell in &mut row.cells {
-                    transform_blocks(&mut cell.content, registry, diagnostics);
+                    transform_blocks(&mut cell.content, registry, options, diagnostics);
                 }
             }
             // Transform table foot
             for row in &mut table.foot.rows {
                 for cell in &mut row.cells {
-                    transform_blocks(&mut cell.content, registry, diagnostics);
+                    transform_blocks(&mut cell.content, registry, options, diagnostics);
                 }
             }
         }
@@ -170,8 +197,8 @@ fn transform_block(
             // Transform blocks inside custom node slots
             for (_name, slot) in &mut custom.slots {
                 match slot {
-                    Slot::Block(b) => transform_block(b, registry, diagnostics),
-                    Slot::Blocks(bs) => transform_blocks(bs, registry, diagnostics),
+                    Slot::Block(b) => transform_block(b, registry, options, diagnostics),
+                    Slot::Blocks(bs) => transform_blocks(bs, registry, options, diagnostics),
                     _ => {}
                 }
             }
@@ -206,6 +233,7 @@ fn convert_div_to_callout(
     div: &mut Div,
     callout_type: &str,
     registry: Option<&RefTypeRegistry>,
+    options: &CalloutOptions,
     diagnostics: &mut Vec<DiagnosticMessage>,
 ) -> CustomNode {
     let mut content_blocks = std::mem::take(&mut div.content);
@@ -256,19 +284,25 @@ fn convert_div_to_callout(
     };
 
     // Extract additional attributes from the div
-    let appearance_raw =
-        extract_attr_value(&div.attr, "appearance").unwrap_or("default".to_string());
+    let appearance_raw = callout_style_name(
+        extract_attr_value(&div.attr, "appearance")
+            .as_deref()
+            .or(options.appearance.as_deref()),
+    );
     let collapse_attr = extract_attr_value(&div.attr, "collapse");
     let collapse = collapse_attr.is_some();
     let collapse_starts_collapsed = collapse_attr.as_deref() == Some("true");
-    let icon_raw = extract_attr_value(&div.attr, "icon").is_none_or(|v| v != "false");
+    let icon_raw = match extract_attr_value(&div.attr, "icon") {
+        Some(v) => v != "false",
+        None => options.icon,
+    };
 
     // Normalize `appearance="minimal"` → `appearance="simple"` AND `icon=false`,
     // matching TS Quarto's `nameForCalloutStyle` (src/resources/filters/customnodes/callout.lua).
     // Doing it here means the resolver only ever sees the canonical
     // `default` or `simple` appearance string.
     let (appearance, icon) = if appearance_raw == "minimal" {
-        ("simple".to_string(), false)
+        ("simple", false)
     } else {
         (appearance_raw, icon_raw)
     };
@@ -306,6 +340,17 @@ fn convert_div_to_callout(
     custom.set_slot("content", Slot::Blocks(content_blocks));
 
     custom
+}
+
+/// Map an appearance name to `default`, `simple` or `minimal`, ignoring
+/// case and treating anything else as `default`, as Q1's
+/// `nameForCalloutStyle` does.
+fn callout_style_name(name: Option<&str>) -> &'static str {
+    match name.map(str::to_lowercase).as_deref() {
+        Some("minimal") => "minimal",
+        Some("simple") => "simple",
+        _ => "default",
+    }
 }
 
 /// Extract a key-value attribute from the Div's attr.
@@ -978,6 +1023,104 @@ mod tests {
             },
             _ => panic!("Expected BlockQuote"),
         }
+    }
+
+    // ---------------------------------------------------------------
+    // `callout-appearance` / `callout-icon` document options
+    //
+    // Q1 reads both with `option(...)` when a callout sets no attribute
+    // of its own, so a document (or project) option applies to every
+    // callout and the callout's own attribute wins.
+    // ---------------------------------------------------------------
+
+    /// `(appearance, icon)` of each callout in `ast`, in document order.
+    fn appearance_and_icon(ast: &Pandoc) -> Vec<(String, bool)> {
+        ast.blocks
+            .iter()
+            .filter_map(|b| match b {
+                Block::Custom(custom) => Some((
+                    custom.plain_data["appearance"]
+                        .as_str()
+                        .expect("appearance")
+                        .to_string(),
+                    custom.plain_data["icon"].as_bool().expect("icon"),
+                )),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn document_options_apply_to_callouts_without_attributes() {
+        let (ast, _diags, _ctx) = parse_and_transform(
+            "---\ncallout-appearance: simple\ncallout-icon: false\n---\n\n\
+             ::: {.callout-note}\nBody.\n:::\n",
+        )
+        .await;
+
+        assert_eq!(
+            appearance_and_icon(&ast),
+            vec![("simple".to_string(), false)]
+        );
+    }
+
+    #[tokio::test]
+    async fn callout_attributes_win_over_document_options() {
+        let (ast, _diags, _ctx) = parse_and_transform(
+            "---\ncallout-appearance: simple\ncallout-icon: false\n---\n\n\
+             ::: {.callout-note appearance=\"default\" icon=\"true\"}\nBody.\n:::\n",
+        )
+        .await;
+
+        assert_eq!(
+            appearance_and_icon(&ast),
+            vec![("default".to_string(), true)]
+        );
+    }
+
+    #[tokio::test]
+    async fn document_minimal_appearance_turns_the_icon_off() {
+        let (ast, _diags, _ctx) = parse_and_transform(
+            "---\ncallout-appearance: minimal\n---\n\n::: {.callout-tip}\nBody.\n:::\n",
+        )
+        .await;
+
+        assert_eq!(
+            appearance_and_icon(&ast),
+            vec![("simple".to_string(), false)]
+        );
+    }
+
+    /// Q1's `nameForCalloutStyle` lowercases the name and maps anything
+    /// it doesn't know to `default`.
+    #[tokio::test]
+    async fn appearance_names_are_case_insensitive_and_unknown_is_default() {
+        let (ast, _diags, _ctx) = parse_and_transform(
+            "---\ncallout-appearance: Simple\n---\n\n\
+             ::: {.callout-note}\nA.\n:::\n\n\
+             ::: {.callout-note appearance=\"fancy\"}\nB.\n:::\n",
+        )
+        .await;
+
+        assert_eq!(
+            appearance_and_icon(&ast),
+            vec![("simple".to_string(), true), ("default".to_string(), true)]
+        );
+    }
+
+    /// Only a YAML `false` turns the icon off. Q1 treats the string
+    /// `"false"` as a truthy value and keeps the icon.
+    #[tokio::test]
+    async fn quoted_false_icon_option_keeps_the_icon() {
+        let (ast, _diags, _ctx) = parse_and_transform(
+            "---\ncallout-icon: \"false\"\n---\n\n::: {.callout-note}\nBody.\n:::\n",
+        )
+        .await;
+
+        assert_eq!(
+            appearance_and_icon(&ast),
+            vec![("default".to_string(), true)]
+        );
     }
 
     #[tokio::test]
