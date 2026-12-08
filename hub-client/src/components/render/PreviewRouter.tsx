@@ -211,7 +211,9 @@ export default function PreviewRouter(props: PreviewRouterProps) {
           <DownloadModePane formatKey={previewMode.formatKey} path={props.currentFile?.path ?? null} content={props.content} wasmReady={wasmStatus === 'ready'} />
         ) : previewMode.mode === 'pdf' ? (
           <PdfPreviewPane formatKey={previewMode.formatKey} path={props.currentFile?.path ?? null} content={props.content} projectKey={props.projectKey} captureDocId={captures?.[props.currentFile?.path ?? '']?.captureDocId} />
-        ) : previewMode.mode === 'source' ? (
+        ) : isPreviewEmbed() && previewMode.mode === 'source' ? (
+          // The source view needs the native render route, so only the embed produces this mode; the
+          // build-time flag lets the static local editor drop the pane (its artifact check forbids the route).
           <TexSourcePane path={props.currentFile?.path ?? null} content={props.content} projectKey={props.projectKey} />
         ) : previewMode.mode === 'neither' ? (
           <NeitherView formatKey={previewMode.formatKey} />
