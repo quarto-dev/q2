@@ -1,7 +1,7 @@
 ---
 title: 'Jupyter tests hang on Windows CI: zeromq FairQueue spin (bd-teame0rv)'
 date: 2026-12-08
-description: 'Jupyter-engine tests hang forever on Windows CI because zeromq 0.6 spins in FairQueue once the coop budget is spent; a failing test pins the spin, and moving from the runtimed fork to jupyter-zmq-client 3 (zeromq 0.7) fixes it.'
+description: 'Jupyter-engine tests hang forever on Windows CI; the leading explanation is zeromq 0.6 spinning in FairQueue once the coop budget is spent. A failing test reproduces the spin locally, and moving from the runtimed fork to jupyter-zmq-client 3 (zeromq 0.7) fixes it.'
 status: in-progress  # fix committed and verified locally; Windows CI dispatch still has to confirm the hang is gone
 braid:
   strand: bd-teame0rv  # dependency move tracked in bd-g2ha0uee (discovered-from)
@@ -21,7 +21,9 @@ three Jupyter tests until GitHub cancelled the job at the 6 h limit. Later runs
 narrowed it down: a kernel test passes alone in about 3.5 s, the hang shows only
 with several kernel tests in flight, and the hung test differs from run to run.
 
-The cause is zeromq 0.6's `FairQueue` spin, reported upstream as
+The leading explanation is zeromq 0.6's `FairQueue` spin: the regression test
+reproduces it locally, but no CI trace yet shows where the hung thread was
+stuck (the Windows CI check below decides it). The spin was reported upstream as
 [zeromq/zmq.rs#248](https://github.com/zeromq/zmq.rs/issues/248) and fixed by
 [zeromq/zmq.rs#249](https://github.com/zeromq/zmq.rs/pull/249) (merged
 2026-05-05, one day after 0.6.0; first released in 0.7.0 on 2026-10-27). q2 got
@@ -31,7 +33,8 @@ the only line on zeromq 0.7.
 
 ## Checklist
 
-- [x] Root cause from source and CI traces (see Details).
+- [x] Mechanism from source, reproduced locally; the CI traces are consistent
+  with it but do not show where the hung thread was stuck (see Details).
 - [x] Failing test that pins the spin:
   `iopub_reads_under_the_engine_runtime_survive_an_exhausted_coop_budget` in
   `crates/quarto-core/src/engine/jupyter/daemon.rs`, commit `17ec5686a`. It
