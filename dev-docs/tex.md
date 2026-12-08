@@ -9,6 +9,8 @@ how CI installs it, and how to run those tests locally. Plan:
 - TinyTeX version: `v2026.12`
 - Package repository: `https://mirror.math.princeton.edu/pub/CTAN/systems/texlive/tlnet` (see
   [Package repository pin](#package-repository-pin)).
+- Fallback package repository: `https://mirrors.rit.edu/CTAN/systems/texlive/tlnet` (used by the CI
+  setup when the primary stalls; same section).
 - `tectonic`: `0.17.0` (release archive; `TECTONIC_VERSION` in the workflow).
 - `rsvg-convert`: `librsvg2-bin` on Debian and Ubuntu, `librsvg` from Homebrew
   on macOS. The vendored `quarto-post/pdf-images.lua` calls it by bare name.
@@ -141,7 +143,19 @@ fallback. The pin is a single host and never the `mirror.ctan.org` redirector,
 which can send each run to a different mirror; one of them served a corrupt
 `ocgx2` download that exited 0. `cargo xtask lint` rejects a redirector and
 requires the workflow, the preview e2e workflow, and the line in
-[Setup](#setup) to agree. To switch
+[Setup](#setup) to agree. The fallback is pinned the same way
+(`TINYTEX_FALLBACK_REPOSITORY`, and it must differ from the primary). When the
+install from the primary fails, the `setup-tex` action installs from the
+fallback, verifies the tree, and points it back at the primary.
+
+The action also bounds every `tlmgr` download for the rest of the job, the
+tests' on-demand installs included. It sets `TL_DOWNLOAD_PROGRAM=curl` and a
+`TL_DOWNLOAD_ARGS` with a speed limit and a total-time limit. By default,
+`tlmgr`'s downloaders have only a connect timeout, so a mirror that accepts
+the connection and then stalls hangs a download indefinitely. In December 2026
+that held single tests for more than an hour (bd-eo2yetnp). To get the same
+bound locally, export the two variables with the values from
+`.github/actions/setup-tex/action.yml`. To switch
 to the frozen archive once it exists, change `TINYTEX_REPOSITORY` in the
 workflow to
 `https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2026/tlnet-final`
