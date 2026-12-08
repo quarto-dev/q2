@@ -158,9 +158,10 @@ impl KernelSession {
 
     /// Wait for kernel_info_reply on the shell socket.
     ///
-    /// Note: `_request_id` is currently unused because jupyter-zmq-client's ClientShellConnection
-    /// doesn't expose a recv() method for reading replies. The kernel_info_reply would
-    /// normally be correlated using this ID.
+    /// Note: the reply is not read yet. This drains iopub until it is quiet for
+    /// 100 ms and returns placeholder info; `_request_id` would correlate the
+    /// reply once it is read from the shell connection, which has `read()`
+    /// (bd-j6fm89sc).
     async fn wait_for_kernel_info_reply(&mut self, _request_id: &str) -> Result<KernelInfo> {
         // We need to read from shell socket for the reply
         // But we also need to drain any iopub messages that arrive first
@@ -174,14 +175,7 @@ impl KernelSession {
                 continue;
             }
 
-            // Now try to read from shell socket
-            // The reply comes on the shell socket, but we need a way to read it
-            // Unfortunately, jupyter-zmq-client's ClientShellConnection only has send()
-            // So we need to use a different approach - wait for iopub status messages
-
-            // Actually, let's just wait a bit and then consider the kernel ready
-            // The kernel_info_reply comes on shell socket but jupyter-zmq-client doesn't expose recv for it
-            // Instead, we'll verify by checking for the initial status message on iopub
+            // iopub is quiet; the kernel_info_reply on the shell socket is not read.
             break;
         }
 
