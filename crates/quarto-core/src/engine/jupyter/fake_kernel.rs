@@ -49,7 +49,7 @@ use jupyter_protocol::{
     DisplayData, ErrorOutput, ExecuteResult, ExecutionCount, JupyterMessageContent, Media,
     StreamContent,
 };
-use runtimelib::{CannedResponse, TestKernel, TestKernelConfig};
+use jupyter_zmq_client::{CannedResponse, TestKernel, TestKernelConfig};
 use serde::{Deserialize, Serialize};
 
 /// Environment variable that turns the test executable into a kernel; its value is a

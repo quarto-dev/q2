@@ -70,7 +70,7 @@ const KERNEL_START_ATTEMPTS: usize = 3;
 
 /// How long a kernel that is still running may take to accept the shell
 /// connection. zeromq gives up on a connect after its fixed 30s
-/// (`zeromq::DEFAULT_CONNECT_TIMEOUT`, which runtimelib doesn't let us
+/// (`zeromq::DEFAULT_CONNECT_TIMEOUT`, which jupyter-zmq-client doesn't let us
 /// set), but a running kernel that hasn't bound its ports yet is just
 /// slow, not broken: a loaded CI runner or a cold environment can take
 /// longer than that to import ipykernel (bd-v0ddo4o4). So the connect is
@@ -82,7 +82,7 @@ const KERNEL_CONNECT_BUDGET: std::time::Duration = std::time::Duration::from_sec
 /// connect timeout, and only while the budget lasts. Any other error is
 /// final.
 fn retry_shell_connect(
-    error: &runtimelib::RuntimeError,
+    error: &jupyter_zmq_client::RuntimeError,
     elapsed: std::time::Duration,
     budget: std::time::Duration,
 ) -> bool {
@@ -90,10 +90,10 @@ fn retry_shell_connect(
 }
 
 /// Whether `error` is zeromq giving up on a connect that never completed.
-fn is_connect_timeout(error: &runtimelib::RuntimeError) -> bool {
+fn is_connect_timeout(error: &jupyter_zmq_client::RuntimeError) -> bool {
     matches!(
         error,
-        runtimelib::RuntimeError::ZmqError(zeromq::ZmqError::ConnectTimeout(_))
+        jupyter_zmq_client::RuntimeError::ZmqError(zeromq::ZmqError::ConnectTimeout(_))
     )
 }
 
@@ -303,7 +303,7 @@ impl JupyterDaemon {
     async fn reserve_ports(&self, ip: IpAddr) -> Result<PortReservation<'_>> {
         const ATTEMPTS: usize = 8;
         for _ in 0..ATTEMPTS {
-            let ports = runtimelib::peek_ports(ip, 5)
+            let ports = jupyter_zmq_client::peek_ports(ip, 5)
                 .await
                 .map_err(|e| JupyterError::PortAllocationFailed(e.to_string()))?;
             let mut reserved = self.lock_reserved_ports();
@@ -380,7 +380,7 @@ impl JupyterDaemon {
         };
 
         // 4. Write connection file
-        let runtime_dir = runtimelib::dirs::runtime_dir();
+        let runtime_dir = jupyter_zmq_client::dirs::runtime_dir();
         tokio::fs::create_dir_all(&runtime_dir).await.map_err(|e| {
             JupyterError::ConnectionFileError {
                 path: runtime_dir.clone(),
@@ -421,12 +421,13 @@ impl JupyterDaemon {
         // 6. Create ZeroMQ socket connections
         let session_id = Uuid::new_v4().to_string();
 
-        let peer_identity = runtimelib::peer_identity_for_session(&session_id).map_err(|e| {
-            JupyterError::SocketError {
-                socket_type: "shell".to_string(),
-                message: e.to_string(),
-            }
-        })?;
+        let peer_identity =
+            jupyter_zmq_client::peer_identity_for_session(&session_id).map_err(|e| {
+                JupyterError::SocketError {
+                    socket_type: "shell".to_string(),
+                    message: e.to_string(),
+                }
+            })?;
         // Each connect retries until the kernel binds its shell port, for up
         // to zeromq's 30s; a kernel still running after that gets another
         // try, up to KERNEL_CONNECT_BUDGET. A kernel that dies first (a port
@@ -437,7 +438,7 @@ impl JupyterDaemon {
         let connect_started = std::time::Instant::now();
         let shell_socket = loop {
             tokio::select! {
-                connected = runtimelib::create_client_shell_connection_with_identity(
+                connected = jupyter_zmq_client::create_client_shell_connection_with_identity(
                     &connection_info,
                     &session_id,
                     peer_identity.clone(),
@@ -477,7 +478,7 @@ impl JupyterDaemon {
         };
 
         let iopub_socket =
-            runtimelib::create_client_iopub_connection(&connection_info, "", &session_id)
+            jupyter_zmq_client::create_client_iopub_connection(&connection_info, "", &session_id)
                 .await
                 .map_err(|e| JupyterError::SocketError {
                     socket_type: "iopub".to_string(),
@@ -726,10 +727,10 @@ async fn exited_during_startup(
 
 /// Expand `{resource_dir}` in a kernelspec's `argv`.
 ///
-/// `runtimelib` substitutes only `{connection_file}`, but the Jupyter
+/// `jupyter-zmq-client` substitutes only `{connection_file}`, but the Jupyter
 /// kernelspec contract also defines `{resource_dir}` (the kernelspec's own
 /// directory), e.g. ggsql's `{resource_dir}/ggsql-jupyter`.
-fn expand_resource_dir(spec: &mut runtimelib::KernelspecDir) {
+fn expand_resource_dir(spec: &mut jupyter_zmq_client::KernelspecDir) {
     // Absolutize: the kernel is spawned with a different cwd than the one
     // the (possibly relative, via JUPYTER_PATH) kernelspec was found from.
     let dir = std::path::absolute(&spec.path).unwrap_or_else(|_| spec.path.clone());
@@ -748,7 +749,7 @@ mod tests {
     #[test]
     fn a_connect_timeout_is_retried_within_the_budget() {
         use std::time::Duration;
-        let timeout = runtimelib::RuntimeError::ZmqError(zeromq::ZmqError::ConnectTimeout(
+        let timeout = jupyter_zmq_client::RuntimeError::ZmqError(zeromq::ZmqError::ConnectTimeout(
             Duration::from_secs(30),
         ));
         let budget = Duration::from_secs(120);
@@ -773,13 +774,13 @@ mod tests {
     #[test]
     fn other_connect_errors_are_not_retried() {
         use std::time::Duration;
-        let other = runtimelib::RuntimeError::ZmqError(zeromq::ZmqError::NoMessage);
+        let other = jupyter_zmq_client::RuntimeError::ZmqError(zeromq::ZmqError::NoMessage);
         assert!(!retry_shell_connect(
             &other,
             Duration::ZERO,
             Duration::from_secs(120)
         ));
-        let io = runtimelib::RuntimeError::IoError(std::io::Error::other("refused"));
+        let io = jupyter_zmq_client::RuntimeError::IoError(std::io::Error::other("refused"));
         assert!(!retry_shell_connect(
             &io,
             Duration::ZERO,
@@ -787,8 +788,8 @@ mod tests {
         ));
     }
 
-    fn spec_with_argv(argv: &[&str]) -> runtimelib::KernelspecDir {
-        runtimelib::KernelspecDir {
+    fn spec_with_argv(argv: &[&str]) -> jupyter_zmq_client::KernelspecDir {
+        jupyter_zmq_client::KernelspecDir {
             kernel_name: "k".to_string(),
             path: std::path::PathBuf::from("kernels").join("k"),
             kernelspec: serde_json::from_value(serde_json::json!({
@@ -897,10 +898,12 @@ mod tests {
                     .build()
                     .expect("publisher runtime");
                 rt.block_on(async move {
-                    let mut iopub =
-                        runtimelib::create_kernel_iopub_connection(&connection_info, "publisher")
-                            .await
-                            .expect("bind iopub");
+                    let mut iopub = jupyter_zmq_client::create_kernel_iopub_connection(
+                        &connection_info,
+                        "publisher",
+                    )
+                    .await
+                    .expect("bind iopub");
                     bound_tx.send(()).expect("signal bound");
                     while !stop.load(Ordering::SeqCst) {
                         let message: JupyterMessage = StreamContent::stdout("x").into();
@@ -917,10 +920,13 @@ mod tests {
         let (done_tx, done_rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let received = engine_runtime().block_on(async move {
-                let mut iopub =
-                    runtimelib::create_client_iopub_connection(&connection_info, "", "reader")
-                        .await
-                        .expect("connect iopub");
+                let mut iopub = jupyter_zmq_client::create_client_iopub_connection(
+                    &connection_info,
+                    "",
+                    "reader",
+                )
+                .await
+                .expect("connect iopub");
                 iopub.read().await.expect("first iopub message");
 
                 let started = Instant::now();

@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use jupyter_protocol::{ConnectionInfo, JupyterMessage, KernelInfoRequest, ShutdownRequest};
-use runtimelib::{ClientIoPubConnection, ClientShellConnection};
+use jupyter_zmq_client::{ClientIoPubConnection, ClientShellConnection};
 use tokio::process::Child;
 use tokio::time::timeout;
 
@@ -158,7 +158,7 @@ impl KernelSession {
 
     /// Wait for kernel_info_reply on the shell socket.
     ///
-    /// Note: `_request_id` is currently unused because runtimelib's ClientShellConnection
+    /// Note: `_request_id` is currently unused because jupyter-zmq-client's ClientShellConnection
     /// doesn't expose a recv() method for reading replies. The kernel_info_reply would
     /// normally be correlated using this ID.
     async fn wait_for_kernel_info_reply(&mut self, _request_id: &str) -> Result<KernelInfo> {
@@ -176,11 +176,11 @@ impl KernelSession {
 
             // Now try to read from shell socket
             // The reply comes on the shell socket, but we need a way to read it
-            // Unfortunately, runtimelib's ClientShellConnection only has send()
+            // Unfortunately, jupyter-zmq-client's ClientShellConnection only has send()
             // So we need to use a different approach - wait for iopub status messages
 
             // Actually, let's just wait a bit and then consider the kernel ready
-            // The kernel_info_reply comes on shell socket but runtimelib doesn't expose recv for it
+            // The kernel_info_reply comes on shell socket but jupyter-zmq-client doesn't expose recv for it
             // Instead, we'll verify by checking for the initial status message on iopub
             break;
         }
@@ -231,10 +231,14 @@ impl KernelSession {
     }
 
     /// Send `shutdown_request` on a fresh control connection.
-    async fn send_shutdown_request(&self) -> std::result::Result<(), runtimelib::RuntimeError> {
-        let mut control =
-            runtimelib::create_client_control_connection(&self.connection_info, &self.session_id)
-                .await?;
+    async fn send_shutdown_request(
+        &self,
+    ) -> std::result::Result<(), jupyter_zmq_client::RuntimeError> {
+        let mut control = jupyter_zmq_client::create_client_control_connection(
+            &self.connection_info,
+            &self.session_id,
+        )
+        .await?;
         let message: JupyterMessage = ShutdownRequest { restart: false }.into();
         control.send(message).await
     }
