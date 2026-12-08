@@ -1716,9 +1716,18 @@ fn resolve_blocks<'a>(
                     .await
                 {
                     ShortcodeResult::Blocks(new_blocks) => {
+                        // An empty result removes the paragraph; `i` then
+                        // already points at the next block, so don't skip it.
                         let n = new_blocks.len();
                         blocks.splice(i..=i, new_blocks);
-                        i += n.max(1);
+                        i += n;
+                        continue;
+                    }
+                    ShortcodeResult::Inlines(inlines) if inlines.is_empty() => {
+                        // Empty result in block context (e.g. an empty Lua
+                        // `Blocks({})`, which is indistinguishable from empty
+                        // Inlines): remove the paragraph, as Quarto 1 does.
+                        blocks.remove(i);
                         continue;
                     }
                     ShortcodeResult::Inlines(inlines) => {
@@ -3706,6 +3715,58 @@ mod tests {
                 .as_ref()
                 .expect("the class carries a span");
             assert_eq!(class_span.root_file_id(), Some(source.file_id));
+        }
+
+        /// A block-context shortcode returning an empty `Blocks({})` removes
+        /// its paragraph (as Quarto 1 does) and does not skip the next block
+        /// (GH #1453).
+        #[tokio::test]
+        async fn test_lua_empty_blocks_removes_paragraph() {
+            let tmp = TempDir::new().unwrap();
+            let script_path = write_lua_script(
+                tmp.path(),
+                "empty.lua",
+                r#"return { empty = function() return pandoc.Blocks({}) end }"#,
+            );
+            let transform = ShortcodeResolveTransform::with_lua_support(
+                vec![script_path],
+                Vec::new(),
+                make_runtime(),
+                "html".to_string(),
+                None,
+                None,
+            );
+            let para = |inline: Inline| {
+                Block::Paragraph(Paragraph {
+                    content: vec![inline],
+                    source_info: dummy_source_info(),
+                })
+            };
+            let mut ast = Pandoc {
+                meta: ConfigValue::default(),
+                blocks: vec![
+                    para(Inline::Shortcode(Box::new(make_shortcode("empty", vec![])))),
+                    para(Inline::Shortcode(Box::new(make_shortcode("empty", vec![])))),
+                    para(Inline::Str(Str {
+                        text: "After".to_string(),
+                        source_info: dummy_source_info(),
+                    })),
+                ],
+            };
+
+            let project = make_test_project();
+            let doc = DocumentInfo::from_path("/project/doc.qmd");
+            let format = Format::html();
+            let binaries = BinaryDependencies::new();
+            let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
+            transform.transform(&mut ast, &mut ctx).await.unwrap();
+
+            assert_eq!(ast.blocks.len(), 1, "got {:?}", ast.blocks);
+            let Block::Paragraph(p) = &ast.blocks[0] else {
+                panic!("expected Paragraph");
+            };
+            assert!(matches!(&p.content[0], Inline::Str(s) if s.text == "After"));
+            assert!(ctx.diagnostics.is_empty());
         }
 
         #[tokio::test]
