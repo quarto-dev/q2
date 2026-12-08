@@ -918,7 +918,7 @@ mod tests {
             .expect("publisher bound its iopub port");
 
         let (done_tx, done_rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
+        let reader = std::thread::spawn(move || {
             let received = engine_runtime().block_on(async move {
                 let mut iopub = jupyter_zmq_client::create_client_iopub_connection(
                     &connection_info,
@@ -960,7 +960,11 @@ mod tests {
                 publisher.join().expect("publisher thread");
                 assert!(received > 0, "the reader received no iopub messages");
             }
-            Err(_) => panic!(
+            // The reader dropped its sender without a result: it panicked.
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                std::panic::resume_unwind(reader.join().expect_err("reader thread panicked"))
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => panic!(
                 "iopub reads under engine_runtime().block_on made no progress for {}s: \
                  zeromq's FairQueue spins once tokio's coop budget is exhausted \
                  (zeromq/zmq.rs#248)",
