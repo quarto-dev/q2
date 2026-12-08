@@ -23,7 +23,9 @@ with several kernel tests in flight, and the hung test differs from run to run.
 
 The leading explanation is zeromq 0.6's `FairQueue` spin: the regression test
 reproduces it locally, but no CI trace yet shows where the hung thread was
-stuck (the Windows CI check below decides it). The spin was reported upstream as
+stuck. The Windows CI check below tests for recurrence after the upgrade; since
+the upgrade also moves tokio, a clean run supports this explanation without
+proving it. The spin was reported upstream as
 [zeromq/zmq.rs#248](https://github.com/zeromq/zmq.rs/issues/248) and fixed by
 [zeromq/zmq.rs#249](https://github.com/zeromq/zmq.rs/pull/249) (merged
 2026-05-05, one day after 0.6.0; first released in 0.7.0 on 2026-10-27). q2 got
@@ -51,7 +53,9 @@ the only line on zeromq 0.7.
 - [x] `cargo clippy -p quarto-core --all-targets -- -D warnings` is clean.
 - [ ] Windows CI `workflow_dispatch` on the pushed branch, runners
   `["windows-latest"]`, filter `test(jupyter) | test(smoke_all)`: no test stuck.
-  This is the open check that this mechanism is the CI hang.
+  This checks that the hang does not recur after the upgrade (zeromq and
+  tokio both move); the CI attribution stays provisional unless a trace shows
+  the stalled code.
 - [ ] Set `status: done` in the PR.
 
 ## Details
