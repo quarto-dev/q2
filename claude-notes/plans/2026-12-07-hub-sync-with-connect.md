@@ -411,6 +411,15 @@ From connect-satellites `quartohub/quartohub/app.py` (`POST
 - The sync URL must be on the Connect server and under the satellite's
   mount (`<server>/__sat__/quartohub/`). Connect serves published content
   on the same host, so the host alone is not enough.
+- **posit-cli matches `--server` exactly.** It finds credentials by the
+  URL as it was given to `posit connect login`, trailing slash included
+  (posit-cli 0.3.0), so `posit_token_source` tries both spellings and
+  keeps the first that has a token (`FirstSignedIn`). Found on dogfood,
+  where the login was `https://dogfood.team.pct.posit.it/`.
+- With `--connect`, the Connect lookup runs before the project directory
+  or `.quarto/hub` is created, so a failed lookup leaves nothing on disk.
+  A recorded Connect upstream is looked up after storage opens, since
+  the record is in `hub.json`.
 
 ## Verification
 

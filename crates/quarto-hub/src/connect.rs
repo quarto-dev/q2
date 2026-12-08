@@ -30,12 +30,13 @@
 //!
 //! See `claude-notes/plans/2026-12-07-hub-sync-with-connect.md`.
 
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use reqwest::StatusCode;
 use url::Url;
 
-use crate::dialer::{CommandTokenSource, TokenSource, TransportError};
+use crate::dialer::{BearerFuture, CommandTokenSource, TokenSource, TransportError};
 use crate::error::{Error, Result};
 
 /// The satellite's mount on a Connect server.
@@ -70,19 +71,81 @@ impl std::fmt::Debug for ConnectProject {
 
 /// `posit connect token` for `server`: refreshed with `--refresh` after a
 /// 401, and telling the user to log in when posit-cli says so.
-pub fn posit_token_source(server: &Url) -> CommandTokenSource {
-    let server = server.as_str().trim_end_matches('/');
-    CommandTokenSource::new(
-        ["posit", "connect", "token", "--server", server]
-            .map(String::from)
-            .to_vec(),
-    )
-    .expect("the command is not empty")
-    .with_refresh_arg("--refresh")
-    .with_login_hint(format!(
-        "you are not signed in to {server}: run `posit connect login --server {server}`, \
+///
+/// posit-cli finds the credentials of `--server` by the URL exactly as it
+/// was given to `posit connect login`, trailing slash included, so both
+/// spellings are tried ([`FirstSignedIn`]).
+pub fn posit_token_source(server: &Url) -> FirstSignedIn<CommandTokenSource> {
+    let bare = server.as_str().trim_end_matches('/');
+    let hint = format!(
+        "you are not signed in to {bare}: run `posit connect login --server {bare}`, \
          then start q2 hub again"
-    ))
+    );
+    let spelled = |server: &str| {
+        CommandTokenSource::new(
+            ["posit", "connect", "token", "--server", server]
+                .map(String::from)
+                .to_vec(),
+        )
+        .expect("the command is not empty")
+        .with_refresh_arg("--refresh")
+        .with_login_hint(hint.clone())
+    };
+    FirstSignedIn::new(vec![spelled(bare), spelled(&format!("{bare}/"))])
+}
+
+/// The first of several token sources that has a token, kept from then on.
+///
+/// Until one gives a token, each is asked in turn, passing over those that
+/// answer [`TransportError::LoginRequired`]. Once one has given a token it
+/// alone is asked, and its `LoginRequired` is final. Any other error is
+/// returned as is, choosing none, so the next attempt starts over.
+pub struct FirstSignedIn<S> {
+    sources: Arc<[S]>,
+    chosen: Arc<OnceLock<usize>>,
+}
+
+impl<S: TokenSource> FirstSignedIn<S> {
+    /// # Panics
+    ///
+    /// When `sources` is empty.
+    pub fn new(sources: Vec<S>) -> Self {
+        assert!(!sources.is_empty(), "FirstSignedIn needs a token source");
+        Self {
+            sources: sources.into(),
+            chosen: Arc::new(OnceLock::new()),
+        }
+    }
+}
+
+impl<S: TokenSource> TokenSource for FirstSignedIn<S> {
+    fn fresh_bearer(&self) -> BearerFuture {
+        if let Some(&i) = self.chosen.get() {
+            return self.sources[i].fresh_bearer();
+        }
+        let sources = self.sources.clone();
+        let chosen = self.chosen.clone();
+        Box::pin(async move {
+            let mut last = None;
+            for (i, source) in sources.iter().enumerate() {
+                match source.fresh_bearer().await {
+                    Ok(token) => {
+                        let _ = chosen.set(i);
+                        return Ok(token);
+                    }
+                    Err(err @ TransportError::LoginRequired(_)) => last = Some(err),
+                    Err(err) => return Err(err),
+                }
+            }
+            Err(last.expect("there is a source"))
+        })
+    }
+
+    fn note_unauthorized(&self) {
+        if let Some(&i) = self.chosen.get() {
+            self.sources[i].note_unauthorized();
+        }
+    }
 }
 
 /// The satellite's sync endpoint on `server`, for when its answer does not
@@ -488,5 +551,72 @@ mod tests {
             "Nope Not here."
         );
         assert!(excerpt(&"x".repeat(1000)).ends_with('…'));
+    }
+
+    /// A token source that is signed in or not, counting what it is asked.
+    struct Fake {
+        token: Option<&'static str>,
+        asked: Arc<std::sync::atomic::AtomicUsize>,
+        refused: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl Fake {
+        fn new(token: Option<&'static str>) -> Self {
+            Self {
+                token,
+                asked: Arc::default(),
+                refused: Arc::default(),
+            }
+        }
+    }
+
+    impl TokenSource for Fake {
+        fn fresh_bearer(&self) -> BearerFuture {
+            use std::sync::atomic::Ordering;
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            let token = self.token;
+            Box::pin(async move {
+                token
+                    .map(String::from)
+                    .ok_or_else(|| TransportError::LoginRequired("log in".into()))
+            })
+        }
+
+        fn note_unauthorized(&self) {
+            self.refused
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    // posit-cli keys credentials by the URL as given to `posit connect
+    // login`: signed in as `https://c/`, `--server https://c` says log in.
+    #[tokio::test]
+    async fn the_signed_in_spelling_is_found_and_kept() {
+        use std::sync::atomic::Ordering;
+        let (bare, slashed) = (Fake::new(None), Fake::new(Some("tok")));
+        let (bare_asked, slashed_asked) = (bare.asked.clone(), slashed.asked.clone());
+        let slashed_refused = slashed.refused.clone();
+        let source = FirstSignedIn::new(vec![bare, slashed]);
+
+        assert_eq!(source.fresh_bearer().await.unwrap(), "tok");
+        assert_eq!(source.fresh_bearer().await.unwrap(), "tok");
+        assert_eq!(bare_asked.load(Ordering::SeqCst), 1, "asked only until chosen");
+        assert_eq!(slashed_asked.load(Ordering::SeqCst), 2);
+
+        source.note_unauthorized();
+        assert_eq!(slashed_refused.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn signed_in_nowhere_asks_to_log_in() {
+        let source = FirstSignedIn::new(vec![Fake::new(None), Fake::new(None)]);
+        let err = source.fresh_bearer().await.unwrap_err();
+        assert!(matches!(err, TransportError::LoginRequired(_)), "{err:?}");
+    }
+
+    #[test]
+    fn posit_is_asked_with_both_spellings() {
+        let source = posit_token_source(&Url::parse("https://c.example.com/").unwrap());
+        assert_eq!(source.sources.len(), 2);
     }
 }

@@ -311,6 +311,21 @@ pub fn execute(args: HubArgs) -> Result<()> {
 }
 
 async fn run_hub(args: HubArgs) -> Result<()> {
+    // `--connect` does not depend on hub.json, so look its project up
+    // before anything touches the disk: a refusal or a missing sign-in
+    // then leaves no directory or .quarto/hub behind. (clap rejects
+    // --connect with --no-project.)
+    let connect_upstream = match &args.upstream.connect {
+        Some(_) => {
+            let env_token = std::env::var(TOKEN_ENV).ok();
+            match plan_upstream(&args.upstream, None, env_token)? {
+                Some(plan) => Some(resolve_plan(plan).await?),
+                None => None,
+            }
+        }
+        None => None,
+    };
+
     // Mode roots, needed both for storage and for resolving a bare
     // --socket-path to the convention location.
     let (project_root, standalone_data_dir) = if args.no_project {
@@ -396,6 +411,8 @@ async fn run_hub(args: HubArgs) -> Result<()> {
     // (project mode only; clap rejects the options with --no-project).
     let upstream = if project_root.is_none() {
         None
+    } else if connect_upstream.is_some() {
+        connect_upstream
     } else {
         let env_token = std::env::var(TOKEN_ENV).ok();
         match plan_upstream(&args.upstream, storage.upstream(), env_token)? {
