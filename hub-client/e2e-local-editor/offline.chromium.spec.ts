@@ -111,6 +111,6 @@ test('cached Typst exports PDF offline without caching the pdf.js application', 
     { timeout: 15_000 },
   );
 
-  const pdf = await downloadAs(page, 'PDF (.pdf)');
+  const pdf = await downloadAs(page, 'PDF via Typst (.pdf)');
   expect(new TextDecoder().decode((await downloadedBytes(pdf)).slice(0, 5))).toBe('%PDF-');
 });

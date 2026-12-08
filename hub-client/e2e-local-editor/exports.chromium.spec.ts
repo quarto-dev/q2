@@ -61,7 +61,7 @@ test('all exports have valid containers and inspectable content, including both 
   expect(typstText).toContain(marker);
   expect(typstText).toContain('#show: doc => article(');
 
-  const pdf = await downloadAs(page, 'PDF (.pdf)');
+  const pdf = await downloadAs(page, 'PDF via Typst (.pdf)');
   const pdfBytes = await downloadedBytes(pdf);
   expect(new TextDecoder().decode(pdfBytes.slice(0, 5))).toBe('%PDF-');
   const pdfText = await page.evaluate(async (base64) => {
