@@ -619,6 +619,7 @@ mod tests {
             format,
             content: "<p>Hello, world!</p>".to_string(),
             is_intermediate: false,
+            tex_job: None,
             supporting_files: vec![],
             metadata: quarto_pandoc_types::ConfigValue::null(
                 quarto_source_map::SourceInfo::for_test(),
@@ -652,6 +653,7 @@ mod tests {
             format: Format::html(),
             content: "<p>Hello</p>".to_string(),
             is_intermediate: false,
+            tex_job: None,
             supporting_files: vec![],
             metadata,
             source_context: quarto_source_map::SourceContext::new(),
@@ -970,6 +972,7 @@ mod tests {
             format,
             content: "<p>Hello, world!</p>".to_string(),
             is_intermediate: false,
+            tex_job: None,
             supporting_files: vec![],
             metadata: quarto_pandoc_types::ConfigValue::null(
                 quarto_source_map::SourceInfo::for_test(),

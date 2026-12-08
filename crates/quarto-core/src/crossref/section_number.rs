@@ -28,10 +28,15 @@
 ///
 /// `max_heading` is the document's `CrossrefIndex::max_heading`;
 /// `is_appendix` is the per-entry (per-file) appendix flag.
-pub fn format_section_number(section: &[u32], max_heading: u32, is_appendix: bool) -> String {
+pub fn format_section_number(
+    section: &[u32],
+    max_heading: u32,
+    is_appendix: bool,
+    appendix_start: Option<u32>,
+) -> String {
     let mut num = String::new();
     if max_heading == 1 && !section.is_empty() {
-        num = format_chapter_index(section[0], is_appendix);
+        num = format_chapter_index(section[0], is_appendix, appendix_start);
     }
     // Trailing-zero trim: the last index with a non-zero component, or 1
     // (Lua's 1-based `lastIndex`) when every deeper component is zero — in
@@ -63,8 +68,13 @@ pub fn format_section_number(section: &[u32], max_heading: u32, is_appendix: boo
 /// Shared with the float/equation/ref display numbers
 /// ([`crate::transforms::crossref_render`]`::format_crossref_number`,
 /// book-projects P4) so the letter-vs-numeral choice has one owner.
-pub(crate) fn format_chapter_index(index: u32, is_appendix: bool) -> String {
+pub(crate) fn format_chapter_index(
+    index: u32,
+    is_appendix: bool,
+    appendix_start: Option<u32>,
+) -> String {
     if is_appendix {
+        let index = appendix_start.map_or(index, |start| index.saturating_sub(start) + 1);
         char::from_u32(64u32.saturating_add(index))
             .unwrap_or('?')
             .to_string()
@@ -79,33 +89,44 @@ mod tests {
 
     #[test]
     fn h1_led_includes_top_component() {
-        assert_eq!(format_section_number(&[1], 1, false), "1");
-        assert_eq!(format_section_number(&[1, 2], 1, false), "1.2");
-        assert_eq!(format_section_number(&[2, 1, 3], 1, false), "2.1.3");
+        assert_eq!(format_section_number(&[1], 1, false, None), "1");
+        assert_eq!(format_section_number(&[1, 2], 1, false, None), "1.2");
+        assert_eq!(format_section_number(&[2, 1, 3], 1, false, None), "2.1.3");
     }
 
     #[test]
     fn h2_led_drops_zero_top_component() {
         // max_heading == 2: the always-zero top component never renders.
-        assert_eq!(format_section_number(&[0, 1], 2, false), "1");
-        assert_eq!(format_section_number(&[0, 1, 1], 2, false), "1.1");
+        assert_eq!(format_section_number(&[0, 1], 2, false, None), "1");
+        assert_eq!(format_section_number(&[0, 1, 1], 2, false, None), "1.1");
     }
 
     #[test]
     fn trailing_zeros_trimmed_interior_kept() {
-        assert_eq!(format_section_number(&[1, 0], 1, false), "1");
-        assert_eq!(format_section_number(&[1, 0, 0], 1, false), "1");
-        assert_eq!(format_section_number(&[1, 0, 1], 1, false), "1.0.1");
+        assert_eq!(format_section_number(&[1, 0], 1, false, None), "1");
+        assert_eq!(format_section_number(&[1, 0, 0], 1, false, None), "1");
+        assert_eq!(format_section_number(&[1, 0, 1], 1, false, None), "1.0.1");
     }
 
     #[test]
     fn appendix_formats_top_component_as_letter() {
-        assert_eq!(format_section_number(&[1], 1, true), "A");
-        assert_eq!(format_section_number(&[2, 1], 1, true), "B.1");
+        assert_eq!(format_section_number(&[1], 1, true, None), "A");
+        assert_eq!(format_section_number(&[2, 1], 1, true, None), "B.1");
         // The appendix flag only touches the top component; deeper
         // components stay numeric.
-        assert_eq!(format_section_number(&[1, 2], 1, true), "A.2");
+        assert_eq!(format_section_number(&[1, 2], 1, true, None), "A.2");
         // And it is inert when the top component isn't rendered.
-        assert_eq!(format_section_number(&[0, 1], 2, true), "1");
+        assert_eq!(format_section_number(&[0, 1], 2, true, None), "1");
+    }
+
+    #[test]
+    fn appendix_start_offsets_the_letter() {
+        // A merged book counts chapters sequentially; the first appendix
+        // chapter (count 5) is `A`.
+        assert_eq!(format_section_number(&[5], 1, true, Some(5)), "A");
+        assert_eq!(format_section_number(&[5, 1], 1, true, Some(5)), "A.1");
+        assert_eq!(format_section_number(&[7, 2], 1, true, Some(5)), "C.2");
+        // The offset is inert outside an appendix.
+        assert_eq!(format_section_number(&[7, 2], 1, false, Some(5)), "7.2");
     }
 }

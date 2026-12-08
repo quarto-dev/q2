@@ -2654,7 +2654,11 @@ static bool parse_language_specifier(TSLexer *lexer, const bool *valid_symbols) 
     if (!((lexer->lookahead >= 'A' && lexer->lookahead <= 'Z') ||
           (lexer->lookahead >= 'a' && lexer->lookahead <= 'z')) &&
         !(valid_symbols[NAKED_VALUE_SPECIFIER] && 
-          (lexer->lookahead >= '0' && lexer->lookahead <= '9'))) {
+          ((lexer->lookahead >= '0' && lexer->lookahead <= '9') ||
+           // GH #1462: a naked value may start with '-', '.' or '_',
+           // as in pandoc (`k=-1`, `k=.5`).
+           lexer->lookahead == '-' || lexer->lookahead == '.' ||
+           lexer->lookahead == '_'))) {
         return false;
     }
     lexer->advance(lexer, false);
@@ -3343,6 +3347,17 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
     // Decide which tokens to consider based on the first non-whitespace
     // character
     DEBUG_PRINT("before main lookahead switch\n");
+
+    // GH #1462: a naked attribute value may start with '-', '.' or '_'.
+    // Claim it before the switch routes those to list markers, thematic
+    // breaks, etc.
+    if (valid_symbols[NAKED_VALUE_SPECIFIER] &&
+        !valid_symbols[LANGUAGE_SPECIFIER] &&
+        !valid_symbols[KEY_SPECIFIER] &&
+        (lexer->lookahead == '-' || lexer->lookahead == '.' ||
+         lexer->lookahead == '_')) {
+        return parse_language_specifier(lexer, valid_symbols);
+    }
 
     switch (lexer->lookahead) {
         case '<':

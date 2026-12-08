@@ -15,7 +15,7 @@ export interface DownloadAs {
   status: DownloadStatus;
   /** `metadata` is the menu entry's pick for a format that consolidates a book: `book-scope` `'book'` the whole book, `'chapter'` this page only. */
   start: (format: DownloadFormat, metadata?: RenderMetadata) => void;
-  /** The resolver's book field for the open document; null outside a book (and in the native embed). */
+  /** The resolver's book field for the open document; null outside a book or when the resolve fails (the native embed resolves it too). */
   book?: BookInfo | null;
   /** Re-read `book` (the project's chapter list may have changed since the document opened). */
   refreshBook?: () => void;

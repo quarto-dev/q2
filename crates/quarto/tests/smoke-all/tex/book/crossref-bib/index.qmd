@@ -1,0 +1,18 @@
+---
+_quarto:
+  render-project: true
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\ref\{sec-one\}'
+          - 'CHAPONE\\_TEXT'
+          - 'CHAPTWO\\_TEXT sees Chapter~\\ref\{sec-one\}'
+        -
+          - '\\ref\{sec-one\}[^\n]*\?\?'
+          - 'quarto-cite'
+---
+
+# Preface {.unnumbered}
+
+PREFACE_TEXT

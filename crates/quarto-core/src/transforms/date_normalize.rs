@@ -234,7 +234,7 @@ mod tests {
     fn run(mut meta: ConfigValue, format: &str) -> (ConfigValue, Vec<String>) {
         let project = project();
         let doc = DocumentInfo::from_path("/project/doc.qmd");
-        let format = Format::from_format_string(format).unwrap();
+        let format = Format::resolve(format, &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
         normalize_dates(&mut meta, &mut ctx, &NativeRuntime::new());

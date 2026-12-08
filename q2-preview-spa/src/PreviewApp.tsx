@@ -71,7 +71,7 @@ import { PreviewDiagnosticsOverlay } from './components/PreviewDiagnosticsOverla
 import { StaleCaptureOverlay } from './components/StaleCaptureOverlay';
 import { PdfPane } from './components/PdfPane';
 import { nextNavState, readNavIndex, seedNavIndex } from './navIndex';
-import { isTypstPdf } from './pdfPage';
+import { isPdfPage } from './pdfPage';
 import { fetchPreviewConfig, wasmRenderOptions, type RenderBlock } from './previewConfig';
 import { serverUrl, serverWsUrl } from './serverUrl';
 import { pickInitialPage } from './pickInitialPage';
@@ -226,7 +226,7 @@ interface PreviewAppState {
   /**
    * The session's `--to` / `-M` (F8-D2), from the `render` block of
    * `GET /api/preview/config`; `undefined` for a session without those flags.
-   * Held for the session: every wasm render call, `isTypstPdf` and the PDF
+   * Held for the session: every wasm render call, `isPdfPage` and the PDF
    * pane read it.
    */
   renderFlags: RenderBlock | undefined;
@@ -602,10 +602,10 @@ export default function PreviewApp() {
     setNavIndex(readNavIndex());
   }, []);
 
-  // P11-D1: a `format: typst` page shows as a live PDF instead of going through the HTML render.
+  // P11-D1: a `format: typst` or `format: pdf` page shows as a live PDF instead of going through the HTML render.
   // Recomputed whenever the content changes, since an edit to `format:` flips the kind.
   const pageKind: 'html' | 'pdf' = useMemo(
-    () => (state.boot === 'ready' && state.activeFile !== null && isTypstPdf(state.activeFile, state.renderFlags) ? 'pdf' : 'html'),
+    () => (state.boot === 'ready' && state.activeFile !== null && isPdfPage(state.activeFile, state.renderFlags) ? 'pdf' : 'html'),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [state.boot, state.activeFile, state.contentTick, state.files, state.renderFlags],
   );
@@ -1166,7 +1166,7 @@ export default function PreviewApp() {
   // Render the active page whenever it (or its content) changes.
   useEffect(() => {
     if (!state.activeFile) return;
-    // A typst-pdf page is compiled server-side by <PdfPane>, not rendered here.
+    // A typst-pdf or latex-pdf page is compiled server-side by <PdfPane>, not rendered here.
     if (pageKind === 'pdf') return;
     let cancelled = false;
     void (async () => {

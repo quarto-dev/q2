@@ -1,0 +1,6 @@
+---
+title: "TeX fixture layout placeholder"
+---
+
+This document pins the layout of the TeX fixture corpus (plan 6.3a). It has no
+gate. Plan 3.2 adds the first real golden.

@@ -38,6 +38,12 @@ const h = vi.hoisted(() => ({
   prefs: {} as Record<string, unknown>,
   /** Monaco marker write spy (the fake monaco instance forwards here). */
   setModelMarkers: vi.fn(),
+  deleteFile: vi.fn(),
+  reclaimOpenLocalFile: vi.fn(),
+  localEditor: false,
+  importAvailable: false,
+  downloadAvailable: false,
+  presenceEnabled: null as boolean | null,
 }));
 
 // ---- module mocks ----------------------------------------------------------
@@ -108,7 +114,7 @@ vi.mock('@monaco-editor/react', async () => {
 vi.mock('@quarto/preview-runtime', () => ({
   createFile: vi.fn(),
   createBinaryFile: vi.fn(),
-  deleteFile: vi.fn(),
+  deleteFile: h.deleteFile,
   renameFile: vi.fn(),
   createFolder: vi.fn(),
   deleteFolder: vi.fn(),
@@ -117,6 +123,7 @@ vi.mock('@quarto/preview-runtime', () => ({
   isWasmReady: () => false,
   clearCapture: vi.fn(),
   getFileContent: () => 'main-branch-content',
+  vfsListFiles: () => ({ success: true, files: [] }),
   // SyncStatusBadge (rendered in the document top bar) reads these.
   getFileHandle: () => null,
   getIndexHandle: () => null,
@@ -143,7 +150,10 @@ vi.mock('../hooks/useAutomergeSync', () => ({
 vi.mock('../hooks/usePresence', () => {
   const remoteUsers: never[] = [];
   return {
-    usePresence: () => ({ remoteUsers, userCount: 0, onEditorMount: vi.fn() }),
+    usePresence: (_path: string | null, options: { enabled: boolean }) => {
+      h.presenceEnabled = options.enabled;
+      return { remoteUsers, userCount: 0, onEditorMount: vi.fn() };
+    },
   };
 });
 
@@ -215,15 +225,34 @@ vi.mock('../hooks/useSlideThumbnails', () => ({ useSlideThumbnails: () => [] }))
 
 vi.mock('../services/search', () => ({ useProjectSearch: () => vi.fn() }));
 
-vi.mock('../pandoc/importService', () => ({ importAvailable: () => false }));
-vi.mock('../pandoc/useImportFormats', () => ({ useImportFormats: () => [] }));
-vi.mock('../pandoc/useDownloadAs', () => ({ useDownloadAs: () => ({ available: false }) }));
+vi.mock('../pandoc/importService', () => ({ importAvailable: () => h.importAvailable }));
+vi.mock('../pandoc/useImportFormats', () => ({ useImportFormats: () => ({ formats: [] }) }));
+vi.mock('../pandoc/useDownloadAs', () => ({
+  useDownloadAs: () => h.downloadAvailable
+    ? {
+        available: true,
+        formats: [{ key: 'docx', label: 'DOCX' }],
+        status: { phase: 'idle' },
+        start: vi.fn(),
+        cancel: vi.fn(),
+        dismiss: vi.fn(),
+      }
+    : { available: false },
+}));
 
 vi.mock('../services/branchService', () => ({
   setActiveBranch: vi.fn(),
   createBranch: vi.fn(),
   mergeBranchToMain: vi.fn(),
   deleteBranch: vi.fn(),
+}));
+
+vi.mock('../services/localDurability', () => ({
+  isLocalEditor: () => h.localEditor,
+}));
+
+vi.mock('../services/localReclamationRuntime', () => ({
+  reclaimOpenLocalFile: h.reclaimOpenLocalFile,
 }));
 
 // Capture PreviewRouter props so tests can drive Editor the way the preview
@@ -314,6 +343,13 @@ beforeEach(() => {
   h.branches.activeBranchId = null;
   h.prefs = {};
   h.setModelMarkers.mockClear();
+  h.deleteFile.mockReset();
+  h.reclaimOpenLocalFile.mockReset();
+  h.reclaimOpenLocalFile.mockResolvedValue({ reclaimedDocumentIds: [] });
+  h.localEditor = false;
+  h.importAvailable = false;
+  h.downloadAvailable = false;
+  h.presenceEnabled = null;
 });
 
 afterEach(cleanup);
@@ -501,5 +537,143 @@ describe('Editor compare-with-main', () => {
 
     await waitFor(() => expect(screen.queryByTestId('diff-editor')).toBeNull());
     expect(screen.getByTestId('monaco-editor')).toBeDefined();
+  });
+});
+
+describe('Editor local capabilities', () => {
+  const captures = {
+    'index.qmd': { captureDocId: 'automerge:capture-1', state: 'done' },
+  };
+
+  it('hides server and collaboration controls without disabling local editing features', async () => {
+    h.localEditor = true;
+    h.importAvailable = true;
+    h.downloadAvailable = true;
+    h.prefs.documentBranches = true;
+    renderEditor({
+      executorsOnline: true,
+      onRequestExecution: vi.fn(),
+      captures,
+      sessionEphemeral: true,
+      banner: <div>Remote invite welcome</div>,
+    });
+
+    expect(screen.getByTestId('monaco-editor')).toBeTruthy();
+    expect(screen.getByTestId('preview-router')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'New file' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'New folder' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add asset' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Import document' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Download as' })).toBeTruthy();
+    expect(screen.getByRole('toolbar', { name: 'Document branches' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Comment display mode' })).toBeTruthy();
+
+    expect(screen.queryByRole('button', { name: 'Share this project' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Execution status' })).toBeNull();
+    expect(screen.queryByText('Remote invite welcome')).toBeNull();
+    expect(screen.queryByText(/Only editing in memory/)).toBeNull();
+    expect(document.querySelectorAll('.sync-status-badge')).toHaveLength(0);
+    expect(h.presenceEnabled).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: /STATUS/ }));
+    expect(screen.queryByText('Collaborators')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /PROJECT/ }));
+    expect(screen.getByRole('button', { name: 'Export ZIP' })).toBeTruthy();
+    expect(screen.queryByText('Sync Server')).toBeNull();
+
+    await waitFor(() => expect(h.previewProps.current).toBeTruthy());
+    act(() => {
+      (h.previewProps.current as { onFormatChange: (format: string) => void })
+        .onFormatChange('q2-preview');
+    });
+    expect(screen.queryByRole('button', { name: 'Open printable version in a new tab' })).toBeNull();
+  });
+
+  it('omits file sharing and new-tab actions from local file menus', async () => {
+    h.localEditor = true;
+    renderEditor({ files: [indexQmd, otherQmd] });
+
+    fireEvent.contextMenu(screen.getByRole('treeitem', { name: /other.qmd/ }));
+    expect(await screen.findByRole('menuitem', { name: 'Rename' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: 'Copy share link' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Open in new tab' })).toBeNull();
+  });
+
+  it('retains remote controls for the ordinary hub', async () => {
+    renderEditor({ executorsOnline: true, captures });
+
+    expect(screen.getByRole('button', { name: 'Share this project' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Execution status' })).toBeTruthy();
+    expect(document.querySelectorAll('.sync-status-badge')).toHaveLength(2);
+    expect(h.presenceEnabled).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: /STATUS/ }));
+    expect(screen.getByText('Collaborators')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /PROJECT/ }));
+    expect(screen.getByText('Sync Server')).toBeTruthy();
+
+    await waitFor(() => expect(h.previewProps.current).toBeTruthy());
+    act(() => {
+      (h.previewProps.current as { onFormatChange: (format: string) => void })
+        .onFormatChange('q2-preview');
+    });
+    expect(screen.getByRole('button', { name: 'Open printable version in a new tab' })).toBeTruthy();
+
+    fireEvent.contextMenu(screen.getByRole('treeitem', { name: /index.qmd/ }));
+    expect(await screen.findByRole('menuitem', { name: 'Copy share link' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Open in new tab' })).toBeTruthy();
+  });
+});
+
+describe('Editor file deletion', () => {
+  async function deleteCurrentFile() {
+    const confirmation = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    fireEvent.contextMenu(screen.getByRole('treeitem', { name: /index.qmd/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    confirmation.mockRestore();
+  }
+
+  it('awaits local reclamation before selecting another current file', async () => {
+    h.localEditor = true;
+    let finish!: (value: { reclaimedDocumentIds: string[] }) => void;
+    h.reclaimOpenLocalFile.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    renderEditor({ files: [indexQmd, otherQmd] });
+
+    await deleteCurrentFile();
+
+    expect(h.reclaimOpenLocalFile).toHaveBeenCalledWith('index.qmd');
+    expect(h.deleteFile).not.toHaveBeenCalled();
+    expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-index.qmd');
+
+    await act(async () => finish({ reclaimedDocumentIds: ['doc-index'] }));
+    await waitFor(() => {
+      expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-other.qmd');
+    });
+  });
+
+  it('keeps the current file selected and reports local reclamation failure', async () => {
+    h.localEditor = true;
+    const failure = new Error('reclamation failed');
+    h.reclaimOpenLocalFile.mockRejectedValue(failure);
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    renderEditor({ files: [indexQmd, otherQmd] });
+
+    await deleteCurrentFile();
+
+    await waitFor(() => expect(consoleError).toHaveBeenCalledWith('Failed to delete file:', failure));
+    expect(h.deleteFile).not.toHaveBeenCalled();
+    expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-index.qmd');
+    consoleError.mockRestore();
+  });
+
+  it('retains synchronous ordinary hub deletion', async () => {
+    renderEditor({ files: [indexQmd, otherQmd] });
+
+    await deleteCurrentFile();
+
+    expect(h.deleteFile).toHaveBeenCalledWith('index.qmd');
+    expect(h.reclaimOpenLocalFile).not.toHaveBeenCalled();
+    expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-other.qmd');
   });
 });

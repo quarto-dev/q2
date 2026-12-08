@@ -7,6 +7,7 @@
  */
 import type { ProjectSetPointer, CollectionPointerEntry, CollectionsPointer } from './storage/types';
 import { STORES, getDb } from './storage';
+import { deleteRecord, putRecord } from './storage/db';
 import { migratePointerToCollections } from './storage/migrations';
 
 /**
@@ -36,7 +37,7 @@ export async function setProjectSetPointer(
     projectSetDocId,
     syncServer,
   };
-  await db.put(STORES.PROJECT_SET, pointer);
+  await putRecord(db, STORES.PROJECT_SET, pointer);
 }
 
 /**
@@ -46,7 +47,7 @@ export async function setProjectSetPointer(
 export async function clearProjectSetPointer(): Promise<void> {
   const db = await getDb();
   if (db.objectStoreNames.contains(STORES.PROJECT_SET)) {
-    await db.delete(STORES.PROJECT_SET, 'projectSet');
+    await deleteRecord(db, STORES.PROJECT_SET, 'projectSet');
   }
 }
 
@@ -113,7 +114,7 @@ export async function setCollectionPointers(
 ): Promise<void> {
   const db = await getDb();
   const record: CollectionsPointer = { key: 'collections', collections };
-  await db.put(STORES.PROJECT_SET, record);
+  await putRecord(db, STORES.PROJECT_SET, record);
 }
 
 /** Subscribe to a collection (no-op if the doc id is already present). */

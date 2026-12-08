@@ -1,0 +1,22 @@
+# Fixtures of the `fixup-annotations` topic (plan 4.5). Fields: `path` (relative to this directory)
+# and `gates` (subset of quarto_test::fixture_manifest::KNOWN_GATES).
+[[fixture]]
+path = "highlighted.qmd"
+gates = []
+plan = "4.5"
+[[fixture]]
+path = "plain.qmd"
+gates = []
+plan = "4.5"
+[[fixture]]
+path = "two-blocks.qmd"
+gates = []
+plan = "4.5"
+[[fixture]]
+path = "none.qmd"
+gates = []
+plan = "4.5"
+[[fixture]]
+path = "false.qmd"
+gates = []
+plan = "4.5"

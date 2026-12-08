@@ -1,0 +1,16 @@
+---
+_quarto:
+  render-project: true
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - 'CHAPTWO\\_TEXT sees Chapter~\\ref\{sec-one\} and Appendix~\\ref\{sec-extra\}'
+        -
+          - 'Section~\\ref\{sec-(one|extra)\}'
+          - 'Chapter~\\ref\{sec-extra\}'
+---
+
+# Preface {.unnumbered}
+
+PREFACE_TEXT

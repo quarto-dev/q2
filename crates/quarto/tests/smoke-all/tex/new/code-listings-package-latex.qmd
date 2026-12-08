@@ -1,0 +1,26 @@
+---
+title: Listings package
+format:
+  latex:
+    syntax-highlighting: idiomatic
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\newfloat\{codelisting\}'
+        - []
+---
+
+```python
+def f(x):
+    return x + 1
+```
+
+::: {#lst-example lst-cap="Example listing"}
+```python
+x = 1
+```
+:::
+
+See @lst-example.

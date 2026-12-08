@@ -1,0 +1,37 @@
+---
+title: Table of contents and lists of floats
+format: latex
+toc: true
+toc-depth: 2
+toc-title: Contents
+lof: true
+lot: true
+number-sections: true
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - 'Section~\\ref\{sec-intro\}, Figure~\\ref\{fig-elephant\}, and\s+Table~\\ref\{tbl-one\}'
+        - []
+---
+
+# Introduction {#sec-intro}
+
+Text.
+
+## Background
+
+![A figure caption](img/elephant.jpg){#fig-elephant}
+
+| a | b |
+|---|---|
+| 1 | 2 |
+
+: A table caption {#tbl-one}
+
+# Methods
+
+## Unnumbered {.unnumbered}
+
+See @sec-intro, @fig-elephant, and @tbl-one.

@@ -1,0 +1,28 @@
+---
+title: Contents and lists in the PDF
+format:
+  pdf:
+    keep-tex: true
+toc: true
+lof: true
+lot: true
+_quarto:
+  tests:
+    pdf:
+      noErrors: default
+      ensurePdfRegexMatches:
+        - ['Contents', 'TOCALPHA\s*\.*\s*\d', 'TOCBETA\s*\.*\s*\d', 'List of Figures', 'Figure\s+1[:.]?\s+LOFCAP', 'List of Tables', 'Table\s+1[:.]?\s+LOTCAP']
+        - []
+---
+
+# TOCALPHA
+
+![LOFCAP](img/elephant.jpg){#fig-a}
+
+| A | B |
+|---|---|
+| 1 | 2 |
+
+: LOTCAP {#tbl-a}
+
+# TOCBETA

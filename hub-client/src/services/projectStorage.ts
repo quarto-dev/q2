@@ -8,6 +8,8 @@ import type { ProjectEntry } from '@quarto/preview-renderer/types/project';
 import { projectSetKey } from '@quarto/quarto-automerge-schema';
 import type { ExportData, UserSettings } from './storage/types';
 import { getCollectionPointers } from './projectSetStorage';
+import { persistenceReporter } from './indexedDbPersistence';
+import { deleteRecord, putRecord } from './storage/db';
 import {
   STORES,
   CURRENT_SCHEMA_VERSION,
@@ -73,7 +75,7 @@ export async function addProject(
   };
 
   const db = await getDb();
-  await db.put(STORES.PROJECTS, entry);
+  await putRecord(db, STORES.PROJECTS, entry);
   return entry;
 }
 
@@ -82,7 +84,7 @@ export async function addProject(
  */
 export async function updateProject(entry: ProjectEntry): Promise<void> {
   const db = await getDb();
-  await db.put(STORES.PROJECTS, entry);
+  await putRecord(db, STORES.PROJECTS, entry);
 }
 
 /**
@@ -93,7 +95,7 @@ export async function touchProject(id: string): Promise<void> {
   const entry = await db.get(STORES.PROJECTS, id);
   if (entry) {
     entry.lastAccessed = new Date().toISOString();
-    await db.put(STORES.PROJECTS, entry);
+    await putRecord(db, STORES.PROJECTS, entry);
   }
 }
 
@@ -102,7 +104,7 @@ export async function touchProject(id: string): Promise<void> {
  */
 export async function deleteProject(id: string): Promise<void> {
   const db = await getDb();
-  await db.delete(STORES.PROJECTS, id);
+  await deleteRecord(db, STORES.PROJECTS, id);
 }
 
 /**
@@ -118,19 +120,29 @@ export async function deleteProject(id: string): Promise<void> {
 export async function deleteProjectByIndexDocId(indexDocId: string): Promise<number> {
   const db = await getDb();
   const key = projectSetKey(indexDocId);
-  const tx = db.transaction(STORES.PROJECTS, 'readwrite');
-  const store = tx.objectStore(STORES.PROJECTS);
-  const index = store.index('indexDocId');
-  let deleted = 0;
-  for (const variant of [key, `automerge:${key}`]) {
-    const primaryKey = await index.getKey(variant);
-    if (primaryKey !== undefined) {
-      await store.delete(primaryKey);
-      deleted++;
+  try {
+    const tx = db.transaction(STORES.PROJECTS, 'readwrite');
+    try {
+      const store = tx.objectStore(STORES.PROJECTS);
+      const index = store.index('indexDocId');
+      let deleted = 0;
+      for (const variant of [key, `automerge:${key}`]) {
+        const primaryKey = await index.getKey(variant);
+        if (primaryKey !== undefined) {
+          await store.delete(primaryKey);
+          deleted++;
+        }
+      }
+      await tx.done;
+      return deleted;
+    } catch (error) {
+      if ('done' in tx) await tx.done.catch(() => {});
+      throw error;
     }
+  } catch (error) {
+    persistenceReporter.report({ operation: 'remove', error });
+    throw error;
   }
-  await tx.done;
-  return deleted;
 }
 
 /**
@@ -217,7 +229,7 @@ export async function importData(json: string): Promise<number> {
         ...project,
         id: generateId(),
       };
-      await db.put(STORES.PROJECTS, entry);
+      await putRecord(db, STORES.PROJECTS, entry);
       count++;
     }
   }
@@ -227,7 +239,7 @@ export async function importData(json: string): Promise<number> {
     const existingSettings = await db.get(STORES.USER_SETTINGS, 'identity');
     if (!existingSettings) {
       // Only import if no existing settings
-      await db.put(STORES.USER_SETTINGS, {
+      await putRecord(db, STORES.USER_SETTINGS, {
         ...userSettings,
         updatedAt: new Date().toISOString(),
       });

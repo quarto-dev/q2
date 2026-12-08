@@ -58,3 +58,24 @@
 .import-report .download-diagnostics {
   max-height: 240px;
 }
+
+.import-rescue-warning {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
+  margin: 0 0 12px;
+  padding: 12px;
+  border: 1px solid var(--editor-error);
+  background: var(--editor-error-bg);
+  color: var(--editor-error-text);
+}
+
+.import-rescue-actions {
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+
+.import-rescue-zip-error {
+  margin: 12px 0 0;
+  color: var(--editor-error-text);
+}

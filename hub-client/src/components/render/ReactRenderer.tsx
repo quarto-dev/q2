@@ -9,6 +9,17 @@ import { transpileTSX } from '@quarto/preview-renderer/utils/tsxTranspiler';
 import { resolveComponentPath } from '@quarto/preview-renderer/utils/componentPath';
 import { extractRenderComponentPaths } from '@quarto/preview-renderer/utils/renderComponents';
 import type { PandocAST } from '@quarto/preview-renderer/framework';
+import { resolveEditorRuntime } from '../../services/editorRuntime';
+import { UnsupportedFormatView } from './DownloadOnlyViews';
+
+const LOCAL_SANDBOXED_PREVIEW_FORMATS = new Set([
+  'html',
+  'q2-preview',
+  'q2-sandboxed-preview',
+  'revealjs',
+  'q2-dashboard',
+  'q2-slides',
+]);
 
 // Simple error boundary to catch errors in custom components
 class ErrorBoundary extends Component<
@@ -276,13 +287,20 @@ function ReactRenderer({
     return componentsCode;
   }, [componentPathsKey, currentFilePath, renderComponents]);
 
+  const localEditor = resolveEditorRuntime().kind === 'local-editor';
+  const sandboxedPreview = format === 'q2-sandboxed-preview' ||
+    (localEditor && LOCAL_SANDBOXED_PREVIEW_FORMATS.has(format));
+  if (localEditor && !sandboxedPreview) {
+    return <UnsupportedFormatView formatKey={format} />;
+  }
+
   // Plan 2A item 12: format-dispatch split. q2-debug (raw AST view)
   // and q2-preview (post-pipeline AST for the live preview) now run
   // through distinct iframe wrappers. q2-preview adds a parent-side
   // theme-CSS effect that q2-debug doesn't need, so the two surfaces
   // diverge at the wrapper level. They still share the shared
   // `framework/` plumbing (registry, dispatchers, Ast).
-  if (format === 'q2-sandboxed-preview') {
+  if (sandboxedPreview) {
     return (
       <ErrorBoundary>
         <div style={{

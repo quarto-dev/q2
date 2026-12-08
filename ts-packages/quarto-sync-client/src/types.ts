@@ -398,6 +398,12 @@ export interface DisconnectOptions {
    * the 2026-06-12 incident).
    */
   drainMs?: number;
+  /**
+   * Await pending adapter writes, Repo.flush(), and any writes queued by that
+   * flush before tearing down the connection. Failures reject and leave the
+   * active connection state in place.
+   */
+  flush?: boolean;
 }
 
 /**
@@ -486,6 +492,11 @@ export interface CreateProjectOptions {
   requireOnline?: boolean;
   /** Storage backing for this connection. Default `'indexeddb'`. */
   storage?: StorageKind;
+  /**
+   * A caller-built storage adapter for the Repo instead of the one `storage`
+   * names. Takes precedence over `storage` when both are given.
+   */
+  storageAdapter?: StorageAdapterInterface;
   /**
    * Network backing for this connection. Default `'websocket'`. `'none'`
    * builds the Repo with storage only — no WebSocket adapter is created

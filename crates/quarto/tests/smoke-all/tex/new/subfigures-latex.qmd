@@ -1,0 +1,26 @@
+---
+title: Subfigures
+format: latex
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\begin\{minipage\}\[t\]\{0\.50\\linewidth\}'
+          - '\\subcaption\{\\label\{fig-first\}First\}'
+          - '\\subcaption\{\\label\{fig-second\}Second\}'
+          - '\\caption\{\\label\{fig-pair\}Overall caption\}'
+        -
+          - '\\begin\{figure\}\[H\]'
+---
+
+::: {#fig-pair layout-ncol=2}
+
+![First](img/elephant.jpg){#fig-first}
+
+![Second](img/elephant.jpg){#fig-second}
+
+Overall caption
+:::
+
+See @fig-pair, @fig-first and @fig-second.

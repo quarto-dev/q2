@@ -186,7 +186,11 @@ end
 -- into one place instead of three copies that must be kept identical.
 local function assign_order(tbl, order_data)
   if order_data ~= nil then
-    tbl.order = { order = order_data.order, section = order_data.section }
+    -- `chapter` is the chapter component Rust composed for a merged book
+    -- (plan 2.2, D13); vendored `crossref/format.lua` composes it with
+    -- `order`. nil outside a chapters-mode merged book.
+    tbl.order = { order = order_data.order, section = order_data.section,
+                  chapter = order_data.chapter }
   end
 end
 
@@ -308,10 +312,26 @@ local function route_float_ref_target(node, wire)
     error("unknown float ref type '" .. tostring(wire.data.ref_type) .. "'")
   end
   local kind = category.name
+  local content = wire.slots.content
+  -- QUARTO2-PATCH (plan 3.6): Quarto 1 clears an image's caption when it builds a
+  -- figure float (`parsefiguredivs.lua:508`), so the LaTeX writer cannot fall back to
+  -- the caption as `alt=`. q2's wire node keeps it. Clear a caption that is the float's
+  -- own caption; a differing one is an explicit alt and stays.
+  if wire.data.ref_type == "fig" and _quarto.format.isLatexOutput() then
+    local float_caption = pandoc.utils.stringify(wire.slots.caption_long or {})
+    content = _quarto.ast.walk(quarto.utils.as_blocks(content), {
+      Image = function(img)
+        if #img.caption > 0 and pandoc.utils.stringify(img.caption) == float_caption then
+          img.caption = pandoc.Inlines{}
+          return img
+        end
+      end
+    })
+  end
   local scaffold, tbl = quarto.FloatRefTarget{
     attr = attr,
     type = kind,
-    content = wire.slots.content,
+    content = content,
     caption_long = wire.slots.caption_long,
     caption_short = wire.slots.caption_short,
   }
@@ -490,10 +510,26 @@ local function route_crossref_resolved_ref(node, wire)
     if has_cite_prefix or data.cite_mode == "suppress_author" then
       ref_classes:insert("ref-noprefix")
     end
+    -- QUARTO2-PATCH: LaTeX output writes `refs.lua:127-130`'s bold `?@id`
+    -- (Quarto 1 adds a `warn` here; q2's own unresolved-crossref warning is
+    -- the only one, so the shim deliberately does not).
+    if _quarto.format.isLatexOutput() then
+      return pandoc.Inlines({pandoc.Strong({pandoc.Str("?@" .. data.identifier)})})
+    end
     return pandoc.Span(stringToInlines(data.identifier), pandoc.Attr("", ref_classes))
   end
 
   local ref = pandoc.List({})
+
+  -- QUARTO2-PATCH: `refs.lua:51-53`. A category with `custom_ref_command`
+  -- writes `\<command>{label}` and nothing else for LaTeX output.
+  if _quarto.format.isLatexOutput() then
+    local category = crossref.categories.by_ref_type[data.ref_type]
+    if category ~= nil and category.custom_ref_command ~= nil then
+      return pandoc.Inlines({pandoc.RawInline("latex",
+        "\\" .. category.custom_ref_command .. "{" .. data.identifier .. "}")})
+    end
+  end
 
   -- Inlined `add_ref_prefix` (`refs.lua:13-19`): append `nbspString()`
   -- unless the category opts out or the target is Typst.
@@ -550,19 +586,35 @@ local function route_crossref_resolved_ref(node, wire)
     return ref
   end
 
+  -- QUARTO2-PATCH: LaTeX half, `refs.lua:72-86`. LaTeX prints the number
+  -- from its own counter, so the reference is the prefix half plus a raw
+  -- `\ref{id}`; no number is baked and no `Link` is built (Pandoc's LaTeX
+  -- writer would turn that into `\hyperref[id]{Name~N}` with q2's number).
+  if _quarto.format.isLatexOutput() then
+    ref:insert(pandoc.RawInline("latex", "\\ref{" .. data.identifier .. "}"))
+    return ref
+  end
+
   -- Number half: `refs.lua:111-113`, `entry.parent == nil` branch only
   -- (subfloats scoped out above). `refNumberOption` takes an
   -- index-entry-shaped table (`crossref/index.lua:66-78`), not a raw
   -- order -- synthesized here since the shim never looks the label up in
   -- Q1's own `crossref.index.entries` (Q2's `plain_data.order` is already
   -- the resolved value).
-  local entry = {
-    order = data.order,
-    parent = nil,
-    caption = pandoc.Blocks({}),
-    appendix = false,
-  }
-  ref:extend(refNumberOption(data.ref_type, entry))
+  if data.ref_type == "sec" and data.resolved_number ~= nil then
+    -- Rust composed the section number (`format_section_number`); Q1's
+    -- `sectionNumber` would drop the top component here because
+    -- `crossref.maxHeading` is still 7 when the shim runs (plan 1.3).
+    ref:insert(pandoc.Str(data.resolved_number))
+  else
+    local entry = {
+      order = data.order,
+      parent = nil,
+      caption = pandoc.Blocks({}),
+      appendix = false,
+    }
+    ref:extend(refNumberOption(data.ref_type, entry))
+  end
 
   -- `wire.slots.suffix` (`[@fig-foo, p. 12]`'s ", p. 12") is deliberately
   -- never read: Q1's own `resolveRefs` has no handling for `cite.suffix`
@@ -584,8 +636,9 @@ end
 -- `renderEquation(eq, label, alt, order)` (`crossref/equations.lua:99-144`)
 -- rather than reimplementing the format-specific `RawInline` injection.
 -- `alt` is a Typst-only accessibility parameter
--- (`equations.lua:100-101,120-125`), out of scope for docx/pptx and always
--- `nil` here.
+-- (`equations.lua:100-101,120-125`); `renderEquation` ignores it for other
+-- formats. QUARTO2-PATCH (plan 3.6): it is the span's `alt` attribute, as in
+-- Quarto 1's `equations.lua:55-65`.
 --
 -- `order` is Q2's already-computed order, but **not always present**
 -- (measured correction, post-review: the module comment here previously
@@ -607,10 +660,15 @@ end
 local function route_equation(node, wire)
   local eq = wire.slots.content[1]
   local label = wire.data.identifier
+  local alt = node.attr and node.attr.attributes["alt"] or nil
   if wire.data.order == nil then
-    return pandoc.Span(eq, pandoc.Attr(label))
+    local attr = pandoc.Attr(label)
+    if alt ~= nil then
+      attr.attributes["alt"] = alt
+    end
+    return pandoc.Span(eq, attr)
   end
-  return renderEquation(eq, label, nil, wire.data.order)
+  return renderEquation(eq, label, alt, wire.data.order)
 end
 
 -- Per-type route bodies. Task 1 wired all seven recognized types to the

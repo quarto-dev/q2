@@ -1,0 +1,24 @@
+---
+title: Citations in PDF
+format:
+  pdf:
+    keep-tex: true
+bibliography: refs.bib
+_quarto:
+  tests:
+    pdf:
+      noErrors: default
+      ensureLatexFileRegexMatches:
+        - ['\\citeproc|CSLReferences', 'refs\.bib|cite']
+        - []
+      ensurePdfRegexMatches:
+        - ['Smith, John\. 2020\. The Test Book\. Test Press\.', '\(Smith 2020\)', 'narrative Smith \(2020\)', 'References']
+        - []
+---
+
+A cited claim [@smith2020] and narrative @smith2020.
+
+# References {.unnumbered}
+
+::: {#refs}
+:::

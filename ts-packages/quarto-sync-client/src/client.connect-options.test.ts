@@ -15,7 +15,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import type { DocumentId } from '@automerge/automerge-repo';
+import type { DocumentId, StorageAdapterInterface } from '@automerge/automerge-repo';
 
 // ── Mocks ──────────────────────────────────────────────────────────────
 
@@ -139,6 +139,7 @@ function installRepo<T>(
       }),
       import: vi.fn().mockReturnValue(handle),
       create: vi.fn().mockReturnValue(handle),
+      flush: vi.fn().mockResolvedValue(undefined),
       networkSubsystem: net,
       // client.ts trackPeers() sweeps repo.handles on connect
       handles: {},
@@ -280,6 +281,44 @@ describe('connect() options bag', () => {
     await client.connect('ws://x', 'mock-doc-id');
 
     expect(IndexedDBStorageAdapter).toHaveBeenCalledTimes(1);
+  });
+
+  it('connect uses the caller storage adapter over storage kind and constructs no network in local mode', async () => {
+    const { handle } = createMockHandle(INDEX_DOC);
+    const { repoCtorArgs } = installRepo(handle);
+    const storageAdapter = Object.assign(new IndexedDBStorageAdapter(), {
+      whenIdle: vi.fn().mockResolvedValue(undefined),
+    }) as unknown as StorageAdapterInterface;
+    const client = createSyncClient(noopCallbacks());
+
+    await client.connect('local://browser', 'mock-doc-id', undefined, undefined, undefined, {
+      storage: 'memory',
+      storageAdapter,
+      network: 'none',
+    });
+
+    expect(repoCtorArgs[0]).toEqual({ network: [], storage: storageAdapter });
+    expect(BrowserWebSocketClientAdapter).not.toHaveBeenCalled();
+  });
+
+  it('createNewProject uses the caller storage adapter over storage kind and constructs no network in local mode', async () => {
+    const { handle } = createMockHandle(INDEX_DOC);
+    const { repoCtorArgs } = installRepo(handle);
+    const storageAdapter = Object.assign(new IndexedDBStorageAdapter(), {
+      whenIdle: vi.fn().mockResolvedValue(undefined),
+    }) as unknown as StorageAdapterInterface;
+    const client = createSyncClient(noopCallbacks());
+
+    await client.createNewProject({
+      syncServer: 'local://browser',
+      files: [],
+      storage: 'memory',
+      storageAdapter,
+      network: 'none',
+    });
+
+    expect(repoCtorArgs[0]).toEqual({ network: [], storage: storageAdapter });
+    expect(BrowserWebSocketClientAdapter).not.toHaveBeenCalled();
   });
 
   // ── retryIntervalMs forwarding ───────────────────────────────────

@@ -1,0 +1,18 @@
+---
+title: Per-figure float position
+format: latex
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\begin\{figure\}\[t\]\s*\\centering\{[^\n]*\s*\\pandocbounded[^\n]*\s*\}\s*\\caption\{\\label\{fig-top\}Top\}'
+          - '\\begin\{figure\*\}\[b\]\s*\\centering\{[^\n]*\s*\\pandocbounded[^\n]*\s*\}\s*\\caption\{\\label\{fig-wide\}Wide\}'
+        -
+          - 'fig-pos'
+          - 'fig-env'
+---
+
+![Top](img/elephant.jpg){#fig-top fig-pos="t"}
+
+![Wide](img/elephant.jpg){#fig-wide fig-pos="b" fig-env="figure*"}

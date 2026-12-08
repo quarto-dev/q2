@@ -1,0 +1,30 @@
+---
+title: Tabsets in the PDF
+format:
+  pdf:
+    keep-tex: true
+_quarto:
+  tests:
+    pdf:
+      noErrors: default
+      ensurePdfTextPositions:
+        - - subject: {text: TABONE, role: Decoration}
+            relation: above
+            object: {text: TABBODYA, role: Decoration}
+          - subject: {text: TABBODYA, role: Decoration}
+            relation: above
+            object: {text: TABTWO, role: Decoration}
+          - subject: {text: TABTWO, role: Decoration}
+            relation: above
+            object: {text: TABBODYB, role: Decoration}
+---
+
+::: {.panel-tabset}
+## TABONE
+
+TABBODYA text.
+
+## TABTWO
+
+TABBODYB text.
+:::

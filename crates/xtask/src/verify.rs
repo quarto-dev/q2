@@ -25,14 +25,17 @@
 //! 12. Run hub MCP package tests (quarto-sync-client + quarto-hub-mcp,
 //!     including the q2-mcp bundle smoke test)
 //! 13. Build q2-preview-spa placeholder
-//! 14. q2-preview-spa Playwright E2E (only when --e2e is set)
+//! 14. q2-preview-spa Playwright E2E (only when --e2e is set; its preflight
+//!     fails without a TeX engine or `rsvg-convert`, since the TeX spec would
+//!     otherwise skip)
+//! 15. Build both editor profiles and run static local-editor E2E (only --e2e)
 
 use anyhow::{Context, Result, bail};
 
 use crate::lint;
 use crate::test;
 
-const TOTAL_STEPS: u32 = 14;
+const TOTAL_STEPS: u32 = 15;
 
 /// The hub-client CSS lint, exactly as CI's `Lint hub-client CSS` step in
 /// `.github/workflows/ts-test-suite.yml` runs it (from the repo root, via the
@@ -61,6 +64,12 @@ const PYTHON: &str = if cfg!(windows) { "python" } else { "python3" };
 /// `.github/workflows/test-suite.yml`. Kept as a constant so a test can hold
 /// the two in sync (bd-zn87vwi8).
 const CLAUDE_NOTES_RENDER_ARGS: [&str; 3] = ["render", "--strict", "claude-notes"];
+
+const LOCAL_EDITOR_BUILD_ARGS: [&str; 2] = ["run", "build:editor-profiles"];
+const LOCAL_EDITOR_E2E_ARGS: [&str; 2] = ["run", "test:e2e:local-editor"];
+const LOCAL_EDITOR_SANDBOX_URL: &str = "http://127.0.0.1:5181/";
+const LOCAL_EDITOR_HARNESS_ENV: [(&str, &str); 1] =
+    [("Q2_LOCAL_EDITOR_SANDBOX_URL", LOCAL_EDITOR_SANDBOX_URL)];
 
 /// Configuration for the verify command.
 #[derive(Default)]
@@ -129,7 +138,8 @@ fn runs_feature_set_check(config: &VerifyConfig) -> bool {
 /// something to protect. Must list every step that shells out to `npm` or
 /// `node`; a step missing here can run under a mismatched Node unannounced.
 fn needs_node(config: &VerifyConfig) -> bool {
-    runs_css_lint(config)
+    config.include_e2e
+        || runs_css_lint(config)
         || !(config.skip_ts_packages_build
             && config.skip_hub_build
             && config.skip_hub_tests
@@ -180,6 +190,16 @@ fn pandoc_preflight(found: Option<&str>) -> Result<()> {
     }
 }
 
+/// The nextest env a TeX preflight outcome adds. `Require` sets
+/// `QUARTO_REQUIRE_TEX=1`, as CI does, so a broken install fails instead of
+/// skipping; the other outcomes add nothing.
+fn tex_env(preflight: &crate::tex_tools::TexPreflight) -> Vec<(&'static str, &'static str)> {
+    match preflight {
+        crate::tex_tools::TexPreflight::Require => vec![("QUARTO_REQUIRE_TEX", "1")],
+        _ => Vec::new(),
+    }
+}
+
 /// Run the verify command.
 pub fn run(config: &VerifyConfig) -> Result<()> {
     let project_root = find_project_root()?;
@@ -222,6 +242,41 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
         println!("  pandoc — suitable version detected");
     } else {
         println!("  (skipped — Rust tests are disabled)");
+    }
+
+    // Preflight: TeX toolset (plan 6.1). Unlike pandoc a missing TeX never fails: a
+    // contributor working elsewhere does not need TeX. An invalid `TINYTEX_DIR` does fail,
+    // because the compile and the test gate report it as an error. With a complete toolset
+    // the nextest run below sets QUARTO_REQUIRE_TEX=1, as CI does; otherwise it
+    // warns and the TeX tests skip, so a green run here is looser than CI.
+    println!("\n━━━ Preflight: TeX toolset ━━━\n");
+    let tex_preflight = crate::tex_tools::classify(crate::tex_tools::detect()?);
+    match &tex_preflight {
+        crate::tex_tools::TexPreflight::Require => {
+            println!(
+                "  TeX engine, tectonic, rsvg-convert and context found — TeX tests are required"
+            );
+        }
+        crate::tex_tools::TexPreflight::Partial { missing } => println!(
+            "  Warning: {} not found. The TeX tests that need them skip, so a green run \
+             here is looser than CI (which requires them).",
+            missing.join(" and ")
+        ),
+        crate::tex_tools::TexPreflight::Absent => println!(
+            "  Warning: no TeX engine found (looked in {}). The TeX tests skip, so a green \
+             run here is looser than CI (which requires TeX).",
+            crate::tex_tools::searched_places()
+        ),
+    }
+
+    // Preflight: TeX for the e2e specs (plan 6.11). Stricter than the TeX
+    // preflight above: the CLI TeX render spec skips when TeX is missing, so
+    // only failing here makes a green `--e2e` mean it ran. CI's counterpart
+    // is the "Check TeX tooling" step of q2-preview-spa-e2e.yml.
+    if config.include_e2e {
+        println!("\n━━━ Preflight: TeX for the e2e specs ━━━\n");
+        crate::tex_tools::e2e_preflight(crate::tex_tools::detect()?)?;
+        println!("  TeX engine and rsvg-convert found");
     }
 
     // Step 1: Custom lint checks + hub-client css lint + clippy gate
@@ -453,11 +508,12 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
         );
         let nextest_args = test::nextest_base_args();
         let nextest_refs: Vec<&str> = nextest_args.iter().map(|s| s.as_str()).collect();
-        run_command(
+        run_command_with_env(
             "cargo",
             &nextest_refs,
             &project_root,
             rustflags,
+            &tex_env(&tex_preflight),
             "Rust tests failed",
         )?;
         println!("✓ Rust tests complete");
@@ -921,6 +977,35 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
         );
     }
 
+    if config.include_e2e {
+        println!(
+            "\n━━━ Step 15/{}: Building editor profiles and running static local-editor E2E ━━━\n",
+            TOTAL_STEPS
+        );
+        run_command_with_env(
+            "npm",
+            &LOCAL_EDITOR_BUILD_ARGS,
+            &hub_client_dir,
+            None,
+            &[("Q2_LOCAL_EDITOR_SANDBOX_URL", LOCAL_EDITOR_SANDBOX_URL)],
+            "editor profile build failed",
+        )?;
+        run_command_with_env(
+            "npm",
+            &LOCAL_EDITOR_E2E_ARGS,
+            &hub_client_dir,
+            None,
+            &LOCAL_EDITOR_HARNESS_ENV,
+            "static local-editor Playwright E2E failed",
+        )?;
+        println!("✓ Static local-editor E2E complete");
+    } else {
+        println!(
+            "\n━━━ Step 15/{}: Skipping static local-editor E2E (--e2e not set) ━━━\n",
+            TOTAL_STEPS
+        );
+    }
+
     println!("\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
     println!("✓ All verification steps passed!");
     println!("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n");
@@ -959,13 +1044,25 @@ fn run_command(
     rustflags: Option<&str>,
     error_msg: &str,
 ) -> Result<()> {
+    run_command_with_env(program, args, dir, rustflags, &[], error_msg)
+}
+
+/// [`run_command`] with extra environment variables for the child.
+fn run_command_with_env(
+    program: &str,
+    args: &[&str],
+    dir: &std::path::Path,
+    rustflags: Option<&str>,
+    env: &[(&str, &str)],
+    error_msg: &str,
+) -> Result<()> {
     // `nested_command` strips the outer `cargo xtask`'s package env vars so a
     // child cargo doesn't spuriously rebuild q2's TLS-stack closure (an
     // inherited CARGO_MANIFEST_DIR flips the `ring` build script dirty;
     // bd-awchm8w7), and on Windows runs `.cmd` shims like npm through `cmd /C`
     // so they resolve at all.
     let mut cmd = crate::util::nested_command(program);
-    cmd.args(args).current_dir(dir);
+    cmd.args(args).current_dir(dir).envs(env.iter().copied());
 
     if let Some(flags) = rustflags {
         cmd.env("RUSTFLAGS", flags);
@@ -1000,6 +1097,60 @@ mod tests {
             skip_css_lint: true,
             ..VerifyConfig::default()
         }
+    }
+
+    #[test]
+    fn local_editor_commands_match_ci_workflow() {
+        let workflow = include_str!("../../../.github/workflows/build-local-editor.yml");
+        let build = format!("run: npm {}", LOCAL_EDITOR_BUILD_ARGS.join(" "));
+        let e2e = format!("run: npm {}", LOCAL_EDITOR_E2E_ARGS.join(" "));
+        assert!(
+            workflow.contains(&build),
+            "build-local-editor.yml has no `{build}` step"
+        );
+        assert!(
+            workflow.contains(&e2e),
+            "build-local-editor.yml has no `{e2e}` step"
+        );
+        assert!(workflow.contains(LOCAL_EDITOR_SANDBOX_URL));
+    }
+
+    #[test]
+    fn local_editor_commands_run_inside_the_hub_client_workspace() {
+        assert_eq!(
+            LOCAL_EDITOR_BUILD_ARGS.as_slice(),
+            &["run", "build:editor-profiles"]
+        );
+        assert_eq!(
+            LOCAL_EDITOR_E2E_ARGS.as_slice(),
+            &["run", "test:e2e:local-editor"]
+        );
+        let workflow = include_str!("../../../.github/workflows/build-local-editor.yml");
+        assert!(
+            workflow.matches("working-directory: hub-client").count() >= 2,
+            "CI must use the same hub-client working directory as verify"
+        );
+    }
+
+    #[test]
+    fn local_editor_e2e_lets_the_loopback_harness_start_its_servers() {
+        assert_eq!(
+            LOCAL_EDITOR_HARNESS_ENV.as_slice(),
+            &[("Q2_LOCAL_EDITOR_SANDBOX_URL", LOCAL_EDITOR_SANDBOX_URL)]
+        );
+        assert!(
+            !LOCAL_EDITOR_HARNESS_ENV
+                .iter()
+                .any(|(key, _)| *key == "Q2_LOCAL_EDITOR_URL")
+        );
+    }
+
+    #[test]
+    fn local_editor_e2e_requires_node_even_when_other_npm_steps_are_skipped() {
+        assert!(needs_node(&VerifyConfig {
+            include_e2e: true,
+            ..all_npm_steps_skipped()
+        }));
     }
 
     #[test]
@@ -1172,5 +1323,62 @@ mod tests {
             "`run` no longer calls `pandoc_preflight` — the preflight helper is untested \
              by any wiring-reachability check if this call is removed"
         );
+    }
+
+    /// The TeX preflight sets `QUARTO_REQUIRE_TEX=1` only for a complete
+    /// toolset, and is wired into `run` and the nextest call (the same
+    /// vacuity guard as `pandoc_preflight_is_wired_into_run`).
+    #[test]
+    fn tex_preflight_sets_require_only_for_a_complete_toolset() {
+        use crate::tex_tools::TexPreflight;
+        assert_eq!(
+            tex_env(&TexPreflight::Require),
+            vec![("QUARTO_REQUIRE_TEX", "1")]
+        );
+        assert!(tex_env(&TexPreflight::Absent).is_empty());
+        assert!(
+            tex_env(&TexPreflight::Partial {
+                missing: vec!["tectonic"]
+            })
+            .is_empty()
+        );
+        let source = include_str!("verify.rs");
+        assert!(source.contains("classify(crate::tex_tools::detect())"));
+        assert!(source.contains("&tex_env(&tex_preflight)"));
+    }
+
+    /// Plan 6.11: `--e2e` fails fast without TeX, and the preview e2e
+    /// workflow has the matching step (the repository rule: a gating CI step
+    /// needs its `verify` counterpart in the same commit). The helper alone
+    /// survives deleting its call, so assert the wiring too.
+    #[test]
+    fn e2e_tex_preflight_is_wired_into_run_and_ci() {
+        // Only the code above the test module counts: the needles below
+        // would otherwise match themselves.
+        let source = include_str!("verify.rs");
+        let source = &source[..source.find("#[cfg(test)]").unwrap()];
+        assert!(
+            source.contains("if config.include_e2e {")
+                && source.contains("crate::tex_tools::e2e_preflight(crate::tex_tools::detect()?)?"),
+            "`run` no longer calls the e2e TeX preflight when --e2e is set"
+        );
+        let workflow = include_str!("../../../.github/workflows/q2-preview-spa-e2e.yml");
+        assert!(
+            workflow.contains("uses: ./.github/actions/setup-tex"),
+            "q2-preview-spa-e2e.yml does not install TeX through the shared setup-tex action"
+        );
+        assert!(
+            workflow.contains("Check TeX tooling"),
+            "q2-preview-spa-e2e.yml has no step that fails the leg when TeX or rsvg-convert is missing"
+        );
+    }
+
+    /// CI's test step sets `QUARTO_REQUIRE_TEX`; `verify` sets it too when TeX
+    /// is complete (the repository rule: a CI gate needs its verify
+    /// counterpart in the same commit).
+    #[test]
+    fn ci_test_step_requires_tex() {
+        let workflow = include_str!("../../../.github/workflows/test-suite.yml");
+        assert!(workflow.contains("QUARTO_REQUIRE_TEX: \"1\""));
     }
 }

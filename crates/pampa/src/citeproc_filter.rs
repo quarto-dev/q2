@@ -123,6 +123,30 @@ pub fn apply_citeproc_filter(
     ),
     CiteprocFilterError,
 > {
+    apply_citeproc_filter_with(pandoc, context, target_format, false, base_dir, runtime)
+}
+
+/// [`apply_citeproc_filter`] with the caller's say on whether each resolved `Cite`
+/// node survives. `keep_cite_nodes` forces it on for a target whose later handlers need
+/// the nodes (the TeX family's margin citations: the vendored `layout/cites.lua` marks
+/// each `Cite` with a margin placeholder, and Pandoc's LaTeX writer prints the node's
+/// content, the rendered citation). `false` leaves the decision to `target_format`.
+pub fn apply_citeproc_filter_with(
+    pandoc: Pandoc,
+    context: ASTContext,
+    target_format: &str,
+    keep_cite_nodes: bool,
+    base_dir: &Path,
+    runtime: &dyn SystemRuntime,
+) -> Result<
+    (
+        Pandoc,
+        ASTContext,
+        Vec<DiagnosticMessage>,
+        Option<ChapterCitationManifest>,
+    ),
+    CiteprocFilterError,
+> {
     // Extract configuration from document metadata
     let config = extract_config(&pandoc);
 
@@ -215,7 +239,7 @@ pub fn apply_citeproc_filter(
             .into_iter()
             .map(|output| render_citation(output, link_citations, punctuation_in_quote, &quotes))
             .collect(),
-        keep_cite_nodes: keeps_resolved_cite_nodes(target_format),
+        keep_cite_nodes: keep_cite_nodes || keeps_resolved_cite_nodes(target_format),
     };
 
     // Number the uncited (`nocite`) references after the cited ones, in
@@ -4633,6 +4657,16 @@ mod tests {
 
     /// [`run_on_cite`] for the given target format.
     fn run_on_cite_for(target: &str, cite: Inline, link_citations: Option<bool>) -> Vec<Inline> {
+        run_on_cite_keeping(target, false, cite, link_citations)
+    }
+
+    /// [`run_on_cite_for`] with the caller's `keep_cite_nodes` override.
+    fn run_on_cite_keeping(
+        target: &str,
+        keep_cite_nodes: bool,
+        cite: Inline,
+        link_citations: Option<bool>,
+    ) -> Vec<Inline> {
         use crate::pandoc::ast_context::ASTContext;
 
         let mut meta = vec![(
@@ -4652,10 +4686,11 @@ mod tests {
                 source_info: si(),
             })],
         };
-        let (out, _, _, _) = apply_citeproc_filter(
+        let (out, _, _, _) = apply_citeproc_filter_with(
             pandoc,
             ASTContext::new(),
             target,
+            keep_cite_nodes,
             Path::new("."),
             &NativeRuntime::new(),
         )
@@ -4755,6 +4790,27 @@ mod tests {
             );
             assert_eq!(plain(&inlines), "(Doe 2020)", "{target}");
             assert_eq!(links(&inlines).len(), 1, "{target}: link kept");
+        }
+    }
+
+    /// Plan 3.1: the host can force the `Cite` node to survive for a target that would
+    /// otherwise splice the text in (the TeX family's margin citations, whose vendored
+    /// `cites.lua` marks the node). Without the override, TeX, Typst, and docx targets
+    /// are unchanged.
+    #[test]
+    fn keep_cite_nodes_override_keeps_the_cite_for_any_target() {
+        for target in ["latex", "pdf", "beamer", "acm-pdf", "typst", "docx"] {
+            let kept = run_on_cite_keeping(target, true, cite_of(&["doe2020"]), None);
+            let [Inline::Cite(cite)] = kept.as_slice() else {
+                panic!("{target}: expected one Cite, got {kept:?}")
+            };
+            assert_eq!(plain(&cite.content), "(Doe 2020)", "{target}");
+            let spliced = run_on_cite_keeping(target, false, cite_of(&["doe2020"]), None);
+            assert!(
+                !spliced.iter().any(|i| matches!(i, Inline::Cite(_))),
+                "{target}: {spliced:?}"
+            );
+            assert_eq!(plain(&spliced), "(Doe 2020)", "{target}");
         }
     }
 

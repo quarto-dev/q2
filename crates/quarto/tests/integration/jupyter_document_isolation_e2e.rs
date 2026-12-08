@@ -26,7 +26,7 @@ use crate::jupyter_kernel_cleanup_e2e::{jupyter_available, python3_kernel_availa
 
 fn python3_ready() -> bool {
     if !jupyter_available() {
-        eprintln!("skipping: jupyter not available");
+        quarto_test::skip_allowed("jupyter", "skipping: jupyter not available");
         return false;
     }
     python3_kernel_available()

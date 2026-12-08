@@ -11,8 +11,8 @@
   },
   {
     "path": "env.json",
-    "size": 9088,
-    "sha256": "3ffa880a1a32b1619a944d6a0130ced87b18612db5a461da8f07ac669fc6695f"
+    "size": 9735,
+    "sha256": "da4605b951086b14e1dfd0ea77af4c2e630f759144b0c88b8ea7ed4afb4cfbb5"
   },
   {
     "path": "fs/__q2_doc__/citations.qmd",
@@ -37,7 +37,7 @@
   {
     "path": "meta.json",
     "size": 185,
-    "sha256": "6503682215e9dcc7d1e7c061e2bfae162159e23874ee8ea7d32a4ccbce080307"
+    "sha256": "203b0495587b72eefd4d25e8fb8329a3924bcfc4d1598619a495761951a3cb69"
   },
   {
     "path": "reference/citations.pptx",

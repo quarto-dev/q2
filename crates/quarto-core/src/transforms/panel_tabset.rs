@@ -563,7 +563,8 @@ mod tests {
     async fn revealjs_format_converts() {
         let (ast, warnings) = run_transform(
             vec![tabset_div(vec![header(2, "Tab", &[]), para("content")])],
-            Format::from_format_string("revealjs").expect("revealjs format"),
+            Format::resolve("revealjs", &crate::early::EarlySettings::default())
+                .expect("revealjs format"),
         )
         .await;
 

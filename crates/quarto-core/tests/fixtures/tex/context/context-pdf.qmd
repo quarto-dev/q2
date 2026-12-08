@@ -1,0 +1,13 @@
+---
+title: ConTeXt PDF
+format:
+  pdf:
+    pdf-engine: context
+---
+
+# Introduction
+
+A paragraph with *emphasis* and **strong text**.
+
+- one
+- two

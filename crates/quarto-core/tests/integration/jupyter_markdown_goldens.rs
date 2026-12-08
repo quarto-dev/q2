@@ -359,7 +359,7 @@ fn stored_records_present_to_the_goldens() {
 #[test]
 fn legacy_capture_payload_is_byte_identical_after_flip() {
     if !python_kernel_available() {
-        eprintln!("SKIP: no jupyter runtime or Python kernelspec");
+        quarto_test::skip_allowed("jupyter", "SKIP: no jupyter runtime or Python kernelspec");
         return;
     }
     let runtime: std::sync::Arc<dyn SystemRuntime> = std::sync::Arc::new(NativeRuntime::new());

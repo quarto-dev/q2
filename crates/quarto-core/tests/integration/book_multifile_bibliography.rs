@@ -143,7 +143,7 @@ fn render_book(project_dir: &Path) -> ProjectRenderSummary<RenderToFileResult> {
     let runtime: Arc<dyn SystemRuntime> = Arc::new(NativeRuntime::new());
     let mut project = ProjectContext::discover(project_dir, runtime.as_ref()).unwrap();
     let project_type = project_type_for(&project);
-    let format = Format::from_format_string("html").unwrap();
+    let format = Format::resolve("html", &quarto_core::early::EarlySettings::default()).unwrap();
     let options = RenderToFileOptions::default();
     let mut pipeline = ProjectPipeline::new(
         &mut project,

@@ -1,0 +1,13 @@
+---
+title: "TeX smoke layout placeholder"
+format: html
+_quarto:
+  tests:
+    html:
+      ensureFileRegexMatches:
+        - ["TeX smoke layout placeholder"]
+---
+
+Placeholder pinning `smoke-all/tex/<topic>/` (plan 6.3a). It renders as HTML
+because `format: latex` is not registered yet; documents that assert on a
+`.tex` use `format: latex` once plan 3.2 lands.

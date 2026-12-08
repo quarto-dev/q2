@@ -1,0 +1,38 @@
+---
+title: Beamer frames
+author: Ada Lovelace
+format: beamer
+keep-tex: true
+_quarto:
+  tests:
+    beamer:
+      noErrors: default
+      ensureLatexFileRegexMatches:
+        - ['\\documentclass\[[^\]]*\]\{beamer\}', '\\section\{Section one\}', '\\begin\{frame\}\{FRAME\\_ONE\}', '\\begin\{itemize\}', '\\begin\{frame\}\[fragile\]\{FRAME\\_TWO\}', '\\begin\{columns\}\[T\]', '\\begin\{column\}\{0\.5\\linewidth\}', 'LEFT\\_COLUMN', 'RIGHT\\_COLUMN', '\\note\{SPEAKER\\_NOTE', '\\frame\{\\titlepage\}']
+        - ['\\documentclass\[[^\]]*\]\{article\}']
+      ensurePdfRegexMatches:
+        - ['FRAME_ONE', 'FRAME_TWO', 'LEFT_COLUMN', 'RIGHT_COLUMN', 'item a']
+        - ['SPEAKER_NOTE']
+---
+
+# Section one
+
+## FRAME_ONE
+
+- item a
+- item b
+
+## FRAME_TWO {.fragile}
+
+::: {.columns}
+::: {.column width="50%"}
+LEFT_COLUMN
+:::
+::: {.column width="50%"}
+RIGHT_COLUMN
+:::
+:::
+
+::: {.notes}
+SPEAKER_NOTE
+:::

@@ -18,6 +18,7 @@ import DownloadAsControl from './DownloadAsControl';
 import type { DownloadAs } from '../pandoc/useDownloadAs';
 import { openPrintableDocument } from '../services/printableDocument';
 import { header } from '../strings';
+import { isLocalEditor } from '../services/localDurability';
 import './TopBars.css';
 
 interface DocumentTopBarProps {
@@ -74,6 +75,7 @@ export default function DocumentTopBar({
   const [isPreparingPrintable, setIsPreparingPrintable] = useState(false);
   const [printableError, setPrintableError] = useState<string | null>(null);
   const canOpenPrintable =
+    !isLocalEditor() &&
     !!currentFilePath &&
     (currentFormat === 'q2-preview' ||
       currentFormat === 'q2-slides' ||

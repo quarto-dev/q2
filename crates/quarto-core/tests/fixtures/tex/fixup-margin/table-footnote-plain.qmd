@@ -1,0 +1,8 @@
+---
+title: Footnote in a plain table
+reference-location: margin
+---
+
+| Column |
+|--------|
+| cell with note.^[TABLE_PLAIN_NOTE] |

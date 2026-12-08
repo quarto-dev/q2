@@ -1,0 +1,271 @@
+name: Set up TeX
+description: >-
+  Installs rsvg-convert, tectonic and the pinned TinyTeX (with the package
+  list in .github/tinytex-packages.txt), restores and saves the TinyTeX cache,
+  and smoke-checks every tool the TeX tests use. Shared by test-suite.yml and
+  q2-preview-spa-e2e.yml (plans 6.1 and 6.11). The pins are inputs; each
+  calling workflow passes its own env values, and `cargo xtask lint`
+  (tinytex-pin-agreement) requires both workflows to agree.
+
+inputs:
+  tinytex-version:
+    description: TinyTeX release tag, for example v2026.11.
+    required: true
+  tinytex-repository:
+    description: The TeX Live package repository tlmgr uses.
+    required: true
+  tectonic-version:
+    description: Tectonic release version.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # rsvg-convert: the vendored quarto-post/pdf-images.lua calls it by bare
+    # name and fails the render without it (plan 6.1).
+    - name: Set up rsvg-convert (Linux)
+      if: runner.os == 'Linux'
+      run: sudo apt-get install -y librsvg2-bin
+      shell: bash
+
+    - name: Set up rsvg-convert (macOS)
+      if: runner.os == 'macOS'
+      run: brew install librsvg
+      shell: bash
+
+    - name: Set up rsvg-convert (Windows)
+      if: runner.os == 'Windows'
+      run: choco install rsvg-convert --yes --no-progress
+      shell: pwsh
+
+    # tectonic (plan 6.10): the release archive on every platform, so
+    # TECTONIC_VERSION is exact. It downloads its support bundle on first
+    # use, so that cache is keyed on the version.
+    - name: Set up tectonic (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        TECTONIC_VERSION: ${{ inputs.tectonic-version }}
+      run: |
+        $zip = "tectonic-$env:TECTONIC_VERSION-x86_64-pc-windows-msvc.zip"
+        curl.exe -fsSLO "https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%40$env:TECTONIC_VERSION/$zip"
+        $dir = Join-Path $env:RUNNER_TEMP "tectonic"
+        Expand-Archive -Path $zip -DestinationPath $dir -Force
+        Add-Content -Path $env:GITHUB_PATH -Value $dir
+        & "$dir\tectonic.exe" --version
+
+    - name: Set up tectonic
+      if: runner.os != 'Windows'
+      shell: bash
+      env:
+        TINYTEX_VERSION: ${{ inputs.tinytex-version }}
+        TINYTEX_REPOSITORY: ${{ inputs.tinytex-repository }}
+        TECTONIC_VERSION: ${{ inputs.tectonic-version }}
+      run: |
+        if [ "$RUNNER_OS" = "Linux" ]; then target=x86_64-unknown-linux-musl; else target=aarch64-apple-darwin; fi
+        curl -fsSLO "https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%40${TECTONIC_VERSION}/tectonic-${TECTONIC_VERSION}-${target}.tar.gz"
+        mkdir -p "$HOME/.local/bin"
+        tar -xzf "tectonic-${TECTONIC_VERSION}-${target}.tar.gz" -C "$HOME/.local/bin" tectonic
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        "$HOME/.local/bin/tectonic" --version
+
+    - name: Cache the tectonic support bundle
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cache/Tectonic
+          ~/Library/Caches/Tectonic
+          ~/AppData/Local/TectonicProject
+        key: tectonic-bundle-${{ runner.os }}-${{ inputs.tectonic-version }}
+
+    # Pinned TinyTeX (plan 6.1). The cache is restored on every run and
+    # saved ONLY by the step right after a fresh install, before any test:
+    # tests remove and install packages, and must never mutate what the cache
+    # stores. The key covers the pinned version, the repository and the
+    # package list, so editing any of them rebuilds the tree.
+    - name: Restore TinyTeX cache
+      id: tinytex-cache
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          ~/.TinyTeX
+          ~/Library/TinyTeX
+          ~/AppData/Roaming/TinyTeX
+        key: tinytex-${{ runner.os }}-${{ runner.arch }}-${{ inputs.tinytex-version }}-${{ hashFiles('.github/tinytex-packages.txt') }}-${{ inputs.tinytex-repository }}
+
+    - name: Install TinyTeX
+      if: steps.tinytex-cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        TINYTEX_VERSION: ${{ inputs.tinytex-version }}
+        TINYTEX_REPOSITORY: ${{ inputs.tinytex-repository }}
+        TECTONIC_VERSION: ${{ inputs.tectonic-version }}
+      run: |
+        set -euo pipefail
+        if [ "$RUNNER_OS" = "Linux" ]; then
+          asset=linux-x86_64; root="$HOME/.TinyTeX"
+          curl -fsSLO "https://github.com/rstudio/tinytex-releases/releases/download/${TINYTEX_VERSION}/TinyTeX-0-${asset}-${TINYTEX_VERSION}.tar.xz"
+          tar -xf "TinyTeX-0-${asset}-${TINYTEX_VERSION}.tar.xz" -C "$HOME"
+        elif [ "$RUNNER_OS" = "Windows" ]; then
+          # A self-extracting 7z archive: with `-y` it unpacks a `TinyTeX` directory
+          # into its working directory (Quarto 1 does the same). %APPDATA%\TinyTeX
+          # is where the crate and Quarto 1 look.
+          root="$(cygpath -u "$APPDATA")/TinyTeX"
+          curl -fsSLO "https://github.com/rstudio/tinytex-releases/releases/download/${TINYTEX_VERSION}/TinyTeX-0-windows-${TINYTEX_VERSION}.exe"
+          installer="$PWD/TinyTeX-0-windows-${TINYTEX_VERSION}.exe"
+          (cd "$(cygpath -u "$APPDATA")" && "$installer" -y > /dev/null)
+          test -d "$root" || { echo "::error::the TinyTeX installer did not create $root"; exit 1; }
+        else
+          asset=darwin; root="$HOME/Library/TinyTeX"
+          curl -fsSLO "https://github.com/rstudio/tinytex-releases/releases/download/${TINYTEX_VERSION}/TinyTeX-0-${asset}-${TINYTEX_VERSION}.tar.xz"
+          mkdir -p "$HOME/Library"
+          tar -xf "TinyTeX-0-${asset}-${TINYTEX_VERSION}.tar.xz" -C "$HOME/Library"
+        fi
+        bindir=$(ls -d "$root"/bin/*/ | head -1)
+        export PATH="$bindir:$PATH"
+        if [ "$RUNNER_OS" = "Windows" ]; then
+          # Only `tlmgr.bat` exists there, and xargs and verify-packages.sh run a bare
+          # `tlmgr`; the shim lives only for this step.
+          shim="$RUNNER_TEMP/tlmgr-shim"; mkdir -p "$shim"
+          printf '#!/bin/sh\nexec cmd //c tlmgr.bat "$@"\n' > "$shim/tlmgr"
+          export PATH="$shim:$PATH"
+        fi
+        tlmgr option repository "$TINYTEX_REPOSITORY"
+        # The pinned bundle's tlmgr can be older than the repository's, and then every
+        # `tlmgr install` refuses with "tlmgr itself needs to be updated" (the first CI
+        # run failed this way on every leg). Update tlmgr itself before installing.
+        tlmgr update --self
+        # `tlmgr install` exits 0 on a corrupt download (nothing installed) and can fail
+        # on a network blip, so its status does not say whether the tree is complete.
+        # verify-packages.sh checks every name, retries the missing ones once, and fails
+        # if any is still missing; the cache is saved only after this step passes.
+        grep -v '^[[:space:]]*#' .github/tinytex-packages.txt | grep -v '^[[:space:]]*$' | xargs tlmgr install \
+          || echo "::warning::tlmgr install exited non-zero; verifying the packages"
+        bash "$GITHUB_ACTION_PATH/verify-packages.sh" .github/tinytex-packages.txt
+        # No `tlmgr path add`: the next step puts the TinyTeX bin directory on GITHUB_PATH. On
+        # macOS `path add` also linked pdflatex, tlmgr and kpsewhich into /usr/local/bin, which
+        # the test sandbox refuses as a system TeX (run 46798416876), and which hid pandoc from
+        # a test that rewrites PATH.
+        du -sh "$root"
+
+    - name: Put TinyTeX on PATH and smoke-check it
+      shell: bash
+      env:
+        TINYTEX_VERSION: ${{ inputs.tinytex-version }}
+        TINYTEX_REPOSITORY: ${{ inputs.tinytex-repository }}
+        TECTONIC_VERSION: ${{ inputs.tectonic-version }}
+      run: |
+        set -euo pipefail
+        case "$RUNNER_OS" in
+          Linux) root="$HOME/.TinyTeX" ;;
+          Windows) root="$(cygpath -u "$APPDATA")/TinyTeX" ;;
+          *) root="$HOME/Library/TinyTeX" ;;
+        esac
+        bindir=$(ls -d "$root"/bin/*/ | head -1)
+        # GITHUB_PATH wants a native path on Windows.
+        if [ "$RUNNER_OS" = "Windows" ]; then cygpath -w "$bindir" >> "$GITHUB_PATH"; else echo "$bindir" >> "$GITHUB_PATH"; fi
+        export PATH="$bindir:$PATH"
+        # Every tool the TeX tests use must run, so a tree that looks complete
+        # but is broken (a biber that prints `usage: lipo`) fails here and not
+        # in a biblatex fixture. makeindex rejects --version, so it is checked
+        # by presence.
+        for tool in pdflatex xelatex lualatex bibtex latexmk biber; do
+          "$tool" --version >/dev/null || {
+            # biber is a PAR-packed Perl program; on Windows it failed here with a bad
+            # `inc\lib\C:\` cache path (runs 46783727890 and 46798416876). Show what it
+            # ran with.
+            echo "::group::$tool diagnostics"; command -v "$tool"; env | grep -iE '^(perl|par_|tmp|temp)' || true; "$tool" --version 2>&1 | head -5 || true; echo "::endgroup::"
+            if [ "$tool" = biber ] && [ "$RUNNER_OS" = "Windows" ]; then
+              # TeX Live's biber 2.23 Windows exe packs a stray `lib/C:/...` entry that PAR
+              # cannot extract (plk/biber#580; tracked for TinyTeX in rstudio/tinytex#529). Replace it with the 2.24 beta build from
+              # SourceForge, pinned by checksum. Only a biber that fails to start is replaced,
+              # so this step does nothing once TinyTeX ships a fixed biber.
+              # TODO: delete this block when the fix is in mainline TeX Live (biber 2.24
+              # released and in TinyTeX; rstudio/tinytex#529 says a TinyTeX patch release
+              # follows); then no `biber --version` failure reaches here.
+              biber_sha=6c0511898d3fa811c8af63886ed340539778fc0a12bd5dad5dbf337773b29001
+              biber_url=https://sourceforge.net/projects/biblatex-biber/files/biblatex-biber/development/binaries/Windows/biber-MSWIN64.zip/download
+              biber_tmp=$(mktemp -d)
+              if curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --max-time 180 \
+              -o "$biber_tmp/biber.zip" "$biber_url" \
+                  && [ "$(sha256sum "$biber_tmp/biber.zip" | cut -d' ' -f1)" = "$biber_sha" ]; then
+                unzip -q -o "$biber_tmp/biber.zip" -d "$biber_tmp/x"
+                cp "$biber_tmp/x/biber.exe" "$bindir/biber.exe"
+                if biber --version >/dev/null 2>&1; then
+                  echo "::warning::replaced TeX Live's broken biber with the 2.24 beta (plk/biber#580)"
+                  continue
+                fi
+              else
+                echo "::warning::the pinned biber 2.24 beta did not download or its checksum changed; update biber_sha in this action or drop the step"
+              fi
+              # Not fatal on Windows: the test suite runs without biber, and the survey
+              # below says which workaround, if any, makes it start.
+              echo "::warning::biber --version failed on Windows (PAR cache); see the biber survey group"
+              echo "::group::biber survey"
+              try() { if "$@" >/dev/null 2>&1; then echo "WORKS: $*"; else echo "fails: $*"; fi; }
+              try cmd //c biber --version
+              winTemp=$(cygpath -w "${TEMP:-/tmp}")
+              (export TEMP="$winTemp" TMP="$winTemp"; try biber --version; echo "  (with native TEMP=$winTemp)")
+              (export PAR_GLOBAL_TEMP="$winTemp"; try biber --version; echo "  (with PAR_GLOBAL_TEMP=$winTemp)")
+              (export PAR_GLOBAL_TMPDIR="$winTemp"; try biber --version; echo "  (with PAR_GLOBAL_TMPDIR=$winTemp)")
+              echo "::endgroup::"
+              continue
+            fi
+            if [ "$tool" = biber ] && [ "$RUNNER_OS" = "macOS" ]; then
+              # TeX Live's macOS biber 2.24 (r81398) is built for macOS 27 and aborts on the
+              # macos-26 runner with `dyld: Symbol not found: _dup3`; the SourceForge build
+              # fails the same way (plk/biber#581). No fixed binary exists, so the biblatex
+              # tests ledger a `biber-broken-macos` skip (allowed in skip-ledger-allowlist.txt).
+              # TODO: delete this branch, the allowlist line, and the test's macOS arm when
+              # plk/biber#581 is fixed and TeX Live ships the fix.
+              echo "::warning::biber --version failed on macOS (plk/biber#581); biblatex tests will skip"
+              continue
+            fi
+            echo "::error::$tool --version failed"; exit 1; }
+        done
+        command -v makeindex >/dev/null || { echo "::error::makeindex missing"; exit 1; }
+        # Versions, for the log: run 46783727890 failed six pdf-standard cases with KOMA's
+        # "\DocumentMetadata not supported" (an old-KOMA message) and the cause is not known.
+        echo "::group::TeX versions"
+        pdflatex --version | head -2
+        cls=$(kpsewhich scrartcl.cls || true); echo "scrartcl.cls: ${cls:-not found}"
+        [ -z "$cls" ] || grep -m1 -A1 'ProvidesClass' "$cls" || true
+        echo "::endgroup::"
+        # ConTeXt (plan 6.2): the launcher must run, and a minimal document
+        # must compile (this builds the format cache the first time).
+        context --version >/dev/null || { echo "::error::context --version failed"; exit 1; }
+        probe=$(mktemp -d)
+        printf '\\starttext\nok\n\\stoptext\n' > "$probe/probe.tex"
+        (cd "$probe" && context probe.tex --purgeall --batchmode >/dev/null) \
+          && test -f "$probe/probe.pdf" \
+          || { echo "::error::context failed to compile a minimal document"; exit 1; }
+
+    # Run 47365115788 (pk-repro): six concurrent pdflatex runs on an empty bitmap-font
+    # cache failed three times, with `Font ecrm1000 at 600 not found` and `unexpected eof
+    # in pk file`, because each run generates the same pk file with mktexpk at once. A warm
+    # cache failed none of six. Generate the T1 pk fonts once, serially, so the parallel
+    # tests only read them.
+    - name: Pre-generate the T1 bitmap fonts (Windows)
+      if: runner.os == 'Windows'
+      shell: bash
+      run: |
+        set -euo pipefail
+        work="$(mktemp -d)"
+        cd "$work"
+        printf '%s\n' '\documentclass{article}' '\usepackage[T1]{fontenc}' '\begin{document}' \
+          'Roman \textbf{bold} \textit{italic} \textsl{slanted} \textsc{small caps} \texttt{mono}' \
+          '{\small small} {\large large} {\Large Large} {\footnotesize foot}' \
+          '\end{document}' > warm.tex
+        pdflatex -interaction=nonstopmode -halt-on-error warm.tex >/dev/null
+        echo "pk files: $(find "$(cygpath -u "$APPDATA")/TinyTeX/texmf-var/fonts/pk" -type f | wc -l)"
+
+    - name: Save TinyTeX cache (fresh install only)
+      if: steps.tinytex-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: |
+          ~/.TinyTeX
+          ~/Library/TinyTeX
+          ~/AppData/Roaming/TinyTeX
+        key: ${{ steps.tinytex-cache.outputs.cache-primary-key }}
+

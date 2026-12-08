@@ -16,7 +16,7 @@ use quarto_core::format::Format;
 use quarto_core::overlay_runtime::RenderOverlay;
 use quarto_core::project::ProjectContext;
 use quarto_core::render_chapter_alone;
-use quarto_core::render_to_file::{RenderToFileOptions, TypstTarget, render_to_file};
+use quarto_core::render_to_file::{RenderToFileOptions, RequestedArtifact, render_to_file};
 use quarto_system_runtime::{NativeRuntime, SystemRuntime};
 use serde_json::json;
 use tempfile::TempDir;
@@ -131,10 +131,10 @@ fn the_nested_chapter_alone_pipeline_sees_the_overlay() {
     let project = ProjectContext::discover(&root, runtime.as_ref()).unwrap();
     let options = RenderToFileOptions {
         execution_policy: ExecutionPolicy::None,
-        typst_target: Some(TypstTarget::Source),
+        requested_artifact: Some(RequestedArtifact::Source),
         ..Default::default()
     };
-    let format = Format::from_format_string("typst").unwrap();
+    let format = Format::resolve("typst", &quarto_core::early::EarlySettings::default()).unwrap();
     let result = pollster::block_on(render_chapter_alone(
         &project,
         &root.join("one.qmd"),

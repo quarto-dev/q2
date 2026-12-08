@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PandocRequest, ShareTree } from '@quarto/pandoc-host';
-import { DownloadController, PROGRESS_THROTTLE_MS, type DownloadDeps, type DownloadFormat, type RequestEnvelope } from './downloadController';
+import { DownloadController, PROGRESS_THROTTLE_MS, type DownloadDeps, type DownloadFormat, type DownloadStatus, type RequestEnvelope } from './downloadController';
+import { liveText, workingText } from './downloadText';
+import type { TexStatus } from '@quarto/preview-runtime/texProgress';
 import type { RunOptions, RunOutcome } from './pandocRunner';
 import type { NativeRenderOutcome } from './nativeRender';
 import type { TypstJob, TypstRunOutcome } from '../typst/typstRunner';
@@ -312,6 +314,98 @@ describe('DownloadController', () => {
     await older;
     expect(onPdf).toHaveBeenCalledTimes(1);
     expect(Array.from(onPdf.mock.calls[0][0] as Uint8Array)).toEqual([2]);
+  });
+
+  describe('TeX PDF progress (plan 8.7)', () => {
+    const TEX: DownloadFormat = { key: 'latex-pdf', label: 'PDF', extension: 'pdf', mime: 'application/pdf' };
+    const ok = (): NativeRenderOutcome => ({ kind: 'ok', blob: new Blob([new Uint8Array([1])]), fileName: '', warnings: [], unexecutedCells: 0 });
+
+    function pollSetup(native: DownloadDeps['native']) {
+      const stop = vi.fn();
+      let push!: (s: TexStatus) => void;
+      const pollStatus = vi.fn((_path: string, onStatus: (s: TexStatus) => void) => {
+        push = onStatus;
+        return stop;
+      });
+      const controller = new DownloadController({ native, pollStatus, save: vi.fn(), onPdf: vi.fn(), overlap: true });
+      return { controller, pollStatus, stop, push: (s: TexStatus) => push(s) };
+    }
+
+    it('the working status takes its progress from the poll, and workingText shows it', async () => {
+      const gate = deferred<NativeRenderOutcome>();
+      const { controller, pollStatus, push } = pollSetup(vi.fn(() => gate.promise));
+      const run = controller.start({ path: 'a.qmd', format: TEX, content: 'x' });
+      expect(pollStatus).toHaveBeenCalledWith('a.qmd', expect.any(Function));
+      const working = () => controller.getSnapshot() as Extract<DownloadStatus, { phase: 'working' }>;
+      expect(workingText(working())).toBe('Rendering PDF…');
+      push({ state: 'queued', reason: 'other-build' });
+      expect(working().progress).toEqual({ state: 'queued', reason: 'other-build' });
+      expect(workingText(working())).toBe('Waiting for another TeX build to finish…');
+      expect(liveText(working())).toBe('Waiting for another TeX build to finish…');
+      push({ state: 'running', progress: { event: 'installing_package', name: 'booktabs', index: 1, of: 3 } });
+      expect(workingText(working())).toBe('Installing the TeX package booktabs (1 of 3)…');
+      push({ state: 'running' });
+      expect(workingText(working())).toBe('Rendering PDF…');
+      gate.resolve(ok());
+      await run;
+    });
+
+    it('stops the poll when the render ends, fails, or is cancelled', async () => {
+      const a = pollSetup(vi.fn(async () => ok()));
+      await a.controller.start({ path: 'a.qmd', format: TEX, content: 'x' });
+      expect(a.stop).toHaveBeenCalledTimes(1);
+
+      const b = pollSetup(vi.fn(async (): Promise<NativeRenderOutcome> => ({ kind: 'failed', diagnostics: [] })));
+      await b.controller.start({ path: 'a.qmd', format: TEX, content: 'x' });
+      expect(b.stop).toHaveBeenCalledTimes(1);
+
+      const c = pollSetup(
+        vi.fn(async (_r: unknown, opts: { signal: AbortSignal }): Promise<NativeRenderOutcome> => {
+          await new Promise((_, reject) => opts.signal.addEventListener('abort', () => reject(new Error('aborted'))));
+          return { kind: 'superseded' };
+        }),
+      );
+      const run = c.controller.start({ path: 'a.qmd', format: TEX, content: 'x' });
+      c.controller.cancel();
+      await run;
+      expect(c.stop).toHaveBeenCalledTimes(1);
+    });
+
+    it('a superseded run (409) stops its poll, and an older run cannot write progress over a newer one', async () => {
+      const first = deferred<NativeRenderOutcome>();
+      const second = deferred<NativeRenderOutcome>();
+      const pushes: Array<(s: TexStatus) => void> = [];
+      const stops = [vi.fn(), vi.fn()];
+      const pollStatus = vi.fn((_p: string, onStatus: (s: TexStatus) => void) => {
+        pushes.push(onStatus);
+        return stops[pushes.length - 1];
+      });
+      const native = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+      const controller = new DownloadController({ native, pollStatus, save: vi.fn(), onPdf: vi.fn(), overlap: true });
+      const older = controller.start({ path: 'a.qmd', format: TEX, content: 'v1' });
+      const newer = controller.start({ path: 'a.qmd', format: TEX, content: 'v2' });
+      pushes[0]({ state: 'running', progress: { event: 'running_engine', run: 1 } });
+      expect((controller.getSnapshot() as { progress?: TexStatus }).progress).toBeUndefined();
+      pushes[1]({ state: 'running', progress: { event: 'running_engine', run: 2 } });
+      expect((controller.getSnapshot() as { progress?: TexStatus }).progress).toMatchObject({ progress: { run: 2 } });
+      first.resolve({ kind: 'superseded' });
+      await older;
+      expect(stops[0]).toHaveBeenCalledTimes(1);
+      expect(stops[1]).not.toHaveBeenCalled();
+      second.resolve(ok());
+      await newer;
+      expect(stops[1]).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not poll for a typst PDF or for a controller without a poller', async () => {
+      const TYPST: DownloadFormat = { key: 'typst-pdf', label: 'PDF', extension: 'pdf', mime: 'application/pdf' };
+      const { controller, pollStatus } = pollSetup(vi.fn(async () => ok()));
+      await controller.start({ path: 'a.qmd', format: TYPST, content: 'x' });
+      expect(pollStatus).not.toHaveBeenCalled();
+      const bare = new DownloadController({ native: vi.fn(async () => ok()), save: vi.fn(), onPdf: vi.fn(), overlap: true });
+      await bare.start({ path: 'a.qmd', format: TEX, content: 'x' });
+      expect(bare.getSnapshot()).toMatchObject({ phase: 'done' });
+    });
   });
 
   it('an aborted native run rejects through renderNatively and ends silently', async () => {

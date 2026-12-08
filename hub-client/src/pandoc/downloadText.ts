@@ -1,4 +1,5 @@
 /** Status-line text for the "Download as" control (no React; unit-testable). */
+import { texStatusText } from '@quarto/preview-runtime/texProgress';
 import { download } from '../strings';
 import type { DownloadStatus } from './downloadController';
 import type { LoadProgress } from './pandocLoader';
@@ -7,7 +8,8 @@ const mb = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 
 /** Text for the visible panel; includes byte counts. */
 export function workingText(status: Extract<DownloadStatus, { phase: 'working' }>): string {
-  const { stage, load, format, chapter } = status;
+  const { stage, load, format, chapter, progress } = status;
+  if (stage === 'native' && progress) return texStatusText(progress) ?? stageText(stage, format.label);
   if ((stage === 'loading' || stage === 'typst-loading') && load) return loadText(load);
   if (stage === 'chapter' && chapter) return download.renderingChapter(chapter.index, chapter.total, chapter.file);
   return stageText(stage, format.label);
@@ -60,7 +62,7 @@ export function liveText(status: DownloadStatus): string {
     case 'idle':
       return '';
     case 'working':
-      if (status.stage === 'chapter' && status.chapter) return workingText(status);
+      if ((status.stage === 'chapter' && status.chapter) || (status.stage === 'native' && status.progress)) return workingText(status);
       return (status.stage === 'loading' || status.stage === 'typst-loading') && status.load ? loadText(status.load, false) : stageText(status.stage, status.format.label);
     case 'done':
       return doneText(status);
