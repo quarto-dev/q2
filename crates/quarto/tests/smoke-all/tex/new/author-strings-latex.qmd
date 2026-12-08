@@ -1,0 +1,16 @@
+---
+title: Author shapes
+author:
+  - Ada Lovelace
+  - Charles Babbage
+format: latex
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - 'pdfauthor=\{Ada Lovelace; Charles Babbage\}'
+        - []
+---
+
+Body.

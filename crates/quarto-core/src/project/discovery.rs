@@ -241,7 +241,45 @@ pub fn discover_project_files(
     runtime: &dyn SystemRuntime,
 ) -> Result<DiscoveredFiles> {
     let walked = walk_sources(config.project_dir, runtime, config.renderable_extensions)?;
-    Ok(select_from_walk(&walked, config))
+    let mut discovered = select_from_walk(&walked, config);
+    discovered.files = without_kept_md_files(discovered.files);
+    Ok(discovered)
+}
+
+/// Drop the `keep-md` files from a discovered set, as Quarto 1's project crawl does: a file named
+/// `<stem>.<format>.md` is an intermediate, not an input, when its source `<stem>.<ext>` is itself
+/// in the set. A lone `notes.html.md` has no such sibling and still renders.
+///
+/// This runs on the discovered set because [`is_renderable_source`] sees one candidate at a time
+/// and cannot know whether a sibling source was discovered. A "format" is any identifier q2
+/// knows. The dash form (`<stem>-<format>.md`) is a deliberate scope-out: q2 never writes it.
+fn without_kept_md_files(files: Vec<PathBuf>) -> Vec<PathBuf> {
+    let sources: std::collections::HashSet<(Option<&Path>, &std::ffi::OsStr)> = files
+        .iter()
+        .filter_map(|f| Some((f.parent(), f.file_stem()?)))
+        .collect();
+    let kept: Vec<bool> = files
+        .iter()
+        .map(|f| {
+            let Some(inner) = f
+                .file_name()
+                .and_then(|n| n.to_str())
+                .and_then(|n| n.strip_suffix(".md"))
+            else {
+                return false;
+            };
+            let Some((stem, format)) = inner.rsplit_once('.') else {
+                return false;
+            };
+            crate::format::FormatIdentifier::try_from(format).is_ok()
+                && sources.contains(&(f.parent(), std::ffi::OsStr::new(stem)))
+        })
+        .collect();
+    files
+        .into_iter()
+        .zip(kept)
+        .filter_map(|(f, is_kept)| (!is_kept).then_some(f))
+        .collect()
 }
 
 /// What [`discover_project_files`] found.

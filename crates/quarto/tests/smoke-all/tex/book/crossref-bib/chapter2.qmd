@@ -1,0 +1,11 @@
+---
+lang: en
+---
+
+# Second chapter
+
+CHAPTWO_TEXT sees @sec-one.
+
+## Sub
+
+SUB_TEXT

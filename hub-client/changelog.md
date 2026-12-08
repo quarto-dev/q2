@@ -28,6 +28,7 @@ WASM rebuild is needed for a changelog-only edit.
 - [`dafa41cc2`](https://github.com/quarto-dev/q2/commits/dafa41cc2): Auto-save notifications now disappear on schedule even while other interface updates continue
 - [`52d0c7f32`](https://github.com/quarto-dev/q2/commits/52d0c7f32): Browser-local branch merges and new project creation now wait for IndexedDB saves, preventing lost changes on immediate reloads
 - [`49f30175e`](https://github.com/quarto-dev/q2/commits/49f30175e): The browser-local editor can now be built as a standalone static site with bundled document conversion, PDF preview, persistent browser projects, and cross-origin preview isolation
+- [`b6fb05977`](https://github.com/quarto-dev/q2/commits/b6fb05977): `q2 preview` now previews TeX output: a `format: pdf` document shows as a live PDF, a `format: latex` document shows its LaTeX source read-only, and "Download as" offers both the `.tex` source and the PDF, labeled "PDF via Typst (.pdf)" and "PDF via LaTeX (.pdf)". While the PDF builds, the pane shows the current stage, and a failed build lists its hints and diagnostics. The browser-only editor does not offer these formats.
 
 ### 2026-12-06
 

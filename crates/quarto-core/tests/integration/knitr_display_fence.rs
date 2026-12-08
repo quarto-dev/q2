@@ -114,7 +114,10 @@ fn assert_fence_rendered(html: &str, spelling: &str) {
 #[test]
 fn display_fence_with_space_renders() {
     if !knitr_available() {
-        eprintln!("SKIP: knitr not available — display_fence_with_space_renders");
+        quarto_test::skip_allowed(
+            "r-knitr",
+            "SKIP: knitr not available — display_fence_with_space_renders",
+        );
         return;
     }
     let tmp = TempDir::new().unwrap();
@@ -126,7 +129,10 @@ fn display_fence_with_space_renders() {
 #[test]
 fn display_fence_without_space_renders() {
     if !knitr_available() {
-        eprintln!("SKIP: knitr not available — display_fence_without_space_renders");
+        quarto_test::skip_allowed(
+            "r-knitr",
+            "SKIP: knitr not available — display_fence_without_space_renders",
+        );
         return;
     }
     let tmp = TempDir::new().unwrap();
@@ -138,7 +144,10 @@ fn display_fence_without_space_renders() {
 #[test]
 fn display_fence_with_pandoc_attr_renders() {
     if !knitr_available() {
-        eprintln!("SKIP: knitr not available — display_fence_with_pandoc_attr_renders");
+        quarto_test::skip_allowed(
+            "r-knitr",
+            "SKIP: knitr not available — display_fence_with_pandoc_attr_renders",
+        );
         return;
     }
     let tmp = TempDir::new().unwrap();
@@ -153,7 +162,10 @@ fn display_fence_with_pandoc_attr_renders() {
 #[test]
 fn four_backtick_display_fence_renders() {
     if !knitr_available() {
-        eprintln!("SKIP: knitr not available — four_backtick_display_fence_renders");
+        quarto_test::skip_allowed(
+            "r-knitr",
+            "SKIP: knitr not available — four_backtick_display_fence_renders",
+        );
         return;
     }
     let tmp = TempDir::new().unwrap();
@@ -188,7 +200,10 @@ fn four_backtick_display_fence_renders() {
 #[test]
 fn fence_spelling_in_yaml_scalar_renders() {
     if !knitr_available() {
-        eprintln!("SKIP: knitr not available — fence_spelling_in_yaml_scalar_renders");
+        quarto_test::skip_allowed(
+            "r-knitr",
+            "SKIP: knitr not available — fence_spelling_in_yaml_scalar_renders",
+        );
         return;
     }
     let tmp = TempDir::new().unwrap();
@@ -216,7 +231,10 @@ fn fence_spelling_in_yaml_scalar_renders() {
 #[test]
 fn inline_r_still_evaluated_next_to_a_display_fence() {
     if !knitr_available() {
-        eprintln!("SKIP: knitr not available — inline_r_still_evaluated_next_to_a_display_fence");
+        quarto_test::skip_allowed(
+            "r-knitr",
+            "SKIP: knitr not available — inline_r_still_evaluated_next_to_a_display_fence",
+        );
         return;
     }
     let tmp = TempDir::new().unwrap();

@@ -152,6 +152,7 @@ impl PipelineStage for RenderHtmlBodyStage {
             format: ctx.format.clone(),
             content: body,
             is_intermediate: false, // HTML body is not intermediate for HTML output
+            tex_job: None,
             supporting_files: vec![],
             metadata: doc.ast.meta,
             // bd-xdnk: hand the document's SourceContext forward so

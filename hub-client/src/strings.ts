@@ -26,6 +26,11 @@
  */
 
 /** Shared vocabulary — actions and states used across components. */
+/** The format key as the author wrote it: the TeX PDF artifact key `latex-pdf` stands for `format: pdf`. */
+const declaredFormat = (key: string): string => (key === 'latex-pdf' ? 'pdf' : key);
+/** The TeX family: a document the browser-only host cannot build, because it needs a TeX engine (`pdf`, its artifact key, and the `latex` source). */
+const isTexFamily = (key: string): boolean => ['pdf', 'latex-pdf', 'latex'].includes(key);
+
 export const common = {
   cancel: 'Cancel',
   create: 'Create',
@@ -62,6 +67,20 @@ export const pdfPreview = {
   failedTitle: 'The PDF could not be updated.',
   failedKeeping: 'Showing the last PDF that compiled.',
   retry: 'Try again',
+  warningsTitle: (n: number) => `${n} warning${n === 1 ? '' : 's'}`,
+  dismissWarnings: 'Dismiss warnings',
+  dismiss: 'Dismiss',
+};
+
+export const texSource = {
+  title: 'LaTeX source',
+  copy: 'Copy the LaTeX source',
+  copied: 'Copied',
+  updating: 'Updating the source…',
+  failedTitle: 'The LaTeX source could not be updated.',
+  failedKeeping: 'Showing the last source that built.',
+  retry: 'Try again',
+  empty: 'Building the LaTeX source…',
 };
 
 export const download = {
@@ -89,7 +108,7 @@ export const download = {
   /** A whole-book render, before each chapter (`index` is 1-based). */
   renderingChapter: (index: number, total: number, file: string) => `Rendering chapter ${index} of ${total}: ${file}`,
   bookDone: (chapters: number) => (chapters === 1 ? 'Book downloaded (1 chapter)' : `Book downloaded (${chapters} chapters)`),
-  /** Menu entries for a document that is a chapter of a book project (typst, pdf and epub). */
+  /** Menu entries for a document that is a chapter of a book project (docx, typst, pdf and epub). */
   downloadBookAs: (label: string) => `Download book as ${label}`,
   thisChapterOnly: 'This chapter only',
   captureFetchFailed: (n: number) =>
@@ -129,16 +148,21 @@ export const download = {
   noPreviewTitle: (label: string) => `No live preview for ${label} documents`,
   noPreviewBody: 'Download the rendered file to see it. It is rendered when you click, not while you edit.',
   downloadOwn: (label: string) => `Download ${label}`,
-  /** Class "neither": the control is disabled and says why. */
-  neitherTitle: (format: string) => `No preview or download for ${format} documents`,
+  /**
+   * Class "neither": the control is disabled and says why. A declared `format: pdf` now resolves
+   * to the artifact key `latex-pdf` (TeX output epic plan 2.2); the texts still say `pdf`, the
+   * name the author wrote. The TeX family (`pdf`, `latex-pdf`, `latex`) gets the LaTeX wording: the
+   * browser-only host has no TeX engine, while the `q2 preview` embed and viewer produce it natively.
+   */
+  neitherTitle: (format: string) => `No preview or download for ${declaredFormat(format)} documents`,
   neitherBody: (format: string) =>
-    format === 'pdf'
-      ? `format: pdf means LaTeX, which the browser can't run. To make a PDF here, use format: typst.`
-      : `The browser can preview HTML and slides, and download Word, PowerPoint and EPUB. A document whose format is ${format} can't be shown or downloaded here.`,
+    isTexFamily(format)
+      ? `format: ${declaredFormat(format)} means LaTeX, which the browser can't run. To make a PDF here, use format: typst.`
+      : `The browser can preview HTML and slides, and download Word, PowerPoint and EPUB. A document whose format is ${declaredFormat(format)} can't be shown or downloaded here.`,
   neitherDescription: (format: string) =>
-    format === 'pdf'
-      ? `Download is unavailable: format: pdf means LaTeX. Use format: typst to make a PDF in the browser.`
-      : `Download is unavailable: documents with format ${format} can't be converted in the browser.`,
+    isTexFamily(format)
+      ? `Download is unavailable: format: ${declaredFormat(format)} means LaTeX. Use format: typst to make a PDF in the browser.`
+      : `Download is unavailable: documents with format ${declaredFormat(format)} can't be converted in the browser.`,
 } as const;
 
 /** SyncStatusBadge (FILES section + document bottom bar). */

@@ -475,6 +475,39 @@ capture_patch_cache <- function() {
   assignInNamespace("cache", patched, ns)
 }
 
+# A LaTeX target turns an animated figure (fig.show = "animate", several plots, not tikz)
+# into one `\animategraphics` block (hooks.R `knitr_plot_hook`, which also records the
+# `animate` package dependency during the knit). The plot hook runs on the finished-markdown
+# path only, so the structured path replaces the chunk's plot pieces with that same block as
+# one `text/latex` asis piece, placed where the last plot was. The frame prefix is the path
+# knitr wrote, relative to the document directory, which is where the TeX build runs.
+capture_collapse_animation <- function(pieces, options) {
+  if (!isTRUE(quarto_capture$latex_output)) {
+    return(pieces)
+  }
+  fig.num <- options[["fig.num"]] %||% 1L
+  plots <- which(vapply(pieces, function(p) identical(p$class, "plot"), logical(1)))
+  if (
+    length(plots) == 0L ||
+      !(fig.num > 1 && identical(options$fig.show, "animate")) ||
+      knitr:::is_tikz_dev(options)
+  ) {
+    return(pieces)
+  }
+  last <- pieces[[plots[[length(plots)]]]]
+  if (is.null(last$files)) {
+    return(pieces)
+  }
+  block <- latex_animation(as.character(last$files[[1]]), options)
+  pieces[[plots[[length(plots)]]]] <- list(
+    class = "asis",
+    text = block,
+    mime = "text/latex"
+  )
+  pieces[plots[-length(plots)]] <- NULL
+  pieces
+}
+
 capture_chunk_hook <- function(prev) {
   function(x, options) {
     out <- prev(x, options)
@@ -529,6 +562,7 @@ capture_chunk_hook <- function(prev) {
         p
       })
     }
+    pieces <- capture_collapse_animation(pieces, options)
     record <- list(
       ordinal = quarto_capture$ordinal,
       label = options$label,
@@ -617,8 +651,9 @@ capture_known_options <- function(format_opts_chunk = list()) {
 # installed. A chunk that asks for knitr's cache keeps it (OPR-7b, reversing S4): its unit id is
 # noted in `quarto_capture$cache_asked` and the chunk hook leaves it unrecorded, with knitr's real
 # markdown in place; Rust excludes those ids from the expected unit count.
-capture_install <- function(knitr, nonce = NULL) {
+capture_install <- function(knitr, nonce = NULL, latex_output = FALSE) {
   quarto_capture$nonce <- nonce
+  quarto_capture$latex_output <- isTRUE(latex_output)
   quarto_capture$records <- list()
   quarto_capture$slot <- NULL
   quarto_capture$ordinal <- 0L

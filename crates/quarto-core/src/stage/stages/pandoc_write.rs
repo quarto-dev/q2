@@ -44,8 +44,7 @@ use crate::pandoc_filters::bundle::extract_share_tree;
 use crate::pandoc_filters::diagnostics::classify_pandoc_completion;
 use crate::pandoc_filters::format_defaults::build_forwarded_args;
 use crate::pandoc_filters::params::{
-    BookSingleFileContributor, DocxCalloutIconsContributor, EntryPointFilter, FilterParamsBuilder,
-    QuartoFilterEntryPointsContributor,
+    EntryPointFilter, FilterParamsBuilder, QuartoFilterEntryPointsContributor,
 };
 use crate::pandoc_filters::params_codec::{decode_params_blob, encode_params_blob};
 #[cfg(not(target_arch = "wasm32"))]
@@ -54,9 +53,10 @@ use crate::pandoc_request::args::is_absolute_request_path;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::pandoc_request::args::to_native_windows_arg;
 use crate::pandoc_request::{
-    PandocArg, PandocRequest, PrepareOptions, REQUEST_SCHEMA_VERSION, RequestFile, RequestPost,
+    PandocArg, PandocRequest, PrepareOptions, REQUEST_SCHEMA_VERSION, RequestFile,
     ResourceCollector, constants, normalize_request_path, share_tree_version, validate_mounts,
 };
+use crate::pandoc_target::{self, PandocTarget, PrepareCx, TargetInputs};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::stage::RenderedOutput;
 use crate::stage::{
@@ -67,6 +67,15 @@ use crate::stage::{
 /// kind tag for the exact pandoc invocation recorded by [`PandocWriteStage`]
 /// when the observer opts in via `wants_pandoc_invocation`.
 pub const PANDOC_INVOCATION_KIND: &str = "PandocInvocation";
+
+/// The Pandoc extension string for the writer: the `variant:` key of the format map merged
+/// with the variants spelled in the format name (the name wins), so `latex-smart` and
+/// `variant: -smart` both yield `-smart`.
+fn writer_variants(target_format: &str, meta: &quarto_pandoc_types::ConfigValue) -> String {
+    let desc = crate::extension::discover::parse_format_descriptor(target_format);
+    let key = meta.get("variant").and_then(|v| v.as_plain_text());
+    crate::extension::discover::merge_variants(&[key.as_deref().unwrap_or(""), &desc.variants])
+}
 
 /// The aux payload for [`PANDOC_INVOCATION_KIND`]: what a replay of the
 /// vendored Lua filter stage needs from one pandoc run.
@@ -194,7 +203,7 @@ fn entry_values(
 /// one file (Q1's `merge-includes: false`) — passing two separate
 /// `--include-in-header` flags already keeps them from colliding, with no
 /// merge step to disable.
-fn epub_extra_args(
+pub(crate) fn epub_extra_args(
     temp_root: &Path,
     path_ctx: &crate::config_paths::PathCtx<'_>,
     meta: &quarto_pandoc_types::ConfigValue,
@@ -521,11 +530,16 @@ pub struct PreparedPandoc {
     /// Where pandoc writes (for typst, the intermediate `.typ`).
     pub output_path: PathBuf,
     pub is_intermediate: bool,
+    /// Whether q2's citeproc resolved the citations upstream of Pandoc (plan 3.7); the TeX
+    /// compile hand-off carries it.
+    pub citeproc_resolved: bool,
+    /// The document's resolved `bibliography:` files (the TeX compile hand-off carries them).
+    pub bibliography_files: Vec<PathBuf>,
 }
 
 /// The local file names a metadata key holds, scalar or array (URLs are not
 /// files; non-string entries are skipped).
-fn meta_path_files(
+pub(crate) fn meta_path_files(
     meta: &quarto_pandoc_types::ConfigValue,
     key: &str,
     path_ctx: &crate::config_paths::PathCtx<'_>,
@@ -546,7 +560,7 @@ fn meta_path_files(
 /// copies of these files; a file that cannot be read or parsed gets no
 /// keys, which keeps [`crate::typst_citations::check`] from reporting
 /// keys it might define.
-fn typst_bibliography_files(
+pub(crate) fn typst_bibliography_files(
     meta: &quarto_pandoc_types::ConfigValue,
     path_ctx: &crate::config_paths::PathCtx<'_>,
     project_dir: &Path,
@@ -576,7 +590,11 @@ fn typst_bibliography_files(
 
 /// A request path: UTF-8, absolute (relative paths resolve against the
 /// project directory), `/`-normalized.
-fn request_path(stage: &str, project_dir: &Path, path: &Path) -> Result<String, PipelineError> {
+pub(crate) fn request_path(
+    stage: &str,
+    project_dir: &Path,
+    path: &Path,
+) -> Result<String, PipelineError> {
     let absolute = if path.has_root() || path.is_absolute() {
         path.to_path_buf()
     } else {
@@ -604,7 +622,7 @@ fn request_path(stage: &str, project_dir: &Path, path: &Path) -> Result<String, 
 /// same-named partial. Returns the path to hand `--template` and the
 /// `(path, bytes)` files to write; user files are read through `runtime`
 /// (the VFS in the browser), so nothing here touches `std::fs`.
-fn typst_template_files(
+pub(crate) fn typst_template_files(
     name: &str,
     temp_root: &Path,
     path_ctx: &crate::config_paths::PathCtx<'_>,
@@ -814,6 +832,25 @@ impl PandocWriteStage {
         })
     }
 
+    /// The prestep of the document's target: the part of preparation that may
+    /// do I/O, producing the typed inputs the pure hooks read. Only typst has
+    /// one today.
+    pub fn prestep(
+        &self,
+        doc: &DocumentAst,
+        ctx: &mut StageContext,
+        native_effects: bool,
+    ) -> Result<TargetInputs, PipelineError> {
+        match ctx.format.pandoc_target {
+            Some(PandocTarget::Typst) => Ok(TargetInputs::Typst(self.typst_prestep(
+                doc,
+                ctx,
+                native_effects,
+            )?)),
+            _ => Ok(TargetInputs::None),
+        }
+    }
+
     /// Brand-font staging and `typst fonts` discovery (native only).
     #[cfg(not(target_arch = "wasm32"))]
     fn typst_native_font_effects(
@@ -873,12 +910,55 @@ impl PandocWriteStage {
         doc: &mut DocumentAst,
         ctx: &StageContext,
         opts: &PrepareOptions,
-        typst: &TypstPrepInputs,
+        inputs: &TargetInputs,
     ) -> Result<PreparedPandoc, PipelineError> {
         let name = self.name();
         let project_dir = ctx.project.dir.clone();
-        let is_typst = ctx.format.identifier == FormatIdentifier::Typst;
+        // The target is attached by `Format::resolve`; a hybrid format
+        // without one means a call site skipped the constructor.
+        if ctx.format.pandoc_target.is_none() && ctx.format.identifier.is_pandoc_hybrid() {
+            return Err(PipelineError::stage_error(
+                name,
+                format!(
+                    "format `{}` is pandoc-hybrid but carries no pandoc target: build it with \
+                     `Format::resolve`, not `Format::from_format_string`",
+                    ctx.format.target_format
+                ),
+            ));
+        }
+        let target = ctx.format.pandoc_target;
         let rp = |p: &Path| request_path(name, &project_dir, p);
+
+        // T9.5: the serialized JSON lives inside the per-render temp root,
+        // not beside the output file or the process cwd. The share tree
+        // sits at `<temp_root>/pandoc-share`; the callout icon paths in
+        // `QUARTO_FILTER_PARAMS` point into it, so it is derived from the
+        // root rather than listed in `files`.
+        let temp_root = opts.temp_root.clone();
+        let share = temp_root.join("pandoc-share");
+
+        // Every user-facing path must be absolute: the wasm working
+        // directory is `/`, whereas native's is the q2 process cwd.
+        let doc_dir_abs = {
+            let dir = doc.path.parent().unwrap_or_else(|| Path::new("."));
+            if dir.has_root() || dir.is_absolute() {
+                dir.to_path_buf()
+            } else {
+                project_dir.join(dir)
+            }
+        };
+        // The inputs every per-target hook receives (see
+        // `pandoc_target::hooks` for the frozen order of side effects).
+        let cx = PrepareCx {
+            ctx,
+            opts,
+            inputs,
+            stage_name: name,
+            project_dir: &project_dir,
+            temp_root: &temp_root,
+            share: &share,
+            doc_dir_abs: doc_dir_abs.clone(),
+        };
 
         // P7 Task 6: `title`/`subtitle` reaching Pandoc `Meta` as
         // `MetaBlocks` is not what the docx/pptx writers read for
@@ -904,12 +984,9 @@ impl PandocWriteStage {
         if ctx.format.identifier == FormatIdentifier::Docx {
             insert_docx_toc_title(&mut doc.ast.meta);
         }
-        let shift_heading_level_by = if is_typst {
-            insert_typst_section_numbering(&mut doc.ast.meta);
-            shift_heading_level_by_for(&doc.ast.blocks, &doc.ast.meta)
-        } else {
-            None
-        };
+        let ast_prep = pandoc_target::hooks::prepare_ast(target, ctx, doc);
+        let shift_heading_level_by = ast_prep.shift_heading_level_by;
+        let ast_warnings = ast_prep.warnings;
 
         // `LanguageResolveStage` (earlier in the shared prefix) populates
         // `quarto.language`; the `unwrap_or_else` fallback only matters for
@@ -917,22 +994,7 @@ impl PandocWriteStage {
         let language = LanguageTerms::from_meta(&doc.ast.meta)
             .unwrap_or_else(|| crate::language::resolve_language("en", &[]));
 
-        // T9.5: the serialized JSON lives inside the per-render temp root,
-        // not beside the output file or the process cwd. The share tree
-        // sits at `<temp_root>/pandoc-share`; the callout icon paths in
-        // `QUARTO_FILTER_PARAMS` point into it, so it is derived from the
-        // root rather than listed in `files`.
-        let temp_root = opts.temp_root.clone();
         let results_file = temp_root.join("pandoc-results.json");
-        let share = temp_root.join("pandoc-share");
-
-        let typst_brand_param = typst.brand.clone();
-        let typst_logo_param = typst.logo.clone();
-        let typst_brand_mode = typst.brand_mode.clone();
-        let typst_available_fonts = typst.available_fonts.clone();
-        let typst_citation_location = typst.citation_location.clone();
-        let typst_reference_location = typst.reference_location.clone();
-        let typst_cite_method = typst.cite_method.clone();
 
         // `mediabag-dir`: `<output-dir>/<stem>_files/mediabag`, mirroring
         // Q1's `render.ts:119-120` unconditional assignment. Computed from
@@ -941,7 +1003,20 @@ impl PandocWriteStage {
         // just a different extension, so either would do; this one is
         // available before `params_blob` needs it). See `insert_mediabag_dir`
         // in `pandoc_filters::params` for why every format gets this key.
-        let mediabag_dir = {
+        let mediabag_dir = if ctx.format.tex_route() == Some(crate::tex_dispatch::TexRoute::Ours) {
+            // A render that compiles keeps its mediabag beside the `.tex` (D43; Quarto 1's
+            // `filesDirMediabagDir`): the engine finds the fetched images relative to its
+            // working directory, and nothing is copied into a project's output directory.
+            let dir = ctx
+                .document
+                .input
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_default();
+            let stem = pandoc_target::tex::tex_stem(&ctx.document.input, &ctx.format.target_format);
+            dir.join(crate::resources::resource_dir_name(&stem))
+                .join("mediabag")
+        } else {
             let out = ctx.output_path();
             let parent = out.parent().unwrap_or_else(|| Path::new("."));
             let stem = out
@@ -961,78 +1036,8 @@ impl PandocWriteStage {
             results_file,
             mediabag_dir,
         );
-        // P7 Task 4: the 5 docx callout-icon params
-        // (`docxCalloutImage`/`param("icon-" .. type, nil)`,
-        // `resources/pandoc-filters/filters/modules/callouts.lua`) — docx
-        // only; pptx has no callout-icon consumer in the vendored filters.
-        if ctx.format.output_extension == "docx" {
-            builder = builder.with_contributor(Box::new(DocxCalloutIconsContributor {
-                share_dir: share.clone(),
-            }));
-        }
-        let typst_root_dir = if is_typst {
-            Some(ctx.project.dir.clone())
-        } else {
-            None
-        };
-        let typst_code_line_numbers = if is_typst {
-            doc.ast
-                .meta
-                .get("code-line-numbers")
-                .and_then(|v| v.as_bool())
-        } else {
-            None
-        };
-        let typst_css_property_processing = if is_typst {
-            doc.ast
-                .meta
-                .get("css-property-processing")
-                .and_then(|v| v.as_plain_text())
-        } else {
-            None
-        };
-        if typst_brand_param.is_some()
-            || typst_css_property_processing.is_some()
-            || typst_logo_param.is_some()
-            || typst_brand_mode.is_some()
-            || typst_available_fonts.is_some()
-            || typst_citation_location.is_some()
-            || typst_reference_location.is_some()
-            || typst_root_dir.is_some()
-            || typst_cite_method.is_some()
-            || typst_code_line_numbers.is_some()
-        {
-            builder = builder.with_contributor(Box::new(
-                crate::pandoc_filters::typst_params::TypstFilterParamsContributor {
-                    brand: typst_brand_param,
-                    logo: typst_logo_param,
-                    brand_mode: typst_brand_mode.clone(),
-                    css_property_processing: typst_css_property_processing,
-                    available_fonts: typst_available_fonts.clone(),
-                    citation_location: typst_citation_location,
-                    reference_location: typst_reference_location,
-                    root_dir: typst_root_dir,
-                    cite_method: typst_cite_method,
-                    code_line_numbers: typst_code_line_numbers,
-                },
-            ));
-        }
-        // book-projects P2: the merge step is the first thing that knows
-        // this render is a book single-file merge, and it hands that
-        // knowledge down as a plain metadata flag on the merged
-        // document — exactly like `top-level-division` above — rather
-        // than a new call-site parameter. Gates `book-cleanup.lua`'s
-        // part handling, `book-numbering.lua`'s counter-reset
-        // generation, and (moot once links are already `#<id>`-shaped)
-        // `book-links.lua`.
-        if doc
-            .ast
-            .meta
-            .get("single-file-book")
-            .and_then(|v| v.as_bool())
-            == Some(true)
-        {
-            builder = builder.with_contributor(Box::new(BookSingleFileContributor));
+        for contributor in pandoc_target::hooks::param_contributors(target, &cx, doc) {
+            builder = builder.with_contributor(contributor);
         }
 
         // book-projects P2b: `Position::Post` user filters are forwarded
@@ -1062,14 +1067,17 @@ impl PandocWriteStage {
         );
         // Whether Q2's citeproc filter resolved this document's citations
         // upstream of pandoc (read before `.post` is consumed below).
-        // Margin-citation mode is excluded: there the Typst margin handler
-        // owns citation rendering and the `Cite` nodes stay native.
-        let citeproc_resolved = !crate::filter_resolve::margin_citations(&doc.ast.meta)
-            && resolved_filters
+        // Margin-citation mode is excluded only where a Lua margin handler owns citation
+        // rendering and the `Cite` nodes stay native (Typst); for the TeX family q2's citeproc
+        // still runs in that mode, so the value is exactly "citeproc is in the resolved list".
+        let citeproc_resolved = pandoc_target::hooks::citeproc_resolved(
+            target,
+            &doc.ast.meta,
+            resolved_filters
                 .pre
                 .iter()
-                .chain(resolved_filters.post.iter())
-                .any(|f| *f == pampa::unified_filter::FilterSpec::Citeproc);
+                .chain(resolved_filters.post.iter()),
+        );
         let filter_refs: Vec<(PathBuf, bool)> = resolved_filters
             .post
             .iter()
@@ -1157,7 +1165,9 @@ impl PandocWriteStage {
         } else {
             None
         };
+        let hidden_for_wire = pandoc_target::hooks::hide_for_wire(target, doc);
         let json_result = write_pandoc_input_json(name, &doc.ast, &doc.ast_context);
+        pandoc_target::hooks::restore_after_wire(doc, hidden_for_wire);
         if let Some(css) = epub_css {
             doc.ast.meta.insert_path(&["css"], css);
         }
@@ -1175,23 +1185,11 @@ impl PandocWriteStage {
             });
         }
 
-        // pandoc-hybrid-typst Phase 2: for typst, `ctx.output_path()` is
-        // the *final* PDF path (`output_extension` is `"pdf"`) — but this
-        // stage only ever produces pandoc's `.typ` source. Writing that
-        // text directly to a file named `.pdf` would be a misleading
-        // artifact; `TypstCompileStage` (appended after this stage only
-        // for typst, see `pipeline::build_pandoc_pipeline_stages`) compiles
-        // this intermediate into the real PDF at `ctx.output_path()`.
-        //
-        // `output-ext` other than `pdf` (Q1: `useTypstPdfOutputRecipe` is
-        // false) means "stop after pandoc": the typst source *is* the
-        // deliverable, written at `ctx.output_path()` under the literal
-        // extension, and no compile stage follows.
-        let output_path = if is_typst && ctx.format.output_extension == "pdf" {
-            ctx.output_path().with_extension("typ")
-        } else {
-            ctx.output_path()
-        };
+        // The target decides where pandoc writes: typst writes an
+        // intermediate `.typ` that `TypstCompileStage` compiles into the PDF
+        // at `ctx.output_path()`.
+        let output_plan = pandoc_target::hooks::output_plan(target, ctx);
+        let output_path = output_plan.path;
         let mut dirs: Vec<String> = Vec::new();
         if let Some(parent) = output_path.parent() {
             dirs.push(rp(parent)?);
@@ -1225,99 +1223,24 @@ impl PandocWriteStage {
         });
 
         let mut to_format = ctx.format.pandoc_writer_name();
-        if citeproc_resolved && ctx.format.identifier == FormatIdentifier::Typst {
-            // Q1's `typstResolveFormat` equivalent: with citations already
-            // resolved, turn off the writer's `citations` extension so it
-            // prints the resolved `Cite.content` instead of re-deriving
-            // native `@key`/`#cite()` syntax, and so the `$citations$`
-            // template variable `biblio.typ` gates `#bibliography()` on is
-            // unset (no second, redundant bibliography).
-            to_format.push_str("-citations");
-        }
-
-        // Every user-facing path must be absolute: the wasm working
-        // directory is `/`, whereas native's is the q2 process cwd.
-        let doc_dir_abs = {
-            let dir = doc.path.parent().unwrap_or_else(|| Path::new("."));
-            if dir.has_root() || dir.is_absolute() {
-                dir.to_path_buf()
-            } else {
-                project_dir.join(dir)
-            }
-        };
-        // Config-authored paths resolve against the file that declared
-        // them (`crate::config_paths`); `doc_dir_abs` is the base for
-        // marked values and the fallback for span-less ones.
-        let path_ctx = crate::config_paths::PathCtx {
-            source_context: Some(&doc.source_context),
-            project_dir: &project_dir,
-            document_dir: &doc_dir_abs,
-        };
+        to_format.push_str(pandoc_target::hooks::writer_suffix(
+            target,
+            citeproc_resolved,
+        ));
+        // Quarto 1 appends the format's variants (`latex-smart`, `pdf+smart`) and its
+        // `variant:` key to the writer (`output.ts`, `formats.ts`); modifiers (`+without`)
+        // are not Pandoc extensions and never reach Pandoc.
+        to_format.push_str(&writer_variants(&ctx.format.target_format, &doc.ast.meta));
 
         // bd-yjf99rzx: a citation that reaches Typst as `@key` with a key
         // defined only in front-matter `references:` fails `typst compile`
-        // with a bare label error. Stop here with Q-21-5 instead, and warn
-        // (Q-21-6) about inline entries a `bibliography:` file shadows.
-        let citation_warnings = if is_typst {
-            let files = typst_bibliography_files(
-                &doc.ast.meta,
-                &path_ctx,
-                &project_dir,
-                ctx.runtime.as_ref(),
-            );
-            // With a non-`pdf` `output-ext` the `.typ` is the output and Typst
-            // never runs, so Q-21-5 is a warning there.
-            let typst_compiles =
-                crate::output_ext::is_typst_compile_ext(Some(&ctx.format.output_extension));
-            let check = crate::typst_citations::check(
-                &mut doc.ast.blocks,
-                &doc.ast.meta,
-                &files,
-                typst_compiles,
-            );
-            if !check.errors.is_empty() {
-                let mut diagnostics = check.errors;
-                diagnostics.extend(check.warnings);
-                return Err(PipelineError::stage_error_with_diagnostics(
-                    name,
-                    diagnostics,
-                ));
-            }
-            check.warnings
-        } else {
-            Vec::new()
-        };
+        // with a bare label error; the typst hook stops here with Q-21-5.
+        let citation_warnings = pandoc_target::hooks::pre_write_checks(target, &cx, doc)?;
 
-        let (format_extra_args, extra_files) = if ctx.format.identifier == FormatIdentifier::Epub {
-            epub_extra_args(&temp_root, &path_ctx, &doc.ast.meta, |p| rp(p))?
-        } else {
-            (Vec::new(), Vec::new())
-        };
-        files.extend(extra_files);
-
-        // pandoc-hybrid-typst Phase 1: the 8-partial typst doctemplate,
-        // typst-only, as request files. Independent of `share` above
-        // (verified: no positional relationship between `--template` and
-        // `--data-dir`/`-L` — see `bundle::extract_typst_template`'s doc
-        // comment).
-        let typst_template_path = if is_typst {
-            let (template, template_files) = typst_template_files(
-                name,
-                &temp_root,
-                &path_ctx,
-                &doc.ast.meta,
-                ctx.runtime.as_ref(),
-            )?;
-            for (path, bytes) in template_files {
-                files.push(RequestFile {
-                    path: rp(&path)?,
-                    bytes,
-                });
-            }
-            Some(template)
-        } else {
-            None
-        };
+        let extra = pandoc_target::hooks::extra_args_and_files(target, &cx, doc)?;
+        let format_extra_args = extra.before_invocation;
+        let typst_template_path = extra.template;
+        files.extend(extra.files);
 
         // P7 Task 4: the per-format `--default-image-extension` default
         // plus the pandoc-defaults forwarding allow-list
@@ -1328,48 +1251,19 @@ impl PandocWriteStage {
         // document-relative `Path` value is rebased against.
         let mut forwarded_args = build_forwarded_args(
             name,
-            &path_ctx,
+            &cx.path_ctx(doc),
             &|p: &std::path::Path| ctx.runtime.is_file(p).unwrap_or(false),
             &doc.ast.meta,
             ctx.format.identifier,
         )?;
 
-        if is_typst {
-            let args = crate::pandoc_filters::typst_highlight::typst_highlight_args(
-                &path_ctx,
-                &doc.ast.meta,
-                typst_brand_mode.as_deref(),
-                typst.code_block_bg.as_deref(),
-                ctx.runtime.as_ref(),
-            )
-            .map_err(|e| PipelineError::stage_error(name, e.to_string()))?;
-            forwarded_args.extend(
-                args.into_iter()
-                    .map(|a| PandocArg::text(a.to_string_lossy())),
-            );
-        }
-
-        // `build_forwarded_args` deliberately skips a bare `--toc-depth` CLI
-        // flag for Typst (pandoc's CLI hard-validates it to 1-6, which
-        // Typst's own uncapped `#outline(depth: ...)` doesn't need) — but
-        // the vendored `typst.lua` filter reads the real value back out of
-        // `PANDOC_WRITER_OPTIONS.toc_depth`, which only reflects the
-        // document's metadata when threaded through a `--defaults` file
-        // (see `build_typst_toc_defaults_yaml`'s doc comment). Write that
-        // file here, alongside this stage's other temp-root artifacts
-        // (a request file).
-        if is_typst
-            && let Some(yaml) =
-                crate::pandoc_filters::format_defaults::build_typst_toc_defaults_yaml(&doc.ast.meta)
-        {
-            let defaults_path = temp_root.join("pandoc-typst-toc-defaults.yaml");
-            files.push(RequestFile {
-                path: rp(&defaults_path)?,
-                bytes: yaml.into_bytes(),
-            });
-            forwarded_args.push(PandocArg::text("--defaults"));
-            forwarded_args.push(PandocArg::Path(defaults_path));
-        }
+        pandoc_target::hooks::forwarded_args_extras(
+            target,
+            &cx,
+            doc,
+            &mut forwarded_args,
+            &mut files,
+        )?;
 
         // Body-content `Image`/`Link` targets (e.g. `img/thinker.jpg`)
         // reach pandoc as literal, unrebased strings from the AST — unlike
@@ -1415,13 +1309,8 @@ impl PandocWriteStage {
             .with_extension_roots(&crate::extension::all_builtin_extension_roots(
                 ctx.runtime.as_ref(),
             ));
-            // Pandoc's typst writer only names an image in the `.typ`; it never
-            // reads the file. So a `.typ` download leaves images and brand
-            // assets out (they would count against the size limits for
-            // nothing), and the PDF request, whose compile reads them,
-            // carries them.
-            let compile_reads_files = !is_typst || opts.post == RequestPost::CompileTypst;
-            if compile_reads_files {
+            let needs = pandoc_target::hooks::resource_needs(target, &cx, doc);
+            if needs.images {
                 let mut image_targets = Vec::new();
                 crate::ast_walk::for_each_inline_mut(&mut doc.ast.blocks, &mut |inline| {
                     if let quarto_pandoc_types::Inline::Image(img) = inline {
@@ -1432,22 +1321,8 @@ impl PandocWriteStage {
                     collector.add_image(&doc_dir_abs, target, default_ext.as_deref());
                 }
             }
-            if is_typst && opts.post == RequestPost::CompileTypst {
-                for path in &typst.asset_files {
-                    collector.add_file(path, crate::pandoc_request::ResourceKind::Other);
-                }
-            }
-            if is_typst && opts.post == RequestPost::CompileTypst {
-                // Typst reads `bibliography`/`csl` itself at compile time
-                // (`#bibliography(...)`, as margin citations leave them in
-                // the metadata), so they travel with the PDF request. A
-                // leading `/` is project-root-relative for typst, as for
-                // the other config paths.
-                for key in ["bibliography", "csl"] {
-                    for path in meta_path_files(&doc.ast.meta, key, &path_ctx) {
-                        collector.add_file(&path, crate::pandoc_request::ResourceKind::Other);
-                    }
-                }
+            for path in &needs.files {
+                collector.add_file(path, crate::pandoc_request::ResourceKind::Other);
             }
             collector.add_args(&format_extra_args);
             collector.add_args(&forwarded_args);
@@ -1558,7 +1433,7 @@ impl PandocWriteStage {
             post: opts.post,
             expected_pandoc_wasm_sha256: constants().wasm_sha256.clone(),
             share_tree_version: share_tree_version().to_string(),
-            typst_available_fonts,
+            typst_available_fonts: inputs.typst().available_fonts.clone(),
             host_inputs: Vec::new(),
             collect_dirs: Vec::new(),
         };
@@ -1566,6 +1441,7 @@ impl PandocWriteStage {
             .map_err(|msg| PipelineError::stage_error(name, msg))?;
         request.job_id = request.compute_job_id();
 
+        diagnostics.extend(ast_warnings);
         diagnostics.extend(citation_warnings);
 
         // T9.2: no binary bytes travel through `PipelineData` — pandoc
@@ -1575,7 +1451,9 @@ impl PandocWriteStage {
             request,
             diagnostics,
             output_path,
-            is_intermediate: is_typst,
+            is_intermediate: output_plan.is_intermediate,
+            citeproc_resolved,
+            bibliography_files: meta_path_files(&doc.ast.meta, "bibliography", &cx.path_ctx(doc)),
         })
     }
 
@@ -1605,6 +1483,19 @@ impl PandocWriteStage {
         request: &PandocRequest,
         pandoc_bin: &Path,
         limits: crate::child_runner::ChildLimits,
+    ) -> Result<Vec<DiagnosticMessage>, PipelineError> {
+        self.execute_in(request, pandoc_bin, limits, None)
+    }
+
+    /// [`execute_with`](Self::execute_with) with the child's working directory set to `cwd`
+    /// (the process's own when `None`).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn execute_in(
+        &self,
+        request: &PandocRequest,
+        pandoc_bin: &Path,
+        limits: crate::child_runner::ChildLimits,
+        cwd: Option<&Path>,
     ) -> Result<Vec<DiagnosticMessage>, PipelineError> {
         let name = self.name();
         for dir in &request.dirs {
@@ -1664,6 +1555,9 @@ impl PandocWriteStage {
         let mut cmd = Command::new(pandoc_bin);
         cmd.args(request.argv.iter().skip(1).map(|a| native(a)))
             .envs(env);
+        if let Some(dir) = cwd {
+            cmd.current_dir(dir);
+        }
         let output = crate::child_runner::run_child(cmd, limits)
             .map_err(|e| crate::child_runner::stage_error(name, "pandoc", e))?;
 
@@ -1742,13 +1636,27 @@ impl PipelineStage for PandocWriteStage {
         // floor before spawning anything.
         let pandoc_bin = resolve_and_gate_pandoc(self.name(), ctx.runtime.as_ref())?;
 
-        let typst = self.typst_prestep(&doc, ctx, true)?;
+        let inputs = self.prestep(&doc, ctx, true)?;
         let opts = match &ctx.prepare_options {
             Some(opts) => opts.clone(),
             None => PrepareOptions::native(ctx.temp_dir()?.to_path_buf()),
         };
-        let prepared = self.prepare(&mut doc, ctx, &opts, &typst)?;
-        ctx.add_diagnostics(prepared.diagnostics);
+        let mut prepared = self.prepare(&mut doc, ctx, &opts, &inputs)?;
+        ctx.add_diagnostics(std::mem::take(&mut prepared.diagnostics));
+
+        // Plan 6.9 (D15): with `latex-auto-mk: false` Pandoc runs the engine and writes the
+        // final `.pdf`. The request gains the engine and its `PATH` here, natively, because the
+        // engine is found on this machine; the wasm pipeline has no such route.
+        let pandoc_builds_pdf =
+            ctx.format.tex_route() == Some(crate::tex_dispatch::TexRoute::Pandoc);
+        if pandoc_builds_pdf {
+            super::tex_compile::pandoc_route::prepare_request(
+                self.name(),
+                &mut prepared.request,
+                &doc.ast.meta,
+                ctx,
+            )?;
+        }
 
         // Record the exact invocation (opt-in: the payload re-parses the
         // AST) before pandoc runs, so a failing run still leaves its input.
@@ -1761,7 +1669,42 @@ impl PipelineStage for PandocWriteStage {
             );
         }
 
-        let warnings = self.execute_with(&prepared.request, &pandoc_bin, ctx.child_limits())?;
+        // Route Ours runs the Pandoc child in the source's directory, as Quarto 1 does
+        // (`pandoc.ts:380`): the vendored `pdf-images.lua` tests `file.exists(image.src)` and
+        // writes converted SVGs relative to Pandoc's working directory, so a document in a
+        // subfolder rendered from the project root must not see the root as its base.
+        // Route Pandoc does the same (plan 6.9): Pandoc passes its working directory on to the
+        // engine, so a relative `\input` or image resolves from the document's directory.
+        let tex_route = ctx.format.tex_route();
+        let source_dir = matches!(
+            tex_route,
+            Some(crate::tex_dispatch::TexRoute::Ours | crate::tex_dispatch::TexRoute::Pandoc)
+        )
+        .then(|| ctx.document.input.parent().map(Path::to_path_buf))
+        .flatten();
+        // The Pandoc child on route Pandoc is the whole TeX build: it takes the compile lock
+        // (D52) and, in preview, the TeX deadline rather than the child deadline. The clock
+        // starts once the lock is held.
+        let (_compile_guard, limits) = if pandoc_builds_pdf {
+            let guard = super::tex_compile::CompileLock::global()
+                .acquire(&ctx.cancellation, || {
+                    super::tex_compile::log_progress(super::tex_compile::TexProgress::Waiting)
+                })
+                .map_err(|_| {
+                    super::tex_compile::pandoc_route::cancelled_waiting(self.name(), ctx)
+                })?;
+            let mut limits = ctx.child_limits();
+            limits.deadline = ctx.tex_deadline;
+            (Some(guard), limits)
+        } else {
+            (None, ctx.child_limits())
+        };
+        let warnings = self.execute_in(
+            &prepared.request,
+            &pandoc_bin,
+            limits,
+            source_dir.as_deref(),
+        )?;
         ctx.add_diagnostics(warnings);
 
         // Q1's shortcode-unescape postprocessor (`format-markdown.ts:21`,
@@ -1776,12 +1719,33 @@ impl PipelineStage for PandocWriteStage {
             unescape_shortcodes_in_output(&prepared.output_path)?;
         }
 
+        let tex_job = match ctx.format.pandoc_target {
+            Some(PandocTarget::Tex(tex))
+                if tex.dispatch.route == crate::tex_dispatch::TexRoute::Ours
+                    && prepared.is_intermediate =>
+            {
+                Some(crate::stage::TexJob {
+                    tex_path: prepared.output_path.clone(),
+                    final_path: ctx.output_path(),
+                    // `document.output` is always filled in (with the default when nothing was
+                    // asked for), so the request shows as a path other than the default beside
+                    // the source: `--output`, `--output-dir` or a project `output-dir`.
+                    output_requested: ctx.output_path()
+                        != ctx.format.output_path(&ctx.document.input),
+                    citeproc_resolved: prepared.citeproc_resolved,
+                    bibliography_files: prepared.bibliography_files.clone(),
+                    selection: tex.dispatch,
+                })
+            }
+            _ => None,
+        };
         Ok(PipelineData::RenderedOutput(RenderedOutput {
             input_path: doc.path,
             output_path: prepared.output_path,
             format: ctx.format.clone(),
             content: String::new(),
             is_intermediate: prepared.is_intermediate,
+            tex_job,
             supporting_files: vec![],
             metadata: doc.ast.meta,
             source_context: doc.source_context,
@@ -1815,7 +1779,7 @@ impl PipelineStage for PandocWriteStage {
 /// the document-profile contract's invariant against consuming the
 /// earlier-captured `DocumentProfile.outline` for this purpose (see
 /// `claude-notes/designs/document-profile-contract.md`).
-fn has_level_one_heading(blocks: &[quarto_pandoc_types::Block]) -> bool {
+pub(crate) fn has_level_one_heading(blocks: &[quarto_pandoc_types::Block]) -> bool {
     use quarto_pandoc_types::Block;
     blocks.iter().any(|block| match block {
         Block::Header(h) => h.level == 1,
@@ -1867,7 +1831,7 @@ fn has_level_one_heading(blocks: &[quarto_pandoc_types::Block]) -> bool {
 /// heuristic the same way — otherwise `build_forwarded_args`'s allow-listed
 /// forwarding of the same key (P7 Task 4) and this auto value would both
 /// emit `--shift-heading-level-by` for the same render.
-fn shift_heading_level_by_for(
+pub(crate) fn shift_heading_level_by_for(
     blocks: &[quarto_pandoc_types::Block],
     meta: &quarto_pandoc_types::ConfigValue,
 ) -> Option<i64> {
@@ -1925,7 +1889,7 @@ fn insert_docx_toc_title(meta: &mut quarto_pandoc_types::ConfigValue) {
     );
 }
 
-fn insert_typst_section_numbering(meta: &mut quarto_pandoc_types::ConfigValue) {
+pub(crate) fn insert_typst_section_numbering(meta: &mut quarto_pandoc_types::ConfigValue) {
     if meta.get("number-sections").and_then(|v| v.as_bool()) == Some(true) {
         meta.insert_path(
             &["section-numbering"],

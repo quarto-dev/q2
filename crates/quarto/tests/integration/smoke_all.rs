@@ -16,6 +16,20 @@ use quarto_system_runtime::NativeRuntime;
 use quarto_test::{ProjectRenderCache, TestResult, run_test_file_with_project_cache};
 use walkdir::WalkDir;
 
+/// The wall clock as `HH:MM:SS` UTC. `nextest` shows a test's captured output only when it ends, so
+/// the log's own timestamps are all the end of the run; this is the time a fixture finished.
+fn utc_clock() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    format!(
+        "{:02}:{:02}:{:02}Z",
+        (secs / 3600) % 24,
+        (secs / 60) % 60,
+        secs % 60
+    )
+}
+
 /// Run all smoke-all tests by discovering .qmd files in the smoke-all directory.
 ///
 /// This test walks the smoke-all/ directory tree, finds all .qmd files,
@@ -84,6 +98,7 @@ fn smoke_all() {
     let mut project_cache = ProjectRenderCache::default();
     let mut passed = 0;
     let mut skipped = 0;
+    let mut expected_failures = 0;
     let mut failures: Vec<(String, String)> = Vec::new();
 
     for path in &test_files {
@@ -103,13 +118,46 @@ fn smoke_all() {
         let project_root = projects
             .iter()
             .find_map(|(root, files)| files.contains(path).then_some(root.as_path()));
-        match run_test_file_with_project_cache(path, project_root, &mut project_cache) {
+        let started = std::time::Instant::now();
+        let result = run_test_file_with_project_cache(path, project_root, &mut project_cache);
+        // Where a fixture's time went, and when it ended, so a failure can be set beside the
+        // other tests' timestamps (a TeX failure caused by a neighbor shows up this way).
+        let stamp = format!("[{} {:.1}s]", utc_clock(), started.elapsed().as_secs_f32());
+        match result {
             Ok(TestResult::Pass) => {
-                eprintln!("  ✓ {}", rel_path);
+                eprintln!("  {stamp} ✓ {}", rel_path);
                 passed += 1;
             }
+            Ok(TestResult::PassSkippingFormats(skipped_formats)) => {
+                eprintln!("  {stamp} ✓ {}", rel_path);
+                for skipped_format in &skipped_formats {
+                    eprintln!(
+                        "      ⊘ {} (skipped: {})",
+                        skipped_format.format, skipped_format.reason
+                    );
+                }
+                passed += 1;
+            }
+            Ok(TestResult::ExpectedFailure {
+                expected,
+                skipped: skipped_formats,
+            }) => {
+                for detail in &expected {
+                    eprintln!(
+                        "  {stamp} ~ {} [{}] expected failure: {}",
+                        rel_path, detail.format, detail.reason
+                    );
+                }
+                for skipped_format in &skipped_formats {
+                    eprintln!(
+                        "      ⊘ {} (skipped: {})",
+                        skipped_format.format, skipped_format.reason
+                    );
+                }
+                expected_failures += 1;
+            }
             Ok(TestResult::Skipped(reason)) => {
-                eprintln!("  ⊘ {} (skipped: {})", rel_path, reason);
+                eprintln!("  {stamp} ⊘ {} (skipped: {})", rel_path, reason);
                 skipped += 1;
             }
             Ok(TestResult::Fail(test_failures)) => {
@@ -118,12 +166,12 @@ fn smoke_all() {
                     .map(|f| format!("    {} [{}]: {}", f.format, f.assertion, f.message))
                     .collect();
                 let detail = messages.join("\n");
-                eprintln!("  ✗ {}\n{}", rel_path, detail);
+                eprintln!("  {stamp} ✗ {}\n{}", rel_path, detail);
                 failures.push((rel_path, detail));
             }
             Err(e) => {
                 let detail = format!("    error: {}", e);
-                eprintln!("  ✗ {}\n{}", rel_path, detail);
+                eprintln!("  {stamp} ✗ {}\n{}", rel_path, detail);
                 failures.push((rel_path, detail));
             }
         }
@@ -131,9 +179,10 @@ fn smoke_all() {
 
     eprintln!();
     eprintln!(
-        "Results: {} passed, {} skipped, {} failed",
+        "Results: {} passed, {} skipped, {} expected failures, {} failed",
         passed,
         skipped,
+        expected_failures,
         failures.len()
     );
 

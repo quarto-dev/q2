@@ -129,7 +129,7 @@ fn typst_book_resets_figure_numbering_at_each_chapter() {
     let mut project = ProjectContext::discover(&project_dir, runtime.as_ref()).unwrap();
 
     let project_type = project_type_for(&project);
-    let format = Format::from_format_string("typst").unwrap();
+    let format = Format::resolve("typst", &quarto_core::early::EarlySettings::default()).unwrap();
     let options = RenderToFileOptions::default();
     let mut pipeline = ProjectPipeline::new(
         &mut project,
@@ -310,7 +310,7 @@ fn typst_book_unnumbered_chapter_skips_chapter_number_but_still_resets_figure_co
     let mut project = ProjectContext::discover(&project_dir, runtime.as_ref()).unwrap();
 
     let project_type = project_type_for(&project);
-    let format = Format::from_format_string("typst").unwrap();
+    let format = Format::resolve("typst", &quarto_core::early::EarlySettings::default()).unwrap();
     let options = RenderToFileOptions::default();
     let mut pipeline = ProjectPipeline::new(
         &mut project,
@@ -416,7 +416,7 @@ fn typst_book_resets_custom_crossref_kind_numbering_at_each_chapter() {
     let mut project = ProjectContext::discover(&project_dir, runtime.as_ref()).unwrap();
 
     let project_type = project_type_for(&project);
-    let format = Format::from_format_string("typst").unwrap();
+    let format = Format::resolve("typst", &quarto_core::early::EarlySettings::default()).unwrap();
     let options = RenderToFileOptions::default();
     let mut pipeline = ProjectPipeline::new(
         &mut project,

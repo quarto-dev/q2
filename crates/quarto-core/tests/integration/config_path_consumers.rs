@@ -61,7 +61,7 @@ fn render_project_as(
     let mut pipeline = ProjectPipeline::new(
         &mut project,
         project_type,
-        Format::from_format_string(format).unwrap(),
+        Format::resolve(format, &quarto_core::early::EarlySettings::default()).unwrap(),
         format,
         &options,
         runtime.clone(),

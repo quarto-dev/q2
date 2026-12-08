@@ -1,0 +1,39 @@
+---
+title: "Caption should not be used as fallback alt text"
+lang: en
+format:
+  pdf:
+    pdf-standard: ua-2
+    keep-tex: true
+  typst:
+    pdf-standard: ua-1
+    keep-typ: true
+_quarto:
+  tests:
+    run:
+      # verapdf validation not available on Windows CI
+      not_os: windows
+    pdf:
+      noErrors: default
+      expect-fail: "bd-qrsrzux3: q2 does not report the missing alt text: tinytex-rs v0.2.1 cannot parse tagpdf warning wrapped after Using (fix: tinytex-rs 9af1dba on fix/tagpdf-using-wrap, awaiting push, tag and pin bump)"
+      ensureLatexFileRegexMatches:
+        - []
+        -
+          - 'includegraphics\[.*alt='
+      printsMessage:
+        # tagpdf warns about missing alt text and falls back to filename;
+        # Quarto surfaces this as a user-facing warning
+        level: WARN
+        regex: "PDF accessibility:.*Missing alt text"
+---
+
+# Caption is not alt text
+
+A figure with a caption but no explicit `fig-alt`.
+The caption should NOT be copied into alt text.
+
+Uses a cross-ref label to go through FloatRefTarget, which produces
+valid UA-2 structure. See `ua2-unlabeled-figure-caption.qmd` for the
+known structural issue with unlabeled captioned figures.
+
+![This is a caption, not alt text](penrose.svg){#fig-test}

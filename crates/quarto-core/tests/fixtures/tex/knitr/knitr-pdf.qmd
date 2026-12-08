@@ -1,0 +1,38 @@
+---
+title: Knitr to PDF
+format:
+  pdf:
+    keep-tex: true
+engine: knitr
+---
+
+# Output
+
+```{r}
+#| label: fig-line
+#| fig-cap: "A line figure ZZFIGCAP"
+plot(1:10)
+```
+
+```{r}
+knitr::kable(data.frame(alpha = 1:2, beta = c("ZZCELLA", "ZZCELLB")))
+```
+
+```{r}
+#| label: tbl-x
+#| tbl-cap: "A labeled table ZZTBLCAP"
+knitr::kable(data.frame(gamma = 1:2, delta = c("p", "q")))
+```
+
+See @tbl-x and @fig-line.
+
+```{r}
+#| results: asis
+cat("```{=latex}\n\\begin{center}ZZRAWLATEX\\end{center}\n```\n")
+```
+
+```{r}
+#| fig.show: animate
+#| fig.cap: "An animation"
+for (i in 1:3) plot(1:i)
+```

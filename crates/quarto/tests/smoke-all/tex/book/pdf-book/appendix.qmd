@@ -1,0 +1,7 @@
+---
+lang: en
+---
+
+# Extra {.appendix}
+
+APPX_TEXT

@@ -1,0 +1,47 @@
+---
+title: Table of contents and lists of floats
+format: latex
+toc: true
+toc-depth: 2
+toc-title: Contents
+lof: true
+lot: true
+number-sections: true
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\renewcommand\*\\contentsname\{Contents\}'
+          - '\\setcounter\{tocdepth\}\{2\}'
+          - '\\tableofcontents'
+          - '\\listoffigures'
+          - '\\listoftables'
+          - '\\section\{Introduction\}\\label\{sec-intro\}'
+          - '\\subsection\{Background\}'
+          - '\\subsection\*\{Unnumbered\}\\label\{unnumbered\}'
+          - '\\addcontentsline\{toc\}\{subsection\}\{Unnumbered\}'
+          - 'Section~\\ref\{sec-intro\}, Figure~\\ref\{fig-elephant\}, and\s+Table~\\ref\{tbl-one\}'
+        -
+          - '\\subsubsection'
+---
+
+# Introduction {#sec-intro}
+
+Text.
+
+## Background
+
+![A figure caption](img/elephant.jpg){#fig-elephant}
+
+| a | b |
+|---|---|
+| 1 | 2 |
+
+: A table caption {#tbl-one}
+
+# Methods
+
+## Unnumbered {.unnumbered}
+
+See @sec-intro, @fig-elephant, and @tbl-one.

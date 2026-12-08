@@ -1,0 +1,227 @@
+  ⊘ tex/book/chapters-parts/appendix.qmd (skipped: no test specifications found)
+  ⊘ tex/book/chapters-parts/chapter1.qmd (skipped: no test specifications found)
+  ⊘ tex/book/chapters-parts/chapter2.qmd (skipped: no test specifications found)
+  ~ tex/book/chapters-parts/index.qmd [latex] expected failure: plan 3.6: bd-lpqbea8c: a book project cannot render to latex (Q-5-33); Quarto 1 writes one book .tex
+  ⊘ tex/book/crossref-bib/appendix.qmd (skipped: no test specifications found)
+  ⊘ tex/book/crossref-bib/chapter1.qmd (skipped: no test specifications found)
+  ⊘ tex/book/crossref-bib/chapter2.qmd (skipped: no test specifications found)
+  ~ tex/book/crossref-bib/index.qmd [latex] expected failure: plan 3.6: bd-lpqbea8c: a book project cannot render to latex (Q-5-33); the cross-chapter reference and the single bibliography are untestable
+  ⊘ tex/book/pdf-book/appendix.qmd (skipped: no test specifications found)
+  ⊘ tex/book/pdf-book/chapter1.qmd (skipped: no test specifications found)
+  ⊘ tex/book/pdf-book/chapter2.qmd (skipped: no test specifications found)
+  ~ tex/book/pdf-book/index.qmd [pdf] expected failure: plan 3.6: bd-lpqbea8c: a book project cannot render to pdf (Q-5-33); Quarto 1 builds one book PDF
+  ✓ tex/layout/placeholder.qmd
+  ✓ tex/new/ansi-colors-latex.qmd
+  ✓ tex/new/beamer-frames-latex.qmd
+  ~ tex/new/brand/brand-latex-xfail.qmd [latex] expected failure: plan 3.6: the brand shortcode is unknown to q2 (Q-16-3); Quarto 1 resolves {{< brand color ... >}} in every format
+  ~ tex/new/callout-crossref-latex-xfail.qmd [latex] expected failure: plan 4.2: bd-7sv0izmz: a callout reference is written \hyperref[nte-ref]{Note~1}; Quarto 1 writes Note~\ref{nte-ref}
+  ✓ tex/new/callout-crossref-latex.qmd
+  ✓ tex/new/callout-variants-latex.qmd
+  ✓ tex/new/callouts-latex.qmd
+  ✓ tex/new/caption-footnote-latex.qmd
+  ✓ tex/new/caption-location-bottom-latex.qmd
+  ✓ tex/new/caption-location-latex.qmd
+  ✓ tex/new/cell-options-latex.qmd
+  ✓ tex/new/cell-output-latex.qmd
+  ~ tex/new/citation-margin-latex-xfail.qmd [latex] expected failure: plan 3.6: citation-location: margin is not supported with citeproc (Q-28-9 warning) and the citation stays inline; no \marginpar holds the citation
+  ✓ tex/new/class-geometry-latex.qmd
+  ✓ tex/new/code-annotations-latex.qmd
+  ~ tex/new/code-blocks-latex.qmd [latex] expected failure: plan 4.5: highlight-style github is not resolved for pandoc (syntax-highlighting works) and the codelisting caption float is missing
+  ✓ tex/new/code-border-left-latex.qmd
+  ✓ tex/new/code-filename-latex.qmd
+  ~ tex/new/code-listings-package-latex-xfail.qmd [latex] expected failure: plan 4.2: codelisting float, Listing~\ref and the listings package
+  ✓ tex/new/code-listings-package-latex.qmd
+  ✓ tex/new/fig-align-latex.qmd
+  ~ tex/new/fig-env-front-matter-latex-xfail.qmd [latex] expected failure: plan 3.6: a document-level fig-env is ignored; the figure keeps \begin{figure} (the same gap as issue-4568-xfail)
+  ✓ tex/new/fig-pos-element-latex.qmd
+  ~ tex/new/fig-pos-front-matter-latex-xfail.qmd [latex] expected failure: plan 3.6: a document-level fig-pos is ignored; the figure keeps a bare \begin{figure} (the same gap as issue-4568-xfail)
+  ~ tex/new/footnotes-latex-xfail.qmd [latex] expected failure: plan 4.4: no open plan owns it; Pandoc 3.13 writes a table-cell note as footnotemark plus footnotetext after the table; the spec expects an inline footnote
+  ✓ tex/new/footnotes-latex.qmd
+  ✓ tex/new/headings-latex.qmd
+  ~ tex/new/hyperlinks-latex-xfail.qmd [latex] expected failure: plan 4.2: Section~\ref cross-reference prefix
+  ✓ tex/new/hyperlinks-latex.qmd
+  ~ tex/new/images-latex-xfail.qmd [latex] expected failure: plan 4.2: includegraphics width, height, keepaspectratio and alt options
+  ✓ tex/new/images-latex.qmd
+  ~ tex/new/includes-latex-xfail.qmd [latex] expected failure: plan 3.2: include-before-body and include-after-body are not forwarded for latex (recorded in 3.2 Details; no open plan owns it)
+  ✓ tex/new/includes-latex.qmd
+  ✓ tex/new/knitr-cell-options-latex.qmd
+  ~ tex/new/knitr-figure-latex-xfail.qmd [latex] expected failure: plan 3.6: a knitr cell with fig-pos: t writes a bare \begin{figure}, without [t] (the same gap as 7045)
+  ✓ tex/new/knitr-figure-latex.qmd
+  ✓ tex/new/koma-article-latex.qmd
+  ✓ tex/new/koma-defaults-latex.qmd
+  ✓ tex/new/koma-options-latex.qmd
+  ~ tex/new/lang-babel-latex-xfail.qmd [latex] expected failure: plan 4.2: localized cross-reference prefix (Abbildung~\ref) and contentsname
+  ✓ tex/new/lang-babel-latex.qmd
+  ✓ tex/new/lists-quotes-latex.qmd
+  ✓ tex/new/margin-latex.qmd
+  ~ tex/new/math-latex-xfail.qmd [latex] expected failure: plan 4.2: Equation~\ref cross-reference prefix
+  ✓ tex/new/math-latex.qmd
+  ✓ tex/new/panel-tabset-latex.qmd
+  ✓ tex/new/pdf-callout-order-latex.qmd
+  ✓ tex/new/pdf-callouts-latex.qmd
+  ~ tex/new/pdf-citation-margin-latex-xfail.qmd [pdf] expected failure: plan 3.6: citation-location: margin is ignored (Q-28-9 warning) so the PDF has no margin text
+  ✓ tex/new/pdf-citations-latex.qmd
+  ✓ tex/new/pdf-column-page-latex.qmd
+  ✓ tex/new/pdf-column-screen-latex.qmd
+  ✓ tex/new/pdf-crossref-numbers-latex.qmd
+  ~ tex/new/pdf-crossref-section-latex-xfail.qmd [pdf] expected failure: plan 3.6: bd-7sv0izmz: a section reference is written hyperref[id]{Section~} with no number, so the PDF reads 'REFSEC Section ,'
+  ✓ tex/new/pdf-engines-fonts-latex.qmd
+  ✓ tex/new/pdf-heading-shift-latex.qmd
+  ✓ tex/new/pdf-index-latex.qmd
+  ✓ tex/new/pdf-landscape-latex.qmd
+  ✓ tex/new/pdf-margin-div-latex.qmd
+  ✓ tex/new/pdf-margin-figure-latex.qmd
+  ✓ tex/new/pdf-margin-position-latex.qmd
+  ✓ tex/new/pdf-margin-position-lualatex-latex.qmd
+  ✓ tex/new/pdf-margin-position-xelatex-latex.qmd
+  ✓ tex/new/pdf-margin-table-latex.qmd
+  ~ tex/new/pdf-metadata-latex-xfail.qmd [pdf] expected failure: plan 3.3: bd-xq04dzru: the .tex has pdfauthor={Ada LovelaceCharles Babbage} (no separator) and an empty \author{}; Quarto 1 writes 'Ada Lovelace; Charles Babbage'
+  ✓ tex/new/pdf-metadata-latex.qmd
+  ✓ tex/new/pdf-metadata-special-latex.qmd
+  ✓ tex/new/pdf-positions-latex.qmd
+  ✓ tex/new/pdf-section-numbers-latex.qmd
+  ✓ tex/new/pdf-sidenote-latex.qmd
+  ✓ tex/new/pdf-table-caption-bottom-latex.qmd
+  ✓ tex/new/pdf-table-caption-top-latex.qmd
+  ✓ tex/new/pdf-tabset-latex.qmd
+  ✓ tex/new/pdf-tagged-positions-latex.qmd
+  ~ tex/new/pdf-text-latex-xfail.qmd [pdf] expected failure: plan 3.3: bd-xq04dzru: \author{} is empty so the PDF has no author line; plan 4.2: bd-7sv0izmz: a section reference is written hyperref[id]{Section~} with no number, so the text reads 'See Section , Figure 1'
+  ✓ tex/new/pdf-text-latex.qmd
+  ~ tex/new/pdf-theorem-ref-number-latex-xfail.qmd [pdf] expected failure: plan 3.6: with number-sections the theorem prints as 'Theorem 1.1' but the reference to it reads 'Theorem 1' (q2 writes the number itself, LaTeX counts per section); Quarto 1's number is unconfirmed (plan 3.5)
+  ✓ tex/new/pdf-toc-lof-latex.qmd
+  ✓ tex/new/ported/captionless-margin-image.qmd
+  ~ tex/new/ported/figure-div-xfail.qmd [latex] expected failure: plan 4.2: Figure~\ref for a figure div
+  ✓ tex/new/ported/figure-div.qmd
+  ✓ tex/new/ported/highlight-github-pdf.qmd
+  ~ tex/new/ported/highlight-vimdark-pdf.qmd [latex] expected failure: plan 3.3: shadecolor definition for the vimdark style
+  ✓ tex/new/ported/svg-with-rsvg/index.qmd
+  ✓ tex/new/ported/svg-with-rsvg-with-pdf/index.qmd
+  ~ tex/new/ported/svg-with-rsvg-with-pdf-xfail/index.qmd [pdf] expected failure: plan 3.8: pdf-images.lua SVG-conversion message in the quarto-post chain (a WARN, the spec expects INFO)
+  ✓ tex/new/ported/svg-without-rsvg-no-pdf/index.qmd
+  ~ tex/new/ported/svg-without-rsvg-no-pdf-xfail/index.qmd [latex] expected failure: plan 3.8: pdf-images.lua SVG-conversion message in the quarto-post chain
+  ✓ tex/new/section-numbering-latex.qmd
+  ✓ tex/new/section-numbering-off-latex.qmd
+  ~ tex/new/subfigures-latex-xfail.qmd [latex] expected failure: plan 4.2: Figure~\ref for subfigure groups
+  ✓ tex/new/subfigures-latex.qmd
+  ✓ tex/new/syntax-highlighting-latex.qmd
+  ~ tex/new/syntax-highlighting-none-latex-xfail.qmd [latex] expected failure: plan 3.6: highlight-style: none turns highlighting off but pandoc warns Q-11-1 (deprecated --highlight-style), failing the no-warnings check; syntax-highlighting: none is ignored (the Shaded environment is still written)
+  ~ tex/new/tables-latex-xfail.qmd [latex] expected failure: plan 4.2: Table~\ref cross-reference prefix
+  ✓ tex/new/tables-latex.qmd
+  ~ tex/new/theorems-latex-xfail.qmd [latex] expected failure: plan 3.6: a theorem cross-reference is written \hyperref[thm-line]{Theorem~1}, not Theorem~\ref{thm-line} (the same prefix gap as bd-7sv0izmz)
+  ✓ tex/new/theorems-latex.qmd
+  ~ tex/new/title-block-latex-xfail.qmd [latex] expected failure: plan 3.3: \author with \and and pdfauthor from author maps
+  ✓ tex/new/title-block-latex.qmd
+  ~ tex/new/toc-lists-latex-xfail.qmd [latex] expected failure: plan 4.2: Section, Figure and Table cross-reference prefixes
+  ✓ tex/new/toc-lists-latex.qmd
+  ✓ tex/new/wide-columns-latex.qmd
+  ✓ tex/q1/2023/01/03/code-annote-latex.qmd
+  ~ tex/q1/2023/03/01/issue-4568-xfail.qmd [latex] expected failure: plan 3.6: fig-env and fig-pos are not applied to a figure (the .tex has no \begin{figure*}[htb])
+  ✓ tex/q1/2023/03/01/issue-4568.qmd
+  ✓ tex/q1/2023/03/07/callout-footnote.qmd
+  ✓ tex/q1/2023/03/17/4867.qmd
+  ✓ tex/q1/2023/09/19/issue-2492-b.qmd
+  ✓ tex/q1/2023/09/22/beamer-numsec.qmd
+  ✓ tex/q1/2023/09/27/7041-d.qmd
+  ✓ tex/q1/2023/09/27/7041-e.qmd
+  ~ tex/q1/2023/11/02/7262-xfail.qmd [pdf] expected failure: plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)
+  ✓ tex/q1/2023/11/02/7262.qmd
+  ✓ tex/q1/2023/11/13/7534.qmd
+  ✓ tex/q1/2023/11/14/7568.qmd
+  ~ tex/q1/2023/11/21/7655-xfail.qmd [pdf] expected failure: plan 3.6: a longtable with multiline column widths is written without the p{} column spec and without minipage headers
+  ✓ tex/q1/2023/11/21/7655.qmd
+  ~ tex/q1/2023/12/19/7045.qmd [latex] expected failure: plan 3.6: the outer \begin{figure} of a layout-ncol cell has no [t] although the cell sets fig-pos: t; the subfigures are \begin{figure}[H]
+  ✓ tex/q1/2024/01/10/8206.qmd
+  ✓ tex/q1/2024/02/08/latex-escape.qmd
+  ✓ tex/q1/2024/02/14/8733.qmd
+  ✓ tex/q1/2024/05/06/9593.qmd
+  ✓ tex/q1/2024/06/10/9243-b.qmd
+  ✓ tex/q1/2024/06/21/10091.qmd
+  ~ tex/q1/2024/09/26/issue-10894-3-xfail.qmd [latex] expected failure: plan 4.2: a custom crossref-tip-prefix and the language callout title are not applied, and the reference is hyperref (bd-7sv0izmz)
+  ✓ tex/q1/2024/09/26/issue-10894-3.qmd
+  ~ tex/q1/2025/03/31/383-xfail.qmd [html] expected failure: plan 3.6: the HTML math is not written with the equation tag (`x + z \tag{1}`) the Lua filter's edit and numbering should produce
+  ~ tex/q1/2025/03/31/383-xfail.qmd [latex] expected failure: plan 4.2: bd-7sv0izmz: an equation reference is not written Equation~\ref{eq-x}
+  ✓ tex/q1/2025/03/31/383.qmd
+  ⊘ tex/q1/2025/11/10/13661.qmd (skipped: q2 does not run {mermaid} cells (Q-2-58); see the manifest difference)
+  ✓ tex/q1/2025/11/12/issue-13667.qmd
+  ~ tex/q1/2025/12/09/13775-beamer-variants.qmd [beamer] expected failure: plan 2.2: variant: -smart in the format map is not applied
+  ~ tex/q1/2025/12/09/13775-beamer-variants.qmd [beamer-smart] expected failure: plan 2.2: a format string with an extension modifier is an unknown format
+  ~ tex/q1/2025/12/09/13775-beamer-variants.qmd [beamer+without] expected failure: plan 2.2: a format string with an extension modifier is an unknown format
+  ~ tex/q1/2025/12/09/13775-latex-variants.qmd [latex] expected failure: plan 2.2: variant: -smart in the format map is not applied
+  ~ tex/q1/2025/12/09/13775-latex-variants.qmd [latex-smart] expected failure: plan 2.2: a format string with an extension modifier is an unknown format
+  ~ tex/q1/2025/12/09/13775-latex-variants.qmd [latex+without] expected failure: plan 2.2: a format string with an extension modifier is an unknown format
+  ~ tex/q1/2026/02/03/syntax-highlighting-none-code-annotations-xfail.qmd [latex] expected failure: plan 4.5: with syntax-highlighting: none a code annotation is still written as a highlighted Shaded block with no (1) marker
+  ✓ tex/q1/2026/02/03/syntax-highlighting-none-code-annotations.qmd
+  ~ tex/q1/2026/02/04/issue-13992-figure-xfail.qmd [pdf] expected failure: plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)
+  ✓ tex/q1/2026/02/04/issue-13992-figure.qmd
+  ~ tex/q1/2026/02/04/issue-13992-listing-xfail.qmd [pdf] expected failure: plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)
+  ✓ tex/q1/2026/02/04/issue-13992-listing.qmd
+  ✓ tex/q1/2026/02/04/issue-13992-nested-callout.qmd
+  ✓ tex/q1/2026/02/04/issue-13992-table.qmd
+  ✓ tex/q1/2026/02/11/issue-14017.qmd
+  ⊘ tex/q1/2026/02/12/mermaid-multi-diagram.qmd (skipped: headless Chrome hangs for minutes; see the corpus README)
+  ✓ tex/q1/2026/06/01/14553.qmd
+  ~ tex/q1/2026/06/30/14575-xfail.qmd [pdf] expected failure: plan 3.6: a div float with a tbl-cap attribute is not given its bottom caption in the longtable foot (Quarto issue 14575, cases 4-6)
+  ✓ tex/q1/2026/06/30/14575.qmd
+  ✓ tex/q1/2026/07/22/beamer-logooptions.qmd
+  ✓ tex/q1/2026/07/30/14741-raw-latex.qmd
+  ✓ tex/q1/2026/07/30/14741.qmd
+  ✓ tex/q1/2026/10/05/issue-14982-level-two.qmd
+  ✓ tex/q1/2026/10/05/issue-14982.qmd
+  ✓ tex/q1/article-layout/margin-citations/citation-margin-biblatex.qmd
+  ✓ tex/q1/article-layout/margin-citations/citation-margin-citeproc.qmd
+  ✓ tex/q1/article-layout/margin-citations/citation-margin-natbib.qmd
+  ~ tex/q1/article-layout/tables/compute-table-margin.qmd [pdf] expected failure: plan 4.4: a table in the margin is not wrapped in margintable, and the cross reference is hyperref (bd-7sv0izmz)
+  ✓ tex/q1/citations/biblatex-refs-position.qmd
+  ✓ tex/q1/citations/citeproc-refs-position.qmd
+  ✓ tex/q1/citations/natbib-refs-position.qmd
+  ✓ tex/q1/conditional-content/when-format.qmd
+  ✓ tex/q1/crossrefs/equations/equations-alt.qmd
+  ✓ tex/q1/crossrefs/float/empty-figure-content.qmd
+  ✓ tex/q1/crossrefs/float/latex/latex-fig-title.qmd
+  ~ tex/q1/crossrefs/float/latex/latex-float-1-xfail.qmd [latex] expected failure: plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)
+  ✓ tex/q1/crossrefs/float/latex/latex-float-1.qmd
+  ~ tex/q1/crossrefs/float/latex/latex-float-2-xfail.qmd [latex] expected failure: plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)
+  ✓ tex/q1/crossrefs/float/latex/latex-float-2.qmd
+  ~ tex/q1/crossrefs/float/latex/latex-float-3-xfail.qmd [latex] expected failure: plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)
+  ✓ tex/q1/crossrefs/float/latex/latex-float-3.qmd
+  ~ tex/q1/crossrefs/float/latex/latex-float-4.qmd [latex] expected failure: plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)
+  ~ tex/q1/crossrefs/float/latex/latex-float-5.qmd [latex] expected failure: plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)
+  ✓ tex/q1/crossrefs/float/latex/latex-listings-1.qmd
+  ✓ tex/q1/crossrefs/float/latex/latex-longtable-fixup-no-cap-no-crossref.qmd
+  ✓ tex/q1/crossrefs/float/latex/latex-margin-figure.qmd
+  ~ tex/q1/crossrefs/float/latex/latex-raw-table-env-1.qmd [pdf] expected failure: plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz); the unresolved crossref warning also fails the implicit no-warnings check
+  ~ tex/q1/crossrefs/float/latex/latex-raw-table-env-2.qmd [pdf] expected failure: plan 4.2: a cross reference is written hyperref[id]{Name~N}, Quarto 1 writes Name~ref{id} (bd-7sv0izmz)
+  ✓ tex/q1/crossrefs/float/latex/latex-raw-table-env-no-tbl-label.qmd
+  ✓ tex/q1/crossrefs/theorem/proof-rendering.qmd
+  ✓ tex/q1/landscape/landscape.qmd
+  ✓ tex/q1/latex/empty-latex-div.qmd
+  ~ tex/q1/latex/syntax-highlighting/idiomatic.qmd [pdf] expected failure: plan 3.3: syntax-highlighting: idiomatic does not select the listings package
+  ~ tex/q1/latex/table-captions-bottom-xfail.qmd [pdf] expected failure: plan 4.2: with tbl-cap-location: bottom the longtable caption is not placed as Quarto 1 places it
+  ✓ tex/q1/latex/table-captions-bottom.qmd
+  ~ tex/q1/pdf-standard/caption-not-alt-ua-xfail.qmd [pdf] expected failure: plan 3.6: bd-k78yb2wa: a figure caption is written as alt= on includegraphics (Quarto 1 suppresses caption-as-alt for LaTeX floats), so tagpdf never warns about missing alt text
+  ✓ tex/q1/pdf-standard/caption-not-alt-ua.qmd
+  ✓ tex/q1/pdf-standard/latex-combined.qmd
+  ✓ tex/q1/pdf-standard/latex-multi-standard.qmd
+  ✓ tex/q1/pdf-standard/latex-pdfa-accessible.qmd
+  ✓ tex/q1/pdf-standard/latex-pdfa1b.qmd
+  ✓ tex/q1/pdf-standard/latex-pdfa3b.qmd
+  ✓ tex/q1/pdf-standard/latex-pdfversion.qmd
+  ~ tex/q1/pdf-standard/latex-ua1-filtered-xfail.qmd [pdf] expected failure: plan 3.6: the unsupported-standard warning is worded 'LaTeX does not support PDF standard(s) ua-1; they were ignored.', not "PDF standard 'ua-1' is not supported by LaTeX" (Quarto 1)
+  ✓ tex/q1/pdf-standard/latex-ua1-filtered.qmd
+  ~ tex/q1/pdf-standard/latex-unsupported-warning-xfail.qmd [pdf] expected failure: plan 3.6: the unsupported-standard warning is worded 'LaTeX does not support PDF standard(s) a-1a; they were ignored.', not "PDF standard 'a-1a' is not supported by LaTeX" (Quarto 1)
+  ✓ tex/q1/pdf-standard/latex-unsupported-warning.qmd
+  ✓ tex/q1/pdf-standard/pdfa-2b.qmd
+  ✓ tex/q1/pdf-standard/pdfversion-numeric.qmd
+  ✓ tex/q1/pdf-standard/ua-compliant.qmd
+  ✓ tex/q1/pdf-standard/ua-figure-missing-alt.qmd
+  ~ tex/q1/pdf-standard/ua-image-alt-text-xfail.qmd [pdf] expected failure: plan 3.6: a figure with fig-alt is not written with an alt= option on includegraphics
+  ✓ tex/q1/pdf-standard/ua-image-alt-text.qmd
+  ✓ tex/q1/pdf-standard/ua-math-test.qmd
+  ~ tex/q1/pdf-standard/ua-math-with-alt-xfail.qmd [typst] expected failure: plan 3.6: Typst output: an equation with alt= is written without alt text, so typst fails with "PDF/UA-1 error: missing alt text" (Typst, not LaTeX)
+  ✓ tex/q1/pdf-standard/ua-math-with-alt.qmd
+  ✓ tex/q1/pdf-standard/ua-missing-alt.qmd
+  ~ tex/q1/pdf-standard/ua-missing-title-xfail.qmd [pdf] expected failure: D2: verapdf validation is deferred (Quarto 1 prints the validation warning only with verapdf installed)
+  ✓ tex/q1/pdf-standard/ua-missing-title.qmd
+  ✓ tex/q1/pdf-standard/ua2-unlabeled-figure-caption.qmd
+Results: 149 passed, 11 skipped, 60 expected failures, 0 failed
+(plus tex/new/syntax-highlighting-none-key-latex-xfail.qmd, added after this run and run alone: expected failure; tier total 221 documents, 149 pass, 61 expected failures, 11 skipped, 0 failed)

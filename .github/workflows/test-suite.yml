@@ -12,6 +12,16 @@ on:
         required: false
         type: string
         default: ""
+      pk-repro:
+        description: "Windows only: after the tests, delete the bitmap-font cache and run pdflatex concurrently on a T1 document, cold then warm (the ecrm1000 race, run 47201891987)"
+        required: false
+        type: boolean
+        default: false
+      lua-repro:
+        description: "Windows only: run ONLY a short job that stresses concurrent lualatex runs, alone and beside pk-cache churn, to reproduce `module 'lualatexquotejobname.lua' not found` (runs 47138974063, 47269572324, 47425615558). Skips the test suite."
+        required: false
+        type: boolean
+        default: false
   push:
     branches:
       - main
@@ -33,6 +43,25 @@ env:
   # rig proj is experimental, so keep the CLI at the version that generated
   # rproj.lock. Release assets and the Chocolatey package use this same pin.
   RIG_VERSION: "0.11.1"
+  # TeX for the PDF tests (plan 6.1). TINYTEX_VERSION is the authority for the
+  # pin: `cargo xtask lint` (tinytex-pin-agreement) requires it to equal the
+  # constant in crates/xtask/src/dev_setup.rs and the setup section of
+  # dev-docs/tex.md. Bump procedure: dev-docs/tex.md.
+  TINYTEX_VERSION: "v2026.12"
+  # The TeX Live package repository tlmgr uses: one pinned mirror host, never
+  # the mirror.ctan.org redirector (it sent a run to a mirror that served a
+  # corrupt `ocgx2` and exited 0; `cargo xtask lint` rejects a redirector).
+  # Princeton Math was chosen on 2026-12-01 over RIT (the fallback,
+  # https://mirrors.rit.edu/CTAN/systems/texlive/tlnet) and ibiblio: its
+  # texlive.tlpdb.sha512 matched the majority hash, and an `ocgx2` download was
+  # byte-identical to the others. TeX Live freezes yearly: a
+  # 2026 TinyTeX installs from this mirror until the 2027 release, after
+  # which switch to the frozen archive,
+  # https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2026/tlnet-final
+  # (confirm the URL when switching; the archive exists only after the next
+  # release).
+  TINYTEX_REPOSITORY: "https://mirror.math.princeton.edu/pub/CTAN/systems/texlive/tlnet"
+  TECTONIC_VERSION: "0.17.0"
   CARGO_INCREMENTAL: "0"
   CARGO_TERM_COLOR: always
 
@@ -47,7 +76,7 @@ jobs:
     runs-on: ${{ matrix.os }}
 
     name: Run test suite (${{ matrix.os }})
-    if: github.repository == 'quarto-dev/q2'
+    if: github.repository == 'quarto-dev/q2' && !inputs.lua-repro
     
     steps:
       - name: Checkout Repo
@@ -153,6 +182,26 @@ jobs:
           7z x typst.zip -o"$RUNNER_TEMP/typst" -y
           echo "$RUNNER_TEMP/typst/typst-x86_64-pc-windows-msvc" >> "$GITHUB_PATH"
         shell: bash
+      # TeX tooling (plans 6.1, 6.2, 6.10): rsvg-convert, tectonic and the
+      # pinned TinyTeX with its cache. The steps live in a composite action
+      # that q2-preview-spa-e2e.yml shares (plan 6.11); the pins stay in this
+      # file's env.
+      - name: Set up TeX
+        uses: ./.github/actions/setup-tex
+        with:
+          tinytex-version: ${{ env.TINYTEX_VERSION }}
+          tinytex-repository: ${{ env.TINYTEX_REPOSITORY }}
+          tectonic-version: ${{ env.TECTONIC_VERSION }}
+
+      # Plan 6.1's disk budget: what the TeX tooling adds to a 14 GB runner. Compare
+      # this line with the one printed after the tests ("Report disk use").
+      - name: Report disk use before the build (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          df -h /
+          du -sh "$HOME/.TinyTeX" "$HOME/.local/bin/tectonic" 2>&1 || true
+          du -sh "$HOME/.cache/Tectonic" 2>&1 || true
 
       # tree-sitter setup
       - name: Set up tree-sitter CLI (Linux)
@@ -388,6 +437,31 @@ jobs:
           cd "$RUNNER_TEMP"
           Rscript -e 'lib <- normalizePath(file.path(Sys.getenv("GITHUB_WORKSPACE"), ".rvenv", "lib"), winslash = "/"); for (p in c("knitr", "rmarkdown", "jsonlite")) { d <- normalizePath(dirname(find.package(p)), winslash = "/"); if (d != lib) stop(p, " found in ", d, ", expected ", lib) }; cat("R project library OK:", lib, "\n")'
 
+      # The tests in `tex_mutates_tree` modules install and remove TeX packages,
+      # so they run only inside a disposable copy of the tree (dev-docs/tex.md,
+      # "Package-mutating tests"). The `setup-tex` action's cache was saved
+      # before this step, so the copy never reaches it. The step is here and not
+      # in the shared action because only this workflow runs those tests. It
+      # prints TINYTEX_DIR and the nonce, which `$GITHUB_ENV` carries to the test
+      # step only; the install steps above must not see TINYTEX_DIR (the TinyTeX
+      # installer reads it as the parent of `.TinyTeX`, the crate as the root).
+      #
+      # Not on Windows: the sandbox gate refuses there (it copies symlinks and the
+      # helper is Unix-first), so the `tex_mutates_tree` tests skip on that leg.
+      - name: Copy TinyTeX for the package-mutating tests
+        if: runner.os != 'Windows'
+        shell: bash
+        run: cargo xtask tex-sandbox >> "$GITHUB_ENV"
+
+      # A baseline of the sandbox's format files and LuaLaTeX font database for the
+      # failure report below: an engine that dies with "Could not undump" read a
+      # truncated file, and one whose time changed during the run was rewritten while
+      # tests were reading it.
+      - name: Record the TeX format files before the tests
+        if: runner.os != 'Windows'
+        shell: bash
+        run: python3 scripts/list-tex-formats.py "$TINYTEX_DIR" | tee "$RUNNER_TEMP/tex-formats-before.txt"
+
       # `ci` profile + `--tests` makes a separate `cargo build` redundant.
       # `--tests` (not `--all-targets`) excludes benches — `quarto-yaml` declares
       # `harness = false` benches that nextest can't enumerate as tests.
@@ -397,13 +471,132 @@ jobs:
         run: cargo nextest run --tests --cargo-profile ci ${NO_FAIL_FAST} ${FILTER:+-E "$FILTER"}
         env:
           FILTER: ${{ inputs.filter }}
-          # A Windows run is for surveying: report every failure, not the first few.
-          NO_FAIL_FAST: ${{ runner.os == 'Windows' && '--no-fail-fast' || '' }}
+          # A Windows run and a manual dispatch are for surveying: report every failure,
+          # not the first few (run 46783727890 stopped with 15014 tests unrun).
+          NO_FAIL_FAST: ${{ (runner.os == 'Windows' || github.event_name == 'workflow_dispatch') && '--no-fail-fast' || '' }}
           RUSTFLAGS: "-D warnings"
           # Turns the silent Node-skip in node_available_when_quarto_ci (and the
           # node_available_for_tests() gates) into a hard failure if the
           # "Set up Node" step above regresses.
           QUARTO_CI: "1"
+          # A broken TinyTeX install (or a lost rsvg-convert/tectonic) turns
+          # the TeX tests red instead of skipping them (plan 6.1).
+          QUARTO_REQUIRE_TEX: "1"
+          # A gate refusal fails the package-mutating tests instead of skipping
+          # them: the copy step above must have produced a tree the gate accepts.
+          QUARTO_REQUIRE_SANDBOX: ${{ runner.os != 'Windows' && '1' || '' }}
+          # Every self-skipping test appends a `gate=<id>` line here; the next step
+          # fails on a gate the allowlist does not permit. An absolute path: nextest
+          # runs each test with its crate directory as the working directory. Set
+          # only on this step, so no other step writes to it.
+          QUARTO_SKIP_LEDGER: ${{ runner.temp }}/skip-ledger.txt
+          # A failed smoke-all render copies its output and TeX files here before it deletes
+          # them; the upload step below keeps them.
+          QUARTO_TEST_FAILED_OUTPUT_DIR: ${{ runner.temp }}/tex-failures
+
+      - name: Report disk use after the tests (Linux)
+        if: always() && runner.os == 'Linux'
+        shell: bash
+        run: |
+          df -h /
+          # The sandbox copy is the tree the tests use; `~/.TinyTeX` is the cached original.
+          du -sh "$HOME/.TinyTeX" ${TINYTEX_DIR:+"$TINYTEX_DIR"} target 2>&1 || true
+          du -sh "$HOME/.cache/Tectonic" "${TMPDIR:-/tmp}" 2>&1 || true
+
+      - name: Report the TeX format files after a failed run
+        if: failure() && runner.os != 'Windows'
+        shell: bash
+        run: |
+          python3 scripts/list-tex-formats.py "$TINYTEX_DIR" > "$RUNNER_TEMP/tex-formats-after.txt"
+          echo "::group::Format files after the tests"
+          cat "$RUNNER_TEMP/tex-formats-after.txt"
+          echo "::endgroup::"
+          echo "Format files that changed during the run (empty means none did):"
+          diff "$RUNNER_TEMP/tex-formats-before.txt" "$RUNNER_TEMP/tex-formats-after.txt" || true
+          # Who else was running TeX or tlmgr when this step started.
+          ps -eo pid,etime,args | grep -E 'tlmgr|fmtutil|latex|luatex|xetex|tectonic' | grep -v grep || true
+
+      - name: Keep the failed TeX renders
+        if: failure() && runner.os != 'Windows'
+        uses: actions/upload-artifact@v7
+        with:
+          name: tex-failures-${{ matrix.os }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/tex-failures
+            ${{ runner.temp }}/tex-formats-before.txt
+            ${{ runner.temp }}/tex-formats-after.txt
+          if-no-files-found: ignore
+
+      # Diagnostics for the Windows `Font ecrm1000 at 600 not found` failure in
+      # latex_pdf_tests (run 47201891987): are the generated bitmap fonts
+      # missing, partial, or empty, and can mktexpk run at all?
+      - name: Diagnose the TeX bitmap-font cache (Windows)
+        if: failure() && runner.os == 'Windows'
+        shell: bash
+        run: |
+          root="$(cygpath -u "$APPDATA")/TinyTeX"
+          echo "--- pk cache (size, mtime, path) ---"
+          find "$root/texmf-var/fonts/pk" -type f -printf '%s\t%TY-%Tm-%Td %TH:%TM:%TS\t%p\n' 2>&1 | sort -k3 | head -100
+          echo "--- empty pk files ---"
+          find "$root/texmf-var/fonts/pk" -type f -size 0 2>&1 | head
+          echo "--- tools ---"
+          for v in MKTEXPK TEXMFVAR TEXMFSYSVAR; do echo "$v=$(kpsewhich -var-value=$v)"; done
+          which mktexpk mf-nowin mf cm-super 2>&1 || true
+          find "$root/texmf-dist/fonts/type1/public/cm-super" -maxdepth 1 2>&1 | head -3 || true
+          tlmgr list --only-installed cm-super 2>&1 | head -5 || true
+          # Run 47269572324: lualatex failed with `module 'lualatexquotejobname.lua' not
+          # found` (the file ships in the tex-ini-files package). Is it on disk, in ls-R,
+          # and does kpathsea find it from here?
+          echo "--- lualatexquotejobname.lua ---"
+          find "$root/texmf-dist/tex/latex/tex-ini-files" -maxdepth 1 -name 'lualatexquotejobname.lua' 2>&1 | head -3
+          grep -c 'lualatexquotejobname.lua' "$root/texmf-dist/ls-R" 2>&1 || true
+          kpsewhich lualatexquotejobname.lua 2>&1 || echo "kpsewhich: not found"
+          kpsewhich -var-value=LUAINPUTS 2>&1 | head -3
+          ls -la "$root/texmf-dist/ls-R" "$root/texmf-var/ls-R" 2>&1 | head -4
+
+      # Opt-in (the pk-repro input). Decides whether concurrent first-time
+      # bitmap-font generation fails: run N pdflatex processes at once with the
+      # cache deleted (cold), then again with it populated (warm).
+      - name: Reproduce the bitmap-font race (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' && inputs.pk-repro }}
+        shell: bash
+        run: |
+          root="$(cygpath -u "$APPDATA")/TinyTeX"
+          work="$RUNNER_TEMP/pk-repro"
+          rm -rf "$work"; mkdir -p "$work"
+          run_round() {
+            round="$1"; n=6; pids=()
+            for i in $(seq 1 $n); do
+              d="$work/$round-$i"; mkdir -p "$d"
+              printf '%s\n' '\documentclass{article}' '\usepackage[T1]{fontenc}' '\begin{document}' 'The office offers fi, fl and ffi ligatures.' '\end{document}' > "$d/doc.tex"
+              # `set +e`: the step runs with `-e`, which ends this subshell on a pdflatex
+              # failure before `status` is written (run 47269572324 lost the exit code
+              # and the failure that way).
+              ( set +e; cd "$d"; pdflatex -interaction=nonstopmode -halt-on-error doc.tex > out.txt 2>&1; echo $? > status ) &
+              pids+=($!)
+            done
+            wait "${pids[@]}"
+            fails=0
+            for i in $(seq 1 $n); do
+              st=$(cat "$work/$round-$i/status" 2>/dev/null || echo missing)
+              echo "$round $i: exit $st"
+              if [ "$st" != 0 ]; then fails=$((fails+1)); tail -15 "$work/$round-$i/doc.log" 2>/dev/null || tail -15 "$work/$round-$i/out.txt"; fi
+            done
+            echo "== $round: $fails of $n failed"
+          }
+          echo "--- cold: pk cache deleted ---"
+          rm -rf "$root/texmf-var/fonts/pk"
+          run_round cold
+          echo "--- warm: cache as the cold round left it ---"
+          run_round warm
+          find "$root/texmf-var/fonts/pk" -type f -printf '%s\t%p\n' 2>&1 | head -50
+
+      # `if: always()` so a skip is judged even when a test failed. A run that
+      # skipped nothing wrote no ledger, which the check reads as empty.
+      - name: Check the skip ledger
+        if: always()
+        shell: bash
+        run: cargo xtask check-skip-ledger "${{ runner.temp }}/skip-ledger.txt"
 
       # The engine test gates return normally when a runtime is missing, so
       # their pass/skip totals cannot prove provisioning. Exercise both engines
@@ -536,6 +729,71 @@ jobs:
   # Needs none of the matrix job's pandoc/typst/tree-sitter/node setup:
   # verified green on a fresh Windows checkout. A full Windows test leg is
   # deliberately out of scope here.
+  # Opt-in (the lua-repro input): a ten-minute job in place of the suite, to reproduce the
+  # intermittent `module 'lualatexquotejobname.lua' not found` failure of lualatex on Windows.
+  lua-repro:
+    runs-on: windows-latest
+    name: Reproduce the lualatex lookup failure (Windows)
+    if: github.repository == 'quarto-dev/q2' && inputs.lua-repro
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v6
+      - name: Set up TeX
+        uses: ./.github/actions/setup-tex
+        with:
+          tinytex-version: ${{ env.TINYTEX_VERSION }}
+          tinytex-repository: ${{ env.TINYTEX_REPOSITORY }}
+          tectonic-version: ${{ env.TECTONIC_VERSION }}
+      - name: Stress concurrent lualatex runs
+        shell: bash
+        run: |
+          root="$(cygpath -u "$APPDATA")/TinyTeX"
+          work="$RUNNER_TEMP/lua-repro"
+          rm -rf "$work"; mkdir -p "$work"
+          lsr() { ls -l --time-style=full-iso "$root/texmf-dist/ls-R" "$root/texmf-var/ls-R" 2>&1 | sed 's/^/    /'; }
+          echo "ls-R before:"; lsr
+          # One round: n concurrent lualatex runs on a trivial document. Each run logs
+          # every kpathsea lookup (TEXMFLOG) so a failure shows what was searched.
+          run_round() {
+            tag="$1"; n="$2"; pids=()
+            for i in $(seq 1 "$n"); do
+              d="$work/$tag-$i"; mkdir -p "$d"
+              printf '%s\n' '\documentclass{article}' '\begin{document}' 'Hello.' '\end{document}' > "$d/doc.tex"
+              ( set +e; cd "$d"; TEXMFLOG="$d/kpse.log" lualatex -interaction=nonstopmode -halt-on-error doc.tex > out.txt 2>&1; echo $? > status ) &
+              pids+=($!)
+            done
+            wait "${pids[@]}"
+            fails=0
+            for i in $(seq 1 "$n"); do
+              st=$(cat "$work/$tag-$i/status" 2>/dev/null || echo missing)
+              if [ "$st" != 0 ]; then
+                fails=$((fails+1))
+                echo "FAIL $tag-$i: exit $st"
+                grep -m3 -n "not found\|kpse" "$work/$tag-$i/out.txt" | head -5
+                echo "  kpse lookups of the module:"; grep -i "quotejobname" "$work/$tag-$i/kpse.log" 2>&1 | head -5
+                echo "  ls-R now:"; lsr
+              fi
+            done
+            echo "$tag: $fails of $n failed"
+            total_fails=$((total_fails+fails))
+          }
+          total_fails=0
+          echo "=== A: 300 rounds of 8 concurrent lualatex runs, no churn ==="
+          for r in $(seq 1 300); do run_round "a$r" 8; done
+          echo "=== B: 300 rounds beside pk-cache churn (cold pdflatex T1 runs, which rewrite ls-R) ==="
+          churn() {
+            while [ ! -e "$work/stop" ]; do
+              rm -rf "$root/texmf-var/fonts/pk"
+              d="$work/churn"; mkdir -p "$d"
+              printf '%s\n' '\documentclass{article}' '\usepackage[T1]{fontenc}' '\begin{document}' 'Roman \textbf{b} \textit{i} \textsc{c} \texttt{m}' '\end{document}' > "$d/doc.tex"
+              ( cd "$d" && pdflatex -interaction=nonstopmode doc.tex >/dev/null 2>&1 )
+            done
+          }
+          churn & churn_pid=$!
+          for r in $(seq 1 300); do run_round "b$r" 8; done
+          touch "$work/stop"; wait "$churn_pid" 2>/dev/null || true
+          echo "TOTAL failed runs: $total_fails"
+
   windows-clippy:
     name: Clippy (Windows)
     runs-on: windows-latest

@@ -325,3 +325,25 @@ fn docx_consolidates_and_pptx_odt_do_not() {
     assert!(!format_consolidates_book(&format("odt")));
     assert!(!format_consolidates_book(&format("html")));
 }
+
+/// Plan 4.1: `latex` and `pdf` consolidate a book (one `.tex` / one PDF); `beamer` has no
+/// book extension in Quarto 1; html and pptx have no whole-book output.
+#[test]
+fn format_consolidates_book_covers_the_tex_family_except_beamer() {
+    for (key, expected) in [
+        ("typst", true),
+        ("epub", true),
+        ("latex", true),
+        ("pdf", true),
+        ("beamer", false),
+        ("html", false),
+        ("docx", true),
+        ("pptx", false),
+    ] {
+        assert_eq!(
+            format_consolidates_book(&format(key)),
+            expected,
+            "format_consolidates_book({key})"
+        );
+    }
+}

@@ -1446,7 +1446,7 @@ impl<'a> ProjectPipeline<'a, RenderToFileRenderer<'a>> {
             (
                 format!(
                     "The requested `{format}` format has no book support. Book projects \
-                     render only to `html`, `typst`, `epub`, and `docx`."
+                     render only to `html`, `typst`, `epub`, `docx`, `latex`, and `pdf`."
                 ),
                 "Render to a supported format (`q2 render --to html`), or name a chapter \
                  to render it on its own.",
@@ -1455,7 +1455,7 @@ impl<'a> ProjectPipeline<'a, RenderToFileRenderer<'a>> {
             (
                 format!(
                     "This book project's `format:` is `{format}`, which has no book \
-                     support. Book projects render only to `html`, `typst`, `epub`, and `docx`."
+                     support. Book projects render only to `html`, `typst`, `epub`, `docx`, `latex`, and `pdf`."
                 ),
                 "Change the project's `format:` key, render to a supported format \
                  (`q2 render --to html`), or name a chapter to render it on its own.",
@@ -1495,7 +1495,7 @@ impl<'a> ProjectPipeline<'a, RenderToFileRenderer<'a>> {
                 requested.as_deref(),
                 self.runtime.as_ref(),
             );
-            let format = Format::from_format_string(&resolution.key)
+            let format = Format::resolve(&resolution.key, &crate::early::EarlySettings::default())
                 .map_err(|e| QuartoError::other(format!("format `{}`: {e}", resolution.key)))?;
             entries.push(NamedFile {
                 path: path.clone(),

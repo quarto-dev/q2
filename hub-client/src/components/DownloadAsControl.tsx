@@ -44,10 +44,29 @@ const diagText = (d: ListedDiagnostic): { code?: string; title: string; detail?:
   return { code: d.code, title: d.title, detail: d.problem };
 };
 
+/**
+ * The hints and the detail blocks a diagnostic carries, in order. Only Rust diagnostics have them (the host's and
+ * typst's own do not); a TeX failure's `!` blocks arrive as `problem` text and `details` entries (plan 6.8a).
+ */
+const diagExtras = (d: ListedDiagnostic): { hints: string[]; details: string[] } => {
+  if (d.origin === 'host' || d.origin === 'typst') return { hints: [], details: [] };
+  const hints = Array.isArray(d.hints) ? d.hints.filter((h): h is string => typeof h === 'string') : [];
+  const raw: unknown = d.details;
+  const details = Array.isArray(raw)
+    ? raw.flatMap((x: unknown) => {
+        const content = (x as { content?: unknown } | null)?.content;
+        return typeof content === 'string' && content !== '' ? [content] : [];
+      })
+    : [];
+  return { hints, details };
+};
+
 /** One diagnostic as plain text, the way the list shows it. */
 const diagLine = (d: ListedDiagnostic): string => {
   const t = diagText(d);
-  return `${t.code ? `[${t.code}] ` : ''}${t.title}${t.detail ? `: ${t.detail}` : ''}`;
+  const x = diagExtras(d);
+  const head = `${t.code ? `[${t.code}] ` : ''}${t.title}${t.detail ? `: ${t.detail}` : ''}`;
+  return [head, ...x.hints.map((h) => `  ${h}`), ...x.details].join('\n');
 };
 
 /** The warnings as plain text, one per line (not the panel's headline). */
@@ -87,11 +106,25 @@ export function DiagnosticList({ diagnostics }: { diagnostics: ListedDiagnostic[
     <ul className="download-diagnostics">
       {diagnostics.map((d, i) => {
         const t = diagText(d);
+        const x = diagExtras(d);
+        // A multi-line problem (a TeX `!` block) keeps its line breaks in a preformatted block; one line stays inline.
+        const block = t.detail?.includes('\n') ?? false;
         return (
           <li key={i} className={`download-diagnostic download-diagnostic-${d.kind}`}>
             {t.code && <span className="download-diagnostic-code">[{t.code}] </span>}
             {t.title}
-            {t.detail ? `: ${t.detail}` : ''}
+            {t.detail && !block ? `: ${t.detail}` : ''}
+            {block && <pre className="download-diagnostic-block">{t.detail}</pre>}
+            {x.hints.map((h, j) => (
+              <div key={`h${j}`} className="download-diagnostic-hint">
+                {h}
+              </div>
+            ))}
+            {x.details.map((c, j) => (
+              <pre key={`d${j}`} className="download-diagnostic-block">
+                {c}
+              </pre>
+            ))}
           </li>
         );
       })}
@@ -99,8 +132,8 @@ export function DiagnosticList({ diagnostics }: { diagnostics: ListedDiagnostic[
   );
 }
 
-/** Formats that are a whole book when the document is a chapter; pptx always downloads the active chapter. */
-const BOOK_FORMATS: readonly string[] = ['docx', 'typst', TYPST_PDF_KEY, 'epub'];
+/** The entries that also offer a whole-book download when the document is a chapter; pptx always downloads the active chapter. A TeX family key is never one (D3). */
+export const BOOK_FORMATS: readonly string[] = ['docx', 'typst', TYPST_PDF_KEY, 'epub'];
 
 export default function DownloadAsControl({ formats, status, disabledReason, onSelect, book, onOpen, onCancel, onDismiss }: DownloadAsControlProps) {
   const [open, setOpen] = useState(false);

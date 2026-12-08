@@ -1,0 +1,19 @@
+---
+title: Code block border
+format: latex
+code-block-border-left: "#31BAE9"
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\definecolor\{shadecolor\}\{HTML\}\{31BAE9\}'
+          - '\\renewenvironment\{Shaded\}\{\\begin\{tcolorbox\}\[borderline west=\{3pt\}\{0pt\}\{shadecolor\}'
+          - 'frame hidden'
+        -
+          - 'code-block-border-left'
+---
+
+```python
+x = 1
+```

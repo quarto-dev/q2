@@ -1702,26 +1702,27 @@ describe('PreviewApp: the session’s --to / -M (F8)', () => {
     window.history.replaceState(null, '', '/');
   });
 
-  it('sends the render block and read-only capture gate to wasm, and only the render block to the resolver', async () => {
+  it('sends the render block, the capture gate, and the native capability to wasm, and the render block plus the native capability to the resolver', async () => {
     stubConfig(() => ok({ allowEdit: false, render: FLAGS }));
     const runtime = await import('@quarto/preview-runtime');
     render(<PreviewApp />);
     await waitFor(() => expect(screen.queryByTestId('q2-preview-iframe-mock')).not.toBeNull());
     const renderMock = runtime.renderPageForPreview as ReturnType<typeof vi.fn>;
-    expect(renderMock.mock.calls.at(-1)?.[3]).toEqual({ ...FLAGS, captureUntransformedAst: false });
+    expect(renderMock.mock.calls.at(-1)?.[3]).toEqual({ ...FLAGS, captureUntransformedAst: false, nativeRender: true });
     const resolveMock = runtime.resolvePandocFormats as ReturnType<typeof vi.fn>;
-    expect(resolveMock.mock.calls.at(-1)?.[1]).toEqual(FLAGS);
+    expect(resolveMock.mock.calls.at(-1)?.[1]).toEqual({ ...FLAGS, nativeRender: true });
   });
 
-  it('with no render flags only the read-only capture gate reaches wasm', async () => {
+  it('with no render flags only the capture gate and the native capability reach wasm', async () => {
     stubConfig(() => ok({ allowEdit: false }));
     const runtime = await import('@quarto/preview-runtime');
     render(<PreviewApp />);
     await waitFor(() => expect(screen.queryByTestId('q2-preview-iframe-mock')).not.toBeNull());
     expect((runtime.renderPageForPreview as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[3]).toEqual({
       captureUntransformedAst: false,
+      nativeRender: true,
     });
-    expect((runtime.resolvePandocFormats as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[1]).toBeUndefined();
+    expect((runtime.resolvePandocFormats as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[1]).toEqual({ nativeRender: true });
   });
 
   it('an older server (config 404) is also read-only and capture-off', async () => {
@@ -1731,6 +1732,7 @@ describe('PreviewApp: the session’s --to / -M (F8)', () => {
     await waitFor(() => expect(screen.queryByTestId('q2-preview-iframe-mock')).not.toBeNull());
     expect((runtime.renderPageForPreview as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[3]).toEqual({
       captureUntransformedAst: false,
+      nativeRender: true,
     });
   });
 

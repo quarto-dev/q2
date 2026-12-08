@@ -65,8 +65,9 @@ fn codes(result: &RenderToFileResult) -> Vec<String> {
 #[test]
 fn unusable_image_warns_q_18_11_at_the_cell_and_not_q_2_49() {
     if !jupyter_available() {
-        eprintln!(
-            "SKIP: no Jupyter runtime — unusable_image_warns_q_18_11_at_the_cell_and_not_q_2_49"
+        quarto_test::skip_allowed(
+            "jupyter",
+            "SKIP: no Jupyter runtime — unusable_image_warns_q_18_11_at_the_cell_and_not_q_2_49",
         );
         return;
     }

@@ -13,6 +13,8 @@ dependencies = [
     "great-tables",
     "polars",
     "pandas",
+    "jinja2",
+    "matplotlib",
 ]
 
 [tool.uv]

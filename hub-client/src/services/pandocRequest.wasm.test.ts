@@ -188,10 +188,16 @@ describe('render_pandoc_request', () => {
 
   it('refuses a format pandoc.wasm cannot produce', async () => {
     wasm.vfs_add_file('/project/doc.qmd', '# Hi\n');
-    for (const format of ['latex', 'html', 'nonsense']) {
+    for (const format of ['html', 'nonsense']) {
       const out = await wasm.render_pandoc_request('/project/doc.qmd', format);
       expect(out.success, format).toBe(false);
       expect(out.error, format).toMatch(/cannot be rendered by pandoc/);
+    }
+    // The native-only rows (the TeX source and PDF, plan 8.9) are in the table but not producible here.
+    for (const format of ['latex', 'latex-pdf']) {
+      const out = await wasm.render_pandoc_request('/project/doc.qmd', format);
+      expect(out.success, format).toBe(false);
+      expect(out.error, format).toMatch(/not available in the browser/);
     }
   });
 
@@ -431,7 +437,7 @@ describe('classify_pandoc_completion', () => {
 
 describe('format table and resolver', () => {
   const formats = () =>
-    JSON.parse(wasm.get_pandoc_formats()).formats as { key: string; available: boolean; hidden: boolean }[];
+    JSON.parse(wasm.get_pandoc_formats()).formats as { key: string; available: boolean; hidden: boolean; native_only: boolean }[];
   const resolve = (path: string) =>
     JSON.parse(wasm.resolve_pandoc_formats(path)) as {
       success: boolean;
@@ -441,8 +447,10 @@ describe('format table and resolver', () => {
     };
 
   it('lists the downloadable formats in menu order', () => {
-    expect(formats().map((f) => f.key)).toEqual(['docx', 'odt', 'pptx', 'epub', 'typst', 'typst-pdf']);
-    expect(formats().every((f) => f.available)).toBe(true);
+    expect(formats().map((f) => f.key)).toEqual(['docx', 'odt', 'pptx', 'epub', 'typst', 'typst-pdf', 'latex', 'latex-pdf']);
+    // Every row pandoc.wasm builds is available; `latex` and `latex-pdf` are the native route's alone (plans 8.5a, 8.9).
+    expect(formats().filter((f) => !f.available).map((f) => [f.key, f.native_only])).toEqual([['latex', true], ['latex-pdf', true]]);
+    expect(formats().filter((f) => f.native_only).map((f) => f.key)).toEqual(['latex', 'latex-pdf']);
     // `pdf` was hidden until host H8 wired the chain; nothing is hidden now.
     expect(formats().filter((f) => f.hidden)).toEqual([]);
   });
@@ -494,7 +502,7 @@ describe('format table and resolver', () => {
 
   it("a document's own format: pdf is neither (LaTeX; use format: typst)", () => {
     wasm.vfs_add_file('/d/pdf.qmd', '---\nformat: pdf\n---\n');
-    expect(resolve('/d/pdf.qmd').formats).toEqual([{ key: 'pdf', class: 'neither' }]);
+    expect(resolve('/d/pdf.qmd').formats).toEqual([{ key: 'latex-pdf', class: 'neither' }]);
   });
 
   it('a document cannot name the internal typst-pdf artifact key', () => {

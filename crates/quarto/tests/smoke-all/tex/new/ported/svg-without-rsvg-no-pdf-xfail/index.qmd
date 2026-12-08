@@ -1,0 +1,18 @@
+---
+title: "SVG without rsvg-convert and no pre-converted PDF"
+# Ported from tests/smoke/render/render-pdf-svg-conversion.test.ts (test 3; format latex, no TeX run)
+format: latex
+use-rsvg-convert: false
+_quarto:
+  tests:
+    latex:
+      expect-fail: "D3: bd-llaur1zv, the pdf-images.lua warning is printed only when the process cwd is the document directory; the harness runs from the crate directory"
+      # Quarto 1 reports this message at INFO; q2 reports the warning that the
+      # filter emits (warn() in pdf-images.lua), so the level here is WARN.
+      noErrors: default
+      printsMessage:
+        level: WARN
+        regex: 'Skipping SVG conversion.*required PDF file does not exist'
+---
+
+![Test SVG image without pre-converted PDF](test-no-pdf.svg)

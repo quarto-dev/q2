@@ -887,14 +887,14 @@ pub async fn parse_qmd_to_ast_with_attribution(
     let binaries = BinaryDependencies::new();
 
     let format_str = front_matter_format(content);
-    let format = match Format::from_format_string(&format_str) {
+    let format = match Format::resolve(&format_str, &quarto_core::early::EarlySettings::default()) {
         Ok(f) => f,
         Err(e) => {
             return ast_response_to_js(AstResponse {
                 success: false,
                 ast: None,
                 qmd: None,
-                error: Some(e),
+                error: Some(e.to_string()),
                 diagnostics: None,
                 warnings: None,
             });
@@ -2428,6 +2428,9 @@ struct ResolveFormatsOptions {
     content_override: Option<String>,
     to: Option<String>,
     metadata: Option<serde_json::Value>,
+    /// The host has the native render route (the `q2 preview` embed and viewer): a native-only
+    /// format (`latex-pdf`) resolves as a download instead of `neither` (plan 8.5a).
+    native_render: bool,
 }
 
 fn parse_resolve_formats_options(
@@ -2449,6 +2452,13 @@ fn parse_resolve_formats_options(
                 .ok_or_else(|| "options.contentOverride must be a string".to_string())?,
         );
     }
+    let native =
+        js_sys::Reflect::get(&options, &"nativeRender".into()).unwrap_or(JsValue::UNDEFINED);
+    if !native.is_undefined() && !native.is_null() {
+        out.native_render = native
+            .as_bool()
+            .ok_or_else(|| "options.nativeRender must be a boolean".to_string())?;
+    }
     let PreviewOptions { to, metadata, .. } = parse_preview_options(Some(options))?;
     out.to = to;
     out.metadata = metadata;
@@ -2461,7 +2471,9 @@ fn parse_resolve_formats_options(
 /// `html`. The request is for a chapter (the preview's scope).
 ///
 /// `options.contentOverride` is the editor buffer: when present its front
-/// matter is read instead of the VFS copy of `path`.
+/// matter is read instead of the VFS copy of `path`. `options.nativeRender`
+/// (boolean) says the host has the native render route, so `latex-pdf` resolves
+/// as a `download` instead of `neither`.
 ///
 /// JSON `{ success, error?, source, key, class, pseudoFormat, scope, formats:
 /// [{ key, class }], book }` with `source` one of `document | project |
@@ -2493,12 +2505,13 @@ pub fn resolve_pandoc_formats(path: &str, options: Option<JsValue>) -> String {
         Ok(p) => p,
         Err(e) => return error(e),
     };
-    let resolved = quarto_core::pandoc_request::formats::resolve_document_formats_in(
+    let resolved = quarto_core::pandoc_request::formats::resolve_document_formats_in_with(
         &project,
         path,
         &content,
         runtime,
         options.to.as_deref(),
+        options.native_render,
     );
     let mut value = serde_json::to_value(&resolved).unwrap();
     value["success"] = serde_json::Value::Bool(true);
@@ -2577,9 +2590,9 @@ async fn render_single_doc_to_response(
             detected
         }
     };
-    let format = match Format::from_format_string(&format_str) {
+    let format = match Format::resolve(&format_str, &quarto_core::early::EarlySettings::default()) {
         Ok(f) => f,
-        Err(e) => return error_response(e),
+        Err(e) => return error_response(e.to_string()),
     };
 
     let options = RenderOptions {
@@ -2779,9 +2792,9 @@ async fn render_project_active_page_to_response(
     } else {
         detected
     };
-    let format = match Format::from_format_string(&format_str) {
+    let format = match Format::resolve(&format_str, &quarto_core::early::EarlySettings::default()) {
         Ok(f) => f,
-        Err(e) => return error_response(e),
+        Err(e) => return error_response(e.to_string()),
     };
 
     // Wrap once so both pipeline branches can clone the same `Rc`

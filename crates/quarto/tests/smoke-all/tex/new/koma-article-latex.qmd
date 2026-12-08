@@ -1,0 +1,17 @@
+---
+title: Plain article class
+format: latex
+documentclass: article
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\documentclass\[\s*\]\{article\}'
+        -
+          - 'scrartcl'
+          - 'KOMAoption\{'
+          - 'DIV=11'
+---
+
+ARTICLE_BODY.

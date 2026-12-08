@@ -1,0 +1,24 @@
+---
+title: Footnotes
+format: latex
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - 'A sentence with a footnote\.\\footnote\{FOOTNOTE\\_TEXT for the first note\.\}'
+          - 'inline note\.\\footnote\{INLINE\\_NOTE\\_TEXT here\.\}'
+          - '\\usepackage\{footnotehyper\}|footnotehyper\.sty'
+        -
+          - '\\sidenote'
+---
+
+A sentence with a footnote.[^1] Another with an inline note.^[INLINE_NOTE_TEXT here.]
+
+[^1]: FOOTNOTE_TEXT for the first note.
+
+| Column |
+|--------|
+| cell with note.^[TABLE_NOTE_TEXT] |
+
+: Table with a note {#tbl-note}

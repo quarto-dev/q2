@@ -48,7 +48,7 @@ pub(super) fn presentation_for(
     stem: &str,
     format: &str,
 ) -> CellPresentation {
-    let format = format.split('+').next().unwrap_or(format);
+    let format = crate::extension::discover::without_format_tokens(format);
     let label = cell_label(source).map(|l| auto_identifier(&l, false));
     let label = label.filter(|l| !l.is_empty());
     let id = label.clone().unwrap_or_else(|| format!("cell-{index}"));
@@ -273,6 +273,9 @@ mod tests {
             ("gfm", "figure-gfm"),
             ("typst", "figure-typst"),
             ("html", "figure-html"),
+            // Plan 3.5: a variant or modifier is not part of the directory name.
+            ("latex-smart", "figure-latex"),
+            ("latex+without", "figure-latex"),
         ] {
             let p = presentation_for(0, 1, "plot_png()", Some(1), &[png()], "notebook", format);
             assert_eq!(

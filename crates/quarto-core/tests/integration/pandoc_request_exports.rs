@@ -136,7 +136,10 @@ fn unsupported_formats_say_why() {
     let doc = root.join("doc.qmd");
     write(&doc, b"# Hi\n");
     for (format, needle) in [
-        ("latex", "cannot be rendered by pandoc"),
+        // A native-only row (plan 8.9): in the table, so the browser path says it is unavailable
+        // there rather than unknown.
+        ("latex", "not available in the browser"),
+        ("latex-pdf", "not available in the browser"),
         ("html", "cannot be rendered by pandoc"),
         ("nonsense", "cannot be rendered by pandoc"),
     ] {
@@ -245,6 +248,17 @@ fn the_table_agrees_with_what_render_pandoc_request_accepts() {
     for info in PANDOC_FORMATS {
         let out = render(&doc, info.key, None);
         assert_eq!(out.request.is_some(), info.available, "{}", info.key);
+        // A native-only row is refused with the browser's "not available" message.
+        if info.native_only {
+            assert!(
+                out.error
+                    .as_deref()
+                    .is_some_and(|e| e.contains("not available in the browser")),
+                "{}: {:?}",
+                info.key,
+                out.error
+            );
+        }
     }
 }
 

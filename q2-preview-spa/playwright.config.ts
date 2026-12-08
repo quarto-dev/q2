@@ -37,9 +37,10 @@ export default defineConfig({
     },
     {
       // Whole suite on Firefox. The ws-queue spec is excluded: it has its
-      // own project below, with the open-timeout pref it needs.
+      // own project below, with the open-timeout pref it needs. So is the
+      // CLI TeX render spec: it needs no browser, so Chromium alone runs it.
       name: 'firefox',
-      testIgnore: [/firefox-ws-queue\.spec\.ts/, /embed-.*\.spec\.ts/],
+      testIgnore: [/firefox-ws-queue\.spec\.ts/, /embed-.*\.spec\.ts/, /latex-render-cli\.spec\.ts/],
       use: { ...devices['Desktop Firefox'] },
     },
     {

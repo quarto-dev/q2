@@ -48,7 +48,7 @@ test('DOCX import/export and Typst PDF export/view work without application serv
     timeout: 180_000,
   });
 
-  const pdf = await downloadAs(page, 'PDF (.pdf)');
+  const pdf = await downloadAs(page, 'PDF via Typst (.pdf)');
   const pdfBytes = await downloadedBytes(pdf);
   expect(new TextDecoder().decode(pdfBytes.slice(0, 5))).toBe('%PDF-');
 });
