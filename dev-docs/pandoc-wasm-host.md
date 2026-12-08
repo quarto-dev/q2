@@ -137,9 +137,9 @@ is native q2's output, not Q1's (`pandoc-goldens/DIVERGENCES.md`).
 
 ### Books (R9)
 
-For a document with `book.chapter === true` (the resolver's `book` field), typst, pdf and epub show
+For a document with `book.chapter === true` (the resolver's `book` field), typst, pdf, epub and docx show
 **"Download book as <format>"** (`scope: 'auto'`: the whole book, every chapter's capture fetched at click
-time and passed as `capturesByPath`) and **"This chapter only"** (`scope: 'chapter'`); docx and pptx keep one
+time and passed as `capturesByPath`) and **"This chapter only"** (`scope: 'chapter'`); pptx keeps one
 entry, which downloads the active chapter. A page outside the book, and the native `q2 preview` embed, get
 the ordinary entries. The status reads "Rendering chapter i of N: <file>" (from `onProgress`) and "Book
 downloaded (N chapters)"; a whole-book file is named after the book (`basename(request.output_path)`), not the

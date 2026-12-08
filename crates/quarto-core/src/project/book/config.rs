@@ -972,6 +972,30 @@ mod tests {
     }
 
     #[test]
+    fn docx_download_link_names_the_merged_output_file() {
+        let dir = Path::new("/proj/my-book");
+        let book = map(vec![
+            ("title", s("My Book")),
+            ("downloads", arr(vec![s("docx")])),
+        ]);
+        let stem = book_output_stem(dir, Some(&book));
+        let tools = download_tools(&book, dir);
+        assert_eq!(tools.len(), 1, "a lone download is a single button");
+        assert_eq!(
+            tools[0].get("href").unwrap().as_plain_text().as_deref(),
+            Some(format!("/{stem}.docx").as_str())
+        );
+        assert_eq!(
+            download_files(&book, dir),
+            vec![(
+                "docx".to_string(),
+                "docx".to_string(),
+                format!("{stem}.docx")
+            )]
+        );
+    }
+
+    #[test]
     fn download_tools_entries_match_q1_shape() {
         let dir = Path::new("/proj/my-book");
         let book = map(vec![

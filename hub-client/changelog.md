@@ -23,6 +23,10 @@ WASM rebuild is needed for a changelog-only edit.
 
 -->
 
+### 2026-12-07
+
+- [`09fb5d388`](https://github.com/quarto-dev/q2/commits/09fb5d388): With `crossref: {chapters: true}`, figure and section numbers restart at each chapter (Figure 2.1 rather than Figure 3), and a chapter page's Download menu offers `Download book as Word`, which saves the whole book as one .docx numbered the same way
+
 ### 2026-11-24
 
 - [`d1ef77b2e`](https://github.com/quarto-dev/q2/commits/d1ef77b2e): The preview now renders code folding (`code-fold`, `code-summary`), line numbers (`code-line-numbers`, `.number-lines`) and code annotations; clicking an annotation number highlights its lines

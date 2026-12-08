@@ -91,6 +91,9 @@ const DUPLICATE_ID: &str = "::: {#fig-alpha}\n![](x.png)\n\nFirst caption.\n:::\
 // serve as T3.3's pair alongside `CITE_MODE_SUPPRESSED`.
 const CITE_LOWER: &str = "::: {#fig-alpha}\n![](x.png)\n\nAlpha caption.\n:::\n\nSee @fig-alpha.\n";
 const CITE_UPPER: &str = "::: {#fig-alpha}\n![](x.png)\n\nAlpha caption.\n:::\n\nSee @Fig-alpha.\n";
+// A resolved `sec` reference (plan 1.3): carries `resolved_number` on top
+// of `order` and `in_appendix`, with no chapter seed.
+const SEC_REF: &str = "# Alpha {#sec-alpha}\n\nSee @sec-alpha.\n";
 // T3.3 pair partner: SuppressAuthor mode (`[-@fig-alpha]`) vs. `CITE_LOWER`'s
 // NormalCitation mode.
 const CITE_MODE_SUPPRESSED: &str =
@@ -682,6 +685,26 @@ async fn crossref_resolved_ref_key_set_for_resolved_and_unresolved_citations() {
             .expect("CrossrefResolvedRef wrapper must carry data-custom-data");
         assert_keys_equal(&schema, "CrossrefResolvedRef", observed, &[]);
     }
+}
+
+// Plan 1.3: a resolved `sec` reference gains `resolved_number` (the
+// Rust-composed number the docx shim reads) without any chapter seed.
+#[tokio::test]
+async fn sec_reference_key_set_includes_resolved_number() {
+    let (wrappers, _diags) = run_harness(SEC_REF).await;
+    let schema = quarto_pandoc_types::load().expect("schema loads");
+    let w = only_wrapper_of_type(&wrappers, "CrossrefResolvedRef");
+    let observed = w
+        .data_keys
+        .as_ref()
+        .expect("CrossrefResolvedRef wrapper must carry data-custom-data");
+    assert_keys_equal(
+        &schema,
+        "CrossrefResolvedRef",
+        observed,
+        &["order", "in_appendix", "resolved_number"],
+    );
+    assert_eq!(w.data.as_ref().unwrap()["resolved_number"], "1");
 }
 
 // T3.2: `label_upper` discriminates the cite id's original case.

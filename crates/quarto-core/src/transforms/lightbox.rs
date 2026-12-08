@@ -84,7 +84,7 @@ use quarto_pandoc_types::pandoc::Pandoc;
 use quarto_pandoc_types::{AttrSourceInfo, Slot, TargetSourceInfo};
 use quarto_source_map::SourceInfo;
 
-use super::crossref_render::format_crossref_number;
+use super::crossref_render::{crossref_chapters, format_crossref_number, plain_order};
 use super::image_walk::for_each_image_mut;
 use crate::Result;
 use crate::artifact::{Artifact, ArtifactScope};
@@ -186,6 +186,7 @@ impl AstTransform for LightboxTransform {
             descriptions: Vec::new(),
             scope: Scope::default(),
             chapter_seed: ctx.chapter_seed,
+            chapters: crossref_chapters(&ast.meta),
             diagnostics: &mut ctx.diagnostics,
         };
         walker.blocks(&mut ast.blocks);
@@ -579,6 +580,8 @@ struct Walker<'a> {
     descriptions: Vec<Block>,
     scope: Scope,
     chapter_seed: Option<ChapterSeed>,
+    /// `crossref.chapters` from document metadata.
+    chapters: bool,
     diagnostics: &'a mut Vec<DiagnosticMessage>,
 }
 
@@ -643,7 +646,7 @@ impl Walker<'_> {
     }
 
     fn float(&mut self, node: &mut CustomNode) {
-        let title = float_title(node, self.chapter_seed.as_ref());
+        let title = float_title(node, self.chapters, self.chapter_seed.as_ref());
         let id = node.attr.0.clone();
         let gallery = self.scope.float_id.clone().or(self.scope.gallery.clone());
         for (name, slot) in node.slots.iter_mut() {
@@ -785,7 +788,11 @@ impl Walker<'_> {
 /// A float's caption as a lightbox title, numbered like its figcaption:
 /// "Figure 1: caption" (crossref-render's `prefix_caption`). `None` for an
 /// uncaptioned float, whose images fall back to their alt text.
-fn float_title(node: &CustomNode, chapter_seed: Option<&ChapterSeed>) -> Option<String> {
+fn float_title(
+    node: &CustomNode,
+    chapters: bool,
+    chapter_seed: Option<&ChapterSeed>,
+) -> Option<String> {
     let caption = match node.slots.get("caption_long") {
         Some(Slot::Blocks(blocks)) => blocks_to_plain_text(blocks),
         _ => return None,
@@ -801,12 +808,8 @@ fn float_title(node: &CustomNode, chapter_seed: Option<&ChapterSeed>) -> Option<
     if kind.is_empty() {
         return Some(caption);
     }
-    let number = node
-        .plain_data
-        .get("order")
-        .and_then(|v| v.get("order"))
-        .and_then(|v| v.as_u64())
-        .map(|n| format_crossref_number(n as u32, chapter_seed));
+    let number =
+        plain_order(&node.plain_data).map(|o| format_crossref_number(&o, chapters, chapter_seed));
     Some(match number {
         Some(n) => format!("{kind}\u{a0}{n}: {caption}"),
         None => format!("{kind}: {caption}"),

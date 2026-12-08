@@ -88,11 +88,11 @@ use crate::transforms::{
     BreadcrumbsRenderTransform, CalloutResolveTransform, CalloutTransform,
     CategoriesSidebarTransform, CodeBlockGenerateTransform, CodeBlockRenderTransform,
     ConditionalContentTransform, CrossrefIndexTransform, CrossrefRenderTransform,
-    CrossrefResolveTransform, DraftAlertTransform, EditorialMarksOoxmlTransform,
-    EditorialMarksTypstTransform, EquationLabelTransform, ExampleEmbedRenderTransform,
-    ExampleEmbedTransform, FloatRefTargetSugarTransform, FooterGenerateTransform,
-    FooterRenderTransform, FootnotesResolveTransform, FootnotesTransform, GraphvizRenderTransform,
-    ImageDimensionsTransform, LinkExternalTransform, LinkRewriteTransform,
+    CrossrefResolveTransform, DocxHeadingNumbersTransform, DraftAlertTransform,
+    EditorialMarksOoxmlTransform, EditorialMarksTypstTransform, EquationLabelTransform,
+    ExampleEmbedRenderTransform, ExampleEmbedTransform, FloatRefTargetSugarTransform,
+    FooterGenerateTransform, FooterRenderTransform, FootnotesResolveTransform, FootnotesTransform,
+    GraphvizRenderTransform, ImageDimensionsTransform, LinkExternalTransform, LinkRewriteTransform,
     ListingGenerateTransform, ListingRenderTransform, MermaidRenderTransform,
     MetadataNormalizeTransform, NavbarGenerateTransform, NavbarRenderTransform,
     PageNavGenerateTransform, PageNavRenderTransform, ProofSugarTransform,
@@ -2383,6 +2383,8 @@ fn capture_untransformed_ast_json(content: &[u8], source_name: &str) -> Option<S
 ///     Divs/Spans and ship the component modules, vendored React and the client
 ///     runtime (bd-react-components-a8flgldm; HTML render only)
 /// 21. `ResourceCollectorTransform` - Collect image dependencies
+/// 22. `DocxHeadingNumbersTransform` - Docx only: turn the stamped section numbers into
+///     heading text (`1.`, `1.1`, `Appendix A —`; docx-book plan 1.2)
 /// Select the format-specific footer-render stage.
 ///
 /// Footer *generation* is format-agnostic (`FooterGenerateTransform` →
@@ -2996,6 +2998,11 @@ pub fn build_transform_pipeline(
     // profile; bucket B3, registered for every profile and excluded for none. After every
     // content transform that survives the Pandoc cut, so the whole tree it sees is final.
     pipeline.push(Box::new(EditorialMarksOoxmlTransform::new()));
+    // Docx heading numbers (docx-book plan 1.2): turns the `number` kv that
+    // `CrossrefIndexTransform` stamps into `1.` / `1.1` / `Appendix A —`
+    // heading text, as Quarto 1's `sections.lua` does. Self-gated on the docx
+    // identifier; bucket B3, registered for every profile like its sibling.
+    pipeline.push(Box::new(DocxHeadingNumbersTransform::new()));
     // Editorial marks to Typst (GH #1102): rewrites the same marks into calls to the
     // `quarto-insert`/`quarto-delete`/`quarto-highlight`/`quarto-edit-comment` functions
     // the Typst template defines (`definitions.typ`), so the PDF shows them as annotations
@@ -3516,6 +3523,7 @@ pub const BUCKETS: &[(&str, Bucket)] = &[
     // I23). Gates itself on the docx/pptx identifiers, so it is inert elsewhere; it
     // crosses the cut because pandoc's docx writer needs the rewritten classes.
     ("editorial-marks-ooxml", Bucket::B3),
+    ("docx-heading-numbers", Bucket::B3),
     // Editorial marks to calls of the Typst template's annotation functions (GH #1102).
     // Gates itself on the typst identifier; crosses the cut because pandoc's typst writer
     // must see the raw Typst calls.
@@ -7408,6 +7416,7 @@ mod tests {
                 "cell-renderings",
                 "code-block-render",
                 "editorial-marks-ooxml",
+                "docx-heading-numbers",
                 "editorial-marks-typst",
                 "components-resolve",
                 "anchor-sections",
@@ -7520,6 +7529,7 @@ mod tests {
                 "cell-renderings",
                 "code-block-render",
                 "editorial-marks-ooxml",
+                "docx-heading-numbers",
                 "editorial-marks-typst",
                 "components-resolve",
                 "anchor-sections",
@@ -7629,6 +7639,37 @@ mod tests {
     /// `retain_excluding` call itself being missing from the `Pandoc(_)`
     /// arm). An exact, ordered `assert_eq!` is the only shape that pins
     /// both directions in one assertion.
+    /// Docx-book plan 1.2: the docx heading transform is registered for every
+    /// profile, in the Finalization phase, with a bucket entry.
+    #[test]
+    fn docx_heading_numbers_is_registered_in_finalization_with_a_bucket() {
+        for profile in [
+            crate::format::PipelineProfile::Pandoc("docx".to_string()),
+            crate::format::PipelineProfile::HtmlRender,
+        ] {
+            let pipeline = build_transform_pipeline(
+                vec![],
+                vec![],
+                make_test_runtime(),
+                "docx".to_string(),
+                profile,
+                None,
+                None,
+            );
+            let t = pipeline
+                .iter()
+                .find(|t| t.name() == "docx-heading-numbers")
+                .expect("docx-heading-numbers is registered");
+            assert_eq!(t.phase(), TransformPhase::Finalization);
+        }
+        assert!(
+            BUCKETS
+                .iter()
+                .any(|(name, _)| *name == "docx-heading-numbers"),
+            "BUCKETS entry"
+        );
+    }
+
     #[test]
     fn t2_3_pandoc_docx_profile_produces_exact_surviving_name_list() {
         let pipeline = build_transform_pipeline(
@@ -7670,6 +7711,7 @@ mod tests {
                 "cross-chapter-crossref-resolve",
                 "example-embed-render",
                 "editorial-marks-ooxml",
+                "docx-heading-numbers",
                 "editorial-marks-typst",
                 "resource-collector",
                 "llms-capture",
@@ -7906,6 +7948,7 @@ mod tests {
                 "cell-renderings",
                 "code-block-render",
                 "editorial-marks-ooxml",
+                "docx-heading-numbers",
                 "editorial-marks-typst",
                 "anchor-sections",
                 "resource-collector",

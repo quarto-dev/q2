@@ -141,7 +141,15 @@ function formatNumberOption(type, order, default)
   -- alias num and section (set section to nil if we aren't using chapters)
   local num = order.order
   local section = order.section
-  if not crossrefOption("chapters", false) then
+  -- QUARTO2-PATCH (plan 2.2, D13): Rust sends the chapter component of the
+  -- number (`"2"`, or an appendix letter) in `order.chapter` for a merged
+  -- book, because the Lua counters see one document and cannot know the
+  -- chapter or appendix state. Use it when present; otherwise (single
+  -- documents, EPUB's Lua-computed orders) keep Q1's logic unchanged.
+  local chapter = order.chapter
+  if chapter ~= nil then
+    section = nil
+  elseif not crossrefOption("chapters", false) then
     section = nil
   elseif section ~= nil and section[1] == 0 then
     section = nil
@@ -151,7 +159,9 @@ function formatNumberOption(type, order, default)
   
   -- return a pandoc.Str w/ chapter prefix (if any)
   local function resolve(num)
-    if section then
+    if chapter ~= nil then
+      num = chapter .. "." .. num
+    elseif section then
       local sectionIndex = section[1]
       if crossrefOption("chapters-alpha", false) then
         sectionIndex = string.char(64 + sectionIndex)
@@ -215,7 +225,9 @@ function formatNumberOption(type, order, default)
     -- select an index based upon the num, wrapping it around
     local entryIndex = (num - 1) % entryCount + 1
     local option = styleRaw[entryIndex]:clone()
-    if section then
+    if chapter ~= nil then
+      tprepend(option, { pandoc.Str(chapter .. ".") })
+    elseif section then
       tprepend(option, { pandoc.Str(tostring(section[1]) .. ".") })
     end
     return pandoc.Inlines({ option })

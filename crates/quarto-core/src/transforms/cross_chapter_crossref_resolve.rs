@@ -245,6 +245,7 @@ mod tests {
                 },
                 caption: None,
                 in_appendix,
+                chapter: None,
                 source_info: si(),
             });
         }

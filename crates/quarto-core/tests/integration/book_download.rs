@@ -279,6 +279,35 @@ fn a_typst_book_downloads_as_pdf_with_its_chapter_image() {
     );
 }
 
+// Characterization (passes before plan 3.1): `run_book_download` never reaches the
+// `Q-5-33` format gate, so a docx download was already whole-book. Plan 4.1 pins it.
+// Decision D16: docx tests hard-fail when Pandoc is missing, so no `require!`.
+#[test]
+fn a_docx_book_downloads_as_one_merged_file() {
+    assert!(have("pandoc"), "pandoc is required for the docx book tests");
+    let fx = Fixture::new();
+    let planted = plant_user_outputs(&fx.root);
+    let result = ok(simple(&fx, "docx", None));
+    assert_eq!(result.file.extension().unwrap(), "docx");
+    assert_eq!(result.chapters, 3, "the whole book, not the chapter");
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(&result.file).unwrap()).unwrap();
+    let mut xml = String::new();
+    zip.by_name("word/document.xml")
+        .unwrap()
+        .read_to_string(&mut xml)
+        .unwrap();
+    for text in [
+        "Welcome to the book",
+        "Chapter one text",
+        "Chapter two text",
+    ] {
+        assert!(xml.contains(text), "{text} missing from the merged docx");
+    }
+    for (path, bytes) in planted {
+        assert_eq!(std::fs::read(&path).unwrap(), bytes, "{path:?} changed");
+    }
+}
+
 #[test]
 fn an_epub_book_downloads_with_its_chapter_image() {
     require!("pandoc");
