@@ -109,6 +109,9 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+          # Only main saves: per-PR saves overflowed the repo's 10 GB cache
+          # and evicted main's entries, the only ones every PR can restore.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install wasm-pack
         uses: taiki-e/install-action@wasm-pack

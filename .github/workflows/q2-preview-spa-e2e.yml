@@ -3,9 +3,9 @@ name: q2-preview-spa E2E (browser trial)
 # Trial workflow: runs the q2 preview Playwright suite on Chromium and
 # Firefox to find out whether Firefox is viable. These specs are not run
 # by any other workflow (locally they go through `cargo xtask verify --e2e`).
-# Triggers on manual dispatch and on pull requests that touch this file, the
-# SPA and its Playwright config, or the crates and packages the preview binary
-# embeds (the paths below). Installs native pandoc and typst for the typst-pdf
+# Triggers on manual dispatch, and on pull requests and pushes to main that
+# touch this file, the SPA and its Playwright config, or the crates and
+# packages the preview binary embeds (the paths below). Installs native pandoc and typst for the typst-pdf
 # preview spec, and TeX plus rsvg-convert (the shared setup-tex action) for the
 # CLI TeX render spec.
 
@@ -38,6 +38,30 @@ on:
       - 'Cargo.lock'
       - 'hub-client/src/pandoc/**'
       - 'hub-client/src/components/render/**'
+  # Also on pushes to main (same paths), so main saves the Rust cache that
+  # PR runs restore; PRs don't save it (see the rust-cache step).
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/q2-preview-spa-e2e.yml'
+      - 'q2-preview-spa/playwright.config.ts'
+      - 'q2-preview-spa/src/**'
+      - 'q2-preview-spa/e2e/**'
+      - 'crates/quarto/**'
+      - 'crates/quarto-preview/**'
+      - 'crates/quarto-core/**'
+      - 'crates/quarto-hub/**'
+      - 'crates/spa-manifest/**'
+      - 'scripts/fetch-pandoc-wasm.mjs'
+      - '.github/actions/setup-tex/**'
+      - '.github/tinytex-packages.txt'
+      - 'resources/pdfjs-viewer.json'
+      - 'ts-packages/pdf-viewer/**'
+      - 'ts-packages/preview-runtime/**'
+      - 'ts-packages/preview-renderer/**'
+      - 'Cargo.lock'
+      - 'hub-client/src/pandoc/**'
+      - 'hub-client/src/components/render/**'
 
 # Pins copied from test-suite.yml (keep in step with it).
 env:
@@ -50,7 +74,9 @@ env:
   TECTONIC_VERSION: "0.17.0"
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Same as test-suite.yml: every main run completes (and saves the Rust
+  # cache); a newer PR run cancels the older one.
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -91,6 +117,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+          # Only main saves: per-PR saves overflowed the repo's 10 GB cache
+          # and evicted main's entries, the only ones every PR can restore.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install wasm-pack
         uses: taiki-e/install-action@wasm-pack
