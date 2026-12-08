@@ -1915,6 +1915,7 @@ pub async fn build_router_with_state(ctx: SharedContext) -> Result<Router<Shared
 /// On shutdown (SIGTERM, SIGINT, or Ctrl-C), it performs a final filesystem sync
 /// to ensure all automerge changes are written to disk.
 ///
+/// Edits from peers are written to disk as they arrive (`disk_writer`).
 /// If `sync_interval_secs` is configured, a background task will periodically
 /// sync all documents to the filesystem for crash resilience.
 pub async fn run_server(storage: StorageManager, config: HubConfig) -> Result<()> {
@@ -2051,6 +2052,7 @@ where
 
     let ctx_for_sync = ctx.clone();
     let ctx_for_watch = ctx.clone();
+    let ctx_for_disk_writer = ctx.clone();
     let ctx_for_shutdown = ctx.clone();
     let ctx_for_listener = ctx.clone();
 
@@ -2153,6 +2155,18 @@ where
         None
     };
 
+    // Write edits from peers to disk as they arrive; the periodic sync
+    // above is the fallback.
+    let disk_writer_handle = if has_project {
+        let shutdown_rx = shutdown_rx.clone();
+        Some(tokio::spawn(crate::disk_writer::run_disk_writer(
+            ctx_for_disk_writer,
+            shutdown_rx,
+        )))
+    } else {
+        None
+    };
+
     // Spawn file watcher task if enabled and we have a project
     let watcher_handle = if has_project && watch_enabled {
         let project_root = project_root.expect("has_project is true");
@@ -2248,6 +2262,10 @@ where
     }
     if let Some(handle) = watcher_handle {
         debug!("Waiting for file watcher task to finish...");
+        let _ = handle.await;
+    }
+    if let Some(handle) = disk_writer_handle {
+        debug!("Waiting for disk writer task to finish...");
         let _ = handle.await;
     }
 
