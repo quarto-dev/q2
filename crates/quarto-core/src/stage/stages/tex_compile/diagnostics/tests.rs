@@ -25,6 +25,7 @@ fn ctx(auto_install: bool, stop: Option<StopReason>) -> FailureContext<'static> 
         shared: false,
         package_manager: true,
         tectonic: false,
+        tex_root: None,
         stop,
     }
 }
@@ -1041,4 +1042,80 @@ fn an_incompatible_tool_is_code_17() {
         exit_code: Some(1),
     };
     assert_eq!(failure(&err).code.as_deref(), Some("Q-28-17"));
+}
+
+// ---- failures narrowed for a post-mortem (a TeX engine that dies before it writes a log) ----
+
+fn engine_died(stderr: &str, stdout: &str) -> CompileError {
+    CompileError::Latex {
+        summary: None,
+        hints: Vec::new(),
+        log: None,
+        missing: Vec::new(),
+        stdout: stdout.to_string(),
+        stderr: stderr.to_string(),
+        exit_code: Some(1),
+    }
+}
+
+/// With no log the user has only the engine's output, so the diagnostic says there was no log, the
+/// exit status, and what the engine printed on stdout (here the banner and the `**` prompt).
+#[test]
+fn an_engine_that_wrote_no_log_names_the_status_and_its_stdout() {
+    let err = engine_died(
+        "Could not undump 1 4-byte item(s): .",
+        "This is pdfTeX, Version 3.14\n**",
+    );
+    let s = shown(&failure(&err));
+    assert!(s.contains("exited with status 1"), "{s}");
+    assert!(s.contains("wrote no log"), "{s}");
+    assert!(s.contains("This is pdfTeX"), "{s}");
+}
+
+/// Tectonic never writes a `.log`, so its missing log is not news: no "wrote no log" line.
+#[test]
+fn a_tectonic_failure_does_not_say_it_wrote_no_log() {
+    let err = engine_died("error: boom", "");
+    let c = FailureContext {
+        tectonic: true,
+        ..ctx(true, None)
+    };
+    let s = shown(&failure_with(&err, &c));
+    assert!(!s.contains("wrote no log"), "{s}");
+}
+
+/// A format-load failure (a truncated `.fmt`) lists the format files of the tree with their size and
+/// modification time, so a CI log shows whether one was rewritten mid-run.
+#[test]
+fn a_format_load_failure_lists_the_formats_of_the_tree() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("texmf-var").join("web2c").join("pdftex");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("pdflatex.fmt"), [0u8; 10]).unwrap();
+    let c = FailureContext {
+        tex_root: Some(root.path()),
+        ..ctx(true, None)
+    };
+    let err = engine_died("Could not undump 1 4-byte item(s): .", "");
+    let s = shown(&failure_with(&err, &c));
+    assert!(s.contains("pdflatex.fmt"), "{s}");
+    assert!(s.contains("10 bytes"), "{s}");
+}
+
+/// Any other engine failure carries no format listing: it would be noise.
+#[test]
+fn an_ordinary_failure_does_not_list_formats() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("texmf-var").join("web2c").join("pdftex");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("pdflatex.fmt"), [0u8; 10]).unwrap();
+    let c = FailureContext {
+        tex_root: Some(root.path()),
+        ..ctx(true, None)
+    };
+    let s = shown(&failure_with(
+        &engine_died("! Undefined control sequence.", ""),
+        &c,
+    ));
+    assert!(!s.contains("pdflatex.fmt"), "{s}");
 }
