@@ -107,10 +107,6 @@ const CAPTURE_TOKENS: &[(&str, &str)] = &[
     ("keyword.control", "ControlFlow"),
     ("keyword.conditional", "ControlFlow"),
     ("keyword.repeat", "ControlFlow"),
-    // tree-sitter-r still emits the older bare names for loops and
-    // conditionals (`for`/`while`/`repeat`, `if`/`else`).
-    ("conditional", "ControlFlow"),
-    ("repeat", "ControlFlow"),
     ("keyword.directive", "Preprocessor"),
     // Strings. Escapes are skylighting's SpecialChar; regexes and
     // other special strings are SpecialString; char literals are Char.
@@ -223,8 +219,6 @@ const COVER_SET: &[CoverEntry] = &[
     cover!("keyword.storage"),
     cover!("keyword.conditional"),
     cover!("keyword.repeat"),
-    cover!("conditional"),
-    cover!("repeat"),
     // Strings / characters / escapes
     cover!("string"),
     cover!("string.escape"),
@@ -645,34 +639,6 @@ mod tests {
         );
         // Unknown family: uncolored.
         assert_eq!(capture_token("totally.unknown"), None);
-    }
-
-    /// tree-sitter-r tags loops `@repeat` and conditionals `@conditional`
-    /// (the older capture names, with no `keyword.` prefix). Without
-    /// their own entries R's `for`, `while`, `if` and `else` get no
-    /// color in any palette.
-    #[test]
-    fn bare_repeat_and_conditional_are_control_flow() {
-        assert_eq!(capture_token("repeat"), Some("ControlFlow"));
-        assert_eq!(capture_token("conditional"), Some("ControlFlow"));
-        let rules = layer().rules;
-        for selector in [".hl-repeat", ".hl-conditional"] {
-            let decls = decls_for(&rules, selector);
-            assert!(decls.contains("color: #bb0022"), "{selector}: {decls}");
-        }
-    }
-
-    #[test]
-    fn default_palette_colors_bare_repeat_and_conditional() {
-        let scss = include_str!("../../../resources/scss/html/templates/highlight-default.scss");
-        let keywords = scss.split("// -- Strings").next().expect("keyword section");
-        for class in [".hl-repeat", ".hl-conditional"] {
-            assert!(
-                keywords.contains(&format!("{class},"))
-                    || keywords.contains(&format!("{class} {{")),
-                "{class} missing from the default palette's keyword rule"
-            );
-        }
     }
 
     // -- rules band ----------------------------------------------------------
