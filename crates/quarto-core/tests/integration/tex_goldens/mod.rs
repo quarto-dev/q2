@@ -187,6 +187,10 @@ fn command_ok(program: &str, args: &[&str]) -> bool {
 /// network on purpose (bd-eo2yetnp).
 fn network_closed() -> Option<String> {
     use quarto_test::network;
+    // A local repository (CI's cached `tlnet` subset) needs no network.
+    if network::install_repository_is_local() {
+        return None;
+    }
     let why = network::network_closed(&network::install_endpoint());
     if let Some(why) = &why
         && network::require_network_from_env()

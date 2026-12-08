@@ -132,6 +132,70 @@ or installed the tree and saved the cache, and appends its output to
 The same helper exists in the `tinytex-rs` crate as `scripts/tex-sandbox.sh`,
 with the same sentinel and nonce, for that crate's own tests.
 
+### The local package repository in CI
+
+The tests install TeX packages on demand, and the install must not depend on
+one mirror being up (on 2026-12-08 the pinned mirror failed twice on `main`).
+After the sandbox copy, `test-suite.yml` serves those installs from a small
+local TeX Live repository (a `tlnet` subset):
+
+1. `.github/actions/setup-tex/build-local-repo.sh` builds it. It holds the
+   package database, the signature of that database, and the archives for the
+   packages in `.github/tinytex-ondemand-packages.txt`, plus their
+   dependencies and the platform's binary packages. The script asks `tlmgr
+   install --dry-run` for that list, so the names are not hardcoded.
+2. The script takes every file from the first mirror that serves a complete
+   set: RIT, ibiblio, Illinois, then the pinned host. Mirrors sync at different
+   times, so a database from one can disagree with archives from another. The
+   script never disables certificate checks; a bad certificate moves it to the
+   next mirror.
+3. The workflow caches the repository. The key covers the TinyTeX version, both
+   package lists, and the script, so editing any of them rebuilds it.
+4. The workflow runs `tlmgr option repository <path>` on the sandbox copy
+   only. Use a plain absolute path: the `file:///` form does not find the
+   archives. The cached pristine tree keeps its mirror setting.
+
+The sandbox is the tree that every TeX test in the test step uses, because the
+workflow sets `TINYTEX_DIR` to it for that step. Any package that a test
+installs on demand and that the pinned tree (`.github/tinytex-packages.txt`)
+lacks must therefore be in the repository. The list holds the packages the
+`tex_mutates_tree` tests remove and expect q2 to install again, plus a few names
+the pinned tree lacks. A tree that holds a repository path in place of a URL
+needs no network, so the network gate (`quarto_test::network`) stays open for
+those tests even when push and PR runs set `QUARTO_NO_NETWORK=1`. The daily
+scheduled run still installs from the real mirror.
+
+#### When a test fails with `cannot find package`
+
+A package the repository lacks fails like this (the path in the `TLPDB:` line
+is a directory, not a `https://` URL):
+
+```text
+Error [Q-28-11]: LaTeX package installation failed
+Compilation failed: could not install `animate`: the download from the repository failed.
+✖ `tlmgr install` exited 0 (success).
+TLPDB: cannot find package animate.tar.(gz|xz|zst|lz4) in /home/runner/work/_temp/tlnet-local/archive
+```
+
+The message says "download" and suggests checking the network, but nothing
+was downloaded: the local repository does not hold that file. To fix it:
+
+1. Add the package name from the `TLPDB: cannot find package NAME` line to
+   `.github/tinytex-ondemand-packages.txt` if the test removes the package
+   first, or to `.github/tinytex-packages.txt` if it only needs the package
+   present. Dependencies come with it.
+2. Push. The changed list rebuilds the cache on the next run.
+3. Repeat if another package fails. A test stops at the first install that
+   fails, so a run can show only some of the missing names. Dispatch the
+   workflow by hand to survey them: a manual run uses `--no-fail-fast`.
+
+The step "Report the TeX packages installed during the tests" prints what the
+sandbox installed, from its `tlmgr.log`, to audit the list against the suite.
+
+A mirror failure looks different: the `TLPDB:` line names an `https://` URL and
+the text says `download_file failed`. The step that builds the repository
+prints which mirror supplied it, from `SOURCE_MIRROR`.
+
 ## Package repository pin
 
 TeX Live freezes once a year. A pinned TinyTeX installs from the current mirror

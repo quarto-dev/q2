@@ -1,0 +1,30 @@
+# TeX Live packages that q2 installs on demand while the TeX tests run
+# (.github/workflows/test-suite.yml). CI serves those installs from a cached local
+# repository built by .github/actions/setup-tex/build-local-repo.sh, so no test depends on
+# a mirror being up. One name per line; `#` starts a comment. tlmgr resolves dependencies
+# and the per-platform binary packages (xindy.universal-darwin, ...).
+#
+# The packages the TeX tests need but do not remove are in the pinned tree instead
+# (.github/tinytex-packages.txt). This list holds only what a test must install itself,
+# plus names the tree lacks. A test that needs a name missing from both fails with
+# "cannot find package NAME ... in archive"; it never falls back to the network.
+#
+# Removed by the auto-install fixtures, which expect q2 to install them again:
+# crates/quarto-core/tests/fixtures/tex/auto-install/all.qmd, index/make-index-custom.qmd,
+# and `build_after_removing` in crates/quarto/tests/integration/tex_matrix.rs.
+fontawesome5
+sansmath
+makeindex
+xindy
+# babel/babel.qmd (`\usepackage[french]{babel}`)
+babel-french
+hyphen-french
+# fonts/missing-font.qmd
+fontawesome
+# Not in the pinned tree. Found by rendering the tex/ smoke-all corpus offline against a
+# near-empty tree (2026-12-08): babel-german from the German-language fixtures, endfloat
+# for the floats-at-end option, svg for SVG inclusion, and transparent, which svg needs.
+babel-german
+endfloat
+svg
+transparent

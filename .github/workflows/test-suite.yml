@@ -465,6 +465,57 @@ jobs:
         shell: bash
         run: cargo xtask tex-sandbox >> "$GITHUB_ENV"
 
+      # The package-mutating tests install packages on demand. Serve those installs from a small
+      # local TeX Live repository (a tlnet subset) cached here, so a mirror outage cannot fail
+      # them: Princeton served a wrong TLS certificate and refused connections on 2026-12-08,
+      # which failed `a_custom_index_command_is_installed_and_builds` and the network gate on
+      # the macOS leg. The key names the TinyTeX version, both package lists and the script, so
+      # editing any of them rebuilds the repository. Which package archives it holds is the list
+      # in .github/tinytex-ondemand-packages.txt; a test that needs another name fails with
+      # "cannot find package NAME", it never reaches the network.
+      - name: Restore the local TeX package repository
+        if: runner.os != 'Windows'
+        id: tlnet-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/tlnet-local
+          key: tlnet-local-${{ runner.os }}-${{ runner.arch }}-${{ env.TINYTEX_VERSION }}-${{ hashFiles('.github/tinytex-packages.txt', '.github/tinytex-ondemand-packages.txt', '.github/actions/setup-tex/build-local-repo.sh') }}
+
+      # Mirrors in order of preference; every file comes from the first one that serves a
+      # complete set, because mirrors sync at different times. All three agreed on the database
+      # checksum on 2026-12-08 and answered in under 200 ms; the pinned primary is last.
+      - name: Build the local TeX package repository
+        if: runner.os != 'Windows' && steps.tlnet-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$(ls -d "$TINYTEX_DIR"/bin/*/ | head -1):$PATH"
+          bash .github/actions/setup-tex/build-local-repo.sh \
+            .github/tinytex-ondemand-packages.txt "$RUNNER_TEMP/tlnet-local" \
+            https://mirrors.rit.edu/CTAN/systems/texlive/tlnet \
+            https://mirrors.ibiblio.org/CTAN/systems/texlive/tlnet \
+            https://ctan.math.illinois.edu/systems/texlive/tlnet \
+            "$TINYTEX_REPOSITORY"
+
+      - name: Save the local TeX package repository
+        if: runner.os != 'Windows' && steps.tlnet-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/tlnet-local
+          key: ${{ steps.tlnet-cache.outputs.cache-primary-key }}
+
+      # Point the SANDBOX copy at it (a plain path: tlmgr's file:/// form does not find the
+      # archives). The sandbox's own tlmgr edits only the copy's database, so the cached
+      # pristine tree, and every other step, still use the mirror.
+      - name: Point the sandbox at the local TeX package repository
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$(ls -d "$TINYTEX_DIR"/bin/*/ | head -1):$PATH"
+          tlmgr option repository "$RUNNER_TEMP/tlnet-local"
+          echo "sandbox repository: $(tlmgr option repository | tail -1) (built from $(cat "$RUNNER_TEMP/tlnet-local/SOURCE_MIRROR"))"
+
       # A baseline of the sandbox's format files and LuaLaTeX font database for the
       # failure report below: an engine that dies with "Could not undump" read a
       # truncated file, and one whose time changed during the run was rewritten while
@@ -509,6 +560,23 @@ jobs:
           # A failed smoke-all render copies its output and TeX files here before it deletes
           # them; the upload step below keeps them.
           QUARTO_TEST_FAILED_OUTPUT_DIR: ${{ runner.temp }}/tex-failures
+
+      # Which packages the TeX tests installed into the sandbox, from its tlmgr log. Every one
+      # must be in the local repository (.github/tinytex-ondemand-packages.txt names the roots;
+      # dependencies follow). Read this when a test fails with "cannot find package", or to
+      # audit the list against what the suite really installs.
+      - name: Report the TeX packages installed during the tests
+        if: always() && runner.os != 'Windows'
+        shell: bash
+        run: |
+          log="${TINYTEX_DIR:-}/texmf-var/web2c/tlmgr.log"
+          if [ -f "$log" ]; then
+            echo "::group::Packages installed into the sandbox"
+            sed -nE 's/^\[[^]]*\] install: //p' "$log" | sort -u
+            echo "::endgroup::"
+          else
+            echo "no $log"
+          fi
 
       - name: Report disk use after the tests (Linux)
         if: always() && runner.os == 'Linux'
