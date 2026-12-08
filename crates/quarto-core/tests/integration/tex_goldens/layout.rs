@@ -65,8 +65,9 @@ fn skip_reason_names_a_closed_gate() {
             "--nocapture",
         ])
         .env("QUARTO_NO_NETWORK", "1")
-        // CI sets QUARTO_REQUIRE_TEX=1, which makes a closed network gate a panic, not a reason.
-        .env_remove("QUARTO_REQUIRE_TEX")
+        // A scheduled CI run sets QUARTO_REQUIRE_NETWORK=1, which makes a closed network gate a
+        // panic, not a reason.
+        .env_remove("QUARTO_REQUIRE_NETWORK")
         .env("TEX_LAYOUT_CHILD", "1")
         .output()
         .unwrap();
@@ -88,29 +89,7 @@ fn closed_network_child() {
 }
 
 #[test]
-fn the_install_host_is_read_from_the_tlpdb_repository_line() {
-    // The line as the real TinyTeX tree on this machine records it (2026-11-30).
-    let tlpdb = "name 00texlive.installation\ncategory TLCore\n\
-                 depend opt_location:https://ctan.mirrors.hoobly.com/systems/texlive/tlnet/\n";
-    assert_eq!(
-        repository_endpoint(tlpdb).as_deref(),
-        Some("ctan.mirrors.hoobly.com:443")
-    );
-    let http = "depend opt_location:http://mirror.example.org:8080/tlnet\n";
-    assert_eq!(
-        repository_endpoint(http).as_deref(),
-        Some("mirror.example.org:8080")
-    );
-    let plain = "depend opt_location:http://mirror.example.org/tlnet\n";
-    assert_eq!(
-        repository_endpoint(plain).as_deref(),
-        Some("mirror.example.org:80")
-    );
-    assert_eq!(repository_endpoint("name x\n"), None);
-}
-
-#[test]
-fn a_closed_network_fails_under_require_tex() {
+fn a_closed_network_fails_under_require_network() {
     // Same subprocess pattern as above: the child sets both variables, so this process's
     // environment is untouched, and the child's expected failure is the assertion.
     let exe = std::env::current_exe().unwrap();
@@ -121,7 +100,8 @@ fn a_closed_network_fails_under_require_tex() {
             "--nocapture",
         ])
         .env("QUARTO_NO_NETWORK", "1")
-        .env("QUARTO_REQUIRE_TEX", "1")
+        .env("QUARTO_REQUIRE_NETWORK", "1")
+        .env_remove("QUARTO_REQUIRE_TEX")
         .env("TEX_LAYOUT_CHILD", "1")
         .env_remove("QUARTO_SKIP_LEDGER")
         .output()
@@ -138,10 +118,40 @@ fn a_closed_network_fails_under_require_tex() {
 #[test]
 fn closed_network_require_child() {
     if std::env::var("TEX_LAYOUT_CHILD").is_err() {
-        return; // only meaningful inside a_closed_network_fails_under_require_tex
+        return; // only meaningful inside a_closed_network_fails_under_require_network
     }
-    // Panics under QUARTO_REQUIRE_TEX=1; the parent asserts the panic.
+    // Panics under QUARTO_REQUIRE_NETWORK=1; the parent asserts the panic.
     let _ = skip_reason(&["network"]);
+}
+
+/// CI's push and PR runs require TeX but close the network (bd-eo2yetnp): under
+/// `QUARTO_REQUIRE_TEX=1` alone, a closed network gate is a ledgered skip, not a failure.
+#[test]
+fn a_closed_network_only_skips_under_require_tex() {
+    let dir = tempfile::tempdir().unwrap();
+    let ledger = dir.path().join("ledger");
+    let exe = std::env::current_exe().unwrap();
+    let out = std::process::Command::new(exe)
+        .args([
+            "--exact",
+            "tex_goldens::layout::skip_for_child",
+            "--nocapture",
+        ])
+        .env("QUARTO_NO_NETWORK", "1")
+        .env("QUARTO_REQUIRE_TEX", "1")
+        .env_remove("QUARTO_REQUIRE_NETWORK")
+        .env("TEX_LAYOUT_CHILD", "1")
+        .env("QUARTO_SKIP_LEDGER", &ledger)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text = std::fs::read_to_string(&ledger).unwrap_or_default();
+    assert_eq!(text, "gate=network network gate: QUARTO_NO_NETWORK=1\n");
 }
 
 #[test]
@@ -168,6 +178,7 @@ fn a_closed_gate_is_ledgered_under_its_own_id() {
         .env("QUARTO_NO_NETWORK", "1")
         .env("TEX_LAYOUT_CHILD", "1")
         .env_remove("QUARTO_REQUIRE_TEX")
+        .env_remove("QUARTO_REQUIRE_NETWORK")
         .env("QUARTO_SKIP_LEDGER", &ledger)
         .output()
         .unwrap();

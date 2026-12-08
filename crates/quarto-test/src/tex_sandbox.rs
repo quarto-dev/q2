@@ -212,6 +212,41 @@ impl Sandbox {
     pub fn path(&self) -> &OsStr {
         &self.path
     }
+
+    /// Whether TeX Live package `name` is installed in the sandbox (`tlmgr info --list
+    /// --only-installed --data name`, which prints the name only when it is installed). Local:
+    /// no download.
+    pub fn is_installed(&self, name: &str) -> bool {
+        let out = self
+            .run(
+                "tlmgr",
+                &["info", "--list", "--only-installed", "--data", "name", name],
+            )
+            .unwrap_or_else(|e| panic!("run tlmgr info in the sandbox: {e}"));
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .any(|l| l.trim() == name)
+    }
+
+    /// Remove TeX Live packages from the sandbox with `tlmgr remove`, and panic unless each is
+    /// gone afterwards. An auto-install test calls it for a package the CI tree carries because
+    /// other tests need it, so the test still starts without it (bd-eo2yetnp). Local: no
+    /// download, so it needs no network.
+    pub fn remove_packages(&self, names: &[&str]) {
+        let mut args = vec!["remove"];
+        args.extend_from_slice(names);
+        let out = self
+            .run("tlmgr", &args)
+            .unwrap_or_else(|e| panic!("run tlmgr remove in the sandbox: {e}"));
+        for name in names {
+            assert!(
+                !self.is_installed(name),
+                "tlmgr remove {name} left it installed: {}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
+    }
 }
 
 fn canon(p: &Path) -> Result<PathBuf, Refusal> {

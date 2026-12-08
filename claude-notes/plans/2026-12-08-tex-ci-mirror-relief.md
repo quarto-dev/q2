@@ -172,36 +172,75 @@ that depend on the network do not declare it at all: they just call
   (`tex_mutates_tree`, plus the corpus fixtures already gated) would still need
   the network. `fontawesome5` needs care: the auto-install fixtures expect a
   tree without it (see the list's header comment).
-- [ ] Give each of them the `network` gate: manifest `gates` for corpus and
-  smoke-all fixtures, a gate call for the `tex_matrix` tests.
-- [ ] Split "TeX is required" from "the network is required": add
-  `QUARTO_REQUIRE_NETWORK=1`. With it unset, a closed network gate skips and
-  writes a ledger entry, even under `QUARTO_REQUIRE_TEX=1`. Add `gate=network`
-  to `.github/skip-ledger-allowlist.txt` for PR runs only, so a skip there is
-  visible but not fatal.
-- [ ] Give `test-suite.yml` a scheduled trigger (daily, outside the busy
-  hours). Scheduled runs set `QUARTO_REQUIRE_NETWORK=1` and run the network
-  tests. Push and PR runs close the gate with `QUARTO_NO_NETWORK=1`, so they
-  never touch CTAN at test time.
-- [ ] Make sure a red scheduled run is noticed: check whether
-  `red-main.yml` (the red-main filer) watches scheduled `test-suite` runs, and
-  extend it if not.
+- [x] **Decision (user, 2026-12-08): install the packages instead of gating
+  the ~51 tests.** `.github/tinytex-packages.txt` gains the 28 packages (60 →
+  61 names with `fontawesome5`; see below). That pulls part of phase 2's "A"
+  forward. Only the deliberate auto-install tests take the network gate.
+- [x] `fontawesome5`: the callout tests load it, and the census only missed
+  that because an earlier test in the same run had installed it. The
+  auto-install fixtures `all.qmd` and `babel.qmd` need to start without it. New
+  `Sandbox::remove_packages` and `Sandbox::is_installed`
+  (`crates/quarto-test/src/tex_sandbox.rs`, local `tlmgr` calls only). The two
+  tests go through `build_after_removing`, which removes the package, asserts
+  that it is gone, builds, and asserts that the render installed it again. This
+  is what the package list's header already claimed the fixtures did (it was
+  not implemented).
+- [x] Split "TeX is required" from "the network is required". New module
+  `quarto_test::network`: `network_closed`, the pure `network_closed_in`,
+  `install_endpoint` and `repository_endpoint` (moved from `tex_goldens`), and
+  `install_network_or_skip`. New `skip_ledger::skip_network`: it ledgers
+  `gate=network` and fails only under `QUARTO_REQUIRE_NETWORK=1`. Callers:
+  `tex_goldens::skip_for` and `network_closed`, `tex_matrix::network_open` (the
+  remote image), and the four `tex_mutates_tree` tests, which take the gate
+  before the sandbox gate. Tests written first and seen failing: two in
+  `skip_ledger.rs`, four in `network.rs`, and in `tex_goldens/layout.rs`
+  `a_closed_network_fails_under_require_network` (renamed from
+  `..._require_tex`) and the new `a_closed_network_only_skips_under_require_tex`.
+- [x] `check-skip-ledger` takes `--allowlist` more than once (`merge_allowlists`;
+  a gate in two lists is an error). Push and PR runs add
+  `.github/skip-ledger-allowlist-pr.txt`, which permits only `network`. Three
+  new tests. I wrote these tests together with the implementation, so I did not
+  see them fail first.
+- [x] `test-suite.yml`: a daily `schedule` (09:30 UTC, after the 08:00
+  nightly), a `network` dispatch input, and a workflow-level
+  `NETWORK_TESTS` (`1` on schedule or `network: true`). The test step sets
+  `QUARTO_NO_NETWORK=1` when it is not `1`, and `QUARTO_REQUIRE_NETWORK` to it.
+  The ledger check adds the PR allowlist when it is not `1`.
+- [x] A red scheduled run is noticed: `red-main.yml` already files failures
+  of `schedule` runs on main.
+- [x] `cargo xtask verify` is unchanged. It sets `QUARTO_REQUIRE_TEX=1` only,
+  so locally the network tests run when the network is up and skip otherwise,
+  and neither case fails.
 
 ### E2. Keep the PR legs that need the mirror from failing on it
 
 D3 handles a cache miss in `Set up TeX`. Without the network tests (E1), a PR
 leg contacts CTAN only when that cache misses.
 
-- [ ] Confirm, after E1 and D3, that a PR run with a cache hit makes no request
-  to CTAN at test time. Check by scanning the run's log for `tlmgr install`
-  lines or `mirror.math.princeton.edu` (or by a test asserting that the skip
-  ledger has every on-demand install accounted for).
+- [x] Locally, the PR configuration makes no request to CTAN at test time. The
+  setup: a tree built from the new list, its repository pointed at
+  `http://127.0.0.1:9/tlnet`, `QUARTO_NO_NETWORK=1`, and a `tex-sandbox` copy.
+  The four TeX modules and `smoke_all` pass, except failures that need tools
+  this machine lacks (`rsvg-convert` for five `pdf-standard/ua-*` fixtures and
+  one golden; a broken local biber). The ledger shows seven
+  `gate=network` skips, from the mutating tests and the already gated corpus
+  fixtures. The scheduled configuration (real mirror,
+  `QUARTO_REQUIRE_NETWORK=1`, sandbox) passes all four `tex_mutates_tree` tests,
+  including the `fontawesome5` remove-and-reinstall assertions.
+- [ ] Confirm the same on CI: no `mirror.math.princeton.edu` download in a PR
+  run's test step.
 
 ### Phase 1 verification
 
-- [ ] The D1 reproduction test passes: a black-holed repository fails a
-  render within the bound.
-- [ ] `cargo xtask lint` passes (pin agreement, CI wiring).
+- [x] The D1 reproduction (run by hand, recorded above) fails within the
+  bound: 128 s, against a hang still running when killed at 300 s.
+- [x] `cargo xtask lint` passes. `cargo nextest run -p quarto-test -p xtask`
+  passes (550 tests), as does `tex_goldens` (120). `cargo clippy -p quarto-test -p xtask -p quarto
+  -p quarto-core --all-targets -D warnings` is clean.
+- [ ] Windows cross-check: `cargo clippy --target x86_64-pc-windows-msvc`
+  cannot build `tree-sitter` and `wasmtime` (C) from macOS, which is the known
+  limitation. The changes add no platform-specific API, and the
+  `tex_mutates_tree` tests skip on Windows (sandbox gate).
 - [ ] `cargo xtask verify --skip-hub-build` passes locally.
 - [ ] A `workflow_dispatch` run of `test-suite.yml` on this branch is green on
   Ubuntu and macOS. One dispatch with `QUARTO_REQUIRE_NETWORK=1` shows that

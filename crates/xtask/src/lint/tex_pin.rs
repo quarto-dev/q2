@@ -558,7 +558,8 @@ mod tests {
 
     #[test]
     fn a_stale_e2e_fallback_is_flagged() {
-        let violations = fallback_violations(Some(FALLBACK), "https://other.example.org/t", FALLBACK);
+        let violations =
+            fallback_violations(Some(FALLBACK), "https://other.example.org/t", FALLBACK);
         assert!(
             violations
                 .iter()
@@ -570,7 +571,8 @@ mod tests {
 
     #[test]
     fn a_stale_docs_fallback_is_flagged() {
-        let violations = fallback_violations(Some(FALLBACK), FALLBACK, "https://other.example.org/t");
+        let violations =
+            fallback_violations(Some(FALLBACK), FALLBACK, "https://other.example.org/t");
         assert!(
             violations
                 .iter()

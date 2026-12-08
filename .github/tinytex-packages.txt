@@ -6,11 +6,13 @@
 # The install starts from TinyTeX-0 (infrastructure only), so every engine and
 # tool the TeX tests use is named here.
 #
-# Packages the auto-install fixtures REMOVE first and expect q2 to recover
-# (Quarto 1's all.Rmd does the same): fontawesome5, sansmath, xindy, and
-# makeindex. The first three are deliberately absent from this list, so the
-# tree starts without them; makeindex is listed because the install step's
-# smoke check runs `makeindex --version`, and its fixture removes it itself.
+# Packages the auto-install fixtures expect q2 to install on demand (Quarto 1's
+# all.Rmd does the same): sansmath, xindy and babel's languages are deliberately
+# absent from this list, so the tree starts without them. fontawesome5 is listed,
+# because the callout tests load it; the auto-install tests remove it from their
+# sandbox first (`build_after_removing` in crates/quarto/tests/integration/
+# tex_matrix.rs; bd-eo2yetnp). makeindex is listed because the install step's
+# smoke check runs `makeindex --version`.
 #
 # Engines and drivers
 latex-bin
@@ -68,3 +70,45 @@ bookmark
 # Math
 amsmath
 amsfonts
+# What the non-mutating TeX tests and smoke-all fixtures used to install on demand from the
+# mirror (bd-eo2yetnp). A tree built from the list above made them download these 28 packages
+# mid-test, and a stalled mirror then held single tests for over an hour (CI runs 48090922179,
+# 48100479244). Census: claude-notes/plans/2026-12-08-tex-ci-mirror-relief.md, E1. A package an
+# auto-install fixture must install itself (sansmath, xindy, babel-french, ...) goes here only
+# if that test removes it first, as it does fontawesome5: otherwise the test would pass without
+# installing anything.
+# Bibliography and margin layout
+natbib
+sidenotes
+marginnote
+marginfix
+changepage
+# Callouts and code blocks
+tcolorbox
+environ
+trimspaces
+tikzfill
+pdfcol
+fancyvrb
+framed
+listings
+# Pages, graphics and PDF standards
+pdflscape
+grffile
+grfext
+oberdiek
+zref
+colorprofiles
+# LuaLaTeX support
+luatexbase
+ctablestack
+selnolig
+# Callout icons (the auto-install tests remove it first; see the header)
+fontawesome5
+# The default language
+babel-english
+hyphen-english
+# Animations (knitr's fig-show: animate)
+animate
+media9
+ocgx2

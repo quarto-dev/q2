@@ -1,0 +1,5 @@
+# Gates whose skips push and PR runs of test-suite.yml also permit, on top of
+# skip-ledger-allowlist.txt (same format). The scheduled run, which requires the
+# network, does not read this file (bd-eo2yetnp).
+
+network push and PR runs close the network gate (QUARTO_NO_NETWORK=1) so a stalled CTAN mirror cannot fail them; the scheduled run requires it

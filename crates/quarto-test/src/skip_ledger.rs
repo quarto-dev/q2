@@ -3,8 +3,10 @@
 //!
 //! A test that cannot run because a precondition is missing calls one of two functions:
 //!
-//! - [`skip_tex`] for a precondition CI must satisfy (a TeX engine, the network): it fails
+//! - [`skip_tex`] for a precondition CI must satisfy (a TeX engine): it fails
 //!   under `QUARTO_REQUIRE_TEX=1` and otherwise ledgers the skip.
+//! - [`skip_network`] for the network: it ledgers `gate=network` and fails only under
+//!   `QUARTO_REQUIRE_NETWORK=1` (see [`crate::network`]).
 //! - [`skip_allowed`] for a tool CI does not provide (R, Ghostscript): it only ledgers the
 //!   skip, so it cannot panic where the plan allows one.
 //!
@@ -29,6 +31,25 @@ pub fn skip_tex(gate: &str, reason: &str) {
         gate,
         reason,
     );
+}
+
+/// Ledger a `network` skip, and fail under `QUARTO_REQUIRE_NETWORK=1` (not under
+/// `QUARTO_REQUIRE_TEX=1`: CI's PR runs require TeX but close the network; bd-eo2yetnp).
+pub fn skip_network(reason: &str) {
+    skip_network_with(
+        ledger_from_env().as_deref(),
+        crate::network::require_network_from_env(),
+        reason,
+    );
+}
+
+/// [`skip_network`] over an explicit ledger and `require` flag. The ledger line is written
+/// before the panic, so a failing skip is still recorded.
+pub fn skip_network_with(ledger: Option<&Path>, require: bool, reason: &str) {
+    record(ledger, "network", reason);
+    if require {
+        panic!("QUARTO_REQUIRE_NETWORK=1: the network is required but closed: {reason}");
+    }
 }
 
 /// Ledger a skip for a tool CI does not provide. Never fails.
@@ -166,6 +187,41 @@ mod tests {
             .unwrap();
         assert!(msg.contains("tex-engine"), "{msg}");
         assert_eq!(lines(&ledger), ["gate=tex-engine missing"]);
+    }
+
+    #[test]
+    fn skip_network_without_require_ledgers_the_network_gate_and_returns() {
+        let dir = tempfile::tempdir().unwrap();
+        let ledger = dir.path().join("ledger");
+        skip_network_with(Some(&ledger), false, "network gate: QUARTO_NO_NETWORK=1");
+        assert_eq!(
+            lines(&ledger),
+            ["gate=network network gate: QUARTO_NO_NETWORK=1"]
+        );
+    }
+
+    /// The network has its own flag: `QUARTO_REQUIRE_TEX=1` alone never fails a network skip
+    /// (bd-eo2yetnp), so the `require` passed here is `QUARTO_REQUIRE_NETWORK`'s.
+    #[test]
+    fn skip_network_under_require_writes_its_ledger_line_before_it_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let ledger = dir.path().join("ledger");
+        let result = std::panic::catch_unwind(|| {
+            skip_network_with(
+                Some(&ledger),
+                true,
+                "mirror.example.org:443 is not reachable",
+            );
+        });
+        let msg = *result
+            .expect_err("must panic under require")
+            .downcast::<String>()
+            .unwrap();
+        assert!(msg.contains("QUARTO_REQUIRE_NETWORK=1"), "{msg}");
+        assert_eq!(
+            lines(&ledger),
+            ["gate=network mirror.example.org:443 is not reachable"]
+        );
     }
 
     #[test]
