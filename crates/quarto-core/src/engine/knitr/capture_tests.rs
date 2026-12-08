@@ -1043,3 +1043,301 @@ fn a_level_3_hit_puts_this_runs_nonce_in_the_skeleton_marker() {
         hit.markdown
     );
 }
+
+// ---- Plan 9.1: the LaTeX-output rules read one request field ----
+
+const FIG_POS_CHUNK: &str = "```{r p}\n#| echo: true\nplot(1)\n```\n";
+const ANIMATE_CHUNK: &str =
+    "```{r anim}\n#| fig.show: animate\n#| fig.keep: all\nfor (i in 1:2) plot(i)\n```\n";
+
+fn run_with(format: KnitrFormatConfig, markdown: &str) -> KnitrExecuteResult {
+    let dir = tempfile::tempdir().unwrap();
+    execute_with_format(dir.path(), markdown, &[], false, format)
+}
+
+#[test]
+fn a_pdf_plot_chunk_with_echo_gets_the_default_fig_pos() {
+    if !r_available("a_pdf_plot_chunk_with_echo_gets_the_default_fig_pos") {
+        return;
+    }
+    let result = run_with(KnitrFormatConfig::with_defaults("pdf"), FIG_POS_CHUNK);
+    assert!(
+        result.markdown.contains("fig-pos='H'"),
+        "{}",
+        result.markdown
+    );
+}
+
+#[test]
+fn an_html_plot_chunk_gets_no_default_fig_pos() {
+    if !r_available("an_html_plot_chunk_gets_no_default_fig_pos") {
+        return;
+    }
+    let result = run_with(KnitrFormatConfig::with_defaults("html"), FIG_POS_CHUNK);
+    assert!(!result.markdown.contains("fig-pos"), "{}", result.markdown);
+}
+
+#[test]
+fn the_request_field_alone_drives_the_fig_pos_rule() {
+    if !r_available("the_request_field_alone_drives_the_fig_pos_rule") {
+        return;
+    }
+    let mut format = KnitrFormatConfig::with_defaults("html");
+    format.latex_output = true;
+    let result = run_with(format, FIG_POS_CHUNK);
+    assert!(
+        result.markdown.contains("fig-pos='H'"),
+        "{}",
+        result.markdown
+    );
+}
+
+#[test]
+fn a_context_plot_chunk_gets_no_default_fig_pos() {
+    if !r_available("a_context_plot_chunk_gets_no_default_fig_pos") {
+        return;
+    }
+    let result = run_with(KnitrFormatConfig::with_defaults("context"), FIG_POS_CHUNK);
+    assert!(!result.markdown.contains("fig-pos"), "{}", result.markdown);
+}
+
+#[test]
+fn a_pdf_animation_chunk_includes_the_animate_package() {
+    if !r_available("a_pdf_animation_chunk_includes_the_animate_package") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let result = execute_with_format(
+        dir.path(),
+        ANIMATE_CHUNK,
+        &[],
+        false,
+        KnitrFormatConfig::with_defaults("pdf"),
+    );
+    let includes = result.includes.expect("animate include for a LaTeX target");
+    let header = includes.include_in_header.first().expect("in-header file");
+    let text = std::fs::read_to_string(header).unwrap();
+    assert!(text.contains("animate"), "{text}");
+}
+
+// ---- Plan 9.3: what the structured capture records for LaTeX targets ----
+
+const LATEX_TARGETS: [&str; 4] = ["pdf", "latex", "beamer", "context"];
+
+/// Run `markdown` captured under `target` and return the document's first chunk's pieces.
+fn captured_under(target: &str, markdown: &str) -> (KnitrCapturedChunk, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let result = execute_with_format(
+        dir.path(),
+        markdown,
+        &[],
+        true,
+        KnitrFormatConfig::with_defaults(target),
+    );
+    let chunk = result
+        .pieces
+        .into_iter()
+        .find(|c| !c.pieces.is_empty())
+        .expect("a captured chunk");
+    (chunk, dir)
+}
+
+fn asis_pieces(c: &KnitrCapturedChunk) -> Vec<(&str, &str)> {
+    c.pieces
+        .iter()
+        .filter_map(|p| match p {
+            KnitrPiece::Asis { text, mime, .. } => Some((text.as_str(), mime.as_str())),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn kable_under_every_latex_target_is_a_markdown_pipe_table() {
+    // Characterization: knitr returns a pipe table whenever `pandoc_to()` is set, so the
+    // common table is markdown for every Pandoc writer; it passes before this plan too.
+    if !r_available("kable_under_every_latex_target_is_a_markdown_pipe_table") {
+        return;
+    }
+    for target in LATEX_TARGETS {
+        let (c, _dir) = captured_under(
+            target,
+            "```{r k}\nknitr::kable(data.frame(a = 1:2, b = 3:4))\n```\n",
+        );
+        let asis = asis_pieces(&c);
+        assert_eq!(asis.len(), 1, "{target}: {:?}", c.pieces);
+        assert_eq!(asis[0].1, "text/markdown", "{target}");
+        assert!(asis[0].0.contains("|  a|  b|"), "{target}: {}", asis[0].0);
+    }
+}
+
+#[test]
+fn a_pdf_figure_chunk_records_a_pdf_file() {
+    if !r_available("a_pdf_figure_chunk_records_a_pdf_file") {
+        return;
+    }
+    let (c, dir) = captured_under(
+        "pdf",
+        "```{r f}\n#| fig.ext: pdf\n#| dev: pdf\nplot(1)\n```\n",
+    );
+    let Some(KnitrPiece::Plot { files }) = c.pieces.last() else {
+        panic!("{:?}", c.pieces);
+    };
+    assert!(files[0].ends_with(".pdf"), "{files:?}");
+    assert!(dir.path().join(&files[0]).is_file());
+    // the mapping used to return `None` for it, making the chunk a fallback unit
+    let read = |p: &str| std::fs::read(dir.path().join(p)).ok();
+    let mapped = super::pieces_map::pieces_to_cell(&c, &read).expect("a pdf figure chunk maps");
+    let has_pdf = mapped.1.outputs.iter().any(|o| {
+        matches!(o, crate::presenter::output::CellOutput::DisplayData { data, metadata }
+            if data.contains_key("application/pdf") && metadata.get("quarto_file_path").is_some())
+    });
+    assert!(has_pdf, "{:?}", mapped.1.outputs);
+}
+
+#[test]
+fn include_graphics_of_a_pdf_records_the_file() {
+    if !r_available("include_graphics_of_a_pdf_records_the_file") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let result = execute_with_format(
+        dir.path(),
+        "```{r}\npdf('made.pdf', width = 3, height = 3)\nplot(1:3)\ninvisible(dev.off())\n```\n\n```{r incl}\nknitr::include_graphics('made.pdf')\n```\n",
+        &[],
+        true,
+        KnitrFormatConfig::with_defaults("pdf"),
+    );
+    let incl = &result.pieces[1];
+    let read = |p: &str| std::fs::read(dir.path().join(p)).ok();
+    let mapped = super::pieces_map::pieces_to_cell(incl, &read).expect("maps");
+    assert!(matches!(
+        &mapped.1.outputs[0],
+        crate::presenter::output::CellOutput::DisplayData { data, .. }
+            if data.contains_key("application/pdf")
+    ));
+}
+
+#[test]
+fn raw_latex_results_are_recorded_and_their_signal_pinned() {
+    // Records what survives `knit_print` for LaTeX-producing results, which decides the
+    // classification rule (plan 9.3, Phase 2). The assertions pin today's behavior.
+    if !r_available("raw_latex_results_are_recorded_and_their_signal_pinned") {
+        return;
+    }
+    let (c, _dir) = captured_under(
+        "pdf",
+        "```{r t}\nknitr::kable(data.frame(a = 1), format = 'latex')\n```\n",
+    );
+    let asis = asis_pieces(&c);
+    assert_eq!(asis.len(), 1, "{:?}", c.pieces);
+    assert!(asis[0].0.contains("\\begin{tabular}"), "{}", asis[0].0);
+    // no signal survives `knit_print` (see `kableextra_latex_carries_no_mime_signal`)
+    assert_eq!(asis[0].1, "text/markdown");
+}
+
+#[test]
+fn an_animated_chunk_under_pdf_records_the_latex_block() {
+    if !r_available("an_animated_chunk_under_pdf_records_the_latex_block") {
+        return;
+    }
+    let (c, _dir) = captured_under("pdf", ANIMATE_CHUNK);
+    let asis = asis_pieces(&c);
+    assert!(
+        asis.iter()
+            .any(|(t, m)| *m == "text/latex" && t.contains("\\animategraphics")),
+        "{:?}",
+        c.pieces
+    );
+}
+
+#[test]
+fn an_htmlwidget_under_pdf_is_recorded_somehow() {
+    // Records what the capture yields for a widget under a LaTeX target (plan 9.3): knitr
+    // screenshots it (`screenshot.force`) through webshot2, which needs Chrome.
+    if !r_available("an_htmlwidget_under_pdf_is_recorded_somehow") {
+        return;
+    }
+    // knitr 1.50 screenshots through `webshot`, which needs PhantomJS (it does not use
+    // webshot2/Chrome); without it the screenshot fails and the piece stays a widget list.
+    let phantom = Command::new("Rscript")
+        .args(["-e", "quit(status = !webshot::is_phantomjs_installed())"])
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !phantom {
+        eprintln!("SKIP: PhantomJS not installed, the widget screenshot cannot run here");
+        return;
+    }
+    let (c, _dir) = captured_under(
+        "pdf",
+        "```{r w}\nleaflet::addTiles(leaflet::leaflet())\n```\n",
+    );
+    assert!(
+        !c.pieces
+            .iter()
+            .any(|p| matches!(p, KnitrPiece::Other { .. })),
+        "a widget screenshot must not make the chunk a fallback: {:?}",
+        c.pieces
+    );
+    assert!(
+        c.pieces
+            .iter()
+            .any(|p| matches!(p, KnitrPiece::Plot { .. } | KnitrPiece::ImagePaths { .. })),
+        "the screenshot is an image piece: {:?}",
+        c.pieces
+    );
+}
+
+#[test]
+fn an_animation_still_records_the_animate_dependency_under_capture() {
+    if !r_available("an_animation_still_records_the_animate_dependency_under_capture") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let result = execute_with_format(
+        dir.path(),
+        ANIMATE_CHUNK,
+        &[],
+        true,
+        KnitrFormatConfig::with_defaults("pdf"),
+    );
+    let includes = result.includes.expect("animate include under capture");
+    let header = includes.include_in_header.first().expect("in-header file");
+    assert!(std::fs::read_to_string(header).unwrap().contains("animate"));
+}
+
+#[test]
+fn an_html_animation_keeps_its_plot_pieces() {
+    if !r_available("an_html_animation_keeps_its_plot_pieces") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let result = execute_with_format(
+        dir.path(),
+        ANIMATE_CHUNK,
+        &[],
+        true,
+        KnitrFormatConfig::with_defaults("html"),
+    );
+    let plots = result.pieces[0]
+        .pieces
+        .iter()
+        .filter(|p| matches!(p, KnitrPiece::Plot { .. }))
+        .count();
+    assert_eq!(plots, 2, "{:?}", result.pieces[0].pieces);
+}
+
+#[test]
+fn kableextra_latex_carries_no_mime_signal() {
+    // Pins the Phase 2 finding: the `format` attribute of `knitr_kable` does not survive
+    // `knit_print`, so R cannot classify raw LaTeX; plan 9.2's scanner fences it.
+    if !r_available("kableextra_latex_carries_no_mime_signal") {
+        return;
+    }
+    let (c, _dir) = captured_under(
+        "pdf",
+        "```{r t}\nknitr::kable(data.frame(a = 1), format = 'latex')\n```\n",
+    );
+    let asis = asis_pieces(&c);
+    assert_eq!(asis[0].1, "text/markdown");
+}

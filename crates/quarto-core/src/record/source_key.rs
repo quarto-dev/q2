@@ -10,7 +10,7 @@
 //! `execute: record-sources` is a **comma-separated scalar** (`positron,engine`),
 //! read **before any pipeline runs**, because the `q2` source is read from disk
 //! and the engine decision comes first. [`resolve_record_sources`] reads it from
-//! the layers [`collect_metadata_layers`] collects (project, directory,
+//! the layers [`EarlyMetadata`] holds (project, directory,
 //! document, runtime), parsing only front matter, so it is cheap enough per
 //! keystroke and compiles for wasm.
 //!
@@ -42,9 +42,8 @@ use std::path::{Component, Path, PathBuf};
 use quarto_system_runtime::SystemRuntime;
 
 use super::sources::{RecordSource, RecordSources};
-use crate::metadata_layers::{
-    DocumentLayer, LayerInputs, LayerKind, collect_metadata_layers, layered_value,
-};
+use crate::early::{DocumentLocation, EarlyMetadata, RECORD_SOURCES};
+use crate::metadata_layers::LayerKind;
 use crate::project::ProjectContext;
 
 /// The key's name as every message spells it.
@@ -175,19 +174,18 @@ pub fn resolve_record_sources(
             &read
         }
     };
-    let layers = collect_metadata_layers(&LayerInputs {
-        project,
-        document_path: doc_path,
-        document_dir: doc_path.parent().map(Path::to_path_buf).unwrap_or_default(),
-        document: DocumentLayer::Content(content),
-        extensions: None,
-        target_format: None,
-        is_book: false,
-        runtime,
-    });
+    let early = EarlyMetadata::build(
+        Some(DocumentLocation {
+            project,
+            runtime,
+            path: doc_path,
+        }),
+        content,
+        None,
+    );
     let include_runtime = matches!(trust, Trust::Override);
-    let found = layered_value(&layers, &KEY_PATH, include_runtime).filter(|(v, _)| !v.is_null());
-    let Some((value, layer)) = found else {
+    let found = early.get(&RECORD_SOURCES, None, include_runtime);
+    let Some(found) = found else {
         let sources = match trust {
             Trust::Override => command.default_list(),
             Trust::Ceiling { allowed } => allowed.clone(),
@@ -198,7 +196,7 @@ pub fn resolve_record_sources(
             notes: Vec::new(),
         });
     };
-    let Some(text) = value.as_plain_text() else {
+    let Some(text) = found.value.as_plain_text() else {
         return Err(SourceKeyError(format!(
             "`{RECORD_SOURCES_KEY}` must be a comma-separated string such as `q2,engine`, not a \
              list or a map"
@@ -207,7 +205,7 @@ pub fn resolve_record_sources(
 
     let (sources, notes) = resolve_entries(
         &text,
-        &layer.base_dir,
+        &found.base_dir,
         &project.dir,
         runtime,
         command,
@@ -215,7 +213,7 @@ pub fn resolve_record_sources(
     )?;
     Ok(ResolvedSources {
         sources,
-        origin: Some(layer.kind),
+        origin: Some(found.kind),
         notes,
     })
 }
@@ -522,7 +520,9 @@ mod tests {
 
     #[test]
     fn early_reader_agrees_with_the_merged_metadata() {
-        use crate::metadata_layers::{MetadataLayer, collect_metadata_layers};
+        use crate::metadata_layers::{
+            DocumentLayer, LayerInputs, MetadataLayer, collect_metadata_layers,
+        };
         use quarto_config::MergedConfig;
         let f = fx(
             "execute:\n  record-sources: positron\n",
@@ -769,5 +769,63 @@ mod tests {
         .unwrap();
         assert_eq!(labels(&r), ["engine"]);
         assert!(r.notes[0].warning && r.notes[0].text.contains("./local"));
+    }
+
+    #[test]
+    fn include_runtime_false_ignores_request_metadata_and_the_host_list_comes_from_dash_m() {
+        // The host's list is read from the runtime metadata alone, at command start.
+        let host_meta = key("q2,engine");
+        let host = host_record_sources(
+            Some(&host_meta),
+            &PathBuf::new(),
+            &PathBuf::new(),
+            &MetaRuntime::new(None),
+            &CommandSources::PROVIDE_HUB,
+        )
+        .unwrap();
+        assert_eq!(labels(&host), ["q2", "engine"]);
+        assert_eq!(host.origin, Some(LayerKind::Runtime));
+
+        // A guest document sets nothing; request metadata carries a different
+        // list. Under the ceiling, request metadata is not read as the guest's.
+        let f = fx("", "", "");
+        let r = read(
+            &f,
+            key("engine"),
+            &CommandSources::PROVIDE_HUB,
+            Trust::Ceiling {
+                allowed: &host.sources,
+            },
+        )
+        .unwrap();
+        assert_eq!(labels(&r), ["q2", "engine"]);
+        assert_eq!(r.origin, None);
+
+        // The same metadata under `Override` is the author's own value.
+        let r = read(
+            &f,
+            key("engine"),
+            &CommandSources::PROVIDE_HUB,
+            Trust::Override,
+        )
+        .unwrap();
+        assert_eq!(labels(&r), ["engine"]);
+        assert_eq!(r.origin, Some(LayerKind::Runtime));
+    }
+
+    /// Plan 1.3: the early view is the one lookup mechanism, so this module
+    /// collects no layers itself (the plan 1.2 guard on `format_resolution.rs`
+    /// has the same shape).
+    #[test]
+    fn the_reader_does_not_collect_layers_or_look_values_up_itself() {
+        let src = include_str!("source_key.rs");
+        let production = src.split("#[cfg(all(test").next().unwrap();
+        for forbidden in ["collect_metadata_layers(", "layered_value("] {
+            // Built from parts so the guard's own text does not match.
+            assert!(
+                !production.contains(forbidden),
+                "source_key.rs must not call {forbidden}"
+            );
+        }
     }
 }

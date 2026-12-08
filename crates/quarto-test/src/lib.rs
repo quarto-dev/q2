@@ -27,6 +27,21 @@
 //! ---
 //! ```
 //!
+//! ## Assertions on LaTeX output
+//!
+//! `ensureFileRegexMatches` reads the `.tex` of a `format: latex` render;
+//! `ensureLatexFileRegexMatches` reads the kept `.tex` beside a compiled
+//! `pdf` or `beamer` render (the document sets `keep-tex: true`). A test key
+//! is the requested `--to` string, so `latex-smart` and `beamer+without` work.
+//! A `pdf` or `beamer` key needs a TeX engine: without one the spec is skipped
+//! with a reason, and with `QUARTO_REQUIRE_TEX=1` it fails. A spec tagged
+//! `expect-fail: "plan <id>: ..."` is reported as an expected failure and
+//! fails the run once it starts to pass.
+//!
+//! **Regex dialect.** Quarto 1 compiles each pattern as a JavaScript `RegExp`
+//! with the `m` flag. Here patterns are Rust `regex` patterns with `(?m)`: no
+//! lookaround and no backreferences. Ported documents use the shared subset.
+//!
 //! ## Usage
 //!
 //! ```ignore
@@ -41,12 +56,18 @@
 //! ```
 
 mod assertions;
+pub mod fixture_manifest;
 mod runner;
+pub mod skip_ledger;
 mod spec;
+pub mod tex_gate;
+pub mod tex_sandbox;
 
 pub use assertions::{Assertion, VerifyContext};
 pub use runner::{
-    ProjectRenderCache, TestResult, TestSummary, run_test_file, run_test_file_with_project_cache,
-    run_test_files,
+    ExpectedFailureDetail, ProjectRenderCache, SkippedFormat, TestResult, TestSummary,
+    run_test_file, run_test_file_with_project_cache, run_test_files,
 };
+pub use skip_ledger::{skip_allowed, skip_tex, tex_gate_or_skip};
 pub use spec::{RunConfig, TestSpec};
+pub use tex_gate::{TexGate, Tool, tex_gate, tex_gate_status};

@@ -1,0 +1,227 @@
+  ⊘ tex/book/chapter-prefix/appendix.qmd (skipped: no test specifications found)
+  ⊘ tex/book/chapter-prefix/chapter1.qmd (skipped: no test specifications found)
+  ⊘ tex/book/chapter-prefix/chapter2.qmd (skipped: no test specifications found)
+  ✓ tex/book/chapter-prefix/index.qmd
+  ⊘ tex/book/chapters-parts/appendix.qmd (skipped: no test specifications found)
+  ⊘ tex/book/chapters-parts/chapter1.qmd (skipped: no test specifications found)
+  ⊘ tex/book/chapters-parts/chapter2.qmd (skipped: no test specifications found)
+  ✓ tex/book/chapters-parts/index.qmd
+  ⊘ tex/book/crossref-bib/appendix.qmd (skipped: no test specifications found)
+  ⊘ tex/book/crossref-bib/chapter1.qmd (skipped: no test specifications found)
+  ⊘ tex/book/crossref-bib/chapter2.qmd (skipped: no test specifications found)
+  ✓ tex/book/crossref-bib/index.qmd
+  ⊘ tex/book/pdf-book/appendix.qmd (skipped: no test specifications found)
+  ⊘ tex/book/pdf-book/chapter1.qmd (skipped: no test specifications found)
+  ⊘ tex/book/pdf-book/chapter2.qmd (skipped: no test specifications found)
+  ✓ tex/book/pdf-book/index.qmd
+  ✓ tex/layout/placeholder.qmd
+  ✓ tex/new/ansi-colors-latex.qmd
+  ✓ tex/new/author-maps-beamer.qmd
+  ✓ tex/new/author-single-beamer.qmd
+  ✓ tex/new/author-single-latex.qmd
+  ✓ tex/new/author-strings-latex.qmd
+  ✓ tex/new/beamer-frames-latex.qmd
+  ~ tex/new/brand/brand-latex-xfail.qmd [latex] expected failure: plan 3.6: the brand shortcode is unknown to q2 (Q-16-3); Quarto 1 resolves {{< brand color ... >}} in every format
+  ✓ tex/new/callout-crossref-latex-xfail.qmd
+  ✓ tex/new/callout-crossref-latex.qmd
+  ✓ tex/new/callout-variants-latex.qmd
+  ✓ tex/new/callouts-latex.qmd
+  ✓ tex/new/caption-footnote-latex.qmd
+  ✓ tex/new/caption-location-bottom-latex.qmd
+  ✓ tex/new/caption-location-latex.qmd
+  ⊘ tex/new/cell-options-latex.qmd (skipped: tests.run.requires: 'jupyter' runtime not available on this machine)
+  ✓ tex/new/cell-output-latex.qmd
+  ✓ tex/new/citation-margin-latex-xfail.qmd
+  ✓ tex/new/class-geometry-latex.qmd
+  ✓ tex/new/code-annotations-latex.qmd
+  ✓ tex/new/code-blocks-latex.qmd
+  ✓ tex/new/code-border-left-latex.qmd
+  ✓ tex/new/code-filename-latex.qmd
+  ✓ tex/new/code-listings-package-idiomatic-latex.qmd
+  ✓ tex/new/code-listings-package-latex-caption-xfail.qmd
+  ✓ tex/new/code-listings-package-latex.qmd
+  ✓ tex/new/fig-align-latex.qmd
+  ✓ tex/new/fig-env-front-matter-latex.qmd
+  ✓ tex/new/fig-pos-element-latex.qmd
+  ✓ tex/new/fig-pos-front-matter-latex.qmd
+  ✓ tex/new/footnotes-latex-xfail.qmd
+  ✓ tex/new/footnotes-latex.qmd
+  ✓ tex/new/headings-latex.qmd
+  ✓ tex/new/hyperlinks-latex-xfail.qmd
+  ✓ tex/new/hyperlinks-latex.qmd
+  ✓ tex/new/images-latex-xfail.qmd
+  ✓ tex/new/images-latex.qmd
+  ✓ tex/new/includes-file-latex.qmd
+  ✓ tex/new/includes-latex-xfail.qmd
+  ✓ tex/new/includes-latex.qmd
+  ✓ tex/new/knitr-cell-options-latex.qmd
+  ✓ tex/new/knitr-figure-latex-xfail.qmd
+  ✓ tex/new/knitr-figure-latex.qmd
+  ✓ tex/new/koma-article-latex.qmd
+  ✓ tex/new/koma-defaults-latex.qmd
+  ✓ tex/new/koma-options-latex.qmd
+  ~ tex/new/lang-babel-latex-xfail.qmd [latex] expected failure: plan 5.2: the table-of-contents title is not localized: the preamble keeps `Table of contents` where Quarto 1 writes `Inhaltsverzeichnis` (the localized cross-reference prefix is split into lang-babel-xref-latex.qmd and passes)
+  ✓ tex/new/lang-babel-latex.qmd
+  ✓ tex/new/lang-babel-xref-latex.qmd
+  ✓ tex/new/lists-quotes-latex.qmd
+  ✓ tex/new/margin-latex.qmd
+  ✓ tex/new/math-latex-xfail.qmd
+  ✓ tex/new/math-latex.qmd
+  ✓ tex/new/panel-tabset-latex.qmd
+  ✓ tex/new/pdf-callout-order-latex.qmd
+  ✓ tex/new/pdf-callouts-latex.qmd
+  ✓ tex/new/pdf-citation-margin-latex-xfail.qmd
+  ✓ tex/new/pdf-citations-latex.qmd
+  ✓ tex/new/pdf-column-page-latex.qmd
+  ✓ tex/new/pdf-column-screen-latex.qmd
+  ✓ tex/new/pdf-crossref-numbers-latex.qmd
+  ✓ tex/new/pdf-crossref-section-latex-xfail.qmd
+  ✓ tex/new/pdf-engines-fonts-latex.qmd
+  ✓ tex/new/pdf-heading-shift-latex.qmd
+  ✓ tex/new/pdf-index-latex.qmd
+  ✓ tex/new/pdf-landscape-latex.qmd
+  ✓ tex/new/pdf-margin-div-latex.qmd
+  ✓ tex/new/pdf-margin-figure-latex.qmd
+  ✓ tex/new/pdf-margin-position-latex.qmd
+  ✓ tex/new/pdf-margin-position-lualatex-latex.qmd
+  ✓ tex/new/pdf-margin-position-xelatex-latex.qmd
+  ✓ tex/new/pdf-margin-table-latex.qmd
+  ✓ tex/new/pdf-metadata-latex-xfail.qmd
+  ✓ tex/new/pdf-metadata-latex.qmd
+  ✓ tex/new/pdf-metadata-special-latex.qmd
+  ✓ tex/new/pdf-positions-latex.qmd
+  ✓ tex/new/pdf-section-numbers-latex.qmd
+  ✓ tex/new/pdf-sidenote-latex.qmd
+  ✓ tex/new/pdf-table-caption-bottom-latex.qmd
+  ✓ tex/new/pdf-table-caption-top-latex.qmd
+  ✓ tex/new/pdf-tabset-latex.qmd
+  ✓ tex/new/pdf-tagged-positions-latex.qmd
+  ✓ tex/new/pdf-text-latex-xfail.qmd
+  ✓ tex/new/pdf-text-latex.qmd
+  ✓ tex/new/pdf-theorem-ref-number-latex-xfail.qmd
+  ✓ tex/new/pdf-toc-lof-latex.qmd
+  ✓ tex/new/ported/captionless-margin-image.qmd
+  ✓ tex/new/ported/figure-div-xfail.qmd
+  ✓ tex/new/ported/figure-div.qmd
+  ✓ tex/new/ported/highlight-github-pdf.qmd
+  ✓ tex/new/ported/highlight-vimdark-pdf.qmd
+  ✓ tex/new/ported/svg-with-rsvg/index.qmd
+  ✓ tex/new/ported/svg-with-rsvg-with-pdf/index.qmd
+  ✓ tex/new/ported/svg-with-rsvg-with-pdf-xfail/index.qmd
+  ✓ tex/new/ported/svg-without-rsvg-no-pdf/index.qmd
+  ~ tex/new/ported/svg-without-rsvg-no-pdf-xfail/index.qmd [latex] expected failure: D3: bd-llaur1zv, the pdf-images.lua warning is printed only when the process cwd is the document directory; the harness runs from the crate directory
+  ✓ tex/new/section-numbering-latex.qmd
+  ✓ tex/new/section-numbering-off-latex.qmd
+  ✓ tex/new/subfigures-latex-xfail.qmd
+  ✓ tex/new/subfigures-latex.qmd
+  ✓ tex/new/syntax-highlighting-latex.qmd
+  ✓ tex/new/syntax-highlighting-none-key-latex.qmd
+  ✓ tex/new/syntax-highlighting-none-latex.qmd
+  ✓ tex/new/tables-latex-xfail.qmd
+  ✓ tex/new/tables-latex.qmd
+  ✓ tex/new/theorems-latex-xfail.qmd
+  ✓ tex/new/theorems-latex.qmd
+  ✓ tex/new/title-block-latex-xfail.qmd
+  ✓ tex/new/title-block-latex.qmd
+  ✓ tex/new/toc-lists-latex-xfail.qmd
+  ✓ tex/new/toc-lists-latex.qmd
+  ✓ tex/new/wide-columns-latex.qmd
+  ✓ tex/q1/2023/01/03/code-annote-latex.qmd
+  ✓ tex/q1/2023/03/01/issue-4568-xfail.qmd
+  ✓ tex/q1/2023/03/01/issue-4568.qmd
+  ✓ tex/q1/2023/03/07/callout-footnote.qmd
+  ✓ tex/q1/2023/03/17/4867.qmd
+  ✓ tex/q1/2023/09/19/issue-2492-b.qmd
+  ✓ tex/q1/2023/09/22/beamer-numsec.qmd
+  ✓ tex/q1/2023/09/27/7041-d.qmd
+  ✓ tex/q1/2023/09/27/7041-e.qmd
+  ✓ tex/q1/2023/11/02/7262.qmd
+  ✓ tex/q1/2023/11/13/7534.qmd
+  ✓ tex/q1/2023/11/14/7568.qmd
+  ✓ tex/q1/2023/11/21/7655-xfail.qmd
+  ✓ tex/q1/2023/11/21/7655.qmd
+  ⊘ tex/q1/2023/12/19/7045.qmd (skipped: tests.run.requires: 'jupyter' runtime not available on this machine)
+  ✓ tex/q1/2024/01/10/8206.qmd
+  ✓ tex/q1/2024/02/08/latex-escape.qmd
+  ✓ tex/q1/2024/02/14/8733.qmd
+  ✓ tex/q1/2024/05/06/9593.qmd
+  ✓ tex/q1/2024/06/10/9243-b.qmd
+  ✓ tex/q1/2024/06/21/10091.qmd
+  ~ tex/q1/2024/09/26/issue-10894-3-xfail.qmd [latex] expected failure: plan 4.2: a custom `crossref-tip-prefix` and the language `callout-tip-title` are not applied to the callout title (it reads `Tip`); the cross-reference form is fixed by plan 1.2, so this is a callout-title gap
+  ✓ tex/q1/2024/09/26/issue-10894-3.qmd
+  ~ tex/q1/2025/03/31/383-xfail.qmd [html] expected failure: plan 3.6: the HTML math is not written with the equation tag (`x + z \tag{1}`) the Lua filter's edit and numbering should produce
+  ✓ tex/q1/2025/03/31/383.qmd
+  ⊘ tex/q1/2025/11/10/13661.qmd (skipped: q2 does not run {mermaid} cells (Q-2-58); see the manifest difference)
+  ⊘ tex/q1/2025/11/12/issue-13667.qmd (skipped: tests.run.requires: 'jupyter' runtime not available on this machine)
+  ✓ tex/q1/2025/12/09/13775-beamer-variants.qmd
+  ✓ tex/q1/2025/12/09/13775-latex-variants.qmd
+  ✓ tex/q1/2026/02/03/syntax-highlighting-none-code-annotations-no-shaded.qmd
+  ✓ tex/q1/2026/02/03/syntax-highlighting-none-code-annotations.qmd
+  ✓ tex/q1/2026/02/04/issue-13992-figure.qmd
+  ✓ tex/q1/2026/02/04/issue-13992-listing.qmd
+  ✓ tex/q1/2026/02/04/issue-13992-nested-callout.qmd
+  ✓ tex/q1/2026/02/04/issue-13992-table.qmd
+  ✓ tex/q1/2026/02/11/issue-14017.qmd
+  ⊘ tex/q1/2026/02/12/mermaid-multi-diagram.qmd (skipped: headless Chrome hangs for minutes; see the corpus README)
+  ✓ tex/q1/2026/06/01/14553.qmd
+  ✓ tex/q1/2026/06/30/14575-xfail.qmd
+  ✓ tex/q1/2026/06/30/14575.qmd
+  ✓ tex/q1/2026/07/22/beamer-logooptions.qmd
+  ✓ tex/q1/2026/07/30/14741-raw-latex.qmd
+  ✓ tex/q1/2026/07/30/14741.qmd
+  ✓ tex/q1/2026/10/05/issue-14982-level-two.qmd
+  ✓ tex/q1/2026/10/05/issue-14982.qmd
+  ✓ tex/q1/article-layout/margin-citations/citation-margin-biblatex.qmd
+  ✓ tex/q1/article-layout/margin-citations/citation-margin-citeproc.qmd
+  ✓ tex/q1/article-layout/margin-citations/citation-margin-natbib.qmd
+  ✓ tex/q1/article-layout/tables/compute-table-margin.qmd
+  ✓ tex/q1/citations/biblatex-refs-position.qmd
+  ✓ tex/q1/citations/citeproc-refs-position.qmd
+  ✓ tex/q1/citations/natbib-refs-position.qmd
+  ✓ tex/q1/conditional-content/when-format.qmd
+  ✓ tex/q1/crossrefs/equations/equations-alt.qmd
+  ✓ tex/q1/crossrefs/float/empty-figure-content.qmd
+  ✓ tex/q1/crossrefs/float/latex/latex-fig-title.qmd
+  ✓ tex/q1/crossrefs/float/latex/latex-float-1.qmd
+  ✓ tex/q1/crossrefs/float/latex/latex-float-2.qmd
+  ✓ tex/q1/crossrefs/float/latex/latex-float-3.qmd
+  ✓ tex/q1/crossrefs/float/latex/latex-float-4.qmd
+  ✓ tex/q1/crossrefs/float/latex/latex-float-5.qmd
+  ✓ tex/q1/crossrefs/float/latex/latex-listings-1.qmd
+  ✓ tex/q1/crossrefs/float/latex/latex-longtable-fixup-no-cap-no-crossref.qmd
+  ⊘ tex/q1/crossrefs/float/latex/latex-margin-figure.qmd (skipped: tests.run.requires: 'jupyter' runtime not available on this machine)
+  ✓ tex/q1/crossrefs/float/latex/latex-raw-table-env-1.qmd
+  ✓ tex/q1/crossrefs/float/latex/latex-raw-table-env-2.qmd
+  ✓ tex/q1/crossrefs/float/latex/latex-raw-table-env-no-tbl-label.qmd
+  ✓ tex/q1/crossrefs/theorem/proof-rendering.qmd
+  ✓ tex/q1/landscape/landscape.qmd
+  ✓ tex/q1/latex/empty-latex-div.qmd
+  ✓ tex/q1/latex/syntax-highlighting/idiomatic.qmd
+  ✓ tex/q1/latex/table-captions-bottom-xfail.qmd
+  ✓ tex/q1/latex/table-captions-bottom.qmd
+  ~ tex/q1/pdf-standard/caption-not-alt-ua-xfail.qmd [pdf] expected failure: plan 3.6: q2 does not report the missing alt text: tinytex-rs v0.2.1 cannot parse tagpdf warning wrapped after Using (fix: tinytex-rs 9af1dba on fix/tagpdf-using-wrap, awaiting push, tag and pin bump)
+  ✓ tex/q1/pdf-standard/caption-not-alt-ua.qmd
+  ✓ tex/q1/pdf-standard/latex-combined.qmd
+  ✓ tex/q1/pdf-standard/latex-multi-standard.qmd
+  ✓ tex/q1/pdf-standard/latex-pdfa-accessible.qmd
+  ✓ tex/q1/pdf-standard/latex-pdfa1b.qmd
+  ✓ tex/q1/pdf-standard/latex-pdfa3b.qmd
+  ✓ tex/q1/pdf-standard/latex-pdfversion.qmd
+  ✓ tex/q1/pdf-standard/latex-ua1-filtered-xfail.qmd
+  ✓ tex/q1/pdf-standard/latex-ua1-filtered.qmd
+  ✓ tex/q1/pdf-standard/latex-unsupported-warning-xfail.qmd
+  ✓ tex/q1/pdf-standard/latex-unsupported-warning.qmd
+  ✓ tex/q1/pdf-standard/pdfa-2b.qmd
+  ✓ tex/q1/pdf-standard/pdfversion-numeric.qmd
+  ✓ tex/q1/pdf-standard/ua-compliant.qmd
+  ✓ tex/q1/pdf-standard/ua-figure-missing-alt.qmd
+  ✓ tex/q1/pdf-standard/ua-image-alt-text-xfail.qmd
+  ✓ tex/q1/pdf-standard/ua-image-alt-text.qmd
+  ✓ tex/q1/pdf-standard/ua-math-test.qmd
+  ✓ tex/q1/pdf-standard/ua-math-with-alt-xfail.qmd
+  ✓ tex/q1/pdf-standard/ua-math-with-alt.qmd
+  ✓ tex/q1/pdf-standard/ua-missing-alt.qmd
+  ~ tex/q1/pdf-standard/ua-missing-title-xfail.qmd [pdf] expected failure: D2: deferred, not planned (bd-ejvwhtiz); q2 does not run veraPDF, which Quarto 1 uses to print the validation warning
+  ✓ tex/q1/pdf-standard/ua-missing-title.qmd
+  ✓ tex/q1/pdf-standard/ua2-unlabeled-figure-caption.qmd
+Results: 201 passed, 18 skipped, 7 expected failures, 0 failed

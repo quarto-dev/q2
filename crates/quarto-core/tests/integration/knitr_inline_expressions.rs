@@ -82,8 +82,9 @@ fn doc(body: &str) -> String {
 #[test]
 fn brace_spelling_is_evaluated_in_prose_and_attributes() {
     if !knitr_available() {
-        eprintln!(
-            "SKIP: knitr not available — brace_spelling_is_evaluated_in_prose_and_attributes"
+        quarto_test::skip_allowed(
+            "r-knitr",
+            "SKIP: knitr not available — brace_spelling_is_evaluated_in_prose_and_attributes",
         );
         return;
     }
@@ -127,8 +128,9 @@ fn brace_spelling_is_evaluated_in_prose_and_attributes() {
 #[test]
 fn classic_spelling_is_evaluated_in_prose_and_attributes() {
     if !knitr_available() {
-        eprintln!(
-            "SKIP: knitr not available — classic_spelling_is_evaluated_in_prose_and_attributes"
+        quarto_test::skip_allowed(
+            "r-knitr",
+            "SKIP: knitr not available — classic_spelling_is_evaluated_in_prose_and_attributes",
         );
         return;
     }
@@ -162,7 +164,10 @@ fn classic_spelling_is_evaluated_in_prose_and_attributes() {
 #[test]
 fn brace_spelling_escapes_markdown_in_the_value() {
     if !knitr_available() {
-        eprintln!("SKIP: knitr not available — brace_spelling_escapes_markdown_in_the_value");
+        quarto_test::skip_allowed(
+            "r-knitr",
+            "SKIP: knitr not available — brace_spelling_escapes_markdown_in_the_value",
+        );
         return;
     }
     let tmp = TempDir::new().unwrap();
@@ -183,7 +188,10 @@ fn brace_spelling_escapes_markdown_in_the_value() {
 #[test]
 fn classic_spelling_inserts_the_value_as_markdown() {
     if !knitr_available() {
-        eprintln!("SKIP: knitr not available — classic_spelling_inserts_the_value_as_markdown");
+        quarto_test::skip_allowed(
+            "r-knitr",
+            "SKIP: knitr not available — classic_spelling_inserts_the_value_as_markdown",
+        );
         return;
     }
     let tmp = TempDir::new().unwrap();
@@ -200,7 +208,10 @@ fn classic_spelling_inserts_the_value_as_markdown() {
 #[test]
 fn as_is_makes_the_two_spellings_equivalent() {
     if !knitr_available() {
-        eprintln!("SKIP: knitr not available — as_is_makes_the_two_spellings_equivalent");
+        quarto_test::skip_allowed(
+            "r-knitr",
+            "SKIP: knitr not available — as_is_makes_the_two_spellings_equivalent",
+        );
         return;
     }
     let tmp = TempDir::new().unwrap();
@@ -235,7 +246,10 @@ fn as_is_makes_the_two_spellings_equivalent() {
 #[test]
 fn null_values_render_per_spelling() {
     if !knitr_available() {
-        eprintln!("SKIP: knitr not available — null_values_render_per_spelling");
+        quarto_test::skip_allowed(
+            "r-knitr",
+            "SKIP: knitr not available — null_values_render_per_spelling",
+        );
         return;
     }
     let tmp = TempDir::new().unwrap();
@@ -288,8 +302,9 @@ fn null_values_render_per_spelling() {
 #[test]
 fn nested_executable_fence_is_not_eaten_by_the_inline_pass() {
     if !knitr_available() {
-        eprintln!(
-            "SKIP: knitr not available — nested_executable_fence_is_not_eaten_by_the_inline_pass"
+        quarto_test::skip_allowed(
+            "r-knitr",
+            "SKIP: knitr not available — nested_executable_fence_is_not_eaten_by_the_inline_pass",
         );
         return;
     }
@@ -329,8 +344,9 @@ fn nested_executable_fence_is_not_eaten_by_the_inline_pass() {
 #[test]
 fn brace_expression_still_evaluated_next_to_a_display_fence() {
     if !knitr_available() {
-        eprintln!(
-            "SKIP: knitr not available — brace_expression_still_evaluated_next_to_a_display_fence"
+        quarto_test::skip_allowed(
+            "r-knitr",
+            "SKIP: knitr not available — brace_expression_still_evaluated_next_to_a_display_fence",
         );
         return;
     }

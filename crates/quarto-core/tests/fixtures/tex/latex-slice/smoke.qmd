@@ -1,0 +1,46 @@
+---
+title: Thin slice smoke
+bibliography: refs.bib
+---
+
+## Callout
+
+::: {.callout-note}
+## A note
+Callout body text.
+:::
+
+## Float and cross reference
+
+![A figure caption](fig.png){#fig-one}
+
+See @fig-one.
+
+![A margin caption](fig.png){#fig-two fig-cap-location="margin"}
+
+## Table
+
+| a | b |
+|---|---|
+| 1 | 2 |
+
+: A table caption {#tbl-one}
+
+## Citation
+
+As Knuth wrote [@knuth84].
+
+## Margin content
+
+::: {.column-margin}
+Margin note text.
+:::
+
+## Code annotation
+
+```python
+x = 1 # <1>
+y = 2 # <2>
+```
+1. Sets x.
+2. Sets y.

@@ -268,6 +268,7 @@ async fn boot_rig_with(
         engine_registry: None,
         engine_policy: Default::default(),
         record_sources: quarto_core::record::RecordSources::preview_default(),
+        tex_deadline: Some(quarto_preview::DEFAULT_TEX_DEADLINE),
         resource_html_files: Vec::new(),
         cache_dir: None,
         allow_edit: false,
@@ -406,7 +407,14 @@ async fn matching_manifest_serves_assets_locally() {
 
     // The dynamic traffic tunnels: `/health`, `/api/preview/config`,
     // `/auth/me` all reach the host and answer as the host would.
-    for path in ["/health", "/api/preview/config", "/auth/me"] {
+    // (`/api/preview/status` is plan 8.3's TeX progress poll: it crosses like the other
+    // `/api/*` routes, and the host answers it.)
+    for path in [
+        "/health",
+        "/api/preview/config",
+        "/api/preview/status?path=index.qmd",
+        "/auth/me",
+    ] {
         let guest = raw_http(rig.guest, "GET", path, &[]).await;
         let host = raw_http(rig.hub, "GET", path, &[]).await;
         assert_eq!(guest.status, host.status, "{path}: status");
@@ -422,7 +430,13 @@ async fn matching_manifest_serves_assets_locally() {
 
     // The host saw the dynamic requests — and ZERO asset requests.
     let entries = rig.log.entries();
-    for path in ["/health", "/api/preview/config", "/auth/me", "/ws"] {
+    for path in [
+        "/health",
+        "/api/preview/config",
+        "/api/preview/status?path=index.qmd",
+        "/auth/me",
+        "/ws",
+    ] {
         assert!(
             entries.iter().any(|e| e == &format!("GET {path}")),
             "the host must have seen GET {path}; log: {entries:?}"

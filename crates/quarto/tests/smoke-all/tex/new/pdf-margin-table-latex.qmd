@@ -1,0 +1,23 @@
+---
+title: Margin table in the PDF
+format:
+  pdf:
+    keep-tex: true
+_quarto:
+  tests:
+    pdf:
+      noErrors: default
+      ensurePdfTextPositions:
+        - - subject: {text: MARGCELL, role: Decoration}
+            relation: rightOf
+            object: {text: BODYLINE, role: Decoration}
+            byMin: 5
+---
+
+BODYLINE is a paragraph whose line runs the full text width, long enough that the text block reaches its right edge before the sentence ends, so the margin lies beyond it.
+
+::: {.column-margin}
+| A | B |
+|---|---|
+| MARGCELL | 1 |
+:::

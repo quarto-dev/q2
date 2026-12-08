@@ -10,6 +10,7 @@ import { Repo, DocHandle, updateText, splice, generateAutomergeUrl, parseAutomer
 import type {
   DocumentId,
   StorageId,
+  StorageAdapterInterface,
   DocHandleChangePayload,
 } from '@automerge/automerge-repo';
 import {
@@ -24,7 +25,7 @@ import type { NetworkAdapter } from '@automerge/automerge-repo/slim';
 
 import { StoppableWebSocketClientAdapter } from './StoppableWebSocketClientAdapter.js';
 
-import { buildStorageAdapter } from './storage-adapter.js';
+import { buildStorageAdapter, flushRepoWithStorage } from './storage-adapter.js';
 
 import type {
   IndexDocument,
@@ -270,6 +271,7 @@ export interface ConnectionInfo {
  */
 interface SyncClientState {
   repo: Repo | null;
+  storageAdapter: StorageAdapterInterface | null;
   wsAdapter: NetworkAdapter | null;
   /**
    * The unwrapped websocket adapter (wsAdapter may be a debug-tap
@@ -505,6 +507,7 @@ function defaultFileFilter(path: string): boolean {
 export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: ASTOptions) {
   const state: SyncClientState = {
     repo: null,
+    storageAdapter: null,
     wsAdapter: null,
     rawWsAdapter: null,
     indexHandle: null,
@@ -525,6 +528,18 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
     fileRecoveryInFlight: new Set(),
     recoveryBackoff: DEFAULT_RECOVERY_BACKOFF,
   };
+
+  let generation = 0;
+
+  function operationCancelled(): Error {
+    const error = new Error('Sync client operation was cancelled');
+    error.name = 'AbortError';
+    return error;
+  }
+
+  function assertGeneration(expected: number): void {
+    if (generation !== expected) throw operationCancelled();
+  }
 
   // AST cache: last successful parse per file (for round-tripping)
   const astCache = new Map<string, { source: string; ast: unknown }>();
@@ -688,6 +703,7 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
     serverUrl: string,
     peerTimeoutMs: number | undefined,
     requireOnline: boolean | undefined,
+    operationGeneration: number,
   ): Promise<void> {
     if (peerTimeoutMs === undefined && requireOnline !== true) return;
     const timeoutMs = peerTimeoutMs ?? DEFAULT_REQUIRE_ONLINE_TIMEOUT_MS;
@@ -700,7 +716,7 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
         // Tear down the adapter's reconnect loop before failing — the
         // caller asked for online-or-error, not a background retry it
         // can't observe.
-        await disconnect();
+        if (generation === operationGeneration) await teardown();
         throw new PeerUnavailableError(serverUrl, timeoutMs, peerError);
       }
       syncLog('No peer within the wait budget; continuing without one');
@@ -902,6 +918,7 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
   async function findDoc<T>(docId: DocumentId): Promise<DocHandle<T>> {
     const { attempts, baseDelayMs } = state.findDocRetry;
     const repo = state.repo!;
+    const operationGeneration = generation;
     for (let attempt = 0; ; attempt++) {
       try {
         // Bound each attempt so a slow-to-serve doc aborts fast instead of
@@ -912,14 +929,17 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
         const handle = await repo.find<T>(docId, {
           signal: AbortSignal.timeout(FIND_DOC_ATTEMPT_TIMEOUT_MS),
         });
+        if (state.repo !== repo || generation !== operationGeneration) throw operationCancelled();
         // Watch before waiting on readiness so the change and
         // remote-heads listeners are in place for the first sync
         // exchange (the change handler itself skips the not-ready load).
         state.watchHandle?.(handle as unknown as DocHandle<unknown>);
         await handle.whenReady();
+        if (state.repo !== repo || generation !== operationGeneration) throw operationCancelled();
         applyAuthorId(handle, state.authorId);
         return handle;
       } catch (err) {
+        if (state.repo !== repo || generation !== operationGeneration) throw operationCancelled();
         const message = err instanceof Error ? err.message : String(err);
         const retriable = /unavailable/i.test(message) || isAbortOrTimeoutError(err);
         if (!retriable) throw err;
@@ -938,7 +958,7 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
         if (state.connectedPeers.size === 0) throw err;
         await new Promise((r) => setTimeout(r, baseDelayMs * 2 ** attempt));
         // The connection may have been torn down while we slept.
-        if (state.repo !== repo) throw err;
+        if (state.repo !== repo || generation !== operationGeneration) throw operationCancelled();
       }
     }
   }
@@ -1362,7 +1382,9 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
   // (bd-vm5e5u10). Unavailable documents are tolerated inside
   // syncWithFiles; anything else is surfaced through onError.
   function syncWithFilesHandled(newFiles: FileEntry[]): void {
-    void syncWithFiles(newFiles).catch((err: unknown) => {
+    const operationGeneration = generation;
+    void syncWithFiles(newFiles, operationGeneration).catch((err: unknown) => {
+      if (generation !== operationGeneration) return;
       const error = err instanceof Error ? err : new Error(String(err));
       syncLog('Error syncing files after index change:', error);
       callbacks.onError?.(error);
@@ -1380,7 +1402,10 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
   // Helper: load file documents. One dangling entry must not brick the
   // project (bd-vm5e5u10): unavailable documents are recorded and
   // skipped; other errors still throw (don't mask real bugs).
-  async function loadFileDocuments(files: FileEntry[]): Promise<void> {
+  async function loadFileDocuments(
+    files: FileEntry[],
+    operationGeneration: number,
+  ): Promise<void> {
     if (!state.repo) return;
 
     // Load file docs CONCURRENTLY. Serial loading made the whole connect
@@ -1394,9 +1419,12 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
       files.map(async (file) => {
         try {
           const handle = await findDoc<FileDocument>(normalizeDocId(file.docId) as DocumentId);
+          assertGeneration(operationGeneration);
           await subscribeToFile(file.path, handle);
+          assertGeneration(operationGeneration);
         } catch (err) {
           if (!isUnavailableError(err)) throw err;
+          assertGeneration(operationGeneration);
           markFileUnavailable(file.path, String(file.docId));
         }
       }),
@@ -1420,17 +1448,21 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
   const UNAVAILABLE_RETRY_INTERVAL_MS = 2000;
   const UNAVAILABLE_RETRY_WINDOW_MS = 60000;
 
-  async function retryUnavailableFilesOnce(): Promise<void> {
+  async function retryUnavailableFilesOnce(operationGeneration: number): Promise<void> {
     if (!state.repo || state.unavailableFiles.size === 0) return;
+    assertGeneration(operationGeneration);
     const entries = Array.from(state.unavailableFiles.entries());
     await Promise.all(
       entries.map(async ([path, docId]) => {
         try {
           const handle = await findDoc<FileDocument>(normalizeDocId(docId) as DocumentId);
+          assertGeneration(operationGeneration);
           state.unavailableFiles.delete(path);
           await subscribeToFile(path, handle);
+          assertGeneration(operationGeneration);
         } catch (err) {
           if (!isUnavailableError(err)) throw err;
+          assertGeneration(operationGeneration);
           // Still unavailable — leave the marker for the next poll tick.
         }
       }),
@@ -1443,19 +1475,28 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
   // a peer is present; the deadline bounds the whole effort.
   function startUnavailableRetry(): void {
     if (state.unavailableRetryTimer || state.unavailableFiles.size === 0) return;
+    const operationGeneration = generation;
     const deadline = Date.now() + UNAVAILABLE_RETRY_WINDOW_MS;
     const tick = async (): Promise<void> => {
+      if (generation !== operationGeneration) return;
       state.unavailableRetryTimer = null;
       state.unavailableRetryTicks += 1;
       if (state.unavailableFiles.size === 0) return;
       if (state.connectedPeers.size > 0) {
-        await retryUnavailableFilesOnce();
+        await retryUnavailableFilesOnce(operationGeneration);
       }
+      if (generation !== operationGeneration) return;
       if (state.unavailableFiles.size > 0 && Date.now() < deadline) {
-        state.unavailableRetryTimer = setTimeout(() => void tick(), UNAVAILABLE_RETRY_INTERVAL_MS);
+        state.unavailableRetryTimer = setTimeout(onTick, UNAVAILABLE_RETRY_INTERVAL_MS);
       }
     };
-    state.unavailableRetryTimer = setTimeout(() => void tick(), UNAVAILABLE_RETRY_INTERVAL_MS);
+    const onTick = (): void => {
+      void tick().catch((err: unknown) => {
+        if (generation !== operationGeneration) return;
+        callbacks.onError?.(err instanceof Error ? err : new Error(String(err)));
+      });
+    };
+    state.unavailableRetryTimer = setTimeout(onTick, UNAVAILABLE_RETRY_INTERVAL_MS);
   }
 
   function stopUnavailableRetry(): void {
@@ -1466,12 +1507,17 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
   }
 
   // Helper: sync files with index changes
-  async function syncWithFiles(newFiles: FileEntry[]): Promise<void> {
+  async function syncWithFiles(
+    newFiles: FileEntry[],
+    operationGeneration: number,
+  ): Promise<void> {
+    assertGeneration(operationGeneration);
     const newPaths = new Set(newFiles.map(f => f.path));
     const currentPaths = new Set(state.fileHandles.keys());
 
     // Find new files
     for (const file of newFiles) {
+      assertGeneration(operationGeneration);
       if (!currentPaths.has(file.path) && state.repo) {
         const rawDocId = String(file.docId);
         // Don't re-probe a known dangling entry on every index change —
@@ -1480,10 +1526,13 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
         if (state.unavailableFiles.get(file.path) === rawDocId) continue;
         try {
           const handle = await findDoc<FileDocument>(normalizeDocId(rawDocId) as DocumentId);
+          assertGeneration(operationGeneration);
           state.unavailableFiles.delete(file.path);
           await subscribeToFile(file.path, handle);
+          assertGeneration(operationGeneration);
         } catch (err) {
           if (!isUnavailableError(err)) throw err;
+          assertGeneration(operationGeneration);
           markFileUnavailable(file.path, rawDocId);
         }
       }
@@ -1491,6 +1540,7 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
 
     // Find removed files
     for (const path of currentPaths) {
+      assertGeneration(operationGeneration);
       if (!newPaths.has(path)) {
         const handle = state.fileHandles.get(path);
         if (handle) detachFileChangeHandler(handle.documentId);
@@ -1505,6 +1555,7 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
     // delete-file repair): drop the marker and notify — the path was
     // visible in listings as `unavailable`.
     for (const path of Array.from(state.unavailableFiles.keys())) {
+      assertGeneration(operationGeneration);
       if (!newPaths.has(path)) {
         state.unavailableFiles.delete(path);
         callbacks.onFileRemoved(path);
@@ -1545,9 +1596,11 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
       );
     }
     const effectiveAuth = options.auth ?? auth;
+    const operationGeneration = ++generation;
 
     // Disconnect from any existing connection
-    await disconnect();
+    await teardown();
+    assertGeneration(operationGeneration);
 
     recordConnectionEvent('connect', syncServerUrl);
     try {
@@ -1557,18 +1610,25 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
       // or from a peer once one is there), as automerge-repo works.
       if (options.repo) {
         state.repo = options.repo;
+        state.storageAdapter = null;
       } else {
         if (options.network !== 'none') {
           const rawAdapter =
             options.networkAdapter ??
             (await buildWsAdapter(syncServerUrl, effectiveAuth, options.retryIntervalMs));
+          if (generation !== operationGeneration) {
+            (rawAdapter as { disconnect: () => void }).disconnect();
+            throw operationCancelled();
+          }
           state.rawWsAdapter = rawAdapter;
           state.wsAdapter = wrapAdapter(rawAdapter);
         }
+        const storageAdapter = options.storageAdapter ?? buildStorageAdapter(options.storage);
         state.repo = new Repo({
           network: state.wsAdapter ? [state.wsAdapter] : [],
-          storage: options.storageAdapter ?? buildStorageAdapter(options.storage),
+          storage: storageAdapter,
         });
+        state.storageAdapter = storageAdapter;
       }
       state.authorId = authorId ?? null;
       state.findDocRetry = { ...DEFAULT_FIND_DOC_RETRY, ...options.findDocRetry };
@@ -1583,7 +1643,9 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
         syncServerUrl,
         options.peerTimeoutMs,
         options.requireOnline,
+        operationGeneration,
       );
+      assertGeneration(operationGeneration);
 
       // The index staying unavailable IS fatal — nothing sensible can
       // be done without it — but say so precisely: "index" vs "file"
@@ -1598,6 +1660,7 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
         (wrapped as { cause?: unknown }).cause = err;
         throw wrapped;
       }
+      assertGeneration(operationGeneration);
       state.indexHandle = indexHandle;
 
       const doc = indexHandle.doc();
@@ -1669,7 +1732,8 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
       });
 
       // Load file documents
-      await loadFileDocuments(files);
+      await loadFileDocuments(files, operationGeneration);
+      assertGeneration(operationGeneration);
       // From here, stranded files are retried by the bounded poll below (and
       // re-kicked on any later peer reconnect).
       state.initialLoadComplete = true;
@@ -1685,6 +1749,7 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
         state.unavailableFiles.has(f.path) ? { ...f, status: 'unavailable' } : f,
       );
     } catch (err) {
+      if (generation !== operationGeneration) throw operationCancelled();
       const error = err instanceof Error ? err : new Error(String(err));
       callbacks.onError?.(error);
       throw error;
@@ -1818,14 +1883,15 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
     });
   }
 
-  /**
-   * Disconnect from the sync server.
-   *
-   * With `drainMs > 0`, first gives outbound document sync a bounded
-   * window to reach the hub (see {@link DisconnectOptions}); the
-   * teardown itself is unconditional and identical either way.
-   */
-  async function disconnect(options?: DisconnectOptions): Promise<DisconnectReport> {
+  async function flush(): Promise<void> {
+    if (!state.repo) return;
+    await flushRepoWithStorage(state.repo, state.storageAdapter);
+  }
+
+  async function teardown(
+    options?: DisconnectOptions,
+    operationGeneration = generation,
+  ): Promise<DisconnectReport> {
     const drainMs = options?.drainMs ?? 0;
     let report: DisconnectReport = { drained: true, undelivered: [] };
     if (drainMs > 0 && state.repo) {
@@ -1838,6 +1904,11 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
         );
       }
     }
+    if (options?.flush && state.repo) {
+      await flushRepoWithStorage(state.repo, state.storageAdapter, true);
+    }
+    if (generation !== operationGeneration) return report;
+
     // Clean up subscriptions
     for (const cleanup of state.cleanupFns) {
       cleanup();
@@ -1865,6 +1936,7 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
     state.rawWsAdapter = null;
 
     state.repo = null;
+    state.storageAdapter = null;
     state.indexHandle = null;
     state.authorId = null;
     state.connectedPeers = new Set();
@@ -1877,6 +1949,18 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
 
     callbacks.onConnectionChange?.(false);
     return report;
+  }
+
+  /**
+   * Disconnect from the sync server.
+   *
+   * With `drainMs > 0`, first gives outbound document sync a bounded
+   * window to reach the hub (see {@link DisconnectOptions}); a newer
+   * operation supersedes a disconnect whose drain is still pending.
+   */
+  async function disconnect(options?: DisconnectOptions): Promise<DisconnectReport> {
+    const operationGeneration = ++generation;
+    return teardown(options, operationGeneration);
   }
 
   /**
@@ -2171,6 +2255,34 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
     state.fileHandles.delete(path);
     // Deleting a dangling entry is the self-service repair for
     // bd-vm5e5u10 — only the index is edited, no document fetch needed.
+    state.unavailableFiles.delete(path);
+    state.binaryFiles.delete(path);
+    astCache.delete(path);
+    callbacks.onFileRemoved(path);
+  }
+
+  function deleteFileAndCapture(rawPath: string, expectedFileId: string): void {
+    if (!state.indexHandle) {
+      throw new Error('Not connected');
+    }
+    const path = normalizeProjectPath(rawPath);
+    const currentFileId = state.indexHandle.doc()?.files[path];
+    if (currentFileId === undefined || String(currentFileId) !== expectedFileId) {
+      throw new Error(`${path} changed before deletion`);
+    }
+
+    const indexHandle = state.indexHandle;
+    indexHandle.change(doc => {
+      if (doc.files[path] === undefined || String(doc.files[path]) !== expectedFileId) {
+        throw new Error(`${path} changed before deletion`);
+      }
+      delete doc.files[path];
+      if (doc.captures) delete doc.captures[path];
+    });
+
+    const handle = state.fileHandles.get(path);
+    if (handle) detachFileChangeHandler(handle.documentId);
+    state.fileHandles.delete(path);
     state.unavailableFiles.delete(path);
     state.binaryFiles.delete(path);
     astCache.delete(path);
@@ -2515,7 +2627,9 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
     color?: string,
     resolveAuthorId?: (indexDocId: string) => Promise<string | null | undefined>,
   ): Promise<CreateProjectResult> {
-    await disconnect();
+    const operationGeneration = ++generation;
+    await teardown();
+    assertGeneration(operationGeneration);
 
     try {
       const localOnly = options.network === 'none';
@@ -2525,13 +2639,19 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
           options.auth,
           options.retryIntervalMs,
         );
+        if (generation !== operationGeneration) {
+          (rawAdapter as { disconnect: () => void }).disconnect();
+          throw operationCancelled();
+        }
         state.rawWsAdapter = rawAdapter;
         state.wsAdapter = wrapAdapter(rawAdapter);
       }
+      const storageAdapter = options.storageAdapter ?? buildStorageAdapter(options.storage);
       state.repo = new Repo({
         network: state.wsAdapter ? [state.wsAdapter] : [],
-        storage: buildStorageAdapter(options.storage),
+        storage: storageAdapter,
       });
+      state.storageAdapter = storageAdapter;
       state.findDocRetry = { ...DEFAULT_FIND_DOC_RETRY, ...options.findDocRetry };
       state.recoveryBackoff = resolveRecoveryBackoff(options.recoveryBackoff);
       trackPeers(state.repo);
@@ -2541,7 +2661,9 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
         options.syncServer,
         options.peerTimeoutMs,
         options.requireOnline,
+        operationGeneration,
       );
+      assertGeneration(operationGeneration);
 
       // Phase 1: Generate a document ID and resolve the author ID before
       // creating any documents. This avoids the chicken-and-egg problem
@@ -2554,6 +2676,7 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
       const resolvedAuthorId = resolveAuthorId
         ? (await resolveAuthorId(indexDocId)) ?? undefined
         : authorId;
+      assertGeneration(operationGeneration);
       state.authorId = resolvedAuthorId ?? null;
 
       // Phase 2: Create the index document via createDoc with the
@@ -2593,6 +2716,7 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
           const binaryContent = Uint8Array.from(atob(file.content), c => c.charCodeAt(0));
           const mimeType = file.mimeType || 'application/octet-stream';
           const hash = await computeSHA256(binaryContent);
+          assertGeneration(operationGeneration);
 
           const handle = createDoc<BinaryDocumentContent>();
           handle.change(doc => {
@@ -2608,6 +2732,7 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
 
           state.binaryFiles.add(file.path);
           await subscribeToFileInternal(file.path, handle as unknown as DocHandle<FileDocument>);
+          assertGeneration(operationGeneration);
           callbacks.onFileAdded(file.path, { type: 'binary', data: binaryContent, mimeType });
           createdFiles.push({ path: file.path, docId });
         } else {
@@ -2622,6 +2747,7 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
           });
 
           await subscribeToFileInternal(file.path, handle as unknown as DocHandle<FileDocument>);
+          assertGeneration(operationGeneration);
           callbacks.onFileAdded(file.path, { type: 'text', text: file.content });
           createdFiles.push({ path: file.path, docId });
         }
@@ -2657,8 +2783,13 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
 
       callbacks.onConnectionChange?.(currentlyOnline);
 
+      if (localOnly) {
+        await flush();
+        assertGeneration(operationGeneration);
+      }
       return { indexDocId, files: createdFiles };
     } catch (err) {
+      if (generation !== operationGeneration) throw operationCancelled();
       const error = err instanceof Error ? err : new Error(String(err));
       callbacks.onError?.(error);
       throw error;
@@ -2714,6 +2845,7 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
   return {
     connect,
     disconnect,
+    flush,
     awaitDelivery,
     isFileBinary,
     getFileContent,
@@ -2728,6 +2860,7 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
     createBinaryFile,
     updateBinaryFileContent,
     deleteFile,
+    deleteFileAndCapture,
     renameFile,
     createFolder,
     deleteFolder,

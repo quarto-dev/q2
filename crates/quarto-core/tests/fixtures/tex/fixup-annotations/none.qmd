@@ -1,0 +1,11 @@
+---
+title: Annotations none
+code-annotations: none
+---
+
+```python
+x = 1 # <1>
+y = 2 # <2>
+```
+1. Sets x.
+2. Sets y.

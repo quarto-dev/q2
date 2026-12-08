@@ -1478,7 +1478,8 @@ mod tests {
 
             let project = make_test_project();
             let doc = DocumentInfo::from_path("/project/doc.qmd");
-            let format = Format::from_format_string("revealjs").unwrap();
+            let format =
+                Format::resolve("revealjs", &crate::early::EarlySettings::default()).unwrap();
             let binaries = BinaryDependencies::new();
             let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
 
@@ -1509,7 +1510,7 @@ mod tests {
 
         let project = make_test_project();
         let doc = DocumentInfo::from_path("/project/doc.qmd");
-        let format = Format::from_format_string("revealjs").unwrap();
+        let format = Format::resolve("revealjs", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
 

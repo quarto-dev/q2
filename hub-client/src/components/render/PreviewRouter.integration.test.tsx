@@ -29,16 +29,23 @@ import React from 'react';
 
 const capturedReactPreviewProps: any[] = [];
 const capturedPreviewProps: any[] = [];
+const runtime = vi.hoisted(() => ({ kind: 'hub-unauthenticated' }));
+
+vi.mock('../../services/editorRuntime', () => ({
+  resolveEditorRuntime: () => ({ kind: runtime.kind }),
+}));
 
 // The resolver result is set per test: the resolved key (`html` for a document and project
 // that name none) and the preview pseudo-format Rust maps it to.
 let probeFormat = 'html';
+let resolverThrows = false;
 const PSEUDO: Record<string, string | null> = { html: 'q2-preview', 'q2-debug': 'q2-debug', 'q2-html-render': null };
 const resolveCalls: { path: string; options: any }[] = [];
 
 vi.mock('@quarto/preview-runtime', () => ({
   resolvePandocFormats: vi.fn((path: string, options: any) => {
     resolveCalls.push({ path, options });
+    if (resolverThrows) throw new Error('resolver failed');
     return {
       success: true,
       source: 'document',
@@ -90,9 +97,11 @@ function baseProps(content: string, onFormatChange: (f: string | null) => void) 
 
 describe('PreviewRouter renderer dispatch (bd-kltzdhle)', () => {
   beforeEach(() => {
+    runtime.kind = 'hub-unauthenticated';
     capturedReactPreviewProps.length = 0;
     capturedPreviewProps.length = 0;
     resolveCalls.length = 0;
+    resolverThrows = false;
   });
 
   it('mounts ReactPreview as q2-preview for a document with no format: key', async () => {
@@ -132,5 +141,45 @@ describe('PreviewRouter renderer dispatch (bd-kltzdhle)', () => {
     await waitFor(() => expect(screen.getByTestId('react-preview')).toBeTruthy());
     expect(capturedReactPreviewProps.at(-1).format).toBe('q2-debug');
     expect(onFormatChange).toHaveBeenLastCalledWith('q2-debug');
+  });
+});
+
+describe('PreviewRouter hosted-local renderer dispatch', () => {
+  beforeEach(() => {
+    runtime.kind = 'local-editor';
+    capturedReactPreviewProps.length = 0;
+    capturedPreviewProps.length = 0;
+    resolveCalls.length = 0;
+    resolverThrows = false;
+  });
+
+  it('keeps the default HTML document on the React sandbox path', async () => {
+    probeFormat = 'html';
+    render(<PreviewRouter {...baseProps('# Hello\n', vi.fn())} />);
+
+    await waitFor(() => expect(screen.getByTestId('react-preview')).toBeTruthy());
+    expect(capturedReactPreviewProps.at(-1).format).toBe('q2-preview');
+    expect(capturedPreviewProps).toHaveLength(0);
+  });
+
+  it('shows the unsupported-format pane instead of MorphIframe for q2-html-render', async () => {
+    probeFormat = 'q2-html-render';
+    render(<PreviewRouter {...baseProps('---\nformat: q2-html-render\n---\n', vi.fn())} />);
+
+    await waitFor(() => expect(screen.getByTestId('unsupported-format-pane')).toBeTruthy());
+    expect(capturedReactPreviewProps).toHaveLength(0);
+    expect(capturedPreviewProps).toHaveLength(0);
+  });
+
+  it('never falls back to MorphIframe when local format resolution throws', async () => {
+    probeFormat = 'html';
+    resolverThrows = true;
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(<PreviewRouter {...baseProps('# Hello\n', vi.fn())} />);
+
+    await waitFor(() => expect(screen.getByTestId('unsupported-format-pane')).toBeTruthy());
+    expect(capturedReactPreviewProps).toHaveLength(0);
+    expect(capturedPreviewProps).toHaveLength(0);
+    error.mockRestore();
   });
 });

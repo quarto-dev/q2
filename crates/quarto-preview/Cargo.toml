@@ -69,6 +69,8 @@ zstd.workspace = true
 base64.workspace = true
 # Reads the docx back in the `render_download` tests.
 zip.workspace = true
+# The TeX gate of the real-TeX route tests (plan 8.1).
+quarto-test.workspace = true
 tower = "0.5"
 http-body-util = "0.1"
 http = "1"

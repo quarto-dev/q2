@@ -544,6 +544,32 @@ fn a_whole_book_render_in_an_unsupported_format_is_refused_and_a_chapter_is_not(
     }
 }
 
+/// `latex` is a book format: a book declaring it renders as one document, and a chapter still renders on
+/// its own. (`pptx` covers the whole-book refusal, `Q-5-33`, above.)
+#[test]
+fn a_whole_book_render_in_latex_renders_the_book_and_a_chapter_renders_alone() {
+    let f = book("format: latex\n", PLAIN);
+    let out = q2(&f.dir, &[]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(!text(&out).contains("Q-5-33"), "{}", text(&out));
+    assert!(
+        contains_file(&f.dir, "book.tex") || outputs(&f.dir).iter().any(|o| o.ends_with(".tex")),
+        "{}",
+        text(&out)
+    );
+
+    if pandoc_available() {
+        let out = q2(&f.dir, &["one.qmd"]);
+        assert!(out.status.success(), "{}", text(&out));
+        assert!(
+            outputs(&f.dir).iter().any(|o| o == "one.tex"),
+            "{:?}\n{}",
+            outputs(&f.dir),
+            text(&out)
+        );
+    }
+}
+
 #[test]
 fn to_pptx_on_a_whole_book_names_to_and_on_a_chapter_renders_the_chapter() {
     let f = book("format:\n  typst:\n    output-ext: typ\n", PLAIN);

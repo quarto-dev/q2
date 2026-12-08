@@ -103,8 +103,8 @@ fn render_fixture(qmd: &str, resources: &[&str], format: &str) -> Vec<u8> {
     // `format_resolution::resolve_document_format` — several real quarto-cli-
     // sourced fixtures declare `format: latex` (they were authored for
     // Q1's latex output), which would otherwise win and error with
-    // "Unknown format: latex" (latex is a documented stub, no
-    // `FormatIdentifier` implements it). `format_override` (the last
+    // a refusal (latex parses as `FormatIdentifier::Latex` but is not yet
+    // admitted; before plan 2.2 it was "Unknown format: latex"). `format_override` (the last
     // positional) is what a real `--to docx` CLI invocation threads
     // through (`pass2_renderer.rs`'s `self.format_override`), and
     // correctly outranks the front matter — pass it explicitly so this

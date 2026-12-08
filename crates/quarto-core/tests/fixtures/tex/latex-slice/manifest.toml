@@ -1,0 +1,6 @@
+# Fixtures of the `latex-slice` topic (plan 3.2). Fields: `path` (relative to this directory)
+# and `gates` (subset of quarto_test::fixture_manifest::KNOWN_GATES).
+[[fixture]]
+path = "smoke.qmd"
+gates = []
+plan = "3.2"

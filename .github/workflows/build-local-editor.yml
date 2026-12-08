@@ -1,0 +1,162 @@
+name: Build local editor
+
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [main]
+    paths:
+      - 'hub-client/**'
+      - 'ts-packages/**'
+      - 'crates/**'
+      - 'resources/**'
+      - 'scripts/build-hub-client-profiles.mjs'
+      - 'scripts/check-hub-client-artifact.mjs'
+      - 'scripts/check-sw-precache.mjs'
+      - 'scripts/fetch-pandoc-wasm.mjs'
+      - 'scripts/precompress-dist.mjs'
+      - 'scripts/prune-embed-dist.mjs'
+      - 'scripts/static-file-server.mjs'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'Cargo.toml'
+      - 'rust-toolchain.toml'
+      - '.cargo/**'
+      - '.github/workflows/build-local-editor.yml'
+  pull_request:
+    paths:
+      - 'hub-client/**'
+      - 'ts-packages/**'
+      - 'crates/**'
+      - 'resources/**'
+      - 'scripts/build-hub-client-profiles.mjs'
+      - 'scripts/check-hub-client-artifact.mjs'
+      - 'scripts/check-sw-precache.mjs'
+      - 'scripts/fetch-pandoc-wasm.mjs'
+      - 'scripts/precompress-dist.mjs'
+      - 'scripts/prune-embed-dist.mjs'
+      - 'scripts/static-file-server.mjs'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'Cargo.toml'
+      - 'rust-toolchain.toml'
+      - '.cargo/**'
+      - '.github/workflows/build-local-editor.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up Rust nightly
+        uses: dtolnay/rust-toolchain@nightly
+        with:
+          targets: wasm32-unknown-unknown
+          components: rust-src
+
+      - name: Set up Clang
+        uses: egor-tensin/setup-clang@v2
+        with:
+          version: latest
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+          # Only main saves: per-PR saves overflowed the repo's 10 GB cache
+          # and evicted main's entries, the only ones every PR can restore.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Install wasm-bindgen-cli
+        run: |
+          VERSION=$(awk '/^name = "wasm-bindgen"$/{getline; gsub(/version = |"/, ""); print; exit}' crates/wasm-quarto-hub-client/Cargo.lock)
+          cargo install -f wasm-bindgen-cli --version "$VERSION"
+
+      - name: Set up tree-sitter CLI
+        run: |
+          curl -fsSLO https://github.com/tree-sitter/tree-sitter/releases/download/v0.25.8/tree-sitter-linux-x86.gz
+          gunzip tree-sitter-linux-x86.gz
+          chmod +x tree-sitter-linux-x86
+          sudo mv tree-sitter-linux-x86 /usr/local/bin/tree-sitter
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            hub-client/quarto-hub-sandboxed-preview/package-lock.json
+
+      - name: Install workspace dependencies
+        run: npm ci
+
+      - name: Install sandbox dependencies
+        run: npm ci
+        working-directory: hub-client/quarto-hub-sandboxed-preview
+
+      - name: Install binaryen
+        run: npm install -g binaryen@132.0.0
+
+      - name: Cache converter assets
+        uses: actions/cache@v4
+        with:
+          path: |
+            .cache/pandoc-wasm
+            .cache/typst-assets
+          key: local-editor-converters-${{ hashFiles('resources/pandoc-wasm.json', 'resources/typst-wasm.json', 'resources/pdfjs-viewer.json') }}
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium firefox webkit
+        working-directory: hub-client
+
+      - name: Build editor profiles and check static artifacts
+        run: npm run build:editor-profiles
+        working-directory: hub-client
+        env:
+          Q2_LOCAL_EDITOR_SANDBOX_URL: 'http://127.0.0.1:5181/'
+
+      - name: Test static editor on two origins
+        run: npm run test:e2e:local-editor
+        working-directory: hub-client
+
+      - name: Preserve tested local-editor artifact
+        if: github.event_name != 'pull_request'
+        run: cp -R dist-local-editor dist-local-editor-e2e
+        working-directory: hub-client
+
+      - name: Build production release candidate
+        if: github.event_name != 'pull_request'
+        run: npm run build:local-editor
+        working-directory: hub-client
+        env:
+          Q2_LOCAL_EDITOR_SANDBOX_URL: 'https://quarto-dev.github.io/q2-sandbox/'
+
+      - name: Retain tested local-editor artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: dist-local-editor-e2e-${{ github.sha }}
+          path: hub-client/dist-local-editor-e2e/
+          retention-days: 90
+          include-hidden-files: true
+          if-no-files-found: error
+
+      - name: Retain production release candidate
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: dist-local-editor-${{ github.sha }}
+          path: hub-client/dist-local-editor/
+          retention-days: 90
+          include-hidden-files: true
+          if-no-files-found: error

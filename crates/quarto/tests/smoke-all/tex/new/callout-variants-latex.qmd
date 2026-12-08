@@ -1,0 +1,28 @@
+---
+title: Callout variants
+format: latex
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\newcounter\{quartocalloutnteno\}'
+          - '\\quartocalloutnte\{nte-minimal\}'
+          - 'MINIMAL\\_BODY'
+          - 'colframe=quarto-callout-tip-color-frame'
+          - '\\begin\{minipage\}\[t\]\{5\.5mm\}\s*\\textcolor\{quarto-callout-tip-color\}\{\\faLightbulb\}'
+          - 'SIMPLE\\_BODY'
+        -
+          - 'class="callout'
+          - 'callout-minimal'
+---
+
+::: {#nte-minimal .callout-note appearance="minimal"}
+## Minimal note
+
+MINIMAL_BODY
+:::
+
+::: {.callout-tip appearance="simple"}
+SIMPLE_BODY
+:::

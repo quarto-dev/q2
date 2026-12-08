@@ -1,0 +1,8 @@
+---
+title: LaTeX source
+format: latex
+---
+
+# Heading
+
+Some *emphasis* and a formula $e^{i\pi} + 1 = 0$.

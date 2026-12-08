@@ -1,0 +1,12 @@
+---
+title: Bottom captions
+tbl-cap-location: bottom
+---
+
+| a | b |
+|---|---|
+| 1 | 2 |
+
+: A bottom caption {#tbl-one}
+
+See @tbl-one.

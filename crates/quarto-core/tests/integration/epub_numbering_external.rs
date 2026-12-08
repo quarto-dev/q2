@@ -101,7 +101,7 @@ fn render(dir: &Path, format: &str) -> PathBuf {
     let runtime: Arc<dyn SystemRuntime> = Arc::new(NativeRuntime::new());
     let mut project = ProjectContext::discover(dir, runtime.as_ref()).unwrap();
     let project_type = project_type_for(&project);
-    let fmt = Format::from_format_string(format).unwrap();
+    let fmt = Format::resolve(format, &quarto_core::early::EarlySettings::default()).unwrap();
     let options = RenderToFileOptions::default();
     let mut pipeline =
         ProjectPipeline::new(&mut project, project_type, fmt, format, &options, runtime);

@@ -98,7 +98,7 @@ pub use context::StageContext;
 pub use data::{
     ConversionProvenance, ConversionStash, DocumentAst, DocumentAtProfile, DocumentSource,
     ExecutedDocument, FinalOutput, LoadedSource, PandocIncludes, PipelineData, PipelineDataKind,
-    RenderedOutput, SourceType,
+    RenderedOutput, SourceType, TexJob,
 };
 pub use error::{PipelineError, PipelineValidationError};
 pub use observer::{EventLevel, NoopObserver, PipelineObserver, TracingObserver};
@@ -119,10 +119,10 @@ pub use stages::{
     AppendixBibliographyStage, ApplyTemplateStage, AstTransformsStage, AttributionGenerateStage,
     AuthoredMetadataStage, CaptureSpliceStage, CompileThemeCssStage, DocumentProfileStage,
     EngineExecutionStage, EquationNumberStage, IncludeExpansionStage, IncludeInlineFoldStage,
-    IncludeResolveStage, LanguageResolveStage, LinkResolutionStage, ListingItemInfoStage,
-    MathJsStage, MathMlStage, MetadataMergeStage, ParseDocumentStage, PreEngineSugaringStage,
-    RenderHtmlBodyStage, ResourceReportStage, SourceConversionStage, UnwrapProfileStage,
-    UserFiltersStage, expand_document_includes,
+    IncludeResolveStage, KeepMdStage, LanguageResolveStage, LinkResolutionStage,
+    ListingItemInfoStage, MathJsStage, MathMlStage, MetadataMergeStage, ParseDocumentStage,
+    PreEngineSugaringStage, RenderHtmlBodyStage, ResourceReportStage, SourceConversionStage,
+    UnwrapProfileStage, UserFiltersStage, expand_document_includes,
 };
 
 // Re-export the trace_event macro

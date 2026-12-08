@@ -1,0 +1,15 @@
+# Snyk policy file. https://docs.snyk.io/snyk-cli/test-for-vulnerabilities/the-.snyk-file
+version: v1.25.0
+ignore:
+  SNYK-PYTHON-PILLOW-23049969:
+    - '*':
+        reason: >-
+          Pillow 13.0.0 (CVE-2026-137940, an integer overflow in ImageMath's
+          divide and modulo that crashes the process) arrives only through
+          matplotlib in the test-only q2-engine-tests environment (pyproject.toml,
+          uv.lock) and never ships in the q2 binary. Our tests do not open
+          untrusted images. 13.0.0 is the latest release and Snyk lists no fixed
+          version, so there is nothing to upgrade to. See
+          claude-notes/snyk/pr-1486.md.
+        expires: 2027-01-07T00:00:00.000Z
+        created: 2026-12-07T00:00:00.000Z

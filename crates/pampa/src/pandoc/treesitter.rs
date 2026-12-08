@@ -1557,7 +1557,7 @@ fn native_visitor<T: Write>(
         "pipe_table_delimiter_row" => process_pipe_table_delimiter_row(children, context),
         "pipe_table_cell" => process_pipe_table_cell(node, children, context),
         "caption" => process_caption(node, children, context),
-        "pipe_table" => process_pipe_table(node, children, context),
+        "pipe_table" => process_pipe_table(node, children, input_bytes, context),
         "grid_table" => {
             use crate::pandoc::location::{SourceInfoOptions, node_source_info_with_options};
 

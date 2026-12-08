@@ -41,9 +41,17 @@ pub static FORMATS_DOCX_DIR: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/fo
 /// `resources/language/`, embedded whole.
 pub static LANGUAGE_DIR: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/language");
 
+/// `resources/pandoc-filters/beamer-template/`, embedded whole.
+pub static PANDOC_FILTERS_BEAMER_TEMPLATE_DIR: Dir<'static> =
+    include_dir!("$CARGO_MANIFEST_DIR/pandoc-filters/beamer-template");
+
 /// `resources/pandoc-filters/filters/`, embedded whole.
 pub static PANDOC_FILTERS_FILTERS_DIR: Dir<'static> =
     include_dir!("$CARGO_MANIFEST_DIR/pandoc-filters/filters");
+
+/// `resources/pandoc-filters/latex-template/`, embedded whole.
+pub static PANDOC_FILTERS_LATEX_TEMPLATE_DIR: Dir<'static> =
+    include_dir!("$CARGO_MANIFEST_DIR/pandoc-filters/latex-template");
 
 /// `resources/pandoc-filters/pandoc/datadir/`, embedded whole.
 pub static PANDOC_FILTERS_PANDOC_DATADIR_DIR: Dir<'static> =

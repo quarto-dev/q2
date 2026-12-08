@@ -1,0 +1,536 @@
+# The 34 documents written for features Quarto 1 barely tests (plan 6.12), plus the
+# `-xfail` twins of the LaTeX test audit (plan 3.2 of that epic): a document that
+# bundled live assertions with failing ones keeps the live ones, and its twin
+# (`split-of`) carries the failing ones under the `expect-fail` tag.
+# Every document here passes under Quarto 1 v1.11.9, the latest stable release (LaTeX test audit
+# plan 3.5, run 2026-12-05: Quarto 1's `run-tests.sh` from a v1.11.9 checkout, TinyTeX with TeX Live 2026, LuaTeX
+# 1.24.0, pdf-engine lualatex (Quarto 1's default), pandoc 3.10, no q2 filters; an `-xfail` twin
+# passes there, so its tag is a q2 gap and not a bad spec). `expect-fail` and `requires` below must equal
+# the document's own `_quarto.tests` (checked by `tex_smoke_layout`).
+#
+# Differences from the corpus originals (qmd is not Pandoc markdown; each
+# document was ported with the smallest change):
+#   callouts-latex: `icon=false` -> `icon="false"`; `{.callout-caution #cal-one}` -> `{#cal-one .callout-caution}`
+#   margin-latex: `{.column-margin #fig-mar}` -> `{#fig-mar .column-margin}`
+#   code-blocks-latex: the `~~~` fence -> a backtick fence
+#   pdf-index-latex: `\index{...}` -> raw inline ``\index{...}``{=latex}; `header-includes: |` -> `!str |`; the bare `\newpage` and `\printindex` -> `{=latex}` raw blocks (plan 7.5: qmd has no bare TeX)
+#   lists-quotes-latex: the Pandoc definition list -> `::: {.definition-list}`; the line block `| line` -> a backslash hard break
+#   includes-latex: `text: |` -> `text: !str |` (a TeX string is not markdown)
+#   pdf-metadata-latex: `subject` dropped from `ensurePdfMetadata` (the harness reads title, author, creator, keywords); `pdfsubject` stays in the `.tex` check
+#   svg-with-rsvg, svg-with-rsvg-with-pdf: `run: {requires: [rsvg-convert]}` added
+# Not expressible in smoke-all (non-goal): per-document environment variables
+# (QUARTO_PDF_STANDARD, QUARTO_VERAPDF); plan 7.4 owns the pdf-standard test and
+# verapdf is deferred (D2).
+# Owners are provisional: the first run fixed each reason.
+
+[[fixture]]
+path = "beamer-frames-latex.qmd"
+feature = "beamer frames"
+gates = ["compile"]
+
+[[fixture]]
+path = "callouts-latex.qmd"
+feature = "callouts"
+
+[[fixture]]
+path = "class-geometry-latex.qmd"
+feature = "class and geometry"
+
+[[fixture]]
+path = "code-blocks-latex.qmd"
+feature = "code blocks"
+
+[[fixture]]
+path = "code-listings-package-latex.qmd"
+feature = "listings package"
+
+[[fixture]]
+path = "code-listings-package-latex-caption-xfail.qmd"
+feature = "listings package"
+split-of = "code-listings-package-latex.qmd"
+
+[[fixture]]
+path = "footnotes-latex.qmd"
+feature = "footnotes"
+
+[[fixture]]
+path = "footnotes-latex-xfail.qmd"
+feature = "footnotes"
+split-of = "footnotes-latex.qmd"
+
+[[fixture]]
+path = "headings-latex.qmd"
+feature = "headings"
+
+[[fixture]]
+path = "hyperlinks-latex.qmd"
+feature = "hyperlinks"
+
+[[fixture]]
+path = "hyperlinks-latex-xfail.qmd"
+feature = "hyperlinks"
+
+[[fixture]]
+path = "images-latex.qmd"
+feature = "images"
+
+[[fixture]]
+path = "images-latex-xfail.qmd"
+feature = "images"
+split-of = "images-latex.qmd"
+
+[[fixture]]
+path = "includes-latex.qmd"
+feature = "include files"
+
+[[fixture]]
+path = "includes-latex-xfail.qmd"
+feature = "include files"
+
+[[fixture]]
+path = "lang-babel-latex.qmd"
+feature = "language and babel"
+
+[[fixture]]
+path = "lang-babel-xref-latex.qmd"
+feature = "language and babel"
+
+[[fixture]]
+path = "lang-babel-latex-xfail.qmd"
+feature = "language and babel"
+
+[[fixture]]
+path = "lists-quotes-latex.qmd"
+feature = "lists and quotes"
+
+[[fixture]]
+path = "margin-latex.qmd"
+feature = "margin content"
+plan = "4.4"
+
+[[fixture]]
+path = "math-latex.qmd"
+feature = "math"
+
+[[fixture]]
+path = "math-latex-xfail.qmd"
+feature = "math"
+
+[[fixture]]
+path = "pdf-callouts-latex.qmd"
+feature = "callouts in PDF"
+gates = ["compile"]
+plan = "6.5b"
+
+[[fixture]]
+path = "pdf-citations-latex.qmd"
+feature = "citations in PDF"
+gates = ["compile"]
+plan = "6.5b"
+
+[[fixture]]
+path = "pdf-engines-fonts-latex.qmd"
+feature = "engines and fonts"
+gates = ["compile"]
+plan = "6.5b"
+
+[[fixture]]
+path = "pdf-index-latex.qmd"
+feature = "index"
+gates = ["compile"]
+plan = "7.5"
+
+[[fixture]]
+path = "pdf-landscape-latex.qmd"
+feature = "landscape"
+gates = ["compile"]
+plan = "6.5b"
+
+[[fixture]]
+path = "pdf-metadata-latex.qmd"
+feature = "PDF metadata"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-metadata-latex-xfail.qmd"
+feature = "PDF metadata"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-positions-latex.qmd"
+feature = "text positions"
+gates = ["compile"]
+plan = "6.5a"
+
+[[fixture]]
+path = "pdf-tagged-positions-latex.qmd"
+feature = "tagged PDF positions"
+gates = ["compile"]
+plan = "6.5b"
+
+[[fixture]]
+path = "pdf-text-latex.qmd"
+feature = "PDF text"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-text-latex-xfail.qmd"
+feature = "PDF text"
+gates = ["compile"]
+
+[[fixture]]
+path = "ported/captionless-margin-image.qmd"
+feature = "captionless margin image"
+
+[[fixture]]
+path = "ported/figure-div.qmd"
+feature = "figure div"
+
+[[fixture]]
+path = "ported/figure-div-xfail.qmd"
+feature = "figure div"
+
+[[fixture]]
+path = "ported/highlight-github-pdf.qmd"
+feature = "github highlight style"
+
+[[fixture]]
+path = "ported/highlight-vimdark-pdf.qmd"
+feature = "vimdark highlight style"
+
+[[fixture]]
+path = "ported/svg-with-rsvg-with-pdf/index.qmd"
+feature = "SVG with rsvg-convert and a PDF"
+gates = ["compile", "rsvg-convert"]
+requires = ["rsvg-convert"]
+
+[[fixture]]
+path = "ported/svg-with-rsvg-with-pdf-xfail/index.qmd"
+feature = "SVG with rsvg-convert and a PDF"
+gates = ["compile", "rsvg-convert"]
+requires = ["rsvg-convert"]
+split-of = "ported/svg-with-rsvg-with-pdf/index.qmd"
+
+[[fixture]]
+path = "ported/svg-with-rsvg/index.qmd"
+feature = "SVG with rsvg-convert"
+gates = ["compile", "rsvg-convert"]
+requires = ["rsvg-convert"]
+plan = "6.5b"
+
+[[fixture]]
+path = "ported/svg-without-rsvg-no-pdf/index.qmd"
+feature = "SVG without rsvg-convert"
+
+[[fixture]]
+path = "ported/svg-without-rsvg-no-pdf-xfail/index.qmd"
+feature = "SVG without rsvg-convert"
+expect-fail = { "latex" = "D3: bd-llaur1zv, the pdf-images.lua warning is printed only when the process cwd is the document directory; the harness runs from the crate directory" }
+plan = "3.8"
+split-of = "ported/svg-without-rsvg-no-pdf/index.qmd"
+
+[[fixture]]
+path = "subfigures-latex.qmd"
+feature = "subfigures"
+
+[[fixture]]
+path = "subfigures-latex-xfail.qmd"
+feature = "subfigures"
+
+[[fixture]]
+path = "tables-latex.qmd"
+feature = "tables"
+
+[[fixture]]
+path = "tables-latex-xfail.qmd"
+feature = "tables"
+
+[[fixture]]
+path = "title-block-latex.qmd"
+feature = "title block"
+
+[[fixture]]
+path = "title-block-latex-xfail.qmd"
+feature = "title block"
+
+[[fixture]]
+path = "toc-lists-latex.qmd"
+feature = "toc and lists of floats"
+
+[[fixture]]
+path = "toc-lists-latex-xfail.qmd"
+feature = "toc and lists of floats"
+
+# Plan 3.4 (LaTeX test audit): new documents for untested and weak features.
+
+[[fixture]]
+path = "theorems-latex.qmd"
+feature = "theorems"
+
+[[fixture]]
+path = "theorems-latex-xfail.qmd"
+feature = "theorems"
+
+[[fixture]]
+path = "fig-align-latex.qmd"
+feature = "fig-align"
+
+[[fixture]]
+path = "caption-footnote-latex.qmd"
+feature = "figure caption footnote"
+
+[[fixture]]
+path = "wide-columns-latex.qmd"
+feature = "wide columns"
+
+[[fixture]]
+path = "panel-tabset-latex.qmd"
+feature = "panel tabsets"
+
+[[fixture]]
+path = "ansi-colors-latex.qmd"
+feature = "ANSI colors"
+
+[[fixture]]
+path = "koma-defaults-latex.qmd"
+feature = "KOMA-Script defaults"
+
+[[fixture]]
+path = "koma-options-latex.qmd"
+feature = "KOMA-Script defaults"
+
+[[fixture]]
+path = "koma-article-latex.qmd"
+feature = "KOMA-Script defaults"
+
+[[fixture]]
+path = "section-numbering-latex.qmd"
+feature = "section numbering"
+
+[[fixture]]
+path = "section-numbering-off-latex.qmd"
+feature = "section numbering"
+
+[[fixture]]
+path = "callout-variants-latex.qmd"
+feature = "callouts"
+
+[[fixture]]
+path = "callout-crossref-latex.qmd"
+feature = "callouts"
+
+[[fixture]]
+path = "callout-crossref-latex-xfail.qmd"
+feature = "callouts"
+
+[[fixture]]
+path = "code-annotations-latex.qmd"
+feature = "code annotations"
+
+[[fixture]]
+path = "code-border-left-latex.qmd"
+feature = "code blocks"
+
+[[fixture]]
+path = "code-filename-latex.qmd"
+feature = "code blocks"
+
+[[fixture]]
+path = "syntax-highlighting-latex.qmd"
+feature = "syntax highlighting"
+
+[[fixture]]
+path = "syntax-highlighting-none-latex.qmd"
+feature = "syntax highlighting"
+
+[[fixture]]
+path = "syntax-highlighting-none-key-latex.qmd"
+feature = "syntax highlighting"
+
+[[fixture]]
+path = "caption-location-latex.qmd"
+feature = "caption location"
+
+[[fixture]]
+path = "caption-location-bottom-latex.qmd"
+feature = "caption location"
+
+[[fixture]]
+path = "fig-pos-element-latex.qmd"
+feature = "fig-pos and fig-env"
+
+[[fixture]]
+path = "cell-output-latex.qmd"
+feature = "executable cell output"
+
+[[fixture]]
+path = "brand/brand-latex-xfail.qmd"
+feature = "brand"
+expect-fail = { "latex" = "bd-qnylgu69: the brand shortcode is unknown to q2 (Q-16-3); Quarto 1 resolves {{< brand color ... >}} in every format" }
+plan = "3.6"
+
+[[fixture]]
+path = "fig-pos-front-matter-latex.qmd"
+feature = "fig-pos and fig-env"
+
+[[fixture]]
+path = "fig-env-front-matter-latex.qmd"
+feature = "fig-pos and fig-env"
+
+[[fixture]]
+path = "citation-margin-latex-xfail.qmd"
+feature = "margin citations"
+
+[[fixture]]
+path = "cell-options-latex.qmd"
+feature = "executable cell output"
+gates = ["jupyter"]
+requires = ["jupyter"]
+
+[[fixture]]
+path = "knitr-cell-options-latex.qmd"
+feature = "executable cell output"
+gates = ["r-knitr"]
+requires = ["knitr"]
+
+[[fixture]]
+path = "knitr-figure-latex.qmd"
+feature = "fig-pos and fig-env"
+gates = ["r-knitr"]
+requires = ["knitr"]
+
+[[fixture]]
+path = "knitr-figure-latex-xfail.qmd"
+feature = "fig-pos and fig-env"
+gates = ["r-knitr"]
+requires = ["knitr"]
+split-of = "knitr-figure-latex.qmd"
+
+[[fixture]]
+path = "pdf-citation-margin-latex-xfail.qmd"
+feature = "margin citations (PDF)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-margin-position-latex.qmd"
+feature = "margin content (PDF)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-table-caption-top-latex.qmd"
+feature = "pdf-table-caption-top (PDF)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-table-caption-bottom-latex.qmd"
+feature = "pdf-table-caption-bottom (PDF)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-section-numbers-latex.qmd"
+feature = "pdf-section-numbers (PDF)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-toc-lof-latex.qmd"
+feature = "pdf-toc-lof (PDF)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-callout-order-latex.qmd"
+feature = "pdf-callout-order (PDF)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-margin-div-latex.qmd"
+feature = "pdf-margin-div (PDF)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-sidenote-latex.qmd"
+feature = "sidenotes (PDF)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-column-page-latex.qmd"
+feature = "pdf-column-page (PDF)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-crossref-numbers-latex.qmd"
+feature = "pdf-crossref-numbers (PDF)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-crossref-section-latex-xfail.qmd"
+feature = "cross-reference numbers (PDF)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-theorem-ref-number-latex-xfail.qmd"
+feature = "cross-reference numbers (PDF)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-margin-figure-latex.qmd"
+feature = "pdf-margin-figure (PDF)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-margin-table-latex.qmd"
+feature = "pdf-margin-table (PDF)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-tabset-latex.qmd"
+feature = "pdf-tabset (PDF)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-heading-shift-latex.qmd"
+feature = "pdf-heading-shift (PDF)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-column-screen-latex.qmd"
+feature = "pdf-column-screen (PDF)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-metadata-special-latex.qmd"
+feature = "pdf-metadata-special (PDF)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-margin-position-xelatex-latex.qmd"
+feature = "margin content (PDF, xelatex)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-margin-position-lualatex-latex.qmd"
+feature = "margin content (PDF, lualatex)"
+gates = ["compile"]
+
+[[fixture]]
+path = "includes-file-latex.qmd"
+feature = "include files"
+
+[[fixture]]
+path = "author-strings-latex.qmd"
+feature = "title block"
+
+[[fixture]]
+path = "author-single-latex.qmd"
+feature = "title block"
+
+[[fixture]]
+path = "author-maps-beamer.qmd"
+feature = "title block"
+
+[[fixture]]
+path = "author-single-beamer.qmd"
+feature = "title block"
+
+[[fixture]]
+path = "code-listings-package-idiomatic-latex.qmd"
+feature = "listings package"

@@ -30,7 +30,7 @@ use crate::engine_stage_driver::{
 /// On `html`, `typst`, `docx` and `gfm` the same chunks are structured cells with no stored
 /// markdown; that shape is covered by `engine::knitr::adapter`, `engine::knitr::gating_tests`
 /// and the corpus shadow gate, so `place` (which splices stored markdown) cannot check it.
-const FALLBACK_FORMAT: &str = "pdf";
+const FALLBACK_FORMAT: &str = "odt";
 
 fn knitr_render_available() -> bool {
     Command::new("Rscript")
