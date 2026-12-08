@@ -17,6 +17,11 @@ on:
         required: false
         type: boolean
         default: false
+      network:
+        description: "Run the tests that download (the TeX package installs, a remote image) and require the network, as the scheduled run does. Push and PR runs close the network gate."
+        required: false
+        type: boolean
+        default: false
       lua-repro:
         description: "Windows only: run ONLY a short job that stresses concurrent lualatex runs, alone and beside pk-cache churn, to reproduce `module 'lualatexquotejobname.lua' not found` (runs 47138974063, 47269572324, 47425615558). Skips the test suite."
         required: false
@@ -26,6 +31,11 @@ on:
     branches:
       - main
       - kyoto
+  # The daily run of the tests that need the network (bd-eo2yetnp): the TeX auto-install
+  # fixtures download from the CTAN mirror, and push and PR runs skip them. A red scheduled
+  # run on main is filed by red-main.yml like a red push.
+  schedule:
+    - cron: '30 9 * * *'
   pull_request:
     branches:
       - main
@@ -67,6 +77,10 @@ env:
   TECTONIC_VERSION: "0.17.0"
   CARGO_INCREMENTAL: "0"
   CARGO_TERM_COLOR: always
+  # "1" when this run requires the network: the scheduled run, or a dispatch with `network`.
+  # Every other run closes the network gate, so a stalled CTAN mirror cannot fail or stall a
+  # push or a PR (bd-eo2yetnp; plan claude-notes/plans/2026-12-08-tex-ci-mirror-relief.md).
+  NETWORK_TESTS: ${{ (github.event_name == 'schedule' || inputs.network) && '1' || '' }}
 
 jobs:
   test-suite:
@@ -480,6 +494,10 @@ jobs:
           # A broken TinyTeX install (or a lost rsvg-convert/tectonic) turns
           # the TeX tests red instead of skipping them (plan 6.1).
           QUARTO_REQUIRE_TEX: "1"
+          # The network gate (quarto_test::network): closed without probing on push and PR
+          # runs, whose skips the PR allowlist permits; required on the scheduled run.
+          QUARTO_NO_NETWORK: ${{ env.NETWORK_TESTS != '1' && '1' || '' }}
+          QUARTO_REQUIRE_NETWORK: ${{ env.NETWORK_TESTS }}
           # A gate refusal fails the package-mutating tests instead of skipping
           # them: the copy step above must have produced a tree the gate accepts.
           QUARTO_REQUIRE_SANDBOX: ${{ runner.os != 'Windows' && '1' || '' }}
@@ -594,7 +612,14 @@ jobs:
       - name: Check the skip ledger
         if: always()
         shell: bash
-        run: cargo xtask check-skip-ledger "${{ runner.temp }}/skip-ledger.txt"
+        run: |
+          # Push and PR runs close the network gate on purpose, so its skips are allowed there;
+          # a run that requires the network uses the default allowlist alone.
+          extra=()
+          if [ "$NETWORK_TESTS" != 1 ]; then
+            extra=(--allowlist .github/skip-ledger-allowlist.txt --allowlist .github/skip-ledger-allowlist-pr.txt)
+          fi
+          cargo xtask check-skip-ledger "${extra[@]}" "${{ runner.temp }}/skip-ledger.txt"
 
       # The engine test gates return normally when a runtime is missing, so
       # their pass/skip totals cannot prove provisioning. Exercise both engines
