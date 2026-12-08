@@ -91,7 +91,10 @@ async fn find_text_doc(repo: &Repo, doc_id: &str) -> DocHandle {
         {
             return h;
         }
-        assert!(tokio::time::Instant::now() < deadline, "{doc_id} never arrived");
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "{doc_id} never arrived"
+        );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }
@@ -133,7 +136,11 @@ async fn a_peer_edit_reaches_disk_promptly() {
     let a = find_text_doc(&client, &a_id).await;
 
     append(&a, "typed in the browser\n");
-    file_becomes(&hub.project.path().join("a.qmd"), "base\ntyped in the browser\n").await;
+    file_becomes(
+        &hub.project.path().join("a.qmd"),
+        "base\ntyped in the browser\n",
+    )
+    .await;
 
     // And again: the writer keeps listening after its first write.
     append(&a, "more\n");
