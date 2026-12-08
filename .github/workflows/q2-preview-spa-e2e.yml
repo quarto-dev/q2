@@ -71,6 +71,9 @@ env:
   # (tinytex-pin-agreement) fails when they drift.
   TINYTEX_VERSION: "v2026.12"
   TINYTEX_REPOSITORY: "https://mirror.math.princeton.edu/pub/CTAN/systems/texlive/tlnet"
+  # The mirror setup-tex retries from when TINYTEX_REPOSITORY stalls (bd-eo2yetnp): a
+  # second pinned host, never a redirector, and never the primary (`cargo xtask lint`).
+  TINYTEX_FALLBACK_REPOSITORY: "https://mirrors.rit.edu/CTAN/systems/texlive/tlnet"
   TECTONIC_VERSION: "0.17.0"
 
 concurrency:
@@ -216,6 +219,7 @@ jobs:
         with:
           tinytex-version: ${{ env.TINYTEX_VERSION }}
           tinytex-repository: ${{ env.TINYTEX_REPOSITORY }}
+          tinytex-fallback-repository: ${{ env.TINYTEX_FALLBACK_REPOSITORY }}
           tectonic-version: ${{ env.TECTONIC_VERSION }}
 
       # The TeX spec skips when TeX is absent, like the typst specs, so a broken install would pass
