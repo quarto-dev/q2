@@ -126,6 +126,9 @@ jobs:
           # action's prebuilts each run, which is cheap (~1-2s).
           cache-bin: false
           shared-key: "rust-test-suite"
+          # Only main saves: per-PR saves overflowed the repo's 10 GB cache
+          # and evicted main's entries, the only ones every PR can restore.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # Cache cargo-nextest and insta separately to avoid reinstalling
       - name: Install nextest
@@ -818,6 +821,8 @@ jobs:
           # See the matrix job: don't clobber ~/.cargo/bin with stale proxies.
           cache-bin: false
           shared-key: "rust-test-suite"
+          # Only main saves; see the matrix job.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Clippy (deny warnings)
         shell: bash
@@ -860,6 +865,8 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           shared-key: rust-wasm-tests
+          # Only main saves; see the matrix job.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install wasm-bindgen-cli
         run: cargo xtask dev-setup
