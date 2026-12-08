@@ -55,7 +55,10 @@ the only line on zeromq 0.7.
   `["windows-latest"]`, filter
   `test(jupyter) | test(smoke_all) | test(parity_error_output)` (the last is one
   of the three tests the first run hung on, and has no `jupyter` in its name):
-  no test stuck, retried or timed out.
+  every test finishes without timing out. nextest retries these tests twice
+  (`.config/nextest.toml`), so check the first attempt behind each retry or
+  failure: the tracked baseline failures above are expected, and only a
+  timeout or a stuck attempt counts as the hang recurring.
   This checks that the hang does not recur after the upgrade (zeromq and
   tokio both move); the CI attribution stays provisional unless a trace shows
   the stalled code.

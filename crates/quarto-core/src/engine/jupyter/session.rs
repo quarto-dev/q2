@@ -158,10 +158,10 @@ impl KernelSession {
 
     /// Wait for kernel_info_reply on the shell socket.
     ///
-    /// Note: the reply is not read yet. This drains iopub until it is quiet for
-    /// 100 ms and returns placeholder info; `_request_id` would correlate the
-    /// reply once it is read from the shell connection, which has `read()`
-    /// (bd-j6fm89sc).
+    /// Note: the reply is not read yet. This drains iopub until a read times
+    /// out after 100 ms or fails, then returns placeholder info; `_request_id`
+    /// would correlate the reply once it is read from the shell connection,
+    /// which has `read()` (bd-j6fm89sc).
     async fn wait_for_kernel_info_reply(&mut self, _request_id: &str) -> Result<KernelInfo> {
         // We need to read from shell socket for the reply
         // But we also need to drain any iopub messages that arrive first
@@ -175,7 +175,8 @@ impl KernelSession {
                 continue;
             }
 
-            // iopub is quiet; the kernel_info_reply on the shell socket is not read.
+            // iopub timed out or failed; the kernel_info_reply on the shell
+            // socket is not read.
             break;
         }
 
