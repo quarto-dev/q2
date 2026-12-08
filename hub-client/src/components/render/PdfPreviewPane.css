@@ -41,3 +41,24 @@
   background: var(--context-menu-bg);
   font-size: 13px;
 }
+
+/* The warnings of a successful build: a dismissible strip under the PDF. */
+.pdf-preview-warnings {
+  position: absolute;
+  inset-inline: 12px;
+  bottom: 8px;
+  max-height: 35%;
+  overflow: auto;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--context-menu-border);
+  background: var(--context-menu-bg);
+  font-size: 13px;
+}
+
+.pdf-preview-warnings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}

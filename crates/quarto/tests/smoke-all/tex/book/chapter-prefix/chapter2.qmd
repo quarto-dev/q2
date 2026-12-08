@@ -1,0 +1,7 @@
+---
+lang: en
+---
+
+# Second chapter
+
+CHAPTWO_TEXT sees @sec-one and @sec-extra.

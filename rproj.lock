@@ -54,6 +54,10 @@ name = "ggplot2"
 constraint = "*"
 
 [[targets.direct_dependencies]]
+name = "gifski"
+constraint = "*"
+
+[[targets.direct_dependencies]]
 name = "gt"
 constraint = "*"
 
@@ -842,6 +846,17 @@ sources = ["https://p3m.dev/cran/2026-11-18/bin/macosx/sonoma-arm64/contrib/4.6/
 target = "bin/macosx/sonoma-arm64/4.6/openssl_2.6.0-dc1b58d2.tgz"
 groups = ["fixtures"]
 metadata = { RemoteHash = "5c94c361bca1aece2ba88518042617fd501dc8e5e3da72503a3cef3251cee1a8" }
+
+[[targets.packages]]
+package = "gifski"
+version = "1.32.0-2"
+binary = true
+platform = "aarch64-apple-darwin"
+dependencies = []
+sources = ["https://p3m.dev/cran/2025-03-19/bin/macosx/sonoma-arm64/contrib/4.6/gifski_1.32.0-2.tgz"]
+target = "bin/macosx/sonoma-arm64/4.6/gifski_1.32.0-2-4fb14622.tgz"
+groups = ["fixtures"]
+metadata = { RemoteHash = "3134dcd6e89a79061222fb115121ed8f0a84f4c8e974059ae8d57e1e45770214" }
 
 [[targets.packages]]
 package = "farver"
@@ -1724,6 +1739,10 @@ name = "ggplot2"
 constraint = "*"
 
 [[targets.direct_dependencies]]
+name = "gifski"
+constraint = "*"
+
+[[targets.direct_dependencies]]
 name = "gt"
 constraint = "*"
 
@@ -2524,6 +2543,18 @@ target = "src/openssl_2.6.0-dc1b58d2.tar.gz"
 groups = ["fixtures"]
 system_requirements = "OpenSSL >= 1.0.2"
 metadata = { RemoteHash = "5c94c361bca1aece2ba88518042617fd501dc8e5e3da72503a3cef3251cee1a8" }
+
+[[targets.packages]]
+package = "gifski"
+version = "1.32.0-2"
+binary = false
+platform = "source"
+dependencies = []
+sources = ["https://p3m.dev/cran/2025-03-19/src/contrib/gifski_1.32.0-2.tar.gz"]
+target = "src/gifski_1.32.0-2-4fb14622.tar.gz"
+groups = ["fixtures"]
+system_requirements = "Cargo (Rust's package manager), rustc"
+metadata = { RemoteHash = "3134dcd6e89a79061222fb115121ed8f0a84f4c8e974059ae8d57e1e45770214" }
 
 [[targets.packages]]
 package = "farver"
@@ -3411,6 +3442,10 @@ name = "ggplot2"
 constraint = "*"
 
 [[targets.direct_dependencies]]
+name = "gifski"
+constraint = "*"
+
+[[targets.direct_dependencies]]
 name = "gt"
 constraint = "*"
 
@@ -4200,6 +4235,17 @@ sources = ["https://p3m.dev/cran/2026-11-18/bin/linux/manylinux_2_28-x86_64/4.6/
 target = "bin/linux/manylinux_2_28-x86_64/4.6/openssl_2.6.0-dc1b58d2.tar.gz"
 groups = ["fixtures"]
 metadata = { RemoteHash = "5c94c361bca1aece2ba88518042617fd501dc8e5e3da72503a3cef3251cee1a8" }
+
+[[targets.packages]]
+package = "gifski"
+version = "1.32.0-2"
+binary = true
+platform = "x86_64-unknown-linux-gnu"
+dependencies = []
+sources = ["https://p3m.dev/cran/2025-03-19/bin/linux/manylinux_2_28-x86_64/4.6/src/contrib/gifski_1.32.0-2.tar.gz"]
+target = "bin/linux/manylinux_2_28-x86_64/4.6/gifski_1.32.0-2-4fb14622.tar.gz"
+groups = ["fixtures"]
+metadata = { RemoteHash = "3134dcd6e89a79061222fb115121ed8f0a84f4c8e974059ae8d57e1e45770214" }
 
 [[targets.packages]]
 package = "farver"
@@ -5083,6 +5129,10 @@ name = "ggplot2"
 constraint = "*"
 
 [[targets.direct_dependencies]]
+name = "gifski"
+constraint = "*"
+
+[[targets.direct_dependencies]]
 name = "gt"
 constraint = "*"
 
@@ -5871,6 +5921,17 @@ sources = ["https://p3m.dev/cran/2026-11-18/bin/windows/contrib/4.6/openssl_2.6.
 target = "bin/windows/4.6/openssl_2.6.0-dc1b58d2.zip"
 groups = ["fixtures"]
 metadata = { RemoteHash = "5c94c361bca1aece2ba88518042617fd501dc8e5e3da72503a3cef3251cee1a8" }
+
+[[targets.packages]]
+package = "gifski"
+version = "1.32.0-2"
+binary = true
+platform = "x86_64-w64-mingw32"
+dependencies = []
+sources = ["https://p3m.dev/cran/2025-03-19/bin/windows/contrib/4.6/gifski_1.32.0-2.zip"]
+target = "bin/windows/4.6/gifski_1.32.0-2-4fb14622.zip"
+groups = ["fixtures"]
+metadata = { RemoteHash = "3134dcd6e89a79061222fb115121ed8f0a84f4c8e974059ae8d57e1e45770214" }
 
 [[targets.packages]]
 package = "farver"

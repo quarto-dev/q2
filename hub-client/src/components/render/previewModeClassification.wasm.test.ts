@@ -83,8 +83,8 @@ describe('classifyPreviewMode against the real wasm', () => {
     expect(await modeOf('format: typst', () => true, () => true)).toEqual({ mode: 'pdf', formatKey: 'typst-pdf' });
     expect(await modeOf('format: typst\noutput-ext: pdf', () => true, () => true)).toEqual({ mode: 'pdf', formatKey: 'typst-pdf' });
     // `format: pdf` is LaTeX, which has no meaning in the browser (use `format: typst`).
-    expect(await modeOf('format: pdf')).toEqual({ mode: 'neither', formatKey: 'pdf' });
-    expect(await modeOf('format: pdf', () => true, () => true)).toEqual({ mode: 'neither', formatKey: 'pdf' });
+    expect(await modeOf('format: pdf')).toEqual({ mode: 'neither', formatKey: 'latex-pdf' });
+    expect(await modeOf('format: pdf', () => true, () => true)).toEqual({ mode: 'neither', formatKey: 'latex-pdf' });
     expect(await modeOf('format: latex')).toEqual({ mode: 'neither', formatKey: 'latex' });
   });
 

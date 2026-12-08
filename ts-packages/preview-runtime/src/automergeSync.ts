@@ -22,16 +22,17 @@ import {
   type CreateFileIfAbsentResult,
   type CreateProjectOptions,
   type CreateProjectResult,
+  type DisconnectOptions,
   type FilePayload,
   type SyncDiagnostics,
   type DocInventoryEntry,
 } from '@quarto/quarto-sync-client';
 import type { Repo } from '@automerge/automerge-repo';
 
-import { vfsAddFile, vfsAddBinaryFile, vfsRemoveFile, vfsClear, initWasm, type ProjectFile } from './wasmRenderer';
+import { vfsAddFile, vfsAddBinaryFile, vfsRemoveFile, vfsClear, initWasm, isWasmReady, type ProjectFile } from './wasmRenderer';
 
 // Re-export types for use in other components
-export type { ConnectOptions, Patch, EditorContentChange, FileEntry, ActorIdentity, CaptureRef, CreateBinaryFileResult, CreateFileIfAbsentResult, CreateProjectOptions, CreateProjectResult, SyncDiagnostics, DocInventoryEntry };
+export type { ConnectOptions, Patch, EditorContentChange, FileEntry, ActorIdentity, CaptureRef, CreateBinaryFileResult, CreateFileIfAbsentResult, CreateProjectOptions, CreateProjectResult, DisconnectOptions, SyncDiagnostics, DocInventoryEntry };
 
 // Event handlers for state changes
 type FilesChangeHandler = (files: FileEntry[]) => void;
@@ -65,6 +66,17 @@ export function setImmediateFileChangeCallback(cb: ImmediateFileChangeCallback |
 
 // The sync client instance
 let client: SyncClient | null = null;
+let generation = 0;
+
+function operationCancelled(): Error {
+  const error = new Error('Automerge sync operation was cancelled');
+  error.name = 'AbortError';
+  return error;
+}
+
+function assertGeneration(expected: number): void {
+  if (generation !== expected) throw operationCancelled();
+}
 
 /**
  * Set event handlers for sync events.
@@ -157,7 +169,9 @@ function ensureClient(): SyncClient {
  * and network choices, or a prebuilt repo.
  */
 export async function connect(syncServerUrl: string, indexDocId: string, authorId?: string, screenName?: string, color?: string, options: ConnectOptions = {}): Promise<FileEntry[]> {
+  const operationGeneration = ++generation;
   await initWasm();
+  assertGeneration(operationGeneration);
   vfsClear();
 
   return ensureClient().connect(syncServerUrl, indexDocId, authorId, screenName, color, options);
@@ -166,11 +180,18 @@ export async function connect(syncServerUrl: string, indexDocId: string, authorI
 /**
  * Disconnect from the sync server.
  */
-export async function disconnect(): Promise<void> {
-  vfsClear();
+export async function disconnect(options?: DisconnectOptions): Promise<void> {
+  const operationGeneration = ++generation;
+  if (!options?.flush && isWasmReady()) vfsClear();
   if (client) {
-    await client.disconnect();
+    if (options === undefined) await client.disconnect();
+    else await client.disconnect(options);
   }
+  if (options?.flush && generation === operationGeneration && isWasmReady()) vfsClear();
+}
+
+export async function flush(): Promise<void> {
+  if (client) await client.flush();
 }
 
 /**
@@ -307,6 +328,10 @@ export function isConnected(): boolean {
   return client?.isConnected() ?? false;
 }
 
+export function getSyncClient(): SyncClient | null {
+  return client;
+}
+
 /**
  * Create a new project with the given files.
  */
@@ -317,7 +342,9 @@ export async function createNewProject(
   color?: string,
   resolveAuthorId?: (indexDocId: string) => Promise<string | null | undefined>,
 ): Promise<CreateProjectResult> {
+  const operationGeneration = ++generation;
   await initWasm();
+  assertGeneration(operationGeneration);
   vfsClear();
 
   return ensureClient().createNewProject(options, authorId, screenName, color, resolveAuthorId);
@@ -451,6 +478,8 @@ export function importProjectFromZip(zipBytes: Uint8Array): ProjectFile[] {
  * @internal For testing only - not part of the public API
  */
 export function _resetForTesting(): void {
+  generation++;
+
   // Clear the client instance (will be recreated on next ensureClient() call)
   client = null;
 

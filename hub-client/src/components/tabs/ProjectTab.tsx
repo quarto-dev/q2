@@ -27,9 +27,10 @@ interface ProjectTabProps {
    * download filename stem so the folder and filename stay in lock-step.
    */
   onExportZip: (rootDir: string) => Uint8Array;
+  showSyncServer?: boolean;
 }
 
-export default function ProjectTab({ project, onExportZip }: ProjectTabProps) {
+export default function ProjectTab({ project, onExportZip, showSyncServer = true }: ProjectTabProps) {
   const [copied, setCopied] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
@@ -132,10 +133,10 @@ export default function ProjectTab({ project, onExportZip }: ProjectTabProps) {
         </Tooltip>
       </div>
 
-      <div className="project-tab-section">
+      {showSyncServer && <div className="project-tab-section">
         <label className="section-label">{tabs.project.syncServerLabel}</label>
         <div className="sync-server">{project.syncServer}</div>
-      </div>
+      </div>}
 
       <div className="project-tab-actions">
         <button

@@ -617,6 +617,7 @@ async fn execute_blocks_inner(
                 language,
                 &ctx.execute_env,
                 ctx.fig_options.as_ref(),
+                crate::tex_output_class::classify(&ctx.format),
             ) else {
                 tracing::debug!(
                     kernel = %kernel.as_str(),
@@ -1901,6 +1902,63 @@ mod span_tests {
         execute_qmd(text, &ctx)
             .expect_err("execution fails")
             .to_string()
+    }
+
+    // ── plan 9.7: per-document kernel setup ─────────────────────────────
+
+    /// A python kernel under a TeX format whose setup request the script answers with an
+    /// error: the setup is a warning, and the document still runs.
+    #[test]
+    fn a_failing_setup_request_is_a_warning_and_not_a_render_error() {
+        let env = vec![("QUARTO_FIG_FORMAT".to_string(), "pdf".to_string())];
+        let setup = crate::engine::execute_info::jupyter_setup_code(
+            "python",
+            &env,
+            None,
+            Some(crate::tex_output_class::TexOutputClass::Latex),
+        )
+        .expect("python gets setup code");
+        let script = Script::from([
+            (
+                setup,
+                vec![FakeOutput::Error {
+                    ename: "ModuleNotFoundError".to_string(),
+                    evalue: "no matplotlib".to_string(),
+                }],
+            ),
+            (py("1 + 1"), vec![FakeOutput::plain_result("2")]),
+        ]);
+        let text = "A `{python} 1 + 1` B\n";
+        let (_home, mut ctx) = with_kernel(text, &script);
+        ctx.format = "pdf".to_string();
+        ctx.execute_env = env;
+        let r = execute_qmd(text, &ctx).expect("a failed setup does not fail the render");
+        assert_eq!(r.markdown, "A 2 B\n");
+    }
+
+    /// The setup request is sent with the `SETUP` flags: its output (here a stream the
+    /// script attaches to the exact setup code) reaches neither the record nor the text.
+    #[test]
+    fn the_setup_request_is_silent() {
+        let env = vec![("QUARTO_FIG_FORMAT".to_string(), "pdf".to_string())];
+        let setup = crate::engine::execute_info::jupyter_setup_code(
+            "python",
+            &env,
+            None,
+            Some(crate::tex_output_class::TexOutputClass::Latex),
+        )
+        .unwrap();
+        let script = Script::from([
+            (setup, vec![FakeOutput::Stdout("SETUP-RAN\n".to_string())]),
+            (py("1 + 1"), vec![FakeOutput::plain_result("2")]),
+        ]);
+        let text = "A `{python} 1 + 1` B\n";
+        let (_home, mut ctx) = with_kernel(text, &script);
+        ctx.format = "pdf".to_string();
+        ctx.execute_env = env;
+        let r = execute_qmd(text, &ctx).expect("runs");
+        assert_eq!(r.markdown, "A 2 B\n");
+        assert!(!format!("{:?}", r.record).contains("SETUP-RAN"));
     }
 
     // ── values ───────────────────────────────────────────────────────────

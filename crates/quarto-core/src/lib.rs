@@ -56,6 +56,7 @@ pub mod dates;
 pub mod dependency;
 pub mod diagnostic_policy;
 pub mod document_profile;
+pub mod early;
 pub mod editorial_marks;
 pub mod engine;
 pub mod error;
@@ -76,9 +77,10 @@ pub mod metadata_layers;
 pub mod output_ext;
 pub mod output_sink;
 pub mod overlay_runtime;
+pub mod pandoc_extensions;
 pub mod pandoc_filters;
-pub mod pandoc_formats;
 pub mod pandoc_request;
+pub mod pandoc_target;
 pub mod pass1;
 pub mod pipeline;
 #[cfg(not(target_arch = "wasm32"))]
@@ -99,6 +101,9 @@ pub mod revealjs;
 pub mod session_runtime;
 pub mod stage;
 pub mod template;
+pub mod tex_dispatch;
+pub mod tex_fixup;
+pub mod tex_output_class;
 pub mod theme_diagnostic;
 pub mod transform;
 pub mod transforms;
@@ -146,5 +151,6 @@ pub use stage::stages::resolve_and_gate_pandoc;
 // Re-export render-to-file types (native only)
 #[cfg(not(target_arch = "wasm32"))]
 pub use render_to_file::{
-    RenderToFileOptions, RenderToFileResult, TypstTarget, render_document_to_file, render_to_file,
+    RenderToFileOptions, RenderToFileResult, RequestedArtifact, render_document_to_file,
+    render_to_file,
 };

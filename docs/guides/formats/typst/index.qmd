@@ -115,8 +115,9 @@ PDF; with a non-`pdf` `output-ext` it downloads the Typst source instead.
 ### `format: pdf` is LaTeX, not Typst
 
 To get a PDF through Typst, use `format: typst`. `format: pdf` means LaTeX
-and is not yet supported by `quarto render`; in the browser it is reported
-as unavailable, with a pointer back to `format: typst`.
+and renders through the TeX driver; see [PDF through LaTeX](../pdf/index.qmd).
+In the browser-only host (Quarto Hub), `format: pdf` is still reported as
+unavailable, with a pointer back to `format: typst`.
 
 ## Cross-references and numbering
 

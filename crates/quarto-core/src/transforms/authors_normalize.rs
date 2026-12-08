@@ -123,8 +123,15 @@ impl AstTransform for AuthorsNormalizeTransform {
         // are skipped here — everything else stays unconditional.
         let is_pandoc_hybrid = ctx.format.identifier.is_pandoc_hybrid();
         let (prior_authors, prior_affiliations) = if is_pandoc_hybrid {
+            // `authors.lua` reads only `authors`. A document that spells
+            // the key `author:` has no `authors`, so hand the raw `author`
+            // value over under that name; otherwise the filter finds
+            // nothing and the title block's author comes out empty.
             (
-                ast.meta.get("authors").cloned(),
+                ast.meta
+                    .get("authors")
+                    .or_else(|| ast.meta.get("author"))
+                    .cloned(),
                 ast.meta.get("affiliations").cloned(),
             )
         } else {
@@ -1118,7 +1125,7 @@ mod tests {
         fn run(meta: ConfigValue, format: &str) -> ConfigValue {
             let project = project();
             let doc = DocumentInfo::from_path("/project/doc.qmd");
-            let format = Format::from_format_string(format).unwrap();
+            let format = Format::resolve(format, &crate::early::EarlySettings::default()).unwrap();
             let binaries = BinaryDependencies::new();
             let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
             let mut ast = Pandoc {
@@ -1131,12 +1138,16 @@ mod tests {
         }
 
         #[test]
-        fn typst_target_leaves_raw_authors_key_untouched_but_still_derives_by_author() {
+        fn typst_target_forwards_raw_author_as_authors_and_still_derives_by_author() {
             let meta = run(map(vec![("author", s("Norah Jones"))]), "typst");
-            // The raw-shadowing keys are not written (there was no
-            // `authors:`/`affiliations:` in the source, so they stay absent
-            // for authors.lua to populate from raw `author:`).
-            assert!(meta.get("authors").is_none());
+            // The normalized keys are not written. `authors` carries the
+            // raw `author:` value (authors.lua reads only `authors`), and
+            // there was no `affiliations:` in the source, so that stays
+            // absent for authors.lua to populate.
+            assert_eq!(
+                meta.get("authors").and_then(|v| v.as_plain_text()),
+                Some("Norah Jones".to_string())
+            );
             assert!(meta.get("affiliations").is_none());
             // But by-author/labels — needed by the HTML-preview fallback
             // for a `format: typst` document, and harmlessly overwritten by
@@ -1148,6 +1159,34 @@ mod tests {
                 meta.get("author").and_then(|v| v.as_plain_text()),
                 Some("Norah Jones".to_string())
             );
+        }
+
+        /// Plan 3.2: `latex` is pandoc-hybrid, so `authors.lua` backfills the raw-shadowing keys
+        /// and the transform must not pre-write them, as for typst.
+        #[test]
+        fn latex_target_forwards_raw_author_as_authors() {
+            let meta = run(map(vec![("author", s("Norah Jones"))]), "latex");
+            // Raw `author:` is handed to authors.lua under the `authors` key it reads.
+            assert_eq!(
+                meta.get("authors").and_then(|v| v.as_plain_text()),
+                Some("Norah Jones".to_string())
+            );
+            assert!(meta.get("affiliations").is_none());
+            assert!(meta.get("by-author").is_some());
+        }
+
+        /// Plan 6.5a: admitting `pdf` flips this reader for it. `pdf` runs the same vendored
+        /// `authors.lua` as `latex`, so the transform leaves the raw-shadowing keys to it.
+        #[test]
+        fn pdf_target_forwards_raw_author_as_authors() {
+            let meta = run(map(vec![("author", s("Norah Jones"))]), "pdf");
+            // Raw `author:` is handed to authors.lua under the `authors` key it reads.
+            assert_eq!(
+                meta.get("authors").and_then(|v| v.as_plain_text()),
+                Some("Norah Jones".to_string())
+            );
+            assert!(meta.get("affiliations").is_none());
+            assert!(meta.get("by-author").is_some());
         }
 
         #[test]

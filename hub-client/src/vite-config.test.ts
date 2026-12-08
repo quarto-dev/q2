@@ -9,7 +9,9 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 
 const ENV_KEY = 'VITE_DISABLE_HUB_PROXY';
+const PROFILE_KEY = 'QUARTO_BUILD_PROFILE';
 const ORIGINAL = process.env[ENV_KEY];
+const ORIGINAL_PROFILE = process.env[PROFILE_KEY];
 
 async function loadConfig(flag?: string) {
   if (flag === undefined) {
@@ -29,6 +31,11 @@ afterEach(() => {
   } else {
     process.env[ENV_KEY] = ORIGINAL;
   }
+  if (ORIGINAL_PROFILE === undefined) {
+    delete process.env[PROFILE_KEY];
+  } else {
+    process.env[PROFILE_KEY] = ORIGINAL_PROFILE;
+  }
 });
 
 describe('vite.config hub proxy', () => {
@@ -40,6 +47,16 @@ describe('vite.config hub proxy', () => {
     expect(proxy['/auth'].target).toBe('http://localhost:3000');
     // Preview mirrors the dev-server proxy for the production-build E2E suite.
     expect(config.preview?.proxy).toHaveProperty('/auth');
+  });
+
+  it('uses an empty env directory for standalone editor profiles only', async () => {
+    process.env[PROFILE_KEY] = 'local-editor';
+    const profile = await loadConfig();
+    expect(profile.envDir).toBe(false);
+
+    delete process.env[PROFILE_KEY];
+    const ordinary = await loadConfig();
+    expect(ordinary.envDir).toBeUndefined();
   });
 
   it('omits the hub proxy when VITE_DISABLE_HUB_PROXY=1', async () => {

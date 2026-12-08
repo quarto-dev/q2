@@ -1,0 +1,24 @@
+---
+title: Knitr figure
+format: latex
+_quarto:
+  tests:
+    run:
+      requires: [knitr]
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\includegraphics[^\n]*knitr-figure-latex_files/figure-latex/fig-plot-1\.pdf'
+          - '\\caption\{\\label\{fig-plot\}Simple plot\}'
+          - '\\end\{figure\}'
+        -
+          - 'fig-pos'
+          - 'cell-output'
+---
+
+```{r}
+#| label: fig-plot
+#| fig-cap: Simple plot
+#| fig-pos: t
+plot(1 + 1)
+```

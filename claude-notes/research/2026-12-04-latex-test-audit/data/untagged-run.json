@@ -1,0 +1,468 @@
+{
+ "tex/new/code-blocks-latex.qmd": {
+  "latex": {
+   "render": {
+    "must": [],
+    "mustnot": [],
+    "msg": "Error [Q-20-3]: pandoc exited with exit status: 6; input JSON retained at /var/folders/_5/l_f9_2dj4n5dpm0ztth7n97c0000gp/T/quarto-pandoc-failure-88199-0.json:"
+   }
+  }
+ },
+ "tex/new/code-listings-package-latex.qmd": {
+  "latex": {
+   "ensureFileRegexMatches": {
+    "must": [
+     "\\\\usepackage\\{listings\\}",
+     "\\\\begin\\{lstlisting\\}\\[language=Python\\]",
+     "\\\\begin\\{codelisting\\}\\s+\\\\caption\\{\\\\label\\{lst-example\\}Example listing\\}",
+     "Listing~\\\\ref\\{lst-example\\}"
+    ],
+    "mustnot": [
+     "\\\\begin\\{Shaded\\}",
+     "fancyvrb"
+    ],
+    "msg": "6 regex mismatch(es) in /Users/gordon/src/q2/.worktrees/workspace-3/crates/quarto/tests/smoke-all/tex/new/code-listings-package-latex.tex:"
+   }
+  }
+ },
+ "tex/new/footnotes-latex.qmd": {
+  "latex": {
+   "ensureFileRegexMatches": {
+    "must": [
+     "cell with note\\.\\\\footnote\\{TABLE\\\\_NOTE\\\\_TEXT\\} \\\\\\\\"
+    ],
+    "mustnot": [
+     "\\\\footnotetext"
+    ],
+    "msg": "2 regex mismatch(es) in /Users/gordon/src/q2/.worktrees/workspace-3/crates/quarto/tests/smoke-all/tex/new/footnotes-latex.tex:"
+   }
+  }
+ },
+ "tex/new/hyperlinks-latex.qmd": {
+  "latex": {
+   "ensureFileRegexMatches": {
+    "must": [
+     "Section~\\\\ref\\{sec-target\\}"
+    ],
+    "mustnot": [],
+    "msg": "1 regex mismatch(es) in /Users/gordon/src/q2/.worktrees/workspace-3/crates/quarto/tests/smoke-all/tex/new/hyperlinks-latex.tex:"
+   }
+  }
+ },
+ "tex/new/images-latex.qmd": {
+  "latex": {
+   "ensureFileRegexMatches": {
+    "must": [
+     "\\\\includegraphics\\[width=0\\.5\\\\linewidth,height=\\\\textheight,keepaspectratio,alt=\\{Alt text\\}\\]\\{img/elephant\\.jpg\\}"
+    ],
+    "mustnot": [],
+    "msg": "1 regex mismatch(es) in /Users/gordon/src/q2/.worktrees/workspace-3/crates/quarto/tests/smoke-all/tex/new/images-latex.tex:"
+   }
+  }
+ },
+ "tex/new/includes-latex.qmd": {
+  "latex": {
+   "ensureFileRegexMatches": {
+    "must": [
+     "\\\\begin\\{document\\}\\s+\\\\maketitle\\s+\\\\INBEFORE_MARK\\s+Body\\.\\s+\\\\INAFTER_MARK\\s+\\\\end\\{document\\}"
+    ],
+    "mustnot": [],
+    "msg": "1 regex mismatch(es) in /Users/gordon/src/q2/.worktrees/workspace-3/crates/quarto/tests/smoke-all/tex/new/includes-latex.tex:"
+   }
+  }
+ },
+ "tex/new/lang-babel-latex.qmd": {
+  "latex": {
+   "ensureFileRegexMatches": {
+    "must": [
+     "\\\\renewcommand\\*\\\\contentsname\\{Inhaltsverzeichnis\\}",
+     "Siehe Abbildung~\\\\ref\\{fig-a\\}"
+    ],
+    "mustnot": [],
+    "msg": "2 regex mismatch(es) in /Users/gordon/src/q2/.worktrees/workspace-3/crates/quarto/tests/smoke-all/tex/new/lang-babel-latex.tex:"
+   }
+  }
+ },
+ "tex/new/math-latex.qmd": {
+  "latex": {
+   "ensureFileRegexMatches": {
+    "must": [
+     "Equation~\\\\ref\\{eq-int\\}"
+    ],
+    "mustnot": [],
+    "msg": "1 regex mismatch(es) in /Users/gordon/src/q2/.worktrees/workspace-3/crates/quarto/tests/smoke-all/tex/new/math-latex.tex:"
+   }
+  }
+ },
+ "tex/new/pdf-metadata-latex.qmd": {
+  "pdf": {
+   "ensureLatexFileRegexMatches": {
+    "must": [
+     "pdfauthor=\\{Ada Lovelace; Charles Babbage\\}"
+    ],
+    "mustnot": [],
+    "msg": "1 regex mismatch(es) in /Users/gordon/src/q2/.worktrees/workspace-3/crates/quarto/tests/smoke-all/tex/new/pdf-metadata-latex.tex:"
+   }
+  }
+ },
+ "tex/new/pdf-text-latex.qmd": {
+  "pdf": {
+   "ensurePdfRegexMatches": {
+    "must": [
+     "See Section 1, Figure 1 and Table 1\\."
+    ],
+    "mustnot": [],
+    "msg": "1 regex mismatch(es) in /Users/gordon/src/q2/.worktrees/workspace-3/crates/quarto/tests/smoke-all/tex/new/pdf-text-latex.pdf:"
+   }
+  }
+ },
+ "tex/new/ported/figure-div.qmd": {
+  "latex": {
+   "ensureFileRegexMatches": {
+    "must": [
+     "See Figure~\\\\ref\\{fig-foo\\} for more\\."
+    ],
+    "mustnot": [],
+    "msg": "1 regex mismatch(es) in /Users/gordon/src/q2/.worktrees/workspace-3/crates/quarto/tests/smoke-all/tex/new/ported/figure-div.tex:"
+   }
+  }
+ },
+ "tex/new/ported/highlight-vimdark-pdf.qmd": {
+  "latex": {
+   "ensureFileRegexMatches": {
+    "must": [
+     "\\\\definecolor\\{shadecolor\\}\\{RGB\\}\\{0,0,0\\}"
+    ],
+    "mustnot": [],
+    "msg": "1 regex mismatch(es) in /Users/gordon/src/q2/.worktrees/workspace-3/crates/quarto/tests/smoke-all/tex/new/ported/highlight-vimdark-pdf.tex:"
+   }
+  }
+ },
+ "tex/new/ported/svg-with-rsvg-with-pdf/index.qmd": {
+  "pdf": {
+   "printsMessage": {
+    "must": [],
+    "mustnot": [],
+    "msg": "Missing INFO message matching 'Skipping SVG conversion .* because output file already exists'"
+   }
+  }
+ },
+ "tex/new/ported/svg-without-rsvg-no-pdf/index.qmd": {
+  "latex": {
+   "printsMessage": {
+    "must": [],
+    "mustnot": [],
+    "msg": "Missing INFO message matching 'Skipping SVG conversion.*required PDF file does not exist'"
+   }
+  }
+ },
+ "tex/new/subfigures-latex.qmd": {
+  "latex": {
+   "ensureFileRegexMatches": {
+    "must": [
+     "Figure~\\\\ref\\{fig-pair\\}, Figure~\\\\ref\\{fig-first\\} and\\s+Figure~\\\\ref\\{fig-second\\}"
+    ],
+    "mustnot": [],
+    "msg": "1 regex mismatch(es) in /Users/gordon/src/q2/.worktrees/workspace-3/crates/quarto/tests/smoke-all/tex/new/subfigures-latex.tex:"
+   }
+  }
+ },
+ "tex/new/tables-latex.qmd": {
+  "latex": {
+   "ensureFileRegexMatches": {
+    "must": [
+     "Table~\\\\ref\\{tbl-align\\} and Table~\\\\ref\\{tbl-widths\\}"
+    ],
+    "mustnot": [],
+    "msg": "1 regex mismatch(es) in /Users/gordon/src/q2/.worktrees/workspace-3/crates/quarto/tests/smoke-all/tex/new/tables-latex.tex:"
+   }
+  }
+ },
+ "tex/new/title-block-latex.qmd": {
+  "latex": {
+   "ensureFileRegexMatches": {
+    "must": [
+     "pdfauthor=\\{Ada Lovelace; Charles Babbage\\}"
+    ],
+    "mustnot": [],
+    "msg": "1 regex mismatch(es) in /Users/gordon/src/q2/.worktrees/workspace-3/crates/quarto/tests/smoke-all/tex/new/title-block-latex.tex:"
+   }
+  }
+ },
+ "tex/new/toc-lists-latex.qmd": {
+  "latex": {
+   "ensureFileRegexMatches": {
+    "must": [
+     "Section~\\\\ref\\{sec-intro\\}, Figure~\\\\ref\\{fig-elephant\\}, and\\s+Table~\\\\ref\\{tbl-one\\}"
+    ],
+    "mustnot": [],
+    "msg": "1 regex mismatch(es) in /Users/gordon/src/q2/.worktrees/workspace-3/crates/quarto/tests/smoke-all/tex/new/toc-lists-latex.tex:"
+   }
+  }
+ },
+ "tex/q1/2023/11/02/7262.qmd": {
+  "pdf": {
+   "ensureLatexFileRegexMatches": {
+    "must": [
+     "Figure~\\\\ref\\{fig-example\\}",
+     "Table~\\\\ref\\{tbl-example\\}"
+    ],
+    "mustnot": [],
+    "msg": "2 regex mismatch(es) in /Users/gordon/src/q2/.worktrees/workspace-3/crates/quarto/tests/smoke-all/tex/q1/2023/11/02/7262.tex:"
+   }
+  }
+ },
+ "tex/q1/2024/09/26/issue-10894-3.qmd": {
+  "latex": {
+   "ensureFileRegexMatches": {
+    "must": [
+     "98ce773e8b340c34e879b359b774b802",
+     "Note\\~\\\\ref\\{tip-1\\}"
+    ],
+    "mustnot": [],
+    "msg": "2 regex mismatch(es) in /Users/gordon/src/q2/.worktrees/workspace-3/crates/quarto/tests/smoke-all/tex/q1/2024/09/26/issue-10894-3.tex:"
+   }
+  }
+ },
+ "tex/q1/2025/12/09/13775-beamer-variants.qmd": {
+  "beamer": {
+   "ensureFileRegexMatches": {
+    "must": [],
+    "mustnot": [
+     "``marks''",
+     "`here'"
+    ],
+    "msg": "2 regex mismatch(es) in /Users/gordon/src/q2/.worktrees/workspace-3/crates/quarto/tests/smoke-all/tex/q1/2025/12/09/13775-beamer-variants.tex:"
+   },
+   "printsMessage": {
+    "must": [],
+    "mustnot": [],
+    "msg": "Missing INFO message matching 'to: beamer-smart"
+   }
+  },
+  "beamer-smart": {
+   "render": {
+    "must": [],
+    "mustnot": [],
+    "msg": "Unknown format: beamer-smart"
+   }
+  },
+  "beamer+without": {
+   "render": {
+    "must": [],
+    "mustnot": [],
+    "msg": "Unknown format: beamer+without"
+   }
+  }
+ },
+ "tex/q1/2025/12/09/13775-latex-variants.qmd": {
+  "latex": {
+   "ensureFileRegexMatches": {
+    "must": [],
+    "mustnot": [
+     "``marks''",
+     "`here'"
+    ],
+    "msg": "2 regex mismatch(es) in /Users/gordon/src/q2/.worktrees/workspace-3/crates/quarto/tests/smoke-all/tex/q1/2025/12/09/13775-latex-variants.tex:"
+   },
+   "printsMessage": {
+    "must": [],
+    "mustnot": [],
+    "msg": "Missing INFO message matching 'to: latex-smart"
+   }
+  },
+  "latex-smart": {
+   "render": {
+    "must": [],
+    "mustnot": [],
+    "msg": "Unknown format: latex-smart"
+   }
+  },
+  "latex+without": {
+   "render": {
+    "must": [],
+    "mustnot": [],
+    "msg": "Unknown format: latex+without"
+   }
+  }
+ },
+ "tex/q1/2026/02/03/syntax-highlighting-none-code-annotations.qmd": {
+  "latex": {
+   "ensureFileRegexMatches": {
+    "must": [
+     "\\(1\\)"
+    ],
+    "mustnot": [
+     "\\\\CommentTok",
+     "\\\\begin\\{Shaded\\}"
+    ],
+    "msg": "3 regex mismatch(es) in /Users/gordon/src/q2/.worktrees/workspace-3/crates/quarto/tests/smoke-all/tex/q1/2026/02/03/syntax-highlighting-none-code-annotations.tex:"
+   }
+  }
+ },
+ "tex/q1/2026/02/04/issue-13992-figure.qmd": {
+  "pdf": {
+   "ensureLatexFileRegexMatches": {
+    "must": [
+     "Figure~\\\\ref\\{fig-cond\\}"
+    ],
+    "mustnot": [],
+    "msg": "1 regex mismatch(es) in /Users/gordon/src/q2/.worktrees/workspace-3/crates/quarto/tests/smoke-all/tex/q1/2026/02/04/issue-13992-figure.tex:"
+   }
+  }
+ },
+ "tex/q1/2026/02/04/issue-13992-listing.qmd": {
+  "pdf": {
+   "ensureLatexFileRegexMatches": {
+    "must": [
+     "Listing~\\\\ref\\{lst-cond\\}"
+    ],
+    "mustnot": [],
+    "msg": "1 regex mismatch(es) in /Users/gordon/src/q2/.worktrees/workspace-3/crates/quarto/tests/smoke-all/tex/q1/2026/02/04/issue-13992-listing.tex:"
+   }
+  }
+ },
+ "tex/q1/article-layout/tables/compute-table-margin.qmd": {
+  "pdf": {
+   "ensureLatexFileRegexMatches": {
+    "must": [
+     "\\\\begin\\{margintable\\}",
+     "\\\\begin\\{margintable\\}[\\s\\S]*\\\\begin\\{longtable\\}[\\s\\S]*\\\\caption\\{\\\\label\\{tbl-cars\\}Cars\\}",
+     "\\\\end\\{longtable\\}[\\s\\S]*\\\\end\\{margintable\\}%",
+     "Table~\\\\ref\\{tbl-cars\\}"
+    ],
+    "mustnot": [],
+    "msg": "4 regex mismatch(es) in /Users/gordon/src/q2/.worktrees/workspace-3/crates/quarto/tests/smoke-all/tex/q1/article-layout/tables/compute-table-margin.tex:"
+   }
+  }
+ },
+ "tex/q1/crossrefs/float/latex/latex-float-1.qmd": {
+  "latex": {
+   "ensureFileRegexMatches": {
+    "must": [
+     "\\\\ref\\{fig-1\\}",
+     "\\\\ref\\{tbl-1\\}"
+    ],
+    "mustnot": [],
+    "msg": "2 regex mismatch(es) in /Users/gordon/src/q2/.worktrees/workspace-3/crates/quarto/tests/smoke-all/tex/q1/crossrefs/float/latex/latex-float-1.tex:"
+   }
+  }
+ },
+ "tex/q1/crossrefs/float/latex/latex-float-2.qmd": {
+  "latex": {
+   "ensureFileRegexMatches": {
+    "must": [
+     "\\\\ref\\{fig-foo\\}",
+     "\\\\ref\\{tbl-foo\\}"
+    ],
+    "mustnot": [],
+    "msg": "2 regex mismatch(es) in /Users/gordon/src/q2/.worktrees/workspace-3/crates/quarto/tests/smoke-all/tex/q1/crossrefs/float/latex/latex-float-2.tex:"
+   }
+  }
+ },
+ "tex/q1/crossrefs/float/latex/latex-float-3.qmd": {
+  "latex": {
+   "ensureFileRegexMatches": {
+    "must": [
+     "\\\\ref\\{fig-foo\\}",
+     "\\\\ref\\{tbl-foo\\}"
+    ],
+    "mustnot": [],
+    "msg": "2 regex mismatch(es) in /Users/gordon/src/q2/.worktrees/workspace-3/crates/quarto/tests/smoke-all/tex/q1/crossrefs/float/latex/latex-float-3.tex:"
+   }
+  }
+ },
+ "tex/q1/crossrefs/float/latex/latex-float-4.qmd": {
+  "latex": {
+   "ensureFileRegexMatches": {
+    "must": [
+     "\\\\ref\\{fig-foo\\}",
+     "\\\\ref\\{tbl-foo\\}"
+    ],
+    "mustnot": [],
+    "msg": "2 regex mismatch(es) in /Users/gordon/src/q2/.worktrees/workspace-3/crates/quarto/tests/smoke-all/tex/q1/crossrefs/float/latex/latex-float-4.tex:"
+   },
+   "noErrorsOrWarnings": {
+    "must": [],
+    "mustnot": [],
+    "msg": "Expected no errors or warnings, but found 2:"
+   }
+  }
+ },
+ "tex/q1/crossrefs/float/latex/latex-float-5.qmd": {
+  "latex": {
+   "noErrorsOrWarnings": {
+    "must": [],
+    "mustnot": [],
+    "msg": "Expected no errors or warnings, but found 1:"
+   }
+  }
+ },
+ "tex/q1/crossrefs/float/latex/latex-raw-table-env-2.qmd": {
+  "pdf": {
+   "ensureLatexFileRegexMatches": {
+    "must": [
+     "See Table~\\\\ref\\{tbl-mod\\}"
+    ],
+    "mustnot": [],
+    "msg": "1 regex mismatch(es) in /Users/gordon/src/q2/.worktrees/workspace-3/crates/quarto/tests/smoke-all/tex/q1/crossrefs/float/latex/latex-raw-table-env-2.tex:"
+   },
+   "noErrorsOrWarnings": {
+    "must": [],
+    "mustnot": [],
+    "msg": "Expected no errors or warnings, but found 1:"
+   }
+  }
+ },
+ "tex/q1/latex/syntax-highlighting/idiomatic.qmd": {
+  "pdf": {
+   "ensureLatexFileRegexMatches": {
+    "must": [
+     "\\\\begin\\{lstlisting\\}",
+     "\\\\usepackage\\{listings\\}"
+    ],
+    "mustnot": [
+     "fancyvrb",
+     "Shaded"
+    ],
+    "msg": "4 regex mismatch(es) in /Users/gordon/src/q2/.worktrees/workspace-3/crates/quarto/tests/smoke-all/tex/q1/latex/syntax-highlighting/idiomatic.tex:"
+   }
+  }
+ },
+ "tex/q1/latex/table-captions-bottom.qmd": {
+  "pdf": {
+   "ensureLatexFileRegexMatches": {
+    "must": [
+     "\\\\begin\\{longtable\\}[\\s\\S]+\\\\caption\\{.*T7[^}]+\\}[\\s\\S]+\\\\tabularnewline\\s+\\\\end\\{longtable\\}"
+    ],
+    "mustnot": [],
+    "msg": "1 regex mismatch(es) in /Users/gordon/src/q2/.worktrees/workspace-3/crates/quarto/tests/smoke-all/tex/q1/latex/table-captions-bottom.tex:"
+   }
+  }
+ },
+ "tex/q1/pdf-standard/caption-not-alt-ua.qmd": {
+  "pdf": {
+   "ensureLatexFileRegexMatches": {
+    "must": [],
+    "mustnot": [
+     "includegraphics\\[.*alt="
+    ],
+    "msg": "1 regex mismatch(es) in /Users/gordon/src/q2/.worktrees/workspace-3/crates/quarto/tests/smoke-all/tex/q1/pdf-standard/caption-not-alt-ua.tex:"
+   },
+   "printsMessage": {
+    "must": [],
+    "mustnot": [],
+    "msg": "Missing WARN message matching 'PDF accessibility:.*Missing alt text'"
+   }
+  }
+ },
+ "tex/q1/pdf-standard/ua-missing-title.qmd": {
+  "pdf": {
+   "printsMessage": {
+    "must": [],
+    "mustnot": [],
+    "msg": "Missing WARN message matching 'PDF validation failed for ua-2'"
+   }
+  }
+ }
+}

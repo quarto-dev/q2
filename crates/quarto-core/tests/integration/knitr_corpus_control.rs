@@ -21,7 +21,7 @@ fn jobs() -> Vec<(super::knitr_corpus_support::Fixture, String)> {
 #[test]
 fn control_run_is_identical_after_normalizer() {
     if !r_available() {
-        eprintln!("SKIP: R with knitr not available");
+        quarto_test::skip_allowed("r-knitr", "SKIP: R with knitr not available");
         return;
     }
     let jobs = jobs();
@@ -75,7 +75,7 @@ fn control_run_is_identical_after_normalizer() {
 #[test]
 fn capture_does_not_change_live_output() {
     if !r_available() {
-        eprintln!("SKIP: R with knitr not available");
+        quarto_test::skip_allowed("r-knitr", "SKIP: R with knitr not available");
         return;
     }
     let jobs = jobs();

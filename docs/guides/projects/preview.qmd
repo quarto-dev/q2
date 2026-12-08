@@ -26,9 +26,9 @@ second without rebuilding the page, so JavaScript state is preserved
 across edits. See the `--help` text for the flags that control the
 port, the browser, and live sharing.
 
-### Typst documents
+### Typst and LaTeX PDF documents
 
-A page whose format is `typst` or `pdf` shows its PDF in the preview, in
+A page whose format is `typst` or `pdf` (LaTeX) shows its PDF in the preview, in
 a pdf.js viewer, and recompiles it shortly after you stop typing. A
 compile that fails keeps the last good PDF on screen under an error
 banner. When you reached the page from another one,
@@ -38,10 +38,39 @@ book project the preview shows the page you are on, not the whole book.
 A page that sets `output-ext` to something other than `pdf` (typst source,
 say) has no PDF to show, so it keeps the "no live preview" notice.
 
-The compile runs the `typst` on your `PATH`, and writes into
+For `format: typst`, the compile runs the `typst` on your `PATH`, and writes into
 `.quarto/preview-out/` under the project (git-ignored, swept at startup),
-so the project directory must be writable. This view has no **Download
+so the project directory must be writable. A LaTeX PDF builds in place
+and needs a TeX distribution, not `typst`: see
+[Previewing TeX output](#tex-previews). This view has no **Download
 as** menu; that is part of the editor UI below.
+
+### Previewing TeX output {#tex-previews}
+
+A `format: pdf` or `format: beamer` document builds in place, like
+`q2 render`, and the preview serves the PDF from its output. It needs a
+TeX installation: see [Installing TeX](../formats/pdf/installing-tex.qmd).
+
+- Each edit rebuilds the whole document, one TeX build at a time. A second
+  request waits, and the pane shows that it is waiting for another build.
+- A superseding edit cancels the running build, but never a package
+  installation in progress.
+- A preview build has a deadline: 600 seconds for the whole compile. Set it
+  in whole seconds with the environment variable `QUARTO_PREVIEW_TEX_TIMEOUT`
+  in the host's environment, or `0` for none. An invalid value stops
+  `q2 preview` from starting.
+- The preview ignores `latex-output-dir` and `keep-tex`, and honors
+  `latex-clean: false`.
+- Edits to `.bib`, `.tex`, `.sty` and `.cls` files do not refresh viewer or
+  editor previews. Save the document or edit it to rebuild.
+- `--static` follows `q2 render`: it has no deadline, and it honors `keep-tex`
+  and `latex-output-dir`.
+
+The pane shows a failed build's diagnostics, with hints, and the warnings of
+a successful build. The editor UI's **Download as** menu has `latex` and
+`latex-pdf` entries, and a `latex` document has a read-only `.tex` view in
+the editor. The `--hub-url` mirror and the browser-only host cannot build a
+LaTeX PDF. For the build itself, see [PDF through LaTeX](../formats/pdf/index.qmd).
 
 ### Render options in the live viewer
 
@@ -94,15 +123,18 @@ your machine:
   output is included, Word comments and tracked changes carry the
   author's name, and a notice says how many code cells were not
   executed.
-- **Typst documents** (`format: typst` or `format: pdf`) show the PDF
-  in the preview pane and re-render it as you type. A render that
-  fails keeps the last good PDF on screen under an error banner.
-- **Books.** On a chapter of a book project, the Word, Typst source, PDF
-  and EPUB entries come in pairs: **Download book as** renders the whole
+- **Typst documents** (`format: typst`) show the PDF in the preview
+  pane and re-render it as you type. A render that fails keeps the last
+  good PDF on screen under an error banner.
+- **LaTeX documents** (`format: pdf` or `format: beamer`) behave the same
+  way, but each rebuild runs your TeX engine: see
+  [Previewing TeX output](#tex-previews).
+- **Books.** On a chapter of a book project, the Word, Typst source, PDF and
+  EPUB entries come in pairs: **Download book as** renders the whole
   book into one file named for the book (`My-Book.pdf`), and **This
   chapter only** renders just the page you are on. (OpenDocument and
   PowerPoint have no whole-book output, so they always download the
-  page.) A page that is not listed in the book's `chapters` downloads on
+  page, and a TeX family format is never offered for a whole book.) A page that is not listed in the book's `chapters` downloads on
   its own, with a notice (`Q-5-41`) saying why it is not the book.
 - **Import** reads docx, odt, rtf, epub and pptx files into a new
   document, with its images stored next to it in `<name>_media/`. The
@@ -162,6 +194,32 @@ document runs that document's code on your machine, and the preview prints a
 warning at startup. Treat the join string like a password, as the `--share`
 help says.
 
+A guest's document runs TeX on the host, as the host's user. Live share is
+a full-trust mode, and the preview prints a `note:` at startup when a share
+is on and TeX is found.
+
+- The keys that choose or configure executables (`pdf-engine-opt`,
+  `pdf-engine-opts`, `latex-makeindex`, `latex-makeindex-opts`,
+  `latex-tlmgr-opts`, `latex-input-paths` and `latex-auto-install`) are
+  honored only from the host's `-M`. Each ignored guest value produces a
+  warning that names the key and its layer (the document, directory metadata
+  or the project file). `--ui editor` accepts `-M` only for these keys, and
+  the server applies them for every UI.
+- Automatic package installation is off by default in shared sessions. A guest
+  that needs a missing package gets the normal diagnostic plus a line saying
+  "Installation is off for shared previews. Ask the host to install the
+  packages, or to start the preview with `-M latex-auto-install:true`". Starting
+  a shared preview with `-M latex-auto-install:true` prints a `warning:`.
+- Guests can read any file the TeX process can read, and their builds write
+  intermediate and `\openout` files into the host's project directory.
+- `pdf-engine` is not restricted. A guest can choose `latexmk`, which reads a
+  `latexmkrc` from the project directory, and with `--allow-edit` a guest can
+  write one.
+- Remote images are downloaded for a guest, and `tectonic` downloads its own
+  bundle.
+- The `--hub-url` mirror renders in the browser, so it behaves like the
+  browser-only host and cannot produce a LaTeX PDF.
+
 ### Outputs from an imported record
 
 `--records positron`, or a directory of Positron cache files, shows the outputs
@@ -211,12 +269,12 @@ run, and the output directory is what you would publish.
 
 ### Typst and PDF
 
-`--static` also serves `format: typst` output. The rendered `.pdf` opens
+`--static` also serves `format: typst` and `format: pdf` (LaTeX) output. The rendered `.pdf` opens
 in a pdf.js viewer rather than the browser's own PDF viewer, and the
 viewer reloads when a re-render finishes, keeping your page and zoom.
 For a book project, `--static` renders and serves the whole book, and a
 saved chapter rebuilds the whole book. The viewer needs `typst` on your
-`PATH`, like the render itself. `--static` does not serve other non-HTML
+`PATH` for Typst, and the TeX distribution for a LaTeX PDF, like the render itself. `--static` does not serve other non-HTML
 formats (`docx`, `pptx`, `epub`): they are refused once, before anything
 renders. A render that writes nothing shows its diagnostics in the
 browser instead of an empty page.
@@ -227,7 +285,7 @@ browser instead of an empty page.
 |---|---|
 | `--no-watch` | Render once and serve; never re-render |
 | `--no-navigate` | After a re-render, reload the current page instead of opening the page that changed |
-| `--to FORMAT` | The output format, as `q2 render --to`. Only `html`, `revealjs` and `typst` can be served |
+| `--to FORMAT` | The output format, as `q2 render --to`. Only `html`, `revealjs`, `typst`, `pdf` and `beamer` can be served (`pdf` and `beamer` need `output-ext` unset or `pdf`) |
 | `-M KEY:VALUE` | Metadata for the whole session, as `q2 render -M` |
 | `--profile NAME` | The active profile(s), as `q2 render --profile` |
 | `--port N`, `--host H` | Where to listen. Default: a free port on `127.0.0.1` |

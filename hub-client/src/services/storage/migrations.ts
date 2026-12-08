@@ -24,18 +24,19 @@
 import type { Migration } from './types';
 import { STORES } from './types';
 import { generateColorFromId, generateAnonymousName } from './utils';
+import { putRecord } from './db';
 
 /**
  * Current IndexedDB version.
  * Increment this when adding/removing object stores or indexes.
  */
-export const CURRENT_DB_VERSION = 4;
+export const CURRENT_DB_VERSION = 5;
 
 /**
  * Current application schema version.
  * This is the version number after all migrations have been applied.
  */
-export const CURRENT_SCHEMA_VERSION = 5;
+export const CURRENT_SCHEMA_VERSION = 6;
 
 /**
  * Baseline schema version for databases that existed before the migration system.
@@ -76,7 +77,7 @@ export const migrations: Migration[] = [
       if (!existingSettings) {
         const userId = crypto.randomUUID();
         const now = new Date().toISOString();
-        await db.put(STORES.USER_SETTINGS, {
+        await putRecord(db, STORES.USER_SETTINGS, {
           key: 'identity',
           userId,
           userName: generateAnonymousName(),
@@ -119,6 +120,18 @@ export const migrations: Migration[] = [
       await migratePointerToCollections(db);
     },
   },
+  {
+    version: 6,
+    description: 'Add local branch metadata and binary document stores',
+    structural: (db) => {
+      if (!db.objectStoreNames.contains(STORES.BRANCH_METADATA)) {
+        db.createObjectStore(STORES.BRANCH_METADATA, { keyPath: 'docId' });
+      }
+      if (!db.objectStoreNames.contains(STORES.BRANCH_DOCUMENTS)) {
+        db.createObjectStore(STORES.BRANCH_DOCUMENTS);
+      }
+    },
+  },
 ];
 
 /**
@@ -138,7 +151,7 @@ export async function migratePointerToCollections(
   if (existing) return;
   const legacy = await db.get(STORES.PROJECT_SET, 'projectSet');
   if (!legacy) return;
-  await db.put(STORES.PROJECT_SET, {
+  await putRecord(db, STORES.PROJECT_SET, {
     key: 'collections',
     collections: [
       { projectSetDocId: legacy.projectSetDocId, syncServer: legacy.syncServer },

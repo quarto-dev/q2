@@ -1,0 +1,10 @@
+# Fixtures of the `knitr` topic (plan 9.6). Fields: `path` (relative to this directory)
+# and `gates` (subset of quarto_test::fixture_manifest::KNOWN_GATES).
+[[fixture]]
+path = "knitr-pdf.qmd"
+gates = ["compile", "network", "r-knitr"]
+plan = "9.6"
+[[fixture]]
+path = "jupyter-pdf.qmd"
+gates = ["compile", "jupyter"]
+plan = "9.6"

@@ -89,6 +89,68 @@ fn space_flow_colons(raw: &str) -> String {
     out
 }
 
+/// Fold the `--pdf-engine` and `--pdf-engine-opt` command-line flags (the render's arguments
+/// after `--`, D46) into the `-M` arguments, so the runtime metadata layer carries them to the
+/// early resolution, the Lua parameters and the compile alike.
+///
+/// - `--pdf-engine X` (or `--pdf-engine=X`) becomes `pdf-engine:X`, after the user's `-M`
+///   arguments so the flag wins, as Quarto 1's `flags.pdfEngine` does.
+/// - Each `--pdf-engine-opt Y` (repeatable) is appended to the options: the runtime layer holds
+///   one `pdf-engine-opts` array, and the metadata merge concatenates it after the document's
+///   own `pdf-engine-opts`. A `-M pdf-engine-opts:[...]` array from the user keeps its entries
+///   and the flag values follow them; a repeated `-M` key would otherwise replace (strand
+///   `bd-k8ui7n5m`).
+///
+/// Every other argument after `--` is left alone (`bd-pyxh7mit`).
+pub fn with_pdf_engine_flags(
+    metadata: &[String],
+    pandoc_args: &[String],
+) -> Result<Vec<String>, String> {
+    let mut engine: Option<String> = None;
+    let mut opts: Vec<String> = Vec::new();
+    let mut args = pandoc_args.iter();
+    while let Some(arg) = args.next() {
+        let mut take = |name: &str| -> Result<Option<String>, String> {
+            if arg == name {
+                return args
+                    .next()
+                    .cloned()
+                    .map(Some)
+                    .ok_or_else(|| format!("{name} needs a value"));
+            }
+            Ok(arg.strip_prefix(&format!("{name}=")).map(str::to_string))
+        };
+        // `--pdf-engine-opt` first: `--pdf-engine` is not a prefix of its `=` form.
+        if let Some(v) = take("--pdf-engine-opt")? {
+            opts.push(v);
+        } else if let Some(v) = take("--pdf-engine")? {
+            engine = Some(v);
+        }
+    }
+    let mut out: Vec<String> = metadata.to_vec();
+    if !opts.is_empty() {
+        // An earlier `-M pdf-engine-opts:[..]` array supplies the entries the flags follow.
+        let earlier = out
+            .iter()
+            .rposition(|m| m.split([':', '=']).next() == Some("pdf-engine-opts"));
+        let mut all: Vec<Value> = Vec::new();
+        if let Some(at) = earlier {
+            let (_, v) = parse_metadata_flag(&out.remove(at))?;
+            match v {
+                Value::Array(items) => all.extend(items),
+                Value::String(s) if !s.is_empty() => all.push(Value::String(s)),
+                _ => {}
+            }
+        }
+        all.extend(opts.into_iter().map(Value::String));
+        out.push(format!("pdf-engine-opts:{}", Value::Array(all)));
+    }
+    if let Some(engine) = engine {
+        out.push(format!("pdf-engine:{}", Value::String(engine)));
+    }
+    Ok(out)
+}
+
 /// The overlay for a set of `-M` arguments (`None` when there are none).
 pub fn overlay_from_metadata_flags(
     args: &[String],
@@ -203,5 +265,67 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(o.metadata, Some(json!({"a": 1})));
+    }
+
+    fn flags(metadata: &[&str], pandoc: &[&str]) -> Vec<String> {
+        let m: Vec<String> = metadata.iter().map(|s| s.to_string()).collect();
+        let p: Vec<String> = pandoc.iter().map(|s| s.to_string()).collect();
+        with_pdf_engine_flags(&m, &p).unwrap()
+    }
+
+    #[test]
+    fn pdf_engine_flag_becomes_a_string_key_after_the_users_flags() {
+        assert_eq!(flags(&["toc:true"], &[]), ["toc:true"]);
+        let out = flags(&["pdf-engine:xelatex"], &["--pdf-engine", "lualatex"]);
+        assert_eq!(out, ["pdf-engine:xelatex", "pdf-engine:\"lualatex\""]);
+        let v = parse_metadata_flags(&out).unwrap().unwrap();
+        assert_eq!(v, json!({"pdf-engine": "lualatex"}));
+        let out = flags(&[], &["--pdf-engine=tectonic"]);
+        assert_eq!(
+            parse_metadata_flags(&out).unwrap().unwrap(),
+            json!({"pdf-engine": "tectonic"})
+        );
+    }
+
+    #[test]
+    fn repeated_pdf_engine_opt_flags_append_into_one_array() {
+        let out = flags(
+            &[],
+            &[
+                "--pdf-engine-opt",
+                "-shell-escape",
+                "--pdf-engine-opt=-synctex=1",
+            ],
+        );
+        assert_eq!(
+            parse_metadata_flags(&out).unwrap().unwrap(),
+            json!({"pdf-engine-opts": ["-shell-escape", "-synctex=1"]})
+        );
+    }
+
+    #[test]
+    fn flag_options_follow_an_m_array_instead_of_replacing_it() {
+        let out = flags(
+            &["pdf-engine-opts:[-a,-b]", "toc:true"],
+            &["--pdf-engine-opt", "-c"],
+        );
+        assert_eq!(
+            parse_metadata_flags(&out).unwrap().unwrap(),
+            json!({"toc": true, "pdf-engine-opts": ["-a", "-b", "-c"]})
+        );
+    }
+
+    #[test]
+    fn a_pdf_engine_flag_without_a_value_is_an_error_and_other_flags_are_ignored() {
+        let args = vec!["--pdf-engine-opt".to_string()];
+        assert!(
+            with_pdf_engine_flags(&[], &args)
+                .unwrap_err()
+                .contains("needs a value")
+        );
+        assert_eq!(
+            flags(&[], &["--metadata", "foo=bar", "--toc"]),
+            Vec::<String>::new()
+        );
     }
 }

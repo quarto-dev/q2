@@ -130,7 +130,8 @@ Hello.
 
     let html = render_html(
         content,
-        Format::from_format_string("revealjs").expect("revealjs format"),
+        Format::resolve("revealjs", &quarto_core::early::EarlySettings::default())
+            .expect("revealjs format"),
     );
 
     assert!(

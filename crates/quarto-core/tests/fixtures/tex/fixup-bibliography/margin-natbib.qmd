@@ -1,0 +1,10 @@
+---
+title: Margin citations under natbib
+bibliography: refs.bib
+cite-method: natbib
+citation-location: margin
+---
+
+As Knuth wrote [@knuth84], the book is well known. See also @knuth84.
+
+

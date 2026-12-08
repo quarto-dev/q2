@@ -61,6 +61,12 @@ pub struct KnitrFormatConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Value>,
 
+    /// True for a LaTeX-class output (`pdf`, `latex`, `beamer`; not `context`). Computed from
+    /// [`crate::tex_output_class`]; `execute.R`'s `is_pandoc_latex_output` reads it instead of
+    /// keeping its own list.
+    #[serde(default)]
+    pub latex_output: bool,
+
     /// Language/localization strings
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language: Option<HashMap<String, String>>,
@@ -251,6 +257,7 @@ impl KnitrFormatConfig {
             render: RenderConfig::default(),
             identifier: None,
             metadata: None,
+            latex_output: crate::tex_output_class::is_latex_class(output_format),
             language: None,
         }
     }
@@ -267,6 +274,7 @@ impl KnitrFormatConfig {
             render: RenderConfig::default(),
             identifier: None,
             metadata: None,
+            latex_output: crate::tex_output_class::is_latex_class(output_format),
             language: None,
         }
     }
@@ -430,6 +438,22 @@ fn flag_or_keyword(scope: &ConfigValue, key: &str) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn latex_output_follows_the_tex_output_class() {
+        for (format, want) in [
+            ("pdf", true),
+            ("latex", true),
+            ("beamer", true),
+            ("html", false),
+            ("context", false),
+        ] {
+            let json = serde_json::to_value(KnitrFormatConfig::with_defaults(format)).unwrap();
+            assert_eq!(json["latexOutput"], want, "{format}");
+            let json = serde_json::to_value(KnitrFormatConfig::new(format)).unwrap();
+            assert_eq!(json["latexOutput"], want, "new({format})");
+        }
+    }
 
     // === bd-nn2fou8h: document `execute:` scope overlay ===
 
@@ -724,6 +748,8 @@ mod tests {
             assert!(changes(yaml), "knitr should read `{yaml}`");
         }
 
+        // Knitr's R code does not read these. `keep-md` is still honored: `KeepMdStage` reads it
+        // from the merged metadata, outside the knitr engine, and writes the kept file.
         let not_read = [
             "execute-dir: project",
             "params: {a: 1}",

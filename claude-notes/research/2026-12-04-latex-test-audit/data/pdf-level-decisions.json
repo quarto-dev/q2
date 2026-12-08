@@ -1,0 +1,185 @@
+[
+ {
+  "feature": "margin citations",
+  "predicate": "ensurePdfTextPositions (rightOf, byMin/byMax) + ensurePdfRegexMatches",
+  "reason": "where the citation lands is the feature; the .tex check (\\marginnote) is secondary",
+  "documents": [
+   "pdf-citation-margin-latex-xfail",
+   "pdf-margin-position-latex"
+  ],
+  "status": "written"
+ },
+ {
+  "feature": "margin content (.column-margin)",
+  "predicate": "ensurePdfTextPositions rightOf",
+  "reason": "margin text must start beyond the text block's right edge",
+  "documents": [
+   "pdf-margin-div-latex",
+   "pdf-margin-position-latex"
+  ],
+  "status": "written"
+ },
+ {
+  "feature": "sidenotes (reference-location: margin)",
+  "predicate": "ensurePdfTextPositions rightOf",
+  "reason": "footnote must leave the page foot for the margin",
+  "documents": [
+   "pdf-sidenote-latex"
+  ],
+  "status": "written, passes on q2 and Quarto 1 (plan 3.5 fixed the document: the note was missing its ^ and the earlier \"ignored\" diagnosis was wrong)"
+ },
+ {
+  "feature": "wide columns (.column-page)",
+  "predicate": "ensurePdfTextPositions rightOf on edge: right",
+  "reason": "extent beyond the normal block is only visible on the page",
+  "documents": [
+   "pdf-column-page-latex"
+  ],
+  "status": "written"
+ },
+ {
+  "feature": "landscape pages",
+  "predicate": "ensurePdfTextPositions leftOf between stacked paragraphs",
+  "reason": "pdflscape sets /Rotate 90 and keeps the 612pt MediaBox, so a Page-size check cannot see it; on a rotated page successive paragraphs advance along x. Cross-page comparisons are refused by the predicate",
+  "documents": [
+   "pdf-landscape-latex (existing, text only)"
+  ],
+  "status": "position document dropped in plan 3.5: Quarto 1 and q2 give opposite leftOf results on the same rotated PDF (the two harnesses read a /Rotate 90 page differently); the .tex check stays"
+ },
+ {
+  "feature": "caption location, tables",
+  "predicate": "ensurePdfTextPositions above/below",
+  "reason": "relative position of caption and cell text",
+  "documents": [
+   "pdf-table-caption-top-latex",
+   "pdf-table-caption-bottom-latex"
+  ],
+  "status": "written"
+ },
+ {
+  "feature": "caption location, figures",
+  "predicate": "none (keep .tex)",
+  "reason": "an image has no text, so the predicate cannot locate it; the caption alone does not show above/below",
+  "documents": [],
+  "status": "not expressible"
+ },
+ {
+  "feature": "fig-align",
+  "predicate": "none (keep .tex)",
+  "reason": "images have no text to position",
+  "documents": [],
+  "status": "not expressible"
+ },
+ {
+  "feature": "cross-reference numbers (figure, table, equation)",
+  "predicate": "ensurePdfRegexMatches",
+  "reason": "the printed number is the feature",
+  "documents": [
+   "pdf-crossref-numbers-latex"
+  ],
+  "status": "written"
+ },
+ {
+  "feature": "cross-reference numbers (section)",
+  "predicate": "ensurePdfRegexMatches",
+  "reason": "known 'Section ' defect",
+  "documents": [
+   "pdf-crossref-section-latex-xfail"
+  ],
+  "status": "written"
+ },
+ {
+  "feature": "cross-reference numbers (theorem)",
+  "predicate": "ensurePdfRegexMatches",
+  "reason": "reference 'Theorem 1' versus printed 'Theorem 1.1'",
+  "documents": [
+   "pdf-theorem-ref-number-latex-xfail"
+  ],
+  "status": "written"
+ },
+ {
+  "feature": "number-sections and number-depth",
+  "predicate": "ensurePdfRegexMatches",
+  "reason": "numbering text and depth cut-off",
+  "documents": [
+   "pdf-section-numbers-latex"
+  ],
+  "status": "written"
+ },
+ {
+  "feature": "table of contents, list of figures and tables",
+  "predicate": "ensurePdfRegexMatches",
+  "reason": "entries and numbers exist only after the LaTeX passes",
+  "documents": [
+   "pdf-toc-lof-latex"
+  ],
+  "status": "written"
+ },
+ {
+  "feature": "callout title and body order",
+  "predicate": "ensurePdfTextPositions above",
+  "reason": "order on the page",
+  "documents": [
+   "pdf-callout-order-latex"
+  ],
+  "status": "written"
+ },
+ {
+  "feature": "PDF metadata",
+  "predicate": "ensurePdfMetadata",
+  "reason": "existing",
+  "documents": [
+   "pdf-metadata-latex",
+   "pdf-metadata-latex-xfail",
+   "pdf-metadata-special-latex"
+  ],
+  "status": "written"
+ },
+ {
+  "feature": "margin figures and tables",
+  "predicate": "ensurePdfTextPositions on the caption text",
+  "reason": "only the caption is locatable",
+  "documents": [
+   "pdf-margin-figure-latex",
+   "pdf-margin-table-latex"
+  ],
+  "status": "written"
+ },
+ {
+  "feature": "tabsets flattened to headings",
+  "predicate": "ensurePdfRegexMatches / positions",
+  "reason": "heading order",
+  "documents": [
+   "pdf-tabset-latex"
+  ],
+  "status": "written"
+ },
+ {
+  "feature": "heading shift",
+  "predicate": "ensurePdfRegexMatches",
+  "reason": "numbering of shifted headings",
+  "documents": [
+   "pdf-heading-shift-latex"
+  ],
+  "status": "written"
+ },
+ {
+  "feature": "wide columns (.column-screen)",
+  "predicate": "ensurePdfTextPositions rightOf on edge: right",
+  "reason": "extent beyond a normal line",
+  "documents": [
+   "pdf-column-screen-latex"
+  ],
+  "status": "written"
+ },
+ {
+  "feature": "engines (xelatex, lualatex)",
+  "predicate": "ensurePdfTextPositions rightOf",
+  "reason": "positions may differ between engines; margin check repeated",
+  "documents": [
+   "pdf-margin-position-xelatex-latex",
+   "pdf-margin-position-lualatex-latex"
+  ],
+  "status": "written"
+ }
+]

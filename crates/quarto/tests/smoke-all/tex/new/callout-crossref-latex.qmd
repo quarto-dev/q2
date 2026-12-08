@@ -1,0 +1,21 @@
+---
+title: Callout cross-reference
+format: latex
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\quartocalloutnte\{nte-ref\}'
+        -
+          - '\?@nte-ref'
+          - '\?quarto-cite'
+---
+
+::: {#nte-ref .callout-note}
+## Referenced
+
+REF_BODY
+:::
+
+See @nte-ref.

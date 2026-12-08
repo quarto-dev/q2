@@ -102,7 +102,7 @@ test.describe('q2 preview --ui editor: typst PDF', () => {
     await page.goto(s.url);
     await expect(page.getByTestId('pdf-preview-pane')).toBeVisible({ timeout: 60_000 });
 
-    const pdf = await download(page, /\.pdf/i);
+    const pdf = await download(page, /PDF via Typst/i);
     expect(pdf.name).toMatch(/\.pdf$/);
     expect((await readFile(pdf.file)).subarray(0, 5).toString()).toBe('%PDF-');
 

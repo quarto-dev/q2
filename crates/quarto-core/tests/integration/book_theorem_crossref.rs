@@ -93,7 +93,7 @@ fn cross_chapter_theorem_reference_resolves_to_original_number() {
     let mut project = ProjectContext::discover(&project_dir, runtime.as_ref()).unwrap();
 
     let project_type = project_type_for(&project);
-    let format = Format::from_format_string("typst").unwrap();
+    let format = Format::resolve("typst", &quarto_core::early::EarlySettings::default()).unwrap();
     let options = RenderToFileOptions::default();
     let mut pipeline = ProjectPipeline::new(
         &mut project,

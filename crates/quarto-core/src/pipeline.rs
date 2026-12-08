@@ -65,20 +65,20 @@ use crate::stage::stages::ClipboardJsStage;
 use crate::stage::stages::PandocWriteStage;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::stage::stages::ResourceCopyFlushStage;
-#[cfg(not(target_arch = "wasm32"))]
-use crate::stage::stages::TypstCompileStage;
 use crate::stage::stages::{
     InlineTableCssStage, PandocPrepareStage, PrefetchRemoteImagesStage, RasterizeSvgImagesStage,
     UnexecutedCellCountStage,
 };
+#[cfg(not(target_arch = "wasm32"))]
+use crate::stage::stages::{TexCompileStage, TexFixupStage, TypstCompileStage};
 use crate::stage::{
     AppendixBibliographyStage, ApplyTemplateStage, AstTransformsStage, AttributionGenerateStage,
     AuthoredMetadataStage, CompileThemeCssStage, DocumentProfileStage, EngineExecutionStage,
     EquationNumberStage, IncludeExpansionStage, IncludeInlineFoldStage, IncludeResolveStage,
-    LanguageResolveStage, LinkResolutionStage, ListingItemInfoStage, LoadedSource, MathJsStage,
-    MathMlStage, MetadataMergeStage, ParseDocumentStage, Pipeline, PipelineData, PipelineStage,
-    PreEngineSugaringStage, RenderHtmlBodyStage, ResourceReportStage, SourceConversionStage,
-    StageContext, UnwrapProfileStage, UserFiltersStage,
+    KeepMdStage, LanguageResolveStage, LinkResolutionStage, ListingItemInfoStage, LoadedSource,
+    MathJsStage, MathMlStage, MetadataMergeStage, ParseDocumentStage, Pipeline, PipelineData,
+    PipelineStage, PreEngineSugaringStage, RenderHtmlBodyStage, ResourceReportStage,
+    SourceConversionStage, StageContext, UnwrapProfileStage, UserFiltersStage,
 };
 use crate::transform::TransformPipeline;
 use crate::transforms::{
@@ -459,6 +459,9 @@ pub fn build_html_pipeline_stages_with_options(
         // *displays* the desugared Lua; see the stage's docs.
         Box::new(crate::stage::stages::LmdDesugarStage::new()),
         Box::new(engine_stage),
+        // `keep-md`: the document as it leaves the engines. After the engine stage so its
+        // early returns cannot skip it; stage replacements by name keep it in place.
+        Box::new(KeepMdStage::new()),
         Box::new(CompileThemeCssStage::new()),
     ];
     stages.extend(tail);
@@ -904,6 +907,23 @@ pub fn build_pandoc_pipeline_stages_with_captures(
         stages.insert(engine_idx, Box::new(UnexecutedCellCountStage::new()));
     }
     stages.push(Box::new(PandocWriteStage::new()));
+    if format_identifier == crate::format::FormatIdentifier::Latex {
+        // Plan 4.1: Quarto 1's `.tex` postprocessor (`pdf` and `beamer` add it below); the stage
+        // skips itself on the Pandoc route.
+        stages.push(Box::new(TexFixupStage::new()));
+    }
+    if matches!(
+        format_identifier,
+        crate::format::FormatIdentifier::Pdf | crate::format::FormatIdentifier::Beamer
+    ) {
+        // Plan 6.5a (and 7.2 for `beamer`, whose output extension is also `pdf`): `pdf` writes `<stem>.tex` beside the source (route Ours), flushes the
+        // resource copies it needs to the output directory, applies the `.tex` fixups, and
+        // compiles in place. The gate is the identifier alone (finding B1); the compile stage
+        // passes through when the route is not Ours.
+        stages.push(Box::new(ResourceCopyFlushStage::new()));
+        stages.push(Box::new(TexFixupStage::new()));
+        stages.push(Box::new(TexCompileStage::new()));
+    }
     if format_identifier == crate::format::FormatIdentifier::Typst {
         // book-projects P2c: flush `ctx.resource_copies` (images, etc.)
         // to the output directory *before* `TypstCompileStage` shells out
@@ -1434,6 +1454,13 @@ fn stage_context_from_render_context(
         stage_ctx.cancellation = cancellation.clone();
     }
     stage_ctx.child_deadline = ctx.child_deadline;
+    stage_ctx.tex_deadline = ctx.tex_deadline;
+    stage_ctx.tex_preview = ctx.tex_preview;
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        stage_ctx.tex_progress = ctx.tex_progress.clone();
+        stage_ctx.tex_policy = ctx.tex_policy.clone();
+    }
     stage_ctx.capture_materialize_dir = ctx.capture_materialize_dir.clone();
     // book-projects P2/P5: a *finishing* pipeline (driven by
     // `run_pipeline_from_ast`) never re-runs `PreEngineSugaringStage`, so
@@ -4270,8 +4297,8 @@ mod tests {
         // ListingResolveStage before lmd-execute (bd-2oqen84t), plus SearchCaptureStage (bd-eip0naf4), plus DashboardJsStage
         // (bd-dashboard-format-k21hd4vy), plus AuthoredMetadataStage after
         // the merge (bd-xzsnuoqq), plus AppendixBibliographyStage after the
-        // post filters (GH #1221): 35.
-        assert_eq!(stages.len(), 35);
+        // post filters (GH #1221), plus KeepMdStage after the engine stage: 36.
+        assert_eq!(stages.len(), 36);
         // Pre-parse file-claim/convert (Task 10).
         assert_eq!(stages[0].name(), "source-conversion");
         assert_eq!(stages[1].name(), "parse-document");
@@ -4304,61 +4331,62 @@ mod tests {
         // `{lmd}` cells before any engine can see them.
         assert_eq!(stages[12].name(), "lmd-desugar");
         assert_eq!(stages[13].name(), "engine-execution");
-        assert_eq!(stages[14].name(), "compile-theme-css");
+        assert_eq!(stages[14].name(), "keep-md");
+        assert_eq!(stages[15].name(), "compile-theme-css");
         // Bootstrap JS (bd-4eyf) sits immediately after CompileThemeCssStage
         // so the same theme predicate gates JS and CSS together.
-        assert_eq!(stages[15].name(), "bootstrap-js");
+        assert_eq!(stages[16].name(), "bootstrap-js");
         // ClipboardJsStage (Phase 2 of bd-1tl09) sits next to
         // bootstrap-js because both ship a Project-scoped JS payload
         // gated on minimal-HTML. clipboard-js additionally gates on
         // `code-copy != false`.
-        assert_eq!(stages[16].name(), "clipboard-js");
+        assert_eq!(stages[17].name(), "clipboard-js");
         // TabsetsJsStage (bd-toc-tabset-titles-zq93gjvf) ships the
         // grouped-tabset sync module whenever Bootstrap does — same
         // gate as bootstrap-js, so it sits in the same JS block.
-        assert_eq!(stages[17].name(), "tabsets-js");
+        assert_eq!(stages[18].name(), "tabsets-js");
         // DashboardJsStage ships the dashboard runtime scripts; a no-op for
         // every other format (bd-dashboard-format-k21hd4vy).
-        assert_eq!(stages[18].name(), "dashboard-js");
+        assert_eq!(stages[19].name(), "dashboard-js");
         // Attribution-generate runs before user filters so the
         // `quarto.attribution.*` Lua host binding sees a populated
         // sidecar (bd-0fd0). No-op when no provider is installed.
-        assert_eq!(stages[19].name(), "attribution-generate");
+        assert_eq!(stages[20].name(), "attribution-generate");
         // Listings resolve before the lmd cells and the user pre-filters
         // so both see `meta.listings.<id>` (bd-2oqen84t).
-        assert_eq!(stages[20].name(), "listing-resolve");
+        assert_eq!(stages[21].name(), "listing-resolve");
         // lmd exploration spike 2: cells run after the engine, before user
         // pre-filters.
-        assert_eq!(stages[21].name(), "lmd-execute");
-        assert_eq!(stages[22].name(), "user-filters-pre");
-        assert_eq!(stages[23].name(), "ast-transforms");
-        assert_eq!(stages[24].name(), "user-filters-post");
+        assert_eq!(stages[22].name(), "lmd-execute");
+        assert_eq!(stages[23].name(), "user-filters-pre");
+        assert_eq!(stages[24].name(), "ast-transforms");
+        assert_eq!(stages[25].name(), "user-filters-post");
         // GH #1221: moves the `#refs` div the post-bucket citeproc filter
         // appended into `#quarto-appendix`.
-        assert_eq!(stages[25].name(), "appendix-bibliography");
+        assert_eq!(stages[26].name(), "appendix-bibliography");
         // GH #1257: folds the inline include keys a filter may have written.
-        assert_eq!(stages[26].name(), "include-inline-fold");
+        assert_eq!(stages[27].name(), "include-inline-fold");
         // bd-o8pr Phase 3: finalize per-doc resource report.
-        assert_eq!(stages[27].name(), "resource-report");
+        assert_eq!(stages[28].name(), "resource-report");
         // Equation-number encoding (bd-vlhi2zkj) must follow
         // user-filters-post: a Lua post filter may rewrite or delete the
         // reserved `quarto-eq-number` attribute the stage consumes.
-        assert_eq!(stages[28].name(), "equation-number");
+        assert_eq!(stages[29].name(), "equation-number");
         // Native MathML (bd-3evfzwal) follows equation-number (the TeX it
         // converts carries no `\tag`) and precedes math-js (which loads
         // MathJax only for what this stage left as TeX).
-        assert_eq!(stages[29].name(), "math-ml");
-        assert_eq!(stages[30].name(), "code-highlight");
+        assert_eq!(stages[30].name(), "math-ml");
+        assert_eq!(stages[31].name(), "code-highlight");
         // Math-mode (bd-w5ov) walks the post-transform AST and
         // populates meta.math when math is present. Sits just before
         // render-html-body so any late-introduced math (sugar, user
         // filters, the `\tag{N}` equation-number encoding) is visible.
-        assert_eq!(stages[31].name(), "math-js");
-        assert_eq!(stages[32].name(), "render-html-body");
+        assert_eq!(stages[32].name(), "math-js");
+        assert_eq!(stages[33].name(), "render-html-body");
         // Website search capture (bd-eip0naf4): records the rendered
         // body before the template wraps it.
-        assert_eq!(stages[33].name(), "search-capture");
-        assert_eq!(stages[34].name(), "apply-template");
+        assert_eq!(stages[34].name(), "search-capture");
+        assert_eq!(stages[35].name(), "apply-template");
     }
 
     #[test]
@@ -4370,8 +4398,9 @@ mod tests {
         // LmdExecuteStage, plus ListingResolveStage (bd-2oqen84t), plus
         // SearchCaptureStage (bd-eip0naf4), plus DashboardJsStage
         // (bd-dashboard-format-k21hd4vy), plus AuthoredMetadataStage
-        // (bd-xzsnuoqq), plus AppendixBibliographyStage (GH #1221) → 35 stages.
-        assert_eq!(pipeline.len(), 35);
+        // (bd-xzsnuoqq), plus AppendixBibliographyStage (GH #1221), plus
+        // KeepMdStage after the engine stage → 36 stages.
+        assert_eq!(pipeline.len(), 36);
     }
 
     #[test]
@@ -4878,7 +4907,8 @@ mod tests {
 
         let project = make_test_project();
         let doc = DocumentInfo::from_path("/project/test.qmd");
-        let format = Format::from_format_string("q2-preview").unwrap();
+        let format =
+            Format::resolve("q2-preview", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
         let runtime = make_test_runtime();
@@ -4958,7 +4988,8 @@ mod tests {
 
         let project = make_test_project();
         let doc = DocumentInfo::from_path("/project/test.qmd");
-        let format = Format::from_format_string("q2-preview").unwrap();
+        let format =
+            Format::resolve("q2-preview", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
         let runtime = make_test_runtime();
@@ -5042,7 +5073,8 @@ mod tests {
 
         let project = make_test_project();
         let doc = DocumentInfo::from_path("/project/test.qmd");
-        let format = Format::from_format_string("q2-preview").unwrap();
+        let format =
+            Format::resolve("q2-preview", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
 
@@ -5102,7 +5134,8 @@ mod tests {
 
         let project = make_test_project();
         let doc = DocumentInfo::from_path("/project/test.qmd");
-        let format = Format::from_format_string("q2-preview").unwrap();
+        let format =
+            Format::resolve("q2-preview", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
 
@@ -5167,7 +5200,8 @@ mod tests {
 
         let project = make_test_project();
         let doc = DocumentInfo::from_path("/project/test.qmd");
-        let format = Format::from_format_string("q2-preview").unwrap();
+        let format =
+            Format::resolve("q2-preview", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
 
@@ -5223,7 +5257,7 @@ mod tests {
 
         let project = make_test_project();
         let doc = DocumentInfo::from_path("/project/test.qmd");
-        let format = Format::from_format_string("q2-slides").unwrap();
+        let format = Format::resolve("q2-slides", &crate::early::EarlySettings::default()).unwrap();
         assert_eq!(format.pipeline_kind, Some("preview"));
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
@@ -5269,7 +5303,7 @@ mod tests {
 
         let project = make_test_project();
         let doc = DocumentInfo::from_path("/project/test.qmd");
-        let format = Format::from_format_string("q2-slides").unwrap();
+        let format = Format::resolve("q2-slides", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
 
@@ -5325,7 +5359,7 @@ mod tests {
 
         let project = make_test_project();
         let doc = DocumentInfo::from_path("/project/test.qmd");
-        let format = Format::from_format_string("q2-slides").unwrap();
+        let format = Format::resolve("q2-slides", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
 
@@ -5387,7 +5421,7 @@ mod tests {
             ..Default::default()
         };
         let doc = DocumentInfo::from_path(root.join("deck.qmd"));
-        let format = Format::from_format_string("q2-slides").unwrap();
+        let format = Format::resolve("q2-slides", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
 
@@ -5423,7 +5457,8 @@ mod tests {
 
         let project = make_test_project();
         let doc = DocumentInfo::from_path("/project/test.qmd");
-        let format = Format::from_format_string("q2-preview").unwrap();
+        let format =
+            Format::resolve("q2-preview", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
 
@@ -5481,7 +5516,8 @@ mod tests {
     fn render_qmd_to_preview_ast_capture_gate_preserves_transformed_ast() {
         let content = b"---\nformat: q2-preview\n---\n\nHello world.\n";
         let project = make_test_project();
-        let format = Format::from_format_string("q2-preview").unwrap();
+        let format =
+            Format::resolve("q2-preview", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let render = |capture_untransformed_ast| {
             let doc = DocumentInfo::from_path("/project/test.qmd");
@@ -5529,7 +5565,8 @@ mod tests {
 
         let project = make_test_project();
         let doc = DocumentInfo::from_path("/project/test.qmd");
-        let format = Format::from_format_string("q2-preview").unwrap();
+        let format =
+            Format::resolve("q2-preview", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
 
@@ -5680,7 +5717,8 @@ mod tests {
 
         let project = make_test_project();
         let doc = DocumentInfo::from_path("/project/test.qmd");
-        let format = Format::from_format_string("q2-preview").unwrap();
+        let format =
+            Format::resolve("q2-preview", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
 
@@ -5791,7 +5829,8 @@ mod tests {
 
         let project = make_test_project();
         let doc = DocumentInfo::from_path("/project/test.qmd");
-        let format = Format::from_format_string("q2-preview").unwrap();
+        let format =
+            Format::resolve("q2-preview", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
 
@@ -6531,7 +6570,7 @@ mod tests {
 
         let project = make_test_project();
         let doc = DocumentInfo::from_path("/project/test.qmd");
-        let format = Format::from_format_string("typst").unwrap();
+        let format = Format::resolve("typst", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
         let observer = Arc::new(RecordingObserver::default());
@@ -8064,6 +8103,7 @@ mod tests {
                 "pre-engine-sugaring",
                 "lmd-desugar",
                 "engine-execution",
+                "keep-md",
                 "attribution-generate",
                 "listing-resolve",
                 "lmd-execute",
@@ -8248,7 +8288,8 @@ mod tests {
         let doc = DocumentInfo::from_path("/project/test.qmd");
         let binaries = BinaryDependencies::new();
         for format_key in ["typst", "epub"] {
-            let format = Format::from_format_string(format_key).unwrap();
+            let format =
+                Format::resolve(format_key, &crate::early::EarlySettings::default()).unwrap();
             let ctx = RenderContext::new(&project, &doc, &format, &binaries);
             let got = stage_names(partial_stage_list(
                 &ctx,
@@ -8265,7 +8306,7 @@ mod tests {
             assert!(got.iter().any(|n| n == "unexecuted-cell-count"));
         }
         // An HTML-profile format keeps the HTML pause list.
-        let html = Format::from_format_string("html").unwrap();
+        let html = Format::resolve("html", &crate::early::EarlySettings::default()).unwrap();
         let ctx = RenderContext::new(&project, &doc, &html, &binaries);
         let got = stage_names(partial_stage_list(
             &ctx,
@@ -8290,7 +8331,7 @@ mod tests {
         let qmd = "---\ntitle: T\n---\n\n# One\n\n```{r}\nSRC_R\n```\n";
         let project = make_test_project();
         let doc = DocumentInfo::from_path("/project/test.qmd");
-        let format = Format::from_format_string("typst").unwrap();
+        let format = Format::resolve("typst", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
         ctx.execution_policy = crate::engine::ExecutionPolicy::None;
@@ -8414,7 +8455,8 @@ mod tests {
         let baseline = {
             let project = make_test_project();
             let doc = DocumentInfo::from_path("/project/test.qmd");
-            let format = Format::from_format_string("q2-preview").unwrap();
+            let format =
+                Format::resolve("q2-preview", &crate::early::EarlySettings::default()).unwrap();
             let binaries = BinaryDependencies::new();
             let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
 
@@ -8454,7 +8496,8 @@ mod tests {
 
         let project = make_test_project();
         let doc = DocumentInfo::from_path("/project/test.qmd");
-        let format = Format::from_format_string("q2-preview").unwrap();
+        let format =
+            Format::resolve("q2-preview", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
         ctx.attribution_provider = Some(Arc::new(
@@ -8580,7 +8623,8 @@ mod tests {
 
         let project = make_test_project();
         let doc = DocumentInfo::from_path("/project/test.qmd");
-        let format = Format::from_format_string("q2-preview").unwrap();
+        let format =
+            Format::resolve("q2-preview", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
         let runtime = make_test_runtime();
@@ -8691,5 +8735,29 @@ mod record_carrier_tests {
         assert!(with_both_orders[0].record().is_some());
         assert_eq!(with_both_orders[1].captures.len(), 1);
         assert!(with_both_orders[1].record().is_none());
+    }
+
+    /// Plan 3.8 (D43): the remote-image stage exists only in the browser pandoc-request list.
+    /// The native TeX-family stage lists carry no `prefetch-remote-images`: Quarto 1's vendored
+    /// Lua filter (`pdf-images.lua`) fetches remote images for LaTeX output, and a TeX document
+    /// cannot reach the request list (the browser host reports TeX unavailable, D32).
+    #[test]
+    fn remote_image_prefetch_is_not_in_any_native_stage_list() {
+        use crate::format::FormatIdentifier as F;
+        let has_prefetch = |stages: Vec<Box<dyn PipelineStage>>| {
+            stages.iter().any(|s| s.name() == "prefetch-remote-images")
+        };
+        for id in [F::Latex, F::Typst, F::Docx] {
+            assert!(!has_prefetch(build_pandoc_pipeline_stages(id)), "{id:?}");
+        }
+        assert!(!has_prefetch(build_pandoc_prefix_stages(
+            CapturePayload::Empty
+        )));
+        assert!(!has_prefetch(build_pandoc_request_stages(
+            CapturePayload::Empty
+        )));
+        assert!(has_prefetch(build_pandoc_request_stages_fetching(
+            CapturePayload::Empty
+        )));
     }
 }

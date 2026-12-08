@@ -191,7 +191,7 @@ fn run_single_file(
             .expect("active file present in discovered project")
             .clone();
 
-        let format = Format::from_format_string("q2-preview")
+        let format = Format::resolve("q2-preview", &quarto_core::early::EarlySettings::default())
             .expect("q2-preview is a recognized pseudo-format");
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc_info, &format, &binaries);
@@ -266,8 +266,8 @@ fn render_active_page_preview(
         renderer = renderer.with_attribution(json.to_string());
     }
 
-    let format =
-        Format::from_format_string("q2-preview").expect("q2-preview is a recognized pseudo-format");
+    let format = Format::resolve("q2-preview", &quarto_core::early::EarlySettings::default())
+        .expect("q2-preview is a recognized pseudo-format");
 
     let mut pipeline = ProjectPipeline::with_renderer(
         &mut project,

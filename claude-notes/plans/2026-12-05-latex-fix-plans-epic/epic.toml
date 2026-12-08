@@ -1,0 +1,39 @@
+# epic-lanes configuration for the LaTeX fix plans. Dependencies are each plan's front matter.
+
+[epic]
+name = "latex-fix"
+title = "LaTeX fix plans"
+integration_branch = "feature/tex-output"
+integration_workspace = "workspace-2"
+branch_prefix = "plan/latex-fix-"
+script = "scripts/epic-lanes.py"
+
+[[workers]]
+workspace = "workspace-1"
+
+[[workers]]
+workspace = "workspace-4"
+
+[[workers]]
+workspace = "workspace-9"
+
+[chains]
+# Plans that edit the same code and that no dependency orders. The README, error catalog, and
+# manifest.toml overlaps are separate sections or entries: a rebase resolves them.
+quarto2-shim-lua = ["1.2", "3.6"]
+tex-params-rs = ["2.1", "3.3"]
+float-ref-target-rs = ["2.2", "2.4"]
+
+[gates]
+# The full list, with its conditions, is "Shared gate" in the overview; these are the always-on parts.
+# Replace `quarto-core` with the crate the plan touches.
+plan = [
+  "cargo clippy -p quarto-core --all-targets -- -D warnings",
+  "cargo clippy -p quarto-core --all-targets --target x86_64-pc-windows-msvc -- -D warnings",
+  "cargo nextest run -p quarto-core",
+  "SMOKE_FILTER=tex/ cargo nextest run -p quarto -E 'binary(integration) & test(smoke_all::)' --no-capture",
+]
+block = ["cargo xtask lint"]
+
+[classify]
+ignore = ["claude-notes/"]

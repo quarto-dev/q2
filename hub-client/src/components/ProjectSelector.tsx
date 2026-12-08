@@ -55,6 +55,9 @@ import ShareDialog from './ShareDialog';
 import LoadingIndicator from './Loading';
 import './ProjectSelector.css';
 
+const syncServerPlaceholder =
+  import.meta.env.VITE_LOCAL_EDITOR === '1' ? undefined : 'wss://sync.automerge.org';
+
 interface Props {
   /** Called when a project is selected, with optional file path override from share link */
   onSelectProject: (project: ProjectEntry, filePathOverride?: string) => void;
@@ -763,7 +766,7 @@ export default function ProjectSelector({
                 type="text"
                 value={syncServer}
                 onChange={(e) => setSyncServer(e.target.value)}
-                placeholder="wss://sync.automerge.org"
+                placeholder={syncServerPlaceholder}
               />
             </div>
             <div className="form-actions">
@@ -810,7 +813,7 @@ export default function ProjectSelector({
                 type="text"
                 value={syncServer}
                 onChange={(e) => setSyncServer(e.target.value)}
-                placeholder="wss://sync.automerge.org"
+                placeholder={syncServerPlaceholder}
               />
             </div>
             <div className="form-actions">
@@ -850,7 +853,7 @@ export default function ProjectSelector({
                 type="text"
                 value={syncServer}
                 onChange={(e) => setSyncServer(e.target.value)}
-                placeholder="wss://sync.automerge.org"
+                placeholder={syncServerPlaceholder}
               />
             </div>
             <div className="form-group">

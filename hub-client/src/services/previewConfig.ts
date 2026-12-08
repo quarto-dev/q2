@@ -78,6 +78,7 @@ function parseEditorBoot(value: unknown): EditorBoot | undefined {
  * "not a preview session" signal.
  */
 export async function fetchPreviewSessionConfig(): Promise<PreviewSessionConfig | null> {
+  if (import.meta.env.VITE_LOCAL_EDITOR === '1') return null;
   for (let attempt = 0; ; attempt++) {
     let res: Response;
     try {

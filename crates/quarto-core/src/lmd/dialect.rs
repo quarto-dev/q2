@@ -89,6 +89,7 @@ pub fn lua_options(
         },
         typst: crate::render::find_typst(runtime),
         host: HostContext::default(),
+        keep_resolved_cites: false,
     }
 }
 

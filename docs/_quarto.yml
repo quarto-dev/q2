@@ -88,6 +88,12 @@ website:
             - guides/formats/html/lightbox.qmd
             - guides/formats/epub/index.qmd
             - guides/formats/typst/index.qmd
+            - guides/formats/pdf/index.qmd
+            - guides/formats/pdf/installing-tex.qmd
+            - guides/formats/pdf/differences-from-quarto-1.qmd
+            - guides/formats/latex/index.qmd
+            - guides/formats/beamer/index.qmd
+            - guides/formats/context/index.qmd
             - guides/formats/pandoc/index.qmd
     - id: Authoring
       collapse-level: 1
@@ -119,6 +125,7 @@ website:
             - guides/authoring/jupyter-kernels.qmd
             - guides/authoring/knitr.qmd
             - guides/authoring/execution-records.qmd
+            - guides/authoring/keep-md.qmd
             - guides/authoring/convert.qmd
             - guides/authoring/navigation.qmd
             - guides/authoring/extensions.qmd
@@ -571,6 +578,24 @@ website:
             - errors/dashboard/Q-27-1.qmd
             - errors/dashboard/Q-27-2.qmd
             - errors/dashboard/Q-27-3.qmd
+        - section: "tex"
+          contents:
+            - errors/tex/Q-28-1.qmd
+            - errors/tex/Q-28-2.qmd
+            - errors/tex/Q-28-3.qmd
+            - errors/tex/Q-28-4.qmd
+            - errors/tex/Q-28-5.qmd
+            - errors/tex/Q-28-6.qmd
+            - errors/tex/Q-28-7.qmd
+            - errors/tex/Q-28-8.qmd
+            - errors/tex/Q-28-10.qmd
+            - errors/tex/Q-28-11.qmd
+            - errors/tex/Q-28-12.qmd
+            - errors/tex/Q-28-13.qmd
+            - errors/tex/Q-28-14.qmd
+            - errors/tex/Q-28-15.qmd
+            - errors/tex/Q-28-16.qmd
+            - errors/tex/Q-28-17.qmd
 
 format:
   html:

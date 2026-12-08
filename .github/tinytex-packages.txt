@@ -1,0 +1,70 @@
+# TeX Live packages installed into the pinned TinyTeX tree by
+# .github/workflows/test-suite.yml (one name per line; `#` starts a comment).
+# The file is hashed into the TinyTeX cache key, so editing it rebuilds the
+# tree. Plan: claude-notes/plans/2026-11-18-tex-output-epic/06.1-tex-in-ci-and-dev-tooling.md
+#
+# The install starts from TinyTeX-0 (infrastructure only), so every engine and
+# tool the TeX tests use is named here.
+#
+# Packages the auto-install fixtures REMOVE first and expect q2 to recover
+# (Quarto 1's all.Rmd does the same): fontawesome5, sansmath, xindy, and
+# makeindex. The first three are deliberately absent from this list, so the
+# tree starts without them; makeindex is listed because the install step's
+# smoke check runs `makeindex --version`, and its fixture removes it itself.
+#
+# Engines and drivers
+latex-bin
+xetex
+luatex
+latexmk
+bibtex
+biber
+biblatex
+makeindex
+# ConTeXt (plan 6.2). The `context` package pulls its ARCH binaries, dejavu, lm
+# and lm-math (about 230 MB of TeX Live data), so the one TinyTeX tree carries
+# the `context` launcher, which sits in the TinyTeX bin directory beside pdflatex. Plan
+# 7.3's tests run `context doc.tex --purgeall --batchmode` against it.
+context
+# Classes and layout
+koma-script
+beamer
+geometry
+fancyhdr
+booktabs
+caption
+float
+# Fonts and text
+fontspec
+unicode-math
+microtype
+lm
+# The EC fonts (ecrm1095 and kin): with `lm` alone, the default template's T1 text at
+# 11pt still asks for ecrm1095, and without `ec` mktextfm has no source to build it from
+# (CI run 46783727890: tex_engines::without_tlmgr_...).
+ec
+# mdwtools provides footnote.sty, which the default PDF template loads. With no tlmgr to
+# install it on demand, the without_tlmgr tests fail with Q-28-7 "Missing: footnote.sty"
+# (found with a 2026 tree built from this list).
+mdwtools
+# metafont and mfware (`mf`, `gftopk`): the quarto-test latex_pdf_tests load T1 fontenc
+# without lmodern on purpose, so pdflatex has only the EC fonts' sources and builds a bitmap
+# with mktexpk. Without them it fails with "Font ecrm0800 at 600 not found" (run
+# 46798416876); with only metafont, mktexpk dies on a missing `gftopk`. cm-super is not the
+# fix: its Type 1 fonts change the extracted text those tests pin.
+metafont
+mfware
+# latex-lab (with tagpdf and pdfmanagement): the tagged-PDF test compiles with
+# \DocumentMetadata, which needs these support files. Without them it fails with "No
+# support files for \DocumentMetadata found" unless an earlier test installed them.
+latex-lab
+lm-math
+xcolor
+# Graphics and links
+pgf
+graphics
+hyperref
+bookmark
+# Math
+amsmath
+amsfonts

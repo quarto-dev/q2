@@ -1,0 +1,34 @@
+---
+title: "TeX Live Too Old"
+description: "The installed TeX Live is older than the package repository, so `tlmgr` cannot install packages."
+code: Q-28-13
+subsystem: tex
+status: complete
+since: "99.9.9"
+categories:
+  - tex
+---
+
+# `Q-28-13` — TeX Live Too Old
+
+> The installed TeX Live is older than the package repository, so `tlmgr` cannot install packages.
+
+## What this means
+
+The installed TeX Live is from an earlier year than the repository. `tlmgr` refuses to install from a newer release than the tree it runs in. The message names the packages and shows what `tlmgr` printed.
+
+## Why this happens
+
+- The TinyTeX or TeX Live installation was made in an earlier year, and the repository has moved on.
+
+## How to fix
+
+- Reinstall TinyTeX, or install the current TeX Live. A TinyTeX of an older year cannot update to the new year.
+- To keep the old tree, use the frozen archive for its year (`.../historic/systems/texlive/<year>/tlnet-final`) with `latex-tlmgr-opts: ["--repository", "URL"]`.
+
+The [TeX installation guide](../../guides/formats/pdf/installing-tex.qmd) explains when Quarto can install packages and what it needs.
+
+## Related errors
+
+- [`Q-28-7`](Q-28-7.qmd): the fallback for an install failure with no cause of its own.
+- [`Q-28-6`](Q-28-6.qmd): the engine reported another error.

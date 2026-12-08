@@ -123,7 +123,7 @@ fn remaining_connection_files(dir: &Path) -> Vec<String> {
 #[test]
 fn record_capture_shuts_down_spawned_kernels() {
     if !engine_available("jupyter") {
-        eprintln!("Skipping test: jupyter not available");
+        quarto_test::skip_allowed("jupyter", "Skipping test: jupyter not available");
         return;
     }
 

@@ -1,0 +1,41 @@
+---
+title: "Unsupported PDF Engine"
+description: "The `pdf-engine` value is not a TeX engine Quarto supports for this format."
+code: Q-28-1
+subsystem: tex
+status: complete
+since: "99.9.9"
+categories:
+  - tex
+---
+
+# `Q-28-1` — Unsupported PDF Engine
+
+> The `pdf-engine` value is not a TeX engine Quarto supports for this format.
+
+## What this means
+
+The `pdf-engine` option names the program that turns your document into a PDF. Quarto recognizes `pdflatex`, `xelatex`, `lualatex`, `latexmk`, `tectonic` and `context`. The value in your document is none of these, so Quarto stops before it writes any TeX.
+
+## Why this happens
+
+- The engine name has a typo, such as `xelatx`.
+- The value is a path (`/usr/local/bin/xelatex`). Quarto takes an engine name, not a path.
+- The value is `pdflatex-dev` or `lualatex-dev`. Pandoc accepts these, but Quarto does not.
+- The value names an engine for another output, such as `typst`, which has its own format.
+
+## How to fix
+
+Set `pdf-engine` to one of the supported names:
+
+```yaml
+format:
+  pdf:
+    pdf-engine: xelatex
+```
+
+To use an engine that is not on your `PATH`, put its directory on `PATH` or point Quarto at your TinyTeX installation with the `TINYTEX_DIR` environment variable or the `latex-tinytex` option. To produce a Typst PDF, use `format: typst` instead.
+
+## Related errors
+
+- [`Q-28-2`](Q-28-2.qmd): the engine is supported but cannot be used with this format.

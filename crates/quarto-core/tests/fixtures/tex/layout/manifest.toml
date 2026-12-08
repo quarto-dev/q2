@@ -1,0 +1,5 @@
+# Fixtures of the `layout` topic. Fields: `path` (relative to this directory)
+# and `gates` (subset of quarto_test::fixture_manifest::KNOWN_GATES).
+[[fixture]]
+path = "placeholder.qmd"
+gates = []

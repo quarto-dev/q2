@@ -40,6 +40,13 @@ describe('isEphemeralStorage', () => {
     vi.stubEnv('VITE_EPHEMERAL_STORAGE', 'true');
     expect(isEphemeralStorage()).toBe(false);
   });
+
+  it('never selects ephemeral storage in the hosted local editor', () => {
+    vi.stubEnv('VITE_LOCAL_EDITOR', '1');
+    vi.stubEnv('VITE_PREVIEW_EMBED', '0');
+    vi.stubEnv('VITE_EPHEMERAL_STORAGE', '1');
+    expect(isEphemeralStorage()).toBe(false);
+  });
 });
 
 describe('repoStorageAdapter', () => {

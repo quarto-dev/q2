@@ -1,0 +1,23 @@
+---
+title: Jupyter to PDF
+format:
+  pdf:
+    keep-tex: true
+engine: jupyter
+jupyter: python3
+---
+
+# Output
+
+```{python}
+#| label: fig-mpl
+#| fig-cap: "A Matplotlib figure ZZMPLCAP"
+import matplotlib.pyplot as plt
+plt.plot([1, 2, 3])
+plt.show()
+```
+
+```{python}
+import pandas as pd
+pd.DataFrame({"colA": [1, 2], "colB": ["ZZDFCELL", "other"]})
+```
