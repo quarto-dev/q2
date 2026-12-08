@@ -453,9 +453,10 @@ jobs:
         shell: bash
         run: cargo xtask tex-sandbox >> "$GITHUB_ENV"
 
-      # A baseline of the sandbox's format files for the failure report below: a TeX
-      # engine that dies with "Could not undump" read a truncated `.fmt`, and a format
-      # whose time changed during the run was rewritten while tests were reading it.
+      # A baseline of the sandbox's format files and LuaLaTeX font database for the
+      # failure report below: an engine that dies with "Could not undump" read a
+      # truncated file, and one whose time changed during the run was rewritten while
+      # tests were reading it.
       - name: Record the TeX format files before the tests
         if: runner.os != 'Windows'
         shell: bash

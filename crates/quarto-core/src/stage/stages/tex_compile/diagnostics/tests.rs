@@ -1119,3 +1119,28 @@ fn an_ordinary_failure_does_not_list_formats() {
     ));
     assert!(!s.contains("pdflatex.fmt"), "{s}");
 }
+
+/// LuaLaTeX keeps luaotfload's font database under `texmf-var/luatex-cache`, which processes
+/// racing on a fresh tree can read half-written, so a format-load failure lists it too.
+#[test]
+fn a_format_load_failure_also_lists_the_luatex_font_cache() {
+    let root = tempfile::tempdir().unwrap();
+    let cache = root
+        .path()
+        .join("texmf-var")
+        .join("luatex-cache")
+        .join("generic")
+        .join("names");
+    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::write(cache.join("luaotfload-names.luc.gz"), [0u8; 7]).unwrap();
+    let c = FailureContext {
+        tex_root: Some(root.path()),
+        ..ctx(true, None)
+    };
+    let s = shown(&failure_with(
+        &engine_died("Could not undump 1 4-byte item(s): .", ""),
+        &c,
+    ));
+    assert!(s.contains("luaotfload-names.luc.gz"), "{s}");
+    assert!(s.contains("7 bytes"), "{s}");
+}

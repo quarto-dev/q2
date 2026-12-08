@@ -633,25 +633,33 @@ fn is_format_load_failure(texts: &[&str]) -> bool {
     texts.iter().any(|t| MARKERS.iter().any(|m| t.contains(m)))
 }
 
-/// The format files under `root` (`texmf-var/web2c`, where `fmtutil` writes them) with their size
-/// and modification time, one per line; `None` when there are none. A format rewritten while the
-/// tests ran shows here as a modification time inside the run.
+/// The format files and LuaLaTeX's font database under `root` with their size and modification
+/// time, one per line; `None` when there are none. `fmtutil` writes formats under
+/// `texmf-var/web2c`, luaotfload its database under `texmf-var/luatex-cache`; a file rewritten
+/// while the tests ran, or half-written when an engine read it, shows here by its time and size.
 fn format_file_report(root: &Path) -> Option<String> {
     let mut found = Vec::new();
-    collect_formats(&root.join("texmf-var").join("web2c"), &mut found, 0);
+    let var = root.join("texmf-var");
+    collect_tex_state(&var.join("web2c"), &["fmt"], &mut found, 0);
+    collect_tex_state(
+        &var.join("luatex-cache"),
+        &["luc", "lua", "gz"],
+        &mut found,
+        0,
+    );
     if found.is_empty() {
         return None;
     }
     found.sort();
     Some(format!(
-        "Format files under `{}`:\n{}",
+        "Format and font-cache files under `{}`:\n{}",
         root.display(),
         found.join("\n")
     ))
 }
 
-fn collect_formats(dir: &Path, out: &mut Vec<String>, depth: usize) {
-    const MAX_DEPTH: usize = 3;
+fn collect_tex_state(dir: &Path, extensions: &[&str], out: &mut Vec<String>, depth: usize) {
+    const MAX_DEPTH: usize = 6;
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
@@ -659,9 +667,12 @@ fn collect_formats(dir: &Path, out: &mut Vec<String>, depth: usize) {
         let path = entry.path();
         if path.is_dir() {
             if depth < MAX_DEPTH {
-                collect_formats(&path, out, depth + 1);
+                collect_tex_state(&path, extensions, out, depth + 1);
             }
-        } else if path.extension().is_some_and(|e| e == "fmt") {
+        } else if path
+            .extension()
+            .is_some_and(|e| extensions.iter().any(|x| e == *x))
+        {
             let Ok(meta) = entry.metadata() else { continue };
             let modified = meta
                 .modified()
