@@ -600,7 +600,11 @@ mod tests {
 
         assert_eq!(source.fresh_bearer().await.unwrap(), "tok");
         assert_eq!(source.fresh_bearer().await.unwrap(), "tok");
-        assert_eq!(bare_asked.load(Ordering::SeqCst), 1, "asked only until chosen");
+        assert_eq!(
+            bare_asked.load(Ordering::SeqCst),
+            1,
+            "asked only until chosen"
+        );
         assert_eq!(slashed_asked.load(Ordering::SeqCst), 2);
 
         source.note_unauthorized();
