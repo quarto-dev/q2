@@ -349,9 +349,11 @@ merge. That is the failure the table warns about, so:
 
 - `upstream::check_attach` runs after the upstream index loads and before
   any reconciliation or sync.
-- `hub.json` records the upstream (`upstream`: URL, index id, token command,
-  Connect server and content), written only after the first sync succeeds,
-  so a refused or failed attach is checked again next time.
+- `hub.json` records the upstream (`upstream`: URL, index id, whether it
+  was authenticated, Connect server and content), written only after the
+  first sync succeeds, so a refused or failed attach is checked again next
+  time. It never records a token or a token command (see "Security review
+  fixes").
 - Recorded with this index id: resume. Recorded with another: refuse,
   naming the recorded URL.
 - Never recorded: allowed when the directory has no project files (clone),
@@ -362,7 +364,9 @@ merge. That is the failure the table warns about, so:
 - Only project files count, as `ProjectFiles::discover` classifies them:
   hidden directories (`.git/`), `_site/`, `node_modules/` and so on are
   skipped, and only known extensions are synced, so `.env` and the like are
-  never uploaded.
+  never uploaded. The same filter applies to the paths the upstream index
+  names, so a collaborator cannot make the hub read or write anything else
+  (`sync::IndexPaths::ProjectFiles`).
 - `DiskWritePolicy::WriteBack` is right for this mode; no new value.
 - A running `q2 hub` only synced files already in the index: a file
   created on disk reached the index only at the next start. With an
@@ -401,8 +405,19 @@ From connect-satellites `quartohub/quartohub/app.py` (`POST
   client-side policy; the server would accept a Reviewer's edits.
 - A 401 on either request runs the token command again with `--refresh`;
   a second 401 is "sign in again".
+- A bare `q2 hub` in an attached directory asks Connect again, so the role
+  check and the grant are fresh on every start, and the sync URL always
+  comes from Connect.
+- The sync URL must be on the Connect server and under the satellite's
+  mount (`<server>/__sat__/quartohub/`). Connect serves published content
+  on the same host, so the host alone is not enough.
 
 ## Verification
+
+The Phase 2 and Phase 3 runs below predate the security review fixes. Two
+things they record have changed: `hub.json` no longer holds
+`upstream.token_command`, and a share link whose `server=` is another host
+or port is refused. The "End to end" run is current.
 
 Phase 2, end to end with the real binary (2026-12-07):
 
@@ -451,19 +466,161 @@ q2 hub --project local --connect http://127.0.0.1:3202 \
 Not verified: a real Connect with the quartohub satellite and posit-cli
 (Phase 4).
 
+## Security review fixes (2026-12-08)
+
+A security review of this branch found ten issues, each fixed test-first
+in this commit. The fixes share one idea: **the upstream index and
+`hub.json` are attacker-controlled input.** Remote collaborators write the
+index, and `hub.json` sits in the project directory, which may arrive as
+an archive or a clone. Neither is trusted.
+
+### Files
+
+- \[x\] **The upstream index could name any path.** An entry such as
+  `.env` uploaded the local file; an entry such as `.Rprofile` was created
+  on disk. A sync with an upstream now touches only paths that
+  `discovery::classify` accepts as project files
+  (`sync::IndexPaths::ProjectFiles`).
+- \[x\] **A symlink could escape the project.** A link such as `secret.png
+  -> ~/.ssh/id_rsa` was read into a document and pushed to the upstream.
+  One rule now applies wherever a path is read, written or compared: it is
+  synced only when it resolves inside the project root
+  (`sync::resolves_inside`). A link to another project file still syncs.
+
+### The token
+
+- \[x\] **The bearer token went wherever the share link pointed.**
+  `project_from_share_link` now refuses a `server=` that leaves the
+  Connect server, downgrades https to cleartext, carries credentials, or
+  sits outside the satellite's mount.
+- \[x\] **`hub.json` could run a command or redirect a token.** It
+  recorded the token command, so a planted command ran on the next start.
+  The command is no longer recorded; a Connect upstream resumes by asking
+  Connect again, and `$Q2_HUB_UPSTREAM_TOKEN` is sent only to an upstream
+  named on the command line.
+- \[x\] **A token could go over cleartext `ws://` or `http://`.** Refused
+  beyond loopback unless `Q2_HUB_UPSTREAM_ALLOW_INSECURE=1`.
+- \[x\] **Document ids leaked into logs and errors.** They are bearer
+  tokens to the upstream, so they stay out of `info` and `warn` logs,
+  error messages and `ConnectProject`'s `Debug`.
+- \[x\] **`--token` is visible on the command line.** Its help now points
+  to the environment variable.
+
+### The local listener
+
+- \[x\] **The listener served more than this machine.** With an
+  authenticated upstream it could bind a non-loopback address, and it
+  answered any `Host` or `Origin`. It must now bind loopback, and refuses
+  a request whose `Host` is not loopback (DNS rebinding) or whose `Origin`
+  is not loopback (a web page).
+
+### Hardening
+
+- \[x\] **A refusal from Connect could write terminal escapes.**
+  `excerpt` turns control characters into spaces.
+- \[x\] **The token command could hang forever.** It is killed after 30
+  seconds and the attempt is retried.
+
+Regression tests live in `tests/integration/upstream_project.rs`,
+`tests/integration/upstream_auth.rs`, and the `plan_upstream` unit tests
+in `crates/quarto/src/commands/hub.rs`.
+
+### Decisions
+
+- **`classify` decides which paths sync, in both directions.** A file the
+  upstream holds under an extension it does not know is not cloned, and
+  the hub warns once per path. A plain `q2 hub` and `q2 preview` keep
+  `IndexPaths::Any`, because single-file preview indexes include targets
+  that `classify` does not know.
+- **Symlinks are resolved, not refused.** Refusing every symlink would be
+  simpler to state, but checking only the last path component misses a
+  symlinked directory, and skipping links at attach lets one that syncs
+  later replace the upstream copy unseen. So the rule is the one
+  `sync_all_documents` already had: resolve the path, and require it to
+  stay inside the root.
+- **`hub.json` holds no credentials.** Nothing in it runs a program, and
+  nothing in it chooses where an ambient credential goes. The cost:
+  resuming a sync that used `--token-command`, `--token` or the
+  environment token needs the option again. Resuming a Connect sync with
+  posit-cli needs nothing.
+- **The listener stays on TCP** for local clients such as a hub-client
+  dev server; the loopback and `Host`/`Origin` rules stand in for client
+  authentication. A unix socket and an OIDC-authenticated hub are not
+  restricted.
+- **Not fixed: other users of a shared machine.** They can connect to a
+  loopback port, and a client that claims the upstream's peer id gets the
+  hub's documents announced. `--socket` keeps them out; samod cannot close
+  one accepted connection, so the claim cannot be refused cleanly.
+
+### End to end
+
+With the real binary, an upstream `q2 hub --project up --port 3101`, and
+`--token-command 'echo dummy-token'`. The output was read.
+
+```sh
+q2 hub --project c1 --upstream ws://192.0.2.10/ws --upstream-index <id> --token secret
+# Error: Server error: refusing to send a token to 192.0.2.10 over ws://, which is
+# not encrypted. Use wss://, or set Q2_HUB_UPSTREAM_ALLOW_INSECURE=1 to allow it
+
+q2 hub --project c2 --host 0.0.0.0 --upstream ws://127.0.0.1:3101/ws \
+  --upstream-index <id> --token-command 'echo dummy-token'
+# Error: Server error: refusing to listen on 0.0.0.0 while syncing with an
+# authenticated upstream: ...
+
+q2 hub --project local --port 3102 --sync-interval 2 \
+  --upstream ws://127.0.0.1:3101/ws --upstream-index <id> \
+  --token-command 'echo dummy-token'
+```
+
+- `local/.quarto/hub/hub.json` has `upstream: {url, index_document_id,
+  authenticated: true}` and no command. The index id is not in the log.
+- Edits and a new `agent.qmd` went both ways. A `local/.env` created
+  beside them did not reach `up/`.
+- `curl` against the local hub: plain `GET /health` 200; `Origin:
+  http://localhost:5173` 200; `Origin: https://evil.example.com` 403 on
+  `/health`, `/api/documents` and the `/ws` upgrade; `Host:
+  evil.example.com` 403; a `/ws` upgrade without `Origin` 101. The
+  upstream hub, which has no token, still answers a foreign origin 200.
+- A bare `q2 hub --project local` with `Q2_HUB_UPSTREAM_TOKEN` set warned
+  that the variable is not used and exited: "this directory syncs with
+  ws://127.0.0.1:3101/ws, which needs a token. Give --token-command or
+  --token again".
+- With `upstream.token_command: ["sh", "-c", "touch PWNED; echo x"]` added
+  to `hub.json` by hand, a bare `q2 hub` exited the same way, and so did
+  not create `PWNED`. Neither did a resume with `--token-command 'echo
+  dummy-token'`, which synced a file created offline.
+
+Not run end to end: the index-path filter and the symlink rule need a
+client that writes the upstream index, so they are covered by
+`tests/integration/upstream_project.rs` against a real in-process hub. The
+sync URL pin, the document id redaction and the excerpt cleaning are
+covered by unit tests. The Connect resume path is covered by unit tests of
+`plan_upstream` and by `connect_content.rs`; a real Connect is still
+Phase 4.
+
 ## Follow-ups
 
 - A plain `q2 hub` (no upstream) does not add files created on disk while
   it runs, nor deleted ones. Same fix as the upstream mode, but it changes
   `q2 hub` and `q2 preview` behaviour, so it is left for its own change.
 - Deletion sync, both directions (see "First attach: decisions").
-- The sync code logs file document ids at `debug` and `warn`. They are
-  bearer tokens to an upstream like Connect.
+- The sync code logs file document ids at `debug`, and `SyncError` carries
+  them. They are bearer tokens to an upstream like Connect. (`info`,
+  `warn` and error messages no longer name them.)
 - Ask connect-satellites for a JSON `open-content` answer, and for
   `DocumentGate` to refuse writes from callers who may only review.
-- The local listener: `q2 hub` with an upstream still serves
-  `127.0.0.1:3000` without authentication, unchanged. Undecided (see "The
-  local listener").
+- The local listener: decided for web pages and other machines (see
+  "Security review fixes"). Other users of a shared machine can still
+  connect to the loopback port; refusing a client that claims the
+  upstream's peer id needs samod support, or the hub reading the
+  handshake itself.
+- `q2 preview --allow-edit` with share guests has the index-path exposure
+  this branch closed for upstream projects: a guest can name any path
+  under the project root. It keeps `IndexPaths::Any` because single-file
+  preview indexes include targets that `classify` does not know.
+- An upstream file with an extension `classify` does not know is not
+  cloned. Decide whether hub-client should refuse to create such files, or
+  the list of extensions should grow.
 - Windows: `quarto-hub` cannot be cross-checked from macOS (`ring` builds C
   for the target). The `CommandTokenSource` tests have `cmd /C` variants
   that need a native Windows run.

@@ -17,14 +17,28 @@
 //! behaviour is unchanged.
 //!
 //! Peer ids are self-asserted by the transport, so a client that claims the
-//! upstream's peer id gets announcements too. That only matters when the
-//! hub listens beyond loopback; the preview binds loopback by default.
+//! upstream's peer id gets announcements too. A client that can reach the
+//! listener can therefore read the project without knowing a document id.
+//! The preview binds loopback by default, and its mirror holds no
+//! credential.
 //!
 //! An upstream may require a bearer token, as Connect's quartohub
 //! satellite does: [`UpstreamConfig::token_source`] then dials with a
-//! [`BearerDialer`], which asks for a token on every (re)connect. Document
-//! ids are bearer tokens to such an upstream, so this module never logs
-//! them.
+//! [`BearerDialer`], which asks for a token on every (re)connect. A token
+//! is never sent unencrypted to another machine
+//! ([`crate::dialer::check_token_transport`]). Document ids are bearer
+//! tokens to such an upstream, so this module never logs them.
+//!
+//! A hub with an authenticated upstream fetches whatever a client asks for
+//! with the user's token, so its listener serves this machine's own clients
+//! only: it must bind loopback, and it refuses web pages and rebound host
+//! names (`HubContext::local_clients_only`). Other users of a shared machine
+//! can still connect to a loopback port; a unix socket (`--socket`) keeps
+//! them out.
+//!
+//! The upstream project's index is written by everyone who may sync the
+//! project, so its paths are not trusted: only project files are read from
+//! or written to the local directory ([`crate::sync::IndexPaths`]).
 //!
 //! See `claude-notes/plans/2026-11-13-preview-against-remote-hub.md` and
 //! `claude-notes/plans/2026-12-07-hub-sync-with-connect.md`.
@@ -37,8 +51,7 @@ use std::time::Duration;
 
 use futures::StreamExt;
 use samod::{
-    BackoffConfig, DialerEvent, DialerHandle, DocumentId, PeerId, Repo, ShareConfig,
-    SharePolicy,
+    BackoffConfig, DialerEvent, DialerHandle, DocumentId, PeerId, Repo, ShareConfig, SharePolicy,
 };
 use serde::{Deserialize, Serialize};
 use tracing::{error, info, warn};
@@ -65,7 +78,7 @@ pub struct UpstreamConfig {
     pub token_source: Option<Arc<dyn TokenSource>>,
     /// How the caller found this upstream. A project-mode hub saves it in
     /// `hub.json` with the URL and index id once it has attached, so that a
-    /// later `q2 hub` in the directory can resume without the options.
+    /// later `q2 hub` in the directory can resume it.
     pub record: UpstreamRecord,
 }
 
@@ -82,14 +95,19 @@ impl std::fmt::Debug for UpstreamConfig {
 }
 
 /// How a project-mode hub got its upstream, beyond the URL and index id:
-/// what `q2 hub` needs to dial it again. Saved in `hub.json`. Never holds a
-/// token.
+/// what `q2 hub` needs to resume it. Saved in `hub.json`.
+///
+/// Never holds a token, nor a command that prints one. `hub.json` sits in
+/// the project directory, which may come from an archive or a repository,
+/// so nothing in it may run a program or choose where a credential goes: a
+/// Connect upstream is resolved again from the server on every start, and
+/// any other authenticated upstream needs its token source given again.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UpstreamRecord {
-    /// The command printing a bearer token (`--token-command`), program
-    /// first.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub token_command: Option<Vec<String>>,
+    /// The upstream was dialed with a bearer token, so resuming needs a
+    /// token source.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub authenticated: bool,
     /// The Posit Connect server (`--connect`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connect_server: Option<String>,
@@ -189,6 +207,7 @@ pub async fn connect_upstream(
     let stopped = |_| Error::Server("repo is stopped".to_string());
     match &upstream.token_source {
         Some(source) => {
+            crate::dialer::check_token_transport(&url).map_err(Error::Server)?;
             let observed = Arc::new(ObservedTokenSource::new(source.clone()));
             let dialer = Arc::new(BearerDialer::new(url.clone(), observed.clone()));
             let handle = repo
@@ -335,9 +354,9 @@ pub async fn load_upstream_index(repo: &Repo, index_doc_id: &str) -> Result<Inde
         .strip_prefix("automerge:")
         .unwrap_or(index_doc_id);
     IndexDocument::load(repo, bare).await?.ok_or_else(|| {
-        Error::IndexDocument(format!(
-            "the upstream hub does not have project index document {bare}"
-        ))
+        Error::IndexDocument(
+            "the upstream hub does not have this project index document".to_string(),
+        )
     })
 }
 
@@ -385,7 +404,10 @@ const ATTACH_PROBLEMS_SHOWN: usize = 10;
 ///   share, which is the failure this exists to prevent.
 ///
 /// Only project files count ([`ProjectFiles::discover`]: hidden
-/// directories such as `.git/`, `_site/` and `node_modules/` are skipped).
+/// directories such as `.git/`, `_site/` and `node_modules/` are skipped),
+/// on both sides: the sync that follows touches nothing else
+/// ([`crate::sync::IndexPaths::ProjectFiles`]), so an upstream entry that
+/// is not a project file cannot make a local file match or differ.
 pub async fn check_attach(
     repo: &Repo,
     index: &IndexDocument,
@@ -421,9 +443,17 @@ pub async fn check_attach(
         return Ok(());
     }
 
+    let real_root = std::fs::canonicalize(root)
+        .map_err(|e| Error::AttachRefused(format!("cannot resolve {}: {e}", root.display())))?;
     let mut problems = Vec::new();
     for (path, binary) in local {
         let key = quarto_util::to_forward_slashes(path);
+        // A file that resolves outside the project (a symlink that leaves
+        // it) is never synced, so it does not gate attaching. One that
+        // resolves inside is synced, symlink or not, and is compared.
+        if !crate::sync::resolves_inside(&real_root, &root.join(path)) {
+            continue;
+        }
         let Some(doc_id) = upstream_files.get(&key) else {
             problems.push(format!("{key}: not in the upstream project"));
             continue;
@@ -489,4 +519,60 @@ async fn document_matches_file(
             _ => false,
         }
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use samod::storage::InMemoryStorage;
+
+    /// The index id is a bearer token to the upstream; errors must not
+    /// carry it into logs and bug reports.
+    #[tokio::test]
+    async fn a_missing_index_error_does_not_name_the_document_id() {
+        // A real document id, but one this repo has never seen.
+        let elsewhere = Repo::build_tokio()
+            .with_storage(InMemoryStorage::new())
+            .load()
+            .await;
+        let id = elsewhere
+            .create(automerge::Automerge::new())
+            .await
+            .unwrap()
+            .document_id()
+            .to_string();
+
+        let repo = Repo::build_tokio()
+            .with_storage(InMemoryStorage::new())
+            .load()
+            .await;
+        let err = match load_upstream_index(&repo, &id).await {
+            Ok(_) => panic!("a missing index must be an error"),
+            Err(err) => err,
+        };
+        assert!(!err.to_string().contains(&id), "error names the id: {err}");
+    }
+
+    #[tokio::test]
+    async fn a_token_is_not_sent_to_an_upstream_in_cleartext() {
+        let repo = Repo::build_tokio()
+            .with_storage(InMemoryStorage::new())
+            .load()
+            .await;
+        let upstream = UpstreamConfig {
+            url: "ws://192.0.2.10/ws".to_string(),
+            index_doc_id: "abc".to_string(),
+            token_source: Some(Arc::new(crate::dialer::StaticTokenSource::new("tok"))),
+            record: UpstreamRecord::default(),
+        };
+        let started = std::time::Instant::now();
+        let err = connect_upstream(&repo, &upstream, &HubSharePolicy::default())
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("wss://"), "{err}");
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "refused before dialing"
+        );
+    }
 }

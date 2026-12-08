@@ -571,6 +571,59 @@ fn check_csrf(headers: &HeaderMap) -> std::result::Result<(), StatusCode> {
     }
 }
 
+/// Whether a request to a hub that serves only this machine's own clients
+/// ([`HubContext::local_clients_only`]) may proceed.
+///
+/// Such a hub has no client authentication, and a browser on this machine
+/// can reach its loopback listener on behalf of any web page. Two headers
+/// the page cannot forge tell those requests apart:
+///
+/// - `Host` (or the HTTP/2 authority) must name this machine. Under DNS
+///   rebinding the browser sends the attacker's host name.
+/// - `Origin`, when present, must be this machine too. Browsers send it on
+///   every WebSocket upgrade and every cross-origin request that can
+///   change state or read a response. A local page, such as a dev
+///   server's, has a loopback origin; a client that is not a browser sends
+///   none.
+fn local_request_allowed(headers: &HeaderMap, uri_authority: Option<&str>) -> bool {
+    let host = headers
+        .get(http::header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .or(uri_authority);
+    let host_is_local = host
+        .and_then(|authority| url::Url::parse(&format!("http://{authority}/")).ok())
+        .is_some_and(|url| crate::dialer::is_loopback_url(&url));
+    if !host_is_local {
+        return false;
+    }
+    match headers.get(http::header::ORIGIN) {
+        None => true,
+        Some(origin) => origin
+            .to_str()
+            .ok()
+            .and_then(|origin| url::Url::parse(origin).ok())
+            .is_some_and(|url| crate::dialer::is_loopback_url(&url)),
+    }
+}
+
+/// Refuse requests that [`local_request_allowed`] does not allow.
+async fn local_clients_guard(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let authority = request.uri().authority().map(|a| a.as_str().to_owned());
+    if local_request_allowed(request.headers(), authority.as_deref()) {
+        return next.run(request).await;
+    }
+    tracing::warn!(
+        host = ?request.headers().get(http::header::HOST),
+        origin = ?request.headers().get(http::header::ORIGIN),
+        "Refused a request that did not come from this machine: this hub syncs with an \
+         authenticated upstream, so its listener serves local clients only"
+    );
+    StatusCode::FORBIDDEN.into_response()
+}
+
 /// Verify that the WebSocket upgrade `Origin` matches the request `Host`.
 ///
 /// Browsers send cookies on WebSocket upgrades but don't enforce CORS
@@ -1898,6 +1951,13 @@ pub async fn build_router_with_state(ctx: SharedContext) -> Result<Router<Shared
         ));
     }
 
+    // A hub that would lend its upstream token to any client serves this
+    // machine's own clients only. (Routes a caller adds after this are
+    // not covered; no such caller has an authenticated upstream.)
+    if ctx.local_clients_only() {
+        router = router.layer(axum::middleware::from_fn(local_clients_guard));
+    }
+
     // Sliding re-issue response layer (§2). Added last so it wraps every
     // route, including the conditionally-registered ones above (`.layer`
     // only wraps routes added before it).
@@ -2680,6 +2740,41 @@ mod tests {
     fn csrf_rejects_wrong_value() {
         let h = headers_with(&[("x-requested-with", "fetch")]);
         assert_eq!(check_csrf(&h), Err(StatusCode::FORBIDDEN));
+    }
+
+    // ── local_request_allowed ─────────────────────────────────────
+
+    #[test]
+    fn local_requests_need_a_loopback_host_and_no_foreign_origin() {
+        let allowed = |pairs: &[(&str, &str)]| local_request_allowed(&headers_with(pairs), None);
+        assert!(allowed(&[("host", "127.0.0.1:3000")]));
+        assert!(allowed(&[("host", "localhost:3000")]));
+        assert!(allowed(&[("host", "[::1]:3000")]));
+        assert!(allowed(&[
+            ("host", "127.0.0.1:3000"),
+            ("origin", "http://localhost:5173")
+        ]));
+        // No Host at all, or one that is not this machine (DNS rebinding).
+        assert!(!allowed(&[]));
+        assert!(!allowed(&[("host", "evil.example.com")]));
+        assert!(!allowed(&[("host", "127.0.0.1.evil.example.com:3000")]));
+        assert!(!allowed(&[("host", "192.168.1.20:3000")]));
+        // A web page, an opaque origin, and junk.
+        for origin in ["https://evil.example.com", "null", "not a url", ""] {
+            assert!(
+                !allowed(&[("host", "127.0.0.1:3000"), ("origin", origin)]),
+                "{origin:?}"
+            );
+        }
+        // HTTP/2 has no Host header; the authority is in the URI.
+        assert!(local_request_allowed(
+            &HeaderMap::new(),
+            Some("localhost:3000")
+        ));
+        assert!(!local_request_allowed(
+            &HeaderMap::new(),
+            Some("evil.example.com")
+        ));
     }
 
     // ── check_ws_origin ───────────────────────────────────────────

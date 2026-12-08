@@ -858,7 +858,9 @@ enum Commands {
         /// the hub's ws:// or wss:// sync URL. Needs --upstream-index. An
         /// empty directory gets a copy of the project; a directory with files
         /// must match the project the first time. Recorded in hub.json, so a
-        /// later `q2 hub` in the directory resumes the sync.
+        /// later `q2 hub` in the directory resumes the sync. Only project
+        /// files are synced, in both directions. A token is sent over wss://
+        /// only, except to this machine.
         #[arg(
             long,
             value_name = "URL",
@@ -876,7 +878,8 @@ enum Commands {
         /// Connect server (its https:// address). Needs --content. Tokens
         /// come from `posit connect token` (sign in first with `posit connect
         /// login`) unless --token or --token-command is given. Only the
-        /// content's owner and Collaborators may sync.
+        /// content's owner and Collaborators may sync; this is checked on
+        /// every start.
         #[arg(
             long,
             value_name = "URL",
@@ -893,13 +896,15 @@ enum Commands {
         /// A command printing a bearer token for the upstream, run for every
         /// connection attempt, e.g. 'posit connect token'. Arguments are split
         /// like a POSIX shell's. Exit status 4 means "sign in again" and stops
-        /// the sync. Recorded in hub.json (the command, never a token).
+        /// the sync. Not recorded: give it again when resuming a sync that
+        /// needs it.
         #[arg(long, value_name = "COMMAND", conflicts_with = "no_project")]
         token_command: Option<String>,
 
-        /// A bearer token for the upstream (also read from
-        /// $Q2_HUB_UPSTREAM_TOKEN). Never recorded. A refused token stops
-        /// the sync.
+        /// A bearer token for the upstream. Other users of this machine can
+        /// see command lines, so prefer $Q2_HUB_UPSTREAM_TOKEN, which is used
+        /// when the upstream is named with --upstream or --connect. Never
+        /// recorded. A refused token stops the sync.
         #[arg(long, value_name = "TOKEN", conflicts_with_all = ["no_project", "token_command"])]
         token: Option<String>,
 

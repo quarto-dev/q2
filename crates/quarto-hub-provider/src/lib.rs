@@ -25,15 +25,15 @@ pub use consent::{
 };
 // The dialers and token sources live in `quarto-hub`, which needs them to
 // dial an authenticated upstream (`q2 hub --upstream`).
-pub use quarto_hub::dialer::{
-    BearerDialer, BearerFuture, CommandTokenSource, HeaderDialer, StaticTokenSource, TokenSource,
-    TransportError,
-};
 pub use exec_channel::{BEACON_INTERVAL, BEACON_TIMEOUT, ExecMessage, parse_exec_message};
 pub use execute::{CAPTURE_MIME_TYPE, ExecOutcome, Provider};
 pub use join::{JoinConfig, dial_hub, join, join_and_list_files, join_with_dialer};
 pub use materialize::materialize_project;
 pub use quarto_core::record::overlay_free_run;
+pub use quarto_hub::dialer::{
+    BearerDialer, BearerFuture, CommandTokenSource, HeaderDialer, StaticTokenSource, TokenSource,
+    TransportError,
+};
 pub use token_bridge::NodeBridge;
 
 /// Errors from joining a hub as an execution provider.

@@ -324,3 +324,119 @@ async fn a_401_on_reconnect_fetches_a_new_token_and_recovers() {
         "the reconnect should have been refused once before the refresh"
     );
 }
+
+// ── The local listener of a hub with an authenticated upstream ─────────
+//
+// Such a hub fetches any document a client asks for with the user's
+// token, so its unauthenticated listener serves this machine's own
+// clients only.
+
+/// Serve `ctx`'s router on a free loopback port.
+async fn serve_local(ctx: SharedContext) -> std::net::SocketAddr {
+    let router = build_router_with_state(ctx.clone())
+        .await
+        .unwrap()
+        .with_state(ctx);
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, router).await.unwrap();
+    });
+    addr
+}
+
+/// The status of `GET path` with the given `Host` and `Origin` headers
+/// (`None` leaves the client's own).
+async fn status_of(
+    addr: std::net::SocketAddr,
+    path: &str,
+    host: Option<&str>,
+    origin: Option<&str>,
+) -> StatusCode {
+    let mut request = reqwest::Client::new().get(format!("http://{addr}{path}"));
+    if let Some(host) = host {
+        request = request.header("host", host);
+    }
+    if let Some(origin) = origin {
+        request = request.header("origin", origin);
+    }
+    request.send().await.unwrap().status()
+}
+
+#[tokio::test]
+async fn an_authenticated_mirror_refuses_web_pages_and_rebound_hosts() {
+    let upstream = GatedUpstream::start(&[("a.qmd", "x\n")], "good").await;
+    let (mirror, _m) = start_mirror(
+        upstream.url.clone(),
+        upstream.ctx.index().document_id(),
+        Arc::new(StaticTokenSource::new("good")),
+    )
+    .await;
+    let addr = serve_local(Arc::new(mirror.unwrap())).await;
+
+    // A local client: its own loopback Host, no Origin.
+    assert_eq!(status_of(addr, "/health", None, None).await, StatusCode::OK);
+    // A page served from this machine, such as a dev server's.
+    let local_page = Some("http://localhost:5173");
+    assert_eq!(
+        status_of(addr, "/health", None, local_page).await,
+        StatusCode::OK
+    );
+    // DNS rebinding: the browser sends the attacker's name as Host.
+    let rebound = Some("evil.example.com");
+    assert_eq!(
+        status_of(addr, "/health", rebound, None).await,
+        StatusCode::FORBIDDEN
+    );
+    // A web page: its origin is not this machine. The WebSocket upgrade
+    // goes through the same check before any handshake.
+    let web = Some("https://evil.example.com");
+    for path in ["/health", "/ws", "/api/documents"] {
+        assert_eq!(
+            status_of(addr, path, None, web).await,
+            StatusCode::FORBIDDEN,
+            "{path}"
+        );
+    }
+    assert_eq!(
+        status_of(addr, "/health", None, Some("null")).await,
+        StatusCode::FORBIDDEN
+    );
+}
+
+/// A hub without an authenticated upstream is not changed.
+#[tokio::test]
+async fn a_hub_without_an_authenticated_upstream_keeps_its_open_listener() {
+    let upstream = GatedUpstream::start(&[("a.qmd", "x\n")], "good").await;
+    let addr = serve_local(upstream.ctx.clone()).await;
+    let web = Some("https://elsewhere.example.com");
+    assert_eq!(status_of(addr, "/health", None, web).await, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn an_authenticated_upstream_refuses_a_listener_beyond_loopback() {
+    let data = TempDir::new().unwrap();
+    let storage = StorageManager::new_standalone_ephemeral(data.path()).unwrap();
+    let config = HubConfig {
+        host: "0.0.0.0".to_string(),
+        port: 0,
+        sync_interval_secs: None,
+        watch_enabled: false,
+        register_root_ws: false,
+        upstream: Some(UpstreamConfig {
+            // Never dialed: the listener is refused first.
+            url: "wss://upstream.invalid/ws".to_string(),
+            index_doc_id: "abc".to_string(),
+            token_source: Some(Arc::new(StaticTokenSource::new("tok"))),
+            record: Default::default(),
+        }),
+        ..HubConfig::default()
+    };
+    let started = Instant::now();
+    let err = HubContext::new(storage, config)
+        .await
+        .err()
+        .expect("0.0.0.0 with an authenticated upstream");
+    assert!(err.to_string().contains("--socket"), "{err}");
+    assert!(started.elapsed() < Duration::from_secs(5));
+}

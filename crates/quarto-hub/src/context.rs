@@ -23,7 +23,8 @@ use crate::revocation::{RevocationLedger, RevocationStatus};
 use crate::session::{SessionKeys, SessionLifetimes, VerifiedSession};
 use crate::storage::StorageManager;
 use crate::sync::{
-    DiskWritePolicy, SyncAllResult, SyncResult, sync_all_documents, sync_file_by_path,
+    DiskWritePolicy, IndexPaths, SyncAllResult, SyncResult, resolves_inside, sync_all_documents,
+    sync_file_by_path,
 };
 use crate::sync_state::SyncState;
 use crate::upstream::{HubSharePolicy, UpstreamConfig};
@@ -289,6 +290,18 @@ pub struct HubContext {
     /// reach the upstream. Set for a project-mode hub with an upstream.
     adopt_new_files: bool,
 
+    /// The listener serves only this machine's own clients (see
+    /// [`HubContext::local_clients_only`]).
+    local_clients_only: bool,
+
+    /// Which index entries a sync may touch on disk: project files only
+    /// when remote collaborators write the index (an upstream project).
+    index_paths: IndexPaths,
+
+    /// Index keys already reported as not project files, so the periodic
+    /// sync warns about each once.
+    unsupported_reported: std::sync::Mutex<std::collections::HashSet<String>>,
+
     /// The address the TCP listener bound, set once right after the bind.
     /// With `HubConfig::port` 0 this is how a caller learns the port the
     /// system picked. Unset in unix-socket mode and before the bind.
@@ -359,6 +372,27 @@ impl HubContext {
         let automerge_dir = storage.automerge_dir();
         info!(automerge_dir = %automerge_dir.display(), "Initializing samod repo");
 
+        // With an authenticated upstream, the hub fetches any document a
+        // client asks for with the user's token. Unless the hub
+        // authenticates its own clients, or listens on a unix socket
+        // (which the file system protects), the listener must serve this
+        // machine only: bound to loopback, and closed to web pages (the
+        // router's guard, `server::local_clients_guard`).
+        let local_clients_only = config
+            .upstream
+            .as_ref()
+            .is_some_and(|u| u.token_source.is_some())
+            && config.auth_config.is_none()
+            && config.socket_path.is_none();
+        if local_clients_only && !crate::dialer::is_loopback_host(&config.host) {
+            return Err(crate::error::Error::Server(format!(
+                "refusing to listen on {} while syncing with an authenticated upstream: \
+                 anyone who can reach the listener could use your token. Listen on \
+                 127.0.0.1 (the default) or on a unix socket (--socket)",
+                config.host
+            )));
+        }
+
         let samod_storage = TokioFilesystemStorage::new(&automerge_dir);
 
         // bd-yq3awhmw: `hub_share_policy()` for every peer, except peers
@@ -425,6 +459,15 @@ impl HubContext {
             index
         };
 
+        // An upstream index is written by remote collaborators, so only
+        // its project files are read from or written to disk.
+        let index_paths = if config.upstream.is_some() {
+            IndexPaths::ProjectFiles
+        } else {
+            IndexPaths::Any
+        };
+        let unsupported_reported = std::sync::Mutex::default();
+
         // Reconcile discovered files with the index and perform initial sync
         // (only in project mode)
         let sync_state =
@@ -445,8 +488,10 @@ impl HubContext {
                     project_root,
                     &mut sync_state,
                     config.disk_write_policy,
+                    index_paths,
                 )
                 .await;
+                report_unsupported(&unsupported_reported, &sync_result);
 
                 info!(
                     synced = sync_result.total_synced(),
@@ -519,6 +564,9 @@ impl HubContext {
             register_root_ws,
             disk_write_policy,
             adopt_new_files,
+            local_clients_only,
+            index_paths,
+            unsupported_reported,
             local_addr: OnceLock::new(),
         })
     }
@@ -589,14 +637,17 @@ impl HubContext {
                 Err(e) => warn!(error = %e, "Failed to add new files to the index"),
             }
         }
-        sync_all_documents(
+        let result = sync_all_documents(
             &self.repo,
             &self.index,
             project_root,
             &mut sync_state,
             self.disk_write_policy,
+            self.index_paths,
         )
-        .await
+        .await;
+        report_unsupported(&self.unsupported_reported, &result);
+        result
     }
 
     /// Sync a single file by its path.
@@ -631,6 +682,7 @@ impl HubContext {
             &project_root,
             &mut sync_state,
             self.disk_write_policy,
+            self.index_paths,
         )
         .await
     }
@@ -646,7 +698,7 @@ impl HubContext {
         let Ok(rel) = file_path.strip_prefix(project_root) else {
             return Ok(None);
         };
-        if self.index.has_file(&quarto_util::to_forward_slashes(rel)) || !file_path.is_file() {
+        if self.index.has_file(&quarto_util::to_forward_slashes(rel)) {
             return Ok(None);
         }
         let Some(class) = crate::discovery::classify(rel) else {
@@ -656,14 +708,31 @@ impl HubContext {
             class,
             crate::discovery::FileClass::Binary | crate::discovery::FileClass::ExtensionBinary
         );
-        if !add_file_to_index(&self.repo, &self.index, rel, project_root, binary).await? {
+        let Ok(real_root) = std::fs::canonicalize(project_root) else {
             return Ok(None);
-        }
+        };
+        let Some(new_len) = add_file_to_index(
+            &self.repo,
+            &self.index,
+            rel,
+            project_root,
+            &real_root,
+            binary,
+        )
+        .await?
+        else {
+            return Ok(None);
+        };
         info!(path = %rel.display(), "Added a new file to the index");
-        let len = std::fs::metadata(file_path).map_or(0, |m| m.len());
-        Ok(Some(SyncResult::FilesystemChanged {
-            new_len: usize::try_from(len).unwrap_or(usize::MAX),
-        }))
+        Ok(Some(SyncResult::FilesystemChanged { new_len }))
+    }
+
+    /// Whether the TCP listener serves only this machine's own clients: a
+    /// hub with an authenticated upstream that does not authenticate its
+    /// clients. The router then refuses requests from web pages and
+    /// rebound host names.
+    pub fn local_clients_only(&self) -> bool {
+        self.local_clients_only
     }
 
     /// Get the auth configuration, if auth is enabled.
@@ -1119,13 +1188,20 @@ async fn reconcile_files_with_index(
     project_root: &Path,
 ) -> Result<usize> {
     let mut added = 0;
+    let Ok(real_root) = std::fs::canonicalize(project_root) else {
+        warn!(root = %project_root.display(), "Project root not canonicalizable, adding no files");
+        return Ok(0);
+    };
     // Text files (config + qmd), then binary files.
     let files = project_files
         .text_files()
         .map(|p| (p, false))
         .chain(project_files.binary_files.iter().map(|p| (p, true)));
     for (file_path, binary) in files {
-        if add_file_to_index(repo, index, file_path, project_root, binary).await? {
+        if add_file_to_index(repo, index, file_path, project_root, &real_root, binary)
+            .await?
+            .is_some()
+        {
             added += 1;
         }
     }
@@ -1133,30 +1209,41 @@ async fn reconcile_files_with_index(
 }
 
 /// Create a document for the project file at `file_path` (relative to
-/// `project_root`) and add it to the index, unless the index already has
-/// it. `Ok(false)` when it was already there or could not be read; only a
-/// stopped repo or an index write is an error.
+/// `project_root`, whose canonical form is `real_root`) and add it to the
+/// index, unless the index already has it. `Ok(Some(len))` is the length
+/// of the content added; `Ok(None)` when the file was already there, is
+/// not a file inside the project, or could not be read. Only a stopped
+/// repo or an index write is an error.
 async fn add_file_to_index(
     repo: &Repo,
     index: &IndexDocument,
     file_path: &Path,
     project_root: &Path,
+    real_root: &Path,
     binary: bool,
-) -> Result<bool> {
+) -> Result<Option<usize>> {
     // Index keys are `/`-separated on every platform (GH #1349).
     let path_str = quarto_util::to_forward_slashes(file_path);
     if index.has_file(&path_str) {
         debug!(path = %path_str, "File already in index");
-        return Ok(false);
+        return Ok(None);
     }
     let full_path = project_root.join(file_path);
+    // The same containment as every later sync of the file
+    // (`resolves_inside`): a symlink that leaves the project, the file
+    // itself or a directory on the way to it, must never have its target
+    // read into a document.
+    if !resolves_inside(real_root, &full_path) || !full_path.is_file() {
+        debug!(path = %path_str, "Not a file inside the project, skipping");
+        return Ok(None);
+    }
 
     let (doc, content_len) = if binary {
         let file_content = match std::fs::read(&full_path) {
             Ok(content) => content,
             Err(e) => {
                 warn!(path = %path_str, error = %e, "Failed to read binary file, skipping");
-                return Ok(false);
+                return Ok(None);
             }
         };
         // Detect MIME type from content and filename
@@ -1165,7 +1252,7 @@ async fn add_file_to_index(
             Ok(doc) => (doc, file_content.len()),
             Err(e) => {
                 warn!(path = %path_str, error = ?e, "Failed to create binary document, skipping");
-                return Ok(false);
+                return Ok(None);
             }
         }
     } else {
@@ -1173,7 +1260,7 @@ async fn add_file_to_index(
             Ok(content) => content,
             Err(e) => {
                 warn!(path = %path_str, error = %e, "Failed to read text file, skipping");
-                return Ok(false);
+                return Ok(None);
             }
         };
         // A Text object at ROOT.text initialized from the file content
@@ -1184,7 +1271,7 @@ async fn add_file_to_index(
             Ok(())
         }) {
             warn!(path = %path_str, error = ?e, "Failed to initialize text document, skipping");
-            return Ok(false);
+            return Ok(None);
         }
         (doc, file_content.len())
     };
@@ -1196,7 +1283,25 @@ async fn add_file_to_index(
     let doc_id = doc_handle.document_id().to_string();
     index.add_file(&path_str, &doc_id)?;
     debug!(path = %path_str, binary, content_len, "Added new file to index");
-    Ok(true)
+    Ok(Some(content_len))
+}
+
+/// Warn, once per key, about index entries a sync left alone because they
+/// do not name project files.
+fn report_unsupported(
+    reported: &std::sync::Mutex<std::collections::HashSet<String>>,
+    result: &SyncAllResult,
+) {
+    let mut reported = reported.lock().expect("reported set poisoned");
+    for path in &result.unsupported {
+        if reported.insert(path.clone()) {
+            warn!(
+                %path,
+                "The upstream project lists a path that is not a project file; \
+                 it is not synced with this directory"
+            );
+        }
+    }
 }
 
 #[cfg(test)]

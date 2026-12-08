@@ -51,10 +51,18 @@ fn authorized(fake: &Fake, headers: &HeaderMap) -> bool {
 }
 
 fn unauthorized() -> Response {
-    (StatusCode::UNAUTHORIZED, "<html><body>Unauthorized</body></html>").into_response()
+    (
+        StatusCode::UNAUTHORIZED,
+        "<html><body>Unauthorized</body></html>",
+    )
+        .into_response()
 }
 
-async fn content(State(fake): State<Fake>, Path(guid): Path<String>, headers: HeaderMap) -> Response {
+async fn content(
+    State(fake): State<Fake>,
+    Path(guid): Path<String>,
+    headers: HeaderMap,
+) -> Response {
     if !authorized(&fake, &headers) {
         return unauthorized();
     }
@@ -89,7 +97,11 @@ async fn open(State(fake): State<Fake>, headers: HeaderMap, body: String) -> Res
                 .append_pair("content_guid", &guid)
                 .finish();
             let link = format!("/__sat__/quartohub/editor/index.html#/share/{DOC}?{query}");
-            ([("hx-redirect", link), ("cache-control", "no-store".to_string())]).into_response()
+            ([
+                ("hx-redirect", link),
+                ("cache-control", "no-store".to_string()),
+            ])
+            .into_response()
         }
         Open::SyncChoice => (
             [("qh-partial", "1")],
@@ -231,7 +243,10 @@ async fn a_reviewer_is_refused_because_their_edits_would_reach_the_project() {
         .unwrap_err()
         .to_string();
     assert!(err.contains("Collaborator"), "{err}");
-    assert!(opened.lock().unwrap().is_empty(), "no grant for a refused caller");
+    assert!(
+        opened.lock().unwrap().is_empty(),
+        "no grant for a refused caller"
+    );
 }
 
 #[tokio::test]

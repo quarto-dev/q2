@@ -20,8 +20,13 @@
 //! request-access dialog (403), and refusals with a heading and a message.
 //! Those become errors carrying the partial's text.
 //!
-//! Both requests carry the bearer token. A 401 asks the token source for a
-//! fresh token once (`posit connect token --refresh`).
+//! Both requests carry the bearer token, so the server must be https (or
+//! this machine): [`crate::dialer::check_token_transport`]. A 401 asks the
+//! token source for a fresh token once (`posit connect token --refresh`).
+//!
+//! The sync endpoint the satellite names receives the token on every
+//! (re)connect, so it must be under the satellite's own mount on the same
+//! server (`project_from_share_link`).
 //!
 //! See `claude-notes/plans/2026-12-07-hub-sync-with-connect.md`.
 
@@ -46,12 +51,21 @@ const MAX_REFRESHES: usize = 2;
 const MAX_EXCERPT_CHARS: usize = 400;
 
 /// A Quarto Hub project on Connect, as the satellite names it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ConnectProject {
     /// The satellite's sync endpoint, `ws://` or `wss://`.
     pub sync_url: String,
     /// The project's index document id. A bearer token: never log it.
     pub index_doc_id: String,
+}
+
+impl std::fmt::Debug for ConnectProject {
+    // By hand: the index id is a bearer token to the upstream.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ConnectProject")
+            .field("sync_url", &self.sync_url)
+            .finish_non_exhaustive()
+    }
 }
 
 /// `posit connect token` for `server`: refreshed with `--refresh` after a
@@ -95,6 +109,8 @@ pub async fn open_content(
         )));
     }
     let base = with_trailing_slash(server);
+    // Both requests carry the token.
+    crate::dialer::check_token_transport(&base).map_err(Error::Connect)?;
     let client = reqwest::Client::builder()
         .timeout(REQUEST_TIMEOUT)
         .build()
@@ -232,8 +248,29 @@ fn project_from_share_link(base: &Url, link: &str) -> Result<ConnectProject> {
         .map(|(_, v)| v.into_owned());
     let sync_url = match server_param {
         Some(server) => {
-            // Relative to the server, as the browser resolves it.
+            // Relative to the server, as the browser resolves it. The
+            // bearer token is sent to whatever this resolves to, so it
+            // must stay on the Connect server: an absolute or
+            // scheme-relative server= elsewhere, or a cleartext
+            // downgrade, would receive it.
+            //
+            // Nor is the server enough: Connect serves published content
+            // on the same host, so the endpoint must be under the
+            // satellite's mount. `join` has already folded any `..`.
             let mut url = base.join(&server).map_err(|_| unreadable())?;
+            let mount = format!("{}{SATELLITE_MOUNT}", base.path());
+            let off_server = url.host_str() != base.host_str()
+                || url.port_or_known_default() != base.port_or_known_default()
+                || (base.scheme() == "https" && matches!(url.scheme(), "http" | "ws"))
+                || !url.username().is_empty()
+                || url.password().is_some()
+                || !url.path().starts_with(&mount);
+            if off_server {
+                return Err(Error::Connect(
+                    "Quarto Hub named a sync endpoint that is not its own on this Connect server"
+                        .to_string(),
+                ));
+            }
             to_websocket(&mut url)?;
             url.to_string()
         }
@@ -294,7 +331,8 @@ pub fn find_guid(text: &str) -> Option<&str> {
 }
 
 /// The text of an HTML answer, tags dropped and whitespace collapsed,
-/// shortened for an error message.
+/// shortened for an error message. Control characters become spaces: a
+/// refusal must not smuggle terminal escapes.
 fn excerpt(html: &str) -> String {
     let mut text = String::with_capacity(html.len());
     let mut in_tag = false;
@@ -305,6 +343,7 @@ fn excerpt(html: &str) -> String {
                 text.push(' ');
             }
             '>' => in_tag = false,
+            c if !in_tag && c.is_control() => text.push(' '),
             c if !in_tag => text.push(c),
             _ => {}
         }
@@ -331,7 +370,9 @@ mod tests {
         assert!(!is_guid("../../__api__/v1/users/aaaaaaaaaaaaaaaaa"));
         assert_eq!(find_guid(GUID), Some(GUID));
         assert_eq!(
-            find_guid(&format!("https://c.example.com/connect/#/apps/{GUID}/access")),
+            find_guid(&format!(
+                "https://c.example.com/connect/#/apps/{GUID}/access"
+            )),
             Some(GUID)
         );
         assert_eq!(find_guid("no guid here"), None);
@@ -344,7 +385,10 @@ mod tests {
         let link = "/__sat__/quartohub/editor/index.html#/share/abc123?server=%2F__sat__%2Fquartohub%2Fsync%2Fws&file=a.qmd";
         let got = project_from_share_link(&base, link).unwrap();
         assert_eq!(got.index_doc_id, "abc123");
-        assert_eq!(got.sync_url, "wss://c.example.com/__sat__/quartohub/sync/ws");
+        assert_eq!(
+            got.sync_url,
+            "wss://c.example.com/__sat__/quartohub/sync/ws"
+        );
 
         let no_server = "/x/editor/index.html#/share/abc123";
         assert_eq!(
@@ -356,6 +400,88 @@ mod tests {
     }
 
     #[test]
+    fn a_sync_endpoint_off_the_server_is_refused() {
+        let base = Url::parse("https://c.example.com/").unwrap();
+        // An absolute server= replaces the base; the token would go to evil.
+        let absolute =
+            "/e/index.html#/share/abc123?server=https%3A%2F%2Fevil.example.com%2Fsync%2Fws";
+        assert!(project_from_share_link(&base, absolute).is_err());
+        // Scheme-relative likewise.
+        let scheme_relative = "/e/index.html#/share/abc123?server=%2F%2Fevil.example.com%2Fws";
+        assert!(project_from_share_link(&base, scheme_relative).is_err());
+        // ws:// on the same host would downgrade an https server to cleartext.
+        let downgrade = "/e/index.html#/share/abc123?server=ws%3A%2F%2Fc.example.com%2Fsync%2Fws";
+        assert!(project_from_share_link(&base, downgrade).is_err());
+        // An absolute URL back on the same server is fine.
+        let same = "/e/index.html#/share/abc123?server=https%3A%2F%2Fc.example.com%2F__sat__%2Fquartohub%2Fsync%2Fws";
+        assert_eq!(
+            project_from_share_link(&base, same).unwrap().sync_url,
+            "wss://c.example.com/__sat__/quartohub/sync/ws"
+        );
+    }
+
+    /// Connect serves published content on the same host, so the token
+    /// must go to the satellite's mount, not to any path on the server.
+    #[test]
+    fn a_sync_endpoint_outside_the_satellite_mount_is_refused() {
+        let base = Url::parse("https://c.example.com/").unwrap();
+        for server in [
+            "/content/0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0/ws",
+            "/__sat__/other/sync/ws",
+            "/__sat__/quartohub/../../content/x/ws",
+            "/__sat__/quartohub/%2e%2e/%2e%2e/content/x/ws",
+            "https://user:pw@c.example.com/__sat__/quartohub/sync/ws",
+        ] {
+            let query = url::form_urlencoded::Serializer::new(String::new())
+                .append_pair("server", server)
+                .finish();
+            let link = format!("/e/index.html#/share/abc123?{query}");
+            assert!(
+                project_from_share_link(&base, &link).is_err(),
+                "{server} must be refused"
+            );
+        }
+
+        // A Connect server under a path prefix has its mount under it.
+        let prefixed = Url::parse("https://c.example.com/rsc/").unwrap();
+        let ok = "/e#/share/abc123?server=%2Frsc%2F__sat__%2Fquartohub%2Fsync%2Fws";
+        assert_eq!(
+            project_from_share_link(&prefixed, ok).unwrap().sync_url,
+            "wss://c.example.com/rsc/__sat__/quartohub/sync/ws"
+        );
+        let outside = "/e#/share/abc123?server=%2F__sat__%2Fquartohub%2Fsync%2Fws";
+        assert!(project_from_share_link(&prefixed, outside).is_err());
+    }
+
+    #[tokio::test]
+    async fn a_token_is_not_sent_to_connect_in_cleartext() {
+        let server = Url::parse("http://192.0.2.10/").unwrap();
+        let tokens = crate::dialer::StaticTokenSource::new("tok");
+        let err = open_content(&server, "0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0", &tokens)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("https://"), "{err}");
+    }
+
+    #[test]
+    fn the_project_debug_hides_the_index_document_id() {
+        let base = Url::parse("https://c.example.com/").unwrap();
+        let project = project_from_share_link(&base, "/x/editor/index.html#/share/abc123").unwrap();
+        let debug = format!("{project:?}");
+        assert!(!debug.contains("abc123"), "index id in Debug: {debug}");
+    }
+
+    #[test]
+    fn excerpts_drop_control_characters() {
+        let out = excerpt("<p>\u{1b}[31mNope\u{1b}[0m</p>");
+        assert!(
+            !out.chars().any(char::is_control),
+            "control chars in {out:?}"
+        );
+        assert!(out.contains("Nope"), "{out:?}");
+    }
+
+    #[test]
     fn excerpts_drop_markup() {
         assert_eq!(
             excerpt("<div><h2>Nope</h2>\n  <p>Not   here.</p></div>"),
@@ -363,5 +489,4 @@ mod tests {
         );
         assert!(excerpt(&"x".repeat(1000)).ends_with('…'));
     }
-
 }

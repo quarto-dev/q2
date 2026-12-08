@@ -66,7 +66,7 @@ impl Upstream {
             index_doc_id: self.ctx.index().document_id(),
             token_source: None,
             record: UpstreamRecord {
-                token_command: Some(vec!["print-token".to_string()]),
+                connect_content_guid: Some("0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0".to_string()),
                 ..UpstreamRecord::default()
             },
         }
@@ -177,10 +177,7 @@ async fn an_empty_directory_clones_the_upstream_project() {
     let stored = ctx.storage().upstream().expect("upstream recorded");
     assert_eq!(stored.url, upstream.url);
     assert_eq!(stored.index_document_id, upstream.ctx.index().document_id());
-    assert_eq!(
-        stored.record.token_command,
-        Some(vec!["print-token".to_string()])
-    );
+    assert_eq!(stored.record, upstream.config().record);
 }
 
 #[tokio::test]
@@ -212,7 +209,10 @@ async fn an_unattached_directory_with_differing_files_is_refused() {
 async fn an_unattached_directory_with_extra_files_is_refused() {
     let upstream = Upstream::start(&[("a.qmd", "same\n")]).await;
     let local = TempDir::new().unwrap();
-    write_files(local.path(), &[("a.qmd", "same\n"), ("extra.qmd", "mine\n")]);
+    write_files(
+        local.path(),
+        &[("a.qmd", "same\n"), ("extra.qmd", "mine\n")],
+    );
     let data = TempDir::new().unwrap();
 
     let err = start_local(local.path(), data.path(), upstream.config())
@@ -258,6 +258,62 @@ async fn local_files_are_pushed_into_an_empty_upstream_project() {
     })
     .await;
     assert_eq!(text, "from disk\n");
+}
+
+/// A symlink in the directory is not a project file: its target may live
+/// anywhere, and its content must never reach the upstream.
+#[cfg(unix)]
+#[tokio::test]
+async fn symlinked_files_are_not_uploaded() {
+    let secret = TempDir::new().unwrap();
+    std::fs::write(secret.path().join("id_rsa"), "PRIVATE KEY").unwrap();
+
+    let upstream = Upstream::start(&[]).await;
+    let local = TempDir::new().unwrap();
+    write_files(local.path(), &[("real.qmd", "real\n")]);
+    std::os::unix::fs::symlink(
+        secret.path().join("id_rsa"),
+        local.path().join("secret.png"),
+    )
+    .unwrap();
+    let data = TempDir::new().unwrap();
+
+    let ctx = start_local(local.path(), data.path(), upstream.config())
+        .await
+        .expect("pushing into an empty project");
+    assert!(
+        !ctx.index().has_file("secret.png"),
+        "a symlink must never enter the index"
+    );
+
+    eventually("real.qmd on the upstream", || async {
+        upstream.text("real.qmd").await
+    })
+    .await;
+    assert!(!upstream.ctx.index().has_file("secret.png"));
+}
+
+/// Neither does a symlink keep a matching directory from attaching.
+#[cfg(unix)]
+#[tokio::test]
+async fn symlinks_do_not_block_attaching() {
+    let secret = TempDir::new().unwrap();
+    std::fs::write(secret.path().join("id_rsa"), "PRIVATE KEY").unwrap();
+
+    let upstream = Upstream::start(&[("a.qmd", "alpha\n")]).await;
+    let local = TempDir::new().unwrap();
+    write_files(local.path(), &[("a.qmd", "alpha\n")]);
+    std::os::unix::fs::symlink(
+        secret.path().join("id_rsa"),
+        local.path().join("secret.png"),
+    )
+    .unwrap();
+    let data = TempDir::new().unwrap();
+
+    let ctx = start_local(local.path(), data.path(), upstream.config())
+        .await
+        .expect("a symlink beside matching files must not block attaching");
+    assert!(!ctx.index().has_file("secret.png"));
 }
 
 #[tokio::test]
@@ -417,4 +473,167 @@ async fn the_periodic_sync_adds_new_binary_files() {
     .await;
     assert!(!listed.is_empty());
     assert!(!upstream.ctx.index().has_file("notes.txt"));
+}
+
+// ── What an upstream collaborator can reach on the local disk ───────────
+//
+// The upstream index is written by everyone who may sync the project, so
+// its keys are untrusted: only project files may be read or written.
+
+/// A text document on the upstream at index key `path`, as a
+/// collaborator's client would add one.
+async fn collaborator_adds(upstream: &Upstream, path: &str, text: &str) -> DocHandle {
+    let mut doc = automerge::Automerge::new();
+    doc.transact::<_, _, automerge::AutomergeError>(|tx| {
+        let obj = tx.put_object(ROOT, "text", automerge::ObjType::Text)?;
+        tx.update_text(&obj, text)?;
+        Ok(())
+    })
+    .unwrap();
+    let handle = upstream.ctx.repo().create(doc).await.unwrap();
+    upstream
+        .ctx
+        .index()
+        .add_file(path, &handle.document_id().to_string())
+        .unwrap();
+    handle
+}
+
+#[tokio::test]
+async fn an_upstream_entry_for_a_non_project_file_is_neither_read_nor_written() {
+    let upstream = Upstream::start(&[("a.qmd", "alpha\n")]).await;
+    let bait = collaborator_adds(&upstream, ".env", "x").await;
+    let bait_id = bait.document_id().to_string();
+
+    let local = TempDir::new().unwrap();
+    write_files(
+        local.path(),
+        &[("a.qmd", "alpha\n"), (".env", "SECRET=hunter2\n")],
+    );
+    let data = TempDir::new().unwrap();
+    let ctx = start_local(local.path(), data.path(), upstream.config())
+        .await
+        .expect("the project files match");
+
+    // Not read: the initial sync left the local copy of the document alone.
+    let local_copy = eventually("the bait document locally", || async {
+        find(ctx.repo(), &bait_id).await
+    })
+    .await;
+    assert_eq!(text_of(&local_copy).as_deref(), Some("x"));
+
+    // Not written: the collaborator's edit arrives, and the file stays.
+    set_text(&bait, "OVERWRITTEN\n");
+    eventually("the collaborator's edit locally", || async {
+        text_of(&local_copy).filter(|t| t == "OVERWRITTEN\n")
+    })
+    .await;
+    let result = ctx.sync_all().await;
+    assert_eq!(result.unsupported, vec![".env".to_string()]);
+    assert_eq!(
+        read(local.path(), ".env").as_deref(),
+        Some("SECRET=hunter2\n")
+    );
+    assert_eq!(text_of(&local_copy).as_deref(), Some("OVERWRITTEN\n"));
+}
+
+#[tokio::test]
+async fn upstream_entries_that_are_not_project_files_are_not_created() {
+    let upstream = Upstream::start(&[("a.qmd", "alpha\n")]).await;
+    let planted = [
+        ".Rprofile",
+        ".git/hooks/pre-commit",
+        ".quarto/hub/planted.json",
+        "node_modules/x.qmd",
+        "notes.txt",
+    ];
+    for path in planted {
+        collaborator_adds(&upstream, path, "planted\n").await;
+    }
+    let local = TempDir::new().unwrap();
+    let data = TempDir::new().unwrap();
+    let ctx = start_local(local.path(), data.path(), upstream.config())
+        .await
+        .expect("cloning");
+
+    assert_eq!(read(local.path(), "a.qmd").as_deref(), Some("alpha\n"));
+    for path in planted {
+        assert!(
+            !local.path().join(path).exists(),
+            "{path} must not be created"
+        );
+    }
+    let mut unsupported = ctx.sync_all().await.unsupported;
+    unsupported.sort();
+    assert_eq!(unsupported, planted.map(String::from).to_vec());
+}
+
+/// The watcher path applies the same rule as the periodic sync.
+#[tokio::test]
+async fn a_watched_change_to_a_non_project_file_is_not_synced() {
+    let upstream = Upstream::start(&[("a.qmd", "alpha\n")]).await;
+    let bait = collaborator_adds(&upstream, ".env", "x").await;
+    let bait_id = bait.document_id().to_string();
+    let local = TempDir::new().unwrap();
+    write_files(local.path(), &[("a.qmd", "alpha\n"), (".env", "ONE\n")]);
+    let data = TempDir::new().unwrap();
+    let ctx = start_local(local.path(), data.path(), upstream.config())
+        .await
+        .expect("the project files match");
+    let local_copy = eventually("the bait document locally", || async {
+        find(ctx.repo(), &bait_id).await
+    })
+    .await;
+
+    let root = ctx.storage().project_root().unwrap().to_path_buf();
+    std::fs::write(root.join(".env"), "TWO\n").unwrap();
+    let synced = ctx.sync_file(&root.join(".env")).await.unwrap();
+    assert!(synced.is_none(), "got {synced:?}");
+    assert_eq!(text_of(&local_copy).as_deref(), Some("x"));
+}
+
+// ── Symlinks: synced only when they resolve inside the project ─────────
+
+/// A link to another project file is compared like any file, so one that
+/// differs from the upstream copy keeps the directory from attaching.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_symlink_inside_the_project_that_differs_is_refused() {
+    let upstream = Upstream::start(&[("a.qmd", "UPSTREAM TEXT\n"), ("b.qmd", "beta\n")]).await;
+    let local = TempDir::new().unwrap();
+    write_files(local.path(), &[("b.qmd", "beta\n")]);
+    std::os::unix::fs::symlink(local.path().join("b.qmd"), local.path().join("a.qmd")).unwrap();
+    let data = TempDir::new().unwrap();
+
+    let err = start_local(local.path(), data.path(), upstream.config())
+        .await
+        .err()
+        .expect("a.qmd differs from the upstream copy");
+    assert!(err.to_string().contains("a.qmd"), "{err}");
+    assert_eq!(
+        upstream.text("a.qmd").await.as_deref(),
+        Some("UPSTREAM TEXT\n")
+    );
+}
+
+/// A new file reached through a symlinked directory lives outside the
+/// project, and is not added.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_new_file_under_a_symlinked_directory_is_not_added() {
+    let outside = TempDir::new().unwrap();
+    std::fs::write(outside.path().join("notes.qmd"), "OUTSIDE\n").unwrap();
+    let upstream = Upstream::start(&[]).await;
+    let local = TempDir::new().unwrap();
+    write_files(local.path(), &[("real.qmd", "real\n")]);
+    std::os::unix::fs::symlink(outside.path(), local.path().join("linked")).unwrap();
+    let data = TempDir::new().unwrap();
+    let ctx = start_local(local.path(), data.path(), upstream.config())
+        .await
+        .expect("pushing into an empty project");
+
+    let root = ctx.storage().project_root().unwrap().to_path_buf();
+    let synced = ctx.sync_file(&root.join("linked/notes.qmd")).await.unwrap();
+    assert!(synced.is_none(), "got {synced:?}");
+    assert!(!ctx.index().has_file("linked/notes.qmd"));
 }

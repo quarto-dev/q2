@@ -30,6 +30,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use futures::future::BoxFuture;
 use futures::{SinkExt, StreamExt};
@@ -147,6 +148,11 @@ impl TokenSource for StaticTokenSource {
     }
 }
 
+/// How long one run of a token command may take. `posit connect token
+/// --refresh` contacts the server; a command that hangs must not hang the
+/// hub's start or its redial loop.
+pub const TOKEN_COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
+
 /// The exit status with which a token command says the user must sign in
 /// again (no stored credentials, or the server refused the refresh). This
 /// is `posit connect token`'s contract.
@@ -164,7 +170,8 @@ pub const LOGIN_REQUIRED_EXIT_CODE: i32 = 4;
 ///   argument) the command printing the very token the server just refused.
 ///   Each gives [`TransportError::LoginRequired`] with the login hint.
 /// - Any other failure of the command is transient, reported with the
-///   command's standard error.
+///   command's standard error. So is a run longer than
+///   [`TOKEN_COMMAND_TIMEOUT`]: the command is killed.
 ///
 /// The token is never logged.
 pub struct CommandTokenSource {
@@ -172,6 +179,7 @@ pub struct CommandTokenSource {
     args: Vec<String>,
     refresh_arg: Option<String>,
     login_hint: String,
+    timeout: Duration,
     state: Arc<Mutex<CommandState>>,
 }
 
@@ -202,6 +210,7 @@ impl CommandTokenSource {
             args: command.collect(),
             refresh_arg: None,
             login_hint: "the token command says you must sign in again".to_string(),
+            timeout: TOKEN_COMMAND_TIMEOUT,
             state: Arc::default(),
         })
     }
@@ -218,6 +227,13 @@ impl CommandTokenSource {
         self
     }
 
+    /// How long one run of the command may take (default
+    /// [`TOKEN_COMMAND_TIMEOUT`]).
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
+    }
+
     fn display(&self) -> String {
         std::iter::once(self.program.as_str())
             .chain(self.args.iter().map(String::as_str))
@@ -231,6 +247,7 @@ impl TokenSource for CommandTokenSource {
         let state = self.state.clone();
         let login_hint = self.login_hint.clone();
         let display = self.display();
+        let timeout = self.timeout;
         let (use_refresh, mut command) = {
             let st = state.lock().expect("token state poisoned");
             if st.login_required {
@@ -251,9 +268,19 @@ impl TokenSource for CommandTokenSource {
             .kill_on_drop(true);
 
         Box::pin(async move {
-            let output = command.output().await.map_err(|e| {
-                TransportError::Token(format!("could not run token command `{display}`: {e}"))
-            })?;
+            // On a timeout the future is dropped, and kill_on_drop ends
+            // the command.
+            let output = tokio::time::timeout(timeout, command.output())
+                .await
+                .map_err(|_| {
+                    TransportError::Token(format!(
+                        "token command `{display}` did not finish within {}s",
+                        timeout.as_secs_f32()
+                    ))
+                })?
+                .map_err(|e| {
+                    TransportError::Token(format!("could not run token command `{display}`: {e}"))
+                })?;
             let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
             if output.status.code() == Some(LOGIN_REQUIRED_EXIT_CODE) {
                 state.lock().expect("token state poisoned").login_required = true;
@@ -299,6 +326,70 @@ impl TokenSource for CommandTokenSource {
             st.login_required = true;
         }
         st.refresh_next = true;
+    }
+}
+
+/// Set to `1` to let a token cross the network unencrypted
+/// ([`check_token_transport`]).
+pub const ALLOW_INSECURE_ENV: &str = "Q2_HUB_UPSTREAM_ALLOW_INSECURE";
+
+/// Whether `host` names this machine: `localhost`, a name under
+/// `.localhost`, or a loopback address (IPv6 with or without brackets).
+pub fn is_loopback_host(host: &str) -> bool {
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    match host.parse::<std::net::IpAddr>() {
+        Ok(addr) => addr.is_loopback(),
+        Err(_) => {
+            let name = host.trim_end_matches('.').to_ascii_lowercase();
+            name == "localhost" || name.ends_with(".localhost")
+        }
+    }
+}
+
+/// Whether `url`'s host names this machine ([`is_loopback_host`]).
+pub fn is_loopback_url(url: &Url) -> bool {
+    url.host_str().is_some_and(is_loopback_host)
+}
+
+/// Why a token must not be sent to `url`, if it must not: `ws://` and
+/// `http://` to a host that is not this machine would put the token on
+/// the network unencrypted. `allow_insecure` is the override.
+pub fn token_transport_refusal(url: &Url, allow_insecure: bool) -> Option<String> {
+    let cleartext = matches!(url.scheme(), "ws" | "http") && !is_loopback_url(url);
+    if !cleartext || allow_insecure {
+        return None;
+    }
+    let (secure, host) = (
+        if url.scheme() == "ws" {
+            "wss://"
+        } else {
+            "https://"
+        },
+        url.host_str().unwrap_or_default(),
+    );
+    Some(format!(
+        "refusing to send a token to {host} over {}://, which is not encrypted. Use \
+         {secure}, or set {ALLOW_INSECURE_ENV}=1 to allow it",
+        url.scheme()
+    ))
+}
+
+/// Refuse to send a token to `url` in cleartext, unless
+/// [`ALLOW_INSECURE_ENV`] is `1`. The same rule the hub MCP client applies
+/// to its bearer token.
+pub fn check_token_transport(url: &Url) -> Result<(), String> {
+    let allow_insecure = std::env::var(ALLOW_INSECURE_ENV).is_ok_and(|v| v == "1");
+    match token_transport_refusal(url, allow_insecure) {
+        Some(why) => Err(why),
+        None => {
+            if allow_insecure && token_transport_refusal(url, false).is_some() {
+                tracing::warn!(
+                    host = url.host_str().unwrap_or_default(),
+                    "{ALLOW_INSECURE_ENV}=1: sending a token over an unencrypted connection"
+                );
+            }
+            Ok(())
+        }
     }
 }
 
@@ -490,7 +581,9 @@ async fn connect_transport(request: Request) -> Result<Transport, DialError<Tran
         }
         // Connect answers an expired or invalid token with 401 and an HTML
         // body; act on the status alone.
-        Err(tungstenite::Error::Http(response)) if response.status() == StatusCode::UNAUTHORIZED => {
+        Err(tungstenite::Error::Http(response))
+            if response.status() == StatusCode::UNAUTHORIZED =>
+        {
             return Err(DialError::transient(TransportError::Unauthorized));
         }
         Err(err) => return Err(DialError::transient(err)),
@@ -522,7 +615,6 @@ async fn connect_transport(request: Request) -> Result<Transport, DialError<Tran
 #[cfg(test)]
 mod tests {
     use super::*;
-    
 
     #[test]
     fn auth_request_carries_bearer_header_and_target() {
@@ -828,6 +920,72 @@ mod tests {
             TransportError::Token(msg) => assert!(msg.contains("oops"), "{msg}"),
             other => panic!("expected Token, got {other:?}"),
         }
+    }
+
+    #[cfg(unix)]
+    fn slow_cmd() -> Vec<String> {
+        vec![
+            "sh".to_string(),
+            "-c".to_string(),
+            "sleep 20; echo late".to_string(),
+        ]
+    }
+
+    #[cfg(not(unix))]
+    fn slow_cmd() -> Vec<String> {
+        // `timeout` needs a console; ping waits about a second per echo.
+        ["ping", "-n", "20", "127.0.0.1"].map(String::from).to_vec()
+    }
+
+    #[tokio::test]
+    async fn a_token_command_that_hangs_times_out_as_a_transient_failure() {
+        let source = CommandTokenSource::new(slow_cmd())
+            .unwrap()
+            .with_timeout(Duration::from_millis(200));
+        let started = std::time::Instant::now();
+        match source.fresh_bearer().await.unwrap_err() {
+            TransportError::Token(msg) => assert!(msg.contains("did not finish"), "{msg}"),
+            other => panic!("expected Token, got {other:?}"),
+        }
+        assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn loopback_urls_are_recognized() {
+        for url in [
+            "ws://127.0.0.1:3000/ws",
+            "ws://127.8.9.10/ws",
+            "http://localhost:3939/",
+            "http://LocalHost./",
+            "ws://app.localhost/ws",
+            "ws://[::1]:3000/ws",
+        ] {
+            assert!(is_loopback_url(&Url::parse(url).unwrap()), "{url}");
+        }
+        for url in [
+            "ws://192.168.1.5/ws",
+            "ws://example.com/ws",
+            "ws://localhost.example.com/ws",
+            "ws://127.0.0.1.example.com/ws",
+            "ws://[::2]/ws",
+        ] {
+            assert!(!is_loopback_url(&Url::parse(url).unwrap()), "{url}");
+        }
+    }
+
+    #[test]
+    fn a_token_is_not_sent_in_cleartext_beyond_this_machine() {
+        let refused = |url: &str| token_transport_refusal(&Url::parse(url).unwrap(), false);
+        assert!(refused("wss://hub.example.com/ws").is_none());
+        assert!(refused("https://c.example.com/").is_none());
+        assert!(refused("ws://127.0.0.1:3000/ws").is_none());
+        assert!(refused("http://localhost:3939/").is_none());
+        let why = refused("ws://hub.example.com/ws").expect("cleartext to a remote host");
+        assert!(why.contains(ALLOW_INSECURE_ENV), "{why}");
+        assert!(refused("http://c.example.com/").is_some());
+        // The override.
+        let url = Url::parse("ws://hub.example.com/ws").unwrap();
+        assert!(token_transport_refusal(&url, true).is_none());
     }
 
     #[tokio::test]

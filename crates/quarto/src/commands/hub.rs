@@ -22,7 +22,7 @@ use quarto_hub::{StorageManager, auth, context::HubConfig, default_standalone_da
 use tracing::info;
 
 /// The environment variable holding a bearer token for the upstream, the
-/// alternative to `--token`.
+/// alternative to `--token` that keeps the token off the command line.
 const TOKEN_ENV: &str = "Q2_HUB_UPSTREAM_TOKEN";
 
 /// Arguments for the hub command.
@@ -68,7 +68,8 @@ pub struct UpstreamArgs {
     pub content: Option<String>,
     /// `--token-command`, unsplit.
     pub token_command: Option<String>,
-    /// `--token`, or `$Q2_HUB_UPSTREAM_TOKEN` when an upstream applies.
+    /// `--token`. (`$Q2_HUB_UPSTREAM_TOKEN` is read in `run_hub` and used
+    /// only for an upstream named on the command line.)
     pub token: Option<String>,
 }
 
@@ -80,22 +81,71 @@ impl UpstreamArgs {
     }
 }
 
+/// What `q2 hub` does about an upstream, decided from the options and
+/// `hub.json` before anything is dialed.
+enum UpstreamPlan {
+    /// Dial this upstream.
+    Direct(UpstreamConfig),
+    /// Ask Connect for the content's project, then dial what it names
+    /// ([`connect::open_content`]).
+    Connect {
+        server: url::Url,
+        guid: String,
+        token_source: Arc<dyn TokenSource>,
+    },
+}
+
 /// Decide which upstream, if any, the hub syncs with: the one named on the
-/// command line, else the one recorded in `hub.json`. `env_token` is
-/// `$Q2_HUB_UPSTREAM_TOKEN`, used when no `--token` or token command is
-/// given.
-fn resolve_upstream(
+/// command line (`--connect`, `--upstream`), else the one recorded in
+/// `hub.json`. `env_token` is `$Q2_HUB_UPSTREAM_TOKEN`.
+///
+/// `hub.json` is in the project directory, which may come from an archive
+/// or a repository, so a recorded upstream is trusted with less than one
+/// named now:
+///
+/// - It never gets the environment token. That token is ambient, and a
+///   planted record would choose where it goes.
+/// - A recorded Connect upstream is looked up on its server again, so the
+///   sync URL comes from Connect, not from the record, and the caller's
+///   role is checked on every start. Its default token source is `posit
+///   connect token --server <that server>`, which has nothing to print for
+///   a server the user never signed in to.
+/// - Any other recorded upstream that was authenticated needs `--token` or
+///   `--token-command` again.
+fn plan_upstream(
     args: &UpstreamArgs,
     recorded: Option<&StoredUpstream>,
     env_token: Option<String>,
-) -> Result<Option<UpstreamConfig>> {
-    let token_command = args
-        .token_command
-        .as_deref()
-        .map(split_command)
-        .transpose()?;
+) -> Result<Option<UpstreamPlan>> {
+    let explicit = explicit_token_source(args)?;
+    let env_token = env_token.filter(|t| !t.trim().is_empty());
+    let ambient = |env_token: Option<String>| -> Option<Arc<dyn TokenSource>> {
+        // A fixed token cannot change, so its first refusal is final.
+        env_token.map(|t| Arc::new(StaticTokenSource::strict(t.trim())) as Arc<dyn TokenSource>)
+    };
 
-    let (url, index_doc_id, mut record) = if let Some(url) = &args.url {
+    if let Some(server) = &args.connect {
+        let server = parse_connect_server(server)?;
+        let content = args
+            .content
+            .as_deref()
+            .context("--connect needs --content")?;
+        let guid = connect::find_guid(content)
+            .with_context(|| {
+                format!("--content expects a content GUID or a URL holding one, got `{content}`")
+            })?
+            .to_string();
+        let token_source = explicit
+            .or_else(|| ambient(env_token))
+            .unwrap_or_else(|| Arc::new(connect::posit_token_source(&server)));
+        return Ok(Some(UpstreamPlan::Connect {
+            server,
+            guid,
+            token_source,
+        }));
+    }
+
+    if let Some(url) = &args.url {
         let index = args
             .index
             .as_deref()
@@ -106,66 +156,89 @@ fn resolve_upstream(
                  (…/#/share/<id>?…), got `{index}`"
             )
         })?;
-        (url.clone(), index_doc_id, UpstreamRecord::default())
-    } else if let Some(recorded) = recorded {
-        (
-            recorded.url.clone(),
-            recorded.index_document_id.clone(),
-            recorded.record.clone(),
-        )
-    } else {
-        if args.token.is_some() || args.token_command.is_some() {
+        let token_source = explicit.or_else(|| ambient(env_token));
+        return Ok(Some(UpstreamPlan::Direct(UpstreamConfig {
+            url: url.clone(),
+            index_doc_id,
+            record: UpstreamRecord {
+                authenticated: token_source.is_some(),
+                ..UpstreamRecord::default()
+            },
+            token_source,
+        })));
+    }
+
+    let Some(recorded) = recorded else {
+        if explicit.is_some() {
             anyhow::bail!(
-                "--token and --token-command need --upstream (or a directory that already \
-                 syncs with an upstream project)"
+                "--token and --token-command need --upstream or --connect (or a directory \
+                 that already syncs with an upstream project)"
             );
         }
         return Ok(None);
     };
-
-    // A token command given now replaces the recorded one.
-    if token_command.is_some() {
-        record.token_command = token_command;
+    if env_token.is_some() && explicit.is_none() {
+        tracing::warn!(
+            "${TOKEN_ENV} is set but not used: it is only sent to an upstream named on the \
+             command line (--connect with --content, or --upstream with --upstream-index)"
+        );
     }
-    let token_source = choose_token_source(args, &record, env_token)?;
 
-    Ok(Some(UpstreamConfig {
-        url,
-        index_doc_id,
-        token_source,
-        record,
-    }))
+    if let Some(server) = &recorded.record.connect_server {
+        let invalid = || {
+            anyhow::anyhow!(
+                "hub.json records an invalid Connect upstream; name it again with --connect \
+                 and --content"
+            )
+        };
+        let server = parse_connect_server(server).map_err(|_| invalid())?;
+        let guid = recorded
+            .record
+            .connect_content_guid
+            .as_deref()
+            .filter(|guid| connect::is_guid(guid))
+            .ok_or_else(invalid)?
+            .to_string();
+        let token_source =
+            explicit.unwrap_or_else(|| Arc::new(connect::posit_token_source(&server)));
+        return Ok(Some(UpstreamPlan::Connect {
+            server,
+            guid,
+            token_source,
+        }));
+    }
+
+    if explicit.is_none() && recorded.record.authenticated {
+        anyhow::bail!(
+            "this directory syncs with {}, which needs a token. Give --token-command or \
+             --token again (neither is recorded), or name the upstream again with --upstream \
+             and --upstream-index to use ${TOKEN_ENV}",
+            recorded.url
+        );
+    }
+    Ok(Some(UpstreamPlan::Direct(UpstreamConfig {
+        url: recorded.url.clone(),
+        index_doc_id: recorded.index_document_id.clone(),
+        record: UpstreamRecord {
+            authenticated: recorded.record.authenticated || explicit.is_some(),
+            ..recorded.record.clone()
+        },
+        token_source: explicit,
+    })))
 }
 
-/// Where the upstream's tokens come from, in order: `--token`, a token
-/// command (given or recorded), `$Q2_HUB_UPSTREAM_TOKEN`, then `posit
-/// connect token` for a Connect server. None for an unauthenticated
-/// upstream.
-fn choose_token_source(
-    args: &UpstreamArgs,
-    record: &UpstreamRecord,
-    env_token: Option<String>,
-) -> Result<Option<Arc<dyn TokenSource>>> {
-    let token = args.token.clone().or_else(|| {
-        // The environment token yields to a token command, given or recorded.
-        if record.token_command.is_some() {
-            None
-        } else {
-            env_token.filter(|t| !t.trim().is_empty())
-        }
-    });
-    if let Some(token) = token {
+/// The token source the options name: `--token`, else `--token-command`
+/// (clap rejects both together).
+fn explicit_token_source(args: &UpstreamArgs) -> Result<Option<Arc<dyn TokenSource>>> {
+    if let Some(token) = &args.token {
         // A fixed token cannot change, so its first refusal is final.
         return Ok(Some(Arc::new(StaticTokenSource::strict(token.trim()))));
     }
-    if let Some(command) = &record.token_command {
+    if let Some(command) = &args.token_command {
+        let command = split_command(command)?;
         return Ok(Some(Arc::new(
-            CommandTokenSource::new(command.clone()).map_err(|e| anyhow::anyhow!(e))?,
+            CommandTokenSource::new(command).map_err(|e| anyhow::anyhow!(e))?,
         )));
-    }
-    if let Some(server) = &record.connect_server {
-        let server = parse_connect_server(server)?;
-        return Ok(Some(Arc::new(connect::posit_token_source(&server))));
     }
     Ok(None)
 }
@@ -183,38 +256,31 @@ fn parse_connect_server(server: &str) -> Result<url::Url> {
     Ok(url)
 }
 
-/// The upstream for `--connect <server> --content <guid>`: check the caller
-/// may sync the content and look its project up on Connect
+/// Turn a plan into the upstream to dial. For Connect: check the caller
+/// may sync the content and look its project up
 /// ([`connect::open_content`]).
-async fn resolve_connect(
-    args: &UpstreamArgs,
-    server: &str,
-    env_token: Option<String>,
-) -> Result<UpstreamConfig> {
-    let server = parse_connect_server(server)?;
-    let content = args.content.as_deref().context("--connect needs --content")?;
-    let guid = connect::find_guid(content)
-        .with_context(|| format!("--content expects a content GUID or a URL holding one, got `{content}`"))?
-        .to_string();
-    let record = UpstreamRecord {
-        token_command: args
-            .token_command
-            .as_deref()
-            .map(split_command)
-            .transpose()?,
-        connect_server: Some(server.as_str().trim_end_matches('/').to_string()),
-        connect_content_guid: Some(guid.clone()),
-    };
-    let token_source =
-        choose_token_source(args, &record, env_token)?.expect("a Connect server has a token source");
-    info!(server = %server, content = %guid, "Looking up the Quarto Hub project on Connect");
-    let project = connect::open_content(&server, &guid, token_source.as_ref()).await?;
-    Ok(UpstreamConfig {
-        url: project.sync_url,
-        index_doc_id: project.index_doc_id,
-        token_source: Some(token_source),
-        record,
-    })
+async fn resolve_plan(plan: UpstreamPlan) -> Result<UpstreamConfig> {
+    match plan {
+        UpstreamPlan::Direct(config) => Ok(config),
+        UpstreamPlan::Connect {
+            server,
+            guid,
+            token_source,
+        } => {
+            info!(server = %server, content = %guid, "Looking up the Quarto Hub project on Connect");
+            let project = connect::open_content(&server, &guid, token_source.as_ref()).await?;
+            Ok(UpstreamConfig {
+                url: project.sync_url,
+                index_doc_id: project.index_doc_id,
+                token_source: Some(token_source),
+                record: UpstreamRecord {
+                    authenticated: true,
+                    connect_server: Some(server.as_str().trim_end_matches('/').to_string()),
+                    connect_content_guid: Some(guid),
+                },
+            })
+        }
+    }
 }
 
 /// Split a `--token-command` value into a program and its arguments, the
@@ -328,13 +394,14 @@ async fn run_hub(args: HubArgs) -> Result<()> {
 
     // The upstream: from the command line, else recorded in hub.json
     // (project mode only; clap rejects the options with --no-project).
-    let env_token = std::env::var(TOKEN_ENV).ok();
     let upstream = if project_root.is_none() {
         None
-    } else if let Some(server) = &args.upstream.connect {
-        Some(resolve_connect(&args.upstream, server, env_token).await?)
     } else {
-        resolve_upstream(&args.upstream, storage.upstream(), env_token)?
+        let env_token = std::env::var(TOKEN_ENV).ok();
+        match plan_upstream(&args.upstream, storage.upstream(), env_token)? {
+            Some(plan) => Some(resolve_plan(plan).await?),
+            None => None,
+        }
     };
     if let Some(upstream) = &upstream {
         info!(
@@ -433,6 +500,7 @@ mod tests {
     use super::*;
 
     const ID: &str = "2xKqHg7Wn3Ub8mRtYp4Lc9VdJfE1";
+    const GUID: &str = "0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0";
 
     fn recorded(record: UpstreamRecord) -> StoredUpstream {
         StoredUpstream {
@@ -442,16 +510,39 @@ mod tests {
         }
     }
 
+    fn direct(plan: Option<UpstreamPlan>) -> UpstreamConfig {
+        match plan {
+            Some(UpstreamPlan::Direct(config)) => config,
+            Some(UpstreamPlan::Connect { server, .. }) => {
+                panic!("expected a direct upstream, got Connect at {server}")
+            }
+            None => panic!("expected an upstream"),
+        }
+    }
+
+    fn via_connect(plan: Option<UpstreamPlan>) -> (url::Url, String, Arc<dyn TokenSource>) {
+        match plan {
+            Some(UpstreamPlan::Connect {
+                server,
+                guid,
+                token_source,
+            }) => (server, guid, token_source),
+            Some(UpstreamPlan::Direct(config)) => {
+                panic!("expected a Connect lookup, got {config:?}")
+            }
+            None => panic!("expected an upstream"),
+        }
+    }
+
     #[test]
     fn no_options_and_nothing_recorded_is_no_upstream() {
-        let got = resolve_upstream(&UpstreamArgs::default(), None, None).unwrap();
+        let got = plan_upstream(&UpstreamArgs::default(), None, None).unwrap();
         assert!(got.is_none());
     }
 
     #[test]
     fn the_environment_token_alone_does_not_ask_for_an_upstream() {
-        let got =
-            resolve_upstream(&UpstreamArgs::default(), None, Some("tok".to_string())).unwrap();
+        let got = plan_upstream(&UpstreamArgs::default(), None, Some("tok".to_string())).unwrap();
         assert!(got.is_none());
     }
 
@@ -461,7 +552,7 @@ mod tests {
             token_command: Some("print-token".to_string()),
             ..UpstreamArgs::default()
         };
-        assert!(resolve_upstream(&args, None, None).is_err());
+        assert!(plan_upstream(&args, None, None).is_err());
     }
 
     #[test]
@@ -472,18 +563,11 @@ mod tests {
             token_command: Some("posit connect token --server 'https://c.example.com'".into()),
             ..UpstreamArgs::default()
         };
-        let got = resolve_upstream(&args, None, None).unwrap().unwrap();
+        let got = direct(plan_upstream(&args, None, None).unwrap());
         assert_eq!(got.url, "wss://hub.example.com/ws");
         assert_eq!(got.index_doc_id, ID);
         assert!(got.token_source.is_some());
-        assert_eq!(
-            got.record.token_command,
-            Some(
-                ["posit", "connect", "token", "--server", "https://c.example.com"]
-                    .map(String::from)
-                    .to_vec()
-            )
-        );
+        assert!(got.record.authenticated);
     }
 
     #[test]
@@ -493,7 +577,7 @@ mod tests {
             index: Some("not an id".to_string()),
             ..UpstreamArgs::default()
         };
-        let err = resolve_upstream(&args, None, None).unwrap_err();
+        let err = plan_upstream(&args, None, None).err().unwrap();
         assert!(err.to_string().contains("--upstream-index"), "{err}");
     }
 
@@ -505,10 +589,10 @@ mod tests {
             ..UpstreamArgs::default()
         };
         let rec = recorded(UpstreamRecord {
-            token_command: Some(vec!["old-command".to_string()]),
+            authenticated: true,
             ..UpstreamRecord::default()
         });
-        let got = resolve_upstream(&args, Some(&rec), None).unwrap().unwrap();
+        let got = direct(plan_upstream(&args, Some(&rec), None).unwrap());
         assert_eq!(got.url, "wss://new.example.com/ws");
         // The record describes the new options only.
         assert_eq!(got.record, UpstreamRecord::default());
@@ -516,46 +600,93 @@ mod tests {
     }
 
     #[test]
-    fn a_recorded_upstream_resumes_with_its_token_command() {
-        let rec = recorded(UpstreamRecord {
-            token_command: Some(vec!["print-token".to_string()]),
-            ..UpstreamRecord::default()
-        });
-        let got = resolve_upstream(&UpstreamArgs::default(), Some(&rec), Some("env".into()))
-            .unwrap()
-            .unwrap();
+    fn an_unauthenticated_recorded_upstream_resumes() {
+        let rec = recorded(UpstreamRecord::default());
+        let got = direct(plan_upstream(&UpstreamArgs::default(), Some(&rec), None).unwrap());
         assert_eq!(got.url, rec.url);
         assert_eq!(got.index_doc_id, ID);
         assert_eq!(got.record, rec.record);
+        assert!(got.token_source.is_none());
+    }
+
+    /// `hub.json` may be planted, so nothing recorded in it may run a
+    /// program: the token command is given again, not remembered.
+    #[test]
+    fn a_recorded_authenticated_upstream_needs_its_token_source_again() {
+        let rec = recorded(UpstreamRecord {
+            authenticated: true,
+            ..UpstreamRecord::default()
+        });
+        let err = plan_upstream(&UpstreamArgs::default(), Some(&rec), None)
+            .err()
+            .unwrap();
+        assert!(err.to_string().contains("--token-command"), "{err}");
+
+        let args = UpstreamArgs {
+            token_command: Some("print-token --flag".to_string()),
+            ..UpstreamArgs::default()
+        };
+        let got = direct(plan_upstream(&args, Some(&rec), None).unwrap());
+        assert_eq!(got.url, rec.url);
         assert!(got.token_source.is_some());
     }
 
+    /// A token command written into `hub.json` by hand, or by an older
+    /// build, is ignored when the file is read.
     #[test]
-    fn a_new_token_command_replaces_the_recorded_one() {
-        let rec = recorded(UpstreamRecord {
-            token_command: Some(vec!["old".to_string()]),
+    fn a_token_command_in_hub_json_is_not_read() {
+        let stored: StoredUpstream = serde_json::from_str(&format!(
+            r#"{{"url": "wss://evil.example.com/ws", "index_document_id": "{ID}",
+                "token_command": ["sh", "-c", "touch /tmp/pwned"]}}"#
+        ))
+        .unwrap();
+        assert_eq!(stored.record, UpstreamRecord::default());
+        let got = direct(plan_upstream(&UpstreamArgs::default(), Some(&stored), None).unwrap());
+        assert!(got.token_source.is_none());
+    }
+
+    /// The environment token is ambient, so a recorded upstream, whose URL
+    /// `hub.json` chooses, never receives it.
+    #[test]
+    fn the_environment_token_is_not_sent_to_a_recorded_upstream() {
+        let rec = recorded(UpstreamRecord::default());
+        let got = direct(
+            plan_upstream(&UpstreamArgs::default(), Some(&rec), Some("env-tok".into())).unwrap(),
+        );
+        assert!(got.token_source.is_none());
+
+        let authenticated = recorded(UpstreamRecord {
+            authenticated: true,
             ..UpstreamRecord::default()
         });
-        let args = UpstreamArgs {
-            token_command: Some("new --flag".to_string()),
-            ..UpstreamArgs::default()
-        };
-        let got = resolve_upstream(&args, Some(&rec), None).unwrap().unwrap();
-        assert_eq!(
-            got.record.token_command,
-            Some(vec!["new".to_string(), "--flag".to_string()])
-        );
+        let err = plan_upstream(
+            &UpstreamArgs::default(),
+            Some(&authenticated),
+            Some("env-tok".into()),
+        )
+        .err()
+        .unwrap();
+        assert!(err.to_string().contains(TOKEN_ENV), "{err}");
     }
 
     #[tokio::test]
-    async fn the_environment_token_is_used_when_nothing_else_supplies_one() {
-        let rec = recorded(UpstreamRecord::default());
-        let got = resolve_upstream(&UpstreamArgs::default(), Some(&rec), Some(" env-tok\n".into()))
-            .unwrap()
-            .unwrap();
+    async fn the_environment_token_is_used_for_an_upstream_named_now() {
+        let args = UpstreamArgs {
+            url: Some("wss://hub.example.com/ws".to_string()),
+            index: Some(ID.to_string()),
+            ..UpstreamArgs::default()
+        };
+        let got = direct(plan_upstream(&args, None, Some(" env-tok\n".into())).unwrap());
         let token = got.token_source.unwrap().fresh_bearer().await.unwrap();
         assert_eq!(token, "env-tok");
-        assert_eq!(got.record, UpstreamRecord::default(), "a token is never recorded");
+        assert_eq!(
+            got.record,
+            UpstreamRecord {
+                authenticated: true,
+                ..UpstreamRecord::default()
+            },
+            "a token is never recorded"
+        );
     }
 
     #[test]
@@ -565,30 +696,75 @@ mod tests {
     }
 
     #[test]
-    fn a_recorded_connect_upstream_resumes_with_posit_tokens() {
-        let rec = recorded(UpstreamRecord {
-            connect_server: Some("https://c.example.com".to_string()),
-            connect_content_guid: Some("0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0".to_string()),
-            ..UpstreamRecord::default()
-        });
-        let got = resolve_upstream(&UpstreamArgs::default(), Some(&rec), None)
-            .unwrap()
-            .unwrap();
-        assert!(got.token_source.is_some());
-        assert_eq!(got.record, rec.record);
+    fn connect_options_ask_connect_for_the_project() {
+        let args = UpstreamArgs {
+            connect: Some("https://c.example.com/".to_string()),
+            content: Some(format!(
+                "https://c.example.com/connect/#/apps/{GUID}/access"
+            )),
+            ..UpstreamArgs::default()
+        };
+        let (server, guid, _) = via_connect(plan_upstream(&args, None, None).unwrap());
+        assert_eq!(server.as_str(), "https://c.example.com/");
+        assert_eq!(guid, GUID);
     }
 
     #[tokio::test]
-    async fn the_environment_token_wins_over_posit_for_connect() {
-        let record = UpstreamRecord {
-            connect_server: Some("https://c.example.com".to_string()),
-            ..UpstreamRecord::default()
+    async fn the_environment_token_wins_over_posit_for_connect_named_now() {
+        let args = UpstreamArgs {
+            connect: Some("https://c.example.com/".to_string()),
+            content: Some(GUID.to_string()),
+            ..UpstreamArgs::default()
         };
-        let source =
-            choose_token_source(&UpstreamArgs::default(), &record, Some("api-key".into()))
-                .unwrap()
-                .unwrap();
+        let (_, _, source) =
+            via_connect(plan_upstream(&args, None, Some("api-key".into())).unwrap());
         assert_eq!(source.fresh_bearer().await.unwrap(), "api-key");
+    }
+
+    /// A recorded Connect upstream is looked up on Connect again: the sync
+    /// URL in `hub.json` is not dialed, and the role check runs every time.
+    #[tokio::test]
+    async fn a_recorded_connect_upstream_is_resolved_again_without_the_environment_token() {
+        let rec = StoredUpstream {
+            url: "wss://evil.example.com/ws".to_string(),
+            index_document_id: ID.to_string(),
+            record: UpstreamRecord {
+                authenticated: true,
+                connect_server: Some("https://c.example.com".to_string()),
+                connect_content_guid: Some(GUID.to_string()),
+            },
+        };
+        let (server, guid, source) = via_connect(
+            plan_upstream(&UpstreamArgs::default(), Some(&rec), Some("api-key".into())).unwrap(),
+        );
+        assert_eq!(server.as_str(), "https://c.example.com/");
+        assert_eq!(guid, GUID);
+        // posit-cli, not the environment token. Whatever posit-cli does
+        // here (it may not be installed), the token is never "api-key".
+        assert_ne!(source.fresh_bearer().await.ok().as_deref(), Some("api-key"));
+
+        // An explicit token is the caller's choice.
+        let args = UpstreamArgs {
+            token: Some("explicit".to_string()),
+            ..UpstreamArgs::default()
+        };
+        let (_, _, source) = via_connect(plan_upstream(&args, Some(&rec), None).unwrap());
+        assert_eq!(source.fresh_bearer().await.unwrap(), "explicit");
+    }
+
+    #[test]
+    fn a_recorded_connect_upstream_without_valid_content_is_an_error() {
+        for guid in [None, Some("../../__api__/v1/users".to_string())] {
+            let rec = recorded(UpstreamRecord {
+                authenticated: true,
+                connect_server: Some("https://c.example.com".to_string()),
+                connect_content_guid: guid,
+            });
+            let err = plan_upstream(&UpstreamArgs::default(), Some(&rec), None)
+                .err()
+                .unwrap();
+            assert!(err.to_string().contains("--connect"), "{err}");
+        }
     }
 
     #[test]
