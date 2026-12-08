@@ -849,4 +849,117 @@ mod tests {
         drop(outer);
         assert_eq!(active_scopes(), 0);
     }
+
+    /// Reading iopub inside `engine_runtime().block_on`, each read under a
+    /// short `timeout` (as `KernelSession` drains it), must keep making
+    /// progress once tokio's coop budget is spent. A burst of ready messages
+    /// spends it in one poll; the test spends it directly so the state is
+    /// deterministic. zeromq 0.6's FairQueue then spins forever, because the
+    /// budget's deferred wake fires synchronously outside a scheduler
+    /// (zeromq/zmq.rs#248).
+    #[test]
+    fn iopub_reads_under_the_engine_runtime_survive_an_exhausted_coop_budget() {
+        use std::sync::atomic::AtomicBool;
+        use std::time::{Duration, Instant};
+
+        use jupyter_protocol::{JupyterMessage, StreamContent};
+
+        const READ_WINDOW: Duration = Duration::from_secs(3);
+        const PER_READ_TIMEOUT: Duration = Duration::from_millis(100);
+        const DEADLINE: Duration = Duration::from_secs(30);
+
+        let iopub_port = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .and_then(|l| l.local_addr())
+            .expect("free port")
+            .port();
+        let connection_info = ConnectionInfo {
+            transport: jupyter_protocol::connection_info::Transport::TCP,
+            ip: Ipv4Addr::LOCALHOST.to_string(),
+            stdin_port: 0,
+            control_port: 0,
+            hb_port: 0,
+            shell_port: 0,
+            iopub_port,
+            signature_scheme: "hmac-sha256".to_string(),
+            key: Uuid::new_v4().to_string(),
+            kernel_name: None,
+        };
+
+        let stop = Arc::new(AtomicBool::new(false));
+
+        let (bound_tx, bound_rx) = std::sync::mpsc::channel();
+        let publisher = {
+            let connection_info = connection_info.clone();
+            let stop = stop.clone();
+            std::thread::spawn(move || {
+                let rt = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .expect("publisher runtime");
+                rt.block_on(async move {
+                    let mut iopub =
+                        runtimelib::create_kernel_iopub_connection(&connection_info, "publisher")
+                            .await
+                            .expect("bind iopub");
+                    bound_tx.send(()).expect("signal bound");
+                    while !stop.load(Ordering::SeqCst) {
+                        let message: JupyterMessage = StreamContent::stdout("x").into();
+                        let _ = iopub.send(message).await;
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                    }
+                });
+            })
+        };
+        bound_rx
+            .recv_timeout(DEADLINE)
+            .expect("publisher bound its iopub port");
+
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let received = engine_runtime().block_on(async move {
+                let mut iopub =
+                    runtimelib::create_client_iopub_connection(&connection_info, "", "reader")
+                        .await
+                        .expect("connect iopub");
+                iopub.read().await.expect("first iopub message");
+
+                let started = Instant::now();
+                let mut received = 0usize;
+                while started.elapsed() < READ_WINDOW {
+                    // Spend the budget without yielding, as a run of ready
+                    // reads would. The cap guards against an unbudgeted poll.
+                    for _ in 0..1024 {
+                        if !tokio::task::coop::has_budget_remaining() {
+                            break;
+                        }
+                        tokio::task::consume_budget().await;
+                    }
+                    assert!(
+                        !tokio::task::coop::has_budget_remaining(),
+                        "block_on did not run the reader under a coop budget"
+                    );
+                    if let Ok(Ok(_)) = tokio::time::timeout(PER_READ_TIMEOUT, iopub.read()).await {
+                        received += 1;
+                    }
+                }
+                received
+            });
+            let _ = done_tx.send(received);
+        });
+
+        let outcome = done_rx.recv_timeout(DEADLINE);
+        stop.store(true, Ordering::SeqCst);
+        match outcome {
+            Ok(received) => {
+                publisher.join().expect("publisher thread");
+                assert!(received > 0, "the reader received no iopub messages");
+            }
+            Err(_) => panic!(
+                "iopub reads under engine_runtime().block_on made no progress for {}s: \
+                 zeromq's FairQueue spins once tokio's coop budget is exhausted \
+                 (zeromq/zmq.rs#248)",
+                DEADLINE.as_secs()
+            ),
+        }
+    }
 }
