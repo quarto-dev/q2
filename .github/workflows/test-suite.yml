@@ -82,15 +82,6 @@ jobs:
       - name: Checkout Repo
         uses: actions/checkout@v6
 
-      # Fix mtimes IMMEDIATELY after checkout, before anything else
-      - name: Restore file modification times
-        shell: bash
-        run: |
-          git ls-files | while read file; do
-            time=$(git log -1 --format='@%ct' -- "$file" 2>/dev/null || echo '@0')
-            [ "$time" != "@0" ] && touch -d "$time" "$file" 2>/dev/null || true
-          done
-
       - name: Set up Homebrew
         if: runner.os == 'macOS'
         id: set-up-homebrew
