@@ -97,3 +97,33 @@ fn test_crossref_resolved_ref_emits_typst_ref_call() {
          crossref-citation mechanism), got captured AST:\n{captured_ast:#?}"
     );
 }
+
+/// L-TIER
+///
+/// GH #1484: a Div whose id has a callout prefix (`nte-`) but which is not a
+/// built-in callout type used to become a `FloatRefTarget` and crash the Lua
+/// float filters (`floatreftarget.lua:142`). Quarto 1 skips non-float
+/// categories, so these Divs must render (a bare `.callout` as a callout, the
+/// others as plain Divs).
+#[test]
+fn test_callout_prefixed_non_callout_divs_do_not_crash_typst() {
+    assert_pandoc_available();
+
+    let content = b"::: {#nte-c .callout-mytype}\nCustom type.\n:::\n\n\
+::: {#nte-z .callout}\nBare callout.\n:::\n\n\
+::: {#nte-p}\nPlain.\n:::\n\nSee @nte-c.\n";
+    let (ast_json, params_json) =
+        build_ast_and_params_from_content_for_format("callout-ids.qmd", content, typst_format());
+
+    let out_dir = tempfile::tempdir().expect("failed to create temp output dir");
+    let out_path = out_dir.path().join("out.typ");
+
+    let (outcome, _captured_ast) =
+        run_main_lua_capturing_ast(&ast_json, "typst", &params_json, &out_path);
+    assert!(
+        outcome.status.success(),
+        "expected the typst render to succeed, got {:?}, stderr:\n{}",
+        outcome.status,
+        outcome.stderr
+    );
+}

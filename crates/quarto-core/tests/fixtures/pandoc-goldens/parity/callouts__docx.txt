@@ -27,8 +27,9 @@ paragraphs:
   [BodyText] This is an example of a ‘collapsed’ caution callout that can be expanded by the user. You can use collapse=true to collapse it by default or collapse=false to make a collapsible callout that is expanded by default.
   
   [BodyText]  
-  [FirstParagraph] Exercise
+  [FirstParagraph]   Exercise
   [BodyText] You can also use a plain callout class to get a simple callout treatment.
+  
   [Heading2] Callout Appearance
   [FirstParagraph] 
   [BodyText] 
@@ -49,5 +50,5 @@ paragraphs:
   [BodyText] A minimal callout with no title
 media: ["rId10.png", "rId13.png", "rId16.png", "rId19.png", "rId25.png"]
 image_relationships: ["media/rId10.png", "media/rId13.png", "media/rId16.png", "media/rId19.png", "media/rId25.png"]
-drawing_count: 8
+drawing_count: 9
 page_break_count: 0

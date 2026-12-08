@@ -184,11 +184,17 @@ fn transform_block(
 /// Extract the callout type from a Div's attributes.
 ///
 /// Returns Some("warning") for a div with class "callout-warning", etc.
+/// A bare `callout` class yields the default type, "note".
 /// Returns None if this is not a callout div.
 fn extract_callout_type(attr: &Attr) -> Option<String> {
     let (_id, classes, _attrs) = &**attr;
 
     for class in classes {
+        // A bare `.callout` is the default (note) callout, as in Q1's
+        // `callout.lua`.
+        if class == "callout" {
+            return Some("note".to_string());
+        }
         // Check for "callout-TYPE" pattern
         if let Some(suffix) = class.strip_prefix("callout-") {
             // Verify it's a known callout type
@@ -821,6 +827,16 @@ mod tests {
         ));
         // Unknown callout types are not converted
         assert_eq!(extract_callout_type(&attr), None);
+    }
+
+    #[tokio::test]
+    async fn test_extract_callout_type_bare_callout_is_note() {
+        let attr = Attr::from((
+            String::new(),
+            vec!["callout".to_string()],
+            hashlink::LinkedHashMap::new(),
+        ));
+        assert_eq!(extract_callout_type(&attr), Some("note".to_string()));
     }
 
     #[tokio::test]
