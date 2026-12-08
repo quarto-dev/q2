@@ -59,7 +59,7 @@ pub use progress::{ProgressObserver, TexProgress, TexProgressSink, log_progress}
 pub use tinytex::AUX_EXTENSIONS;
 pub use tinytex::Event as TexEvent;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
 use tinytex::{CompileError, Compiler, Config, Engine};
@@ -114,11 +114,15 @@ fn install_writable(config: &Config) -> bool {
     matches!(tinytex::detect::find(config), Ok(Some(d)) if d.is_writable())
 }
 
-/// The compiler for `config`, and whether it has a package manager (a distribution was found).
-fn locate_compiler(config: Config) -> Result<(Compiler, bool), tinytex::detect::DetectError> {
+/// The compiler for `config`, whether it has a package manager (a distribution was found), and the
+/// distribution's root, which a format-load failure reports on.
+fn locate_compiler(
+    config: Config,
+) -> Result<(Compiler, bool, Option<PathBuf>), tinytex::detect::DetectError> {
     let dist = tinytex::detect::find(&config)?;
     let package_manager = dist.is_some();
-    Ok((Compiler::new(dist, config), package_manager))
+    let tex_root = dist.as_ref().and_then(|d| d.root.clone());
+    Ok((Compiler::new(dist, config), package_manager, tex_root))
 }
 
 #[async_trait(?Send)]
@@ -216,7 +220,7 @@ impl PipelineStage for TexCompileStage {
         let (request, config) = ctx.tex_policy.cap(request, config);
         let tectonic = engine == Engine::Tectonic;
         let shared = matches!(ctx.tex_policy, TexPolicy::Shared(_));
-        let (compiler, package_manager) = locate_compiler(config).map_err(|e| {
+        let (compiler, package_manager, tex_root) = locate_compiler(config).map_err(|e| {
             diagnostics::detect_failure(self.name(), &job.tex_path, &ctx.project.dir, e)
         })?;
         let report = progress_reporter(ctx);
@@ -237,6 +241,7 @@ impl PipelineStage for TexCompileStage {
                 shared,
                 package_manager,
                 tectonic,
+                tex_root: tex_root.as_deref(),
                 stop: Some(StopReason::Cancelled),
             };
             diagnostics::compile_failure(self.name(), &failure, &CompileError::Cancelled)
@@ -252,6 +257,7 @@ impl PipelineStage for TexCompileStage {
                     shared,
                     package_manager,
                     tectonic,
+                    tex_root: tex_root.as_deref(),
                     stop: exec.stop_reason(),
                 };
                 diagnostics::compile_failure(self.name(), &failure, &e)

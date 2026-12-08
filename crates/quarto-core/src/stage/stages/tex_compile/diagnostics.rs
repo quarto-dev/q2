@@ -37,6 +37,9 @@ pub struct FailureContext<'a> {
     pub package_manager: bool,
     /// Whether the engine is `tectonic`, which needs no TeX distribution (plan 6.10).
     pub tectonic: bool,
+    /// The root of the TeX distribution the compile ran against, when one was found: a format-load
+    /// failure lists the format files under it.
+    pub tex_root: Option<&'a Path>,
     /// Why the exec adapter stopped the compile, when it did.
     pub stop: Option<StopReason>,
 }
@@ -69,6 +72,7 @@ pub fn detect_failure(
         shared: false,
         package_manager: false,
         tectonic: false,
+        tex_root: None,
         stop: None,
     };
     compile_failure(stage, &ctx, &CompileError::Detect(err))
@@ -170,8 +174,9 @@ pub fn diagnostic(ctx: &FailureContext<'_>, err: &CompileError) -> DiagnosticMes
             hints,
             log,
             missing,
+            stdout,
             stderr,
-            ..
+            exit_code,
         } => {
             // Engine-only mode comes first: with no package manager, `latex-auto-install: true`
             // would not help either.
@@ -190,6 +195,23 @@ pub fn diagnostic(ctx: &FailureContext<'_>, err: &CompileError) -> DiagnosticMes
             let mut b = DiagnosticMessageBuilder::error("LaTeX compilation failed")
                 .with_code("Q-28-6")
                 .problem(bounded(body));
+            // What a post-mortem needs when the engine never wrote a log: how it ended, and what
+            // it printed (its banner shows which engine and format it started).
+            if let Some(code) = exit_code {
+                b = b.add_detail(format!("The engine exited with status {code}."));
+            }
+            if log.is_none() && !ctx.tectonic {
+                b = b.add_detail("The engine wrote no log file: it stopped before opening one.");
+                let out = stdout.trim();
+                if !out.is_empty() && out != body {
+                    b = b.add_detail(format!("The engine printed:\n{}", bounded(out)));
+                }
+            }
+            if is_format_load_failure(&[body, stdout, stderr])
+                && let Some(report) = ctx.tex_root.and_then(format_file_report)
+            {
+                b = b.add_detail(report);
+            }
             for hint in hints {
                 b = b.add_hint(hint_text(*hint));
             }
@@ -599,3 +621,62 @@ fn hint_text(hint: Hint) -> &'static str {
 
 #[cfg(test)]
 mod tests;
+
+/// Whether the engine's output says it could not load its format file (a missing, truncated or
+/// corrupt `.fmt`), as opposed to failing on the document.
+fn is_format_load_failure(texts: &[&str]) -> bool {
+    const MARKERS: [&str; 3] = [
+        "Could not undump",
+        "I can't find the format file",
+        "Fatal format file error",
+    ];
+    texts.iter().any(|t| MARKERS.iter().any(|m| t.contains(m)))
+}
+
+/// The format files under `root` (`texmf-var/web2c`, where `fmtutil` writes them) with their size
+/// and modification time, one per line; `None` when there are none. A format rewritten while the
+/// tests ran shows here as a modification time inside the run.
+fn format_file_report(root: &Path) -> Option<String> {
+    let mut found = Vec::new();
+    collect_formats(&root.join("texmf-var").join("web2c"), &mut found, 0);
+    if found.is_empty() {
+        return None;
+    }
+    found.sort();
+    Some(format!(
+        "Format files under `{}`:\n{}",
+        root.display(),
+        found.join("\n")
+    ))
+}
+
+fn collect_formats(dir: &Path, out: &mut Vec<String>, depth: usize) {
+    const MAX_DEPTH: usize = 3;
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if depth < MAX_DEPTH {
+                collect_formats(&path, out, depth + 1);
+            }
+        } else if path.extension().is_some_and(|e| e == "fmt") {
+            let Ok(meta) = entry.metadata() else { continue };
+            let modified = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or_else(
+                    || "unknown time".to_string(),
+                    |d| format!("{}.{:03} (unix time)", d.as_secs(), d.subsec_millis()),
+                );
+            out.push(format!(
+                "  {}: {} bytes, modified {modified}",
+                path.file_name()
+                    .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
+                meta.len()
+            ));
+        }
+    }
+}
