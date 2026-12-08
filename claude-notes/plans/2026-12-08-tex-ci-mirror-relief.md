@@ -69,49 +69,64 @@ that accepts connections and never answers. A small local HTTP server that
 holds each request open works for this. That makes the bad behavior a
 mechanical test, and it answers the questions the fix depends on:
 
-- [ ] Write the reproduction: a test helper serving a "black-hole" repository,
-  and a render of a fixture that needs one missing package with the tree's
-  repository pointed at it (in a `tex_mutates_tree` sandbox, so the shared
-  tree is untouched). Record the time to fail.
-- [ ] Determine which downloader `tlmgr` used in the CI logs (LWP persistent
-  downloads, curl or wget), how it retries, and which per-attempt timeout
-  applies. Check whether `TEXLIVE_DOWNLOADER`, `TL_DOWNLOAD_PROGRAM` and
-  `TL_DOWNLOAD_ARGS` can cap it.
-- [ ] Determine whether `ctx.tex_deadline` (the render's TeX time budget, read
-  in `tex_compile/mod.rs` and enforced by `exec_adapter.rs`) is set in the test
-  paths, and whether it bounds the `tlmgr install` children as well as the
-  engine runs.
+- [x] Write the reproduction. A local server that answers every request with
+  a 100 MB `Content-Length` and then trickles one byte every 10 s stands in for
+  the repository, and `tlmgr --repository http://127.0.0.1:<port>/tlnet update --list`
+  runs against it. That is the same `TLPDB::from_file` download that failed in
+  `Set up TeX`, and the same `download_file` path the on-demand installs use. With
+  the default downloaders it was **still hanging when killed at 300 s**. (The
+  script lived in the session scratchpad; the numbers are recorded here and in
+  the action's comment.)
+- [x] Find the downloader. `tlmgr` (TeX Live's `TLUtils::download_file`) tries
+  LWP, then curl, then wget. LWP has a 30 s *idle* timeout. The curl fallback
+  has `--connect-timeout 30 --retry 4` and **no `--max-time` or speed limit**,
+  so a server that accepts the connection and then stalls or trickles holds it
+  indefinitely. With `TL_DOWNLOAD_PROGRAM` set, `tlmgr` uses only that program
+  with `TL_DOWNLOAD_ARGS`. With curl and
+  `--speed-limit 1024 --speed-time 30 --max-time 300 --retry 2`, the
+  reproduction fails in 128 s with the same `could not get texlive.tlpdb`
+  message CI shows. Against the real Princeton mirror, `update --list` still
+  succeeds in 2 s.
+- [x] `ctx.tex_deadline` is `None` on the CLI render path
+  (`render.rs`, `render_to_file.rs`), so q2 itself puts no time limit on
+  `tlmgr install` during a render. The CI fix below does not depend on it.
+  Whether q2 should bound downloads for users (a default deadline, or setting
+  the downloader variables when it spawns `tlmgr`) is a product question,
+  filed separately as bd-s5jiuqsf rather than decided in this PR.
 
 ### D2. Bound download time (tests)
 
-- [ ] Cap a single package download in CI to a figure chosen from D1 (target:
-  a failed install reports Q-28-11 within about two minutes, not 77). Prefer
-  configuring `tlmgr` (D1's environment variables) over a q2 code change. If a
-  q2 change is needed (a default TeX deadline, say), write the failing test
-  first.
-- [ ] Add a nextest `slow-timeout` override for the TeX test modules
-  (`tex_matrix`, `tex_goldens`, `tex_engines`, `tex_install_guide`). This is
-  the backstop: a hung test is killed and reported, and it can no longer hold
-  the job for two hours. Leave `smoke_all` out (it runs for minutes
-  legitimately), and rely on D2's per-download cap for it instead.
+- [x] Cap downloads in CI. A first step in `setup-tex` exports
+  `TL_DOWNLOAD_PROGRAM=curl` and the bounded `TL_DOWNLOAD_ARGS` to
+  `$GITHUB_ENV`, so the cap covers the install and every test's on-demand
+  install for the rest of the job. `tinytex-rs` passes the environment through
+  to `tlmgr` (it sets variables, never clears them). No q2 code change.
+- [x] Add a nextest `slow-timeout` override (`.config/nextest.toml`): 60 s
+  periods, terminated after 10 (ten minutes), for `tex_matrix`, `tex_goldens`,
+  `tex_engines` and `tex_install_guide` (158 tests). Healthy CI runs of these
+  take at most about 90 s. `smoke_all` is left out (one test, about 20 minutes).
 
 ### D3. Mirror fallback in `setup-tex`
 
-- [ ] Wrap `tlmgr update --self` and `tlmgr install` in
-  `.github/actions/setup-tex/action.yml` in `timeout`, so a stalled mirror
-  fails the attempt in minutes.
-- [ ] On failure, retry the whole install from the fallback mirror already
-  documented in `dev-docs/tex.md`
-  (`https://mirrors.rit.edu/CTAN/systems/texlive/tlnet`). Afterwards, set
-  the tree's repository back to the primary, so the tests and the cache see
-  the same tree configuration whichever mirror served the install.
-- [ ] Decide whether a tree installed from the fallback may be saved to the
-  cache under the primary key. The cache key includes the repository. Until
-  the 2027 release, TeX Live 2026 is not frozen, so the two mirrors can differ
-  by a sync interval. Recommended: save it, since both mirrors serve the same
-  release and `verify-packages.sh` checks the result.
-- [ ] Teach the `tinytex-pin-agreement` lint and the `dev-docs/tex.md` setup
-  section about the fallback URL, so the pin stays in one place.
+- [x] Bound the setup's `tlmgr` calls. This needs no separate `timeout`
+  wrapper: D2's downloader variables apply to the setup step too.
+- [x] Retry from the fallback mirror. `install_from <repo>` runs
+  `option repository`, `update --self`, `install` and `verify-packages.sh`
+  against one repository. When the primary fails, the step runs it again
+  against `TINYTEX_FALLBACK_REPOSITORY`
+  (`https://mirrors.rit.edu/CTAN/systems/texlive/tlnet`; its
+  `texlive.tlpdb.sha512` matched Princeton's on 2026-12-08), then sets the
+  tree's repository back to the primary. Checked locally with a stub `tlmgr`:
+  primary fails and fallback succeeds → the step passes and the repository ends
+  on the primary; both fail → the step exits 1 with an error naming both.
+- [x] A tree installed from the fallback is saved under the primary's cache
+  key. Both mirrors serve the same release, and `verify-packages.sh` checks the
+  result either way.
+- [x] Lint: `tinytex-pin-agreement` now requires `TINYTEX_FALLBACK_REPOSITORY`
+  in both workflows and a `Fallback package repository:` line in
+  `dev-docs/tex.md`, all equal, not a redirector, and not equal to the primary
+  (five new tests in `crates/xtask/src/lint/tex_pin.rs`, written first and
+  seen failing). `dev-docs/tex.md` documents the fallback and the download bound.
 
 ### E1. Network-dependent tests off the PR path
 
@@ -121,10 +136,42 @@ Under `QUARTO_REQUIRE_TEX=1` it panics instead of skipping. Most fixtures
 that depend on the network do not declare it at all: they just call
 `tlmgr install` mid-render.
 
-- [ ] **Census.** Run the TeX test modules and `smoke_all` with the tree's
-  repository pointed at an unreachable URL (with `QUARTO_NO_NETWORK=1`). Every
-  test or fixture that fails needs the network. Record the list in this plan.
-  Phase 2's complete package list starts from this list too.
+- [x] **Census** (2026-12-08, macOS). Built a tree the way CI does
+  (TinyTeX-0 `v2026.12` and `.github/tinytex-packages.txt`), pointed its
+  repository at `http://127.0.0.1:9/tlnet`, and ran the four TeX modules and
+  `smoke_all` in a `cargo xtask tex-sandbox` copy. Result: 159 tests run,
+  13 failed, all through on-demand installs, except one local biber fault.
+  - `tex_matrix`: `margin_content_builds` (`sidenotes.sty`),
+    `a_subfolder_document_builds_its_image_and_bibliography_in_place`,
+    `margin_citations_build_under_each_cite_method` and
+    `natbib_and_citeproc_bibliographies_print_the_references` (`natbib.sty`),
+    `callouts_with_figures_build` (`tcolorbox.sty`), `code_annotations_build`
+    (`fancyvrb.sty`). `pdf_standard_environment_variable_reaches_the_tex`
+    failed on the local biber (a PAR `DateTime` fault), not on the network.
+  - `tex_matrix::tex_mutates_tree`: all four tests. They install on purpose.
+  - `tex_goldens::knitr::jupyter_pdf` (the package search). The other
+    network-dependent corpus fixtures already declare the `network` gate, and
+    they skipped.
+  - `smoke_all`: 44 fixtures under `tex/` (callouts, margin and column layout,
+    citations, listings, pdf-standard, ...).
+
+  Then the same run, excluding `tex_mutates_tree`, against the real mirror
+  directly on that tree, diffing `tlmgr info --list --only-installed` before
+  and after. Everything passed except five `pdf-standard/ua-*` fixtures that
+  need `rsvg-convert`, which is not installed on the census machine. The run
+  installed **28 packages**: `animate babel-english changepage colorprofiles
+  ctablestack environ fancyvrb fontawesome5 framed grfext grffile
+  hyphen-english listings luatexbase marginfix marginnote media9 natbib
+  oberdiek ocgx2 pdfcol pdflscape selnolig sidenotes tcolorbox tikzfill
+  trimspaces zref`.
+
+  **Consequence for E1.** Gating these tests would take about 51 tests off
+  PRs and touch three harnesses (smoke-all specs, `tex_matrix`, the
+  `tex_goldens` corpus). Adding the 28 packages to the list removes the network
+  from all of them. Only the deliberate auto-install tests
+  (`tex_mutates_tree`, plus the corpus fixtures already gated) would still need
+  the network. `fontawesome5` needs care: the auto-install fixtures expect a
+  tree without it (see the list's header comment).
 - [ ] Give each of them the `network` gate: manifest `gates` for corpus and
   smoke-all fixtures, a gate call for the `tex_matrix` tests.
 - [ ] Split "TeX is required" from "the network is required": add
