@@ -120,3 +120,14 @@ test-group = "tectonic-shared-cache"
 platform = 'cfg(windows)'
 filter = 'test(/jupyter|knitr_corpus_control/)'
 slow-timeout = { period = "60s", terminate-after = 4 }
+
+# The TeX test modules: a backstop against a hung TeX build or `tlmgr` download (bd-eo2yetnp).
+# Healthy runs of these tests take at most about 90 s (CI, December 2026), but a stalled CTAN
+# mirror once held single tests for 4649 s and 7114 s (runs 48100479244 and 48090922179), and
+# nextest has no timeout by default. The setup-tex action bounds each download through
+# TL_DOWNLOAD_ARGS; this kills anything that still hangs after ten minutes, and reports it as a
+# failure. `smoke_all` is left out: one test renders every fixture and legitimately runs for
+# about 20 minutes.
+[[profile.default.overrides]]
+filter = "binary(integration) & test(/(^|::)tex_(matrix|engines|goldens|install_guide)::/)"
+slow-timeout = { period = "60s", terminate-after = 10 }
