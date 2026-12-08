@@ -39,20 +39,23 @@ the only line on zeromq 0.7.
   with it but do not show where the hung thread was stuck (see Details).
 - [x] Failing test that pins the spin:
   `iopub_reads_under_the_engine_runtime_survive_an_exhausted_coop_budget` in
-  `crates/quarto-core/src/engine/jupyter/daemon.rs`, commit `17ec5686a`. It
-  fails 5 of 5 runs on zeromq 0.6 at its 30 s deadline.
-- [x] Dependency move (bd-g2ha0uee), commit `a509c0642`: drop the runtimed fork
+  `crates/quarto-core/src/engine/jupyter/daemon.rs`, committed before the
+  upgrade. It fails 5 of 5 runs on zeromq 0.6 at its 30 s deadline.
+- [x] Dependency move (bd-g2ha0uee): drop the runtimed fork
   from the root `[patch.crates-io]`; quarto-core moves to `jupyter-zmq-client` 3,
   `zeromq` 0.7 and `jupyter-protocol` ^2.0.3; rename `runtimelib::` to
   `jupyter_zmq_client::`.
 - [x] The failing test passes, 3 of 3 runs, about 3.1 s each.
 - [x] `cargo nextest run -p quarto-core -E "test(jupyter)"` on Windows: 318 of
-  324 pass in 128 s, no hang. The 6 failures fail the same way on `17ec5686a`
-  with zeromq 0.6, and are tracked: bd-leshm0xt (localized `WSAEADDRINUSE` text)
+  324 pass in 128 s, no hang. The 6 failures fail the same way on the
+  pre-upgrade commit with zeromq 0.6, and are tracked: bd-leshm0xt (localized `WSAEADDRINUSE` text)
   and bd-umkxc8xb / bd-my69x16m (CRLF goldens).
 - [x] `cargo clippy -p quarto-core --all-targets -- -D warnings` is clean.
 - [ ] Windows CI `workflow_dispatch` on the pushed branch, runners
-  `["windows-latest"]`, filter `test(jupyter) | test(smoke_all)`: no test stuck.
+  `["windows-latest"]`, filter
+  `test(jupyter) | test(smoke_all) | test(parity_error_output)` (the last is one
+  of the three tests the first run hung on, and has no `jupyter` in its name):
+  no test stuck, retried or timed out.
   This checks that the hang does not recur after the upgrade (zeromq and
   tokio both move); the CI attribution stays provisional unless a trace shows
   the stalled code.
@@ -141,5 +144,7 @@ shim, which is deprecated and would need replacing later.
   `session.rs` claiming the shell connection "only has send()" is wrong for
   `jupyter-zmq-client` 3: `ClientShellConnection` is a
   `Connection<DealerSocket>`, which has `read()`.
-- No per-test time limit on Windows: if a hang comes back, it still runs to the
-  6 h job limit.
+- Partial per-test time limit on Windows: `.config/nextest.toml` on `main` kills
+  tests matching `jupyter|knitr_corpus_control` after 4 minutes, but not
+  `parity_error_output` or `smoke_all`. If a hang comes back in one of those, it
+  still runs to the 6 h job limit.
