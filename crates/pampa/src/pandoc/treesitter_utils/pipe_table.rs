@@ -147,9 +147,53 @@ pub fn process_pipe_table_cell(
     PandocNativeIntermediate::IntermediateCell(table_cell)
 }
 
+/// Pandoc's pipe-table width rule: when any line of the table (header,
+/// delimiter row, or body row; not the caption) is longer than `--columns`
+/// (72 characters), column widths are proportional to the lengths of the
+/// delimiter row's cells (the text between pipes, colons and whitespace
+/// included). Otherwise the widths stay default.
+const PIPE_TABLE_COLUMNS: usize = 72;
+
+fn pipe_table_col_widths(node: &tree_sitter::Node, input_bytes: &[u8]) -> Option<Vec<f64>> {
+    let mut cursor = node.walk();
+    let mut delimiter: Option<String> = None;
+    let mut too_long = false;
+    for child in node.children(&mut cursor) {
+        if !matches!(
+            child.kind(),
+            "pipe_table_header" | "pipe_table_delimiter_row" | "pipe_table_row"
+        ) {
+            continue;
+        }
+        let text = child.utf8_text(input_bytes).ok()?;
+        for line in text.lines() {
+            if line.trim_end_matches('\r').chars().count() > PIPE_TABLE_COLUMNS {
+                too_long = true;
+            }
+        }
+        if child.kind() == "pipe_table_delimiter_row" {
+            delimiter = Some(text.to_string());
+        }
+    }
+    if !too_long {
+        return None;
+    }
+    let line = delimiter?;
+    let line = line.trim();
+    let line = line.strip_prefix('|').unwrap_or(line);
+    let line = line.strip_suffix('|').unwrap_or(line);
+    let lens: Vec<usize> = line.split('|').map(|c| c.chars().count()).collect();
+    let total: usize = lens.iter().sum();
+    if total == 0 {
+        return None;
+    }
+    Some(lens.iter().map(|&l| l as f64 / total as f64).collect())
+}
+
 pub fn process_pipe_table(
     node: &tree_sitter::Node,
     children: Vec<(String, PandocNativeIntermediate)>,
+    input_bytes: &[u8],
     context: &ASTContext,
 ) -> PandocNativeIntermediate {
     let mut attr = empty_attr();
@@ -210,6 +254,14 @@ pub fn process_pipe_table(
             }
         } else {
             panic!("Unexpected node in pipe_table: {}", node);
+        }
+    }
+
+    if let Some(widths) = pipe_table_col_widths(node, input_bytes)
+        && widths.len() == colspec.len()
+    {
+        for (spec, w) in colspec.iter_mut().zip(widths) {
+            spec.1 = ColWidth::Percentage(w);
         }
     }
 

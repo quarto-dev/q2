@@ -112,6 +112,13 @@ describe('fetchPreviewSessionConfig', () => {
     },
   );
 
+  it('does not fetch preview configuration in the hosted local editor', async () => {
+    vi.stubEnv('VITE_LOCAL_EDITOR', '1');
+
+    await expect(fetchPreviewSessionConfig()).resolves.toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('retries a transport failure once and returns the retried config', async () => {
     vi.useFakeTimers();
     try {

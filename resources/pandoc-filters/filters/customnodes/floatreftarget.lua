@@ -577,6 +577,16 @@ end, function(float)
       RawBlock = fix_raw(false)
     })
     if made_fix then
+      -- A table float in a margin column is a margintable. The longtable
+      -- fix-up above bypasses the generic LatexEnvironment wrapper below, so
+      -- wrap it here (Quarto 1 gets there via latexTableEnv).
+      if hasMarginColumn(float) and not float.parent_id then
+        noteHasColumns()
+        local wrapped = pandoc.Blocks({ latexBeginEnv("margintable") })
+        wrapped:extend(quarto.utils.as_blocks(fixed_up_content))
+        wrapped:insert(latexEndEnv("margintable"))
+        return wrapped
+      end
       return fixed_up_content
     end
   end

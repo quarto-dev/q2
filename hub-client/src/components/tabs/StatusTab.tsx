@@ -19,6 +19,7 @@ interface StatusTabProps {
   userCount: number;
   remoteUsers: PresenceState[];
   isOnline: boolean;
+  showCollaborators?: boolean;
   /** Recovery action for a WASM boot failure; defaults to a page reload
    *  (the renderer initializes at Editor mount, so a reload is the honest
    *  in-place retry). */
@@ -30,6 +31,7 @@ export default function StatusTab({
   wasmError,
   userCount,
   remoteUsers,
+  showCollaborators = true,
   onRetry,
 }: StatusTabProps) {
   return (
@@ -58,7 +60,7 @@ export default function StatusTab({
         )}
       </div>
 
-      <div className="status-tab-section">
+      {showCollaborators && <div className="status-tab-section">
         <label className="section-label">{tabs.status.collaboratorsLabel}</label>
         {userCount === 0 ? (
           <div className="no-users">{tabs.status.noOthers}</div>
@@ -84,7 +86,7 @@ export default function StatusTab({
             </ul>
           </div>
         )}
-      </div>
+      </div>}
     </div>
   );
 }

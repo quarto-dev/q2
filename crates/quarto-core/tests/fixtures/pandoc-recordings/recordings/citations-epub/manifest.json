@@ -6,13 +6,13 @@
   },
   {
     "path": "capture/citations.epub",
-    "size": 32413,
-    "sha256": "0569b0fb3b6b9069fa9738f7f5915422a672062fd83b4c332dc106465d8eb2e2"
+    "size": 32424,
+    "sha256": "49b6bf7a1df5c3aa646fd887a8110abab757f683ca6002591db3079c090ab78b"
   },
   {
     "path": "env.json",
-    "size": 9044,
-    "sha256": "7ea189acbe2729b01b9871439fc6df1e3aee9096d53855da7973b6e88063d9f5"
+    "size": 9773,
+    "sha256": "6c406f2366b213e4aef7dba4e9f41a9a94b3af858f1db385bf323fe48edfb04e"
   },
   {
     "path": "fs/__q2_doc__/citations.qmd",
@@ -41,17 +41,17 @@
   },
   {
     "path": "fs/__q2_tmp__/pandoc-input.json",
-    "size": 26757,
-    "sha256": "3727f032d86a806c7a84c9de7c317e8d7d4aeb50dcf8ff8d807958f4d542d98b"
+    "size": 26685,
+    "sha256": "55132372f3547ec6c99c6604d044fdb0729bc4b0bda1f7d0810c554a06187d63"
   },
   {
     "path": "meta.json",
     "size": 185,
-    "sha256": "e0b3b16cfaaa1972e9dffd1411a7ec8cd4422af0fab6f975b5eaa59ea26a6452"
+    "sha256": "099f3100992f56f2634e63352b0a71368e06d41ef11a29a9621e6c0299a9edea"
   },
   {
     "path": "reference/citations.epub",
-    "size": 32416,
-    "sha256": "f4bf3f53120025b682bc9b2a627a89e85a08e40641e59e0fccbeb3f45f36bdef"
+    "size": 32420,
+    "sha256": "40c597a2f00b193a22c16b4c004b8fe983744c17ea7d217f7ad8ba4c91318954"
   }
 ]

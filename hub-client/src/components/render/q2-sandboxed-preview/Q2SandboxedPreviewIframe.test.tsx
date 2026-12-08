@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 import { Q2SandboxedPreviewIframe } from './Q2SandboxedPreviewIframe';
 
@@ -49,10 +49,16 @@ function renderIframe(props: Partial<Parameters<typeof Q2SandboxedPreviewIframe>
   return { iframe, postMessage };
 }
 
+const SANDBOX_ORIGIN = 'https://quarto-dev.github.io';
+
 /** Post a message as the iframe would — with `source` set to its window. */
-function postFromIframe(iframe: HTMLIFrameElement, data: unknown) {
+function postFromIframe(
+  iframe: HTMLIFrameElement,
+  data: unknown,
+  origin = SANDBOX_ORIGIN,
+) {
   window.dispatchEvent(
-    new MessageEvent('message', { data, source: iframe.contentWindow }),
+    new MessageEvent('message', { data, source: iframe.contentWindow, origin }),
   );
 }
 
@@ -378,6 +384,67 @@ describe('Q2SandboxedPreviewIframe', () => {
         ),
       ).toBe(true);
     });
+  });
+
+  it('rejects readiness from the wrong origin', async () => {
+    const { iframe, postMessage } = renderIframe();
+
+    await act(async () => {
+      postFromIframe(iframe, { type: 'IFRAME_READY' }, 'https://attacker.invalid');
+      await Promise.resolve();
+    });
+    expect(
+      postMessage.mock.calls.some(
+        ([msg]) => (msg as { type?: string }).type === 'UPDATE_AST',
+      ),
+    ).toBe(false);
+
+    signalIframeReady(iframe);
+    await waitFor(() => {
+      expect(
+        postMessage.mock.calls.filter(
+          ([msg]) => (msg as { type?: string }).type === 'UPDATE_AST',
+        ),
+      ).toHaveLength(1);
+    });
+  });
+
+  it('rejects navigated-frame renderer and VFS messages and posts only to the sandbox origin', async () => {
+    const setAst = vi.fn();
+    const onNavigateToDocument = vi.fn();
+    const { iframe, postMessage } = renderIframe({ setAst, onNavigateToDocument });
+    signalIframeReady(iframe);
+    await waitFor(() => {
+      expect(
+        postMessage.mock.calls.some(
+          ([msg]) => (msg as { type?: string }).type === 'UPDATE_AST',
+        ),
+      ).toBe(true);
+    });
+
+    postFromIframe(iframe, { type: 'SET_AST', ast: { forged: true } }, 'https://attacker.invalid');
+    postFromIframe(iframe, { type: 'NAVIGATE_TO_DOCUMENT', path: 'forged.qmd' }, 'https://attacker.invalid');
+    postFromIframe(iframe, { type: 'url', id: 'forged', path: 'secret.txt' }, 'https://attacker.invalid');
+    postFromIframe(iframe, { type: 'SET_AST', ast: { genuine: true } });
+    postFromIframe(iframe, { type: 'url', id: 'genuine', path: 'asset.txt' });
+
+    await waitFor(() => {
+      expect(setAst).toHaveBeenCalledWith({ genuine: true });
+      expect(
+        postMessage.mock.calls.some(
+          ([msg]) => (msg as { type?: string; id?: string }).type === 'url_response'
+            && (msg as { id?: string }).id === 'genuine',
+        ),
+      ).toBe(true);
+    });
+    expect(setAst).toHaveBeenCalledTimes(1);
+    expect(onNavigateToDocument).not.toHaveBeenCalled();
+    expect(
+      postMessage.mock.calls.filter(
+        ([msg]) => (msg as { type?: string }).type === 'url_response',
+      ),
+    ).toHaveLength(1);
+    expect(postMessage.mock.calls.every(([, targetOrigin]) => targetOrigin === SANDBOX_ORIGIN)).toBe(true);
   });
 
   it('skips the UPDATE_THEME post entirely when themeFingerprint is undefined', async () => {

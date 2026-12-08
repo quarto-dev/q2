@@ -137,9 +137,9 @@ Which format you render to changes how chapters combine:
   `intro.qmd` becomes `intro.html`, and so on — with chapter-aware
   numbering, and cross-references and citations resolved across the
   whole project.
-- **Typst and EPUB** merge every chapter into a single document before
+- **Typst, EPUB and DOCX** merge every chapter into a single document before
   compiling, so `q2 render mybook --to typst` produces one PDF and
-  `--to epub` produces one `.epub`; the target format itself keeps
+  `--to epub` produces one `.epub`, and `--to docx` produces one `.docx`; the target format itself keeps
   chapter numbering continuous across the book, rather than restarting
   per chapter the way HTML does.
 
@@ -148,12 +148,25 @@ Which format you render to changes how chapters combine:
   zero-config default Quarto 1 uses — so `q2 render mybook --to typst`
   works out of the box. You can configure a *different* Typst book
   extension explicitly; only `orange-book` auto-loads on its own.
-- **DOCX, PPTX, and LaTeX** are not supported book targets. DOCX and
-  PPTX fail with a clear [`Q-5-33`](../../errors/project/Q-5-33.qmd)
-  diagnostic naming the problem rather than silently rendering
-  chapters as unrelated documents. LaTeX/PDF book output isn't
-  implemented at all yet — Quarto 2 has no LaTeX output for any
-  project type, not just books.
+- **DOCX** merges every chapter into one Word file, like Typst and EPUB,
+  so `q2 render mybook --to docx` produces one `.docx` with continuous
+  chapter numbering. The document opens with a title block built from
+  the book's title, author and date, followed by a table of contents.
+  Word fills the table of contents in when it opens the file (it asks
+  to update fields), and `toc: false` leaves it out. Chapters follow
+  one another without page breaks unless your reference document's
+  heading styles add them.
+- **LaTeX and PDF** merge every chapter into one document, as Quarto 1
+  does. `q2 render mybook --to latex` writes one `.tex` file to
+  `_book/book-latex/`, with the images it uses beside it, and
+  `q2 render mybook --to pdf` compiles the book and writes `_book/<title>.pdf`.
+  Chapters are `\chapter`, parts are `\part`, and appendices follow
+  `\appendix`.
+- **PPTX, Beamer, and ConTeXt** are not supported book targets. Each
+  fails for the whole book with a clear
+  [`Q-5-33`](../../errors/project/Q-5-33.qmd) diagnostic naming the problem
+  rather than silently rendering chapters as unrelated documents. A chapter
+  or a named file still renders as a standalone document.
 
 ## Rendering one chapter
 
@@ -166,14 +179,14 @@ named (`q2 render`) produces the whole book, in the project's `format:`
 
 Naming several files renders each one on its own, in the format its own
 front matter gives it, else the project's: `q2 render one.qmd two.qmd`
-makes two outputs, and naming every chapter of a typst or EPUB book does
-not merge them (use `-M book-scope:book` for one book). Naming every
+makes two outputs, and naming every chapter of a typst, EPUB, DOCX, LaTeX, or PDF
+book does not merge them (use `-M book-scope:book` for one book). Naming every
 chapter of an HTML book still renders the whole book, so cross-chapter
 references resolve. Quarto 1 renders one HTML book there and does not
 write a separate page per chapter.
 
 To render the whole book from a chapter, ask for it with the
-`book-scope` metadata key. Typst and EPUB put the book in one file, so
+`book-scope` metadata key. Typst, EPUB, DOCX, LaTeX, and PDF put the book in one file, so
 the book is what you get:
 
 ```bash
@@ -195,7 +208,7 @@ its own numbering and without links to the book's chapters, and reports
 under the book's output directory (`_book/`); Quarto 1 writes it beside
 the source file. Asking for the book with
 `-M book-scope:book` cannot include it, and warns with
-[`Q-5-48`](../../errors/project/Q-5-48.qmd). HTML, DOCX and PPTX have no
+[`Q-5-48`](../../errors/project/Q-5-48.qmd). HTML and PPTX have no
 whole-book output, so `-M book-scope:book` cannot be honoured for them
 and warns with [`Q-5-42`](../../errors/project/Q-5-42.qmd).
 
@@ -209,7 +222,7 @@ about up front, rather than discovering them mid-project:
   chapters, but a numeric CSL style (`[1]`, `[2]`, …) numbers each
   chapter's in-text citations starting from its own count, not one
   continuous sequence across the book. Author-date styles are
-  unaffected. (Single-file Typst/EPUB output doesn't have this
+  unaffected. (Single-file Typst, EPUB and DOCX output doesn't have this
   limitation — the whole book is one document there.)
 - **No incremental rebuilds.** Every render processes every chapter;
   there's no caching of unchanged chapters yet.
@@ -226,11 +239,22 @@ about up front, rather than discovering them mid-project:
   at large book sizes.
 - **Preview shows neither a merged bibliography nor a single-file
   merge.** `q2 preview` always shows one chapter as ordinary HTML, so
-  it can't show a Typst/EPUB single-file render or the merged,
-  book-wide bibliography.
+  it can't show a Typst, EPUB or DOCX single-file render or the
+  merged, book-wide bibliography. In `q2 preview --ui editor`, the
+  **Download as** menu offers **Download book as** for Word, next to
+  **This chapter only**, to get the whole book.
 - **Multi-file HTML doesn't write all chapters atomically.** Chapters
   are written to disk one at a time as rendering proceeds. If a later
   chapter fails, the render still reports failure overall — it isn't
   silent — but an earlier chapter already on disk may reference
   content from the chapter that failed, leaving stale output until the
   next full re-render.
+- **Single-file output omits some chapter front matter and places the
+  bibliography at the end.** A chapter's `subtitle` and `abstract` are
+  not shown. The bibliography appears at the end of the book, after
+  any appendix, and not at the `{#refs}` div unless the references
+  chapter is last, and even then under an extra `References` heading.
+- **Comments and tracked changes in a whole-book Word download carry
+  the default author**, not the author named in the source.
+- **Put `{.unnumbered}` on a heading in the chapter body**, not in the
+  front-matter `title`, which DOCX and EPUB reject.

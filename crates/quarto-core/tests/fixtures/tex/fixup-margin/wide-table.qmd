@@ -1,0 +1,9 @@
+---
+title: Wide table
+---
+
+| Column | Other |
+|--------|-------|
+| a      | b     |
+
+: Wide table {.column-page-right}

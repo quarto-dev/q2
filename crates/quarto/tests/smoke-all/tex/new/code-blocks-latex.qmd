@@ -1,0 +1,33 @@
+---
+title: Code blocks
+format: latex
+highlight-style: github
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - 'Inline \\texttt\{code\\_span\} here'
+          - '\\begin\{Shaded\}\s+\\begin\{Highlighting\}\[\]'
+          - '\\KeywordTok\{def\}'
+          - '\\begin\{codelisting\}\s+\\caption\{\\texttt\{script\.py\}\}'
+          - '\\begin\{verbatim\}\s+plain verbatim\s+\\end\{verbatim\}'
+          - '\\DefineVerbatimEnvironment\{Highlighting\}'
+        -
+          - 'lstlisting'
+---
+
+Inline `code_span` here.
+
+```python
+def f(x):
+    return x + 1
+```
+
+```{.python filename="script.py"}
+print("hello")
+```
+
+```
+plain verbatim
+```

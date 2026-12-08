@@ -1,0 +1,26 @@
+---
+title: Listings package caption
+format:
+  latex:
+    syntax-highlighting: idiomatic
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\begin\{codelisting\}\s+\\caption\{\\label\{lst-example\}Example listing\}'
+        - []
+---
+
+```python
+def f(x):
+    return x + 1
+```
+
+::: {#lst-example lst-cap="Example listing"}
+```python
+x = 1
+```
+:::
+
+See @lst-example.

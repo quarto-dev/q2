@@ -1,0 +1,17 @@
+---
+title: Section reference number in the PDF
+format:
+  pdf:
+    keep-tex: true
+number-sections: true
+_quarto:
+  tests:
+    pdf:
+      ensurePdfRegexMatches:
+        - ['REFSEC Section 1\b']
+        - ['Section\s*[,.]']
+---
+
+# Target {#sec-target}
+
+REFSEC @sec-target.

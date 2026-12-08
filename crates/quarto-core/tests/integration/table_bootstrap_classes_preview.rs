@@ -31,8 +31,11 @@ fn preview_table_classes(content: &str) -> Vec<Vec<String>> {
         ..Default::default()
     };
     let doc = DocumentInfo::from_path("/project/test.qmd");
-    let format = quarto_core::format::Format::from_format_string("q2-preview")
-        .expect("pseudo-format resolves");
+    let format = quarto_core::format::Format::resolve(
+        "q2-preview",
+        &quarto_core::early::EarlySettings::default(),
+    )
+    .expect("pseudo-format resolves");
     let binaries = BinaryDependencies::new();
     let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
     let runtime: Arc<dyn SystemRuntime> = Arc::new(NativeRuntime::new());

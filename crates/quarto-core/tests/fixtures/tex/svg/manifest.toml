@@ -1,0 +1,14 @@
+# Fixtures of the `svg` topic (plan 6.3b). Fields: `path` (relative to this directory)
+# and `gates` (subset of quarto_test::fixture_manifest::KNOWN_GATES).
+[[fixture]]
+path = "with-rsvg/index.qmd"
+gates = ["compile", "rsvg-convert"]
+plan = "6.3b"
+[[fixture]]
+path = "with-rsvg-with-pdf/index.qmd"
+gates = ["compile"]
+plan = "6.3b"
+[[fixture]]
+path = "without-rsvg-no-pdf/index.qmd"
+gates = []
+plan = "6.3b"

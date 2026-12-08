@@ -1,0 +1,38 @@
+---
+title: POS_TITLE_UNIQUE
+format:
+  pdf:
+    keep-tex: true
+_quarto:
+  tests:
+    pdf:
+      noErrors: default
+      ensurePdfTextPositions:
+        - - subject:
+              text: POS_TITLE_UNIQUE
+              role: Decoration
+            relation: above
+            object:
+              text: POS_HEADING_UNIQUE
+              role: Decoration
+          - subject:
+              text: POS_HEADING_UNIQUE
+              role: Decoration
+            relation: above
+            object:
+              text: POS_BODY_UNIQUE
+              role: Decoration
+          - subject:
+              text: POS_BODY_UNIQUE
+              role: Decoration
+            relation: above
+            object:
+              text: POS_SECOND_UNIQUE
+              role: Decoration
+---
+
+# POS_HEADING_UNIQUE
+
+POS_BODY_UNIQUE paragraph.
+
+POS_SECOND_UNIQUE paragraph.

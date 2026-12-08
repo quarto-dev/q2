@@ -27,6 +27,7 @@ pub mod knitr_inputs;
 pub mod options;
 pub mod output;
 pub mod page_dependencies;
+pub mod raw_tex;
 #[cfg(test)]
 pub(crate) mod recording_runtime;
 pub mod visibility;

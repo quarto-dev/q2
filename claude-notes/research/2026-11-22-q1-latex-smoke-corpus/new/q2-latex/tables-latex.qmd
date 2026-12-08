@@ -1,0 +1,33 @@
+---
+title: Tables
+format: latex
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\begin\{longtable\}\[\]\{@\{\}lcr@\{\}\}'
+          - '\\caption\{Aligned table\}\\label\{tbl-align\}\\tabularnewline'
+          - '\\endfirsthead'
+          - '\\endlastfoot'
+          - '>\{\\raggedright\\arraybackslash\}p\{\(\\linewidth - 2\\tabcolsep\) \* \\real\{0\.3000\}\}'
+          - '>\{\\raggedright\\arraybackslash\}p\{\(\\linewidth - 2\\tabcolsep\) \* \\real\{0\.7000\}\}'
+          - '\\caption\{Widths\}\\label\{tbl-widths\}'
+          - 'Table~\\ref\{tbl-align\} and Table~\\ref\{tbl-widths\}'
+        -
+          - '\\begin\{tabular\}'
+---
+
+| Left | Center | Right |
+|:-----|:------:|------:|
+| a    | b      | c     |
+
+: Aligned table {#tbl-align}
+
+| A | B |
+|---|---|
+| 1 | 2 |
+
+: Widths {#tbl-widths tbl-colwidths="[30,70]"}
+
+See @tbl-align and @tbl-widths.

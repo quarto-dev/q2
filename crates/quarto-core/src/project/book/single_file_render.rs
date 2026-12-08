@@ -478,12 +478,29 @@ pub(crate) async fn render_book_core<S, T>(
     );
     if matches!(
         format.identifier,
-        FormatIdentifier::Typst | FormatIdentifier::Pdf
+        FormatIdentifier::Typst | FormatIdentifier::Pdf | FormatIdentifier::Latex
     ) {
         merged.meta.insert_path(
             &["top-level-division"],
             ConfigValue::new_string("chapter", generated_source_info()),
         );
+    }
+    // Q1's `book.ts` `formatExtras` `latex` branch (`:247-258`): the TeX book
+    // is a report (`scrreprt`) on letter paper. These are *defaults* (Q1
+    // merges them under the document's own metadata), so a `documentclass`
+    // or `papersize` the author set wins.
+    if matches!(
+        format.identifier,
+        FormatIdentifier::Pdf | FormatIdentifier::Latex
+    ) {
+        for (key, value) in [("documentclass", "scrreprt"), ("papersize", "letter")] {
+            if merged.meta.get(key).is_none() {
+                merged.meta.insert_path(
+                    &[key],
+                    ConfigValue::new_string(value, generated_source_info()),
+                );
+            }
+        }
     }
     // "orange-book generates its own" (Q1's `book.ts` `formatExtras`) —
     // Typst-only; EPUB's own toc default is untouched.
@@ -491,6 +508,16 @@ pub(crate) async fn render_book_core<S, T>(
         merged.meta.insert_path(
             &["toc"],
             ConfigValue::new_bool(false, generated_source_info()),
+        );
+    }
+    // Quarto 1 defaults `toc: true` for every book format but EPUB
+    // (`book.ts:217`), so a docx book carries a Word table-of-contents field.
+    // A `toc` the user set at any layer (already merged into the first
+    // chapter's metadata) wins.
+    if format.identifier == FormatIdentifier::Docx && merged.meta.get("toc").is_none() {
+        merged.meta.insert_path(
+            &["toc"],
+            ConfigValue::new_bool(true, generated_source_info()),
         );
     }
 
@@ -561,6 +588,7 @@ pub(crate) async fn render_book_core<S, T>(
     ctx.prepare_options = prepare_options;
     ctx.cancellation = options.cancellation.clone();
     ctx.child_deadline = options.child_deadline;
+    ctx.tex_deadline = options.tex_deadline;
 
     let merged_doc = crate::stage::DocumentAst {
         path: synthetic_input,
@@ -788,6 +816,7 @@ pub(crate) async fn render_book_single_file_with(
         execution_policy: render_options.execution_policy.clone(),
         cancellation: render_options.cancellation.clone(),
         child_deadline: render_options.child_deadline,
+        tex_deadline: render_options.tex_deadline,
     };
     let project_type = crate::project::orchestrator::project_type_for(project);
     let runtime_for_tail = runtime.clone();
@@ -816,8 +845,20 @@ pub(crate) async fn render_book_single_file_with(
             // extension is the format's (P10-D2: the book download sets it).
             let synthetic_input = project.dir.join(format!("{stem}.qmd"));
             let options = crate::render_to_file::RenderToFileOptions::default();
-            let effective_options =
+            let mut effective_options =
                 apply_project_output_dir_to_options(&options, project, &synthetic_input);
+            // Quarto 1's `latex` book format has its own output directory,
+            // `book-latex` (`format-pdf.ts:110-112`, joined onto the project
+            // output directory by `projectFormatOutputDir`): the merged `.tex`
+            // and the images it names sit together there. Only a default
+            // location is redirected; an explicit output path or directory
+            // (`apply_project_output_dir_to_options` keeps those) wins.
+            if format.identifier == FormatIdentifier::Latex
+                && options.output_path.is_none()
+                && options.output_dir.is_none()
+            {
+                effective_options.output_dir = Some(project.output_dir.join(BOOK_LATEX_DIR));
+            }
             let (output_path, output_dir, output_stem) = determine_output_paths_with_ext(
                 &synthetic_input,
                 &format.target_format,
@@ -837,8 +878,17 @@ pub(crate) async fn render_book_single_file_with(
                 &output_stem,
                 runtime.as_ref(),
             )?;
+            // A `latex` book is its own site root: the `.tex` and the resources it names
+            // live in `book-latex/`, so `/img.png` is `img.png` there (not `../img.png`).
+            let site_root = if format.identifier == FormatIdentifier::Latex
+                && effective_options.output_dir.is_some()
+            {
+                output_dir.clone()
+            } else {
+                project.output_dir.clone()
+            };
             let resolver = ResourceResolverContext::website(
-                &project.output_dir,
+                &site_root,
                 &output_path,
                 project_type.lib_dir(),
                 &output_stem,
@@ -885,6 +935,10 @@ pub(crate) async fn render_book_single_file_with(
         BookCoreOutcome::Cancelled => Ok(BookFileOutcome::Cancelled),
     }
 }
+
+/// Output directory of a `latex` book under the project output directory (Quarto 1's
+/// `formatOutputDirectory` for the `latex` format).
+const BOOK_LATEX_DIR: &str = "book-latex";
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
@@ -949,7 +1003,7 @@ Some chapter text.\n";
     fn citeproc_is_deferred_past_the_per_chapter_pause() {
         let project = make_test_project();
         let document = DocumentInfo::from_path("/project/chapter.qmd");
-        let format = Format::from_format_string("typst").unwrap();
+        let format = Format::resolve("typst", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let runtime = make_test_runtime();
         let pipeline_profile = crate::format::PipelineProfile::from_format(&format.target_format);
@@ -985,7 +1039,7 @@ Some chapter text.\n";
     fn naive_one_shot_pause_runs_citeproc_and_fails_on_missing_bibliography() {
         let project = make_test_project();
         let document = DocumentInfo::from_path("/project/chapter.qmd");
-        let format = Format::from_format_string("typst").unwrap();
+        let format = Format::resolve("typst", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let runtime = make_test_runtime();
         let mut ctx = RenderContext::new(&project, &document, &format, &binaries);
@@ -1067,7 +1121,7 @@ Some chapter text.\n";
         assert!(items.iter().any(|i| i.file.is_none()), "a part divider");
         std::fs::remove_file(root.join("ch2.qmd")).unwrap();
 
-        let format = Format::from_format_string("typst").unwrap();
+        let format = Format::resolve("typst", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let options = BookRenderOptions::default();
         let hooks = RecordingHooks {
@@ -1220,7 +1274,7 @@ Some chapter text.\n";
         let items =
             crate::project::book::book_render_items(root, &book, "Appendices", runtime.as_ref())
                 .unwrap();
-        let format = Format::from_format_string(format_key).unwrap();
+        let format = Format::resolve(format_key, &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let options = BookRenderOptions {
             engine_registry_override: None,
@@ -1430,6 +1484,23 @@ Some chapter text.\n";
         }
     }
 
+    /// docx (plan 4.2, characterization): a whole-book request mounts every
+    /// chapter's images and names the writer `docx`. `render_book_core` has no
+    /// format gate of its own, so this passes before docx joins
+    /// `format_consolidates_book`.
+    #[test]
+    fn docx_request_mounts_images_and_names_the_writer() {
+        let (_guard, root) = scratch_root();
+        images_book(&root, "");
+        let (request, _) =
+            request_via_core(&root, "docx", crate::pandoc_request::RequestPost::None);
+        assert_eq!(request.writer, "docx");
+        let got = mounted(&request, &root);
+        for expected in ["sub/local.png", "top.png", "img/a.png", "part.png"] {
+            assert!(got.iter().any(|g| g == expected), "{expected} in {got:?}");
+        }
+    }
+
     /// Margin citations leave `bibliography`/`csl` in the metadata for typst
     /// to read at compile time, so the pdf request carries the files, and the
     /// plain `typst` request needs none.
@@ -1457,5 +1528,421 @@ Some chapter text.\n";
         assert!(got.iter().any(|g| g == "style.csl"), "{got:?}");
         let (typ, _) = request_via_core(&root, "typst", crate::pandoc_request::RequestPost::None);
         assert!(typ.resource_refs.is_empty());
+    }
+
+    // ---- Plan 2.2: merged docx book numbering against the Quarto 1 oracle ----
+    //
+    // `render_book_single_file` has no format check of its own (the gate is
+    // `unsupported_book_format` in the orchestrator, which plan 3.1 opens),
+    // so these in-crate tests are the first place the whole numbering path
+    // (merge, index, shim, writer) meets the oracle. They need real Pandoc
+    // (D16) and fail loudly without it.
+
+    const ORACLE_YML: &str = "project:\n  type: book\nbook:\n  title: \"Spike Book\"\n  author: \"A. Author\"\n  chapters:\n    - index.qmd\n    - part: \"Part One\"\n      chapters:\n        - ch1.qmd\n        - ch2.qmd\n    - ch3.qmd\n  appendices:\n    - app1.qmd\n    - app2.qmd\n";
+
+    fn fig(id: &str, cap: &str) -> String {
+        format!("![{cap}](pix.png){{#{id}}}\n\n")
+    }
+
+    /// The oracle fixture (`claude-notes/research/2026-12-05-quarto1-docx-book-oracle.md`).
+    fn oracle_book(root: &std::path::Path, yml: &str, extra: &dyn Fn(&str) -> String) {
+        put(root, "_quarto.yml", yml.as_bytes());
+        put(root, "pix.png", ONE_PIXEL_PNG);
+        put(
+            root,
+            "index.qmd",
+            format!(
+                "{}# Preface {{.unnumbered}}\n\nWelcome. See @sec-one and @fig-a.\n",
+                extra("index")
+            )
+            .as_bytes(),
+        );
+        put(
+            root,
+            "ch1.qmd",
+            format!(
+                "# One {{#sec-one}}\n\n{}## Sub one {{#sec-sub}}\n\n# Extra top-level {{#sec-extra}}\n\n{}",
+                fig("fig-a", "Fig A"),
+                fig("fig-b", "Fig B")
+            )
+            .as_bytes(),
+        );
+        put(
+            root,
+            "ch2.qmd",
+            format!(
+                "---\ntitle: \"Two\"\n---\n\nSee @fig-a, @fig-b, @fig-c, @sec-one, @sec-sub, @sec-extra, @sec-app, @sec-two2.\n\n## Two sub {{#sec-two2}}\n\n{}# Body H1 in titled chapter {{#sec-bodyh1}}\n\n{}",
+                fig("fig-c", "Fig C"),
+                fig("fig-d", "Fig D")
+            )
+            .as_bytes(),
+        );
+        put(
+            root,
+            "ch3.qmd",
+            format!(
+                "# Three unnumbered {{.unnumbered}}\n\n{}## Sub in unnumbered\n",
+                fig("fig-e", "Fig E")
+            )
+            .as_bytes(),
+        );
+        put(
+            root,
+            "app1.qmd",
+            format!(
+                "# App One {{#sec-app}}\n\n{}See @fig-f, @sec-app, @sec-appsub, @fig-a.\n\n## App sub {{#sec-appsub}}\n",
+                fig("fig-f", "Fig F")
+            )
+            .as_bytes(),
+        );
+        put(
+            root,
+            "app2.qmd",
+            format!(
+                "# App Two {{#sec-app2}}\n\n{}See @fig-g and @sec-app2.\n",
+                fig("fig-g", "Fig G")
+            )
+            .as_bytes(),
+        );
+    }
+
+    /// Render the book at `root` to one docx and return `[style] text`
+    /// for every paragraph of `word/document.xml`.
+    fn render_docx_paragraphs(root: &std::path::Path) -> Vec<String> {
+        use crate::project::orchestrator::ProjectType;
+        let runtime = make_test_runtime();
+        let mut project = ProjectContext::discover(root, runtime.as_ref()).unwrap();
+        pollster::block_on(crate::project::book::BookProjectType.pre_render(
+            &mut project,
+            &crate::project::index::ProjectIndex::new(vec![]),
+            runtime.as_ref(),
+        ))
+        .unwrap();
+        let book = project
+            .config
+            .metadata
+            .as_ref()
+            .and_then(|m| m.get("book"))
+            .unwrap()
+            .clone();
+        let items =
+            crate::project::book::book_render_items(root, &book, "Appendices", runtime.as_ref())
+                .unwrap();
+        let format = Format::resolve("docx", &crate::early::EarlySettings::default()).unwrap();
+        let result = pollster::block_on(render_book_single_file(
+            &project,
+            &items,
+            &format,
+            runtime,
+            None,
+            &crate::render_to_file::RenderToFileOptions::default(),
+        ))
+        .unwrap_or_else(|e| panic!("docx book render failed: {e:?}"));
+        docx_paragraphs(&result.output_path)
+    }
+
+    /// `[style] text` for every paragraph of a docx's `word/document.xml`.
+    fn docx_paragraphs(path: &std::path::Path) -> Vec<String> {
+        use std::io::Read;
+        let file = std::fs::File::open(path).unwrap();
+        let mut zip = zip::ZipArchive::new(file).expect("a docx ZIP");
+        let mut xml = String::new();
+        zip.by_name("word/document.xml")
+            .unwrap()
+            .read_to_string(&mut xml)
+            .unwrap();
+        let para = regex::Regex::new(r"(?s)<w:p[ >].*?</w:p>").unwrap();
+        let style = regex::Regex::new(r#"<w:pStyle w:val="([^"]*)""#).unwrap();
+        let text = regex::Regex::new(r"(?s)<(?:w|m):t(?: [^>]*)?>(.*?)</(?:w|m):t>").unwrap();
+        para.find_iter(&xml)
+            .map(|p| {
+                let p = p.as_str();
+                let st = style
+                    .captures(p)
+                    .map_or_else(|| "-".into(), |c| c[1].to_string());
+                let t: String = text
+                    .captures_iter(p)
+                    .map(|c| c[1].replace("&amp;", "&").replace('\u{a0}', " "))
+                    .collect();
+                format!("[{st}] {t}")
+            })
+            .collect()
+    }
+
+    fn texts(paras: &[String], prefix: &str) -> Vec<String> {
+        paras
+            .iter()
+            .filter_map(|p| p.split_once("] ").map(|(_, t)| t.to_string()))
+            .filter(|t| t.starts_with(prefix))
+            .collect()
+    }
+
+    fn headings(paras: &[String]) -> Vec<String> {
+        paras
+            .iter()
+            .filter(|p| p.starts_with("[Heading"))
+            .map(|p| p.split_once("] ").unwrap().1.to_string())
+            .collect()
+    }
+
+    fn captions(paras: &[String]) -> Vec<String> {
+        texts(paras, "Figure ")
+            .into_iter()
+            .filter(|t| t.contains(": Fig"))
+            .collect()
+    }
+
+    fn with_oracle_book<R>(
+        yml: &str,
+        extra: &dyn Fn(&str) -> String,
+        f: impl FnOnce(&[String]) -> R,
+    ) -> R {
+        let (_guard, root) = scratch_root();
+        oracle_book(&root, yml, extra);
+        let paras = render_docx_paragraphs(&root);
+        f(&paras)
+    }
+
+    #[test]
+    fn docx_book_matches_the_quarto1_oracle_numbering() {
+        with_oracle_book(ORACLE_YML, &|_| String::new(), |paras| {
+            let dump = paras.join("\n");
+            assert_eq!(
+                headings(paras),
+                [
+                    "Preface",
+                    "1. One",
+                    "1.1 Sub one",
+                    "2. Extra top-level",
+                    "3. Two",
+                    "3.1 Two sub",
+                    "4. Body H1 in titled chapter",
+                    "Three unnumbered",
+                    "Sub in unnumbered",
+                    "Appendix A \u{2014} App One",
+                    "A.1 App sub",
+                    "Appendix B \u{2014} App Two",
+                ],
+                "{dump}"
+            );
+            assert_eq!(
+                captions(paras),
+                [
+                    "Figure 1.1: Fig A",
+                    "Figure 2.1: Fig B",
+                    "Figure 3.1: Fig C",
+                    "Figure 4.1: Fig D",
+                    "Figure 4.2: Fig E",
+                    "Figure A.1: Fig F",
+                    "Figure B.1: Fig G",
+                ],
+                "{dump}"
+            );
+            let refs = texts(paras, "See ");
+            assert!(
+                refs.contains(&"See Chapter 1 and Figure 1.1.".to_string())
+                    || texts(paras, "Welcome")
+                        .iter()
+                        .any(|t| t.contains("Chapter 1") && t.contains("Figure 1.1")),
+                "{dump}"
+            );
+            assert!(
+                refs.iter().any(|t| t.contains(
+                    "Figure 1.1, Figure 2.1, Figure 3.1, Chapter 1, Section 1.1, Chapter 2, Appendix A, Section 3.1"
+                )),
+                "{dump}"
+            );
+            assert!(
+                refs.iter()
+                    .any(|t| t == "See Figure A.1, Appendix A, Section A.1, Figure 1.1."),
+                "{dump}"
+            );
+            assert!(
+                refs.iter().any(|t| t == "See Figure B.1 and Appendix B."),
+                "{dump}"
+            );
+        });
+    }
+
+    /// The oracle book with `extra_yml` appended to `_quarto.yml`.
+    fn variation(extra_yml: &str, f: impl FnOnce(&[String])) {
+        let yml = format!("{ORACLE_YML}{extra_yml}");
+        with_oracle_book(&yml, &|_| String::new(), f);
+    }
+
+    fn dump(paras: &[String]) -> String {
+        paras.join("\n")
+    }
+
+    /// Quarto 1, run 2026-12-05: `crossref: {chapters: false}` gives
+    /// continuous floats with no prefix (the unnumbered chapter's float is
+    /// `Figure 5`) and references without the chapter word.
+    #[test]
+    fn docx_book_chapters_false_is_continuous_without_prefix() {
+        variation("crossref:\n  chapters: false\n", |paras| {
+            assert_eq!(
+                captions(paras),
+                [
+                    "Figure 1: Fig A",
+                    "Figure 2: Fig B",
+                    "Figure 3: Fig C",
+                    "Figure 4: Fig D",
+                    "Figure 5: Fig E",
+                    "Figure 6: Fig F",
+                    "Figure 7: Fig G",
+                ],
+                "{}",
+                dump(paras)
+            );
+            let all = dump(paras);
+            assert!(all.contains("Section 1"), "{all}");
+            assert!(all.contains("Section A"), "{all}");
+        });
+    }
+
+    /// Quarto 1, run 2026-12-05: `number-sections: false` leaves the float
+    /// prefixes unchanged and the headings bare.
+    #[test]
+    fn docx_book_number_sections_false_keeps_float_prefixes() {
+        variation("format:\n  docx:\n    number-sections: false\n", |paras| {
+            let caps = captions(paras);
+            assert_eq!(caps[1], "Figure 2.1: Fig B", "{}", dump(paras));
+            assert_eq!(caps[5], "Figure A.1: Fig F", "{}", dump(paras));
+            assert!(
+                headings(paras).iter().any(|h| h == "One"),
+                "{}",
+                dump(paras)
+            );
+        });
+    }
+
+    /// Quarto 1, run 2026-12-05: an unnumbered appendix chapter's float
+    /// continues the previous letter (`Figure A.2`), then `Appendix B`.
+    #[test]
+    fn docx_book_unnumbered_appendix_continues_previous_letter() {
+        let yml = ORACLE_YML.replace("    - app2.qmd\n", "    - appu.qmd\n    - app2.qmd\n");
+        let (_guard, root) = scratch_root();
+        oracle_book(&root, &yml, &|_| String::new());
+        put(
+            &root,
+            "appu.qmd",
+            format!(
+                "# App unnumbered {{.unnumbered}}\n\n{}",
+                fig("fig-u", "Fig U")
+            )
+            .as_bytes(),
+        );
+        let paras = render_docx_paragraphs(&root);
+        let caps = captions(&paras);
+        assert_eq!(
+            &caps[5..],
+            [
+                "Figure A.1: Fig F",
+                "Figure A.2: Fig U",
+                "Figure B.1: Fig G"
+            ],
+            "{}",
+            dump(&paras)
+        );
+        assert!(
+            headings(&paras).iter().any(|h| h == "App unnumbered"),
+            "{}",
+            dump(&paras)
+        );
+    }
+
+    /// A theorem, an equation, and a callout in an appendix read `A.1` as a
+    /// float does.
+    #[test]
+    fn docx_book_appendix_theorem_equation_callout_use_the_letter() {
+        let (_guard, root) = scratch_root();
+        oracle_book(&root, ORACLE_YML, &|_| String::new());
+        put(
+            &root,
+            "app1.qmd",
+            b"# App One {#sec-app}\n\n::: {#thm-a .theorem}\nTheorem body.\n:::\n\n$$ x = 1 $$ {#eq-a}\n\n::: {#nte-a .callout-note}\nNote body.\n:::\n\nSee @thm-a, @eq-a and @nte-a.\n",
+        );
+        let paras = render_docx_paragraphs(&root);
+        let all = dump(&paras);
+        assert!(all.contains("Theorem A.1"), "{all}");
+        assert!(all.contains("Equation A.1"), "{all}");
+        assert!(all.contains("(A.1)"), "{all}");
+        assert!(all.contains("Note A.1"), "{all}");
+        assert!(
+            texts(&paras, "See Theorem A.1")
+                .iter()
+                .any(|t| t.contains("A.1")),
+            "{all}"
+        );
+    }
+
+    /// The label styles keep composing with the chapter component. Quarto 1
+    /// (run 2026-12-06) reads `fig-labels: alpha A` in a book as `Figure
+    /// 1.A`, `1.B`, `2.A`, with an unnumbered chapter continuing the
+    /// previous chapter (`4.B`) and appendix floats `A.A`, `B.A`.
+    #[test]
+    fn docx_book_fig_labels_alpha_composes_with_the_chapter() {
+        variation("crossref:\n  fig-labels: alpha A\n", |paras| {
+            assert_eq!(
+                captions(paras),
+                [
+                    "Figure 1.A: Fig A",
+                    "Figure 2.A: Fig B",
+                    "Figure 3.A: Fig C",
+                    "Figure 4.A: Fig D",
+                    "Figure 4.B: Fig E",
+                    "Figure A.A: Fig F",
+                    "Figure B.A: Fig G",
+                ],
+                "{}",
+                dump(paras)
+            );
+        });
+    }
+
+    /// `labels` is the global label style; it composes the same way. (No
+    /// Quarto 1 run: this follows `formatNumberOption`'s shared `resolve`.)
+    #[test]
+    fn docx_book_labels_roman_composes_with_the_chapter() {
+        variation("crossref:\n  labels: roman I\n", |paras| {
+            let caps = captions(paras);
+            assert_eq!(caps[0], "Figure 1.I: Fig A", "{}", dump(paras));
+            assert_eq!(caps[5], "Figure A.I: Fig F", "{}", dump(paras));
+        });
+    }
+
+    /// `chapters-alpha` is undocumented: Quarto 1 rejects it with a schema
+    /// validation error and it exists only in `format.lua`. This pins the
+    /// existing single-document behavior (`Figure A.1`), which must not
+    /// change because no `order.chapter` is sent outside a merged book.
+    #[test]
+    fn docx_single_document_chapters_alpha_is_preserved() {
+        let (_guard, root) = scratch_root();
+        put(&root, "pix.png", ONE_PIXEL_PNG);
+        let input = root.join("doc.qmd");
+        std::fs::write(
+            &input,
+            "---\ncrossref:\n  chapters: true\n  chapters-alpha: true\n---\n\n# One\n\n![Cap](pix.png){#fig-x}\n",
+        )
+        .unwrap();
+        let runtime = make_test_runtime();
+        let result = crate::render_to_file::render_document_to_file(
+            &input,
+            "docx",
+            &crate::render_to_file::RenderToFileOptions::default(),
+            None,
+            runtime,
+            None,
+            None,
+            None,
+        )
+        .unwrap_or_else(|e| panic!("single docx: {e:?}"));
+        let paras = docx_paragraphs(&result.output_path);
+        assert_eq!(
+            texts(&paras, "Figure "),
+            ["Figure A.1: Cap"],
+            "{}",
+            dump(&paras)
+        );
     }
 }

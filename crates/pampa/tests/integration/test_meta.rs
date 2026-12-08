@@ -214,3 +214,59 @@ fn test_yaml_markdown_parse_behavior() {
         );
     }
 }
+
+/// Read an in-memory document's metadata through the qmd reader.
+fn read_meta_from(content: &str) -> ConfigValue {
+    let mut sink = std::io::sink();
+    let (doc, _context, _warnings) =
+        readers::qmd::read(content.as_bytes(), false, "doc.qmd", &mut sink, true, None)
+            .unwrap_or_else(|errors| panic!("failed to read the document: {errors:#?}"));
+    doc.meta
+}
+
+/// bd-hcyzeuc2: option lists for external tools are machine-facing. Read as
+/// markdown, smart typography turned `--debug` into `–debug` (U+2013) before
+/// it reached `texindy`, and `--usermode` and `--repository` the same way.
+#[test]
+fn option_lists_for_external_tools_stay_literal() {
+    let content = "---\n\
+latex-makeindex: texindy\n\
+latex-makeindex-opts: [\"--debug\", \"markup\"]\n\
+latex-tlmgr-opts: [\"--repository\", \"https://example.org/tlnet\", \"--usermode\"]\n\
+pdf-engine-opts: [\"--shell-escape\"]\n\
+pdf-engine-opt: \"--output-directory\"\n\
+format:\n  pdf:\n    latex-makeindex-opts: [\"--debug\"]\n    latex-tlmgr-opts: [\"--usermode\"]\n    pdf-engine-opts: [\"--shell-escape\"]\n\
+---\n\nBody -- text.\n";
+    let meta = read_meta_from(content);
+    let plain = |value: Option<&ConfigValue>| -> Vec<String> {
+        let value = value.expect("key present");
+        match value.as_array() {
+            Some(items) => items.iter().filter_map(|v| v.as_plain_text()).collect(),
+            None => vec![value.as_plain_text().expect("a string")],
+        }
+    };
+    assert_eq!(plain(meta.get("latex-makeindex")), ["texindy"]);
+    assert_eq!(
+        plain(meta.get("latex-makeindex-opts")),
+        ["--debug", "markup"]
+    );
+    assert_eq!(
+        plain(meta.get("latex-tlmgr-opts")),
+        ["--repository", "https://example.org/tlnet", "--usermode"]
+    );
+    assert_eq!(plain(meta.get("pdf-engine-opts")), ["--shell-escape"]);
+    assert_eq!(plain(meta.get("pdf-engine-opt")), ["--output-directory"]);
+    let pdf = meta
+        .get("format")
+        .and_then(|f| f.get("pdf"))
+        .expect("format.pdf");
+    assert_eq!(plain(pdf.get("latex-makeindex-opts")), ["--debug"]);
+    assert_eq!(plain(pdf.get("latex-tlmgr-opts")), ["--usermode"]);
+    assert_eq!(plain(pdf.get("pdf-engine-opts")), ["--shell-escape"]);
+    // Prose keys still get smart typography.
+    let prose = read_meta_from("---\ntitle: \"A -- B\"\n---\n\nx\n");
+    assert_eq!(
+        prose.get("title").unwrap().as_plain_text().unwrap(),
+        "A – B"
+    );
+}

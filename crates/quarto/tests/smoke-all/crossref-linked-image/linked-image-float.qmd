@@ -1,0 +1,18 @@
+---
+title: "Linked image with a crossref id is a float"
+# Plan 1.1 (LaTeX fix plans epic), bd-n2icoc8k. `[![cap](img){#fig-x}](url)`
+# is a float in Q1 whatever the output format; before the classifier's
+# linked-image arm, q2 warned "unresolved crossref" and rendered `?fig-foo?`.
+_quarto:
+  tests:
+    html:
+      ensureHtmlElements:
+        - - 'div#fig-foo.quarto-float a[href="https://example.com/"] > img'
+          - 'div#fig-foo figcaption#fig-foo-caption'
+          - 'a.quarto-xref[href="#fig-foo"]'
+        - - 'span.quarto-unresolved-ref'
+---
+
+[![A caption](images/chunky.png){#fig-foo}](https://example.com/)
+
+See @fig-foo.

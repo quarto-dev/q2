@@ -11,7 +11,7 @@
  *
  * Pure orchestration over injected dependencies. Failures are per project:
  * a scaffold or document-creation error skips that example and the rest
- * still land. Only a failure to create the collection itself aborts.
+ * still land. Only a failure to create the collection itself or cancellation aborts.
  *
  * Plan: claude-notes/plans/2026-09-17-get-started-collection.md
  */
@@ -86,6 +86,7 @@ export async function seedExampleProjects(deps: SeedDeps): Promise<SeedResult | 
   try {
     collectionDocId = await deps.createCollection(SEED_COLLECTION_NAME);
   } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') throw err;
     deps.log(`Could not create the "${SEED_COLLECTION_NAME}" collection; skipping examples`, err);
     return null;
   }
@@ -115,6 +116,7 @@ export async function seedExampleProjects(deps: SeedDeps): Promise<SeedResult | 
       });
       result.seeded.push(choice.id);
     } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') throw err;
       deps.log(`Could not seed example ${choice.id}; skipping it`, err);
       result.failed.push(choice.id);
     }

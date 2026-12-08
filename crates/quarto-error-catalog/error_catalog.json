@@ -1752,7 +1752,7 @@
   "Q-5-33": {
     "subsystem": "project",
     "title": "Format Not Supported by Book Projects",
-    "message_template": "Book projects render only to formats with book support (`html`, `typst`, and `epub` in this version). Rendering a book to any other format would produce disconnected per-chapter files with no book structure, so it is rejected instead.",
+    "message_template": "Book projects render only to formats with book support (`html`, `typst`, `epub`, `docx`, `latex`, and `pdf` in this version). Rendering a book to any other format would produce disconnected per-chapter files with no book structure, so it is rejected instead.",
     "docs_url": "https://quarto.org/docs/errors/project/Q-5-33",
     "since_version": "99.9.9"
   },
@@ -1815,7 +1815,7 @@
   "Q-5-42": {
     "subsystem": "project",
     "title": "Book Scope Does Not Apply to This Format",
-    "message_template": "`book-scope: book` was requested for this render, but the format has no whole-book output (`html`, `docx`, `pptx`), so each page is rendered on its own. A whole-book output exists for `typst`, `pdf` and `epub`.",
+    "message_template": "`book-scope: book` was requested for this render, but the format has no whole-book output (`html`, `pptx`), so each page is rendered on its own. A whole-book output exists for `typst`, `pdf`, `epub` and `docx`.",
     "docs_url": "https://quarto.org/docs/errors/project/Q-5-42",
     "since_version": "99.9.9"
   },
@@ -2522,7 +2522,7 @@
   "Q-26-3": {
     "subsystem": "lmd",
     "title": "Inline fragment holds more than one block",
-    "message_template": "An inline markdown fragment, `{=[ … ]=}`, parsed to more than one block. An inline fragment must be a single paragraph or empty. The cell is left as written and does not run.",
+    "message_template": "An inline markdown fragment, `{=[ \u2026 ]=}`, parsed to more than one block. An inline fragment must be a single paragraph or empty. The cell is left as written and does not run.",
     "docs_url": "https://quarto.org/docs/errors/lmd/Q-26-3",
     "since_version": "99.9.9"
   },
@@ -2587,6 +2587,118 @@
     "title": "Unknown Nav-Button",
     "message_template": "An entry in `nav-buttons` is not a known alias, so it was left out of the navbar.",
     "docs_url": "https://quarto.org/docs/errors/dashboard/Q-27-3",
+    "since_version": "99.9.9"
+  },
+  "Q-28-1": {
+    "subsystem": "tex",
+    "title": "Unsupported PDF Engine",
+    "message_template": "The `pdf-engine` value is not a TeX engine Quarto supports for this format.",
+    "docs_url": "https://quarto.org/docs/errors/tex/Q-28-1",
+    "since_version": "99.9.9"
+  },
+  "Q-28-2": {
+    "subsystem": "tex",
+    "title": "Invalid Format and Engine Combination",
+    "message_template": "The `pdf-engine` value cannot be used with the output format.",
+    "docs_url": "https://quarto.org/docs/errors/tex/Q-28-2",
+    "since_version": "99.9.9"
+  },
+  "Q-28-3": {
+    "subsystem": "tex",
+    "title": "Engine Settings Disagree",
+    "message_template": "The `pdf-engine` setting read early differs from the one in the merged metadata.",
+    "docs_url": "https://quarto.org/docs/errors/tex/Q-28-3",
+    "since_version": "99.9.9"
+  },
+  "Q-28-4": {
+    "subsystem": "tex",
+    "title": "TeX Engine Not Found",
+    "message_template": "The TeX engine that `pdf-engine` names could not be found, so the PDF cannot be built.",
+    "docs_url": "https://quarto.org/docs/errors/tex/Q-28-4",
+    "since_version": "99.9.9"
+  },
+  "Q-28-5": {
+    "subsystem": "tex",
+    "title": "No TeX Installation Found",
+    "message_template": "No TeX installation was found, so the PDF cannot be built.",
+    "docs_url": "https://quarto.org/docs/errors/tex/Q-28-5",
+    "since_version": "99.9.9"
+  },
+  "Q-28-6": {
+    "subsystem": "tex",
+    "title": "LaTeX Compilation Failed",
+    "message_template": "The TeX engine reported an error while compiling the document.",
+    "docs_url": "https://quarto.org/docs/errors/tex/Q-28-6",
+    "since_version": "99.9.9"
+  },
+  "Q-28-7": {
+    "subsystem": "tex",
+    "title": "LaTeX Package Installation Failed",
+    "message_template": "A LaTeX package the document needs is missing and could not be installed.",
+    "docs_url": "https://quarto.org/docs/errors/tex/Q-28-7",
+    "since_version": "99.9.9"
+  },
+  "Q-28-8": {
+    "subsystem": "tex",
+    "title": "Bibliography or Index Failed",
+    "message_template": "The bibliography or index tool failed while building the PDF.",
+    "docs_url": "https://quarto.org/docs/errors/tex/Q-28-8",
+    "since_version": "99.9.9"
+  },
+  "Q-28-10": {
+    "subsystem": "tex",
+    "title": "TeX Compile Stopped",
+    "message_template": "The TeX compile was cancelled or ran out of time.",
+    "docs_url": "https://quarto.org/docs/errors/tex/Q-28-10",
+    "since_version": "99.9.9"
+  },
+  "Q-28-11": {
+    "subsystem": "tex",
+    "title": "TeX Package Repository Failed",
+    "message_template": "A TeX package repository served a corrupt file or could not be reached, so a missing package was not installed.",
+    "docs_url": "https://quarto.org/docs/errors/tex/Q-28-11",
+    "since_version": "99.9.9"
+  },
+  "Q-28-12": {
+    "subsystem": "tex",
+    "title": "No Permission to Change the TeX Installation",
+    "message_template": "Quarto cannot change the TeX installation, so a missing package was not installed.",
+    "docs_url": "https://quarto.org/docs/errors/tex/Q-28-12",
+    "since_version": "99.9.9"
+  },
+  "Q-28-13": {
+    "subsystem": "tex",
+    "title": "TeX Live Too Old",
+    "message_template": "The installed TeX Live is older than the package repository, so `tlmgr` cannot install packages.",
+    "docs_url": "https://quarto.org/docs/errors/tex/Q-28-13",
+    "since_version": "99.9.9"
+  },
+  "Q-28-14": {
+    "subsystem": "tex",
+    "title": "TeX Package Manager Out of Date",
+    "message_template": "`tlmgr` itself must be updated before it can install packages, and the update did not work.",
+    "docs_url": "https://quarto.org/docs/errors/tex/Q-28-14",
+    "since_version": "99.9.9"
+  },
+  "Q-28-15": {
+    "subsystem": "tex",
+    "title": "Invalid TeX Setting",
+    "message_template": "A setting that names a TeX installation or `tlmgr` points at a place that holds none.",
+    "docs_url": "https://quarto.org/docs/errors/tex/Q-28-15",
+    "since_version": "99.9.9"
+  },
+  "Q-28-16": {
+    "subsystem": "tex",
+    "title": "TeX Auxiliary Tool Not Found",
+    "message_template": "A tool that builds the bibliography or index could not be found, so the PDF cannot be built.",
+    "docs_url": "https://quarto.org/docs/errors/tex/Q-28-16",
+    "since_version": "99.9.9"
+  },
+  "Q-28-17": {
+    "subsystem": "tex",
+    "title": "TeX Auxiliary Tool Cannot Run",
+    "message_template": "A tool that builds the bibliography or index exists but cannot run on this system.",
+    "docs_url": "https://quarto.org/docs/errors/tex/Q-28-17",
     "since_version": "99.9.9"
   }
 }

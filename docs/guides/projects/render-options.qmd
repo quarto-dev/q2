@@ -74,7 +74,7 @@ live viewer does with it.
 | Command | `--to` | `-M` | `--profile` |
 |---|---|---|---|
 | `q2 render` | yes | yes | yes |
-| `q2 preview --static` | yes (html, revealjs and typst can be served) | yes | yes |
+| `q2 preview --static` | yes (html, revealjs, typst, pdf and beamer can be served) | yes | yes |
 | `q2 preview` (live viewer) | yes | yes (`book-scope` ignored) | native routes only |
 | `q2 preview --ui editor`, `--join`, `--no-project` | refused | refused | refused |
 | `q2 provide-hub` | no | yes | no |

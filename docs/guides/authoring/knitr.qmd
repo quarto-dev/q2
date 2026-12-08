@@ -296,6 +296,57 @@ If you are caching to shorten a slow render, `execute: enabled: false` skips
 execution while you work on prose, and `freeze` keeps results from documents
 you have not changed.
 
+## LaTeX, Beamer, PDF and ConTeXt output {#latex-output}
+
+For the `latex`, `beamer`, `pdf` and `context` formats, Quarto presents what
+knitr produced from the [execution record](execution-records.qmd), as it does
+for HTML. Most documents need no changes. These points differ from HTML:
+
+- **Figures are PDF files by default.** Set `fig-format` on the cell or the
+  document to use another format. When a cell shows its code, and sets neither
+  `fig-pos` nor a layout option, Quarto sets `fig-pos` to `H` so that the
+  figure stays next to its code.
+- **Tables are Markdown tables.** `kable()` and printed data frames produce
+  Markdown tables, which Pandoc writes as LaTeX tables. Knitr does not emit
+  LaTeX for them.
+- **Raw LaTeX is passed through when it is the whole output.** A cell with
+  `output: asis` that prints nothing but LaTeX, such as `cat("\\newpage")`, a
+  `kableExtra` table or `kable(format = "latex")`, reaches the output as raw
+  TeX. Output that mixes prose and LaTeX commands is not recognized, and
+  appears as Markdown text.
+- **Animations need the `animate` package.** A cell with `fig.show: animate`
+  produces an `\animategraphics` block. Quarto adds the package to the
+  preamble, and installs it on demand when `latex-auto-install` allows.
+- **Cropping needs `pdfcrop`.** If a cell sets `crop`, R must find `pdfcrop`
+  and Ghostscript on the `PATH` that Quarto starts with. Quarto does not add
+  TinyTeX's `bin` directory for you.
+- **HTML widgets are not shown reliably.** Knitr turns a widget into a
+  screenshot with `webshot`, which needs PhantomJS. Without it, the cell keeps
+  knitr's markdown.
+
+Write bare LaTeX in the document source as a `{=latex}` block, not as plain
+text. Quarto's Markdown does not parse bare TeX the way Pandoc does; see
+[Migrating Markdown](migrating-markdown.qmd).
+
+````markdown
+```{=latex}
+\newpage
+```
+````
+
+### Limitations with the ConTeXt engine
+
+A document with `format: pdf` and `pdf-engine: context` is presented as a
+LaTeX target, because the format is `pdf`. This has three consequences:
+
+- Animations do not appear, and Quarto raises no error.
+- Quarto adds `fig-pos`, and ConTeXt ignores it.
+- A Jupyter data frame can fail the ConTeXt compile where Quarto does not know
+  the engine when the kernel starts.
+
+A document with `format: context` is not affected, because its format is
+`context`.
+
 ## Chunks that keep knitr's markdown {#chunks-that-keep-knitrs-markdown}
 
 When Quarto runs a document it can keep what the code produced as an
@@ -327,8 +378,10 @@ These cells keep knitr's markdown:
   most purposes, and they don't cause this fallback.
 - **Every cell, when the output format isn't yet supported by execution
   records.** Supported formats are HTML, Reveal.js, EPUB, Typst, Word (`docx`),
-  PowerPoint (`pptx`) and GitHub Flavored Markdown (`gfm`). Other formats,
-  such as PDF, keep knitr's markdown for every cell.
+  PowerPoint (`pptx`), GitHub Flavored Markdown (`gfm`), LaTeX (`latex`),
+  Beamer (`beamer`), PDF (`pdf`) and ConTeXt (`context`). Other formats, such
+  as ODT and RTF, keep knitr's markdown for every cell.
 - **A cell that asks for `cache: 1` or `cache: 2`.** Its output appears on the
   rendered page but is not stored in the record. A cell that asks for
-  `cache: true` is recorded.
+  `cache: true` is recorded, in every supported format, LaTeX included: it
+  appears on the page like any other cell, and the record stores its output.

@@ -1,0 +1,83 @@
+# Book projects with a TeX-family format (plan 3.8 of the LaTeX test audit).
+# q2 renders a book through TeX as one document (plan 4.1 of the LaTeX fix epic;
+# bd-lpqbea8c). All three pass (the cross-chapter references pass since plan 1.2, which landed
+# before plan 4.1 admitted the books; 4.1 removed their `expect-fail` tags). The assertions
+# are derived from what Quarto 1 writes for a book (\chapter, \part, \appendix,
+# one bibliography) and were measured on Quarto 1 v1.11.9, the latest stable release (LaTeX test audit plan 3.5,
+# 2026-12-05, TinyTeX with TeX Live 2026, lualatex): `pdf-book` passes there as written; for the
+# two `latex` books Quarto 1 writes `_book/book-latex/Test-Book.tex`, not the `_book/Test-Book.tex`
+# its smoke-all verifier reads, so its run reports a missing file and every regex was checked
+# against the kept `.tex` by hand (all hold).
+
+[[fixture]]
+path = "chapters-parts/index.qmd"
+feature = "book projects (latex)"
+plan = "3.6"
+
+[[fixture]]
+path = "crossref-bib/index.qmd"
+feature = "book projects (latex)"
+plan = "3.6"
+
+[[fixture]]
+path = "pdf-book/index.qmd"
+feature = "book projects (pdf)"
+gates = ["compile"]
+plan = "3.6"
+
+
+[[fixture]]
+path = "chapters-parts/chapter1.qmd"
+feature = "book projects (latex)"
+
+[[fixture]]
+path = "chapters-parts/chapter2.qmd"
+feature = "book projects (latex)"
+
+[[fixture]]
+path = "chapters-parts/appendix.qmd"
+feature = "book projects (latex)"
+
+[[fixture]]
+path = "crossref-bib/chapter1.qmd"
+feature = "book projects (latex)"
+
+[[fixture]]
+path = "crossref-bib/chapter2.qmd"
+feature = "book projects (latex)"
+
+[[fixture]]
+path = "crossref-bib/appendix.qmd"
+feature = "book projects (latex)"
+
+[[fixture]]
+path = "pdf-book/chapter1.qmd"
+feature = "book projects (pdf)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-book/chapter2.qmd"
+feature = "book projects (pdf)"
+gates = ["compile"]
+
+[[fixture]]
+path = "pdf-book/appendix.qmd"
+feature = "book projects (pdf)"
+gates = ["compile"]
+
+[[fixture]]
+path = "chapter-prefix/index.qmd"
+feature = "book projects (latex)"
+plan = "4.2"
+
+[[fixture]]
+path = "chapter-prefix/chapter1.qmd"
+feature = "book projects (latex)"
+
+[[fixture]]
+path = "chapter-prefix/chapter2.qmd"
+feature = "book projects (latex)"
+
+[[fixture]]
+path = "chapter-prefix/appendix.qmd"
+feature = "book projects (latex)"

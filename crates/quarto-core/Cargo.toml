@@ -210,6 +210,10 @@ walkdir.workspace = true
 # `TypstCompileStage` (which calls it) is itself WASM-gated.
 typst-gather.workspace = true
 
+# The TeX compile driver `TexCompileStage` calls (plan 6.5a). Native-only: this block is
+# already `cfg(not(wasm32))`, and the stage is declared native-only at its `mod` site.
+tinytex.workspace = true
+
 # hephaestus's text stack (parley → fontique) enumerates system fonts
 # through fontconfig on Linux, and by default *links* libfontconfig at
 # build time (pkg-config), which would make `libfontconfig1-dev` a
@@ -246,6 +250,8 @@ quarto-config = { workspace = true, features = ["span-assert"] }
 tempfile = "3"
 # KNR-1: the knitr corpus manifest (tests/fixtures/knitr-corpus/manifest.toml).
 toml.workspace = true
+# TeX fixture corpus (plan 6.3a): the manifest check and the TeX gate.
+quarto-test.workspace = true
 proptest = "1.10"
 # R1: validate the PandocRequest golden against its published JSON Schema.
 jsonschema = { version = "0.55", default-features = false }

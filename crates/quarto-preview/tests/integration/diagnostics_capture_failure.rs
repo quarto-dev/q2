@@ -82,6 +82,7 @@ async fn capture_failure_lands_in_sink() {
         engine_registry: Some(Arc::new(registry)),
         engine_policy: Default::default(),
         record_sources: quarto_core::record::RecordSources::preview_default(),
+        tex_deadline: Some(quarto_preview::DEFAULT_TEX_DEADLINE),
         resource_html_files: Vec::new(),
         cache_dir: None,
         allow_edit: false,

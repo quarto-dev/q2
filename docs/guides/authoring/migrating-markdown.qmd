@@ -55,6 +55,7 @@ them point at the exact character to escape.
 | `Q-2-*` or `epub_*` (a `*` at the end of a word) | literal | Q-2-12, unclosed emphasis | `Q-2-\*` |
 | `$5 and $10`, `$ q2 render` (a `$` that is not inline math) | literal | parse error | `\$5`, or a code span |
 | `{ a, b }` or `{python}` in prose | literal | Q-2-41 (braces are reserved for attributes) or a parse error | `\{ a, b \}`, or a code span |
+| `\textbf{x}` or `\begin{tabular}{l}` (bare TeX, parsed by Pandoc's `raw_tex`) | raw TeX | Q-2-41, because the braces are reserved for attributes (a bare `\newpage` with no braces renders as the literal text) | a ```` ```{=latex} ```` block, or `` `\textbf{x}`{=latex} `` inline |
 | a lone `` ` `` in prose | literal | parse error | `` \` `` |
 | `` `has a ` inside` `` (a code span containing a backtick) | error too | parse error | double the delimiter: ``` ``has a ` inside`` ``` |
 | a code block indented four spaces | code block | Q-2-59 | a fenced block |

@@ -93,6 +93,7 @@ async fn pre_render_scripts_run_once_at_boot() {
         engine_registry: None,
         engine_policy: Default::default(),
         record_sources: quarto_core::record::RecordSources::preview_default(),
+        tex_deadline: Some(quarto_preview::DEFAULT_TEX_DEADLINE),
         resource_html_files: Vec::new(),
         cache_dir: None,
         allow_edit: false,

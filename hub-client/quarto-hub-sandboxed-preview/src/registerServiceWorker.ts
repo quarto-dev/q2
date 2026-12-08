@@ -12,6 +12,8 @@
  * every await has a timeout so a lost message can't leak a listener.
  */
 
+import { parentMessageChannel } from './parentMessageChannel';
+
 interface UrlResponseMessage {
     type: 'url_response';
     id: string;
@@ -30,7 +32,7 @@ const requestVFS = (id: string, path: string): Promise<UrlResponseMessage> =>
         const handleMessage = (event: MessageEvent) => {
             // Only the embedding window may answer VFS requests — a forged
             // url_response would inject attacker bytes as document assets.
-            if (event.source !== window.parent) return;
+            if (!parentMessageChannel.accepts(event)) return;
             const data = event.data as UrlResponseMessage | undefined;
             if (data?.type === 'url_response' && data.id === id) {
                 window.removeEventListener('message', handleMessage);
@@ -43,19 +45,30 @@ const requestVFS = (id: string, path: string): Promise<UrlResponseMessage> =>
             reject(new Error(`VFS request timed out: ${path}`));
         }, REQUEST_TIMEOUT_MS);
         window.addEventListener('message', handleMessage);
-        window.parent.postMessage({ type: 'url', id, path }, '*');
+        parentMessageChannel.post({ type: 'url', id, path });
     });
 
 export const init = async () => {
     if ('serviceWorker' in navigator && navigator.serviceWorker.controller === null) {
+        let onControllerChange: (() => void) | undefined;
+        const controllerChange = new Promise<void>((resolve) => {
+            onControllerChange = resolve;
+            navigator.serviceWorker.addEventListener('controllerchange', onControllerChange, { once: true });
+        });
         try {
-            const registration = await navigator.serviceWorker.register('serviceWorker.js');
-            // wait for page to be claimed so that the controller is working
-            await new Promise((resolve) => {
-                navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true });
-            });
+            await navigator.serviceWorker.register('serviceWorker.js');
+            const registration = await navigator.serviceWorker.ready;
+            if (navigator.serviceWorker.controller === null) {
+                registration.active?.postMessage({ type: 'claim' });
+                await controllerChange;
+            } else if (onControllerChange) {
+                navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
+            }
             console.log('ServiceWorker registration successful with scope: ', registration.scope);
         } catch (err) {
+            if (onControllerChange) {
+                navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
+            }
             console.log('ServiceWorker registration failed: ', err);
         };
     }

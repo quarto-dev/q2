@@ -1,0 +1,36 @@
+---
+title: "TeX Package Repository Failed"
+description: "A TeX package repository served a corrupt file or could not be reached, so a missing package was not installed."
+code: Q-28-11
+subsystem: tex
+status: complete
+since: "99.9.9"
+categories:
+  - tex
+---
+
+# `Q-28-11` — TeX Package Repository Failed
+
+> A TeX package repository served a corrupt file or could not be reached, so a missing package was not installed.
+
+## What this means
+
+`tlmgr` could not get a package from its repository: the download failed, or the repository served a corrupt or incomplete file (a checksum did not match). The message names the packages and shows what `tlmgr` printed.
+
+## Why this happens
+
+- The network is unavailable, or the repository host is down.
+- The mirror is part way through an update and serves files that do not match its checksums.
+- `latex-tlmgr-opts` names a repository (`--repository`) that is not a valid package repository.
+
+## How to fix
+
+- Check your network connection and render again later; a mirror part way through an update usually recovers.
+- Choose another repository for one run with `latex-tlmgr-opts: ["--repository", "URL"]`. Do not change the repository permanently with `tlmgr option repository`.
+
+The [TeX installation guide](../../guides/formats/pdf/installing-tex.qmd) explains when Quarto can install packages and what it needs.
+
+## Related errors
+
+- [`Q-28-7`](Q-28-7.qmd): the fallback for an install failure with no cause of its own.
+- [`Q-28-6`](Q-28-6.qmd): the engine reported another error.

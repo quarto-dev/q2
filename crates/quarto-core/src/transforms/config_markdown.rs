@@ -104,6 +104,10 @@ const CODE_CONFIG_NESTING_TOO_DEEP: &str = "Q-1-27";
 /// forms (`resolve_website_value` merges the two scopes at
 /// consumption time).
 const MARKDOWN_CONFIG_PATHS: &[&[&str]] = &[
+    // Appendix heading wording (docx and HTML headings, HTML book chapter
+    // titles): inline markup is kept, as in Quarto 1.
+    &["crossref", "appendix-title"],
+    &["crossref", "appendix-delim"],
     &["website", "title"],
     // Site description: presentation text like the title — consumed
     // by the llms.txt header (bd-6m1iyxl6), which needs raw inlines

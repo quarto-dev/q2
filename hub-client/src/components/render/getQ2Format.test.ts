@@ -5,7 +5,13 @@
  * the project-aware resolver, format-resolution F6).
  */
 
-import { describe, it, expect } from 'vitest';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
+
+const runtime = vi.hoisted(() => ({ kind: 'hub-unauthenticated' }));
+vi.mock('../../services/editorRuntime', () => ({
+  resolveEditorRuntime: () => ({ kind: runtime.kind }),
+}));
+
 import { classifyPreviewMode } from './getQ2Format';
 
 type Cls = 'preview' | 'download' | 'neither';
@@ -22,6 +28,10 @@ const resolved = (key: string, cls: Cls, pseudoFormat: string | null = null) => 
 const deps = (r: ReturnType<typeof resolved> | (() => null), canDownload = true) => ({ resolve: r, canDownload: () => canDownload });
 
 describe('classifyPreviewMode', () => {
+  beforeEach(() => {
+    runtime.kind = 'hub-unauthenticated';
+  });
+
   it('mounts the React preview for the resolver pseudoFormat (html → q2-preview, revealjs, q2-*)', () => {
     expect(classifyPreviewMode('a.qmd', deps(resolved('html', 'preview', 'q2-preview')))).toEqual({ mode: 'react', format: 'q2-preview' });
     expect(classifyPreviewMode('a.qmd', deps(resolved('revealjs', 'preview', 'revealjs')))).toEqual({ mode: 'react', format: 'revealjs' });
@@ -50,6 +60,36 @@ describe('classifyPreviewMode', () => {
     expect(classifyPreviewMode('a.qmd', { ...deps(resolved('docx', 'download')), canPreviewPdf: () => true })).toEqual({ mode: 'download', formatKey: 'docx' });
   });
 
+  // Plan 8.9 (D48): a `format: latex` document gets the read-only source view where the host can show it.
+  it('a latex download is the source mode where the host can view source, else the download mode (or dom when not downloadable)', () => {
+    const r = deps(resolved('latex', 'download'), false);
+    expect(classifyPreviewMode('a.qmd', { ...r, canViewSource: () => true })).toEqual({ mode: 'source', formatKey: 'latex' });
+    expect(classifyPreviewMode('a.qmd', { ...r, canViewSource: () => false })).toEqual({ mode: 'dom' });
+    expect(classifyPreviewMode('a.qmd', r)).toEqual({ mode: 'dom' });
+    const downloadable = deps(resolved('latex', 'download'), true);
+    expect(classifyPreviewMode('a.qmd', { ...downloadable, canViewSource: () => false })).toEqual({ mode: 'download', formatKey: 'latex' });
+  });
+
+  it('a latex document is neither where the resolver says neither (the browser-only host), whatever the view capability', () => {
+    expect(classifyPreviewMode('a.qmd', { ...deps(resolved('latex', 'neither')), canViewSource: () => true })).toEqual({ mode: 'neither', formatKey: 'latex' });
+  });
+
+  it('only latex gets the source view', () => {
+    expect(classifyPreviewMode('a.qmd', { ...deps(resolved('docx', 'download')), canViewSource: () => true })).toEqual({ mode: 'download', formatKey: 'docx' });
+  });
+
+  it('a latex-pdf download is the pdf mode wherever the build can preview PDF: the resolver is the authority, not the menu allow-list', () => {
+    const r = deps(resolved('latex-pdf', 'download'), false);
+    expect(classifyPreviewMode('a.qmd', { ...r, canPreviewPdf: () => true })).toEqual({ mode: 'pdf', formatKey: 'latex-pdf' });
+    // Without the native PDF preview it is not a viewer page, and (not downloadable here) keeps the full-DOM renderer.
+    expect(classifyPreviewMode('a.qmd', { ...r, canPreviewPdf: () => false })).toEqual({ mode: 'dom' });
+    expect(classifyPreviewMode('a.qmd', r)).toEqual({ mode: 'dom' });
+  });
+
+  it('a latex-pdf document the host cannot produce (class neither) stays neither', () => {
+    expect(classifyPreviewMode('a.qmd', { ...deps(resolved('latex-pdf', 'neither')), canPreviewPdf: () => true })).toEqual({ mode: 'neither', formatKey: 'latex-pdf' });
+  });
+
   it('reads the resolved key, never formats[0]', () => {
     const r = () => ({ ...resolved('typst-pdf', 'download')(), formats: [{ key: 'html', class: 'preview' as const }, { key: 'typst-pdf', class: 'download' as const }] });
     expect(classifyPreviewMode('a.qmd', { resolve: r, canDownload: () => true, canPreviewPdf: () => true })).toEqual({ mode: 'pdf', formatKey: 'typst-pdf' });
@@ -68,5 +108,46 @@ describe('classifyPreviewMode', () => {
     expect(classifyPreviewMode('a.qmd', deps(() => ({ success: false as const, error: 'no' })))).toEqual({ mode: 'dom' });
     expect(classifyPreviewMode('a.qmd', deps(resolved('acm-html', 'preview')))).toEqual({ mode: 'dom' });
     expect(classifyPreviewMode(undefined, deps(resolved('docx', 'download')))).toEqual({ mode: 'dom' });
+  });
+});
+
+describe('classifyPreviewMode in the hosted local editor', () => {
+  beforeEach(() => {
+    runtime.kind = 'local-editor';
+  });
+
+  it.each([
+    ['html', 'q2-preview'],
+    ['q2-preview', 'q2-preview'],
+    ['revealjs', 'revealjs'],
+    ['q2-dashboard', 'q2-dashboard'],
+    ['q2-slides', 'q2-slides'],
+  ])('keeps the supported %s preview in the React sandbox path', (key, pseudoFormat) => {
+    expect(classifyPreviewMode('a.qmd', deps(resolved(key, 'preview', pseudoFormat)))).toEqual({
+      mode: 'react',
+      format: pseudoFormat,
+    });
+  });
+
+  it.each([
+    ['q2-debug', 'q2-debug'],
+    ['q2-html-render', null],
+    ['acm-html', null],
+  ])('rejects the full-DOM or extension preview for %s', (key, pseudoFormat) => {
+    expect(classifyPreviewMode('a.qmd', deps(resolved(key, 'preview', pseudoFormat)))).toEqual({
+      mode: 'unsupported',
+      formatKey: key,
+    });
+  });
+
+  it('never falls back to the full-DOM renderer when resolution fails', () => {
+    expect(classifyPreviewMode('a.qmd', deps(() => null))).toEqual({
+      mode: 'unsupported',
+      formatKey: 'unknown',
+    });
+    expect(classifyPreviewMode('a.qmd', deps(resolved('docx', 'download'), false))).toEqual({
+      mode: 'unsupported',
+      formatKey: 'docx',
+    });
   });
 });

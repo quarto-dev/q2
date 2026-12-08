@@ -30,15 +30,22 @@ use super::render_item::book_render_items;
 /// Formats a book project can render to (Q1's
 /// `isSupportedFormat: (format) => !!format.extensions?.book`,
 /// `book.ts:149-153`): `html` (multi-file, P4), and the single-file
-/// merge formats `typst` and `epub` (P2). Everything else — docx,
-/// pptx, revealjs, … — is rejected with `Q-5-33` rather than silently
+/// merge formats `typst`, `epub`, `docx`, and `latex` and `pdf` (TeX, plan
+/// 4.1 of the LaTeX fix epic). `beamer` has no book extension in Q1
+/// (`format-pdf.ts:74-87`). Everything else — pptx,
+/// revealjs, beamer, … — is rejected with `Q-5-33` rather than silently
 /// producing disconnected per-chapter files with no book structure.
-/// This is the general rule P3's docx/pptx diagnostic is one instance
-/// of, not a one-off special case.
+/// This is the general rule the pptx diagnostic is one instance of,
+/// not a one-off special case.
 pub fn is_supported_format(identifier: &FormatIdentifier) -> bool {
     matches!(
         identifier,
-        FormatIdentifier::Html | FormatIdentifier::Typst | FormatIdentifier::Epub
+        FormatIdentifier::Html
+            | FormatIdentifier::Typst
+            | FormatIdentifier::Epub
+            | FormatIdentifier::Docx
+            | FormatIdentifier::Latex
+            | FormatIdentifier::Pdf
     )
 }
 
@@ -308,4 +315,17 @@ fn restrict_render_list(
         files.push(existing.unwrap_or_else(|| DocumentInfo::from_path(project.dir.join(&rel))));
     }
     project.files = files;
+}
+
+#[cfg(test)]
+mod supported_format_tests {
+    use super::*;
+
+    #[test]
+    fn docx_is_supported_and_pptx_odt_are_not() {
+        let id = |s: &str| FormatIdentifier::try_from(s).unwrap();
+        assert!(is_supported_format(&id("docx")));
+        assert!(!is_supported_format(&id("pptx")));
+        assert!(!is_supported_format(&id("odt")));
+    }
 }

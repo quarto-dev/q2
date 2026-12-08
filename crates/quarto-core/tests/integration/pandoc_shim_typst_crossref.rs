@@ -32,6 +32,7 @@ fn typst_format() -> Format {
         output_extension: "typ".to_string(),
         native_pipeline: false,
         pipeline_kind: None,
+        pandoc_target: Some(quarto_core::pandoc_target::PandocTarget::Typst),
     }
 }
 

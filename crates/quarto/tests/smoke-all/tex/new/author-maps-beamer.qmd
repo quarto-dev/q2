@@ -1,0 +1,18 @@
+---
+title: Author shapes
+author:
+  - name: Ada Lovelace
+  - name: Charles Babbage
+format:
+  beamer:
+    keep-tex: true
+_quarto:
+  tests:
+    beamer:
+      ensureLatexFileRegexMatches:
+        -
+          - 'pdfauthor=\{Ada Lovelace; Charles Babbage\}'
+        - []
+---
+
+Body.

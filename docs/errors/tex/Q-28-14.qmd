@@ -1,0 +1,35 @@
+---
+title: "TeX Package Manager Out of Date"
+description: "`tlmgr` itself must be updated before it can install packages, and the update did not work."
+code: Q-28-14
+subsystem: tex
+status: complete
+since: "99.9.9"
+categories:
+  - tex
+---
+
+# `Q-28-14` — TeX Package Manager Out of Date
+
+> `tlmgr` itself must be updated before it can install packages, and the update did not work.
+
+## What this means
+
+The repository needs a newer `tlmgr` than the installed one. Quarto tried `tlmgr update --self` first, and the message shows why that did not help. The message names the packages and shows what `tlmgr` printed.
+
+## Why this happens
+
+- The `tlmgr` of the installation is older than the repository's `texlive.infra` package.
+- The update of `tlmgr` itself failed, for example for lack of permission or network.
+
+## How to fix
+
+- Run `tlmgr update --self`, and fix whatever error it reports.
+- Or run the TinyTeX updater script.
+
+The [TeX installation guide](../../guides/formats/pdf/installing-tex.qmd) explains when Quarto can install packages and what it needs.
+
+## Related errors
+
+- [`Q-28-7`](Q-28-7.qmd): the fallback for an install failure with no cause of its own.
+- [`Q-28-6`](Q-28-6.qmd): the engine reported another error.

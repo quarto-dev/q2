@@ -17,6 +17,7 @@ import { createNativePdfPreviewController, createPdfPreviewController, formatByK
 import { isPreviewEmbed, pandocWarmEnabled } from '../../pandoc/featureFlag';
 import type { DownloadController, DownloadStatus } from '../../pandoc/downloadController';
 import { workingText } from '../../pandoc/downloadText';
+import { texStatusText } from '@quarto/preview-runtime/texProgress';
 import { mountPdfViewer } from '../../pandoc/pdfViewer';
 import { DiagnosticList } from '../DownloadAsControl';
 import { pdfPreview } from '../../strings';
@@ -43,6 +44,7 @@ export default function PdfPreviewPane({
   captureDocId,
   debounceMs,
   warm: warmOverride,
+  formatKey = TYPST_PDF_KEY,
 }: {
   path: string | null;
   content: string;
@@ -53,6 +55,8 @@ export default function PdfPreviewPane({
   debounceMs?: number;
   /** A test seam: overrides the build-time flag (the harness compares both paths in one bundle). */
   warm?: boolean;
+  /** The PDF artifact this pane previews: `typst-pdf` (default) or `latex-pdf`; it names the row the controller starts. */
+  formatKey?: string;
 }) {
   // The flag is a build-time constant: one reading per mount, so the pane never changes path while it lives.
   const [warm] = useState(() => warmOverride ?? pandocWarmEnabled());
@@ -65,6 +69,8 @@ export default function PdfPreviewPane({
   const hostRef = useRef<HTMLDivElement>(null);
   const controllerRef = useRef<DownloadController | null>(null);
   const [retry, setRetry] = useState(0);
+  /** The `done` status whose warnings the reader dismissed; the next build's status is a new object, so its warnings show. */
+  const [dismissed, setDismissed] = useState<DownloadStatus | null>(null);
 
   useEffect(() => {
     if (!hostRef.current) return;
@@ -109,7 +115,7 @@ export default function PdfPreviewPane({
 
   useEffect(() => {
     const controller = controllerRef.current;
-    const format = formatByKey(TYPST_PDF_KEY);
+    const format = formatByKey(formatKey);
     if (!controller || !format || !path) return;
     // The first compile after mount (or a retry) starts at once; later edits are debounced.
     const delay = firstRef.current ? 0 : wait;
@@ -124,7 +130,7 @@ export default function PdfPreviewPane({
         ...(isPreviewEmbed() ? { content, metadata: bookScopeMetadata('chapter') } : {}),
       }), delay);
     return () => clearTimeout(timer);
-  }, [path, projectKey, captureDocId, content, retry, wait]);
+  }, [path, projectKey, captureDocId, content, retry, wait, formatKey]);
 
   // A failed compile, or a compiled PDF the viewer could not open: the same banner, over whatever was shown last.
   const failure =
@@ -133,6 +139,9 @@ export default function PdfPreviewPane({
       : viewerError !== null
         ? { message: viewerError, diagnostics: [] }
         : null;
+
+  // The warnings of a successful build (typst's and TeX's alike), under the PDF.
+  const warnings = status.phase === 'done' && status !== dismissed ? status.warnings : [];
 
   return (
     <div className="pdf-preview-pane" data-testid="pdf-preview-pane">
@@ -144,7 +153,7 @@ export default function PdfPreviewPane({
       )}
       {status.phase === 'working' && hasPdf && (
         <div className="pdf-preview-status" role="status" data-testid="pdf-preview-status">
-          {pdfPreview.updating}
+          {(status.stage === 'native' && status.progress && texStatusText(status.progress)) || pdfPreview.updating}
         </div>
       )}
       {failure && (
@@ -155,6 +164,17 @@ export default function PdfPreviewPane({
           <button type="button" className="qh-btn small outline" onClick={() => setRetry((n) => n + 1)}>
             {pdfPreview.retry}
           </button>
+        </div>
+      )}
+      {warnings.length > 0 && (
+        <div className="pdf-preview-warnings" role="region" aria-label={pdfPreview.warningsTitle(warnings.length)} data-testid="pdf-preview-warnings">
+          <div className="pdf-preview-warnings-head">
+            <strong>{pdfPreview.warningsTitle(warnings.length)}</strong>
+            <button type="button" className="qh-btn small outline" aria-label={pdfPreview.dismissWarnings} onClick={() => setDismissed(status)}>
+              {pdfPreview.dismiss}
+            </button>
+          </div>
+          <DiagnosticList diagnostics={warnings} />
         </div>
       )}
     </div>

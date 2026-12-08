@@ -32,6 +32,7 @@ use quarto_pandoc_types::config_value::ConfigValueKind;
 
 use crate::format::FormatIdentifier;
 use crate::pandoc_request::PandocArg;
+use crate::pandoc_target::PandocTarget;
 use crate::stage::PipelineError;
 
 /// The per-format pandoc-defaults literal table (Finding 1). Fields are
@@ -61,6 +62,15 @@ pub struct FormatPandocDefaults {
 /// with the `Odt` variant (long-tail Phase 2).
 pub fn format_pandoc_defaults(id: FormatIdentifier) -> FormatPandocDefaults {
     match id {
+        // TeX output epic plan 3.3: Quarto 1's `format-pdf.ts` sets `default-image-extension:
+        // pdf` for every engine. (`beamer` shares it, plan 7.2; `context` has its own writer.)
+        FormatIdentifier::Latex | FormatIdentifier::Pdf | FormatIdentifier::Beamer => {
+            FormatPandocDefaults {
+                page_width: None,
+                output_divs: None,
+                default_image_extension: Some("pdf"),
+            }
+        }
         FormatIdentifier::Docx => FormatPandocDefaults {
             page_width: Some(6.5),
             output_divs: None,
@@ -219,6 +229,10 @@ pub fn build_forwarded_args(
     base_format: FormatIdentifier,
 ) -> Result<Vec<PandocArg>, PipelineError> {
     let mut args = Vec::new();
+    // `None` for formats without a target (Pdf today): they take every
+    // generic rule.
+    let target = PandocTarget::for_identifier(base_format);
+    let allows = |rule: fn(&PandocTarget) -> bool| target.as_ref().is_none_or(rule);
 
     for key in PATH_SHAPED_ALLOW_LIST_KEYS {
         // Typst has its own dedicated `--template` mechanism
@@ -230,7 +244,7 @@ pub fn build_forwarded_args(
         // `--template` pointing directly at the user's single file, which
         // — placed later in the pandoc invocation than typst's own flag —
         // would silently win and drop the vendored partials.
-        if *key == "template" && base_format == FormatIdentifier::Typst {
+        if *key == "template" && !allows(PandocTarget::forwards_template) {
             continue;
         }
         let Some(value) = meta.get(key) else {
@@ -277,7 +291,11 @@ pub fn build_forwarded_args(
 
     // Typst's highlighting is owned by `typst_highlight`, which also
     // honors `syntax-highlighting:` and generates the definitions block.
-    if base_format != FormatIdentifier::Typst
+    // The TeX family resolves highlighting in `pandoc_target::tex` (plan 3.3).
+    if allows(PandocTarget::forwards_highlight_style)
+        && !target
+            .as_ref()
+            .is_some_and(PandocTarget::resolves_tex_highlighting)
         && let Some(value) = meta.get("highlight-style")
         && let Some(v) = value.as_plain_text()
     {
@@ -324,11 +342,11 @@ pub fn build_forwarded_args(
     // toc-depth=N` does NOT propagate to it (verified empirically with
     // `pandoc -t typst --lua-filter=<probe>`). So skipping CLI forwarding
     // entirely (as below) silently resets any custom `toc-depth` back to 3;
-    // [`build_typst_toc_defaults_yaml`] is the other half of this fix —
+    // [`crate::pandoc_target::typst::toc_defaults_yaml`] is the other half of this fix —
     // it threads the real value through a `--defaults` file instead, which
     // bypasses the CLI's 1-6 validation (confirmed: `pandoc --defaults=<yaml
     // with toc-depth: 17>` succeeds with no range check at all).
-    if base_format != FormatIdentifier::Typst {
+    if allows(PandocTarget::forwards_toc) {
         if meta.get("toc").and_then(|v| v.as_bool()) == Some(true) {
             args.push(PandocArg::text("--toc"));
         }
@@ -341,10 +359,14 @@ pub fn build_forwarded_args(
     // filters via `QUARTO_FILTER_PARAMS`. Pandoc accepts only block/section/
     // document here, so forwarding `margin` both fails and bypasses the
     // Typst-specific behavior.
-    if base_format != FormatIdentifier::Typst
+    // The TeX family also keeps `margin` away from Pandoc (it rejects it, and Quarto 1 strips it,
+    // `filters.ts:419-431`); `block`, `section` and `document` still go to Pandoc.
+    let is_tex = crate::tex_dispatch::is_tex_family(base_format);
+    if allows(PandocTarget::forwards_reference_location)
         && let Some(v) = meta
             .get("reference-location")
             .and_then(|v| v.as_plain_text())
+        && !(is_tex && v == "margin")
     {
         args.push(PandocArg::text("--reference-location"));
         args.push(PandocArg::text(v));
@@ -363,7 +385,9 @@ pub fn build_forwarded_args(
     // LaTeX share (book-projects P2: a single-file book merge sets
     // `top-level-division: chapter`). Gated to those two writers for
     // the same reason `slide-level` is pptx-only.
-    if matches!(base_format, FormatIdentifier::Typst | FormatIdentifier::Pdf)
+    // Pdf has no target until the LaTeX target lands, but shares the rule.
+    if (target.is_some_and(|t| t.forwards_top_level_division())
+        || base_format == FormatIdentifier::Pdf)
         && let Some(v) = meta
             .get("top-level-division")
             .and_then(|v| v.as_plain_text())
@@ -372,39 +396,52 @@ pub fn build_forwarded_args(
         args.push(PandocArg::text(v));
     }
 
+    // The TeX family keeps the keys Quarto 1 keeps for it (`kPandocDefaultsKeys`; `pandoc.ts:1054-1065`
+    // deletes `number-sections` and `number-offset` only for targets other than latex, typst and
+    // markdown): numbering and `listings`.
+    if is_tex {
+        if meta.get("number-sections").and_then(|v| v.as_bool()) == Some(true) {
+            args.push(PandocArg::text("--number-sections"));
+        }
+        if let Some(offset) = meta.get("number-offset") {
+            let parts: Vec<String> = match offset.as_array() {
+                Some(items) => items
+                    .iter()
+                    .filter_map(|v| v.as_int_lenient().map(|n| n.to_string()))
+                    .collect(),
+                None => offset
+                    .as_int_lenient()
+                    .map(|n| vec![n.to_string()])
+                    .unwrap_or_default(),
+            };
+            if !parts.is_empty() {
+                args.push(PandocArg::text("--number-offset"));
+                args.push(PandocArg::text(parts.join(",")));
+            }
+        }
+        if meta.get("listings").and_then(|v| v.as_bool()) == Some(true) {
+            args.push(PandocArg::text("--listings"));
+        }
+        // Pandoc prints `\citep` (natbib) or `\autocite` (biblatex) for a `Cite` only when told
+        // to (Quarto 1: `cite-method` in the defaults); the default, `citeproc`, needs nothing.
+        // A resolved `Cite` prints its resolved text without a flag (plan 3.7).
+        match meta
+            .get("cite-method")
+            .and_then(|v| v.as_plain_text())
+            .as_deref()
+        {
+            Some("natbib") => args.push(PandocArg::text("--natbib")),
+            Some("biblatex") => args.push(PandocArg::text("--biblatex")),
+            _ => {}
+        }
+    }
+
     if let Some(ext) = format_pandoc_defaults(base_format).default_image_extension {
         args.push(PandocArg::text("--default-image-extension"));
         args.push(PandocArg::text(ext));
     }
 
     Ok(args)
-}
-
-/// Build the content of a pandoc `--defaults` file carrying `toc`/`toc-depth`
-/// for Typst, bypassing the `--toc-depth` CLI flag's 1-6 range validation
-/// (see the doc comment on `build_forwarded_args`'s Typst-skip branch above
-/// for why a bare CLI flag can't be used here). Returns `None` when the
-/// document sets neither key — nothing to override pandoc's built-in
-/// `toc_depth` default of 3 with.
-///
-/// Caller-owned I/O: this is a pure string builder so it stays unit-testable
-/// without a filesystem; [`crate::stage::stages::PandocWriteStage`] writes
-/// the returned content to a temp file and appends `--defaults=<path>` to
-/// the pandoc invocation.
-pub fn build_typst_toc_defaults_yaml(meta: &ConfigValue) -> Option<String> {
-    let toc = meta.get("toc").and_then(|v| v.as_bool());
-    let toc_depth = meta.get("toc-depth").and_then(|v| v.as_int());
-    if toc.is_none() && toc_depth.is_none() {
-        return None;
-    }
-    let mut yaml = String::new();
-    if let Some(t) = toc {
-        yaml.push_str(&format!("toc: {t}\n"));
-    }
-    if let Some(d) = toc_depth {
-        yaml.push_str(&format!("toc-depth: {d}\n"));
-    }
-    Some(yaml)
 }
 
 #[cfg(test)]
@@ -476,7 +513,8 @@ mod tests {
 
         for id in [
             FormatIdentifier::Html,
-            FormatIdentifier::Pdf,
+            // `Pdf` and `Latex` now have one (plan 3.3: `default-image-extension: pdf`,
+            // `test_tex_default_image_extension_is_pdf`).
             FormatIdentifier::Epub,
             FormatIdentifier::Typst,
             FormatIdentifier::Revealjs,
@@ -539,6 +577,15 @@ mod tests {
         };
         assert!(has_flag(&args_for(FormatIdentifier::Docx)));
         assert!(!has_flag(&args_for(FormatIdentifier::Typst)));
+        // The TeX family resolves highlighting itself (plan 3.3): no deprecated flag.
+        for id in [
+            FormatIdentifier::Latex,
+            FormatIdentifier::Pdf,
+            FormatIdentifier::Beamer,
+            FormatIdentifier::Context,
+        ] {
+            assert!(!has_flag(&args_for(id)), "{id:?}");
+        }
     }
 
     /// Phase 1 wrinkle 2: typst's `template` is owned by its dedicated
@@ -588,6 +635,34 @@ mod tests {
                 .iter()
                 .any(|a| a.to_string_lossy() == "--template"),
             "typst's template is owned by the vendored-partials mechanism: {typst_args:?}"
+        );
+    }
+
+    /// Plan 3.4: the TeX target owns `template` too. Its staging puts the user's template beside
+    /// the vendored partials, so a second `--template` naming the user's file alone would win and
+    /// drop them.
+    #[test]
+    fn test_template_forwarding_is_tex_skipped() {
+        use quarto_pandoc_types::ConfigMapEntry;
+        let meta = ConfigValue::new_map(
+            vec![ConfigMapEntry {
+                key: "template".to_string(),
+                key_source: SourceInfo::for_test(),
+                value: ConfigValue::new_path("custom.tex".to_string(), SourceInfo::for_test()),
+            }],
+            SourceInfo::for_test(),
+        );
+        let args = build_forwarded_args(
+            "pandoc-write",
+            &test_ctx(),
+            &no_files,
+            &meta,
+            FormatIdentifier::Latex,
+        )
+        .unwrap();
+        assert!(
+            !args.iter().any(|a| a.to_string_lossy() == "--template"),
+            "latex's template is owned by the staged template tree: {args:?}"
         );
     }
 
@@ -784,7 +859,8 @@ mod tests {
             SourceInfo::for_test(),
         );
 
-        let yaml = build_typst_toc_defaults_yaml(&meta).expect("toc-depth is present");
+        let yaml =
+            crate::pandoc_target::typst::toc_defaults_yaml(&meta).expect("toc-depth is present");
         assert!(yaml.contains("toc-depth: 17"), "{yaml}");
         assert!(yaml.contains("toc: false"), "{yaml}");
     }
@@ -792,7 +868,7 @@ mod tests {
     #[test]
     fn test_typst_toc_defaults_yaml_none_when_no_toc_keys_present() {
         let meta = ConfigValue::new_map(vec![], SourceInfo::for_test());
-        assert!(build_typst_toc_defaults_yaml(&meta).is_none());
+        assert!(crate::pandoc_target::typst::toc_defaults_yaml(&meta).is_none());
     }
 
     /// Negative control for the test above: a non-Typst Pandoc-hybrid
@@ -1056,8 +1132,9 @@ mod tests {
     /// table cannot collide; the old extension-keyed shape would.
     #[test]
     fn test_docbook_and_opendocument_share_extension_not_defaults() {
-        let docbook = Format::from_format_string("docbook").unwrap();
-        let opendocument = Format::from_format_string("opendocument").unwrap();
+        let docbook = Format::resolve("docbook", &crate::early::EarlySettings::default()).unwrap();
+        let opendocument =
+            Format::resolve("opendocument", &crate::early::EarlySettings::default()).unwrap();
         assert_eq!(docbook.output_extension, "xml");
         assert_eq!(opendocument.output_extension, "xml");
 
@@ -1080,7 +1157,7 @@ mod tests {
     #[test]
     fn test_tier_a_wordprocessor_defaults() {
         for name in ["odt", "opendocument", "rtf"] {
-            let f = Format::from_format_string(name).unwrap();
+            let f = Format::resolve(name, &crate::early::EarlySettings::default()).unwrap();
             let defaults = format_pandoc_defaults(f.identifier);
             assert_eq!(defaults.page_width, Some(6.5), "page-width for {name}");
             assert_eq!(
@@ -1133,7 +1210,7 @@ mod tests {
             "docbook5",
         ];
         for name in PLAINTEXT {
-            let f = Format::from_format_string(name)
+            let f = Format::resolve(name, &crate::early::EarlySettings::default())
                 .unwrap_or_else(|e| panic!("{name} must parse: {e}"));
             let defaults = format_pandoc_defaults(f.identifier);
             assert_eq!(
@@ -1156,7 +1233,7 @@ mod tests {
     #[test]
     fn test_tier_a_forwarded_args_emit_image_extension() {
         for name in ["odt", "fb2", "plain", "rtf"] {
-            let f = Format::from_format_string(name).unwrap();
+            let f = Format::resolve(name, &crate::early::EarlySettings::default()).unwrap();
             let args = build_forwarded_args(
                 "pandoc-write",
                 &test_ctx(),
@@ -1175,5 +1252,167 @@ mod tests {
                 "forwarded args for {name} with empty meta"
             );
         }
+    }
+
+    // ---- TeX family (plan 3.3) ------------------------------------------
+
+    fn bools_meta(entries: &[(&str, bool)]) -> ConfigValue {
+        use quarto_pandoc_types::ConfigMapEntry;
+        ConfigValue::new_map(
+            entries
+                .iter()
+                .map(|(k, v)| ConfigMapEntry {
+                    key: k.to_string(),
+                    key_source: SourceInfo::for_test(),
+                    value: ConfigValue::new_bool(*v, SourceInfo::for_test()),
+                })
+                .collect(),
+            SourceInfo::for_test(),
+        )
+    }
+
+    fn tex_args(meta: &ConfigValue, base: FormatIdentifier) -> Vec<String> {
+        build_forwarded_args("test", &test_ctx(), &no_files, meta, base)
+            .unwrap()
+            .iter()
+            .map(|a| a.to_string_lossy().to_string())
+            .collect()
+    }
+
+    /// `default-image-extension: pdf` for the TeX family (`format-pdf.ts`).
+    #[test]
+    fn test_tex_default_image_extension_is_pdf() {
+        for id in [
+            FormatIdentifier::Latex,
+            FormatIdentifier::Pdf,
+            FormatIdentifier::Beamer,
+        ] {
+            assert_eq!(
+                format_pandoc_defaults(id).default_image_extension,
+                Some("pdf")
+            );
+        }
+        let args = tex_args(&scalar_meta(&[]), FormatIdentifier::Latex);
+        let at = args
+            .iter()
+            .position(|a| a == "--default-image-extension")
+            .unwrap();
+        assert_eq!(args[at + 1], "pdf");
+    }
+
+    /// Plan 3.7: `cite-method` reaches Pandoc as `--natbib` or `--biblatex` for the TeX family
+    /// (the default, `citeproc`, needs no flag), and for no other target.
+    #[test]
+    fn test_tex_forwards_cite_method() {
+        for (method, flag) in [("natbib", "--natbib"), ("biblatex", "--biblatex")] {
+            let meta = scalar_meta(&[("cite-method", method)]);
+            assert!(
+                tex_args(&meta, FormatIdentifier::Latex)
+                    .iter()
+                    .any(|a| a == flag),
+                "{method}"
+            );
+            assert!(
+                !tex_args(&meta, FormatIdentifier::Typst)
+                    .iter()
+                    .any(|a| a == flag),
+                "{method} on typst"
+            );
+        }
+        let meta = scalar_meta(&[("cite-method", "citeproc")]);
+        let args = tex_args(&meta, FormatIdentifier::Latex);
+        assert!(!args.iter().any(|a| a == "--natbib" || a == "--biblatex"));
+    }
+
+    /// Pandoc rejects `--reference-location=margin` (ran), and Quarto 1 strips it
+    /// (`filters.ts:419-431`); the other values still go to Pandoc.
+    #[test]
+    fn test_tex_does_not_forward_reference_location_margin() {
+        let args = tex_args(
+            &scalar_meta(&[("reference-location", "margin")]),
+            FormatIdentifier::Latex,
+        );
+        assert!(
+            !args.iter().any(|a| a.contains("reference-location")),
+            "{args:?}"
+        );
+        for value in ["block", "section", "document"] {
+            let args = tex_args(
+                &scalar_meta(&[("reference-location", value)]),
+                FormatIdentifier::Latex,
+            );
+            let at = args
+                .iter()
+                .position(|a| a == "--reference-location")
+                .unwrap();
+            assert_eq!(args[at + 1], value);
+        }
+    }
+
+    /// Quarto 1 deletes `number-sections` and `number-offset` for targets other than latex,
+    /// typst and markdown (`pandoc.ts:1054-1065`), so it keeps them for the TeX family, as it
+    /// keeps `top-level-division` and `listings` (`kPandocDefaultsKeys`).
+    #[test]
+    fn test_tex_forwards_numbering_division_and_listings() {
+        let meta = {
+            use quarto_pandoc_types::ConfigMapEntry;
+            let si = SourceInfo::for_test;
+            ConfigValue::new_map(
+                vec![
+                    ConfigMapEntry {
+                        key: "number-sections".into(),
+                        key_source: si(),
+                        value: ConfigValue::new_bool(true, si()),
+                    },
+                    ConfigMapEntry {
+                        key: "number-offset".into(),
+                        key_source: si(),
+                        value: ConfigValue::new_array(
+                            vec![
+                                ConfigValue::new_scalar(yaml_rust2::Yaml::Integer(1), si()),
+                                ConfigValue::new_scalar(yaml_rust2::Yaml::Integer(0), si()),
+                            ],
+                            si(),
+                        ),
+                    },
+                    ConfigMapEntry {
+                        key: "top-level-division".into(),
+                        key_source: si(),
+                        value: ConfigValue::new_string("chapter", si()),
+                    },
+                    ConfigMapEntry {
+                        key: "listings".into(),
+                        key_source: si(),
+                        value: ConfigValue::new_bool(true, si()),
+                    },
+                ],
+                si(),
+            )
+        };
+        for base in [FormatIdentifier::Latex, FormatIdentifier::Pdf] {
+            let args = tex_args(&meta, base);
+            assert!(
+                args.contains(&"--number-sections".to_string()),
+                "{base}: {args:?}"
+            );
+            let at = args.iter().position(|a| a == "--number-offset").unwrap();
+            assert_eq!(args[at + 1], "1,0", "{base}");
+            let at = args
+                .iter()
+                .position(|a| a == "--top-level-division")
+                .unwrap();
+            assert_eq!(args[at + 1], "chapter", "{base}");
+            assert!(args.contains(&"--listings".to_string()), "{base}: {args:?}");
+        }
+        // Not for the other targets (the allow-list exclusion for docx stays).
+        let args = tex_args(&meta, FormatIdentifier::Docx);
+        for flag in ["--number-sections", "--number-offset", "--listings"] {
+            assert!(!args.contains(&flag.to_string()), "docx: {args:?}");
+        }
+        // `number-sections: false` and `listings: false` are not flags.
+        let off = bools_meta(&[("number-sections", false), ("listings", false)]);
+        let args = tex_args(&off, FormatIdentifier::Latex);
+        assert!(!args.contains(&"--number-sections".to_string()), "{args:?}");
+        assert!(!args.contains(&"--listings".to_string()), "{args:?}");
     }
 }
