@@ -453,6 +453,14 @@ jobs:
         shell: bash
         run: cargo xtask tex-sandbox >> "$GITHUB_ENV"
 
+      # A baseline of the sandbox's format files for the failure report below: a TeX
+      # engine that dies with "Could not undump" read a truncated `.fmt`, and a format
+      # whose time changed during the run was rewritten while tests were reading it.
+      - name: Record the TeX format files before the tests
+        if: runner.os != 'Windows'
+        shell: bash
+        run: python3 scripts/list-tex-formats.py "$TINYTEX_DIR" | tee "$RUNNER_TEMP/tex-formats-before.txt"
+
       # `ci` profile + `--tests` makes a separate `cargo build` redundant.
       # `--tests` (not `--all-targets`) excludes benches — `quarto-yaml` declares
       # `harness = false` benches that nextest can't enumerate as tests.
@@ -481,14 +489,42 @@ jobs:
           # runs each test with its crate directory as the working directory. Set
           # only on this step, so no other step writes to it.
           QUARTO_SKIP_LEDGER: ${{ runner.temp }}/skip-ledger.txt
+          # A failed smoke-all render copies its output and TeX files here before it deletes
+          # them; the upload step below keeps them.
+          QUARTO_TEST_FAILED_OUTPUT_DIR: ${{ runner.temp }}/tex-failures
 
       - name: Report disk use after the tests (Linux)
         if: always() && runner.os == 'Linux'
         shell: bash
         run: |
           df -h /
-          du -sh "$HOME/.TinyTeX" target 2>&1 || true
+          # The sandbox copy is the tree the tests use; `~/.TinyTeX` is the cached original.
+          du -sh "$HOME/.TinyTeX" ${TINYTEX_DIR:+"$TINYTEX_DIR"} target 2>&1 || true
           du -sh "$HOME/.cache/Tectonic" "${TMPDIR:-/tmp}" 2>&1 || true
+
+      - name: Report the TeX format files after a failed run
+        if: failure() && runner.os != 'Windows'
+        shell: bash
+        run: |
+          python3 scripts/list-tex-formats.py "$TINYTEX_DIR" > "$RUNNER_TEMP/tex-formats-after.txt"
+          echo "::group::Format files after the tests"
+          cat "$RUNNER_TEMP/tex-formats-after.txt"
+          echo "::endgroup::"
+          echo "Format files that changed during the run (empty means none did):"
+          diff "$RUNNER_TEMP/tex-formats-before.txt" "$RUNNER_TEMP/tex-formats-after.txt" || true
+          # Who else was running TeX or tlmgr when this step started.
+          ps -eo pid,etime,args | grep -E 'tlmgr|fmtutil|latex|luatex|xetex|tectonic' | grep -v grep || true
+
+      - name: Keep the failed TeX renders
+        if: failure() && runner.os != 'Windows'
+        uses: actions/upload-artifact@v7
+        with:
+          name: tex-failures-${{ matrix.os }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/tex-failures
+            ${{ runner.temp }}/tex-formats-before.txt
+            ${{ runner.temp }}/tex-formats-after.txt
+          if-no-files-found: ignore
 
       # Diagnostics for the Windows `Font ecrm1000 at 600 not found` failure in
       # latex_pdf_tests (run 47201891987): are the generated bitmap fonts
