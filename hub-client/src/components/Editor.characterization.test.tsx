@@ -4,15 +4,9 @@
  * claude-notes/plans/2026-10-24-hub-client-useeffect-refactor.md).
  *
  * Heavy leaves (Monaco, the preview router, the sync/presence/intelligence
- * hooks) are mocked; the tests pin three behaviors so the derived-state
- * refactor can move where the computation happens without changing what the
- * user sees:
- *
- * 1. Default file selection: when the project's files arrive after the first
- *    render, the default file (index.qmd preferred) becomes current.
- * 2. Diagnostics: located diagnostics become Monaco markers; unlocated ones
- *    appear in the diagnostics banner, and clearing diagnostics clears both.
- * 3. "Compare with main" diff view leaves when the file or branch changes.
+ * hooks) are mocked. The suite pins current selection, navigation, replay,
+ * import/drop, diagnostics, compare, capability, and deletion behavior so
+ * refactors can move where computation happens without changing what users see.
  *
  * @vitest-environment jsdom
  */
@@ -20,15 +14,51 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, cleanup, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import type { Diagnostic } from '@quarto/preview-renderer/types/diagnostic';
+import type { Diagnostic, RenderComment } from '@quarto/preview-renderer/types/diagnostic';
 import type { FileEntry } from '@quarto/preview-renderer/types/project';
+import type { Symbol as IntelligenceSymbol } from '@quarto/preview-renderer/types/intelligence';
 import type { Route } from '../utils/routing';
+import type { ImportFormats } from '../pandoc/importService';
+import type { DroppedEntries } from '../utils/droppedEntries';
 
 // ---- shared mock state ----------------------------------------------------
 
 const h = vi.hoisted(() => ({
   /** Props Editor last handed to the PreviewRouter mock. */
-  previewProps: { current: null as Record<string, unknown> | null },
+  previewPropsRef: { current: null as Record<string, unknown> | null },
+  previewMounts: 0,
+  monacoMounts: 0,
+  /** Props Editor last handed to the Monaco DiffEditor mock. */
+  diffProps: { current: null as Record<string, unknown> | null },
+  /** Selected object Editor last handed to the Automerge sync mock. */
+  currentFile: null as FileEntry | null,
+  syncArgs: null as Record<string, unknown> | null,
+  rewriteContent: vi.fn(),
+  createFile: vi.fn(),
+  createBinaryFile: vi.fn(),
+  renameFile: vi.fn(),
+  createFolder: vi.fn(),
+  deleteFolder: vi.fn(),
+  executeEdits: vi.fn(),
+  editorDomNode: null as HTMLElement | null,
+  editorPosition: { lineNumber: 3, column: 7 },
+  vfsAddFile: vi.fn(),
+  getBinaryFileContent: vi.fn(),
+  wasmReady: false,
+  modelSetValue: vi.fn(),
+  modelApplyEdits: vi.fn(),
+  revealLineInCenter: vi.fn(),
+  updateOptions: vi.fn(),
+  cursorPositionListener: null as ((event: { position: { lineNumber: number } }) => void) | null,
+  replayContent: '',
+  replayIndex: 0,
+  replayHeads: null as string[] | null,
+  slideForLine: null as ((line: number) => number | null) | null,
+  cursorAst: null as string | null,
+  thumbnailOptions: null as Record<string, unknown> | null,
+  thumbnails: new Map<number, string>(),
+  emptyThumbnails: new Map<number, string>(),
+  symbols: [] as IntelligenceSymbol[],
   /** Backing state for the useDocBranches mock. */
   branches: {
     branches: [] as Array<{ id: string; name: string; createdAt: number }>,
@@ -42,7 +72,11 @@ const h = vi.hoisted(() => ({
   reclaimOpenLocalFile: vi.fn(),
   localEditor: false,
   importAvailable: false,
+  importFormats: { formats: [], maxSourceBytes: 25 * 1024 * 1024 } as ImportFormats,
   downloadAvailable: false,
+  replayActive: false,
+  windowDrop: null as ((entries: DroppedEntries) => void) | null,
+  windowDropEnabled: false,
   presenceEnabled: null as boolean | null,
 }));
 
@@ -67,18 +101,29 @@ vi.mock('../monacoSetup', () => ({}));
 
 vi.mock('@monaco-editor/react', async () => {
   const React = await import('react');
-  const fakeModel = {};
+  const fakeModel = {
+    setValue: (...args: unknown[]) => h.modelSetValue(...args),
+    applyEdits: (...args: unknown[]) => h.modelApplyEdits(...args),
+  };
   const fakeEditor = {
     getModel: () => fakeModel,
     addAction: () => undefined,
-    getLayoutInfo: () => ({ width: 800 }),
+    getLayoutInfo: () => ({ width: 800, height: 400 }),
+    getScrollHeight: () => 1000,
+    getScrollTop: () => 300,
+    revealLineInCenter: (...args: unknown[]) => h.revealLineInCenter(...args),
     onDidLayoutChange: () => undefined,
     onDidFocusEditorText: () => undefined,
     onDidBlurEditorText: () => undefined,
     onKeyDown: () => undefined,
-    onDidChangeCursorPosition: () => undefined,
-    getDomNode: () => null,
-    updateOptions: () => undefined,
+    onDidChangeCursorPosition: (listener: (event: { position: { lineNumber: number } }) => void) => {
+      h.cursorPositionListener = listener;
+    },
+    getDomNode: () => h.editorDomNode,
+    getTargetAtClientPoint: () => ({ position: h.editorPosition }),
+    getPosition: () => h.editorPosition,
+    executeEdits: (...args: unknown[]) => h.executeEdits(...args),
+    updateOptions: (...args: unknown[]) => h.updateOptions(...args),
   };
   const fakeMonaco = {
     KeyMod: { CtrlCmd: 1 },
@@ -93,6 +138,8 @@ vi.mock('@monaco-editor/react', async () => {
     language?: string;
   }) {
     React.useEffect(() => {
+      h.monacoMounts += 1;
+      h.editorDomNode = document.createElement('div');
       props.onMount?.(fakeEditor, fakeMonaco);
       // Mount once per component instance, mirroring @monaco-editor/react
       // (Editor remounts Monaco per file via `key`).
@@ -107,22 +154,26 @@ vi.mock('@monaco-editor/react', async () => {
   return {
     __esModule: true,
     default: MonacoEditorStub,
-    DiffEditor: () => React.createElement('div', { 'data-testid': 'diff-editor' }),
+    DiffEditor: (props: Record<string, unknown>) => {
+      h.diffProps.current = props;
+      return React.createElement('div', { 'data-testid': 'diff-editor' });
+    },
   };
 });
 
 vi.mock('@quarto/preview-runtime', () => ({
-  createFile: vi.fn(),
-  createBinaryFile: vi.fn(),
+  createFile: h.createFile,
+  createBinaryFile: h.createBinaryFile,
   deleteFile: h.deleteFile,
-  renameFile: vi.fn(),
-  createFolder: vi.fn(),
-  deleteFolder: vi.fn(),
+  renameFile: h.renameFile,
+  createFolder: h.createFolder,
+  deleteFolder: h.deleteFolder,
   exportProjectAsZip: vi.fn(),
-  vfsAddFile: vi.fn(),
-  isWasmReady: () => false,
+  vfsAddFile: h.vfsAddFile,
+  isWasmReady: () => h.wasmReady,
   clearCapture: vi.fn(),
   getFileContent: () => 'main-branch-content',
+  getBinaryFileContent: (...args: unknown[]) => h.getBinaryFileContent(...args),
   vfsListFiles: () => ({ success: true, files: [] }),
   // SyncStatusBadge (rendered in the document top bar) reads these.
   getFileHandle: () => null,
@@ -133,16 +184,30 @@ vi.mock('@quarto/preview-runtime', () => ({
 
 // The Automerge sync hook reports content per current file so tests can tell
 // which file Editor believes is selected from the Monaco stub's defaultValue.
-vi.mock('../hooks/useAutomergeSync', () => ({
-  useAutomergeSync: (args: { currentFile: { path: string } | null }) => ({
-    content: `content-for-${args.currentFile?.path ?? 'none'}`,
-    setContent: vi.fn(),
-    applyingRemoteRef: { current: false },
-    handleEditorChange: vi.fn(),
-    handleContentRewrite: vi.fn(),
-    onEditorMount: vi.fn(),
-  }),
-}));
+vi.mock('../hooks/useAutomergeSync', async () => {
+  const React = await import('react');
+  return {
+    useAutomergeSync: (args: {
+      currentFile: FileEntry | null;
+      onContentChange?: (content: string) => void;
+    }) => {
+      h.currentFile = args.currentFile;
+      h.syncArgs = args as unknown as Record<string, unknown>;
+      const content = `content-for-${args.currentFile?.path ?? 'none'}`;
+      React.useEffect(() => {
+        args.onContentChange?.(content);
+      }, [args.onContentChange, content]);
+      return {
+        content,
+        setContent: vi.fn(),
+        applyingRemoteRef: { current: false },
+        handleEditorChange: vi.fn(),
+        handleContentRewrite: h.rewriteContent,
+        onEditorMount: vi.fn(),
+      };
+    },
+  };
+});
 
 // `remoteUsers` must keep its identity across renders, as the real hook's
 // state does: DocumentEditor reports it up to Editor from an effect keyed on
@@ -158,22 +223,26 @@ vi.mock('../hooks/usePresence', () => {
 });
 
 vi.mock('../hooks/useIntelligence', () => ({
-  useIntelligence: () => ({ symbols: [], loading: false, error: null, refresh: vi.fn() }),
+  useIntelligence: () => ({ symbols: h.symbols, loading: false, error: null, refresh: vi.fn() }),
 }));
 
 vi.mock('../hooks/useCursorToSlide', () => ({
-  useCursorToSlide: () => () => null,
+  useCursorToSlide: (astJson: string | null) => {
+    h.cursorAst = astJson;
+    return (line: number) => h.slideForLine?.(line) ?? null;
+  },
 }));
 
 vi.mock('../hooks/useReplayMode', () => ({
   useReplayMode: () => ({
     state: {
-      isActive: false,
+      isActive: h.replayActive,
       historyLength: 0,
-      currentIndex: 0,
+      currentIndex: h.replayIndex,
       isPlaying: false,
       playbackSpeed: 1,
-      currentContent: '',
+      currentContent: h.replayContent,
+      currentHeads: h.replayHeads,
       timestamp: null,
       actor: null,
       chunkActors: [],
@@ -192,7 +261,7 @@ vi.mock('../hooks/useReplayMode', () => ({
       cycleSpeed: vi.fn(),
       getTimestampAtIndex: vi.fn(),
     },
-    isActiveRef: { current: false },
+    isActiveRef: { current: h.replayActive },
   }),
 }));
 
@@ -219,14 +288,35 @@ vi.mock('../hooks/useIntelligenceProviders', () => ({
   useIntelligenceProviders: () => vi.fn(),
 }));
 
-vi.mock('../hooks/useWindowFileDrop', () => ({ useWindowFileDrop: vi.fn() }));
+vi.mock('../hooks/useWindowFileDrop', () => ({
+  useWindowFileDrop: ({
+    enabled,
+    onDrop,
+  }: {
+    enabled: boolean;
+    onDrop: (entries: DroppedEntries) => void;
+  }) => {
+    h.windowDropEnabled = enabled;
+    h.windowDrop = onDrop;
+  },
+}));
 
-vi.mock('../hooks/useSlideThumbnails', () => ({ useSlideThumbnails: () => [] }));
+vi.mock('../hooks/useSlideThumbnails', () => ({
+  useSlideThumbnails: (options: Record<string, unknown>) => {
+    h.thumbnailOptions = options;
+    return options.enabled ? h.thumbnails : h.emptyThumbnails;
+  },
+}));
 
 vi.mock('../services/search', () => ({ useProjectSearch: () => vi.fn() }));
 
-vi.mock('../pandoc/importService', () => ({ importAvailable: () => h.importAvailable }));
-vi.mock('../pandoc/useImportFormats', () => ({ useImportFormats: () => ({ formats: [] }) }));
+vi.mock('../pandoc/importService', () => ({
+  importAvailable: () => h.importAvailable,
+  getImportService: () => ({
+    validateImportSource: vi.fn().mockResolvedValue([]),
+  }),
+}));
+vi.mock('../pandoc/useImportFormats', () => ({ useImportFormats: () => h.importFormats }));
 vi.mock('../pandoc/useDownloadAs', () => ({
   useDownloadAs: () => h.downloadAvailable
     ? {
@@ -259,12 +349,18 @@ vi.mock('../services/localReclamationRuntime', () => ({
 // does (diagnostics, wasm status) without the WASM render pipeline.
 vi.mock('./render/PreviewRouter', async () => {
   const React = await import('react');
+  function PreviewRouterStub(props: Record<string, unknown>) {
+    React.useLayoutEffect(() => {
+      h.previewPropsRef.current = props;
+    });
+    React.useEffect(() => {
+      h.previewMounts += 1;
+    }, []);
+    return React.createElement('div', { 'data-testid': 'preview-router' });
+  }
   return {
     __esModule: true,
-    default: (props: Record<string, unknown>) => {
-      h.previewProps.current = props;
-      return React.createElement('div', { 'data-testid': 'preview-router' });
-    },
+    default: PreviewRouterStub,
   };
 });
 
@@ -276,6 +372,11 @@ import { ViewModeProvider } from './ViewModeContext';
 
 const indexQmd: FileEntry = { path: 'index.qmd', docId: 'doc-index' };
 const otherQmd: FileEntry = { path: 'other.qmd', docId: 'doc-other' };
+const nestedQmd: FileEntry = { path: 'notes/index.qmd', docId: 'doc-nested-index' };
+const indexMd: FileEntry = { path: 'index.md', docId: 'doc-index-md' };
+const otherMd: FileEntry = { path: 'guide.md', docId: 'doc-guide-md' };
+const plainText: FileEntry = { path: 'notes.txt', docId: 'doc-notes' };
+const imageFile: FileEntry = { path: 'diagram.png', docId: 'doc-diagram' };
 
 function editorProps(overrides: Record<string, unknown> = {}) {
   return {
@@ -337,8 +438,74 @@ function makeDiagnostic(overrides: Partial<Diagnostic>): Diagnostic {
   } as Diagnostic;
 }
 
+function fileRoute(filePath: string): Route {
+  return { type: 'file', projectId: 'p1', filePath };
+}
+
+function enableDocumentImport() {
+  h.importAvailable = true;
+  h.importFormats = {
+    formats: [{ id: 'docx', label: 'Word document', extensions: ['.docx'], mimeTypes: [] }],
+    maxSourceBytes: 25 * 1024 * 1024,
+  };
+}
+
+function droppedEntries(...files: File[]): DroppedEntries {
+  return {
+    files: files.map((file) => ({ file, relativePath: file.name })),
+    folders: [],
+  };
+}
+
+function dropFilesOnTree(files: File[]) {
+  fireEvent.drop(screen.getByRole('tree'), {
+    dataTransfer: {
+      files,
+      items: [],
+      types: ['Files'],
+      getData: () => '',
+    },
+  });
+}
+
+function cancelOpenDialog() {
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+}
+
 beforeEach(() => {
-  h.previewProps.current = null;
+  localStorage.removeItem('qh-view-mode');
+  h.previewPropsRef.current = null;
+  h.previewMounts = 0;
+  h.monacoMounts = 0;
+  h.diffProps.current = null;
+  h.currentFile = null;
+  h.syncArgs = null;
+  h.rewriteContent.mockReset();
+  h.createFile.mockReset();
+  h.createBinaryFile.mockReset();
+  h.createBinaryFile.mockImplementation((path: string) => Promise.resolve({ path }));
+  h.renameFile.mockReset();
+  h.createFolder.mockReset();
+  h.deleteFolder.mockReset();
+  h.executeEdits.mockReset();
+  h.editorDomNode = null;
+  h.editorPosition = { lineNumber: 3, column: 7 };
+  h.vfsAddFile.mockReset();
+  h.getBinaryFileContent.mockReset();
+  h.wasmReady = false;
+  h.modelSetValue.mockReset();
+  h.modelApplyEdits.mockReset();
+  h.revealLineInCenter.mockReset();
+  h.updateOptions.mockReset();
+  h.cursorPositionListener = null;
+  h.replayContent = '';
+  h.replayIndex = 0;
+  h.replayHeads = null;
+  h.slideForLine = null;
+  h.cursorAst = null;
+  h.thumbnailOptions = null;
+  h.thumbnails = new Map();
+  h.symbols = [];
   h.branches.branches = [];
   h.branches.activeBranchId = null;
   h.prefs = {};
@@ -348,7 +515,11 @@ beforeEach(() => {
   h.reclaimOpenLocalFile.mockResolvedValue({ reclaimedDocumentIds: [] });
   h.localEditor = false;
   h.importAvailable = false;
+  h.importFormats = { formats: [], maxSourceBytes: 25 * 1024 * 1024 };
   h.downloadAvailable = false;
+  h.replayActive = false;
+  h.windowDrop = null;
+  h.windowDropEnabled = false;
   h.presenceEnabled = null;
 });
 
@@ -357,8 +528,8 @@ afterEach(cleanup);
 // ---- 1. default file selection ---------------------------------------------
 
 describe('Editor default file selection', () => {
-  it('selects the default file when the project files arrive after mount', () => {
-    const { rerenderWith } = renderEditor({ files: [] });
+  it('selects late-arriving default files without replaying initial route replacement', () => {
+    const { props, rerenderWith } = renderEditor({ files: [] });
 
     // Nothing to select yet: no file is current, so no editor buffer.
     expect(screen.queryByTestId('monaco-editor')).toBeNull();
@@ -367,14 +538,536 @@ describe('Editor default file selection', () => {
 
     // index.qmd is the preferred default.
     expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-index.qmd');
+    expect(props.onNavigateToFile).not.toHaveBeenCalled();
   });
 
-  it('keeps the current file when files change and one is already selected', () => {
+  it.each([
+    {
+      label: 'any .qmd ahead of index.md, other Markdown, and the first file',
+      files: [plainText, otherMd, indexMd, otherQmd],
+      expected: 'other.qmd',
+    },
+    {
+      label: 'index.md ahead of other Markdown and the first file',
+      files: [plainText, otherMd, indexMd],
+      expected: 'index.md',
+    },
+    {
+      label: 'any .md ahead of the first file',
+      files: [plainText, otherMd],
+      expected: 'guide.md',
+    },
+    {
+      label: 'the first file when no Quarto or Markdown source exists',
+      files: [plainText, { path: 'other.txt', docId: 'doc-other-text' }],
+      expected: 'notes.txt',
+    },
+  ])('selects $label', ({ files, expected }) => {
+    renderEditor({ files });
+
+    expect(screen.getByTestId('monaco-editor').textContent).toBe(`content-for-${expected}`);
+  });
+
+  it('uses an explicit initial file route instead of a higher-priority default', () => {
+    const { props } = renderEditor({
+      files: [plainText, otherMd, indexMd, otherQmd, indexQmd],
+      route: fileRoute(otherMd.path),
+    });
+
+    expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-guide.md');
+    expect(props.onNavigateToFile).not.toHaveBeenCalled();
+  });
+
+  it('keeps the first late-arriving selection as higher-priority defaults arrive', () => {
+    const { props, rerenderWith } = renderEditor({ files: [] });
+
+    rerenderWith({ files: [plainText] });
+    expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-notes.txt');
+
+    rerenderWith({ files: [plainText, otherMd, indexMd] });
+    expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-notes.txt');
+
+    rerenderWith({ files: [plainText, otherMd, indexMd, otherQmd, indexQmd] });
+    expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-notes.txt');
+    expect(props.onNavigateToFile).not.toHaveBeenCalled();
+  });
+
+  it('retains the selected object when files change without displacement by a default', () => {
     const { rerenderWith } = renderEditor({ files: [otherQmd] });
     expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-other.qmd');
+    expect(h.currentFile).toBe(otherQmd);
 
-    rerenderWith({ files: [otherQmd, indexQmd] });
+    const refreshedOtherQmd = { ...otherQmd, docId: 'doc-refreshed-other' };
+    rerenderWith({ files: [refreshedOtherQmd, indexQmd] });
     expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-other.qmd');
+    expect(h.currentFile).toBe(otherQmd);
+
+    rerenderWith({ files: [indexQmd] });
+    expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-other.qmd');
+    expect(h.currentFile).toBe(otherQmd);
+  });
+});
+
+// ---- route navigation ------------------------------------------------------
+
+describe('Editor route navigation', () => {
+  it('replaces a project-only route with the initial default file exactly once', () => {
+    const { props, rerenderWith } = renderEditor();
+
+    expect(props.onNavigateToFile).toHaveBeenCalledTimes(1);
+    expect(props.onNavigateToFile).toHaveBeenCalledWith('index.qmd', { replace: true });
+
+    rerenderWith({ route: { type: 'project', projectId: 'p1' } as Route });
+    expect(props.onNavigateToFile).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses replace without anchor intent for sidebar selection', () => {
+    const { props } = renderEditor({
+      files: [indexQmd, otherQmd],
+      route: fileRoute('index.qmd'),
+    });
+
+    fireEvent.click(screen.getByRole('treeitem', { name: /other.qmd/ }));
+
+    expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-other.qmd');
+    expect(props.onNavigateToFile).toHaveBeenCalledTimes(1);
+    expect(props.onNavigateToFile).toHaveBeenCalledWith('other.qmd', { replace: true });
+  });
+
+  it('uses push history and forwards anchor intent for preview link navigation', () => {
+    const { props } = renderEditor({
+      files: [indexQmd, otherQmd],
+      route: fileRoute('index.qmd'),
+    });
+
+    act(() => {
+      (h.previewPropsRef.current as {
+        onFileChange: (file: FileEntry, anchor?: string) => void;
+      }).onFileChange(otherQmd, 'results');
+    });
+
+    expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-other.qmd');
+    expect(props.onNavigateToFile).toHaveBeenCalledTimes(1);
+    expect(props.onNavigateToFile).toHaveBeenCalledWith('other.qmd', {
+      anchor: 'results',
+      replace: false,
+    });
+  });
+
+  it('applies browser route changes without navigating the route again', async () => {
+    const { props, rerenderWith } = renderEditor({
+      files: [indexQmd, otherQmd],
+      route: fileRoute('index.qmd'),
+    });
+
+    rerenderWith({ route: fileRoute('other.qmd') });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-other.qmd');
+    });
+    expect(props.onNavigateToFile).not.toHaveBeenCalled();
+  });
+
+  it('falls back for a missing initial route without switching when that target arrives later', () => {
+    const { props, rerenderWith } = renderEditor({
+      files: [indexQmd],
+      route: fileRoute('other.qmd'),
+    });
+    expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-index.qmd');
+
+    rerenderWith({ files: [indexQmd, otherQmd] });
+
+    expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-index.qmd');
+    expect(props.onNavigateToFile).not.toHaveBeenCalled();
+  });
+});
+
+// ---- replay navigation guards ----------------------------------------------
+
+describe('Editor replay navigation guards', () => {
+  it('ignores sidebar file selection during replay', () => {
+    h.replayActive = true;
+    const { props } = renderEditor({
+      files: [indexQmd, otherQmd],
+      route: fileRoute('index.qmd'),
+    });
+
+    fireEvent.click(screen.getByRole('treeitem', { name: /other.qmd/ }));
+
+    expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-index.qmd');
+    expect(props.onNavigateToFile).not.toHaveBeenCalled();
+  });
+
+  it('still allows preview link navigation with push history during replay', () => {
+    h.replayActive = true;
+    const { props } = renderEditor({
+      files: [indexQmd, otherQmd],
+      route: fileRoute('index.qmd'),
+    });
+
+    act(() => {
+      (h.previewPropsRef.current as {
+        onFileChange: (file: FileEntry, anchor?: string) => void;
+      }).onFileChange(otherQmd, 'replay-target');
+    });
+
+    expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-other.qmd');
+    expect(props.onNavigateToFile).toHaveBeenCalledWith('other.qmd', {
+      anchor: 'replay-target',
+      replace: false,
+    });
+  });
+
+  it('still applies browser route changes during replay', async () => {
+    h.replayActive = true;
+    const { props, rerenderWith } = renderEditor({
+      files: [indexQmd, otherQmd],
+      route: fileRoute('index.qmd'),
+    });
+
+    rerenderWith({ route: fileRoute('other.qmd') });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-other.qmd');
+    });
+    expect(props.onNavigateToFile).not.toHaveBeenCalled();
+  });
+
+  it('disables the import picker and ignores picked files during replay', () => {
+    enableDocumentImport();
+    h.replayActive = true;
+    renderEditor({ route: fileRoute('index.qmd') });
+
+    expect(
+      screen.getByRole('button', { name: 'Import document' }).getAttribute('aria-disabled'),
+    ).toBe('true');
+    fireEvent.change(screen.getByTestId('import-file-input'), {
+      target: { files: [new File(['doc'], 'report.docx')] },
+    });
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('takes and ignores window drops during replay', () => {
+    enableDocumentImport();
+    h.replayActive = true;
+    renderEditor({ route: fileRoute('index.qmd') });
+    expect(h.windowDropEnabled).toBe(true);
+
+    act(() => {
+      h.windowDrop!(droppedEntries(new File(['doc'], 'report.docx')));
+    });
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+// ---- import and drop queues -------------------------------------------------
+
+describe('Editor import and drop queues', () => {
+  it('queues picked imports one dialog at a time in the current file folder', async () => {
+    enableDocumentImport();
+    renderEditor({ files: [nestedQmd], route: fileRoute(nestedQmd.path) });
+    const first = new File(['first'], 'first.docx');
+    const second = new File(['second'], 'second.docx');
+
+    fireEvent.change(screen.getByTestId('import-file-input'), {
+      target: { files: [first, second] },
+    });
+
+    const firstDialog = await screen.findByRole('dialog', { name: 'Import first.docx' });
+    expect(
+      within(firstDialog).getByRole('button', { name: 'Choose folder' }).textContent,
+    ).toBe('notes');
+    cancelOpenDialog();
+
+    const secondDialog = await screen.findByRole('dialog', { name: 'Import second.docx' });
+    expect(
+      within(secondDialog).getByRole('button', { name: 'Choose folder' }).textContent,
+    ).toBe('notes');
+    cancelOpenDialog();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('queues dropped imports before a conflicting asset, one dialog at a time', async () => {
+    enableDocumentImport();
+    renderEditor({ files: [indexQmd, otherQmd], route: fileRoute('index.qmd') });
+
+    dropFilesOnTree([
+      new File(['first'], 'first.docx'),
+      new File(['second'], 'second.docx'),
+      new File(['conflict'], 'index.qmd'),
+    ]);
+
+    expect(await screen.findByRole('dialog', { name: 'Import first.docx' })).toBeTruthy();
+    cancelOpenDialog();
+    expect(await screen.findByRole('dialog', { name: 'Import second.docx' })).toBeTruthy();
+    cancelOpenDialog();
+    expect(await screen.findByRole('dialog', { name: 'Add index.qmd' })).toBeTruthy();
+    cancelOpenDialog();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('routes a window drop into the import queue beside the current file', async () => {
+    enableDocumentImport();
+    renderEditor({ files: [nestedQmd], route: fileRoute(nestedQmd.path) });
+
+    act(() => {
+      h.windowDrop!(droppedEntries(new File(['doc'], 'report.docx')));
+    });
+
+    const dialog = await screen.findByRole('dialog', { name: 'Import report.docx' });
+    expect(within(dialog).getByRole('button', { name: 'Choose folder' }).textContent).toBe('notes');
+  });
+});
+
+describe('Editor file creation and renaming', () => {
+  function createFileNamed(name: string) {
+    fireEvent.click(screen.getByRole('button', { name: 'New file' }));
+    const dialog = screen.getByRole('dialog', { name: 'New file' });
+    fireEvent.change(within(dialog).getByLabelText('Filename:'), { target: { value: name } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
+  }
+
+  function renameCurrentFile(name: string) {
+    fireEvent.contextMenu(screen.getByRole('treeitem', { name: /index.qmd/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }));
+    const input = screen.getByDisplayValue('index.qmd');
+    fireEvent.change(input, { target: { value: name } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+  }
+
+  it('creates a text file beside the current file and opens it without navigating the route', async () => {
+    const { props } = renderEditor({ files: [nestedQmd], route: fileRoute(nestedQmd.path) });
+
+    createFileNamed('draft');
+
+    await waitFor(() => {
+      expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-notes/draft.qmd');
+    });
+    expect(h.createFile).toHaveBeenCalledExactlyOnceWith('notes/draft.qmd', '');
+    expect(h.currentFile).toEqual({ path: 'notes/draft.qmd', docId: '' });
+    expect(props.onNavigateToFile).not.toHaveBeenCalled();
+  });
+
+  it('keeps the current file open and only logs a create failure', async () => {
+    const failure = new Error('create failed');
+    h.createFile.mockRejectedValue(failure);
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    renderEditor({ files: [nestedQmd], route: fileRoute(nestedQmd.path) });
+
+    createFileNamed('draft');
+
+    await waitFor(() => expect(consoleError).toHaveBeenCalledWith('Failed to create file:', failure));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-notes/index.qmd');
+    consoleError.mockRestore();
+  });
+
+  it('renames the current file in place without navigating the route', () => {
+    const { props } = renderEditor({ route: fileRoute(indexQmd.path) });
+
+    renameCurrentFile('renamed.qmd');
+
+    expect(h.renameFile).toHaveBeenCalledExactlyOnceWith('index.qmd', 'renamed.qmd');
+    expect(h.currentFile).toEqual({ ...indexQmd, path: 'renamed.qmd' });
+    expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-renamed.qmd');
+    expect(props.onNavigateToFile).not.toHaveBeenCalled();
+  });
+
+  it('keeps the current path and reports a rename failure through console.error and alert', () => {
+    const failure = new Error('rename failed');
+    h.renameFile.mockImplementation(() => { throw failure; });
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const nativeAlert = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    renderEditor({ route: fileRoute(indexQmd.path) });
+
+    renameCurrentFile('renamed.qmd');
+
+    expect(consoleError).toHaveBeenCalledExactlyOnceWith('Failed to rename file:', failure);
+    expect(nativeAlert).toHaveBeenCalledExactlyOnceWith('Failed to rename file: rename failed');
+    expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-index.qmd');
+    nativeAlert.mockRestore();
+    consoleError.mockRestore();
+  });
+});
+
+describe('Editor folder moves', () => {
+  function dropFolderOn(folder: string, target: Element) {
+    fireEvent.drop(target, {
+      dataTransfer: {
+        files: [],
+        items: [],
+        types: ['application/x-hub-folder'],
+        getData: (type: string) => type === 'application/x-hub-folder' ? folder : '',
+      },
+    });
+  }
+
+  it('renames folder contents, moves explicit folder markers, and keeps the current file open', () => {
+    const { props } = renderEditor({
+      files: [nestedQmd],
+      folders: ['archive', 'notes/empty'],
+      route: fileRoute(nestedQmd.path),
+    });
+
+    dropFolderOn('notes', screen.getByRole('treeitem', { name: /archive/ }));
+
+    expect(h.renameFile).toHaveBeenCalledExactlyOnceWith('notes/index.qmd', 'archive/notes/index.qmd');
+    expect(h.createFolder.mock.calls).toEqual([
+      ['archive/notes'],
+      ['archive/notes/empty'],
+    ]);
+    expect(h.deleteFolder.mock.calls).toEqual([
+      ['notes'],
+      ['notes/empty'],
+    ]);
+    expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-archive/notes/index.qmd');
+    expect(props.onNavigateToFile).not.toHaveBeenCalled();
+  });
+
+  it('alerts on a destination conflict without moving files or folder markers', () => {
+    const archivedIndex: FileEntry = { path: 'archive/notes/index.qmd', docId: 'doc-archived' };
+    const nativeAlert = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    renderEditor({
+      files: [nestedQmd, archivedIndex],
+      folders: ['archive', 'archive/notes', 'notes/empty'],
+      route: fileRoute(nestedQmd.path),
+    });
+
+    dropFolderOn('notes', screen.getByRole('treeitem', { name: /archive/ }));
+
+    expect(nativeAlert).toHaveBeenCalledExactlyOnceWith(
+      "Can't move folder: files already exist at archive/notes/…",
+    );
+    expect(h.renameFile).not.toHaveBeenCalled();
+    expect(h.createFolder).not.toHaveBeenCalled();
+    expect(h.deleteFolder).not.toHaveBeenCalled();
+    expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-notes/index.qmd');
+    nativeAlert.mockRestore();
+  });
+});
+
+describe('Editor asset uploads and editor drops', () => {
+  function uploadThroughDialog(file: File) {
+    fireEvent.click(screen.getByRole('button', { name: 'Add asset' }));
+    const dialog = screen.getByRole('dialog', { name: 'Add asset to project' });
+    fireEvent.change(dialog.querySelector('input[type="file"]')!, { target: { files: [file] } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Upload' }));
+  }
+
+  it('uploads a binary asset beside the current file without opening it', async () => {
+    renderEditor({ files: [nestedQmd], route: fileRoute(nestedQmd.path) });
+    const file = new File([new Uint8Array([1, 2, 3])], 'diagram.png', { type: 'image/png' });
+
+    uploadThroughDialog(file);
+
+    await waitFor(() => {
+      expect(h.createBinaryFile).toHaveBeenCalledExactlyOnceWith(
+        'notes/diagram.png',
+        new Uint8Array([1, 2, 3]),
+        'image/png',
+      );
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-notes/index.qmd');
+  });
+
+  it('only logs an upload failure and closes the asset dialog', async () => {
+    const failure = new Error('upload failed');
+    h.createBinaryFile.mockRejectedValue(failure);
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    renderEditor({ files: [nestedQmd], route: fileRoute(nestedQmd.path) });
+
+    uploadThroughDialog(new File(['image'], 'diagram.png', { type: 'image/png' }));
+
+    await waitFor(() => expect(consoleError).toHaveBeenCalledWith('Failed to upload file:', failure));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-notes/index.qmd');
+    consoleError.mockRestore();
+  });
+
+  it('inserts a relative image link for an internal editor drop', () => {
+    renderEditor({ files: [nestedQmd, imageFile], route: fileRoute(nestedQmd.path) });
+
+    fireEvent.drop(h.editorDomNode!, {
+      clientX: 40,
+      clientY: 60,
+      dataTransfer: {
+        files: [],
+        items: [],
+        types: ['application/x-hub-file'],
+        getData: (type: string) => type === 'application/x-hub-file'
+          ? JSON.stringify({ path: imageFile.path, type: 'image' })
+          : '',
+      },
+    });
+
+    expect(h.executeEdits).toHaveBeenCalledExactlyOnceWith('file-drop', [{
+      range: {
+        startLineNumber: 3,
+        startColumn: 7,
+        endLineNumber: 3,
+        endColumn: 7,
+      },
+      text: '![](../diagram.png)',
+      forceMoveMarkers: true,
+    }]);
+    expect(h.createBinaryFile).not.toHaveBeenCalled();
+  });
+
+  it('uploads an external editor image drop and inserts the final returned path', async () => {
+    h.createBinaryFile.mockResolvedValueOnce({ path: 'notes/diagram-final.png' });
+    renderEditor({ files: [nestedQmd], route: fileRoute(nestedQmd.path) });
+    const file = new File(['image'], 'diagram.png', { type: 'image/png' });
+
+    fireEvent.drop(h.editorDomNode!, {
+      clientX: 40,
+      clientY: 60,
+      dataTransfer: { files: [file], items: [], types: ['Files'], getData: () => '' },
+    });
+
+    await waitFor(() => expect(h.createBinaryFile).toHaveBeenCalledWith(
+      'notes/diagram.png',
+      expect.any(Uint8Array),
+      'image/png',
+    ));
+    await waitFor(() => expect(h.executeEdits).toHaveBeenCalledExactlyOnceWith('image-drop', [{
+      range: {
+        startLineNumber: 3,
+        startColumn: 7,
+        endLineNumber: 3,
+        endColumn: 7,
+      },
+      text: '![](diagram-final.png)',
+      forceMoveMarkers: true,
+    }]));
+  });
+
+  it('uploads valid window drops beside the current file and only warns for skipped files', async () => {
+    enableDocumentImport();
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    renderEditor({ files: [nestedQmd], route: fileRoute(nestedQmd.path) });
+    const oversized = new File(['image'], 'oversized.png', { type: 'image/png' });
+    Object.defineProperty(oversized, 'size', { value: 11 * 1024 * 1024 });
+
+    act(() => {
+      h.windowDrop!(droppedEntries(
+        new File(['image'], 'diagram.png', { type: 'image/png' }),
+        oversized,
+      ));
+    });
+
+    await waitFor(() => expect(h.createBinaryFile).toHaveBeenCalledWith(
+      'notes/diagram.png',
+      expect.any(Uint8Array),
+      'image/png',
+    ));
+    expect(consoleWarn).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('[sidebar drop] skipped oversized.png:'),
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+    consoleWarn.mockRestore();
   });
 });
 
@@ -406,6 +1099,143 @@ describe('Editor with no file selected (GH #957)', () => {
     expect(screen.queryByText(/This project has no files yet/)).toBeNull();
     expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-index.qmd');
     expect(screen.getByTestId('preview-router')).toBeTruthy();
+  });
+});
+
+// ---- image and plain-text documents ----------------------------------------
+
+describe('Editor non-preview document layouts', () => {
+  it('shows image bytes in the viewer, re-reads them by version, and unmounts text panes', () => {
+    h.getBinaryFileContent.mockReturnValue({
+      content: new Uint8Array([1, 2, 3]),
+      mimeType: 'image/png',
+    });
+    const { rerenderWith } = renderEditor({
+      files: [imageFile],
+      binaryFileVersions: new Map([[imageFile.path, 1]]),
+    });
+
+    expect(screen.getByTestId('image-viewer')).toBeTruthy();
+    expect(screen.getByRole('img', { name: imageFile.path }).getAttribute('src')).toBe(
+      'data:image/png;base64,AQID',
+    );
+    expect(screen.getByText('3 B')).toBeTruthy();
+    expect(screen.queryByTestId('monaco-editor')).toBeNull();
+    expect(screen.queryByTestId('preview-router')).toBeNull();
+    expect(screen.queryByRole('separator')).toBeNull();
+    expect(h.currentFile).toBeNull();
+    expect(screen.getByRole('button', { name: 'Split view' }).getAttribute('disabled')).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Hide comments' }).getAttribute('disabled')).not.toBeNull();
+
+    rerenderWith({ binaryFileVersions: new Map([[imageFile.path, 2]]) });
+    expect(h.getBinaryFileContent).toHaveBeenCalledTimes(2);
+    expect(h.getBinaryFileContent).toHaveBeenLastCalledWith(imageFile.path);
+  });
+
+  it('keeps a plain-text file in a single editor pane with preview controls disabled', () => {
+    renderEditor({ files: [plainText] });
+
+    expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-notes.txt');
+    expect(screen.queryByTestId('preview-router')).toBeNull();
+    expect(screen.queryByRole('separator')).toBeNull();
+    expect(document.querySelectorAll('.editor-pane')).toHaveLength(1);
+    expect(document.querySelector('.preview-pane')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Split view' }).getAttribute('disabled')).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Hide comments' }).getAttribute('disabled')).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Editing unavailable for this format' }).getAttribute('disabled')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: /Authors overlay/ })).toBeNull();
+  });
+
+  it('preserves the split fraction through empty, image, plain-text, and source/preview layouts', async () => {
+    h.getBinaryFileContent.mockReturnValue({
+      content: new Uint8Array([1, 2, 3]),
+      mimeType: 'image/png',
+    });
+    const { rerenderWith } = renderEditor({ files: [indexQmd] });
+    const previewPreset = () => screen.getByRole('button', { name: 'Preview view' });
+    const expectPreviewFraction = () => {
+      expect(previewPreset().getAttribute('aria-pressed')).toBe('true');
+    };
+
+    fireEvent.click(previewPreset());
+    expectPreviewFraction();
+    expect((document.querySelector('.editor-pane') as HTMLElement).style.flex).toBe('0.15 1 0%');
+    expect((document.querySelector('.preview-pane') as HTMLElement).style.flex).toBe('0.85 1 0%');
+
+    const confirmation = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    fireEvent.contextMenu(screen.getByRole('treeitem', { name: /index.qmd/ }));
+    rerenderWith({ files: [] });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    confirmation.mockRestore();
+
+    expect(screen.getByTestId('no-file-empty-state')).toBeTruthy();
+    expect(screen.queryByRole('separator')).toBeNull();
+    expectPreviewFraction();
+
+    rerenderWith({ files: [imageFile, plainText] });
+    expect(screen.getByTestId('image-viewer')).toBeTruthy();
+    expect(screen.queryByRole('separator')).toBeNull();
+    expectPreviewFraction();
+
+    fireEvent.click(screen.getByRole('treeitem', { name: /notes.txt/ }));
+    expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-notes.txt');
+    expect(screen.queryByTestId('preview-router')).toBeNull();
+    expect(screen.queryByRole('separator')).toBeNull();
+    expectPreviewFraction();
+
+    rerenderWith({ files: [imageFile, plainText, indexQmd] });
+    fireEvent.click(screen.getByRole('treeitem', { name: /index.qmd/ }));
+    expect(screen.getByTestId('preview-router')).toBeTruthy();
+    expect(screen.getByRole('separator')).toBeTruthy();
+    expectPreviewFraction();
+    expect((document.querySelector('.editor-pane') as HTMLElement).style.flex).toBe('0.15 1 0%');
+    expect((document.querySelector('.preview-pane') as HTMLElement).style.flex).toBe('0.85 1 0%');
+  });
+});
+
+describe('Editor fullscreen preview', () => {
+  it('unmounts and remounts the editor and header without remounting the preview', () => {
+    renderEditor();
+    const preview = screen.getByTestId('preview-router');
+    expect(document.querySelector('.header-wrapper')).not.toBeNull();
+    expect(h.monacoMounts).toBe(1);
+    expect(h.previewMounts).toBe(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Fullscreen preview' }));
+
+    expect(screen.queryByTestId('monaco-editor')).toBeNull();
+    expect(document.querySelector('.editor-pane')).toBeNull();
+    expect(document.querySelector('.header-wrapper')).toBeNull();
+    expect(screen.getByTestId('preview-router')).toBe(preview);
+    expect(h.monacoMounts).toBe(1);
+    expect(h.previewMounts).toBe(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Exit fullscreen preview' }));
+
+    expect(screen.getByTestId('monaco-editor')).toBeTruthy();
+    expect(document.querySelector('.editor-pane')).not.toBeNull();
+    expect(document.querySelector('.header-wrapper')).not.toBeNull();
+    expect(screen.getByTestId('preview-router')).toBe(preview);
+    expect(h.monacoMounts).toBe(2);
+    expect(h.previewMounts).toBe(1);
+  });
+
+  it('drops focus to body when the activated entry and exit buttons unmount', () => {
+    renderEditor();
+    const enter = screen.getByRole('button', { name: 'Fullscreen preview' });
+    enter.focus();
+    expect(document.activeElement).toBe(enter);
+
+    fireEvent.click(enter);
+
+    expect(document.activeElement).toBe(document.body);
+    const exit = screen.getByRole('button', { name: 'Exit fullscreen preview' });
+    exit.focus();
+    expect(document.activeElement).toBe(exit);
+
+    fireEvent.click(exit);
+
+    expect(document.activeElement).toBe(document.body);
   });
 });
 
@@ -458,7 +1288,7 @@ describe('Editor file sidebar "Copy share link"', () => {
 describe('Editor diagnostics', () => {
   it('writes located diagnostics as Monaco markers and shows unlocated in the banner', async () => {
     renderEditor();
-    await waitFor(() => expect(h.previewProps.current).toBeTruthy());
+    await waitFor(() => expect(h.previewPropsRef.current).toBeTruthy());
 
     const unlocated = makeDiagnostic({ title: 'Render failed globally', problem: 'boom' });
     const located = makeDiagnostic({
@@ -469,7 +1299,7 @@ describe('Editor diagnostics', () => {
     });
 
     act(() => {
-      (h.previewProps.current as { onDiagnosticsChange: (d: Diagnostic[]) => void })
+      (h.previewPropsRef.current as { onDiagnosticsChange: (d: Diagnostic[]) => void })
         .onDiagnosticsChange([unlocated, located]);
     });
 
@@ -490,7 +1320,7 @@ describe('Editor diagnostics', () => {
 
     // Clearing diagnostics clears both the banner and the markers.
     act(() => {
-      (h.previewProps.current as { onDiagnosticsChange: (d: Diagnostic[]) => void })
+      (h.previewPropsRef.current as { onDiagnosticsChange: (d: Diagnostic[]) => void })
         .onDiagnosticsChange([]);
     });
     expect(screen.queryByText('Render failed globally')).toBeNull();
@@ -540,6 +1370,254 @@ describe('Editor compare-with-main', () => {
   });
 });
 
+// ---- document/preview coordination ------------------------------------------
+
+describe('Editor comments and attribution', () => {
+  it('maps preview comments to the badge and forwards the selected display mode', () => {
+    renderEditor();
+    const comments: RenderComment[] = [
+      { text: 'First comment' },
+      { text: 'Second comment', author: 'Ada' },
+    ];
+
+    act(() => {
+      (h.previewPropsRef.current as { onCommentsChange: (comments: RenderComment[]) => void })
+        .onCommentsChange(comments);
+    });
+
+    expect(screen.getByLabelText('2 outstanding comments').textContent).toBe('2');
+    fireEvent.click(screen.getByRole('button', { name: 'Expand comments' }));
+    expect(h.previewPropsRef.current?.commentsMode).toBe('expand');
+    fireEvent.click(screen.getByRole('button', { name: 'Hide comments' }));
+    expect(h.previewPropsRef.current?.commentsMode).toBe('hide');
+    fireEvent.click(screen.getByRole('button', { name: 'Show comments' }));
+    expect(h.previewPropsRef.current?.commentsMode).toBe('show');
+
+    act(() => {
+      (h.previewPropsRef.current as { onCommentsChange: (comments: RenderComment[]) => void })
+        .onCommentsChange([]);
+    });
+    expect(screen.queryByLabelText(/outstanding comment/)).toBeNull();
+  });
+
+  it('enables attribution for a React preview and wires toggle, identities, and generating state', () => {
+    const identities = { actor1: { name: 'Ada Lovelace', color: '#123456' } };
+    renderEditor({ identities });
+
+    expect(screen.queryByRole('button', { name: /Authors overlay/ })).toBeNull();
+    act(() => {
+      (h.previewPropsRef.current as { onFormatChange: (format: string) => void })
+        .onFormatChange('q2-preview');
+    });
+
+    const authors = screen.getByRole('button', { name: 'Authors overlay off' });
+    fireEvent.click(authors);
+    expect(h.previewPropsRef.current?.attributionOn).toBe(true);
+    expect(h.previewPropsRef.current?.identities).toBe(identities);
+    expect(screen.getByRole('button', { name: 'Authors overlay on' }).getAttribute('aria-pressed')).toBe('true');
+
+    act(() => {
+      (h.previewPropsRef.current as { onAttributionGeneratingChange: (generating: boolean) => void })
+        .onAttributionGeneratingChange(true);
+    });
+    const generating = screen.getByRole('button', { name: 'Authors overlay on' });
+    expect(generating.getAttribute('aria-busy')).toBe('true');
+    expect(generating.className).toContain('replay-drawer__attribution--generating');
+
+    act(() => {
+      (h.previewPropsRef.current as { onAttributionGeneratingChange: (generating: boolean) => void })
+        .onAttributionGeneratingChange(false);
+    });
+    expect(screen.getByRole('button', { name: 'Authors overlay on' }).getAttribute('aria-busy')).toBeNull();
+  });
+});
+
+describe('Editor slides and thumbnails', () => {
+  it('feeds AST, readiness, format, and content versions to thumbnails shown in the outline', () => {
+    const range = {
+      start: { line: 5, character: 0 },
+      end: { line: 5, character: 7 },
+    };
+    h.symbols = [{
+      name: 'Results',
+      kind: 'string',
+      range,
+      selectionRange: range,
+      children: [],
+    }];
+    h.thumbnails = new Map([[5, 'data:image/png;base64,slide']]);
+    renderEditor();
+
+    expect(screen.queryByRole('img', { name: 'Thumbnail for Results' })).toBeNull();
+    act(() => {
+      const props = h.previewPropsRef.current as {
+        onWasmStatusChange: (status: 'ready', error: null) => void;
+        onFormatChange: (format: string) => void;
+        onAstChange: (ast: string) => void;
+      };
+      props.onWasmStatusChange('ready', null);
+      props.onFormatChange('revealjs');
+      props.onAstChange('deck-json');
+    });
+
+    expect(h.thumbnailOptions).toMatchObject({
+      astJson: 'deck-json',
+      currentFilePath: 'index.qmd',
+      previewReady: true,
+      contentVersion: 1,
+      enabled: true,
+    });
+    expect(h.cursorAst).toBe('deck-json');
+    expect(screen.getByRole('img', { name: 'Thumbnail for Results' }).getAttribute('src')).toBe(
+      'data:image/png;base64,slide',
+    );
+
+    act(() => {
+      (h.previewPropsRef.current as { onAstChange: (ast: string) => void })
+        .onAstChange('updated-deck-json');
+    });
+    expect(h.thumbnailOptions).toMatchObject({
+      astJson: 'updated-deck-json',
+      contentVersion: 2,
+      enabled: true,
+    });
+  });
+
+  it('maps Monaco cursor lines and manual preview navigation to the current slide', () => {
+    h.slideForLine = vi.fn((line: number) => line === 7 ? 4 : null);
+    renderEditor();
+
+    act(() => {
+      (h.previewPropsRef.current as { onAstChange: (ast: string) => void })
+        .onAstChange('deck-json');
+    });
+    expect(h.cursorAst).toBe('deck-json');
+
+    act(() => {
+      h.cursorPositionListener!({ position: { lineNumber: 8 } });
+    });
+    expect(h.slideForLine).toHaveBeenCalledWith(7);
+    expect(h.previewPropsRef.current?.currentSlideIndex).toBe(4);
+
+    act(() => {
+      (h.previewPropsRef.current as { onSlideChange: (index: number) => void }).onSlideChange(2);
+    });
+    expect(h.previewPropsRef.current?.currentSlideIndex).toBe(2);
+  });
+});
+
+describe('Editor branch preview and compare wiring', () => {
+  it('binds the active branch to sync and attribution and compares its content with main', async () => {
+    h.prefs.documentBranches = true;
+    h.branches.branches = [{ id: 'b1', name: 'draft', createdAt: 0 }];
+    h.branches.activeBranchId = 'b1';
+    renderEditor();
+
+    expect(h.syncArgs?.activeBranchId).toBe('b1');
+    expect(h.presenceEnabled).toBe(false);
+    expect(h.previewPropsRef.current?.attributionBranchId).toBe('b1');
+
+    fireEvent.click(await screen.findByRole('button', { name: /compare with main/i }));
+
+    expect(screen.getByTestId('diff-editor')).toBeTruthy();
+    expect(screen.queryByTestId('monaco-editor')).toBeNull();
+    expect(h.diffProps.current).toMatchObject({
+      original: 'main-branch-content',
+      modified: 'content-for-index.qmd',
+      language: 'qmd',
+      options: { readOnly: true, renderSideBySide: true },
+    });
+  });
+});
+
+describe('Editor preview content rewriting', () => {
+  it('forwards a preview AST rewrite through the mounted document editor handle', () => {
+    renderEditor();
+
+    act(() => {
+      (h.previewPropsRef.current as { onContentRewrite: (content: string) => void })
+        .onContentRewrite('# Rewritten from preview');
+    });
+
+    expect(h.rewriteContent).toHaveBeenCalledExactlyOnceWith('# Rewritten from preview');
+  });
+});
+
+describe('Editor replay document and preview restoration', () => {
+  it('applies replay steps to Monaco and VFS, scrolls through registered callbacks, and restores live VFS on exit', async () => {
+    h.wasmReady = true;
+    const fileContents = new Map([[indexQmd.path, 'live-content']]);
+    const { rerenderWith } = renderEditor({ fileContents });
+    const replayScroll = vi.fn();
+    const setScrollRatio = vi.fn();
+    act(() => {
+      const props = h.previewPropsRef.current as {
+        onRegisterReplayScroll: (fn: (line: number) => void) => void;
+        onRegisterSetScrollRatio: (fn: (ratio: number) => void) => void;
+      };
+      props.onRegisterReplayScroll(replayScroll);
+      props.onRegisterSetScrollRatio(setScrollRatio);
+    });
+
+    h.replayActive = true;
+    h.replayContent = 'first\nold\nlast';
+    h.replayIndex = 1;
+    h.replayHeads = ['head-1'];
+    rerenderWith({});
+
+    expect(h.modelSetValue).toHaveBeenCalledExactlyOnceWith('first\nold\nlast');
+    expect(h.modelApplyEdits).not.toHaveBeenCalled();
+    expect(h.updateOptions).toHaveBeenLastCalledWith({ readOnly: true, domReadOnly: true });
+    expect(h.previewPropsRef.current?.content).toBe('first\nold\nlast');
+    expect(h.previewPropsRef.current?.attributionHeads).toEqual(['head-1']);
+    expect(h.vfsAddFile).toHaveBeenLastCalledWith(indexQmd.path, 'first\nold\nlast');
+    expect(replayScroll).toHaveBeenLastCalledWith(1);
+
+    h.replayContent = 'first\nnew\nlast';
+    h.replayIndex = 2;
+    h.replayHeads = ['head-2'];
+    rerenderWith({});
+
+    expect(h.modelSetValue).toHaveBeenCalledTimes(1);
+    expect(h.modelApplyEdits).toHaveBeenCalledTimes(1);
+    expect(h.revealLineInCenter).toHaveBeenLastCalledWith(2);
+    expect(h.previewPropsRef.current?.content).toBe('first\nnew\nlast');
+    expect(h.previewPropsRef.current?.attributionHeads).toEqual(['head-2']);
+    expect(h.vfsAddFile).toHaveBeenLastCalledWith(indexQmd.path, 'first\nnew\nlast');
+    expect(replayScroll).toHaveBeenLastCalledWith(2);
+    await waitFor(() => expect(setScrollRatio).toHaveBeenCalledWith(0.5));
+
+    h.replayActive = false;
+    h.replayHeads = null;
+    rerenderWith({});
+
+    expect(h.vfsAddFile).toHaveBeenLastCalledWith(indexQmd.path, 'live-content');
+    expect(h.syncArgs?.replayIsActive).toBe(false);
+    expect(h.updateOptions).toHaveBeenLastCalledWith({ readOnly: false, domReadOnly: false });
+    expect(h.previewPropsRef.current?.content).toBe('content-for-index.qmd');
+    expect(h.previewPropsRef.current?.attributionHeads).toBeNull();
+  });
+});
+
+describe('Editor preview scroll registration', () => {
+  it('uses the registered line scroller for Markdown summary navigation', () => {
+    localStorage.setItem('qh-view-mode', 'preview');
+    renderEditor();
+    const scrollToLine = vi.fn();
+    act(() => {
+      (h.previewPropsRef.current as {
+        onRegisterScrollToLine: (fn: (line: number) => void) => void;
+      }).onRegisterScrollToLine(scrollToLine);
+    });
+
+    const summary = document.querySelector('.markdown-summary');
+    expect(summary).not.toBeNull();
+    fireEvent.click(summary!, { clientY: 25 });
+
+    expect(scrollToLine).toHaveBeenCalledExactlyOnceWith(3);
+  });
+});
+
 describe('Editor local capabilities', () => {
   const captures = {
     'index.qmd': { captureDocId: 'automerge:capture-1', state: 'done' },
@@ -581,9 +1659,9 @@ describe('Editor local capabilities', () => {
     expect(screen.getByRole('button', { name: 'Export ZIP' })).toBeTruthy();
     expect(screen.queryByText('Sync Server')).toBeNull();
 
-    await waitFor(() => expect(h.previewProps.current).toBeTruthy());
+    await waitFor(() => expect(h.previewPropsRef.current).toBeTruthy());
     act(() => {
-      (h.previewProps.current as { onFormatChange: (format: string) => void })
+      (h.previewPropsRef.current as { onFormatChange: (format: string) => void })
         .onFormatChange('q2-preview');
     });
     expect(screen.queryByRole('button', { name: 'Open printable version in a new tab' })).toBeNull();
@@ -613,9 +1691,9 @@ describe('Editor local capabilities', () => {
     fireEvent.click(screen.getByRole('button', { name: /PROJECT/ }));
     expect(screen.getByText('Sync Server')).toBeTruthy();
 
-    await waitFor(() => expect(h.previewProps.current).toBeTruthy());
+    await waitFor(() => expect(h.previewPropsRef.current).toBeTruthy());
     act(() => {
-      (h.previewProps.current as { onFormatChange: (format: string) => void })
+      (h.previewPropsRef.current as { onFormatChange: (format: string) => void })
         .onFormatChange('q2-preview');
     });
     expect(screen.getByRole('button', { name: 'Open printable version in a new tab' })).toBeTruthy();
@@ -627,9 +1705,9 @@ describe('Editor local capabilities', () => {
 });
 
 describe('Editor file deletion', () => {
-  async function deleteCurrentFile() {
+  async function deleteCurrentFile(path = 'index.qmd') {
     const confirmation = vi.spyOn(window, 'confirm').mockReturnValue(true);
-    fireEvent.contextMenu(screen.getByRole('treeitem', { name: /index.qmd/ }));
+    fireEvent.contextMenu(screen.getByRole('treeitem', { name: new RegExp(path) }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
     confirmation.mockRestore();
   }
@@ -675,5 +1753,14 @@ describe('Editor file deletion', () => {
     expect(h.deleteFile).toHaveBeenCalledWith('index.qmd');
     expect(h.reclaimOpenLocalFile).not.toHaveBeenCalled();
     expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-other.qmd');
+  });
+
+  it('uses the default order for the fallback after deleting the current file', async () => {
+    renderEditor({ files: [plainText, otherMd, indexMd, indexQmd] });
+
+    await deleteCurrentFile();
+
+    expect(h.deleteFile).toHaveBeenCalledWith('index.qmd');
+    expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-index.md');
   });
 });

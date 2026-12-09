@@ -28,8 +28,7 @@ export default mergeConfig(
       deps: {
         inline: ['@monaco-editor/react'],
       },
-      // Pass even when no test files are found (initially)
-      passWithNoTests: true,
+      passWithNoTests: false,
       // Coverage configuration
       coverage: {
         provider: 'v8',
