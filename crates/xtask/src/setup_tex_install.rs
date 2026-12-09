@@ -177,10 +177,15 @@ fn a_stalled_primary_is_stopped_at_its_budget_and_the_fallback_installs() {
     assert_eq!(f.installed(), ["framed", "animate"]);
     let pid = f.read("stalled.pid").trim().to_owned();
     assert!(!pid.is_empty(), "the stall never started: {}", text(&out));
-    let alive = Command::new("kill")
-        .args(["-0", &pid])
-        .status()
-        .unwrap()
-        .success();
-    assert!(!alive, "the stalled child {pid} outlived the attempt");
+    // Gone, or a zombie not yet reaped by its new parent (the kill orphans it): either way it
+    // can no longer touch the tree. `kill -0` would also succeed on a zombie.
+    let ps = Command::new("ps")
+        .args(["-o", "stat=", "-p", &pid])
+        .output()
+        .unwrap();
+    let state = String::from_utf8_lossy(&ps.stdout).trim().to_owned();
+    assert!(
+        state.is_empty() || state.starts_with('Z'),
+        "the stalled child {pid} outlived the attempt (state {state})"
+    );
 }
