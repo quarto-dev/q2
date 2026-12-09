@@ -496,6 +496,18 @@ fn clean_block_into(mut block: Block, cx: &ViewContext, out: &mut Vec<Block>) {
             }
             sanitize_attr(&mut fig.attr, &mut fig.attr_source);
             fig.content = build_llms_view(std::mem::take(&mut fig.content), cx);
+            // crossref-render puts a standalone figure's lone image in a
+            // Para for the HTML theme (GH #1500); restore the source's
+            // Plain so the markdown writer emits `![caption](img)`.
+            if let [Block::Paragraph(_)] = fig.content.as_slice()
+                && let Some(Block::Paragraph(p)) = fig.content.pop()
+            {
+                fig.content
+                    .push(Block::Plain(quarto_pandoc_types::block::Plain {
+                        content: p.content,
+                        source_info: p.source_info,
+                    }));
+            }
             if let Some(short) = &mut fig.caption.short {
                 clean_inlines(short, cx);
             }

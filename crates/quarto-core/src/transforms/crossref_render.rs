@@ -38,7 +38,7 @@
 //! a format-specific pipeline.
 
 use quarto_pandoc_types::attr::{Attr, AttrSourceInfo, TargetSourceInfo};
-use quarto_pandoc_types::block::{Block, Blocks, Div, Figure, Header, Plain};
+use quarto_pandoc_types::block::{Block, Blocks, Div, Figure, Header, Paragraph, Plain};
 use quarto_pandoc_types::caption::Caption;
 use quarto_pandoc_types::custom::{CustomNode, Slot};
 use quarto_pandoc_types::inline::{Inline, Inlines, Link, Space, Span, Str};
@@ -349,6 +349,24 @@ fn wrap_standalone_figure(mut f: Figure) -> Block {
         ),
         None => ("center".to_string(), None, Vec::new()),
     };
+    // Q1 `htmlImageFigure` puts the image in a Para (`<figure><p><img>`);
+    // the theme's `.quarto-figure-<align> > figure > p` rule aligns it
+    // (GH #1500). A captioned `![cap](img)` arrives as a lone Plain.
+    if let [Block::Plain(p)] = f.content.as_mut_slice()
+        && match p.content.as_slice() {
+            [Inline::Image(_)] => true,
+            [Inline::Link(l)] => matches!(l.content.as_slice(), [Inline::Image(_)]),
+            _ => false,
+        }
+    {
+        let Block::Plain(p) = f.content.remove(0) else {
+            unreachable!("matched above");
+        };
+        f.content.push(Block::Paragraph(Paragraph {
+            content: p.content,
+            source_info: p.source_info,
+        }));
+    }
     let id = std::mem::take(&mut f.attr.0);
     let mut classes = vec![
         "quarto-figure".to_string(),
@@ -2361,6 +2379,17 @@ mod tests {
         assert!(
             !f.attr.2.keys().any(|k| k.starts_with("data-qf-")),
             "no float kvs on a standalone figure"
+        );
+        // GH #1500: the lone image sits in a Para (`<figure><p><img>`), as
+        // in Q1's `htmlImageFigure`, so the theme's
+        // `.quarto-figure-<align> > figure > p` rule aligns it.
+        assert!(
+            matches!(
+                f.content.as_slice(),
+                [Block::Paragraph(p)] if matches!(p.content.as_slice(), [Inline::Image(_)])
+            ),
+            "the figure's lone image should be wrapped in a Para: {:?}",
+            f.content
         );
     }
 
