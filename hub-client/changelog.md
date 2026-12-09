@@ -30,6 +30,7 @@ WASM rebuild is needed for a changelog-only edit.
 ### 2026-12-09
 
 - [`f3d5906b6`](https://github.com/quarto-dev/q2/commits/f3d5906b6): `build:wasm` skips the build when CI restored the WASM from cache
+- [`5bbd5f73e`](https://github.com/quarto-dev/q2/commits/5bbd5f73e): Editor split panes can now be resized with the keyboard, and fullscreen preview moves focus into the preview and restores it to the header on exit
 
 ### 2026-12-07
 
