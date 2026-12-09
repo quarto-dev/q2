@@ -96,7 +96,7 @@ fn lua_print_does_not_corrupt_the_report() {
     write(
         dir.path(),
         "noisy.lua",
-        "print('{\"x\":')\nio.write('{\"y\":')\n",
+        "print('{\"x\":')\nio.write('{\"y\":')\nprint('NOISY-FILTER-RAN')\n",
     );
     write(
         dir.path(),
@@ -106,8 +106,23 @@ fn lua_print_does_not_corrupt_the_report() {
 
     let output = call_test(dir.path(), &["--json", "report.json", "noisy.qmd"]);
     assert!(output.status.success(), "{}", text(&output));
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("NOISY-FILTER-RAN"),
+        "the filter's print must reach stdout: {}",
+        text(&output)
+    );
     let report = read_report(&dir.path().join("report.json"));
     assert_eq!(report["files"][0]["status"], "passed");
+}
+
+#[test]
+fn usage_error_removes_a_stale_report() {
+    let dir = TempDir::new().unwrap();
+    let report = write(dir.path(), "r.json", "{\"stale\":true}");
+
+    let output = call_test(dir.path(), &["--json", "r.json"]);
+    assert!(!output.status.success(), "{}", text(&output));
+    assert!(!report.exists(), "the stale report must be gone");
 }
 
 #[test]

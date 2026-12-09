@@ -78,11 +78,19 @@ impl Assertion for EnsurePdfMetadata {
     }
 
     fn polarity(&self) -> Polarity {
+        // An empty expectation matches anything, so it proves nothing.
+        let set =
+            |field: &Option<String>| usize::from(field.as_deref().is_some_and(|s| !s.is_empty()));
         Polarity {
-            positive: usize::from(self.expected.title.is_some())
-                + usize::from(self.expected.author.is_some())
-                + usize::from(self.expected.creator.is_some())
-                + self.expected.keywords.len(),
+            positive: set(&self.expected.title)
+                + set(&self.expected.author)
+                + set(&self.expected.creator)
+                + self
+                    .expected
+                    .keywords
+                    .iter()
+                    .filter(|k| !k.is_empty())
+                    .count(),
             negative: 0,
         }
     }

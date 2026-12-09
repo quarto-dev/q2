@@ -228,9 +228,13 @@ impl Assertion for EnsurePdfTextPositions {
     }
 
     fn polarity(&self) -> Polarity {
+        // A subject-only entry just requires its subject to be found, in
+        // either list, so it is positive.
+        let subject_only =
+            |list: &[PositionAssertion]| list.iter().filter(|a| a.relation.is_none()).count();
         Polarity {
-            positive: self.assertions.len(),
-            negative: self.no_match_assertions.len(),
+            positive: self.assertions.len() + subject_only(&self.no_match_assertions),
+            negative: self.no_match_assertions.len() - subject_only(&self.no_match_assertions),
         }
     }
 

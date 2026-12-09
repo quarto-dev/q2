@@ -49,11 +49,9 @@ fn parse_args(args: Vec<String>) -> Result<(Option<PathBuf>, Vec<PathBuf>)> {
 
 pub fn execute(args: Vec<String>) -> Result<()> {
     let (report_path, paths) = parse_args(args)?;
-    if paths.is_empty() {
-        return Err(anyhow!("{USAGE}"));
-    }
 
-    // A report left by an earlier run must never be read as this one's.
+    // A report left by an earlier run must never be read as this one's, even
+    // when this run ends in a usage error.
     if let Some(report_path) = &report_path {
         match std::fs::remove_file(report_path) {
             Ok(()) => {}
@@ -75,6 +73,10 @@ pub fn execute(args: Vec<String>) -> Result<()> {
                 dir.display()
             ));
         }
+    }
+
+    if paths.is_empty() {
+        return Err(anyhow!("{USAGE}"));
     }
 
     // Validate that all files exist
