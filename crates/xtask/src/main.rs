@@ -57,6 +57,7 @@ mod pandoc_check;
 mod pull_extension_subtree;
 mod render_corpus_diff;
 mod seed_target;
+mod setup_tex_install;
 mod setup_tex_verify;
 mod stage_doc_examples;
 mod switch_task;
@@ -473,9 +474,10 @@ enum Command {
         /// The ledger file (`QUARTO_SKIP_LEDGER`); a missing file is an empty ledger.
         ledger: std::path::PathBuf,
 
-        /// The allowlist of gates whose skips are permitted.
+        /// An allowlist of gates whose skips are permitted. Repeat it to combine several;
+        /// the gates of every list are allowed.
         #[arg(long, default_value = check_skip_ledger::DEFAULT_ALLOWLIST)]
-        allowlist: std::path::PathBuf,
+        allowlist: Vec<std::path::PathBuf>,
     },
 
     /// Build a disposable copy of the TeX tree for the tests that install or

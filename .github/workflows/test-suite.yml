@@ -8,12 +8,17 @@ on:
         type: string
         default: '["ubuntu-latest", "macos-latest"]'
       filter:
-        description: "nextest filter expression (e.g. 'package(pampa)'); empty runs everything"
+        description: "nextest filter expression (e.g. 'package(pampa)'); empty runs everything, or the default network selection (NETWORK_FILTER) when `network` is set ('all()' runs everything then)"
         required: false
         type: string
         default: ""
       pk-repro:
         description: "Windows only: after the tests, delete the bitmap-font cache and run pdflatex concurrently on a T1 document, cold then warm (the ecrm1000 race, run 47201891987)"
+        required: false
+        type: boolean
+        default: false
+      network:
+        description: "Require the network and run the default network selection (NETWORK_FILTER: the tests that download, plus the TeX golden corpus module whole), as the scheduled run does; a `filter` given here replaces that selection. Push and PR runs close the network gate."
         required: false
         type: boolean
         default: false
@@ -26,6 +31,12 @@ on:
     branches:
       - main
       - kyoto
+  # The daily run of the tests that need the network (bd-eo2yetnp): the TeX auto-install
+  # fixtures download from the CTAN mirror, and push and PR runs skip them. It runs only those
+  # tests (NETWORK_FILTER). red-main.yml watches scheduled runs, but files nothing while it is
+  # in its dry-run rollout.
+  schedule:
+    - cron: '30 9 * * *'
   pull_request:
     branches:
       - main
@@ -51,19 +62,34 @@ env:
   # The TeX Live package repository tlmgr uses: one pinned mirror host, never
   # the mirror.ctan.org redirector (it sent a run to a mirror that served a
   # corrupt `ocgx2` and exited 0; `cargo xtask lint` rejects a redirector).
-  # Princeton Math was chosen on 2026-12-01 over RIT (the fallback,
-  # https://mirrors.rit.edu/CTAN/systems/texlive/tlnet) and ibiblio: its
-  # texlive.tlpdb.sha512 matched the majority hash, and an `ocgx2` download was
-  # byte-identical to the others. TeX Live freezes yearly: a
+  # tlnet.yihui.org, TinyTeX's own mirror: one origin that syncs from CTAN
+  # daily, served through Cloudflare's CDN, so a single university host going
+  # down no longer stalls CI (Princeton Math, pinned until 2026-12-09, stopped
+  # answering that day; bd-eo2yetnp). TeX Live freezes yearly: a
   # 2026 TinyTeX installs from this mirror until the 2027 release, after
   # which switch to the frozen archive,
   # https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2026/tlnet-final
   # (confirm the URL when switching; the archive exists only after the next
   # release).
-  TINYTEX_REPOSITORY: "https://mirror.math.princeton.edu/pub/CTAN/systems/texlive/tlnet"
+  TINYTEX_REPOSITORY: "https://tlnet.yihui.org"
+  # The mirror setup-tex retries from when TINYTEX_REPOSITORY stalls (bd-eo2yetnp): a
+  # second pinned host, never a redirector, and never the primary (`cargo xtask lint`).
+  TINYTEX_FALLBACK_REPOSITORY: "https://mirrors.rit.edu/CTAN/systems/texlive/tlnet"
   TECTONIC_VERSION: "0.17.0"
   CARGO_INCREMENTAL: "0"
   CARGO_TERM_COLOR: always
+  # "1" when this run requires the network: the scheduled run, or a dispatch with `network`.
+  # Every other run closes the network gate, so a stalled CTAN mirror cannot fail or stall a
+  # push or a PR (bd-eo2yetnp; plan claude-notes/plans/2026-12-08-tex-ci-mirror-relief.md).
+  NETWORK_TESTS: ${{ (github.event_name == 'schedule' || inputs.network) && '1' || '' }}
+  # The tests such a run is for: every test that takes the network gate. The tex_goldens
+  # corpus module runs whole, because one test there renders every fixture, the
+  # network-gated ones included. Keep in step with the callers of quarto_test::network and
+  # skip_network.
+  NETWORK_FILTER: >-
+    binary(integration) & (test(/(^|::)tex_mutates_tree::/)
+    | test(/^tex_matrix::a_remote_image_is_fetched_and_the_pdf_builds$/)
+    | (package(quarto-core) & test(/^tex_goldens::corpus::/)))
 
 jobs:
   test-suite:
@@ -185,6 +211,7 @@ jobs:
         with:
           tinytex-version: ${{ env.TINYTEX_VERSION }}
           tinytex-repository: ${{ env.TINYTEX_REPOSITORY }}
+          tinytex-fallback-repository: ${{ env.TINYTEX_FALLBACK_REPOSITORY }}
           tectonic-version: ${{ env.TECTONIC_VERSION }}
 
       # Plan 6.1's disk budget: what the TeX tooling adds to a 14 GB runner. Compare
@@ -464,7 +491,9 @@ jobs:
         shell: bash
         run: cargo nextest run --tests --cargo-profile ci ${NO_FAIL_FAST} ${FILTER:+-E "$FILTER"}
         env:
-          FILTER: ${{ inputs.filter }}
+          # A run that requires the network runs NETWORK_FILTER, unless a filter was
+          # given.
+          FILTER: ${{ inputs.filter || (env.NETWORK_TESTS == '1' && env.NETWORK_FILTER || '') }}
           # A Windows run and a manual dispatch are for surveying: report every failure,
           # not the first few (run 46783727890 stopped with 15014 tests unrun).
           NO_FAIL_FAST: ${{ (runner.os == 'Windows' || github.event_name == 'workflow_dispatch') && '--no-fail-fast' || '' }}
@@ -476,6 +505,10 @@ jobs:
           # A broken TinyTeX install (or a lost rsvg-convert/tectonic) turns
           # the TeX tests red instead of skipping them (plan 6.1).
           QUARTO_REQUIRE_TEX: "1"
+          # The network gate (quarto_test::network): closed without probing on push and PR
+          # runs, whose skips the PR allowlist permits; required on the scheduled run.
+          QUARTO_NO_NETWORK: ${{ env.NETWORK_TESTS != '1' && '1' || '' }}
+          QUARTO_REQUIRE_NETWORK: ${{ env.NETWORK_TESTS }}
           # A gate refusal fails the package-mutating tests instead of skipping
           # them: the copy step above must have produced a tree the gate accepts.
           QUARTO_REQUIRE_SANDBOX: ${{ runner.os != 'Windows' && '1' || '' }}
@@ -590,7 +623,14 @@ jobs:
       - name: Check the skip ledger
         if: always()
         shell: bash
-        run: cargo xtask check-skip-ledger "${{ runner.temp }}/skip-ledger.txt"
+        run: |
+          # Push and PR runs close the network gate on purpose, so its skips are allowed there;
+          # a run that requires the network uses the default allowlist alone.
+          extra=()
+          if [ "$NETWORK_TESTS" != 1 ]; then
+            extra=(--allowlist .github/skip-ledger-allowlist.txt --allowlist .github/skip-ledger-allowlist-pr.txt)
+          fi
+          cargo xtask check-skip-ledger "${extra[@]}" "${{ runner.temp }}/skip-ledger.txt"
 
       # The engine test gates return normally when a runtime is missing, so
       # their pass/skip totals cannot prove provisioning. Exercise both engines
@@ -737,6 +777,7 @@ jobs:
         with:
           tinytex-version: ${{ env.TINYTEX_VERSION }}
           tinytex-repository: ${{ env.TINYTEX_REPOSITORY }}
+          tinytex-fallback-repository: ${{ env.TINYTEX_FALLBACK_REPOSITORY }}
           tectonic-version: ${{ env.TECTONIC_VERSION }}
       - name: Stress concurrent lualatex runs
         shell: bash
@@ -791,7 +832,8 @@ jobs:
   windows-clippy:
     name: Clippy (Windows)
     runs-on: windows-latest
-    if: github.repository == 'quarto-dev/q2'
+    # Not on the daily schedule: that run is for the network tests only.
+    if: github.repository == 'quarto-dev/q2' && github.event_name != 'schedule'
     steps:
       - name: Checkout Repo
         uses: actions/checkout@v6
@@ -824,6 +866,8 @@ jobs:
   wasm-tests:
     name: WASM Tests
     runs-on: ubuntu-latest
+    # Not on the daily schedule: that run is for the network tests only.
+    if: github.event_name != 'schedule'
     # Uses the pinned toolchain from rust-toolchain.toml, which is already a
     # nightly with rust-src (required by -Zbuild-std) and the wasm32 target.
     # Do NOT override with latest nightly: bd-at72 pinned the toolchain because

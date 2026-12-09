@@ -379,6 +379,9 @@ fn render_gates_skip_when_the_tool_or_network_is_absent() {
         .env("PATH", "")
         .env("CORPUS_CHILD", "1")
         .env_remove("QUARTO_REQUIRE_TEX")
+        // The scheduled CI run sets QUARTO_REQUIRE_NETWORK=1, which makes the closed network
+        // gate a panic instead of a skip (bd-eo2yetnp).
+        .env_remove("QUARTO_REQUIRE_NETWORK")
         .output()
         .unwrap();
     assert!(
