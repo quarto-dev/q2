@@ -282,12 +282,13 @@ A review of the branch found the gaps below, fixed in one commit each.
 - [x] T2. The sandbox's `env_clear()` dropped `TL_DOWNLOAD_*`, so the four
   `tex_mutates_tree` tests, the only downloads on a network run, had no
   download bound. `Sandbox::command` now passes them (`DOWNLOAD_ENV`). The curl
-  cap drops to `--max-time 180`, so three attempts at one file (about 550 s) end
-  before the 600 s nextest kill. The limit is per file: an install that hits
-  several slow files (`tlmgr` tries `texlive.tlpdb.xz`, then `texlive.tlpdb`)
-  can still end in the kill, a timeout instead of the install's error. Left as
-  is: the test fails either way, and a deadline per install is more machinery
-  than that message is worth.
+  cap drops to `--max-time 180`, so three attempts at one file take at most
+  about 550 s from the start of that download. The 600 s nextest kill counts
+  the whole test, setup included, and an install can hit several slow files
+  (`tlmgr` tries `texlive.tlpdb.xz`, then `texlive.tlpdb`), so a test can still
+  end in the kill, a timeout instead of the install's error. Left as is: the
+  test fails either way, and a deadline per install is more machinery than that
+  message is worth.
 - [x] T3. `install-packages.sh` (moved out of the action, tested in
   `crates/xtask/src/setup_tex_install.rs`) runs the primary attempt in its own
   process group with a 1200 s budget, then the fallback. No budget on Windows.
