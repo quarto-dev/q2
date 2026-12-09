@@ -21,7 +21,7 @@ export interface NewFolderDialogProps {
   existingFolders: string[];
   existingPaths: string[];
   onClose: () => void;
-  onCreateFolder: (path: string) => void;
+  onCreateFolder: (path: string) => void | Promise<void>;
 }
 
 export default function NewFolderDialog({ isOpen, ...rest }: NewFolderDialogProps) {
@@ -41,6 +41,7 @@ function NewFolderForm({
   const [name, setName] = useState('');
   const [parentFolder, setParentFolder] = useState(parent);
   const [error, setError] = useState<string | null>(null);
+  const [isCreating, setIsCreating] = useState(false);
 
   const close = onClose;
 
@@ -52,7 +53,8 @@ function NewFolderForm({
     [parentFolder]
   );
 
-  const handleCreate = useCallback(() => {
+  const handleCreate = useCallback(async () => {
+    if (isCreating) return;
     const path = fullPath(name);
     if (!path) {
       setError(dialogs.newFolder.errorRequired);
@@ -70,9 +72,17 @@ function NewFolderForm({
       setError(dialogs.newFolder.errorFileExists);
       return;
     }
-    onCreateFolder(path);
-    close();
-  }, [name, fullPath, existingFolders, existingPaths, onCreateFolder, close]);
+    setIsCreating(true);
+    setError(null);
+    try {
+      await onCreateFolder(path);
+      close();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsCreating(false);
+    }
+  }, [isCreating, name, fullPath, existingFolders, existingPaths, onCreateFolder, close]);
 
   // Enter submits; Escape and Tab containment are owned by ModalDialog.
   // See NewFileDialog for why the button check and preventDefault matter.
@@ -135,7 +145,7 @@ function NewFolderForm({
         <button
           className="qh-btn primary"
           onClick={handleCreate}
-          disabled={!name.trim()}
+          disabled={!name.trim() || isCreating}
         >
           {common.create}
         </button>

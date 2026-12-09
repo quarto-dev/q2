@@ -118,11 +118,84 @@
   outline-offset: var(--focus-ring-offset);
 }
 
+body:has(.update-available-toast) .file-action-notifications {
+  bottom: 92px;
+}
+
+.file-action-notifications {
+  position: fixed;
+  bottom: 20px;
+  inset-inline-end: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(420px, calc(100vw - 40px));
+  pointer-events: none;
+  z-index: var(--z-max);
+}
+
+.file-action-notification {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--error-text);
+  border-radius: var(--radius-md);
+  background: var(--toast-bg);
+  color: var(--toast-text);
+  box-shadow: 0 4px 12px var(--toast-shadow);
+  font-size: var(--text-md);
+  pointer-events: auto;
+}
+
+.file-action-notification-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  color: var(--error-text);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1;
+}
+
+.file-action-notification-message {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.file-action-notification-count {
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
+}
+
+.file-action-notification-dismiss {
+  display: grid;
+  place-items: center;
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.file-action-notification-dismiss:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
 /* Forced colors: shadows are stripped — toasts keep a system-color
    border so they don't merge into the page. */
 @media (forced-colors: active) {
   .toast,
-  .update-available-toast {
+  .update-available-toast,
+  .file-action-notification {
     border: 1px solid CanvasText;
   }
 }

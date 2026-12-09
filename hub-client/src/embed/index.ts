@@ -51,7 +51,14 @@ export {
 export { ProjectSettings } from './ProjectSettings';
 export type { ReplayControls, ReplayState } from '../hooks/useReplayMode';
 export type { RenderComment } from '@quarto/preview-renderer/types/diagnostic';
-export { useFileActions, type FileActions } from './useFileActions';
+export {
+  FileActionsProvider,
+  useFileActions,
+  type FileActionAdapters,
+  type FileActions,
+  type FileActionsProviderProps,
+} from './useFileActions';
+export { default as ProjectFileSidebar, type ProjectFileSidebarProps } from './ProjectFileSidebar';
 // Opens a standalone, paginated render of a file in a new tab, for the browser's Print.
 export { openPrintableDocument } from '../services/printableDocument';
 export {
@@ -75,4 +82,5 @@ export { default as ViewToggleControl } from '../components/ViewToggleControl';
 // Chrome a host can reuse for its own dialogs and theming.
 export { usePreference } from '../hooks/usePreference';
 export { default as ModalDialog } from '../components/ModalDialog';
+export { default as ConfirmDialog } from '../components/ConfirmDialog';
 export { ThemeProvider } from '../components/ThemeContext';

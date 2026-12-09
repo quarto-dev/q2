@@ -4,25 +4,13 @@ import { initialsFor } from '../utils/facepile';
 import { DiffEditor } from '@monaco-editor/react';
 import type * as Monaco from 'monaco-editor';
 import type { ProjectEntry, FileEntry } from '@quarto/preview-renderer/types/project';
-import { isBinaryExtension, isImageExtension, isSourceFile, isTextExtension, normalizeProjectPath } from '@quarto/preview-renderer/types/project';
+import { isBinaryExtension, isImageExtension, isSourceFile } from '@quarto/preview-renderer/types/project';
 import type { Route } from '../utils/routing';
 import { buildFullUrl, buildShareableUrl } from '../utils/routing';
-import {
-  createFile,
-  createBinaryFile,
-  deleteFile,
-  renameFile,
-  createFolder,
-  deleteFolder,
-  exportProjectAsZip,
-  type EditorContentChange,
-} from '@quarto/preview-runtime';
+import { deleteFile, exportProjectAsZip, type EditorContentChange } from '@quarto/preview-runtime';
 import { clearCapture, getFileContent } from '@quarto/preview-runtime';
 import { PreviewStatusBar } from './render/PreviewStatusBar';
 import { hasExecutableCells } from '../services/executableCells';
-import { processFileForUpload } from '../services/resourceService';
-import { buildDropMarkdown, resolveDefaultDestination } from './fileUpload';
-import { useProjectSearch } from '../services/search';
 import { usePreference } from '../hooks/usePreference';
 import { useTheme } from './ThemeContext';
 import { useIntelligence } from '../hooks/useIntelligence';
@@ -36,21 +24,9 @@ import BranchBar from './BranchBar';
 import { diagnosticsToMarkers } from '../utils/diagnosticToMonaco';
 import { perfMark } from '../utils/perfCounters';
 import EphemeralSessionBanner from './EphemeralSessionBanner';
-import FileSidebar from './FileSidebar';
-import NewFileDialog from './NewFileDialog';
-import NewFolderDialog from './NewFolderDialog';
-import PlaceFileDialog, { type PlaceFileRequest, type PlaceRequest } from './PlaceFileDialog';
-import ImportDialog from './ImportDialog';
 import { importAvailable, type ImportOutcome } from '../pandoc/importService';
 import { useImportFormats } from '../pandoc/useImportFormats';
-import { useWindowFileDrop } from '../hooks/useWindowFileDrop';
-import { routeDroppedEntries } from '../utils/routeDroppedEntries';
 import { commitImport, defaultImportStorageDeps } from '../services/importStorage';
-import SearchFilesDialog from './SearchFilesDialog';
-import type { MatchRange } from '../services/search';
-import { joinPath } from '../utils/uniquePath';
-import { collectDroppedEntries, type DroppedEntries } from '../utils/droppedEntries';
-import NewAssetDialog from './NewAssetDialog';
 import ShareDialog from './ShareDialog';
 import ProjectTopBar from './ProjectTopBar';
 import DocumentTopBar from './DocumentTopBar';
@@ -58,7 +34,6 @@ import DocumentEditor from './DocumentEditor';
 import { getLanguageForFile } from '../utils/monacoLanguage';
 import Tooltip from './Tooltip';
 import { PreviewIcon } from './icons';
-import SyncStatusBadge from './SyncStatusBadge';
 import SidebarTabs from './SidebarTabs';
 import SidebarDrawer from './SidebarDrawer';
 import OutlinePanel from './OutlinePanel';
@@ -70,8 +45,10 @@ import ReplayDrawer from './ReplayDrawer';
 import './Editor.css';
 import SplitFrame, { type SplitFrameHandle } from './SplitFrame';
 import { ProjectSettings } from '../embed/ProjectSettings';
+import ProjectFileSidebar from '../embed/ProjectFileSidebar';
+import { ProjectSyncStatus } from '../embed/parts';
+import { FileActionsProvider, useFileActions, type FileActionAdapters } from '../embed/useFileActions';
 import {
-  selectDefaultFile,
   useProjectContent,
   useProjectEditorRegistration,
   useProjectFiles,
@@ -85,10 +62,6 @@ import PreviewRouter from './render/PreviewRouter';
 import { isSlidesFormat } from './render/getQ2Format';
 import { useDownloadAs } from '../pandoc/useDownloadAs';
 import { download as downloadStrings } from '../strings';
-import { fileSidebar, dialogs } from '../strings';
-import { getAncestorPaths } from '../utils/fileTree';
-import { sanitizeFilename } from '../services/resourceService';
-import { processAssetFiles } from './fileUpload/processAssetFiles';
 import { isLocalEditor } from '../services/localDurability';
 import { reclaimOpenLocalFile } from '../services/localReclamationRuntime';
 
@@ -143,12 +116,93 @@ interface Props {
   userName?: string;
 }
 
-/** Sanitize each segment of a dropped relative path, keeping its folders. */
-function sanitizeRelativePath(rel: string): string {
-  return rel.split('/').filter(Boolean).map(sanitizeFilename).join('/');
+interface EditorContentProps extends Props {
+  localEditor: boolean;
+  isEditorDragOver: boolean;
+  buildFileShareUrl: (filePath: string) => string;
+}
+
+async function commitDocumentImport(
+  outcome: Extract<ImportOutcome, { ok: true }>,
+  qmdPath: string,
+) {
+  return commitImport(outcome, qmdPath, defaultImportStorageDeps());
 }
 
 export default function Editor(props: Props) {
+  const { project: connectedProject, files, identities } = useProjectFiles();
+  const project = connectedProject ?? props.project;
+  const localEditor = isLocalEditor();
+  const importEnabled = importAvailable();
+  const importFormats = useImportFormats(importEnabled);
+  const [isEditorDragOver, setIsEditorDragOver] = useState(false);
+
+  const handleOpenInNewTab = useCallback((file: FileEntry) => {
+    const url = buildFullUrl({ type: 'file', projectId: project.id, filePath: file.path });
+    window.open(url, '_blank');
+  }, [project.id]);
+
+  const buildFileShareUrl = useCallback(
+    (filePath: string) =>
+      buildShareableUrl(
+        project.indexDocId,
+        project.syncServer,
+        project.description,
+        filePath,
+        {
+          from: props.userName,
+          preview: {
+            kind: 'project',
+            fileName: filePath,
+            topFiles: files.filter((file) => file.path !== filePath).slice(0, 2).map((file) => file.path),
+            fileCount: files.length,
+            contributorInitials: [
+              ...new Set(
+                [props.userName, ...Object.values(identities ?? {}).map((identity) => identity.name)].filter(
+                  (name): name is string => !!name,
+                ),
+              ),
+            ].map((name) => initialsFor(name)).slice(0, 4),
+          },
+        },
+      ),
+    [project.indexDocId, project.syncServer, project.description, files, identities, props.userName],
+  );
+
+  const handleCopyLink = useCallback(async (file: FileEntry) => {
+    await navigator.clipboard.writeText(buildFileShareUrl(file.path));
+  }, [buildFileShareUrl]);
+
+  const deleteProjectFile = useCallback(async (file: FileEntry) => {
+    if (localEditor) await reclaimOpenLocalFile(file.path);
+    else deleteFile(file.path);
+  }, [localEditor]);
+
+  const adapters = useMemo<FileActionAdapters>(() => ({
+    importFormats: importEnabled ? importFormats : undefined,
+    commitImport: importEnabled ? commitDocumentImport : undefined,
+    windowDrops: importEnabled,
+    deleteFile: deleteProjectFile,
+    onOpenInNewTab: localEditor ? undefined : handleOpenInNewTab,
+    onCopyLink: localEditor ? undefined : handleCopyLink,
+    onEditorDragOverChange: setIsEditorDragOver,
+  }), [deleteProjectFile, handleCopyLink, handleOpenInNewTab, importEnabled, importFormats, localEditor]);
+
+  return (
+    <div className="editor-container">
+      <FileActionsProvider adapters={adapters}>
+        <EditorContent
+          {...props}
+          localEditor={localEditor}
+          isEditorDragOver={isEditorDragOver}
+          buildFileShareUrl={buildFileShareUrl}
+        />
+      </FileActionsProvider>
+    </div>
+  );
+}
+
+function EditorContent(props: EditorContentProps) {
   const {
     onDisconnect,
     onContentOperations,
@@ -158,12 +212,13 @@ export default function Editor(props: Props) {
     onRequestExecution,
     sessionEphemeral,
     banner,
-    userName,
+    localEditor,
+    isEditorDragOver,
+    buildFileShareUrl,
   } = props;
   const {
     project: connectedProject,
     files,
-    folders,
     binaryFileVersions,
     identities,
     captures,
@@ -197,7 +252,7 @@ export default function Editor(props: Props) {
   const setPreviewMode = registration.setPreviewMode;
   const setAttributionGenerating = registration.setAttributionGenerating;
   const userCount = remoteUsers.length;
-  const localEditor = isLocalEditor();
+  const fileActions = useFileActions();
   const [editorPaneFraction, setEditorPaneFraction] = useState(0.5);
   const editorPaneFractionRef = useRef(0.5);
   const splitFrameRef = useRef<SplitFrameHandle>(null);
@@ -215,9 +270,6 @@ export default function Editor(props: Props) {
   // the flex row and becomes a modal overlay drawer.
   const sidebarDrawer = useSidebarDrawer();
   const { effectiveTheme } = useTheme();
-
-  // Full-text search index over the open project (Phase 1: client-side).
-  const searchFiles = useProjectSearch(files, fileContents);
 
   // Image files open in the ImageViewer instead of Monaco. Their bytes live
   // in a binary Automerge doc, so the text-oriented hooks (sync, presence,
@@ -328,92 +380,7 @@ export default function Editor(props: Props) {
     enabled: isSlidesFormat(currentFormat),
   });
 
-  // New file dialog state (text-only after Phase C of generic-file-uploader plan)
-  const [showNewFileDialog, setShowNewFileDialog] = useState(false);
-  // Parent folder for the new-folder dialog; null = dialog closed.
-  const [newFolderParent, setNewFolderParent] = useState<string | null>(null);
-  const [showSearchDialog, setShowSearchDialog] = useState(false);
-  // Match to select once the search-picked document is in the editor.
-  // Switching files remounts MonacoEditor, so the selection is applied
-  // from handleEditorMount, not synchronously.
-  const pendingMatchRef = useRef<{ path: string; match: MatchRange } | null>(null);
-
-  const selectMatchInEditor = useCallback((match: MatchRange) => {
-    registration.cancelEditorViewStateRestore();
-    // Deferred a frame: Monaco resets scroll/layout when it takes a new
-    // document value, and a reveal issued in the same frame is undone by
-    // that reset. The second frame guarantees layout has run.
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        const editor = editorRef.current;
-        const model = editor?.getModel();
-        if (!editor || !model) return;
-        const start = model.getPositionAt(match.index);
-        const end = model.getPositionAt(match.index + match.length);
-        const range = {
-          startLineNumber: start.lineNumber,
-          startColumn: start.column,
-          endLineNumber: end.lineNumber,
-          endColumn: end.column,
-        };
-        editor.setSelection(range);
-        editor.revealRangeInCenter(range, 1 /* ScrollType.Immediate */);
-        editor.focus();
-      })
-    );
-  }, [registration]);
-
-  // Place-file dialog queue (moves and conflicting drops); the head is
-  // shown. Several dropped files can conflict at once, so they line up.
-  const [placeQueue, setPlaceQueue] = useState<PlaceRequest[]>([]);
-  const enqueuePlace = useCallback((req: PlaceRequest) => {
-    setPlaceQueue((q) => [...q, req]);
-  }, []);
-  const dequeuePlace = useCallback(() => {
-    setPlaceQueue((q) => q.slice(1));
-  }, []);
-
-  // Document import (P5). Offered where pandoc.wasm ships (not the `q2 preview` embed).
-  const importEnabled = importAvailable();
-  const importFormats = useImportFormats(importEnabled);
-
-  // Every folder in the project: explicitly created ones plus those
-  // implied by file paths. Feeds the folder pickers in both dialogs.
-  const allFolders = useMemo(() => {
-    const set = new Set<string>(folders ?? []);
-    for (const f of files) for (const a of getAncestorPaths(f.path)) set.add(a);
-    return Array.from(set).sort();
-  }, [files, folders]);
-  // Initial filename for new file dialog (e.g., from clicking a link to a non-existent file)
-  const [newFileInitialName, setNewFileInitialName] = useState<string>('');
-
-  // Asset upload dialog state
-  const [showNewAssetDialog, setShowNewAssetDialog] = useState(false);
-  const [assetInitialFiles, setAssetInitialFiles] = useState<File[]>([]);
-  const [assetDestination, setAssetDestination] = useState<string>('');
-
-  // Share dialog state
   const [showShareDialog, setShowShareDialog] = useState(false);
-
-  // Editor drag-drop state for image insertion
-  const [isEditorDragOver, setIsEditorDragOver] = useState(false);
-  const pendingDropPositionRef = useRef<Monaco.IPosition | null>(null);
-
-  // Editor drag-drop listeners are attached to Monaco's DOM node
-  // once, at mount, as these stable wrappers. The wrappers read the
-  // latest handlers from a ref (synced by an effect below), so handler
-  // identity can change with `currentFile`/`files` without the listeners
-  // ever being detached — previously a cleanup effect removed them on the
-  // first such change and nothing re-added them, so only the first drop
-  // after mount worked.
-  const editorDndHandlersRef = useRef<{
-    dragOver: (e: DragEvent) => void;
-    dragLeave: (e: DragEvent) => void;
-    drop: (e: DragEvent) => void;
-  }>({ dragOver: () => {}, dragLeave: () => {}, drop: () => {} });
-  const stableEditorDragOver = useCallback((e: DragEvent) => editorDndHandlersRef.current.dragOver(e), []);
-  const stableEditorDragLeave = useCallback((e: DragEvent) => editorDndHandlersRef.current.dragLeave(e), []);
-  const stableEditorDrop = useCallback((e: DragEvent) => editorDndHandlersRef.current.drop(e), []);
 
   // Fullscreen preview mode
   const [isFullscreenPreview, setIsFullscreenPreview] = useState(false);
@@ -453,11 +420,7 @@ export default function Editor(props: Props) {
     setEditorContent(fileContents.get(file.path) ?? '');
   }, [fileContents, openFile, setEditorContent]);
 
-  // Callback for when preview wants to open new file dialog
-  const handlePreviewOpenNewFileDialog = useCallback((initialFilename: string) => {
-    setNewFileInitialName(initialFilename);
-    setShowNewFileDialog(true);
-  }, []);
+  const handlePreviewOpenNewFileDialog = fileActions.onOpenNewFileDialog;
 
   const handleDiagnosticsChange = registration.setDiagnostics;
   const handleCommentsChange = registration.setComments;
@@ -537,30 +500,20 @@ export default function Editor(props: Props) {
       }
     });
 
-    // Attach drag-drop handlers to editor container
     const domNode = editor.getDomNode();
     if (domNode) {
-      domNode.addEventListener('dragover', stableEditorDragOver);
-      domNode.addEventListener('dragleave', stableEditorDragLeave);
-      domNode.addEventListener('drop', stableEditorDrop);
-    }
-
-    // A search result picked while another file was open: the editor
-    // remounts per file (see the MonacoEditor `key`), so the match is
-    // applied here, once the new instance holds the picked document.
-    const pending = pendingMatchRef.current;
-    if (pending && pending.path === currentFile?.path) {
-      pendingMatchRef.current = null;
-      selectMatchInEditor(pending.match);
+      domNode.addEventListener('dragover', fileActions.onEditorDragOver);
+      domNode.addEventListener('dragleave', fileActions.onEditorDragLeave);
+      domNode.addEventListener('drop', fileActions.onEditorDrop);
     }
   };
 
   const handleEditorUnmount = (editor: Monaco.editor.IStandaloneCodeEditor) => {
     const domNode = editor.getDomNode();
     if (domNode) {
-      domNode.removeEventListener('dragover', stableEditorDragOver);
-      domNode.removeEventListener('dragleave', stableEditorDragLeave);
-      domNode.removeEventListener('drop', stableEditorDrop);
+      domNode.removeEventListener('dragover', fileActions.onEditorDragOver);
+      domNode.removeEventListener('dragleave', fileActions.onEditorDragLeave);
+      domNode.removeEventListener('drop', fileActions.onEditorDrop);
     }
     registration.unregisterEditor(editor);
   };
@@ -580,460 +533,14 @@ export default function Editor(props: Props) {
     editorRef.current.focus();
   }, [registration]);
 
-  // Handle file selection from sidebar (uses replaceState - no history entry)
-  const handleSelectFile = useCallback((file: FileEntry) => {
-    if (replayState.isActive) return;
-    openFile(file, { replace: true });
-    setEditorContent(fileContents.get(file.path) ?? '');
-  }, [fileContents, openFile, replayState.isActive, setEditorContent]);
-
-  // Search result picked: open the file and highlight the first match.
-  const handleSelectSearchResult = useCallback(
-    (file: FileEntry, match: MatchRange | null) => {
-      const alreadyOpen = currentFile?.path === file.path;
-      handleSelectFile(file);
-      if (!match) return;
-      if (alreadyOpen) selectMatchInEditor(match);
-      else pendingMatchRef.current = { path: file.path, match };
-    },
-    [currentFile?.path, handleSelectFile, selectMatchInEditor]
-  );
-
-
-  // Handle opening a file in a new browser tab
-  const handleOpenInNewTab = useCallback((file: FileEntry) => {
-    const url = buildFullUrl({
-      type: 'file',
-      projectId: project.id,
-      filePath: file.path,
-    });
-    window.open(url, '_blank');
-  }, [project.id]);
-
-  // Handle opening share dialog
   const handleShare = useCallback(() => {
     setShowShareDialog(true);
   }, []);
 
-  // Build a shareable URL for a file, with the display-only invite-landing
-  // preview (bd-fxdcxbpq): file name, sibling files, and contributor initials
-  // from the index doc's identity map.
-  const buildFileShareUrl = useCallback(
-    (filePath: string) =>
-      buildShareableUrl(
-        project.indexDocId,
-        project.syncServer,
-        project.description,
-        filePath,
-        {
-          from: userName,
-          preview: {
-            kind: 'project',
-            fileName: filePath,
-            topFiles: files
-              .filter((f) => f.path !== filePath)
-              .slice(0, 2)
-              .map((f) => f.path),
-            fileCount: files.length,
-            contributorInitials: [
-              ...new Set(
-                [userName, ...Object.values(identities ?? {}).map((i) => i.name)].filter(
-                  (n): n is string => !!n,
-                ),
-              ),
-            ]
-              .map((n) => initialsFor(n))
-              .slice(0, 4),
-          },
-        }
-      ),
-    [project.indexDocId, project.syncServer, project.description, files, identities, userName]
-  );
-
   const shareableUrl = currentFile ? buildFileShareUrl(currentFile.path) : undefined;
 
-  // Handle copying a file's share link to clipboard. This must be the #/share/
-  // URL: #/p/ URLs hold a browser-local project id that means nothing to anyone else.
-  const handleCopyLink = useCallback(async (file: FileEntry) => {
-    try {
-      await navigator.clipboard.writeText(buildFileShareUrl(file.path));
-      // Could show a toast notification here in the future
-    } catch (err) {
-      console.error('Failed to copy link:', err);
-    }
-  }, [buildFileShareUrl]);
-
-  // Handle opening new file dialog (text files only after Phase C).
-  // Pre-fill the filename with the current file's directory path
-  const handleNewFile = useCallback(() => {
-    if (currentFile) {
-      const lastSlash = currentFile.path.lastIndexOf('/');
-      if (lastSlash >= 0) {
-        setNewFileInitialName(currentFile.path.substring(0, lastSlash + 1));
-      }
-    }
-    setShowNewFileDialog(true);
-  }, [currentFile]);
-
-  // Handle closing the new file dialog
-  const handleDialogClose = useCallback(() => {
-    setShowNewFileDialog(false);
-  }, []);
-
-  // Open the asset dialog with the given files and destination. Invoked by
-  // FileSidebar (its Upload button and its drop handler).
-  const handleUploadFiles = useCallback(
-    (droppedFiles: File[], destination: string) => {
-      setAssetInitialFiles(droppedFiles);
-      setAssetDestination(destination);
-      setShowNewAssetDialog(true);
-    },
-    []
-  );
-
-  const handleAssetDialogClose = useCallback(() => {
-    setShowNewAssetDialog(false);
-    setAssetInitialFiles([]);
-    // Note: we don't clear pendingDropPositionRef here — editor-drop image
-    // uploads happen inside handleUploadAsset and clear it after insertion.
-  }, []);
-
-  // Handle creating a new text file
-  const handleCreateTextFile = useCallback(async (rawPath: string, initialContent: string) => {
-    const path = normalizeProjectPath(rawPath);
-    try {
-      await createFile(path, initialContent);
-      // Select the newly created file
-      const newFile: FileEntry = { path, docId: '' }; // docId will be set by automerge
-      openFile(newFile, { navigate: false });
-      setEditorContent(initialContent);
-    } catch (err) {
-      console.error('Failed to create file:', err);
-    }
-  }, [openFile, setEditorContent]);
-
-  // Handle uploading an asset (text files go through text creation,
-  // everything else becomes a binary file). `targetPath` is the already-
-  // validated final path (e.g. "_quarto/grammars/toml/toml.wasm").
-  const handleUploadAsset = useCallback(async (file: File, targetPath: string) => {
-    try {
-      // Text files must be created as text documents so the editor can display them
-      if (isTextExtension(targetPath)) {
-        const textContent = await file.text();
-        handleCreateTextFile(targetPath, textContent);
-        return;
-      }
-
-      const { content: binaryContent, mimeType } = await processFileForUpload(file);
-      const result = await createBinaryFile(targetPath, binaryContent, mimeType);
-
-      // If this is an image and we have a pending drop position (editor drop),
-      // insert a markdown image reference at the drop point.
-      if (file.type.startsWith('image/') && pendingDropPositionRef.current && editorRef.current) {
-        const position = pendingDropPositionRef.current;
-        // result.path is the final project-root-relative path (it can be
-        // hash-suffix renamed on conflict); relativize it against the
-        // current file so the markdown reference resolves.
-        const markdown = buildDropMarkdown('image', currentFile?.path ?? null, result.path);
-
-        editorRef.current.executeEdits('image-drop', [{
-          range: {
-            startLineNumber: position.lineNumber,
-            startColumn: position.column,
-            endLineNumber: position.lineNumber,
-            endColumn: position.column,
-          },
-          text: markdown,
-          forceMoveMarkers: true,
-        }]);
-
-        pendingDropPositionRef.current = null;
-      }
-    } catch (err) {
-      console.error('Failed to upload file:', err);
-      pendingDropPositionRef.current = null;
-    }
-  }, [handleCreateTextFile, currentFile]);
-
-  // Files dropped onto the sidebar tree, the editor, or anywhere else in the window: added
-  // directly, no dialog — unless the name is already taken (in the project or earlier in the
-  // batch), in which case the place-file dialog asks for a folder/name, exactly as a conflicting
-  // internal move does. Files failing the size/empty checks are skipped with a console warning.
-  // Importable documents dropped at the top level (not inside a dropped folder) go to the import
-  // queue first (I5); the rest take the upload path.
-  const handleDropFiles = useCallback(
-    (dropped: DroppedEntries, destination: string) => {
-      const { imports, uploads: entries } = routeDroppedEntries(dropped, {
-        formats: replayState.isActive ? null : importFormats,
-        destination,
-      });
-      for (const { file, folder } of imports) enqueuePlace({ kind: 'import', file, folder });
-      const taken = new Set(files.map((f) => f.path));
-      // Dropped directories become folders even when empty, so the tree
-      // mirrors what was dropped.
-      for (const folder of entries.folders) {
-        try {
-          createFolder(joinPath(destination, sanitizeRelativePath(folder)));
-        } catch (err) {
-          console.error('Failed to create folder:', err);
-        }
-      }
-      const byFile = new Map(entries.files.map((e) => [e.file, e.relativePath]));
-      for (const { file, error } of processAssetFiles(entries.files.map((e) => e.file))) {
-        if (error) {
-          console.warn(`[sidebar drop] skipped ${file.name}: ${error}`);
-          continue;
-        }
-        const rel = sanitizeRelativePath(byFile.get(file) ?? file.name);
-        const path = joinPath(destination, rel);
-        if (taken.has(path)) {
-          const slash = rel.lastIndexOf('/');
-          const folder = joinPath(destination, slash >= 0 ? rel.slice(0, slash) : '');
-          enqueuePlace({ kind: 'add', file, folder, name: slash >= 0 ? rel.slice(slash + 1) : rel });
-          continue;
-        }
-        taken.add(path);
-        void handleUploadAsset(file, path);
-      }
-    },
-    [files, handleUploadAsset, enqueuePlace, importFormats, replayState.isActive]
-  );
-
-  // Window-level fallback: a file dropped where no component handles it (top bar, preview pane,
-  // image viewer, no file open, a dialog's backdrop) is routed like an editor drop instead of
-  // letting the browser navigate to it. In replay mode the drop is taken and ignored.
-  useWindowFileDrop({
-    enabled: importEnabled,
-    onDrop: (entries) => {
-      if (replayState.isActive) return;
-      handleDropFiles(entries, resolveDefaultDestination({ selection: currentFile?.path ?? null }));
-    },
-  });
-
-
-
-  // Editor drag-drop handlers for image/file insertion
-  const handleEditorDragOver = useCallback((e: DragEvent) => {
-    // Handle external files OR internal file drags from sidebar
-    const hasFiles = e.dataTransfer?.types.includes('Files');
-    const hasInternalFile = e.dataTransfer?.types.includes('application/x-hub-file');
-
-    if (!hasFiles && !hasInternalFile) return;
-
-    e.preventDefault();
-    e.stopPropagation();
-    setIsEditorDragOver(true);
-  }, []);
-
-  const handleEditorDragLeave = useCallback((e: DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsEditorDragOver(false);
-  }, []);
-
-  const handleEditorDrop = useCallback((e: DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsEditorDragOver(false);
-
-    // Check for internal file drag from sidebar first
-    const internalData = e.dataTransfer?.getData('application/x-hub-file');
-    if (internalData && editorRef.current) {
-      try {
-        const { path, type } = JSON.parse(internalData) as { path: string; type: 'image' | 'qmd' | 'other' };
-
-        // Get editor position at drop point
-        const target = editorRef.current.getTargetAtClientPoint(e.clientX, e.clientY);
-        const position = target?.position ?? editorRef.current.getPosition();
-
-        if (position && (type === 'image' || type === 'qmd')) {
-          // Sidebar paths are project-root relative; the markdown target
-          // must be relative to the current file's directory.
-          const markdown = buildDropMarkdown(
-            type === 'image' ? 'image' : 'link',
-            currentFile?.path ?? null,
-            path
-          );
-
-          // Insert markdown at drop position
-          editorRef.current.executeEdits('file-drop', [{
-            range: {
-              startLineNumber: position.lineNumber,
-              startColumn: position.column,
-              endLineNumber: position.lineNumber,
-              endColumn: position.column,
-            },
-            text: markdown,
-            forceMoveMarkers: true,
-          }]);
-          // Monaco's onChange fires synchronously from executeEdits,
-          // updating both React state and CRDT via the splice path.
-        }
-        return; // Internal drag handled, don't process as external
-      } catch {
-        // Failed to parse internal data, fall through to external handling
-      }
-    }
-
-    // Handle external file drop (from desktop). All editor drops route to
-    // the asset dialog. For image drops we stash the drop position so that
-    // after the upload completes, handleUploadAsset can insert a markdown
-    // image reference at the drop point.
-    const files = Array.from(e.dataTransfer?.files ?? []);
-    if (files.length === 0) return;
-
-    const hasImages = files.some(f => f.type.startsWith('image/'));
-    if (hasImages && editorRef.current) {
-      const target = editorRef.current.getTargetAtClientPoint(e.clientX, e.clientY);
-      pendingDropPositionRef.current = target?.position ?? editorRef.current.getPosition();
-    }
-
-    // Add next to the document being edited, so the common case yields a
-    // same-directory reference. Same direct-add path as a sidebar drop
-    // (folders walked too): no dialog unless a name is already taken.
-    const destination = resolveDefaultDestination({ selection: currentFile?.path ?? null });
-    if (e.dataTransfer) {
-      void collectDroppedEntries(e.dataTransfer).then((entries) => handleDropFiles(entries, destination));
-    }
-  }, [currentFile, handleDropFiles]);
-
-  // Keep the stable listener wrappers pointing at the latest handlers.
-  useEffect(() => {
-    editorDndHandlersRef.current = {
-      dragOver: handleEditorDragOver,
-      dragLeave: handleEditorDragLeave,
-      drop: handleEditorDrop,
-    };
-  }, [handleEditorDragOver, handleEditorDragLeave, handleEditorDrop]);
-
-  // Handle deleting a file
-  const handleDeleteFile = useCallback(async (file: FileEntry) => {
-    try {
-      if (isLocalEditor()) await reclaimOpenLocalFile(file.path);
-      else deleteFile(file.path);
-      // If we deleted the current file, select another one
-      if (currentFile?.path === file.path) {
-        const remaining = files.filter(f => f.path !== file.path);
-        openFile(selectDefaultFile(remaining), { navigate: false });
-      }
-    } catch (err) {
-      console.error('Failed to delete file:', err);
-    }
-  }, [currentFile, files, openFile]);
-
-  // Open the new-file dialog seeded with `folder` ('' = project root).
-  const handleNewFileIn = useCallback((folder: string) => {
-    setNewFileInitialName(folder ? `${folder}/` : '');
-    setShowNewFileDialog(true);
-  }, []);
-
-  // Open the new-folder dialog for `parent` ('' = project root).
-  const handleNewFolder = useCallback((parent: string) => {
-    setNewFolderParent(parent);
-  }, []);
-
-  const handleCreateFolder = useCallback((path: string) => {
-    try {
-      createFolder(path);
-    } catch (err) {
-      console.error('Failed to create folder:', err);
-    }
-  }, []);
-
-  // Forget an explicitly created folder. FileSidebar only offers this for
-  // folders with nothing under them, so no files are affected.
-  const handleDeleteFolder = useCallback((path: string) => {
-    if (!window.confirm(fileSidebar.confirmDeleteFolder(path))) return;
-    try {
-      deleteFolder(path);
-    } catch (err) {
-      console.error('Failed to delete folder:', err);
-    }
-  }, []);
-
-  // Handle renaming a file
-  const handleRenameFile = useCallback((file: FileEntry, rawNewPath: string) => {
-    const newPath = normalizeProjectPath(rawNewPath);
-    if (!newPath || newPath === file.path) return;
-    try {
-      renameFile(file.path, newPath);
-      // If we renamed the current file, update the reference
-      if (currentFile?.path === file.path) {
-        openFile({ ...currentFile, path: newPath }, { navigate: false });
-      }
-    } catch (err) {
-      console.error('Failed to rename file:', err);
-      // Show error to user (could use a toast notification in the future)
-      alert(`Failed to rename file: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  }, [currentFile, openFile]);
-
-  // Move a folder and everything under it into `destination`. Refused (with
-  // an alert, like a failed rename) if any file would land on an existing
-  // one; otherwise each file is renamed and explicit folder markers follow.
-  const handleMoveFolder = useCallback(
-    (folder: string, destination: string) => {
-      const name = folder.split('/').pop() || folder;
-      const newFolder = joinPath(destination, name);
-      const prefix = `${folder}/`;
-      const moving = files.filter((f) => f.path.startsWith(prefix));
-      const existing = new Set(files.map((f) => f.path));
-      const renames = moving.map((f) => [f, `${newFolder}/${f.path.slice(prefix.length)}`] as const);
-      if (renames.some(([, to]) => existing.has(to))) {
-        alert(dialogs.moveFile.errorFolderConflict(newFolder));
-        return;
-      }
-      for (const [f, to] of renames) handleRenameFile(f, to);
-      for (const marker of allFolders) {
-        if (marker === folder || marker.startsWith(prefix)) {
-          try {
-            createFolder(`${newFolder}${marker.slice(folder.length)}`);
-            deleteFolder(marker);
-          } catch (err) {
-            console.error('Failed to move folder marker:', err);
-          }
-        }
-      }
-    },
-    [files, allFolders, handleRenameFile]
-  );
-
-  // The Import button's picker: one dialog per file, queued behind whatever is open. The folder is
-  // where the current file lives (the project root with no file open), like an asset upload.
-  const handleImportPick = useCallback(
-    (file: File) => {
-      if (replayState.isActive) return;
-      enqueuePlace({ kind: 'import', file, folder: resolveDefaultDestination({ selection: currentFile?.path ?? null }) });
-    },
-    [replayState.isActive, enqueuePlace, currentFile]
-  );
-
-  // Store an import's images, then its qmd, and on success open the qmd the way a created text file
-  // opens (`handleCreateTextFile`'s pattern, plus the URL update `handleSelectFile` makes): the
-  // file isn't in `fileContents` yet, so `handleSelectFile` would show it empty.
-  const handleCommitImport = useCallback(
-    async (outcome: Extract<ImportOutcome, { ok: true }>, qmdPath: string) => {
-      const result = await commitImport(outcome, qmdPath, defaultImportStorageDeps());
-      if (result.ok) {
-        openFile({ path: result.qmdPath, docId: result.qmdDocId }, { replace: true });
-        setEditorContent(result.qmd);
-      }
-      return result;
-    },
-    [openFile, setEditorContent]
-  );
-
-  // Place-file dialog confirmed: move an existing file or add a new one.
-  const handlePlaceConfirm = useCallback(
-    (request: PlaceFileRequest, newPath: string) => {
-      if (request.kind === 'move') handleRenameFile(request.file, newPath);
-      else void handleUploadAsset(request.file, newPath);
-    },
-    [handleRenameFile, handleUploadAsset]
-  );
-
   return (
-    <div className="editor-container">
+    <>
       <div className="editor-columns">
         {/* Project column: project-scoped chrome (top bar, sidebar).
             The whole column is inside SidebarDrawer, so at ≤900px
@@ -1049,12 +556,8 @@ export default function Editor(props: Props) {
             <SidebarTabs
               disabled={replayState.isActive}
               headerExtras={(id) =>
-                id === 'files' && !localEditor ? (
-                  <SyncStatusBadge
-                    scope="project"
-                    currentFilePath={currentFile?.path ?? null}
-                    dotPosition="end"
-                  />
+                id === 'files' ? (
+                  <ProjectSyncStatus scope="project" dotPosition="end" enabled={!localEditor} />
                 ) : null
               }
             >
@@ -1062,32 +565,7 @@ export default function Editor(props: Props) {
               switch (activeTab) {
                 case 'files':
                   return (
-                    <>
-                      <FileSidebar
-                        files={files}
-                        folders={folders}
-                        currentFile={currentFile}
-                        onSelectFile={handleSelectFile}
-                        onNewFile={handleNewFile}
-                        onNewFileIn={handleNewFileIn}
-                        onNewFolder={handleNewFolder}
-                        onDeleteFolder={handleDeleteFolder}
-                        onMoveFile={(file, preset) => enqueuePlace({ kind: 'move', file, ...preset })}
-                        onUploadFiles={handleUploadFiles}
-                        onDropFiles={handleDropFiles}
-                        onMoveFolder={handleMoveFolder}
-                        onDeleteFile={handleDeleteFile}
-                        onRenameFile={handleRenameFile}
-                        onOpenInNewTab={localEditor ? undefined : handleOpenInNewTab}
-                        onCopyLink={localEditor ? undefined : handleCopyLink}
-                        onOpenSearch={() => setShowSearchDialog(true)}
-                        importDocument={
-                          importEnabled
-                            ? { formats: importFormats, disabled: replayState.isActive, onPick: handleImportPick }
-                            : undefined
-                        }
-                      />
-                    </>
+                    <ProjectFileSidebar />
                   );
                 case 'outline':
                   return (
@@ -1188,7 +666,7 @@ export default function Editor(props: Props) {
         {!currentFile && (
           <div className="no-file-empty-state" data-testid="no-file-empty-state">
             <p>This project has no files yet. Create a file or pick one from the Files panel.</p>
-            <button type="button" className="qh-btn primary" onClick={handleNewFile}>
+            <button type="button" className="qh-btn primary" onClick={fileActions.onNewFile}>
               New file
             </button>
           </div>
@@ -1353,88 +831,11 @@ export default function Editor(props: Props) {
             attributionDisabled={
               previewUnavailable || (currentFormat !== 'q2-debug' && currentFormat !== 'q2-preview')
             }
-            statusSlot={
-              localEditor ? null : (
-                <SyncStatusBadge
-                  scope="document"
-                  currentFilePath={currentFile?.path ?? null}
-                  verbose
-                />
-              )
-            }
+            statusSlot={<ProjectSyncStatus scope="document" verbose enabled={!localEditor} />}
           />
         </div>
         </div>
       </div>
-
-      {/* New text-file dialog — mounted only while open, so every open is a
-          fresh form (bd-cp9wzu6o) */}
-      {showNewFileDialog && (
-        <NewFileDialog
-          isOpen
-          existingPaths={files.map(f => f.path)}
-          folders={allFolders}
-          onClose={() => {
-            handleDialogClose();
-            setNewFileInitialName(''); // Clear on close
-          }}
-          onCreateTextFile={handleCreateTextFile}
-          initialFilename={newFileInitialName}
-        />
-      )}
-
-      {/* Search files dialog */}
-      <SearchFilesDialog
-        isOpen={showSearchDialog}
-        files={files}
-        searchFiles={searchFiles}
-        fileContents={fileContents}
-        onClose={() => setShowSearchDialog(false)}
-        onSelectFile={handleSelectSearchResult}
-      />
-
-      {/* Place-file dialog (move, or add a conflicting drop), or the import dialog: one queue, one dialog at a time */}
-      {placeQueue[0]?.kind === 'import' ? (
-        <ImportDialog
-          request={placeQueue[0]}
-          folders={allFolders}
-          existingPaths={files.map((f) => f.path)}
-          onClose={dequeuePlace}
-          commit={handleCommitImport}
-        />
-      ) : (
-        <PlaceFileDialog
-          request={placeQueue[0] ?? null}
-          folders={allFolders}
-          existingPaths={files.map((f) => f.path)}
-          onClose={dequeuePlace}
-          onConfirm={handlePlaceConfirm}
-        />
-      )}
-
-      {/* New folder dialog */}
-      <NewFolderDialog
-        isOpen={newFolderParent !== null}
-        parent={newFolderParent ?? ''}
-        existingFolders={allFolders}
-        existingPaths={files.map((f) => f.path)}
-        onClose={() => setNewFolderParent(null)}
-        onCreateFolder={handleCreateFolder}
-      />
-
-      {/* Asset upload dialog — mounted only while open, so every open is a
-          fresh form (bd-cp9wzu6o) */}
-      {showNewAssetDialog && (
-        <NewAssetDialog
-          isOpen
-          existingPaths={files.map(f => f.path)}
-          defaultDestination={assetDestination}
-          folders={allFolders}
-          initialFiles={assetInitialFiles}
-          onClose={handleAssetDialogClose}
-          onUploadAsset={handleUploadAsset}
-        />
-      )}
 
       {/* Share project dialog — mounted only while open (bd-cp9wzu6o) */}
       {showShareDialog && !localEditor && (
@@ -1444,6 +845,6 @@ export default function Editor(props: Props) {
           onClose={() => setShowShareDialog(false)}
         />
       )}
-    </div>
+    </>
   );
 }

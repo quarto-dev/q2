@@ -18,7 +18,9 @@ export default defineConfig([
         sourceType: 'module',
       },
     },
-    rules: {},
+    rules: {
+      'no-alert': 'error',
+    },
   },
   {
     files: ['src/embed/**/*.{ts,tsx}'],

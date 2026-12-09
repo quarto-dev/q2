@@ -15,6 +15,10 @@ import React, { useState } from 'react';
 import { Menu, MenuItem, MenuDivider, MenuLabel, MenuSubmenu } from './Menu';
 import Tooltip from './Tooltip';
 import SplitFrame from './SplitFrame';
+import ConfirmDialog from './ConfirmDialog';
+import FileActionErrorNotification from './FileActionErrorNotification';
+import FileActionHostFixture from '../embed/FileActionHostFixture';
+import './notifications.css';
 import {
   FilePlusIcon,
   UploadIcon,
@@ -148,6 +152,53 @@ function MenuDemo() {
   );
 }
 
+function ConfirmDialogDemo() {
+  const [kind, setKind] = useState<'success' | 'pending' | 'failure' | null>(null);
+  return (
+    <Row label="destructive action">
+      <button className="qh-btn outline" onClick={() => setKind('success')}>Confirm delete</button>
+      <button className="qh-btn outline" onClick={() => setKind('pending')}>Pending confirmation</button>
+      <button className="qh-btn outline" onClick={() => setKind('failure')}>Failed confirmation</button>
+      {kind !== null && (
+        <ConfirmDialog
+          title="Delete chapter.qmd?"
+          body="This action cannot be undone."
+          onClose={() => setKind(null)}
+          onConfirm={async () => {
+            if (kind === 'failure') throw new Error('The file could not be deleted.');
+            if (kind === 'pending') await new Promise((resolve) => setTimeout(resolve, 1000));
+          }}
+        />
+      )}
+    </Row>
+  );
+}
+
+function ErrorNotificationDemo() {
+  const [dismissed, setDismissed] = useState<string[]>([]);
+  const messages = [
+    { id: 'move', message: 'Could not move chapter.qmd.', count: 1 },
+    { id: 'upload', message: 'Could not upload diagram.png.', count: 3 },
+  ].filter((notification) => !dismissed.includes(notification.id));
+  return (
+    <>
+      <Row label="persistent errors">
+        <button className="qh-btn outline" onClick={() => setDismissed([])}>Reset error notifications</button>
+      </Row>
+      <div className="qh-scope file-action-notifications" data-testid="gallery-error-notifications">
+        {messages.map((notification) => (
+          <FileActionErrorNotification
+            key={notification.id}
+            message={notification.message}
+            count={notification.count}
+            onDismiss={() => setDismissed((current) => [...current, notification.id])}
+          />
+        ))}
+      </div>
+    </>
+  );
+}
+
 export default function DevGalleryPage() {
   const [inputValue, setInputValue] = useState('Editable text');
   return (
@@ -247,6 +298,20 @@ export default function DevGalleryPage() {
             }
           />
         </div>
+      </Section>
+
+      <Section title="File sidebar">
+        <div style={{ height: 260, overflow: 'auto', border: '1px solid var(--border-color)' }}>
+          <FileActionHostFixture sidebar />
+        </div>
+      </Section>
+
+      <Section title="Confirmation dialog">
+        <ConfirmDialogDemo />
+      </Section>
+
+      <Section title="Error notifications">
+        <ErrorNotificationDemo />
       </Section>
 
       <Section title="Form controls">

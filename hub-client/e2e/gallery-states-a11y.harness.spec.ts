@@ -51,4 +51,28 @@ for (const theme of THEMES) {
     expect(await divider.evaluate((element) => getComputedStyle(element).outlineStyle)).not.toBe('none');
     await expectNoBlockingViolations(page, '.split-frame');
   });
+
+  test(`axe: gallery pending confirmation — ${theme} theme`, async ({ page }) => {
+    await bootHarness(page, 'gallery', 'text=Component gallery', theme as Theme);
+    await page.getByRole('button', { name: 'Pending confirmation' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Delete chapter.qmd?' });
+    await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect(dialog.getByRole('button', { name: 'Delete', exact: true })).toBeDisabled();
+    await expectNoBlockingViolations(page, '.confirm-dialog');
+  });
+
+  test(`axe: gallery failed confirmation — ${theme} theme`, async ({ page }) => {
+    await bootHarness(page, 'gallery', 'text=Component gallery', theme as Theme);
+    await page.getByRole('button', { name: 'Failed confirmation' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Delete chapter.qmd?' });
+    await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect(dialog.locator('.qh-error.inline')).toHaveText('The file could not be deleted.');
+    await expectNoBlockingViolations(page, '.confirm-dialog');
+  });
+
+  test(`axe: gallery persistent error notifications — ${theme} theme`, async ({ page }) => {
+    await bootHarness(page, 'gallery', 'text=Component gallery', theme as Theme);
+    await expect(page.locator('[data-testid="gallery-error-notifications"] [role="alert"]')).toHaveCount(2);
+    await expectNoBlockingViolations(page, '[data-testid="gallery-error-notifications"]');
+  });
 }

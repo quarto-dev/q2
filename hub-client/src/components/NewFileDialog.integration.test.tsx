@@ -408,7 +408,7 @@ describe('NewFileDialog', () => {
     // reopens the dialog. jsdom performs no keyboard activation, so the
     // reopen itself can't reproduce here; instead these tests pin the
     // mechanism: fireEvent returns `!event.defaultPrevented`.
-    it('submits on Enter in the filename input, closes, and prevents the default action', () => {
+    it('submits on Enter in the filename input, closes, and prevents the default action', async () => {
       render(<NewFileDialog {...defaultProps} />);
 
       const filenameInput = screen.getByLabelText('Filename:');
@@ -416,7 +416,7 @@ describe('NewFileDialog', () => {
       const notPrevented = fireEvent.keyDown(filenameInput, { key: 'Enter' });
 
       expect(defaultProps.onCreateTextFile).toHaveBeenCalledWith('notes.qmd', '');
-      expect(defaultProps.onClose).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(defaultProps.onClose).toHaveBeenCalledTimes(1));
       expect(notPrevented).toBe(false);
     });
 
@@ -487,6 +487,50 @@ describe('NewFileDialog', () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+  });
+
+  describe('async file creation', () => {
+    it('stays open and shows the exact rejection message', async () => {
+      const onCreateTextFile = vi.fn().mockRejectedValue(new Error('Create failed: disk is full'));
+      const onClose = vi.fn();
+      render(
+        <NewFileDialog {...defaultProps} onCreateTextFile={onCreateTextFile} onClose={onClose} />,
+      );
+      fireEvent.change(screen.getByLabelText('Filename:'), { target: { value: 'notes.qmd' } });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+
+      expect(
+        await screen.findByText('Create failed: disk is full', { selector: '.qh-error.inline' }),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it('prevents duplicate click and Enter submissions while pending, then closes on success', async () => {
+      let resolve!: () => void;
+      const action = new Promise<void>((res) => {
+        resolve = res;
+      });
+      const onCreateTextFile = vi.fn(() => action);
+      const onClose = vi.fn();
+      render(
+        <NewFileDialog {...defaultProps} onCreateTextFile={onCreateTextFile} onClose={onClose} />,
+      );
+      const input = screen.getByLabelText('Filename:');
+      fireEvent.change(input, { target: { value: 'notes.qmd' } });
+
+      const create = screen.getByRole('button', { name: 'Create' });
+      fireEvent.click(create);
+      fireEvent.click(create);
+      fireEvent.keyDown(input, { key: 'Enter' });
+
+      expect(onCreateTextFile).toHaveBeenCalledTimes(1);
+      expect(onClose).not.toHaveBeenCalled();
+
+      resolve();
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     });
   });
 

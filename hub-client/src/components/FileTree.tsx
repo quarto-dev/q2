@@ -693,9 +693,7 @@ export default function FileTree({
   const handleDelete = useCallback(
     (file: FileEntry) => {
       closeContextMenu();
-      if (onDeleteFile && window.confirm(fileSidebar.confirmDelete(file.path))) {
-        onDeleteFile(file);
-      }
+      onDeleteFile?.(file);
     },
     [onDeleteFile, closeContextMenu]
   );

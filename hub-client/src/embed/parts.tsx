@@ -19,7 +19,7 @@
  *   ProjectHistory    — the version-history bar: replay, scrub, restore
  */
 
-import { useCallback, useEffect, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, type ReactNode } from 'react';
 import {
   applyEditorOperations,
   diffToEditorChanges,
@@ -48,7 +48,7 @@ import {
   useProjectReplay,
   useProjectSelection,
 } from './ProjectProvider';
-import { useFileActions } from './useFileActions';
+import { useFileActionCapabilities, useFileActions } from './useFileActions';
 
 export { ProjectSettings } from './ProjectSettings';
 
@@ -58,23 +58,22 @@ const noop = () => {};
  * The New file / New folder / Add asset / Search buttons. Independent of
  * `ProjectFileTree`: place it anywhere, or leave it out.
  */
-export function ProjectFileToolbar(props: Partial<FileSidebarToolbarProps>) {
+export const ProjectFileToolbar = memo(function ProjectFileToolbar(props: Partial<FileSidebarToolbarProps>) {
   const { currentFile } = useProjectSelection();
-  const { actions, dialogs } = useFileActions();
+  const actions = useFileActions();
+  const capabilities = useFileActionCapabilities();
   return (
-    <>
-      <FileSidebarToolbar
-        currentFile={currentFile}
-        onNewFile={actions.onNewFile}
-        onNewFolder={actions.onNewFolder}
-        onUploadFiles={actions.onUploadFiles}
-        onOpenSearch={actions.onOpenSearch}
-        {...props}
-      />
-      {dialogs}
-    </>
+    <FileSidebarToolbar
+      currentFile={currentFile}
+      onNewFile={actions.onNewFile}
+      onNewFolder={actions.onNewFolder}
+      onUploadFiles={actions.onUploadFiles}
+      onOpenSearch={actions.onOpenSearch}
+      importDocument={capabilities.importDocument}
+      {...props}
+    />
   );
-}
+});
 
 /**
  * The file tree. Selecting opens the file; creating, uploading, dropping,
@@ -84,26 +83,32 @@ export function ProjectFileToolbar(props: Partial<FileSidebarToolbarProps>) {
  * host passes `onOpenInNewTab` / `onCopyLink`: what a link to a file looks
  * like is the host's to say.
  */
-export function ProjectFileTree(props: Partial<FileTreeProps>) {
+export const ProjectFileTree = memo(function ProjectFileTree(props: Partial<FileTreeProps>) {
   const { files, folders } = useProjectFiles();
-  const { currentFile, openFile } = useProjectSelection();
-  const { actions, dialogs } = useFileActions();
-  // `onNewFile` and `onOpenSearch` are the toolbar's; the tree has no use for them.
-  const { onNewFile: _onNewFile, onOpenSearch: _onOpenSearch, ...treeActions } = actions;
+  const { currentFile } = useProjectSelection();
+  const actions = useFileActions();
+  const capabilities = useFileActionCapabilities();
   return (
-    <>
-      <FileTree
-        files={files}
-        folders={folders}
-        currentFile={currentFile}
-        onSelectFile={(file) => openFile(file.path)}
-        {...treeActions}
-        {...props}
-      />
-      {dialogs}
-    </>
+    <FileTree
+      files={files}
+      folders={folders}
+      currentFile={currentFile}
+      onSelectFile={actions.onSelectFile}
+      onNewFileIn={actions.onNewFileIn}
+      onNewFolder={actions.onNewFolder}
+      onDeleteFolder={actions.onDeleteFolder}
+      onMoveFile={actions.onMoveFile}
+      onUploadFiles={actions.onUploadFiles}
+      onDropFiles={actions.onDropFiles}
+      onMoveFolder={actions.onMoveFolder}
+      onDeleteFile={actions.onDeleteFile}
+      onRenameFile={actions.onRenameFile}
+      onOpenInNewTab={capabilities.onOpenInNewTab}
+      onCopyLink={capabilities.onCopyLink}
+      {...props}
+    />
   );
-}
+});
 
 /**
  * The Monaco editor on the open file, with sync, cursors and the qmd
@@ -378,10 +383,30 @@ export function ProjectHistory({ statusSlot }: { statusSlot?: ReactNode }) {
   );
 }
 
+export interface ProjectSyncStatusProps {
+  scope?: 'project' | 'document';
+  verbose?: boolean;
+  dotPosition?: 'start' | 'end';
+  enabled?: boolean;
+}
+
 /** The sync indicator; clicking it opens the connection status dialog. */
-export function ProjectSyncStatus({ scope = 'project' }: { scope?: 'project' | 'document' }) {
+export function ProjectSyncStatus({
+  scope = 'project',
+  verbose = false,
+  dotPosition = 'start',
+  enabled = true,
+}: ProjectSyncStatusProps) {
   const { currentFile } = useProjectSelection();
-  return <SyncStatusBadge scope={scope} currentFilePath={currentFile?.path ?? null} />;
+  if (!enabled) return null;
+  return (
+    <SyncStatusBadge
+      scope={scope}
+      currentFilePath={currentFile?.path ?? null}
+      verbose={verbose}
+      dotPosition={dotPosition}
+    />
+  );
 }
 
 /**

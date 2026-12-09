@@ -11,6 +11,7 @@
  * @vitest-environment jsdom
  */
 
+import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, cleanup, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
@@ -866,18 +867,15 @@ describe('Editor file creation and renaming', () => {
     expect(props.onNavigateToFile).not.toHaveBeenCalled();
   });
 
-  it('keeps the current file open and only logs a create failure', async () => {
-    const failure = new Error('create failed');
-    h.createFile.mockRejectedValue(failure);
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+  it('keeps the current file open and shows a create failure in its dialog', async () => {
+    h.createFile.mockRejectedValue(new Error('create failed'));
     renderEditor({ files: [nestedQmd], route: fileRoute(nestedQmd.path) });
 
     createFileNamed('draft');
 
-    await waitFor(() => expect(consoleError).toHaveBeenCalledWith('Failed to create file:', failure));
-    expect(screen.queryByRole('dialog')).toBeNull();
+    const dialog = await screen.findByRole('dialog', { name: 'New file' });
+    expect(await within(dialog).findByText('create failed')).toHaveClass('qh-error', 'inline');
     expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-notes/index.qmd');
-    consoleError.mockRestore();
   });
 
   it('renames the current file in place without navigating the route', () => {
@@ -891,20 +889,17 @@ describe('Editor file creation and renaming', () => {
     expect(props.onNavigateToFile).not.toHaveBeenCalled();
   });
 
-  it('keeps the current path and reports a rename failure through console.error and alert', () => {
-    const failure = new Error('rename failed');
-    h.renameFile.mockImplementation(() => { throw failure; });
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const nativeAlert = vi.spyOn(window, 'alert').mockImplementation(() => {});
+  it('keeps the current path and reports a rename failure in a persistent notification', () => {
+    h.renameFile.mockImplementation(() => { throw new Error('rename failed'); });
+    const nativeAlert = vi.spyOn(window, 'alert').mockImplementation(() => { throw new Error('native alert'); });
     renderEditor({ route: fileRoute(indexQmd.path) });
 
     renameCurrentFile('renamed.qmd');
 
-    expect(consoleError).toHaveBeenCalledExactlyOnceWith('Failed to rename file:', failure);
-    expect(nativeAlert).toHaveBeenCalledExactlyOnceWith('Failed to rename file: rename failed');
+    expect(screen.getByRole('alert')).toHaveTextContent('Failed to rename file: rename failed');
+    expect(nativeAlert).not.toHaveBeenCalled();
     expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-index.qmd');
     nativeAlert.mockRestore();
-    consoleError.mockRestore();
   });
 });
 
@@ -942,9 +937,9 @@ describe('Editor folder moves', () => {
     expect(props.onNavigateToFile).not.toHaveBeenCalled();
   });
 
-  it('alerts on a destination conflict without moving files or folder markers', () => {
+  it('reports a destination conflict without moving files or folder markers', () => {
     const archivedIndex: FileEntry = { path: 'archive/notes/index.qmd', docId: 'doc-archived' };
-    const nativeAlert = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    const nativeAlert = vi.spyOn(window, 'alert').mockImplementation(() => { throw new Error('native alert'); });
     renderEditor({
       files: [nestedQmd, archivedIndex],
       folders: ['archive', 'archive/notes', 'notes/empty'],
@@ -953,9 +948,10 @@ describe('Editor folder moves', () => {
 
     dropFolderOn('notes', screen.getByRole('treeitem', { name: /archive/ }));
 
-    expect(nativeAlert).toHaveBeenCalledExactlyOnceWith(
+    expect(screen.getByRole('alert')).toHaveTextContent(
       "Can't move folder: files already exist at archive/notes/…",
     );
+    expect(nativeAlert).not.toHaveBeenCalled();
     expect(h.renameFile).not.toHaveBeenCalled();
     expect(h.createFolder).not.toHaveBeenCalled();
     expect(h.deleteFolder).not.toHaveBeenCalled();
@@ -989,18 +985,15 @@ describe('Editor asset uploads and editor drops', () => {
     expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-notes/index.qmd');
   });
 
-  it('only logs an upload failure and closes the asset dialog', async () => {
-    const failure = new Error('upload failed');
-    h.createBinaryFile.mockRejectedValue(failure);
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+  it('shows an upload failure and keeps the asset dialog open', async () => {
+    h.createBinaryFile.mockRejectedValue(new Error('upload failed'));
     renderEditor({ files: [nestedQmd], route: fileRoute(nestedQmd.path) });
 
     uploadThroughDialog(new File(['image'], 'diagram.png', { type: 'image/png' }));
 
-    await waitFor(() => expect(consoleError).toHaveBeenCalledWith('Failed to upload file:', failure));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const dialog = await screen.findByRole('dialog', { name: 'Add asset to project' });
+    expect(await within(dialog).findByText('upload failed')).toHaveClass('qh-error', 'inline');
     expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-notes/index.qmd');
-    consoleError.mockRestore();
   });
 
   it('inserts a relative image link for an internal editor drop', () => {
@@ -1060,9 +1053,8 @@ describe('Editor asset uploads and editor drops', () => {
     }]));
   });
 
-  it('uploads valid window drops beside the current file and only warns for skipped files', async () => {
+  it('uploads valid window drops beside the current file and aggregates skipped files', async () => {
     enableDocumentImport();
-    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     renderEditor({ files: [nestedQmd], route: fileRoute(nestedQmd.path) });
     const oversized = new File(['image'], 'oversized.png', { type: 'image/png' });
     Object.defineProperty(oversized, 'size', { value: 11 * 1024 * 1024 });
@@ -1079,11 +1071,8 @@ describe('Editor asset uploads and editor drops', () => {
       expect.any(Uint8Array),
       'image/png',
     ));
-    expect(consoleWarn).toHaveBeenCalledExactlyOnceWith(
-      expect.stringContaining('[sidebar drop] skipped oversized.png:'),
-    );
+    expect(screen.getByRole('alert')).toHaveTextContent('Skipped 1 dropped file: oversized.png:');
     expect(screen.queryByRole('dialog')).toBeNull();
-    consoleWarn.mockRestore();
   });
 });
 
@@ -1743,9 +1732,12 @@ describe('Editor local capabilities', () => {
 
 describe('Editor file deletion', () => {
   async function deleteCurrentFile(path = 'index.qmd') {
-    const confirmation = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const confirmation = vi.spyOn(window, 'confirm').mockImplementation(() => { throw new Error('native confirm'); });
     fireEvent.contextMenu(screen.getByRole('treeitem', { name: new RegExp(path) }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    const dialog = await screen.findByRole('dialog', { name: `Delete ${path}?` });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    expect(confirmation).not.toHaveBeenCalled();
     confirmation.mockRestore();
   }
 
@@ -1767,29 +1759,29 @@ describe('Editor file deletion', () => {
     });
   });
 
-  it('keeps the current file selected and reports local reclamation failure', async () => {
+  it('keeps the current file selected and shows local reclamation failure in the confirmation', async () => {
     h.localEditor = true;
-    const failure = new Error('reclamation failed');
-    h.reclaimOpenLocalFile.mockRejectedValue(failure);
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    h.reclaimOpenLocalFile.mockRejectedValue(new Error('reclamation failed'));
     renderEditor({ files: [indexQmd, otherQmd] });
 
     await deleteCurrentFile();
 
-    await waitFor(() => expect(consoleError).toHaveBeenCalledWith('Failed to delete file:', failure));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete index.qmd?' });
+    expect(await within(dialog).findByText('reclamation failed')).toHaveClass('qh-error', 'inline');
     expect(h.deleteFile).not.toHaveBeenCalled();
     expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-index.qmd');
-    consoleError.mockRestore();
   });
 
-  it('retains synchronous ordinary hub deletion', async () => {
+  it('deletes through the ordinary hub without local reclamation', async () => {
     renderEditor({ files: [indexQmd, otherQmd] });
 
     await deleteCurrentFile();
 
     expect(h.deleteFile).toHaveBeenCalledWith('index.qmd');
     expect(h.reclaimOpenLocalFile).not.toHaveBeenCalled();
-    expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-other.qmd');
+    await waitFor(() => {
+      expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-other.qmd');
+    });
   });
 
   it('uses the default order for the fallback after deleting the current file', async () => {
@@ -1798,6 +1790,8 @@ describe('Editor file deletion', () => {
     await deleteCurrentFile();
 
     expect(h.deleteFile).toHaveBeenCalledWith('index.qmd');
-    expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-index.md');
+    await waitFor(() => {
+      expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-index.md');
+    });
   });
 });

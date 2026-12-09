@@ -1151,13 +1151,16 @@ export default function ProjectsHome({
           }
           if (joined > 0) msg += `, joined ${joined} collection(s)`;
           if (failedCollections > 0) msg += `; ${failedCollections} collection(s) could not be joined`;
+          // eslint-disable-next-line no-alert -- bd-hw7rs342 tracks the application-shell replacement.
           alert(msg);
         } else {
           const count = await projectStorage.importProjects(json);
+          // eslint-disable-next-line no-alert -- bd-hw7rs342 tracks the application-shell replacement.
           alert(`Imported ${count} project(s)`);
         }
       } catch (err) {
         console.error('Failed to import:', err);
+        // eslint-disable-next-line no-alert -- bd-hw7rs342 tracks the application-shell replacement.
         alert('Failed to import projects. Invalid JSON format.');
       }
     };

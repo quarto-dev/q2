@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  FileActionsProvider,
   ProjectDocument,
   ProjectFileToolbar,
   ProjectFileTree,
@@ -428,7 +429,9 @@ export default function ConnectDemo() {
   return (
     <ThemeProvider>
       <ProjectProvider syncServer={SYNC_SERVER_URL} indexDocId={INDEX_DOC_ID} name="Embedded project" initialFile={FILE_PATH}>
-        <ConnectPage />
+        <FileActionsProvider>
+          <ConnectPage />
+        </FileActionsProvider>
       </ProjectProvider>
     </ThemeProvider>
   );

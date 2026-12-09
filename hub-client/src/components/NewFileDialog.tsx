@@ -22,7 +22,7 @@ export interface NewFileDialogProps {
   /** Every folder in the project (explicit and file-derived), for the picker. */
   folders?: string[];
   onClose: () => void;
-  onCreateTextFile: (path: string, content: string) => void;
+  onCreateTextFile: (path: string, content: string) => void | Promise<void>;
   /**
    * Optional initial path (e.g., from clicking a link to a non-existent
    * file, or the current file's folder as `notes/`). A directory part
@@ -73,6 +73,7 @@ export default function NewFileDialog({
   const [folder, setFolder] = useState(seed.folder);
   const [fileType, setFileType] = useState<FileTypeChoice>(seedChoice);
   const [error, setError] = useState<string | null>(null);
+  const [isCreating, setIsCreating] = useState(false);
 
   // Template state
   const [templates, setTemplates] = useState<ProjectTemplate[]>([]);
@@ -114,7 +115,8 @@ export default function NewFileDialog({
     [existingPaths]
   );
 
-  const handleCreateTextFile = useCallback(() => {
+  const handleCreateTextFile = useCallback(async () => {
+    if (isCreating) return;
     const base = filename.trim();
     if (!base) {
       setError(dialogs.newFile.errorRequired);
@@ -133,9 +135,26 @@ export default function NewFileDialog({
       return;
     }
     const content = selectedTemplate?.strippedContent ?? '';
-    onCreateTextFile(path, content);
-    onClose();
-  }, [folder, filename, fileType, selectedTemplate, validateFilename, onCreateTextFile, onClose]);
+    setIsCreating(true);
+    setError(null);
+    try {
+      await onCreateTextFile(path, content);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsCreating(false);
+    }
+  }, [
+    isCreating,
+    folder,
+    filename,
+    fileType,
+    selectedTemplate,
+    validateFilename,
+    onCreateTextFile,
+    onClose,
+  ]);
 
   // Enter submits; Escape and Tab containment are owned by ModalDialog.
   const handleKeyDown = useCallback(
@@ -245,7 +264,7 @@ export default function NewFileDialog({
           <button
             className="qh-btn primary"
             onClick={handleCreateTextFile}
-            disabled={!filename.trim()}
+            disabled={!filename.trim() || isCreating}
           >
             {common.create}
           </button>

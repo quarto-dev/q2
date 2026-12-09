@@ -513,6 +513,7 @@ export default function ProjectSelector({
 
   const handleDeleteProject = async (e: React.MouseEvent, project: ProjectEntry) => {
     e.stopPropagation();
+    // eslint-disable-next-line no-alert -- bd-hw7rs342 tracks the application-shell replacement.
     if (confirm(`Delete "${project.description}"?`)) {
       await projectStorage.deleteProject(project.id);
       onRemoveProjectFromSet?.(project.indexDocId);
@@ -522,6 +523,7 @@ export default function ProjectSelector({
 
   const handleDeleteProjectFromSet = (e: React.MouseEvent, entry: ProjectSetEntry) => {
     e.stopPropagation();
+    // eslint-disable-next-line no-alert -- bd-hw7rs342 tracks the application-shell replacement.
     if (confirm(`Delete "${entry.description}"?`)) {
       onRemoveProjectFromSet?.(entry.indexDocId);
     }
@@ -567,6 +569,7 @@ export default function ProjectSelector({
         const text = await file.text();
         try {
           const count = await projectStorage.importProjects(text);
+          // eslint-disable-next-line no-alert -- bd-hw7rs342 tracks the application-shell replacement.
           alert(`Imported ${count} project(s)`);
           await loadProjects();
         } catch (err) {
