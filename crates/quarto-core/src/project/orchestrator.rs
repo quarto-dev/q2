@@ -542,6 +542,9 @@ impl ProjectType for WebsiteProjectType {
     ///    (user-provided file wins; otherwise auto-generate when
     ///    `website.site-url` is set).
     ///
+    /// The last, **`write_root_index_redirect`** (GH #1509), writes a
+    /// root `index.html` redirect when the site has no root page.
+    ///
     /// Each hook short-circuits cleanly when its triggering config
     /// is absent, so a website project that opts in to none of
     /// these features just runs the project-artifact flush.
@@ -563,7 +566,7 @@ impl ProjectType for WebsiteProjectType {
         {
             use super::website_post_render::{
                 copy_favicon, copy_footer_images, copy_navbar_logo, write_alias_redirects,
-                write_robots_txt, write_sitemap,
+                write_robots_txt, write_root_index_redirect, write_sitemap,
             };
             copy_favicon(project, runtime, diagnostics)?;
             copy_navbar_logo(project, runtime, diagnostics)?;
@@ -599,6 +602,10 @@ impl ProjectType for WebsiteProjectType {
             // is finalized before the L9 reader extractors read
             // sibling content.
             super::listing::feed::complete_staged_feeds(project, runtime, diagnostics)?;
+            // Root `index.html` redirect when no page rendered there
+            // (GH #1509). Last, as in Q1's `websitePostRender`, which
+            // calls `ensureIndexPage` after everything else.
+            write_root_index_redirect(project, index, output_paths, runtime)?;
         }
         // Suppress unused-warnings on WASM where the cfg block above
         // is empty. The signature is fixed by the trait, and these

@@ -732,12 +732,19 @@ fn case_sensitive_paths_allows_two_aliases_differing_only_by_case() {
     let first = read(&dir.join("_site/Shared.html"));
     assert_eq!(redirect_map(&first), r#"{"":"one/index.html"}"#);
 
+    // The site has no root page, so `index.html` is the root redirect
+    // (GH #1509).
     let codes = diagnostic_codes(&summary);
     if dir_folds_case(&dir.join("_site")) {
         assert!(codes.iter().any(|c| c == "Q-5-51"), "{codes:?}");
         assert_eq!(
             output_html_files(&dir),
-            ["Shared.html", "one/index.html", "two/index.html"]
+            [
+                "Shared.html",
+                "index.html",
+                "one/index.html",
+                "two/index.html"
+            ]
         );
     } else {
         assert!(!codes.iter().any(|c| c == "Q-5-51"), "{codes:?}");
@@ -745,6 +752,7 @@ fn case_sensitive_paths_allows_two_aliases_differing_only_by_case() {
             output_html_files(&dir),
             [
                 "Shared.html",
+                "index.html",
                 "one/index.html",
                 "shared.html",
                 "two/index.html"
