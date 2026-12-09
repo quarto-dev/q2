@@ -74,6 +74,6 @@
 
 .setting-description {
   font-size: 12px;
-  color: var(--editor-text-muted);
+  color: var(--editor-text-dim);
   padding-left: 26px;
 }

@@ -1,8 +1,25 @@
 .editor-container {
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  height: 100%;
+  min-height: 0;
+  container: project-editor / inline-size;
   background: var(--editor-bg);
+}
+
+.workspace-project-editor {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+}
+
+.project-header {
+  display: contents;
+}
+
+.project-document-header {
+  min-width: 0;
+  container: project-document-header / inline-size;
 }
 
 .wasm-error-banner {
@@ -196,13 +213,13 @@
   display: none;
 }
 
-@media (max-width: 900px) {
+@container project-editor (max-width: 900px) {
   .sidebar-drawer {
     display: block;
     position: absolute;
     inset-block: 0;
     inset-inline-start: 0;
-    width: min(280px, 80vw);
+    width: min(280px, 80cqw);
     /* The project column and its bars are transparent (they rely on the
        .editor-columns canvas); in the drawer this backing plays that
        role, so it must be the sidebar surface, not the modal white. */
@@ -492,7 +509,7 @@
 
 /* Narrow windows: the sidebar-sections width floor drops (SidebarTabs.css);
    mirror it on the column. */
-@media (max-width: 480px) {
+@container project-editor (max-width: 480px) {
   .project-column {
     min-width: 120px;
   }
@@ -522,7 +539,7 @@
 
 /* Drawer breakpoint: the project column is off-canvas, so the tile
    also goes edge-to-edge. */
-@media (max-width: 900px) {
+@container project-editor (max-width: 900px) {
   .document-column {
     margin: 0;
     border: none;

@@ -5,12 +5,9 @@
  * to 320px, which covers the WCAG 1.4.10 reflow requirement (400% zoom
  * at 1280px).
  *
- * Matrix: 1280 / 900 / 700 / 480 / 320px widths over the editor shell,
- * projects home, and every dialog. The full editor can't boot in the
- * no-server harness (Phase 0's known limit), so the shell is covered by
- * the composed `#/dev/editor-shell*` routes: the real ProjectTopBar,
- * DocumentTopBar, SidebarTabs, and `.editor-main` flex rules with
- * placeholder panes for Monaco/iframe.
+ * Matrix: 1280 / 900 / 700 / 480 / 320px widths over the real controlled
+ * ProjectEditor on the `#/dev/editor-shell*` routes, projects home, and
+ * every dialog.
  *
  * Layout assertions run in the light theme (geometry is
  * theme-independent).
@@ -349,7 +346,8 @@ test('header at 700px: inline preview, share reachable via drawer, no kebab', as
   const share = page.locator('.project-top-bar .header-share-btn');
   await expect(share).toBeVisible();
   await share.click();
-  await expect(page.getByTestId('header-last-action')).toHaveText('share');
+  await expect(page.getByRole('dialog', { name: 'Share project' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Share project' }).getByRole('textbox')).toHaveValue(/index\.qmd/);
 });
 
 test('header at 320px: same composition, nothing clipped', async ({ page }) => {

@@ -25,7 +25,7 @@ function DevHarnessLazy({ page }: { page: string }) {
     </Suspense>
   );
 }
-import Editor from './components/Editor';
+import WorkspaceProjectEditor from './components/WorkspaceProjectEditor';
 import { ProjectProvider, type ProjectOpenFileOptions } from './embed/ProjectProvider';
 import { notifications } from './strings';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -35,19 +35,12 @@ import SkipLink from './components/SkipLink';
 import Toast from './components/Toast';
 import { SignInStatusProvider, type SignInStatusValue } from './components/auth/SignInStatus';
 import {
-  connect,
-  disconnect,
-  setSyncHandlers,
-  getFileContent,
   applyEditorOperations,
   createNewProject,
   getProjectChoices,
   createProject as wasmCreateProject,
-  type ActorIdentity,
-  type CaptureRef,
   type EditorContentChange,
 } from '@quarto/preview-runtime';
-import type { ProjectFile } from '@quarto/preview-runtime';
 import * as projectStorage from './services/projectStorage';
 import { seedExampleProjects } from './services/seedExamples';
 import { installDebugApi } from './services/debugApi';
@@ -59,16 +52,19 @@ import { useAuthProbe } from './hooks/useAuthProbe';
 import { useSessionKeepAlive } from './hooks/useSessionKeepAlive';
 import { useExecutionChannel } from './hooks/useExecutionChannel';
 import { usePreviewSession } from './hooks/usePreviewSession';
+import {
+  useWorkspaceProjectLifecycle,
+  workspaceOperationCancelled,
+} from './hooks/useWorkspaceProjectLifecycle';
 import { resolveAuthorId as resolveAuthorIdRequest } from './services/authService';
 import type { AuthState } from './services/authService';
-import { createConnectionChangeHandler } from './services/connectionHandlers';
 import type { Route, ShareRoute, LinkProjectSetRoute, JoinCollectionRoute } from './utils/routing';
 import { resolveSyncServerUrl, DEFAULT_SYNC_SERVER, parseHashRoute, hubPath, clearPreAuthHash } from './utils/routing';
 import { isEphemeralStorage } from './services/ephemeralStorage';
 import { repositoryConnectionPolicy } from './services/repositoryPolicy';
 import { resolveEditorRuntime } from './services/editorRuntime';
 import { probeHealth, startEphemeralServerWatchdog } from './services/ephemeralServerWatchdog';
-import { disconnect as disconnectProjectSet, flush as flushProjectSets } from './services/projectSetService';
+import { flush as flushProjectSets } from './services/projectSetService';
 import { fetchPreviewSessionConfig } from './services/previewConfig';
 import {
   disconnectProjectForRuntime,
@@ -79,60 +75,6 @@ import {
 import { persistenceReporter } from './services/indexedDbPersistence';
 import { initializeBranchService } from './services/branchService';
 import './App.css';
-
-/**
- * Connect to a sync server and load all file contents into a Map.
- * Shared by every code path that opens a project.
- */
-async function connectAndLoadContents(
-  syncServer: string,
-  indexDocId: string,
-  authorId?: string,
-  screenName?: string,
-  color?: string,
-): Promise<{ files: FileEntry[]; contents: Map<string, string> }> {
-  // E2E builds: honour __QUARTO_TEST_AUTHOR_ID__ so getAuthorId() returns a
-  // stable, known value inside the preview iframe. Tree-shaken in production.
-  if (import.meta.env.VITE_E2E === '1') {
-    authorId = (window as Window & { __QUARTO_TEST_AUTHOR_ID__?: string })
-      .__QUARTO_TEST_AUTHOR_ID__ ?? authorId;
-  }
-  // Offline-first: a 1 ms peer probe, so a cached project opens straight
-  // from IndexedDB and the socket lands in the background. (This was
-  // briefly 400 ms so the online indicator wouldn't flash Offline→Online
-  // on open; instant opens won over that cosmetic — see
-  // claude-notes/plans/2026-08-28-instant-project-open.md.)
-  //
-  // The smoke-all E2E env always starts with EMPTY storage and must sync
-  // every doc from the (local) server, so it needs a much longer wait:
-  // opening before the socket connects means loadFileDocuments races it —
-  // under CI contention the render-target doc loses, is marked
-  // unavailable, and the preview fails "Path not found" (stage
-  // EDITOR_NO_PREVIEW; sometimes the index loses it too → CONNECT_STALL).
-  //
-  // Ephemeral (q2 preview embed) sessions have no cache to open from, so
-  // a 1 ms probe can only lose: under Firefox's per-host WebSocket
-  // handshake serialization, stale tabs retrying a dead port delay the
-  // new server's handshake past it and the index doc comes back
-  // "unavailable" (bd-ug0doz5q). Give them the long budget.
-  // Ephemeral storage mode (bd-sw4xy1vw): the q2 preview embed build
-  // keeps the automerge document cache in memory — each preview session
-  // is a fresh origin, so a persisted cache could never hit and would
-  // just accumulate in IndexedDB.
-  const policy = repositoryConnectionPolicy(syncServer);
-  if (isLocalEditor()) await disconnectProjectForRuntime();
-  const files = await connect(policy.resolvedSyncServer, indexDocId, authorId, screenName, color, {
-    storage: policy.storage,
-    network: policy.network,
-    storageAdapter: policy.storageAdapter,
-  });
-  const contents = new Map<string, string>();
-  for (const file of files) {
-    const content = getFileContent(file.path);
-    if (content !== null) contents.set(file.path, content);
-  }
-  return { files, contents };
-}
 
 export type WorkspaceSession =
   | {
@@ -154,12 +96,6 @@ interface WorkspaceProps {
 
 const noop = () => {};
 
-function workspaceOperationCancelled(): Error {
-  const error = new Error('Workspace operation was cancelled');
-  error.name = 'AbortError';
-  return error;
-}
-
 function Workspace({
   session,
   active = true,
@@ -174,26 +110,6 @@ function Workspace({
   const applyAuth = session.kind === 'authenticated' ? session.applyAuth : noop;
   const runtime = resolveEditorRuntime();
   const localEditor = runtime.kind === 'local-editor';
-  const activeRef = useRef(active);
-  const operationGenerationRef = useRef(0);
-  useLayoutEffect(() => {
-    if (activeRef.current !== active) {
-      activeRef.current = active;
-      operationGenerationRef.current += 1;
-    }
-  }, [active]);
-  const operationIsCurrent = useCallback(
-    (generation: number) => activeRef.current && operationGenerationRef.current === generation,
-    [],
-  );
-
-  const [project, setProject] = useState<ProjectEntry | null>(null);
-  const [files, setFiles] = useState<FileEntry[]>([]);
-  const [connectionError, setConnectionError] = useState<string | null>(null);
-  const [fileContents, setFileContents] = useState<Map<string, string>>(new Map());
-  // Path -> change counter for binary docs (images). The bytes themselves
-  // stay in the sync client; the counter tells the image viewer to re-read.
-  const [binaryFileVersions, setBinaryFileVersions] = useState<Map<string, number>>(new Map());
   const [showSaveToast, setShowSaveToast] = useState(false);
   const [localSaving, setLocalSaving] = useState(false);
   const saveRequestGenerationRef = useRef(0);
@@ -204,88 +120,6 @@ function Workspace({
   const [cursorColor, setCursorColor] = useState<string | undefined>();
   // Local user id → stable Automerge author when auth is disabled (local-prod).
   const [localAuthorId, setLocalAuthorId] = useState<string | undefined>();
-  const [identities, setIdentities] = useState<Record<string, ActorIdentity>>({});
-  // bd-sfet3264 (Phase 1C): IndexDocument V2 capture sidecar (path → CaptureRef).
-  // Populated by the sync client's onCapturesChange; threaded down to the
-  // preview so recorded engine output can be spliced into the rendered AST.
-  const [captures, setCaptures] = useState<Record<string, CaptureRef>>({});
-  // IndexDocument V3 explicit-folder set: folders that exist with no files.
-  const [folders, setFolders] = useState<string[]>([]);
-  const [isOnline, setIsOnline] = useState<boolean>(false);
-
-  // bd-sfet3264 (Phase 2D + Phase 4b): track which q2 executors are online for
-  // the connected project (via the index-handle capability beacon) and expose
-  // a way to ask one to run a document. Beacons come from a connected
-  // `q2 provide-hub` (Phase 4).
-  const { executors: liveExecutors, requestExecution } = useExecutionChannel(
-    active && runtime.serverApis.execution && isOnline,
-    project?.indexDocId ?? null,
-  );
-
-  // While a project's sync is disconnected, check whether the disconnect is
-  // actually an auth rejection (browsers hide the WS upgrade status). Only
-  // definitive 401/403 evidence ever clears auth — never network errors.
-  // Past the token's exp, useAuth's expiry timer logs out on the first 401
-  // (preempting this probe's two-strike); the probe governs earlier drops.
-  useAuthProbe({
-    enabled: active && runtime.serverApis.auth && signedIn && !!project && !isOnline,
-    onAuthRejected: expireSession,
-  });
-
-  const teardownWorkspace = useCallback(async () => {
-    operationGenerationRef.current += 1;
-    if (isLocalEditor()) {
-      await disconnectProjectForRuntime();
-      await reportLocalFlush(() => flushProjectSets(true));
-      await disconnectProjectSet();
-      setProject(null);
-      setFiles([]);
-      setFileContents(new Map());
-      setBinaryFileVersions(new Map());
-      setConnectionError(null);
-      return;
-    }
-    try {
-      await disconnect();
-    } finally {
-      try {
-        await disconnectProjectSet();
-      } finally {
-        setProject(null);
-        setFiles([]);
-        setFileContents(new Map());
-        setBinaryFileVersions(new Map());
-        setConnectionError(null);
-      }
-    }
-  }, []);
-
-  useLayoutEffect(() => {
-    onTeardown?.(teardownWorkspace);
-  }, [onTeardown, teardownWorkspace]);
-
-  // Preview sessions: a dead per-run server never returns on this page's
-  // port, and a stale tab retrying it starves the next server's
-  // WebSocket handshakes in Firefox (bd-ug0doz5q). Stop retrying once
-  // /health says it is gone; reload if it comes back.
-  useEffect(() => {
-    if (!active || !runtime.serverApis.health || !isEphemeralStorage()) return;
-    return startEphemeralServerWatchdog({
-      checkHealth: probeHealth,
-      teardown: teardownWorkspace,
-      onServerBack: () => window.location.reload(),
-    });
-  }, [active, runtime.serverApis.health, teardownWorkspace]);
-
-  // While sync is online, keep the sliding session alive: WS traffic
-  // never slides the server-side idle window (validate-once at
-  // upgrade), so a periodic /auth/me is the keep-alive — and its
-  // response carries the slid expiry back into useAuth's schedules.
-  useSessionKeepAlive({
-    enabled: active && runtime.serverApis.auth && signedIn && isOnline,
-    onAuthState: applyAuth,
-    onAuthRejected: expireSession,
-  });
 
   // Project set management (synced project list)
   const [projectSetState, projectSetActions] = useCollectionSets(active);
@@ -314,6 +148,89 @@ function Workspace({
       : resolveAuthorIdRequest(indexDocId, signedIn, expireSession, localAuthorId),
     [localEditor, signedIn, expireSession, localAuthorId],
   );
+
+  const {
+    route,
+    hash,
+    navigateToProjectSelector,
+    navigateToProject,
+    navigateToFile,
+  } = useRouting();
+  const {
+    project,
+    files,
+    folders,
+    fileContents,
+    binaryFileVersions,
+    identities,
+    captures,
+    isOnline,
+    connectionError,
+    setConnectionError,
+    lastOpenAttempt,
+    operationGenerationRef,
+    operationIsCurrent,
+    teardownWorkspace,
+    openProject,
+    disconnectForRoute,
+    connectToSharedProject,
+    handleSelectProject,
+    handleDisconnect,
+    handleProjectCreated,
+  } = useWorkspaceProjectLifecycle({
+    active,
+    onTeardown,
+    resolveAuthorId,
+    screenName,
+    cursorColor,
+    projectSetStateRef,
+    projectSetActions,
+    navigateToProject,
+    navigateToFile,
+    navigateToProjectSelector,
+  });
+
+  // bd-sfet3264 (Phase 2D + Phase 4b): track which q2 executors are online for
+  // the connected project (via the index-handle capability beacon) and expose
+  // a way to ask one to run a document. Beacons come from a connected
+  // `q2 provide-hub` (Phase 4).
+  const { executors: liveExecutors, requestExecution } = useExecutionChannel(
+    active && runtime.serverApis.execution && isOnline,
+    project?.indexDocId ?? null,
+  );
+
+  // While a project's sync is disconnected, check whether the disconnect is
+  // actually an auth rejection (browsers hide the WS upgrade status). Only
+  // definitive 401/403 evidence ever clears auth — never network errors.
+  // Past the token's exp, useAuth's expiry timer logs out on the first 401
+  // (preempting this probe's two-strike); the probe governs earlier drops.
+  useAuthProbe({
+    enabled: active && runtime.serverApis.auth && signedIn && !!project && !isOnline,
+    onAuthRejected: expireSession,
+  });
+
+  // Preview sessions: a dead per-run server never returns on this page's
+  // port, and a stale tab retrying it starves the next server's
+  // WebSocket handshakes in Firefox (bd-ug0doz5q). Stop retrying once
+  // /health says it is gone; reload if it comes back.
+  useEffect(() => {
+    if (!active || !runtime.serverApis.health || !isEphemeralStorage()) return;
+    return startEphemeralServerWatchdog({
+      checkHealth: probeHealth,
+      teardown: teardownWorkspace,
+      onServerBack: () => window.location.reload(),
+    });
+  }, [active, runtime.serverApis.health, teardownWorkspace]);
+
+  // While sync is online, keep the sliding session alive: WS traffic
+  // never slides the server-side idle window (validate-once at
+  // upgrade), so a periodic /auth/me is the keep-alive — and its
+  // response carries the slid expiry back into useAuth's schedules.
+  useSessionKeepAlive({
+    enabled: active && runtime.serverApis.auth && signedIn && isOnline,
+    onAuthState: applyAuth,
+    onAuthRejected: expireSession,
+  });
 
   // Capture the ephemeral-hub flag from the boot URL (once, before the
   // share handler below clears the hash from the address bar). Only
@@ -404,7 +321,7 @@ function Workspace({
           (result.failed.length > 0 ? `, ${result.failed.length} failed` : ''),
       );
     }
-  }, [screenName, cursorColor, resolveAuthorId, projectSetActions, operationIsCurrent]);
+  }, [screenName, cursorColor, resolveAuthorId, projectSetActions, operationIsCurrent, operationGenerationRef]);
 
   useAutoEstablishRoot({
     status: projectSetState.status,
@@ -446,7 +363,7 @@ function Workspace({
     return () => {
       cancelled = true;
     };
-  }, [active, localEditor, operationIsCurrent]);
+  }, [active, localEditor, operationIsCurrent, operationGenerationRef]);
 
   useEffect(() => {
     if (!active) return;
@@ -472,7 +389,7 @@ function Workspace({
         setIdentityError(error instanceof Error ? error.message : String(error));
       }
     })();
-  }, [active, auth, operationIsCurrent, localEditor]);
+  }, [active, auth, operationIsCurrent, localEditor, operationGenerationRef]);
 
 
   const [inviteJoinState, setInviteJoinState] = useState<'idle' | 'joining'>('idle');
@@ -506,14 +423,6 @@ function Workspace({
     setUiVariant(variant);
   }, []);
 
-  // URL-based routing
-  const {
-    route,
-    hash,
-    navigateToProjectSelector,
-    navigateToProject,
-    navigateToFile,
-  } = useRouting();
   const editorConnection = useMemo(() => ({
     project,
     files,
@@ -529,6 +438,25 @@ function Workspace({
   const handleEditorNavigateToFile = useCallback((filePath: string, options?: ProjectOpenFileOptions) => {
     if (editorProjectId !== null) navigateToFile(editorProjectId, filePath, options);
   }, [editorProjectId, navigateToFile]);
+  const handleWelcomeRename = useCallback(async (name: string) => {
+    const updated = await updateUserName(name);
+    setScreenName(updated.userName);
+  }, []);
+  const editorBanner = useMemo(() => {
+    if (!welcomeInvite || !screenName || !project || !welcomeMatchesProject(welcomeInvite, project)) {
+      return undefined;
+    }
+    return (
+      <EditorWelcomeBanner
+        kind={welcomeInvite.kind}
+        targetId={welcomeInvite.targetId}
+        targetName={welcomeInvite.targetName}
+        inviter={welcomeInvite.inviter}
+        userName={screenName}
+        onRename={handleWelcomeRename}
+      />
+    );
+  }, [handleWelcomeRename, project, screenName, welcomeInvite]);
 
   const supportedLocalRoute =
     (route.type === 'project-selector' && ['', '#', '#/'].includes(hash)) ||
@@ -538,74 +466,6 @@ function Workspace({
   useEffect(() => {
     if (unsupportedLocalRoute) navigateToProjectSelector({ replace: true });
   }, [unsupportedLocalRoute, navigateToProjectSelector]);
-
-  // Find-or-create the local project entry for a shared document, then
-  // connect and open the file. Shared by the invite landing's CTA
-  // (bd-fxdcxbpq), the collection-invite start target, and the ephemeral
-  // preview boot/reload paths. Returns null on success, or the error
-  // message on failure. `quiet` skips the global connectionError (the
-  // invite landing renders the error inside its card); `addToSet: false`
-  // skips the personal project-set entry (a collection invite's start
-  // target already belongs to the joined collection).
-  const connectToSharedProject = useCallback(
-    async (
-      share: { indexDocId: string; syncServer: string; name: string; filePath: string },
-      opts?: { quiet?: boolean; addToSet?: boolean },
-    ): Promise<string | null> => {
-      const generation = operationGenerationRef.current;
-      if (!operationIsCurrent(generation)) return null;
-      // Normalize the indexDocId (add 'automerge:' prefix if not present)
-      const normalizedIndexDocId = share.indexDocId.startsWith('automerge:')
-        ? share.indexDocId
-        : `automerge:${share.indexDocId}`;
-
-      // Check if we already have this project locally, or auto-create it
-      let targetProject = await projectStorage.getProjectByIndexDocId(normalizedIndexDocId);
-      if (!operationIsCurrent(generation)) return null;
-      if (!targetProject) {
-        targetProject = await projectStorage.addProject(
-          normalizedIndexDocId,
-          share.syncServer,
-          share.name
-        );
-        if (!operationIsCurrent(generation)) return null;
-      }
-
-      // Also add to the synced project set (if connected)
-      if (opts?.addToSet !== false && projectSetStateRef.current.status === 'connected') {
-        try {
-          projectSetActions.addProject({
-            indexDocId: normalizedIndexDocId,
-            syncServer: share.syncServer,
-            description: share.name,
-          });
-        } catch {
-          // Non-fatal: project set update failed, but project is in IDB
-        }
-      }
-
-      setConnectionError(null);
-      try {
-        const newAuthorId = await resolveAuthorId(targetProject.indexDocId);
-        if (!operationIsCurrent(generation)) return null;
-        if (newAuthorId === null) return 'Your session has expired. Please sign in again.';
-        const { files: loadedFiles, contents } = await connectAndLoadContents(targetProject.syncServer, targetProject.indexDocId, newAuthorId, screenName, cursorColor);
-        if (!operationIsCurrent(generation)) return null;
-        setProject(targetProject);
-        setFiles(loadedFiles);
-        setFileContents(contents);
-
-        navigateToFile(targetProject.id, share.filePath, { replace: true });
-        return null;
-      } catch (err) {
-        if (!operationIsCurrent(generation)) return null;
-        const message = err instanceof Error ? err.message : String(err);
-        if (!opts?.quiet) setConnectionError(message);
-        return message;
-      }
-    },
-    [projectSetActions, resolveAuthorId, screenName, cursorColor, navigateToFile, operationIsCurrent],
-  );
 
   // Invite-first onboarding (bd-fxdcxbpq): the personal root is established
   // behind the landing screen by useAutoEstablishRoot above (it runs for
@@ -646,7 +506,7 @@ function Workspace({
     });
     onPendingShareChange(null);
     setInviteJoinState('idle');
-  }, [pendingShare, connectToSharedProject, operationIsCurrent, onPendingShareChange]);
+  }, [pendingShare, connectToSharedProject, operationIsCurrent, onPendingShareChange, operationGenerationRef]);
 
   // Invite landing CTA (collection invite): subscribe with the identity
   // from the account (no name/color form), then land on the home screen
@@ -682,7 +542,7 @@ function Workspace({
       setInviteJoinState('idle');
       navigateToProjectSelector({ replace: true });
     },
-    [projectSetActions, navigateToProjectSelector, operationIsCurrent],
+    [projectSetActions, navigateToProjectSelector, operationIsCurrent, operationGenerationRef],
   );
 
   // Ephemeral preview boot (bd-zf4ryvuq): the personal root is established
@@ -788,15 +648,7 @@ function Workspace({
       const generation = operationGenerationRef.current;
       if (!operationIsCurrent(generation) || unsupportedLocalRoute) return;
       if (route.type === 'project-selector') {
-        // Navigating back to project selector
-        if (isLocalEditor()) await disconnectProjectForRuntime();
-        else await disconnect();
-        if (!operationIsCurrent(generation)) return;
-        setProject(null);
-        setFiles([]);
-        setFileContents(new Map());
-        setBinaryFileVersions(new Map());
-        setConnectionError(null);
+        await disconnectForRoute(generation);
       } else if (route.type === 'project' || route.type === 'file') {
         // Navigating to a project (possibly different from current)
         const currentProjectId = project?.id;
@@ -807,13 +659,7 @@ function Workspace({
           if (targetProject) {
             setConnectionError(null);
             try {
-              const newAuthorId = await resolveAuthorId(targetProject.indexDocId);
-              if (!operationIsCurrent(generation) || newAuthorId === null) return;
-              const { files: loadedFiles, contents } = await connectAndLoadContents(targetProject.syncServer, targetProject.indexDocId, newAuthorId, screenName, cursorColor);
-              if (!operationIsCurrent(generation)) return;
-              setProject(targetProject);
-              setFiles(loadedFiles);
-              setFileContents(contents);
+              await openProject(targetProject, generation);
             } catch (err) {
               if (!operationIsCurrent(generation)) return;
               setConnectionError(err instanceof Error ? err.message : String(err));
@@ -830,7 +676,7 @@ function Workspace({
     };
 
     handleRouteChange();
-  }, [route, project, navigateToProjectSelector, operationIsCurrent, unsupportedLocalRoute]);
+  }, [route, project, navigateToProjectSelector, operationIsCurrent, unsupportedLocalRoute, disconnectForRoute, openProject, operationGenerationRef, setConnectionError]);
 
   // Handle initial URL-based navigation
   useEffect(() => {
@@ -914,14 +760,7 @@ function Workspace({
         if (targetProject) {
           setConnectionError(null);
           try {
-            const newAuthorId = await resolveAuthorId(targetProject.indexDocId);
-            if (!operationIsCurrent(generation) || newAuthorId === null) return;
-            const { files: loadedFiles, contents } = await connectAndLoadContents(targetProject.syncServer, targetProject.indexDocId, newAuthorId, screenName, cursorColor);
-            if (!operationIsCurrent(generation)) return;
-            setProject(targetProject);
-            setFiles(loadedFiles);
-            setFileContents(contents);
-
+            await openProject(targetProject, generation);
           } catch (err) {
             if (!operationIsCurrent(generation)) return;
             setConnectionError(err instanceof Error ? err.message : String(err));
@@ -957,7 +796,7 @@ function Workspace({
     };
 
     loadFromUrl();
-  }, [active, route, navigateToProjectSelector, navigateToProject, navigateToFile, connectToSharedProject, screenName, localAuthorId, signedIn, operationIsCurrent, unsupportedLocalRoute]);
+  }, [active, route, navigateToProjectSelector, navigateToProject, navigateToFile, connectToSharedProject, screenName, localAuthorId, signedIn, operationIsCurrent, unsupportedLocalRoute, openProject, operationGenerationRef, setConnectionError]);
 
   const handleSaveRequest = useCallback(async () => {
     if (!isLocalEditor()) {
@@ -979,7 +818,7 @@ function Workspace({
     } finally {
       if (requestGeneration === saveRequestGenerationRef.current) setLocalSaving(false);
     }
-  }, []);
+  }, [setConnectionError]);
 
   // Intercept Ctrl+S / Cmd+S to prevent browser save dialog
   useEffect(() => {
@@ -1005,201 +844,9 @@ function Workspace({
     };
   }, [handleSaveRequest]);
 
-  // Set up sync handlers
-  useEffect(() => {
-    setSyncHandlers({
-      onFilesChange: (newFiles) => {
-        setFiles(newFiles);
-      },
-      onIdentitiesChange: (newIdentities) => {
-        setIdentities(newIdentities);
-      },
-      onCapturesChange: (newCaptures) => {
-        setCaptures(newCaptures);
-      },
-      onFoldersChange: (newFolders) => {
-        setFolders(newFolders);
-      },
-      onFileContent: (path, content, _patches) => {
-        // Note: patches are ignored - we use diff-based sync in Editor.tsx
-        setFileContents((prev) => {
-          const next = new Map(prev);
-          next.set(path, content);
-          return next;
-        });
-      },
-      onBinaryContent: (path) => {
-        setBinaryFileVersions((prev) => {
-          const next = new Map(prev);
-          next.set(path, (prev.get(path) ?? 0) + 1);
-          return next;
-        });
-      },
-      // The factory-built handler never reads React state from this
-      // effect's closure: the pre-fix inline version compared against a
-      // `connectionError` frozen at registration time, so the offline
-      // banner never cleared on reconnect (bd-lsf2v5n0).
-      onConnectionChange: createConnectionChangeHandler({
-        projectOpen: project !== null,
-        setIsOnline,
-        setConnectionError,
-      }),
-      onError: (error) => {
-        if (isLocalEditor()) persistenceReporter.report({ operation: 'save', error });
-        setConnectionError(error.message);
-      },
-    });
-  }, [project]);
-
-  // The last project-open attempt, kept so the connection error banner
-  // on the projects home can offer a "Try again" recovery action
-  // (Phase 3). Cleared on success, on disconnect, and when a different
-  // action (project creation) is what might have failed.
-  const [lastOpenAttempt, setLastOpenAttempt] = useState<
-    { project: ProjectEntry; filePathOverride?: string } | null
-  >(null);
-
-  const handleSelectProject = useCallback(async (selectedProject: ProjectEntry, filePathOverride?: string) => {
-    const generation = operationGenerationRef.current;
-    if (!operationIsCurrent(generation)) return;
-    setConnectionError(null);
-    setLastOpenAttempt({ project: selectedProject, filePathOverride });
-
-    try {
-      const newAuthorId = await resolveAuthorId(selectedProject.indexDocId);
-      if (!operationIsCurrent(generation) || newAuthorId === null) return;
-      const { files: loadedFiles, contents } = await connectAndLoadContents(selectedProject.syncServer, selectedProject.indexDocId, newAuthorId, screenName, cursorColor);
-      if (!operationIsCurrent(generation)) return;
-      setProject(selectedProject);
-      setFiles(loadedFiles);
-      setFileContents(contents);
-      setLastOpenAttempt(null);
-
-
-      if (filePathOverride) {
-        navigateToFile(selectedProject.id, filePathOverride, { replace: true });
-      } else {
-        navigateToProject(selectedProject.id, { replace: true });
-      }
-    } catch (err) {
-      if (operationIsCurrent(generation)) {
-        setConnectionError(err instanceof Error ? err.message : String(err));
-      }
-    }
-  }, [navigateToProject, navigateToFile, resolveAuthorId, screenName, cursorColor, operationIsCurrent]);
-
-  const handleDisconnect = useCallback(async () => {
-    operationGenerationRef.current += 1;
-    try {
-      if (isLocalEditor()) await disconnectProjectForRuntime();
-      else await disconnect();
-    } catch (error) {
-      if (!isLocalEditor()) throw error;
-      if (activeRef.current) {
-        setConnectionError(error instanceof Error ? error.message : String(error));
-      }
-      return;
-    }
-    if (!activeRef.current) return;
-    setProject(null);
-    setFiles([]);
-    setFileContents(new Map());
-    setConnectionError(null);
-    setLastOpenAttempt(null);
-    // Update URL to show project selector
-    navigateToProjectSelector({ replace: true });
-  }, [navigateToProjectSelector]);
-
   const handleContentOperations = useCallback((path: string, changes: EditorContentChange[]) => {
     applyEditorOperations(path, changes);
   }, []);
-
-  const handleProjectCreated = useCallback(async (
-    scaffoldFiles: ProjectFile[],
-    title: string,
-    _projectType: string,
-    syncServer: string
-  ) => {
-    const generation = operationGenerationRef.current;
-    if (!operationIsCurrent(generation)) return;
-    setConnectionError(null);
-    setLastOpenAttempt(null);
-
-    try {
-      // Convert scaffold files to the format expected by createNewProject
-      const files = scaffoldFiles.map(f => ({
-        path: f.path,
-        content: f.content,
-        contentType: f.content_type,
-        mimeType: f.mime_type,
-      }));
-
-      // Create the Automerge documents. The resolveAuthorId callback is
-      // called after the index doc is created (to derive the HMAC author
-      // ID from the indexDocId) but before any file docs are written.
-      //
-      if (isLocalEditor()) await disconnectProjectForRuntime();
-      if (!operationIsCurrent(generation)) return;
-      const policy = repositoryConnectionPolicy(syncServer);
-      const result = await createNewProject({
-        syncServer: policy.resolvedSyncServer,
-        files,
-        storage: policy.storage,
-        network: policy.network,
-        storageAdapter: policy.storageAdapter,
-      }, undefined, screenName, cursorColor, resolveAuthorId);
-      if (!operationIsCurrent(generation)) return;
-
-      // Store the project in IndexedDB
-      const projectEntry = await projectStorage.addProject(
-        result.indexDocId,
-        policy.syncServer,
-        title
-      );
-      if (!operationIsCurrent(generation)) return;
-
-      // Also add to the synced project set
-      if (projectSetStateRef.current.status === 'connected') {
-        const entry = {
-          indexDocId: result.indexDocId,
-          syncServer: policy.syncServer,
-          description: title,
-        };
-        if (isLocalEditor()) {
-          projectSetActions.addProject(entry);
-        } else {
-          try {
-            projectSetActions.addProject(entry);
-          } catch {
-            // Non-fatal
-          }
-        }
-      }
-      if (isLocalEditor()) await reportLocalFlush(flushProjectSets);
-      if (!operationIsCurrent(generation)) return;
-
-      // Set up the project state
-      setProject(projectEntry);
-      setFiles(result.files);
-
-      // Initialize file contents from the scaffold
-      const contents = new Map<string, string>();
-      for (const file of scaffoldFiles) {
-        if (file.content_type === 'text') {
-          contents.set(file.path, file.content);
-        }
-      }
-      setFileContents(contents);
-
-      // Update URL to reflect the new project
-      navigateToProject(projectEntry.id, { replace: true });
-    } catch (err) {
-      if (operationIsCurrent(generation)) {
-        setConnectionError(err instanceof Error ? err.message : String(err));
-      }
-      if (isLocalEditor()) throw err;
-    }
-  }, [navigateToProject, resolveAuthorId, screenName, cursorColor, operationIsCurrent]);
 
   // Whether the welcome banner belongs on the currently open project: a
   // project invite's banner only on that project; a collection
@@ -1394,7 +1041,8 @@ function Workspace({
             anchor={route.type === 'file' ? route.anchor : undefined}
             onNavigateToFile={handleEditorNavigateToFile}
           >
-            <Editor
+            <div className="workspace-project-editor">
+            <WorkspaceProjectEditor
               project={project}
               files={files}
               folders={folders}
@@ -1411,22 +1059,9 @@ function Workspace({
               isOnline={isOnline}
               sessionEphemeral={previewSession?.allowEdit === false}
               userName={screenName}
-              banner={
-                welcomeInvite && screenName && welcomeMatchesProject(welcomeInvite, project) ? (
-                  <EditorWelcomeBanner
-                    kind={welcomeInvite.kind}
-                    targetId={welcomeInvite.targetId}
-                    targetName={welcomeInvite.targetName}
-                    inviter={welcomeInvite.inviter}
-                    userName={screenName}
-                    onRename={async (name) => {
-                      const updated = await updateUserName(name);
-                      setScreenName(updated.userName);
-                    }}
-                  />
-                ) : undefined
-              }
+              banner={editorBanner}
             />
+            </div>
           </ProjectProvider>
         </ErrorBoundary>
       )}

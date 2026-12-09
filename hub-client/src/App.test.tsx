@@ -10,7 +10,8 @@
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { render, act, waitFor, cleanup, fireEvent } from '@testing-library/react';
 import { StrictMode } from 'react';
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
+import { ThemeProvider } from './components/ThemeContext';
 import type { AuthState } from './services/authService';
 import type { FileEntry, ProjectEntry } from '@quarto/preview-renderer/types/project';
 import type { Route } from './utils/routing';
@@ -69,6 +70,19 @@ const mocks = vi.hoisted(() => {
     identity,
     collectionStatus: 'connected',
     syncHandlers: { current: null as WorkspaceSyncHandlers | null },
+    realEditorComposition: false,
+    projectEditorProps: { current: null as Record<string, unknown> | null },
+    adapterChanges: [] as string[],
+    renderCounts: {
+      projectHeader: 0,
+      documentHeader: 0,
+      sidebar: 0,
+      fileTree: 0,
+      history: 0,
+      document: 0,
+      preview: 0,
+      outline: 0,
+    },
     editorProps: { current: null as EditorStubProps | null },
     homeProps: {
       current: null as {
@@ -97,6 +111,7 @@ const mocks = vi.hoisted(() => {
     useAuth: vi.fn(),
     previewSession: vi.fn(),
     executionChannel: vi.fn(),
+    requestExecution: vi.fn(),
     startWatchdog: vi.fn(),
     debugInstall: vi.fn(),
     setSyncHandlers: vi.fn(),
@@ -125,6 +140,22 @@ vi.mock('@quarto/preview-runtime', () => ({
   createNewProject: (...args: unknown[]) => mocks.createNewProject(...args),
   getProjectChoices: vi.fn(async () => []),
   createProject: vi.fn(),
+  diffToEditorChanges: vi.fn(),
+  isWasmReady: () => false,
+  vfsAddFile: vi.fn(),
+  clearCapture: vi.fn(),
+  deleteFile: vi.fn(),
+  exportProjectAsZip: vi.fn(() => new Uint8Array()),
+  createFile: vi.fn(async () => ({})),
+  createBinaryFile: vi.fn(),
+  createFolder: vi.fn(),
+  deleteFolder: vi.fn(),
+  renameFile: vi.fn(),
+  getBinaryFileContent: vi.fn(() => null),
+  getFileHandle: () => null,
+  getIndexHandle: () => null,
+  getConnectionInfo: () => ({ connected: true }),
+  getAuthorId: () => 'test-author',
 }));
 
 vi.mock('./services/projectStorage', () => ({
@@ -206,7 +237,7 @@ vi.mock('./hooks/useSessionKeepAlive', () => ({ useSessionKeepAlive: vi.fn() }))
 vi.mock('./hooks/useExecutionChannel', () => ({
   useExecutionChannel: (...args: unknown[]) => {
     mocks.executionChannel(...args);
-    return { executors: [], requestExecution: vi.fn() };
+    return { executors: [], requestExecution: mocks.requestExecution };
   },
 }));
 vi.mock('./hooks/usePreviewSession', () => ({
@@ -225,11 +256,162 @@ vi.mock('./auth/AuthProvider', () => ({
   }),
 }));
 
-vi.mock('./components/Editor', () => ({
-  default: (props: EditorStubProps) => {
-    mocks.editorProps.current = props;
-    return <div data-testid="editor-stub" />;
+vi.mock('./components/WorkspaceProjectEditor', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./components/WorkspaceProjectEditor')>();
+  const ActualEditor = actual.default;
+  return {
+    default: (props: ComponentProps<typeof ActualEditor>) => {
+      mocks.editorProps.current = props;
+      if (mocks.realEditorComposition) {
+        return <ThemeProvider><ActualEditor {...props} /></ThemeProvider>;
+      }
+      return <div data-testid="editor-stub" />;
+    },
+  };
+});
+
+vi.mock('./embed/ProjectEditor', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./embed/ProjectEditor')>();
+  const ActualProjectEditor = actual.default;
+  return {
+    ...actual,
+    default: (props: ComponentProps<typeof ActualProjectEditor>) => {
+      const previous = mocks.projectEditorProps.current;
+      const nextAdapters = props.adapters as Record<string, unknown>;
+      if (previous && previous !== nextAdapters) {
+        for (const key of Object.keys(nextAdapters)) {
+          if (previous[key] !== nextAdapters[key]) mocks.adapterChanges.push(key);
+        }
+      }
+      mocks.projectEditorProps.current = nextAdapters;
+      return <ActualProjectEditor {...props} />;
+    },
+  };
+});
+
+vi.mock('./components/ProjectTopBar', () => ({
+  default: () => {
+    mocks.renderCounts.projectHeader += 1;
+    return <div data-testid="project-top-bar" />;
   },
+}));
+
+vi.mock('./components/DocumentTopBar', () => ({
+  default: () => {
+    mocks.renderCounts.documentHeader += 1;
+    return <div data-testid="document-top-bar" />;
+  },
+}));
+
+vi.mock('./embed/ProjectSidebar', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./embed/ProjectSidebar')>();
+  return {
+    ...actual,
+    ProjectSidebar: ({ children }: { children: ReactNode }) => {
+      mocks.renderCounts.sidebar += 1;
+      return <div className="qh-scope sidebar-sections">{children}</div>;
+    },
+  };
+});
+
+vi.mock('./components/FileTree', () => ({
+  default: () => {
+    mocks.renderCounts.fileTree += 1;
+    return <div data-testid="file-tree" />;
+  },
+}));
+
+vi.mock('./components/ReplayDrawer', () => ({
+  default: () => {
+    mocks.renderCounts.history += 1;
+    return <div data-testid="replay-drawer" />;
+  },
+}));
+
+vi.mock('./components/OutlinePanel', () => ({
+  default: () => {
+    mocks.renderCounts.outline += 1;
+    return <div data-testid="outline-panel" />;
+  },
+}));
+
+vi.mock('./components/render/PreviewRouter', () => ({
+  default: () => {
+    mocks.renderCounts.preview += 1;
+    return <div data-testid="preview-router" />;
+  },
+}));
+
+vi.mock('./components/DocumentEditor', async () => {
+  const React = await import('react');
+  return {
+    default: React.forwardRef((_props, ref) => {
+      mocks.renderCounts.document += 1;
+      React.useImperativeHandle(ref, () => ({
+        editor: null,
+        applyingRemoteRef: { current: false },
+        setContent: vi.fn(),
+        rewriteContent: vi.fn(),
+      }));
+      return <div data-testid="document-editor" />;
+    }),
+  };
+});
+
+vi.mock('./hooks/useSidebarDrawer', () => ({
+  useSidebarDrawer: () => ({
+    isDrawer: false,
+    drawerOpen: false,
+    visible: true,
+    sidebarVisible: true,
+    toggle: vi.fn(),
+    close: vi.fn(),
+    toggleRef: { current: null },
+    drawerRef: { current: null },
+    drawerKeyDown: vi.fn(),
+  }),
+}));
+
+vi.mock('./hooks/useDocBranches', () => ({
+  useDocBranches: () => ({ branches: [], activeBranchId: null }),
+}));
+
+vi.mock('./hooks/usePreference', () => ({ usePreference: () => [false, vi.fn()] }));
+vi.mock('./hooks/useIntelligence', () => ({
+  useIntelligence: () => ({ symbols: [], loading: false, error: null, refresh: vi.fn() }),
+}));
+vi.mock('./hooks/useCursorToSlide', () => ({ useCursorToSlide: () => () => null }));
+vi.mock('./hooks/useSlideThumbnails', () => ({ useSlideThumbnails: () => new Map() }));
+vi.mock('./pandoc/useDownloadAs', () => ({ useDownloadAs: () => ({ available: false }) }));
+vi.mock('./pandoc/importService', () => ({ importAvailable: () => false }));
+
+vi.mock('./hooks/useReplayMode', () => {
+  const replayActiveRef = { current: false };
+  const state = {
+    isActive: false,
+    historyLength: 0,
+    currentIndex: 0,
+    isPlaying: false,
+    playbackSpeed: 1,
+    currentContent: '',
+    currentHeads: null,
+    timestamp: null,
+    actor: null,
+    chunkActors: [],
+  };
+  const controls = {
+    enter: vi.fn(), exit: vi.fn(), apply: vi.fn(), seekTo: vi.fn(), seekToStart: vi.fn(),
+    seekToEnd: vi.fn(), play: vi.fn(), pause: vi.fn(), stepForward: vi.fn(), stepBackward: vi.fn(),
+    cycleSpeed: vi.fn(), getTimestampAtIndex: vi.fn(() => null),
+  };
+  return { useReplayMode: () => ({ state, controls, isActiveRef: replayActiveRef }) };
+});
+
+vi.stubGlobal('matchMedia', (query: string) => ({
+  matches: false,
+  media: query,
+  addEventListener: vi.fn(),
+  removeEventListener: vi.fn(),
 }));
 
 vi.mock('./components/ProjectsHome', () => ({
@@ -328,6 +510,12 @@ beforeEach(() => {
   mocks.identity.userName = 'Anonymous Badger';
   mocks.identity.updatedAt = mocks.identity.createdAt;
   mocks.syncHandlers.current = null;
+  mocks.realEditorComposition = false;
+  mocks.projectEditorProps.current = null;
+  mocks.adapterChanges = [];
+  Object.keys(mocks.renderCounts).forEach((key) => {
+    mocks.renderCounts[key as keyof typeof mocks.renderCounts] = 0;
+  });
   mocks.editorProps.current = null;
   mocks.homeProps.current = null;
   mocks.loginProps.current = null;
@@ -1210,5 +1398,44 @@ describe('local workspace durability completion', () => {
 
     expect(mocks.projectDisconnect).toHaveBeenLastCalledWith({ flush: true });
     expect(view.getByTestId('editor-stub')).toBeTruthy();
+  });
+});
+
+describe('production project composition', () => {
+  it('re-renders only content-derived parts when Workspace receives edited content', async () => {
+    mocks.realEditorComposition = true;
+    mocks.auth.loading = false;
+    mocks.auth.auth = ADA;
+    mocks.connect.mockResolvedValue([{ path: 'index.qmd', docId: 'file-doc-1' }]);
+    mocks.getFileContent.mockReturnValue('# Hello');
+    mocks.projectStorageGet.mockResolvedValue(ENTRY);
+    const view = render(<App />);
+    await waitFor(() => expect(mocks.homeProps.current).toBeTruthy());
+    await act(async () => {
+      await mocks.homeProps.current!.onSelectProject(ENTRY);
+    });
+    await waitFor(() => expect(view.getByTestId('document-editor')).toBeTruthy());
+    await waitFor(() => expect(mocks.syncHandlers.current).toBeTruthy());
+    await waitFor(() => expect(mocks.editorProps.current?.route?.type).toBe('file'));
+
+    Object.keys(mocks.renderCounts).forEach((key) => {
+      mocks.renderCounts[key as keyof typeof mocks.renderCounts] = 0;
+    });
+    mocks.adapterChanges = [];
+    act(() => {
+      mocks.syncHandlers.current!.onFileContent('index.qmd', '# Updated', []);
+    });
+
+    await waitFor(() => {
+      expect(mocks.renderCounts.document).toBeGreaterThan(0);
+      expect(mocks.renderCounts.preview).toBeGreaterThan(0);
+      expect(mocks.renderCounts.outline).toBeGreaterThan(0);
+    });
+    expect(mocks.adapterChanges).toEqual([]);
+    expect(mocks.renderCounts.projectHeader).toBe(0);
+    expect(mocks.renderCounts.documentHeader).toBe(0);
+    expect(mocks.renderCounts.sidebar).toBe(0);
+    expect(mocks.renderCounts.fileTree).toBe(0);
+    expect(mocks.renderCounts.history).toBe(0);
   });
 });

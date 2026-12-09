@@ -171,10 +171,6 @@
   line-height: 1.2;
 }
 
-/* Lighter still for the document kicker. */
-.document-top-bar .doc-kicker {
-  opacity: 0.6;
-}
 
 .project-top-bar .project-name {
   font-size: 13px;
@@ -202,7 +198,7 @@
    right-aligned on the second. Without it, .header-left collapses to
    zero flex width and its buttons paint *under* .header-right (which
    is flex-shrink: 0 and later in paint order). */
-@media (max-width: 480px) {
+@container project-document-header (max-width: 480px) {
   .document-top-bar {
     flex-wrap: wrap;
     row-gap: 6px;
@@ -212,7 +208,7 @@
     flex: 1 1 100%;
   }
 
-  .document-top-bar .header-right {
+  .document-top-bar .bar-actions {
     margin-inline-start: auto;
   }
 }

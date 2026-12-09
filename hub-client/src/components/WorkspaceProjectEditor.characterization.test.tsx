@@ -370,7 +370,7 @@ vi.mock('./render/PreviewRouter', async () => {
 
 // ---- render helper ----------------------------------------------------------
 
-import Editor from './Editor';
+import WorkspaceProjectEditor from './WorkspaceProjectEditor';
 import { ThemeProvider } from './ThemeContext';
 import { ProjectProvider } from '../embed/ProjectProvider';
 
@@ -427,7 +427,7 @@ function editorElement(props: ReturnType<typeof editorProps>) {
         anchor={props.route.type === 'file' ? props.route.anchor : undefined}
         onNavigateToFile={props.onNavigateToFile}
       >
-        <Editor {...props} />
+        <WorkspaceProjectEditor {...props} />
       </ProjectProvider>
     </ThemeProvider>
   );
@@ -1645,6 +1645,67 @@ describe('Editor split layout with retired view-mode storage', () => {
   });
 });
 
+describe('Editor project chrome composition', () => {
+  it('keeps project navigation, independent sidebar sections, and share chrome in the project column', () => {
+    const onDisconnect = vi.fn();
+    renderEditor({ onDisconnect });
+
+    expect(screen.getByRole('button', { name: /FILES/ })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: /OUTLINE/ })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: /PROJECT/ })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('button', { name: 'Export ZIP' })).toBeNull();
+    expect(document.querySelectorAll('.project-column .sync-status-badge')).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole('button', { name: /PROJECT/ }));
+    expect(screen.getByRole('button', { name: 'Export ZIP' })).toBeTruthy();
+    expect(screen.getByRole('tree')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /PROJECT/ }));
+    expect(screen.queryByRole('button', { name: 'Export ZIP' })).toBeNull();
+    expect(screen.getByRole('tree')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Switch project' }));
+    expect(onDisconnect).toHaveBeenCalledOnce();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Share this project' }));
+    expect(screen.getByRole<HTMLInputElement>('textbox').value).toContain('#/share/idx1?');
+  });
+
+  it('disables sidebar disclosures during replay without unmounting the history chrome', () => {
+    h.replayActive = true;
+    renderEditor();
+
+    expect(document.querySelector('.sidebar-sections')).toHaveClass('sidebar-sections--disabled');
+    expect(screen.getByText('REPLAY MODE')).toBeTruthy();
+    expect(document.querySelector('.document-bottom-bar')).not.toBeNull();
+  });
+
+  it('shows preview-embed session chrome in the hub and suppresses it in fullscreen', () => {
+    renderEditor({
+      sessionEphemeral: true,
+      banner: <div>Invite welcome</div>,
+    });
+
+    expect(screen.getByText(/Ephemeral session/)).toBeTruthy();
+    expect(screen.getByText('Invite welcome')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Fullscreen preview' }));
+
+    expect(screen.queryByText(/Ephemeral session/)).toBeNull();
+    expect(screen.queryByText('Invite welcome')).toBeNull();
+    expect(document.querySelector('.header-wrapper')).toBeNull();
+    expect(screen.getByTestId('preview-router')).toBeTruthy();
+  });
+
+  it.each(['authenticated hub', 'auth-disabled hub'])('retains hub capabilities in the %s', () => {
+    renderEditor();
+
+    expect(screen.getByRole('button', { name: 'Share this project' })).toBeTruthy();
+    expect(document.querySelectorAll('.sync-status-badge')).toHaveLength(2);
+    expect(h.presenceEnabled).toBe(true);
+  });
+});
+
 describe('Editor local capabilities', () => {
   const captures = {
     'index.qmd': { captureDocId: 'automerge:capture-1', state: 'done' },
@@ -1676,7 +1737,7 @@ describe('Editor local capabilities', () => {
     expect(screen.queryByRole('button', { name: 'Share this project' })).toBeNull();
     expect(screen.queryByRole('group', { name: 'Execution status' })).toBeNull();
     expect(screen.queryByText('Remote invite welcome')).toBeNull();
-    expect(screen.queryByText(/Only editing in memory/)).toBeNull();
+    expect(screen.queryByText(/Ephemeral session/)).toBeNull();
     expect(document.querySelectorAll('.sync-status-badge')).toHaveLength(0);
     expect(h.presenceEnabled).toBe(false);
 

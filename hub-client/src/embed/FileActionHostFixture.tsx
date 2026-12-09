@@ -1,6 +1,9 @@
 import { ThemeProvider } from '../components/ThemeContext';
-import { ProjectFileToolbar } from './parts';
+import { ProjectFileToolbar, ProjectFileTree } from './parts';
 import ProjectFileSidebar from './ProjectFileSidebar';
+import ProjectEditor from './ProjectEditor';
+import { ProjectSettings } from './ProjectSettings';
+import { ProjectSidebar, ProjectSidebarSection } from './ProjectSidebar';
 import { ProjectProvider } from './ProjectProvider';
 import type { ProjectConnection } from './useProjectConnection';
 import { FileActionsProvider } from './useFileActions';
@@ -24,14 +27,30 @@ const connection: ProjectConnection = {
   error: null,
 };
 
-export default function FileActionHostFixture({ sidebar = false }: { sidebar?: boolean }) {
+export type FileActionHostVariant = 'toolbar' | 'sidebar' | 'custom' | 'editor';
+
+export default function FileActionHostFixture({ variant = 'toolbar' }: { variant?: FileActionHostVariant }) {
+  const content = variant === 'editor' ? (
+    <ProjectEditor adapters={{ onDisconnect: () => undefined }} />
+  ) : (
+    <FileActionsProvider>
+      {variant === 'sidebar' && <ProjectFileSidebar />}
+      {variant === 'toolbar' && <ProjectFileToolbar />}
+      {variant === 'custom' && (
+        <ProjectSidebar>
+          <ProjectSidebarSection id="settings" title="Settings" defaultExpanded>
+            <ProjectSettings />
+          </ProjectSidebarSection>
+          <ProjectSidebarSection id="files" title="Files" defaultExpanded>
+            <ProjectFileTree />
+          </ProjectSidebarSection>
+        </ProjectSidebar>
+      )}
+    </FileActionsProvider>
+  );
   return (
     <ThemeProvider>
-      <ProjectProvider connection={connection}>
-        <FileActionsProvider>
-          {sidebar ? <ProjectFileSidebar /> : <ProjectFileToolbar />}
-        </FileActionsProvider>
-      </ProjectProvider>
+      <ProjectProvider connection={connection}>{content}</ProjectProvider>
     </ThemeProvider>
   );
 }

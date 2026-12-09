@@ -23,7 +23,7 @@ export {
   useProjectPreviewStatus,
   useProjectReplay,
   useProjectSelection,
-  type ProjectContent,
+  type ProjectContent as ProjectContentSlice,
   type ProjectContextValue,
   type ProjectEditorIdentity,
   type ProjectEditorRegistration,
@@ -49,6 +49,30 @@ export {
   type ProjectPreviewProps,
 } from './parts';
 export { ProjectSettings } from './ProjectSettings';
+export {
+  default as ProjectEditor,
+  ProjectDocumentHeader,
+  ProjectHeader,
+  type ProjectDocumentHeaderProps,
+  type ProjectEditorAdapters,
+  type ProjectEditorProps,
+  type ProjectHeaderProps,
+} from './ProjectEditor';
+export {
+  ProjectContent,
+  ProjectDocumentPane,
+  ProjectPreviewPane,
+  type ProjectContentProps,
+  type ProjectDocumentPaneProps,
+  type ProjectExecutionAdapter,
+  type ProjectPreviewPaneProps,
+} from './ProjectContent';
+export {
+  ProjectSidebar,
+  ProjectSidebarSection,
+  type ProjectSidebarProps,
+  type ProjectSidebarSectionProps,
+} from './ProjectSidebar';
 export type { ReplayControls, ReplayState } from '../hooks/useReplayMode';
 export type { RenderComment } from '@quarto/preview-renderer/types/diagnostic';
 export {

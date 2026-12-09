@@ -325,7 +325,25 @@ export default function DevGalleryPage() {
 
       <Section title="File sidebar">
         <div style={{ height: 260, overflow: 'auto', border: '1px solid var(--border-color)' }}>
-          <FileActionHostFixture sidebar />
+          <FileActionHostFixture variant="sidebar" />
+        </div>
+      </Section>
+
+      <Section title="Project editor composition">
+        <div
+          data-testid="gallery-project-editor"
+          style={{ height: 600, overflow: 'auto', border: '1px solid var(--border-color)' }}
+        >
+          <FileActionHostFixture variant="editor" />
+        </div>
+      </Section>
+
+      <Section title="Selective project sidebar">
+        <div
+          data-testid="gallery-custom-sidebar"
+          style={{ height: 300, overflow: 'auto', border: '1px solid var(--border-color)' }}
+        >
+          <FileActionHostFixture variant="custom" />
         </div>
       </Section>
 

@@ -16,12 +16,17 @@ vi.stubGlobal('matchMedia', (query: string) => ({
 }));
 
 vi.mock('@quarto/preview-runtime', () => ({
+  applyEditorOperations: vi.fn(),
+  diffToEditorChanges: vi.fn(),
+  getFileContent: vi.fn(() => ''),
   createFile: vi.fn(async () => ({})),
   createBinaryFile: vi.fn(),
   createFolder: vi.fn(),
   deleteFile: vi.fn(),
   deleteFolder: vi.fn(),
   renameFile: vi.fn(),
+  exportProjectAsZip: vi.fn(() => new Uint8Array()),
+  getAuthorId: () => 'test-author',
   isWasmReady: () => false,
   vfsAddFile: vi.fn(),
 }));
@@ -32,6 +37,21 @@ vi.mock('../components/render/PreviewRouter', () => ({ default: () => null }));
 vi.mock('../services/templateService', () => ({
   discoverTemplates: vi.fn(async () => []),
 }));
+
+vi.mock('../pandoc/useDownloadAs', () => ({
+  useDownloadAs: () => ({ available: false }),
+}));
+
+vi.mock('../hooks/useDocBranches', () => ({
+  useDocBranches: () => ({ branches: [], activeBranchId: null }),
+}));
+
+vi.mock('../hooks/useIntelligence', () => ({
+  useIntelligence: () => ({ symbols: [], loading: false, error: null, refresh: vi.fn() }),
+}));
+
+vi.mock('../hooks/useCursorToSlide', () => ({ useCursorToSlide: () => () => null }));
+vi.mock('../hooks/useSlideThumbnails', () => ({ useSlideThumbnails: () => new Map() }));
 
 vi.mock('../hooks/useReplayMode', () => {
   const state: ReplayState = {
@@ -76,6 +96,42 @@ describe('selective file-action host', () => {
 
     expect(await screen.findAllByRole('dialog')).toHaveLength(1);
     expect(screen.getByRole('dialog', { name: 'New file' })).toBeInTheDocument();
+    expect(screen.getAllByTestId('file-action-notifications')).toHaveLength(1);
+  });
+
+  it('composes only host-selected sidebar sections in host-selected order', async () => {
+    render(<FileActionHostFixture variant="custom" />);
+
+    expect(Array.from(document.querySelectorAll('.section-label')).map((node) => node.textContent)).toEqual([
+      'Settings',
+      'Files',
+    ]);
+    expect(screen.getByRole('tree')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'New file' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /OUTLINE/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /PROJECT/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /STATUS/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /ABOUT/ })).not.toBeInTheDocument();
+    expect(document.querySelector('.editor-container')).toBeNull();
+
+    fireEvent.contextMenu(screen.getByRole('treeitem', { name: /index.qmd/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+
+    expect(await screen.findAllByRole('dialog')).toHaveLength(1);
+    expect(screen.getByRole('dialog', { name: 'Delete index.qmd?' })).toBeInTheDocument();
+    expect(screen.getAllByTestId('file-action-notifications')).toHaveLength(1);
+  });
+
+  it('mounts the full composition without a second file-action owner', () => {
+    render(<FileActionHostFixture variant="editor" />);
+
+    expect(document.querySelector('.editor-container')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /FILES/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /OUTLINE/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /PROJECT/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /STATUS/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /SETTINGS/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /ABOUT/ })).toBeInTheDocument();
     expect(screen.getAllByTestId('file-action-notifications')).toHaveLength(1);
   });
 });
