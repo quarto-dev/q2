@@ -76,10 +76,19 @@ jobs:
           # and evicted main's entries, the only ones every PR can restore.
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      - name: Install wasm-bindgen-cli
+      # Prebuilt, at the version pinned in the WASM crate's lockfile
+      # (compiling it took ~100 s per run).
+      - name: Read wasm-bindgen version from Cargo.lock
+        id: wasm-bindgen
+        shell: bash
         run: |
           VERSION=$(awk '/^name = "wasm-bindgen"$/{getline; gsub(/version = |"/, ""); print; exit}' crates/wasm-quarto-hub-client/Cargo.lock)
-          cargo install -f wasm-bindgen-cli --version "$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Install wasm-bindgen-cli
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ steps.wasm-bindgen.outputs.version }}
 
       - name: Set up tree-sitter CLI
         run: |
