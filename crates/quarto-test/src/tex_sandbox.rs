@@ -23,7 +23,8 @@
 //! Children come from [`Sandbox::command`]: a cleared environment with only
 //! `PATH` (the copy's `bin`, system directories, and the directory of `pandoc`),
 //! `HOME` (a fresh directory next to the copy), `TMPDIR`, `LANG`, and
-//! `TINYTEX_DIR`. The test process's `TEXMF*` variables are not checked,
+//! `TINYTEX_DIR`, plus the `tlmgr` downloader settings when the test process has
+//! them ([`DOWNLOAD_ENV`]). The test process's `TEXMF*` variables are not checked,
 //! because children never inherit them.
 //!
 //! On refusal the test is skipped with a message, or fails when
@@ -49,6 +50,12 @@ use tinytex::{Config, Distribution};
 /// The tools whose presence on the child's `PATH` outside the copy would let a
 /// lookup fall through to another installation.
 const TEX_TOOLS: [&str; 3] = ["tlmgr", "kpsewhich", "pdflatex"];
+
+/// The `tlmgr` downloader settings a child inherits from the test process. CI's
+/// `setup-tex` action sets them to bound every download, so a stalled mirror
+/// fails an install in minutes instead of hanging it (bd-eo2yetnp). They select
+/// a download program, not a TeX tree, so the gate's isolation is unaffected.
+pub const DOWNLOAD_ENV: [&str; 2] = ["TL_DOWNLOAD_PROGRAM", "TL_DOWNLOAD_ARGS"];
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Refusal {
@@ -140,6 +147,8 @@ pub struct Inputs {
     /// Further directories of the child `PATH` (the tool `q2` needs from
     /// outside the copy, such as `pandoc`); each must hold no TeX tool.
     pub extra_path: Vec<PathBuf>,
+    /// The [`DOWNLOAD_ENV`] variables the test process has, passed to children.
+    pub download_env: Vec<(OsString, OsString)>,
 }
 
 impl Inputs {
@@ -172,6 +181,11 @@ impl Inputs {
                 .map(PathBuf::from)
                 .collect(),
             extra_path,
+            // Not filtered for emptiness: an empty TL_DOWNLOAD_ARGS is meaningful to tlmgr.
+            download_env: DOWNLOAD_ENV
+                .iter()
+                .filter_map(|k| std::env::var_os(k).map(|v| (OsString::from(k), v)))
+                .collect(),
         }
     }
 }
@@ -185,11 +199,13 @@ pub struct Sandbox {
     /// The distribution resolved in the child environment.
     pub dist: Distribution,
     path: OsString,
+    download_env: Vec<(OsString, OsString)>,
 }
 
 impl Sandbox {
     /// A command for `program` in the cleared child environment: only `PATH`,
-    /// `HOME`, `TMPDIR`, `LANG`, and `TINYTEX_DIR` are set.
+    /// `HOME`, `TMPDIR`, `LANG`, and `TINYTEX_DIR` are set, plus the
+    /// [`DOWNLOAD_ENV`] variables the test process had.
     pub fn command(&self, program: impl AsRef<OsStr>) -> Command {
         let mut cmd = Command::new(program);
         cmd.env_clear()
@@ -197,7 +213,8 @@ impl Sandbox {
             .env("HOME", &self.home)
             .env("TMPDIR", self.home.join("tmp"))
             .env("LANG", "C")
-            .env("TINYTEX_DIR", &self.root);
+            .env("TINYTEX_DIR", &self.root)
+            .envs(self.download_env.iter().map(|(k, v)| (k, v)));
         cmd
     }
 
@@ -352,6 +369,7 @@ pub fn check(i: &Inputs) -> Result<Sandbox, Refusal> {
         home,
         dist,
         path,
+        download_env: i.download_env.clone(),
     };
     let out = sandbox
         .run("kpsewhich", &["-var-value=TEXMFROOT"])
@@ -460,6 +478,10 @@ mod tests {
                     default_dirs: vec![self.other.join(".TinyTeX")],
                     system_path: vec![self.system.clone()],
                     extra_path: vec![self.extra.clone()],
+                    download_env: vec![
+                        ("TL_DOWNLOAD_PROGRAM".into(), "curl".into()),
+                        ("TL_DOWNLOAD_ARGS".into(), "--max-time 180 --output".into()),
+                    ],
                 }
             }
 
@@ -688,6 +710,13 @@ mod tests {
             assert!(path.starts_with(f.bin().to_str().unwrap()), "{path}");
             assert!(path.contains(f.extra.to_str().unwrap()), "{path}");
             assert_eq!(vars.get("KEEP_ME").copied(), Some("yes"));
+            // The downloader bound reaches the child, so the on-demand installs of the
+            // package-mutating tests cannot hang on a stalled mirror (bd-eo2yetnp).
+            assert_eq!(vars.get("TL_DOWNLOAD_PROGRAM").copied(), Some("curl"));
+            assert_eq!(
+                vars.get("TL_DOWNLOAD_ARGS").copied(),
+                Some("--max-time 180 --output")
+            );
             // The parent's own variables do not reach the child.
             assert!(!vars.contains_key("CARGO_MANIFEST_DIR"), "{text}");
             assert!(!vars.contains_key("CARGO"), "{text}");
@@ -718,6 +747,7 @@ mod tests {
             default_dirs: vec![],
             system_path: vec![],
             extra_path: vec![],
+            download_env: vec![],
         };
         assert_eq!(check(&i).err(), Some(Refusal::Unsupported));
     }
