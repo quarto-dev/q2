@@ -53,7 +53,7 @@ local-editor, and VS Code extension workflows use them.
 The key is `hub-client-wasm-v2-binaryen<version>-<hash>`, where the hash is taken
 over `git ls-files -s` (mode, blob id and path, so a rename changes it) for
 `crates`, `resources`, the root Cargo manifests, Rust toolchain files,
-`.cargo`, and `hub-client/scripts/build-wasm.js`. There are no `restore-keys`:
+`.cargo`, the root `.gitattributes`, and `hub-client/scripts/build-wasm.js`. There are no `restore-keys`:
 a partial match could restore a WASM built from different sources.
 The restore action runs immediately after checkout. It sets `Q2_WASM_PREBUILT=1`
 on a hit, and the save action sets it after a miss so later builds reuse `pkg/`.

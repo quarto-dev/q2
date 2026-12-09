@@ -51,7 +51,7 @@ Testing a stale WASM. Every input of the build must change the key; when in doub
 
 - Env var name: `Q2_WASM_PREBUILT`, value `1`. The restore and save actions set it, and `hub-client/scripts/build-wasm.js` consumes it.
 - Cache path, exactly: `crates/wasm-quarto-hub-client/pkg` (relative, so a Linux entry has a chance to restore on macOS).
-- Key, exactly: `hub-client-wasm-v2-binaryen<version>-<hash>` where `<hash>` is the sha256 of `git ls-files -s -- crates resources Cargo.toml Cargo.lock 'rust-toolchain*' .cargo hub-client/scripts/build-wasm.js`, computed by a `shell: bash` step in the restore action. A new input outside these paths must be added to that command. No `restore-keys`: a partial match would be a stale WASM.
+- Key, exactly: `hub-client-wasm-v2-binaryen<version>-<hash>` where `<hash>` is the sha256 of `git ls-files -s -- crates resources Cargo.toml Cargo.lock 'rust-toolchain*' .cargo .gitattributes hub-client/scripts/build-wasm.js`, computed by a `shell: bash` step in the restore action (`sha256sum`, or `shasum -a 256` on macOS; the step fails rather than export an empty hash). A new input outside these paths must be added to that command. No `restore-keys`: a partial match would be a stale WASM.
 - The key leaves out the clang version on purpose: CI installs `latest` clang, an unpinned tool treated as equivalent. Pinned inputs (Rust toolchain via `rust-toolchain.toml`, wasm-bindgen via `Cargo.lock`, binaryen) are in the key.
 - The restore step runs right after checkout, before any step writes under `crates/` or `resources/`, so the key reflects the committed tree only.
 - Both `main` and PR runs save. Do not add `save-if`/ref conditions: entries are tens of MB, and PR entries serve that PR's later pushes.
