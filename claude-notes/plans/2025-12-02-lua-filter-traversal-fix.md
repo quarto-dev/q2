@@ -462,7 +462,7 @@ The following items were deferred to separate issues:
    - When `traverse = "topdown"`, process parents before children
    - Support stop signal (returning `false` as second value)
 
-2. **k-479: Update elem:walk{} to use correct four-pass traversal** (blocked by k-478)
+2. **k-479: Update `elem:walk{}` to use correct four-pass traversal** (blocked by k-478)
    - Plan: `claude-notes/plans/2025-12-02-elem-walk-fix.md`
    - The `walk_inlines_with_filter` and `walk_blocks_with_filter` functions in types.rs
    - Used for `elem:walk{}` Lua method

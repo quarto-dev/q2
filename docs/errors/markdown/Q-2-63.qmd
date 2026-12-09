@@ -1,0 +1,58 @@
+---
+title: "Empty attribute attached to nothing"
+description: "An empty `{}` in running text is not attached to any element and is removed from the output."
+code: Q-2-63
+subsystem: markdown
+status: stub
+since: "99.9.9"
+categories:
+  - markdown
+---
+
+# `Q-2-63` — Empty attribute attached to nothing
+
+> An empty `{}` in running text is attribute syntax that is not
+> attached to any element, so it is removed from the output. To write
+> literal braces, escape them as `\{\}` or put them in a code span.
+
+## What this means
+
+In Quarto markdown, curly braces hold attributes: `[text]{.class}`,
+`` `code`{.python} ``, `## Heading {#id}`. An empty pair, `{}`, is
+valid attribute syntax with no attributes in it.
+
+Right after a span, link, image, code span, math, or at the end of a
+heading or table caption, `{}` attaches to that element and changes
+nothing. Anywhere else in running text there is nothing for it to
+attach to, so it is dropped, and the braces do not appear in the
+output.
+
+## Why this happens
+
+Literal braces in prose, often copied from code or API docs:
+
+```markdown
+The default value of `**kwargs` is {}.
+```
+
+renders as "The default value of `**kwargs` is ." A brace run with
+content, such as `{guid}`, is an error instead
+([`Q-2-41`](Q-2-41.qmd)).
+
+## How to fix
+
+Escape the braces:
+
+```markdown
+The default value of `**kwargs` is \{\}.
+```
+
+or put them in a code span:
+
+```markdown
+The default value of `**kwargs` is `{}`.
+```
+
+## Related errors
+
+- [`Q-2-41`](Q-2-41.qmd) — curly braces with content in running text.

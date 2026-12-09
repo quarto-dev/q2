@@ -734,6 +734,61 @@ fn process_native_inline<T: Write>(
     }
 }
 
+/// Whether an empty `attribute_specifier` (`{}`) is attached to nothing.
+///
+/// `{}` parses as attribute syntax even in running text. In an inline
+/// container it is a standalone attribute that no element takes, and the
+/// writers drop it, so `An empty dict {} is the default.` lost its braces
+/// silently (GH #1542). It still attaches in three places: after math (`$x$ {}`,
+/// see postprocess.rs) and at the end of a heading or table caption. On a span,
+/// link, image, code span, div or code block the specifier is a child of that
+/// node, not of a container, so it never reaches the check below.
+fn empty_attribute_is_unattached(node: &tree_sitter::Node) -> bool {
+    const INLINE_CONTAINERS: &[&str] = &[
+        "pandoc_paragraph",
+        "content", // span, link and image text; quotes; editorial marks
+        "atx_heading",
+        "caption",
+        "pandoc_emph",
+        "pandoc_strong",
+        "pandoc_strikeout",
+        "pandoc_superscript",
+        "pandoc_subscript",
+        "inline_note",
+        "pipe_table_cell",
+    ];
+    let Some(parent) = node.parent() else {
+        return false;
+    };
+    let parent_kind = parent.kind();
+    if !INLINE_CONTAINERS.contains(&parent_kind) {
+        return false;
+    }
+
+    let is_space = |n: &tree_sitter::Node| matches!(n.kind(), "pandoc_space" | "pandoc_soft_break");
+
+    // `$x$ {}` / `$x${}`: postprocess wraps the math in a span.
+    let mut prev = node.prev_sibling();
+    if prev.as_ref().is_some_and(is_space) {
+        prev = prev.and_then(|p| p.prev_sibling());
+    }
+    if prev.is_some_and(|p| p.kind() == "pandoc_math") {
+        return false;
+    }
+
+    // A trailing `{}` belongs to the heading or caption it ends.
+    if matches!(parent_kind, "atx_heading" | "caption") {
+        let mut next = node.next_sibling();
+        while next.as_ref().is_some_and(|n| is_space(n) || !n.is_named()) {
+            next = next.and_then(|n| n.next_sibling());
+        }
+        if next.is_none() {
+            return false;
+        }
+    }
+    true
+}
+
 fn native_visitor<T: Write>(
     buf: &mut T,
     node: &tree_sitter::Node,
@@ -1408,6 +1463,20 @@ fn native_visitor<T: Write>(
                 }
             }
             // If no commonmark_specifier or raw_specifier found, return empty attr
+            if empty_attribute_is_unattached(node) {
+                error_collector.add(
+                    DiagnosticMessageBuilder::warning("Empty attribute attached to nothing")
+                        .with_code("Q-2-63")
+                        .with_location(node_source_info_with_context(node, context))
+                        .problem(
+                            "This `{}` is an empty attribute that is not attached to any element, so it is removed from the output.",
+                        )
+                        .add_hint(
+                            "To write literal braces, escape them as `\\{\\}` or put them in a code span.",
+                        )
+                        .build(),
+                );
+            }
             use hashlink::LinkedHashMap;
             PandocNativeIntermediate::IntermediateAttr(
                 (String::new(), vec![], LinkedHashMap::new()).into(),
