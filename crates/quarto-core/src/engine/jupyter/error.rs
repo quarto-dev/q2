@@ -113,7 +113,7 @@ pub enum JupyterError {
     IoError(#[from] std::io::Error),
 
     /// Runtime library error.
-    #[error("runtimelib error: {0}")]
+    #[error("jupyter-zmq-client error: {0}")]
     RuntimeLibError(String),
 }
 
@@ -143,10 +143,10 @@ impl JupyterError {
     }
 }
 
-impl From<runtimelib::RuntimeError> for JupyterError {
-    fn from(err: runtimelib::RuntimeError) -> Self {
+impl From<jupyter_zmq_client::RuntimeError> for JupyterError {
+    fn from(err: jupyter_zmq_client::RuntimeError) -> Self {
         match err {
-            runtimelib::RuntimeError::KernelNotFound {
+            jupyter_zmq_client::RuntimeError::KernelNotFound {
                 name,
                 available,
                 searched_paths,

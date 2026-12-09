@@ -415,7 +415,7 @@ jobs:
           uv sync --locked
           # Keep the kernelspec inside .venv so a user python3 is not replaced.
           python -m ipykernel install --sys-prefix --name python3
-          # The daemon resolves the selected kernel again by name. runtimelib
+          # The daemon resolves the selected kernel again by name. jupyter-zmq-client
           # searches this single path before user kernelspecs (bd-6ecz7jt7).
           export JUPYTER_PATH="$GITHUB_WORKSPACE/.venv/share/jupyter"
           echo "JUPYTER_PATH=$JUPYTER_PATH" >> "$GITHUB_ENV"
