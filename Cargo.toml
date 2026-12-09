@@ -342,16 +342,6 @@ lua-src = { path = "crates/lua-src-wasm" }
 # its build.rs is a no-op off-wasm32. See
 # claude-notes/plans/2026-04-20-wasm-shim-merge.md.
 tree-sitter-language = { path = "crates/tree-sitter-language-wasm-shim" }
-# Fork of runtimelib that adds venv-aware kernelspec discovery
-# (`data_dirs_with_jupyter_paths`, `find_kernelspec_with_jupyter_paths`)
-# and threads `searched_paths` through `RuntimeError::KernelNotFound`.
-# Pinned to a SHA on cscheid/runtimed; will be removed once the
-# upstream PR (bd-875x) lands and a release ships.
-runtimelib = { git = "https://github.com/cscheid/runtimed", rev = "fc58eb48139a30cc559ac5973cb6debb00375b88" }
-# `runtimelib` depends on `jupyter-protocol` via the runtimed workspace,
-# so we must patch jupyter-protocol from the same SHA to avoid pulling
-# in two distinct `jupyter_protocol::JupyterMessage` types.
-jupyter-protocol = { git = "https://github.com/cscheid/runtimed", rev = "fc58eb48139a30cc559ac5973cb6debb00375b88" }
 
 # Profiles must be set at the workspace level
 [profile.release]

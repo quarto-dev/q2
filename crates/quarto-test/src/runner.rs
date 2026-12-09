@@ -144,6 +144,16 @@ impl ProjectRenderCache {
         display_result
     }
 
+    /// Forget a project's cached render, removing its outputs, so the next request re-renders it.
+    /// A retried document needs this: a cached failure would otherwise be served again.
+    fn evict(&mut self, project_root: &Path) {
+        if let Some(Ok(project)) = self.projects.remove(project_root) {
+            for output in project.outputs.values().chain(project.fallback.iter()) {
+                remove_render_output(output);
+            }
+        }
+    }
+
     fn output_for(
         &self,
         project_root: &Path,
@@ -211,6 +221,28 @@ pub fn run_test_file_with_project_cache(
     cache: &mut ProjectRenderCache,
 ) -> Result<TestResult> {
     run_test_file_inner(path, project_root, Some(cache))
+}
+
+/// [`run_test_file_with_project_cache`], retrying the document once when it fails for a transient
+/// TeX infrastructure reason (see [`crate::retry`]). The second element says whether a retry
+/// happened and how it ended, so the caller can report a flake instead of absorbing it.
+///
+/// Between the tries a project document's cached render is evicted; a standalone document's
+/// output was already removed by the first try, so the second renders from scratch.
+pub fn run_test_file_with_project_cache_retrying(
+    path: &Path,
+    project_root: Option<&Path>,
+    cache: &mut ProjectRenderCache,
+) -> (Result<TestResult>, Option<crate::retry::Retried>) {
+    let cache = std::cell::RefCell::new(cache);
+    crate::retry::run_with_retry(
+        || run_test_file_inner(path, project_root, Some(&mut **cache.borrow_mut())),
+        || {
+            if let Some(root) = project_root {
+                cache.borrow_mut().evict(root);
+            }
+        },
+    )
 }
 
 fn run_test_file_inner(
@@ -974,6 +1006,33 @@ fn extract_yaml_metadata(content: &str) -> Result<Value> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn evict_removes_a_cached_project_render_and_its_outputs() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("index.html");
+        fs::write(&out, "x").unwrap();
+        let root = dir.path().to_path_buf();
+        let mut cache = ProjectRenderCache::default();
+        cache.projects.insert(
+            root.clone(),
+            Ok(ProjectRender {
+                format: quarto_core::format::FormatIdentifier::Html,
+                outputs: HashMap::from([(
+                    dir.path().join("index.qmd"),
+                    RenderOutput {
+                        output_path: out.clone(),
+                        error: None,
+                        messages: vec![],
+                    },
+                )]),
+                fallback: None,
+            }),
+        );
+        cache.evict(&root);
+        assert!(!cache.projects.contains_key(&root), "entry forgotten");
+        assert!(!out.exists(), "output removed");
+    }
+
     use super::*;
 
     #[test]

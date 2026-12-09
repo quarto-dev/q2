@@ -689,9 +689,28 @@ impl PipelineStage for CompileThemeCssStage {
             // (Q-14-6), same as the Bootstrap path — it used to fall back
             // to the vendored stock theme with only a trace-level warning,
             // which no CLI observer receives (bd-jsvetdea).
-            let compiled = compile_reveal(ctx, true, &resolution.layers, &resolution.load_paths)
-                .await
-                .map_err(|e| structured_compile_error(ctx, &e, theme_location.clone()))?;
+            // The deck's syntax-highlight palettes: `highlight-style:` when
+            // set, else Quarto 1's default for a deck (`arrow`). Which half
+            // of an adaptive pair applies is decided in the compiled SCSS,
+            // from the slide background.
+            let highlight = quarto_sass::RevealHighlightStyle::from_config_value(&doc.ast.meta)
+                .map_err(|e| {
+                    PipelineError::Structured(crate::theme_diagnostic::sass_error_to_parse_error(
+                        &e,
+                        &theme_error_candidates(ctx),
+                    ))
+                })?;
+            warn_unknown_highlight_styles(ctx, [Some(&highlight.light), Some(&highlight.dark)]);
+
+            let compiled = compile_reveal(
+                ctx,
+                true,
+                &resolution.layers,
+                &resolution.load_paths,
+                &highlight,
+            )
+            .await
+            .map_err(|e| structured_compile_error(ctx, &e, theme_location.clone()))?;
             // Render (`revealjs`) links the full vendored asset set
             // (reset/reveal/theme/quarto-reveal + reveal.js) via `site_libs`;
             // the assembler emits `<link>`s in cascade order. Preview
@@ -777,43 +796,16 @@ impl PipelineStage for CompileThemeCssStage {
         // palette inside quarto-sass; make the fallback loud with one
         // Q-14-5 warning per distinct unknown name (bd-0pic6 phase B —
         // same data-then-diagnostic split as the theme codes).
-        {
-            let mut warned: Vec<&str> = Vec::new();
-            let variant_styles = [
+        warn_unknown_highlight_styles(
+            ctx,
+            [
                 theme_config.highlight_style.as_ref(),
                 theme_config
                     .dark
                     .as_ref()
                     .and_then(|d| d.highlight_style.as_ref()),
-            ];
-            for style in variant_styles.into_iter().flatten() {
-                if quarto_sass::is_known_highlight_palette(&style.name)
-                    || warned.contains(&style.name.as_str())
-                {
-                    continue;
-                }
-                warned.push(style.name.as_str());
-                let mut builder = quarto_error_reporting::DiagnosticMessageBuilder::warning(
-                    "Unknown highlight style",
-                )
-                .with_code("Q-14-5")
-                .problem(format!(
-                    "`highlight-style: {}` does not name a highlight palette \
-                     shipped with Quarto; the default palette is used instead.",
-                    style.name
-                ))
-                .add_hint(format!(
-                    "Available palettes: {}. Adaptive names resolve per theme \
-                     variant; explicit `<name>-light` / `<name>-dark` forms \
-                     are also accepted.",
-                    quarto_sass::known_highlight_palettes().join(", ")
-                ));
-                if let Some(loc) = &style.location {
-                    builder = builder.with_location(loc.clone());
-                }
-                ctx.add_diagnostic(builder.build());
-            }
-        }
+            ],
+        );
 
         // Per-document SCSS variables layer (Phase 2 of bd-k8y0),
         // shared by both variants. Today this is just
@@ -1479,6 +1471,43 @@ async fn compile_default(
     compile_default_css(ctx.runtime.as_ref(), minified).await
 }
 
+/// Warn once (Q-14-5) for each distinct `highlight-style:` name that is not
+/// a shipped palette. quarto-sass falls back to the default palette for such
+/// a name without saying so; this makes the fallback loud (bd-0pic6 phase B —
+/// same data-then-diagnostic split as the theme codes).
+fn warn_unknown_highlight_styles(
+    ctx: &mut StageContext,
+    styles: [Option<&quarto_sass::HighlightStyle>; 2],
+) {
+    let mut warned: Vec<&str> = Vec::new();
+    for style in styles.into_iter().flatten() {
+        if quarto_sass::is_known_highlight_palette(&style.name)
+            || warned.contains(&style.name.as_str())
+        {
+            continue;
+        }
+        warned.push(style.name.as_str());
+        let mut builder =
+            quarto_error_reporting::DiagnosticMessageBuilder::warning("Unknown highlight style")
+                .with_code("Q-14-5")
+                .problem(format!(
+                    "`highlight-style: {}` does not name a highlight palette \
+                     shipped with Quarto; the default palette is used instead.",
+                    style.name
+                ))
+                .add_hint(format!(
+                    "Available palettes: {}. Adaptive names resolve per theme \
+                     variant; explicit `<name>-light` / `<name>-dark` forms \
+                     are also accepted.",
+                    quarto_sass::known_highlight_palettes().join(", ")
+                ));
+        if let Some(loc) = &style.location {
+            builder = builder.with_location(loc.clone());
+        }
+        ctx.add_diagnostic(builder.build());
+    }
+}
+
 /// Compile Quarto's reveal.js theme CSS. Native uses `grass` in-process (sync);
 /// WASM uses the dart-sass JS bridge (async). This wrapper gives the reveal
 /// branch one call site. See `quarto_sass::compile_reveal_theme_css`.
@@ -1488,8 +1517,15 @@ async fn compile_reveal(
     minified: bool,
     theme_layers: &[SassLayer],
     load_paths: &[PathBuf],
+    highlight: &quarto_sass::RevealHighlightStyle,
 ) -> Result<String, quarto_sass::SassError> {
-    quarto_sass::compile_reveal_theme_css(ctx.runtime.as_ref(), minified, theme_layers, load_paths)
+    quarto_sass::compile_reveal_theme_css(
+        ctx.runtime.as_ref(),
+        minified,
+        theme_layers,
+        load_paths,
+        Some(highlight),
+    )
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -1498,9 +1534,16 @@ async fn compile_reveal(
     minified: bool,
     theme_layers: &[SassLayer],
     load_paths: &[PathBuf],
+    highlight: &quarto_sass::RevealHighlightStyle,
 ) -> Result<String, quarto_sass::SassError> {
-    quarto_sass::compile_reveal_theme_css(ctx.runtime.as_ref(), minified, theme_layers, load_paths)
-        .await
+    quarto_sass::compile_reveal_theme_css(
+        ctx.runtime.as_ref(),
+        minified,
+        theme_layers,
+        load_paths,
+        Some(highlight),
+    )
+    .await
 }
 
 /// Compile a (possibly themed) bundle plus an optional doc-derived

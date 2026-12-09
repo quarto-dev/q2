@@ -942,7 +942,9 @@ enum Commands {
         )]
         socket_allow_uid: Vec<u32>,
 
-        /// Periodic filesystem sync interval in seconds.
+        /// How often, in seconds, every file is synced with its document,
+        /// as a fallback: edits from peers are written to disk as they
+        /// arrive, and edits on disk are picked up by the file watcher.
         /// Set to 0 to disable periodic sync.
         #[arg(long, default_value = "30")]
         sync_interval: u64,

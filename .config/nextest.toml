@@ -93,10 +93,12 @@ test-group = "julia-shared-transport"
 # still running (KERNEL_CONNECT_BUDGET in `engine/jupyter/daemon.rs`),
 # and these retries are the backstop. nextest reports a test that only
 # passes on a retry as FLAKY, so the flake stays visible. Kernel tests
-# have no common marker; the name match covers most of them, and
-# `smoke_all` starts kernels for its Jupyter examples.
+# have no common marker; the name match covers most of them.
+# `smoke_all::smoke_all` is not here: it renders the whole corpus in one test
+# (20+ minutes), so a whole-test retry reruns every fixture for one flake. It
+# retries a single failed document itself (`quarto_test::retry`).
 [[profile.default.overrides]]
-filter = "(package(quarto-core) | package(quarto)) & (test(/jupyter/) | test(smoke_all::smoke_all))"
+filter = "(package(quarto-core) | package(quarto)) & test(/jupyter/)"
 retries = 2
 
 # Package-mutating TeX tests: serialized, and exclusive of every other test

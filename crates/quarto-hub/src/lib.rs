@@ -11,6 +11,7 @@ pub mod auth;
 pub mod connect;
 pub mod context;
 pub mod dialer;
+pub mod disk_writer;
 /// File discovery moved to `quarto-project-files` (bd-n0uth2zt) so the
 /// language server classifies project files exactly as the hub does.
 pub mod discovery {
