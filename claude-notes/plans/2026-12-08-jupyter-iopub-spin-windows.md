@@ -2,7 +2,7 @@
 title: 'Jupyter tests hang on Windows CI: zeromq FairQueue spin (bd-teame0rv)'
 date: 2026-12-08
 description: 'Jupyter-engine tests hang forever on Windows CI; the leading explanation is zeromq 0.6 spinning in FairQueue once the coop budget is spent. A failing test reproduces the spin locally, and moving from the runtimed fork to jupyter-zmq-client 3 (zeromq 0.7) fixes it.'
-status: in-progress  # fix committed and verified locally; Windows CI dispatch still has to confirm the hang is gone
+status: done  # fix merged in #1498; the Windows CI recurrence check is open (see the checklist)
 braid:
   strand: bd-teame0rv  # dependency move tracked in bd-g2ha0uee (discovered-from)
   priority: P1
@@ -51,7 +51,8 @@ the only line on zeromq 0.7.
   pre-upgrade commit with zeromq 0.6, and are tracked: bd-leshm0xt (localized `WSAEADDRINUSE` text)
   and bd-umkxc8xb / bd-my69x16m (CRLF goldens).
 - [x] `cargo clippy -p quarto-core --all-targets -- -D warnings` is clean.
-- [ ] Windows CI `workflow_dispatch` on the pushed branch, runners
+- [ ] Windows CI `workflow_dispatch` on main (run 48269008480; the first dispatch,
+  48099822352, failed in Set up TeX before nextest), runners
   `["windows-latest"]`, filter
   `test(jupyter) | test(smoke_all) | test(parity_error_output)` (the last is one
   of the three tests the first run hung on, and has no `jupyter` in its name):
@@ -63,7 +64,7 @@ the only line on zeromq 0.7.
   This checks that the hang does not recur after the upgrade (zeromq and
   tokio both move); the CI attribution stays provisional unless a trace shows
   the stalled code.
-- [ ] Set `status: done` in the PR.
+- [x] Set `status: done`.
 
 ## Details
 
