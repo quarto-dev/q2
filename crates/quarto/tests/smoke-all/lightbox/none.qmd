@@ -11,7 +11,7 @@ _quarto:
         - - 'a.lightbox'
           - 'script[src$="glightbox/glightbox.min.js"]'
       ensureFileRegexMatches:
-        - - '.figure>\s*.img src="images/mv-0\.png"'
+        - - '.figure>\s*.p>\s*.img src="images/mv-0\.png"'
         - ["GLightbox", "glightbox\\.min"]
 ---
 

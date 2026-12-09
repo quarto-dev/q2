@@ -15,9 +15,9 @@ _quarto:
         - - 'img[fig-align]'
           - 'img[data-fig-align]'
       ensureFileRegexMatches:
-        - - 'class="quarto-figure quarto-figure-right">\s*.figure>\s*.a href="images/mv-0\.png" class="lightbox"'
+        - - 'class="quarto-figure quarto-figure-right">\s*.figure>\s*.p>\s*.a href="images/mv-0\.png" class="lightbox"'
           - 'id="fig-placeholder" class="[^"]*quarto-figure-right[^"]*"[\s\S]{0,200}?a href="images/mv-1\.png" class="lightbox"'
-          - 'class="quarto-figure quarto-figure-left">\s*.figure>\s*.a href="images/mv-2\.png" class="lightbox"'
+          - 'class="quarto-figure quarto-figure-left">\s*.figure>\s*.p>\s*.a href="images/mv-2\.png" class="lightbox"'
         - - 'quarto-figure-center'
 ---
 
