@@ -9,6 +9,7 @@ pub mod book_scope_cli_e2e;
 pub mod bootstrap_sh;
 pub mod brand_font_weight;
 pub mod build_ts_extension_e2e;
+pub mod call_test_cli;
 pub mod coalesced_diagnostics;
 pub mod components_render;
 pub mod conditional_content_cli;
