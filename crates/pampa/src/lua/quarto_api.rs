@@ -1147,6 +1147,19 @@ fn register_quarto_utils(lua: &Lua, quarto: &Table) -> Result<()> {
     let type_fn: mlua::Function = pandoc_utils.get("type")?;
     utils.set("type", type_fn)?;
 
+    // quarto.utils.dump(value) — print a value to stderr for debugging.
+    // Quarto 1 exposes this; filters such as quartodoc's `interlinks` call it,
+    // so a missing field stops the page (GH #1503). Same formatting as
+    // `quarto.log.output`.
+    utils.set(
+        "dump",
+        lua.create_function(|lua, args: MultiValue| {
+            let text = stringify_log_args(lua, &args)?;
+            eprintln!("{}", text);
+            Ok(())
+        })?,
+    )?;
+
     // quarto.utils.as_inlines(obj) — coerce various types to pandoc.Inlines
     // Matches TS Quarto's _utils.lua:280-300. Type coercion, not markdown parsing.
     lua.load(
@@ -1730,6 +1743,36 @@ mod tests {
         let lua = create_test_lua();
         let result: String = lua.load(r#"return quarto.utils.type({})"#).eval().unwrap();
         assert_eq!(result, "table");
+    }
+
+    // =========================================================================
+    // quarto.utils.dump tests (GH #1503)
+    // =========================================================================
+
+    #[test]
+    fn test_quarto_utils_dump_is_a_function() {
+        let lua = create_test_lua();
+        let ty: String = lua
+            .load(r#"return type(quarto.utils.dump)"#)
+            .eval()
+            .unwrap();
+        assert_eq!(ty, "function");
+    }
+
+    #[test]
+    fn test_quarto_utils_dump_accepts_any_value() {
+        let lua = create_test_lua();
+        lua.load(
+            r#"
+            quarto.utils.dump({ name = "demo", count = 2 })
+            quarto.utils.dump({ 1, 2, { nested = true } })
+            quarto.utils.dump("text")
+            quarto.utils.dump(nil)
+            quarto.utils.dump(pandoc.Str("x"))
+            "#,
+        )
+        .exec()
+        .unwrap();
     }
 
     // =========================================================================
