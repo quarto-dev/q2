@@ -18,7 +18,7 @@ on:
         type: boolean
         default: false
       network:
-        description: "Run only the tests that download (the TeX package installs, a remote image), requiring the network, as the scheduled run does; a `filter` given here replaces that selection. Push and PR runs close the network gate."
+        description: "Require the network and run the default network selection (NETWORK_FILTER: the tests that download, plus the TeX golden modules whole), as the scheduled run does; a `filter` given here replaces that selection. Push and PR runs close the network gate."
         required: false
         type: boolean
         default: false
