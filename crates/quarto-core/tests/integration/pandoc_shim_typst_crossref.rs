@@ -103,8 +103,8 @@ fn test_crossref_resolved_ref_emits_typst_ref_call() {
 /// GH #1484: a Div whose id has a callout prefix (`nte-`) but which is not a
 /// built-in callout type used to become a `FloatRefTarget` and crash the Lua
 /// float filters (`floatreftarget.lua:142`). Quarto 1 skips non-float
-/// categories, so these Divs must render (a bare `.callout` as a callout, the
-/// others as plain Divs).
+/// categories, so these Divs must render (the render must not crash; their
+/// exact output is not asserted).
 #[test]
 fn test_callout_prefixed_non_callout_divs_do_not_crash_typst() {
     assert_pandoc_available();

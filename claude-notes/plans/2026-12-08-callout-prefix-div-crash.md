@@ -12,13 +12,13 @@ Strand: bd-4wayz0sf. Issue: https://github.com/quarto-dev/q2/issues/1484
 `classify_div()` in `crates/quarto-core/src/transforms/float_ref_target.rs`
 accepted any registered prefix, so `{#nte-c .callout-mytype}` and `{#nte-p}`
 became `FloatRefTarget`s. The callout categories have no `caption_location`,
-so the Lua float filters crashed. Q1 skips non-float categories there. Also,
-`extract_callout_type()` in `callout.rs` ignored a bare `.callout` class, which
-Q1 treats as a default note callout.
+so the Lua float filters crashed. Q1 skips non-float categories there.
+
+A bare `.callout` already renders as Q1's gray, icon-less callout through its existing path; an earlier draft of
+this fix changed that and was reverted (it altered docx/epub/typst parity
+output).
 
 ## Work items
 
 - [x] `classify_div()` skips the callout prefixes (`nte`, `wrn`, `tip`, `imp`, `cau`).
-- [x] `extract_callout_type()` maps a bare `.callout` to `note`.
-- [x] Unit tests in both files, plus a typst render regression.
-- [x] Regenerate `parity/callouts__docx.txt`: the plain `.callout` Exercise block is now a real callout, as in Q1.
+- [x] Unit test and a typst render regression. No parity references change.
