@@ -7840,6 +7840,7 @@ dependencies = [
  "regex",
  "scraper",
  "serde",
+ "serde_json",
  "serde_yaml 0.9.34+deprecated",
  "tempfile",
  "thiserror 2.0.21",

@@ -16,8 +16,11 @@ use anyhow::{Context, Result};
 use serde_yaml::Value;
 
 use crate::assertions::{Assertion, LogLevel, LogMessage, NoErrorsOrWarnings, VerifyContext};
-use crate::report::{AssertionReport, AssertionStatus, RenderReport, SpecFailure, SpecRun};
-use crate::spec::{TestSpec, parse_test_specs};
+use crate::report::{
+    AssertionReport, AssertionStatus, FileReport, FileStatus, RenderReport, Report, ReportSummary,
+    SpecFailure, SpecReport, SpecRun, assertion_report, not_run_report, spec_report,
+};
+use crate::spec::{ParseMode, TestSpec, parse_test_specs_with};
 use crate::tex_gate::{TexGate, Tool};
 
 /// Result of running tests on a single file.
@@ -61,7 +64,7 @@ pub struct ExpectedFailureDetail {
 }
 
 /// Details about a test failure.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct FailureDetail {
     /// Format that failed.
     pub format: String,
@@ -211,7 +214,7 @@ impl ProjectRenderCache {
 /// This reads the `_quarto.tests` metadata, renders for each format,
 /// and runs the specified assertions.
 pub fn run_test_file(path: &Path) -> Result<TestResult> {
-    run_test_file_inner(path, None, None)
+    run_test_file_inner(path, None, None, ParseMode::Strict).map(|run| run.result)
 }
 
 /// Run tests for a file discovered inside a project, sharing any
@@ -221,7 +224,7 @@ pub fn run_test_file_with_project_cache(
     project_root: Option<&Path>,
     cache: &mut ProjectRenderCache,
 ) -> Result<TestResult> {
-    run_test_file_inner(path, project_root, Some(cache))
+    run_test_file_inner(path, project_root, Some(cache), ParseMode::Strict).map(|run| run.result)
 }
 
 /// [`run_test_file_with_project_cache`], retrying the document once when it fails for a transient
@@ -237,7 +240,15 @@ pub fn run_test_file_with_project_cache_retrying(
 ) -> (Result<TestResult>, Option<crate::retry::Retried>) {
     let cache = std::cell::RefCell::new(cache);
     crate::retry::run_with_retry(
-        || run_test_file_inner(path, project_root, Some(&mut **cache.borrow_mut())),
+        || {
+            run_test_file_inner(
+                path,
+                project_root,
+                Some(&mut **cache.borrow_mut()),
+                ParseMode::Strict,
+            )
+            .map(|run| run.result)
+        },
         || {
             if let Some(root) = project_root {
                 cache.borrow_mut().evict(root);
@@ -246,11 +257,61 @@ pub fn run_test_file_with_project_cache_retrying(
     )
 }
 
+/// A file's result with the report of each of its specs.
+struct FileRun {
+    result: TestResult,
+    specs: Vec<SpecReport>,
+}
+
+/// The failure of each assertion kind this runner does not implement.
+fn unsupported_failures(specs: &[TestSpec]) -> Vec<FailureDetail> {
+    specs
+        .iter()
+        .flat_map(|spec| {
+            spec.unsupported.iter().map(|kind| FailureDetail {
+                format: spec.format.clone(),
+                assertion: kind.clone(),
+                message: format!("assertion kind '{kind}' is not implemented in q2"),
+            })
+        })
+        .collect()
+}
+
+/// Complete a file's run: an unsupported assertion kind fails the file
+/// whatever else happened to it.
+fn finish_file(
+    result: TestResult,
+    specs: Vec<SpecReport>,
+    unsupported: Vec<FailureDetail>,
+) -> FileRun {
+    let result = if unsupported.is_empty() {
+        result
+    } else {
+        match result {
+            TestResult::Fail(mut failures) => {
+                failures.extend(unsupported);
+                TestResult::Fail(failures)
+            }
+            _ => TestResult::Fail(unsupported),
+        }
+    };
+    FileRun { result, specs }
+}
+
+/// The reports of specs that did not run, all for the same reason.
+fn skipped_reports(specs: &[TestSpec], reason: &str) -> Vec<SpecReport> {
+    specs
+        .iter()
+        .map(|spec| spec_report(spec, None, &SpecOutcome::Skipped(reason.to_string())))
+        .collect()
+}
+
 fn run_test_file_inner(
     path: &Path,
     project_root: Option<&Path>,
     mut project_cache: Option<&mut ProjectRenderCache>,
-) -> Result<TestResult> {
+    mode: ParseMode,
+) -> Result<FileRun> {
     let path = quarto_system_runtime::canonicalize(path)
         .with_context(|| format!("failed to resolve path: {}", path.display()))?;
 
@@ -261,31 +322,36 @@ fn run_test_file_inner(
     let metadata = extract_yaml_metadata(&content)?;
 
     // Parse test specifications
-    let (run_config, specs) = parse_test_specs(&metadata, &path)?;
+    let (run_config, specs) = parse_test_specs_with(&metadata, &path, mode)?;
+    let unsupported = unsupported_failures(&specs);
 
     // Check if tests should be skipped
     if let Some(config) = &run_config {
-        if let Some(reason) = config.should_skip() {
-            return Ok(TestResult::Skipped(reason));
-        }
-        // CLI runner has no JS; skip fixtures that need a JS-capable
-        // renderer (q2-debug, q2-slides, etc.). These are exercised via
-        // Playwright e2e under hub-client/.
-        if config.requires_js {
-            return Ok(TestResult::Skipped(
-                "tests.run.requires_js: true (no JS in CLI runner)".to_string(),
+        let skip = config
+            .should_skip()
+            // CLI runner has no JS; skip fixtures that need a JS-capable
+            // renderer (q2-debug, q2-slides, etc.). These are exercised via
+            // Playwright e2e under hub-client/.
+            .or_else(|| {
+                config
+                    .requires_js
+                    .then(|| "tests.run.requires_js: true (no JS in CLI runner)".to_string())
+            })
+            // Skip fixtures whose required engine runtime is not installed on
+            // this machine. Under resolution-driven execution a fixture with a
+            // `{python}` cell resolves `jupyter` as the owning engine, and a
+            // registered-but-unavailable owner is a loud render error (P2-12).
+            // That is correct production behavior, but it must not fail the
+            // smoke suite on a machine that simply lacks the runtime — mirror
+            // the `requires_js` gate and skip instead.
+            .or_else(|| required_engine_unavailable(&config.requires));
+        if let Some(reason) = skip {
+            let reports = skipped_reports(&specs, &reason);
+            return Ok(finish_file(
+                TestResult::Skipped(reason),
+                reports,
+                unsupported,
             ));
-        }
-
-        // Skip fixtures whose required engine runtime is not installed on
-        // this machine. Under resolution-driven execution a fixture with a
-        // `{python}` cell resolves `jupyter` as the owning engine, and a
-        // registered-but-unavailable owner is a loud render error (P2-12).
-        // That is correct production behavior, but it must not fail the
-        // smoke suite on a machine that simply lacks the runtime — mirror
-        // the `requires_js` gate and skip instead.
-        if let Some(reason) = required_engine_unavailable(&config.requires) {
-            return Ok(TestResult::Skipped(reason));
         }
     }
 
@@ -309,21 +375,35 @@ fn run_test_file_inner(
                 assertion: "render-project".to_string(),
                 message: error.to_string(),
             };
+            let first = &specs[0];
             // A project that cannot render is the failure an `expect-fail`
             // tag on the requested format's spec expects (a book project with
             // a format that has no book support, Q-5-33).
-            if let Some(spec) = specs.first().filter(|spec| spec.expect_fail.is_some()) {
-                let outcome = judge_spec(spec, vec![failure]);
-                return Ok(combine_outcomes(vec![(spec.format.clone(), outcome)]));
-            }
-            return Ok(TestResult::Fail(vec![failure]));
+            let (result, outcome) = if first.expect_fail.is_some() {
+                let outcome = judge_spec(first, vec![failure]);
+                let result = combine_outcomes(vec![(first.format.clone(), outcome.clone())]);
+                (result, outcome)
+            } else {
+                (
+                    TestResult::Fail(vec![failure.clone()]),
+                    SpecOutcome::Failed(vec![failure]),
+                )
+            };
+            let mut reports = vec![spec_report(first, None, &outcome)];
+            reports.extend(skipped_reports(
+                &specs[1..],
+                "not run: the project render failed",
+            ));
+            return Ok(finish_file(result, reports, unsupported));
         }
     }
 
     // If no test specs, nothing to do
     if specs.is_empty() {
-        return Ok(TestResult::Skipped(
-            "no test specifications found".to_string(),
+        return Ok(finish_file(
+            TestResult::Skipped("no test specifications found".to_string()),
+            vec![],
+            unsupported,
         ));
     }
 
@@ -331,54 +411,54 @@ fn run_test_file_inner(
     let tex = process_tex_gate();
     let require = crate::tex_gate::require_tex_from_env();
     let mut outcomes: Vec<(String, SpecOutcome)> = Vec::new();
+    let mut reports: Vec<SpecReport> = Vec::new();
 
-    for spec in specs {
-        match gate_spec(&spec, tex, require) {
-            SpecGate::Skip(reason) => {
-                outcomes.push((spec.format.clone(), SpecOutcome::Skipped(reason)));
-                continue;
+    for spec in &specs {
+        let (run, outcome) = match gate_spec(spec, tex, require) {
+            SpecGate::Skip(reason) => (None, SpecOutcome::Skipped(reason)),
+            SpecGate::Fail(message) => (
+                None,
+                SpecOutcome::Failed(vec![FailureDetail {
+                    format: spec.format.clone(),
+                    assertion: "tex-gate".to_string(),
+                    message,
+                }]),
+            ),
+            SpecGate::Run => {
+                let mut project_output = project_cache
+                    .as_deref()
+                    .and_then(|cache| {
+                        project_root.and_then(|root| cache.output_for(root, &path, &spec.format))
+                    })
+                    .cloned();
+                // A document's own per-file render can succeed even though a
+                // sibling chapter's failure made the whole project render fail.
+                // `shouldError` on this document is meant to tolerate that
+                // project-wide trouble, not require this specific file to error.
+                if spec.expects_error
+                    && project_output
+                        .as_ref()
+                        .is_some_and(|output| output.error.is_none())
+                    && let (Some(root), Some(cache)) = (project_root, project_cache.as_deref())
+                    && let Some(project_error) = cache.project_error(root)
+                    && let Some(output) = project_output.as_mut()
+                {
+                    output.error = Some(project_error.to_string());
+                }
+                let run = run_format_tests(&path, spec, project_output.as_ref())?;
+                let outcome = judge_spec(spec, run.failure_details(&spec.format));
+                (Some(run), outcome)
             }
-            SpecGate::Fail(message) => {
-                outcomes.push((
-                    spec.format.clone(),
-                    SpecOutcome::Failed(vec![FailureDetail {
-                        format: spec.format.clone(),
-                        assertion: "tex-gate".to_string(),
-                        message,
-                    }]),
-                ));
-                continue;
-            }
-            SpecGate::Run => {}
-        }
-        let mut project_output = project_cache
-            .as_deref()
-            .and_then(|cache| {
-                project_root.and_then(|root| cache.output_for(root, &path, &spec.format))
-            })
-            .cloned();
-        // A document's own per-file render can succeed even though a
-        // sibling chapter's failure made the whole project render fail.
-        // `shouldError` on this document is meant to tolerate that
-        // project-wide trouble, not require this specific file to error.
-        if spec.expects_error
-            && project_output
-                .as_ref()
-                .is_some_and(|output| output.error.is_none())
-            && let (Some(root), Some(cache)) = (project_root, project_cache.as_deref())
-            && let Some(project_error) = cache.project_error(root)
-            && let Some(output) = project_output.as_mut()
-        {
-            output.error = Some(project_error.to_string());
-        }
-        let run = run_format_tests(&path, &spec, project_output.as_ref())?;
-        outcomes.push((
-            spec.format.clone(),
-            judge_spec(&spec, run.failure_details(&spec.format)),
-        ));
+        };
+        reports.push(spec_report(spec, run.as_ref(), &outcome));
+        outcomes.push((spec.format.clone(), outcome));
     }
 
-    Ok(combine_outcomes(outcomes))
+    Ok(finish_file(
+        combine_outcomes(outcomes),
+        reports,
+        unsupported,
+    ))
 }
 
 /// What the TeX gate says about one spec.
@@ -415,7 +495,7 @@ fn process_tex_gate() -> &'static TexGate {
 }
 
 /// The outcome of one spec of a document.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) enum SpecOutcome {
     Passed,
     Failed(Vec<FailureDetail>),
@@ -525,37 +605,107 @@ fn required_engine_unavailable(requires: &[String]) -> Option<String> {
 /// Run tests for multiple files.
 pub fn run_test_files(paths: &[PathBuf]) -> Result<TestSummary> {
     let mut summary = TestSummary::default();
+    for path in paths {
+        record_result(&mut summary, path, run_test_file(path));
+    }
+    Ok(summary)
+}
+
+/// Count one file's result in the text summary.
+fn record_result(summary: &mut TestSummary, path: &Path, result: Result<TestResult>) {
+    match result {
+        Ok(TestResult::Pass | TestResult::PassSkippingFormats(_)) => {
+            summary.passed += 1;
+        }
+        Ok(TestResult::ExpectedFailure { .. }) => {
+            summary.expected_failures += 1;
+        }
+        Ok(TestResult::Fail(failures)) => {
+            summary.failed += 1;
+            summary.failures.push((path.to_path_buf(), failures));
+        }
+        Ok(TestResult::Skipped(_)) => {
+            summary.skipped += 1;
+        }
+        Err(e) => {
+            summary.failed += 1;
+            summary.failures.push((
+                path.to_path_buf(),
+                vec![FailureDetail {
+                    format: "N/A".to_string(),
+                    assertion: "setup".to_string(),
+                    message: e.to_string(),
+                }],
+            ));
+        }
+    }
+}
+
+/// Run tests for multiple files and report every assertion.
+///
+/// A file inside a Quarto project runs with that project's context, sharing
+/// one project render with its siblings, as the smoke-all harness does; an
+/// unknown assertion kind is reported as unsupported instead of failing the
+/// parse. The summary counts the same files the text output would.
+pub fn run_test_files_report(paths: &[PathBuf]) -> (TestSummary, Report) {
+    let runtime = quarto_system_runtime::NativeRuntime::new();
+    let mut cache = ProjectRenderCache::default();
+    let mut summary = TestSummary::default();
+    let mut files = Vec::new();
 
     for path in paths {
-        match run_test_file(path) {
-            Ok(TestResult::Pass | TestResult::PassSkippingFormats(_)) => {
-                summary.passed += 1;
+        let run = quarto_core::project::ProjectContext::discover(path, &runtime)
+            .map_err(|error| anyhow::anyhow!("project discovery failed: {error}"))
+            .and_then(|project| {
+                let root = (!project.is_single_file).then_some(project.dir.as_path());
+                run_test_file_inner(path, root, Some(&mut cache), ParseMode::Tolerant)
+            });
+        let shown = path.to_string_lossy().into_owned();
+        match run {
+            Ok(FileRun { result, specs }) => {
+                files.push(file_report(shown, &result, specs));
+                record_result(&mut summary, path, Ok(result));
             }
-            Ok(TestResult::ExpectedFailure { .. }) => {
-                summary.expected_failures += 1;
-            }
-            Ok(TestResult::Fail(failures)) => {
-                summary.failed += 1;
-                summary.failures.push((path.clone(), failures));
-            }
-            Ok(TestResult::Skipped(_)) => {
-                summary.skipped += 1;
-            }
-            Err(e) => {
-                summary.failed += 1;
-                summary.failures.push((
-                    path.clone(),
-                    vec![FailureDetail {
-                        format: "N/A".to_string(),
-                        assertion: "setup".to_string(),
-                        message: e.to_string(),
-                    }],
-                ));
+            Err(error) => {
+                files.push(FileReport {
+                    path: shown,
+                    status: FileStatus::Error,
+                    reason: Some(format!("{error:#}")),
+                    specs: vec![],
+                });
+                record_result(&mut summary, path, Err(error));
             }
         }
     }
 
-    Ok(summary)
+    let report_summary = ReportSummary {
+        passed: summary.passed,
+        failed: summary.failed,
+        skipped: summary.skipped,
+        expected_failures: summary.expected_failures,
+    };
+    let report = Report {
+        version: 1,
+        files,
+        summary: report_summary,
+    };
+    (summary, report)
+}
+
+/// The report of a file that ran, from its result.
+fn file_report(path: String, result: &TestResult, specs: Vec<SpecReport>) -> FileReport {
+    let (status, reason) = match result {
+        TestResult::Pass | TestResult::PassSkippingFormats(_) => (FileStatus::Passed, None),
+        TestResult::Fail(_) => (FileStatus::Failed, None),
+        TestResult::Skipped(reason) => (FileStatus::Skipped, Some(reason.clone())),
+        TestResult::ExpectedFailure { .. } => (FileStatus::ExpectedFailure, None),
+    };
+    FileReport {
+        path,
+        status,
+        reason,
+        specs,
+    }
 }
 
 /// Output from rendering a document.
@@ -648,40 +798,6 @@ const TEX_LEFTOVER_EXTENSIONS: &[&str] = &[
     "synctex.gz",
 ];
 
-/// The result of one assertion that ran.
-fn assertion_report(
-    assertion: &dyn Assertion,
-    implicit: bool,
-    result: anyhow::Result<()>,
-) -> AssertionReport {
-    let polarity = assertion.polarity();
-    let (status, message) = match result {
-        Ok(()) => (AssertionStatus::Passed, None),
-        Err(e) => (AssertionStatus::Failed, Some(e.to_string())),
-    };
-    AssertionReport {
-        kind: assertion.name().to_string(),
-        status,
-        positive: polarity.positive,
-        negative: polarity.negative,
-        implicit,
-        message,
-    }
-}
-
-/// An assertion the spec never got to evaluate.
-fn not_run_report(assertion: &dyn Assertion, implicit: bool) -> AssertionReport {
-    let polarity = assertion.polarity();
-    AssertionReport {
-        kind: assertion.name().to_string(),
-        status: AssertionStatus::NotRun,
-        positive: polarity.positive,
-        negative: polarity.negative,
-        implicit,
-        message: None,
-    }
-}
-
 /// Run tests for a single format specification.
 fn run_format_tests(
     input_path: &Path,
@@ -736,9 +852,7 @@ fn run_format_tests(
     let mut assertions: Vec<AssertionReport> = spec
         .assertions
         .iter()
-        .map(|assertion| {
-            assertion_report(assertion.as_ref(), false, assertion.verify(&context))
-        })
+        .map(|assertion| assertion_report(assertion.as_ref(), false, assertion.verify(&context)))
         .collect();
 
     // Default assertion: if no explicit error-checking assertion was specified
@@ -1088,6 +1202,7 @@ mod tests {
     }
 
     use super::*;
+    use crate::report::SpecStatus;
 
     #[test]
     fn fallback_extension_characterization() {
@@ -1646,7 +1761,10 @@ Content here.
     fn first_spec(doc: &Path) -> TestSpec {
         let content = fs::read_to_string(doc).unwrap();
         let metadata = extract_yaml_metadata(&content).unwrap();
-        parse_test_specs(&metadata, doc).unwrap().1.remove(0)
+        parse_test_specs_with(&metadata, doc, ParseMode::Strict)
+            .unwrap()
+            .1
+            .remove(0)
     }
 
     #[test]
@@ -1678,12 +1796,26 @@ Content here.
         let summary: Vec<_> = run
             .assertions
             .iter()
-            .map(|a| (a.kind.as_str(), a.status, a.positive, a.negative, a.implicit))
+            .map(|a| {
+                (
+                    a.kind.as_str(),
+                    a.status,
+                    a.positive,
+                    a.negative,
+                    a.implicit,
+                )
+            })
             .collect();
         assert_eq!(
             summary,
             vec![
-                ("ensureFileRegexMatches", AssertionStatus::Passed, 1, 0, false),
+                (
+                    "ensureFileRegexMatches",
+                    AssertionStatus::Passed,
+                    1,
+                    0,
+                    false
+                ),
                 ("noErrorsOrWarnings", AssertionStatus::Passed, 0, 0, true),
             ]
         );
@@ -1711,6 +1843,229 @@ Content here.
                 ("ensureFileRegexMatches", AssertionStatus::NotRun, false),
                 ("noErrorsOrWarnings", AssertionStatus::NotRun, true),
             ]
+        );
+    }
+
+    fn write_doc(dir: &Path, name: &str, front_matter: &str) -> PathBuf {
+        let doc = dir.join(name);
+        fs::write(&doc, format!("---\n{front_matter}---\n\nbody\n")).unwrap();
+        doc
+    }
+
+    fn report_of(paths: &[PathBuf]) -> (TestSummary, Report) {
+        run_test_files_report(paths)
+    }
+
+    fn kinds(spec: &SpecReport) -> Vec<(&str, AssertionStatus)> {
+        spec.assertions
+            .iter()
+            .map(|a| (a.kind.as_str(), a.status))
+            .collect()
+    }
+
+    #[test]
+    fn unknown_kind_fails_the_file_but_known_assertions_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let doc = write_doc(
+            dir.path(),
+            "u.qmd",
+            "_quarto:\n  tests:\n    html:\n      ensureFileRegexMatches:\n        - [\"<p>\"]\n      ensureDocxXpath: x\n",
+        );
+        let (summary, report) = report_of(&[doc]);
+        let file = &report.files[0];
+        assert_eq!(file.status, FileStatus::Failed);
+        assert_eq!(report.summary.failed, 1);
+        assert_eq!(summary.failed, 1);
+        assert_eq!(
+            kinds(&file.specs[0]),
+            vec![
+                ("ensureFileRegexMatches", AssertionStatus::Passed),
+                ("noErrorsOrWarnings", AssertionStatus::Passed),
+                ("ensureDocxXpath", AssertionStatus::Unsupported),
+            ]
+        );
+        assert_eq!(file.specs[0].status, SpecStatus::Failed);
+    }
+
+    #[test]
+    fn should_error_passes_on_the_expected_failed_render() {
+        let dir = tempfile::tempdir().unwrap();
+        let doc = boom_document(
+            dir.path(),
+            "    html:\n      shouldError: true\n      printsMessage:\n        level: ERROR\n        regex: boom\n",
+        );
+        let (_, report) = report_of(&[doc]);
+        let spec = &report.files[0].specs[0];
+        let render = spec.render.as_ref().unwrap();
+        assert!(!render.ok);
+        assert_eq!(
+            kinds(spec),
+            vec![
+                ("shouldError", AssertionStatus::Passed),
+                ("printsMessage", AssertionStatus::Passed),
+            ],
+            "{spec:?}"
+        );
+    }
+
+    #[test]
+    fn render_project_document_uses_the_project_render() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        fs::write(
+            root.join("_quarto.yml"),
+            "quarto-required: \"^2\"\nproject:\n  type: book\nbook:\n  title: T\n  chapters: [index.qmd]\nformat: pptx\n",
+        )
+        .unwrap();
+        let index = write_doc(
+            root,
+            "index.qmd",
+            "_quarto:\n  render-project: true\n  tests:\n    pptx:\n      ensureFileRegexMatches:\n        - [\"Index\"]\n    html:\n      noErrors: true\n",
+        );
+        let (_, report) = report_of(&[index]);
+        let file = &report.files[0];
+        assert_eq!(file.status, FileStatus::Failed);
+        assert_eq!(file.specs[0].failures[0].kind, "render-project");
+        assert_eq!(file.specs[0].status, SpecStatus::Failed);
+        assert_eq!(file.specs[0].assertions[0].status, AssertionStatus::NotRun);
+        assert_eq!(file.specs[1].status, SpecStatus::Skipped);
+        assert_eq!(
+            file.specs[1].reason.as_deref(),
+            Some("not run: the project render failed")
+        );
+    }
+
+    #[test]
+    fn unreadable_file_is_an_error_and_the_next_file_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        let bad = dir.path().join("bad.qmd");
+        fs::write(&bad, [0xff, 0xfe, 0x00, 0xff]).unwrap();
+        let good = write_doc(
+            dir.path(),
+            "good.qmd",
+            "_quarto:\n  tests:\n    html:\n      noErrors: true\n",
+        );
+        let (_, report) = report_of(&[bad, good]);
+        assert_eq!(report.files[0].status, FileStatus::Error);
+        assert!(report.files[0].reason.is_some());
+        assert!(report.files[0].specs.is_empty());
+        assert_eq!(report.files[1].status, FileStatus::Passed);
+        assert_eq!(report.summary.failed, 1);
+        assert_eq!(report.summary.passed, 1);
+    }
+
+    #[test]
+    fn unknown_kind_wins_over_requires_js_skip() {
+        let dir = tempfile::tempdir().unwrap();
+        let doc = write_doc(
+            dir.path(),
+            "js.qmd",
+            "_quarto:\n  tests:\n    run:\n      requires_js: true\n    html:\n      ensureFileRegexMatches:\n        - [\"x\"]\n      ensureDocxXpath: x\n",
+        );
+        let (_, report) = report_of(&[doc]);
+        let file = &report.files[0];
+        assert_eq!(file.status, FileStatus::Failed);
+        let spec = &file.specs[0];
+        assert_eq!(spec.status, SpecStatus::Failed);
+        assert!(spec.reason.as_deref().unwrap().contains("requires_js"));
+        assert_eq!(spec.render, None);
+        assert_eq!(
+            kinds(spec),
+            vec![
+                ("ensureFileRegexMatches", AssertionStatus::NotRun),
+                ("noErrorsOrWarnings", AssertionStatus::NotRun),
+                ("ensureDocxXpath", AssertionStatus::Unsupported),
+            ]
+        );
+    }
+
+    #[test]
+    fn unknown_kind_wins_over_expect_fail() {
+        let dir = tempfile::tempdir().unwrap();
+        let doc = write_doc(
+            dir.path(),
+            "ef.qmd",
+            "_quarto:\n  tests:\n    html:\n      expect-fail: \"plan x: not yet\"\n      ensureFileRegexMatches:\n        - [\"absent-text\"]\n      ensureDocxXpath: x\n",
+        );
+        let (_, report) = report_of(&[doc]);
+        assert_eq!(report.files[0].status, FileStatus::Failed);
+        assert_eq!(report.files[0].specs[0].status, SpecStatus::Failed);
+        assert_eq!(report.summary.expected_failures, 0);
+    }
+
+    #[test]
+    fn malformed_known_kind_is_an_error_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let doc = write_doc(
+            dir.path(),
+            "m.qmd",
+            "_quarto:\n  tests:\n    html:\n      folderExists: 3\n",
+        );
+        let (_, report) = report_of(&[doc]);
+        let file = &report.files[0];
+        assert_eq!(file.status, FileStatus::Error);
+        assert!(
+            file.reason
+                .as_deref()
+                .unwrap()
+                .contains("folderExists must be a string path"),
+            "{:?}",
+            file.reason
+        );
+        assert!(file.specs.is_empty());
+    }
+
+    #[test]
+    fn document_without_tests_is_skipped_with_no_specs() {
+        let dir = tempfile::tempdir().unwrap();
+        let doc = write_doc(dir.path(), "n.qmd", "title: none\n");
+        let (_, report) = report_of(&[doc]);
+        assert_eq!(report.files[0].status, FileStatus::Skipped);
+        assert!(report.files[0].specs.is_empty());
+    }
+
+    #[test]
+    fn summary_counts_agree_with_the_text_summary() {
+        let dir = tempfile::tempdir().unwrap();
+        let ok = write_doc(
+            dir.path(),
+            "ok.qmd",
+            "_quarto:\n  tests:\n    html:\n      noErrors: true\n",
+        );
+        let none = write_doc(dir.path(), "none.qmd", "title: none\n");
+        let malformed = write_doc(
+            dir.path(),
+            "bad.qmd",
+            "_quarto:\n  tests:\n    html:\n      folderExists: 3\n",
+        );
+        let unknown = write_doc(
+            dir.path(),
+            "unk.qmd",
+            "_quarto:\n  tests:\n    html:\n      ensureDocxXpath: x\n",
+        );
+        let tagged = write_doc(
+            dir.path(),
+            "tag.qmd",
+            "_quarto:\n  tests:\n    html:\n      expect-fail: \"plan x: y\"\n      ensureFileRegexMatches:\n        - [\"absent-text\"]\n",
+        );
+        let (summary, report) = report_of(&[ok, none, malformed, unknown, tagged]);
+        assert_eq!(
+            report.summary,
+            ReportSummary {
+                passed: summary.passed,
+                failed: summary.failed,
+                skipped: summary.skipped,
+                expected_failures: summary.expected_failures,
+            }
+        );
+        assert_eq!(
+            (
+                summary.passed,
+                summary.failed,
+                summary.skipped,
+                summary.expected_failures
+            ),
+            (1, 2, 1, 1)
         );
     }
 }
