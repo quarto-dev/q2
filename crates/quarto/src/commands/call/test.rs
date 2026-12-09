@@ -50,8 +50,13 @@ fn parse_args(args: Vec<String>) -> Result<(Option<PathBuf>, Vec<PathBuf>)> {
 pub fn execute(args: Vec<String>) -> Result<()> {
     let (report_path, paths) = parse_args(args)?;
 
+    // A usage error is not a run, so it leaves the file named by --json alone.
+    if paths.is_empty() {
+        return Err(anyhow!("{USAGE}"));
+    }
+
     // A report left by an earlier run must never be read as this one's, even
-    // when this run ends in a usage error.
+    // when this run fails before testing a file.
     if let Some(report_path) = &report_path {
         match std::fs::remove_file(report_path) {
             Ok(()) => {}
@@ -73,10 +78,6 @@ pub fn execute(args: Vec<String>) -> Result<()> {
                 dir.display()
             ));
         }
-    }
-
-    if paths.is_empty() {
-        return Err(anyhow!("{USAGE}"));
     }
 
     // Validate that all files exist

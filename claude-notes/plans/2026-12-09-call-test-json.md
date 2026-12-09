@@ -141,7 +141,8 @@ the command before anything runs, with the current error and a non-zero exit,
 and no report is written. The caller lists the files it passes, so a missing
 one is a caller bug, not a result. So that a report left by an earlier run is
 never read as this one's, an existing file at `<report>` is removed before
-the preflight; a missing or unparsable report means the command failed.
+the preflight; a missing or unparsable report means the command failed. A
+usage error with no files to test is not a run and leaves that file alone.
 
 A file inside a Quarto project runs with that project's context, as in q2's
 smoke-all harness: the report path discovers the project

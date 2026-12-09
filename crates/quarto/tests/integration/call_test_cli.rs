@@ -116,13 +116,16 @@ fn lua_print_does_not_corrupt_the_report() {
 }
 
 #[test]
-fn usage_error_removes_a_stale_report() {
+fn usage_error_leaves_an_existing_report() {
     let dir = TempDir::new().unwrap();
     let report = write(dir.path(), "r.json", "{\"stale\":true}");
 
     let output = call_test(dir.path(), &["--json", "r.json"]);
     assert!(!output.status.success(), "{}", text(&output));
-    assert!(!report.exists(), "the stale report must be gone");
+    assert!(
+        report.exists(),
+        "a usage error must not touch the file named by --json"
+    );
 }
 
 #[test]
