@@ -439,7 +439,7 @@ assertion module; `crates/quarto-test/src/lib.rs` (export); tests in
 trait method `fn polarity(&self) -> Polarity` on `Assertion` (no default: each
 kind decides). Values: the polarity table in § Report shape.
 
-- [ ] Write `polarity_counts_follow_the_kind_table`: parse one YAML spec
+- [x] Write `polarity_counts_follow_the_kind_table`: parse one YAML spec
   holding every supported kind (two positive and one negative pattern for the
   regex kinds and `ensureHtmlElements`, `printsMessage` with and without
   `negate: true`, `ensurePdfMetadata` with `title: ""` and two `keywords`, an
@@ -449,9 +449,9 @@ kind decides). Values: the polarity table in § Report shape.
   `("printsMessage", 0, 1)` under `negate`, `("ensurePdfMetadata", 2, 0)`,
   `("shouldError", 1, 0)`, `("noErrors", 0, 0)`, `("pathDoesNotExist", 0, 1)`.
   Add `NoErrorsOrWarnings::new().polarity() == Polarity { positive: 0, negative: 0 }`.
-- [ ] Implement `polarity` for every kind.
-- [ ] `cargo nextest run -p quarto-test -E 'test(polarity)'` passes.
-- [ ] Commit: `quarto-test: count each assertion's positive and negative checks (bd-dzurtrew)`.
+- [x] Implement `polarity` for every kind.
+- [x] `cargo nextest run -p quarto-test -E 'test(polarity)'` passes.
+- [x] Commit: `quarto-test: count each assertion's positive and negative checks (bd-dzurtrew)`.
 
 ### Task 2: tolerant parse of unknown kinds
 
@@ -462,19 +462,19 @@ kind decides). Values: the polarity table in § Report shape.
 with `parse_test_specs` calling it with `Strict`; `TestSpec` field
 `pub unsupported: Vec<String>` (the unknown YAML keys, in order).
 
-- [ ] Write `tolerant_parse_records_unknown_kinds_and_keeps_known_ones`: a spec
+- [x] Write `tolerant_parse_records_unknown_kinds_and_keeps_known_ones`: a spec
   with `ensureHtmlElementCount`, `ensureFileRegexMatches` and `noErrors` gives
   `unsupported == ["ensureHtmlElementCount"]`, two assertions, `check_warnings == false`.
-- [ ] Write `tolerant_parse_keeps_the_implicit_default`: a spec with only
+- [x] Write `tolerant_parse_keeps_the_implicit_default`: a spec with only
   `ensureDocxXpath` gives `check_warnings == true`, no assertions.
-- [ ] Write `tolerant_parse_still_rejects_a_malformed_known_kind`: an unknown
+- [x] Write `tolerant_parse_still_rejects_a_malformed_known_kind`: an unknown
   kind plus `folderExists: 3` errors with `folderExists must be a string path`.
-- [ ] Write `strict_parse_still_rejects_unknown_kinds`: the first spec under
+- [x] Write `strict_parse_still_rejects_unknown_kinds`: the first spec under
   `Strict` errors with `Unknown assertion type: 'ensureHtmlElementCount'`
   (extend the existing test if one already covers it).
-- [ ] Implement: the `other =>` arm pushes to `unsupported` under `Tolerant`.
-- [ ] `cargo nextest run -p quarto-test -E 'test(parse)'` passes.
-- [ ] Commit: `quarto-test: parse unknown assertion kinds as unsupported on request (bd-dzurtrew)`.
+- [x] Implement: the `other =>` arm pushes to `unsupported` under `Tolerant`.
+- [x] `cargo nextest run -p quarto-test -E 'test(parse)'` passes.
+- [x] Commit: `quarto-test: parse unknown assertion kinds as unsupported on request (bd-dzurtrew)`.
 
 ### Task 3: per-assertion results from `run_format_tests`
 
@@ -494,21 +494,21 @@ with `fn failure_details(&self, format: &str) -> Vec<FailureDetail>`
 `run_format_tests` returns `Result<SpecRun>`; the caller passes
 `run.failure_details(..)` to `judge_spec` as before.
 
-- [ ] Write the characterization test `a_failed_render_fails_once_as_render`:
+- [x] Write the characterization test `a_failed_render_fails_once_as_render`:
   a tempdir document whose Lua filter calls `error("boom")`, with an
   `ensureFileRegexMatches` spec; `run_test_file` gives `TestResult::Fail` with
   exactly one detail, assertion `render`. Run it on the unchanged code: it
   passes (it pins today's behavior through the refactor).
-- [ ] Write `spec_run_records_passes_and_the_implicit_default`: a document
+- [x] Write `spec_run_records_passes_and_the_implicit_default`: a document
   that renders, spec `ensureFileRegexMatches: [["<p>"], []]`; the `SpecRun` has
   `render.ok`, and assertions `[ensureFileRegexMatches passed 1/0 implicit false, noErrorsOrWarnings passed 0/0 implicit true]`.
-- [ ] Write `a_failed_render_marks_every_assertion_not_run`: the `boom`
+- [x] Write `a_failed_render_marks_every_assertion_not_run`: the `boom`
   document; `failures == [render]`, every assertion `not-run`, the implicit one included.
-- [ ] Implement; the early return on a failed render keeps its current
+- [x] Implement; the early return on a failed render keeps its current
   output-cleanup behavior.
-- [ ] `cargo nextest run -p quarto-test` passes (the whole crate: the existing
+- [x] `cargo nextest run -p quarto-test` passes (the whole crate: the existing
   gate, expect-fail and project tests guard the derivation).
-- [ ] Commit: `quarto-test: keep a result for every assertion a spec evaluates (bd-dzurtrew)`.
+- [x] Commit: `quarto-test: keep a result for every assertion a spec evaluates (bd-dzurtrew)`.
 
 ### Task 4: file and spec reports, unsupported precedence
 
@@ -535,14 +535,14 @@ assertion: <kind>, message }` to the file's `TestResult::Fail`, after
 `expect-fail` is judged, so the summary and exit code fail even when every
 known assertion passed.
 
-- [ ] Write `spec_report` tests from synthetic inputs: a tex-gate failure
+- [x] Write `spec_report` tests from synthetic inputs: a tex-gate failure
   (`render: None`, `failures == [tex-gate]`, assertions `not-run`); an
   `expect-fail` spec that unexpectedly passed (`failed`, `failures ==
   [expect-fail]`); a skipped spec (`skipped`, reason kept, `render: None`); an
   expected failure (`expected-failure`, reason = the tag); an unsupported kind
   appended last with status `unsupported` and message
   `assertion kind 'ensureDocxXpath' is not implemented in q2`.
-- [ ] Write document tests through `run_test_files_report`:
+- [x] Write document tests through `run_test_files_report`:
   `unknown_kind_fails_the_file_but_known_assertions_run` (every known
   assertion passes, yet file `failed`, `summary.failed == 1`);
   `should_error_passes_on_the_expected_failed_render` (a filter calling
@@ -560,12 +560,12 @@ known assertion passed.
   `document_without_tests_is_skipped_with_no_specs`;
   `summary_counts_agree_with_the_text_summary` (the returned `TestSummary` and
   `Report.summary` match on a mix of the above).
-- [ ] Write `report_serializes_to_the_documented_shape`: a synthetic `Report`
+- [x] Write `report_serializes_to_the_documented_shape`: a synthetic `Report`
   compared with `serde_json::json!` of the § Report shape example.
-- [ ] Implement; precedence as in § Report shape, applied after the specs ran
+- [x] Implement; precedence as in § Report shape, applied after the specs ran
   or were skipped, so the early returns also produce spec reports.
-- [ ] `cargo nextest run -p quarto-test` passes.
-- [ ] Commit: `quarto-test: build a per-file, per-spec, per-assertion test report (bd-dzurtrew)`.
+- [x] `cargo nextest run -p quarto-test` passes.
+- [x] Commit: `quarto-test: build a per-file, per-spec, per-assertion test report (bd-dzurtrew)`.
 
 ### Task 5: `q2 call test --json <report>`
 
@@ -580,7 +580,7 @@ The report is written with `serde_json::to_string_pretty` after all files ran,
 before the exit code is decided; a failed write is an error naming the path.
 The parent directory is not created.
 
-- [ ] Write the CLI tests against `env!("CARGO_BIN_EXE_q2")` and tempdir
+- [x] Write the CLI tests against `env!("CARGO_BIN_EXE_q2")` and tempdir
   documents: `json_report_is_written_and_parses` (status, render, assertion
   counts); `unknown_kind_is_unsupported_and_the_exit_code_fails`;
   `lua_print_does_not_corrupt_the_report` (a filter that prints `{"x":` to
@@ -590,14 +590,14 @@ The parent directory is not created.
   `report_in_a_missing_directory_fails` (message names the report path);
   `text_output_is_unchanged_without_json` (stdout holds
   `Results: 1 passed, 0 failed, 0 skipped`).
-- [ ] Run them on the current code: the baseline checks
+- [x] Run them on the current code: the baseline checks
   (`text_output_is_unchanged_without_json`, the missing path's exit and
   message) pass; the contract checks fail, the binary reading `--json` as a
   path (`File not found: --json`).
-- [ ] Implement.
-- [ ] `cargo nextest run -p quarto -E 'test(call_test_cli)'` passes.
-- [ ] `cargo clippy -p quarto-test -p quarto --all-targets -- -D warnings` is clean.
-- [ ] Commit: `call test: write a JSON report with --json <report> (bd-dzurtrew)`.
+- [x] Implement.
+- [x] `cargo nextest run -p quarto -E 'test(call_test_cli)'` passes.
+- [x] `cargo clippy -p quarto-test -p quarto --all-targets -- -D warnings` is clean.
+- [x] Commit: `call test: write a JSON report with --json <report> (bd-dzurtrew)`.
 
 ### Task 6: acceptance runs
 
@@ -627,7 +627,7 @@ The parent directory is not created.
 - [x] Set this note's `status: done`; `q2 render --strict` on it reports
   nothing for this note (rendering one file of the site still reports Q-12-13
   for other notes' listing previews; CI renders the whole site).
-- [ ] Draft the PR (title `call test: per-assertion JSON report (bd-dzurtrew)`,
+- [x] Draft the PR (title `call test: per-assertion JSON report (bd-dzurtrew)`,
   body opening `Closes bd-dzurtrew.` and the plan path); approval before
   pushing and before `gh pr create`.
 
@@ -637,3 +637,7 @@ The parent directory is not created.
   `git ls-remote origin feature/bd-dzurtrew-call-test-json` matches `HEAD`.
 - The strand stays `in_progress` until the PR merges; comment progress with
   `braid comment bd-dzurtrew "..."`. bd-8jt0kss5 tracks the missing kinds.
+- Found during the work and filed: bd-oszu8d7x (`quarto.Callout()` missing
+  for Lua filters), bd-mcldvvxl (TeX leftover cleanup beside non-PDF
+  outputs), bd-2zv2m88c (lone-output fallback and project render cache keyed
+  by root).
