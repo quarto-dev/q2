@@ -71,5 +71,5 @@ pub use runner::{
     run_test_files,
 };
 pub use skip_ledger::{skip_allowed, skip_tex, tex_gate_or_skip};
-pub use spec::{RunConfig, TestSpec};
+pub use spec::{ParseMode, RunConfig, TestSpec, parse_test_specs_with};
 pub use tex_gate::{TexGate, Tool, tex_gate, tex_gate_status};

@@ -143,6 +143,9 @@ pub struct TestSpec {
     /// reason; a passing one fails the run ("unexpectedly passed"), so the tag
     /// cannot outlive the fix. The reason starts with `plan <id>:` or `D<n>:`.
     pub expect_fail: Option<String>,
+    /// Assertion kinds in the YAML that this runner does not know, in
+    /// document order. Only filled by a [`ParseMode::Tolerant`] parse.
+    pub unsupported: Vec<String>,
 }
 
 impl TestSpec {
@@ -169,7 +172,26 @@ pub fn base_format(format: &str) -> &str {
 /// for each format key found.
 pub fn parse_test_specs(
     metadata: &Value,
+    input_path: &Path,
+) -> Result<(Option<RunConfig>, Vec<TestSpec>)> {
+    parse_test_specs_with(metadata, input_path, ParseMode::Strict)
+}
+
+/// How [`parse_test_specs_with`] treats an assertion kind it does not know.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParseMode {
+    /// An unknown kind is a parse error.
+    Strict,
+    /// An unknown kind is recorded in [`TestSpec::unsupported`].
+    Tolerant,
+}
+
+/// Like [`parse_test_specs`], with the handling of unknown assertion kinds
+/// chosen by `mode`.
+pub fn parse_test_specs_with(
+    metadata: &Value,
     _input_path: &Path,
+    mode: ParseMode,
 ) -> Result<(Option<RunConfig>, Vec<TestSpec>)> {
     let quarto = match metadata.get("_quarto") {
         Some(v) => v,
@@ -199,7 +221,7 @@ pub fn parse_test_specs(
             continue;
         }
 
-        let spec = parse_format_spec(format_name, format_value, metadata)
+        let spec = parse_format_spec(format_name, format_value, metadata, mode)
             .with_context(|| format!("parsing test spec for format '{}'", format_name))?;
         specs.push(spec);
     }
@@ -208,12 +230,18 @@ pub fn parse_test_specs(
 }
 
 /// Parse a single format's test specification.
-fn parse_format_spec(format: &str, value: &Value, metadata: &Value) -> Result<TestSpec> {
+fn parse_format_spec(
+    format: &str,
+    value: &Value,
+    metadata: &Value,
+    mode: ParseMode,
+) -> Result<TestSpec> {
     let mut assertions: Vec<Box<dyn Assertion>> = Vec::new();
     let mut check_warnings = true;
     let mut expects_error = false;
     let mut dom_parity = false;
     let mut expect_fail = None;
+    let mut unsupported = Vec::new();
 
     if let Some(map) = value.as_mapping() {
         for (key, assertion_value) in map {
@@ -330,9 +358,12 @@ fn parse_format_spec(format: &str, value: &Value, metadata: &Value) -> Result<Te
                     validate_expect_fail_reason(reason)?;
                     expect_fail = Some(reason.to_string());
                 }
-                other => {
-                    anyhow::bail!("Unknown assertion type: '{}' in format '{}'", other, format);
-                }
+                other => match mode {
+                    ParseMode::Strict => {
+                        anyhow::bail!("Unknown assertion type: '{}' in format '{}'", other, format);
+                    }
+                    ParseMode::Tolerant => unsupported.push(other.to_string()),
+                },
             }
         }
     }
@@ -344,6 +375,7 @@ fn parse_format_spec(format: &str, value: &Value, metadata: &Value) -> Result<Te
         expects_error,
         dom_parity,
         expect_fail,
+        unsupported,
     })
 }
 
@@ -1327,6 +1359,82 @@ _quarto:
                 positive: 0,
                 negative: 0
             }
+        );
+    }
+
+    fn tolerant(yaml: &str) -> Result<(Option<RunConfig>, Vec<TestSpec>)> {
+        let value: Value = serde_yaml::from_str(yaml).unwrap();
+        parse_test_specs_with(&value, std::path::Path::new("t.qmd"), ParseMode::Tolerant)
+    }
+
+    #[test]
+    fn tolerant_parse_records_unknown_kinds_and_keeps_known_ones() {
+        let (_, specs) = tolerant(
+            r#"
+            _quarto:
+              tests:
+                html:
+                  ensureHtmlElementCount: 3
+                  ensureFileRegexMatches:
+                    - ["a"]
+                  noErrors: true
+            "#,
+        )
+        .unwrap();
+        assert_eq!(specs[0].unsupported, vec!["ensureHtmlElementCount"]);
+        assert_eq!(specs[0].assertions.len(), 2);
+        assert!(!specs[0].check_warnings);
+    }
+
+    #[test]
+    fn tolerant_parse_keeps_the_implicit_default() {
+        let (_, specs) = tolerant(
+            r#"
+            _quarto:
+              tests:
+                html:
+                  ensureDocxXpath: x
+            "#,
+        )
+        .unwrap();
+        assert_eq!(specs[0].unsupported, vec!["ensureDocxXpath"]);
+        assert!(specs[0].check_warnings);
+        assert!(specs[0].assertions.is_empty());
+    }
+
+    #[test]
+    fn tolerant_parse_still_rejects_a_malformed_known_kind() {
+        let err = tolerant(
+            r#"
+            _quarto:
+              tests:
+                html:
+                  ensureHtmlElementCount: 3
+                  folderExists: 3
+            "#,
+        )
+        .unwrap_err();
+        assert!(
+            format!("{err:#}").contains("folderExists must be a string path"),
+            "got: {err:#}"
+        );
+    }
+
+    #[test]
+    fn strict_parse_still_rejects_unknown_kinds() {
+        let value: Value = serde_yaml::from_str(
+            r#"
+            _quarto:
+              tests:
+                html:
+                  ensureHtmlElementCount: 3
+            "#,
+        )
+        .unwrap();
+        let err = parse_test_specs(&value, std::path::Path::new("t.qmd")).unwrap_err();
+        assert!(
+            format!("{err:#}").contains("Unknown assertion type: 'ensureHtmlElementCount'"),
+            "got: {err:#}"
         );
     }
 }
