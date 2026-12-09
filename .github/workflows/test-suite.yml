@@ -8,7 +8,7 @@ on:
         type: string
         default: '["ubuntu-latest", "macos-latest"]'
       filter:
-        description: "nextest filter expression (e.g. 'package(pampa)'); empty runs everything, or only the network tests when `network` is set ('all()' runs everything then)"
+        description: "nextest filter expression (e.g. 'package(pampa)'); empty runs everything, or the default network selection (NETWORK_FILTER) when `network` is set ('all()' runs everything then)"
         required: false
         type: string
         default: ""
