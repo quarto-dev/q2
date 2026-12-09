@@ -1266,3 +1266,66 @@ fn pipeline_default_project_with_brand_emits_no_favicon() {
         "default project must not copy a brand logo as a favicon"
     );
 }
+
+// ═══════════════════════════════════════════════════════════════════
+// Root index.html redirect (GH #1509)
+// ═══════════════════════════════════════════════════════════════════
+
+/// A website without an `index.qmd` gets a root `index.html` that
+/// redirects to its first page, as Quarto 1's `ensureIndexPage` does.
+#[test]
+fn pipeline_root_index_redirect_written_without_index_page() {
+    let (project_dir, _summary) = render_project(|project_dir| {
+        write(
+            &project_dir.join("_quarto.yml"),
+            "quarto-required: \"^2\"\nproject:\n  type: website\n  output-dir: _site\n\
+             website:\n  title: Demo\n",
+        );
+        write(
+            &project_dir.join("guide/first.qmd"),
+            "---\ntitle: First\n---\n\nOne.\n",
+        );
+        write(
+            &project_dir.join("guide/second.qmd"),
+            "---\ntitle: Second\n---\n\nTwo.\n",
+        );
+    });
+    let index = read(&project_dir.join("_site/index.html"));
+    assert!(
+        index.contains("<meta http-equiv=\"refresh\" content=\"0;URL='guide/first.html'\" />"),
+        "expected a redirect to guide/first.html: {index}"
+    );
+    assert!(
+        index.contains("<title>Redirect to guide/first.html</title>"),
+        "expected redirect title: {index}"
+    );
+}
+
+/// A rendered `index.qmd` is the root page; no redirect replaces it.
+#[test]
+fn pipeline_root_index_redirect_not_written_over_index_page() {
+    let (project_dir, _summary) = render_project(|project_dir| {
+        write(
+            &project_dir.join("_quarto.yml"),
+            "quarto-required: \"^2\"\nproject:\n  type: website\n  output-dir: _site\n\
+             website:\n  title: Demo\n",
+        );
+        write(
+            &project_dir.join("index.qmd"),
+            "---\ntitle: Home\n---\n\nH.\n",
+        );
+        write(
+            &project_dir.join("about.qmd"),
+            "---\ntitle: About\n---\n\nA.\n",
+        );
+    });
+    let index = read(&project_dir.join("_site/index.html"));
+    assert!(
+        !index.contains("http-equiv=\"refresh\""),
+        "index.qmd's page must not be replaced by a redirect: {index}"
+    );
+    assert!(
+        index.contains("Home"),
+        "expected the rendered home page: {index}"
+    );
+}

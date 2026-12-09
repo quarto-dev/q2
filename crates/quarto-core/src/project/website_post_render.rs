@@ -890,6 +890,91 @@ pub(super) fn write_alias_redirects(
     Ok(())
 }
 
+/// Write `<output_dir>/index.html` as a redirect to the site's first
+/// page when the render produced no root page (GH #1509).
+///
+/// Port of Quarto 1's `ensureIndexPage` (`website-navigation.ts`): a
+/// site whose pages are all under subdirectories (generated API docs,
+/// for one) would otherwise 404 at its root URL. The target is the
+/// first linkable HTML page in project-file order. Hidden drafts are
+/// skipped, since they are not published. An `index.html` already in
+/// the output directory always wins, and so does a root `index.*`
+/// page in the project, rendered this run or not.
+///
+/// Like Q1 (`bookPostRender` only calls `websitePostRender` when it
+/// has web output), nothing is written unless this render produced an
+/// HTML page, so a book rendered to PDF gets no stray `index.html`.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn write_root_index_redirect(
+    project: &ProjectContext,
+    index: &ProjectIndex,
+    output_paths: &[std::path::PathBuf],
+    runtime: &dyn SystemRuntime,
+) -> Result<()> {
+    let rendered_html = output_paths
+        .iter()
+        .any(|p| p.extension().is_some_and(|ext| ext == "html"));
+    // A root `index.*` page owns the root even when this render (a
+    // single named file, say) didn't produce `index.html`.
+    let has_root_index_page = index.profiles().iter().any(|p| {
+        p.source_path.parent() == Some(Path::new(""))
+            && p.source_path
+                .file_stem()
+                .is_some_and(|stem| stem == "index")
+    });
+    if !rendered_html || has_root_index_page {
+        return Ok(());
+    }
+    let dst = project.output_dir.join("index.html");
+    let exists = runtime.path_exists(&dst, None).map_err(|e| {
+        QuartoError::other(format!(
+            "Failed to probe root index page {}: {}",
+            dst.display(),
+            e
+        ))
+    })?;
+    if exists {
+        return Ok(());
+    }
+    // Profile hrefs follow the project's format, so a page whose href
+    // isn't HTML has no web page to redirect to.
+    let Some(first) = index
+        .linkable_profiles()
+        .find(|p| p.output_href.ends_with(".html"))
+    else {
+        return Ok(());
+    };
+    let body = render_root_redirect(first.output_href.trim_start_matches('/'));
+    runtime.dir_create(&project.output_dir, true).map_err(|e| {
+        QuartoError::other(format!(
+            "Failed to create output directory {}: {}",
+            project.output_dir.display(),
+            e
+        ))
+    })?;
+    runtime.file_write(&dst, body.as_bytes()).map_err(|e| {
+        QuartoError::other(format!(
+            "Failed to write root index redirect {}: {}",
+            dst.display(),
+            e
+        ))
+    })?;
+    Ok(())
+}
+
+/// The redirect page Quarto 1 writes from `redirect-simple.ejs`.
+#[cfg(not(target_arch = "wasm32"))]
+fn render_root_redirect(href: &str) -> String {
+    // The URL sits inside single quotes in `content`, so escape `'` too.
+    let url = crate::project::aliases::html_escape(href).replace('\'', "&#39;");
+    format!(
+        "<html xmlns=\"http://www.w3.org/1999/xhtml\">\n  <head>\n    \
+         <title>Redirect to {url}</title>\n    \
+         <meta http-equiv=\"refresh\" content=\"0;URL='{url}'\" />\n  \
+         </head>\n  <body>\n  </body>\n</html>\n"
+    )
+}
+
 /// Does `dir` treat two spellings that differ only by case as one
 /// file?
 ///
