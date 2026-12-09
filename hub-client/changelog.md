@@ -30,6 +30,7 @@ WASM rebuild is needed for a changelog-only edit.
 ### 2026-12-09
 
 - [`f3d5906b6`](https://github.com/quarto-dev/q2/commits/f3d5906b6): `build:wasm` skips the build when CI restored the WASM from cache
+- [`8a87c41e4`](https://github.com/quarto-dev/q2/commits/8a87c41e4): File creation, import, upload, move, and deletion now share consistent in-app confirmation and error feedback across the editor and embedded components
 - [`3134105d6`](https://github.com/quarto-dev/q2/commits/3134105d6): The editor now restores cursor, selection, scroll, and folding when switching files or branches or leaving fullscreen, and shares project session state across embedded components
 - [`5bbd5f73e`](https://github.com/quarto-dev/q2/commits/5bbd5f73e): Editor split panes can now be resized with the keyboard, and fullscreen preview moves focus into the preview and restores it to the header on exit
 
