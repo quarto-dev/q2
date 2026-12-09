@@ -1,0 +1,346 @@
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { useLayoutEffect } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type {
+  ActorIdentity,
+  CaptureRef,
+  FileEntry,
+  setSyncHandlers,
+} from '@quarto/preview-runtime';
+import { generateColorFromId } from '../services/storage/utils';
+import {
+  ProjectProvider,
+  useProject,
+  type ProjectContextValue,
+  type ProjectProviderProps,
+} from './ProjectProvider';
+
+type SyncHandlers = Parameters<typeof setSyncHandlers>[0];
+
+const mocks = vi.hoisted(() => ({
+  connect: vi.fn(),
+  disconnect: vi.fn(),
+  getFileContent: vi.fn(),
+  setSyncHandlers: vi.fn(),
+  updateUserName: vi.fn(),
+  updateUserColor: vi.fn(),
+  authorIdFromUserId: vi.fn(),
+  settings: {
+    key: 'identity',
+    userId: 'host-user',
+    userName: 'Host User',
+    userColor: '#447099',
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-01T00:00:00.000Z',
+  },
+}));
+
+vi.mock('@quarto/preview-runtime', () => ({
+  connect: mocks.connect,
+  disconnect: mocks.disconnect,
+  getFileContent: mocks.getFileContent,
+  setSyncHandlers: mocks.setSyncHandlers,
+  getFileHandle: vi.fn(() => null),
+  updateFileContent: vi.fn(),
+  isWasmReady: () => false,
+  vfsAddFile: vi.fn(),
+}));
+
+vi.mock('../services/userSettings', () => ({
+  updateUserName: mocks.updateUserName,
+  updateUserColor: mocks.updateUserColor,
+  authorIdFromUserId: mocks.authorIdFromUserId,
+}));
+
+let current: ProjectContextValue | null = null;
+
+function HostChild() {
+  const value = useProject();
+  useLayoutEffect(() => {
+    current = value;
+  }, [value]);
+  return <output data-testid="host-child">{value.project?.description ?? 'loading'}</output>;
+}
+
+function context(): ProjectContextValue {
+  if (current === null) throw new Error('Host child did not render');
+  return current;
+}
+
+function file(path: string): FileEntry {
+  return { path, docId: `doc-${path}` };
+}
+
+function renderProvider(overrides: Partial<Omit<ProjectProviderProps, 'children'>> = {}) {
+  return render(
+    <ProjectProvider syncServer="/ws" indexDocId="index-doc" name="Host project" {...overrides}>
+      <HostChild />
+    </ProjectProvider>,
+  );
+}
+
+function handlers(): SyncHandlers {
+  expect(mocks.setSyncHandlers).toHaveBeenCalledOnce();
+  return mocks.setSyncHandlers.mock.calls[0][0] as SyncHandlers;
+}
+
+async function waitForOpen() {
+  await waitFor(() => expect(context().project).not.toBeNull());
+}
+
+beforeEach(() => {
+  current = null;
+  mocks.connect.mockReset().mockResolvedValue([]);
+  mocks.disconnect.mockReset().mockResolvedValue(undefined);
+  mocks.getFileContent.mockReset().mockReturnValue(null);
+  mocks.setSyncHandlers.mockReset();
+  mocks.updateUserName.mockReset().mockImplementation(async (name: string) => {
+    mocks.settings.userName = name;
+    return { ...mocks.settings };
+  });
+  mocks.updateUserColor.mockReset().mockImplementation(async (color: string) => {
+    mocks.settings.userColor = color;
+    return { ...mocks.settings };
+  });
+  mocks.authorIdFromUserId.mockReset().mockImplementation((userId: string) => `author-${userId}`);
+  mocks.settings.userName = 'Host User';
+  mocks.settings.userColor = '#447099';
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe('ProjectProvider self-connecting host contract', () => {
+  it('defers sync-handler registration and forwards resolved options and explicit identity', async () => {
+    const connectOptions = { peerTimeoutMs: 15_000 };
+    const longName = 'A'.repeat(60);
+
+    renderProvider({
+      syncServer: '/socket',
+      indexDocId: 'doc-123',
+      name: 'Options project',
+      identity: { userId: 'host-user', name: longName, color: '#12abef' },
+      connectOptions,
+    });
+
+    expect(mocks.setSyncHandlers).not.toHaveBeenCalled();
+    expect(mocks.connect).not.toHaveBeenCalled();
+
+    await waitFor(() => expect(mocks.connect).toHaveBeenCalledOnce());
+
+    expect(mocks.updateUserName).toHaveBeenCalledWith('A'.repeat(50));
+    expect(mocks.updateUserColor).toHaveBeenCalledWith('#12abef');
+    expect(mocks.authorIdFromUserId).toHaveBeenCalledWith('host-user');
+    expect(mocks.connect).toHaveBeenCalledWith(
+      'ws://localhost:3000/socket',
+      'doc-123',
+      'author-host-user',
+      'A'.repeat(50),
+      '#12abef',
+      connectOptions,
+    );
+    expect(mocks.setSyncHandlers.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.connect.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('derives a missing identity color and reads back the stored name and color', async () => {
+    const derivedColor = generateColorFromId('host-user');
+
+    renderProvider({ identity: { userId: 'host-user', name: 'Updated Host' } });
+    await waitFor(() => expect(mocks.connect).toHaveBeenCalledOnce());
+
+    expect(mocks.updateUserName).toHaveBeenCalledWith('Updated Host');
+    expect(mocks.updateUserColor).toHaveBeenCalledWith(derivedColor);
+    expect(mocks.connect).toHaveBeenCalledWith(
+      'ws://localhost:3000/ws',
+      'index-doc',
+      'author-host-user',
+      'Updated Host',
+      derivedColor,
+      {},
+    );
+  });
+
+  it('loads project metadata, files, and available text without host identity overrides', async () => {
+    const loaded = [file('index.qmd'), file('notes.txt'), file('empty.txt')];
+    mocks.connect.mockResolvedValue(loaded);
+    mocks.getFileContent.mockImplementation((path: string) => {
+      if (path === 'index.qmd') return '# Loaded';
+      if (path === 'notes.txt') return 'Notes';
+      return null;
+    });
+
+    renderProvider();
+    await waitForOpen();
+
+    expect(mocks.updateUserName).not.toHaveBeenCalled();
+    expect(mocks.updateUserColor).not.toHaveBeenCalled();
+    expect(mocks.connect).toHaveBeenCalledWith(
+      'ws://localhost:3000/ws',
+      'index-doc',
+      undefined,
+      undefined,
+      undefined,
+      {},
+    );
+    expect(mocks.getFileContent.mock.calls).toEqual([
+      ['index.qmd'],
+      ['notes.txt'],
+      ['empty.txt'],
+    ]);
+    expect(context().files).toEqual(loaded);
+    expect(context().fileContents).toEqual(
+      new Map([
+        ['index.qmd', '# Loaded'],
+        ['notes.txt', 'Notes'],
+      ]),
+    );
+    expect(context().project).toEqual({
+      id: 'index-doc',
+      indexDocId: 'index-doc',
+      syncServer: '/ws',
+      description: 'Host project',
+      createdAt: expect.any(String),
+      lastAccessed: expect.any(String),
+    });
+    expect(context().project?.createdAt).toBe(context().project?.lastAccessed);
+    expect(Date.parse(context().project?.createdAt ?? '')).not.toBeNaN();
+    expect(screen.getByTestId('host-child')).toHaveTextContent('Host project');
+  });
+
+  it('applies every sync callback to the corresponding context state', async () => {
+    renderProvider();
+    await waitForOpen();
+    const sync = handlers();
+    const nextFiles = [file('chapter.qmd'), file('assets/logo.png')];
+    const identities: Record<string, ActorIdentity> = {
+      'actor-1': { name: 'Grace Hopper', color: '#123abc' },
+    };
+    const captures: Record<string, CaptureRef> = {
+      'chapter.qmd': { captureDocId: 'capture-1', state: 'running', staleness: true },
+    };
+
+    act(() => {
+      sync.onFilesChange?.(nextFiles);
+      sync.onFoldersChange?.(['assets', 'empty-folder']);
+      sync.onIdentitiesChange?.(identities);
+      sync.onCapturesChange?.(captures);
+      sync.onFileContent?.('chapter.qmd', '# Remote', []);
+      sync.onBinaryContent?.('assets/logo.png', new Uint8Array([1, 2]), 'image/png');
+      sync.onConnectionChange?.(true);
+    });
+
+    expect(context().files).toEqual(nextFiles);
+    expect(context().folders).toEqual(['assets', 'empty-folder']);
+    expect(context().identities).toEqual(identities);
+    expect(context().captures).toEqual(captures);
+    expect(context().fileContents).toEqual(new Map([['chapter.qmd', '# Remote']]));
+    expect(context().binaryFileVersions).toEqual(new Map([['assets/logo.png', 1]]));
+    expect(context().isOnline).toBe(true);
+
+    act(() => {
+      sync.onFileContent?.('chapter.qmd', '# Remote edit', []);
+      sync.onBinaryContent?.('assets/logo.png', new Uint8Array([3]), 'image/png');
+      sync.onConnectionChange?.(false);
+    });
+
+    expect(context().fileContents.get('chapter.qmd')).toBe('# Remote edit');
+    expect(context().binaryFileVersions.get('assets/logo.png')).toBe(2);
+    expect(context().isOnline).toBe(false);
+  });
+
+  it('exposes provider session state and internal setters to a useProject child', async () => {
+    renderProvider();
+    await waitForOpen();
+    const presence = {
+      peerId: 'peer-1',
+      userId: 'remote-user',
+      userName: 'Remote User',
+      userColor: '#abcdef',
+      filePath: 'index.qmd',
+      cursor: null,
+      selection: null,
+      lastSeen: 123,
+    };
+    const editor = { id: 'editor' } as unknown as NonNullable<ProjectContextValue['editor']>;
+
+    expect(context().content).toBe('');
+    expect(context().remoteUsers).toEqual([]);
+    expect(context().editor).toBeNull();
+    expect(context().replay.state.isActive).toBe(false);
+
+    act(() => {
+      context().internals.setContent('Local draft');
+      context().internals.setRemoteUsers([presence]);
+      context().internals.setEditor(editor);
+    });
+
+    expect(context().content).toBe('Local draft');
+    expect(context().remoteUsers).toEqual([presence]);
+    expect(context().editor).toBe(editor);
+    expect(context().internals.editorRef.current).toBe(editor);
+  });
+
+  it('logs recoverable sync errors without replacing the open project with an error', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    renderProvider();
+    await waitForOpen();
+    const openProject = context().project;
+    const recoverable = new Error('temporary sync interruption');
+
+    act(() => handlers().onError?.(recoverable));
+
+    expect(consoleError).toHaveBeenCalledWith('sync error:', recoverable);
+    expect(context().error).toBeNull();
+    expect(context().project).toBe(openProject);
+  });
+
+  it('surfaces connection failures as open errors', async () => {
+    mocks.connect.mockRejectedValue(new Error('hub unavailable'));
+
+    renderProvider();
+    await waitFor(() => expect(context().error).toBe('hub unavailable'));
+
+    expect(context().project).toBeNull();
+    expect(context().files).toEqual([]);
+    expect(context().fileContents).toEqual(new Map());
+    expect(mocks.disconnect).not.toHaveBeenCalled();
+  });
+
+  it('cancels deferred registration when unmounted before its first microtask', async () => {
+    const view = renderProvider();
+
+    view.unmount();
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(mocks.setSyncHandlers).not.toHaveBeenCalled();
+    expect(mocks.connect).not.toHaveBeenCalled();
+    expect(mocks.disconnect).not.toHaveBeenCalled();
+  });
+
+  it('ignores a late connection result after unmount and never disconnects', async () => {
+    let resolveConnect!: (files: FileEntry[]) => void;
+    const pending = new Promise<FileEntry[]>((resolve) => {
+      resolveConnect = resolve;
+    });
+    mocks.connect.mockReturnValue(pending);
+    const view = renderProvider();
+    await waitFor(() => expect(mocks.connect).toHaveBeenCalledOnce());
+
+    view.unmount();
+    await act(async () => {
+      resolveConnect([file('late.qmd')]);
+      await pending;
+      await Promise.resolve();
+    });
+
+    expect(mocks.getFileContent).not.toHaveBeenCalled();
+    expect(mocks.disconnect).not.toHaveBeenCalled();
+  });
+});

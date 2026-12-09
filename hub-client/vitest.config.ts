@@ -33,8 +33,7 @@ export default mergeConfig(
         'src/**/*.integration.test.tsx',
         'src/**/*.wasm.test.{ts,tsx}',
       ],
-      // Pass even when no test files are found
-      passWithNoTests: true,
+      passWithNoTests: false,
       // Coverage configuration
       coverage: {
         provider: 'v8',

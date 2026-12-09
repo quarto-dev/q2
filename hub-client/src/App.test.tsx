@@ -12,8 +12,27 @@ import { render, act, waitFor, cleanup, fireEvent } from '@testing-library/react
 import { StrictMode } from 'react';
 import type { ReactNode } from 'react';
 import type { AuthState } from './services/authService';
-import type { ProjectEntry } from '@quarto/preview-renderer/types/project';
+import type { FileEntry, ProjectEntry } from '@quarto/preview-renderer/types/project';
+import type { Route } from './utils/routing';
 import { persistenceReporter } from './services/indexedDbPersistence';
+
+interface EditorStubProps {
+  isOnline?: boolean;
+  onDisconnect?: () => Promise<void>;
+  files?: FileEntry[];
+  fileContents?: Map<string, string>;
+  route?: Route;
+  onNavigateToFile?: (
+    filePath: string,
+    options?: { anchor?: string; replace?: boolean },
+  ) => void;
+}
+
+interface WorkspaceSyncHandlers {
+  onConnectionChange: (online: boolean) => void;
+  onFilesChange: (files: FileEntry[]) => void;
+  onFileContent: (path: string, content: string, patches: unknown[]) => void;
+}
 
 const mocks = vi.hoisted(() => {
   const identity = {
@@ -49,8 +68,8 @@ const mocks = vi.hoisted(() => {
     auth: { auth: null as AuthState | null, loading: true },
     identity,
     collectionStatus: 'connected',
-    syncHandlers: { current: null as Record<string, (arg: never) => void> | null },
-    editorProps: { current: null as { isOnline?: boolean; onDisconnect?: () => Promise<void> } | null },
+    syncHandlers: { current: null as WorkspaceSyncHandlers | null },
+    editorProps: { current: null as EditorStubProps | null },
     homeProps: {
       current: null as {
         error?: string | null;
@@ -94,7 +113,7 @@ const mocks = vi.hoisted(() => {
 vi.mock('@quarto/preview-runtime', () => ({
   connect: (...args: unknown[]) => mocks.connect(...args),
   disconnect: (...args: unknown[]) => mocks.projectDisconnect(...args),
-  setSyncHandlers: (handlers: Record<string, (arg: never) => void>) => {
+  setSyncHandlers: (handlers: WorkspaceSyncHandlers) => {
     mocks.syncHandlers.current = handlers;
   },
   getFileContent: (path: string) => mocks.getFileContent(path),
@@ -205,7 +224,7 @@ vi.mock('./auth/AuthProvider', () => ({
 }));
 
 vi.mock('./components/Editor', () => ({
-  default: (props: { isOnline?: boolean; onDisconnect?: () => Promise<void> }) => {
+  default: (props: EditorStubProps) => {
     mocks.editorProps.current = props;
     return <div data-testid="editor-stub" />;
   },
@@ -690,6 +709,165 @@ describe('sync handler registration', () => {
         expect.objectContaining({ fileCount: 1, topFiles: ['a.qmd'] }),
       ),
     );
+  });
+});
+
+async function renderHostedProject() {
+  mocks.auth.loading = false;
+  mocks.auth.auth = ADA;
+  mocks.connect.mockResolvedValue([{ path: 'index.qmd', docId: 'file-doc-1' }]);
+  mocks.getFileContent.mockReturnValue('# Hello');
+  mocks.projectStorageGet.mockResolvedValue(ENTRY);
+  const view = render(<App />);
+  await waitFor(() => expect(mocks.homeProps.current).toBeTruthy());
+  await act(async () => {
+    await mocks.homeProps.current!.onSelectProject(ENTRY);
+  });
+  await waitFor(() => expect(view.getByTestId('editor-stub')).toBeTruthy());
+  return view;
+}
+
+describe('workspace routing and connection lifecycle', () => {
+  it('replaces project and sidebar routes but pushes anchored preview navigation', async () => {
+    const replaceState = vi.spyOn(window.history, 'replaceState');
+    const pushState = vi.spyOn(window.history, 'pushState');
+    await renderHostedProject();
+
+    expect(window.location.hash).toBe('#/p/p1');
+    expect(replaceState).toHaveBeenLastCalledWith(
+      { route: { type: 'project', projectId: 'p1' } },
+      '',
+      '/#/p/p1',
+    );
+    expect(pushState).not.toHaveBeenCalled();
+    const replacedHistoryLength = window.history.length;
+
+    act(() => {
+      mocks.editorProps.current!.onNavigateToFile!('index.qmd', { replace: true });
+    });
+    expect(window.location.hash).toBe('#/p/p1/file/index.qmd');
+    expect(window.history.length).toBe(replacedHistoryLength);
+    expect(mocks.editorProps.current!.route).toEqual({
+      type: 'file',
+      projectId: 'p1',
+      filePath: 'index.qmd',
+    });
+
+    act(() => {
+      mocks.editorProps.current!.onNavigateToFile!('other.qmd', {
+        anchor: 'results',
+        replace: false,
+      });
+    });
+    expect(window.location.hash).toBe('#/p/p1/file/other.qmd#results');
+    expect(window.history.length).toBe(replacedHistoryLength + 1);
+    expect(pushState).toHaveBeenCalledOnce();
+    expect(pushState).toHaveBeenLastCalledWith(
+      {
+        route: {
+          type: 'file',
+          projectId: 'p1',
+          filePath: 'other.qmd',
+          anchor: 'results',
+        },
+      },
+      '',
+      '/#/p/p1/file/other.qmd#results',
+    );
+    expect(mocks.editorProps.current!.route).toEqual({
+      type: 'file',
+      projectId: 'p1',
+      filePath: 'other.qmd',
+      anchor: 'results',
+    });
+
+    replaceState.mockRestore();
+    pushState.mockRestore();
+  });
+
+  it('routes browser back and forward between files without reconnecting', async () => {
+    await renderHostedProject();
+    act(() => {
+      mocks.editorProps.current!.onNavigateToFile!('index.qmd', { replace: true });
+    });
+    act(() => {
+      mocks.editorProps.current!.onNavigateToFile!('other.qmd', {
+        anchor: 'results',
+        replace: false,
+      });
+    });
+
+    await act(async () => {
+      window.history.back();
+    });
+    await waitFor(() => expect(window.location.hash).toBe('#/p/p1/file/index.qmd'));
+    expect(mocks.editorProps.current!.route).toEqual({
+      type: 'file',
+      projectId: 'p1',
+      filePath: 'index.qmd',
+    });
+
+    await act(async () => {
+      window.history.forward();
+    });
+    await waitFor(() =>
+      expect(window.location.hash).toBe('#/p/p1/file/other.qmd#results'),
+    );
+    expect(mocks.editorProps.current!.route).toEqual({
+      type: 'file',
+      projectId: 'p1',
+      filePath: 'other.qmd',
+      anchor: 'results',
+    });
+    expect(mocks.connect).toHaveBeenCalledOnce();
+    expect(mocks.projectDisconnect).not.toHaveBeenCalled();
+  });
+
+  it('tears down on browser navigation home and reconnects on back', async () => {
+    const view = await renderHostedProject();
+
+    await act(async () => {
+      window.location.hash = '#/';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(mocks.projectDisconnect).toHaveBeenCalledOnce());
+    await waitFor(() => expect(view.getByTestId('projects-home-stub')).toBeTruthy());
+    expect(view.queryByTestId('editor-stub')).toBeNull();
+
+    await act(async () => {
+      window.history.back();
+    });
+    await waitFor(() => expect(view.getByTestId('editor-stub')).toBeTruthy());
+    expect(window.location.hash).toBe('#/p/p1');
+    expect(mocks.connect).toHaveBeenCalledTimes(2);
+    expect(mocks.projectDisconnect).toHaveBeenCalledOnce();
+
+    await act(async () => {
+      window.history.forward();
+    });
+    await waitFor(() => expect(mocks.projectDisconnect).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(view.getByTestId('projects-home-stub')).toBeTruthy());
+    expect(view.queryByTestId('editor-stub')).toBeNull();
+  });
+
+  it('forwards late-arriving files and content through Workspace', async () => {
+    await renderHostedProject();
+    const lateFiles = [
+      { path: 'index.qmd', docId: 'file-doc-1' },
+      { path: 'late.qmd', docId: 'file-doc-late' },
+    ];
+
+    act(() => {
+      mocks.syncHandlers.current!.onFilesChange(lateFiles);
+    });
+    expect(mocks.editorProps.current!.files).toEqual(lateFiles);
+
+    act(() => {
+      mocks.syncHandlers.current!.onFileContent('late.qmd', '# Arrived late', []);
+    });
+    expect(mocks.editorProps.current!.fileContents?.get('index.qmd')).toBe('# Hello');
+    expect(mocks.editorProps.current!.fileContents?.get('late.qmd')).toBe('# Arrived late');
   });
 });
 
