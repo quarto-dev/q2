@@ -491,8 +491,8 @@ jobs:
         shell: bash
         run: cargo nextest run --tests --cargo-profile ci ${NO_FAIL_FAST} ${FILTER:+-E "$FILTER"}
         env:
-          # A run that requires the network runs only the network tests, unless a filter
-          # was given.
+          # A run that requires the network runs NETWORK_FILTER, unless a filter was
+          # given.
           FILTER: ${{ inputs.filter || (env.NETWORK_TESTS == '1' && env.NETWORK_FILTER || '') }}
           # A Windows run and a manual dispatch are for surveying: report every failure,
           # not the first few (run 46783727890 stopped with 15014 tests unrun).
