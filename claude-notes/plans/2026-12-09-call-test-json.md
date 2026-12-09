@@ -39,8 +39,9 @@ PR.
 The second part serves the same skill: when it finds a gap it files a q2 GitHub
 issue, deduped against q2's GitHub issues only. A gap that an existing strand
 already covers can therefore still be filed; it is reconciled, not prevented:
-q2's `/triage` finds the strand, concludes "duplicate of bd-XXXX", and closes
-the issue with a link to it. An occasional duplicate issue closed at triage is
+q2's `/triage` finds the strand, concludes "duplicate of bd-XXXX", and, with
+the approval of the person running it, comments on the issue with a link to
+the strand and closes it. An occasional duplicate issue closed at triage is
 the accepted cost of keeping the skein's credentials inside q2.
 
 ## Goals
@@ -88,7 +89,8 @@ Considered for the report:
   existing text output and `TestSummary` derive from those results. Each
   assertion type reports its positive and negative check counts, known at
   parse time. The skill's rule becomes a filter: a passed assertion with
-  `positive > 0` on a successful render.
+  `positive > 0`, on a successful render or, for `shouldError`, on the
+  failed render it expects.
 - **B. One record per pattern.** More precise for mixed assertions, but every
   assertion's `verify` would need rewriting, and the failure message already
   names the failing pattern. Rejected for the cost.
@@ -137,7 +139,16 @@ file failed), so callers read the report either way.
 The existing preflight stays in both modes: a path that does not exist stops
 the command before anything runs, with the current error and a non-zero exit,
 and no report is written. The caller lists the files it passes, so a missing
-one is a caller bug, not a result.
+one is a caller bug, not a result. So that a report left by an earlier run is
+never read as this one's, an existing file at `<report>` is removed before
+the preflight; a missing or unparsable report means the command failed.
+
+A file inside a Quarto project runs with that project's context, as in q2's
+smoke-all harness: the report path discovers the project
+(`ProjectContext::discover`) and shares one `ProjectRenderCache`, so a
+`_quarto.render-project: true` document is checked against the whole-project
+render (50 quarto-cli smoke-all documents set it). The text path without
+`--json` keeps rendering each file alone.
 
 ### Report shape
 
@@ -170,9 +181,12 @@ one is a caller bug, not a result.
 
 - `path` is the path as given on the command line.
 - File `status`: `passed`, `failed`, `skipped`, `expected-failure`, or `error`.
-  `error` means the test metadata could not be parsed: invalid YAML, a
-  malformed value of a known kind, `ensureLatexFileRegexMatches` without
-  `keep-tex`. These stay errors as in text mode; `reason` holds the message and
+  `error` means the file could not be set up for testing: its path did not
+  resolve, it could not be read (not UTF-8, a directory), project discovery
+  failed, or its test metadata could not be parsed (invalid YAML, a malformed
+  value of a known kind, `ensureLatexFileRegexMatches` without `keep-tex`).
+  An `error` file counts as failed in `summary`, and the remaining files
+  still run. These stay errors as in text mode; `reason` holds the message and
   `specs` is empty. An `error` file never yields an assertion result, so a
   consumer cannot mistake a broken fixture for a q2 gap. File status mirrors
   `TestResult`, so `summary` counts agree with the text output.
@@ -221,7 +235,7 @@ Polarity per kind:
 |---|---|---|
 | `ensureHtmlElements`, `ensureFileRegexMatches`, `ensureTypstFileRegexMatches`, `ensureLatexFileRegexMatches`, `ensurePdfRegexMatches`, `ensureCssRegexMatches` | patterns in the first list | patterns in the second list |
 | `ensurePdfTextPositions` | relations in the first list | relations in the second list |
-| `ensurePdfMetadata` | keys checked | 0 |
+| `ensurePdfMetadata` | one per field set (`title`, `author`, `creator`), plus one per `keywords` entry | 0 |
 | `printsMessage` | 1 | 0, or 1 and 0 swapped under `negate: true` |
 | `fileExists`, `folderExists` | 1 | 0 |
 | `pathDoesNotExist` | 0 | 1 |
@@ -276,8 +290,9 @@ report built from synthetic outcomes.
 A step in `.claude/skills/triage/SKILL.md`, before investigation: search braid
 for strands related to the issue, by issue number and by topic (feature area,
 key terms, cited `quarto-dev/quarto-cli#N`), and read any close match. A strand
-that already covers the issue leads to the skill's existing "Duplicate"
-outcome. Today the skill only mentions `braid search <N>` for the issue
+that already covers the issue leads to the skill's "Duplicate" outcome,
+which gains a closing step: propose a GitHub comment linking the strand,
+and on the user's approval post it and close the issue. Today the skill only mentions `braid search <N>` for the issue
 number, and `/nightly-issue-sweep` skips an issue only when a strand cites its
 number (`select_candidates.py`, `strand_refs`).
 
@@ -344,8 +359,12 @@ derives; the CLI writes them with `serde_json`.
   `tests/integration/main.rs` (`.claude/rules/integration-tests.md`).
 - No `#[cfg]` gating; test helpers portable (`.claude/rules/cross-platform.md`).
 - New behavior with no prior failure gets contract tests written first; a
-  compile error on a missing symbol is not counted as a RED. Tasks 3 and 5
-  start from real failures (characterization tests and the current binary).
+  compile error on a missing symbol is not counted as a RED. Task 3 opens
+  with a characterization test that passes on the current code and must
+  keep passing. Task 5's CLI tests split into baseline checks that pass on
+  the current binary (text output, missing path) and contract checks that
+  fail on it, each asserting the intended diagnosis so the current
+  `File not found: --json` cannot satisfy them.
 
 ### Review focus
 
@@ -462,8 +481,12 @@ a pure `pub(crate) fn spec_report(spec: &TestSpec, run: Option<&SpecRun>, outcom
 In `runner.rs`: `run_test_file_inner` returns a `FileRun { result: TestResult, specs: Vec<SpecReport> }`
 (the public `run_test_file*` functions return `.result`), and
 `pub fn run_test_files_report(paths: &[PathBuf]) -> (TestSummary, Report)`
-(tolerant parse). `run_test_files` keeps its signature and shares the loop
-with strict parsing.
+(tolerant parse, project context per § Command). `run_test_files` keeps its
+signature and its per-file standalone renders, sharing what it can of the loop
+with strict parsing. An unsupported kind adds one `FailureDetail { format,
+assertion: <kind>, message }` to the file's `TestResult::Fail`, after
+`expect-fail` is judged, so the summary and exit code fail even when every
+known assertion passed.
 
 - [ ] Write `spec_report` tests from synthetic inputs: a tex-gate failure
   (`render: None`, `failures == [tex-gate]`, assertions `not-run`); an
@@ -473,7 +496,16 @@ with strict parsing.
   appended last with status `unsupported` and message
   `assertion kind 'ensureDocxXpath' is not implemented in q2`.
 - [ ] Write document tests through `run_test_files_report`:
-  `unknown_kind_fails_the_file_but_known_assertions_run`;
+  `unknown_kind_fails_the_file_but_known_assertions_run` (every known
+  assertion passes, yet file `failed`, `summary.failed == 1`);
+  `should_error_passes_on_the_expected_failed_render` (a filter calling
+  `error("boom")`, `shouldError` plus `printsMessage` at `ERROR` for `boom`:
+  `render.ok == false`, both assertions `passed`);
+  `render_project_document_uses_the_project_render` (a tempdir project whose
+  sibling document fails to render; the `render-project: true` document's
+  spec carries a `render-project` failure);
+  `unreadable_file_is_an_error_and_the_next_file_runs` (a non-UTF-8 `.qmd`
+  before a passing one);
   `unknown_kind_wins_over_requires_js_skip` (file `failed`, spec reason says
   why it was skipped, known assertions `not-run`);
   `unknown_kind_wins_over_expect_fail`;
@@ -505,11 +537,16 @@ The parent directory is not created.
   documents: `json_report_is_written_and_parses` (status, render, assertion
   counts); `unknown_kind_is_unsupported_and_the_exit_code_fails`;
   `lua_print_does_not_corrupt_the_report` (a filter that prints `{"x":` to
-  stdout); `missing_path_writes_no_report`; `json_without_a_value_is_a_usage_error`;
-  `report_in_a_missing_directory_fails`; `text_output_is_unchanged_without_json`
-  (stdout holds `Results: 1 passed, 0 failed, 0 skipped`).
-- [ ] Run them on the current code: they fail, the binary reading `--json` as
-  a path (`File not found: --json`).
+  stdout); `missing_path_removes_a_stale_report` (a report file from an
+  earlier run is gone, exit non-zero, `File not found: <path>`);
+  `json_without_a_value_is_a_usage_error` (message names `--json`);
+  `report_in_a_missing_directory_fails` (message names the report path);
+  `text_output_is_unchanged_without_json` (stdout holds
+  `Results: 1 passed, 0 failed, 0 skipped`).
+- [ ] Run them on the current code: the baseline checks
+  (`text_output_is_unchanged_without_json`, the missing path's exit and
+  message) pass; the contract checks fail, the binary reading `--json` as a
+  path (`File not found: --json`).
 - [ ] Implement.
 - [ ] `cargo nextest run -p quarto -E 'test(call_test_cli)'` passes.
 - [ ] `cargo clippy -p quarto-test -p quarto --all-targets -- -D warnings` is clean.
