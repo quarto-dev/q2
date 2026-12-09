@@ -12,7 +12,8 @@
 # because the callout tests load it; the auto-install tests remove it from their
 # sandbox first (`build_after_removing` in crates/quarto/tests/integration/
 # tex_matrix.rs; bd-eo2yetnp). makeindex is listed because the install step's
-# smoke check runs `makeindex --version`.
+# smoke check requires the `makeindex` executable (`command -v`; it rejects
+# `--version`).
 #
 # Engines and drivers
 latex-bin
