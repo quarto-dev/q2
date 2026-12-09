@@ -57,6 +57,7 @@
 
 mod assertions;
 pub mod fixture_manifest;
+pub mod retry;
 mod runner;
 pub mod skip_ledger;
 mod spec;
@@ -66,7 +67,8 @@ pub mod tex_sandbox;
 pub use assertions::{Assertion, VerifyContext};
 pub use runner::{
     ExpectedFailureDetail, ProjectRenderCache, SkippedFormat, TestResult, TestSummary,
-    run_test_file, run_test_file_with_project_cache, run_test_files,
+    run_test_file, run_test_file_with_project_cache, run_test_file_with_project_cache_retrying,
+    run_test_files,
 };
 pub use skip_ledger::{skip_allowed, skip_tex, tex_gate_or_skip};
 pub use spec::{RunConfig, TestSpec};
