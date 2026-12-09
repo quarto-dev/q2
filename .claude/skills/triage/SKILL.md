@@ -44,7 +44,7 @@ gh issue view <N> --repo quarto-dev/q2 --json title,body,author,createdAt,labels
 
 Read the body and every comment. If the issue contains multiple distinct reports (a list of unrelated bugs in one issue is common), confirm with the user which one(s) you're triaging. Capture that scope decision in the triage doc.
 
-Then search braid for strands related to the issue, before investigating: by issue number (`braid search <N>`), by topic (feature area, key terms from the title and body), and by any Quarto 1 issue it cites (`braid search "quarto-cli#<M>"`). Read every close match with `braid show <id>`. A strand that already covers the issue makes this a **Duplicate** (step 6); a partial match goes in the triage doc as related work.
+Then search braid for strands related to the issue, before investigating: by issue number (`braid search <N>`), by topic (feature area, key terms from the title and body), and by any Quarto 1 issue it cites, in both the shorthand and the URL form, since `braid search` matches literal text (`braid search "quarto-cli#<M>"`, `braid search "quarto-cli/issues/<M>"`). Read every close match with `braid show <id>`. A strand that already covers the issue makes this a **Duplicate** (step 6); a partial match goes in the triage doc as related work.
 
 ### 3. Create the worktree (skip if already inside it)
 
@@ -87,7 +87,7 @@ For diagnosing the actual bug (root cause, code locations, fix scope), this skil
 A braid strand is only created when the triage concludes there is concrete work to do in this repo. Skip the strand when:
 
 - **Working as intended.** Triage doc explains why, and you (or the user) responds on the GH issue with the explanation.
-- **Duplicate.** Triage doc points at the existing bd-XXXX. Propose to the user a GH comment linking that strand (and its PR, if one exists); on their approval, post it and close the issue with `gh issue close <N> --repo quarto-dev/q2 --reason duplicate` (add `--duplicate-of <M>` when the strand tracks another q2 issue).
+- **Duplicate.** Triage doc points at the existing bd-XXXX. Propose to the user a GH comment that names that strand and links the public q2 issue or PR tracking it, if one exists (a reader without skein access can't open the strand itself); on their approval, post it and close the issue with `gh issue close <N> --repo quarto-dev/q2 --reason duplicate` (add `--duplicate-of <M>` when the strand tracks another q2 issue).
 - **Pure documentation update** small enough to do in the same triage session — just do it and skip the strand.
 - **Need more info from the reporter.** Triage doc captures what you don't yet know; you (or the user) ask the reporter on GH. Revisit when they respond.
 

@@ -326,8 +326,9 @@ Without `--json`, the branch was compared with the installed nightly
 the latex spec of `callout-typeless.qmd`: the nightly reports
 `Unknown format: latex`, the branch reports the Lua error. LaTeX format
 support reached `main` after that nightly (for example `258a0ef7e`,
-`336e2db23`), so the difference does not come from this branch; the text path
-is otherwise covered by the `text_output_is_unchanged_without_json` test.
+`336e2db23`), so the difference does not come from this branch. No build of `main` was
+compared, and `text_output_is_unchanged_without_json` only checks the summary
+line of one passing file.
 
 ### `/triage`: search related strands
 
@@ -602,9 +603,10 @@ The parent directory is not created.
 - [x] `cargo build --bin q2`, then run `q2 call test --json <scratch>/r.json`
   on the two quarto-cli documents and on an unknown-kind document; check each
   expectation of § Acceptance against the report.
-- [x] Run the same files without `--json` on the branch and on `main`'s
-  binary; stdout identical (compared with the 2026-12-08 nightly, see
+- [x] Run the same files without `--json` on the branch and on the 2026-12-08
+  nightly: one difference, the LaTeX support the nightly lacks (see
   § Acceptance results).
+- [ ] The same comparison against a build of `main`.
 - [x] Record the invocations and report excerpts in a § Acceptance results
   section of this note; commit.
 
@@ -619,6 +621,8 @@ The parent directory is not created.
 - [x] Ask before one `cargo build --workspace` (the only Windows compile check
   before CI). Decided instead: after the push, dispatch `test-suite.yml` with
   `windows-latest` in `runners`.
+- [ ] Dispatch that `test-suite.yml` run on the pushed branch and record its
+  result.
 - [x] Set this note's `status: done`; `q2 render --strict` on it reports
   nothing for this note (rendering one file of the site still reports Q-12-13
   for other notes' listing previews; CI renders the whole site).
