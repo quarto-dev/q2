@@ -18,7 +18,7 @@ on:
         type: boolean
         default: false
       network:
-        description: "Run the tests that download (the TeX package installs, a remote image) and require the network, as the scheduled run does. Push and PR runs close the network gate."
+        description: "Run only the tests that download (the TeX package installs, a remote image), requiring the network, as the scheduled run does; a `filter` given here replaces that selection. Push and PR runs close the network gate."
         required: false
         type: boolean
         default: false
@@ -32,8 +32,9 @@ on:
       - main
       - kyoto
   # The daily run of the tests that need the network (bd-eo2yetnp): the TeX auto-install
-  # fixtures download from the CTAN mirror, and push and PR runs skip them. A red scheduled
-  # run on main is filed by red-main.yml like a red push.
+  # fixtures download from the CTAN mirror, and push and PR runs skip them. It runs only those
+  # tests (NETWORK_FILTER). red-main.yml watches scheduled runs, but files nothing while it is
+  # in its dry-run rollout.
   schedule:
     - cron: '30 9 * * *'
   pull_request:
@@ -81,6 +82,14 @@ env:
   # Every other run closes the network gate, so a stalled CTAN mirror cannot fail or stall a
   # push or a PR (bd-eo2yetnp; plan claude-notes/plans/2026-12-08-tex-ci-mirror-relief.md).
   NETWORK_TESTS: ${{ (github.event_name == 'schedule' || inputs.network) && '1' || '' }}
+  # The tests such a run is for: every test that takes the network gate. The tex_goldens
+  # corpus and knitr modules run whole, because one test there renders every fixture, the
+  # network-gated ones included. Keep in step with the callers of quarto_test::network and
+  # skip_network.
+  NETWORK_FILTER: >-
+    binary(integration) & (test(/(^|::)tex_mutates_tree::/)
+    | test(/^tex_matrix::a_remote_image_is_fetched_and_the_pdf_builds$/)
+    | (package(quarto-core) & test(/^tex_goldens::(corpus|knitr)::/)))
 
 jobs:
   test-suite:
@@ -482,7 +491,9 @@ jobs:
         shell: bash
         run: cargo nextest run --tests --cargo-profile ci ${NO_FAIL_FAST} ${FILTER:+-E "$FILTER"}
         env:
-          FILTER: ${{ inputs.filter }}
+          # A run that requires the network runs only the network tests, unless a filter
+          # was given.
+          FILTER: ${{ inputs.filter || (env.NETWORK_TESTS == '1' && env.NETWORK_FILTER || '') }}
           # A Windows run and a manual dispatch are for surveying: report every failure,
           # not the first few (run 46783727890 stopped with 15014 tests unrun).
           NO_FAIL_FAST: ${{ (runner.os == 'Windows' || github.event_name == 'workflow_dispatch') && '--no-fail-fast' || '' }}
