@@ -158,37 +158,16 @@ runs:
           printf '#!/bin/sh\nexec cmd //c tlmgr.bat "$@"\n' > "$shim/tlmgr"
           export PATH="$shim:$PATH"
         fi
-        # One attempt at the package set from one repository. Each command is checked
-        # explicitly: errexit does not apply inside a function called from `if`.
-        install_from() {
-          echo "::group::Install the TeX packages from $1"
-          tlmgr option repository "$1" || { echo "::endgroup::"; return 1; }
-          # The pinned bundle's tlmgr can be older than the repository's, and then every
-          # `tlmgr install` refuses with "tlmgr itself needs to be updated" (the first CI
-          # run failed this way on every leg). Update tlmgr itself before installing.
-          tlmgr update --self || { echo "::endgroup::"; return 1; }
-          # `tlmgr install` exits 0 on a corrupt download (nothing installed) and can fail
-          # on a network blip, so its status does not say whether the tree is complete.
-          # verify-packages.sh checks every name, retries the missing ones once, and fails
-          # if any is still missing; the cache is saved only after this step passes.
-          grep -v '^[[:space:]]*#' .github/tinytex-packages.txt | grep -v '^[[:space:]]*$' | xargs tlmgr install \
-            || echo "::warning::tlmgr install exited non-zero; verifying the packages"
-          bash "$GITHUB_ACTION_PATH/verify-packages.sh" .github/tinytex-packages.txt || { echo "::endgroup::"; return 1; }
-          echo "::endgroup::"
-        }
-        # A stalled primary fails within minutes (the step above bounds each download),
-        # and the install continues from the fallback mirror (bd-eo2yetnp). Both serve
-        # the same TeX Live release, and verify-packages.sh checks the result either way,
-        # so the tree is cached under the primary's key whichever mirror served it.
-        if ! install_from "$TINYTEX_REPOSITORY"; then
-          echo "::warning::installing from $TINYTEX_REPOSITORY failed; retrying from $TINYTEX_FALLBACK_REPOSITORY"
-          install_from "$TINYTEX_FALLBACK_REPOSITORY" || {
-            echo "::error::installing the TeX packages failed from both $TINYTEX_REPOSITORY and $TINYTEX_FALLBACK_REPOSITORY"
-            exit 1
-          }
-          # The tests install on demand from the tree's repository: keep that the primary.
-          tlmgr option repository "$TINYTEX_REPOSITORY"
-        fi
+        # Install from the primary mirror, and from the fallback when that fails or takes
+        # over 20 minutes (bd-eo2yetnp); the tree's repository ends on the primary. Both
+        # serve the same TeX Live release, and verify-packages.sh checks the result either
+        # way, so the tree is cached under the primary's key whichever mirror served it.
+        # Windows gets no time limit: the script's process-group kill does not reach
+        # tlmgr.bat's native children (Windows runs are dispatch-only).
+        budget=1200
+        [ "$RUNNER_OS" = "Windows" ] && budget=0
+        bash "$GITHUB_ACTION_PATH/install-packages.sh" .github/tinytex-packages.txt \
+          "$TINYTEX_REPOSITORY" "$TINYTEX_FALLBACK_REPOSITORY" "$budget"
         # No `tlmgr path add`: the next step puts the TinyTeX bin directory on GITHUB_PATH. On
         # macOS `path add` also linked pdflatex, tlmgr and kpsewhich into /usr/local/bin, which
         # the test sandbox refuses as a system TeX (run 46798416876), and which hid pandoc from

@@ -150,8 +150,9 @@ which can send each run to a different mirror; one of them served a corrupt
 requires the workflow, the preview e2e workflow, and the line in
 [Setup](#setup) to agree. The fallback is pinned the same way
 (`TINYTEX_FALLBACK_REPOSITORY`, and it must differ from the primary). When the
-install from the primary fails, the `setup-tex` action installs from the
-fallback, verifies the tree, and points it back at the primary.
+install from the primary fails, or takes more than 20 minutes (Linux and macOS;
+`.github/actions/setup-tex/install-packages.sh`), the `setup-tex` action installs
+from the fallback, verifies the tree, and points it back at the primary.
 
 The action also bounds every `tlmgr` download for the rest of the job, the
 tests' on-demand installs included. It sets `TL_DOWNLOAD_PROGRAM=curl` and a

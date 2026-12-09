@@ -57,6 +57,7 @@ mod pandoc_check;
 mod pull_extension_subtree;
 mod render_corpus_diff;
 mod seed_target;
+mod setup_tex_install;
 mod setup_tex_verify;
 mod stage_doc_examples;
 mod switch_task;
