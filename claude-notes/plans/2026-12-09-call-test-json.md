@@ -285,6 +285,50 @@ Run with a `q2` built from the branch, on the quarto-cli files as they are:
 Unit tests cover polarity per kind, tolerant versus strict parsing, and the
 report built from synthetic outcomes.
 
+### Acceptance results
+
+Run on 2026-12-09 with `target/debug/q2.exe` built at `bb0c450d0`, from
+quarto-cli `tests/docs/smoke-all` at `9230683b1`, plus a scratch
+`unknown-kind.qmd` (`ensureFileRegexMatches` on `Hello` and the unknown kind
+`ensureSomethingNew`):
+
+```sh
+q2 call test --json r.json 2026/11/30/issue-15430.qmd \
+  2026/12/07/callout-typeless.qmd unknown-kind.qmd
+```
+
+Exit 1; summary `{"passed":1,"failed":2,"skipped":0,"expected_failures":0}`.
+The report was read with `jq`:
+
+- `issue-15430.qmd`: `passed`; html render ok; `noErrors` passed (0/0),
+  `ensureHtmlElements` passed with `positive: 0`, `negative: 1`.
+- `callout-typeless.qmd`: `failed`; all four specs (html, latex, docx, typst)
+  have `render.ok: false` with the Lua error "attempt to call a nil value
+  (field 'Callout')", and every assertion is `not-run`
+  (`ensureTypstFileRegexMatches` carries `positive: 2`). Render failure and
+  assertion failure are distinguishable. The missing constructor is filed as
+  bd-oszu8d7x.
+- `unknown-kind.qmd`: `failed`; render ok, `ensureFileRegexMatches` passed
+  (`positive: 1`), the implicit `noErrorsOrWarnings` passed,
+  `ensureSomethingNew` is `unsupported`.
+- quarto-cli `git status` stayed clean after the runs.
+- A Lua filter calling `print` is covered by the integration test
+  `lua_print_does_not_corrupt_the_report`: the marker reaches stdout and the
+  report still parses.
+
+Stdout with `--json` matches stdout without it, except for the unknown kind:
+the report path parses tolerantly, so it prints
+`html [ensureSomethingNew]: assertion kind 'ensureSomethingNew' is not implemented in q2`
+where the strict text path prints `N/A [setup]: parsing test spec for format 'html'`.
+
+Without `--json`, the branch was compared with the installed nightly
+(`2.0.51-nightly.20261208`), not a build of `main`. The only difference is
+the latex spec of `callout-typeless.qmd`: the nightly reports
+`Unknown format: latex`, the branch reports the Lua error. LaTeX format
+support reached `main` after that nightly (for example `258a0ef7e`,
+`336e2db23`), so the difference does not come from this branch; the text path
+is otherwise covered by the `text_output_is_unchanged_without_json` test.
+
 ### `/triage`: search related strands
 
 A step in `.claude/skills/triage/SKILL.md`, before investigation: search braid
@@ -555,12 +599,13 @@ The parent directory is not created.
 
 ### Task 6: acceptance runs
 
-- [ ] `cargo build --bin q2`, then run `q2 call test --json <scratch>/r.json`
+- [x] `cargo build --bin q2`, then run `q2 call test --json <scratch>/r.json`
   on the two quarto-cli documents and on an unknown-kind document; check each
   expectation of § Acceptance against the report.
-- [ ] Run the same files without `--json` on the branch and on `main`'s
-  binary; stdout identical.
-- [ ] Record the invocations and report excerpts in a § Acceptance results
+- [x] Run the same files without `--json` on the branch and on `main`'s
+  binary; stdout identical (compared with the 2026-12-08 nightly, see
+  § Acceptance results).
+- [x] Record the invocations and report excerpts in a § Acceptance results
   section of this note; commit.
 
 ### Task 7: `/triage` related-strand step (needs the go for this file)
