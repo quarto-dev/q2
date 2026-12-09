@@ -832,7 +832,8 @@ jobs:
   windows-clippy:
     name: Clippy (Windows)
     runs-on: windows-latest
-    if: github.repository == 'quarto-dev/q2'
+    # Not on the daily schedule: that run is for the network tests only.
+    if: github.repository == 'quarto-dev/q2' && github.event_name != 'schedule'
     steps:
       - name: Checkout Repo
         uses: actions/checkout@v6
@@ -865,6 +866,8 @@ jobs:
   wasm-tests:
     name: WASM Tests
     runs-on: ubuntu-latest
+    # Not on the daily schedule: that run is for the network tests only.
+    if: github.event_name != 'schedule'
     # Uses the pinned toolchain from rust-toolchain.toml, which is already a
     # nightly with rust-src (required by -Zbuild-std) and the wasm32 target.
     # Do NOT override with latest nightly: bd-at72 pinned the toolchain because
