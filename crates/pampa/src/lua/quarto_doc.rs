@@ -54,9 +54,9 @@ pub struct HtmlDependency {
 
 /// One file of an [`HtmlDependency`].
 ///
-/// Serialized as a plain path string when `name` is `None`, which is the
-/// form stored engine captures already use, and as `{path, name}`
-/// otherwise.
+/// Serialized as a plain path string when `name` is `None` and `attribs`
+/// is empty, which is the form stored engine captures already use, and as
+/// `{path, name?, attribs?}` otherwise.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DependencyFile {
     /// Absolute (or runtime-resolvable) path of the source file.
@@ -65,15 +65,37 @@ pub struct DependencyFile {
     /// sub-field of a `{name, path}` entry (bd-mcy2316m). A relative path
     /// with no `..` component; validated at registration.
     pub name: Option<String>,
+    /// Extra HTML attributes for the `<script>` / `<link>` tag, from the
+    /// `attribs` sub-field of a `{path, attribs}` entry (issue #1507), e.g.
+    /// `type="module"`. Sorted by name so the output is deterministic;
+    /// names are validated at registration. Unused for `resources`.
+    pub attribs: Vec<(String, String)>,
 }
 
 impl DependencyFile {
     pub fn new(path: PathBuf) -> Self {
-        Self { path, name: None }
+        Self {
+            path,
+            name: None,
+            attribs: Vec::new(),
+        }
     }
 
     pub fn with_name(mut self, name: impl Into<String>) -> Self {
         self.name = Some(name.into());
+        self
+    }
+
+    /// Set the tag attributes, sorted by name (a later duplicate wins).
+    pub fn with_attribs(
+        mut self,
+        attribs: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>,
+    ) -> Self {
+        let sorted: std::collections::BTreeMap<String, String> = attribs
+            .into_iter()
+            .map(|(k, v)| (k.into(), v.into()))
+            .collect();
+        self.attribs = sorted.into_iter().collect();
         self
     }
 }
@@ -88,17 +110,25 @@ impl From<PathBuf> for DependencyFile {
 #[serde(untagged)]
 enum DependencyFileRepr {
     Path(PathBuf),
-    Named { path: PathBuf, name: String },
+    Table {
+        path: PathBuf,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+        attribs: std::collections::BTreeMap<String, String>,
+    },
 }
 
 impl serde::Serialize for DependencyFile {
     fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
-        match &self.name {
-            None => DependencyFileRepr::Path(self.path.clone()),
-            Some(name) => DependencyFileRepr::Named {
+        if self.name.is_none() && self.attribs.is_empty() {
+            DependencyFileRepr::Path(self.path.clone())
+        } else {
+            DependencyFileRepr::Table {
                 path: self.path.clone(),
-                name: name.clone(),
-            },
+                name: self.name.clone(),
+                attribs: self.attribs.iter().cloned().collect(),
+            }
         }
         .serialize(s)
     }
@@ -108,9 +138,28 @@ impl<'de> serde::Deserialize<'de> for DependencyFile {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
         Ok(match DependencyFileRepr::deserialize(d)? {
             DependencyFileRepr::Path(path) => Self::new(path),
-            DependencyFileRepr::Named { path, name } => Self::new(path).with_name(name),
+            DependencyFileRepr::Table {
+                path,
+                name,
+                attribs,
+            } => Self {
+                path,
+                name,
+                attribs: attribs.into_iter().collect(),
+            },
         })
     }
+}
+
+/// Whether `name` is usable as an HTML attribute name on a dependency's
+/// `<script>` / `<link>` tag: non-empty, with no whitespace, control
+/// characters, quotes, `>`, `/`, or `=` (the HTML spec's exclusions), so
+/// it can be written into the tag unescaped.
+pub fn is_valid_dependency_attribute_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.chars().all(|c| {
+            !c.is_whitespace() && !c.is_control() && !matches!(c, '"' | '\'' | '>' | '/' | '=')
+        })
 }
 
 /// Whether `name` is usable as an output path inside a dependency
@@ -250,7 +299,21 @@ fn normalize_dep_file(lua: &Lua, value: &Value) -> Result<DependencyFile> {
         Value::String(s) => Ok(DependencyFile::new(resolve_dep_path(lua, &s.to_str()?)?)),
         Value::Table(t) => {
             let path: String = t.get("path")?;
-            let file = DependencyFile::new(resolve_dep_path(lua, &path)?);
+            let mut file = DependencyFile::new(resolve_dep_path(lua, &path)?);
+            if let Some(attribs) = t.get::<Option<Table>>("attribs")? {
+                let mut pairs = Vec::new();
+                for pair in attribs.pairs::<String, String>() {
+                    let (key, value) = pair?;
+                    if !is_valid_dependency_attribute_name(&key) {
+                        return Err(mlua::Error::runtime(format!(
+                            "add_html_dependency: 'attribs' of the entry for '{path}' has an \
+                             invalid attribute name '{key}'"
+                        )));
+                    }
+                    pairs.push((key, value));
+                }
+                file = file.with_attribs(pairs);
+            }
             match t.get::<Option<String>>("name")? {
                 None => Ok(file),
                 Some(name) if is_valid_dependency_file_name(&name) => Ok(file.with_name(name)),
@@ -266,17 +329,31 @@ fn normalize_dep_file(lua: &Lua, value: &Value) -> Result<DependencyFile> {
     }
 }
 
-/// Store a dependency file as a Lua table `{path = ..., name = ...}`.
+/// Store a dependency file as a Lua table `{path = ..., name = ..., attribs = ...}`.
 fn dep_file_to_lua(lua: &Lua, file: &DependencyFile) -> Result<Table> {
     let t = lua.create_table()?;
     t.set("path", file.path.to_string_lossy().to_string())?;
     t.set("name", file.name.clone())?;
+    if !file.attribs.is_empty() {
+        let attribs = lua.create_table()?;
+        for (k, v) in &file.attribs {
+            attribs.set(k.as_str(), v.as_str())?;
+        }
+        t.set("attribs", attribs)?;
+    }
     Ok(t)
 }
 
 fn dep_file_from_lua(t: &Table) -> Result<DependencyFile> {
     let path: String = t.get("path")?;
-    let file = DependencyFile::new(PathBuf::from(path));
+    let mut file = DependencyFile::new(PathBuf::from(path));
+    if let Some(attribs) = t.get::<Option<Table>>("attribs")? {
+        file = file.with_attribs(
+            attribs
+                .pairs::<String, String>()
+                .collect::<Result<Vec<_>>>()?,
+        );
+    }
     Ok(match t.get::<Option<String>>("name")? {
         Some(name) => file.with_name(name),
         None => file,
@@ -905,6 +982,65 @@ mod tests {
         );
     }
 
+    // Issue #1507: `attribs` of a table entry are kept, sorted by name, and
+    // survive the round trip through the Lua-side registry.
+    #[test]
+    fn test_add_html_dependency_table_entry_attribs_are_kept() {
+        let lua = create_test_lua_with_format("html");
+        push_script_dir(&lua, "/ext").unwrap();
+        lua.load(
+            r#"
+            quarto.doc.add_html_dependency({
+                name = "demo",
+                scripts = {{path = "demo.js", attribs = {type = "module", defer = "defer"}}},
+                stylesheets = {{path = "demo.css", attribs = {media = "print"}}},
+            })
+            "#,
+        )
+        .exec()
+        .unwrap();
+
+        let deps = extract_html_dependencies(&lua).unwrap();
+        assert_eq!(
+            deps[0].scripts,
+            vec![
+                DependencyFile::new(PathBuf::from("/ext").join("demo.js"))
+                    .with_attribs([("defer", "defer"), ("type", "module")])
+            ]
+        );
+        assert_eq!(
+            deps[0].scripts[0].attribs,
+            vec![
+                ("defer".to_string(), "defer".to_string()),
+                ("type".to_string(), "module".to_string())
+            ]
+        );
+        assert_eq!(
+            deps[0].stylesheets[0].attribs,
+            vec![("media".to_string(), "print".to_string())]
+        );
+    }
+
+    #[test]
+    fn test_add_html_dependency_attribs_names_are_validated() {
+        for bad in ["", "a b", "x\\\"y", "a>b", "a=b"] {
+            let lua = create_test_lua_with_format("html");
+            let err = lua
+                .load(format!(
+                    r#"quarto.doc.add_html_dependency({{
+                        name = "demo",
+                        scripts = {{{{path = "demo.js", attribs = {{["{bad}"] = "v"}}}}}},
+                    }})"#
+                ))
+                .exec()
+                .expect_err(&format!("attribute name {bad:?} must be rejected"));
+            assert!(
+                err.to_string().contains("'attribs'"),
+                "error for {bad:?} should mention 'attribs': {err}"
+            );
+        }
+    }
+
     #[test]
     fn test_add_html_dependency_name_must_stay_inside_dependency_dir() {
         for bad in ["../escape.js", "/abs/escape.js", "a/../../escape.js", ""] {
@@ -965,6 +1101,15 @@ mod tests {
         assert_eq!(
             serde_json::from_str::<DependencyFile>(&json).unwrap(),
             named
+        );
+
+        let attributed =
+            DependencyFile::new(PathBuf::from("a.js")).with_attribs([("type", "module")]);
+        let json = serde_json::to_string(&attributed).unwrap();
+        assert_eq!(json, r#"{"path":"a.js","attribs":{"type":"module"}}"#);
+        assert_eq!(
+            serde_json::from_str::<DependencyFile>(&json).unwrap(),
+            attributed
         );
 
         // A dependency serialized before `resources` / `base_dir` existed.
