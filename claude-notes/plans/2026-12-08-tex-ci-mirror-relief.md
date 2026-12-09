@@ -227,8 +227,10 @@ leg contacts CTAN only when that cache misses.
   fixtures. The scheduled configuration (real mirror,
   `QUARTO_REQUIRE_NETWORK=1`, sandbox) passes all four `tex_mutates_tree` tests,
   including the `fontawesome5` remove-and-reinstall assertions.
-- [ ] Confirm the same on CI: no `mirror.math.princeton.edu` download in a PR
-  run's test step.
+- [x] Confirmed on CI (PR #1511, run 48176375788). The PR run's test step
+  downloads no package archive from the mirror, and its skip ledger records
+  9 skips on each leg (the 7 `network` skips plus 2 existing ones), all
+  permitted.
 
 ### Phase 1 verification
 
@@ -241,11 +243,26 @@ leg contacts CTAN only when that cache misses.
   cannot build `tree-sitter` and `wasmtime` (C) from macOS, which is the known
   limitation. The changes add no platform-specific API, and the
   `tex_mutates_tree` tests skip on Windows (sandbox gate).
-- [ ] `cargo xtask verify --skip-hub-build` passes locally.
-- [ ] A `workflow_dispatch` run of `test-suite.yml` on this branch is green on
-  Ubuntu and macOS. One dispatch with `QUARTO_REQUIRE_NETWORK=1` shows that
-  the network tests still run, and pass when the mirror is healthy.
-- [ ] Record the run ids and timings here.
+- [x] Locally, after installing `librsvg`: `cargo nextest run --workspace
+  --no-fail-fast` with `QUARTO_REQUIRE_TEX=1` passes 22,008 of 22,014 tests.
+  The six failures need tools that machine lacks, all of which CI provides or
+  does not run: `tectonic` (2), ConTeXt (3), and R's `gifski` (1). `cargo xtask
+  verify --skip-hub-build` stops at the first of them (fail-fast).
+- [x] CI on PR #1511. PR runs on `2534d4c13` (48176375788) and on the
+  rebased head `83e9a1e57` (48207229612) are green on Ubuntu and macOS.
+  - The first `network: true` dispatch (48176375617) failed one test on both
+    legs: `render_gates_skip_when_the_tool_or_network_is_absent`'s child
+    inherited `QUARTO_REQUIRE_NETWORK=1`. Fixed in `83e9a1e57`, reproduced
+    locally first.
+  - The second dispatch (48199961373, on the fix) is green on both legs, in
+    57 min on Ubuntu and 1 h 52 min on macOS. Its strict skip ledger recorded
+    2 skips (existing gates, no `network`), so the auto-install tests ran
+    against the real mirror. Both legs installed from Princeton without
+    needing the fallback.
+  - A TS Test Suite failure on `cd41f86c9` was a `wasm-opt` bus error on the
+    macOS runner, unrelated to this change; the suite passed on `83e9a1e57`.
+- [x] Phase 2's cache item has partly landed separately: #1513 makes only
+  `main` save the Rust caches.
 
 ## Phase 2: take CTAN off the PR path (bd-5ao4abw6)
 
