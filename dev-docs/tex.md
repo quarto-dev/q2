@@ -152,7 +152,8 @@ requires the workflow, the preview e2e workflow, and the line in
 (`TINYTEX_FALLBACK_REPOSITORY`, and it must be on another host than the primary). When the
 install from the primary fails, or takes more than 20 minutes (Linux and macOS;
 `.github/actions/setup-tex/install-packages.sh`), the `setup-tex` action installs
-from the fallback, verifies the tree, and points it back at the primary.
+from the fallback, verifies the tree, and points it back at the primary. The
+fallback gets the same 20 minutes; past that the step fails.
 
 The action also bounds every `tlmgr` download for the rest of the job, the
 tests' on-demand installs included. It sets `TL_DOWNLOAD_PROGRAM=curl` and a

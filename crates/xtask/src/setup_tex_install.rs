@@ -48,6 +48,9 @@ exit 2
 
 const PRIMARY: &str = "https://primary.example.org/tlnet";
 const FALLBACK: &str = "https://fallback.example.org/tlnet";
+/// The budget of the stall tests: each attempt gets it, so a working fallback must fit in it,
+/// and the fake's stall (300 s) must not.
+const STALL_BUDGET: u32 = 10;
 
 struct Fixture {
     dir: tempfile::TempDir,
@@ -158,6 +161,29 @@ fn when_both_mirrors_fail_the_install_fails_naming_both() {
     assert!(f.installed().is_empty());
 }
 
+/// The fallback gets the same budget: a fallback that hangs after a failed primary is stopped,
+/// and the install fails naming both mirrors instead of holding the job.
+#[test]
+fn a_stalled_fallback_is_stopped_at_its_budget_and_the_install_fails() {
+    let f = Fixture::new();
+    let primary = "https://fail.example.org/tlnet";
+    let fallback = "https://stall.example.org/tlnet";
+    let started = Instant::now();
+    let out = f.run(primary, fallback, STALL_BUDGET);
+    let took = started.elapsed();
+    assert!(
+        took < Duration::from_secs(60),
+        "took {took:?}; the stalled fallback was not stopped"
+    );
+    assert!(!out.status.success(), "{}", text(&out));
+    let t = text(&out);
+    assert!(
+        t.contains("::error::") && t.contains(primary) && t.contains(fallback),
+        "{t}"
+    );
+    assert!(f.installed().is_empty());
+}
+
 /// The case the budget exists for: a primary that hangs. The attempt is stopped at the budget,
 /// its whole process group goes (the fake's hanging child included, so it cannot hold the tree
 /// while the fallback runs), and the fallback installs.
@@ -166,7 +192,7 @@ fn a_stalled_primary_is_stopped_at_its_budget_and_the_fallback_installs() {
     let f = Fixture::new();
     let primary = "https://stall.example.org/tlnet";
     let started = Instant::now();
-    let out = f.run(primary, FALLBACK, 2);
+    let out = f.run(primary, FALLBACK, STALL_BUDGET);
     let took = started.elapsed();
     assert!(out.status.success(), "{}", text(&out));
     assert!(

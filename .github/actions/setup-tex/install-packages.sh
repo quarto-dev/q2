@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
 # Install the TeX package list from the primary repository, and from the fallback when that fails.
-# Usage: install-packages.sh <packages-file> <primary> <fallback> <primary-budget-seconds>
-# (`tlmgr` must be on PATH; a budget of 0 means no limit).
+# Usage: install-packages.sh <packages-file> <primary> <fallback> <budget-seconds>
+# (`tlmgr` must be on PATH; the budget applies to each attempt, and 0 means no limit).
 #
 # One attempt sets the repository, updates tlmgr itself, installs the list, and checks the tree
 # with verify-packages.sh. tlmgr bounds each download (setup-tex sets TL_DOWNLOAD_*), but it moves
 # on to the next package after a failed one, so a primary that serves its index and then stalls on
-# every archive could hold the attempt for hours before the fallback starts (bd-eo2yetnp). The
-# primary attempt therefore runs in its own process group under a wall-clock budget; when the
-# budget runs out the whole group, tlmgr and its downloader included, is killed and the fallback
-# runs. Job control (`set -m`) rather than GNU `timeout`, which macOS lacks; a budget of 0 skips
+# every archive could hold the attempt for hours (bd-eo2yetnp). Each attempt therefore runs in
+# its own process group under a wall-clock budget; when the budget runs out the whole group,
+# tlmgr and its downloader included, is killed, and the fallback runs or the install fails. Job control (`set -m`) rather than GNU `timeout`, which macOS lacks; a budget of 0 skips
 # it, for Windows, where Git Bash process groups do not reach tlmgr.bat's native children.
 # The tree's repository always ends on the primary: the tests install on demand from it.
 # The tests are in crates/xtask/src/setup_tex_install.rs.
@@ -18,7 +17,7 @@ set -uo pipefail
 list="${1:?usage: install-packages.sh <packages-file> <primary> <fallback> <budget-seconds>}"
 primary="${2:?missing primary repository}"
 fallback="${3:?missing fallback repository}"
-budget="${4:?missing primary budget in seconds}"
+budget="${4:?missing budget in seconds}"
 here="$(cd "$(dirname "$0")" && pwd)"
 
 # One attempt from one repository. Each command is checked explicitly.
@@ -88,7 +87,7 @@ if attempt_within_budget "$primary"; then
   exit 0
 fi
 echo "::warning::installing from $primary failed; retrying from $fallback"
-if ! attempt "$fallback"; then
+if ! attempt_within_budget "$fallback"; then
   echo "::error::installing the TeX packages failed from both $primary and $fallback"
   exit 1
 fi

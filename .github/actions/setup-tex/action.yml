@@ -160,7 +160,8 @@ runs:
           export PATH="$shim:$PATH"
         fi
         # Install from the primary mirror, and from the fallback when that fails or takes
-        # over 20 minutes (bd-eo2yetnp); the tree's repository ends on the primary. Both
+        # over 20 minutes; the fallback gets 20 minutes too (bd-eo2yetnp). The tree's
+        # repository ends on the primary. Both
         # serve the same TeX Live release, and verify-packages.sh checks the result either
         # way, so the tree is cached under the primary's key whichever mirror served it.
         # Windows gets no time limit: the script's process-group kill does not reach

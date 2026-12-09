@@ -290,8 +290,8 @@ A review of the branch found the gaps below, fixed in one commit each.
   test fails either way, and a deadline per install is more machinery than that
   message is worth.
 - [x] T3. `install-packages.sh` (moved out of the action, tested in
-  `crates/xtask/src/setup_tex_install.rs`) runs the primary attempt in its own
-  process group with a 1200 s budget, then the fallback. No budget on Windows.
+  `crates/xtask/src/setup_tex_install.rs`) runs each attempt, primary then
+  fallback, in its own process group with a 1200 s budget. No budget on Windows.
 - [x] T4. A network run (schedule, or `network: true` without a `filter`)
   runs the network-dependent tests (`NETWORK_FILTER`); the two golden modules
   run whole, their offline checks included.
