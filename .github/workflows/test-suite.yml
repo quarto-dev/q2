@@ -61,16 +61,16 @@ env:
   # The TeX Live package repository tlmgr uses: one pinned mirror host, never
   # the mirror.ctan.org redirector (it sent a run to a mirror that served a
   # corrupt `ocgx2` and exited 0; `cargo xtask lint` rejects a redirector).
-  # Princeton Math was chosen on 2026-12-01 over RIT (the fallback,
-  # https://mirrors.rit.edu/CTAN/systems/texlive/tlnet) and ibiblio: its
-  # texlive.tlpdb.sha512 matched the majority hash, and an `ocgx2` download was
-  # byte-identical to the others. TeX Live freezes yearly: a
+  # tlnet.yihui.org, TinyTeX's own mirror: one origin that syncs from CTAN
+  # daily, served through Cloudflare's CDN, so a single university host going
+  # down no longer stalls CI (Princeton Math, pinned until 2026-12-09, stopped
+  # answering that day; bd-eo2yetnp). TeX Live freezes yearly: a
   # 2026 TinyTeX installs from this mirror until the 2027 release, after
   # which switch to the frozen archive,
   # https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2026/tlnet-final
   # (confirm the URL when switching; the archive exists only after the next
   # release).
-  TINYTEX_REPOSITORY: "https://mirror.math.princeton.edu/pub/CTAN/systems/texlive/tlnet"
+  TINYTEX_REPOSITORY: "https://tlnet.yihui.org"
   # The mirror setup-tex retries from when TINYTEX_REPOSITORY stalls (bd-eo2yetnp): a
   # second pinned host, never a redirector, and never the primary (`cargo xtask lint`).
   TINYTEX_FALLBACK_REPOSITORY: "https://mirrors.rit.edu/CTAN/systems/texlive/tlnet"

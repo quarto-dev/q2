@@ -70,7 +70,7 @@ env:
   # TeX pins, copied from test-suite.yml; `cargo xtask lint`
   # (tinytex-pin-agreement) fails when they drift.
   TINYTEX_VERSION: "v2026.12"
-  TINYTEX_REPOSITORY: "https://mirror.math.princeton.edu/pub/CTAN/systems/texlive/tlnet"
+  TINYTEX_REPOSITORY: "https://tlnet.yihui.org"
   # The mirror setup-tex retries from when TINYTEX_REPOSITORY stalls (bd-eo2yetnp): a
   # second pinned host, never a redirector, and never the primary (`cargo xtask lint`).
   TINYTEX_FALLBACK_REPOSITORY: "https://mirrors.rit.edu/CTAN/systems/texlive/tlnet"
