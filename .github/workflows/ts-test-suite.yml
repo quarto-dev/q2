@@ -22,6 +22,7 @@ concurrency:
 
 env:
   PANDOC_VERSION: "3.13"
+  BINARYEN_VERSION: 132.0.0
   # Typst — the Pandoc-hybrid typst leg's `L`-tier tests (typst_compile.rs)
   # require a real `typst` binary on PATH (TYPST_VERSION_FLOOR is 0.8+).
   TYPST_VERSION: "0.15.1"
@@ -45,6 +46,13 @@ jobs:
     steps:
       - name: Checkout Repo
         uses: actions/checkout@v6
+
+      # The cache key covers every WASM build input; see dev-docs/wasm.md.
+      - name: Restore hub-client WASM
+        id: wasm
+        uses: ./.github/actions/hub-client-wasm/restore
+        with:
+          binaryen-version: ${{ env.BINARYEN_VERSION }}
 
       - name: Set up Homebrew
         if: runner.os == 'macOS'
@@ -187,6 +195,7 @@ jobs:
       # (compiling it took ~100 s per leg).
       - name: Read wasm-bindgen version from Cargo.lock
         id: wasm-bindgen
+        if: steps.wasm.outputs.cache-hit != 'true'
         shell: bash
         run: |
           VERSION=$(awk '/^name = "wasm-bindgen"$/{getline; gsub(/version = |"/, ""); print; exit}' Cargo.lock)
@@ -194,6 +203,7 @@ jobs:
 
       - name: Install wasm-bindgen-cli
         uses: taiki-e/install-action@v2
+        if: steps.wasm.outputs.cache-hit != 'true'
         with:
           tool: wasm-bindgen@${{ steps.wasm-bindgen.outputs.version }}
 
@@ -201,14 +211,21 @@ jobs:
       # plan Phase 1). Pinned to the version local dev uses (Homebrew
       # binaryen 132) so CI and dev builds produce the same bytes.
       - name: Install binaryen (wasm-opt)
+        if: steps.wasm.outputs.cache-hit != 'true'
         shell: bash
-        run: npm install -g binaryen@132.0.0
+        run: npm install -g binaryen@${{ env.BINARYEN_VERSION }}
 
       - name: Build WASM module
         shell: bash
         run: |
           cd hub-client
           npm run build:all
+
+      - name: Save hub-client WASM
+        if: steps.wasm.outputs.cache-hit != 'true'
+        uses: ./.github/actions/hub-client-wasm/save
+        with:
+          key: ${{ steps.wasm.outputs.key }}
 
       # Real-wasm pandoc-host tests (hub-client/src/pandoc/*.wasm.test.ts) need the
       # pinned pandoc.wasm (sha-verified against resources/pandoc-wasm.json) and the
