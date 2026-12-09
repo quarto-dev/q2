@@ -587,23 +587,16 @@ fn a_remote_image_is_fetched_and_the_pdf_builds() {
     );
 }
 
+/// The network gate for the remote-image test ([`quarto_test::network`]): a closed gate
+/// ledgers a `network` skip, or fails under `QUARTO_REQUIRE_NETWORK=1`.
 fn network_open() -> bool {
-    use std::net::{TcpStream, ToSocketAddrs};
-    use std::time::Duration;
-    if std::env::var("QUARTO_NO_NETWORK").is_ok_and(|v| v == "1") {
-        quarto_test::skip_tex("network", "QUARTO_NO_NETWORK=1");
-        return false;
+    match quarto_test::network::network_closed("raw.githubusercontent.com:443") {
+        None => true,
+        Some(why) => {
+            quarto_test::skip_network(&why);
+            false
+        }
     }
-    let reachable = "raw.githubusercontent.com:443"
-        .to_socket_addrs()
-        .ok()
-        .and_then(|mut a| a.next())
-        .is_some_and(|addr| TcpStream::connect_timeout(&addr, Duration::from_secs(3)).is_ok());
-    tool_available(
-        "network",
-        reachable,
-        "network access to raw.githubusercontent.com",
-    )
 }
 
 #[test]
@@ -812,7 +805,9 @@ fn rows_owned_by_earlier_plans_still_have_their_tests() {
 /// disposable copy that passes the gate of `quarto_test::tex_sandbox`, and spawns `q2` through
 /// the sandbox's cleared environment, so neither the install nor any `PATH` lookup can reach a
 /// developer's own TinyTeX. Without a sandbox they skip, or fail under
-/// `QUARTO_REQUIRE_SANDBOX=1`.
+/// `QUARTO_REQUIRE_SANDBOX=1`. They install from the tree's repository, so they also take the
+/// network gate first: CI's push and PR runs close it (`QUARTO_NO_NETWORK=1`) and the scheduled
+/// run requires it (`QUARTO_REQUIRE_NETWORK=1`; bd-eo2yetnp).
 mod tex_mutates_tree {
     use super::*;
     use quarto_test::tex_sandbox::{self, Sandbox};
@@ -832,9 +827,34 @@ mod tex_mutates_tree {
         (tmp, dir, t)
     }
 
+    /// Remove `package` from the sandbox, then build `doc` of fixture `topic` with
+    /// [`build_in_sandbox`] and assert that the render installed `package` again.
+    ///
+    /// For a package the CI tree carries because other tests need it (`fontawesome5`, which the
+    /// callouts load; `.github/tinytex-packages.txt`), so an auto-install fixture still starts
+    /// without it, as Quarto 1's `all.Rmd` does (bd-eo2yetnp).
+    fn build_after_removing(
+        sb: &Sandbox,
+        topic: &str,
+        doc: &str,
+        package: &str,
+    ) -> (TempDir, PathBuf, String) {
+        sb.remove_packages(&[package]);
+        assert!(!sb.is_installed(package), "{package} is still installed");
+        let built = build_in_sandbox(sb, topic, doc);
+        assert!(
+            sb.is_installed(package),
+            "{topic}/{doc} did not install {package}"
+        );
+        built
+    }
+
     /// A missing LaTeX package (`fontawesome`) is installed on demand and the build succeeds.
     #[test]
     fn a_missing_font_package_is_installed_and_the_document_builds() {
+        if !quarto_test::network::install_network_or_skip() {
+            return;
+        }
         let Some(sb) =
             tex_sandbox::gate("a_missing_font_package_is_installed_and_the_document_builds")
         else {
@@ -848,12 +868,15 @@ mod tex_mutates_tree {
     /// and the document builds with an index and a bibliography.
     #[test]
     fn the_auto_install_recovery_fixture_builds_after_packages_are_removed() {
+        if !quarto_test::network::install_network_or_skip() {
+            return;
+        }
         let Some(sb) = tex_sandbox::gate(
             "the_auto_install_recovery_fixture_builds_after_packages_are_removed",
         ) else {
             return;
         };
-        let (_tmp, dir, t) = build_in_sandbox(&sb, "auto-install", "all.qmd");
+        let (_tmp, dir, t) = build_after_removing(&sb, "auto-install", "all.qmd", "fontawesome5");
         assert!(has(&dir, "all.pdf"));
         assert_contains_all(&t, &["Bibliography Testing"], "all");
     }
@@ -862,6 +885,9 @@ mod tex_mutates_tree {
     /// is installed on demand (`texindy` is in the `xindy` package, which the CI tree lacks).
     #[test]
     fn a_custom_index_command_is_installed_and_builds() {
+        if !quarto_test::network::install_network_or_skip() {
+            return;
+        }
         let Some(sb) = tex_sandbox::gate("a_custom_index_command_is_installed_and_builds") else {
             return;
         };
@@ -872,11 +898,14 @@ mod tex_mutates_tree {
     /// The babel fixture: the `french` language and its hyphenation file come on demand.
     #[test]
     fn the_babel_fixture_installs_its_language_and_builds() {
+        if !quarto_test::network::install_network_or_skip() {
+            return;
+        }
         let Some(sb) = tex_sandbox::gate("the_babel_fixture_installs_its_language_and_builds")
         else {
             return;
         };
-        let (_tmp, dir, _t) = build_in_sandbox(&sb, "babel", "babel.qmd");
+        let (_tmp, dir, _t) = build_after_removing(&sb, "babel", "babel.qmd", "fontawesome5");
         assert!(has(&dir, "babel.pdf"));
     }
 }

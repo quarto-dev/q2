@@ -14,6 +14,11 @@ inputs:
   tinytex-repository:
     description: The TeX Live package repository tlmgr uses.
     required: true
+  tinytex-fallback-repository:
+    description: >-
+      A second pinned mirror. The install retries from it when the primary
+      fails, then points the tree back at the primary.
+    required: true
   tectonic-version:
     description: Tectonic release version.
     required: true
@@ -21,6 +26,29 @@ inputs:
 runs:
   using: composite
   steps:
+    # Bound every tlmgr download for the rest of the job: this install and the
+    # tests' on-demand installs (bd-eo2yetnp). tlmgr tries LWP and then curl with
+    # `--connect-timeout` but no total-time or speed limit, so a mirror that accepts
+    # the connection and then stalls hangs a download indefinitely: CI runs
+    # 48090922179 and 48100479244 spent 7114 s and 4649 s in single tests that way.
+    # With TL_DOWNLOAD_PROGRAM set, tlmgr uses only this command. A download that
+    # moves under 1 KB/s for 30 s, or takes over 3 minutes, fails and is retried
+    # twice: at most about 550 s from the start of a file's download. The 10-minute
+    # nextest kill of the TeX tests (.config/nextest.toml) counts the whole test,
+    # setup included, so a test whose install hits a slow file can still end in the
+    # kill instead of the install's error. Against a local server that trickles a byte every 10 s,
+    # `tlmgr update --list` failed in 128 s with these arguments (measured with
+    # `--max-time 300`; the speed limit is what fires), and was still hanging after
+    # 300 s without them. The package-mutating tests' sandbox passes
+    # both variables to its children (quarto_test::tex_sandbox::DOWNLOAD_ENV).
+    - name: Bound tlmgr downloads
+      shell: bash
+      run: |
+        {
+          echo "TL_DOWNLOAD_PROGRAM=curl"
+          echo "TL_DOWNLOAD_ARGS=--user-agent texlive/curl --retry 2 --retry-delay 4 --connect-timeout 20 --speed-limit 1024 --speed-time 30 --max-time 180 --fail --location --silent --show-error --output"
+        } >> "$GITHUB_ENV"
+
     # rsvg-convert: the vendored quarto-post/pdf-images.lua calls it by bare
     # name and fails the render without it (plan 6.1).
     - name: Set up rsvg-convert (Linux)
@@ -99,6 +127,7 @@ runs:
       env:
         TINYTEX_VERSION: ${{ inputs.tinytex-version }}
         TINYTEX_REPOSITORY: ${{ inputs.tinytex-repository }}
+        TINYTEX_FALLBACK_REPOSITORY: ${{ inputs.tinytex-fallback-repository }}
         TECTONIC_VERSION: ${{ inputs.tectonic-version }}
       run: |
         set -euo pipefail
@@ -130,18 +159,17 @@ runs:
           printf '#!/bin/sh\nexec cmd //c tlmgr.bat "$@"\n' > "$shim/tlmgr"
           export PATH="$shim:$PATH"
         fi
-        tlmgr option repository "$TINYTEX_REPOSITORY"
-        # The pinned bundle's tlmgr can be older than the repository's, and then every
-        # `tlmgr install` refuses with "tlmgr itself needs to be updated" (the first CI
-        # run failed this way on every leg). Update tlmgr itself before installing.
-        tlmgr update --self
-        # `tlmgr install` exits 0 on a corrupt download (nothing installed) and can fail
-        # on a network blip, so its status does not say whether the tree is complete.
-        # verify-packages.sh checks every name, retries the missing ones once, and fails
-        # if any is still missing; the cache is saved only after this step passes.
-        grep -v '^[[:space:]]*#' .github/tinytex-packages.txt | grep -v '^[[:space:]]*$' | xargs tlmgr install \
-          || echo "::warning::tlmgr install exited non-zero; verifying the packages"
-        bash "$GITHUB_ACTION_PATH/verify-packages.sh" .github/tinytex-packages.txt
+        # Install from the primary mirror, and from the fallback when that fails or takes
+        # over 20 minutes; the fallback gets 20 minutes too (bd-eo2yetnp). The tree's
+        # repository ends on the primary. Both
+        # serve the same TeX Live release, and verify-packages.sh checks the result either
+        # way, so the tree is cached under the primary's key whichever mirror served it.
+        # Windows gets no time limit: the script's process-group kill does not reach
+        # tlmgr.bat's native children (Windows runs are dispatch-only).
+        budget=1200
+        [ "$RUNNER_OS" = "Windows" ] && budget=0
+        bash "$GITHUB_ACTION_PATH/install-packages.sh" .github/tinytex-packages.txt \
+          "$TINYTEX_REPOSITORY" "$TINYTEX_FALLBACK_REPOSITORY" "$budget"
         # No `tlmgr path add`: the next step puts the TinyTeX bin directory on GITHUB_PATH. On
         # macOS `path add` also linked pdflatex, tlmgr and kpsewhich into /usr/local/bin, which
         # the test sandbox refuses as a system TeX (run 46798416876), and which hid pandoc from
