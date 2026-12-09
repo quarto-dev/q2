@@ -311,6 +311,84 @@ pub fn load_highlight_layer(palette: Option<&str>) -> Result<SassLayer, SassErro
     })
 }
 
+/// Load the syntax-highlight SCSS layer for a reveal.js deck.
+///
+/// The deck analogue of [`load_highlight_layer`]. It differs in three ways,
+/// each of them what Quarto 1 does for a deck:
+///
+/// - It carries two palettes, and the compiled bundle keeps the one that
+///   suits the slide background: the same blackness test the deck layer's
+///   `shift_to_dark` mixin applies. The choice has to be made in SCSS
+///   because a user theme file can set any background.
+/// - Each palette also defines the `--quarto-hl-*` custom properties and the
+///   color of unclaimed code text (see
+///   [`crate::highlight_theme::translate_dot_theme_for_reveal`]).
+/// - The palette's canvas color becomes `$code-block-bg` only when
+///   [`RevealHighlightStyle::canvas`](crate::config::RevealHighlightStyle::canvas)
+///   says so. It is a `!default`, so a deck theme that sets the variable
+///   still wins. `$code-block-color` is never taken from the palette.
+///
+/// `default` and unknown names give q2's own hand-written palette, without
+/// the additions (the caller warns for unknown names).
+pub fn load_reveal_highlight_layer(
+    style: &crate::config::RevealHighlightStyle,
+) -> Result<SassLayer, SassError> {
+    use crate::highlight_theme::{RevealPalette, translate_dot_theme_for_reveal};
+    use crate::resources::{HIGHLIGHT_STYLES_RESOURCES, TEMPLATES_RESOURCES};
+
+    let read_template = |file: &str| -> Result<SassLayer, SassError> {
+        let content = TEMPLATES_RESOURCES
+            .read_str(Path::new(file))
+            .ok_or_else(|| SassError::CompilationFailed {
+                message: format!("{file} not found in templates resources"),
+            })?;
+        parse_layer(content, Some(file))
+    };
+    let palette = |name: &str| -> Result<RevealPalette, SassError> {
+        if name == "default" || !is_known_highlight_palette(name) {
+            return Ok(RevealPalette {
+                rules: read_template("highlight-default.scss")?.rules,
+                canvas_bg: None,
+            });
+        }
+        let theme_file = format!("{name}.theme");
+        let json = HIGHLIGHT_STYLES_RESOURCES
+            .read_str(Path::new(&theme_file))
+            .ok_or_else(|| SassError::CompilationFailed {
+                message: format!("{theme_file} not found in highlight-styles resources"),
+            })?;
+        translate_dot_theme_for_reveal(json, name)
+    };
+
+    let light = palette(&style.light.name)?;
+    let dark = palette(&style.dark.name)?;
+
+    let mut defaults = String::new();
+    if style.canvas
+        && let Some(bg) = &light.canvas_bg
+    {
+        defaults.push_str(&format!("$code-block-bg: {bg} !default;\n"));
+    }
+
+    let palette_rules = if light.rules == dark.rules {
+        light.rules
+    } else {
+        format!(
+            "@if (quarto-color.blackness($background-color) > $code-block-theme-dark-threshhold) {{\n{}}} @else {{\n{}}}\n",
+            dark.rules, light.rules
+        )
+    };
+
+    let structural = read_template("highlight.scss")?;
+    Ok(SassLayer {
+        uses: structural.uses,
+        defaults: join_band(&structural.defaults, &defaults),
+        functions: structural.functions,
+        mixins: structural.mixins,
+        rules: join_band(&structural.rules, &palette_rules),
+    })
+}
+
 /// Concatenate two optional layer bands, preserving `structural`
 /// first.
 fn join_band(a: &str, b: &str) -> String {
@@ -679,6 +757,19 @@ pub fn load_reveal_theme_layer(name: &str) -> Result<SassLayer, SassError> {
 /// as the single high-priority theme layer. An empty slice yields the
 /// white-equivalent default (Quarto defaults only).
 pub fn assemble_reveal_scss(theme_layers: &[SassLayer]) -> Result<String, SassError> {
+    assemble_reveal_scss_with_highlight(theme_layers, None)
+}
+
+/// [`assemble_reveal_scss`] with the deck's syntax-highlight request.
+///
+/// `None` bundles q2's own default palette. `Some` bundles the requested
+/// palettes through [`load_reveal_highlight_layer`]; the render pipeline
+/// always passes one, so a deck with no `highlight-style` is colored like a
+/// Quarto 1 deck.
+pub fn assemble_reveal_scss_with_highlight(
+    theme_layers: &[SassLayer],
+    highlight: Option<&crate::config::RevealHighlightStyle>,
+) -> Result<String, SassError> {
     use crate::layer::merge_layers;
 
     let framework = load_reveal_framework()?;
@@ -693,7 +784,10 @@ pub fn assemble_reveal_scss(theme_layers: &[SassLayer]) -> Result<String, SassEr
     // matching the HTML layer order. It rides in the `theme` slot of
     // `assemble_scss` (rules emitted after framework + quarto), so its
     // colours win over reveal's generic code rules at equal specificity.
-    let highlight = load_highlight_layer(None)?;
+    let highlight = match highlight {
+        Some(style) => load_reveal_highlight_layer(style)?,
+        None => load_highlight_layer(None)?,
+    };
     // Bundle the copy-button rules (`copy-code.scss`, the same layer the
     // HTML path includes via `load_copy_code_layer`) so revealjs honors
     // `code-copy:` — the deck's copy buttons get styled + hover-hidden
