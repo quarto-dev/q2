@@ -16,6 +16,7 @@ use anyhow::{Context, Result};
 use serde_yaml::Value;
 
 use crate::assertions::{Assertion, LogLevel, LogMessage, NoErrorsOrWarnings, VerifyContext};
+use crate::report::{AssertionReport, AssertionStatus, RenderReport, SpecFailure, SpecRun};
 use crate::spec::{TestSpec, parse_test_specs};
 use crate::tex_gate::{TexGate, Tool};
 
@@ -370,8 +371,11 @@ fn run_test_file_inner(
         {
             output.error = Some(project_error.to_string());
         }
-        let format_failures = run_format_tests(&path, &spec, project_output.as_ref())?;
-        outcomes.push((spec.format.clone(), judge_spec(&spec, format_failures)));
+        let run = run_format_tests(&path, &spec, project_output.as_ref())?;
+        outcomes.push((
+            spec.format.clone(),
+            judge_spec(&spec, run.failure_details(&spec.format)),
+        ));
     }
 
     Ok(combine_outcomes(outcomes))
@@ -644,14 +648,46 @@ const TEX_LEFTOVER_EXTENSIONS: &[&str] = &[
     "synctex.gz",
 ];
 
+/// The result of one assertion that ran.
+fn assertion_report(
+    assertion: &dyn Assertion,
+    implicit: bool,
+    result: anyhow::Result<()>,
+) -> AssertionReport {
+    let polarity = assertion.polarity();
+    let (status, message) = match result {
+        Ok(()) => (AssertionStatus::Passed, None),
+        Err(e) => (AssertionStatus::Failed, Some(e.to_string())),
+    };
+    AssertionReport {
+        kind: assertion.name().to_string(),
+        status,
+        positive: polarity.positive,
+        negative: polarity.negative,
+        implicit,
+        message,
+    }
+}
+
+/// An assertion the spec never got to evaluate.
+fn not_run_report(assertion: &dyn Assertion, implicit: bool) -> AssertionReport {
+    let polarity = assertion.polarity();
+    AssertionReport {
+        kind: assertion.name().to_string(),
+        status: AssertionStatus::NotRun,
+        positive: polarity.positive,
+        negative: polarity.negative,
+        implicit,
+        message: None,
+    }
+}
+
 /// Run tests for a single format specification.
 fn run_format_tests(
     input_path: &Path,
     spec: &TestSpec,
     project_output: Option<&RenderOutput>,
-) -> Result<Vec<FailureDetail>> {
-    let mut failures = Vec::new();
-
+) -> Result<SpecRun> {
     // Use the whole-project render when available; otherwise render this
     // document by itself as before.
     let render_output = project_output
@@ -667,53 +703,71 @@ fn run_format_tests(
         messages: render_output.messages.clone(),
     };
 
-    // If render failed and we don't expect errors, that's a failure
-    if render_output.error.is_some() && !spec.expects_error {
-        // For project-rendered outputs, errors might be project-global.
-        // Check if this is a project context by looking at whether we got
-        // output from a project cache (project_output.is_some()).
-        if let Some(err) = &context.render_error {
-            failures.push(FailureDetail {
-                format: spec.format.clone(),
-                assertion: "render".to_string(),
-                message: err.clone(),
-            });
+    let render = RenderReport {
+        ok: render_output.error.is_none(),
+        error: render_output.error.clone(),
+    };
+    let default_assertion = NoErrorsOrWarnings::new();
+
+    // If render failed and we don't expect errors, that's a failure and no
+    // assertion gets evaluated.
+    if let Some(err) = &context.render_error
+        && !spec.expects_error
+    {
+        let mut assertions: Vec<AssertionReport> = spec
+            .assertions
+            .iter()
+            .map(|assertion| not_run_report(assertion.as_ref(), false))
+            .collect();
+        if spec.check_warnings {
+            assertions.push(not_run_report(&default_assertion, true));
         }
-        return Ok(failures);
+        return Ok(SpecRun {
+            render,
+            failures: vec![SpecFailure {
+                kind: "render".to_string(),
+                message: err.clone(),
+            }],
+            assertions,
+        });
     }
 
     // Run each assertion
-    for assertion in &spec.assertions {
-        if let Err(e) = assertion.verify(&context) {
-            failures.push(FailureDetail {
-                format: spec.format.clone(),
-                assertion: assertion.name().to_string(),
-                message: e.to_string(),
-            });
-        }
-    }
+    let mut assertions: Vec<AssertionReport> = spec
+        .assertions
+        .iter()
+        .map(|assertion| {
+            assertion_report(assertion.as_ref(), false, assertion.verify(&context))
+        })
+        .collect();
 
     // Default assertion: if no explicit error-checking assertion was specified
     // (noErrors, noErrorsOrWarnings, shouldError), add noErrorsOrWarnings.
     // This matches the TS Quarto behavior where tests without explicit error
     // checks still verify that rendering produced no errors or warnings.
     if spec.check_warnings {
-        let default_assertion = NoErrorsOrWarnings::new();
-        if let Err(e) = default_assertion.verify(&context) {
-            failures.push(FailureDetail {
-                format: spec.format.clone(),
-                assertion: default_assertion.name().to_string(),
-                message: e.to_string(),
-            });
-        }
+        assertions.push(assertion_report(
+            &default_assertion,
+            true,
+            default_assertion.verify(&context),
+        ));
     }
+    let run = SpecRun {
+        render,
+        failures: vec![],
+        assertions,
+    };
 
     // Whole-project outputs are retained until every sibling assertion has
     // run; the cache removes them once the smoke-all pass completes.
     if project_output.is_none() && std::env::var("QUARTO_TEST_KEEP_OUTPUTS").is_err() {
         // CI sets this to a directory it uploads on failure.
         if let Some(dest) = std::env::var_os("QUARTO_TEST_FAILED_OUTPUT_DIR")
-            && (!failures.is_empty() || render_output.error.is_some())
+            && (run
+                .assertions
+                .iter()
+                .any(|a| a.status == AssertionStatus::Failed)
+                || render_output.error.is_some())
         {
             // The last three components name the fixture without the machine's directory.
             let short: PathBuf = input_path
@@ -730,7 +784,7 @@ fn run_format_tests(
         remove_render_output(&render_output);
     }
 
-    Ok(failures)
+    Ok(run)
 }
 
 /// Render a complete project once for `render-project: true` fixtures.
@@ -1575,5 +1629,88 @@ Content here.
         }
         assert!(!kept.join("d.qmd").exists(), "the source is not an output");
         assert!(dir.path().join("d.tex").exists(), "copying removes nothing");
+    }
+
+    /// A tempdir document with a Lua filter that fails the render.
+    fn boom_document(dir: &Path, tests: &str) -> PathBuf {
+        fs::write(dir.join("boom.lua"), "error(\"boom\")\n").unwrap();
+        let doc = dir.join("boom.qmd");
+        fs::write(
+            &doc,
+            format!("---\nfilters:\n  - boom.lua\n_quarto:\n  tests:\n{tests}---\n\nbody\n"),
+        )
+        .unwrap();
+        doc
+    }
+
+    fn first_spec(doc: &Path) -> TestSpec {
+        let content = fs::read_to_string(doc).unwrap();
+        let metadata = extract_yaml_metadata(&content).unwrap();
+        parse_test_specs(&metadata, doc).unwrap().1.remove(0)
+    }
+
+    #[test]
+    fn a_failed_render_fails_once_as_render() {
+        let dir = tempfile::tempdir().unwrap();
+        let doc = boom_document(
+            dir.path(),
+            "    html:\n      ensureFileRegexMatches:\n        - [\"body\"]\n",
+        );
+        let TestResult::Fail(details) = run_test_file(&doc).unwrap() else {
+            panic!("expected a failed result");
+        };
+        assert_eq!(details.len(), 1, "{details:?}");
+        assert_eq!(details[0].assertion, "render");
+    }
+
+    #[test]
+    fn spec_run_records_passes_and_the_implicit_default() {
+        let dir = tempfile::tempdir().unwrap();
+        let doc = dir.path().join("ok.qmd");
+        fs::write(
+            &doc,
+            "---\n_quarto:\n  tests:\n    html:\n      ensureFileRegexMatches:\n        - [\"<p>\"]\n        - []\n---\n\nbody\n",
+        )
+        .unwrap();
+        let run = run_format_tests(&doc, &first_spec(&doc), None).unwrap();
+        assert!(run.render.ok, "{:?}", run.render);
+        assert!(run.failures.is_empty());
+        let summary: Vec<_> = run
+            .assertions
+            .iter()
+            .map(|a| (a.kind.as_str(), a.status, a.positive, a.negative, a.implicit))
+            .collect();
+        assert_eq!(
+            summary,
+            vec![
+                ("ensureFileRegexMatches", AssertionStatus::Passed, 1, 0, false),
+                ("noErrorsOrWarnings", AssertionStatus::Passed, 0, 0, true),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_failed_render_marks_every_assertion_not_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let doc = boom_document(
+            dir.path(),
+            "    html:\n      ensureFileRegexMatches:\n        - [\"body\"]\n",
+        );
+        let run = run_format_tests(&doc, &first_spec(&doc), None).unwrap();
+        assert!(!run.render.ok);
+        assert_eq!(run.failures.len(), 1);
+        assert_eq!(run.failures[0].kind, "render");
+        let statuses: Vec<_> = run
+            .assertions
+            .iter()
+            .map(|a| (a.kind.as_str(), a.status, a.implicit))
+            .collect();
+        assert_eq!(
+            statuses,
+            vec![
+                ("ensureFileRegexMatches", AssertionStatus::NotRun, false),
+                ("noErrorsOrWarnings", AssertionStatus::NotRun, true),
+            ]
+        );
     }
 }

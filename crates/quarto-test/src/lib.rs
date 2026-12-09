@@ -58,6 +58,7 @@
 mod assertions;
 pub mod fixture_manifest;
 pub mod network;
+mod report;
 pub mod retry;
 mod runner;
 pub mod skip_ledger;
