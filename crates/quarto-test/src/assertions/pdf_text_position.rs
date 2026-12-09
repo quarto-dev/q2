@@ -17,7 +17,7 @@ use pdf_extract::{
 use serde_yaml::Value;
 
 use super::regex_patterns::normalize_pdf_text;
-use super::{Assertion, VerifyContext};
+use super::{Assertion, Polarity, VerifyContext};
 
 const DEFAULT_ALIGNMENT_TOLERANCE: f64 = 2.0;
 
@@ -225,6 +225,17 @@ impl EnsurePdfTextPositions {
 impl Assertion for EnsurePdfTextPositions {
     fn name(&self) -> &str {
         "ensurePdfTextPositions"
+    }
+
+    fn polarity(&self) -> Polarity {
+        // A subject-only entry just requires its subject to be found, in
+        // either list, so it is positive.
+        let subject_only =
+            |list: &[PositionAssertion]| list.iter().filter(|a| a.relation.is_none()).count();
+        Polarity {
+            positive: self.assertions.len() + subject_only(&self.no_match_assertions),
+            negative: self.no_match_assertions.len() - subject_only(&self.no_match_assertions),
+        }
     }
 
     fn verify(&self, context: &VerifyContext) -> Result<()> {

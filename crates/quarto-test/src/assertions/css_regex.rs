@@ -17,7 +17,7 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 use regex::Regex;
 
-use super::{Assertion, VerifyContext};
+use super::{Assertion, Polarity, VerifyContext};
 
 /// Assertion that verifies linked CSS content matches (or doesn't match) regex patterns.
 ///
@@ -142,6 +142,13 @@ fn read_linked_css(output_path: &Path) -> Result<String> {
 impl Assertion for EnsureCssRegexMatches {
     fn name(&self) -> &str {
         "ensureCssRegexMatches"
+    }
+
+    fn polarity(&self) -> Polarity {
+        Polarity {
+            positive: self.match_patterns.len(),
+            negative: self.no_match_patterns.len(),
+        }
     }
 
     fn verify(&self, context: &VerifyContext) -> Result<()> {

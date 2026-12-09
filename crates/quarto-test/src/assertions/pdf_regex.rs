@@ -10,7 +10,7 @@ use anyhow::{Context, Result, bail};
 use regex::Regex;
 
 use super::regex_patterns::{compile_patterns, normalize_pdf_text, verify_patterns};
-use super::{Assertion, VerifyContext};
+use super::{Assertion, Polarity, VerifyContext};
 
 /// Assertion that verifies extracted PDF text against regex patterns.
 #[derive(Debug)]
@@ -39,6 +39,13 @@ impl EnsurePdfRegexMatches {
 impl Assertion for EnsurePdfRegexMatches {
     fn name(&self) -> &str {
         "ensurePdfRegexMatches"
+    }
+
+    fn polarity(&self) -> Polarity {
+        Polarity {
+            positive: self.match_patterns.len(),
+            negative: self.no_match_patterns.len(),
+        }
     }
 
     fn verify(&self, context: &VerifyContext) -> Result<()> {

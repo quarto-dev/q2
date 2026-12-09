@@ -12,7 +12,7 @@ use std::fs;
 use anyhow::{Context, Result, bail};
 use scraper::{Html, Selector};
 
-use super::{Assertion, VerifyContext};
+use super::{Assertion, Polarity, VerifyContext};
 
 /// Assertion that verifies HTML elements exist (or don't) via CSS selectors.
 ///
@@ -42,6 +42,13 @@ impl EnsureHtmlElements {
 impl Assertion for EnsureHtmlElements {
     fn name(&self) -> &str {
         "ensureHtmlElements"
+    }
+
+    fn polarity(&self) -> Polarity {
+        Polarity {
+            positive: self.selectors.len(),
+            negative: self.no_match_selectors.len(),
+        }
     }
 
     fn verify(&self, context: &VerifyContext) -> Result<()> {

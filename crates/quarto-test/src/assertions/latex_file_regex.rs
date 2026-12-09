@@ -23,7 +23,7 @@ use anyhow::{Context, Result, bail};
 use regex::Regex;
 
 use super::regex_patterns::{compile_patterns, verify_patterns};
-use super::{Assertion, VerifyContext};
+use super::{Assertion, Polarity, VerifyContext};
 
 /// Assertion that verifies the kept LaTeX intermediate against regex patterns.
 #[derive(Debug)]
@@ -52,6 +52,13 @@ impl EnsureLatexFileRegexMatches {
 impl Assertion for EnsureLatexFileRegexMatches {
     fn name(&self) -> &str {
         "ensureLatexFileRegexMatches"
+    }
+
+    fn polarity(&self) -> Polarity {
+        Polarity {
+            positive: self.match_patterns.len(),
+            negative: self.no_match_patterns.len(),
+        }
     }
 
     fn verify(&self, context: &VerifyContext) -> Result<()> {
