@@ -298,10 +298,9 @@ A review of the branch found the gaps below, fixed in one commit each.
 - [x] T6. `knitr-pdf.qmd` no longer takes the `network` gate: its packages
   (`animate`, `media9`, `ocgx2`) are on the list since E1, and with push and
   PR runs closing the gate, the gate took the knitr PDF golden off PRs. The
-  census never rendered it offline (it skipped on the gate). A PR run does not
-  prove it either: the gate is closed but the mirror is still reachable, so a
-  missing package would install on demand. Phase 2's check for on-demand
-  installs outside `tex_mutates_tree` is what keeps it honest.
+  census never rendered it offline (it skipped on the gate), so the fixture
+  sets `latex-auto-install: false`: a missing package fails the render instead
+  of installing on demand, on CI and on a developer's tree alike.
 - [x] T5. The lint compares the fallback's host with the primary's, not the
   whole URL.
 - [ ] CI on the takeover head: lint, clippy (Linux, macOS, Windows), the new

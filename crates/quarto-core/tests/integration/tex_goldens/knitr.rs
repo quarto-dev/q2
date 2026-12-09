@@ -61,7 +61,8 @@ fn render(name: &str) -> Option<Rendered> {
     ) {
         Ok(r) => r,
         // The packages the fixture needs (`animate` and its dependencies) are on CI's
-        // `.github/tinytex-packages.txt`, so any error here is a real failure.
+        // `.github/tinytex-packages.txt`, and the fixture sets `latex-auto-install: false`,
+        // so a missing package fails here instead of downloading: any error is a real failure.
         Err(e) => panic!("render {file}: {e}"),
     };
     let pdf = result.output_path.clone();
