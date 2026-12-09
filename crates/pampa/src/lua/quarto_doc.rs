@@ -147,10 +147,58 @@ pub enum IncludeLocation {
 // =========================================================================
 
 /// Fields we support.
-const SUPPORTED_FIELDS: &[&str] = &["name", "version", "scripts", "stylesheets", "resources"];
+const SUPPORTED_FIELDS: &[&str] = &[
+    "name",
+    "version",
+    "scripts",
+    "stylesheets",
+    "resources",
+    "meta",
+];
 
 /// Fields that TS Quarto supports but we don't yet.
-const UNSUPPORTED_FIELDS: &[&str] = &["meta", "links", "serviceworkers", "head"];
+const UNSUPPORTED_FIELDS: &[&str] = &["links", "serviceworkers", "head"];
+
+/// Escape a string for use inside a double-quoted HTML attribute value.
+fn escape_html_attr(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// Render a dependency's `meta` table as `<meta name content>` tags, one per
+/// entry, as Quarto 1 does. Keys are sorted because Lua table iteration order
+/// is not stable, and the output should be.
+fn dep_meta_tags(dep: &Table) -> Result<Vec<String>> {
+    let meta: Option<Table> = dep.get("meta")?;
+    let Some(meta) = meta else {
+        return Ok(Vec::new());
+    };
+    let mut entries: Vec<(String, String)> = Vec::new();
+    for pair in meta.pairs::<String, String>() {
+        entries.push(pair?);
+    }
+    entries.sort();
+    Ok(entries
+        .into_iter()
+        .map(|(name, content)| {
+            format!(
+                "<meta name=\"{}\" content=\"{}\">",
+                escape_html_attr(&name),
+                escape_html_attr(&content)
+            )
+        })
+        .collect())
+}
 
 // =========================================================================
 // Format alias matching (matching TS Quarto's _format.lua)
@@ -438,6 +486,19 @@ pub fn register_quarto_doc(lua: &Lua) -> Result<()> {
                         "add_html_dependency: field '{}' is not yet supported and will be ignored",
                         key
                     ))?;
+                }
+            }
+
+            // `meta` entries become `<meta>` tags in the head, once per
+            // distinct dependency (this is after the dedup early-return).
+            let meta_tags = dep_meta_tags(&dep)?;
+            if !meta_tags.is_empty() {
+                let includes: Table = doc_table.get("_text_includes")?;
+                for tag in meta_tags {
+                    let include = lua.create_table()?;
+                    include.set("location", "in-header")?;
+                    include.set("text", tag)?;
+                    includes.set(includes.raw_len() + 1, include)?;
                 }
             }
 
@@ -1007,7 +1068,7 @@ mod tests {
             quarto.doc.add_html_dependency({
                 name = "dep",
                 stylesheets = {"style.css"},
-                meta = {viewport = "width=device-width"},
+                links = {{rel = "preload", href = "x.css"}},
             })
             "#,
         )
@@ -1057,7 +1118,7 @@ mod tests {
                 quarto.doc.add_html_dependency({
                     name = "dep",
                     stylesheets = {"style.css"},
-                    meta = {viewport = "width=device-width"},
+                    links = {{rel = "preload", href = "x.css"}},
                 })
             end
             "#,
@@ -1072,7 +1133,54 @@ mod tests {
             1,
             "expected exactly one warning for one distinct dependency, got: {warnings:?}"
         );
-        assert!(warnings[0].contains("'meta'"), "was: {}", warnings[0]);
+        assert!(warnings[0].contains("'links'"), "was: {}", warnings[0]);
+        assert_eq!(extract_html_dependencies(&lua).unwrap().len(), 1);
+    }
+
+    // Issue #1506: `meta` entries become `<meta name content>` tags in the
+    // head, sorted by name, HTML-escaped, once per distinct dependency, and
+    // without a "not yet supported" warning.
+    #[test]
+    fn test_add_html_dependency_meta_becomes_header_meta_tags() {
+        let lua = create_test_lua_with_format("html");
+        lua.load(
+            r#"
+            for _ = 1, 2 do
+                quarto.doc.add_html_dependency({
+                    name = "demo",
+                    scripts = {"demo.js"},
+                    meta = {
+                        ["demo:z"] = "last",
+                        ["demo:base-dir"] = "assets",
+                        ["demo:quote"] = 'a "b" & <c>',
+                    },
+                })
+            end
+            "#,
+        )
+        .exec()
+        .unwrap();
+
+        assert!(
+            diagnostic_messages(&lua).is_empty(),
+            "expected no warnings, got: {:?}",
+            diagnostic_messages(&lua)
+        );
+        let includes = extract_text_includes(&lua).unwrap();
+        let contents: Vec<&str> = includes.iter().map(|i| i.content.as_str()).collect();
+        assert_eq!(
+            contents,
+            vec![
+                r#"<meta name="demo:base-dir" content="assets">"#,
+                r#"<meta name="demo:quote" content="a &quot;b&quot; &amp; &lt;c&gt;">"#,
+                r#"<meta name="demo:z" content="last">"#,
+            ]
+        );
+        assert!(
+            includes
+                .iter()
+                .all(|i| i.location == IncludeLocation::InHeader)
+        );
         assert_eq!(extract_html_dependencies(&lua).unwrap().len(), 1);
     }
 
