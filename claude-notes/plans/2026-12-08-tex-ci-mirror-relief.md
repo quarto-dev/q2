@@ -108,8 +108,10 @@ mechanical test, and it answers the questions the fix depends on:
 
 ### D3. Mirror fallback in `setup-tex`
 
-- [x] Bound the setup's `tlmgr` calls. This needs no separate `timeout`
-  wrapper: D2's downloader variables apply to the setup step too.
+- [x] Bound the setup's `tlmgr` calls. D2's downloader variables apply to the
+  setup step too. They are not enough on their own: `tlmgr install` moves on
+  after a failed package, so a primary that stalls on every archive still holds
+  the step for hours. See [Takeover](#takeover) T3.
 - [x] Retry from the fallback mirror. `install_from <repo>` runs
   `option repository`, `update --self`, `install` and `verify-packages.sh`
   against one repository. When the primary fails, the step runs it again
@@ -206,8 +208,9 @@ that depend on the network do not declare it at all: they just call
   `NETWORK_TESTS` (`1` on schedule or `network: true`). The test step sets
   `QUARTO_NO_NETWORK=1` when it is not `1`, and `QUARTO_REQUIRE_NETWORK` to it.
   The ledger check adds the PR allowlist when it is not `1`.
-- [x] A red scheduled run is noticed: `red-main.yml` already files failures
-  of `schedule` runs on main.
+- [ ] A red scheduled run is noticed. `red-main.yml` watches `schedule` runs
+  on main, but its filing job runs with `DRY_RUN=1` for every `workflow_run`
+  until its rollout ends, so it files nothing yet.
 - [x] `cargo xtask verify` is unchanged. It sets `QUARTO_REQUIRE_TEX=1` only,
   so locally the network tests run when the network is up and skip otherwise,
   and neither case fails.
@@ -248,21 +251,56 @@ leg contacts CTAN only when that cache misses.
   The six failures need tools that machine lacks, all of which CI provides or
   does not run: `tectonic` (2), ConTeXt (3), and R's `gifski` (1). `cargo xtask
   verify --skip-hub-build` stops at the first of them (fail-fast).
-- [x] CI on PR #1511. PR runs on `2534d4c13` (48176375788) and on the
-  rebased head `83e9a1e57` (48207229612) are green on Ubuntu and macOS.
+- [x] CI on PR #1511. PR runs 48176375788 and 48207229612 (heads since
+  rebased away) are green on Ubuntu and macOS.
   - The first `network: true` dispatch (48176375617) failed one test on both
     legs: `render_gates_skip_when_the_tool_or_network_is_absent`'s child
-    inherited `QUARTO_REQUIRE_NETWORK=1`. Fixed in `83e9a1e57`, reproduced
+    inherited `QUARTO_REQUIRE_NETWORK=1`. Fixed in `8e7b6d5b5`, reproduced
     locally first.
   - The second dispatch (48199961373, on the fix) is green on both legs, in
     57 min on Ubuntu and 1 h 52 min on macOS. Its strict skip ledger recorded
     2 skips (existing gates, no `network`), so the auto-install tests ran
     against the real mirror. Both legs installed from Princeton without
     needing the fallback.
-  - A TS Test Suite failure on `cd41f86c9` was a `wasm-opt` bus error on the
-    macOS runner, unrelated to this change; the suite passed on `83e9a1e57`.
+  - A TS Test Suite failure on an earlier head was a `wasm-opt` bus error on
+    the macOS runner, unrelated to this change; the suite passed on the next.
 - [x] Phase 2's cache item has partly landed separately: #1513 makes only
   `main` save the Rust caches.
+
+### Takeover (2026-12-09) {#takeover}
+
+On 2026-12-09 Princeton stopped answering (a request for
+`tlpkg/texlive.tlpdb.sha512` timed out after 20-30 s all day), and every Linux
+and macOS run of `test-suite.yml` without this branch stalled in the TeX tests.
+A review of the branch found the gaps below, fixed in one commit each.
+
+- [x] T1. Primary mirror `https://tlnet.yihui.org`, TinyTeX's default: one
+  origin that syncs from CTAN daily, behind Cloudflare's CDN. RIT stays the
+  fallback. `tlmgr` reads it (`info --only-remote sansmath` with the job's
+  downloader variables); a full install is first tested by CI, since the cache
+  key includes the repository.
+- [x] T2. The sandbox's `env_clear()` dropped `TL_DOWNLOAD_*`, so the four
+  `tex_mutates_tree` tests, the only downloads on a network run, had no
+  download bound. `Sandbox::command` now passes them (`DOWNLOAD_ENV`). The curl
+  cap drops to `--max-time 180`, so three attempts (about 550 s) end before the
+  600 s nextest kill and the install's error is reported instead of a timeout.
+- [x] T3. `install-packages.sh` (moved out of the action, tested in
+  `crates/xtask/src/setup_tex_install.rs`) runs the primary attempt in its own
+  process group with a 1200 s budget, then the fallback. No budget on Windows.
+- [x] T4. A network run (schedule, or `network: true` without a `filter`)
+  runs only the network-gated tests (`NETWORK_FILTER`).
+- [x] T5. The lint compares the fallback's host with the primary's, not the
+  whole URL.
+- [ ] CI on the takeover head: lint, clippy (Linux, macOS, Windows), the new
+  xtask and quarto-test tests, and a TinyTeX install from `tlnet.yihui.org`.
+  The new tests are unix-only and were not run on the Windows machine that
+  wrote them.
+- [ ] A `network: true` dispatch on the takeover head: the filter selects the
+  network tests, and the auto-install tests pass against `tlnet.yihui.org`.
+
+Reviewed and left as is: the network gate runs before the sandbox gate, so push
+and PR runs skip without building a sandbox copy; and `install_endpoint()`
+reads one local file even when `QUARTO_NO_NETWORK=1` closes the gate.
 
 ## Phase 2: take CTAN off the PR path (bd-5ao4abw6)
 
