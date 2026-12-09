@@ -13,25 +13,27 @@
 //! beacon, and temp-dir materialization land in Phase 4.
 
 mod consent;
-mod dialer;
 mod exec_channel;
 mod execute;
 mod join;
 mod materialize;
-mod token;
 mod token_bridge;
 
 pub use consent::{
     AlwaysAccept, AlwaysReject, ConsentDecision, ConsentGate, InteractivePrompt, parse_prompt_line,
     stdin_is_terminal,
 };
-pub use dialer::{BearerDialer, HeaderDialer};
+// The dialers and token sources live in `quarto-hub`, which needs them to
+// dial an authenticated upstream (`q2 hub --upstream`).
 pub use exec_channel::{BEACON_INTERVAL, BEACON_TIMEOUT, ExecMessage, parse_exec_message};
 pub use execute::{CAPTURE_MIME_TYPE, ExecOutcome, Provider};
 pub use join::{JoinConfig, dial_hub, join, join_and_list_files, join_with_dialer};
 pub use materialize::materialize_project;
 pub use quarto_core::record::overlay_free_run;
-pub use token::{StaticTokenSource, TokenSource};
+pub use quarto_hub::dialer::{
+    BearerDialer, BearerFuture, CommandTokenSource, HeaderDialer, StaticTokenSource, TokenSource,
+    TransportError,
+};
 pub use token_bridge::NodeBridge;
 
 /// Errors from joining a hub as an execution provider.
@@ -64,4 +66,16 @@ pub enum ProviderError {
     /// The index document could not be found or loaded.
     #[error("index document error: {0}")]
     Index(String),
+}
+
+impl From<TransportError> for ProviderError {
+    fn from(err: TransportError) -> Self {
+        match err {
+            TransportError::Handshake(m) => ProviderError::Handshake(m),
+            TransportError::InvalidUrl(m) => ProviderError::InvalidUrl(m),
+            TransportError::Protocol(m) => ProviderError::Protocol(m),
+            TransportError::Token(m) | TransportError::LoginRequired(m) => ProviderError::Token(m),
+            err @ TransportError::Unauthorized => ProviderError::Handshake(err.to_string()),
+        }
+    }
 }

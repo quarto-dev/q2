@@ -7051,6 +7051,7 @@ dependencies = [
  "serde_json",
  "serde_yaml 0.9.34+deprecated",
  "sha2 0.11.0",
+ "shlex",
  "tar",
  "tempfile",
  "tokio",
@@ -7446,7 +7447,6 @@ dependencies = [
  "tokio",
  "tokio-tungstenite 0.27.0",
  "tracing",
- "tungstenite 0.27.0",
  "url",
 ]
 

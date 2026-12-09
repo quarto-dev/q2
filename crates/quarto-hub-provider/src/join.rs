@@ -7,8 +7,7 @@ use quarto_hub::index::IndexDocument;
 use samod::{BackoffConfig, Dialer, DialerFailed, Repo};
 
 use crate::ProviderError;
-use crate::dialer::BearerDialer;
-use crate::token::TokenSource;
+use quarto_hub::dialer::{BearerDialer, TokenSource};
 
 /// What to connect to.
 pub struct JoinConfig {
@@ -106,7 +105,7 @@ pub async fn join_and_list_files(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::token::StaticTokenSource;
+    use quarto_hub::dialer::StaticTokenSource;
 
     // bd-q96fhj3q: a non-ws(s) --server URL is a permanent misconfiguration.
     // join must fail fast and name the URL as the cause — not burn the whole
