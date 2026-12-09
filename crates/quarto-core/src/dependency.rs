@@ -16,7 +16,8 @@
 use std::path::{Component, Path, PathBuf};
 
 use pampa::lua::{
-    DependencyFile, HtmlDependency, IncludeLocation, TextInclude, is_valid_dependency_file_name,
+    DependencyFile, HtmlDependency, IncludeLocation, TextInclude,
+    is_valid_dependency_attribute_name, is_valid_dependency_file_name,
 };
 use quarto_error_reporting::{DiagnosticMessage, DiagnosticMessageBuilder};
 use quarto_system_runtime::SystemRuntime;
@@ -181,7 +182,8 @@ pub fn store_html_dependencies(
                         &file.key,
                         Artifact::from_bytes(content, file.kind.content_type())
                             .with_path(&file.rel_path)
-                            .with_scope(ArtifactScope::Project),
+                            .with_scope(ArtifactScope::Project)
+                            .with_link_attribs(file.attribs.iter().cloned()),
                     );
                 }
                 Err(e) => {
@@ -257,6 +259,9 @@ struct PlannedFile {
     key: String,
     /// `libs/{name}[/{version}]/{output path}`, forward slashes.
     rel_path: String,
+    /// Extra attributes for the `<script>` / `<link>` tag (issue #1507).
+    /// Always empty for resources, which get no tag.
+    attribs: Vec<(String, String)>,
 }
 
 fn plan_dependency_files(
@@ -285,8 +290,24 @@ fn plan_dependency_files(
                     output
                 ),
                 rel_path: format!("libs/{}{}/{}", dep.name, path_qualifier, output),
+                attribs: tag_attribs(file, kind),
             }
         })
+        .collect()
+}
+
+/// The attributes a dependency file's tag carries. Names that are not
+/// valid attribute names (only reachable through a hand-written engine
+/// capture; Lua rejects them at registration) are dropped, since they are
+/// written into the tag unescaped.
+fn tag_attribs(file: &DependencyFile, kind: FileKind) -> Vec<(String, String)> {
+    if kind == FileKind::Resource {
+        return Vec::new();
+    }
+    file.attribs
+        .iter()
+        .filter(|(name, _)| is_valid_dependency_attribute_name(name))
+        .cloned()
         .collect()
 }
 
@@ -438,6 +459,7 @@ fn plan_stylesheet_references(
                         output_rel
                     ),
                     rel_path,
+                    attribs: Vec::new(),
                 });
             }
             if reference.is_import {
@@ -885,6 +907,33 @@ mod tests {
         }]);
 
         assert_eq!(path_of(&artifacts, "js:zoom:zoom.js"), "libs/zoom/zoom.js");
+    }
+
+    /// `attribs` of a script or stylesheet entry go on its tag (issue
+    /// #1507), e.g. `type="module"`; invalid names are dropped.
+    #[test]
+    fn attribs_are_attached_to_script_and_stylesheet_artifacts() {
+        let dir = tempfile::tempdir().unwrap();
+        let js = write(dir.path(), "demo.js", "import.meta");
+        let css = write(dir.path(), "demo.css", "a{}");
+        let (artifacts, diagnostics) = store(vec![HtmlDependency {
+            name: "demo".to_string(),
+            scripts: vec![
+                DependencyFile::new(js).with_attribs([("type", "module"), ("bad name", "x")]),
+            ],
+            stylesheets: vec![DependencyFile::new(css).with_attribs([("media", "print")])],
+            ..Default::default()
+        }]);
+
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        assert_eq!(
+            artifacts.get("js:demo:demo.js").unwrap().link_attribs,
+            vec![("type".to_string(), "module".to_string())]
+        );
+        assert_eq!(
+            artifacts.get("css:demo:demo.css").unwrap().link_attribs,
+            vec![("media".to_string(), "print".to_string())]
+        );
     }
 
     // ---------------------------------------------------------------------

@@ -359,6 +359,8 @@ async fn run(args: PreviewArgs) -> Result<()> {
                 Ok(quarto_hub::upstream::UpstreamConfig {
                     url: url.clone(),
                     index_doc_id: parse_project_ref(project)?,
+                    token_source: None,
+                    record: Default::default(),
                 })
             },
         )
@@ -1347,7 +1349,7 @@ fn mirror_note(upstream: &quarto_hub::upstream::UpstreamConfig, allow_edit: bool
 /// `automerge:` URL, or a hub share URL (`…/#/share/<id>?…`, the shape
 /// `editor_share_route` emits and hub-client's `buildShareableUrl` copies).
 /// Returns the bare id.
-fn parse_project_ref(project: &str) -> Result<String> {
+pub(crate) fn parse_project_ref(project: &str) -> Result<String> {
     let project = project.trim();
     let id = match project.split_once("#/share/") {
         Some((_, rest)) => rest.split(['?', '/']).next().unwrap_or_default(),

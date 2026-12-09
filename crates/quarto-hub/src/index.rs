@@ -98,11 +98,13 @@ impl IndexDocument {
 
         match repo.find(doc_id).await {
             Ok(Some(handle)) => {
-                info!(doc_id = %doc_id_str, "Loaded existing index document");
+                // Not the id: to an authenticated upstream it is a bearer
+                // token, so it stays out of the log.
+                info!("Loaded existing index document");
                 Ok(Some(Self { handle }))
             }
             Ok(None) => {
-                warn!(doc_id = %doc_id_str, "Index document not found in storage");
+                warn!("Index document not found in storage");
                 Ok(None)
             }
             Err(_stopped) => Err(Error::IndexDocument("repo is stopped".to_string())),

@@ -364,6 +364,11 @@ section.has-dark-background {
 
 // --- code blocks: bordered, full-width, scrollable ---------------------------
 .reveal div.sourceCode {
+  // Pandoc's reveal template, which Quarto 1 renders through, resets the
+  // generic `div.sourceCode { margin: 1em 0 }` for decks. Without the reset
+  // every code block sits 1em lower and 1em further from what follows.
+  margin: 0;
+  overflow: auto;
   border: $border-width solid $code-block-border-color;
   border-radius: $border-radius;
 }
@@ -396,9 +401,72 @@ section.has-dark-background {
   }
 }
 
+// Filename header above a code block. Quarto 1 compiles its shared
+// `_quarto-rules-code-filename.scss` into the deck theme; these are the same
+// rules as in `bootstrap/_bootstrap-rules.scss`. Without them the header has
+// no bar and the code below it sits 5 units higher than in Quarto 1.
+.code-with-filename .code-with-filename-file {
+  margin-bottom: 0;
+  padding-bottom: 2px;
+  padding-top: 2px;
+  padding-left: 0.7em;
+  border: $border-width solid $table-border-color;
+  border-radius: $border-radius;
+  border-bottom: 0;
+  border-bottom-left-radius: 0%;
+  border-bottom-right-radius: 0%;
+  background-color: rgba(219, 219, 219, 0.8);
+}
+
+.code-with-filename div.sourceCode,
+.reveal .code-with-filename div.sourceCode {
+  margin-top: 0;
+  border-top-left-radius: 0%;
+  border-top-right-radius: 0%;
+}
+
+.code-with-filename .code-with-filename-file pre {
+  margin-bottom: 0;
+}
+
+.quarto-dark .code-with-filename .code-with-filename-file {
+  background-color: #555;
+}
+
+// Quarto 1 marks a dark deck with `body.quarto-dark`, which the rule above
+// needs. q2 does not write that class, so apply the same test the theme
+// itself uses for its dark-or-light choices.
+@if (
+  quarto-color.blackness($background-color) > $code-block-theme-dark-threshhold
+) {
+  .code-with-filename .code-with-filename-file {
+    background-color: #555;
+  }
+}
+
+.code-with-filename .code-with-filename-file strong {
+  font-weight: 400;
+}
+
 // The code-with-filename header uses its own background (not the pre's).
 .reveal .code-with-filename .code-with-filename-file pre {
   background-color: unset;
+}
+
+// `<details>` spacing and summary colour, from Quarto 1's shared
+// `_quarto-rules.scss`. A folded cell relies on the bottom margin now that
+// `div.sourceCode` has none of its own in a deck.
+details {
+  margin-bottom: 1em;
+}
+details[show] {
+  margin-bottom: 0;
+}
+details > summary {
+  color: $text-muted;
+}
+details > summary > p:only-child {
+  display: inline;
 }
 
 .reveal code {
@@ -591,20 +659,23 @@ section.has-dark-background {
 
 // --- figure alignment --------------------------------------------------------
 // Quarto 1 aligns a figure's content with
-// `.quarto-figure-<align> > figure > p, ... > figure > div { text-align }`.
-// The `> div` half is ported as is: a crossref float keeps its content in
-// that `<div>`. The `> p` half has nothing to match in q2, which writes a
-// captioned image as `figure > img` with no paragraph (bd-9fz5fweg), so the
-// image sat at the left. Setting `text-align` on the figure would also move
-// the caption, which Quarto 1 leaves alone. Lay such a figure out as a
-// column and align the image box itself; a flex item keeps its own margins,
-// where `display: block` on the image would collapse them into the figure.
+// `.quarto-figure-<align> > figure > p, ... > figure > div { text-align }`,
+// ported as is: a crossref float keeps its content in that `<div>`, and a
+// standalone captioned image sits in a `<p>` (GH #1500).
+// A figure that still holds a bare `figure > img` (bd-9fz5fweg) would sit
+// at the left. Setting `text-align` on the figure would also move the
+// caption, which Quarto 1 leaves alone. Lay such a figure out as a column
+// and align the image box itself; a flex item keeps its own margins, where
+// `display: block` on the image would collapse them into the figure.
+.reveal .quarto-figure-left > figure > p,
 .reveal .quarto-figure-left > figure > div {
   text-align: left;
 }
+.reveal .quarto-figure-center > figure > p,
 .reveal .quarto-figure-center > figure > div {
   text-align: center;
 }
+.reveal .quarto-figure-right > figure > p,
 .reveal .quarto-figure-right > figure > div {
   text-align: right;
 }

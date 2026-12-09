@@ -377,10 +377,14 @@ impl AstTransform for CodeBlockGenerateTransform {
             crate::format::PipelineProfile::RevealjsRender
                 | crate::format::PipelineProfile::RevealjsPreview
         );
+        // Without the key, a deck numbers every source block: Q1's
+        // revealjs format sets `code-line-numbers: true` in its own
+        // defaults (`format-reveal.ts`). Other formats default to off.
+        let format_default_line_numbers = LineNumbers::from_bool(is_revealjs);
         let doc_default_line_numbers =
             ast.meta
                 .get("code-line-numbers")
-                .map_or(LineNumbers::Off, |v| match v.as_bool() {
+                .map_or(format_default_line_numbers, |v| match v.as_bool() {
                     Some(b) => LineNumbers::from_bool(b),
                     None => v.as_plain_text().map_or(LineNumbers::Off, |s| {
                         LineNumbers::from_attr(&s, is_revealjs)
@@ -1248,6 +1252,64 @@ mod tests {
         let block = make_codeblock("[1] 1", vec![], vec![]);
         let (_, block) = generate_one(meta, block, Format::html()).await;
         assert!(classes(&block).is_empty());
+    }
+
+    /// Quarto 1's revealjs format sets `code-line-numbers: true` in its
+    /// own defaults (`format-reveal.ts`), so a deck numbers every source
+    /// block unless the document or the block says otherwise.
+    #[tokio::test]
+    async fn generate_numbers_source_blocks_by_default_in_revealjs_only() {
+        let revealjs = || Format::from_format_string("revealjs").unwrap();
+
+        let block = make_codeblock("x", vec!["python"], vec![]);
+        let (_, block) = generate_one(ConfigValue::default(), block, revealjs()).await;
+        assert!(classes(&block).contains(&"number-lines".to_string()));
+        assert_eq!(block_id(&block), "cb1");
+        assert!(kv(&block, "code-line-numbers").is_none());
+
+        // HTML and dashboards keep their default: no numbers.
+        for format in [
+            Format::html(),
+            Format::from_format_string("dashboard").unwrap(),
+        ] {
+            let block = make_codeblock("x", vec!["python"], vec![]);
+            let (_, block) = generate_one(ConfigValue::default(), block, format).await;
+            assert!(!classes(&block).contains(&"number-lines".to_string()));
+        }
+
+        // The block's own `false` turns the default off.
+        let block = make_codeblock("x", vec!["python"], vec![("code-line-numbers", "false")]);
+        let (_, block) = generate_one(ConfigValue::default(), block, revealjs()).await;
+        assert!(!classes(&block).contains(&"number-lines".to_string()));
+        assert!(block_id(&block).is_empty());
+
+        // An output block (no class) stays unnumbered.
+        let block = make_codeblock("[1] 1", vec![], vec![]);
+        let (_, block) = generate_one(ConfigValue::default(), block, revealjs()).await;
+        assert!(classes(&block).is_empty());
+    }
+
+    #[tokio::test]
+    async fn generate_document_false_turns_off_the_revealjs_default() {
+        let meta = meta_with(vec![("code-line-numbers", yaml_bool(false))]);
+        let revealjs = || Format::from_format_string("revealjs").unwrap();
+
+        let block = make_codeblock("x", vec!["python"], vec![]);
+        let (_, block) = generate_one(meta.clone(), block, revealjs()).await;
+        assert!(!classes(&block).contains(&"number-lines".to_string()));
+
+        // A block that asks for numbers, or gives a line spec, still gets them.
+        let block = make_codeblock("x", vec!["python"], vec![("code-line-numbers", "true")]);
+        let (_, block) = generate_one(meta.clone(), block, revealjs()).await;
+        assert!(classes(&block).contains(&"number-lines".to_string()));
+
+        let block = make_codeblock("x", vec!["python"], vec![("code-line-numbers", "1,3")]);
+        let (_, block) = generate_one(meta, block, revealjs()).await;
+        assert!(classes(&block).contains(&"number-lines".to_string()));
+        assert_eq!(
+            kv(&block, "code-line-numbers").map(String::as_str),
+            Some("1,3")
+        );
     }
 
     #[tokio::test]

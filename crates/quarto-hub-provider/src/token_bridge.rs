@@ -23,7 +23,7 @@ use quarto_mcp_launcher::{
 };
 
 use crate::ProviderError;
-use crate::token::{BearerFuture, TokenSource};
+use quarto_hub::dialer::{BearerFuture, TokenSource, TransportError};
 
 /// A frame on the helper's stdout. Matches the wire shape emitted by
 /// `ts-packages/quarto-hub-mcp/src/auth-stream/protocol.ts`.
@@ -219,7 +219,12 @@ impl NodeBridge {
 impl TokenSource for NodeBridge {
     fn fresh_bearer(&self) -> BearerFuture {
         let cache = self.cache.clone();
-        Box::pin(async move { cache.get().await })
+        Box::pin(async move {
+            cache.get().await.map_err(|err| match err {
+                ProviderError::Token(message) => TransportError::Token(message),
+                err => TransportError::Token(err.to_string()),
+            })
+        })
     }
 }
 

@@ -303,8 +303,16 @@ fn classify_div<'r>(
         return None;
     }
     let id = attr.0.as_str();
+    // Callout prefixes are `Block` categories, not floats: Q1's
+    // `parsefiguredivs.lua` skips them (`kind ~= "float"`). A real callout
+    // Div was already converted by `CalloutTransform`; one that remains
+    // (e.g. a plain `#nte-p` Div or `.callout-mytype`) stays a plain Div.
     reg.classify_cite_id(id)
+        .filter(|def| !CALLOUT_REF_TYPES.contains(&def.ref_type.as_str()))
 }
+
+/// Ref-type prefixes of callouts, which are not float categories.
+const CALLOUT_REF_TYPES: &[&str] = &["nte", "wrn", "tip", "imp", "cau"];
 
 /// Classify a Figure's attributes: if its id is a crossref target, return
 /// the matching [`RefTypeDef`].
@@ -1294,6 +1302,22 @@ mod tests {
 
     fn attr_id(id: &str) -> Attr {
         (id.to_string(), Vec::new(), LinkedHashMap::new()).into()
+    }
+
+    #[test]
+    fn classify_div_skips_callout_prefixes() {
+        let reg = RefTypeRegistry::builtin();
+        for id in ["nte-a", "wrn-a", "tip-a", "imp-a", "cau-a"] {
+            assert!(classify_div(&attr_id(id), &reg).is_none(), "{id}");
+        }
+        assert_eq!(
+            classify_div(&attr_id("fig-a"), &reg).unwrap().ref_type,
+            "fig"
+        );
+        assert_eq!(
+            classify_div(&attr_id("thm-a"), &reg).unwrap().ref_type,
+            "thm"
+        );
     }
 
     fn str_inline(s: &str) -> Inline {

@@ -7,7 +7,7 @@
 //! the process exits and the kernel reparents to PID 1.
 //!
 //! The test isolates kernel connection files via `JUPYTER_RUNTIME_DIR`
-//! (honored by `runtimelib::dirs::runtime_dir()`), watches that
+//! (honored by `jupyter_zmq_client::dirs::runtime_dir()`), watches that
 //! directory while the render runs to learn each kernel's ZeroMQ
 //! ports, and then asserts that after `record_capture` returns nothing
 //! is listening on those ports and no connection files remain.
