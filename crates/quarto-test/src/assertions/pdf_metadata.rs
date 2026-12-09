@@ -9,7 +9,7 @@
 use anyhow::{Context, Result, bail};
 use pdf_extract::{Document, Object};
 
-use super::{Assertion, VerifyContext};
+use super::{Assertion, Polarity, VerifyContext};
 
 /// Expected PDF document metadata (Info dictionary) fields to check.
 #[derive(Debug, Default, Clone)]
@@ -75,6 +75,16 @@ fn check_contains(field: &str, actual: Option<&str>, expected: &str, errors: &mu
 impl Assertion for EnsurePdfMetadata {
     fn name(&self) -> &str {
         "ensurePdfMetadata"
+    }
+
+    fn polarity(&self) -> Polarity {
+        Polarity {
+            positive: usize::from(self.expected.title.is_some())
+                + usize::from(self.expected.author.is_some())
+                + usize::from(self.expected.creator.is_some())
+                + self.expected.keywords.len(),
+            negative: 0,
+        }
     }
 
     fn verify(&self, context: &VerifyContext) -> Result<()> {
