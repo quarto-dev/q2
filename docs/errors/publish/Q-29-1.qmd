@@ -1,0 +1,61 @@
+---
+title: "Using rsconnect-python Credentials"
+description: "The publish uses a Posit Connect API key that rsconnect-python saved with `rsconnect add`."
+code: Q-29-1
+subsystem: publish
+status: complete
+since: "99.9.9"
+categories:
+  - publish
+---
+
+# `Q-29-1` — Using rsconnect-python Credentials
+
+> The publish uses a Posit Connect API key that rsconnect-python saved with `rsconnect add`.
+
+## What this means
+
+This is an informational message, not a problem. `quarto publish posit-connect`
+found no `--api-key` and no `CONNECT_SERVER` / `CONNECT_API_KEY` environment
+variables, so it used a server you saved earlier with
+[rsconnect-python](https://docs.posit.co/rsconnect-python/):
+
+```bash
+rsconnect add --server https://connect.example.com --name prod --api-key <key>
+```
+
+The message names the saved server's nickname and URL, so you can tell
+which account the content is published with.
+
+Quarto reads rsconnect-python's `servers.json` from the same place
+rsconnect-python keeps it:
+
+| Platform | File |
+|---|---|
+| macOS | `~/Library/Application Support/rsconnect-python/servers.json` |
+| Linux | `$XDG_CONFIG_HOME/rsconnect-python/servers.json`, or `~/.rsconnect-python/servers.json` |
+| Windows | `%APPDATA%\rsconnect-python\servers.json` |
+
+Quarto only reads this file. It uses the entries that hold a Posit Connect API
+key, and skips Posit Connect Cloud, shinyapps.io, Snowflake and OAuth-login
+entries.
+
+## How to quiet it
+
+Turn the message off for a project in `_quarto.yml`:
+
+```yaml
+diagnostics:
+  Q-29-1: off
+```
+
+Or pass `--quiet` to `quarto publish`, which hides all informational
+messages and progress, and keeps warnings and errors.
+
+To stop Quarto from reading rsconnect-python's servers at all, set
+`QUARTO_NO_RSCONNECT_PYTHON=1` in the environment.
+
+## Related
+
+- [`Q-29-2`](Q-29-2.qmd): rsconnect-python's server list could not be read.
+- [`Q-29-3`](Q-29-3.qmd): TLS settings saved by rsconnect-python are ignored.

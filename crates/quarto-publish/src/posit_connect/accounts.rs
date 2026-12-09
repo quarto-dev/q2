@@ -6,11 +6,19 @@
 //! 1. `--api-key` (+ `--server`, or the server of the existing
 //!    `_publish.yml` record): used for this run only, never saved.
 //! 2. `CONNECT_SERVER` + `CONNECT_API_KEY`.
-//! 3. Accounts saved in Q1's file,
-//!    `<quarto data dir>/publish/accounts/connect/accounts.json` — a JSON
-//!    array of `{username, server, key}`. q2 resolves the same data dir as
-//!    Q1, so accounts saved by either tool work for both. (P1 only
-//!    reads it; saving accounts comes with interactive login, P4.)
+//! 3. Saved credentials, from two places, in one pool:
+//!    - Q1's file, `<quarto data dir>/publish/accounts/connect/accounts.json`
+//!      — a JSON array of `{username, server, key}`. q2 resolves the same
+//!      data dir as Q1, so accounts saved by either tool work for both.
+//!      (P1 only reads it; saving accounts comes with interactive login,
+//!      P4.)
+//!    - rsconnect-python's `servers.json` ([`super::rsconnect_python`]),
+//!      the servers saved with `rsconnect add`. Read-only.
+//!
+//!    The same key for the same server in both counts once (the Q1
+//!    entry is kept). When several saved credentials fit, the one
+//!    rsconnect-python marks as its default wins; otherwise the publish
+//!    asks for `--server`.
 //!
 //! When the publish has a target server (from `--server`, or from the
 //! URL of an existing record), an environment or saved credential is
@@ -22,6 +30,8 @@
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+
+use super::rsconnect_python::{OauthOnlyServer, RsconnectServer};
 
 /// One saved account (Q1's `accounts.json` record shape).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -79,8 +89,12 @@ pub struct CredentialSources {
     pub env_server: Option<String>,
     /// `CONNECT_API_KEY`.
     pub env_api_key: Option<String>,
-    /// Saved accounts.
-    pub saved: Vec<ConnectAccount>,
+    /// Saved credentials: Q1's accounts first, then rsconnect-python's
+    /// servers (the order duplicates are resolved in).
+    pub saved: Vec<SavedCredential>,
+    /// rsconnect-python Connect entries with an OAuth login only, which
+    /// q2 can't use; named in the error when nothing else fits.
+    pub oauth_only: Vec<OauthOnlyServer>,
     /// `url` of the `_publish.yml` record being re-published, if any
     /// (a content URL under the server).
     pub target_url: Option<String>,
@@ -92,7 +106,76 @@ pub struct CredentialSources {
 pub enum CredentialOrigin {
     CommandLine,
     Environment,
-    Saved { username: String },
+    Saved(SavedSource),
+}
+
+/// Which tool saved a credential.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SavedSource {
+    /// Quarto 1's (or q2's) `accounts.json`.
+    Quarto1 { username: String },
+    /// rsconnect-python's `servers.json`.
+    RsconnectPython {
+        nickname: String,
+        /// `insecure: true` is set (q2 ignores it; Q-29-3).
+        insecure: bool,
+        /// A `ca_cert` is set (q2 ignores it; Q-29-3).
+        has_ca_cert: bool,
+        /// rsconnect-python's default server.
+        default: bool,
+    },
+}
+
+impl SavedSource {
+    /// `ann (Quarto 1)`, `prod (rsconnect-python)`.
+    fn label(&self) -> String {
+        match self {
+            SavedSource::Quarto1 { username } => format!("{username} (Quarto 1)"),
+            SavedSource::RsconnectPython { nickname, .. } => {
+                format!("{nickname} (rsconnect-python)")
+            }
+        }
+    }
+
+    fn is_rsconnect_default(&self) -> bool {
+        matches!(self, SavedSource::RsconnectPython { default: true, .. })
+    }
+}
+
+/// One saved credential, whichever tool saved it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedCredential {
+    /// As saved (normalized when compared).
+    pub server: String,
+    pub api_key: String,
+    pub source: SavedSource,
+}
+
+impl From<ConnectAccount> for SavedCredential {
+    fn from(a: ConnectAccount) -> Self {
+        Self {
+            server: a.server,
+            api_key: a.key,
+            source: SavedSource::Quarto1 {
+                username: a.username,
+            },
+        }
+    }
+}
+
+impl From<RsconnectServer> for SavedCredential {
+    fn from(s: RsconnectServer) -> Self {
+        Self {
+            server: s.url,
+            api_key: s.api_key,
+            source: SavedSource::RsconnectPython {
+                nickname: s.nickname,
+                insecure: s.insecure,
+                has_ca_cert: s.has_ca_cert,
+                default: s.default,
+            },
+        }
+    }
 }
 
 /// The credential a publish uses.
@@ -149,40 +232,73 @@ pub fn resolve_credential(src: &CredentialSources) -> Result<Credential, String>
         }
     }
 
-    // 3. Saved accounts.
-    let candidates: Vec<&ConnectAccount> = src
+    // 3. Saved credentials (Q1 and rsconnect-python, one pool). The
+    // same key for the same server counts once; the first (Q1) wins.
+    let mut candidates: Vec<&SavedCredential> = Vec::new();
+    for c in src
         .saved
         .iter()
-        .filter(|a| fits_target(&normalize_server(&a.server)))
-        .collect();
-    match candidates.as_slice() {
-        [one] => Ok(Credential {
-            server: normalize_server(&one.server),
-            api_key: one.key.clone(),
-            origin: CredentialOrigin::Saved {
-                username: one.username.clone(),
-            },
-        }),
-        [] => Err(no_credentials_message(
-            cli_server.as_deref().or(src.target_url.as_deref()),
-        )),
-        many => {
-            let list: Vec<String> = many
-                .iter()
-                .map(|a| format!("{} on {}", a.username, normalize_server(&a.server)))
-                .collect();
-            Err(format!(
-                "several saved Posit Connect accounts could be used ({}); pass --server to choose \
-                 (and --api-key if one server has several accounts)",
-                list.join(", ")
-            ))
+        .filter(|c| !c.api_key.is_empty() && fits_target(&normalize_server(&c.server)))
+    {
+        let server = normalize_server(&c.server);
+        if !candidates
+            .iter()
+            .any(|seen| normalize_server(&seen.server) == server && seen.api_key == c.api_key)
+        {
+            candidates.push(c);
         }
     }
+    let chosen = match candidates.as_slice() {
+        [one] => Some(*one),
+        [] => None,
+        many => {
+            let defaults: Vec<&&SavedCredential> = many
+                .iter()
+                .filter(|c| c.source.is_rsconnect_default())
+                .collect();
+            match defaults.as_slice() {
+                [one] => Some(**one),
+                _ => {
+                    let list: Vec<String> = many
+                        .iter()
+                        .map(|c| format!("{} on {}", c.source.label(), normalize_server(&c.server)))
+                        .collect();
+                    return Err(format!(
+                        "several saved Posit Connect accounts could be used ({}); pass --server \
+                         to choose (and --api-key if one server has several accounts)",
+                        list.join(", ")
+                    ));
+                }
+            }
+        }
+    };
+    if let Some(c) = chosen {
+        return Ok(Credential {
+            server: normalize_server(&c.server),
+            api_key: c.api_key.clone(),
+            origin: CredentialOrigin::Saved(c.source.clone()),
+        });
+    }
+
+    let target = cli_server.as_deref().or(src.target_url.as_deref());
+    if let Some(oauth) = src
+        .oauth_only
+        .iter()
+        .find(|o| fits_target(&normalize_server(&o.url)))
+    {
+        return Err(format!(
+            "{} (rsconnect-python) on {} uses an OAuth login, which q2 can't use yet; \
+             pass --api-key or set CONNECT_SERVER and CONNECT_API_KEY",
+            oauth.nickname,
+            normalize_server(&oauth.url)
+        ));
+    }
+    Err(no_credentials_message(target))
 }
 
 fn no_credentials_message(target: Option<&str>) -> String {
     let base = "no Posit Connect credentials found. Set CONNECT_SERVER and CONNECT_API_KEY, \
-                or pass --server and --api-key";
+                pass --server and --api-key, or save the server with `rsconnect add`";
     match target {
         Some(t) => format!("{base} (for {t})"),
         None => base.to_string(),
@@ -205,12 +321,25 @@ fn origin_of(url: &str) -> Option<String> {
 mod tests {
     use super::*;
 
-    fn acct(user: &str, server: &str) -> ConnectAccount {
+    fn acct(user: &str, server: &str) -> SavedCredential {
         ConnectAccount {
             username: user.into(),
             server: server.into(),
             key: format!("key-{user}"),
         }
+        .into()
+    }
+
+    fn rsc(nickname: &str, url: &str, key: &str, default: bool) -> SavedCredential {
+        RsconnectServer {
+            nickname: nickname.into(),
+            url: url.into(),
+            api_key: key.into(),
+            insecure: false,
+            has_ca_cert: false,
+            default,
+        }
+        .into()
     }
 
     #[test]
@@ -292,9 +421,9 @@ mod tests {
         let c = resolve_credential(&src).unwrap();
         assert_eq!(
             c.origin,
-            CredentialOrigin::Saved {
+            CredentialOrigin::Saved(SavedSource::Quarto1 {
                 username: "ann".into()
-            }
+            })
         );
     }
 
@@ -317,7 +446,7 @@ mod tests {
         };
         let err = resolve_credential(&src).unwrap_err();
         assert!(
-            err.contains("--server") && err.contains("ann on https://a/"),
+            err.contains("--server") && err.contains("ann (Quarto 1) on https://a/"),
             "{err}"
         );
     }
@@ -352,6 +481,166 @@ mod tests {
             err.contains("CONNECT_SERVER") && err.contains("CONNECT_API_KEY"),
             "{err}"
         );
+    }
+
+    #[test]
+    fn rsconnect_python_server_is_used_when_it_is_the_only_one() {
+        let src = CredentialSources {
+            saved: vec![rsc("prod", "https://c.example", "k", false)],
+            ..Default::default()
+        };
+        let c = resolve_credential(&src).unwrap();
+        assert_eq!(c.server, "https://c.example/");
+        assert_eq!(c.api_key, "k");
+        assert!(matches!(
+            c.origin,
+            CredentialOrigin::Saved(SavedSource::RsconnectPython { ref nickname, .. })
+                if nickname == "prod"
+        ));
+    }
+
+    #[test]
+    fn environment_still_wins_over_rsconnect_python() {
+        let src = CredentialSources {
+            env_server: Some("https://c.example".into()),
+            env_api_key: Some("ek".into()),
+            saved: vec![rsc("prod", "https://c.example", "k", true)],
+            ..Default::default()
+        };
+        assert_eq!(
+            resolve_credential(&src).unwrap().origin,
+            CredentialOrigin::Environment
+        );
+    }
+
+    #[test]
+    fn quarto1_and_rsconnect_python_share_one_pool() {
+        let src = CredentialSources {
+            saved: vec![
+                acct("ann", "https://a/"),
+                rsc("prod", "https://b", "k", false),
+            ],
+            ..Default::default()
+        };
+        let err = resolve_credential(&src).unwrap_err();
+        assert!(
+            err.contains("ann (Quarto 1) on https://a/")
+                && err.contains("prod (rsconnect-python) on https://b/"),
+            "{err}"
+        );
+        // --server picks among them.
+        let src = CredentialSources {
+            cli_server: Some("https://b".into()),
+            ..src
+        };
+        assert_eq!(resolve_credential(&src).unwrap().api_key, "k");
+    }
+
+    #[test]
+    fn the_same_key_saved_by_both_tools_counts_once() {
+        let src = CredentialSources {
+            saved: vec![
+                acct("ann", "https://c.example/"),
+                rsc("prod", "https://c.example", "key-ann", false),
+            ],
+            ..Default::default()
+        };
+        let c = resolve_credential(&src).unwrap();
+        // The Q1 entry is kept, so no rsconnect-python info is due.
+        assert_eq!(
+            c.origin,
+            CredentialOrigin::Saved(SavedSource::Quarto1 {
+                username: "ann".into()
+            })
+        );
+    }
+
+    #[test]
+    fn rsconnect_default_breaks_ties() {
+        let saved = vec![
+            acct("ann", "https://a/"),
+            rsc("dev", "https://b", "k-dev", false),
+            rsc("prod", "https://b", "k-prod", true),
+        ];
+        // No target: the default wins over everything that fits.
+        let src = CredentialSources {
+            saved: saved.clone(),
+            ..Default::default()
+        };
+        assert_eq!(resolve_credential(&src).unwrap().api_key, "k-prod");
+        // A target with two keys on it: the default one.
+        let src = CredentialSources {
+            target_url: Some("https://b/content/abc/".into()),
+            saved: saved.clone(),
+            ..Default::default()
+        };
+        assert_eq!(resolve_credential(&src).unwrap().api_key, "k-prod");
+        // A target the default does not belong to: it plays no part.
+        let src = CredentialSources {
+            cli_server: Some("https://a/".into()),
+            saved,
+            ..Default::default()
+        };
+        assert_eq!(resolve_credential(&src).unwrap().api_key, "key-ann");
+    }
+
+    #[test]
+    fn several_without_a_default_still_ask_for_server() {
+        let src = CredentialSources {
+            target_url: Some("https://b/content/abc/".into()),
+            saved: vec![
+                rsc("dev", "https://b", "k-dev", false),
+                rsc("prod", "https://b", "k-prod", false),
+            ],
+            ..Default::default()
+        };
+        let err = resolve_credential(&src).unwrap_err();
+        assert!(err.contains("dev (rsconnect-python)"), "{err}");
+    }
+
+    #[test]
+    fn rsconnect_server_under_a_path_prefix_matches_its_content_urls() {
+        let src = CredentialSources {
+            target_url: Some("https://c.example/rsc/content/abc/".into()),
+            saved: vec![
+                rsc("prefixed", "https://c.example/rsc", "k-p", false),
+                rsc("other", "https://x", "k-x", false),
+            ],
+            ..Default::default()
+        };
+        assert_eq!(resolve_credential(&src).unwrap().api_key, "k-p");
+    }
+
+    #[test]
+    fn an_oauth_only_entry_is_named_when_nothing_else_fits() {
+        let src = CredentialSources {
+            target_url: Some("https://sso.example/content/abc/".into()),
+            oauth_only: vec![OauthOnlyServer {
+                nickname: "sso".into(),
+                url: "https://sso.example".into(),
+            }],
+            ..Default::default()
+        };
+        let err = resolve_credential(&src).unwrap_err();
+        assert!(
+            err.contains("sso (rsconnect-python)") && err.contains("OAuth"),
+            "{err}"
+        );
+        // One for another server is not mentioned.
+        let src = CredentialSources {
+            target_url: Some("https://c.example/content/abc/".into()),
+            ..src
+        };
+        assert!(
+            !resolve_credential(&src).unwrap_err().contains("OAuth"),
+            "OAuth entry for another server must not be named"
+        );
+    }
+
+    #[test]
+    fn no_credentials_mentions_rsconnect_add() {
+        let err = resolve_credential(&CredentialSources::default()).unwrap_err();
+        assert!(err.contains("rsconnect add"), "{err}");
     }
 
     #[test]

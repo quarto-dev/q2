@@ -17,6 +17,8 @@ use serde::{Deserialize, Serialize};
 use std::io::Read;
 use std::sync::{Arc, Mutex};
 
+use quarto_core::diagnostic_policy::DiagnosticPolicy;
+
 use crate::types::{PublishEvent, PublishOutcome};
 
 /// Side-effect surface for a provider.
@@ -247,7 +249,13 @@ impl HttpResponse {
 /// out alongside the gh-pages `verify` step.
 pub struct NativeHost {
     json_output: bool,
-    /// Captured events for testing. None in production.
+    /// `--quiet`: drop events [`PublishEvent::hidden_by_quiet`] names.
+    quiet: bool,
+    /// The project's `diagnostics:` policy (`_quarto.yml`); coded
+    /// diagnostics it turns off are dropped.
+    policy: DiagnosticPolicy,
+    /// Captured events for testing. None in production. Only events
+    /// that pass the `quiet` / policy filters are captured.
     captured: Option<Arc<Mutex<Vec<PublishEvent>>>>,
 }
 
@@ -255,8 +263,35 @@ impl NativeHost {
     pub fn new(json_output: bool) -> Self {
         Self {
             json_output,
+            quiet: false,
+            policy: DiagnosticPolicy::default(),
             captured: None,
         }
+    }
+
+    /// Hide progress events, notes and `info` diagnostics (`--quiet`).
+    pub fn with_quiet(mut self, quiet: bool) -> Self {
+        self.quiet = quiet;
+        self
+    }
+
+    /// Drop coded diagnostics that `policy` turns off.
+    pub fn with_diagnostic_policy(mut self, policy: DiagnosticPolicy) -> Self {
+        self.policy = policy;
+        self
+    }
+
+    /// Whether `event` reaches the user (and the recording, if any).
+    pub fn should_emit(&self, event: &PublishEvent) -> bool {
+        if self.quiet && event.hidden_by_quiet() {
+            return false;
+        }
+        if let PublishEvent::Diagnostic { diagnostic } = event {
+            let mut one = vec![diagnostic.clone()];
+            self.policy.apply(&mut one);
+            return !one.is_empty();
+        }
+        true
     }
 
     /// Build a host that records every emitted event into a shared
@@ -266,8 +301,8 @@ impl NativeHost {
         let captured = Arc::new(Mutex::new(Vec::new()));
         (
             Self {
-                json_output: false,
                 captured: Some(captured.clone()),
+                ..Self::new(false)
             },
             captured,
         )
@@ -281,6 +316,15 @@ impl NativeHost {
     /// emitted shape without driving the trait.
     pub fn render_event(&self, event: &PublishEvent) -> String {
         if self.json_output {
+            // A diagnostic uses the same JSON shape as `--json-errors`
+            // elsewhere (`DiagnosticMessage::to_json`).
+            if let PublishEvent::Diagnostic { diagnostic } = event {
+                return serde_json::json!({
+                    "kind": "diagnostic",
+                    "diagnostic": diagnostic.to_json(),
+                })
+                .to_string();
+            }
             // NDJSON: one JSON object per line, no trailing newline
             // (the caller adds one).
             serde_json::to_string(event).unwrap_or_else(|e| {
@@ -313,6 +357,9 @@ impl NativeHost {
 #[async_trait]
 impl PublishHost for NativeHost {
     async fn emit(&self, event: PublishEvent) {
+        if !self.should_emit(&event) {
+            return;
+        }
         if let Some(captured) = &self.captured {
             captured.lock().unwrap().push(event.clone());
         }
@@ -485,6 +532,16 @@ fn human_event(event: &PublishEvent) -> String {
         DeployWaiting { url } => format!("Waiting for deploy to be live at {url}..."),
         DeployVerified { url } => format!("Deploy verified live at {url}."),
         Note { message } => message.clone(),
+        Diagnostic { diagnostic } => {
+            let style = quarto_util::output_style::get().stderr;
+            let options = quarto_error_reporting::TextRenderOptions::default()
+                .color(style.color)
+                .hyperlinks(style.hyperlinks);
+            diagnostic
+                .to_text_with_options(None, &options)
+                .trim_end()
+                .to_string()
+        }
     }
 }
 
@@ -538,6 +595,99 @@ fn human_outcome(outcome: &PublishOutcome) -> String {
 mod tests {
     use super::*;
     use crate::types::*;
+    use quarto_error_reporting::DiagnosticMessage;
+    use quarto_pandoc_types::{ConfigMapEntry, ConfigValue};
+    use quarto_source_map::{By, SourceInfo};
+
+    fn info(code: &str) -> PublishEvent {
+        PublishEvent::diagnostic(DiagnosticMessage::info(format!("info {code}")).with_code(code))
+    }
+
+    fn warning(code: &str) -> PublishEvent {
+        PublishEvent::diagnostic(
+            DiagnosticMessage::warning(format!("warning {code}")).with_code(code),
+        )
+    }
+
+    /// The policy of `diagnostics: { <code>: off }`.
+    fn policy_turning_off(code: &str) -> DiagnosticPolicy {
+        let src = || SourceInfo::generated(By::programmatic_config());
+        let meta = ConfigValue::new_map(
+            vec![ConfigMapEntry {
+                key: "diagnostics".into(),
+                key_source: src(),
+                value: ConfigValue::new_map(
+                    vec![ConfigMapEntry {
+                        key: code.into(),
+                        key_source: src(),
+                        value: ConfigValue::new_string("off", src()),
+                    }],
+                    src(),
+                ),
+            }],
+            src(),
+        );
+        let (policy, problems) = DiagnosticPolicy::from_metadata(&meta);
+        assert!(problems.is_empty(), "{problems:?}");
+        policy
+    }
+
+    #[test]
+    fn quiet_hides_progress_notes_and_info_but_not_warnings() {
+        let host = NativeHost::new(false).with_quiet(true);
+        assert!(!host.should_emit(&PublishEvent::RenderStart));
+        assert!(!host.should_emit(&PublishEvent::Note {
+            message: "m".into()
+        }));
+        assert!(!host.should_emit(&info("Q-29-1")));
+        assert!(host.should_emit(&warning("Q-29-2")));
+        let loud = NativeHost::new(false);
+        assert!(loud.should_emit(&PublishEvent::RenderStart));
+        assert!(loud.should_emit(&info("Q-29-1")));
+    }
+
+    #[test]
+    fn the_diagnostics_policy_drops_codes_it_turns_off() {
+        let host = NativeHost::new(false).with_diagnostic_policy(policy_turning_off("Q-29-1"));
+        assert!(!host.should_emit(&info("Q-29-1")));
+        assert!(host.should_emit(&warning("Q-29-2")));
+        assert!(host.should_emit(&PublishEvent::RenderStart));
+        // Errors are never suppressed.
+        let error = PublishEvent::diagnostic(DiagnosticMessage::error("e").with_code("Q-29-1"));
+        assert!(host.should_emit(&error));
+    }
+
+    #[test]
+    fn recording_captures_only_what_is_emitted() {
+        let (host, captured) = NativeHost::recording();
+        let host = host.with_quiet(true);
+        pollster::block_on(host.emit(info("Q-29-1")));
+        pollster::block_on(host.emit(warning("Q-29-2")));
+        let codes: Vec<_> = captured
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|e| match e {
+                PublishEvent::Diagnostic { diagnostic } => diagnostic.code.clone(),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(codes, vec!["Q-29-2"]);
+    }
+
+    #[test]
+    fn diagnostics_render_as_text_and_as_ndjson() {
+        let event = info("Q-29-1");
+        let text = NativeHost::new(false).render_event(&event);
+        assert!(text.contains("info Q-29-1"), "{text}");
+        assert!(text.contains("Q-29-1"), "{text}");
+        let line = NativeHost::new(true).render_event(&event);
+        assert!(!line.contains('\n'));
+        let v: serde_json::Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(v["kind"], "diagnostic");
+        assert_eq!(v["diagnostic"]["kind"], "info");
+        assert_eq!(v["diagnostic"]["code"], "Q-29-1");
+    }
 
     #[test]
     fn render_event_in_json_mode_emits_one_line_of_ndjson() {

@@ -481,13 +481,14 @@ impl PublishProvider for GhPagesProvider {
                     .await;
             }
             WaitOutcome::Broken => {
-                host.emit(PublishEvent::Note {
-                    message: format!(
+                // A warning, not a note, so `--quiet` still shows it.
+                host.emit(PublishEvent::diagnostic(
+                    quarto_error_reporting::DiagnosticMessage::warning(format!(
                         "Deploy poll failed for {nojekyll_url} \
                          (server returned a definitive error). \
                          Visit the URL to investigate."
-                    ),
-                })
+                    )),
+                ))
                 .await;
             }
             WaitOutcome::TimedOut => {

@@ -596,6 +596,11 @@ website:
             - errors/tex/Q-28-15.qmd
             - errors/tex/Q-28-16.qmd
             - errors/tex/Q-28-17.qmd
+        - section: "publish"
+          contents:
+            - errors/publish/Q-29-1.qmd
+            - errors/publish/Q-29-2.qmd
+            - errors/publish/Q-29-3.qmd
 
 format:
   html:
