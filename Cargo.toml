@@ -365,6 +365,7 @@ opt-level = "s"
 [profile.ci]
 inherits = "dev"
 debug = "line-tables-only"
+opt-level = 1  # timing experiment, bd-w2ktq4ms
 
 [profile.ci.package."*"]
 debug = false
