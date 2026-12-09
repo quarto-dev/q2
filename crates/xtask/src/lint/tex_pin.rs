@@ -143,7 +143,8 @@ pub fn check(workspace_root: &Path) -> Result<Vec<Violation>> {
         &mut violations,
     );
     // The mirror `setup-tex` retries from when the primary stalls (bd-eo2yetnp), pinned the same
-    // way. One equal to the primary is no fallback: a stalled primary stalls it too.
+    // way. One on the primary's host is no fallback: a stalled host stalls it too, whatever the
+    // path.
     let fallback = check_repository(
         &sources,
         "TINYTEX_FALLBACK_REPOSITORY",
@@ -152,14 +153,15 @@ pub fn check(workspace_root: &Path) -> Result<Vec<Violation>> {
         &mut violations,
     );
     if let (Some((p, _)), Some((f, line))) = (primary, fallback)
-        && p == f
+        && host(&p) == host(&f)
     {
+        let h = host(&p);
         violations.push(violation(
             workflow_path.clone(),
             line,
             format!(
-                "{WORKFLOW_REL}'s TINYTEX_FALLBACK_REPOSITORY is the same as TINYTEX_REPOSITORY \
-                 ({p:?}), so it cannot stand in when that mirror stalls"
+                "{WORKFLOW_REL}'s TINYTEX_FALLBACK_REPOSITORY {f:?} is on the same host as \
+                 TINYTEX_REPOSITORY ({h}), so it cannot stand in when that mirror stalls"
             ),
             Some("Pin a second mirror host (see dev-docs/tex.md)".to_string()),
         ));
@@ -249,15 +251,19 @@ fn check_repository(
     Some((repo, repo_line))
 }
 
-/// Whether `url`'s host is a CTAN redirector.
-fn is_redirector(url: &str) -> bool {
-    let host = url
-        .split_once("://")
+/// `url`'s host (with any port), lowercased: host names compare case-insensitively.
+fn host(url: &str) -> String {
+    url.split_once("://")
         .map_or(url, |(_, rest)| rest)
         .split('/')
         .next()
-        .unwrap_or("");
-    matches!(host, "mirror.ctan.org" | "mirrors.ctan.org")
+        .unwrap_or("")
+        .to_ascii_lowercase()
+}
+
+/// Whether `url`'s host is a CTAN redirector.
+fn is_redirector(url: &str) -> bool {
+    matches!(host(url).as_str(), "mirror.ctan.org" | "mirrors.ctan.org")
 }
 
 fn violation(
@@ -601,9 +607,32 @@ mod tests {
         assert!(
             violations
                 .iter()
-                .any(|v| v.message.contains("same as TINYTEX_REPOSITORY")),
+                .any(|v| v.message.contains("same host as TINYTEX_REPOSITORY")),
             "{violations:?}"
         );
+    }
+
+    /// Nor is another URL on the primary's host (a trailing slash, another path, other case).
+    #[test]
+    fn a_fallback_on_the_primary_host_is_flagged() {
+        let same_host = "https://Mirror.Example.edu/pub/CTAN/systems/texlive/tlnet/";
+        let violations = fallback_violations(Some(same_host), same_host, same_host);
+        assert!(
+            violations
+                .iter()
+                .any(|v| v.message.contains("same host as TINYTEX_REPOSITORY")),
+            "{violations:?}"
+        );
+    }
+
+    #[test]
+    fn hosts_are_compared_without_path_or_case() {
+        assert_eq!(
+            host("https://Mirror.Example.edu/a/b/"),
+            "mirror.example.edu"
+        );
+        assert_eq!(host("https://tlnet.yihui.org"), "tlnet.yihui.org");
+        assert_eq!(host("http://h.example.org:8080/t"), "h.example.org:8080");
     }
 
     /// Positive-direction check against the real tree.
