@@ -18,6 +18,10 @@ import SplitFrame from './SplitFrame';
 import ConfirmDialog from './ConfirmDialog';
 import FileActionErrorNotification from './FileActionErrorNotification';
 import FileActionHostFixture from '../embed/FileActionHostFixture';
+import { PartPlaceholder } from '../embed/ProjectPart';
+import { ProjectConnectionStatus } from '../embed/parts';
+import { ProjectProvider } from '../embed/ProjectProvider';
+import type { ProjectConnection } from '../embed/useProjectConnection';
 import './notifications.css';
 import {
   FilePlusIcon,
@@ -50,6 +54,25 @@ import {
   UndoIcon,
 } from './icons';
 import '../ui.css';
+
+const galleryConnection: ProjectConnection = {
+  project: {
+    id: 'gallery-project',
+    indexDocId: 'gallery-project-index',
+    syncServer: '/ws',
+    description: 'Gallery project',
+    createdAt: '2026-12-09T00:00:00.000Z',
+    lastAccessed: '2026-12-09T00:00:00.000Z',
+  },
+  files: [{ path: 'index.qmd', docId: 'gallery-index' }],
+  folders: [],
+  fileContents: new Map([['index.qmd', '# Gallery']]),
+  binaryFileVersions: new Map(),
+  identities: {},
+  captures: {},
+  isOnline: true,
+  error: null,
+};
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -303,6 +326,26 @@ export default function DevGalleryPage() {
       <Section title="File sidebar">
         <div style={{ height: 260, overflow: 'auto', border: '1px solid var(--border-color)' }}>
           <FileActionHostFixture sidebar />
+        </div>
+      </Section>
+
+      <Section title="Project part states">
+        <div data-testid="gallery-project-parts">
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 'var(--space-3)', height: 100 }}>
+            <PartPlaceholder part="document" state="connecting" />
+            <PartPlaceholder part="preview" state="error" />
+            <PartPlaceholder part="outline" state="empty" />
+          </div>
+          <div
+            data-testid="gallery-connection-status"
+            aria-label="Connection status example"
+            tabIndex={0}
+            style={{ height: 280, marginTop: 'var(--space-4)', overflow: 'auto' }}
+          >
+            <ProjectProvider connection={galleryConnection}>
+              <ProjectConnectionStatus />
+            </ProjectProvider>
+          </div>
         </div>
       </Section>
 

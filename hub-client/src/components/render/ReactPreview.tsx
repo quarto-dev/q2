@@ -23,6 +23,7 @@ import { usePreference } from '../../hooks/usePreference';
 import { useScrollSync } from '../../hooks/useScrollSync';
 import { perfNow, perfSegment, perfMark } from '../../utils/perfCounters';
 import type { Q2PreviewIframeHandle } from '@quarto/preview-renderer/iframe/Q2PreviewIframe';
+import { ProjectLinkPolicyProvider } from '@quarto/preview-renderer/q2-preview';
 import ReactRenderer from './ReactRenderer';
 
 /**
@@ -90,7 +91,7 @@ interface PreviewProps {
   editorHasFocusRef: React.RefObject<boolean>;
   onExplicitEditorNavigation?: () => void;
   onFileChange: (file: FileEntry, anchor?: string) => void;
-  onOpenNewFileDialog: (initialFilename: string) => void;
+  onOpenNewFileDialog?: (initialFilename: string) => void;
   onDiagnosticsChange: (diagnostics: Diagnostic[]) => void;
   /**
    * Reports the active page's outstanding editorial comments
@@ -718,6 +719,12 @@ export default function ReactPreview({
     if (commitStatusTimerRef.current !== null) clearTimeout(commitStatusTimerRef.current);
   }, []);
 
+  const projectLinkPolicy = useMemo(() => ({
+    currentFilePath: currentFile?.path ?? '',
+    projectFilePaths: files.map((file) => file.path),
+    allowCreateDocument: onOpenNewFileDialog !== undefined,
+  }), [currentFile?.path, files, onOpenNewFileDialog]);
+
   // Handler for cross-document navigation
   const handleNavigateToDocument = useCallback(
     (targetPath: string, anchor: string | null) => {
@@ -732,7 +739,7 @@ export default function ReactPreview({
         // Non-existent file - open create dialog with pre-filled name
         // Strip leading slash for the dialog
         const filename = targetPath.startsWith('/') ? targetPath.slice(1) : targetPath;
-        onOpenNewFileDialog(filename);
+        onOpenNewFileDialog?.(filename);
       }
     },
     [files, onFileChange, onOpenNewFileDialog]
@@ -966,31 +973,33 @@ export default function ReactPreview({
       <CommitStatusBulb status={commitError ? 'idle' : commitStatus} />
       <div style={{ flex: 1, position: 'relative', overflow: 'hidden', background: '#f4f4f4' }}>
         {rendered.astJson && (previewState === 'GOOD' || previewState === 'ERROR_FROM_GOOD') ? (
-          <ReactRenderer
-            astJson={rendered.astJson}
-            currentFilePath={currentFile?.path ?? ''}
-            files={files}
-            fileContents={fileContents}
-            onNavigateToDocument={handleNavigateToDocument}
-            setAst={handleSetAst}
-            currentSlideIndex={currentSlideIndex}
-            onSlideChange={onSlideChange}
-            format={format}
-            themeFingerprint={themeFingerprint}
-            renderedContent={rendered.renderedContent}
-            untransformedAstJson={rendered.untransformedAstJson}
-            currentActor={getAuthorId()}
-            commentsMode={commentsMode}
-            renderComponents={renderComponents}
-            unlockNestingCursor={unlockNestingCursor}
-            richText={richText}
-            editingDisabled={!previewEditing}
-            nestedEditBuffers={nestedEditBuffers}
-            scrollHandleRef={previewScrollRef}
-            onPreviewScroll={handlePreviewScroll}
-            onPreviewClickAtLine={revealEditorLine}
-            onAstRendered={handleAstRendered}
-          />
+          <ProjectLinkPolicyProvider value={projectLinkPolicy}>
+            <ReactRenderer
+              astJson={rendered.astJson}
+              currentFilePath={currentFile?.path ?? ''}
+              files={files}
+              fileContents={fileContents}
+              onNavigateToDocument={handleNavigateToDocument}
+              setAst={handleSetAst}
+              currentSlideIndex={currentSlideIndex}
+              onSlideChange={onSlideChange}
+              format={format}
+              themeFingerprint={themeFingerprint}
+              renderedContent={rendered.renderedContent}
+              untransformedAstJson={rendered.untransformedAstJson}
+              currentActor={getAuthorId()}
+              commentsMode={commentsMode}
+              renderComponents={renderComponents}
+              unlockNestingCursor={unlockNestingCursor}
+              richText={richText}
+              editingDisabled={!previewEditing}
+              nestedEditBuffers={nestedEditBuffers}
+              scrollHandleRef={previewScrollRef}
+              onPreviewScroll={handlePreviewScroll}
+              onPreviewClickAtLine={revealEditorLine}
+              onAstRendered={handleAstRendered}
+            />
+          </ProjectLinkPolicyProvider>
         ) : previewState === 'ERROR_AT_START' && currentError ? (
           <div style={{ padding: '20px', color: 'red' }}>
             <strong>Render Error</strong>

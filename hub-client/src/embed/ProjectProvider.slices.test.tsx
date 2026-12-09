@@ -158,7 +158,14 @@ function SessionCapture() {
 
 function connectionWith(files: FileEntry[]): ProjectConnection {
   return {
-    project: null,
+    project: {
+      id: 'project-slices',
+      indexDocId: 'project-slices-index',
+      syncServer: '/ws',
+      description: 'Slice project',
+      createdAt: '2026-12-09T00:00:00.000Z',
+      lastAccessed: '2026-12-09T00:00:00.000Z',
+    },
     files,
     folders: [],
     fileContents: new Map([['index.qmd', '# Live']]),

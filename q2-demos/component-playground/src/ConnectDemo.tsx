@@ -22,6 +22,8 @@ import {
   openPrintableDocument,
   usePreference,
   useProject,
+  useProjectEditorRegistration,
+  useProjectReplay,
   type RenderComment,
   type SplitFrameHandle,
 } from 'hub-client/src/embed';
@@ -275,7 +277,8 @@ function ConnectPage() {
   const splitFrame = useRef<SplitFrameHandle>(null);
   const [split, setSplit] = useState(0.5);
   const [sidebar, setSidebar] = useState(true);
-  const [authors, setAuthors] = useState(false);
+  const { attributionOn: authors } = useProjectReplay();
+  const { setAttributionOn: setAuthors } = useProjectEditorRegistration();
   const [gutter, setGutter] = useState(true);
   const [previewEditing, setPreviewEditing] = usePreference('previewEditing');
   // Fullscreen: the preview alone fills the page, as in hub-client.
@@ -371,7 +374,6 @@ function ConnectPage() {
                   renderComponents={RENDER_COMPONENTS}
                   onCommentsChange={setComments}
                   onFormatChange={setFormat}
-                  authors={authors}
                 />
               }
               onFractionChange={setSplit}

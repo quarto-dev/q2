@@ -173,6 +173,7 @@ interface UpdateAstPayload {
      */
     assetManifest?: Record<string, string>;
     projectFilePaths?: readonly string[];
+    allowCreateDocument?: boolean;
     pendingAnchor?: string | null;
     pendingAnchorEpoch?: number;
     renderedContent?: string;
@@ -318,6 +319,7 @@ function updateAst(payload: UpdateAstPayload) {
         currentFilePath,
         assetManifest,
         projectFilePaths,
+        allowCreateDocument,
         pendingAnchor,
         pendingAnchorEpoch,
         renderedContent,
@@ -345,6 +347,7 @@ function updateAst(payload: UpdateAstPayload) {
                 currentFilePath={currentFilePath}
                 assetManifest={assetManifest ?? {}}
                 projectFilePaths={projectFilePaths}
+                allowCreateDocument={allowCreateDocument}
                 pendingAnchor={pendingAnchor}
                 pendingAnchorEpoch={pendingAnchorEpoch}
                 renderedContent={renderedContent}

@@ -1,8 +1,9 @@
-import { useMemo, useRef, useCallback, Component } from 'react';
+import { useMemo, useRef, useCallback, useContext, Component } from 'react';
 import type { ReactNode, Ref } from 'react';
 import type { FileEntry } from '@quarto/preview-renderer/types/project';
 import { Q2DebugIframe } from './q2-debug/Q2DebugIframe';
 import { Q2PreviewIframe, type Q2PreviewIframeHandle } from '@quarto/preview-renderer/iframe/Q2PreviewIframe';
+import { ProjectLinkPolicyContext } from '@quarto/preview-renderer/q2-preview';
 import { Q2SandboxedPreviewIframe } from './q2-sandboxed-preview/Q2SandboxedPreviewIframe';
 import { SlideAst } from './ReactAstSlideRenderer';
 import { transpileTSX } from '@quarto/preview-renderer/utils/tsxTranspiler';
@@ -287,6 +288,7 @@ function ReactRenderer({
     return componentsCode;
   }, [componentPathsKey, currentFilePath, renderComponents]);
 
+  const projectLinkPolicy = useContext(ProjectLinkPolicyContext);
   const localEditor = resolveEditorRuntime().kind === 'local-editor';
   const sandboxedPreview = format === 'q2-sandboxed-preview' ||
     (localEditor && LOCAL_SANDBOXED_PREVIEW_FORMATS.has(format));
@@ -319,6 +321,8 @@ function ReactRenderer({
             setAst={stableSetAst}
             customComponentsCode={customComponentsCode}
             themeFingerprint={themeFingerprint}
+            projectFilePaths={projectLinkPolicy.projectFilePaths}
+            allowCreateDocument={projectLinkPolicy.allowCreateDocument}
             renderedContent={renderedContent}
             untransformedAstJson={untransformedAstJson}
             currentActor={currentActor}

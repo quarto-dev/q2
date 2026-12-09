@@ -109,6 +109,34 @@ describe('Q2SandboxedPreviewIframe', () => {
     });
   });
 
+  it.each([false, true])('posts allowCreateDocument=%s in UPDATE_AST', async (allowCreateDocument) => {
+    const { iframe, postMessage } = renderIframe({ allowCreateDocument });
+    signalIframeReady(iframe);
+
+    await waitFor(() => {
+      const updateAst = postMessage.mock.calls.find(
+        ([msg]) => (msg as { type?: string }).type === 'UPDATE_AST',
+      );
+      expect(updateAst).toBeDefined();
+      const payload = (updateAst![0] as { payload: Record<string, unknown> }).payload;
+      expect(payload.allowCreateDocument).toBe(allowCreateDocument);
+    });
+  });
+
+  it('defaults allowCreateDocument to true for standalone callers', async () => {
+    const { iframe, postMessage } = renderIframe();
+    signalIframeReady(iframe);
+
+    await waitFor(() => {
+      const updateAst = postMessage.mock.calls.find(
+        ([msg]) => (msg as { type?: string }).type === 'UPDATE_AST',
+      );
+      expect(updateAst).toBeDefined();
+      const payload = (updateAst![0] as { payload: Record<string, unknown> }).payload;
+      expect(payload.allowCreateDocument).toBe(true);
+    });
+  });
+
   it('ships a proxy-URL asset manifest in the UPDATE_AST payload', async () => {
     const astJson = JSON.stringify({
       blocks: [
@@ -341,6 +369,7 @@ describe('Q2SandboxedPreviewIframe', () => {
           'currentFilePath',
           'assetManifest',
           'projectFilePaths',
+          'allowCreateDocument',
           'pendingAnchor',
           'pendingAnchorEpoch',
           'renderedContent',

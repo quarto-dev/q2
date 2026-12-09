@@ -35,6 +35,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render } from '@testing-library/react';
+import { ProjectLinkPolicyProvider } from '@quarto/preview-renderer/q2-preview';
 
 const capturedAstIframeProps: any[] = [];
 const capturedPreviewIframeProps: any[] = [];
@@ -241,8 +242,37 @@ describe('ReactRenderer format routing', () => {
   it('routes q2-sandboxed-preview through Q2SandboxedPreviewIframe only', () => {
     mountForRouting('q2-sandboxed-preview');
     expect(capturedSandboxedIframeProps.length).toBeGreaterThan(0);
+    expect(capturedSandboxedIframeProps.at(-1)?.allowCreateDocument).toBe(true);
     expect(capturedPreviewIframeProps.length).toBe(0);
     expect(capturedAstIframeProps.length).toBe(0);
+  });
+
+  it('forwards both project link creation policies to the sandboxed iframe', () => {
+    const renderer = (allowCreateDocument: boolean) => (
+      <ProjectLinkPolicyProvider
+        value={{
+          currentFilePath: '/project/index.qmd',
+          projectFilePaths: ['index.qmd', 'about.qmd'],
+          allowCreateDocument,
+        }}
+      >
+        <ReactRenderer
+          astJson={EMPTY_AST}
+          currentFilePath="/project/index.qmd"
+          files={[]}
+          fileContents={new Map()}
+          onNavigateToDocument={() => {}}
+          setAst={() => {}}
+          format="q2-sandboxed-preview"
+        />
+      </ProjectLinkPolicyProvider>
+    );
+    const { rerender } = render(renderer(false));
+    expect(capturedSandboxedIframeProps.at(-1)?.allowCreateDocument).toBe(false);
+    expect(capturedSandboxedIframeProps.at(-1)?.projectFilePaths).toEqual(['index.qmd', 'about.qmd']);
+
+    rerender(renderer(true));
+    expect(capturedSandboxedIframeProps.at(-1)?.allowCreateDocument).toBe(true);
   });
 
   it('routes q2-preview through Q2PreviewIframe (Plan 2A item 12)', () => {

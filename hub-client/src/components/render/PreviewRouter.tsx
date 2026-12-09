@@ -48,7 +48,7 @@ interface PreviewRouterProps {
   editorHasFocusRef: React.RefObject<boolean>;
   onExplicitEditorNavigation?: () => void;
   onFileChange: (file: FileEntry, anchor?: string) => void;
-  onOpenNewFileDialog: (initialFilename: string) => void;
+  onOpenNewFileDialog?: (initialFilename: string) => void;
   onDiagnosticsChange: (diagnostics: Diagnostic[]) => void;
   onWasmStatusChange?: (status: 'loading' | 'ready' | 'error', error: string | null) => void;
   onRegisterScrollToLine?: (fn: (line: number) => void) => void;

@@ -52,7 +52,11 @@ export interface ProjectPresence {
 export interface ProjectReplay {
   state: ReplayState;
   controls: ReplayControls;
+  attributionOn: boolean;
+  commentsMode: CommentsMode;
 }
+
+export type CommentsMode = 'expand' | 'show' | 'hide';
 
 export interface ProjectPreviewStatus {
   format: string | null;
@@ -68,6 +72,7 @@ export interface ProjectPreviewOutput {
   comments: RenderComment[];
   astJson: string | null;
   currentSlideIndex: number;
+  contentVersion: number;
 }
 
 export type ProjectContextValue = ProjectConnection &
@@ -100,6 +105,8 @@ export interface ProjectEditorRegistration {
   setPreviewMode: (mode: PreviewMode) => void;
   setWasmStatus: (status: 'loading' | 'ready' | 'error', error: string | null) => void;
   setAttributionGenerating: (generating: boolean) => void;
+  setAttributionOn: (enabled: boolean) => void;
+  setCommentsMode: (mode: CommentsMode) => void;
   editorRef: RefObject<Monaco.editor.IStandaloneCodeEditor | null>;
   editorHandleRef: RefObject<DocumentEditorHandle | null>;
   editorHasFocusRef: RefObject<boolean>;
@@ -223,7 +230,8 @@ function ProjectSessionProvider({
   const [editor, setEditorState] = useState<Monaco.editor.IStandaloneCodeEditor | null>(null);
   const [diagnostics, setDiagnostics] = useState<Diagnostic[]>([]);
   const [comments, setCommentsState] = useState<RenderComment[]>([]);
-  const [astJson, setAstJson] = useState<string | null>(null);
+  const [astJson, setAstJsonState] = useState<string | null>(null);
+  const [contentVersion, setContentVersion] = useState(0);
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
   const [format, setFormat] = useState<string | null>(null);
   const [previewMode, setPreviewModeState] = useState<PreviewMode>({ mode: 'dom' });
@@ -231,6 +239,8 @@ function ProjectSessionProvider({
   const [wasmError, setWasmError] = useState<string | null>(null);
   const [outstandingCommentCount, setOutstandingCommentCount] = useState(0);
   const [attributionGenerating, setAttributionGenerating] = useState(false);
+  const [attributionOn, setAttributionOn] = useState(false);
+  const [commentsMode, setCommentsMode] = useState<CommentsMode>('show');
 
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
   const editorHandleRef = useRef<DocumentEditorHandle | null>(null);
@@ -363,6 +373,10 @@ function ProjectSessionProvider({
   const setComments = useCallback((next: RenderComment[]) => {
     setCommentsState(next);
     setOutstandingCommentCount(next.length);
+  }, []);
+  const setAstJson = useCallback((next: string | null) => {
+    setAstJsonState(next);
+    setContentVersion((version) => version + 1);
   }, []);
   const setPreviewMode = useCallback((next: PreviewMode) => {
     setPreviewModeState((previous) => equalPreviewMode(previous, next) ? previous : next);
@@ -535,7 +549,12 @@ function ProjectSessionProvider({
   }), [currentFile, openFile, editor]);
   const contentValue = useMemo(() => ({ content, fileContents }), [content, fileContents]);
   const presenceValue = useMemo(() => ({ remoteUsers }), [remoteUsers]);
-  const replayValue = useMemo(() => ({ state: replayState, controls: replayControls }), [replayState, replayControls]);
+  const replayValue = useMemo(() => ({
+    state: replayState,
+    controls: replayControls,
+    attributionOn,
+    commentsMode,
+  }), [replayState, replayControls, attributionOn, commentsMode]);
   const previewStatusValue = useMemo<ProjectPreviewStatus>(() => ({
     format,
     previewMode,
@@ -549,7 +568,8 @@ function ProjectSessionProvider({
     comments,
     astJson,
     currentSlideIndex,
-  }), [diagnostics, comments, astJson, currentSlideIndex]);
+    contentVersion,
+  }), [diagnostics, comments, astJson, currentSlideIndex, contentVersion]);
   const registration = useMemo<ProjectEditorRegistration>(() => ({
     setContent,
     setRemoteUsers,
@@ -564,6 +584,8 @@ function ProjectSessionProvider({
     setPreviewMode,
     setWasmStatus,
     setAttributionGenerating,
+    setAttributionOn,
+    setCommentsMode,
     editorRef,
     editorHandleRef,
     editorHasFocusRef,
@@ -577,6 +599,7 @@ function ProjectSessionProvider({
     unregisterEditor,
     cancelViewStateRestore,
     setComments,
+    setAstJson,
     setPreviewMode,
     setWasmStatus,
     replayActiveRef,

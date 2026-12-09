@@ -54,7 +54,7 @@ interface PreviewProps {
   editorHasFocusRef: React.RefObject<boolean>;
   onExplicitEditorNavigation?: () => void;
   onFileChange: (file: FileEntry, anchor?: string) => void;
-  onOpenNewFileDialog: (initialFilename: string) => void;
+  onOpenNewFileDialog?: (initialFilename: string) => void;
   onDiagnosticsChange: (diagnostics: Diagnostic[]) => void;
   /**
    * Path → recorded engine capture sidecar entry (bd-uy4uygha). The active
@@ -255,7 +255,7 @@ export default function Preview({
         // Non-existent file - open create dialog with pre-filled name
         // Strip leading slash for the dialog
         const filename = targetPath.startsWith('/') ? targetPath.slice(1) : targetPath;
-        onOpenNewFileDialog(filename);
+        onOpenNewFileDialog?.(filename);
       }
     },
     [files, onFileChange, onOpenNewFileDialog]
@@ -423,6 +423,7 @@ export default function Preview({
             html={renderedHtml}
             currentFilePath={currentFile?.path ?? ''}
             projectFilePaths={projectFilePaths}
+            allowCreateDocument={onOpenNewFileDialog !== undefined}
             onNavigateToDocument={handleNavigateToDocument}
             onScroll={handlePreviewScroll}
             onClick={handlePreviewClick}

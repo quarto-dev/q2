@@ -29,6 +29,7 @@ interface Q2SandboxedPreviewIframeProps {
    */
   themeFingerprint?: string | null;
   projectFilePaths?: readonly string[];
+  allowCreateDocument?: boolean;
   pendingAnchor?: string | null;
   pendingAnchorEpoch?: number;
   renderedContent?: string;
@@ -102,6 +103,7 @@ export function Q2SandboxedPreviewIframe({
   customComponentsCode,
   themeFingerprint,
   projectFilePaths,
+  allowCreateDocument = true,
   pendingAnchor,
   pendingAnchorEpoch,
   renderedContent,
@@ -278,6 +280,7 @@ export function Q2SandboxedPreviewIframe({
           currentFilePath,
           assetManifest,
           projectFilePaths,
+          allowCreateDocument,
           pendingAnchor,
           pendingAnchorEpoch,
           renderedContent,
@@ -298,6 +301,7 @@ export function Q2SandboxedPreviewIframe({
     currentFilePath,
     assetManifest,
     projectFilePaths,
+    allowCreateDocument,
     pendingAnchor,
     pendingAnchorEpoch,
     renderedContent,

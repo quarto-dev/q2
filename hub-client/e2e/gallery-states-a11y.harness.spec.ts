@@ -75,4 +75,12 @@ for (const theme of THEMES) {
     await expect(page.locator('[data-testid="gallery-error-notifications"] [role="alert"]')).toHaveCount(2);
     await expectNoBlockingViolations(page, '[data-testid="gallery-error-notifications"]');
   });
+
+  test(`axe: gallery project part states — ${theme} theme`, async ({ page }) => {
+    await bootHarness(page, 'gallery', 'text=Component gallery', theme as Theme);
+    await expect(page.locator('.project-part-placeholder')).toHaveCount(3);
+    await expect(page.getByRole('status', { name: 'Loading document' })).toBeVisible();
+    await expect(page.getByTestId('gallery-connection-status')).toBeVisible();
+    await expectNoBlockingViolations(page, '[data-testid="gallery-project-parts"]');
+  });
 }

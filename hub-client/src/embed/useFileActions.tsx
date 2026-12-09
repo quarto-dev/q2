@@ -701,6 +701,10 @@ export function useFileActions(): FileActions {
   return context;
 }
 
+export function useOptionalFileActions(): FileActions | null {
+  return useContext(FileActionsContext);
+}
+
 export function useFileActionCapabilities(): FileActionCapabilities {
   const context = useContext(FileActionCapabilitiesContext);
   if (!context) throw new Error('File-action parts require a FileActionsProvider.');

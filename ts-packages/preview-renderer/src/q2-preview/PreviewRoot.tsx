@@ -31,6 +31,7 @@ import { NoteNumberingContext } from './NoteNumberingContext';
 import { RevealDeck } from './RevealDeck';
 import { DashboardDocument } from './custom/dashboard/DashboardDocument';
 import { installLinkHandlers } from '../utils/iframeLinkHandlers';
+import { ProjectLinkPolicyProvider } from './ProjectLinkPolicyContext';
 import { installCodeCopy } from '../utils/codeCopy';
 import { installCodeAnnotations } from '../utils/codeAnnotations';
 import { buildNestingCommitDestination, buildNestingSurfaces, parentSurface, childSurfaceToward, childSurfaceTowardLine, topBlockR0, depthOfSurface, relocateSurface, surfaceAtLine } from './nestingNav';
@@ -143,6 +144,7 @@ export interface PreviewRootProps {
     assetManifest: Record<string, string>;
     /** Phase F.1: forwarded into `installLinkHandlers`. */
     projectFilePaths?: readonly string[];
+    allowCreateDocument?: boolean;
     /** Phase F.1: post-render scroll target (no leading `#`). */
     pendingAnchor?: string | null;
     /** Phase F.1: monotonic epoch — scroll fires when this advances. */
@@ -1624,30 +1626,36 @@ export function PreviewRoot(props: PreviewRootProps) {
                 query outer blocks from other parts of the page. The div is a
                 transparent pass-through with no visual effect. */}
             <div ref={previewHostRef} style={{ display: 'contents' }}>
-                <CurrentActorContext.Provider value={props.currentActor ?? null}>
-                    <AssetManifestContext.Provider value={props.assetManifest}>
-                        <NoteNumberingContext.Provider value={noteNumbers}>
-                            {isSlides && parsed ? (
-                                <RevealDeck
-                                    ast={parsed}
-                                    registry={mergedPreviewRegistry}
-                                    currentFilePath={props.currentFilePath}
-                                    onNavigateToDocument={props.onNavigateToDocument}
-                                    registerSlideNavigator={props.registerSlideNavigator}
-                                    onSlideChange={props.onSlideChange}
-                                />
-                            ) : (
-                                <Ast
-                                    {...astProps}
-                                    currentFilePath={props.currentFilePath}
-                                    onNavigateToDocument={props.onNavigateToDocument}
-                                    setAst={props.setAst}
-                                    registry={shellRegistry}
-                                />
-                            )}
-                        </NoteNumberingContext.Provider>
-                    </AssetManifestContext.Provider>
-                </CurrentActorContext.Provider>
+                <ProjectLinkPolicyProvider value={{
+                    currentFilePath: props.currentFilePath,
+                    projectFilePaths: props.projectFilePaths,
+                    allowCreateDocument: props.allowCreateDocument ?? true,
+                }}>
+                    <CurrentActorContext.Provider value={props.currentActor ?? null}>
+                        <AssetManifestContext.Provider value={props.assetManifest}>
+                            <NoteNumberingContext.Provider value={noteNumbers}>
+                                {isSlides && parsed ? (
+                                    <RevealDeck
+                                        ast={parsed}
+                                        registry={mergedPreviewRegistry}
+                                        currentFilePath={props.currentFilePath}
+                                        onNavigateToDocument={props.onNavigateToDocument}
+                                        registerSlideNavigator={props.registerSlideNavigator}
+                                        onSlideChange={props.onSlideChange}
+                                    />
+                                ) : (
+                                    <Ast
+                                        {...astProps}
+                                        currentFilePath={props.currentFilePath}
+                                        onNavigateToDocument={props.onNavigateToDocument}
+                                        setAst={props.setAst}
+                                        registry={shellRegistry}
+                                    />
+                                )}
+                            </NoteNumberingContext.Provider>
+                        </AssetManifestContext.Provider>
+                    </CurrentActorContext.Provider>
+                </ProjectLinkPolicyProvider>
             </div>
         </PreviewContext.Provider>
     );

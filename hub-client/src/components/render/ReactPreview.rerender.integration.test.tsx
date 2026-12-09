@@ -24,6 +24,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, waitFor } from '@testing-library/react';
 import React from 'react';
+import { ProjectLinkPolicyContext } from '@quarto/preview-renderer/q2-preview';
 
 // --- WASM renderer: spies. `vi.hoisted` so the (hoisted) `vi.mock`
 //     factory below can reference them. `renderPageForPreview` is the
@@ -70,8 +71,13 @@ vi.mock('../../hooks/usePreference', () => ({
 
 // Don't mount the real iframe renderer — this test is about the render
 // trigger, not the downstream display.
+const capturedRendererProps = vi.hoisted(() => [] as any[]);
 vi.mock('./ReactRenderer', () => ({
-  default: () => <div data-testid="react-renderer" />,
+  default: (props: any) => {
+    const projectLinkPolicy = React.useContext(ProjectLinkPolicyContext);
+    capturedRendererProps.push({ ...props, projectLinkPolicy });
+    return <div data-testid="react-renderer" />;
+  },
 }));
 
 import ReactPreview from './ReactPreview';
@@ -99,6 +105,7 @@ describe('ReactPreview re-render on sibling change (bd-4jjckvwt)', () => {
   beforeEach(() => {
     renderPageInProjectWithAttribution.mockClear();
     renderPageForPreview.mockClear();
+    capturedRendererProps.length = 0;
     attribution.current = { payload: null, generating: false, pending: false };
   });
 
@@ -157,5 +164,29 @@ describe('ReactPreview re-render on sibling change (bd-4jjckvwt)', () => {
     rerender(<ReactPreview {...props} attributionOn content={nextContent} />);
     await waitFor(() => expect(renderPageInProjectWithAttribution).toHaveBeenCalledTimes(2));
     expect(renderPageInProjectWithAttribution.mock.calls[1]).toContain('{"step":2}');
+  });
+
+  it('opens the create dialog for unresolved links only when the capability exists', async () => {
+    const onOpenNewFileDialog = vi.fn();
+    const props = {
+      ...baseProps(new Map([['slides.qmd', 'x']])),
+      files: [{ path: 'slides.qmd', name: 'slides.qmd' } as any],
+    };
+    const { unmount } = render(<ReactPreview {...props} onOpenNewFileDialog={onOpenNewFileDialog} />);
+    await waitFor(() => expect(capturedRendererProps.length).toBeGreaterThan(0));
+    expect(capturedRendererProps.at(-1).projectLinkPolicy).toEqual({
+      currentFilePath: 'slides.qmd',
+      projectFilePaths: ['slides.qmd'],
+      allowCreateDocument: true,
+    });
+    capturedRendererProps.at(-1).onNavigateToDocument('missing.qmd', null);
+    expect(onOpenNewFileDialog).toHaveBeenCalledWith('missing.qmd');
+    unmount();
+
+    const { onOpenNewFileDialog: _onOpenNewFileDialog, ...withoutCreate } = props;
+    render(<ReactPreview {...withoutCreate} />);
+    await waitFor(() => expect(capturedRendererProps.length).toBeGreaterThan(0));
+    expect(capturedRendererProps.at(-1).projectLinkPolicy.allowCreateDocument).toBe(false);
+    expect(() => capturedRendererProps.at(-1).onNavigateToDocument('other.qmd', null)).not.toThrow();
   });
 });

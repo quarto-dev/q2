@@ -121,6 +121,7 @@ vi.mock('@monaco-editor/react', async () => {
       h.cursorPositionListener = listener;
     },
     getDomNode: () => h.editorDomNode,
+    getContainerDomNode: () => h.editorDomNode,
     getTargetAtClientPoint: () => ({ position: h.editorPosition }),
     getPosition: () => h.editorPosition,
     saveViewState: () => null,

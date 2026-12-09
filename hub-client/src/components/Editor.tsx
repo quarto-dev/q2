@@ -2,7 +2,6 @@ import { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { initialsFor } from '../utils/facepile';
 import { DiffEditor } from '@monaco-editor/react';
-import type * as Monaco from 'monaco-editor';
 import type { ProjectEntry, FileEntry } from '@quarto/preview-renderer/types/project';
 import { isBinaryExtension, isImageExtension, isSourceFile } from '@quarto/preview-renderer/types/project';
 import type { Route } from '../utils/routing';
@@ -13,16 +12,12 @@ import { PreviewStatusBar } from './render/PreviewStatusBar';
 import { hasExecutableCells } from '../services/executableCells';
 import { usePreference } from '../hooks/usePreference';
 import { useTheme } from './ThemeContext';
-import { useIntelligence } from '../hooks/useIntelligence';
-import { useSlideThumbnails } from '../hooks/useSlideThumbnails';
-import { useCursorToSlide } from '../hooks/useCursorToSlide';
 import { useSidebarDrawer } from '../hooks/useSidebarDrawer';
 import { editorDocumentTitle, useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useDocBranches } from '../hooks/useDocBranches';
 import { setActiveBranch, createBranch, mergeBranchToMain, deleteBranch } from '../services/branchService';
 import BranchBar from './BranchBar';
 import { diagnosticsToMarkers } from '../utils/diagnosticToMonaco';
-import { perfMark } from '../utils/perfCounters';
 import EphemeralSessionBanner from './EphemeralSessionBanner';
 import { importAvailable, type ImportOutcome } from '../pandoc/importService';
 import { useImportFormats } from '../pandoc/useImportFormats';
@@ -30,23 +25,26 @@ import { commitImport, defaultImportStorageDeps } from '../services/importStorag
 import ShareDialog from './ShareDialog';
 import ProjectTopBar from './ProjectTopBar';
 import DocumentTopBar from './DocumentTopBar';
-import DocumentEditor from './DocumentEditor';
 import { getLanguageForFile } from '../utils/monacoLanguage';
 import Tooltip from './Tooltip';
 import { PreviewIcon } from './icons';
 import SidebarTabs from './SidebarTabs';
 import SidebarDrawer from './SidebarDrawer';
-import OutlinePanel from './OutlinePanel';
 import ProjectTab from './tabs/ProjectTab';
 import StatusTab from './tabs/StatusTab';
 import AboutTab from './tabs/AboutTab';
 import ImageViewer from './ImageViewer';
-import ReplayDrawer from './ReplayDrawer';
 import './Editor.css';
 import SplitFrame, { type SplitFrameHandle } from './SplitFrame';
 import { ProjectSettings } from '../embed/ProjectSettings';
 import ProjectFileSidebar from '../embed/ProjectFileSidebar';
-import { ProjectSyncStatus } from '../embed/parts';
+import {
+  ProjectDocument,
+  ProjectHistory,
+  ProjectOutline,
+  ProjectPreview,
+  ProjectSyncStatus,
+} from '../embed/parts';
 import { FileActionsProvider, useFileActions, type FileActionAdapters } from '../embed/useFileActions';
 import {
   useProjectContent,
@@ -58,8 +56,6 @@ import {
   useProjectReplay,
   useProjectSelection,
 } from '../embed/ProjectProvider';
-import PreviewRouter from './render/PreviewRouter';
-import { isSlidesFormat } from './render/getQ2Format';
 import { useDownloadAs } from '../pandoc/useDownloadAs';
 import { download as downloadStrings } from '../strings';
 import { isLocalEditor } from '../services/localDurability';
@@ -205,7 +201,6 @@ export default function Editor(props: Props) {
 function EditorContent(props: EditorContentProps) {
   const {
     onDisconnect,
-    onContentOperations,
     route,
     onNavigateToFile,
     executorsOnline,
@@ -218,39 +213,24 @@ function EditorContent(props: EditorContentProps) {
   } = props;
   const {
     project: connectedProject,
-    files,
     binaryFileVersions,
     identities,
     captures,
     isOnline,
   } = useProjectFiles();
   const project = connectedProject ?? props.project;
-  const { currentFile, openFile, editorReady } = useProjectSelection();
-  const { content, fileContents } = useProjectContent();
+  const { currentFile } = useProjectSelection();
+  const { content } = useProjectContent();
   const { remoteUsers } = useProjectPresence();
-  const { state: replayState, controls: replayControls } = useProjectReplay();
+  const { state: replayState } = useProjectReplay();
   const {
     format: currentFormat,
     previewMode,
     wasmStatus,
     wasmError,
-    outstandingCommentCount,
-    attributionGenerating,
   } = useProjectPreviewStatus();
-  const { diagnostics, astJson, currentSlideIndex } = useProjectPreviewOutput();
-  const registration = useProjectEditorRegistration();
-  const editorRef = registration.editorRef;
-  const documentEditorRef = registration.editorHandleRef;
-  const editorHasFocusRef = registration.editorHasFocusRef;
-  const replayActiveRef = registration.replayActiveRef;
-  const previewReplayScrollRef = registration.previewReplayScrollRef;
-  const previewRestoreScrollRef = registration.previewRestoreScrollRef;
-  const previewSetScrollRatioRef = registration.previewSetScrollRatioRef;
-  const previewFocusRef = registration.previewFocusRef;
-  const setContent = registration.setContent;
-  const setRemoteUsers = registration.setRemoteUsers;
-  const setPreviewMode = registration.setPreviewMode;
-  const setAttributionGenerating = registration.setAttributionGenerating;
+  const { diagnostics } = useProjectPreviewOutput();
+  const { previewFocusRef } = useProjectEditorRegistration();
   const userCount = remoteUsers.length;
   const fileActions = useFileActions();
   const [editorPaneFraction, setEditorPaneFraction] = useState(0.5);
@@ -322,64 +302,6 @@ function EditorContent(props: EditorContentProps) {
     if (comparingWithMain) setComparingWithMain(false);
   }
 
-  // Intelligence for document outline
-  const {
-    symbols,
-    loading: intelligenceLoading,
-    error: intelligenceError,
-    refresh: refreshIntelligence,
-  } = useIntelligence({
-    path: textFile?.path ?? null,
-    enableSymbols: true,
-  });
-
-  // Set the content state on a file switch / create. Routed through the
-  // document editor when mounted so its sync state agrees; otherwise (an
-  // image is open, or the branch diff view) set the mirror directly.
-  const setEditorContent = useCallback((next: string) => {
-    const handle = documentEditorRef.current;
-    if (handle) handle.setContent(next);
-    else setContent(next);
-  }, []);
-  // Apply an AST rewrite from the preview through the document editor.
-  const handleContentRewrite = useCallback((next: string) => {
-    documentEditorRef.current?.rewriteContent(next);
-  }, []);
-
-  // Scroll sync state (persisted in localStorage)
-  const [scrollSyncEnabled] = usePreference('scrollSyncEnabled');
-
-  // q2-preview block editing on/off (bd-ew0vak6b) — the Edit pill in the
-  // replay bar. Persisted; `ReactPreview` reads the same preference
-  // directly (like `richText`) and forwards it to the iframe as
-  // `editingDisabled`, so nothing is threaded through PreviewRouter.
-  const [previewEditing, setPreviewEditing] = usePreference('previewEditing');
-
-  // Attribution overlay — session-only useState (not persisted).
-  // Owned here, surfaced via the toggle in the replay bar, and
-  // threaded into ReactPreview where `useAttribution` consumes it
-  // as the `enabled` flag. Treated as an inspection mode rather
-  // than a setting: resets on reload so a previously-curious view
-  // doesn't bleed into the next session.
-  const [attributionOn, setAttributionOn] = useState(false);
-  // Comment-bubble display mode (session-only, like attribution):
-  // three-way toggle in the replay bar, threaded into the q2-preview
-  // iframe where CommentBlock consumes it.
-  const [commentsMode, setCommentsMode] = useState<'expand' | 'show' | 'hide'>('show');
-  // Content version for triggering thumbnail regeneration
-  const [contentVersion, setContentVersion] = useState(0);
-
-  const handleFormatChange = registration.setFormat;
-
-  // Generate thumbnails for slides (only for reveal decks)
-  const thumbnails = useSlideThumbnails({
-    astJson,
-    currentFilePath: currentFile?.path ?? '',
-    previewReady: wasmStatus === 'ready' && editorReady,
-    contentVersion,
-    enabled: isSlidesFormat(currentFormat),
-  });
-
   const [showShareDialog, setShowShareDialog] = useState(false);
 
   // Fullscreen preview mode
@@ -387,17 +309,6 @@ function EditorContent(props: EditorContentProps) {
   const fullscreenToggleRef = useRef<HTMLButtonElement>(null);
   const fullscreenExitRef = useRef<HTMLButtonElement>(null);
   const wasFullscreenPreviewRef = useRef(false);
-
-  // Map cursor position to slide index
-  const getSlideForLine = useCursorToSlide(astJson);
-
-  // Keep getSlideForLine in a ref so the cursor listener always has the latest version
-  const getSlideForLineRef = useRef(getSlideForLine);
-  useEffect(() => {
-    getSlideForLineRef.current = getSlideForLine;
-  }, [getSlideForLine]);
-
-  const handleSlideChange = registration.setCurrentSlideIndex;
 
   // Toggle fullscreen preview mode
   const handleToggleFullscreenPreview = useCallback(() => {
@@ -414,38 +325,6 @@ function EditorContent(props: EditorContentProps) {
     }
   }, [isFullscreenPreview]);
 
-  // Callback for when preview wants to change file (via link click - adds history)
-  const handlePreviewFileChange = useCallback((file: FileEntry, anchor?: string) => {
-    openFile(file, { anchor, replace: false });
-    setEditorContent(fileContents.get(file.path) ?? '');
-  }, [fileContents, openFile, setEditorContent]);
-
-  const handlePreviewOpenNewFileDialog = fileActions.onOpenNewFileDialog;
-
-  const handleDiagnosticsChange = registration.setDiagnostics;
-  const handleCommentsChange = registration.setComments;
-  const handleWasmStatusChange = registration.setWasmStatus;
-
-  // Callback for when preview AST changes
-  const handleAstChange = useCallback((newAstJson: string | null) => {
-    registration.setAstJson(newAstJson);
-    setContentVersion(prev => prev + 1);
-  }, [registration]);
-
-  // Callbacks for preview to register scroll functions
-  const handleRegisterSetScrollRatio = useCallback((fn: (ratio: number) => void) => {
-    previewSetScrollRatioRef.current = fn;
-  }, []);
-  const handleRegisterReplayScroll = useCallback((fn: (line: number) => void) => {
-    previewReplayScrollRef.current = fn;
-  }, []);
-  const handleRegisterRestoreScroll = useCallback((fn: (line: number) => void) => {
-    previewRestoreScrollRef.current = fn;
-  }, []);
-  const handleRegisterPreviewFocus = useCallback((fn: () => boolean) => {
-    previewFocusRef.current = fn;
-  }, []);
-
   // Update document title based on current file and project.
   // The hook restores the default "Quarto Hub" title on unmount (e.g.
   // when exiting to the project selector).
@@ -458,86 +337,22 @@ function EditorContent(props: EditorContentProps) {
   const displayContent = replayState.isActive ? replayState.currentContent : content;
   const downloadAs = useDownloadAs(currentFile?.path ?? null, displayContent, wasmStatus === 'ready', captures, identities);
 
-  // Refresh intelligence (outline) when content changes
-  // VFS is updated via Automerge callbacks, so we trigger refresh after content changes
-  useEffect(() => {
-    refreshIntelligence();
-    perfMark('effect.editor-intelligence');
-  }, [content, refreshIntelligence]);
-
   // Unlocated diagnostics are derived state: computed during render, so the
   // banner never lags one commit behind the markers (bd-cp9wzu6o).
-  const { markers: diagnosticMarkers, unlocatedDiagnostics: unlocatedErrors } = useMemo(
+  const { unlocatedDiagnostics: unlocatedErrors } = useMemo(
     () => diagnosticsToMarkers(diagnostics),
     [diagnostics]
   );
-
-  // Project-level wiring of a freshly created Monaco instance. The editor's
-  // intrinsic behaviours (sync, presence, providers, paste, Cmd+B, gutter
-  // compaction) are attached by DocumentEditor before this runs.
-  const handleEditorMount = (editor: Monaco.editor.IStandaloneCodeEditor) => {
-    const handle = documentEditorRef.current;
-    if (handle !== null && currentFile !== null) {
-      registration.registerEditor(editor, handle, { filePath: currentFile.path, branchId: activeBranchId });
-    }
-
-    // Track editor focus state for scroll sync
-    editor.onDidFocusEditorText(() => {
-      editorHasFocusRef.current = true;
-    });
-    editor.onDidBlurEditorText(() => {
-      editorHasFocusRef.current = false;
-    });
-
-    // Track cursor position changes for slide navigation
-    editor.onDidChangeCursorPosition((e) => {
-      // Get the cursor line (0-based in Monaco)
-      const line = e.position.lineNumber - 1; // Convert to 0-based for our mapping
-      const slideIndex = getSlideForLineRef.current(line);
-      // Only update if we have a valid slide mapping (null means AST is invalid)
-      if (slideIndex !== null) {
-        handleSlideChange(slideIndex);
-      }
-    });
-
-    const domNode = editor.getDomNode();
-    if (domNode) {
-      domNode.addEventListener('dragover', fileActions.onEditorDragOver);
-      domNode.addEventListener('dragleave', fileActions.onEditorDragLeave);
-      domNode.addEventListener('drop', fileActions.onEditorDrop);
-    }
-  };
-
-  const handleEditorUnmount = (editor: Monaco.editor.IStandaloneCodeEditor) => {
-    const domNode = editor.getDomNode();
-    if (domNode) {
-      domNode.removeEventListener('dragover', fileActions.onEditorDragOver);
-      domNode.removeEventListener('dragleave', fileActions.onEditorDragLeave);
-      domNode.removeEventListener('drop', fileActions.onEditorDrop);
-    }
-    registration.unregisterEditor(editor);
-  };
-
-  // Handle symbol click from outline panel - navigate editor to symbol location
-  const handleSymbolClick = useCallback((symbol: { range: { start: { line: number; character: number } } }) => {
-    registration.cancelEditorViewStateRestore();
-    if (!editorRef.current) return;
-
-    // Convert from 0-based LSP position to 1-based Monaco position
-    const lineNumber = symbol.range.start.line + 1;
-    const column = symbol.range.start.character + 1;
-
-    // Move cursor and reveal the line
-    editorRef.current.setPosition({ lineNumber, column });
-    editorRef.current.revealLineInCenter(lineNumber);
-    editorRef.current.focus();
-  }, [registration]);
 
   const handleShare = useCallback(() => {
     setShowShareDialog(true);
   }, []);
 
   const shareableUrl = currentFile ? buildFileShareUrl(currentFile.path) : undefined;
+  const historyStatusSlot = useMemo(
+    () => <ProjectSyncStatus scope="document" verbose enabled={!localEditor} />,
+    [localEditor],
+  );
 
   return (
     <>
@@ -569,13 +384,7 @@ function EditorContent(props: EditorContentProps) {
                   );
                 case 'outline':
                   return (
-                    <OutlinePanel
-                      symbols={symbols}
-                      onSymbolClick={handleSymbolClick}
-                      loading={intelligenceLoading}
-                      error={intelligenceError}
-                      thumbnails={thumbnails}
-                    />
+                    <ProjectOutline />
                   );
                 case 'project':
                   return (
@@ -715,23 +524,10 @@ function EditorContent(props: EditorContentProps) {
                       options={{ readOnly: true, renderSideBySide: true, minimap: { enabled: false } }}
                     />
                   ) : (
-                    <DocumentEditor
-                      ref={documentEditorRef}
-                      file={textFile}
-                      fileContents={fileContents}
-                      onContentOperations={onContentOperations}
-                      theme={effectiveTheme}
-                      markers={diagnosticMarkers}
-                      readOnly={replayState.isActive}
-                      replayActiveRef={replayActiveRef}
-                      replayIsActive={replayState.isActive}
+                    <ProjectDocument
                       activeBranchId={activeBranchId}
                       presenceEnabled={!localEditor && activeBranchId === null}
-                      wasmStatus={wasmStatus}
-                      onContentChange={setContent}
-                      onPresenceChange={localEditor ? undefined : setRemoteUsers}
-                      onMount={handleEditorMount}
-                      onUnmount={handleEditorUnmount}
+                      onContentOperations={props.onContentOperations}
                     />
                   )}
                 </div>
@@ -764,41 +560,7 @@ function EditorContent(props: EditorContentProps) {
                     onClear={(p) => clearCapture(p)}
                   />
                 )}
-                <PreviewRouter
-                  onPreviewModeChange={setPreviewMode}
-                  projectKey={project.id}
-                  content={displayContent}
-                  currentFile={currentFile}
-                  files={files}
-                  fileContents={fileContents}
-                  scrollSyncEnabled={scrollSyncEnabled}
-                  editorRef={editorRef}
-                  editorReady={editorReady}
-                  editorHasFocusRef={editorHasFocusRef}
-                  onExplicitEditorNavigation={registration.cancelEditorViewStateRestore}
-                  onFileChange={handlePreviewFileChange}
-                  onOpenNewFileDialog={handlePreviewOpenNewFileDialog}
-                  onDiagnosticsChange={handleDiagnosticsChange}
-                  onCommentsChange={handleCommentsChange}
-                  onWasmStatusChange={handleWasmStatusChange}
-                  onRegisterScrollToLine={handleRegisterRestoreScroll}
-                  onRegisterSetScrollRatio={handleRegisterSetScrollRatio}
-                  onRegisterReplayScroll={handleRegisterReplayScroll}
-                  onRegisterRestoreScroll={handleRegisterRestoreScroll}
-                  onRegisterFocus={handleRegisterPreviewFocus}
-                  onAstChange={handleAstChange}
-                  currentSlideIndex={currentSlideIndex}
-                  onSlideChange={handleSlideChange}
-                  onFormatChange={handleFormatChange}
-                  onContentRewrite={handleContentRewrite}
-                  identities={identities}
-                  captures={captures}
-                  attributionOn={attributionOn}
-                  attributionHeads={replayState.isActive ? replayState.currentHeads : null}
-                  attributionBranchId={activeBranchId}
-                  commentsMode={commentsMode}
-                  onAttributionGeneratingChange={setAttributionGenerating}
-                />
+                <ProjectPreview attributionBranchId={activeBranchId} />
               </>
             ) : null}
           />
@@ -808,31 +570,7 @@ function EditorContent(props: EditorContentProps) {
         {/* Document bottom bar: replay drawer. Stays mounted in
             fullscreen preview so sync status and replay remain visible. */}
         <div className="document-bottom-bar">
-          <ReplayDrawer
-            state={replayState}
-            controls={replayControls}
-            disabled={!!currentFile && isBinaryExtension(currentFile.path)}
-            identities={identities}
-            attributionOn={attributionOn}
-            onAttributionChange={setAttributionOn}
-            commentsMode={commentsMode}
-            onCommentsModeChange={setCommentsMode}
-            commentsDisabled={previewUnavailable}
-            previewEditing={previewEditing}
-            onPreviewEditingChange={setPreviewEditing}
-            // Only q2-preview has a block-edit surface (q2-debug ignores
-            // editingDisabled; slides have no editor).
-            // `currentFormat` is only reported by the preview router, which
-            // is not mounted for images / plain-text files, so it would keep
-            // the previous document's format — gate on previewUnavailable too.
-            previewEditingDisabled={previewUnavailable || currentFormat !== 'q2-preview'}
-            commentsCount={outstandingCommentCount}
-            attributionGenerating={attributionGenerating}
-            attributionDisabled={
-              previewUnavailable || (currentFormat !== 'q2-debug' && currentFormat !== 'q2-preview')
-            }
-            statusSlot={<ProjectSyncStatus scope="document" verbose enabled={!localEditor} />}
-          />
+          <ProjectHistory statusSlot={historyStatusSlot} />
         </div>
         </div>
       </div>

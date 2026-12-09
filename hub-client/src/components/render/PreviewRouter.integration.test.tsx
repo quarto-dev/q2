@@ -142,6 +142,22 @@ describe('PreviewRouter renderer dispatch (bd-kltzdhle)', () => {
     expect(capturedReactPreviewProps.at(-1).format).toBe('q2-debug');
     expect(onFormatChange).toHaveBeenLastCalledWith('q2-debug');
   });
+
+  it('allows the create-file capability to be absent in both renderer branches', async () => {
+    for (const format of ['html', 'q2-html-render']) {
+      probeFormat = format;
+      render(
+        <PreviewRouter
+          {...baseProps('links\n', vi.fn())}
+          onOpenNewFileDialog={undefined}
+        />,
+      );
+
+      const captured = format === 'html' ? capturedReactPreviewProps : capturedPreviewProps;
+      await waitFor(() => expect(captured.length).toBeGreaterThan(0));
+      expect(captured.at(-1).onOpenNewFileDialog).toBeUndefined();
+    }
+  });
 });
 
 describe('PreviewRouter hosted-local renderer dispatch', () => {

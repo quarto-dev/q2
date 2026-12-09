@@ -48,8 +48,12 @@ vi.mock('../../hooks/useScrollSync', () => ({
 vi.mock('../../hooks/useSelectionSync', () => ({
   useSelectionSync: () => ({ handlePreviewSelection: vi.fn() }),
 }));
+const capturedMorphProps = vi.hoisted(() => [] as any[]);
 vi.mock('@quarto/preview-renderer/iframe/MorphIframe', () => ({
-  default: React.forwardRef(() => <div data-testid="morph-iframe" />),
+  default: React.forwardRef((props: any, _ref) => {
+    capturedMorphProps.push(props);
+    return <div data-testid="morph-iframe" />;
+  }),
 }));
 vi.mock('@quarto/preview-renderer/overlays/PreviewErrorOverlay', () => ({
   PreviewErrorOverlay: () => null,
@@ -82,6 +86,7 @@ describe('Preview capture consumption (bd-uy4uygha)', () => {
   beforeEach(() => {
     renderToHtml.mockClear();
     getBinaryDocById.mockClear();
+    capturedMorphProps.length = 0;
   });
 
   it('fetches the active doc capture and threads its bytes into the html render call', async () => {
@@ -132,5 +137,20 @@ describe('Preview capture consumption (bd-uy4uygha)', () => {
     for (const call of renderToHtml.mock.calls) {
       expect(call[0].captureGzJson).toBeUndefined();
     }
+  });
+
+  it('tells the iframe whether unresolved links can open the create dialog', async () => {
+    const { onOpenNewFileDialog: _onOpenNewFileDialog, ...withoutCreate } = baseProps(undefined);
+    const { unmount } = render(<Preview {...withoutCreate} />);
+    await waitFor(() => expect(capturedMorphProps.length).toBeGreaterThan(0));
+    expect(capturedMorphProps.at(-1).allowCreateDocument).toBe(false);
+    expect(() => capturedMorphProps.at(-1).onNavigateToDocument('missing.qmd', null)).not.toThrow();
+    unmount();
+
+    const onOpenNewFileDialog = vi.fn();
+    render(<Preview {...baseProps(undefined)} onOpenNewFileDialog={onOpenNewFileDialog} />);
+    await waitFor(() => expect(capturedMorphProps.at(-1).allowCreateDocument).toBe(true));
+    capturedMorphProps.at(-1).onNavigateToDocument('missing.qmd', null);
+    expect(onOpenNewFileDialog).toHaveBeenCalledWith('missing.qmd');
   });
 });
