@@ -2,7 +2,7 @@
 title: '`q2 call test --json`: per-assertion results, and deduping Quarto 1 port issues against strands (bd-dzurtrew)'
 date: 2026-12-09
 description: 'Adds a JSON report to `q2 call test` with one result per assertion, and a related-strand search to the triage skill.'
-status: approved
+status: done
 braid:
   strand: bd-dzurtrew
   priority: P2
@@ -616,9 +616,12 @@ The parent directory is not created.
 
 ### Task 8: finish
 
-- [ ] Ask before one `cargo build --workspace` (the only Windows compile check
-  before CI).
-- [ ] Set this note's `status: done`; `q2 render --strict` on it is clean.
+- [x] Ask before one `cargo build --workspace` (the only Windows compile check
+  before CI). Decided instead: after the push, dispatch `test-suite.yml` with
+  `windows-latest` in `runners`.
+- [x] Set this note's `status: done`; `q2 render --strict` on it reports
+  nothing for this note (rendering one file of the site still reports Q-12-13
+  for other notes' listing previews; CI renders the whole site).
 - [ ] Draft the PR (title `call test: per-assertion JSON report (bd-dzurtrew)`,
   body opening `Closes bd-dzurtrew.` and the plan path); approval before
   pushing and before `gh pr create`.
