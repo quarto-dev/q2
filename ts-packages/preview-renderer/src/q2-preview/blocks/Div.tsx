@@ -66,15 +66,31 @@ export const Div = (args: NodeArgs<DivBlock>) => {
     // Code folding (`code-fold`). The native writer gets the fold as a pair
     // of raw `<details>` / `</details>` blocks; React cannot enclose content
     // that way, so `CodeBlockRenderTransform` sends the preview one wrapper
-    // Div and this renders the same element.
+    // Div and this renders the same element. Its first child is a Plain
+    // holding the summary's inlines (markdown, GH #1519), which belongs
+    // inside `<summary>`; `data-code-summary` is the plain-text fallback.
     if (classes.includes('code-fold')) {
-        const summary = kvs.find(([k]) => k === 'data-code-summary')?.[1];
-        if (summary !== undefined) {
+        const summaryText = kvs.find(([k]) => k === 'data-code-summary')?.[1];
+        if (summaryText !== undefined) {
             const open = kvs.some(([k]) => k === 'data-code-fold-open');
+            const [attr, content] = args.node.c;
+            const [head, ...rest] = content;
+            const hasSummaryChild = head?.t === 'Plain';
+            const summary = hasSummaryChild
+                ? renderChildren({ ...args, node: head, setLocalAst: () => {} })
+                : summaryText;
+            const body = hasSummaryChild
+                ? renderChildren({
+                      ...args,
+                      node: { ...args.node, c: [attr, rest] },
+                      setLocalAst: (n) =>
+                          args.setLocalAst({ ...args.node, c: [attr, [head, ...n.c[1]]] }),
+                  })
+                : renderChildren(args);
             return (
                 <details ref={anchorRef} className={classes.join(' ')} open={open} {...locProps}>
                     <summary>{summary}</summary>
-                    {wrap(renderChildren(args))}
+                    {wrap(body)}
                 </details>
             );
         }
