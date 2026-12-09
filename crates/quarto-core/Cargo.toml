@@ -195,12 +195,12 @@ lol_html = "2"
 ego-tree = "0.11"
 
 # Jupyter engine dependencies (native only)
-runtimelib = { version = "2.0", features = ["tokio-runtime"] }
-# Already in the tree through runtimelib (which doesn't re-export it);
+jupyter-zmq-client = { version = "3", features = ["tokio-runtime"] }
+# Already in the tree through jupyter-zmq-client (which doesn't re-export it);
 # named directly only to match `ZmqError::ConnectTimeout` when a slow
 # kernel misses zeromq's 30s connect window (bd-v0ddo4o4).
-zeromq = { version = "0.6", default-features = false }
-jupyter-protocol = "2.0"
+zeromq = { version = "0.7", default-features = false }
+jupyter-protocol = "2.0.3"
 tokio = { version = "1", features = ["sync", "time", "rt-multi-thread", "process", "fs", "net", "io-util"] }
 uuid.workspace = true
 walkdir.workspace = true
@@ -239,7 +239,7 @@ insta.workspace = true
 # EXR-3: `TestKernel` is the protocol half of the fake kernel the Jupyter unit-loop
 # tests drive (`engine/jupyter/fake_kernel.rs`). Features are additive with the
 # normal dependency above.
-runtimelib = { version = "2.0", features = ["tokio-runtime", "test-kernel"] }
+jupyter-zmq-client = { version = "3", features = ["tokio-runtime", "test-kernel"] }
 quarto-error-catalog = { workspace = true }
 # P7 Task 11: the shared docx/pptx semantic extractor + pandoc-goldens
 # fixture manifest, also used by `cargo xtask capture-pandoc-goldens`.

@@ -14,7 +14,7 @@
 
 use std::path::PathBuf;
 
-use runtimelib::KernelspecDir;
+use jupyter_zmq_client::KernelspecDir;
 
 use super::error::{JupyterError, Result};
 use crate::engine::ts_protocol::TsMetadataValue;
@@ -30,7 +30,7 @@ pub struct ResolvedKernel {
     pub language: String,
     /// Path to the kernelspec directory.
     pub path: PathBuf,
-    /// The full kernelspec directory info from runtimelib.
+    /// The full kernelspec directory info from jupyter-zmq-client.
     pub spec: KernelspecDir,
 }
 
@@ -53,7 +53,7 @@ impl From<KernelspecDir> for ResolvedKernel {
 /// inside an active Python virtualenv (under
 /// `<sys.prefix>/share/jupyter/kernels/`) are visible here.
 pub async fn list_kernelspecs() -> Vec<ResolvedKernel> {
-    runtimelib::list_kernelspecs_with_jupyter_paths()
+    jupyter_zmq_client::list_kernelspecs_with_jupyter_paths()
         .await
         .into_iter()
         .map(ResolvedKernel::from)
@@ -72,7 +72,7 @@ pub async fn list_kernelspecs() -> Vec<ResolvedKernel> {
 ///
 /// * `name` - The kernel name (e.g., "python3", "ir", "julia-1.9")
 pub async fn find_kernelspec(name: &str) -> Result<ResolvedKernel> {
-    runtimelib::find_kernelspec_with_jupyter_paths(name)
+    jupyter_zmq_client::find_kernelspec_with_jupyter_paths(name)
         .await
         .map(ResolvedKernel::from)
         .map_err(JupyterError::from)
