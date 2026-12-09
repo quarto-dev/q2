@@ -251,14 +251,18 @@ fn check_repository(
     Some((repo, repo_line))
 }
 
-/// `url`'s host (with any port), lowercased: host names compare case-insensitively.
+/// `url`'s host (with any non-default port), lowercased: host names compare
+/// case-insensitively, and `:443`/`:80` name the same server as no port.
 fn host(url: &str) -> String {
-    url.split_once("://")
-        .map_or(url, |(_, rest)| rest)
-        .split('/')
-        .next()
-        .unwrap_or("")
-        .to_ascii_lowercase()
+    let (scheme, rest) = url.split_once("://").unwrap_or(("", url));
+    let host = rest.split('/').next().unwrap_or("").to_ascii_lowercase();
+    let default_port = match scheme.to_ascii_lowercase().as_str() {
+        "https" => ":443",
+        "http" => ":80",
+        _ => return host,
+    };
+    host.strip_suffix(default_port)
+        .map_or(host.clone(), str::to_string)
 }
 
 /// Whether `url`'s host is a CTAN redirector.
@@ -633,6 +637,9 @@ mod tests {
         );
         assert_eq!(host("https://tlnet.yihui.org"), "tlnet.yihui.org");
         assert_eq!(host("http://h.example.org:8080/t"), "h.example.org:8080");
+        assert_eq!(host("https://tlnet.yihui.org:443/"), "tlnet.yihui.org");
+        assert_eq!(host("http://h.example.org:80/t"), "h.example.org");
+        assert_eq!(host("http://h.example.org:443/t"), "h.example.org:443");
     }
 
     /// Positive-direction check against the real tree.
