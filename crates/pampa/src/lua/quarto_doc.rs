@@ -6,6 +6,7 @@
  * - quarto.doc.is_format(fmt) / quarto.doc.isFormat(fmt)
  * - quarto.doc.has_bootstrap()  / quarto.doc.hasBootstrap()
  * - quarto.doc.add_html_dependency(dep) / quarto.doc.addHtmlDependency(dep)
+ * - quarto.doc.attach_to_dependency(name, file) / quarto.doc.attachToDependency(name, file)
  * - quarto.doc.include_text(location, text) / quarto.doc.includeText(location, text)
  *
  * Also provides extraction functions to read back collected dependencies
@@ -334,6 +335,9 @@ pub fn register_quarto_doc(lua: &Lua) -> Result<()> {
 
     // Internal storage tables
     doc.set("_dependencies", lua.create_table()?)?;
+    // Files added with `attach_to_dependency`, as `{dep = name, file = {path, name}}`.
+    // Merged into the named dependency's `resources` at extraction time.
+    doc.set("_attachments", lua.create_table()?)?;
     doc.set("_text_includes", lua.create_table()?)?;
     // bd-o8pr Phase 3: Lua-filter-declared resources. Filters call
     // `quarto.doc.add_resource(path)` and entries are drained back
@@ -467,6 +471,31 @@ pub fn register_quarto_doc(lua: &Lua) -> Result<()> {
     let add_dep_fn: mlua::Function = doc.get("add_html_dependency")?;
     doc.set("addHtmlDependency", add_dep_fn)?;
 
+    // quarto.doc.attach_to_dependency(name, pathOrFileObj)
+    //
+    // Add a file to the `resources` of the dependency called `name`. The file
+    // is a path or a `{path = ..., name = ...}` table, resolved like the
+    // entries of `add_html_dependency`. As in Quarto 1, attachments are matched
+    // to dependencies when the filter finishes, so the call may come before the
+    // dependency is registered. An attachment whose dependency is never
+    // registered by the same filter is dropped.
+    doc.set(
+        "attach_to_dependency",
+        lua.create_function(|lua, (name, file): (String, Value)| {
+            let file = normalize_dep_file(lua, &file)?;
+            let quarto: Table = lua.globals().get("quarto")?;
+            let doc_table: Table = quarto.get("doc")?;
+            let attachments: Table = doc_table.get("_attachments")?;
+            let entry = lua.create_table()?;
+            entry.set("dep", name)?;
+            entry.set("file", dep_file_to_lua(lua, &file)?)?;
+            attachments.set(attachments.raw_len() + 1, entry)?;
+            Ok(())
+        })?,
+    )?;
+    let attach_fn: mlua::Function = doc.get("attach_to_dependency")?;
+    doc.set("attachToDependency", attach_fn)?;
+
     // quarto.doc.include_text(location, text)
     doc.set(
         "include_text",
@@ -554,6 +583,7 @@ pub fn extract_html_dependencies(lua: &Lua) -> Result<Vec<HtmlDependency>> {
     let quarto: Table = lua.globals().get("quarto")?;
     let doc: Table = quarto.get("doc")?;
     let deps: Table = doc.get("_dependencies")?;
+    let attachments: Table = doc.get("_attachments")?;
 
     let mut result = Vec::new();
     for i in 1..=deps.raw_len() {
@@ -563,12 +593,26 @@ pub fn extract_html_dependencies(lua: &Lua) -> Result<Vec<HtmlDependency>> {
 
         let base_dir: Option<String> = entry.get("base_dir")?;
 
+        // Extensions such as shinylive attach the same file once per code
+        // block, so skip files the dependency already has.
+        let mut resources = dep_files_from_lua(&entry, "resources")?;
+        for j in 1..=attachments.raw_len() {
+            let attachment: Table = attachments.get(j)?;
+            if attachment.get::<String>("dep")? != name {
+                continue;
+            }
+            let file = dep_file_from_lua(&attachment.get::<Table>("file")?)?;
+            if !resources.contains(&file) {
+                resources.push(file);
+            }
+        }
+
         result.push(HtmlDependency {
             name,
             version,
             stylesheets: dep_files_from_lua(&entry, "stylesheets")?,
             scripts: dep_files_from_lua(&entry, "scripts")?,
-            resources: dep_files_from_lua(&entry, "resources")?,
+            resources,
             base_dir: base_dir.map(PathBuf::from),
         });
     }
@@ -1116,6 +1160,67 @@ mod tests {
         assert!(
             err.to_string().contains("'resources' must be an array"),
             "{err}"
+        );
+    }
+
+    // Issue #1504: `attach_to_dependency` adds files to the `resources` of
+    // the named dependency, before or after it is registered, once each.
+    #[test]
+    fn test_attach_to_dependency_adds_resources() {
+        let lua = create_test_lua_with_format("html");
+        push_script_dir(&lua, "/ext").unwrap();
+        lua.load(
+            r#"
+            quarto.doc.attach_to_dependency("demo", "early.json")
+            quarto.doc.add_html_dependency({name = "demo", scripts = {"demo.js"}})
+            quarto.doc.attach_to_dependency("demo", "data.json")
+            quarto.doc.attachToDependency("demo", {path = "pkgs/a.whl", name = "a.whl"})
+            quarto.doc.attach_to_dependency("demo", "data.json")
+            quarto.doc.attach_to_dependency("other", "lost.json")
+            "#,
+        )
+        .exec()
+        .unwrap();
+
+        let deps = extract_html_dependencies(&lua).unwrap();
+        assert_eq!(deps.len(), 1);
+        let ext = PathBuf::from("/ext");
+        assert_eq!(
+            deps[0].scripts,
+            vec![DependencyFile::new(ext.join("demo.js"))]
+        );
+        assert_eq!(
+            deps[0].resources,
+            vec![
+                DependencyFile::new(ext.join("early.json")),
+                DependencyFile::new(ext.join("data.json")),
+                DependencyFile::new(ext.join("pkgs/a.whl")).with_name("a.whl"),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_attach_to_dependency_keeps_declared_resources_first() {
+        let lua = create_test_lua_with_format("html");
+        push_script_dir(&lua, "/ext").unwrap();
+        lua.load(
+            r#"
+            quarto.doc.add_html_dependency({name = "demo", resources = {"a.txt"}})
+            quarto.doc.attach_to_dependency("demo", "a.txt")
+            quarto.doc.attach_to_dependency("demo", "b.txt")
+            "#,
+        )
+        .exec()
+        .unwrap();
+
+        let deps = extract_html_dependencies(&lua).unwrap();
+        let ext = PathBuf::from("/ext");
+        assert_eq!(
+            deps[0].resources,
+            vec![
+                DependencyFile::new(ext.join("a.txt")),
+                DependencyFile::new(ext.join("b.txt")),
+            ]
         );
     }
 
