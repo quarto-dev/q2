@@ -526,6 +526,9 @@ pub(crate) fn judge_spec(spec: &TestSpec, failures: Vec<FailureDetail>) -> SpecO
         (None, true) => SpecOutcome::Passed,
         (None, false) => SpecOutcome::Failed(failures),
         (Some(reason), false) => SpecOutcome::ExpectedFailure(reason.clone()),
+        // An unsupported kind never ran and already fails the file, so "remove
+        // expect-fail" would be wrong advice.
+        (Some(_), true) if !spec.unsupported.is_empty() => SpecOutcome::Passed,
         (Some(reason), true) => SpecOutcome::Failed(vec![FailureDetail {
             format: spec.format.clone(),
             assertion: "expect-fail".to_string(),
@@ -1901,6 +1904,29 @@ Content here.
             ]
         );
         assert_eq!(file.specs[0].status, SpecStatus::Failed);
+    }
+
+    #[test]
+    fn expect_fail_with_an_unsupported_kind_gets_no_remove_advice() {
+        let dir = tempfile::tempdir().unwrap();
+        let doc = write_doc(
+            dir.path(),
+            "x.qmd",
+            "_quarto:\n  tests:\n    html:\n      expect-fail: \"plan x.1: not yet\"\n      ensureFileRegexMatches:\n        - [\"<p>\"]\n      ensureHtmlElementCount: 3\n",
+        );
+        let (summary, report) = report_of(&[doc]);
+        let spec = &report.files[0].specs[0];
+        assert_eq!(spec.status, SpecStatus::Failed, "{spec:?}");
+        assert!(
+            spec.failures.iter().all(|f| f.kind != "expect-fail"),
+            "{:?}",
+            spec.failures
+        );
+        let details = &summary.failures[0].1;
+        assert!(
+            details.iter().all(|f| f.assertion != "expect-fail"),
+            "{details:?}"
+        );
     }
 
     #[test]

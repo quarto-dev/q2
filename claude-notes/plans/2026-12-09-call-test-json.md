@@ -234,8 +234,8 @@ Polarity per kind:
 | Kind | positive | negative |
 |---|---|---|
 | `ensureHtmlElements`, `ensureFileRegexMatches`, `ensureTypstFileRegexMatches`, `ensureLatexFileRegexMatches`, `ensurePdfRegexMatches`, `ensureCssRegexMatches` | patterns in the first list | patterns in the second list |
-| `ensurePdfTextPositions` | relations in the first list | relations in the second list |
-| `ensurePdfMetadata` | one per field set (`title`, `author`, `creator`), plus one per `keywords` entry | 0 |
+| `ensurePdfTextPositions` | relations in the first list, plus every subject-only entry (no `relation`) in either list, since it only requires its subject to be found | relations in the second list |
+| `ensurePdfMetadata` | one per non-empty field set (`title`, `author`, `creator`), plus one per non-empty `keywords` entry; an empty expectation matches anything and counts 0 | 0 |
 | `printsMessage` | 1 | 0, or 1 and 0 swapped under `negate: true` |
 | `fileExists`, `folderExists` | 1 | 0 |
 | `pathDoesNotExist` | 0 | 1 |
@@ -329,8 +329,8 @@ Settled when the plan was written (each a builder's call, open to review):
 - When a `render-project` render fails, the first spec carries the
   `render-project` failure (as today) and the other specs are `skipped` with
   reason `not run: the project render failed`.
-- `ensurePdfMetadata` counts one positive per field it sets (`title`,
-  `author`, `creator`) plus one per `keywords` entry.
+- `ensurePdfMetadata` counts one positive per non-empty field it sets (`title`,
+  `author`, `creator`) plus one per non-empty `keywords` entry.
 - The parse option is a new function, `parse_test_specs_with(metadata, path,
   ParseMode)`; `parse_test_specs` stays the strict form for its existing
   callers.
@@ -396,10 +396,11 @@ kind decides). Values: the polarity table in § Report shape.
 - [ ] Write `polarity_counts_follow_the_kind_table`: parse one YAML spec
   holding every supported kind (two positive and one negative pattern for the
   regex kinds and `ensureHtmlElements`, `printsMessage` with and without
-  `negate: true`, `ensurePdfMetadata` with `title` and two `keywords`, an
-  `ensurePdfTextPositions` with one relation per list) and assert each
+  `negate: true`, `ensurePdfMetadata` with `title: ""` and two `keywords`, an
+  `ensurePdfTextPositions` with one relation per list plus a subject-only
+  entry in the second) and assert each
   assertion's `(name(), polarity())`, e.g. `("ensureHtmlElements", 2, 1)`,
-  `("printsMessage", 0, 1)` under `negate`, `("ensurePdfMetadata", 3, 0)`,
+  `("printsMessage", 0, 1)` under `negate`, `("ensurePdfMetadata", 2, 0)`,
   `("shouldError", 1, 0)`, `("noErrors", 0, 0)`, `("pathDoesNotExist", 0, 1)`.
   Add `NoErrorsOrWarnings::new().polarity() == Polarity { positive: 0, negative: 0 }`.
 - [ ] Implement `polarity` for every kind.

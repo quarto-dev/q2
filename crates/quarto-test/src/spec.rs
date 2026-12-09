@@ -144,7 +144,8 @@ pub struct TestSpec {
     /// cannot outlive the fix. The reason starts with `plan <id>:` or `D<n>:`.
     pub expect_fail: Option<String>,
     /// Assertion kinds in the YAML that this runner does not know, in
-    /// document order. Only filled by a [`ParseMode::Tolerant`] parse.
+    /// document order. Only filled when unknown kinds are recorded rather
+    /// than rejected (a tolerant parse).
     pub unsupported: Vec<String>,
 }
 
@@ -187,8 +188,10 @@ pub enum ParseMode {
     Tolerant,
 }
 
-/// Like [`parse_test_specs`], with the handling of unknown assertion kinds
-/// chosen by `mode`.
+/// Parse the test specifications under `_quarto.tests` in a document's YAML
+/// metadata, one per format key. `mode` decides what an unknown assertion
+/// kind does: [`ParseMode::Strict`] rejects it, [`ParseMode::Tolerant`]
+/// records it in the spec's `unsupported` list.
 pub fn parse_test_specs_with(
     metadata: &Value,
     _input_path: &Path,
@@ -1304,8 +1307,9 @@ _quarto:
                       - subject: { text: "Z", role: P }
                         relation: below
                         object: { text: "Y", role: P }
+                      - subject: { text: "W", role: P }
                   ensurePdfMetadata:
-                    title: "T"
+                    title: ""
                     keywords: ["k1", "k2"]
                   printsMessage:
                     - { level: WARN, regex: "w" }
@@ -1340,8 +1344,8 @@ _quarto:
                 ("ensureLatexFileRegexMatches", 2, 1),
                 ("ensurePdfRegexMatches", 2, 1),
                 ("ensureCssRegexMatches", 2, 1),
-                ("ensurePdfTextPositions", 1, 1),
-                ("ensurePdfMetadata", 3, 0),
+                ("ensurePdfTextPositions", 2, 1),
+                ("ensurePdfMetadata", 2, 0),
                 ("printsMessage", 1, 0),
                 ("printsMessage", 0, 1),
                 ("fileExists", 1, 0),
