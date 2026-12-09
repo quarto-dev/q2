@@ -34,8 +34,8 @@ runs:
     # With TL_DOWNLOAD_PROGRAM set, tlmgr uses only this command. A download that
     # moves under 1 KB/s for 30 s, or takes over 3 minutes, fails and is retried
     # twice: at most about 550 s per file, under the 10-minute nextest kill of the
-    # TeX tests (.config/nextest.toml), so a failed install reports its error
-    # instead of a timeout. Against a local server that trickles a byte every 10 s,
+    # TeX tests (.config/nextest.toml). The limit is per file: one slow file fails
+    # before the kill, but an install that hits several can still end in it. Against a local server that trickles a byte every 10 s,
     # `tlmgr update --list` failed in 128 s with these arguments (measured with
     # `--max-time 300`; the speed limit is what fires), and was still hanging after
     # 300 s without them. The package-mutating tests' sandbox passes
