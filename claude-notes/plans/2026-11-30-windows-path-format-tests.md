@@ -78,13 +78,13 @@ Not an 8.3 short-name `TEMP` issue: all 6 fail on this machine with a long-form 
 
 | Strand | Work | Fix side |
 |---|---|---|
-| bd-1d09k1lf | Mechanism A: 26 tests switch to the canonical helper | Test |
-| bd-jhz2pw4k | Route the remaining direct canonicalize calls, then the clippy guard (blocked by bd-1d09k1lf) | Product and test |
+| bd-1d09k1lf | Mechanism A: the 26 baseline failures switch to the canonical helper (landed, #1441) | Test |
+| bd-jhz2pw4k | Route the remaining direct canonicalize calls, then the clippy guard (unblocked once bd-1d09k1lf landed) | Product and test |
 | bd-y9d8wss3 | Sandbox fixtures built from a native root | Test |
 | bd-ilue4z3m | VFS `clear_preserving_prefix` compares by path components | Product |
 | bd-53wp33wh | glob mock, params, format_defaults assertions | Test |
 | bd-7lh9rj6h | Mechanism C: prepare recording comparison, execute fake and assertions | Test |
-| bd-i67sz7b0 | `website_social_meta` site_two: resource copy sharing violation, cause unknown | To investigate |
+| bd-i67sz7b0 | `website_social_meta` site_two: resource-copy failure (sharing violation seen locally only), cause unknown | To investigate |
 
 Each strand carries its failing tests and repro command. After the last one, dispatch `test-suite.yml` with `runners=["windows-latest"]` and diff the failure list against the baseline before closing this epic.
 
