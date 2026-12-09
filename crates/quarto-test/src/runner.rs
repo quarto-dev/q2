@@ -1403,6 +1403,7 @@ Content here.
             expects_error: false,
             dom_parity: false,
             expect_fail: expect_fail.map(str::to_string),
+            unsupported: vec![],
         }
     }
 
