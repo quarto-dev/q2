@@ -138,6 +138,21 @@ fn json_without_a_value_is_a_usage_error() {
 }
 
 #[test]
+fn json_report_path_must_end_in_json() {
+    let dir = TempDir::new().unwrap();
+    let a = write(dir.path(), "a.qmd", PASSING);
+    write(dir.path(), "b.qmd", PASSING);
+
+    let output = call_test(dir.path(), &["--json", "a.qmd", "b.qmd"]);
+    assert!(!output.status.success(), "{}", text(&output));
+    let message = text(&output);
+    assert!(message.contains("a.qmd"), "{message}");
+    assert!(message.contains("--json"), "{message}");
+    assert!(a.exists(), "a.qmd must not be removed");
+    assert_eq!(std::fs::read_to_string(&a).unwrap(), PASSING);
+}
+
+#[test]
 fn report_in_a_missing_directory_fails() {
     let dir = TempDir::new().unwrap();
     write(dir.path(), "ok.qmd", PASSING);
@@ -147,6 +162,11 @@ fn report_in_a_missing_directory_fails() {
     assert!(
         text(&output).contains("no-such-dir"),
         "the message must name the report path: {}",
+        text(&output)
+    );
+    assert!(
+        !String::from_utf8_lossy(&output.stdout).contains("Running tests"),
+        "no test may run: {}",
         text(&output)
     );
 }
