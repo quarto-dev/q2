@@ -37,13 +37,14 @@ import OutlinePanel from '../components/OutlinePanel';
 import ReplayDrawer from '../components/ReplayDrawer';
 import SyncStatusBadge from '../components/SyncStatusBadge';
 import PreviewRouter from '../components/render/PreviewRouter';
-import SettingsTab from '../components/tabs/SettingsTab';
 import { useTheme } from '../components/ThemeContext';
 import { useIntelligence } from '../hooks/useIntelligence';
 import { usePreference } from '../hooks/usePreference';
 import { diffToMonacoEdits } from '../utils/diffToMonacoEdits';
 import { useProject } from './ProjectProvider';
 import { useFileActions } from './useFileActions';
+
+export { ProjectSettings } from './ProjectSettings';
 
 const noop = () => {};
 
@@ -325,15 +326,6 @@ export function ProjectOutline() {
       }}
     />
   );
-}
-
-/**
- * The preference toggles of the editor's Settings tab. They are persisted
- * preferences, so the parts that read them follow at once.
- */
-export function ProjectSettings() {
-  const [scrollSync, setScrollSync] = usePreference('scrollSyncEnabled');
-  return <SettingsTab scrollSyncEnabled={scrollSync} onScrollSyncChange={setScrollSync} />;
 }
 
 /**

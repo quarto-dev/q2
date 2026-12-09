@@ -39,4 +39,16 @@ for (const theme of THEMES) {
     await expect(page.locator('[role="tooltip"]')).toBeVisible();
     await expectNoBlockingViolations(page, '[role="tooltip"]');
   });
+
+  test(`axe: gallery split divider focused — ${theme} theme`, async ({ page }) => {
+    await bootHarness(page, 'gallery', 'text=Component gallery', theme as Theme);
+    const divider = page.getByRole('separator', { name: 'Resize panes' });
+    await divider.focus();
+    await expect(divider).toHaveAttribute('aria-valuenow', '50');
+    await page.keyboard.press('ArrowRight');
+    await expect(divider).toHaveAttribute('aria-valuenow', '55');
+    await expect(divider).toBeFocused();
+    expect(await divider.evaluate((element) => getComputedStyle(element).outlineStyle)).not.toBe('none');
+    await expectNoBlockingViolations(page, '.split-frame');
+  });
 }

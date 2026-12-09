@@ -43,7 +43,6 @@ import { PreviewErrorOverlay } from '@quarto/preview-renderer/overlays/PreviewEr
 import type { Diagnostic, Pass1Failure } from '@quarto/preview-renderer/types/diagnostic';
 import SidebarDrawer from './SidebarDrawer';
 import { useSidebarDrawer } from '../hooks/useSidebarDrawer';
-import { ViewModeProvider } from './ViewModeContext';
 import type { FileEntry } from '@quarto/preview-renderer/types/project';
 import type { Symbol } from '@quarto/preview-renderer/types/intelligence';
 import type { ProjectSetEntry } from '@quarto/quarto-automerge-schema';
@@ -348,14 +347,12 @@ function EditorStatusStatesHarness() {
 
 /**
  * Composed editor-shell fixture (Phase 4): the real top bars,
- * SidebarTabs, and `.editor-main view-mode-*` pane layout from Editor.tsx
- * with placeholder pane content standing in for Monaco and the preview
- * iframe (both need services the no-server harness doesn't have). This
- * lets viewport-matrix specs exercise the shell's flex interplay at
- * narrow widths. The view mode is pinned per route (the segmented
- * view-toggle control was removed; the divider drag owns the split now).
+ * SidebarTabs, and `.editor-main` pane layout from Editor.tsx with
+ * placeholder pane content standing in for Monaco and the preview iframe
+ * (both need services the no-server harness doesn't have). This lets
+ * viewport-matrix specs exercise the shell's flex interplay at narrow widths.
  */
-function EditorShellHarness({ viewMode }: { viewMode: 'markup' | 'both' | 'preview' }) {
+function EditorShellHarness() {
   // Phase 5: the same drawer wiring as Editor.tsx, plus an offscreen
   // recorder so specs can assert overflow-menu actions fire.
   const drawer = useSidebarDrawer();
@@ -391,7 +388,7 @@ function EditorShellHarness({ viewMode }: { viewMode: 'markup' | 'both' | 'previ
             onToggleSidebar={drawer.toggle}
             sidebarToggleRef={drawer.toggleRef}
           />
-          <main className={`editor-main view-mode-${viewMode}`}>
+          <main className="editor-main">
             <div className="pane editor-pane">
               <div style={placeholder}>Editor pane</div>
             </div>
@@ -482,8 +479,7 @@ function StatusTabErrorHarness() {
 }
 
 /** Editor chrome must render inside .editor-container for the dark-ramp
- *  token overrides (:root.dark .editor-container) to apply, and under a
- *  ViewModeProvider for Editor-shell fixtures. */
+ *  token overrides (:root.dark .editor-container) to apply. */
 /** Module-level so ReplayHarness render stays pure (see timestamp below). */
 const REPLAY_FIXTURE_TIMESTAMP = (Date.now() - 42 * 60_000) / 1000;
 
@@ -621,11 +617,9 @@ function NewFileDialogStatefulHarness() {
 
 function EditorChrome({ children }: { children: React.ReactNode }) {
   return (
-    <ViewModeProvider>
-      <div className="editor-container" style={{ height: '100vh', background: 'var(--editor-bg)' }}>
-        {children}
-      </div>
-    </ViewModeProvider>
+    <div className="editor-container" style={{ height: '100vh', background: 'var(--editor-bg)' }}>
+      {children}
+    </div>
   );
 }
 
@@ -1065,15 +1059,13 @@ const DEV_PAGES: Record<string, () => React.ReactNode> = {
      these states without a failing render. ---- */
   'editor-status-states': () => <EditorStatusStatesHarness />,
   /* ---- Phase 4: composed editor shell for the viewport matrix ---- */
-  'editor-shell': () => <EditorShellHarness viewMode="both" />,
-  'editor-shell-markup': () => <EditorShellHarness viewMode="markup" />,
-  'editor-shell-preview': () => <EditorShellHarness viewMode="preview" />,
+  'editor-shell': () => <EditorShellHarness />,
   // Fullscreen preview (Editor.tsx: header/editor-pane/divider unmount,
   // the preview pane gains .fullscreen) — regression cover for the
   // ≤700px split-collapse rule hiding the fullscreen pane.
   'editor-shell-fullscreen': () => (
     <EditorChrome>
-      <main className="editor-main view-mode-both">
+      <main className="editor-main">
         <div className="pane preview-pane fullscreen">
           <button
             className="qh-icon-btn boxed fullscreen-close-btn"

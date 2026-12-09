@@ -30,6 +30,7 @@ interface DocumentTopBarProps {
    */
   currentFormat?: string | null;
   onToggleFullscreenPreview?: () => void;
+  fullscreenToggleRef?: React.RefObject<HTMLButtonElement | null>;
   isFullscreenPreview?: boolean;
   /**
    * Sidebar toggle (Phase 5, made permanent after design review):
@@ -59,6 +60,7 @@ export default function DocumentTopBar({
   currentFilePath,
   currentFormat = null,
   onToggleFullscreenPreview,
+  fullscreenToggleRef,
   isFullscreenPreview = false,
   sidebarOpen,
   onToggleSidebar,
@@ -160,6 +162,7 @@ export default function DocumentTopBar({
         <div className="fullscreen-btn-box">
           <Tooltip content={header.fullscreenPreview}>
             <button
+              ref={fullscreenToggleRef}
               className="qh-icon-btn boxed preview-btn"
               onClick={onToggleFullscreenPreview}
               aria-label={header.fullscreenPreview}

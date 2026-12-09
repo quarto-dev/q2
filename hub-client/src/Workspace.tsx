@@ -32,7 +32,6 @@ import LoadingIndicator from './components/Loading';
 import LocalPersistenceStatus from './components/LocalPersistenceStatus';
 import SkipLink from './components/SkipLink';
 import Toast from './components/Toast';
-import { ViewModeProvider } from './components/ViewModeContext';
 import { SignInStatusProvider, type SignInStatusValue } from './components/auth/SignInStatus';
 import {
   connect,
@@ -1372,45 +1371,43 @@ function Workspace({
           </>
         )
       ) : (
-        <ViewModeProvider>
-          <ErrorBoundary>
-            <Editor
-              project={project}
-              files={files}
-              folders={folders}
-              fileContents={fileContents}
-              binaryFileVersions={binaryFileVersions}
-              onDisconnect={handleDisconnect}
-              onContentOperations={handleContentOperations}
-              route={route}
-              onNavigateToFile={(filePath, options) => {
-                navigateToFile(project.id, filePath, options);
-              }}
-              identities={identities}
-              captures={captures}
-              executorsOnline={liveExecutors.length > 0}
-              onRequestExecution={requestExecution}
-              isOnline={isOnline}
-              sessionEphemeral={previewSession?.allowEdit === false}
-              userName={screenName}
-              banner={
-                welcomeInvite && screenName && welcomeMatchesProject(welcomeInvite, project) ? (
-                  <EditorWelcomeBanner
-                    kind={welcomeInvite.kind}
-                    targetId={welcomeInvite.targetId}
-                    targetName={welcomeInvite.targetName}
-                    inviter={welcomeInvite.inviter}
-                    userName={screenName}
-                    onRename={async (name) => {
-                      const updated = await updateUserName(name);
-                      setScreenName(updated.userName);
-                    }}
-                  />
-                ) : undefined
-              }
-            />
-          </ErrorBoundary>
-        </ViewModeProvider>
+        <ErrorBoundary>
+          <Editor
+            project={project}
+            files={files}
+            folders={folders}
+            fileContents={fileContents}
+            binaryFileVersions={binaryFileVersions}
+            onDisconnect={handleDisconnect}
+            onContentOperations={handleContentOperations}
+            route={route}
+            onNavigateToFile={(filePath, options) => {
+              navigateToFile(project.id, filePath, options);
+            }}
+            identities={identities}
+            captures={captures}
+            executorsOnline={liveExecutors.length > 0}
+            onRequestExecution={requestExecution}
+            isOnline={isOnline}
+            sessionEphemeral={previewSession?.allowEdit === false}
+            userName={screenName}
+            banner={
+              welcomeInvite && screenName && welcomeMatchesProject(welcomeInvite, project) ? (
+                <EditorWelcomeBanner
+                  kind={welcomeInvite.kind}
+                  targetId={welcomeInvite.targetId}
+                  targetName={welcomeInvite.targetName}
+                  inviter={welcomeInvite.inviter}
+                  userName={screenName}
+                  onRename={async (name) => {
+                    const updated = await updateUserName(name);
+                    setScreenName(updated.userName);
+                  }}
+                />
+              ) : undefined
+            }
+          />
+        </ErrorBoundary>
       )}
       <Toast
         message={notifications.autoSaved}

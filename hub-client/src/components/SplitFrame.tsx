@@ -1,55 +1,61 @@
-/**
- * SplitFrame — two slots side by side with a draggable divider between
- * them. The editor/preview split of `Editor.tsx` as a component of its
- * own, with the same behaviour:
- *
- * - the split starts at 50/50 and is session-only;
- * - dragging the divider resizes instantly, clamped to 15%–85%;
- * - `setFraction` (the layout preset buttons) animates to the new split;
- * - while dragging, iframes in the slots do not swallow the pointer.
- *
- * A slot given `null` is not rendered: the other one takes the whole frame
- * and there is no divider (what the editor does for a file with no preview).
- *
- * PROTOTYPE: `Editor.tsx` still has its own copy of this.
- */
-
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from 'react';
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import './SplitFrame.css';
 
-/** How far the divider can be dragged, as the left slot's share. */
 export const SPLIT_MIN = 0.15;
 export const SPLIT_MAX = 0.85;
 
-/** Matches the CSS transition (0.3s) with a little slack. */
 const ANIMATION_MS = 350;
+const KEYBOARD_STEP = 0.05;
 
 export interface SplitFrameHandle {
-  /** Jump the divider to `fraction` (the left slot's share), animated. Not clamped. */
   setFraction: (fraction: number) => void;
 }
 
 export interface SplitFrameProps {
   left: ReactNode | null;
   right: ReactNode | null;
-  /** The left slot's share at first. Default: 0.5. */
   defaultFraction?: number;
-  /** Fires on every change of the split, dragged or set. */
   onFractionChange?: (fraction: number) => void;
-  /** The divider's accessible name. */
   dividerLabel?: string;
   className?: string;
+  leftClassName?: string;
+  rightClassName?: string;
+  dividerClassName?: string;
+}
+
+function clampFraction(fraction: number) {
+  return Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, fraction));
 }
 
 const SplitFrame = forwardRef<SplitFrameHandle, SplitFrameProps>(function SplitFrame(
-  { left, right, defaultFraction = 0.5, onFractionChange, dividerLabel = 'Resize panes', className },
+  {
+    left,
+    right,
+    defaultFraction = 0.5,
+    onFractionChange,
+    dividerLabel = 'Resize panes',
+    className,
+    leftClassName,
+    rightClassName,
+    dividerClassName,
+  },
   ref,
 ) {
-  const [fraction, setFractionState] = useState(defaultFraction);
+  const [fraction, setFractionState] = useState(() => clampFraction(defaultFraction));
   const [dragging, setDragging] = useState(false);
-  // True briefly while `setFraction` animates; drags stay instant.
   const [animating, setAnimating] = useState(false);
   const animationTimer = useRef<number | null>(null);
+  const activePointer = useRef<{ element: HTMLDivElement; pointerId: number } | null>(null);
+  const leftPaneId = useId();
 
   const onFractionChangeRef = useRef(onFractionChange);
   useEffect(() => {
@@ -57,8 +63,22 @@ const SplitFrame = forwardRef<SplitFrameHandle, SplitFrameProps>(function SplitF
   });
 
   const update = useCallback((next: number) => {
-    setFractionState(next);
-    onFractionChangeRef.current?.(next);
+    const clamped = clampFraction(next);
+    setFractionState(clamped);
+    onFractionChangeRef.current?.(clamped);
+  }, []);
+
+  const stopAnimation = useCallback(() => {
+    if (animationTimer.current !== null) {
+      window.clearTimeout(animationTimer.current);
+      animationTimer.current = null;
+    }
+    setAnimating(false);
+  }, []);
+
+  const endDrag = useCallback(() => {
+    activePointer.current = null;
+    setDragging(false);
   }, []);
 
   useImperativeHandle(ref, () => ({
@@ -66,12 +86,20 @@ const SplitFrame = forwardRef<SplitFrameHandle, SplitFrameProps>(function SplitF
       update(next);
       setAnimating(true);
       if (animationTimer.current !== null) window.clearTimeout(animationTimer.current);
-      animationTimer.current = window.setTimeout(() => setAnimating(false), ANIMATION_MS);
+      animationTimer.current = window.setTimeout(() => {
+        animationTimer.current = null;
+        setAnimating(false);
+      }, ANIMATION_MS);
     },
   }), [update]);
 
   useEffect(() => () => {
     if (animationTimer.current !== null) window.clearTimeout(animationTimer.current);
+    const pointer = activePointer.current;
+    activePointer.current = null;
+    if (pointer?.element.hasPointerCapture(pointer.pointerId)) {
+      pointer.element.releasePointerCapture(pointer.pointerId);
+    }
   }, []);
 
   const split = left !== null && right !== null;
@@ -85,19 +113,52 @@ const SplitFrame = forwardRef<SplitFrameHandle, SplitFrameProps>(function SplitF
   return (
     <div className={classes}>
       {left !== null && (
-        <div className="split-frame-pane" style={split ? { flex: `${fraction} 1 0%` } : undefined}>
+        <div
+          id={leftPaneId}
+          className={['split-frame-pane', leftClassName ?? ''].filter((name) => name !== '').join(' ')}
+          style={split ? { flex: `${fraction} 1 0%` } : undefined}
+        >
           {left}
         </div>
       )}
       {split && (
         <div
-          className="split-frame-divider"
+          className={['split-frame-divider', dividerClassName ?? ''].filter((name) => name !== '').join(' ')}
           role="separator"
+          tabIndex={0}
           aria-orientation="vertical"
           aria-label={dividerLabel}
+          aria-controls={leftPaneId}
+          aria-valuemin={SPLIT_MIN * 100}
+          aria-valuenow={Math.round(fraction * 100)}
+          aria-valuemax={SPLIT_MAX * 100}
+          onKeyDown={(event) => {
+            let next: number;
+            switch (event.key) {
+              case 'ArrowLeft':
+                next = Math.round((fraction - KEYBOARD_STEP) * 100) / 100;
+                break;
+              case 'ArrowRight':
+                next = Math.round((fraction + KEYBOARD_STEP) * 100) / 100;
+                break;
+              case 'Home':
+                next = SPLIT_MIN;
+                break;
+              case 'End':
+                next = SPLIT_MAX;
+                break;
+              default:
+                return;
+            }
+            event.preventDefault();
+            event.stopPropagation();
+            stopAnimation();
+            update(next);
+          }}
           onPointerDown={(event) => {
             event.preventDefault();
             event.currentTarget.setPointerCapture(event.pointerId);
+            activePointer.current = { element: event.currentTarget, pointerId: event.pointerId };
             setDragging(true);
           }}
           onPointerMove={(event) => {
@@ -106,16 +167,21 @@ const SplitFrame = forwardRef<SplitFrameHandle, SplitFrameProps>(function SplitF
             if (frame === null) return;
             const rect = frame.getBoundingClientRect();
             const dragged = (event.clientX - rect.left) / rect.width;
-            update(Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, dragged)));
+            update(dragged);
           }}
           onPointerUp={(event) => {
             event.currentTarget.releasePointerCapture(event.pointerId);
-            setDragging(false);
+            endDrag();
           }}
+          onPointerCancel={endDrag}
+          onLostPointerCapture={endDrag}
         />
       )}
       {right !== null && (
-        <div className="split-frame-pane" style={split ? { flex: `${1 - fraction} 1 0%` } : undefined}>
+        <div
+          className={['split-frame-pane', rightClassName ?? ''].filter((name) => name !== '').join(' ')}
+          style={split ? { flex: `${1 - fraction} 1 0%` } : undefined}
+        >
           {right}
         </div>
       )}

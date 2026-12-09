@@ -21,11 +21,11 @@ export {
   ProjectHistory,
   ProjectOutline,
   ProjectPreview,
-  ProjectSettings,
   ProjectSyncStatus,
   type CommentsMode,
   type ProjectPreviewProps,
 } from './parts';
+export { ProjectSettings } from './ProjectSettings';
 export type { ReplayControls, ReplayState } from '../hooks/useReplayMode';
 export type { RenderComment } from '@quarto/preview-renderer/types/diagnostic';
 export { useFileActions, type FileActions } from './useFileActions';

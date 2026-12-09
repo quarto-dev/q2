@@ -373,15 +373,6 @@
   --replay-tooltip-bg: var(--posit-blue-dark-2);
   --replay-tooltip-text: #ffffff;
 
-  /* Minimal header */
-
-  /* Markdown summary (minimap) */
-  --summary-bg: #f0f0f0;
-  --summary-text: #333;
-  --summary-scrollbar-track: #f0f0f0;
-  --summary-scrollbar-thumb: #c0c0c0;
-  --summary-scrollbar-thumb-hover: #a0a0a0;
-
   /* Preview error overlay */
   --error-overlay-bg: #ffffff;
   --error-overlay-header-bg: #f5f5f5;
@@ -547,15 +538,6 @@
   --replay-track: rgba(255, 255, 255, 0.12);
   --replay-tooltip-bg: var(--posit-blue-light-1);
   --replay-tooltip-text: var(--posit-blue-dark-3);
-
-  /* Minimal header */
-
-  /* Markdown summary (minimap) */
-  --summary-bg: #1e1e1e;
-  --summary-text: #d4d4d4;
-  --summary-scrollbar-track: #1e1e1e;
-  --summary-scrollbar-thumb: #4a4a4a;
-  --summary-scrollbar-thumb-hover: #5a5a5a;
 
   /* Preview error overlay */
   --error-overlay-bg: #1e1e1e;

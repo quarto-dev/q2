@@ -14,6 +14,7 @@
 import React, { useState } from 'react';
 import { Menu, MenuItem, MenuDivider, MenuLabel, MenuSubmenu } from './Menu';
 import Tooltip from './Tooltip';
+import SplitFrame from './SplitFrame';
 import {
   FilePlusIcon,
   UploadIcon,
@@ -221,6 +222,31 @@ export default function DevGalleryPage() {
             <button className="qh-btn outline">Hover or focus me</button>
           </Tooltip>
         </Row>
+      </Section>
+
+      <Section title="Split frame">
+        <div
+          style={{
+            display: 'flex',
+            height: 160,
+            overflow: 'hidden',
+            border: '1px solid var(--border-color)',
+            borderRadius: 'var(--radius-md)',
+          }}
+        >
+          <SplitFrame
+            left={
+              <div style={{ flex: 1, display: 'grid', placeItems: 'center', background: 'var(--editor-bg)' }}>
+                Document pane
+              </div>
+            }
+            right={
+              <div style={{ flex: 1, display: 'grid', placeItems: 'center', background: 'var(--bg-modal)' }}>
+                Preview pane
+              </div>
+            }
+          />
+        </div>
       </Section>
 
       <Section title="Form controls">

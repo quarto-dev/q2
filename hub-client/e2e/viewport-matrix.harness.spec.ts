@@ -9,8 +9,8 @@
  * projects home, and every dialog. The full editor can't boot in the
  * no-server harness (Phase 0's known limit), so the shell is covered by
  * the composed `#/dev/editor-shell*` routes: the real ProjectTopBar,
- * DocumentTopBar, SidebarTabs, and `.editor-main view-mode-*` flex rules
- * with placeholder panes for Monaco/iframe.
+ * DocumentTopBar, SidebarTabs, and `.editor-main` flex rules with
+ * placeholder panes for Monaco/iframe.
  *
  * Layout assertions run in the light theme (geometry is
  * theme-independent).
@@ -172,42 +172,32 @@ test('projects-home form dialog fits inside the viewport at 320px', async ({ pag
 
 /* ---- editor shell ---- */
 
-const SHELL_ROUTES = [
-  { route: 'editor-shell', mode: 'both' },
-  { route: 'editor-shell-markup', mode: 'markup' },
-  { route: 'editor-shell-preview', mode: 'preview' },
-] as const;
-
-for (const { route, mode } of SHELL_ROUTES) {
-  for (const width of WIDTHS) {
-    test(`editor shell (${mode} mode) reflows without clipping at ${width}px`, async ({
+for (const width of WIDTHS) {
+  test(`editor shell reflows without clipping at ${width}px`, async ({ page }) => {
+    await bootAt(page, width, 'editor-shell', '.editor-main');
+    // .editor-main (overflow: hidden) reports internal flex clipping
+    // via scrollWidth; .editor-container never sees it.
+    await expectNoHorizontalScroll(page, '.editor-main');
+    // .header-left can collapse to zero flex width while its buttons
+    // paint on, ending up *under* .header-right — an internal overlap
+    // no viewport assertion catches. Its own scrollWidth reports it.
+    await expectNoHorizontalScroll(page, '.header-left');
+    // Header controls stay reachable (the preview button stays inline
+    // at every width — Phase 5 review kept it out of any overflow).
+    await expectInsideViewport(
       page,
-    }) => {
-      await bootAt(page, width, route, '.editor-main');
-      // .editor-main (overflow: hidden) reports internal flex clipping
-      // via scrollWidth; .editor-container never sees it.
-      await expectNoHorizontalScroll(page, '.editor-main');
-      // .header-left can collapse to zero flex width while its buttons
-      // paint on, ending up *under* .header-right — an internal overlap
-      // no viewport assertion catches. Its own scrollWidth reports it.
-      await expectNoHorizontalScroll(page, '.header-left');
-      // Header controls stay reachable (the preview button stays inline
-      // at every width — Phase 5 review kept it out of any overflow).
-      await expectInsideViewport(
-        page,
-        page.getByRole('button', { name: 'Fullscreen preview' }),
-        'preview button',
-      );
-      // No pane is clipped past the viewport's right edge. At ≤900px the
-      // sidebar is an off-canvas drawer by design (Phase 5) — the drawer
-      // specs below own its geometry.
-      if (width > 900) {
-        await expectInsideViewport(page, page.locator('.sidebar-sections'), 'sidebar');
-      }
-      await expectInsideViewport(page, page.locator('.editor-pane'), 'editor pane');
-      await expectInsideViewport(page, page.locator('.preview-pane'), 'preview pane');
-    });
-  }
+      page.getByRole('button', { name: 'Fullscreen preview' }),
+      'preview button',
+    );
+    // No pane is clipped past the viewport's right edge. At ≤900px the
+    // sidebar is an off-canvas drawer by design (Phase 5) — the drawer
+    // specs below own its geometry.
+    if (width > 900) {
+      await expectInsideViewport(page, page.locator('.sidebar-sections'), 'sidebar');
+    }
+    await expectInsideViewport(page, page.locator('.editor-pane'), 'editor pane');
+    await expectInsideViewport(page, page.locator('.preview-pane'), 'preview pane');
+  });
 }
 
 /* ---- sidebar (fixed-width surface) ---- */

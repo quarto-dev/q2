@@ -36,6 +36,11 @@
   background: var(--editor-drag-accent);
 }
 
+.split-frame-divider:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
 /* A set split animates; scoped to the transient class so drags stay instant. */
 .split-frame--animating > .split-frame-pane {
   transition: flex-grow 0.3s ease;

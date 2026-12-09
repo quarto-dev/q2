@@ -280,105 +280,12 @@
   margin: 0;
 }
 
-.pane-divider:hover,
-.editor-main.dragging-divider .pane-divider {
-  background: var(--editor-drag-accent);
-}
-
-/* Split-preset jump: animate the panes to the new fraction. Scoped to
-   the transient class so divider drags stay instant. */
-.editor-main.split-animating .pane {
-  transition: flex-grow 0.3s ease;
-}
-
-/* While dragging, the preview iframe must not swallow pointer events. */
-.editor-main.dragging-divider .preview-pane iframe {
-  pointer-events: none;
-}
-
-.editor-main.dragging-divider {
-  cursor: col-resize;
-  user-select: none;
-}
-
 .editor-pane {
   position: relative;
   overflow: hidden;
   /* Column layout so the branch bar stacks above Monaco */
   display: flex;
   flex-direction: column;
-}
-
-/* View Mode: Both (default) - equal split */
-.editor-main.view-mode-both .editor-pane {
-  flex: 1;
-}
-
-.editor-main.view-mode-both .preview-pane {
-  flex: 1;
-}
-
-/* View Mode: Markup - editor expanded, preview as summary strip */
-.editor-main.view-mode-markup .editor-pane {
-  flex: 4;
-}
-
-.editor-main.view-mode-markup .preview-pane {
-  flex: 1;
-  min-width: 120px;
-  max-width: 180px;
-  overflow: hidden;
-}
-
-/* Scale down the preview iframe content for minimap effect */
-.editor-main.view-mode-markup .preview-pane iframe {
-  transform: scale(0.3);
-  transform-origin: top left;
-  width: 333%;
-  height: 333%;
-}
-
-/* View Mode: Preview - preview expanded, editor as summary strip */
-.editor-main.view-mode-preview .editor-pane {
-  flex: 0 0 180px;
-  min-width: 150px;
-  max-width: 220px;
-}
-
-.editor-main.view-mode-preview .preview-pane {
-  flex: 1;
-  overflow: hidden;
-}
-
-/* Narrow windows (Phase 4): shrink the summary-strip floor so the strips
-   plus the sidebar cannot overflow the shell — at 320px the 180px strip
-   minimums otherwise clip the panes. The designed narrow layout (sidebar
-   drawer, split-view collapse) is Phase 5 work. */
-@media (max-width: 700px) {
-  .editor-main.view-mode-markup .preview-pane {
-    min-width: 80px;
-    max-width: 120px;
-  }
-
-  .editor-main.view-mode-preview .editor-pane {
-    flex-basis: 120px;
-    min-width: 80px;
-    max-width: 120px;
-  }
-
-  /* (The Phase 5 split-view collapse was removed: with the draggable
-     divider and split presets, the preview stays available at every
-     width — users size the panes themselves.) */
-}
-
-/* Markdown summary overlay for preview mode */
-.markdown-summary-overlay {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: var(--z-sticky);
 }
 
 /* Editor drag-over state for image drop — same drop-target pattern as

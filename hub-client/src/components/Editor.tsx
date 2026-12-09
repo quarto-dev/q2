@@ -68,13 +68,12 @@ import SidebarDrawer from './SidebarDrawer';
 import OutlinePanel from './OutlinePanel';
 import ProjectTab from './tabs/ProjectTab';
 import StatusTab from './tabs/StatusTab';
-import SettingsTab from './tabs/SettingsTab';
 import AboutTab from './tabs/AboutTab';
-import { useViewMode } from './ViewModeContext';
-import MarkdownSummary from './MarkdownSummary';
 import ImageViewer from './ImageViewer';
 import ReplayDrawer from './ReplayDrawer';
 import './Editor.css';
+import SplitFrame, { type SplitFrameHandle } from './SplitFrame';
+import { ProjectSettings } from '../embed/ProjectSettings';
 import PreviewRouter from './render/PreviewRouter';
 import { isSlidesFormat, type PreviewMode } from './render/getQ2Format';
 import { useDownloadAs } from '../pandoc/useDownloadAs';
@@ -169,23 +168,18 @@ function selectDefaultFile(files: FileEntry[]): FileEntry | null {
 
 export default function Editor({ project, files, folders, fileContents, binaryFileVersions, onDisconnect, onContentOperations, route, onNavigateToFile, identities, captures, executorsOnline, onRequestExecution, isOnline, sessionEphemeral, banner, userName }: Props) {
   const localEditor = isLocalEditor();
-  // View mode for pane sizing
-  const { viewMode } = useViewMode();
-
-  // Editor/preview split (replaces the view-toggle segmented control):
-  // drag the pane divider to resize. Fraction of the main row given to
-  // the editor pane; session-only.
   const [editorPaneFraction, setEditorPaneFraction] = useState(0.5);
-  const [isDraggingDivider, setIsDraggingDivider] = useState(false);
-  // True briefly while a split-preset button animates the divider to
-  // its target; drags stay instant (no transition).
-  const [splitAnimating, setSplitAnimating] = useState(false);
-  const splitAnimTimer = useRef<number | null>(null);
-  const handleSetSplitPreset = useCallback((fraction: number) => {
+  const editorPaneFractionRef = useRef(0.5);
+  const splitFrameRef = useRef<SplitFrameHandle>(null);
+  const handleEditorPaneFractionChange = useCallback((fraction: number) => {
+    editorPaneFractionRef.current = fraction;
     setEditorPaneFraction(fraction);
-    setSplitAnimating(true);
-    if (splitAnimTimer.current !== null) window.clearTimeout(splitAnimTimer.current);
-    splitAnimTimer.current = window.setTimeout(() => setSplitAnimating(false), 350);
+  }, []);
+  const handleSetSplitPreset = useCallback((fraction: number) => {
+    splitFrameRef.current?.setFraction(fraction);
+  }, []);
+  useEffect(() => {
+    localStorage.removeItem('qh-view-mode');
   }, []);
   // Narrow-viewport sidebar drawer (Phase 5): ≤900px the sidebar leaves
   // the flex row and becomes a modal overlay drawer.
@@ -320,7 +314,7 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
   const [wasmError, setWasmError] = useState<string | null>(null);
 
   // Scroll sync state (persisted in localStorage)
-  const [scrollSyncEnabled, setScrollSyncEnabled] = usePreference('scrollSyncEnabled');
+  const [scrollSyncEnabled] = usePreference('scrollSyncEnabled');
 
   // q2-preview block editing on/off (bd-ew0vak6b) — the Edit pill in the
   // replay bar. Persisted; `ReactPreview` reads the same preference
@@ -446,8 +440,6 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
   // Share dialog state
   const [showShareDialog, setShowShareDialog] = useState(false);
 
-  // Preview scroll functions for external control (from MarkdownSummary / replay)
-  const previewScrollToLineRef = useRef<((line: number) => void) | null>(null);
   const previewSetScrollRatioRef = useRef<((ratio: number) => void) | null>(null);
   // q2-preview only: deferred scroll-to-line used by replay so scrubbing
   // shares the render-deferred scroll mechanism of normal q2-preview editing.
@@ -475,6 +467,10 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
 
   // Fullscreen preview mode
   const [isFullscreenPreview, setIsFullscreenPreview] = useState(false);
+  const fullscreenToggleRef = useRef<HTMLButtonElement>(null);
+  const fullscreenExitRef = useRef<HTMLButtonElement>(null);
+  const previewFocusRef = useRef<(() => boolean) | null>(null);
+  const wasFullscreenPreviewRef = useRef(false);
 
   // Current slide index (for cursor-driven slide navigation)
   const [currentSlideIndex, setCurrentSlideIndex] = useState<number>(0);
@@ -497,6 +493,16 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
   const handleToggleFullscreenPreview = useCallback(() => {
     setIsFullscreenPreview(prev => !prev);
   }, []);
+
+  useEffect(() => {
+    const wasFullscreen = wasFullscreenPreviewRef.current;
+    wasFullscreenPreviewRef.current = isFullscreenPreview;
+    if (isFullscreenPreview) {
+      if (!previewFocusRef.current?.()) fullscreenExitRef.current?.focus();
+    } else if (wasFullscreen) {
+      fullscreenToggleRef.current?.focus();
+    }
+  }, [isFullscreenPreview]);
 
   // Callback for when preview wants to change file (via link click - adds history)
   const handlePreviewFileChange = useCallback((file: FileEntry, anchor?: string) => {
@@ -541,14 +547,14 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
   }, []);
 
   // Callbacks for preview to register scroll functions
-  const handleRegisterScrollToLine = useCallback((fn: (line: number) => void) => {
-    previewScrollToLineRef.current = fn;
-  }, []);
   const handleRegisterSetScrollRatio = useCallback((fn: (ratio: number) => void) => {
     previewSetScrollRatioRef.current = fn;
   }, []);
   const handleRegisterReplayScroll = useCallback((fn: (line: number) => void) => {
     previewReplayScrollRef.current = fn;
+  }, []);
+  const handleRegisterPreviewFocus = useCallback((fn: () => boolean) => {
+    previewFocusRef.current = fn;
   }, []);
 
   // Update document title based on current file and project.
@@ -556,7 +562,7 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
   // when exiting to the project selector).
   useDocumentTitle(editorDocumentTitle(project.description, currentFile?.path));
 
-  // Content for preview and MarkdownSummary: show replay content when active,
+  // Content for preview: show replay content when active,
   // otherwise the normal Automerge-synced content. We keep `content` state
   // untouched during replay so that when replay exits, the Automerge sync
   // effect's setContent(automergeContent) always produces a state change.
@@ -1316,12 +1322,7 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
                     />
                   );
                 case 'settings':
-                  return (
-                    <SettingsTab
-                      scrollSyncEnabled={scrollSyncEnabled}
-                      onScrollSyncChange={setScrollSyncEnabled}
-                    />
-                  );
+                  return <ProjectSettings />;
                 case 'about':
                   return <AboutTab wasmStatus={wasmStatus} />;
                 default:
@@ -1341,6 +1342,7 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
               currentFilePath={currentFile?.path ?? null}
               currentFormat={currentFormat}
               onToggleFullscreenPreview={handleToggleFullscreenPreview}
+              fullscreenToggleRef={fullscreenToggleRef}
               isFullscreenPreview={isFullscreenPreview}
               sidebarOpen={sidebarDrawer.sidebarVisible}
               onToggleSidebar={sidebarDrawer.toggle}
@@ -1381,11 +1383,7 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
           </div>
         )}
 
-        <main
-          id="main-content"
-          tabIndex={-1}
-          className={`editor-main view-mode-${viewMode}${isDraggingDivider ? ' dragging-divider' : ''}${splitAnimating ? ' split-animating' : ''}`}
-        >
+        <main id="main-content" tabIndex={-1} className="editor-main">
         {/* No file selected (e.g. a project with no files): an empty state
             takes the whole editor + preview area. Mounting the editor here
             would offer a buffer that no file backs, so edits would be lost
@@ -1407,177 +1405,124 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
           />
         )}
         {currentFile && !currentFileIsImage && (
-        <>
-        {(!isFullscreenPreview || currentFileIsPlainText) && (
-          <div
-            className={`pane editor-pane${isEditorDragOver ? ' drag-over' : ''}`}
-            style={
-              currentFileIsPlainText
-                ? { flex: '1 1 0%' }
-                : viewMode === 'both'
-                  ? { flex: `${editorPaneFraction} 1 0%` }
-                  : undefined
-            }
-          >
-            {/* Show MarkdownSummary overlay in preview mode */}
-            {viewMode === 'preview' && !currentFileIsPlainText && (
-              <div className="markdown-summary-overlay">
-                <MarkdownSummary
+          <SplitFrame
+            ref={splitFrameRef}
+            defaultFraction={editorPaneFractionRef.current}
+            onFractionChange={handleEditorPaneFractionChange}
+            dividerLabel="Resize editor and preview panes"
+            leftClassName={`pane editor-pane${isEditorDragOver ? ' drag-over' : ''}`}
+            rightClassName={`pane preview-pane${isFullscreenPreview ? ' fullscreen' : ''}`}
+            dividerClassName="pane-divider"
+            left={(!isFullscreenPreview || currentFileIsPlainText) ? (
+              <>
+                {documentBranchesEnabled && !isBinaryExtension(currentFile.path) && (
+                  <BranchBar
+                    branches={branches}
+                    activeBranchId={activeBranchId}
+                    disabled={replayState.isActive}
+                    onSwitch={(id) => setActiveBranch(currentFile.path, id)}
+                    onFork={(name) => createBranch(currentFile.path, name || undefined)}
+                    onMerge={(id) => mergeBranchToMain(currentFile.path, id)}
+                    onDelete={(id) => deleteBranch(currentFile.path, id)}
+                    comparing={comparingWithMain}
+                    onToggleCompare={() => setComparingWithMain((c) => !c)}
+                  />
+                )}
+                <div style={{ display: 'block', flex: 1, minHeight: 0 }}>
+                  {comparingWithMain && activeBranchId !== null ? (
+                    <DiffEditor
+                      key={`diff::${currentFile.path}::${activeBranchId}`}
+                      height="100%"
+                      language={getLanguageForFile(currentFile.path)}
+                      theme={effectiveTheme === 'dark' ? 'quarto-dark' : 'quarto-light'}
+                      original={getFileContent(currentFile.path) ?? ''}
+                      modified={content}
+                      options={{ readOnly: true, renderSideBySide: true, minimap: { enabled: false } }}
+                    />
+                  ) : (
+                    <DocumentEditor
+                      ref={documentEditorRef}
+                      file={textFile}
+                      fileContents={fileContents}
+                      onContentOperations={onContentOperations}
+                      theme={effectiveTheme}
+                      markers={diagnosticMarkers}
+                      readOnly={replayState.isActive}
+                      replayActiveRef={replayActiveRef}
+                      replayIsActive={replayState.isActive}
+                      activeBranchId={activeBranchId}
+                      presenceEnabled={!localEditor && activeBranchId === null}
+                      wasmStatus={wasmStatus}
+                      onContentChange={setContent}
+                      onPresenceChange={localEditor ? undefined : setRemoteUsers}
+                      onMount={handleEditorMount}
+                    />
+                  )}
+                </div>
+              </>
+            ) : null}
+            right={!currentFileIsPlainText ? (
+              <>
+                {isFullscreenPreview && (
+                  /* block: the tooltip anchor must not generate a box — the
+                     button is position: fixed, and an in-flow anchor span
+                     would leave an empty line at the top of the pane. */
+                  <Tooltip content="Exit fullscreen preview" block>
+                    <button
+                      ref={fullscreenExitRef}
+                      className="qh-icon-btn boxed fullscreen-close-btn"
+                      onClick={handleToggleFullscreenPreview}
+                      aria-label="Exit fullscreen preview"
+                    >
+                      <PreviewIcon />
+                    </button>
+                  </Tooltip>
+                )}
+                {!isFullscreenPreview && !localEditor && (
+                  <PreviewStatusBar
+                    path={currentFile.path}
+                    executorsOnline={!!executorsOnline}
+                    hasExecutableCells={hasExecutableCells(content)}
+                    capture={captures?.[currentFile.path]}
+                    onRun={(p) => { onRequestExecution?.(p); }}
+                    onClear={(p) => clearCapture(p)}
+                  />
+                )}
+                <PreviewRouter
+                  onPreviewModeChange={setPreviewMode}
+                  projectKey={project.id}
                   content={displayContent}
-                  onLineClick={(lineNumber) => {
-                    if (previewScrollToLineRef.current) {
-                      previewScrollToLineRef.current(lineNumber);
-                    }
-                  }}
+                  currentFile={currentFile}
+                  files={files}
+                  fileContents={fileContents}
+                  scrollSyncEnabled={scrollSyncEnabled}
+                  editorRef={editorRef}
+                  editorReady={editorReady}
+                  editorHasFocusRef={editorHasFocusRef}
+                  onFileChange={handlePreviewFileChange}
+                  onOpenNewFileDialog={handlePreviewOpenNewFileDialog}
+                  onDiagnosticsChange={handleDiagnosticsChange}
+                  onCommentsChange={handleCommentsChange}
+                  onWasmStatusChange={handleWasmStatusChange}
+                  onRegisterSetScrollRatio={handleRegisterSetScrollRatio}
+                  onRegisterReplayScroll={handleRegisterReplayScroll}
+                  onRegisterFocus={handleRegisterPreviewFocus}
+                  onAstChange={handleAstChange}
+                  currentSlideIndex={currentSlideIndex}
+                  onSlideChange={handleSlideChange}
+                  onFormatChange={handleFormatChange}
+                  onContentRewrite={handleContentRewrite}
+                  identities={identities}
+                  captures={captures}
+                  attributionOn={attributionOn}
+                  attributionHeads={replayState.isActive ? replayState.currentHeads : null}
+                  attributionBranchId={activeBranchId}
+                  commentsMode={commentsMode}
+                  onAttributionGeneratingChange={setAttributionGenerating}
                 />
-              </div>
-            )}
-            {/* Local branch bar (fork / switch / merge-to-main) */}
-            {documentBranchesEnabled && currentFile && !isBinaryExtension(currentFile.path) && (viewMode !== 'preview' || currentFileIsPlainText) && (
-              <BranchBar
-                branches={branches}
-                activeBranchId={activeBranchId}
-                disabled={replayState.isActive}
-                onSwitch={(id) => setActiveBranch(currentFile.path, id)}
-                onFork={(name) => createBranch(currentFile.path, name || undefined)}
-                onMerge={(id) => mergeBranchToMain(currentFile.path, id)}
-                onDelete={(id) => deleteBranch(currentFile.path, id)}
-                comparing={comparingWithMain}
-                onToggleCompare={() => setComparingWithMain((c) => !c)}
-              />
-            )}
-            {/* Always render Monaco but hide in preview mode (plain-text files have no preview) */}
-            <div style={{ display: viewMode === 'preview' && !currentFileIsPlainText ? 'none' : 'block', flex: 1, minHeight: 0 }}>
-              {comparingWithMain && activeBranchId !== null && currentFile ? (
-                <DiffEditor
-                  key={`diff::${currentFile.path}::${activeBranchId}`}
-                  height="100%"
-                  language={getLanguageForFile(currentFile.path)}
-                  theme={effectiveTheme === 'dark' ? 'quarto-dark' : 'quarto-light'}
-                  original={getFileContent(currentFile.path) ?? ''}
-                  modified={content}
-                  options={{ readOnly: true, renderSideBySide: true, minimap: { enabled: false } }}
-                />
-              ) : (
-              <DocumentEditor
-                ref={documentEditorRef}
-                file={textFile}
-                fileContents={fileContents}
-                onContentOperations={onContentOperations}
-                theme={effectiveTheme}
-                markers={diagnosticMarkers}
-                readOnly={replayState.isActive}
-                replayActiveRef={replayActiveRef}
-                replayIsActive={replayState.isActive}
-                activeBranchId={activeBranchId}
-                presenceEnabled={!localEditor && activeBranchId === null}
-                wasmStatus={wasmStatus}
-                onContentChange={setContent}
-                onPresenceChange={localEditor ? undefined : setRemoteUsers}
-                onMount={handleEditorMount}
-              />
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Pane divider — drag to resize the editor/preview split */}
-        {!isFullscreenPreview && !currentFileIsPlainText && (
-          <div
-            className="pane-divider"
-            role="separator"
-            aria-orientation="vertical"
-            aria-label="Resize editor and preview panes"
-            onPointerDown={(e) => {
-              e.preventDefault();
-              e.currentTarget.setPointerCapture(e.pointerId);
-              setIsDraggingDivider(true);
-            }}
-            onPointerMove={(e) => {
-              if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
-              const main = e.currentTarget.parentElement;
-              if (!main) return;
-              const rect = main.getBoundingClientRect();
-              const frac = (e.clientX - rect.left) / rect.width;
-              setEditorPaneFraction(Math.min(0.85, Math.max(0.15, frac)));
-            }}
-            onPointerUp={(e) => {
-              e.currentTarget.releasePointerCapture(e.pointerId);
-              setIsDraggingDivider(false);
-            }}
+              </>
+            ) : null}
           />
-        )}
-
-        {!currentFileIsPlainText && (
-        <div
-          className={`pane preview-pane${isFullscreenPreview ? ' fullscreen' : ''}`}
-          style={
-            viewMode === 'both' && !isFullscreenPreview
-              ? { flex: `${1 - editorPaneFraction} 1 0%` }
-              : undefined
-          }
-        >
-          {isFullscreenPreview && (
-            /* block: the tooltip anchor must not generate a box — the
-               button is position: fixed, and an in-flow anchor span
-               would leave an empty line at the top of the pane. */
-            <Tooltip content="Exit fullscreen preview" block>
-              <button
-                className="qh-icon-btn boxed fullscreen-close-btn"
-                onClick={handleToggleFullscreenPreview}
-                aria-label="Exit fullscreen preview"
-              >
-                <PreviewIcon />
-              </button>
-            </Tooltip>
-          )}
-          {/* Hidden in fullscreen: the execution status strip would read
-              as a stray dark bar above the presented document. */}
-          {!isFullscreenPreview && !localEditor && (
-            <PreviewStatusBar
-              path={currentFile?.path ?? null}
-              executorsOnline={!!executorsOnline}
-              hasExecutableCells={hasExecutableCells(content)}
-              capture={currentFile ? captures?.[currentFile.path] : undefined}
-              onRun={(p) => { onRequestExecution?.(p); }}
-              onClear={(p) => clearCapture(p)}
-            />
-          )}
-          <PreviewRouter
-            onPreviewModeChange={setPreviewMode}
-            projectKey={project.id}
-            content={displayContent}
-            currentFile={currentFile}
-            files={files}
-            fileContents={fileContents}
-            scrollSyncEnabled={scrollSyncEnabled}
-            editorRef={editorRef}
-            editorReady={editorReady}
-            editorHasFocusRef={editorHasFocusRef}
-            onFileChange={handlePreviewFileChange}
-            onOpenNewFileDialog={handlePreviewOpenNewFileDialog}
-            onDiagnosticsChange={handleDiagnosticsChange}
-            onCommentsChange={handleCommentsChange}
-            onWasmStatusChange={handleWasmStatusChange}
-            onRegisterScrollToLine={handleRegisterScrollToLine}
-            onRegisterSetScrollRatio={handleRegisterSetScrollRatio}
-            onRegisterReplayScroll={handleRegisterReplayScroll}
-            onAstChange={handleAstChange}
-            currentSlideIndex={currentSlideIndex}
-            onSlideChange={handleSlideChange}
-            onFormatChange={handleFormatChange}
-            onContentRewrite={handleContentRewrite}
-            identities={identities}
-            captures={captures}
-            attributionOn={attributionOn}
-            attributionHeads={replayState.isActive ? replayState.currentHeads : null}
-            attributionBranchId={activeBranchId}
-            commentsMode={commentsMode}
-            onAttributionGeneratingChange={setAttributionGenerating}
-          />
-        </div>
-        )}
-        </>
         )}
         </main>
 

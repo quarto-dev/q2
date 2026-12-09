@@ -368,7 +368,6 @@ vi.mock('./render/PreviewRouter', async () => {
 
 import Editor from './Editor';
 import { ThemeProvider } from './ThemeContext';
-import { ViewModeProvider } from './ViewModeContext';
 
 const indexQmd: FileEntry = { path: 'index.qmd', docId: 'doc-index' };
 const otherQmd: FileEntry = { path: 'other.qmd', docId: 'doc-other' };
@@ -400,11 +399,7 @@ function editorProps(overrides: Record<string, unknown> = {}) {
 }
 
 function Wrapper({ children }: { children: ReactNode }) {
-  return (
-    <ThemeProvider>
-      <ViewModeProvider>{children}</ViewModeProvider>
-    </ThemeProvider>
-  );
+  return <ThemeProvider>{children}</ThemeProvider>;
 }
 
 function renderEditor(overrides: Record<string, unknown> = {}) {
@@ -1220,22 +1215,46 @@ describe('Editor fullscreen preview', () => {
     expect(h.previewMounts).toBe(1);
   });
 
-  it('drops focus to body when the activated entry and exit buttons unmount', () => {
+  it('focuses a framed preview on entry and restores the header button on exit', () => {
     renderEditor();
+    const frame = document.createElement('iframe');
+    screen.getByTestId('preview-router').appendChild(frame);
+    const focusPreview = vi.fn(() => {
+      frame.focus();
+      return document.activeElement === frame;
+    });
+    act(() => {
+      (h.previewPropsRef.current as {
+        onRegisterFocus: (fn: () => boolean) => void;
+      }).onRegisterFocus(focusPreview);
+    });
     const enter = screen.getByRole('button', { name: 'Fullscreen preview' });
     enter.focus();
-    expect(document.activeElement).toBe(enter);
 
     fireEvent.click(enter);
 
-    expect(document.activeElement).toBe(document.body);
-    const exit = screen.getByRole('button', { name: 'Exit fullscreen preview' });
-    exit.focus();
-    expect(document.activeElement).toBe(exit);
+    expect(focusPreview).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(frame);
+    fireEvent.click(screen.getByRole('button', { name: 'Exit fullscreen preview' }));
 
-    fireEvent.click(exit);
+    const remountedEnter = screen.getByRole('button', { name: 'Fullscreen preview' });
+    expect(remountedEnter).not.toBe(enter);
+    expect(document.activeElement).toBe(remountedEnter);
+  });
 
-    expect(document.activeElement).toBe(document.body);
+  it('focuses the exit button for an unframed preview', () => {
+    renderEditor();
+    const focusPreview = vi.fn(() => false);
+    act(() => {
+      (h.previewPropsRef.current as {
+        onRegisterFocus: (fn: () => boolean) => void;
+      }).onRegisterFocus(focusPreview);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Fullscreen preview' }));
+
+    expect(focusPreview).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Exit fullscreen preview' }));
   });
 });
 
@@ -1599,22 +1618,19 @@ describe('Editor replay document and preview restoration', () => {
   });
 });
 
-describe('Editor preview scroll registration', () => {
-  it('uses the registered line scroller for Markdown summary navigation', () => {
-    localStorage.setItem('qh-view-mode', 'preview');
+describe('Editor split layout with retired view-mode storage', () => {
+  it.each(['markup', 'preview'])('ignores and clears a stale %s value', (viewMode) => {
+    localStorage.setItem('qh-view-mode', viewMode);
     renderEditor();
-    const scrollToLine = vi.fn();
-    act(() => {
-      (h.previewPropsRef.current as {
-        onRegisterScrollToLine: (fn: (line: number) => void) => void;
-      }).onRegisterScrollToLine(scrollToLine);
-    });
 
-    const summary = document.querySelector('.markdown-summary');
-    expect(summary).not.toBeNull();
-    fireEvent.click(summary!, { clientY: 25 });
-
-    expect(scrollToLine).toHaveBeenCalledExactlyOnceWith(3);
+    expect(document.querySelector('.editor-main')!.classList.contains(`view-mode-${viewMode}`)).toBe(false);
+    expect((document.querySelector('.editor-pane') as HTMLElement).style.flex).toBe('0.5 1 0%');
+    expect((document.querySelector('.preview-pane') as HTMLElement).style.flex).toBe('0.5 1 0%');
+    expect(screen.getByTestId('monaco-editor')).toBeTruthy();
+    expect(screen.getByTestId('preview-router')).toBeTruthy();
+    expect(screen.getByRole('separator')).toBeTruthy();
+    expect(document.querySelector('.markdown-summary')).toBeNull();
+    expect(localStorage.getItem('qh-view-mode')).toBeNull();
   });
 });
 

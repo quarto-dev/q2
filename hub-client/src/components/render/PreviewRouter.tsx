@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import type * as Monaco from 'monaco-editor';
 import type { FileEntry } from '@quarto/preview-renderer/types/project';
 import { isSourceFile } from '@quarto/preview-renderer/types/project';
@@ -17,6 +17,23 @@ import { isPreviewEmbed } from '../../pandoc/featureFlag';
 import { useDownloadAs } from '../../pandoc/useDownloadAs';
 import { perfNow, perfSegment } from '../../utils/perfCounters';
 import { resolveEditorRuntime } from '../../services/editorRuntime';
+
+// Starting at the first inner tab stop lets Shift+Tab leave the frame for the preceding exit button.
+function focusPreviewFrame(frame: HTMLIFrameElement): boolean {
+  try {
+    const candidates = frame.contentDocument?.querySelectorAll<HTMLElement>(
+      'a[href], button, input, select, textarea, [tabindex]',
+    );
+    const first = Array.from(candidates ?? []).find((element) =>
+      element.tabIndex >= 0 && !element.hasAttribute('disabled') && element.getClientRects().length > 0,
+    );
+    if (first) first.focus();
+    else frame.contentWindow?.focus();
+  } catch {
+    frame.contentWindow?.focus();
+  }
+  return document.activeElement === frame;
+}
 
 interface PreviewRouterProps {
   content: string;
@@ -37,6 +54,7 @@ interface PreviewRouterProps {
   onRegisterSetScrollRatio?: (fn: (ratio: number) => void) => void;
   /** q2-preview only: register a deferred scroll-to-line for replay scrubbing. */
   onRegisterReplayScroll?: (fn: (line: number) => void) => void;
+  onRegisterFocus?: (fn: () => boolean) => void;
   onAstChange?: (astJson: string | null) => void;
   currentSlideIndex?: number;
   onSlideChange?: (slideIndex: number) => void;
@@ -111,6 +129,8 @@ interface PreviewRouterProps {
  */
 export default function PreviewRouter(props: PreviewRouterProps) {
   const localEditor = resolveEditorRuntime().kind === 'local-editor';
+  const onRegisterFocus = props.onRegisterFocus;
+  const previewContainerRef = useRef<HTMLDivElement>(null);
   const [previewMode, setPreviewMode] = useState<PreviewMode>({ mode: 'dom' });
   const reactFormat = previewMode.mode === 'react' ? previewMode.format : null;
   const [checkedPath, setCheckedPath] = useState<string | undefined>(undefined);
@@ -140,6 +160,14 @@ export default function PreviewRouter(props: PreviewRouterProps) {
   useEffect(() => {
     props.onWasmStatusChange?.(wasmStatus, wasmError);
   }, [wasmStatus, wasmError, props.onWasmStatusChange]);
+
+  useEffect(() => {
+    onRegisterFocus?.(() => {
+      const frame = previewContainerRef.current?.querySelector('iframe');
+      if (!frame) return false;
+      return focusPreviewFrame(frame);
+    });
+  }, [onRegisterFocus]);
 
   // Classify the format whenever content changes: the mode is the
   // resolver's answer, re-read on every content change (sub-millisecond;
@@ -198,10 +226,10 @@ export default function PreviewRouter(props: PreviewRouterProps) {
   // Render the appropriate preview component with shared WASM error banner.
   // `identities` and `attributionOn` are for ReactPreview only — Preview
   // doesn't know about either.
-  const { onRegisterScrollToLine, onRegisterSetScrollRatio, onRegisterReplayScroll, onFormatChange, onPreviewModeChange: _onPreviewModeChange, onContentRewrite, fileContents, identities, captures, attributionOn, attributionHeads, attributionBranchId, commentsMode, renderComponents, onCommentsChange, onAttributionGeneratingChange, ...commonProps } = props;
+  const { onRegisterScrollToLine, onRegisterSetScrollRatio, onRegisterReplayScroll, onRegisterFocus: _onRegisterFocus, onFormatChange, onPreviewModeChange: _onPreviewModeChange, onContentRewrite, fileContents, identities, captures, attributionOn, attributionHeads, attributionBranchId, commentsMode, renderComponents, onCommentsChange, onAttributionGeneratingChange, ...commonProps } = props;
 
   return (
-    <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+    <div ref={previewContainerRef} style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
       {wasmError && (
         // WASM loading fallback
         <FallbackView content={props.content} message="Loading WASM renderer..." />
