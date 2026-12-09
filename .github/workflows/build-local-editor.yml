@@ -53,9 +53,18 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    env:
+      BINARYEN_VERSION: 132.0.0
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+
+      # The cache key covers every WASM build input; see dev-docs/wasm.md.
+      - name: Restore hub-client WASM
+        id: wasm
+        uses: ./.github/actions/hub-client-wasm/restore
+        with:
+          binaryen-version: ${{ env.BINARYEN_VERSION }}
 
       - name: Set up Rust nightly
         uses: dtolnay/rust-toolchain@nightly
@@ -80,6 +89,7 @@ jobs:
       # (compiling it took ~100 s per run).
       - name: Read wasm-bindgen version from Cargo.lock
         id: wasm-bindgen
+        if: steps.wasm.outputs.cache-hit != 'true'
         shell: bash
         run: |
           VERSION=$(awk '/^name = "wasm-bindgen"$/{getline; gsub(/version = |"/, ""); print; exit}' crates/wasm-quarto-hub-client/Cargo.lock)
@@ -87,6 +97,7 @@ jobs:
 
       - name: Install wasm-bindgen-cli
         uses: taiki-e/install-action@v2
+        if: steps.wasm.outputs.cache-hit != 'true'
         with:
           tool: wasm-bindgen@${{ steps.wasm-bindgen.outputs.version }}
 
@@ -114,7 +125,8 @@ jobs:
         working-directory: hub-client/quarto-hub-sandboxed-preview
 
       - name: Install binaryen
-        run: npm install -g binaryen@132.0.0
+        if: steps.wasm.outputs.cache-hit != 'true'
+        run: npm install -g binaryen@${{ env.BINARYEN_VERSION }}
 
       - name: Cache converter assets
         uses: actions/cache@v4
@@ -133,6 +145,12 @@ jobs:
         working-directory: hub-client
         env:
           Q2_LOCAL_EDITOR_SANDBOX_URL: 'http://127.0.0.1:5181/'
+
+      - name: Save hub-client WASM
+        if: steps.wasm.outputs.cache-hit != 'true'
+        uses: ./.github/actions/hub-client-wasm/save
+        with:
+          key: ${{ steps.wasm.outputs.key }}
 
       - name: Test static editor on two origins
         run: npm run test:e2e:local-editor
