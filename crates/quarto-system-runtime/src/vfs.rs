@@ -694,6 +694,8 @@ mod tests {
         // Add project files (should be cleared)
         vfs.add_file(Path::new("/project/index.qmd"), b"# Hello".to_vec());
         vfs.add_file(Path::new("/project/styles.scss"), b"body {}".to_vec());
+        // A sibling sharing the prefix as a string, not as a component (should be cleared)
+        vfs.add_file(Path::new("/__quarto_resources__x/a.scss"), b"".to_vec());
 
         // Verify all files exist before clear
         assert!(vfs.is_file(Path::new(
@@ -719,6 +721,8 @@ mod tests {
         // Project files should be cleared
         assert!(!vfs.is_file(Path::new("/project/index.qmd")));
         assert!(!vfs.is_file(Path::new("/project/styles.scss")));
+        assert!(!vfs.exists(Path::new("/__quarto_resources__x/a.scss")));
+        assert!(!vfs.exists(Path::new("/__quarto_resources__x")));
 
         // Root directories should still exist
         assert!(vfs.is_directory(Path::new("/")));
