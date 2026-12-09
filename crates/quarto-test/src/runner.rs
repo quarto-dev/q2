@@ -389,7 +389,23 @@ fn run_test_file_inner(
                     SpecOutcome::Failed(vec![failure]),
                 )
             };
-            let mut reports = vec![spec_report(first, None, &outcome)];
+            let mut first_report = spec_report(first, None, &outcome);
+            // An expected failure carries no failure details, but the render
+            // failure is what the report must show.
+            if !first_report
+                .failures
+                .iter()
+                .any(|f| f.kind == "render-project")
+            {
+                first_report.failures.insert(
+                    0,
+                    SpecFailure {
+                        kind: "render-project".to_string(),
+                        message: error.to_string(),
+                    },
+                );
+            }
+            let mut reports = vec![first_report];
             reports.extend(skipped_reports(
                 &specs[1..],
                 "not run: the project render failed",
@@ -1909,9 +1925,32 @@ Content here.
     }
 
     #[test]
+    fn expected_failure_of_a_failed_project_render_still_reports_the_failure() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        // A `format: pptx` book makes `render_once` fail (Q-5-33).
+        fs::write(
+            root.join("_quarto.yml"),
+            "quarto-required: \"^2\"\nproject:\n  type: book\nbook:\n  title: T\n  chapters: [index.qmd]\nformat: pptx\n",
+        )
+        .unwrap();
+        let index = write_doc(
+            root,
+            "index.qmd",
+            "_quarto:\n  render-project: true\n  tests:\n    pptx:\n      expect-fail: \"plan 3.6: book-pptx\"\n      ensureFileRegexMatches:\n        - [\"Index\"]\n",
+        );
+        let (_, report) = report_of(&[index]);
+        let spec = &report.files[0].specs[0];
+        assert_eq!(spec.status, SpecStatus::ExpectedFailure);
+        assert_eq!(spec.failures.len(), 1, "{:?}", spec.failures);
+        assert_eq!(spec.failures[0].kind, "render-project");
+    }
+
+    #[test]
     fn render_project_document_uses_the_project_render() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path();
+        // A `format: pptx` book makes `render_once` fail (Q-5-33): the branch under test.
         fs::write(
             root.join("_quarto.yml"),
             "quarto-required: \"^2\"\nproject:\n  type: book\nbook:\n  title: T\n  chapters: [index.qmd]\nformat: pptx\n",
@@ -2048,16 +2087,26 @@ Content here.
             "tag.qmd",
             "_quarto:\n  tests:\n    html:\n      expect-fail: \"plan x: y\"\n      ensureFileRegexMatches:\n        - [\"absent-text\"]\n",
         );
-        let (summary, report) = report_of(&[ok, none, malformed, unknown, tagged]);
+        let (summary, report) = report_of(&[
+            ok.clone(),
+            none.clone(),
+            malformed.clone(),
+            unknown,
+            tagged.clone(),
+        ]);
+        // Strict mode rejects the unknown-kind document, so the text path runs
+        // the others and counts the malformed one as an error file.
+        let strict = run_test_files(&[ok, none, malformed, tagged]).unwrap();
         assert_eq!(
-            report.summary,
-            ReportSummary {
-                passed: summary.passed,
-                failed: summary.failed,
-                skipped: summary.skipped,
-                expected_failures: summary.expected_failures,
-            }
+            (strict.passed, strict.skipped, strict.expected_failures),
+            (
+                report.summary.passed,
+                report.summary.skipped,
+                report.summary.expected_failures
+            )
         );
+        // The report fails the unknown-kind document on top of those.
+        assert_eq!(strict.failed + 1, report.summary.failed);
         assert_eq!(
             (
                 summary.passed,
@@ -2066,6 +2115,15 @@ Content here.
                 summary.expected_failures
             ),
             (1, 2, 1, 1)
+        );
+        assert_eq!(
+            report.summary,
+            ReportSummary {
+                passed: 1,
+                failed: 2,
+                skipped: 1,
+                expected_failures: 1,
+            }
         );
     }
 }

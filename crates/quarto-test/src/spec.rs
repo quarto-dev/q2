@@ -170,6 +170,7 @@ pub fn base_format(format: &str) -> &str {
 ///
 /// Looks for `_quarto.tests` in the metadata and extracts test specs
 /// for each format key found.
+#[cfg(test)]
 pub fn parse_test_specs(
     metadata: &Value,
     input_path: &Path,
