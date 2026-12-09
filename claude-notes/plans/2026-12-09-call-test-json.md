@@ -610,9 +610,9 @@ The parent directory is not created.
 
 ### Task 7: `/triage` related-strand step (needs the go for this file)
 
-- [ ] Add the step to `.claude/skills/triage/SKILL.md` as in § `/triage`;
+- [x] Add the step to `.claude/skills/triage/SKILL.md` as in § `/triage`;
   show the diff before committing.
-- [ ] Commit: `triage: search related strands before investigating (bd-dzurtrew)`.
+- [x] Commit: `triage: search related strands before investigating (bd-dzurtrew)`.
 
 ### Task 8: finish
 
