@@ -21,12 +21,18 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Hash the WASM build inputs
+      id: inputs
+      shell: bash
+      # Index mode, blob id and path: a rename changes the hash, which hashFiles would miss.
+      run: echo "hash=$(git ls-files -s -- crates resources Cargo.toml Cargo.lock 'rust-toolchain*' .cargo hub-client/scripts/build-wasm.js | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
     - name: Restore the prebuilt WASM
       id: cache
       uses: actions/cache/restore@v6
       with:
         path: crates/wasm-quarto-hub-client/pkg
-        key: hub-client-wasm-v1-binaryen${{ inputs.binaryen-version }}-${{ hashFiles('crates/**', 'resources/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain*', '.cargo/**', 'hub-client/scripts/build-wasm.js') }}
+        key: hub-client-wasm-v2-binaryen${{ inputs.binaryen-version }}-${{ steps.inputs.outputs.hash }}
 
     - name: Use the prebuilt WASM in later steps
       if: steps.cache.outputs.cache-hit == 'true'

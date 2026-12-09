@@ -23,7 +23,7 @@ Expected effect, measured on the last 100 merged PRs: 16 change none of the hash
 
 ### Approaches considered
 
-- **Simple key (chosen).** Hash `crates/**`, `resources/**`, the root `Cargo.toml` and `Cargo.lock`, `rust-toolchain*`, `.cargo/**`, `build-wasm.js`, plus the pinned binaryen version. It cannot serve a stale WASM, because any Rust change misses.
+- **Simple key (chosen).** Hash `crates/**`, `resources/**`, the root `Cargo.toml` and `Cargo.lock`, `rust-toolchain*`, `.cargo/**`, `build-wasm.js`, plus the pinned binaryen version. It cannot serve a stale WASM, because any change to the content or path of a tracked input misses (the hash is taken over `git ls-files -s`, which lists mode, blob id and path; `hashFiles` hashes contents only, so a rename could keep the key).
 - **Precise key.** Hash only the 43 local crates in the WASM's dependency closure (`cargo metadata`). 29 of 100 PRs would hit instead of 16, but a crate that embeds a file from outside its folder (`include_str!`, `include_dir!`) would not change the key: a stale WASM under test. More code, worse failure mode. Revisit only with a guard against that.
 - **Warm the WASM target directory instead.** Rejected: the WASM release profile is `lto = true`, `codegen-units = 1`, so the final crate dominates. The local seed build measured a seeded `build:wasm` as slow as a cold one (comment on `BUILD_TREES` in `crates/xtask/src/seed_target.rs`), and wasm-opt would still run.
 
@@ -49,11 +49,11 @@ Testing a stale WASM. Every input of the build must change the key; when in doub
 
 ## Global constraints
 
-- Env var name: `Q2_WASM_PREBUILT`, value `1`. Only the restore and save actions set it; nothing else in the repo reads or writes it.
+- Env var name: `Q2_WASM_PREBUILT`, value `1`. The restore and save actions set it, and `hub-client/scripts/build-wasm.js` consumes it.
 - Cache path, exactly: `crates/wasm-quarto-hub-client/pkg` (relative, so a Linux entry has a chance to restore on macOS).
-- Key, exactly: `hub-client-wasm-v1-binaryen<version>-<hash>` where `<hash>` is `hashFiles('crates/**', 'resources/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain*', '.cargo/**', 'hub-client/scripts/build-wasm.js')`. No `restore-keys`: a partial match would be a stale WASM.
+- Key, exactly: `hub-client-wasm-v2-binaryen<version>-<hash>` where `<hash>` is the sha256 of `git ls-files -s -- crates resources Cargo.toml Cargo.lock 'rust-toolchain*' .cargo hub-client/scripts/build-wasm.js`, computed by a `shell: bash` step in the restore action. A new input outside these paths must be added to that command. No `restore-keys`: a partial match would be a stale WASM.
 - The key leaves out the clang version on purpose: CI installs `latest` clang, an unpinned tool treated as equivalent. Pinned inputs (Rust toolchain via `rust-toolchain.toml`, wasm-bindgen via `Cargo.lock`, binaryen) are in the key.
-- The restore step runs right after checkout, before any step writes under `crates/` or `resources/`, so `hashFiles` sees the committed tree only.
+- The restore step runs right after checkout, before any step writes under `crates/` or `resources/`, so the key reflects the committed tree only.
 - Both `main` and PR runs save. Do not add `save-if`/ref conditions: entries are tens of MB, and PR entries serve that PR's later pushes.
 - Action versions: `actions/cache/restore@v6`, `actions/cache/save@v6` (as in `test-suite.yml`).
 - binaryen stays `132.0.0`. Move the existing literal in each touched workflow into a job- or workflow-level `env: BINARYEN_VERSION: 132.0.0`, used by both the install step and the restore action, so the two cannot drift.
@@ -152,7 +152,7 @@ Testing a stale WASM. Every input of the build must change the key; when in doub
 
 ### Task 6: verify in CI (after the push is approved)
 
-- [ ] First PR run: every WASM job logs `Cache not found` for `hub-client-wasm-v1-...`, builds, and the save step reports a saved entry (or a reserve warning from the second leg). Jobs green.
+- [ ] First PR run: every WASM job logs `Cache not found` for `hub-client-wasm-v2-...`, builds, and the save step reports a saved entry (or a reserve warning from the second leg). Jobs green.
 - [ ] Rerun hub-client-e2e (`gh run rerun <id>`): the restore step hits, `Build WASM` and the two installs are skipped, tests green. Record the job's wall time before and after here.
 - [ ] Preview-spa or VS Code job on a miss: the `Build the hub-client preview embed` log shows the skip line, not a second wasm-opt run.
 - [ ] ts-test-suite macOS leg: record whether it restored the Linux entry.
