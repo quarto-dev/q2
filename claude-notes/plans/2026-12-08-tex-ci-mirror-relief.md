@@ -293,8 +293,15 @@ A review of the branch found the gaps below, fixed in one commit each.
   `crates/xtask/src/setup_tex_install.rs`) runs each attempt, primary then
   fallback, in its own process group with a 1200 s budget. No budget on Windows.
 - [x] T4. A network run (schedule, or `network: true` without a `filter`)
-  runs the network-dependent tests (`NETWORK_FILTER`); the two golden modules
-  run whole, their offline checks included.
+  runs the network-dependent tests (`NETWORK_FILTER`); the golden corpus
+  module runs whole, its offline checks included.
+- [x] T6. `knitr-pdf.qmd` no longer takes the `network` gate: its packages
+  (`animate`, `media9`, `ocgx2`) are on the list since E1, and with push and
+  PR runs closing the gate, the gate took the knitr PDF golden off PRs. The
+  census never rendered it offline (it skipped on the gate). A PR run does not
+  prove it either: the gate is closed but the mirror is still reachable, so a
+  missing package would install on demand. Phase 2's check for on-demand
+  installs outside `tex_mutates_tree` is what keeps it honest.
 - [x] T5. The lint compares the fallback's host with the primary's, not the
   whole URL.
 - [ ] CI on the takeover head: lint, clippy (Linux, macOS, Windows), the new
