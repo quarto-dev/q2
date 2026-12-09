@@ -23,25 +23,15 @@ combines the three parts of a "lethal trifecta":
   their own changes locally under bypassPermissions, push branches, and
   open PRs whose CI runs that code.
 
-A review on 2026-12-09 found:
-
-1. Repo-level Actions secrets (`MINISIGN_SECRET_KEY`, `HOMEBREW_TAP_TOKEN`,
-   `QUARTO_HUB_MCP_CLIENT_SECRET`, `Q2_SANDBOX_DEPLOY_KEY`) are readable by
-   a workflow on any branch. Pushing a branch with a new `on: push`
-   workflow, or a `v*` tag (which triggers `release.yml`), runs code with
-   them, with no PR and no review. The `gh` token lacks the `workflow`
-   scope, but pushes go over SSH, so that doesn't help.
-2. `main` has no required reviews or status checks, and admins aren't
-   enforced, so the maintainer's credentials can push to it directly.
-3. `default_workflow_permissions` is `write`, and `test-suite.yml`,
-   `ts-test-suite.yml`, and `hub-client-e2e.yml` set no `permissions:`.
-   A test in a same-repo PR can read a write-capable `GITHUB_TOKEN` from
-   `.git/config` (`persist-credentials` defaults to true).
-4. Before CI runs at all, agent-written `build.rs`, tests, and npm scripts
-   run on the maintainer's laptop.
-5. Untrusted text reaches the fix agent through the issue, through the
-   gate's `summary` (pasted into the fix prompt), and through test names
-   parsed from other PRs' logs.
+A review on 2026-12-09 found gaps in the repository's settings that let
+anyone pushing with maintainer credentials, including a hijacked agent,
+run code with release secrets without review. The details stay in the
+maintainer's local sweep notes, not in this public note, until phase 2
+fixes them. The review also found that agent-written build scripts and
+tests run on the maintainer's laptop before any review, and that
+untrusted text reaches the fix agent through the issue, through the
+gate's `summary` (pasted into the fix prompt), and through test names
+parsed from other PRs' logs.
 
 Any gate written into a workflow file can be removed by the PR it is
 supposed to guard, because `pull_request` and `push` runs use the
@@ -65,13 +55,8 @@ available.
 
 ### Phase 2: repository settings (maintainer, admin)
 
-- [ ] Move the four repo-level secrets into environments whose deployment
-      policy allows only `main` and `v*` tags (as `npm-publish` and `pypi`
-      already do).
-- [ ] Rulesets: require a PR to update `main`, with no admin bypass;
-      restrict creation of `v*` tags.
-- [ ] Set `default_workflow_permissions` to `read`; add
-      `permissions: contents: read` to the test workflows.
+- [ ] Apply the settings changes from the 2026-12-09 review (secrets,
+      rulesets, workflow token permissions), then summarize them here.
 
 ### Phase 3: fork-based PRs from a bot account
 
