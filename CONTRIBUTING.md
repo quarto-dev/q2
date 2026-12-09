@@ -22,7 +22,7 @@ This detects already-installed tools and skips them. When [cargo-binstall](https
 > **Note:** `wasm-bindgen-cli` must exactly match the `wasm-bindgen` crate version pinned in
 > `crates/wasm-quarto-hub-client/Cargo.lock`. `cargo dev-setup` installs the correct pinned version
 > automatically. If you install it manually, use the version shown in that `Cargo.lock`
-> (currently `0.2.108`): `cargo install wasm-bindgen-cli --version 0.2.108`.
+> (currently `0.2.114`): `cargo install wasm-bindgen-cli --version 0.2.114`.
 > Running `npm run build:all` will tell you if there's a version mismatch.
 
 ### macOS: Homebrew LLVM (for WASM builds)
