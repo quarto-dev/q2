@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 use anyhow::bail;
 
-use super::{Assertion, VerifyContext};
+use super::{Assertion, Polarity, VerifyContext};
 
 /// Where to resolve relative paths for file existence checks.
 #[derive(Debug, Clone, Copy)]
@@ -86,6 +86,13 @@ impl Assertion for FileExists {
         "fileExists"
     }
 
+    fn polarity(&self) -> Polarity {
+        Polarity {
+            positive: 1,
+            negative: 0,
+        }
+    }
+
     fn verify(&self, context: &VerifyContext) -> anyhow::Result<()> {
         // If rendering failed, we can't check for files
         if let Some(err) = &context.render_error {
@@ -147,6 +154,13 @@ impl Assertion for PathDoesNotExist {
         "pathDoesNotExist"
     }
 
+    fn polarity(&self) -> Polarity {
+        Polarity {
+            positive: 0,
+            negative: 1,
+        }
+    }
+
     fn verify(&self, context: &VerifyContext) -> anyhow::Result<()> {
         // Note: We allow checking non-existence even if rendering failed,
         // since a failed render might be expected not to produce certain files.
@@ -203,6 +217,13 @@ impl FolderExists {
 impl Assertion for FolderExists {
     fn name(&self) -> &str {
         "folderExists"
+    }
+
+    fn polarity(&self) -> Polarity {
+        Polarity {
+            positive: 1,
+            negative: 0,
+        }
     }
 
     fn verify(&self, context: &VerifyContext) -> anyhow::Result<()> {

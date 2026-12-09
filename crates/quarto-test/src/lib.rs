@@ -64,7 +64,7 @@ mod spec;
 pub mod tex_gate;
 pub mod tex_sandbox;
 
-pub use assertions::{Assertion, VerifyContext};
+pub use assertions::{Assertion, Polarity, VerifyContext};
 pub use runner::{
     ExpectedFailureDetail, ProjectRenderCache, SkippedFormat, TestResult, TestSummary,
     run_test_file, run_test_file_with_project_cache, run_test_file_with_project_cache_retrying,

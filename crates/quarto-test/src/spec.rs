@@ -1233,4 +1233,100 @@ _quarto:
             assert!(specs_of(&yaml).is_err(), "{bad} must be rejected");
         }
     }
+
+    #[test]
+    fn polarity_counts_follow_the_kind_table() {
+        use crate::assertions::{NoErrorsOrWarnings, Polarity};
+
+        let yaml: Value = serde_yaml::from_str(
+            r#"
+            keep-tex: true
+            _quarto:
+              tests:
+                html:
+                  ensureHtmlElements:
+                    - ["a", "b"]
+                    - ["c"]
+                  ensureFileRegexMatches:
+                    - ["a", "b"]
+                    - ["c"]
+                  ensureTypstFileRegexMatches:
+                    - ["a", "b"]
+                    - ["c"]
+                  ensureLatexFileRegexMatches:
+                    - ["a", "b"]
+                    - ["c"]
+                  ensurePdfRegexMatches:
+                    - ["a", "b"]
+                    - ["c"]
+                  ensureCssRegexMatches:
+                    - ["a", "b"]
+                    - ["c"]
+                  ensurePdfTextPositions:
+                    -
+                      - subject: { text: "X", role: P }
+                        relation: above
+                        object: { text: "Y", role: P }
+                    -
+                      - subject: { text: "Z", role: P }
+                        relation: below
+                        object: { text: "Y", role: P }
+                  ensurePdfMetadata:
+                    title: "T"
+                    keywords: ["k1", "k2"]
+                  printsMessage:
+                    - { level: WARN, regex: "w" }
+                    - { level: WARN, regex: "w", negate: true }
+                  fileExists:
+                    outputPath: "out.html"
+                    supportPath: "style.css"
+                  folderExists: "dir"
+                  pathDoesNotExist: "gone"
+                  shouldError: default
+                  noErrors: true
+                  noErrorsOrWarnings: true
+            "#,
+        )
+        .unwrap();
+        let (_, specs) = parse_test_specs(&yaml, std::path::Path::new("test.qmd")).unwrap();
+
+        let actual: Vec<(&str, usize, usize)> = specs[0]
+            .assertions
+            .iter()
+            .map(|a| {
+                let p = a.polarity();
+                (a.name(), p.positive, p.negative)
+            })
+            .collect();
+        assert_eq!(
+            actual,
+            vec![
+                ("ensureHtmlElements", 2, 1),
+                ("ensureFileRegexMatches", 2, 1),
+                ("ensureTypstFileRegexMatches", 2, 1),
+                ("ensureLatexFileRegexMatches", 2, 1),
+                ("ensurePdfRegexMatches", 2, 1),
+                ("ensureCssRegexMatches", 2, 1),
+                ("ensurePdfTextPositions", 1, 1),
+                ("ensurePdfMetadata", 3, 0),
+                ("printsMessage", 1, 0),
+                ("printsMessage", 0, 1),
+                ("fileExists", 1, 0),
+                ("fileExists", 1, 0),
+                ("folderExists", 1, 0),
+                ("pathDoesNotExist", 0, 1),
+                ("shouldError", 1, 0),
+                ("noErrors", 0, 0),
+                ("noErrorsOrWarnings", 0, 0),
+            ]
+        );
+
+        assert_eq!(
+            NoErrorsOrWarnings::new().polarity(),
+            Polarity {
+                positive: 0,
+                negative: 0
+            }
+        );
+    }
 }

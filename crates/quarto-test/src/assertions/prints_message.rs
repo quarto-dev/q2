@@ -10,7 +10,7 @@
 use anyhow::{Context, Result, bail};
 use regex::Regex;
 
-use super::{Assertion, LogLevel, VerifyContext};
+use super::{Assertion, LogLevel, Polarity, VerifyContext};
 
 /// Assertion that verifies a specific message was (or wasn't) logged.
 ///
@@ -61,6 +61,13 @@ impl PrintsMessage {
 impl Assertion for PrintsMessage {
     fn name(&self) -> &str {
         "printsMessage"
+    }
+
+    fn polarity(&self) -> Polarity {
+        Polarity {
+            positive: usize::from(!self.negate),
+            negative: usize::from(self.negate),
+        }
     }
 
     fn verify(&self, context: &VerifyContext) -> Result<()> {

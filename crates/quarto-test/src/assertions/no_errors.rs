@@ -9,7 +9,7 @@
 
 use anyhow::bail;
 
-use super::{Assertion, LogLevel, VerifyContext};
+use super::{Assertion, LogLevel, Polarity, VerifyContext};
 
 /// Assertion that verifies no errors occurred during rendering.
 ///
@@ -33,6 +33,13 @@ impl Default for NoErrors {
 impl Assertion for NoErrors {
     fn name(&self) -> &str {
         "noErrors"
+    }
+
+    fn polarity(&self) -> Polarity {
+        Polarity {
+            positive: 0,
+            negative: 0,
+        }
     }
 
     fn verify(&self, context: &VerifyContext) -> anyhow::Result<()> {
@@ -83,6 +90,13 @@ impl Default for NoErrorsOrWarnings {
 impl Assertion for NoErrorsOrWarnings {
     fn name(&self) -> &str {
         "noErrorsOrWarnings"
+    }
+
+    fn polarity(&self) -> Polarity {
+        Polarity {
+            positive: 0,
+            negative: 0,
+        }
     }
 
     fn verify(&self, context: &VerifyContext) -> anyhow::Result<()> {

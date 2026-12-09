@@ -17,7 +17,7 @@ use pdf_extract::{
 use serde_yaml::Value;
 
 use super::regex_patterns::normalize_pdf_text;
-use super::{Assertion, VerifyContext};
+use super::{Assertion, Polarity, VerifyContext};
 
 const DEFAULT_ALIGNMENT_TOLERANCE: f64 = 2.0;
 
@@ -225,6 +225,13 @@ impl EnsurePdfTextPositions {
 impl Assertion for EnsurePdfTextPositions {
     fn name(&self) -> &str {
         "ensurePdfTextPositions"
+    }
+
+    fn polarity(&self) -> Polarity {
+        Polarity {
+            positive: self.assertions.len(),
+            negative: self.no_match_assertions.len(),
+        }
     }
 
     fn verify(&self, context: &VerifyContext) -> Result<()> {

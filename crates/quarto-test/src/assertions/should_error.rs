@@ -9,7 +9,7 @@
 
 use anyhow::bail;
 
-use super::{Assertion, VerifyContext};
+use super::{Assertion, Polarity, VerifyContext};
 
 /// Assertion that expects rendering to fail.
 ///
@@ -34,6 +34,13 @@ impl Default for ShouldError {
 impl Assertion for ShouldError {
     fn name(&self) -> &str {
         "shouldError"
+    }
+
+    fn polarity(&self) -> Polarity {
+        Polarity {
+            positive: 1,
+            negative: 0,
+        }
     }
 
     fn verify(&self, context: &VerifyContext) -> anyhow::Result<()> {
