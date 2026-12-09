@@ -181,13 +181,14 @@ fn command_ok(program: &str, args: &[&str]) -> bool {
         .is_ok_and(|o| o.status.success())
 }
 
-/// `Some(reason)` when the network the on-demand install needs is closed
-/// ([`quarto_test::network`]). Under `QUARTO_REQUIRE_NETWORK=1` a closed network panics instead
-/// of skipping; `QUARTO_REQUIRE_TEX=1` alone does not, because CI's push and PR runs close the
-/// network on purpose (bd-eo2yetnp).
+/// `Some(reason)` when the network is closed ([`quarto_test::network`]). The one fixture that
+/// takes the gate, `remote-image`, fetches its image from GitHub, so that is the host probed, as
+/// `tex_matrix`'s remote-image test does. Under `QUARTO_REQUIRE_NETWORK=1` a closed network
+/// panics instead of skipping; `QUARTO_REQUIRE_TEX=1` alone does not, because CI's push and PR
+/// runs close the network on purpose (bd-eo2yetnp).
 fn network_closed() -> Option<String> {
     use quarto_test::network;
-    let why = network::network_closed(&network::install_endpoint());
+    let why = network::network_closed("raw.githubusercontent.com:443");
     if let Some(why) = &why
         && network::require_network_from_env()
     {
