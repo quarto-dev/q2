@@ -23305,6 +23305,63 @@
     "name": "Q-2-62/heading"
   },
   {
+    "column": 10,
+    "row": 0,
+    "state": 1947,
+    "sym": "_close_block",
+    "errorInfo": {
+      "code": "Q-2-63",
+      "title": "Unmatched Closing Bracket",
+      "message": "This ']' has no matching '[' before it. If you meant a literal bracket, escape it as '\\]'.",
+      "captures": [],
+      "notes": [],
+      "hints": [
+        "Escaping only the opening bracket of a pair, as in '\\[value]', leaves the closing one unmatched. Escape both: '\\[value\\]'."
+      ],
+      "guard": "^\\]",
+      "desynchronizes": false
+    },
+    "name": "Q-2-63/simple"
+  },
+  {
+    "column": 0,
+    "row": 0,
+    "state": 1,
+    "sym": "_close_block",
+    "errorInfo": {
+      "code": "Q-2-63",
+      "title": "Unmatched Closing Bracket",
+      "message": "This ']' has no matching '[' before it. If you meant a literal bracket, escape it as '\\]'.",
+      "captures": [],
+      "notes": [],
+      "hints": [
+        "Escaping only the opening bracket of a pair, as in '\\[value]', leaves the closing one unmatched. Escape both: '\\[value\\]'."
+      ],
+      "guard": "^\\]",
+      "desynchronizes": false
+    },
+    "name": "Q-2-63/start-of-block"
+  },
+  {
+    "column": 12,
+    "row": 0,
+    "state": 1947,
+    "sym": "_close_block",
+    "errorInfo": {
+      "code": "Q-2-63",
+      "title": "Unmatched Closing Bracket",
+      "message": "This ']' has no matching '[' before it. If you meant a literal bracket, escape it as '\\]'.",
+      "captures": [],
+      "notes": [],
+      "hints": [
+        "Escaping only the opening bracket of a pair, as in '\\[value]', leaves the closing one unmatched. Escape both: '\\[value\\]'."
+      ],
+      "guard": "^\\]",
+      "desynchronizes": false
+    },
+    "name": "Q-2-63/escaped-open-bracket"
+  },
+  {
     "column": 1,
     "row": 0,
     "state": 785,
