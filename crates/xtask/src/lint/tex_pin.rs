@@ -10,7 +10,10 @@
 //! floor semantics: every location must equal the workflow's value exactly.
 //! The package repository (`TINYTEX_REPOSITORY`) is pinned the same way: the workflow is the
 //! authority, the preview e2e workflow and the `Package repository:` line of `dev-docs/tex.md`
-//! must equal it, and a redirector host is a violation.
+//! must equal it, and a redirector host is a violation. The fallback mirror
+//! (`TINYTEX_FALLBACK_REPOSITORY`, used by `setup-tex` when the primary stalls; bd-eo2yetnp) is
+//! pinned the same way, against a `Fallback package repository:` line, and must differ from the
+//! primary.
 //! Typst and tectonic are not lint-pinned (typst's macOS leg installs it with
 //! `brew install typst`), so this rule is a new precedent, not a copy.
 //! Plan: `claude-notes/plans/2026-11-18-tex-output-epic/06.1-tex-in-ci-and-dev-tooling.md`.
@@ -124,78 +127,144 @@ pub fn check(workspace_root: &Path) -> Result<Vec<Violation>> {
     // The package repository `tlmgr` reads. A redirector (`mirror.ctan.org`) sends each run to a
     // different mirror, and one of them served a corrupt `ocgx2` that exited 0, leaving an
     // incomplete tree. The pin is one host, and every place that records it agrees.
-    match find_after(&workflow, "TINYTEX_REPOSITORY:", '"', '"') {
-        None => violations.push(violation(
+    let sources = RepoSources {
+        workflow: &workflow,
+        workflow_path: &workflow_path,
+        e2e: &e2e,
+        e2e_path: &e2e_path,
+        docs: &docs,
+        docs_path: &docs_path,
+    };
+    let primary = check_repository(
+        &sources,
+        "TINYTEX_REPOSITORY",
+        "Package repository: ",
+        "package repository",
+        &mut violations,
+    );
+    // The mirror `setup-tex` retries from when the primary stalls (bd-eo2yetnp), pinned the same
+    // way. One on the primary's host is no fallback: a stalled host stalls it too, whatever the
+    // path.
+    let fallback = check_repository(
+        &sources,
+        "TINYTEX_FALLBACK_REPOSITORY",
+        "Fallback package repository: ",
+        "fallback package repository",
+        &mut violations,
+    );
+    if let (Some((p, _)), Some((f, line))) = (primary, fallback)
+        && host(&p) == host(&f)
+    {
+        let h = host(&p);
+        violations.push(violation(
             workflow_path.clone(),
-            1,
-            format!("could not find a `TINYTEX_REPOSITORY: \"...\"` line in {WORKFLOW_REL}"),
-            None,
-        )),
-        Some((repo, repo_line)) => {
-            if is_redirector(&repo) {
-                violations.push(violation(
-                    workflow_path.clone(),
-                    repo_line,
-                    format!(
-                        "{WORKFLOW_REL}'s TINYTEX_REPOSITORY {repo:?} is a redirector, which \
-                         can serve a different mirror on each run"
-                    ),
-                    Some("Pin one mirror host (see dev-docs/tex.md)".to_string()),
-                ));
-            }
-            match find_after(&e2e, "TINYTEX_REPOSITORY:", '"', '"') {
-                None => violations.push(violation(
-                    e2e_path.clone(),
-                    1,
-                    format!(
-                        "could not find a `TINYTEX_REPOSITORY: \"...\"` line in {E2E_WORKFLOW_REL}"
-                    ),
-                    None,
-                )),
-                Some((h, _)) if h == repo => {}
-                Some((h, line)) => violations.push(violation(
-                    e2e_path.clone(),
-                    line,
-                    format!(
-                        "{E2E_WORKFLOW_REL}'s TINYTEX_REPOSITORY is {h:?}, but the workflow's at \
-                         {WORKFLOW_REL}:{repo_line} is {repo:?}"
-                    ),
-                    Some(format!("Set TINYTEX_REPOSITORY: \"{repo}\"")),
-                )),
-            }
-            match find_after(&docs, "Package repository: ", '`', '`') {
-                None => violations.push(violation(
-                    docs_path.clone(),
-                    1,
-                    format!("could not find a `Package repository: \\`...\\`` line in {DOCS_REL}"),
-                    None,
-                )),
-                Some((d, _)) if d == repo => {}
-                Some((d, line)) => violations.push(violation(
-                    docs_path.clone(),
-                    line,
-                    format!(
-                        "{DOCS_REL}'s recorded package repository is {d:?}, but the workflow's at \
-                         {WORKFLOW_REL}:{repo_line} is {repo:?}"
-                    ),
-                    Some(format!("Set `Package repository: \\`{repo}\\``")),
-                )),
-            }
-        }
+            line,
+            format!(
+                "{WORKFLOW_REL}'s TINYTEX_FALLBACK_REPOSITORY {f:?} is on the same host as \
+                 TINYTEX_REPOSITORY ({h}), so it cannot stand in when that mirror stalls"
+            ),
+            Some("Pin a second mirror host (see dev-docs/tex.md)".to_string()),
+        ));
     }
 
     Ok(violations)
 }
 
+/// The three files that record a repository pin, with their paths.
+struct RepoSources<'a> {
+    workflow: &'a str,
+    workflow_path: &'a Path,
+    e2e: &'a str,
+    e2e_path: &'a Path,
+    docs: &'a str,
+    docs_path: &'a Path,
+}
+
+/// Check one repository pin: the workflow's `key` is present and not a redirector, and the e2e
+/// workflow's `key` and the docs line starting with `docs_needle` equal it. Returns the
+/// workflow's value and line.
+fn check_repository(
+    src: &RepoSources,
+    key: &str,
+    docs_needle: &str,
+    docs_label: &str,
+    violations: &mut Vec<Violation>,
+) -> Option<(String, usize)> {
+    let needle = format!("{key}:");
+    let Some((repo, repo_line)) = find_after(src.workflow, &needle, '"', '"') else {
+        violations.push(violation(
+            src.workflow_path.to_path_buf(),
+            1,
+            format!("could not find a `{key}: \"...\"` line in {WORKFLOW_REL}"),
+            None,
+        ));
+        return None;
+    };
+    if is_redirector(&repo) {
+        violations.push(violation(
+            src.workflow_path.to_path_buf(),
+            repo_line,
+            format!(
+                "{WORKFLOW_REL}'s {key} {repo:?} is a redirector, which can serve a different \
+                 mirror on each run"
+            ),
+            Some("Pin one mirror host (see dev-docs/tex.md)".to_string()),
+        ));
+    }
+    match find_after(src.e2e, &needle, '"', '"') {
+        None => violations.push(violation(
+            src.e2e_path.to_path_buf(),
+            1,
+            format!("could not find a `{key}: \"...\"` line in {E2E_WORKFLOW_REL}"),
+            None,
+        )),
+        Some((h, _)) if h == repo => {}
+        Some((h, line)) => violations.push(violation(
+            src.e2e_path.to_path_buf(),
+            line,
+            format!(
+                "{E2E_WORKFLOW_REL}'s {key} is {h:?}, but the workflow's at \
+                 {WORKFLOW_REL}:{repo_line} is {repo:?}"
+            ),
+            Some(format!("Set {key}: \"{repo}\"")),
+        )),
+    }
+    let docs_key = docs_needle.trim_end();
+    match find_after(src.docs, docs_needle, '`', '`') {
+        None => violations.push(violation(
+            src.docs_path.to_path_buf(),
+            1,
+            format!("could not find a `{docs_key} \\`...\\`` line in {DOCS_REL}"),
+            None,
+        )),
+        Some((d, _)) if d == repo => {}
+        Some((d, line)) => violations.push(violation(
+            src.docs_path.to_path_buf(),
+            line,
+            format!(
+                "{DOCS_REL}'s recorded {docs_label} is {d:?}, but the workflow's at \
+                 {WORKFLOW_REL}:{repo_line} is {repo:?}"
+            ),
+            Some(format!("Set `{docs_key} \\`{repo}\\``")),
+        )),
+    }
+    Some((repo, repo_line))
+}
+
+/// `url`'s host name, lowercased and without any port: another port on the same
+/// host is the same server, so it would stall along with the primary.
+fn host(url: &str) -> String {
+    url.split_once("://")
+        .map_or(url, |(_, rest)| rest)
+        .split(['/', ':'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase()
+}
+
 /// Whether `url`'s host is a CTAN redirector.
 fn is_redirector(url: &str) -> bool {
-    let host = url
-        .split_once("://")
-        .map_or(url, |(_, rest)| rest)
-        .split('/')
-        .next()
-        .unwrap_or("");
-    matches!(host, "mirror.ctan.org" | "mirrors.ctan.org")
+    matches!(host(url).as_str(), "mirror.ctan.org" | "mirrors.ctan.org")
 }
 
 fn violation(
@@ -241,6 +310,7 @@ mod tests {
     use std::fs;
 
     const REPO: &str = "https://mirror.example.edu/pub/CTAN/systems/texlive/tlnet";
+    const FALLBACK: &str = "https://fallback.example.org/CTAN/systems/texlive/tlnet";
 
     fn write_tree(dir: &Path, workflow: &str, dev_setup: &str, docs: &str) {
         fs::create_dir_all(dir.join(".github/workflows")).unwrap();
@@ -248,7 +318,8 @@ mod tests {
             dir.join(WORKFLOW_REL),
             format!(
                 "env:\n  TINYTEX_VERSION: \"{workflow}\"\n  TECTONIC_VERSION: \"0.17.0\"\n  \
-                 TINYTEX_REPOSITORY: \"{REPO}\"\n"
+                 TINYTEX_REPOSITORY: \"{REPO}\"\n  \
+                 TINYTEX_FALLBACK_REPOSITORY: \"{FALLBACK}\"\n"
             ),
         )
         .unwrap();
@@ -262,7 +333,10 @@ mod tests {
         fs::create_dir_all(dir.join("dev-docs")).unwrap();
         fs::write(
             dir.join(DOCS_REL),
-            format!("- TinyTeX version: `{docs}`\n- Package repository: `{REPO}` (pinned)\n"),
+            format!(
+                "- TinyTeX version: `{docs}`\n- Package repository: `{REPO}` (pinned)\n\
+                 - Fallback package repository: `{FALLBACK}`\n"
+            ),
         )
         .unwrap();
     }
@@ -273,7 +347,8 @@ mod tests {
             dir.join(WORKFLOW_REL),
             format!(
                 "env:\n  TINYTEX_VERSION: \"v2026.11\"\n  TECTONIC_VERSION: \"0.17.0\"\n  \
-                 TINYTEX_REPOSITORY: \"{workflow}\"\n"
+                 TINYTEX_REPOSITORY: \"{workflow}\"\n  \
+                 TINYTEX_FALLBACK_REPOSITORY: \"{FALLBACK}\"\n"
             ),
         )
         .unwrap();
@@ -281,13 +356,17 @@ mod tests {
             dir.join(E2E_WORKFLOW_REL),
             format!(
                 "env:\n  TINYTEX_VERSION: \"v2026.11\"\n  TECTONIC_VERSION: \"0.17.0\"\n  \
-                 TINYTEX_REPOSITORY: \"{e2e}\"\n"
+                 TINYTEX_REPOSITORY: \"{e2e}\"\n  \
+                 TINYTEX_FALLBACK_REPOSITORY: \"{FALLBACK}\"\n"
             ),
         )
         .unwrap();
         fs::write(
             dir.join(DOCS_REL),
-            format!("- TinyTeX version: `v2026.11`\n- Package repository: `{docs}` (pinned)\n"),
+            format!(
+                "- TinyTeX version: `v2026.11`\n- Package repository: `{docs}` (pinned)\n\
+                 - Fallback package repository: `{FALLBACK}`\n"
+            ),
         )
         .unwrap();
     }
@@ -297,7 +376,8 @@ mod tests {
             dir.join(E2E_WORKFLOW_REL),
             format!(
                 "env:\n  TINYTEX_VERSION: \"{tinytex}\"\n  TECTONIC_VERSION: \"{tectonic}\"\n  \
-                 TINYTEX_REPOSITORY: \"{REPO}\"\n"
+                 TINYTEX_REPOSITORY: \"{REPO}\"\n  \
+                 TINYTEX_FALLBACK_REPOSITORY: \"{FALLBACK}\"\n"
             ),
         )
         .unwrap();
@@ -428,6 +508,133 @@ mod tests {
                     && v.message.contains("TINYTEX_REPOSITORY")),
             "{violations:?}"
         );
+    }
+
+    /// Replace the fallback repository recorded in the workflow, the e2e workflow, and the docs
+    /// (the primary stays `REPO` everywhere).
+    fn write_fallback(dir: &Path, workflow: Option<&str>, e2e: &str, docs: &str) {
+        let workflow_line = workflow
+            .map(|w| format!("  TINYTEX_FALLBACK_REPOSITORY: \"{w}\"\n"))
+            .unwrap_or_default();
+        fs::write(
+            dir.join(WORKFLOW_REL),
+            format!(
+                "env:\n  TINYTEX_VERSION: \"v2026.11\"\n  TECTONIC_VERSION: \"0.17.0\"\n  \
+                 TINYTEX_REPOSITORY: \"{REPO}\"\n{workflow_line}"
+            ),
+        )
+        .unwrap();
+        fs::write(
+            dir.join(E2E_WORKFLOW_REL),
+            format!(
+                "env:\n  TINYTEX_VERSION: \"v2026.11\"\n  TECTONIC_VERSION: \"0.17.0\"\n  \
+                 TINYTEX_REPOSITORY: \"{REPO}\"\n  TINYTEX_FALLBACK_REPOSITORY: \"{e2e}\"\n"
+            ),
+        )
+        .unwrap();
+        fs::write(
+            dir.join(DOCS_REL),
+            format!(
+                "- TinyTeX version: `v2026.11`\n- Package repository: `{REPO}` (pinned)\n\
+                 - Fallback package repository: `{docs}`\n"
+            ),
+        )
+        .unwrap();
+    }
+
+    fn fallback_violations(workflow: Option<&str>, e2e: &str, docs: &str) -> Vec<Violation> {
+        let dir = tempfile::tempdir().unwrap();
+        write_tree(dir.path(), "v2026.11", "v2026.11", "v2026.11");
+        write_fallback(dir.path(), workflow, e2e, docs);
+        check(dir.path()).unwrap()
+    }
+
+    /// The setup action falls back to a second pinned mirror when the primary stalls
+    /// (bd-eo2yetnp), so the fallback is pinned the same way as the primary.
+    #[test]
+    fn a_missing_workflow_fallback_is_reported() {
+        let violations = fallback_violations(None, FALLBACK, FALLBACK);
+        assert!(
+            violations
+                .iter()
+                .any(|v| v.message.contains("could not find")
+                    && v.message.contains("TINYTEX_FALLBACK_REPOSITORY")),
+            "{violations:?}"
+        );
+    }
+
+    #[test]
+    fn a_stale_e2e_fallback_is_flagged() {
+        let violations =
+            fallback_violations(Some(FALLBACK), "https://other.example.org/t", FALLBACK);
+        assert!(
+            violations
+                .iter()
+                .any(|v| v.file.ends_with("q2-preview-spa-e2e.yml")
+                    && v.message.contains("TINYTEX_FALLBACK_REPOSITORY")),
+            "{violations:?}"
+        );
+    }
+
+    #[test]
+    fn a_stale_docs_fallback_is_flagged() {
+        let violations =
+            fallback_violations(Some(FALLBACK), FALLBACK, "https://other.example.org/t");
+        assert!(
+            violations
+                .iter()
+                .any(|v| v.file.ends_with("tex.md") && v.message.contains("fallback")),
+            "{violations:?}"
+        );
+    }
+
+    #[test]
+    fn a_redirector_fallback_is_flagged() {
+        let url = "https://mirror.ctan.org/systems/texlive/tlnet";
+        let violations = fallback_violations(Some(url), url, url);
+        assert!(
+            violations
+                .iter()
+                .any(|v| v.message.contains("TINYTEX_FALLBACK_REPOSITORY")
+                    && v.message.contains("redirector")),
+            "{violations:?}"
+        );
+    }
+
+    /// A fallback equal to the primary is no fallback: a stalled primary stalls it too.
+    #[test]
+    fn a_fallback_equal_to_the_primary_is_flagged() {
+        let violations = fallback_violations(Some(REPO), REPO, REPO);
+        assert!(
+            violations
+                .iter()
+                .any(|v| v.message.contains("same host as TINYTEX_REPOSITORY")),
+            "{violations:?}"
+        );
+    }
+
+    /// Nor is another URL on the primary's host (a trailing slash, another path, other case).
+    #[test]
+    fn a_fallback_on_the_primary_host_is_flagged() {
+        let same_host = "https://Mirror.Example.edu/pub/CTAN/systems/texlive/tlnet/";
+        let violations = fallback_violations(Some(same_host), same_host, same_host);
+        assert!(
+            violations
+                .iter()
+                .any(|v| v.message.contains("same host as TINYTEX_REPOSITORY")),
+            "{violations:?}"
+        );
+    }
+
+    #[test]
+    fn hosts_are_compared_without_path_port_or_case() {
+        assert_eq!(
+            host("https://Mirror.Example.edu/a/b/"),
+            "mirror.example.edu"
+        );
+        assert_eq!(host("https://tlnet.yihui.org"), "tlnet.yihui.org");
+        assert_eq!(host("https://tlnet.yihui.org:443/"), "tlnet.yihui.org");
+        assert_eq!(host("http://h.example.org:8080/t"), "h.example.org");
     }
 
     /// Positive-direction check against the real tree.

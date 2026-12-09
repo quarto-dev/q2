@@ -90,14 +90,15 @@ pub fn normalize_paths(text: &str) -> String {
 /// `compile`, `context` and `rsvg-convert` go through plan 6.1's TeX gate (which panics
 /// under `QUARTO_REQUIRE_TEX=1` when a tool is missing). `network`, `ghostscript`,
 /// `r-knitr` and `jupyter` are probed here; `QUARTO_NO_NETWORK=1` closes the network
-/// gate without probing.
+/// gate without probing, and only `QUARTO_REQUIRE_NETWORK=1` makes it a failure.
 pub fn skip_reason(gates: &[&str]) -> Option<String> {
     skip_gate(gates).map(|(_, why)| why)
 }
 
 /// Whether a closed `gate` is one CI is allowed to leave closed (a tool it does not provide, or
-/// a kernel whose absence the allowlist decides), so the skip only ledgers. Every other gate is
-/// a precondition CI must satisfy: its skip fails under `QUARTO_REQUIRE_TEX=1`.
+/// a kernel whose absence the allowlist decides), so the skip only ledgers. `network` has its
+/// own flag: its skip fails under `QUARTO_REQUIRE_NETWORK=1`. Every other gate is a
+/// precondition CI must satisfy: its skip fails under `QUARTO_REQUIRE_TEX=1`.
 pub fn gate_skip_is_ledger_only(gate: &str) -> bool {
     matches!(gate, "r-knitr" | "ghostscript" | "jupyter")
 }
@@ -110,6 +111,8 @@ pub fn skip_for(gates: &[&str]) -> bool {
     };
     if gate_skip_is_ledger_only(gate) {
         quarto_test::skip_allowed(gate, &why);
+    } else if gate == "network" {
+        quarto_test::skip_network(&why);
     } else {
         quarto_test::skip_tex(gate, &why);
     }
@@ -178,60 +181,18 @@ fn command_ok(program: &str, args: &[&str]) -> bool {
         .is_ok_and(|o| o.status.success())
 }
 
-/// The `host:port` the install contacts, from the tree's `tlpkg/texlive.tlpdb`
-/// (the `depend opt_location:<url>` line, which is `tlmgr`'s repository).
-pub fn repository_endpoint(tlpdb: &str) -> Option<String> {
-    let url = tlpdb
-        .lines()
-        .find_map(|l| l.trim().strip_prefix("depend opt_location:"))?;
-    let (default_port, rest) = if let Some(r) = url.strip_prefix("https://") {
-        (443, r)
-    } else {
-        (80, url.strip_prefix("http://")?)
-    };
-    let authority = rest.split('/').next().filter(|a| !a.is_empty())?;
-    Some(if authority.contains(':') {
-        authority.to_string()
-    } else {
-        format!("{authority}:{default_port}")
-    })
-}
-
-/// The endpoint to probe: the repository recorded by the TinyTeX tree the compile would use
-/// (a read of one file; no `tlmgr` call, which would write into the tree), else the
-/// redirector CI installs from.
-fn install_endpoint() -> String {
-    quarto_test::tex_gate::ProbeEnv::from_process()
-        .distribution()
-        .ok()
-        .flatten()
-        .and_then(|d| d.root)
-        .and_then(|root| std::fs::read_to_string(root.join("tlpkg").join("texlive.tlpdb")).ok())
-        .and_then(|text| repository_endpoint(&text))
-        .unwrap_or_else(|| "mirror.ctan.org:443".to_string())
-}
-
-/// `Some(reason)` when the network the on-demand install needs is closed. Under
-/// `QUARTO_REQUIRE_TEX=1` a closed network is a precondition CI must satisfy, so it panics
-/// instead of skipping.
+/// `Some(reason)` when the network is closed ([`quarto_test::network`]). The one fixture that
+/// takes the gate, `remote-image`, fetches its image from GitHub, so that is the host probed, as
+/// `tex_matrix`'s remote-image test does. Under `QUARTO_REQUIRE_NETWORK=1` a closed network
+/// panics instead of skipping; `QUARTO_REQUIRE_TEX=1` alone does not, because CI's push and PR
+/// runs close the network on purpose (bd-eo2yetnp).
 fn network_closed() -> Option<String> {
-    use std::net::{TcpStream, ToSocketAddrs};
-    use std::time::Duration;
-    let why = if std::env::var("QUARTO_NO_NETWORK").is_ok_and(|v| v == "1") {
-        Some("network gate: QUARTO_NO_NETWORK=1".to_string())
-    } else {
-        let endpoint = install_endpoint();
-        let reachable = endpoint
-            .to_socket_addrs()
-            .ok()
-            .and_then(|mut a| a.next())
-            .is_some_and(|addr| TcpStream::connect_timeout(&addr, Duration::from_secs(3)).is_ok());
-        (!reachable).then(|| format!("network gate: {endpoint} is not reachable"))
-    };
+    use quarto_test::network;
+    let why = network::network_closed("raw.githubusercontent.com:443");
     if let Some(why) = &why
-        && quarto_test::tex_gate::require_tex_from_env()
+        && network::require_network_from_env()
     {
-        panic!("{why} (QUARTO_REQUIRE_TEX=1 requires it)");
+        panic!("{why} (QUARTO_REQUIRE_NETWORK=1 requires it)");
     }
     why
 }

@@ -7,8 +7,10 @@ how CI installs it, and how to run those tests locally. Plan:
 ## Setup
 
 - TinyTeX version: `v2026.12`
-- Package repository: `https://mirror.math.princeton.edu/pub/CTAN/systems/texlive/tlnet` (see
+- Package repository: `https://tlnet.yihui.org` (see
   [Package repository pin](#package-repository-pin)).
+- Fallback package repository: `https://mirrors.rit.edu/CTAN/systems/texlive/tlnet` (used by the CI
+  setup when the primary stalls; same section).
 - `tectonic`: `0.17.0` (release archive; `TECTONIC_VERSION` in the workflow).
 - `rsvg-convert`: `librsvg2-bin` on Debian and Ubuntu, `librsvg` from Homebrew
   on macOS. The vendored `quarto-post/pdf-images.lua` calls it by bare name.
@@ -135,13 +137,32 @@ with the same sentinel and nonce, for that crate's own tests.
 TeX Live freezes once a year. A pinned TinyTeX installs from the current mirror
 until the next TeX Live release; afterwards the current mirror no longer serves
 it. A year's frozen archive (`tlnet-final`) exists only after the next release.
-For TinyTeX `v2026.12` the pin is the release plus one mirror host, Princeton
-Math, with RIT (`https://mirrors.rit.edu/CTAN/systems/texlive/tlnet`) as the
-fallback. The pin is a single host and never the `mirror.ctan.org` redirector,
+For TinyTeX `v2026.12` the pin is the release plus one mirror host,
+`tlnet.yihui.org`, with RIT (`https://mirrors.rit.edu/CTAN/systems/texlive/tlnet`)
+as the fallback. `tlnet.yihui.org` is TinyTeX's default repository: one origin
+that syncs from CTAN once a day, served through Cloudflare's CDN. It carries no
+documentation or source packages, binaries only for the main platforms, and
+redirects files over 25 MB to GitHub releases, which `tlmgr` follows. Because it
+syncs daily, its `texlive.tlpdb` can lag the fallback's by a day. The pin is a
+single host and never the `mirror.ctan.org` redirector,
 which can send each run to a different mirror; one of them served a corrupt
 `ocgx2` download that exited 0. `cargo xtask lint` rejects a redirector and
 requires the workflow, the preview e2e workflow, and the line in
-[Setup](#setup) to agree. To switch
+[Setup](#setup) to agree. The fallback is pinned the same way
+(`TINYTEX_FALLBACK_REPOSITORY`, and it must be on another host than the primary). When the
+install from the primary fails, or takes more than 20 minutes (Linux and macOS;
+`.github/actions/setup-tex/install-packages.sh`), the `setup-tex` action installs
+from the fallback, verifies the tree, and points it back at the primary. The
+fallback gets the same 20 minutes; past that the step fails.
+
+The action also bounds every `tlmgr` download for the rest of the job, the
+tests' on-demand installs included. It sets `TL_DOWNLOAD_PROGRAM=curl` and a
+`TL_DOWNLOAD_ARGS` with a speed limit and a total-time limit. By default,
+`tlmgr`'s downloaders have only a connect timeout, so a mirror that accepts
+the connection and then stalls hangs a download indefinitely. In December 2026
+that held single tests for more than an hour (bd-eo2yetnp). To get the same
+bound locally, export the two variables with the values from
+`.github/actions/setup-tex/action.yml`. To switch
 to the frozen archive once it exists, change `TINYTEX_REPOSITORY` in the
 workflow to
 `https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2026/tlnet-final`

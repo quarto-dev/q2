@@ -498,6 +498,48 @@ fn escape_html(s: &str) -> String {
         .collect()
 }
 
+/// Escape the text of an `Inline::Str` for HTML output.
+///
+/// Like [`escape_html`], and additionally appends U+FE0E (VARIATION
+/// SELECTOR-15, "text presentation") after each character for which
+/// [`needs_variation_selector`] holds, unless the source already has one
+/// there. This matches Pandoc's HTML writer (`strToHtml`, jgm/pandoc#5469):
+/// iOS otherwise renders `↩` and `↔` as colorful emoji.
+///
+/// Only prose goes through here. Unlike Pandoc, inline code does not get
+/// the selector: code is written exactly as the source has it (GH #1523).
+fn escape_html_text(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => {
+                out.push(c);
+                if needs_variation_selector(c) && chars.peek() != Some(&TEXT_VARIATION_SELECTOR) {
+                    out.push(TEXT_VARIATION_SELECTOR);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// U+FE0E VARIATION SELECTOR-15: requests the text (non-emoji)
+/// presentation of the preceding character.
+const TEXT_VARIATION_SELECTOR: char = '\u{FE0E}';
+
+/// Characters that some platforms render as emoji unless followed by
+/// [`TEXT_VARIATION_SELECTOR`]. Same list as Pandoc's
+/// `needsVariationSelector`.
+fn needs_variation_selector(c: char) -> bool {
+    matches!(c, '↩' | '↔')
+}
+
 /// Write HTML attributes (id, classes, key-value pairs)
 ///
 /// Standard HTML5 attributes (style, title, dir, lang, etc.) and ARIA attributes
@@ -1066,9 +1108,9 @@ fn write_inline<W: Write>(
             if needs_wrapper {
                 write!(ctx, "<span")?;
                 write_inline_source_attrs(inline, ctx)?;
-                write!(ctx, ">{}</span>", escape_html(&s.text))?;
+                write!(ctx, ">{}</span>", escape_html_text(&s.text))?;
             } else {
-                write!(ctx, "{}", escape_html(&s.text))?;
+                write!(ctx, "{}", escape_html_text(&s.text))?;
             }
         }
         Inline::Space(_) => {
@@ -1424,9 +1466,9 @@ fn emit_attribution_run<W: Write>(
                 if ctx.include_source_locations() {
                     write!(ctx, "<span")?;
                     write_inline_locations_only_attrs(x, ctx)?;
-                    write!(ctx, ">{}</span>", escape_html(&s.text))?;
+                    write!(ctx, ">{}</span>", escape_html_text(&s.text))?;
                 } else {
-                    write!(ctx, "{}", escape_html(&s.text))?;
+                    write!(ctx, "{}", escape_html_text(&s.text))?;
                 }
             }
             Inline::Space(_) => write!(ctx, " ")?,
@@ -4213,5 +4255,56 @@ mod tests {
         );
         let body = &html[html.find("<tbody>").expect("tbody")..];
         assert!(!body.contains("<th"), "no row heads: {html}");
+    }
+
+    // GH #1523: Pandoc's HTML writer appends U+FE0E after `↩` and `↔` in
+    // text so iOS doesn't render them as emoji.
+
+    #[test]
+    fn test_text_variation_selector_added_after_arrows() {
+        let html = qmd_to_html("Plain \u{2194} arrow and \u{21A9} hook.\n");
+        assert!(
+            html.contains("<p>Plain \u{2194}\u{FE0E} arrow and \u{21A9}\u{FE0E} hook.</p>"),
+            "{html:?}"
+        );
+    }
+
+    #[test]
+    fn test_text_variation_selector_not_doubled() {
+        let html = qmd_to_html("Already \u{2194}\u{FE0E} and \u{21A9}\u{FE0E}.\n");
+        assert!(
+            html.contains("<p>Already \u{2194}\u{FE0E} and \u{21A9}\u{FE0E}.</p>"),
+            "{html:?}"
+        );
+        assert!(!html.contains("\u{FE0E}\u{FE0E}"), "{html:?}");
+    }
+
+    #[test]
+    fn test_text_variation_selector_repeated_and_adjacent() {
+        let html = qmd_to_html("\u{2194}\u{2194}\u{21A9}\n");
+        assert!(
+            html.contains("\u{2194}\u{FE0E}\u{2194}\u{FE0E}\u{21A9}\u{FE0E}</p>"),
+            "{html:?}"
+        );
+    }
+
+    #[test]
+    fn test_text_variation_selector_inside_emphasis() {
+        let html = qmd_to_html("*a \u{2194} b*\n");
+        assert!(html.contains("<em>a \u{2194}\u{FE0E} b</em>"), "{html:?}");
+    }
+
+    /// Deliberate divergence from Pandoc, which also adds the selector in
+    /// unhighlighted inline code: code is written exactly as written.
+    #[test]
+    fn test_text_variation_selector_not_added_in_code() {
+        let html = qmd_to_html("`a \u{2194} \u{21A9}`\n\n```\nb \u{2194}\n```\n");
+        assert!(!html.contains('\u{FE0E}'), "{html:?}");
+    }
+
+    #[test]
+    fn test_text_variation_selector_not_added_in_attributes() {
+        let html = qmd_to_html("[x](https://example.com \"t \u{2194}\"){data-k=\"\u{2194}\"}\n");
+        assert!(!html.contains('\u{FE0E}'), "{html:?}");
     }
 }
