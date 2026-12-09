@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useMemo, useRef } from 'react';
 import {
   getFileHandle,
   updateFileContent,
@@ -329,22 +329,33 @@ export function useReplayMode(
     reset();
   }, [filePath, reset]);
 
-  return {
-    state,
-    controls: {
-      enter,
-      exit,
-      apply,
-      seekTo,
-      seekToStart,
-      seekToEnd,
-      play,
-      pause,
-      stepForward,
-      stepBackward,
-      cycleSpeed,
-      getTimestampAtIndex,
-    },
-    isActiveRef,
-  };
+  const controls = useMemo<ReplayControls>(() => ({
+    enter,
+    exit,
+    apply,
+    seekTo,
+    seekToStart,
+    seekToEnd,
+    play,
+    pause,
+    stepForward,
+    stepBackward,
+    cycleSpeed,
+    getTimestampAtIndex,
+  }), [
+    enter,
+    exit,
+    apply,
+    seekTo,
+    seekToStart,
+    seekToEnd,
+    play,
+    pause,
+    stepForward,
+    stepBackward,
+    cycleSpeed,
+    getTimestampAtIndex,
+  ]);
+
+  return { state, controls, isActiveRef };
 }

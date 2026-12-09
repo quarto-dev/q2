@@ -24,10 +24,12 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type MutableRefObject,
+  type ReactNode,
   type RefObject,
 } from 'react';
 // Side effects only: bundles Monaco + workers so no runtime CDN fetch occurs.
@@ -123,6 +125,8 @@ export interface DocumentEditorProps {
    * attached; add project-level listeners here.
    */
   onMount?: (editor: Monaco.editor.IStandaloneCodeEditor, monaco: typeof Monaco) => void;
+  /** Runs while the instance is still live, before Monaco's unmount cleanup disposes it. */
+  onUnmount?: (editor: Monaco.editor.IStandaloneCodeEditor, monaco: typeof Monaco) => void;
 }
 
 const NEVER_REPLAYING: RefObject<boolean> = { current: false };
@@ -224,6 +228,22 @@ function registerToggleAction(
   });
 }
 
+interface MonacoEditorInstanceProps {
+  children: ReactNode;
+  editorRef: RefObject<Monaco.editor.IStandaloneCodeEditor | null>;
+  monacoRef: RefObject<typeof Monaco | null>;
+  onUnmountRef: RefObject<DocumentEditorProps['onUnmount']>;
+}
+
+function MonacoEditorInstance({ children, editorRef, monacoRef, onUnmountRef }: MonacoEditorInstanceProps) {
+  useLayoutEffect(() => () => {
+    const editor = editorRef.current;
+    const monaco = monacoRef.current;
+    if (editor !== null && monaco !== null) onUnmountRef.current?.(editor, monaco);
+  }, [editorRef, monacoRef, onUnmountRef]);
+  return children;
+}
+
 const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorProps>(function DocumentEditor(
   {
     file,
@@ -243,6 +263,7 @@ const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorProps>(fun
     onContentChange,
     onPresenceChange,
     onMount,
+    onUnmount,
   },
   ref,
 ) {
@@ -256,9 +277,11 @@ const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorProps>(fun
   // Latest callbacks behind refs: the mount handler and DOM listeners are
   // attached once per Monaco instance and must not go stale.
   const onMountRef = useRef(onMount);
+  const onUnmountRef = useRef(onUnmount);
   const onPresenceChangeRef = useRef(onPresenceChange);
   useEffect(() => {
     onMountRef.current = onMount;
+    onUnmountRef.current = onUnmount;
     onPresenceChangeRef.current = onPresenceChange;
   });
 
@@ -473,27 +496,31 @@ const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorProps>(fun
   };
 
   return (
-    <MonacoEditor
-      // Key forces remount when switching files or branches
-      // (resets editor state cleanly)
+    <MonacoEditorInstance
       key={`${file?.path ?? ''}::${activeBranchId ?? 'main'}`}
-      // Blank fallback: monaco is bundled, so the only wait is the
-      // per-mount editor-instance creation (a frame or two) — the
-      // default "Loading..." text just flashes on every open and
-      // file switch.
-      loading=""
-      height="100%"
-      language={languageId ?? getLanguageForFile(file?.path ?? '')}
-      theme={theme === 'none' ? 'vs' : theme === 'dark' ? 'quarto-dark' : 'quarto-light'}
-      // Use defaultValue instead of value to make Monaco uncontrolled.
-      // This prevents the wrapper from calling setValue() on re-renders,
-      // which would reset cursor position. We manage content via executeEdits().
-      defaultValue={content}
-      beforeMount={handleBeforeMount}
-      onChange={handleEditorChange}
-      onMount={handleEditorMount}
-      options={QMD_EDITOR_OPTIONS}
-    />
+      editorRef={editorRef}
+      monacoRef={monacoRef}
+      onUnmountRef={onUnmountRef}
+    >
+      <MonacoEditor
+        // Blank fallback: monaco is bundled, so the only wait is the
+        // per-mount editor-instance creation (a frame or two) — the
+        // default "Loading..." text just flashes on every open and
+        // file switch.
+        loading=""
+        height="100%"
+        language={languageId ?? getLanguageForFile(file?.path ?? '')}
+        theme={theme === 'none' ? 'vs' : theme === 'dark' ? 'quarto-dark' : 'quarto-light'}
+        // Use defaultValue instead of value to make Monaco uncontrolled.
+        // This prevents the wrapper from calling setValue() on re-renders,
+        // which would reset cursor position. We manage content via executeEdits().
+        defaultValue={content}
+        beforeMount={handleBeforeMount}
+        onChange={handleEditorChange}
+        onMount={handleEditorMount}
+        options={QMD_EDITOR_OPTIONS}
+      />
+    </MonacoEditorInstance>
   );
 });
 

@@ -88,6 +88,7 @@ interface PreviewProps {
   editorRef: React.RefObject<Monaco.editor.IStandaloneCodeEditor | null>;
   editorReady: boolean;
   editorHasFocusRef: React.RefObject<boolean>;
+  onExplicitEditorNavigation?: () => void;
   onFileChange: (file: FileEntry, anchor?: string) => void;
   onOpenNewFileDialog: (initialFilename: string) => void;
   onDiagnosticsChange: (diagnostics: Diagnostic[]) => void;
@@ -111,6 +112,7 @@ interface PreviewProps {
    * lands once against the fresh DOM instead of racing the async render.
    */
   onRegisterReplayScroll?: (fn: (line: number) => void) => void;
+  onRegisterRestoreScroll?: (fn: (line: number) => void) => void;
   format: string; // 'q2-slides', 'q2-debug', or 'q2-preview'
   /**
    * Automerge actor → display identity (name + colour). Consumed
@@ -493,6 +495,7 @@ export default function ReactPreview({
   editorRef,
   editorReady,
   editorHasFocusRef,
+  onExplicitEditorNavigation,
   onFileChange,
   onOpenNewFileDialog,
   onDiagnosticsChange,
@@ -502,6 +505,7 @@ export default function ReactPreview({
   onSlideChange,
   onContentRewrite,
   onRegisterReplayScroll,
+  onRegisterRestoreScroll,
   format,
   identities,
   captures,
@@ -579,7 +583,7 @@ export default function ReactPreview({
   // leave the handle unattached.
   const previewScrollRef = useRef<Q2PreviewIframeHandle>(null);
 
-  const { handlePreviewScroll, revealEditorLine, handleAstRendered, scrollToLineDeferred } = useScrollSync({
+  const { handlePreviewScroll, revealEditorLine, handleAstRendered, scrollToLineDeferred, scrollToLineAfterRender } = useScrollSync({
     editorRef,
     scrollPreviewToLine: (line: number) => {
       previewScrollRef.current?.scrollToLine(line);
@@ -588,8 +592,10 @@ export default function ReactPreview({
       return previewScrollRef.current?.getScrollRatio() ?? null;
     },
     enabled: scrollSyncEnabled && editorReady,
+    restoreEnabled: scrollSyncEnabled,
     editorHasFocusRef,
     deferToRender: true,
+    onExplicitEditorNavigation,
   });
 
   // Register the deferred scroll-to-line with the parent (Editor.tsx) so
@@ -600,6 +606,10 @@ export default function ReactPreview({
       scrollToLineDeferred(line);
     });
   }, [onRegisterReplayScroll, scrollToLineDeferred]);
+
+  useEffect(() => {
+    onRegisterRestoreScroll?.(scrollToLineAfterRender);
+  }, [onRegisterRestoreScroll, scrollToLineAfterRender]);
 
   // Three-way theme fingerprint (Plan 2A item 11):
   //   `undefined` → pre-first-render or render failed; iframe keeps

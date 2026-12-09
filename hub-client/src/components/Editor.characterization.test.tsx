@@ -122,6 +122,8 @@ vi.mock('@monaco-editor/react', async () => {
     getDomNode: () => h.editorDomNode,
     getTargetAtClientPoint: () => ({ position: h.editorPosition }),
     getPosition: () => h.editorPosition,
+    saveViewState: () => null,
+    restoreViewState: () => undefined,
     executeEdits: (...args: unknown[]) => h.executeEdits(...args),
     updateOptions: (...args: unknown[]) => h.updateOptions(...args),
   };
@@ -368,6 +370,7 @@ vi.mock('./render/PreviewRouter', async () => {
 
 import Editor from './Editor';
 import { ThemeProvider } from './ThemeContext';
+import { ProjectProvider } from '../embed/ProjectProvider';
 
 const indexQmd: FileEntry = { path: 'index.qmd', docId: 'doc-index' };
 const otherQmd: FileEntry = { path: 'other.qmd', docId: 'doc-other' };
@@ -388,7 +391,11 @@ function editorProps(overrides: Record<string, unknown> = {}) {
       lastAccessed: '2026-01-01T00:00:00.000Z',
     },
     files: [indexQmd] as FileEntry[],
+    folders: [] as string[],
     fileContents: new Map<string, string>(),
+    binaryFileVersions: new Map<string, number>(),
+    identities: {},
+    captures: {},
     onDisconnect: vi.fn(),
     onContentOperations: vi.fn(),
     route: { type: 'project', projectId: 'p1' } as Route,
@@ -398,27 +405,41 @@ function editorProps(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function Wrapper({ children }: { children: ReactNode }) {
-  return <ThemeProvider>{children}</ThemeProvider>;
+function editorElement(props: ReturnType<typeof editorProps>) {
+  const connection = {
+    project: props.project,
+    files: props.files,
+    folders: props.folders,
+    fileContents: props.fileContents,
+    binaryFileVersions: props.binaryFileVersions,
+    identities: props.identities,
+    captures: props.captures,
+    isOnline: props.isOnline,
+    error: null,
+  };
+  return (
+    <ThemeProvider>
+      <ProjectProvider
+        connection={connection}
+        filePath={props.route.type === 'file' ? props.route.filePath : null}
+        anchor={props.route.type === 'file' ? props.route.anchor : undefined}
+        onNavigateToFile={props.onNavigateToFile}
+      >
+        <Editor {...props} />
+      </ProjectProvider>
+    </ThemeProvider>
+  );
 }
 
 function renderEditor(overrides: Record<string, unknown> = {}) {
   const props = editorProps(overrides);
-  const utils = render(
-    <Wrapper>
-      <Editor {...props} />
-    </Wrapper>,
-  );
+  const utils = render(editorElement(props));
   return {
     ...utils,
     props,
     rerenderWith(next: Record<string, unknown>) {
       Object.assign(props, next);
-      utils.rerender(
-        <Wrapper>
-          <Editor {...props} />
-        </Wrapper>,
-      );
+      utils.rerender(editorElement(props));
     },
   };
 }
@@ -587,7 +608,7 @@ describe('Editor default file selection', () => {
     expect(props.onNavigateToFile).not.toHaveBeenCalled();
   });
 
-  it('retains the selected object when files change without displacement by a default', () => {
+  it('retains the selected object until deletion, then falls back to the default', () => {
     const { rerenderWith } = renderEditor({ files: [otherQmd] });
     expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-other.qmd');
     expect(h.currentFile).toBe(otherQmd);
@@ -598,8 +619,8 @@ describe('Editor default file selection', () => {
     expect(h.currentFile).toBe(otherQmd);
 
     rerenderWith({ files: [indexQmd] });
-    expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-other.qmd');
-    expect(h.currentFile).toBe(otherQmd);
+    expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-index.qmd');
+    expect(h.currentFile).toBe(indexQmd);
   });
 });
 

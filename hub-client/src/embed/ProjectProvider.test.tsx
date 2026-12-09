@@ -4,12 +4,14 @@
  * @vitest-environment jsdom
  */
 
-import { act, cleanup, renderHook } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import type { FileEntry } from '@quarto/preview-runtime';
 import { useReplayMode, type ReplayControls, type ReplayState } from '../hooks/useReplayMode';
-import { ProjectProvider, useProject } from './ProjectProvider';
+import { ProjectProvider, useProject, useProjectEditorRegistration } from './ProjectProvider';
+import type { DocumentEditorHandle } from '../components/DocumentEditor';
+import type * as Monaco from 'monaco-editor';
 import {
   useProjectConnection,
   type ProjectConnection,
@@ -95,6 +97,49 @@ function renderProvider(initialFiles: FileEntry[], initialFile?: string) {
   };
 }
 
+function renderControlledProvider(initialFiles: FileEntry[], initialPath?: string) {
+  let connection = connectionWith(initialFiles);
+  let filePath = initialPath ?? null;
+  const onNavigateToFile = vi.fn();
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <ProjectProvider connection={connection} filePath={filePath} onNavigateToFile={onNavigateToFile}>
+      {children}
+    </ProjectProvider>
+  );
+  const view = renderHook(() => useProject(), { wrapper });
+
+  return {
+    ...view,
+    onNavigateToFile,
+    setFiles(nextFiles: FileEntry[]) {
+      connection = { ...connection, files: nextFiles };
+      view.rerender();
+    },
+    setFilePath(nextPath: string | null) {
+      filePath = nextPath;
+      view.rerender();
+    },
+  };
+}
+
+function renderEditorRegistration() {
+  let connection = connectionWith(files('index.qmd', 'other.qmd'));
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <ProjectProvider connection={connection}>{children}</ProjectProvider>
+  );
+  const view = renderHook(() => ({
+    session: useProject(),
+    registration: useProjectEditorRegistration(),
+  }), { wrapper });
+  return {
+    ...view,
+    setFiles(nextFiles: FileEntry[]) {
+      connection = { ...connection, files: nextFiles };
+      view.rerender();
+    },
+  };
+}
+
 beforeEach(() => {
   mockUseProjectConnection.mockReset();
   mockUseReplayMode.mockReset();
@@ -139,16 +184,16 @@ describe('ProjectProvider selection characterization', () => {
     expect(result.current.currentFile).toEqual(file('chapter.qmd'));
   });
 
-  it('falls back to the first file without an index.md preference', () => {
-    const { result } = renderProvider(files('notes.txt', 'index.md'));
+  it('selects index.md ahead of other Markdown and the first file', () => {
+    const { result } = renderProvider(files('notes.txt', 'chapter.md', 'index.md'));
 
-    expect(result.current.currentFile).toEqual(file('notes.txt'));
+    expect(result.current.currentFile).toEqual(file('index.md'));
   });
 
-  it('falls back to the first file without an any-.md preference', () => {
+  it('selects any Markdown file ahead of the first non-source file', () => {
     const { result } = renderProvider(files('notes.txt', 'chapter.md'));
 
-    expect(result.current.currentFile).toEqual(file('notes.txt'));
+    expect(result.current.currentFile).toEqual(file('chapter.md'));
   });
 
   it('returns null while the project has no files', () => {
@@ -176,7 +221,7 @@ describe('ProjectProvider selection characterization', () => {
     expect(result.current.currentFile).toEqual(file('draft.qmd'));
   });
 
-  it('falls back when the selected file is deleted and reselects it if it returns', () => {
+  it('falls back when the selected file is deleted without resurrecting it later', () => {
     const { result, setFiles } = renderProvider(
       files('index.qmd', 'chapter.qmd'),
       'chapter.qmd',
@@ -186,22 +231,22 @@ describe('ProjectProvider selection characterization', () => {
     expect(result.current.currentFile).toEqual(file('index.qmd'));
 
     setFiles(files('index.qmd', 'chapter.qmd'));
-    expect(result.current.currentFile).toEqual(file('chapter.qmd'));
+    expect(result.current.currentFile).toEqual(file('index.qmd'));
   });
 
-  it('re-derives defaults through staggered arrivals instead of latching the first fallback', () => {
+  it('latches the first late-arriving selection as higher-priority defaults arrive', () => {
     const { result, setFiles } = renderProvider([]);
 
     expect(result.current.currentFile).toBeNull();
 
+    setFiles(files('notes.txt'));
+    expect(result.current.currentFile).toEqual(file('notes.txt'));
+
     setFiles(files('notes.txt', 'index.md'));
     expect(result.current.currentFile).toEqual(file('notes.txt'));
 
-    setFiles(files('notes.txt', 'index.md', 'chapter.qmd'));
-    expect(result.current.currentFile).toEqual(file('chapter.qmd'));
-
     setFiles(files('notes.txt', 'index.md', 'chapter.qmd', 'index.qmd'));
-    expect(result.current.currentFile).toEqual(file('index.qmd'));
+    expect(result.current.currentFile).toEqual(file('notes.txt'));
   });
 
   it('opens an available file and exits replay', () => {
@@ -222,5 +267,262 @@ describe('ProjectProvider selection characterization', () => {
 
     setFiles(files('index.qmd', 'draft.qmd'));
     expect(result.current.currentFile).toEqual(file('draft.qmd'));
+  });
+});
+
+describe('ProjectProvider controlled selection', () => {
+  it('opens optimistically with navigation intent and follows later route changes', async () => {
+    const { result, onNavigateToFile, setFilePath } = renderControlledProvider(
+      files('index.qmd', 'chapter.qmd'),
+      'chapter.qmd',
+    );
+
+    expect(result.current.currentFile).toEqual(file('chapter.qmd'));
+    act(() => result.current.openFile('index.qmd', { anchor: 'results', replace: false }));
+
+    expect(result.current.currentFile).toEqual(file('index.qmd'));
+    expect(onNavigateToFile).toHaveBeenCalledExactlyOnceWith('index.qmd', {
+      anchor: 'results',
+      replace: false,
+    });
+
+    setFilePath('index.qmd');
+    await waitFor(() => expect(result.current.currentFile).toEqual(file('index.qmd')));
+    setFilePath('chapter.qmd');
+    await waitFor(() => expect(result.current.currentFile).toEqual(file('chapter.qmd')));
+    expect(onNavigateToFile).toHaveBeenCalledOnce();
+  });
+
+  it('rejects unsupported binaries but opens images', () => {
+    const { result, onNavigateToFile } = renderControlledProvider(
+      files('index.qmd', 'report.pdf', 'diagram.png'),
+      'index.qmd',
+    );
+
+    act(() => result.current.openFile('report.pdf'));
+    expect(result.current.currentFile).toEqual(file('index.qmd'));
+    expect(onNavigateToFile).not.toHaveBeenCalled();
+
+    act(() => result.current.openFile('diagram.png'));
+    expect(result.current.currentFile).toEqual(file('diagram.png'));
+    expect(onNavigateToFile).toHaveBeenCalledExactlyOnceWith('diagram.png', {});
+  });
+
+  it('falls back to the unified default when the selected file is deleted', () => {
+    const { result, setFiles } = renderControlledProvider(
+      files('notes.txt', 'chapter.md', 'index.md', 'chapter.qmd'),
+      'chapter.qmd',
+    );
+
+    setFiles(files('notes.txt', 'chapter.md', 'index.md'));
+    expect(result.current.currentFile).toEqual(file('index.md'));
+  });
+});
+
+describe('ProjectProvider editor registration', () => {
+  it('derives readiness from the registered instance and ignores stale cleanup', () => {
+    const { result } = renderEditorRegistration();
+    const first = {
+      id: 'first',
+      saveViewState: vi.fn(() => null),
+      restoreViewState: vi.fn(),
+    } as unknown as Monaco.editor.IStandaloneCodeEditor;
+    const second = {
+      id: 'second',
+      saveViewState: vi.fn(() => null),
+      restoreViewState: vi.fn(),
+    } as unknown as Monaco.editor.IStandaloneCodeEditor;
+    const handle = { editor: first } as DocumentEditorHandle;
+    const identity = { filePath: 'index.qmd', branchId: null };
+
+    expect(result.current.session.editorReady).toBe(false);
+    act(() => result.current.registration.registerEditor(first, handle, identity));
+    expect(result.current.session.editor).toBe(first);
+    expect(result.current.session.editorReady).toBe(true);
+
+    act(() => result.current.registration.registerEditor(second, handle, identity));
+    act(() => result.current.registration.unregisterEditor(first));
+    expect(result.current.session.editor).toBe(second);
+    expect(result.current.session.editorReady).toBe(true);
+
+    act(() => result.current.registration.unregisterEditor(second));
+    expect(result.current.session.editor).toBeNull();
+    expect(result.current.session.editorReady).toBe(false);
+    expect(result.current.registration.editorHandleRef.current).toBe(handle);
+  });
+});
+
+function fakeEditor(viewState: Monaco.editor.ICodeEditorViewState) {
+  const editor = {
+    saveViewState: vi.fn(() => viewState),
+    restoreViewState: vi.fn(),
+    getPosition: vi.fn(() => null),
+    getModel: vi.fn(() => null),
+    getContribution: vi.fn(() => null),
+  } as unknown as Monaco.editor.IStandaloneCodeEditor;
+  const handle = {
+    editor,
+    applyingRemoteRef: { current: false },
+    setContent: vi.fn(),
+    rewriteContent: vi.fn(),
+  } satisfies DocumentEditorHandle;
+  return { editor, handle };
+}
+
+async function flushViewStateRestore() {
+  await act(async () => {
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    });
+  });
+}
+
+describe('ProjectProvider editor view-state bookkeeping', () => {
+  const viewState = { cursorState: [], viewState: { scrollTop: 240 } } as Monaco.editor.ICodeEditorViewState;
+
+  it('saves and restores the file-path key across a file switch', async () => {
+    const { result } = renderEditorRegistration();
+    const index = fakeEditor(viewState);
+    const other = fakeEditor(viewState);
+    const restored = fakeEditor(viewState);
+
+    act(() => result.current.registration.registerEditor(index.editor, index.handle, { filePath: 'index.qmd', branchId: null }));
+    act(() => result.current.registration.unregisterEditor(index.editor));
+    expect(index.editor.saveViewState).toHaveBeenCalledOnce();
+
+    act(() => result.current.registration.registerEditor(other.editor, other.handle, { filePath: 'other.qmd', branchId: null }));
+    expect(other.editor.restoreViewState).not.toHaveBeenCalled();
+    act(() => result.current.registration.unregisterEditor(other.editor));
+    act(() => result.current.registration.registerEditor(restored.editor, restored.handle, { filePath: 'index.qmd', branchId: null }));
+
+    await waitFor(() => expect(restored.editor.restoreViewState).toHaveBeenCalledExactlyOnceWith({ ...viewState, contributionsState: {} }));
+  });
+
+  it('keeps branch keys separate and restores main after a branch switch', async () => {
+    const { result } = renderEditorRegistration();
+    const main = fakeEditor(viewState);
+    const branch = fakeEditor(viewState);
+    const restored = fakeEditor(viewState);
+
+    act(() => result.current.registration.registerEditor(main.editor, main.handle, { filePath: 'index.qmd', branchId: null }));
+    act(() => result.current.registration.unregisterEditor(main.editor));
+    act(() => result.current.registration.registerEditor(branch.editor, branch.handle, { filePath: 'index.qmd', branchId: 'draft' }));
+    expect(branch.editor.restoreViewState).not.toHaveBeenCalled();
+    act(() => result.current.registration.unregisterEditor(branch.editor));
+    act(() => result.current.registration.registerEditor(restored.editor, restored.handle, { filePath: 'index.qmd', branchId: null }));
+
+    await waitFor(() => expect(restored.editor.restoreViewState).toHaveBeenCalledExactlyOnceWith({ ...viewState, contributionsState: {} }));
+  });
+
+  it('restores the same instance key after a fullscreen unmount', async () => {
+    const { result } = renderEditorRegistration();
+    const before = fakeEditor(viewState);
+    const after = fakeEditor(viewState);
+    const identity = { filePath: 'index.qmd', branchId: null };
+
+    act(() => result.current.registration.registerEditor(before.editor, before.handle, identity));
+    act(() => result.current.registration.unregisterEditor(before.editor));
+    act(() => result.current.registration.registerEditor(after.editor, after.handle, identity));
+
+    await waitFor(() => expect(after.editor.restoreViewState).toHaveBeenCalledExactlyOnceWith({ ...viewState, contributionsState: {} }));
+  });
+
+  it('does not save the historical editor during replay', () => {
+    const { result } = renderEditorRegistration();
+    const historical = fakeEditor(viewState);
+
+    act(() => result.current.registration.registerEditor(historical.editor, historical.handle, { filePath: 'index.qmd', branchId: null }));
+    result.current.registration.replayActiveRef.current = true;
+    act(() => result.current.registration.unregisterEditor(historical.editor));
+
+    expect(historical.editor.saveViewState).not.toHaveBeenCalled();
+  });
+
+  it('does not save after navigation exits replay before the old editor unmounts', () => {
+    const { result } = renderEditorRegistration();
+    const historical = fakeEditor(viewState);
+    const replayActiveRef = result.current.registration.replayActiveRef;
+
+    act(() => result.current.registration.registerEditor(historical.editor, historical.handle, { filePath: 'index.qmd', branchId: null }));
+    replayActiveRef.current = true;
+    vi.mocked(replayControls.exit).mockImplementation(() => {
+      replayActiveRef.current = false;
+    });
+    act(() => result.current.session.openFile('other.qmd'));
+    act(() => result.current.registration.unregisterEditor(historical.editor));
+
+    expect(historical.editor.saveViewState).not.toHaveBeenCalled();
+  });
+
+  it('lets explicit anchor navigation cancel a pending restore', async () => {
+    const { result } = renderEditorRegistration();
+    const original = fakeEditor(viewState);
+    const remounted = fakeEditor(viewState);
+    const identity = { filePath: 'index.qmd', branchId: null };
+
+    act(() => result.current.registration.registerEditor(original.editor, original.handle, identity));
+    act(() => result.current.registration.unregisterEditor(original.editor));
+    act(() => result.current.registration.registerEditor(remounted.editor, remounted.handle, identity));
+    act(() => result.current.session.openFile('index.qmd', { anchor: 'deep-section' }));
+    await flushViewStateRestore();
+
+    expect(remounted.editor.restoreViewState).not.toHaveBeenCalled();
+  });
+
+  it('skips a folding memento whose line count no longer fits the content', async () => {
+    const { result } = renderEditorRegistration();
+    const staleState = {
+      ...viewState,
+      contributionsState: { 'editor.contrib.folding': { lineCount: 122 } },
+    } as Monaco.editor.ICodeEditorViewState;
+    const original = fakeEditor(staleState);
+    const shortened = fakeEditor(staleState);
+    const identity = { filePath: 'index.qmd', branchId: null };
+    shortened.editor.getModel = vi.fn(() => ({ getLineCount: () => 3 })) as unknown as Monaco.editor.IStandaloneCodeEditor['getModel'];
+
+    act(() => result.current.registration.registerEditor(original.editor, original.handle, identity));
+    act(() => result.current.registration.unregisterEditor(original.editor));
+    act(() => result.current.registration.registerEditor(shortened.editor, shortened.handle, identity));
+    await flushViewStateRestore();
+
+    expect(shortened.editor.restoreViewState).toHaveBeenCalledExactlyOnceWith({ ...staleState, contributionsState: {} });
+    expect(shortened.editor.getContribution).not.toHaveBeenCalled();
+  });
+
+  it('drops a deleted file key before a deferred restore can run', async () => {
+    const { result, setFiles } = renderEditorRegistration();
+    const deleted = fakeEditor(viewState);
+    const remounted = fakeEditor(viewState);
+    const identity = { filePath: 'index.qmd', branchId: null };
+
+    act(() => result.current.registration.registerEditor(deleted.editor, deleted.handle, identity));
+    act(() => result.current.registration.unregisterEditor(deleted.editor));
+    expect(deleted.editor.saveViewState).toHaveBeenCalledOnce();
+    setFiles(files('other.qmd'));
+    act(() => result.current.registration.registerEditor(remounted.editor, remounted.handle, identity));
+    await flushViewStateRestore();
+
+    expect(remounted.editor.restoreViewState).not.toHaveBeenCalled();
+  });
+
+  it('moves every branch key when the current file is renamed', async () => {
+    const { result } = renderEditorRegistration();
+    const draftState = { cursorState: [], viewState: { scrollTop: 480 } } as Monaco.editor.ICodeEditorViewState;
+    const originalMain = fakeEditor(viewState);
+    const originalDraft = fakeEditor(draftState);
+    const renamedMain = fakeEditor(viewState);
+    const renamedDraft = fakeEditor(draftState);
+
+    act(() => result.current.registration.registerEditor(originalMain.editor, originalMain.handle, { filePath: 'index.qmd', branchId: null }));
+    act(() => result.current.registration.unregisterEditor(originalMain.editor));
+    act(() => result.current.registration.registerEditor(originalDraft.editor, originalDraft.handle, { filePath: 'index.qmd', branchId: 'draft' }));
+    act(() => result.current.registration.unregisterEditor(originalDraft.editor));
+    act(() => result.current.session.openFile({ ...file('index.qmd'), path: 'renamed.qmd' }, { navigate: false }));
+
+    act(() => result.current.registration.registerEditor(renamedMain.editor, renamedMain.handle, { filePath: 'renamed.qmd', branchId: null }));
+    await waitFor(() => expect(renamedMain.editor.restoreViewState).toHaveBeenCalledExactlyOnceWith({ ...viewState, contributionsState: {} }));
+    act(() => result.current.registration.unregisterEditor(renamedMain.editor));
+    act(() => result.current.registration.registerEditor(renamedDraft.editor, renamedDraft.handle, { filePath: 'renamed.qmd', branchId: 'draft' }));
+    await waitFor(() => expect(renamedDraft.editor.restoreViewState).toHaveBeenCalledExactlyOnceWith({ ...draftState, contributionsState: {} }));
   });
 });

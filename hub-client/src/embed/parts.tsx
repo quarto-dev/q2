@@ -19,13 +19,14 @@
  *   ProjectHistory    — the version-history bar: replay, scrub, restore
  */
 
-import { useCallback, useEffect, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, type ReactNode } from 'react';
 import {
   applyEditorOperations,
   diffToEditorChanges,
   getFileContent,
 } from '@quarto/preview-runtime';
 import type { RenderComment } from '@quarto/preview-renderer/types/diagnostic';
+import type { PresenceState } from '../services/presenceService';
 import { isBinaryExtension } from '@quarto/preview-renderer/types/project';
 import DocumentEditor, { type DocumentEditorProps } from '../components/DocumentEditor';
 import { ConnectionStatusPanel } from '../components/ConnectionStatusDialog';
@@ -40,8 +41,13 @@ import PreviewRouter from '../components/render/PreviewRouter';
 import { useTheme } from '../components/ThemeContext';
 import { useIntelligence } from '../hooks/useIntelligence';
 import { usePreference } from '../hooks/usePreference';
-import { diffToMonacoEdits } from '../utils/diffToMonacoEdits';
-import { useProject } from './ProjectProvider';
+import {
+  useProjectContent,
+  useProjectEditorRegistration,
+  useProjectFiles,
+  useProjectReplay,
+  useProjectSelection,
+} from './ProjectProvider';
 import { useFileActions } from './useFileActions';
 
 export { ProjectSettings } from './ProjectSettings';
@@ -53,7 +59,7 @@ const noop = () => {};
  * `ProjectFileTree`: place it anywhere, or leave it out.
  */
 export function ProjectFileToolbar(props: Partial<FileSidebarToolbarProps>) {
-  const { currentFile } = useProject();
+  const { currentFile } = useProjectSelection();
   const { actions, dialogs } = useFileActions();
   return (
     <>
@@ -79,7 +85,8 @@ export function ProjectFileToolbar(props: Partial<FileSidebarToolbarProps>) {
  * like is the host's to say.
  */
 export function ProjectFileTree(props: Partial<FileTreeProps>) {
-  const { files, folders, currentFile, openFile } = useProject();
+  const { files, folders } = useProjectFiles();
+  const { currentFile, openFile } = useProjectSelection();
   const { actions, dialogs } = useFileActions();
   // `onNewFile` and `onOpenSearch` are the toolbar's; the tree has no use for them.
   const { onNewFile: _onNewFile, onOpenSearch: _onOpenSearch, ...treeActions } = actions;
@@ -106,54 +113,41 @@ export function ProjectFileTree(props: Partial<FileTreeProps>) {
  * `project-document--replaying`, for a host to style the disabled look.
  */
 export function ProjectDocument(props: Partial<DocumentEditorProps>) {
-  const { currentFile, fileContents, editor, replay, internals } = useProject();
+  const { currentFile, editor } = useProjectSelection();
+  const { fileContents } = useProjectContent();
+  const replay = useProjectReplay();
+  const registration = useProjectEditorRegistration();
   const { effectiveTheme } = useTheme();
-  const { setEditor } = internals;
+  const { onMount, onUnmount, onContentChange, onPresenceChange, ...documentProps } = props;
   // Binary files have no text to edit.
   const file = currentFile !== null && !isBinaryExtension(currentFile.path) ? currentFile : null;
 
-  // The Monaco instance is gone once this part (or its file) is.
-  useEffect(() => () => setEditor(null), [setEditor, file?.path]);
-
-  // Replay: put the version on show into Monaco (the sync puts the live
-  // text back on exit), and scroll the editor and the preview to the
-  // first line that changed. As in `Editor.tsx`.
-  const { isActive: replaying, currentContent: replayContent, currentIndex: replayIndex } = replay.state;
-  const shown = useRef({ content: '', index: 0 });
-  useEffect(() => {
-    if (replaying === false) {
-      shown.current = { content: '', index: 0 };
-      return;
+  const handleMount = useCallback((mounted: Parameters<NonNullable<DocumentEditorProps['onMount']>>[0], monaco: Parameters<NonNullable<DocumentEditorProps['onMount']>>[1]) => {
+    if (file !== null && registration.editorHandleRef.current !== null) {
+      registration.registerEditor(mounted, registration.editorHandleRef.current, {
+        filePath: file.path,
+        branchId: documentProps.activeBranchId ?? null,
+      });
     }
-    const previous = shown.current;
-    shown.current = { content: replayContent, index: replayIndex };
-    const model = editor?.getModel() ?? null;
-    const handle = internals.editorHandleRef.current;
-    if (editor === null || model === null || handle === null || previous.content === replayContent) return;
+    onMount?.(mounted, monaco);
+  }, [documentProps.activeBranchId, file, onMount, registration]);
+  const handleUnmount = useCallback((
+    mounted: Parameters<NonNullable<DocumentEditorProps['onUnmount']>>[0],
+    monaco: Parameters<NonNullable<DocumentEditorProps['onUnmount']>>[1],
+  ) => {
+    registration.unregisterEditor(mounted);
+    onUnmount?.(mounted, monaco);
+  }, [onUnmount, registration]);
+  const handleContentChange = useCallback((next: string) => {
+    registration.setContent(next);
+    onContentChange?.(next);
+  }, [onContentChange, registration]);
+  const handlePresenceChange = useCallback((users: PresenceState[]) => {
+    registration.setRemoteUsers(users);
+    onPresenceChange?.(users);
+  }, [onPresenceChange, registration]);
 
-    handle.applyingRemoteRef.current = true;
-    if (Math.abs(replayIndex - previous.index) === 1 && previous.content !== '') {
-      // One step: minimal edits keep tokenization and layout elsewhere.
-      const edits = diffToMonacoEdits(previous.content, replayContent);
-      if (edits.length > 0) model.applyEdits(edits);
-    } else {
-      // Entering, or a jump of the scrubber.
-      model.setValue(replayContent);
-    }
-    handle.applyingRemoteRef.current = false;
-
-    let changedLine = 1;
-    const shared = Math.min(previous.content.length, replayContent.length);
-    for (let i = 0; i < shared && previous.content[i] === replayContent[i]; i++) {
-      if (replayContent[i] === '\n') changedLine++;
-    }
-    editor.revealLineInCenter(changedLine);
-    internals.previewReplayScrollRef.current?.(changedLine);
-    requestAnimationFrame(() => {
-      const maxScroll = editor.getScrollHeight() - editor.getLayoutInfo().height;
-      if (maxScroll > 0) internals.previewSetScrollRatioRef.current?.(editor.getScrollTop() / maxScroll);
-    });
-  }, [replaying, replayContent, replayIndex, editor, internals]);
+  const { isActive: replaying } = replay.state;
 
   // Disabled outright during replay; `readOnly` alone still takes the
   // cursor and the keyboard.
@@ -171,18 +165,19 @@ export function ProjectDocument(props: Partial<DocumentEditorProps>) {
 
   return (
     <DocumentEditor
-      ref={internals.editorHandleRef}
+      {...documentProps}
+      ref={registration.editorHandleRef}
       file={file}
       fileContents={fileContents}
       onContentOperations={applyEditorOperations}
       theme={effectiveTheme}
       readOnly={replaying}
-      replayActiveRef={internals.replayActiveRef}
+      replayActiveRef={registration.replayActiveRef}
       replayIsActive={replaying}
-      onContentChange={internals.setContent}
-      onPresenceChange={internals.setRemoteUsers}
-      onMount={(editor) => setEditor(editor)}
-      {...props}
+      onContentChange={handleContentChange}
+      onPresenceChange={handlePresenceChange}
+      onMount={handleMount}
+      onUnmount={handleUnmount}
     />
   );
 }
@@ -230,18 +225,20 @@ export function ProjectPreview({
   onFormatChange,
 }: ProjectPreviewProps) {
   const [scrollSync] = usePreference('scrollSyncEnabled');
-  const { project, currentFile, files, fileContents, identities, captures, content, editor, openFile, replay, internals } =
-    useProject();
+  const { project, files, identities, captures } = useProjectFiles();
+  const { currentFile, editorReady, openFile } = useProjectSelection();
+  const { content, fileContents } = useProjectContent();
+  const replay = useProjectReplay();
+  const registration = useProjectEditorRegistration();
   const replaying = replay.state.isActive;
-  const editorHasFocusRef = useRef(false);
   const path = currentFile?.path ?? null;
 
   // In-preview edits arrive as the whole rewritten file.
   const rewrite = useCallback(
     (newContent: string) => {
       // A past version is not editable.
-      if (internals.replayActiveRef.current === true) return;
-      const handle = internals.editorHandleRef.current;
+      if (registration.replayActiveRef.current === true) return;
+      const handle = registration.editorHandleRef.current;
       if (handle !== null && handle.editor !== null) {
         // Through the editor, so its undo stack stays right.
         handle.rewriteContent(newContent);
@@ -250,15 +247,21 @@ export function ProjectPreview({
         if (changes.length > 0) applyEditorOperations(path, changes);
       }
     },
-    [internals.editorHandleRef, internals.replayActiveRef, path],
+    [registration.editorHandleRef, registration.replayActiveRef, path],
   );
 
-  const { previewReplayScrollRef, previewSetScrollRatioRef } = internals;
+  const { previewReplayScrollRef, previewRestoreScrollRef, previewSetScrollRatioRef } = registration;
   const registerReplayScroll = useCallback(
     (scroll: (line: number) => void) => {
       previewReplayScrollRef.current = scroll;
     },
     [previewReplayScrollRef],
+  );
+  const registerRestoreScroll = useCallback(
+    (scroll: (line: number) => void) => {
+      previewRestoreScrollRef.current = scroll;
+    },
+    [previewRestoreScrollRef],
   );
   const registerSetScrollRatio = useCallback(
     (setRatio: (ratio: number) => void) => {
@@ -266,6 +269,17 @@ export function ProjectPreview({
     },
     [previewSetScrollRatioRef],
   );
+  const registerPreviewFocus = useCallback((focus: () => boolean) => {
+    registration.previewFocusRef.current = focus;
+  }, [registration.previewFocusRef]);
+  const handleCommentsChange = useCallback((next: RenderComment[]) => {
+    registration.setComments(next);
+    onCommentsChange?.(next);
+  }, [onCommentsChange, registration]);
+  const handleFormatChange = useCallback((next: string | null) => {
+    registration.setFormat(next);
+    onFormatChange?.(next);
+  }, [onFormatChange, registration]);
 
   if (currentFile === null) return null;
   return (
@@ -273,36 +287,47 @@ export function ProjectPreview({
       projectKey={project?.id}
       // With no editor mounted nothing mirrors the text into `content`.
       content={
-        replaying ? replay.state.currentContent : editor !== null ? content : fileContents.get(currentFile.path) ?? ''
+        replaying ? replay.state.currentContent : editorReady ? content : fileContents.get(currentFile.path) ?? ''
       }
       currentFile={currentFile}
       files={files}
       fileContents={fileContents}
-      scrollSyncEnabled={editor !== null && scrollSync}
-      editorRef={internals.editorRef}
-      editorReady={editor !== null}
-      editorHasFocusRef={editorHasFocusRef}
-      onFileChange={(file) => openFile(file.path)}
+      scrollSyncEnabled={editorReady && scrollSync}
+      editorRef={registration.editorRef}
+      editorReady={editorReady}
+      editorHasFocusRef={registration.editorHasFocusRef}
+      onExplicitEditorNavigation={registration.cancelEditorViewStateRestore}
+      onFileChange={(file, anchor) => openFile(file, { anchor, replace: false })}
       onOpenNewFileDialog={noop}
-      onDiagnosticsChange={noop}
+      onDiagnosticsChange={registration.setDiagnostics}
       onContentRewrite={rewrite}
       identities={identities}
       captures={captures}
       attributionOn={authors}
       attributionHeads={replaying ? replay.state.currentHeads : null}
       onRegisterReplayScroll={registerReplayScroll}
+      onRegisterRestoreScroll={registerRestoreScroll}
+      onRegisterScrollToLine={registerRestoreScroll}
       onRegisterSetScrollRatio={registerSetScrollRatio}
+      onRegisterFocus={registerPreviewFocus}
+      onWasmStatusChange={registration.setWasmStatus}
+      onPreviewModeChange={registration.setPreviewMode}
+      onAstChange={registration.setAstJson}
+      onSlideChange={registration.setCurrentSlideIndex}
+      onAttributionGeneratingChange={registration.setAttributionGenerating}
       commentsMode={commentsMode}
       renderComponents={renderComponents}
-      onCommentsChange={onCommentsChange}
-      onFormatChange={onFormatChange}
+      onCommentsChange={handleCommentsChange}
+      onFormatChange={handleFormatChange}
     />
   );
 }
 
 /** The open file's outline. Clicking an entry moves the editor there, if one is mounted. */
 export function ProjectOutline() {
-  const { currentFile, content, editor } = useProject();
+  const { currentFile, editor } = useProjectSelection();
+  const { content } = useProjectContent();
+  const registration = useProjectEditorRegistration();
   const { symbols, loading, error, refresh } = useIntelligence({
     path: currentFile?.path ?? null,
     enableSymbols: true,
@@ -318,6 +343,7 @@ export function ProjectOutline() {
       loading={loading}
       error={error}
       onSymbolClick={(symbol) => {
+        registration.cancelEditorViewStateRestore();
         if (editor === null) return;
         const lineNumber = symbol.range.start.line + 1;
         editor.setPosition({ lineNumber, column: symbol.range.start.character + 1 });
@@ -338,7 +364,9 @@ export function ProjectOutline() {
  * `<ProjectSyncStatus scope="document" />`.
  */
 export function ProjectHistory({ statusSlot }: { statusSlot?: ReactNode }) {
-  const { currentFile, identities, replay } = useProject();
+  const { identities } = useProjectFiles();
+  const { currentFile } = useProjectSelection();
+  const replay = useProjectReplay();
   return (
     <ReplayDrawer
       state={replay.state}
@@ -352,7 +380,7 @@ export function ProjectHistory({ statusSlot }: { statusSlot?: ReactNode }) {
 
 /** The sync indicator; clicking it opens the connection status dialog. */
 export function ProjectSyncStatus({ scope = 'project' }: { scope?: 'project' | 'document' }) {
-  const { currentFile } = useProject();
+  const { currentFile } = useProjectSelection();
   return <SyncStatusBadge scope={scope} currentFilePath={currentFile?.path ?? null} />;
 }
 
@@ -362,6 +390,6 @@ export function ProjectSyncStatus({ scope = 'project' }: { scope?: 'project' | '
  * connection log — without the dialog, for a host with its own chrome.
  */
 export function ProjectConnectionStatus() {
-  const { currentFile } = useProject();
+  const { currentFile } = useProjectSelection();
   return <ConnectionStatusPanel currentFilePath={currentFile?.path ?? null} />;
 }

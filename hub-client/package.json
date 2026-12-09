@@ -21,6 +21,7 @@
     "postinstall": "cd quarto-hub-sandboxed-preview && npm install --silent",
     "typecheck": "tsc -p tsconfig.app.json --noEmit",
     "lint": "eslint .",
+    "lint:embed-contracts": "eslint --config eslint.embed-contracts.config.js src",
     "lint:css": "node scripts/lint-css.mjs",
     "preview": "vite preview",
     "local-dev": "../scripts/local-dev.sh",

@@ -4,7 +4,7 @@
 //! matching the CI environment as closely as possible:
 //! 0. Preflight: the `node` on PATH satisfies `engines.node` (see
 //!    `node_version.rs`; skipped only when every npm-driven step is off)
-//! 1. Run custom lint checks, hub-client `lint:css`, the quarto2 PyPI
+//! 1. Run custom lint checks, hub-client `lint:css` and `lint:embed-contracts`, the quarto2 PyPI
 //!    packaging tests (`packaging/pypi/tests`), and clippy
 //! 2. Check Rust formatting (cargo fmt --check)
 //! 3. Build all Rust crates (with -D warnings, matching CI), then check pampa
@@ -44,6 +44,13 @@ const TOTAL_STEPS: u32 = 15;
 /// `hub-client/vscode-sync-experiment` workspace, which has no `lint:css`
 /// script; without the flag npm 11 errors after the clean hub-client run.
 const CSS_LINT_ARGS: [&str; 5] = ["run", "lint:css", "-w", "hub-client", "--if-present"];
+const EMBED_CONTRACT_LINT_ARGS: [&str; 5] = [
+    "run",
+    "lint:embed-contracts",
+    "-w",
+    "hub-client",
+    "--if-present",
+];
 
 /// The interpreter args of CI's quarto2 PyPI packaging test step in
 /// `.github/workflows/pypi-package.yml` (bd-2p7dwmqe). Stdlib only, offline,
@@ -282,7 +289,7 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
     // Step 1: Custom lint checks + hub-client css lint + clippy gate
     {
         println!(
-            "\n━━━ Step 1/{}: Running custom lints + lint:css + clippy ━━━\n",
+            "\n━━━ Step 1/{}: Running custom lints + hub-client lints + clippy ━━━\n",
             TOTAL_STEPS
         );
         let lint_config = lint::LintConfig {
@@ -306,8 +313,17 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
                 "hub-client lint:css failed (see hub-client/design-system.md)",
             )?;
             println!("  ✓ hub-client lint:css clean");
+            println!("  ↳ hub-client lint:embed-contracts...");
+            run_command(
+                "npm",
+                &EMBED_CONTRACT_LINT_ARGS,
+                &project_root,
+                None,
+                "hub-client embed-contract lint failed",
+            )?;
+            println!("  ✓ hub-client lint:embed-contracts clean");
         } else {
-            println!("  ↳ Skipping hub-client lint:css");
+            println!("  ↳ Skipping hub-client lint:css and lint:embed-contracts");
         }
 
         // quarto2 PyPI packaging tests (bd-2p7dwmqe): pure-Python, stdlib
@@ -1190,6 +1206,21 @@ mod tests {
         assert!(
             workflow.contains(&format!("run: {local}")),
             "ts-test-suite.yml has no `run: {local}` step; keep CI and verify in sync"
+        );
+    }
+
+    #[test]
+    fn embed_contract_lint_command_matches_ci_workflow() {
+        let workflow = include_str!("../../../.github/workflows/ts-test-suite.yml");
+        let command = "run: npm run lint:embed-contracts -w hub-client --if-present";
+        assert!(
+            workflow.contains(command),
+            "ts-test-suite.yml has no `{command}` step; keep CI and verify in sync"
+        );
+        let source = include_str!("verify.rs");
+        assert!(
+            source.contains("&EMBED_CONTRACT_LINT_ARGS"),
+            "`run` no longer passes EMBED_CONTRACT_LINT_ARGS to npm"
         );
     }
 

@@ -12,7 +12,30 @@ import '../index.css';
 import '../ui.css';
 
 // The project, and the parts bound to it.
-export { ProjectProvider, useProject, type ProjectContextValue, type ProjectProviderProps } from './ProjectProvider';
+export {
+  ProjectProvider,
+  useProject,
+  useProjectContent,
+  useProjectEditorRegistration,
+  useProjectFiles,
+  useProjectPresence,
+  useProjectPreviewOutput,
+  useProjectPreviewStatus,
+  useProjectReplay,
+  useProjectSelection,
+  type ProjectContent,
+  type ProjectContextValue,
+  type ProjectEditorIdentity,
+  type ProjectEditorRegistration,
+  type ProjectFiles,
+  type ProjectOpenFileOptions,
+  type ProjectPresence,
+  type ProjectPreviewOutput,
+  type ProjectPreviewStatus,
+  type ProjectProviderProps,
+  type ProjectReplay,
+  type ProjectSelection,
+} from './ProjectProvider';
 export {
   ProjectConnectionStatus,
   ProjectDocument,

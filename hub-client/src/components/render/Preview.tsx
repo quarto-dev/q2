@@ -52,6 +52,7 @@ interface PreviewProps {
   editorRef: React.RefObject<Monaco.editor.IStandaloneCodeEditor | null>;
   editorReady: boolean;
   editorHasFocusRef: React.RefObject<boolean>;
+  onExplicitEditorNavigation?: () => void;
   onFileChange: (file: FileEntry, anchor?: string) => void;
   onOpenNewFileDialog: (initialFilename: string) => void;
   onDiagnosticsChange: (diagnostics: Diagnostic[]) => void;
@@ -184,6 +185,7 @@ export default function Preview({
   editorRef,
   editorReady,
   editorHasFocusRef,
+  onExplicitEditorNavigation,
   onFileChange,
   onOpenNewFileDialog,
   onDiagnosticsChange,
@@ -270,6 +272,7 @@ export default function Preview({
     },
     enabled: scrollSyncEnabled && editorReady,
     editorHasFocusRef,
+    onExplicitEditorNavigation,
   });
 
   // Selection synchronization between preview and editor. Threads

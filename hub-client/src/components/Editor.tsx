@@ -17,28 +17,24 @@ import {
   exportProjectAsZip,
   type EditorContentChange,
 } from '@quarto/preview-runtime';
-import { vfsAddFile, isWasmReady, clearCapture, getFileContent } from '@quarto/preview-runtime';
+import { clearCapture, getFileContent } from '@quarto/preview-runtime';
 import { PreviewStatusBar } from './render/PreviewStatusBar';
 import { hasExecutableCells } from '../services/executableCells';
-import type { Diagnostic, RenderComment } from '@quarto/preview-renderer/types/diagnostic';
 import { processFileForUpload } from '../services/resourceService';
 import { buildDropMarkdown, resolveDefaultDestination } from './fileUpload';
 import { useProjectSearch } from '../services/search';
-import type { PresenceState } from '../services/presenceService';
 import { usePreference } from '../hooks/usePreference';
 import { useTheme } from './ThemeContext';
 import { useIntelligence } from '../hooks/useIntelligence';
 import { useSlideThumbnails } from '../hooks/useSlideThumbnails';
 import { useCursorToSlide } from '../hooks/useCursorToSlide';
-import { useReplayMode } from '../hooks/useReplayMode';
 import { useSidebarDrawer } from '../hooks/useSidebarDrawer';
 import { editorDocumentTitle, useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useDocBranches } from '../hooks/useDocBranches';
 import { setActiveBranch, createBranch, mergeBranchToMain, deleteBranch } from '../services/branchService';
 import BranchBar from './BranchBar';
-import { diffToMonacoEdits } from '../utils/diffToMonacoEdits';
 import { diagnosticsToMarkers } from '../utils/diagnosticToMonaco';
-import { perfNow, perfSegment, perfMark } from '../utils/perfCounters';
+import { perfMark } from '../utils/perfCounters';
 import EphemeralSessionBanner from './EphemeralSessionBanner';
 import FileSidebar from './FileSidebar';
 import NewFileDialog from './NewFileDialog';
@@ -58,7 +54,7 @@ import NewAssetDialog from './NewAssetDialog';
 import ShareDialog from './ShareDialog';
 import ProjectTopBar from './ProjectTopBar';
 import DocumentTopBar from './DocumentTopBar';
-import DocumentEditor, { type DocumentEditorHandle } from './DocumentEditor';
+import DocumentEditor from './DocumentEditor';
 import { getLanguageForFile } from '../utils/monacoLanguage';
 import Tooltip from './Tooltip';
 import { PreviewIcon } from './icons';
@@ -74,8 +70,19 @@ import ReplayDrawer from './ReplayDrawer';
 import './Editor.css';
 import SplitFrame, { type SplitFrameHandle } from './SplitFrame';
 import { ProjectSettings } from '../embed/ProjectSettings';
+import {
+  selectDefaultFile,
+  useProjectContent,
+  useProjectEditorRegistration,
+  useProjectFiles,
+  useProjectPresence,
+  useProjectPreviewOutput,
+  useProjectPreviewStatus,
+  useProjectReplay,
+  useProjectSelection,
+} from '../embed/ProjectProvider';
 import PreviewRouter from './render/PreviewRouter';
-import { isSlidesFormat, type PreviewMode } from './render/getQ2Format';
+import { isSlidesFormat } from './render/getQ2Format';
 import { useDownloadAs } from '../pandoc/useDownloadAs';
 import { download as downloadStrings } from '../strings';
 import { fileSidebar, dialogs } from '../strings';
@@ -136,37 +143,60 @@ interface Props {
   userName?: string;
 }
 
-// Select the best default file: prefer index.qmd, then first .qmd, then
-// index.md / first .md (bd-6d2wj4zp Phase 5 — .md is a source file, but
-// only a fallback: a synced .md may be a never-rendered README while a
-// .qmd is always deliberate content), then first file.
 /** Sanitize each segment of a dropped relative path, keeping its folders. */
 function sanitizeRelativePath(rel: string): string {
   return rel.split('/').filter(Boolean).map(sanitizeFilename).join('/');
 }
 
-function selectDefaultFile(files: FileEntry[]): FileEntry | null {
-  if (files.length === 0) return null;
-
-  // Prefer index.qmd at root
-  const indexQmd = files.find(f => f.path === 'index.qmd');
-  if (indexQmd) return indexQmd;
-
-  // Then any .qmd file
-  const anyQmd = files.find(f => f.path.endsWith('.qmd'));
-  if (anyQmd) return anyQmd;
-
-  // Then index.md at root, then any .md
-  const indexMd = files.find(f => f.path === 'index.md');
-  if (indexMd) return indexMd;
-  const anyMd = files.find(f => f.path.endsWith('.md'));
-  if (anyMd) return anyMd;
-
-  // Fall back to first file
-  return files[0];
-}
-
-export default function Editor({ project, files, folders, fileContents, binaryFileVersions, onDisconnect, onContentOperations, route, onNavigateToFile, identities, captures, executorsOnline, onRequestExecution, isOnline, sessionEphemeral, banner, userName }: Props) {
+export default function Editor(props: Props) {
+  const {
+    onDisconnect,
+    onContentOperations,
+    route,
+    onNavigateToFile,
+    executorsOnline,
+    onRequestExecution,
+    sessionEphemeral,
+    banner,
+    userName,
+  } = props;
+  const {
+    project: connectedProject,
+    files,
+    folders,
+    binaryFileVersions,
+    identities,
+    captures,
+    isOnline,
+  } = useProjectFiles();
+  const project = connectedProject ?? props.project;
+  const { currentFile, openFile, editorReady } = useProjectSelection();
+  const { content, fileContents } = useProjectContent();
+  const { remoteUsers } = useProjectPresence();
+  const { state: replayState, controls: replayControls } = useProjectReplay();
+  const {
+    format: currentFormat,
+    previewMode,
+    wasmStatus,
+    wasmError,
+    outstandingCommentCount,
+    attributionGenerating,
+  } = useProjectPreviewStatus();
+  const { diagnostics, astJson, currentSlideIndex } = useProjectPreviewOutput();
+  const registration = useProjectEditorRegistration();
+  const editorRef = registration.editorRef;
+  const documentEditorRef = registration.editorHandleRef;
+  const editorHasFocusRef = registration.editorHasFocusRef;
+  const replayActiveRef = registration.replayActiveRef;
+  const previewReplayScrollRef = registration.previewReplayScrollRef;
+  const previewRestoreScrollRef = registration.previewRestoreScrollRef;
+  const previewSetScrollRatioRef = registration.previewSetScrollRatioRef;
+  const previewFocusRef = registration.previewFocusRef;
+  const setContent = registration.setContent;
+  const setRemoteUsers = registration.setRemoteUsers;
+  const setPreviewMode = registration.setPreviewMode;
+  const setAttributionGenerating = registration.setAttributionGenerating;
+  const userCount = remoteUsers.length;
   const localEditor = isLocalEditor();
   const [editorPaneFraction, setEditorPaneFraction] = useState(0.5);
   const editorPaneFractionRef = useRef(0.5);
@@ -189,27 +219,6 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
   // Full-text search index over the open project (Phase 1: client-side).
   const searchFiles = useProjectSearch(files, fileContents);
 
-  // Select initial file based on URL route or default
-  const getInitialFile = useCallback((): FileEntry | null => {
-    if (route.type === 'file' && route.filePath) {
-      const fileFromRoute = files.find(f => f.path === route.filePath);
-      if (fileFromRoute) {
-        return fileFromRoute;
-      }
-      // File not found - fall back to default
-    }
-    return selectDefaultFile(files);
-  }, [files, route]);
-
-  const [currentFile, setCurrentFile] = useState<FileEntry | null>(getInitialFile);
-  // Select the default file as soon as the project has files and nothing is
-  // selected (files typically arrive a render or two after mount, when the
-  // initial useState above still saw an empty list). Adjusted during render
-  // so the empty-selection state never commits (bd-cp9wzu6o).
-  if (!currentFile && files.length > 0) {
-    const defaultFile = selectDefaultFile(files);
-    if (defaultFile) setCurrentFile(defaultFile);
-  }
   // Image files open in the ImageViewer instead of Monaco. Their bytes live
   // in a binary Automerge doc, so the text-oriented hooks (sync, presence,
   // intelligence, replay, branches) are bound to `textFile`, which is null
@@ -236,13 +245,6 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
     }
   }, [route, currentFile, onNavigateToFile]);
 
-  // Monaco editor instance ref (set from DocumentEditor's onMount; the
-  // instance is recreated on every file/branch switch).
-  const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
-  // Imperative handle on the document editor: content setter, AST rewrite,
-  // and the echo guard for edits applied from outside (replay).
-  const documentEditorRef = useRef<DocumentEditorHandle>(null);
-
   // Local document branches ("forks") for the current file — behind an
   // experimental, default-off preference. When the flag is off, the
   // effective branch is forced to main so disabling it mid-branch can't
@@ -268,12 +270,6 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
     if (comparingWithMain) setComparingWithMain(false);
   }
 
-  // Remote users on the current file, reported by DocumentEditor's presence
-  // (disabled there while on a local branch: the branch doc is invisible to
-  // peers, so cursors would be misleading).
-  const [remoteUsers, setRemoteUsers] = useState<PresenceState[]>([]);
-  const userCount = remoteUsers.length;
-
   // Intelligence for document outline
   const {
     symbols,
@@ -285,14 +281,6 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
     enableSymbols: true,
   });
 
-  // Replay mode for document history.
-  // isActiveRef is updated synchronously in enter()/exit() — before React
-  // re-renders — so it can guard handleEditorChange against stale closures.
-  const { state: replayState, controls: replayControls, isActiveRef: replayActiveRef } = useReplayMode(textFile?.path ?? null);
-
-  // Current document text, mirrored synchronously from DocumentEditor's
-  // Automerge sync (`onContentChange`) for the preview and summary.
-  const [content, setContent] = useState('');
   // Set the content state on a file switch / create. Routed through the
   // document editor when mounted so its sync state agrees; otherwise (an
   // image is open, or the branch diff view) set the mirror directly.
@@ -305,13 +293,6 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
   const handleContentRewrite = useCallback((next: string) => {
     documentEditorRef.current?.rewriteContent(next);
   }, []);
-
-  // Diagnostics state for Monaco markers
-  const [diagnostics, setDiagnostics] = useState<Diagnostic[]>([]);
-
-  // WASM status (from Preview component)
-  const [wasmStatus, setWasmStatus] = useState<'loading' | 'ready' | 'error'>('loading');
-  const [wasmError, setWasmError] = useState<string | null>(null);
 
   // Scroll sync state (persisted in localStorage)
   const [scrollSyncEnabled] = usePreference('scrollSyncEnabled');
@@ -333,37 +314,10 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
   // three-way toggle in the replay bar, threaded into the q2-preview
   // iframe where CommentBlock consumes it.
   const [commentsMode, setCommentsMode] = useState<'expand' | 'show' | 'hide'>('show');
-  // Outstanding editorial comments on the active page (bd-0rsk07il,
-  // GH #445), reported by ReactPreview from the render pipeline's
-  // DocumentProfile summary. Drives the count badge on the
-  // comments-mode toggle in the replay bar.
-  const [outstandingCommentCount, setOutstandingCommentCount] = useState(0);
-  // `useAttribution` (inside ReactPreview) reports whether it's
-  // mid-build via `onAttributionGeneratingChange`; the flag drives
-  // the rotating-gradient border on the Attribution pill so a slow
-  // run-list build on a large document is visible to the user.
-  const [attributionGenerating, setAttributionGenerating] = useState(false);
-  // Track if editor has focus (to prevent scroll feedback loop)
-  const editorHasFocusRef = useRef(false);
-  // Track when editor is mounted (for scroll sync initialization)
-  const [editorReady, setEditorReady] = useState(false);
-
   // Content version for triggering thumbnail regeneration
   const [contentVersion, setContentVersion] = useState(0);
 
-  // AST JSON for slide thumbnails
-  const [astJson, setAstJson] = useState<string | null>(null);
-
-  // Current document format (e.g., 'q2-slides', 'q2-debug', or null for default)
-  const [currentFormat, setCurrentFormat] = useState<string | null>(null);
-
-  // The router's mode (react / dom / download / neither) and the "Download as" control it drives.
-  const [previewMode, setPreviewMode] = useState<PreviewMode>({ mode: 'dom' });
-
-  // Handle format changes from PreviewRouter
-  const handleFormatChange = useCallback((format: string | null) => {
-    setCurrentFormat(format);
-  }, []);
+  const handleFormatChange = registration.setFormat;
 
   // Generate thumbnails for slides (only for reveal decks)
   const thumbnails = useSlideThumbnails({
@@ -385,6 +339,7 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
   const pendingMatchRef = useRef<{ path: string; match: MatchRange } | null>(null);
 
   const selectMatchInEditor = useCallback((match: MatchRange) => {
+    registration.cancelEditorViewStateRestore();
     // Deferred a frame: Monaco resets scroll/layout when it takes a new
     // document value, and a reveal issued in the same frame is undone by
     // that reset. The second frame guarantees layout has run.
@@ -406,7 +361,7 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
         editor.focus();
       })
     );
-  }, []);
+  }, [registration]);
 
   // Place-file dialog queue (moves and conflicting drops); the head is
   // shown. Several dropped files can conflict at once, so they line up.
@@ -440,11 +395,6 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
   // Share dialog state
   const [showShareDialog, setShowShareDialog] = useState(false);
 
-  const previewSetScrollRatioRef = useRef<((ratio: number) => void) | null>(null);
-  // q2-preview only: deferred scroll-to-line used by replay so scrubbing
-  // shares the render-deferred scroll mechanism of normal q2-preview editing.
-  const previewReplayScrollRef = useRef<((line: number) => void) | null>(null);
-
   // Editor drag-drop state for image insertion
   const [isEditorDragOver, setIsEditorDragOver] = useState(false);
   const pendingDropPositionRef = useRef<Monaco.IPosition | null>(null);
@@ -469,11 +419,7 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
   const [isFullscreenPreview, setIsFullscreenPreview] = useState(false);
   const fullscreenToggleRef = useRef<HTMLButtonElement>(null);
   const fullscreenExitRef = useRef<HTMLButtonElement>(null);
-  const previewFocusRef = useRef<(() => boolean) | null>(null);
   const wasFullscreenPreviewRef = useRef(false);
-
-  // Current slide index (for cursor-driven slide navigation)
-  const [currentSlideIndex, setCurrentSlideIndex] = useState<number>(0);
 
   // Map cursor position to slide index
   const getSlideForLine = useCursorToSlide(astJson);
@@ -484,10 +430,7 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
     getSlideForLineRef.current = getSlideForLine;
   }, [getSlideForLine]);
 
-  // Handle manual slide changes (from arrow keys or buttons in preview)
-  const handleSlideChange = useCallback((slideIndex: number) => {
-    setCurrentSlideIndex(slideIndex);
-  }, []);
+  const handleSlideChange = registration.setCurrentSlideIndex;
 
   // Toggle fullscreen preview mode
   const handleToggleFullscreenPreview = useCallback(() => {
@@ -506,14 +449,9 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
 
   // Callback for when preview wants to change file (via link click - adds history)
   const handlePreviewFileChange = useCallback((file: FileEntry, anchor?: string) => {
-    setCurrentFile(file);
-    const fileContent = fileContents.get(file.path);
-    setEditorContent(fileContent ?? '');
-    // Clear diagnostics when switching files
-    setDiagnostics([]);
-    // Update URL with history entry (link navigation)
-    onNavigateToFile(file.path, { anchor, replace: false });
-  }, [fileContents, onNavigateToFile, setEditorContent]);
+    openFile(file, { anchor, replace: false });
+    setEditorContent(fileContents.get(file.path) ?? '');
+  }, [fileContents, openFile, setEditorContent]);
 
   // Callback for when preview wants to open new file dialog
   const handlePreviewOpenNewFileDialog = useCallback((initialFilename: string) => {
@@ -521,30 +459,15 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
     setShowNewFileDialog(true);
   }, []);
 
-  // Callback for when preview updates diagnostics
-  const handleDiagnosticsChange = useCallback((newDiagnostics: Diagnostic[]) => {
-    setDiagnostics(newDiagnostics);
-  }, []);
-
-  // Callback for when a preview render reports the active page's
-  // outstanding comments (bd-0rsk07il). Only the count is kept —
-  // the badge is the sole consumer today.
-  const handleCommentsChange = useCallback((comments: RenderComment[]) => {
-    setOutstandingCommentCount(comments.length);
-  }, []);
-
-  // Callback for when preview WASM status changes
-  const handleWasmStatusChange = useCallback((status: 'loading' | 'ready' | 'error', error: string | null) => {
-    setWasmStatus(status);
-    setWasmError(error);
-  }, []);
+  const handleDiagnosticsChange = registration.setDiagnostics;
+  const handleCommentsChange = registration.setComments;
+  const handleWasmStatusChange = registration.setWasmStatus;
 
   // Callback for when preview AST changes
   const handleAstChange = useCallback((newAstJson: string | null) => {
-    setAstJson(newAstJson);
-    // Increment content version to trigger thumbnail regeneration
+    registration.setAstJson(newAstJson);
     setContentVersion(prev => prev + 1);
-  }, []);
+  }, [registration]);
 
   // Callbacks for preview to register scroll functions
   const handleRegisterSetScrollRatio = useCallback((fn: (ratio: number) => void) => {
@@ -552,6 +475,9 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
   }, []);
   const handleRegisterReplayScroll = useCallback((fn: (line: number) => void) => {
     previewReplayScrollRef.current = fn;
+  }, []);
+  const handleRegisterRestoreScroll = useCallback((fn: (line: number) => void) => {
+    previewRestoreScrollRef.current = fn;
   }, []);
   const handleRegisterPreviewFocus = useCallback((fn: () => boolean) => {
     previewFocusRef.current = fn;
@@ -569,92 +495,6 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
   const displayContent = replayState.isActive ? replayState.currentContent : content;
   const downloadAs = useDownloadAs(currentFile?.path ?? null, displayContent, wasmStatus === 'ready', captures, identities);
 
-  // When replay content changes, update Monaco and VFS for display.
-  // Writing to VFS ensures the preview renderer sees historical content.
-  // We also move the cursor to the first changed line so that both the
-  // editor and preview scroll to the relevant location automatically.
-  const prevReplayContentRef = useRef<string>('');
-  const prevReplayIndexRef = useRef<number>(0);
-  useEffect(() => {
-    if (!replayState.isActive) return;
-
-    const editor = editorRef.current;
-    const model = editor?.getModel();
-    const handle = documentEditorRef.current;
-    if (model && editor && handle) {
-      const prevContent = prevReplayContentRef.current;
-      const newContent = replayState.currentContent;
-
-      if (prevContent !== newContent) {
-        const indexDelta = Math.abs(replayState.currentIndex - prevReplayIndexRef.current);
-        handle.applyingRemoteRef.current = true;
-        if (indexDelta === 1 && prevContent !== '') {
-          // Single-step change (playback or manual step) — use applyEdits
-          // for minimal incremental changes. This preserves tokenization
-          // in unchanged regions and avoids the full re-layout that
-          // setValue() triggers.
-          const edits = diffToMonacoEdits(prevContent, newContent);
-          if (edits.length > 0) {
-            model.applyEdits(edits);
-          }
-        } else {
-          // Initial entry or large jump (scrubbing) — use setValue
-          model.setValue(newContent);
-        }
-        handle.applyingRemoteRef.current = false;
-
-        // Find the first line that differs and scroll both panes there
-        let changedLine = 1;
-        const minLen = Math.min(prevContent.length, newContent.length);
-        let ci = 0;
-        for (; ci < minLen; ci++) {
-          if (prevContent[ci] !== newContent[ci]) break;
-          if (prevContent[ci] === '\n') changedLine++;
-        }
-        editor.revealLineInCenter(changedLine);
-        // q2-preview: scroll to the changed line through the same
-        // render-deferred mechanism as normal editing (no-op if the HTML
-        // preview is active, which uses the ratio path below instead).
-        previewReplayScrollRef.current?.(changedLine);
-        requestAnimationFrame(() => {
-          const maxScroll = editor.getScrollHeight() - editor.getLayoutInfo().height;
-          if (maxScroll > 0) {
-            previewSetScrollRatioRef.current?.(editor.getScrollTop() / maxScroll);
-          }
-        });
-      }
-    }
-    prevReplayContentRef.current = replayState.currentContent;
-    prevReplayIndexRef.current = replayState.currentIndex;
-
-    // Update VFS so the WASM renderer sees the historical content
-    if (currentFile && isWasmReady()) {
-      vfsAddFile(currentFile.path, replayState.currentContent);
-    }
-  }, [replayState.isActive, replayState.currentContent, replayState.currentIndex, currentFile]);
-
-  // Restore VFS when replay exits — the Automerge sync effect restores Monaco
-  // and React state, but doesn't re-write VFS unless fileContents changed.
-  const prevReplayActiveRef = useRef(false);
-  useEffect(() => {
-    const fxT0 = perfNow();
-    const wasActive = prevReplayActiveRef.current;
-    prevReplayActiveRef.current = replayState.isActive;
-
-    if (wasActive && !replayState.isActive) {
-      perfMark('effect.editor-replay-vfs.restored');
-      prevReplayContentRef.current = '';
-      prevReplayIndexRef.current = 0;
-      if (currentFile && isWasmReady()) {
-        const liveContent = fileContents.get(currentFile.path);
-        if (liveContent !== undefined) {
-          vfsAddFile(currentFile.path, liveContent);
-        }
-      }
-    }
-    perfSegment('effect.editor-replay-vfs', fxT0);
-  }, [replayState.isActive, currentFile, fileContents]);
-
   // Refresh intelligence (outline) when content changes
   // VFS is updated via Automerge callbacks, so we trigger refresh after content changes
   useEffect(() => {
@@ -669,39 +509,14 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
     [diagnostics]
   );
 
-  // Handle browser back/forward navigation for file changes
-  // Note: setState in effect is intentional - syncing with external route state
-  const prevRouteFilePathRef = useRef<string | undefined>(
-    route.type === 'file' ? route.filePath : undefined
-  );
-  useEffect(() => {
-    const fxT0 = perfNow();
-    const prevFilePath = prevRouteFilePathRef.current;
-    const newFilePath = route.type === 'file' ? route.filePath : undefined;
-    prevRouteFilePathRef.current = newFilePath;
-
-    // Only handle if file path actually changed (browser navigation)
-    if (newFilePath && newFilePath !== prevFilePath) {
-      perfMark('effect.editor-route-nav.handled');
-      const targetFile = files.find(f => f.path === newFilePath);
-      if (targetFile && targetFile.path !== currentFile?.path) {
-        // Don't switch to binary files that have no viewer (images do)
-        if (!isBinaryExtension(targetFile.path) || isImageExtension(targetFile.path)) {
-          setCurrentFile(targetFile);
-          const fileContent = fileContents.get(targetFile.path);
-          setEditorContent(fileContent ?? '');
-          setDiagnostics([]);
-        }
-      }
-    }
-    perfSegment('effect.editor-route-nav', fxT0);
-  }, [route, files, fileContents, currentFile, setEditorContent]);
-
   // Project-level wiring of a freshly created Monaco instance. The editor's
   // intrinsic behaviours (sync, presence, providers, paste, Cmd+B, gutter
   // compaction) are attached by DocumentEditor before this runs.
   const handleEditorMount = (editor: Monaco.editor.IStandaloneCodeEditor) => {
-    editorRef.current = editor;
+    const handle = documentEditorRef.current;
+    if (handle !== null && currentFile !== null) {
+      registration.registerEditor(editor, handle, { filePath: currentFile.path, branchId: activeBranchId });
+    }
 
     // Track editor focus state for scroll sync
     editor.onDidFocusEditorText(() => {
@@ -718,7 +533,7 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
       const slideIndex = getSlideForLineRef.current(line);
       // Only update if we have a valid slide mapping (null means AST is invalid)
       if (slideIndex !== null) {
-        setCurrentSlideIndex(slideIndex);
+        handleSlideChange(slideIndex);
       }
     });
 
@@ -730,9 +545,6 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
       domNode.addEventListener('drop', stableEditorDrop);
     }
 
-    // Signal that editor is ready for scroll sync
-    setEditorReady(true);
-
     // A search result picked while another file was open: the editor
     // remounts per file (see the MonacoEditor `key`), so the match is
     // applied here, once the new instance holds the picked document.
@@ -743,8 +555,19 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
     }
   };
 
+  const handleEditorUnmount = (editor: Monaco.editor.IStandaloneCodeEditor) => {
+    const domNode = editor.getDomNode();
+    if (domNode) {
+      domNode.removeEventListener('dragover', stableEditorDragOver);
+      domNode.removeEventListener('dragleave', stableEditorDragLeave);
+      domNode.removeEventListener('drop', stableEditorDrop);
+    }
+    registration.unregisterEditor(editor);
+  };
+
   // Handle symbol click from outline panel - navigate editor to symbol location
   const handleSymbolClick = useCallback((symbol: { range: { start: { line: number; character: number } } }) => {
+    registration.cancelEditorViewStateRestore();
     if (!editorRef.current) return;
 
     // Convert from 0-based LSP position to 1-based Monaco position
@@ -755,26 +578,14 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
     editorRef.current.setPosition({ lineNumber, column });
     editorRef.current.revealLineInCenter(lineNumber);
     editorRef.current.focus();
-  }, []);
+  }, [registration]);
 
   // Handle file selection from sidebar (uses replaceState - no history entry)
   const handleSelectFile = useCallback((file: FileEntry) => {
-    // Block file switching during replay mode
     if (replayState.isActive) return;
-    // Images open in the ImageViewer; other binary files (pdf, fonts,
-    // media) have no viewer yet, so selecting them is a no-op.
-    if (isBinaryExtension(file.path) && !isImageExtension(file.path)) {
-      return;
-    }
-
-    setCurrentFile(file);
-    const fileContent = fileContents.get(file.path);
-    setEditorContent(fileContent ?? '');
-    // Clear diagnostics when switching files
-    setDiagnostics([]);
-    // Update URL without adding history entry (sidebar navigation)
-    onNavigateToFile(file.path, { replace: true });
-  }, [fileContents, onNavigateToFile, replayState.isActive, setEditorContent]);
+    openFile(file, { replace: true });
+    setEditorContent(fileContents.get(file.path) ?? '');
+  }, [fileContents, openFile, replayState.isActive, setEditorContent]);
 
   // Search result picked: open the file and highlight the first match.
   const handleSelectSearchResult = useCallback(
@@ -894,12 +705,12 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
       await createFile(path, initialContent);
       // Select the newly created file
       const newFile: FileEntry = { path, docId: '' }; // docId will be set by automerge
-      setCurrentFile(newFile);
+      openFile(newFile, { navigate: false });
       setEditorContent(initialContent);
     } catch (err) {
       console.error('Failed to create file:', err);
     }
-  }, [setEditorContent]);
+  }, [openFile, setEditorContent]);
 
   // Handle uploading an asset (text files go through text creation,
   // everything else becomes a binary file). `targetPath` is the already-
@@ -1095,18 +906,6 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
     };
   }, [handleEditorDragOver, handleEditorDragLeave, handleEditorDrop]);
 
-  // Detach the editor drag-drop listeners on unmount only.
-  useEffect(() => {
-    return () => {
-      const domNode = editorRef.current?.getDomNode();
-      if (domNode) {
-        domNode.removeEventListener('dragover', stableEditorDragOver);
-        domNode.removeEventListener('dragleave', stableEditorDragLeave);
-        domNode.removeEventListener('drop', stableEditorDrop);
-      }
-    };
-  }, [stableEditorDragOver, stableEditorDragLeave, stableEditorDrop]);
-
   // Handle deleting a file
   const handleDeleteFile = useCallback(async (file: FileEntry) => {
     try {
@@ -1115,12 +914,12 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
       // If we deleted the current file, select another one
       if (currentFile?.path === file.path) {
         const remaining = files.filter(f => f.path !== file.path);
-        setCurrentFile(selectDefaultFile(remaining));
+        openFile(selectDefaultFile(remaining), { navigate: false });
       }
     } catch (err) {
       console.error('Failed to delete file:', err);
     }
-  }, [currentFile, files]);
+  }, [currentFile, files, openFile]);
 
   // Open the new-file dialog seeded with `folder` ('' = project root).
   const handleNewFileIn = useCallback((folder: string) => {
@@ -1160,14 +959,14 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
       renameFile(file.path, newPath);
       // If we renamed the current file, update the reference
       if (currentFile?.path === file.path) {
-        setCurrentFile({ ...currentFile, path: newPath });
+        openFile({ ...currentFile, path: newPath }, { navigate: false });
       }
     } catch (err) {
       console.error('Failed to rename file:', err);
       // Show error to user (could use a toast notification in the future)
       alert(`Failed to rename file: ${err instanceof Error ? err.message : String(err)}`);
     }
-  }, [currentFile]);
+  }, [currentFile, openFile]);
 
   // Move a folder and everything under it into `destination`. Refused (with
   // an alert, like a failed rename) if any file would land on an existing
@@ -1216,14 +1015,12 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
     async (outcome: Extract<ImportOutcome, { ok: true }>, qmdPath: string) => {
       const result = await commitImport(outcome, qmdPath, defaultImportStorageDeps());
       if (result.ok) {
-        setCurrentFile({ path: result.qmdPath, docId: result.qmdDocId });
+        openFile({ path: result.qmdPath, docId: result.qmdDocId }, { replace: true });
         setEditorContent(result.qmd);
-        setDiagnostics([]);
-        onNavigateToFile(result.qmdPath, { replace: true });
       }
       return result;
     },
-    [onNavigateToFile, setEditorContent]
+    [openFile, setEditorContent]
   );
 
   // Place-file dialog confirmed: move an existing file or add a new one.
@@ -1456,6 +1253,7 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
                       onContentChange={setContent}
                       onPresenceChange={localEditor ? undefined : setRemoteUsers}
                       onMount={handleEditorMount}
+                      onUnmount={handleEditorUnmount}
                     />
                   )}
                 </div>
@@ -1499,13 +1297,16 @@ export default function Editor({ project, files, folders, fileContents, binaryFi
                   editorRef={editorRef}
                   editorReady={editorReady}
                   editorHasFocusRef={editorHasFocusRef}
+                  onExplicitEditorNavigation={registration.cancelEditorViewStateRestore}
                   onFileChange={handlePreviewFileChange}
                   onOpenNewFileDialog={handlePreviewOpenNewFileDialog}
                   onDiagnosticsChange={handleDiagnosticsChange}
                   onCommentsChange={handleCommentsChange}
                   onWasmStatusChange={handleWasmStatusChange}
+                  onRegisterScrollToLine={handleRegisterRestoreScroll}
                   onRegisterSetScrollRatio={handleRegisterSetScrollRatio}
                   onRegisterReplayScroll={handleRegisterReplayScroll}
+                  onRegisterRestoreScroll={handleRegisterRestoreScroll}
                   onRegisterFocus={handleRegisterPreviewFocus}
                   onAstChange={handleAstChange}
                   currentSlideIndex={currentSlideIndex}

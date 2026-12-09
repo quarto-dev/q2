@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useLayoutEffect, useRef, lazy, Suspense } from 'react';
+import { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef, lazy, Suspense } from 'react';
 import type { ProjectEntry, FileEntry } from '@quarto/preview-renderer/types/project';
 import ProjectSelector from './components/ProjectSelector';
 import ProjectsHome from './components/ProjectsHome';
@@ -26,6 +26,7 @@ function DevHarnessLazy({ page }: { page: string }) {
   );
 }
 import Editor from './components/Editor';
+import { ProjectProvider, type ProjectOpenFileOptions } from './embed/ProjectProvider';
 import { notifications } from './strings';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import LoadingIndicator from './components/Loading';
@@ -513,6 +514,21 @@ function Workspace({
     navigateToProject,
     navigateToFile,
   } = useRouting();
+  const editorConnection = useMemo(() => ({
+    project,
+    files,
+    folders,
+    fileContents,
+    binaryFileVersions,
+    identities,
+    captures,
+    isOnline,
+    error: connectionError,
+  }), [project, files, folders, fileContents, binaryFileVersions, identities, captures, isOnline, connectionError]);
+  const editorProjectId = project?.id ?? null;
+  const handleEditorNavigateToFile = useCallback((filePath: string, options?: ProjectOpenFileOptions) => {
+    if (editorProjectId !== null) navigateToFile(editorProjectId, filePath, options);
+  }, [editorProjectId, navigateToFile]);
 
   const supportedLocalRoute =
     (route.type === 'project-selector' && ['', '#', '#/'].includes(hash)) ||
@@ -1372,41 +1388,46 @@ function Workspace({
         )
       ) : (
         <ErrorBoundary>
-          <Editor
-            project={project}
-            files={files}
-            folders={folders}
-            fileContents={fileContents}
-            binaryFileVersions={binaryFileVersions}
-            onDisconnect={handleDisconnect}
-            onContentOperations={handleContentOperations}
-            route={route}
-            onNavigateToFile={(filePath, options) => {
-              navigateToFile(project.id, filePath, options);
-            }}
-            identities={identities}
-            captures={captures}
-            executorsOnline={liveExecutors.length > 0}
-            onRequestExecution={requestExecution}
-            isOnline={isOnline}
-            sessionEphemeral={previewSession?.allowEdit === false}
-            userName={screenName}
-            banner={
-              welcomeInvite && screenName && welcomeMatchesProject(welcomeInvite, project) ? (
-                <EditorWelcomeBanner
-                  kind={welcomeInvite.kind}
-                  targetId={welcomeInvite.targetId}
-                  targetName={welcomeInvite.targetName}
-                  inviter={welcomeInvite.inviter}
-                  userName={screenName}
-                  onRename={async (name) => {
-                    const updated = await updateUserName(name);
-                    setScreenName(updated.userName);
-                  }}
-                />
-              ) : undefined
-            }
-          />
+          <ProjectProvider
+            connection={editorConnection}
+            filePath={route.type === 'file' ? route.filePath : null}
+            anchor={route.type === 'file' ? route.anchor : undefined}
+            onNavigateToFile={handleEditorNavigateToFile}
+          >
+            <Editor
+              project={project}
+              files={files}
+              folders={folders}
+              fileContents={fileContents}
+              binaryFileVersions={binaryFileVersions}
+              onDisconnect={handleDisconnect}
+              onContentOperations={handleContentOperations}
+              route={route}
+              onNavigateToFile={handleEditorNavigateToFile}
+              identities={identities}
+              captures={captures}
+              executorsOnline={liveExecutors.length > 0}
+              onRequestExecution={requestExecution}
+              isOnline={isOnline}
+              sessionEphemeral={previewSession?.allowEdit === false}
+              userName={screenName}
+              banner={
+                welcomeInvite && screenName && welcomeMatchesProject(welcomeInvite, project) ? (
+                  <EditorWelcomeBanner
+                    kind={welcomeInvite.kind}
+                    targetId={welcomeInvite.targetId}
+                    targetName={welcomeInvite.targetName}
+                    inviter={welcomeInvite.inviter}
+                    userName={screenName}
+                    onRename={async (name) => {
+                      const updated = await updateUserName(name);
+                      setScreenName(updated.userName);
+                    }}
+                  />
+                ) : undefined
+              }
+            />
+          </ProjectProvider>
         </ErrorBoundary>
       )}
       <Toast

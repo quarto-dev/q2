@@ -8,12 +8,16 @@ import type {
   setSyncHandlers,
 } from '@quarto/preview-runtime';
 import { generateColorFromId } from '../services/storage/utils';
+import type { DocumentEditorHandle } from '../components/DocumentEditor';
 import {
   ProjectProvider,
   useProject,
+  useProjectEditorRegistration,
   type ProjectContextValue,
+  type ProjectEditorRegistration,
   type ProjectProviderProps,
 } from './ProjectProvider';
+import type { ProjectConnection } from './useProjectConnection';
 
 type SyncHandlers = Parameters<typeof setSyncHandlers>[0];
 
@@ -53,12 +57,15 @@ vi.mock('../services/userSettings', () => ({
 }));
 
 let current: ProjectContextValue | null = null;
+let registration: ProjectEditorRegistration | null = null;
 
 function HostChild() {
   const value = useProject();
+  const editorRegistration = useProjectEditorRegistration();
   useLayoutEffect(() => {
     current = value;
-  }, [value]);
+    registration = editorRegistration;
+  }, [value, editorRegistration]);
   return <output data-testid="host-child">{value.project?.description ?? 'loading'}</output>;
 }
 
@@ -67,8 +74,35 @@ function context(): ProjectContextValue {
   return current;
 }
 
+function registrationApi(): ProjectEditorRegistration {
+  if (registration === null) throw new Error('Host child did not render');
+  return registration;
+}
+
 function file(path: string): FileEntry {
   return { path, docId: `doc-${path}` };
+}
+
+function controlledConnection(overrides: Partial<ProjectConnection> = {}): ProjectConnection {
+  return {
+    project: {
+      id: 'controlled-project',
+      indexDocId: 'controlled-index',
+      syncServer: '/controlled-ws',
+      description: 'Controlled project',
+      createdAt: '2026-12-09T00:00:00.000Z',
+      lastAccessed: '2026-12-09T00:00:00.000Z',
+    },
+    files: [file('index.qmd'), file('chapter.qmd')],
+    folders: [],
+    fileContents: new Map(),
+    binaryFileVersions: new Map(),
+    identities: {},
+    captures: {},
+    isOnline: true,
+    error: null,
+    ...overrides,
+  };
 }
 
 function renderProvider(overrides: Partial<Omit<ProjectProviderProps, 'children'>> = {}) {
@@ -90,6 +124,7 @@ async function waitForOpen() {
 
 beforeEach(() => {
   current = null;
+  registration = null;
   mocks.connect.mockReset().mockResolvedValue([]);
   mocks.disconnect.mockReset().mockResolvedValue(undefined);
   mocks.getFileContent.mockReset().mockReturnValue(null);
@@ -110,6 +145,30 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+});
+
+describe('ProjectProvider controlled connection contract', () => {
+  it('never owns connection setup, sync handlers, or teardown', async () => {
+    const connection = controlledConnection();
+    const view = render(
+      <ProjectProvider connection={connection} filePath="chapter.qmd" onNavigateToFile={vi.fn()}>
+        <HostChild />
+      </ProjectProvider>,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(mocks.setSyncHandlers).not.toHaveBeenCalled();
+    expect(mocks.connect).not.toHaveBeenCalled();
+    expect(context().project).toBe(connection.project);
+    expect(context().currentFile).toEqual(file('chapter.qmd'));
+
+    view.unmount();
+    expect(mocks.disconnect).not.toHaveBeenCalled();
+  });
 });
 
 describe('ProjectProvider self-connecting host contract', () => {
@@ -252,7 +311,7 @@ describe('ProjectProvider self-connecting host contract', () => {
     expect(context().isOnline).toBe(false);
   });
 
-  it('exposes provider session state and internal setters to a useProject child', async () => {
+  it('exposes session state and stable registration setters', async () => {
     renderProvider();
     await waitForOpen();
     const presence = {
@@ -273,15 +332,18 @@ describe('ProjectProvider self-connecting host contract', () => {
     expect(context().replay.state.isActive).toBe(false);
 
     act(() => {
-      context().internals.setContent('Local draft');
-      context().internals.setRemoteUsers([presence]);
-      context().internals.setEditor(editor);
+      registrationApi().setContent('Local draft');
+      registrationApi().setRemoteUsers([presence]);
+      registrationApi().registerEditor(editor, { editor } as DocumentEditorHandle, {
+        filePath: 'index.qmd',
+        branchId: null,
+      });
     });
 
     expect(context().content).toBe('Local draft');
     expect(context().remoteUsers).toEqual([presence]);
     expect(context().editor).toBe(editor);
-    expect(context().internals.editorRef.current).toBe(editor);
+    expect(registrationApi().editorRef.current).toBe(editor);
   });
 
   it('logs recoverable sync errors without replacing the open project with an error', async () => {

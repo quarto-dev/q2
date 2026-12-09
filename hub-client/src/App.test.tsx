@@ -99,6 +99,7 @@ const mocks = vi.hoisted(() => {
     executionChannel: vi.fn(),
     startWatchdog: vi.fn(),
     debugInstall: vi.fn(),
+    setSyncHandlers: vi.fn(),
     getFileContent: vi.fn(),
     getUserIdentity: vi.fn(),
     updateUserName: vi.fn(),
@@ -114,6 +115,7 @@ vi.mock('@quarto/preview-runtime', () => ({
   connect: (...args: unknown[]) => mocks.connect(...args),
   disconnect: (...args: unknown[]) => mocks.projectDisconnect(...args),
   setSyncHandlers: (handlers: WorkspaceSyncHandlers) => {
+    mocks.setSyncHandlers(handlers);
     mocks.syncHandlers.current = handlers;
   },
   getFileContent: (path: string) => mocks.getFileContent(path),
@@ -696,6 +698,7 @@ describe('sync handler registration', () => {
     });
     await waitFor(() => expect(mocks.editorProps.current).toBeTruthy());
     expect(mocks.syncHandlers.current).toBeTruthy();
+    expect(mocks.setSyncHandlers).toHaveBeenCalledTimes(2);
 
     const handlers = mocks.syncHandlers.current!;
     act(() => handlers.onConnectionChange(false));

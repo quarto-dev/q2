@@ -46,6 +46,7 @@ interface PreviewRouterProps {
   editorRef: React.RefObject<Monaco.editor.IStandaloneCodeEditor | null>;
   editorReady: boolean;
   editorHasFocusRef: React.RefObject<boolean>;
+  onExplicitEditorNavigation?: () => void;
   onFileChange: (file: FileEntry, anchor?: string) => void;
   onOpenNewFileDialog: (initialFilename: string) => void;
   onDiagnosticsChange: (diagnostics: Diagnostic[]) => void;
@@ -54,6 +55,8 @@ interface PreviewRouterProps {
   onRegisterSetScrollRatio?: (fn: (ratio: number) => void) => void;
   /** q2-preview only: register a deferred scroll-to-line for replay scrubbing. */
   onRegisterReplayScroll?: (fn: (line: number) => void) => void;
+  /** q2-preview only: scroll after the next AST commit, for view-state restoration. */
+  onRegisterRestoreScroll?: (fn: (line: number) => void) => void;
   onRegisterFocus?: (fn: () => boolean) => void;
   onAstChange?: (astJson: string | null) => void;
   currentSlideIndex?: number;
@@ -226,7 +229,7 @@ export default function PreviewRouter(props: PreviewRouterProps) {
   // Render the appropriate preview component with shared WASM error banner.
   // `identities` and `attributionOn` are for ReactPreview only — Preview
   // doesn't know about either.
-  const { onRegisterScrollToLine, onRegisterSetScrollRatio, onRegisterReplayScroll, onRegisterFocus: _onRegisterFocus, onFormatChange, onPreviewModeChange: _onPreviewModeChange, onContentRewrite, fileContents, identities, captures, attributionOn, attributionHeads, attributionBranchId, commentsMode, renderComponents, onCommentsChange, onAttributionGeneratingChange, ...commonProps } = props;
+  const { onRegisterScrollToLine, onRegisterSetScrollRatio, onRegisterReplayScroll, onRegisterRestoreScroll, onRegisterFocus: _onRegisterFocus, onFormatChange, onPreviewModeChange: _onPreviewModeChange, onContentRewrite, fileContents, identities, captures, attributionOn, attributionHeads, attributionBranchId, commentsMode, renderComponents, onCommentsChange, onAttributionGeneratingChange, ...commonProps } = props;
 
   return (
     <div ref={previewContainerRef} style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
@@ -248,7 +251,7 @@ export default function PreviewRouter(props: PreviewRouterProps) {
         ) : previewMode.mode === 'unsupported' ? (
           <UnsupportedFormatView formatKey={previewMode.formatKey} />
         ) : reactFormat ? (
-          <ReactPreview {...commonProps} onContentRewrite={onContentRewrite} fileContents={fileContents} format={reactFormat} identities={identities} captures={captures} attributionOn={attributionOn} attributionHeads={attributionHeads} attributionBranchId={attributionBranchId} commentsMode={commentsMode} renderComponents={renderComponents} onCommentsChange={onCommentsChange} onAttributionGeneratingChange={onAttributionGeneratingChange} onRegisterReplayScroll={onRegisterReplayScroll} />
+          <ReactPreview {...commonProps} onContentRewrite={onContentRewrite} fileContents={fileContents} format={reactFormat} identities={identities} captures={captures} attributionOn={attributionOn} attributionHeads={attributionHeads} attributionBranchId={attributionBranchId} commentsMode={commentsMode} renderComponents={renderComponents} onCommentsChange={onCommentsChange} onAttributionGeneratingChange={onAttributionGeneratingChange} onRegisterReplayScroll={onRegisterReplayScroll} onRegisterRestoreScroll={onRegisterRestoreScroll} />
         ) : localEditor ? (
           <UnsupportedFormatView formatKey="unknown" />
         ) : (

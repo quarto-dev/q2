@@ -37,7 +37,7 @@ import { dialogs as dialogStrings, fileSidebar } from '../strings';
 import type { DroppedEntries } from '../utils/droppedEntries';
 import { getAncestorPaths } from '../utils/fileTree';
 import { joinPath } from '../utils/uniquePath';
-import { useProject } from './ProjectProvider';
+import { useProjectContent, useProjectFiles, useProjectSelection } from './ProjectProvider';
 
 /** The handlers this hook provides, a subset of the file sidebar's props. */
 export type FileActions = Required<Pick<
@@ -61,7 +61,9 @@ function sanitizeRelativePath(rel: string): string {
 }
 
 export function useFileActions(): { actions: FileActions; dialogs: ReactNode } {
-  const { files, folders, fileContents, currentFile, openFile, editor } = useProject();
+  const { files, folders } = useProjectFiles();
+  const { fileContents } = useProjectContent();
+  const { currentFile, openFile, editor } = useProjectSelection();
   const currentPath = currentFile?.path ?? null;
 
   // Dialog state. Null (or an empty queue) means closed.
