@@ -489,14 +489,16 @@ jobs:
       # See claude-notes/2026-04-28-ci-disk-space-and-profile-ci.md.
       - name: Test Rust code
         shell: bash
-        run: cargo nextest run --tests --cargo-profile ci ${NO_FAIL_FAST} ${FILTER:+-E "$FILTER"}
+        run: cargo nextest run --tests --cargo-profile ci ${FAIL_FAST} ${FILTER:+-E "$FILTER"}
         env:
           # A run that requires the network runs NETWORK_FILTER, unless a filter was
           # given.
           FILTER: ${{ inputs.filter || (env.NETWORK_TESTS == '1' && env.NETWORK_FILTER || '') }}
           # A Windows run and a manual dispatch are for surveying: report every failure,
           # not the first few (run 46783727890 stopped with 15014 tests unrun).
-          NO_FAIL_FAST: ${{ (runner.os == 'Windows' || github.event_name == 'workflow_dispatch') && '--no-fail-fast' || '' }}
+          # Push and PR runs stop at the first failure and kill running tests, so the
+          # long tests started first (.config/nextest.toml) don't delay a red check.
+          FAIL_FAST: ${{ (runner.os == 'Windows' || github.event_name == 'workflow_dispatch') && '--no-fail-fast' || '--max-fail=1:immediate' }}
           RUSTFLAGS: "-D warnings"
           # Turns the silent Node-skip in node_available_when_quarto_ci (and the
           # node_available_for_tests() gates) into a hard failure if the
