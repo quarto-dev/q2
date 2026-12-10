@@ -12,6 +12,7 @@ import { render, act, waitFor, cleanup, fireEvent } from '@testing-library/react
 import { StrictMode } from 'react';
 import type { ComponentProps, ReactNode } from 'react';
 import { ThemeProvider } from './components/ThemeContext';
+import { useProjectContent, useProjectFiles } from './embed/ProjectProvider';
 import type { AuthState } from './services/authService';
 import type { FileEntry, ProjectEntry } from '@quarto/preview-renderer/types/project';
 import type { Route } from './utils/routing';
@@ -261,8 +262,15 @@ vi.mock('./components/WorkspaceProjectEditor', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./components/WorkspaceProjectEditor')>();
   const ActualEditor = actual.default;
   return {
-    default: (props: ComponentProps<typeof ActualEditor>) => {
-      mocks.editorProps.current = props;
+    default: function WorkspaceProjectEditorStub(props: ComponentProps<typeof ActualEditor>) {
+      const sessionFiles = useProjectFiles();
+      const sessionContent = useProjectContent();
+      mocks.editorProps.current = {
+        ...props,
+        isOnline: sessionFiles.isOnline,
+        files: sessionFiles.files,
+        fileContents: sessionContent.fileContents,
+      };
       if (mocks.realEditorComposition) {
         return <ThemeProvider><ActualEditor {...props} /></ThemeProvider>;
       }

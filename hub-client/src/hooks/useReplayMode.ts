@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo, useRef } from 'react';
+import { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import {
   getFileHandle,
   updateFileContent,
@@ -120,6 +120,16 @@ export function useReplayMode(
     }
   }, []);
 
+  const closeSession = useCallback(() => {
+    clearPlayInterval();
+    isActiveRef.current = false;
+    if (sessionRef.current) {
+      sessionRef.current.close();
+      sessionRef.current = null;
+    }
+  }, [clearPlayInterval]);
+  useEffect(() => closeSession, [closeSession]);
+
   const getContentAtIndex = useCallback((index: number): string => {
     const session = sessionRef.current;
     if (!session) return '';
@@ -139,11 +149,7 @@ export function useReplayMode(
   const enter = useCallback(() => {
     if (!filePath) return;
 
-    // Close any existing session first (fixes clone leak on double-enter)
-    if (sessionRef.current) {
-      sessionRef.current.close();
-      sessionRef.current = null;
-    }
+    closeSession();
 
     let handle;
     try {
@@ -189,7 +195,7 @@ export function useReplayMode(
       const chunkActors = computeChunkActors(session);
       setState(prev => ({ ...prev, chunkActors }));
     });
-  }, [filePath, getContentAtIndex, getMetadataAtIndex]);
+  }, [filePath, closeSession, getContentAtIndex, getMetadataAtIndex]);
 
   const seekTo = useCallback((index: number) => {
     const session = sessionRef.current;
@@ -306,16 +312,11 @@ export function useReplayMode(
   }, [seekTo]);
 
   const reset = useCallback(() => {
-    clearPlayInterval();
-    isActiveRef.current = false;
-    if (sessionRef.current) {
-      sessionRef.current.close();
-      sessionRef.current = null;
-    }
+    closeSession();
     indexRef.current = 0;
     speedRef.current = 1;
     setState(INITIAL_STATE);
-  }, [clearPlayInterval]);
+  }, [closeSession]);
 
   const exit = useCallback(() => {
     reset();

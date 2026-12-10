@@ -245,6 +245,42 @@ describe('ProjectOutline', () => {
     expect(h.thumbnailOptions?.enabled).toBe(false);
   });
 
+  it('drops slide AST and format state when navigation selects plain text', () => {
+    const index = { path: 'index.qmd', docId: 'shared-index' };
+    const notes = { path: 'notes.txt', docId: 'shared-notes' };
+    const connection = {
+      ...connectionWith('index.qmd'),
+      files: [index, notes],
+      fileContents: new Map([['index.qmd', '# Deck'], ['notes.txt', 'Notes']]),
+    };
+    const view = render(
+      <ProjectProvider connection={connection} filePath="index.qmd">
+        <SessionCapture />
+        <ProjectOutline />
+      </ProjectProvider>,
+    );
+    act(() => {
+      registration?.setAstJson('{"blocks":[{"t":"Div"}]}');
+      registration?.setFormat('revealjs');
+    });
+    expect(h.thumbnailOptions?.enabled).toBe(true);
+
+    view.rerender(
+      <ProjectProvider connection={connection} filePath="notes.txt">
+        <SessionCapture />
+        <ProjectOutline />
+      </ProjectProvider>,
+    );
+
+    expect(h.thumbnailOptions).toEqual({
+      astJson: null,
+      currentFilePath: 'notes.txt',
+      previewReady: false,
+      contentVersion: 0,
+      enabled: false,
+    });
+  });
+
   it('shows a labelled empty placeholder without a file', () => {
     renderOutline(null);
 

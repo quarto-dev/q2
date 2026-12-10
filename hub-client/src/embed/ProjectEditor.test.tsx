@@ -289,6 +289,30 @@ describe('ProjectEditor', () => {
     expect(screen.getByRole('button', { name: /FILES/ })).toBeInTheDocument();
   });
 
+  it('uses unique generated main ids for standalone editor instances', () => {
+    renderSession(
+      <>
+        <ProjectEditor adapters={adapters()} />
+        <ProjectEditor adapters={adapters()} />
+      </>,
+      { fileActions: false },
+    );
+
+    const mains = screen.getAllByRole('main');
+    expect(mains).toHaveLength(2);
+    expect(new Set(mains.map((main) => main.id)).size).toBe(2);
+    mains.forEach((main) => expect(main.id).not.toBe('main-content'));
+  });
+
+  it('honors a host-provided main content id', () => {
+    renderSession(
+      <ProjectEditor adapters={adapters()} mainContentId="main-content" />,
+      { fileActions: false },
+    );
+
+    expect(screen.getByRole('main')).toHaveAttribute('id', 'main-content');
+  });
+
   it('omits optional host capabilities without leaving dead chrome', () => {
     renderSession(
       <ProjectEditor adapters={adapters({

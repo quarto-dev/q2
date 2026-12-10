@@ -14,7 +14,6 @@
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, cleanup, waitFor, within } from '@testing-library/react';
-import type { ReactNode } from 'react';
 import type { Diagnostic, RenderComment } from '@quarto/preview-renderer/types/diagnostic';
 import type { FileEntry } from '@quarto/preview-renderer/types/project';
 import type { Symbol as IntelligenceSymbol } from '@quarto/preview-renderer/types/intelligence';
@@ -408,15 +407,26 @@ function editorProps(overrides: Record<string, unknown> = {}) {
 }
 
 function editorElement(props: ReturnType<typeof editorProps>) {
+  const {
+    project,
+    files,
+    folders,
+    fileContents,
+    binaryFileVersions,
+    identities,
+    captures,
+    isOnline,
+    ...workspaceProps
+  } = props;
   const connection = {
-    project: props.project,
-    files: props.files,
-    folders: props.folders,
-    fileContents: props.fileContents,
-    binaryFileVersions: props.binaryFileVersions,
-    identities: props.identities,
-    captures: props.captures,
-    isOnline: props.isOnline,
+    project,
+    files,
+    folders,
+    fileContents,
+    binaryFileVersions,
+    identities,
+    captures,
+    isOnline,
     error: null,
   };
   return (
@@ -427,7 +437,7 @@ function editorElement(props: ReturnType<typeof editorProps>) {
         anchor={props.route.type === 'file' ? props.route.anchor : undefined}
         onNavigateToFile={props.onNavigateToFile}
       >
-        <WorkspaceProjectEditor {...props} />
+        <WorkspaceProjectEditor {...workspaceProps} />
       </ProjectProvider>
     </ThemeProvider>
   );
@@ -544,6 +554,14 @@ beforeEach(() => {
 afterEach(cleanup);
 
 // ---- 1. default file selection ---------------------------------------------
+
+describe('Editor application integration', () => {
+  it('preserves the application SkipLink target', () => {
+    renderEditor();
+
+    expect(document.querySelector('main.editor-main')).toHaveAttribute('id', 'main-content');
+  });
+});
 
 describe('Editor default file selection', () => {
   it('selects late-arriving default files without replaying initial route replacement', () => {
@@ -686,7 +704,7 @@ describe('Editor route navigation', () => {
     expect(props.onNavigateToFile).not.toHaveBeenCalled();
   });
 
-  it('falls back for a missing initial route without switching when that target arrives later', () => {
+  it('falls back for a missing initial route and switches when that target arrives later', () => {
     const { props, rerenderWith } = renderEditor({
       files: [indexQmd],
       route: fileRoute('other.qmd'),
@@ -695,7 +713,7 @@ describe('Editor route navigation', () => {
 
     rerenderWith({ files: [indexQmd, otherQmd] });
 
-    expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-index.qmd');
+    expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-other.qmd');
     expect(props.onNavigateToFile).not.toHaveBeenCalled();
   });
 });

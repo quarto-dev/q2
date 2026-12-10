@@ -115,6 +115,10 @@ export default function NewFileDialog({
     [existingPaths]
   );
 
+  const handleClose = useCallback(() => {
+    if (!isCreating) onClose();
+  }, [isCreating, onClose]);
+
   const handleCreateTextFile = useCallback(async () => {
     if (isCreating) return;
     const base = filename.trim();
@@ -180,7 +184,7 @@ export default function NewFileDialog({
     <ModalDialog
       title={dialogs.newFile.title}
       className="new-file-dialog"
-      onClose={onClose}
+      onClose={handleClose}
       onKeyDown={handleKeyDown}
     >
         <div className="dialog-content">
@@ -253,12 +257,12 @@ export default function NewFileDialog({
                 }
               />
             </div>
-            {error && <div className="qh-error inline">{error}</div>}
+            {error && <div className="qh-error inline" role="alert">{error}</div>}
           </div>
         </div>
 
         <div className="dialog-actions">
-          <button className="qh-btn outline" onClick={onClose}>
+          <button className="qh-btn outline" onClick={handleClose} disabled={isCreating}>
             {common.cancel}
           </button>
           <button

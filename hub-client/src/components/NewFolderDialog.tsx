@@ -43,7 +43,9 @@ function NewFolderForm({
   const [error, setError] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
 
-  const close = onClose;
+  const handleClose = useCallback(() => {
+    if (!isCreating) onClose();
+  }, [isCreating, onClose]);
 
   const fullPath = useCallback(
     (raw: string) => {
@@ -76,13 +78,13 @@ function NewFolderForm({
     setError(null);
     try {
       await onCreateFolder(path);
-      close();
+      onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setIsCreating(false);
     }
-  }, [isCreating, name, fullPath, existingFolders, existingPaths, onCreateFolder, close]);
+  }, [isCreating, name, fullPath, existingFolders, existingPaths, onCreateFolder, onClose]);
 
   // Enter submits; Escape and Tab containment are owned by ModalDialog.
   // See NewFileDialog for why the button check and preventDefault matter.
@@ -101,7 +103,7 @@ function NewFolderForm({
     <ModalDialog
       title={dialogs.newFolder.title}
       className="new-file-dialog"
-      onClose={close}
+      onClose={handleClose}
       onKeyDown={handleKeyDown}
     >
       <div className="dialog-content">
@@ -134,12 +136,12 @@ function NewFolderForm({
               placeholder={dialogs.newFolder.namePlaceholder}
             />
           </div>
-          {error && <div className="qh-error inline">{error}</div>}
+          {error && <div className="qh-error inline" role="alert">{error}</div>}
         </div>
       </div>
 
       <div className="dialog-actions">
-        <button className="qh-btn outline" onClick={close}>
+        <button className="qh-btn outline" onClick={handleClose} disabled={isCreating}>
           {common.cancel}
         </button>
         <button

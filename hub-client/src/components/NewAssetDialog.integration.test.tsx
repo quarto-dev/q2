@@ -14,6 +14,14 @@ function makeFile(name: string, size = 1024, type = 'application/octet-stream'):
   return file;
 }
 
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
 describe('NewAssetDialog', () => {
   const defaultProps = {
     isOpen: true,
@@ -248,6 +256,51 @@ describe('NewAssetDialog', () => {
       await waitFor(() => {
         expect(onClose).toHaveBeenCalled();
       });
+    });
+
+    it('announces asynchronous upload failures inline', async () => {
+      render(
+        <NewAssetDialog
+          {...defaultProps}
+          initialFiles={[makeFile('foo.png')]}
+          onUploadAsset={vi.fn().mockRejectedValue(new Error('Upload failed: quota exceeded'))}
+        />,
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
+
+      expect(
+        await screen.findByText('Upload failed: quota exceeded', { selector: '.qh-error.inline' }),
+      ).toHaveAttribute('role', 'alert');
+    });
+
+    it('prevents duplicate submission and every close path while uploading', async () => {
+      const action = deferred();
+      const onUploadAsset = vi.fn(() => action.promise);
+      const onClose = vi.fn();
+      render(
+        <NewAssetDialog
+          {...defaultProps}
+          initialFiles={[makeFile('foo.png')]}
+          onUploadAsset={onUploadAsset}
+          onClose={onClose}
+        />,
+      );
+
+      const upload = screen.getByRole('button', { name: 'Upload' });
+      fireEvent.click(upload);
+      fireEvent.click(upload);
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+      fireEvent.click(document.querySelector('.qh-dialog-backdrop')!);
+
+      expect(onUploadAsset).toHaveBeenCalledTimes(1);
+      expect(onClose).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+
+      action.resolve();
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     });
   });
 

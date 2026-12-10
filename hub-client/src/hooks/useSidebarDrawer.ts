@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { useMediaQuery } from './useMediaQuery';
 
@@ -19,6 +19,7 @@ import { useMediaQuery } from './useMediaQuery';
  * scrim from these values; DocumentTopBar renders the toggle button.
  */
 export function useSidebarDrawer(containerRef?: RefObject<HTMLElement | null>) {
+  const drawerId = `sidebar-drawer-${useId()}`;
   const viewportDrawer = useMediaQuery('(max-width: 900px)');
   const [containerDrawer, setContainerDrawer] = useState(false);
   useLayoutEffect(() => {
@@ -92,6 +93,7 @@ export function useSidebarDrawer(containerRef?: RefObject<HTMLElement | null>) {
   );
 
   return {
+    drawerId,
     isDrawer,
     drawerOpen,
     visible,

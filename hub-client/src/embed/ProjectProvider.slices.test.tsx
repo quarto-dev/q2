@@ -17,10 +17,12 @@ import {
   useProjectEditorRegistration,
   useProjectFiles,
   useProjectPresence,
+  useProjectPreviewData,
   useProjectPreviewOutput,
   useProjectPreviewStatus,
   useProjectReplay,
   useProjectSelection,
+  useProjectSlide,
   type ProjectEditorRegistration,
 } from './ProjectProvider';
 import type { ProjectConnection } from './useProjectConnection';
@@ -49,7 +51,9 @@ vi.mock('../components/DocumentEditor', async () => {
   const React = await import('react');
   return {
     default: React.forwardRef<DocumentEditorHandle, DocumentEditorProps>((props, ref) => {
-      documentHarness.props = props;
+      React.useLayoutEffect(() => {
+        documentHarness.props = props;
+      });
       React.useImperativeHandle(ref, () => ({
         editor: null,
         applyingRemoteRef: { current: false },
@@ -114,11 +118,13 @@ const counts = {
   replay: 0,
   status: 0,
   output: 0,
+  slide: 0,
 };
 
 let registration: ProjectEditorRegistration | null = null;
 let replay: ReturnType<typeof useProjectReplay> | null = null;
 let previewStatus: ReturnType<typeof useProjectPreviewStatus> | null = null;
+let publicSlideIndex: number | undefined;
 
 function useCount(slice: keyof typeof counts) {
   useLayoutEffect(() => {
@@ -132,7 +138,17 @@ function ContentConsumer() { useProjectContent(); useCount('content'); return nu
 function PresenceConsumer() { useProjectPresence(); useCount('presence'); return null; }
 function ReplayConsumer() { useProjectReplay(); useCount('replay'); return null; }
 function StatusConsumer() { useProjectPreviewStatus(); useCount('status'); return null; }
-function OutputConsumer() { useProjectPreviewOutput(); useCount('output'); return null; }
+function OutputConsumer() { useProjectPreviewData(); useCount('output'); return null; }
+function SlideConsumer() { useProjectSlide(); useCount('slide'); return null; }
+function PublicOutputConsumer() {
+  const output = useProjectPreviewOutput() as ReturnType<typeof useProjectPreviewOutput> & {
+    currentSlideIndex: number;
+  };
+  useLayoutEffect(() => {
+    publicSlideIndex = output.currentSlideIndex;
+  }, [output.currentSlideIndex]);
+  return null;
+}
 
 const consumers = {
   files: FilesConsumer,
@@ -142,6 +158,7 @@ const consumers = {
   replay: ReplayConsumer,
   status: StatusConsumer,
   output: OutputConsumer,
+  slide: SlideConsumer,
 };
 
 function Consumer({ slice }: { slice: keyof typeof counts }) {
@@ -150,9 +167,14 @@ function Consumer({ slice }: { slice: keyof typeof counts }) {
 }
 
 function SessionCapture() {
-  registration = useProjectEditorRegistration();
-  replay = useProjectReplay();
-  previewStatus = useProjectPreviewStatus();
+  const nextRegistration = useProjectEditorRegistration();
+  const nextReplay = useProjectReplay();
+  const nextPreviewStatus = useProjectPreviewStatus();
+  useLayoutEffect(() => {
+    registration = nextRegistration;
+    replay = nextReplay;
+    previewStatus = nextPreviewStatus;
+  }, [nextRegistration, nextReplay, nextPreviewStatus]);
   return null;
 }
 
@@ -189,6 +211,7 @@ function renderSession() {
       <Consumer slice="replay" />
       <Consumer slice="status" />
       <Consumer slice="output" />
+      <Consumer slice="slide" />
     </ProjectProvider>,
   );
 }
@@ -206,6 +229,7 @@ beforeEach(() => {
   registration = null;
   replay = null;
   previewStatus = null;
+  publicSlideIndex = undefined;
   documentHarness.props = null;
 });
 
@@ -219,7 +243,7 @@ describe('ProjectProvider session slice render contracts', () => {
     act(() => documentHarness.props?.onContentChange?.('# Edited'));
 
     expectDelta(before, 'content', 1);
-    for (const slice of ['files', 'selection', 'presence', 'replay', 'status', 'output'] as const) {
+    for (const slice of ['files', 'selection', 'presence', 'replay', 'status', 'output', 'slide'] as const) {
       expectDelta(before, slice, 0);
     }
   });
@@ -232,7 +256,7 @@ describe('ProjectProvider session slice render contracts', () => {
     act(() => documentHarness.props?.onPresenceChange?.(users));
 
     expectDelta(before, 'presence', 1);
-    for (const slice of ['files', 'selection', 'content', 'replay', 'status', 'output'] as const) {
+    for (const slice of ['files', 'selection', 'content', 'replay', 'status', 'output', 'slide'] as const) {
       expectDelta(before, slice, 0);
     }
   });
@@ -244,7 +268,7 @@ describe('ProjectProvider session slice render contracts', () => {
     act(() => replay?.controls.seekTo(1));
 
     expectDelta(before, 'replay', 1);
-    for (const slice of ['files', 'selection', 'content', 'presence', 'status', 'output'] as const) {
+    for (const slice of ['files', 'selection', 'content', 'presence', 'status', 'output', 'slide'] as const) {
       expectDelta(before, slice, 0);
     }
   });
@@ -258,14 +282,14 @@ describe('ProjectProvider session slice render contracts', () => {
     act(() => {
       replay?.controls.seekTo(1);
       registration?.setDiagnostics(diagnostics);
-      registration?.setAstJson('{"historical":true}');
+      registration?.setAstJson('{"blocks":[]}');
       registration?.setComments([]);
       registration?.setPreviewMode({ mode: 'dom' });
     });
 
     expectDelta(before, 'replay', 1);
     expectDelta(before, 'output', 1);
-    for (const slice of ['files', 'selection', 'content', 'presence', 'status'] as const) {
+    for (const slice of ['files', 'selection', 'content', 'presence', 'status', 'slide'] as const) {
       expectDelta(before, slice, 0);
     }
     expect(previewStatus).toBe(previousStatus);
@@ -278,7 +302,32 @@ describe('ProjectProvider session slice render contracts', () => {
     act(() => registration?.setFormat('q2-preview'));
 
     expectDelta(before, 'status', 1);
-    for (const slice of ['files', 'selection', 'content', 'presence', 'replay', 'output'] as const) {
+    for (const slice of ['files', 'selection', 'content', 'presence', 'replay', 'output', 'slide'] as const) {
+      expectDelta(before, slice, 0);
+    }
+  });
+
+  it('preserves currentSlideIndex on the public preview-output contract', () => {
+    render(
+      <ProjectProvider connection={connectionWith([{ path: 'index.qmd', docId: 'doc-index' }])}>
+        <SessionCapture />
+        <PublicOutputConsumer />
+      </ProjectProvider>,
+    );
+
+    act(() => registration?.setCurrentSlideIndex(3));
+
+    expect(publicSlideIndex).toBe(3);
+  });
+
+  it('re-renders only slide consumers when the current slide changes', () => {
+    renderSession();
+    const before = snapshot();
+
+    act(() => registration?.setCurrentSlideIndex(3));
+
+    expectDelta(before, 'slide', 1);
+    for (const slice of ['files', 'selection', 'content', 'presence', 'replay', 'status', 'output'] as const) {
       expectDelta(before, slice, 0);
     }
   });

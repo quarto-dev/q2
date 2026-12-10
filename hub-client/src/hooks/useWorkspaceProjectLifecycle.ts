@@ -137,17 +137,29 @@ export function useWorkspaceProjectLifecycle({
     { project: ProjectEntry; filePathOverride?: string } | null
   >(null);
 
+  const clearConnectionSnapshot = useCallback(() => {
+    setProject(null);
+    setFiles([]);
+    setFolders([]);
+    setIdentities({});
+    setCaptures({});
+    setBinaryFileVersions(new Map());
+    setFileContents(new Map());
+    setIsOnline(false);
+    setConnectionError(null);
+  }, []);
+  const resetConnectionSnapshot = useCallback(() => {
+    clearConnectionSnapshot();
+    setLastOpenAttempt(null);
+  }, [clearConnectionSnapshot]);
+
   const teardownWorkspace = useCallback(async () => {
     operationGenerationRef.current += 1;
     if (isLocalEditor()) {
       await disconnectProjectForRuntime();
       await reportLocalFlush(() => flushProjectSets(true));
       await disconnectProjectSet();
-      setProject(null);
-      setFiles([]);
-      setFileContents(new Map());
-      setBinaryFileVersions(new Map());
-      setConnectionError(null);
+      resetConnectionSnapshot();
       return;
     }
     try {
@@ -156,14 +168,10 @@ export function useWorkspaceProjectLifecycle({
       try {
         await disconnectProjectSet();
       } finally {
-        setProject(null);
-        setFiles([]);
-        setFileContents(new Map());
-        setBinaryFileVersions(new Map());
-        setConnectionError(null);
+        resetConnectionSnapshot();
       }
     }
-  }, []);
+  }, [resetConnectionSnapshot]);
 
   useLayoutEffect(() => {
     onTeardown?.(teardownWorkspace);
@@ -172,6 +180,7 @@ export function useWorkspaceProjectLifecycle({
   const openProject = useCallback(async (targetProject: ProjectEntry, generation: number) => {
     const newAuthorId = await resolveAuthorId(targetProject.indexDocId);
     if (!operationIsCurrent(generation) || newAuthorId === null) return false;
+    clearConnectionSnapshot();
     const { files: loadedFiles, contents } = await connectAndLoadContents(
       targetProject.syncServer,
       targetProject.indexDocId,
@@ -184,18 +193,14 @@ export function useWorkspaceProjectLifecycle({
     setFiles(loadedFiles);
     setFileContents(contents);
     return true;
-  }, [resolveAuthorId, screenName, cursorColor, operationIsCurrent]);
+  }, [resolveAuthorId, screenName, cursorColor, operationIsCurrent, clearConnectionSnapshot]);
 
   const disconnectForRoute = useCallback(async (generation: number) => {
     if (isLocalEditor()) await disconnectProjectForRuntime();
     else await disconnect();
     if (!operationIsCurrent(generation)) return;
-    setProject(null);
-    setFiles([]);
-    setFileContents(new Map());
-    setBinaryFileVersions(new Map());
-    setConnectionError(null);
-  }, [operationIsCurrent]);
+    resetConnectionSnapshot();
+  }, [operationIsCurrent, resetConnectionSnapshot]);
 
   const connectToSharedProject = useCallback(
     async (
@@ -236,6 +241,7 @@ export function useWorkspaceProjectLifecycle({
         const newAuthorId = await resolveAuthorId(targetProject.indexDocId);
         if (!operationIsCurrent(generation)) return null;
         if (newAuthorId === null) return 'Your session has expired. Please sign in again.';
+        clearConnectionSnapshot();
         const { files: loadedFiles, contents } = await connectAndLoadContents(targetProject.syncServer, targetProject.indexDocId, newAuthorId, screenName, cursorColor);
         if (!operationIsCurrent(generation)) return null;
         setProject(targetProject);
@@ -251,7 +257,7 @@ export function useWorkspaceProjectLifecycle({
         return message;
       }
     },
-    [projectSetActions, resolveAuthorId, screenName, cursorColor, navigateToFile, operationIsCurrent, projectSetStateRef],
+    [projectSetActions, resolveAuthorId, screenName, cursorColor, navigateToFile, operationIsCurrent, projectSetStateRef, clearConnectionSnapshot],
   );
 
   useEffect(() => {
@@ -335,13 +341,9 @@ export function useWorkspaceProjectLifecycle({
       return;
     }
     if (!activeRef.current) return;
-    setProject(null);
-    setFiles([]);
-    setFileContents(new Map());
-    setConnectionError(null);
-    setLastOpenAttempt(null);
+    resetConnectionSnapshot();
     navigateToProjectSelector({ replace: true });
-  }, [navigateToProjectSelector]);
+  }, [navigateToProjectSelector, resetConnectionSnapshot]);
 
   const handleProjectCreated = useCallback(async (
     scaffoldFiles: ProjectFile[],
@@ -365,6 +367,7 @@ export function useWorkspaceProjectLifecycle({
       if (isLocalEditor()) await disconnectProjectForRuntime();
       if (!operationIsCurrent(generation)) return;
       const policy = repositoryConnectionPolicy(syncServer);
+      clearConnectionSnapshot();
       const result = await createNewProject({
         syncServer: policy.resolvedSyncServer,
         files,
@@ -418,7 +421,7 @@ export function useWorkspaceProjectLifecycle({
       }
       if (isLocalEditor()) throw err;
     }
-  }, [navigateToProject, resolveAuthorId, screenName, cursorColor, operationIsCurrent, projectSetStateRef]);
+  }, [navigateToProject, resolveAuthorId, screenName, cursorColor, operationIsCurrent, projectSetStateRef, projectSetActions, clearConnectionSnapshot]);
 
   return {
     project,

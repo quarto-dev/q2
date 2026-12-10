@@ -42,6 +42,7 @@ export interface DocumentTopBarProps {
   sidebarOpen?: boolean;
   onToggleSidebar?: () => void;
   sidebarToggleRef?: React.RefObject<HTMLButtonElement | null>;
+  sidebarDrawerId?: string;
   /** Current editor-pane fraction, for the split-preset buttons. */
   splitFraction?: number;
   /** Jump the divider to a preset fraction (animated). */
@@ -68,6 +69,7 @@ export default function DocumentTopBar({
   sidebarOpen,
   onToggleSidebar,
   sidebarToggleRef,
+  sidebarDrawerId,
   splitFraction,
   onSetSplit,
   splitDisabled,
@@ -113,7 +115,7 @@ export default function DocumentTopBar({
               onClick={onToggleSidebar}
               aria-label={header.toggleSidebar}
               aria-expanded={sidebarOpen ?? false}
-              aria-controls="sidebar-drawer"
+              aria-controls={sidebarDrawerId}
             >
               <PanelLeftIcon />
             </button>

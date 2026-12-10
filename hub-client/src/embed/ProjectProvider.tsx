@@ -67,13 +67,18 @@ export interface ProjectPreviewStatus {
   attributionGenerating: boolean;
 }
 
-export interface ProjectPreviewOutput {
+export interface ProjectPreviewData {
   diagnostics: Diagnostic[];
   comments: RenderComment[];
   astJson: string | null;
-  currentSlideIndex: number;
   contentVersion: number;
 }
+
+export interface ProjectSlide {
+  currentSlideIndex: number;
+}
+
+export interface ProjectPreviewOutput extends ProjectPreviewData, ProjectSlide {}
 
 export type ProjectContextValue = ProjectConnection &
   ProjectSelection &
@@ -138,13 +143,24 @@ export interface SelfConnectingProjectProviderProps extends ProjectConnectionOpt
 
 export type ProjectProviderProps = ControlledProjectProviderProps | SelfConnectingProjectProviderProps;
 
+interface ProjectSessionGlobals {
+  wasmStatus: 'loading' | 'ready' | 'error';
+  wasmError: string | null;
+  attributionOn: boolean;
+  commentsMode: CommentsMode;
+  setWasmStatus: (status: 'loading' | 'ready' | 'error', error: string | null) => void;
+  setAttributionOn: (enabled: boolean) => void;
+  setCommentsMode: (mode: CommentsMode) => void;
+}
+
 const ProjectFilesContext = createContext<ProjectFiles | null>(null);
 const ProjectSelectionContext = createContext<ProjectSelection | null>(null);
 const ProjectContentContext = createContext<ProjectContent | null>(null);
 const ProjectPresenceContext = createContext<ProjectPresence | null>(null);
 const ProjectReplayContext = createContext<ProjectReplay | null>(null);
 const ProjectPreviewStatusContext = createContext<ProjectPreviewStatus | null>(null);
-const ProjectPreviewOutputContext = createContext<ProjectPreviewOutput | null>(null);
+const ProjectPreviewOutputContext = createContext<ProjectPreviewData | null>(null);
+const ProjectSlideContext = createContext<ProjectSlide | null>(null);
 const ProjectEditorRegistrationContext = createContext<ProjectEditorRegistration | null>(null);
 
 export function selectDefaultFile(files: FileEntry[]): FileEntry | null {
@@ -158,7 +174,7 @@ export function selectDefaultFile(files: FileEntry[]): FileEntry | null {
   );
 }
 
-interface ProjectSessionProviderProps extends ProjectSessionProps {
+interface ProjectSessionProviderProps extends ProjectSessionProps, ProjectSessionGlobals {
   connection: ProjectConnection;
   filePath?: string | null;
   anchor?: string;
@@ -213,6 +229,13 @@ function ProjectSessionProvider({
   filePath: controlledPath,
   anchor: controlledAnchor,
   onNavigateToFile,
+  wasmStatus,
+  wasmError,
+  attributionOn,
+  commentsMode,
+  setWasmStatus,
+  setAttributionOn,
+  setCommentsMode,
 }: ProjectSessionProviderProps) {
   const [selection, setSelection] = useState<Selection>(() => {
     const requestedPath = controlledPath ?? initialFile ?? null;
@@ -221,7 +244,7 @@ function ProjectSessionProvider({
       : connection.files.find((file) => file.path === requestedPath);
     return {
       file: requested ?? selectDefaultFile(connection.files),
-      pendingPath: controlledPath === undefined ? initialFile ?? null : null,
+      pendingPath: controlledPath === undefined ? initialFile ?? null : controlledPath,
       optimistic: false,
     };
   });
@@ -235,12 +258,8 @@ function ProjectSessionProvider({
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
   const [format, setFormat] = useState<string | null>(null);
   const [previewMode, setPreviewModeState] = useState<PreviewMode>({ mode: 'dom' });
-  const [wasmStatus, setWasmStatusState] = useState<'loading' | 'ready' | 'error'>('loading');
-  const [wasmError, setWasmError] = useState<string | null>(null);
   const [outstandingCommentCount, setOutstandingCommentCount] = useState(0);
   const [attributionGenerating, setAttributionGenerating] = useState(false);
-  const [attributionOn, setAttributionOn] = useState(false);
-  const [commentsMode, setCommentsMode] = useState<CommentsMode>('show');
 
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
   const editorHandleRef = useRef<DocumentEditorHandle | null>(null);
@@ -273,7 +292,8 @@ function ProjectSessionProvider({
   }, []);
 
   let nextSelection = selection;
-  const pendingFile = selection.pendingPath === null
+  const pendingFile = selection.pendingPath === null ||
+    (controlledPath !== undefined && controlledPath !== selection.pendingPath)
     ? undefined
     : connection.files.find((file) => file.path === selection.pendingPath);
   if (pendingFile !== undefined) {
@@ -296,6 +316,14 @@ function ProjectSessionProvider({
   const currentPath = currentFile?.path ?? null;
   const replayPath = currentPath !== null && !isBinaryExtension(currentPath) ? currentPath : null;
   const { state: replayState, controls: replayControls, isActiveRef: replayActiveRef } = useReplayMode(replayPath);
+  const exitReplay = replayControls.exit;
+  const exitReplayForNavigation = useCallback((nextPath: string | null) => {
+    const activeEditor = editorRef.current;
+    if (nextPath !== currentPath && replayActiveRef.current && activeEditor !== null) {
+      suppressedViewStateSavesRef.current.add(activeEditor);
+    }
+    exitReplay();
+  }, [currentPath, exitReplay, replayActiveRef]);
 
   const registerEditor = useCallback((
     next: Monaco.editor.IStandaloneCodeEditor,
@@ -381,10 +409,6 @@ function ProjectSessionProvider({
   const setPreviewMode = useCallback((next: PreviewMode) => {
     setPreviewModeState((previous) => equalPreviewMode(previous, next) ? previous : next);
   }, []);
-  const setWasmStatus = useCallback((status: 'loading' | 'ready' | 'error', error: string | null) => {
-    setWasmStatusState(status);
-    setWasmError(error);
-  }, []);
 
   const { fileContents } = connection;
   const previousFiles = useRef(connection.files);
@@ -400,35 +424,62 @@ function ProjectSessionProvider({
     }
   }, [connection.files]);
 
-  const projectId = connection.project?.id ?? null;
-  const previousProjectId = useRef(projectId);
-  useEffect(() => {
-    if (previousProjectId.current === projectId) return;
-    previousProjectId.current = projectId;
-    editorViewStatesRef.current.clear();
-  }, [projectId]);
-
-  useEffect(() => {
+  const previewPathRef = useRef(currentPath);
+  if (previewPathRef.current !== currentPath) {
+    previewPathRef.current = currentPath;
     setDiagnostics([]);
-  }, [currentPath]);
+    setCommentsState([]);
+    setOutstandingCommentCount(0);
+    setAstJsonState(null);
+    setContentVersion(0);
+    setCurrentSlideIndex(0);
+    setFormat(null);
+    setPreviewModeState((previous) => equalPreviewMode(previous, { mode: 'dom' }) ? previous : { mode: 'dom' });
+    setAttributionGenerating(false);
+  }
 
-  useEffect(() => {
-    if (!replayState.isActive || currentPath === null || !isWasmReady()) return;
-    vfsAddFile(currentPath, replayState.currentContent);
-  }, [replayState.isActive, replayState.currentContent, currentPath]);
-
+  const replayVfsPathRef = useRef<string | null>(null);
+  const replayLiveContentRef = useRef<string | undefined>(undefined);
   const fileContentsRef = useRef(fileContents);
   useEffect(() => {
     fileContentsRef.current = fileContents;
-  });
+    const replayedPath = replayVfsPathRef.current;
+    if (replayedPath === null) return;
+    const live = fileContents.get(replayedPath);
+    if (live !== undefined) replayLiveContentRef.current = live;
+  }, [fileContents]);
+  useEffect(() => {
+    if (!replayState.isActive) return;
+    const replayedPath = replayVfsPathRef.current;
+    if (replayedPath !== null && replayedPath !== currentPath) {
+      exitReplayForNavigation(replayedPath);
+      return;
+    }
+    if (currentPath === null || !isWasmReady()) return;
+    if (replayedPath !== currentPath) {
+      replayVfsPathRef.current = currentPath;
+      replayLiveContentRef.current = fileContentsRef.current.get(currentPath);
+    }
+    vfsAddFile(currentPath, replayState.currentContent);
+  }, [replayState.isActive, replayState.currentContent, currentPath, exitReplayForNavigation]);
+
+  const restoreReplayedVfs = useCallback(() => {
+    const replayedPath = replayVfsPathRef.current;
+    const cachedLive = replayLiveContentRef.current;
+    replayVfsPathRef.current = null;
+    replayLiveContentRef.current = undefined;
+    if (replayedPath === null || !isWasmReady()) return;
+    const live = fileContentsRef.current.get(replayedPath) ?? cachedLive;
+    if (live !== undefined) vfsAddFile(replayedPath, live);
+  }, []);
   const wasReplaying = useRef(false);
   useEffect(() => {
     const was = wasReplaying.current;
     wasReplaying.current = replayState.isActive;
-    if (!was || replayState.isActive || currentPath === null || !isWasmReady()) return;
-    const live = fileContentsRef.current.get(currentPath);
-    if (live !== undefined) vfsAddFile(currentPath, live);
-  }, [replayState.isActive, currentPath]);
+    if (!was || replayState.isActive) return;
+    restoreReplayedVfs();
+  }, [replayState.isActive, currentPath, restoreReplayedVfs]);
+  useEffect(() => restoreReplayedVfs, [restoreReplayedVfs]);
 
   const replayShownRef = useRef({ content: '', index: 0 });
   useEffect(() => {
@@ -468,14 +519,6 @@ function ProjectSessionProvider({
     });
   }, [editor, replayState.isActive, replayState.currentContent, replayState.currentIndex]);
 
-  const exitReplay = replayControls.exit;
-  const exitReplayForNavigation = useCallback((nextPath: string | null) => {
-    const activeEditor = editorRef.current;
-    if (nextPath !== currentPath && replayActiveRef.current && activeEditor !== null) {
-      suppressedViewStateSavesRef.current.add(activeEditor);
-    }
-    exitReplay();
-  }, [currentPath, exitReplay, replayActiveRef]);
   const openFile = useCallback((
     target: string | FileEntry | null,
     options: ProjectOpenFileOptions = {},
@@ -515,11 +558,26 @@ function ProjectSessionProvider({
     if (previous.path === controlledPath && previous.anchor === controlledAnchor) return;
     previousControlledTarget.current = { path: controlledPath, anchor: controlledAnchor };
     if (controlledAnchor !== undefined) cancelViewStateRestore();
-    if (controlledPath == null || controlledPath === currentPath) return;
+    const clearPendingTarget = () => {
+      setSelection((previous) => previous.pendingPath === null && !previous.optimistic
+        ? previous
+        : { ...previous, pendingPath: null, optimistic: false });
+    };
+    if (controlledPath == null || controlledPath === currentPath) {
+      clearPendingTarget();
+      return;
+    }
     const target = connection.files.find((file) => file.path === controlledPath);
-    if (target === undefined || (isBinaryExtension(target.path) && !isImageExtension(target.path))) return;
+    if (target !== undefined && isBinaryExtension(target.path) && !isImageExtension(target.path)) {
+      clearPendingTarget();
+      return;
+    }
     exitReplayForNavigation(controlledPath);
-    setSelection({ file: target, pendingPath: null, optimistic: false });
+    setSelection({
+      file: target ?? selectDefaultFile(connection.files),
+      pendingPath: target === undefined ? controlledPath : null,
+      optimistic: false,
+    });
   }, [cancelViewStateRestore, connection.files, controlledAnchor, controlledPath, currentPath, exitReplayForNavigation]);
 
   const filesValue = useMemo<ProjectFiles>(() => ({
@@ -563,13 +621,13 @@ function ProjectSessionProvider({
     outstandingCommentCount,
     attributionGenerating,
   }), [format, previewMode, wasmStatus, wasmError, outstandingCommentCount, attributionGenerating]);
-  const previewOutputValue = useMemo<ProjectPreviewOutput>(() => ({
+  const previewOutputValue = useMemo<ProjectPreviewData>(() => ({
     diagnostics,
     comments,
     astJson,
-    currentSlideIndex,
     contentVersion,
-  }), [diagnostics, comments, astJson, currentSlideIndex, contentVersion]);
+  }), [diagnostics, comments, astJson, contentVersion]);
+  const slideValue = useMemo<ProjectSlide>(() => ({ currentSlideIndex }), [currentSlideIndex]);
   const registration = useMemo<ProjectEditorRegistration>(() => ({
     setContent,
     setRemoteUsers,
@@ -602,6 +660,8 @@ function ProjectSessionProvider({
     setAstJson,
     setPreviewMode,
     setWasmStatus,
+    setAttributionOn,
+    setCommentsMode,
     replayActiveRef,
   ]);
 
@@ -614,7 +674,9 @@ function ProjectSessionProvider({
               <ProjectReplayContext.Provider value={replayValue}>
                 <ProjectPreviewStatusContext.Provider value={previewStatusValue}>
                   <ProjectPreviewOutputContext.Provider value={previewOutputValue}>
-                    {children}
+                    <ProjectSlideContext.Provider value={slideValue}>
+                      {children}
+                    </ProjectSlideContext.Provider>
                   </ProjectPreviewOutputContext.Provider>
                 </ProjectPreviewStatusContext.Provider>
               </ProjectReplayContext.Provider>
@@ -626,26 +688,98 @@ function ProjectSessionProvider({
   );
 }
 
-function SelfConnectingProjectProvider({ initialFile, children, ...connectionOptions }: SelfConnectingProjectProviderProps) {
+function requestedProjectIdentity({ syncServer, indexDocId }: ProjectConnectionOptions): string {
+  return JSON.stringify([syncServer, indexDocId]);
+}
+
+function useControlledProjectSessionKey(connection: ProjectConnection | undefined): string {
+  // Initial metadata arrival preserves the session; disconnects and identity changes reset it.
+  const [identity, setIdentity] = useState<{ known: string | null; sessionKey: string }>({
+    known: null,
+    sessionKey: 'connecting',
+  });
+  const project = connection?.project ?? null;
+  if (project === null) {
+    if (identity.known !== null) {
+      setIdentity({ known: null, sessionKey: 'disconnected' });
+    }
+  } else {
+    const next = JSON.stringify([project.syncServer, project.id, project.indexDocId]);
+    if (identity.known !== next) {
+      setIdentity({
+        known: next,
+        sessionKey: identity.known === null ? identity.sessionKey : next,
+      });
+    }
+  }
+  return identity.sessionKey;
+}
+
+function useProjectSessionGlobals(): ProjectSessionGlobals {
+  const [wasmStatus, setWasmStatusState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [wasmError, setWasmError] = useState<string | null>(null);
+  const [attributionOn, setAttributionOn] = useState(false);
+  const [commentsMode, setCommentsMode] = useState<CommentsMode>('show');
+  const setWasmStatus = useCallback((status: 'loading' | 'ready' | 'error', error: string | null) => {
+    setWasmStatusState(status);
+    setWasmError(error);
+  }, []);
+  return useMemo(() => ({
+    wasmStatus,
+    wasmError,
+    attributionOn,
+    commentsMode,
+    setWasmStatus,
+    setAttributionOn,
+    setCommentsMode,
+  }), [wasmStatus, wasmError, attributionOn, commentsMode, setWasmStatus]);
+}
+
+function SelfConnectingProjectProvider({
+  initialFile,
+  children,
+  globals,
+  ...connectionOptions
+}: SelfConnectingProjectProviderProps & { globals: ProjectSessionGlobals }) {
   const connection = useProjectConnection(connectionOptions);
-  return <ProjectSessionProvider connection={connection} initialFile={initialFile}>{children}</ProjectSessionProvider>;
+  return (
+    <ProjectSessionProvider
+      connection={connection}
+      initialFile={initialFile}
+      {...globals}
+    >
+      {children}
+    </ProjectSessionProvider>
+  );
 }
 
 export function ProjectProvider(props: ProjectProviderProps) {
+  const globals = useProjectSessionGlobals();
+  const controlledSessionKey = useControlledProjectSessionKey(
+    'connection' in props ? props.connection : undefined,
+  );
   if ('connection' in props && props.connection !== undefined) {
     return (
       <ProjectSessionProvider
+        key={controlledSessionKey}
         connection={props.connection}
         filePath={props.filePath}
         anchor={props.anchor}
         initialFile={props.initialFile}
         onNavigateToFile={props.onNavigateToFile}
+        {...globals}
       >
         {props.children}
       </ProjectSessionProvider>
     );
   }
-  return <SelfConnectingProjectProvider {...props} />;
+  return (
+    <SelfConnectingProjectProvider
+      key={requestedProjectIdentity(props)}
+      globals={globals}
+      {...props}
+    />
+  );
 }
 
 function useRequiredContext<T>(context: Context<T | null>, name: string): T {
@@ -678,8 +812,18 @@ export function useProjectPreviewStatus(): ProjectPreviewStatus {
   return useRequiredContext(ProjectPreviewStatusContext, 'useProjectPreviewStatus');
 }
 
+export function useProjectPreviewData(): ProjectPreviewData {
+  return useRequiredContext(ProjectPreviewOutputContext, 'useProjectPreviewData');
+}
+
 export function useProjectPreviewOutput(): ProjectPreviewOutput {
-  return useRequiredContext(ProjectPreviewOutputContext, 'useProjectPreviewOutput');
+  const output = useProjectPreviewData();
+  const slide = useProjectSlide();
+  return useMemo(() => ({ ...output, ...slide }), [output, slide]);
+}
+
+export function useProjectSlide(): ProjectSlide {
+  return useRequiredContext(ProjectSlideContext, 'useProjectSlide');
 }
 
 export function useProjectEditorRegistration(): ProjectEditorRegistration {

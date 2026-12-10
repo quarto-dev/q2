@@ -395,11 +395,11 @@
 
 .qh-dialog {
   width: 520px;
-  max-width: calc(100vw - 48px);
-  /* Small/short windows: cap the height and let the content section
+  max-width: calc(100% - 48px);
+  /* Small/short containers: cap the height and let the content section
      scroll internally. The backdrop centers the dialog, so overflowing
-     the viewport would clip the header and actions past both edges. */
-  max-height: calc(100vh - 48px);
+     it would clip the header and actions past both edges. */
+  max-height: calc(100% - 48px);
   display: flex;
   flex-direction: column;
   background: var(--dialog-bg);

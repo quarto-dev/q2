@@ -169,6 +169,109 @@ describe('ProjectProvider controlled connection contract', () => {
     view.unmount();
     expect(mocks.disconnect).not.toHaveBeenCalled();
   });
+
+  it('preserves the session when controlled project metadata first arrives', () => {
+    const selected = file('index.qmd');
+    const connecting = controlledConnection({ project: null, files: [selected] });
+    const loaded = controlledConnection({ files: [selected] });
+    const view = render(
+      <ProjectProvider connection={connecting}>
+        <HostChild />
+      </ProjectProvider>,
+    );
+    act(() => {
+      registrationApi().setContent('Draft while metadata loads');
+      registrationApi().setDiagnostics([{ title: 'Current draft diagnostic' } as never]);
+    });
+
+    view.rerender(
+      <ProjectProvider connection={loaded}>
+        <HostChild />
+      </ProjectProvider>,
+    );
+
+    expect(context().currentFile).toBe(selected);
+    expect(context().content).toBe('Draft while metadata loads');
+    expect(context().diagnostics).toEqual([{ title: 'Current draft diagnostic' }]);
+  });
+
+  it('remounts per-project session state when controlled project identity changes', () => {
+    const base = controlledConnection();
+    const firstFile = { path: 'index.qmd', docId: 'shared-doc' };
+    const secondFile = { path: 'index.qmd', docId: 'shared-doc' };
+    const first = controlledConnection({
+      project: { ...base.project!, id: 'project-a', indexDocId: 'project-a' },
+      files: [firstFile],
+    });
+    const second = controlledConnection({
+      project: { ...base.project!, id: 'project-b', indexDocId: 'project-b' },
+      files: [secondFile],
+    });
+    const view = render(
+      <ProjectProvider connection={first}>
+        <HostChild />
+      </ProjectProvider>,
+    );
+    act(() => {
+      registrationApi().setContent('Project A draft');
+      registrationApi().setDiagnostics([{ title: 'Project A diagnostic' } as never]);
+      registrationApi().setComments([{ id: 'Project A comment' } as never]);
+      registrationApi().setAstJson('{"project":"a"}');
+      registrationApi().setCurrentSlideIndex(4);
+      registrationApi().setFormat('revealjs');
+      registrationApi().setPreviewMode({ mode: 'react', format: 'revealjs' });
+      registrationApi().setAttributionGenerating(true);
+      registrationApi().setWasmStatus('ready', null);
+      registrationApi().setAttributionOn(true);
+      registrationApi().setCommentsMode('hide');
+    });
+    expect(context().currentFile).toBe(firstFile);
+
+    view.rerender(
+      <ProjectProvider connection={second}>
+        <HostChild />
+      </ProjectProvider>,
+    );
+
+    expect(context().currentFile).toBe(secondFile);
+    expect(context().content).toBe('');
+    expect(context().diagnostics).toEqual([]);
+    expect(context().comments).toEqual([]);
+    expect(context().outstandingCommentCount).toBe(0);
+    expect(context().astJson).toBeNull();
+    expect(context().currentSlideIndex).toBe(0);
+    expect(context().format).toBeNull();
+    expect(context().previewMode).toEqual({ mode: 'dom' });
+    expect(context().attributionGenerating).toBe(false);
+    expect(context().wasmStatus).toBe('ready');
+    expect(context().wasmError).toBeNull();
+    expect(context().replay.attributionOn).toBe(true);
+    expect(context().replay.commentsMode).toBe('hide');
+  });
+
+  it('remounts when the controlled Automerge document changes within the same project', () => {
+    const base = controlledConnection();
+    const first = controlledConnection({
+      project: { ...base.project!, id: 'shared-project', indexDocId: 'document-a' },
+    });
+    const second = controlledConnection({
+      project: { ...base.project!, id: 'shared-project', indexDocId: 'document-b' },
+    });
+    const view = render(
+      <ProjectProvider connection={first}>
+        <HostChild />
+      </ProjectProvider>,
+    );
+    act(() => registrationApi().setContent('Document A draft'));
+
+    view.rerender(
+      <ProjectProvider connection={second}>
+        <HostChild />
+      </ProjectProvider>,
+    );
+
+    expect(context().content).toBe('');
+  });
 });
 
 describe('ProjectProvider self-connecting host contract', () => {
@@ -268,6 +371,43 @@ describe('ProjectProvider self-connecting host contract', () => {
     expect(context().project?.createdAt).toBe(context().project?.lastAccessed);
     expect(Date.parse(context().project?.createdAt ?? '')).not.toBeNaN();
     expect(screen.getByTestId('host-child')).toHaveTextContent('Host project');
+  });
+
+  it('remounts connection and session state when the requested project identity changes', async () => {
+    const firstFile = { path: 'index.qmd', docId: 'shared-doc' };
+    const secondFile = { path: 'index.qmd', docId: 'shared-doc' };
+    mocks.connect.mockImplementation(async (_url: string, indexDocId: string) => (
+      indexDocId === 'project-a' ? [firstFile] : [secondFile]
+    ));
+    mocks.getFileContent.mockReturnValue('# Live');
+    const view = render(
+      <ProjectProvider syncServer="/ws" indexDocId="project-a" name="Project A">
+        <HostChild />
+      </ProjectProvider>,
+    );
+    await waitFor(() => expect(context().currentFile).toBe(firstFile));
+    act(() => {
+      registrationApi().setContent('Project A draft');
+      registrationApi().setDiagnostics([{ title: 'Project A diagnostic' } as never]);
+      registrationApi().setWasmStatus('ready', null);
+      registrationApi().setAttributionOn(true);
+      registrationApi().setCommentsMode('hide');
+    });
+
+    view.rerender(
+      <ProjectProvider syncServer="/ws" indexDocId="project-b" name="Project B">
+        <HostChild />
+      </ProjectProvider>,
+    );
+    await waitFor(() => expect(context().project?.id).toBe('project-b'));
+
+    expect(context().currentFile).toBe(secondFile);
+    expect(context().content).toBe('');
+    expect(context().diagnostics).toEqual([]);
+    expect(context().wasmStatus).toBe('ready');
+    expect(context().wasmError).toBeNull();
+    expect(context().replay.attributionOn).toBe(true);
+    expect(context().replay.commentsMode).toBe('hide');
   });
 
   it('applies every sync callback to the corresponding context state', async () => {

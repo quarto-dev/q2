@@ -126,6 +126,16 @@ describe('useReplayMode', () => {
       expect(result.current.state.isActive).toBe(false);
     });
 
+    it('closes the active session on unmount', () => {
+      const { session } = createMockSession(['a', 'b']);
+      const { result, unmount } = renderHook(() => useReplayMode('index.qmd'));
+      act(() => { result.current.controls.enter(); });
+
+      unmount();
+
+      expect(session.close).toHaveBeenCalledTimes(1);
+    });
+
     it('closes previous session on re-enter', () => {
       const { session: session1 } = createMockSession(['a', 'b']);
 

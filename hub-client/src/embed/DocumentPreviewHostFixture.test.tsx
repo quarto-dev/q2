@@ -185,6 +185,11 @@ describe('document + preview selective host', () => {
     h.previewRenders = 0;
     act(() => (h.previewProps as PreviewRouterProps).onAstChange?.('{"blocks":[]}'));
     expect(h.documentRenders).toBe(1);
+    expect(h.previewRenders).toBe(0);
+
+    h.documentRenders = 0;
+    act(() => (h.previewProps as PreviewRouterProps).onSlideChange?.(2));
+    expect(h.documentRenders).toBe(0);
     expect(h.previewRenders).toBe(1);
   });
 

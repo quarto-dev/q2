@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { exportProjectAsZip } from '@quarto/preview-runtime';
 import type { EditorContentChange } from '@quarto/preview-runtime';
@@ -29,7 +29,7 @@ import {
   useProjectEditorRegistration,
   useProjectFiles,
   useProjectPresence,
-  useProjectPreviewOutput,
+  useProjectPreviewData,
   useProjectPreviewStatus,
   useProjectReplay,
   useProjectSelection,
@@ -59,6 +59,7 @@ export interface ProjectEditorProps {
   adapters: ProjectEditorAdapters;
   sessionEphemeral?: boolean;
   banner?: ReactNode;
+  mainContentId?: string;
 }
 
 export interface ProjectHeaderProps {
@@ -99,6 +100,7 @@ export interface ProjectDocumentHeaderProps {
   sidebarOpen?: boolean;
   onToggleSidebar?: () => void;
   sidebarToggleRef?: RefObject<HTMLButtonElement | null>;
+  sidebarDrawerId?: string;
   splitFraction?: number;
   onSetSplit?: (fraction: number) => void;
   isFullscreenPreview?: boolean;
@@ -115,6 +117,7 @@ function ProjectDocumentHeaderContent({
   sidebarOpen,
   onToggleSidebar,
   sidebarToggleRef,
+  sidebarDrawerId,
   splitFraction,
   onSetSplit,
   isFullscreenPreview = false,
@@ -139,6 +142,7 @@ function ProjectDocumentHeaderContent({
         sidebarOpen={sidebarOpen}
         onToggleSidebar={onToggleSidebar}
         sidebarToggleRef={sidebarToggleRef}
+        sidebarDrawerId={sidebarDrawerId}
         splitFraction={splitFraction}
         onSetSplit={onSetSplit}
         splitDisabled={currentFileIsImage || currentFileIsPlainText}
@@ -233,7 +237,7 @@ function ReplayBanner() {
 }
 
 function DiagnosticsBanner() {
-  const { diagnostics } = useProjectPreviewOutput();
+  const { diagnostics } = useProjectPreviewData();
   const { unlocatedDiagnostics } = useMemo(() => diagnosticsToMarkers(diagnostics), [diagnostics]);
   if (unlocatedDiagnostics.length === 0) return null;
   return (
@@ -249,7 +253,9 @@ function DiagnosticsBanner() {
   );
 }
 
-export default memo(function ProjectEditor({ adapters, sessionEphemeral = false, banner }: ProjectEditorProps) {
+export default memo(function ProjectEditor({ adapters, sessionEphemeral = false, banner, mainContentId }: ProjectEditorProps) {
+  const generatedMainContentId = useId();
+  const mainId = mainContentId ?? `project-main-${generatedMainContentId}`;
   const { project, error } = useProjectFiles();
   const { currentFile } = useProjectSelection();
   const { previewFocusRef } = useProjectEditorRegistration();
@@ -337,6 +343,7 @@ export default memo(function ProjectEditor({ adapters, sessionEphemeral = false,
                   sidebarOpen={sidebarDrawer.sidebarVisible}
                   onToggleSidebar={sidebarDrawer.toggle}
                   sidebarToggleRef={sidebarDrawer.toggleRef}
+                  sidebarDrawerId={sidebarDrawer.drawerId}
                   splitFraction={editorPaneFraction}
                   onSetSplit={handleSetSplitPreset}
                   isFullscreenPreview={isFullscreenPreview}
@@ -350,7 +357,7 @@ export default memo(function ProjectEditor({ adapters, sessionEphemeral = false,
             {!isFullscreenPreview && sessionEphemeral && <EphemeralSessionBanner />}
             {!isFullscreenPreview && banner}
             {!isFullscreenPreview && <DiagnosticsBanner />}
-            <main id="main-content" tabIndex={-1} className="editor-main">
+            <main id={mainId} tabIndex={-1} className="editor-main">
               <ProjectContent
                 isFullscreenPreview={isFullscreenPreview}
                 isEditorDragOver={isEditorDragOver}

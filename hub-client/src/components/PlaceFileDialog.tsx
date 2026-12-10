@@ -92,6 +92,10 @@ function PlaceFileForm({
   const conflict = !!newPath && !unchanged && taken.has(newPath);
   const canConfirm = !!newPath && !unchanged && !conflict;
 
+  const handleClose = useCallback(() => {
+    if (!isPlacing) onClose();
+  }, [isPlacing, onClose]);
+
   const handleMove = useCallback(async () => {
     if (!canConfirm || isPlacing) return;
     setIsPlacing(true);
@@ -123,7 +127,7 @@ function PlaceFileForm({
     <ModalDialog
       title={isMove ? dialogs.moveFile.title(currentName) : dialogs.moveFile.addTitle(currentName)}
       className="new-file-dialog"
-      onClose={onClose}
+      onClose={handleClose}
       onKeyDown={handleKeyDown}
     >
       <div className="dialog-content">
@@ -154,12 +158,12 @@ function PlaceFileForm({
             />
           </div>
           {conflict && <div className="qh-error inline">{dialogs.moveFile.errorExists}</div>}
-          {error && <div className="qh-error inline">{error}</div>}
+          {error && <div className="qh-error inline" role="alert">{error}</div>}
         </div>
       </div>
 
       <div className="dialog-actions">
-        <button className="qh-btn outline" onClick={onClose}>
+        <button className="qh-btn outline" onClick={handleClose} disabled={isPlacing}>
           {common.cancel}
         </button>
         <button className="qh-btn primary" onClick={handleMove} disabled={!canConfirm || isPlacing}>

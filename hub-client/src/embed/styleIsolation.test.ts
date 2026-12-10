@@ -50,6 +50,36 @@ function insideAtRule(rule: Rule, predicate: (atRule: AtRule) => boolean) {
   return false;
 }
 
+function declarationsFor(file: string, selector: string) {
+  const root = postcss.parse(fs.readFileSync(path.join(sourceRoot, file), 'utf8'));
+  const declarations: Record<string, string> = {};
+  root.walkRules((rule) => {
+    if (!rule.selectors.includes(selector)) return;
+    rule.walkDecls((declaration) => {
+      declarations[declaration.prop] = declaration.value;
+    });
+  });
+  return declarations;
+}
+
+it('sizes dialogs against their containing backdrop', () => {
+  const declarations = declarationsFor('ui.css', '.qh-dialog');
+
+  expect(declarations['max-width']).toBe('calc(100% - 48px)');
+  expect(declarations['max-height']).toBe('calc(100% - 48px)');
+});
+
+it('keeps project placeholders border-box sized with defined spacing tokens', () => {
+  const declarations = declarationsFor(
+    'embed/ProjectPart.css',
+    ':where(.qh-scope).project-part-placeholder',
+  );
+
+  expect(declarations['box-sizing']).toBe('border-box');
+  expect(declarations['min-height']).toBe('calc(var(--space-8) * 2)');
+  expect(declarations.padding).toBe('var(--space-4)');
+});
+
 it('keeps pseudo-elements outside functional scope selectors', () => {
   const violations: string[] = [];
   for (const file of embedStylesheets()) {

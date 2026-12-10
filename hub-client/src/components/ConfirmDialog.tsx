@@ -43,7 +43,7 @@ export function ConfirmDialog({
     <ModalDialog title={title} className="confirm-dialog" onClose={handleClose}>
       <div className="dialog-content">
         {body}
-        {error && <div className="qh-error inline">{error}</div>}
+        {error && <div className="qh-error inline" role="alert">{error}</div>}
       </div>
       <div className="dialog-actions">
         <button className="qh-btn outline" onClick={handleClose} disabled={isConfirming} autoFocus>

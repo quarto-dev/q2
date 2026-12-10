@@ -55,7 +55,9 @@ describe('NewFolderDialog async creation', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Create' }));
 
-    await screen.findByText('Create folder failed: access denied', { selector: '.qh-error.inline' });
+    expect(
+      await screen.findByText('Create folder failed: access denied', { selector: '.qh-error.inline' }),
+    ).toHaveProperty('role', 'alert');
     expect(screen.getByRole('dialog')).toBeDefined();
     expect(onClose).not.toHaveBeenCalled();
   });
@@ -77,9 +79,14 @@ describe('NewFolderDialog async creation', () => {
     fireEvent.click(create);
     fireEvent.click(create);
     fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    fireEvent.click(document.querySelector('.qh-dialog-backdrop')!);
 
     expect(onCreateFolder).toHaveBeenCalledTimes(1);
     expect(onClose).not.toHaveBeenCalled();
+    expect((screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(true);
 
     resolve();
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));

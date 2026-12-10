@@ -9,6 +9,29 @@ import { ProjectSidebar, ProjectSidebarSection } from './ProjectSidebar';
 
 afterEach(cleanup);
 
+describe('ProjectSidebar', () => {
+  it('makes a disabled sidebar inert and exposes its disabled semantics', () => {
+    const { rerender } = render(
+      <ProjectSidebar disabled>
+        <button type="button">Sidebar action</button>
+      </ProjectSidebar>,
+    );
+
+    const sidebar = document.querySelector('.sidebar-sections');
+    expect(sidebar).toHaveClass('sidebar-sections--disabled');
+    expect(sidebar).toHaveAttribute('inert');
+    expect(sidebar).toHaveAttribute('aria-disabled', 'true');
+
+    rerender(
+      <ProjectSidebar>
+        <button type="button">Sidebar action</button>
+      </ProjectSidebar>,
+    );
+    expect(sidebar).not.toHaveAttribute('inert');
+    expect(sidebar).not.toHaveAttribute('aria-disabled');
+  });
+});
+
 describe('ProjectSidebarSection', () => {
   it('uses unique disclosure and region ids for repeated sections', () => {
     render(

@@ -19,7 +19,7 @@ import {
   renameFile,
   type FileEntry,
 } from '@quarto/preview-runtime';
-import { isTextExtension, normalizeProjectPath } from '@quarto/preview-renderer/types/project';
+import { isBinaryExtension, isImageExtension, isTextExtension, normalizeProjectPath } from '@quarto/preview-renderer/types/project';
 import ConfirmDialog from '../components/ConfirmDialog';
 import FileActionErrorNotification from '../components/FileActionErrorNotification';
 import ImportDialog from '../components/ImportDialog';
@@ -198,7 +198,9 @@ export function FileActionsProvider({ adapters = {}, children }: FileActionsProv
     const id = nextDialogId.current++;
     setQueue((current) => [...current, { id, request }]);
   }, []);
-  const dequeue = useCallback(() => setQueue((current) => current.slice(1)), []);
+  const dequeue = useCallback((id: number) => {
+    setQueue((current) => current.filter((dialog) => dialog.id !== id));
+  }, []);
   const notify = useCallback((message: string) => {
     setNotifications((current) => {
       const duplicate = current.find((notification) => notification.message === message);
@@ -262,7 +264,7 @@ export function FileActionsProvider({ adapters = {}, children }: FileActionsProv
 
   const selectFile = useCallback((file: FileEntry) => {
     const current = latest.current;
-    if (current.replaying) return;
+    if (current.replaying || (isBinaryExtension(file.path) && !isImageExtension(file.path))) return;
     current.openFile(file, { replace: true });
     setContent(current.fileContents.get(file.path) ?? '');
   }, [setContent]);
@@ -538,7 +540,7 @@ export function FileActionsProvider({ adapters = {}, children }: FileActionsProv
             existingPaths={existingPaths}
             folders={allFolders}
             initialFilename={request.initialFilename}
-            onClose={dequeue}
+            onClose={() => dequeue(active.id)}
             onCreateTextFile={createTextFile}
           />
         );
@@ -551,7 +553,7 @@ export function FileActionsProvider({ adapters = {}, children }: FileActionsProv
             parent={request.parent}
             existingFolders={allFolders}
             existingPaths={existingPaths}
-            onClose={dequeue}
+            onClose={() => dequeue(active.id)}
             onCreateFolder={async (path) => createFolder(path)}
           />
         );
@@ -565,7 +567,7 @@ export function FileActionsProvider({ adapters = {}, children }: FileActionsProv
             defaultDestination={request.destination}
             folders={allFolders}
             initialFiles={request.files}
-            onClose={dequeue}
+            onClose={() => dequeue(active.id)}
             onUploadAsset={uploadAsset}
           />
         );
@@ -576,7 +578,7 @@ export function FileActionsProvider({ adapters = {}, children }: FileActionsProv
             key={active.id}
             files={files}
             fileContents={fileContents}
-            onClose={dequeue}
+            onClose={() => dequeue(active.id)}
             onSelectFile={selectSearchResult}
           />
         );
@@ -589,7 +591,7 @@ export function FileActionsProvider({ adapters = {}, children }: FileActionsProv
             request={request}
             folders={allFolders}
             existingPaths={existingPaths}
-            onClose={dequeue}
+            onClose={() => dequeue(active.id)}
             onConfirm={async (place, newPath) => {
               if (place.kind === 'move') renameOrThrow(place.file, newPath);
               else await uploadAsset(place.file, newPath);
@@ -604,7 +606,7 @@ export function FileActionsProvider({ adapters = {}, children }: FileActionsProv
             request={request}
             folders={allFolders}
             existingPaths={existingPaths}
-            onClose={dequeue}
+            onClose={() => dequeue(active.id)}
             commit={async (outcome, qmdPath) => {
               const commit = latest.current.adapters.commitImport;
               if (!commit) throw new Error('Document import is not available.');
@@ -624,7 +626,7 @@ export function FileActionsProvider({ adapters = {}, children }: FileActionsProv
             key={active.id}
             title={fileSidebar.confirmDelete(request.file.path)}
             body="This action cannot be undone."
-            onClose={dequeue}
+            onClose={() => dequeue(active.id)}
             onConfirm={async () => {
               const current = latest.current;
               if (current.adapters.deleteFile) await current.adapters.deleteFile(request.file);
@@ -643,7 +645,7 @@ export function FileActionsProvider({ adapters = {}, children }: FileActionsProv
             key={active.id}
             title={fileSidebar.confirmDeleteFolder(request.path)}
             body="This action cannot be undone."
-            onClose={dequeue}
+            onClose={() => dequeue(active.id)}
             onConfirm={async () => deleteFolder(request.path)}
           />
         );

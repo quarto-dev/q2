@@ -7,7 +7,7 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
-import type { FileEntry } from '@quarto/preview-runtime';
+import { isWasmReady, vfsAddFile, type FileEntry } from '@quarto/preview-runtime';
 import { useReplayMode, type ReplayControls, type ReplayState } from '../hooks/useReplayMode';
 import { ProjectProvider, useProject, useProjectEditorRegistration } from './ProjectProvider';
 import type { DocumentEditorHandle } from '../components/DocumentEditor';
@@ -19,7 +19,7 @@ import {
 } from './useProjectConnection';
 
 vi.mock('@quarto/preview-runtime', () => ({
-  isWasmReady: () => false,
+  isWasmReady: vi.fn(() => false),
   vfsAddFile: vi.fn(),
 }));
 
@@ -63,12 +63,12 @@ function files(...paths: string[]): FileEntry[] {
   return paths.map(file);
 }
 
-function connectionWith(files: FileEntry[]): ProjectConnection {
+function connectionWith(files: FileEntry[], fileContents = new Map<string, string>()): ProjectConnection {
   return {
     project: null,
     files,
     folders: [],
-    fileContents: new Map(),
+    fileContents,
     binaryFileVersions: new Map(),
     identities: {},
     captures: {},
@@ -77,8 +77,12 @@ function connectionWith(files: FileEntry[]): ProjectConnection {
   };
 }
 
-function renderProvider(initialFiles: FileEntry[], initialFile?: string) {
-  let connection = connectionWith(initialFiles);
+function renderProvider(
+  initialFiles: FileEntry[],
+  initialFile?: string,
+  fileContents?: Map<string, string>,
+) {
+  let connection = connectionWith(initialFiles, fileContents);
   mockUseProjectConnection.mockImplementation(() => connection);
 
   const wrapper = ({ children }: { children: ReactNode }) => (
@@ -97,8 +101,12 @@ function renderProvider(initialFiles: FileEntry[], initialFile?: string) {
   };
 }
 
-function renderControlledProvider(initialFiles: FileEntry[], initialPath?: string) {
-  let connection = connectionWith(initialFiles);
+function renderControlledProvider(
+  initialFiles: FileEntry[],
+  initialPath?: string,
+  fileContents?: Map<string, string>,
+) {
+  let connection = connectionWith(initialFiles, fileContents);
   let filePath = initialPath ?? null;
   const onNavigateToFile = vi.fn();
   const wrapper = ({ children }: { children: ReactNode }) => (
@@ -117,6 +125,11 @@ function renderControlledProvider(initialFiles: FileEntry[], initialPath?: strin
     },
     setFilePath(nextPath: string | null) {
       filePath = nextPath;
+      view.rerender();
+    },
+    setRouteAndFiles(nextPath: string | null, nextFiles: FileEntry[]) {
+      filePath = nextPath;
+      connection = { ...connection, files: nextFiles };
       view.rerender();
     },
   };
@@ -143,6 +156,8 @@ function renderEditorRegistration() {
 beforeEach(() => {
   mockUseProjectConnection.mockReset();
   mockUseReplayMode.mockReset();
+  vi.mocked(isWasmReady).mockReset().mockReturnValue(false);
+  vi.mocked(vfsAddFile).mockReset();
   replayControls = {
     enter: vi.fn(),
     exit: vi.fn(),
@@ -268,6 +283,119 @@ describe('ProjectProvider selection characterization', () => {
     setFiles(files('index.qmd', 'draft.qmd'));
     expect(result.current.currentFile).toEqual(file('draft.qmd'));
   });
+
+  it('restores the replayed VFS path after replay-A, open-B, and reopen-A navigation', () => {
+    const live = new Map([
+      ['index.qmd', '# Live A'],
+      ['chapter.qmd', '# Live B'],
+    ]);
+    const vfs = new Map<string, string>();
+    vi.mocked(isWasmReady).mockReturnValue(true);
+    vi.mocked(vfsAddFile).mockImplementation((path, content) => {
+      vfs.set(path, content);
+    });
+    let replayState: ReplayState = {
+      ...inactiveReplayState,
+      isActive: true,
+      historyLength: 2,
+      currentIndex: 1,
+      currentContent: '# Historical A',
+      currentHeads: ['head-a'],
+    };
+    const replayActiveRef = { current: true };
+    vi.mocked(replayControls.exit).mockImplementation(() => {
+      replayActiveRef.current = false;
+      replayState = inactiveReplayState;
+    });
+    mockUseReplayMode.mockImplementation(() => ({
+      state: replayState,
+      controls: replayControls,
+      isActiveRef: replayActiveRef,
+    }));
+    const { result } = renderProvider(files('index.qmd', 'chapter.qmd'), undefined, live);
+
+    expect(vfs).toEqual(new Map([['index.qmd', '# Historical A']]));
+
+    act(() => result.current.openFile('chapter.qmd'));
+    expect(result.current.currentFile).toEqual(file('chapter.qmd'));
+    expect(vfs).toEqual(new Map([['index.qmd', '# Live A']]));
+
+    vi.mocked(vfsAddFile).mockClear();
+    act(() => result.current.openFile('index.qmd'));
+    expect(result.current.currentFile).toEqual(file('index.qmd'));
+    expect(vfs.get('index.qmd')).toBe('# Live A');
+    expect(vfsAddFile).not.toHaveBeenCalled();
+  });
+
+  it('restores replayed VFS content when a project identity change unmounts the session', () => {
+    vi.mocked(isWasmReady).mockReturnValue(true);
+    mockUseProjectConnection.mockReturnValue(connectionWith(
+      files('index.qmd'),
+      new Map([['index.qmd', '# Live A']]),
+    ));
+    let replayState: ReplayState = {
+      ...inactiveReplayState,
+      isActive: true,
+      currentContent: '# Historical A',
+    };
+    const replayActiveRef = { current: true };
+    mockUseReplayMode.mockImplementation(() => ({
+      state: replayState,
+      controls: replayControls,
+      isActiveRef: replayActiveRef,
+    }));
+    let options = connectionOptions;
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <ProjectProvider {...options}>{children}</ProjectProvider>
+    );
+    const view = renderHook(() => useProject(), { wrapper });
+    expect(vfsAddFile).toHaveBeenCalledExactlyOnceWith('index.qmd', '# Historical A');
+
+    vi.mocked(vfsAddFile).mockClear();
+    replayState = inactiveReplayState;
+    replayActiveRef.current = false;
+    options = { ...connectionOptions, indexDocId: 'project-b' };
+    view.rerender();
+
+    expect(vfsAddFile).toHaveBeenCalledExactlyOnceWith('index.qmd', '# Live A');
+  });
+
+  it('restores replayed VFS content before a controlled project snapshot clears', () => {
+    vi.mocked(isWasmReady).mockReturnValue(true);
+    const project = {
+      id: 'project-a',
+      indexDocId: 'document-a',
+      syncServer: '/ws',
+      description: 'Project A',
+      createdAt: '2026-12-10T00:00:00.000Z',
+      lastAccessed: '2026-12-10T00:00:00.000Z',
+    };
+    let connection: ProjectConnection = {
+      ...connectionWith(files('index.qmd'), new Map([['index.qmd', '# Live A']])),
+      project,
+    };
+    const replayState: ReplayState = {
+      ...inactiveReplayState,
+      isActive: true,
+      currentContent: '# Historical A',
+    };
+    mockUseReplayMode.mockReturnValue({
+      state: replayState,
+      controls: replayControls,
+      isActiveRef: { current: true },
+    });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <ProjectProvider connection={connection}>{children}</ProjectProvider>
+    );
+    const view = renderHook(() => useProject(), { wrapper });
+    expect(vfsAddFile).toHaveBeenCalledExactlyOnceWith('index.qmd', '# Historical A');
+
+    vi.mocked(vfsAddFile).mockClear();
+    connection = { ...connection, project: null, files: [], fileContents: new Map() };
+    view.rerender();
+
+    expect(vfsAddFile).toHaveBeenCalledExactlyOnceWith('index.qmd', '# Live A');
+  });
 });
 
 describe('ProjectProvider controlled selection', () => {
@@ -316,6 +444,95 @@ describe('ProjectProvider controlled selection', () => {
 
     setFiles(files('notes.txt', 'chapter.md', 'index.md'));
     expect(result.current.currentFile).toEqual(file('index.md'));
+  });
+
+  it('keeps an initially absent controlled target pending until its FileEntry arrives', () => {
+    const { result, setFiles } = renderControlledProvider(files('index.qmd'), 'draft.qmd');
+
+    expect(result.current.currentFile).toEqual(file('index.qmd'));
+
+    setFiles(files('index.qmd', 'draft.qmd'));
+    expect(result.current.currentFile).toEqual(file('draft.qmd'));
+  });
+
+  it('keeps a later absent controlled target pending until its FileEntry arrives', () => {
+    const { result, setFiles, setFilePath } = renderControlledProvider(files('index.qmd'), 'index.qmd');
+
+    setFilePath('draft.qmd');
+    expect(result.current.currentFile).toEqual(file('index.qmd'));
+
+    setFiles(files('index.qmd', 'draft.qmd'));
+    expect(result.current.currentFile).toEqual(file('draft.qmd'));
+  });
+
+  it('exits replay before a late controlled target becomes current', () => {
+    vi.mocked(isWasmReady).mockReturnValue(true);
+    const vfs = new Map<string, string>();
+    vi.mocked(vfsAddFile).mockImplementation((path, content) => {
+      vfs.set(path, content);
+    });
+    let replayState: ReplayState = {
+      ...inactiveReplayState,
+      isActive: true,
+      currentContent: '# Historical A',
+    };
+    const replayActiveRef = { current: true };
+    vi.mocked(replayControls.exit).mockImplementation(() => {
+      replayActiveRef.current = false;
+      replayState = inactiveReplayState;
+    });
+    mockUseReplayMode.mockImplementation(() => ({
+      state: replayState,
+      controls: replayControls,
+      isActiveRef: replayActiveRef,
+    }));
+    const live = new Map([
+      ['index.qmd', '# Live A'],
+      ['draft.qmd', '# Live draft'],
+    ]);
+    const { result, setFiles } = renderControlledProvider(files('index.qmd'), 'draft.qmd', live);
+    expect(vfs).toEqual(new Map([['index.qmd', '# Historical A']]));
+
+    setFiles(files('index.qmd', 'draft.qmd'));
+    setFiles(files('index.qmd', 'draft.qmd'));
+
+    expect(result.current.currentFile).toEqual(file('draft.qmd'));
+    expect(replayControls.exit).toHaveBeenCalledTimes(1);
+    expect(vfs).toEqual(new Map([['index.qmd', '# Live A']]));
+  });
+
+  it.each([
+    ['withdrawn', null],
+    ['returned to the fallback', 'index.qmd'],
+    ['replaced by an unsupported binary', 'report.pdf'],
+  ])('cancels a pending controlled target when its route is %s', (_case, nextPath) => {
+    const { result, setFiles, setFilePath } = renderControlledProvider(
+      files('index.qmd', 'report.pdf'),
+      'index.qmd',
+    );
+    setFilePath('draft.qmd');
+    expect(result.current.currentFile).toEqual(file('index.qmd'));
+
+    setFilePath(nextPath);
+    setFiles(files('index.qmd', 'report.pdf', 'draft.qmd'));
+
+    expect(result.current.currentFile).toEqual(file('index.qmd'));
+  });
+
+  it.each([
+    ['withdrawn', null],
+    ['returned to the fallback', 'index.qmd'],
+    ['replaced by an unsupported binary', 'report.pdf'],
+  ])('atomically cancels a pending controlled target when its route is %s', (_case, nextPath) => {
+    const { result, setFilePath, setRouteAndFiles } = renderControlledProvider(
+      files('index.qmd', 'report.pdf'),
+      'index.qmd',
+    );
+    setFilePath('draft.qmd');
+
+    setRouteAndFiles(nextPath, files('index.qmd', 'report.pdf', 'draft.qmd'));
+
+    expect(result.current.currentFile).toEqual(file('index.qmd'));
   });
 });
 

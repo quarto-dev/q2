@@ -85,7 +85,9 @@ describe('ConfirmDialog', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
 
-    await screen.findByText('Could not delete: permission denied', { selector: '.qh-error.inline' });
+    expect(
+      await screen.findByText('Could not delete: permission denied', { selector: '.qh-error.inline' }),
+    ).toHaveProperty('role', 'alert');
     expect(screen.getByRole('dialog')).toBeDefined();
     expect((screen.getByRole('button', { name: 'Delete' }) as HTMLButtonElement).disabled).toBe(false);
     expect(onClose).not.toHaveBeenCalled();

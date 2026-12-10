@@ -3,7 +3,7 @@
  */
 
 import '@testing-library/jest-dom/vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useLayoutEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Monaco from 'monaco-editor';
@@ -11,6 +11,7 @@ import type { FileEntry } from '@quarto/preview-runtime';
 import type { FileSidebarToolbarProps } from '../components/FileSidebarToolbar';
 import type { FileTreeProps } from '../components/FileTree';
 import type { ImportDialogProps } from '../components/ImportDialog';
+import type { NewFileDialogProps } from '../components/NewFileDialog';
 import type { SearchFilesDialogProps } from '../components/SearchFilesDialog';
 import type { ImportFormats, ImportOutcome } from '../pandoc/importService';
 import type { CommitResult } from '../services/importStorage';
@@ -64,6 +65,7 @@ const h = vi.hoisted(() => ({
   treeProps: null as Partial<FileTreeProps> | null,
   searchProps: null as SearchFilesDialogProps | null,
   importProps: null as ImportDialogProps | null,
+  newFileDialogProps: null as NewFileDialogProps | null,
   toolbarRenders: 0,
   treeRenders: 0,
 }));
@@ -126,6 +128,16 @@ vi.mock('../components/SearchFilesDialog', () => ({
     return props.isOpen ? <div role="dialog" aria-label="Search files" /> : null;
   },
 }));
+
+vi.mock('../components/NewFileDialog', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../components/NewFileDialog')>();
+  return {
+    default: (props: NewFileDialogProps) => {
+      h.newFileDialogProps = props;
+      return <actual.default {...props} />;
+    },
+  };
+});
 
 vi.mock('../components/ImportDialog', () => ({
   default: (props: ImportDialogProps) => {
@@ -262,6 +274,7 @@ beforeEach(() => {
   h.treeProps = null;
   h.searchProps = null;
   h.importProps = null;
+  h.newFileDialogProps = null;
   h.toolbarRenders = 0;
   h.treeRenders = 0;
   for (const mock of [
@@ -362,6 +375,66 @@ describe('FileActionsProvider composition and stable actions', () => {
 });
 
 describe('file action parity', () => {
+  it('leaves selection and the content mirror unchanged for unsupported binary files', () => {
+    renderProvider();
+
+    act(() => actions().onSelectFile({ path: 'report.pdf', docId: 'doc-report' }));
+
+    expect(h.openFile).not.toHaveBeenCalled();
+    expect(h.setContent).not.toHaveBeenCalled();
+  });
+
+  it('opens supported images and updates their content mirror', () => {
+    renderProvider();
+    const image = { path: 'diagram.png', docId: 'doc-diagram' };
+
+    act(() => actions().onSelectFile(image));
+
+    expect(h.openFile).toHaveBeenCalledExactlyOnceWith(image, { replace: true });
+    expect(h.setContent).toHaveBeenCalledExactlyOnceWith('');
+  });
+
+  it('does not let a stale dialog completion dequeue a newer queued request', async () => {
+    renderProvider();
+    act(() => {
+      actions().onOpenNewFileDialog('first.qmd');
+      actions().onOpenNewFileDialog('second.qmd');
+    });
+    expect(await screen.findByLabelText('Filename:')).toHaveValue('first');
+    const staleClose = h.newFileDialogProps!.onClose;
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByLabelText('Filename:')).toHaveValue('second');
+    act(() => staleClose());
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByLabelText('Filename:')).toHaveValue('second');
+  });
+
+  it('keeps focus in a replacement dialog and restores the original trigger after the queue drains', async () => {
+    render(
+      <FileActionsProvider>
+        <ActionCapture />
+        <button>Open file dialog</button>
+      </FileActionsProvider>,
+    );
+    const trigger = screen.getByRole('button', { name: 'Open file dialog' });
+    trigger.focus();
+    act(() => {
+      actions().onOpenNewFileDialog('first.qmd');
+      actions().onOpenNewFileDialog('second.qmd');
+    });
+    expect(await screen.findByLabelText('Filename:')).toHaveValue('first');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    const replacement = await screen.findByLabelText('Filename:');
+    expect(replacement).toHaveValue('second');
+    await waitFor(() => expect(document.activeElement).toBe(replacement));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+  });
+
   it('creates and opens an optimistic text file and updates the content mirror', async () => {
     renderProvider();
     act(() => actions().onOpenNewFileDialog('new.qmd'));
@@ -630,7 +703,7 @@ describe('failure feedback and local reclamation', () => {
     await clickCreate();
 
     expect(await screen.findByRole('dialog')).toHaveTextContent('create failed');
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(within(screen.getByTestId('file-action-notifications')).queryByRole('alert')).toBeNull();
     expect(window.alert).not.toHaveBeenCalled();
   });
 
@@ -641,7 +714,7 @@ describe('failure feedback and local reclamation', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Upload' }));
 
     expect(await screen.findByRole('dialog')).toHaveTextContent('upload failed');
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(within(screen.getByTestId('file-action-notifications')).queryByRole('alert')).toBeNull();
   });
 
   it('keeps place-dialog move failures inline instead of notifying', async () => {
@@ -654,7 +727,7 @@ describe('failure feedback and local reclamation', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Move' }));
 
     expect(await screen.findByRole('dialog')).toHaveTextContent('move failed');
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(within(screen.getByTestId('file-action-notifications')).queryByRole('alert')).toBeNull();
     expect(h.openFile).not.toHaveBeenCalled();
   });
 
@@ -721,7 +794,7 @@ describe('failure feedback and local reclamation', () => {
     expect(reclaim).toHaveBeenCalledExactlyOnceWith(indexFile);
     expect(h.deleteFile).not.toHaveBeenCalled();
     expect(h.openFile).not.toHaveBeenCalled();
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(within(screen.getByTestId('file-action-notifications')).queryByRole('alert')).toBeNull();
     expect(window.confirm).not.toHaveBeenCalled();
   });
 });

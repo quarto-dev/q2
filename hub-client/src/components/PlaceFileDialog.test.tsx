@@ -43,7 +43,9 @@ describe('PlaceFileDialog async confirmation', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Move' }));
 
-    await screen.findByText('Move failed: destination is read-only', { selector: '.qh-error.inline' });
+    expect(
+      await screen.findByText('Move failed: destination is read-only', { selector: '.qh-error.inline' }),
+    ).toHaveProperty('role', 'alert');
     expect(screen.getByRole('dialog')).toBeDefined();
     expect(onClose).not.toHaveBeenCalled();
   });
@@ -59,10 +61,15 @@ describe('PlaceFileDialog async confirmation', () => {
     fireEvent.click(confirm);
     fireEvent.click(confirm);
     fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    fireEvent.click(document.querySelector('.qh-dialog-backdrop')!);
 
     expect(onConfirm).toHaveBeenCalledTimes(1);
     expect(onConfirm).toHaveBeenCalledWith(request, 'docs/new.qmd');
     expect(onClose).not.toHaveBeenCalled();
+    expect((screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(true);
 
     action.resolve();
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));

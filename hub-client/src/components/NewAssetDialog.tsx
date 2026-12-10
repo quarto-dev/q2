@@ -205,6 +205,10 @@ export default function NewAssetDialog({
     [ingestFiles]
   );
 
+  const handleClose = useCallback(() => {
+    if (!isUploading) onClose();
+  }, [isUploading, onClose]);
+
   const handleUpload = useCallback(async () => {
     if (!canUpload) return;
     setIsUploading(true);
@@ -232,7 +236,7 @@ export default function NewAssetDialog({
     <ModalDialog
       title={dialogs.newAsset.title}
       className="new-asset-dialog"
-      onClose={onClose}
+      onClose={handleClose}
       dialogProps={{
         onDragOver: handleDragOver,
         onDragLeave: handleDragLeave,
@@ -341,11 +345,11 @@ export default function NewAssetDialog({
             onChange={handleFileSelect}
             style={{ display: 'none' }}
           />
-          {submitError && <div className="qh-error inline">{submitError}</div>}
+          {submitError && <div className="qh-error inline" role="alert">{submitError}</div>}
         </div>
 
         <div className="dialog-actions">
-          <button className="qh-btn outline" onClick={onClose}>
+          <button className="qh-btn outline" onClick={handleClose} disabled={isUploading}>
             {common.cancel}
           </button>
           <button

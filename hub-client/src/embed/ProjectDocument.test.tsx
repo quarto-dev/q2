@@ -205,7 +205,7 @@ function fakeEditor() {
 }
 
 function mountFakeEditor(fake: ReturnType<typeof fakeEditor>) {
-  Object.assign(h.handle, { editor: fake.editor });
+  Object.assign(h.handle!, { editor: fake.editor });
   act(() => (h.props as DocumentEditorProps).onMount?.(fake.editor, fake.monaco));
 }
 

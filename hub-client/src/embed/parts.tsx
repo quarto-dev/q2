@@ -27,10 +27,11 @@ import {
   useProjectContent,
   useProjectEditorRegistration,
   useProjectFiles,
-  useProjectPreviewOutput,
+  useProjectPreviewData,
   useProjectPreviewStatus,
   useProjectReplay,
   useProjectSelection,
+  useProjectSlide,
   type CommentsMode,
 } from './ProjectProvider';
 import { PartPlaceholder, ProjectPart } from './ProjectPart';
@@ -93,15 +94,20 @@ function ProjectFileTreeContent(props: Partial<FileTreeProps>) {
   );
 }
 
-export const ProjectDocument = memo(function ProjectDocument(props: Partial<DocumentEditorProps>) {
+export type ProjectDocumentProps = Partial<Omit<
+  DocumentEditorProps,
+  'file' | 'fileContents' | 'theme' | 'readOnly' | 'replayActiveRef' | 'replayIsActive'
+>>;
+
+export const ProjectDocument = memo(function ProjectDocument(props: ProjectDocumentProps) {
   return <ProjectPart part="document"><ProjectDocumentContent {...props} /></ProjectPart>;
 });
 
-function ProjectDocumentContent(props: Partial<DocumentEditorProps>) {
+function ProjectDocumentContent(props: ProjectDocumentProps) {
   const { currentFile, editor } = useProjectSelection();
   const { fileContents } = useProjectContent();
   const replay = useProjectReplay();
-  const { astJson, diagnostics } = useProjectPreviewOutput();
+  const { astJson, diagnostics } = useProjectPreviewData();
   const { wasmStatus: sessionWasmStatus } = useProjectPreviewStatus();
   const registration = useProjectEditorRegistration();
   const { effectiveTheme } = useTheme();
@@ -234,7 +240,7 @@ function ProjectPreviewContent({
   const { project, files, identities, captures } = useProjectFiles();
   const { currentFile, editorReady, openFile } = useProjectSelection();
   const { content, fileContents } = useProjectContent();
-  const { currentSlideIndex } = useProjectPreviewOutput();
+  const { currentSlideIndex } = useProjectSlide();
   const replay = useProjectReplay();
   const { attributionOn, commentsMode: sessionCommentsMode } = replay;
   const registration = useProjectEditorRegistration();
@@ -336,7 +342,7 @@ function ProjectOutlineContent() {
   const { currentFile, editor, editorReady } = useProjectSelection();
   const { content } = useProjectContent();
   const { format, wasmStatus } = useProjectPreviewStatus();
-  const { astJson, contentVersion } = useProjectPreviewOutput();
+  const { astJson, contentVersion } = useProjectPreviewData();
   const registration = useProjectEditorRegistration();
   const textFile = currentFile !== null && !isBinaryExtension(currentFile.path) ? currentFile : null;
   const { symbols, loading, error, refresh } = useIntelligence({

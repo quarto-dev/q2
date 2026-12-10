@@ -26,6 +26,8 @@ type PreviewRouterProps = ComponentProps<typeof PreviewRouter>;
 
 const h = vi.hoisted(() => ({
   props: null as PreviewRouterProps | null,
+  renderCount: 0,
+  publishOnPath: null as string | null,
   replayState: null as ReplayState | null,
   replayActiveRef: { current: false },
 }));
@@ -53,11 +55,45 @@ vi.mock('@quarto/preview-runtime', () => ({
 
 vi.mock('../components/DocumentEditor', () => ({ default: () => null }));
 
-vi.mock('../components/render/PreviewRouter', () => ({
-  default: (props: PreviewRouterProps) => {
+function MockPreviewRouter(props: PreviewRouterProps) {
+  useLayoutEffect(() => {
     h.props = props;
-    return <div data-testid="preview-router" />;
-  },
+    h.renderCount += 1;
+  });
+  const path = props.currentFile?.path ?? null;
+  const {
+    onDiagnosticsChange,
+    onCommentsChange,
+    onFormatChange,
+    onPreviewModeChange,
+    onAstChange,
+    onSlideChange,
+    onAttributionGeneratingChange,
+  } = props;
+  useLayoutEffect(() => {
+    if (h.publishOnPath !== path) return;
+    onDiagnosticsChange?.([{ title: 'New file diagnostic' } as Diagnostic]);
+    onCommentsChange?.([{ id: 'new-comment' }] as unknown as RenderComment[]);
+    onFormatChange?.('q2-preview');
+    onPreviewModeChange?.({ mode: 'dom' });
+    onAstChange?.('{"new":true}');
+    onSlideChange?.(2);
+    onAttributionGeneratingChange?.(true);
+  }, [
+    path,
+    onDiagnosticsChange,
+    onCommentsChange,
+    onFormatChange,
+    onPreviewModeChange,
+    onAstChange,
+    onSlideChange,
+    onAttributionGeneratingChange,
+  ]);
+  return <div data-testid="preview-router" />;
+}
+
+vi.mock('../components/render/PreviewRouter', () => ({
+  default: MockPreviewRouter,
 }));
 
 vi.mock('../components/NewFileDialog', () => ({
@@ -163,6 +199,8 @@ function inactiveReplay(): ReplayState {
 
 beforeEach(() => {
   h.props = null;
+  h.renderCount = 0;
+  h.publishOnPath = null;
   h.replayState = inactiveReplay();
   h.replayActiveRef.current = false;
   session = null;
@@ -271,6 +309,79 @@ describe('ProjectPreview production wiring', () => {
 
     expect(session?.currentFile).toBe(nextFile);
     expect(session?.diagnostics).toEqual([]);
+  });
+
+  it('resets file-scoped preview state on navigation while retaining WASM state and preferences', () => {
+    renderPreview();
+    const props = h.props as PreviewRouterProps;
+    const comments = [{ id: 'old-comment' }] as unknown as RenderComment[];
+    act(() => {
+      props.onDiagnosticsChange([{ title: 'Old diagnostic' } as Diagnostic]);
+      props.onCommentsChange?.(comments);
+      props.onFormatChange?.('revealjs');
+      props.onPreviewModeChange?.({ mode: 'react', format: 'revealjs' });
+      props.onAstChange?.('{"old":true}');
+      props.onSlideChange?.(4);
+      props.onAttributionGeneratingChange?.(true);
+      props.onWasmStatusChange?.('error', 'renderer unavailable');
+      registration?.setAttributionOn(true);
+      registration?.setCommentsMode('hide');
+    });
+    expect(session?.contentVersion).toBe(1);
+
+    act(() => (h.props as PreviewRouterProps).onFileChange(nextFile));
+
+    expect(session?.currentFile).toBe(nextFile);
+    expect(session?.diagnostics).toEqual([]);
+    expect(session?.comments).toEqual([]);
+    expect(session?.outstandingCommentCount).toBe(0);
+    expect(session?.astJson).toBeNull();
+    expect(session?.contentVersion).toBe(0);
+    expect(session?.format).toBeNull();
+    expect(session?.previewMode).toEqual({ mode: 'dom' });
+    expect(session?.currentSlideIndex).toBe(0);
+    expect(session?.attributionGenerating).toBe(false);
+    expect(session?.wasmStatus).toBe('error');
+    expect(session?.wasmError).toBe('renderer unavailable');
+    expect(session?.replay.attributionOn).toBe(true);
+    expect(session?.replay.commentsMode).toBe('hide');
+  });
+
+  it('retains output published by the new file during its mount effects', () => {
+    renderPreview();
+    h.publishOnPath = nextFile.path;
+
+    act(() => (h.props as PreviewRouterProps).onFileChange(nextFile));
+
+    expect(session?.currentFile).toBe(nextFile);
+    expect(session?.diagnostics).toEqual([{ title: 'New file diagnostic' }]);
+    expect(session?.comments).toEqual([{ id: 'new-comment' }]);
+    expect(session?.format).toBe('q2-preview');
+    expect(session?.astJson).toBe('{"new":true}');
+    expect(session?.currentSlideIndex).toBe(2);
+    expect(session?.attributionGenerating).toBe(true);
+  });
+
+  it('does not re-render the preview for diagnostics, comments, or AST updates', () => {
+    render(
+      <ProjectProvider connection={connectionWith()}>
+        <ProjectPreview />
+      </ProjectProvider>,
+    );
+    const props = h.props as PreviewRouterProps;
+    const before = h.renderCount;
+
+    act(() => {
+      props.onDiagnosticsChange([{ title: 'New diagnostic' } as Diagnostic]);
+      props.onCommentsChange?.([{ id: 'new-comment' }] as unknown as RenderComment[]);
+      props.onAstChange?.('{"new":true}');
+    });
+
+    expect(h.renderCount).toBe(before);
+
+    act(() => props.onSlideChange?.(3));
+    expect(h.renderCount).toBe(before + 1);
+    expect((h.props as PreviewRouterProps).currentSlideIndex).toBe(3);
   });
 
   it('forwards the session slide index and the active attribution branch', () => {

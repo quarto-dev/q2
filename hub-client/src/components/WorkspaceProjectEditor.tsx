@@ -19,23 +19,21 @@ import { useProjectFiles } from '../embed/ProjectProvider';
 import type { FileActionAdapters } from '../embed/useFileActions';
 
 export interface WorkspaceProjectEditorProps {
-  project: ProjectEntry;
-  files: FileEntry[];
-  folders?: string[];
-  fileContents: Map<string, string>;
-  binaryFileVersions?: Map<string, number>;
   onDisconnect: () => void;
   onContentOperations: (path: string, changes: EditorContentChange[]) => void;
   route: Route;
   onNavigateToFile: (filePath: string, options?: { anchor?: string; replace?: boolean }) => void;
-  identities?: Record<string, import('@quarto/preview-runtime').ActorIdentity>;
-  captures?: Record<string, import('@quarto/preview-runtime').CaptureRef>;
   executorsOnline?: boolean;
   onRequestExecution?: (path: string) => string | null;
-  isOnline: boolean;
   sessionEphemeral?: boolean;
   banner?: ReactNode;
   userName?: string;
+}
+
+interface ConnectedWorkspaceProjectEditorProps extends WorkspaceProjectEditorProps {
+  project: ProjectEntry;
+  files: FileEntry[];
+  identities?: Record<string, import('@quarto/preview-runtime').ActorIdentity>;
 }
 
 async function commitDocumentImport(
@@ -46,8 +44,13 @@ async function commitDocumentImport(
 }
 
 export default function WorkspaceProjectEditor(props: WorkspaceProjectEditorProps) {
-  const { project: connectedProject, files, identities } = useProjectFiles();
-  const project = connectedProject ?? props.project;
+  const { project, files, identities } = useProjectFiles();
+  if (project === null) return null;
+  return <ConnectedWorkspaceProjectEditor {...props} project={project} files={files} identities={identities} />;
+}
+
+function ConnectedWorkspaceProjectEditor(props: ConnectedWorkspaceProjectEditorProps) {
+  const { project, files, identities } = props;
   const localEditor = isLocalEditor();
   const importEnabled = importAvailable();
   const importFormats = useImportFormats(importEnabled);
@@ -135,6 +138,7 @@ export default function WorkspaceProjectEditor(props: WorkspaceProjectEditorProp
   return (
     <ProjectEditor
       adapters={adapters}
+      mainContentId="main-content"
       sessionEphemeral={!localEditor && props.sessionEphemeral}
       banner={localEditor ? undefined : props.banner}
     />

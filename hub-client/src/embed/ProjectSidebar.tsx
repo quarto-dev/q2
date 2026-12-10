@@ -19,7 +19,11 @@ export interface ProjectSidebarSectionProps {
 
 export function ProjectSidebar({ children, disabled = false }: ProjectSidebarProps) {
   return (
-    <div className={`qh-scope sidebar-sections${disabled ? ' sidebar-sections--disabled' : ''}`}>
+    <div
+      className={`qh-scope sidebar-sections${disabled ? ' sidebar-sections--disabled' : ''}`}
+      inert={disabled}
+      aria-disabled={disabled || undefined}
+    >
       {children}
     </div>
   );

@@ -503,7 +503,7 @@ describe('NewFileDialog', () => {
 
       expect(
         await screen.findByText('Create failed: disk is full', { selector: '.qh-error.inline' }),
-      ).toBeInTheDocument();
+      ).toHaveAttribute('role', 'alert');
       expect(screen.getByRole('dialog')).toBeInTheDocument();
       expect(onClose).not.toHaveBeenCalled();
     });
@@ -525,9 +525,14 @@ describe('NewFileDialog', () => {
       fireEvent.click(create);
       fireEvent.click(create);
       fireEvent.keyDown(input, { key: 'Enter' });
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+      fireEvent.click(document.querySelector('.qh-dialog-backdrop')!);
 
       expect(onCreateTextFile).toHaveBeenCalledTimes(1);
       expect(onClose).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
 
       resolve();
       await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));

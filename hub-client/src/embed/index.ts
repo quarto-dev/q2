@@ -24,6 +24,7 @@ export {
   useProjectPreviewStatus,
   useProjectReplay,
   useProjectSelection,
+  useProjectSlide,
   type ProjectContent as ProjectContentSlice,
   type ProjectContextValue,
   type ProjectEditorIdentity,
@@ -36,6 +37,7 @@ export {
   type ProjectProviderProps,
   type ProjectReplay,
   type ProjectSelection,
+  type ProjectSlide,
 } from './ProjectProvider';
 export {
   ProjectConnectionStatus,
@@ -47,6 +49,7 @@ export {
   ProjectPreview,
   ProjectSyncStatus,
   type CommentsMode,
+  type ProjectDocumentProps,
   type ProjectPreviewProps,
 } from './parts';
 export { ProjectSettings } from './ProjectSettings';

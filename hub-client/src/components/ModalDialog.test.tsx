@@ -10,7 +10,7 @@
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import type { KeyboardEvent } from 'react';
 import ModalDialog from './ModalDialog';
 
@@ -71,11 +71,55 @@ describe('ModalDialog semantics', () => {
 });
 
 describe('ModalDialog keyboard behavior', () => {
+  it('focuses the first focusable element when no child takes focus', () => {
+    renderDialog();
+
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close' }));
+  });
+
+  it('preserves focus taken by an autoFocus child', () => {
+    render(
+      <ModalDialog title="Autofocus dialog" onClose={vi.fn()}>
+        <input aria-label="Preferred field" autoFocus />
+      </ModalDialog>,
+    );
+
+    expect(document.activeElement).toBe(screen.getByLabelText('Preferred field'));
+  });
+
+  it('does not steal focus back after the user moves it', () => {
+    vi.useFakeTimers();
+    try {
+      renderDialog();
+      const second = screen.getByText('Second');
+      second.focus();
+      vi.advanceTimersByTime(500);
+
+      expect(document.activeElement).toBe(second);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('closes on Escape', () => {
     const onClose = vi.fn();
     renderDialog(onClose);
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('prevents and contains handled Escape events', () => {
+    const onClose = vi.fn();
+    const onParentKeyDown = vi.fn();
+    render(
+      <div onKeyDown={onParentKeyDown}>
+        <ModalDialog title="Nested dialog" onClose={onClose} />
+      </div>,
+    );
+
+    expect(fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })).toBe(false);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onParentKeyDown).not.toHaveBeenCalled();
   });
 
   it('forwards other keys to the dialog-specific handler', () => {
@@ -102,7 +146,7 @@ describe('ModalDialog keyboard behavior', () => {
     expect(document.activeElement).toBe(last);
   });
 
-  it('restores focus to the previously focused element on unmount', () => {
+  it('restores focus to the previously focused element on unmount', async () => {
     const trigger = document.createElement('button');
     trigger.textContent = 'Open dialog';
     document.body.appendChild(trigger);
@@ -111,8 +155,55 @@ describe('ModalDialog keyboard behavior', () => {
     const { unmount } = renderDialog();
     unmount();
 
-    expect(document.activeElement).toBe(trigger);
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
     trigger.remove();
+  });
+
+  it('restores focus to the invoker of a nested dialog', async () => {
+    const nested = (open: boolean) => (
+      <ModalDialog title="Outer dialog" onClose={vi.fn()}>
+        <button>Open nested dialog</button>
+        {open && (
+          <ModalDialog title="Nested dialog" onClose={vi.fn()}>
+            <button>Nested action</button>
+          </ModalDialog>
+        )}
+      </ModalDialog>
+    );
+    const view = render(nested(false));
+    const invoker = screen.getByRole('button', { name: 'Open nested dialog' });
+    invoker.focus();
+
+    view.rerender(nested(true));
+    expect(screen.getByRole('dialog', { name: 'Nested dialog' })).not.toBeNull();
+    view.rerender(nested(false));
+
+    await waitFor(() => expect(document.activeElement).toBe(invoker));
+  });
+
+  it('restores the original invoker after replacing a nested dialog', async () => {
+    const nested = (version: number | null) => (
+      <ModalDialog title="Outer dialog" onClose={vi.fn()}>
+        <button>Open nested dialog</button>
+        {version !== null && (
+          <ModalDialog key={version} title={`Nested dialog ${version}`} onClose={vi.fn()}>
+            <button>Nested action {version}</button>
+          </ModalDialog>
+        )}
+      </ModalDialog>
+    );
+    const view = render(nested(null));
+    const invoker = screen.getByRole('button', { name: 'Open nested dialog' });
+    invoker.focus();
+    view.rerender(nested(1));
+    expect(screen.getByRole('dialog', { name: 'Nested dialog 1' })).not.toBeNull();
+
+    view.rerender(nested(2));
+    const replacement = screen.getByRole('dialog', { name: 'Nested dialog 2' });
+    await waitFor(() => expect(replacement.contains(document.activeElement)).toBe(true));
+    view.rerender(nested(null));
+
+    await waitFor(() => expect(document.activeElement).toBe(invoker));
   });
 });
 

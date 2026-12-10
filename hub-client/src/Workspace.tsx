@@ -1043,20 +1043,12 @@ function Workspace({
           >
             <div className="workspace-project-editor">
             <WorkspaceProjectEditor
-              project={project}
-              files={files}
-              folders={folders}
-              fileContents={fileContents}
-              binaryFileVersions={binaryFileVersions}
               onDisconnect={handleDisconnect}
               onContentOperations={handleContentOperations}
               route={route}
               onNavigateToFile={handleEditorNavigateToFile}
-              identities={identities}
-              captures={captures}
               executorsOnline={liveExecutors.length > 0}
               onRequestExecution={requestExecution}
-              isOnline={isOnline}
               sessionEphemeral={previewSession?.allowEdit === false}
               userName={screenName}
               banner={editorBanner}
