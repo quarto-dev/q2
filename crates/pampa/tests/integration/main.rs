@@ -148,6 +148,7 @@ pub mod test_template_integration;
 pub mod test_terminal_output_style;
 pub mod test_trace_buffer_silence;
 pub mod test_trailing_linebreak_commonmark;
+pub mod test_trailing_underscore;
 pub mod test_treesitter_coverage;
 pub mod test_treesitter_refactoring;
 pub mod test_triple_star_block_start;

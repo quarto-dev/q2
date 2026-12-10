@@ -9,7 +9,7 @@
 //! smart typography. Before, each was a Q-2-7 or Q-2-10 parse error.
 //!
 //! The decision is made by the tree-sitter external scanner from the start
-//! of the word (it cannot look behind): see `scan_word_then_apostrophe` in
+//! of the word (it cannot look behind): see `scan_word_literal_tail` in
 //! `crates/tree-sitter-qmd/tree-sitter-markdown/src/scanner.c`. A `'` with
 //! whitespace before it, or after a word the scanner does not recognise
 //! (digit-initial, non-ASCII) keeps its old reading, so those cases still

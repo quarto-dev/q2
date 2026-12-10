@@ -84,7 +84,9 @@ document and may report the next one; expect a few rounds on a long
 document that was never rendered with q2 before.
 
 Word-internal underscores are fine: `snake_case_name` renders as
-written. So does a `*`, `_`, `~` or `^` with whitespace on both sides
+written, and so does a trailing one before punctuation or closing
+markup (`class_,`, `(class_)`, `**class_**`), except inside an open
+`_` emphasis, where it is the closer (`_a class_,`). So does a `*`, `_`, `~` or `^` with whitespace on both sides
 (`a * b * c`), a `~` before a number (`~16 files`), a bare `@` that
 is not a citation (`` `main` @ `6bee9ebe` ``), and an apostrophe
 directly after a word, including a plural possessive (`the engines'

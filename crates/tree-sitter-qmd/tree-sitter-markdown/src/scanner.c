@@ -464,6 +464,12 @@ typedef struct {
     // SINGLE_QUOTE_CLOSE is not a valid symbol even inside a span, because
     // the span's content cannot end in a space. Serialized.
     uint8_t single_quote_depth;
+    // GH #1541: how many underscore emphasis spans (`_` or `__`) are open
+    // at this point of the paragraph, kept like single_quote_depth. Read
+    // by scan_word_literal_tail: a `_` run after a word is literal text
+    // only when none is open, since inside one it may be the closer
+    // (`_emph_,`). Serialized.
+    uint8_t underscore_emphasis_depth;
 
     bool simulate;
 } Scanner;
@@ -513,6 +519,7 @@ static unsigned serialize(Scanner *s, char *buffer) {
     buffer[size++] = (char)s->latex_span_delimiter_length;
     buffer[size++] = (char)s->line_content_column;
     buffer[size++] = (char)s->single_quote_depth;
+    buffer[size++] = (char)s->underscore_emphasis_depth;
     size_t blocks_count = s->open_blocks.size;
     if (blocks_count > 0) {
         memcpy(&buffer[size], s->open_blocks.items,
@@ -538,6 +545,7 @@ static void deserialize(Scanner *s, const char *buffer, unsigned length) {
     s->latex_span_delimiter_length = 0;
     s->line_content_column = 0;
     s->single_quote_depth = 0;
+    s->underscore_emphasis_depth = 0;
     if (length > 0) {
         size_t size = 0;
         s->own_size = length;
@@ -551,6 +559,7 @@ static void deserialize(Scanner *s, const char *buffer, unsigned length) {
         s->latex_span_delimiter_length = (uint8_t)buffer[size++];
         s->line_content_column = (uint8_t)buffer[size++];
         s->single_quote_depth = (uint8_t)buffer[size++];
+        s->underscore_emphasis_depth = (uint8_t)buffer[size++];
         size_t blocks_size = length - size;
         if (blocks_size > 0) {
             size_t blocks_count = blocks_size / sizeof(Block);
@@ -2180,12 +2189,27 @@ static bool is_ascii_alnum(int32_t chr) {
     return is_ascii_alpha(chr) || (chr >= '0' && chr <= '9');
 }
 
+// GH #1541: the same reasoning applies to a `_` run directly after a word.
+// Pandoc never opens emphasis right after a string, so in `class_,`,
+// `(class_)`, `**class_**` or `[class_](url)` the `_` is literal text. Here
+// the internal lexer would stop the pandoc_str at `class` and the `_` would
+// reach parse_thematic_break_underscore, which opens emphasis whenever the
+// `_` is not followed by whitespace. So the word and its trailing run are
+// emitted together as one LITERAL_STR, unless an underscore emphasis is open
+// (Scanner.underscore_emphasis_depth), where the run may be its closer
+// (`_emph_,`). A run followed by whitespace or the end of the line is not
+// matched: parse_thematic_break_underscore already makes that literal. A
+// run followed by a letter or digit (`foo__init__`) is not matched either,
+// keeping the token boundaries PANDOC_REGEX_STR draws there.
+//
 // Reads a word that starts at the lexer (first character must be an ASCII
 // letter; the caller checks). Returns true when the word is immediately
-// followed by a `'` that is not followed by a letter or digit; the lexer is
-// then just past that `'`, and nothing has been mark_end'ed. Returns false
-// otherwise, with the lexer inside or just past the word.
-static bool scan_word_then_apostrophe(TSLexer *lexer) {
+// followed by a `'` that is not followed by a letter or digit, outside a
+// single-quoted span, or by a run of `_` that is followed by neither a
+// letter or digit nor whitespace, outside underscore emphasis. The lexer is
+// then just past the `'` or the run, and nothing has been mark_end'ed.
+// Returns false otherwise, with the lexer inside or just past the word.
+static bool scan_word_literal_tail(Scanner *s, TSLexer *lexer) {
     for (;;) {
         int32_t chr = lexer->lookahead;
         if (is_ascii_alnum(chr) || chr == '-' || chr == '.') {
@@ -2200,27 +2224,39 @@ static bool scan_word_then_apostrophe(TSLexer *lexer) {
                 // point the loop stops on it next and reports no match.
                 continue;
             }
-            return chr == '\'';
+            if (chr == '\'') {
+                return s->single_quote_depth == 0;
+            }
+            if (s->underscore_emphasis_depth > 0) {
+                return false;
+            }
+            while (lexer->lookahead == '_') {
+                lexer->advance(lexer, false);
+            }
+            next = lexer->lookahead;
+            return !is_ascii_alnum(next) && next < 0x80 && next != ' ' &&
+                   next != '\t' && next != '\n' && next != '\r' &&
+                   !lexer->eof(lexer);
         }
         return false;
     }
 }
 
-static bool word_apostrophe_candidate(Scanner *s, TSLexer *lexer,
+static bool word_apostrophe_candidate(TSLexer *lexer,
                                       const bool *valid_symbols) {
     return valid_symbols[LITERAL_STR] &&
-           s->single_quote_depth == 0 &&
            !valid_symbols[LANGUAGE_SPECIFIER] &&
            !valid_symbols[KEY_SPECIFIER] &&
            !valid_symbols[NAKED_VALUE_SPECIFIER] &&
            is_ascii_alpha(lexer->lookahead);
 }
 
-// Inline position (PIPE_TABLE_START not valid): emit `word'` as one
-// LITERAL_STR, or let the internal lexer have the word.
-static bool parse_word_apostrophe(TSLexer *lexer, const bool *valid_symbols) {
+// Inline position (PIPE_TABLE_START not valid): emit `word'` or `word_` as
+// one LITERAL_STR, or let the internal lexer have the word.
+static bool parse_word_apostrophe(Scanner *s, TSLexer *lexer,
+                                  const bool *valid_symbols) {
     (void)(valid_symbols);
-    if (!scan_word_then_apostrophe(lexer)) {
+    if (!scan_word_literal_tail(s, lexer)) {
         return false;
     }
     lexer->mark_end(lexer);
@@ -2237,7 +2273,8 @@ static bool parse_word_apostrophe(TSLexer *lexer, const bool *valid_symbols) {
 // header check from there, and
 //   - if it is a table, emit PIPE_TABLE_START as before (the next scan
 //     call, inside the first cell, handles the word);
-//   - if it is not and the word ends in an apostrophe, emit the zero-width
+//   - if it is not and the word ends in an apostrophe (or a literal `_`
+//     run, GH #1541), emit the zero-width
 //     PARAGRAPH_START so the next scan call is inside `pandoc_paragraph`,
 //     where PIPE_TABLE_START is no longer valid and parse_word_apostrophe
 //     emits the word;
@@ -2253,7 +2290,7 @@ static bool parse_pipe_table_or_word_apostrophe(Scanner *s, TSLexer *lexer,
     uint8_t indentation = s->indentation;
     uint8_t column = s->column;
 
-    bool apostrophe = scan_word_then_apostrophe(lexer);
+    bool apostrophe = scan_word_literal_tail(s, lexer);
     // The line began with a letter, so there is no starting pipe, and the
     // word read so far is content of the first cell.
     if (pipe_table_header_ahead(s, lexer, false)) {
@@ -3486,7 +3523,7 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
     }
     if (lexer->lookahead != '\r' && lexer->lookahead != '\n' &&
         valid_symbols[PIPE_TABLE_START]) {
-        if (word_apostrophe_candidate(s, lexer, valid_symbols)) {
+        if (word_apostrophe_candidate(lexer, valid_symbols)) {
             return parse_pipe_table_or_word_apostrophe(s, lexer, valid_symbols);
         }
         return parse_pipe_table(s, lexer, valid_symbols);
@@ -3504,9 +3541,10 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
         DEBUG_HERE;
         return parse_language_specifier(lexer, valid_symbols);
     }
-    // GH #943: a word followed by an apostrophe, in inline content.
-    if (word_apostrophe_candidate(s, lexer, valid_symbols)) {
-        return parse_word_apostrophe(lexer, valid_symbols);
+    // GH #943 / GH #1541: a word followed by an apostrophe or a literal
+    // `_` run, in inline content.
+    if (word_apostrophe_candidate(lexer, valid_symbols)) {
+        return parse_word_apostrophe(s, lexer, valid_symbols);
     }
 
     // The parser just encountered a line break. Setup the state correspondingly
@@ -4114,11 +4152,25 @@ bool tree_sitter_markdown_external_scanner_scan(void *payload, TSLexer *lexer,
                     scanner->single_quote_depth--;
                 }
                 break;
+            // GH #1541: the same count for underscore emphasis.
+            case EMPHASIS_OPEN_UNDERSCORE:
+            case STRONG_EMPHASIS_OPEN_UNDERSCORE:
+                if (scanner->underscore_emphasis_depth < UINT8_MAX) {
+                    scanner->underscore_emphasis_depth++;
+                }
+                break;
+            case EMPHASIS_CLOSE_UNDERSCORE:
+            case STRONG_EMPHASIS_CLOSE_UNDERSCORE:
+                if (scanner->underscore_emphasis_depth > 0) {
+                    scanner->underscore_emphasis_depth--;
+                }
+                break;
             case LINE_ENDING:
             case PIPE_TABLE_LINE_ENDING:
             case BLOCK_CLOSE:
             case TOKEN_EOF:
                 scanner->single_quote_depth = 0;
+                scanner->underscore_emphasis_depth = 0;
                 break;
             default:
                 break;

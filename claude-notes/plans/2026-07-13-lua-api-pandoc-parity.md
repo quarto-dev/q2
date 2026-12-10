@@ -719,7 +719,7 @@ test exists and breaks, STOP and show it before deleting/updating.
   test-simpletable.lua xfails are now permanent `# DIVERGENCE`
   entries (Track-1 stays 21 xfail — 2 of them permanent; 182
   pass). New integration tests: test_simpletable_constructor_ /
-  test_utils_\{to,from\}_simple_table_raises_divergence_error.
+  test_utils_\{to,from\}\_simple_table_raises_divergence_error.
   E2e: `q2 render` with a SimpleTable-calling filter fails with
   the Q-11-2 message + filter stack traceback (both entry-point
   shapes exercised through the real binary).

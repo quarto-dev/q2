@@ -1,0 +1,160 @@
+================================================================================
+trailing underscore before a comma is a Str (GH #1541)
+================================================================================
+Set class_, then call it.
+--------------------------------------------------------------------------------
+
+(document
+  (section
+    (pandoc_paragraph
+      (pandoc_str)
+      (pandoc_str)
+      (pandoc_str)
+      (pandoc_space)
+      (pandoc_str)
+      (pandoc_space)
+      (pandoc_str)
+      (pandoc_space)
+      (pandoc_str))))
+
+================================================================================
+trailing underscore on the first word of a paragraph (GH #1541)
+================================================================================
+class_, then call it.
+--------------------------------------------------------------------------------
+
+(document
+  (section
+    (pandoc_paragraph
+      (pandoc_str)
+      (pandoc_str)
+      (pandoc_space)
+      (pandoc_str)
+      (pandoc_space)
+      (pandoc_str)
+      (pandoc_space)
+      (pandoc_str))))
+
+================================================================================
+trailing underscore before a closing parenthesis and a period (GH #1541)
+================================================================================
+The argument (class_) is optional. Use class_.
+--------------------------------------------------------------------------------
+
+(document
+  (section
+    (pandoc_paragraph
+      (pandoc_str)
+      (pandoc_space)
+      (pandoc_str)
+      (pandoc_space)
+      (pandoc_str)
+      (pandoc_str)
+      (pandoc_str)
+      (pandoc_space)
+      (pandoc_str)
+      (pandoc_space)
+      (pandoc_str)
+      (pandoc_space)
+      (pandoc_str)
+      (pandoc_str)
+      (pandoc_str))))
+
+================================================================================
+trailing underscore run before punctuation is a Str (GH #1541)
+================================================================================
+a for__, b
+--------------------------------------------------------------------------------
+
+(document
+  (section
+    (pandoc_paragraph
+      (pandoc_str)
+      (pandoc_str)
+      (pandoc_str)
+      (pandoc_space)
+      (pandoc_str))))
+
+================================================================================
+trailing underscore inside strong emphasis (GH #1541)
+================================================================================
+**class_**
+--------------------------------------------------------------------------------
+
+(document
+  (section
+    (pandoc_paragraph
+      (pandoc_strong
+        (strong_emphasis_delimiter)
+        (pandoc_str)
+        (strong_emphasis_delimiter)))))
+
+================================================================================
+trailing underscore inside link and span text (GH #1541)
+================================================================================
+[class_](https://example.com) and [class_]{.x}
+--------------------------------------------------------------------------------
+
+(document
+  (section
+    (pandoc_paragraph
+      (pandoc_span
+        (content
+          (pandoc_str))
+        (target
+          (url)))
+      (pandoc_space)
+      (pandoc_str)
+      (pandoc_space)
+      (pandoc_span
+        (content
+          (pandoc_str))
+        (attribute_specifier
+          (commonmark_specifier
+            (attribute_class)))))))
+
+================================================================================
+trailing underscore still closes open underscore emphasis (GH #1541)
+================================================================================
+_emph_, and _a class_, b
+--------------------------------------------------------------------------------
+
+(document
+  (section
+    (pandoc_paragraph
+      (pandoc_emph
+        (emphasis_delimiter)
+        (pandoc_str)
+        (emphasis_delimiter))
+      (pandoc_str)
+      (pandoc_space)
+      (pandoc_str)
+      (pandoc_emph
+        (emphasis_delimiter)
+        (pandoc_str)
+        (pandoc_space)
+        (pandoc_str)
+        (emphasis_delimiter))
+      (pandoc_str)
+      (pandoc_space)
+      (pandoc_str))))
+
+================================================================================
+trailing double underscore still closes open strong emphasis (GH #1541)
+================================================================================
+__a class__, b
+--------------------------------------------------------------------------------
+
+(document
+  (section
+    (pandoc_paragraph
+      (pandoc_strong
+        (strong_emphasis_delimiter)
+        (pandoc_str)
+        (pandoc_space)
+        (pandoc_str)
+        (strong_emphasis_delimiter))
+      (pandoc_str)
+      (pandoc_space)
+      (pandoc_str))))
+
