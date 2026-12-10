@@ -39,9 +39,9 @@ pub enum PublishTarget {
     ///
     /// Credentials come from --server/--api-key, else CONNECT_SERVER +
     /// CONNECT_API_KEY, else an account saved by Quarto 1 or a server
-    /// saved by rsconnect-python (`rsconnect add`; set
-    /// QUARTO_NO_RSCONNECT_PYTHON=1 to ignore those). Options can also
-    /// be set under `publish: posit-connect:` in _quarto.yml.
+    /// saved by the posit CLI (`posit connect login` or `posit connect
+    /// add`; set QUARTO_NO_POSIT_CLI=1 to ignore those). Options can
+    /// also be set under `publish: posit-connect:` in _quarto.yml.
     #[command(name = "posit-connect", visible_alias = "connect")]
     PositConnect(PositConnectArgs),
 

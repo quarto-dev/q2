@@ -213,9 +213,9 @@ mod tests {
     #[test]
     fn error_catalog_has_q_29_publish_codes() {
         for (code, title) in [
-            ("Q-29-1", "Using rsconnect-python Credentials"),
-            ("Q-29-2", "rsconnect-python Server List Unreadable"),
-            ("Q-29-3", "rsconnect-python TLS Settings Ignored"),
+            ("Q-29-1", "Using posit CLI Credentials"),
+            ("Q-29-2", "posit CLI Server List Unreadable"),
+            ("Q-29-3", "posit CLI TLS Settings Ignored"),
         ] {
             let info = ERROR_CATALOG
                 .get(code)

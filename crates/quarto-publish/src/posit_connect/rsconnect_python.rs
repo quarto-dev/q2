@@ -1,10 +1,14 @@
-//! Servers saved by rsconnect-python (`rsconnect add`).
+//! Servers saved by the posit CLI (`posit connect add`, `posit connect
+//! login`) and by rsconnect-python (`rsconnect add`, `rsconnect login`).
 //!
-//! rsconnect-python keeps them in `servers.json`, under a per-platform
-//! config directory (`rsconnect/metadata.py`, `config_dirname`). q2
-//! reads this file, never writes it, and uses only the entries that
-//! hold a Posit Connect API key. Plan:
-//! `claude-notes/plans/2026-12-09-connect-rsconnect-python-credentials.md`.
+//! The posit CLI wraps rsconnect-python, so both keep their servers in
+//! rsconnect-python's `servers.json`, under a per-platform config
+//! directory (`rsconnect/metadata.py`, `config_dirname`). q2 reads this
+//! file and never writes it. It uses the Posit Connect entries that
+//! hold an API key or an OAuth login; the token for a login comes from
+//! `posit connect token` ([`super::posit_cli`]). Plans:
+//! `claude-notes/plans/2026-12-09-connect-rsconnect-python-credentials.md`,
+//! `claude-notes/plans/2026-12-10-connect-posit-cli.md`.
 //!
 //! The file is a JSON object keyed by nickname:
 //!
@@ -14,17 +18,17 @@
 //!             "default": true } }
 //! ```
 //!
-//! It also holds Connect Cloud, Snowflake, shinyapps.io and Connect
-//! OAuth-login entries. rsconnect-python tells them apart by which keys
-//! are present (`ServerStore.set`), and so does [`read_servers`].
+//! It also holds Connect Cloud, Snowflake and shinyapps.io entries.
+//! rsconnect-python tells the kinds apart by which keys are present
+//! (`ServerStore.set`), and so does [`read_servers`].
 
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
 /// Setting this environment variable to any non-empty value stops q2
-/// from reading rsconnect-python's servers.
-pub const DISABLE_ENV: &str = "QUARTO_NO_RSCONNECT_PYTHON";
+/// from reading the posit CLI's servers and from running `posit`.
+pub const DISABLE_ENV: &str = "QUARTO_NO_POSIT_CLI";
 
 /// The platform rules of `metadata.config_dirname`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,46 +108,40 @@ pub fn servers_file_from_process() -> Option<PathBuf> {
     config_dir_from(Platform::current(), &env, dirs::home_dir()).map(|d| servers_path(&d))
 }
 
-/// One usable entry: a Posit Connect server with an API key.
+/// How a saved Connect server authenticates.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ServerAuth {
+    /// An API key, saved in the file.
+    ApiKey(String),
+    /// An OAuth login, whose tokens are in the OS keyring;
+    /// `posit connect token` prints them.
+    OauthLogin,
+}
+
+/// One usable entry: a Posit Connect server with an API key or an
+/// OAuth login.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RsconnectServer {
     pub nickname: String,
     pub url: String,
-    pub api_key: String,
+    pub auth: ServerAuth,
     /// `insecure: true` (skip TLS verification). q2 does not apply it.
     pub insecure: bool,
     /// A `ca_cert` (PEM contents) is set. q2 does not apply it.
     pub has_ca_cert: bool,
-    /// Marked as rsconnect-python's default server.
+    /// Marked as the default server.
     pub default: bool,
 }
 
-/// A Connect entry with an OAuth login and no API key, which q2 cannot
-/// use yet; kept so an error can name it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OauthOnlyServer {
-    pub nickname: String,
-    pub url: String,
-}
-
-/// What [`read_servers`] found.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct RsconnectServers {
-    /// Usable entries, sorted by nickname.
-    pub servers: Vec<RsconnectServer>,
-    /// OAuth-login Connect entries, sorted by nickname.
-    pub oauth_only: Vec<OauthOnlyServer>,
-}
-
-/// Read rsconnect-python's `servers.json`. A missing file is no
-/// servers. `Err` when the file exists but can't be read or isn't a
+/// Read `servers.json`: its usable entries, sorted by nickname. A
+/// missing file is no servers. `Err` when the file exists but can't be read or isn't a
 /// JSON object; the caller warns (Q-29-2) and goes on without it. An
 /// entry with an unexpected shape is skipped on its own.
-pub fn read_servers(path: &Path) -> Result<RsconnectServers, String> {
+pub fn read_servers(path: &Path) -> Result<Vec<RsconnectServer>, String> {
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(RsconnectServers::default());
+            return Ok(Vec::new());
         }
         Err(e) => return Err(format!("could not read it: {e}")),
     };
@@ -151,28 +149,27 @@ pub fn read_servers(path: &Path) -> Result<RsconnectServers, String> {
 }
 
 /// [`read_servers`] on the file's contents.
-pub fn parse_servers(text: &str) -> Result<RsconnectServers, String> {
+pub fn parse_servers(text: &str) -> Result<Vec<RsconnectServer>, String> {
     let value: Value =
         serde_json::from_str(text).map_err(|e| format!("it is not valid JSON: {e}"))?;
     let Value::Object(entries) = value else {
         return Err("it is not a JSON object of saved servers".to_string());
     };
-    let mut found = RsconnectServers::default();
-    for (key, entry) in &entries {
-        let Value::Object(entry) = entry else {
-            continue;
-        };
-        classify(key, entry, &mut found);
-    }
-    found.servers.sort_by(|a, b| a.nickname.cmp(&b.nickname));
-    found.oauth_only.sort_by(|a, b| a.nickname.cmp(&b.nickname));
+    let mut found: Vec<RsconnectServer> = entries
+        .iter()
+        .filter_map(|(key, entry)| match entry {
+            Value::Object(entry) => classify(key, entry),
+            _ => None,
+        })
+        .collect();
+    found.sort_by(|a, b| a.nickname.cmp(&b.nickname));
     Ok(found)
 }
 
-/// Sort one entry into `found`, following the marker keys
-/// `ServerStore.set` writes (Snowflake, then Connect Cloud, then an API
-/// key, then an OAuth login; anything else is shinyapps.io).
-fn classify(key: &str, entry: &Map<String, Value>, found: &mut RsconnectServers) {
+/// The usable server an entry describes, if any, following the marker
+/// keys `ServerStore.set` writes (Snowflake, then Connect Cloud, then an
+/// API key, then an OAuth login; anything else is shinyapps.io).
+fn classify(key: &str, entry: &Map<String, Value>) -> Option<RsconnectServer> {
     let string = |name: &str| {
         entry
             .get(name)
@@ -181,27 +178,24 @@ fn classify(key: &str, entry: &Map<String, Value>, found: &mut RsconnectServers)
     };
     let present = |name: &str| entry.get(name).is_some_and(|v| !v.is_null());
     if present("snowflake_connection_name") || present("connect_cloud_account_name") {
-        return;
+        return None;
     }
-    let Some(url) = string("url") else {
-        return;
-    };
-    let nickname = string("name").unwrap_or(key).to_string();
-    if let Some(api_key) = string("api_key") {
-        found.servers.push(RsconnectServer {
-            nickname,
-            url: url.to_string(),
-            api_key: api_key.to_string(),
-            insecure: entry.get("insecure").and_then(Value::as_bool) == Some(true),
-            has_ca_cert: string("ca_cert").is_some(),
-            default: entry.get("default").and_then(Value::as_bool) == Some(true),
-        });
+    let url = string("url")?;
+    let auth = if let Some(api_key) = string("api_key") {
+        ServerAuth::ApiKey(api_key.to_string())
     } else if string("oauth_client_id").is_some() {
-        found.oauth_only.push(OauthOnlyServer {
-            nickname,
-            url: url.to_string(),
-        });
-    }
+        ServerAuth::OauthLogin
+    } else {
+        return None;
+    };
+    Some(RsconnectServer {
+        nickname: string("name").unwrap_or(key).to_string(),
+        url: url.to_string(),
+        auth,
+        insecure: entry.get("insecure").and_then(Value::as_bool) == Some(true),
+        has_ca_cert: string("ca_cert").is_some(),
+        default: entry.get("default").and_then(Value::as_bool) == Some(true),
+    })
 }
 
 #[cfg(test)]
@@ -321,7 +315,8 @@ mod tests {
       "snow": {"name": "snow", "url": "https://x.snowflakecomputing.app",
                "snowflake_connection_name": "conn", "api_key": "k-snow"},
       "sso": {"name": "sso", "url": "https://sso.example.com",
-              "oauth_client_id": "cid", "insecure": false, "ca_cert": null},
+              "oauth_client_id": "cid", "insecure": true, "ca_cert": null,
+              "default": true},
       "shiny": {"name": "shiny", "url": "https://api.shinyapps.io",
                 "account_name": "ann", "token": "t", "secret": "s"},
       "future": {"name": "future", "url": "https://f.example.com",
@@ -331,28 +326,32 @@ mod tests {
     }"#;
 
     #[test]
-    fn only_connect_api_key_entries_are_used() {
+    fn only_connect_api_key_and_oauth_entries_are_used() {
         let found = parse_servers(MIXED).unwrap();
-        let names: Vec<&str> = found.servers.iter().map(|s| s.nickname.as_str()).collect();
-        assert_eq!(names, vec!["dev", "future", "prod"]);
-        let prod = &found.servers[2];
+        let names: Vec<&str> = found.iter().map(|s| s.nickname.as_str()).collect();
+        assert_eq!(names, vec!["dev", "future", "prod", "sso"]);
+        let prod = &found[2];
         assert_eq!(prod.url, "https://connect.example.com");
-        assert_eq!(prod.api_key, "k-prod");
+        assert_eq!(prod.auth, ServerAuth::ApiKey("k-prod".into()));
         assert!(prod.default && !prod.insecure && !prod.has_ca_cert);
-        let dev = &found.servers[0];
+        let dev = &found[0];
         assert!(dev.insecure && dev.has_ca_cert && !dev.default);
         assert_eq!(
-            found.oauth_only,
-            vec![OauthOnlyServer {
+            found[3],
+            RsconnectServer {
                 nickname: "sso".into(),
-                url: "https://sso.example.com".into()
-            }]
+                url: "https://sso.example.com".into(),
+                auth: ServerAuth::OauthLogin,
+                insecure: true,
+                has_ca_cert: false,
+                default: true,
+            }
         );
     }
 
     #[test]
     fn empty_object_and_unparseable_files() {
-        assert_eq!(parse_servers("{}").unwrap(), RsconnectServers::default());
+        assert_eq!(parse_servers("{}").unwrap(), Vec::new());
         assert!(
             parse_servers("{not json")
                 .unwrap_err()
@@ -370,8 +369,8 @@ mod tests {
     fn missing_file_is_no_servers() {
         let dir = tempfile::TempDir::new().unwrap();
         let path = servers_path(dir.path());
-        assert_eq!(read_servers(&path).unwrap(), RsconnectServers::default());
+        assert_eq!(read_servers(&path).unwrap(), Vec::new());
         std::fs::write(&path, MIXED).unwrap();
-        assert_eq!(read_servers(&path).unwrap().servers.len(), 3);
+        assert_eq!(read_servers(&path).unwrap().len(), 4);
     }
 }

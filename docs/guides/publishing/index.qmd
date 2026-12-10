@@ -87,26 +87,39 @@ as a build failure.
 
 ## Posit Connect credentials
 
-`quarto publish posit-connect` looks for a Posit Connect server and API
-key in this order:
+`quarto publish posit-connect` looks for a Posit Connect server and
+credentials in this order:
 
 1. `--server` and `--api-key` on the command line;
 2. the `CONNECT_SERVER` and `CONNECT_API_KEY` environment variables;
-3. saved credentials: accounts saved by Quarto 1, and servers saved by
-   [rsconnect-python](https://docs.posit.co/rsconnect-python/) with
-   `rsconnect add`.
+3. saved credentials: accounts saved by Quarto 1, and servers saved with
+   the [posit CLI](https://docs.posit.co/connect/user/publishing-cli/).
+
+The easiest way to set up a server is to sign in to it once with the posit
+CLI:
+
+```bash
+posit connect login --server https://connect.example.com
+```
+
+Quarto then gets an access token from `posit connect token` each time it
+publishes, so the `posit` command must be on your `PATH`. A server saved with
+an API key (`posit connect add --api-key`) works too. Servers saved with
+rsconnect-python (`rsconnect add`) are used as well, since the posit CLI shares
+its list of servers.
 
 When the content was published before, only a credential for the server
 it was published to is used. If several saved credentials could be used,
-the one rsconnect-python marks as its default (`rsconnect add --default`)
-wins; otherwise pass `--server` to choose.
+the one the posit CLI marks as its default wins (`posit connect login` marks
+the server it signs in to; `posit connect server set-default` changes it);
+otherwise pass `--server` to choose.
 
-When the key comes from rsconnect-python, Quarto says so with an
+When the credential comes from the posit CLI, Quarto says so with an
 informational message, [`Q-29-1`](../../errors/publish/Q-29-1.qmd). Turn
 it off with `diagnostics: {Q-29-1: off}` in `_quarto.yml`, or pass
 `--quiet`, which hides informational messages and progress but keeps
-warnings and errors. To stop Quarto from reading rsconnect-python's
-servers at all, set `QUARTO_NO_RSCONNECT_PYTHON=1`.
+warnings and errors. To stop Quarto from using the posit CLI's servers at
+all, set `QUARTO_NO_POSIT_CLI=1`.
 
 ## More
 

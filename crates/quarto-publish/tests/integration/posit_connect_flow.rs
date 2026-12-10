@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use quarto_publish::host::{HttpBody, HttpRequest, HttpResponse, PublishHost};
+use quarto_publish::posit_connect::posit_cli::{PositTokenError, PositTokenSource};
 use quarto_publish::posit_connect::{CredentialEnvironment, PositConnectProvider};
 use quarto_publish::renderer::{PublishRenderFlags, PublishRenderer, SourceInput, SourceInventory};
 use quarto_publish::types::{
@@ -41,6 +42,9 @@ struct FakeState {
     /// Task polls to answer, in order.
     task_polls: VecDeque<serde_json::Value>,
     user_role: String,
+    /// Authorization headers `GET user` accepts; empty means only
+    /// `Key {KEY}`.
+    accepted_auth: Vec<String>,
     events: Vec<PublishEvent>,
     opened: Vec<String>,
 }
@@ -134,7 +138,13 @@ impl PublishHost for FakeConnect {
         let segments: Vec<&str> = path.split(['/', '?']).collect();
         Ok(match (req.method.as_str(), segments.as_slice()) {
             ("GET", ["user"]) => {
-                if req.header_value("Authorization") != Some(&format!("Key {KEY}")) {
+                let given = req.header_value("Authorization").unwrap_or_default();
+                let accepted = if s.accepted_auth.is_empty() {
+                    given == format!("Key {KEY}")
+                } else {
+                    s.accepted_auth.iter().any(|a| a == given)
+                };
+                if !accepted {
                     return Ok(json(401, serde_json::json!({"error": "bad key"})));
                 }
                 let role = s.user_role.clone();
@@ -273,6 +283,7 @@ fn env_credentials() -> CredentialEnvironment {
         api_key: Some(KEY.into()),
         accounts_file: None,
         rsconnect_servers_file: None,
+        posit_tokens: None,
     }
 }
 
@@ -667,7 +678,7 @@ fn no_render_is_refused_in_rendered_mode_and_harmless_in_source_mode() {
     assert_eq!(*f.renderer.calls.lock().unwrap(), 0);
 }
 
-// ── rsconnect-python's saved servers ───────────────────────────────
+// ── servers saved by the posit CLI (rsconnect-python's store) ──────
 
 /// A credential environment with only a `servers.json` (no environment
 /// variables, no Q1 accounts).
@@ -679,11 +690,12 @@ fn rsconnect_env(dir: &std::path::Path, servers_json: &str) -> CredentialEnviron
         api_key: None,
         accounts_file: None,
         rsconnect_servers_file: Some(path),
+        posit_tokens: None,
     }
 }
 
 #[test]
-fn publishes_with_a_server_saved_by_rsconnect_python() {
+fn publishes_with_an_api_key_saved_by_the_posit_cli() {
     let f = fixture();
     std::fs::create_dir_all(&f.project).unwrap();
     let host = FakeConnect::new();
@@ -735,7 +747,7 @@ fn an_unreadable_servers_json_is_a_warning_not_a_failure() {
 }
 
 #[test]
-fn environment_credentials_emit_no_rsconnect_info() {
+fn environment_credentials_emit_no_posit_cli_info() {
     let f = fixture();
     std::fs::create_dir_all(&f.project).unwrap();
     let host = FakeConnect::new();
@@ -749,4 +761,156 @@ fn environment_credentials_emit_no_rsconnect_info() {
     };
     publish_with_env(&f, &host, env, serde_json::json!({}), ux()).unwrap();
     assert!(host.diagnostic_codes().is_empty());
+}
+
+// ── OAuth logins saved by `posit connect login` ────────────────────
+
+/// A `servers.json` holding one OAuth login, `sso`, for [`SERVER`].
+const OAUTH_SERVERS: &str = r#"{"sso": {"name": "sso", "url": "https://connect.example",
+    "oauth_client_id": "cid", "insecure": false, "ca_cert": null}}"#;
+
+/// Stands in for `posit connect token`: hands out `tokens` in order and
+/// records each call as `(nickname, refresh)`.
+#[derive(Debug, Default)]
+struct FakeTokens {
+    tokens: Mutex<VecDeque<Result<String, PositTokenError>>>,
+    calls: Mutex<Vec<(String, bool)>>,
+}
+
+impl FakeTokens {
+    fn new(tokens: Vec<Result<String, PositTokenError>>) -> Arc<Self> {
+        Arc::new(Self {
+            tokens: Mutex::new(tokens.into()),
+            calls: Mutex::new(Vec::new()),
+        })
+    }
+
+    fn calls(&self) -> Vec<(String, bool)> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+impl PositTokenSource for FakeTokens {
+    fn token(&self, nickname: &str, refresh: bool) -> Result<String, PositTokenError> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push((nickname.to_string(), refresh));
+        self.tokens
+            .lock()
+            .unwrap()
+            .pop_front()
+            .expect("no more fake tokens")
+    }
+}
+
+fn oauth_env(dir: &std::path::Path, tokens: Arc<FakeTokens>) -> CredentialEnvironment {
+    CredentialEnvironment {
+        posit_tokens: Some(tokens),
+        ..rsconnect_env(dir, OAUTH_SERVERS)
+    }
+}
+
+#[test]
+fn publishes_with_an_oauth_login_saved_by_the_posit_cli() {
+    let f = fixture();
+    std::fs::create_dir_all(&f.project).unwrap();
+    let host = FakeConnect::new();
+    host.state().accepted_auth = vec!["Bearer tok-1".into()];
+    let tokens = FakeTokens::new(vec![Ok("tok-1".into())]);
+    let env = oauth_env(f._dir.path(), tokens.clone());
+    publish_with_env(&f, &host, env, serde_json::json!({}), ux()).unwrap();
+    assert_eq!(tokens.calls(), vec![("sso".to_string(), false)]);
+    let auth = host.state().auth.clone();
+    assert!(auth.len() > 3, "{auth:?}");
+    assert!(
+        auth.iter().all(|a| a.as_deref() == Some("Bearer tok-1")),
+        "{auth:?}"
+    );
+    assert_eq!(host.diagnostic_codes(), vec!["Q-29-1"]);
+}
+
+#[test]
+fn a_refused_oauth_token_is_refreshed_once() {
+    let f = fixture();
+    std::fs::create_dir_all(&f.project).unwrap();
+    let host = FakeConnect::new();
+    host.state().accepted_auth = vec!["Bearer fresh".into()];
+    let tokens = FakeTokens::new(vec![Ok("stale".into()), Ok("fresh".into())]);
+    let env = oauth_env(f._dir.path(), tokens.clone());
+    publish_with_env(&f, &host, env, serde_json::json!({}), ux()).unwrap();
+    assert_eq!(
+        tokens.calls(),
+        vec![("sso".to_string(), false), ("sso".to_string(), true)]
+    );
+    let auth = host.state().auth.clone();
+    assert_eq!(auth[0].as_deref(), Some("Bearer stale"));
+    assert!(
+        auth[1..]
+            .iter()
+            .all(|a| a.as_deref() == Some("Bearer fresh")),
+        "{auth:?}"
+    );
+}
+
+#[test]
+fn a_refreshed_token_that_is_refused_too_is_unauthorized() {
+    let f = fixture();
+    std::fs::create_dir_all(&f.project).unwrap();
+    let host = FakeConnect::new();
+    host.state().accepted_auth = vec!["Bearer never".into()];
+    let tokens = FakeTokens::new(vec![Ok("a".into()), Ok("b".into())]);
+    let env = oauth_env(f._dir.path(), tokens.clone());
+    let err = publish_with_env(&f, &host, env, serde_json::json!({}), ux()).unwrap_err();
+    assert!(matches!(err, PublishError::Unauthorized { .. }), "{err}");
+    assert_eq!(tokens.calls().len(), 2);
+    assert_eq!(host.requests(), vec!["GET user", "GET user"]);
+}
+
+#[test]
+fn an_oauth_login_that_must_sign_in_again_names_posit_connect_login() {
+    let f = fixture();
+    std::fs::create_dir_all(&f.project).unwrap();
+    let host = FakeConnect::new();
+    let tokens = FakeTokens::new(vec![Err(PositTokenError::LoginRequired(
+        "Error: refresh token expired".into(),
+    ))]);
+    let env = oauth_env(f._dir.path(), tokens);
+    let err = publish_with_env(&f, &host, env, serde_json::json!({}), ux()).unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(matches!(err, PublishError::Unauthorized { .. }), "{msg}");
+    assert!(
+        msg.contains("posit connect login --server https://connect.example"),
+        "{msg}"
+    );
+    assert!(host.requests().is_empty());
+}
+
+#[test]
+fn an_oauth_login_without_the_posit_cli_is_explained() {
+    let f = fixture();
+    std::fs::create_dir_all(&f.project).unwrap();
+    let host = FakeConnect::new();
+    let tokens = FakeTokens::new(vec![Err(PositTokenError::NotInstalled)]);
+    let env = oauth_env(f._dir.path(), tokens);
+    let err = publish_with_env(&f, &host, env, serde_json::json!({}), ux()).unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("`posit`") && msg.contains("--api-key"),
+        "{msg}"
+    );
+}
+
+#[test]
+fn an_oauth_login_is_not_used_when_posit_is_turned_off() {
+    let f = fixture();
+    std::fs::create_dir_all(&f.project).unwrap();
+    let host = FakeConnect::new();
+    // `posit_tokens: None` is what QUARTO_NO_POSIT_CLI gives (together
+    // with not reading servers.json at all); with the file still read,
+    // the login is named but cannot be used.
+    let env = rsconnect_env(f._dir.path(), OAUTH_SERVERS);
+    let err = publish_with_env(&f, &host, env, serde_json::json!({}), ux()).unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains("sso (posit CLI)"), "{msg}");
 }
