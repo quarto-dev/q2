@@ -26,16 +26,16 @@ WASM rebuild is needed for a changelog-only edit.
 ### 2026-12-10
 
 - [`51d1a0220`](https://github.com/quarto-dev/q2/commits/51d1a0220): Comments in the preview editor can now be edited from their bubble with the new edit button
-- [`b331a335b`](https://github.com/quarto-dev/q2/commits/b331a335b): Embedded hosts can now compose the editor from reusable parts with isolated styles, accessible controls, and browser-verified preview editing and collaboration
+- [`708494bc9`](https://github.com/quarto-dev/q2/commits/708494bc9): Embedded hosts can now compose the editor from reusable parts with isolated styles, accessible controls, and browser-verified preview editing and collaboration
 
 ### 2026-12-09
 
 - [`f3d5906b6`](https://github.com/quarto-dev/q2/commits/f3d5906b6): `build:wasm` skips the build when CI restored the WASM from cache
-- [`14e78c51c`](https://github.com/quarto-dev/q2/commits/14e78c51c): Embedded hosts can now compose the full editor or selected sections, with responsive container layouts, accessible sidebar disclosures, and fewer unnecessary chrome updates
-- [`c90c75fa9`](https://github.com/quarto-dev/q2/commits/c90c75fa9): Embedded editor parts now share document, preview, outline, and history behavior, with labelled empty states and unresolved project links rendered as text when file creation is unavailable
-- [`8a87c41e4`](https://github.com/quarto-dev/q2/commits/8a87c41e4): File creation, import, upload, move, and deletion now share consistent in-app confirmation and error feedback across the editor and embedded components
-- [`3134105d6`](https://github.com/quarto-dev/q2/commits/3134105d6): The editor now restores cursor, selection, scroll, and folding when switching files or branches or leaving fullscreen, and shares project session state across embedded components
-- [`5bbd5f73e`](https://github.com/quarto-dev/q2/commits/5bbd5f73e): Editor split panes can now be resized with the keyboard, and fullscreen preview moves focus into the preview and restores it to the header on exit
+- [`5dae90da9`](https://github.com/quarto-dev/q2/commits/5dae90da9): Embedded hosts can now compose the full editor or selected sections, with responsive container layouts, accessible sidebar disclosures, and fewer unnecessary chrome updates
+- [`4269da984`](https://github.com/quarto-dev/q2/commits/4269da984): Embedded editor parts now share document, preview, outline, and history behavior, with labelled empty states and unresolved project links rendered as text when file creation is unavailable
+- [`0c88c826f`](https://github.com/quarto-dev/q2/commits/0c88c826f): File creation, import, upload, move, and deletion now share consistent in-app confirmation and error feedback across the editor and embedded components
+- [`16378fbc6`](https://github.com/quarto-dev/q2/commits/16378fbc6): The editor now restores cursor, selection, scroll, and folding when switching files or branches or leaving fullscreen, and shares project session state across embedded components
+- [`41941314e`](https://github.com/quarto-dev/q2/commits/41941314e): Editor split panes can now be resized with the keyboard, and fullscreen preview moves focus into the preview and restores it to the header on exit
 
 ### 2026-12-07
 
