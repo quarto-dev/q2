@@ -113,6 +113,13 @@ threads-required = "num-cpus"
 filter = "package(quarto) & binary(integration) & test(/^tex_engines::.*tectonic/)"
 test-group = "tectonic-shared-cache"
 
+# The three longest tests run 9-17 minutes each and cannot be split across
+# threads. Starting them first keeps them from becoming the tail of the run;
+# without this, the two knitr ones started 20 minutes in (bd-tkd3yg6p).
+[[profile.default.overrides]]
+filter = "(package(quarto) & binary(integration) & test(=smoke_all::smoke_all)) | (package(quarto-core) & binary(integration) & test(/^knitr_corpus_control::/))"
+priority = 100
+
 # Windows: Jupyter and knitr tests that hang there (kernel or R start-up never completes) stall the
 # whole job until GitHub's six-hour limit, because nextest has no timeout by default. CI run
 # 46814603958 stalled at 17296 of 21484 tests on these. A hung test is killed after four minutes
