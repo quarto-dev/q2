@@ -168,3 +168,72 @@ export function appendCommentToBlock(source: BlockNode, comment: SpanInline): Bl
     }
     return null;
 }
+
+/**
+ * The comment input's text for a comment's inlines, the inverse of
+ * `commentTextToInlines`: `LineBreak` → new line, `Space`/`SoftBreak` →
+ * space. Formatting (emphasis, links, …) is flattened to its text, since
+ * the input edits plain text only.
+ */
+export function commentInlinesToText(inlines: InlineNode[]): string {
+    let out = '';
+    const walk = (x: unknown) => {
+        if (Array.isArray(x)) {
+            x.forEach(walk);
+            return;
+        }
+        if (!x || typeof x !== 'object' || !('t' in x)) return;
+        const node = x as { t: string; c?: unknown };
+        if (node.t === 'Str') out += node.c as string;
+        else if (node.t === 'Space' || node.t === 'SoftBreak') out += ' ';
+        else if (node.t === 'LineBreak') out += '\n';
+        else if (node.t === 'Code') out += (node.c as [unknown, string])[1];
+        else walk(node.c);
+    };
+    walk(inlines);
+    return out;
+}
+
+/**
+ * Replace the content of the index-th comment span (counting comment
+ * spans only, in order across `slots`) with `inlines`. The span keeps its
+ * place and attributes. Mutates `slots`; false when there is no such
+ * comment.
+ */
+export function replaceCommentContent(
+    slots: InlineNode[][],
+    index: number,
+    inlines: InlineNode[],
+): boolean {
+    let seen = -1;
+    for (const slot of slots) {
+        for (const n of slot) {
+            if (isComment(n) && ++seen === index) {
+                (n as SpanInline).c[1] = inlines;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/**
+ * Return a copy of `source` (a block's source node) with the content of
+ * its index-th comment replaced by `inlines`, counting comments the way
+ * the bubble lists them (across a comment container's paragraphs). Null
+ * when the block has no such comment. The input is not mutated.
+ */
+export function editCommentInBlock(
+    source: BlockNode,
+    index: number,
+    inlines: InlineNode[],
+): BlockNode | null {
+    const modified = structuredClone(source);
+    const slot = inlineSlot(modified);
+    const slots = slot
+        ? [slot]
+        : isCommentContainer(modified)
+          ? (modified as DivBlock).c[1].map(inlineSlot).filter((s): s is InlineNode[] => s !== null)
+          : [];
+    return replaceCommentContent(slots, index, inlines) ? modified : null;
+}

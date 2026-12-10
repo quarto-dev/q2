@@ -20,7 +20,7 @@
  * underline so the association reads without hovering; hovering the
  * span anywhere reveals the chrome (blocks use their right half only).
  *
- * Adds and resolves commit through the ENCLOSING BLOCK: inlines are not
+ * Adds, edits and resolves commit through the ENCLOSING BLOCK: inlines are not
  * in the source index, so the span resolves the block it sits in
  * (`EnclosingBlockContext`) to its source node, then finds itself
  * inside that node by source-range value (the same by-value
@@ -50,6 +50,7 @@ import {
     commentLineBreaksAllowed,
     commentTextToInlines,
     makeCommentSpan,
+    replaceCommentContent,
 } from '../../utils/commentEdits';
 
 /** Class the rendered copy of a commented span carries (styled in CommentBlock's injected rules). */
@@ -186,6 +187,14 @@ export const CommentInline = (args: NodeArgs<InlineNode>) => {
         edit.commitSubtreeEdit(JSON.stringify(found.sourceEntry), found.modified, COMMENT_EDIT);
     };
 
+    const editCommentAtIndex = (index: number, text: string) => {
+        const inlines = commentTextToInlines(text, { allowLineBreaks });
+        if (inlines.length === 0) return;
+        const found = locate();
+        if (!found || !replaceCommentContent([found.target.c[1]], index, inlines)) return;
+        edit.commitSubtreeEdit(JSON.stringify(found.sourceEntry), found.modified, COMMENT_EDIT);
+    };
+
     const resolveCommentAtIndex = (index: number) => {
         const found = locate();
         if (!found) return;
@@ -210,6 +219,7 @@ export const CommentInline = (args: NodeArgs<InlineNode>) => {
             placement="margin"
             claimInitialOpen={claimInitialOpen}
             addComment={addComment}
+            editCommentAtIndex={editCommentAtIndex}
             resolveCommentAtIndex={resolveCommentAtIndex}
             allowLineBreaks={allowLineBreaks}
             mode={mode}
