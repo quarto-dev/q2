@@ -18,16 +18,13 @@ import { useDownloadAs } from '../../pandoc/useDownloadAs';
 import { perfNow, perfSegment } from '../../utils/perfCounters';
 import { resolveEditorRuntime } from '../../services/editorRuntime';
 
-// Starting at the first inner tab stop lets Shift+Tab leave the frame for the preceding exit button.
 function focusPreviewFrame(frame: HTMLIFrameElement): boolean {
   try {
-    const candidates = frame.contentDocument?.querySelectorAll<HTMLElement>(
-      'a[href], button, input, select, textarea, [tabindex]',
+    // Focusing the skip link here would reveal an affordance meant for intentional keyboard navigation.
+    const main = frame.contentDocument?.querySelector<HTMLElement>(
+      '#quarto-document-content, #quarto-content[role="main"]',
     );
-    const first = Array.from(candidates ?? []).find((element) =>
-      element.tabIndex >= 0 && !element.hasAttribute('disabled') && element.getClientRects().length > 0,
-    );
-    if (first) first.focus();
+    if (main) main.focus();
     else frame.contentWindow?.focus();
   } catch {
     frame.contentWindow?.focus();

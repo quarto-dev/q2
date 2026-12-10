@@ -70,7 +70,7 @@ vi.mock('./ReactPreview', () => ({
 vi.mock('./Preview', () => ({
   default: (props: any) => {
     capturedPreviewProps.push(props);
-    return <div data-testid="full-dom-preview" />;
+    return <iframe data-testid="full-dom-preview" />;
   },
 }));
 
@@ -129,6 +129,33 @@ describe('PreviewRouter renderer dispatch (bd-kltzdhle)', () => {
     await waitFor(() => expect(screen.getByTestId('full-dom-preview')).toBeTruthy());
     expect(capturedReactPreviewProps).toHaveLength(0);
     expect(onFormatChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it('focuses the main landmark instead of the skip link on fullscreen entry', async () => {
+    probeFormat = 'q2-html-render';
+    let focusPreview: (() => boolean) | undefined;
+    render(
+      <PreviewRouter
+        {...baseProps('---\nformat: q2-html-render\n---\n\nOpt-out.\n', vi.fn())}
+        onRegisterFocus={(focus) => { focusPreview = focus; }}
+      />,
+    );
+
+    const frame = await screen.findByTestId('full-dom-preview') as HTMLIFrameElement;
+    const frameDocument = frame.contentDocument!;
+    frameDocument.body.innerHTML = [
+      '<a id="quarto-skip-link" href="#quarto-document-content">Skip to main content</a>',
+      '<main id="quarto-document-content" tabindex="-1">Content</main>',
+    ].join('');
+    const skipLink = frameDocument.querySelector<HTMLElement>('#quarto-skip-link')!;
+    const main = frameDocument.querySelector<HTMLElement>('#quarto-document-content')!;
+    // jsdom has no layout boxes; the old focus path ignored elements without one.
+    vi.spyOn(skipLink, 'getClientRects').mockReturnValue({ length: 1 } as DOMRectList);
+
+    focusPreview!();
+
+    expect(frameDocument.activeElement).toBe(main);
+    expect(frameDocument.activeElement).not.toBe(skipLink);
   });
 
   it('passes q2-debug through to ReactPreview unchanged', async () => {

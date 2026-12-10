@@ -22,16 +22,29 @@ async function openDocument(page: Page, source: string) {
 test.describe('fullscreen preview focus', () => {
   test.setTimeout(120_000);
 
-  test('q2-preview focuses its frame, supports Shift+Tab, and restores the header button', async ({ page }) => {
+  test('q2-preview focuses main content without revealing its skip link', async ({ page }) => {
     await openDocument(page, ['---', 'format: q2-preview', '---', '', '# Framed document'].join('\n'));
     const preview = page.frameLocator(Q2_PREVIEW_FRAME);
     await expect(preview.getByRole('heading', { name: 'Framed document' })).toBeVisible({ timeout: 45_000 });
     const frame = page.locator(Q2_PREVIEW_FRAME);
+    const main = preview.locator('#quarto-document-content');
+    const skipLink = preview.locator('#quarto-skip-link');
     const enter = page.getByRole('button', { name: 'Fullscreen preview' });
     await enter.focus();
     await page.keyboard.press('Enter');
 
-    await expect(frame).toBeFocused();
+    await expect(main).toBeFocused();
+    await expect(skipLink).not.toBeFocused();
+    await expect(skipLink).toHaveCSS('width', '1px');
+    await expect(skipLink).toHaveCSS('height', '1px');
+
+    await page.keyboard.press('Shift+Tab');
+    await expect(preview.locator('#quarto-content')).toBeFocused();
+
+    await page.keyboard.press('Shift+Tab');
+    await expect(skipLink).toBeFocused();
+    await expect(skipLink).not.toHaveCSS('width', '1px');
+
     await page.keyboard.press('Shift+Tab');
     const exit = page.getByRole('button', { name: 'Exit fullscreen preview' });
     await expect(exit).toBeFocused();
