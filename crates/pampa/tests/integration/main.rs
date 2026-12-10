@@ -96,6 +96,7 @@ pub mod test_doubled_brace;
 pub mod test_editorial_mark_spacing;
 pub mod test_email_autolink;
 pub mod test_emphasis_opening_mark;
+pub mod test_empty_brace_warning;
 pub mod test_error_corpus;
 pub mod test_fenced_div_no_space;
 pub mod test_fenced_div_sigils;
