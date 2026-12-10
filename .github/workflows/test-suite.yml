@@ -763,13 +763,16 @@ jobs:
   # would add their time to every green run. The Windows leg is compile-only:
   # --all-targets also compiles test code, which is where Unix-only APIs
   # (std::os::unix, OsStringExt::from_vec, ...) and asymmetric #[cfg] gates
-  # hide; Linux/macOS clippy cannot see them (.claude/rules/cross-platform.md).
+  # hide; Linux clippy cannot see them (.claude/rules/cross-platform.md).
+  # No macOS leg: the macOS test leg already compiles the few target_os =
+  # "macos" branches with -D warnings, so a macOS clippy run would add only
+  # clippy's own lints on them, for an extra macOS runner per PR.
   # The OS matrix is fixed: the `runners` input picks test-suite legs only.
   lint:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     name: Lint (${{ matrix.os }})
     # Not on the daily schedule: that run is for the network tests only.
@@ -792,8 +795,8 @@ jobs:
           rustc --version
 
       # Restores the test-suite job's cache (same shared-key). Only the Windows
-      # leg saves, on main: no main job runs Windows tests, while on Linux and
-      # macOS a save here would race the test-suite leg's and could leave PRs a
+      # leg saves, on main: no main job runs Windows tests, while on Linux a
+      # save here would race the test-suite leg's and could leave PRs a
       # clippy-only target/ in place of the test build's.
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
@@ -842,7 +845,7 @@ jobs:
       # the consumers' manifests), so a feature-gating mistake fails here
       # instead of in the nightly/release wasm build (bd-yt3x1gwk).
       - name: Check pampa consumer feature sets
-        if: runner.os != 'Windows'
+        if: runner.os == 'Linux'
         shell: bash
         run: cargo xtask check-feature-sets --profile ci
         env:
