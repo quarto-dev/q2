@@ -37,10 +37,12 @@ The [posit CLI](https://github.com/posit-dev/posit-cli) wraps rsconnect-python.
   - [x] Flow: "login required" (exit 4) fails with a `posit connect login`
         hint, and so does a missing posit CLI.
 - [x] Implementation
-  - [x] `SavedAuth::{ApiKey, PositLogin}` in place of `oauth_only`.
+  - [x] `ServerAuth::{ApiKey, OauthLogin}` on each parsed server and
+        `Secret::{ApiKey, PositLogin}` on each credential, in place of
+        `oauth_only`.
   - [x] `ConnectAuth` (`Key …` / `Bearer …`); `ConnectClient` takes it, and
         so does the prepared state.
-  - [x] `PositTokenCommand` trait in `CredentialEnvironment`; the native
+  - [x] `PositTokenSource` trait in `CredentialEnvironment`; the native
         version runs `posit connect token --name <nickname> [--refresh]` with
         a timeout.
   - [x] Rename `QUARTO_NO_RSCONNECT_PYTHON` to `QUARTO_NO_POSIT_CLI`. #1555
@@ -75,16 +77,25 @@ platform-specific API. `Command::new("posit")` finds `posit.exe` on Windows.
 End to end, with `target/debug/q2` in a two-file website, against real servers
 saved by `posit connect login` (inspected by hand):
 
-- `q2 publish posit-connect --dry-run --no-prompt` picked the default OAuth
-  login and printed
-  `Info [Q-29-1]: … Publishing to https://dogfood.team.pct.posit.it/ with the
-  OAuth login the posit CLI saved as ….`, then the dry-run plan.
-- With `--server https://connect.posit.it`, whose stored login had expired:
-  `you are not signed in to https://connect.posit.it (posit CLI login
-  `connect.posit.it`): run `posit connect login --server
-  https://connect.posit.it` (… rejected the stored OAuth credentials. …)`.
-- With `QUARTO_NO_POSIT_CLI=1`: `no Posit Connect credentials found. Sign in
-  with `posit connect login --server <url>`, …`.
+`q2 publish posit-connect --dry-run --no-prompt` picked the default OAuth
+login, then printed the dry-run plan:
+
+```text
+Info [Q-29-1]: Using Posit Connect credentials saved by the posit CLI
+Publishing to https://dogfood.team.pct.posit.it/ with the OAuth login the posit CLI saved as `dogfood.team.pct.posit.it`.
+```
+
+With `--server https://connect.posit.it`, whose stored login had expired:
+
+```text
+Error: authorization failed for posit-connect: you are not signed in to https://connect.posit.it (posit CLI login `connect.posit.it`): run `posit connect login --server https://connect.posit.it` (https://connect.posit.it rejected the stored OAuth credentials. Run 'posit connect login' to log in.)
+```
+
+With `QUARTO_NO_POSIT_CLI=1`:
+
+```text
+Error: authorization failed for posit-connect: no Posit Connect credentials found. Sign in with `posit connect login --server <url>`, set CONNECT_SERVER and CONNECT_API_KEY, or pass --server and --api-key
+```
 
 ## Follow-ups
 
