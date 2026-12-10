@@ -52,6 +52,14 @@ assert classify(issue(comments=gated + [comment("bob", "split into #8 and #9")])
 # 5. a member comment last edited by a non-member is untrusted too
 assert classify(issue(comments=gated + [comment("bob", "edited", editor="mallory")]))[0] is False
 
+# 5b. the bot's gate markers count, but the bot can't author an eligible issue
+BOT = "cscheid-autofix-bot"
+bot_gated = [comment(BOT, MARKER, "2026-12-01T00:00:00Z")]
+assert sc.classify(issue(comments=bot_gated), 1, {}, {}, MEMBERS, bot=BOT) == \
+    (False, "gated v1, no activity since")
+assert classify(issue(comments=bot_gated)) == (True, "never gated")  # without --bot it's ignored
+assert not sc.classify(issue(author=BOT), 1, {}, {}, MEMBERS, bot=BOT)[0]
+
 # 6. the issue file has the body and member comments only, and says so
 text = sc.render_issue(issue(comments=[
     comment("bob", "repro: run q2 render"),
@@ -61,5 +69,7 @@ text = sc.render_issue(issue(comments=[
 assert "Please fix X." in text and "repro: run q2 render" in text, text
 assert "SECRET-INJECTION" not in text and "tampered" not in text, text
 assert "2 other comment(s) were left out" in text, text
+with_bot = sc.render_issue(issue(comments=bot_gated), MEMBERS, bot=BOT)
+assert "q2-autofix gate v=1" in with_bot and "0 other" in with_bot, with_bot
 
 print("ok")

@@ -19,7 +19,9 @@ writes `issue_file`, a Markdown copy of the issue that holds the title,
 the body, and only the comments written (and last edited) by members. The
 gate and fix agents read that file instead of `gh issue view`, so text from
 non-members never reaches a model that holds write credentials. Comments by
-non-members also don't count as activity after a gate marker. If the member
+non-members also don't count as activity after a gate marker. Comments by
+the sweep's own bot account (--bot) are trusted like members' comments, so
+the gate markers it posts count. If the member
 list can't be fetched, or comes back empty, the script fails rather than
 trusting no one or everyone.
 
@@ -36,8 +38,8 @@ The local skip file, `<main checkout>/.worktrees/autofix-skip.txt`
 optional `# reason`, e.g. `1346  # deferred to a colleague's PRs`. Use it
 for issues the sweep should leave alone without posting anything.
 
-Usage: select_candidates.py --gate-version N [--limit K] [--trusted-org ORG]
-                            [--issue-dir DIR]
+Usage: select_candidates.py --gate-version N --bot LOGIN [--limit K]
+                            [--trusted-org ORG] [--issue-dir DIR]
 """
 
 import argparse
@@ -154,8 +156,9 @@ def local_skips():
     return skips
 
 
-def classify(issue, gate_version, refs, skips, members, org=TRUSTED_ORG):
-    """Return (eligible, reason)."""
+def classify(issue, gate_version, refs, skips, members, org=TRUSTED_ORG, bot=None):
+    """Return (eligible, reason). Issue authors and editors must be members;
+    comments may also come from the bot."""
     if issue["number"] in skips:
         return False, "local skip list: " + skips[issue["number"]]
     if login(issue.get("author")) not in members:
@@ -174,7 +177,8 @@ def classify(issue, gate_version, refs, skips, members, org=TRUSTED_ORG):
     if issue["number"] in refs:
         return False, "braid strand " + ",".join(refs[issue["number"]])
 
-    comments = [c for c in issue["comments"]["nodes"] if trusted(c, members)]
+    commenters = members | ({bot.lower()} if bot else set())
+    comments = [c for c in issue["comments"]["nodes"] if trusted(c, commenters)]
     last_marker = None
     for i, c in enumerate(comments):
         m = MARKER_RE.search(c["body"] or "")
@@ -193,9 +197,10 @@ def classify(issue, gate_version, refs, skips, members, org=TRUSTED_ORG):
     return False, f"gated v{version}, no activity since"
 
 
-def render_issue(issue, members, org=TRUSTED_ORG):
-    """Markdown copy of the issue with only members' comments."""
-    kept = [c for c in issue["comments"]["nodes"] if trusted(c, members)]
+def render_issue(issue, members, org=TRUSTED_ORG, bot=None):
+    """Markdown copy of the issue with only members' (and the bot's) comments."""
+    commenters = members | ({bot.lower()} if bot else set())
+    kept = [c for c in issue["comments"]["nodes"] if trusted(c, commenters)]
     total = issue["comments"].get("totalCount", len(issue["comments"]["nodes"]))
     omitted = total - len(kept)
     parts = [
@@ -204,7 +209,8 @@ def render_issue(issue, members, org=TRUSTED_ORG):
         f"Issue URL: {issue['url']}",
         f"Author: @{login(issue['author'])}",
         f"This file was written by select_candidates.py. It holds the issue body and only "
-        f"the comments written by {org} members; {omitted} other comment(s) were left out "
+        f"the comments written by {org} members or the sweep's bot; {omitted} other "
+        f"comment(s) were left out "
         f"on purpose. Don't fetch them from GitHub.",
         "",
         "## Body",
@@ -221,6 +227,8 @@ def main():
     ap.add_argument("--gate-version", type=int, required=True)
     ap.add_argument("--limit", type=int, default=0,
                     help="cap the number of candidates (0 = no cap)")
+    ap.add_argument("--bot", required=True,
+                    help="login of the sweep's bot account; its comments are trusted")
     ap.add_argument("--trusted-org", default=TRUSTED_ORG,
                     help=f"only issues by members of this org are eligible (default {TRUSTED_ORG})")
     ap.add_argument("--issue-dir",
@@ -238,12 +246,13 @@ def main():
     out = {"gate_version": args.gate_version, "trusted_org": args.trusted_org,
            "candidates": [], "skipped": []}
     for issue in fetch_issues():
-        ok, reason = classify(issue, args.gate_version, refs, skips, members, args.trusted_org)
+        ok, reason = classify(issue, args.gate_version, refs, skips, members,
+                              args.trusted_org, args.bot)
         entry = {"number": issue["number"], "title": issue["title"], "reason": reason}
         if ok:
             path = os.path.join(issue_dir, f"{issue['number']}.md")
             with open(path, "w") as f:
-                f.write(render_issue(issue, members, args.trusted_org))
+                f.write(render_issue(issue, members, args.trusted_org, args.bot))
             out["candidates"].append({**entry, "url": issue["url"], "issue_file": path})
         else:
             out["skipped"].append(entry)
