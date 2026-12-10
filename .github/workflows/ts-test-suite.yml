@@ -182,9 +182,20 @@ jobs:
         run: brew install llvm
         shell: bash
 
-      - name: Install wasm-bindgen-cli
+      # build-wasm.js verifies wasm-bindgen CLI matches the version
+      # pinned in Cargo.lock; install that exact version, prebuilt
+      # (compiling it took ~100 s per leg).
+      - name: Read wasm-bindgen version from Cargo.lock
+        id: wasm-bindgen
         shell: bash
-        run: cargo install wasm-bindgen-cli --version 0.2.108
+        run: |
+          VERSION=$(awk '/^name = "wasm-bindgen"$/{getline; gsub(/version = |"/, ""); print; exit}' Cargo.lock)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Install wasm-bindgen-cli
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ steps.wasm-bindgen.outputs.version }}
 
       # wasm-opt (binaryen) is `build:wasm` step 3 (live-share payload
       # plan Phase 1). Pinned to the version local dev uses (Homebrew

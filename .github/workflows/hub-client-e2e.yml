@@ -108,12 +108,19 @@ jobs:
         uses: taiki-e/install-action@wasm-pack
 
       # build-wasm.js verifies wasm-bindgen CLI matches the version
-      # pinned in Cargo.lock; install that exact version.
-      - name: Install wasm-bindgen-cli
+      # pinned in Cargo.lock; install that exact version, prebuilt
+      # (compiling it took ~100 s per leg).
+      - name: Read wasm-bindgen version from Cargo.lock
+        id: wasm-bindgen
+        shell: bash
         run: |
           VERSION=$(awk '/^name = "wasm-bindgen"$/{getline; gsub(/version = |"/, ""); print; exit}' Cargo.lock)
-          echo "Installing wasm-bindgen-cli $VERSION"
-          cargo install -f wasm-bindgen-cli --version "$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Install wasm-bindgen-cli
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ steps.wasm-bindgen.outputs.version }}
 
       # tree-sitter for grammar builds
       - name: Set up tree-sitter CLI (Linux)
