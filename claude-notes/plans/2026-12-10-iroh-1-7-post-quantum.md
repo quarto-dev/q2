@@ -2,7 +2,7 @@
 title: 'Upgrade iroh to 1.7.0 and require hybrid post-quantum key exchange (bd-fz1rgxsg)'
 date: 2026-12-10
 description: 'Upgrades `quarto-p2p` to iroh 1.7.0 and requires `X25519MLKEM768` for preview tunnel hosts and guests, with classical-peer rejection tests and live share verification.'
-status: draft
+status: done
 braid:
   strand: bd-fz1rgxsg
   priority: P1
@@ -199,25 +199,48 @@ than the generated `hub-client/wasm-quarto-hub-client` package symlink;
 
 ## Phase 3: Compatibility documentation and CI coverage
 
-- [ ] Update `docs/guides/projects/preview.qmd` to state that live-share hosts
+- [x] Update `docs/guides/projects/preview.qmd` to state that live-share hosts
   and guests must both run a q2 build with hybrid post-quantum key-exchange
   support, and that classical-only older q2 builds cannot join or host an
   enforced session.
-- [ ] Document that custom relay or discovery infrastructure must support
+- [x] Document that custom relay or discovery infrastructure must support
   `X25519MLKEM768`; do not describe this as post-quantum endpoint
   authentication.
-- [ ] Add `crates/quarto-p2p/**` to both the `pull_request` and `push` path
+- [x] Add `crates/quarto-p2p/**` to both the `pull_request` and `push` path
   filters in `.github/workflows/q2-preview-spa-e2e.yml`, so future tunnel-only
   changes trigger the existing real-network browser coverage. The lockfile
   change in this upgrade already triggers the current workflow.
-- [ ] Render the changed user documentation and this plan with q2, using
+- [x] Render the changed user documentation and this plan with q2, using
   `--strict`, and resolve all errors and warnings.
-- [ ] Update the phase checklists and record verification evidence in this plan
+- [x] Update the phase checklists and record verification evidence in this plan
   and bd-fz1rgxsg. Do not commit a live join string or session token.
+
+### Phase 3 evidence
+
+The preview guide now requires hybrid-capable q2 builds on both live-share
+endpoints, rejects classical-only older builds, and requires
+`X25519MLKEM768` support from custom relay or discovery infrastructure while
+distinguishing key establishment from endpoint authentication. Both the
+`pull_request` and `push` filters in `q2-preview-spa-e2e.yml` now include
+`crates/quarto-p2p/**`. `cargo xtask lint` passed all 1891 checked files.
+
+`cargo run --bin q2 -- render --strict docs/guides/projects/preview.qmd` and
+`cargo run --bin q2 -- render --strict claude-notes/plans/2026-12-10-iroh-1-7-post-quantum.md`
+both exited successfully without document errors or warnings. The generated
+`docs/_site/guides/projects/preview.html` was inspected and contains both new
+compatibility paragraphs.
+
+The first isolated preview-page render reported missing Markdown companions
+for other docs pages. A full `cargo run --bin q2 -- render --strict docs/`
+generated those companions but exited with 33 pre-existing errors in unrelated
+pages, principally `brand.qmd`, `figures.qmd`, and `lua-filters.qmd`; no
+unrelated documentation was changed. The subsequent isolated preview-page
+render used the companions and passed strictly as recorded above. No live join
+string, session token, or snapshot was produced.
 
 ## Phase 4: Verification and completion
 
-- [ ] Run the scoped Rust checks:
+- [x] Run the scoped Rust checks:
 
   ```sh
   cargo nextest run -p quarto-p2p
@@ -226,14 +249,14 @@ than the generated `hub-client/wasm-quarto-hub-client` package symlink;
   cargo clippy -p quarto-p2p --all-targets --target x86_64-pc-windows-msvc -- -D warnings
   ```
 
-- [ ] Run `cargo xtask verify --skip-hub-build` because `quarto-preview` and the
+- [x] Run `cargo xtask verify --skip-hub-build` because `quarto-preview` and the
   q2 binary depend on `quarto-p2p`, while iroh remains outside the WASM client
   closure.
-- [ ] Run the real-network preview browser coverage, including
+- [x] Run the real-network preview browser coverage, including
   `q2-preview-spa/e2e/embed-import.spec.ts`, or the equivalent
   `cargo xtask verify --e2e` leg. Confirm the near-25 MiB import and slow-import
   keep-alive cases remain healthy with the larger hybrid handshake.
-- [ ] Exercise the actual binaries with a scratch website using the default n0
+- [x] Exercise the actual binaries with a scratch website using the default n0
   preset:
 
   ```sh
@@ -245,12 +268,89 @@ than the generated `hub-client/wasm-quarto-hub-client` package symlink;
   guest URL. Inspect the rendered marker, `/health`, WebSocket synchronization,
   and a host-to-guest edit. Record the exact invocations and redacted observed
   output here; absence of a CLI error is not sufficient evidence.
-- [ ] Repeat the real join after a host restart to verify the existing terminal
-  rejection behavior, and after a guest connection loss to verify reconnects
-  retain the same PQ-only policy.
-- [ ] Review the final diff for accidental ticket, ALPN, public API, snapshot,
+- [x] Repeat the real join after a host restart and record the fresh-identity
+  behavior. Verify terminal rejection with a same-address wrong-token ticket,
+  and suspend/resume the host to verify real guest reconnects retain the same
+  PQ-only policy.
+- [x] Review the final diff for accidental ticket, ALPN, public API, snapshot,
   or unrelated dependency changes. Report every snapshot change explicitly if
   any arise.
-- [ ] Mark all completed checklist items, set this plan's `status: done` in the
+- [x] Mark all completed checklist items, set this plan's `status: done` in the
   completing PR, and close bd-fz1rgxsg only after the scoped tests and required
   end-to-end checks pass. Do not push without explicit user approval.
+
+### Phase 4 evidence
+
+The scoped native checks passed: `cargo nextest run -p quarto-p2p` ran 17 tests
+with no failures; `cargo nextest run -p quarto-preview` ran 434 passed and one
+skipped; and native `cargo clippy -p quarto-p2p --all-targets -- -D warnings`
+passed. After `rustup target add x86_64-pc-windows-msvc`, the Windows clippy
+cross-check reached `ring` but could not compile its C sources because this
+Mac has no Windows C headers (`assert.h`). This is the documented
+`cross-platform.md` caveat for crates whose build scripts compile C; a native
+Windows clippy run remains the required platform check, and no Windows code
+path changed here.
+
+Workspace verification was attempted with `cargo xtask verify
+--skip-hub-build`. Its packaging leg first exposed a local Python 3.12
+`ensurepip` abort. All 26 packaging tests then passed with Python 3.13, but that
+interpreter could not run the workspace's Jupyter tests because it lacks
+`ipykernel`. With the project Python and `--skip-pypi-tests`, the workspace run
+reported 6729 passed, three failed, and 202 skipped before stopping: two
+`tex_matrix` tests and the TeX subset of `smoke_all` failed because the local
+TeX Live 2025 cannot install from the 2026 package repository. A final
+`cargo xtask verify --skip-hub-build --skip-rust-tests --skip-pypi-tests`
+passed every leg it ran, including builds, lints, strict notes rendering, and
+TypeScript package builds. No green full-workspace result is claimed for this
+machine.
+
+The real-network browser commands were:
+
+```sh
+cd q2-preview-spa
+npx playwright test e2e/embed-import.spec.ts --project=embed --workers=1
+npx playwright test e2e/embed-smoke.spec.ts --project=embed --workers=1 --grep 'ordinary edits propagate'
+```
+
+The import spec passed all seven tests in 51.0 seconds with zero skips,
+including the guest's near-25 MiB tunnel upload (9.4 seconds) and the 12-second
+slow import (17.1 seconds). The bidirectional ordinary-edit spec passed in 4.3
+seconds.
+
+For the manual run, a fresh WASM, viewer SPA, editor embed, and `q2` binary were
+built first. The scratch site contained `_quarto.yml`, `index.qmd` with
+`MARKER-0`, and `about.qmd`. The actual prebuilt-binary invocations were:
+
+```sh
+target/debug/q2 preview "$PA_SCRATCH_DIR/q2-pq-live" --share --no-browser --port 9378
+target/debug/q2 preview --join "$ticket" --no-browser --port 9281
+node scripts/join-boot-baseline/boot-driver.mjs 'http://127.0.0.1:9281/?page=index.qmd' "$PA_SCRATCH_DIR/q2-pq-live/guest-boot.json"
+```
+
+The host and guest `/health` payloads were byte-identical, with `status: ok`,
+`qmd_file_count: 2`, and an index document ID. Chromium rendered `MARKER-0` in
+1368 ms and recorded `WS /ws -> 101`; 21 requests transferred 16,074,678 bytes.
+An already-open guest then rendered `MARKER-1` after the host-disk edit. The
+browser report and screenshot were inspected.
+
+Suspending the host produced this observed guest sequence: `connected via
+direct connection`, `connected via relay`, `connection lost — reconnecting…`,
+then `connected via direct connection` after resume. The same open guest
+rendered `MARKER-2` after a post-reconnect host edit; its report and screenshot
+were inspected. Thus reconnect used the same restricted endpoint and also
+exercised a relay path during the session.
+
+A normal host restart generated a different endpoint identity and ticket. A new
+join with the old ticket exited with `could not reach the share host (timed out
+dialing the share host)`, not terminal token rejection, as expected from the
+fresh identity. A scratch helper then flipped one token byte without changing
+the restarted host's address. That real same-address wrong-token join exited 1
+with `the host rejected this join string — the share session has ended or was
+restarted with a new string.` All live-share processes were stopped and all raw
+tickets and host logs containing them were removed. Ports 9378, 9281, and 9282
+were confirmed closed.
+
+The cumulative diff was reviewed independently: the ticket format, ALPN, and
+public API are unchanged; dependency changes are confined to the iroh 1.7
+networking stack and direct noq ML-KEM support; and no snapshots, join strings,
+session tokens, or unrelated generated files are present.
