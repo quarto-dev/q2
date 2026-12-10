@@ -38,6 +38,16 @@ do { \
     lexer->advance(lexer, false); \
 } while (0)
 
+// A keyword only matches as a whole word: if the next character could
+// continue a variable name (`variable_name` in grammar.js), this is a
+// variable such as `$iframe$` or `$forest$`, not a keyword (GH #1543).
+#define END_KEYWORD() \
+do { \
+    if (lookahead_continues_identifier(lexer)) { \
+        return false; \
+    } \
+} while (0)
+
 #define LEX_STRING(str) \
 do { \
     char *ptr = str; \
@@ -94,6 +104,14 @@ static bool lookahead_is_space(TSLexer *lexer) {
     return (lexer->lookahead == ' ' || lexer->lookahead == '\t');
 }
 
+static bool lookahead_continues_identifier(TSLexer *lexer) {
+    return lookahead_is_alpha(lexer) ||
+        lookahead_is_num(lexer) ||
+        lexer->lookahead == '_' ||
+        lexer->lookahead == '.' ||
+        lexer->lookahead == '-';
+}
+
 static bool parse_bare_partial_identifier(TSLexer *lexer) {
     do {
         lexer->advance(lexer, false);
@@ -135,6 +153,7 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
     
     if (lexer->lookahead == 'f') {
         LEX_STRING("for");
+        END_KEYWORD();
         if (kw_type == 1) {
             EMIT_TOKEN(KEYWORD_FOR_1);
         } else {
@@ -147,12 +166,14 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
             LEX_STRING("lse");
             if (lexer->lookahead == 'i') {
                 LEX_STRING("if");
+                END_KEYWORD();
                 if (kw_type == 1) {
                     EMIT_TOKEN(KEYWORD_ELSEIF_1);
                 } else {
                     EMIT_TOKEN(KEYWORD_ELSEIF_2);
                 }
             } else {
+                END_KEYWORD();
                 if (kw_type == 1) {
                     EMIT_TOKEN(KEYWORD_ELSE_1);
                 } else {
@@ -164,6 +185,7 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
             LEX_STRING("nd");
             if (lexer->lookahead == 'i') {
                 LEX_STRING("if");
+                END_KEYWORD();
                 if (kw_type == 1) {
                     EMIT_TOKEN(KEYWORD_ENDIF_1);
                 } else {
@@ -172,6 +194,7 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
             }
             if (lexer->lookahead == 'f') {
                 LEX_STRING("for");
+                END_KEYWORD();
                 if (kw_type == 1) {
                     EMIT_TOKEN(KEYWORD_ENDFOR_1);
                 } else {
@@ -182,6 +205,7 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
     }
     if (lexer->lookahead == 'i') {
         LEX_STRING("if");
+        END_KEYWORD();
         if (kw_type == 1) {
             EMIT_TOKEN(KEYWORD_IF_1);
         } else {

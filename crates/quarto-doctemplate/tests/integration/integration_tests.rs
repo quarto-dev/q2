@@ -153,3 +153,54 @@ fn test_author_card_partial() {
     let result = template.render(&ctx).unwrap();
     assert_eq!(result, "[Jane Doe] (jane@example.com)");
 }
+
+/// A variable whose name starts with a keyword (`if`, `for`, `else`,
+/// `elseif`, `endif`, `endfor`) is a variable, not the keyword (GH #1543).
+#[test]
+fn test_variable_names_starting_with_keywords() {
+    let names = [
+        "iframe",
+        "iframe-classes",
+        "ifx",
+        "if_x",
+        "if2",
+        "forest",
+        "for-x",
+        "elsewhere",
+        "elseiffy",
+        "endiff",
+        "endforx",
+    ];
+    for name in names {
+        let source = format!("[${name}$|${{{name}}}]");
+        let template = Template::compile(&source)
+            .unwrap_or_else(|e| panic!("Failed to compile {source:?}: {e}"));
+        let mut ctx = TemplateContext::new();
+        ctx.insert(name, TemplateValue::String("demo".to_string()));
+        let result = template.render(&ctx).unwrap();
+        assert_eq!(result, "[demo|demo]", "template {source:?}");
+    }
+}
+
+/// The keywords still parse when followed by whitespace or a delimiter,
+/// including next to keyword-prefixed variables.
+#[test]
+fn test_keywords_next_to_keyword_prefixed_variables() {
+    let source = concat!(
+        "$if(iframe)$[$iframe$]$else$none$endif$",
+        "$for (forest)$<$forest$>$endfor$",
+        "${if(ifx)}{${ifx}}${ else }-${endif}",
+    );
+    let template = Template::compile(source).unwrap();
+    let mut ctx = TemplateContext::new();
+    ctx.insert("iframe", TemplateValue::String("a".to_string()));
+    ctx.insert(
+        "forest",
+        TemplateValue::List(vec![
+            TemplateValue::String("x".to_string()),
+            TemplateValue::String("y".to_string()),
+        ]),
+    );
+    let result = template.render(&ctx).unwrap();
+    assert_eq!(result, "[a]<x><y>-");
+}
