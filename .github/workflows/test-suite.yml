@@ -8,7 +8,7 @@ on:
         type: string
         default: '["ubuntu-latest", "macos-latest"]'
       filter:
-        description: "nextest filter expression (e.g. 'package(pampa)'); empty runs everything, or the default network selection (NETWORK_FILTER) when `network` is set ('all()' runs everything then)"
+        description: "nextest filter expression (e.g. 'package(pampa)'); empty runs everything but the network-only tests (NETWORK_ONLY_TESTS, left out of any filter given here too), or the default network selection (NETWORK_FILTER) when `network` is set ('all()' runs everything then)"
         required: false
         type: string
         default: ""
@@ -90,6 +90,9 @@ env:
     binary(integration) & (test(/(^|::)tex_mutates_tree::/)
     | test(/^tex_matrix::a_remote_image_is_fetched_and_the_pdf_builds$/)
     | (package(quarto-core) & test(/^tex_goldens::corpus::/)))
+  # The tests every other run leaves out: with the network gate closed they skip at once, yet
+  # their nextest group (threads-required = num-cpus) first waits for every running test to end.
+  NETWORK_ONLY_TESTS: 'binary(integration) & test(/(^|::)tex_mutates_tree::/)'
 
 jobs:
   test-suite:
@@ -492,8 +495,11 @@ jobs:
         run: cargo nextest run --tests --cargo-profile ci ${FAIL_FAST} ${FILTER:+-E "$FILTER"}
         env:
           # A run that requires the network runs NETWORK_FILTER, unless a filter was
-          # given.
-          FILTER: ${{ inputs.filter || (env.NETWORK_TESTS == '1' && env.NETWORK_FILTER || '') }}
+          # given. Every other run leaves NETWORK_ONLY_TESTS out of its selection.
+          FILTER: >-
+            ${{ env.NETWORK_TESTS == '1' && (inputs.filter || env.NETWORK_FILTER)
+            || (inputs.filter && format('({0}) - ({1})', inputs.filter, env.NETWORK_ONLY_TESTS)
+            || format('not ({0})', env.NETWORK_ONLY_TESTS)) }}
           # A Windows run and a manual dispatch are for surveying: report every failure,
           # not the first few (run 46783727890 stopped with 15014 tests unrun).
           # Push and PR runs stop at the first failure and kill running tests, so the
