@@ -58,15 +58,27 @@ available.
 - [ ] Apply the settings changes from the 2026-12-09 review (secrets,
       rulesets, workflow token permissions), then summarize them here.
 
-### Phase 3: fork-based PRs from a bot account
+### Phase 3: fork-based PRs from a bot account (bd-tf2erbas)
 
-- [ ] Create a machine user with no write access to `quarto-dev/q2`, and
-      its fork.
-- [ ] Sweep and repair modes push to the fork and open PRs from it.
-- [ ] Set fork PR approval to "all external contributors", so no autofix
-      CI runs until a maintainer has read the diff and approved the run.
-      Fork PR runs get no secrets and a read-only token. Check on a test
-      PR whether each new push needs approval again.
+- [x] Machine account `cscheid-autofix-bot`, with no role on quarto-dev/q2
+      or in the org (created 2026-12-09).
+- [x] The workflow and scripts run as the bot: housekeeping aborts under
+      any other `gh` identity, and sets up the `fork` remote.
+- [x] Sweep and repair modes push to the bot's fork and open PRs from it;
+      the sweep finds its PRs by author; the bot's needs-human and repair
+      markers are comments, since it can't label PRs or rerun CI.
+- [x] `pr_status.py` reports fork runs waiting for approval as
+      `awaiting_approval`, not red; only the bot's markers count.
+- [x] The trust filter accepts the bot's comments, so its gate markers
+      count.
+- [ ] One-time setup (the checklist in the nightly-issue-sweep skill,
+      § Running it as the bot): `chmod 700` on the maintainer's home, the
+      bot's macOS user, its `gh` login and fork, its clone.
+- [ ] Set fork PR approval to "all external contributors". Under the
+      current "first-time contributors", the bot's runs stop needing
+      approval after its first merged PR. This also affects other outside
+      contributors (7 fork PRs from two people in the last 200 PRs).
+- [ ] Trial: a dry run, then one real fix, as the bot.
 
 ### Phase 4: split the pipeline
 
@@ -87,6 +99,5 @@ available.
 
 ### Phase 5: isolate the runtime
 
-- [ ] Run the sweep under the bot's credentials in a separate macOS user
-      or a container, so the maintainer's SSH key, `gh` token, and local
-      secrets are out of reach of agent-written code.
+- [ ] Covered by phase 3's separate macOS user. Revisit whether a
+      container is worth it once the sweep has run that way for a while.
