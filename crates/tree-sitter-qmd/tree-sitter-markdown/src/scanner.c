@@ -858,7 +858,54 @@ static bool parse_fenced_code_block(Scanner *s, const char delimiter,
         valid_symbols[FENCED_CODE_BLOCK_START_BACKTICK] &&
         level >= 3) {
         bool info_string_has_backtick = false;
-        if (delimiter == '`') {
+        // bd-f7fv29ky: like Pandoc, a `{...}` attribute block may
+        // contain backticks (`code-summary="How `x` is made"`) as long
+        // as only whitespace follows its closing brace. `}` inside a
+        // quoted value does not close the block. Backticks anywhere
+        // else (before the brace, after it, or in an unclosed block)
+        // still make the line paragraph text. In that case the
+        // code-span look-ahead below starts after the braces rather
+        // than at their first backtick, so a closing run inside the
+        // braces is not seen (`` ```{a="```"} x `` stays unclosed).
+        while (lexer->lookahead == ' ' || lexer->lookahead == '\t') {
+            advance(s, lexer);
+        }
+        if (lexer->lookahead == '{') {
+            int32_t quote = 0;
+            bool closed = false;
+            bool brace_backtick = false;
+            advance(s, lexer);
+            while (lexer->lookahead != '\n' && lexer->lookahead != '\r' &&
+                   !lexer->eof(lexer)) {
+                int32_t c = lexer->lookahead;
+                advance(s, lexer);
+                if (c == '`') {
+                    brace_backtick = true;
+                }
+                if (quote != 0) {
+                    if (c == '\\' && lexer->lookahead == quote) {
+                        advance(s, lexer);
+                    } else if (c == quote) {
+                        quote = 0;
+                    }
+                } else if (c == '"' || c == '\'') {
+                    quote = c;
+                } else if (c == '}') {
+                    closed = true;
+                    break;
+                }
+            }
+            while (closed &&
+                   (lexer->lookahead == ' ' || lexer->lookahead == '\t')) {
+                advance(s, lexer);
+            }
+            bool at_eol = lexer->lookahead == '\n' ||
+                          lexer->lookahead == '\r' || lexer->eof(lexer);
+            if (brace_backtick && !(closed && at_eol)) {
+                info_string_has_backtick = true;
+            }
+        }
+        if (!info_string_has_backtick) {
             while (lexer->lookahead != '\n' && lexer->lookahead != '\r' &&
                    !lexer->eof(lexer)) {
                 if (lexer->lookahead == '`') {

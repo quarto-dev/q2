@@ -381,6 +381,16 @@ impl CellOptions {
         me.output_asis = resolved
             .and_then(|c| c.get("output"))
             .is_some_and(|v| config_to_json(v) == Value::String("asis".to_string()));
+        // `code-summary` is markdown (Q1's `foldcode.lua` parses it), but
+        // resolution already parsed it into inlines, and the plain text
+        // `get` returns would drop `` `x` `` and `**made**` (GH #1519).
+        // Write the inlines back as markdown for the fence attribute.
+        if let Some(markdown) = resolved
+            .and_then(|c| c.get("code-summary"))
+            .and_then(inlines_as_markdown)
+        {
+            me.code_summary = Some(markdown);
+        }
         me
     }
 
@@ -1095,6 +1105,9 @@ impl CellOptions {
             ("lst-cap", &self.lst_cap),
         ] {
             if let Some(v) = value {
+                // The reader decodes `\"` and `\\` in a quoted value, so a
+                // summary such as `Say "hi"` survives the fence.
+                let v = v.replace('\\', "\\\\").replace('"', "\\\"");
                 out.push_str(&format!(" {key}=\"{v}\""));
             }
         }
@@ -1186,6 +1199,17 @@ fn real(v: &ConfigValue) -> Option<f64> {
 }
 
 /// The same for a resolved `ConfigValue`.
+/// A `PandocInlines` value written back as markdown; `None` for any
+/// other value.
+fn inlines_as_markdown(v: &ConfigValue) -> Option<String> {
+    let quarto_pandoc_types::ConfigValueKind::PandocInlines(inlines) = &v.value else {
+        return None;
+    };
+    let mut buf = Vec::new();
+    pampa::writers::qmd::write_inlines_fragment(inlines, &mut buf).ok()?;
+    String::from_utf8(buf).ok()
+}
+
 fn config_strings(v: &ConfigValue) -> Vec<String> {
     if let Some(items) = v.as_array() {
         return items.iter().flat_map(config_strings).collect();
@@ -1424,6 +1448,29 @@ mod tests {
         );
     }
 
+    /// GH #1519: a Jupyter `code-summary` reaches the fence as markdown,
+    /// as knitr's raw string does, not as its plain text.
+    #[test]
+    fn jupyter_code_summary_keeps_its_markdown() {
+        let o = CellOptions::from_config(Some(&config(
+            "code-fold: true\ncode-summary: \"How `x` is **made**\"\n",
+        )));
+        let k = CellOptions::from_knitr(&json!({
+            "code-fold": true,
+            "code-summary": "How `x` is **made**",
+        }));
+        let expected = " code-fold=\"true\" code-summary=\"How `x` is **made**\"";
+        assert_eq!(o.source_attrs(), expected);
+        assert_eq!(k.source_attrs(), expected);
+    }
+
+    /// A `"` or `\\` in a value is escaped, so it cannot end the attribute.
+    #[test]
+    fn source_attr_values_escape_quotes_and_backslashes() {
+        let k = CellOptions::from_knitr(&json!({"code-summary": r#"Say "hi" \ ok"#}));
+        assert_eq!(k.source_attrs(), r#" code-summary="Say \"hi\" \\ ok""#);
+    }
+
     #[test]
     fn jupyter_and_knitr_agree_on_the_same_keys() {
         let yaml = "class.source: a b\nattr.output: foo=bar\ncolumn: margin\ncode-fold: true\nlst-label: lst-a\n";
@@ -1540,7 +1587,10 @@ mod opr_pinning {
         ("warning", "false"),
         ("include", "false"),
         ("code-fold", "true"),
-        ("code-summary", "\"'Show'\""),
+        // Markup-free: the Jupyter side keeps `code-summary` as markdown
+        // (`'Show'` stays quoted), while the knitr input below is built
+        // from the plain text, which a real knitr record never is.
+        ("code-summary", "Show"),
         ("code-overflow", "wrap"),
         ("code-line-numbers", "true"),
         ("code-copy", "false"),

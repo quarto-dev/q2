@@ -28,6 +28,7 @@
 
 use quarto_pandoc_types::block::{Block, Blocks};
 use quarto_pandoc_types::custom::Slot;
+use quarto_pandoc_types::inline::{Inline, Inlines, Str};
 use quarto_pandoc_types::pandoc::Pandoc;
 use quarto_source_map::SourceInfo;
 use quarto_source_map::types::FileId;
@@ -54,8 +55,8 @@ use crate::transform::{AstTransform, TransformPhase};
 /// Per-feature fields land in Phases 1 – 3:
 /// - Phase 1 (filename): see `filename` below.
 /// - Phase 2 (copy): see `copy` below.
-/// - Phase 3 (fold): `pub fold: FoldMode`, `pub summary: Option<String>`.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// - Phase 3 (fold): `pub fold: FoldMode`, `pub summary: Option<Inlines>`.
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct CodeBlockDecoration {
     /// Phase 1: the value of the `filename` attribute (or the
     /// `#| filename:` chunk option). `None` when no filename was
@@ -74,11 +75,13 @@ pub struct CodeBlockDecoration {
     /// blocks without the `cell-code` class and for formats that are
     /// not HTML-based, matching Q1's `foldcode.lua`.
     pub fold: FoldMode,
-    /// Phase 3: text of the `<summary>` element. `Some` exactly when
+    /// Phase 3: content of the `<summary>` element. `Some` exactly when
     /// `fold` is not [`FoldMode::None`]. Resolved from the block's
     /// `code-summary` attribute, then the document-level
-    /// `code-summary`, then Q1's default `"Code"`.
-    pub summary: Option<String>,
+    /// `code-summary`, then Q1's default `"Code"`. Markdown, as in Q1
+    /// (`foldcode.lua` runs it through `string_to_quarto_ast_inlines`):
+    /// `` How `x` is made `` keeps its code span.
+    pub summary: Option<Inlines>,
     /// Phase 3: the block carried the `hidden` class, which Q1 copies
     /// onto the `<details>` element so a hidden cell's fold is hidden
     /// with it.
@@ -142,13 +145,50 @@ pub fn resolve_default_fold_mode(meta: &quarto_pandoc_types::ConfigValue) -> Fol
     }
 }
 
-/// Resolve the document-level `code-summary` default, or
-/// [`DEFAULT_CODE_SUMMARY`] when the key is unset or empty.
-pub fn resolve_default_code_summary(meta: &quarto_pandoc_types::ConfigValue) -> String {
-    meta.get("code-summary")
-        .and_then(|v| v.as_plain_text())
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| DEFAULT_CODE_SUMMARY.to_string())
+/// Resolve the document-level `code-summary` default, or `None` when
+/// the key is unset or empty (the block then uses
+/// [`DEFAULT_CODE_SUMMARY`]). Front matter already parsed a markdown
+/// string into `PandocInlines`; those are kept as they are.
+pub fn resolve_default_code_summary(meta: &quarto_pandoc_types::ConfigValue) -> Option<Inlines> {
+    let value = meta.get("code-summary")?;
+    let text = value.as_plain_text().filter(|s| !s.trim().is_empty())?;
+    Some(match &value.value {
+        quarto_pandoc_types::ConfigValueKind::PandocInlines(inlines) => inlines.clone(),
+        _ => literal_summary(&text, &value.source_info),
+    })
+}
+
+/// Parse a block's `code-summary` attribute as markdown, anchored at the
+/// value's own span (as `fig-cap` is, see
+/// `crossref::codeblock_shorthand::caption_inlines`). A value that
+/// parses to blocks keeps its first paragraph; one that does not parse
+/// falls back to literal text, with the Q-1-20 warning in `diagnostics`.
+fn parse_code_summary(
+    text: &str,
+    source_info: &SourceInfo,
+    diagnostics: &mut Vec<quarto_error_reporting::DiagnosticMessage>,
+) -> Inlines {
+    use quarto_pandoc_types::ConfigValueKind;
+    match pampa::pandoc::meta::parse_config_string_as_markdown(text, source_info, diagnostics) {
+        ConfigValueKind::PandocInlines(inlines) => inlines,
+        ConfigValueKind::PandocBlocks(blocks) => blocks
+            .into_iter()
+            .find_map(|b| match b {
+                Block::Paragraph(p) => Some(p.content),
+                Block::Plain(p) => Some(p.content),
+                _ => None,
+            })
+            .unwrap_or_else(|| literal_summary(text, source_info)),
+        _ => literal_summary(text, source_info),
+    }
+}
+
+/// A summary written verbatim, as one `Str`.
+fn literal_summary(text: &str, source_info: &SourceInfo) -> Inlines {
+    vec![Inline::Str(Str {
+        text: text.to_string(),
+        source_info: source_info.clone(),
+    })]
 }
 
 /// Resolution of the document-level `code-copy` metadata key.
@@ -415,15 +455,31 @@ impl AstTransform for CodeBlockGenerateTransform {
             let (fold, summary, fold_hidden) =
                 if fold_enabled && cb.attr.1.iter().any(|c| c == "cell-code") {
                     let fold_attr = cb.attr.2.remove("code-fold");
+                    // The value's span, for the markdown parse below. The
+                    // parallel `attr_source.attributes` entry is looked up
+                    // by the key's position before the key is removed.
+                    let summary_source = cb
+                        .attr
+                        .2
+                        .keys()
+                        .position(|k| k == "code-summary")
+                        .and_then(|i| cb.attr_source.attributes.get(i))
+                        .and_then(|(_, value)| value.clone())
+                        .unwrap_or_else(|| cb.source_info.clone());
                     let summary_attr = cb.attr.2.remove("code-summary");
                     let fold = match fold_attr.as_deref() {
                         Some(v) => FoldMode::from_attr(v),
                         None => doc_default_fold,
                     };
                     if fold.is_on() {
-                        let summary = summary_attr
-                            .filter(|s| !s.trim().is_empty())
-                            .unwrap_or_else(|| doc_default_summary.clone());
+                        let summary = match summary_attr.filter(|s| !s.trim().is_empty()) {
+                            Some(text) => {
+                                parse_code_summary(&text, &summary_source, &mut ctx.diagnostics)
+                            }
+                            None => doc_default_summary.clone().unwrap_or_else(|| {
+                                literal_summary(DEFAULT_CODE_SUMMARY, &cb.source_info)
+                            }),
+                        };
                         let hidden = cb.attr.1.iter().any(|c| c == "hidden");
                         (fold, Some(summary), hidden)
                     } else {
@@ -983,18 +1039,47 @@ mod tests {
         );
     }
 
+    /// The summary's plain text, for assertions.
+    fn summary_text(deco: &CodeBlockDecoration) -> Option<String> {
+        deco.summary
+            .as_deref()
+            .map(quarto_pandoc_types::config_value::inlines_to_plain_text)
+    }
+
     #[test]
-    fn resolve_default_code_summary_falls_back_to_code() {
+    fn resolve_default_code_summary_is_none_when_unset() {
+        assert!(resolve_default_code_summary(&ConfigValue::default()).is_none());
+        let inlines = resolve_default_code_summary(&meta_with(vec![(
+            "code-summary",
+            yaml_inlines("Reveal"),
+        )]))
+        .unwrap();
         assert_eq!(
-            resolve_default_code_summary(&ConfigValue::default()),
-            "Code"
-        );
-        assert_eq!(
-            resolve_default_code_summary(&meta_with(vec![(
-                "code-summary",
-                yaml_inlines("Reveal")
-            )])),
+            quarto_pandoc_types::config_value::inlines_to_plain_text(&inlines),
             "Reveal"
+        );
+    }
+
+    /// GH #1519: like Q1, the block's `code-summary` is markdown.
+    #[tokio::test]
+    async fn generate_parses_block_summary_as_markdown() {
+        let block = make_codeblock(
+            "x",
+            vec!["r", "cell-code"],
+            vec![
+                ("code-fold", "true"),
+                ("code-summary", "How `x` is **made**"),
+            ],
+        );
+        let (deco, _) = generate_one(ConfigValue::default(), block, Format::html()).await;
+        let summary = deco.expect("decoration").summary.expect("summary");
+        assert!(
+            matches!(&summary[2], Inline::Code(c) if c.text == "x"),
+            "{summary:?}"
+        );
+        assert!(
+            summary.iter().any(|i| matches!(i, Inline::Strong(_))),
+            "{summary:?}"
         );
     }
 
@@ -1008,7 +1093,7 @@ mod tests {
         let (deco, block) = generate_one(ConfigValue::default(), block, Format::html()).await;
         let deco = deco.expect("decoration");
         assert_eq!(deco.fold, FoldMode::Hide);
-        assert_eq!(deco.summary.as_deref(), Some("Show the sum"));
+        assert_eq!(summary_text(&deco).as_deref(), Some("Show the sum"));
         assert!(!deco.fold_hidden);
         // Consumed, so the writer does not emit `data-code-fold`.
         assert!(kv(&block, "code-fold").is_none());
@@ -1025,7 +1110,7 @@ mod tests {
         let (deco, _) = generate_one(meta, block, Format::html()).await;
         let deco = deco.expect("decoration");
         assert_eq!(deco.fold, FoldMode::Show);
-        assert_eq!(deco.summary.as_deref(), Some("Reveal code"));
+        assert_eq!(summary_text(&deco).as_deref(), Some("Reveal code"));
     }
 
     #[tokio::test]
@@ -1043,7 +1128,7 @@ mod tests {
     async fn generate_summary_defaults_to_code() {
         let block = make_codeblock("x", vec!["r", "cell-code"], vec![("code-fold", "true")]);
         let (deco, _) = generate_one(ConfigValue::default(), block, Format::html()).await;
-        assert_eq!(deco.unwrap().summary.as_deref(), Some("Code"));
+        assert_eq!(summary_text(&deco.unwrap()).as_deref(), Some("Code"));
     }
 
     #[tokio::test]
