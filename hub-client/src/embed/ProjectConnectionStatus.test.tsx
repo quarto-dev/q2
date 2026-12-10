@@ -67,7 +67,7 @@ function connection({
 } = {}): ProjectConnection {
   const files = path === null ? [] : [{ path, docId: `doc-${path}` }];
   return {
-    project: connecting ? null : project,
+    project: connecting || error !== null ? null : project,
     files,
     folders: [],
     fileContents: new Map(path === null ? [] : [[path, '# Live']]),

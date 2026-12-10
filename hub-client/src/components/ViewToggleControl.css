@@ -1,11 +1,11 @@
-.view-toggle-control {
+:where(.qh-scope) .view-toggle-control, :where(.qh-scope):is(.view-toggle-control) {
   display: flex;
   flex-direction: row;
   align-items: center;
   gap: 2px;
 }
 
-.view-toggle-btn {
+:where(.qh-scope) .view-toggle-btn, :where(.qh-scope):is(.view-toggle-btn) {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -23,12 +23,12 @@
     color var(--duration-fast) var(--ease-out);
 }
 
-.view-toggle-btn:hover {
+:where(.qh-scope) .view-toggle-btn:hover, :where(.qh-scope):is(.view-toggle-btn:hover) {
   background: var(--view-toggle-hover-bg);
   color: var(--view-toggle-hover-text);
 }
 
-.view-toggle-btn.active {
+:where(.qh-scope) .view-toggle-btn.active, :where(.qh-scope):is(.view-toggle-btn.active) {
   background: var(--view-toggle-active-bg);
   color: var(--view-toggle-active-text);
 }
@@ -36,8 +36,10 @@
 /* Grayed out when the current file has no preview (images, non-qmd/md
    text). Same treatment as .qh-btn:disabled; hover/active must not
    re-tint. */
-.view-toggle-btn:disabled,
-.view-toggle-btn:disabled:hover {
+:where(.qh-scope) .view-toggle-btn:disabled,
+:where(.qh-scope):is(.view-toggle-btn:disabled),
+:where(.qh-scope) .view-toggle-btn:disabled:hover,
+:where(.qh-scope):is(.view-toggle-btn:disabled:hover) {
   opacity: 0.5;
   cursor: default;
   background: transparent;

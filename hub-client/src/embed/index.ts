@@ -1,14 +1,15 @@
 /**
- * The surface a host building its own editor imports.
+ * The public surface for hosts composing a project editor from individual
+ * parts or the complete ProjectEditor. Use a controlled ProjectProvider when
+ * the host owns the connection, or useProjectConnection for a self-connecting
+ * standalone host.
  *
- * PROTOTYPE. Today a host deep-imports hub-client's whole `Editor` and
- * swaps pieces of it at build time. With an `exports` entry pointing here,
- * a host instead wraps its own layout in `ProjectProvider` and places the
- * parts it wants; this file is the whole contract.
+ * Outside .qh-scope, importing this entry applies only the root design tokens
+ * and theme class, plus the reduced-motion and forced-colors accessibility
+ * rules. Page element styles belong to the application shell.
  */
 
 import '../theme.css';
-import '../index.css';
 import '../ui.css';
 
 // The project, and the parts bound to it.

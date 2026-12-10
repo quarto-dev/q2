@@ -97,6 +97,7 @@ describe('RichTextEditor — opening-selection consume', () => {
             kind: 'range',
             anchor: { x: 10, y: 100 },
             head: { x: 80, y: 100 },
+            text: { block: 'hello world', anchorOffset: 1, headOffset: 5 },
         });
 
         expect(getPayload()).toBeNull();
@@ -105,6 +106,9 @@ describe('RichTextEditor — opening-selection consume', () => {
         expect(placeSelectionFromDrag).toHaveBeenCalledTimes(1);
         expect(placeSelectionFromDrag.mock.calls[0][1]).toEqual({ x: 10, y: 100 });
         expect(placeSelectionFromDrag.mock.calls[0][2]).toEqual({ x: 80, y: 100 });
+        expect(placeSelectionFromDrag.mock.calls[0][3]).toEqual({
+            block: 'hello world', anchorOffset: 1, headOffset: 5,
+        });
         // Range replay succeeded → no caret fallback.
         expect(placeCaretFromClick).not.toHaveBeenCalled();
     });
@@ -115,6 +119,7 @@ describe('RichTextEditor — opening-selection consume', () => {
             kind: 'range',
             anchor: { x: 10, y: 100 },
             head: { x: 80, y: 100 },
+            text: { block: 'hello world', anchorOffset: 1, headOffset: 5 },
         });
 
         await nextFrame();

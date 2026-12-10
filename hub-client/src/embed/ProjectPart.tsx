@@ -26,7 +26,8 @@ export function PartPlaceholder({ part, state }: { part: string; state: ProjectP
 
 export function ProjectPart({ part, children }: { part: string; children: ReactNode }) {
   const { project, error } = useProjectFiles();
-  if (error != null) return <PartPlaceholder part={part} state="error" />;
-  if (project === null) return <PartPlaceholder part={part} state="connecting" />;
-  return <ErrorBoundary>{children}</ErrorBoundary>;
+  if (project === null) {
+    return <PartPlaceholder part={part} state={error != null ? 'error' : 'connecting'} />;
+  }
+  return <div className="qh-scope project-part"><ErrorBoundary>{children}</ErrorBoundary></div>;
 }

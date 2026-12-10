@@ -14,12 +14,14 @@
 import React, { useState } from 'react';
 import { Menu, MenuItem, MenuDivider, MenuLabel, MenuSubmenu } from './Menu';
 import Tooltip from './Tooltip';
+import Toast from './Toast';
+import { Q2DebugIframe } from './render/q2-debug/Q2DebugIframe';
 import SplitFrame from './SplitFrame';
 import ConfirmDialog from './ConfirmDialog';
 import FileActionErrorNotification from './FileActionErrorNotification';
 import FileActionHostFixture from '../embed/FileActionHostFixture';
 import { PartPlaceholder } from '../embed/ProjectPart';
-import { ProjectConnectionStatus } from '../embed/parts';
+import { ProjectConnectionStatus, ProjectSyncStatus } from '../embed/parts';
 import { ProjectProvider } from '../embed/ProjectProvider';
 import type { ProjectConnection } from '../embed/useProjectConnection';
 import './notifications.css';
@@ -52,8 +54,19 @@ import {
   SkipForwardIcon,
   XIcon,
   UndoIcon,
+  FileTextIcon,
+  GearIcon,
+  ImageFileIcon,
+  QmdFileIcon,
+  QuartoFolderIcon,
 } from './icons';
 import '../ui.css';
+
+const galleryDebugAst = JSON.stringify({
+  'pandoc-api-version': [1, 23, 1],
+  meta: {},
+  blocks: [{ t: 'Para', c: [{ t: 'Str', c: 'Debug renderer content' }] }],
+});
 
 const galleryConnection: ProjectConnection = {
   project: {
@@ -367,6 +380,24 @@ export default function DevGalleryPage() {
         </div>
       </Section>
 
+      <Section title="Audited production parts">
+        <div data-testid="gallery-production-parts">
+          <div data-testid="gallery-inline-production-parts">
+            <Row label="toast">
+              <Toast message="Gallery changes saved." visible onHide={() => undefined} duration={60_000} />
+            </Row>
+            <Row label="sync status">
+              <ProjectProvider connection={galleryConnection}>
+                <ProjectSyncStatus scope="document" verbose />
+              </ProjectProvider>
+            </Row>
+          </div>
+          <div style={{ height: 160, border: '1px solid var(--border-color)' }}>
+            <Q2DebugIframe astJson={galleryDebugAst} currentFilePath="index.qmd" setAst={() => undefined} />
+          </div>
+        </div>
+      </Section>
+
       <Section title="Confirmation dialog">
         <ConfirmDialogDemo />
       </Section>
@@ -420,6 +451,15 @@ export default function DevGalleryPage() {
       </Section>
 
       <Section title="Icons">
+        <Row label="file icons">
+          <div data-testid="gallery-audited-icons" style={{ display: 'flex', gap: 'var(--space-2)' }}>
+            <FileTextIcon />
+            <GearIcon />
+            <ImageFileIcon />
+            <QmdFileIcon />
+            <QuartoFolderIcon />
+          </div>
+        </Row>
         <Row label="stroke icons">
           <FilePlusIcon />
           <UploadIcon />

@@ -1,17 +1,17 @@
-.about-tab {
+:where(.qh-scope) .about-tab, :where(.qh-scope):is(.about-tab) {
   padding: 16px 12px;
   display: flex;
   flex-direction: column;
   gap: 20px;
 }
 
-.about-tab-section {
+:where(.qh-scope) .about-tab-section, :where(.qh-scope):is(.about-tab-section) {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
-.about-tab .section-label {
+:where(.qh-scope) .about-tab .section-label, :where(.qh-scope):is(.about-tab) .section-label {
   font-size: 11px;
   font-weight: 600;
   text-transform: uppercase;
@@ -19,14 +19,14 @@
   color: var(--editor-text-muted);
 }
 
-.about-description {
+:where(.qh-scope) .about-description, :where(.qh-scope):is(.about-description) {
   font-size: 13px;
   color: var(--editor-text-dim);
   margin: 0;
   line-height: 1.5;
 }
 
-.about-links {
+:where(.qh-scope) .about-links, :where(.qh-scope):is(.about-links) {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -35,22 +35,22 @@
   gap: 8px;
 }
 
-.about-links li {
+:where(.qh-scope) .about-links li, :where(.qh-scope):is(.about-links) li {
   font-size: 13px;
 }
 
-.about-links a {
+:where(.qh-scope) .about-links a, :where(.qh-scope):is(.about-links) a {
   color: var(--sidebar-link-text);
   text-decoration: none;
   transition: color 0.15s;
 }
 
-.about-links a:hover {
+:where(.qh-scope) .about-links a:hover, :where(.qh-scope):is(.about-links) a:hover {
   color: var(--link-hover);
   text-decoration: underline;
 }
 
-.changelog-link-btn {
+:where(.qh-scope) .changelog-link-btn, :where(.qh-scope):is(.changelog-link-btn) {
   background: none;
   border: none;
   padding: 0;
@@ -61,22 +61,22 @@
   transition: color 0.15s;
 }
 
-.changelog-link-btn:hover:not(:disabled) {
+:where(.qh-scope) .changelog-link-btn:hover:not(:disabled), :where(.qh-scope):is(.changelog-link-btn:hover:not(:disabled)) {
   color: var(--link-hover);
   text-decoration: underline;
 }
 
-.changelog-link-btn:disabled {
+:where(.qh-scope) .changelog-link-btn:disabled, :where(.qh-scope):is(.changelog-link-btn:disabled) {
   color: var(--editor-text-muted);
   cursor: not-allowed;
 }
 
-.changelog-error-hint {
+:where(.qh-scope) .changelog-error-hint, :where(.qh-scope):is(.changelog-error-hint) {
   color: var(--editor-error);
   font-size: 12px;
 }
 
-.version-info {
+:where(.qh-scope) .version-info, :where(.qh-scope):is(.version-info) {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -85,12 +85,12 @@
   padding-top: 0;
 }
 
-.commit-label {
+:where(.qh-scope) .commit-label, :where(.qh-scope):is(.commit-label) {
   font-size: 13px;
   color: var(--editor-text-muted);
 }
 
-.commit-hash {
+:where(.qh-scope) .commit-hash, :where(.qh-scope):is(.commit-hash) {
   font-family: var(--font-mono);
   font-size: 13px;
   /* --text-secondary: --accent-secondary (#447099) is only 3.72:1 on the
@@ -100,13 +100,13 @@
 }
 
 /* Focusable for its tooltip — needs a visible indicator (WCAG 2.4.7). */
-.commit-hash:focus-visible {
+:where(.qh-scope) .commit-hash:focus-visible, :where(.qh-scope):is(.commit-hash:focus-visible) {
   outline: var(--focus-ring);
   outline-offset: var(--focus-ring-offset);
 }
 
 /* Changelog Modal */
-.changelog-modal-overlay {
+:where(.qh-scope) .changelog-modal-overlay, :where(.qh-scope):is(.changelog-modal-overlay) {
   position: fixed;
   top: 0;
   left: 0;
@@ -119,7 +119,7 @@
   z-index: var(--z-toast);
 }
 
-.changelog-modal {
+:where(.qh-scope) .changelog-modal, :where(.qh-scope):is(.changelog-modal) {
   background: var(--bg-modal);
   border-radius: var(--radius-md);
   width: 90%;
@@ -130,7 +130,7 @@
   box-shadow: var(--modal-shadow);
 }
 
-.changelog-modal-header {
+:where(.qh-scope) .changelog-modal-header, :where(.qh-scope):is(.changelog-modal-header) {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -138,14 +138,14 @@
   border-bottom: 1px solid var(--border-color);
 }
 
-.changelog-modal-header h3 {
+:where(.qh-scope) .changelog-modal-header h3, :where(.qh-scope):is(.changelog-modal-header) h3 {
   margin: 0;
   font-size: 18px;
   font-weight: 600;
   color: var(--text-primary);
 }
 
-.changelog-modal-close {
+:where(.qh-scope) .changelog-modal-close, :where(.qh-scope):is(.changelog-modal-close) {
   background: none;
   border: none;
   font-size: 24px;
@@ -161,24 +161,24 @@
   transition: all 0.15s;
 }
 
-.changelog-modal-close:hover {
+:where(.qh-scope) .changelog-modal-close:hover, :where(.qh-scope):is(.changelog-modal-close:hover) {
   background: var(--input-bg-alpha);
   color: var(--editor-text);
 }
 
-.changelog-modal-content {
+:where(.qh-scope) .changelog-modal-content, :where(.qh-scope):is(.changelog-modal-content) {
   flex: 1;
   overflow: hidden;
 }
 
-.changelog-modal-content .changelog-iframe {
+:where(.qh-scope) .changelog-modal-content .changelog-iframe, :where(.qh-scope):is(.changelog-modal-content) .changelog-iframe {
   width: 100%;
   height: 100%;
   min-height: 400px;
   border: none;
 }
 
-.changelog-modal-content .changelog-loading {
+:where(.qh-scope) .changelog-modal-content .changelog-loading, :where(.qh-scope):is(.changelog-modal-content) .changelog-loading {
   padding: 24px;
   color: var(--editor-text-muted);
   text-align: center;
@@ -188,11 +188,11 @@
    The About tab lives in the editor-token scope, so these use the same
    editor-scoped tokens as the rest of this file — the global text/bg
    tokens resolve differently here (dark-on-dark in dark mode). */
-.shortcuts-group {
+:where(.qh-scope) .shortcuts-group, :where(.qh-scope):is(.shortcuts-group) {
   margin-top: var(--space-2);
 }
 
-.shortcuts-group-title {
+:where(.qh-scope) .shortcuts-group-title, :where(.qh-scope):is(.shortcuts-group-title) {
   display: block;
   font-size: var(--text-xs);
   font-weight: var(--font-weight-semibold);
@@ -203,30 +203,30 @@
   margin-bottom: var(--space-1);
 }
 
-.shortcuts-list {
+:where(.qh-scope) .shortcuts-list, :where(.qh-scope):is(.shortcuts-list) {
   margin: 0;
 }
 
-.shortcuts-row {
+:where(.qh-scope) .shortcuts-row, :where(.qh-scope):is(.shortcuts-row) {
   display: flex;
   align-items: baseline;
   gap: var(--space-2);
   padding-block: 1px;
 }
 
-.shortcuts-row dt {
+:where(.qh-scope) .shortcuts-row dt, :where(.qh-scope):is(.shortcuts-row) dt {
   flex: none;
   min-width: 110px;
 }
 
-.shortcuts-row dd {
+:where(.qh-scope) .shortcuts-row dd, :where(.qh-scope):is(.shortcuts-row) dd {
   margin: 0;
   font-size: var(--text-xs);
   color: var(--editor-text-dim);
 }
 
 /* Chip styling matches the sidebar search input (.sidebar-search-input). */
-.shortcuts-row kbd {
+:where(.qh-scope) .shortcuts-row kbd, :where(.qh-scope):is(.shortcuts-row) kbd {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   color: var(--editor-text);

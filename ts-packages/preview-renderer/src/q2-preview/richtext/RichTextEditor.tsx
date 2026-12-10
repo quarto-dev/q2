@@ -215,9 +215,10 @@ export function RichTextEditor({
   // bd-q9lyghv2 caret-at-click / bd-abo9m23f drag-selection: own the editor's
   // opening selection. Consume the opening-selection payload of the mouse
   // gesture that opened this editor (stashed by useBlockEditHover) and replay
-  // it via posAtCoords — so the FIRST gesture lands: a click places the caret
-  // at the clicked glyph, a drag recreates the dragged selection (making the
-  // selection-driven toolbar immediately usable). Fallback chain:
+  // it via exact text offsets when possible, or posAtCoords — so the FIRST
+  // gesture lands: a click places the caret at the clicked glyph, a drag
+  // recreates the dragged selection (making the selection-driven toolbar
+  // immediately usable). Fallback chain:
   //   range payload → placeSelectionFromDrag (both endpoints); on miss ↓
   //   head coords   → placeCaretFromClick (caret at click/release point); on miss ↓
   //   no payload    → focus('end') — the historical default that
@@ -240,7 +241,7 @@ export function RichTextEditor({
       if (editor.isDestroyed) return;
       if (
         pending?.kind === 'range' &&
-        placeSelectionFromDrag(editor, pending.anchor, pending.head)
+        placeSelectionFromDrag(editor, pending.anchor, pending.head, pending.text)
       ) {
         return;
       }

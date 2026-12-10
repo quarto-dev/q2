@@ -54,6 +54,20 @@ describe('ModalDialog semantics', () => {
     renderDialog();
     expect(screen.getByRole('dialog').className).toContain('test-dialog');
   });
+
+  it('carries the embed scope on the dialog root', () => {
+    renderDialog();
+    expect(screen.getByRole('dialog').className.split(' ')).toContain('qh-scope');
+  });
+
+  it('portals to the nearest embed scope', () => {
+    render(
+      <div className="qh-scope" data-testid="host-scope">
+        <ModalDialog title="Scoped dialog" onClose={() => undefined} />
+      </div>,
+    );
+    expect(screen.getByRole('dialog').closest('[data-testid="host-scope"]')).not.toBeNull();
+  });
 });
 
 describe('ModalDialog keyboard behavior', () => {

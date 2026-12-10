@@ -310,7 +310,7 @@ export default memo(function ProjectEditor({ adapters, sessionEphemeral = false,
     [adapters.syncStatusEnabled],
   );
 
-  if (project === null || error !== null) {
+  if (project === null) {
     return (
       <div ref={editorRef} className="qh-scope editor-container">
         <PartPlaceholder part="project" state={error !== null ? 'error' : 'connecting'} />

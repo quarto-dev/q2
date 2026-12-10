@@ -442,6 +442,23 @@ function Workspace({
     const updated = await updateUserName(name);
     setScreenName(updated.userName);
   }, []);
+  // Whether the welcome banner belongs on the currently open project: a
+  // project invite's banner only on that project; a collection
+  // invite's banner on the first project opened from that collection.
+  const welcomeMatchesProject = (
+    invite: { kind: 'collection' | 'project'; targetId: string },
+    proj: ProjectEntry,
+  ): boolean => {
+    const bare = (id: string) => id.replace(/^automerge:/, '');
+    if (invite.kind === 'project') {
+      return bare(invite.targetId) === bare(proj.indexDocId);
+    }
+    const collection = projectSetState.collections.find(
+      (c) => bare(c.docId) === bare(invite.targetId),
+    );
+    return !!collection?.entries.some((e) => bare(e.indexDocId) === bare(proj.indexDocId));
+  };
+
   const editorBanner = useMemo(() => {
     if (!welcomeInvite || !screenName || !project || !welcomeMatchesProject(welcomeInvite, project)) {
       return undefined;
@@ -847,23 +864,6 @@ function Workspace({
   const handleContentOperations = useCallback((path: string, changes: EditorContentChange[]) => {
     applyEditorOperations(path, changes);
   }, []);
-
-  // Whether the welcome banner belongs on the currently open project: a
-  // project invite's banner only on that project; a collection
-  // invite's banner on the first project opened from that collection.
-  const welcomeMatchesProject = (
-    invite: { kind: 'collection' | 'project'; targetId: string },
-    proj: ProjectEntry,
-  ): boolean => {
-    const bare = (id: string) => id.replace(/^automerge:/, '');
-    if (invite.kind === 'project') {
-      return bare(invite.targetId) === bare(proj.indexDocId);
-    }
-    const collection = projectSetState.collections.find(
-      (c) => bare(c.docId) === bare(invite.targetId),
-    );
-    return !!collection?.entries.some((e) => bare(e.indexDocId) === bare(proj.indexDocId));
-  };
 
   if (!active) return null;
 

@@ -2,29 +2,29 @@
 
 /* The progress and report text is plain markup (no label or input to carry a color): without this it
    inherits the page's text color, which is unreadable on the dark dialog surface. */
-.import-dialog {
+:where(.qh-scope) .import-dialog, :where(.qh-scope):is(.import-dialog) {
   color: var(--text-primary);
 }
 /* Its own row under the Name field, indented past the label column (72px label + 10px gap) so it lines up with the input. */
-.import-media-line {
+:where(.qh-scope) .import-media-line, :where(.qh-scope):is(.import-media-line) {
   margin: 6px 0 0 82px;
   font-size: 12px;
   color: var(--text-secondary);
   overflow-wrap: anywhere;
 }
 
-.import-progress {
+:where(.qh-scope) .import-progress, :where(.qh-scope):is(.import-progress) {
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding: 4px 0;
 }
 
-.import-progress progress {
+:where(.qh-scope) .import-progress progress, :where(.qh-scope):is(.import-progress) progress {
   width: 100%;
 }
 
-.import-visually-hidden {
+:where(.qh-scope) .import-visually-hidden, :where(.qh-scope):is(.import-visually-hidden) {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -35,31 +35,31 @@
   white-space: nowrap;
 }
 
-.import-report {
+:where(.qh-scope) .import-report, :where(.qh-scope):is(.import-report) {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
-.import-report-headline {
+:where(.qh-scope) .import-report-headline, :where(.qh-scope):is(.import-report-headline) {
   margin: 0;
 }
 
-.import-report-failure {
+:where(.qh-scope) .import-report-failure, :where(.qh-scope):is(.import-report-failure) {
   margin: 0;
   color: var(--editor-error-text);
 }
 
-.import-report-group h3 {
+:where(.qh-scope) .import-report-group h3, :where(.qh-scope):is(.import-report-group) h3 {
   margin: 8px 0 0;
   font-size: 13px;
 }
 
-.import-report .download-diagnostics {
+:where(.qh-scope) .import-report .download-diagnostics, :where(.qh-scope):is(.import-report) .download-diagnostics {
   max-height: 240px;
 }
 
-.import-rescue-warning {
+:where(.qh-scope) .import-rescue-warning, :where(.qh-scope):is(.import-rescue-warning) {
   position: sticky;
   top: 0;
   z-index: var(--z-sticky);
@@ -70,12 +70,12 @@
   color: var(--editor-error-text);
 }
 
-.import-rescue-actions {
+:where(.qh-scope) .import-rescue-actions, :where(.qh-scope):is(.import-rescue-actions) {
   flex-wrap: wrap;
   align-items: flex-start;
 }
 
-.import-rescue-zip-error {
+:where(.qh-scope) .import-rescue-zip-error, :where(.qh-scope):is(.import-rescue-zip-error) {
   margin: 12px 0 0;
   color: var(--editor-error-text);
 }

@@ -5,6 +5,32 @@
    prefix. Colors route through theme.css tokens so dark mode keeps
    working. */
 
+.qh-scope {
+  font-family: system-ui, Avenir, Helvetica, Arial, sans-serif;
+  line-height: 1.5;
+  font-weight: 400;
+  color: var(--text-primary);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.qh-scope a {
+  font-weight: 500;
+  color: var(--posit-blue);
+  text-decoration: inherit;
+}
+
+.qh-scope a:hover {
+  color: var(--link-hover);
+}
+
+.qh-scope button {
+  font-family: inherit;
+  cursor: pointer;
+}
+
 /* ---- shared utilities ----
    Documented single-purpose classes for patterns that would otherwise be
    re-invented per component. Adopt at exact-match sites; if a component
@@ -582,7 +608,7 @@ select.qh-input { appearance: auto; }
 
 /* Editor chrome stacks floating elements up to z-index 1000 (context menu,
    preview error overlay), so dialogs in the editor keep the higher level. */
-.dialog-header {
+.qh-dialog .dialog-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -591,14 +617,14 @@ select.qh-input { appearance: auto; }
   flex-shrink: 0;
 }
 
-.dialog-header h2 {
+.qh-dialog .dialog-header h2 {
   margin: 0;
   font-size: 18px;
   font-weight: 600;
   color: var(--editor-text);
 }
 
-.close-btn {
+.qh-dialog .close-btn {
   background: none;
   border: none;
   color: var(--editor-text-muted);
@@ -616,19 +642,19 @@ select.qh-input { appearance: auto; }
   justify-content: center;
 }
 
-.close-btn:hover {
+.qh-dialog .close-btn:hover {
   color: var(--editor-text);
 }
 
 /* WCAG 2.4.7: visible focus indicator (the button has no border or
    background change on focus otherwise). */
-.close-btn:focus-visible {
+.qh-dialog .close-btn:focus-visible {
   outline: 2px solid var(--border-focus);
   outline-offset: 2px;
   border-radius: var(--radius-xs);
 }
 
-.dialog-content {
+.qh-dialog .dialog-content {
   padding: 20px;
   /* Scrolls internally when the dialog hits its viewport-capped
      max-height, keeping the header and actions on screen. */
@@ -643,7 +669,7 @@ select.qh-input { appearance: auto; }
   padding: 0;
 }
 
-.dialog-actions {
+.qh-dialog .dialog-actions {
   display: flex;
   justify-content: flex-end;
   gap: 12px;

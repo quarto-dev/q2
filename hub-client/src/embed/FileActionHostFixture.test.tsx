@@ -19,6 +19,9 @@ vi.mock('@quarto/preview-runtime', () => ({
   applyEditorOperations: vi.fn(),
   diffToEditorChanges: vi.fn(),
   getFileContent: vi.fn(() => ''),
+  getFileHandle: vi.fn(() => null),
+  getIndexHandle: vi.fn(() => null),
+  getConnectionInfo: vi.fn(() => null),
   createFile: vi.fn(async () => ({})),
   createBinaryFile: vi.fn(),
   createFolder: vi.fn(),
@@ -132,6 +135,8 @@ describe('selective file-action host', () => {
     expect(screen.getByRole('button', { name: /STATUS/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /SETTINGS/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /ABOUT/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Share this project' })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /Offline — not synced/ })).toHaveLength(2);
     expect(screen.getAllByTestId('file-action-notifications')).toHaveLength(1);
   });
 });

@@ -22,7 +22,7 @@ async function expectNoBlockingViolations(page: Parameters<typeof bootHarness>[0
   const blocking = results.violations.filter(
     (v) => v.impact === 'serious' || v.impact === 'critical',
   );
-  expect(blocking.map((v) => `${v.id} (${v.nodes.length} node(s))`)).toEqual([]);
+  expect(blocking.map((v) => `${v.id}: ${v.nodes.map((node) => node.target.join(' ')).join(', ')}`)).toEqual([]);
 }
 
 for (const theme of THEMES) {
@@ -82,5 +82,17 @@ for (const theme of THEMES) {
     await expect(page.getByRole('status', { name: 'Loading document' })).toBeVisible();
     await expect(page.getByTestId('gallery-connection-status')).toBeVisible();
     await expectNoBlockingViolations(page, '[data-testid="gallery-project-parts"]');
+  });
+
+  test(`axe: gallery audited production parts — ${theme} theme`, async ({ page }) => {
+    await bootHarness(page, 'gallery', 'text=Component gallery', theme as Theme);
+    const parts = page.getByTestId('gallery-production-parts');
+    await expect(parts.getByText('Gallery changes saved.')).toBeVisible();
+    await expect(parts.getByRole('button', { name: /Offline — not synced/ })).toBeVisible();
+    await expect(parts.getByTitle('q2-debug Renderer')).toBeVisible();
+    await expect(page.frameLocator('iframe[title="q2-debug Renderer"]').getByText('Debug renderer content')).toBeVisible();
+    await expect(page.getByTestId('gallery-audited-icons').locator('svg')).toHaveCount(5);
+    await expectNoBlockingViolations(page, '[data-testid="gallery-inline-production-parts"]');
+    await expectNoBlockingViolations(page, '[data-testid="gallery-audited-icons"]');
   });
 }

@@ -12,7 +12,7 @@ const openProject = {
   lastAccessed: '2026-12-09T00:00:00.000Z',
 };
 
-function createDocumentPreviewConnection({
+export function createDocumentPreviewConnection({
   connecting = false,
   error = null,
   files = [{ path: 'index.qmd', docId: 'doc-index' }],
@@ -22,10 +22,10 @@ function createDocumentPreviewConnection({
   files?: Array<{ path: string; docId: string }>;
 } = {}): ProjectConnection {
   return {
-    project: connecting ? null : openProject,
+    project: connecting || error !== null ? null : openProject,
     files,
     folders: [],
-    fileContents: new Map(files.map((file) => [file.path, '# Host'])),
+    fileContents: new Map(files.map((file) => [file.path, '# Host\n\n[Missing page](missing.qmd)'])),
     binaryFileVersions: new Map(),
     identities: {},
     captures: {},
@@ -42,8 +42,10 @@ export default function DocumentPreviewHostFixture({
   return (
     <ThemeProvider>
       <ProjectProvider connection={connection}>
-        <ProjectDocument />
-        <ProjectPreview />
+        <div data-testid="document-preview-host" style={{ display: 'flex', height: 400 }}>
+          <div style={{ flex: 1, minWidth: 0 }}><ProjectDocument /></div>
+          <div style={{ flex: 1, minWidth: 0 }}><ProjectPreview /></div>
+        </div>
       </ProjectProvider>
     </ThemeProvider>
   );

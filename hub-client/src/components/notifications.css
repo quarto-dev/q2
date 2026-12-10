@@ -19,7 +19,7 @@
    corner so the transient never covers its actions). Banners are in
    flow, above the content they describe. */
 
-.toast {
+.qh-scope.toast {
   position: fixed;
   bottom: 20px;
   /* Direction-agnostic horizontal centering (no physical left/translate). */
@@ -50,7 +50,7 @@
 
 /* Tier 2: persistent. Sits in the corner and stays put; above the
    transient tier so the two never overlap. */
-.update-available-toast {
+:where(.qh-scope) .update-available-toast, :where(.qh-scope):is(.update-available-toast) {
   position: fixed;
   bottom: 20px;
   inset-inline-end: 20px;
@@ -67,7 +67,7 @@
   animation: update-available-toast-in var(--duration-base) var(--ease-out);
 }
 
-.update-available-toast-dismiss {
+:where(.qh-scope) .update-available-toast-dismiss, :where(.qh-scope):is(.update-available-toast-dismiss) {
   background: none;
   border: none;
   padding: 4px 6px;
@@ -78,11 +78,11 @@
   cursor: pointer;
 }
 
-.update-available-toast-dismiss:hover {
+:where(.qh-scope) .update-available-toast-dismiss:hover, :where(.qh-scope):is(.update-available-toast-dismiss:hover) {
   opacity: 1;
 }
 
-.update-available-toast-dismiss:focus-visible {
+:where(.qh-scope) .update-available-toast-dismiss:focus-visible, :where(.qh-scope):is(.update-available-toast-dismiss:focus-visible) {
   outline: var(--focus-ring);
   outline-offset: var(--focus-ring-offset);
   opacity: 1;
@@ -101,7 +101,7 @@
 
 /* Tier 3: session banner. In flow at the top of the editor layout;
    `q2 preview --ui editor` without --allow-edit. */
-.ephemeral-session-banner {
+:where(.qh-scope) .ephemeral-session-banner, :where(.qh-scope):is(.ephemeral-session-banner) {
   background: var(--warning-bg);
   color: var(--warning-text);
   border-bottom: 1px solid var(--warning-border);
@@ -113,16 +113,16 @@
 }
 
 /* Focusable for its tooltip — needs a visible indicator (WCAG 2.4.7). */
-.ephemeral-session-banner:focus-visible {
+:where(.qh-scope) .ephemeral-session-banner:focus-visible, :where(.qh-scope):is(.ephemeral-session-banner:focus-visible) {
   outline: var(--focus-ring);
   outline-offset: var(--focus-ring-offset);
 }
 
-body:has(.update-available-toast) .file-action-notifications {
+body:has(.qh-scope.update-available-toast) :where(.qh-scope).file-action-notifications {
   bottom: 92px;
 }
 
-.file-action-notifications {
+:where(.qh-scope) .file-action-notifications, :where(.qh-scope):is(.file-action-notifications) {
   position: fixed;
   bottom: 20px;
   inset-inline-end: 20px;
@@ -134,7 +134,7 @@ body:has(.update-available-toast) .file-action-notifications {
   z-index: var(--z-max);
 }
 
-.file-action-notification {
+:where(.qh-scope) .file-action-notification, :where(.qh-scope):is(.file-action-notification) {
   display: flex;
   align-items: flex-start;
   gap: 10px;
@@ -148,7 +148,7 @@ body:has(.update-available-toast) .file-action-notifications {
   pointer-events: auto;
 }
 
-.file-action-notification-icon {
+:where(.qh-scope) .file-action-notification-icon, :where(.qh-scope):is(.file-action-notification-icon) {
   display: grid;
   place-items: center;
   flex: 0 0 20px;
@@ -161,18 +161,18 @@ body:has(.update-available-toast) .file-action-notifications {
   line-height: 1;
 }
 
-.file-action-notification-message {
+:where(.qh-scope) .file-action-notification-message, :where(.qh-scope):is(.file-action-notification-message) {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.file-action-notification-count {
+:where(.qh-scope) .file-action-notification-count, :where(.qh-scope):is(.file-action-notification-count) {
   font-weight: var(--font-weight-semibold);
   white-space: nowrap;
 }
 
-.file-action-notification-dismiss {
+:where(.qh-scope) .file-action-notification-dismiss, :where(.qh-scope):is(.file-action-notification-dismiss) {
   display: grid;
   place-items: center;
   flex: 0 0 24px;
@@ -185,7 +185,7 @@ body:has(.update-available-toast) .file-action-notifications {
   cursor: pointer;
 }
 
-.file-action-notification-dismiss:focus-visible {
+:where(.qh-scope) .file-action-notification-dismiss:focus-visible, :where(.qh-scope):is(.file-action-notification-dismiss:focus-visible) {
   outline: var(--focus-ring);
   outline-offset: var(--focus-ring-offset);
 }
@@ -193,9 +193,11 @@ body:has(.update-available-toast) .file-action-notifications {
 /* Forced colors: shadows are stripped — toasts keep a system-color
    border so they don't merge into the page. */
 @media (forced-colors: active) {
-  .toast,
-  .update-available-toast,
-  .file-action-notification {
+  .qh-scope.toast,
+  :where(.qh-scope) .update-available-toast,
+  :where(.qh-scope):is(.update-available-toast),
+  :where(.qh-scope) .file-action-notification,
+  :where(.qh-scope):is(.file-action-notification) {
     border: 1px solid CanvasText;
   }
 }

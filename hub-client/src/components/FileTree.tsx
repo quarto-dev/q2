@@ -922,7 +922,7 @@ export default function FileTree({
   return (
     <div
       ref={sidebarRef}
-      className={`file-sidebar ${isDragOver ? 'drag-over' : ''}`}
+      className={`qh-scope file-sidebar ${isDragOver ? 'drag-over' : ''}`}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}

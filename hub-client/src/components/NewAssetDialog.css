@@ -17,28 +17,30 @@
 }
 
 /* Folder row: label and picker on one line, matching NewFileDialog. */
-.new-asset-dialog .destination-input {
+:where(.qh-scope) .new-asset-dialog .destination-input, :where(.qh-scope):is(.new-asset-dialog) .destination-input {
   display: flex;
   align-items: center;
   gap: 10px;
   margin-bottom: 16px;
 }
 
-.new-asset-dialog .destination-input label {
+:where(.qh-scope) .new-asset-dialog .destination-input label, :where(.qh-scope):is(.new-asset-dialog) .destination-input label {
   flex-shrink: 0;
   min-width: 72px;
   color: var(--editor-text-dim);
   font-size: 14px;
 }
 
-.new-asset-dialog .destination-input > .folder-picker {
+:where(.qh-scope) .new-asset-dialog .destination-input > .folder-picker, :where(.qh-scope):is(.new-asset-dialog) .destination-input > .folder-picker {
   flex: 1;
   min-width: 0;
 }
 
 /* SVG file icons (replaced the emoji glyphs). */
-.new-asset-dialog .file-icon,
-.new-asset-dialog .drop-icon {
+:where(.qh-scope) .new-asset-dialog .file-icon,
+:where(.qh-scope):is(.new-asset-dialog) .file-icon,
+:where(.qh-scope) .new-asset-dialog .drop-icon,
+:where(.qh-scope):is(.new-asset-dialog) .drop-icon {
   display: inline-flex;
   align-items: center;
 }

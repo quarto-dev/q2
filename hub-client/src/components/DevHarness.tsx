@@ -50,6 +50,9 @@ import type { ReplayState, ReplayControls } from '../hooks/useReplayMode';
 import ProjectEditor, { ProjectDocumentHeader } from '../embed/ProjectEditor';
 import { ProjectProvider } from '../embed/ProjectProvider';
 import type { ProjectConnection } from '../embed/useProjectConnection';
+import DocumentPreviewHostFixture, { createDocumentPreviewConnection } from '../embed/DocumentPreviewHostFixture';
+import FileActionHostFixture from '../embed/FileActionHostFixture';
+import ProjectPartsHostFixture from '../embed/ProjectPartsHostFixture';
 import { ThemeProvider } from './ThemeContext';
 
 const noop = async () => {};
@@ -1071,6 +1074,12 @@ const DEV_PAGES: Record<string, () => React.ReactNode> = {
   'project-editor-box': () => <ProjectEditorBoxHarness />,
   'project-document-header-box': () => <ProjectDocumentHeaderBoxHarness />,
   'editor-shell-fullscreen': () => <EditorShellFullscreenHarness />,
+  'document-preview-host': () => <DocumentPreviewHostFixture />,
+  'document-preview-host-connecting': () => (
+    <DocumentPreviewHostFixture connection={createDocumentPreviewConnection({ connecting: true })} />
+  ),
+  'custom-sidebar-host': () => <FileActionHostFixture variant="custom" />,
+  'project-parts-host-connecting': () => <ProjectPartsHostFixture />,
   // The About tab standalone (sidebar width) — covers the shortcuts
   // reference, which the sidebar route's collapsed ABOUT section hides.
   'about-tab': () => (

@@ -962,17 +962,28 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
 
     // Step 14: q2-preview-spa Playwright E2E (gated on --e2e).
     //
-    // The Playwright suite spawns the real `q2 preview` binary
-    // against a temp fixture; for that to work we need the binary
-    // built and Playwright's chromium present. The Rust build above
-    // (step 3) already produces the debug binary at target/debug/q2;
-    // the chromium browser is the developer's responsibility
-    // (`npx playwright install chromium`).
+    // The embed project drives the real editor, not its placeholder. Build
+    // that bundle after the viewer SPA (its build dedupes shared files), then
+    // re-embed it in q2 before any browser test starts.
     if config.include_e2e && have_q2_preview_spa {
         println!(
             "\n━━━ Step 14/{}: Running q2-preview-spa Playwright E2E ━━━\n",
             TOTAL_STEPS
         );
+        run_command(
+            "cargo",
+            &["xtask", "build-hub-client-embed"],
+            &project_root,
+            None,
+            "hub-client preview embed build failed",
+        )?;
+        run_command(
+            "cargo",
+            &["build", "--bin", "q2"],
+            &project_root,
+            None,
+            "building q2 with the hub-client preview embed failed",
+        )?;
         run_command(
             "npm",
             &["run", "test:e2e"],
@@ -1113,6 +1124,78 @@ mod tests {
             skip_css_lint: true,
             ..VerifyConfig::default()
         }
+    }
+
+    #[test]
+    fn hub_client_browser_tiers_run_in_ci_and_verify() {
+        let package = include_str!("../../../hub-client/package.json");
+        let test_all = package
+            .lines()
+            .find(|line| line.contains("\"test:all\""))
+            .expect("hub-client test:all script");
+        assert!(test_all.contains("npm run test:e2e"));
+        assert!(test_all.contains("npm run test:harness"));
+
+        let workflow = include_str!("../../../.github/workflows/hub-client-e2e.yml");
+        assert!(workflow.contains("npx playwright test --project="));
+        assert!(workflow.contains("playwright.harness.config.ts"));
+    }
+
+    #[test]
+    fn preview_embed_workflow_tracks_embed_inputs() {
+        let workflow = include_str!("../../../.github/workflows/q2-preview-spa-e2e.yml");
+        for path in [
+            "hub-client/src/**",
+            "hub-client/public/**",
+            "hub-client/vite.config.ts",
+            "hub-client/index.html",
+            "hub-client/debug.html",
+            "hub-client/q2-debug.html",
+            "hub-client/q2-preview.html",
+            "hub-client/package.json",
+            "hub-client/wasm-quarto-hub-client/**",
+            "ts-packages/**",
+            "crates/xtask/**",
+            "crates/wasm-quarto-hub-client/**",
+            "crates/quarto-build-support/**",
+            "crates/quarto-wasm-embed/**",
+            "resources/**",
+            "scripts/**",
+            "package.json",
+            "package-lock.json",
+            "hub-client/tsconfig.json",
+            "hub-client/tsconfig.app.json",
+            "hub-client/tsconfig.node.json",
+        ] {
+            let entry = format!("- '{path}'");
+            assert_eq!(
+                workflow.lines().filter(|line| line.trim() == entry).count(),
+                2,
+                "preview embed workflow must track {path} in PR and push filters"
+            );
+        }
+    }
+
+    #[test]
+    fn preview_embed_e2e_builds_the_real_editor_before_running_tests() {
+        let source = include_str!("verify.rs");
+        let section = source
+            .split("    // Step 14: q2-preview-spa Playwright E2E")
+            .nth(1)
+            .expect("step 14 implementation")
+            .split("    if config.include_e2e {")
+            .next()
+            .expect("step 14 implementation");
+        let embed = section
+            .find("&[\"xtask\", \"build-hub-client-embed\"]")
+            .expect("build the real editor bundle before preview E2E");
+        let q2 = section
+            .find("&[\"build\", \"--bin\", \"q2\"]")
+            .expect("rebuild q2 with the real editor bundle");
+        let tests = section
+            .find("&[\"run\", \"test:e2e\"]")
+            .expect("run preview E2E");
+        assert!(embed < q2 && q2 < tests);
     }
 
     #[test]

@@ -10,8 +10,10 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 
 const ENV_KEY = 'VITE_DISABLE_HUB_PROXY';
 const PROFILE_KEY = 'QUARTO_BUILD_PROFILE';
+const E2E_KEY = 'VITE_E2E';
 const ORIGINAL = process.env[ENV_KEY];
 const ORIGINAL_PROFILE = process.env[PROFILE_KEY];
+const ORIGINAL_E2E = process.env[E2E_KEY];
 
 async function loadConfig(flag?: string) {
   if (flag === undefined) {
@@ -35,6 +37,11 @@ afterEach(() => {
     delete process.env[PROFILE_KEY];
   } else {
     process.env[PROFILE_KEY] = ORIGINAL_PROFILE;
+  }
+  if (ORIGINAL_E2E === undefined) {
+    delete process.env[E2E_KEY];
+  } else {
+    process.env[E2E_KEY] = ORIGINAL_E2E;
   }
 });
 
@@ -67,5 +74,17 @@ describe('vite.config hub proxy', () => {
     expect(serverProxy).not.toHaveProperty('/ws');
     expect(previewProxy).not.toHaveProperty('/auth');
     expect(previewProxy).not.toHaveProperty('/ws');
+  });
+
+  it('includes the isolated embed host only in E2E builds', async () => {
+    process.env[E2E_KEY] = '1';
+    const e2e = await loadConfig();
+    const e2eInputs = e2e.build?.rollupOptions?.input as Record<string, string>;
+    expect(e2eInputs['embed-host']).toMatch(/embed-host\.html$/);
+
+    delete process.env[E2E_KEY];
+    const production = await loadConfig();
+    const productionInputs = production.build?.rollupOptions?.input as Record<string, string>;
+    expect(productionInputs).not.toHaveProperty('embed-host');
   });
 });

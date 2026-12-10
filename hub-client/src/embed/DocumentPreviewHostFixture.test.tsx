@@ -29,7 +29,7 @@ function createDocumentPreviewConnection({
   files?: Array<{ path: string; docId: string }>;
 } = {}): ProjectConnection {
   return {
-    project: connecting ? null : {
+    project: connecting || error !== null ? null : {
       id: 'document-preview-host',
       indexDocId: 'document-preview-host-index',
       syncServer: '/ws',

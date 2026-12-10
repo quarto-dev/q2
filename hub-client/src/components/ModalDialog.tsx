@@ -72,7 +72,7 @@ export default function ModalDialog({
   const anchorRef = useCallback((el: HTMLSpanElement | null) => {
     if (!el) return;
     setPortalTarget(
-      (el.closest('.editor-container, .projects-home, .dev-gallery-page') as HTMLElement | null) ??
+      (el.closest('.qh-scope, .editor-container, .projects-home, .dev-gallery-page') as HTMLElement | null) ??
         document.body
     );
   }, []);
@@ -136,7 +136,7 @@ export default function ModalDialog({
       <div
         {...dialogProps}
         ref={dialogRef}
-        className={`qh-dialog${className ? ` ${className}` : ''}`}
+        className={`qh-dialog qh-scope${className ? ` ${className}` : ''}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

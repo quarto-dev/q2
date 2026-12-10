@@ -46,7 +46,7 @@ export function ConfirmDialog({
         {error && <div className="qh-error inline">{error}</div>}
       </div>
       <div className="dialog-actions">
-        <button className="qh-btn outline" onClick={handleClose} disabled={isConfirming}>
+        <button className="qh-btn outline" onClick={handleClose} disabled={isConfirming} autoFocus>
           {common.cancel}
         </button>
         <button className="qh-btn danger" onClick={handleConfirm} disabled={isConfirming}>

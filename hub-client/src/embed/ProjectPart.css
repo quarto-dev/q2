@@ -1,4 +1,9 @@
-.project-part-placeholder {
+:where(.qh-scope).project-part,
+:where(.qh-scope).project-settings {
+  display: contents;
+}
+
+:where(.qh-scope).project-part-placeholder {
   display: grid;
   place-items: center;
   width: 100%;

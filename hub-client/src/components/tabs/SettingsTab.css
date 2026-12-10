@@ -1,17 +1,17 @@
-.settings-tab {
+:where(.qh-scope) .settings-tab, :where(.qh-scope):is(.settings-tab) {
   padding: 16px 12px;
   display: flex;
   flex-direction: column;
   gap: 20px;
 }
 
-.settings-tab-section {
+:where(.qh-scope) .settings-tab-section, :where(.qh-scope):is(.settings-tab-section) {
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
 
-.setting-toggle {
+:where(.qh-scope) .settings-tab .setting-toggle, :where(.qh-scope):is(.settings-tab) .setting-toggle {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -23,11 +23,11 @@
   transition: background 0.15s;
 }
 
-.setting-toggle:hover {
+:where(.qh-scope) .settings-tab .setting-toggle:hover, :where(.qh-scope):is(.settings-tab) .setting-toggle:hover {
   background: var(--input-bg-alpha);
 }
 
-.setting-toggle input[type="checkbox"] {
+:where(.qh-scope) .settings-tab .setting-toggle input[type="checkbox"], :where(.qh-scope):is(.settings-tab) .setting-toggle input[type="checkbox"] {
   position: absolute;
   opacity: 0;
   pointer-events: none;
@@ -35,12 +35,12 @@
 
 /* The native checkbox is invisible; the focus ring lands on the custom
    box so keyboard users can see focus (WCAG 2.4.7). */
-.setting-toggle input[type="checkbox"]:focus-visible + .setting-name::before {
+:where(.qh-scope) .settings-tab .setting-toggle input[type="checkbox"]:focus-visible + .setting-name::before, :where(.qh-scope):is(.settings-tab) .setting-toggle input[type="checkbox"]:focus-visible + .setting-name::before {
   outline: var(--focus-ring);
   outline-offset: var(--focus-ring-offset);
 }
 
-.setting-name {
+:where(.qh-scope) .settings-tab .setting-name, :where(.qh-scope):is(.settings-tab) .setting-name {
   font-size: 14px;
   font-weight: 500;
   color: var(--editor-text);
@@ -49,12 +49,12 @@
   gap: 8px;
 }
 
-.setting-name::before {
+:where(.qh-scope) .settings-tab .setting-name::before, :where(.qh-scope):is(.settings-tab) .setting-name::before {
   content: '';
   display: inline-block;
   width: 18px;
   height: 18px;
-  /* Flex item in .setting-name — must not compress when the label wraps
+  /* Flex item in .settings-tab .setting-name — must not compress when the label wraps
      or overflows (long names squeezed the box into a skinny rectangle). */
   flex-shrink: 0;
   border: 2px solid var(--border-color);
@@ -63,7 +63,7 @@
   transition: all 0.15s;
 }
 
-.setting-toggle input[type="checkbox"]:checked + .setting-name::before {
+:where(.qh-scope) .settings-tab .setting-toggle input[type="checkbox"]:checked + .setting-name::before, :where(.qh-scope):is(.settings-tab) .setting-toggle input[type="checkbox"]:checked + .setting-name::before {
   background: var(--posit-teal);
   border-color: var(--posit-teal);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='white'%3E%3Cpath d='M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z'/%3E%3C/svg%3E");
@@ -72,7 +72,7 @@
   background-repeat: no-repeat;
 }
 
-.setting-description {
+:where(.qh-scope) .settings-tab .setting-description, :where(.qh-scope):is(.settings-tab) .setting-description {
   font-size: 12px;
   color: var(--editor-text-dim);
   padding-left: 26px;

@@ -686,6 +686,7 @@ export function useProjectEditorRegistration(): ProjectEditorRegistration {
   return useRequiredContext(ProjectEditorRegistrationContext, 'useProjectEditorRegistration');
 }
 
+/** Convenience union of all session slices; re-renders when any slice changes. */
 export function useProject(): ProjectContextValue {
   const files = useProjectFiles();
   const selection = useProjectSelection();

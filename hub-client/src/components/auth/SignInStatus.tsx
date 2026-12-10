@@ -34,7 +34,7 @@ export default function SignInStatus({ className, layout = 'inline' }: SignInSta
 
   return (
     <div
-      className={`sign-in-status ${layout}${className === undefined ? '' : ` ${className}`}`}
+      className={`qh-scope sign-in-status ${layout}${className === undefined ? '' : ` ${className}`}`}
       data-testid="auth-status"
     >
       <span className="sign-in-status-text" title={s.signedInAs(status.email)}>

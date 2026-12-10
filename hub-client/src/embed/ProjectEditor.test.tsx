@@ -151,12 +151,16 @@ function connection(files: FileEntry[] = [indexQmd]): ProjectConnection {
 
 function renderSession(
   ui: ReactNode,
-  { files = [indexQmd], fileActions = true }: { files?: FileEntry[]; fileActions?: boolean } = {},
+  { files = [indexQmd], fileActions = true, error = null }: {
+    files?: FileEntry[];
+    fileActions?: boolean;
+    error?: string | null;
+  } = {},
 ) {
   const content = fileActions ? <FileActionsProvider>{ui}</FileActionsProvider> : ui;
   return render(
     <ThemeProvider>
-      <ProjectProvider connection={connection(files)}>{content}</ProjectProvider>
+      <ProjectProvider connection={{ ...connection(files), error }}>{content}</ProjectProvider>
     </ThemeProvider>,
   );
 }
@@ -271,6 +275,18 @@ describe('ProjectEditor', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'New file' }));
     expect(screen.getAllByRole('dialog', { name: 'New file' })).toHaveLength(1);
+  });
+
+  it('keeps a loaded project and its bound parts usable through transient sync errors', () => {
+    renderSession(<ProjectEditor adapters={adapters()} />, {
+      error: 'Connection lost - working offline',
+      fileActions: false,
+    });
+
+    expect(screen.queryByLabelText('project unavailable')).not.toBeInTheDocument();
+    expect(screen.getByTestId('document-editor')).toBeInTheDocument();
+    expect(screen.getByTestId('preview-router')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /FILES/ })).toBeInTheDocument();
   });
 
   it('omits optional host capabilities without leaving dead chrome', () => {

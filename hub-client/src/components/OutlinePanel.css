@@ -5,7 +5,7 @@
  * Matches the styling patterns from FileSidebar.css.
  */
 
-.outline-panel {
+:where(.qh-scope) .outline-panel, :where(.qh-scope):is(.outline-panel) {
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -13,7 +13,7 @@
   user-select: none;
 }
 
-.outline-list {
+:where(.qh-scope) .outline-list, :where(.qh-scope):is(.outline-list) {
   flex: 1;
   overflow-y: auto;
   padding: 4px 0;
@@ -22,25 +22,25 @@
 }
 
 /* Nested lists */
-.outline-list .outline-list {
+:where(.qh-scope) .outline-list .outline-list, :where(.qh-scope):is(.outline-list) .outline-list {
   padding: 0;
   margin: 0;
 }
 
-.outline-item {
+:where(.qh-scope) .outline-item, :where(.qh-scope):is(.outline-item) {
   margin: 0;
   padding: 0;
   cursor: pointer;
 }
 
-.outline-row {
+:where(.qh-scope) .outline-row, :where(.qh-scope):is(.outline-row) {
   display: flex;
   align-items: center;
   padding-left: 12px;
 }
 
 /* Chevron toggle button */
-.outline-chevron {
+:where(.qh-scope) .outline-chevron, :where(.qh-scope):is(.outline-chevron) {
   width: 16px;
   height: 20px;
   padding: 0;
@@ -55,17 +55,17 @@
   justify-content: center;
 }
 
-.outline-chevron:hover {
+:where(.qh-scope) .outline-chevron:hover, :where(.qh-scope):is(.outline-chevron:hover) {
   color: var(--editor-text-dim);
 }
 
 /* Indent items without chevrons to align with those that have them */
-.outline-item:not(.has-children)>.outline-row {
+:where(.qh-scope) .outline-item:not(.has-children)>.outline-row, :where(.qh-scope):is(.outline-item:not(.has-children))>.outline-row {
   padding-left: 28px;
   /* 12px base + 16px chevron width */
 }
 
-.outline-button {
+:where(.qh-scope) .outline-button, :where(.qh-scope):is(.outline-button) {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -81,7 +81,7 @@
   font-size: 13px;
 }
 
-.outline-row:hover {
+:where(.qh-scope) .outline-row:hover, :where(.qh-scope):is(.outline-row:hover) {
   /* Calmer hover, matching the file rows: border color mixed most of
      the way back into the sidebar surface. */
   background: color-mix(in srgb, var(--sidebar-border) 35%, var(--sidebar-bg));
@@ -89,50 +89,52 @@
 
 /* WCAG 2.4.7: visible keyboard focus on outline rows and chevrons —
    inset so the ring isn't clipped by the panel's overflow. */
-.outline-button:focus-visible,
-.outline-chevron:focus-visible {
+:where(.qh-scope) .outline-button:focus-visible,
+:where(.qh-scope):is(.outline-button:focus-visible),
+:where(.qh-scope) .outline-chevron:focus-visible,
+:where(.qh-scope):is(.outline-chevron:focus-visible) {
   outline: var(--focus-ring);
   outline-offset: calc(-1 * var(--focus-ring-offset));
 }
 
 /* Indentation for nested items */
-.outline-list .outline-list .outline-row {
+:where(.qh-scope) .outline-list .outline-list .outline-row, :where(.qh-scope):is(.outline-list) .outline-list .outline-row {
   padding-left: 24px;
 }
 
-.outline-list .outline-list .outline-item:not(.has-children)>.outline-row {
+:where(.qh-scope) .outline-list .outline-list .outline-item:not(.has-children)>.outline-row, :where(.qh-scope):is(.outline-list) .outline-list .outline-item:not(.has-children)>.outline-row {
   padding-left: 40px;
   /* 24px + 16px */
 }
 
-.outline-list .outline-list .outline-list .outline-row {
+:where(.qh-scope) .outline-list .outline-list .outline-list .outline-row, :where(.qh-scope):is(.outline-list) .outline-list .outline-list .outline-row {
   padding-left: 36px;
 }
 
-.outline-list .outline-list .outline-list .outline-item:not(.has-children)>.outline-row {
+:where(.qh-scope) .outline-list .outline-list .outline-list .outline-item:not(.has-children)>.outline-row, :where(.qh-scope):is(.outline-list) .outline-list .outline-list .outline-item:not(.has-children)>.outline-row {
   padding-left: 52px;
   /* 36px + 16px */
 }
 
-.outline-list .outline-list .outline-list .outline-list .outline-row {
+:where(.qh-scope) .outline-list .outline-list .outline-list .outline-list .outline-row, :where(.qh-scope):is(.outline-list) .outline-list .outline-list .outline-list .outline-row {
   padding-left: 48px;
 }
 
-.outline-list .outline-list .outline-list .outline-list .outline-item:not(.has-children)>.outline-row {
+:where(.qh-scope) .outline-list .outline-list .outline-list .outline-list .outline-item:not(.has-children)>.outline-row, :where(.qh-scope):is(.outline-list) .outline-list .outline-list .outline-list .outline-item:not(.has-children)>.outline-row {
   padding-left: 64px;
   /* 48px + 16px */
 }
 
-.outline-list .outline-list .outline-list .outline-list .outline-list .outline-row {
+:where(.qh-scope) .outline-list .outline-list .outline-list .outline-list .outline-list .outline-row, :where(.qh-scope):is(.outline-list) .outline-list .outline-list .outline-list .outline-list .outline-row {
   padding-left: 60px;
 }
 
-.outline-list .outline-list .outline-list .outline-list .outline-list .outline-item:not(.has-children)>.outline-row {
+:where(.qh-scope) .outline-list .outline-list .outline-list .outline-list .outline-list .outline-item:not(.has-children)>.outline-row, :where(.qh-scope):is(.outline-list) .outline-list .outline-list .outline-list .outline-list .outline-item:not(.has-children)>.outline-row {
   padding-left: 76px;
   /* 60px + 16px */
 }
 
-.outline-icon {
+:where(.qh-scope) .outline-icon, :where(.qh-scope):is(.outline-icon) {
   font-size: 12px;
   flex-shrink: 0;
   width: 16px;
@@ -140,25 +142,25 @@
   color: var(--editor-text-muted);
 }
 
-.outline-name {
+:where(.qh-scope) .outline-name, :where(.qh-scope):is(.outline-name) {
   flex: 1;
 }
 
-.outline-detail {
+:where(.qh-scope) .outline-detail, :where(.qh-scope):is(.outline-detail) {
   font-size: 11px;
   color: var(--editor-text-muted);
   margin-left: 4px;
 }
 
 /* Loading state */
-.outline-loading {
+:where(.qh-scope) .outline-loading, :where(.qh-scope):is(.outline-loading) {
   padding: 16px 12px;
   color: var(--editor-text-muted);
   font-size: 12px;
   text-align: center;
 }
 
-.outline-loading::after {
+:where(.qh-scope) .outline-loading::after, :where(.qh-scope):is(.outline-loading)::after {
   content: '...';
   animation: ellipsis 1.5s infinite;
 }
@@ -178,7 +180,7 @@
 }
 
 /* Empty state */
-.outline-empty {
+:where(.qh-scope) .outline-empty, :where(.qh-scope):is(.outline-empty) {
   padding: 16px 12px;
   color: var(--editor-text-muted);
   font-size: 12px;
@@ -186,7 +188,7 @@
 }
 
 /* Error state */
-.outline-error {
+:where(.qh-scope) .outline-error, :where(.qh-scope):is(.outline-error) {
   padding: 12px;
   color: var(--editor-error);
   font-size: 12px;
@@ -194,14 +196,14 @@
 }
 
 /* Symbol kind colors - subtle differentiation */
-.outline-icon.header {
+:where(.qh-scope) .outline-icon.header, :where(.qh-scope):is(.outline-icon.header) {
   color: var(--outline-header-icon);
 }
 
-.outline-icon.code {
+:where(.qh-scope) .outline-icon.code, :where(.qh-scope):is(.outline-icon.code) {
   color: var(--outline-code-icon);
 }
 
-.outline-icon.function {
+:where(.qh-scope) .outline-icon.function, :where(.qh-scope):is(.outline-icon.function) {
   color: var(--outline-function-icon);
 }

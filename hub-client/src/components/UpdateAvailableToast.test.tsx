@@ -41,6 +41,7 @@ describe('UpdateAvailableToast', () => {
 
     const toast = screen.getByRole('status');
     expect(toast.textContent).toContain('A new version is available.');
+    expect(toast.classList).toContain('qh-scope');
     expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy();
   });
 

@@ -105,6 +105,7 @@ const SplitFrame = forwardRef<SplitFrameHandle, SplitFrameProps>(function SplitF
   const split = left !== null && right !== null;
   const classes = [
     'split-frame',
+    'qh-scope',
     dragging ? 'split-frame--dragging' : '',
     animating ? 'split-frame--animating' : '',
     className ?? '',

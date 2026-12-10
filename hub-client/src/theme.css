@@ -569,7 +569,8 @@
    The dev gallery joins the scope because it previews editor chrome. */
 :root.dark .projects-home,
 :root.dark .editor-container,
-:root.dark .dev-gallery-page {
+:root.dark .dev-gallery-page,
+:root.dark .qh-scope {
   --bg-modal: #191e23;
   --bg-card: #242b32;
   --bg-card-hover: #2d3640;
@@ -587,7 +588,8 @@
    need this; alpha tints and brand constants resolve identically anywhere. */
 :root.dark .projects-home,
 :root.dark .editor-container,
-:root.dark .dev-gallery-page {
+:root.dark .dev-gallery-page,
+:root.dark .qh-scope {
   --dialog-bg: var(--bg-modal);
   --dialog-border: var(--border-color);
   --dialog-input-border: var(--border-color);
@@ -595,7 +597,8 @@
   --bg-page-recessed: color-mix(in srgb, var(--black) 40%, var(--bg-modal));
 }
 
-:root.dark .editor-container {
+:root.dark .editor-container,
+:root.dark .qh-scope {
   --editor-bg: var(--bg-modal);
   --editor-header-bg: var(--bg-modal);
   /* Monaco's vs-dark base background — the document bars match it so

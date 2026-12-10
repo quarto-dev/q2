@@ -94,6 +94,7 @@ const htmlInputs = {
   debug: path.resolve(__dirname, 'debug.html'),
   'q2-debug': path.resolve(__dirname, 'q2-debug.html'),
   'q2-preview': path.resolve(__dirname, 'q2-preview.html'),
+  ...(isE2E ? { 'embed-host': path.resolve(__dirname, 'embed-host.html') } : {}),
 };
 const selectedHtmlEntries = process.env.QUARTO_HTML_ENTRIES?.split(',');
 const rollupHtmlInputs = selectedHtmlEntries

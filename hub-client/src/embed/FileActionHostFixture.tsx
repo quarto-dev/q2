@@ -31,7 +31,13 @@ export type FileActionHostVariant = 'toolbar' | 'sidebar' | 'custom' | 'editor';
 
 export default function FileActionHostFixture({ variant = 'toolbar' }: { variant?: FileActionHostVariant }) {
   const content = variant === 'editor' ? (
-    <ProjectEditor adapters={{ onDisconnect: () => undefined }} />
+    <ProjectEditor
+      adapters={{
+        onDisconnect: () => undefined,
+        buildShareUrl: (path) => `https://hub.example.com/#/share/file-action-host?file=${path}`,
+        syncStatusEnabled: true,
+      }}
+    />
   ) : (
     <FileActionsProvider>
       {variant === 'sidebar' && <ProjectFileSidebar />}

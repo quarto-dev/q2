@@ -10,7 +10,7 @@ export default function ProjectFileSidebar({
   ...tree
 }: ProjectFileSidebarProps) {
   return (
-    <div className="file-sidebar-shell">
+    <div className="qh-scope file-sidebar-shell">
       <ProjectFileToolbar
         {...(onNewFile !== undefined ? { onNewFile } : {})}
         {...(tree.onNewFolder !== undefined ? { onNewFolder: tree.onNewFolder } : {})}

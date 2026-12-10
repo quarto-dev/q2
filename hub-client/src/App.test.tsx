@@ -19,6 +19,7 @@ import { persistenceReporter } from './services/indexedDbPersistence';
 
 interface EditorStubProps {
   isOnline?: boolean;
+  banner?: ReactNode;
   onDisconnect?: () => Promise<void>;
   files?: FileEntry[];
   fileContents?: Map<string, string>;
@@ -97,7 +98,7 @@ const mocks = vi.hoisted(() => {
       } | null,
     },
     loginProps: { current: null as { onContinueOffline?: () => void } | null },
-    inviteProps: { current: null as { signedIn: boolean } | null },
+    inviteProps: { current: null as { signedIn: boolean; onCta: () => void } | null },
     connect: vi.fn(),
     createNewProject: vi.fn(),
     storageAdapter: vi.fn(),
@@ -435,7 +436,7 @@ vi.mock('./components/ProjectSelector', () => ({
 }));
 
 vi.mock('./components/InviteLanding', () => ({
-  default: (props: { signedIn: boolean; signInCta?: ReactNode }) => {
+  default: (props: { signedIn: boolean; signInCta?: ReactNode; onCta: () => void }) => {
     mocks.inviteProps.current = props;
     return <div data-testid="invite-landing-stub">{props.signInCta}</div>;
   },
@@ -828,6 +829,27 @@ describe('authentication gate', () => {
     expect(mocks.getUserIdentity).toHaveBeenCalledTimes(2);
     expect(mocks.updateUserName).toHaveBeenCalledWith('Returning User');
     expect(mocks.updateUserName).not.toHaveBeenCalledWith('Ada Lovelace');
+  });
+});
+
+describe('project share routes', () => {
+  it('opens an accepted invite and renders its welcome banner', async () => {
+    vi.stubEnv('VITE_GOOGLE_CLIENT_ID', '');
+    mocks.auth.loading = false;
+    mocks.connect.mockResolvedValue([{ path: 'index.qmd', docId: 'file-doc-1' }]);
+    mocks.getFileContent.mockReturnValue('# Hello');
+    window.location.hash =
+      '#/share/doc-1?server=ws%3A%2F%2Fsync.example&file=index.qmd&name=Project+One&from=Grace';
+    const view = render(<App />);
+    await waitFor(() => expect(view.getByTestId('invite-landing-stub')).toBeTruthy());
+
+    await act(async () => {
+      mocks.inviteProps.current!.onCta();
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(view.getByTestId('editor-stub')).toBeTruthy());
+    expect(mocks.editorProps.current?.banner).toBeTruthy();
   });
 });
 
