@@ -1,6 +1,6 @@
 ---
-title: "Using posit CLI Credentials"
-description: "The publish uses a Posit Connect API key or OAuth login saved by the posit CLI."
+title: "Using the posit CLI's Login"
+description: "The publish uses the Posit Connect login of the posit CLI (`posit connect login`)."
 code: Q-29-1
 subsystem: publish
 status: complete
@@ -9,48 +9,36 @@ categories:
   - publish
 ---
 
-# `Q-29-1` — Using posit CLI Credentials
+# `Q-29-1` — Using the posit CLI's Login
 
-> The publish uses a Posit Connect API key or OAuth login saved by the posit CLI.
+> The publish uses the Posit Connect login of the posit CLI (`posit connect login`).
 
 ## What this means
 
 This is an informational message, not a problem. `quarto publish posit-connect`
 found no `--api-key` and no `CONNECT_SERVER` / `CONNECT_API_KEY` environment
-variables, so it used a server you saved earlier with the
-[posit CLI](https://docs.posit.co/connect/user/publishing-cli/), either by
-signing in:
+variables, so it used the login you saved earlier with the
+[posit CLI](https://docs.posit.co/connect/user/publishing-cli/):
 
 ```bash
 posit connect login --server https://connect.example.com
 ```
 
-or by saving an API key:
+Quarto gets an access token for it from `posit connect token`. That command
+must be on your `PATH`:
 
-```bash
-posit connect add --server https://connect.example.com --name prod --api-key <key>
-```
+- When the content was published before, or you pass `--server`, Quarto asks
+  for that server's login.
+- Otherwise it uses the posit CLI's default server, which is the last one you
+  signed in to unless you change it with `posit connect server set-default`.
 
-The message names the saved server's nickname and URL, so you can tell
-which account the content is published with.
+The message names the server, so you can tell where the content is published.
+When the server refuses the token, Quarto asks the posit CLI for a fresh one
+once. If that fails too, sign in again with `posit connect login`.
 
-For a server you signed in to, Quarto runs `posit connect token` to get an
-access token, so the `posit` command must be on your `PATH`. When the server
-refuses the token, Quarto asks for a fresh one once; if that fails too, sign in
-again with `posit connect login`.
-
-Quarto reads the posit CLI's `servers.json`, which the posit CLI shares with
-rsconnect-python, so servers saved with `rsconnect add` or `rsconnect login`
-are used too:
-
-| Platform | File |
-|---|---|
-| macOS | `~/Library/Application Support/rsconnect-python/servers.json` |
-| Linux | `$XDG_CONFIG_HOME/rsconnect-python/servers.json`, or `~/.rsconnect-python/servers.json` |
-| Windows | `%APPDATA%\rsconnect-python\servers.json` |
-
-Quarto only reads this file. It uses the Posit Connect entries, and skips Posit
-Connect Cloud, shinyapps.io and Snowflake entries.
+Quarto only uses logins. It does not use API keys saved with
+`posit connect add` or `rsconnect add`. Pass those with `--api-key` or
+`CONNECT_API_KEY` instead.
 
 ## How to quiet it
 
@@ -64,10 +52,5 @@ diagnostics:
 Or pass `--quiet` to `quarto publish`, which hides all informational
 messages and progress, and keeps warnings and errors.
 
-To stop Quarto from using the posit CLI's servers at all, and from running
-`posit`, set `QUARTO_NO_POSIT_CLI=1` in the environment.
-
-## Related
-
-- [`Q-29-2`](Q-29-2.qmd): the posit CLI's server list could not be read.
-- [`Q-29-3`](Q-29-3.qmd): TLS settings saved by the posit CLI are ignored.
+To stop Quarto from running `posit` at all, set `QUARTO_NO_POSIT_CLI=1` in the
+environment.

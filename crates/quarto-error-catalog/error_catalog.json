@@ -2717,23 +2717,9 @@
   },
   "Q-29-1": {
     "subsystem": "publish",
-    "title": "Using posit CLI Credentials",
-    "message_template": "The publish uses a Posit Connect API key or OAuth login saved by the posit CLI.",
+    "title": "Using the posit CLI's Login",
+    "message_template": "The publish uses the Posit Connect login of the posit CLI (`posit connect login`).",
     "docs_url": "https://quarto.org/docs/errors/publish/Q-29-1",
-    "since_version": "99.9.9"
-  },
-  "Q-29-2": {
-    "subsystem": "publish",
-    "title": "posit CLI Server List Unreadable",
-    "message_template": "The posit CLI's `servers.json` could not be read, so the servers saved in it were ignored.",
-    "docs_url": "https://quarto.org/docs/errors/publish/Q-29-2",
-    "since_version": "99.9.9"
-  },
-  "Q-29-3": {
-    "subsystem": "publish",
-    "title": "posit CLI TLS Settings Ignored",
-    "message_template": "The posit CLI server in use sets `insecure` or `ca_cert`, which Quarto does not apply.",
-    "docs_url": "https://quarto.org/docs/errors/publish/Q-29-3",
     "since_version": "99.9.9"
   }
 }

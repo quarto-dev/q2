@@ -38,10 +38,11 @@ pub enum PublishTarget {
     /// Publish to Posit Connect (also accepts Quarto 1's name, `connect`)
     ///
     /// Credentials come from --server/--api-key, else CONNECT_SERVER +
-    /// CONNECT_API_KEY, else an account saved by Quarto 1 or a server
-    /// saved by the posit CLI (`posit connect login` or `posit connect
-    /// add`; set QUARTO_NO_POSIT_CLI=1 to ignore those). Options can
-    /// also be set under `publish: posit-connect:` in _quarto.yml.
+    /// CONNECT_API_KEY, else the posit CLI's login (`posit connect
+    /// login`, read with `posit connect token`; set
+    /// QUARTO_NO_POSIT_CLI=1 to skip it), else an account saved by
+    /// Quarto 1. Options can also be set under `publish: posit-connect:`
+    /// in _quarto.yml.
     #[command(name = "posit-connect", visible_alias = "connect")]
     PositConnect(PositConnectArgs),
 

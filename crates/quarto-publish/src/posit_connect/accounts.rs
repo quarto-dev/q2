@@ -1,40 +1,35 @@
 //! Posit Connect credentials: where they come from and which one a
 //! publish uses.
 //!
-//! Sources, in order (Q1 parity, `quarto-cli/src/publish/rsconnect/`):
+//! Sources, in order:
 //!
 //! 1. `--api-key` (+ `--server`, or the server of the existing
 //!    `_publish.yml` record): used for this run only, never saved.
 //! 2. `CONNECT_SERVER` + `CONNECT_API_KEY`.
-//! 3. Saved credentials, from two places, in one pool:
-//!    - Q1's file, `<quarto data dir>/publish/accounts/connect/accounts.json`
-//!      — a JSON array of `{username, server, key}`. q2 resolves the same
-//!      data dir as Q1, so accounts saved by either tool work for both.
-//!      (P1 only reads it; saving accounts comes with interactive login,
-//!      P4.)
-//!    - the posit CLI's `servers.json` ([`super::rsconnect_python`]):
-//!      servers saved with `posit connect add` (an API key) or `posit
-//!      connect login` (an OAuth login, whose token `posit connect
-//!      token` prints), or with rsconnect-python, which shares the
-//!      file. Read-only.
-//!
-//!    The same key for the same server in both counts once (the Q1
-//!    entry is kept). When several saved credentials fit, the one
-//!    marked as the posit CLI's default wins; otherwise the publish
-//!    asks for `--server`.
+//! 3. The posit CLI's login (`posit connect login`), through `posit
+//!    connect token` ([`super::posit_cli`]): for the publish's target
+//!    server when it has one, else for the CLI's default server. q2
+//!    asks the CLI and never reads its files.
+//! 4. Accounts saved by Quarto 1: `<quarto data dir>/publish/accounts/
+//!    connect/accounts.json`, a JSON array of `{username, server, key}`.
+//!    q2 resolves the same data dir as Q1, so they work for both. If
+//!    several fit, the publish asks for `--server`.
 //!
 //! When the publish has a target server (from `--server`, or from the
-//! URL of an existing record), an environment or saved credential is
-//! only used if it belongs to that server.
+//! URL of an existing record), an environment, posit CLI or saved
+//! credential is only used if it belongs to that server.
 //!
-//! Resolution is a pure function over [`CredentialSources`] so every
-//! branch is unit-tested without touching the environment or disk.
+//! Resolution is a function over [`CredentialSources`], with the posit
+//! CLI injected, so every branch is unit-tested without touching the
+//! environment, the disk or `posit`.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use super::rsconnect_python::{RsconnectServer, ServerAuth};
+use super::client::ConnectAuth;
+use super::posit_cli::{PositTokenError, PositTokenSource};
 
 /// One saved account (Q1's `accounts.json` record shape).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,9 +87,10 @@ pub struct CredentialSources {
     pub env_server: Option<String>,
     /// `CONNECT_API_KEY`.
     pub env_api_key: Option<String>,
-    /// Saved credentials: Q1's accounts first, then the posit CLI's
-    /// servers (the order duplicates are resolved in).
-    pub saved: Vec<SavedCredential>,
+    /// The posit CLI; `None` = don't ask it (`QUARTO_NO_POSIT_CLI`).
+    pub posit: Option<Arc<dyn PositTokenSource>>,
+    /// Accounts saved by Quarto 1.
+    pub accounts: Vec<ConnectAccount>,
     /// `url` of the `_publish.yml` record being re-published, if any
     /// (a content URL under the server).
     pub target_url: Option<String>,
@@ -106,108 +102,16 @@ pub struct CredentialSources {
 pub enum CredentialOrigin {
     CommandLine,
     Environment,
-    Saved(SavedSource),
-}
-
-/// Which tool saved a credential.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SavedSource {
-    /// Quarto 1's (or q2's) `accounts.json`.
-    Quarto1 { username: String },
-    /// The posit CLI's (rsconnect-python's) `servers.json`.
+    /// The posit CLI's login, through `posit connect token`.
     PositCli {
-        nickname: String,
-        /// `insecure: true` is set (q2 ignores it; Q-29-3).
-        insecure: bool,
-        /// A `ca_cert` is set (q2 ignores it; Q-29-3).
-        has_ca_cert: bool,
-        /// The posit CLI's default server.
-        default: bool,
+        /// The server as the CLI spells it, to ask again with
+        /// `--refresh`.
+        cli_server: String,
     },
-}
-
-impl SavedSource {
-    /// `ann (Quarto 1)`, `prod (posit CLI)`.
-    fn label(&self) -> String {
-        match self {
-            SavedSource::Quarto1 { username } => format!("{username} (Quarto 1)"),
-            SavedSource::PositCli { nickname, .. } => format!("{nickname} (posit CLI)"),
-        }
-    }
-
-    fn is_posit_default(&self) -> bool {
-        matches!(self, SavedSource::PositCli { default: true, .. })
-    }
-}
-
-/// What a credential authenticates with.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Secret {
-    /// A Connect API key (`Authorization: Key …`).
-    ApiKey(String),
-    /// The OAuth login the posit CLI saved as `nickname`. Its access
-    /// token (`Authorization: Bearer …`) comes from `posit connect
-    /// token` when the publish runs.
-    PositLogin { nickname: String },
-}
-
-impl Secret {
-    /// The API key, if this is one.
-    pub fn api_key(&self) -> Option<&str> {
-        match self {
-            Secret::ApiKey(key) => Some(key),
-            Secret::PositLogin { .. } => None,
-        }
-    }
-
-    fn is_usable(&self) -> bool {
-        match self {
-            Secret::ApiKey(key) => !key.is_empty(),
-            Secret::PositLogin { .. } => true,
-        }
-    }
-}
-
-/// One saved credential, whichever tool saved it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SavedCredential {
-    /// As saved (normalized when compared).
-    pub server: String,
-    pub secret: Secret,
-    pub source: SavedSource,
-}
-
-impl From<ConnectAccount> for SavedCredential {
-    fn from(a: ConnectAccount) -> Self {
-        Self {
-            server: a.server,
-            secret: Secret::ApiKey(a.key),
-            source: SavedSource::Quarto1 {
-                username: a.username,
-            },
-        }
-    }
-}
-
-impl From<RsconnectServer> for SavedCredential {
-    fn from(s: RsconnectServer) -> Self {
-        let secret = match s.auth {
-            ServerAuth::ApiKey(key) => Secret::ApiKey(key),
-            ServerAuth::OauthLogin => Secret::PositLogin {
-                nickname: s.nickname.clone(),
-            },
-        };
-        Self {
-            server: s.url,
-            secret,
-            source: SavedSource::PositCli {
-                nickname: s.nickname,
-                insecure: s.insecure,
-                has_ca_cert: s.has_ca_cert,
-                default: s.default,
-            },
-        }
-    }
+    /// Quarto 1's (or q2's) `accounts.json`.
+    Quarto1 {
+        username: String,
+    },
 }
 
 /// The credential a publish uses.
@@ -215,11 +119,12 @@ impl From<RsconnectServer> for SavedCredential {
 pub struct Credential {
     /// Normalized (scheme + trailing slash).
     pub server: String,
-    pub secret: Secret,
+    pub auth: ConnectAuth,
     pub origin: CredentialOrigin,
 }
 
 /// Pick the credential for this publish, or explain why there is none.
+/// Runs the posit CLI (once) when it gets that far.
 pub fn resolve_credential(src: &CredentialSources) -> Result<Credential, String> {
     let cli_server = src.cli_server.as_deref().map(normalize_server);
     // Does `server` belong to this publish's target, if it has one?
@@ -232,19 +137,22 @@ pub fn resolve_credential(src: &CredentialSources) -> Result<Credential, String>
             None => true,
         }
     };
+    // The target's server, when the publish has one.
+    let target_server = cli_server
+        .clone()
+        .or_else(|| src.target_url.as_deref().and_then(server_of));
 
     // 1. Explicit key.
     if let Some(key) = src.cli_api_key.as_deref().filter(|k| !k.is_empty()) {
-        let server = cli_server
+        let server = target_server
             .clone()
-            .or_else(|| src.target_url.as_deref().and_then(origin_of))
             .or_else(|| src.env_server.as_deref().map(normalize_server))
             .ok_or_else(|| {
                 "--api-key needs a server: pass --server (or set CONNECT_SERVER)".to_string()
             })?;
         return Ok(Credential {
             server,
-            secret: Secret::ApiKey(key.to_string()),
+            auth: ConnectAuth::ApiKey(key.to_string()),
             origin: CredentialOrigin::CommandLine,
         });
     }
@@ -258,109 +166,183 @@ pub fn resolve_credential(src: &CredentialSources) -> Result<Credential, String>
         if fits_target(&server) {
             return Ok(Credential {
                 server,
-                secret: Secret::ApiKey(key.to_string()),
+                auth: ConnectAuth::ApiKey(key.to_string()),
                 origin: CredentialOrigin::Environment,
             });
         }
     }
 
-    // 3. Saved credentials (Q1 and the posit CLI, one pool). The same
-    // key for the same server counts once; the first (Q1) wins.
-    let mut candidates: Vec<&SavedCredential> = Vec::new();
-    for c in src
-        .saved
-        .iter()
-        .filter(|c| c.secret.is_usable() && fits_target(&normalize_server(&c.server)))
-    {
-        let server = normalize_server(&c.server);
-        if !candidates
-            .iter()
-            .any(|seen| normalize_server(&seen.server) == server && seen.secret == c.secret)
-        {
-            candidates.push(c);
-        }
-    }
-    let chosen = match candidates.as_slice() {
-        [one] => Some(*one),
-        [] => None,
-        many => {
-            let defaults: Vec<&&SavedCredential> = many
-                .iter()
-                .filter(|c| c.source.is_posit_default())
-                .collect();
-            match defaults.as_slice() {
-                [one] => Some(**one),
-                _ => {
-                    let list: Vec<String> = many
-                        .iter()
-                        .map(|c| format!("{} on {}", c.source.label(), normalize_server(&c.server)))
-                        .collect();
-                    return Err(format!(
-                        "several saved Posit Connect accounts could be used ({}); pass --server \
-                         to choose (and --api-key if one server has several accounts)",
-                        list.join(", ")
-                    ));
+    // 3. The posit CLI's login. Not being installed or having no login
+    // is no error here; what it said is kept for the final message.
+    let mut posit_said: Option<String> = None;
+    if let Some(posit) = &src.posit {
+        match posit.token(target_server.as_deref(), false) {
+            Ok(token) => {
+                let server = normalize_server(&token.server);
+                if fits_target(&server) {
+                    return Ok(Credential {
+                        server,
+                        auth: ConnectAuth::Bearer(token.access_token),
+                        origin: CredentialOrigin::PositCli {
+                            cli_server: token.server,
+                        },
+                    });
                 }
             }
+            Err(PositTokenError::NotInstalled) => {}
+            Err(PositTokenError::LoginRequired(said) | PositTokenError::Failed(said)) => {
+                posit_said = Some(said).filter(|s| !s.is_empty());
+            }
         }
-    };
-    if let Some(c) = chosen {
-        return Ok(Credential {
-            server: normalize_server(&c.server),
-            secret: c.secret.clone(),
-            origin: CredentialOrigin::Saved(c.source.clone()),
-        });
     }
 
-    let target = cli_server.as_deref().or(src.target_url.as_deref());
-    Err(no_credentials_message(target))
-}
-
-fn no_credentials_message(target: Option<&str>) -> String {
-    let base = "no Posit Connect credentials found. Sign in with \
-                `posit connect login --server <url>`, set CONNECT_SERVER and CONNECT_API_KEY, \
-                or pass --server and --api-key";
-    match target {
-        Some(t) => format!("{base} (for {t})"),
-        None => base.to_string(),
+    // 4. Quarto 1's accounts. The same key for the same server counts
+    // once.
+    let mut candidates: Vec<&ConnectAccount> = Vec::new();
+    for a in src
+        .accounts
+        .iter()
+        .filter(|a| !a.key.is_empty() && fits_target(&normalize_server(&a.server)))
+    {
+        let server = normalize_server(&a.server);
+        if !candidates
+            .iter()
+            .any(|seen| normalize_server(&seen.server) == server && seen.key == a.key)
+        {
+            candidates.push(a);
+        }
+    }
+    match candidates.as_slice() {
+        [one] => Ok(Credential {
+            server: normalize_server(&one.server),
+            auth: ConnectAuth::ApiKey(one.key.clone()),
+            origin: CredentialOrigin::Quarto1 {
+                username: one.username.clone(),
+            },
+        }),
+        [] => Err(no_credentials_message(
+            target_server.as_deref(),
+            posit_said.as_deref(),
+        )),
+        many => {
+            let list: Vec<String> = many
+                .iter()
+                .map(|a| {
+                    format!(
+                        "{} (Quarto 1) on {}",
+                        a.username,
+                        normalize_server(&a.server)
+                    )
+                })
+                .collect();
+            Err(format!(
+                "several saved Posit Connect accounts could be used ({}); pass --server \
+                 to choose (and --api-key if one server has several accounts)",
+                list.join(", ")
+            ))
+        }
     }
 }
 
-/// `https://host[:port]/` of a URL (for deriving the server from a
-/// record's content URL when only a key was given). Connect servers
-/// mounted under a path prefix need an explicit `--server`.
-fn origin_of(url: &str) -> Option<String> {
+fn no_credentials_message(target: Option<&str>, posit_said: Option<&str>) -> String {
+    let login = format!(
+        "posit connect login --server {}",
+        target.map_or("<url>", |t| t.trim_end_matches('/'))
+    );
+    let mut message = format!(
+        "no Posit Connect credentials found. Sign in with `{login}`, set CONNECT_SERVER and \
+         CONNECT_API_KEY, or pass --server and --api-key"
+    );
+    if let Some(said) = posit_said {
+        message.push_str(&format!(" (`posit connect token`: {said})"));
+    }
+    message
+}
+
+/// The server a record's content URL belongs to: everything up to its
+/// `content/` segment (Connect's content URLs are
+/// `{server}content/{guid}/`, so a server under a path prefix keeps
+/// it), else `https://host[:port]/`.
+pub fn server_of(url: &str) -> Option<String> {
     let parsed = url::Url::parse(url).ok()?;
-    let host = parsed.host_str()?;
-    Some(match parsed.port() {
-        Some(port) => format!("{}://{host}:{port}/", parsed.scheme()),
-        None => format!("{}://{host}/", parsed.scheme()),
-    })
+    parsed.host_str()?;
+    let path = parsed.path();
+    let prefix = match path.rfind("/content/") {
+        Some(i) => &path[..=i],
+        None => "/",
+    };
+    Some(format!("{}{prefix}", parsed.origin().ascii_serialization()))
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
+
+    use super::super::posit_cli::PositToken;
     use super::*;
 
-    fn acct(user: &str, server: &str) -> SavedCredential {
+    fn acct(user: &str, server: &str) -> ConnectAccount {
         ConnectAccount {
             username: user.into(),
             server: server.into(),
             key: format!("key-{user}"),
         }
-        .into()
     }
 
-    fn rsc(nickname: &str, url: &str, key: &str, default: bool) -> SavedCredential {
-        RsconnectServer {
-            nickname: nickname.into(),
-            url: url.into(),
-            auth: ServerAuth::ApiKey(key.into()),
-            insecure: false,
-            has_ca_cert: false,
-            default,
+    /// A posit CLI with logins for some servers (normalized URLs), the
+    /// first of them its default. Records the `--server` of each call.
+    #[derive(Debug, Default)]
+    struct FakePosit {
+        logins: Vec<&'static str>,
+        not_installed: bool,
+        asked: Mutex<Vec<Option<String>>>,
+    }
+
+    impl FakePosit {
+        fn with(logins: &[&'static str]) -> Arc<Self> {
+            Arc::new(Self {
+                logins: logins.to_vec(),
+                ..Default::default()
+            })
         }
-        .into()
+
+        fn asked(&self) -> Vec<Option<String>> {
+            self.asked.lock().unwrap().clone()
+        }
+    }
+
+    impl PositTokenSource for FakePosit {
+        fn token(
+            &self,
+            server: Option<&str>,
+            _refresh: bool,
+        ) -> Result<PositToken, PositTokenError> {
+            self.asked.lock().unwrap().push(server.map(str::to_string));
+            if self.not_installed {
+                return Err(PositTokenError::NotInstalled);
+            }
+            let found = match server {
+                Some(s) => self.logins.iter().find(|l| normalize_server(s) == **l),
+                None => self.logins.first(),
+            };
+            match found {
+                Some(login) => Ok(PositToken {
+                    access_token: format!("tok@{login}"),
+                    server: login.to_string(),
+                }),
+                None => Err(PositTokenError::LoginRequired(format!(
+                    "No saved credentials for {}.",
+                    server.unwrap_or("the default server")
+                ))),
+            }
+        }
+    }
+
+    fn key(c: &Credential) -> &str {
+        match &c.auth {
+            ConnectAuth::ApiKey(k) => k,
+            ConnectAuth::Bearer(_) => panic!("not an API key: {c:?}"),
+        }
     }
 
     #[test]
@@ -380,18 +362,38 @@ mod tests {
     }
 
     #[test]
+    fn server_of_keeps_a_path_prefix_and_a_port() {
+        assert_eq!(
+            server_of("https://c.example/rsc/content/abc/").as_deref(),
+            Some("https://c.example/rsc/")
+        );
+        assert_eq!(
+            server_of("https://c.example:8443/content/abc/").as_deref(),
+            Some("https://c.example:8443/")
+        );
+        assert_eq!(
+            server_of("https://c.example/my-vanity-url/").as_deref(),
+            Some("https://c.example/")
+        );
+        assert_eq!(server_of("not a url"), None);
+    }
+
+    #[test]
     fn cli_key_wins_and_uses_cli_server() {
+        let posit = FakePosit::with(&["https://c.example/"]);
         let src = CredentialSources {
             cli_server: Some("c.example".into()),
             cli_api_key: Some("k".into()),
             env_server: Some("https://other/".into()),
             env_api_key: Some("ek".into()),
+            posit: Some(posit.clone()),
             ..Default::default()
         };
         let c = resolve_credential(&src).unwrap();
         assert_eq!(c.server, "https://c.example/");
-        assert_eq!(c.secret.api_key().unwrap(), "k");
+        assert_eq!(key(&c), "k");
         assert_eq!(c.origin, CredentialOrigin::CommandLine);
+        assert!(posit.asked().is_empty(), "posit is not run");
     }
 
     #[test]
@@ -407,62 +409,133 @@ mod tests {
     fn cli_key_takes_server_from_target_record() {
         let src = CredentialSources {
             cli_api_key: Some("k".into()),
-            target_url: Some("https://c.example:8443/content/abc/".into()),
+            target_url: Some("https://c.example/rsc/content/abc/".into()),
             ..Default::default()
         };
         assert_eq!(
             resolve_credential(&src).unwrap().server,
-            "https://c.example:8443/"
+            "https://c.example/rsc/"
         );
     }
 
     #[test]
     fn environment_is_used_when_it_fits_the_target() {
+        let posit = FakePosit::with(&["https://c.example/"]);
         let src = CredentialSources {
             env_server: Some("https://c.example".into()),
             env_api_key: Some("ek".into()),
             target_url: Some("https://c.example/content/abc/".into()),
-            saved: vec![acct("ann", "https://c.example/")],
+            posit: Some(posit.clone()),
+            accounts: vec![acct("ann", "https://c.example/")],
             ..Default::default()
         };
         let c = resolve_credential(&src).unwrap();
         assert_eq!(c.origin, CredentialOrigin::Environment);
-        assert_eq!(c.secret.api_key().unwrap(), "ek");
+        assert_eq!(key(&c), "ek");
+        assert!(posit.asked().is_empty(), "posit is not run");
     }
 
     #[test]
-    fn environment_for_another_server_falls_through_to_saved() {
+    fn posit_default_login_is_used_without_a_target() {
+        let posit = FakePosit::with(&["https://p.example/"]);
         let src = CredentialSources {
-            env_server: Some("https://other.example".into()),
-            env_api_key: Some("ek".into()),
-            target_url: Some("https://c.example/content/abc/".into()),
-            saved: vec![acct("ann", "https://c.example/"), acct("bob", "https://x/")],
+            posit: Some(posit.clone()),
+            accounts: vec![acct("ann", "https://a/")],
             ..Default::default()
         };
         let c = resolve_credential(&src).unwrap();
         assert_eq!(
             c.origin,
-            CredentialOrigin::Saved(SavedSource::Quarto1 {
-                username: "ann".into()
-            })
+            CredentialOrigin::PositCli {
+                cli_server: "https://p.example/".into()
+            }
         );
+        assert_eq!(c.server, "https://p.example/");
+        assert_eq!(c.auth, ConnectAuth::Bearer("tok@https://p.example/".into()));
+        assert_eq!(posit.asked(), vec![None]);
     }
 
     #[test]
-    fn single_saved_account_is_used_without_a_target() {
+    fn posit_is_asked_for_the_target_server() {
+        let posit = FakePosit::with(&["https://p.example/", "https://c.example/rsc/"]);
         let src = CredentialSources {
-            saved: vec![acct("ann", "c.example")],
+            target_url: Some("https://c.example/rsc/content/abc/".into()),
+            posit: Some(posit.clone()),
             ..Default::default()
         };
         let c = resolve_credential(&src).unwrap();
-        assert_eq!(c.server, "https://c.example/");
-        assert_eq!(c.secret.api_key().unwrap(), "key-ann");
+        assert_eq!(c.server, "https://c.example/rsc/");
+        assert_eq!(posit.asked(), vec![Some("https://c.example/rsc/".into())]);
+
+        let posit = FakePosit::with(&["https://p.example/", "https://b.example/"]);
+        let src = CredentialSources {
+            cli_server: Some("b.example".into()),
+            posit: Some(posit.clone()),
+            ..Default::default()
+        };
+        assert_eq!(
+            resolve_credential(&src).unwrap().server,
+            "https://b.example/"
+        );
+        assert_eq!(posit.asked(), vec![Some("https://b.example/".into())]);
+    }
+
+    #[test]
+    fn environment_for_another_server_falls_through() {
+        let src = CredentialSources {
+            env_server: Some("https://other.example".into()),
+            env_api_key: Some("ek".into()),
+            target_url: Some("https://c.example/content/abc/".into()),
+            posit: Some(FakePosit::with(&["https://c.example/"])),
+            ..Default::default()
+        };
+        assert!(matches!(
+            resolve_credential(&src).unwrap().origin,
+            CredentialOrigin::PositCli { .. }
+        ));
+    }
+
+    #[test]
+    fn quarto1_accounts_are_used_when_posit_has_no_login() {
+        let posit = FakePosit::with(&["https://p.example/"]);
+        let src = CredentialSources {
+            target_url: Some("https://c.example/content/abc/".into()),
+            posit: Some(posit.clone()),
+            accounts: vec![acct("ann", "https://c.example/"), acct("bob", "https://x/")],
+            ..Default::default()
+        };
+        let c = resolve_credential(&src).unwrap();
+        assert_eq!(
+            c.origin,
+            CredentialOrigin::Quarto1 {
+                username: "ann".into()
+            }
+        );
+        assert_eq!(posit.asked(), vec![Some("https://c.example/".into())]);
+    }
+
+    #[test]
+    fn quarto1_accounts_are_used_when_posit_is_missing_or_off() {
+        let not_installed = Arc::new(FakePosit {
+            not_installed: true,
+            ..Default::default()
+        });
+        for posit in [Some(not_installed as Arc<dyn PositTokenSource>), None] {
+            let src = CredentialSources {
+                posit,
+                accounts: vec![acct("ann", "c.example")],
+                ..Default::default()
+            };
+            let c = resolve_credential(&src).unwrap();
+            assert_eq!(c.server, "https://c.example/");
+            assert_eq!(key(&c), "key-ann");
+        }
     }
 
     #[test]
     fn several_saved_accounts_without_a_target_ask_for_server() {
         let src = CredentialSources {
-            saved: vec![acct("ann", "https://a/"), acct("bob", "https://b/")],
+            accounts: vec![acct("ann", "https://a/"), acct("bob", "https://b/")],
             ..Default::default()
         };
         let err = resolve_credential(&src).unwrap_err();
@@ -476,253 +549,54 @@ mod tests {
     fn cli_server_selects_among_saved_accounts() {
         let src = CredentialSources {
             cli_server: Some("b".into()),
-            saved: vec![acct("ann", "https://a/"), acct("bob", "https://b/")],
+            accounts: vec![acct("ann", "https://a/"), acct("bob", "https://b/")],
             ..Default::default()
         };
-        assert_eq!(
-            resolve_credential(&src).unwrap().secret.api_key().unwrap(),
-            "key-bob"
-        );
+        assert_eq!(key(&resolve_credential(&src).unwrap()), "key-bob");
     }
 
     #[test]
     fn saved_account_under_a_path_prefix_matches_its_content_urls() {
         let src = CredentialSources {
             target_url: Some("https://c.example/rsc/content/abc/".into()),
-            saved: vec![
+            accounts: vec![
                 acct("ann", "https://c.example/rsc/"),
                 acct("bob", "https://x/"),
             ],
             ..Default::default()
         };
-        assert_eq!(
-            resolve_credential(&src).unwrap().secret.api_key().unwrap(),
-            "key-ann"
-        );
+        assert_eq!(key(&resolve_credential(&src).unwrap()), "key-ann");
     }
 
     #[test]
-    fn nothing_available_names_the_env_vars() {
+    fn the_same_account_twice_counts_once() {
+        let src = CredentialSources {
+            accounts: vec![acct("ann", "https://c.example"), acct("ann", "c.example/")],
+            ..Default::default()
+        };
+        assert_eq!(key(&resolve_credential(&src).unwrap()), "key-ann");
+    }
+
+    #[test]
+    fn nothing_available_names_every_way_in_and_what_posit_said() {
         let err = resolve_credential(&CredentialSources::default()).unwrap_err();
         assert!(
-            err.contains("CONNECT_SERVER") && err.contains("CONNECT_API_KEY"),
+            err.contains("posit connect login --server <url>")
+                && err.contains("CONNECT_SERVER")
+                && err.contains("CONNECT_API_KEY"),
             "{err}"
         );
-    }
-
-    #[test]
-    fn posit_cli_server_is_used_when_it_is_the_only_one() {
         let src = CredentialSources {
-            saved: vec![rsc("prod", "https://c.example", "k", false)],
-            ..Default::default()
-        };
-        let c = resolve_credential(&src).unwrap();
-        assert_eq!(c.server, "https://c.example/");
-        assert_eq!(c.secret.api_key().unwrap(), "k");
-        assert!(matches!(
-            c.origin,
-            CredentialOrigin::Saved(SavedSource::PositCli { ref nickname, .. })
-                if nickname == "prod"
-        ));
-    }
-
-    #[test]
-    fn environment_still_wins_over_the_posit_cli() {
-        let src = CredentialSources {
-            env_server: Some("https://c.example".into()),
-            env_api_key: Some("ek".into()),
-            saved: vec![rsc("prod", "https://c.example", "k", true)],
-            ..Default::default()
-        };
-        assert_eq!(
-            resolve_credential(&src).unwrap().origin,
-            CredentialOrigin::Environment
-        );
-    }
-
-    #[test]
-    fn quarto1_and_the_posit_cli_share_one_pool() {
-        let src = CredentialSources {
-            saved: vec![
-                acct("ann", "https://a/"),
-                rsc("prod", "https://b", "k", false),
-            ],
+            target_url: Some("https://c.example/content/abc/".into()),
+            posit: Some(FakePosit::with(&[])),
             ..Default::default()
         };
         let err = resolve_credential(&src).unwrap_err();
         assert!(
-            err.contains("ann (Quarto 1) on https://a/")
-                && err.contains("prod (posit CLI) on https://b/"),
+            err.contains("posit connect login --server https://c.example`")
+                && err.contains("No saved credentials for https://c.example/."),
             "{err}"
         );
-        // --server picks among them.
-        let src = CredentialSources {
-            cli_server: Some("https://b".into()),
-            ..src
-        };
-        assert_eq!(
-            resolve_credential(&src).unwrap().secret.api_key().unwrap(),
-            "k"
-        );
-    }
-
-    #[test]
-    fn the_same_key_saved_by_both_tools_counts_once() {
-        let src = CredentialSources {
-            saved: vec![
-                acct("ann", "https://c.example/"),
-                rsc("prod", "https://c.example", "key-ann", false),
-            ],
-            ..Default::default()
-        };
-        let c = resolve_credential(&src).unwrap();
-        // The Q1 entry is kept, so no posit CLI info is due.
-        assert_eq!(
-            c.origin,
-            CredentialOrigin::Saved(SavedSource::Quarto1 {
-                username: "ann".into()
-            })
-        );
-    }
-
-    #[test]
-    fn posit_default_breaks_ties() {
-        let saved = vec![
-            acct("ann", "https://a/"),
-            rsc("dev", "https://b", "k-dev", false),
-            rsc("prod", "https://b", "k-prod", true),
-        ];
-        // No target: the default wins over everything that fits.
-        let src = CredentialSources {
-            saved: saved.clone(),
-            ..Default::default()
-        };
-        assert_eq!(
-            resolve_credential(&src).unwrap().secret.api_key().unwrap(),
-            "k-prod"
-        );
-        // A target with two keys on it: the default one.
-        let src = CredentialSources {
-            target_url: Some("https://b/content/abc/".into()),
-            saved: saved.clone(),
-            ..Default::default()
-        };
-        assert_eq!(
-            resolve_credential(&src).unwrap().secret.api_key().unwrap(),
-            "k-prod"
-        );
-        // A target the default does not belong to: it plays no part.
-        let src = CredentialSources {
-            cli_server: Some("https://a/".into()),
-            saved,
-            ..Default::default()
-        };
-        assert_eq!(
-            resolve_credential(&src).unwrap().secret.api_key().unwrap(),
-            "key-ann"
-        );
-    }
-
-    #[test]
-    fn several_without_a_default_still_ask_for_server() {
-        let src = CredentialSources {
-            target_url: Some("https://b/content/abc/".into()),
-            saved: vec![
-                rsc("dev", "https://b", "k-dev", false),
-                rsc("prod", "https://b", "k-prod", false),
-            ],
-            ..Default::default()
-        };
-        let err = resolve_credential(&src).unwrap_err();
-        assert!(err.contains("dev (posit CLI)"), "{err}");
-    }
-
-    #[test]
-    fn posit_server_under_a_path_prefix_matches_its_content_urls() {
-        let src = CredentialSources {
-            target_url: Some("https://c.example/rsc/content/abc/".into()),
-            saved: vec![
-                rsc("prefixed", "https://c.example/rsc", "k-p", false),
-                rsc("other", "https://x", "k-x", false),
-            ],
-            ..Default::default()
-        };
-        assert_eq!(
-            resolve_credential(&src).unwrap().secret.api_key().unwrap(),
-            "k-p"
-        );
-    }
-
-    fn login(nickname: &str, url: &str, default: bool) -> SavedCredential {
-        RsconnectServer {
-            nickname: nickname.into(),
-            url: url.into(),
-            auth: ServerAuth::OauthLogin,
-            insecure: false,
-            has_ca_cert: false,
-            default,
-        }
-        .into()
-    }
-
-    #[test]
-    fn an_oauth_login_is_a_saved_credential() {
-        let src = CredentialSources {
-            target_url: Some("https://sso.example/content/abc/".into()),
-            saved: vec![
-                login("sso", "https://sso.example", false),
-                acct("ann", "https://c.example/"),
-            ],
-            ..Default::default()
-        };
-        let c = resolve_credential(&src).unwrap();
-        assert_eq!(c.server, "https://sso.example/");
-        assert_eq!(
-            c.secret,
-            Secret::PositLogin {
-                nickname: "sso".into()
-            }
-        );
-    }
-
-    #[test]
-    fn a_default_oauth_login_breaks_ties() {
-        let src = CredentialSources {
-            saved: vec![
-                acct("ann", "https://a/"),
-                rsc("dev", "https://b", "k-dev", false),
-                login("sso", "https://b", true),
-            ],
-            ..Default::default()
-        };
-        assert_eq!(
-            resolve_credential(&src).unwrap().secret,
-            Secret::PositLogin {
-                nickname: "sso".into()
-            }
-        );
-    }
-
-    #[test]
-    fn a_key_and_a_login_for_one_server_ask_for_a_choice() {
-        let src = CredentialSources {
-            saved: vec![
-                rsc("dev", "https://b", "k-dev", false),
-                login("sso", "https://b", false),
-            ],
-            ..Default::default()
-        };
-        let err = resolve_credential(&src).unwrap_err();
-        assert!(
-            err.contains("dev (posit CLI)") && err.contains("sso (posit CLI)"),
-            "{err}"
-        );
-    }
-
-    #[test]
-    fn no_credentials_mentions_posit_connect_login() {
-        let err = resolve_credential(&CredentialSources::default()).unwrap_err();
-        assert!(err.contains("posit connect login"), "{err}");
     }
 
     #[test]

@@ -92,8 +92,9 @@ credentials in this order:
 
 1. `--server` and `--api-key` on the command line;
 2. the `CONNECT_SERVER` and `CONNECT_API_KEY` environment variables;
-3. saved credentials: accounts saved by Quarto 1, and servers saved with
-   the [posit CLI](https://docs.posit.co/connect/user/publishing-cli/).
+3. your login in the
+   [posit CLI](https://docs.posit.co/connect/user/publishing-cli/);
+4. accounts saved by Quarto 1.
 
 The easiest way to set up a server is to sign in to it once with the posit
 CLI:
@@ -103,23 +104,22 @@ posit connect login --server https://connect.example.com
 ```
 
 Quarto then gets an access token from `posit connect token` each time it
-publishes, so the `posit` command must be on your `PATH`. A server saved with
-an API key (`posit connect add --api-key`) works too. Servers saved with
-rsconnect-python (`rsconnect add`) are used as well, since the posit CLI shares
-its list of servers.
+publishes, so the `posit` command must be on your `PATH`.
 
-When the content was published before, only a credential for the server
-it was published to is used. If several saved credentials could be used,
-the one the posit CLI marks as its default wins (`posit connect login` marks
-the server it signs in to; `posit connect server set-default` changes it);
-otherwise pass `--server` to choose.
+- When the content was published before, or you pass `--server`, Quarto uses
+  the login for that server.
+- Otherwise it uses the posit CLI's default server, which is the last one you
+  signed in to.
 
-When the credential comes from the posit CLI, Quarto says so with an
+API keys saved with `posit connect add` or `rsconnect add` are not used. Pass
+an API key with `--api-key` or `CONNECT_API_KEY` instead.
+
+When the credential is the posit CLI's login, Quarto says so with an
 informational message, [`Q-29-1`](../../errors/publish/Q-29-1.qmd). Turn
 it off with `diagnostics: {Q-29-1: off}` in `_quarto.yml`, or pass
 `--quiet`, which hides informational messages and progress but keeps
-warnings and errors. To stop Quarto from using the posit CLI's servers at
-all, set `QUARTO_NO_POSIT_CLI=1`.
+warnings and errors. To stop Quarto from running `posit` at all, set
+`QUARTO_NO_POSIT_CLI=1`.
 
 ## More
 
