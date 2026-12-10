@@ -83,4 +83,24 @@ warn = sc.membership_warning("posit-dev", public_only=True)
 assert "public" in warn and "posit-dev" in warn, warn
 assert sc.membership_warning("posit-dev", public_only=False) is None
 
+# 8. --trust: logins the invoker trusts for this run only, on top of the org
+extra = sc.parse_trusted(["Carol", "dave-2", "carol"])
+assert extra == {"carol", "dave-2"}, extra
+for bad in ["", "-dave", "dave-", "a" * 40, "x;rm -rf ~", "$(id)", "a b", "dave--x", "with/slash"]:
+    try:
+        sc.parse_trusted([bad])
+    except SystemExit:
+        pass
+    else:
+        raise AssertionError(f"accepted bad login {bad!r}")
+both = MEMBERS | extra
+assert classify(issue(author="carol"))[0] is False                       # not trusted by default
+assert sc.classify(issue(author="carol"), 1, {}, {}, both) == (True, "never gated")
+assert sc.classify(issue(editor="dave-2"), 1, {}, {}, both)[0]
+assert not sc.classify(issue(author="mallory"), 1, {}, {}, both)[0]       # others still aren't
+# their comments reach the issue file, and the header names them
+text = sc.render_issue(issue(comments=[comment("carol", "repro: see below")]), both, extra=extra)
+assert "repro: see below" in text and "carol, dave-2" in text, text
+assert "trusted for this run" not in sc.render_issue(issue(), MEMBERS)
+
 print("ok")

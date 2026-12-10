@@ -8,7 +8,8 @@ judgement happens here. Prints one JSON object on stdout:
      "trusted_org": "posit-dev",
      "candidates": [{"number", "title", "url", "reason", "issue_file"}],
      "skipped":    [{"number", "title", "reason"}],
-     "warning":    "..."}   # only when just public memberships are visible
+     "warning":    "...",   # only when just public memberships are visible
+     "trusted_for_run": [...]}  # only with --trust
 
 `reason` on a candidate says why it is (re-)eligible: "never gated",
 "activity since gate marker", or "gate version bumped".
@@ -25,6 +26,10 @@ the sweep's own bot account (--bot) are trusted like members' comments, so
 the gate markers it posts count. If the member
 list can't be fetched, or comes back empty, the script fails rather than
 trusting no one or everyone.
+
+`--trust LOGIN` (repeatable) adds logins the invoker trusts for this run
+only, e.g. a colleague whose org membership is private. They count as
+members everywhere above, and the output lists them as `trusted_for_run`.
 
 An issue is also skipped when it is listed in the local skip file, assigned, carries an excluded label,
 has an open PR that closes it, has a non-closed braid strand that
@@ -114,6 +119,21 @@ def org_members(org):
                            capture_output=True, text=True)
     public_only = probe.returncode != 0 or probe.stdout.strip() != "active"
     return members, public_only
+
+
+# GitHub logins: alphanumeric or single hyphens, not at either end, max 39 chars.
+LOGIN_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}")
+
+
+def parse_trusted(logins):
+    """--trust values: extra logins the invoker trusts for this run only.
+    Lowercased; a malformed login stops the run instead of being dropped."""
+    out = set()
+    for l in logins:
+        if not LOGIN_RE.fullmatch(l):
+            sys.exit(f"select_candidates: --trust {l!r} is not a GitHub login; refusing to continue")
+        out.add(l.lower())
+    return out
 
 
 def membership_warning(org, public_only):
@@ -214,8 +234,9 @@ def classify(issue, gate_version, refs, skips, members, org=TRUSTED_ORG, bot=Non
     return False, f"gated v{version}, no activity since"
 
 
-def render_issue(issue, members, org=TRUSTED_ORG, bot=None):
-    """Markdown copy of the issue with only members' (and the bot's) comments."""
+def render_issue(issue, members, org=TRUSTED_ORG, bot=None, extra=()):
+    """Markdown copy of the issue with only members' (and the bot's) comments.
+    `members` already includes `extra` (--trust); `extra` only names them."""
     commenters = members | ({bot.lower()} if bot else set())
     kept = [c for c in issue["comments"]["nodes"] if trusted(c, commenters)]
     total = issue["comments"].get("totalCount", len(issue["comments"]["nodes"]))
@@ -226,7 +247,9 @@ def render_issue(issue, members, org=TRUSTED_ORG, bot=None):
         f"Issue URL: {issue['url']}",
         f"Author: @{login(issue['author'])}",
         f"This file was written by select_candidates.py. It holds the issue body and only "
-        f"the comments written by {org} members or the sweep's bot; {omitted} other "
+        f"the comments written by {org} members"
+        + (f", users trusted for this run ({', '.join(sorted(extra))})" if extra else "")
+        + f" or the sweep's bot; {omitted} other "
         f"comment(s) were left out "
         f"on purpose. Don't fetch them from GitHub.",
         "",
@@ -248,12 +271,16 @@ def main():
                     help="login of the sweep's bot account; its comments are trusted")
     ap.add_argument("--trusted-org", default=TRUSTED_ORG,
                     help=f"only issues by members of this org are eligible (default {TRUSTED_ORG})")
+    ap.add_argument("--trust", action="append", default=[], metavar="LOGIN",
+                    help="also trust this GitHub login for this run (repeatable)")
     ap.add_argument("--issue-dir",
                     help="where to write the member-only issue files "
                          "(default <main checkout>/.worktrees/autofix-issues)")
     args = ap.parse_args()
 
     members, public_only = org_members(args.trusted_org)
+    extra = parse_trusted(args.trust)
+    members |= extra
     warning = membership_warning(args.trusted_org, public_only)
     if warning:
         print(f"select_candidates: warning: {warning}", file=sys.stderr)
@@ -267,6 +294,8 @@ def main():
            "candidates": [], "skipped": []}
     if warning:
         out["warning"] = warning
+    if extra:
+        out["trusted_for_run"] = sorted(extra)
     for issue in fetch_issues():
         ok, reason = classify(issue, args.gate_version, refs, skips, members,
                               args.trusted_org, args.bot, public_only)
@@ -274,7 +303,7 @@ def main():
         if ok:
             path = os.path.join(issue_dir, f"{issue['number']}.md")
             with open(path, "w") as f:
-                f.write(render_issue(issue, members, args.trusted_org, args.bot))
+                f.write(render_issue(issue, members, args.trusted_org, args.bot, extra))
             out["candidates"].append({**entry, "url": issue["url"], "issue_file": path})
         else:
             out["skipped"].append(entry)
