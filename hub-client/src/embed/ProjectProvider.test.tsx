@@ -6,11 +6,12 @@
 
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ReactNode } from 'react';
-import { isWasmReady, vfsAddFile, type FileEntry } from '@quarto/preview-runtime';
+import { useEffect, type ReactNode } from 'react';
+import { getFileContent, isWasmReady, vfsAddFile, type FileEntry } from '@quarto/preview-runtime';
 import { useReplayMode, type ReplayControls, type ReplayState } from '../hooks/useReplayMode';
 import { ProjectProvider, useProject, useProjectEditorRegistration } from './ProjectProvider';
 import type { DocumentEditorHandle } from '../components/DocumentEditor';
+import { diffToMonacoEdits } from '../utils/diffToMonacoEdits';
 import type * as Monaco from 'monaco-editor';
 import {
   useProjectConnection,
@@ -19,6 +20,7 @@ import {
 } from './useProjectConnection';
 
 vi.mock('@quarto/preview-runtime', () => ({
+  getFileContent: vi.fn(() => null),
   isWasmReady: vi.fn(() => false),
   vfsAddFile: vi.fn(),
 }));
@@ -156,6 +158,7 @@ function renderEditorRegistration() {
 beforeEach(() => {
   mockUseProjectConnection.mockReset();
   mockUseReplayMode.mockReset();
+  vi.mocked(getFileContent).mockReset().mockReturnValue(null);
   vi.mocked(isWasmReady).mockReset().mockReturnValue(false);
   vi.mocked(vfsAddFile).mockReset();
   replayControls = {
@@ -396,6 +399,249 @@ describe('ProjectProvider selection characterization', () => {
 
     expect(vfsAddFile).toHaveBeenCalledExactlyOnceWith('index.qmd', '# Live A');
   });
+
+  it('restores live VFS before preview effects observe replay exit', () => {
+    vi.mocked(isWasmReady).mockReturnValue(true);
+    const vfs = new Map<string, string>();
+    vi.mocked(vfsAddFile).mockImplementation((path, content) => {
+      vfs.set(path, content);
+    });
+    let replayState: ReplayState = {
+      ...inactiveReplayState,
+      isActive: true,
+      currentContent: '# Historical',
+    };
+    const replayActiveRef = { current: true };
+    mockUseReplayMode.mockImplementation(() => ({
+      state: replayState,
+      controls: replayControls,
+      isActiveRef: replayActiveRef,
+    }));
+    vi.mocked(replayControls.exit).mockImplementation(() => {
+      replayState = inactiveReplayState;
+      replayActiveRef.current = false;
+    });
+    const connection = connectionWith(files('index.qmd'), new Map([['index.qmd', '# Live']]));
+    const observed: Array<{ content: string | undefined; vfs: string | undefined }> = [];
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <ProjectProvider connection={connection}>{children}</ProjectProvider>
+    );
+    const view = renderHook(() => {
+      const session = useProject();
+      const isActive = session.replay.state.isActive;
+      const path = session.currentFile?.path ?? null;
+      const displayed = isActive
+        ? session.replay.state.currentContent
+        : session.editorReady
+          ? session.content
+          : session.fileContents.get(path ?? '');
+      useEffect(() => {
+        if (!isActive && path !== null) {
+          observed.push({ content: displayed, vfs: vfs.get(path) });
+        }
+      }, [displayed, isActive, path]);
+      return session;
+    }, { wrapper });
+    expect(vfs.get('index.qmd')).toBe('# Historical');
+
+    act(() => view.result.current.replay.controls.exit());
+    view.rerender();
+
+    expect(observed).toEqual([{ content: '# Live', vfs: '# Live' }]);
+  });
+
+  it('restores current Automerge text instead of a cached content snapshot', () => {
+    vi.mocked(isWasmReady).mockReturnValue(true);
+    vi.mocked(getFileContent).mockReturnValue('# Latest Automerge');
+    const vfs = new Map<string, string>();
+    vi.mocked(vfsAddFile).mockImplementation((path, content) => {
+      vfs.set(path, content);
+    });
+    let replayState: ReplayState = {
+      ...inactiveReplayState,
+      isActive: true,
+      currentContent: '# Historical',
+    };
+    const replayActiveRef = { current: true };
+    mockUseReplayMode.mockImplementation(() => ({
+      state: replayState,
+      controls: replayControls,
+      isActiveRef: replayActiveRef,
+    }));
+    vi.mocked(replayControls.exit).mockImplementation(() => {
+      replayState = inactiveReplayState;
+      replayActiveRef.current = false;
+    });
+    const view = renderProvider(
+      files('index.qmd'),
+      undefined,
+      new Map([['index.qmd', '# Cached snapshot']]),
+    );
+    expect(vfs.get('index.qmd')).toBe('# Historical');
+
+    act(() => view.result.current.replay.controls.exit());
+    view.rerender();
+
+    expect(vfs.get('index.qmd')).toBe('# Latest Automerge');
+  });
+
+  it('synchronizes VFS before preview effects during scrub and live updates, then restores live text on exit', () => {
+    vi.mocked(isWasmReady).mockReturnValue(true);
+    const vfs = new Map<string, string>();
+    vi.mocked(vfsAddFile).mockImplementation((path, content) => {
+      vfs.set(path, content);
+    });
+    let replayState: ReplayState = {
+      ...inactiveReplayState,
+      isActive: true,
+      currentContent: '# Historical',
+    };
+    const replayActiveRef = { current: true };
+    mockUseReplayMode.mockImplementation(() => ({
+      state: replayState,
+      controls: replayControls,
+      isActiveRef: replayActiveRef,
+    }));
+    vi.mocked(replayControls.exit).mockImplementation(() => {
+      replayState = inactiveReplayState;
+      replayActiveRef.current = false;
+    });
+    let connection = connectionWith(files('index.qmd'), new Map([['index.qmd', '# Before replay']]));
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <ProjectProvider connection={connection}>{children}</ProjectProvider>
+    );
+    const observed: Array<{ displayed: string | undefined; vfs: string | undefined }> = [];
+    const view = renderHook(() => {
+      const session = useProject();
+      const isActive = session.replay.state.isActive;
+      const live = session.fileContents.get('index.qmd');
+      const displayed = isActive ? session.replay.state.currentContent : live;
+      useEffect(() => {
+        observed.push({ displayed, vfs: vfs.get('index.qmd') });
+      }, [displayed, isActive, live]);
+      return session;
+    }, { wrapper });
+    expect(vfs.get('index.qmd')).toBe('# Historical');
+
+    replayState = { ...replayState, currentContent: '# Earlier revision' };
+    view.rerender();
+    expect(observed[observed.length - 1]).toEqual({
+      displayed: '# Earlier revision',
+      vfs: '# Earlier revision',
+    });
+
+    vfs.set('index.qmd', '# Live edit');
+    connection = {
+      ...connection,
+      fileContents: new Map([['index.qmd', '# Live edit']]),
+    };
+    view.rerender();
+    expect(observed[observed.length - 1]).toEqual({
+      displayed: '# Earlier revision',
+      vfs: '# Earlier revision',
+    });
+
+    act(() => view.result.current.replay.controls.exit());
+    view.rerender();
+    expect(vfs.get('index.qmd')).toBe('# Live edit');
+  });
+
+  it('applies the displayed replay revision when Monaco registers late', () => {
+    const replayState: ReplayState = {
+      ...inactiveReplayState,
+      isActive: true,
+      currentContent: '# Historical',
+    };
+    mockUseReplayMode.mockReturnValue({
+      state: replayState,
+      controls: replayControls,
+      isActiveRef: { current: true },
+    });
+    const { result } = renderEditorRegistration();
+    const model = {
+      getValue: vi.fn(() => '# Live'),
+      setValue: vi.fn(),
+      applyEdits: vi.fn(),
+    } as unknown as Monaco.editor.ITextModel;
+    const { editor, handle } = fakeEditor({ cursorState: [], viewState: {} });
+    Object.assign(editor, {
+      getModel: vi.fn(() => model),
+      revealLineInCenter: vi.fn(),
+      getScrollHeight: vi.fn(() => 0),
+      getLayoutInfo: vi.fn(() => ({ height: 0 })),
+    });
+
+    act(() => result.current.registration.registerEditor(editor, handle, {
+      filePath: 'index.qmd',
+      branchId: null,
+    }));
+
+    expect(model.setValue).toHaveBeenCalledExactlyOnceWith('# Historical');
+    expect(handle.applyingRemoteRef.current).toBe(false);
+  });
+
+  it.each(['exit', 'apply'] as const)('restores current Automerge text to a mounted editor synchronously on %s', (control) => {
+    vi.mocked(getFileContent).mockReturnValue('# Current');
+    const replayState: ReplayState = {
+      ...inactiveReplayState,
+      isActive: true,
+      currentContent: '# Historical',
+    };
+    const replayActiveRef = { current: true };
+    mockUseReplayMode.mockReturnValue({
+      state: replayState,
+      controls: replayControls,
+      isActiveRef: replayActiveRef,
+    });
+    vi.mocked(replayControls[control]).mockImplementation(() => {
+      replayActiveRef.current = false;
+    });
+    const { result } = renderEditorRegistration();
+    const { editor, handle, model } = fakeReplayEditor();
+    act(() => result.current.registration.registerEditor(editor, handle, {
+      filePath: 'index.qmd',
+      branchId: null,
+    }));
+
+    act(() => result.current.session.replay.controls[control]());
+
+    expect(model.applyEdits).toHaveBeenCalledExactlyOnceWith(
+      diffToMonacoEdits('# Historical', '# Current'),
+    );
+    expect(handle.setContent).toHaveBeenCalledExactlyOnceWith('# Current');
+    expect(handle.applyingRemoteRef.current).toBe(false);
+  });
+
+  it('uses a full snapshot when a replacement editor appears on a one-step replay seek', () => {
+    let replayState: ReplayState = {
+      ...inactiveReplayState,
+      isActive: true,
+      currentIndex: 0,
+      currentContent: 'first\nold\nlast',
+    };
+    mockUseReplayMode.mockImplementation(() => ({
+      state: replayState,
+      controls: replayControls,
+      isActiveRef: { current: true },
+    }));
+    const { result } = renderEditorRegistration();
+    const first = fakeReplayEditor();
+    act(() => result.current.registration.registerEditor(first.editor, first.handle, {
+      filePath: 'index.qmd',
+      branchId: null,
+    }));
+    act(() => result.current.registration.unregisterEditor(first.editor));
+    replayState = { ...replayState, currentIndex: 1, currentContent: 'first\nnew\nlast' };
+    const replacement = fakeReplayEditor();
+
+    act(() => result.current.registration.registerEditor(replacement.editor, replacement.handle, {
+      filePath: 'index.qmd',
+      branchId: null,
+    }));
+
+    expect(replacement.model.setValue).toHaveBeenCalledExactlyOnceWith('first\nnew\nlast');
+    expect(replacement.model.applyEdits).not.toHaveBeenCalled();
+  });
 });
 
 describe('ProjectProvider controlled selection', () => {
@@ -584,6 +830,23 @@ function fakeEditor(viewState: Monaco.editor.ICodeEditorViewState) {
     rewriteContent: vi.fn(),
   } satisfies DocumentEditorHandle;
   return { editor, handle };
+}
+
+function fakeReplayEditor() {
+  const model = {
+    getValue: vi.fn(() => '# Historical'),
+    setValue: vi.fn(),
+    applyEdits: vi.fn(),
+  } as unknown as Monaco.editor.ITextModel;
+  const { editor, handle } = fakeEditor({ cursorState: [], viewState: {} });
+  Object.assign(editor, {
+    getModel: vi.fn(() => model),
+    executeEdits: vi.fn(),
+    revealLineInCenter: vi.fn(),
+    getScrollHeight: vi.fn(() => 0),
+    getLayoutInfo: vi.fn(() => ({ height: 0 })),
+  });
+  return { editor, handle, model };
 }
 
 async function flushViewStateRestore() {

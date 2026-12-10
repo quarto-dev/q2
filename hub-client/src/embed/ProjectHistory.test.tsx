@@ -217,7 +217,11 @@ describe('ProjectHistory', () => {
     renderHistory({ statusSlot });
 
     expect(h.historyProps?.state).toBe(h.replayState);
-    expect(h.historyProps?.controls).toBe(h.replayControls);
+    expect(h.historyProps?.controls).toEqual({
+      ...h.replayControls,
+      exit: expect.any(Function),
+      apply: expect.any(Function),
+    });
     expect(h.historyProps?.identities).toEqual({ actor: { name: 'A. Author', color: '#123456' } });
     expect(h.historyProps?.statusSlot).toBe(statusSlot);
     expect(screen.getByTestId('document-status')).toHaveTextContent('Synced');

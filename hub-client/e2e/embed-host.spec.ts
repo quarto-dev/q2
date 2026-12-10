@@ -102,6 +102,48 @@ test('self-connecting embed host supports the complete project composition', asy
   await expect(page.locator('#host-link')).toBeVisible();
 });
 
+test('closing an earlier replay revision restores the current editor and preview', async ({ page }) => {
+  test.setTimeout(90_000);
+  const preview = await openIsolatedHost(page);
+  const currentToken = 'CurrentAfterReplay';
+  await page.locator('.monaco-editor .view-lines').click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.type(`\n${currentToken}`);
+  await expect(preview.locator('body')).toContainText(currentToken, { timeout: 30_000 });
+
+  await page.getByRole('button', { name: 'Version history' }).click();
+  await page.getByRole('button', { name: 'Skip to start' }).click();
+  await expect(page.getByRole('slider', { name: 'Replay position' })).toHaveValue('0');
+  await expect(page.locator('.monaco-editor .view-lines')).not.toContainText(currentToken);
+  await expect(preview.locator('body')).not.toContainText(currentToken, { timeout: 30_000 });
+
+  await page.getByRole('button', { name: 'Close replay' }).click();
+  await expect(page.locator('.monaco-editor .view-lines')).toContainText(currentToken);
+  await expect(preview.locator('body')).toContainText(currentToken, { timeout: 30_000 });
+});
+
+test('closing an earlier replay revision in fullscreen restores the current preview and remounted editor', async ({ page }) => {
+  test.setTimeout(90_000);
+  const preview = await openIsolatedHost(page);
+  const currentToken = 'CurrentAfterFullscreenReplay';
+  await page.locator('.monaco-editor .view-lines').click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.type(`\n${currentToken}`);
+  await expect(preview.locator('body')).toContainText(currentToken, { timeout: 30_000 });
+  await page.getByRole('button', { name: 'Fullscreen preview' }).click();
+  await expect(page.locator('.monaco-editor')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Version history' }).click();
+  await page.getByRole('button', { name: 'Skip to start' }).click();
+  await expect(page.getByRole('slider', { name: 'Replay position' })).toHaveValue('0');
+  await expect(preview.locator('body')).not.toContainText(currentToken, { timeout: 30_000 });
+
+  await page.getByRole('button', { name: 'Close replay' }).click();
+  await expect(preview.locator('body')).toContainText(currentToken, { timeout: 30_000 });
+  await page.getByRole('button', { name: 'Exit fullscreen preview' }).click();
+  await expect(page.locator('.monaco-editor .view-lines')).toContainText(currentToken);
+});
+
 test('document-only host needs no file-action provider and renders unresolved links as text', async ({ page }) => {
   test.setTimeout(60_000);
   await openHost(page, 'document');

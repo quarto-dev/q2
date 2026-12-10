@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -11,7 +12,7 @@ import {
   type RefObject,
 } from 'react';
 import type * as Monaco from 'monaco-editor';
-import { isWasmReady, vfsAddFile, type FileEntry } from '@quarto/preview-runtime';
+import { getFileContent, isWasmReady, vfsAddFile, type FileEntry } from '@quarto/preview-runtime';
 import { isBinaryExtension, isImageExtension } from '@quarto/preview-renderer/types/project';
 import type { Diagnostic, RenderComment } from '@quarto/preview-renderer/types/diagnostic';
 import { useReplayMode, type ReplayControls, type ReplayState } from '../hooks/useReplayMode';
@@ -315,15 +316,7 @@ function ProjectSessionProvider({
   const currentFile = nextSelection.file;
   const currentPath = currentFile?.path ?? null;
   const replayPath = currentPath !== null && !isBinaryExtension(currentPath) ? currentPath : null;
-  const { state: replayState, controls: replayControls, isActiveRef: replayActiveRef } = useReplayMode(replayPath);
-  const exitReplay = replayControls.exit;
-  const exitReplayForNavigation = useCallback((nextPath: string | null) => {
-    const activeEditor = editorRef.current;
-    if (nextPath !== currentPath && replayActiveRef.current && activeEditor !== null) {
-      suppressedViewStateSavesRef.current.add(activeEditor);
-    }
-    exitReplay();
-  }, [currentPath, exitReplay, replayActiveRef]);
+  const { state: replayState, controls: baseReplayControls, isActiveRef: replayActiveRef } = useReplayMode(replayPath);
 
   const registerEditor = useCallback((
     next: Monaco.editor.IStandaloneCodeEditor,
@@ -448,56 +441,103 @@ function ProjectSessionProvider({
     const live = fileContents.get(replayedPath);
     if (live !== undefined) replayLiveContentRef.current = live;
   }, [fileContents]);
-  useEffect(() => {
+
+  const restoreReplayedDocument = useCallback((editorPath: string | null) => {
+    const replayedPath = replayVfsPathRef.current;
+    const cachedLive = replayLiveContentRef.current;
+    replayVfsPathRef.current = null;
+    replayLiveContentRef.current = undefined;
+    if (replayedPath === null) return;
+    const live = getFileContent(replayedPath) ?? fileContentsRef.current.get(replayedPath) ?? cachedLive;
+    if (live === undefined) return;
+    if (isWasmReady()) vfsAddFile(replayedPath, live);
+    if (editorPath === null || replayedPath !== editorPath) return;
+
+    const activeEditor = editorRef.current;
+    const handle = editorHandleRef.current;
+    if (activeEditor === null || handle === null) {
+      setContent(live);
+      return;
+    }
+    handle.setContent(live);
+    const model = activeEditor.getModel();
+    if (model === null) return;
+    const shown = model.getValue();
+    if (shown === live) return;
+    const edits = diffToMonacoEdits(shown, live);
+    if (edits.length === 0) return;
+    handle.applyingRemoteRef.current = true;
+    // Monaco rejects executeEdits while replay still has the editor read-only.
+    model.applyEdits(edits);
+    handle.applyingRemoteRef.current = false;
+  }, []);
+
+  const exitReplay = useCallback(() => {
+    baseReplayControls.exit();
+    restoreReplayedDocument(currentPath);
+  }, [baseReplayControls, currentPath, restoreReplayedDocument]);
+  const applyReplay = useCallback(() => {
+    baseReplayControls.apply();
+    restoreReplayedDocument(currentPath);
+  }, [baseReplayControls, currentPath, restoreReplayedDocument]);
+  const replayControls = useMemo<ReplayControls>(() => ({
+    ...baseReplayControls,
+    exit: exitReplay,
+    apply: applyReplay,
+  }), [baseReplayControls, exitReplay, applyReplay]);
+  const exitReplayForNavigation = useCallback((nextPath: string | null) => {
+    const activeEditor = editorRef.current;
+    if (nextPath !== currentPath && replayActiveRef.current && activeEditor !== null) {
+      suppressedViewStateSavesRef.current.add(activeEditor);
+    }
+    exitReplay();
+  }, [currentPath, exitReplay, replayActiveRef]);
+
+  useLayoutEffect(() => {
     if (!replayState.isActive) return;
     const replayedPath = replayVfsPathRef.current;
     if (replayedPath !== null && replayedPath !== currentPath) {
       exitReplayForNavigation(replayedPath);
       return;
     }
-    if (currentPath === null || !isWasmReady()) return;
+    if (currentPath === null) return;
     if (replayedPath !== currentPath) {
       replayVfsPathRef.current = currentPath;
       replayLiveContentRef.current = fileContentsRef.current.get(currentPath);
     }
-    vfsAddFile(currentPath, replayState.currentContent);
-  }, [replayState.isActive, replayState.currentContent, currentPath, exitReplayForNavigation]);
+    if (isWasmReady()) vfsAddFile(currentPath, replayState.currentContent);
+  }, [replayState.isActive, replayState.currentContent, currentPath, exitReplayForNavigation, fileContents]);
+  useEffect(() => () => restoreReplayedDocument(null), [restoreReplayedDocument]);
 
-  const restoreReplayedVfs = useCallback(() => {
-    const replayedPath = replayVfsPathRef.current;
-    const cachedLive = replayLiveContentRef.current;
-    replayVfsPathRef.current = null;
-    replayLiveContentRef.current = undefined;
-    if (replayedPath === null || !isWasmReady()) return;
-    const live = fileContentsRef.current.get(replayedPath) ?? cachedLive;
-    if (live !== undefined) vfsAddFile(replayedPath, live);
-  }, []);
-  const wasReplaying = useRef(false);
-  useEffect(() => {
-    const was = wasReplaying.current;
-    wasReplaying.current = replayState.isActive;
-    if (!was || replayState.isActive) return;
-    restoreReplayedVfs();
-  }, [replayState.isActive, currentPath, restoreReplayedVfs]);
-  useEffect(() => restoreReplayedVfs, [restoreReplayedVfs]);
-
-  const replayShownRef = useRef({ content: '', index: 0 });
+  const replayShownRef = useRef<{
+    content: string;
+    index: number;
+    editor: Monaco.editor.IStandaloneCodeEditor | null;
+  }>({ content: '', index: 0, editor: null });
   useEffect(() => {
     if (!replayState.isActive) {
-      replayShownRef.current = { content: '', index: 0 };
+      replayShownRef.current = { content: '', index: 0, editor: null };
       return;
     }
     const previous = replayShownRef.current;
     replayShownRef.current = {
       content: replayState.currentContent,
       index: replayState.currentIndex,
+      editor,
     };
     const model = editor?.getModel() ?? null;
     const handle = editorHandleRef.current;
-    if (editor === null || model === null || handle === null || previous.content === replayState.currentContent) return;
+    if (
+      editor === null || model === null || handle === null ||
+      (previous.editor === editor && previous.content === replayState.currentContent)
+    ) return;
 
     handle.applyingRemoteRef.current = true;
-    if (Math.abs(replayState.currentIndex - previous.index) === 1 && previous.content !== '') {
+    if (
+      previous.editor === editor &&
+      Math.abs(replayState.currentIndex - previous.index) === 1 &&
+      previous.content !== ''
+    ) {
       const edits = diffToMonacoEdits(previous.content, replayState.currentContent);
       if (edits.length > 0) model.applyEdits(edits);
     } else {

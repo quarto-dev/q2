@@ -55,10 +55,20 @@ Address the requested follow-up to the componentization review without changing 
 - [x] Reconcile controlled route withdrawal and file arrival atomically.
 - [x] Preserve the original nested-dialog invoker across replacement dialogs.
 
+## Replay document-state restoration
+
+Monaco rejects `executeEdits()` while read-only, and the existing exit reconciliation ran before replay cleared that option. Exit and apply now synchronously restore current Automerge text to the model and VFS instead of relying on a later effect.
+
+- [x] Add failing regression tests for latest-state restoration on exit, live edits during replay, and late editor registration.
+- [x] Restore the actual latest document state before the editor or preview can render after replay.
+- [x] Keep replay VFS content historical while live document updates arrive.
+- [x] Reconcile an editor that mounts after replay content is already displayed.
+- [x] Verify replay enter, scrub, exit, apply, navigation, and fullscreen editor/preview behavior.
+
 ## Verification
 
 - [x] Run focused unit and integration tests, typecheck, embed-contract lint, and CSS lint.
-- [x] Run hub-client unit and integration suites: 2,378 unit and 290 integration tests passed.
-- [ ] Run the production build and relevant browser harness tests.
+- [x] Run hub-client unit and integration suites: 2,398 unit and 291 integration tests passed.
+- [x] Run `build:all` and both Chromium scrub-earlier/exit browser cases; editor and preview showed current text in split and fullscreen modes.
 - [x] Inspect the final diff for scope, public API compatibility, and unexpected generated changes.
 - [x] Record verification limits: local `ensurepip` aborted in the PyPI packaging leg, so full verification was rerun with `--skip-pypi-tests`; TeX-specific tests also skip locally because `tectonic` and `context` are unavailable. No hub-client verification was skipped.

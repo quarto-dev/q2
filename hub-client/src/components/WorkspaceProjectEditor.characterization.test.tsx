@@ -51,6 +51,7 @@ const h = vi.hoisted(() => ({
   updateOptions: vi.fn(),
   cursorPositionListener: null as ((event: { position: { lineNumber: number } }) => void) | null,
   replayContent: '',
+  automergeContent: 'main-branch-content',
   replayIndex: 0,
   replayHeads: null as string[] | null,
   slideForLine: null as ((line: number) => number | null) | null,
@@ -102,6 +103,7 @@ vi.mock('../monacoSetup', () => ({}));
 vi.mock('@monaco-editor/react', async () => {
   const React = await import('react');
   const fakeModel = {
+    getValue: () => h.replayContent,
     setValue: (...args: unknown[]) => h.modelSetValue(...args),
     applyEdits: (...args: unknown[]) => h.modelApplyEdits(...args),
   };
@@ -175,7 +177,7 @@ vi.mock('@quarto/preview-runtime', () => ({
   vfsAddFile: h.vfsAddFile,
   isWasmReady: () => h.wasmReady,
   clearCapture: vi.fn(),
-  getFileContent: () => 'main-branch-content',
+  getFileContent: () => h.automergeContent,
   getBinaryFileContent: (...args: unknown[]) => h.getBinaryFileContent(...args),
   vfsListFiles: () => ({ success: true, files: [] }),
   // SyncStatusBadge (rendered in the document top bar) reads these.
@@ -252,7 +254,10 @@ vi.mock('../hooks/useReplayMode', () => ({
     },
     controls: {
       enter: vi.fn(),
-      exit: vi.fn(),
+      exit: () => {
+        h.replayActive = false;
+        h.replayHeads = null;
+      },
       apply: vi.fn(),
       seekTo: vi.fn(),
       seekToStart: vi.fn(),
@@ -527,6 +532,7 @@ beforeEach(() => {
   h.updateOptions.mockReset();
   h.cursorPositionListener = null;
   h.replayContent = '';
+  h.automergeContent = 'main-branch-content';
   h.replayIndex = 0;
   h.replayHeads = null;
   h.slideForLine = null;
@@ -1635,8 +1641,8 @@ describe('Editor replay document and preview restoration', () => {
     expect(replayScroll).toHaveBeenLastCalledWith(2);
     await waitFor(() => expect(setScrollRatio).toHaveBeenCalledWith(0.5));
 
-    h.replayActive = false;
-    h.replayHeads = null;
+    h.automergeContent = 'live-content';
+    fireEvent.click(screen.getByRole('button', { name: 'Close replay' }));
     rerenderWith({});
 
     expect(h.vfsAddFile).toHaveBeenLastCalledWith(indexQmd.path, 'live-content');
