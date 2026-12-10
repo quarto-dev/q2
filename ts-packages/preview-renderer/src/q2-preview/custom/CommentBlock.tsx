@@ -15,8 +15,9 @@
  *    a comment-less block shows a "+" add affordance on hover.
  *  - Expanded bubble (global 'expand' mode, or any bubble clicked
  *    open): every comment as its own row with author dot and initials
- *    (when the Authors overlay provides attribution), a ✓ resolve button,
- *    and an inline add-comment input at the bottom.
+ *    (when the Authors overlay provides attribution), a ✎ edit button
+ *    (rewrites that comment's text in place), a ✓ resolve button, and an
+ *    inline add-comment input at the bottom.
  *  - 'hide' mode strips comments from the text but renders no chrome.
  *
  * Comment text renders RICH (bd-y66gbfs4): the span's inlines go
@@ -27,7 +28,7 @@
  * link clicks route through `routeLinkClick` at the chrome level.
  *
  * The three-way mode arrives via `PreviewContext.commentsMode` from the
- * host toolbar. Adds/resolves round-trip through
+ * host toolbar. Adds/edits/resolves round-trip through
  * `usePreviewEdit().commitSubtreeEdit` (no-ops where `PreviewContext`
  * is absent), tagged `COMMENT_EDIT`. `PreviewContext.editingDisabled`
  * does not affect them; `commentingDisabled` makes bubbles display-only
@@ -67,8 +68,10 @@ import { CommentAnchorContext, PlainHostContext } from '../commentAnchor';
 import type { CommentAnchorTarget } from '../commentAnchor';
 import {
     appendCommentToBlock,
+    commentInlinesToText,
     commentLineBreaksAllowed,
     commentTextToInlines,
+    editCommentInBlock,
     inlineSlot,
     isComment,
     isCommentContainer,
@@ -429,6 +432,20 @@ const CommentBlockInner = (args: NodeArgs<BlockNode>) => {
         edit.commitSubtreeEdit(JSON.stringify(resolved.sourceEntry), modified, COMMENT_EDIT);
     };
 
+    // Replace the index-th comment's text in the source node and commit.
+    // Same text rules as `addComment`.
+    const editCommentAtIndex = (index: number, text: string) => {
+        const resolved = resolveCommittable();
+        if (!resolved) return;
+        const inlines = commentTextToInlines(text, {
+            allowLineBreaks: commentLineBreaksAllowed(resolved.sourceNode),
+        });
+        if (inlines.length === 0) return;
+        const modified = editCommentInBlock(resolved.sourceNode, index, inlines);
+        if (!modified) return;
+        edit.commitSubtreeEdit(JSON.stringify(resolved.sourceEntry), modified, COMMENT_EDIT);
+    };
+
     const inner = (
         <B node={newBlock} onNavigateToDocument={onNavigateToDocument} setLocalAst={setLocalAst} />
     );
@@ -448,6 +465,7 @@ const CommentBlockInner = (args: NodeArgs<BlockNode>) => {
             anchorNode={newBlock}
             fallbackAnchor={block.t === 'Plain' ? plainHost : null}
             addComment={addComment}
+            editCommentAtIndex={editCommentAtIndex}
             resolveCommentAtIndex={resolveCommentAtIndex}
             allowLineBreaks={commentLineBreaksAllowed(block)}
             mode={mode}
@@ -959,6 +977,134 @@ function scheduleBubbleRelayout(reset = false) {
     });
 }
 
+/** A small action button on a comment row (edit, resolve). */
+const RowButton = ({
+    title,
+    onClick,
+    children,
+}: {
+    title: string;
+    onClick: () => void;
+    children: React.ReactNode;
+}) => (
+    <button
+        onClick={(ev) => {
+            // Act without also triggering the bubble's own click handler.
+            ev.stopPropagation();
+            onClick();
+        }}
+        title={title}
+        style={{
+            padding: '0 4px',
+            backgroundColor: 'transparent',
+            color: CHROME_BLUE,
+            border: '1px solid #b3d9ff',
+            borderRadius: '4px',
+            fontSize: '0.65rem',
+            cursor: 'pointer',
+            flexShrink: 0,
+            transition: 'background-color 0.15s',
+        }}
+        onMouseEnter={(ev) => ev.currentTarget.style.backgroundColor = '#d4e8ff'}
+        onMouseLeave={(ev) => ev.currentTarget.style.backgroundColor = 'transparent'}
+    >
+        {children}
+    </button>
+);
+
+/**
+ * The comment text input, shared by the add-comment input and the
+ * edit-comment editor: Enter submits, Shift+Enter starts a new line
+ * (except in a heading, which is one source line), Escape cancels. Grows
+ * with its content.
+ */
+const CommentTextarea = ({
+    inputRef,
+    className,
+    value,
+    onChange,
+    onSubmit,
+    onCancel,
+    allowLineBreaks,
+    placeholder,
+    hint,
+}: {
+    inputRef: React.RefObject<HTMLTextAreaElement | null>;
+    className: string;
+    value: string;
+    onChange: (value: string) => void;
+    onSubmit: () => void;
+    onCancel: () => void;
+    allowLineBreaks: boolean;
+    placeholder?: string;
+    hint: string;
+}) => {
+    // Auto-grow with the content (also shrinks back after submit clears it).
+    React.useEffect(() => {
+        const ta = inputRef.current;
+        if (!ta) return;
+        ta.style.height = 'auto';
+        ta.style.height = `${ta.scrollHeight}px`;
+    }, [inputRef, value]);
+    return (
+        <>
+            <textarea
+                ref={inputRef}
+                className={className}
+                rows={2}
+                value={value}
+                onChange={(e) => onChange(e.target.value)}
+                onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                        // The Enter that confirms an IME composition (CJK
+                        // input) is not a submit; Safari reports it as
+                        // keyCode 229.
+                        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                        // Shift+Enter starts a new line: let the browser
+                        // insert it. The commit stores it as a LineBreak. A
+                        // heading is one line, so there it does nothing.
+                        if (e.shiftKey && allowLineBreaks) return;
+                        e.preventDefault();
+                        if (e.shiftKey) return;
+                        onSubmit();
+                    } else if (e.key === 'Escape') {
+                        onCancel();
+                    }
+                }}
+                placeholder={placeholder}
+                style={{
+                    display: 'block',
+                    width: '100%',
+                    // The chrome is a shrink-to-fit box; with no comment
+                    // rows the textarea is the only thing giving it a width.
+                    minWidth: '200px',
+                    padding: '5px 7px',
+                    fontFamily: 'inherit',
+                    fontSize: 'inherit',
+                    lineHeight: 1.4,
+                    // Blend into the bubble like the comment rows do.
+                    backgroundColor: 'transparent',
+                    color: 'inherit',
+                    border: DIVIDER,
+                    borderRadius: '4px',
+                    outline: 'none',
+                    resize: 'none',
+                    overflow: 'hidden',
+                    boxSizing: 'border-box',
+                }}
+            />
+            <div style={{
+                marginTop: '3px',
+                fontSize: '0.85em',
+                color: '#6699cc',
+                textAlign: 'right',
+            }}>
+                {hint}
+            </div>
+        </>
+    );
+};
+
 /**
  * The comment chrome (bubble + glow + hover + force layout) for one
  * commentable node — a block (`CommentBlock`) or a span
@@ -975,6 +1121,7 @@ export const CommentWrapper = ({
     placement = 'corner',
     claimInitialOpen,
     addComment,
+    editCommentAtIndex,
     resolveCommentAtIndex,
     allowLineBreaks = true,
     mode,
@@ -1000,6 +1147,8 @@ export const CommentWrapper = ({
     claimInitialOpen?: () => boolean;
     /** Append a comment with this text to the source node and commit. */
     addComment: (text: string) => void;
+    /** Replace the text of the index-th comment (comment spans only, in order) in the source node and commit. */
+    editCommentAtIndex: (index: number, text: string) => void;
     /** Remove the index-th comment (comment spans only, in order) from the source node and commit. */
     resolveCommentAtIndex: (index: number) => void;
     /**
@@ -1077,6 +1226,10 @@ export const CommentWrapper = ({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
     const inlineInputRef = React.useRef<HTMLTextAreaElement>(null);
+    // The comment row whose text is being edited, and the editor's text.
+    const [editingIndex, setEditingIndex] = React.useState<number | null>(null);
+    const [editText, setEditText] = React.useState('');
+    const editInputRef = React.useRef<HTMLTextAreaElement>(null);
     const [isHovered, setIsHovered] = React.useState(false);
     // Hovering the bubble itself glows the block (mirror of the
     // block-hover → bubble-glow effect). Derived from the DELEGATED
@@ -1127,15 +1280,6 @@ export const CommentWrapper = ({
         return attributionLookup.get(s) ?? null;
     };
 
-    // Auto-grow the inline input with its content (also shrinks back
-    // after submit clears it).
-    React.useEffect(() => {
-        const ta = inlineInputRef.current;
-        if (!ta) return;
-        ta.style.height = 'auto';
-        ta.style.height = `${ta.scrollHeight}px`;
-    }, [commentText, showInlineInput]);
-
     // Close the inline input only once the submitted comment actually
     // lands in the list (the commit round-trip re-renders this block
     // with the new comment), not the moment Enter is pressed.
@@ -1177,6 +1321,40 @@ export const CommentWrapper = ({
             ta.setSelectionRange(end, end);
         }
     }, [showInlineInput]);
+
+    // Open the editor on a comment row, holding the comment's text. The
+    // add-comment input closes meanwhile.
+    const startEdit = (index: number) => {
+        setEditText(commentInlinesToText((comments[index] as SpanInline).c[1]));
+        setEditingIndex(index);
+        setShowInlineInput(false);
+    };
+    // Unchanged text commits nothing, so merely opening the editor never
+    // flattens a formatted comment. Empty text is ignored, as when adding.
+    const saveEdit = (index: number) => {
+        if (!editText.trim()) return;
+        if (editText !== commentInlinesToText((comments[index] as SpanInline).c[1])) {
+            editCommentAtIndex(index, editText);
+        }
+        setEditingIndex(null);
+    };
+
+    // A collapsed bubble has no rows: drop an open edit.
+    React.useEffect(() => {
+        if (!expanded) setEditingIndex(null);
+    }, [expanded]);
+
+    // Focus the edit-comment editor when it opens, cursor at the end (as
+    // for the inline input above).
+    React.useEffect(() => {
+        const ta = editInputRef.current;
+        if (editingIndex !== null && ta) {
+            previewCtx?.cancelPendingLand?.();
+            ta.focus();
+            const end = ta.value.length;
+            ta.setSelectionRange(end, end);
+        }
+    }, [editingIndex]);
 
     // Clicking outside the bubble collapses a self-expanded bubble and
     // closes the inline input.
@@ -1243,9 +1421,9 @@ export const CommentWrapper = ({
             bubbleEntries.delete(entry);
             observeAnchor(entry, null);
         };
-        // expanded/showInlineInput change the bubble's size — re-register
-        // so the force layout re-measures.
-    }, [chromeVisible, comments.length, expanded, showInlineInput]);
+        // expanded/showInlineInput/editingIndex change the bubble's size —
+        // re-register so the force layout re-measures.
+    }, [chromeVisible, comments.length, expanded, showInlineInput, editingIndex]);
 
     // Delegated hover (see `onDocumentMouseMove`): this block's record
     // lives for the whole life of the chrome-eligible block, so the `+`
@@ -1309,7 +1487,7 @@ export const CommentWrapper = ({
             !!pt && !!r && pt.x >= r.left && pt.x <= r.right && pt.y >= r.top && pt.y <= r.bottom;
         updateBubbleHovered(inside);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [chromeVisible, comments.length, expanded, showInlineInput]);
+    }, [chromeVisible, comments.length, expanded, showInlineInput, editingIndex]);
 
     // Rich content can grow the bubble asynchronously — an <img> in a
     // comment finishes loading after the force layout measured the
@@ -1474,9 +1652,10 @@ export const CommentWrapper = ({
                             // handler routes it; skip expand/open.
                             if ((e.target as Element | null)?.closest?.('a')) return;
                             // Clicking a compact bubble expands it in
-                            // place; any click opens the inline input.
+                            // place; any click opens the inline input,
+                            // unless a comment is being edited.
                             if (!expanded) setSelfExpanded(true);
-                            if (!readOnly) setShowInlineInput(true);
+                            if (!readOnly && editingIndex === null) setShowInlineInput(true);
                         }}
                         title={`${comments.length} comment${comments.length !== 1 ? 's' : ''}`}
                     >
@@ -1524,40 +1703,44 @@ export const CommentWrapper = ({
                                                     {initials}
                                                 </span>
                                             )}
-                                            <span style={{
-                                                flex: 1,
-                                                minWidth: 0,
-                                                maxWidth: '200px',
-                                                overflowWrap: 'break-word',
-                                                lineHeight: 1.4,
-                                            }}>
-                                                <CommentSpanContent span={c} onNavigateToDocument={onNavigateToDocument} />
-                                            </span>
-                                            {!readOnly && <button
-                                                onClick={(ev) => {
-                                                    // Resolve without also
-                                                    // triggering the bubble's
-                                                    // own click handler.
-                                                    ev.stopPropagation();
-                                                    resolveCommentAtIndex(i);
-                                                }}
-                                                title="Resolve comment"
-                                                style={{
-                                                    padding: '0 4px',
-                                                    backgroundColor: 'transparent',
-                                                    color: CHROME_BLUE,
-                                                    border: '1px solid #b3d9ff',
-                                                    borderRadius: '4px',
-                                                    fontSize: '0.65rem',
-                                                    cursor: 'pointer',
-                                                    flexShrink: 0,
-                                                    transition: 'background-color 0.15s',
-                                                }}
-                                                onMouseEnter={(ev) => ev.currentTarget.style.backgroundColor = '#d4e8ff'}
-                                                onMouseLeave={(ev) => ev.currentTarget.style.backgroundColor = 'transparent'}
-                                            >
-                                                ✓
-                                            </button>}
+                                            {editingIndex === i ? (
+                                                <div style={{ flex: 1, minWidth: 0 }}>
+                                                    <CommentTextarea
+                                                        inputRef={editInputRef}
+                                                        className="q2-comment-input q2-comment-edit-input"
+                                                        value={editText}
+                                                        onChange={setEditText}
+                                                        onSubmit={() => saveEdit(i)}
+                                                        onCancel={() => setEditingIndex(null)}
+                                                        allowLineBreaks={allowLineBreaks}
+                                                        hint={allowLineBreaks
+                                                            ? '↵ save · ⇧↵ new line · Esc cancel'
+                                                            : '↵ save · Esc cancel'}
+                                                    />
+                                                </div>
+                                            ) : (
+                                                <>
+                                                    <span style={{
+                                                        flex: 1,
+                                                        minWidth: 0,
+                                                        maxWidth: '200px',
+                                                        overflowWrap: 'break-word',
+                                                        lineHeight: 1.4,
+                                                    }}>
+                                                        <CommentSpanContent span={c} onNavigateToDocument={onNavigateToDocument} />
+                                                    </span>
+                                                    {!readOnly && (
+                                                        <RowButton title="Edit comment" onClick={() => startEdit(i)}>
+                                                            ✎
+                                                        </RowButton>
+                                                    )}
+                                                    {!readOnly && (
+                                                        <RowButton title="Resolve comment" onClick={() => resolveCommentAtIndex(i)}>
+                                                            ✓
+                                                        </RowButton>
+                                                    )}
+                                                </>
+                                            )}
                                         </div>
                                     );
                                 })}
@@ -1568,74 +1751,30 @@ export const CommentWrapper = ({
                                         paddingTop: comments.length > 0 ? '6px' : '2px',
                                         paddingBottom: '2px',
                                     }}>
-                                        <textarea
-                                            ref={inlineInputRef}
+                                        <CommentTextarea
+                                            inputRef={inlineInputRef}
                                             className="q2-comment-input"
-                                            rows={2}
                                             value={commentText}
-                                            onChange={(e) => setCommentText(e.target.value)}
-                                            onKeyDown={(e) => {
-                                                if (e.key === 'Enter') {
-                                                    // The Enter that confirms an
-                                                    // IME composition (CJK input)
-                                                    // is not a submit; Safari
-                                                    // reports it as keyCode 229.
-                                                    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-                                                    // Shift+Enter starts a new
-                                                    // line: let the browser insert
-                                                    // it. `addComment` stores it as
-                                                    // a LineBreak. A heading is one
-                                                    // line, so there it does nothing.
-                                                    if (e.shiftKey && allowLineBreaks) return;
-                                                    e.preventDefault();
-                                                    if (e.shiftKey) return;
-                                                    if (commentText.trim()) {
-                                                        addComment(commentText);
-                                                        setCommentText('');
-                                                        // Close once the comment
-                                                        // shows up in the list.
-                                                        setCloseAtCount(comments.length);
-                                                    }
-                                                } else if (e.key === 'Escape') {
-                                                    setShowInlineInput(false);
-                                                    setSelfExpanded(false);
+                                            onChange={setCommentText}
+                                            onSubmit={() => {
+                                                if (commentText.trim()) {
+                                                    addComment(commentText);
+                                                    setCommentText('');
+                                                    // Close once the comment
+                                                    // shows up in the list.
+                                                    setCloseAtCount(comments.length);
                                                 }
                                             }}
-                                            placeholder="Add a comment…"
-                                            style={{
-                                                display: 'block',
-                                                width: '100%',
-                                                // The chrome is a shrink-to-fit
-                                                // box; with no comment rows the
-                                                // textarea is the only thing
-                                                // giving it a width.
-                                                minWidth: '200px',
-                                                padding: '5px 7px',
-                                                fontFamily: 'inherit',
-                                                fontSize: 'inherit',
-                                                lineHeight: 1.4,
-                                                // Blend into the bubble like
-                                                // the comment rows do.
-                                                backgroundColor: 'transparent',
-                                                color: 'inherit',
-                                                border: DIVIDER,
-                                                borderRadius: '4px',
-                                                outline: 'none',
-                                                resize: 'none',
-                                                overflow: 'hidden',
-                                                boxSizing: 'border-box',
+                                            onCancel={() => {
+                                                setShowInlineInput(false);
+                                                setSelfExpanded(false);
                                             }}
-                                        />
-                                        <div style={{
-                                            marginTop: '3px',
-                                            fontSize: '0.85em',
-                                            color: '#6699cc',
-                                            textAlign: 'right',
-                                        }}>
-                                            {allowLineBreaks
+                                            allowLineBreaks={allowLineBreaks}
+                                            placeholder="Add a comment…"
+                                            hint={allowLineBreaks
                                                 ? '↵ add · ⇧↵ new line · Esc close'
                                                 : '↵ add · Esc close'}
-                                        </div>
+                                        />
                                     </div>
                                 )}
                             </>

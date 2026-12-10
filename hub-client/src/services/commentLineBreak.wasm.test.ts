@@ -28,8 +28,10 @@ import {
     appendCommentToBlock,
     commentLineBreaksAllowed,
     commentTextToInlines,
+    editCommentInBlock,
     isComment,
     makeCommentSpan,
+    replaceCommentContent,
 } from '@quarto/preview-renderer/utils/commentEdits';
 import { stripSourceInfoFields } from '@quarto/preview-renderer/q2-preview/stripSourceInfoFields';
 
@@ -269,6 +271,62 @@ describe('comment line breaks round-trip through apply_node_edit (bd-ov4jydyf)',
             // Still exactly three paragraphs: Before, the commented one, After.
             const blocks = JSON.parse(wasm.parse_qmd_content(qmd).ast).blocks;
             expect(blocks.map((b: Node) => b.t), qmd).toEqual(['Para', 'Para', 'Para']);
+        });
+    }
+});
+
+// GH #1561 — editing a comment rewrites the same `[>> …]` span in place,
+// the way the chrome does it (`editCommentInBlock` /
+// `replaceCommentContent`); every other byte stays the same.
+describe('editing a comment round-trips through apply_node_edit', () => {
+    const EDITS = [
+        {
+            name: 'first of two comments on a paragraph',
+            qmd: 'Text.[>> old][>> other]',
+            index: 0,
+            expected: 'Text.[>> one\\\ntwo][>> other]',
+        },
+        {
+            name: 'comment on a code block',
+            qmd: '::: {.quarto-edit-comment-container}\n\n```\nx = 1\n```\n\n[>> old]\n\n:::',
+            index: 0,
+            expected: '::: {.quarto-edit-comment-container}\n\n```\nx = 1\n```\n\n[>> one\\\ntwo]\n\n:::',
+        },
+        {
+            name: 'comment on a [span]',
+            qmd: 'Some [text[>> old]] here.',
+            index: 0,
+            onSpan: true,
+            expected: 'Some [text[>> one\\\ntwo]] here.',
+        },
+    ];
+
+    for (const c of EDITS) {
+        it(c.name, async () => {
+            const content = FRONT + c.qmd + BACK;
+            vfsAddFile(PATH, content);
+            const result = JSON.parse(await wasm.render_page_in_project_with_attribution(PATH, undefined, null));
+            expect(result.success, result.error).toBe(true);
+            const a_u = JSON.parse(result.untransformed_ast_json);
+            const block = a_u.blocks[1];
+            const inlines = commentTextToInlines('one\ntwo', { allowLineBreaks: true });
+            let modified: Node;
+            if (c.onSpan) {
+                modified = structuredClone(block);
+                expect(replaceCommentContent([plainSpanIn(modified).c[1]], c.index, inlines)).toBe(true);
+            } else {
+                modified = editCommentInBlock(block, c.index, inlines);
+                expect(modified).not.toBeNull();
+            }
+            const subtree = JSON.stringify({
+                'pandoc-api-version': [1, 23, 0],
+                meta: {},
+                blocks: [stripSourceInfoFields(modified)],
+            });
+            const destSiJson = JSON.stringify(a_u.astContext.p[block.s]);
+            const edit = JSON.parse(wasm.apply_node_edit(content, result.untransformed_ast_json, destSiJson, subtree));
+            expect(edit.success, `apply_node_edit failed: ${edit.error}`).toBe(true);
+            expect(edit.qmd).toBe(FRONT + c.expected + BACK);
         });
     }
 });
