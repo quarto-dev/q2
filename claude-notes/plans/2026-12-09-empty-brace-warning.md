@@ -1,7 +1,7 @@
 ---
 title: "Warn when an empty `{}` is attached to nothing (GH #1542)"
 date: 2026-12-09
-description: "An unattached empty brace pair in running text is dropped silently; add a Q-2-63 warning."
+description: "An unattached empty brace pair in running text is dropped silently; add a Q-2-64 warning."
 status: done
 ---
 
@@ -19,7 +19,7 @@ with no diagnostic. A non-empty run such as `{guid}` is a parse error, Q-2-41.
 
 Q-2-41's message ("Curly braces are reserved for attribute syntax ... If you
 meant to attach an attribute ...") is an error for text that fails to parse; `{}`
-parses fine, so it gets its own warning, Q-2-63, with the same escaping hint.
+parses fine, so it gets its own warning, Q-2-64, with the same escaping hint.
 
 The check runs where the CST `attribute_specifier` is converted
 (`crates/pampa/src/pandoc/treesitter.rs`, `empty_attribute_is_unattached`),
@@ -33,7 +33,7 @@ math and at the end of a heading or caption.
 - [x] Failing test: `crates/pampa/tests/integration/test_empty_brace_warning.rs`
   (every inline container, plus attached and escaped cases that stay silent)
 - [x] Warning in `treesitter.rs`
-- [x] Catalog entry Q-2-63, docs page `docs/errors/markdown/Q-2-63.qmd`, sidebar
+- [x] Catalog entry Q-2-64, docs page `docs/errors/markdown/Q-2-64.qmd`, sidebar
 - [x] Verify (pampa tests, clippy, Windows clippy, xtask lint, notes render)
 
 ## Notes
@@ -42,3 +42,6 @@ The first full `q2 render --strict claude-notes` with the warning found 12
 `{}` in existing notes (`elem:walk{}`, `p{}`, `Wrap in {}`, ...). Every one was
 a real instance of the bug: the braces were missing from the rendered note.
 They are now in code spans.
+
+The code was Q-2-63 until a merge from `main` brought in another Q-2-63
+(unmatched closing bracket, #1551); this diagnostic was renumbered to Q-2-64.

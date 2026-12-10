@@ -60,8 +60,9 @@ fn render(name: &str) -> Option<Rendered> {
         None,
     ) {
         Ok(r) => r,
-        // A package the fixture needs (`animate`) installs on demand. The `network` gate above
-        // makes that precondition explicit, so any error here is a real failure.
+        // The packages the fixture needs (`animate` and its dependencies) are on CI's
+        // `.github/tinytex-packages.txt`, and the fixture sets `latex-auto-install: false`,
+        // so a missing package fails here instead of downloading: any error is a real failure.
         Err(e) => panic!("render {file}: {e}"),
     };
     let pdf = result.output_path.clone();
@@ -200,6 +201,6 @@ fn the_knitr_manifest_lists_both_fixtures_with_their_gates() {
             .gates
             .clone()
     };
-    assert_eq!(gates("knitr-pdf.qmd"), ["compile", "network", "r-knitr"]);
+    assert_eq!(gates("knitr-pdf.qmd"), ["compile", "r-knitr"]);
     assert_eq!(gates("jupyter-pdf.qmd"), ["compile", "jupyter"]);
 }

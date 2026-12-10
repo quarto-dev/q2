@@ -10,11 +10,14 @@
 //!
 //! The allowlist (`.github/skip-ledger-allowlist.txt`) has one gate per line, `<id> <reason>`,
 //! with `#` comments and blank lines. The reason is required: an allowed skip is a decision,
-//! and the reason is where it is recorded.
+//! and the reason is where it is recorded. `--allowlist` may be given more than once, and the
+//! gates of every list are allowed: CI's push and PR runs add
+//! `.github/skip-ledger-allowlist-pr.txt`, which permits the `network` gate they close on
+//! purpose (bd-eo2yetnp).
 
 use anyhow::{Context, Result, bail};
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The default allowlist, relative to the repository root.
 pub const DEFAULT_ALLOWLIST: &str = ".github/skip-ledger-allowlist.txt";
@@ -44,6 +47,22 @@ pub fn parse_allowlist(text: &str) -> Result<BTreeMap<String, String>> {
         };
         if out.insert(gate.to_owned(), reason.to_owned()).is_some() {
             bail!("line {}: gate `{gate}` is listed twice", i + 1);
+        }
+    }
+    Ok(out)
+}
+
+/// Parse several allowlists, each labeled for errors, into one `gate -> reason` map. A gate
+/// listed in two of them is an error: each permitted skip has one recorded reason.
+pub fn merge_allowlists(lists: &[(&str, &str)]) -> Result<BTreeMap<String, String>> {
+    let mut out = BTreeMap::new();
+    for (label, text) in lists {
+        let parsed = parse_allowlist(text).with_context(|| format!("parse allowlist {label}"))?;
+        for (gate, reason) in parsed {
+            if out.contains_key(&gate) {
+                bail!("gate `{gate}` of allowlist {label} is already in an earlier allowlist");
+            }
+            out.insert(gate, reason);
         }
     }
     Ok(out)
@@ -79,11 +98,23 @@ pub fn check(ledger: &str, allow: &BTreeMap<String, String>) -> Vec<Violation> {
 }
 
 /// Read the files, check, print each violation, and fail if there is one.
-pub fn run(ledger: &Path, allowlist: &Path) -> Result<()> {
-    let allow_text = std::fs::read_to_string(allowlist)
-        .with_context(|| format!("read allowlist {}", allowlist.display()))?;
-    let allow = parse_allowlist(&allow_text)
-        .with_context(|| format!("parse allowlist {}", allowlist.display()))?;
+pub fn run(ledger: &Path, allowlists: &[PathBuf]) -> Result<()> {
+    let mut texts = Vec::new();
+    for path in allowlists {
+        let text = std::fs::read_to_string(path)
+            .with_context(|| format!("read allowlist {}", path.display()))?;
+        texts.push((path.display().to_string(), text));
+    }
+    let labeled: Vec<(&str, &str)> = texts
+        .iter()
+        .map(|(l, t)| (l.as_str(), t.as_str()))
+        .collect();
+    let allow = merge_allowlists(&labeled)?;
+    let allowlist_names = texts
+        .iter()
+        .map(|(l, _)| l.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
     let ledger_text = match std::fs::read_to_string(ledger) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
@@ -107,7 +138,7 @@ pub fn run(ledger: &Path, allowlist: &Path) -> Result<()> {
     bail!(
         "{} of {total} recorded skip(s) are not on the allowlist ({})",
         violations.len(),
-        allowlist.display()
+        allowlist_names
     )
 }
 
@@ -176,6 +207,39 @@ mod tests {
         // `gate= r-knitr` must not be read as the allowed gate `r-knitr`.
         let v = check("gate= r-knitr", &allow());
         assert_eq!(v[0].why, "empty gate id");
+    }
+
+    /// PR runs pass a second allowlist that permits only `network` (bd-eo2yetnp); the scheduled
+    /// run passes the default one alone.
+    #[test]
+    fn gates_from_every_allowlist_are_allowed() {
+        let a = merge_allowlists(&[
+            ("base", "r-knitr CI installs no R\n"),
+            ("pr", "network PR runs close the network\n"),
+        ])
+        .unwrap();
+        assert!(check("gate=r-knitr x\ngate=network y\n", &a).is_empty());
+    }
+
+    #[test]
+    fn a_gate_listed_in_two_allowlists_is_an_error() {
+        let err = merge_allowlists(&[("base", "network why\n"), ("pr", "network again\n")])
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("network") && err.contains("pr"), "{err}");
+    }
+
+    #[test]
+    fn run_reads_every_allowlist_it_is_given() {
+        let dir = tempfile::tempdir().unwrap();
+        let ledger = dir.path().join("ledger");
+        let base = dir.path().join("base.txt");
+        let pr = dir.path().join("pr.txt");
+        std::fs::write(&ledger, "gate=r-knitr x\ngate=network y\n").unwrap();
+        std::fs::write(&base, "r-knitr CI installs no R\n").unwrap();
+        std::fs::write(&pr, "network PR runs close the network\n").unwrap();
+        assert!(run(&ledger, &[base.clone()]).is_err());
+        assert!(run(&ledger, &[base, pr]).is_ok());
     }
 
     #[test]

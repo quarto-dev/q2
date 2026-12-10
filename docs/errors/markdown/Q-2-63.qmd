@@ -1,6 +1,6 @@
 ---
-title: "Empty attribute attached to nothing"
-description: "An empty `{}` in running text is not attached to any element and is removed from the output."
+title: "Unmatched Closing Bracket"
+description: "A `]` appears with no `[` before it in the same block to match it."
 code: Q-2-63
 subsystem: markdown
 status: stub
@@ -9,50 +9,56 @@ categories:
   - markdown
 ---
 
-# `Q-2-63` — Empty attribute attached to nothing
+# `Q-2-63` — Unmatched Closing Bracket
 
-> An empty `{}` in running text is attribute syntax that is not
-> attached to any element, so it is removed from the output. To write
-> literal braces, escape them as `\{\}` or put them in a code span.
+> A `]` appears with no `[` before it in the same block to match it.
 
 ## What this means
 
-In Quarto markdown, curly braces hold attributes: `[text]{.class}`,
-`` `code`{.python} ``, `## Heading {#id}`. An empty pair, `{}`, is
-valid attribute syntax with no attributes in it.
+Square brackets in Quarto markdown delimit links, images, citations and
+bracketed spans, so the parser treats every `]` as the end of one of
+those constructs. A `]` that no `[` opened cannot end anything. The
+error points at the bracket itself.
 
-Right after a span, link, image, code span, math, or at the end of a
-heading or table caption, `{}` attaches to that element and changes
-nothing. Anywhere else in running text there is nothing for it to
-attach to, so it is dropped, and the braces do not appear in the
-output.
+Pandoc accepts a stray `]` as literal text. Quarto 2 reports it, because
+an unmatched bracket is more often a mistake than intended text.
 
 ## Why this happens
 
-Literal braces in prose, often copied from code or API docs:
+Common causes:
 
-```markdown
-The default value of `**kwargs` is {}.
-```
-
-renders as "The default value of `**kwargs` is ." A brace run with
-content, such as `{guid}`, is an error instead
-([`Q-2-41`](Q-2-41.qmd)).
+- **Only the opening bracket was escaped.** Writing `\[value]` escapes
+  the `[`, so the `]` is left without a partner.
+- **A literal `]` you intended as text**, for example in `a]` or in an
+  enumeration like `1]`.
+- **An extra `]` after a link or span** left over from an edit.
 
 ## How to fix
 
-Escape the braces:
+Escape the bracket with a backslash. If you escaped the opening bracket
+of a pair, escape the closing one too:
 
 ```markdown
-The default value of `**kwargs` is \{\}.
+It shows a\] then.
+n is \[value\] here.
 ```
 
-or put them in a code span:
+## Example
+
+The parser flags this input:
 
 ```markdown
-The default value of `**kwargs` is `{}`.
+It shows a] then.
 ```
 
-## Related errors
+## Known limitation
 
-- [`Q-2-41`](Q-2-41.qmd) — curly braces with content in running text.
+When the stray `]` sits inside a quote or an emphasis span, as in
+`"a]"` or `*a]*`, the parser currently reports the enclosing construct
+as unclosed (for example [`Q-2-11`](Q-2-11.qmd) or
+[`Q-2-12`](Q-2-12.qmd)) and points at its opening delimiter. Escaping
+the `]` fixes that case too.
+
+## Related
+
+- [`Q-2-1`](Q-2-1.qmd): the opposite problem, a `[` with no closing `]`.

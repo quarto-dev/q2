@@ -151,6 +151,7 @@ pub mod test_trace_buffer_silence;
 pub mod test_trailing_linebreak_commonmark;
 pub mod test_treesitter_coverage;
 pub mod test_treesitter_refactoring;
+pub mod test_triple_star_block_start;
 pub mod test_unclosed_attr_specifier;
 pub mod test_unicode_error_offsets;
 pub mod test_unicode_punctuation;

@@ -83,5 +83,5 @@ the request returns [the task]{#task-guid} immediately.
 ## Related errors
 
 - [`Q-2-38`](Q-2-38.qmd) — unclosed attribute specifier.
-- [`Q-2-63`](Q-2-63.qmd) — an empty `{}` in running text, which is
+- [`Q-2-64`](Q-2-64.qmd) — an empty `{}` in running text, which is
   dropped with a warning instead.

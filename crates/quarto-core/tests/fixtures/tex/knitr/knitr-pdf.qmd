@@ -3,6 +3,7 @@ title: Knitr to PDF
 format:
   pdf:
     keep-tex: true
+    latex-auto-install: false
 engine: knitr
 ---
 

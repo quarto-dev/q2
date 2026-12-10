@@ -13,10 +13,32 @@ the deterministic parts live in `scripts/`:
 
 | Script | Does |
 |---|---|
-| `select_candidates.py` | Lists open issues and drops those that are on the local skip list, assigned, labelled question/wontfix/duplicate/invalid/cannot-repro, closed by an open PR, cited by a non-closed braid strand, or carrying a current gate marker with no human activity since. |
+| `select_candidates.py` | Lists open issues and drops those whose author or last editor isn't a posit-dev member, and those that are on the local skip list, assigned, labelled question/wontfix/duplicate/invalid/cannot-repro, closed by an open PR, cited by a non-closed braid strand, or carrying a current gate marker with no member activity since. For each candidate it writes a member-only copy of the issue to `.worktrees/autofix-issues/<N>.md`. `test_select_candidates.py` checks the trust filter. |
 | `pr_status.py` | Sorts open `autofix` PRs into needs_repair / blocked_shared / pending / green / needs_human, counting `<!-- q2-autofix repair n=K -->` markers. With `--shared` (which the workflow always passes) it also runs `ci_failures.py`. |
 | `ci_failures.py` | Detects **shared failures**: CI failures that are the test's fault, not the PR's. It samples finished failed runs from the autofix PRs, a few other recent PRs, and the last few `main` commits, then parses the failing nextest tests (or job/step for other jobs) from `--log-failed`. A failure is *suspect* when it fails on `main` and on a PR, or on 2 or more PRs that don't touch the test's crate (3 or more PRs for coarse job/step keys). `test_ci_failures.py` checks the classification. |
 | `housekeeping.sh` | Resets `.worktrees/autofix` to a fresh detached `origin/main` (stashing orphaned changes, never discarding them), prunes branches of merged autofix PRs, runs `cargo clean` there when disk is low, and says when to abort. It never cleans the main checkout or other worktrees; it only reports their sizes. |
+
+## Trusted authors
+
+The sweep's agents push code and run builds and tests with the user's
+credentials, so issue text is untrusted input to them. As a stopgap,
+until the hardening plan
+(`claude-notes/plans/2026-12-09-nightly-sweep-hardening.md`) is done, the
+sweep handles only issues written by **posit-dev members**:
+
+- `select_candidates.py` fetches the member list once per run (private
+  memberships are visible because the gh user is a member). If the fetch
+  fails or returns no members, it stops the run.
+- It skips an issue whose author, or the last person to edit its body,
+  isn't a member.
+- It writes `<main checkout>/.worktrees/autofix-issues/<N>.md` for each
+  candidate: the title, the body, and only the comments written (and last
+  edited) by members. The gate and fix agents read that file and never run
+  `gh issue view`. Comments by non-members also don't count as activity
+  after a gate marker.
+
+To handle an issue from outside the org, have a member restate it in a
+new issue, or fix it interactively with `/autonomously-fix-small-issue`.
 
 ## Markers (the "don't repeat" mechanism)
 

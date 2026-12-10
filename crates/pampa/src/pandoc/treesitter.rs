@@ -1466,7 +1466,7 @@ fn native_visitor<T: Write>(
             if empty_attribute_is_unattached(node) {
                 error_collector.add(
                     DiagnosticMessageBuilder::warning("Empty attribute attached to nothing")
-                        .with_code("Q-2-63")
+                        .with_code("Q-2-64")
                         .with_location(node_source_info_with_context(node, context))
                         .problem(
                             "This `{}` is an empty attribute that is not attached to any element, so it is removed from the output.",

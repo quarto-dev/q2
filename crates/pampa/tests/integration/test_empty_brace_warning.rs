@@ -1,4 +1,4 @@
-// Tests for Q-2-63: an empty `{}` that is not attached to anything.
+// Tests for Q-2-64: an empty `{}` that is not attached to anything.
 //
 // `{}` is valid attribute syntax with no attributes. When it follows a
 // heading, a math span, a table caption, a span, a link, an image or a code
@@ -37,7 +37,7 @@ fn q263_count(source: &str) -> usize {
     match parse(source) {
         Ok((_pandoc, _context, warnings)) => warnings
             .iter()
-            .filter(|w| w.code.as_deref() == Some("Q-2-63"))
+            .filter(|w| w.code.as_deref() == Some("Q-2-64"))
             .count(),
         Err(diagnostics) => panic!(
             "{source:?}: expected a successful parse, got errors: {:?}",
@@ -86,7 +86,7 @@ fn unattached_empty_braces_warn_in_every_inline_context() {
         .iter()
         .filter_map(|(name, source)| {
             let n = q263_count(source);
-            (n != 1).then(|| format!("{name}: expected one Q-2-63 warning, got {n}"))
+            (n != 1).then(|| format!("{name}: expected one Q-2-64 warning, got {n}"))
         })
         .collect();
     assert!(failures.is_empty(), "{}", failures.join("\n"));
@@ -105,8 +105,8 @@ fn warning_points_at_the_braces_and_suggests_escaping() {
     };
     let warning = warnings
         .iter()
-        .find(|w| w.code.as_deref() == Some("Q-2-63"))
-        .expect("Q-2-63 warning");
+        .find(|w| w.code.as_deref() == Some("Q-2-64"))
+        .expect("Q-2-64 warning");
     let (_, start, end) = warning
         .location
         .as_ref()
