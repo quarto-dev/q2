@@ -63,6 +63,8 @@ declare module 'wasm-quarto-hub-client' {
   /** Returns the response object itself, not a JSON string; `ast` inside it is a JSON string. */
   export function parse_qmd_content(content: string): AstResponse;
   export function ast_to_qmd(ast_json: string): string;
+  /** `ast_to_qmd` that accepts nodes without a source-info ref (JS-assembled ASTs). */
+  export function ast_to_qmd_lenient(ast_json: string): string;
   /**
    * Incrementally write a modified AST back to QMD, preserving unchanged
    * source text.

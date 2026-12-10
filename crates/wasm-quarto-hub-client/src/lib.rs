@@ -4171,11 +4171,32 @@ pub fn parse_qmd_content(content: &str) -> JsValue {
 /// or `{ "success": false, "error": "..." }`
 #[wasm_bindgen]
 pub fn ast_to_qmd(ast_json: &str) -> String {
-    use pampa::readers::json::read as json_read;
+    ast_json_to_qmd_response(ast_json, false)
+}
+
+/// [`ast_to_qmd`] for an AST that was assembled or edited in JS: nodes with no
+/// source-info ref (`s`) are accepted and read as generated, instead of being
+/// rejected. The AST-diff prototype uses it to write a tree holding
+/// synthesized editorial-mark spans and divs.
+///
+/// # Returns
+/// Same envelope as [`ast_to_qmd`].
+#[wasm_bindgen]
+pub fn ast_to_qmd_lenient(ast_json: &str) -> String {
+    ast_json_to_qmd_response(ast_json, true)
+}
+
+fn ast_json_to_qmd_response(ast_json: &str, complete_source_info: bool) -> String {
+    use pampa::readers::json::{read as json_read, read_completing_source_info};
     use pampa::writers::qmd::write as qmd_write;
 
     let mut cursor = std::io::Cursor::new(ast_json.as_bytes());
-    match json_read(&mut cursor) {
+    let read_result = if complete_source_info {
+        read_completing_source_info(&mut cursor, quarto_source_map::By::unknown())
+    } else {
+        json_read(&mut cursor)
+    };
+    match read_result {
         Ok((pandoc, _context)) => {
             let mut buf = Vec::new();
             match qmd_write(&pandoc, &mut buf) {

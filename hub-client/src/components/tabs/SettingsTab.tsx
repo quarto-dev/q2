@@ -29,6 +29,7 @@ export default function SettingsTab({
   const [unlockNestingCursor, setUnlockNestingCursor] = usePreference('unlockNestingCursor');
   const [richText, setRichText] = usePreference('richText');
   const [documentBranches, setDocumentBranches] = usePreference('documentBranches');
+  const [astDiff, setAstDiff] = usePreference('astDiff');
 
   return (
     <div className="settings-tab">
@@ -86,6 +87,17 @@ export default function SettingsTab({
           <span className="setting-name">{tabs.settings.documentBranches}</span>
           <span className="setting-description">
             {tabs.settings.documentBranchesDescription}
+          </span>
+        </label>
+        <label className="setting-toggle">
+          <input
+            type="checkbox"
+            checked={astDiff}
+            onChange={(e) => setAstDiff(e.target.checked)}
+          />
+          <span className="setting-name">{tabs.settings.astDiff}</span>
+          <span className="setting-description">
+            {tabs.settings.astDiffDescription}
           </span>
         </label>
       </div>
