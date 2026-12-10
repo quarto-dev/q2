@@ -5,6 +5,7 @@
 //! explicit loopback `TransportAddr::Ip` addrs — no n0 infrastructure in CI.
 
 pub mod connect;
+pub mod key_exchange;
 pub mod support;
 pub mod ticket;
 pub mod tunnel;
