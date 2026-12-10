@@ -775,15 +775,14 @@ jobs:
   # --all-targets also compiles test code, which is where Unix-only APIs
   # (std::os::unix, OsStringExt::from_vec, ...) and asymmetric #[cfg] gates
   # hide; Linux clippy cannot see them (.claude/rules/cross-platform.md).
-  # No macOS leg: the macOS test leg already compiles the few target_os =
-  # "macos" branches with -D warnings, so a macOS clippy run would add only
-  # clippy's own lints on them, for an extra macOS runner per PR.
+  # The macOS leg is compile-only too: PR runs have no macOS test leg, so it is
+  # the PR check that compiles the target_os = "macos" branches with -D warnings.
   # The OS matrix is fixed: the `runners` input picks test-suite legs only.
   lint:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     name: Lint (${{ matrix.os }})
     # Not on the daily schedule: that run is for the network tests and the macOS suite.
