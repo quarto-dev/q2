@@ -6,6 +6,7 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { vfsAddFile } from '@quarto/preview-runtime';
 import type { PresenceState } from '../services/presenceService';
 import type { DocumentEditorHandle, DocumentEditorProps } from '../components/DocumentEditor';
 import type PreviewRouter from '../components/render/PreviewRouter';
@@ -69,6 +70,7 @@ vi.mock('@quarto/preview-runtime', () => ({
   applyEditorOperations: vi.fn(),
   diffToEditorChanges: vi.fn(),
   getFileContent: vi.fn(),
+  initWasm: vi.fn().mockResolvedValue(undefined),
   isWasmReady: () => false,
   vfsAddFile: vi.fn(),
 }));
@@ -128,9 +130,21 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+async function renderHost(connection?: ProjectConnection) {
+  const view = render(<DocumentPreviewHostFixture connection={connection} />);
+  await act(async () => {});
+  return view;
+}
+
 describe('document + preview selective host', () => {
-  it('leaves omitted chrome, file-action roots, and dead create controls unmounted', () => {
-    const { container } = render(<DocumentPreviewHostFixture />);
+  it('seeds controlled documents into the renderer VFS', async () => {
+    await renderHost();
+
+    expect(vfsAddFile).toHaveBeenCalledWith('index.qmd', '# Host\n\n[Missing page](missing.qmd)');
+  });
+
+  it('leaves omitted chrome, file-action roots, and dead create controls unmounted', async () => {
+    const { container } = await renderHost();
 
     expect(screen.getByTestId('document-editor')).toBeInTheDocument();
     expect(screen.getByTestId('preview-router')).toBeInTheDocument();
@@ -149,9 +163,9 @@ describe('document + preview selective host', () => {
     expect((h.previewProps as PreviewRouterProps).onOpenNewFileDialog).toBeUndefined();
   });
 
-  it('isolates both parts from a parent rerender with unchanged inputs', () => {
+  it('isolates both parts from a parent rerender with unchanged inputs', async () => {
     const connection = createDocumentPreviewConnection();
-    const { rerender } = render(<DocumentPreviewHostFixture connection={connection} />);
+    const { rerender } = await renderHost(connection);
     h.documentRenders = 0;
     h.previewRenders = 0;
 
@@ -161,8 +175,8 @@ describe('document + preview selective host', () => {
     expect(h.previewRenders).toBe(0);
   });
 
-  it('re-renders only parts subscribed to the changed session slice', () => {
-    render(<DocumentPreviewHostFixture />);
+  it('re-renders only parts subscribed to the changed session slice', async () => {
+    await renderHost();
     h.documentRenders = 0;
     h.previewRenders = 0;
 
@@ -193,8 +207,8 @@ describe('document + preview selective host', () => {
     expect(h.previewRenders).toBe(1);
   });
 
-  it('shows labelled connecting placeholders and mounts neither downstream renderer', () => {
-    render(<DocumentPreviewHostFixture connection={createDocumentPreviewConnection({ connecting: true, files: [] })} />);
+  it('shows labelled connecting placeholders and mounts neither downstream renderer', async () => {
+    await renderHost(createDocumentPreviewConnection({ connecting: true, files: [] }));
 
     expect(screen.getByRole('status', { name: /document/i })).toHaveTextContent(/loading|connecting/i);
     expect(screen.getByRole('status', { name: /preview/i })).toHaveTextContent(/loading|connecting/i);
@@ -202,8 +216,8 @@ describe('document + preview selective host', () => {
     expect(h.previewProps).toBeNull();
   });
 
-  it('keeps connection errors quiet in each part', () => {
-    render(<DocumentPreviewHostFixture connection={createDocumentPreviewConnection({ error: 'Could not open project', files: [] })} />);
+  it('keeps connection errors quiet in each part', async () => {
+    await renderHost(createDocumentPreviewConnection({ error: 'Could not open project', files: [] }));
 
     expect(screen.getByLabelText(/document/i)).toHaveTextContent(/loading|connecting|unavailable/i);
     expect(screen.getByLabelText(/preview/i)).toHaveTextContent(/loading|connecting|unavailable/i);
@@ -212,8 +226,8 @@ describe('document + preview selective host', () => {
     expect(h.previewProps).toBeNull();
   });
 
-  it('shows labelled empty placeholders and never mounts Monaco without a file', () => {
-    render(<DocumentPreviewHostFixture connection={createDocumentPreviewConnection({ files: [] })} />);
+  it('shows labelled empty placeholders and never mounts Monaco without a file', async () => {
+    await renderHost(createDocumentPreviewConnection({ files: [] }));
 
     expect(screen.getByLabelText(/document/i)).toHaveTextContent(/no|empty/i);
     expect(screen.getByLabelText(/preview/i)).toHaveTextContent(/no|empty/i);
@@ -230,10 +244,10 @@ describe('document + preview selective host', () => {
     expect(() => render(<ThemeProvider><Part /></ThemeProvider>)).toThrow(/ProjectProvider/);
   });
 
-  it('isolates a downstream preview failure from its sibling and retries only that part', () => {
+  it('isolates a downstream preview failure from its sibling and retries only that part', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     h.previewShouldThrow = true;
-    expect(() => render(<DocumentPreviewHostFixture />)).not.toThrow();
+    await renderHost();
     h.previewShouldThrow = false;
 
     const documentNode = screen.getByTestId('document-editor');

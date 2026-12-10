@@ -5,6 +5,7 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { vfsAddFile } from '@quarto/preview-runtime';
 import type { ReplayControls, ReplayState } from '../hooks/useReplayMode';
 import FileActionHostFixture from './FileActionHostFixture';
 
@@ -30,6 +31,7 @@ vi.mock('@quarto/preview-runtime', () => ({
   renameFile: vi.fn(),
   exportProjectAsZip: vi.fn(() => new Uint8Array()),
   getAuthorId: () => 'test-author',
+  initWasm: vi.fn().mockResolvedValue(undefined),
   isWasmReady: () => false,
   vfsAddFile: vi.fn(),
 }));
@@ -125,11 +127,12 @@ describe('selective file-action host', () => {
     expect(screen.getAllByTestId('file-action-notifications')).toHaveLength(1);
   });
 
-  it('mounts the full composition without a second file-action owner', () => {
+  it('mounts the full composition without a second file-action owner', async () => {
     render(<FileActionHostFixture variant="editor" />);
 
+    expect(await screen.findByRole('button', { name: /FILES/ })).toBeInTheDocument();
     expect(document.querySelector('.editor-container')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /FILES/ })).toBeInTheDocument();
+    expect(vfsAddFile).toHaveBeenCalledWith('index.qmd', '# Host');
     expect(screen.getByRole('button', { name: /OUTLINE/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /PROJECT/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /STATUS/ })).toBeInTheDocument();

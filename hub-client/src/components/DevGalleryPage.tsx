@@ -202,7 +202,7 @@ function ConfirmDialogDemo() {
           onClose={() => setKind(null)}
           onConfirm={async () => {
             if (kind === 'failure') throw new Error('The file could not be deleted.');
-            if (kind === 'pending') await new Promise((resolve) => setTimeout(resolve, 1000));
+            if (kind === 'pending') await new Promise<never>(() => {});
           }}
         />
       )}

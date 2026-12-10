@@ -5,6 +5,7 @@ import ProjectEditor from './ProjectEditor';
 import { ProjectSettings } from './ProjectSettings';
 import { ProjectSidebar, ProjectSidebarSection } from './ProjectSidebar';
 import { ProjectProvider } from './ProjectProvider';
+import VfsProjectProvider from './VfsProjectProvider';
 import type { ProjectConnection } from './useProjectConnection';
 import { FileActionsProvider } from './useFileActions';
 
@@ -54,9 +55,10 @@ export default function FileActionHostFixture({ variant = 'toolbar' }: { variant
       )}
     </FileActionsProvider>
   );
+  const Provider = variant === 'editor' ? VfsProjectProvider : ProjectProvider;
   return (
     <ThemeProvider>
-      <ProjectProvider connection={connection}>{content}</ProjectProvider>
+      <Provider connection={connection}>{content}</Provider>
     </ThemeProvider>
   );
 }

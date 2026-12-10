@@ -51,6 +51,7 @@ import ProjectEditor, { ProjectDocumentHeader } from '../embed/ProjectEditor';
 import { ProjectProvider } from '../embed/ProjectProvider';
 import type { ProjectConnection } from '../embed/useProjectConnection';
 import DocumentPreviewHostFixture from '../embed/DocumentPreviewHostFixture';
+import VfsProjectProvider from '../embed/VfsProjectProvider';
 import { createDocumentPreviewConnection } from '../embed/documentPreviewConnection';
 import FileActionHostFixture from '../embed/FileActionHostFixture';
 import ProjectPartsHostFixture from '../embed/ProjectPartsHostFixture';
@@ -351,30 +352,23 @@ function EditorStatusStatesHarness() {
 }
 
 function EditorShellProject() {
+  const [connection] = useState(() => compositionConnection(FAKE_FILES.slice(0, 1)));
   return (
     <ThemeProvider>
-      <ProjectProvider connection={compositionConnection(FAKE_FILES.slice(0, 1))}>
+      <VfsProjectProvider connection={connection}>
         <ProjectEditor
           adapters={{
             onDisconnect: () => {},
             buildShareUrl: (path) => `https://hub.example.com/#/share/composition-harness?file=${path}`,
           }}
         />
-      </ProjectProvider>
+      </VfsProjectProvider>
     </ThemeProvider>
   );
 }
 
 function EditorShellHarness() {
   return <div className="workspace-project-editor"><EditorShellProject /></div>;
-}
-
-function EditorShellFullscreenHarness() {
-  const rootRef = React.useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    rootRef.current?.querySelector<HTMLButtonElement>('.preview-btn')?.click();
-  }, []);
-  return <div ref={rootRef} className="workspace-project-editor"><EditorShellProject /></div>;
 }
 
 /** Shared canned props for the ProjectsHome routes. */
@@ -629,7 +623,7 @@ function ProjectDocumentHeaderBoxHarness() {
 
 function EditorChrome({ children }: { children: React.ReactNode }) {
   return (
-    <div className="editor-container" style={{ height: '100vh', background: 'var(--editor-bg)' }}>
+    <div className="qh-scope editor-container" style={{ height: '100vh', background: 'var(--editor-bg)' }}>
       {children}
     </div>
   );
@@ -1074,7 +1068,6 @@ const DEV_PAGES: Record<string, () => React.ReactNode> = {
   'editor-shell': () => <EditorShellHarness />,
   'project-editor-box': () => <ProjectEditorBoxHarness />,
   'project-document-header-box': () => <ProjectDocumentHeaderBoxHarness />,
-  'editor-shell-fullscreen': () => <EditorShellFullscreenHarness />,
   'document-preview-host': () => <DocumentPreviewHostFixture />,
   'document-preview-host-connecting': () => (
     <DocumentPreviewHostFixture connection={createDocumentPreviewConnection({ connecting: true })} />
