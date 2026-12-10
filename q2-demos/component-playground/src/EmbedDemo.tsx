@@ -13,6 +13,7 @@
 
 import { useRef, useState } from 'react';
 import {
+  FileActionsProvider,
   ProjectDocument,
   ProjectFileToolbar,
   ProjectFileTree,
@@ -118,6 +119,7 @@ function EmbedEditor() {
     // browser's hub-client user, which a demo should not do. A real host
     // passes `{ userId, name }` from its own session.
     >
+      <FileActionsProvider>
       <div className="ed-page">
         <Header
           split={split}
@@ -154,6 +156,7 @@ function EmbedEditor() {
           <ProjectSyncStatus scope="document" />
         </footer>
       </div>
+      </FileActionsProvider>
     </ProjectProvider>
   );
 }

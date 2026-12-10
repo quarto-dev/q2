@@ -1,11 +1,22 @@
-.editor-container {
+:where(.qh-scope) .editor-container, :where(.qh-scope):is(.editor-container) {
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  height: 100%;
+  min-height: 0;
+  container: project-editor / inline-size;
   background: var(--editor-bg);
 }
 
-.wasm-error-banner {
+:where(.qh-scope) .project-header, :where(.qh-scope):is(.project-header) {
+  display: contents;
+}
+
+:where(.qh-scope) .project-document-header, :where(.qh-scope):is(.project-document-header) {
+  min-width: 0;
+  container: project-document-header / inline-size;
+}
+
+:where(.qh-scope) .wasm-error-banner, :where(.qh-scope):is(.wasm-error-banner) {
   background: var(--error-bg);
   color: var(--text-primary);
   padding: 12px 16px;
@@ -13,40 +24,40 @@
 }
 
 /* Diagnostics banner for errors without source locations */
-.diagnostics-banner {
+:where(.qh-scope) .diagnostics-banner, :where(.qh-scope):is(.diagnostics-banner) {
   background: var(--diagnostics-bg);
   border-bottom: 1px solid var(--diagnostics-border);
   padding: 8px 16px;
 }
 
-.diagnostic-item {
+:where(.qh-scope) .diagnostic-item, :where(.qh-scope):is(.diagnostic-item) {
   padding: 4px 0;
   font-size: 13px;
   font-family: var(--font-mono);
 }
 
-.diagnostic-item.diagnostic-error {
+:where(.qh-scope) .diagnostic-item.diagnostic-error, :where(.qh-scope):is(.diagnostic-item.diagnostic-error) {
   color: var(--editor-error-text);
 }
 
-.diagnostic-item.diagnostic-warning {
+:where(.qh-scope) .diagnostic-item.diagnostic-warning, :where(.qh-scope):is(.diagnostic-item.diagnostic-warning) {
   color: var(--editor-warning-text);
 }
 
-.diagnostic-item.diagnostic-info {
+:where(.qh-scope) .diagnostic-item.diagnostic-info, :where(.qh-scope):is(.diagnostic-item.diagnostic-info) {
   color: var(--editor-info);
 }
 
-.diagnostic-item.diagnostic-note {
+:where(.qh-scope) .diagnostic-item.diagnostic-note, :where(.qh-scope):is(.diagnostic-item.diagnostic-note) {
   color: var(--editor-note);
 }
 
-.diagnostic-code {
+:where(.qh-scope) .diagnostic-code, :where(.qh-scope):is(.diagnostic-code) {
   font-weight: 600;
   margin-right: 6px;
 }
 
-.diagnostic-title {
+:where(.qh-scope) .diagnostic-title, :where(.qh-scope):is(.diagnostic-title) {
   font-weight: 500;
 }
 
@@ -54,7 +65,7 @@
    text toward the background and drops the status colors below 4.5:1
    (WCAG 1.4.3) — same failure as the projects-home footer note. */
 
-.editor-header {
+:where(.qh-scope) .editor-header, :where(.qh-scope):is(.editor-header) {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -64,42 +75,42 @@
   gap: 16px;
 }
 
-.editor-header .project-info {
+:where(.qh-scope) .editor-header .project-info, :where(.qh-scope):is(.editor-header) .project-info {
   display: flex;
   align-items: center;
   gap: 12px;
 }
 
-.editor-header h1 {
+:where(.qh-scope) .editor-header h1, :where(.qh-scope):is(.editor-header) h1 {
   margin: 0;
   font-size: 16px;
   font-weight: 500;
   color: var(--editor-text);
 }
 
-.status-indicators {
+:where(.qh-scope) .status-indicators, :where(.qh-scope):is(.status-indicators) {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.sync-status {
+:where(.qh-scope) .sync-status, :where(.qh-scope):is(.sync-status) {
   font-size: 12px;
   padding: 4px 8px;
   border-radius: var(--radius-xs);
 }
 
-.sync-status.connected {
+:where(.qh-scope) .sync-status.connected, :where(.qh-scope):is(.sync-status.connected) {
   background: var(--editor-success-bg);
   color: var(--editor-success-text);
 }
 
-.sync-status.disconnected {
+:where(.qh-scope) .sync-status.disconnected, :where(.qh-scope):is(.sync-status.disconnected) {
   background: var(--editor-error-bg);
   color: var(--editor-error-text);
 }
 
-.user-count {
+:where(.qh-scope) .user-count, :where(.qh-scope):is(.user-count) {
   font-size: 12px;
   padding: 4px 8px;
   border-radius: var(--radius-xs);
@@ -109,26 +120,26 @@
 }
 
 /* Current file indicator in header */
-.current-file-indicator {
+:where(.qh-scope) .current-file-indicator, :where(.qh-scope):is(.current-file-indicator) {
   padding: 6px 12px;
   background: var(--editor-accent-bg);
   border: 1px solid var(--editor-accent-border);
   border-radius: var(--radius-sm);
 }
 
-.current-file-indicator .file-path {
+:where(.qh-scope) .current-file-indicator .file-path, :where(.qh-scope):is(.current-file-indicator) .file-path {
   font-family: var(--font-mono);
   font-size: 13px;
   color: var(--editor-text-dim);
 }
 
-.toolbar-actions {
+:where(.qh-scope) .toolbar-actions, :where(.qh-scope):is(.toolbar-actions) {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.scroll-sync-toggle {
+:where(.qh-scope) .scroll-sync-toggle, :where(.qh-scope):is(.scroll-sync-toggle) {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -142,11 +153,11 @@
   transition: all 0.2s;
 }
 
-.scroll-sync-toggle:hover {
+:where(.qh-scope) .scroll-sync-toggle:hover, :where(.qh-scope):is(.scroll-sync-toggle:hover) {
   background: var(--editor-accent-border);
 }
 
-.scroll-sync-toggle input[type="checkbox"] {
+:where(.qh-scope) .scroll-sync-toggle input[type="checkbox"], :where(.qh-scope):is(.scroll-sync-toggle) input[type="checkbox"] {
   width: 14px;
   height: 14px;
   margin: 0;
@@ -154,11 +165,11 @@
   accent-color: var(--editor-success);
 }
 
-.scroll-sync-toggle span {
+:where(.qh-scope) .scroll-sync-toggle span, :where(.qh-scope):is(.scroll-sync-toggle) span {
   user-select: none;
 }
 
-.disconnect-btn {
+:where(.qh-scope) .disconnect-btn, :where(.qh-scope):is(.disconnect-btn) {
   padding: 8px 16px;
   background: none;
   border: 1px solid var(--editor-disconnected-border);
@@ -169,12 +180,12 @@
   transition: all 0.2s;
 }
 
-.disconnect-btn:hover {
+:where(.qh-scope) .disconnect-btn:hover, :where(.qh-scope):is(.disconnect-btn:hover) {
   border-color: var(--editor-error);
   color: var(--editor-error-text);
 }
 
-.editor-main {
+:where(.qh-scope) .editor-main, :where(.qh-scope):is(.editor-main) {
   flex: 1;
   min-height: 0;
   display: flex;
@@ -186,23 +197,23 @@
    (display: contents) and the sidebar is a static flex child. At ≤900px
    the drawer is off-canvas until toggled, sliding in over the panes with
    a scrim. Behavior (focus, Escape, trap) lives in useSidebarDrawer. */
-.sidebar-drawer {
+:where(.qh-scope) .sidebar-drawer, :where(.qh-scope):is(.sidebar-drawer) {
   display: contents;
 }
 
 /* Static layout, sidebar hidden via the header toggle: the wrapper
    leaves the layout entirely (the panes take the width). */
-.sidebar-drawer.hidden {
+:where(.qh-scope) .sidebar-drawer.hidden, :where(.qh-scope):is(.sidebar-drawer.hidden) {
   display: none;
 }
 
-@media (max-width: 900px) {
-  .sidebar-drawer {
+@container project-editor (max-width: 900px) {
+  :where(.qh-scope) .sidebar-drawer, :where(.qh-scope):is(.sidebar-drawer) {
     display: block;
     position: absolute;
     inset-block: 0;
     inset-inline-start: 0;
-    width: min(280px, 80vw);
+    width: min(280px, 80cqw);
     /* The project column and its bars are transparent (they rely on the
        .editor-columns canvas); in the drawer this backing plays that
        role, so it must be the sidebar surface, not the modal white. */
@@ -217,7 +228,7 @@
     overflow-y: auto;
   }
 
-  .sidebar-drawer.open {
+  :where(.qh-scope) .sidebar-drawer.open, :where(.qh-scope):is(.sidebar-drawer.open) {
     transform: none;
   }
 
@@ -225,7 +236,7 @@
      bottom bar). The column's own width rules (220px/min-180/max-300)
      are for the static flex child; in the drawer it fills the drawer's
      width and height, and the drawer's own edge replaces its border. */
-  .sidebar-drawer .project-column {
+  :where(.qh-scope) .sidebar-drawer .project-column, :where(.qh-scope):is(.sidebar-drawer) .project-column {
     width: 100%;
     min-width: 0;
     max-width: none;
@@ -233,7 +244,7 @@
     border-inline-end: none;
   }
 
-  .drawer-scrim {
+  :where(.qh-scope) .drawer-scrim, :where(.qh-scope):is(.drawer-scrim) {
     position: absolute;
     inset: 0;
     background: var(--backdrop-bg);
@@ -242,14 +253,14 @@
   }
 }
 
-.pane {
+:where(.qh-scope) .pane {
   flex: 1;
   min-width: 0;
 }
 
 /* Pane divider between editor and preview — drag to resize the split.
    5px grab target with a 1px line drawn down its center. */
-.pane-divider {
+:where(.qh-scope) .pane-divider {
   width: 5px;
   flex-shrink: 0;
   cursor: col-resize;
@@ -262,7 +273,7 @@
 }
 
 /* No file selected: fills the editor + preview area (GH #957). */
-.no-file-empty-state {
+:where(.qh-scope) .no-file-empty-state, :where(.qh-scope):is(.no-file-empty-state) {
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -276,32 +287,11 @@
   text-align: center;
 }
 
-.no-file-empty-state p {
+:where(.qh-scope) .no-file-empty-state p, :where(.qh-scope):is(.no-file-empty-state) p {
   margin: 0;
 }
 
-.pane-divider:hover,
-.editor-main.dragging-divider .pane-divider {
-  background: var(--editor-drag-accent);
-}
-
-/* Split-preset jump: animate the panes to the new fraction. Scoped to
-   the transient class so divider drags stay instant. */
-.editor-main.split-animating .pane {
-  transition: flex-grow 0.3s ease;
-}
-
-/* While dragging, the preview iframe must not swallow pointer events. */
-.editor-main.dragging-divider .preview-pane iframe {
-  pointer-events: none;
-}
-
-.editor-main.dragging-divider {
-  cursor: col-resize;
-  user-select: none;
-}
-
-.editor-pane {
+:where(.qh-scope) .editor-pane, :where(.qh-scope):is(.editor-pane) {
   position: relative;
   overflow: hidden;
   /* Column layout so the branch bar stacks above Monaco */
@@ -309,87 +299,15 @@
   flex-direction: column;
 }
 
-/* View Mode: Both (default) - equal split */
-.editor-main.view-mode-both .editor-pane {
-  flex: 1;
-}
-
-.editor-main.view-mode-both .preview-pane {
-  flex: 1;
-}
-
-/* View Mode: Markup - editor expanded, preview as summary strip */
-.editor-main.view-mode-markup .editor-pane {
-  flex: 4;
-}
-
-.editor-main.view-mode-markup .preview-pane {
-  flex: 1;
-  min-width: 120px;
-  max-width: 180px;
-  overflow: hidden;
-}
-
-/* Scale down the preview iframe content for minimap effect */
-.editor-main.view-mode-markup .preview-pane iframe {
-  transform: scale(0.3);
-  transform-origin: top left;
-  width: 333%;
-  height: 333%;
-}
-
-/* View Mode: Preview - preview expanded, editor as summary strip */
-.editor-main.view-mode-preview .editor-pane {
-  flex: 0 0 180px;
-  min-width: 150px;
-  max-width: 220px;
-}
-
-.editor-main.view-mode-preview .preview-pane {
-  flex: 1;
-  overflow: hidden;
-}
-
-/* Narrow windows (Phase 4): shrink the summary-strip floor so the strips
-   plus the sidebar cannot overflow the shell — at 320px the 180px strip
-   minimums otherwise clip the panes. The designed narrow layout (sidebar
-   drawer, split-view collapse) is Phase 5 work. */
-@media (max-width: 700px) {
-  .editor-main.view-mode-markup .preview-pane {
-    min-width: 80px;
-    max-width: 120px;
-  }
-
-  .editor-main.view-mode-preview .editor-pane {
-    flex-basis: 120px;
-    min-width: 80px;
-    max-width: 120px;
-  }
-
-  /* (The Phase 5 split-view collapse was removed: with the draggable
-     divider and split presets, the preview stays available at every
-     width — users size the panes themselves.) */
-}
-
-/* Markdown summary overlay for preview mode */
-.markdown-summary-overlay {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: var(--z-sticky);
-}
-
 /* Editor drag-over state for image drop — same drop-target pattern as
    ProjectsHome (dashed teal outline + faint teal fill). */
-.editor-pane.drag-over {
+:where(.qh-scope) .editor-pane.drag-over, :where(.qh-scope):is(.editor-pane.drag-over) {
   outline: 2px dashed var(--posit-teal);
   outline-offset: -2px;
   background: var(--posit-teal-alpha-05);
 }
 
-.editor-pane.drag-over::after {
+:where(.qh-scope) .editor-pane.drag-over::after, :where(.qh-scope):is(.editor-pane.drag-over)::after {
   content: 'Drop image to insert';
   position: absolute;
   top: 50%;
@@ -405,7 +323,7 @@
   pointer-events: none;
 }
 
-.preview-pane {
+:where(.qh-scope) .preview-pane, :where(.qh-scope):is(.preview-pane) {
   background: var(--bg-modal);
   position: relative;
 }
@@ -414,7 +332,7 @@
    former .executor-online-bar / .run-control / .capture-results-bar. A subtle
    tinted strip on the shared token ramp; the green dot still signals
    executor liveness. */
-.preview-status-bar {
+:where(.qh-scope) .preview-status-bar, :where(.qh-scope):is(.preview-status-bar) {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -425,19 +343,19 @@
   color: var(--text-primary);
 }
 
-.preview-status-label {
+:where(.qh-scope) .preview-status-label, :where(.qh-scope):is(.preview-status-label) {
   flex: 1;
   min-width: 0;
 }
 
-.preview-status-error {
+:where(.qh-scope) .preview-status-error, :where(.qh-scope):is(.preview-status-error) {
   color: var(--editor-error-text);
 }
 
 /* Right-aligned action group; Run is last so it stays pinned to the far
    right across state transitions. Buttons are .qh-btn.small (ui.css) with a
    hairline border and solid surface added here. */
-.preview-status-actions {
+:where(.qh-scope) .preview-status-actions, :where(.qh-scope):is(.preview-status-actions) {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -445,27 +363,27 @@
   flex: 0 0 auto;
 }
 
-.preview-status-bar button {
+:where(.qh-scope) .preview-status-bar button, :where(.qh-scope):is(.preview-status-bar) button {
   border-color: var(--border-color);
   background: var(--bg-modal);
 }
 
-.preview-status-bar button:hover:not(:disabled) {
+:where(.qh-scope) .preview-status-bar button:hover:not(:disabled), :where(.qh-scope):is(.preview-status-bar) button:hover:not(:disabled) {
   background: var(--input-bg-alpha);
 }
 
-.preview-status-run-btn:disabled {
+:where(.qh-scope) .preview-status-run-btn:disabled, :where(.qh-scope):is(.preview-status-run-btn:disabled) {
   opacity: 0.6;
   cursor: default;
 }
 
-.preview-status-bar .preview-status-clear-confirm-btn {
+:where(.qh-scope) .preview-status-bar .preview-status-clear-confirm-btn, :where(.qh-scope):is(.preview-status-bar) .preview-status-clear-confirm-btn {
   border-color: var(--editor-error);
   color: var(--editor-error-text);
 }
 
 /* Green liveness dot, shown only while an executor is online. */
-.executor-online-dot {
+:where(.qh-scope) .executor-online-dot, :where(.qh-scope):is(.executor-online-dot) {
   width: 8px;
   height: 8px;
   border-radius: 50%;
@@ -473,7 +391,7 @@
   flex: 0 0 auto;
 }
 
-.preview-pane.fullscreen {
+:where(.qh-scope) .preview-pane.fullscreen, :where(.qh-scope):is(.preview-pane.fullscreen) {
   flex: 1;
   width: 100%;
 }
@@ -481,7 +399,7 @@
 /* Exit control: same look as the header's fullscreen-preview button
    (.qh-icon-btn.boxed + PreviewIcon), floated over the top-right of the
    preview with a bar-colored backing so it stays legible on content. */
-.fullscreen-close-btn {
+:where(.qh-scope) .fullscreen-close-btn, :where(.qh-scope):is(.fullscreen-close-btn) {
   position: fixed;
   /* Where the header's fullscreen button sits in normal mode: 8px tile
      margin + 1px border + ~4px centering in the 36px bar. */
@@ -502,19 +420,19 @@
   background: color-mix(in srgb, var(--editor-text-muted) 15%, var(--editor-bg));
 }
 
-.preview-pane iframe {
+:where(.qh-scope) .preview-pane iframe, :where(.qh-scope):is(.preview-pane) iframe {
   width: 100%;
   height: 100%;
   border: none;
 }
 
 /* Double-buffered preview iframes */
-.preview-pane iframe.preview-active {
+:where(.qh-scope) .preview-pane iframe.preview-active, :where(.qh-scope):is(.preview-pane) iframe.preview-active {
   position: relative;
   z-index: var(--z-raised);
 }
 
-.preview-pane iframe.preview-hidden {
+:where(.qh-scope) .preview-pane iframe.preview-hidden, :where(.qh-scope):is(.preview-pane) iframe.preview-hidden {
   position: absolute;
   top: 0;
   left: 0;
@@ -523,7 +441,7 @@
   z-index: var(--z-base);
 }
 
-.header-wrapper {
+:where(.qh-scope) .header-wrapper, :where(.qh-scope):is(.header-wrapper) {
   position: relative;
   flex-shrink: 0;
 }
@@ -532,7 +450,7 @@
    project bottom bar) and document column (right — document top bar,
    panes, replay drawer). Also the positioning anchor for the
    narrow-viewport sidebar drawer + scrim. */
-.editor-columns {
+:where(.qh-scope) .editor-columns, :where(.qh-scope):is(.editor-columns) {
   flex: 1;
   min-height: 0;
   display: flex;
@@ -544,13 +462,13 @@
 }
 
 /* Fullscreen preview: edge-to-edge, no tile frame. */
-.editor-columns:has(.preview-pane.fullscreen) .document-column {
+:where(.qh-scope) .editor-columns:has(.preview-pane.fullscreen) .document-column, :where(.qh-scope):is(.editor-columns:has(.preview-pane.fullscreen)) .document-column {
   margin: 0;
   border: none;
   border-radius: 0;
 }
 
-.project-column {
+:where(.qh-scope) .project-column, :where(.qh-scope):is(.project-column) {
   width: 220px;
   min-width: 180px;
   max-width: 300px;
@@ -565,7 +483,7 @@
 
 /* Inside the column the sidebar fills the available width/height; its
    own width and border rules are for the old flex-row placement. */
-.project-column .sidebar-sections {
+:where(.qh-scope) .project-column .sidebar-sections, :where(.qh-scope):is(.project-column) .sidebar-sections {
   width: 100%;
   min-width: 0;
   max-width: none;
@@ -578,20 +496,20 @@
 }
 
 /* Same single-layer rule for the top bar inside the column. */
-.project-column .project-top-bar {
+:where(.qh-scope) .project-column .project-top-bar, :where(.qh-scope):is(.project-column) .project-top-bar {
   background: transparent;
 }
 
 
 /* Narrow windows: the sidebar-sections width floor drops (SidebarTabs.css);
    mirror it on the column. */
-@media (max-width: 480px) {
-  .project-column {
+@container project-editor (max-width: 480px) {
+  :where(.qh-scope) .project-column, :where(.qh-scope):is(.project-column) {
     min-width: 120px;
   }
 }
 
-.document-column {
+:where(.qh-scope) .document-column, :where(.qh-scope):is(.document-column) {
   flex: 1;
   min-width: 0;
   display: flex;
@@ -607,7 +525,7 @@
 
 /* Sidebar hidden via the header toggle: the document tile goes
    edge-to-edge, no gutter. */
-.editor-columns:has(> .sidebar-drawer.hidden) .document-column {
+:where(.qh-scope) .editor-columns:has(> .sidebar-drawer.hidden) .document-column, :where(.qh-scope):is(.editor-columns:has(> .sidebar-drawer.hidden)) .document-column {
   margin: 0;
   border: none;
   border-radius: 0;
@@ -615,8 +533,8 @@
 
 /* Drawer breakpoint: the project column is off-canvas, so the tile
    also goes edge-to-edge. */
-@media (max-width: 900px) {
-  .document-column {
+@container project-editor (max-width: 900px) {
+  :where(.qh-scope) .document-column, :where(.qh-scope):is(.document-column) {
     margin: 0;
     border: none;
     border-radius: 0;
@@ -626,17 +544,17 @@
 
 /* Document bottom bar: the replay drawer (which hosts the document
    sync-status badge in its right-side cluster). */
-.document-bottom-bar {
+:where(.qh-scope) .document-bottom-bar, :where(.qh-scope):is(.document-bottom-bar) {
   flex-shrink: 0;
 }
 
 /* Dark mode: match Monaco's background (see .document-top-bar). */
-:root.dark .document-bottom-bar .replay-drawer {
+:root.dark :where(.qh-scope) .document-bottom-bar .replay-drawer, :root.dark :where(.qh-scope):is(.document-bottom-bar) .replay-drawer {
   background: var(--monaco-bg);
 }
 
 /* Replay mode banner — overlays bottom edge of header */
-.replay-mode-banner {
+:where(.qh-scope) .replay-mode-banner, :where(.qh-scope):is(.replay-mode-banner) {
   position: absolute;
   /* Just below the header wrapper (floats over the pane top) instead
      of overlapping the top bar's bottom edge. */
@@ -659,18 +577,18 @@
 }
 
 /* Monaco editor overrides */
-.monaco-editor {
+:where(.qh-scope) .monaco-editor, :where(.qh-scope):is(.monaco-editor) {
   padding-top: 0 !important;
 }
 
-.monaco-editor .margin {
+:where(.qh-scope) .monaco-editor .margin, :where(.qh-scope):is(.monaco-editor) .margin {
   /* Dark: slightly darker than Monaco's background (--monaco-gutter-bg
      only exists in the dark editor scope); light keeps --editor-bg. */
   background: var(--monaco-gutter-bg, var(--editor-bg)) !important;
 }
 
 /* Preview error overlay (toast notification) */
-.preview-error-overlay {
+:where(.qh-scope) .preview-error-overlay, :where(.qh-scope):is(.preview-error-overlay) {
   position: absolute;
   bottom: 16px;
   right: 16px;
@@ -684,16 +602,16 @@
   color: var(--error-overlay-text);
 }
 
-.preview-error-overlay--collapsed {
+:where(.qh-scope) .preview-error-overlay--collapsed, :where(.qh-scope):is(.preview-error-overlay--collapsed) {
   padding: 8px 12px;
 }
 
-.preview-error-overlay--expanded {
+:where(.qh-scope) .preview-error-overlay--expanded, :where(.qh-scope):is(.preview-error-overlay--expanded) {
   max-width: 400px;
   min-width: 280px;
 }
 
-.preview-error-header {
+:where(.qh-scope) .preview-error-header, :where(.qh-scope):is(.preview-error-header) {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -703,7 +621,7 @@
   border-radius: var(--radius-md) 8px 0 0;
 }
 
-.preview-error-title {
+:where(.qh-scope) .preview-error-title, :where(.qh-scope):is(.preview-error-title) {
   color: var(--editor-error-text);
   font-weight: 600;
   display: flex;
@@ -711,12 +629,14 @@
   gap: 6px;
 }
 
-.preview-error-icon {
+:where(.qh-scope) .preview-error-icon, :where(.qh-scope):is(.preview-error-icon) {
   font-size: 16px;
 }
 
-.preview-error-collapse-btn,
-.preview-error-expand-btn {
+:where(.qh-scope) .preview-error-collapse-btn,
+:where(.qh-scope):is(.preview-error-collapse-btn),
+:where(.qh-scope) .preview-error-expand-btn,
+:where(.qh-scope):is(.preview-error-expand-btn) {
   background: none;
   border: none;
   color: var(--error-overlay-dismiss);
@@ -728,17 +648,19 @@
   gap: 6px;
 }
 
-.preview-error-expand-btn {
+:where(.qh-scope) .preview-error-expand-btn, :where(.qh-scope):is(.preview-error-expand-btn) {
   color: var(--editor-error-text);
   font-weight: 600;
 }
 
-.preview-error-collapse-btn:hover,
-.preview-error-expand-btn:hover {
+:where(.qh-scope) .preview-error-collapse-btn:hover,
+:where(.qh-scope):is(.preview-error-collapse-btn:hover),
+:where(.qh-scope) .preview-error-expand-btn:hover,
+:where(.qh-scope):is(.preview-error-expand-btn:hover) {
   color: var(--editor-text);
 }
 
-.preview-error-content {
+:where(.qh-scope) .preview-error-content, :where(.qh-scope):is(.preview-error-content) {
   padding: 12px;
   max-height: calc(20 * 1.4em);
   /* ~20 lines */
@@ -746,7 +668,7 @@
 }
 
 /* Sticky so it stays in the content's top corner while a long error scrolls. */
-.preview-error-copy-btn {
+:where(.qh-scope) .preview-error-copy-btn, :where(.qh-scope):is(.preview-error-copy-btn) {
   position: sticky;
   top: 0;
   float: inline-end;
@@ -760,11 +682,11 @@
   line-height: 0;
 }
 
-.preview-error-copy-btn:hover {
+:where(.qh-scope) .preview-error-copy-btn:hover, :where(.qh-scope):is(.preview-error-copy-btn:hover) {
   color: var(--editor-text);
 }
 
-.preview-error-message {
+:where(.qh-scope) .preview-error-message, :where(.qh-scope):is(.preview-error-message) {
   margin: 0;
   white-space: pre-wrap;
   word-break: break-word;
@@ -774,53 +696,53 @@
   color: var(--error-overlay-text);
 }
 
-.preview-error-diagnostics {
+:where(.qh-scope) .preview-error-diagnostics, :where(.qh-scope):is(.preview-error-diagnostics) {
   margin: 8px 0 0 0;
   padding-left: 20px;
   list-style: disc;
 }
 
-.preview-error-diagnostics li {
+:where(.qh-scope) .preview-error-diagnostics li, :where(.qh-scope):is(.preview-error-diagnostics) li {
   margin: 4px 0;
   font-size: 12px;
 }
 
-.preview-error-diagnostics .diagnostic-line {
+:where(.qh-scope) .preview-error-diagnostics .diagnostic-line, :where(.qh-scope):is(.preview-error-diagnostics) .diagnostic-line {
   color: var(--editor-warning-text);
   font-weight: 500;
 }
 
-.preview-error-diagnostics .diagnostic-title {
+:where(.qh-scope) .preview-error-diagnostics .diagnostic-title, :where(.qh-scope):is(.preview-error-diagnostics) .diagnostic-title {
   color: var(--editor-error-text);
 }
 
-.preview-error-diagnostics .diagnostic-problem {
+:where(.qh-scope) .preview-error-diagnostics .diagnostic-problem, :where(.qh-scope):is(.preview-error-diagnostics) .diagnostic-problem {
   color: var(--editor-note);
 }
 
 /* bd-rqba: sibling Pass-1 failures, attributed to their source file. */
-.preview-error-pass1-failures {
+:where(.qh-scope) .preview-error-pass1-failures, :where(.qh-scope):is(.preview-error-pass1-failures) {
   margin-top: 12px;
   padding-top: 8px;
   border-top: 1px solid var(--error-overlay-border);
 }
 
-.preview-error-pass1-failure {
+:where(.qh-scope) .preview-error-pass1-failure, :where(.qh-scope):is(.preview-error-pass1-failure) {
   margin-bottom: 8px;
 }
 
-.preview-error-pass1-failure:last-child {
+:where(.qh-scope) .preview-error-pass1-failure:last-child, :where(.qh-scope):is(.preview-error-pass1-failure:last-child) {
   margin-bottom: 0;
 }
 
-.preview-error-pass1-failure .diagnostic-source-file {
+:where(.qh-scope) .preview-error-pass1-failure .diagnostic-source-file, :where(.qh-scope):is(.preview-error-pass1-failure) .diagnostic-source-file {
   font-size: 12px;
   font-weight: 600;
   color: var(--editor-warning-text);
   margin-bottom: 4px;
 }
 
-.preview-error-pass1-failure .diagnostic-source-file code {
+:where(.qh-scope) .preview-error-pass1-failure .diagnostic-source-file code, :where(.qh-scope):is(.preview-error-pass1-failure) .diagnostic-source-file code {
   font-family: var(--font-mono);
   background: var(--alpha-black-05);
   padding: 1px 4px;

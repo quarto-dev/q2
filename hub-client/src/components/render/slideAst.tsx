@@ -1,0 +1,696 @@
+import React from 'react';
+import katex from 'katex';
+import 'katex/dist/katex.min.css';
+import { vfsReadFile, vfsReadBinaryFile } from '@quarto/preview-runtime';
+import { resolveRelativePath, guessMimeType } from '@quarto/preview-renderer/utils/vfsPaths';
+import type {
+  PandocAST,
+  BlockNode,
+  InlineNode,
+  ParaBlock,
+  PlainBlock,
+  HeaderBlock,
+  CodeBlock,
+  BulletListBlock,
+  OrderedListBlock,
+  BlockQuoteBlock,
+  DivBlock,
+  RawBlock,
+  FigureBlock,
+  StrInline,
+  EmphInline,
+  StrongInline,
+  CodeInline,
+  LinkInline,
+  ImageInline,
+  SpanInline,
+  MathInline,
+  QuotedInline,
+} from '@quarto/preview-renderer/framework';
+import { extractMetaString } from '@quarto/preview-renderer/framework';
+
+/**
+ * Represents a single slide with its content
+ * Exported for use in thumbnail generation.
+ */
+export interface Slide {
+  type: 'title' | 'content';
+  title?: string;
+  author?: string;
+  blocks: BlockNode[];
+}
+
+// ============================================================================
+// Slide Parsing (exported for thumbnail generation)
+// ============================================================================
+
+/**
+ * Parse AST blocks into slides.
+ * Strategy:
+ * 1. Check if blocks are section Divs (Pandoc wraps sections in Divs)
+ * 2. If so, each section Div becomes a slide
+ * 3. Otherwise, split on h1/h2 headers
+ *
+ * Exported for use in thumbnail generation.
+ */
+export function parseSlides(ast: PandocAST): Slide[] {
+  const slides: Slide[] = [];
+
+  // Extract title and author from metadata
+  const title = extractMetaString(ast.meta.title);
+  const author = extractMetaString(ast.meta.author);
+
+  // Add title slide if we have title or author
+  if (title || author) {
+    slides.push({
+      type: 'title',
+      title,
+      author,
+      blocks: []
+    });
+  }
+
+  // Check if blocks are section Divs (look for Divs with headers as first block)
+  const sections = extractSections(ast.blocks);
+
+  if (sections.length > 0) {
+    // Use section-based splitting
+    for (const section of sections) {
+      slides.push({
+        type: 'content',
+        blocks: section
+      });
+    }
+  } else {
+    // Fall back to header-based splitting
+    const flattenedBlocks = flattenBlocks(ast.blocks);
+    const contentSlides = splitByHeaders(flattenedBlocks);
+    slides.push(...contentSlides);
+  }
+
+  return slides;
+}
+
+/**
+ * Extract sections from blocks. Each section Div becomes a slide.
+ * Returns empty array if blocks don't follow section pattern.
+ */
+function extractSections(blocks: BlockNode[]): BlockNode[][] {
+  const sections: BlockNode[][] = [];
+
+  for (const block of blocks) {
+    if (block.t === 'Div') {
+      const divBlock = block as DivBlock;
+      const [[, classes], innerBlocks] = divBlock.c;
+
+      // Check if this Div looks like a section
+      // (has "section" class OR first block is a header)
+      const isSection = classes.includes('section') ||
+        (innerBlocks.length > 0 && innerBlocks[0].t === 'Header');
+
+      if (isSection) {
+        sections.push(innerBlocks);
+      }
+    }
+  }
+
+  // Only return sections if ALL top-level blocks are section Divs
+  // Otherwise return empty to trigger header-based splitting
+  return sections.length === blocks.length ? sections : [];
+}
+
+/**
+ * Split blocks into slides based on h1/h2 headers
+ */
+function splitByHeaders(blocks: BlockNode[]): Slide[] {
+  const slides: Slide[] = [];
+  let currentSlideBlocks: BlockNode[] = [];
+
+  for (const block of blocks) {
+    if (block.t === 'Header') {
+      const headerBlock = block as HeaderBlock;
+      const [level] = headerBlock.c;
+
+      if (level === 1 || level === 2) {
+        // Save previous slide if it has content
+        if (currentSlideBlocks.length > 0) {
+          slides.push({
+            type: 'content',
+            blocks: currentSlideBlocks
+          });
+        }
+
+        // Start new slide with this heading
+        currentSlideBlocks = [block];
+      } else {
+        // h3, h4, etc. - add to current slide
+        currentSlideBlocks.push(block);
+      }
+    } else {
+      // Non-heading block - add to current slide
+      currentSlideBlocks.push(block);
+    }
+  }
+
+  // Add final slide if it has content
+  if (currentSlideBlocks.length > 0) {
+    slides.push({
+      type: 'content',
+      blocks: currentSlideBlocks
+    });
+  }
+
+  return slides;
+}
+
+/**
+ * Flatten block structure by extracting blocks from Divs
+ * This handles the case where sections are wrapped in Div containers
+ */
+function flattenBlocks(blocks: BlockNode[]): BlockNode[] {
+  const result: BlockNode[] = [];
+
+  for (const block of blocks) {
+    if (block.t === 'Div') {
+      const divBlock = block as DivBlock;
+      const [, innerBlocks] = divBlock.c;
+      // Recursively flatten inner blocks
+      result.push(...flattenBlocks(innerBlocks));
+    } else {
+      result.push(block);
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Render a single slide
+ * Exported for use in thumbnail generation.
+ */
+export function renderSlide(
+  slide: Slide,
+  currentFilePath: string,
+  onNavigateToDocument?: (path: string, anchor: string | null) => void
+): React.ReactNode {
+  if (slide.type === 'title') {
+    return (
+      <div style={{
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: 'center',
+        alignItems: 'center',
+        width: '100%',
+        height: '100%',
+        padding: '60px 80px',
+        textAlign: 'center',
+        boxSizing: 'border-box'
+      }}>
+        {slide.title && (
+          <h1 style={{
+            fontSize: '72px',
+            margin: '0 0 40px 0',
+            color: '#1a1a1a',
+            fontWeight: 'bold',
+            // Was inherited from the global h1 rule (index.css) before the
+            // Vite scaffold was removed.
+            lineHeight: 1.1
+          }}>
+            {slide.title}
+          </h1>
+        )}
+        {slide.author && (
+          <p style={{
+            fontSize: '36px',
+            margin: 0,
+            color: '#666'
+          }}>
+            {slide.author}
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  // Content slide
+  return (
+    <div style={{
+      width: '100%',
+      height: '100%',
+      padding: '60px',
+      overflow: 'auto',
+      fontSize: '28px',
+      boxSizing: 'border-box'
+    }}>
+      {slide.blocks.map((block, i) => renderBlock(block, i, currentFilePath, onNavigateToDocument))}
+    </div>
+  );
+}
+
+// ============================================================================
+// Attribute Helpers
+// ============================================================================
+
+/**
+ * Convert Pandoc attributes to React-compatible props.
+ * Handles the special case where 'style' might be a string and needs to be parsed.
+ */
+function attributesToProps(
+  id: string,
+  classes: string[],
+  attrs: [string, string][],
+  additionalStyle?: React.CSSProperties
+): {
+  id?: string;
+  className?: string;
+  style?: React.CSSProperties;
+  [key: string]: string | React.CSSProperties | undefined;
+} {
+  const className = classes.join(' ');
+  const attrObj: Record<string, string> = {};
+  let styleString: string | undefined;
+
+  // Separate style from other attributes
+  for (const [key, value] of attrs) {
+    if (key === 'style') {
+      styleString = value;
+    } else {
+      attrObj[key] = value;
+    }
+  }
+
+  // Parse style string into style object
+  let parsedStyle: React.CSSProperties = {};
+  if (styleString) {
+    parsedStyle = parseStyleString(styleString);
+  }
+
+  // Merge with additional styles
+  const style = { ...parsedStyle, ...additionalStyle };
+
+  return {
+    ...(id ? { id } : {}),
+    ...(className ? { className } : {}),
+    ...(Object.keys(style).length > 0 ? { style } : {}),
+    ...attrObj
+  };
+}
+
+/**
+ * Parse a CSS style string (e.g., "color: red; font-size: 14px") into a React style object.
+ */
+function parseStyleString(styleString: string): React.CSSProperties {
+  const style: React.CSSProperties = {};
+
+  // Split by semicolon and process each declaration
+  const declarations = styleString.split(';').map(s => s.trim()).filter(Boolean);
+
+  for (const declaration of declarations) {
+    const colonIndex = declaration.indexOf(':');
+    if (colonIndex === -1) continue;
+
+    const property = declaration.slice(0, colonIndex).trim();
+    const value = declaration.slice(colonIndex + 1).trim();
+
+    // Convert CSS property names to camelCase (e.g., "font-size" -> "fontSize")
+    const camelCaseProperty = property.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
+
+    Object.assign(style, { [camelCaseProperty]: value });
+  }
+
+  return style;
+}
+
+// ============================================================================
+// BlockNode Rendering
+// ============================================================================
+
+export function renderBlock(
+  block: BlockNode,
+  key: number,
+  currentFilePath: string,
+  onNavigateToDocument?: (path: string, anchor: string | null) => void
+): React.ReactNode {
+  switch (block.t) {
+    case 'Para': {
+      const paraBlock = block as ParaBlock;
+      return (
+        <p key={key} style={{ marginTop: '0.5em', marginBottom: '0.5em', lineHeight: '1.4' }}>
+          {renderInlines(paraBlock.c, currentFilePath, onNavigateToDocument)}
+        </p>
+      );
+    }
+
+    case 'Plain': {
+      const plainBlock = block as PlainBlock;
+      return (
+        <div key={key} style={{ marginTop: '0.5em', marginBottom: '0.5em', lineHeight: '1.4' }}>
+          {renderInlines(plainBlock.c, currentFilePath, onNavigateToDocument)}
+        </div>
+      );
+    }
+
+    case 'Header': {
+      const headerBlock = block as HeaderBlock;
+      const [level, [id, classes, attrs], inlines] = headerBlock.c;
+      const Tag = `h${level}` as 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6';
+
+      // Slide-appropriate header styles
+      const headerStyles: React.CSSProperties = {
+        marginTop: level <= 2 ? '0' : '0.5em',
+        marginBottom: '0.5em',
+        color: '#1a1a1a',
+        fontWeight: 'bold'
+      };
+
+      if (level === 1) {
+        headerStyles.fontSize = '64px';
+      } else if (level === 2) {
+        headerStyles.fontSize = '52px';
+      } else if (level === 3) {
+        headerStyles.fontSize = '40px';
+      }
+
+      const props = attributesToProps(id, classes, attrs, headerStyles);
+
+      return (
+        <Tag key={key} {...props}>
+          {renderInlines(inlines, currentFilePath, onNavigateToDocument)}
+        </Tag>
+      );
+    }
+
+    case 'CodeBlock': {
+      const codeBlock = block as CodeBlock;
+      const [[id, classes, attrs], code] = codeBlock.c;
+      const codeBlockStyle: React.CSSProperties = {
+        background: '#f5f5f5',
+        padding: '20px',
+        borderRadius: '8px',
+        overflow: 'auto',
+        fontSize: '20px',
+        marginTop: '0.5em',
+        marginBottom: '0.5em'
+      };
+      const props = attributesToProps(id, classes, attrs, codeBlockStyle);
+      return (
+        <pre key={key} {...props}>
+          <code>{code}</code>
+        </pre>
+      );
+    }
+
+    case 'BulletList': {
+      const bulletList = block as BulletListBlock;
+      return (
+        <ul key={key} style={{ marginTop: '0.5em', marginBottom: '0.5em', lineHeight: '1.6' }}>
+          {bulletList.c.map((item, i) => (
+            <li key={i} style={{ marginTop: '0.3em', marginBottom: '0.3em' }}>
+              {item.map((b, j) => renderBlock(b, j, currentFilePath, onNavigateToDocument))}
+            </li>
+          ))}
+        </ul>
+      );
+    }
+
+    case 'OrderedList': {
+      const orderedList = block as OrderedListBlock;
+      const [[start, _style, _delim], items] = orderedList.c;
+      return (
+        <ol key={key} start={start} style={{ marginTop: '0.5em', marginBottom: '0.5em', lineHeight: '1.6' }}>
+          {items.map((item, i) => (
+            <li key={i} style={{ marginTop: '0.3em', marginBottom: '0.3em' }}>
+              {item.map((b, j) => renderBlock(b, j, currentFilePath, onNavigateToDocument))}
+            </li>
+          ))}
+        </ol>
+      );
+    }
+
+    case 'BlockQuote': {
+      const blockQuote = block as BlockQuoteBlock;
+      return (
+        <blockquote
+          key={key}
+          style={{
+            borderLeft: '5px solid #2a76dd',
+            paddingLeft: '20px',
+            marginLeft: '0',
+            marginTop: '0.5em',
+            marginBottom: '0.5em',
+            color: '#555',
+            fontStyle: 'italic'
+          }}
+        >
+          {blockQuote.c.map((b, i) => renderBlock(b, i, currentFilePath, onNavigateToDocument))}
+        </blockquote>
+      );
+    }
+
+    case 'Div': {
+      const divBlock = block as DivBlock;
+      const [[id, classes, attrs], blocks] = divBlock.c;
+      const props = attributesToProps(id, classes, attrs);
+      return (
+        <div key={key} {...props}>
+          {blocks.map((b, i) => renderBlock(b, i, currentFilePath, onNavigateToDocument))}
+        </div>
+      );
+    }
+
+    case 'HorizontalRule':
+      return <hr key={key} />;
+
+    case 'RawBlock': {
+      const rawBlock = block as RawBlock;
+      const [format, content] = rawBlock.c;
+      if (format === 'html') {
+        return <div key={key} dangerouslySetInnerHTML={{ __html: content }} />;
+      }
+      return null;
+    }
+
+    case 'Figure': {
+      const figureBlock = block as FigureBlock;
+      const [[id, classes, attrs], [caption, _blocks], content] = figureBlock.c;
+      const figureStyle: React.CSSProperties = {
+        margin: 0,
+      };
+      const props = attributesToProps(id, classes, attrs, figureStyle);
+
+      return (
+        <figure key={key} {...props}>
+          {content.map((b, i) => renderBlock(b, i, currentFilePath, onNavigateToDocument))}
+          {caption && caption.length > 0 && (
+            <figcaption>{renderInlines(caption, currentFilePath, onNavigateToDocument)}</figcaption>
+          )}
+        </figure>
+      );
+    }
+
+    default:
+      console.warn('Unhandled block type:', block.t);
+      return <div key={key} style={{ color: 'gray', fontSize: '0.9em' }}>[{block.t}]</div>;
+  }
+}
+
+// ============================================================================
+// InlineNode Rendering
+// ============================================================================
+
+export function renderInlines(
+  inlines: InlineNode[],
+  currentFilePath: string,
+  onNavigateToDocument?: (path: string, anchor: string | null) => void
+): React.ReactNode[] {
+  return inlines.map((inline, i) => renderInline(inline, i, currentFilePath, onNavigateToDocument));
+}
+
+function renderInline(
+  inline: InlineNode,
+  key: number,
+  currentFilePath: string,
+  onNavigateToDocument?: (path: string, anchor: string | null) => void
+): React.ReactNode {
+  switch (inline.t) {
+    case 'Str': {
+      const strInline = inline as StrInline;
+      return strInline.c;
+    }
+
+    case 'Space':
+      return ' ';
+
+    case 'SoftBreak':
+      return ' ';
+
+    case 'LineBreak':
+      return <br key={key} />;
+
+    case 'Emph': {
+      const emphInline = inline as EmphInline;
+      return <em key={key}>{renderInlines(emphInline.c, currentFilePath, onNavigateToDocument)}</em>;
+    }
+
+    case 'Strong': {
+      const strongInline = inline as StrongInline;
+      return <strong key={key}>{renderInlines(strongInline.c, currentFilePath, onNavigateToDocument)}</strong>;
+    }
+
+    case 'Quoted': {
+      const quotedInline = inline as QuotedInline;
+      const [quoteType, inlines] = quotedInline.c;
+      const quote = quoteType.t === 'SingleQuote' ? '\u2018' : '\u201c';
+      const endQuote = quoteType.t === 'SingleQuote' ? '\u2019' : '\u201d';
+      return (
+        <span key={key}>
+          {quote}
+          {renderInlines(inlines, currentFilePath, onNavigateToDocument)}
+          {endQuote}
+        </span>
+      );
+    }
+
+    case 'Code': {
+      const codeInline = inline as CodeInline;
+      const [[id, classes, attrs], code] = codeInline.c;
+      const props = attributesToProps(id, classes, attrs);
+      return (
+        <code key={key} {...props}>
+          {code}
+        </code>
+      );
+    }
+
+    case 'Link': {
+      const linkInline = inline as LinkInline;
+      const [[id, classes, attrs], inlines, [url, title]] = linkInline.c;
+      const props = attributesToProps(id, classes, attrs);
+
+      // Handle source-file links (.qmd, and .md since bd-6d2wj4zp Phase 5)
+      if ((url.endsWith('.qmd') || url.endsWith('.md')) && onNavigateToDocument) {
+        const [path, anchor] = url.split('#');
+        return (
+          <a
+            key={key}
+            {...props}
+            href={url}
+            title={title}
+            onClick={(e) => {
+              e.preventDefault();
+              onNavigateToDocument(path, anchor || null);
+            }}
+          >
+            {renderInlines(inlines, currentFilePath, onNavigateToDocument)}
+          </a>
+        );
+      }
+
+      return (
+        <a key={key} {...props} href={url} title={title}>
+          {renderInlines(inlines, currentFilePath, onNavigateToDocument)}
+        </a>
+      );
+    }
+
+    case 'Image': {
+      const imageInline = inline as ImageInline;
+      const [[id, classes, attrs], inlines, [url, title]] = imageInline.c;
+      const props = attributesToProps(id, classes, attrs);
+      const alt = inlines.map(i => {
+        if ('c' in i && typeof i.c === 'string') return i.c;
+        return '';
+      }).join('');
+
+      // Resolve image source from VFS
+      let resolvedSrc = url;
+
+      // Skip external URLs and data URIs
+      if (!url.startsWith('http://') && !url.startsWith('https://') && !url.startsWith('data:')) {
+        // Handle /.quarto/ paths (built-in resources)
+        if (url.startsWith('/.quarto/')) {
+          const result = vfsReadFile(url);
+          if (result.success && result.content) {
+            const mimeType = guessMimeType(url);
+            resolvedSrc = `data:${mimeType};base64,${result.content}`;
+          }
+        } else {
+          // Handle project-relative paths (images uploaded to project)
+          const resolvedPath = resolveRelativePath(currentFilePath, url);
+          // Remove leading slash for VFS path (VFS stores as "images/foo.png" not "/images/foo.png")
+          const vfsPath = resolvedPath.startsWith('/') ? resolvedPath.slice(1) : resolvedPath;
+
+          const result = vfsReadBinaryFile(vfsPath);
+          if (result.success && result.content) {
+            const mimeType = guessMimeType(url);
+            // vfsReadBinaryFile returns base64-encoded content
+            resolvedSrc = `data:${mimeType};base64,${result.content}`;
+          }
+        }
+      }
+
+      // Add styles to constrain image size
+      const imageStyle: React.CSSProperties = {
+        maxWidth: '100%',
+        maxHeight: '500px',
+        objectFit: 'contain',
+        display: 'block',
+        margin: '0 auto',
+      };
+
+      return (
+        <img
+          key={key}
+          {...props}
+          src={resolvedSrc}
+          alt={alt}
+          title={title}
+          style={{ ...imageStyle, ...(props.style || {}) }}
+        />
+      );
+    }
+
+    case 'Span': {
+      const spanInline = inline as SpanInline;
+      const [[id, classes, attrs], inlines] = spanInline.c;
+      const props = attributesToProps(id, classes, attrs);
+      return (
+        <span key={key} {...props}>
+          {renderInlines(inlines, currentFilePath, onNavigateToDocument)}
+        </span>
+      );
+    }
+
+    case 'Math': {
+      const mathInline = inline as MathInline;
+      const [mathType, latex] = mathInline.c;
+      const isDisplayMath = mathType.t === 'DisplayMath';
+
+      try {
+        const html = katex.renderToString(latex, {
+          displayMode: isDisplayMath,
+          throwOnError: false,
+          output: 'html'
+        });
+
+        return (
+          <span
+            key={key}
+            dangerouslySetInnerHTML={{ __html: html }}
+          />
+        );
+      } catch (err) {
+        console.error('KaTeX rendering error:', err);
+        return (
+          <span key={key} style={{ color: 'red', fontSize: '0.9em' }}>
+            [Math Error: {latex}]
+          </span>
+        );
+      }
+    }
+
+    default:
+      console.warn('Unhandled inline type:', inline.t);
+      return <span key={key} style={{ color: 'gray', fontSize: '0.9em' }}>[{inline.t}]</span>;
+  }
+}

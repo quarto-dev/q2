@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOOK_FORMATS } from './DownloadAsControl';
+import { BOOK_FORMATS } from '../pandoc/formatKeys';
 
 describe('BOOK_FORMATS', () => {
   // D3: a TeX family format is never a whole-book format (plan 8.9).

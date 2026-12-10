@@ -1,4 +1,4 @@
-.file-sidebar-shell {
+:where(.qh-scope).file-sidebar-shell {
   /* Toolbar height: 8px padding × 2 + 28px buttons + 1px border. */
   --sidebar-files-toolbar-height: 45px;
   /* What the tree's sticky folder headers must clear: the FILES section
@@ -9,7 +9,7 @@
   flex-direction: column;
 }
 
-.file-sidebar {
+:where(.qh-scope).file-sidebar {
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -21,11 +21,11 @@
      which would then never pin. */
 }
 
-.file-sidebar.drag-over {
+:where(.qh-scope).file-sidebar.drag-over {
   background: var(--sidebar-drag-bg);
 }
 
-.sidebar-header {
+:where(.qh-scope) .sidebar-header {
   /* Pinned just under the FILES section header while the tree scrolls;
      the open folders' headers pin under this in turn. */
   position: sticky;
@@ -46,7 +46,7 @@
   border-bottom: 1px solid var(--sidebar-border);
 }
 
-.sidebar-header .qh-btn {
+:where(.qh-scope) .sidebar-header .qh-btn {
   height: 28px;
   /* Icon-only: five buttons must fit the narrowest sidebar. */
   padding-inline: 7px;
@@ -55,11 +55,11 @@
 /* Sidebar-header buttons are icon-only .qh-btn.small.outline (ui.css),
    each wrapped in a Tooltip anchor span (the wrapper is the flex item).
    inline-flex centers the SVG glyph. */
-.sidebar-header .new-file-btn,
-.sidebar-header .search-files-btn,
-.sidebar-header .new-folder-btn,
-.sidebar-header .upload-asset-btn,
-.sidebar-header .import-doc-btn {
+:where(.qh-scope) .sidebar-header .new-file-btn,
+:where(.qh-scope) .sidebar-header .search-files-btn,
+:where(.qh-scope) .sidebar-header .new-folder-btn,
+:where(.qh-scope) .sidebar-header .upload-asset-btn,
+:where(.qh-scope) .sidebar-header .import-doc-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -67,41 +67,41 @@
   transition: all 0.2s;
 }
 
-.sidebar-header .import-doc-btn.is-disabled {
+:where(.qh-scope) .sidebar-header .import-doc-btn.is-disabled {
   color: var(--text-secondary);
   cursor: default;
 }
 
-.file-list {
+:where(.qh-scope) .file-list {
   flex: 1;
   padding: 8px 0;
 }
 
-.empty-state {
+.qh-scope .empty-state {
   padding: 24px 16px;
   text-align: center;
   color: var(--editor-text-muted);
 }
 
 /* Illustrated empty state (Phase 5): small muted glyph above the copy
-   (inherits currentColor from .empty-state). */
-.empty-state>svg {
+   (inherits currentColor from .qh-scope .empty-state). */
+.qh-scope .empty-state>svg {
   display: block;
   margin: 0 auto 8px;
 }
 
-.empty-state p {
+.qh-scope .empty-state p {
   margin: 0 0 8px;
   font-size: 13px;
 }
 
-.empty-state .hint {
+.qh-scope .empty-state .hint {
   font-size: 11px;
   color: var(--editor-text-muted);
 }
 
 /* File items - paddingLeft is set inline based on depth */
-.file-item.active {
+:where(.qh-scope) .file-item.active {
   /* Same surface as the document top/bottom bars (--monaco-bg exists
      only in the dark editor scope; light falls back to --editor-bg). */
   background: var(--monaco-bg, var(--editor-bg));
@@ -110,15 +110,15 @@
   box-shadow: inset -2px 0 0 var(--sidebar-border);
 }
 
-.file-item.binary {
+:where(.qh-scope) .file-item.binary {
   opacity: 0.85;
 }
 
 /* Keyboard focus on tree/result rows (roving tabindex; APG
    treeview/listbox). Inset outline so the ring isn't clipped by the
    scroll container. */
-.file-item:focus-visible,
-.folder-header:focus-visible {
+:where(.qh-scope) .file-item:focus-visible,
+:where(.qh-scope) .folder-header:focus-visible {
   outline: var(--focus-ring);
   outline-offset: calc(-1 * var(--focus-ring-offset));
 }
@@ -126,12 +126,12 @@
 /* Calmer hover than the shared .qh-row-hover gray (too loud in light
    mode): the border color mixed most of the way back into the sidebar
    surface. */
-.file-item.qh-row-hover:hover,
-.file-list .folder-header.qh-row-hover:hover {
+:where(.qh-scope) .file-item.qh-row-hover:hover,
+:where(.qh-scope) .file-list .folder-header.qh-row-hover:hover {
   background: color-mix(in srgb, var(--sidebar-border) 35%, var(--sidebar-bg));
 }
 
-.file-item.active .file-name {
+:where(.qh-scope) .file-item.active .file-name {
   color: var(--editor-text);
 }
 
@@ -139,7 +139,7 @@
    lives in FileTreeRow.css, shared with the folder picker. */
 
 /* Tree folder structure */
-.tree-folder {
+:where(.qh-scope) .tree-folder {
   /* Container for a folder and its children */
 }
 
@@ -150,7 +150,7 @@
    unpositioned, so they scroll beneath a pinned one instead of painting
    over it. The z-index is set inline, decreasing with depth (see
    FOLDER_HEADER_Z_TOP in FileSidebar.tsx). */
-.file-list .tree-folder.expanded>.folder-header {
+:where(.qh-scope) .file-list .tree-folder.expanded>.folder-header {
   position: sticky;
   background: var(--sidebar-bg);
 }
@@ -158,21 +158,21 @@
 /* Same hover as any other row; restated because the opaque background
    above outranks the shared hover rule. Not while it is a drop target:
    that tint (below) must win. */
-.file-list .tree-folder.expanded:not(.drop-target)>.folder-header.qh-row-hover:hover {
+:where(.qh-scope) .file-list .tree-folder.expanded:not(.drop-target)>.folder-header.qh-row-hover:hover {
   background: color-mix(in srgb, var(--sidebar-border) 35%, var(--sidebar-bg));
 }
 
 /* Drag-to-move destination: a rounded outline around the whole hovered
    folder block (header and contents), with the folder's name row tinted
    so the destination reads at a glance. Contents are left untinted. */
-.tree-folder.drop-target {
+:where(.qh-scope) .tree-folder.drop-target {
   position: relative;
 }
 
 /* The outline is an overlay above the block's sticky headers (which are
    positioned and layered, and would otherwise paint over a plain outline
    along the top edge and beside nested headers). */
-.tree-folder.drop-target::after {
+:where(.qh-scope) .tree-folder.drop-target::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -184,29 +184,29 @@
 
 /* Specificity matches the sticky-header rule above (which sets an opaque
    background) and comes later, so the tint wins while dragging. */
-.file-list .tree-folder.drop-target>.folder-header,
-.file-list .tree-folder.drop-target>.folder-header:hover {
+:where(.qh-scope) .file-list .tree-folder.drop-target>.folder-header,
+:where(.qh-scope) .file-list .tree-folder.drop-target>.folder-header:hover {
   background: var(--sidebar-drag-bg);
   color: var(--editor-text);
   border-radius: var(--radius-md) var(--radius-md) 0 0;
 }
 
-.file-list .tree-folder.drop-target>.folder-header .folder-name {
+:where(.qh-scope) .file-list .tree-folder.drop-target>.folder-header .folder-name {
   color: var(--editor-text);
 }
 
-.file-list.drop-target {
+:where(.qh-scope) .file-list.drop-target {
   outline: 2px solid var(--sidebar-drop-accent);
   outline-offset: -2px;
   border-radius: var(--radius-md);
 }
 
-.folder-children {
+:where(.qh-scope) .folder-children {
   /* Children are indented via inline paddingLeft on items */
 }
 
 /* Placeholder row inside an expanded folder with nothing in it. */
-.folder-empty-hint {
+:where(.qh-scope) .folder-empty-hint {
   padding-top: 4px;
   padding-bottom: 4px;
   font-size: 12px;
@@ -215,7 +215,7 @@
 }
 
 /* Rename input */
-.rename-input {
+:where(.qh-scope) .rename-input {
   flex: 1;
   background: var(--editor-accent-bg);
   border: 1px solid var(--sidebar-active-accent);
@@ -228,13 +228,13 @@
 
 /* WCAG 2.4.7: keep a visible focus indicator — the base style already
    has an accent border, so keyboard focus adds the token ring. */
-.rename-input:focus-visible {
+:where(.qh-scope) .rename-input:focus-visible {
   outline: var(--focus-ring);
   outline-offset: 1px;
 }
 
 /* Drop overlay */
-.drop-overlay {
+:where(.qh-scope) .drop-overlay {
   position: absolute;
   inset: 0;
   background: var(--posit-teal-alpha-08);
@@ -245,7 +245,7 @@
   pointer-events: none;
 }
 
-.drop-message {
+:where(.qh-scope) .drop-message {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -254,7 +254,7 @@
   font-weight: 500;
 }
 
-.drop-icon {
+:where(.qh-scope) .drop-icon {
   font-size: 32px;
 }
 
@@ -264,7 +264,7 @@
 /* Visible kebab affordance on file rows — the menu is no longer
    right-click-only. Hidden until the row is hovered or the button is
    focused (keyboard users always have a visible, tabbable path). */
-.file-item .file-kebab {
+:where(.qh-scope) .file-item .file-kebab {
   margin-inline-start: auto;
   padding: 2px 4px;
   font-size: 13px;
@@ -273,9 +273,9 @@
   flex-shrink: 0;
 }
 
-.file-item:hover .file-kebab,
-.file-item:focus-within .file-kebab,
-.file-item .file-kebab:focus-visible,
-.file-item .file-kebab[aria-expanded="true"] {
+:where(.qh-scope) .file-item:hover .file-kebab,
+:where(.qh-scope) .file-item:focus-within .file-kebab,
+:where(.qh-scope) .file-item .file-kebab:focus-visible,
+:where(.qh-scope) .file-item .file-kebab[aria-expanded="true"] {
   opacity: 1;
 }

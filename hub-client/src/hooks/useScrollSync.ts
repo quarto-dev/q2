@@ -39,6 +39,8 @@ interface UseScrollSyncOptions {
    * and scrolls immediately on cursor move (its DOM is already current).
    */
   deferToRender?: boolean;
+  onExplicitEditorNavigation?: () => void;
+  restoreEnabled?: boolean;
 }
 
 /**
@@ -80,6 +82,7 @@ interface UseScrollSyncReturn {
    * Programmatic, so unlike the cursor path it isn't gated on editor focus.
    */
   scrollToLineDeferred: (line: number) => void;
+  scrollToLineAfterRender: (line: number) => void;
 }
 
 // A render that never reports back must not strand a deferred scroll: an edit
@@ -99,6 +102,8 @@ export function useScrollSync({
   enabled,
   editorHasFocusRef,
   deferToRender = false,
+  onExplicitEditorNavigation,
+  restoreEnabled = enabled,
 }: UseScrollSyncOptions): UseScrollSyncReturn {
   // Track if we're currently syncing to prevent feedback loops
   const isSyncingRef = useRef(false);
@@ -111,6 +116,7 @@ export function useScrollSync({
   // target line (scrollToLineDeferred / replay); null means "use the cursor".
   const pendingScrollRef = useRef(false);
   const pendingTargetRef = useRef<number | null>(null);
+  const pendingRestoreRef = useRef(false);
   // An edit changed the content, so a render (→ AST_RENDERED) is expected; a
   // pending scroll defers until the fresh data-loc DOM exists. Only tracked
   // when deferToRender is on.
@@ -125,9 +131,15 @@ export function useScrollSync({
   const scrollPreviewToLineRef = useRef(scrollPreviewToLine);
   const getPreviewScrollRatioRef = useRef(getPreviewScrollRatio);
   const enabledRef = useRef(enabled);
-  scrollPreviewToLineRef.current = scrollPreviewToLine;
-  getPreviewScrollRatioRef.current = getPreviewScrollRatio;
-  enabledRef.current = enabled;
+  const onExplicitEditorNavigationRef = useRef(onExplicitEditorNavigation);
+  const restoreEnabledRef = useRef(restoreEnabled);
+  useEffect(() => {
+    scrollPreviewToLineRef.current = scrollPreviewToLine;
+    getPreviewScrollRatioRef.current = getPreviewScrollRatio;
+    enabledRef.current = enabled;
+    onExplicitEditorNavigationRef.current = onExplicitEditorNavigation;
+    restoreEnabledRef.current = restoreEnabled;
+  }, [scrollPreviewToLine, getPreviewScrollRatio, enabled, onExplicitEditorNavigation, restoreEnabled]);
 
   const clearRenderWait = useCallback(() => {
     if (renderWaitRef.current != null) {
@@ -147,8 +159,10 @@ export function useScrollSync({
 
     const target = pendingTargetRef.current;
     pendingTargetRef.current = null;
+    const restoring = pendingRestoreRef.current;
+    pendingRestoreRef.current = false;
 
-    if (!enabledRef.current) return;
+    if (restoring ? !restoreEnabledRef.current : !enabledRef.current) return;
     const editor = editorRef.current;
     if (!editor) return;
 
@@ -169,6 +183,16 @@ export function useScrollSync({
       isSyncingRef.current = false;
     }, 300);
   }, [clearRenderWait, editorRef, editorHasFocusRef]);
+
+  const waitForRenderAndFlush = useCallback(() => {
+    renderPendingRef.current = true;
+    clearRenderWait();
+    renderWaitRef.current = window.setTimeout(() => {
+      renderWaitRef.current = null;
+      renderPendingRef.current = false;
+      flushPendingScroll();
+    }, RENDER_SETTLE_TIMEOUT_MS);
+  }, [clearRenderWait, flushPendingScroll]);
 
   // Preview → Editor sync (using scroll ratio matching)
   const syncPreviewToEditor = useCallback(() => {
@@ -208,8 +232,10 @@ export function useScrollSync({
     if (!editor) return;
 
     const cursorDisposable = editor.onDidChangeCursorPosition(() => {
+      if (pendingRestoreRef.current) return;
       pendingScrollRef.current = true;
       pendingTargetRef.current = null;
+      pendingRestoreRef.current = false;
       if (editorDebounceRef.current) {
         clearTimeout(editorDebounceRef.current);
       }
@@ -224,13 +250,7 @@ export function useScrollSync({
     let contentDisposable: Monaco.IDisposable | undefined;
     if (deferToRender) {
       contentDisposable = editor.onDidChangeModelContent(() => {
-        renderPendingRef.current = true;
-        clearRenderWait();
-        renderWaitRef.current = window.setTimeout(() => {
-          renderWaitRef.current = null;
-          renderPendingRef.current = false;
-          flushPendingScroll();
-        }, RENDER_SETTLE_TIMEOUT_MS);
+        waitForRenderAndFlush();
       });
     }
 
@@ -242,7 +262,7 @@ export function useScrollSync({
       }
       clearRenderWait();
     };
-  }, [enabled, editorRef, deferToRender, flushPendingScroll, clearRenderWait]);
+  }, [enabled, editorRef, deferToRender, flushPendingScroll, clearRenderWait, waitForRenderAndFlush]);
 
   // Debounced preview scroll handler
   const handlePreviewScroll = useCallback(() => {
@@ -281,6 +301,7 @@ export function useScrollSync({
   // ratio-derived position ~50ms after it lands correctly (task-9 fix for
   // the race found in task-8's report).
   const revealEditorLine = useCallback((line: number, hostY?: number) => {
+    onExplicitEditorNavigationRef.current?.();
     const editor = editorRef.current;
     if (!editor) return;
 
@@ -310,10 +331,11 @@ export function useScrollSync({
   // Scroll to an explicit line, deferred the same way the cursor path is.
   // If a render is in flight (deferToRender), the AST_RENDERED / safety flush
   // handles it; otherwise flush on the debounce against the current DOM.
-  const scrollToLineDeferred = useCallback((line: number) => {
-    if (!enabledRef.current) return;
+  const deferScrollToLine = useCallback((line: number, restoring: boolean) => {
+    if (restoring ? !restoreEnabledRef.current : !enabledRef.current) return;
     pendingScrollRef.current = true;
     pendingTargetRef.current = line;
+    pendingRestoreRef.current = restoring;
     if (deferToRender && renderPendingRef.current) return;
     if (editorDebounceRef.current) {
       clearTimeout(editorDebounceRef.current);
@@ -322,6 +344,16 @@ export function useScrollSync({
       flushPendingScroll();
     }, 50);
   }, [deferToRender, flushPendingScroll]);
+
+  const scrollToLineDeferred = useCallback((line: number) => {
+    deferScrollToLine(line, false);
+  }, [deferScrollToLine]);
+
+  const scrollToLineAfterRender = useCallback((line: number) => {
+    if (!restoreEnabledRef.current) return;
+    if (deferToRender) waitForRenderAndFlush();
+    deferScrollToLine(line, true);
+  }, [deferScrollToLine, deferToRender, waitForRenderAndFlush]);
 
   // Cleanup debounce timer on unmount
   useEffect(() => {
@@ -338,5 +370,6 @@ export function useScrollSync({
     revealEditorLine,
     handleAstRendered,
     scrollToLineDeferred,
+    scrollToLineAfterRender,
   };
 }

@@ -10,6 +10,7 @@
  */
 
 import { useCallback, useState } from 'react';
+import type { ReactNode } from 'react';
 import { PreviewIcon, PanelLeftIcon, PrintIcon } from './icons';
 import ViewToggleControl from './ViewToggleControl';
 import Tooltip from './Tooltip';
@@ -18,10 +19,9 @@ import DownloadAsControl from './DownloadAsControl';
 import type { DownloadAs } from '../pandoc/useDownloadAs';
 import { openPrintableDocument } from '../services/printableDocument';
 import { header } from '../strings';
-import { isLocalEditor } from '../services/localDurability';
 import './TopBars.css';
 
-interface DocumentTopBarProps {
+export interface DocumentTopBarProps {
   currentFilePath: string | null;
   /**
    * Preview format of the current file (e.g. `q2-preview`, `q2-slides`,
@@ -30,6 +30,7 @@ interface DocumentTopBarProps {
    */
   currentFormat?: string | null;
   onToggleFullscreenPreview?: () => void;
+  fullscreenToggleRef?: React.RefObject<HTMLButtonElement | null>;
   isFullscreenPreview?: boolean;
   /**
    * Sidebar toggle (Phase 5, made permanent after design review):
@@ -41,6 +42,7 @@ interface DocumentTopBarProps {
   sidebarOpen?: boolean;
   onToggleSidebar?: () => void;
   sidebarToggleRef?: React.RefObject<HTMLButtonElement | null>;
+  sidebarDrawerId?: string;
   /** Current editor-pane fraction, for the split-preset buttons. */
   splitFraction?: number;
   /** Jump the divider to a preset fraction (animated). */
@@ -53,20 +55,28 @@ interface DocumentTopBarProps {
    * previewed nor produced: the button stays, `aria-disabled` and described by this text.
    */
   downloadAs?: DownloadAs & { disabledReason?: string };
+  downloadControl?: ReactNode;
+  printingEnabled?: boolean;
+  onOpenPrintable?: (path: string, format: string | null) => void | Promise<void>;
 }
 
 export default function DocumentTopBar({
   currentFilePath,
   currentFormat = null,
   onToggleFullscreenPreview,
+  fullscreenToggleRef,
   isFullscreenPreview = false,
   sidebarOpen,
   onToggleSidebar,
   sidebarToggleRef,
+  sidebarDrawerId,
   splitFraction,
   onSetSplit,
   splitDisabled,
   downloadAs,
+  downloadControl,
+  printingEnabled = true,
+  onOpenPrintable = openPrintableDocument,
 }: DocumentTopBarProps) {
   // "Open printable version" (issue #315). The React preview formats
   // can't be printed in place (sandboxed iframe → clipped single page).
@@ -75,7 +85,7 @@ export default function DocumentTopBar({
   const [isPreparingPrintable, setIsPreparingPrintable] = useState(false);
   const [printableError, setPrintableError] = useState<string | null>(null);
   const canOpenPrintable =
-    !isLocalEditor() &&
+    printingEnabled &&
     !!currentFilePath &&
     (currentFormat === 'q2-preview' ||
       currentFormat === 'q2-slides' ||
@@ -85,14 +95,14 @@ export default function DocumentTopBar({
     if (!currentFilePath) return;
     setPrintableError(null);
     setIsPreparingPrintable(true);
-    openPrintableDocument(currentFilePath, currentFormat)
+    Promise.resolve(onOpenPrintable(currentFilePath, currentFormat))
       .catch((err: unknown) => {
         const message = err instanceof Error ? err.message : String(err);
         console.error('[printable] failed to open printable version:', err);
         setPrintableError(message);
       })
       .finally(() => setIsPreparingPrintable(false));
-  }, [currentFilePath, currentFormat]);
+  }, [currentFilePath, currentFormat, onOpenPrintable]);
 
   return (
     <header className="top-bar document-top-bar">
@@ -105,7 +115,7 @@ export default function DocumentTopBar({
               onClick={onToggleSidebar}
               aria-label={header.toggleSidebar}
               aria-expanded={sidebarOpen ?? false}
-              aria-controls="sidebar-drawer"
+              aria-controls={sidebarDrawerId}
             >
               <PanelLeftIcon />
             </button>
@@ -138,7 +148,8 @@ export default function DocumentTopBar({
           </Tooltip>
         </div>
       )}
-      {downloadAs && !isFullscreenPreview && (
+      {!isFullscreenPreview && downloadControl}
+      {downloadAs && !downloadControl && !isFullscreenPreview && (
         <DownloadAsControl
           formats={downloadAs.formats}
           status={downloadAs.status}
@@ -160,6 +171,7 @@ export default function DocumentTopBar({
         <div className="fullscreen-btn-box">
           <Tooltip content={header.fullscreenPreview}>
             <button
+              ref={fullscreenToggleRef}
               className="qh-icon-btn boxed preview-btn"
               onClick={onToggleFullscreenPreview}
               aria-label={header.fullscreenPreview}

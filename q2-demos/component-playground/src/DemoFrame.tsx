@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 // load the global stylesheets hub-client's own entry point would have.
 // EmbedDemo does not use this frame: it gets only what `embed` imports.
 import 'hub-client/src/theme.css';
-import 'hub-client/src/index.css';
+import 'hub-client/src/app-shell.css';
 import 'hub-client/src/ui.css';
 import './DemoFrame.css';
 

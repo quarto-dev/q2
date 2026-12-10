@@ -1,13 +1,13 @@
 /* ReplayDrawer - bottom drawer for document history replay */
 
-.replay-drawer {
+:where(.qh-scope) .replay-drawer, :where(.qh-scope):is(.replay-drawer) {
   background: var(--editor-bg);
   border-top: 1px solid var(--editor-header-border);
   flex-shrink: 0;
   transition: height 0.2s ease;
 }
 
-.replay-drawer--collapsed {
+:where(.qh-scope) .replay-drawer--collapsed, :where(.qh-scope):is(.replay-drawer--collapsed) {
   height: 28px;
   padding-bottom: env(safe-area-inset-bottom, 0px);
   display: flex;
@@ -15,7 +15,7 @@
   justify-content: space-between;
 }
 
-.replay-drawer--expanded {
+:where(.qh-scope) .replay-drawer--expanded, :where(.qh-scope):is(.replay-drawer--expanded) {
   height: 72px;
   padding-bottom: env(safe-area-inset-bottom, 0px);
   display: flex;
@@ -24,7 +24,7 @@
 
 /* The expanded drawer is focusable (tabIndex) — keep a visible keyboard
    indicator, inset so the ring isn't clipped by surrounding overflow. */
-.replay-drawer--expanded:focus-visible {
+:where(.qh-scope) .replay-drawer--expanded:focus-visible, :where(.qh-scope):is(.replay-drawer--expanded:focus-visible) {
   outline: var(--focus-ring);
   outline-offset: calc(-1 * var(--focus-ring-offset));
 }
@@ -33,7 +33,7 @@
    line-height: 1 matches the timestamp beside it, so both texts share
    a baseline regardless of which line-height an environment inherits
    (buttons get "normal" from the UA sheet; divs inherit the app's). */
-.replay-drawer__toggle {
+:where(.qh-scope) .replay-drawer__toggle, :where(.qh-scope):is(.replay-drawer__toggle) {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -52,11 +52,11 @@
   white-space: nowrap;
 }
 
-.replay-drawer__toggle:hover:not(:disabled) {
+:where(.qh-scope) .replay-drawer__toggle:hover:not(:disabled), :where(.qh-scope):is(.replay-drawer__toggle:hover:not(:disabled)) {
   color: var(--editor-text);
 }
 
-.replay-drawer__toggle:disabled {
+:where(.qh-scope) .replay-drawer__toggle:disabled, :where(.qh-scope):is(.replay-drawer__toggle:disabled) {
   opacity: 0.35;
   cursor: default;
 }
@@ -64,26 +64,26 @@
 /* Collapsed: toggle grows to fill the bar so most of it is still
    clickable to enter replay, while leaving room for the pills on the
    right. */
-.replay-drawer--collapsed .replay-drawer__toggle {
+:where(.qh-scope) .replay-drawer--collapsed .replay-drawer__toggle, :where(.qh-scope):is(.replay-drawer--collapsed) .replay-drawer__toggle {
   flex: 1;
   height: 100%;
   padding: 0 10px;
   justify-content: flex-start;
 }
 
-.replay-drawer--expanded .replay-drawer__toggle {
+:where(.qh-scope) .replay-drawer--expanded .replay-drawer__toggle, :where(.qh-scope):is(.replay-drawer--expanded) .replay-drawer__toggle {
   height: 100%;
   padding: 0 4px 0 10px;
 }
 
-.replay-drawer__chevron {
+:where(.qh-scope) .replay-drawer__chevron, :where(.qh-scope):is(.replay-drawer__chevron) {
   display: inline-flex;
   color: var(--editor-text-muted);
   flex-shrink: 0;
 }
 
 /* Header row (expanded): title + info left, pills + close right. */
-.replay-drawer__header {
+:where(.qh-scope) .replay-drawer__header, :where(.qh-scope):is(.replay-drawer__header) {
   display: flex;
   align-items: center;
   height: 28px;
@@ -94,7 +94,7 @@
 
 /* Flexible spacer pushing the right-hand cluster (status, pills, close)
    to the far end of the header. */
-.replay-drawer__spacer {
+:where(.qh-scope) .replay-drawer__spacer, :where(.qh-scope):is(.replay-drawer__spacer) {
   flex: 1;
   min-width: 8px;
 }
@@ -103,7 +103,7 @@
    optically centered) so "Version history" and the timestamp share a
    baseline; baseline alignment is kept *inside* the timestamp, where
    the relative/absolute sizes meet. */
-.replay-drawer__info {
+:where(.qh-scope) .replay-drawer__info, :where(.qh-scope):is(.replay-drawer__info) {
   display: flex;
   align-items: center;
   align-self: stretch;
@@ -113,7 +113,7 @@
   overflow: hidden;
 }
 
-.replay-drawer__position {
+:where(.qh-scope) .replay-drawer__position, :where(.qh-scope):is(.replay-drawer__position) {
   font-size: 11px;
   color: var(--editor-text-muted);
   font-family: var(--font-mono);
@@ -121,12 +121,12 @@
   flex-shrink: 0;
 }
 
-.replay-drawer__position b {
+:where(.qh-scope) .replay-drawer__position b, :where(.qh-scope):is(.replay-drawer__position) b {
   color: var(--editor-text);
   font-weight: 600;
 }
 
-.replay-drawer__actor {
+:where(.qh-scope) .replay-drawer__actor, :where(.qh-scope):is(.replay-drawer__actor) {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -141,7 +141,7 @@
   background: var(--alpha-white-05);
 }
 
-.replay-drawer__actor-dot {
+:where(.qh-scope) .replay-drawer__actor-dot, :where(.qh-scope):is(.replay-drawer__actor-dot) {
   display: inline-block;
   width: 7px;
   height: 7px;
@@ -149,19 +149,19 @@
   flex-shrink: 0;
 }
 
-.replay-drawer__actor--me {
+:where(.qh-scope) .replay-drawer__actor--me, :where(.qh-scope):is(.replay-drawer__actor--me) {
   color: var(--replay-actor-me-text);
   border-color: var(--replay-actor-me-border);
   background: var(--replay-actor-me-bg);
 }
 
 /* "(you)" suffix on the current user's actor chip. */
-.replay-drawer__actor-you {
+:where(.qh-scope) .replay-drawer__actor-you, :where(.qh-scope):is(.replay-drawer__actor-you) {
   color: var(--editor-text-muted);
   margin-inline-start: 2px;
 }
 
-.replay-drawer__timestamp {
+:where(.qh-scope) .replay-drawer__timestamp, :where(.qh-scope):is(.replay-drawer__timestamp) {
   font-size: 12px;
   line-height: 1;
   color: var(--editor-text-dim);
@@ -170,14 +170,16 @@
   gap: 6px;
 }
 
-.replay-drawer__absolute {
+:where(.qh-scope) .replay-drawer__absolute, :where(.qh-scope):is(.replay-drawer__absolute) {
   font-size: 11px;
   color: var(--editor-text-muted);
 }
 
 /* Placeholders for a step with no recorded timestamp / attribution. */
-.replay-drawer__timestamp--unknown,
-.replay-drawer__actor--anonymous {
+:where(.qh-scope) .replay-drawer__timestamp--unknown,
+:where(.qh-scope):is(.replay-drawer__timestamp--unknown),
+:where(.qh-scope) .replay-drawer__actor--anonymous,
+:where(.qh-scope):is(.replay-drawer__actor--anonymous) {
   color: var(--editor-text-muted);
   font-style: italic;
 }
@@ -185,7 +187,7 @@
 /* Close (✕) — the single explicit exit affordance, rightmost in the
    header. The title toggle also collapses; Esc works from anywhere in
    the focused drawer. */
-.replay-drawer__close {
+:where(.qh-scope) .replay-drawer__close, :where(.qh-scope):is(.replay-drawer__close) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -202,7 +204,7 @@
   flex-shrink: 0;
 }
 
-.replay-drawer__close:hover {
+:where(.qh-scope) .replay-drawer__close:hover, :where(.qh-scope):is(.replay-drawer__close:hover) {
   color: var(--editor-text);
   background: var(--editor-accent-bg);
 }
@@ -211,7 +213,7 @@
 /* No bottom padding: with the original 6px the scrubber sat visibly
    below center (more whitespace under the bar than over it); the
    centered flex row now gets even clearance on both sides. */
-.replay-drawer__controls {
+:where(.qh-scope) .replay-drawer__controls, :where(.qh-scope):is(.replay-drawer__controls) {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -220,7 +222,7 @@
   padding: 0 10px;
 }
 
-.replay-drawer__transport {
+:where(.qh-scope) .replay-drawer__transport, :where(.qh-scope):is(.replay-drawer__transport) {
   display: flex;
   align-items: center;
   gap: 2px;
@@ -230,7 +232,7 @@
 /* Ghost icon buttons, all equal: the scrubber is the drawer's primary
    affordance and Restore its only accent, so the transport (play/pause
    included) stays small and unobtrusive. */
-.replay-drawer__btn {
+:where(.qh-scope) .replay-drawer__btn, :where(.qh-scope):is(.replay-drawer__btn) {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -245,19 +247,22 @@
   transition: all 0.12s;
 }
 
-.replay-drawer__btn:hover {
+:where(.qh-scope) .replay-drawer__btn:hover, :where(.qh-scope):is(.replay-drawer__btn:hover) {
   background: var(--editor-accent-bg);
   color: var(--editor-text);
 }
 
-.replay-drawer__btn:focus-visible,
-.replay-drawer__close:focus-visible,
-.replay-drawer__restore:focus-visible {
+:where(.qh-scope) .replay-drawer__btn:focus-visible,
+:where(.qh-scope):is(.replay-drawer__btn:focus-visible),
+:where(.qh-scope) .replay-drawer__close:focus-visible,
+:where(.qh-scope):is(.replay-drawer__close:focus-visible),
+:where(.qh-scope) .replay-drawer__restore:focus-visible,
+:where(.qh-scope):is(.replay-drawer__restore:focus-visible) {
   outline: var(--focus-ring);
   outline-offset: var(--focus-ring-offset);
 }
 
-.replay-drawer__btn--speed {
+:where(.qh-scope) .replay-drawer__btn--speed, :where(.qh-scope):is(.replay-drawer__btn--speed) {
   width: auto;
   height: 20px;
   padding: 0 7px;
@@ -269,7 +274,7 @@
 }
 
 /* Waveform scrubber container */
-.replay-waveform-container {
+:where(.qh-scope) .replay-waveform-container, :where(.qh-scope):is(.replay-waveform-container) {
   flex: 1;
   min-width: 80px;
   position: relative;
@@ -279,14 +284,14 @@
 /* Clipped wrapper: owns the rounded corners (contents clip to the
    curve) and keeps playhead + caret inside the track, so the end
    position — the default on entering replay — stays clean. */
-.replay-waveform__clip {
+:where(.qh-scope) .replay-waveform__clip, :where(.qh-scope):is(.replay-waveform__clip) {
   position: absolute;
   inset: 0;
   border-radius: var(--radius-xs);
   overflow: hidden;
 }
 
-.replay-waveform {
+:where(.qh-scope) .replay-waveform, :where(.qh-scope):is(.replay-waveform) {
   display: block;
   width: 100%;
   height: 100%;
@@ -294,18 +299,18 @@
 
 /* Track + past/future colors come from tokens; actor colors stay inline
    (they're data from palette.ts, not theme values). */
-.replay-waveform__track {
+:where(.qh-scope) .replay-waveform__track, :where(.qh-scope):is(.replay-waveform__track) {
   fill: var(--replay-track);
 }
 
 /* The not-yet-replayed portion stays legible at reduced opacity. */
-.replay-waveform__future {
+:where(.qh-scope) .replay-waveform__future, :where(.qh-scope):is(.replay-waveform__future) {
   opacity: 0.3;
 }
 
 /* Playhead: 2px line flush with the track edges, with a caret inside
    the top edge marking the exact scrub position. */
-.replay-waveform__playhead {
+:where(.qh-scope) .replay-waveform__playhead, :where(.qh-scope):is(.replay-waveform__playhead) {
   position: absolute;
   top: 0;
   bottom: 0;
@@ -320,7 +325,7 @@
 /* Caret: small downward triangle just inside the track's top edge —
    the grab handle. Inside the clipped wrapper it never hangs past the
    bar, even at the start/end positions. */
-.replay-waveform__playhead-caret {
+:where(.qh-scope) .replay-waveform__playhead-caret, :where(.qh-scope):is(.replay-waveform__playhead-caret) {
   position: absolute;
   top: 0;
   inset-inline-start: 50%;
@@ -333,7 +338,7 @@
 }
 
 /* Transparent range input overlaid on waveform for interaction */
-.replay-waveform__input {
+:where(.qh-scope) .replay-waveform__input, :where(.qh-scope):is(.replay-waveform__input) {
   -webkit-appearance: none;
   appearance: none;
   position: absolute;
@@ -350,29 +355,29 @@
 
 /* The scrubber is a transparent overlay on the waveform; keyboard focus
    rings the whole waveform area. */
-.replay-waveform__input:focus-visible {
+:where(.qh-scope) .replay-waveform__input:focus-visible, :where(.qh-scope):is(.replay-waveform__input:focus-visible) {
   outline: var(--focus-ring);
   outline-offset: -1px;
 }
 
-.replay-waveform__input::-webkit-slider-runnable-track {
+:where(.qh-scope) .replay-waveform__input::-webkit-slider-runnable-track, :where(.qh-scope):is(.replay-waveform__input)::-webkit-slider-runnable-track {
   background: transparent;
   height: 100%;
 }
 
-.replay-waveform__input::-webkit-slider-thumb {
+:where(.qh-scope) .replay-waveform__input::-webkit-slider-thumb, :where(.qh-scope):is(.replay-waveform__input)::-webkit-slider-thumb {
   -webkit-appearance: none;
   width: 0;
   height: 0;
 }
 
-.replay-waveform__input::-moz-range-track {
+:where(.qh-scope) .replay-waveform__input::-moz-range-track, :where(.qh-scope):is(.replay-waveform__input)::-moz-range-track {
   background: transparent;
   height: 100%;
   border: none;
 }
 
-.replay-waveform__input::-moz-range-thumb {
+:where(.qh-scope) .replay-waveform__input::-moz-range-thumb, :where(.qh-scope):is(.replay-waveform__input)::-moz-range-thumb {
   width: 0;
   height: 0;
   border: none;
@@ -380,7 +385,7 @@
 
 /* Scrubber hover tooltip: inverted chip (dark on light theme, light on
    dark) with a caret pointing at the cursor position. */
-.replay-drawer__tooltip {
+:where(.qh-scope) .replay-drawer__tooltip, :where(.qh-scope):is(.replay-drawer__tooltip) {
   position: absolute;
   bottom: 100%;
   transform: translateX(-50%);
@@ -396,7 +401,7 @@
   box-shadow: var(--shadow-2);
 }
 
-.replay-drawer__tooltip::after {
+:where(.qh-scope) .replay-drawer__tooltip::after, :where(.qh-scope):is(.replay-drawer__tooltip)::after {
   content: '';
   position: absolute;
   top: 100%;
@@ -409,7 +414,7 @@
 
 /* Restore: the drawer's one consequential action gets the app's filled
    accent-action style (same family as .qh-btn.primary). */
-.replay-drawer__restore {
+:where(.qh-scope) .replay-drawer__restore, :where(.qh-scope):is(.replay-drawer__restore) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -428,11 +433,11 @@
   white-space: nowrap;
 }
 
-.replay-drawer__restore:hover {
+:where(.qh-scope) .replay-drawer__restore:hover, :where(.qh-scope):is(.replay-drawer__restore:hover) {
   background: var(--btn-accent-hover-bg);
 }
 
-.replay-drawer__restore:active {
+:where(.qh-scope) .replay-drawer__restore:active, :where(.qh-scope):is(.replay-drawer__restore:active) {
   background: var(--btn-accent-active-bg);
 }
 
@@ -440,7 +445,7 @@
    cluster share one pill: off-state matches the dim transport-button
    look; on-state lights up with the editor success colour, so "this
    mode is on" reads the same for every pill. */
-.replay-drawer__pill {
+:where(.qh-scope) .replay-drawer__pill, :where(.qh-scope):is(.replay-drawer__pill) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -461,13 +466,15 @@
   user-select: none;
 }
 
-.replay-drawer__pill:hover {
+:where(.qh-scope) .replay-drawer__pill:hover, :where(.qh-scope):is(.replay-drawer__pill:hover) {
   color: var(--editor-text);
   border-color: var(--editor-text-dim);
 }
 
-.replay-drawer__pill:disabled,
-.replay-drawer__pill:disabled:hover {
+:where(.qh-scope) .replay-drawer__pill:disabled,
+:where(.qh-scope):is(.replay-drawer__pill:disabled),
+:where(.qh-scope) .replay-drawer__pill:disabled:hover,
+:where(.qh-scope):is(.replay-drawer__pill:disabled:hover) {
   cursor: not-allowed;
   opacity: 0.4;
   color: var(--editor-text-dim);
@@ -475,20 +482,20 @@
   background: var(--editor-accent-bg);
 }
 
-.replay-drawer__pill--on {
+:where(.qh-scope) .replay-drawer__pill--on, :where(.qh-scope):is(.replay-drawer__pill--on) {
   color: var(--editor-success-text);
   border-color: var(--editor-success);
   background: var(--editor-success-bg);
 }
 
-.replay-drawer__pill--on:hover {
+:where(.qh-scope) .replay-drawer__pill--on:hover, :where(.qh-scope):is(.replay-drawer__pill--on:hover) {
   background: var(--editor-success);
   /* Dark text on the solid green fill: --editor-bg was 3.02:1 in light
      (WCAG 1.4.3 failure); #17212B is 4.95:1 on #72994E in both themes. */
   color: var(--posit-blue-dark-3);
 }
 
-.replay-drawer__pill-dot {
+:where(.qh-scope) .replay-drawer__pill-dot, :where(.qh-scope):is(.replay-drawer__pill-dot) {
   display: inline-block;
   width: 7px;
   height: 7px;
@@ -498,12 +505,12 @@
   transition: opacity 0.15s;
 }
 
-.replay-drawer__pill--on .replay-drawer__pill-dot {
+:where(.qh-scope) .replay-drawer__pill--on .replay-drawer__pill-dot, :where(.qh-scope):is(.replay-drawer__pill--on) .replay-drawer__pill-dot {
   opacity: 1;
 }
 
 /* Adjacent pills (Edit, then Authors) — collapse the doubled gap. */
-.replay-drawer__pill-cell + .replay-drawer__pill-cell .replay-drawer__pill {
+:where(.qh-scope) .replay-drawer__pill-cell + .replay-drawer__pill-cell .replay-drawer__pill, :where(.qh-scope):is(.replay-drawer__pill-cell) + .replay-drawer__pill-cell .replay-drawer__pill {
   margin-inline-start: 0;
 }
 
@@ -525,15 +532,19 @@
   initial-value: 0deg;
 }
 
-.replay-drawer__attribution--generating,
-.replay-drawer__attribution--on {
+:where(.qh-scope) .replay-drawer__attribution--generating,
+:where(.qh-scope):is(.replay-drawer__attribution--generating),
+:where(.qh-scope) .replay-drawer__attribution--on,
+:where(.qh-scope):is(.replay-drawer__attribution--on) {
   position: relative;
 }
 
 /* The multicolor ring: static while the overlay is on, spinning while
    attribution data is generating. */
-.replay-drawer__attribution--generating::before,
-.replay-drawer__attribution--on::before {
+:where(.qh-scope) .replay-drawer__attribution--generating::before,
+:where(.qh-scope):is(.replay-drawer__attribution--generating)::before,
+:where(.qh-scope) .replay-drawer__attribution--on::before,
+:where(.qh-scope):is(.replay-drawer__attribution--on)::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -578,7 +589,7 @@
    zero (the element is simply not rendered). Reuses the view-toggle
    palette so it reads as part of the control. */
 /* Pill container: a full-height cell (pill centered inside). */
-.replay-drawer__pill-cell {
+:where(.qh-scope) .replay-drawer__pill-cell, :where(.qh-scope):is(.replay-drawer__pill-cell) {
   align-self: stretch;
   display: inline-flex;
   align-items: center;
@@ -586,7 +597,7 @@
 
 /* Document sync-status badge (statusSlot): full-height dividers on
    both sides, dot on the right so it stays put as the text changes. */
-.replay-drawer .sync-status-badge {
+:where(.qh-scope) .replay-drawer .sync-status-badge, :where(.qh-scope):is(.replay-drawer) .sync-status-badge {
   align-self: stretch;
   border-inline-end: 1px solid var(--editor-header-border);
   flex-direction: row-reverse;
@@ -594,33 +605,33 @@
 
 /* The left divider only when the drawer is expanded (collapsed, the
    badge blends into the bar). */
-.replay-drawer--expanded .sync-status-badge {
+:where(.qh-scope) .replay-drawer--expanded .sync-status-badge, :where(.qh-scope):is(.replay-drawer--expanded) .sync-status-badge {
   border-inline-start: 1px solid var(--editor-header-border);
 }
 
 /* Comments toggle: its own bordered box, each button outlined, with a
    "Comments" label to the right of the buttons. */
-.comments-mode-box {
+:where(.qh-scope) .comments-mode-box, :where(.qh-scope):is(.comments-mode-box) {
   align-self: stretch;
   padding: 1px 8px;
   border-inline-start: 1px solid var(--editor-header-border);
   gap: 3px;
 }
 
-.comments-mode-box .view-toggle-btn {
+:where(.qh-scope) .comments-mode-box .view-toggle-btn, :where(.qh-scope):is(.comments-mode-box) .view-toggle-btn {
   border: 1px solid var(--editor-header-border);
   width: 20px;
   height: 20px;
 }
 
-.comments-mode-label {
+:where(.qh-scope) .comments-mode-label, :where(.qh-scope):is(.comments-mode-label) {
   margin-left: 4px;
   font-size: 11px;
   color: var(--editor-text-dim);
   user-select: none;
 }
 
-.comments-toggle-badge {
+:where(.qh-scope) .comments-toggle-badge, :where(.qh-scope):is(.comments-toggle-badge) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -639,24 +650,24 @@
 /* Forced colors: alpha fills and decorative shadows are stripped —
    give the meaningful indicators system-color outlines instead. */
 @media (forced-colors: active) {
-  .replay-waveform__playhead {
+  :where(.qh-scope) .replay-waveform__playhead, :where(.qh-scope):is(.replay-waveform__playhead) {
     background: CanvasText;
     box-shadow: none;
   }
 
-  .replay-waveform__playhead-caret {
+  :where(.qh-scope) .replay-waveform__playhead-caret, :where(.qh-scope):is(.replay-waveform__playhead-caret) {
     border-top-color: CanvasText;
   }
 
-  .replay-drawer__tooltip {
+  :where(.qh-scope) .replay-drawer__tooltip, :where(.qh-scope):is(.replay-drawer__tooltip) {
     border: 1px solid CanvasText;
   }
 
-  .replay-drawer__tooltip::after {
+  :where(.qh-scope) .replay-drawer__tooltip::after, :where(.qh-scope):is(.replay-drawer__tooltip)::after {
     content: none;
   }
 
-  .replay-drawer__restore {
+  :where(.qh-scope) .replay-drawer__restore, :where(.qh-scope):is(.replay-drawer__restore) {
     border: 1px solid ButtonText;
   }
 }

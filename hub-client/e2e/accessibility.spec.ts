@@ -28,7 +28,6 @@ test.describe('accessibility (WCAG 2.2)', () => {
   test('skip link is first in tab order and focuses the main landmark', async ({
     page,
   }) => {
-    const syncServer = getServerUrl();
     await bootstrapProjectsHome(page);
 
     // Wait for the home to finish rendering so no loading screen consumes

@@ -20,6 +20,7 @@ export default defineConfig([
       globals: globals.browser,
     },
     rules: {
+      'no-alert': 'error',
       // `_`-prefixed args/vars are an intentional "unused" marker (e.g. Monaco
       // provider callbacks with fixed positional signatures like
       // `(_model, _token) => …`). Align the rule with that convention.

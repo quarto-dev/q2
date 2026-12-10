@@ -226,6 +226,7 @@ interface UpdateAstPayload {
      * intercepts artifact-rooted hrefs.
      */
     projectFilePaths?: readonly string[];
+    allowCreateDocument?: boolean;
     /**
      * Phase F.1 (bd-kw93.14): anchor (without `#`) to scroll into
      * view after React commits this AST. Set on cross-page nav and
@@ -420,6 +421,7 @@ function updateAst(payload: UpdateAstPayload) {
         currentFilePath,
         assetManifest,
         projectFilePaths,
+        allowCreateDocument,
         pendingAnchor,
         pendingAnchorEpoch,
         renderedContent,
@@ -448,6 +450,7 @@ function updateAst(payload: UpdateAstPayload) {
                 currentFilePath={currentFilePath}
                 assetManifest={assetManifest ?? {}}
                 projectFilePaths={projectFilePaths}
+                allowCreateDocument={allowCreateDocument}
                 pendingAnchor={pendingAnchor}
                 pendingAnchorEpoch={pendingAnchorEpoch}
                 renderedContent={renderedContent}

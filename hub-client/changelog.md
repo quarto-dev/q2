@@ -26,10 +26,18 @@ WASM rebuild is needed for a changelog-only edit.
 ### 2026-12-10
 
 - [`51d1a0220`](https://github.com/quarto-dev/q2/commits/51d1a0220): Comments in the preview editor can now be edited from their bubble with the new edit button
+- [`96d94ba0e`](https://github.com/quarto-dev/q2/commits/96d94ba0e): Embedded editors now preserve project and replay state correctly, restore dialog focus reliably, and fit narrow hosts more consistently
+- [`53e728c7f`](https://github.com/quarto-dev/q2/commits/53e728c7f): Fullscreen preview now focuses the main content without revealing the skip-to-content link until keyboard navigation reaches it
+- [`708494bc9`](https://github.com/quarto-dev/q2/commits/708494bc9): Embedded hosts can now compose the editor from reusable parts with isolated styles, accessible controls, and browser-verified preview editing and collaboration
 
 ### 2026-12-09
 
 - [`f3d5906b6`](https://github.com/quarto-dev/q2/commits/f3d5906b6): `build:wasm` skips the build when CI restored the WASM from cache
+- [`5dae90da9`](https://github.com/quarto-dev/q2/commits/5dae90da9): Embedded hosts can now compose the full editor or selected sections, with responsive container layouts, accessible sidebar disclosures, and fewer unnecessary chrome updates
+- [`4269da984`](https://github.com/quarto-dev/q2/commits/4269da984): Embedded editor parts now share document, preview, outline, and history behavior, with labelled empty states and unresolved project links rendered as text when file creation is unavailable
+- [`0c88c826f`](https://github.com/quarto-dev/q2/commits/0c88c826f): File creation, import, upload, move, and deletion now share consistent in-app confirmation and error feedback across the editor and embedded components
+- [`16378fbc6`](https://github.com/quarto-dev/q2/commits/16378fbc6): The editor now restores cursor, selection, scroll, and folding when switching files or branches or leaving fullscreen, and shares project session state across embedded components
+- [`41941314e`](https://github.com/quarto-dev/q2/commits/41941314e): Editor split panes can now be resized with the keyboard, and fullscreen preview moves focus into the preview and restores it to the header on exit
 
 ### 2026-12-07
 

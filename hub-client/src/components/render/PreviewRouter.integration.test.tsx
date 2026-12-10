@@ -26,9 +26,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
+import type { ResolvePandocFormatsOptions } from '@quarto/preview-runtime';
+import type ReactPreview from './ReactPreview';
+import type Preview from './Preview';
 
-const capturedReactPreviewProps: any[] = [];
-const capturedPreviewProps: any[] = [];
+const capturedReactPreviewProps: React.ComponentProps<typeof ReactPreview>[] = [];
+const capturedPreviewProps: React.ComponentProps<typeof Preview>[] = [];
 const runtime = vi.hoisted(() => ({ kind: 'hub-unauthenticated' }));
 
 vi.mock('../../services/editorRuntime', () => ({
@@ -40,10 +43,10 @@ vi.mock('../../services/editorRuntime', () => ({
 let probeFormat = 'html';
 let resolverThrows = false;
 const PSEUDO: Record<string, string | null> = { html: 'q2-preview', 'q2-debug': 'q2-debug', 'q2-html-render': null };
-const resolveCalls: { path: string; options: any }[] = [];
+const resolveCalls: { path: string; options: ResolvePandocFormatsOptions | undefined }[] = [];
 
 vi.mock('@quarto/preview-runtime', () => ({
-  resolvePandocFormats: vi.fn((path: string, options: any) => {
+  resolvePandocFormats: vi.fn((path: string, options?: ResolvePandocFormatsOptions) => {
     resolveCalls.push({ path, options });
     if (resolverThrows) throw new Error('resolver failed');
     return {
@@ -61,16 +64,16 @@ vi.mock('@quarto/preview-runtime', () => ({
 }));
 
 vi.mock('./ReactPreview', () => ({
-  default: (props: any) => {
+  default: (props: React.ComponentProps<typeof ReactPreview>) => {
     capturedReactPreviewProps.push(props);
     return <div data-testid="react-preview" />;
   },
 }));
 
 vi.mock('./Preview', () => ({
-  default: (props: any) => {
+  default: (props: React.ComponentProps<typeof Preview>) => {
     capturedPreviewProps.push(props);
-    return <div data-testid="full-dom-preview" />;
+    return <iframe data-testid="full-dom-preview" />;
   },
 }));
 
@@ -79,13 +82,13 @@ import PreviewRouter from './PreviewRouter';
 function baseProps(content: string, onFormatChange: (f: string | null) => void) {
   return {
     content,
-    currentFile: { path: 'doc.qmd', name: 'doc.qmd' } as any,
+    currentFile: { path: 'doc.qmd', docId: 'doc-1' },
     files: [],
     fileContents: new Map([['doc.qmd', content]]),
     scrollSyncEnabled: false,
-    editorRef: { current: null } as any,
+    editorRef: { current: null },
     editorReady: true,
-    editorHasFocusRef: { current: false } as any,
+    editorHasFocusRef: { current: false },
     onFileChange: () => {},
     onOpenNewFileDialog: () => {},
     onDiagnosticsChange: () => {},
@@ -111,7 +114,7 @@ describe('PreviewRouter renderer dispatch (bd-kltzdhle)', () => {
 
     await waitFor(() => expect(screen.getByTestId('react-preview')).toBeTruthy());
     expect(capturedPreviewProps).toHaveLength(0);
-    expect(capturedReactPreviewProps.at(-1).format).toBe('q2-preview');
+    expect(capturedReactPreviewProps.at(-1)?.format).toBe('q2-preview');
     expect(onFormatChange).toHaveBeenLastCalledWith('q2-preview');
     // The resolver reads the editor buffer, not the VFS copy.
     expect(resolveCalls.at(-1)).toEqual({ path: 'doc.qmd', options: { contentOverride: '# Hello\n\nPlain document.\n' } });
@@ -131,6 +134,33 @@ describe('PreviewRouter renderer dispatch (bd-kltzdhle)', () => {
     expect(onFormatChange).toHaveBeenLastCalledWith(null);
   });
 
+  it('focuses the main landmark instead of the skip link on fullscreen entry', async () => {
+    probeFormat = 'q2-html-render';
+    let focusPreview: (() => boolean) | undefined;
+    render(
+      <PreviewRouter
+        {...baseProps('---\nformat: q2-html-render\n---\n\nOpt-out.\n', vi.fn())}
+        onRegisterFocus={(focus) => { focusPreview = focus; }}
+      />,
+    );
+
+    const frame = await screen.findByTestId('full-dom-preview') as HTMLIFrameElement;
+    const frameDocument = frame.contentDocument!;
+    frameDocument.body.innerHTML = [
+      '<a id="quarto-skip-link" href="#quarto-document-content">Skip to main content</a>',
+      '<main id="quarto-document-content" tabindex="-1">Content</main>',
+    ].join('');
+    const skipLink = frameDocument.querySelector<HTMLElement>('#quarto-skip-link')!;
+    const main = frameDocument.querySelector<HTMLElement>('#quarto-document-content')!;
+    // jsdom has no layout boxes; the old focus path ignored elements without one.
+    vi.spyOn(skipLink, 'getClientRects').mockReturnValue({ length: 1 } as DOMRectList);
+
+    focusPreview!();
+
+    expect(frameDocument.activeElement).toBe(main);
+    expect(frameDocument.activeElement).not.toBe(skipLink);
+  });
+
   it('passes q2-debug through to ReactPreview unchanged', async () => {
     probeFormat = 'q2-debug';
     const onFormatChange = vi.fn();
@@ -139,8 +169,24 @@ describe('PreviewRouter renderer dispatch (bd-kltzdhle)', () => {
     );
 
     await waitFor(() => expect(screen.getByTestId('react-preview')).toBeTruthy());
-    expect(capturedReactPreviewProps.at(-1).format).toBe('q2-debug');
+    expect(capturedReactPreviewProps.at(-1)?.format).toBe('q2-debug');
     expect(onFormatChange).toHaveBeenLastCalledWith('q2-debug');
+  });
+
+  it('allows the create-file capability to be absent in both renderer branches', async () => {
+    for (const format of ['html', 'q2-html-render']) {
+      probeFormat = format;
+      render(
+        <PreviewRouter
+          {...baseProps('links\n', vi.fn())}
+          onOpenNewFileDialog={undefined}
+        />,
+      );
+
+      const captured = format === 'html' ? capturedReactPreviewProps : capturedPreviewProps;
+      await waitFor(() => expect(captured.length).toBeGreaterThan(0));
+      expect(captured.at(-1)?.onOpenNewFileDialog).toBeUndefined();
+    }
   });
 });
 
@@ -158,7 +204,7 @@ describe('PreviewRouter hosted-local renderer dispatch', () => {
     render(<PreviewRouter {...baseProps('# Hello\n', vi.fn())} />);
 
     await waitFor(() => expect(screen.getByTestId('react-preview')).toBeTruthy());
-    expect(capturedReactPreviewProps.at(-1).format).toBe('q2-preview');
+    expect(capturedReactPreviewProps.at(-1)?.format).toBe('q2-preview');
     expect(capturedPreviewProps).toHaveLength(0);
   });
 

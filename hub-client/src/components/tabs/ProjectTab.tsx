@@ -78,7 +78,8 @@ export default function ProjectTab({ project, onExportZip, showSyncServer = true
       const previewPane = document.querySelector('.preview-pane') as HTMLElement;
 
       if (!previewPane) {
-        alert(tabs.project.errorNoPreview);
+        setExportError(tabs.project.errorNoPreview);
+        setTimeout(() => setExportError(null), 5000);
         return;
       }
 
@@ -104,7 +105,8 @@ export default function ProjectTab({ project, onExportZip, showSyncServer = true
       }, 'image/png');
     } catch (error) {
       console.error('Failed to capture screenshot:', error);
-      alert(tabs.project.errorScreenshot);
+      setExportError(tabs.project.errorScreenshot);
+      setTimeout(() => setExportError(null), 5000);
     } finally {
       setIsCapturing(false);
     }

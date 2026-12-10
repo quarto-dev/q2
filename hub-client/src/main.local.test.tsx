@@ -20,7 +20,7 @@ vi.mock('@react-oauth/google', () => ({
   ),
 }));
 vi.mock('./App', () => ({ default: () => <div>App</div> }));
-vi.mock('./components/ThemeContext', () => ({
+vi.mock('./components/ThemeProvider', () => ({
   ThemeProvider: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock('./components/UpdateAvailableToast', () => ({ default: () => null }));
@@ -28,8 +28,8 @@ vi.mock('./auth/AuthProvider', () => ({
   AuthProviderRoot: ({ children }: { children: ReactNode }) => (
     <div data-testid="auth-provider-root">{children}</div>
   ),
-  noopAuthProvider: {},
 }));
+vi.mock('./auth/authProviderContext', () => ({ noopAuthProvider: {} }));
 vi.mock('./auth/GoogleAuthProvider', () => ({ googleAuthProvider: {} }));
 vi.mock('./utils/routing', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./utils/routing')>()),

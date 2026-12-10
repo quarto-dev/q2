@@ -52,7 +52,7 @@ export interface PlaceFileDialogProps {
   existingPaths: string[];
   onClose: () => void;
   /** Perform the move or add to `newPath`. */
-  onConfirm: (request: PlaceFileRequest, newPath: string) => void;
+  onConfirm: (request: PlaceFileRequest, newPath: string) => void | Promise<void>;
 }
 
 export default function PlaceFileDialog({ request, ...rest }: PlaceFileDialogProps) {
@@ -82,6 +82,8 @@ function PlaceFileForm({
 
   const [folder, setFolder] = useState(request.folder ?? currentFolder);
   const [name, setName] = useState(request.name ?? currentName);
+  const [isPlacing, setIsPlacing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const taken = useMemo(() => new Set(existingPaths), [existingPaths]);
   const trimmedName = name.trim();
@@ -90,11 +92,23 @@ function PlaceFileForm({
   const conflict = !!newPath && !unchanged && taken.has(newPath);
   const canConfirm = !!newPath && !unchanged && !conflict;
 
-  const handleMove = useCallback(() => {
-    if (!canConfirm) return;
-    onConfirm(request, newPath);
-    onClose();
-  }, [canConfirm, onConfirm, request, newPath, onClose]);
+  const handleClose = useCallback(() => {
+    if (!isPlacing) onClose();
+  }, [isPlacing, onClose]);
+
+  const handleMove = useCallback(async () => {
+    if (!canConfirm || isPlacing) return;
+    setIsPlacing(true);
+    setError(null);
+    try {
+      await onConfirm(request, newPath);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsPlacing(false);
+    }
+  }, [canConfirm, isPlacing, onConfirm, request, newPath, onClose]);
 
   // Enter submits; Escape and Tab containment are owned by ModalDialog.
   // See NewFileDialog for why the button check and preventDefault matter.
@@ -113,7 +127,7 @@ function PlaceFileForm({
     <ModalDialog
       title={isMove ? dialogs.moveFile.title(currentName) : dialogs.moveFile.addTitle(currentName)}
       className="new-file-dialog"
-      onClose={onClose}
+      onClose={handleClose}
       onKeyDown={handleKeyDown}
     >
       <div className="dialog-content">
@@ -124,7 +138,10 @@ function PlaceFileForm({
               id="move-file-folder"
               folders={folders}
               value={folder}
-              onChange={setFolder}
+              onChange={(value) => {
+                setFolder(value);
+                setError(null);
+              }}
             />
           </div>
           <div className="filename-input">
@@ -134,18 +151,22 @@ function PlaceFileForm({
               type="text"
               className="qh-input focus-accent"
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => {
+                setName(e.target.value);
+                setError(null);
+              }}
             />
           </div>
           {conflict && <div className="qh-error inline">{dialogs.moveFile.errorExists}</div>}
+          {error && <div className="qh-error inline" role="alert">{error}</div>}
         </div>
       </div>
 
       <div className="dialog-actions">
-        <button className="qh-btn outline" onClick={onClose}>
+        <button className="qh-btn outline" onClick={handleClose} disabled={isPlacing}>
           {common.cancel}
         </button>
-        <button className="qh-btn primary" onClick={handleMove} disabled={!canConfirm}>
+        <button className="qh-btn primary" onClick={handleMove} disabled={!canConfirm || isPlacing}>
           {isMove ? dialogs.moveFile.move : dialogs.moveFile.add}
         </button>
       </div>

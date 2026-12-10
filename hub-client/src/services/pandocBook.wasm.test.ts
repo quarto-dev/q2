@@ -394,7 +394,6 @@ describe('whole-book request (R9)', () => {
 });
 
 describe('captures per chapter (R9 D-6)', () => {
-  const CELL = '```{r}\nSAME\n```';
   const OUT = (text: string) =>
     `::: {.cell}\n::: {.cell-output .cell-output-stdout}\n${text}\n:::\n:::`;
   const capture = (qmd: string, cell: string, out: string, extra: Record<string, unknown> = {}, files: unknown[] = []) => ({

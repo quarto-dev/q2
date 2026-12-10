@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useTheme } from './ThemeContext';
+import { useTheme } from './themeContext';
 import type { ProjectEntry } from '@quarto/preview-renderer/types/project';
 import type { ProjectSetEntry } from '@quarto/quarto-automerge-schema';
 import type { ProjectSetStatus } from '../hooks/useProjectSet';
@@ -118,7 +118,7 @@ export default function ProjectSelector({
   onAddProjectToSet,
 }: Props) {
   const [projects, setProjects] = useState<ProjectEntry[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [legacyLoading, setLegacyLoading] = useState(true);
   const [showConnectForm, setShowConnectForm] = useState(false);
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [showImportForm, setShowImportForm] = useState(false);
@@ -134,7 +134,7 @@ export default function ProjectSelector({
   const [createProjectTitle, setCreateProjectTitle] = useState('');
   const [isCreating, setIsCreating] = useState(false);
   const [projectChoices, setProjectChoices] = useState<ProjectChoice[]>([]);
-  const [loadingChoices, setLoadingChoices] = useState(false);
+  const [loadingChoices, setLoadingChoices] = useState(true);
 
   // Import-from-ZIP form state
   const [importTitle, setImportTitle] = useState('');
@@ -174,50 +174,56 @@ export default function ProjectSelector({
   // Also true when the project set is still loading/connecting (entries not yet available).
   const projectSetConnecting = projectSetStatus === 'loading' || projectSetStatus === 'connecting';
   const useProjectSet = !!projectSetEntries || projectSetConnecting;
+  const loading = !useProjectSet && legacyLoading;
 
-  const loadProjects = useCallback(async () => {
+  const loadProjects = useCallback(() => {
     if (useProjectSet) {
       // Projects come from the project set (or it's still connecting) — no need to load from IDB
-      setLoading(false);
       return;
     }
-    setLoading(true);
-    try {
-      const entries = await projectStorage.listProjects();
-      setProjects(entries);
-    } catch (err) {
-      console.error('Failed to load projects:', err);
-      setFormError('Failed to load projects');
-    } finally {
-      setLoading(false);
-    }
+    return projectStorage.listProjects()
+      .then((entries) => {
+        setProjects(entries);
+      })
+      .catch((err) => {
+        console.error('Failed to load projects:', err);
+        setFormError('Failed to load projects');
+      })
+      .finally(() => {
+        setLegacyLoading(false);
+      });
   }, [useProjectSet]);
 
-  const loadUserSettings = useCallback(async () => {
-    try {
-      const settings = await userSettingsService.getUserIdentity();
-      setUserSettings(settings);
-    } catch (err) {
-      console.error('Failed to load user settings:', err);
-    }
+  const reloadProjects = useCallback(async () => {
+    setLegacyLoading(true);
+    await loadProjects();
+  }, [loadProjects]);
+
+  const loadUserSettings = useCallback(() => {
+    return userSettingsService.getUserIdentity()
+      .then(setUserSettings)
+      .catch((err) => {
+        console.error('Failed to load user settings:', err);
+      });
   }, []);
 
-  const loadProjectChoices = useCallback(async () => {
-    setLoadingChoices(true);
-    try {
-      const choices = await getProjectChoices();
-      setProjectChoices(choices);
-      // Set default selection to first choice
-      if (choices.length > 0 && !createProjectType) {
-        setCreateProjectType(choices[0].id);
-      }
-    } catch (err) {
-      console.error('Failed to load project choices:', err);
-      // Fall back to showing an error - choices are required for creation
-    } finally {
-      setLoadingChoices(false);
-    }
-  }, [createProjectType]);
+  const loadProjectChoices = useCallback(() => {
+    return getProjectChoices()
+      .then((choices) => {
+        setProjectChoices(choices);
+        // Set default selection to first choice
+        if (choices.length > 0) {
+          setCreateProjectType((current) => current || choices[0].id);
+        }
+      })
+      .catch((err) => {
+        console.error('Failed to load project choices:', err);
+        // Fall back to showing an error - choices are required for creation
+      })
+      .finally(() => {
+        setLoadingChoices(false);
+      });
+  }, []);
 
   useEffect(() => {
     loadProjects();
@@ -367,7 +373,7 @@ export default function ProjectSelector({
       setIndexDocId('');
       setDescription('');
       setShowConnectForm(false);
-      await loadProjects();
+      await reloadProjects();
 
       onSelectProject(project);
     } catch (err) {
@@ -513,15 +519,17 @@ export default function ProjectSelector({
 
   const handleDeleteProject = async (e: React.MouseEvent, project: ProjectEntry) => {
     e.stopPropagation();
+    // eslint-disable-next-line no-alert -- bd-hw7rs342 tracks the application-shell replacement.
     if (confirm(`Delete "${project.description}"?`)) {
       await projectStorage.deleteProject(project.id);
       onRemoveProjectFromSet?.(project.indexDocId);
-      await loadProjects();
+      await reloadProjects();
     }
   };
 
   const handleDeleteProjectFromSet = (e: React.MouseEvent, entry: ProjectSetEntry) => {
     e.stopPropagation();
+    // eslint-disable-next-line no-alert -- bd-hw7rs342 tracks the application-shell replacement.
     if (confirm(`Delete "${entry.description}"?`)) {
       onRemoveProjectFromSet?.(entry.indexDocId);
     }
@@ -567,8 +575,10 @@ export default function ProjectSelector({
         const text = await file.text();
         try {
           const count = await projectStorage.importProjects(text);
+
+          // eslint-disable-next-line no-alert -- bd-hw7rs342 tracks the application-shell replacement.
           alert(`Imported ${count} project(s)`);
-          await loadProjects();
+          await reloadProjects();
         } catch (err) {
           console.error('Failed to import:', err);
           setFormError('Failed to import projects. Invalid JSON format.');

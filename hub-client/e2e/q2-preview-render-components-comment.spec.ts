@@ -51,6 +51,12 @@ const quartoYmlContent = readFileSync(resolve(FIXTURE_DIR, '_quarto.yml'), 'utf-
 // longer needs to be a valid actor id — but stays hex-shaped.
 const TEST_AUTHOR_ID = 'e2e7e1f02a30000000000000000007e1';
 
+interface CommentDiagnostic {
+    hasUseNodeAttribution?: boolean;
+    hasUseCurrentActor?: boolean;
+    me?: string | null;
+}
+
 // ── Helpers ──────────────────────────────────────────────────────────
 
 /** Seed a fresh project, navigate to the qmd, enable attribution, and wait for the first render. */
@@ -87,7 +93,7 @@ test.describe('q2-preview render-components-comment', () => {
     test.beforeEach(async ({ page }, testInfo) => {
         // Inject author id before any app script runs.
         await page.addInitScript((id) => {
-            (window as any).__QUARTO_TEST_AUTHOR_ID__ = id;
+            Object.assign(window, { __QUARTO_TEST_AUTHOR_ID__: id });
         }, TEST_AUTHOR_ID);
         // Stagger parallel workers to avoid Monaco AMD init race.
         if (testInfo.workerIndex > 0) await page.waitForTimeout(1000);
@@ -113,7 +119,9 @@ test.describe('q2-preview render-components-comment', () => {
         // (only mounts when both attribution hooks are present).
         await page.waitForTimeout(500);
 
-        const diag = await iframe.locator('body').evaluate(() => (window as any).__COMMENT_DIAG__);
+        const diag = await iframe.locator('body').evaluate(
+            () => (window as Window & { __COMMENT_DIAG__?: CommentDiagnostic }).__COMMENT_DIAG__,
+        );
         console.log('COMMENT_DIAG =', JSON.stringify(diag, null, 2));
 
         expect

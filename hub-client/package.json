@@ -21,6 +21,7 @@
     "postinstall": "cd quarto-hub-sandboxed-preview && npm install --silent",
     "typecheck": "tsc -p tsconfig.app.json --noEmit",
     "lint": "eslint .",
+    "lint:embed-contracts": "eslint --config eslint.embed-contracts.config.js src",
     "lint:css": "node scripts/lint-css.mjs",
     "preview": "vite preview",
     "local-dev": "../scripts/local-dev.sh",
@@ -43,7 +44,7 @@
     "test:harness": "npm run fetch:pandoc && npm run build:wasm && cross-env VITE_E2E=1 npm run build && playwright test --config playwright.harness.config.ts --project=chromium",
     "test:harness:webkit": "playwright test --config playwright.harness.config.ts --project=webkit --workers=1",
     "test:ci": "npm run test && npm run test:integration && npm run test:wasm",
-    "test:all": "npm run build:wasm && npm run test && npm run test:integration && npm run test:wasm && npm run test:e2e",
+    "test:all": "npm run build:wasm && npm run test && npm run test:integration && npm run test:wasm && npm run test:e2e && npm run test:harness",
     "bootstrap-test-fixtures": "npx tsx e2e/scripts/regenerate-fixtures.ts"
   },
   "dependencies": {
@@ -75,7 +76,7 @@
     "@automerge/automerge-repo-storage-nodefs": "2.6.0-alpha.5",
     "@axe-core/playwright": "^4.13.0",
     "@eslint/js": "^9.39.1",
-    "@playwright/test": "^1.65.0",
+    "@playwright/test": "^1.66.0",
     "@quarto/preview-e2e-helpers": "*",
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.1.0",
@@ -97,6 +98,7 @@
     "globals": "^16.5.0",
     "jsdom": "^26.0.0",
     "monaco-editor": "^0.55.1",
+    "postcss": "^8.5.34",
     "tsx": "^4.21.0",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.46.4",

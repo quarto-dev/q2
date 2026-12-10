@@ -27,10 +27,7 @@ export function useActiveCaptureBytes(
 
   useEffect(() => {
     let cancelled = false;
-    if (!activeCaptureDocId) {
-      setCaptureBytes(undefined);
-      return;
-    }
+    if (!activeCaptureDocId) return;
     (async () => {
       try {
         const doc = await getBinaryDocById(activeCaptureDocId);
@@ -41,8 +38,9 @@ export function useActiveCaptureBytes(
     })();
     return () => {
       cancelled = true;
+      setCaptureBytes(undefined);
     };
   }, [activeCaptureDocId]);
 
-  return captureBytes;
+  return activeCaptureDocId ? captureBytes : undefined;
 }

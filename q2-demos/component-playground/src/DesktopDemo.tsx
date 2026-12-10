@@ -25,9 +25,12 @@ import {
   SyncStatusBadge,
   ThemeProvider,
   useProject,
+  useProjectContent,
+  useProjectEditorRegistration,
+  useProjectFiles,
 } from 'hub-client/src/embed';
 import type { DocumentEditorHandle } from 'hub-client/src/components/DocumentEditor';
-import { useTheme } from 'hub-client/src/components/ThemeContext';
+import { useTheme } from 'hub-client/src/components/themeContext';
 import {
   FileTextIcon,
   GearIcon,
@@ -206,7 +209,9 @@ function FolderView({ path, onOpenFolder, onOpenFile }: {
  * be), which is what the preview and its scroll sync read.
  */
 function EditorView({ path, active }: { path: string; active: boolean }) {
-  const { files, fileContents, internals } = useProject();
+  const { files } = useProjectFiles();
+  const { fileContents } = useProjectContent();
+  const registration = useProjectEditorRegistration();
   const { effectiveTheme } = useTheme();
   const handleRef = useRef<DocumentEditorHandle | null>(null);
   const [editor, setEditor] = useState<Monaco.editor.IStandaloneCodeEditor | null>(null);
@@ -216,15 +221,11 @@ function EditorView({ path, active }: { path: string; active: boolean }) {
   });
 
   useEffect(() => {
-    if (active === false || editor === null) return;
-    internals.setEditor(editor);
-    internals.editorHandleRef.current = handleRef.current;
-    internals.setContent(editor.getValue());
-    return () => {
-      internals.setEditor(null);
-      internals.editorHandleRef.current = null;
-    };
-  }, [active, editor, internals]);
+    if (active === false || editor === null || handleRef.current === null) return;
+    registration.registerEditor(editor, handleRef.current, { filePath: path, branchId: null });
+    registration.setContent(editor.getValue());
+    return () => registration.unregisterEditor(editor);
+  }, [active, editor, path, registration]);
 
   const file = files.find((candidate) => candidate.path === path) ?? null;
   if (file === null) return <p className="dt-empty">{path} is no longer in the project.</p>;
@@ -236,12 +237,13 @@ function EditorView({ path, active }: { path: string; active: boolean }) {
       onContentOperations={applyEditorOperations}
       theme={effectiveTheme}
       onContentChange={(content) => {
-        if (activeRef.current === true) internals.setContent(content);
+        if (activeRef.current && registration.editorRef.current === editor) registration.setContent(content);
       }}
       onPresenceChange={(users) => {
-        if (activeRef.current === true) internals.setRemoteUsers(users);
+        if (activeRef.current && registration.editorRef.current === editor) registration.setRemoteUsers(users);
       }}
       onMount={(mounted) => setEditor(mounted)}
+      onUnmount={(mounted) => registration.unregisterEditor(mounted)}
     />
   );
 }

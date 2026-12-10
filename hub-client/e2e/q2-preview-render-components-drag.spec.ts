@@ -64,7 +64,7 @@ test.describe('q2-preview render-components-drag', () => {
 
     test.beforeEach(async ({ page }, testInfo) => {
         await page.addInitScript((id) => {
-            (window as any).__QUARTO_TEST_AUTHOR_ID__ = id;
+            Object.assign(window, { __QUARTO_TEST_AUTHOR_ID__: id });
         }, TEST_AUTHOR_ID);
         if (testInfo.workerIndex > 0) await page.waitForTimeout(1000);
     });

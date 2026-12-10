@@ -31,6 +31,12 @@ const declaredFormat = (key: string): string => (key === 'latex-pdf' ? 'pdf' : k
 /** The TeX family: a document the browser-only host cannot build, because it needs a TeX engine (`pdf`, its artifact key, and the `latex` source). */
 const isTexFamily = (key: string): boolean => ['pdf', 'latex-pdf', 'latex'].includes(key);
 
+export const projectParts = {
+  loading: (part: string) => `Loading ${part}`,
+  empty: (part: string) => `No ${part} to show`,
+  unavailable: (part: string) => `${part} unavailable`,
+} as const;
+
 export const common = {
   cancel: 'Cancel',
   create: 'Create',

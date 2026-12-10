@@ -7,41 +7,41 @@
   padding: 0;
 }
 
-.search-files-input {
+:where(.qh-scope) .search-files-input, :where(.qh-scope):is(.search-files-input) {
   width: 100%;
   margin-bottom: 8px;
 }
 
-.search-files-results {
+:where(.qh-scope) .search-files-results, :where(.qh-scope):is(.search-files-results) {
   max-height: 50vh;
   overflow-y: auto;
 }
 
-.search-result {
+:where(.qh-scope) .search-result, :where(.qh-scope):is(.search-result) {
   padding: 6px 12px;
   cursor: pointer;
   transition: background-color var(--duration-fast) var(--ease-out);
 }
 
-.search-result-header {
+:where(.qh-scope) .search-result-header, :where(.qh-scope):is(.search-result-header) {
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
 }
 
-.search-result-name {
+:where(.qh-scope) .search-result-name, :where(.qh-scope):is(.search-result-name) {
   font-family: var(--font-mono);
   color: var(--editor-text);
   font-size: 13px;
 }
 
-.search-result-path {
+:where(.qh-scope) .search-result-path, :where(.qh-scope):is(.search-result-path) {
   color: var(--editor-text-muted);
   font-size: 11px;
 }
 
-.search-result-snippet {
+:where(.qh-scope) .search-result-snippet, :where(.qh-scope):is(.search-result-snippet) {
   margin-top: 2px;
   padding-inline-start: 22px;
   color: var(--editor-text-muted);
@@ -49,7 +49,7 @@
   line-height: 1.4;
 }
 
-.search-result-snippet mark {
+:where(.qh-scope) .search-result-snippet mark, :where(.qh-scope):is(.search-result-snippet) mark {
   background: var(--editor-accent-border);
   color: var(--editor-text);
   border-radius: var(--radius-xs);

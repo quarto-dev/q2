@@ -81,6 +81,68 @@ test.describe('Full-text search', () => {
     });
     await expect(page.locator('.file-path')).toHaveText('methods.qmd');
 
+    const selectedText = page.locator('.monaco-editor .selected-text');
+    const cursor = page.locator('.monaco-editor .cursor');
+    await expect(selectedText).toHaveCount(1);
+    await expect(cursor).toHaveCount(1);
+    const geometry = await page.locator('.monaco-editor').evaluate((editor) => {
+      const match = 'regression';
+      const line = Array.from(editor.querySelectorAll('.view-line')).find((element) =>
+        element.textContent?.includes(match),
+      );
+      if (!line) throw new Error(`No rendered Monaco line contains ${match}`);
+
+      const range = document.createRange();
+      const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+      let offset = 0;
+      let started = false;
+      let node = walker.nextNode();
+      while (node) {
+        const length = node.textContent?.length ?? 0;
+        const matchStart = line.textContent?.indexOf(match) ?? -1;
+        const matchEnd = matchStart + match.length;
+        const nodeEnd = offset + length;
+        if (!started && matchStart >= offset && matchStart < nodeEnd) {
+          range.setStart(node, matchStart - offset);
+          started = true;
+        }
+        if (started && matchEnd > offset && matchEnd <= nodeEnd) {
+          range.setEnd(node, matchEnd - offset);
+          break;
+        }
+        offset = nodeEnd;
+        node = walker.nextNode();
+      }
+
+      const selection = editor.querySelector('.selected-text');
+      const activeCursor = editor.querySelector('.cursor');
+      if (!selection || !activeCursor) throw new Error('Monaco selection or cursor is missing');
+      const matchBounds = range.getBoundingClientRect();
+      const selectionBounds = selection.getBoundingClientRect();
+      const cursorBounds = activeCursor.getBoundingClientRect();
+      return {
+        match: {
+          left: matchBounds.left,
+          top: matchBounds.top,
+          width: matchBounds.width,
+        },
+        selection: {
+          left: selectionBounds.left,
+          top: selectionBounds.top,
+          right: selectionBounds.right,
+          width: selectionBounds.width,
+        },
+        cursor: { left: cursorBounds.left, top: cursorBounds.top },
+      };
+    });
+
+    expect(geometry.selection.width).toBeGreaterThan(0);
+    expect(Math.abs(geometry.selection.left - geometry.match.left)).toBeLessThanOrEqual(1);
+    expect(Math.abs(geometry.selection.top - geometry.match.top)).toBeLessThanOrEqual(1);
+    expect(Math.abs(geometry.selection.width - geometry.match.width)).toBeLessThanOrEqual(1);
+    expect(Math.abs(geometry.cursor.left - geometry.selection.right)).toBeLessThanOrEqual(1);
+    expect(Math.abs(geometry.cursor.top - geometry.selection.top)).toBeLessThanOrEqual(1);
+
     // The file tree is untouched by searching (all files still listed).
     await expect(page.locator('.file-item')).toHaveCount(4);
   });

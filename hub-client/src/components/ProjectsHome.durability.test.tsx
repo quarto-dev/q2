@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import ProjectsHome from './ProjectsHome';
-import { ThemeProvider } from './ThemeContext';
+import { ThemeProvider } from './ThemeProvider';
 import type { CollectionSnapshot } from '../services/projectSetService';
 
 const mocks = vi.hoisted(() => ({

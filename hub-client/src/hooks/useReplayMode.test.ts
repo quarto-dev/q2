@@ -17,14 +17,10 @@ vi.mock('@quarto/quarto-sync-client', () => ({
 }));
 
 import { useReplayMode } from './useReplayMode';
-import {
-  getFileHandle,
-  updateFileContent,
-} from '@quarto/preview-runtime';
+import { getFileHandle } from '@quarto/preview-runtime';
 import { createReplaySession } from '@quarto/quarto-sync-client';
 
 const mockGetFileHandle = vi.mocked(getFileHandle);
-const mockUpdateFileContent = vi.mocked(updateFileContent);
 const mockCreateReplaySession = vi.mocked(createReplaySession);
 
 /**
@@ -124,6 +120,16 @@ describe('useReplayMode', () => {
 
       expect(mockGetFileHandle).not.toHaveBeenCalled();
       expect(result.current.state.isActive).toBe(false);
+    });
+
+    it('closes the active session on unmount', () => {
+      const { session } = createMockSession(['a', 'b']);
+      const { result, unmount } = renderHook(() => useReplayMode('index.qmd'));
+      act(() => { result.current.controls.enter(); });
+
+      unmount();
+
+      expect(session.close).toHaveBeenCalledTimes(1);
     });
 
     it('closes previous session on re-enter', () => {

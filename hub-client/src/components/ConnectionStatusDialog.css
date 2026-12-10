@@ -1,4 +1,4 @@
-.connection-status-list {
+:where(.qh-scope) .connection-status-list, :where(.qh-scope):is(.connection-status-list) {
   margin: 0;
   display: flex;
   flex-direction: column;
@@ -6,7 +6,7 @@
   min-width: 320px;
 }
 
-.connection-status-row {
+:where(.qh-scope) .connection-status-row, :where(.qh-scope):is(.connection-status-row) {
   display: flex;
   justify-content: space-between;
   /* center, not baseline: the account row holds a button (or the
@@ -15,12 +15,12 @@
   gap: 16px;
 }
 
-.connection-status-row dt {
+:where(.qh-scope) .connection-status-row dt, :where(.qh-scope):is(.connection-status-row) dt {
   color: var(--text-secondary);
   font-size: 13px;
 }
 
-.connection-status-row dd {
+:where(.qh-scope) .connection-status-row dd, :where(.qh-scope):is(.connection-status-row) dd {
   margin: 0;
   color: var(--text-primary);
   font-size: 13px;
@@ -28,21 +28,21 @@
   text-align: end;
 }
 
-.connection-status-table {
+:where(.qh-scope) .connection-status-table, :where(.qh-scope):is(.connection-status-table) {
   width: 100%;
   margin-top: 14px;
   border-collapse: collapse;
   font-size: 13px;
 }
 
-.connection-status-table thead th {
+:where(.qh-scope) .connection-status-table thead th, :where(.qh-scope):is(.connection-status-table) thead th {
   color: var(--text-secondary);
   font-weight: 500;
   text-align: end;
   padding: 2px 0 6px 16px;
 }
 
-.connection-status-table tbody th {
+:where(.qh-scope) .connection-status-table tbody th, :where(.qh-scope):is(.connection-status-table) tbody th {
   color: var(--text-secondary);
   font-weight: 400;
   text-align: start;
@@ -50,7 +50,7 @@
   white-space: nowrap;
 }
 
-.connection-status-table td {
+:where(.qh-scope) .connection-status-table td, :where(.qh-scope):is(.connection-status-table) td {
   color: var(--text-primary);
   text-align: end;
   font-variant-numeric: tabular-nums;
@@ -58,19 +58,19 @@
   white-space: nowrap;
 }
 
-.connection-status-diff {
+:where(.qh-scope) .connection-status-diff, :where(.qh-scope):is(.connection-status-diff) {
   margin-top: 14px;
   padding-top: 10px;
   border-top: 1px solid var(--border-color);
 }
 
-.connection-status-diff-header {
+:where(.qh-scope) .connection-status-diff-header, :where(.qh-scope):is(.connection-status-diff-header) {
   color: var(--text-secondary);
   font-size: 12px;
   margin-bottom: 6px;
 }
 
-.connection-status-patches {
+:where(.qh-scope) .connection-status-patches, :where(.qh-scope):is(.connection-status-patches) {
   margin: 0;
   padding: 8px 10px;
   list-style: none;
@@ -83,13 +83,13 @@
   overflow-y: auto;
 }
 
-.connection-status-patches li {
+:where(.qh-scope) .connection-status-patches li, :where(.qh-scope):is(.connection-status-patches) li {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.connection-status-inline-diff {
+:where(.qh-scope) .connection-status-inline-diff, :where(.qh-scope):is(.connection-status-inline-diff) {
   border: 1px solid var(--border-color);
   border-radius: 6px;
   padding: 6px 8px;
@@ -98,11 +98,11 @@
   line-height: 1.5;
 }
 
-.inline-diff-line {
+:where(.qh-scope) .inline-diff-line, :where(.qh-scope):is(.inline-diff-line) {
   display: flex;
 }
 
-.inline-diff-gutter {
+:where(.qh-scope) .inline-diff-gutter, :where(.qh-scope):is(.inline-diff-gutter) {
   width: 34px;
   flex-shrink: 0;
   text-align: end;
@@ -111,26 +111,26 @@
   user-select: none;
 }
 
-.inline-diff-content {
+:where(.qh-scope) .inline-diff-content, :where(.qh-scope):is(.inline-diff-content) {
   flex: 1;
   color: var(--text-primary);
   white-space: pre-wrap;
   word-break: break-word;
 }
 
-.inline-diff-content .del {
+:where(.qh-scope) .inline-diff-content .del, :where(.qh-scope):is(.inline-diff-content) .del {
   /* Posit red tint (was off-palette Material #F44336@18%). */
   background: var(--error-bg-subtle);
   text-decoration: line-through;
 }
 
-.inline-diff-content .ins {
+:where(.qh-scope) .inline-diff-content .ins, :where(.qh-scope):is(.inline-diff-content) .ins {
   /* Posit green tint (was off-palette Material #4CAF50@22%). */
   background: var(--success-bg-subtle);
 }
 
 /* Badge look shared with the old header connection indicator. */
-.connection-status-badge {
+:where(.qh-scope) .connection-status-badge, :where(.qh-scope):is(.connection-status-badge) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -146,7 +146,7 @@
   color: var(--editor-text-dim);
 }
 
-.connection-status-badge .connection-dot {
+:where(.qh-scope) .connection-status-badge .connection-dot, :where(.qh-scope):is(.connection-status-badge) .connection-dot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
@@ -154,20 +154,20 @@
   flex-shrink: 0;
 }
 
-.connection-status-badge.online {
+:where(.qh-scope) .connection-status-badge.online, :where(.qh-scope):is(.connection-status-badge.online) {
   border-color: var(--editor-success);
 }
 
-.connection-status-badge.offline {
+:where(.qh-scope) .connection-status-badge.offline, :where(.qh-scope):is(.connection-status-badge.offline) {
   border-color: var(--editor-warning);
 }
 
-.connection-status-badge.online .connection-dot {
+:where(.qh-scope) .connection-status-badge.online .connection-dot, :where(.qh-scope):is(.connection-status-badge.online) .connection-dot {
   background-color: var(--editor-success);
   box-shadow: 0 0 4px color-mix(in srgb, var(--editor-success) 60%, transparent);
 }
 
-.connection-status-badge.offline .connection-dot {
+:where(.qh-scope) .connection-status-badge.offline .connection-dot, :where(.qh-scope):is(.connection-status-badge.offline) .connection-dot {
   background-color: var(--editor-warning);
   box-shadow: 0 0 4px color-mix(in srgb, var(--editor-warning) 60%, transparent);
 }
@@ -175,13 +175,13 @@
 /* Account row while signed out: light yellow panel across the whole
    row. Negative inline margin keeps its content aligned with the rows
    below. */
-.connection-status-row.warning {
+:where(.qh-scope) .connection-status-row.warning, :where(.qh-scope):is(.connection-status-row.warning) {
   margin: 0 -8px;
   padding: 6px 8px;
   border-radius: 6px;
   background: var(--warning-bg);
 }
 
-.connection-status-row.warning dt {
+:where(.qh-scope) .connection-status-row.warning dt, :where(.qh-scope):is(.connection-status-row.warning) dt {
   color: var(--warning-text);
 }

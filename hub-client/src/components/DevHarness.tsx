@@ -18,7 +18,6 @@ import SearchFilesDialog from './SearchFilesDialog';
 import type { SearchFiles } from '../services/search';
 import OutlinePanel from './OutlinePanel';
 import SidebarTabs from './SidebarTabs';
-import { PreviewIcon } from './icons';
 import StatusTab from './tabs/StatusTab';
 import ProjectTopBar from './ProjectTopBar';
 import DocumentTopBar from './DocumentTopBar';
@@ -41,9 +40,6 @@ import ReplayDrawer from './ReplayDrawer';
 import { PreviewStatusBar } from './render/PreviewStatusBar';
 import { PreviewErrorOverlay } from '@quarto/preview-renderer/overlays/PreviewErrorOverlay';
 import type { Diagnostic, Pass1Failure } from '@quarto/preview-renderer/types/diagnostic';
-import SidebarDrawer from './SidebarDrawer';
-import { useSidebarDrawer } from '../hooks/useSidebarDrawer';
-import { ViewModeProvider } from './ViewModeContext';
 import type { FileEntry } from '@quarto/preview-renderer/types/project';
 import type { Symbol } from '@quarto/preview-renderer/types/intelligence';
 import type { ProjectSetEntry } from '@quarto/quarto-automerge-schema';
@@ -51,6 +47,15 @@ import type { CollectionSnapshot } from '../services/projectSetService';
 import type { PwaPromptStore } from '../pwaPrompt';
 import { requestedBookScope } from '../pandoc/bookScope';
 import type { ReplayState, ReplayControls } from '../hooks/useReplayMode';
+import ProjectEditor, { ProjectDocumentHeader } from '../embed/ProjectEditor';
+import { ProjectProvider } from '../embed/ProjectProvider';
+import type { ProjectConnection } from '../embed/useProjectConnection';
+import DocumentPreviewHostFixture from '../embed/DocumentPreviewHostFixture';
+import VfsProjectProvider from '../embed/VfsProjectProvider';
+import { createDocumentPreviewConnection } from '../embed/documentPreviewConnection';
+import FileActionHostFixture from '../embed/FileActionHostFixture';
+import ProjectPartsHostFixture from '../embed/ProjectPartsHostFixture';
+import { ThemeProvider } from './ThemeProvider';
 
 const noop = async () => {};
 
@@ -346,71 +351,24 @@ function EditorStatusStatesHarness() {
   );
 }
 
-/**
- * Composed editor-shell fixture (Phase 4): the real top bars,
- * SidebarTabs, and `.editor-main view-mode-*` pane layout from Editor.tsx
- * with placeholder pane content standing in for Monaco and the preview
- * iframe (both need services the no-server harness doesn't have). This
- * lets viewport-matrix specs exercise the shell's flex interplay at
- * narrow widths. The view mode is pinned per route (the segmented
- * view-toggle control was removed; the divider drag owns the split now).
- */
-function EditorShellHarness({ viewMode }: { viewMode: 'markup' | 'both' | 'preview' }) {
-  // Phase 5: the same drawer wiring as Editor.tsx, plus an offscreen
-  // recorder so specs can assert overflow-menu actions fire.
-  const drawer = useSidebarDrawer();
-  const [lastAction, setLastAction] = useState('none');
-  const placeholder: React.CSSProperties = {
-    height: '100%',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    color: 'var(--editor-text-muted)',
-    fontFamily: 'var(--font-mono)',
-    fontSize: 12,
-  };
+function EditorShellProject() {
+  const [connection] = useState(() => compositionConnection(FAKE_FILES.slice(0, 1)));
   return (
-    <EditorChrome>
-      <div className="editor-columns">
-        <SidebarDrawer drawer={drawer}>
-          <div className="project-column">
-            <ProjectTopBar
-              projectName="Research Paper"
-              onChooseNewProject={() => {}}
-              onShare={() => setLastAction('share')}
-            />
-            <StatefulSidebarSections />
-          </div>
-        </SidebarDrawer>
-        <div className="document-column">
-          <DocumentTopBar
-            currentFilePath="index.qmd"
-            onToggleFullscreenPreview={() => setLastAction('fullscreen-preview')}
-            isFullscreenPreview={false}
-            sidebarOpen={drawer.sidebarVisible}
-            onToggleSidebar={drawer.toggle}
-            sidebarToggleRef={drawer.toggleRef}
-          />
-          <main className={`editor-main view-mode-${viewMode}`}>
-            <div className="pane editor-pane">
-              <div style={placeholder}>Editor pane</div>
-            </div>
-            <div className="pane-divider" />
-            <div className="pane preview-pane">
-              <div style={placeholder}>Preview pane</div>
-            </div>
-          </main>
-        </div>
-      </div>
-      {/* Offscreen action recorder for Playwright assertions. */}
-      <div
-        data-testid="header-last-action"
-        style={{ position: 'fixed', left: -10000, top: 0 }}
-      >
-        {lastAction}
-      </div>
-    </EditorChrome>
+    <ThemeProvider>
+      <VfsProjectProvider connection={connection}>
+        <ProjectEditor
+          adapters={{
+            onDisconnect: () => {},
+            buildShareUrl: (path) => `https://hub.example.com/#/share/composition-harness?file=${path}`,
+          }}
+        />
+      </VfsProjectProvider>
+    </ThemeProvider>
   );
+}
+
+function EditorShellHarness() {
+  return <div className="workspace-project-editor"><EditorShellProject /></div>;
 }
 
 /** Shared canned props for the ProjectsHome routes. */
@@ -482,8 +440,7 @@ function StatusTabErrorHarness() {
 }
 
 /** Editor chrome must render inside .editor-container for the dark-ramp
- *  token overrides (:root.dark .editor-container) to apply, and under a
- *  ViewModeProvider for Editor-shell fixtures. */
+ *  token overrides (:root.dark .editor-container) to apply. */
 /** Module-level so ReplayHarness render stays pure (see timestamp below). */
 const REPLAY_FIXTURE_TIMESTAMP = (Date.now() - 42 * 60_000) / 1000;
 
@@ -619,13 +576,56 @@ function NewFileDialogStatefulHarness() {
   );
 }
 
+function compositionConnection(files: FileEntry[]): ProjectConnection {
+  return {
+    project: {
+      id: 'composition-harness',
+      indexDocId: 'composition-harness-index',
+      syncServer: '/ws',
+      description: 'Composition harness',
+      createdAt: '2026-12-09T00:00:00.000Z',
+      lastAccessed: '2026-12-09T00:00:00.000Z',
+    },
+    files,
+    folders: [],
+    fileContents: new Map(files.map((file) => [file.path, '# Composition harness'])),
+    binaryFileVersions: new Map(),
+    identities: {},
+    captures: {},
+    isOnline: true,
+    error: null,
+  };
+}
+
+function ProjectEditorBoxHarness() {
+  return (
+    <ThemeProvider>
+      <ProjectProvider connection={compositionConnection([])}>
+        <div data-testid="project-editor-box" style={{ width: 600, height: 500 }}>
+          <ProjectEditor adapters={{ onDisconnect: () => {} }} />
+        </div>
+      </ProjectProvider>
+    </ThemeProvider>
+  );
+}
+
+function ProjectDocumentHeaderBoxHarness() {
+  return (
+    <ThemeProvider>
+      <ProjectProvider connection={compositionConnection(FAKE_FILES.slice(0, 1))}>
+        <div data-testid="project-document-header-box" style={{ width: 400 }}>
+          <ProjectDocumentHeader splitFraction={0.5} />
+        </div>
+      </ProjectProvider>
+    </ThemeProvider>
+  );
+}
+
 function EditorChrome({ children }: { children: React.ReactNode }) {
   return (
-    <ViewModeProvider>
-      <div className="editor-container" style={{ height: '100vh', background: 'var(--editor-bg)' }}>
-        {children}
-      </div>
-    </ViewModeProvider>
+    <div className="qh-scope editor-container" style={{ height: '100vh', background: 'var(--editor-bg)' }}>
+      {children}
+    </div>
   );
 }
 
@@ -1065,39 +1065,15 @@ const DEV_PAGES: Record<string, () => React.ReactNode> = {
      these states without a failing render. ---- */
   'editor-status-states': () => <EditorStatusStatesHarness />,
   /* ---- Phase 4: composed editor shell for the viewport matrix ---- */
-  'editor-shell': () => <EditorShellHarness viewMode="both" />,
-  'editor-shell-markup': () => <EditorShellHarness viewMode="markup" />,
-  'editor-shell-preview': () => <EditorShellHarness viewMode="preview" />,
-  // Fullscreen preview (Editor.tsx: header/editor-pane/divider unmount,
-  // the preview pane gains .fullscreen) — regression cover for the
-  // ≤700px split-collapse rule hiding the fullscreen pane.
-  'editor-shell-fullscreen': () => (
-    <EditorChrome>
-      <main className="editor-main view-mode-both">
-        <div className="pane preview-pane fullscreen">
-          <button
-            className="qh-icon-btn boxed fullscreen-close-btn"
-            aria-label="Exit fullscreen preview"
-          >
-            <PreviewIcon />
-          </button>
-          <div
-            style={{
-              height: '100%',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: 'var(--editor-text-muted)',
-              fontFamily: 'var(--font-mono)',
-              fontSize: 12,
-            }}
-          >
-            Preview pane (fullscreen)
-          </div>
-        </div>
-      </main>
-    </EditorChrome>
+  'editor-shell': () => <EditorShellHarness />,
+  'project-editor-box': () => <ProjectEditorBoxHarness />,
+  'project-document-header-box': () => <ProjectDocumentHeaderBoxHarness />,
+  'document-preview-host': () => <DocumentPreviewHostFixture />,
+  'document-preview-host-connecting': () => (
+    <DocumentPreviewHostFixture connection={createDocumentPreviewConnection({ connecting: true })} />
   ),
+  'custom-sidebar-host': () => <FileActionHostFixture variant="custom" />,
+  'project-parts-host-connecting': () => <ProjectPartsHostFixture />,
   // The About tab standalone (sidebar width) — covers the shortcuts
   // reference, which the sidebar route's collapsed ABOUT section hides.
   'about-tab': () => (

@@ -10,10 +10,32 @@
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { render, act, waitFor, cleanup, fireEvent } from '@testing-library/react';
 import { StrictMode } from 'react';
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
+import { ThemeProvider } from './components/ThemeProvider';
+import { useProjectContent, useProjectFiles } from './embed/projectContext';
 import type { AuthState } from './services/authService';
-import type { ProjectEntry } from '@quarto/preview-renderer/types/project';
+import type { FileEntry, ProjectEntry } from '@quarto/preview-renderer/types/project';
+import type { Route } from './utils/routing';
 import { persistenceReporter } from './services/indexedDbPersistence';
+
+interface EditorStubProps {
+  isOnline?: boolean;
+  banner?: ReactNode;
+  onDisconnect?: () => Promise<void>;
+  files?: FileEntry[];
+  fileContents?: Map<string, string>;
+  route?: Route;
+  onNavigateToFile?: (
+    filePath: string,
+    options?: { anchor?: string; replace?: boolean },
+  ) => void;
+}
+
+interface WorkspaceSyncHandlers {
+  onConnectionChange: (online: boolean) => void;
+  onFilesChange: (files: FileEntry[]) => void;
+  onFileContent: (path: string, content: string, patches: unknown[]) => void;
+}
 
 const mocks = vi.hoisted(() => {
   const identity = {
@@ -49,8 +71,21 @@ const mocks = vi.hoisted(() => {
     auth: { auth: null as AuthState | null, loading: true },
     identity,
     collectionStatus: 'connected',
-    syncHandlers: { current: null as Record<string, (arg: never) => void> | null },
-    editorProps: { current: null as { isOnline?: boolean; onDisconnect?: () => Promise<void> } | null },
+    syncHandlers: { current: null as WorkspaceSyncHandlers | null },
+    realEditorComposition: false,
+    projectEditorProps: { current: null as Record<string, unknown> | null },
+    adapterChanges: [] as string[],
+    renderCounts: {
+      projectHeader: 0,
+      documentHeader: 0,
+      sidebar: 0,
+      fileTree: 0,
+      history: 0,
+      document: 0,
+      preview: 0,
+      outline: 0,
+    },
+    editorProps: { current: null as EditorStubProps | null },
     homeProps: {
       current: null as {
         error?: string | null;
@@ -64,7 +99,7 @@ const mocks = vi.hoisted(() => {
       } | null,
     },
     loginProps: { current: null as { onContinueOffline?: () => void } | null },
-    inviteProps: { current: null as { signedIn: boolean } | null },
+    inviteProps: { current: null as { signedIn: boolean; onCta: () => void } | null },
     connect: vi.fn(),
     createNewProject: vi.fn(),
     storageAdapter: vi.fn(),
@@ -78,8 +113,10 @@ const mocks = vi.hoisted(() => {
     useAuth: vi.fn(),
     previewSession: vi.fn(),
     executionChannel: vi.fn(),
+    requestExecution: vi.fn(),
     startWatchdog: vi.fn(),
     debugInstall: vi.fn(),
+    setSyncHandlers: vi.fn(),
     getFileContent: vi.fn(),
     getUserIdentity: vi.fn(),
     updateUserName: vi.fn(),
@@ -94,7 +131,8 @@ const mocks = vi.hoisted(() => {
 vi.mock('@quarto/preview-runtime', () => ({
   connect: (...args: unknown[]) => mocks.connect(...args),
   disconnect: (...args: unknown[]) => mocks.projectDisconnect(...args),
-  setSyncHandlers: (handlers: Record<string, (arg: never) => void>) => {
+  setSyncHandlers: (handlers: WorkspaceSyncHandlers) => {
+    mocks.setSyncHandlers(handlers);
     mocks.syncHandlers.current = handlers;
   },
   getFileContent: (path: string) => mocks.getFileContent(path),
@@ -104,6 +142,22 @@ vi.mock('@quarto/preview-runtime', () => ({
   createNewProject: (...args: unknown[]) => mocks.createNewProject(...args),
   getProjectChoices: vi.fn(async () => []),
   createProject: vi.fn(),
+  diffToEditorChanges: vi.fn(),
+  isWasmReady: () => false,
+  vfsAddFile: vi.fn(),
+  clearCapture: vi.fn(),
+  deleteFile: vi.fn(),
+  exportProjectAsZip: vi.fn(() => new Uint8Array()),
+  createFile: vi.fn(async () => ({})),
+  createBinaryFile: vi.fn(),
+  createFolder: vi.fn(),
+  deleteFolder: vi.fn(),
+  renameFile: vi.fn(),
+  getBinaryFileContent: vi.fn(() => null),
+  getFileHandle: () => null,
+  getIndexHandle: () => null,
+  getConnectionInfo: () => ({ connected: true }),
+  getAuthorId: () => 'test-author',
 }));
 
 vi.mock('./services/projectStorage', () => ({
@@ -185,7 +239,7 @@ vi.mock('./hooks/useSessionKeepAlive', () => ({ useSessionKeepAlive: vi.fn() }))
 vi.mock('./hooks/useExecutionChannel', () => ({
   useExecutionChannel: (...args: unknown[]) => {
     mocks.executionChannel(...args);
-    return { executors: [], requestExecution: vi.fn() };
+    return { executors: [], requestExecution: mocks.requestExecution };
   },
 }));
 vi.mock('./hooks/usePreviewSession', () => ({
@@ -198,17 +252,175 @@ vi.mock('./components/LocalWorkspaceGate', () => ({
   ),
 }));
 
-vi.mock('./auth/AuthProvider', () => ({
+vi.mock('./auth/authProviderContext', () => ({
   useAuthProvider: () => ({
     SignInButton: () => <div data-testid="sign-in-cta-stub" />,
   }),
 }));
 
-vi.mock('./components/Editor', () => ({
-  default: (props: { isOnline?: boolean; onDisconnect?: () => Promise<void> }) => {
-    mocks.editorProps.current = props;
-    return <div data-testid="editor-stub" />;
+vi.mock('./components/WorkspaceProjectEditor', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./components/WorkspaceProjectEditor')>();
+  const ActualEditor = actual.default;
+  return {
+    default: function WorkspaceProjectEditorStub(props: ComponentProps<typeof ActualEditor>) {
+      const sessionFiles = useProjectFiles();
+      const sessionContent = useProjectContent();
+      mocks.editorProps.current = {
+        ...props,
+        isOnline: sessionFiles.isOnline,
+        files: sessionFiles.files,
+        fileContents: sessionContent.fileContents,
+      };
+      if (mocks.realEditorComposition) {
+        return <ThemeProvider><ActualEditor {...props} /></ThemeProvider>;
+      }
+      return <div data-testid="editor-stub" />;
+    },
+  };
+});
+
+vi.mock('./embed/ProjectEditor', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./embed/ProjectEditor')>();
+  const ActualProjectEditor = actual.default;
+  return {
+    ...actual,
+    default: (props: ComponentProps<typeof ActualProjectEditor>) => {
+      const previous = mocks.projectEditorProps.current;
+      const nextAdapters = props.adapters as Record<string, unknown>;
+      if (previous && previous !== nextAdapters) {
+        for (const key of Object.keys(nextAdapters)) {
+          if (previous[key] !== nextAdapters[key]) mocks.adapterChanges.push(key);
+        }
+      }
+      mocks.projectEditorProps.current = nextAdapters;
+      return <ActualProjectEditor {...props} />;
+    },
+  };
+});
+
+vi.mock('./components/ProjectTopBar', () => ({
+  default: () => {
+    mocks.renderCounts.projectHeader += 1;
+    return <div data-testid="project-top-bar" />;
   },
+}));
+
+vi.mock('./components/DocumentTopBar', () => ({
+  default: () => {
+    mocks.renderCounts.documentHeader += 1;
+    return <div data-testid="document-top-bar" />;
+  },
+}));
+
+vi.mock('./embed/ProjectSidebar', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./embed/ProjectSidebar')>();
+  return {
+    ...actual,
+    ProjectSidebar: ({ children }: { children: ReactNode }) => {
+      mocks.renderCounts.sidebar += 1;
+      return <div className="qh-scope sidebar-sections">{children}</div>;
+    },
+  };
+});
+
+vi.mock('./components/FileTree', () => ({
+  default: () => {
+    mocks.renderCounts.fileTree += 1;
+    return <div data-testid="file-tree" />;
+  },
+}));
+
+vi.mock('./components/ReplayDrawer', () => ({
+  default: () => {
+    mocks.renderCounts.history += 1;
+    return <div data-testid="replay-drawer" />;
+  },
+}));
+
+vi.mock('./components/OutlinePanel', () => ({
+  default: () => {
+    mocks.renderCounts.outline += 1;
+    return <div data-testid="outline-panel" />;
+  },
+}));
+
+vi.mock('./components/render/PreviewRouter', () => ({
+  default: () => {
+    mocks.renderCounts.preview += 1;
+    return <div data-testid="preview-router" />;
+  },
+}));
+
+vi.mock('./components/DocumentEditor', async () => {
+  const React = await import('react');
+  return {
+    default: React.forwardRef((_props, ref) => {
+      mocks.renderCounts.document += 1;
+      React.useImperativeHandle(ref, () => ({
+        editor: null,
+        applyingRemoteRef: { current: false },
+        setContent: vi.fn(),
+        rewriteContent: vi.fn(),
+      }));
+      return <div data-testid="document-editor" />;
+    }),
+  };
+});
+
+vi.mock('./hooks/useSidebarDrawer', () => ({
+  useSidebarDrawer: () => ({
+    isDrawer: false,
+    drawerOpen: false,
+    visible: true,
+    sidebarVisible: true,
+    toggle: vi.fn(),
+    close: vi.fn(),
+    toggleRef: { current: null },
+    drawerRef: { current: null },
+    drawerKeyDown: vi.fn(),
+  }),
+}));
+
+vi.mock('./hooks/useDocBranches', () => ({
+  useDocBranches: () => ({ branches: [], activeBranchId: null }),
+}));
+
+vi.mock('./hooks/usePreference', () => ({ usePreference: () => [false, vi.fn()] }));
+vi.mock('./hooks/useIntelligence', () => ({
+  useIntelligence: () => ({ symbols: [], loading: false, error: null, refresh: vi.fn() }),
+}));
+vi.mock('./hooks/useCursorToSlide', () => ({ useCursorToSlide: () => () => null }));
+vi.mock('./hooks/useSlideThumbnails', () => ({ useSlideThumbnails: () => new Map() }));
+vi.mock('./pandoc/useDownloadAs', () => ({ useDownloadAs: () => ({ available: false }) }));
+vi.mock('./pandoc/importService', () => ({ importAvailable: () => false }));
+
+vi.mock('./hooks/useReplayMode', () => {
+  const replayActiveRef = { current: false };
+  const state = {
+    isActive: false,
+    historyLength: 0,
+    currentIndex: 0,
+    isPlaying: false,
+    playbackSpeed: 1,
+    currentContent: '',
+    currentHeads: null,
+    timestamp: null,
+    actor: null,
+    chunkActors: [],
+  };
+  const controls = {
+    enter: vi.fn(), exit: vi.fn(), apply: vi.fn(), seekTo: vi.fn(), seekToStart: vi.fn(),
+    seekToEnd: vi.fn(), play: vi.fn(), pause: vi.fn(), stepForward: vi.fn(), stepBackward: vi.fn(),
+    cycleSpeed: vi.fn(), getTimestampAtIndex: vi.fn(() => null),
+  };
+  return { useReplayMode: () => ({ state, controls, isActiveRef: replayActiveRef }) };
+});
+
+vi.stubGlobal('matchMedia', (query: string) => ({
+  matches: false,
+  media: query,
+  addEventListener: vi.fn(),
+  removeEventListener: vi.fn(),
 }));
 
 vi.mock('./components/ProjectsHome', () => ({
@@ -232,7 +444,7 @@ vi.mock('./components/ProjectSelector', () => ({
 }));
 
 vi.mock('./components/InviteLanding', () => ({
-  default: (props: { signedIn: boolean; signInCta?: ReactNode }) => {
+  default: (props: { signedIn: boolean; signInCta?: ReactNode; onCta: () => void }) => {
     mocks.inviteProps.current = props;
     return <div data-testid="invite-landing-stub">{props.signInCta}</div>;
   },
@@ -307,6 +519,12 @@ beforeEach(() => {
   mocks.identity.userName = 'Anonymous Badger';
   mocks.identity.updatedAt = mocks.identity.createdAt;
   mocks.syncHandlers.current = null;
+  mocks.realEditorComposition = false;
+  mocks.projectEditorProps.current = null;
+  mocks.adapterChanges = [];
+  Object.keys(mocks.renderCounts).forEach((key) => {
+    mocks.renderCounts[key as keyof typeof mocks.renderCounts] = 0;
+  });
   mocks.editorProps.current = null;
   mocks.homeProps.current = null;
   mocks.loginProps.current = null;
@@ -622,6 +840,27 @@ describe('authentication gate', () => {
   });
 });
 
+describe('project share routes', () => {
+  it('opens an accepted invite and renders its welcome banner', async () => {
+    vi.stubEnv('VITE_GOOGLE_CLIENT_ID', '');
+    mocks.auth.loading = false;
+    mocks.connect.mockResolvedValue([{ path: 'index.qmd', docId: 'file-doc-1' }]);
+    mocks.getFileContent.mockReturnValue('# Hello');
+    window.location.hash =
+      '#/share/doc-1?server=ws%3A%2F%2Fsync.example&file=index.qmd&name=Project+One&from=Grace';
+    const view = render(<App />);
+    await waitFor(() => expect(view.getByTestId('invite-landing-stub')).toBeTruthy());
+
+    await act(async () => {
+      mocks.inviteProps.current!.onCta();
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(view.getByTestId('editor-stub')).toBeTruthy());
+    expect(mocks.editorProps.current?.banner).toBeTruthy();
+  });
+});
+
 describe('preview share routes', () => {
   it('does not disconnect an ephemeral share while scrubbing its boot URL', async () => {
     vi.stubEnv('VITE_GOOGLE_CLIENT_ID', '');
@@ -677,6 +916,7 @@ describe('sync handler registration', () => {
     });
     await waitFor(() => expect(mocks.editorProps.current).toBeTruthy());
     expect(mocks.syncHandlers.current).toBeTruthy();
+    expect(mocks.setSyncHandlers).toHaveBeenCalledTimes(2);
 
     const handlers = mocks.syncHandlers.current!;
     act(() => handlers.onConnectionChange(false));
@@ -690,6 +930,165 @@ describe('sync handler registration', () => {
         expect.objectContaining({ fileCount: 1, topFiles: ['a.qmd'] }),
       ),
     );
+  });
+});
+
+async function renderHostedProject() {
+  mocks.auth.loading = false;
+  mocks.auth.auth = ADA;
+  mocks.connect.mockResolvedValue([{ path: 'index.qmd', docId: 'file-doc-1' }]);
+  mocks.getFileContent.mockReturnValue('# Hello');
+  mocks.projectStorageGet.mockResolvedValue(ENTRY);
+  const view = render(<App />);
+  await waitFor(() => expect(mocks.homeProps.current).toBeTruthy());
+  await act(async () => {
+    await mocks.homeProps.current!.onSelectProject(ENTRY);
+  });
+  await waitFor(() => expect(view.getByTestId('editor-stub')).toBeTruthy());
+  return view;
+}
+
+describe('workspace routing and connection lifecycle', () => {
+  it('replaces project and sidebar routes but pushes anchored preview navigation', async () => {
+    const replaceState = vi.spyOn(window.history, 'replaceState');
+    const pushState = vi.spyOn(window.history, 'pushState');
+    await renderHostedProject();
+
+    expect(window.location.hash).toBe('#/p/p1');
+    expect(replaceState).toHaveBeenLastCalledWith(
+      { route: { type: 'project', projectId: 'p1' } },
+      '',
+      '/#/p/p1',
+    );
+    expect(pushState).not.toHaveBeenCalled();
+    const replacedHistoryLength = window.history.length;
+
+    act(() => {
+      mocks.editorProps.current!.onNavigateToFile!('index.qmd', { replace: true });
+    });
+    expect(window.location.hash).toBe('#/p/p1/file/index.qmd');
+    expect(window.history.length).toBe(replacedHistoryLength);
+    expect(mocks.editorProps.current!.route).toEqual({
+      type: 'file',
+      projectId: 'p1',
+      filePath: 'index.qmd',
+    });
+
+    act(() => {
+      mocks.editorProps.current!.onNavigateToFile!('other.qmd', {
+        anchor: 'results',
+        replace: false,
+      });
+    });
+    expect(window.location.hash).toBe('#/p/p1/file/other.qmd#results');
+    expect(window.history.length).toBe(replacedHistoryLength + 1);
+    expect(pushState).toHaveBeenCalledOnce();
+    expect(pushState).toHaveBeenLastCalledWith(
+      {
+        route: {
+          type: 'file',
+          projectId: 'p1',
+          filePath: 'other.qmd',
+          anchor: 'results',
+        },
+      },
+      '',
+      '/#/p/p1/file/other.qmd#results',
+    );
+    expect(mocks.editorProps.current!.route).toEqual({
+      type: 'file',
+      projectId: 'p1',
+      filePath: 'other.qmd',
+      anchor: 'results',
+    });
+
+    replaceState.mockRestore();
+    pushState.mockRestore();
+  });
+
+  it('routes browser back and forward between files without reconnecting', async () => {
+    await renderHostedProject();
+    act(() => {
+      mocks.editorProps.current!.onNavigateToFile!('index.qmd', { replace: true });
+    });
+    act(() => {
+      mocks.editorProps.current!.onNavigateToFile!('other.qmd', {
+        anchor: 'results',
+        replace: false,
+      });
+    });
+
+    await act(async () => {
+      window.history.back();
+    });
+    await waitFor(() => expect(window.location.hash).toBe('#/p/p1/file/index.qmd'));
+    expect(mocks.editorProps.current!.route).toEqual({
+      type: 'file',
+      projectId: 'p1',
+      filePath: 'index.qmd',
+    });
+
+    await act(async () => {
+      window.history.forward();
+    });
+    await waitFor(() =>
+      expect(window.location.hash).toBe('#/p/p1/file/other.qmd#results'),
+    );
+    expect(mocks.editorProps.current!.route).toEqual({
+      type: 'file',
+      projectId: 'p1',
+      filePath: 'other.qmd',
+      anchor: 'results',
+    });
+    expect(mocks.connect).toHaveBeenCalledOnce();
+    expect(mocks.projectDisconnect).not.toHaveBeenCalled();
+  });
+
+  it('tears down on browser navigation home and reconnects on back', async () => {
+    const view = await renderHostedProject();
+
+    await act(async () => {
+      window.location.hash = '#/';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(mocks.projectDisconnect).toHaveBeenCalledOnce());
+    await waitFor(() => expect(view.getByTestId('projects-home-stub')).toBeTruthy());
+    expect(view.queryByTestId('editor-stub')).toBeNull();
+
+    await act(async () => {
+      window.history.back();
+    });
+    await waitFor(() => expect(view.getByTestId('editor-stub')).toBeTruthy());
+    expect(window.location.hash).toBe('#/p/p1');
+    expect(mocks.connect).toHaveBeenCalledTimes(2);
+    expect(mocks.projectDisconnect).toHaveBeenCalledOnce();
+
+    await act(async () => {
+      window.history.forward();
+    });
+    await waitFor(() => expect(mocks.projectDisconnect).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(view.getByTestId('projects-home-stub')).toBeTruthy());
+    expect(view.queryByTestId('editor-stub')).toBeNull();
+  });
+
+  it('forwards late-arriving files and content through Workspace', async () => {
+    await renderHostedProject();
+    const lateFiles = [
+      { path: 'index.qmd', docId: 'file-doc-1' },
+      { path: 'late.qmd', docId: 'file-doc-late' },
+    ];
+
+    act(() => {
+      mocks.syncHandlers.current!.onFilesChange(lateFiles);
+    });
+    expect(mocks.editorProps.current!.files).toEqual(lateFiles);
+
+    act(() => {
+      mocks.syncHandlers.current!.onFileContent('late.qmd', '# Arrived late', []);
+    });
+    expect(mocks.editorProps.current!.fileContents?.get('index.qmd')).toBe('# Hello');
+    expect(mocks.editorProps.current!.fileContents?.get('late.qmd')).toBe('# Arrived late');
   });
 });
 
@@ -1029,5 +1428,44 @@ describe('local workspace durability completion', () => {
 
     expect(mocks.projectDisconnect).toHaveBeenLastCalledWith({ flush: true });
     expect(view.getByTestId('editor-stub')).toBeTruthy();
+  });
+});
+
+describe('production project composition', () => {
+  it('re-renders only content-derived parts when Workspace receives edited content', async () => {
+    mocks.realEditorComposition = true;
+    mocks.auth.loading = false;
+    mocks.auth.auth = ADA;
+    mocks.connect.mockResolvedValue([{ path: 'index.qmd', docId: 'file-doc-1' }]);
+    mocks.getFileContent.mockReturnValue('# Hello');
+    mocks.projectStorageGet.mockResolvedValue(ENTRY);
+    const view = render(<App />);
+    await waitFor(() => expect(mocks.homeProps.current).toBeTruthy());
+    await act(async () => {
+      await mocks.homeProps.current!.onSelectProject(ENTRY);
+    });
+    await waitFor(() => expect(view.getByTestId('document-editor')).toBeTruthy());
+    await waitFor(() => expect(mocks.syncHandlers.current).toBeTruthy());
+    await waitFor(() => expect(mocks.editorProps.current?.route?.type).toBe('file'));
+
+    Object.keys(mocks.renderCounts).forEach((key) => {
+      mocks.renderCounts[key as keyof typeof mocks.renderCounts] = 0;
+    });
+    mocks.adapterChanges = [];
+    act(() => {
+      mocks.syncHandlers.current!.onFileContent('index.qmd', '# Updated', []);
+    });
+
+    await waitFor(() => {
+      expect(mocks.renderCounts.document).toBeGreaterThan(0);
+      expect(mocks.renderCounts.preview).toBeGreaterThan(0);
+      expect(mocks.renderCounts.outline).toBeGreaterThan(0);
+    });
+    expect(mocks.adapterChanges).toEqual([]);
+    expect(mocks.renderCounts.projectHeader).toBe(0);
+    expect(mocks.renderCounts.documentHeader).toBe(0);
+    expect(mocks.renderCounts.sidebar).toBe(0);
+    expect(mocks.renderCounts.fileTree).toBe(0);
+    expect(mocks.renderCounts.history).toBe(0);
   });
 });

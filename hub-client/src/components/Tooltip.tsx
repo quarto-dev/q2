@@ -31,7 +31,6 @@ import {
   useId,
   useCallback,
   useEffect,
-  cloneElement,
   isValidElement,
   type ReactElement,
   type ReactNode,
@@ -117,21 +116,26 @@ export default function Tooltip({ content, block, children }: TooltipProps) {
   // Hover handlers live on the wrapper span so disabled children (which
   // swallow pointer events) still get tooltips; focus/blur/Escape and the
   // aria-describedby wiring go on the child itself.
-  const wrapped = cloneElement(child, {
-    'aria-describedby': visible ? id : undefined,
-    onFocus: (e: unknown) => {
-      show(true);
-      (childProps.onFocus as ((ev: unknown) => void) | undefined)?.(e);
-    },
-    onBlur: (e: unknown) => {
-      hide();
-      (childProps.onBlur as ((ev: unknown) => void) | undefined)?.(e);
-    },
-    onKeyDown: (e: unknown) => {
-      if ((e as React.KeyboardEvent).key === 'Escape') hide();
-      (childProps.onKeyDown as ((ev: unknown) => void) | undefined)?.(e);
-    },
-  });
+  const Child = child.type;
+  const wrapped = (
+    <Child
+      key={child.key}
+      {...childProps}
+      aria-describedby={visible ? id : undefined}
+      onFocus={(e: unknown) => {
+        show(true);
+        (childProps.onFocus as ((ev: unknown) => void) | undefined)?.(e);
+      }}
+      onBlur={(e: unknown) => {
+        hide();
+        (childProps.onBlur as ((ev: unknown) => void) | undefined)?.(e);
+      }}
+      onKeyDown={(e: unknown) => {
+        if ((e as React.KeyboardEvent).key === 'Escape') hide();
+        (childProps.onKeyDown as ((ev: unknown) => void) | undefined)?.(e);
+      }}
+    />
+  );
 
   return (
     <>

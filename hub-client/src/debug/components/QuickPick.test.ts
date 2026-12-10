@@ -8,7 +8,7 @@
  */
 
 import { describe, it, expect } from 'vitest'
-import { collectionLabel } from './QuickPick'
+import { collectionLabel } from './collectionLabel'
 
 describe('collectionLabel', () => {
   it('uses the document name once loaded', () => {

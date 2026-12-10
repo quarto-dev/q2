@@ -13,11 +13,18 @@ import { CheckIcon, CopyIcon, DownloadIcon } from './icons';
 import Tooltip from './Tooltip';
 import { download } from '../strings';
 import './DownloadAsControl.css';
-import type { Diagnostic, DownloadFormat, DownloadStatus } from '../pandoc/downloadController';
+import type { DownloadFormat, DownloadStatus } from '../pandoc/downloadController';
 import { doneText, liveText, workingText } from '../pandoc/downloadText';
-import { TYPST_PDF_KEY } from '../pandoc/formatKeys';
+import { BOOK_FORMATS } from '../pandoc/formatKeys';
 import { bookScopeMetadata, type RenderMetadata } from '../pandoc/bookScope';
-import type { ImportDiagnostic } from '../pandoc/importService';
+import {
+  diagExtras,
+  diagText,
+  warningsCopyText,
+  type ListedDiagnostic,
+} from './downloadDiagnostics';
+
+export type { ListedDiagnostic } from './downloadDiagnostics';
 
 export interface DownloadAsControlProps {
   formats: DownloadFormat[];
@@ -32,46 +39,6 @@ export interface DownloadAsControlProps {
   onOpen?: () => void;
   onCancel: () => void;
   onDismiss: () => void;
-}
-
-/** What the list renders: Download-as's diagnostics, and an import report's (which adds TS-side host codes). */
-export type ListedDiagnostic = Diagnostic | ImportDiagnostic;
-
-const diagText = (d: ListedDiagnostic): { code?: string; title: string; detail?: string } => {
-  if (d.origin === 'host') return { code: d.code, title: d.message };
-  // typst's own diagnostics: the message, and where in the generated .typ it was raised.
-  if (d.origin === 'typst') return { title: d.message, detail: d.range ? `${d.path} ${d.range}` : d.path };
-  return { code: d.code, title: d.title, detail: d.problem };
-};
-
-/**
- * The hints and the detail blocks a diagnostic carries, in order. Only Rust diagnostics have them (the host's and
- * typst's own do not); a TeX failure's `!` blocks arrive as `problem` text and `details` entries (plan 6.8a).
- */
-const diagExtras = (d: ListedDiagnostic): { hints: string[]; details: string[] } => {
-  if (d.origin === 'host' || d.origin === 'typst') return { hints: [], details: [] };
-  const hints = Array.isArray(d.hints) ? d.hints.filter((h): h is string => typeof h === 'string') : [];
-  const raw: unknown = d.details;
-  const details = Array.isArray(raw)
-    ? raw.flatMap((x: unknown) => {
-        const content = (x as { content?: unknown } | null)?.content;
-        return typeof content === 'string' && content !== '' ? [content] : [];
-      })
-    : [];
-  return { hints, details };
-};
-
-/** One diagnostic as plain text, the way the list shows it. */
-const diagLine = (d: ListedDiagnostic): string => {
-  const t = diagText(d);
-  const x = diagExtras(d);
-  const head = `${t.code ? `[${t.code}] ` : ''}${t.title}${t.detail ? `: ${t.detail}` : ''}`;
-  return [head, ...x.hints.map((h) => `  ${h}`), ...x.details].join('\n');
-};
-
-/** The warnings as plain text, one per line (not the panel's headline). */
-export function warningsCopyText(warnings: ListedDiagnostic[]): string {
-  return warnings.map(diagLine).join('\n');
 }
 
 /** Small icon button, top-right of the panel, that copies `text`; the icon turns to a check for a moment. */
@@ -131,9 +98,6 @@ export function DiagnosticList({ diagnostics }: { diagnostics: ListedDiagnostic[
     </ul>
   );
 }
-
-/** The entries that also offer a whole-book download when the document is a chapter; pptx always downloads the active chapter. A TeX family key is never one (D3). */
-export const BOOK_FORMATS: readonly string[] = ['docx', 'typst', TYPST_PDF_KEY, 'epub'];
 
 export default function DownloadAsControl({ formats, status, disabledReason, onSelect, book, onOpen, onCancel, onDismiss }: DownloadAsControlProps) {
   const [open, setOpen] = useState(false);

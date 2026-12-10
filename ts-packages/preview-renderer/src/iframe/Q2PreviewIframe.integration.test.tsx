@@ -34,6 +34,8 @@ vi.mock('@quarto/preview-runtime', () => ({
 }));
 
 import { Q2PreviewIframe } from './Q2PreviewIframe';
+import { ProjectLinkPolicyProvider } from '../q2-preview/ProjectLinkPolicyContext';
+import type { ProjectLinkPolicy } from '../q2-preview/ProjectLinkPolicyContext';
 
 let postMessageSpy: ReturnType<typeof vi.spyOn>;
 let createUrlSpy: ReturnType<typeof vi.spyOn>;
@@ -78,15 +80,23 @@ const BASE_FILE_PATH = '/test.qmd';
  * spy on the iframe document in between mount and dispatch, so this
  * helper does not dispatch on its own.
  */
-function mountIframe(extraProps: Partial<ComponentProps<typeof Q2PreviewIframe>> = {}) {
-    const utils = render(
+function mountIframe(
+    extraProps: Partial<ComponentProps<typeof Q2PreviewIframe>> = {},
+    projectLinkPolicy?: ProjectLinkPolicy,
+) {
+    const preview = (
         <Q2PreviewIframe
             astJson={BASE_AST_JSON}
             currentFilePath={BASE_FILE_PATH}
             setAst={() => {}}
             {...extraProps}
-        />,
+        />
     );
+    const utils = render(projectLinkPolicy ? (
+        <ProjectLinkPolicyProvider value={projectLinkPolicy}>
+            {preview}
+        </ProjectLinkPolicyProvider>
+    ) : preview);
 
     const iframe = utils.container.querySelector('iframe');
     if (!iframe) throw new Error('iframe not mounted');
@@ -244,6 +254,25 @@ describe('Q2PreviewIframe theme transport', () => {
         // The AST has no images, so no blob URL was minted or revoked at all.
         expect(createUrlSpy).not.toHaveBeenCalled();
         expect(revokeUrlSpy).not.toHaveBeenCalled();
+    });
+
+    test('UPDATE_AST carries the parent project-link policy', () => {
+        const { cw, postMessage, utils } = mountIframe({}, {
+            currentFilePath: BASE_FILE_PATH,
+            projectFilePaths: ['index.qmd', 'about.qmd'],
+            allowCreateDocument: false,
+        });
+        dispatchIframeReady(cw);
+
+        const astPosts = postMessage.mock.calls
+            .map((c) => c[0])
+            .filter((m) => m?.type === 'UPDATE_AST');
+        expect(astPosts).toHaveLength(1);
+        expect(astPosts[0].payload).toMatchObject({
+            projectFilePaths: ['index.qmd', 'about.qmd'],
+            allowCreateDocument: false,
+        });
+        utils.unmount();
     });
 
     test('UPDATE_AST payload contains assetManifest derived from the AST', () => {

@@ -32,6 +32,12 @@ body {
   min-height: 100vh;
 }
 
+.workspace-project-editor {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+}
+
 /* Minimal global button rule — real button styling lives in the shared
    classes (ui.css) and component CSS. Keep this from leaking scaffold
    chrome (radius, padding, fill) into unclassed buttons. */

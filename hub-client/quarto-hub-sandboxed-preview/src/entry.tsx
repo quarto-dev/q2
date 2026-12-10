@@ -106,40 +106,42 @@ const THEME_CSS_VFS_DIR = '.quarto/project-artifacts';
 // Renderer-surface global for user TSX overrides, identical to the
 // q2-preview entry's (the surface is part of the render-components
 // contract, so the sandboxed preview exposes the same names).
-(window as any).__Q2_PREVIEW_RENDERER__ = {
-    renderChildren,
-    renderNode,
-    renderSlot,
-    Node,
-    Block,
-    Inline,
-    previewRegistry,
-    extractMetaString,
-    extractMetaBool,
-    extractMetaStringList,
-    inlinesToPlainText,
-    blocksToPlainText,
-    PreviewTitleBlock,
-    usePreviewEdit,
-    useNodeAttribution,
-    AttributionLookupContext,
-    useCurrentActor,
-    CurrentActorContext,
-    // Comment editing, as the built-in comment chrome does it: a render
-    // component that replaces the chrome (a host's own comment gutter) adds
-    // a comment with these and `usePreviewEdit().commitSubtreeEdit`.
-    isComment,
-    inlineSlot,
-    commentLineBreaksAllowed,
-    commentTextToInlines,
-    makeCommentSpan,
-    appendCommentToBlock,
-    sameCommentableKind,
-    COMMENT_EDIT,
-};
+Object.assign(window, {
+    __Q2_PREVIEW_RENDERER__: {
+        renderChildren,
+        renderNode,
+        renderSlot,
+        Node,
+        Block,
+        Inline,
+        previewRegistry,
+        extractMetaString,
+        extractMetaBool,
+        extractMetaStringList,
+        inlinesToPlainText,
+        blocksToPlainText,
+        PreviewTitleBlock,
+        usePreviewEdit,
+        useNodeAttribution,
+        AttributionLookupContext,
+        useCurrentActor,
+        CurrentActorContext,
+        // Comment editing, as the built-in comment chrome does it: a render
+        // component that replaces the chrome (a host's own comment gutter) adds
+        // a comment with these and `usePreviewEdit().commitSubtreeEdit`.
+        isComment,
+        inlineSlot,
+        commentLineBreaksAllowed,
+        commentTextToInlines,
+        makeCommentSpan,
+        appendCommentToBlock,
+        sameCommentableKind,
+        COMMENT_EDIT,
+    },
+});
 
 let root: ReturnType<typeof createRoot> | null = null;
-let customRegistry: Record<string, React.ComponentType<any>> = {};
+let customRegistry: ComponentExports = {};
 // Last UPDATE_AST payload, cached so a LOAD_CUSTOM_COMPONENTS that
 // arrives with no accompanying AST change (a `.tsx` edit re-transpiled
 // by the parent) can repaint the current document with the rebuilt
@@ -173,6 +175,7 @@ interface UpdateAstPayload {
      */
     assetManifest?: Record<string, string>;
     projectFilePaths?: readonly string[];
+    allowCreateDocument?: boolean;
     pendingAnchor?: string | null;
     pendingAnchorEpoch?: number;
     renderedContent?: string;
@@ -284,8 +287,7 @@ function scrollToAnchorInDocument(anchor: string): boolean {
 async function loadCustomComponents(componentsCode: Record<string, string>) {
     // Tied to dynamic user-TSX imports — materialize React and katex
     // when LOAD_CUSTOM_COMPONENTS arrives.
-    (window as any).React = React;
-    (window as any).katex = katex;
+    Object.assign(window, { React, katex });
 
     const loadedModules: ComponentExports[] = [];
     for (const [componentName, code] of Object.entries(componentsCode)) {
@@ -318,6 +320,7 @@ function updateAst(payload: UpdateAstPayload) {
         currentFilePath,
         assetManifest,
         projectFilePaths,
+        allowCreateDocument,
         pendingAnchor,
         pendingAnchorEpoch,
         renderedContent,
@@ -345,6 +348,7 @@ function updateAst(payload: UpdateAstPayload) {
                 currentFilePath={currentFilePath}
                 assetManifest={assetManifest ?? {}}
                 projectFilePaths={projectFilePaths}
+                allowCreateDocument={allowCreateDocument}
                 pendingAnchor={pendingAnchor}
                 pendingAnchorEpoch={pendingAnchorEpoch}
                 renderedContent={renderedContent}

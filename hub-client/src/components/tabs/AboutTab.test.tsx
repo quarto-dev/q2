@@ -15,7 +15,7 @@ import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import type { ComponentProps } from 'react';
 import { render, screen, cleanup, waitFor } from '@testing-library/react';
 import AboutTab from './AboutTab';
-import { ThemeProvider } from '../ThemeContext';
+import { ThemeProvider } from '../ThemeProvider';
 import { SHORTCUT_GROUPS } from '../../utils/keyboardShortcuts';
 
 vi.mock('@quarto/preview-runtime', () => ({
