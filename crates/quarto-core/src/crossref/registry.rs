@@ -104,12 +104,25 @@ const BUILTINS: &[(&str, &str)] = &[
     ("demo", "Demo"),
 ];
 
+/// The `callout-*-title` language term that names a callout ref-type.
+fn callout_title_term(ref_type: &str) -> Option<&'static str> {
+    match ref_type {
+        "nte" => Some("callout-note-title"),
+        "wrn" => Some("callout-warning-title"),
+        "tip" => Some("callout-tip-title"),
+        "imp" => Some("callout-important-title"),
+        "cau" => Some("callout-caution-title"),
+        _ => None,
+    }
+}
+
 impl RefTypeRegistry {
     /// Localize built-in display names from the resolved language table
     /// (bd-llhlzd7p): `kind` becomes the `crossref-<type>-title` term,
     /// falling back to `crossref-<type>-prefix` for types that only define
-    /// a prefix (`sec`, `eq`). Only [`RefTypeSource::BuiltIn`] entries are
-    /// touched — `crossref.custom` display names are user config and win
+    /// a prefix (`sec`, `eq`), then to the `callout-*-title` term for the
+    /// callout types (`nte`, `wrn`, `tip`, `imp`, `cau`; GH #1473). Only
+    /// [`RefTypeSource::BuiltIn`] entries are touched — `crossref.custom` display names are user config and win
     /// over locale defaults, so call this *before*
     /// [`Self::extend_from_metadata`].
     pub fn localize_builtin_display_names(&mut self, terms: &crate::language::LanguageTerms) {
@@ -119,7 +132,10 @@ impl RefTypeRegistry {
             }
             let localized = terms
                 .crossref_title(&def.ref_type)
-                .or_else(|| terms.get(&format!("crossref-{}-prefix", def.ref_type)));
+                .or_else(|| terms.get(&format!("crossref-{}-prefix", def.ref_type)))
+                // Callout types have no `crossref-<type>-*` terms; reuse the
+                // localized callout title (GH #1473).
+                .or_else(|| callout_title_term(&def.ref_type).and_then(|k| terms.get(k)));
             if let Some(name) = localized {
                 def.kind = name.to_string();
             }
@@ -291,6 +307,59 @@ mod tests {
 
     fn dummy_source_info() -> SourceInfo {
         SourceInfo::original(FileId(0), 0, 0)
+    }
+
+    fn term_layer(pairs: &[(&str, &str)]) -> crate::language::StructuredTermLayer {
+        let mut layer = crate::language::StructuredTermLayer::default();
+        for (k, v) in pairs {
+            layer.terms.insert(
+                (*k).to_string(),
+                crate::language::TermEntry {
+                    value: (*v).to_string(),
+                    source: SourceInfo::generated(quarto_source_map::By::programmatic_config()),
+                },
+            );
+        }
+        layer
+    }
+
+    /// GH #1473: callout ref-types have no `crossref-<type>-title` term, so
+    /// they fall back to the localized `callout-<kind>-title` term.
+    #[test]
+    fn test_localize_callout_types_from_callout_title_terms() {
+        let mut registry = RefTypeRegistry::builtin();
+        let terms = crate::language::resolve_language("nl", &[]);
+        registry.localize_builtin_display_names(&terms);
+        for (ty, want) in [
+            ("nte", "Opmerking"),
+            ("wrn", "Waarschuwing"),
+            ("tip", "Tip"),
+            ("imp", "Belangrijk"),
+            ("cau", "Opgelet"),
+        ] {
+            assert_eq!(registry.get(ty).unwrap().kind, want, "type {ty}");
+        }
+    }
+
+    /// An explicit `crossref-nte-title` (or `-prefix`) term wins over the
+    /// callout-term fallback.
+    #[test]
+    fn test_crossref_term_beats_callout_term_fallback() {
+        let mut registry = RefTypeRegistry::builtin();
+        let terms = crate::language::resolve_language(
+            "nl",
+            &[term_layer(&[("crossref-nte-title", "Aantekening")])],
+        );
+        registry.localize_builtin_display_names(&terms);
+        assert_eq!(registry.get("nte").unwrap().kind, "Aantekening");
+
+        let mut registry = RefTypeRegistry::builtin();
+        let terms = crate::language::resolve_language(
+            "nl",
+            &[term_layer(&[("crossref-wrn-prefix", "Let op")])],
+        );
+        registry.localize_builtin_display_names(&terms);
+        assert_eq!(registry.get("wrn").unwrap().kind, "Let op");
     }
 
     /// T12.1: pins `BUILTINS`'s exact contents so the `algorithm`/`alg`
